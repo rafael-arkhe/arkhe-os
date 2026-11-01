@@ -1,6 +1,7 @@
 [package]
 name = "arkhe-ffi"
 version = "0.1.0"
+license = "MIT OR Apache-2.0"
 edition = "2021"
 description = "Arkhe OS C-ABI and multi-language FFI bridge crate"
 

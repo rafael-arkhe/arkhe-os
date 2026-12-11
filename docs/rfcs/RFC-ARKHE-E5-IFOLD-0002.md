@@ -1,4 +1,7 @@
 # RFC-ARKHE-E5-IFOLD-0002
+
+Idioma: Português (canônico) | [English](../en/rfcs/RFC-ARKHE-E5-IFOLD-0002.md)
+
 ## Produtor de Evidências Interfold E3 — Especificação de Pesquisa v0.2
 
 **Status:** Nota de Pesquisa (Research Note)

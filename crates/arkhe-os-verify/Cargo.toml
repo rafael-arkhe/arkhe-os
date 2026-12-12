@@ -6,8 +6,11 @@ license.workspace = true
 
 [dependencies]
 arkhe-l10n = { path = "../arkhe-l10n" }
+arkhe-mmr = { workspace = true }
 arkhe-os-core = { path = "../arkhe-os-core" }
 blake3 = { workspace = true }
 ed25519-dalek = { workspace = true }
+fips204 = { workspace = true }
+hex = { workspace = true }
 serde = { workspace = true }
 serde_json = "1.0"

@@ -1,5 +1,6 @@
 pub mod attestation;
 pub mod gates;
+pub mod pqc;
 pub mod trust;
 pub mod verify;
 

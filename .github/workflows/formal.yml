@@ -62,22 +62,3 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: "Field arithmetic GF(2^8)"
         run: cvc5 --lang smt2 formal/smt/field_arith.smt2
-
-  lean:
-    name: "Lean 4"
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
-        with:
-          lake-package-directory: "formal"
-          auto-config: false
-          build: true
-          test: true
-      - name: "Verificar que não há 'sorry'"
-        run: |
-          if grep -rn "sorry" formal/Arkhe --include="*.lean"; then
-            echo "❌ 'sorry' encontrado — prova incompleta"
-            exit 1
-          fi

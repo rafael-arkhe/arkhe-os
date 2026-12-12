@@ -19,19 +19,11 @@ Antes de abrir um pull request, execute na raiz do repositório:
 python3 tools/scripts/check_ptbr_hygiene.py
 ```
 
-Workflow de CI: job `ptbr-localization` em `.github/workflows/ci.yml` (que executa validação de templates, catálogos, mocks HTML, apps web e strings CLI/TUI/MCP em `pt-BR`):
+Workflow de CI: job `ptbr-localization` em `.github/workflows/ci.yml` (que executa validação de templates, catálogos, mocks HTML, apps web e strings CLI/TUI/MCP em `pt-BR`).
 
-```bash
-node i18n/scripts/build_i18n.mjs --check
-node scripts/ci/check_ptbr_localization.mjs
-node scripts/ci/check_i18n_catalogs.mjs
-node scripts/check-pt-br-localization.mjs
-python3 scripts/ci/check_pt_br_locale.py
-```
+## Guardrails de `pre-commit` e Auditoria Centralizada
 
-## Guardrails de `pre-commit`
-
-Este repositório utiliza [`pre-commit`](https://pre-commit.com/) configurado em `.pre-commit-config.yaml` e validado pelo job `pre-commit-validate` em `.github/workflows/ci.yml`.
+Este repositório utiliza [`pre-commit`](https://pre-commit.com/) configurado em `.pre-commit-config.yaml`, validado pelo job `pre-commit-validate` em `.github/workflows/ci.yml`, e consome o hub centralizado de guardrails em `rafael-arkhe/arkhe` por meio do workflow `.github/workflows/guardrail-audit.yml` (job `guardrail-audit`), que valida `.pre-commit-config.yaml`, a fixação por commit SHA de 40 caracteres e as referências de jobs em `AGENTS.md`.
 
 ```bash
 pip install pre-commit
@@ -44,7 +36,7 @@ pre-commit validate-config
 
 ### Rust (`fmt`, `clippy`, `test`, `check-targets` e `deny`)
 
-O CI define `RUSTFLAGS="-D warnings"` para todas as verificações Rust:
+Workflow de CI: jobs `fmt`, `clippy`, `test`, `check-targets` e `deny` em `.github/workflows/ci.yml` (executados com `RUSTFLAGS="-D warnings"`).
 
 ```bash
 cargo fmt --all -- --check
@@ -56,6 +48,8 @@ cargo deny check advisories bans licenses sources --all-features
 
 ### Invariantes e Consistência (`invariants`)
 
+Workflow de CI: job `invariants` em `.github/workflows/ci.yml`.
+
 ```bash
 bash scripts/verify-escape-hatch.sh
 bash scripts/verify-meta-invariants.sh
@@ -64,7 +58,9 @@ bash scripts/verify-threat-model-coverage.sh
 bash scripts/ci/check-internal-consistency.sh
 ```
 
-### Python e Node/TypeScript (`ptbr-localization`)
+### Python e TypeScript/Node (`ptbr-localization`)
+
+Workflow de CI: job `ptbr-localization` em `.github/workflows/ci.yml`.
 
 ```bash
 python3 tools/scripts/check_ptbr_hygiene.py

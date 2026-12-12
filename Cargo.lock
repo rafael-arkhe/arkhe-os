@@ -520,6 +520,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "arkhe-mmr"
+version = "0.2.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "arkhe-mobile"
 version = "0.1.0"
 dependencies = [
@@ -599,6 +610,7 @@ name = "arkhe-os-verify"
 version = "0.1.0"
 dependencies = [
  "arkhe-l10n",
+ "arkhe-mmr",
  "arkhe-os-core",
  "blake3",
  "ed25519-dalek 3.0.0",
@@ -1844,6 +1856,18 @@ name = "finl_unicode"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09ded33109e99472f809cb7495544506eea45e366725dacf2a383e184f660456"
+
+[[package]]
+name = "fips204"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9fb5a367b9846933e271a3c2a992930743f82ae5e8cb7faa780715a80fa0b15"
+dependencies = [
+ "rand_core 0.6.4",
+ "sha2 0.10.9",
+ "sha3",
+ "zeroize",
+]
 
 [[package]]
 name = "fixedbitset"

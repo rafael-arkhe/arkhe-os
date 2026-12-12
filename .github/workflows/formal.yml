@@ -63,21 +63,17 @@ jobs:
       - name: "Field arithmetic GF(2^8)"
         run: cvc5 --lang smt2 formal/smt/field_arith.smt2
 
-  lean:
-    name: "Lean 4"
+  lean-stub-guard:
+    name: "Lean 4 canonical source guard"
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
-        with:
-          lake-package-directory: "formal"
-          auto-config: false
-          build: true
-          test: true
-      - name: "Verificar que não há 'sorry'"
+      - name: "Verify tautological Lean stubs remain removed"
         run: |
-          if grep -rn "sorry" formal/Arkhe --include="*.lean"; then
-            echo "❌ 'sorry' encontrado — prova incompleta"
+          set -euo pipefail
+          if [ -d formal/Arkhe ] || find formal -maxdepth 2 -name "*.lean" | grep -q .; then
+            echo "❌ Unexpected local .lean stub files found under formal/; canonical Lean 4 proofs live in rafael-arkhe/arkhe (lean-llm-agi/AGIKernel.lean)"
             exit 1
           fi
+          echo "ok: no tautological Lean 4 stubs present in arkhe-os/formal/"

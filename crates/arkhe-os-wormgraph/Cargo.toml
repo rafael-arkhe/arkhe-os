@@ -5,10 +5,13 @@ edition = "2021"
 license.workspace = true
 
 [dependencies]
+arkhe-core = { git = "https://github.com/rafael-arkhe/arkhe-chain.git", rev = "df9ca646c9c6cdf0c76fc503962cade19ad17711" }
+arkhe-wormgraph = { git = "https://github.com/rafael-arkhe/arkhe-chain.git", rev = "df9ca646c9c6cdf0c76fc503962cade19ad17711" }
 arkhe-os-core = { path = "../arkhe-os-core" }
 serde = { workspace = true }
 cid = { workspace = true }
 blake3 = { workspace = true }
+hex = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

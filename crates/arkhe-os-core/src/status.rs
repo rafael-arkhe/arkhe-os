@@ -35,6 +35,9 @@ pub fn component_status() -> Vec<ComponentStatus> {
             state: "PARTIAL",
             detail: "Ed25519 and a BLAKE3 inclusion path are checked when both are supplied",
         },
+        // Legado fora do caminho canônico da AGI: stub MCP/EchoBackend mantido apenas
+        // para diagnóstico local. O runtime canônico da AGI está em
+        // `arkhe-chain/orchestration/arkhe-runtime`.
         ComponentStatus {
             name: "mcp",
             state: "PARTIAL",

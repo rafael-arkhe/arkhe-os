@@ -14,8 +14,10 @@ cd formal
 lake build
 ```
 
-## Proved Invariants
+## Formal Verification Scope
 
-- `Invariants.lean`: `INV-AI-V-02` Verified Boot State Machine.
-- `Defense.lean`: `INV-EGO-01` Fail-Closed Access Control.
-- `Exec.lean`: `INV-EXEC-03` Workload Isolation.
+- **TLA+ models (`formal/tla/`)**: `WormGraph.tla` and `Governance.tla`, verified by TLC in CI.
+- **SMT-LIB (`formal/smt/`)**: `field_arith.smt2`, verified by `cvc5` in CI.
+- **Runtime AGI & Kill-Switch Invariants**: Consolidated in the deterministic WASM/Rust verifier (`arkhe-chain/verification/crates/arkhe-verify-core` and `arkhe-verify-wasm`), validated by Kani, Z3, and Lean 4 (`arkhe/lean-llm-agi/AGIKernel.lean`).
+
+> Note: Tautological Lean stub files (`formal/Arkhe/Exec.lean`, `formal/Arkhe/Defense.lean`, and `formal/Arkhe/Invariants.lean`) were removed to eliminate non-runtime-connected placeholder proofs.

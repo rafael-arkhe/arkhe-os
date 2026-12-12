@@ -1,3 +1,12 @@
+> [!WARNING]
+> **Repositório consolidado e em processo de arquivamento (somente leitura):**
+> Este repositório foi consolidado no monorepo Cargo unificado [**`rafael-arkhe/arkhe-chain`**](https://github.com/rafael-arkhe/arkhe-chain) preservando o histórico Git. Todo desenvolvimento ativo continua lá:
+> - Camada Arkhe OS (`crates/`, `tools/`, `docs/`) → [`os/`](https://github.com/rafael-arkhe/arkhe-chain/tree/main/os)
+> - Integração WormGraph (`arkhe-os-wormgraph`) → acoplada diretamente a [`evidence/arkhe-wormgraph/`](https://github.com/rafael-arkhe/arkhe-chain/tree/main/evidence/arkhe-wormgraph) (AKG-MMR-v2)
+> - Licenciamento `AGPL-3.0-only` preservado integralmente conforme [`LICENSING.md`](https://github.com/rafael-arkhe/arkhe-chain/blob/main/LICENSING.md)
+>
+> Após o merge da consolidação, este repositório deve ser arquivado em modo somente leitura.
+
 # Arkhe OS — Sistema Operacional Zero-Trust & Servidor MCP de IA
 
 [![Rust](https://img.shields.io/badge/Rust-1.87.0-orange.svg)](https://www.rust-lang.org/)

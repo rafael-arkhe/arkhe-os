@@ -37,7 +37,7 @@ members = [
     "tools/mmr_oracle",
     "crates/arkhe-dotnet",
     "crates/arkhe-domains",
-    "crates/arkhe-governance",
+    "crates/arkhe-os-governance",
     "crates/arkhe-pea",
     "crates/arkhe-mobile",
     "crates/arkhe-ffi",

@@ -18,19 +18,30 @@ pub enum CoreError {
     NoModelBackend,
 }
 
+/// **Stub legado fora do caminho canônico da AGI.**
+///
+/// Não executa inferência real nem governança completa. Utilize
+/// `arkhe-chain/orchestration/arkhe-runtime` como runtime canônico de produção da AGI.
+#[deprecated(
+    note = "Stub legado fora do caminho canônico; utilize arkhe-chain/orchestration/arkhe-runtime como runtime canônico da AGI."
+)]
 pub struct EchoBackend;
+
+#[allow(deprecated)]
 impl EchoBackend {
     pub fn new() -> Self {
         Self
     }
 }
 
+#[allow(deprecated)]
 pub struct AiOrchestrator {
     router: Router,
     backend: Arc<EchoBackend>,
     config: AiConfig,
 }
 
+#[allow(deprecated)]
 impl AiOrchestrator {
     pub fn new(router: Router, backend: Arc<EchoBackend>, config: AiConfig) -> Self {
         Self {

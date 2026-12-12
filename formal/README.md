@@ -19,6 +19,9 @@ All active, non-trivial formal proofs and runtime enforcement live in the canoni
    - Specifications: `rafael-arkhe/arkhe-chain` → `formal/spec/{admit,decide,resume}.tla`
    - Deterministic Rust trace conformance & mutation testing in CI: `rafael-arkhe/arkhe-chain` → `formal/arkhe-tla-trace` and `.github/workflows/formal.yml`
 
+4. **Deterministic WASM/Rust Invariant Verifier (`arkhe-chain`)**:
+   - Runtime AGI & kill-switch invariants: `rafael-arkhe/arkhe-chain` → `verification/crates/arkhe-verify-core` and `arkhe-verify-wasm`, validated by Kani, Z3, and Lean 4 (`rafael-arkhe/arkhe` → `lean-llm-agi/AGIKernel.lean`)
+
 ## Remaining Local Artifacts in `arkhe-os/formal/`
 
 - `formal/tla/`: TLA+ models (`WormGraph.tla`, `Governance.tla`) checked by TLC in `.github/workflows/formal.yml`.

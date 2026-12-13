@@ -1,0 +1,23 @@
+# Manifesto declarativo de sondas do sidecar arkhe-health-agent para arkhe-os e arkhe-mcp.
+service = "arkhe-os-stack"
+listen = "0.0.0.0:9091"
+probe_interval_ms = 5000
+shutdown_grace_ms = 1000
+
+[[probes]]
+name = "arkhe-os-http"
+type = "http"
+scope = "both"
+url = "http://arkhe-os:8080/health"
+expected_status_min = 200
+expected_status_max = 299
+timeout_ms = 1500
+
+[[probes]]
+name = "arkhe-mcp-http"
+type = "http"
+scope = "readiness"
+url = "http://arkhe-mcp:8081/health"
+expected_status_min = 200
+expected_status_max = 299
+timeout_ms = 1500

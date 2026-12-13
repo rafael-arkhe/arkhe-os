@@ -357,21 +357,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "arkhe-ai-core"
-version = "0.1.0"
-dependencies = [
- "arkhe-ai-context",
- "arkhe-ai-routing",
- "arkhe-os-core",
- "serde",
- "tokio",
-]
-
-[[package]]
 name = "arkhe-ai-mcp"
 version = "0.1.0"
 dependencies = [
- "arkhe-ai-core",
  "arkhe-l10n",
  "arkhe-observability",
  "arkhe-os-core",

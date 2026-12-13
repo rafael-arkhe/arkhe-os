@@ -99,10 +99,12 @@ services:
           memory: 32M
 
   arkhe-tui:
+    # Preview local de UI apenas (dados sintéticos; não conecta a um nó ativo).
     image: arkhe-tui:local
     build:
       context: .
       dockerfile: Dockerfile.tui
+    command: ["--demo"]
     environment:
       ARKHE_TRUST_ANCHOR: "arkhe:reference-node-2026"
       RUST_LOG: "info"

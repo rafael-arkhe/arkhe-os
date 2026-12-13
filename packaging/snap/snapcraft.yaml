@@ -1,21 +1,24 @@
-name: arkhe-os
-version: '0.1.0'
-summary: Deterministic Verified Operating System Console
+# PREVIEW / DESENVOLVIMENTO LOCAL APENAS (NÃO PRODUÇÃO).
+# O binário arkhe-tui exibe apenas dados sintéticos (--demo) e não substitui um console de nó em produção.
+name: arkhe-os-tui-preview
+version: '0.1.0-preview'
+summary: Preview-only Arkhe OS TUI (synthetic demo data; not for production)
 description: |
-  Arkhe OS is a deterministic, AI-first operating system with zero-trust execution.
+  Preview-only terminal UI for local Arkhe OS interface development.
+  Runs exclusively in --demo mode with synthetic data and is not connected to a live Arkhe OS node.
 
-grade: stable
+grade: devel
 confinement: strict
 base: core22
 
 apps:
-  arkhe-os:
-    command: bin/arkhe-tui
+  arkhe-tui-demo:
+    command: bin/arkhe-tui --demo
     plugs:
       - network
       - network-bind
 
 parts:
-  arkhe-os:
+  arkhe-tui-preview:
     plugin: rust
     source: .

@@ -1,3 +1,5 @@
+# PREVIEW / DESENVOLVIMENTO LOCAL APENAS (NÃO PRODUÇÃO).
+# O binário arkhe-tui exibe apenas dados sintéticos (--demo) e não substitui um console de nó em produção.
 version: 1
 script:
   - cargo build --release --bin arkhe-tui
@@ -6,10 +8,11 @@ script:
 AppDir:
   path: ./AppDir
   app_info:
-    id: org.arkhe.Os
-    name: Arkhe OS
+    id: org.arkhe.Os.TuiPreview
+    name: Arkhe OS TUI (Demo Preview)
     icon: utilities-terminal
-    version: 0.1.0
+    version: 0.1.0-preview
     exec: usr/bin/arkhe-tui
+    exec_args: --demo
 AppImage:
   arch: x86_64

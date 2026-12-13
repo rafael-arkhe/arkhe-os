@@ -24,11 +24,8 @@ O Arkhe é estruturado de forma modular e hierárquica para garantir isolamento 
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│ Camada 4 — Experimentos e Prototipagem                          │
-│ (ventoy, hubble-ml, experiments)                                │
-├─────────────────────────────────────────────────────────────────┤
 │ Camada 3 — Extensões e Ferramentas                              │
-│ (code-review, web4, dotnet, domains, governance, pea, mobile, ffi) │
+│ (code-review, web4, domains, governance, pea, mobile, ffi)      │
 ├─────────────────────────────────────────────────────────────────┤
 │ Camada 2 — Servidor MCP de IA (Fail-Closed)                     │
 │ (ai-context, ai-routing, ai-verify, ai-mcp)                     │
@@ -46,8 +43,9 @@ O Arkhe é estruturado de forma modular e hierárquica para garantir isolamento 
 | **Camada 0 — Fundamentos** | Primitivas criptográficas puras sem dependências do Arkhe OS. | BLAKE3, Groth16 (BLS12-381), Shamir SS (GF256), IPv7 wire protocol. |
 | **Camada 1 — Sistema Operacional** | Orquestrador do SO, integridade, atestação hardware e boot. | `arkhe-os-core`, `arkhe-os-verify`, `arkhe-consensus-tpm`, `arkhe-iso`. |
 | **Camada 2 — Servidor MCP IA** | Engine de contexto de IA com garantia de segurança *fail-closed*. | `arkhe-ai-mcp`, `arkhe-ai-context`, `arkhe-ai-routing`. |
-| **Camada 3 — Extensões** | Módulos de aplicação, interop e bindings multiplataforma. | `arkhe-mobile` (C-ABI/FFI), `arkhe-ffi`, `arkhe-web4`, `arkhe-code-review`, `arkhe-dotnet`. |
-| **Camada 4 — Experimentos** | Protótipos e utilitários de boot USB / machine learning edge. | `arkhe-ventoy`, `arkhe-hubble-ml`, `arkhe-experiments`. |
+| **Camada 3 — Extensões** | Módulos de aplicação, interop e bindings multiplataforma. | `arkhe-mobile` (C-ABI/FFI), `arkhe-ffi`, `arkhe-web4`, `arkhe-code-review`, `arkhe-cli-tui`. |
+
+> **Nota sobre `workspace.default-members`:** por padrão, o CI e os builds de release compilam apenas os 25 crates ativos declarados em `default-members` no `Cargo.toml`. Os 12 crates desacoplados restantes (`arkhe-crypto-sharing`, `arkhe-logos-blend`, `arkhe-ipv7`, `arkhe-os-config`, `arkhe-os-modules`, `arkhe-os-build`, `arkhe-flock`, `arkhe-consensus-tpm`, `arkhe-web4`, `arkhe-domains`, `arkhe-os-governance`, `arkhe-pea`) permanecem em `workspace.members` para revisão na Fase 2, mas não são compilados em pull requests (podendo sofrer *bit-rot* se mantidos indefinidamente). Para validá-los sob demanda, execute `cargo test -p <crate>`.
 
 ---
 

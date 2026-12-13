@@ -6,11 +6,7 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│ Camada 4: Experimentos & ML (hubble-ml, ventoy)        │
-└───────────────┬─────────────────────────────────────────┘
-                │
-┌───────────────▼─────────────────────────────────────────┐
-│ Camada 3: Extensões & Interfaces (mobile, web4, dotnet) │
+│ Camada 3: Extensões & Interfaces (mobile, web4, ffi)    │
 └───────────────┬─────────────────────────────────────────┘
                 │
 ┌───────────────▼─────────────────────────────────────────┐
@@ -56,12 +52,9 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 - **`arkhe-ffi`**: C-ABI e bridge FFI unificado (Diplomat/C-ABI) para geração automática de bindings multi-linguagem (C, C++, Python, C#/.NET, Go).
 - **`arkhe-code-review`**: Analisador estático de código acoplado à IA.
 - **`arkhe-web4`**: Nó de rede descentralizado para comunicação peer-to-peer.
-- **`arkhe-dotnet`**: Interop para ambientes executáveis .NET CLR.
-- **`arkhe-domains` / `arkhe-governance` / `arkhe-pea`**: Módulos de domínio, governança zero-trust e políticas corporativas.
+- **`arkhe-domains` / `arkhe-os-governance` / `arkhe-pea`**: Módulos de domínio, governança zero-trust e políticas corporativas.
 
-### Camada 4 — Experimentos
-- **`arkhe-ventoy`**: Utilitário para integração com mídias de boot Ventoy.
-- **`arkhe-hubble-ml`**: Protótipos de machine learning de borda.
+> **Crates desacoplados (Fase 1):** 12 crates experimentais/desacoplados permanecem em `workspace.members` no `Cargo.toml`, mas foram excluídos de `default-members`. Eles não são compilados em pull requests (podendo sofrer *bit-rot* se mantidos indefinidamente) e devem ser validados sob demanda com `cargo test -p <crate>`.
 
 ---
 

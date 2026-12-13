@@ -86,6 +86,8 @@ jobs:
         run: bash scripts/verify-threat-model-coverage.sh
       - name: "consistência interna do repositório"
         run: bash scripts/ci/check-internal-consistency.sh
+      - name: "dependência arkhe-telemetry nos serviços de runtime"
+        run: python3 scripts/ci/check_telemetry_deps.py
 
   deny:
     name: "supply chain"

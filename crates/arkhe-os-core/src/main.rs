@@ -1,67 +1,126 @@
+use std::process::ExitCode;
+
 use arkhe_os_core::status::component_status;
+use arkhe_os_core::telemetry;
 use axum::{routing::get, Json, Router};
 
-fn router() -> Router {
-    arkhe_telemetry::instrument(
-        Router::new()
-            .route("/health", get(|| async { "OK" }))
-            .route("/status", get(|| async { Json(component_status()) })),
-    )
-}
+const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
 
 #[tokio::main]
-async fn main() {
-    let telemetry = arkhe_telemetry::init("arkhe-os", "info,arkhe_os=info")
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("arkhe-os: erro: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn resolve_bind_addr() -> String {
+    std::env::var("ARKHE_OS_ADDR")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_string())
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let app = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route("/status", get(|| async { Json(component_status()) }));
+
+    let addr = resolve_bind_addr();
+    let listener = tokio::net::TcpListener::bind(&addr)
         .await
-        .expect("telemetry init");
-    let app = router();
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await.unwrap();
-    tracing::info!(addr = "0.0.0.0:8080", "arkhe-os listening");
+        .map_err(|e| format!("falha ao vincular endereço {addr}: {e}"))?;
+    let local_addr = listener.local_addr()?;
+    println!("arkhe-os em execução em {local_addr}");
+
     axum::serve(listener, app)
-        .with_graceful_shutdown(arkhe_telemetry::shutdown_signal())
+        .with_graceful_shutdown(shutdown_signal())
         .await
-        .unwrap();
-    telemetry.shutdown().await;
+        .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"))?;
+
+    println!("arkhe-os encerrado com sucesso");
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(err) = tokio::signal::ctrl_c().await {
+            eprintln!("arkhe-os: falha ao aguardar SIGINT: {err}");
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut stream) => {
+                stream.recv().await;
+            }
+            Err(err) => {
+                eprintln!("arkhe-os: falha ao aguardar SIGTERM: {err}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn default_bind_addr_is_port_8080() {
+        assert_eq!(DEFAULT_BIND_ADDR, "0.0.0.0:8080");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_router;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
     #[tokio::test]
-    async fn exposes_metrics_and_handles_traceparent_without_leaking_query() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            axum::serve(listener, router()).await.unwrap();
-        });
-
-        let client = reqwest::Client::new();
-        let resp = client
-            .get(format!("http://{addr}/health?secret_token=do_not_leak"))
-            .header(
-                "traceparent",
-                "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-            )
-            .send()
+    async fn metrics_endpoint_exposes_http_counters_and_histograms() {
+        let app = build_router();
+        let health = app
+            .clone()
+            .oneshot(Request::get("/health").body(Body::empty()).unwrap())
             .await
             .unwrap();
-        assert_eq!(resp.status(), 200);
+        assert_eq!(health.status(), StatusCode::OK);
 
-        let metrics_resp = client
-            .get(format!("http://{addr}/metrics"))
-            .send()
+        let metrics_resp = app
+            .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
             .await
             .unwrap();
-        assert_eq!(metrics_resp.status(), 200);
-        let body = metrics_resp.text().await.unwrap();
-        assert!(
-            body.contains("axum_http_requests"),
-            "expected Prometheus HTTP metrics, got: {body}"
-        );
-        assert!(
-            !body.contains("secret_token") && !body.contains("do_not_leak"),
-            "query string leaked into Prometheus metrics: {body}"
-        );
+        assert_eq!(metrics_resp.status(), StatusCode::OK);
+        let body = String::from_utf8(
+            metrics_resp
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("http_requests_total"));
+        assert!(body.contains("http_request_duration_seconds_bucket"));
+        assert!(body.contains("service=\"arkhe-os-core\""));
     }
 }

@@ -8,12 +8,22 @@ use serde_json::{json, Value};
 
 #[tokio::main]
 async fn main() {
-    let app = Router::new()
-        .route("/health", get(|| async { "OK" }))
-        .route("/mcp", post(mcp));
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:8081").await.unwrap();
-    println!("arkhe-mcp running on port 8081");
-    axum::serve(listener, app).await.unwrap();
+    let telemetry = arkhe_os_core::telemetry::init("arkhe-ai-mcp", "info,arkhe_ai_mcp=info")
+        .await
+        .expect("telemetry initialization");
+    let app = arkhe_os_core::telemetry::instrument(
+        Router::new()
+            .route("/health", get(|| async { "OK" }))
+            .route("/mcp", post(mcp)),
+    );
+    let listen = std::env::var("ARKHE_MCP_LISTEN").unwrap_or_else(|_| "0.0.0.0:8081".into());
+    let listener = tokio::net::TcpListener::bind(&listen).await.unwrap();
+    tracing::info!(addr = %listen, "arkhe-mcp running");
+    axum::serve(listener, app)
+        .with_graceful_shutdown(arkhe_os_core::telemetry::shutdown_signal())
+        .await
+        .unwrap();
+    arkhe_os_core::telemetry::shutdown(telemetry).await;
 }
 
 async fn mcp(Json(body): Json<Value>) -> Json<Value> {

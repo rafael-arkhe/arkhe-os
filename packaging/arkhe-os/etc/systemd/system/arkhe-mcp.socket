@@ -2,7 +2,7 @@
 Description=Arkhe OS MCP Activation Socket
 
 [Socket]
-ListenStream=8080
+ListenStream=8081
 Accept=false
 
 [Install]

@@ -1,254 +1,293 @@
-//! Non-blocking OpenTelemetry OTLP metrics and trace instrumentation for `arkhe-os`
-//! runtime services (`arkhe-os-core` and `arkhe-ai-mcp`).
+//! Inicialização leve de logs JSON estruturados e correlação W3C `traceparent`.
+//!
+//! Guardrails de privacidade: query strings, corpos de requisição, JWTs e tokens
+//! secretos nunca são registrados nos campos de log.
 
 use axum::{
     extract::{MatchedPath, Request},
-    middleware::{self, Next},
+    http::HeaderMap,
+    middleware::Next,
     response::Response,
-    Router,
 };
-use opentelemetry::{global, propagation::Extractor, trace::TracerProvider, KeyValue};
-use opentelemetry_sdk::{
-    metrics::{PeriodicReader, SdkMeterProvider},
-    propagation::TraceContextPropagator,
-    trace::{BatchConfigBuilder, BatchSpanProcessor, SdkTracerProvider},
-    Resource,
-};
-use std::time::{Duration, Instant};
 use tracing::Instrument;
-use tracing_opentelemetry::OpenTelemetrySpanExt;
-use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
+use tracing_subscriber::EnvFilter;
 
-pub const SLO_LATENCY_BUCKETS: &[f64] = &[
-    0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0,
-];
-
-pub struct TelemetryGuard {
-    tracer_provider: Option<SdkTracerProvider>,
-    meter_provider: Option<SdkMeterProvider>,
-}
-
-impl TelemetryGuard {
-    pub fn shutdown(self) {
-        if let Some(provider) = self.meter_provider {
-            let _ = provider.shutdown();
-        }
-        if let Some(provider) = self.tracer_provider {
-            let _ = provider.shutdown();
-        }
-    }
-}
-
-fn resolve_otlp_endpoint(specific_var: &str, suffix: &str) -> Option<String> {
-    if let Ok(val) = std::env::var(specific_var) {
-        let trimmed = val.trim();
-        if !trimmed.is_empty() {
-            return Some(trimmed.to_string());
-        }
-    }
-    if let Ok(base) = std::env::var("OTEL_EXPORTER_OTLP_ENDPOINT") {
-        let trimmed = base.trim().trim_end_matches('/');
-        if !trimmed.is_empty() {
-            return Some(format!("{trimmed}{suffix}"));
-        }
-    }
-    None
-}
-
-pub async fn init(default_service_name: &str) -> Result<Option<TelemetryGuard>, String> {
-    let service = std::env::var("OTEL_SERVICE_NAME")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| default_service_name.to_string());
-    let resource = Resource::builder()
-        .with_service_name(service.clone())
-        .build();
-
-    let traces_endpoint = resolve_otlp_endpoint("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "/v1/traces");
-    let metrics_endpoint =
-        resolve_otlp_endpoint("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "/v1/metrics");
-
-    let meter_provider = if let Some(endpoint) = metrics_endpoint {
-        use opentelemetry_otlp::WithExportConfig;
-        let metric_exporter = tokio::task::spawn_blocking(move || {
-            opentelemetry_otlp::MetricExporter::builder()
-                .with_http()
-                .with_endpoint(endpoint)
-                .with_timeout(Duration::from_secs(5))
-                .build()
-                .map_err(|e| e.to_string())
-        })
-        .await
-        .map_err(|e| e.to_string())??;
-        let reader = PeriodicReader::builder(metric_exporter)
-            .with_interval(Duration::from_secs(10))
-            .build();
-        let provider = SdkMeterProvider::builder()
-            .with_reader(reader)
-            .with_resource(resource.clone())
-            .build();
-        global::set_meter_provider(provider.clone());
-        Some(provider)
-    } else {
-        None
-    };
-
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    let fmt = tracing_subscriber::fmt::layer()
+/// Inicializa o subscriber `tracing` em formato JSON delimitado por nova linha em stdout.
+///
+/// Funciona de forma autônoma sem proxy sidecar ou OpenTelemetry Collector.
+pub fn init_json_logging(default_filter: &str) {
+    let filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_filter));
+    let _ = tracing_subscriber::fmt()
         .json()
-        .with_current_span(false)
-        .with_span_list(false);
-
-    let tracer_provider = if let Some(endpoint) = traces_endpoint {
-        use opentelemetry_otlp::WithExportConfig;
-        let exporter = tokio::task::spawn_blocking(move || {
-            opentelemetry_otlp::SpanExporter::builder()
-                .with_http()
-                .with_endpoint(endpoint)
-                .with_timeout(Duration::from_secs(5))
-                .build()
-                .map_err(|e| e.to_string())
-        })
-        .await
-        .map_err(|e| e.to_string())??;
-        let batch_config = BatchConfigBuilder::default()
-            .with_max_queue_size(2048)
-            .with_max_export_batch_size(512)
-            .build();
-        let processor = BatchSpanProcessor::builder(exporter)
-            .with_batch_config(batch_config)
-            .build();
-        let provider = SdkTracerProvider::builder()
-            .with_span_processor(processor)
-            .with_resource(resource)
-            .build();
-        let tracer = provider.tracer(service);
-        global::set_tracer_provider(provider.clone());
-        global::set_text_map_propagator(TraceContextPropagator::new());
-        let _ = tracing_subscriber::registry()
-            .with(filter)
-            .with(fmt)
-            .with(tracing_opentelemetry::layer().with_tracer(tracer))
-            .try_init();
-        Some(provider)
-    } else {
-        let _ = tracing_subscriber::registry()
-            .with(filter)
-            .with(fmt)
-            .try_init();
-        None
-    };
-
-    if tracer_provider.is_some() || meter_provider.is_some() {
-        Ok(Some(TelemetryGuard {
-            tracer_provider,
-            meter_provider,
-        }))
-    } else {
-        Ok(None)
-    }
+        .flatten_event(true)
+        .with_current_span(true)
+        .with_span_list(false)
+        .with_env_filter(filter)
+        .try_init();
 }
 
-struct HeaderExtractor<'a>(&'a axum::http::HeaderMap);
-impl Extractor for HeaderExtractor<'_> {
-    fn get(&self, key: &str) -> Option<&str> {
-        self.0.get(key).and_then(|v| v.to_str().ok())
-    }
-    fn keys(&self) -> Vec<&str> {
-        self.0.keys().map(|k| k.as_str()).collect()
-    }
+/// Extrai `(trace_id, parent_span_id)` de um cabeçalho W3C `traceparent` válido.
+///
+/// Formato esperado: `<version:2hex>-<trace_id:32hex>-<parent_id:16hex>-<flags:2hex>`.
+/// Rejeita versão `ff`, `trace_id` todo zero ou `parent_span_id` todo zero.
+pub fn parse_traceparent(headers: &HeaderMap) -> Option<(String, String)> {
+    let raw = headers.get("traceparent")?.to_str().ok()?.trim();
+    parse_traceparent_str(raw)
 }
 
-pub fn instrument_http(app: Router) -> Router {
-    app.layer(middleware::from_fn(http_telemetry_middleware))
+/// Analisa uma string W3C `traceparent` e retorna `(trace_id, parent_span_id)` normalizados em minúsculas.
+pub fn parse_traceparent_str(raw: &str) -> Option<(String, String)> {
+    let mut parts = raw.split('-');
+    let version = parts.next()?;
+    let trace_id = parts.next()?;
+    let parent_span_id = parts.next()?;
+    let flags = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+
+    let is_hex = |s: &str, len: usize| s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit());
+    if !is_hex(version, 2)
+        || version.eq_ignore_ascii_case("ff")
+        || !is_hex(trace_id, 32)
+        || !is_hex(parent_span_id, 16)
+        || !is_hex(flags, 2)
+    {
+        return None;
+    }
+
+    if trace_id.bytes().all(|b| b == b'0') || parent_span_id.bytes().all(|b| b == b'0') {
+        return None;
+    }
+
+    Some((
+        trace_id.to_ascii_lowercase(),
+        parent_span_id.to_ascii_lowercase(),
+    ))
 }
 
-async fn http_telemetry_middleware(request: Request, next: Next) -> Response {
-    let start = Instant::now();
+/// Middleware Axum que extrai `traceparent` W3C e anexa `trace_id` e `parent_span_id`
+/// ao span raiz da requisição sem registrar query strings, bodies, JWTs ou segredos.
+pub async fn http_trace_middleware(request: Request, next: Next) -> Response {
+    let method = request.method().as_str().to_owned();
     let route = request
         .extensions()
         .get::<MatchedPath>()
-        .map(MatchedPath::as_str)
-        .unwrap_or("unmatched")
-        .to_string();
-    let method: &'static str = match request.method().as_str() {
-        "GET" => "GET",
-        "HEAD" => "HEAD",
-        "POST" => "POST",
-        "PUT" => "PUT",
-        "DELETE" => "DELETE",
-        "CONNECT" => "CONNECT",
-        "OPTIONS" => "OPTIONS",
-        "TRACE" => "TRACE",
-        "PATCH" => "PATCH",
-        _ => "_OTHER",
-    };
-    let span_method = if method == "_OTHER" { "HTTP" } else { method };
-    let name = if route == "unmatched" {
-        span_method.to_string()
-    } else {
-        format!("{span_method} {route}")
-    };
+        .map(|m| m.as_str().to_owned())
+        .unwrap_or_else(|| request.uri().path().to_owned());
+
+    let parsed = parse_traceparent(request.headers());
+    let trace_id = parsed.as_ref().map(|(t, _)| t.as_str());
+    let parent_span_id = parsed.as_ref().map(|(_, p)| p.as_str());
+
     let span = tracing::info_span!(
-        "http.server",
-        otel.name = %name,
-        otel.kind = "server",
-        http.request.method = method,
+        "http_request",
+        http.method = %method,
         http.route = %route,
-        http.response.status_code = tracing::field::Empty,
-        otel.status_code = tracing::field::Empty,
+        trace_id = trace_id,
+        parent_span_id = parent_span_id,
     );
-    let parent =
-        global::get_text_map_propagator(|p| p.extract(&HeaderExtractor(request.headers())));
-    let _ = span.set_parent(parent);
 
     let response = next.run(request).instrument(span.clone()).await;
-    let status = response.status().as_u16() as i64;
-    span.record("http.response.status_code", status);
-    if response.status().is_server_error() {
-        span.record("otel.status_code", "ERROR");
-    }
-
-    let elapsed = start.elapsed().as_secs_f64();
-    let meter = global::meter("arkhe-os");
-    let duration = meter
-        .f64_histogram("http.server.request.duration")
-        .with_unit("s")
-        .with_boundaries(SLO_LATENCY_BUCKETS.to_vec())
-        .with_description("HTTP server request duration in seconds")
-        .build();
-    let attrs = [
-        KeyValue::new("http.request.method", method),
-        KeyValue::new("http.route", route),
-        KeyValue::new("http.response.status_code", status),
-    ];
-    duration.record(elapsed, &attrs);
-    if response.status().is_server_error() {
-        let errors = meter
-            .u64_counter("http.server.request.errors")
-            .with_description("Total HTTP 5xx server errors")
-            .build();
-        errors.add(1, &attrs);
-    }
+    let status = response.status().as_u16();
+    span.in_scope(|| {
+        tracing::info!(
+            http.method = %method,
+            http.route = %route,
+            http.status_code = status,
+            trace_id = trace_id,
+            parent_span_id = parent_span_id,
+            "http request completed"
+        );
+    });
     response
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::{body::Body, http::StatusCode, routing::get};
-    use tower::ServiceExt;
+    use axum::{middleware, routing::get, Router};
+    use std::io::Write;
+    use std::sync::{Arc, Mutex};
+    use tracing_subscriber::fmt::MakeWriter;
 
+    #[derive(Clone, Default)]
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+
+    struct BufWriter(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for BufWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().expect("lock").extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl<'a> MakeWriter<'a> for SharedBuf {
+        type Writer = BufWriter;
+
+        fn make_writer(&'a self) -> Self::Writer {
+            BufWriter(Arc::clone(&self.0))
+        }
+    }
+
+    #[test]
+    fn parses_valid_w3c_traceparent_and_rejects_invalid() {
+        let valid = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        let (tid, pid) = parse_traceparent_str(valid).expect("valid traceparent");
+        assert_eq!(tid, "4bf92f3577b34da6a3ce929d0e0e4736");
+        assert_eq!(pid, "00f067aa0ba902b7");
+
+        // Rejeita trace_id ou parent_span_id zerados, versão ff ou tamanho inválido
+        assert!(
+            parse_traceparent_str("00-00000000000000000000000000000000-00f067aa0ba902b7-01")
+                .is_none()
+        );
+        assert!(
+            parse_traceparent_str("00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01")
+                .is_none()
+        );
+        assert!(
+            parse_traceparent_str("ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+                .is_none()
+        );
+        assert!(parse_traceparent_str("malformed").is_none());
+    }
+
+    /// Teste ponta a ponta: envia uma requisição com cabeçalho W3C `traceparent`
+    /// através de um proxy de borda até o serviço HTTP e valida que o span do proxy
+    /// e os logs JSON do serviço compartilham o mesmo `trace_id`, sem vazar query string ou JWT.
     #[tokio::test]
-    async fn health_check_succeeds_without_collector() {
-        let app = instrument_http(Router::new().route("/health", get(|| async { "OK" })));
-        let req = Request::builder()
-            .uri("/health?tenant_id=secret&wallet=123")
-            .body(Body::empty())
+    async fn e2e_proxy_and_service_json_logs_share_trace_id_without_leaking_secrets() {
+        let buf = SharedBuf::default();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .flatten_event(true)
+            .with_current_span(true)
+            .with_span_list(false)
+            .with_writer(buf.clone())
+            .with_env_filter(EnvFilter::new("info"))
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        // 1. Sobe o serviço HTTP instrumentado com http_trace_middleware.
+        let service_app = Router::new()
+            .route("/health", get(|| async { "OK" }))
+            .layer(middleware::from_fn(http_trace_middleware));
+        let service_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let service_addr = service_listener.local_addr().unwrap();
+        let service_handle = tokio::spawn(async move {
+            let _ = axum::serve(service_listener, service_app).await;
+        });
+
+        // 2. Sobe um proxy de borda que captura o span HTTP (trace_id) e propaga traceparent.
+        let proxy_recorded_trace_ids: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let recorded_clone = Arc::clone(&proxy_recorded_trace_ids);
+        let client = reqwest::Client::new();
+        let proxy_app = Router::new().route(
+            "/health",
+            get(move |headers: HeaderMap| {
+                let recorded = Arc::clone(&recorded_clone);
+                let client = client.clone();
+                async move {
+                    let tp = headers
+                        .get("traceparent")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| {
+                            "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01".into()
+                        });
+                    if let Some((tid, _)) = parse_traceparent_str(&tp) {
+                        recorded.lock().unwrap().push(tid);
+                    }
+                    let resp = client
+                        .get(format!(
+                            "http://{service_addr}/health?secret=super_secret_qs"
+                        ))
+                        .header("traceparent", tp)
+                        .header("authorization", "Bearer eyJ.secret.jwt")
+                        .send()
+                        .await
+                        .unwrap();
+                    resp.text().await.unwrap()
+                }
+            }),
+        );
+        let proxy_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_addr = proxy_listener.local_addr().unwrap();
+        let proxy_handle = tokio::spawn(async move {
+            let _ = axum::serve(proxy_listener, proxy_app).await;
+        });
+
+        // 3. Executa a requisição pelo proxy com W3C traceparent conhecido.
+        let expected_trace_id = "4bf92f3577b34da6a3ce929d0e0e4736";
+        let expected_parent_id = "00f067aa0ba902b7";
+        let traceparent = format!("00-{expected_trace_id}-{expected_parent_id}-01");
+
+        let http = reqwest::Client::new();
+        let body = http
+            .get(format!("http://{proxy_addr}/health"))
+            .header("traceparent", &traceparent)
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
             .unwrap();
-        let start = Instant::now();
-        let resp = app.oneshot(req).await.unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
-        assert!(start.elapsed() < Duration::from_secs(1));
+        assert_eq!(body, "OK");
+
+        // Também testa modo autônomo (sem proxy, sem traceparent).
+        let standalone_body = http
+            .get(format!("http://{service_addr}/health"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(standalone_body, "OK");
+
+        proxy_handle.abort();
+        service_handle.abort();
+
+        // 4. Verifica que o span do proxy e o log JSON do serviço compartilham o mesmo trace_id.
+        let proxy_trace_ids = proxy_recorded_trace_ids.lock().unwrap().clone();
+        assert_eq!(proxy_trace_ids, vec![expected_trace_id.to_string()]);
+
+        let raw_logs = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        let lines: Vec<serde_json::Value> = raw_logs
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| serde_json::from_str(l).expect("each log line must be valid NDJSON"))
+            .collect();
+        assert!(
+            lines.len() >= 2,
+            "expected at least 2 JSON log lines, got: {raw_logs}"
+        );
+
+        let traced_log = lines
+            .iter()
+            .find(|v| v.get("trace_id").and_then(|t| t.as_str()) == Some(expected_trace_id))
+            .expect("service JSON log must contain matching trace_id");
+        assert_eq!(
+            traced_log.get("parent_span_id").and_then(|p| p.as_str()),
+            Some(expected_parent_id)
+        );
+        assert_eq!(
+            traced_log
+                .get("span")
+                .and_then(|s| s.get("trace_id"))
+                .and_then(|t| t.as_str()),
+            Some(expected_trace_id)
+        );
+
+        // Guardrail: nenhum segredo, JWT ou query string pode aparecer nos logs.
+        assert!(!raw_logs.contains("super_secret_qs"));
+        assert!(!raw_logs.contains("eyJ.secret.jwt"));
     }
 }

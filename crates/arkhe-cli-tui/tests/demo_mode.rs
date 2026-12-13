@@ -14,14 +14,19 @@ fn cli_without_args_exits_nonzero_with_localized_notice() {
     let bin = env!("CARGO_BIN_EXE_arkhe-tui");
 
     let pt = Command::new(bin)
+        .env_remove("ARKHE_OS_URL")
         .env("ARKHE_LANG", "pt-BR")
         .output()
         .expect("run arkhe-tui without args (pt-BR)");
     assert!(
         !pt.status.success(),
-        "expected non-zero exit without --demo"
+        "expected non-zero exit without --endpoint, ARKHE_OS_URL, or --demo"
     );
     let stderr_pt = String::from_utf8_lossy(&pt.stderr);
+    assert!(
+        stderr_pt.contains("--endpoint") && stderr_pt.contains("ARKHE_OS_URL"),
+        "expected live endpoint instructions in pt-BR stderr, got: {stderr_pt}"
+    );
     assert!(
         stderr_pt.contains("--demo"),
         "expected --demo instructions in pt-BR stderr, got: {stderr_pt}"
@@ -32,14 +37,19 @@ fn cli_without_args_exits_nonzero_with_localized_notice() {
     );
 
     let en = Command::new(bin)
+        .env_remove("ARKHE_OS_URL")
         .env("ARKHE_LANG", "en-US")
         .output()
         .expect("run arkhe-tui without args (en-US)");
     assert!(
         !en.status.success(),
-        "expected non-zero exit without --demo"
+        "expected non-zero exit without --endpoint, ARKHE_OS_URL, or --demo"
     );
     let stderr_en = String::from_utf8_lossy(&en.stderr);
+    assert!(
+        stderr_en.contains("--endpoint") && stderr_en.contains("ARKHE_OS_URL"),
+        "expected live endpoint instructions in en-US stderr, got: {stderr_en}"
+    );
     assert!(
         stderr_en.contains("--demo"),
         "expected --demo instructions in en-US stderr, got: {stderr_en}"
@@ -57,6 +67,7 @@ fn cli_unknown_arg_exits_nonzero() {
     for args in [&["--invalid"][..], &["--demo", "--extra"][..]] {
         let out = Command::new(bin)
             .args(args)
+            .env_remove("ARKHE_OS_URL")
             .env("ARKHE_LANG", "pt-BR")
             .output()
             .expect("run arkhe-tui with unknown args");
@@ -73,7 +84,7 @@ fn cli_unknown_arg_exits_nonzero() {
 }
 
 #[test]
-fn cli_help_exits_zero_and_documents_demo() {
+fn cli_help_exits_zero_and_documents_live_and_demo_modes() {
     let bin = env!("CARGO_BIN_EXE_arkhe-tui");
 
     let out = Command::new(bin)
@@ -83,6 +94,14 @@ fn cli_help_exits_zero_and_documents_demo() {
         .expect("run arkhe-tui --help");
     assert!(out.status.success(), "expected --help to exit 0");
     let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("--endpoint"),
+        "expected --help output to document --endpoint, got: {stdout}"
+    );
+    assert!(
+        stdout.contains("--runtime-url"),
+        "expected --help output to document --runtime-url, got: {stdout}"
+    );
     assert!(
         stdout.contains("--demo"),
         "expected --help output to document --demo, got: {stdout}"

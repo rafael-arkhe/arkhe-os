@@ -1,10 +1,17 @@
 use std::path::PathBuf;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct WalConfig {
     pub dir: PathBuf,
     pub sync_on_append: bool,
     pub max_entries_per_segment: usize,
+}
+
+impl WalConfig {
+    /// Mapeia `max_entries_per_segment` para o limite de páginas do `PRAGMA wal_autocheckpoint`.
+    pub fn wal_autocheckpoint_pages(&self) -> u32 {
+        self.max_entries_per_segment.clamp(1, i32::MAX as usize) as u32
+    }
 }
 
 impl Default for WalConfig {

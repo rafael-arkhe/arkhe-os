@@ -6,50 +6,102 @@ pub use entry::WalEntry;
 pub use recovery::recover;
 pub use rotation::WalConfig;
 
-use std::fs::File;
-use std::fs::OpenOptions;
-use std::io::{Seek, SeekFrom};
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+
+use crate::index::sqlite::{SqliteIndex, INDEX_SCHEMA_SQL};
+
+/// Nome do banco SQLite embutido utilizado pelo `WriteAheadLog` e `SqliteIndex`.
+pub const DB_FILE_NAME: &str = "wormgraph.db";
+
+/// Diretório de backup para segmentos legados `wal.<index>` após migração.
+pub const LEGACY_WAL_DIR_NAME: &str = "legacy_wal";
+
+const WAL_SCHEMA_SQL: &str = "
+CREATE TABLE IF NOT EXISTS wal_entries (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    payload BLOB NOT NULL,
+    checksum INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wal_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    lock_epoch INTEGER NOT NULL
+);
+";
 
 pub struct WriteAheadLog {
     config: WalConfig,
-    active_index: usize,
-    active_file: Option<File>,
-    entry_count: usize,
+    db_path: PathBuf,
+    conn: Arc<Mutex<Connection>>,
 }
 
 impl WriteAheadLog {
-    pub fn open(config: WalConfig) -> std::io::Result<Self> {
+    pub fn open(config: WalConfig) -> io::Result<Self> {
         std::fs::create_dir_all(&config.dir)?;
+
+        let db_path = config.dir.join(DB_FILE_NAME);
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+            | OpenFlags::SQLITE_OPEN_CREATE
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let mut conn = Connection::open_with_flags(&db_path, flags).map_err(sqlite_to_io_err)?;
+
+        // Falha imediata se outro processo/handle detiver o bloqueio exclusivo.
+        conn.busy_timeout(Duration::from_millis(0))
+            .map_err(sqlite_to_io_err)?;
+
+        let autocheckpoint = config.wal_autocheckpoint_pages();
+        let pragmas = format!(
+            "PRAGMA locking_mode = EXCLUSIVE;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = FULL;
+             PRAGMA wal_autocheckpoint = {autocheckpoint};"
+        );
+        conn.execute_batch(&pragmas).map_err(sqlite_to_io_err)?;
+
+        // Adquire e retém o bloqueio exclusivo imediatamente via transação de escrita.
+        {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(sqlite_to_io_err)?;
+            tx.execute_batch(WAL_SCHEMA_SQL).map_err(sqlite_to_io_err)?;
+            tx.execute_batch(INDEX_SCHEMA_SQL)
+                .map_err(sqlite_to_io_err)?;
+            tx.execute(
+                "INSERT INTO wal_meta (id, lock_epoch) VALUES (1, 1)
+                 ON CONFLICT(id) DO UPDATE SET lock_epoch = lock_epoch + 1",
+                [],
+            )
+            .map_err(sqlite_to_io_err)?;
+            tx.commit().map_err(sqlite_to_io_err)?;
+        }
+
         let mut wal = Self {
             config,
-            active_index: 0,
-            active_file: None,
-            entry_count: 0,
+            db_path,
+            conn: Arc::new(Mutex::new(conn)),
         };
-        let indices = wal.discover_segments()?;
-        if indices.is_empty() {
-            wal.rotate_if_needed(0)?;
-        } else {
-            let mut last_index = 0;
-            let mut last_entry_count = 0;
-            for idx in indices {
-                let path = wal.segment_path(idx);
-                let payloads = recovery::recover(&path)?;
-                last_index = idx;
-                last_entry_count = payloads.len();
-            }
-            wal.rotate_if_needed(last_index)?;
-            wal.entry_count = last_entry_count;
-        }
+
+        wal.migrate_legacy_segments()?;
+
         Ok(wal)
     }
 
-    fn segment_path(&self, index: usize) -> PathBuf {
-        self.config.dir.join(format!("wal.{}", index))
+    /// Retorna o caminho do arquivo SQLite subjacente (`<dir>/wormgraph.db`).
+    pub fn db_path(&self) -> &Path {
+        &self.db_path
     }
 
-    fn discover_segments(&self) -> std::io::Result<Vec<usize>> {
+    /// Retorna um `SqliteIndex` respaldado pela mesma conexão SQLite exclusiva.
+    pub fn index(&self) -> SqliteIndex {
+        SqliteIndex::from_shared_connection(Arc::clone(&self.conn))
+            .expect("esquema events já inicializado na abertura do WriteAheadLog")
+    }
+
+    fn discover_legacy_segments(&self) -> io::Result<Vec<usize>> {
         let mut indices = Vec::new();
         for entry in std::fs::read_dir(&self.config.dir)? {
             let entry = entry?;
@@ -73,48 +125,127 @@ impl WriteAheadLog {
         Ok(indices)
     }
 
-    fn rotate_if_needed(&mut self, target_index: usize) -> std::io::Result<()> {
-        let path = self.segment_path(target_index);
-        let file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(&path)?;
+    fn migrate_legacy_segments(&mut self) -> io::Result<()> {
+        let indices = self.discover_legacy_segments()?;
+        if indices.is_empty() {
+            return Ok(());
+        }
+
+        // Lê e valida todos os segmentos legados antes de iniciar a importação transacional.
+        let mut migrated_paths = Vec::with_capacity(indices.len());
+        let mut payloads = Vec::new();
+        for idx in indices {
+            let path = self.config.dir.join(format!("wal.{idx}"));
+            let segment_payloads = recovery::recover(&path)?;
+            payloads.extend(segment_payloads);
+            migrated_paths.push((idx, path));
+        }
+
+        // Importa todos os registros legados em uma única transação atômica.
+        {
+            let mut conn = self
+                .conn
+                .lock()
+                .map_err(|_| io::Error::other("mutex da conexão SQLite envenenado"))?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(sqlite_to_io_err)?;
+            {
+                let mut stmt = tx
+                    .prepare("INSERT INTO wal_entries (payload, checksum) VALUES (?1, ?2)")
+                    .map_err(sqlite_to_io_err)?;
+                for payload in &payloads {
+                    let checksum = i64::from(WalEntry::compute_checksum(payload));
+                    stmt.execute(params![payload.as_slice(), checksum])
+                        .map_err(sqlite_to_io_err)?;
+                }
+            }
+            tx.commit().map_err(sqlite_to_io_err)?;
+        }
+
+        // Move os segmentos legados para a pasta de backup `legacy_wal/`.
+        let backup_dir = self.config.dir.join(LEGACY_WAL_DIR_NAME);
+        std::fs::create_dir_all(&backup_dir)?;
+        for (idx, src_path) in migrated_paths {
+            let dst_path = backup_dir.join(format!("wal.{idx}"));
+            std::fs::rename(&src_path, &dst_path)?;
+        }
+
         #[cfg(unix)]
         {
-            File::open(&self.config.dir)?.sync_all()?;
+            std::fs::File::open(&backup_dir)?.sync_all()?;
+            std::fs::File::open(&self.config.dir)?.sync_all()?;
         }
-        self.active_file = Some(file);
-        self.active_index = target_index;
+
         Ok(())
     }
 
-    pub fn append(&mut self, payload: &[u8]) -> std::io::Result<()> {
-        if self.entry_count >= self.config.max_entries_per_segment {
-            self.entry_count = 0;
-            self.rotate_if_needed(self.active_index + 1)?;
-        }
-
-        let entry = WalEntry::new(payload.to_vec());
-        if let Some(file) = &mut self.active_file {
-            file.seek(SeekFrom::End(0))?;
-            entry.serialize(file)?;
-            if self.config.sync_on_append {
-                file.sync_all()?;
-            }
-            self.entry_count += 1;
-        }
+    pub fn append(&mut self, payload: &[u8]) -> io::Result<()> {
+        let checksum = i64::from(WalEntry::compute_checksum(payload));
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| io::Error::other("mutex da conexão SQLite envenenado"))?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(sqlite_to_io_err)?;
+        tx.execute(
+            "INSERT INTO wal_entries (payload, checksum) VALUES (?1, ?2)",
+            params![payload, checksum],
+        )
+        .map_err(sqlite_to_io_err)?;
+        tx.commit().map_err(sqlite_to_io_err)?;
         Ok(())
     }
 
-    pub fn recover(&mut self) -> std::io::Result<Vec<Vec<u8>>> {
+    pub fn recover(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| io::Error::other("mutex da conexão SQLite envenenado"))?;
+        let mut stmt = conn
+            .prepare("SELECT payload, checksum FROM wal_entries ORDER BY seq ASC")
+            .map_err(sqlite_to_io_err)?;
+        let rows = stmt
+            .query_map([], |row| {
+                let payload: Vec<u8> = row.get(0)?;
+                let checksum: i64 = row.get(1)?;
+                Ok((payload, checksum))
+            })
+            .map_err(sqlite_to_io_err)?;
+
         let mut valid_payloads = Vec::new();
-        for idx in self.discover_segments()? {
-            let path = self.segment_path(idx);
-            let payloads = recovery::recover(&path)?;
-            valid_payloads.extend(payloads);
+        for row in rows {
+            let (payload, checksum_raw) = row.map_err(sqlite_to_io_err)?;
+            let checksum = u32::try_from(checksum_raw).map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "checksum WAL fora do intervalo u32",
+                )
+            })?;
+            let entry = WalEntry { payload, checksum };
+            if !entry.verify() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "WAL checksum mismatch",
+                ));
+            }
+            valid_payloads.push(entry.payload);
         }
         Ok(valid_payloads)
+    }
+}
+
+fn sqlite_to_io_err(err: rusqlite::Error) -> io::Error {
+    match &err {
+        rusqlite::Error::SqliteFailure(ffi_err, _)
+            if matches!(
+                ffi_err.code,
+                rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+            ) =>
+        {
+            io::Error::new(io::ErrorKind::WouldBlock, err)
+        }
+        _ => io::Error::other(err),
     }
 }

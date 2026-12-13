@@ -30,8 +30,8 @@ fn test_crash_recovery_sigkill_ipc() {
         }
         if let Ok(n) = line.trim().parse::<u32>() {
             max_seen = n;
-            // Force crash after hitting at least 15 events
-            if n >= 15 {
+            // Force crash after hitting at least 25 events (spanning wal.0, wal.1, and wal.2)
+            if n >= 25 {
                 break;
             }
         }
@@ -41,12 +41,20 @@ fn test_crash_recovery_sigkill_ipc() {
     let _ = child.wait();
 
     assert!(
-        max_seen >= 15,
+        max_seen >= 25,
         "Child failed to flush expected minimum target before dying"
     );
 
+    let wal_dir = PathBuf::from(&dir_path);
+    for idx in 0..=2 {
+        assert!(
+            wal_dir.join(format!("wal.{idx}")).is_file(),
+            "Expected segment wal.{idx} to exist after crash"
+        );
+    }
+
     let config_recovery = arkhe_os_wormgraph::wal::WalConfig {
-        dir: PathBuf::from(dir_path),
+        dir: wal_dir,
         sync_on_append: true,
         max_entries_per_segment: 10,
     };

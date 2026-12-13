@@ -1,4 +1,5 @@
 pub mod frame;
+pub mod http;
 pub mod preamble;
 pub mod rpc;
 pub mod server;

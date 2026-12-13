@@ -1,0 +1,97 @@
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use arkhe_os_wormgraph::wal::{WalConfig, WriteAheadLog};
+use arkhe_os_wormgraph::WormGraph;
+use tracing::{error, info};
+
+const DEFAULT_DATA_DIR: &str = "/var/lib/arkhe/wormgraph";
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let _ = tracing_subscriber::fmt::try_init();
+
+    let data_dir = resolve_data_dir();
+    match run(data_dir).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            error!("arkhe-wormgraph falhou: {err}");
+            eprintln!("arkhe-wormgraph: erro: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn resolve_data_dir() -> PathBuf {
+    std::env::var_os("ARKHE_WORMGRAPH_DIR")
+        .filter(|val| !val.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR))
+}
+
+async fn run(data_dir: PathBuf) -> Result<(), String> {
+    let wal_config = WalConfig {
+        dir: data_dir.clone(),
+        ..WalConfig::default()
+    };
+
+    let mut wal = WriteAheadLog::open(wal_config)
+        .map_err(|e| format!("falha ao abrir WAL em '{}': {e}", data_dir.display()))?;
+    let recovered = wal.recover().map_err(|e| {
+        format!(
+            "falha ao recuperar entradas WAL em '{}': {e}",
+            data_dir.display()
+        )
+    })?;
+
+    let mut graph = WormGraph::new();
+    for (idx, payload) in recovered.into_iter().enumerate() {
+        graph
+            .append(idx as u64, payload, 0)
+            .await
+            .map_err(|e| format!("falha ao reidratar registro {idx} no WormGraph: {e}"))?;
+    }
+
+    graph
+        .verify_chain()
+        .map_err(|e| format!("falha na verificação da cadeia WormGraph: {e}"))?;
+    graph
+        .verify_canonical()
+        .await
+        .map_err(|e| format!("falha na verificação canônica do WormGraph: {e}"))?;
+
+    info!(
+        data_dir = %data_dir.display(),
+        records = graph.len(),
+        "arkhe-wormgraph inicializado e cadeia verificada"
+    );
+
+    shutdown_signal().await?;
+
+    info!("arkhe-wormgraph encerrado com sucesso");
+    Ok(())
+}
+
+async fn shutdown_signal() -> Result<(), String> {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .map_err(|e| format!("falha ao registrar manipulador SIGINT: {e}"))
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .map_err(|e| format!("falha ao registrar manipulador SIGTERM: {e}"))?;
+        sigterm.recv().await;
+        Ok::<(), String>(())
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<Result<(), String>>();
+
+    tokio::select! {
+        res = ctrl_c => res,
+        res = terminate => res,
+    }
+}

@@ -1,29 +1,29 @@
-# Arkhe OS Formal Verification
+# Verificação Formal do Arkhe OS
 
-## Canonical Source of Formal Verification
+## Fonte Canônica de Verificação Formal
 
-The legacy tautological Lean 4 stubs previously stored under `formal/Arkhe/` (`Exec.lean`, `Defense.lean`, `Invariants.lean`) have been removed to prevent false-positive audit coverage from trivial theorems.
+Os stubs tautológicos legados em Lean 4 anteriormente armazenados em `formal/Arkhe/` (`Exec.lean`, `Defense.lean`, `Invariants.lean`) foram removidos para evitar cobertura de auditoria falso-positiva decorrente de teoremas triviais.
 
-All active, non-trivial formal proofs and runtime enforcement live in the canonical Arkhe verification stack:
+Todas as provas formais ativas e não triviais e a imposição em tempo de execução residem na pilha canônica de verificação da Arkhe:
 
-1. **Lean 4 Computable Kernel (`AGIKernel`, Lean 4 `v4.32.0`, zero Mathlib, zero `sorry`)**:
-   - Source: `rafael-arkhe/arkhe` → `lean-llm-agi/AGIKernel.lean` and `lean-llm-agi/AGIKernelParams.lean`
-   - Reproducible build manifest: `rafael-arkhe/arkhe` → `lean-llm-agi/build-manifest.json`
-   - Isolated FFI bridge (`#![deny(unsafe_code)]` outside `ffi.rs`, pre-`dlopen` SHA-256 verification): `rafael-arkhe/arkhe` → `safe-core-monorepo/crates/arkhe-agi-lean-bridge`
+1. **Kernel Computável em Lean 4 (`AGIKernel`, Lean 4 `v4.32.0`, zero Mathlib, zero `sorry`)**:
+   - Código-fonte: `rafael-arkhe/arkhe` → `lean-llm-agi/AGIKernel.lean` e `lean-llm-agi/AGIKernelParams.lean`
+   - Manifesto de build reproduzível: `rafael-arkhe/arkhe` → `lean-llm-agi/build-manifest.json`
+   - Ponte FFI isolada (`#![deny(unsafe_code)]` fora de `ffi.rs`, verificação SHA-256 pré-`dlopen`): `rafael-arkhe/arkhe` → `safe-core-monorepo/crates/arkhe-agi-lean-bridge`
 
-2. **Canonical Runtime Enforcement (`arkhe-chain`)**:
-   - Containment kernel gate (`ContainmentGate::authorize_admitted`): `rafael-arkhe/arkhe-chain` → `kernel/arkhe-kernel/src/agi_gate.rs` and `kernel/arkhe-kernel/src/lib.rs`
-   - Task admission (`POST /v1/tasks`) and capability executor enforcement: `rafael-arkhe/arkhe-chain` → `orchestration/arkhe-runtime/src/task_admission.rs`
+2. **Imposição Canônica em Tempo de Execução (`arkhe-chain`)**:
+   - Portão do kernel de contenção (`ContainmentGate::authorize_admitted`): `rafael-arkhe/arkhe-chain` → `kernel/arkhe-kernel/src/agi_gate.rs` e `kernel/arkhe-kernel/src/lib.rs`
+   - Admissão de tarefas (`POST /v1/tasks`) e imposição no executor de capacidades: `rafael-arkhe/arkhe-chain` → `orchestration/arkhe-runtime/src/task_admission.rs`
 
-3. **TLA+ State-Machine & Rust Trace Refinement (`arkhe-chain`)**:
-   - Specifications: `rafael-arkhe/arkhe-chain` → `formal/spec/{admit,decide,resume}.tla`
-   - Deterministic Rust trace conformance & mutation testing in CI: `rafael-arkhe/arkhe-chain` → `formal/arkhe-tla-trace` and `.github/workflows/formal.yml`
+3. **Máquina de Estados TLA+ e Refinamento de Traços Rust (`arkhe-chain`)**:
+   - Especificações: `rafael-arkhe/arkhe-chain` → `formal/spec/{admit,decide,resume}.tla`
+   - Conformidade determinística de traços Rust e testes de mutação no CI: `rafael-arkhe/arkhe-chain` → `formal/arkhe-tla-trace` e `.github/workflows/formal.yml`
 
-4. **Deterministic WASM/Rust Invariant Verifier (`arkhe-chain`)**:
-   - Runtime AGI & kill-switch invariants: `rafael-arkhe/arkhe-chain` → `verification/crates/arkhe-verify-core` and `arkhe-verify-wasm`, validated by Kani, Z3, and Lean 4 (`rafael-arkhe/arkhe` → `lean-llm-agi/AGIKernel.lean`)
+4. **Verificador Determinístico de Invariantes WASM/Rust (`arkhe-chain`)**:
+   - Invariantes de runtime AGI e kill-switch: `rafael-arkhe/arkhe-chain` → `verification/crates/arkhe-verify-core` e `arkhe-verify-wasm`, validados por Kani, Z3 e Lean 4 (`rafael-arkhe/arkhe` → `lean-llm-agi/AGIKernel.lean`)
 
-## Remaining Local Artifacts in `arkhe-os/formal/`
+## Artefatos Locais Remanescentes em `arkhe-os/formal/`
 
-- `formal/tla/`: TLA+ models (`WormGraph.tla`, `Governance.tla`) checked by TLC in `.github/workflows/formal.yml`.
-- `formal/smt/`: SMT-LIB proofs (`field_arith.smt2`) checked by `cvc5` in `.github/workflows/formal.yml`.
-- `formal/saw/`: SAW verification scripts.
+- `formal/tla/`: Modelos TLA+ (`WormGraph.tla`, `Governance.tla`) verificados pelo TLC em `.github/workflows/formal.yml`.
+- `formal/smt/`: Provas SMT-LIB (`field_arith.smt2`) verificadas pelo `cvc5` em `.github/workflows/formal.yml`.
+- `formal/saw/`: Scripts de verificação SAW.

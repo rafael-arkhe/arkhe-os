@@ -113,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          for bin in arkhe arkhe-os arkhe-tui arkhe-mcp arkhe-verify; do
+          for bin in arkhe arkhe-os arkhe-mcp arkhe-verify; do
             if [ -f "target/${TARGET}/release/${bin}" ]; then
               cp "target/${TARGET}/release/${bin}" \
                  "dist/${bin}-${TARGET}"

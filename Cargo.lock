@@ -405,6 +405,7 @@ name = "arkhe-cli-tui"
 version = "0.1.0"
 dependencies = [
  "arkhe-l10n",
+ "blake3",
  "crossterm",
  "hex",
  "ratatui",

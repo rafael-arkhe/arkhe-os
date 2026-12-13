@@ -8,13 +8,13 @@ use crossterm::terminal::{
 };
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Tabs};
 use ratatui::{Frame, Terminal};
 
 use crate::app::{App, Screen};
-use crate::data::DataSource;
+use crate::data::{ArkheStatus, DataSource};
 use crate::screens;
 use crate::theme::Palette;
 
@@ -180,18 +180,47 @@ pub fn draw(
     data: &dyn DataSource,
 ) {
     let size = frame.area();
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3),
-            Constraint::Min(10),
-            Constraint::Length(1),
-        ])
-        .split(size);
+    if data.is_demo() {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(1),
+                Constraint::Length(3),
+                Constraint::Min(10),
+                Constraint::Length(1),
+            ])
+            .split(size);
 
-    render_tabs(frame, chunks[0], app.screen);
-    render_screen(frame, chunks[1], app, infer_state, data);
-    render_status_bar(frame, chunks[2], app, data);
+        render_demo_banner(frame, chunks[0]);
+        render_tabs(frame, chunks[1], app.screen);
+        render_screen(frame, chunks[2], app, infer_state, data);
+        render_status_bar(frame, chunks[3], app, data);
+    } else {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(3),
+                Constraint::Min(10),
+                Constraint::Length(1),
+            ])
+            .split(size);
+
+        render_tabs(frame, chunks[0], app.screen);
+        render_screen(frame, chunks[1], app, infer_state, data);
+        render_status_bar(frame, chunks[2], app, data);
+    }
+}
+
+fn render_demo_banner(frame: &mut Frame<'_>, area: Rect) {
+    let style = Style::default()
+        .fg(Palette::PARTIAL)
+        .bg(Palette::SURFACE)
+        .add_modifier(Modifier::BOLD);
+    let line = Line::from(vec![
+        Span::styled(format!(" {} ", ArkheStatus::Partial.symbol()), style),
+        Span::styled(arkhe_l10n::t("tui.demo.banner"), style),
+    ]);
+    frame.render_widget(Paragraph::new(line).style(style), area);
 }
 
 fn render_tabs(frame: &mut Frame<'_>, area: Rect, current: Screen) {
@@ -416,6 +445,6 @@ mod tests {
 
         assert!(rendered.contains("Tab/Shift+Tab"));
         assert!(rendered.contains("Esc: voltar ao painel"));
-        assert!(rendered.contains("[Ctrl+C] sair"));
+        assert!(rendered.contains("[Esc] painel/reiniciar"));
     }
 }

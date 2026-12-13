@@ -82,3 +82,44 @@ mod tests {
         assert_eq!(DEFAULT_BIND_ADDR, "0.0.0.0:8080");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::build_router;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn metrics_endpoint_exposes_http_counters_and_histograms() {
+        let app = build_router();
+        let health = app
+            .clone()
+            .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(health.status(), StatusCode::OK);
+
+        let metrics_resp = app
+            .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(metrics_resp.status(), StatusCode::OK);
+        let body = String::from_utf8(
+            metrics_resp
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("http_requests_total"));
+        assert!(body.contains("http_request_duration_seconds_bucket"));
+        assert!(body.contains("service=\"arkhe-os-core\""));
+    }
+}

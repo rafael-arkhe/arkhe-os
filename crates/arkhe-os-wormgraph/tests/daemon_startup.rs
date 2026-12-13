@@ -1,0 +1,60 @@
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
+
+use tempfile::TempDir;
+
+#[cfg(unix)]
+#[test]
+fn arkhe_wormgraph_initializes_data_dir_and_exits_cleanly_on_sigterm() {
+    let tmp = TempDir::new().expect("falha ao criar diretório temporário");
+    let data_dir = tmp.path().join("wormgraph");
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-wormgraph"))
+        .env("ARKHE_WORMGRAPH_DIR", &data_dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("falha ao iniciar arkhe-wormgraph");
+
+    let stdout = child.stdout.take().expect("stdout ausente");
+    let mut reader = BufReader::new(stdout);
+    let mut line = String::new();
+    let mut ready = false;
+
+    for _ in 0..20 {
+        line.clear();
+        let n = reader.read_line(&mut line).expect("falha ao ler stdout");
+        if n == 0 {
+            break;
+        }
+        if line.contains("arkhe-wormgraph inicializado") {
+            ready = true;
+            break;
+        }
+    }
+
+    assert!(ready, "arkhe-wormgraph não sinalizou inicialização");
+    assert!(
+        data_dir.is_dir(),
+        "diretório de dados do wormgraph não foi criado"
+    );
+    assert!(
+        data_dir.join("wal.0").is_file(),
+        "segmento WAL inicial não foi criado em {}",
+        data_dir.display()
+    );
+
+    let kill_status = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .expect("falha ao enviar SIGTERM");
+    assert!(kill_status.success(), "falha ao enviar SIGTERM");
+
+    let status = child
+        .wait()
+        .expect("falha ao aguardar encerramento do arkhe-wormgraph");
+    assert!(
+        status.success(),
+        "arkhe-wormgraph não encerrou com código 0 após SIGTERM: {status:?}"
+    );
+}

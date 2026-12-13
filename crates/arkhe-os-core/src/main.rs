@@ -1,5 +1,9 @@
+use std::process::ExitCode;
+
 use arkhe_os_core::status::component_status;
 use axum::{routing::get, Json, Router};
+
+const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
 
 fn router() -> Router {
     arkhe_telemetry::instrument(
@@ -10,23 +14,54 @@ fn router() -> Router {
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("arkhe-os: erro: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn resolve_bind_addr() -> String {
+    std::env::var("ARKHE_OS_ADDR")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_string())
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let telemetry = arkhe_telemetry::init("arkhe-os", "info,arkhe_os=info")
         .await
-        .expect("telemetry init");
+        .map_err(|e| format!("falha ao inicializar telemetria: {e}"))?;
+
     let app = router();
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await.unwrap();
-    tracing::info!(addr = "0.0.0.0:8080", "arkhe-os listening");
+    let addr = resolve_bind_addr();
+    let listener = tokio::net::TcpListener::bind(&addr)
+        .await
+        .map_err(|e| format!("falha ao vincular endereço {addr}: {e}"))?;
+    let local_addr = listener.local_addr()?;
+    tracing::info!(addr = %local_addr, "arkhe-os em execução");
+
     axum::serve(listener, app)
         .with_graceful_shutdown(arkhe_telemetry::shutdown_signal())
         .await
-        .unwrap();
+        .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"))?;
+
+    tracing::info!("arkhe-os encerrado com sucesso");
     telemetry.shutdown().await;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_bind_addr_is_port_8080() {
+        assert_eq!(DEFAULT_BIND_ADDR, "0.0.0.0:8080");
+    }
 
     #[tokio::test]
     async fn exposes_metrics_and_handles_traceparent_without_leaking_query() {

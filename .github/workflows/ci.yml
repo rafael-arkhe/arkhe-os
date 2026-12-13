@@ -88,6 +88,10 @@ jobs:
         run: bash scripts/ci/check-internal-consistency.sh
       - name: "dependência arkhe-telemetry nos serviços de runtime"
         run: python3 scripts/ci/check_telemetry_deps.py
+      - name: "validação de docker-compose.yml e chaves YAML duplicadas"
+        run: |
+          python3 scripts/ci/check_compose_yaml.py
+          docker compose config --quiet
 
   deny:
     name: "supply chain"

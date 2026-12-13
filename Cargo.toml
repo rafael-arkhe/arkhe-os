@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     # Camada 0 — Fundamentos
+    "crates/arkhe-health",
     "crates/arkhe-l10n",
     "crates/arkhe-observability",
     "crates/arkhe-mmr",
@@ -59,6 +60,7 @@ members = [
 license = "AGPL-3.0-only"
 
 [workspace.dependencies]
+arkhe-health = { path = "crates/arkhe-health", version = "0.1.0" }
 arkhe-mmr = { path = "crates/arkhe-mmr", version = "0.2.0" }
 arkhe-replay = { path = "crates/arkhe-replay", version = "0.1.0" }
 arkhe-e2e = { path = "crates/arkhe-e2e", version = "0.1.0" }

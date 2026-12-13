@@ -67,3 +67,181 @@ fn test_wal_append_and_recover() {
     assert_eq!(recovered[1], b"payload2");
     assert_eq!(recovered[2], b"payload3");
 }
+
+#[test]
+fn test_wal_monotonic_segments_across_multiple_rotations() {
+    let dir = tempdir().unwrap();
+    let config = WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 2,
+    };
+
+    let mut wal = WriteAheadLog::open(config).unwrap();
+    for i in 0..7 {
+        wal.append(format!("entry-{i}").as_bytes()).unwrap();
+    }
+    drop(wal);
+
+    for idx in 0..=3 {
+        assert!(
+            dir.path().join(format!("wal.{idx}")).is_file(),
+            "expected wal.{idx} to exist"
+        );
+    }
+
+    // Create unrelated non-segment files that must be ignored during scanning.
+    std::fs::write(dir.path().join("notes.txt"), b"ignore me").unwrap();
+    std::fs::write(dir.path().join("wal.bak"), b"ignore me").unwrap();
+    std::fs::create_dir(dir.path().join("wal.99")).unwrap();
+
+    let mut wal2 = WriteAheadLog::open(WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 2,
+    })
+    .unwrap();
+    let recovered = wal2.recover().unwrap();
+
+    let expected: Vec<Vec<u8>> = (0..7).map(|i| format!("entry-{i}").into_bytes()).collect();
+    assert_eq!(recovered, expected);
+}
+
+#[test]
+fn test_wal_reopen_restores_active_segment_and_appends() {
+    let dir = tempdir().unwrap();
+    let make_config = || WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 2,
+    };
+
+    {
+        let mut wal = WriteAheadLog::open(make_config()).unwrap();
+        wal.append(b"e0").unwrap();
+        wal.append(b"e1").unwrap();
+        wal.append(b"e2").unwrap();
+    }
+
+    // Reopen when wal.1 has 1/2 entries; next append fills wal.1 and the one after rotates to wal.2.
+    {
+        let mut wal = WriteAheadLog::open(make_config()).unwrap();
+        wal.append(b"e3").unwrap();
+        assert!(!dir.path().join("wal.2").exists());
+        wal.append(b"e4").unwrap();
+        assert!(dir.path().join("wal.2").is_file());
+    }
+
+    // Reopen when wal.2 has 1/2 entries, fill it, then reopen when full and append to verify rotation to wal.3.
+    {
+        let mut wal = WriteAheadLog::open(make_config()).unwrap();
+        wal.append(b"e5").unwrap();
+        assert!(!dir.path().join("wal.3").exists());
+    }
+    {
+        let mut wal = WriteAheadLog::open(make_config()).unwrap();
+        wal.append(b"e6").unwrap();
+        assert!(dir.path().join("wal.3").is_file());
+    }
+
+    let mut wal = WriteAheadLog::open(make_config()).unwrap();
+    let recovered = wal.recover().unwrap();
+    let expected: Vec<Vec<u8>> = (0..7).map(|i| format!("e{i}").into_bytes()).collect();
+    assert_eq!(recovered, expected);
+}
+
+#[test]
+fn test_wal_mid_file_checksum_corruption_fails_without_truncating() {
+    let dir = tempdir().unwrap();
+    let config = WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 10,
+    };
+
+    {
+        let mut wal = WriteAheadLog::open(config).unwrap();
+        wal.append(b"first-entry").unwrap();
+        wal.append(b"second-entry").unwrap();
+        wal.append(b"third-entry").unwrap();
+    }
+
+    let wal_path = dir.path().join("wal.0");
+    let mut bytes = std::fs::read(&wal_path).unwrap();
+    let original_len = bytes.len() as u64;
+
+    // Entry layout: [len: 4][crc: 4][payload: len]
+    let first_len = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
+    let second_payload_start = 4 + 4 + first_len + 4 + 4;
+    bytes[second_payload_start] ^= 0xFF;
+    std::fs::write(&wal_path, &bytes).unwrap();
+
+    let err = WriteAheadLog::open(WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 10,
+    })
+    .err()
+    .expect("expected InvalidData error on mid-file checksum corruption");
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+
+    let after_len = std::fs::metadata(&wal_path).unwrap().len();
+    assert_eq!(
+        after_len, original_len,
+        "segment file must not be truncated on checksum corruption"
+    );
+}
+
+#[test]
+fn test_wal_partial_header_and_huge_length_prefix_truncate_safely() {
+    use std::io::Write;
+
+    let dir = tempdir().unwrap();
+    let make_config = || WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 10,
+    };
+
+    {
+        let mut wal = WriteAheadLog::open(make_config()).unwrap();
+        wal.append(b"valid-entry").unwrap();
+    }
+
+    let wal_path = dir.path().join("wal.0");
+    let valid_len = std::fs::metadata(&wal_path).unwrap().len();
+
+    // Case 1: partial 2-byte length header at EOF
+    {
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&wal_path)
+            .unwrap();
+        file.write_all(&[0x01, 0x02]).unwrap();
+        file.sync_all().unwrap();
+    }
+    {
+        let mut wal = WriteAheadLog::open(make_config()).unwrap();
+        let recovered = wal.recover().unwrap();
+        assert_eq!(recovered, vec![b"valid-entry".to_vec()]);
+        assert_eq!(std::fs::metadata(&wal_path).unwrap().len(), valid_len);
+    }
+
+    // Case 2: corrupt u32::MAX length prefix at EOF must not OOM and must truncate cleanly
+    {
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&wal_path)
+            .unwrap();
+        file.write_all(&u32::MAX.to_le_bytes()).unwrap();
+        file.write_all(&[0xDE, 0xAD, 0xBE, 0xEF]).unwrap();
+        file.write_all(b"abc").unwrap();
+        file.sync_all().unwrap();
+    }
+    {
+        let mut wal = WriteAheadLog::open(make_config()).unwrap();
+        let recovered = wal.recover().unwrap();
+        assert_eq!(recovered, vec![b"valid-entry".to_vec()]);
+        assert_eq!(std::fs::metadata(&wal_path).unwrap().len(), valid_len);
+    }
+}

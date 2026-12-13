@@ -1,4 +1,5 @@
 use arkhe_ai_mcp::rpc::handle_rpc;
+use arkhe_os_core::telemetry;
 use axum::{
     extract::Json,
     routing::{get, post},
@@ -8,12 +9,21 @@ use serde_json::{json, Value};
 
 #[tokio::main]
 async fn main() {
-    let app = Router::new()
-        .route("/health", get(|| async { "OK" }))
-        .route("/mcp", post(mcp));
+    let guard = telemetry::init("arkhe-ai-mcp").await.unwrap_or_else(|e| {
+        eprintln!("arkhe-ai-mcp telemetry init warning: {e}");
+        None
+    });
+    let app = telemetry::instrument_http(
+        Router::new()
+            .route("/health", get(|| async { "OK" }))
+            .route("/mcp", post(mcp)),
+    );
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8081").await.unwrap();
     println!("arkhe-mcp running on port 8081");
     axum::serve(listener, app).await.unwrap();
+    if let Some(guard) = guard {
+        let _ = tokio::task::spawn_blocking(move || guard.shutdown()).await;
+    }
 }
 
 async fn mcp(Json(body): Json<Value>) -> Json<Value> {

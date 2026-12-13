@@ -22,3 +22,16 @@ jobs:
       baseline_path: .github/ptbr-baseline.json
       config_path: .github/ptbr-guard.json
       artifact_name: ptbr-governance-report-arkhe-os
+
+  ptbr-hygiene:
+    name: pt-BR Hygiene Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run pt-BR hygiene checker
+        run: python3 tools/scripts/check_ptbr_hygiene.py

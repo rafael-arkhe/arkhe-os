@@ -179,6 +179,16 @@ pub fn draw(
     infer_state: &screens::InferState,
     data: &dyn DataSource,
 ) {
+    draw_with_locale(frame, app, infer_state, data, arkhe_l10n::Locale::active());
+}
+
+pub fn draw_with_locale(
+    frame: &mut Frame<'_>,
+    app: &App,
+    infer_state: &screens::InferState,
+    data: &dyn DataSource,
+    locale: arkhe_l10n::Locale,
+) {
     let size = frame.area();
     if data.is_demo() {
         let chunks = Layout::default()
@@ -223,10 +233,10 @@ fn render_demo_banner(frame: &mut Frame<'_>, area: Rect) {
     frame.render_widget(Paragraph::new(line).style(style), area);
 }
 
-fn render_tabs(frame: &mut Frame<'_>, area: Rect, current: Screen) {
+fn render_tabs(frame: &mut Frame<'_>, area: Rect, current: Screen, locale: arkhe_l10n::Locale) {
     let titles: Vec<Line> = Screen::ALL
         .iter()
-        .map(|s| Line::from(format!("[{}] {}", s.index() + 1, s.title())))
+        .map(|s| Line::from(format!("[{}] {}", s.index() + 1, s.title_for(locale))))
         .collect();
     let tabs = Tabs::new(titles)
         .select(current.index())
@@ -247,13 +257,21 @@ fn render_screen(
     app: &App,
     infer_state: &screens::InferState,
     data: &dyn DataSource,
+    conn: &ConnectionInfo,
+    locale: arkhe_l10n::Locale,
 ) {
     match app.screen {
         Screen::Dashboard => {
-            screens::dashboard::render(frame, area, &data.global_state());
+            screens::dashboard::render_with_context(
+                frame,
+                area,
+                &data.global_state(),
+                conn,
+                locale,
+            );
         }
         Screen::Gates => {
-            screens::gates::render(frame, area, &data.gates());
+            screens::gates::render_with_locale(frame, area, &data.gates(), locale);
         }
         Screen::WormGraph => {
             let events = data.worm_events(app.wormgraph_limit);
@@ -262,10 +280,16 @@ fn render_screen(
                 let dim = Block::default().style(Style::default().bg(Palette::BG));
                 frame.render_widget(dim, area);
                 if let Some(ev) = events.get(app.wormgraph_selected) {
-                    screens::wormgraph::render_detail(frame, detail_area, ev);
+                    screens::wormgraph::render_detail_with_locale(frame, detail_area, ev, locale);
                 }
             } else {
-                screens::wormgraph::render(frame, area, &events, app.wormgraph_selected);
+                screens::wormgraph::render_with_locale(
+                    frame,
+                    area,
+                    &events,
+                    app.wormgraph_selected,
+                    locale,
+                );
             }
         }
         Screen::Invariants => {
@@ -275,29 +299,48 @@ fn render_screen(
                 let dim = Block::default().style(Style::default().bg(Palette::BG));
                 frame.render_widget(dim, area);
                 if let Some(inv) = invariants.get(app.invariants_selected) {
-                    screens::invariants::render_detail(frame, detail_area, inv);
+                    screens::invariants::render_detail_with_locale(frame, detail_area, inv, locale);
                 }
             } else {
-                screens::invariants::render(frame, area, &invariants, app.invariants_selected);
+                screens::invariants::render_with_locale(
+                    frame,
+                    area,
+                    &invariants,
+                    app.invariants_selected,
+                    locale,
+                );
             }
         }
         Screen::Infer => {
-            screens::infer::render(frame, area, infer_state);
+            screens::infer::render_with_context(frame, area, infer_state, conn, locale);
         }
     }
 }
 
 pub fn status_bar_hints(screen: Screen) -> &'static str {
+    status_bar_hints_for(screen, arkhe_l10n::Locale::active())
+}
+
+pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> &'static str {
     match screen {
-        Screen::Infer => arkhe_l10n::t("tui.status.hints.infer"),
-        Screen::WormGraph | Screen::Invariants => arkhe_l10n::t("tui.status.hints.list"),
-        _ => arkhe_l10n::t("tui.status.hints.default"),
+        Screen::Infer => arkhe_l10n::t_for(locale, "tui.status.hints.infer"),
+        Screen::WormGraph | Screen::Invariants => {
+            arkhe_l10n::t_for(locale, "tui.status.hints.list")
+        }
+        _ => arkhe_l10n::t_for(locale, "tui.status.hints.default"),
     }
 }
 
-fn render_status_bar(frame: &mut Frame<'_>, area: Rect, app: &App, data: &dyn DataSource) {
+fn render_status_bar(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &App,
+    data: &dyn DataSource,
+    conn: &ConnectionInfo,
+    locale: arkhe_l10n::Locale,
+) {
     let state = data.global_state();
-    let hints = status_bar_hints(app.screen);
+    let hints = status_bar_hints_for(app.screen, locale);
     let anchor_ok = state.trust_anchor.is_some();
     let anchor_marker = if anchor_ok { "\u{2713}" } else { "\u{2717}" };
     let anchor_colour = if anchor_ok {
@@ -306,16 +349,48 @@ fn render_status_bar(frame: &mut Frame<'_>, area: Rect, app: &App, data: &dyn Da
         Palette::FAILED
     };
 
-    let line = Line::from(vec![
+    let (mode_symbol, mode_label, mode_colour) = match conn.mode {
+        DataSourceMode::Live => (
+            "\u{25CF}",
+            arkhe_l10n::t_for(locale, "tui.status.mode.live"),
+            Palette::VERIFIED,
+        ),
+        DataSourceMode::Disconnected => (
+            "\u{2717}",
+            arkhe_l10n::t_for(locale, "tui.status.mode.disconnected"),
+            Palette::FAILED,
+        ),
+        DataSourceMode::Demo => (
+            "\u{26A0}",
+            arkhe_l10n::t_for(locale, "tui.status.mode.demo"),
+            Palette::PARTIAL,
+        ),
+    };
+
+    let mut spans = vec![
+        Span::styled(
+            format!("{mode_symbol} {mode_label} "),
+            Style::default().fg(mode_colour),
+        ),
         Span::styled(
             anchor_marker.to_string(),
             Style::default().fg(anchor_colour),
         ),
-        Span::raw(arkhe_l10n::t("tui.status.anchor_label")),
+        Span::raw(arkhe_l10n::t_for(locale, "tui.status.anchor_label")),
         Span::styled(hints, Palette::dim()),
-    ]);
+    ];
 
-    frame.render_widget(Paragraph::new(line).style(Palette::base()), area);
+    if app.screen == Screen::Infer {
+        spans.push(Span::styled(
+            arkhe_l10n::t_for(locale, "tui.status.ctrl_c_quit"),
+            Palette::dim(),
+        ));
+    }
+
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)).style(Palette::base()),
+        area,
+    );
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {

@@ -4,10 +4,8 @@ Before=arkhe-boot-verify.target
 DefaultDependencies=no
 
 [Service]
-Type=exec
+Type=oneshot
 ExecStart=/usr/bin/arkhe-verify --boot-check
-Restart=on-failure
-RestartSec=5
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

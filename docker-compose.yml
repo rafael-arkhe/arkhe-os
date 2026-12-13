@@ -61,6 +61,31 @@ services:
           cpus: "1.0"
           memory: 1G
 
+  arkhe-health-agent:
+    # Sidecar fora de processo que expõe /healthz e /readyz uniformes para arkhe-os e arkhe-mcp.
+    image: ghcr.io/rafael-arkhe/arkhe-health-agent:latest
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["--config", "/etc/arkhe-health/probes.toml"]
+    ports:
+      - "127.0.0.1:9091:9091"
+    volumes:
+      - ./ops/health-agent/arkhe-os-probes.toml:/etc/arkhe-health/probes.toml:ro
+    depends_on:
+      arkhe-os:
+        condition: service_healthy
+      arkhe-mcp:
+        condition: service_started
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.05"
+          memory: 32M
+
   arkhe-tui:
     image: arkhe-tui:local
     build:

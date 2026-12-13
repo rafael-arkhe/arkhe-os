@@ -9,6 +9,31 @@ use axum::{
     Router,
 };
 use serde_json::{json, Value};
+use std::sync::Arc;
+
+fn default_health_registry() -> Arc<HealthRegistry> {
+    Arc::new(
+        HealthRegistry::new("arkhe-ai-mcp")
+            .with_check(SyncHealthCheck::new("json_rpc", || {
+                let raw = handle_rpc(r#"{"jsonrpc":"2.0","id":"readyz","method":"ping"}"#);
+                serde_json::from_str::<Value>(&raw)
+                    .map(|v| v.get("result").is_some() && v.get("error").is_none())
+                    .unwrap_or(false)
+            }))
+            .with_check(SyncHealthCheck::new("os_components", || {
+                component_status()
+                    .iter()
+                    .any(|c| c.name == "liveness" && c.state == "UP")
+            })),
+    )
+}
+
+fn build_app(registry: Arc<HealthRegistry>) -> Router {
+    Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route("/mcp", post(mcp))
+        .merge(arkhe_health::axum::router(registry))
+}
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8081";
 #[cfg(unix)]

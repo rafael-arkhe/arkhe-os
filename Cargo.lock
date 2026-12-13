@@ -372,6 +372,7 @@ name = "arkhe-ai-mcp"
 version = "0.1.0"
 dependencies = [
  "arkhe-ai-core",
+ "arkhe-health",
  "arkhe-l10n",
  "arkhe-observability",
  "arkhe-os-core",
@@ -532,6 +533,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "arkhe-health"
+version = "0.1.0"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=a2d594136f80ee9dc187e20aacb3eb8a61740a3a#a2d594136f80ee9dc187e20aacb3eb8a61740a3a"
+dependencies = [
+ "async-trait",
+ "axum",
+ "serde",
+ "tokio",
+]
+
+[[package]]
 name = "arkhe-hubble-ml"
 version = "0.1.0"
 dependencies = [
@@ -650,6 +662,7 @@ dependencies = [
 name = "arkhe-os-core"
 version = "0.1.0"
 dependencies = [
+ "arkhe-health",
  "arkhe-l10n",
  "arkhe-observability",
  "axum",

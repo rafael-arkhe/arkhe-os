@@ -10,9 +10,14 @@ path = "src/main.rs"
 
 [dependencies]
 arkhe-l10n = { path = "../arkhe-l10n" }
+arkhe-telemetry = { workspace = true, features = ["axum"] }
 serde = { workspace = true }
 serde_json = "1.0"
 thiserror = { workspace = true }
 blake3 = { workspace = true }
 tokio = { workspace = true }
+tracing = { workspace = true }
 axum = { workspace = true }
+
+[dev-dependencies]
+reqwest = { workspace = true }

@@ -270,22 +270,22 @@ fn live_inference_routes_to_v1_work_and_validates_record_hash() {
             post(move |Json(body): Json<Value>| {
                 let record_hash = hex_clone.clone();
                 async move {
-                    let prompt = body
-                        .get("prompt")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    if prompt == "trigger_error" {
+                    let work: arkhe_runtime_client::ProposedWork = serde_json::from_value(body)
+                        .expect("payload deve ser ProposedWork canônico");
+                    let error_digest = arkhe_runtime_client::Digest32::blake3(
+                        b"AKG:CLIENT:PARAMS:v1\0",
+                        b"trigger_error",
+                    );
+                    if work.intent.parameters_digest == error_digest {
                         return (StatusCode::FORBIDDEN, Json(json!({"error": "denied"})));
                     }
                     (
                         StatusCode::OK,
                         Json(json!({
                             "record_hash": record_hash,
-                            "output": format!("verified:{prompt}"),
-                            "model_id": "arkhe-runtime-v1",
-                            "cost": 0.0025,
-                            "input_tokens": 4,
-                            "output_tokens": 8
+                            "intent_digest": work.intent.digest().to_hex(),
+                            "worker_digest": record_hash,
+                            "formal_verdict": format!("verified:{}", work.intent.requested_by),
                         })),
                     )
                 }
@@ -303,8 +303,8 @@ fn live_inference_routes_to_v1_work_and_validates_record_hash() {
         .expect("live /v1/work should succeed");
     assert!(!result.is_demo);
     assert_eq!(result.record_hash, expected_hash);
-    assert_eq!(result.output, "verified:check posture");
-    assert_eq!(result.model_id, "arkhe-runtime-v1");
+    assert_eq!(result.output, "verified:arkhe-cli-tui");
+    assert_eq!(result.model_id, "arkhe-runtime");
 
     let denied = source
         .execute("trigger_error", "text_generation")

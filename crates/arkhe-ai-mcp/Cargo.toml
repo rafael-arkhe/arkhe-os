@@ -12,6 +12,7 @@ path = "src/main.rs"
 arkhe-l10n = { path = "../arkhe-l10n" }
 arkhe-observability = { path = "../arkhe-observability" }
 arkhe-os-core = { path = "../arkhe-os-core" }
+arkhe-runtime-client = { workspace = true }
 arkhe-telemetry = { workspace = true, features = ["axum"] }
 postcard = { workspace = true }
 serde = { workspace = true }

@@ -3,6 +3,7 @@ use std::sync::{Arc, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use arkhe_runtime_client::{ArkheRuntimeClient, ProposedWork, RuntimeClientError};
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
@@ -179,30 +180,10 @@ pub fn map_components(
     (state, gates)
 }
 
-#[derive(Debug, Serialize)]
-struct WorkRequestPayload<'a> {
-    prompt: &'a str,
-    capability: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    trust_anchor: Option<&'a str>,
-}
-
-#[derive(Debug, Deserialize)]
-struct WorkResponsePayload {
-    record_hash: Option<String>,
-    output: Option<String>,
-    formal_verdict: Option<String>,
-    model_id: Option<String>,
-    cost: Option<f64>,
-    input_tokens: Option<usize>,
-    output_tokens: Option<usize>,
-}
-
 pub struct RuntimeDataSource {
     config: RuntimeConfig,
     snapshot: Arc<RwLock<RuntimeSnapshot>>,
     client: reqwest::Client,
-    exec_client: reqwest::Client,
     runtime: Arc<tokio::runtime::Runtime>,
     stop_flag: Arc<AtomicBool>,
     poller: Option<JoinHandle<()>>,
@@ -223,12 +204,6 @@ impl RuntimeDataSource {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
-        let exec_client = reqwest::Client::builder()
-            .connect_timeout(config.poll_timeout)
-            .timeout(config.execute_timeout)
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
-
         let runtime = Arc::new(
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -242,7 +217,6 @@ impl RuntimeDataSource {
             config,
             snapshot: Arc::new(RwLock::new(initial)),
             client,
-            exec_client,
             runtime,
             stop_flag: Arc::new(AtomicBool::new(false)),
             poller: None,
@@ -433,66 +407,68 @@ impl DataSource for RuntimeDataSource {
 
         let work_url = format!("{}/v1/work", runtime_url.trim_end_matches('/'));
         let trust_anchor = self.global_state().trust_anchor;
-        let payload = WorkRequestPayload {
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let work = ProposedWork::from_prompt(
+            "arkhe-cli-tui",
             prompt,
             capability,
-            trust_anchor: trust_anchor.as_deref(),
-        };
+            trust_anchor.as_deref(),
+            now_secs,
+        );
+        let sdk_client = ArkheRuntimeClient::with_timeout(
+            runtime_url.to_string(),
+            self.config.runtime_token.clone(),
+            self.config.execute_timeout,
+        )
+        .map_err(|err| {
+            arkhe_l10n::t_fmt(
+                "tui.infer.error.runtime_request",
+                &[("url", &work_url), ("detail", &err.to_string())],
+            )
+        })?;
 
         self.runtime.block_on(async {
-            let mut req = self.exec_client.post(&work_url).json(&payload);
-            if let Some(token) = &self.config.runtime_token {
-                req = req.bearer_auth(token);
-            }
+            let parsed = sdk_client
+                .submit_work(&work)
+                .await
+                .map_err(|err| match err {
+                    RuntimeClientError::HttpStatus { status, body } => {
+                        let status_str = status.to_string();
+                        let detail = if body.trim().is_empty() {
+                            "error".to_string()
+                        } else {
+                            body
+                        };
+                        arkhe_l10n::t_fmt(
+                            "tui.infer.error.runtime_http",
+                            &[("status", &status_str), ("detail", &detail)],
+                        )
+                    }
+                    RuntimeClientError::InvalidResponse(_) => {
+                        arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
+                    }
+                    other => arkhe_l10n::t_fmt(
+                        "tui.infer.error.runtime_request",
+                        &[("url", &work_url), ("detail", &other.to_string())],
+                    ),
+                })?;
 
-            let resp = req.send().await.map_err(|err| {
-                arkhe_l10n::t_fmt(
-                    "tui.infer.error.runtime_request",
-                    &[("url", &work_url), ("detail", &err.to_string())],
-                )
-            })?;
-
-            let status = resp.status();
-            if !status.is_success() {
-                let body = resp.text().await.unwrap_or_default();
-                let status_str = status.as_u16().to_string();
-                let detail = if body.trim().is_empty() {
-                    status.canonical_reason().unwrap_or("error").to_string()
-                } else {
-                    body
-                };
-                return Err(arkhe_l10n::t_fmt(
-                    "tui.infer.error.runtime_http",
-                    &[("status", &status_str), ("detail", &detail)],
-                ));
-            }
-
-            let parsed: WorkResponsePayload = resp.json().await.map_err(|_| {
+            let record_hash = parse_hash32(&parsed.record_hash).ok_or_else(|| {
                 arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
             })?;
 
-            let record_hash = parsed
-                .record_hash
-                .as_deref()
-                .and_then(parse_hash32)
-                .ok_or_else(|| {
-                    arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
-                })?;
-
-            let output = parsed
-                .output
-                .or(parsed.formal_verdict)
-                .unwrap_or_else(|| "OK".to_string());
+            let output = parsed.formal_verdict.unwrap_or_else(|| "OK".to_string());
 
             Ok(InferenceResult {
                 output,
-                model_id: parsed.model_id.unwrap_or_else(|| "arkhe-runtime".into()),
+                model_id: "arkhe-runtime".into(),
                 record_hash,
-                cost: parsed.cost.unwrap_or(0.0),
-                input_tokens: parsed
-                    .input_tokens
-                    .unwrap_or_else(|| (prompt.chars().count() / 4).max(1)),
-                output_tokens: parsed.output_tokens.unwrap_or(0),
+                cost: 0.0,
+                input_tokens: (prompt.chars().count() / 4).max(1),
+                output_tokens: 0,
                 is_demo: false,
             })
         })

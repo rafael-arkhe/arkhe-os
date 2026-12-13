@@ -3,6 +3,7 @@ use std::process::ExitCode;
 use arkhe_cli_tui::data::MockDataSource;
 use arkhe_cli_tui::runner;
 use arkhe_cli_tui::runtime::{RuntimeConfig, RuntimeDataSource, DEFAULT_ENDPOINT};
+use clap::Parser;
 
 #[derive(Debug, Parser)]
 #[command(name = "arkhe-tui", version, about = "Terminal UI para o Arkhe OS")]

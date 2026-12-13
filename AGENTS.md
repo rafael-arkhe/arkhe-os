@@ -44,6 +44,16 @@ RUSTFLAGS="-D warnings" cargo test --workspace --all-features
 RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
 ```
 
+### Python (Ruff em toda a árvore)
+
+Workflow de CI: job `python-ruff` em `.github/workflows/python-lint.yml` (configuração na raiz em `ruff.toml`, mirando Python 3.10).
+
+```bash
+pip install ruff==0.17.6
+ruff check .
+ruff format --check .
+```
+
 ### Python e TypeScript/Node (`ptbr-localization`)
 
 Workflow de CI: job `ptbr-localization` em `.github/workflows/ci.yml`.

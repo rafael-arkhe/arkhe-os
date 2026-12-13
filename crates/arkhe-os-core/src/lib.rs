@@ -1,6 +1,7 @@
 pub mod config;
 pub mod error;
 pub mod formats;
+pub mod http;
 pub mod status;
 pub mod types;
 

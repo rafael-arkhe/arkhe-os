@@ -44,11 +44,17 @@ RUSTFLAGS="-D warnings" cargo test --workspace --all-features
 RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
 ```
 
-### Python e TypeScript/Node (`ptbr-localization`)
+### Python e TypeScript/Node (`invariants` e `ptbr-localization`)
 
-Workflow de CI: job `ptbr-localization` em `.github/workflows/ci.yml`.
+Workflow de CI: jobs `invariants` e `ptbr-localization` em `.github/workflows/ci.yml`.
 
 ```bash
+bash scripts/verify-escape-hatch.sh
+bash scripts/verify-meta-invariants.sh
+bash architecture/test.sh
+bash scripts/verify-threat-model-coverage.sh
+bash scripts/ci/check-internal-consistency.sh
+python3 scripts/ci/check_telemetry_deps.py
 python3 scripts/ci/check_pt_br_locale.py
 node i18n/scripts/build_i18n.mjs --check
 node scripts/ci/check_ptbr_localization.mjs

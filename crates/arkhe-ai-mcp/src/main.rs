@@ -1,43 +1,24 @@
 use std::process::ExitCode;
 
 use arkhe_ai_mcp::rpc::handle_rpc;
-use arkhe_os_core::telemetry::{http_trace_middleware, init_json_logging};
 use axum::{
     extract::Json,
-    middleware,
     routing::{get, post},
     Router,
 };
 use serde_json::{json, Value};
-use std::sync::Arc;
-
-fn default_health_registry() -> Arc<HealthRegistry> {
-    Arc::new(
-        HealthRegistry::new("arkhe-ai-mcp")
-            .with_check(SyncHealthCheck::new("json_rpc", || {
-                let raw = handle_rpc(r#"{"jsonrpc":"2.0","id":"readyz","method":"ping"}"#);
-                serde_json::from_str::<Value>(&raw)
-                    .map(|v| v.get("result").is_some() && v.get("error").is_none())
-                    .unwrap_or(false)
-            }))
-            .with_check(SyncHealthCheck::new("os_components", || {
-                component_status()
-                    .iter()
-                    .any(|c| c.name == "liveness" && c.state == "UP")
-            })),
-    )
-}
-
-fn build_app(registry: Arc<HealthRegistry>) -> Router {
-    Router::new()
-        .route("/health", get(|| async { "OK" }))
-        .route("/mcp", post(mcp))
-        .merge(arkhe_health::axum::router(registry))
-}
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8081";
 #[cfg(unix)]
 const SD_LISTEN_FDS_START: std::os::unix::io::RawFd = 3;
+
+fn router() -> Router {
+    arkhe_telemetry::instrument(
+        Router::new()
+            .route("/health", get(|| async { "OK" }))
+            .route("/mcp", post(mcp)),
+    )
+}
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -111,54 +92,30 @@ async fn bind_or_adopt_listener() -> Result<(tokio::net::TcpListener, bool), Str
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let app = Router::new()
-        .route("/health", get(|| async { "OK" }))
-        .route("/mcp", post(mcp));
+    let telemetry = arkhe_telemetry::init("arkhe-mcp", "info,arkhe_mcp=info")
+        .await
+        .map_err(|e| format!("falha ao inicializar telemetria: {e}"))?;
+
+    let app = router();
 
     let (listener, adopted) = bind_or_adopt_listener().await?;
     let local_addr = listener.local_addr()?;
     if adopted {
         println!("arkhe-mcp em execução via socket systemd em {local_addr}");
+        tracing::info!(addr = %local_addr, "arkhe-mcp em execução via socket systemd");
     } else {
         println!("arkhe-mcp em execução em {local_addr}");
+        tracing::info!(addr = %local_addr, "arkhe-mcp em execução");
     }
 
     axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(arkhe_telemetry::shutdown_signal())
         .await
         .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"))?;
 
+    telemetry.shutdown().await;
     println!("arkhe-mcp encerrado com sucesso");
     Ok(())
-}
-
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        if let Err(err) = tokio::signal::ctrl_c().await {
-            eprintln!("arkhe-mcp: falha ao aguardar SIGINT: {err}");
-        }
-    };
-
-    #[cfg(unix)]
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut stream) => {
-                stream.recv().await;
-            }
-            Err(err) => {
-                eprintln!("arkhe-mcp: falha ao aguardar SIGTERM: {err}");
-                std::future::pending::<()>().await;
-            }
-        }
-    };
-
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        _ = ctrl_c => {}
-        _ = terminate => {}
-    }
 }
 
 async fn mcp(Json(body): Json<Value>) -> Json<Value> {
@@ -203,5 +160,44 @@ mod tests {
 
         let adopted = adopt_systemd_listener(raw_fd).unwrap();
         assert_eq!(adopted.local_addr().unwrap(), expected_addr);
+    }
+
+    #[tokio::test]
+    async fn exposes_metrics_and_handles_traceparent_without_leaking_query() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, router()).await;
+        });
+
+        let client = reqwest::Client::new();
+        let resp = client
+            .get(format!("http://{addr}/health?secret_token=do_not_leak"))
+            .header(
+                "traceparent",
+                "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            )
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200);
+
+        let metrics_resp = client
+            .get(format!("http://{addr}/metrics"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(metrics_resp.status(), 200);
+        let body = metrics_resp.text().await.unwrap();
+        assert!(
+            body.contains("axum_http_requests"),
+            "expected Prometheus HTTP metrics, got: {body}"
+        );
+        assert!(
+            !body.contains("secret_token") && !body.contains("do_not_leak"),
+            "query string leaked into Prometheus metrics: {body}"
+        );
+
+        server.abort();
     }
 }

@@ -11,6 +11,11 @@ repos:
 
   - repo: local
     hooks:
+      - id: check-telemetry-deps
+        name: Verificador de contrato de dependência arkhe-telemetry
+        entry: python3 scripts/ci/check_telemetry_deps.py
+        language: system
+        pass_filenames: false
       - id: ptbr-hygiene
         name: Verificador de higiene linguística pt-BR
         entry: python3 tools/scripts/check_ptbr_hygiene.py

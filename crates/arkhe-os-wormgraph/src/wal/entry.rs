@@ -38,8 +38,22 @@ impl WalEntry {
 
     pub fn deserialize<R: Read>(reader: &mut R) -> std::io::Result<Option<Self>> {
         let mut len_bytes = [0u8; 4];
-        if reader.read_exact(&mut len_bytes).is_err() {
-            return Ok(None);
+        let mut read = 0;
+        while read < len_bytes.len() {
+            match reader.read(&mut len_bytes[read..]) {
+                Ok(0) => {
+                    if read == 0 {
+                        return Ok(None);
+                    }
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "partial WAL length header",
+                    ));
+                }
+                Ok(n) => read += n,
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(err) => return Err(err),
+            }
         }
         let len = u32::from_le_bytes(len_bytes) as usize;
 
@@ -47,8 +61,15 @@ impl WalEntry {
         reader.read_exact(&mut crc_bytes)?;
         let checksum = u32::from_le_bytes(crc_bytes);
 
-        let mut payload = vec![0u8; len];
-        reader.read_exact(&mut payload)?;
+        const MAX_INITIAL_CAPACITY: usize = 64 * 1024;
+        let mut payload = Vec::with_capacity(len.min(MAX_INITIAL_CAPACITY));
+        let bytes_read = reader.by_ref().take(len as u64).read_to_end(&mut payload)?;
+        if bytes_read < len {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "partial WAL payload",
+            ));
+        }
 
         let entry = Self { payload, checksum };
         if !entry.verify() {

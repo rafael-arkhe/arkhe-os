@@ -5,12 +5,21 @@ on:
     branches: [main, develop]
     paths:
       - "crates/arkhe-os-wormgraph/**"
+      - "crates/arkhe-os-core/**"
+      - "crates/arkhe-l10n/**"
+      - "crates/arkhe-observability/**"
       - "tools/mmr_oracle/**"
       - "golden/**"
+      - ".github/workflows/wormgraph.yml"
   pull_request:
     paths:
       - "crates/arkhe-os-wormgraph/**"
+      - "crates/arkhe-os-core/**"
+      - "crates/arkhe-l10n/**"
+      - "crates/arkhe-observability/**"
       - "tools/mmr_oracle/**"
+      - "golden/**"
+      - ".github/workflows/wormgraph.yml"
 
 concurrency:
   group: wormgraph-${{ github.ref }}

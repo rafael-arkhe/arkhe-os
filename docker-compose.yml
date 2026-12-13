@@ -67,6 +67,31 @@ services:
           cpus: "1.0"
           memory: 1G
 
+  arkhe-health-agent:
+    # Sidecar fora de processo que expõe /healthz e /readyz uniformes para arkhe-os e arkhe-mcp.
+    image: ghcr.io/rafael-arkhe/arkhe-health-agent:latest
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["--config", "/etc/arkhe-health/probes.toml"]
+    ports:
+      - "127.0.0.1:9091:9091"
+    volumes:
+      - ./ops/health-agent/arkhe-os-probes.toml:/etc/arkhe-health/probes.toml:ro
+    depends_on:
+      arkhe-os:
+        condition: service_healthy
+      arkhe-mcp:
+        condition: service_started
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.05"
+          memory: 32M
+
   arkhe-tui:
     image: arkhe-tui:local
     build:
@@ -82,6 +107,43 @@ services:
     tty: true
     profiles:
       - tui
+
+  otel-collector:
+    image: docker.io/otel/opentelemetry-collector-contrib:0.135.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./ops/otel/collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+
+  edge-proxy:
+    image: docker.io/envoyproxy/envoy:v1.32.3
+    command: ["-c", "/etc/envoy/envoy.yaml"]
+    volumes:
+      - ./ops/otel/envoy.yaml:/etc/envoy/envoy.yaml:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      arkhe-os:
+        condition: service_healthy
+      arkhe-mcp:
+        condition: service_started
+      otel-collector:
+        condition: service_started
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
 
 volumes:
   arkhe-ledger:

@@ -1,39 +1,9 @@
 use std::process::ExitCode;
 
-use arkhe_ai_mcp::rpc::handle_rpc;
-use arkhe_os_core::telemetry::{http_trace_middleware, init_json_logging};
-use axum::{
-    extract::Json,
-    middleware,
-    routing::{get, post},
-    Router,
+use arkhe_ai_mcp::{
+    http::{build_router, McpProbeState},
+    rpc::RuntimeHttpClient,
 };
-use serde_json::{json, Value};
-use std::sync::Arc;
-
-fn default_health_registry() -> Arc<HealthRegistry> {
-    Arc::new(
-        HealthRegistry::new("arkhe-ai-mcp")
-            .with_check(SyncHealthCheck::new("json_rpc", || {
-                let raw = handle_rpc(r#"{"jsonrpc":"2.0","id":"readyz","method":"ping"}"#);
-                serde_json::from_str::<Value>(&raw)
-                    .map(|v| v.get("result").is_some() && v.get("error").is_none())
-                    .unwrap_or(false)
-            }))
-            .with_check(SyncHealthCheck::new("os_components", || {
-                component_status()
-                    .iter()
-                    .any(|c| c.name == "liveness" && c.state == "UP")
-            })),
-    )
-}
-
-fn build_app(registry: Arc<HealthRegistry>) -> Router {
-    Router::new()
-        .route("/health", get(|| async { "OK" }))
-        .route("/mcp", post(mcp))
-        .merge(arkhe_health::axum::router(registry))
-}
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8081";
 #[cfg(unix)]
@@ -111,9 +81,8 @@ async fn bind_or_adopt_listener() -> Result<(tokio::net::TcpListener, bool), Str
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let app = Router::new()
-        .route("/health", get(|| async { "OK" }))
-        .route("/mcp", post(mcp));
+    let state = McpProbeState::default().with_runtime_client(RuntimeHttpClient::from_env());
+    let app = build_router(state);
 
     let (listener, adopted) = bind_or_adopt_listener().await?;
     let local_addr = listener.local_addr()?;
@@ -158,18 +127,6 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = ctrl_c => {}
         _ = terminate => {}
-    }
-}
-
-async fn mcp(Json(body): Json<Value>) -> Json<Value> {
-    let raw = body.to_string();
-    match serde_json::from_str(&handle_rpc(&raw)) {
-        Ok(value) => Json(value),
-        Err(_) => Json(json!({
-            "jsonrpc": "2.0",
-            "id": null,
-            "error": {"code": -32603, "message": "internal error"}
-        })),
     }
 }
 

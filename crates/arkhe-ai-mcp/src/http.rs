@@ -1,6 +1,6 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) do `arkhe-ai-mcp`.
 
-use crate::rpc::handle_rpc;
+use crate::rpc::{handle_rpc, handle_rpc_async, RuntimeHttpClient};
 use axum::{
     extract::{Json, State},
     http::StatusCode,
@@ -20,11 +20,12 @@ use std::{
 /// Timeout padrão aplicado às verificações locais de readiness.
 pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Estado compartilhado das sondas de prontidão do servidor MCP.
+/// Estado compartilhado das sondas de prontidão e cliente HTTP do `arkhe-runtime`.
 #[derive(Clone)]
 pub struct McpProbeState {
     ready: Arc<AtomicBool>,
     probe_timeout: Duration,
+    runtime_client: Option<RuntimeHttpClient>,
 }
 
 impl McpProbeState {
@@ -32,12 +33,22 @@ impl McpProbeState {
         Self {
             ready: Arc::new(AtomicBool::new(ready)),
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
+            runtime_client: None,
         }
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.probe_timeout = timeout;
         self
+    }
+
+    pub fn with_runtime_client(mut self, client: Option<RuntimeHttpClient>) -> Self {
+        self.runtime_client = client;
+        self
+    }
+
+    pub fn runtime_client(&self) -> Option<&RuntimeHttpClient> {
+        self.runtime_client.as_ref()
     }
 
     pub fn set_ready(&self, ready: bool) {
@@ -101,9 +112,9 @@ async fn readyz(State(state): State<McpProbeState>) -> Response {
     }
 }
 
-async fn mcp(Json(body): Json<Value>) -> Json<Value> {
+async fn mcp(State(state): State<McpProbeState>, Json(body): Json<Value>) -> Json<Value> {
     let raw = body.to_string();
-    match serde_json::from_str(&handle_rpc(&raw)) {
+    match serde_json::from_str(&handle_rpc_async(&raw, state.runtime_client()).await) {
         Ok(value) => Json(value),
         Err(_) => Json(json!({
             "jsonrpc": "2.0",
@@ -117,7 +128,7 @@ async fn mcp(Json(body): Json<Value>) -> Json<Value> {
 pub fn build_router(state: McpProbeState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
-        .route("/health", get(healthz))
+        .route("/health", get(|| async { "OK" }))
         .route("/readyz", get(readyz))
         .route("/mcp", post(mcp))
         .with_state(state)

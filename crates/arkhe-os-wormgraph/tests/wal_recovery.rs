@@ -8,11 +8,13 @@ fn test_wal_recovery_truncates_partial_or_corrupt_entry() {
         dir: dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 10,
+        ..WalConfig::default()
     };
 
     let mut wal = WriteAheadLog::open(config).expect("wal open");
     wal.append(b"event-0").expect("append 0");
     wal.append(b"event-1").expect("append 1");
+    drop(wal);
 
     // Simulate crash/partial append by appending corrupt/incomplete data directly to wal.0
     let wal_path = dir.path().join("wal.0");
@@ -32,6 +34,7 @@ fn test_wal_recovery_truncates_partial_or_corrupt_entry() {
         dir: dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 10,
+        ..WalConfig::default()
     };
     let mut recovered_wal = WriteAheadLog::open(config_recovery).expect("wal open recovery");
     let events = recovered_wal.recover().expect("recovery");
@@ -48,12 +51,14 @@ fn test_wal_append_and_recover() {
         dir: dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 2,
+        ..WalConfig::default()
     };
 
     let mut wal = WriteAheadLog::open(config).unwrap();
     wal.append(b"payload1").unwrap();
     wal.append(b"payload2").unwrap();
     wal.append(b"payload3").unwrap();
+    drop(wal);
 
     let config2 = WalConfig {
         dir: dir.path().to_path_buf(),
@@ -75,6 +80,7 @@ fn test_wal_monotonic_segments_across_multiple_rotations() {
         dir: dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 2,
+        ..WalConfig::default()
     };
 
     let mut wal = WriteAheadLog::open(config).unwrap();
@@ -99,6 +105,7 @@ fn test_wal_monotonic_segments_across_multiple_rotations() {
         dir: dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 2,
+        ..WalConfig::default()
     })
     .unwrap();
     let recovered = wal2.recover().unwrap();
@@ -114,6 +121,7 @@ fn test_wal_reopen_restores_active_segment_and_appends() {
         dir: dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 2,
+        ..WalConfig::default()
     };
 
     {
@@ -157,6 +165,7 @@ fn test_wal_mid_file_checksum_corruption_fails_without_truncating() {
         dir: dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 10,
+        ..WalConfig::default()
     };
 
     {
@@ -180,6 +189,7 @@ fn test_wal_mid_file_checksum_corruption_fails_without_truncating() {
         dir: dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 10,
+        ..WalConfig::default()
     })
     .err()
     .expect("expected InvalidData error on mid-file checksum corruption");
@@ -201,6 +211,7 @@ fn test_wal_partial_header_and_huge_length_prefix_truncate_safely() {
         dir: dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 10,
+        ..WalConfig::default()
     };
 
     {
@@ -244,4 +255,86 @@ fn test_wal_partial_header_and_huge_length_prefix_truncate_safely() {
         assert_eq!(recovered, vec![b"valid-entry".to_vec()]);
         assert_eq!(std::fs::metadata(&wal_path).unwrap().len(), valid_len);
     }
+}
+
+#[test]
+fn test_wal_append_partial_write_rollback_and_recovery() {
+    use std::io::Write;
+
+    let dir = tempdir().unwrap();
+    let make_config = || WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 10,
+        ..WalConfig::default()
+    };
+
+    let wal_path = dir.path().join("wal.0");
+    {
+        let mut wal = WriteAheadLog::open(make_config()).unwrap();
+        wal.append(b"entry-0").unwrap();
+        let len_after_first = std::fs::metadata(&wal_path).unwrap().len();
+
+        // Simula falha de escrita parcial no meio do quadro durante append.
+        let err = wal
+            .append_with_writer(b"entry-failed", |file, buf| {
+                file.write_all(&buf[..buf.len() / 2])?;
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "falha simulada de escrita parcial",
+                ))
+            })
+            .expect_err("append com falha parcial deve retornar erro");
+        assert_eq!(err.kind(), std::io::ErrorKind::WriteZero);
+
+        // Nenhum byte parcial pode permanecer no disco após o rollback.
+        let len_after_rollback = std::fs::metadata(&wal_path).unwrap().len();
+        assert_eq!(
+            len_after_rollback, len_after_first,
+            "rollback deve truncar o segmento exatamente para o deslocamento pré-escrita"
+        );
+        assert_eq!(wal.entry_count(), 1);
+
+        // Um novo append subsequente deve gravar em fronteira limpa.
+        wal.append(b"entry-1").unwrap();
+        assert_eq!(wal.entry_count(), 2);
+    }
+
+    let (_wal, recovered) = WriteAheadLog::open_and_recover(make_config()).unwrap();
+    assert_eq!(
+        recovered,
+        vec![b"entry-0".to_vec(), b"entry-1".to_vec()],
+        "recuperação deve restaurar todas as entradas válidas sem InvalidData nem truncamento"
+    );
+}
+
+#[test]
+fn test_wal_exclusive_directory_lock_contention_and_release() {
+    let dir = tempdir().unwrap();
+    let make_config = || WalConfig {
+        dir: dir.path().to_path_buf(),
+        ..WalConfig::default()
+    };
+
+    let first_wal = WriteAheadLog::open(make_config()).expect("primeiro open deve obter bloqueio");
+    assert!(
+        dir.path().join("wal.lock").is_file(),
+        "arquivo wal.lock deve existir enquanto o WAL estiver aberto"
+    );
+
+    let err = WriteAheadLog::open(make_config())
+        .err()
+        .expect("segundo open concorrente deve falhar imediatamente por contenção de bloqueio");
+    assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock);
+    assert!(
+        err.to_string().contains(&dir.path().display().to_string()),
+        "mensagem de erro deve mencionar o diretório bloqueado: {err}"
+    );
+
+    drop(first_wal);
+
+    let (mut reopened, recovered) =
+        WriteAheadLog::open_and_recover(make_config()).expect("reabertura após drop deve suceder");
+    assert!(recovered.is_empty());
+    reopened.append(b"after-unlock").unwrap();
 }

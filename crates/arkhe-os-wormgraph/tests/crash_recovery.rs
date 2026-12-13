@@ -57,6 +57,7 @@ fn test_crash_recovery_sigkill_ipc() {
         dir: wal_dir,
         sync_on_append: true,
         max_entries_per_segment: 10,
+        ..arkhe_os_wormgraph::wal::WalConfig::default()
     };
 
     let mut recovered_wal =
@@ -86,6 +87,7 @@ fn crash_recovery_writer_subprocess_routine() {
             dir: PathBuf::from(dir_path),
             sync_on_append: true,
             max_entries_per_segment: 10,
+            ..arkhe_os_wormgraph::wal::WalConfig::default()
         };
         let mut wal = arkhe_os_wormgraph::wal::WriteAheadLog::open(config).unwrap();
 
@@ -103,5 +105,49 @@ fn crash_recovery_writer_subprocess_routine() {
         loop {
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
+    }
+}
+
+#[test]
+fn test_rotation_syncs_outgoing_segment_without_sync_on_append() {
+    let dir = tempdir().unwrap();
+    let make_config = || arkhe_os_wormgraph::wal::WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: false,
+        max_entries_per_segment: 3,
+        ..arkhe_os_wormgraph::wal::WalConfig::default()
+    };
+
+    {
+        let mut wal = arkhe_os_wormgraph::wal::WriteAheadLog::open(make_config()).unwrap();
+        assert_eq!(wal.last_synced_segment(), None);
+
+        // Preenche wal.0 (3 entradas) sem sync_on_append.
+        for i in 0u32..3 {
+            wal.append(&i.to_le_bytes()).unwrap();
+        }
+        assert_eq!(wal.active_index(), 0);
+        assert_eq!(wal.last_synced_segment(), None);
+
+        // A 4ª entrada rotaciona para wal.1 e deve sincronizar wal.0 antes de gravar em wal.1.
+        wal.append(&3u32.to_le_bytes()).unwrap();
+        assert_eq!(wal.active_index(), 1);
+        assert_eq!(wal.last_synced_segment(), Some(0));
+
+        // Preenche wal.1 e rotaciona para wal.2.
+        wal.append(&4u32.to_le_bytes()).unwrap();
+        wal.append(&5u32.to_le_bytes()).unwrap();
+        wal.append(&6u32.to_le_bytes()).unwrap();
+        assert_eq!(wal.active_index(), 2);
+        assert_eq!(wal.last_synced_segment(), Some(1));
+    }
+
+    // Reabre em passagem única e verifica prefixo contíguo completo.
+    let (_wal, events) =
+        arkhe_os_wormgraph::wal::WriteAheadLog::open_and_recover(make_config()).unwrap();
+    assert_eq!(events.len(), 7);
+    for (expected, payload) in events.iter().enumerate() {
+        let val = u32::from_le_bytes(payload.clone().try_into().unwrap());
+        assert_eq!(val, expected as u32);
     }
 }

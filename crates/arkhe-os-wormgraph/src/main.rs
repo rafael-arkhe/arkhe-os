@@ -9,7 +9,9 @@ const DEFAULT_DATA_DIR: &str = "/var/lib/arkhe/wormgraph";
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let _ = tracing_subscriber::fmt::try_init();
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
 
     let data_dir = resolve_data_dir();
     match run(data_dir).await {
@@ -35,21 +37,33 @@ async fn run(data_dir: PathBuf) -> Result<(), String> {
         ..WalConfig::default()
     };
 
-    let mut wal = WriteAheadLog::open(wal_config)
-        .map_err(|e| format!("falha ao abrir WAL em '{}': {e}", data_dir.display()))?;
-    let recovered = wal.recover().map_err(|e| {
+    let (_wal, recovered) = WriteAheadLog::open_and_recover(wal_config).map_err(|e| {
         format!(
-            "falha ao recuperar entradas WAL em '{}': {e}",
+            "falha ao abrir e recuperar WAL em '{}': {e}",
             data_dir.display()
         )
     })?;
 
-    let mut graph = WormGraph::new();
-    for (idx, payload) in recovered.into_iter().enumerate() {
+    let mut graph = match WormGraph::load_checkpoint(&data_dir).await? {
+        Some((checkpoint_graph, compacted_idx)) => {
+            info!(
+                data_dir = %data_dir.display(),
+                compacted_segment = compacted_idx,
+                checkpoint_records = checkpoint_graph.len(),
+                "checkpoint do WormGraph carregado"
+            );
+            checkpoint_graph
+        }
+        None => WormGraph::new(),
+    };
+
+    let base_id = graph.len() as u64;
+    for (offset, payload) in recovered.into_iter().enumerate() {
+        let record_id = base_id + offset as u64;
         graph
-            .append(idx as u64, payload, 0)
+            .append(record_id, payload, 0)
             .await
-            .map_err(|e| format!("falha ao reidratar registro {idx} no WormGraph: {e}"))?;
+            .map_err(|e| format!("falha ao reidratar registro {record_id} no WormGraph: {e}"))?;
     }
 
     graph

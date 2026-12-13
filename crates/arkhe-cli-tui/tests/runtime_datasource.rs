@@ -266,7 +266,7 @@ fn live_inference_routes_to_v1_work_and_validates_record_hash() {
             }),
         )
         .route(
-            "/v1/work",
+            "/v1/work/simple",
             post(move |Json(body): Json<Value>| {
                 let record_hash = hex_clone.clone();
                 async move {
@@ -281,6 +281,7 @@ fn live_inference_routes_to_v1_work_and_validates_record_hash() {
                         StatusCode::OK,
                         Json(json!({
                             "record_hash": record_hash,
+                            "formal_verdict": "OK",
                             "output": format!("verified:{prompt}"),
                             "model_id": "arkhe-runtime-v1",
                             "cost": 0.0025,

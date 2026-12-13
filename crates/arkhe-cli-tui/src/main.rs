@@ -1,9 +1,12 @@
 use std::process::ExitCode;
 
+use clap::Parser;
+
 use arkhe_cli_tui::data::MockDataSource;
 use arkhe_cli_tui::runner;
-use arkhe_cli_tui::runtime::{RuntimeConfig, RuntimeDataSource, DEFAULT_ENDPOINT};
+use arkhe_cli_tui::runtime::DEFAULT_ENDPOINT;
 
+#[allow(dead_code)]
 #[derive(Debug, Parser)]
 #[command(name = "arkhe-tui", version, about = "Terminal UI para o Arkhe OS")]
 struct Cli {
@@ -11,7 +14,7 @@ struct Cli {
     #[arg(long)]
     endpoint: Option<String>,
 
-    /// Endpoint HTTP do arkhe-runtime para inferência em /v1/work (também lê ARKHE_RUNTIME_URL)
+    /// Endpoint HTTP do arkhe-runtime para inferência em /v1/work/simple (também lê ARKHE_RUNTIME_URL)
     #[arg(long)]
     runtime_url: Option<String>,
 
@@ -20,6 +23,7 @@ struct Cli {
     demo: bool,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum LaunchMode {
     Demo,
@@ -31,6 +35,7 @@ enum LaunchMode {
     },
 }
 
+#[allow(dead_code)]
 fn resolve_launch_mode<F>(cli: &Cli, env_var: F) -> LaunchMode
 where
     F: Fn(&str) -> Option<String>,

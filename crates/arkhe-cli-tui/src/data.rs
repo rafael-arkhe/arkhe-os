@@ -244,8 +244,11 @@ pub struct InferenceResult {
 }
 
 pub trait DataSource: Send + Sync {
+    fn connection_info(&self) -> ConnectionInfo {
+        ConnectionInfo::demo()
+    }
     fn is_demo(&self) -> bool {
-        false
+        self.connection_info().mode == DataSourceMode::Demo
     }
     fn global_state(&self) -> GlobalState;
     fn gates(&self) -> Vec<Gate>;

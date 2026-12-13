@@ -2,10 +2,8 @@
 Description=Arkhe OS Health Verification Service
 
 [Service]
-Type=exec
+Type=oneshot
 ExecStart=/usr/bin/arkhe-verify --health
-Restart=on-failure
-RestartSec=5
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

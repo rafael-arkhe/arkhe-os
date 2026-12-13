@@ -18,6 +18,42 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  workspace-metadata-gate:
+    name: "workspace metadata gate"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: "Validar cargo metadata --no-deps e unicidade de pacotes"
+        run: |
+          python3 - <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          proc = subprocess.run(
+              ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+              capture_output=True,
+              text=True,
+          )
+          if proc.returncode != 0:
+              print(f"::error::cargo metadata falhou no workspace raiz:\n{proc.stderr}", file=sys.stderr)
+              sys.exit(1)
+          data = json.loads(proc.stdout)
+          names = [pkg["name"] for pkg in data.get("packages", [])]
+          dupes = sorted({name for name in names if names.count(name) > 1})
+          if dupes:
+              print(f"::error::Pacotes duplicados no workspace: {dupes}", file=sys.stderr)
+              sys.exit(1)
+          print(f"ok: workspace arkhe-os validado ({len(names)} pacotes únicos).")
+          PY
+
   fmt:
     name: "rustfmt"
     runs-on: ubuntu-latest

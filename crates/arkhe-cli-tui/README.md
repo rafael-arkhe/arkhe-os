@@ -25,7 +25,14 @@ Terminal UI para o Arkhe OS.
 ## Uso
 
 ```bash
-cargo run -p arkhe-cli-tui
+# Conectar ao arkhe-os local (padrão: http://127.0.0.1:8080 ou ARKHE_OS_URL)
+cargo run -p arkhe-cli-tui -- --endpoint http://127.0.0.1:8080
+
+# Conectar também ao arkhe-runtime (/v1/work) para inferência ao vivo
+cargo run -p arkhe-cli-tui -- --endpoint http://127.0.0.1:8080 --runtime-url http://127.0.0.1:8090
+
+# Pré-visualizar offline com dados simulados e banner [DEMO]
+cargo run -p arkhe-cli-tui -- --demo
 ```
 
 Teclas:
@@ -38,7 +45,7 @@ Teclas:
 
 ## Integração
 
-O binário usa `MockDataSource::demo()` como fonte de dados. Para integração com o `arkhe-os-core` real, implementar a trait `DataSource` com os dados do sistema.
+Por padrão, o binário usa `RuntimeDataSource` consultando `GET /health` e `GET /status` do `arkhe-os-core` (e `POST /v1/work` no `arkhe-runtime` quando `--runtime-url` / `ARKHE_RUNTIME_URL` está configurado). Quando o servidor está inacessível, o cliente entra em modo fail-closed desconectado sem recorrer a dados simulados. `MockDataSource::demo()` só é ativado explicitamente com `--demo`.
 
 ## Licença
 

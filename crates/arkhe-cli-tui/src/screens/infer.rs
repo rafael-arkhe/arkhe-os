@@ -1,10 +1,11 @@
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::text::Line;
+use ratatui::style::Style;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::components::{render_cost_preview, HashChip};
-use crate::data::{CostEstimate, InferenceResult};
+use crate::data::{ConnectionInfo, CostEstimate, DataSourceMode, InferenceResult};
 use crate::theme::Palette;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +91,22 @@ impl InferState {
 }
 
 pub fn render(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
+    let conn = ConnectionInfo {
+        mode: DataSourceMode::Live,
+        endpoint: None,
+        runtime_url: None,
+        error: None,
+    };
+    render_with_context(frame, area, state, &conn, arkhe_l10n::Locale::active());
+}
+
+pub fn render_with_context(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &InferState,
+    conn: &ConnectionInfo,
+    locale: arkhe_l10n::Locale,
+) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -100,15 +117,20 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
         ])
         .split(area);
 
-    render_prompt(frame, chunks[0], state);
-    render_phase_indicator(frame, chunks[1], state);
-    render_output(frame, chunks[2], state);
-    render_actions(frame, chunks[3], state);
+    render_prompt(frame, chunks[0], state, locale);
+    render_phase_indicator(frame, chunks[1], state, locale);
+    render_output(frame, chunks[2], state, conn, locale);
+    render_actions(frame, chunks[3], state, locale);
 }
 
-fn render_prompt(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
+fn render_prompt(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &InferState,
+    locale: arkhe_l10n::Locale,
+) {
     let block = Block::default()
-        .title(arkhe_l10n::t("tui.infer.title.prompt"))
+        .title(arkhe_l10n::t_for(locale, "tui.infer.title.prompt"))
         .borders(Borders::ALL)
         .border_style(Palette::border_hi())
         .style(Palette::base());
@@ -116,57 +138,68 @@ fn render_prompt(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
     frame.render_widget(block, area);
 
     let text = if state.prompt.is_empty() {
-        "(digite o prompt)".into()
+        arkhe_l10n::t_for(locale, "tui.infer.placeholder.prompt").to_string()
     } else {
         state.prompt.clone()
     };
     frame.render_widget(Paragraph::new(text).style(Palette::base()), inner);
 }
 
-fn render_phase_indicator(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
+fn render_phase_indicator(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &InferState,
+    locale: arkhe_l10n::Locale,
+) {
     let block = Block::default()
-        .title(" CAPACIDADE / FASE ")
+        .title(arkhe_l10n::t_for(locale, "tui.infer.title.phase"))
         .borders(Borders::ALL)
         .border_style(Palette::border())
         .style(Palette::base());
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let phase_text = match state.phase {
-        InferPhase::Editing => ("\u{25CF}", "editando", Palette::MUTED),
-        InferPhase::Previewing => ("\u{25D0}", "pré-visualizando", Palette::PENDING),
-        InferPhase::Executing => ("\u{25D0}", "executando", Palette::PENDING),
-        InferPhase::Done => ("\u{2713}", "concluído", Palette::VERIFIED),
-        InferPhase::Failed => ("\u{2717}", "falhou", Palette::FAILED),
+    let (symbol, phase_key, color) = match state.phase {
+        InferPhase::Editing => ("\u{25CF}", "tui.infer.phase.editing", Palette::MUTED),
+        InferPhase::Previewing => ("\u{25D0}", "tui.infer.phase.previewing", Palette::PENDING),
+        InferPhase::Executing => ("\u{25D0}", "tui.infer.phase.executing", Palette::PENDING),
+        InferPhase::Done => ("\u{2713}", "tui.infer.phase.done", Palette::VERIFIED),
+        InferPhase::Failed => ("\u{2717}", "tui.infer.phase.failed", Palette::FAILED),
     };
 
     let mut spans = vec![
-        ratatui::text::Span::styled("  capacidade: ", Palette::dim()),
-        ratatui::text::Span::raw(state.capability.clone()),
-        ratatui::text::Span::raw("   "),
-        ratatui::text::Span::styled(
-            phase_text.0.to_string(),
-            ratatui::style::Style::default().fg(phase_text.2),
+        Span::styled(
+            arkhe_l10n::t_for(locale, "tui.infer.label.capability"),
+            Palette::dim(),
         ),
-        ratatui::text::Span::raw(" "),
-        ratatui::text::Span::styled(
-            phase_text.1.to_string(),
-            ratatui::style::Style::default().fg(phase_text.2),
+        Span::raw(state.capability.clone()),
+        Span::raw("   "),
+        Span::styled(symbol.to_string(), Style::default().fg(color)),
+        Span::raw(" "),
+        Span::styled(
+            arkhe_l10n::t_for(locale, phase_key),
+            Style::default().fg(color),
         ),
     ];
 
     if let Some(est) = &state.estimate {
         let preview = render_cost_preview(est);
-        spans.push(ratatui::text::Span::raw("   "));
+        spans.push(Span::raw("   "));
         spans.extend(preview.line.spans);
     }
 
     frame.render_widget(Paragraph::new(Line::from(spans)), inner);
 }
 
-fn render_output(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
+fn render_output(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &InferState,
+    conn: &ConnectionInfo,
+    locale: arkhe_l10n::Locale,
+) {
     let block = Block::default()
-        .title(" SAÍDA ")
+        .title(arkhe_l10n::t_for(locale, "tui.infer.title.output"))
         .borders(Borders::ALL)
         .border_style(Palette::border())
         .style(Palette::base());
@@ -174,36 +207,73 @@ fn render_output(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
     frame.render_widget(block, area);
 
     let lines = if let Some(result) = &state.result {
-        vec![
-            Line::from(result.output.clone()),
-            Line::from(""),
-            Line::from(vec![
-                ratatui::text::Span::styled("modelo:      ", Palette::dim()),
-                ratatui::text::Span::raw(result.model_id.clone()),
-            ]),
-            Line::from(vec![
-                ratatui::text::Span::styled(
-                    arkhe_l10n::t("tui.infer.label.record_hash"),
+        let mut out = Vec::new();
+        if result.is_demo {
+            out.push(Line::from(vec![
+                Span::styled("\u{26A0} ", Style::default().fg(Palette::PARTIAL)),
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.demo_output_notice"),
+                    Style::default().fg(Palette::PARTIAL),
+                ),
+            ]));
+        }
+        out.push(Line::from(result.output.clone()));
+        out.push(Line::from(""));
+        out.push(Line::from(vec![
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.infer.label.model"),
+                Palette::dim(),
+            ),
+            Span::raw(result.model_id.clone()),
+        ]));
+
+        let full_hash = HashChip::full(hex::encode(result.record_hash)).render();
+        if result.is_demo {
+            out.push(Line::from(vec![
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.label.demo_record_hash"),
+                    Style::default().fg(Palette::PARTIAL),
+                ),
+                Span::styled(full_hash, Style::default().fg(Palette::PARTIAL)),
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.demo_hash_suffix"),
+                    Style::default().fg(Palette::PARTIAL),
+                ),
+            ]));
+        } else {
+            out.push(Line::from(vec![
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.label.record_hash"),
                     Palette::dim(),
                 ),
-                ratatui::text::Span::styled(
-                    HashChip::full(hex::encode(result.record_hash)).render(),
-                    Palette::accent(),
-                ),
-            ]),
-            Line::from(vec![
-                ratatui::text::Span::styled("custo:       ", Palette::dim()),
-                ratatui::text::Span::raw(format!("{:.6}", result.cost)),
-            ]),
-        ]
+                Span::styled(full_hash, Palette::accent()),
+            ]));
+        }
+
+        out.push(Line::from(vec![
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.infer.label.cost"),
+                Palette::dim(),
+            ),
+            Span::raw(format!("{:.6}", result.cost)),
+        ]));
+        out
     } else if let Some(err) = &state.error {
-        vec![Line::from(ratatui::text::Span::styled(
+        vec![Line::from(Span::styled(
             err.clone(),
-            ratatui::style::Style::default().fg(Palette::FAILED),
+            Style::default().fg(Palette::FAILED),
         ))]
+    } else if conn.mode == DataSourceMode::Disconnected {
+        vec![Line::from(vec![
+            Span::styled("\u{2717} ", Style::default().fg(Palette::FAILED)),
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.infer.blocked_disconnected"),
+                Style::default().fg(Palette::FAILED),
+            ),
+        ])]
     } else {
-        vec![Line::from(ratatui::text::Span::styled(
-            arkhe_l10n::t("tui.infer.empty_result"),
+        vec![Line::from(Span::styled(
+            arkhe_l10n::t_for(locale, "tui.infer.empty_result"),
             Palette::dim(),
         ))]
     };
@@ -212,16 +282,25 @@ fn render_output(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
 }
 
 pub fn action_hints(phase: InferPhase) -> &'static str {
+    action_hints_for(phase, arkhe_l10n::Locale::active())
+}
+
+pub fn action_hints_for(phase: InferPhase, locale: arkhe_l10n::Locale) -> &'static str {
     match phase {
-        InferPhase::Editing => arkhe_l10n::t("tui.infer.actions.editing"),
-        InferPhase::Previewing => arkhe_l10n::t("tui.infer.actions.previewing"),
-        InferPhase::Executing => arkhe_l10n::t("tui.infer.actions.executing"),
-        InferPhase::Done => arkhe_l10n::t("tui.infer.actions.done"),
-        InferPhase::Failed => arkhe_l10n::t("tui.infer.actions.failed"),
+        InferPhase::Editing => arkhe_l10n::t_for(locale, "tui.infer.actions.editing"),
+        InferPhase::Previewing => arkhe_l10n::t_for(locale, "tui.infer.actions.previewing"),
+        InferPhase::Executing => arkhe_l10n::t_for(locale, "tui.infer.actions.executing"),
+        InferPhase::Done => arkhe_l10n::t_for(locale, "tui.infer.actions.done"),
+        InferPhase::Failed => arkhe_l10n::t_for(locale, "tui.infer.actions.failed"),
     }
 }
 
-fn render_actions(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
+fn render_actions(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &InferState,
+    locale: arkhe_l10n::Locale,
+) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Palette::border())
@@ -229,7 +308,7 @@ fn render_actions(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let text = action_hints(state.phase);
+    let text = action_hints_for(state.phase, locale);
 
     frame.render_widget(Paragraph::new(text).style(Palette::muted()), inner);
 }

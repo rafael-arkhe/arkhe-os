@@ -1,5 +1,5 @@
 use ratatui::layout::{Constraint, Rect};
-use ratatui::widgets::{Block, Borders, Row, Table};
+use ratatui::widgets::{Block, Borders, Paragraph, Row, Table};
 use ratatui::Frame;
 
 use crate::components::badge_content;
@@ -7,6 +7,39 @@ use crate::data::Invariant;
 use crate::theme::Palette;
 
 pub fn render(frame: &mut Frame<'_>, area: Rect, invariants: &[Invariant], selected: usize) {
+    render_with_locale(
+        frame,
+        area,
+        invariants,
+        selected,
+        arkhe_l10n::Locale::active(),
+    );
+}
+
+pub fn render_with_locale(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    invariants: &[Invariant],
+    selected: usize,
+    locale: arkhe_l10n::Locale,
+) {
+    let block = Block::default()
+        .title(arkhe_l10n::t_for(locale, "tui.invariants.title"))
+        .borders(Borders::ALL)
+        .border_style(Palette::border_hi())
+        .style(Palette::base());
+
+    if invariants.is_empty() {
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        frame.render_widget(
+            Paragraph::new(arkhe_l10n::t_for(locale, "tui.invariants.empty"))
+                .style(Palette::muted()),
+            inner,
+        );
+        return;
+    }
+
     let rows: Vec<Row<'_>> = invariants
         .iter()
         .enumerate()
@@ -38,27 +71,30 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, invariants: &[Invariant], selec
     )
     .header(
         Row::new(vec![
-            arkhe_l10n::t("tui.invariants.col.id"),
-            arkhe_l10n::t("tui.invariants.col.statement"),
-            arkhe_l10n::t("tui.invariants.col.category"),
-            arkhe_l10n::t("tui.invariants.col.status"),
+            arkhe_l10n::t_for(locale, "tui.invariants.col.id"),
+            arkhe_l10n::t_for(locale, "tui.invariants.col.statement"),
+            arkhe_l10n::t_for(locale, "tui.invariants.col.category"),
+            arkhe_l10n::t_for(locale, "tui.invariants.col.status"),
         ])
         .style(Palette::dim()),
     )
-    .block(
-        Block::default()
-            .title(arkhe_l10n::t("tui.invariants.title"))
-            .borders(Borders::ALL)
-            .border_style(Palette::border_hi())
-            .style(Palette::base()),
-    );
+    .block(block);
 
     frame.render_widget(table, area);
 }
 
 pub fn render_detail(frame: &mut Frame<'_>, area: Rect, inv: &Invariant) {
+    render_detail_with_locale(frame, area, inv, arkhe_l10n::Locale::active());
+}
+
+pub fn render_detail_with_locale(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    inv: &Invariant,
+    locale: arkhe_l10n::Locale,
+) {
     let block = Block::default()
-        .title(arkhe_l10n::t("tui.invariants.detail.title"))
+        .title(arkhe_l10n::t_for(locale, "tui.invariants.detail.title"))
         .borders(Borders::ALL)
         .border_style(Palette::border_hi())
         .style(Palette::surface());
@@ -67,18 +103,24 @@ pub fn render_detail(frame: &mut Frame<'_>, area: Rect, inv: &Invariant) {
 
     let lines = vec![
         ratatui::text::Line::from(vec![
-            ratatui::text::Span::styled(arkhe_l10n::t("tui.invariants.detail.id"), Palette::dim()),
+            ratatui::text::Span::styled(
+                arkhe_l10n::t_for(locale, "tui.invariants.detail.id"),
+                Palette::dim(),
+            ),
             ratatui::text::Span::styled(inv.id.clone(), Palette::accent()),
         ]),
         ratatui::text::Line::from(vec![
             ratatui::text::Span::styled(
-                arkhe_l10n::t("tui.invariants.detail.statement"),
+                arkhe_l10n::t_for(locale, "tui.invariants.detail.statement"),
                 Palette::dim(),
             ),
             ratatui::text::Span::raw(inv.statement.clone()),
         ]),
         ratatui::text::Line::from(vec![
-            ratatui::text::Span::styled("falsificador: ", Palette::dim()),
+            ratatui::text::Span::styled(
+                arkhe_l10n::t_for(locale, "tui.invariants.detail.falsifier"),
+                Palette::dim(),
+            ),
             ratatui::text::Span::styled(
                 inv.falsifier.clone(),
                 ratatui::style::Style::default().fg(Palette::PARTIAL),
@@ -86,5 +128,5 @@ pub fn render_detail(frame: &mut Frame<'_>, area: Rect, inv: &Invariant) {
         ]),
     ];
 
-    frame.render_widget(ratatui::widgets::Paragraph::new(lines), inner);
+    frame.render_widget(Paragraph::new(lines), inner);
 }

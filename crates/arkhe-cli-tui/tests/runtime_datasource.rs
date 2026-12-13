@@ -1,0 +1,376 @@
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use arkhe_l10n::Locale;
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use ratatui::backend::TestBackend;
+use ratatui::Terminal;
+use serde_json::{json, Value};
+
+use arkhe_cli_tui::app::{App, Screen};
+use arkhe_cli_tui::data::{ArkheStatus, DataSource, DataSourceMode, MockDataSource};
+use arkhe_cli_tui::runner::draw_with_locale;
+use arkhe_cli_tui::runtime::{map_component_state, RuntimeConfig, RuntimeDataSource};
+use arkhe_cli_tui::screens::InferState;
+use arkhe_cli_tui::theme::Palette;
+
+fn render_screen_text(
+    app: &App,
+    infer_state: &InferState,
+    data: &dyn DataSource,
+    locale: Locale,
+) -> (String, ratatui::buffer::Buffer) {
+    let backend = TestBackend::new(120, 30);
+    let mut terminal = Terminal::new(backend).expect("create test terminal");
+    terminal
+        .draw(|f| draw_with_locale(f, app, infer_state, data, locale))
+        .expect("draw frame");
+    let buffer = terminal.backend().buffer().clone();
+    let text: String = buffer.content().iter().map(|c| c.symbol()).collect();
+    (text, buffer)
+}
+
+fn spawn_test_server(router: Router) -> (SocketAddr, std::thread::JoinHandle<()>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build test server runtime");
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind ephemeral port");
+            let addr = listener.local_addr().expect("local addr");
+            tx.send(addr).expect("send addr");
+            let _ = axum::serve(listener, router).await;
+        });
+    });
+    let addr = rx.recv().expect("receive server addr");
+    (addr, handle)
+}
+
+#[test]
+fn component_state_mapping_never_fabricates_verified() {
+    for raw in [
+        "UP",
+        "PARTIAL",
+        "DEGRADED",
+        "UNAVAILABLE",
+        "UNBOUND",
+        "NONEXISTENT",
+        "STUB",
+        "FAILED",
+        "ERROR",
+        "DOWN",
+        "PENDING",
+        "BLOCKED",
+        "VERIFIED",
+        "UNKNOWN",
+    ] {
+        assert_ne!(
+            map_component_state(raw),
+            ArkheStatus::Verified,
+            "state {raw} must never be fabricated as Verified without cryptographic proof"
+        );
+    }
+
+    assert_eq!(map_component_state("UP"), ArkheStatus::Partial);
+    assert_eq!(map_component_state("PARTIAL"), ArkheStatus::Partial);
+    assert_eq!(map_component_state("UNAVAILABLE"), ArkheStatus::Nonexistent);
+    assert_eq!(map_component_state("UNBOUND"), ArkheStatus::Nonexistent);
+    assert_eq!(map_component_state("FAILED"), ArkheStatus::Failed);
+}
+
+#[test]
+fn live_runtime_datasource_polls_arkhe_os_core_and_maps_honestly() {
+    let router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|| async {
+                Json(json!([
+                    { "name": "liveness", "state": "UP", "detail": "the process accepts connections" },
+                    { "name": "boot", "state": "UNAVAILABLE", "detail": "no measured UEFI boot chain" },
+                    { "name": "tpm", "state": "UNAVAILABLE", "detail": "a PCR check without a quote stays closed" },
+                    { "name": "groth16", "state": "UNBOUND", "detail": "proof bytes without a verifying key are not accepted" },
+                    { "name": "verify", "state": "PARTIAL", "detail": "Ed25519 and a BLAKE3 inclusion path are checked when both are supplied" },
+                    { "name": "mcp", "state": "PARTIAL", "detail": "JSON-RPC initialize, tools/list and arkhe_status; no model execution" },
+                    { "name": "iso", "state": "PARTIAL", "detail": "ISO 9660 volume identifier CD001; not a bootable image" }
+                ]))
+            }),
+        );
+
+    let (addr, _server) = spawn_test_server(router);
+    let config = RuntimeConfig::new(format!("http://{addr}"))
+        .with_trust_anchor(Some("arkhe:reference-node-2026".into()));
+    let source = RuntimeDataSource::from_config_without_polling(config);
+    source.poll_once();
+
+    let conn = source.connection_info();
+    assert_eq!(conn.mode, DataSourceMode::Live);
+    assert!(conn.error.is_none());
+
+    let state = source.global_state();
+    assert_eq!(state.status, ArkheStatus::Partial);
+    assert_eq!(
+        state.trust_anchor.as_deref(),
+        Some("arkhe:reference-node-2026")
+    );
+    assert_eq!(state.gates_ok, 0);
+    assert_eq!(state.gates_total, 7);
+    assert_eq!(state.events_total, 0);
+    assert_eq!(state.invariants_total, 0);
+
+    let gates = source.gates();
+    assert_eq!(gates.len(), 7);
+    assert!(gates.iter().all(|g| g.status != ArkheStatus::Verified));
+    assert!(gates.iter().all(|g| g.record_hash.is_none()));
+    assert_eq!(
+        gates.iter().find(|g| g.name == "boot").unwrap().status,
+        ArkheStatus::Nonexistent
+    );
+    assert_eq!(
+        gates.iter().find(|g| g.name == "groth16").unwrap().status,
+        ArkheStatus::Nonexistent
+    );
+    assert_eq!(
+        gates.iter().find(|g| g.name == "verify").unwrap().status,
+        ArkheStatus::Partial
+    );
+
+    assert!(source.worm_events(50).is_empty());
+    assert!(source.invariants().is_empty());
+
+    // Live dashboard should NOT show [DEMO] banner and should display real anchor
+    let mut app = App::new();
+    let infer = InferState::default();
+    let (dash_text, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    assert!(!dash_text.contains("[DEMO]"));
+    assert!(dash_text.contains("arkhe:reference-node-2026"));
+    assert!(dash_text.contains("PARTIAL"));
+
+    // Gates screen renders real components from GET /status
+    app.set_screen(Screen::Gates);
+    let (gates_text, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    assert!(!gates_text.contains("[DEMO]"));
+    assert!(gates_text.contains("groth16"));
+    assert!(gates_text.contains("boot"));
+
+    // WormGraph screen shows honest empty state when no live endpoint exists
+    app.set_screen(Screen::WormGraph);
+    let (wg_text, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    assert!(wg_text.contains("No WormGraph events available"));
+
+    // Missing --runtime-url fails closed on execute
+    let err = source
+        .execute("hello", "text_generation")
+        .expect_err("must fail closed without runtime_url");
+    assert!(err.contains("--runtime-url") || err.contains("ARKHE_RUNTIME_URL"));
+}
+
+#[test]
+fn live_runtime_datasource_shows_missing_anchor_when_unset() {
+    let router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|| async {
+                Json(json!([
+                    { "name": "liveness", "state": "UP", "detail": "ok" }
+                ]))
+            }),
+        );
+
+    let (addr, _server) = spawn_test_server(router);
+    let config = RuntimeConfig::new(format!("http://{addr}"));
+    let source = RuntimeDataSource::from_config_without_polling(config);
+    source.poll_once();
+
+    assert!(source.global_state().trust_anchor.is_none());
+
+    let app = App::new();
+    let infer = InferState::default();
+    let (pt_text, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    assert!(pt_text.contains("(ausente)"));
+    let (en_text, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    assert!(en_text.contains("(missing)"));
+}
+
+#[test]
+fn disconnected_runtime_fails_closed_and_blocks_inference_in_both_locales() {
+    let config = RuntimeConfig {
+        endpoint: "http://127.0.0.1:1".into(),
+        runtime_url: None,
+        trust_anchor: Some("should-be-cleared-when-disconnected".into()),
+        runtime_token: None,
+        poll_timeout: Duration::from_millis(200),
+        poll_interval: Duration::from_secs(60),
+        execute_timeout: Duration::from_millis(200),
+    };
+    let source = RuntimeDataSource::new_disconnected(config, "connection refused");
+
+    assert_eq!(source.connection_info().mode, DataSourceMode::Disconnected);
+    assert_eq!(source.global_state().status, ArkheStatus::Failed);
+    assert!(
+        source.global_state().trust_anchor.is_none(),
+        "trust anchor must be cleared when disconnected"
+    );
+    assert!(source.gates().is_empty());
+
+    // Inference must be blocked
+    let err = source
+        .execute("test prompt", "text_generation")
+        .expect_err("inference must be blocked when disconnected");
+    assert!(!err.is_empty());
+
+    let mut app = App::new();
+    let infer = InferState::default();
+
+    // pt-BR disconnected dashboard
+    let (pt_dash, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    assert!(pt_dash.contains("[DESCONECTADO]"));
+    assert!(pt_dash.contains("arkhe-os"));
+    assert!(pt_dash.contains("--demo"));
+    assert!(pt_dash.contains("(ausente)"));
+
+    // en-US disconnected dashboard
+    let (en_dash, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    assert!(en_dash.contains("[DISCONNECTED]"));
+    assert!(en_dash.contains("arkhe-os"));
+    assert!(en_dash.contains("--demo"));
+    assert!(en_dash.contains("(missing)"));
+
+    // Disconnected Infer screen shows fail-closed block message
+    app.set_screen(Screen::Infer);
+    let (en_infer, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    assert!(en_infer.contains("Inference blocked"));
+}
+
+#[test]
+fn live_inference_routes_to_v1_work_and_validates_record_hash() {
+    let expected_hash = *blake3::hash(b"live-runtime-receipt").as_bytes();
+    let expected_hex = hex::encode(expected_hash);
+    let hex_clone = expected_hex.clone();
+
+    let router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|| async {
+                Json(json!([
+                    { "name": "liveness", "state": "UP", "detail": "ok" }
+                ]))
+            }),
+        )
+        .route(
+            "/v1/work",
+            post(move |Json(body): Json<Value>| {
+                let record_hash = hex_clone.clone();
+                async move {
+                    let prompt = body
+                        .get("prompt")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    if prompt == "trigger_error" {
+                        return (StatusCode::FORBIDDEN, Json(json!({"error": "denied"})));
+                    }
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "record_hash": record_hash,
+                            "output": format!("verified:{prompt}"),
+                            "model_id": "arkhe-runtime-v1",
+                            "cost": 0.0025,
+                            "input_tokens": 4,
+                            "output_tokens": 8
+                        })),
+                    )
+                }
+            }),
+        );
+
+    let (addr, _server) = spawn_test_server(router);
+    let base = format!("http://{addr}");
+    let config = RuntimeConfig::new(base.clone()).with_runtime_url(Some(base));
+    let source = RuntimeDataSource::from_config_without_polling(config);
+    source.poll_once();
+
+    let result = source
+        .execute("check posture", "text_generation")
+        .expect("live /v1/work should succeed");
+    assert!(!result.is_demo);
+    assert_eq!(result.record_hash, expected_hash);
+    assert_eq!(result.output, "verified:check posture");
+    assert_eq!(result.model_id, "arkhe-runtime-v1");
+
+    let denied = source
+        .execute("trigger_error", "text_generation")
+        .expect_err("HTTP 403 must fail closed");
+    assert!(denied.contains("403"));
+}
+
+#[test]
+fn demo_mode_renders_persistent_banner_on_all_five_screens_in_both_locales() {
+    let data = MockDataSource::demo();
+    assert_eq!(data.connection_info().mode, DataSourceMode::Demo);
+
+    let infer = InferState::default();
+    for locale in [Locale::PtBr, Locale::EnUs] {
+        for screen in Screen::ALL {
+            let mut app = App::new();
+            app.set_screen(screen);
+            let (rendered, buffer) = render_screen_text(&app, &infer, &data, locale);
+
+            assert!(
+                rendered.contains("[DEMO]"),
+                "missing [DEMO] banner on {screen:?} ({locale:?})"
+            );
+            assert!(
+                rendered.contains('\u{26A0}'),
+                "missing warning symbol on {screen:?} ({locale:?}) (INV-TUI-05)"
+            );
+
+            // Top row (y = 0) should be styled with Palette::PARTIAL
+            let first_row_has_partial =
+                (0..buffer.area.width).any(|x| buffer[(x, 0)].fg == Palette::PARTIAL);
+            assert!(
+                first_row_has_partial,
+                "banner row must use Palette::PARTIAL on {screen:?} ({locale:?})"
+            );
+        }
+    }
+}
+
+#[test]
+fn demo_inference_uses_real_blake3_and_labels_synthetic_output_in_both_locales() {
+    let data = MockDataSource::demo();
+    let prompt = "audit arkhe node";
+    let result = data
+        .execute(prompt, "text_generation")
+        .expect("demo execute should succeed");
+
+    assert!(result.is_demo);
+    let expected_blake3 = *blake3::hash(prompt.as_bytes()).as_bytes();
+    assert_eq!(
+        result.record_hash, expected_blake3,
+        "demo hash must be a real BLAKE3 digest, not blake3_stub"
+    );
+
+    let mut app = App::new();
+    app.set_screen(Screen::Infer);
+    let mut infer = InferState::default();
+    infer.complete(result);
+
+    let (pt_text, _) = render_screen_text(&app, &infer, &data, Locale::PtBr);
+    assert!(pt_text.contains("[DEMO]"));
+    assert!(pt_text.contains("simulado") || pt_text.contains("simulada"));
+    assert!(pt_text.contains(&hex::encode(expected_blake3)));
+
+    let (en_text, _) = render_screen_text(&app, &infer, &data, Locale::EnUs);
+    assert!(en_text.contains("[DEMO]"));
+    assert!(en_text.contains("simulated") || en_text.contains("Simulated"));
+    assert!(en_text.contains(&hex::encode(expected_blake3)));
+}

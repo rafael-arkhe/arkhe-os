@@ -1,19 +1,14 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ArkheStatus {
     Verified,
     Partial,
     Failed,
+    #[default]
     Nonexistent,
     Pending,
     Blocked,
-}
-
-impl Default for ArkheStatus {
-    fn default() -> Self {
-        Self::Nonexistent
-    }
 }
 
 impl ArkheStatus {
@@ -188,6 +183,54 @@ pub struct CostEstimate {
     pub unit: &'static str,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DataSourceMode {
+    Live,
+    Disconnected,
+    Demo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionInfo {
+    pub mode: DataSourceMode,
+    pub endpoint: Option<String>,
+    pub runtime_url: Option<String>,
+    pub error: Option<String>,
+}
+
+impl ConnectionInfo {
+    pub fn demo() -> Self {
+        Self {
+            mode: DataSourceMode::Demo,
+            endpoint: None,
+            runtime_url: None,
+            error: None,
+        }
+    }
+
+    pub fn live(endpoint: impl Into<String>, runtime_url: Option<String>) -> Self {
+        Self {
+            mode: DataSourceMode::Live,
+            endpoint: Some(endpoint.into()),
+            runtime_url,
+            error: None,
+        }
+    }
+
+    pub fn disconnected(
+        endpoint: impl Into<String>,
+        runtime_url: Option<String>,
+        error: impl Into<String>,
+    ) -> Self {
+        Self {
+            mode: DataSourceMode::Disconnected,
+            endpoint: Some(endpoint.into()),
+            runtime_url,
+            error: Some(error.into()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InferenceResult {
     pub output: String,
@@ -196,9 +239,19 @@ pub struct InferenceResult {
     pub cost: f64,
     pub input_tokens: usize,
     pub output_tokens: usize,
+    #[serde(default)]
+    pub is_demo: bool,
 }
 
 pub trait DataSource: Send + Sync {
+    fn connection_info(&self) -> ConnectionInfo {
+        ConnectionInfo {
+            mode: DataSourceMode::Live,
+            endpoint: None,
+            runtime_url: None,
+            error: None,
+        }
+    }
     fn global_state(&self) -> GlobalState;
     fn gates(&self) -> Vec<Gate>;
     fn worm_events(&self, limit: usize) -> Vec<WormEvent>;
@@ -361,6 +414,10 @@ impl MockDataSource {
 }
 
 impl DataSource for MockDataSource {
+    fn connection_info(&self) -> ConnectionInfo {
+        ConnectionInfo::demo()
+    }
+
     fn global_state(&self) -> GlobalState {
         self.state.clone()
     }
@@ -391,32 +448,18 @@ impl DataSource for MockDataSource {
 
     fn execute(&self, prompt: &str, _capability: &str) -> Result<InferenceResult, String> {
         if prompt.trim().is_empty() {
-            return Err("prompt vazio".into());
+            return Err(arkhe_l10n::t("tui.infer.error.empty_prompt").to_string());
         }
-        let output = format!("echo: {prompt}");
-        let mut h = blake3_stub(prompt.as_bytes());
-        h[0] = 0xAB;
+        let output = format!("[DEMO] echo: {prompt}");
+        let record_hash = *blake3::hash(prompt.as_bytes()).as_bytes();
         Ok(InferenceResult {
             output,
             model_id: "arkhe-demo".into(),
-            record_hash: h,
+            record_hash,
             cost: 0.001,
             input_tokens: (prompt.chars().count() / 4).max(1),
             output_tokens: 16,
+            is_demo: true,
         })
     }
-}
-
-fn blake3_stub(input: &[u8]) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    let mut state: u64 = 0xcbf29ce484222325;
-    for &b in input {
-        state ^= u64::from(b);
-        state = state.wrapping_mul(0x100000001b3);
-    }
-    for chunk in out.chunks_mut(8) {
-        chunk.copy_from_slice(&state.to_le_bytes());
-        state = state.wrapping_mul(0x100000001b3);
-    }
-    out
 }

@@ -1,10 +1,12 @@
+# PREVIEW / DESENVOLVIMENTO LOCAL APENAS (NÃO PRODUÇÃO).
+# O binário arkhe-tui exibe apenas dados sintéticos (--demo) e não substitui um console de nó em produção.
 app-id: org.arkhe.Os
 runtime: org.freedesktop.Platform
 runtime-version: '23.08'
 sdk: org.freedesktop.Sdk
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
-command: arkhe-tui
+command: arkhe-tui-demo
 
 finish-args:
   - --share=network
@@ -13,11 +15,13 @@ finish-args:
   - --socket=wayland
 
 modules:
-  - name: arkhe-os
+  - name: arkhe-os-tui-preview
     buildsystem: simple
     build-commands:
       - cargo build --release --bin arkhe-tui
       - install -Dm755 target/release/arkhe-tui /app/bin/arkhe-tui
+      - printf '#!/bin/sh\nexec /app/bin/arkhe-tui --demo "$@"\n' > /app/bin/arkhe-tui-demo
+      - chmod 755 /app/bin/arkhe-tui-demo
       - install -Dm644 org.arkhe.Os.desktop /app/share/applications/org.arkhe.Os.desktop
       - install -Dm644 org.arkhe.Os.metainfo.xml /app/share/metainfo/org.arkhe.Os.metainfo.xml
     sources:

@@ -174,6 +174,11 @@ fn render_output(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
     frame.render_widget(block, area);
 
     let lines = if let Some(result) = &state.result {
+        let hash_label = if result.model_id == "arkhe-demo" {
+            arkhe_l10n::t("tui.infer.label.demo_digest")
+        } else {
+            arkhe_l10n::t("tui.infer.label.record_hash")
+        };
         vec![
             Line::from(result.output.clone()),
             Line::from(""),
@@ -182,10 +187,7 @@ fn render_output(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
                 ratatui::text::Span::raw(result.model_id.clone()),
             ]),
             Line::from(vec![
-                ratatui::text::Span::styled(
-                    arkhe_l10n::t("tui.infer.label.record_hash"),
-                    Palette::dim(),
-                ),
+                ratatui::text::Span::styled(hash_label, Palette::dim()),
                 ratatui::text::Span::styled(
                     HashChip::full(hex::encode(result.record_hash)).render(),
                     Palette::accent(),

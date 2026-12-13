@@ -24,9 +24,16 @@ Terminal UI para o Arkhe OS.
 
 ## Uso
 
+> **Status: preview não lançado (apenas desenvolvimento local de UI).**
+> O binário `arkhe-tui` não é distribuído nos pacotes de release de produção nem nas imagens de produção porque ainda não possui integração com um nó ativo do `arkhe-os-core`.
+
+Executar `arkhe-tui` sem argumentos exibe um aviso em `stderr` e encerra com código de saída diferente de zero. Para abrir a interface com dados sintéticos (`MockDataSource::demo()`), informe explicitamente a flag `--demo`:
+
 ```bash
-cargo run -p arkhe-cli-tui
+cargo run -p arkhe-cli-tui -- --demo
 ```
+
+Em modo `--demo`, todas as cinco telas exibem um banner persistente `[DEMO]` no topo e as saídas/hashes da tela de inferência são identificados como dados e digests de demonstração (calculados via `blake3`).
 
 Teclas:
 - `Tab` / `BackTab` — navegar entre telas
@@ -38,7 +45,7 @@ Teclas:
 
 ## Integração
 
-O binário usa `MockDataSource::demo()` como fonte de dados. Para integração com o `arkhe-os-core` real, implementar a trait `DataSource` com os dados do sistema.
+O binário atualmente utiliza apenas `MockDataSource::demo()` por meio da flag `--demo`. Para integração futura com o `arkhe-os-core` real, será necessário implementar a trait `DataSource` conectada aos dados ativos do sistema.
 
 ## Licença
 

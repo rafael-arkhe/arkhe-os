@@ -3,10 +3,10 @@
   <id>org.arkhe.Os</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>Apache-2.0 OR MIT</project_license>
-  <name>Arkhe OS</name>
-  <summary>Deterministic Verified Operating System Interface</summary>
+  <name>Arkhe OS TUI (Demo Preview)</name>
+  <summary>Preview-only local development TUI (synthetic demo data; not for production)</summary>
   <description>
-    <p>Arkhe OS Terminal Control and Management Interface for zero-trust systems.</p>
+    <p>Preview-only terminal UI for local Arkhe OS interface development. Runs exclusively with synthetic demo data (--demo) and is not connected to a live node.</p>
   </description>
   <launchable type="desktop-id">org.arkhe.Os.desktop</launchable>
   <releases>

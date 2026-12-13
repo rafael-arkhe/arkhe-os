@@ -9,12 +9,11 @@ echo " Arkhe OS — Universal Images & Executables Builder"
 echo "=========================================================="
 
 echo "[1/6] Building release workspace binaries..."
-cargo build --release -p arkhe-os-core -p arkhe-ai-mcp -p arkhe-cli-tui -p arkhe-iso -p arkhe-image-builder
+cargo build --release -p arkhe-os-core -p arkhe-ai-mcp -p arkhe-iso -p arkhe-image-builder
 
 echo "[2/6] Copying executable binaries to $DIST_DIR..."
 cp target/release/arkhe-os "$DIST_DIR/"
 cp target/release/arkhe-mcp "$DIST_DIR/"
-cp target/release/arkhe-tui "$DIST_DIR/"
 cp target/release/arkhe-iso "$DIST_DIR/"
 cp target/release/arkhe-image-builder "$DIST_DIR/"
 

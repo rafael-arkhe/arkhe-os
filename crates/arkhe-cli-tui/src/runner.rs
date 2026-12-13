@@ -545,6 +545,6 @@ mod tests {
 
         assert!(rendered.contains("Tab/Shift+Tab"));
         assert!(rendered.contains("Esc: voltar ao painel"));
-        assert!(rendered.contains("[Ctrl+C] sair"));
+        assert!(rendered.contains("[Esc] painel/reiniciar"));
     }
 }

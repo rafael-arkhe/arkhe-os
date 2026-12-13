@@ -252,6 +252,9 @@ pub trait DataSource: Send + Sync {
             error: None,
         }
     }
+    fn is_demo(&self) -> bool {
+        self.connection_info().mode == DataSourceMode::Demo
+    }
     fn global_state(&self) -> GlobalState;
     fn gates(&self) -> Vec<Gate>;
     fn worm_events(&self, limit: usize) -> Vec<WormEvent>;

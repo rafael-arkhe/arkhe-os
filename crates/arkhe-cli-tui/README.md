@@ -24,6 +24,10 @@ Terminal UI para o Arkhe OS.
 
 ## Uso
 
+> **Status: preview não lançado (não incluído nos pacotes de release de produção).**
+
+Por padrão, `arkhe-tui` conecta-se ao `arkhe-os-core` via `RuntimeDataSource` (`--endpoint` / `ARKHE_OS_URL`, padrão `http://127.0.0.1:8080`) e opera em modo fail-closed desconectado caso o servidor esteja inacessível, sem recorrer a dados sintéticos. Para abrir a interface offline com dados simulados (`MockDataSource::demo()`), informe explicitamente a flag `--demo`:
+
 ```bash
 # Conectar ao arkhe-os local (padrão: http://127.0.0.1:8080 ou ARKHE_OS_URL)
 cargo run -p arkhe-cli-tui -- --endpoint http://127.0.0.1:8080
@@ -34,6 +38,8 @@ cargo run -p arkhe-cli-tui -- --endpoint http://127.0.0.1:8080 --runtime-url htt
 # Pré-visualizar offline com dados simulados e banner [DEMO]
 cargo run -p arkhe-cli-tui -- --demo
 ```
+
+Em modo `--demo`, todas as cinco telas exibem um banner persistente `[DEMO]` no topo e as saídas/hashes da tela de inferência são identificados como dados e digests de demonstração (calculados via `blake3`).
 
 Teclas:
 - `Tab` / `BackTab` — navegar entre telas

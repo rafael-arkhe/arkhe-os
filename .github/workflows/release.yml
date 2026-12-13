@@ -16,7 +16,6 @@ env:
   CRATE_PUBLISH_ORDER: >-
     arkhe-ai-context
     arkhe-ai-routing
-    arkhe-ai-core
     arkhe-ai-verify
     arkhe-code-review
     arkhe-os-wormgraph
@@ -49,7 +48,6 @@ jobs:
           ORDER=(
             arkhe-ai-context
             arkhe-ai-routing
-            arkhe-ai-core
             arkhe-ai-verify
             arkhe-code-review
             arkhe-os-wormgraph
@@ -115,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          for bin in arkhe arkhe-os arkhe-tui arkhe-mcp arkhe-verify; do
+          for bin in arkhe arkhe-os arkhe-mcp arkhe-verify; do
             if [ -f "target/${TARGET}/release/${bin}" ]; then
               cp "target/${TARGET}/release/${bin}" \
                  "dist/${bin}-${TARGET}"
@@ -169,11 +167,10 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
           set -euo pipefail
-          # Ordem de dependencias — apenas os 9 crates existentes no workspace
+          # Ordem de dependencias — apenas os 8 crates existentes no workspace
           ORDER=(
             arkhe-ai-context
             arkhe-ai-routing
-            arkhe-ai-core
             arkhe-ai-verify
             arkhe-code-review
             arkhe-os-wormgraph

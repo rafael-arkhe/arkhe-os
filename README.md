@@ -31,7 +31,7 @@ O Arkhe é estruturado de forma modular e hierárquica para garantir isolamento 
 │ (code-review, web4, dotnet, domains, governance, pea, mobile, ffi) │
 ├─────────────────────────────────────────────────────────────────┤
 │ Camada 2 — Servidor MCP de IA (Fail-Closed)                     │
-│ (ai-core, ai-context, ai-routing, ai-verify, ai-mcp)             │
+│ (ai-context, ai-routing, ai-verify, ai-mcp)                     │
 ├─────────────────────────────────────────────────────────────────┤
 │ Camada 1 — Sistema Operacional                                 │
 │ (os-core, os-config, os-modules, os-build, os-boot, os-verify)  │
@@ -45,7 +45,7 @@ O Arkhe é estruturado de forma modular e hierárquica para garantir isolamento 
 |---|---|---|
 | **Camada 0 — Fundamentos** | Primitivas criptográficas puras sem dependências do Arkhe OS. | BLAKE3, Groth16 (BLS12-381), Shamir SS (GF256), IPv7 wire protocol. |
 | **Camada 1 — Sistema Operacional** | Orquestrador do SO, integridade, atestação hardware e boot. | `arkhe-os-core`, `arkhe-os-verify`, `arkhe-consensus-tpm`, `arkhe-iso`. |
-| **Camada 2 — Servidor MCP IA** | Engine de contexto de IA com garantia de segurança *fail-closed*. | `arkhe-ai-core`, `arkhe-ai-mcp`, `arkhe-ai-context`, `arkhe-ai-routing`. |
+| **Camada 2 — Servidor MCP IA** | Engine de contexto de IA com garantia de segurança *fail-closed*. | `arkhe-ai-mcp`, `arkhe-ai-context`, `arkhe-ai-routing`. |
 | **Camada 3 — Extensões** | Módulos de aplicação, interop e bindings multiplataforma. | `arkhe-mobile` (C-ABI/FFI), `arkhe-ffi`, `arkhe-web4`, `arkhe-code-review`, `arkhe-dotnet`. |
 | **Camada 4 — Experimentos** | Protótipos e utilitários de boot USB / machine learning edge. | `arkhe-ventoy`, `arkhe-hubble-ml`, `arkhe-experiments`. |
 

@@ -28,7 +28,7 @@ services:
       - arkhe-ledger:/var/lib/arkhe/ledger
       - arkhe-modules:/var/lib/arkhe/modules:ro
     healthcheck:
-      test: ["CMD", "curl", "-sf", "http://localhost:8080/health"]
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/readyz"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -51,6 +51,12 @@ services:
       RUST_LOG: "info"
     ports:
       - "8081:8081"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8081/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
     depends_on:
       arkhe-os:
         condition: service_healthy

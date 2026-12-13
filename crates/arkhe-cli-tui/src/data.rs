@@ -1,19 +1,14 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum ArkheStatus {
     Verified,
     Partial,
     Failed,
+    #[default]
     Nonexistent,
     Pending,
     Blocked,
-}
-
-impl Default for ArkheStatus {
-    fn default() -> Self {
-        Self::Nonexistent
-    }
 }
 
 impl ArkheStatus {
@@ -199,6 +194,9 @@ pub struct InferenceResult {
 }
 
 pub trait DataSource: Send + Sync {
+    fn is_demo(&self) -> bool {
+        false
+    }
     fn global_state(&self) -> GlobalState;
     fn gates(&self) -> Vec<Gate>;
     fn worm_events(&self, limit: usize) -> Vec<WormEvent>;
@@ -361,6 +359,10 @@ impl MockDataSource {
 }
 
 impl DataSource for MockDataSource {
+    fn is_demo(&self) -> bool {
+        true
+    }
+
     fn global_state(&self) -> GlobalState {
         self.state.clone()
     }
@@ -393,30 +395,15 @@ impl DataSource for MockDataSource {
         if prompt.trim().is_empty() {
             return Err("prompt vazio".into());
         }
-        let output = format!("echo: {prompt}");
-        let mut h = blake3_stub(prompt.as_bytes());
-        h[0] = 0xAB;
+        let output = format!("[DEMO] echo: {prompt}");
+        let hash = *blake3::hash(prompt.as_bytes()).as_bytes();
         Ok(InferenceResult {
             output,
             model_id: "arkhe-demo".into(),
-            record_hash: h,
+            record_hash: hash,
             cost: 0.001,
             input_tokens: (prompt.chars().count() / 4).max(1),
             output_tokens: 16,
         })
     }
-}
-
-fn blake3_stub(input: &[u8]) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    let mut state: u64 = 0xcbf29ce484222325;
-    for &b in input {
-        state ^= u64::from(b);
-        state = state.wrapping_mul(0x100000001b3);
-    }
-    for chunk in out.chunks_mut(8) {
-        chunk.copy_from_slice(&state.to_le_bytes());
-        state = state.wrapping_mul(0x100000001b3);
-    }
-    out
 }

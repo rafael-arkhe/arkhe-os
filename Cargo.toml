@@ -23,7 +23,6 @@ members = [
     "crates/arkhe-consensus-tpm",
 
     # Camada 2 — Servidor MCP de IA
-    "crates/arkhe-ai-core",
     "crates/arkhe-ai-context",
     "crates/arkhe-ai-routing",
     "crates/arkhe-ai-verify",

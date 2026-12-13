@@ -58,7 +58,6 @@ cargo publish -p arkhe-ipv7
 cargo publish -p arkhe-ai-context
 cargo publish -p arkhe-ai-routing
 cargo publish -p arkhe-ai-verify
-cargo publish -p arkhe-ai-core
 cargo publish -p arkhe-ai-mcp
 cargo publish -p arkhe-os-core
 ```

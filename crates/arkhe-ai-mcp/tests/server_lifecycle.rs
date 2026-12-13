@@ -26,12 +26,30 @@ fn arkhe_mcp_serves_health_and_exits_cleanly_on_sigterm() {
             break;
         }
         if let Some(idx) = line.find("127.0.0.1:") {
-            bound_addr = Some(line[idx..].trim().to_string());
-            break;
+            let port: String = line[idx + "127.0.0.1:".len()..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            if !port.is_empty() {
+                bound_addr = Some(format!("127.0.0.1:{port}"));
+                break;
+            }
         }
     }
 
     let addr = bound_addr.expect("arkhe-mcp não imprimiu endereço vinculado");
+
+    let probe_status = Command::new(env!("CARGO_BIN_EXE_arkhe-mcp"))
+        .arg("--probe-readyz")
+        .env_remove("LISTEN_FDS")
+        .env_remove("LISTEN_PID")
+        .env("ARKHE_MCP_ADDR", &addr)
+        .status()
+        .expect("falha ao executar --probe-readyz");
+    assert!(
+        probe_status.success(),
+        "arkhe-mcp --probe-readyz falhou contra instância saudável: {probe_status:?}"
+    );
 
     let mut stream = TcpStream::connect(&addr).expect("falha ao conectar ao arkhe-mcp");
     stream

@@ -88,6 +88,31 @@ jobs:
         run: bash scripts/ci/check-internal-consistency.sh
       - name: "dependência arkhe-telemetry nos serviços de runtime"
         run: python3 scripts/ci/check_telemetry_deps.py
+      - name: "validar docker-compose.yml sem chaves YAML duplicadas"
+        run: |
+          docker compose config --quiet
+          ruby -ryaml -e '
+            def check_dups(node, path = [])
+              case node
+              when Psych::Nodes::Mapping
+                seen = {}
+                node.children.each_slice(2) do |k, v|
+                  key = k.respond_to?(:value) ? k.value : k.to_s
+                  if seen.key?(key)
+                    abort("ERROR: duplicate YAML key #{(path + [key]).join(".")} in docker-compose.yml (line #{k.start_line + 1})")
+                  end
+                  seen[key] = true
+                  check_dups(v, path + [key])
+                end
+              when Psych::Nodes::Sequence
+                node.children.each_with_index { |c, i| check_dups(c, path + ["[#{i}]"]) }
+              when Psych::Nodes::Document, Psych::Nodes::Stream
+                node.children.each { |c| check_dups(c, path) }
+              end
+            end
+            check_dups(Psych.parse_stream(File.read("docker-compose.yml")))
+            puts "OK: docker-compose.yml has no duplicate YAML keys."
+          '
 
   deny:
     name: "supply chain"

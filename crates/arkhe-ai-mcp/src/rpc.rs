@@ -13,7 +13,11 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
             return json!({
                 "jsonrpc": "2.0",
                 "id": null,
-                "error": {"code": -32700, "message": "erro de análise JSON"}
+                "error": {
+                    "code": -32700,
+                    "message": t_for(locale, "ai_mcp.error.parse_error"),
+                    "data": {"error_code": "MCP_PARSE_ERROR"}
+                }
             })
             .to_string();
         }
@@ -29,7 +33,7 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
         "tools/list" => json!({
             "tools": [{
                 "name": "arkhe_status",
-                "description": "Informa quais componentes do Arkhe OS estão efetivamente ativos neste processo.",
+                "description": t_for(locale, "ai_mcp.tool.arkhe_status.description"),
                 "inputSchema": {"type": "object", "properties": {}}
             }]
         }),
@@ -42,7 +46,11 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
                 return json!({
                     "jsonrpc": "2.0",
                     "id": id,
-                    "error": {"code": -32602, "message": "ferramenta desconhecida"}
+                    "error": {
+                        "code": -32602,
+                        "message": t_for(locale, "ai_mcp.error.unknown_tool"),
+                        "data": {"error_code": "MCP_UNKNOWN_TOOL"}
+                    }
                 })
                 .to_string();
             }
@@ -59,7 +67,11 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
             return json!({
                 "jsonrpc": "2.0",
                 "id": id,
-                "error": {"code": -32601, "message": "método não encontrado"}
+                "error": {
+                    "code": -32601,
+                    "message": t_for(locale, "ai_mcp.error.method_not_found"),
+                    "data": {"error_code": "MCP_METHOD_NOT_FOUND"}
+                }
             })
             .to_string();
         }

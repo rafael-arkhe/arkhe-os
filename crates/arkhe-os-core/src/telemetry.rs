@@ -3,6 +3,11 @@
 //! Guardrails de privacidade: query strings, corpos de requisição, JWTs e tokens
 //! secretos nunca são registrados nos campos de log.
 
+pub use arkhe_telemetry::{
+    capture_context, current_traceparent, init, instrument, instrument_layers, metrics_handle,
+    render_metrics, restore_parent, shutdown_signal, JsonLogLayer, TelemetryGuard,
+};
+
 use axum::{
     extract::{MatchedPath, Request},
     http::HeaderMap,
@@ -10,22 +15,9 @@ use axum::{
     response::Response,
 };
 use tracing::Instrument;
-use tracing_subscriber::EnvFilter;
 
-/// Inicializa o subscriber `tracing` em formato JSON delimitado por nova linha em stdout.
-///
-/// Funciona de forma autônoma sem proxy sidecar ou OpenTelemetry Collector.
-pub fn init_json_logging(default_filter: &str) {
-    let filter =
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_filter));
-    let _ = tracing_subscriber::fmt()
-        .json()
-        .flatten_event(true)
-        .with_current_span(true)
-        .with_span_list(false)
-        .with_env_filter(filter)
-        .try_init();
-}
+/// Campos esperados em cada linha de log NDJSON emitida por `arkhe_telemetry::JsonLogLayer`.
+pub const JSON_LOG_FIELDS: &[&str] = &["timestamp", "level", "target", "service"];
 
 /// Extrai `(trace_id, parent_span_id)` de um cabeçalho W3C `traceparent` válido.
 ///
@@ -111,6 +103,7 @@ mod tests {
     use std::io::Write;
     use std::sync::{Arc, Mutex};
     use tracing_subscriber::fmt::MakeWriter;
+    use tracing_subscriber::EnvFilter;
 
     #[derive(Clone, Default)]
     struct SharedBuf(Arc<Mutex<Vec<u8>>>);

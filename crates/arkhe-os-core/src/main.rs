@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 
 use arkhe_os_core::status::component_status;
+use arkhe_os_core::telemetry;
 use axum::{routing::get, Json, Router};
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";

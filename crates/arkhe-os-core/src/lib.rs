@@ -2,6 +2,7 @@ pub mod config;
 pub mod error;
 pub mod formats;
 pub mod status;
+pub mod telemetry;
 pub mod types;
 
 #[cfg(test)]

@@ -1,8 +1,10 @@
 use std::process::ExitCode;
 
 use arkhe_ai_mcp::rpc::handle_rpc;
+use arkhe_os_core::telemetry::{http_trace_middleware, init_json_logging};
 use axum::{
     extract::Json,
+    middleware,
     routing::{get, post},
     Router,
 };

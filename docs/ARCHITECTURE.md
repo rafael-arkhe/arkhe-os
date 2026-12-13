@@ -46,7 +46,6 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 - **`arkhe-iso` / `arkhe-image-builder`**: Geradores de imagens ISO bootáveis e artefatos de sistema.
 
 ### Camada 2 — Servidor MCP de IA (Fail-Closed)
-- **`arkhe-ai-core`**: Core da engine de inferência e gestão de modelos.
 - **`arkhe-ai-context`**: Limites e enquadramento de janelas de contexto para LLMs.
 - **`arkhe-ai-routing`**: Roteador estatístico e seguro de requisições de IA.
 - **`arkhe-ai-verify`**: Verificador de sanidade e ausência de injeção em prompts.

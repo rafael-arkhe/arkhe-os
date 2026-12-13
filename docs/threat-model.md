@@ -104,7 +104,7 @@ configurada e verificada.
 
 **Falsificador:** Backend de inferência é chamado com `trust_anchor: None`.
 
-**Verificação:** `cargo test -p arkhe-ai-core --test inv_os_04`
+**Verificação:** Substituído por `arkhe-chain/orchestration/arkhe-runtime`.
 
 ### INV-OS-05: Custo excedendo orçamento bloqueia antes da execução
 
@@ -113,7 +113,7 @@ disponível, o backend não é chamado.
 
 **Falsificador:** Backend é chamado com custo > budget.
 
-**Verificação:** `cargo test -p arkhe-ai-core --test inv_os_05`
+**Verificação:** Substituído por `arkhe-chain/orchestration/arkhe-runtime`.
 
 ## 5. O que o modelo de ameaça NÃO cobre
 

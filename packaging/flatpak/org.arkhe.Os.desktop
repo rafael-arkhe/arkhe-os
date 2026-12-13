@@ -1,9 +1,9 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=Arkhe OS
-Comment=Deterministic Verified Operating System Console
-Exec=arkhe-tui
+Name=Arkhe OS TUI (Demo Preview)
+Comment=Preview-only local UI development console (synthetic demo data; not for production)
+Exec=arkhe-tui-demo
 Icon=utilities-terminal
 Terminal=true
-Categories=System;TerminalEmulator;
+Categories=Development;TerminalEmulator;

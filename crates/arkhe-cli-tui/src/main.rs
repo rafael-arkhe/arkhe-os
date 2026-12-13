@@ -1,4 +1,4 @@
-use clap::Parser;
+use std::process::ExitCode;
 
 use arkhe_cli_tui::data::MockDataSource;
 use arkhe_cli_tui::runner;
@@ -63,93 +63,36 @@ where
     }
 }
 
-fn main() -> std::io::Result<()> {
-    let cli = Cli::parse();
-    match resolve_launch_mode(&cli, |k| std::env::var(k).ok()) {
-        LaunchMode::Demo => {
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["--demo"] => {
             let data = MockDataSource::demo();
-            runner::run(&data)
+            if let Err(err) = runner::run(&data) {
+                eprintln!("{err}");
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
         }
-        LaunchMode::Live {
-            endpoint,
-            runtime_url,
-            trust_anchor,
-            runtime_token,
-        } => {
-            let config = RuntimeConfig::new(endpoint)
-                .with_runtime_url(runtime_url)
-                .with_trust_anchor(trust_anchor)
-                .with_runtime_token(runtime_token);
-            let data = RuntimeDataSource::connect(config);
-            runner::run(&data)
+        ["-h"] | ["--help"] => {
+            println!("{}", arkhe_l10n::t("tui.cli.help"));
+            ExitCode::SUCCESS
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cli_defaults_to_live_localhost_8080() {
-        let cli = Cli::parse_from(["arkhe-tui"]);
-        let mode = resolve_launch_mode(&cli, |_| None);
-        assert_eq!(
-            mode,
-            LaunchMode::Live {
-                endpoint: DEFAULT_ENDPOINT.to_string(),
-                runtime_url: None,
-                trust_anchor: None,
-                runtime_token: None,
-            }
-        );
-    }
-
-    #[test]
-    fn cli_reads_env_vars_and_prefers_explicit_flags() {
-        let cli_env = Cli::parse_from(["arkhe-tui"]);
-        let mode = resolve_launch_mode(&cli_env, |k| match k {
-            "ARKHE_OS_URL" => Some("http://arkhe-os:8080".into()),
-            "ARKHE_RUNTIME_URL" => Some("http://arkhe-runtime:8090".into()),
-            "ARKHE_TRUST_ANCHOR" => Some("arkhe:reference-node-2026".into()),
-            _ => None,
-        });
-        assert_eq!(
-            mode,
-            LaunchMode::Live {
-                endpoint: "http://arkhe-os:8080".into(),
-                runtime_url: Some("http://arkhe-runtime:8090".into()),
-                trust_anchor: Some("arkhe:reference-node-2026".into()),
-                runtime_token: None,
-            }
-        );
-
-        let cli_flag = Cli::parse_from([
-            "arkhe-tui",
-            "--endpoint",
-            "http://10.0.0.5:9000",
-            "--runtime-url",
-            "http://10.0.0.6:9090",
-        ]);
-        let mode = resolve_launch_mode(&cli_flag, |k| match k {
-            "ARKHE_OS_URL" => Some("http://ignored:8080".into()),
-            "ARKHE_RUNTIME_URL" => Some("http://ignored:8090".into()),
-            _ => None,
-        });
-        assert_eq!(
-            mode,
-            LaunchMode::Live {
-                endpoint: "http://10.0.0.5:9000".into(),
-                runtime_url: Some("http://10.0.0.6:9090".into()),
-                trust_anchor: None,
-                runtime_token: None,
-            }
-        );
-    }
-
-    #[test]
-    fn cli_demo_flag_selects_demo_mode() {
-        let cli = Cli::parse_from(["arkhe-tui", "--demo"]);
-        assert_eq!(resolve_launch_mode(&cli, |_| None), LaunchMode::Demo);
+        [] => {
+            eprintln!("{}", arkhe_l10n::t("tui.cli.demo_required"));
+            ExitCode::FAILURE
+        }
+        [first, ..] => {
+            eprintln!(
+                "{}",
+                arkhe_l10n::t_fmt("tui.cli.unknown_arg", &[("arg", first)])
+            );
+            ExitCode::FAILURE
+        }
     }
 }

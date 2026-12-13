@@ -14,7 +14,7 @@ use ratatui::widgets::{Block, Borders, Paragraph, Tabs};
 use ratatui::{Frame, Terminal};
 
 use crate::app::{App, Screen};
-use crate::data::{ConnectionInfo, DataSource, DataSourceMode};
+use crate::data::{ArkheStatus, DataSource};
 use crate::screens;
 use crate::theme::Palette;
 
@@ -190,13 +190,7 @@ pub fn draw_with_locale(
     locale: arkhe_l10n::Locale,
 ) {
     let size = frame.area();
-    let conn = data.connection_info();
-    let has_banner = matches!(
-        conn.mode,
-        DataSourceMode::Demo | DataSourceMode::Disconnected
-    );
-
-    if has_banner {
+    if data.is_demo() {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -207,10 +201,10 @@ pub fn draw_with_locale(
             ])
             .split(size);
 
-        render_mode_banner(frame, chunks[0], &conn, locale);
-        render_tabs(frame, chunks[1], app.screen, locale);
-        render_screen(frame, chunks[2], app, infer_state, data, &conn, locale);
-        render_status_bar(frame, chunks[3], app, data, &conn, locale);
+        render_demo_banner(frame, chunks[0]);
+        render_tabs(frame, chunks[1], app.screen);
+        render_screen(frame, chunks[2], app, infer_state, data);
+        render_status_bar(frame, chunks[3], app, data);
     } else {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -221,39 +215,20 @@ pub fn draw_with_locale(
             ])
             .split(size);
 
-        render_tabs(frame, chunks[0], app.screen, locale);
-        render_screen(frame, chunks[1], app, infer_state, data, &conn, locale);
-        render_status_bar(frame, chunks[2], app, data, &conn, locale);
+        render_tabs(frame, chunks[0], app.screen);
+        render_screen(frame, chunks[1], app, infer_state, data);
+        render_status_bar(frame, chunks[2], app, data);
     }
 }
 
-fn render_mode_banner(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    conn: &ConnectionInfo,
-    locale: arkhe_l10n::Locale,
-) {
-    let (symbol, text, color) = match conn.mode {
-        DataSourceMode::Demo => (
-            "\u{26A0}",
-            arkhe_l10n::t_for(locale, "tui.banner.demo"),
-            Palette::PARTIAL,
-        ),
-        DataSourceMode::Disconnected => (
-            "\u{2717}",
-            arkhe_l10n::t_for(locale, "tui.banner.disconnected"),
-            Palette::FAILED,
-        ),
-        DataSourceMode::Live => return,
-    };
-
+fn render_demo_banner(frame: &mut Frame<'_>, area: Rect) {
     let style = Style::default()
-        .fg(color)
+        .fg(Palette::PARTIAL)
         .bg(Palette::SURFACE)
         .add_modifier(Modifier::BOLD);
     let line = Line::from(vec![
-        Span::styled(format!(" {symbol} "), style),
-        Span::styled(text, style),
+        Span::styled(format!(" {} ", ArkheStatus::Partial.symbol()), style),
+        Span::styled(arkhe_l10n::t("tui.demo.banner"), style),
     ]);
     frame.render_widget(Paragraph::new(line).style(style), area);
 }
@@ -545,6 +520,6 @@ mod tests {
 
         assert!(rendered.contains("Tab/Shift+Tab"));
         assert!(rendered.contains("Esc: voltar ao painel"));
-        assert!(rendered.contains("[Ctrl+C] sair"));
+        assert!(rendered.contains("[Esc] painel/reiniciar"));
     }
 }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum ArkheStatus {
     Verified,
     Partial,
@@ -244,13 +244,8 @@ pub struct InferenceResult {
 }
 
 pub trait DataSource: Send + Sync {
-    fn connection_info(&self) -> ConnectionInfo {
-        ConnectionInfo {
-            mode: DataSourceMode::Live,
-            endpoint: None,
-            runtime_url: None,
-            error: None,
-        }
+    fn is_demo(&self) -> bool {
+        false
     }
     fn global_state(&self) -> GlobalState;
     fn gates(&self) -> Vec<Gate>;
@@ -414,8 +409,8 @@ impl MockDataSource {
 }
 
 impl DataSource for MockDataSource {
-    fn connection_info(&self) -> ConnectionInfo {
-        ConnectionInfo::demo()
+    fn is_demo(&self) -> bool {
+        true
     }
 
     fn global_state(&self) -> GlobalState {
@@ -451,11 +446,11 @@ impl DataSource for MockDataSource {
             return Err(arkhe_l10n::t("tui.infer.error.empty_prompt").to_string());
         }
         let output = format!("[DEMO] echo: {prompt}");
-        let record_hash = *blake3::hash(prompt.as_bytes()).as_bytes();
+        let hash = *blake3::hash(prompt.as_bytes()).as_bytes();
         Ok(InferenceResult {
             output,
             model_id: "arkhe-demo".into(),
-            record_hash,
+            record_hash: hash,
             cost: 0.001,
             input_tokens: (prompt.chars().count() / 4).max(1),
             output_tokens: 16,

@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 arkhe-l10n = { path = "../arkhe-l10n" }
 blake3 = { workspace = true }
-clap = { workspace = true }
+ratatui = "0.30.2"
 crossterm = "0.29.0"
 hex = { workspace = true }
 ratatui = "0.30.2"

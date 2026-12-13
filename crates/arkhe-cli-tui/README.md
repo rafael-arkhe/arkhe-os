@@ -24,16 +24,16 @@ Terminal UI para o Arkhe OS.
 
 ## Uso
 
+> **Status: preview não lançado (apenas desenvolvimento local de UI).**
+> O binário `arkhe-tui` não é distribuído nos pacotes de release de produção nem nas imagens de produção porque ainda não possui integração com um nó ativo do `arkhe-os-core`.
+
+Executar `arkhe-tui` sem argumentos exibe um aviso em `stderr` e encerra com código de saída diferente de zero. Para abrir a interface com dados sintéticos (`MockDataSource::demo()`), informe explicitamente a flag `--demo`:
+
 ```bash
-# Conectar ao arkhe-os local (padrão: http://127.0.0.1:8080 ou ARKHE_OS_URL)
-cargo run -p arkhe-cli-tui -- --endpoint http://127.0.0.1:8080
-
-# Conectar também ao arkhe-runtime (/v1/work) para inferência ao vivo
-cargo run -p arkhe-cli-tui -- --endpoint http://127.0.0.1:8080 --runtime-url http://127.0.0.1:8090
-
-# Pré-visualizar offline com dados simulados e banner [DEMO]
 cargo run -p arkhe-cli-tui -- --demo
 ```
+
+Em modo `--demo`, todas as cinco telas exibem um banner persistente `[DEMO]` no topo e as saídas/hashes da tela de inferência são identificados como dados e digests de demonstração (calculados via `blake3`).
 
 Teclas:
 - `Tab` / `BackTab` — navegar entre telas
@@ -45,7 +45,7 @@ Teclas:
 
 ## Integração
 
-Por padrão, o binário usa `RuntimeDataSource` consultando `GET /health` e `GET /status` do `arkhe-os-core` (e `POST /v1/work` no `arkhe-runtime` quando `--runtime-url` / `ARKHE_RUNTIME_URL` está configurado). Quando o servidor está inacessível, o cliente entra em modo fail-closed desconectado sem recorrer a dados simulados. `MockDataSource::demo()` só é ativado explicitamente com `--demo`.
+O binário atualmente utiliza apenas `MockDataSource::demo()` por meio da flag `--demo`. Para integração futura com o `arkhe-os-core` real, será necessário implementar a trait `DataSource` conectada aos dados ativos do sistema.
 
 ## Licença
 

@@ -11,23 +11,18 @@ use axum::{
 };
 use tracing::Instrument;
 
-pub use arkhe_telemetry::{
-    capture_context, current_traceparent, init, instrument, instrument_layers, metrics_handle,
-    render_metrics, restore_parent, shutdown_signal, TelemetryGuard,
-};
-
-/// Campos canônicos exigidos nos logs estruturados JSON da plataforma Arkhe.
-pub const JSON_LOG_FIELDS: &[&str] = &["timestamp", "level", "fields", "target"];
-
-/// Atributos HTTP canônicos de baixa cardinalidade registrados no span `http.server`.
-pub const HTTP_SPAN_ATTRIBUTES: &[&str] = &[
-    "otel.name",
-    "otel.kind",
-    "http.request.method",
-    "http.route",
-    "http.response.status_code",
-    "otel.status_code",
-];
+/// Inicializa o subscriber `tracing` em formato JSON delimitado por nova linha em stdout
+/// por meio do crate compartilhado `arkhe-telemetry`.
+///
+/// Funciona de forma autônoma sem proxy sidecar ou OpenTelemetry Collector.
+pub fn init_json_logging(default_filter: &str) {
+    let filter = default_filter.to_owned();
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(async move {
+            let _ = arkhe_telemetry::init("arkhe-os-core", &filter).await;
+        });
+    }
+}
 
 /// Extrai `(trace_id, parent_span_id)` de um cabeçalho W3C `traceparent` válido.
 ///
@@ -112,8 +107,7 @@ mod tests {
     use axum::{middleware, routing::get, Router};
     use std::io::Write;
     use std::sync::{Arc, Mutex};
-    use tracing_subscriber::fmt::MakeWriter;
-    use tracing_subscriber::EnvFilter;
+    use tracing_subscriber::{fmt::MakeWriter, EnvFilter};
 
     #[derive(Clone, Default)]
     struct SharedBuf(Arc<Mutex<Vec<u8>>>);

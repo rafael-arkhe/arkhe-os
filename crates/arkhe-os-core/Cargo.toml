@@ -26,6 +26,4 @@ http-body-util = "0.1"
 opentelemetry = "0.33"
 opentelemetry_sdk = { version = "0.33", features = ["testing"] }
 reqwest = { workspace = true }
-tower = { workspace = true, features = ["util"] }
-tracing-opentelemetry = "0.34"
 tracing-subscriber = { workspace = true }

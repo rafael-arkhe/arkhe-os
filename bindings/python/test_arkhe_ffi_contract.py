@@ -6,7 +6,9 @@ contra a biblioteca compartilhada compilada `crates/arkhe-ffi` (`libarkhe_ffi`).
 import json
 import os
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 BINDINGS_PYTHON_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(BINDINGS_PYTHON_DIR))
@@ -89,6 +91,45 @@ class TestArkheFFIContract(unittest.TestCase):
                 "detail": "MCP execution is not bound to a verified model",
             },
         )
+
+
+class TestArkheFFISeam(unittest.TestCase):
+    """Testes de costura do consumidor: caminho válido vs ausente/inválido (fail-closed)."""
+
+    def test_valid_library_path_loads_cdylib_and_serves_real_calls(self) -> None:
+        lib_path = _find_compiled_cdylib()
+        ffi = ArkheFFI(lib_path=lib_path)
+
+        self.assertIsNotNone(ffi.lib)
+        self.assertEqual(ffi.version(), "0.1.0")
+        self.assertEqual(ffi.verify_module(b"12345678"), 1)
+
+        verify_json = json.loads(ffi.verify_module_json(b"12345678"))
+        self.assertEqual(verify_json["status"], "fail")
+
+        mcp_json = json.loads(ffi.execute_mcp("ping"))
+        self.assertEqual(mcp_json["status"], "unavailable")
+        self.assertTrue(mcp_json["fail_closed"])
+
+    def test_missing_library_path_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing_path = os.path.join(tmpdir, "nonexistent_libarkhe_ffi.so")
+            with self.assertRaises(RuntimeError):
+                ArkheFFI(lib_path=missing_path)
+
+    def test_invalid_library_file_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            invalid_path = os.path.join(tmpdir, "corrupt_libarkhe_ffi.so")
+            with open(invalid_path, "wb") as handle:
+                handle.write(b"not a valid shared library")
+
+            with self.assertRaises(RuntimeError):
+                ArkheFFI(lib_path=invalid_path)
+
+    def test_default_discovery_missing_library_fails_closed(self) -> None:
+        with mock.patch("os.path.exists", return_value=False):
+            with self.assertRaises(RuntimeError):
+                ArkheFFI()
 
 
 if __name__ == "__main__":

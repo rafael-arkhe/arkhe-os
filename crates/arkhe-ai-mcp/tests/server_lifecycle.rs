@@ -26,7 +26,11 @@ fn arkhe_mcp_serves_health_and_exits_cleanly_on_sigterm() {
             break;
         }
         if let Some(idx) = line.find("127.0.0.1:") {
-            bound_addr = Some(line[idx..].trim().to_string());
+            let candidate: String = line[idx..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ':')
+                .collect();
+            bound_addr = Some(candidate);
             break;
         }
     }

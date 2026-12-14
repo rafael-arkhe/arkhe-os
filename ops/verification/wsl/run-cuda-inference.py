@@ -18,10 +18,16 @@ def main():
         description="Executa inferência com llama.cpp CUDA e prepara transcrição para recibo AFiR."
     )
     parser.add_argument("--runtime", required=True, help="Caminho do binário llama-completion")
-    parser.add_argument("--cuda-libs", required=True, help="Diretório das bibliotecas CUDA do release")
+    parser.add_argument(
+        "--cuda-libs", required=True, help="Diretório das bibliotecas CUDA do release"
+    )
     parser.add_argument("--model", required=True, help="Caminho do arquivo GGUF do modelo")
-    parser.add_argument("--run-dir", required=True, help="Diretório onde gravar a transcrição da execução")
-    parser.add_argument("--prompt", default="Once upon a time in Arkhe,", help="Prompt para inferência")
+    parser.add_argument(
+        "--run-dir", required=True, help="Diretório onde gravar a transcrição da execução"
+    )
+    parser.add_argument(
+        "--prompt", default="Once upon a time in Arkhe,", help="Prompt para inferência"
+    )
     parser.add_argument("--n-predict", type=int, default=64, help="Número de tokens a gerar")
     args = parser.parse_args()
 
@@ -44,10 +50,14 @@ def main():
 
     cmd = [
         args.runtime,
-        "-m", args.model,
-        "-p", args.prompt,
-        "-n", str(args.n_predict),
-        "-ngl", "99",  # Offload de todas as camadas para GPU
+        "-m",
+        args.model,
+        "-p",
+        args.prompt,
+        "-n",
+        str(args.n_predict),
+        "-ngl",
+        "99",  # Offload de todas as camadas para GPU
     ]
 
     try:
@@ -65,7 +75,9 @@ def main():
         sys.exit(e.returncode)
 
     # Validar se o runtime reportou offload de camadas em CUDA
-    cuda_offloaded = ("CUDA" in stderr or "cuda" in stderr or "cuBLAS" in stderr or "GPU offload" in stderr)
+    cuda_offloaded = (
+        "CUDA" in stderr or "cuda" in stderr or "cuBLAS" in stderr or "GPU offload" in stderr
+    )
 
     output_data = {
         "text": stdout,
@@ -91,12 +103,16 @@ def main():
     with open(os.path.join(args.run_dir, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
 
-    print(json.dumps({
-        "status": "COMPLETED",
-        "run_dir": os.path.abspath(args.run_dir),
-        "cuda_offload_detected": cuda_offloaded,
-        "model_sha256": model_sha256,
-    }))
+    print(
+        json.dumps(
+            {
+                "status": "COMPLETED",
+                "run_dir": os.path.abspath(args.run_dir),
+                "cuda_offload_detected": cuda_offloaded,
+                "model_sha256": model_sha256,
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

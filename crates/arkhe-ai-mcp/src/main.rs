@@ -2,17 +2,17 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use arkhe_ai_mcp::http::{mcp, McpProbeState};
 use arkhe_ai_mcp::rpc::handle_rpc;
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use arkhe_os_core::status::component_status;
 use arkhe_os_core::telemetry::http_trace_middleware;
 use axum::{
-    extract::Json,
     middleware,
     routing::{get, post},
     Router,
 };
-use serde_json::{json, Value};
+use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8081";
@@ -41,6 +41,7 @@ fn build_app(registry: Arc<HealthRegistry>) -> Router {
     let router = Router::new()
         .route("/health", get(|| async { "OK" }))
         .route("/mcp", post(mcp))
+        .with_state(McpProbeState::from_env())
         .merge(arkhe_health::axum::router(registry))
         .layer(middleware::from_fn(http_trace_middleware));
     arkhe_observability::instrument_router(router, "arkhe-ai-mcp")
@@ -192,10 +193,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"));
 
+    if serve_result.is_ok() {
+        tracing::info!("arkhe-mcp encerrado com sucesso");
+    }
     telemetry_guard.shutdown().await;
     serve_result?;
-
-    tracing::info!("arkhe-mcp encerrado com sucesso");
     Ok(())
 }
 
@@ -225,18 +227,6 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = ctrl_c => {}
         _ = terminate => {}
-    }
-}
-
-async fn mcp(Json(body): Json<Value>) -> Json<Value> {
-    let raw = body.to_string();
-    match serde_json::from_str(&handle_rpc(&raw)) {
-        Ok(value) => Json(value),
-        Err(_) => Json(json!({
-            "jsonrpc": "2.0",
-            "id": null,
-            "error": {"code": -32603, "message": "internal error"}
-        })),
     }
 }
 

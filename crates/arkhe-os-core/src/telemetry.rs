@@ -19,6 +19,19 @@ use tracing::Instrument;
 /// Campos esperados em cada linha de log NDJSON emitida por `arkhe_telemetry::JsonLogLayer`.
 pub const JSON_LOG_FIELDS: &[&str] = &["timestamp", "level", "target", "service"];
 
+/// Inicializa o subscriber `tracing` em formato JSON delimitado por nova linha em stdout
+/// por meio do crate compartilhado `arkhe-telemetry`.
+///
+/// Funciona de forma autônoma sem proxy sidecar ou OpenTelemetry Collector.
+pub fn init_json_logging(default_filter: &str) {
+    let filter = default_filter.to_owned();
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(async move {
+            let _ = arkhe_telemetry::init("arkhe-os-core", &filter).await;
+        });
+    }
+}
+
 /// Extrai `(trace_id, parent_span_id)` de um cabeçalho W3C `traceparent` válido.
 ///
 /// Formato esperado: `<version:2hex>-<trace_id:32hex>-<parent_id:16hex>-<flags:2hex>`.
@@ -102,8 +115,7 @@ mod tests {
     use axum::{middleware, routing::get, Router};
     use std::io::Write;
     use std::sync::{Arc, Mutex};
-    use tracing_subscriber::fmt::MakeWriter;
-    use tracing_subscriber::EnvFilter;
+    use tracing_subscriber::{fmt::MakeWriter, EnvFilter};
 
     #[derive(Clone, Default)]
     struct SharedBuf(Arc<Mutex<Vec<u8>>>);

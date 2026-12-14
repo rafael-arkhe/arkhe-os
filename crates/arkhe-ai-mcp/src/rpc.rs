@@ -13,11 +13,7 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
             return json!({
                 "jsonrpc": "2.0",
                 "id": null,
-                "error": {
-                    "code": -32700,
-                    "message": t_for(locale, "ai_mcp.error.parse_error"),
-                    "data": {"error_code": "MCP_PARSE_ERROR"}
-                }
+                "error": {"code": -32700, "message": "erro de análise JSON"}
             })
             .to_string();
         }
@@ -31,11 +27,50 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
             "serverInfo": {"name": "arkhe-os", "version": env!("CARGO_PKG_VERSION")}
         }),
         "tools/list" => json!({
-            "tools": [{
-                "name": "arkhe_status",
-                "description": t_for(locale, "ai_mcp.tool.arkhe_status.description"),
-                "inputSchema": {"type": "object", "properties": {}}
-            }]
+            "tools": [
+                {
+                    "name": "arkhe_status",
+                    "description": t_for(locale, "ai_mcp.tool.arkhe_status.description"),
+                    "inputSchema": {"type": "object", "properties": {}}
+                },
+                {
+                    "name": "arkhe_submit_work",
+                    "description": "Submete trabalho governado ao endpoint canônico POST /v1/work do arkhe-runtime via arkhe-runtime-client.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "prompt": {"type": "string"},
+                            "capability": {"type": "string"},
+                            "actor": {"type": "string"},
+                            "trust_anchor": {"type": "string"}
+                        },
+                        "required": ["prompt"]
+                    }
+                },
+                {
+                    "name": "arkhe_get_evidence",
+                    "description": "Consulta envelope de evidência verificado em GET /v1/evidence/{digest} via arkhe-runtime-client.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "digest": {"type": "string"}
+                        },
+                        "required": ["digest"]
+                    }
+                },
+                {
+                    "name": "arkhe_get_object",
+                    "description": "Consulta objeto endereçado por conteúdo em GET /v1/objects/{kind}/{digest} via arkhe-runtime-client.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "kind": {"type": "string"},
+                            "digest": {"type": "string"}
+                        },
+                        "required": ["kind", "digest"]
+                    }
+                }
+            ]
         }),
         "tools/call" => {
             let name = request
@@ -46,11 +81,7 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
                 return json!({
                     "jsonrpc": "2.0",
                     "id": id,
-                    "error": {
-                        "code": -32602,
-                        "message": t_for(locale, "ai_mcp.error.unknown_tool"),
-                        "data": {"error_code": "MCP_UNKNOWN_TOOL"}
-                    }
+                    "error": {"code": -32602, "message": t_for(locale, "ai_mcp.error.unknown_tool")}
                 })
                 .to_string();
             }
@@ -69,8 +100,7 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
                 "id": id,
                 "error": {
                     "code": -32601,
-                    "message": t_for(locale, "ai_mcp.error.method_not_found"),
-                    "data": {"error_code": "MCP_METHOD_NOT_FOUND"}
+                    "message": format!("MCP_METHOD_NOT_FOUND: {}", t_for(locale, "ai_mcp.error.method_not_found"))
                 }
             })
             .to_string();

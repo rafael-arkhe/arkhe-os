@@ -125,10 +125,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"));
 
+    if serve_result.is_ok() {
+        tracing::info!("arkhe-os encerrado com sucesso");
+    }
     telemetry_guard.shutdown().await;
     serve_result?;
-
-    tracing::info!("arkhe-os encerrado com sucesso");
     Ok(())
 }
 
@@ -192,7 +193,6 @@ mod tests {
     #[tokio::test]
     async fn metrics_and_status_endpoints_expose_expected_payloads() {
         let app = build_app(default_health_registry());
-
         let health = app
             .clone()
             .oneshot(Request::get("/health").body(Body::empty()).unwrap())

@@ -82,7 +82,7 @@ services:
       - ./ops/health-agent/arkhe-os-probes.toml:/etc/arkhe-health/probes.toml:ro
     depends_on:
       arkhe-os:
-        condition: service_healthy
+        condition: service_started
       arkhe-mcp:
         condition: service_started
     restart: unless-stopped
@@ -103,8 +103,8 @@ services:
       ARKHE_TRUST_ANCHOR: "arkhe:reference-node-2026"
       RUST_LOG: "info"
     depends_on:
-      arkhe-os:
-        condition: service_healthy
+      arkhe-health-agent:
+        condition: service_started
     stdin_open: true
     tty: true
     profiles:
@@ -134,9 +134,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
-      arkhe-os:
-        condition: service_healthy
-      arkhe-mcp:
+      arkhe-health-agent:
         condition: service_started
       otel-collector:
         condition: service_started

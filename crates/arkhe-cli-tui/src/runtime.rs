@@ -521,7 +521,7 @@ impl DataSource for RuntimeDataSource {
             return Err(arkhe_l10n::t("tui.infer.error.no_runtime").to_string());
         };
 
-        let work_url = format!("{}/v1/work", runtime_url.trim_end_matches('/'));
+        let work_url = format!("{}/v1/work/simple", runtime_url.trim_end_matches('/'));
         let trust_anchor = self.global_state().trust_anchor;
         let payload = build_proposed_work_payload(prompt, capability, trust_anchor.as_deref());
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pathlib
 import sys
+
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
@@ -34,11 +35,7 @@ def main() -> int:
             continue
 
         telemetry_dep = deps["arkhe-telemetry"]
-        features = (
-            telemetry_dep.get("features", [])
-            if isinstance(telemetry_dep, dict)
-            else []
-        )
+        features = telemetry_dep.get("features", []) if isinstance(telemetry_dep, dict) else []
 
         if is_http and "axum" not in features:
             errors.append(

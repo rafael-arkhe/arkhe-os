@@ -28,11 +28,24 @@ impl WalEntry {
         Self::compute_checksum(&self.payload) == self.checksum
     }
 
+    /// Serializa a entrada WAL em um único buffer contíguo preservando o layout `[len][crc][payload]`.
+    pub fn to_bytes(&self) -> std::io::Result<Vec<u8>> {
+        let len = u32::try_from(self.payload.len()).map_err(|_| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "payload WAL excede o limite de u32::MAX bytes",
+            )
+        })?;
+        let mut buf = Vec::with_capacity(8 + self.payload.len());
+        buf.extend_from_slice(&len.to_le_bytes());
+        buf.extend_from_slice(&self.checksum.to_le_bytes());
+        buf.extend_from_slice(&self.payload);
+        Ok(buf)
+    }
+
     pub fn serialize<W: Write>(&self, writer: &mut W) -> std::io::Result<()> {
-        let len = self.payload.len() as u32;
-        writer.write_all(&len.to_le_bytes())?;
-        writer.write_all(&self.checksum.to_le_bytes())?;
-        writer.write_all(&self.payload)?;
+        let buf = self.to_bytes()?;
+        writer.write_all(&buf)?;
         Ok(())
     }
 

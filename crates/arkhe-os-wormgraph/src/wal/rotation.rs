@@ -9,6 +9,13 @@ pub struct WalConfig {
     pub archive_dir: Option<PathBuf>,
 }
 
+impl WalConfig {
+    /// Mapeia `max_entries_per_segment` para o limite de páginas do `PRAGMA wal_autocheckpoint`.
+    pub fn wal_autocheckpoint_pages(&self) -> u32 {
+        self.max_entries_per_segment.clamp(1, i32::MAX as usize) as u32
+    }
+}
+
 impl Default for WalConfig {
     fn default() -> Self {
         Self {

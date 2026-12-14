@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use arkhe_os_wormgraph::cid::compute_cid_v1;
+use arkhe_os_wormgraph::index::sqlite::EventIndexRecord;
 use arkhe_os_wormgraph::wal::{WalConfig, WriteAheadLog};
 use arkhe_os_wormgraph::WormGraph;
 use tracing::{error, info};
@@ -48,10 +50,23 @@ async fn run(data_dir: PathBuf) -> Result<(), String> {
 
     let mut graph = WormGraph::new();
     for (idx, payload) in recovered.into_iter().enumerate() {
-        graph
+        let cid = compute_cid_v1(&payload);
+        let payload_hash = blake3::hash(&payload).as_bytes().to_vec();
+        let record_hash = graph
             .append(idx as u64, payload, 0)
             .await
             .map_err(|e| format!("falha ao reidratar registro {idx} no WormGraph: {e}"))?;
+
+        index
+            .insert_if_absent(EventIndexRecord {
+                sequence: idx as i64,
+                kind: 0,
+                timestamp_ns: 0,
+                cid,
+                record_hash: record_hash.0.to_vec(),
+                payload_hash,
+            })
+            .map_err(|e| format!("falha ao indexar registro {idx} no SqliteIndex: {e}"))?;
     }
 
     graph

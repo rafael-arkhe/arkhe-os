@@ -81,8 +81,9 @@ impl WriteAheadLog {
         Ok((wal, recovered))
     }
 
-    fn segment_path(&self, index: usize) -> PathBuf {
-        self.config.dir.join(format!("wal.{}", index))
+    /// Retorna o caminho do arquivo SQLite subjacente (`<dir>/wormgraph.db`).
+    pub fn db_path(&self) -> &Path {
+        &self.db_path
     }
 
     fn sync_dir(dir: &Path) -> std::io::Result<()> {
@@ -216,16 +217,82 @@ impl WriteAheadLog {
 
             self.entry_count += 1;
         }
+
+        #[cfg(unix)]
+        {
+            std::fs::File::open(&backup_dir)?.sync_all()?;
+            std::fs::File::open(&self.config.dir)?.sync_all()?;
+        }
+
         Ok(())
     }
 
-    pub fn recover(&mut self) -> std::io::Result<Vec<Vec<u8>>> {
+    pub fn append(&mut self, payload: &[u8]) -> io::Result<()> {
+        let checksum = i64::from(WalEntry::compute_checksum(payload));
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| io::Error::other("mutex da conexão SQLite envenenado"))?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(sqlite_to_io_err)?;
+        tx.execute(
+            "INSERT INTO wal_entries (payload, checksum) VALUES (?1, ?2)",
+            params![payload, checksum],
+        )
+        .map_err(sqlite_to_io_err)?;
+        tx.commit().map_err(sqlite_to_io_err)?;
+        Ok(())
+    }
+
+    pub fn recover(&mut self) -> io::Result<Vec<Vec<u8>>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| io::Error::other("mutex da conexão SQLite envenenado"))?;
+        let mut stmt = conn
+            .prepare("SELECT payload, checksum FROM wal_entries ORDER BY seq ASC")
+            .map_err(sqlite_to_io_err)?;
+        let rows = stmt
+            .query_map([], |row| {
+                let payload: Vec<u8> = row.get(0)?;
+                let checksum: i64 = row.get(1)?;
+                Ok((payload, checksum))
+            })
+            .map_err(sqlite_to_io_err)?;
+
         let mut valid_payloads = Vec::new();
-        for idx in self.discover_segments()? {
-            let path = self.segment_path(idx);
-            let payloads = recovery::recover(&path)?;
-            valid_payloads.extend(payloads);
+        for row in rows {
+            let (payload, checksum_raw) = row.map_err(sqlite_to_io_err)?;
+            let checksum = u32::try_from(checksum_raw).map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "checksum WAL fora do intervalo u32",
+                )
+            })?;
+            let entry = WalEntry { payload, checksum };
+            if !entry.verify() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "WAL checksum mismatch",
+                ));
+            }
+            valid_payloads.push(entry.payload);
         }
         Ok(valid_payloads)
+    }
+}
+
+fn sqlite_to_io_err(err: rusqlite::Error) -> io::Error {
+    match &err {
+        rusqlite::Error::SqliteFailure(ffi_err, _)
+            if matches!(
+                ffi_err.code,
+                rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+            ) =>
+        {
+            io::Error::new(io::ErrorKind::WouldBlock, err)
+        }
+        _ => io::Error::other(err),
     }
 }

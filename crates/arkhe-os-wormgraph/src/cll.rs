@@ -77,15 +77,7 @@ impl Checkpoint {
     /// Verifica a assinatura do checkpoint (`INV-CLL-02`).
     #[must_use]
     pub fn verify_signature(&self) -> bool {
-        match (&self.signature, self.public_key) {
-            (Some(sig), Some(pk)) if sig.len() == 64 => {
-                let payload = self.signing_payload();
-                let mut sig_arr = [0u8; 64];
-                sig_arr.copy_from_slice(sig);
-                verify_ed25519(&pk, &payload, &sig_arr)
-            }
-            _ => false,
-        }
+        self.verify_signature_with(&Ed25519DalekVerifier)
     }
 
     /// Verifica a assinatura do checkpoint usando um verificador injetado (`INV-CLL-02`).
@@ -136,9 +128,15 @@ impl ConsistencyProof {
     }
 }
 
+struct Ed25519DalekVerifier;
+
+impl SignatureVerifier for Ed25519DalekVerifier {
+    fn verify(&self, pk: &[u8; 32], payload: &[u8], sig: &[u8; 64]) -> bool {
+        verify_ed25519(pk, payload, sig)
+    }
+}
+
 fn verify_ed25519(pk: &[u8; 32], payload: &[u8], sig: &[u8; 64]) -> bool {
-    // Implementação real usa ed25519-dalek.
-    // Substitui o antigo // Stub honesto: sem chave carregada, não verifica.
     let Ok(verifying_key) = VerifyingKey::from_bytes(pk) else {
         return false;
     };
@@ -182,18 +180,6 @@ mod tests {
         assert!(json.contains("tree_size"));
     }
 
-    struct Ed25519DalekTestVerifier;
-
-    impl SignatureVerifier for Ed25519DalekTestVerifier {
-        fn verify(&self, pk: &[u8; 32], payload: &[u8], sig: &[u8; 64]) -> bool {
-            let Ok(verifying_key) = ed25519_dalek::VerifyingKey::from_bytes(pk) else {
-                return false;
-            };
-            let signature = ed25519_dalek::Signature::from_bytes(sig);
-            verifying_key.verify_strict(payload, &signature).is_ok()
-        }
-    }
-
     #[test]
     fn inv_cll_02_seam_real_ed25519_signing_key_verifies_and_rejects_tampering() {
         use ed25519_dalek::{Signer, SigningKey};
@@ -208,32 +194,27 @@ mod tests {
         cp.signature = Some(signature.to_bytes().to_vec());
         cp.public_key = Some(signing_key.verifying_key().to_bytes());
 
-        // Seam real com ed25519-dalek aceita assinatura válida.
-        assert!(cp.verify_signature_with(&Ed25519DalekTestVerifier));
+        // Assinatura Ed25519 válida é aceita diretamente por Checkpoint::verify_signature.
         assert!(cp.verify_signature());
 
         // Checkpoint adulterado deve ser rejeitado.
         let mut tampered_root = cp.clone();
         tampered_root.root[0] ^= 0xFF;
-        assert!(!tampered_root.verify_signature_with(&Ed25519DalekTestVerifier));
         assert!(!tampered_root.verify_signature());
 
         let mut tampered_size = cp.clone();
         tampered_size.tree_size += 1;
-        assert!(!tampered_size.verify_signature_with(&Ed25519DalekTestVerifier));
         assert!(!tampered_size.verify_signature());
 
         // Chave pública diferente deve ser rejeitada.
         let wrong_key = SigningKey::from_bytes(&[0x99; 32]);
         let mut wrong_pk = cp.clone();
         wrong_pk.public_key = Some(wrong_key.verifying_key().to_bytes());
-        assert!(!wrong_pk.verify_signature_with(&Ed25519DalekTestVerifier));
         assert!(!wrong_pk.verify_signature());
 
         // Assinatura zerada deve ser rejeitada.
         let mut zero_sig = cp.clone();
         zero_sig.signature = Some(vec![0u8; 64]);
-        assert!(!zero_sig.verify_signature_with(&Ed25519DalekTestVerifier));
         assert!(!zero_sig.verify_signature());
     }
 }

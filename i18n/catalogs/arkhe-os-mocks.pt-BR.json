@@ -1,7 +1,298 @@
 {
-  "description": "Catálogo pt-BR do domínio arkhe-os-mocks.",
-  "domain": "arkhe-os-mocks",
+  "schemaVersion": "2.0.0",
   "locale": "pt-BR",
+  "domain": "arkhe-os-mocks",
+  "description": "Catálogo pt-BR do domínio arkhe-os-mocks.",
+  "keyMeta": {
+    "arkhe_os_mocks.arkhe_os_agents_inspector.agentes": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_agents_inspector.def_inj_03": {
+      "kind": "code",
+      "sourceTag": "code"
+    },
+    "arkhe_os_mocks.arkhe_os_agents_inspector.email_phone_regex": {
+      "kind": "code",
+      "sourceTag": "code"
+    },
+    "arkhe_os_mocks.arkhe_os_agents_inspector.tab_next_agent_a_audit_trail_q_quit": {
+      "kind": "code",
+      "sourceTag": "code"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.01_manifesto_do_artefato_exportado": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.02_pre_visualizacao_do_payload_json": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.03_offline_verification_validation_c": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.0x4a7e9f2a08dc81c9b20": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.0x8f2a673998b3c9f0019284ba5411784910": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.0x9e2a87bc12fd4b01": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.7a89f_01c": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.arkhe_proof_dual_leaf_v1": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.arkhe_verify_attestation_file_arkhe": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.attested": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.exportacao_de_auditoria": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.hardware_enclave_attestation": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.left_leaf": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.mmr_accumulator": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.pair": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.pcr0": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.peak_1": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.remediated_fail_closed": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.right_leaf": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.schema": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.severed_branch_hash": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.state": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.status": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.tombstone_hash": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.01_recibo_local_do_artefato": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.02_comando_de_verificacao_airgap_cli": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.arkhe_verify_bundle_bundle_rotation": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.01_invariant_specification_tla_asser": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.02_matriz_formal_de_contraprova": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.03_perfil_de_exploracao_simulado": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.arkhe_sim_audit_invariant_inv_worm_0": {
+      "kind": "code",
+      "sourceTag": "code"
+    },
+    "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.auditoria": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.e1_e2_ledger_e1_e2_hash_e1_h_left_mm": {
+      "kind": "code",
+      "sourceTag": "code"
+    },
+    "arkhe_os_mocks.arkhe_os_policies_editor.enforced_inv_ui_05_strict": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_policies_editor.etc_arkhe_policies_prod_yaml": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_policies_editor.politicas": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.arkhe_audit_ledger_leaf_48292_check": {
+      "kind": "code",
+      "sourceTag": "code"
+    },
+    "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.01_recibo_de_rotacao_em_2_fases_no_l": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.02_prova_de_inclusao_merkle_mountain": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.03_signatures_ephemeral_rekor_seal": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.prova_de_auditoria": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_sibling_chain_verification_modal_48_291.arkhe_audit_ledger_verify_sibling_ch": {
+      "kind": "code",
+      "sourceTag": "code"
+    },
+    "arkhe_os_mocks.arkhe_os_sibling_chain_verification_modal_48_291.ok": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_sibling_chain_verification_modal_48_291.peak_1_0x8f2a_c48a_l1_node_valid_acc": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_sibling_chain_verification_modal_48_291.remediation_leaf_48_292": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_sibling_chain_verification_modal_48_291.severed_leaf_48_291_tainted_branch_i": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_sibling_chain_verification_modal_48_291.tombstone_committed": {
+      "kind": "code",
+      "sourceTag": "pre"
+    },
+    "arkhe_os_mocks.arkhe_os_sibling_chain_verification_modal_48_291.wormgraph": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_system_invariants.falsifier_gate_completeness": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_system_invariants.falsifier_null_proof_rejection": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_system_invariants.falsifier_policy_fail_mode_leak": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_system_invariants.falsifier_ui_verdict_consistency": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_system_invariants.staging_loose_yaml": {
+      "kind": "code",
+      "sourceTag": "code"
+    },
+    "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.arkhe_quarantine_inspect_leaf_48291": {
+      "kind": "code",
+      "sourceTag": "code"
+    },
+    "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.cosign_dsse_in_toto_statement": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_wormgraph_ledger.h_e_1247": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_wormgraph_ledger.wormgraph": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.arkhe_audit_ledger_leaf_48292_verify": {
+      "kind": "code",
+      "sourceTag": "code"
+    },
+    "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.wormgraph": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_policies_editor.name": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_policies_editor.required": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_policies_editor.spec": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_policies_editor.threshold": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.h_leaf_siblings_peak_root": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.arkhe_verify_inspect_live_stream": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.elf_gguf_header_parse_valid_magic_0x": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.evaluating_hash_chain_h_leaf_sibling": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    },
+    "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.l2_h_l1_sibling_48290_computing_mmr": {
+      "kind": "code",
+      "sourceTag": "code-snippet"
+    }
+  },
   "messages": {
     "arkhe_os_mocks.arkhe_os_agents_inspector.0_05_nom": "< 0.05 NOM",
     "arkhe_os_mocks.arkhe_os_agents_inspector.0_08_nom": "< 0.08 NOM",
@@ -96,7 +387,7 @@
     "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.assinatura_do_enclave": "ASSINATURA DO ENCLAVE",
     "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.atestacao_forense_de_folha_dupla_exp": "[ ATESTAÇÃO FORENSE DE FOLHA DUPLA EXPORTADA // PROVA COMPLETA ]",
     "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.attested": "\"ATTESTED\"",
-    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.back_to_overview_dashboard": "< BACK TO OVERVIEW DASHBOARD",
+    "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.back_to_overview_dashboard": "< VOLTAR AO PAINEL GERAL",
     "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.baixar_artefato_json": "[ ⤓ BAIXAR ARTEFATO (.JSON) ]",
     "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.bft": "↳ [BFT]",
     "arkhe_os_mocks.arkhe_os_comparative_attestation_export_complete.consenso_de_quorum_6_6_assinaturas_d": "Consenso de Quórum: 6/6 assinaturas de limiar de validadores bizantinos",
@@ -183,7 +474,7 @@
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.rekor_pub_etc_arkhe_rekor_pub": "--rekor-pub /etc/arkhe/rekor.pub \\",
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.resultado_integridade_do_invariante": "[+] Resultado: INTEGRIDADE DO INVARIANTE CONFIRMADA",
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.resumo_sha_256": "RESUMO SHA-256",
-    "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.return_to_overview_dashboard": "< RETURN TO OVERVIEW DASHBOARD",
+    "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.return_to_overview_dashboard": "< RETORNAR AO PAINEL GERAL",
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.status_da_ass": "STATUS DA ASS.",
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.stdout": "STDOUT",
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.strict_invariants": "--strict-invariants \\",
@@ -197,7 +488,7 @@
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.wormgraph": "wormgraph  ·",
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.wormgraph_2": "WormGraph",
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_modal.0x9fca8817a0c8b64e": "0x9fca8817a0c8b64e...",
-    "arkhe_os_mocks.arkhe_os_forensic_bundle_export_modal.24296fb2_e893_tree_1193854": "24296fb2...e893 (Tree 1193854)",
+    "arkhe_os_mocks.arkhe_os_forensic_bundle_export_modal.24296fb2_e893_tree_1193854": "24296fb2...e893 (Árvore 1193854)",
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_modal.3045022100e4811a2f90145c1a7001ff8a": "3045022100e4811a2f90145c1a7001ff8a...",
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_modal.48_2_kb_deterministico": "48,2 KB (Determinístico)",
     "arkhe_os_mocks.arkhe_os_forensic_bundle_export_modal.adiciona_executor_de_verificacao_aut": "Adiciona executor de verificação autônomo (binário estático x86_64 / arm64) (+3,2 MB).",
@@ -305,7 +596,7 @@
     "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.motor_de_simulacao_ativo": "MOTOR DE SIMULAÇÃO: ATIVO",
     "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.motor_solucionador": "Motor Solucionador",
     "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.nivel_0_critico_gatilho_de_parada_do": "NÍVEL 0 — CRÍTICO (GATILHO DE PARADA DO KERNEL)",
-    "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.p_2_256_deterministically_rejected": "p < 2^-256 (Deterministically Rejected)",
+    "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.p_2_256_deterministically_rejected": "p < 2^-256 (Rejeitado Deterministicamente)",
     "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.page_title": "Arkhe OS — Auditoria de Violação de Invariante e Simulação Adversarial",
     "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.painel": "painel",
     "arkhe_os_mocks.arkhe_os_invariant_breach_simulation_audit_inv_w.pico_canonico_esperado_profundidade": "PICO CANÔNICO ESPERADO [PROFUNDIDADE: 16]",
@@ -450,7 +741,7 @@
     "arkhe_os_mocks.arkhe_os_policies_editor.s": "[^S]",
     "arkhe_os_mocks.arkhe_os_policies_editor.sair": "sair",
     "arkhe_os_mocks.arkhe_os_policies_editor.sanidade_de_limiar": "Sanidade de limiar:",
-    "arkhe_os_mocks.arkhe_os_policies_editor.save_sign": "save & sign",
+    "arkhe_os_mocks.arkhe_os_policies_editor.save_sign": "salvar e assinar",
     "arkhe_os_mocks.arkhe_os_policies_editor.sig_valid": "[SIG_VALID]",
     "arkhe_os_mocks.arkhe_os_policies_editor.spec": "spec",
     "arkhe_os_mocks.arkhe_os_policies_editor.staging_yaml": "staging.yaml",
@@ -508,13 +799,13 @@
     "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.nist_sp_800_88_r1": "[✓] NIST SP 800-88 R1",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.o_payload_em_quarentena_foi_triturad": "O payload em quarentena foi triturado criptograficamente, as páginas de memória foram zeradas e a prova de revogação foi registrada no ledger WormGraph.",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.page_title": "Arkhe OS — Expurgo de Quarentena Concluído (Recibo de Zeração)",
-    "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.pass_3_3_0x00_null_zeroization_page": "PASS 3/3: 0x00 Null zeroization & page cache flush verified.",
+    "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.pass_3_3_0x00_null_zeroization_page": "ETAPA 3/3: Zeramento nulo 0x00 e limpeza do cache de página verificados.",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.passada_1_3_sobrescrevendo_4_2_gib_c": "PASSADA 1/3: Sobrescrevendo 4,2 GiB com ruído PRNG criptograficamente seguro...",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.passada_2_3_sequencia_de_sobrescrita": "PASSADA 2/3: Sequência de sobrescrita de complemento invertido iniciada...",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.raiz_mmr_fria": "RAIZ MMR FRIA:",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.recibo_de_destruicao_forense": "Recibo de Destruição Forense",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.reducao_100": "REDUÇÃO: 100%",
-    "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.return_to_overview_dashboard": "< RETURN TO OVERVIEW DASHBOARD",
+    "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.return_to_overview_dashboard": "< RETORNAR AO PAINEL GERAL",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.setores_limpos": "Setores Limpos",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.sobrescrita_em_3_passadas_nulo": "(Sobrescrita em 3 Passadas + Nulo)",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_completed_zeroization.state_irreversibly_destroyed_tombsto": "STATE: IRREVERSIBLY DESTROYED & TOMBSTONED",
@@ -546,17 +837,17 @@
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.autorizacao_validada_chave_admin_ed2": "AUTORIZAÇÃO: VALIDADA (CHAVE ADMIN Ed25519 ATESTADA)",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.buffer_de_isolamento_48291": "BUFFER DE ISOLAMENTO #48291",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.caminho_em_quarentena": "Caminho em Quarentena:",
-    "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.cancel_keep_quarantined_isolated": "[ CANCEL & KEEP QUARANTINED (ISOLATED) ]",
+    "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.cancel_keep_quarantined_isolated": "[ CANCELAR E MANTER EM QUARENTENA (ISOLADO) ]",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.compute_leaf_arkhe_deepseek_8b_v1_gg": "COMPUTE_LEAF: arkhe-deepseek-8b-v1.gguf",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.confirmacao_do_terminal_do_operador": "Confirmação do Terminal do Operador",
-    "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.danger_secure_purge_zeroization_prot": "[ DANGER // SECURE PURGE & ZEROIZATION PROTOCOL ]",
+    "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.danger_secure_purge_zeroization_prot": "[ PERIGO // PROTOCOLO DE EXPURGO SEGURO E ZERAMENTO ]",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.digite_purge_para_autorizar_a_limpez": "Digite PURGE para autorizar a limpeza:",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.em_quarentena": "[!] EM QUARENTENA",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.enter_executar_limpeza": "[Enter] executar limpeza",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.esc_abortar": "[ESC] ABORTAR",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.esc_cancelar": "[Esc] cancelar",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.especificacoes_de_execucao": "Especificações de Execução",
-    "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.execute_secure_purge_zeroize_artifac": "[ ⊗ EXECUTE SECURE PURGE & ZEROIZE ARTIFACT ]",
+    "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.execute_secure_purge_zeroize_artifac": "[ ⊗ EXECUTAR EXPURGO SEGURO E ZERAR ARTEFATO ]",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.expurgo": "EXPURGO",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.falha_de_verificacao_divergencia_de": "[!] FALHA DE VERIFICAÇÃO // DIVERGÊNCIA DE PICO MMR G3",
     "arkhe_os_mocks.arkhe_os_quarantine_purge_confirmation_modal.folha_contaminada": "FOLHA CONTAMINADA",
@@ -644,14 +935,14 @@
     "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.validade_do_cert_ate": "VALIDADE DO CERT (ATÉ):",
     "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.validated_exec_time_0_42ms": "=> VALIDATED (EXEC_TIME: 0.42ms)",
     "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.verificado": "[✓] VERIFICADO",
-    "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.verificar_via_cli_arkhe_audit_verify": "[ Verificar via CLI (arkhe audit verify #1248) ]",
+    "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.verificar_via_cli_arkhe_audit_verify": "[ Verificar via CLI (#1248) ]",
     "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.verify": "> VERIFY:",
     "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.voltar_ao_ledger_wormgraph": "[ Voltar ao Ledger WormGraph ]",
     "arkhe_os_mocks.arkhe_os_rotation_audit_proof_wormgraph.wormgraph": "WormGraph",
     "arkhe_os_mocks.arkhe_os_settings.01_trust_anchor_kms_status": "01. TRUST ANCHOR & KMS STATUS",
-    "arkhe_os_mocks.arkhe_os_settings.02_sigstore_ca_oidc_attestation": "02. SIGSTORE CA & OIDC ATTESTATION",
+    "arkhe_os_mocks.arkhe_os_settings.02_sigstore_ca_oidc_attestation": "02. SIGSTORE CA E ATESTAÇÃO OIDC",
     "arkhe_os_mocks.arkhe_os_settings.03_rekor_log_wormgraph_sync": "03. REKOR LOG & WORMGRAPH SYNC",
-    "arkhe_os_mocks.arkhe_os_settings.04_oci_registry_envelopes": "04. OCI REGISTRY & ENVELOPES",
+    "arkhe_os_mocks.arkhe_os_settings.04_oci_registry_envelopes": "04. REGISTRO OCI E ENVELOPES",
     "arkhe_os_mocks.arkhe_os_settings.05_guardrails_criptograficos": "05. GUARDRAILS CRIPTOGRÁFICOS",
     "arkhe_os_mocks.arkhe_os_settings.10m_00s_curta_duracao_estrita": "10m 00s (Curta duração estrita)",
     "arkhe_os_mocks.arkhe_os_settings.2024_03_01_00_00_00_utc_deterministi": "2024-03-01 00:00:00 UTC (Determinístico)",
@@ -670,7 +961,7 @@
     "arkhe_os_mocks.arkhe_os_settings.configuracao_de_subsistemas": "CONFIGURAÇÃO DE SUBSISTEMAS",
     "arkhe_os_mocks.arkhe_os_settings.copiar_chave_did": "Copiar Chave DID",
     "arkhe_os_mocks.arkhe_os_settings.daemon_online": "DAEMON: ONLINE",
-    "arkhe_os_mocks.arkhe_os_settings.deterministic_state_verification_rek": "Deterministic state verification, Rekor inclusion logs, OCI signature enforcement & KMS attestation.",
+    "arkhe_os_mocks.arkhe_os_settings.deterministic_state_verification_rek": "Verificação determinística de estado, logs de inclusão Rekor, aplicação de assinaturas OCI e atestação KMS.",
     "arkhe_os_mocks.arkhe_os_settings.did_key_z6mku7p8x9_91b": "did:key:z6Mku7P8x9...91b",
     "arkhe_os_mocks.arkhe_os_settings.em_espera": "[EM ESPERA]",
     "arkhe_os_mocks.arkhe_os_settings.emissor": "EMISSOR:",
@@ -685,7 +976,7 @@
     "arkhe_os_mocks.arkhe_os_settings.fail_closed_ativo": "FAIL-CLOSED: ATIVO",
     "arkhe_os_mocks.arkhe_os_settings.fallback_de_espelho": "FALLBACK DE ESPELHO",
     "arkhe_os_mocks.arkhe_os_settings.ghcr_io_arkhe_os_models": "ghcr.io/arkhe-os/models",
-    "arkhe_os_mocks.arkhe_os_settings.hash_signature": "HASH & SIGNATURE",
+    "arkhe_os_mocks.arkhe_os_settings.hash_signature": "HASH E ASSINATURA",
     "arkhe_os_mocks.arkhe_os_settings.https_fulcio_sigstore_dev": "https://fulcio.sigstore.dev",
     "arkhe_os_mocks.arkhe_os_settings.https_oauth2_sigstore_dev_auth": "https://oauth2.sigstore.dev/auth",
     "arkhe_os_mocks.arkhe_os_settings.https_rekor_sigstore_dev": "https://rekor.sigstore.dev",
@@ -831,12 +1122,12 @@
     "arkhe_os_mocks.arkhe_os_system_invariants.violacao_detectada": "VIOLAÇÃO DETECTADA",
     "arkhe_os_mocks.arkhe_os_system_invariants.wormgraph": "WormGraph",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.01_trust_anchor_kms_status": "01. TRUST ANCHOR & KMS STATUS",
-    "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.02_sigstore_ca_oidc_attestation": "02. SIGSTORE CA & OIDC ATTESTATION",
+    "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.02_sigstore_ca_oidc_attestation": "02. SIGSTORE CA E ATESTAÇÃO OIDC",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.03_rekor_log_wormgraph_sync": "03. REKOR LOG & WORMGRAPH SYNC",
-    "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.04_oci_registry_envelopes": "04. OCI REGISTRY & ENVELOPES",
+    "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.04_oci_registry_envelopes": "04. REGISTRO OCI E ENVELOPES",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.05_guardrails_criptograficos": "05. GUARDRAILS CRIPTOGRÁFICOS",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.10m_00s_curta_duracao_estrita": "10m 00s (Curta duração estrita)",
-    "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.1248_strict_ledger": "#1248 (Strict Ledger)",
+    "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.1248_strict_ledger": "#1248 (Ledger Estrito)",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.2024_03_01_00_00_00_utc_deterministi": "2024-03-01 00:00:00 UTC (Determinístico)",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.2027_03_01_00_00_00_utc_1082d_restan": "2027-03-01 00:00:00 UTC (1082d restantes)",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.91b2": "****-****-91B2",
@@ -861,7 +1152,7 @@
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.copiar_chave_did": "Copiar Chave DID",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.critico": "CRÍTICO:",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.daemon_online": "DAEMON: ONLINE",
-    "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.deterministic_state_verification_rek": "Deterministic state verification, Rekor inclusion logs, OCI signature enforcement & KMS attestation.",
+    "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.deterministic_state_verification_rek": "Verificação determinística de estado, logs de inclusão Rekor, aplicação de assinaturas OCI e atestação KMS.",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.did_anterior": "DID ANTERIOR:",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.did_key_z6mkt4w1q8_73k": "did:key:z6Mkt4W1q8...73k",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.did_key_z6mku7p8x9_91b": "did:key:z6Mku7P8x9...91b",
@@ -886,7 +1177,7 @@
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.folha_mmr_rekor": "FOLHA MMR REKOR:",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.garantia_de_reversao": "GARANTIA DE REVERSÃO:",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.ghcr_io_arkhe_os_models": "ghcr.io/arkhe-os/models",
-    "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.hash_signature": "HASH & SIGNATURE",
+    "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.hash_signature": "HASH E ASSINATURA",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.https_fulcio_sigstore_dev": "https://fulcio.sigstore.dev",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.https_oauth2_sigstore_dev_auth": "https://oauth2.sigstore.dev/auth",
     "arkhe_os_mocks.arkhe_os_trust_anchor_rotation_modal.https_rekor_sigstore_dev": "https://rekor.sigstore.dev",
@@ -930,7 +1221,7 @@
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.00_00_574_sys_invariante_inv_worm_03": "[00:00.574] SYS: Invariante INV-WORM-03 violado. Executando quarentena Fail-Closed imediata.",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.00_00_575_cache_payload_expurgado_da": "[00:00.575] CACHE: Payload expurgado da memória do trabalhador; isolado em /var/log/arkhe/quarantine/48291f0.quarantine",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.0x3d91_ab21": "0x3d91...ab21",
-    "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.0x4a7e9f2_81c9b20_manifest_align": "0x4a7e9f2...81c9b20 · Manifest align",
+    "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.0x4a7e9f2_81c9b20_manifest_align": "0x4a7e9f2...81c9b20 · Alinhamento de manifesto",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.0x8f2a_c48a": "0x8f2a...c48a",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.142ms": "142ms",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.189ms_abort": "189ms [ABORT]",
@@ -974,13 +1265,13 @@
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.page_title": "Arkhe OS — Falha de Verificação (Divergência MMR G3 / Violação Fail-Closed)",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.prod_strict_invariants": "prod.strict-invariants",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.prova_de_inclusao_wormgraph": "Prova de Inclusão WormGraph",
-    "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.purge_discard_artifact_from_disk": "[ ⊗ PURGE & DISCARD ARTIFACT FROM DISK ]",
-    "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.quarantined_isolated": "[ QUARANTINED & ISOLATED ]",
+    "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.purge_discard_artifact_from_disk": "[ ⊗ EXPURGAR E DESCARTAR ARTEFATO DO DISCO ]",
+    "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.quarantined_isolated": "[ EM QUARENTENA E ISOLADO ]",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.quarentena_ativa": "QUARENTENA: ATIVA",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.raiz_declarada": "RAIZ DECLARADA:",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.raiz_mmr_calculada_real": "RAIZ MMR CALCULADA (REAL):",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.resumo_de_conteudo_sha_256": "Resumo de Conteúdo SHA-256",
-    "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.sanitization_ast_check": "Sanitization & AST Check",
+    "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.sanitization_ast_check": "Sanitização e Verificação AST",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.severidade": "SEVERIDADE:",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.status_do_artefato": "STATUS DO ARTEFATO",
     "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.stdout_buffer_de_auditoria_de_aplica": "STDOUT // BUFFER DE AUDITORIA DE APLICAÇÃO",
@@ -998,7 +1289,7 @@
     "arkhe_os_mocks.arkhe_os_verify_pipeline.arkhe_deepseek_8b_v1_gguf": "arkhe-deepseek-8b-v1.gguf",
     "arkhe_os_mocks.arkhe_os_verify_pipeline.arkhe_os": "ARKHE OS",
     "arkhe_os_mocks.arkhe_os_verify_pipeline.arraste_um_artefato_gguf_safetensors": "Arraste um artefato .gguf, .safetensors ou .onnx",
-    "arkhe_os_mocks.arkhe_os_verify_pipeline.artifact_authentic_tamper_free_per_p": "Artifact authentic & tamper-free per policy 'prod'",
+    "arkhe_os_mocks.arkhe_os_verify_pipeline.artifact_authentic_tamper_free_per_p": "Artefato autêntico e íntegro conforme a política 'prod'",
     "arkhe_os_mocks.arkhe_os_verify_pipeline.assinatura_sigstore": "Assinatura Sigstore",
     "arkhe_os_mocks.arkhe_os_verify_pipeline.att_signature_proof": "ATT_SIGNATURE_PROOF:",
     "arkhe_os_mocks.arkhe_os_verify_pipeline.b3_9a1f48e2390a_c07": "b3:9a1f48e2390a...c07",
@@ -1094,7 +1385,7 @@
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.raiz_ca_fulcio_v2_publica": "Raiz CA Fulcio v2 (Pública)",
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.resumo_de_conteudo_sha_256": "Resumo de Conteúdo SHA-256",
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.sanitizado_n_291": "Sanitizado [n=291]",
-    "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.sanitization_ast_check": "Sanitization & AST Check",
+    "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.sanitization_ast_check": "Sanitização e Verificação AST",
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.stdout_fluxo_de_log_do_daemon": "STDOUT / FLUXO DE LOG DO DAEMON",
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.stdout_pipe_dev_arkhe_audit_0x4f": "STDOUT_PIPE: /dev/arkhe/audit_0x4f",
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.sujeito_assinante": "SUJEITO ASSINANTE:",
@@ -1104,7 +1395,7 @@
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.tick_8921": "TICK:#8921",
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.topologia_de_tensores_verificada_291": "Topologia de tensores verificada: 291 camadas, 0 dimensões malformadas",
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.trabalhadores_ativos_4": "TRABALHADORES ATIVOS: 4",
-    "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.tree_1193854_ed25519": "Tree#1193854 [Ed25519]",
+    "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.tree_1193854_ed25519": "Árvore #1193854 [Ed25519]",
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.v2_4_9": "v2.4.9",
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.verificacao_de_caminho_irmao": "> Verificação de Caminho Irmão:",
     "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.verificacao_em_andamento_3_4_portoes": "VERIFICAÇÃO EM ANDAMENTO... (3/4 PORTÕES)",
@@ -1178,7 +1469,7 @@
     "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.assinar": "[§] ASSINAR",
     "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.atestacao_de_enclave_de_hardware": "ATESTAÇÃO DE ENCLAVE DE HARDWARE:",
     "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.atestacao_de_llama_3_8b_instruct_con": "Atestação de Llama-3-8B-Instruct confirmada",
-    "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.back_to_overview_dashboard": "< BACK TO OVERVIEW DASHBOARD",
+    "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.back_to_overview_dashboard": "< VOLTAR AO PAINEL GERAL",
     "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.bloco_894_120_pcr0_validado_sgx_v2": "Bloco: #894.120 · PCR0 Validado · SGX-v2",
     "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.consenso": "└─ Consenso:",
     "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.contaminacao_revogada_expurgado": "[⊗] CONTAMINAÇÃO_REVOGADA // EXPURGADO",
@@ -1230,6 +1521,5 @@
     "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.wormgraph": "// WORMGRAPH",
     "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.wormgraph_2": "WormGraph",
     "arkhe_os_mocks.arkhe_os_wormgraph_ledger_leaf_48_292_inspected.zerado_conforme_nist_sp_800_88_r1": "[ZERADO // CONFORME NIST SP 800-88 R1]"
-  },
-  "schemaVersion": "1.0.0"
+  }
 }

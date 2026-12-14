@@ -2,6 +2,8 @@ use clap::Parser;
 
 use clap::Parser;
 
+use clap::Parser;
+
 use arkhe_cli_tui::data::MockDataSource;
 use arkhe_cli_tui::runner;
 use arkhe_cli_tui::runtime::{RuntimeConfig, RuntimeDataSource};
@@ -305,4 +307,5 @@ mod tests {
         let cli = Cli::parse_from(["arkhe-tui", "--demo"]);
         assert_eq!(resolve_launch_mode(&cli, |_| None), LaunchMode::Demo);
     }
+    ExitCode::SUCCESS
 }

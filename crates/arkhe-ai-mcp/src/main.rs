@@ -171,18 +171,6 @@ async fn shutdown_signal() {
     }
 }
 
-async fn mcp(Json(body): Json<Value>) -> Json<Value> {
-    let raw = body.to_string();
-    match serde_json::from_str(&handle_rpc(&raw)) {
-        Ok(value) => Json(value),
-        Err(_) => Json(json!({
-            "jsonrpc": "2.0",
-            "id": null,
-            "error": {"code": -32603, "message": "internal error"}
-        })),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -250,6 +250,22 @@ fn render_output(
             ]));
         }
 
+        if let Some(verdict) = &result.formal_verdict {
+            out.push(Line::from(vec![
+                Span::styled("verdict:     ", Palette::dim()),
+                Span::styled(verdict.clone(), Palette::accent()),
+            ]));
+        }
+        if let Some(exec_digest) = result.execution_receipt_digest {
+            out.push(Line::from(vec![
+                Span::styled("exec_digest: ", Palette::dim()),
+                Span::styled(
+                    HashChip::full(hex::encode(exec_digest)).render(),
+                    Palette::accent(),
+                ),
+            ]));
+        }
+
         out.push(Line::from(vec![
             Span::styled(
                 arkhe_l10n::t_for(locale, "tui.infer.label.cost"),

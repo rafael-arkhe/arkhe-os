@@ -95,10 +95,14 @@ def main():
             continue
 
     if cuda is None:
-        print(json.dumps({
-            "status": "SKIP",
-            "message": "libcuda.so not found on system. WSL2 CUDA driver required."
-        }))
+        print(
+            json.dumps(
+                {
+                    "status": "SKIP",
+                    "message": "libcuda.so not found on system. WSL2 CUDA driver required.",
+                }
+            )
+        )
         sys.exit(0)
 
     def call(name, *args):
@@ -114,10 +118,7 @@ def main():
         {"weights": [2.0, 0.5], "bias": 1.0},
         {"weights": [-1.0, 1.5], "bias": 2.0},
     ]
-    expected = [
-        max(0.0, sum(a * b for a, b in zip(x, r["weights"])) + r["bias"])
-        for r in rows
-    ]
+    expected = [max(0.0, sum(a * b for a, b in zip(x, r["weights"])) + r["bias"]) for r in rows]
 
     device = c.c_int()
     version = c.c_int()
@@ -150,17 +151,21 @@ def main():
     actual = list(output)
     if not all(math.isclose(a, b, abs_tol=1e-6) for a, b in zip(actual, expected)):
         raise RuntimeError(f"CUDA result differs from the CPU reference: {actual} vs {expected}")
-    print(json.dumps({
-        "status": "PASS",
-        "backend": "wsl2-cuda-driver",
-        "gpu": dev_name.value.decode(),
-        "cuda_driver_api": version.value,
-        "kernel": "dense_relu",
-        "input": x,
-        "weights_and_bias": rows,
-        "output": actual,
-        "cpu_reference": expected,
-    }))
+    print(
+        json.dumps(
+            {
+                "status": "PASS",
+                "backend": "wsl2-cuda-driver",
+                "gpu": dev_name.value.decode(),
+                "cuda_driver_api": version.value,
+                "kernel": "dense_relu",
+                "input": x,
+                "weights_and_bias": rows,
+                "output": actual,
+                "cpu_reference": expected,
+            }
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) do `arkhe-ai-mcp`.
 
 use crate::rpc::{handle_rpc, handle_rpc_async, RuntimeHttpClient};
-use arkhe_l10n::Locale;
 use axum::{
     extract::{Json, State},
     http::StatusCode,
@@ -21,7 +20,7 @@ use std::{
 /// Timeout padrão aplicado às verificações locais de readiness.
 pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Estado compartilhado das sondas de prontidão e cliente HTTP opcional do `arkhe-runtime`.
+/// Estado compartilhado das sondas de prontidão e cliente HTTP do `arkhe-runtime`.
 #[derive(Clone)]
 pub struct McpProbeState {
     ready: Arc<AtomicBool>,
@@ -43,13 +42,8 @@ impl McpProbeState {
         self
     }
 
-    pub fn with_runtime_client(mut self, client: RuntimeHttpClient) -> Self {
-        self.runtime_client = Some(client);
-        self
-    }
-
-    pub fn with_runtime_from_env(mut self) -> Self {
-        self.runtime_client = RuntimeHttpClient::from_env();
+    pub fn with_runtime_client(mut self, client: Option<RuntimeHttpClient>) -> Self {
+        self.runtime_client = client;
         self
     }
 
@@ -120,8 +114,7 @@ async fn readyz(State(state): State<McpProbeState>) -> Response {
 
 async fn mcp(State(state): State<McpProbeState>, Json(body): Json<Value>) -> Json<Value> {
     let raw = body.to_string();
-    let reply = handle_rpc_async(&raw, Locale::active(), state.runtime_client()).await;
-    match serde_json::from_str(&reply) {
+    match serde_json::from_str(&handle_rpc_async(&raw, state.runtime_client()).await) {
         Ok(value) => Json(value),
         Err(_) => Json(json!({
             "jsonrpc": "2.0",
@@ -135,7 +128,7 @@ async fn mcp(State(state): State<McpProbeState>, Json(body): Json<Value>) -> Jso
 pub fn build_router(state: McpProbeState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
-        .route("/health", get(healthz))
+        .route("/health", get(|| async { "OK" }))
         .route("/readyz", get(readyz))
         .route("/mcp", post(mcp))
         .with_state(state)

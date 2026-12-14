@@ -39,12 +39,18 @@ fn build_app(registry: Arc<HealthRegistry>) -> Router {
     arkhe_observability::instrument_router(router, "arkhe-ai-mcp")
 }
 
-const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8081";
-#[cfg(unix)]
-const SD_LISTEN_FDS_START: std::os::unix::io::RawFd = 3;
-
 #[tokio::main]
 async fn main() -> ExitCode {
+    if std::env::args().skip(1).any(|arg| arg == "--probe-readyz") {
+        return match probe_readyz(&resolve_bind_addr()).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("arkhe-mcp: erro: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
@@ -59,6 +65,47 @@ fn resolve_bind_addr() -> String {
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_string())
+}
+
+fn resolve_probe_addr(bind_addr: &str) -> String {
+    if let Some(port) = bind_addr.strip_prefix("0.0.0.0:") {
+        format!("127.0.0.1:{port}")
+    } else if let Some(port) = bind_addr.strip_prefix("[::]:") {
+        format!("[::1]:{port}")
+    } else if let Some(port) = bind_addr.strip_prefix(":::") {
+        format!("[::1]:{port}")
+    } else {
+        bind_addr.to_string()
+    }
+}
+
+async fn probe_readyz(addr: &str) -> Result<(), String> {
+    let target = resolve_probe_addr(addr);
+    tokio::time::timeout(PROBE_TIMEOUT, async move {
+        let mut stream = tokio::net::TcpStream::connect(&target)
+            .await
+            .map_err(|e| format!("falha ao conectar em {target}/readyz: {e}"))?;
+        let req = "GET /readyz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+        stream
+            .write_all(req.as_bytes())
+            .await
+            .map_err(|e| format!("falha ao enviar sonda /readyz: {e}"))?;
+        let mut resp = String::new();
+        stream
+            .read_to_string(&mut resp)
+            .await
+            .map_err(|e| format!("falha ao ler resposta /readyz: {e}"))?;
+        let status_line = resp.lines().next().unwrap_or_default();
+        if status_line.split_whitespace().nth(1) == Some("200") {
+            Ok(())
+        } else {
+            Err(format!(
+                "sonda /readyz retornou status inválido: {status_line}"
+            ))
+        }
+    })
+    .await
+    .map_err(|_| format!("tempo limite excedido na sonda /readyz em {addr}"))?
 }
 
 fn should_adopt_systemd_socket(
@@ -174,10 +221,29 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use http_body_util::BodyExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tower::ServiceExt;
+
+    async fn http_get(addr: std::net::SocketAddr, path: &str) -> String {
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let req = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut resp = String::new();
+        stream.read_to_string(&mut resp).await.unwrap();
+        resp
+    }
 
     #[test]
     fn default_bind_addr_is_port_8081() {
         assert_eq!(DEFAULT_BIND_ADDR, "0.0.0.0:8081");
+        assert_eq!(resolve_probe_addr("0.0.0.0:8081"), "127.0.0.1:8081");
+        assert_eq!(resolve_probe_addr("[::]:8081"), "[::1]:8081");
+        assert_eq!(resolve_probe_addr("127.0.0.1:18081"), "127.0.0.1:18081");
     }
 
     #[test]

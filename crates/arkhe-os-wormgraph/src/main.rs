@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use arkhe_os_wormgraph::cid::compute_cid_v1;
+use arkhe_os_wormgraph::index::sqlite::EventIndexRecord;
 use arkhe_os_wormgraph::wal::{WalConfig, WriteAheadLog};
 use arkhe_os_wormgraph::WormGraph;
 use tracing::{error, info};
@@ -9,9 +11,11 @@ const DEFAULT_DATA_DIR: &str = "/var/lib/arkhe/wormgraph";
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+    let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(env_filter)
+        .try_init();
 
     let data_dir = resolve_data_dir();
     match run(data_dir).await {
@@ -39,31 +43,30 @@ async fn run(data_dir: PathBuf) -> Result<(), String> {
 
     let (_wal, recovered) = WriteAheadLog::open_and_recover(wal_config).map_err(|e| {
         format!(
-            "falha ao abrir e recuperar WAL em '{}': {e}",
+            "falha ao abrir e recuperar entradas WAL em '{}': {e}",
             data_dir.display()
         )
     })?;
 
-    let mut graph = match WormGraph::load_checkpoint(&data_dir).await? {
-        Some((checkpoint_graph, compacted_idx)) => {
-            info!(
-                data_dir = %data_dir.display(),
-                compacted_segment = compacted_idx,
-                checkpoint_records = checkpoint_graph.len(),
-                "checkpoint do WormGraph carregado"
-            );
-            checkpoint_graph
-        }
-        None => WormGraph::new(),
-    };
-
-    let base_id = graph.len() as u64;
-    for (offset, payload) in recovered.into_iter().enumerate() {
-        let record_id = base_id + offset as u64;
-        graph
-            .append(record_id, payload, 0)
+    let mut graph = WormGraph::new();
+    for (idx, payload) in recovered.into_iter().enumerate() {
+        let cid = compute_cid_v1(&payload);
+        let payload_hash = blake3::hash(&payload).as_bytes().to_vec();
+        let record_hash = graph
+            .append(idx as u64, payload, 0)
             .await
-            .map_err(|e| format!("falha ao reidratar registro {record_id} no WormGraph: {e}"))?;
+            .map_err(|e| format!("falha ao reidratar registro {idx} no WormGraph: {e}"))?;
+
+        index
+            .insert_if_absent(EventIndexRecord {
+                sequence: idx as i64,
+                kind: 0,
+                timestamp_ns: 0,
+                cid,
+                record_hash: record_hash.0.to_vec(),
+                payload_hash,
+            })
+            .map_err(|e| format!("falha ao indexar registro {idx} no SqliteIndex: {e}"))?;
     }
 
     graph

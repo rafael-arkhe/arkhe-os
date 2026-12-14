@@ -5,10 +5,15 @@ pub struct WalConfig {
     pub dir: PathBuf,
     pub sync_on_append: bool,
     pub max_entries_per_segment: usize,
-    /// Número máximo de segmentos retidos antes de acionar compactação.
-    pub max_retained_segments: usize,
-    /// Número de segmentos selados a partir do qual a compactação deve ser acionada.
-    pub compact_after_segments: usize,
+    pub max_retained_segments: Option<usize>,
+    pub archive_dir: Option<PathBuf>,
+}
+
+impl WalConfig {
+    /// Mapeia `max_entries_per_segment` para o limite de páginas do `PRAGMA wal_autocheckpoint`.
+    pub fn wal_autocheckpoint_pages(&self) -> u32 {
+        self.max_entries_per_segment.clamp(1, i32::MAX as usize) as u32
+    }
 }
 
 impl Default for WalConfig {
@@ -17,8 +22,8 @@ impl Default for WalConfig {
             dir: PathBuf::from("wal_data"),
             sync_on_append: true,
             max_entries_per_segment: 1000,
-            max_retained_segments: 16,
-            compact_after_segments: 8,
+            max_retained_segments: None,
+            archive_dir: None,
         }
     }
 }

@@ -1,4 +1,13 @@
-use arkhe_os_wormgraph::wal::{WalConfig, WriteAheadLog};
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::Path;
+
+use arkhe_os_wormgraph::wal::{
+    recover as recover_legacy_segment, WalConfig, WalEntry, WriteAheadLog, DB_FILE_NAME,
+    LEGACY_WAL_DIR_NAME,
+};
+use arkhe_os_wormgraph::WormGraph;
+use rusqlite::Connection;
 use tempfile::tempdir;
 
 #[test]
@@ -74,32 +83,17 @@ fn test_wal_append_and_recover() {
 }
 
 #[test]
-fn test_wal_monotonic_segments_across_multiple_rotations() {
+fn test_wal_exclusive_locking_rejects_second_writer() {
     let dir = tempdir().unwrap();
-    let config = WalConfig {
+    let make_config = || WalConfig {
         dir: dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 2,
         ..Default::default()
     };
 
-    let mut wal = WriteAheadLog::open(config).unwrap();
-    for i in 0..7 {
-        wal.append(format!("entry-{i}").as_bytes()).unwrap();
-    }
-    drop(wal);
-
-    for idx in 0..=3 {
-        assert!(
-            dir.path().join(format!("wal.{idx}")).is_file(),
-            "expected wal.{idx} to exist"
-        );
-    }
-
-    // Create unrelated non-segment files that must be ignored during scanning.
-    std::fs::write(dir.path().join("notes.txt"), b"ignore me").unwrap();
-    std::fs::write(dir.path().join("wal.bak"), b"ignore me").unwrap();
-    std::fs::create_dir(dir.path().join("wal.99")).unwrap();
+    let mut wal1 = WriteAheadLog::open(make_config()).expect("first WAL open must succeed");
+    wal1.append(b"entry-0").expect("first writer append");
 
     let mut wal2 = WriteAheadLog::open(WalConfig {
         dir: dir.path().to_path_buf(),
@@ -110,12 +104,14 @@ fn test_wal_monotonic_segments_across_multiple_rotations() {
     .unwrap();
     let recovered = wal2.recover().unwrap();
 
-    let expected: Vec<Vec<u8>> = (0..7).map(|i| format!("entry-{i}").into_bytes()).collect();
-    assert_eq!(recovered, expected);
+    // Após liberar o primeiro handle, a abertura seguinte deve suceder e recuperar os dados.
+    drop(wal1);
+    let mut wal2 = WriteAheadLog::open(make_config()).expect("reopen after drop must succeed");
+    assert_eq!(wal2.recover().unwrap(), vec![b"entry-0".to_vec()]);
 }
 
 #[test]
-fn test_wal_reopen_restores_active_segment_and_appends() {
+fn test_wal_transactional_rollback_and_checksum_corruption_detection() {
     let dir = tempdir().unwrap();
     let make_config = || WalConfig {
         dir: dir.path().to_path_buf(),
@@ -126,40 +122,53 @@ fn test_wal_reopen_restores_active_segment_and_appends() {
 
     {
         let mut wal = WriteAheadLog::open(make_config()).unwrap();
-        wal.append(b"e0").unwrap();
-        wal.append(b"e1").unwrap();
-        wal.append(b"e2").unwrap();
+        wal.append(b"committed-0").unwrap();
+        wal.append(b"committed-1").unwrap();
     }
 
-    // Reopen when wal.1 has 1/2 entries; next append fills wal.1 and the one after rotates to wal.2.
+    // Simula uma transação abortada/desfeita diretamente no SQLite antes do commit.
+    let db_path = dir.path().join(DB_FILE_NAME);
     {
-        let mut wal = WriteAheadLog::open(make_config()).unwrap();
-        wal.append(b"e3").unwrap();
-        assert!(!dir.path().join("wal.2").exists());
-        wal.append(b"e4").unwrap();
-        assert!(dir.path().join("wal.2").is_file());
+        let mut conn = Connection::open(&db_path).unwrap();
+        let tx = conn.transaction().unwrap();
+        tx.execute(
+            "INSERT INTO wal_entries (payload, checksum) VALUES (?1, ?2)",
+            rusqlite::params![b"uncommitted-ghost".as_slice(), 0i64],
+        )
+        .unwrap();
+        tx.rollback().unwrap();
     }
 
-    // Reopen when wal.2 has 1/2 entries, fill it, then reopen when full and append to verify rotation to wal.3.
+    // Reabertura deve ignorar a transação desfeita e aceitar novos appends normalmente.
     {
         let mut wal = WriteAheadLog::open(make_config()).unwrap();
-        wal.append(b"e5").unwrap();
-        assert!(!dir.path().join("wal.3").exists());
+        let recovered = wal.recover().unwrap();
+        assert_eq!(
+            recovered,
+            vec![b"committed-0".to_vec(), b"committed-1".to_vec()]
+        );
+        wal.append(b"committed-2").unwrap();
     }
+
+    // Adulteração do payload no banco deve ser detectada pelo CRC32C na recuperação.
     {
-        let mut wal = WriteAheadLog::open(make_config()).unwrap();
-        wal.append(b"e6").unwrap();
-        assert!(dir.path().join("wal.3").is_file());
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "UPDATE wal_entries SET payload = ?1 WHERE seq = 2",
+            rusqlite::params![b"tampered-payload".as_slice()],
+        )
+        .unwrap();
     }
 
     let mut wal = WriteAheadLog::open(make_config()).unwrap();
-    let recovered = wal.recover().unwrap();
-    let expected: Vec<Vec<u8>> = (0..7).map(|i| format!("e{i}").into_bytes()).collect();
-    assert_eq!(recovered, expected);
+    let err = wal
+        .recover()
+        .expect_err("corrupted CRC32C in SQLite must fail recovery");
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
 }
 
 #[test]
-fn test_wal_mid_file_checksum_corruption_fails_without_truncating() {
+fn test_wal_autocheckpoint_keeps_wal_file_bounded() {
     let dir = tempdir().unwrap();
     let config = WalConfig {
         dir: dir.path().to_path_buf(),
@@ -168,44 +177,97 @@ fn test_wal_mid_file_checksum_corruption_fails_without_truncating() {
         ..Default::default()
     };
 
-    {
-        let mut wal = WriteAheadLog::open(config).unwrap();
-        wal.append(b"first-entry").unwrap();
-        wal.append(b"second-entry").unwrap();
-        wal.append(b"third-entry").unwrap();
+    let mut wal = WriteAheadLog::open(config).unwrap();
+    let payload = vec![0xABu8; 4096];
+    let total_entries = 128usize;
+    let total_payload_bytes = (payload.len() * total_entries) as u64;
+
+    let mut max_wal_size = 0u64;
+    let wal_file_path = dir.path().join(format!("{DB_FILE_NAME}-wal"));
+
+    for _ in 0..total_entries {
+        wal.append(&payload).unwrap();
+        if let Ok(meta) = std::fs::metadata(&wal_file_path) {
+            max_wal_size = max_wal_size.max(meta.len());
+        }
     }
 
-    let wal_path = dir.path().join("wal.0");
-    let mut bytes = std::fs::read(&wal_path).unwrap();
-    let original_len = bytes.len() as u64;
+    // Com wal_autocheckpoint=4, o arquivo -wal deve permanecer bem abaixo do volume total gravado.
+    assert!(
+        max_wal_size < total_payload_bytes / 2,
+        "expected SQLite -wal file to stay bounded by autocheckpoint (max={max_wal_size} bytes, total_written={total_payload_bytes} bytes)"
+    );
 
-    // Entry layout: [len: 4][crc: 4][payload: len]
-    let first_len = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
-    let second_payload_start = 4 + 4 + first_len + 4 + 4;
-    bytes[second_payload_start] ^= 0xFF;
-    std::fs::write(&wal_path, &bytes).unwrap();
+    let recovered = wal.recover().unwrap();
+    assert_eq!(recovered.len(), total_entries);
+}
 
-    let err = WriteAheadLog::open(WalConfig {
+#[tokio::test]
+async fn test_wal_legacy_migration_imports_segments_and_verifies_wormgraph() {
+    let dir = tempdir().unwrap();
+    write_legacy_segment(&dir.path().join("wal.0"), &[b"legacy-0", b"legacy-1"]);
+    write_legacy_segment(
+        &dir.path().join("wal.1"),
+        &[b"legacy-2", b"legacy-3", b"legacy-4"],
+    );
+
+    // Arquivos e diretórios não relacionados devem ser ignorados pela migração.
+    std::fs::write(dir.path().join("notes.txt"), b"ignore me").unwrap();
+    std::fs::write(dir.path().join("wal.bak"), b"ignore me").unwrap();
+    std::fs::create_dir(dir.path().join("wal.99")).unwrap();
+
+    let expected: Vec<Vec<u8>> = (0..5).map(|i| format!("legacy-{i}").into_bytes()).collect();
+
+    {
+        let mut wal = WriteAheadLog::open(WalConfig {
+            dir: dir.path().to_path_buf(),
+            sync_on_append: true,
+            max_entries_per_segment: 10,
+        })
+        .expect("legacy migration must succeed");
+
+        let recovered = wal.recover().expect("recover migrated payloads");
+        assert_eq!(recovered, expected);
+
+        // Segmentos legados devem ter sido movidos para `legacy_wal/`.
+        assert!(!dir.path().join("wal.0").exists());
+        assert!(!dir.path().join("wal.1").exists());
+        assert!(dir.path().join(LEGACY_WAL_DIR_NAME).join("wal.0").is_file());
+        assert!(dir.path().join(LEGACY_WAL_DIR_NAME).join("wal.1").is_file());
+
+        // Arquivos não relacionados permanecem intactos.
+        assert!(dir.path().join("notes.txt").is_file());
+        assert!(dir.path().join("wal.bak").is_file());
+        assert!(dir.path().join("wal.99").is_dir());
+
+        // Valida a cadeia reidratada no WormGraph.
+        let mut graph = WormGraph::new();
+        for (idx, payload) in recovered.into_iter().enumerate() {
+            graph
+                .append(idx as u64, payload, 1_700_000_000 + idx as u64)
+                .await
+                .expect("wormgraph append");
+        }
+        graph.verify_chain().expect("verify_chain must pass");
+        graph
+            .verify_canonical()
+            .await
+            .expect("verify_canonical must pass");
+    }
+
+    // Segunda abertura não deve reimportar nem duplicar os registros migrados.
+    let mut wal2 = WriteAheadLog::open(WalConfig {
         dir: dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 10,
         ..Default::default()
     })
-    .err()
-    .expect("expected InvalidData error on mid-file checksum corruption");
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
-
-    let after_len = std::fs::metadata(&wal_path).unwrap().len();
-    assert_eq!(
-        after_len, original_len,
-        "segment file must not be truncated on checksum corruption"
-    );
+    .unwrap();
+    assert_eq!(wal2.recover().unwrap(), expected);
 }
 
 #[test]
-fn test_wal_partial_header_and_huge_length_prefix_truncate_safely() {
-    use std::io::Write;
-
+fn test_legacy_segment_recovery_truncates_partial_and_rejects_mid_file_corruption() {
     let dir = tempdir().unwrap();
     let make_config = || WalConfig {
         dir: dir.path().to_path_buf(),
@@ -214,47 +276,67 @@ fn test_wal_partial_header_and_huge_length_prefix_truncate_safely() {
         ..Default::default()
     };
 
-    {
-        let mut wal = WriteAheadLog::open(make_config()).unwrap();
-        wal.append(b"valid-entry").unwrap();
-    }
+    // Caso 1: cabeçalho parcial e prefixo u32::MAX no EOF são truncados com segurança.
+    let partial_path = dir.path().join("wal.0");
+    write_legacy_segment(&partial_path, &[b"valid-entry"]);
+    let valid_len = std::fs::metadata(&partial_path).unwrap().len();
 
-    let wal_path = dir.path().join("wal.0");
-    let valid_len = std::fs::metadata(&wal_path).unwrap().len();
-
-    // Case 1: partial 2-byte length header at EOF
     {
-        let mut file = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&wal_path)
-            .unwrap();
+        let mut file = OpenOptions::new().append(true).open(&partial_path).unwrap();
         file.write_all(&[0x01, 0x02]).unwrap();
         file.sync_all().unwrap();
     }
-    {
-        let mut wal = WriteAheadLog::open(make_config()).unwrap();
-        let recovered = wal.recover().unwrap();
-        assert_eq!(recovered, vec![b"valid-entry".to_vec()]);
-        assert_eq!(std::fs::metadata(&wal_path).unwrap().len(), valid_len);
-    }
+    assert_eq!(
+        recover_legacy_segment(&partial_path).unwrap(),
+        vec![b"valid-entry".to_vec()]
+    );
+    assert_eq!(std::fs::metadata(&partial_path).unwrap().len(), valid_len);
 
-    // Case 2: corrupt u32::MAX length prefix at EOF must not OOM and must truncate cleanly
     {
-        let mut file = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&wal_path)
-            .unwrap();
+        let mut file = OpenOptions::new().append(true).open(&partial_path).unwrap();
         file.write_all(&u32::MAX.to_le_bytes()).unwrap();
         file.write_all(&[0xDE, 0xAD, 0xBE, 0xEF]).unwrap();
         file.write_all(b"abc").unwrap();
         file.sync_all().unwrap();
     }
-    {
-        let mut wal = WriteAheadLog::open(make_config()).unwrap();
-        let recovered = wal.recover().unwrap();
-        assert_eq!(recovered, vec![b"valid-entry".to_vec()]);
-        assert_eq!(std::fs::metadata(&wal_path).unwrap().len(), valid_len);
-    }
+    assert_eq!(
+        recover_legacy_segment(&partial_path).unwrap(),
+        vec![b"valid-entry".to_vec()]
+    );
+    assert_eq!(std::fs::metadata(&partial_path).unwrap().len(), valid_len);
+
+    // Caso 2: corrupção de checksum no meio do segmento legado falha sem truncar nem mover.
+    let corrupt_dir = tempdir().unwrap();
+    let corrupt_path = corrupt_dir.path().join("wal.0");
+    write_legacy_segment(
+        &corrupt_path,
+        &[b"first-entry", b"second-entry", b"third-entry"],
+    );
+    let mut bytes = std::fs::read(&corrupt_path).unwrap();
+    let original_len = bytes.len() as u64;
+    let first_len = u32::from_le_bytes(bytes[0..4].try_into().unwrap()) as usize;
+    let second_payload_start = 4 + 4 + first_len + 4 + 4;
+    bytes[second_payload_start] ^= 0xFF;
+    std::fs::write(&corrupt_path, &bytes).unwrap();
+
+    let err = WriteAheadLog::open(WalConfig {
+        dir: corrupt_dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 10,
+        ..WalConfig::default()
+    })
+    .err()
+    .expect("expected InvalidData on corrupted legacy segment migration");
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(
+        std::fs::metadata(&corrupt_path).unwrap().len(),
+        original_len,
+        "legacy segment file must not be truncated on checksum corruption"
+    );
+    assert!(
+        corrupt_path.is_file(),
+        "corrupted legacy segment must not be moved on failed migration"
+    );
 }
 
 #[test]
@@ -468,4 +550,86 @@ fn wal_partial_write_rollback_subprocess_routine() {
     wal.append(&[b'C'; 100])
         .expect("subsequent append after rollback must succeed");
     assert_eq!(std::fs::metadata(&wal_path).unwrap().len(), 216);
+}
+
+#[test]
+fn test_wal_append_partial_write_rollback_and_recovery() {
+    use std::io::Write;
+
+    let dir = tempdir().unwrap();
+    let make_config = || WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 10,
+        ..WalConfig::default()
+    };
+
+    let wal_path = dir.path().join("wal.0");
+    {
+        let mut wal = WriteAheadLog::open(make_config()).unwrap();
+        wal.append(b"entry-0").unwrap();
+        let len_after_first = std::fs::metadata(&wal_path).unwrap().len();
+
+        // Simula falha de escrita parcial no meio do quadro durante append.
+        let err = wal
+            .append_with_writer(b"entry-failed", |file, buf| {
+                file.write_all(&buf[..buf.len() / 2])?;
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "falha simulada de escrita parcial",
+                ))
+            })
+            .expect_err("append com falha parcial deve retornar erro");
+        assert_eq!(err.kind(), std::io::ErrorKind::WriteZero);
+
+        // Nenhum byte parcial pode permanecer no disco após o rollback.
+        let len_after_rollback = std::fs::metadata(&wal_path).unwrap().len();
+        assert_eq!(
+            len_after_rollback, len_after_first,
+            "rollback deve truncar o segmento exatamente para o deslocamento pré-escrita"
+        );
+        assert_eq!(wal.entry_count(), 1);
+
+        // Um novo append subsequente deve gravar em fronteira limpa.
+        wal.append(b"entry-1").unwrap();
+        assert_eq!(wal.entry_count(), 2);
+    }
+
+    let (_wal, recovered) = WriteAheadLog::open_and_recover(make_config()).unwrap();
+    assert_eq!(
+        recovered,
+        vec![b"entry-0".to_vec(), b"entry-1".to_vec()],
+        "recuperação deve restaurar todas as entradas válidas sem InvalidData nem truncamento"
+    );
+}
+
+#[test]
+fn test_wal_exclusive_directory_lock_contention_and_release() {
+    let dir = tempdir().unwrap();
+    let make_config = || WalConfig {
+        dir: dir.path().to_path_buf(),
+        ..WalConfig::default()
+    };
+
+    let first_wal = WriteAheadLog::open(make_config()).expect("primeiro open deve obter bloqueio");
+    assert!(
+        dir.path().join("wal.lock").is_file(),
+        "arquivo wal.lock deve existir enquanto o WAL estiver aberto"
+    );
+
+    let err = WriteAheadLog::open(make_config())
+        .err()
+        .expect("segundo open concorrente deve falhar imediatamente por contenção de bloqueio");
+    assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock);
+    assert!(
+        err.to_string().contains(&dir.path().display().to_string()),
+        "mensagem de erro deve mencionar o diretório bloqueado: {err}"
+    );
+
+    drop(first_wal);
+
+    let (mut reopened, recovered) =
+        WriteAheadLog::open_and_recover(make_config()).expect("reabertura após drop deve suceder");
+    assert!(recovered.is_empty());
+    reopened.append(b"after-unlock").unwrap();
 }

@@ -42,8 +42,7 @@ impl Fips204Context {
     pub fn is_registered(ctx: &[u8]) -> bool {
         matches!(
             ctx,
-            b""
-                | b"arkhe-wormgraph-v1"
+            b"" | b"arkhe-wormgraph-v1"
                 | b"arkhe-evidential-v2"
                 | b"arkhe-afir-v2"
                 | b"arkhe-rfc0002-v1"
@@ -125,11 +124,9 @@ pub fn verify_hybrid_pqc(evidence: HybridPqcEvidence<'_>) -> GateResult {
     {
         return GateResult::Fail(err);
     }
-    if let GateResult::Fail(err) = crate::gates::gate_signature(
-        evidence.artifact,
-        evidence.ed25519_pk,
-        evidence.ed25519_sig,
-    ) {
+    if let GateResult::Fail(err) =
+        crate::gates::gate_signature(evidence.artifact, evidence.ed25519_pk, evidence.ed25519_sig)
+    {
         return GateResult::Fail(err);
     }
     if let Err(err) = verify_mldsa65_strict(

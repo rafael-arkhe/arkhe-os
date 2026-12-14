@@ -15,7 +15,9 @@ arkhe-os-core = { path = "../arkhe-os-core" }
 serde = { workspace = true }
 cid = { workspace = true }
 blake3 = { workspace = true }
+ed25519-dalek = { workspace = true }
 hex = { workspace = true }
+rusqlite = { version = "0.43", features = ["bundled"] }
 tokio = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

@@ -39,9 +39,21 @@ fn arkhe_wormgraph_initializes_data_dir_and_exits_cleanly_on_sigterm() {
         "diretório de dados do wormgraph não foi criado"
     );
     assert!(
-        data_dir.join("wal.0").is_file(),
-        "segmento WAL inicial não foi criado em {}",
+        data_dir
+            .join(arkhe_os_wormgraph::wal::DB_FILE_NAME)
+            .is_file(),
+        "banco SQLite WAL não foi criado em {}",
         data_dir.display()
+    );
+
+    // Uma segunda instância apontando para o mesmo diretório deve falhar imediatamente.
+    let second = Command::new(env!("CARGO_BIN_EXE_arkhe-wormgraph"))
+        .env("ARKHE_WORMGRAPH_DIR", &data_dir)
+        .output()
+        .expect("falha ao executar segunda instância de arkhe-wormgraph");
+    assert!(
+        !second.status.success(),
+        "segunda instância concorrente de arkhe-wormgraph deveria falhar pelo bloqueio exclusivo"
     );
 
     let kill_status = Command::new("kill")

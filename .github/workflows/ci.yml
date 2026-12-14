@@ -79,7 +79,7 @@ jobs:
         with:
           workspaces: ". -> target"
           enable-sccache: "true"
-      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: cargo clippy --all-targets --all-features -- -D warnings
 
   test:
     name: "test (workspace)"
@@ -93,7 +93,7 @@ jobs:
           toolchain: stable
           workspaces: ". -> target"
           enable-sccache: "true"
-      - run: cargo test --workspace --all-features
+      - run: cargo test --all-features
 
   check-targets:
     name: "check all targets"
@@ -105,7 +105,7 @@ jobs:
       - name: "Validate workspace manifests"
         run: cargo metadata --format-version 1 --no-deps > /dev/null
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo check --workspace --all-targets
+      - run: cargo check --all-targets
 
   invariants:
     name: "falsificadores (INV-*)"

@@ -37,6 +37,18 @@ fn arkhe_mcp_serves_health_and_exits_cleanly_on_sigterm() {
 
     let addr = bound_addr.expect("arkhe-mcp não imprimiu endereço vinculado");
 
+    let probe_status = Command::new(env!("CARGO_BIN_EXE_arkhe-mcp"))
+        .arg("--probe-readyz")
+        .env_remove("LISTEN_FDS")
+        .env_remove("LISTEN_PID")
+        .env("ARKHE_MCP_ADDR", &addr)
+        .status()
+        .expect("falha ao executar --probe-readyz");
+    assert!(
+        probe_status.success(),
+        "arkhe-mcp --probe-readyz falhou contra instância saudável: {probe_status:?}"
+    );
+
     let mut stream = TcpStream::connect(&addr).expect("falha ao conectar ao arkhe-mcp");
     stream
         .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")

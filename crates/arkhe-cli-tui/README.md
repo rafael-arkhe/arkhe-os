@@ -24,26 +24,23 @@ Terminal UI para o Arkhe OS.
 
 ## Uso
 
-A inicialização do `arkhe-tui` é *fail-closed*: executar `arkhe-tui` sem argumentos e sem `ARKHE_OS_URL` definida exibe uma orientação localizada em `stderr` e encerra com código de saída diferente de zero. Informe explicitamente um endpoint ao vivo ou a flag `--demo`:
+Por padrão, `arkhe-tui` inicia em modo ao vivo (`RuntimeDataSource`), conectando-se ao nó `arkhe-os-core` em `http://127.0.0.1:8080` (ou ao valor configurado via `--endpoint` / `ARKHE_OS_URL`). Se o nó estiver inacessível, a interface permanece em modo fail-closed desconectado e exibe um banner de aviso sem recorrer a dados simulados.
 
 ```bash
-# Conectar ao arkhe-os-core ao vivo via flag explícita
+# Conectar ao arkhe-os local (padrão: http://127.0.0.1:8080 ou ARKHE_OS_URL)
 cargo run -p arkhe-cli-tui -- --endpoint http://127.0.0.1:8080
 
 # Conectar também ao arkhe-runtime (/v1/work) para inferência ao vivo
 cargo run -p arkhe-cli-tui -- --endpoint http://127.0.0.1:8080 --runtime-url http://127.0.0.1:8090
 
-# Conectar via variáveis de ambiente
-ARKHE_OS_URL=http://127.0.0.1:8080 ARKHE_RUNTIME_URL=http://127.0.0.1:8090 cargo run -p arkhe-cli-tui
-
 # Pré-visualizar offline com dados simulados e banner [DEMO]
 cargo run -p arkhe-cli-tui -- --demo
 ```
 
-Variáveis de ambiente suportadas no modo ao vivo:
+Variáveis de ambiente suportadas:
 - `ARKHE_OS_URL` — endpoint HTTP do `arkhe-os-core` (sobrescrito por `--endpoint`)
-- `ARKHE_RUNTIME_URL` — endpoint HTTP do `arkhe-runtime` para `/v1/work` (sobrescrito por `--runtime-url`)
-- `ARKHE_TRUST_ANCHOR` — âncora de confiança opcional quando não informada pelo nó
+- `ARKHE_RUNTIME_URL` — endpoint HTTP do `arkhe-runtime` para inferência em `/v1/work` (sobrescrito por `--runtime-url`)
+- `ARKHE_TRUST_ANCHOR` — âncora de confiança opcional exibida e enviada no modo ao vivo
 - `ARKHE_RUNTIME_TOKEN` — token Bearer opcional para autenticação no `arkhe-runtime`
 
 Em modo `--demo`, todas as cinco telas exibem um banner persistente `[DEMO]` no topo e as saídas/hashes da tela de inferência são identificados como dados e digests de demonstração (calculados via `blake3`).
@@ -58,7 +55,7 @@ Teclas:
 
 ## Integração
 
-No modo ao vivo (`--endpoint` ou `ARKHE_OS_URL`), o binário usa `RuntimeDataSource` consultando `GET /health` e `GET /status` do `arkhe-os-core` (e `POST /v1/work` no `arkhe-runtime` quando `--runtime-url` / `ARKHE_RUNTIME_URL` está configurado). Quando o servidor está inacessível, o cliente permanece em modo fail-closed desconectado exibindo o banner `[DESCONECTADO]` / `[DISCONNECTED]` sem recorrer a dados simulados. `MockDataSource::demo()` só é ativado explicitamente com `--demo`.
+Por padrão, o binário usa `RuntimeDataSource` consultando `GET /health` e `GET /status` do `arkhe-os-core` (e `POST /v1/work` no `arkhe-runtime` quando `--runtime-url` / `ARKHE_RUNTIME_URL` está configurado). Quando o servidor está inacessível, o cliente entra em modo fail-closed desconectado sem recorrer a dados simulados. `MockDataSource::demo()` só é ativado explicitamente com `--demo`.
 
 ## Licença
 

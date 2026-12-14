@@ -231,7 +231,7 @@ fn render_output(
         if result.is_demo {
             out.push(Line::from(vec![
                 Span::styled(
-                    arkhe_l10n::t_for(locale, "tui.infer.label.demo_digest"),
+                    arkhe_l10n::t_for(locale, "tui.infer.label.demo_record_hash"),
                     Style::default().fg(Palette::PARTIAL),
                 ),
                 Span::styled(full_hash, Style::default().fg(Palette::PARTIAL)),

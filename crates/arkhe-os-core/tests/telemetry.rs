@@ -47,38 +47,23 @@ async fn arkhe_os_telemetry_traceparent_json_logs_and_metrics() {
         }),
     ));
 
-    async {
-        let resp = app
-            .clone()
-            .oneshot(
-                Request::get("/status?secret=query-leak")
-                    .header("authorization", "Bearer jwt-leak")
-                    .header("x-tenant-id", "tenant-leak")
-                    .header(
-                        "traceparent",
-                        "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
-                    )
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(resp.status(), StatusCode::OK);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
 
-        let metrics_resp = app
-            .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(metrics_resp.status(), StatusCode::OK);
-        let text = String::from_utf8(
-            metrics_resp
-                .into_body()
-                .collect()
-                .await
-                .unwrap()
-                .to_bytes()
-                .to_vec(),
+    let client = reqwest::Client::new();
+    let resp = client
+        .get(format!("http://{addr}/status?secret=query-leak"))
+        .header("authorization", "Bearer jwt-leak")
+        .header("x-tenant-id", "tenant-leak")
+        .header(
+            "traceparent",
+            "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
         )
+        .send()
+        .await
         .unwrap();
         assert!(text.contains("axum_http_requests_total"));
         for secret in ["query-leak", "jwt-leak", "tenant-leak"] {

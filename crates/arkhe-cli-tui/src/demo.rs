@@ -211,6 +211,8 @@ impl DataSource for DemoDataSource {
             output,
             model_id: "arkhe-demo".into(),
             record_hash: hash,
+            formal_verdict: None,
+            execution_receipt_digest: None,
             cost: 0.001,
             input_tokens: (prompt.chars().count() / 4).max(1),
             output_tokens: 16,

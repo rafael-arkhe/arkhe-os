@@ -61,13 +61,17 @@ fn spawn_seam_server(expected_hash_hex: String) -> (SocketAddr, std::thread::Joi
                 let record_hash = expected_hash_hex.clone();
                 async move {
                     let prompt = body
-                        .get("prompt")
+                        .pointer("/telemetry/external_goal")
                         .and_then(Value::as_str)
+                        .or_else(|| body.get("prompt").and_then(Value::as_str))
                         .unwrap_or_default();
                     (
                         StatusCode::OK,
                         Json(json!({
                             "record_hash": record_hash,
+                            "intent_digest": record_hash,
+                            "worker_digest": record_hash,
+                            "formal_verdict": format!("seam-verified:{prompt}"),
                             "output": format!("seam-verified:{prompt}"),
                             "model_id": "arkhe-runtime-seam",
                             "cost": 0.0015,

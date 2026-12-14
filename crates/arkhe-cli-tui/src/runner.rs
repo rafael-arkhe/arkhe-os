@@ -14,7 +14,7 @@ use ratatui::widgets::{Block, Borders, Paragraph, Tabs};
 use ratatui::{Frame, Terminal};
 
 use crate::app::{App, Screen};
-use crate::data::{ConnectionInfo, DataSource, DataSourceMode};
+use crate::data::{ArkheStatus, ConnectionInfo, DataSource, DataSourceMode};
 use crate::screens;
 use crate::theme::Palette;
 
@@ -235,12 +235,12 @@ fn render_mode_banner(
 ) {
     let (symbol, text, color) = match conn.mode {
         DataSourceMode::Demo => (
-            "\u{26A0}",
+            ArkheStatus::Partial.symbol(),
             arkhe_l10n::t_for(locale, "tui.banner.demo"),
             Palette::PARTIAL,
         ),
         DataSourceMode::Disconnected => (
-            "\u{2717}",
+            ArkheStatus::Failed.symbol(),
             arkhe_l10n::t_for(locale, "tui.banner.disconnected"),
             Palette::FAILED,
         ),

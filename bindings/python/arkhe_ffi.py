@@ -6,6 +6,7 @@ import ctypes
 import os
 import sys
 
+
 class ArkheFFI:
     def __init__(self, lib_path=None):
         if lib_path is None:
@@ -36,10 +37,16 @@ class ArkheFFI:
         self.lib.arkhe_ffi_version.argtypes = []
 
         self.lib.arkhe_ffi_verify_module.restype = ctypes.c_int32
-        self.lib.arkhe_ffi_verify_module.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t]
+        self.lib.arkhe_ffi_verify_module.argtypes = [
+            ctypes.POINTER(ctypes.c_uint8),
+            ctypes.c_size_t,
+        ]
 
         self.lib.arkhe_ffi_verify_module_json.restype = ctypes.c_void_p
-        self.lib.arkhe_ffi_verify_module_json.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.c_size_t]
+        self.lib.arkhe_ffi_verify_module_json.argtypes = [
+            ctypes.POINTER(ctypes.c_uint8),
+            ctypes.c_size_t,
+        ]
 
         self.lib.arkhe_ffi_execute_mcp.restype = ctypes.c_void_p
         self.lib.arkhe_ffi_execute_mcp.argtypes = [ctypes.c_char_p]

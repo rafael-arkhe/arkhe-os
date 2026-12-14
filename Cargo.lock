@@ -408,6 +408,7 @@ dependencies = [
  "arkhe-l10n",
  "axum",
  "blake3",
+ "clap",
  "crossterm",
  "hex",
  "ratatui",

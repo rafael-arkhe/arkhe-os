@@ -259,16 +259,6 @@ pub trait DataSource: Send + Sync {
     fn is_demo(&self) -> bool {
         self.connection_info().mode == DataSourceMode::Demo
     }
-    fn connection_info(&self) -> ConnectionInfo {
-        ConnectionInfo::demo()
-    }
-    fn connection_info(&self) -> ConnectionInfo {
-        if self.is_demo() {
-            ConnectionInfo::demo()
-        } else {
-            ConnectionInfo::live("local", None)
-        }
-    }
     fn global_state(&self) -> GlobalState;
     fn gates(&self) -> Vec<Gate>;
     fn worm_events(&self, limit: usize) -> Vec<WormEvent>;
@@ -277,6 +267,7 @@ pub trait DataSource: Send + Sync {
     fn execute(&self, prompt: &str, capability: &str) -> Result<InferenceResult, String>;
 }
 
+#[cfg(any(test, feature = "test-utils"))]
 #[derive(Debug, Default)]
 pub struct MockDataSource {
     pub state: GlobalState,
@@ -285,151 +276,20 @@ pub struct MockDataSource {
     pub invariants: Vec<Invariant>,
 }
 
+#[cfg(any(test, feature = "test-utils"))]
 impl MockDataSource {
     pub fn demo() -> Self {
-        let state = GlobalState {
-            status: ArkheStatus::Partial,
-            trust_anchor: Some("did:arkhe:anchor-2026-10-01".into()),
-            budget_used: 1.80,
-            budget_total: 100.0,
-            last_check_ns: Some(120_000_000_000),
-            gates_ok: 2,
-            gates_total: 4,
-            invariants_ok: 8,
-            invariants_total: 10,
-            events_total: 1247,
-        };
-
-        let gates = vec![
-            Gate::verified(
-                0,
-                "Sanitização",
-                "1.2 GB · 35 KV · 338 tensores",
-                [0x11; 32],
-            ),
-            Gate::verified(1, "Hash", "SHA-256: 3a4f5c8a9b7d6e3f", [0x22; 32]),
-            Gate::nonexistent(2, "Assinatura", "bundle Sigstore ausente"),
-            Gate::nonexistent(3, "Inclusão", "sem prova de inclusão"),
-        ];
-
-        let events = vec![
-            WormEvent {
-                sequence: 1247,
-                kind: WormEventKind::Boot,
-                summary: "Arkhe OS inicializado".into(),
-                cid: "bafkr4i7x2m9q3k5n8p1t4v6w".into(),
-                timestamp_ns: 1_700_000_000_000_000_000,
-                payload_hex: None,
-            },
-            WormEvent {
-                sequence: 1248,
-                kind: WormEventKind::VerifyOk,
-                summary: "arkhe.gguf verificado (4/4 gates)".into(),
-                cid: "bafkr4i9d8f7g6h5j4k3l2m1n".into(),
-                timestamp_ns: 1_700_000_120_000_000_000,
-                payload_hex: None,
-            },
-            WormEvent {
-                sequence: 1249,
-                kind: WormEventKind::VerifyFail,
-                summary: "phi-3.5 rejeitado (hash mismatch)".into(),
-                cid: "bafkr4i0a1b2c3d4e5f6g7h8j".into(),
-                timestamp_ns: 1_700_000_180_000_000_000,
-                payload_hex: Some("de616465".into()),
-            },
-            WormEvent {
-                sequence: 1250,
-                kind: WormEventKind::IdentityDisruption,
-                summary: "IDE detectado em ciclo 42".into(),
-                cid: "bafkr4i1a2b3c4d5e6f7g8h9k".into(),
-                timestamp_ns: 1_700_000_240_000_000_000,
-                payload_hex: None,
-            },
-        ];
-
-        let invariants = vec![
-            Invariant {
-                id: "INV-AI-01".into(),
-                statement: "Todo contexto tem record_hash verificável".into(),
-                falsifier: "Contexto sem record_hash".into(),
-                category: InvariantCategory::Auditability,
-                status: ArkheStatus::Verified,
-            },
-            Invariant {
-                id: "INV-AI-02".into(),
-                statement: "Contexto vazio é rejeitado".into(),
-                falsifier: "Context::new(vec![]) retorna Ok".into(),
-                category: InvariantCategory::Safety,
-                status: ArkheStatus::Verified,
-            },
-            Invariant {
-                id: "INV-AI-07".into(),
-                statement: "Toda inferência tem record_hash".into(),
-                falsifier: "InferenceResult sem hash".into(),
-                category: InvariantCategory::Auditability,
-                status: ArkheStatus::Verified,
-            },
-            Invariant {
-                id: "INV-AI-08".into(),
-                statement: "Âncora de confiança obrigatória".into(),
-                falsifier: "Inferência sem âncora".into(),
-                category: InvariantCategory::Safety,
-                status: ArkheStatus::Verified,
-            },
-            Invariant {
-                id: "INV-AI-10".into(),
-                statement: "Nenhuma inferência usa modelo não-verificado".into(),
-                falsifier: "Backend chamado com modelo não-verificado".into(),
-                category: InvariantCategory::Cryptography,
-                status: ArkheStatus::Verified,
-            },
-            Invariant {
-                id: "INV-AI-V-04".into(),
-                statement: "Gate 2 verifica política de identidade".into(),
-                falsifier: "Identidade divergente aceita".into(),
-                category: InvariantCategory::Cryptography,
-                status: ArkheStatus::Nonexistent,
-            },
-            Invariant {
-                id: "INV-EGO-01".into(),
-                statement: "Violação produz estado != Coherent".into(),
-                falsifier: "observe retorna Coherent".into(),
-                category: InvariantCategory::Safety,
-                status: ArkheStatus::Verified,
-            },
-            Invariant {
-                id: "INV-EXEC-04".into(),
-                statement: "Falha de criação é fail-closed".into(),
-                falsifier: "Especificação inválida aceita".into(),
-                category: InvariantCategory::Safety,
-                status: ArkheStatus::Verified,
-            },
-            Invariant {
-                id: "INV-META-01".into(),
-                statement: "Todo artefato cujo nome declara verificação precisa poder falhar"
-                    .into(),
-                falsifier: "Script de verificação passa sob entrada adversarial".into(),
-                category: InvariantCategory::Governance,
-                status: ArkheStatus::Partial,
-            },
-            Invariant {
-                id: "INV-REPLAY-04".into(),
-                statement: "Entrada expirada é rejeitada".into(),
-                falsifier: "get aceita entrada expirada".into(),
-                category: InvariantCategory::Safety,
-                status: ArkheStatus::Verified,
-            },
-        ];
-
+        let demo = crate::demo::DemoDataSource::v1_0();
         Self {
-            state,
-            gates,
-            events,
-            invariants,
+            state: demo.state,
+            gates: demo.gates,
+            events: demo.events,
+            invariants: demo.invariants,
         }
     }
 }
 
+#[cfg(any(test, feature = "test-utils"))]
 impl DataSource for MockDataSource {
     fn connection_info(&self) -> ConnectionInfo {
         ConnectionInfo::demo()

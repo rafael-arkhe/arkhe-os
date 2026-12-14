@@ -1,0 +1,81 @@
+use clap::Parser;
+
+use crate::runtime::{RuntimeConfig, DEFAULT_ENDPOINT};
+
+#[derive(Debug, Clone, Parser)]
+#[command(name = "arkhe-tui", version, about = "Terminal UI para o Arkhe OS")]
+pub struct CliArgs {
+    /// Endpoint HTTP do arkhe-os (também lê ARKHE_OS_URL; padrão: http://127.0.0.1:8080)
+    #[arg(long)]
+    pub endpoint: Option<String>,
+
+    /// Endpoint HTTP do arkhe-runtime para inferência em /v1/work (também lê ARKHE_RUNTIME_URL)
+    #[arg(long)]
+    pub runtime_url: Option<String>,
+
+    /// Executa com dados simulados locais e exibe o banner [DEMO] em todas as telas
+    #[arg(long, default_value_t = false)]
+    pub demo: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LaunchMode {
+    Demo,
+    Live {
+        endpoint: String,
+        runtime_url: Option<String>,
+        trust_anchor: Option<String>,
+        runtime_token: Option<String>,
+    },
+}
+
+impl LaunchMode {
+    pub fn into_runtime_config(self) -> Option<RuntimeConfig> {
+        match self {
+            LaunchMode::Demo => None,
+            LaunchMode::Live {
+                endpoint,
+                runtime_url,
+                trust_anchor,
+                runtime_token,
+            } => Some(
+                RuntimeConfig::new(endpoint)
+                    .with_runtime_url(runtime_url)
+                    .with_trust_anchor(trust_anchor)
+                    .with_runtime_token(runtime_token),
+            ),
+        }
+    }
+}
+
+pub fn resolve_launch_mode<F>(cli: &CliArgs, env_var: F) -> LaunchMode
+where
+    F: Fn(&str) -> Option<String>,
+{
+    if cli.demo {
+        return LaunchMode::Demo;
+    }
+
+    let endpoint = cli
+        .endpoint
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| env_var("ARKHE_OS_URL").filter(|s| !s.trim().is_empty()))
+        .unwrap_or_else(|| DEFAULT_ENDPOINT.to_string());
+
+    let runtime_url = cli
+        .runtime_url
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| env_var("ARKHE_RUNTIME_URL").filter(|s| !s.trim().is_empty()));
+
+    let trust_anchor = env_var("ARKHE_TRUST_ANCHOR").filter(|s| !s.trim().is_empty());
+    let runtime_token = env_var("ARKHE_RUNTIME_TOKEN").filter(|s| !s.trim().is_empty());
+
+    LaunchMode::Live {
+        endpoint,
+        runtime_url,
+        trust_anchor,
+        runtime_token,
+    }
+}

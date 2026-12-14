@@ -50,8 +50,8 @@ Teclas:
 - `1`-`5` — ir para tela específica
 - `↑` `↓` / `j` `k` — scroll
 - `Enter` — abrir detalhe
-- `Esc` — fechar detalhe / sair
-- `q` — sair
+- `Esc` — fechar detalhe / voltar / sair
+- `q` / `Ctrl+C` — sair
 
 ## Integração
 

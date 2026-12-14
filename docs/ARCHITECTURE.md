@@ -6,11 +6,7 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│ Camada 4: Experimentos & ML (hubble-ml, ventoy)        │
-└───────────────┬─────────────────────────────────────────┘
-                │
-┌───────────────▼─────────────────────────────────────────┐
-│ Camada 3: Extensões & Interfaces (mobile, web4, dotnet) │
+│ Camada 3: Extensões & Interfaces (mobile, ffi, cli-tui) │
 └───────────────┬─────────────────────────────────────────┘
                 │
 ┌───────────────▼─────────────────────────────────────────┐
@@ -22,7 +18,7 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 └───────────────┬─────────────────────────────────────────┘
                 │
 ┌───────────────▼─────────────────────────────────────────┐
-│ Camada 0: Criptografia Pura & Primitivas                │
+│ Camada 0: Fundamentos (l10n, observability, mmr)        │
 └─────────────────────────────────────────────────────────┘
 ```
 
@@ -30,20 +26,18 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 
 ## 2. Detalhamento das Camadas
 
-### Camada 0 — Fundamentos Criptográficos
-- **`arkhe-crypto-sharing`**: Esquema de compartilhamento de segredos de Shamir sobre o corpo finito GF(256).
-- **`arkhe-logos-blend`**: Engine de estado determinístico e roteamento de blends de provas de conhecimento zero utilizando a curva **BLS12-381** e o sistema de provador **Groth16**.
-- **`arkhe-ipv7`**: Formato de pacotes de rede de próxima geração com integridade criptográfica empacotada por padrão (`IPv7Packet`).
+### Camada 0 — Fundamentos
+- **`arkhe-l10n`**: Localização e catálogos de mensagens (`pt-BR`).
+- **`arkhe-observability`**: Telemetria estruturada e instrumentação do workspace.
+- **`arkhe-mmr`**: Implementação de Merkle Mountain Range (AKG-MMR-v2) com BLAKE3.
 
 ### Camada 1 — Sistema Operacional
 - **`arkhe-os-core`**: Ponto de entrada do serviço e orquestração do Kernel Arkhe.
-- **`arkhe-os-config`**: Validação determinística de configurações de sistema e orquestração.
 - **`arkhe-os-modules`**: Gerenciador de módulos isolados do SO.
 - **`arkhe-os-boot`**: Sequência de boot seguro com verificação de assinaturas de estágios.
-- **`arkhe-os-verify`**: Mecanismo de verificação de invariants e portas de integridade de 4 estágios.
+- **`arkhe-os-verify`**: Mecanismo de verificação de invariantes e portas de integridade de 4 estágios.
 - **`arkhe-os-wormgraph`**: Grafo de proveniência de dados imutável para auditoria de operações.
-- **`arkhe-consensus-tpm`**: Atestação de PCRs via hardware TPM 2.0.
-- **`arkhe-iso` / `arkhe-image-builder`**: Geradores de imagens ISO bootáveis e artefatos de sistema.
+- **`arkhe-iso` / `arkhe-image-builder`**: Geradores de imagens ISO e artefatos de sistema.
 
 ### Camada 2 — Servidor MCP de IA (Fail-Closed)
 - **`arkhe-ai-context`**: Limites e enquadramento de janelas de contexto para LLMs.
@@ -53,15 +47,12 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 
 ### Camada 3 — Extensões e Interfaces Cross-Platform
 - **`arkhe-mobile`**: Binding C-ABI/FFI para execução em Android (JNI/Termux) e iOS (Swift).
-- **`arkhe-ffi`**: C-ABI e bridge FFI unificado (Diplomat/C-ABI) para geração automática de bindings multi-linguagem (C, C++, Python, C#/.NET, Go).
+- **`arkhe-ffi`**: C-ABI e bridge FFI unificado para geração de bindings multi-linguagem.
 - **`arkhe-code-review`**: Analisador estático de código acoplado à IA.
-- **`arkhe-web4`**: Nó de rede descentralizado para comunicação peer-to-peer.
-- **`arkhe-dotnet`**: Interop para ambientes executáveis .NET CLR.
-- **`arkhe-domains` / `arkhe-governance` / `arkhe-pea`**: Módulos de domínio, governança zero-trust e políticas corporativas.
+- **`arkhe-agents` / `arkhe-eval` / `arkhe-test` / `arkhe-cli-tui`**: Suíte de agentes, avaliação, testes e interface CLI/TUI.
 
-### Camada 4 — Experimentos
-- **`arkhe-ventoy`**: Utilitário para integração com mídias de boot Ventoy.
-- **`arkhe-hubble-ml`**: Protótipos de machine learning de borda.
+### Replay & Exec
+- **`arkhe-replay` / `arkhe-e2e` / `arkhe-exec` / `arkhe-os-attest`**: Execução determinística, replay, verificação ponta a ponta e atestação.
 
 ---
 

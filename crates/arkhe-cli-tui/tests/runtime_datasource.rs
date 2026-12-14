@@ -251,9 +251,54 @@ fn disconnected_runtime_fails_closed_and_blocks_inference_in_both_locales() {
 
 #[test]
 fn live_inference_routes_to_v1_work_and_validates_record_hash() {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct StrictWorkIntent {
+        requested_by: String,
+        intent_type: String,
+        target: [u8; 32],
+        parameters_digest: [u8; 32],
+        #[serde(default)]
+        context: Vec<Value>,
+        context_refs: Vec<[u8; 32]>,
+        request_identity: [u8; 32],
+        claimed_created_at: i64,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct StrictTelemetryInput {
+        cpu_usage: f64,
+        network_latency: f64,
+        active_connections: f64,
+        memory_usage: f64,
+        external_goal: Option<String>,
+        scenario_id: Option<String>,
+        scenario_metadata: Option<Value>,
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct StrictProposedWork {
+        intent: StrictWorkIntent,
+        #[serde(default)]
+        worker_record: Option<Value>,
+        #[serde(default)]
+        telemetry: Option<StrictTelemetryInput>,
+        #[serde(default)]
+        telemetry_attestation: Option<Value>,
+        #[serde(default)]
+        review_decision: Option<Value>,
+        #[serde(default)]
+        human_review: Option<Value>,
+    }
+
     let expected_hash = *blake3::hash(b"live-runtime-receipt").as_bytes();
+    let expected_exec = *blake3::hash(b"live-runtime-exec-receipt").as_bytes();
     let expected_hex = hex::encode(expected_hash);
+    let expected_exec_hex = hex::encode(expected_exec);
     let hex_clone = expected_hex.clone();
+    let exec_clone = expected_exec_hex.clone();
 
     let router = Router::new()
         .route("/health", get(|| async { "OK" }))
@@ -267,13 +312,32 @@ fn live_inference_routes_to_v1_work_and_validates_record_hash() {
         )
         .route(
             "/v1/work",
-            post(move |Json(body): Json<Value>| {
+            post(move |Json(body): Json<StrictProposedWork>| {
                 let record_hash = hex_clone.clone();
+                let exec_hash = exec_clone.clone();
                 async move {
-                    let prompt = body
-                        .get("prompt")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
+                    let _ = (
+                        body.worker_record,
+                        body.telemetry_attestation,
+                        body.review_decision,
+                        body.human_review,
+                        body.intent.context,
+                        body.intent.context_refs,
+                        body.intent.target,
+                        body.intent.parameters_digest,
+                        body.intent.request_identity,
+                        body.intent.claimed_created_at,
+                    );
+                    assert_eq!(body.intent.requested_by, "arkhe:operator-node");
+                    assert_eq!(body.intent.intent_type, "DraftDocument");
+                    let telemetry = body.telemetry.expect("telemetry must be supplied");
+                    assert!(telemetry.cpu_usage >= 0.0);
+                    assert!(telemetry.network_latency >= 0.0);
+                    assert!(telemetry.active_connections >= 0.0);
+                    assert!(telemetry.memory_usage >= 0.0);
+                    assert_eq!(telemetry.scenario_id.as_deref(), Some("text_generation"));
+                    assert!(telemetry.scenario_metadata.is_some());
+                    let prompt = telemetry.external_goal.unwrap_or_default();
                     if prompt == "trigger_error" {
                         return (StatusCode::FORBIDDEN, Json(json!({"error": "denied"})));
                     }
@@ -281,6 +345,8 @@ fn live_inference_routes_to_v1_work_and_validates_record_hash() {
                         StatusCode::OK,
                         Json(json!({
                             "record_hash": record_hash,
+                            "formal_verdict": "OK",
+                            "execution_receipt_digest": exec_hash,
                             "output": format!("verified:{prompt}"),
                             "model_id": "arkhe-runtime-v1",
                             "cost": 0.0025,
@@ -294,7 +360,9 @@ fn live_inference_routes_to_v1_work_and_validates_record_hash() {
 
     let (addr, _server) = spawn_test_server(router);
     let base = format!("http://{addr}");
-    let config = RuntimeConfig::new(base.clone()).with_runtime_url(Some(base));
+    let config = RuntimeConfig::new(base.clone())
+        .with_runtime_url(Some(base))
+        .with_trust_anchor(Some("arkhe:operator-node".into()));
     let source = RuntimeDataSource::from_config_without_polling(config);
     source.poll_once();
 
@@ -303,6 +371,8 @@ fn live_inference_routes_to_v1_work_and_validates_record_hash() {
         .expect("live /v1/work should succeed");
     assert!(!result.is_demo);
     assert_eq!(result.record_hash, expected_hash);
+    assert_eq!(result.formal_verdict.as_deref(), Some("OK"));
+    assert_eq!(result.execution_receipt_digest, Some(expected_exec));
     assert_eq!(result.output, "verified:check posture");
     assert_eq!(result.model_id, "arkhe-runtime-v1");
 

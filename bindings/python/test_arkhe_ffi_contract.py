@@ -16,7 +16,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(BINDINGS_PYTHON_DIR))
 if BINDINGS_PYTHON_DIR not in sys.path:
     sys.path.insert(0, BINDINGS_PYTHON_DIR)
 
-from arkhe_ffi import ArkheFFI
+from arkhe_ffi import ArkheFFI  # noqa: E402
 
 
 def _cdylib_filename() -> str:

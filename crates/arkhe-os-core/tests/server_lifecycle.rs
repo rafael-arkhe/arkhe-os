@@ -24,12 +24,26 @@ fn arkhe_os_serves_health_and_exits_cleanly_on_sigterm() {
             break;
         }
         if let Some(idx) = line.find("127.0.0.1:") {
-            bound_addr = Some(line[idx..].trim().to_string());
+            let candidate: String = line[idx..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ':')
+                .collect();
+            bound_addr = Some(candidate);
             break;
         }
     }
 
     let addr = bound_addr.expect("arkhe-os não imprimiu endereço vinculado");
+
+    let probe_status = Command::new(env!("CARGO_BIN_EXE_arkhe-os"))
+        .arg("--probe-readyz")
+        .env("ARKHE_OS_ADDR", &addr)
+        .status()
+        .expect("falha ao executar --probe-readyz");
+    assert!(
+        probe_status.success(),
+        "arkhe-os --probe-readyz falhou contra instância saudável: {probe_status:?}"
+    );
 
     let mut stream = TcpStream::connect(&addr).expect("falha ao conectar ao arkhe-os");
     stream

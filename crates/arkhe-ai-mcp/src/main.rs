@@ -1,7 +1,10 @@
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use arkhe_ai_mcp::rpc::handle_rpc;
-use arkhe_os_core::telemetry::{http_trace_middleware, init_json_logging};
+use arkhe_health::{HealthRegistry, SyncHealthCheck};
+use arkhe_os_core::status::component_status;
+use arkhe_os_core::telemetry::http_trace_middleware;
 use axum::{
     extract::Json,
     middleware,
@@ -9,7 +12,6 @@ use axum::{
     Router,
 };
 use serde_json::{json, Value};
-use std::sync::Arc;
 
 fn default_health_registry() -> Arc<HealthRegistry> {
     Arc::new(
@@ -29,18 +31,26 @@ fn default_health_registry() -> Arc<HealthRegistry> {
 }
 
 fn build_app(registry: Arc<HealthRegistry>) -> Router {
-    Router::new()
+    let router = Router::new()
         .route("/health", get(|| async { "OK" }))
         .route("/mcp", post(mcp))
         .merge(arkhe_health::axum::router(registry))
+        .layer(middleware::from_fn(http_trace_middleware));
+    arkhe_observability::instrument_router(router, "arkhe-ai-mcp")
 }
-
-const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8081";
-#[cfg(unix)]
-const SD_LISTEN_FDS_START: std::os::unix::io::RawFd = 3;
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    if std::env::args().skip(1).any(|arg| arg == "--probe-readyz") {
+        return match probe_readyz(&resolve_bind_addr()).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("arkhe-mcp: erro: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
@@ -55,6 +65,47 @@ fn resolve_bind_addr() -> String {
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_string())
+}
+
+fn resolve_probe_addr(bind_addr: &str) -> String {
+    if let Some(port) = bind_addr.strip_prefix("0.0.0.0:") {
+        format!("127.0.0.1:{port}")
+    } else if let Some(port) = bind_addr.strip_prefix("[::]:") {
+        format!("[::1]:{port}")
+    } else if let Some(port) = bind_addr.strip_prefix(":::") {
+        format!("[::1]:{port}")
+    } else {
+        bind_addr.to_string()
+    }
+}
+
+async fn probe_readyz(addr: &str) -> Result<(), String> {
+    let target = resolve_probe_addr(addr);
+    tokio::time::timeout(PROBE_TIMEOUT, async move {
+        let mut stream = tokio::net::TcpStream::connect(&target)
+            .await
+            .map_err(|e| format!("falha ao conectar em {target}/readyz: {e}"))?;
+        let req = "GET /readyz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+        stream
+            .write_all(req.as_bytes())
+            .await
+            .map_err(|e| format!("falha ao enviar sonda /readyz: {e}"))?;
+        let mut resp = String::new();
+        stream
+            .read_to_string(&mut resp)
+            .await
+            .map_err(|e| format!("falha ao ler resposta /readyz: {e}"))?;
+        let status_line = resp.lines().next().unwrap_or_default();
+        if status_line.split_whitespace().nth(1) == Some("200") {
+            Ok(())
+        } else {
+            Err(format!(
+                "sonda /readyz retornou status inválido: {status_line}"
+            ))
+        }
+    })
+    .await
+    .map_err(|_| format!("tempo limite excedido na sonda /readyz em {addr}"))?
 }
 
 fn should_adopt_systemd_socket(
@@ -111,24 +162,30 @@ async fn bind_or_adopt_listener() -> Result<(tokio::net::TcpListener, bool), Str
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let app = Router::new()
-        .route("/health", get(|| async { "OK" }))
-        .route("/mcp", post(mcp));
+    let telemetry_guard = arkhe_telemetry::init("arkhe-mcp", "info")
+        .await
+        .map_err(|e| format!("falha ao inicializar telemetria: {e}"))?;
+
+    let app = build_app(default_health_registry());
 
     let (listener, adopted) = bind_or_adopt_listener().await?;
     let local_addr = listener.local_addr()?;
     if adopted {
-        println!("arkhe-mcp em execução via socket systemd em {local_addr}");
+        tracing::info!(addr = %local_addr, adopted = true, "arkhe-mcp em execução via socket systemd em {local_addr}");
     } else {
-        println!("arkhe-mcp em execução em {local_addr}");
+        tracing::info!(addr = %local_addr, adopted = false, "arkhe-mcp em execução em {local_addr}");
     }
 
-    axum::serve(listener, app)
+    let serve_result = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
-        .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"))?;
+        .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"));
 
-    println!("arkhe-mcp encerrado com sucesso");
+    if serve_result.is_ok() {
+        tracing::info!("arkhe-mcp encerrado com sucesso");
+    }
+    telemetry_guard.shutdown().await;
+    serve_result?;
     Ok(())
 }
 
@@ -161,25 +218,32 @@ async fn shutdown_signal() {
     }
 }
 
-async fn mcp(Json(body): Json<Value>) -> Json<Value> {
-    let raw = body.to_string();
-    match serde_json::from_str(&handle_rpc(&raw)) {
-        Ok(value) => Json(value),
-        Err(_) => Json(json!({
-            "jsonrpc": "2.0",
-            "id": null,
-            "error": {"code": -32603, "message": "internal error"}
-        })),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use http_body_util::BodyExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tower::ServiceExt;
+
+    async fn http_get(addr: std::net::SocketAddr, path: &str) -> String {
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let req = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut resp = String::new();
+        stream.read_to_string(&mut resp).await.unwrap();
+        resp
+    }
 
     #[test]
     fn default_bind_addr_is_port_8081() {
         assert_eq!(DEFAULT_BIND_ADDR, "0.0.0.0:8081");
+        assert_eq!(resolve_probe_addr("0.0.0.0:8081"), "127.0.0.1:8081");
+        assert_eq!(resolve_probe_addr("[::]:8081"), "[::1]:8081");
+        assert_eq!(resolve_probe_addr("127.0.0.1:18081"), "127.0.0.1:18081");
     }
 
     #[test]
@@ -203,5 +267,120 @@ mod tests {
 
         let adopted = adopt_systemd_listener(raw_fd).unwrap();
         assert_eq!(adopted.local_addr().unwrap(), expected_addr);
+    }
+
+    #[tokio::test]
+    async fn metrics_endpoint_exposes_http_counters_and_histograms() {
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode},
+        };
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+
+        let app = build_app(default_health_registry());
+        let health = app
+            .clone()
+            .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(health.status(), StatusCode::OK);
+
+        let metrics_resp = app
+            .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(metrics_resp.status(), StatusCode::OK);
+        let body = String::from_utf8(
+            metrics_resp
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("http_requests_total"));
+        assert!(body.contains("http_request_duration_seconds_bucket"));
+        assert!(body.contains("service=\"arkhe-ai-mcp\""));
+    }
+
+    #[tokio::test]
+    async fn healthz_readyz_and_legacy_health_behave_as_expected() {
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode},
+        };
+        use http_body_util::BodyExt;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use tower::ServiceExt;
+
+        let dep_ok = Arc::new(AtomicBool::new(true));
+        let flag = Arc::clone(&dep_ok);
+        let registry = Arc::new(HealthRegistry::new("arkhe-ai-mcp").with_check(
+            SyncHealthCheck::new("json_rpc", move || flag.load(Ordering::SeqCst)),
+        ));
+        let app = build_app(registry);
+
+        let legacy = app
+            .clone()
+            .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(legacy.status(), StatusCode::OK);
+        let legacy_body = legacy.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&legacy_body[..], b"OK");
+
+        let live = app
+            .clone()
+            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(live.status(), StatusCode::OK);
+
+        let ready = app
+            .clone()
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(ready.status(), StatusCode::OK);
+        let ready_body = String::from_utf8(
+            ready
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(ready_body.contains("\"ready\":true"));
+
+        dep_ok.store(false, Ordering::SeqCst);
+        let degraded = app
+            .clone()
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(degraded.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let degraded_body = String::from_utf8(
+            degraded
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(degraded_body.contains("\"ready\":false"));
+        assert!(degraded_body.contains("\"json_rpc\":\"unavailable\""));
+
+        let still_live = app
+            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(still_live.status(), StatusCode::OK);
     }
 }

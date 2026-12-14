@@ -13,8 +13,9 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
+
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 TOML_ERR_LINE_RE = re.compile(r"\(at line (\d+)")
@@ -56,7 +57,7 @@ def validate_cargo_tomls(root: Path) -> int:
         if not full.is_file():
             continue
         try:
-            tomllib.loads(full.read_text(encoding="utf-8"))
+            data = tomllib.loads(full.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError as exc:
             match = TOML_ERR_LINE_RE.search(str(exc))
             line_no = int(match.group(1)) if match else 1
@@ -65,6 +66,47 @@ def validate_cargo_tomls(root: Path) -> int:
                 file=sys.stderr,
             )
             errors += 1
+            continue
+
+        workspace = data.get("workspace")
+        if isinstance(workspace, dict):
+            members = workspace.get("members")
+            if isinstance(members, list):
+                for member in members:
+                    if not isinstance(member, str):
+                        print(
+                            f"::error file={rel}::[toml-preflight] invalid non-string workspace member: {member!r}",
+                            file=sys.stderr,
+                        )
+                        errors += 1
+                        continue
+                    if any(ch in member for ch in "*?["):
+                        matches = [
+                            p
+                            for p in full.parent.glob(member)
+                            if p.is_dir() and (p / "Cargo.toml").is_file()
+                        ]
+                        if not matches:
+                            print(
+                                f"::error file={rel}::[toml-preflight] workspace member glob '{member}' matches no directory containing Cargo.toml.",
+                                file=sys.stderr,
+                            )
+                            errors += 1
+                        continue
+                    member_dir = full.parent / member
+                    member_manifest = member_dir / "Cargo.toml"
+                    if not member_dir.is_dir():
+                        print(
+                            f"::error file={rel}::[toml-preflight] workspace member '{member}' directory does not exist.",
+                            file=sys.stderr,
+                        )
+                        errors += 1
+                    elif not member_manifest.is_file():
+                        print(
+                            f"::error file={rel}::[toml-preflight] workspace member '{member}' is missing Cargo.toml.",
+                            file=sys.stderr,
+                        )
+                        errors += 1
     if errors:
         print(
             f"FAIL: toml-preflight found {errors} invalid Cargo.toml manifest(s).",
@@ -94,9 +136,7 @@ def main() -> int:
         )
         return 1
 
-    print(
-        f"ok: guardrail-preflight passed (toml-preflight + {len(PREFLIGHT_STEPS)} check(s))."
-    )
+    print(f"ok: guardrail-preflight passed (toml-preflight + {len(PREFLIGHT_STEPS)} check(s)).")
     return 0
 
 

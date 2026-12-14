@@ -408,6 +408,7 @@ dependencies = [
  "arkhe-l10n",
  "axum",
  "blake3",
+ "clap",
  "crossterm",
  "hex",
  "ratatui",
@@ -570,12 +571,11 @@ dependencies = [
 [[package]]
 name = "arkhe-mmr"
 version = "0.2.0"
+source = "git+https://github.com/rafael-arkhe/arkhe?rev=b15c6cd1ab427234b3c9e12ae2cc2945a56f61c5#b15c6cd1ab427234b3c9e12ae2cc2945a56f61c5"
 dependencies = [
  "blake3",
  "hex",
  "serde",
- "serde_json",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -683,6 +683,7 @@ dependencies = [
  "clap",
  "ed25519-dalek 3.0.0",
  "fips204",
+ "hex",
  "serde",
  "serde_json",
  "tokio",
@@ -1650,7 +1651,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 3.0.10",
+ "syn 1.0.109",
 ]
 
 [[package]]

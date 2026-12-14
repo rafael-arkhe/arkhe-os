@@ -41,14 +41,9 @@ async fn run(data_dir: PathBuf) -> Result<(), String> {
         ..WalConfig::default()
     };
 
-    let mut wal = WriteAheadLog::open(wal_config)
-        .map_err(|e| format!("falha ao abrir WAL SQLite em '{}': {e}", data_dir.display()))?;
-    let mut index = wal.index();
-
-    // Carrega todas as entradas do SQLite em uma única passagem com verificação CRC32C.
-    let recovered = wal.recover().map_err(|e| {
+    let (_wal, recovered) = WriteAheadLog::open_and_recover(wal_config).map_err(|e| {
         format!(
-            "falha ao recuperar entradas WAL em '{}': {e}",
+            "falha ao abrir e recuperar entradas WAL em '{}': {e}",
             data_dir.display()
         )
     })?;

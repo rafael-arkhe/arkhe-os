@@ -49,17 +49,17 @@ Para crates Rust do workspace, a ordem de publicação deve respeitar a árvore 
 
 ```bash
 # 1. Dry run para verificar integridade antes de publicar
-cargo publish --dry-run -p arkhe-crypto-sharing
+cargo publish --dry-run -p arkhe-ai-context
 
 # 2. Publicar crates em ordem de dependência
-cargo publish -p arkhe-crypto-sharing
-cargo publish -p arkhe-logos-blend
-cargo publish -p arkhe-ipv7
 cargo publish -p arkhe-ai-context
 cargo publish -p arkhe-ai-routing
 cargo publish -p arkhe-ai-verify
-cargo publish -p arkhe-ai-mcp
-cargo publish -p arkhe-os-core
+cargo publish -p arkhe-code-review
+cargo publish -p arkhe-os-wormgraph
+cargo publish -p arkhe-replay
+cargo publish -p arkhe-exec
+cargo publish -p arkhe-cli-tui
 ```
 
 ---

@@ -5,19 +5,37 @@ probe_interval_ms = 5000
 shutdown_grace_ms = 1000
 
 [[probes]]
-name = "arkhe-os-http"
+name = "arkhe-os-liveness"
 type = "http"
-scope = "both"
-url = "http://arkhe-os:8080/health"
+scope = "liveness"
+url = "http://arkhe-os:8080/healthz"
 expected_status_min = 200
 expected_status_max = 299
 timeout_ms = 1500
 
 [[probes]]
-name = "arkhe-mcp-http"
+name = "arkhe-os-readiness"
 type = "http"
 scope = "readiness"
-url = "http://arkhe-mcp:8081/health"
+url = "http://arkhe-os:8080/readyz"
+expected_status_min = 200
+expected_status_max = 299
+timeout_ms = 1500
+
+[[probes]]
+name = "arkhe-mcp-liveness"
+type = "http"
+scope = "liveness"
+url = "http://arkhe-mcp:8081/healthz"
+expected_status_min = 200
+expected_status_max = 299
+timeout_ms = 1500
+
+[[probes]]
+name = "arkhe-mcp-readiness"
+type = "http"
+scope = "readiness"
+url = "http://arkhe-mcp:8081/readyz"
 expected_status_min = 200
 expected_status_max = 299
 timeout_ms = 1500

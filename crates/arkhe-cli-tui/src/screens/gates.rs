@@ -1,6 +1,5 @@
 use ratatui::layout::Rect;
-use ratatui::text::Line;
-use ratatui::widgets::{Block, Borders, Row, Table};
+use ratatui::widgets::{Block, Borders, Paragraph, Row, Table};
 use ratatui::Frame;
 
 use crate::components::{badge_content, HashChip};
@@ -8,6 +7,31 @@ use crate::data::Gate;
 use crate::theme::Palette;
 
 pub fn render(frame: &mut Frame<'_>, area: Rect, gates: &[Gate]) {
+    render_with_locale(frame, area, gates, arkhe_l10n::Locale::active());
+}
+
+pub fn render_with_locale(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    gates: &[Gate],
+    locale: arkhe_l10n::Locale,
+) {
+    let block = Block::default()
+        .title(arkhe_l10n::t_for(locale, "tui.gates.title"))
+        .borders(Borders::ALL)
+        .border_style(Palette::border_hi())
+        .style(Palette::base());
+
+    if gates.is_empty() {
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        frame.render_widget(
+            Paragraph::new(arkhe_l10n::t_for(locale, "tui.gates.empty")).style(Palette::muted()),
+            inner,
+        );
+        return;
+    }
+
     let rows: Vec<Row<'_>> = gates
         .iter()
         .map(|g| {
@@ -43,21 +67,14 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, gates: &[Gate]) {
     )
     .header(
         Row::new(vec![
-            arkhe_l10n::t("tui.gates.col.id"),
-            arkhe_l10n::t("tui.gates.col.gate"),
-            arkhe_l10n::t("tui.gates.col.detail"),
-            arkhe_l10n::t("tui.gates.col.record_hash"),
+            arkhe_l10n::t_for(locale, "tui.gates.col.id"),
+            arkhe_l10n::t_for(locale, "tui.gates.col.gate"),
+            arkhe_l10n::t_for(locale, "tui.gates.col.detail"),
+            arkhe_l10n::t_for(locale, "tui.gates.col.record_hash"),
         ])
         .style(Palette::dim()),
     )
-    .block(
-        Block::default()
-            .title(arkhe_l10n::t("tui.gates.title"))
-            .borders(Borders::ALL)
-            .border_style(Palette::border_hi())
-            .style(Palette::base()),
-    );
+    .block(block);
 
     frame.render_widget(table, area);
-    let _ = Line::from("").style(Palette::base());
 }

@@ -183,19 +183,91 @@ pub struct CostEstimate {
     pub unit: &'static str,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DataSourceMode {
+    Live,
+    Disconnected,
+    Demo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionInfo {
+    pub mode: DataSourceMode,
+    pub endpoint: Option<String>,
+    pub runtime_url: Option<String>,
+    pub error: Option<String>,
+}
+
+impl ConnectionInfo {
+    pub fn demo() -> Self {
+        Self {
+            mode: DataSourceMode::Demo,
+            endpoint: None,
+            runtime_url: None,
+            error: None,
+        }
+    }
+
+    pub fn live(endpoint: impl Into<String>, runtime_url: Option<String>) -> Self {
+        Self {
+            mode: DataSourceMode::Live,
+            endpoint: Some(endpoint.into()),
+            runtime_url,
+            error: None,
+        }
+    }
+
+    pub fn disconnected(
+        endpoint: impl Into<String>,
+        runtime_url: Option<String>,
+        error: impl Into<String>,
+    ) -> Self {
+        Self {
+            mode: DataSourceMode::Disconnected,
+            endpoint: Some(endpoint.into()),
+            runtime_url,
+            error: Some(error.into()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InferenceResult {
     pub output: String,
     pub model_id: String,
     pub record_hash: [u8; 32],
+    #[serde(default)]
+    pub formal_verdict: Option<String>,
+    #[serde(default)]
+    pub execution_receipt_digest: Option<[u8; 32]>,
     pub cost: f64,
     pub input_tokens: usize,
     pub output_tokens: usize,
+    #[serde(default)]
+    pub is_demo: bool,
 }
 
 pub trait DataSource: Send + Sync {
+    fn connection_info(&self) -> ConnectionInfo {
+        ConnectionInfo {
+            mode: DataSourceMode::Live,
+            endpoint: None,
+            runtime_url: None,
+            error: None,
+        }
+    }
     fn is_demo(&self) -> bool {
-        false
+        self.connection_info().mode == DataSourceMode::Demo
+    }
+    fn connection_info(&self) -> ConnectionInfo {
+        ConnectionInfo::demo()
+    }
+    fn connection_info(&self) -> ConnectionInfo {
+        if self.is_demo() {
+            ConnectionInfo::demo()
+        } else {
+            ConnectionInfo::live("local", None)
+        }
     }
     fn global_state(&self) -> GlobalState;
     fn gates(&self) -> Vec<Gate>;
@@ -359,8 +431,8 @@ impl MockDataSource {
 }
 
 impl DataSource for MockDataSource {
-    fn is_demo(&self) -> bool {
-        true
+    fn connection_info(&self) -> ConnectionInfo {
+        ConnectionInfo::demo()
     }
 
     fn global_state(&self) -> GlobalState {
@@ -393,7 +465,7 @@ impl DataSource for MockDataSource {
 
     fn execute(&self, prompt: &str, _capability: &str) -> Result<InferenceResult, String> {
         if prompt.trim().is_empty() {
-            return Err("prompt vazio".into());
+            return Err(arkhe_l10n::t("tui.infer.error.empty_prompt").to_string());
         }
         let output = format!("[DEMO] echo: {prompt}");
         let hash = *blake3::hash(prompt.as_bytes()).as_bytes();
@@ -401,9 +473,12 @@ impl DataSource for MockDataSource {
             output,
             model_id: "arkhe-demo".into(),
             record_hash: hash,
+            formal_verdict: None,
+            execution_receipt_digest: None,
             cost: 0.001,
             input_tokens: (prompt.chars().count() / 4).max(1),
             output_tokens: 16,
+            is_demo: true,
         })
     }
 }

@@ -15,10 +15,6 @@ O Arkhe OS opera sob o princípio de **Zero-Trust Direto e Contínuo**. Nenhuma 
 ### Criptografia Pós-Quântica (PQC)
 - **Assinaturas Digitais (ML-DSA / FIPS 204)**: O Arkhe integra assinaturas baseadas em reticulados (Module-Lattice-Based Digital Signature Standard) para garantir imunidade contra ataques por computadores quânticos.
 
-### Provas de Conhecimento Zero (ZK-SNARKs)
-- **Sistema Prover Groth16**: Construído sobre a curva elíptica pairing-friendly **BLS12-381**.
-- Utilizado para provar a validade da transição de estado no módulo `arkhe-logos-blend` sem expor dados confidenciais do usuário.
-
 ### Função de Hashing de Alta Velocidade
 - **BLAKE3**: Utilizado para computação de árvores de Merkle, verificação de integridade de arquivos e hashes de blocos do SO.
 - Taxa de transferência significativamente superior ao SHA-256/SHA-3 com resistência garantida a ataques de extensão de tamanho.
@@ -29,11 +25,11 @@ O Arkhe OS opera sob o princípio de **Zero-Trust Direto e Contínuo**. Nenhuma 
 
 ---
 
-## 3. Atestação de Hardware (TPM 2.0)
+## 3. Atestação de Hardware e Boot Seguro
 
-O crate `arkhe-consensus-tpm` interfaceia diretamente com os chips TPM 2.0 (Trusted Platform Module) do hardware host.
+A verificação de integridade do boot e atestação de plataforma exige provas medidas antes da execução (comportamento *fail-closed* na ausência de cadeia UEFI ou hardware medido):
 
-- **Verificação de Registradores PCR**: Os registradores PCR (Platform Configuration Registers) são lidos e validados na inicialização.
+- **Verificação de Registradores PCR**: Os registradores PCR (Platform Configuration Registers) devem ser validados quando disponíveis na inicialização.
 - **Medição do Boot**: Garante que o firmware, o bootloader (Limine) e o kernel do Arkhe OS não foram adulterados offline.
 
 ---

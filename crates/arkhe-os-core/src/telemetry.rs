@@ -3,6 +3,11 @@
 //! Guardrails de privacidade: query strings, corpos de requisição, JWTs e tokens
 //! secretos nunca são registrados nos campos de log.
 
+pub use arkhe_telemetry::{
+    capture_context, current_traceparent, init, instrument, instrument_layers, metrics_handle,
+    render_metrics, restore_parent, shutdown_signal, JsonLogLayer, TelemetryGuard,
+};
+
 use axum::{
     extract::{MatchedPath, Request},
     http::HeaderMap,
@@ -10,21 +15,25 @@ use axum::{
     response::Response,
 };
 use tracing::Instrument;
-use tracing_subscriber::EnvFilter;
 
-/// Inicializa o subscriber `tracing` em formato JSON delimitado por nova linha em stdout.
+pub use arkhe_telemetry::{instrument, instrument_layers, shutdown_signal, TelemetryGuard};
+
+/// Inicializa telemetria estruturada (logs NDJSON + OpenTelemetry OTLP opcional) via `arkhe-telemetry`.
+pub async fn init(service_name: &str, default_filter: &str) -> Result<TelemetryGuard, String> {
+    arkhe_telemetry::init(service_name, default_filter).await
+}
+
+/// Inicializa o subscriber `tracing` em formato JSON delimitado por nova linha em stdout
+/// por meio do crate compartilhado `arkhe-telemetry`.
 ///
 /// Funciona de forma autônoma sem proxy sidecar ou OpenTelemetry Collector.
 pub fn init_json_logging(default_filter: &str) {
-    let filter =
-        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_filter));
-    let _ = tracing_subscriber::fmt()
-        .json()
-        .flatten_event(true)
-        .with_current_span(true)
-        .with_span_list(false)
-        .with_env_filter(filter)
-        .try_init();
+    let filter = default_filter.to_owned();
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(async move {
+            let _ = arkhe_telemetry::init("arkhe-os-core", &filter).await;
+        });
+    }
 }
 
 /// Extrai `(trace_id, parent_span_id)` de um cabeçalho W3C `traceparent` válido.
@@ -110,7 +119,7 @@ mod tests {
     use axum::{middleware, routing::get, Router};
     use std::io::Write;
     use std::sync::{Arc, Mutex};
-    use tracing_subscriber::fmt::MakeWriter;
+    use tracing_subscriber::{fmt::MakeWriter, EnvFilter};
 
     #[derive(Clone, Default)]
     struct SharedBuf(Arc<Mutex<Vec<u8>>>);

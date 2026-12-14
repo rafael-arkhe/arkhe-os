@@ -26,7 +26,7 @@ impl DsseEnvelope {
 
     pub fn decoded_payload(&self) -> Result<Vec<u8>, String> {
         let mut s = self.payload.replace('-', "+").replace('_', "/");
-        while s.len() % 4 != 0 {
+        while !s.len().is_multiple_of(4) {
             s.push('=');
         }
         let mut out = Vec::new();

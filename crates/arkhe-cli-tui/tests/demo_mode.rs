@@ -51,6 +51,7 @@ fn cli_unknown_arg_exits_nonzero() {
     for args in [&["--invalid"][..], &["--demo", "--extra"][..]] {
         let out = Command::new(bin)
             .args(args)
+            .env_remove("ARKHE_OS_URL")
             .env("ARKHE_LANG", "pt-BR")
             .output()
             .expect("run arkhe-tui with unknown args");

@@ -364,6 +364,7 @@ dependencies = [
  "arkhe-l10n",
  "arkhe-observability",
  "arkhe-os-core",
+ "arkhe-runtime-client",
  "arkhe-telemetry",
  "axum",
  "http-body-util",
@@ -434,6 +435,18 @@ name = "arkhe-consensus-tpm"
 version = "0.1.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "arkhe-core"
+version = "0.1.0"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2#7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2"
+dependencies = [
+ "async-trait",
+ "blake3",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -714,7 +727,7 @@ dependencies = [
 name = "arkhe-os-wormgraph"
 version = "0.1.0"
 dependencies = [
- "arkhe-core",
+ "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=df9ca646c9c6cdf0c76fc503962cade19ad17711)",
  "arkhe-os-core",
  "arkhe-wormgraph",
  "blake3",
@@ -751,6 +764,19 @@ dependencies = [
  "blake3",
  "hex",
  "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "arkhe-runtime-client"
+version = "0.1.0"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2#7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2"
+dependencies = [
+ "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2)",
+ "hex",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
@@ -822,7 +848,7 @@ name = "arkhe-verify-core"
 version = "0.1.0"
 source = "git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=df9ca646c9c6cdf0c76fc503962cade19ad17711#df9ca646c9c6cdf0c76fc503962cade19ad17711"
 dependencies = [
- "arkhe-core",
+ "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=df9ca646c9c6cdf0c76fc503962cade19ad17711)",
  "blake3",
  "const-oid 0.9.6",
  "der 0.7.10",
@@ -863,7 +889,7 @@ name = "arkhe-wormgraph"
 version = "0.1.0"
 source = "git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=df9ca646c9c6cdf0c76fc503962cade19ad17711#df9ca646c9c6cdf0c76fc503962cade19ad17711"
 dependencies = [
- "arkhe-core",
+ "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=df9ca646c9c6cdf0c76fc503962cade19ad17711)",
  "arkhe-sql",
  "arkhe-verify-core",
  "async-trait",
@@ -2585,6 +2611,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower-service",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -3131,6 +3158,15 @@ dependencies = [
 [[package]]
 name = "matchers"
 version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
+dependencies = [
+ "regex-automata",
+]
+
+[[package]]
+name = "matchit"
+version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
 dependencies = [
@@ -4013,7 +4049,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4351,6 +4387,8 @@ dependencies = [
  "native-tls",
  "percent-encoding",
  "pin-project-lite",
+ "quinn",
+ "rustls",
  "rustls-pki-types",
  "serde",
  "serde_json",
@@ -4358,6 +4396,7 @@ dependencies = [
  "sync_wrapper",
  "tokio",
  "tokio-native-tls",
+ "tokio-rustls",
  "tower",
  "tower-http 0.6.11",
  "tower-service",
@@ -4365,6 +4404,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "webpki-roots",
 ]
 
 [[package]]

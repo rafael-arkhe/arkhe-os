@@ -1,4 +1,4 @@
-//! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) do `arkhe-ai-mcp`.
+//! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) e roteamento MCP do `arkhe-ai-mcp`.
 
 use crate::rpc::{handle_rpc, handle_rpc_async, RuntimeHttpClient};
 use axum::{
@@ -14,7 +14,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 /// Timeout padrão aplicado às verificações locais de readiness.
@@ -35,6 +35,34 @@ impl McpProbeState {
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
             runtime_client: None,
         }
+    }
+
+    /// Constrói estado a partir das variáveis `ARKHE_RUNTIME_URL` e `ARKHE_RUNTIME_TOKEN`.
+    pub fn from_env() -> Self {
+        let mut state = Self::new(true);
+        if let Ok(url) = std::env::var("ARKHE_RUNTIME_URL") {
+            let trimmed = url.trim().to_string();
+            if !trimmed.is_empty() {
+                let token = std::env::var("ARKHE_RUNTIME_TOKEN")
+                    .ok()
+                    .or_else(|| std::env::var("ARKHE_API_TOKEN").ok())
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty());
+                if let Ok(client) = ArkheRuntimeClient::new(trimmed, token) {
+                    state.runtime_client = Some(client);
+                }
+            }
+        }
+        state
+    }
+
+    pub fn with_runtime_client(mut self, client: ArkheRuntimeClient) -> Self {
+        self.runtime_client = Some(client);
+        self
+    }
+
+    pub fn runtime_client(&self) -> Option<&ArkheRuntimeClient> {
+        self.runtime_client.as_ref()
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {

@@ -78,27 +78,19 @@ class ArkheFFI:
         return res_str
 
     def version(self) -> str:
-        if not self.lib:
-            raise ArkheFFILoadError("Biblioteca arkhe-ffi não carregada (fail-closed).")
         raw_ptr = self.lib.arkhe_ffi_version()
         return self._read_and_free_c_str(raw_ptr)
 
     def verify_module(self, data: bytes) -> int:
-        if not self.lib:
-            raise ArkheFFILoadError("Biblioteca arkhe-ffi não carregada (fail-closed).")
         arr = (ctypes.c_uint8 * len(data))(*data)
         return self.lib.arkhe_ffi_verify_module(arr, len(data))
 
     def verify_module_json(self, data: bytes) -> str:
-        if not self.lib:
-            raise ArkheFFILoadError("Biblioteca arkhe-ffi não carregada (fail-closed).")
         arr = (ctypes.c_uint8 * len(data))(*data)
         raw_ptr = self.lib.arkhe_ffi_verify_module_json(arr, len(data))
         return self._read_and_free_c_str(raw_ptr)
 
     def execute_mcp(self, prompt: str) -> str:
-        if not self.lib:
-            raise ArkheFFILoadError("Biblioteca arkhe-ffi não carregada (fail-closed).")
         prompt_bytes = prompt.encode("utf-8")
         raw_ptr = self.lib.arkhe_ffi_execute_mcp(prompt_bytes)
         return self._read_and_free_c_str(raw_ptr)

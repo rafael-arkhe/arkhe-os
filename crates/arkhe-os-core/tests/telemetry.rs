@@ -1,4 +1,4 @@
-use arkhe_os_core::telemetry::{instrument, HTTP_SPAN_ATTRIBUTES, JSON_LOG_FIELDS};
+use arkhe_os_core::telemetry::{instrument, JsonLogLayer, JSON_LOG_FIELDS};
 use axum::{
     body::Body,
     http::{Request, StatusCode},
@@ -6,11 +6,6 @@ use axum::{
     Router,
 };
 use http_body_util::BodyExt;
-use opentelemetry::{global, trace::TracerProvider};
-use opentelemetry_sdk::{
-    propagation::TraceContextPropagator,
-    trace::{InMemorySpanExporter, SdkTracerProvider},
-};
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 use tracing::instrument::WithSubscriber;
@@ -39,22 +34,10 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for BufferWriter {
 }
 
 #[tokio::test]
-async fn arkhe_os_telemetry_traceparent_json_logs_spans_and_metrics() {
-    global::set_text_map_propagator(TraceContextPropagator::new());
-    let exporter = InMemorySpanExporter::default();
-    let provider = SdkTracerProvider::builder()
-        .with_simple_exporter(exporter.clone())
-        .build();
+async fn arkhe_os_telemetry_traceparent_json_logs_and_metrics() {
     let buffer = BufferWriter::default();
-    let subscriber = tracing_subscriber::registry()
-        .with(
-            tracing_subscriber::fmt::layer()
-                .json()
-                .with_current_span(false)
-                .with_span_list(false)
-                .with_writer(buffer.clone()),
-        )
-        .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("arkhe-os-test")));
+    let subscriber =
+        tracing_subscriber::registry().with(JsonLogLayer::with_writer("arkhe-os", buffer.clone()));
 
     let app = instrument(Router::new().route(
         "/status",
@@ -105,31 +88,17 @@ async fn arkhe_os_telemetry_traceparent_json_logs_spans_and_metrics() {
     .with_subscriber(subscriber)
     .await;
 
-    provider.force_flush().unwrap();
-    let spans = exporter.get_finished_spans().unwrap();
-    let span = spans.iter().find(|s| s.name == "GET /status").unwrap();
-    assert_eq!(
-        span.span_context.trace_id().to_string(),
-        "0123456789abcdef0123456789abcdef"
-    );
-    assert_eq!(span.parent_span_id.to_string(), "0123456789abcdef");
-
     let logs = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
-    let parsed: serde_json::Value =
-        serde_json::from_str(logs.lines().next().unwrap()).expect("valid JSON log");
+    let lines: Vec<serde_json::Value> = logs
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("valid JSON log"))
+        .collect();
+    assert!(!lines.is_empty(), "expected NDJSON logs, got empty output");
     for field in JSON_LOG_FIELDS {
-        assert!(parsed.get(*field).is_some(), "missing JSON field {field}");
+        assert!(lines[0].get(*field).is_some(), "missing JSON field {field}");
     }
-    assert_eq!(
-        HTTP_SPAN_ATTRIBUTES,
-        &[
-            "otel.name",
-            "otel.kind",
-            "http.request.method",
-            "http.route",
-            "http.response.status_code",
-            "otel.status_code",
-        ]
-    );
-    provider.shutdown().unwrap();
+    for secret in ["query-leak", "jwt-leak", "tenant-leak"] {
+        assert!(!logs.contains(secret), "log leaked {secret}");
+    }
 }

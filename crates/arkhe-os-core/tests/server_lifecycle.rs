@@ -35,6 +35,16 @@ fn arkhe_os_serves_health_and_exits_cleanly_on_sigterm() {
 
     let addr = bound_addr.expect("arkhe-os não imprimiu endereço vinculado");
 
+    let probe_status = Command::new(env!("CARGO_BIN_EXE_arkhe-os"))
+        .arg("--probe-readyz")
+        .env("ARKHE_OS_ADDR", &addr)
+        .status()
+        .expect("falha ao executar --probe-readyz");
+    assert!(
+        probe_status.success(),
+        "arkhe-os --probe-readyz falhou contra instância saudável: {probe_status:?}"
+    );
+
     let mut stream = TcpStream::connect(&addr).expect("falha ao conectar ao arkhe-os");
     stream
         .write_all(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")

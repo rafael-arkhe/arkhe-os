@@ -10,6 +10,7 @@ Uses only the Python 3.10+ standard library.
 
 from __future__ import annotations
 
+import fnmatch
 import re
 import subprocess
 import sys
@@ -39,6 +40,95 @@ PREFLIGHT_STEPS: list[tuple[str, list[str]]] = [
 ]
 
 
+def _find_member_line(raw_text: str, member: str) -> int:
+    quoted_double = f'"{member}"'
+    quoted_single = f"'{member}'"
+    for lineno, line in enumerate(raw_text.splitlines(), start=1):
+        if quoted_double in line or quoted_single in line:
+            return lineno
+    return 1
+
+
+def _is_excluded(rel_posix: str, excludes: list[str]) -> bool:
+    for pat in excludes:
+        norm = pat.rstrip("/")
+        if fnmatch.fnmatch(rel_posix, norm) or rel_posix.startswith(norm + "/"):
+            return True
+    return False
+
+
+def _validate_workspace_members(
+    rel: str, full: Path, raw_text: str, data: dict[str, object]
+) -> int:
+    workspace = data.get("workspace")
+    if not isinstance(workspace, dict):
+        return 0
+    members = workspace.get("members")
+    if members is None:
+        return 0
+    if not isinstance(members, list):
+        print(
+            f"::error file={rel},line=1::[toml-preflight] [workspace].members must be a list",
+            file=sys.stderr,
+        )
+        return 1
+
+    raw_excludes = workspace.get("exclude", [])
+    excludes = [str(e) for e in raw_excludes] if isinstance(raw_excludes, list) else []
+    workspace_dir = full.parent
+    errors = 0
+
+    for entry in members:
+        if not isinstance(entry, str) or not entry.strip():
+            print(
+                f"::error file={rel},line=1::[toml-preflight] invalid [workspace].members entry: {entry!r}",
+                file=sys.stderr,
+            )
+            errors += 1
+            continue
+
+        norm_pattern = entry.rstrip("/")
+        line_no = _find_member_line(raw_text, entry)
+        if any(ch in norm_pattern for ch in "*?["):
+            matches = sorted(workspace_dir.glob(norm_pattern))
+            valid_matches = [
+                m
+                for m in matches
+                if m.is_dir()
+                and not _is_excluded(m.relative_to(workspace_dir).as_posix(), excludes)
+                and (m / "Cargo.toml").is_file()
+            ]
+            if not valid_matches:
+                print(
+                    f"::error file={rel},line={line_no}::[toml-preflight] "
+                    f"workspace member glob {entry!r} matched no directories with Cargo.toml",
+                    file=sys.stderr,
+                )
+                errors += 1
+        else:
+            rel_posix = Path(norm_pattern).as_posix()
+            if _is_excluded(rel_posix, excludes):
+                continue
+            member_dir = workspace_dir / norm_pattern
+            member_manifest = member_dir / "Cargo.toml"
+            if not member_dir.is_dir():
+                print(
+                    f"::error file={rel},line={line_no}::[toml-preflight] "
+                    f"workspace member directory does not exist: {entry!r}",
+                    file=sys.stderr,
+                )
+                errors += 1
+            elif not member_manifest.is_file():
+                print(
+                    f"::error file={rel},line={line_no}::[toml-preflight] "
+                    f"workspace member {entry!r} is missing Cargo.toml",
+                    file=sys.stderr,
+                )
+                errors += 1
+
+    return errors
+
+
 def validate_cargo_tomls(root: Path) -> int:
     proc = subprocess.run(
         ["git", "-C", str(root), "ls-files", "-z"],
@@ -55,8 +145,9 @@ def validate_cargo_tomls(root: Path) -> int:
         full = root / rel
         if not full.is_file():
             continue
+        raw_text = full.read_text(encoding="utf-8")
         try:
-            tomllib.loads(full.read_text(encoding="utf-8"))
+            data = tomllib.loads(raw_text)
         except tomllib.TOMLDecodeError as exc:
             match = TOML_ERR_LINE_RE.search(str(exc))
             line_no = int(match.group(1)) if match else 1
@@ -65,6 +156,8 @@ def validate_cargo_tomls(root: Path) -> int:
                 file=sys.stderr,
             )
             errors += 1
+            continue
+        errors += _validate_workspace_members(rel, full, raw_text, data)
     if errors:
         print(
             f"FAIL: toml-preflight found {errors} invalid Cargo.toml manifest(s).",

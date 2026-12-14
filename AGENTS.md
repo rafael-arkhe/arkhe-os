@@ -41,11 +41,12 @@ pre-commit run --all-files
 
 ## Verificações Locais de Rust, Python e TypeScript/Node
 
-### Rust (`fmt`, `clippy`, `test`, `check-targets`)
+### Rust (`workspace-metadata-gate`, `fmt`, `clippy`, `test`, `check-targets`)
 
-Workflow de CI: jobs `fmt`, `clippy`, `test` e `check-targets` em `.github/workflows/ci.yml` (executados com `RUSTFLAGS="-D warnings"`).
+Workflow de CI: jobs `workspace-metadata-gate`, `fmt`, `clippy`, `test` e `check-targets` em `.github/workflows/ci.yml` (executados com `RUSTFLAGS="-D warnings"`).
 
 ```bash
+cargo metadata --no-deps --format-version 1
 RUSTFLAGS="-D warnings" cargo fmt --all -- --check
 RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --all-features -- -D warnings
 RUSTFLAGS="-D warnings" cargo test --workspace --all-features

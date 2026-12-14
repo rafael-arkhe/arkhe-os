@@ -9,6 +9,7 @@ name = "arkhe-mcp"
 path = "src/main.rs"
 
 [dependencies]
+arkhe-health = { workspace = true, features = ["axum"] }
 arkhe-l10n = { path = "../arkhe-l10n" }
 arkhe-observability = { path = "../arkhe-observability" }
 arkhe-os-core = { path = "../arkhe-os-core" }

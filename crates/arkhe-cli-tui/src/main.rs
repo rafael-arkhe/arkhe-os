@@ -238,3 +238,71 @@ mod tests {
         assert_eq!(resolve_launch_mode(&cli, |_| None), LaunchMode::Demo);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_defaults_to_live_localhost_8080() {
+        let cli = Cli::parse_from(["arkhe-tui"]);
+        let mode = resolve_launch_mode(&cli, |_| None);
+        assert_eq!(
+            mode,
+            LaunchMode::Live {
+                endpoint: DEFAULT_ENDPOINT.to_string(),
+                runtime_url: None,
+                trust_anchor: None,
+                runtime_token: None,
+            }
+        );
+    }
+
+    #[test]
+    fn cli_reads_env_vars_and_prefers_explicit_flags() {
+        let cli_env = Cli::parse_from(["arkhe-tui"]);
+        let mode = resolve_launch_mode(&cli_env, |k| match k {
+            "ARKHE_OS_URL" => Some("http://arkhe-os:8080".into()),
+            "ARKHE_RUNTIME_URL" => Some("http://arkhe-runtime:8090".into()),
+            "ARKHE_TRUST_ANCHOR" => Some("arkhe:reference-node-2026".into()),
+            _ => None,
+        });
+        assert_eq!(
+            mode,
+            LaunchMode::Live {
+                endpoint: "http://arkhe-os:8080".into(),
+                runtime_url: Some("http://arkhe-runtime:8090".into()),
+                trust_anchor: Some("arkhe:reference-node-2026".into()),
+                runtime_token: None,
+            }
+        );
+
+        let cli_flag = Cli::parse_from([
+            "arkhe-tui",
+            "--endpoint",
+            "http://10.0.0.5:9000",
+            "--runtime-url",
+            "http://10.0.0.6:9090",
+        ]);
+        let mode = resolve_launch_mode(&cli_flag, |k| match k {
+            "ARKHE_OS_URL" => Some("http://ignored:8080".into()),
+            "ARKHE_RUNTIME_URL" => Some("http://ignored:8090".into()),
+            _ => None,
+        });
+        assert_eq!(
+            mode,
+            LaunchMode::Live {
+                endpoint: "http://10.0.0.5:9000".into(),
+                runtime_url: Some("http://10.0.0.6:9090".into()),
+                trust_anchor: None,
+                runtime_token: None,
+            }
+        );
+    }
+
+    #[test]
+    fn cli_demo_flag_selects_demo_mode() {
+        let cli = Cli::parse_from(["arkhe-tui", "--demo"]);
+        assert_eq!(resolve_launch_mode(&cli, |_| None), LaunchMode::Demo);
+    }
+}

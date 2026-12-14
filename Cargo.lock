@@ -360,17 +360,19 @@ dependencies = [
 name = "arkhe-ai-mcp"
 version = "0.1.0"
 dependencies = [
+ "arkhe-health",
  "arkhe-l10n",
  "arkhe-observability",
  "arkhe-os-core",
  "arkhe-telemetry",
  "axum",
+ "http-body-util",
  "postcard",
  "serde",
  "serde_json",
  "tokio",
+ "tower",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -524,6 +526,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "arkhe-health"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "http-body-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "arkhe-hubble-ml"
 version = "0.1.0"
 dependencies = [
@@ -641,10 +656,15 @@ dependencies = [
 name = "arkhe-os-core"
 version = "0.1.0"
 dependencies = [
+ "arkhe-health",
  "arkhe-l10n",
  "arkhe-observability",
+ "arkhe-telemetry",
  "axum",
  "blake3",
+ "http-body-util",
+ "opentelemetry",
+ "opentelemetry_sdk",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -652,6 +672,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "tracing-opentelemetry",
  "tracing-subscriber",
 ]
 
@@ -3128,6 +3149,15 @@ dependencies = [
 name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
+dependencies = [
+ "regex-automata",
+]
+
+[[package]]
+name = "matchit"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
@@ -3536,6 +3566,7 @@ dependencies = [
  "portable-atomic",
  "rand 0.9.5",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

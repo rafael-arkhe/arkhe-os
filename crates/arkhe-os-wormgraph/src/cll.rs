@@ -19,9 +19,16 @@
 //! - `INV-CLL-03`: Consistência entre checkpoints é verificável
 //! - `INV-CLL-04`: Checkpoint é registável num Transparency Service externo
 
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
 use crate::MmrState;
+
+/// Contrato de costura para verificação criptográfica de assinaturas de checkpoint (`INV-CLL-02`).
+pub trait SignatureVerifier {
+    /// Verifica `sig` sobre `payload` usando a chave pública Ed25519 `pk`.
+    fn verify(&self, pk: &[u8; 32], payload: &[u8], sig: &[u8; 64]) -> bool;
+}
 
 /// Checkpoint CLL.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,12 +77,18 @@ impl Checkpoint {
     /// Verifica a assinatura do checkpoint (`INV-CLL-02`).
     #[must_use]
     pub fn verify_signature(&self) -> bool {
+        self.verify_signature_with(&Ed25519DalekVerifier)
+    }
+
+    /// Verifica a assinatura do checkpoint usando um verificador injetado (`INV-CLL-02`).
+    #[must_use]
+    pub fn verify_signature_with<V: SignatureVerifier + ?Sized>(&self, verifier: &V) -> bool {
         match (&self.signature, self.public_key) {
             (Some(sig), Some(pk)) if sig.len() == 64 => {
                 let payload = self.signing_payload();
                 let mut sig_arr = [0u8; 64];
                 sig_arr.copy_from_slice(sig);
-                verify_ed25519(&pk, &payload, &sig_arr)
+                verifier.verify(&pk, &payload, &sig_arr)
             }
             _ => false,
         }
@@ -115,14 +128,24 @@ impl ConsistencyProof {
     }
 }
 
-fn verify_ed25519(_pk: &[u8; 32], _payload: &[u8], _sig: &[u8; 64]) -> bool {
-    // Implementação real usa ed25519-dalek.
-    // Stub honesto: sem chave carregada, não verifica.
-    false
+struct Ed25519DalekVerifier;
+
+impl SignatureVerifier for Ed25519DalekVerifier {
+    fn verify(&self, pk: &[u8; 32], payload: &[u8], sig: &[u8; 64]) -> bool {
+        verify_ed25519(pk, payload, sig)
+    }
+}
+
+fn verify_ed25519(pk: &[u8; 32], payload: &[u8], sig: &[u8; 64]) -> bool {
+    let Ok(verifying_key) = VerifyingKey::from_bytes(pk) else {
+        return false;
+    };
+    let signature = Signature::from_bytes(sig);
+    verifying_key.verify_strict(payload, &signature).is_ok()
 }
 
 fn verify_inclusion(_peak: &[u8; 32], _proof: &[[u8; 32]], _new_peaks: &[[u8; 32]]) -> bool {
-    // Implementação real verifica Merkle path.
+    // Fail-closed: verificação de caminho Merkle em ConsistencyProof está fora do escopo do Item #12.
     false
 }
 
@@ -155,5 +178,43 @@ mod tests {
         let json = serde_json::to_string(&cp).unwrap();
         assert!(json.contains("arkhe:test"));
         assert!(json.contains("tree_size"));
+    }
+
+    #[test]
+    fn inv_cll_02_seam_real_ed25519_signing_key_verifies_and_rejects_tampering() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let mut mmr = MmrState::empty();
+        mmr.append([0xAA; 32]).unwrap();
+        mmr.append([0xBB; 32]).unwrap();
+
+        let signing_key = SigningKey::from_bytes(&[0x42; 32]);
+        let mut cp = Checkpoint::from_mmr("arkhe:seam", &mmr, 1_700_000_200);
+        let signature = signing_key.sign(&cp.signing_payload());
+        cp.signature = Some(signature.to_bytes().to_vec());
+        cp.public_key = Some(signing_key.verifying_key().to_bytes());
+
+        // Assinatura Ed25519 válida é aceita diretamente por Checkpoint::verify_signature.
+        assert!(cp.verify_signature());
+
+        // Checkpoint adulterado deve ser rejeitado.
+        let mut tampered_root = cp.clone();
+        tampered_root.root[0] ^= 0xFF;
+        assert!(!tampered_root.verify_signature());
+
+        let mut tampered_size = cp.clone();
+        tampered_size.tree_size += 1;
+        assert!(!tampered_size.verify_signature());
+
+        // Chave pública diferente deve ser rejeitada.
+        let wrong_key = SigningKey::from_bytes(&[0x99; 32]);
+        let mut wrong_pk = cp.clone();
+        wrong_pk.public_key = Some(wrong_key.verifying_key().to_bytes());
+        assert!(!wrong_pk.verify_signature());
+
+        // Assinatura zerada deve ser rejeitada.
+        let mut zero_sig = cp.clone();
+        zero_sig.signature = Some(vec![0u8; 64]);
+        assert!(!zero_sig.verify_signature());
     }
 }

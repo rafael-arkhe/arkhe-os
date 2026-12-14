@@ -248,8 +248,16 @@ pub struct InferenceResult {
 }
 
 pub trait DataSource: Send + Sync {
+    fn connection_info(&self) -> ConnectionInfo {
+        ConnectionInfo {
+            mode: DataSourceMode::Live,
+            endpoint: None,
+            runtime_url: None,
+            error: None,
+        }
+    }
     fn is_demo(&self) -> bool {
-        false
+        self.connection_info().mode == DataSourceMode::Demo
     }
     fn connection_info(&self) -> ConnectionInfo {
         ConnectionInfo::demo()
@@ -416,8 +424,8 @@ impl MockDataSource {
 }
 
 impl DataSource for MockDataSource {
-    fn is_demo(&self) -> bool {
-        true
+    fn connection_info(&self) -> ConnectionInfo {
+        ConnectionInfo::demo()
     }
 
     fn global_state(&self) -> GlobalState {

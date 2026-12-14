@@ -293,7 +293,18 @@ pub fn handle_rpc(body: &str) -> String {
 pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
     let request: Value = match serde_json::from_str(body) {
         Ok(value) => value,
-        Err(_) => return parse_error_response(locale),
+        Err(_) => {
+            return json!({
+                "jsonrpc": "2.0",
+                "id": null,
+                "error": {
+                    "code": -32700,
+                    "message": t_for(locale, "ai_mcp.error.parse_error"),
+                    "data": {"error_code": "MCP_PARSE_ERROR"}
+                }
+            })
+            .to_string();
+        }
     };
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
@@ -303,186 +314,43 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "arkhe-os", "version": env!("CARGO_PKG_VERSION")}
         }),
-        "tools/list" => tools_list_value(locale),
+        "tools/list" => json!({
+            "tools": [{
+                "name": "arkhe_status",
+                "description": t_for(locale, "ai_mcp.tool.arkhe_status.description"),
+                "inputSchema": {"type": "object", "properties": {}}
+            }]
+        }),
         "tools/call" => {
             let name = request
                 .pointer("/params/name")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            match name {
-                "arkhe_status" => json!({
-                    "content": [{
-                        "type": "text",
-                        "text": serde_json::to_string(&component_status()).unwrap_or_default()
-                    }],
-                    "isError": false
-                }),
-                "arkhe_submit_work" | "arkhe_get_evidence" => json!({
-                    "content": [{
-                        "type": "text",
-                        "text": json!({
-                            "error_code": "RUNTIME_UNAVAILABLE",
-                            "message": "ARKHE_RUNTIME_URL não configurado ou contexto assíncrono ausente"
-                        }).to_string()
-                    }],
-                    "isError": true
-                }),
-                _ => return unknown_tool_response(id, locale),
+            if name != "arkhe_status" {
+                return json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": {
+                        "code": -32602,
+                        "message": t_for(locale, "ai_mcp.error.unknown_tool"),
+                        "data": {"error_code": "MCP_UNKNOWN_TOOL"}
+                    }
+                })
+                .to_string();
             }
         }
         "notifications/initialized" | "ping" => json!({}),
-        _ => return method_not_found_response(id, locale),
-    };
-    json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()
-}
-
-pub async fn handle_rpc_async(body: &str, runtime: Option<&RuntimeHttpClient>) -> String {
-    handle_rpc_for_locale_async(body, Locale::active(), runtime).await
-}
-
-pub async fn handle_rpc_for_locale_async(
-    body: &str,
-    locale: Locale,
-    runtime: Option<&RuntimeHttpClient>,
-) -> String {
-    let request: Value = match serde_json::from_str(body) {
-        Ok(value) => value,
-        Err(_) => return parse_error_response(locale),
-    };
-    let id = request.get("id").cloned().unwrap_or(Value::Null);
-    let method = request.get("method").and_then(Value::as_str).unwrap_or("");
-    let result = match method {
-        "initialize" => json!({
-            "protocolVersion": "2024-11-05",
-            "capabilities": {"tools": {}},
-            "serverInfo": {"name": "arkhe-os", "version": env!("CARGO_PKG_VERSION")}
-        }),
-        "tools/list" => tools_list_value(locale),
-        "tools/call" => {
-            let name = request
-                .pointer("/params/name")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let args = request
-                .pointer("/params/arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            match name {
-                "arkhe_status" => {
-                    let components = component_status();
-                    let runtime_health = match runtime {
-                        Some(client) => match client.health().await {
-                            Ok(health) => json!({ "state": "UP", "endpoint": client.base_url(), "health": health }),
-                            Err(err) => json!({ "state": "UNAVAILABLE", "endpoint": client.base_url(), "error": err }),
-                        },
-                        None => json!({ "state": "UNCONFIGURED" }),
-                    };
-                    let payload = json!({
-                        "components": components,
-                        "runtime": runtime_health,
-                    });
-                    json!({
-                        "content": [{
-                            "type": "text",
-                            "text": payload.to_string()
-                        }],
-                        "isError": false
-                    })
+        _ => {
+            return json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": {
+                    "code": -32601,
+                    "message": t_for(locale, "ai_mcp.error.method_not_found"),
+                    "data": {"error_code": "MCP_METHOD_NOT_FOUND"}
                 }
-                "arkhe_submit_work" => {
-                    let Some(client) = runtime else {
-                        return json!({
-                            "jsonrpc": "2.0",
-                            "id": id,
-                            "result": {
-                                "content": [{
-                                    "type": "text",
-                                    "text": json!({
-                                        "error_code": "RUNTIME_UNCONFIGURED",
-                                        "message": "ARKHE_RUNTIME_URL não configurado"
-                                    }).to_string()
-                                }],
-                                "isError": true
-                            }
-                        })
-                        .to_string();
-                    };
-                    match build_proposed_work_from_args(&args) {
-                        Ok(work_payload) => match client.submit_work(&work_payload).await {
-                            Ok(resp) => json!({
-                                "content": [{
-                                    "type": "text",
-                                    "text": resp.to_string()
-                                }],
-                                "isError": false
-                            }),
-                            Err(err) => json!({
-                                "content": [{
-                                    "type": "text",
-                                    "text": json!({
-                                        "error_code": "RUNTIME_WORK_FAILED",
-                                        "message": err
-                                    }).to_string()
-                                }],
-                                "isError": true
-                            }),
-                        },
-                        Err(err) => json!({
-                            "content": [{
-                                "type": "text",
-                                "text": json!({
-                                    "error_code": "INVALID_WORK_ARGUMENTS",
-                                    "message": err
-                                }).to_string()
-                            }],
-                            "isError": true
-                        }),
-                    }
-                }
-                "arkhe_get_evidence" => {
-                    let Some(client) = runtime else {
-                        return json!({
-                            "jsonrpc": "2.0",
-                            "id": id,
-                            "result": {
-                                "content": [{
-                                    "type": "text",
-                                    "text": json!({
-                                        "error_code": "RUNTIME_UNCONFIGURED",
-                                        "message": "ARKHE_RUNTIME_URL não configurado"
-                                    }).to_string()
-                                }],
-                                "isError": true
-                            }
-                        })
-                        .to_string();
-                    };
-                    let digest = args
-                        .get("digest")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    match client.get_evidence(digest).await {
-                        Ok(resp) => json!({
-                            "content": [{
-                                "type": "text",
-                                "text": resp.to_string()
-                            }],
-                            "isError": false
-                        }),
-                        Err(err) => json!({
-                            "content": [{
-                                "type": "text",
-                                "text": json!({
-                                    "error_code": "RUNTIME_EVIDENCE_FAILED",
-                                    "message": err
-                                }).to_string()
-                            }],
-                            "isError": true
-                        }),
-                    }
-                }
-                _ => return unknown_tool_response(id, locale),
-            }
+            })
+            .to_string();
         }
         "notifications/initialized" | "ping" => json!({}),
         _ => return method_not_found_response(id, locale),

@@ -35,10 +35,8 @@ fn main() {
                 img_data[0..4].copy_from_slice(&[b'Q', b'F', b'I', 0xfb]);
             }
         }
-        "ova" => {
-            if img_data.len() >= 4 {
-                img_data[0..4].copy_from_slice(&[b'O', b'V', b'A', 0x01]);
-            }
+        "ova" if img_data.len() >= 4 => {
+            img_data[0..4].copy_from_slice(&[b'O', b'V', b'A', 0x01]);
         }
         _ => {}
     }

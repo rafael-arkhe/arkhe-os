@@ -207,24 +207,32 @@ fn render_output(
     frame.render_widget(block, area);
 
     let lines = if let Some(result) = &state.result {
-        let full_hash = HashChip::full(hex::encode(result.record_hash)).render();
-        let mut out = vec![
-            Line::from(result.output.clone()),
-            Line::from(""),
-            Line::from(vec![
+        let mut out = Vec::new();
+        if result.is_demo {
+            out.push(Line::from(vec![
+                Span::styled("\u{26A0} ", Style::default().fg(Palette::PARTIAL)),
                 Span::styled(
-                    arkhe_l10n::t_for(locale, "tui.infer.label.model"),
-                    Palette::dim(),
+                    arkhe_l10n::t_for(locale, "tui.infer.demo_output_notice"),
+                    Style::default().fg(Palette::PARTIAL),
                 ),
-                Span::raw(result.model_id.clone()),
-            ]),
-        ];
+            ]));
+        }
+        out.push(Line::from(result.output.clone()));
+        out.push(Line::from(""));
+        out.push(Line::from(vec![
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.infer.label.model"),
+                Palette::dim(),
+            ),
+            Span::raw(result.model_id.clone()),
+        ]));
 
-        if result.is_demo || result.model_id == "arkhe-demo" {
+        let full_hash = HashChip::full(hex::encode(result.record_hash)).render();
+        if result.is_demo {
             out.push(Line::from(vec![
                 Span::styled(
-                    arkhe_l10n::t_for(locale, "tui.infer.label.demo_digest"),
-                    Palette::dim(),
+                    arkhe_l10n::t_for(locale, "tui.infer.label.demo_record_hash"),
+                    Style::default().fg(Palette::PARTIAL),
                 ),
                 Span::styled(full_hash, Style::default().fg(Palette::PARTIAL)),
                 Span::styled(

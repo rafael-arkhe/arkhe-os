@@ -191,7 +191,11 @@ pub fn draw_with_locale(
 ) {
     let size = frame.area();
     let conn = data.connection_info();
-    let has_banner = data.is_demo() || conn.mode != DataSourceMode::Live;
+    let has_banner = matches!(
+        conn.mode,
+        DataSourceMode::Demo | DataSourceMode::Disconnected
+    );
+
     if has_banner {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -203,11 +207,7 @@ pub fn draw_with_locale(
             ])
             .split(size);
 
-        if data.is_demo() || conn.mode == DataSourceMode::Demo {
-            render_demo_banner(frame, chunks[0], locale);
-        } else {
-            render_disconnected_banner(frame, chunks[0], locale);
-        }
+        render_mode_banner(frame, chunks[0], &conn, locale);
         render_tabs(frame, chunks[1], app.screen, locale);
         render_screen(frame, chunks[2], app, infer_state, data, &conn, locale);
         render_status_bar(frame, chunks[3], app, data, &conn, locale);
@@ -227,26 +227,33 @@ pub fn draw_with_locale(
     }
 }
 
-fn render_demo_banner(frame: &mut Frame<'_>, area: Rect, locale: arkhe_l10n::Locale) {
-    let style = Style::default()
-        .fg(Palette::PARTIAL)
-        .bg(Palette::SURFACE)
-        .add_modifier(Modifier::BOLD);
-    let line = Line::from(vec![
-        Span::styled(format!(" {} ", ArkheStatus::Partial.symbol()), style),
-        Span::styled(arkhe_l10n::t_for(locale, "tui.banner.demo"), style),
-    ]);
-    frame.render_widget(Paragraph::new(line).style(style), area);
-}
+fn render_mode_banner(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    conn: &ConnectionInfo,
+    locale: arkhe_l10n::Locale,
+) {
+    let (symbol, text, color) = match conn.mode {
+        DataSourceMode::Demo => (
+            ArkheStatus::Partial.symbol(),
+            arkhe_l10n::t_for(locale, "tui.banner.demo"),
+            Palette::PARTIAL,
+        ),
+        DataSourceMode::Disconnected => (
+            ArkheStatus::Failed.symbol(),
+            arkhe_l10n::t_for(locale, "tui.banner.disconnected"),
+            Palette::FAILED,
+        ),
+        DataSourceMode::Live => return,
+    };
 
-fn render_disconnected_banner(frame: &mut Frame<'_>, area: Rect, locale: arkhe_l10n::Locale) {
     let style = Style::default()
-        .fg(Palette::FAILED)
+        .fg(color)
         .bg(Palette::SURFACE)
         .add_modifier(Modifier::BOLD);
     let line = Line::from(vec![
-        Span::styled(format!(" {} ", ArkheStatus::Failed.symbol()), style),
-        Span::styled(arkhe_l10n::t_for(locale, "tui.banner.disconnected"), style),
+        Span::styled(format!(" {symbol} "), style),
+        Span::styled(text, style),
     ]);
     frame.render_widget(Paragraph::new(line).style(style), area);
 }

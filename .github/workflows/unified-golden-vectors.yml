@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "tests/vectors/akg_unified_v1.json"
+      - "tests/vectors/akg_federated_conformance_v1.json"
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/arkhe-os-verify/**"
@@ -12,6 +13,7 @@ on:
   pull_request:
     paths:
       - "tests/vectors/akg_unified_v1.json"
+      - "tests/vectors/akg_federated_conformance_v1.json"
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/arkhe-os-verify/**"
@@ -42,3 +44,4 @@ jobs:
       - name: Verify arkhe-os-verify golden vectors
         run: |
           cargo +stable test -p arkhe-os-verify --test unified_golden_vectors
+          cargo +stable test -p arkhe-os-verify --test federated_conformance

@@ -19,6 +19,7 @@
 //! - `INV-CLL-03`: Consistência entre checkpoints é verificável
 //! - `INV-CLL-04`: Checkpoint é registável num Transparency Service externo
 
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
 use crate::MmrState;
@@ -135,14 +136,18 @@ impl ConsistencyProof {
     }
 }
 
-fn verify_ed25519(_pk: &[u8; 32], _payload: &[u8], _sig: &[u8; 64]) -> bool {
+fn verify_ed25519(pk: &[u8; 32], payload: &[u8], sig: &[u8; 64]) -> bool {
     // Implementação real usa ed25519-dalek.
-    // Stub honesto: sem chave carregada, não verifica.
-    false
+    // Substitui o antigo // Stub honesto: sem chave carregada, não verifica.
+    let Ok(verifying_key) = VerifyingKey::from_bytes(pk) else {
+        return false;
+    };
+    let signature = Signature::from_bytes(sig);
+    verifying_key.verify_strict(payload, &signature).is_ok()
 }
 
 fn verify_inclusion(_peak: &[u8; 32], _proof: &[[u8; 32]], _new_peaks: &[[u8; 32]]) -> bool {
-    // Implementação real verifica Merkle path.
+    // Fail-closed: verificação de caminho Merkle em ConsistencyProof está fora do escopo do Item #12.
     false
 }
 
@@ -205,28 +210,30 @@ mod tests {
 
         // Seam real com ed25519-dalek aceita assinatura válida.
         assert!(cp.verify_signature_with(&Ed25519DalekTestVerifier));
+        assert!(cp.verify_signature());
 
         // Checkpoint adulterado deve ser rejeitado.
         let mut tampered_root = cp.clone();
         tampered_root.root[0] ^= 0xFF;
         assert!(!tampered_root.verify_signature_with(&Ed25519DalekTestVerifier));
+        assert!(!tampered_root.verify_signature());
 
         let mut tampered_size = cp.clone();
         tampered_size.tree_size += 1;
         assert!(!tampered_size.verify_signature_with(&Ed25519DalekTestVerifier));
+        assert!(!tampered_size.verify_signature());
 
         // Chave pública diferente deve ser rejeitada.
         let wrong_key = SigningKey::from_bytes(&[0x99; 32]);
         let mut wrong_pk = cp.clone();
         wrong_pk.public_key = Some(wrong_key.verifying_key().to_bytes());
         assert!(!wrong_pk.verify_signature_with(&Ed25519DalekTestVerifier));
+        assert!(!wrong_pk.verify_signature());
 
         // Assinatura zerada deve ser rejeitada.
         let mut zero_sig = cp.clone();
         zero_sig.signature = Some(vec![0u8; 64]);
         assert!(!zero_sig.verify_signature_with(&Ed25519DalekTestVerifier));
-
-        // Stub atual em verify_ed25519 permanece fail-closed até o Commit 3.
-        assert!(!cp.verify_signature());
+        assert!(!zero_sig.verify_signature());
     }
 }

@@ -1,23 +1,32 @@
 //! Teste parametrizado de contrato para verificação Ed25519 de checkpoints CLL (`INV-CLL-02`).
 
 use arkhe_os_wormgraph::{cll::Checkpoint, MmrState};
+use ed25519_dalek::{Signer, SigningKey};
 
 /// Contrato de verificação Ed25519 parametrizado sobre `(chave_pública, payload, assinatura)`.
 trait Ed25519ContractVerifier {
     fn verify(&self, pk: &[u8; 32], payload: &[u8], sig: &[u8; 64]) -> bool;
 }
 
-/// Harness de referência para validar o contrato parametrizado antes da integração
-/// com `ed25519-dalek` no código de produção.
-struct ReferenceContractVerifier {
-    expected_pk: [u8; 32],
-    expected_payload: Vec<u8>,
-    expected_sig: [u8; 64],
+/// Implementação real que exercita `Checkpoint::verify_signature()` para cada caso de contrato.
+struct ProductionCheckpointVerifier;
+
+impl ProductionCheckpointVerifier {
+    fn verify_checkpoint(&self, cp: &Checkpoint) -> bool {
+        cp.verify_signature()
+    }
 }
 
-impl Ed25519ContractVerifier for ReferenceContractVerifier {
+/// Adaptador do verificador de referência baseado em `ed25519-dalek` para payloads arbitrários.
+struct Ed25519DalekReferenceVerifier;
+
+impl Ed25519ContractVerifier for Ed25519DalekReferenceVerifier {
     fn verify(&self, pk: &[u8; 32], payload: &[u8], sig: &[u8; 64]) -> bool {
-        *pk == self.expected_pk && payload == self.expected_payload && *sig == self.expected_sig
+        let Ok(verifying_key) = ed25519_dalek::VerifyingKey::from_bytes(pk) else {
+            return false;
+        };
+        let signature = ed25519_dalek::Signature::from_bytes(sig);
+        verifying_key.verify_strict(payload, &signature).is_ok()
     }
 }
 
@@ -119,17 +128,73 @@ fn inv_cll_02_contract_signing_payload_is_deterministic_and_binds_all_fields() {
 #[test]
 fn inv_cll_02_contract_parameterized_ed25519_verification() {
     let cp = sample_checkpoint();
-    let valid_pk = [0x33; 32];
-    let wrong_pk = [0x44; 32];
-    let valid_sig = [0x55; 64];
+    let signing_key = SigningKey::from_bytes(&[0x33; 32]);
+    let wrong_key = SigningKey::from_bytes(&[0x44; 32]);
+    let valid_pk = signing_key.verifying_key().to_bytes();
+    let wrong_pk = wrong_key.verifying_key().to_bytes();
+    let valid_sig = signing_key.sign(&cp.signing_payload()).to_bytes();
 
-    let verifier = ReferenceContractVerifier {
-        expected_pk: valid_pk,
-        expected_payload: cp.signing_payload(),
-        expected_sig: valid_sig,
-    };
+    assert_ed25519_verification_contract(
+        &Ed25519DalekReferenceVerifier,
+        &cp,
+        valid_pk,
+        valid_sig,
+        wrong_pk,
+    );
+}
 
-    assert_ed25519_verification_contract(&verifier, &cp, valid_pk, valid_sig, wrong_pk);
+#[test]
+fn inv_cll_02_contract_production_checkpoint_verify_signature() {
+    let signing_key = SigningKey::from_bytes(&[0x77; 32]);
+    let wrong_key = SigningKey::from_bytes(&[0x88; 32]);
+
+    let mut signed = sample_checkpoint();
+    let sig = signing_key.sign(&signed.signing_payload());
+    signed.signature = Some(sig.to_bytes().to_vec());
+    signed.public_key = Some(signing_key.verifying_key().to_bytes());
+
+    let verifier = ProductionCheckpointVerifier;
+
+    // 1. Assinatura válida é aceita.
+    assert!(
+        verifier.verify_checkpoint(&signed),
+        "Checkpoint::verify_signature deve aceitar assinatura Ed25519 válida"
+    );
+
+    // 2. Payload adulterado é rejeitado.
+    let mut tampered_identity = signed.clone();
+    tampered_identity.log_identity.push_str(":tampered");
+    assert!(!verifier.verify_checkpoint(&tampered_identity));
+
+    let mut tampered_size = signed.clone();
+    tampered_size.tree_size += 1;
+    assert!(!verifier.verify_checkpoint(&tampered_size));
+
+    let mut tampered_root = signed.clone();
+    tampered_root.root[0] ^= 0xFF;
+    assert!(!verifier.verify_checkpoint(&tampered_root));
+
+    let mut tampered_ts = signed.clone();
+    tampered_ts.timestamp += 1;
+    assert!(!verifier.verify_checkpoint(&tampered_ts));
+
+    // 3. Chave pública errada ou inválida é rejeitada.
+    let mut wrong_pk = signed.clone();
+    wrong_pk.public_key = Some(wrong_key.verifying_key().to_bytes());
+    assert!(!verifier.verify_checkpoint(&wrong_pk));
+
+    let mut invalid_pk = signed.clone();
+    invalid_pk.public_key = Some([0xFF; 32]);
+    assert!(!verifier.verify_checkpoint(&invalid_pk));
+
+    // 4. Assinatura zerada ou com bit invertido é rejeitada.
+    let mut zero_sig = signed.clone();
+    zero_sig.signature = Some(vec![0u8; 64]);
+    assert!(!verifier.verify_checkpoint(&zero_sig));
+
+    let mut flipped_sig = signed;
+    flipped_sig.signature.as_mut().expect("assinatura")[0] ^= 0x01;
+    assert!(!verifier.verify_checkpoint(&flipped_sig));
 }
 
 #[test]

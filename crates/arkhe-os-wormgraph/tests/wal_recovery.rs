@@ -323,6 +323,7 @@ fn test_legacy_segment_recovery_truncates_partial_and_rejects_mid_file_corruptio
         dir: corrupt_dir.path().to_path_buf(),
         sync_on_append: true,
         max_entries_per_segment: 10,
+        ..WalConfig::default()
     })
     .err()
     .expect("expected InvalidData on corrupted legacy segment migration");
@@ -549,4 +550,86 @@ fn wal_partial_write_rollback_subprocess_routine() {
     wal.append(&[b'C'; 100])
         .expect("subsequent append after rollback must succeed");
     assert_eq!(std::fs::metadata(&wal_path).unwrap().len(), 216);
+}
+
+#[test]
+fn test_wal_append_partial_write_rollback_and_recovery() {
+    use std::io::Write;
+
+    let dir = tempdir().unwrap();
+    let make_config = || WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 10,
+        ..WalConfig::default()
+    };
+
+    let wal_path = dir.path().join("wal.0");
+    {
+        let mut wal = WriteAheadLog::open(make_config()).unwrap();
+        wal.append(b"entry-0").unwrap();
+        let len_after_first = std::fs::metadata(&wal_path).unwrap().len();
+
+        // Simula falha de escrita parcial no meio do quadro durante append.
+        let err = wal
+            .append_with_writer(b"entry-failed", |file, buf| {
+                file.write_all(&buf[..buf.len() / 2])?;
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "falha simulada de escrita parcial",
+                ))
+            })
+            .expect_err("append com falha parcial deve retornar erro");
+        assert_eq!(err.kind(), std::io::ErrorKind::WriteZero);
+
+        // Nenhum byte parcial pode permanecer no disco após o rollback.
+        let len_after_rollback = std::fs::metadata(&wal_path).unwrap().len();
+        assert_eq!(
+            len_after_rollback, len_after_first,
+            "rollback deve truncar o segmento exatamente para o deslocamento pré-escrita"
+        );
+        assert_eq!(wal.entry_count(), 1);
+
+        // Um novo append subsequente deve gravar em fronteira limpa.
+        wal.append(b"entry-1").unwrap();
+        assert_eq!(wal.entry_count(), 2);
+    }
+
+    let (_wal, recovered) = WriteAheadLog::open_and_recover(make_config()).unwrap();
+    assert_eq!(
+        recovered,
+        vec![b"entry-0".to_vec(), b"entry-1".to_vec()],
+        "recuperação deve restaurar todas as entradas válidas sem InvalidData nem truncamento"
+    );
+}
+
+#[test]
+fn test_wal_exclusive_directory_lock_contention_and_release() {
+    let dir = tempdir().unwrap();
+    let make_config = || WalConfig {
+        dir: dir.path().to_path_buf(),
+        ..WalConfig::default()
+    };
+
+    let first_wal = WriteAheadLog::open(make_config()).expect("primeiro open deve obter bloqueio");
+    assert!(
+        dir.path().join("wal.lock").is_file(),
+        "arquivo wal.lock deve existir enquanto o WAL estiver aberto"
+    );
+
+    let err = WriteAheadLog::open(make_config())
+        .err()
+        .expect("segundo open concorrente deve falhar imediatamente por contenção de bloqueio");
+    assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock);
+    assert!(
+        err.to_string().contains(&dir.path().display().to_string()),
+        "mensagem de erro deve mencionar o diretório bloqueado: {err}"
+    );
+
+    drop(first_wal);
+
+    let (mut reopened, recovered) =
+        WriteAheadLog::open_and_recover(make_config()).expect("reabertura após drop deve suceder");
+    assert!(recovered.is_empty());
+    reopened.append(b"after-unlock").unwrap();
 }

@@ -2,7 +2,8 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use arkhe_cli_tui::data::{DataSource, DataSourceMode, MockDataSource};
+use arkhe_cli_tui::data::{DataSource, DataSourceMode};
+use arkhe_cli_tui::demo::DemoDataSource;
 use arkhe_cli_tui::launch::{resolve_launch_mode, CliArgs, LaunchMode};
 use arkhe_cli_tui::runner;
 use arkhe_cli_tui::runtime::{RuntimeConfig, RuntimeDataSource, DEFAULT_ENDPOINT};
@@ -11,7 +12,7 @@ fn main() -> ExitCode {
     let cli = CliArgs::parse();
     match resolve_launch_mode(&cli, |k| std::env::var(k).ok()) {
         LaunchMode::Demo => {
-            let data = MockDataSource::demo();
+            let data = DemoDataSource::v1_0();
             if let Err(err) = runner::run(&data) {
                 eprintln!("{err}");
                 return ExitCode::FAILURE;

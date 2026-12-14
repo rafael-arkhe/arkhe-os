@@ -405,6 +405,7 @@ dependencies = [
 name = "arkhe-cli-tui"
 version = "0.1.0"
 dependencies = [
+ "arkhe-cli-tui",
  "arkhe-l10n",
  "axum",
  "blake3",

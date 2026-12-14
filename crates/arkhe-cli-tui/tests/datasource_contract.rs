@@ -7,6 +7,7 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 
 use arkhe_cli_tui::data::{ArkheStatus, DataSource, DataSourceMode, MockDataSource};
+use arkhe_cli_tui::demo::{DemoDataSource, DEMO_SIMULATOR_VERSION};
 use arkhe_cli_tui::runtime::{RuntimeConfig, RuntimeDataSource};
 
 struct ContractExpectations {
@@ -170,6 +171,25 @@ fn assert_datasource_contract(source: &dyn DataSource, expected: &ContractExpect
         let err = exec_result.expect_err("execute must fail closed when unavailable");
         assert!(!err.trim().is_empty());
     }
+}
+
+#[test]
+fn contract_demo_datasource_v1_0() {
+    let source = DemoDataSource::v1_0();
+    assert_eq!(source.version(), DEMO_SIMULATOR_VERSION);
+    let expected_hash = *blake3::hash(b"contract check").as_bytes();
+    assert_datasource_contract(
+        &source,
+        &ContractExpectations {
+            is_demo: true,
+            mode: DataSourceMode::Demo,
+            min_gates: 4,
+            expect_events: true,
+            expect_invariants: true,
+            expect_execute_ok: true,
+            expected_record_hash: Some(expected_hash),
+        },
+    );
 }
 
 #[test]

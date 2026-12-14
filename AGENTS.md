@@ -58,6 +58,11 @@ Workflows de CI: jobs `invariants` e `ptbr-localization` em `.github/workflows/c
 
 ```bash
 python3 tools/scripts/guardrail_preflight.py
+bash scripts/verify-escape-hatch.sh
+bash scripts/verify-meta-invariants.sh
+bash architecture/test.sh
+bash scripts/verify-threat-model-coverage.sh
+bash scripts/ci/check-internal-consistency.sh
 python3 scripts/ci/check_telemetry_deps.py
 python3 scripts/ci/check_pt_br_locale.py
 python3 scripts/check_architecture_registry.py --repo rafael-arkhe/arkhe-os

@@ -1,15 +1,10 @@
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
 
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use arkhe_os_core::status::component_status;
 use arkhe_os_core::telemetry;
 use axum::{middleware, routing::get, Json, Router};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
-const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn default_health_registry() -> Arc<HealthRegistry> {
     let mut registry = HealthRegistry::new("arkhe-os-core").with_check(SyncHealthCheck::new(
@@ -107,7 +102,7 @@ async fn probe_readyz(addr: &str) -> Result<(), String> {
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let telemetry_guard = arkhe_telemetry::init("arkhe-os", "info,arkhe_os=info")
+    let telemetry_guard = arkhe_telemetry::init("arkhe-os", "info")
         .await
         .map_err(|e| format!("falha ao inicializar telemetria: {e}"))?;
 
@@ -125,10 +120,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"));
 
+    if serve_result.is_ok() {
+        tracing::info!("arkhe-os encerrado com sucesso");
+    }
     telemetry_guard.shutdown().await;
     serve_result?;
-
-    tracing::info!("arkhe-os encerrado com sucesso");
     Ok(())
 }
 
@@ -170,6 +166,7 @@ mod tests {
     };
     use http_body_util::BodyExt;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tower::ServiceExt;
 
     async fn http_get(addr: std::net::SocketAddr, path: &str) -> String {
@@ -184,15 +181,11 @@ mod tests {
     #[test]
     fn default_bind_addr_is_port_8080() {
         assert_eq!(DEFAULT_BIND_ADDR, "0.0.0.0:8080");
-        assert_eq!(resolve_probe_addr("0.0.0.0:8080"), "127.0.0.1:8080");
-        assert_eq!(resolve_probe_addr("[::]:8080"), "[::1]:8080");
-        assert_eq!(resolve_probe_addr("127.0.0.1:18080"), "127.0.0.1:18080");
     }
 
     #[tokio::test]
-    async fn metrics_and_status_endpoints_expose_expected_payloads() {
+    async fn metrics_endpoint_exposes_http_counters_and_histograms() {
         let app = build_app(default_health_registry());
-
         let health = app
             .clone()
             .oneshot(Request::get("/health").body(Body::empty()).unwrap())

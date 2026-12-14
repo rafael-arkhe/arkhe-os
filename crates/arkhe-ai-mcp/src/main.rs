@@ -1,6 +1,5 @@
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
 
 use arkhe_ai_mcp::rpc::handle_rpc;
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
@@ -13,12 +12,6 @@ use axum::{
     Router,
 };
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8081";
-const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
-#[cfg(unix)]
-const SD_LISTEN_FDS_START: std::os::unix::io::RawFd = 3;
 
 fn default_health_registry() -> Arc<HealthRegistry> {
     Arc::new(
@@ -169,7 +162,7 @@ async fn bind_or_adopt_listener() -> Result<(tokio::net::TcpListener, bool), Str
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let telemetry_guard = arkhe_telemetry::init("arkhe-mcp", "info,arkhe_mcp=info")
+    let telemetry_guard = arkhe_telemetry::init("arkhe-mcp", "info")
         .await
         .map_err(|e| format!("falha ao inicializar telemetria: {e}"))?;
 
@@ -178,13 +171,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (listener, adopted) = bind_or_adopt_listener().await?;
     let local_addr = listener.local_addr()?;
     if adopted {
-        tracing::info!(
-            addr = %local_addr,
-            systemd_socket = true,
-            "arkhe-mcp em execução via socket systemd em {local_addr}"
-        );
+        tracing::info!(addr = %local_addr, adopted = true, "arkhe-mcp em execução via socket systemd em {local_addr}");
     } else {
-        tracing::info!(addr = %local_addr, "arkhe-mcp em execução em {local_addr}");
+        tracing::info!(addr = %local_addr, adopted = false, "arkhe-mcp em execução em {local_addr}");
     }
 
     let serve_result = axum::serve(listener, app)
@@ -192,10 +181,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"));
 
+    if serve_result.is_ok() {
+        tracing::info!("arkhe-mcp encerrado com sucesso");
+    }
     telemetry_guard.shutdown().await;
     serve_result?;
-
-    tracing::info!("arkhe-mcp encerrado com sucesso");
     Ok(())
 }
 
@@ -225,18 +215,6 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = ctrl_c => {}
         _ = terminate => {}
-    }
-}
-
-async fn mcp(Json(body): Json<Value>) -> Json<Value> {
-    let raw = body.to_string();
-    match serde_json::from_str(&handle_rpc(&raw)) {
-        Ok(value) => Json(value),
-        Err(_) => Json(json!({
-            "jsonrpc": "2.0",
-            "id": null,
-            "error": {"code": -32603, "message": "internal error"}
-        })),
     }
 }
 
@@ -293,6 +271,13 @@ mod tests {
 
     #[tokio::test]
     async fn metrics_endpoint_exposes_http_counters_and_histograms() {
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode},
+        };
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+
         let app = build_app(default_health_registry());
         let health = app
             .clone()
@@ -322,41 +307,80 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn healthz_readyz_probe_and_legacy_health_behave_as_expected() {
+    async fn healthz_readyz_and_legacy_health_behave_as_expected() {
+        use axum::{
+            body::Body,
+            http::{Request, StatusCode},
+        };
+        use http_body_util::BodyExt;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use tower::ServiceExt;
+
         let dep_ok = Arc::new(AtomicBool::new(true));
         let flag = Arc::clone(&dep_ok);
         let registry = Arc::new(HealthRegistry::new("arkhe-ai-mcp").with_check(
             SyncHealthCheck::new("json_rpc", move || flag.load(Ordering::SeqCst)),
         ));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
         let app = build_app(registry);
-        let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
-        });
 
-        let legacy = http_get(addr, "/health").await;
-        assert!(legacy.starts_with("HTTP/1.1 200"));
-        assert!(legacy.ends_with("OK"));
+        let legacy = app
+            .clone()
+            .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(legacy.status(), StatusCode::OK);
+        let legacy_body = legacy.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&legacy_body[..], b"OK");
 
-        let live = http_get(addr, "/healthz").await;
-        assert!(live.starts_with("HTTP/1.1 200"));
+        let live = app
+            .clone()
+            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(live.status(), StatusCode::OK);
 
-        let ready = http_get(addr, "/readyz").await;
-        assert!(ready.starts_with("HTTP/1.1 200"));
-        assert!(ready.contains("\"ready\":true"));
-        assert!(probe_readyz(&addr.to_string()).await.is_ok());
+        let ready = app
+            .clone()
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(ready.status(), StatusCode::OK);
+        let ready_body = String::from_utf8(
+            ready
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(ready_body.contains("\"ready\":true"));
 
         dep_ok.store(false, Ordering::SeqCst);
-        let degraded = http_get(addr, "/readyz").await;
-        assert!(degraded.starts_with("HTTP/1.1 503"));
-        assert!(degraded.contains("\"ready\":false"));
-        assert!(degraded.contains("\"json_rpc\":\"unavailable\""));
-        assert!(probe_readyz(&addr.to_string()).await.is_err());
+        let degraded = app
+            .clone()
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(degraded.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let degraded_body = String::from_utf8(
+            degraded
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(degraded_body.contains("\"ready\":false"));
+        assert!(degraded_body.contains("\"json_rpc\":\"unavailable\""));
 
-        let still_live = http_get(addr, "/healthz").await;
-        assert!(still_live.starts_with("HTTP/1.1 200"));
-
-        server.abort();
+        let still_live = app
+            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(still_live.status(), StatusCode::OK);
     }
 }

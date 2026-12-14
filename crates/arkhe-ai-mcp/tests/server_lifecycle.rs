@@ -26,14 +26,12 @@ fn arkhe_mcp_serves_health_and_exits_cleanly_on_sigterm() {
             break;
         }
         if let Some(idx) = line.find("127.0.0.1:") {
-            let port: String = line[idx + "127.0.0.1:".len()..]
+            let candidate: String = line[idx..]
                 .chars()
-                .take_while(|c| c.is_ascii_digit())
+                .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ':')
                 .collect();
-            if !port.is_empty() {
-                bound_addr = Some(format!("127.0.0.1:{port}"));
-                break;
-            }
+            bound_addr = Some(candidate);
+            break;
         }
     }
 

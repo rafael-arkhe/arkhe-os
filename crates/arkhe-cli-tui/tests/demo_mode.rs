@@ -4,49 +4,43 @@ use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
 use arkhe_cli_tui::app::{App, Screen};
-use arkhe_cli_tui::data::{ArkheStatus, DataSource, MockDataSource};
+use arkhe_cli_tui::data::{ArkheStatus, DataSource, DataSourceMode, MockDataSource};
 use arkhe_cli_tui::runner::draw;
+use arkhe_cli_tui::runtime::{RuntimeConfig, RuntimeDataSource, DEFAULT_ENDPOINT};
 use arkhe_cli_tui::screens::InferState;
 use arkhe_cli_tui::theme::Palette;
 
 #[test]
-fn cli_without_args_exits_nonzero_with_localized_notice() {
-    let bin = env!("CARGO_BIN_EXE_arkhe-tui");
+fn live_default_endpoint_renders_disconnected_banner_when_unreachable() {
+    let config = RuntimeConfig::new(DEFAULT_ENDPOINT);
+    let data = RuntimeDataSource::new_disconnected(config, "connection refused");
+    assert_eq!(data.connection_info().mode, DataSourceMode::Disconnected);
+    assert!(!data.is_demo());
 
-    let pt = Command::new(bin)
-        .env("ARKHE_LANG", "pt-BR")
-        .output()
-        .expect("run arkhe-tui without args (pt-BR)");
-    assert!(
-        !pt.status.success(),
-        "expected non-zero exit without --demo"
-    );
-    let stderr_pt = String::from_utf8_lossy(&pt.stderr);
-    assert!(
-        stderr_pt.contains("--demo"),
-        "expected --demo instructions in pt-BR stderr, got: {stderr_pt}"
-    );
-    assert!(
-        stderr_pt.contains("arkhe-os-core"),
-        "expected backend notice in pt-BR stderr, got: {stderr_pt}"
-    );
+    let app = App::new();
+    let infer_state = InferState::default();
 
-    let en = Command::new(bin)
-        .env("ARKHE_LANG", "en-US")
-        .output()
-        .expect("run arkhe-tui without args (en-US)");
+    let backend = TestBackend::new(100, 24);
+    let mut terminal = Terminal::new(backend).expect("create test terminal");
+    terminal
+        .draw(|f| draw(f, &app, &infer_state, &data))
+        .expect("draw disconnected screen");
+
+    let buffer = terminal.backend().buffer();
+    let top_row: String = (0..100).map(|x| buffer[(x, 0)].symbol()).collect();
+
     assert!(
-        !en.status.success(),
-        "expected non-zero exit without --demo"
+        top_row.contains(ArkheStatus::Failed.symbol()),
+        "disconnected banner missing failure symbol (INV-TUI-05): {top_row}"
     );
-    let stderr_en = String::from_utf8_lossy(&en.stderr);
     assert!(
-        stderr_en.contains("--demo"),
-        "expected --demo instructions in en-US stderr, got: {stderr_en}"
+        top_row.contains("[DESCONECTADO]") || top_row.contains("[DISCONNECTED]"),
+        "disconnected banner missing localized label: {top_row}"
     );
+    let has_failed_fg = (0..100).any(|x| buffer[(x, 0)].fg == Palette::FAILED);
     assert!(
-        stderr_en.contains("arkhe-os-core"),
-        "expected backend notice in en-US stderr, got: {stderr_en}"
+        has_failed_fg,
+        "disconnected banner must use Palette::FAILED foreground color"
     );
 }
 
@@ -57,6 +51,7 @@ fn cli_unknown_arg_exits_nonzero() {
     for args in [&["--invalid"][..], &["--demo", "--extra"][..]] {
         let out = Command::new(bin)
             .args(args)
+            .env_remove("ARKHE_OS_URL")
             .env("ARKHE_LANG", "pt-BR")
             .output()
             .expect("run arkhe-tui with unknown args");
@@ -73,7 +68,7 @@ fn cli_unknown_arg_exits_nonzero() {
 }
 
 #[test]
-fn cli_help_exits_zero_and_documents_demo() {
+fn cli_help_exits_zero_and_documents_live_and_demo_options() {
     let bin = env!("CARGO_BIN_EXE_arkhe-tui");
 
     let out = Command::new(bin)
@@ -83,6 +78,14 @@ fn cli_help_exits_zero_and_documents_demo() {
         .expect("run arkhe-tui --help");
     assert!(out.status.success(), "expected --help to exit 0");
     let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("--endpoint"),
+        "expected --help output to document --endpoint, got: {stdout}"
+    );
+    assert!(
+        stdout.contains("--runtime-url"),
+        "expected --help output to document --runtime-url, got: {stdout}"
+    );
     assert!(
         stdout.contains("--demo"),
         "expected --help output to document --demo, got: {stdout}"
@@ -163,8 +166,12 @@ fn demo_inference_uses_blake3_and_labels_demo_digest() {
         .collect();
 
     assert!(
-        rendered.contains("digest demo:") || rendered.contains("demo digest:"),
-        "expected demo digest label in infer output: {rendered}"
+        rendered.contains("hash_demo:") || rendered.contains("demo_hash:"),
+        "expected demo hash label in infer output: {rendered}"
+    );
+    assert!(
+        rendered.contains("(DEMO simulado)") || rendered.contains("(DEMO simulated)"),
+        "expected demo hash suffix in infer output: {rendered}"
     );
     assert!(
         rendered.contains(&expected_hex),

@@ -108,7 +108,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu
-      - run: cargo build --release --workspace --target ${{ matrix.target }}
+      - run: cargo build --release --target ${{ matrix.target }}
       - name: "Empacotar binarios"
         run: |
           set -euo pipefail

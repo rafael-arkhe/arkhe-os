@@ -11,16 +11,12 @@ members = [
 
     # Camada 1 — Sistema Operativo
     "crates/arkhe-os-core",
-    "crates/arkhe-os-config",
     "crates/arkhe-os-modules",
-    "crates/arkhe-os-build",
     "crates/arkhe-os-boot",
     "crates/arkhe-os-verify",
     "crates/arkhe-os-wormgraph",
     "crates/arkhe-iso",
     "crates/arkhe-image-builder",
-    "crates/arkhe-flock",
-    "crates/arkhe-consensus-tpm",
 
     # Camada 2 — Servidor MCP de IA
     "crates/arkhe-ai-context",
@@ -33,26 +29,15 @@ members = [
     "crates/arkhe-code-review",
     "crates/arkhe-agents",
     "crates/arkhe-eval",
-    "crates/arkhe-bughunter",
-    "crates/arkhe-web4",
-    "tools/mmr_oracle",
-    "crates/arkhe-dotnet",
-    "crates/arkhe-domains",
-    "crates/arkhe-os-governance",
-    "crates/arkhe-pea",
     "crates/arkhe-mobile",
     "crates/arkhe-ffi",
     "crates/arkhe-cli-tui",
 
-    # Camada 4 — Experimentos
-    "crates/arkhe-ventoy",
-    "crates/arkhe-hubble-ml",
-    "crates/arkhe-experiments",
-
     # Replay & Exec
     "crates/arkhe-replay",
     "crates/arkhe-e2e",
-    "crates/arkhe-exec", "crates/arkhe-os-attest",
+    "crates/arkhe-exec",
+    "crates/arkhe-os-attest",
 ]
 
 [workspace.package]
@@ -67,11 +52,6 @@ hex = "0.4"
 async-trait = "0.1"
 # Camada 0
 blake3 = "1.5"
-ark-groth16 = "0.6.0"
-ark-bls12-381 = "0.6.0"
-ark-ff = "0.6.0"
-ark-ec = "0.6.0"
-ark-snark = "0.6.0"
 rand = "0.10"
 zeroize = "1.8"
 
@@ -103,9 +83,6 @@ axum = "0.8"
 tower = "0.5"
 hyper = "1"
 reqwest = { version = "0.12", features = ["json"] }
-
-# Camada 3
-tss-esapi = "7.5"
 
 # Dev
 criterion = "0.5"

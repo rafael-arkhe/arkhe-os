@@ -23,7 +23,15 @@ Workflow de CI: job `ptbr-localization` em `.github/workflows/ci.yml`.
 
 ## Guardrails de `pre-commit` e Auditoria Centralizada
 
-Este repositório consome o hub centralizado de guardrails em `rafael-arkhe/arkhe` por meio do workflow `.github/workflows/guardrail-audit.yml` (job `guardrail-audit`), que valida `.pre-commit-config.yaml`, a fixação por commit SHA de 40 caracteres e as referências de jobs em `AGENTS.md`.
+Este repositório consome o hub centralizado de guardrails em `rafael-arkhe/arkhe` por meio do workflow `.github/workflows/guardrail-audit.yml` (job `guardrail-audit`), que valida `Cargo.toml`, `.pre-commit-config.yaml`, a fixação por commit SHA de 40 caracteres, as referências de jobs em `AGENTS.md` e a paridade entre CI e guardrails locais.
+
+Execute o portão unificado de preflight localmente em um único comando antes de enviar um branch:
+
+```bash
+python3 tools/scripts/guardrail_preflight.py
+# Ou via hook local do pre-commit:
+pre-commit run guardrail-preflight --all-files
+```
 
 ```bash
 pip install pre-commit
@@ -44,9 +52,9 @@ RUSTFLAGS="-D warnings" cargo test --workspace --all-features
 RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
 ```
 
-### Python e TypeScript/Node (`ptbr-localization` e `python-ruff`)
+### Python e TypeScript/Node (`invariants`, `ptbr-localization`, `python-ruff`, `architecture-registry-guard`, `docs-i18n-parity`)
 
-Workflows de CI: job `ptbr-localization` em `.github/workflows/ci.yml` e job `python-ruff` em `.github/workflows/python-ruff.yml` (fixado por SHA em `rafael-arkhe/arkhe/.github/workflows/reusable-python-ruff.yml`, com configuração canônica em `ruff.toml`). Os hooks `ruff-check` e `ruff-format` em `.pre-commit-config.yaml` validam todos os arquivos `.py` em stage.
+Workflows de CI: jobs `invariants` e `ptbr-localization` em `.github/workflows/ci.yml`, job `python-ruff` em `.github/workflows/python-ruff.yml` (fixado por SHA em `rafael-arkhe/arkhe/.github/workflows/reusable-python-ruff.yml`, com configuração canônica em `ruff.toml`), além de `.github/workflows/architecture-registry-guard.yml` e `.github/workflows/docs-i18n-parity.yml`. Os hooks `ruff-check` e `ruff-format` em `.pre-commit-config.yaml` validam todos os arquivos `.py` em stage.
 
 ```bash
 pip install ruff==0.17.6
@@ -55,7 +63,11 @@ ruff format --check <caminho.py>
 python3 ../arkhe/tools/scripts/ruff_diff_check.py --base origin/main --head HEAD
 pre-commit validate-config
 pre-commit run ruff-check --files <caminho.py>
+python3 tools/scripts/guardrail_preflight.py
+python3 scripts/ci/check_telemetry_deps.py
 python3 scripts/ci/check_pt_br_locale.py
+python3 scripts/check_architecture_registry.py --repo rafael-arkhe/arkhe-os
+python3 scripts/check_docs_i18n_parity.py --mode strict
 node i18n/scripts/build_i18n.mjs --check
 node scripts/ci/check_ptbr_localization.mjs
 node scripts/ci/check_i18n_catalogs.mjs

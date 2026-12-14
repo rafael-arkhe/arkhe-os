@@ -207,23 +207,37 @@ fn render_output(
     frame.render_widget(block, area);
 
     let lines = if let Some(result) = &state.result {
-        let hash_label = if result.model_id == "arkhe-demo" {
-            arkhe_l10n::t("tui.infer.label.demo_digest")
-        } else {
-            arkhe_l10n::t("tui.infer.label.record_hash")
-        };
-        vec![
-            Line::from(result.output.clone()),
-            Line::from(""),
-            Line::from(vec![
-                ratatui::text::Span::styled("modelo:      ", Palette::dim()),
-                ratatui::text::Span::raw(result.model_id.clone()),
-            ]),
-            Line::from(vec![
-                ratatui::text::Span::styled(hash_label, Palette::dim()),
-                ratatui::text::Span::styled(
-                    HashChip::full(hex::encode(result.record_hash)).render(),
-                    Palette::accent(),
+        let mut out = Vec::new();
+        if result.is_demo {
+            out.push(Line::from(vec![
+                Span::styled("\u{26A0} ", Style::default().fg(Palette::PARTIAL)),
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.demo_output_notice"),
+                    Style::default().fg(Palette::PARTIAL),
+                ),
+            ]));
+        }
+        out.push(Line::from(result.output.clone()));
+        out.push(Line::from(""));
+        out.push(Line::from(vec![
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.infer.label.model"),
+                Palette::dim(),
+            ),
+            Span::raw(result.model_id.clone()),
+        ]));
+
+        let full_hash = HashChip::full(hex::encode(result.record_hash)).render();
+        if result.is_demo {
+            out.push(Line::from(vec![
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.label.demo_record_hash"),
+                    Style::default().fg(Palette::PARTIAL),
+                ),
+                Span::styled(full_hash, Style::default().fg(Palette::PARTIAL)),
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.demo_hash_suffix"),
+                    Style::default().fg(Palette::PARTIAL),
                 ),
             ]));
         } else {

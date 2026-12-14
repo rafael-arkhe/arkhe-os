@@ -32,10 +32,18 @@ fn build_app(registry: Arc<HealthRegistry>) -> Router {
     arkhe_observability::instrument_router(router, "arkhe-os-core")
 }
 
-const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
-
 #[tokio::main]
 async fn main() -> ExitCode {
+    if std::env::args().skip(1).any(|arg| arg == "--probe-readyz") {
+        return match probe_readyz(&resolve_bind_addr()).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("arkhe-os: erro: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
@@ -50,6 +58,47 @@ fn resolve_bind_addr() -> String {
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_string())
+}
+
+fn resolve_probe_addr(bind_addr: &str) -> String {
+    if let Some(port) = bind_addr.strip_prefix("0.0.0.0:") {
+        format!("127.0.0.1:{port}")
+    } else if let Some(port) = bind_addr.strip_prefix("[::]:") {
+        format!("[::1]:{port}")
+    } else if let Some(port) = bind_addr.strip_prefix(":::") {
+        format!("[::1]:{port}")
+    } else {
+        bind_addr.to_string()
+    }
+}
+
+async fn probe_readyz(addr: &str) -> Result<(), String> {
+    let target = resolve_probe_addr(addr);
+    tokio::time::timeout(PROBE_TIMEOUT, async move {
+        let mut stream = tokio::net::TcpStream::connect(&target)
+            .await
+            .map_err(|e| format!("falha ao conectar em {target}/readyz: {e}"))?;
+        let req = "GET /readyz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+        stream
+            .write_all(req.as_bytes())
+            .await
+            .map_err(|e| format!("falha ao enviar sonda /readyz: {e}"))?;
+        let mut resp = String::new();
+        stream
+            .read_to_string(&mut resp)
+            .await
+            .map_err(|e| format!("falha ao ler resposta /readyz: {e}"))?;
+        let status_line = resp.lines().next().unwrap_or_default();
+        if status_line.split_whitespace().nth(1) == Some("200") {
+            Ok(())
+        } else {
+            Err(format!(
+                "sonda /readyz retornou status inválido: {status_line}"
+            ))
+        }
+    })
+    .await
+    .map_err(|_| format!("tempo limite excedido na sonda /readyz em {addr}"))?
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -144,6 +193,24 @@ mod tests {
             .unwrap();
         assert_eq!(health.status(), StatusCode::OK);
 
+        let status = app
+            .clone()
+            .oneshot(Request::get("/status").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(status.status(), StatusCode::OK);
+        let status_body = String::from_utf8(
+            status
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(status_body.contains("liveness"));
+
         let metrics_resp = app
             .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
             .await
@@ -165,7 +232,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn healthz_readyz_and_legacy_health_behave_as_expected() {
+    async fn healthz_readyz_probe_and_legacy_health_behave_as_expected() {
         let dep_ok = Arc::new(AtomicBool::new(true));
         let flag = Arc::clone(&dep_ok);
         let registry = Arc::new(HealthRegistry::new("arkhe-os-core").with_check(
@@ -188,12 +255,14 @@ mod tests {
         let ready = http_get(addr, "/readyz").await;
         assert!(ready.starts_with("HTTP/1.1 200"));
         assert!(ready.contains("\"ready\":true"));
+        assert!(probe_readyz(&addr.to_string()).await.is_ok());
 
         dep_ok.store(false, Ordering::SeqCst);
         let degraded = http_get(addr, "/readyz").await;
         assert!(degraded.starts_with("HTTP/1.1 503"));
         assert!(degraded.contains("\"ready\":false"));
         assert!(degraded.contains("\"component_status\":\"unavailable\""));
+        assert!(probe_readyz(&addr.to_string()).await.is_err());
 
         let still_live = http_get(addr, "/healthz").await;
         assert!(still_live.starts_with("HTTP/1.1 200"));

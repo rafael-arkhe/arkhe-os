@@ -4,8 +4,8 @@
 use arkhe_os_core::types::GateResult;
 pub use arkhe_verify_primitives::{
     blake3_bytes, decode_and_verify_receipt_envelope, verify_receipt_envelope, EnvelopeError,
-    Fips204Context, MmrProofRef, ReceiptEnvelope, SuiteId, SuitePolicy,
-    ML_DSA_65_PUBLIC_KEY_LEN, RECEIPT_ENVELOPE_VERSION_V1,
+    Fips204Context, MmrProofRef, ReceiptEnvelope, SuiteId, SuitePolicy, ML_DSA_65_PUBLIC_KEY_LEN,
+    RECEIPT_ENVELOPE_VERSION_V1,
 };
 
 /// Emits a versioned [`ReceiptEnvelope`] over `artifact` using

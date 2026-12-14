@@ -5,9 +5,6 @@ members = [
     "crates/arkhe-health",
     "crates/arkhe-l10n",
     "crates/arkhe-observability",
-    "crates/arkhe-crypto-sharing",
-    "crates/arkhe-logos-blend",
-    "crates/arkhe-ipv7",
 
     # Camada 1 — Sistema Operativo
     "crates/arkhe-os-core",

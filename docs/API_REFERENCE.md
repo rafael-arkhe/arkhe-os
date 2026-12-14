@@ -1,6 +1,6 @@
 # Referência da API e Protocolos — Arkhe OS
 
-Este documento fornece a especificação completa das interfaces HTTP/REST, do protocolo MCP (Model Context Protocol), do formato de pacotes IPv7 e das funções C-ABI móveis do Arkhe OS.
+Este documento fornece a especificação completa das interfaces HTTP/REST, do protocolo MCP (Model Context Protocol) e das funções C-ABI móveis do Arkhe OS.
 
 ---
 
@@ -72,29 +72,7 @@ Libera a memória alocada por strings de retorno das funções FFI.
 
 ---
 
-## 4. Protocolo IPv7 Wire Frame (`crates/arkhe-ipv7`)
-
-O formato de pacotes IPv7 assegura comunicação com integridade de ponta a ponta:
-
-```text
- 0                   1                   2                   3
- 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-| Versão (7)   |  Tipo Payload  |      Reservado (16 bits)      |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                      Origem Node ID (32 bytes)                |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                     Destino Node ID (32 bytes)                |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                    Assinatura ML-DSA / Hash BLAKE3             |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                          Payload Data                         |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-```
-
----
-
-## 5. Variáveis de Ambiente e Flags CLI
+## 4. Variáveis de Ambiente e Flags CLI
 
 | Variável de Ambiente | Descrição | Valor Padrão |
 |---|---|---|

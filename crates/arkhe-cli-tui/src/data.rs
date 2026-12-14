@@ -236,6 +236,10 @@ pub struct InferenceResult {
     pub output: String,
     pub model_id: String,
     pub record_hash: [u8; 32],
+    #[serde(default)]
+    pub formal_verdict: Option<String>,
+    #[serde(default)]
+    pub execution_receipt_digest: Option<[u8; 32]>,
     pub cost: f64,
     pub input_tokens: usize,
     pub output_tokens: usize,
@@ -244,8 +248,19 @@ pub struct InferenceResult {
 }
 
 pub trait DataSource: Send + Sync {
+    fn connection_info(&self) -> ConnectionInfo {
+        ConnectionInfo {
+            mode: DataSourceMode::Live,
+            endpoint: None,
+            runtime_url: None,
+            error: None,
+        }
+    }
     fn is_demo(&self) -> bool {
-        false
+        self.connection_info().mode == DataSourceMode::Demo
+    }
+    fn connection_info(&self) -> ConnectionInfo {
+        ConnectionInfo::demo()
     }
     fn connection_info(&self) -> ConnectionInfo {
         if self.is_demo() {
@@ -416,8 +431,8 @@ impl MockDataSource {
 }
 
 impl DataSource for MockDataSource {
-    fn is_demo(&self) -> bool {
-        true
+    fn connection_info(&self) -> ConnectionInfo {
+        ConnectionInfo::demo()
     }
 
     fn global_state(&self) -> GlobalState {
@@ -458,6 +473,8 @@ impl DataSource for MockDataSource {
             output,
             model_id: "arkhe-demo".into(),
             record_hash: hash,
+            formal_verdict: None,
+            execution_receipt_digest: None,
             cost: 0.001,
             input_tokens: (prompt.chars().count() / 4).max(1),
             output_tokens: 16,

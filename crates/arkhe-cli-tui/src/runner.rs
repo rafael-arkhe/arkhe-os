@@ -191,7 +191,12 @@ pub fn draw_with_locale(
 ) {
     let size = frame.area();
     let conn = data.connection_info();
-    if conn.mode != crate::data::DataSourceMode::Live {
+    let has_banner = matches!(
+        conn.mode,
+        DataSourceMode::Demo | DataSourceMode::Disconnected
+    );
+
+    if has_banner {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -202,7 +207,7 @@ pub fn draw_with_locale(
             ])
             .split(size);
 
-        render_demo_banner(frame, chunks[0], &conn, locale);
+        render_mode_banner(frame, chunks[0], &conn, locale);
         render_tabs(frame, chunks[1], app.screen, locale);
         render_screen(frame, chunks[2], app, infer_state, data, &conn, locale);
         render_status_bar(frame, chunks[3], app, data, &conn, locale);
@@ -222,31 +227,32 @@ pub fn draw_with_locale(
     }
 }
 
-fn render_demo_banner(
+fn render_mode_banner(
     frame: &mut Frame<'_>,
     area: Rect,
     conn: &ConnectionInfo,
     locale: arkhe_l10n::Locale,
 ) {
-    let (style, text) = if conn.mode == crate::data::DataSourceMode::Demo {
-        (
-            Style::default()
-                .fg(Palette::PARTIAL)
-                .bg(Palette::SURFACE)
-                .add_modifier(Modifier::BOLD),
-            arkhe_l10n::t_for(locale, "tui.demo.banner").to_string(),
-        )
-    } else {
-        (
-            Style::default()
-                .fg(Palette::FAILED)
-                .bg(Palette::SURFACE)
-                .add_modifier(Modifier::BOLD),
-            arkhe_l10n::t_for(locale, "tui.banner.disconnected").to_string(),
-        )
+    let (symbol, text, color) = match conn.mode {
+        DataSourceMode::Demo => (
+            ArkheStatus::Partial.symbol(),
+            arkhe_l10n::t_for(locale, "tui.banner.demo"),
+            Palette::PARTIAL,
+        ),
+        DataSourceMode::Disconnected => (
+            ArkheStatus::Failed.symbol(),
+            arkhe_l10n::t_for(locale, "tui.banner.disconnected"),
+            Palette::FAILED,
+        ),
+        DataSourceMode::Live => return,
     };
+
+    let style = Style::default()
+        .fg(color)
+        .bg(Palette::SURFACE)
+        .add_modifier(Modifier::BOLD);
     let line = Line::from(vec![
-        Span::styled(format!(" {} ", ArkheStatus::Partial.symbol()), style),
+        Span::styled(format!(" {symbol} "), style),
         Span::styled(text, style),
     ]);
     frame.render_widget(Paragraph::new(line).style(style), area);

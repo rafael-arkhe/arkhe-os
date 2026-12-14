@@ -2,9 +2,9 @@
 resolver = "2"
 members = [
     # Camada 0 — Fundamentos
+    "crates/arkhe-health",
     "crates/arkhe-l10n",
     "crates/arkhe-observability",
-    "crates/arkhe-mmr",
     "crates/arkhe-crypto-sharing",
     "crates/arkhe-logos-blend",
     "crates/arkhe-ipv7",
@@ -59,7 +59,7 @@ members = [
 license = "AGPL-3.0-only"
 
 [workspace.dependencies]
-arkhe-mmr = { path = "crates/arkhe-mmr", version = "0.2.0" }
+arkhe-mmr = { git = "https://github.com/rafael-arkhe/arkhe", rev = "b15c6cd1ab427234b3c9e12ae2cc2945a56f61c5" }
 arkhe-replay = { path = "crates/arkhe-replay", version = "0.1.0" }
 arkhe-e2e = { path = "crates/arkhe-e2e", version = "0.1.0" }
 arkhe-exec = { path = "crates/arkhe-exec", version = "0.1.0" }

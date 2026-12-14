@@ -1,7 +1,6 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) e roteamento MCP do `arkhe-ai-mcp`.
 
-use crate::rpc::handle_rpc;
-use arkhe_runtime_client::{ArkheRuntimeClient, ProposedWork};
+use crate::rpc::{handle_rpc, handle_rpc_async, RuntimeHttpClient};
 use axum::{
     extract::{Json, State},
     http::StatusCode,
@@ -21,12 +20,12 @@ use std::{
 /// Timeout padrão aplicado às verificações locais de readiness.
 pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Estado compartilhado das sondas de prontidão e do cliente canônico `arkhe-runtime-client`.
+/// Estado compartilhado das sondas de prontidão e cliente HTTP do `arkhe-runtime`.
 #[derive(Clone)]
 pub struct McpProbeState {
     ready: Arc<AtomicBool>,
     probe_timeout: Duration,
-    runtime_client: Option<ArkheRuntimeClient>,
+    runtime_client: Option<RuntimeHttpClient>,
 }
 
 impl McpProbeState {
@@ -69,6 +68,15 @@ impl McpProbeState {
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.probe_timeout = timeout;
         self
+    }
+
+    pub fn with_runtime_client(mut self, client: Option<RuntimeHttpClient>) -> Self {
+        self.runtime_client = client;
+        self
+    }
+
+    pub fn runtime_client(&self) -> Option<&RuntimeHttpClient> {
+        self.runtime_client.as_ref()
     }
 
     pub fn set_ready(&self, ready: bool) {
@@ -132,140 +140,9 @@ async fn readyz(State(state): State<McpProbeState>) -> Response {
     }
 }
 
-fn jsonrpc_tool_text(id: Value, text: String, is_error: bool) -> Json<Value> {
-    Json(json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "result": {
-            "content": [{
-                "type": "text",
-                "text": text
-            }],
-            "isError": is_error
-        }
-    }))
-}
-
-fn jsonrpc_error(id: Value, code: i64, message: impl Into<String>) -> Json<Value> {
-    Json(json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": {"code": code, "message": message.into()}
-    }))
-}
-
-async fn handle_runtime_tool_call(
-    state: &McpProbeState,
-    id: Value,
-    name: &str,
-    args: &Value,
-) -> Json<Value> {
-    let Some(client) = state.runtime_client() else {
-        return jsonrpc_error(
-            id,
-            -32001,
-            "ARKHE_RUNTIME_URL não configurado neste servidor arkhe-ai-mcp",
-        );
-    };
-
-    match name {
-        "arkhe_submit_work" => {
-            let Some(prompt) = args
-                .get("prompt")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-            else {
-                return jsonrpc_error(id, -32602, "parâmetro obrigatório 'prompt' ausente");
-            };
-            let capability = args
-                .get("capability")
-                .and_then(Value::as_str)
-                .unwrap_or("text_generation");
-            let actor = args
-                .get("actor")
-                .and_then(Value::as_str)
-                .unwrap_or("arkhe-ai-mcp");
-            let trust_anchor = args.get("trust_anchor").and_then(Value::as_str);
-            let now_secs = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_secs() as i64)
-                .unwrap_or(0);
-            let work = ProposedWork::from_prompt(actor, prompt, capability, trust_anchor, now_secs);
-            match client.submit_work(&work).await {
-                Ok(resp) => {
-                    jsonrpc_tool_text(id, serde_json::to_string(&resp).unwrap_or_default(), false)
-                }
-                Err(err) => {
-                    jsonrpc_tool_text(id, format!("erro ao submeter trabalho: {err}"), true)
-                }
-            }
-        }
-        "arkhe_get_evidence" => {
-            let Some(digest) = args
-                .get("digest")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-            else {
-                return jsonrpc_error(id, -32602, "parâmetro obrigatório 'digest' ausente");
-            };
-            match client.get_evidence(digest).await {
-                Ok(envelope) => jsonrpc_tool_text(
-                    id,
-                    serde_json::to_string(&envelope).unwrap_or_default(),
-                    false,
-                ),
-                Err(err) => {
-                    jsonrpc_tool_text(id, format!("erro ao consultar evidência: {err}"), true)
-                }
-            }
-        }
-        "arkhe_get_object" => {
-            let Some(kind) = args
-                .get("kind")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-            else {
-                return jsonrpc_error(id, -32602, "parâmetro obrigatório 'kind' ausente");
-            };
-            let Some(digest) = args
-                .get("digest")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-            else {
-                return jsonrpc_error(id, -32602, "parâmetro obrigatório 'digest' ausente");
-            };
-            match client.get_object(kind, digest).await {
-                Ok(obj) => {
-                    jsonrpc_tool_text(id, serde_json::to_string(&obj).unwrap_or_default(), false)
-                }
-                Err(err) => jsonrpc_tool_text(id, format!("erro ao consultar objeto: {err}"), true),
-            }
-        }
-        _ => jsonrpc_error(id, -32602, "ferramenta desconhecida"),
-    }
-}
-
 async fn mcp(State(state): State<McpProbeState>, Json(body): Json<Value>) -> Json<Value> {
-    if body.get("method").and_then(Value::as_str) == Some("tools/call") {
-        let name = body
-            .pointer("/params/name")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if matches!(
-            name,
-            "arkhe_submit_work" | "arkhe_get_evidence" | "arkhe_get_object"
-        ) {
-            let id = body.get("id").cloned().unwrap_or(Value::Null);
-            let args = body
-                .pointer("/params/arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            return handle_runtime_tool_call(&state, id, name, &args).await;
-        }
-    }
-
     let raw = body.to_string();
-    match serde_json::from_str(&handle_rpc(&raw)) {
+    match serde_json::from_str(&handle_rpc_async(&raw, state.runtime_client()).await) {
         Ok(value) => Json(value),
         Err(_) => Json(json!({
             "jsonrpc": "2.0",
@@ -339,30 +216,58 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mcp_submit_work_uses_shared_runtime_client_contract() {
-        let mock_runtime = Router::new().route(
-            "/v1/work",
-            post(|Json(body): Json<Value>| async move {
-                let work: ProposedWork =
-                    serde_json::from_value(body).expect("deve enviar ProposedWork canônico");
-                (
-                    StatusCode::OK,
-                    Json(json!({
-                        "record_hash": "ab".repeat(32),
-                        "intent_digest": work.intent.digest().to_hex(),
-                        "worker_digest": "cd".repeat(32),
-                        "formal_verdict": format!("ok:{}", work.intent.requested_by),
-                    })),
-                )
-            }),
-        );
+    async fn mcp_tools_query_arkhe_runtime_health_and_evidence_via_http() {
+        use axum::extract::Path;
+        use axum::http::HeaderMap;
+
+        let valid_digest = "a".repeat(64);
+        let digest_clone = valid_digest.clone();
+
+        let runtime_app = Router::new()
+            .route(
+                "/health",
+                get(|headers: HeaderMap| async move {
+                    if headers.get("authorization").and_then(|v| v.to_str().ok())
+                        != Some("Bearer test-token")
+                    {
+                        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "auth"})));
+                    }
+                    (StatusCode::OK, Json(json!({"status": "ok"})))
+                }),
+            )
+            .route(
+                "/v1/evidence/{digest}",
+                get(move |headers: HeaderMap, Path(d): Path<String>| {
+                    let expected = digest_clone.clone();
+                    async move {
+                        if headers.get("authorization").and_then(|v| v.to_str().ok())
+                            != Some("Bearer test-token")
+                        {
+                            return (StatusCode::UNAUTHORIZED, Json(json!({"error": "auth"})));
+                        }
+                        if d == expected {
+                            (
+                                StatusCode::OK,
+                                Json(json!({
+                                    "record_hash": expected,
+                                    "kind": "work-authorization",
+                                })),
+                            )
+                        } else {
+                            (StatusCode::NOT_FOUND, Json(json!({"error": "not found"})))
+                        }
+                    }
+                }),
+            );
+
         let rt_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let rt_addr = rt_listener.local_addr().unwrap();
         let rt_server = tokio::spawn(async move {
-            let _ = axum::serve(rt_listener, mock_runtime).await;
+            let _ = axum::serve(rt_listener, runtime_app).await;
         });
 
-        let client = ArkheRuntimeClient::new(format!("http://{rt_addr}"), None).unwrap();
+        let client =
+            RuntimeHttpClient::new(format!("http://{rt_addr}"), Some("test-token".to_string()));
         let probe_state = McpProbeState::new(true).with_runtime_client(client);
         let mcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mcp_addr = mcp_listener.local_addr().unwrap();
@@ -370,33 +275,51 @@ mod tests {
             let _ = axum::serve(mcp_listener, build_router(probe_state)).await;
         });
 
-        let payload = json!({
-            "jsonrpc": "2.0",
-            "id": 99,
-            "method": "tools/call",
-            "params": {
-                "name": "arkhe_submit_work",
-                "arguments": {
-                    "prompt": "verificar postura",
-                    "capability": "text_generation"
+        let http = reqwest::Client::new();
+        let health_resp: Value = http
+            .post(format!("http://{mcp_addr}/mcp"))
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {"name": "arkhe_runtime_health"}
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(health_resp["result"]["isError"], false);
+        let health_text = health_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        let health_json: Value = serde_json::from_str(health_text).unwrap();
+        assert_eq!(health_json["reachable"], true);
+        assert_eq!(health_json["body"]["status"], "ok");
+
+        let ev_resp: Value = http
+            .post(format!("http://{mcp_addr}/mcp"))
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_evidence_get",
+                    "arguments": {"digest": valid_digest}
                 }
-            }
-        })
-        .to_string();
-        let mut stream = TcpStream::connect(mcp_addr).await.unwrap();
-        let req = format!(
-            "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            payload.len(),
-            payload
-        );
-        stream.write_all(req.as_bytes()).await.unwrap();
-        let mut raw = String::new();
-        stream.read_to_string(&mut raw).await.unwrap();
-        let (_, body_str) = raw.split_once("\r\n\r\n").unwrap();
-        let body: Value = serde_json::from_str(body_str.trim()).unwrap();
-        assert_eq!(body["result"]["isError"], false);
-        let text = body["result"]["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains("ok:arkhe-ai-mcp"));
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(ev_resp["result"]["isError"], false);
+        let ev_text = ev_resp["result"]["content"][0]["text"].as_str().unwrap();
+        let ev_json: Value = serde_json::from_str(ev_text).unwrap();
+        assert_eq!(ev_json["found"], true);
+        assert_eq!(ev_json["envelope"]["kind"], "work-authorization");
 
         mcp_server.abort();
         rt_server.abort();

@@ -180,6 +180,115 @@ pub fn map_components(
     (state, gates)
 }
 
+/// Wire-compatible `WorkIntent` matching `arkhe-core::work::WorkIntent`
+/// (`#[serde(deny_unknown_fields)]`), with 32-byte BLAKE3 digest arrays.
+#[derive(Debug, Serialize)]
+pub struct WorkIntentPayload {
+    pub requested_by: String,
+    pub intent_type: &'static str,
+    pub target: [u8; 32],
+    pub parameters_digest: [u8; 32],
+    pub context_refs: Vec<[u8; 32]>,
+    pub request_identity: [u8; 32],
+    pub claimed_created_at: i64,
+}
+
+/// Wire-compatible `TelemetryInput` matching `arkhe-cognition-bridge::TelemetryInput`.
+#[derive(Debug, Serialize)]
+pub struct TelemetryInputPayload {
+    pub cpu_usage: f64,
+    pub network_latency: f64,
+    pub active_connections: f64,
+    pub memory_usage: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_goal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scenario_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scenario_metadata: Option<serde_json::Value>,
+}
+
+/// Wire-compatible `ProposedWork` matching `arkhe-runtime::server::ProposedWork`
+/// (`#[serde(deny_unknown_fields)]`).
+#[derive(Debug, Serialize)]
+pub struct ProposedWorkPayload {
+    pub intent: WorkIntentPayload,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub telemetry: Option<TelemetryInputPayload>,
+}
+
+pub fn map_capability_to_intent_type(capability: &str) -> &'static str {
+    match capability.trim().to_ascii_lowercase().as_str() {
+        "publish" => "Publish",
+        "simulate" => "Simulate",
+        "query" | "query_knowledge_base" | "search" => "QueryKnowledgeBase",
+        "triage" | "triage_report" => "TriageReport",
+        "release" | "release_software" => "ReleaseSoftware",
+        "implement" | "code_generation" => "Implement",
+        _ => "DraftDocument",
+    }
+}
+
+pub fn build_proposed_work_payload(
+    prompt: &str,
+    capability: &str,
+    trust_anchor: Option<&str>,
+) -> ProposedWorkPayload {
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let requested_by = trust_anchor
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("arkhe-cli-tui")
+        .to_string();
+    let target = *blake3::hash(format!("arkhe-tui:target:{capability}:{prompt}").as_bytes())
+        .as_bytes();
+    let parameters_digest = *blake3::hash(prompt.as_bytes()).as_bytes();
+    let request_identity = *blake3::hash(
+        format!("AKG:REQUEST:v1\0{requested_by}:{capability}:{now_secs}:{prompt}").as_bytes(),
+    )
+    .as_bytes();
+
+    ProposedWorkPayload {
+        intent: WorkIntentPayload {
+            requested_by,
+            intent_type: map_capability_to_intent_type(capability),
+            target,
+            parameters_digest,
+            context_refs: Vec::new(),
+            request_identity,
+            claimed_created_at: now_secs,
+        },
+        telemetry: Some(TelemetryInputPayload {
+            cpu_usage: 25.0,
+            network_latency: 15.0,
+            active_connections: 1.0,
+            memory_usage: 30.0,
+            external_goal: Some(prompt.to_string()),
+            scenario_id: Some(capability.to_string()),
+            scenario_metadata: Some(serde_json::json!({
+                "source": "arkhe-cli-tui",
+                "capability": capability,
+                "trust_anchor": trust_anchor,
+            })),
+        }),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkResponsePayload {
+    record_hash: Option<String>,
+    output: Option<String>,
+    formal_verdict: Option<String>,
+    execution_receipt_digest: Option<String>,
+    model_id: Option<String>,
+    cost: Option<f64>,
+    input_tokens: Option<usize>,
+    output_tokens: Option<usize>,
+}
+
 pub struct RuntimeDataSource {
     config: RuntimeConfig,
     snapshot: Arc<RwLock<RuntimeSnapshot>>,
@@ -405,30 +514,9 @@ impl DataSource for RuntimeDataSource {
             return Err(arkhe_l10n::t("tui.infer.error.no_runtime").to_string());
         };
 
-        let work_url = format!("{}/v1/work", runtime_url.trim_end_matches('/'));
+        let work_url = format!("{}/v1/work/simple", runtime_url.trim_end_matches('/'));
         let trust_anchor = self.global_state().trust_anchor;
-        let now_secs = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() as i64)
-            .unwrap_or(0);
-        let work = ProposedWork::from_prompt(
-            "arkhe-cli-tui",
-            prompt,
-            capability,
-            trust_anchor.as_deref(),
-            now_secs,
-        );
-        let sdk_client = ArkheRuntimeClient::with_timeout(
-            runtime_url.to_string(),
-            self.config.runtime_token.clone(),
-            self.config.execute_timeout,
-        )
-        .map_err(|err| {
-            arkhe_l10n::t_fmt(
-                "tui.infer.error.runtime_request",
-                &[("url", &work_url), ("detail", &err.to_string())],
-            )
-        })?;
+        let payload = build_proposed_work_payload(prompt, capability, trust_anchor.as_deref());
 
         self.runtime.block_on(async {
             let parsed = sdk_client
@@ -460,15 +548,36 @@ impl DataSource for RuntimeDataSource {
                 arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
             })?;
 
-            let output = parsed.formal_verdict.unwrap_or_else(|| "OK".to_string());
+            let record_hash = parsed
+                .record_hash
+                .as_deref()
+                .and_then(parse_hash32)
+                .ok_or_else(|| {
+                    arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
+                })?;
+
+            let execution_receipt_digest = parsed
+                .execution_receipt_digest
+                .as_deref()
+                .and_then(parse_hash32);
+
+            let formal_verdict = parsed.formal_verdict.clone();
+            let output = parsed
+                .output
+                .or_else(|| parsed.formal_verdict.clone())
+                .unwrap_or_else(|| "OK".to_string());
 
             Ok(InferenceResult {
                 output,
                 model_id: "arkhe-runtime".into(),
                 record_hash,
-                cost: 0.0,
-                input_tokens: (prompt.chars().count() / 4).max(1),
-                output_tokens: 0,
+                formal_verdict,
+                execution_receipt_digest,
+                cost: parsed.cost.unwrap_or(0.0),
+                input_tokens: parsed
+                    .input_tokens
+                    .unwrap_or_else(|| (prompt.chars().count() / 4).max(1)),
+                output_tokens: parsed.output_tokens.unwrap_or(0),
                 is_demo: false,
             })
         })

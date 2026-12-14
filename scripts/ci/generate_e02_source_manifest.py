@@ -116,12 +116,16 @@ def main() -> int:
         else (REPO_ROOT / "output/ci-e02").resolve()
     )
     evidence_dir.mkdir(parents=True, exist_ok=True)
-    output_path = Path(args.output).resolve() if args.output else evidence_dir / "SOURCE-MANIFEST.json"
+    output_path = (
+        Path(args.output).resolve() if args.output else evidence_dir / "SOURCE-MANIFEST.json"
+    )
 
     manifest = build_manifest(REPO_ROOT, args.submodule, evidence_dir)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"Generated E02 source manifest at {output_path} (submodule {manifest['submodule']['commit']})")
+    print(
+        f"Generated E02 source manifest at {output_path} (submodule {manifest['submodule']['commit']})"
+    )
     return 0
 
 

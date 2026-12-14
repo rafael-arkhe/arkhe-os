@@ -1,9 +1,10 @@
 use std::process::ExitCode;
+use std::sync::Arc;
 
+use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use arkhe_os_core::status::component_status;
 use arkhe_os_core::telemetry;
-use axum::{routing::get, Json, Router};
-use std::sync::Arc;
+use axum::{middleware, routing::get, Json, Router};
 
 fn default_health_registry() -> Arc<HealthRegistry> {
     let mut registry = HealthRegistry::new("arkhe-os-core").with_check(SyncHealthCheck::new(
@@ -23,10 +24,12 @@ fn default_health_registry() -> Arc<HealthRegistry> {
 }
 
 fn build_app(registry: Arc<HealthRegistry>) -> Router {
-    Router::new()
+    let router = Router::new()
         .route("/health", get(|| async { "OK" }))
         .route("/status", get(|| async { Json(component_status()) }))
         .merge(arkhe_health::axum::router(registry))
+        .layer(middleware::from_fn(telemetry::http_trace_middleware));
+    arkhe_observability::instrument_router(router, "arkhe-os-core")
 }
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
@@ -50,23 +53,29 @@ fn resolve_bind_addr() -> String {
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let app = Router::new()
-        .route("/health", get(|| async { "OK" }))
-        .route("/status", get(|| async { Json(component_status()) }));
+    let telemetry_guard = arkhe_telemetry::init("arkhe-os", "info")
+        .await
+        .map_err(|e| format!("falha ao inicializar telemetria: {e}"))?;
+
+    let app = build_app(default_health_registry());
 
     let addr = resolve_bind_addr();
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
         .map_err(|e| format!("falha ao vincular endereço {addr}: {e}"))?;
     let local_addr = listener.local_addr()?;
-    println!("arkhe-os em execução em {local_addr}");
+    tracing::info!(addr = %local_addr, "arkhe-os em execução em {local_addr}");
 
-    axum::serve(listener, app)
+    let serve_result = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await
-        .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"))?;
+        .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"));
 
-    println!("arkhe-os encerrado com sucesso");
+    if serve_result.is_ok() {
+        tracing::info!("arkhe-os encerrado com sucesso");
+    }
+    telemetry_guard.shutdown().await;
+    serve_result?;
     Ok(())
 }
 
@@ -102,26 +111,32 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn default_bind_addr_is_port_8080() {
-        assert_eq!(DEFAULT_BIND_ADDR, "0.0.0.0:8080");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::build_router;
     use axum::{
         body::Body,
         http::{Request, StatusCode},
     };
     use http_body_util::BodyExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tower::ServiceExt;
+
+    async fn http_get(addr: std::net::SocketAddr, path: &str) -> String {
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let req = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut resp = String::new();
+        stream.read_to_string(&mut resp).await.unwrap();
+        resp
+    }
+
+    #[test]
+    fn default_bind_addr_is_port_8080() {
+        assert_eq!(DEFAULT_BIND_ADDR, "0.0.0.0:8080");
+    }
 
     #[tokio::test]
     async fn metrics_endpoint_exposes_http_counters_and_histograms() {
-        let app = build_router();
+        let app = build_app(default_health_registry());
         let health = app
             .clone()
             .oneshot(Request::get("/health").body(Body::empty()).unwrap())
@@ -147,22 +162,6 @@ mod tests {
         assert!(body.contains("http_requests_total"));
         assert!(body.contains("http_request_duration_seconds_bucket"));
         assert!(body.contains("service=\"arkhe-os-core\""));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    async fn http_get(addr: std::net::SocketAddr, path: &str) -> String {
-        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let req = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-        stream.write_all(req.as_bytes()).await.unwrap();
-        let mut resp = String::new();
-        stream.read_to_string(&mut resp).await.unwrap();
-        resp
     }
 
     #[tokio::test]

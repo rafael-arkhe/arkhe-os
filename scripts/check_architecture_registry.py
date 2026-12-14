@@ -295,6 +295,7 @@ def scan_cargo_workspaces(repo_root: Path, skip_top_dirs: set[str] | None = None
             continue
         manifest_path = Path(dirpath) / "Cargo.toml"
         rel_dir = Path(dirpath).relative_to(repo_root).as_posix()
+        rel_manifest = manifest_path.relative_to(repo_root).as_posix()
         try:
             manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8", errors="replace"))
         except Exception:
@@ -396,8 +397,68 @@ def validate_workspaces(
 
     return errors
 
+    # 3. Validação dos pinos Cargo de arkhe-core apontando para arkhe-chain.
+    allowed_revs = {min_core_rev}
+    extra_allowed = cm.get("allowed_arkhe_core_revs")
+    if isinstance(extra_allowed, list):
+        allowed_revs.update(str(r) for r in extra_allowed)
+    legacy_by_repo = cm.get("allowed_legacy_arkhe_core_revs")
+    if isinstance(legacy_by_repo, dict):
+        repo_legacy = legacy_by_repo.get(repo_name)
+        if isinstance(repo_legacy, list):
+            allowed_revs.update(str(r) for r in repo_legacy)
 
-def validate_repository(repo_root: Path, repo_name: str, registry_path: Path) -> list[str]:
+    skip_top = skip_top_dirs or set()
+    for dirpath, dirnames, filenames in os.walk(repo_root):
+        is_root = Path(dirpath) == repo_root
+        dirnames[:] = sorted(
+            d for d in dirnames if d not in IGNORED_DIRS and not (is_root and d in skip_top)
+        )
+        if "Cargo.toml" not in filenames:
+            continue
+        manifest_path = Path(dirpath) / "Cargo.toml"
+        rel_path = manifest_path.relative_to(repo_root).as_posix()
+        try:
+            manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            # Erro de parsing TOML já reportado em scan_cargo_manifests.
+            continue
+
+        dep_tables = [
+            manifest.get("workspace", {}).get("dependencies", {}),
+            manifest.get("dependencies", {}),
+            manifest.get("dev-dependencies", {}),
+            manifest.get("build-dependencies", {}),
+        ]
+        for deps in dep_tables:
+            if not isinstance(deps, dict):
+                continue
+            core_dep = deps.get("arkhe-core")
+            if not isinstance(core_dep, dict):
+                continue
+            git_url = core_dep.get("git", "")
+            if "arkhe-chain" not in str(git_url):
+                continue
+            rev = core_dep.get("rev")
+            if not isinstance(rev, str) or not GIT_REV_RE.match(rev):
+                errors.append(
+                    f"{rel_path}: dependência arkhe-core deve fixar 'rev' Git completo de 40 hex (obtido: {rev!r})"
+                )
+            elif rev not in allowed_revs:
+                errors.append(
+                    f"{rel_path}: pino obsoleto ou divergente de arkhe-core (rev={rev}); "
+                    f"esperado mínimo/canônico {min_core_rev}"
+                )
+
+    return errors
+
+
+def validate_repository(
+    repo_root: Path,
+    repo_name: str,
+    registry_path: Path,
+    manifest_override: Path | None = None,
+) -> list[str]:
     """Executa a validação fail-closed do registro arquitetural."""
     errors: list[str] = []
     registry = load_registry(registry_path)

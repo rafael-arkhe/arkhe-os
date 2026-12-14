@@ -23,6 +23,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::MmrState;
 
+/// Contrato de costura para verificação criptográfica de assinaturas de checkpoint (`INV-CLL-02`).
+pub trait SignatureVerifier {
+    /// Verifica `sig` sobre `payload` usando a chave pública Ed25519 `pk`.
+    fn verify(&self, pk: &[u8; 32], payload: &[u8], sig: &[u8; 64]) -> bool;
+}
+
 /// Checkpoint CLL.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Checkpoint {
@@ -76,6 +82,20 @@ impl Checkpoint {
                 let mut sig_arr = [0u8; 64];
                 sig_arr.copy_from_slice(sig);
                 verify_ed25519(&pk, &payload, &sig_arr)
+            }
+            _ => false,
+        }
+    }
+
+    /// Verifica a assinatura do checkpoint usando um verificador injetado (`INV-CLL-02`).
+    #[must_use]
+    pub fn verify_signature_with<V: SignatureVerifier + ?Sized>(&self, verifier: &V) -> bool {
+        match (&self.signature, self.public_key) {
+            (Some(sig), Some(pk)) if sig.len() == 64 => {
+                let payload = self.signing_payload();
+                let mut sig_arr = [0u8; 64];
+                sig_arr.copy_from_slice(sig);
+                verifier.verify(&pk, &payload, &sig_arr)
             }
             _ => false,
         }
@@ -155,5 +175,58 @@ mod tests {
         let json = serde_json::to_string(&cp).unwrap();
         assert!(json.contains("arkhe:test"));
         assert!(json.contains("tree_size"));
+    }
+
+    struct Ed25519DalekTestVerifier;
+
+    impl SignatureVerifier for Ed25519DalekTestVerifier {
+        fn verify(&self, pk: &[u8; 32], payload: &[u8], sig: &[u8; 64]) -> bool {
+            let Ok(verifying_key) = ed25519_dalek::VerifyingKey::from_bytes(pk) else {
+                return false;
+            };
+            let signature = ed25519_dalek::Signature::from_bytes(sig);
+            verifying_key.verify_strict(payload, &signature).is_ok()
+        }
+    }
+
+    #[test]
+    fn inv_cll_02_seam_real_ed25519_signing_key_verifies_and_rejects_tampering() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let mut mmr = MmrState::empty();
+        mmr.append([0xAA; 32]).unwrap();
+        mmr.append([0xBB; 32]).unwrap();
+
+        let signing_key = SigningKey::from_bytes(&[0x42; 32]);
+        let mut cp = Checkpoint::from_mmr("arkhe:seam", &mmr, 1_700_000_200);
+        let signature = signing_key.sign(&cp.signing_payload());
+        cp.signature = Some(signature.to_bytes().to_vec());
+        cp.public_key = Some(signing_key.verifying_key().to_bytes());
+
+        // Seam real com ed25519-dalek aceita assinatura válida.
+        assert!(cp.verify_signature_with(&Ed25519DalekTestVerifier));
+
+        // Checkpoint adulterado deve ser rejeitado.
+        let mut tampered_root = cp.clone();
+        tampered_root.root[0] ^= 0xFF;
+        assert!(!tampered_root.verify_signature_with(&Ed25519DalekTestVerifier));
+
+        let mut tampered_size = cp.clone();
+        tampered_size.tree_size += 1;
+        assert!(!tampered_size.verify_signature_with(&Ed25519DalekTestVerifier));
+
+        // Chave pública diferente deve ser rejeitada.
+        let wrong_key = SigningKey::from_bytes(&[0x99; 32]);
+        let mut wrong_pk = cp.clone();
+        wrong_pk.public_key = Some(wrong_key.verifying_key().to_bytes());
+        assert!(!wrong_pk.verify_signature_with(&Ed25519DalekTestVerifier));
+
+        // Assinatura zerada deve ser rejeitada.
+        let mut zero_sig = cp.clone();
+        zero_sig.signature = Some(vec![0u8; 64]);
+        assert!(!zero_sig.verify_signature_with(&Ed25519DalekTestVerifier));
+
+        // Stub atual em verify_ed25519 permanece fail-closed até o Commit 3.
+        assert!(!cp.verify_signature());
     }
 }

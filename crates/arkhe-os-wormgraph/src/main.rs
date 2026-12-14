@@ -9,7 +9,11 @@ const DEFAULT_DATA_DIR: &str = "/var/lib/arkhe/wormgraph";
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let _ = tracing_subscriber::fmt::try_init();
+    let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(env_filter)
+        .try_init();
 
     let data_dir = resolve_data_dir();
     match run(data_dir).await {
@@ -35,11 +39,9 @@ async fn run(data_dir: PathBuf) -> Result<(), String> {
         ..WalConfig::default()
     };
 
-    let mut wal = WriteAheadLog::open(wal_config)
-        .map_err(|e| format!("falha ao abrir WAL em '{}': {e}", data_dir.display()))?;
-    let recovered = wal.recover().map_err(|e| {
+    let (_wal, recovered) = WriteAheadLog::open_and_recover(wal_config).map_err(|e| {
         format!(
-            "falha ao recuperar entradas WAL em '{}': {e}",
+            "falha ao abrir e recuperar entradas WAL em '{}': {e}",
             data_dir.display()
         )
     })?;

@@ -194,7 +194,6 @@ impl WormGraph {
 #[cfg(test)]
 mod tests {
     use super::cid::*;
-    use super::mmr::*;
     use super::record::*;
     use super::*;
     use arkhe_os_core::types::ArkheHash;

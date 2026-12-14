@@ -644,6 +644,7 @@ dependencies = [
  "arkhe-wormgraph",
  "blake3",
  "cid",
+ "ed25519-dalek 3.0.0",
  "hex",
  "rusqlite",
  "serde",

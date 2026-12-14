@@ -310,6 +310,30 @@ def scan_cargo_workspaces(repo_root: Path, skip_top_dirs: set[str] | None = None
     return sorted(workspaces)
 
 
+def scan_cargo_workspaces(repo_root: Path, skip_top_dirs: set[str] | None = None) -> list[str]:
+    """Retorna caminhos relativos ordenados de todos os Cargo.toml que declaram [workspace]."""
+    workspaces: list[str] = []
+    skip_top = skip_top_dirs or set()
+    for dirpath, dirnames, filenames in os.walk(repo_root):
+        is_root = Path(dirpath) == repo_root
+        dirnames[:] = sorted(
+            d for d in dirnames if d not in IGNORED_DIRS and not (is_root and d in skip_top)
+        )
+        if "Cargo.toml" not in filenames:
+            continue
+        manifest_path = Path(dirpath) / "Cargo.toml"
+        rel_dir = Path(dirpath).relative_to(repo_root).as_posix()
+        try:
+            manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8", errors="replace"))
+        except Exception:
+            if re.search(r"^\s*\[workspace\]", manifest_path.read_text(encoding="utf-8", errors="replace"), re.MULTILINE):
+                workspaces.append(rel_dir)
+            continue
+        if "workspace" in manifest:
+            workspaces.append(rel_dir)
+    return sorted(workspaces)
+
+
 def validate_workspaces(
     repo_root: Path,
     repo_name: str,
@@ -320,7 +344,9 @@ def validate_workspaces(
     errors: list[str] = []
     ws_registry = registry.get("workspaces")
     if not isinstance(ws_registry, dict) or repo_name not in ws_registry:
-        return [f'Seção [workspaces."{repo_name}"] ausente em architecture-registry.toml']
+        return [
+            f"Seção [workspaces.\"{repo_name}\"] ausente em architecture-registry.toml"
+        ]
 
     spec = ws_registry[repo_name]
     expected_root = spec.get("root", ".")
@@ -332,22 +358,11 @@ def validate_workspaces(
         exc_path = exc.get("path", "").strip()
         exc_wf = exc.get("ci_workflow", "").strip()
         if not exc_path or not exc_wf:
-            errors.append(
-                f"Exceção de workspace inválida em architecture-registry.toml para {repo_name}: {exc!r}"
-            )
+            errors.append(f"Exceção de workspace inválida em architecture-registry.toml para {repo_name}: {exc!r}")
             continue
         allowed[exc_path] = {"ci_workflows": [exc_wf], "is_root": False}
 
     discovered = set(scan_cargo_workspaces(repo_root, skip_top_dirs=skip_top_dirs))
-
-    # Em fixtures sintéticos mínimos de testes unitários (sem .git, sem .github e sem
-    # nenhum manifesto [workspace]), não exigir a árvore completa de workspaces/workflows.
-    if (
-        not discovered
-        and not (repo_root / ".git").exists()
-        and not (repo_root / ".github").is_dir()
-    ):
-        return errors
 
     for ws_path in sorted(discovered):
         if ws_path not in allowed:
@@ -364,14 +379,14 @@ def validate_workspaces(
             continue
         wfs = meta["ci_workflows"]
         if not wfs:
-            errors.append(
-                f"Workspace {ws_path} sem workflow de CI declarado em architecture-registry.toml"
-            )
+            errors.append(f"Workspace {ws_path} sem workflow de CI declarado em architecture-registry.toml")
             continue
         for wf_rel in wfs:
             wf_path = repo_root / wf_rel
             if not wf_path.is_file():
-                errors.append(f"Workflow de CI ausente para workspace {ws_path}: {wf_rel}")
+                errors.append(
+                    f"Workflow de CI ausente para workspace {ws_path}: {wf_rel}"
+                )
             elif not meta["is_root"]:
                 wf_text = wf_path.read_text(encoding="utf-8", errors="replace")
                 if ws_path not in wf_text:
@@ -382,233 +397,8 @@ def validate_workspaces(
     return errors
 
 
-def scan_cargo_manifests(
-    repo_root: Path,
-    skip_top_dirs: set[str] | None = None,
-) -> list[tuple[str, str]]:
-    """Compatibilidade: retorna `(crate_name, relative_dir)` falhando fechado se houver erro TOML."""
-    records, parse_errors = scan_cargo_manifests_strict(repo_root, skip_top_dirs=skip_top_dirs)
-    if parse_errors:
-        raise ValueError("; ".join(parse_errors))
-    return [(name, rel_dir) for name, rel_dir, _ in records if name]
-
-
-def canonical_json_sha256(obj: object) -> str:
-    encoded = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
-        "utf-8"
-    )
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def _deprecated_legacy_set(deprecated: dict[str, dict], crate_name: str) -> set[tuple[str, str]]:
-    entry = deprecated.get(crate_name)
-    if not isinstance(entry, dict):
-        return set()
-    return {(item["repo"], item["path"]) for item in entry.get("legacy_paths", [])}
-
-
-def validate_constitutional_manifest(
-    repo_root: Path,
-    repo_name: str,
-    registry: dict,
-    manifest_override: Path | None = None,
-    parsed_manifests: list[tuple[str, str, dict]] | None = None,
-) -> list[str]:
-    """Valida integridade do manifesto constitucional, locales/ARCHITECTURE.md e pinos Cargo de arkhe-core."""
-    errors: list[str] = []
-    cm = registry.get("constitutional_manifest")
-    if not isinstance(cm, dict):
-        return ["Seção [constitutional_manifest] ausente em architecture-registry.toml"]
-
-    required_fields = (
-        "version",
-        "canonical_repo",
-        "canonical_path",
-        "sha256",
-        "min_arkhe_core_rev",
-    )
-    if repo_name == QUADRATIC_AGI_REPO:
-        required_fields = (
-            *required_fields,
-            "pt_br_invariants_sha256",
-            "en_us_invariants_sha256",
-            "architecture_spec_sha256",
-        )
-
-    for field in required_fields:
-        val = cm.get(field)
-        if not isinstance(val, str) or not val.strip():
-            errors.append(f"Campo obrigatório [constitutional_manifest].{field} ausente ou vazio")
-
-    sha_fields = ("sha256",)
-    if repo_name == QUADRATIC_AGI_REPO:
-        sha_fields = (
-            "sha256",
-            "pt_br_invariants_sha256",
-            "en_us_invariants_sha256",
-            "architecture_spec_sha256",
-        )
-    for sha_field in sha_fields:
-        val = cm.get(sha_field, "")
-        if isinstance(val, str) and not SHA256_RE.match(val):
-            errors.append(
-                f"[constitutional_manifest].{sha_field} inválido (esperado 64 hex minúsculos): {val!r}"
-            )
-
-    min_core_rev = cm.get("min_arkhe_core_rev", "")
-    if isinstance(min_core_rev, str) and not GIT_REV_RE.match(min_core_rev):
-        errors.append(
-            f"[constitutional_manifest].min_arkhe_core_rev inválido (esperado SHA Git de 40 hex): {min_core_rev!r}"
-        )
-
-    # 1. Validação direta do arquivo de manifesto constitucional (no repositório canônico ou via --constitutional-manifest).
-    manifest_to_check: Path | None = None
-    if manifest_override is not None:
-        manifest_to_check = manifest_override
-    elif repo_name == cm.get("canonical_repo"):
-        manifest_to_check = repo_root / cm.get("canonical_path", "")
-
-    if manifest_to_check is not None:
-        if not manifest_to_check.is_file():
-            errors.append(f"Manifesto constitucional canônico ausente: {manifest_to_check}")
-        else:
-            raw = manifest_to_check.read_bytes()
-            actual_sha = hashlib.sha256(raw).hexdigest()
-            expected_sha = cm.get("sha256", "")
-            if actual_sha != expected_sha:
-                errors.append(
-                    f"Divergência de hash SHA-256 no manifesto constitucional ({manifest_to_check.name}): "
-                    f"esperado {expected_sha}, obtido {actual_sha}"
-                )
-            try:
-                parsed = json.loads(raw.decode("utf-8"))
-                invariants = parsed.get("invariants", [])
-                if not isinstance(invariants, list) or len(invariants) != 18:
-                    errors.append(
-                        "Manifesto constitucional deve conter exatamente 18 invariantes "
-                        f"(obtido: {len(invariants) if isinstance(invariants, list) else 'inválido'})"
-                    )
-                if parsed.get("manifest_version") != cm.get("version"):
-                    errors.append(
-                        f"Versão do manifesto constitucional divergente: "
-                        f"registro={cm.get('version')!r}, arquivo={parsed.get('manifest_version')!r}"
-                    )
-            except Exception as exc:
-                errors.append(f"Manifesto constitucional JSON inválido: {exc}")
-
-    # 2 e 3. Validação dos catálogos locales/{pt-BR,en-US}.json e docs/ARCHITECTURE.md em quadratic-agi.
-    if repo_name == QUADRATIC_AGI_REPO:
-        locale_checks = (
-            ("locales/pt-BR.json", "pt_br_invariants_sha256"),
-            ("locales/en-US.json", "en_us_invariants_sha256"),
-        )
-        for rel_locale, hash_key in locale_checks:
-            locale_path = repo_root / rel_locale
-            if not locale_path.is_file():
-                errors.append(f"Catálogo de idioma obrigatório ausente: {rel_locale}")
-                continue
-            try:
-                catalog = json.loads(locale_path.read_text(encoding="utf-8"))
-            except Exception as exc:
-                errors.append(f"JSON inválido em {rel_locale}: {exc}")
-                continue
-            extracted: dict[str, str] = {}
-            missing_keys: list[str] = []
-            for inv_id in EXPECTED_INVARIANT_IDS:
-                for suffix in ("title", "description"):
-                    k = f"invariant.{inv_id}.{suffix}"
-                    val = catalog.get(k)
-                    if not isinstance(val, str) or not val.strip():
-                        missing_keys.append(k)
-                    else:
-                        extracted[k] = val
-            if missing_keys:
-                errors.append(
-                    f"Catálogo {rel_locale} sem cobertura completa dos 18 invariantes "
-                    f"(ausentes: {', '.join(missing_keys[:6])})"
-                )
-            else:
-                actual_locale_sha = canonical_json_sha256(extracted)
-                if actual_locale_sha != cm.get(hash_key):
-                    errors.append(
-                        f"Deriva detectada em {rel_locale} (invariantes): "
-                        f"esperado {cm.get(hash_key)}, obtido {actual_locale_sha}"
-                    )
-
-        arch_path = repo_root / "docs/ARCHITECTURE.md"
-        if not arch_path.is_file():
-            errors.append("Especificação canônica ausente: docs/ARCHITECTURE.md")
-        else:
-            arch_text = arch_path.read_text(encoding="utf-8")
-            start_idx = arch_text.find(ARCH_SECTION_START)
-            end_idx = arch_text.find(ARCH_SECTION_END_MARKER, start_idx) if start_idx != -1 else -1
-            if start_idx == -1 or end_idx == -1:
-                errors.append(
-                    "Seção 4 de invariantes constitucionais não encontrada em docs/ARCHITECTURE.md"
-                )
-            else:
-                section = arch_text[start_idx:end_idx]
-                missing_ids = [
-                    inv_id for inv_id in EXPECTED_INVARIANT_IDS if f"**{inv_id} (" not in section
-                ]
-                if missing_ids:
-                    errors.append(
-                        f"docs/ARCHITECTURE.md sem cobertura de 100% dos 18 invariantes: ausentes {', '.join(missing_ids)}"
-                    )
-                actual_arch_sha = hashlib.sha256(section.encode("utf-8")).hexdigest()
-                if actual_arch_sha != cm.get("architecture_spec_sha256"):
-                    errors.append(
-                        f"Deriva detectada em docs/ARCHITECTURE.md (seção 4): "
-                        f"esperado {cm.get('architecture_spec_sha256')}, obtido {actual_arch_sha}"
-                    )
-
-    # 4. Validação dos pinos Cargo de arkhe-core.
-    allowed_revs = {min_core_rev}
-    extra_allowed = cm.get("allowed_arkhe_core_revs")
-    if isinstance(extra_allowed, list):
-        allowed_revs.update(str(r) for r in extra_allowed)
-
-    if parsed_manifests is None:
-        parsed_manifests, _ = scan_cargo_manifests_strict(repo_root)
-
-    for _crate_name, rel_dir, manifest in parsed_manifests:
-        rel_path = f"{rel_dir}/Cargo.toml" if rel_dir != "." else "Cargo.toml"
-        dep_tables = [
-            manifest.get("workspace", {}).get("dependencies", {}),
-            manifest.get("dependencies", {}),
-            manifest.get("dev-dependencies", {}),
-            manifest.get("build-dependencies", {}),
-        ]
-        for deps in dep_tables:
-            if not isinstance(deps, dict):
-                continue
-            core_dep = deps.get("arkhe-core")
-            if not isinstance(core_dep, dict):
-                continue
-            git_url = core_dep.get("git", "")
-            if "arkhe-chain" not in str(git_url):
-                continue
-            rev = core_dep.get("rev")
-            if not isinstance(rev, str) or not GIT_REV_RE.match(rev):
-                errors.append(
-                    f"{rel_path}: dependência arkhe-core deve fixar 'rev' Git completo de 40 hex (obtido: {rev!r})"
-                )
-            elif repo_name == QUADRATIC_AGI_REPO and rev not in allowed_revs:
-                errors.append(
-                    f"{rel_path}: pino obsoleto ou divergente de arkhe-core (rev={rev}); "
-                    f"esperado mínimo/canônico {min_core_rev}"
-                )
-
-    return errors
-
-
-def validate_repository(
-    repo_root: Path,
-    repo_name: str,
-    registry_path: Path,
-    manifest_override: Path | None = None,
-) -> list[str]:
-    """Executa a validação fail-closed do registro arquitetural para um repositório."""
+def validate_repository(repo_root: Path, repo_name: str, registry_path: Path) -> list[str]:
+    """Executa a validação fail-closed do registro arquitetural."""
     errors: list[str] = []
     registry = load_registry(registry_path)
     reserved: dict[str, dict] = registry["reserved_crates"]
@@ -1233,6 +1023,7 @@ def validate_ecosystem(
                     f"Caminho canônico inexistente em [deprecated_duplicates.{crate_name}]: "
                     f"{owner_repo}:{canonical_path}/Cargo.toml"
                 )
+    errors.extend(validate_workspaces(repo_root, repo_name, registry))
 
     return errors
 

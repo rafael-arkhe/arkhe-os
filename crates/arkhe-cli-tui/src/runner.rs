@@ -1,4 +1,7 @@
 use std::io;
+use std::sync::mpsc::{self, TryRecvError};
+use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
@@ -14,11 +17,83 @@ use ratatui::widgets::{Block, Borders, Paragraph, Tabs};
 use ratatui::{Frame, Terminal};
 
 use crate::app::{App, Screen};
-use crate::data::{ArkheStatus, ConnectionInfo, DataSource, DataSourceMode};
+use crate::data::{ArkheStatus, ConnectionInfo, DataSource, DataSourceMode, InferenceResult};
 use crate::screens;
 use crate::theme::Palette;
 
-pub fn run(data: &dyn DataSource) -> io::Result<()> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InferCommand {
+    Execute {
+        request_id: u64,
+        prompt: String,
+        capability: String,
+    },
+    Cancel,
+}
+
+pub struct PendingInference {
+    pub request_id: u64,
+    rx: mpsc::Receiver<Result<InferenceResult, String>>,
+}
+
+pub fn apply_infer_command(
+    pending: &mut Option<PendingInference>,
+    cmd: InferCommand,
+    data: &Arc<dyn DataSource>,
+) {
+    match cmd {
+        InferCommand::Execute {
+            request_id,
+            prompt,
+            capability,
+        } => {
+            let (tx, rx) = mpsc::channel();
+            let data = Arc::clone(data);
+            thread::spawn(move || {
+                let result = data.execute(&prompt, &capability);
+                let _ = tx.send(result);
+            });
+            *pending = Some(PendingInference { request_id, rx });
+        }
+        InferCommand::Cancel => {
+            *pending = None;
+        }
+    }
+}
+
+pub fn poll_pending_inference(
+    pending: &mut Option<PendingInference>,
+    infer_state: &mut screens::InferState,
+) {
+    let outcome = match pending.as_ref() {
+        Some(active) => match active.rx.try_recv() {
+            Ok(result) => Some((active.request_id, Ok(result))),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some((active.request_id, Err(()))),
+        },
+        None => None,
+    };
+
+    if let Some((request_id, result)) = outcome {
+        *pending = None;
+        match result {
+            Ok(Ok(inference)) => {
+                infer_state.complete_for(request_id, inference);
+            }
+            Ok(Err(err)) => {
+                infer_state.fail_for(request_id, err);
+            }
+            Err(()) => {
+                infer_state.fail_for(
+                    request_id,
+                    "inference worker disconnected before completing".to_string(),
+                );
+            }
+        }
+    }
+}
+
+pub fn run(data: Arc<dyn DataSource>) -> io::Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
@@ -40,17 +115,22 @@ fn run_loop<B: ratatui::backend::Backend>(
     terminal: &mut Terminal<B>,
     app: &mut App,
     infer_state: &mut screens::InferState,
-    data: &dyn DataSource,
+    data: Arc<dyn DataSource>,
 ) -> io::Result<()>
 where
     io::Error: From<B::Error>,
 {
+    let mut pending: Option<PendingInference> = None;
+
     loop {
-        terminal.draw(|f| draw(f, app, infer_state, data))?;
+        poll_pending_inference(&mut pending, infer_state);
+        terminal.draw(|f| draw(f, app, infer_state, data.as_ref()))?;
 
         if event::poll(Duration::from_millis(100))? {
             if let Event::Key(key) = event::read()? {
-                handle_key(app, infer_state, data, key);
+                if let Some(cmd) = handle_key(app, infer_state, data.as_ref(), key) {
+                    apply_infer_command(&mut pending, cmd, &data);
+                }
             }
         }
 
@@ -65,27 +145,26 @@ pub fn handle_key(
     infer_state: &mut screens::InferState,
     data: &dyn DataSource,
     key: KeyEvent,
-) {
+) -> Option<InferCommand> {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         app.quit();
-        return;
+        return Some(InferCommand::Cancel);
     }
 
     match key.code {
         KeyCode::Tab => {
             app.next_screen();
-            return;
+            return None;
         }
         KeyCode::BackTab => {
             app.prev_screen();
-            return;
+            return None;
         }
         _ => {}
     }
 
     if app.screen == Screen::Infer {
-        handle_infer_key(app, infer_state, data, key);
-        return;
+        return handle_infer_key(app, infer_state, data, key);
     }
 
     match key.code {
@@ -110,6 +189,8 @@ pub fn handle_key(
         }
         _ => {}
     }
+
+    None
 }
 
 fn handle_infer_key(
@@ -117,7 +198,7 @@ fn handle_infer_key(
     infer_state: &mut screens::InferState,
     data: &dyn DataSource,
     key: KeyEvent,
-) {
+) -> Option<InferCommand> {
     match key.code {
         KeyCode::Tab => app.next_screen(),
         KeyCode::BackTab => app.prev_screen(),
@@ -126,6 +207,7 @@ fn handle_infer_key(
                 app.set_screen(Screen::Dashboard);
             } else {
                 infer_state.reset();
+                return Some(InferCommand::Cancel);
             }
         }
         KeyCode::Backspace => {
@@ -146,12 +228,16 @@ fn handle_infer_key(
                     }
                 }
                 screens::InferPhase::Previewing if infer_state.confirm() => {
+                    let request_id = infer_state
+                        .active_request_id
+                        .expect("confirm must assign active_request_id");
                     let prompt = infer_state.prompt.clone();
                     let capability = infer_state.capability.clone();
-                    match data.execute(&prompt, &capability) {
-                        Ok(result) => infer_state.complete(result),
-                        Err(e) => infer_state.fail(e),
-                    }
+                    return Some(InferCommand::Execute {
+                        request_id,
+                        prompt,
+                        capability,
+                    });
                 }
                 _ => {}
             }
@@ -171,6 +257,8 @@ fn handle_infer_key(
         }
         _ => {}
     }
+
+    None
 }
 
 pub fn draw(
@@ -546,5 +634,341 @@ mod tests {
         assert!(rendered.contains("Tab/Shift+Tab"));
         assert!(rendered.contains("Esc: voltar ao painel"));
         assert!(rendered.contains("[Esc] painel/reiniciar"));
+    }
+
+    struct DelayedDataSource {
+        delay: Duration,
+        should_panic: bool,
+    }
+
+    impl DataSource for DelayedDataSource {
+        fn global_state(&self) -> crate::data::GlobalState {
+            crate::data::GlobalState::default()
+        }
+
+        fn gates(&self) -> Vec<crate::data::Gate> {
+            Vec::new()
+        }
+
+        fn worm_events(&self, _limit: usize) -> Vec<crate::data::WormEvent> {
+            Vec::new()
+        }
+
+        fn invariants(&self) -> Vec<crate::data::Invariant> {
+            Vec::new()
+        }
+
+        fn estimate_cost(&self, _prompt: &str, _capability: &str) -> crate::data::CostEstimate {
+            crate::data::CostEstimate {
+                estimated_cost: 0.001,
+                budget_available: 1.0,
+                exceeds: false,
+                unit: "USD",
+            }
+        }
+
+        fn execute(&self, prompt: &str, _capability: &str) -> Result<InferenceResult, String> {
+            if self.should_panic {
+                panic!("simulated worker panic");
+            }
+            thread::sleep(self.delay);
+            Ok(InferenceResult {
+                output: format!("delayed:{prompt}"),
+                model_id: "delayed-mock".into(),
+                record_hash: *blake3::hash(prompt.as_bytes()).as_bytes(),
+                formal_verdict: None,
+                execution_receipt_digest: None,
+                cost: 0.001,
+                input_tokens: 1,
+                output_tokens: 1,
+                is_demo: false,
+            })
+        }
+    }
+
+    fn render_infer(app: &App, infer_state: &InferState, data: &dyn DataSource) -> String {
+        let backend = TestBackend::new(120, 24);
+        let mut terminal = Terminal::new(backend).expect("create test terminal");
+        terminal
+            .draw(|f| draw_with_locale(f, app, infer_state, data, arkhe_l10n::Locale::EnUs))
+            .expect("draw infer screen");
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect()
+    }
+
+    #[test]
+    fn delayed_inference_renders_executing_and_keeps_loop_under_100ms() {
+        let data: Arc<dyn DataSource> = Arc::new(DelayedDataSource {
+            delay: Duration::from_millis(500),
+            should_panic: false,
+        });
+        let mut app = App::new();
+        let mut infer_state = InferState::default();
+        let mut pending: Option<PendingInference> = None;
+        app.set_screen(Screen::Infer);
+
+        for c in "hello".chars() {
+            assert!(handle_key(
+                &mut app,
+                &mut infer_state,
+                data.as_ref(),
+                key(KeyCode::Char(c))
+            )
+            .is_none());
+        }
+        assert!(handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Enter)
+        )
+        .is_none());
+        assert_eq!(infer_state.phase, InferPhase::Previewing);
+
+        let tick_start = std::time::Instant::now();
+        let cmd = handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Enter),
+        )
+        .expect("confirming preview must return Execute command");
+        apply_infer_command(&mut pending, cmd, &data);
+        poll_pending_inference(&mut pending, &mut infer_state);
+        let rendered = render_infer(&app, &infer_state, data.as_ref());
+        let tick_elapsed = tick_start.elapsed();
+
+        assert_eq!(infer_state.phase, InferPhase::Executing);
+        assert!(
+            tick_elapsed < Duration::from_millis(100),
+            "main-loop tick must stay under 100ms, took {tick_elapsed:?}"
+        );
+        assert!(
+            rendered.contains(arkhe_l10n::t_for(
+                arkhe_l10n::Locale::EnUs,
+                "tui.infer.phase.executing"
+            )),
+            "Executing phase indicator must render before completion: {rendered}"
+        );
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while infer_state.phase == InferPhase::Executing && std::time::Instant::now() < deadline {
+            poll_pending_inference(&mut pending, &mut infer_state);
+            thread::sleep(Duration::from_millis(15));
+        }
+
+        assert_eq!(infer_state.phase, InferPhase::Done);
+        assert!(pending.is_none());
+        assert_eq!(
+            infer_state.result.as_ref().map(|r| r.output.as_str()),
+            Some("delayed:hello")
+        );
+    }
+
+    #[test]
+    fn esc_during_executing_resets_within_100ms_and_drops_stale_results() {
+        let data: Arc<dyn DataSource> = Arc::new(DelayedDataSource {
+            delay: Duration::from_millis(500),
+            should_panic: false,
+        });
+        let mut app = App::new();
+        let mut infer_state = InferState::default();
+        let mut pending: Option<PendingInference> = None;
+        app.set_screen(Screen::Infer);
+
+        for c in "first".chars() {
+            handle_key(
+                &mut app,
+                &mut infer_state,
+                data.as_ref(),
+                key(KeyCode::Char(c)),
+            );
+        }
+        handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Enter),
+        );
+        let cmd1 = handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Enter),
+        )
+        .expect("first execute command");
+        let first_id = infer_state
+            .active_request_id
+            .expect("first active request id");
+        apply_infer_command(&mut pending, cmd1, &data);
+        assert_eq!(infer_state.phase, InferPhase::Executing);
+
+        // Press Esc while first worker is still running -> resets immediately
+        let esc_start = std::time::Instant::now();
+        let cancel_cmd = handle_key(&mut app, &mut infer_state, data.as_ref(), key(KeyCode::Esc));
+        assert_eq!(cancel_cmd, Some(InferCommand::Cancel));
+        apply_infer_command(&mut pending, cancel_cmd.unwrap(), &data);
+        let esc_elapsed = esc_start.elapsed();
+
+        assert!(
+            esc_elapsed < Duration::from_millis(100),
+            "Esc reset must complete under 100ms, took {esc_elapsed:?}"
+        );
+        assert_eq!(infer_state.phase, InferPhase::Editing);
+        assert!(infer_state.active_request_id.is_none());
+        assert!(pending.is_none());
+        assert_eq!(infer_state.request_id, first_id);
+
+        // Stale completion for first_id must be ignored even if delivered directly
+        let stale_result = InferenceResult {
+            output: "stale".into(),
+            model_id: "stale".into(),
+            record_hash: [0u8; 32],
+            formal_verdict: None,
+            execution_receipt_digest: None,
+            cost: 0.0,
+            input_tokens: 1,
+            output_tokens: 1,
+            is_demo: false,
+        };
+        assert!(!infer_state.complete_for(first_id, stale_result.clone()));
+        assert_eq!(infer_state.phase, InferPhase::Editing);
+
+        // Submit a second prompt -> monotonic request_id increments, stale first_id still ignored
+        for c in "second".chars() {
+            handle_key(
+                &mut app,
+                &mut infer_state,
+                data.as_ref(),
+                key(KeyCode::Char(c)),
+            );
+        }
+        handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Enter),
+        );
+        let cmd2 = handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Enter),
+        )
+        .expect("second execute command");
+        let second_id = infer_state
+            .active_request_id
+            .expect("second active request id");
+        assert!(second_id > first_id);
+        assert!(!infer_state.complete_for(first_id, stale_result));
+        assert_eq!(infer_state.phase, InferPhase::Executing);
+
+        apply_infer_command(&mut pending, cmd2, &data);
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while infer_state.phase == InferPhase::Executing && std::time::Instant::now() < deadline {
+            poll_pending_inference(&mut pending, &mut infer_state);
+            thread::sleep(Duration::from_millis(15));
+        }
+        assert_eq!(infer_state.phase, InferPhase::Done);
+        assert_eq!(
+            infer_state.result.as_ref().map(|r| r.output.as_str()),
+            Some("delayed:second")
+        );
+    }
+
+    #[test]
+    fn ctrl_c_during_executing_quits_immediately() {
+        let data: Arc<dyn DataSource> = Arc::new(DelayedDataSource {
+            delay: Duration::from_millis(500),
+            should_panic: false,
+        });
+        let mut app = App::new();
+        let mut infer_state = InferState::default();
+        let mut pending: Option<PendingInference> = None;
+        app.set_screen(Screen::Infer);
+
+        handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Char('x')),
+        );
+        handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Enter),
+        );
+        let cmd = handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Enter),
+        )
+        .expect("execute command");
+        apply_infer_command(&mut pending, cmd, &data);
+        assert_eq!(infer_state.phase, InferPhase::Executing);
+
+        let quit_start = std::time::Instant::now();
+        let cancel_cmd = handle_key(&mut app, &mut infer_state, data.as_ref(), ctrl_c());
+        if let Some(cancel) = cancel_cmd {
+            apply_infer_command(&mut pending, cancel, &data);
+        }
+        let quit_elapsed = quit_start.elapsed();
+
+        assert!(app.should_quit);
+        assert!(pending.is_none());
+        assert!(
+            quit_elapsed < Duration::from_millis(100),
+            "Ctrl+C must set should_quit immediately, took {quit_elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn worker_disconnect_transitions_executing_to_failed() {
+        let data: Arc<dyn DataSource> = Arc::new(DelayedDataSource {
+            delay: Duration::ZERO,
+            should_panic: true,
+        });
+        let mut app = App::new();
+        let mut infer_state = InferState::default();
+        let mut pending: Option<PendingInference> = None;
+        app.set_screen(Screen::Infer);
+
+        handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Char('p')),
+        );
+        handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Enter),
+        );
+        let cmd = handle_key(
+            &mut app,
+            &mut infer_state,
+            data.as_ref(),
+            key(KeyCode::Enter),
+        )
+        .expect("execute command");
+        apply_infer_command(&mut pending, cmd, &data);
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while infer_state.phase == InferPhase::Executing && std::time::Instant::now() < deadline {
+            poll_pending_inference(&mut pending, &mut infer_state);
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        assert_eq!(infer_state.phase, InferPhase::Failed);
+        assert!(pending.is_none());
+        assert!(infer_state.error.is_some());
     }
 }

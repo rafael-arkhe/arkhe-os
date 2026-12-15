@@ -1,5 +1,6 @@
 use std::net::{SocketAddr, TcpListener as StdTcpListener};
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use arkhe_l10n::Locale;
 use axum::http::StatusCode;
@@ -14,7 +15,9 @@ use serde_json::{json, Value};
 use arkhe_cli_tui::app::{App, Screen};
 use arkhe_cli_tui::data::{DataSource, DataSourceMode};
 use arkhe_cli_tui::launch::{resolve_launch_mode, CliArgs, LaunchMode};
-use arkhe_cli_tui::runner::{draw_with_locale, handle_key};
+use arkhe_cli_tui::runner::{
+    apply_infer_command, draw_with_locale, handle_key, poll_pending_inference, PendingInference,
+};
 use arkhe_cli_tui::runtime::{RuntimeDataSource, DEFAULT_ENDPOINT};
 use arkhe_cli_tui::screens::{InferPhase, InferState};
 
@@ -178,43 +181,73 @@ fn seam_live_launch_mode_drives_runner_against_local_runtime() {
     let config = mode
         .into_runtime_config()
         .expect("live launch mode must produce RuntimeConfig");
-    let source = RuntimeDataSource::connect(config);
+    let source: Arc<dyn DataSource> = Arc::new(RuntimeDataSource::connect(config));
 
     assert_eq!(source.connection_info().mode, DataSourceMode::Live);
     assert!(!source.is_demo());
 
     let mut app = App::new();
     let mut infer = InferState::default();
+    let mut pending: Option<PendingInference> = None;
 
     // Dashboard renders live runtime anchor & status without [DEMO] banner
-    let dash_pt = render_text(&app, &infer, &source, Locale::PtBr);
+    let dash_pt = render_text(&app, &infer, source.as_ref(), Locale::PtBr);
     assert!(!dash_pt.contains("[DEMO]"));
     assert!(dash_pt.contains("AO VIVO"));
     assert!(dash_pt.contains("arkhe:seam-live-node"));
     assert!(dash_pt.contains("PARTIAL"));
 
     // Navigate via runner key handler to Gates screen and verify real runtime components
-    handle_key(&mut app, &mut infer, &source, key(KeyCode::Char('2')));
+    handle_key(
+        &mut app,
+        &mut infer,
+        source.as_ref(),
+        key(KeyCode::Char('2')),
+    );
     assert_eq!(app.screen, Screen::Gates);
-    let gates_en = render_text(&app, &infer, &source, Locale::EnUs);
+    let gates_en = render_text(&app, &infer, source.as_ref(), Locale::EnUs);
     assert!(!gates_en.contains("[DEMO]"));
     assert!(gates_en.contains("liveness"));
     assert!(gates_en.contains("verify"));
     assert!(gates_en.contains("tpm"));
 
-    // Navigate to Infer screen, type a prompt, preview cost, confirm execution -> hits /v1/work
-    handle_key(&mut app, &mut infer, &source, key(KeyCode::Char('5')));
+    // Navigate to Infer screen, type a prompt, preview cost, confirm execution -> hits /v1/work asynchronously
+    handle_key(
+        &mut app,
+        &mut infer,
+        source.as_ref(),
+        key(KeyCode::Char('5')),
+    );
     assert_eq!(app.screen, Screen::Infer);
     for ch in "ping".chars() {
-        handle_key(&mut app, &mut infer, &source, key(KeyCode::Char(ch)));
+        handle_key(
+            &mut app,
+            &mut infer,
+            source.as_ref(),
+            key(KeyCode::Char(ch)),
+        );
     }
-    handle_key(&mut app, &mut infer, &source, key(KeyCode::Enter));
+    handle_key(&mut app, &mut infer, source.as_ref(), key(KeyCode::Enter));
     assert_eq!(infer.phase, InferPhase::Previewing);
 
-    handle_key(&mut app, &mut infer, &source, key(KeyCode::Enter));
-    assert_eq!(infer.phase, InferPhase::Done);
+    let cmd = handle_key(&mut app, &mut infer, source.as_ref(), key(KeyCode::Enter))
+        .expect("confirming preview must emit Execute command");
+    assert_eq!(
+        infer.phase,
+        InferPhase::Executing,
+        "Enter must transition to Executing without blocking synchronously"
+    );
 
-    let infer_en = render_text(&app, &infer, &source, Locale::EnUs);
+    apply_infer_command(&mut pending, cmd, &source);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while infer.phase == InferPhase::Executing && Instant::now() < deadline {
+        poll_pending_inference(&mut pending, &mut infer);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(infer.phase, InferPhase::Done);
+    assert!(pending.is_none());
+
+    let infer_en = render_text(&app, &infer, source.as_ref(), Locale::EnUs);
     assert!(!infer_en.contains("[DEMO]"));
     assert!(infer_en.contains("seam-verified:ping"));
     assert!(infer_en.contains("arkhe-runtime-seam"));

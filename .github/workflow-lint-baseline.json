@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "repository": "rafael-arkhe/arkhe-os",
+  "updated_at": "2026-12-13T16:45:30.833904+00:00",
+  "entries": [
+    ".github/workflows/coverage.yml|actionlint:syntax-check|key \"concurrency\" is duplicated in workflow. previously defined at line:8,col:1",
+    ".github/workflows/coverage.yml|duplicate-key|Duplicate YAML mapping key 'concurrency'.",
+    ".github/workflows/threat-model.yml|actionlint:syntax-check|key \"concurrency\" is duplicated in workflow. previously defined at line:15,col:1",
+    ".github/workflows/threat-model.yml|duplicate-key|Duplicate YAML mapping key 'concurrency'."
+  ]
+}

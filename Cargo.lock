@@ -185,7 +185,6 @@ dependencies = [
 [[package]]
 name = "arkhe-core"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2#7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2"
 dependencies = [
  "async-trait",
  "blake3",
@@ -433,9 +432,8 @@ dependencies = [
 [[package]]
 name = "arkhe-runtime-client"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2#7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2"
 dependencies = [
- "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2)",
+ "arkhe-core 0.1.0",
  "hex",
  "reqwest 0.12.28",
  "serde",

@@ -44,6 +44,9 @@ services:
     environment:
       ARKHE_TRUST_ANCHOR: "arkhe:reference-node-2026"
       ARKHE_BUDGET: "100.0"
+      # Token Bearer obrigatório (mínimo de 32 bytes, distinto de ARKHE_RUNTIME_TOKEN)
+      # para autenticar chamadas em POST /mcp. Se omitido ou inválido, POST /mcp falha fechado (503).
+      ARKHE_MCP_TOKEN: "${ARKHE_MCP_TOKEN:-}"
       RUST_LOG: "info"
     ports:
       - "8081:8081"

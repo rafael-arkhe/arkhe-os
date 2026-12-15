@@ -3,6 +3,11 @@
 //! Guardrails de privacidade: query strings, corpos de requisição, JWTs e tokens
 //! secretos nunca são registrados nos campos de log.
 
+pub use arkhe_telemetry::{
+    capture_context, current_traceparent, instrument, instrument_layers, restore_parent,
+    shutdown_signal, JsonLogLayer, TelemetryGuard,
+};
+
 use axum::{
     extract::{MatchedPath, Request},
     http::HeaderMap,

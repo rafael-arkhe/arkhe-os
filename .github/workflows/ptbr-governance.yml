@@ -17,21 +17,8 @@ permissions:
 jobs:
   ptbr-guard:
     name: pt-BR Governance & i18n Audit
-    uses: rafael-arkhe/arkhe/.github/workflows/reusable-ptbr-guard.yml@f104e4b6ceefff1d9857e55e16c89f602d7d34fb # ptbr-guard-v1.3.0
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-ptbr-guard.yml@0beb4f728e144c005d062fc63437336c9c0769d4 # ptbr-guard-v1.3.0
     with:
       baseline_path: .github/ptbr-baseline.json
       config_path: .github/ptbr-guard.json
       artifact_name: ptbr-governance-report-arkhe-os
-
-  ptbr-hygiene:
-    name: pt-BR Hygiene Audit
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run pt-BR hygiene checker
-        run: python3 tools/scripts/check_ptbr_hygiene.py

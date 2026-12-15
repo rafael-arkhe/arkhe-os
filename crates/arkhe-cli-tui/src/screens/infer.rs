@@ -31,6 +31,8 @@ pub struct InferState {
     pub estimate: Option<CostEstimate>,
     pub result: Option<InferenceResult>,
     pub error: Option<String>,
+    pub request_id: u64,
+    pub active_request_id: Option<u64>,
 }
 
 impl Default for InferState {
@@ -42,6 +44,8 @@ impl Default for InferState {
             estimate: None,
             result: None,
             error: None,
+            request_id: 0,
+            active_request_id: None,
         }
     }
 }
@@ -68,6 +72,10 @@ impl InferState {
 
     pub fn confirm(&mut self) -> bool {
         if self.phase.can_execute() {
+            self.request_id = self.request_id.wrapping_add(1);
+            self.active_request_id = Some(self.request_id);
+            self.result = None;
+            self.error = None;
             self.phase = InferPhase::Executing;
             true
         } else {
@@ -77,16 +85,39 @@ impl InferState {
 
     pub fn complete(&mut self, result: InferenceResult) {
         self.result = Some(result);
+        self.error = None;
         self.phase = InferPhase::Done;
+        self.active_request_id = None;
     }
 
     pub fn fail(&mut self, reason: String) {
         self.error = Some(reason);
         self.phase = InferPhase::Failed;
+        self.active_request_id = None;
+    }
+
+    pub fn complete_for(&mut self, id: u64, result: InferenceResult) -> bool {
+        if self.phase != InferPhase::Executing || self.active_request_id != Some(id) {
+            return false;
+        }
+        self.complete(result);
+        true
+    }
+
+    pub fn fail_for(&mut self, id: u64, reason: String) -> bool {
+        if self.phase != InferPhase::Executing || self.active_request_id != Some(id) {
+            return false;
+        }
+        self.fail(reason);
+        true
     }
 
     pub fn reset(&mut self) {
-        *self = Self::default();
+        let next_request_id = self.request_id;
+        *self = Self {
+            request_id: next_request_id,
+            ..Self::default()
+        };
     }
 }
 
@@ -239,7 +270,6 @@ fn render_output(
                     arkhe_l10n::t_for(locale, "tui.infer.demo_hash_suffix"),
                     Style::default().fg(Palette::PARTIAL),
                 ),
-                Span::styled(full_hash, Palette::accent()),
             ]));
         } else {
             out.push(Line::from(vec![

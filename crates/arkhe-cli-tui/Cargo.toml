@@ -9,6 +9,9 @@ description = "Terminal UI para o Arkhe OS"
 name = "arkhe-tui"
 path = "src/main.rs"
 
+[features]
+test-utils = []
+
 [dependencies]
 arkhe-l10n = { path = "../arkhe-l10n" }
 arkhe-runtime-client = { workspace = true }
@@ -16,6 +19,7 @@ blake3 = { workspace = true }
 clap = { workspace = true }
 crossterm = "0.29.0"
 hex = { workspace = true }
+ratatui = "0.30"
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = "1.0"
@@ -23,5 +27,5 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+arkhe-cli-tui = { path = ".", features = ["test-utils"] }
 axum = { workspace = true }
-ratatui = "0.30"

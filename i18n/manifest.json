@@ -299,5 +299,8 @@
       "extraHead": "<style>\n    /* Custom scrollbar suppression for dense horizontal chips */\n    .no-scrollbar::-webkit-scrollbar {\n      display: none;\n    }\n    .no-scrollbar {\n      -ms-overflow-style: none;\n      scrollbar-width: none;\n    }\n  </style>\n<style>\n    body {\n      min-height: max(884px, 100dvh);\n    }\n  </style>"
     }
   ],
-  "bundles": []
+  "bundles": [],
+  "stitchDiscoveryDirs": [
+    "docs/ui-ux/html-mocks"
+  ]
 }

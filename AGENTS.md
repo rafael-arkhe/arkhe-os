@@ -77,7 +77,7 @@ bash scripts/ci/check-internal-consistency.sh
 python3 scripts/ci/check_telemetry_deps.py
 python3 scripts/ci/check_pt_br_locale.py
 python3 scripts/check_docs_i18n_parity.py --mode strict
-node i18n/scripts/build_i18n.mjs --check
+node ../arkhe-chain/packages/i18n-kit/bin/arkhe-i18n.mjs --check --repo-root .
 node scripts/ci/check_ptbr_localization.mjs
 node scripts/ci/check_i18n_catalogs.mjs
 node scripts/check-pt-br-localization.mjs

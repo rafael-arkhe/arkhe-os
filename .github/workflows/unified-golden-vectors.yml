@@ -8,6 +8,9 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/arkhe-os-verify/**"
+      - "crates/arkhe-os-core/**"
+      - "crates/arkhe-l10n/**"
+      - "crates/arkhe-observability/**"
       - ".github/workflows/unified-golden-vectors.yml"
   pull_request:
     paths:
@@ -15,6 +18,9 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/arkhe-os-verify/**"
+      - "crates/arkhe-os-core/**"
+      - "crates/arkhe-l10n/**"
+      - "crates/arkhe-observability/**"
       - ".github/workflows/unified-golden-vectors.yml"
 
 concurrency:

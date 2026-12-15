@@ -52,11 +52,17 @@ RUSTFLAGS="-D warnings" cargo test --workspace --all-features
 RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
 ```
 
-### Python e TypeScript/Node (`invariants`, `ptbr-localization`, `architecture-registry-guard`, `docs-i18n-parity`)
+### Python e TypeScript/Node (`invariants`, `ptbr-localization`, `python-ruff`, `architecture-registry-guard`, `docs-i18n-parity`)
 
-Workflows de CI: jobs `invariants` e `ptbr-localization` em `.github/workflows/ci.yml`, além de `.github/workflows/architecture-registry-guard.yml` e `.github/workflows/docs-i18n-parity.yml`.
+Workflows de CI: jobs `invariants` e `ptbr-localization` em `.github/workflows/ci.yml`, job `python-ruff` em `.github/workflows/python-ruff.yml` (fixado por SHA em `rafael-arkhe/arkhe/.github/workflows/reusable-python-ruff.yml`, com configuração canônica em `ruff.toml`), além de `.github/workflows/architecture-registry-guard.yml` e `.github/workflows/docs-i18n-parity.yml`. Os hooks `ruff-check` e `ruff-format` em `.pre-commit-config.yaml` validam todos os arquivos `.py` em stage.
 
 ```bash
+pip install ruff==0.17.6
+ruff check <caminho.py>
+ruff format --check <caminho.py>
+python3 ../arkhe/tools/scripts/ruff_diff_check.py --base origin/main --head HEAD
+pre-commit validate-config
+pre-commit run ruff-check --files <caminho.py>
 python3 tools/scripts/guardrail_preflight.py
 bash scripts/verify-escape-hatch.sh
 bash scripts/verify-meta-invariants.sh

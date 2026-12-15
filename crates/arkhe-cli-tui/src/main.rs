@@ -1,4 +1,5 @@
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::Parser;
 
@@ -12,8 +13,8 @@ fn main() -> ExitCode {
     let cli = CliArgs::parse();
     match resolve_launch_mode(&cli, |k| std::env::var(k).ok()) {
         LaunchMode::Demo => {
-            let data = DemoDataSource::v1_0();
-            if let Err(err) = runner::run(&data) {
+            let data = Arc::new(DemoDataSource::v1_0());
+            if let Err(err) = runner::run(data) {
                 eprintln!("{err}");
                 return ExitCode::FAILURE;
             }
@@ -42,7 +43,7 @@ fn main() -> ExitCode {
                 eprintln!("{}", arkhe_l10n::t("tui.cli.demo_required"));
                 return ExitCode::FAILURE;
             }
-            if let Err(err) = runner::run(&data) {
+            if let Err(err) = runner::run(Arc::new(data)) {
                 eprintln!("{err}");
                 return ExitCode::FAILURE;
             }

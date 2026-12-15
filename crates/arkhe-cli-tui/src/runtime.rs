@@ -3,7 +3,6 @@ use std::sync::{Arc, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use arkhe_runtime_client::{ArkheRuntimeClient, ProposedWork, RuntimeClientError};
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
@@ -243,8 +242,8 @@ pub fn build_proposed_work_payload(
         .filter(|s| !s.is_empty())
         .unwrap_or("arkhe-cli-tui")
         .to_string();
-    let target = *blake3::hash(format!("arkhe-tui:target:{capability}:{prompt}").as_bytes())
-        .as_bytes();
+    let target =
+        *blake3::hash(format!("arkhe-tui:target:{capability}:{prompt}").as_bytes()).as_bytes();
     let parameters_digest = *blake3::hash(prompt.as_bytes()).as_bytes();
     let request_identity = *blake3::hash(
         format!("AKG:REQUEST:v1\0{requested_by}:{capability}:{now_secs}:{prompt}").as_bytes(),
@@ -293,6 +292,7 @@ pub struct RuntimeDataSource {
     config: RuntimeConfig,
     snapshot: Arc<RwLock<RuntimeSnapshot>>,
     client: reqwest::Client,
+    exec_client: reqwest::Client,
     runtime: Arc<tokio::runtime::Runtime>,
     stop_flag: Arc<AtomicBool>,
     poller: Option<JoinHandle<()>>,
@@ -313,8 +313,15 @@ impl RuntimeDataSource {
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
+        let exec_client = reqwest::Client::builder()
+            .connect_timeout(config.poll_timeout)
+            .timeout(config.execute_timeout)
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+
         let runtime = Arc::new(
-            tokio::runtime::Builder::new_current_thread()
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
                 .enable_all()
                 .build()
                 .expect("create tokio runtime for RuntimeDataSource"),
@@ -326,6 +333,7 @@ impl RuntimeDataSource {
             config,
             snapshot: Arc::new(RwLock::new(initial)),
             client,
+            exec_client,
             runtime,
             stop_flag: Arc::new(AtomicBool::new(false)),
             poller: None,
@@ -514,37 +522,39 @@ impl DataSource for RuntimeDataSource {
             return Err(arkhe_l10n::t("tui.infer.error.no_runtime").to_string());
         };
 
-        let work_url = format!("{}/v1/work/simple", runtime_url.trim_end_matches('/'));
+        let work_url = format!("{}/v1/work", runtime_url.trim_end_matches('/'));
         let trust_anchor = self.global_state().trust_anchor;
         let payload = build_proposed_work_payload(prompt, capability, trust_anchor.as_deref());
 
         self.runtime.block_on(async {
-            let parsed = sdk_client
-                .submit_work(&work)
-                .await
-                .map_err(|err| match err {
-                    RuntimeClientError::HttpStatus { status, body } => {
-                        let status_str = status.to_string();
-                        let detail = if body.trim().is_empty() {
-                            "error".to_string()
-                        } else {
-                            body
-                        };
-                        arkhe_l10n::t_fmt(
-                            "tui.infer.error.runtime_http",
-                            &[("status", &status_str), ("detail", &detail)],
-                        )
-                    }
-                    RuntimeClientError::InvalidResponse(_) => {
-                        arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
-                    }
-                    other => arkhe_l10n::t_fmt(
-                        "tui.infer.error.runtime_request",
-                        &[("url", &work_url), ("detail", &other.to_string())],
-                    ),
-                })?;
+            let mut req = self.exec_client.post(&work_url).json(&payload);
+            if let Some(token) = &self.config.runtime_token {
+                req = req.bearer_auth(token);
+            }
 
-            let record_hash = parse_hash32(&parsed.record_hash).ok_or_else(|| {
+            let resp = req.send().await.map_err(|err| {
+                arkhe_l10n::t_fmt(
+                    "tui.infer.error.runtime_request",
+                    &[("url", &work_url), ("detail", &err.to_string())],
+                )
+            })?;
+
+            let status = resp.status();
+            if !status.is_success() {
+                let body = resp.text().await.unwrap_or_default();
+                let status_str = status.as_u16().to_string();
+                let detail = if body.trim().is_empty() {
+                    status.canonical_reason().unwrap_or("error").to_string()
+                } else {
+                    body
+                };
+                return Err(arkhe_l10n::t_fmt(
+                    "tui.infer.error.runtime_http",
+                    &[("status", &status_str), ("detail", &detail)],
+                ));
+            }
+
+            let parsed: WorkResponsePayload = resp.json().await.map_err(|_| {
                 arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
             })?;
 
@@ -569,7 +579,7 @@ impl DataSource for RuntimeDataSource {
 
             Ok(InferenceResult {
                 output,
-                model_id: "arkhe-runtime".into(),
+                model_id: parsed.model_id.unwrap_or_else(|| "arkhe-runtime".into()),
                 record_hash,
                 formal_verdict,
                 execution_receipt_digest,

@@ -2,8 +2,9 @@
 
 use crate::rpc::{handle_rpc, handle_rpc_async, RuntimeHttpClient};
 use axum::{
-    extract::{Json, State},
-    http::StatusCode,
+    extract::{Json, Request, State},
+    http::{header, HeaderValue, StatusCode},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
     Router,
@@ -14,18 +15,58 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 /// Timeout padrão aplicado às verificações locais de readiness.
 pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Estado compartilhado das sondas de prontidão e cliente HTTP do `arkhe-runtime`.
+/// Comprimento mínimo em bytes exigido para o token Bearer de entrada (`ARKHE_MCP_TOKEN`).
+pub const MIN_MCP_TOKEN_LEN: usize = 32;
+
+/// Valida o token Bearer de entrada configurado via `ARKHE_MCP_TOKEN`.
+///
+/// Rejeita valores vazios, compostos apenas por espaços em branco, com espaços internos
+/// ou menores que [`MIN_MCP_TOKEN_LEN`] bytes.
+pub fn validate_mcp_token(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("ARKHE_MCP_TOKEN não pode ser vazio ou conter apenas espaços".to_string());
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err("ARKHE_MCP_TOKEN não pode conter espaços em branco".to_string());
+    }
+    if trimmed.len() < MIN_MCP_TOKEN_LEN {
+        return Err(format!(
+            "ARKHE_MCP_TOKEN deve conter pelo menos {MIN_MCP_TOKEN_LEN} bytes"
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Comparação em tempo constante usando digests BLAKE3 de tamanho fixo (32 bytes),
+/// evitando vazamento por temporização tanto do conteúdo quanto do comprimento.
+fn constant_time_token_eq(provided: &str, expected: &str) -> bool {
+    let provided_hash = blake3::hash(provided.as_bytes());
+    let expected_hash = blake3::hash(expected.as_bytes());
+    let mut diff = 0u8;
+    for (a, b) in provided_hash
+        .as_bytes()
+        .iter()
+        .zip(expected_hash.as_bytes().iter())
+    {
+        diff |= a ^ b;
+    }
+    diff == 0
+}
+
+/// Estado compartilhado das sondas de prontidão, autenticação Bearer de entrada e cliente HTTP do `arkhe-runtime`.
 #[derive(Clone)]
 pub struct McpProbeState {
     ready: Arc<AtomicBool>,
     probe_timeout: Duration,
     runtime_client: Option<RuntimeHttpClient>,
+    mcp_token: Option<Arc<String>>,
 }
 
 impl McpProbeState {
@@ -34,35 +75,39 @@ impl McpProbeState {
             ready: Arc::new(AtomicBool::new(ready)),
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
             runtime_client: None,
+            mcp_token: None,
         }
     }
 
-    /// Constrói estado a partir das variáveis `ARKHE_RUNTIME_URL` e `ARKHE_RUNTIME_TOKEN`.
+    /// Constrói estado a partir de `ARKHE_MCP_TOKEN` (autenticação de entrada) e
+    /// `ARKHE_RUNTIME_URL` / `ARKHE_RUNTIME_TOKEN` (cliente de saída).
+    ///
+    /// Mantém `ARKHE_MCP_TOKEN` estritamente separado de `ARKHE_RUNTIME_TOKEN`: se
+    /// `ARKHE_MCP_TOKEN` estiver ausente ou inválido, `POST /mcp` falha fechado com HTTP 503.
     pub fn from_env() -> Self {
         let mut state = Self::new(true);
-        if let Ok(url) = std::env::var("ARKHE_RUNTIME_URL") {
-            let trimmed = url.trim().to_string();
-            if !trimmed.is_empty() {
-                let token = std::env::var("ARKHE_RUNTIME_TOKEN")
-                    .ok()
-                    .or_else(|| std::env::var("ARKHE_API_TOKEN").ok())
-                    .map(|v| v.trim().to_string())
-                    .filter(|v| !v.is_empty());
-                if let Ok(client) = ArkheRuntimeClient::new(trimmed, token) {
-                    state.runtime_client = Some(client);
+        state.runtime_client = RuntimeHttpClient::from_env();
+        match std::env::var("ARKHE_MCP_TOKEN") {
+            Ok(raw) => match validate_mcp_token(&raw) {
+                Ok(token) => {
+                    state.mcp_token = Some(Arc::new(token));
                 }
+                Err(reason) => {
+                    tracing::warn!(
+                        service = "arkhe-ai-mcp",
+                        reason = %reason,
+                        "ARKHE_MCP_TOKEN inválido; POST /mcp permanecerá bloqueado em modo fail-closed (503)"
+                    );
+                }
+            },
+            Err(_) => {
+                tracing::warn!(
+                    service = "arkhe-ai-mcp",
+                    "ARKHE_MCP_TOKEN não definido; POST /mcp permanecerá bloqueado em modo fail-closed (503)"
+                );
             }
         }
         state
-    }
-
-    pub fn with_runtime_client(mut self, client: ArkheRuntimeClient) -> Self {
-        self.runtime_client = Some(client);
-        self
-    }
-
-    pub fn runtime_client(&self) -> Option<&ArkheRuntimeClient> {
-        self.runtime_client.as_ref()
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
@@ -79,6 +124,21 @@ impl McpProbeState {
         self.runtime_client.as_ref()
     }
 
+    /// Configura o token Bearer de entrada após validar o comprimento mínimo de 32 bytes.
+    pub fn with_mcp_token(mut self, token: impl AsRef<str>) -> Result<Self, String> {
+        let validated = validate_mcp_token(token.as_ref())?;
+        self.mcp_token = Some(Arc::new(validated));
+        Ok(self)
+    }
+
+    pub fn has_mcp_token(&self) -> bool {
+        self.mcp_token.is_some()
+    }
+
+    fn mcp_token(&self) -> Option<&str> {
+        self.mcp_token.as_deref().map(String::as_str)
+    }
+
     pub fn set_ready(&self, ready: bool) {
         self.ready.store(ready, Ordering::Release);
     }
@@ -91,6 +151,47 @@ impl McpProbeState {
 impl Default for McpProbeState {
     fn default() -> Self {
         Self::new(true)
+    }
+}
+
+async fn require_mcp_bearer_auth(
+    State(state): State<McpProbeState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let Some(expected_token) = state.mcp_token() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "error": "MCP_AUTH_UNCONFIGURED",
+                "message": "ARKHE_MCP_TOKEN não configurado; endpoint POST /mcp bloqueado em modo fail-closed"
+            })),
+        )
+            .into_response();
+    };
+
+    let provided = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .filter(|token| !token.is_empty());
+
+    match provided {
+        Some(token) if constant_time_token_eq(token, expected_token) => next.run(req).await,
+        _ => {
+            let mut resp = (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({
+                    "error": "AUTH_REQUIRED",
+                    "message": "Autenticação Bearer válida é obrigatória em POST /mcp"
+                })),
+            )
+                .into_response();
+            resp.headers_mut()
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+            resp
+        }
     }
 }
 
@@ -152,14 +253,26 @@ async fn mcp(State(state): State<McpProbeState>, Json(body): Json<Value>) -> Jso
     }
 }
 
-/// Constrói o roteador Axum do `arkhe-ai-mcp` com `/healthz`, `/readyz`, `/health` e `/mcp`.
+/// Constrói a rota autenticada `POST /mcp` com middleware Bearer fail-closed.
+pub fn mcp_route(state: McpProbeState) -> Router {
+    Router::new()
+        .route("/mcp", post(mcp))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            require_mcp_bearer_auth,
+        ))
+        .with_state(state)
+}
+
+/// Constrói o roteador Axum do `arkhe-ai-mcp` com `/healthz`, `/readyz`, `/health` (sem autenticação)
+/// e `/mcp` (protegido por Bearer token fail-closed).
 pub fn build_router(state: McpProbeState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/health", get(|| async { "OK" }))
         .route("/readyz", get(readyz))
-        .route("/mcp", post(mcp))
-        .with_state(state)
+        .with_state(state.clone())
+        .merge(mcp_route(state))
 }
 
 #[cfg(test)]
@@ -167,6 +280,8 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
+
+    const TEST_MCP_TOKEN: &str = "mcp-inbound-bearer-token-32-bytes-minimum-value";
 
     async fn get_http(addr: std::net::SocketAddr, path: &str) -> (u16, Value) {
         let mut stream = TcpStream::connect(addr).await.unwrap();
@@ -186,6 +301,20 @@ mod tests {
             .unwrap();
         let json: Value = serde_json::from_str(body.trim()).unwrap();
         (status, json)
+    }
+
+    #[test]
+    fn validate_mcp_token_rejects_empty_whitespace_and_short_values() {
+        assert!(validate_mcp_token("").is_err());
+        assert!(validate_mcp_token("   \t\n  ").is_err());
+        assert!(validate_mcp_token(&" ".repeat(40)).is_err());
+        assert!(validate_mcp_token("too-short-token").is_err());
+        assert!(validate_mcp_token(&"a".repeat(31)).is_err());
+        assert!(validate_mcp_token("token with internal whitespace that is long enough").is_err());
+        assert_eq!(
+            validate_mcp_token(&format!("  {}  ", "a".repeat(32))).unwrap(),
+            "a".repeat(32)
+        );
     }
 
     #[tokio::test]
@@ -211,6 +340,28 @@ mod tests {
         let (status, body) = get_http(addr, "/readyz").await;
         assert_eq!(status, 503);
         assert_eq!(body["ready"], false);
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn mcp_fails_closed_when_token_is_unconfigured() {
+        let probe_state = McpProbeState::new(true);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, build_router(probe_state)).await;
+        });
+
+        let http = reqwest::Client::new();
+        let resp = http
+            .post(format!("http://{addr}/mcp"))
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
 
         server.abort();
     }
@@ -268,7 +419,10 @@ mod tests {
 
         let client =
             RuntimeHttpClient::new(format!("http://{rt_addr}"), Some("test-token".to_string()));
-        let probe_state = McpProbeState::new(true).with_runtime_client(client);
+        let probe_state = McpProbeState::new(true)
+            .with_runtime_client(Some(client))
+            .with_mcp_token(TEST_MCP_TOKEN)
+            .unwrap();
         let mcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let mcp_addr = mcp_listener.local_addr().unwrap();
         let mcp_server = tokio::spawn(async move {
@@ -276,14 +430,37 @@ mod tests {
         });
 
         let http = reqwest::Client::new();
+        let health_payload = json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": {"name": "arkhe_runtime_health"}
+        });
+
+        // Requisição sem cabeçalho Authorization deve receber 401 Unauthorized.
+        let unauth_resp = http
+            .post(format!("http://{mcp_addr}/mcp"))
+            .json(&health_payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth_resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        // Requisição com token Bearer incorreto deve receber 401 Unauthorized.
+        let wrong_token_resp = http
+            .post(format!("http://{mcp_addr}/mcp"))
+            .bearer_auth("wrong-bearer-token-value-at-least-32-bytes-long")
+            .json(&health_payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong_token_resp.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        // Requisição autenticada com Bearer token válido deve consultar arkhe_runtime_health.
         let health_resp: Value = http
             .post(format!("http://{mcp_addr}/mcp"))
-            .json(&json!({
-                "jsonrpc": "2.0",
-                "id": 10,
-                "method": "tools/call",
-                "params": {"name": "arkhe_runtime_health"}
-            }))
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&health_payload)
             .send()
             .await
             .unwrap()
@@ -298,8 +475,10 @@ mod tests {
         assert_eq!(health_json["reachable"], true);
         assert_eq!(health_json["body"]["status"], "ok");
 
+        // Requisição autenticada com Bearer token válido deve consultar arkhe_evidence_get.
         let ev_resp: Value = http
             .post(format!("http://{mcp_addr}/mcp"))
+            .bearer_auth(TEST_MCP_TOKEN)
             .json(&json!({
                 "jsonrpc": "2.0",
                 "id": 11,

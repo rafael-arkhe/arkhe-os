@@ -4,8 +4,8 @@
 //! secretos nunca são registrados nos campos de log.
 
 pub use arkhe_telemetry::{
-    capture_context, current_traceparent, init, instrument, instrument_layers, metrics_handle,
-    render_metrics, restore_parent, shutdown_signal, JsonLogLayer, TelemetryGuard,
+    capture_context, current_traceparent, instrument, instrument_layers, restore_parent,
+    shutdown_signal, JsonLogLayer, TelemetryGuard,
 };
 
 use axum::{
@@ -15,8 +15,6 @@ use axum::{
     response::Response,
 };
 use tracing::Instrument;
-
-pub use arkhe_telemetry::{instrument, instrument_layers, shutdown_signal, TelemetryGuard};
 
 /// Inicializa telemetria estruturada (logs NDJSON + OpenTelemetry OTLP opcional) via `arkhe-telemetry`.
 pub async fn init(service_name: &str, default_filter: &str) -> Result<TelemetryGuard, String> {

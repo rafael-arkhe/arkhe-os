@@ -33,7 +33,20 @@ fn unified_golden_vectors_mldsa65_mmr_v2_cbor_v1_and_legacy_rejection() {
             .unwrap_or_else(|e| panic!("vetor {} falhou: {e}", vec_entry["id"]));
     }
 
-    // 2. Vetores inválidos e rejeição fail-closed de ML-DSA-44 legado.
+    // 2. Vetores inválidos e rejeição fail-closed de ML-DSA-44 legado e contexto vazio.
+    assert!(
+        !Fips204Context::is_registered(b""),
+        "contexto FIPS 204 vazio não pode estar registrado"
+    );
+    let first_valid = &doc["ml_dsa_65"]["valid_vectors"].as_array().unwrap()[0];
+    let first_msg = hex::decode(first_valid["message_hex"].as_str().unwrap()).unwrap();
+    let first_sig = hex::decode(first_valid["signature_hex"].as_str().unwrap()).unwrap();
+    let empty_err = verify_mldsa65_strict(&pk, &first_msg, &first_sig, b"")
+        .expect_err("contexto FIPS 204 vazio deve ser rejeitado fail-closed");
+    assert!(
+        empty_err.contains("vazio"),
+        "erro esperado em pt-BR citando contexto vazio, recebido: {empty_err}"
+    );
     for vec_entry in doc["ml_dsa_65"]["invalid_vectors"].as_array().unwrap() {
         let bad_pk = hex::decode(vec_entry["public_key_hex"].as_str().unwrap()).unwrap();
         let ctx = hex::decode(vec_entry["context_hex"].as_str().unwrap()).unwrap();

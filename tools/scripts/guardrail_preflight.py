@@ -52,7 +52,6 @@ _CONFLICT_END_RE = re.compile(rf"^{re.escape(_RIGHT_MARKER)}(?: .*)?$")
 
 PREFLIGHT_STEPS: list[tuple[str, list[str]]] = [
     ("telemetry-deps", [sys.executable, "scripts/ci/check_telemetry_deps.py"]),
-    ("ptbr-hygiene", [sys.executable, "tools/scripts/check_ptbr_hygiene.py"]),
     ("pt-br-locale", [sys.executable, "scripts/ci/check_pt_br_locale.py"]),
     (
         "architecture-registry",

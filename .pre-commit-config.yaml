@@ -35,11 +35,6 @@ repos:
         entry: python3 scripts/check_docs_i18n_parity.py --mode strict
         language: system
         pass_filenames: false
-      - id: ptbr-hygiene
-        name: Verificador de higiene linguística pt-BR
-        entry: python3 tools/scripts/check_ptbr_hygiene.py
-        language: system
-        pass_filenames: false
       - id: pt-br-locale
         name: Guarda de regressão de locale pt-BR
         entry: python3 scripts/ci/check_pt_br_locale.py

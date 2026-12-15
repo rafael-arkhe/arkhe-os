@@ -110,3 +110,18 @@ done
 ### Publicação Completa (`main` e `workflow_dispatch`)
 
 Em `push` para `main` e `workflow_dispatch`, o job `docker` constrói, publica e assina as imagens com Cosign além da validação `packaging-lint`.
+
+## Detecção Dinâmica de Crates Cargo Afetados (`cargo-affected-changes`)
+
+O workflow `.github/workflows/wormgraph.yml` (jobs `changes` e `wormgraph-gate`) utiliza a ação composta compartilhada `rafael-arkhe/arkhe/.github/actions/cargo-affected-changes` fixada por SHA de commit de 40 caracteres para resolver automaticamente dependências locais transitivas de `crates/arkhe-os-wormgraph/Cargo.toml` juntamente com `golden/**`.
+
+Com um clone local de `rafael-arkhe/arkhe` ao lado deste repositório (por exemplo em `../arkhe`), execute localmente na raiz do repositório antes de enviar alterações:
+
+```bash
+python3 ../arkhe/.github/actions/cargo-affected-changes/cargo_affected_changes.py \
+  --manifest crates/arkhe-os-wormgraph/Cargo.toml \
+  --extra-path 'golden/**' \
+  --extra-path '.github/workflows/wormgraph.yml' \
+  --base-ref origin/main \
+  --head-ref HEAD
+```

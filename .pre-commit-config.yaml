@@ -25,11 +25,6 @@ repos:
         entry: python3 scripts/ci/check_telemetry_deps.py
         language: system
         pass_filenames: false
-      - id: architecture-registry
-        name: Verificador do registro arquitetural canônico
-        entry: python3 scripts/check_architecture_registry.py --repo rafael-arkhe/arkhe-os
-        language: system
-        pass_filenames: false
       - id: docs-i18n-parity
         name: Verificador de paridade i18n da documentação
         entry: python3 scripts/check_docs_i18n_parity.py --mode strict

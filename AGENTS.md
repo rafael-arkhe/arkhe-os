@@ -76,7 +76,6 @@ bash scripts/verify-threat-model-coverage.sh
 bash scripts/ci/check-internal-consistency.sh
 python3 scripts/ci/check_telemetry_deps.py
 python3 scripts/ci/check_pt_br_locale.py
-python3 scripts/check_architecture_registry.py --repo rafael-arkhe/arkhe-os
 python3 scripts/check_docs_i18n_parity.py --mode strict
 node i18n/scripts/build_i18n.mjs --check
 node scripts/ci/check_ptbr_localization.mjs

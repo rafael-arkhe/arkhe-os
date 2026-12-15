@@ -14,22 +14,8 @@ concurrency:
 
 jobs:
   canonical-registry-guard:
-    name: Validar crates reservados no registro canônico
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout do repositório
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Verificar paridade SHA-256 com o registro canônico (rafael-arkhe/arkhe-chain)
-        run: |
-          set -euo pipefail
-          sha256sum -c - <<'EOF'
-          827e8b174c20686c42df2c9c04dbd9da2cddf348fec3f0478956e27a39d687ae  architecture-registry.toml
-          6d8f5d721c37842ba65dd5abcdb788b9504db88d579763cad2ad6efd624dbf76  scripts/check_architecture_registry.py
-          EOF
-
-      - name: Verificar registro arquitetural canônico
-        run: python3 scripts/check_architecture_registry.py --repo rafael-arkhe/arkhe-os
+    name: Validar registro arquitetural canônico (reutilizável)
+    uses: rafael-arkhe/arkhe-chain/.github/workflows/architecture-registry-guard.yml@c1aa5334032c1ea0b7fc4650822ad45ec6d6280e # canonical-registry-guard
+    with:
+      repo: rafael-arkhe/arkhe-os
+      registry_ref: c1aa5334032c1ea0b7fc4650822ad45ec6d6280e

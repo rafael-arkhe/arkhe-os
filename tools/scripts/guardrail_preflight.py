@@ -54,15 +54,6 @@ PREFLIGHT_STEPS: list[tuple[str, list[str]]] = [
     ("telemetry-deps", [sys.executable, "scripts/ci/check_telemetry_deps.py"]),
     ("pt-br-locale", [sys.executable, "scripts/ci/check_pt_br_locale.py"]),
     (
-        "architecture-registry",
-        [
-            sys.executable,
-            "scripts/check_architecture_registry.py",
-            "--repo",
-            "rafael-arkhe/arkhe-os",
-        ],
-    ),
-    (
         "docs-i18n-parity",
         [sys.executable, "scripts/check_docs_i18n_parity.py", "--mode", "strict"],
     ),

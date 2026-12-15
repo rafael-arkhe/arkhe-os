@@ -5,6 +5,10 @@ Requires=arkhe-mcp.socket
 
 [Service]
 Type=exec
+# Defina ARKHE_MCP_TOKEN (mínimo de 32 bytes, distinto de ARKHE_RUNTIME_TOKEN)
+# em /etc/arkhe/mcp.env para habilitar chamadas autenticadas em POST /mcp.
+# Sem ARKHE_MCP_TOKEN válido, POST /mcp falha fechado com HTTP 503.
+EnvironmentFile=-/etc/arkhe/mcp.env
 ExecStart=/usr/bin/arkhe-mcp
 Restart=on-failure
 RestartSec=5

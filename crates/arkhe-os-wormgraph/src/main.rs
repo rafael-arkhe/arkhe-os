@@ -41,12 +41,13 @@ async fn run(data_dir: PathBuf) -> Result<(), String> {
         ..WalConfig::default()
     };
 
-    let (_wal, recovered) = WriteAheadLog::open_and_recover(wal_config).map_err(|e| {
+    let (wal, recovered) = WriteAheadLog::open_and_recover(wal_config).map_err(|e| {
         format!(
             "falha ao abrir e recuperar entradas WAL em '{}': {e}",
             data_dir.display()
         )
     })?;
+    let mut index = wal.index();
 
     let mut index = SqliteIndex::open(data_dir.join("index.db")).map_err(|e| {
         format!(

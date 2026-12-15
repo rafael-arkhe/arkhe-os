@@ -1,16 +1,37 @@
-pub mod checkpoint;
 pub mod entry;
 pub mod recovery;
 pub mod rotation;
 
-pub use checkpoint::WormGraphCheckpoint;
 pub use entry::WalEntry;
 pub use recovery::recover;
 pub use rotation::WalConfig;
 
-use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{Seek, SeekFrom, Write};
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+
+use crate::index::sqlite::{SqliteIndex, INDEX_SCHEMA_SQL};
+
+/// Nome do banco SQLite embutido utilizado pelo `WriteAheadLog` e `SqliteIndex`.
+pub const DB_FILE_NAME: &str = "wormgraph.db";
+
+/// Diretório de backup para segmentos legados `wal.<index>` após migração.
+pub const LEGACY_WAL_DIR_NAME: &str = "legacy_wal";
+
+const WAL_SCHEMA_SQL: &str = "
+CREATE TABLE IF NOT EXISTS wal_entries (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    payload BLOB NOT NULL,
+    checksum INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS wal_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    lock_epoch INTEGER NOT NULL
+);
+";
 
 /// Nome do arquivo de bloqueio exclusivo do diretório WAL.
 pub const WAL_LOCK_FILENAME: &str = "wal.lock";
@@ -33,11 +54,8 @@ impl Drop for WriteAheadLog {
 }
 
 impl WriteAheadLog {
-    /// Abre o WAL adquirindo bloqueio exclusivo no diretório e validando segmentos existentes.
-    pub fn open(config: WalConfig) -> std::io::Result<Self> {
-        let (wal, _) = Self::open_and_recover(config)?;
-        Ok(wal)
-    }
+    pub fn open(config: WalConfig) -> io::Result<Self> {
+        std::fs::create_dir_all(&config.dir)?;
 
     /// Abre o WAL com bloqueio exclusivo e recupera em passagem única os payloads
     /// posteriores ao `checkpoint.bin` (ou todos os segmentos quando não há checkpoint).
@@ -148,19 +166,13 @@ impl WriteAheadLog {
         self.config.dir.join(format!("wal.{}", index))
     }
 
-    fn sync_dir(dir: &Path) -> std::io::Result<()> {
-        #[cfg(unix)]
-        {
-            File::open(dir)?.sync_all()?;
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = dir;
-        }
-        Ok(())
+    /// Retorna um `SqliteIndex` respaldado pela mesma conexão SQLite exclusiva.
+    pub fn index(&self) -> SqliteIndex {
+        SqliteIndex::from_shared_connection(Arc::clone(&self.conn))
+            .expect("esquema events já inicializado na abertura do WriteAheadLog")
     }
 
-    fn discover_segments(&self) -> std::io::Result<Vec<usize>> {
+    fn discover_legacy_segments(&self) -> io::Result<Vec<usize>> {
         let mut indices = Vec::new();
         for entry in std::fs::read_dir(&self.config.dir)? {
             let entry = entry?;
@@ -171,9 +183,6 @@ impl WriteAheadLog {
             let Some(name) = file_name.to_str() else {
                 continue;
             };
-            if name == WAL_LOCK_FILENAME || name == CHECKPOINT_FILENAME || name.ends_with(".tmp") {
-                continue;
-            }
             let Some(suffix) = name.strip_prefix("wal.") else {
                 continue;
             };
@@ -299,28 +308,14 @@ impl WriteAheadLog {
             return Ok(());
         }
 
-        let excess = sealed.len() - max_retained;
-        if let Some(archive_dir) = &self.config.archive_dir {
-            std::fs::create_dir_all(archive_dir)?;
-            for &idx in &sealed[..excess] {
-                let src = self.segment_path(idx);
-                let dst = archive_dir.join(format!("wal.{idx}"));
-                if let Err(err) = std::fs::rename(&src, &dst) {
-                    if err.kind() == std::io::ErrorKind::CrossesDevices {
-                        std::fs::copy(&src, &dst)?;
-                        File::open(&dst)?.sync_all()?;
-                        std::fs::remove_file(&src)?;
-                    } else {
-                        return Err(err);
-                    }
-                }
-            }
-            Self::sync_dir(archive_dir)?;
-        } else {
-            for &idx in &sealed[..excess] {
-                let src = self.segment_path(idx);
-                std::fs::remove_file(&src)?;
-            }
+        // Lê e valida todos os segmentos legados antes de iniciar a importação transacional.
+        let mut migrated_paths = Vec::with_capacity(indices.len());
+        let mut payloads = Vec::new();
+        for idx in indices {
+            let path = self.config.dir.join(format!("wal.{idx}"));
+            let segment_payloads = recovery::recover(&path)?;
+            payloads.extend(segment_payloads);
+            migrated_paths.push((idx, path));
         }
 
         Self::sync_dir(&self.config.dir)?;
@@ -359,8 +354,15 @@ impl WriteAheadLog {
                 let _ = file.sync_all();
                 return Err(err);
             }
+            tx.commit().map_err(sqlite_to_io_err)?;
+        }
 
-            self.entry_count += 1;
+        // Move os segmentos legados para a pasta de backup `legacy_wal/`.
+        let backup_dir = self.config.dir.join(LEGACY_WAL_DIR_NAME);
+        std::fs::create_dir_all(&backup_dir)?;
+        for (idx, src_path) in migrated_paths {
+            let dst_path = backup_dir.join(format!("wal.{idx}"));
+            std::fs::rename(&src_path, &dst_path)?;
         }
         Ok(())
     }

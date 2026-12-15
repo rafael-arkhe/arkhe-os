@@ -271,6 +271,7 @@ def validate_cargo_tomls(root: Path) -> int:
         full = root / rel
         if not full.is_file():
             continue
+        raw_text = full.read_text(encoding="utf-8")
         try:
             data = tomllib.loads(full.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError as exc:

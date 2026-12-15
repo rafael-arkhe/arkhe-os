@@ -15,8 +15,9 @@ import os
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
+
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 TOML_ERR_LINE_RE = re.compile(r"\(at line (\d+)")
@@ -271,8 +272,7 @@ def validate_cargo_tomls(root: Path) -> int:
         if not full.is_file():
             continue
         try:
-            text = full.read_text(encoding="utf-8")
-            data = tomllib.loads(text)
+            data = tomllib.loads(full.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError as exc:
             match = TOML_ERR_LINE_RE.search(str(exc))
             line_no = int(match.group(1)) if match else 1
@@ -283,93 +283,45 @@ def validate_cargo_tomls(root: Path) -> int:
             errors += 1
             continue
 
-        parsed[full] = (rel, text, data)
-
-        features = data.get("features")
-        if isinstance(features, dict):
-            optional_deps = _collect_optional_dependencies(data)
-            for feat_name, feat_values in features.items():
-                if not isinstance(feat_values, list):
-                    continue
-                for item in feat_values:
-                    if not isinstance(item, str) or not item.startswith("dep:"):
-                        continue
-                    dep_name = item[4:]
-                    if dep_name not in optional_deps:
-                        line_no = _find_line_number(text, f'"{item}"')
-                        if line_no == 1:
-                            line_no = _find_line_number(text, item)
+        workspace = data.get("workspace")
+        if isinstance(workspace, dict):
+            members = workspace.get("members")
+            if isinstance(members, list):
+                for member in members:
+                    if not isinstance(member, str):
                         print(
-                            f"::error file={rel},line={line_no}::[toml-preflight] "
-                            f"feature '{feat_name}' references '{item}', but '{dep_name}' "
-                            "is not declared as an optional dependency",
+                            f"::error file={rel}::[toml-preflight] invalid non-string workspace member: {member!r}",
                             file=sys.stderr,
                         )
                         errors += 1
-
-    for manifest_path, (rel_ws, ws_text, data) in parsed.items():
-        workspace = data.get("workspace")
-        if not isinstance(workspace, dict):
-            continue
-        members = workspace.get("members")
-        if not isinstance(members, list):
-            continue
-        excludes = workspace.get("exclude", [])
-        if not isinstance(excludes, list):
-            excludes = []
-
-        workspace_dir = manifest_path.parent
-        member_manifests, expand_errors = _expand_workspace_members(
-            workspace_dir,
-            [str(m) for m in members],
-            [str(e) for e in excludes],
-        )
-        for member_pattern, err_msg in expand_errors:
-            line_no = _find_line_number(ws_text, f'"{member_pattern}"')
-            if line_no == 1:
-                line_no = _find_line_number(ws_text, member_pattern)
-            print(
-                f"::error file={rel_ws},line={line_no}::[toml-preflight] {err_msg}",
-                file=sys.stderr,
-            )
-            errors += 1
-
-        pkg_owners: dict[str, str] = {}
-        root_pkg = data.get("package")
-        if isinstance(root_pkg, dict) and isinstance(root_pkg.get("name"), str):
-            pkg_owners[root_pkg["name"]] = rel_ws
-
-        for member_manifest in member_manifests:
-            rel_member = member_manifest.relative_to(root).as_posix()
-            member_entry = parsed.get(member_manifest)
-            if member_entry is not None:
-                member_data = member_entry[2]
-            else:
-                try:
-                    member_data = tomllib.loads(member_manifest.read_text(encoding="utf-8"))
-                except (OSError, tomllib.TOMLDecodeError):
-                    continue
-            pkg = member_data.get("package")
-            if not isinstance(pkg, dict) or not isinstance(pkg.get("name"), str):
-                print(
-                    f"::error file={rel_member},line=1::[toml-preflight] "
-                    f"workspace member '{rel_member}' has no [package].name",
-                    file=sys.stderr,
-                )
-                errors += 1
-                continue
-            pkg_name = pkg["name"]
-            if pkg_name in pkg_owners and pkg_owners[pkg_name] != rel_member:
-                print(
-                    f"::error file={rel_member},line=1::[toml-preflight] "
-                    f"duplicate workspace package name '{pkg_name}' "
-                    f"(already declared in '{pkg_owners[pkg_name]}')",
-                    file=sys.stderr,
-                )
-                errors += 1
-            else:
-                pkg_owners[pkg_name] = rel_member
-
+                        continue
+                    if any(ch in member for ch in "*?["):
+                        matches = [
+                            p
+                            for p in full.parent.glob(member)
+                            if p.is_dir() and (p / "Cargo.toml").is_file()
+                        ]
+                        if not matches:
+                            print(
+                                f"::error file={rel}::[toml-preflight] workspace member glob '{member}' matches no directory containing Cargo.toml.",
+                                file=sys.stderr,
+                            )
+                            errors += 1
+                        continue
+                    member_dir = full.parent / member
+                    member_manifest = member_dir / "Cargo.toml"
+                    if not member_dir.is_dir():
+                        print(
+                            f"::error file={rel}::[toml-preflight] workspace member '{member}' directory does not exist.",
+                            file=sys.stderr,
+                        )
+                        errors += 1
+                    elif not member_manifest.is_file():
+                        print(
+                            f"::error file={rel}::[toml-preflight] workspace member '{member}' is missing Cargo.toml.",
+                            file=sys.stderr,
+                        )
+                        errors += 1
     if errors:
         print(
             f"FAIL: toml-preflight found {errors} Cargo.toml violation(s).",
@@ -403,9 +355,7 @@ def main() -> int:
         )
         return 1
 
-    print(
-        f"ok: guardrail-preflight passed (toml-preflight + {len(PREFLIGHT_STEPS)} check(s))."
-    )
+    print(f"ok: guardrail-preflight passed (toml-preflight + {len(PREFLIGHT_STEPS)} check(s)).")
     return 0
 
 

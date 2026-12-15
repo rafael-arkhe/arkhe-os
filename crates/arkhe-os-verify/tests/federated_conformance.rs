@@ -1,4 +1,5 @@
 use arkhe_mmr::{verify_inclusion_proof, InclusionProof, Mmr, PROFILE_DIGEST_HEX, PROFILE_ID};
+use arkhe_os_verify::pqc::{verify_mldsa65_strict, Fips204Context as OsFips204Context};
 use arkhe_verify_primitives::signature::{verify_ml_dsa_65_with_context_bytes, Fips204Context};
 use fips204::ml_dsa_65;
 use fips204::traits::{SerDes, Verifier};
@@ -25,6 +26,7 @@ fn federated_conformance_mldsa65_mmr_v2_and_tee_blake3() {
     let pk = hex::decode(doc["ml_dsa_65"]["public_key_hex"].as_str().unwrap()).unwrap();
     let pk_arr: [u8; ml_dsa_65::PK_LEN] = pk.clone().try_into().expect("ML-DSA-65 pk len");
     let pk_fips = ml_dsa_65::PublicKey::try_from_bytes(pk_arr).expect("valid ML-DSA-65 pk");
+    let mut os_valid_checked = 0usize;
     for entry in doc["ml_dsa_65"]["valid_vectors"].as_array().unwrap() {
         let ctx = hex::decode(entry["context_hex"].as_str().unwrap()).unwrap();
         let msg = hex::decode(entry["message_hex"].as_str().unwrap()).unwrap();
@@ -40,14 +42,45 @@ fn federated_conformance_mldsa65_mmr_v2_and_tee_blake3() {
             verify_ml_dsa_65_with_context_bytes(&msg, &sig, &pk, &ctx)
                 .unwrap_or_else(|e| panic!("valid vector {} failed: {e}", entry["id"]));
         }
+        if OsFips204Context::is_registered(&ctx) {
+            verify_mldsa65_strict(&pk, &msg, &sig, &ctx).unwrap_or_else(|e| {
+                panic!(
+                    "vetor válido {} falhou em verify_mldsa65_strict: {e}",
+                    entry["id"]
+                )
+            });
+            os_valid_checked += 1;
+        }
     }
+    assert!(
+        os_valid_checked > 0,
+        "pelo menos um vetor válido registrado deve ser verificado por verify_mldsa65_strict"
+    );
+
+    let mut empty_ctx_checked = false;
     for entry in doc["ml_dsa_65"]["invalid_vectors"].as_array().unwrap() {
         let ctx = hex::decode(entry["context_hex"].as_str().unwrap()).unwrap();
         let msg = hex::decode(entry["message_hex"].as_str().unwrap()).unwrap();
         let sig = hex::decode(entry["signature_hex"].as_str().unwrap()).unwrap();
         let verify_ctx = if ctx.is_empty() {
+            assert!(
+                !OsFips204Context::is_registered(&ctx),
+                "contexto vazio não pode estar registrado em OsFips204Context"
+            );
+            let err = verify_mldsa65_strict(&pk, &msg, &sig, &ctx)
+                .expect_err("vetor com contexto vazio deve ser rejeitado fail-closed");
+            assert!(
+                err.contains("vazio"),
+                "erro esperado em pt-BR para contexto vazio, recebido: {err}"
+            );
+            empty_ctx_checked = true;
             b"arkhe-hybrid-pqc-v1".as_slice()
         } else {
+            assert!(
+                verify_mldsa65_strict(&pk, &msg, &sig, &ctx).is_err(),
+                "vetor inválido {} deve ser rejeitado em verify_mldsa65_strict",
+                entry["id"]
+            );
             ctx.as_slice()
         };
         assert!(
@@ -56,6 +89,10 @@ fn federated_conformance_mldsa65_mmr_v2_and_tee_blake3() {
             entry["id"]
         );
     }
+    assert!(
+        empty_ctx_checked,
+        "o conjunto de vetores federados deve validar a rejeição de contexto vazio"
+    );
 
     // 2. AKG-MMR-v2 root & inclusion proof
     let leaves: Vec<[u8; 32]> = doc["akg_mmr_v2"]["leaves_hex"]

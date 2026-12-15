@@ -52,11 +52,17 @@ RUSTFLAGS="-D warnings" cargo test --workspace --all-features
 RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
 ```
 
-### Python e TypeScript/Node (`invariants`, `ptbr-localization`, `architecture-registry-guard`, `docs-i18n-parity`)
+### Python e TypeScript/Node (`invariants`, `ptbr-localization`, `python-ruff`, `architecture-registry-guard`, `docs-i18n-parity`)
 
-Workflows de CI: jobs `invariants` e `ptbr-localization` em `.github/workflows/ci.yml`, além de `.github/workflows/architecture-registry-guard.yml` e `.github/workflows/docs-i18n-parity.yml`.
+Workflows de CI: jobs `invariants` e `ptbr-localization` em `.github/workflows/ci.yml`, job `python-ruff` em `.github/workflows/python-ruff.yml` (fixado por SHA em `rafael-arkhe/arkhe/.github/workflows/reusable-python-ruff.yml`, com configuração canônica em `ruff.toml`), além de `.github/workflows/architecture-registry-guard.yml` e `.github/workflows/docs-i18n-parity.yml`. Os hooks `ruff-check` e `ruff-format` em `.pre-commit-config.yaml` validam todos os arquivos `.py` em stage.
 
 ```bash
+pip install ruff==0.17.6
+ruff check <caminho.py>
+ruff format --check <caminho.py>
+python3 ../arkhe/tools/scripts/ruff_diff_check.py --base origin/main --head HEAD
+pre-commit validate-config
+pre-commit run ruff-check --files <caminho.py>
 python3 tools/scripts/guardrail_preflight.py
 bash scripts/verify-escape-hatch.sh
 bash scripts/verify-meta-invariants.sh
@@ -105,12 +111,17 @@ done
 
 Em `push` para `main` e `workflow_dispatch`, o job `docker` constrói, publica e assina as imagens com Cosign além da validação `packaging-lint`.
 
-## Validação Local de Workflows e Filtros de Caminhos Cargo (`.github/workflows/**`)
+## Detecção Dinâmica de Crates Cargo Afetados (`cargo-affected-changes`)
 
-Workflow de CI: `.github/workflows/workflow-lint.yml` (job `workflow-lint`, fixado por SHA em `rafael-arkhe/arkhe/.github/workflows/reusable-workflow-guard.yml`).
+O workflow `.github/workflows/wormgraph.yml` (jobs `changes` e `wormgraph-gate`) utiliza a ação composta compartilhada `rafael-arkhe/arkhe/.github/actions/cargo-affected-changes` fixada por SHA de commit de 40 caracteres para resolver automaticamente dependências locais transitivas de `crates/arkhe-os-wormgraph/Cargo.toml` juntamente com `golden/**`.
 
-Com um clone local de `rafael-arkhe/arkhe` ao lado deste repositório (por exemplo em `../arkhe`), execute localmente na raiz do repositório após alterar `.github/workflows/**` ou `**/Cargo.toml`:
+Com um clone local de `rafael-arkhe/arkhe` ao lado deste repositório (por exemplo em `../arkhe`), execute localmente na raiz do repositório antes de enviar alterações:
 
 ```bash
-python3 ../arkhe/tools/scripts/validate_workflows.py --repo-root . --baseline .github/workflow-lint-baseline.json
+python3 ../arkhe/.github/actions/cargo-affected-changes/cargo_affected_changes.py \
+  --manifest crates/arkhe-os-wormgraph/Cargo.toml \
+  --extra-path 'golden/**' \
+  --extra-path '.github/workflows/wormgraph.yml' \
+  --base-ref origin/main \
+  --head-ref HEAD
 ```

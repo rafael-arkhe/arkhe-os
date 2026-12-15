@@ -239,7 +239,6 @@ fn render_output(
                     arkhe_l10n::t_for(locale, "tui.infer.demo_hash_suffix"),
                     Style::default().fg(Palette::PARTIAL),
                 ),
-                Span::styled(full_hash, Palette::accent()),
             ]));
         } else {
             out.push(Line::from(vec![

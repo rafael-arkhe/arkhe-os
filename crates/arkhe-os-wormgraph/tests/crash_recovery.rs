@@ -47,10 +47,8 @@ fn test_crash_recovery_sigkill_ipc() {
 
     let wal_dir = PathBuf::from(&dir_path);
     assert!(
-        wal_dir
-            .join(arkhe_os_wormgraph::wal::DB_FILE_NAME)
-            .is_file(),
-        "Expected SQLite WAL database to exist after crash"
+        wal_dir.join("wal.0").is_file(),
+        "Expected initial WAL segment wal.0 to exist after crash"
     );
 
     let config_recovery = arkhe_os_wormgraph::wal::WalConfig {

@@ -1,6 +1,14 @@
 {
   "schemaVersion": "1.0.0",
   "locale": "pt-BR",
+  "managedHtmlGlobs": [
+    "docs/ui-ux/html-mocks/*/code.html"
+  ],
+  "englishCheckIgnoreKeys": [
+    "arkhe_os_mocks.arkhe_os_forensic_bundle_export_completed.strict_invariants",
+    "arkhe_os_mocks.arkhe_os_verification_failure_g3_mmr_mismatch.arkhe_quarantine_inspect_leaf_48291",
+    "arkhe_os_mocks.arkhe_os_verify_pipeline_in_progress.arkhe_verify_inspect_live_stream"
+  ],
   "checkUnusedKeysDomains": [
     "arkhe-os-mocks"
   ],

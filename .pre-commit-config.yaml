@@ -14,6 +14,12 @@ repos:
         entry: python3 tools/scripts/guardrail_preflight.py
         language: system
         pass_filenames: false
+      - id: cargo-metadata
+        name: Validador de metadados do workspace Cargo (cargo metadata --no-deps)
+        entry: cargo metadata --no-deps --format-version 1
+        language: system
+        files: '(^|/)Cargo\.toml$'
+        pass_filenames: false
       - id: telemetry-deps
         name: Verificador de dependências arkhe-telemetry
         entry: python3 scripts/ci/check_telemetry_deps.py

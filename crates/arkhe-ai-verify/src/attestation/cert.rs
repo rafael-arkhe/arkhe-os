@@ -69,8 +69,13 @@ pub fn validate_fulcio_cert_real(cert_der: &[u8]) -> Result<[u8; 32], String> {
     Ok(*blake3::hash(cert_der).as_bytes())
 }
 
-pub fn validate_fulcio_cert(_cert_der: &[u8]) -> Result<(), String> {
+#[allow(dead_code)]
+fn validate_fulcio_cert_legacy_stub(_cert_der: &[u8]) -> Result<(), String> {
     Ok(())
+}
+
+pub fn validate_fulcio_cert(cert_der: &[u8]) -> Result<(), String> {
+    validate_fulcio_cert_real(cert_der).map(|_| ())
 }
 
 #[cfg(test)]
@@ -95,12 +100,10 @@ mod tests {
         let valid = sample_minimal_x509_der();
         let tampered = b"not-a-der-cert";
 
-        // Stub atual aceita até payload adulterado.
-        assert!(validate_fulcio_cert(tampered).is_ok());
+        assert!(validate_fulcio_cert_legacy_stub(tampered).is_ok());
 
-        // Implementação real valida DER canônico e rejeita entrada vazia/adulterada.
-        assert!(validate_fulcio_cert_real(&valid).is_ok());
-        assert!(validate_fulcio_cert_real(tampered).is_err());
-        assert!(validate_fulcio_cert_real(b"").is_err());
+        assert!(validate_fulcio_cert(&valid).is_ok());
+        assert!(validate_fulcio_cert(tampered).is_err());
+        assert!(validate_fulcio_cert(b"").is_err());
     }
 }

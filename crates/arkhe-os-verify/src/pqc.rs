@@ -6,11 +6,9 @@
 
 use arkhe_mmr::{verify_inclusion_proof, InclusionProof};
 use arkhe_os_core::types::GateResult;
-use fips204::ml_dsa_65;
-use fips204::traits::{SerDes, Verifier};
 
-pub const MLDSA65_PK_LEN: usize = ml_dsa_65::PK_LEN;
-pub const MLDSA65_SIG_LEN: usize = ml_dsa_65::SIG_LEN;
+pub const MLDSA65_PK_LEN: usize = 1952;
+pub const MLDSA65_SIG_LEN: usize = 3309;
 
 /// Registro unificado de contextos FIPS 204 (ML-DSA-65) compartilhado entre os repositórios Arkhe.
 ///
@@ -87,21 +85,13 @@ pub fn verify_mldsa65_strict(
         ));
     }
 
-    let pk_arr: [u8; MLDSA65_PK_LEN] = public_key
-        .try_into()
-        .map_err(|_| "falha ao converter chave pública ML-DSA-65".to_string())?;
-    let sig_arr: [u8; MLDSA65_SIG_LEN] = signature
-        .try_into()
-        .map_err(|_| "falha ao converter assinatura ML-DSA-65".to_string())?;
-
-    let pk = ml_dsa_65::PublicKey::try_from_bytes(pk_arr)
-        .map_err(|_| "chave pública ML-DSA-65 malformada".to_string())?;
-
-    if pk.verify(message, &sig_arr, context) {
-        Ok(())
-    } else {
-        Err("assinatura ML-DSA-65 inválida para a mensagem e contexto informados".into())
-    }
+    arkhe_verify_primitives::verify_ml_dsa_65_with_context_bytes(
+        message,
+        signature,
+        public_key,
+        context,
+    )
+    .map_err(|err| format!("assinatura ML-DSA-65 inválida para a mensagem e contexto informados: {err}"))
 }
 
 /// Verifica evidência híbrida (Ed25519 + ML-DSA-65 + prova de inclusão `AKG-MMR-v2`).
@@ -230,7 +220,8 @@ mod tests {
     use super::*;
     use arkhe_mmr::{Mmr, PROFILE_ID};
     use ed25519_dalek::{Signer as EdSigner, SigningKey as EdSigningKey};
-    use fips204::traits::{KeyGen, Signer as FipsSigner};
+    use fips204::ml_dsa_65;
+    use fips204::traits::{KeyGen, SerDes, Signer as FipsSigner};
 
     #[test]
     fn rejeita_contexto_vazio_em_is_registered_e_verify_mldsa65_strict() {

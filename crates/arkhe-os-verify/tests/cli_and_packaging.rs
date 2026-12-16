@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 #[test]
 fn arkhe_verify_health_flag_succeeds() {
-    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-os-verify"))
         .arg("--health")
         .output()
         .expect("falha ao executar arkhe-verify --health");
@@ -21,7 +21,7 @@ fn arkhe_verify_health_flag_succeeds() {
 
 #[test]
 fn arkhe_verify_boot_check_flag_succeeds() {
-    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-os-verify"))
         .arg("--boot-check")
         .output()
         .expect("falha ao executar arkhe-verify --boot-check");
@@ -37,7 +37,7 @@ fn arkhe_verify_boot_check_flag_succeeds() {
 #[cfg(unix)]
 #[test]
 fn arkhe_verify_daemon_exits_cleanly_on_sigterm() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-os-verify"))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

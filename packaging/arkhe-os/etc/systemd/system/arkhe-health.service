@@ -3,7 +3,7 @@ Description=Arkhe OS Health Verification Service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/arkhe-verify --health
+ExecStart=/usr/bin/arkhe-os-verify --health
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

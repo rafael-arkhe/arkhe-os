@@ -4,7 +4,7 @@ After=network.target
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/arkhe-verify
+ExecStart=/usr/bin/arkhe-os-verify
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

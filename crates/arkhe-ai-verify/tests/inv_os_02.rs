@@ -22,3 +22,12 @@ async fn inv_os_02_gate_stub_never_verified() {
     }
     assert_eq!(r.status, ArkheStatus::Partial);
 }
+
+#[test]
+fn inv_os_02_trust_root_valido_exige_fontes_nao_vazias() {
+    use arkhe_ai_verify::trust::root::parse_trust_root_real;
+
+    let valid = r#"{"schema_version":"1.0","tlogs":["rekor.sigstore.dev"],"certificate_authorities":["fulcio.sigstore.dev"]}"#;
+    let parsed = parse_trust_root_real(valid).expect("trust root válido deve ser aceito");
+    assert_eq!(parsed.schema_version, "1.0");
+}

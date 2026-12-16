@@ -8,8 +8,13 @@ pub struct SlsaProvenance {
     pub builder_id: String,
 }
 
-/// Stub legado mantido temporariamente para validação de contrato.
-pub fn parse_slsa() {}
+/// Stub legado a ser restringido no commit 4/4.
+pub fn parse_slsa_stub() {}
+
+/// Faz parsing e validação fail-closed de um predicado de proveniência SLSA v0.2 ou v1.0.
+pub fn parse_slsa(raw: &str) -> Result<SlsaProvenance, String> {
+    parse_slsa_real(raw)
+}
 
 /// Faz parsing e validação fail-closed de um predicado de proveniência SLSA v0.2 ou v1.0.
 pub fn parse_slsa_real(raw: &str) -> Result<SlsaProvenance, String> {
@@ -85,8 +90,8 @@ mod contract_tests {
 
     #[test]
     fn contract_parse_slsa_parametrizado_stub_vs_real() {
-        assert_slsa_contract("stub", |_| { parse_slsa(); Ok(()) }, false);
-        assert_slsa_contract("real", |raw| parse_slsa_real(raw).map(|_| ()), true);
+        assert_slsa_contract("stub", |_| { parse_slsa_stub(); Ok(()) }, false);
+        assert_slsa_contract("real", |raw| parse_slsa(raw).map(|_| ()), true);
 
         let valid = r#"{
             "buildDefinition": {"buildType": "https://arkhe.org/build/v1"},

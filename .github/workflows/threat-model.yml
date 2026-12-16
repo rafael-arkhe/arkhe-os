@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - "docs/threat-model.md"
-      - "crates/arkhe-os-attest/**"
       - "crates/arkhe-ai-verify/**"
       - "crates/arkhe-os-wormgraph/**"
   push:

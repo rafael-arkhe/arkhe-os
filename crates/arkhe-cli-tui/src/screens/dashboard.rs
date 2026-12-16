@@ -5,7 +5,9 @@ use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::components::render_status_badge;
-use crate::data::{BudgetState, ConnectionInfo, DataSourceMode, GlobalState};
+use crate::data::{
+    BudgetStatus, ConnectionInfo, DataSourceMode, GlobalState, TelemetryCapabilities,
+};
 use crate::theme::Palette;
 
 pub fn render(frame: &mut Frame<'_>, area: Rect, state: &GlobalState) {
@@ -25,17 +27,33 @@ pub fn render_with_context(
     conn: &ConnectionInfo,
     locale: arkhe_l10n::Locale,
 ) {
+    let caps = if conn.mode == DataSourceMode::Demo {
+        TelemetryCapabilities::full()
+    } else {
+        TelemetryCapabilities::none()
+    };
+    render_with_capabilities(frame, area, state, conn, caps, locale);
+}
+
+pub fn render_with_capabilities(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &GlobalState,
+    conn: &ConnectionInfo,
+    caps: TelemetryCapabilities,
+    locale: arkhe_l10n::Locale,
+) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(7),
-            Constraint::Length(5),
+            Constraint::Length(6),
             Constraint::Min(0),
         ])
         .split(area);
 
     render_verdict(frame, chunks[0], state, locale);
-    render_metrics(frame, chunks[1], state, locale);
+    render_metrics(frame, chunks[1], state, caps, locale);
     if conn.mode == DataSourceMode::Disconnected {
         render_disconnected_footer(frame, chunks[2], conn, locale);
     } else {
@@ -81,31 +99,39 @@ fn render_verdict(
             },
         ),
     ]));
-    let (budget_value, budget_style) = match state.budget_state {
-        BudgetState::Configured => (
-            format!("{:.2} / {:.2}", state.budget_used, state.budget_total),
-            if state.budget_exceeded() {
-                Style::default().fg(Palette::FAILED)
-            } else {
-                Palette::base()
-            },
-        ),
-        BudgetState::Unconfigured => (
-            arkhe_l10n::t_for(locale, "tui.dashboard.value.unconfigured").to_string(),
-            Palette::muted(),
-        ),
-        BudgetState::Unavailable => (
-            arkhe_l10n::t_for(locale, "tui.dashboard.value.unavailable").to_string(),
-            Style::default().fg(Palette::PARTIAL),
-        ),
-    };
-    lines.push(Line::from(vec![
-        Span::styled(
-            arkhe_l10n::t_for(locale, "tui.dashboard.label.budget"),
-            Palette::dim(),
-        ),
-        Span::styled(budget_value, budget_style),
-    ]));
+    let mut budget_spans = vec![Span::styled(
+        arkhe_l10n::t_for(locale, "tui.dashboard.label.budget"),
+        Palette::dim(),
+    )];
+    match state.budget {
+        BudgetStatus::Available { used, total } => {
+            budget_spans.push(Span::styled(
+                format!("{} ", state.budget.symbol()),
+                Style::default().fg(Palette::VERIFIED),
+            ));
+            budget_spans.push(Span::styled(
+                format!("{used:.2} / {total:.2}"),
+                Palette::base(),
+            ));
+        }
+        BudgetStatus::Exceeded { used, total } => {
+            budget_spans.push(Span::styled(
+                format!("{} ", state.budget.symbol()),
+                Style::default().fg(Palette::FAILED),
+            ));
+            budget_spans.push(Span::styled(
+                format!("{used:.2} / {total:.2}"),
+                Style::default().fg(Palette::FAILED),
+            ));
+        }
+        BudgetStatus::Unavailable => {
+            budget_spans.push(Span::styled(
+                arkhe_l10n::t_for(locale, "tui.dashboard.value.unavailable"),
+                Palette::muted(),
+            ));
+        }
+    }
+    lines.push(Line::from(budget_spans));
 
     frame.render_widget(Paragraph::new(lines), inner);
 }
@@ -114,6 +140,7 @@ fn render_metrics(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &GlobalState,
+    caps: TelemetryCapabilities,
     locale: arkhe_l10n::Locale,
 ) {
     let block = Block::default()
@@ -124,30 +151,70 @@ fn render_metrics(
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
+    let up_str = state.components_up.to_string();
+    let total_str = state.gates_total.to_string();
+    let verified_str = state.gates_ok.to_string();
+
+    let components_value = arkhe_l10n::t_fmt_for(
+        locale,
+        "tui.dashboard.value.components_up",
+        &[("up", &up_str), ("total", &total_str)],
+    );
+    let gates_value = arkhe_l10n::t_fmt_for(
+        locale,
+        "tui.dashboard.value.gates_verified",
+        &[("verified", &verified_str), ("total", &total_str)],
+    );
+
+    let invariants_span = if caps.invariants {
+        Span::raw(format!(
+            "{}/{}",
+            state.invariants_ok, state.invariants_total
+        ))
+    } else {
+        Span::styled(
+            arkhe_l10n::t_for(locale, "tui.dashboard.value.unavailable"),
+            Palette::muted(),
+        )
+    };
+
+    let events_span = if caps.wormgraph {
+        Span::raw(state.events_total.to_string())
+    } else {
+        Span::styled(
+            arkhe_l10n::t_for(locale, "tui.dashboard.value.unavailable"),
+            Palette::muted(),
+        )
+    };
+
     let lines = vec![
+        Line::from(vec![
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.dashboard.label.components"),
+                Palette::muted(),
+            ),
+            Span::raw(components_value),
+        ]),
         Line::from(vec![
             Span::styled(
                 arkhe_l10n::t_for(locale, "tui.dashboard.label.gates"),
                 Palette::muted(),
             ),
-            Span::raw(format!("{}/{}", state.gates_ok, state.gates_total)),
+            Span::raw(gates_value),
         ]),
         Line::from(vec![
             Span::styled(
                 arkhe_l10n::t_for(locale, "tui.dashboard.label.invariants"),
                 Palette::muted(),
             ),
-            Span::raw(format!(
-                "{}/{}",
-                state.invariants_ok, state.invariants_total
-            )),
+            invariants_span,
         ]),
         Line::from(vec![
             Span::styled(
                 arkhe_l10n::t_for(locale, "tui.dashboard.label.events"),
                 Palette::muted(),
             ),
-            Span::raw(state.events_total.to_string()),
+            events_span,
         ]),
     ];
 
@@ -241,22 +308,18 @@ fn render_footer(
                 arkhe_l10n::t_for(locale, "tui.dashboard.label.budget_state"),
                 Palette::muted(),
             ),
-            match state.budget_state {
-                BudgetState::Configured if state.budget_exceeded() => Span::styled(
-                    arkhe_l10n::t_for(locale, "tui.dashboard.value.exceeded"),
-                    Style::default().fg(Palette::FAILED),
-                ),
-                BudgetState::Configured => Span::styled(
+            match state.budget {
+                BudgetStatus::Available { .. } => Span::styled(
                     arkhe_l10n::t_for(locale, "tui.dashboard.value.ok"),
                     Style::default().fg(Palette::VERIFIED),
                 ),
-                BudgetState::Unconfigured => Span::styled(
-                    arkhe_l10n::t_for(locale, "tui.dashboard.value.unconfigured"),
-                    Palette::muted(),
+                BudgetStatus::Exceeded { .. } => Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.dashboard.value.exceeded"),
+                    Style::default().fg(Palette::FAILED),
                 ),
-                BudgetState::Unavailable => Span::styled(
+                BudgetStatus::Unavailable => Span::styled(
                     arkhe_l10n::t_for(locale, "tui.dashboard.value.unavailable"),
-                    Style::default().fg(Palette::PARTIAL),
+                    Palette::muted(),
                 ),
             },
         ]),

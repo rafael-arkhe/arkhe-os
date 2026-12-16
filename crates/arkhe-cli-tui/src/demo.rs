@@ -1,6 +1,6 @@
 use crate::data::{
-    ArkheStatus, BudgetState, ConnectionInfo, CostEstimate, DataSource, Gate, GlobalState,
-    InferenceResult, Invariant, InvariantCategory, TelemetryState, WormEvent, WormEventKind,
+    ArkheStatus, BudgetStatus, ConnectionInfo, CostEstimate, DataSource, Gate, GlobalState,
+    InferenceResult, Invariant, InvariantCategory, TelemetryCapabilities, WormEvent, WormEventKind,
 };
 
 /// Versão explícita do simulador de demonstração (`--demo`).
@@ -23,17 +23,14 @@ impl DemoDataSource {
         let state = GlobalState {
             status: ArkheStatus::Partial,
             trust_anchor: Some("did:arkhe:anchor-2026-10-01".into()),
-            budget_used: 1.80,
-            budget_total: 100.0,
-            budget_state: BudgetState::Configured,
+            budget: BudgetStatus::from_amounts(1.80, 100.0),
             last_check_ns: Some(120_000_000_000),
+            components_up: 2,
             gates_ok: 2,
             gates_total: 4,
             invariants_ok: 8,
             invariants_total: 10,
             events_total: 1247,
-            wormgraph_telemetry: TelemetryState::Available,
-            invariants_telemetry: TelemetryState::Available,
         };
 
         let gates = vec![
@@ -176,6 +173,10 @@ impl DataSource for DemoDataSource {
         ConnectionInfo::demo()
     }
 
+    fn capabilities(&self) -> TelemetryCapabilities {
+        TelemetryCapabilities::full()
+    }
+
     fn global_state(&self) -> GlobalState {
         self.state.clone()
     }
@@ -195,13 +196,12 @@ impl DataSource for DemoDataSource {
     fn estimate_cost(&self, prompt: &str, _capability: &str) -> CostEstimate {
         let tokens = (prompt.chars().count() / 4).max(1);
         let estimated = (tokens as f64 / 1000.0) * 0.001;
-        let available = self.state.budget_total - self.state.budget_used;
+        let (budget_available, verdict) = self.state.budget.evaluate_cost(estimated);
         CostEstimate {
             estimated_cost: estimated,
-            budget_available: available,
-            exceeds: self.state.budget_state == BudgetState::Configured && estimated > available,
+            budget_available,
+            verdict,
             unit: "USD",
-            budget_state: self.state.budget_state,
         }
     }
 

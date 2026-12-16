@@ -1,6 +1,10 @@
 use arkhe_cli_tui::app::{App, Screen};
-use arkhe_cli_tui::components::{badge_content, HashChip, HashMode};
-use arkhe_cli_tui::data::{ArkheStatus, CostEstimate, DataSource, Gate, MockDataSource};
+use arkhe_cli_tui::components::{
+    badge_content, render_cost_preview_with_locale, HashChip, HashMode,
+};
+use arkhe_cli_tui::data::{
+    ArkheStatus, BudgetStatus, CostEstimate, CostVerdict, DataSource, Gate, MockDataSource,
+};
 use arkhe_cli_tui::screens::InferPhase;
 
 #[test]
@@ -164,11 +168,49 @@ fn infer_state_machine_blocks_illegal_transitions() {
     state.request_preview(CostEstimate {
         estimated_cost: 0.001,
         budget_available: 10.0,
-        exceeds: false,
+        verdict: CostVerdict::WithinBudget,
         unit: "USD",
-        budget_state: arkhe_cli_tui::data::BudgetState::Configured,
     });
     assert_eq!(state.phase, InferPhase::Previewing);
     assert!(state.confirm());
     assert_eq!(state.phase, InferPhase::Executing);
+}
+
+#[test]
+fn inv_tui_05_budget_and_cost_verdict_badges_pair_symbol_with_text() {
+    for status in [
+        BudgetStatus::from_amounts(1.0, 10.0),
+        BudgetStatus::from_amounts(12.0, 10.0),
+        BudgetStatus::Unavailable,
+    ] {
+        assert!(!status.symbol().is_empty());
+    }
+
+    for verdict in [
+        CostVerdict::WithinBudget,
+        CostVerdict::ExceedsBudget,
+        CostVerdict::BudgetUnavailable,
+        CostVerdict::Blocked,
+    ] {
+        for locale in [arkhe_l10n::Locale::PtBr, arkhe_l10n::Locale::EnUs] {
+            let preview = render_cost_preview_with_locale(
+                &CostEstimate {
+                    estimated_cost: 0.001,
+                    budget_available: 1.0,
+                    verdict,
+                    unit: "USD",
+                },
+                locale,
+            );
+            assert_eq!(preview.verdict, verdict);
+            let rendered: String = preview
+                .line
+                .spans
+                .iter()
+                .map(|s| s.content.as_ref())
+                .collect();
+            assert!(rendered.contains(verdict.symbol()));
+            assert!(rendered.trim().len() > verdict.symbol().len());
+        }
+    }
 }

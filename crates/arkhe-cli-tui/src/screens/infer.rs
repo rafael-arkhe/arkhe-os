@@ -4,8 +4,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::Frame;
 
-use crate::components::{render_cost_preview_for, HashChip};
-use crate::data::{ConnectionInfo, CostEstimate, DataSourceMode, InferenceResult};
+use crate::components::{render_cost_preview_with_locale, HashChip};
+use crate::data::{ConnectionInfo, CostEstimate, CostVerdict, DataSourceMode, InferenceResult};
 use crate::theme::Palette;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,19 +71,20 @@ impl InferState {
     }
 
     pub fn confirm(&mut self) -> bool {
-        if !self.phase.can_execute() {
-            return false;
+        let verdict_allows = self
+            .estimate
+            .as_ref()
+            .is_some_and(|est| est.verdict.allows_execution());
+        if self.phase.can_execute() && verdict_allows {
+            self.request_id = self.request_id.wrapping_add(1);
+            self.active_request_id = Some(self.request_id);
+            self.result = None;
+            self.error = None;
+            self.phase = InferPhase::Executing;
+            true
+        } else {
+            false
         }
-        if self.estimate.as_ref().is_some_and(|e| e.exceeds) {
-            self.error = Some(arkhe_l10n::t("tui.infer.error.budget_exceeded").to_string());
-            return false;
-        }
-        self.request_id = self.request_id.wrapping_add(1);
-        self.active_request_id = Some(self.request_id);
-        self.result = None;
-        self.error = None;
-        self.phase = InferPhase::Executing;
-        true
     }
 
     pub fn complete(&mut self, result: InferenceResult) {
@@ -217,7 +218,7 @@ fn render_phase_indicator(
     ];
 
     if let Some(est) = &state.estimate {
-        let preview = render_cost_preview_for(est, locale);
+        let preview = render_cost_preview_with_locale(est, locale);
         spans.push(Span::raw("   "));
         spans.extend(preview.line.spans);
     }
@@ -318,6 +319,31 @@ fn render_output(
             Span::styled("\u{2717} ", Style::default().fg(Palette::FAILED)),
             Span::styled(
                 arkhe_l10n::t_for(locale, "tui.infer.blocked_disconnected"),
+                Style::default().fg(Palette::FAILED),
+            ),
+        ])]
+    } else if state
+        .estimate
+        .as_ref()
+        .is_some_and(|est| est.verdict == CostVerdict::ExceedsBudget)
+    {
+        vec![Line::from(vec![
+            Span::styled("\u{2717} ", Style::default().fg(Palette::FAILED)),
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.infer.blocked_exceeded"),
+                Style::default().fg(Palette::FAILED),
+            ),
+        ])]
+    } else if state
+        .estimate
+        .as_ref()
+        .is_some_and(|est| est.verdict == CostVerdict::Blocked)
+        || (conn.mode == DataSourceMode::Live && conn.runtime_url.is_none())
+    {
+        vec![Line::from(vec![
+            Span::styled("\u{2717} ", Style::default().fg(Palette::FAILED)),
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.infer.blocked_no_runtime"),
                 Style::default().fg(Palette::FAILED),
             ),
         ])]

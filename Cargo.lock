@@ -101,15 +101,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "arkhe-agents"
-version = "0.1.0"
-dependencies = [
- "arkhe-eval",
- "arkhe-os-core",
- "serde",
-]
-
-[[package]]
 name = "arkhe-ai-context"
 version = "0.1.0"
 dependencies = [
@@ -120,7 +111,7 @@ dependencies = [
 name = "arkhe-ai-mcp"
 version = "0.1.0"
 dependencies = [
- "arkhe-health 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=a2d594136f80ee9dc187e20aacb3eb8a61740a3a)",
+ "arkhe-health",
  "arkhe-l10n",
  "arkhe-observability",
  "arkhe-os-core",
@@ -252,19 +243,6 @@ dependencies = [
 [[package]]
 name = "arkhe-health"
 version = "0.1.0"
-dependencies = [
- "async-trait",
- "axum",
- "http-body-util",
- "serde",
- "serde_json",
- "tokio",
- "tower",
-]
-
-[[package]]
-name = "arkhe-health"
-version = "0.1.0"
 source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=a2d594136f80ee9dc187e20aacb3eb8a61740a3a#a2d594136f80ee9dc187e20aacb3eb8a61740a3a"
 dependencies = [
  "async-trait",
@@ -328,28 +306,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "arkhe-os-attest"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "serde",
- "tokio",
-]
-
-[[package]]
-name = "arkhe-os-boot"
-version = "0.1.0"
-dependencies = [
- "arkhe-os-core",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "arkhe-os-core"
 version = "0.1.0"
 dependencies = [
- "arkhe-health 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=a2d594136f80ee9dc187e20aacb3eb8a61740a3a)",
+ "arkhe-health",
  "arkhe-l10n",
  "arkhe-observability",
  "arkhe-telemetry",
@@ -369,14 +329,6 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
-]
-
-[[package]]
-name = "arkhe-os-modules"
-version = "0.1.0"
-dependencies = [
- "arkhe-os-core",
- "serde",
 ]
 
 [[package]]

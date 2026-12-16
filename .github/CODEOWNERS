@@ -1,7 +1,6 @@
 # Crates com invariantes críticos
 /crates/arkhe-ai-verify/       @arkhe-core
 /crates/arkhe-os-wormgraph/    @arkhe-core
-/crates/arkhe-os-attest/       @arkhe-core
 /crates/arkhe-ai-context/      @arkhe-core
 /crates/arkhe-ai-routing/      @arkhe-core
 

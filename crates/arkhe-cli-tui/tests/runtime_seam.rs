@@ -13,7 +13,7 @@ use ratatui::Terminal;
 use serde_json::{json, Value};
 
 use arkhe_cli_tui::app::{App, Screen};
-use arkhe_cli_tui::data::{DataSource, DataSourceMode};
+use arkhe_cli_tui::data::{BudgetStatus, CostEstimate, CostVerdict, DataSource, DataSourceMode};
 use arkhe_cli_tui::launch::{resolve_launch_mode, CliArgs, LaunchMode};
 use arkhe_cli_tui::runner::{
     apply_infer_command, draw_with_locale, handle_key, poll_pending_inference, PendingInference,
@@ -429,7 +429,10 @@ fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
     }
     handle_key(&mut app, &mut infer, &source, key(KeyCode::Enter));
     assert_eq!(infer.phase, InferPhase::Previewing);
-    assert!(infer.estimate.as_ref().unwrap().exceeds);
+    assert_eq!(
+        infer.estimate.as_ref().map(|e| e.verdict),
+        Some(CostVerdict::ExceedsBudget)
+    );
 
     let cmd = handle_key(&mut app, &mut infer, &source, key(KeyCode::Enter));
     assert!(
@@ -439,4 +442,144 @@ fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
     assert_eq!(infer.phase, InferPhase::Previewing);
     let infer_en = render_text(&app, &infer, &source, Locale::EnUs);
     assert!(infer_en.contains('\u{2717}'));
+}
+
+#[test]
+fn live_infer_blocks_exceeded_budget_and_allows_unavailable_budget() {
+    let expected_hash = *blake3::hash(b"seam-budget-enforcement").as_bytes();
+    let expected_hex = hex::encode(expected_hash);
+    let (addr, _server) = spawn_seam_server(expected_hex.clone());
+    let base_url = format!("http://{addr}");
+
+    // 1. Live node WITHOUT --runtime-url -> Blocked; Enter in Previewing refuses execution
+    let no_runtime_cli = CliArgs::parse_from(["arkhe-tui", "--endpoint", &base_url]);
+    let no_runtime_cfg = resolve_launch_mode(&no_runtime_cli, |_| None)
+        .into_runtime_config()
+        .expect("live config");
+    let no_runtime_source = RuntimeDataSource::from_config_without_polling(no_runtime_cfg);
+    no_runtime_source.poll_once();
+
+    let blocked_estimate = no_runtime_source.estimate_cost("blocked prompt", "text_generation");
+    assert_eq!(blocked_estimate.verdict, CostVerdict::Blocked);
+
+    let mut app = App::new();
+    app.set_screen(Screen::Infer);
+    let mut blocked_infer = InferState::default();
+    for ch in "blocked prompt".chars() {
+        handle_key(
+            &mut app,
+            &mut blocked_infer,
+            &no_runtime_source,
+            key(KeyCode::Char(ch)),
+        );
+    }
+    handle_key(
+        &mut app,
+        &mut blocked_infer,
+        &no_runtime_source,
+        key(KeyCode::Enter),
+    );
+    assert_eq!(blocked_infer.phase, InferPhase::Previewing);
+    assert_eq!(
+        blocked_infer.estimate.as_ref().map(|e| e.verdict),
+        Some(CostVerdict::Blocked)
+    );
+    let blocked_cmd = handle_key(
+        &mut app,
+        &mut blocked_infer,
+        &no_runtime_source,
+        key(KeyCode::Enter),
+    );
+    assert!(
+        blocked_cmd.is_none(),
+        "Blocked verdict must not emit Execute command"
+    );
+    assert_eq!(
+        blocked_infer.phase,
+        InferPhase::Previewing,
+        "Blocked verdict must remain in Previewing"
+    );
+
+    // 2. ExceedsBudget verdict -> InferState::confirm returns false and stays in Previewing
+    let mut exceeded_infer = InferState {
+        prompt: "expensive prompt".into(),
+        ..InferState::default()
+    };
+    exceeded_infer.request_preview(CostEstimate {
+        estimated_cost: 5.0,
+        budget_available: 1.0,
+        verdict: CostVerdict::ExceedsBudget,
+        unit: "USD",
+    });
+    assert_eq!(exceeded_infer.phase, InferPhase::Previewing);
+    assert!(
+        !exceeded_infer.confirm(),
+        "ExceedsBudget verdict must be rejected by InferState::confirm"
+    );
+    assert_eq!(exceeded_infer.phase, InferPhase::Previewing);
+    assert!(exceeded_infer.active_request_id.is_none());
+
+    // 3. Live node WITH --runtime-url and unavailable budget -> BudgetUnavailable; confirm allows /v1/work
+    let live_cli = CliArgs::parse_from([
+        "arkhe-tui",
+        "--endpoint",
+        &base_url,
+        "--runtime-url",
+        &base_url,
+    ]);
+    let live_cfg = resolve_launch_mode(&live_cli, |_| None)
+        .into_runtime_config()
+        .expect("live config");
+    let live_source: Arc<dyn DataSource> = Arc::new(RuntimeDataSource::connect(live_cfg));
+
+    assert_eq!(live_source.global_state().budget, BudgetStatus::Unavailable);
+    let live_est = live_source.estimate_cost("run live", "text_generation");
+    assert_eq!(
+        live_est.verdict,
+        CostVerdict::BudgetUnavailable,
+        "live node without budget telemetry must not flag unavailable budget as exceeded"
+    );
+
+    let mut live_infer = InferState::default();
+    let mut pending: Option<PendingInference> = None;
+    for ch in "run live".chars() {
+        handle_key(
+            &mut app,
+            &mut live_infer,
+            live_source.as_ref(),
+            key(KeyCode::Char(ch)),
+        );
+    }
+    handle_key(
+        &mut app,
+        &mut live_infer,
+        live_source.as_ref(),
+        key(KeyCode::Enter),
+    );
+    assert_eq!(live_infer.phase, InferPhase::Previewing);
+    assert_eq!(
+        live_infer.estimate.as_ref().map(|e| e.verdict),
+        Some(CostVerdict::BudgetUnavailable)
+    );
+
+    let cmd = handle_key(
+        &mut app,
+        &mut live_infer,
+        live_source.as_ref(),
+        key(KeyCode::Enter),
+    )
+    .expect("BudgetUnavailable verdict must allow execution on live runtime");
+    assert_eq!(live_infer.phase, InferPhase::Executing);
+
+    apply_infer_command(&mut pending, cmd, &live_source);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while live_infer.phase == InferPhase::Executing && Instant::now() < deadline {
+        poll_pending_inference(&mut pending, &mut live_infer);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(live_infer.phase, InferPhase::Done);
+    assert_eq!(
+        live_infer.result.as_ref().map(|r| r.output.as_str()),
+        Some("seam-verified:run live")
+    );
 }

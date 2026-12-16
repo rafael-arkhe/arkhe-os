@@ -17,7 +17,9 @@ use ratatui::widgets::{Block, Borders, Paragraph, Tabs};
 use ratatui::{Frame, Terminal};
 
 use crate::app::{App, Screen};
-use crate::data::{ArkheStatus, ConnectionInfo, DataSource, DataSourceMode, InferenceResult};
+use crate::data::{
+    ArkheStatus, ConnectionInfo, DataSource, DataSourceMode, InferenceResult, TelemetryCapabilities,
+};
 use crate::screens;
 use crate::theme::Palette;
 
@@ -279,6 +281,7 @@ pub fn draw_with_locale(
 ) {
     let size = frame.area();
     let conn = data.connection_info();
+    let caps = data.capabilities();
     let has_banner = matches!(
         conn.mode,
         DataSourceMode::Demo | DataSourceMode::Disconnected
@@ -296,8 +299,17 @@ pub fn draw_with_locale(
             .split(size);
 
         render_mode_banner(frame, chunks[0], &conn, locale);
-        render_tabs(frame, chunks[1], app.screen, locale);
-        render_screen(frame, chunks[2], app, infer_state, data, &conn, locale);
+        render_tabs(frame, chunks[1], app.screen, caps, locale);
+        render_screen(
+            frame,
+            chunks[2],
+            app,
+            infer_state,
+            data,
+            &conn,
+            caps,
+            locale,
+        );
         render_status_bar(frame, chunks[3], app, data, &conn, locale);
     } else {
         let chunks = Layout::default()
@@ -309,8 +321,17 @@ pub fn draw_with_locale(
             ])
             .split(size);
 
-        render_tabs(frame, chunks[0], app.screen, locale);
-        render_screen(frame, chunks[1], app, infer_state, data, &conn, locale);
+        render_tabs(frame, chunks[0], app.screen, caps, locale);
+        render_screen(
+            frame,
+            chunks[1],
+            app,
+            infer_state,
+            data,
+            &conn,
+            caps,
+            locale,
+        );
         render_status_bar(frame, chunks[2], app, data, &conn, locale);
     }
 }
@@ -346,10 +367,30 @@ fn render_mode_banner(
     frame.render_widget(Paragraph::new(line).style(style), area);
 }
 
-fn render_tabs(frame: &mut Frame<'_>, area: Rect, current: Screen, locale: arkhe_l10n::Locale) {
+fn render_tabs(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    current: Screen,
+    caps: TelemetryCapabilities,
+    locale: arkhe_l10n::Locale,
+) {
     let titles: Vec<Line> = Screen::ALL
         .iter()
-        .map(|s| Line::from(format!("[{}] {}", s.index() + 1, s.title_for(locale))))
+        .map(|s| {
+            let supported = match s {
+                Screen::WormGraph => caps.wormgraph,
+                Screen::Invariants => caps.invariants,
+                _ => true,
+            };
+            if supported {
+                Line::from(format!("[{}] {}", s.index() + 1, s.title_for(locale)))
+            } else {
+                Line::from(Span::styled(
+                    format!("[{}] {} \u{25CB}", s.index() + 1, s.title_for(locale)),
+                    Palette::dim(),
+                ))
+            }
+        })
         .collect();
     let tabs = Tabs::new(titles)
         .select(current.index())
@@ -364,6 +405,7 @@ fn render_tabs(frame: &mut Frame<'_>, area: Rect, current: Screen, locale: arkhe
     frame.render_widget(tabs, area);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_screen(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -371,15 +413,17 @@ fn render_screen(
     infer_state: &screens::InferState,
     data: &dyn DataSource,
     conn: &ConnectionInfo,
+    caps: TelemetryCapabilities,
     locale: arkhe_l10n::Locale,
 ) {
     match app.screen {
         Screen::Dashboard => {
-            screens::dashboard::render_with_context(
+            screens::dashboard::render_with_capabilities(
                 frame,
                 area,
                 &data.global_state(),
                 conn,
+                caps,
                 locale,
             );
         }
@@ -388,7 +432,7 @@ fn render_screen(
         }
         Screen::WormGraph => {
             let events = data.worm_events(app.wormgraph_limit);
-            if app.show_detail {
+            if app.show_detail && caps.wormgraph {
                 let detail_area = centered_rect(70, 50, area);
                 let dim = Block::default().style(Style::default().bg(Palette::BG));
                 frame.render_widget(dim, area);
@@ -396,18 +440,19 @@ fn render_screen(
                     screens::wormgraph::render_detail_with_locale(frame, detail_area, ev, locale);
                 }
             } else {
-                screens::wormgraph::render_with_locale(
+                screens::wormgraph::render_with_capability(
                     frame,
                     area,
                     &events,
                     app.wormgraph_selected,
+                    caps.wormgraph,
                     locale,
                 );
             }
         }
         Screen::Invariants => {
             let invariants = data.invariants();
-            if app.show_detail {
+            if app.show_detail && caps.invariants {
                 let detail_area = centered_rect(70, 30, area);
                 let dim = Block::default().style(Style::default().bg(Palette::BG));
                 frame.render_widget(dim, area);
@@ -415,11 +460,12 @@ fn render_screen(
                     screens::invariants::render_detail_with_locale(frame, detail_area, inv, locale);
                 }
             } else {
-                screens::invariants::render_with_locale(
+                screens::invariants::render_with_capability(
                     frame,
                     area,
                     &invariants,
                     app.invariants_selected,
+                    caps.invariants,
                     locale,
                 );
             }
@@ -662,9 +708,8 @@ mod tests {
             crate::data::CostEstimate {
                 estimated_cost: 0.001,
                 budget_available: 1.0,
-                exceeds: false,
+                verdict: crate::data::CostVerdict::WithinBudget,
                 unit: "USD",
-                budget_state: crate::data::BudgetState::Configured,
             }
         }
 

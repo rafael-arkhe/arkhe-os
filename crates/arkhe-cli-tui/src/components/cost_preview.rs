@@ -1,29 +1,32 @@
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
-use crate::data::{BudgetState, CostEstimate};
+use crate::data::{CostEstimate, CostVerdict};
 use crate::theme::Palette;
 
 #[derive(Debug, Clone)]
 pub struct CostPreviewContent {
     pub line: Line<'static>,
-    pub exceeds: bool,
+    pub verdict: CostVerdict,
 }
 
 pub fn render_cost_preview(estimate: &CostEstimate) -> CostPreviewContent {
-    render_cost_preview_for(estimate, arkhe_l10n::Locale::active())
+    render_cost_preview_with_locale(estimate, arkhe_l10n::Locale::active())
 }
 
-pub fn render_cost_preview_for(
+pub fn render_cost_preview_with_locale(
     estimate: &CostEstimate,
     locale: arkhe_l10n::Locale,
 ) -> CostPreviewContent {
     let cost = format!("{:.6}", estimate.estimated_cost);
     let available = format!("{:.2}", estimate.budget_available);
+    let symbol = estimate.verdict.symbol();
 
-    let (symbol, symbol_colour, text, text_colour) = match estimate.budget_state {
-        BudgetState::Configured => {
-            let summary = arkhe_l10n::t_fmt_for(
+    let (symbol_colour, text_colour, text) = match estimate.verdict {
+        CostVerdict::WithinBudget => (
+            Palette::VERIFIED,
+            Palette::MUTED,
+            arkhe_l10n::t_fmt_for(
                 locale,
                 "tui.cost_preview.summary",
                 &[
@@ -31,29 +34,39 @@ pub fn render_cost_preview_for(
                     ("unit", estimate.unit),
                     ("available", &available),
                 ],
-            );
-            if estimate.exceeds {
-                ("\u{2717}", Palette::FAILED, summary, Palette::FAILED)
-            } else {
-                ("\u{2713}", Palette::VERIFIED, summary, Palette::MUTED)
-            }
-        }
-        BudgetState::Unconfigured => {
-            let summary = arkhe_l10n::t_fmt_for(
+            ),
+        ),
+        CostVerdict::ExceedsBudget => (
+            Palette::FAILED,
+            Palette::FAILED,
+            arkhe_l10n::t_fmt_for(
                 locale,
-                "tui.cost_preview.unconfigured",
-                &[("cost", &cost), ("unit", estimate.unit)],
-            );
-            ("\u{25CB}", Palette::MUTED, summary, Palette::MUTED)
-        }
-        BudgetState::Unavailable => {
-            let summary = arkhe_l10n::t_fmt_for(
+                "tui.cost_preview.exceeded",
+                &[
+                    ("cost", &cost),
+                    ("unit", estimate.unit),
+                    ("available", &available),
+                ],
+            ),
+        ),
+        CostVerdict::BudgetUnavailable => (
+            Palette::MUTED,
+            Palette::MUTED,
+            arkhe_l10n::t_fmt_for(
                 locale,
                 "tui.cost_preview.unavailable",
                 &[("cost", &cost), ("unit", estimate.unit)],
-            );
-            ("\u{26A0}", Palette::PARTIAL, summary, Palette::PARTIAL)
-        }
+            ),
+        ),
+        CostVerdict::Blocked => (
+            Palette::FAILED,
+            Palette::FAILED,
+            arkhe_l10n::t_fmt_for(
+                locale,
+                "tui.cost_preview.blocked",
+                &[("cost", &cost), ("unit", estimate.unit)],
+            ),
+        ),
     };
 
     let line = Line::from(vec![
@@ -64,6 +77,6 @@ pub fn render_cost_preview_for(
 
     CostPreviewContent {
         line,
-        exceeds: estimate.exceeds,
+        verdict: estimate.verdict,
     }
 }

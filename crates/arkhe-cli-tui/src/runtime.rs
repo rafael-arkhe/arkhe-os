@@ -6,9 +6,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
-    ArkheStatus, BudgetState, ConnectionInfo, CostEstimate, DataSource, DataSourceMode, Gate,
-    GlobalState, InferenceResult, Invariant, InvariantCategory, TelemetryState, WormEvent,
-    WormEventKind,
+    ArkheStatus, BudgetStatus, ConnectionInfo, CostEstimate, CostVerdict, DataSource,
+    DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, InvariantCategory,
+    TelemetryCapabilities, WormEvent, WormEventKind,
 };
 
 pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8080";
@@ -110,6 +110,7 @@ pub struct InvariantDto {
 #[derive(Debug, Clone)]
 struct RuntimeSnapshot {
     connection: ConnectionInfo,
+    capabilities: TelemetryCapabilities,
     state: GlobalState,
     gates: Vec<Gate>,
     worm_events: Vec<WormEvent>,
@@ -121,17 +122,14 @@ impl RuntimeSnapshot {
         let state = GlobalState {
             status: ArkheStatus::Failed,
             trust_anchor: None,
-            budget_used: 0.0,
-            budget_total: 0.0,
-            budget_state: BudgetState::Unavailable,
+            budget: BudgetStatus::Unavailable,
             last_check_ns: now_ns(),
+            components_up: 0,
             gates_ok: 0,
             gates_total: 0,
             invariants_ok: 0,
             invariants_total: 0,
             events_total: 0,
-            wormgraph_telemetry: TelemetryState::Unavailable,
-            invariants_telemetry: TelemetryState::Unavailable,
         };
         Self {
             connection: ConnectionInfo::disconnected(
@@ -139,6 +137,7 @@ impl RuntimeSnapshot {
                 config.runtime_url.clone(),
                 reason,
             ),
+            capabilities: TelemetryCapabilities::none(),
             state,
             gates: Vec::new(),
             worm_events: Vec::new(),
@@ -227,6 +226,11 @@ pub fn map_components(
         ArkheStatus::Nonexistent
     };
 
+    let components_up = components
+        .iter()
+        .filter(|c| c.state.trim().eq_ignore_ascii_case("UP"))
+        .count();
+
     let gates_ok = gates
         .iter()
         .filter(|g| g.status == ArkheStatus::Verified)
@@ -235,17 +239,14 @@ pub fn map_components(
     let state = GlobalState {
         status: aggregate_status,
         trust_anchor,
-        budget_used: 0.0,
-        budget_total: 0.0,
-        budget_state: BudgetState::Unavailable,
+        budget: BudgetStatus::Unavailable,
         last_check_ns: now_ns(),
+        components_up,
         gates_ok,
         gates_total: gates.len(),
         invariants_ok: 0,
         invariants_total: 0,
         events_total: 0,
-        wormgraph_telemetry: TelemetryState::Unavailable,
-        invariants_telemetry: TelemetryState::Unavailable,
     };
 
     (state, gates)
@@ -530,26 +531,22 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
         fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url),
     );
 
+    let mut capabilities = TelemetryCapabilities::none();
+
     if let Some(budget) = budget_opt {
-        if budget.used.is_finite()
+        if budget.configured
+            && budget.used.is_finite()
             && budget.total.is_finite()
             && budget.used >= 0.0
             && budget.total >= 0.0
         {
-            if budget.configured {
-                state.budget_used = budget.used;
-                state.budget_total = budget.total;
-                state.budget_state = BudgetState::Configured;
-            } else {
-                state.budget_used = 0.0;
-                state.budget_total = 0.0;
-                state.budget_state = BudgetState::Unconfigured;
-            }
+            state.budget = BudgetStatus::from_amounts(budget.used, budget.total);
+            capabilities.budget = true;
         } else {
-            state.budget_state = BudgetState::Unavailable;
+            state.budget = BudgetStatus::Unavailable;
         }
     } else {
-        state.budget_state = BudgetState::Unavailable;
+        state.budget = BudgetStatus::Unavailable;
     }
 
     let worm_events = match wormgraph_opt {
@@ -561,12 +558,11 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
             let mut mapped: Vec<WormEvent> = raw_events.into_iter().map(map_worm_event).collect();
             mapped.sort_by_key(|b| std::cmp::Reverse(b.sequence));
             state.events_total = total.max(mapped.len() as u64);
-            state.wormgraph_telemetry = TelemetryState::Available;
+            capabilities.wormgraph = true;
             mapped
         }
         None => {
             state.events_total = 0;
-            state.wormgraph_telemetry = TelemetryState::Unavailable;
             Vec::new()
         }
     };
@@ -579,19 +575,19 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
                 .iter()
                 .filter(|inv| inv.status == ArkheStatus::Verified)
                 .count();
-            state.invariants_telemetry = TelemetryState::Available;
+            capabilities.invariants = true;
             mapped
         }
         None => {
             state.invariants_total = 0;
             state.invariants_ok = 0;
-            state.invariants_telemetry = TelemetryState::Unavailable;
             Vec::new()
         }
     };
 
     RuntimeSnapshot {
         connection: ConnectionInfo::live(config.endpoint.clone(), config.runtime_url.clone()),
+        capabilities,
         state,
         gates,
         worm_events,
@@ -686,6 +682,13 @@ impl DataSource for RuntimeDataSource {
             })
     }
 
+    fn capabilities(&self) -> TelemetryCapabilities {
+        self.snapshot
+            .read()
+            .map(|s| s.capabilities)
+            .unwrap_or_else(|_| TelemetryCapabilities::none())
+    }
+
     fn global_state(&self) -> GlobalState {
         self.snapshot
             .read()
@@ -724,19 +727,17 @@ impl DataSource for RuntimeDataSource {
         let state = self.global_state();
         let tokens = (prompt.chars().count() / 4).max(1);
         let estimated = (tokens as f64 / 1000.0) * 0.001;
-        let (available, exceeds) = match state.budget_state {
-            BudgetState::Configured => {
-                let avail = (state.budget_total - state.budget_used).max(0.0);
-                (avail, estimated > avail)
-            }
-            BudgetState::Unconfigured | BudgetState::Unavailable => (0.0, false),
+        let disconnected = self.connection_info().mode != DataSourceMode::Live;
+        let (budget_available, verdict) = if disconnected || self.config.runtime_url.is_none() {
+            (0.0, CostVerdict::Blocked)
+        } else {
+            state.budget.evaluate_cost(estimated)
         };
         CostEstimate {
             estimated_cost: estimated,
-            budget_available: available,
-            exceeds,
+            budget_available,
+            verdict,
             unit: "USD",
-            budget_state: state.budget_state,
         }
     }
 

@@ -7,7 +7,8 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 
 use arkhe_cli_tui::data::{
-    ArkheStatus, BudgetState, DataSource, DataSourceMode, MockDataSource, TelemetryState,
+    ArkheStatus, BudgetStatus, CostVerdict, DataSource, DataSourceMode, MockDataSource,
+    TelemetryCapabilities,
 };
 use arkhe_cli_tui::demo::{DemoDataSource, DEMO_SIMULATOR_VERSION};
 use arkhe_cli_tui::runtime::{RuntimeConfig, RuntimeDataSource};
@@ -326,14 +327,17 @@ fn contract_runtime_datasource_live() {
         state.gates_ok, 1,
         "verified wormgraph component must count toward gates_ok"
     );
-    assert_eq!(state.budget_state, BudgetState::Configured);
-    assert_eq!(state.budget_used, 4.5);
-    assert_eq!(state.budget_total, 25.0);
+    assert_eq!(
+        state.budget,
+        BudgetStatus::Available {
+            used: 4.5,
+            total: 25.0
+        }
+    );
     assert_eq!(state.invariants_ok, 2);
     assert_eq!(state.invariants_total, 3);
     assert_eq!(state.events_total, 3);
-    assert_eq!(state.wormgraph_telemetry, TelemetryState::Available);
-    assert_eq!(state.invariants_telemetry, TelemetryState::Available);
+    assert_eq!(source.capabilities(), TelemetryCapabilities::full());
 
     // Within budget -> InferState::confirm allows execution
     let mut ok_infer = InferState {
@@ -341,7 +345,7 @@ fn contract_runtime_datasource_live() {
         ..InferState::default()
     };
     let ok_est = source.estimate_cost(&ok_infer.prompt, &ok_infer.capability);
-    assert!(!ok_est.exceeds);
+    assert_eq!(ok_est.verdict, CostVerdict::WithinBudget);
     ok_infer.request_preview(ok_est);
     assert!(ok_infer.confirm());
     assert_eq!(ok_infer.phase, InferPhase::Executing);
@@ -361,14 +365,13 @@ fn contract_runtime_datasource_live() {
     };
     let blocked_est =
         exhausted_source.estimate_cost(&blocked_infer.prompt, &blocked_infer.capability);
-    assert!(blocked_est.exceeds);
+    assert_eq!(blocked_est.verdict, CostVerdict::ExceedsBudget);
     blocked_infer.request_preview(blocked_est);
     assert!(
         !blocked_infer.confirm(),
         "InferState::confirm must block execution when live budget is exceeded"
     );
     assert_eq!(blocked_infer.phase, InferPhase::Previewing);
-    assert!(blocked_infer.error.is_some());
 }
 
 #[test]
@@ -402,21 +405,20 @@ fn contract_runtime_datasource_404_degrades_gracefully_to_unavailable() {
     });
     let addr = rx.recv().expect("receive addr");
 
-    let config = RuntimeConfig::new(format!("http://{addr}"));
+    let config = RuntimeConfig::new(format!("http://{addr}"))
+        .with_runtime_url(Some(format!("http://{addr}")));
     let source = RuntimeDataSource::from_config_without_polling(config);
     source.poll_once();
 
     assert_eq!(source.connection_info().mode, DataSourceMode::Live);
     let state = source.global_state();
-    assert_eq!(state.budget_state, BudgetState::Unavailable);
-    assert_eq!(state.wormgraph_telemetry, TelemetryState::Unavailable);
-    assert_eq!(state.invariants_telemetry, TelemetryState::Unavailable);
+    assert_eq!(state.budget, BudgetStatus::Unavailable);
+    assert_eq!(source.capabilities(), TelemetryCapabilities::none());
     assert!(source.worm_events(50).is_empty());
     assert!(source.invariants().is_empty());
 
     let est = source.estimate_cost("legacy prompt", "text_generation");
-    assert_eq!(est.budget_state, BudgetState::Unavailable);
-    assert!(!est.exceeds);
+    assert_eq!(est.verdict, CostVerdict::BudgetUnavailable);
 }
 
 #[test]

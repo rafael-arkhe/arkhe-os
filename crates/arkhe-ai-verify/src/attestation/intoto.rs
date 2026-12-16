@@ -18,8 +18,13 @@ pub struct InTotoSubject {
     pub digest: BTreeMap<String, String>,
 }
 
-/// Stub legado mantido temporariamente para validação de contrato.
-pub fn parse_intoto() {}
+/// Stub legado a ser restringido no commit 4/4.
+pub fn parse_intoto_stub() {}
+
+/// Faz parsing e validação fail-closed de uma declaração in-toto JSON.
+pub fn parse_intoto(raw: &str) -> Result<InTotoStatement, String> {
+    parse_intoto_real(raw)
+}
 
 /// Faz parsing e validação fail-closed de uma declaração in-toto JSON.
 pub fn parse_intoto_real(raw: &str) -> Result<InTotoStatement, String> {
@@ -82,8 +87,8 @@ mod contract_tests {
 
     #[test]
     fn contract_parse_intoto_parametrizado_stub_vs_real() {
-        assert_intoto_contract("stub", |_| { parse_intoto(); Ok(()) }, false);
-        assert_intoto_contract("real", |raw| parse_intoto_real(raw).map(|_| ()), true);
+        assert_intoto_contract("stub", |_| { parse_intoto_stub(); Ok(()) }, false);
+        assert_intoto_contract("real", |raw| parse_intoto(raw).map(|_| ()), true);
 
         let valid = r#"{
             "_type": "https://in-toto.io/Statement/v1",

@@ -9,7 +9,7 @@ Type=exec
 # em /etc/arkhe/mcp.env para habilitar chamadas autenticadas em POST /mcp.
 # Sem ARKHE_MCP_TOKEN válido, POST /mcp falha fechado com HTTP 503.
 EnvironmentFile=-/etc/arkhe/mcp.env
-ExecStart=/usr/bin/arkhe-mcp
+ExecStart=/usr/bin/arkhe-os-mcp
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

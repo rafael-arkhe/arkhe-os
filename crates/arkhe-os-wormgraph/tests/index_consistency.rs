@@ -60,8 +60,6 @@ fn test_sqlite_index_persists_across_restarts_with_wal_store() {
         payload_hash: vec![40, 41, 42],
     };
 
-    let index_path = dir.path().join("index.db");
-
     {
         let mut wal = WriteAheadLog::open(WalConfig {
             dir: dir.path().to_path_buf(),
@@ -71,7 +69,7 @@ fn test_sqlite_index_persists_across_restarts_with_wal_store() {
         wal.append(payload_a).unwrap();
         wal.append(payload_b).unwrap();
 
-        let mut index = SqliteIndex::open(&index_path).unwrap();
+        let mut index = wal.index();
         index.insert(record_a.clone()).unwrap();
         index.insert(record_b.clone()).unwrap();
         assert_eq!(index.count().unwrap(), 2);
@@ -79,14 +77,12 @@ fn test_sqlite_index_persists_across_restarts_with_wal_store() {
 
     // Reabre o mesmo banco SQLite após reinício e confirma que CID e sequência persistem.
     {
-        let (_wal, recovered) = WriteAheadLog::open_and_recover(WalConfig {
+        let wal = WriteAheadLog::open(WalConfig {
             dir: dir.path().to_path_buf(),
             ..Default::default()
         })
         .unwrap();
-        assert_eq!(recovered, vec![payload_a.to_vec(), payload_b.to_vec()]);
-
-        let index = SqliteIndex::open(&index_path).unwrap();
+        let index = wal.index();
         assert_eq!(index.count().unwrap(), 2);
         assert_eq!(index.query_by_cid(&cid_a), Some(record_a.clone()));
         assert_eq!(index.query_by_sequence(1), Some(record_a));

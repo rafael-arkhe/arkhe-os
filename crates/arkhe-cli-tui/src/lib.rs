@@ -12,8 +12,9 @@ pub mod theme;
 
 pub use app::{App, Focus, Screen};
 pub use data::{
-    ArkheStatus, ConnectionInfo, CostEstimate, DataSource, DataSourceMode, Gate, GlobalState,
-    InferenceResult, Invariant, InvariantCategory, WormEvent, WormEventKind,
+    ArkheStatus, BudgetStatus, ConnectionInfo, CostEstimate, CostVerdict, DataSource,
+    DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, InvariantCategory,
+    TelemetryCapabilities, WormEvent, WormEventKind,
 };
 pub use demo::{DemoDataSource, DEMO_SIMULATOR_VERSION};
 pub use launch::{resolve_launch_mode, CliArgs, LaunchMode};

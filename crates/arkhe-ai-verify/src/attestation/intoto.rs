@@ -63,7 +63,12 @@ pub fn parse_intoto_real(raw: &[u8]) -> Result<InTotoStatement, String> {
     Ok(stmt)
 }
 
-pub fn parse_intoto() {}
+#[allow(dead_code)]
+fn parse_intoto_legacy_stub() {}
+
+pub fn parse_intoto(raw: &[u8]) -> Result<InTotoStatement, String> {
+    parse_intoto_real(raw)
+}
 
 #[cfg(test)]
 mod tests {
@@ -71,8 +76,7 @@ mod tests {
 
     #[test]
     fn contract_parse_intoto_stub_vs_real() {
-        // Stub atual não valida nada (no-op).
-        parse_intoto();
+        parse_intoto_legacy_stub();
 
         let valid = serde_json::json!({
             "_type": "https://in-toto.io/Statement/v1",
@@ -85,9 +89,9 @@ mod tests {
         })
         .to_string();
 
-        let parsed = parse_intoto_real(valid.as_bytes()).expect("in-toto válido");
+        let parsed = parse_intoto(valid.as_bytes()).expect("in-toto válido");
         assert_eq!(parsed.subject[0].name, "model.safetensors");
-        assert!(parse_intoto_real(b"").is_err());
-        assert!(parse_intoto_real(b"{}").is_err());
+        assert!(parse_intoto(b"").is_err());
+        assert!(parse_intoto(b"{}").is_err());
     }
 }

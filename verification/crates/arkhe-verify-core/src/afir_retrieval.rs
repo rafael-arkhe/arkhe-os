@@ -19,10 +19,7 @@
 //! body and match it, revealing what the agent was researching. An auditor
 //! handed the salt, the request and the body verifies exactly as before.
 use crate::hash::blake3_256;
-use fips204::{
-    ml_dsa_65,
-    traits::{SerDes, Verifier},
-};
+use arkhe_pqc_core::{MlDsa65PublicKey, PqcError};
 
 pub const VERSION: u8 = 0x01;
 pub const PROFILE_MLDSA65: u8 = 0x01;
@@ -304,12 +301,12 @@ fn verify_under(
     }
     let payload: &[u8; PAYLOAD_LEN] = signed[..PAYLOAD_LEN].try_into().unwrap();
     let receipt = Receipt::decode_payload(payload)?;
-    let key: [u8; PUBLIC_KEY_LEN] = public_key.try_into().map_err(|_| Error::PublicKey)?;
-    let key = ml_dsa_65::PublicKey::try_from_bytes(key).map_err(|_| Error::PublicKey)?;
-    let sig: &[u8; SIGNATURE_LEN] = signed[PAYLOAD_LEN..].try_into().unwrap();
-    if !key.verify(payload, sig, context) {
-        return Err(Error::Signature);
-    }
+    let key = MlDsa65PublicKey::from_bytes(public_key).map_err(|_| Error::PublicKey)?;
+    let sig = &signed[PAYLOAD_LEN..];
+    key.verify(payload, sig, context).map_err(|err| match err {
+        PqcError::InvalidPublicKey | PqcError::InvalidPublicKeyLength { .. } => Error::PublicKey,
+        _ => Error::Signature,
+    })?;
     if expect.policy_id.is_some_and(|v| v != receipt.policy_id) {
         return Err(Error::Mismatch("POLICY_ID"));
     }

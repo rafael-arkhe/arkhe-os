@@ -1,8 +1,7 @@
 use arkhe_mmr::{verify_inclusion_proof, InclusionProof, Mmr, PROFILE_DIGEST_HEX, PROFILE_ID};
 use arkhe_os_verify::pqc::{verify_mldsa65_strict, Fips204Context as OsFips204Context};
+use arkhe_pqc_core::verify_ml_dsa_65;
 use arkhe_verify_primitives::signature::{verify_ml_dsa_65_with_context_bytes, Fips204Context};
-use fips204::ml_dsa_65;
-use fips204::traits::{SerDes, Verifier};
 use serde_json::Value;
 
 const VECTORS_JSON: &str = include_str!("../../../tests/vectors/akg_federated_conformance_v1.json");
@@ -21,23 +20,23 @@ fn federated_conformance_mldsa65_mmr_v2_and_tee_blake3() {
     assert_eq!(doc["profile"]["signature"], "ML-DSA-65");
     assert_eq!(doc["profile"]["mmr"], PROFILE_ID);
     assert_eq!(doc["profile"]["mmr_profile_digest_hex"], PROFILE_DIGEST_HEX);
+    assert_eq!(OsFips204Context::ALL.len(), 14);
+    assert_eq!(OsFips204Context::ALL, Fips204Context::ALL);
 
     // 1. ML-DSA-65 valid & invalid vectors
     let pk = hex::decode(doc["ml_dsa_65"]["public_key_hex"].as_str().unwrap()).unwrap();
-    let pk_arr: [u8; ml_dsa_65::PK_LEN] = pk.clone().try_into().expect("ML-DSA-65 pk len");
-    let pk_fips = ml_dsa_65::PublicKey::try_from_bytes(pk_arr).expect("valid ML-DSA-65 pk");
     let mut os_valid_checked = 0usize;
     for entry in doc["ml_dsa_65"]["valid_vectors"].as_array().unwrap() {
         let ctx = hex::decode(entry["context_hex"].as_str().unwrap()).unwrap();
         let msg = hex::decode(entry["message_hex"].as_str().unwrap()).unwrap();
         let sig = hex::decode(entry["signature_hex"].as_str().unwrap()).unwrap();
-        let sig_arr: [u8; ml_dsa_65::SIG_LEN] = sig.clone().try_into().expect("ML-DSA-65 sig len");
         assert!(!ctx.is_empty());
-        assert!(
-            pk_fips.verify(&msg, &sig_arr, &ctx),
-            "valid vector {} failed fips204 verification",
-            entry["id"]
-        );
+        verify_ml_dsa_65(&pk, &msg, &sig, &ctx).unwrap_or_else(|e| {
+            panic!(
+                "valid vector {} failed arkhe-pqc-core verification: {e}",
+                entry["id"]
+            )
+        });
         if Fips204Context::is_registered(&ctx) {
             verify_ml_dsa_65_with_context_bytes(&msg, &sig, &pk, &ctx)
                 .unwrap_or_else(|e| panic!("valid vector {} failed: {e}", entry["id"]));

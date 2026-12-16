@@ -3,6 +3,7 @@ use std::sync::{Arc, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use arkhe_runtime_client::{ArkheRuntimeClient, RuntimeClientError, SimpleWorkRequest};
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
@@ -177,115 +178,6 @@ pub fn map_components(
     };
 
     (state, gates)
-}
-
-/// Wire-compatible `WorkIntent` matching `arkhe-core::work::WorkIntent`
-/// (`#[serde(deny_unknown_fields)]`), with 32-byte BLAKE3 digest arrays.
-#[derive(Debug, Serialize)]
-pub struct WorkIntentPayload {
-    pub requested_by: String,
-    pub intent_type: &'static str,
-    pub target: [u8; 32],
-    pub parameters_digest: [u8; 32],
-    pub context_refs: Vec<[u8; 32]>,
-    pub request_identity: [u8; 32],
-    pub claimed_created_at: i64,
-}
-
-/// Wire-compatible `TelemetryInput` matching `arkhe-cognition-bridge::TelemetryInput`.
-#[derive(Debug, Serialize)]
-pub struct TelemetryInputPayload {
-    pub cpu_usage: f64,
-    pub network_latency: f64,
-    pub active_connections: f64,
-    pub memory_usage: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub external_goal: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scenario_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scenario_metadata: Option<serde_json::Value>,
-}
-
-/// Wire-compatible `ProposedWork` matching `arkhe-runtime::server::ProposedWork`
-/// (`#[serde(deny_unknown_fields)]`).
-#[derive(Debug, Serialize)]
-pub struct ProposedWorkPayload {
-    pub intent: WorkIntentPayload,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub telemetry: Option<TelemetryInputPayload>,
-}
-
-pub fn map_capability_to_intent_type(capability: &str) -> &'static str {
-    match capability.trim().to_ascii_lowercase().as_str() {
-        "publish" => "Publish",
-        "simulate" => "Simulate",
-        "query" | "query_knowledge_base" | "search" => "QueryKnowledgeBase",
-        "triage" | "triage_report" => "TriageReport",
-        "release" | "release_software" => "ReleaseSoftware",
-        "implement" | "code_generation" => "Implement",
-        _ => "DraftDocument",
-    }
-}
-
-pub fn build_proposed_work_payload(
-    prompt: &str,
-    capability: &str,
-    trust_anchor: Option<&str>,
-) -> ProposedWorkPayload {
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let requested_by = trust_anchor
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("arkhe-cli-tui")
-        .to_string();
-    let target =
-        *blake3::hash(format!("arkhe-tui:target:{capability}:{prompt}").as_bytes()).as_bytes();
-    let parameters_digest = *blake3::hash(prompt.as_bytes()).as_bytes();
-    let request_identity = *blake3::hash(
-        format!("AKG:REQUEST:v1\0{requested_by}:{capability}:{now_secs}:{prompt}").as_bytes(),
-    )
-    .as_bytes();
-
-    ProposedWorkPayload {
-        intent: WorkIntentPayload {
-            requested_by,
-            intent_type: map_capability_to_intent_type(capability),
-            target,
-            parameters_digest,
-            context_refs: Vec::new(),
-            request_identity,
-            claimed_created_at: now_secs,
-        },
-        telemetry: Some(TelemetryInputPayload {
-            cpu_usage: 25.0,
-            network_latency: 15.0,
-            active_connections: 1.0,
-            memory_usage: 30.0,
-            external_goal: Some(prompt.to_string()),
-            scenario_id: Some(capability.to_string()),
-            scenario_metadata: Some(serde_json::json!({
-                "source": "arkhe-cli-tui",
-                "capability": capability,
-                "trust_anchor": trust_anchor,
-            })),
-        }),
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct WorkResponsePayload {
-    record_hash: Option<String>,
-    output: Option<String>,
-    formal_verdict: Option<String>,
-    execution_receipt_digest: Option<String>,
-    model_id: Option<String>,
-    cost: Option<f64>,
-    input_tokens: Option<usize>,
-    output_tokens: Option<usize>,
 }
 
 pub struct RuntimeDataSource {
@@ -522,49 +414,56 @@ impl DataSource for RuntimeDataSource {
             return Err(arkhe_l10n::t("tui.infer.error.no_runtime").to_string());
         };
 
-        let work_url = format!("{}/v1/work", runtime_url.trim_end_matches('/'));
         let trust_anchor = self.global_state().trust_anchor;
-        let payload = build_proposed_work_payload(prompt, capability, trust_anchor.as_deref());
+        let actor = "arkhe-cli-tui";
+        let simple_request = SimpleWorkRequest::new(prompt, capability)
+            .with_requested_by(actor)
+            .with_trust_anchor(trust_anchor);
+
+        let sdk_client = ArkheRuntimeClient::with_client(
+            runtime_url,
+            self.config.runtime_token.clone(),
+            self.exec_client.clone(),
+        )
+        .map_err(|err| {
+            arkhe_l10n::t_fmt(
+                "tui.infer.error.runtime_request",
+                &[("url", runtime_url), ("detail", &err.to_string())],
+            )
+        })?;
 
         self.runtime.block_on(async {
-            let mut req = self.exec_client.post(&work_url).json(&payload);
-            if let Some(token) = &self.config.runtime_token {
-                req = req.bearer_auth(token);
-            }
+            let parsed = sdk_client
+                .submit_simple_work(&simple_request)
+                .await
+                .map_err(|err| match err {
+                    RuntimeClientError::HttpStatus { status, body } => {
+                        let status_str = status.to_string();
+                        let detail = if body.trim().is_empty() {
+                            "error".to_string()
+                        } else {
+                            body
+                        };
+                        arkhe_l10n::t_fmt(
+                            "tui.infer.error.runtime_http",
+                            &[("status", &status_str), ("detail", &detail)],
+                        )
+                    }
+                    RuntimeClientError::InvalidResponse(_) => {
+                        arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
+                    }
+                    other => arkhe_l10n::t_fmt(
+                        "tui.infer.error.runtime_request",
+                        &[
+                            ("url", sdk_client.base_url()),
+                            ("detail", &other.to_string()),
+                        ],
+                    ),
+                })?;
 
-            let resp = req.send().await.map_err(|err| {
-                arkhe_l10n::t_fmt(
-                    "tui.infer.error.runtime_request",
-                    &[("url", &work_url), ("detail", &err.to_string())],
-                )
-            })?;
-
-            let status = resp.status();
-            if !status.is_success() {
-                let body = resp.text().await.unwrap_or_default();
-                let status_str = status.as_u16().to_string();
-                let detail = if body.trim().is_empty() {
-                    status.canonical_reason().unwrap_or("error").to_string()
-                } else {
-                    body
-                };
-                return Err(arkhe_l10n::t_fmt(
-                    "tui.infer.error.runtime_http",
-                    &[("status", &status_str), ("detail", &detail)],
-                ));
-            }
-
-            let parsed: WorkResponsePayload = resp.json().await.map_err(|_| {
+            let record_hash = parse_hash32(&parsed.record_hash).ok_or_else(|| {
                 arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
             })?;
-
-            let record_hash = parsed
-                .record_hash
-                .as_deref()
-                .and_then(parse_hash32)
-                .ok_or_else(|| {
-                    arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
-                })?;
 
             let execution_receipt_digest = parsed
                 .execution_receipt_digest
@@ -602,4 +501,100 @@ fn parse_hash32(hex_str: &str) -> Option<[u8; 32]> {
 fn now_ns() -> Option<u64> {
     let dur = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
     u64::try_from(dur.as_nanos()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        http::{HeaderMap, StatusCode},
+        routing::{get, post},
+        Json, Router,
+    };
+    use serde_json::json;
+
+    #[test]
+    fn cli_tui_calls_work_simple_via_sdk() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("create tokio runtime");
+
+        let expected_hash = "ab".repeat(32);
+        let hash_for_handler = expected_hash.clone();
+
+        let (addr, server_handle) = rt.block_on(async move {
+            let app = Router::new()
+                .route("/health", get(|| async { StatusCode::OK }))
+                .route(
+                    "/status",
+                    get(|| async {
+                        Json(vec![ComponentStatusDto {
+                            name: "arkhe-runtime".into(),
+                            state: "UP".into(),
+                            detail: "ok".into(),
+                        }])
+                    }),
+                )
+                .route(
+                    "/v1/work/simple",
+                    post(
+                        move |headers: HeaderMap, Json(req): Json<SimpleWorkRequest>| {
+                            let record_hash = hash_for_handler.clone();
+                            async move {
+                                let auth = headers
+                                    .get("authorization")
+                                    .and_then(|v| v.to_str().ok())
+                                    .unwrap_or("");
+                                if auth != "Bearer static-tui-token" {
+                                    return (
+                                        StatusCode::UNAUTHORIZED,
+                                        Json(json!({"code": "AUTH_REQUIRED"})),
+                                    );
+                                }
+                                assert_eq!(req.requested_by.as_deref(), Some("arkhe-cli-tui"));
+                                assert_eq!(req.prompt, "executar diagnóstico de borda");
+                                assert_eq!(req.capability, "simulate");
+                                (
+                                    StatusCode::OK,
+                                    Json(json!({
+                                        "record_hash": record_hash,
+                                        "formal_verdict": "OK",
+                                        "output": "OK",
+                                        "model_id": "arkhe-runtime",
+                                        "cost": 0.0,
+                                        "input_tokens": 7,
+                                        "output_tokens": 0
+                                    })),
+                                )
+                            }
+                        },
+                    ),
+                );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind test server");
+            let addr = listener.local_addr().expect("local addr");
+            let handle = tokio::spawn(async move {
+                let _ = axum::serve(listener, app).await;
+            });
+            (addr, handle)
+        });
+
+        let base = format!("http://{addr}");
+        let cfg = RuntimeConfig::new(base.clone())
+            .with_runtime_url(Some(base))
+            .with_runtime_token(Some("static-tui-token".into()));
+        let source = RuntimeDataSource::from_config_without_polling(cfg);
+        source.poll_once();
+
+        let result = source
+            .execute("executar diagnóstico de borda", "simulate")
+            .expect("POST /v1/work/simple via ArkheRuntimeClient deve retornar sucesso");
+        assert_eq!(hex::encode(result.record_hash), expected_hash);
+        assert_eq!(result.formal_verdict.as_deref(), Some("OK"));
+
+        server_handle.abort();
+    }
 }

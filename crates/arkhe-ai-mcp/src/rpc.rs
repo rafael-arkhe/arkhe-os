@@ -1,7 +1,8 @@
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use arkhe_l10n::{t_for, Locale};
 use arkhe_os_core::status::component_status;
+use arkhe_runtime_client::{ArkheRuntimeClient, SimpleWorkRequest};
 use serde_json::{json, Value};
 
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
@@ -89,6 +90,23 @@ impl RuntimeHttpClient {
         }
     }
 
+    /// Submete trabalho simplificado (`SimpleWorkRequest`) para `POST /v1/work/simple`
+    /// utilizando o SDK compartilhado `ArkheRuntimeClient`.
+    pub async fn submit_simple_work(&self, req: &SimpleWorkRequest) -> Result<Value, String> {
+        let sdk = ArkheRuntimeClient::with_client(
+            self.base_url.clone(),
+            self.bearer_token.clone(),
+            self.client.clone(),
+        )
+        .map_err(|e| format!("falha ao inicializar ArkheRuntimeClient: {e}"))?;
+        let resp = sdk
+            .submit_simple_work(req)
+            .await
+            .map_err(|e| format!("POST /v1/work/simple falhou: {e}"))?;
+        serde_json::to_value(resp)
+            .map_err(|e| format!("falha ao serializar resposta de POST /v1/work/simple: {e}"))
+    }
+
     /// Submete trabalho governado (`ProposedWork`) para `POST /v1/work` no `arkhe-runtime`.
     pub async fn submit_work(&self, payload: &Value) -> Result<Value, String> {
         let url = format!("{}/v1/work", self.base_url);
@@ -157,27 +175,7 @@ fn is_valid_hex64(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn map_capability_to_intent_type(capability: &str) -> &'static str {
-    match capability.trim().to_ascii_lowercase().as_str() {
-        "publish" => "Publish",
-        "simulate" => "Simulate",
-        "query" | "query_knowledge_base" | "search" => "QueryKnowledgeBase",
-        "triage" | "triage_report" => "TriageReport",
-        "release" | "release_software" => "ReleaseSoftware",
-        "implement" | "code_generation" => "Implement",
-        _ => "DraftDocument",
-    }
-}
-
-fn build_proposed_work_from_args(args: &Value) -> Result<Value, String> {
-    if let Some(proposed) = args.get("proposed_work") {
-        if proposed.is_object() {
-            return Ok(proposed.clone());
-        }
-    }
-    if args.get("intent").is_some() {
-        return Ok(args.clone());
-    }
+fn build_simple_work_from_args(args: &Value) -> Result<SimpleWorkRequest, String> {
     let prompt = args
         .get("prompt")
         .and_then(Value::as_str)
@@ -194,41 +192,14 @@ fn build_proposed_work_from_args(args: &Value) -> Result<Value, String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or("arkhe-ai-mcp");
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let target =
-        *blake3::hash(format!("arkhe-mcp:target:{capability}:{prompt}").as_bytes()).as_bytes();
-    let parameters_digest = *blake3::hash(prompt.as_bytes()).as_bytes();
-    let request_identity = *blake3::hash(
-        format!("AKG:REQUEST:v1\0{requested_by}:{capability}:{now_secs}:{prompt}").as_bytes(),
-    )
-    .as_bytes();
+    let trust_anchor = args
+        .get("trust_anchor")
+        .and_then(Value::as_str)
+        .map(ToString::to_string);
 
-    Ok(json!({
-        "intent": {
-            "requested_by": requested_by,
-            "intent_type": map_capability_to_intent_type(capability),
-            "target": target.to_vec(),
-            "parameters_digest": parameters_digest.to_vec(),
-            "context_refs": [],
-            "request_identity": request_identity.to_vec(),
-            "claimed_created_at": now_secs,
-        },
-        "telemetry": {
-            "cpu_usage": 25.0,
-            "network_latency": 15.0,
-            "active_connections": 1.0,
-            "memory_usage": 30.0,
-            "external_goal": prompt,
-            "scenario_id": capability,
-            "scenario_metadata": {
-                "source": "arkhe-ai-mcp",
-                "capability": capability,
-            }
-        }
-    }))
+    Ok(SimpleWorkRequest::new(prompt, capability)
+        .with_requested_by(requested_by)
+        .with_trust_anchor(trust_anchor))
 }
 
 fn tools_list_payload(locale: Locale) -> Value {
@@ -467,13 +438,27 @@ pub async fn handle_rpc_async_for_locale(
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             let (payload, is_error) = match runtime {
-                Some(client) => match build_proposed_work_from_args(&args) {
-                    Ok(work_payload) => match client.submit_work(&work_payload).await {
-                        Ok(res) => (res, false),
-                        Err(err) => (json!({"configured": true, "error": err}), true),
-                    },
-                    Err(err) => (json!({"configured": true, "error": err}), true),
-                },
+                Some(client) => {
+                    if let Some(proposed) = args.get("proposed_work").filter(|v| v.is_object()) {
+                        match client.submit_work(proposed).await {
+                            Ok(res) => (res, false),
+                            Err(err) => (json!({"configured": true, "error": err}), true),
+                        }
+                    } else if args.get("intent").is_some() {
+                        match client.submit_work(&args).await {
+                            Ok(res) => (res, false),
+                            Err(err) => (json!({"configured": true, "error": err}), true),
+                        }
+                    } else {
+                        match build_simple_work_from_args(&args) {
+                            Ok(simple_req) => match client.submit_simple_work(&simple_req).await {
+                                Ok(res) => (res, false),
+                                Err(err) => (json!({"configured": true, "error": err}), true),
+                            },
+                            Err(err) => (json!({"configured": true, "error": err}), true),
+                        }
+                    }
+                }
                 None => (
                     json!({
                         "configured": false,
@@ -547,32 +532,34 @@ mod tests {
                 get(|| async { Json(json!({ "status": "ok", "service": "arkhe-runtime" })) }),
             )
             .route(
-                "/v1/work",
-                post(move |headers: HeaderMap, Json(body): Json<Value>| {
-                    let digest = expected_digest_for_work.clone();
-                    async move {
-                        let auth = headers
-                            .get("authorization")
-                            .and_then(|v| v.to_str().ok())
-                            .unwrap_or("");
-                        if auth != expected_token {
-                            return (
-                                StatusCode::UNAUTHORIZED,
-                                Json(json!({"error": "unauthorized"})),
-                            );
+                "/v1/work/simple",
+                post(
+                    move |headers: HeaderMap, Json(body): Json<SimpleWorkRequest>| {
+                        let digest = expected_digest_for_work.clone();
+                        async move {
+                            let auth = headers
+                                .get("authorization")
+                                .and_then(|v| v.to_str().ok())
+                                .unwrap_or("");
+                            if auth != expected_token {
+                                return (
+                                    StatusCode::UNAUTHORIZED,
+                                    Json(json!({"error": "unauthorized"})),
+                                );
+                            }
+                            assert_eq!(body.prompt, "verify node posture");
+                            assert_eq!(body.requested_by.as_deref(), Some("operator-mcp"));
+                            (
+                                StatusCode::OK,
+                                Json(json!({
+                                    "record_hash": digest,
+                                    "formal_verdict": "OK",
+                                    "execution_receipt_digest": "b".repeat(64)
+                                })),
+                            )
                         }
-                        assert!(body.get("intent").is_some());
-                        assert!(body.get("telemetry").is_some());
-                        (
-                            StatusCode::OK,
-                            Json(json!({
-                                "record_hash": digest,
-                                "formal_verdict": "OK",
-                                "execution_receipt_digest": "b".repeat(64)
-                            })),
-                        )
-                    }
-                }),
+                    },
+                ),
             )
             .route(
                 "/v1/evidence/{digest}",

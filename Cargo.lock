@@ -128,11 +128,13 @@ dependencies = [
  "arkhe-telemetry",
  "axum",
  "blake3",
+ "http-body-util",
  "postcard",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tokio",
+ "tower",
  "tracing",
 ]
 
@@ -185,7 +187,9 @@ dependencies = [
 [[package]]
 name = "arkhe-core"
 version = "0.1.0"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6545c8f2edc26f79d992679466c5452d0f7329a5#6545c8f2edc26f79d992679466c5452d0f7329a5"
 dependencies = [
+ "arkhe-mmr 0.3.0",
  "async-trait",
  "blake3",
  "serde",
@@ -299,6 +303,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "arkhe-mmr"
+version = "0.3.0"
+source = "git+https://github.com/rafael-arkhe/arkhe?rev=19278761d4f84f319fc48601d936894675e31edc#19278761d4f84f319fc48601d936894675e31edc"
+dependencies = [
+ "blake3",
+ "hex",
+ "serde",
+]
+
+[[package]]
 name = "arkhe-mobile"
 version = "0.1.0"
 dependencies = [
@@ -377,7 +391,7 @@ name = "arkhe-os-verify"
 version = "0.1.0"
 dependencies = [
  "arkhe-l10n",
- "arkhe-mmr",
+ "arkhe-mmr 0.2.0",
  "arkhe-os-core",
  "arkhe-verify-primitives",
  "blake3",
@@ -432,8 +446,9 @@ dependencies = [
 [[package]]
 name = "arkhe-runtime-client"
 version = "0.1.0"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=6545c8f2edc26f79d992679466c5452d0f7329a5#6545c8f2edc26f79d992679466c5452d0f7329a5"
 dependencies = [
- "arkhe-core 0.1.0",
+ "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=6545c8f2edc26f79d992679466c5452d0f7329a5)",
  "hex",
  "reqwest 0.12.28",
  "serde",

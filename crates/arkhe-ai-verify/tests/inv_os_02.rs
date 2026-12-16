@@ -61,3 +61,12 @@ fn inv_os_02_sbom_valido_aceito() {
     let doc = parse_sbom_real(valid).expect("SBOM CycloneDX válido deve ser aceito");
     assert_eq!(doc.format, "CycloneDX");
 }
+
+#[test]
+fn inv_os_02_slsa_valido_aceito() {
+    use arkhe_ai_verify::attestation::slsa::parse_slsa_real;
+
+    let valid = r#"{"buildType":"https://arkhe.org/build/v0.2","builder":{"id":"https://github.com/actions"}}"#;
+    let prov = parse_slsa_real(valid).expect("SLSA v0.2 válido deve ser aceito");
+    assert_eq!(prov.version, "0.2");
+}

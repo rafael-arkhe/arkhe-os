@@ -54,3 +54,11 @@ fn inv_os_01_sbom_invalido_falha_fechado() {
     assert!(parse_sbom_real("").is_err());
     assert!(parse_sbom_real(r#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}"#).is_err());
 }
+
+#[test]
+fn inv_os_01_slsa_invalido_falha_fechado() {
+    use arkhe_ai_verify::attestation::slsa::parse_slsa_real;
+
+    assert!(parse_slsa_real("").is_err());
+    assert!(parse_slsa_real(r#"{"buildDefinition":{},"runDetails":{}}"#).is_err());
+}

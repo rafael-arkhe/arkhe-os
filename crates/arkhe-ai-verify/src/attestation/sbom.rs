@@ -8,8 +8,13 @@ pub struct SbomDocument {
     pub component_count: usize,
 }
 
-/// Stub legado mantido temporariamente para validação de contrato.
-pub fn parse_sbom() {}
+/// Stub legado a ser restringido no commit 4/4.
+pub fn parse_sbom_stub() {}
+
+/// Faz parsing e validação fail-closed de um documento SBOM JSON (SPDX ou CycloneDX).
+pub fn parse_sbom(raw: &str) -> Result<SbomDocument, String> {
+    parse_sbom_real(raw)
+}
 
 /// Faz parsing e validação fail-closed de um documento SBOM JSON (SPDX ou CycloneDX).
 pub fn parse_sbom_real(raw: &str) -> Result<SbomDocument, String> {
@@ -81,8 +86,8 @@ mod contract_tests {
 
     #[test]
     fn contract_parse_sbom_parametrizado_stub_vs_real() {
-        assert_sbom_contract("stub", |_| { parse_sbom(); Ok(()) }, false);
-        assert_sbom_contract("real", |raw| parse_sbom_real(raw).map(|_| ()), true);
+        assert_sbom_contract("stub", |_| { parse_sbom_stub(); Ok(()) }, false);
+        assert_sbom_contract("real", |raw| parse_sbom(raw).map(|_| ()), true);
 
         let valid = r#"{"spdxVersion":"SPDX-2.3","packages":[{"name":"arkhe-os"}]}"#;
         let doc = parse_sbom_real(valid).expect("SBOM SPDX válido deve passar");

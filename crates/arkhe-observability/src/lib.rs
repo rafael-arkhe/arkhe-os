@@ -322,10 +322,154 @@ pub mod axum_metrics {
                 .get(header::AUTHORIZATION)
                 .and_then(|v| v.to_str().ok());
             if !verify_bearer_header(auth, expected) {
-                return (StatusCode::UNAUTHORIZED, "unauthorized\n").into_response();
+                let locale = resolve_locale(&headers);
+                let message = arkhe_l10n::t_for(locale, "http.unauthorized");
+                let mut resp = (
+                    StatusCode::UNAUTHORIZED,
+                    axum::Json(serde_json::json!({
+                        "code": "unauthorized",
+                        "error": message,
+                        "message": message,
+                    })),
+                )
+                    .into_response();
+                apply_language_headers(resp.headers_mut(), locale);
+                return resp;
             }
         }
         metrics_handler().await
+    }
+
+    /// Resolve o idioma negociado a partir do cabeçalho `Accept-Language` (padrão `pt-BR`).
+    pub fn resolve_locale(headers: &HeaderMap) -> arkhe_l10n::Locale {
+        let raw = headers.get("accept-language").and_then(|v| v.to_str().ok());
+        arkhe_l10n::Locale::from_accept_language(raw)
+    }
+
+    /// Aplica os cabeçalhos padrão de idioma (`Content-Language` e `Vary: Accept-Language`).
+    pub fn apply_language_headers(headers: &mut HeaderMap, locale: arkhe_l10n::Locale) {
+        if !headers.contains_key(header::CONTENT_LANGUAGE) {
+            headers.insert(
+                header::CONTENT_LANGUAGE,
+                header::HeaderValue::from_static(locale.as_str()),
+            );
+        }
+        match headers.get(header::VARY).and_then(|v| v.to_str().ok()) {
+            Some(existing)
+                if existing
+                    .split(',')
+                    .any(|p| p.trim().eq_ignore_ascii_case("accept-language")) => {}
+            Some(existing) if !existing.trim().is_empty() => {
+                if let Ok(merged) =
+                    header::HeaderValue::from_str(&format!("{existing}, Accept-Language"))
+                {
+                    headers.insert(header::VARY, merged);
+                }
+            }
+            _ => {
+                headers.insert(
+                    header::VARY,
+                    header::HeaderValue::from_static("Accept-Language"),
+                );
+            }
+        }
+    }
+
+    /// Camada Axum/Tower que injeta `Locale` na requisição e garante `Content-Language` e
+    /// `Vary: Accept-Language` em todas as respostas de erro (`4xx`/`5xx`), preservando
+    /// integralmente respostas `2xx` (como `/metrics`).
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct LanguageEnforcementLayer;
+
+    impl LanguageEnforcementLayer {
+        pub const fn new() -> Self {
+            Self
+        }
+    }
+
+    impl<S> tower_layer::Layer<S> for LanguageEnforcementLayer {
+        type Service = LanguageEnforcementService<S>;
+
+        fn layer(&self, inner: S) -> Self::Service {
+            LanguageEnforcementService { inner }
+        }
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct LanguageEnforcementService<S> {
+        inner: S,
+    }
+
+    impl<S> tower_service::Service<Request> for LanguageEnforcementService<S>
+    where
+        S: tower_service::Service<Request, Response = Response> + Send + 'static,
+        S::Future: Send + 'static,
+    {
+        type Response = Response;
+        type Error = S::Error;
+        type Future = std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<Self::Response, Self::Error>> + Send>,
+        >;
+
+        fn poll_ready(
+            &mut self,
+            cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Result<(), Self::Error>> {
+            self.inner.poll_ready(cx)
+        }
+
+        fn call(&mut self, mut req: Request) -> Self::Future {
+            let locale = resolve_locale(req.headers());
+            req.extensions_mut().insert(locale);
+            let fut = self.inner.call(req);
+            Box::pin(async move {
+                let mut resp = fut.await?;
+                let status = resp.status();
+                if status.is_client_error() || status.is_server_error() {
+                    let is_json = resp
+                        .headers()
+                        .get(header::CONTENT_TYPE)
+                        .and_then(|v| v.to_str().ok())
+                        .map(|ct| ct.to_ascii_lowercase().contains("application/json"))
+                        .unwrap_or(false);
+                    if !is_json && !resp.headers().contains_key(header::CONTENT_LANGUAGE) {
+                        let (code, key) = match status {
+                            StatusCode::BAD_REQUEST => ("bad_request", "http.bad_request"),
+                            StatusCode::UNAUTHORIZED => ("unauthorized", "http.unauthorized"),
+                            StatusCode::FORBIDDEN => ("forbidden", "http.forbidden"),
+                            StatusCode::NOT_FOUND => ("not_found", "http.not_found"),
+                            StatusCode::METHOD_NOT_ALLOWED => {
+                                ("method_not_allowed", "http.method_not_allowed")
+                            }
+                            StatusCode::PAYLOAD_TOO_LARGE => {
+                                ("payload_too_large", "http.payload_too_large")
+                            }
+                            StatusCode::UNPROCESSABLE_ENTITY => {
+                                ("unprocessable_entity", "http.unprocessable_entity")
+                            }
+                            StatusCode::SERVICE_UNAVAILABLE => {
+                                ("service_unavailable", "http.service_unavailable")
+                            }
+                            _ => ("internal_error", "http.internal_error"),
+                        };
+                        let msg = arkhe_l10n::t_for(locale, key);
+                        let mut localized = (
+                            status,
+                            axum::Json(serde_json::json!({
+                                "code": code,
+                                "error": msg,
+                                "message": msg,
+                            })),
+                        )
+                            .into_response();
+                        apply_language_headers(localized.headers_mut(), locale);
+                        return Ok(localized);
+                    }
+                    apply_language_headers(resp.headers_mut(), locale);
+                }
+                Ok(resp)
+            })
+        }
     }
 
     /// Attaches HTTP request counter and latency histogram middleware to a router
@@ -335,9 +479,13 @@ pub mod axum_metrics {
         S: Clone + Send + Sync + 'static,
     {
         let _ = prometheus_handle();
-        router.layer(middleware::from_fn(move |req: Request, next: Next| async move {
-            track_http_metrics(service, req, next).await
-        }))
+        router
+            .layer(LanguageEnforcementLayer::new())
+            .layer(middleware::from_fn(
+                move |req: Request, next: Next| async move {
+                    track_http_metrics(service, req, next).await
+                },
+            ))
     }
 
     /// Registers `GET /metrics` and attaches low-cardinality HTTP metrics middleware.
@@ -378,9 +526,9 @@ pub mod axum_metrics {
 
 #[cfg(feature = "axum")]
 pub use axum_metrics::{
-    apply_http_metrics_layer, instrument_router, instrument_router_at,
-    instrument_router_with_bearer, metrics_handler, metrics_handler_with_bearer,
-    track_http_metrics,
+    apply_http_metrics_layer, apply_language_headers, instrument_router, instrument_router_at,
+    instrument_router_with_bearer, metrics_handler, metrics_handler_with_bearer, resolve_locale,
+    track_http_metrics, LanguageEnforcementLayer, LanguageEnforcementService,
 };
 
 #[cfg(feature = "tokio-server")]

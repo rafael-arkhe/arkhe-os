@@ -7,15 +7,19 @@ description = "Shared Prometheus metrics exposition and low-cardinality Axum HTT
 
 [features]
 default = ["axum"]
-axum = ["dep:axum"]
+axum = ["dep:axum", "dep:arkhe-l10n", "dep:serde_json", "dep:tower-layer", "dep:tower-service"]
 tokio-server = ["dep:tokio"]
 
 [dependencies]
+arkhe-l10n = { path = "../arkhe-l10n", optional = true }
 axum = { version = "0.8", optional = true }
 metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.18.3", default-features = false }
+serde_json = { version = "1", optional = true }
 subtle = "2"
 tokio = { version = "1", features = ["io-util", "net", "rt"], optional = true }
+tower-layer = { version = "0.3", optional = true }
+tower-service = { version = "0.3", optional = true }
 
 [dev-dependencies]
 http-body-util = "0.1"

@@ -315,13 +315,17 @@ dependencies = [
 name = "arkhe-observability"
 version = "0.1.0"
 dependencies = [
+ "arkhe-l10n",
  "axum",
  "http-body-util",
  "metrics",
  "metrics-exporter-prometheus",
+ "serde_json",
  "subtle",
  "tokio",
  "tower",
+ "tower-layer",
+ "tower-service",
 ]
 
 [[package]]

@@ -33,8 +33,6 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 
 ### Camada 1 — Sistema Operacional
 - **`arkhe-os-core`**: Ponto de entrada do serviço e orquestração do Kernel Arkhe.
-- **`arkhe-os-modules`**: Gerenciador de módulos isolados do SO.
-- **`arkhe-os-boot`**: Sequência de boot seguro com verificação de assinaturas de estágios.
 - **`arkhe-os-verify`**: Mecanismo de verificação de invariantes e portas de integridade de 4 estágios.
 - **`arkhe-os-wormgraph`**: Grafo de proveniência de dados imutável para auditoria de operações.
 - **`arkhe-iso` / `arkhe-image-builder`**: Geradores de imagens ISO e artefatos de sistema.
@@ -49,10 +47,10 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 - **`arkhe-mobile`**: Binding C-ABI/FFI para execução em Android (JNI/Termux) e iOS (Swift).
 - **`arkhe-ffi`**: C-ABI e bridge FFI unificado para geração de bindings multi-linguagem.
 - **`arkhe-code-review`**: Analisador estático de código acoplado à IA.
-- **`arkhe-agents` / `arkhe-eval` / `arkhe-test` / `arkhe-cli-tui`**: Suíte de agentes, avaliação, testes e interface CLI/TUI.
+- **`arkhe-eval` / `arkhe-test` / `arkhe-cli-tui`**: Suíte de avaliação, testes e interface CLI/TUI.
 
 ### Replay & Exec
-- **`arkhe-replay` / `arkhe-e2e` / `arkhe-exec` / `arkhe-os-attest`**: Execução determinística, replay, verificação ponta a ponta e atestação.
+- **`arkhe-replay` / `arkhe-e2e` / `arkhe-exec`**: Execução determinística, replay e verificação ponta a ponta.
 
 ---
 

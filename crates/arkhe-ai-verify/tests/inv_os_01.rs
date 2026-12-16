@@ -38,3 +38,11 @@ fn inv_os_01_certificado_fulcio_invalido_falha_fechado() {
     assert!(validate_fulcio_cert_real(b"certificado-falso").is_err());
     assert!(validate_fulcio_cert_real(&[0x30, 0x05, 0x30, 0x01, 0x00]).is_err());
 }
+
+#[test]
+fn inv_os_01_intoto_invalido_falha_fechado() {
+    use arkhe_ai_verify::attestation::intoto::parse_intoto_real;
+
+    assert!(parse_intoto_real("").is_err());
+    assert!(parse_intoto_real(r#"{"_type":"https://in-toto.io/Statement/v1","subject":[],"predicateType":"x","predicate":{}}"#).is_err());
+}

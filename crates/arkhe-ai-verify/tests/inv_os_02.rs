@@ -44,3 +44,11 @@ fn inv_os_02_certificado_fulcio_der_valido_aceito() {
     cert.extend_from_slice(&body);
     assert!(validate_fulcio_cert_real(&cert).is_ok());
 }
+
+#[test]
+fn inv_os_02_intoto_valido_aceito() {
+    use arkhe_ai_verify::attestation::intoto::parse_intoto_real;
+
+    let valid = r#"{"_type":"https://in-toto.io/Statement/v1","subject":[{"name":"m.gguf","digest":{"sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}],"predicateType":"https://slsa.dev/provenance/v1","predicate":{}}"#;
+    assert!(parse_intoto_real(valid).is_ok());
+}

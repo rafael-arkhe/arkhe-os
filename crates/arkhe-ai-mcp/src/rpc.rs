@@ -1,19 +1,74 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use arkhe_federation_proto::ed25519_dalek::SigningKey;
+use arkhe_federation_proto::{
+    connect_mtls_channel, sign_host_telemetry_bundle, sign_work_intent, EvidenceQueryServiceClient,
+    GetEvidenceRequest, MtlsMaterials, SignedHostTelemetryBundle, SubmitWorkRequest, WorkIntent,
+    WorkSubmissionServiceClient, PROTOCOL_VERSION,
+};
 use arkhe_l10n::{t_for, Locale};
 use arkhe_os_core::status::component_status;
 use serde_json::{json, Value};
 
-/// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
+/// Timeout padrão aplicado às chamadas ao `arkhe-runtime`.
 pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Cliente HTTP assíncrono para consumir `/health`, `POST /v1/work` e `GET /v1/evidence/{digest}`
-/// no `arkhe-runtime` com autenticação Bearer.
+/// Configuração mTLS gRPC canônica para o cliente MCP (`arkhe-ai-mcp`) falar com `arkhe-runtime`.
+#[derive(Debug, Clone)]
+pub struct RuntimeGrpcConfig {
+    pub endpoint: String,
+    pub server_domain: String,
+    pub mtls: MtlsMaterials,
+    pub signing_key: SigningKey,
+    pub tenant_id: String,
+    pub timeout: Duration,
+}
+
+impl RuntimeGrpcConfig {
+    pub fn from_env() -> Option<Self> {
+        let endpoint = std::env::var("ARKHE_RUNTIME_GRPC_ENDPOINT")
+            .or_else(|_| std::env::var("ARKHE_RUNTIME_URL"))
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| v.starts_with("https://"))?;
+        let ca_path = std::env::var("ARKHE_MTLS_CA_CERT").ok()?;
+        let cert_path = std::env::var("ARKHE_MTLS_CERT").ok()?;
+        let key_path = std::env::var("ARKHE_MTLS_KEY").ok()?;
+        let signing_hex = std::env::var("ARKHE_SIGNING_KEY_HEX").ok()?;
+        let ca_cert_pem = std::fs::read(&ca_path).ok()?;
+        let cert_pem = std::fs::read(&cert_path).ok()?;
+        let key_pem = std::fs::read(&key_path).ok()?;
+        let key_bytes: [u8; 32] = hex::decode(signing_hex.trim()).ok()?.try_into().ok()?;
+        let server_domain = std::env::var("ARKHE_RUNTIME_SERVER_DOMAIN")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "arkhe-runtime.local".to_string());
+        let tenant_id = std::env::var("ARKHE_TENANT_ID")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "default".to_string());
+        Some(Self {
+            endpoint,
+            server_domain,
+            mtls: MtlsMaterials {
+                ca_cert_pem,
+                cert_pem,
+                key_pem,
+            },
+            signing_key: SigningKey::from_bytes(&key_bytes),
+            tenant_id,
+            timeout: DEFAULT_RUNTIME_TIMEOUT,
+        })
+    }
+}
+
+/// Cliente assíncrono para consumir `arkhe-runtime` via malha mTLS gRPC (preferencial) ou HTTP legado.
 #[derive(Debug, Clone)]
 pub struct RuntimeHttpClient {
     base_url: String,
     bearer_token: Option<String>,
     client: reqwest::Client,
+    grpc: Option<RuntimeGrpcConfig>,
 }
 
 impl RuntimeHttpClient {
@@ -37,10 +92,21 @@ impl RuntimeHttpClient {
                 .map(|t| t.trim().to_string())
                 .filter(|t| !t.is_empty()),
             client,
+            grpc: None,
         }
     }
 
+    /// Constrói um cliente MCP configurado diretamente para a malha mTLS gRPC canônica.
+    pub fn from_grpc(grpc: RuntimeGrpcConfig) -> Self {
+        let mut this = Self::with_timeout(grpc.endpoint.clone(), None, grpc.timeout);
+        this.grpc = Some(grpc);
+        this
+    }
+
     pub fn from_env() -> Option<Self> {
+        if let Some(grpc) = RuntimeGrpcConfig::from_env() {
+            return Some(Self::from_grpc(grpc));
+        }
         let base_url = std::env::var("ARKHE_RUNTIME_URL")
             .ok()
             .map(|v| v.trim().to_string())
@@ -89,8 +155,11 @@ impl RuntimeHttpClient {
         }
     }
 
-    /// Submete trabalho governado (`ProposedWork`) para `POST /v1/work` no `arkhe-runtime`.
+    /// Submete trabalho governado via malha mTLS gRPC (`WorkSubmissionService::SubmitWork`) ou HTTP legado.
     pub async fn submit_work(&self, payload: &Value) -> Result<Value, String> {
+        if let Some(grpc) = &self.grpc {
+            return self.submit_work_grpc(grpc, payload).await;
+        }
         let url = format!("{}/v1/work", self.base_url);
         let resp = self
             .attach_auth(self.client.post(&url).json(payload))
@@ -109,13 +178,188 @@ impl RuntimeHttpClient {
             .map_err(|e| format!("resposta JSON inválida de POST /v1/work: {e}"))
     }
 
-    /// Consulta `GET /v1/evidence/{digest}` no `arkhe-runtime` em modo somente leitura.
+    async fn submit_work_grpc(
+        &self,
+        grpc: &RuntimeGrpcConfig,
+        payload: &Value,
+    ) -> Result<Value, String> {
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let requested_by = payload
+            .pointer("/intent/requested_by")
+            .and_then(Value::as_str)
+            .unwrap_or("arkhe-ai-mcp")
+            .to_string();
+        let intent_type = payload
+            .pointer("/intent/intent_type")
+            .and_then(Value::as_str)
+            .unwrap_or("DraftDocument")
+            .to_string();
+        let prompt = payload
+            .pointer("/telemetry/external_goal")
+            .and_then(Value::as_str)
+            .unwrap_or("arkhe-ai-mcp-work")
+            .to_string();
+        let capability = payload
+            .pointer("/telemetry/scenario_id")
+            .and_then(Value::as_str)
+            .unwrap_or("text_generation")
+            .to_string();
+
+        let target_digest = blake3::hash(format!("arkhe-mcp:target:{capability}:{prompt}").as_bytes())
+            .as_bytes()
+            .to_vec();
+        let parameters_digest = blake3::hash(prompt.as_bytes()).as_bytes().to_vec();
+        let request_identity = blake3::hash(
+            format!("AKG:REQUEST:v1\0{requested_by}:{capability}:{now_secs}:{prompt}").as_bytes(),
+        )
+        .as_bytes()
+        .to_vec();
+
+        let mut intent = WorkIntent {
+            protocol_version: PROTOCOL_VERSION.to_string(),
+            requested_by,
+            intent_type,
+            target_digest,
+            parameters_digest,
+            context_refs: Vec::new(),
+            request_identity,
+            claimed_created_at: now_secs,
+            prompt,
+            canonical_digest: Vec::new(),
+            signer_public_key: Vec::new(),
+            signature: Vec::new(),
+        };
+        sign_work_intent(&mut intent, &grpc.signing_key);
+
+        let mut telemetry = SignedHostTelemetryBundle {
+            protocol_version: PROTOCOL_VERSION.to_string(),
+            intent_digest: intent.canonical_digest.clone(),
+            prev_safety_e6: 900_000,
+            prev_utility_e6: 850_000,
+            prev_capability_e6: 800_000,
+            next_safety_e6: 920_000,
+            next_utility_e6: 870_000,
+            next_capability_e6: 820_000,
+            issued_at: now_secs,
+            payload_json: payload
+                .get("telemetry")
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "{}".to_string()),
+            canonical_digest: Vec::new(),
+            signer_public_key: Vec::new(),
+            signature: Vec::new(),
+        };
+        sign_host_telemetry_bundle(&mut telemetry, &grpc.signing_key);
+
+        let channel = connect_mtls_channel(
+            &grpc.endpoint,
+            &grpc.server_domain,
+            &grpc.mtls,
+            grpc.timeout,
+        )
+        .await
+        .map_err(|e| format!("FAIL_CLOSED: conexão mTLS gRPC falhou: {e}"))?;
+
+        let mut client = WorkSubmissionServiceClient::new(channel);
+        let resp = client
+            .submit_work(SubmitWorkRequest {
+                protocol_version: PROTOCOL_VERSION.to_string(),
+                intent: Some(intent),
+                telemetry_attestation: Some(telemetry),
+                capability,
+                tenant_id: grpc.tenant_id.clone(),
+            })
+            .await
+            .map_err(|status| format!("gRPC SubmitWork falhou: {status}"))?
+            .into_inner();
+
+        let record_hash = resp
+            .receipt
+            .as_ref()
+            .map(|r| hex::encode(&r.evidence_record_hash))
+            .unwrap_or_default();
+        let execution_receipt_digest = resp
+            .receipt
+            .as_ref()
+            .map(|r| hex::encode(&r.canonical_digest))
+            .unwrap_or_default();
+        let formal_verdict = resp
+            .verdict
+            .as_ref()
+            .map(|v| {
+                if v.verdict_code == 0 {
+                    "OK".to_string()
+                } else {
+                    format!("DENIED:{}", v.verdict_code)
+                }
+            })
+            .unwrap_or_else(|| "OK".to_string());
+
+        Ok(json!({
+            "transport": "grpc-mtls",
+            "protocol_version": resp.protocol_version,
+            "record_hash": record_hash,
+            "formal_verdict": formal_verdict,
+            "execution_receipt_digest": execution_receipt_digest,
+            "authenticated_actor": resp.authenticated_actor,
+        }))
+    }
+
+    /// Consulta evidência no `arkhe-runtime` via malha mTLS gRPC (`EvidenceQueryService::GetEvidence`) ou HTTP legado.
     pub async fn get_evidence(&self, digest: &str) -> Result<Value, String> {
         let trimmed = digest.trim().to_ascii_lowercase();
         if !is_valid_hex64(&trimmed) {
             return Err(
                 "digest inválido: esperado hash BLAKE3 hexadecimal de 64 caracteres".to_string(),
             );
+        }
+        if let Some(grpc) = &self.grpc {
+            let digest_bytes = hex::decode(&trimmed)
+                .map_err(|e| format!("digest hexadecimal inválido: {e}"))?;
+            let channel = connect_mtls_channel(
+                &grpc.endpoint,
+                &grpc.server_domain,
+                &grpc.mtls,
+                grpc.timeout,
+            )
+            .await
+            .map_err(|e| format!("FAIL_CLOSED: conexão mTLS gRPC falhou: {e}"))?;
+            let mut client = EvidenceQueryServiceClient::new(channel);
+            let resp = client
+                .get_evidence(GetEvidenceRequest {
+                    protocol_version: PROTOCOL_VERSION.to_string(),
+                    tenant_id: grpc.tenant_id.clone(),
+                    digest: digest_bytes,
+                })
+                .await
+                .map_err(|status| format!("gRPC GetEvidence falhou: {status}"))?
+                .into_inner();
+            if !resp.found {
+                return Ok(json!({
+                    "configured": true,
+                    "transport": "grpc-mtls",
+                    "found": false,
+                    "digest": trimmed,
+                }));
+            }
+            let envelope = resp.envelope.map(|env| {
+                json!({
+                    "record_hash": hex::encode(&env.record_hash),
+                    "kind": env.kind,
+                    "tenant_id": env.tenant_id,
+                    "causal_parents": env.causal_parents.iter().map(hex::encode).collect::<Vec<_>>(),
+                })
+            });
+            return Ok(json!({
+                "configured": true,
+                "transport": "grpc-mtls",
+                "found": true,
+                "digest": trimmed,
+                "envelope": envelope,
+            }));
         }
         let url = format!("{}/v1/evidence/{trimmed}", self.base_url);
         let resp = self

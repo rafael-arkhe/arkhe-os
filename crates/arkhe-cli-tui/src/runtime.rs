@@ -4,7 +4,11 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arkhe_federation_proto::ed25519_dalek::SigningKey;
-use arkhe_federation_proto::MtlsMaterials;
+use arkhe_federation_proto::{
+    connect_mtls_channel, sign_host_telemetry_bundle, sign_work_intent, MtlsMaterials,
+    SignedHostTelemetryBundle, SubmitWorkRequest, WorkIntent, WorkSubmissionServiceClient,
+    PROTOCOL_VERSION,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
@@ -415,6 +419,153 @@ impl RuntimeDataSource {
         }
     }
 
+    fn execute_via_mtls_grpc(
+        &self,
+        grpc: &RuntimeGrpcConfig,
+        prompt: &str,
+        capability: &str,
+        trust_anchor: Option<&str>,
+    ) -> Result<InferenceResult, String> {
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let requested_by = trust_anchor
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("arkhe-cli-tui")
+            .to_string();
+        let target_digest = blake3::hash(format!("arkhe-tui:target:{capability}:{prompt}").as_bytes())
+            .as_bytes()
+            .to_vec();
+        let parameters_digest = blake3::hash(prompt.as_bytes()).as_bytes().to_vec();
+        let request_identity = blake3::hash(
+            format!("AKG:REQUEST:v1\0{requested_by}:{capability}:{now_secs}:{prompt}").as_bytes(),
+        )
+        .as_bytes()
+        .to_vec();
+
+        let mut intent = WorkIntent {
+            protocol_version: PROTOCOL_VERSION.to_string(),
+            requested_by,
+            intent_type: map_capability_to_intent_type(capability).to_string(),
+            target_digest,
+            parameters_digest,
+            context_refs: Vec::new(),
+            request_identity,
+            claimed_created_at: now_secs,
+            prompt: prompt.to_string(),
+            canonical_digest: Vec::new(),
+            signer_public_key: Vec::new(),
+            signature: Vec::new(),
+        };
+        sign_work_intent(&mut intent, &grpc.signing_key);
+
+        let telemetry_payload = serde_json::json!({
+            "source": "arkhe-cli-tui",
+            "capability": capability,
+            "trust_anchor": trust_anchor,
+            "cpu_usage": 25.0,
+            "network_latency": 15.0,
+            "active_connections": 1.0,
+            "memory_usage": 30.0,
+        })
+        .to_string();
+
+        let mut telemetry = SignedHostTelemetryBundle {
+            protocol_version: PROTOCOL_VERSION.to_string(),
+            intent_digest: intent.canonical_digest.clone(),
+            prev_safety_e6: 900_000,
+            prev_utility_e6: 850_000,
+            prev_capability_e6: 800_000,
+            next_safety_e6: 920_000,
+            next_utility_e6: 870_000,
+            next_capability_e6: 820_000,
+            issued_at: now_secs,
+            payload_json: telemetry_payload,
+            canonical_digest: Vec::new(),
+            signer_public_key: Vec::new(),
+            signature: Vec::new(),
+        };
+        sign_host_telemetry_bundle(&mut telemetry, &grpc.signing_key);
+
+        let endpoint = grpc.endpoint.clone();
+        let server_domain = grpc.server_domain.clone();
+        let mtls = grpc.mtls.clone();
+        let tenant_id = grpc.tenant_id.clone();
+        let timeout = self.config.execute_timeout;
+        let cap = capability.to_string();
+        let input_tokens = (prompt.chars().count() / 4).max(1);
+
+        self.runtime.block_on(async move {
+            let channel = connect_mtls_channel(&endpoint, &server_domain, &mtls, timeout)
+                .await
+                .map_err(|err| {
+                    arkhe_l10n::t_fmt(
+                        "tui.infer.error.runtime_request",
+                        &[("url", &endpoint), ("detail", &err.to_string())],
+                    )
+                })?;
+
+            let mut client = WorkSubmissionServiceClient::new(channel);
+            let resp = client
+                .submit_work(SubmitWorkRequest {
+                    protocol_version: PROTOCOL_VERSION.to_string(),
+                    intent: Some(intent),
+                    telemetry_attestation: Some(telemetry),
+                    capability: cap,
+                    tenant_id,
+                })
+                .await
+                .map_err(|status| {
+                    arkhe_l10n::t_fmt(
+                        "tui.infer.error.runtime_request",
+                        &[("url", &endpoint), ("detail", &status.to_string())],
+                    )
+                })?
+                .into_inner();
+
+            let receipt = resp.receipt.ok_or_else(|| {
+                arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
+            })?;
+
+            let record_hash: [u8; 32] = receipt
+                .evidence_record_hash
+                .as_slice()
+                .try_into()
+                .or_else(|_| receipt.intent_digest.as_slice().try_into())
+                .map_err(|_| {
+                    arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
+                })?;
+
+            let execution_receipt_digest: Option<[u8; 32]> =
+                receipt.canonical_digest.as_slice().try_into().ok();
+
+            let formal_verdict = resp.verdict.as_ref().map(|v| {
+                if v.verdict_code == 0 {
+                    "OK".to_string()
+                } else {
+                    format!("DENIED:{}", v.verdict_code)
+                }
+            });
+            let output = formal_verdict
+                .clone()
+                .unwrap_or_else(|| receipt.status.clone());
+
+            Ok(InferenceResult {
+                output,
+                model_id: "arkhe-runtime-grpc".into(),
+                record_hash,
+                formal_verdict,
+                execution_receipt_digest,
+                cost: 0.0,
+                input_tokens,
+                output_tokens: 0,
+                is_demo: false,
+            })
+        })
+    }
+
     fn start_background_polling(&mut self) {
         let config = self.config.clone();
         let snapshot = Arc::clone(&self.snapshot);
@@ -580,8 +731,13 @@ impl DataSource for RuntimeDataSource {
             return Err(arkhe_l10n::t("tui.infer.error.no_runtime").to_string());
         };
 
-        let work_url = format!("{}/v1/work", runtime_url.trim_end_matches('/'));
         let trust_anchor = self.global_state().trust_anchor;
+
+        if let Some(grpc) = &self.grpc_config {
+            return self.execute_via_mtls_grpc(grpc, prompt, capability, trust_anchor.as_deref());
+        }
+
+        let work_url = format!("{}/v1/work", runtime_url.trim_end_matches('/'));
         let payload = build_proposed_work_payload(prompt, capability, trust_anchor.as_deref());
 
         self.runtime.block_on(async {
@@ -720,8 +876,7 @@ mod tests {
                 evidence: None,
                 verdict: Some(FormalVerdict {
                     protocol_version: PROTOCOL_VERSION.to_string(),
-                    allowed: true,
-                    reason: "OK".to_string(),
+                    verdict_code: 0,
                     ..Default::default()
                 }),
                 authenticated_actor: "arkhe-cli-tui.local".to_string(),

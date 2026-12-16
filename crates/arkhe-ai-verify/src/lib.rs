@@ -130,7 +130,7 @@ pub async fn verify_artifact_real(
     Ok(VerifyResult { gates, status })
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 async fn verify_artifact_legacy_stub(
     _path: &Path,
     _sig: Option<&[u8]>,

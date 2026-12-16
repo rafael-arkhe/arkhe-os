@@ -46,3 +46,11 @@ fn inv_os_01_intoto_invalido_falha_fechado() {
     assert!(parse_intoto_real("").is_err());
     assert!(parse_intoto_real(r#"{"_type":"https://in-toto.io/Statement/v1","subject":[],"predicateType":"x","predicate":{}}"#).is_err());
 }
+
+#[test]
+fn inv_os_01_sbom_invalido_falha_fechado() {
+    use arkhe_ai_verify::attestation::sbom::parse_sbom_real;
+
+    assert!(parse_sbom_real("").is_err());
+    assert!(parse_sbom_real(r#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[]}"#).is_err());
+}

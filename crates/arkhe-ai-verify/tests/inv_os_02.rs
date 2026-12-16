@@ -52,3 +52,12 @@ fn inv_os_02_intoto_valido_aceito() {
     let valid = r#"{"_type":"https://in-toto.io/Statement/v1","subject":[{"name":"m.gguf","digest":{"sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}],"predicateType":"https://slsa.dev/provenance/v1","predicate":{}}"#;
     assert!(parse_intoto_real(valid).is_ok());
 }
+
+#[test]
+fn inv_os_02_sbom_valido_aceito() {
+    use arkhe_ai_verify::attestation::sbom::parse_sbom_real;
+
+    let valid = r#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"name":"arkhe-ai-verify"}]}"#;
+    let doc = parse_sbom_real(valid).expect("SBOM CycloneDX válido deve ser aceito");
+    assert_eq!(doc.format, "CycloneDX");
+}

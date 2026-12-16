@@ -2,11 +2,11 @@
 name = "arkhe-agents"
 version = "0.1.0"
 edition = "2021"
-license.workspace = true
+license = "AGPL-3.0-only"
 
 [dependencies]
-arkhe-os-core = { path = "../arkhe-os-core" }
+arkhe-os-core = { path = "../../crates/arkhe-os-core" }
 serde = { version = "1.0", features = ["derive"] }
 
 [dependencies.arkhe-eval]
-path = "../arkhe-eval"
+path = "../../crates/arkhe-eval"

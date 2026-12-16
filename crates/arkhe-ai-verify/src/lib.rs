@@ -44,7 +44,8 @@ pub struct TrustAnchor {
     pub fips204_context: Option<Vec<u8>>,
 }
 
-pub async fn verify_artifact(
+/// Stub legado a ser restringido no commit 4/4.
+pub async fn verify_artifact_stub(
     _path: &Path,
     _sig: Option<&[u8]>,
     _anchor: &TrustAnchor,
@@ -70,6 +71,14 @@ pub async fn verify_artifact(
         ],
         status: ArkheStatus::Partial,
     })
+}
+
+pub async fn verify_artifact(
+    path: &Path,
+    sig: Option<&[u8]>,
+    anchor: &TrustAnchor,
+) -> Result<VerifyResult, String> {
+    verify_artifact_real(path, sig, anchor).await
 }
 
 /// Verificação real e fail-closed de artefatos de modelo de IA delegando criptografia a `arkhe-verify-primitives`.
@@ -232,13 +241,13 @@ mod tests {
     async fn contract_verify_artifact_parametrizado_stub_vs_real() {
         assert_verify_artifact_contract(
             "stub",
-            |p, s, a| async move { super::verify_artifact(&p, s.as_deref(), &a).await },
+            |p, s, a| async move { super::verify_artifact_stub(&p, s.as_deref(), &a).await },
             false,
         )
         .await;
         assert_verify_artifact_contract(
             "real",
-            |p, s, a| async move { super::verify_artifact_real(&p, s.as_deref(), &a).await },
+            |p, s, a| async move { super::verify_artifact(&p, s.as_deref(), &a).await },
             true,
         )
         .await;

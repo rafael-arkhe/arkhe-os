@@ -67,3 +67,19 @@ fn inv_os_01_validate_fulcio_cert_rejeita_der_adulterado_fail_closed() {
     tampered.push(0x00);
     assert!(validate_fulcio_cert_real(&tampered).is_err());
 }
+
+#[tokio::test]
+async fn inv_os_01_verify_artifact_rejeita_assinatura_adulterada_fail_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("model.safetensors");
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&2u64.to_le_bytes());
+    bytes.extend_from_slice(b"{}");
+    std::fs::write(&path, &bytes).unwrap();
+
+    let r = arkhe_ai_verify::verify_artifact_real(&path, Some(b"tampered-sig"), &TrustAnchor::default())
+        .await
+        .unwrap();
+    assert_eq!(r.gates[2].status, ArkheStatus::Failed);
+    assert_eq!(r.status, ArkheStatus::Failed);
+}

@@ -8,7 +8,7 @@ pub struct SlsaProvenance {
     pub builder_id: String,
 }
 
-/// Stub legado a ser restringido no commit 4/4.
+#[cfg(test)]
 pub fn parse_slsa_stub() {}
 
 /// Faz parsing e validação fail-closed de um predicado de proveniência SLSA v0.2 ou v1.0.

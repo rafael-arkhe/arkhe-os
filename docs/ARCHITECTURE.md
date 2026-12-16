@@ -30,6 +30,7 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 - **`arkhe-l10n`**: Localização e catálogos de mensagens (`pt-BR`).
 - **`arkhe-observability`**: Telemetria estruturada e instrumentação do workspace.
 - **`arkhe-mmr`**: Implementação de Merkle Mountain Range (AKG-MMR-v2) com BLAKE3.
+- **`arkhe-health`** *(dependência externa via `arkhe-chain`)*: Sondas de vivacidade e prontidão consumidas por `arkhe-os-core` e `arkhe-ai-mcp` a partir da fonte única em `rafael-arkhe/arkhe-chain`.
 
 ### Camada 1 — Sistema Operacional
 - **`arkhe-os-core`**: Ponto de entrada do serviço e orquestração do Kernel Arkhe.

@@ -1,5 +1,6 @@
 use ratatui::layout::{Constraint, Rect};
-use ratatui::widgets::{Block, Borders, Paragraph, Row, Table};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
 
 use crate::components::badge_content;
@@ -23,11 +24,36 @@ pub fn render_with_locale(
     selected: usize,
     locale: arkhe_l10n::Locale,
 ) {
+    render_with_capability(frame, area, invariants, selected, true, locale);
+}
+
+pub fn render_with_capability(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    invariants: &[Invariant],
+    selected: usize,
+    supported: bool,
+    locale: arkhe_l10n::Locale,
+) {
     let block = Block::default()
         .title(arkhe_l10n::t_for(locale, "tui.invariants.title"))
         .borders(Borders::ALL)
         .border_style(Palette::border_hi())
         .style(Palette::base());
+
+    if !supported {
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        let notice = Line::from(vec![
+            Span::styled("\u{25CB} ", Palette::muted()),
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.invariants.unsupported"),
+                Palette::muted(),
+            ),
+        ]);
+        frame.render_widget(Paragraph::new(notice).wrap(Wrap { trim: false }), inner);
+        return;
+    }
 
     if invariants.is_empty() {
         let inner = block.inner(area);

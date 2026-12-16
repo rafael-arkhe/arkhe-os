@@ -5,10 +5,15 @@ edition = "2021"
 license.workspace = true
 
 [dependencies]
+arkhe-mmr = { workspace = true }
 arkhe-os-core = { path = "../arkhe-os-core" }
+arkhe-verify-primitives = { workspace = true }
+blake3 = { workspace = true }
+hex = { workspace = true }
 serde = { workspace = true }
 serde_json = "1.0.151"
 
 [dev-dependencies]
+arkhe-pqc-core = { workspace = true }
 tokio = { workspace = true }
 tempfile = { workspace = true }

@@ -737,6 +737,13 @@ impl DataSource for RuntimeDataSource {
             return self.execute_via_mtls_grpc(grpc, prompt, capability, trust_anchor.as_deref());
         }
 
+        if !legacy_http_allowed() {
+            return Err(
+                "FAIL_CLOSED: transporte mTLS gRPC não configurado (defina ARKHE_MTLS_CA_CERT, ARKHE_MTLS_CERT, ARKHE_MTLS_KEY e ARKHE_SIGNING_KEY_HEX)"
+                    .to_string(),
+            );
+        }
+
         let work_url = format!("{}/v1/work", runtime_url.trim_end_matches('/'));
         let payload = build_proposed_work_payload(prompt, capability, trust_anchor.as_deref());
 
@@ -811,6 +818,13 @@ impl DataSource for RuntimeDataSource {
 fn parse_hash32(hex_str: &str) -> Option<[u8; 32]> {
     let bytes = hex::decode(hex_str.trim()).ok()?;
     bytes.try_into().ok()
+}
+
+fn legacy_http_allowed() -> bool {
+    cfg!(any(test, feature = "test-utils"))
+        || std::env::var("ARKHE_ALLOW_LEGACY_HTTP")
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false)
 }
 
 fn now_ns() -> Option<u64> {

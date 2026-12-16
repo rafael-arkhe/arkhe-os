@@ -15,7 +15,6 @@ test-utils = []
 [dependencies]
 arkhe-federation-proto = { workspace = true }
 arkhe-l10n = { path = "../arkhe-l10n" }
-arkhe-runtime-client = { workspace = true }
 blake3 = { workspace = true }
 clap = { workspace = true }
 crossterm = "0.29.0"

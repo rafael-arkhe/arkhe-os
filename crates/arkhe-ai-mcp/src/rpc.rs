@@ -155,10 +155,16 @@ impl RuntimeHttpClient {
         }
     }
 
-    /// Submete trabalho governado via malha mTLS gRPC (`WorkSubmissionService::SubmitWork`) ou HTTP legado.
+    /// Submete trabalho governado via malha mTLS gRPC (`WorkSubmissionService::SubmitWork`).
     pub async fn submit_work(&self, payload: &Value) -> Result<Value, String> {
         if let Some(grpc) = &self.grpc {
             return self.submit_work_grpc(grpc, payload).await;
+        }
+        if !legacy_http_allowed() {
+            return Err(
+                "FAIL_CLOSED: transporte mTLS gRPC não configurado (defina ARKHE_MTLS_CA_CERT, ARKHE_MTLS_CERT, ARKHE_MTLS_KEY e ARKHE_SIGNING_KEY_HEX)"
+                    .to_string(),
+            );
         }
         let url = format!("{}/v1/work", self.base_url);
         let resp = self
@@ -397,6 +403,13 @@ impl RuntimeHttpClient {
     }
 }
 
+fn legacy_http_allowed() -> bool {
+    cfg!(test)
+        || std::env::var("ARKHE_ALLOW_LEGACY_HTTP")
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false)
+}
+
 fn is_valid_hex64(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -490,7 +503,7 @@ fn tools_list_payload(locale: Locale) -> Value {
             },
             {
                 "name": "arkhe_evidence_get",
-                "description": "Consulta somente leitura em GET /v1/evidence/{digest} do arkhe-runtime para verificar um digest de evidência.",
+                "description": "Consulta somente leitura de evidência via malha mTLS gRPC (EvidenceQueryService::GetEvidence) no arkhe-runtime.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -504,7 +517,7 @@ fn tools_list_payload(locale: Locale) -> Value {
             },
             {
                 "name": "arkhe_submit_work",
-                "description": "Submete trabalho governado (ProposedWork) para POST /v1/work no arkhe-runtime.",
+                "description": "Submete trabalho governado assinado via malha mTLS gRPC (WorkSubmissionService::SubmitWork) no arkhe-runtime.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -517,7 +530,7 @@ fn tools_list_payload(locale: Locale) -> Value {
             },
             {
                 "name": "arkhe_get_evidence",
-                "description": "Consulta um envelope de evidência verificável em GET /v1/evidence/{digest} no arkhe-runtime.",
+                "description": "Consulta um envelope de evidência verificável via malha mTLS gRPC (EvidenceQueryService::GetEvidence) no arkhe-runtime.",
                 "inputSchema": {
                     "type": "object",
                     "required": ["digest"],

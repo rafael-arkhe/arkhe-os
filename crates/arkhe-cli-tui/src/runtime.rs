@@ -3,6 +3,8 @@ use std::sync::{Arc, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use arkhe_federation_proto::ed25519_dalek::SigningKey;
+use arkhe_federation_proto::MtlsMaterials;
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
@@ -14,6 +16,54 @@ pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8080";
 pub const DEFAULT_POLL_TIMEOUT: Duration = Duration::from_millis(800);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub const DEFAULT_EXECUTE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Configuração mTLS gRPC para submissão de trabalho ao `arkhe-runtime` via `WorkSubmissionService`.
+#[derive(Debug, Clone)]
+pub struct RuntimeGrpcConfig {
+    pub endpoint: String,
+    pub server_domain: String,
+    pub mtls: MtlsMaterials,
+    pub signing_key: SigningKey,
+    pub tenant_id: String,
+}
+
+impl RuntimeGrpcConfig {
+    /// Carrega materiais mTLS e chave Ed25519 do ambiente quando configurados.
+    pub fn from_env() -> Option<Self> {
+        let endpoint = std::env::var("ARKHE_RUNTIME_GRPC_ENDPOINT")
+            .or_else(|_| std::env::var("ARKHE_RUNTIME_URL"))
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| v.starts_with("https://"))?;
+        let ca_path = std::env::var("ARKHE_MTLS_CA_CERT").ok()?;
+        let cert_path = std::env::var("ARKHE_MTLS_CERT").ok()?;
+        let key_path = std::env::var("ARKHE_MTLS_KEY").ok()?;
+        let signing_hex = std::env::var("ARKHE_SIGNING_KEY_HEX").ok()?;
+        let ca_cert_pem = std::fs::read(&ca_path).ok()?;
+        let cert_pem = std::fs::read(&cert_path).ok()?;
+        let key_pem = std::fs::read(&key_path).ok()?;
+        let key_bytes: [u8; 32] = hex::decode(signing_hex.trim()).ok()?.try_into().ok()?;
+        let server_domain = std::env::var("ARKHE_RUNTIME_SERVER_DOMAIN")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "arkhe-runtime.local".to_string());
+        let tenant_id = std::env::var("ARKHE_TENANT_ID")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "default".to_string());
+        Some(Self {
+            endpoint,
+            server_domain,
+            mtls: MtlsMaterials {
+                ca_cert_pem,
+                cert_pem,
+                key_pem,
+            },
+            signing_key: SigningKey::from_bytes(&key_bytes),
+            tenant_id,
+        })
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct RuntimeConfig {
@@ -290,6 +340,7 @@ struct WorkResponsePayload {
 
 pub struct RuntimeDataSource {
     config: RuntimeConfig,
+    grpc_config: Option<RuntimeGrpcConfig>,
     snapshot: Arc<RwLock<RuntimeSnapshot>>,
     client: reqwest::Client,
     exec_client: reqwest::Client,
@@ -331,6 +382,7 @@ impl RuntimeDataSource {
 
         Self {
             config,
+            grpc_config: RuntimeGrpcConfig::from_env(),
             snapshot: Arc::new(RwLock::new(initial)),
             client,
             exec_client,
@@ -338,6 +390,12 @@ impl RuntimeDataSource {
             stop_flag: Arc::new(AtomicBool::new(false)),
             poller: None,
         }
+    }
+
+    pub fn with_grpc_config(mut self, grpc: RuntimeGrpcConfig) -> Self {
+        self.config.runtime_url = Some(grpc.endpoint.clone());
+        self.grpc_config = Some(grpc);
+        self
     }
 
     pub fn new_disconnected(config: RuntimeConfig, reason: impl Into<String>) -> Self {
@@ -602,4 +660,169 @@ fn parse_hash32(hex_str: &str) -> Option<[u8; 32]> {
 fn now_ns() -> Option<u64> {
     let dur = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
     u64::try_from(dur.as_nanos()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arkhe_federation_proto::tonic::{self, Request, Response, Status};
+    use arkhe_federation_proto::{
+        verify_host_telemetry_bundle, verify_work_intent, ExecutionReceipt, FormalVerdict,
+        SubmitCognitionHandoffRequest, SubmitCognitionHandoffResponse, SubmitFederatedWorkRequest,
+        SubmitFederatedWorkResponse, SubmitWorkRequest, SubmitWorkResponse, WorkSubmissionService,
+        WorkSubmissionServiceServer, PROTOCOL_VERSION,
+    };
+    use rcgen::{BasicConstraints, CertificateParams, DistinguishedName, DnType, IsCa, KeyPair};
+    use tokio::net::TcpListener;
+    use tokio_stream::wrappers::TcpListenerStream;
+
+    struct SeamWorkServer {
+        trusted_key: arkhe_federation_proto::ed25519_dalek::VerifyingKey,
+    }
+
+    #[tonic::async_trait]
+    impl WorkSubmissionService for SeamWorkServer {
+        async fn submit_work(
+            &self,
+            request: Request<SubmitWorkRequest>,
+        ) -> Result<Response<SubmitWorkResponse>, Status> {
+            let req = request.into_inner();
+            if req.protocol_version != PROTOCOL_VERSION {
+                return Err(Status::failed_precondition("protocol_version mismatch"));
+            }
+            let intent = req
+                .intent
+                .ok_or_else(|| Status::invalid_argument("intent ausente"))?;
+            verify_work_intent(&intent, &self.trusted_key)
+                .map_err(|e| Status::unauthenticated(e.to_string()))?;
+            let telemetry = req
+                .telemetry_attestation
+                .ok_or_else(|| Status::invalid_argument("telemetry_attestation ausente"))?;
+            let intent_digest: [u8; 32] = intent
+                .canonical_digest
+                .as_slice()
+                .try_into()
+                .map_err(|_| Status::invalid_argument("intent_digest inválido"))?;
+            verify_host_telemetry_bundle(&telemetry, &self.trusted_key, &intent_digest)
+                .map_err(|e| Status::unauthenticated(e.to_string()))?;
+
+            Ok(Response::new(SubmitWorkResponse {
+                protocol_version: PROTOCOL_VERSION.to_string(),
+                receipt: Some(ExecutionReceipt {
+                    protocol_version: PROTOCOL_VERSION.to_string(),
+                    receipt_id: "rcpt-tui-mtls-1".to_string(),
+                    intent_digest: intent.canonical_digest,
+                    evidence_record_hash: vec![0x42; 32],
+                    canonical_digest: vec![0x99; 32],
+                    status: "COMMITTED".to_string(),
+                    ..Default::default()
+                }),
+                evidence: None,
+                verdict: Some(FormalVerdict {
+                    protocol_version: PROTOCOL_VERSION.to_string(),
+                    allowed: true,
+                    reason: "OK".to_string(),
+                    ..Default::default()
+                }),
+                authenticated_actor: "arkhe-cli-tui.local".to_string(),
+            }))
+        }
+
+        async fn submit_federated_work(
+            &self,
+            _request: Request<SubmitFederatedWorkRequest>,
+        ) -> Result<Response<SubmitFederatedWorkResponse>, Status> {
+            Err(Status::unimplemented("unused"))
+        }
+
+        async fn submit_cognition_handoff(
+            &self,
+            _request: Request<SubmitCognitionHandoffRequest>,
+        ) -> Result<Response<SubmitCognitionHandoffResponse>, Status> {
+            Err(Status::unimplemented("unused"))
+        }
+    }
+
+    #[test]
+    fn mtls_work_submission_roundtrip() {
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca_params = CertificateParams::default();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let mut ca_dn = DistinguishedName::new();
+        ca_dn.push(DnType::CommonName, "arkhe-tui-seam-ca");
+        ca_params.distinguished_name = ca_dn;
+        let ca_cert = ca_params.self_signed(&ca_key).unwrap();
+        let ca_pem = ca_cert.pem().into_bytes();
+
+        let issue = |cn: &str| {
+            let key = KeyPair::generate().unwrap();
+            let mut params = CertificateParams::new(vec!["localhost".to_string()]).unwrap();
+            let mut dn = DistinguishedName::new();
+            dn.push(DnType::CommonName, cn);
+            params.distinguished_name = dn;
+            let cert = params.signed_by(&key, &ca_cert, &ca_key).unwrap();
+            MtlsMaterials {
+                ca_cert_pem: ca_pem.clone(),
+                cert_pem: cert.pem().into_bytes(),
+                key_pem: key.serialize_pem().into_bytes(),
+            }
+        };
+
+        let server_mtls = issue("arkhe-runtime.local");
+        let client_mtls = issue("arkhe-cli-tui.local");
+        let signing_key = SigningKey::from_bytes(&[19u8; 32]);
+        let trusted_key = signing_key.verifying_key();
+
+        let (addr_tx, addr_rx) = std::sync::mpsc::channel();
+        let srv_thread = std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(async move {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap();
+                addr_tx.send(addr).unwrap();
+                let incoming = TcpListenerStream::new(listener);
+                tonic::transport::Server::builder()
+                    .tls_config(server_mtls.server_tls_config())
+                    .unwrap()
+                    .add_service(WorkSubmissionServiceServer::new(SeamWorkServer {
+                        trusted_key,
+                    }))
+                    .serve_with_incoming(incoming)
+                    .await
+                    .unwrap();
+            });
+        });
+
+        let addr = addr_rx.recv().unwrap();
+        let config = RuntimeConfig::new("http://127.0.0.1:8080")
+            .with_runtime_url(Some(format!("https://{addr}")));
+        let source = RuntimeDataSource::from_config_without_polling(config).with_grpc_config(
+            RuntimeGrpcConfig {
+                endpoint: format!("https://{addr}"),
+                server_domain: "localhost".to_string(),
+                mtls: client_mtls,
+                signing_key,
+                tenant_id: "default".to_string(),
+            },
+        );
+        // Simula conexão ativa com arkhe-os-core para exercitar a submissão mTLS gRPC.
+        if let Ok(mut guard) = source.snapshot.write() {
+            guard.connection = ConnectionInfo::live(
+                "http://127.0.0.1:8080".to_string(),
+                Some(format!("https://{addr}")),
+            );
+        }
+
+        let res = source
+            .execute("verificar malha mTLS gRPC", "simulate")
+            .expect("submissão mTLS gRPC deve retornar InferenceResult válido");
+        assert_eq!(res.record_hash, [0x42; 32]);
+        assert_eq!(res.execution_receipt_digest, Some([0x99; 32]));
+        assert_eq!(res.formal_verdict.as_deref(), Some("OK"));
+        assert!(!res.is_demo);
+        drop(srv_thread);
+    }
 }

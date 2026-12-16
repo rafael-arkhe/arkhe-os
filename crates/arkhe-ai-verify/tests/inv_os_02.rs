@@ -22,3 +22,14 @@ async fn inv_os_02_gate_stub_never_verified() {
     }
     assert_eq!(r.status, ArkheStatus::Partial);
 }
+
+#[test]
+fn inv_os_02_trust_root_ausente_falha_fail_closed() {
+    std::env::remove_var("ARKHE_TRUST_ROOT_JSON");
+    let err = arkhe_ai_verify::trust::root::load_trust_root()
+        .expect_err("trust root ausente/não configurado deve falhar fail-closed");
+    assert!(
+        err.contains("FAIL_CLOSED:"),
+        "erro esperado com prefixo FAIL_CLOSED:, recebido: {err}"
+    );
+}

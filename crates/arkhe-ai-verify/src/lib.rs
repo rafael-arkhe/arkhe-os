@@ -44,7 +44,7 @@ pub struct TrustAnchor {
     pub fips204_context: Option<Vec<u8>>,
 }
 
-/// Stub legado a ser restringido no commit 4/4.
+#[cfg(test)]
 pub async fn verify_artifact_stub(
     _path: &Path,
     _sig: Option<&[u8]>,

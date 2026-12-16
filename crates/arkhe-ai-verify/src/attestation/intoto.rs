@@ -18,8 +18,8 @@ pub struct InTotoSubject {
     pub digest: BTreeMap<String, String>,
 }
 
-/// Stub legado a ser restringido no commit 4/4.
-pub fn parse_intoto_stub() {}
+#[cfg(test)]
+fn parse_intoto_stub() {}
 
 /// Faz parsing e validação fail-closed de uma declaração in-toto JSON.
 pub fn parse_intoto(raw: &str) -> Result<InTotoStatement, String> {

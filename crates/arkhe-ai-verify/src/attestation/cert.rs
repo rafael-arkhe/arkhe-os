@@ -69,7 +69,7 @@ pub fn validate_fulcio_cert_real(cert_der: &[u8]) -> Result<[u8; 32], String> {
     Ok(*blake3::hash(cert_der).as_bytes())
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn validate_fulcio_cert_legacy_stub(_cert_der: &[u8]) -> Result<(), String> {
     Ok(())
 }

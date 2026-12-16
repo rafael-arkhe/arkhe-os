@@ -9,9 +9,14 @@ pub struct TrustRoot {
     pub certificate_authorities: Vec<String>,
 }
 
-/// Implementação legada (stub) mantida temporariamente para validação de contrato.
-pub fn load_trust_root() -> Result<(), String> {
+/// Implementação legada (stub) a ser restringida/removida no commit 4/4.
+pub fn load_trust_root_stub() -> Result<(), String> {
     Ok(()) // Dummy implementation
+}
+
+/// Carrega e valida a raiz de confiança definida em `ARKHE_TRUST_ROOT_PATH` (fail-closed).
+pub fn load_trust_root() -> Result<TrustRoot, String> {
+    load_trust_root_real()
 }
 
 /// Faz o parsing e validação fail-closed de uma raiz de confiança JSON.
@@ -83,7 +88,7 @@ mod contract_tests {
 
     #[test]
     fn contract_load_trust_root_parametrizado_stub_vs_real() {
-        assert_trust_root_contract("stub", |_| load_trust_root(), false);
+        assert_trust_root_contract("stub", |_| load_trust_root_stub(), false);
         assert_trust_root_contract("real", |raw| parse_trust_root_real(raw).map(|_| ()), true);
 
         let valid = r#"{"schema_version":"1.0","tlogs":["rekor.sigstore.dev"],"certificate_authorities":["fulcio.sigstore.dev"]}"#;

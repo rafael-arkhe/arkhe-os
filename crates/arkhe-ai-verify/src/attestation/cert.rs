@@ -1,6 +1,11 @@
-/// Implementação legada (stub) mantida temporariamente para validação de contrato.
-pub fn validate_fulcio_cert(_cert_der: &[u8]) -> Result<(), String> {
+/// Implementação legada (stub) a ser restringida no commit 4/4.
+pub fn validate_fulcio_cert_stub(_cert_der: &[u8]) -> Result<(), String> {
     Ok(())
+}
+
+/// Valida um certificado X.509 Fulcio em formato DER de forma fail-closed.
+pub fn validate_fulcio_cert(cert_der: &[u8]) -> Result<(), String> {
+    validate_fulcio_cert_real(cert_der)
 }
 
 fn parse_der_tlv(input: &[u8]) -> Result<(u8, &[u8], &[u8]), String> {
@@ -104,8 +109,8 @@ mod contract_tests {
 
     #[test]
     fn contract_validate_fulcio_cert_parametrizado_stub_vs_real() {
-        assert_cert_contract("stub", validate_fulcio_cert, false);
-        assert_cert_contract("real", validate_fulcio_cert_real, true);
+        assert_cert_contract("stub", validate_fulcio_cert_stub, false);
+        assert_cert_contract("real", validate_fulcio_cert, true);
 
         let valid = sample_valid_x509_der();
         assert!(validate_fulcio_cert_real(&valid).is_ok());

@@ -63,7 +63,7 @@ pub fn parse_intoto_real(raw: &[u8]) -> Result<InTotoStatement, String> {
     Ok(stmt)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn parse_intoto_legacy_stub() {}
 
 pub fn parse_intoto(raw: &[u8]) -> Result<InTotoStatement, String> {

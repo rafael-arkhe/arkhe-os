@@ -1,6 +1,6 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) e roteamento MCP do `arkhe-ai-mcp`.
 
-use crate::rpc::{handle_rpc, handle_rpc_async, RuntimeHttpClient};
+use crate::rpc::{handle_rpc, handle_rpc_async_value, RuntimeHttpClient};
 use axum::{
     extract::{Json, Request, State},
     http::{header, HeaderValue, StatusCode},
@@ -242,15 +242,7 @@ async fn readyz(State(state): State<McpProbeState>) -> Response {
 }
 
 async fn mcp(State(state): State<McpProbeState>, Json(body): Json<Value>) -> Json<Value> {
-    let raw = body.to_string();
-    match serde_json::from_str(&handle_rpc_async(&raw, state.runtime_client()).await) {
-        Ok(value) => Json(value),
-        Err(_) => Json(json!({
-            "jsonrpc": "2.0",
-            "id": null,
-            "error": {"code": -32603, "message": "internal error"}
-        })),
-    }
+    Json(handle_rpc_async_value(&body, state.runtime_client()).await)
 }
 
 /// Constrói a rota autenticada `POST /mcp` com middleware Bearer fail-closed.
@@ -499,6 +491,192 @@ mod tests {
         let ev_json: Value = serde_json::from_str(ev_text).unwrap();
         assert_eq!(ev_json["found"], true);
         assert_eq!(ev_json["envelope"]["kind"], "work-authorization");
+
+        mcp_server.abort();
+        rt_server.abort();
+    }
+
+    #[tokio::test]
+    async fn mcp_http_dispatches_json_values_for_methods_unknown_tools_and_large_work_payloads() {
+        use axum::http::HeaderMap;
+
+        let expected_digest = "d".repeat(64);
+        let digest_clone = expected_digest.clone();
+        let large_prompt = "x".repeat(128 * 1024);
+        let expected_prompt_len = large_prompt.len();
+
+        let runtime_app = Router::new().route(
+            "/v1/work",
+            post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                let digest = digest_clone.clone();
+                async move {
+                    if headers.get("authorization").and_then(|v| v.to_str().ok())
+                        != Some("Bearer test-token")
+                    {
+                        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "auth"})));
+                    }
+                    let goal = body
+                        .pointer("/telemetry/external_goal")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    assert_eq!(goal.len(), expected_prompt_len);
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "record_hash": digest,
+                            "formal_verdict": "OK",
+                            "received_bytes": goal.len(),
+                        })),
+                    )
+                }
+            }),
+        );
+
+        let rt_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let rt_addr = rt_listener.local_addr().unwrap();
+        let rt_server = tokio::spawn(async move {
+            let _ = axum::serve(rt_listener, runtime_app).await;
+        });
+
+        let client =
+            RuntimeHttpClient::new(format!("http://{rt_addr}"), Some("test-token".to_string()));
+        let probe_state = McpProbeState::new(true)
+            .with_runtime_client(Some(client))
+            .with_mcp_token(TEST_MCP_TOKEN)
+            .unwrap();
+        let mcp_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mcp_addr = mcp_listener.local_addr().unwrap();
+        let mcp_server = tokio::spawn(async move {
+            let _ = axum::serve(mcp_listener, build_router(probe_state)).await;
+        });
+
+        let http = reqwest::Client::new();
+        let url = format!("http://{mcp_addr}/mcp");
+
+        // initialize
+        let init_resp: Value = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(init_resp["id"], 1);
+        assert_eq!(init_resp["result"]["protocolVersion"], "2024-11-05");
+        assert_eq!(init_resp["result"]["serverInfo"]["name"], "arkhe-os");
+
+        // tools/list
+        let list_resp: Value = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(list_resp["id"], 2);
+        let tools = list_resp["result"]["tools"].as_array().unwrap();
+        assert!(tools.iter().any(|t| t["name"] == "arkhe_submit_work"));
+
+        // ping
+        let ping_resp: Value = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({"jsonrpc": "2.0", "id": 3, "method": "ping"}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(ping_resp["id"], 3);
+        assert_eq!(ping_resp["result"], json!({}));
+
+        // ferramenta desconhecida
+        let unknown_resp: Value = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/call",
+                "params": {"name": "unknown_tool_http"}
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(unknown_resp["id"], 4);
+        assert_eq!(unknown_resp["error"]["code"], -32602);
+        assert_eq!(
+            unknown_resp["error"]["data"]["error_code"],
+            "MCP_UNKNOWN_TOOL"
+        );
+
+        // valores JSON válidos não-objeto (null e [])
+        for non_obj in [Value::Null, json!([])] {
+            let resp: Value = http
+                .post(&url)
+                .bearer_auth(TEST_MCP_TOKEN)
+                .json(&non_obj)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(resp["id"], Value::Null);
+            assert_eq!(resp["error"]["code"], -32601);
+            assert_eq!(resp["error"]["data"]["error_code"], "MCP_METHOD_NOT_FOUND");
+        }
+
+        // JSON malformado ainda falha no extrator Json<Value> com HTTP 400
+        let malformed = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body("{invalid json")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(malformed.status(), reqwest::StatusCode::BAD_REQUEST);
+
+        // payload grande em arkhe_submit_work
+        let work_resp: Value = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_submit_work",
+                    "arguments": {
+                        "prompt": large_prompt,
+                        "capability": "code_generation",
+                        "requested_by": "http-consumer-test"
+                    }
+                }
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(work_resp["id"], 5);
+        assert_eq!(work_resp["result"]["isError"], false);
+        let work_text = work_resp["result"]["content"][0]["text"].as_str().unwrap();
+        let work_json: Value = serde_json::from_str(work_text).unwrap();
+        assert_eq!(work_json["record_hash"], expected_digest);
+        assert_eq!(work_json["received_bytes"], expected_prompt_len);
 
         mcp_server.abort();
         rt_server.abort();

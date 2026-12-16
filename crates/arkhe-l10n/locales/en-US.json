@@ -110,5 +110,6 @@
   "tui.infer.error.no_runtime": "No inference backend connected. Set --runtime-url or ARKHE_RUNTIME_URL.",
   "tui.infer.error.runtime_request": "Failed to reach arkhe-runtime ({url}): {detail}",
   "tui.infer.error.runtime_http": "arkhe-runtime rejected execution (HTTP {status}): {detail}",
-  "tui.infer.error.runtime_invalid_response": "Invalid response from arkhe-runtime: missing or malformed record_hash."
+  "tui.infer.error.runtime_invalid_response": "Invalid response from arkhe-runtime: missing or malformed record_hash.",
+  "http.error.OBSERVABILITY_UNAUTHORIZED": "Unauthorized."
 }

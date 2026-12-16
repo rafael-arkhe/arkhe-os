@@ -60,3 +60,19 @@ fn inv_os_02_parse_sbom_rejeita_payload_adulterado_fail_closed() {
     assert_eq!(doc.format, SbomFormat::CycloneDx);
     assert_eq!(doc.component_count, 1);
 }
+
+#[test]
+fn inv_os_02_parse_slsa_rejeita_proveniencia_adulterada_fail_closed() {
+    use arkhe_ai_verify::attestation::slsa::parse_slsa_real;
+
+    assert!(parse_slsa_real(b"").is_err());
+    assert!(parse_slsa_real(b"{\"buildDefinition\":{}}").is_err());
+
+    let valid = serde_json::json!({
+        "buildDefinition": {"buildType": "https://arkhe.dev/slsa/build/v1"},
+        "runDetails": {"builder": {"id": "https://arkhe.dev/builders/ci"}}
+    })
+    .to_string();
+    let prov = parse_slsa_real(valid.as_bytes()).expect("SLSA válido");
+    assert_eq!(prov.builder_id, "https://arkhe.dev/builders/ci");
+}

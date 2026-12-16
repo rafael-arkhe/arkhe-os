@@ -53,13 +53,6 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 ### Replay & Exec
 - **`arkhe-replay` / `arkhe-e2e` / `arkhe-exec`**: Execução determinística, replay e verificação ponta a ponta.
 
-### Protótipos em Quarentena (`experimental/`)
-Os quatro crates abaixo são protótipos não mantidos, mantidos em disco para referência futura, mas excluídos do workspace Cargo padrão (`exclude = ["experimental"]`) e do CI padrão (consulte [`../experimental/README.md`](../experimental/README.md)):
-- **`arkhe-agents`**: Protótipo de orquestração de enxame de agentes.
-- **`arkhe-os-attest`**: Protótipo de atestação com stubs de verificadores TPM/TEE.
-- **`arkhe-os-boot`**: Protótipo de sequência de boot seguro.
-- **`arkhe-os-modules`**: Protótipo de gerenciador de módulos isolados do SO.
-
 ---
 
 ## 3. Limites de Recursos e Performance

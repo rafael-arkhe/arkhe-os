@@ -10,8 +10,9 @@ use arkhe_runtime_client::{
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
-    ArkheStatus, ConnectionInfo, CostEstimate, DataSource, DataSourceMode, Gate, GlobalState,
-    InferenceResult, Invariant, WormEvent,
+    ArkheStatus, BudgetStatus, ConnectionInfo, CostEstimate, CostVerdict, DataSource,
+    DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, TelemetryCapabilities,
+    WormEvent,
 };
 
 pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8080";
@@ -78,9 +79,9 @@ impl RuntimeSnapshot {
         let state = GlobalState {
             status: ArkheStatus::Failed,
             trust_anchor: None,
-            budget_used: 0.0,
-            budget_total: 0.0,
+            budget: BudgetStatus::Unavailable,
             last_check_ns: now_ns(),
+            components_up: 0,
             gates_ok: 0,
             gates_total: 0,
             invariants_ok: 0,
@@ -162,6 +163,11 @@ pub fn map_components(
         ArkheStatus::Nonexistent
     };
 
+    let components_up = components
+        .iter()
+        .filter(|c| c.state.trim().eq_ignore_ascii_case("UP"))
+        .count();
+
     let gates_ok = gates
         .iter()
         .filter(|g| g.status == ArkheStatus::Verified)
@@ -170,9 +176,9 @@ pub fn map_components(
     let state = GlobalState {
         status: aggregate_status,
         trust_anchor,
-        budget_used: 0.0,
-        budget_total: 0.0,
+        budget: BudgetStatus::Unavailable,
         last_check_ns: now_ns(),
+        components_up,
         gates_ok,
         gates_total: gates.len(),
         invariants_ok: 0,
@@ -364,6 +370,10 @@ impl DataSource for RuntimeDataSource {
             })
     }
 
+    fn capabilities(&self) -> TelemetryCapabilities {
+        TelemetryCapabilities::none()
+    }
+
     fn global_state(&self) -> GlobalState {
         self.snapshot
             .read()
@@ -393,12 +403,16 @@ impl DataSource for RuntimeDataSource {
         let state = self.global_state();
         let tokens = (prompt.chars().count() / 4).max(1);
         let estimated = (tokens as f64 / 1000.0) * 0.001;
-        let available = (state.budget_total - state.budget_used).max(0.0);
         let disconnected = self.connection_info().mode != DataSourceMode::Live;
+        let (budget_available, verdict) = if disconnected || self.config.runtime_url.is_none() {
+            (0.0, CostVerdict::Blocked)
+        } else {
+            state.budget.evaluate_cost(estimated)
+        };
         CostEstimate {
             estimated_cost: estimated,
-            budget_available: available,
-            exceeds: disconnected || self.config.runtime_url.is_none() || estimated > available,
+            budget_available,
+            verdict,
             unit: "USD",
         }
     }
@@ -564,8 +578,9 @@ mod tests {
         let expected_hex = hex::encode(expected_hash);
         let hex_clone = expected_hex.clone();
 
-        let (addr, server_handle) = rt.block_on(async move {
-            let app = Router::new()
+        let (addr, server_handle) =
+            rt.block_on(async move {
+                let app = Router::new()
                 .route("/health", get(|| async { Json(serde_json::json!({"ok": true})) }))
                 .route(
                     "/status",
@@ -614,15 +629,15 @@ mod tests {
                     }),
                 );
 
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-                .await
-                .expect("bind");
-            let addr = listener.local_addr().expect("addr");
-            let handle = tokio::spawn(async move {
-                let _ = axum::serve(listener, app).await;
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                    .await
+                    .expect("bind");
+                let addr = listener.local_addr().expect("addr");
+                let handle = tokio::spawn(async move {
+                    let _ = axum::serve(listener, app).await;
+                });
+                (addr, handle)
             });
-            (addr, handle)
-        });
 
         // SAFETY: teste unitário dedicado a validar integração com SDK canônico via env.
         std::env::set_var("ARKHE_RUNTIME_DELEGATION_KEY", delegation_key);

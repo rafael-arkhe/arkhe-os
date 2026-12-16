@@ -10,7 +10,10 @@ use ratatui::Terminal;
 use serde_json::{json, Value};
 
 use arkhe_cli_tui::app::{App, Screen};
-use arkhe_cli_tui::data::{ArkheStatus, DataSource, DataSourceMode, MockDataSource};
+use arkhe_cli_tui::data::{
+    ArkheStatus, BudgetStatus, CostVerdict, DataSource, DataSourceMode, MockDataSource,
+    TelemetryCapabilities,
+};
 use arkhe_cli_tui::runner::draw_with_locale;
 use arkhe_cli_tui::runtime::{map_component_state, RuntimeConfig, RuntimeDataSource};
 use arkhe_cli_tui::screens::InferState;
@@ -115,10 +118,14 @@ fn live_runtime_datasource_polls_arkhe_os_core_and_maps_honestly() {
 
     let state = source.global_state();
     assert_eq!(state.status, ArkheStatus::Partial);
+    assert_eq!(state.budget, BudgetStatus::Unavailable);
+    assert!(!state.budget_exceeded());
+    assert_eq!(source.capabilities(), TelemetryCapabilities::none());
     assert_eq!(
         state.trust_anchor.as_deref(),
         Some("arkhe:reference-node-2026")
     );
+    assert_eq!(state.components_up, 1);
     assert_eq!(state.gates_ok, 0);
     assert_eq!(state.gates_total, 7);
     assert_eq!(state.events_total, 0);
@@ -443,4 +450,86 @@ fn demo_inference_uses_real_blake3_and_labels_synthetic_output_in_both_locales()
     assert!(en_text.contains("[DEMO]"));
     assert!(en_text.contains("simulated") || en_text.contains("Simulated"));
     assert!(en_text.contains(&hex::encode(expected_blake3)));
+}
+
+#[test]
+fn live_dashboard_and_infer_agree_on_unavailable_budget_and_unsupported_tabs() {
+    let router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|| async {
+                Json(json!([
+                    { "name": "liveness", "state": "UP", "detail": "accepting connections" },
+                    { "name": "verify", "state": "PARTIAL", "detail": "Ed25519 + BLAKE3" },
+                    { "name": "boot", "state": "UNAVAILABLE", "detail": "no measured boot" }
+                ]))
+            }),
+        );
+
+    let (addr, _server) = spawn_test_server(router);
+    let base = format!("http://{addr}");
+    let config = RuntimeConfig::new(base.clone())
+        .with_runtime_url(Some(base))
+        .with_trust_anchor(Some("arkhe:live-node".into()));
+    let source = RuntimeDataSource::from_config_without_polling(config);
+    source.poll_once();
+
+    let state = source.global_state();
+    assert_eq!(state.budget, BudgetStatus::Unavailable);
+    assert_eq!(state.components_up, 1);
+    assert_eq!(state.gates_ok, 0);
+    assert_eq!(state.gates_total, 3);
+
+    let estimate = source.estimate_cost("check status", "text_generation");
+    assert_eq!(estimate.verdict, CostVerdict::BudgetUnavailable);
+
+    let mut app = App::new();
+    let mut infer = InferState {
+        prompt: "check status".into(),
+        ..InferState::default()
+    };
+    infer.request_preview(estimate);
+
+    // Dashboard shows neutral unavailable budget, live components vs verified gates, and no green OK for budget
+    let (dash_pt, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    assert!(dash_pt.contains("○ indisponível"));
+    assert!(dash_pt.contains("1/3 ativos"));
+    assert!(dash_pt.contains("0/3 verificados"));
+    assert!(!dash_pt.contains("✓ OK"));
+
+    let (dash_en, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    assert!(dash_en.contains("○ unavailable"));
+    assert!(dash_en.contains("1/3 live"));
+    assert!(dash_en.contains("0/3 verified"));
+    assert!(!dash_en.contains("✓ OK"));
+
+    // Infer preview renders neutral budget unavailable without red cross
+    app.set_screen(Screen::Infer);
+    let (infer_pt, infer_buf_pt) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    assert!(infer_pt.contains("orçamento indisponível"));
+    assert!(infer_pt.contains('○'));
+    let has_failed_in_preview =
+        (0..infer_buf_pt.area.width).any(|x| infer_buf_pt[(x, 7)].fg == Palette::FAILED);
+    assert!(
+        !has_failed_in_preview,
+        "live Infer preview with unavailable budget must not use Palette::FAILED"
+    );
+
+    let (infer_en, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    assert!(infer_en.contains("budget unavailable"));
+    assert!(infer_en.contains('○'));
+
+    // WormGraph and Invariants tabs render localized capability-unavailable notices in both locales
+    app.set_screen(Screen::WormGraph);
+    let (wg_pt, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    assert!(wg_pt.contains("ainda não expõe telemetria do WormGraph"));
+    let (wg_en, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    assert!(wg_en.contains("does not expose WormGraph telemetry yet"));
+
+    app.set_screen(Screen::Invariants);
+    let (inv_pt, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    assert!(inv_pt.contains("ainda não publica invariantes ao vivo"));
+    let (inv_en, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    assert!(inv_en.contains("does not publish live invariants yet"));
 }

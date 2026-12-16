@@ -155,13 +155,65 @@ pub struct Invariant {
     pub status: ArkheStatus,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub enum BudgetStatus {
+    Available {
+        used: f64,
+        total: f64,
+    },
+    Exceeded {
+        used: f64,
+        total: f64,
+    },
+    #[default]
+    Unavailable,
+}
+
+impl BudgetStatus {
+    pub fn from_amounts(used: f64, total: f64) -> Self {
+        if used > total {
+            Self::Exceeded { used, total }
+        } else {
+            Self::Available { used, total }
+        }
+    }
+
+    pub fn is_exceeded(self) -> bool {
+        matches!(self, Self::Exceeded { .. })
+    }
+
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Available { .. } => "\u{2713}",
+            Self::Exceeded { .. } => "\u{2717}",
+            Self::Unavailable => "\u{25CB}",
+        }
+    }
+
+    pub fn evaluate_cost(self, estimated_cost: f64) -> (f64, CostVerdict) {
+        match self {
+            Self::Available { used, total } => {
+                let available = (total - used).max(0.0);
+                let verdict = if estimated_cost > available {
+                    CostVerdict::ExceedsBudget
+                } else {
+                    CostVerdict::WithinBudget
+                };
+                (available, verdict)
+            }
+            Self::Exceeded { used, total } => ((total - used).max(0.0), CostVerdict::ExceedsBudget),
+            Self::Unavailable => (0.0, CostVerdict::BudgetUnavailable),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GlobalState {
     pub status: ArkheStatus,
     pub trust_anchor: Option<String>,
-    pub budget_used: f64,
-    pub budget_total: f64,
+    pub budget: BudgetStatus,
     pub last_check_ns: Option<u64>,
+    pub components_up: usize,
     pub gates_ok: usize,
     pub gates_total: usize,
     pub invariants_ok: usize,
@@ -171,7 +223,30 @@ pub struct GlobalState {
 
 impl GlobalState {
     pub fn budget_exceeded(&self) -> bool {
-        self.budget_used > self.budget_total
+        self.budget.is_exceeded()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CostVerdict {
+    WithinBudget,
+    ExceedsBudget,
+    BudgetUnavailable,
+    Blocked,
+}
+
+impl CostVerdict {
+    pub fn allows_execution(self) -> bool {
+        matches!(self, Self::WithinBudget | Self::BudgetUnavailable)
+    }
+
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::WithinBudget => "\u{2713}",
+            Self::ExceedsBudget => "\u{2717}",
+            Self::BudgetUnavailable => "\u{25CB}",
+            Self::Blocked => "\u{2717}",
+        }
     }
 }
 
@@ -179,8 +254,33 @@ impl GlobalState {
 pub struct CostEstimate {
     pub estimated_cost: f64,
     pub budget_available: f64,
-    pub exceeds: bool,
+    pub verdict: CostVerdict,
     pub unit: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TelemetryCapabilities {
+    pub budget: bool,
+    pub wormgraph: bool,
+    pub invariants: bool,
+}
+
+impl TelemetryCapabilities {
+    pub const fn full() -> Self {
+        Self {
+            budget: true,
+            wormgraph: true,
+            invariants: true,
+        }
+    }
+
+    pub const fn none() -> Self {
+        Self {
+            budget: false,
+            wormgraph: false,
+            invariants: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -259,6 +359,9 @@ pub trait DataSource: Send + Sync {
     fn is_demo(&self) -> bool {
         self.connection_info().mode == DataSourceMode::Demo
     }
+    fn capabilities(&self) -> TelemetryCapabilities {
+        TelemetryCapabilities::none()
+    }
     fn global_state(&self) -> GlobalState;
     fn gates(&self) -> Vec<Gate>;
     fn worm_events(&self, limit: usize) -> Vec<WormEvent>;
@@ -274,6 +377,7 @@ pub struct MockDataSource {
     pub gates: Vec<Gate>,
     pub events: Vec<WormEvent>,
     pub invariants: Vec<Invariant>,
+    pub capabilities: TelemetryCapabilities,
 }
 
 #[cfg(any(test, feature = "test-utils"))]
@@ -285,6 +389,7 @@ impl MockDataSource {
             gates: demo.gates,
             events: demo.events,
             invariants: demo.invariants,
+            capabilities: TelemetryCapabilities::full(),
         }
     }
 }
@@ -293,6 +398,10 @@ impl MockDataSource {
 impl DataSource for MockDataSource {
     fn connection_info(&self) -> ConnectionInfo {
         ConnectionInfo::demo()
+    }
+
+    fn capabilities(&self) -> TelemetryCapabilities {
+        self.capabilities
     }
 
     fn global_state(&self) -> GlobalState {
@@ -314,11 +423,11 @@ impl DataSource for MockDataSource {
     fn estimate_cost(&self, prompt: &str, _capability: &str) -> CostEstimate {
         let tokens = (prompt.chars().count() / 4).max(1);
         let estimated = (tokens as f64 / 1000.0) * 0.001;
-        let available = self.state.budget_total - self.state.budget_used;
+        let (budget_available, verdict) = self.state.budget.evaluate_cost(estimated);
         CostEstimate {
             estimated_cost: estimated,
-            budget_available: available,
-            exceeds: estimated > available,
+            budget_available,
+            verdict,
             unit: "USD",
         }
     }

@@ -1,5 +1,6 @@
 use ratatui::layout::Rect;
-use ratatui::widgets::{Block, Borders, Paragraph, Row, Table};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
 
 use crate::components::HashChip;
@@ -17,11 +18,36 @@ pub fn render_with_locale(
     selected: usize,
     locale: arkhe_l10n::Locale,
 ) {
+    render_with_capability(frame, area, events, selected, true, locale);
+}
+
+pub fn render_with_capability(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    events: &[WormEvent],
+    selected: usize,
+    supported: bool,
+    locale: arkhe_l10n::Locale,
+) {
     let block = Block::default()
         .title(arkhe_l10n::t_for(locale, "tui.wormgraph.title"))
         .borders(Borders::ALL)
         .border_style(Palette::border_hi())
         .style(Palette::base());
+
+    if !supported {
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        let notice = Line::from(vec![
+            Span::styled("\u{25CB} ", Palette::muted()),
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.wormgraph.unsupported"),
+                Palette::muted(),
+            ),
+        ]);
+        frame.render_widget(Paragraph::new(notice).wrap(Wrap { trim: false }), inner);
+        return;
+    }
 
     if events.is_empty() {
         let inner = block.inner(area);

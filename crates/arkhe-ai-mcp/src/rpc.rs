@@ -81,7 +81,8 @@ impl RuntimeHttpClient {
             if !key.trim().is_empty() {
                 let actor = std::env::var("ARKHE_RUNTIME_ACTOR")
                     .unwrap_or_else(|_| "arkhe-ai-mcp".to_string());
-                if let Ok(client) = Self::from_delegated_hmac(base_url.clone(), key.into_bytes(), actor)
+                if let Ok(client) =
+                    Self::from_delegated_hmac(base_url.clone(), key.into_bytes(), actor)
                 {
                     return Some(client);
                 }
@@ -173,13 +174,7 @@ impl RuntimeHttpClient {
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
 
-        let mut work = ProposedWork::from_prompt(
-            requested_by,
-            prompt,
-            capability,
-            None,
-            now_secs,
-        );
+        let mut work = ProposedWork::from_prompt(requested_by, prompt, capability, None, now_secs);
         if capability.trim().eq_ignore_ascii_case("text_generation") {
             work.intent.intent_type = WorkIntentType::DraftDocument;
         }
@@ -196,13 +191,12 @@ impl RuntimeHttpClient {
             })),
         });
 
-        let response = self
-            .sdk
-            .submit_work(&work)
+        let work_value = serde_json::to_value(&work)
+            .map_err(|e| format!("falha ao serializar ProposedWork para POST /v1/work: {e}"))?;
+        self.sdk
+            .submit_work_value_for_actor(&work.intent.requested_by, &work_value)
             .await
-            .map_err(|e| format!("POST /v1/work falhou: {e}"))?;
-        serde_json::to_value(response)
-            .map_err(|e| format!("falha ao serializar resposta de POST /v1/work: {e}"))
+            .map_err(|e| format!("POST /v1/work falhou: {e}"))
     }
 
     /// Consulta `GET /v1/evidence/{digest}` no `arkhe-runtime` via SDK canônico.
@@ -301,7 +295,7 @@ fn tools_list_payload(locale: Locale) -> Value {
     })
 }
 
-fn parse_error_response(locale: Locale) -> String {
+fn parse_error_value(locale: Locale) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": null,
@@ -311,10 +305,9 @@ fn parse_error_response(locale: Locale) -> String {
             "data": {"error_code": "MCP_PARSE_ERROR"}
         }
     })
-    .to_string()
 }
 
-fn unknown_tool_response(id: Value, locale: Locale) -> String {
+fn unknown_tool_value(id: Value, locale: Locale) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": id,
@@ -324,10 +317,9 @@ fn unknown_tool_response(id: Value, locale: Locale) -> String {
             "data": {"error_code": "MCP_UNKNOWN_TOOL"}
         }
     })
-    .to_string()
 }
 
-fn method_not_found_response(id: Value, locale: Locale) -> String {
+fn method_not_found_value(id: Value, locale: Locale) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": id,
@@ -337,10 +329,9 @@ fn method_not_found_response(id: Value, locale: Locale) -> String {
             "data": {"error_code": "MCP_METHOD_NOT_FOUND"}
         }
     })
-    .to_string()
 }
 
-fn tool_call_response(id: Value, payload: &Value, is_error: bool) -> String {
+fn tool_call_value(id: Value, payload: &Value, is_error: bool) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": id,
@@ -352,18 +343,15 @@ fn tool_call_response(id: Value, payload: &Value, is_error: bool) -> String {
             "isError": is_error
         }
     })
-    .to_string()
 }
 
-pub fn handle_rpc(body: &str) -> String {
-    handle_rpc_for_locale(body, Locale::active())
+/// Processa uma requisição JSON-RPC MCP já desserializada no locale ativo.
+pub fn handle_rpc_value(request: &Value) -> Value {
+    handle_rpc_value_for_locale(request, Locale::active())
 }
 
-pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
-    let request: Value = match serde_json::from_str(body) {
-        Ok(value) => value,
-        Err(_) => return parse_error_response(locale),
-    };
+/// Processa uma requisição JSON-RPC MCP já desserializada para um locale específico.
+pub fn handle_rpc_value_for_locale(request: &Value, locale: Locale) -> Value {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
     let result = match method {
@@ -379,40 +367,48 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
                 .and_then(Value::as_str)
                 .unwrap_or("");
             if name != "arkhe_status" {
-                return unknown_tool_response(id, locale);
+                return unknown_tool_value(id, locale);
             }
             let components = component_status();
             let payload = json!({
                 "service": "arkhe-ai-mcp",
                 "components": components,
             });
-            return tool_call_response(id, &payload, false);
+            return tool_call_value(id, &payload, false);
         }
         "notifications/initialized" | "ping" => json!({}),
-        _ => return method_not_found_response(id, locale),
+        _ => return method_not_found_value(id, locale),
     };
-    json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string()
+    json!({"jsonrpc": "2.0", "id": id, "result": result})
 }
 
-/// Processa requisições JSON-RPC MCP de forma assíncrona no locale ativo, suportando
-/// consultas e submissões ao `arkhe-runtime` (`/health`, `/v1/work` e `/v1/evidence/{digest}`).
-pub async fn handle_rpc_async(body: &str, runtime: Option<&RuntimeHttpClient>) -> String {
-    handle_rpc_async_for_locale(body, Locale::active(), runtime).await
+pub fn handle_rpc(body: &str) -> String {
+    handle_rpc_for_locale(body, Locale::active())
 }
 
-/// Processa requisições JSON-RPC MCP de forma assíncrona para um locale específico.
-pub async fn handle_rpc_async_for_locale(
-    body: &str,
-    locale: Locale,
-    runtime: Option<&RuntimeHttpClient>,
-) -> String {
+pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
     let request: Value = match serde_json::from_str(body) {
         Ok(value) => value,
-        Err(_) => return handle_rpc_for_locale(body, locale),
+        Err(_) => return parse_error_value(locale).to_string(),
     };
+    handle_rpc_value_for_locale(&request, locale).to_string()
+}
+
+/// Processa requisições JSON-RPC MCP já desserializadas de forma assíncrona no locale ativo,
+/// suportando consultas e submissões ao `arkhe-runtime` (`/health`, `/v1/work` e `/v1/evidence/{digest}`).
+pub async fn handle_rpc_async_value(request: &Value, runtime: Option<&RuntimeHttpClient>) -> Value {
+    handle_rpc_async_value_for_locale(request, Locale::active(), runtime).await
+}
+
+/// Processa requisições JSON-RPC MCP já desserializadas de forma assíncrona para um locale específico.
+pub async fn handle_rpc_async_value_for_locale(
+    request: &Value,
+    locale: Locale,
+    runtime: Option<&RuntimeHttpClient>,
+) -> Value {
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
     if method != "tools/call" {
-        return handle_rpc_for_locale(body, locale);
+        return handle_rpc_value_for_locale(request, locale);
     }
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let name = request
@@ -431,7 +427,7 @@ pub async fn handle_rpc_async_for_locale(
                 "components": components,
                 "runtime": runtime_health,
             });
-            tool_call_response(id, &payload, false)
+            tool_call_value(id, &payload, false)
         }
         "arkhe_runtime_health" => {
             let (payload, is_error) = match runtime {
@@ -452,7 +448,7 @@ pub async fn handle_rpc_async_for_locale(
                     true,
                 ),
             };
-            tool_call_response(id, &payload, is_error)
+            tool_call_value(id, &payload, is_error)
         }
         "arkhe_evidence_get" | "arkhe_get_evidence" => {
             let digest = request
@@ -474,15 +470,13 @@ pub async fn handle_rpc_async_for_locale(
                     true,
                 ),
             };
-            tool_call_response(id, &payload, is_error)
+            tool_call_value(id, &payload, is_error)
         }
         "arkhe_submit_work" => {
-            let args = request
-                .pointer("/params/arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
+            let empty_args = Value::Object(serde_json::Map::new());
+            let args = request.pointer("/params/arguments").unwrap_or(&empty_args);
             let (payload, is_error) = match runtime {
-                Some(client) => match client.submit_work_from_args(&args).await {
+                Some(client) => match client.submit_work_from_args(args).await {
                     Ok(res) => (res, false),
                     Err(err) => (json!({"configured": true, "error": err}), true),
                 },
@@ -494,10 +488,31 @@ pub async fn handle_rpc_async_for_locale(
                     true,
                 ),
             };
-            tool_call_response(id, &payload, is_error)
+            tool_call_value(id, &payload, is_error)
         }
-        _ => handle_rpc_for_locale(body, locale),
+        _ => handle_rpc_value_for_locale(request, locale),
     }
+}
+
+/// Processa requisições JSON-RPC MCP de forma assíncrona no locale ativo, suportando
+/// consultas e submissões ao `arkhe-runtime` (`/health`, `/v1/work` e `/v1/evidence/{digest}`).
+pub async fn handle_rpc_async(body: &str, runtime: Option<&RuntimeHttpClient>) -> String {
+    handle_rpc_async_for_locale(body, Locale::active(), runtime).await
+}
+
+/// Processa requisições JSON-RPC MCP de forma assíncrona para um locale específico.
+pub async fn handle_rpc_async_for_locale(
+    body: &str,
+    locale: Locale,
+    runtime: Option<&RuntimeHttpClient>,
+) -> String {
+    let request: Value = match serde_json::from_str(body) {
+        Ok(value) => value,
+        Err(_) => return parse_error_value(locale).to_string(),
+    };
+    handle_rpc_async_value_for_locale(&request, locale, runtime)
+        .await
+        .to_string()
 }
 
 #[cfg(test)]
@@ -668,5 +683,92 @@ mod tests {
         assert!(ev_raw.contains("\"isError\":false"));
 
         server.abort();
+    }
+
+    #[test]
+    fn value_sync_dispatch_matches_string_wrapper_for_all_methods_and_locales() {
+        let requests = vec![
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "ping"}),
+            json!({"jsonrpc": "2.0", "id": "n1", "method": "notifications/initialized"}),
+            json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "arkhe_status"}}),
+            json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "nonexistent_tool"}}),
+            json!({"jsonrpc": "2.0", "id": 6, "method": "tools/execute"}),
+            Value::Null,
+            json!([]),
+        ];
+
+        for locale in [Locale::PtBr, Locale::EnUs] {
+            for req in &requests {
+                let via_value = handle_rpc_value_for_locale(req, locale);
+                let via_str: Value =
+                    serde_json::from_str(&handle_rpc_for_locale(&req.to_string(), locale)).unwrap();
+                assert_eq!(via_value, via_str, "divergência para {req} em {locale:?}");
+            }
+        }
+
+        // Verifica também que handle_rpc_value corresponde ao wrapper handle_rpc.
+        let ping_req = json!({"jsonrpc": "2.0", "id": 99, "method": "ping"});
+        let ping_val = handle_rpc_value(&ping_req);
+        let ping_str: Value = serde_json::from_str(&handle_rpc(&ping_req.to_string())).unwrap();
+        assert_eq!(ping_val, ping_str);
+    }
+
+    #[tokio::test]
+    async fn value_async_dispatch_matches_string_wrapper_for_all_methods_tools_and_locales() {
+        let valid_digest = "c".repeat(64);
+        let requests = vec![
+            json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "ping"}),
+            json!({"jsonrpc": "2.0", "id": 4, "method": "notifications/initialized"}),
+            json!({"jsonrpc": "2.0", "id": 5, "method": "tools/execute"}),
+            json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "arkhe_status"}}),
+            json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "arkhe_runtime_health"}}),
+            json!({"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "arkhe_evidence_get", "arguments": {"digest": valid_digest}}}),
+            json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "arkhe_get_evidence", "arguments": {"digest": valid_digest}}}),
+            json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test work"}}}),
+            json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "unknown_tool_xyz"}}),
+            Value::Null,
+            json!([]),
+        ];
+
+        for locale in [Locale::PtBr, Locale::EnUs] {
+            for req in &requests {
+                let via_value = handle_rpc_async_value_for_locale(req, locale, None).await;
+                let via_str: Value = serde_json::from_str(
+                    &handle_rpc_async_for_locale(&req.to_string(), locale, None).await,
+                )
+                .unwrap();
+                assert_eq!(via_value, via_str, "divergência para {req} em {locale:?}");
+            }
+        }
+
+        // Verifica diferença esperada entre sync e async para arkhe_status (campo runtime).
+        let status_req = json!({"jsonrpc": "2.0", "id": 12, "method": "tools/call", "params": {"name": "arkhe_status"}});
+        let sync_val = handle_rpc_value(&status_req);
+        let async_val = handle_rpc_async_value(&status_req, None).await;
+        let sync_inner: Value =
+            serde_json::from_str(sync_val["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        let async_inner: Value =
+            serde_json::from_str(async_val["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert!(sync_inner.get("runtime").is_none());
+        assert!(async_inner.get("runtime").is_some());
+
+        // Verifica erro de parse no wrapper de string (sync e async).
+        for locale in [Locale::PtBr, Locale::EnUs] {
+            let sync_err: Value =
+                serde_json::from_str(&handle_rpc_for_locale("{invalid json", locale)).unwrap();
+            let async_err: Value = serde_json::from_str(
+                &handle_rpc_async_for_locale("{invalid json", locale, None).await,
+            )
+            .unwrap();
+            assert_eq!(sync_err, async_err);
+            assert_eq!(sync_err["error"]["code"], -32700);
+            assert_eq!(sync_err["error"]["data"]["error_code"], "MCP_PARSE_ERROR");
+        }
     }
 }

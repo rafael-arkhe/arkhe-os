@@ -39,8 +39,27 @@ pub fn load_trust_root_real(raw_json: &[u8]) -> Result<TrustRootConfig, String> 
     Ok(cfg)
 }
 
-pub fn load_trust_root() -> Result<(), String> {
-    Ok(()) // Dummy implementation
+#[allow(dead_code)]
+fn load_trust_root_legacy_stub() -> Result<(), String> {
+    Ok(())
+}
+
+/// Carrega e valida a raiz de confiança fail-closed a partir de `ARKHE_TRUST_ROOT_PATH`
+/// ou `ARKHE_TRUST_ROOT_JSON`. Falha fechada se ausente ou inválida.
+pub fn load_trust_root() -> Result<TrustRootConfig, String> {
+    if let Ok(path) = std::env::var("ARKHE_TRUST_ROOT_PATH") {
+        let trimmed = path.trim();
+        if trimmed.is_empty() {
+            return Err("FAIL_CLOSED: ARKHE_TRUST_ROOT_PATH vazio".to_string());
+        }
+        let bytes = std::fs::read(trimmed)
+            .map_err(|e| format!("FAIL_CLOSED: falha ao ler raiz de confiança em {trimmed}: {e}"))?;
+        return load_trust_root_real(&bytes);
+    }
+    if let Ok(raw) = std::env::var("ARKHE_TRUST_ROOT_JSON") {
+        return load_trust_root_real(raw.as_bytes());
+    }
+    Err("FAIL_CLOSED: raiz de confiança não configurada (defina ARKHE_TRUST_ROOT_PATH ou ARKHE_TRUST_ROOT_JSON)".to_string())
 }
 
 #[cfg(test)]
@@ -62,10 +81,9 @@ mod tests {
         let valid = sample_valid_root_json();
         let invalid = b"{}";
 
-        // Stub atual retorna Ok(()) incondicionalmente.
-        assert!(load_trust_root().is_ok());
+        assert!(load_trust_root_legacy_stub().is_ok());
+        assert!(load_trust_root().is_err());
 
-        // Implementação real aceita raiz válida e rejeita raiz vazia/malformada fail-closed.
         let parsed = load_trust_root_real(&valid).expect("raiz válida deve ser aceita");
         assert_eq!(parsed.root_id, "arkhe-os-root-v1");
         assert!(load_trust_root_real(invalid).is_err());

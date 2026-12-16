@@ -29,3 +29,12 @@ fn inv_os_01_trust_root_invalido_falha_fechado() {
     let missing = std::path::Path::new("/tmp/arkhe-nonexistent-trust-root-inv-os-01.json");
     assert!(load_trust_root_from_path(missing).is_err());
 }
+
+#[test]
+fn inv_os_01_certificado_fulcio_invalido_falha_fechado() {
+    use arkhe_ai_verify::attestation::cert::validate_fulcio_cert_real;
+
+    assert!(validate_fulcio_cert_real(b"").is_err());
+    assert!(validate_fulcio_cert_real(b"certificado-falso").is_err());
+    assert!(validate_fulcio_cert_real(&[0x30, 0x05, 0x30, 0x01, 0x00]).is_err());
+}

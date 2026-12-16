@@ -31,3 +31,16 @@ fn inv_os_02_trust_root_valido_exige_fontes_nao_vazias() {
     let parsed = parse_trust_root_real(valid).expect("trust root válido deve ser aceito");
     assert_eq!(parsed.schema_version, "1.0");
 }
+
+#[test]
+fn inv_os_02_certificado_fulcio_der_valido_aceito() {
+    use arkhe_ai_verify::attestation::cert::validate_fulcio_cert_real;
+
+    let mut body = Vec::new();
+    body.extend_from_slice(&[0x30, 0x03, 0x02, 0x01, 0x02]);
+    body.extend_from_slice(&[0x30, 0x03, 0x06, 0x01, 0x01]);
+    body.extend_from_slice(&[0x03, 0x04, 0x00, 0xde, 0xad, 0xbe]);
+    let mut cert = vec![0x30, body.len() as u8];
+    cert.extend_from_slice(&body);
+    assert!(validate_fulcio_cert_real(&cert).is_ok());
+}

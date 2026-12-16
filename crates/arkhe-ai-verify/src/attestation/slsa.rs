@@ -46,7 +46,7 @@ pub fn parse_slsa_real(raw: &[u8]) -> Result<SlsaProvenance, String> {
     })
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn parse_slsa_legacy_stub() {}
 
 pub fn parse_slsa(raw: &[u8]) -> Result<SlsaProvenance, String> {

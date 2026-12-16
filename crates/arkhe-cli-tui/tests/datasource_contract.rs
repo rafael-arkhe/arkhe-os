@@ -6,9 +6,13 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
 
-use arkhe_cli_tui::data::{ArkheStatus, DataSource, DataSourceMode, MockDataSource};
+use arkhe_cli_tui::data::{
+    ArkheStatus, BudgetStatus, CostVerdict, DataSource, DataSourceMode, MockDataSource,
+    TelemetryCapabilities,
+};
 use arkhe_cli_tui::demo::{DemoDataSource, DEMO_SIMULATOR_VERSION};
 use arkhe_cli_tui::runtime::{RuntimeConfig, RuntimeDataSource};
+use arkhe_cli_tui::screens::{InferPhase, InferState};
 
 struct ContractExpectations {
     is_demo: bool,
@@ -20,16 +24,96 @@ struct ContractExpectations {
     expected_record_hash: Option<[u8; 32]>,
 }
 
-fn spawn_contract_server(expected_hash_hex: String) -> (SocketAddr, std::thread::JoinHandle<()>) {
+fn spawn_contract_server(
+    expected_hash_hex: String,
+    budget_used: f64,
+    budget_total: f64,
+) -> (SocketAddr, std::thread::JoinHandle<()>) {
+    let wg_hash_hex = expected_hash_hex.clone();
     let router = Router::new()
         .route("/health", get(|| async { "OK" }))
         .route(
             "/status",
+            get(move || {
+                let hash = wg_hash_hex.clone();
+                async move {
+                    Json(json!([
+                        { "name": "liveness", "state": "UP", "detail": "accepting connections" },
+                        { "name": "verify", "state": "PARTIAL", "detail": "Ed25519 + BLAKE3 inclusion" },
+                        { "name": "boot", "state": "UNAVAILABLE", "detail": "no measured UEFI boot chain" },
+                        { "name": "wormgraph", "state": "VERIFIED", "detail": "BLAKE3 provenance chain verified", "record_hash": hash }
+                    ]))
+                }
+            }),
+        )
+        .route(
+            "/v1/budget",
+            get(move || async move {
+                Json(json!({
+                    "configured": true,
+                    "used": budget_used,
+                    "total": budget_total,
+                    "unit": "USD"
+                }))
+            }),
+        )
+        .route(
+            "/v1/wormgraph/events",
+            get(|| async {
+                Json(json!({
+                    "total": 3,
+                    "events": [
+                        {
+                            "sequence": 103,
+                            "kind": "VERIFY_OK",
+                            "summary": "gate verified",
+                            "cid": "bafk0000000000000000000000000000000000000000000000000000000000000103",
+                            "timestamp_ns": 1700000003000000000u64,
+                            "payload_hex": "deadbeef"
+                        },
+                        {
+                            "sequence": 102,
+                            "kind": "SIGN",
+                            "summary": "checkpoint signed",
+                            "cid": "bafk0000000000000000000000000000000000000000000000000000000000000102",
+                            "timestamp_ns": 1700000002000000000u64
+                        },
+                        {
+                            "sequence": 101,
+                            "kind": "BOOT",
+                            "summary": "node initialized",
+                            "cid": "bafk0000000000000000000000000000000000000000000000000000000000000101",
+                            "timestamp_ns": 1700000001000000000u64
+                        }
+                    ]
+                }))
+            }),
+        )
+        .route(
+            "/v1/invariants",
             get(|| async {
                 Json(json!([
-                    { "name": "liveness", "state": "UP", "detail": "accepting connections" },
-                    { "name": "verify", "state": "PARTIAL", "detail": "Ed25519 + BLAKE3 inclusion" },
-                    { "name": "boot", "state": "UNAVAILABLE", "detail": "no measured UEFI boot chain" }
+                    {
+                        "id": "INV-OS-01",
+                        "statement": "Liveness is not verification",
+                        "falsifier": "liveness reports VERIFIED",
+                        "category": "AUDIT",
+                        "status": "VERIFIED"
+                    },
+                    {
+                        "id": "INV-OS-02",
+                        "statement": "WormGraph maintains non-zero BLAKE3 hashes",
+                        "falsifier": "event published with zero hash",
+                        "category": "AUDIT",
+                        "status": "VERIFIED"
+                    },
+                    {
+                        "id": "INV-OS-03",
+                        "statement": "Budget policy enforced",
+                        "falsifier": "execution allowed over budget",
+                        "category": "SAFETY",
+                        "status": "PARTIAL"
+                    }
                 ]))
             }),
         )
@@ -217,7 +301,7 @@ fn contract_mock_datasource_demo() {
 #[test]
 fn contract_runtime_datasource_live() {
     let expected_hash = *blake3::hash(b"runtime-contract-receipt").as_bytes();
-    let (addr, _server) = spawn_contract_server(hex::encode(expected_hash));
+    let (addr, _server) = spawn_contract_server(hex::encode(expected_hash), 4.5, 25.0);
     let base = format!("http://{addr}");
     let config = RuntimeConfig::new(base.clone())
         .with_runtime_url(Some(base))
@@ -230,13 +314,111 @@ fn contract_runtime_datasource_live() {
         &ContractExpectations {
             is_demo: false,
             mode: DataSourceMode::Live,
-            min_gates: 3,
-            expect_events: false,
-            expect_invariants: false,
+            min_gates: 4,
+            expect_events: true,
+            expect_invariants: true,
             expect_execute_ok: true,
             expected_record_hash: Some(expected_hash),
         },
     );
+
+    let state = source.global_state();
+    assert_eq!(
+        state.gates_ok, 1,
+        "verified wormgraph component must count toward gates_ok"
+    );
+    assert_eq!(
+        state.budget,
+        BudgetStatus::Available {
+            used: 4.5,
+            total: 25.0
+        }
+    );
+    assert_eq!(state.invariants_ok, 2);
+    assert_eq!(state.invariants_total, 3);
+    assert_eq!(state.events_total, 3);
+    assert_eq!(source.capabilities(), TelemetryCapabilities::full());
+
+    // Within budget -> InferState::confirm allows execution
+    let mut ok_infer = InferState {
+        prompt: "within budget prompt".into(),
+        ..InferState::default()
+    };
+    let ok_est = source.estimate_cost(&ok_infer.prompt, &ok_infer.capability);
+    assert_eq!(ok_est.verdict, CostVerdict::WithinBudget);
+    ok_infer.request_preview(ok_est);
+    assert!(ok_infer.confirm());
+    assert_eq!(ok_infer.phase, InferPhase::Executing);
+
+    // Exhausted budget -> InferState::confirm blocks execution
+    let (exhausted_addr, _exhausted_server) =
+        spawn_contract_server(hex::encode(expected_hash), 25.0, 25.0);
+    let exhausted_base = format!("http://{exhausted_addr}");
+    let exhausted_cfg =
+        RuntimeConfig::new(exhausted_base.clone()).with_runtime_url(Some(exhausted_base));
+    let exhausted_source = RuntimeDataSource::from_config_without_polling(exhausted_cfg);
+    exhausted_source.poll_once();
+
+    let mut blocked_infer = InferState {
+        prompt: "over budget prompt".into(),
+        ..InferState::default()
+    };
+    let blocked_est =
+        exhausted_source.estimate_cost(&blocked_infer.prompt, &blocked_infer.capability);
+    assert_eq!(blocked_est.verdict, CostVerdict::ExceedsBudget);
+    blocked_infer.request_preview(blocked_est);
+    assert!(
+        !blocked_infer.confirm(),
+        "InferState::confirm must block execution when live budget is exceeded"
+    );
+    assert_eq!(blocked_infer.phase, InferPhase::Previewing);
+}
+
+#[test]
+fn contract_runtime_datasource_404_degrades_gracefully_to_unavailable() {
+    let router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|| async {
+                Json(json!([
+                    { "name": "liveness", "state": "UP", "detail": "legacy node alive" },
+                    { "name": "boot", "state": "UNAVAILABLE", "detail": "no UEFI quote" }
+                ]))
+            }),
+        );
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _handle = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build legacy server runtime");
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind ephemeral port");
+            let addr = listener.local_addr().expect("local addr");
+            tx.send(addr).expect("send addr");
+            let _ = axum::serve(listener, router).await;
+        });
+    });
+    let addr = rx.recv().expect("receive addr");
+
+    let config = RuntimeConfig::new(format!("http://{addr}"))
+        .with_runtime_url(Some(format!("http://{addr}")));
+    let source = RuntimeDataSource::from_config_without_polling(config);
+    source.poll_once();
+
+    assert_eq!(source.connection_info().mode, DataSourceMode::Live);
+    let state = source.global_state();
+    assert_eq!(state.budget, BudgetStatus::Unavailable);
+    assert_eq!(source.capabilities(), TelemetryCapabilities::none());
+    assert!(source.worm_events(50).is_empty());
+    assert!(source.invariants().is_empty());
+
+    let est = source.estimate_cost("legacy prompt", "text_generation");
+    assert_eq!(est.verdict, CostVerdict::BudgetUnavailable);
 }
 
 #[test]

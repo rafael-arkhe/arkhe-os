@@ -7,14 +7,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::data::{
     ArkheStatus, BudgetStatus, ConnectionInfo, CostEstimate, CostVerdict, DataSource,
-    DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, TelemetryCapabilities,
-    WormEvent,
+    DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, InvariantCategory,
+    TelemetryCapabilities, WormEvent, WormEventKind,
 };
 
 pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8080";
 pub const DEFAULT_POLL_TIMEOUT: Duration = Duration::from_millis(800);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub const DEFAULT_EXECUTE_TIMEOUT: Duration = Duration::from_secs(15);
+pub const DEFAULT_WORMGRAPH_POLL_LIMIT: usize = 50;
 
 #[derive(Debug, Clone)]
 pub struct RuntimeConfig {
@@ -61,13 +62,59 @@ pub struct ComponentStatusDto {
     pub name: String,
     pub state: String,
     pub detail: String,
+    #[serde(default)]
+    pub record_hash: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BudgetDto {
+    pub configured: bool,
+    pub used: f64,
+    pub total: f64,
+    #[serde(default)]
+    pub unit: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WormEventDto {
+    pub sequence: u64,
+    pub kind: String,
+    pub summary: String,
+    pub cid: String,
+    pub timestamp_ns: u64,
+    #[serde(default)]
+    pub payload_hex: Option<String>,
+    #[serde(default)]
+    pub record_hash: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum WormEventsWire {
+    Envelope {
+        total: u64,
+        events: Vec<WormEventDto>,
+    },
+    List(Vec<WormEventDto>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InvariantDto {
+    pub id: String,
+    pub statement: String,
+    pub falsifier: String,
+    pub category: String,
+    pub status: String,
 }
 
 #[derive(Debug, Clone)]
 struct RuntimeSnapshot {
     connection: ConnectionInfo,
+    capabilities: TelemetryCapabilities,
     state: GlobalState,
     gates: Vec<Gate>,
+    worm_events: Vec<WormEvent>,
+    invariants: Vec<Invariant>,
 }
 
 impl RuntimeSnapshot {
@@ -90,8 +137,11 @@ impl RuntimeSnapshot {
                 config.runtime_url.clone(),
                 reason,
             ),
+            capabilities: TelemetryCapabilities::none(),
             state,
             gates: Vec::new(),
+            worm_events: Vec::new(),
+            invariants: Vec::new(),
         }
     }
 }
@@ -118,12 +168,25 @@ pub fn map_components(
     let gates: Vec<Gate> = components
         .iter()
         .enumerate()
-        .map(|(idx, component)| Gate {
-            id: u8::try_from(idx).unwrap_or(u8::MAX),
-            name: component.name.clone(),
-            status: map_component_state(&component.state),
-            detail: component.detail.clone(),
-            record_hash: None,
+        .map(|(idx, component)| {
+            let parsed_hash = component
+                .record_hash
+                .as_deref()
+                .and_then(parse_nonzero_hash32);
+            let status = if parsed_hash.is_some()
+                && component.state.trim().eq_ignore_ascii_case("VERIFIED")
+            {
+                ArkheStatus::Verified
+            } else {
+                map_component_state(&component.state)
+            };
+            Gate {
+                id: u8::try_from(idx).unwrap_or(u8::MAX),
+                name: component.name.clone(),
+                status,
+                detail: component.detail.clone(),
+                record_hash: parsed_hash,
+            }
         })
         .collect();
 
@@ -155,6 +218,10 @@ pub fn map_components(
         ArkheStatus::Partial
     } else if gates.iter().any(|g| g.status == ArkheStatus::Pending) {
         ArkheStatus::Pending
+    } else if gates.iter().all(|g| g.status == ArkheStatus::Verified) {
+        ArkheStatus::Verified
+    } else if gates.iter().any(|g| g.status == ArkheStatus::Verified) {
+        ArkheStatus::Partial
     } else {
         ArkheStatus::Nonexistent
     };
@@ -452,12 +519,152 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
         }
     };
 
-    let (state, gates) = map_components(&components, config.trust_anchor.as_deref());
+    let (mut state, gates) = map_components(&components, config.trust_anchor.as_deref());
+
+    let budget_url = format!("{base}/v1/budget");
+    let wormgraph_url = format!("{base}/v1/wormgraph/events?limit={DEFAULT_WORMGRAPH_POLL_LIMIT}");
+    let invariants_url = format!("{base}/v1/invariants");
+
+    let (budget_opt, wormgraph_opt, invariants_opt) = tokio::join!(
+        fetch_optional_json::<BudgetDto>(client, &budget_url),
+        fetch_optional_json::<WormEventsWire>(client, &wormgraph_url),
+        fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url),
+    );
+
+    let mut capabilities = TelemetryCapabilities::none();
+
+    if let Some(budget) = budget_opt {
+        if budget.configured
+            && budget.used.is_finite()
+            && budget.total.is_finite()
+            && budget.used >= 0.0
+            && budget.total >= 0.0
+        {
+            state.budget = BudgetStatus::from_amounts(budget.used, budget.total);
+            capabilities.budget = true;
+        } else {
+            state.budget = BudgetStatus::Unavailable;
+        }
+    } else {
+        state.budget = BudgetStatus::Unavailable;
+    }
+
+    let worm_events = match wormgraph_opt {
+        Some(wire) => {
+            let (total, raw_events) = match wire {
+                WormEventsWire::Envelope { total, events } => (total, events),
+                WormEventsWire::List(events) => (events.len() as u64, events),
+            };
+            let mut mapped: Vec<WormEvent> = raw_events.into_iter().map(map_worm_event).collect();
+            mapped.sort_by_key(|b| std::cmp::Reverse(b.sequence));
+            state.events_total = total.max(mapped.len() as u64);
+            capabilities.wormgraph = true;
+            mapped
+        }
+        None => {
+            state.events_total = 0;
+            Vec::new()
+        }
+    };
+
+    let invariants = match invariants_opt {
+        Some(raw_invs) => {
+            let mapped: Vec<Invariant> = raw_invs.into_iter().map(map_invariant).collect();
+            state.invariants_total = mapped.len();
+            state.invariants_ok = mapped
+                .iter()
+                .filter(|inv| inv.status == ArkheStatus::Verified)
+                .count();
+            capabilities.invariants = true;
+            mapped
+        }
+        None => {
+            state.invariants_total = 0;
+            state.invariants_ok = 0;
+            Vec::new()
+        }
+    };
 
     RuntimeSnapshot {
         connection: ConnectionInfo::live(config.endpoint.clone(), config.runtime_url.clone()),
+        capabilities,
         state,
         gates,
+        worm_events,
+        invariants,
+    }
+}
+
+async fn fetch_optional_json<T: serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
+    url: &str,
+) -> Option<T> {
+    let resp = client.get(url).send().await.ok()?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND || !resp.status().is_success() {
+        return None;
+    }
+    resp.json::<T>().await.ok()
+}
+
+fn map_worm_event_kind(raw: &str) -> WormEventKind {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "BOOT" | "0" => WormEventKind::Boot,
+        "VERIFY_OK" | "VERIFYOK" | "1" => WormEventKind::VerifyOk,
+        "VERIFY_FAIL" | "VERIFYFAIL" | "2" => WormEventKind::VerifyFail,
+        "SIGN" | "3" => WormEventKind::Sign,
+        "REKOR" | "4" => WormEventKind::Rekor,
+        "IDE" | "IDENTITY_DISRUPTION" | "IDENTITYDISRUPTION" | "5" => {
+            WormEventKind::IdentityDisruption
+        }
+        "DEFENSE" | "DEFENSE_REFORMULATION" | "DEFENSEREFORMULATION" | "6" => {
+            WormEventKind::DefenseReformulation
+        }
+        "MONITOR" | "MONITOR_FAILURE_MODE" | "MONITORFAILUREMODE" | "7" => {
+            WormEventKind::MonitorFailureMode
+        }
+        _ => WormEventKind::Boot,
+    }
+}
+
+fn map_worm_event(dto: WormEventDto) -> WormEvent {
+    WormEvent {
+        sequence: dto.sequence,
+        kind: map_worm_event_kind(&dto.kind),
+        summary: dto.summary,
+        cid: dto.cid,
+        timestamp_ns: dto.timestamp_ns,
+        payload_hex: dto.payload_hex,
+    }
+}
+
+fn map_invariant_category(raw: &str) -> InvariantCategory {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "SAFETY" => InvariantCategory::Safety,
+        "AUDIT" | "AUDITABILITY" => InvariantCategory::Auditability,
+        "GOV" | "GOVERNANCE" => InvariantCategory::Governance,
+        "CRYPTO" | "CRYPTOGRAPHY" => InvariantCategory::Cryptography,
+        _ => InvariantCategory::Auditability,
+    }
+}
+
+fn map_invariant_status(raw: &str) -> ArkheStatus {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "VERIFIED" | "OK" | "PASS" => ArkheStatus::Verified,
+        "PARTIAL" | "DEGRADED" => ArkheStatus::Partial,
+        "FAILED" | "FAIL" | "ERROR" => ArkheStatus::Failed,
+        "PENDING" => ArkheStatus::Pending,
+        "BLOCKED" => ArkheStatus::Blocked,
+        _ => ArkheStatus::Nonexistent,
+    }
+}
+
+fn map_invariant(dto: InvariantDto) -> Invariant {
+    Invariant {
+        id: dto.id,
+        statement: dto.statement,
+        falsifier: dto.falsifier,
+        category: map_invariant_category(&dto.category),
+        status: map_invariant_status(&dto.status),
     }
 }
 
@@ -476,7 +683,10 @@ impl DataSource for RuntimeDataSource {
     }
 
     fn capabilities(&self) -> TelemetryCapabilities {
-        TelemetryCapabilities::none()
+        self.snapshot
+            .read()
+            .map(|s| s.capabilities)
+            .unwrap_or_else(|_| TelemetryCapabilities::none())
     }
 
     fn global_state(&self) -> GlobalState {
@@ -496,12 +706,21 @@ impl DataSource for RuntimeDataSource {
             .unwrap_or_default()
     }
 
-    fn worm_events(&self, _limit: usize) -> Vec<WormEvent> {
-        Vec::new()
+    fn worm_events(&self, limit: usize) -> Vec<WormEvent> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        self.snapshot
+            .read()
+            .map(|s| s.worm_events.iter().take(limit).cloned().collect())
+            .unwrap_or_default()
     }
 
     fn invariants(&self) -> Vec<Invariant> {
-        Vec::new()
+        self.snapshot
+            .read()
+            .map(|s| s.invariants.clone())
+            .unwrap_or_default()
     }
 
     fn estimate_cost(&self, prompt: &str, _capability: &str) -> CostEstimate {
@@ -611,6 +830,15 @@ impl DataSource for RuntimeDataSource {
 fn parse_hash32(hex_str: &str) -> Option<[u8; 32]> {
     let bytes = hex::decode(hex_str.trim()).ok()?;
     bytes.try_into().ok()
+}
+
+fn parse_nonzero_hash32(hex_str: &str) -> Option<[u8; 32]> {
+    let bytes = parse_hash32(hex_str)?;
+    if bytes.iter().any(|&b| b != 0) {
+        Some(bytes)
+    } else {
+        None
+    }
 }
 
 fn now_ns() -> Option<u64> {

@@ -1,10 +1,16 @@
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::time::Duration;
 
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
+use arkhe_os_core::http::{telemetry_router, RuntimeProbeState};
 use arkhe_os_core::status::component_status;
 use arkhe_os_core::telemetry;
-use axum::{middleware, routing::get, Json, Router};
+use axum::{middleware, routing::get, Router};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn default_health_registry() -> Arc<HealthRegistry> {
     let mut registry = HealthRegistry::new("arkhe-os-core").with_check(SyncHealthCheck::new(
@@ -24,9 +30,10 @@ fn default_health_registry() -> Arc<HealthRegistry> {
 }
 
 fn build_app(registry: Arc<HealthRegistry>) -> Router {
+    let probe_state = RuntimeProbeState::from_env(true);
     let router = Router::new()
         .route("/health", get(|| async { "OK" }))
-        .route("/status", get(|| async { Json(component_status()) }))
+        .merge(telemetry_router(probe_state))
         .merge(arkhe_health::axum::router(registry))
         .layer(middleware::from_fn(telemetry::http_trace_middleware));
     arkhe_observability::instrument_router(router, "arkhe-os-core")
@@ -268,5 +275,30 @@ mod tests {
         assert!(still_live.starts_with("HTTP/1.1 200"));
 
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn main_app_exposes_v1_telemetry_endpoints() {
+        let app = build_app(default_health_registry());
+
+        for path in [
+            "/v1/budget",
+            "/v1/wormgraph/events?limit=50",
+            "/v1/invariants",
+        ] {
+            let resp = app
+                .clone()
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::OK,
+                "endpoint {path} deve retornar HTTP 200"
+            );
+            let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+            let _: serde_json::Value =
+                serde_json::from_slice(&bytes).expect("resposta deve ser JSON válido");
+        }
     }
 }

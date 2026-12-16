@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 #[cfg(unix)]
 #[test]
 fn arkhe_mcp_serves_health_and_exits_cleanly_on_sigterm() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-mcp"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-os-mcp"))
         .env_remove("LISTEN_FDS")
         .env_remove("LISTEN_PID")
         .env("ARKHE_MCP_ADDR", "127.0.0.1:0")
@@ -37,7 +37,7 @@ fn arkhe_mcp_serves_health_and_exits_cleanly_on_sigterm() {
 
     let addr = bound_addr.expect("arkhe-mcp não imprimiu endereço vinculado");
 
-    let probe_status = Command::new(env!("CARGO_BIN_EXE_arkhe-mcp"))
+    let probe_status = Command::new(env!("CARGO_BIN_EXE_arkhe-os-mcp"))
         .arg("--probe-readyz")
         .env_remove("LISTEN_FDS")
         .env_remove("LISTEN_PID")
@@ -82,7 +82,7 @@ fn arkhe_mcp_exits_nonzero_without_panicking_on_bind_conflict() {
     let occupied = TcpListener::bind("127.0.0.1:0").expect("falha ao reservar porta");
     let addr = occupied.local_addr().expect("endereço local");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-mcp"))
+    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-os-mcp"))
         .env_remove("LISTEN_FDS")
         .env_remove("LISTEN_PID")
         .env("ARKHE_MCP_ADDR", addr.to_string())

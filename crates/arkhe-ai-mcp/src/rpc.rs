@@ -2,18 +2,20 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arkhe_l10n::{t_for, Locale};
 use arkhe_os_core::status::component_status;
+use arkhe_runtime_client::{
+    ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
+    TelemetryInput, WorkIntentType,
+};
 use serde_json::{json, Value};
 
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
 pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Cliente HTTP assíncrono para consumir `/health`, `POST /v1/work` e `GET /v1/evidence/{digest}`
-/// no `arkhe-runtime` com autenticação Bearer.
+/// Adaptador assíncrono de `arkhe-ai-mcp` sobre o SDK canônico [`ArkheRuntimeClient`].
 #[derive(Debug, Clone)]
 pub struct RuntimeHttpClient {
     base_url: String,
-    bearer_token: Option<String>,
-    client: reqwest::Client,
+    sdk: ArkheRuntimeClient,
 }
 
 impl RuntimeHttpClient {
@@ -26,18 +28,48 @@ impl RuntimeHttpClient {
         bearer_token: Option<String>,
         timeout: Duration,
     ) -> Self {
-        let client = reqwest::Client::builder()
-            .connect_timeout(timeout)
-            .timeout(timeout)
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
+        let base = base_url.into().trim_end_matches('/').to_string();
+        let credentials = match bearer_token
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+        {
+            Some(tok) => RuntimeCredentialProvider::static_bearer(tok),
+            None => RuntimeCredentialProvider::None,
+        };
+        let sdk = ArkheRuntimeClient::with_credentials_and_timeout(
+            base.clone(),
+            credentials,
+            "arkhe-ai-mcp",
+            timeout,
+        )
+        .unwrap_or_else(|_| {
+            ArkheRuntimeClient::with_timeout("http://127.0.0.1:8080", None, timeout)
+                .expect("fallback ArkheRuntimeClient")
+        });
         Self {
-            base_url: base_url.into().trim_end_matches('/').to_string(),
-            bearer_token: bearer_token
-                .map(|t| t.trim().to_string())
-                .filter(|t| !t.is_empty()),
-            client,
+            base_url: base,
+            sdk,
         }
+    }
+
+    /// Constrói o cliente autenticado por HMAC-SHA256 delegado (`v1.<b64>.<sig>`).
+    pub fn from_delegated_hmac(
+        base_url: impl Into<String>,
+        delegation_key: Vec<u8>,
+        actor: impl Into<String>,
+    ) -> Result<Self, RuntimeClientError> {
+        let base = base_url.into().trim_end_matches('/').to_string();
+        let provider = RuntimeCredentialProvider::signed_delegation(delegation_key)?;
+        let sdk = ArkheRuntimeClient::with_credentials_and_timeout(
+            base.clone(),
+            provider,
+            actor,
+            DEFAULT_RUNTIME_TIMEOUT,
+        )?;
+        Ok(Self {
+            base_url: base,
+            sdk,
+        })
     }
 
     pub fn from_env() -> Option<Self> {
@@ -45,6 +77,17 @@ impl RuntimeHttpClient {
             .ok()
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty())?;
+        if let Ok(key) = std::env::var("ARKHE_RUNTIME_DELEGATION_KEY") {
+            if !key.trim().is_empty() {
+                let actor = std::env::var("ARKHE_RUNTIME_ACTOR")
+                    .unwrap_or_else(|_| "arkhe-ai-mcp".to_string());
+                if let Ok(client) =
+                    Self::from_delegated_hmac(base_url.clone(), key.into_bytes(), actor)
+                {
+                    return Some(client);
+                }
+            }
+        }
         let token = std::env::var("ARKHE_RUNTIME_TOKEN").ok();
         Some(Self::new(base_url, token))
     }
@@ -53,31 +96,25 @@ impl RuntimeHttpClient {
         &self.base_url
     }
 
-    fn attach_auth(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
-        if let Some(token) = &self.bearer_token {
-            req.bearer_auth(token)
-        } else {
-            req
-        }
-    }
-
-    /// Consulta `GET /health` no `arkhe-runtime`.
+    /// Consulta `GET /health` no `arkhe-runtime` via SDK canônico.
     pub async fn check_health(&self) -> Value {
         let url = format!("{}/health", self.base_url);
-        let req = self.attach_auth(self.client.get(&url));
-        match req.send().await {
-            Ok(resp) => {
-                let status = resp.status().as_u16();
-                let ok = resp.status().is_success();
-                let body_text = resp.text().await.unwrap_or_default();
-                let body =
-                    serde_json::from_str::<Value>(&body_text).unwrap_or(Value::String(body_text));
+        match self.sdk.health().await {
+            Ok(body) => json!({
+                "configured": true,
+                "reachable": true,
+                "endpoint": url,
+                "http_status": 200,
+                "body": body,
+            }),
+            Err(RuntimeClientError::HttpStatus { status, body }) => {
+                let parsed = serde_json::from_str::<Value>(&body).unwrap_or(Value::String(body));
                 json!({
                     "configured": true,
-                    "reachable": ok,
+                    "reachable": false,
                     "endpoint": url,
                     "http_status": status,
-                    "body": body,
+                    "body": parsed,
                 })
             }
             Err(err) => json!({
@@ -89,27 +126,80 @@ impl RuntimeHttpClient {
         }
     }
 
-    /// Submete trabalho governado (`ProposedWork`) para `POST /v1/work` no `arkhe-runtime`.
-    pub async fn submit_work(&self, payload: &Value) -> Result<Value, String> {
-        let url = format!("{}/v1/work", self.base_url);
-        let resp = self
-            .attach_auth(self.client.post(&url).json(payload))
-            .send()
-            .await
-            .map_err(|e| format!("POST /v1/work falhou: {e}"))?;
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        if !status.is_success() {
-            return Err(format!(
-                "POST /v1/work retornou HTTP {}: {body}",
-                status.as_u16()
-            ));
+    /// Submete trabalho governado (`ProposedWork`) para `POST /v1/work` via SDK canônico.
+    pub async fn submit_work_from_args(&self, args: &Value) -> Result<Value, String> {
+        if let Some(proposed) = args.get("proposed_work").filter(|v| v.is_object()) {
+            let actor = proposed
+                .pointer("/intent/requested_by")
+                .and_then(Value::as_str)
+                .unwrap_or("arkhe-ai-mcp");
+            return self
+                .sdk
+                .submit_work_value_for_actor(actor, proposed)
+                .await
+                .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
-        serde_json::from_str::<Value>(&body)
-            .map_err(|e| format!("resposta JSON inválida de POST /v1/work: {e}"))
+        if args.get("intent").is_some() {
+            let actor = args
+                .pointer("/intent/requested_by")
+                .and_then(Value::as_str)
+                .unwrap_or("arkhe-ai-mcp");
+            return self
+                .sdk
+                .submit_work_value_for_actor(actor, args)
+                .await
+                .map_err(|e| format!("POST /v1/work falhou: {e}"));
+        }
+
+        let prompt = args
+            .get("prompt")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                "parâmetro obrigatório ausente: `prompt` ou `proposed_work`".to_string()
+            })?;
+        let capability = args
+            .get("capability")
+            .and_then(Value::as_str)
+            .unwrap_or("text_generation");
+        let requested_by = args
+            .get("requested_by")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("arkhe-ai-mcp");
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+
+        let mut work = ProposedWork::from_prompt(requested_by, prompt, capability, None, now_secs);
+        if capability.trim().eq_ignore_ascii_case("text_generation") {
+            work.intent.intent_type = WorkIntentType::DraftDocument;
+        }
+        work.telemetry = Some(TelemetryInput {
+            cpu_usage: 25.0,
+            network_latency: 15.0,
+            active_connections: 1.0,
+            memory_usage: 30.0,
+            external_goal: Some(prompt.to_string()),
+            scenario_id: Some(capability.to_string()),
+            scenario_metadata: Some(json!({
+                "source": "arkhe-ai-mcp",
+                "capability": capability,
+            })),
+        });
+
+        let work_value = serde_json::to_value(&work)
+            .map_err(|e| format!("falha ao serializar ProposedWork para POST /v1/work: {e}"))?;
+        self.sdk
+            .submit_work_value_for_actor(&work.intent.requested_by, &work_value)
+            .await
+            .map_err(|e| format!("POST /v1/work falhou: {e}"))
     }
 
-    /// Consulta `GET /v1/evidence/{digest}` no `arkhe-runtime` em modo somente leitura.
+    /// Consulta `GET /v1/evidence/{digest}` no `arkhe-runtime` via SDK canônico.
     pub async fn get_evidence(&self, digest: &str) -> Result<Value, String> {
         let trimmed = digest.trim().to_ascii_lowercase();
         if !is_valid_hex64(&trimmed) {
@@ -117,118 +207,37 @@ impl RuntimeHttpClient {
                 "digest inválido: esperado hash BLAKE3 hexadecimal de 64 caracteres".to_string(),
             );
         }
-        let url = format!("{}/v1/evidence/{trimmed}", self.base_url);
-        let resp = self
-            .attach_auth(self.client.get(&url))
-            .send()
+        match self
+            .sdk
+            .get_evidence_value_for_actor("arkhe-ai-mcp", &trimmed)
             .await
-            .map_err(|err| format!("falha ao consultar arkhe-runtime em {url}: {err}"))?;
-        let status = resp.status();
-        if status.as_u16() == 404 {
-            return Ok(json!({
+        {
+            Ok(envelope) => Ok(json!({
+                "configured": true,
+                "found": true,
+                "digest": trimmed,
+                "http_status": 200,
+                "envelope": envelope,
+            })),
+            Err(RuntimeClientError::HttpStatus { status: 404, .. }) => Ok(json!({
                 "configured": true,
                 "found": false,
                 "digest": trimmed,
                 "http_status": 404,
-            }));
+            })),
+            Err(RuntimeClientError::HttpStatus { status, body }) => Err(format!(
+                "arkhe-runtime retornou HTTP {status} para /v1/evidence/{trimmed}: {body}"
+            )),
+            Err(err) => Err(format!(
+                "falha ao consultar arkhe-runtime em {}/v1/evidence/{trimmed}: {err}",
+                self.base_url
+            )),
         }
-        if !status.is_success() {
-            let detail = resp.text().await.unwrap_or_default();
-            return Err(format!(
-                "arkhe-runtime retornou HTTP {} para /v1/evidence/{trimmed}: {detail}",
-                status.as_u16()
-            ));
-        }
-        let envelope: Value = resp
-            .json()
-            .await
-            .map_err(|err| format!("resposta JSON inválida do arkhe-runtime: {err}"))?;
-        Ok(json!({
-            "configured": true,
-            "found": true,
-            "digest": trimmed,
-            "http_status": status.as_u16(),
-            "envelope": envelope,
-        }))
     }
 }
 
 fn is_valid_hex64(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-fn map_capability_to_intent_type(capability: &str) -> &'static str {
-    match capability.trim().to_ascii_lowercase().as_str() {
-        "publish" => "Publish",
-        "simulate" => "Simulate",
-        "query" | "query_knowledge_base" | "search" => "QueryKnowledgeBase",
-        "triage" | "triage_report" => "TriageReport",
-        "release" | "release_software" => "ReleaseSoftware",
-        "implement" | "code_generation" => "Implement",
-        _ => "DraftDocument",
-    }
-}
-
-fn build_proposed_work_from_args(args: &Value) -> Result<Value, String> {
-    if let Some(proposed) = args.get("proposed_work") {
-        if proposed.is_object() {
-            return Ok(proposed.clone());
-        }
-    }
-    if args.get("intent").is_some() {
-        return Ok(args.clone());
-    }
-    let prompt = args
-        .get("prompt")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| "parâmetro obrigatório ausente: `prompt` ou `proposed_work`".to_string())?;
-    let capability = args
-        .get("capability")
-        .and_then(Value::as_str)
-        .unwrap_or("text_generation");
-    let requested_by = args
-        .get("requested_by")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("arkhe-ai-mcp");
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let target =
-        *blake3::hash(format!("arkhe-mcp:target:{capability}:{prompt}").as_bytes()).as_bytes();
-    let parameters_digest = *blake3::hash(prompt.as_bytes()).as_bytes();
-    let request_identity = *blake3::hash(
-        format!("AKG:REQUEST:v1\0{requested_by}:{capability}:{now_secs}:{prompt}").as_bytes(),
-    )
-    .as_bytes();
-
-    Ok(json!({
-        "intent": {
-            "requested_by": requested_by,
-            "intent_type": map_capability_to_intent_type(capability),
-            "target": target.to_vec(),
-            "parameters_digest": parameters_digest.to_vec(),
-            "context_refs": [],
-            "request_identity": request_identity.to_vec(),
-            "claimed_created_at": now_secs,
-        },
-        "telemetry": {
-            "cpu_usage": 25.0,
-            "network_latency": 15.0,
-            "active_connections": 1.0,
-            "memory_usage": 30.0,
-            "external_goal": prompt,
-            "scenario_id": capability,
-            "scenario_metadata": {
-                "source": "arkhe-ai-mcp",
-                "capability": capability,
-            }
-        }
-    }))
 }
 
 fn tools_list_payload(locale: Locale) -> Value {
@@ -467,11 +476,8 @@ pub async fn handle_rpc_async_value_for_locale(
             let empty_args = Value::Object(serde_json::Map::new());
             let args = request.pointer("/params/arguments").unwrap_or(&empty_args);
             let (payload, is_error) = match runtime {
-                Some(client) => match build_proposed_work_from_args(args) {
-                    Ok(work_payload) => match client.submit_work(&work_payload).await {
-                        Ok(res) => (res, false),
-                        Err(err) => (json!({"configured": true, "error": err}), true),
-                    },
+                Some(client) => match client.submit_work_from_args(args).await {
+                    Ok(res) => (res, false),
                     Err(err) => (json!({"configured": true, "error": err}), true),
                 },
                 None => (

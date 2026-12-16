@@ -3,6 +3,10 @@ use std::sync::{Arc, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use arkhe_runtime_client::{
+    ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
+    TelemetryInput, WorkIntentType,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
@@ -250,115 +254,6 @@ pub fn map_components(
     };
 
     (state, gates)
-}
-
-/// Wire-compatible `WorkIntent` matching `arkhe-core::work::WorkIntent`
-/// (`#[serde(deny_unknown_fields)]`), with 32-byte BLAKE3 digest arrays.
-#[derive(Debug, Serialize)]
-pub struct WorkIntentPayload {
-    pub requested_by: String,
-    pub intent_type: &'static str,
-    pub target: [u8; 32],
-    pub parameters_digest: [u8; 32],
-    pub context_refs: Vec<[u8; 32]>,
-    pub request_identity: [u8; 32],
-    pub claimed_created_at: i64,
-}
-
-/// Wire-compatible `TelemetryInput` matching `arkhe-cognition-bridge::TelemetryInput`.
-#[derive(Debug, Serialize)]
-pub struct TelemetryInputPayload {
-    pub cpu_usage: f64,
-    pub network_latency: f64,
-    pub active_connections: f64,
-    pub memory_usage: f64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub external_goal: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scenario_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scenario_metadata: Option<serde_json::Value>,
-}
-
-/// Wire-compatible `ProposedWork` matching `arkhe-runtime::server::ProposedWork`
-/// (`#[serde(deny_unknown_fields)]`).
-#[derive(Debug, Serialize)]
-pub struct ProposedWorkPayload {
-    pub intent: WorkIntentPayload,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub telemetry: Option<TelemetryInputPayload>,
-}
-
-pub fn map_capability_to_intent_type(capability: &str) -> &'static str {
-    match capability.trim().to_ascii_lowercase().as_str() {
-        "publish" => "Publish",
-        "simulate" => "Simulate",
-        "query" | "query_knowledge_base" | "search" => "QueryKnowledgeBase",
-        "triage" | "triage_report" => "TriageReport",
-        "release" | "release_software" => "ReleaseSoftware",
-        "implement" | "code_generation" => "Implement",
-        _ => "DraftDocument",
-    }
-}
-
-pub fn build_proposed_work_payload(
-    prompt: &str,
-    capability: &str,
-    trust_anchor: Option<&str>,
-) -> ProposedWorkPayload {
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let requested_by = trust_anchor
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("arkhe-cli-tui")
-        .to_string();
-    let target =
-        *blake3::hash(format!("arkhe-tui:target:{capability}:{prompt}").as_bytes()).as_bytes();
-    let parameters_digest = *blake3::hash(prompt.as_bytes()).as_bytes();
-    let request_identity = *blake3::hash(
-        format!("AKG:REQUEST:v1\0{requested_by}:{capability}:{now_secs}:{prompt}").as_bytes(),
-    )
-    .as_bytes();
-
-    ProposedWorkPayload {
-        intent: WorkIntentPayload {
-            requested_by,
-            intent_type: map_capability_to_intent_type(capability),
-            target,
-            parameters_digest,
-            context_refs: Vec::new(),
-            request_identity,
-            claimed_created_at: now_secs,
-        },
-        telemetry: Some(TelemetryInputPayload {
-            cpu_usage: 25.0,
-            network_latency: 15.0,
-            active_connections: 1.0,
-            memory_usage: 30.0,
-            external_goal: Some(prompt.to_string()),
-            scenario_id: Some(capability.to_string()),
-            scenario_metadata: Some(serde_json::json!({
-                "source": "arkhe-cli-tui",
-                "capability": capability,
-                "trust_anchor": trust_anchor,
-            })),
-        }),
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct WorkResponsePayload {
-    record_hash: Option<String>,
-    output: Option<String>,
-    formal_verdict: Option<String>,
-    execution_receipt_digest: Option<String>,
-    model_id: Option<String>,
-    cost: Option<f64>,
-    input_tokens: Option<usize>,
-    output_tokens: Option<usize>,
 }
 
 pub struct RuntimeDataSource {
@@ -757,47 +652,89 @@ impl DataSource for RuntimeDataSource {
 
         let work_url = format!("{}/v1/work", runtime_url.trim_end_matches('/'));
         let trust_anchor = self.global_state().trust_anchor;
-        let payload = build_proposed_work_payload(prompt, capability, trust_anchor.as_deref());
+        let requested_by = trust_anchor
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("arkhe-cli-tui")
+            .to_string();
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+
+        let mut work = ProposedWork::from_prompt(
+            requested_by.clone(),
+            prompt,
+            capability,
+            trust_anchor.as_deref(),
+            now_secs,
+        );
+        if capability.trim().eq_ignore_ascii_case("text_generation") {
+            work.intent.intent_type = WorkIntentType::DraftDocument;
+        }
+        work.telemetry = Some(TelemetryInput {
+            cpu_usage: 25.0,
+            network_latency: 15.0,
+            active_connections: 1.0,
+            memory_usage: 30.0,
+            external_goal: Some(prompt.to_string()),
+            scenario_id: Some(capability.to_string()),
+            scenario_metadata: Some(serde_json::json!({
+                "source": "arkhe-cli-tui",
+                "capability": capability,
+                "trust_anchor": trust_anchor,
+            })),
+        });
+
+        let credentials = match std::env::var("ARKHE_RUNTIME_DELEGATION_KEY")
+            .ok()
+            .filter(|k| !k.trim().is_empty())
+        {
+            Some(key) => RuntimeCredentialProvider::signed_delegation(key.into_bytes())
+                .map_err(|err| err.to_string())?,
+            None => match self.config.runtime_token.as_deref() {
+                Some(tok) if !tok.trim().is_empty() => {
+                    RuntimeCredentialProvider::static_bearer(tok.to_string())
+                }
+                _ => RuntimeCredentialProvider::None,
+            },
+        };
+
+        let sdk = ArkheRuntimeClient::with_credentials_and_client(
+            runtime_url,
+            credentials,
+            requested_by,
+            self.exec_client.clone(),
+        )
+        .map_err(|err| err.to_string())?;
 
         self.runtime.block_on(async {
-            let mut req = self.exec_client.post(&work_url).json(&payload);
-            if let Some(token) = &self.config.runtime_token {
-                req = req.bearer_auth(token);
-            }
-
-            let resp = req.send().await.map_err(|err| {
-                arkhe_l10n::t_fmt(
+            let parsed = sdk.submit_work(&work).await.map_err(|err| match err {
+                RuntimeClientError::HttpStatus { status, body } => {
+                    let status_str = status.to_string();
+                    let detail = if body.trim().is_empty() {
+                        "error".to_string()
+                    } else {
+                        body
+                    };
+                    arkhe_l10n::t_fmt(
+                        "tui.infer.error.runtime_http",
+                        &[("status", &status_str), ("detail", &detail)],
+                    )
+                }
+                RuntimeClientError::InvalidResponse(_) => {
+                    arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
+                }
+                other => arkhe_l10n::t_fmt(
                     "tui.infer.error.runtime_request",
-                    &[("url", &work_url), ("detail", &err.to_string())],
-                )
+                    &[("url", &work_url), ("detail", &other.to_string())],
+                ),
             })?;
 
-            let status = resp.status();
-            if !status.is_success() {
-                let body = resp.text().await.unwrap_or_default();
-                let status_str = status.as_u16().to_string();
-                let detail = if body.trim().is_empty() {
-                    status.canonical_reason().unwrap_or("error").to_string()
-                } else {
-                    body
-                };
-                return Err(arkhe_l10n::t_fmt(
-                    "tui.infer.error.runtime_http",
-                    &[("status", &status_str), ("detail", &detail)],
-                ));
-            }
-
-            let parsed: WorkResponsePayload = resp.json().await.map_err(|_| {
+            let record_hash = parse_hash32(&parsed.record_hash).ok_or_else(|| {
                 arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
             })?;
-
-            let record_hash = parsed
-                .record_hash
-                .as_deref()
-                .and_then(parse_hash32)
-                .ok_or_else(|| {
-                    arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
-                })?;
 
             let execution_receipt_digest = parsed
                 .execution_receipt_digest
@@ -844,4 +781,109 @@ fn parse_nonzero_hash32(hex_str: &str) -> Option<[u8; 32]> {
 fn now_ns() -> Option<u64> {
     let dur = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
     u64::try_from(dur.as_nanos()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arkhe_runtime_client::verify_delegated_runtime_token;
+    use axum::{
+        http::{HeaderMap, StatusCode},
+        routing::{get, post},
+        Json, Router,
+    };
+
+    #[test]
+    fn arkhe_os_submits_work_via_canonical_sdk() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        let delegation_key = "arkhe-os-canonical-sdk-test-key-32b";
+        let server_key = delegation_key.as_bytes().to_vec();
+        let expected_hash = [0x42u8; 32];
+        let expected_hex = hex::encode(expected_hash);
+        let hex_clone = expected_hex.clone();
+
+        let (addr, server_handle) =
+            rt.block_on(async move {
+                let app = Router::new()
+                .route("/health", get(|| async { Json(serde_json::json!({"ok": true})) }))
+                .route(
+                    "/status",
+                    get(|| async {
+                        Json(serde_json::json!([
+                            {"name": "kernel", "state": "UP", "detail": "ready"},
+                            {"name": "trust_anchor", "state": "UP", "detail": "arkhe:os-canonical"}
+                        ]))
+                    }),
+                )
+                .route(
+                    "/v1/work",
+                    post(move |headers: HeaderMap, Json(work): Json<ProposedWork>| {
+                        let key = server_key.clone();
+                        let rh = hex_clone.clone();
+                        async move {
+                            let auth = headers
+                                .get("authorization")
+                                .and_then(|v| v.to_str().ok())
+                                .unwrap_or("");
+                            let token = auth.strip_prefix("Bearer ").unwrap_or("");
+                            let now = SystemTime::now()
+                                .duration_since(UNIX_EPOCH)
+                                .map(|d| d.as_secs() as i64)
+                                .unwrap_or(0);
+                            let claims = verify_delegated_runtime_token(token, &key, now)
+                                .expect("token HMAC delegado deve ser válido");
+                            assert_eq!(claims.tenant_id, "arkhe:os-canonical");
+                            assert_eq!(work.intent.requested_by, "arkhe:os-canonical");
+                            assert!(work.worker_record.is_some());
+                            (
+                                StatusCode::OK,
+                                Json(serde_json::json!({
+                                    "record_hash": rh,
+                                    "intent_digest": work.intent.digest().to_hex(),
+                                    "worker_digest": work
+                                        .worker_record
+                                        .as_ref()
+                                        .map(|w| w.digest().to_hex())
+                                        .unwrap_or_default(),
+                                    "formal_verdict": "OK",
+                                    "output": "canonical-sdk-ok"
+                                })),
+                            )
+                        }
+                    }),
+                );
+
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                    .await
+                    .expect("bind");
+                let addr = listener.local_addr().expect("addr");
+                let handle = tokio::spawn(async move {
+                    let _ = axum::serve(listener, app).await;
+                });
+                (addr, handle)
+            });
+
+        // SAFETY: teste unitário dedicado a validar integração com SDK canônico via env.
+        std::env::set_var("ARKHE_RUNTIME_DELEGATION_KEY", delegation_key);
+        let base = format!("http://{addr}");
+        let config = RuntimeConfig::new(base.clone()).with_runtime_url(Some(base));
+        let source = RuntimeDataSource::from_config_without_polling(config);
+        source.poll_once();
+
+        let result = source
+            .execute("auditar postura canônica", "simulate")
+            .expect("execução via ArkheRuntimeClient deve ter sucesso");
+        std::env::remove_var("ARKHE_RUNTIME_DELEGATION_KEY");
+
+        assert_eq!(result.record_hash, expected_hash);
+        assert_eq!(result.formal_verdict.as_deref(), Some("OK"));
+        assert_eq!(result.output, "canonical-sdk-ok");
+        assert!(!result.is_demo);
+
+        server_handle.abort();
+    }
 }

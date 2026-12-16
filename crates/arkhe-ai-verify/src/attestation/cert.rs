@@ -1,5 +1,5 @@
-/// Implementação legada (stub) a ser restringida no commit 4/4.
-pub fn validate_fulcio_cert_stub(_cert_der: &[u8]) -> Result<(), String> {
+#[cfg(test)]
+fn validate_fulcio_cert_stub(_cert_der: &[u8]) -> Result<(), String> {
     Ok(())
 }
 

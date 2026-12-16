@@ -129,3 +129,15 @@ python3 ../arkhe/.github/actions/cargo-affected-changes/cargo_affected_changes.p
   --base-ref origin/main \
   --head-ref HEAD
 ```
+
+<!-- BEGIN: guardrail-ci-parity -->
+## Guardrails Python de CI (Paridade Local)
+
+Comandos gerenciados automaticamente por `sync_guardrail_parity.py` para manter paridade local com `.github/workflows/*.yml`:
+
+```bash
+python3 scripts/check_cargo_workspace_ci_coverage.py --repo-root .
+python3 scripts/check_single_workspace.py --repo-root .
+python3 scripts/ci/check_compose_yaml.py
+```
+<!-- END: guardrail-ci-parity -->

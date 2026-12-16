@@ -70,3 +70,24 @@ fn inv_os_02_slsa_valido_aceito() {
     let prov = parse_slsa_real(valid).expect("SLSA v0.2 válido deve ser aceito");
     assert_eq!(prov.version, "0.2");
 }
+
+#[tokio::test]
+async fn inv_os_02_verify_artifact_real_hash_divergente_falha_e_gate3_nonexistent() {
+    use arkhe_ai_verify::verify_artifact_real;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("model.gguf");
+    std::fs::write(&path, b"GGUF_payload_valido").unwrap();
+
+    let wrong_hash = TrustAnchor {
+        id: "wrong-hash".into(),
+        expected_blake3: Some([0xaa; 32]),
+        ..Default::default()
+    };
+    let res = verify_artifact_real(&path, None, &wrong_hash).await.unwrap();
+    assert_eq!(res.gates[0].status, ArkheStatus::Verified);
+    assert_eq!(res.gates[1].status, ArkheStatus::Failed);
+    assert_eq!(res.gates[2].status, ArkheStatus::Nonexistent);
+    assert_eq!(res.gates[3].status, ArkheStatus::Nonexistent);
+    assert_eq!(res.status, ArkheStatus::Failed);
+}

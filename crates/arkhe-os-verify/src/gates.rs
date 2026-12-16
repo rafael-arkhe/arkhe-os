@@ -1,11 +1,11 @@
 use arkhe_os_core::types::GateResult;
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use arkhe_verify_primitives::{verify_ed25519_strict, SignatureError};
 
 pub fn gate_sanitization(input: &[u8]) -> GateResult {
     if input.is_empty() {
-        GateResult::Fail("Entrada vazia".into())
+        GateResult::Fail("GATE_EMPTY_INPUT: Entrada vazia".into())
     } else if input.len() > 16 * 1024 * 1024 {
-        GateResult::Fail("Entrada excede 16 MiB".into())
+        GateResult::Fail("GATE_INPUT_TOO_LARGE: Entrada excede 16 MiB".into())
     } else {
         GateResult::Pass
     }
@@ -16,18 +16,19 @@ pub fn gate_hash(input: &[u8], expected: &[u8; 32]) -> GateResult {
     if digest.as_bytes() == expected {
         GateResult::Pass
     } else {
-        GateResult::Fail("Digest BLAKE3 não confere".into())
+        GateResult::Fail("GATE_HASH_MISMATCH: Digest BLAKE3 não confere".into())
     }
 }
 
 pub fn gate_signature(input: &[u8], verifying_key: &[u8; 32], signature: &[u8; 64]) -> GateResult {
-    let key = match VerifyingKey::from_bytes(verifying_key) {
-        Ok(key) => key,
-        Err(_) => return GateResult::Fail("Chave de verificação Ed25519 inválida".into()),
-    };
-    let signature = Signature::from_bytes(signature);
-    match key.verify(input, &signature) {
+    match verify_ed25519_strict(input, signature, verifying_key) {
         Ok(()) => GateResult::Pass,
+        Err(SignatureError::WeakPublicKey) => {
+            GateResult::Fail("Chave pública Ed25519 fraca rejeitada (arkhe-verify-primitives)".into())
+        }
+        Err(SignatureError::InvalidPublicKey) => {
+            GateResult::Fail("Chave de verificação Ed25519 inválida".into())
+        }
         Err(_) => GateResult::Fail("Assinatura Ed25519 rejeitada".into()),
     }
 }
@@ -76,4 +77,25 @@ fn node_hash(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
     hasher.update(left);
     hasher.update(right);
     *hasher.finalize().as_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gate_signature_rejeita_chave_fraca_via_arkhe_verify_primitives() {
+        // Ponto identidade Edwards (ordem pequena): aceito por VerifyingKey::from_bytes,
+        // mas rejeitado explicitamente como WeakPublicKey por arkhe_verify_primitives::verify_ed25519_strict.
+        let mut weak_key = [0u8; 32];
+        weak_key[0] = 1;
+        let res = gate_signature(b"mensagem-teste", &weak_key, &[0u8; 64]);
+        match res {
+            GateResult::Fail(msg) => assert!(
+                msg.contains("fraca") && msg.contains("arkhe-verify-primitives"),
+                "esperada rejeição de chave fraca via arkhe-verify-primitives, recebido: {msg}"
+            ),
+            GateResult::Pass => panic!("gate_signature não pode aceitar chave Ed25519 fraca"),
+        }
+    }
 }

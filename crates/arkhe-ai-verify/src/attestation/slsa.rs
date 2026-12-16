@@ -46,7 +46,12 @@ pub fn parse_slsa_real(raw: &[u8]) -> Result<SlsaProvenance, String> {
     })
 }
 
-pub fn parse_slsa() {}
+#[allow(dead_code)]
+fn parse_slsa_legacy_stub() {}
+
+pub fn parse_slsa(raw: &[u8]) -> Result<SlsaProvenance, String> {
+    parse_slsa_real(raw)
+}
 
 #[cfg(test)]
 mod tests {
@@ -54,7 +59,7 @@ mod tests {
 
     #[test]
     fn contract_parse_slsa_stub_vs_real() {
-        parse_slsa();
+        parse_slsa_legacy_stub();
 
         let valid = serde_json::json!({
             "buildDefinition": {
@@ -68,11 +73,11 @@ mod tests {
         })
         .to_string();
 
-        let parsed = parse_slsa_real(valid.as_bytes()).expect("SLSA válido");
+        let parsed = parse_slsa(valid.as_bytes()).expect("SLSA válido");
         assert_eq!(parsed.build_type, "https://arkhe.dev/slsa/build/v1");
         assert_eq!(parsed.builder_id, "https://arkhe.dev/builders/os-release");
 
-        assert!(parse_slsa_real(b"").is_err());
-        assert!(parse_slsa_real(b"{}").is_err());
+        assert!(parse_slsa(b"").is_err());
+        assert!(parse_slsa(b"{}").is_err());
     }
 }

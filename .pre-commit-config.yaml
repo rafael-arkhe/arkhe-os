@@ -35,6 +35,21 @@ repos:
         entry: python3 scripts/ci/check_pt_br_locale.py
         language: system
         pass_filenames: false
+      - id: cargo-workspace-ci-coverage
+        name: Cobertura de CI para membros do workspace Cargo
+        entry: python3 scripts/check_cargo_workspace_ci_coverage.py --repo-root .
+        language: system
+        pass_filenames: false
+      - id: single-workspace-guard
+        name: Guarda de workspace Cargo único na raiz
+        entry: python3 scripts/check_single_workspace.py --repo-root .
+        language: system
+        pass_filenames: false
+      - id: compose-yaml-check
+        name: Validador de arquivos Docker Compose YAML
+        entry: python3 scripts/ci/check_compose_yaml.py
+        language: system
+        pass_filenames: false
       - id: rustfmt
         name: rustfmt (workspace)
         entry: cargo fmt --all -- --check
@@ -46,19 +61,4 @@ repos:
         entry: cargo clippy --workspace --all-targets --all-features -- -D warnings
         language: system
         files: '\.(rs|toml)$'
-        pass_filenames: false
-      - id: check-cargo-workspace-ci-coverage
-        name: Guardrail Python de CI (scripts/check_cargo_workspace_ci_coverage.py)
-        entry: python3 scripts/check_cargo_workspace_ci_coverage.py --repo-root .
-        language: system
-        pass_filenames: false
-      - id: check-single-workspace
-        name: Guardrail Python de CI (scripts/check_single_workspace.py)
-        entry: python3 scripts/check_single_workspace.py --repo-root .
-        language: system
-        pass_filenames: false
-      - id: check-compose-yaml
-        name: Guardrail Python de CI (scripts/ci/check_compose_yaml.py)
-        entry: python3 scripts/ci/check_compose_yaml.py
-        language: system
         pass_filenames: false

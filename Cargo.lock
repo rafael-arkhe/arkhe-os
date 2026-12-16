@@ -150,6 +150,10 @@ name = "arkhe-ai-verify"
 version = "0.1.0"
 dependencies = [
  "arkhe-os-core",
+ "arkhe-verify-primitives",
+ "ed25519-dalek 3.0.0",
+ "fips204",
+ "hex",
  "serde",
  "serde_json",
  "tempfile",

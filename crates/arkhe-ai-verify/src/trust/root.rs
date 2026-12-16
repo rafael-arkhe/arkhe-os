@@ -9,9 +9,9 @@ pub struct TrustRoot {
     pub certificate_authorities: Vec<String>,
 }
 
-/// Implementação legada (stub) a ser restringida/removida no commit 4/4.
-pub fn load_trust_root_stub() -> Result<(), String> {
-    Ok(()) // Dummy implementation
+#[cfg(test)]
+fn load_trust_root_stub() -> Result<(), String> {
+    Ok(())
 }
 
 /// Carrega e valida a raiz de confiança definida em `ARKHE_TRUST_ROOT_PATH` (fail-closed).

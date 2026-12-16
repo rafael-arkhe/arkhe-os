@@ -42,3 +42,21 @@ fn inv_os_02_parse_intoto_rejeita_statement_adulterado_fail_closed() {
     .to_string();
     assert!(parse_intoto_real(valid.as_bytes()).is_ok());
 }
+
+#[test]
+fn inv_os_02_parse_sbom_rejeita_payload_adulterado_fail_closed() {
+    use arkhe_ai_verify::attestation::sbom::{parse_sbom_real, SbomFormat};
+
+    assert!(parse_sbom_real(b"").is_err());
+    assert!(parse_sbom_real(b"{\"bomFormat\":\"CycloneDX\",\"specVersion\":\"1.5\",\"components\":[]}").is_err());
+
+    let valid_cdx = serde_json::json!({
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "components": [{"type": "library", "name": "arkhe-verify-primitives"}]
+    })
+    .to_string();
+    let doc = parse_sbom_real(valid_cdx.as_bytes()).expect("CycloneDX válido");
+    assert_eq!(doc.format, SbomFormat::CycloneDx);
+    assert_eq!(doc.component_count, 1);
+}

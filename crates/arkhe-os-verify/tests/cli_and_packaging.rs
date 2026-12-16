@@ -6,10 +6,10 @@ use std::process::{Command, Stdio};
 
 #[test]
 fn arkhe_verify_health_flag_succeeds() {
-    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-os-verify"))
         .arg("--health")
         .output()
-        .expect("falha ao executar arkhe-verify --health");
+        .expect("falha ao executar arkhe-os-verify --health");
 
     assert!(
         output.status.success(),
@@ -21,10 +21,10 @@ fn arkhe_verify_health_flag_succeeds() {
 
 #[test]
 fn arkhe_verify_boot_check_flag_succeeds() {
-    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-os-verify"))
         .arg("--boot-check")
         .output()
-        .expect("falha ao executar arkhe-verify --boot-check");
+        .expect("falha ao executar arkhe-os-verify --boot-check");
 
     assert!(
         output.status.success(),
@@ -37,11 +37,11 @@ fn arkhe_verify_boot_check_flag_succeeds() {
 #[cfg(unix)]
 #[test]
 fn arkhe_verify_daemon_exits_cleanly_on_sigterm() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-os-verify"))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("falha ao iniciar daemon arkhe-verify");
+        .expect("falha ao iniciar daemon arkhe-os-verify");
 
     let stdout = child.stdout.take().expect("stdout ausente");
     let mut reader = BufReader::new(stdout);
@@ -166,6 +166,10 @@ fn systemd_units_reference_existing_workspace_binaries_and_valid_config() {
             if let Some(cmd) = line.trim().strip_prefix("ExecStart=") {
                 let exec_path = cmd.split_whitespace().next().unwrap_or("");
                 if let Some(bin_name) = exec_path.strip_prefix("/usr/bin/") {
+                    // `arkhe-mcp` é fornecido pelo binário canônico unificado de `rafael-arkhe/arkhe`
+                    if bin_name == "arkhe-mcp" {
+                        continue;
+                    }
                     assert!(
                         workspace_bins.contains(bin_name),
                         "unidade {} referencia binário ausente '{}'; disponíveis: {:?}",

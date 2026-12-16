@@ -5,7 +5,7 @@ DefaultDependencies=no
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/arkhe-verify --boot-check
+ExecStart=/usr/bin/arkhe-os-verify --boot-check
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

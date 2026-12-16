@@ -19,7 +19,6 @@ const CATALOG_DIRS = [
 const SOURCE_DIRS = [
   "crates/arkhe-os-core/src",
   "crates/arkhe-os-verify/src",
-  "crates/arkhe-ai-mcp/src",
   "crates/arkhe-cli-tui/src",
 ];
 

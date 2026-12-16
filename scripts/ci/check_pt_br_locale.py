@@ -33,7 +33,6 @@ STRING_LITERAL_RE = re.compile(r'"([^"\\]*(?:\\.[^"\\]*)*)"')
 
 DEFAULT_TARGETS: tuple[str, ...] = (
     "crates/arkhe-cli-tui/src",
-    "crates/arkhe-ai-mcp/src",
     "crates/arkhe-os-verify/src",
 )
 

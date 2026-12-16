@@ -14,7 +14,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 
 RUNTIME_SERVICES: list[tuple[str, bool]] = [
     ("crates/arkhe-os-core", True),
-    ("crates/arkhe-ai-mcp", True),
 ]
 
 

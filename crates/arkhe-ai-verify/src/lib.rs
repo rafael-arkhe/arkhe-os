@@ -83,7 +83,7 @@ fn verify_signature_unified(
     // 3. Tenta verificar como assinatura ML-DSA-65 usando a chave hex do TrustAnchor
     if sig.len() == ML_DSA_65_SIGNATURE_LEN {
         if let Ok(pk) = decode_fixed_hex::<ML_DSA_65_PUBLIC_KEY_LEN>(&anchor.id) {
-            return verify_ml_dsa_65(&pk, artifact, sig, Fips204Context::AfirV2)
+            return verify_ml_dsa_65(artifact, sig, &pk, Fips204Context::AfirV2)
                 .map_err(|e| format!("FAIL_CLOSED: assinatura ML-DSA-65 rejeitada: {e}"));
         }
     }

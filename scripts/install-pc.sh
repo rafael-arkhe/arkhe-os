@@ -10,7 +10,7 @@ BIN_DIR="$PREFIX/bin"
 CONFIG_DIR="${ETC_DIR:-/etc/arkhe}"
 
 echo "[1/4] Building release binaries..."
-cargo build --release -p arkhe-os-core -p arkhe-ai-mcp
+cargo build --release -p arkhe-os-core
 
 echo "[2/4] Installing binaries to $BIN_DIR..."
 if [ -w "$BIN_DIR" ]; then

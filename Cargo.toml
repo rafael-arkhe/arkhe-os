@@ -15,11 +15,10 @@ members = [
     "crates/arkhe-iso",
     "crates/arkhe-image-builder",
 
-    # Camada 2 — Servidor MCP de IA
+    # Camada 2 — Verificação e Contexto de IA
     "crates/arkhe-ai-context",
     "crates/arkhe-ai-routing",
     "crates/arkhe-ai-verify",
-    "crates/arkhe-ai-mcp",
 
     # Camada 3 — Extensões e Ferramentas
     "crates/arkhe-test",

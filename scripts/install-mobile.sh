@@ -13,7 +13,7 @@ INCLUDE_DIR="$PREFIX/include"
 mkdir -p "$BIN_DIR" "$LIB_DIR" "$INCLUDE_DIR"
 
 echo "[1/3] Building arkhe-mobile crate..."
-cargo build --release -p arkhe-mobile -p arkhe-os-core -p arkhe-ai-mcp
+cargo build --release -p arkhe-mobile -p arkhe-os-core
 
 echo "[2/3] Installing headers and binaries to $PREFIX..."
 cp target/release/arkhe-os "$BIN_DIR/" 2>/dev/null || true

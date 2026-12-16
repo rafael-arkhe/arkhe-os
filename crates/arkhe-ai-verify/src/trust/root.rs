@@ -34,7 +34,8 @@ pub fn load_trust_root() -> Result<(), String> {
     parse_trust_root_json(&raw).map(|_| ())
 }
 
-/// Stub legado mantido temporariamente para transição isolada (será restrito a `#[cfg(test)]`).
+/// Stub legado restrito estritamente a `#[cfg(test)]` — indisponível em builds de produção.
+#[cfg(test)]
 pub fn legacy_stub_load_trust_root() -> Result<(), String> {
     Ok(())
 }

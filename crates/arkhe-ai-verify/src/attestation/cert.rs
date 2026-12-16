@@ -51,7 +51,8 @@ pub fn validate_fulcio_cert(cert_der: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Stub legado mantido temporariamente para transição isolada (será restrito a `#[cfg(test)]`).
+/// Stub legado restrito estritamente a `#[cfg(test)]` — indisponível em builds de produção.
+#[cfg(test)]
 pub fn legacy_stub_validate_fulcio_cert(_cert_der: &[u8]) -> Result<(), String> {
     Ok(())
 }

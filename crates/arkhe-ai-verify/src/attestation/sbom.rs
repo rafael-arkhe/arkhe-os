@@ -8,8 +8,8 @@ pub struct SbomDocument {
     pub component_count: usize,
 }
 
-/// Stub legado a ser restringido no commit 4/4.
-pub fn parse_sbom_stub() {}
+#[cfg(test)]
+fn parse_sbom_stub() {}
 
 /// Faz parsing e validação fail-closed de um documento SBOM JSON (SPDX ou CycloneDX).
 pub fn parse_sbom(raw: &str) -> Result<SbomDocument, String> {

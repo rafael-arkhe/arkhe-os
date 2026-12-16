@@ -39,7 +39,7 @@ pub fn load_trust_root_real(raw_json: &[u8]) -> Result<TrustRootConfig, String> 
     Ok(cfg)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn load_trust_root_legacy_stub() -> Result<(), String> {
     Ok(())
 }

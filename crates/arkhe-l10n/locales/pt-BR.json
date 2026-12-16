@@ -110,5 +110,14 @@
   "tui.infer.error.no_runtime": "Nenhum backend de inferência conectado. Configure --runtime-url ou ARKHE_RUNTIME_URL.",
   "tui.infer.error.runtime_request": "Falha ao contatar arkhe-runtime ({url}): {detail}",
   "tui.infer.error.runtime_http": "arkhe-runtime rejeitou a execução (HTTP {status}): {detail}",
-  "tui.infer.error.runtime_invalid_response": "Resposta inválida do arkhe-runtime: record_hash ausente ou malformado."
+  "tui.infer.error.runtime_invalid_response": "Resposta inválida do arkhe-runtime: record_hash ausente ou malformado.",
+  "http.bad_request": "Requisição inválida.",
+  "http.unauthorized": "Não autorizado.",
+  "http.forbidden": "Acesso negado.",
+  "http.not_found": "Recurso não encontrado.",
+  "http.method_not_allowed": "Método HTTP não permitido.",
+  "http.payload_too_large": "Corpo da requisição excede o limite permitido.",
+  "http.unprocessable_entity": "Entidade não processável.",
+  "http.internal_error": "Erro interno do servidor.",
+  "http.service_unavailable": "Serviço indisponível."
 }

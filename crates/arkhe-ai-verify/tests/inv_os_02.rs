@@ -22,3 +22,23 @@ async fn inv_os_02_gate_stub_never_verified() {
     }
     assert_eq!(r.status, ArkheStatus::Partial);
 }
+
+#[test]
+fn inv_os_02_parse_intoto_rejeita_statement_adulterado_fail_closed() {
+    use arkhe_ai_verify::attestation::intoto::parse_intoto_real;
+
+    assert!(parse_intoto_real(b"").is_err());
+    assert!(parse_intoto_real(b"{\"_type\":\"unknown\",\"subject\":[],\"predicateType\":\"\",\"predicate\":null}").is_err());
+
+    let valid = serde_json::json!({
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{
+            "name": "weights.gguf",
+            "digest": {"blake3": "b".repeat(64)}
+        }],
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "predicate": {"builder": {"id": "https://arkhe.dev/builder"}}
+    })
+    .to_string();
+    assert!(parse_intoto_real(valid.as_bytes()).is_ok());
+}

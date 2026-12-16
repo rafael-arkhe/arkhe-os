@@ -1,13 +1,17 @@
-//! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) do `arkhe-os-core`.
+//! Sondas HTTP de liveness (`/healthz`), readiness (`/readyz`) e telemetria (`/v1/*`) do `arkhe-os-core`.
 
-use crate::status::component_status;
+use crate::status::{
+    component_status, BudgetDto, ComponentStatus, InvariantDto, NodeTelemetry,
+    WormEventsResponseDto, DEFAULT_WORMGRAPH_LIMIT,
+};
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::get,
     Json, Router,
 };
+use serde::Deserialize;
 use serde_json::json;
 use std::{
     sync::{
@@ -20,11 +24,18 @@ use std::{
 /// Timeout padrão aplicado às verificações locais de readiness.
 pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Estado compartilhado das sondas de prontidão do runtime local.
+/// Parâmetros de consulta aceitos por `GET /v1/wormgraph/events`.
+#[derive(Debug, Default, Deserialize)]
+pub struct WormEventsQuery {
+    pub limit: Option<usize>,
+}
+
+/// Estado compartilhado das sondas de prontidão e telemetria do runtime local.
 #[derive(Clone)]
 pub struct RuntimeProbeState {
     ready: Arc<AtomicBool>,
     probe_timeout: Duration,
+    telemetry: Arc<NodeTelemetry>,
 }
 
 impl RuntimeProbeState {
@@ -32,12 +43,30 @@ impl RuntimeProbeState {
         Self {
             ready: Arc::new(AtomicBool::new(ready)),
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
+            telemetry: Arc::new(NodeTelemetry::default()),
+        }
+    }
+
+    pub fn from_env(ready: bool) -> Self {
+        Self {
+            ready: Arc::new(AtomicBool::new(ready)),
+            probe_timeout: DEFAULT_PROBE_TIMEOUT,
+            telemetry: Arc::new(NodeTelemetry::from_env()),
         }
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.probe_timeout = timeout;
         self
+    }
+
+    pub fn with_telemetry(mut self, telemetry: NodeTelemetry) -> Self {
+        self.telemetry = Arc::new(telemetry);
+        self
+    }
+
+    pub fn telemetry(&self) -> &NodeTelemetry {
+        &self.telemetry
     }
 
     pub fn set_ready(&self, ready: bool) {
@@ -99,19 +128,54 @@ async fn readyz(State(state): State<RuntimeProbeState>) -> Response {
     }
 }
 
-/// Constrói o roteador Axum do `arkhe-os-core` com `/healthz`, `/readyz`, `/health` e `/status`.
+async fn status_handler(State(state): State<RuntimeProbeState>) -> Json<Vec<ComponentStatus>> {
+    Json(state.telemetry.components())
+}
+
+async fn v1_budget(State(state): State<RuntimeProbeState>) -> Json<BudgetDto> {
+    Json(state.telemetry.budget())
+}
+
+async fn v1_wormgraph_events(
+    State(state): State<RuntimeProbeState>,
+    Query(query): Query<WormEventsQuery>,
+) -> Json<WormEventsResponseDto> {
+    let limit = query.limit.unwrap_or(DEFAULT_WORMGRAPH_LIMIT);
+    Json(state.telemetry.wormgraph_events(limit))
+}
+
+async fn v1_invariants(State(state): State<RuntimeProbeState>) -> Json<Vec<InvariantDto>> {
+    Json(state.telemetry.invariants(state.is_ready()))
+}
+
+/// Constrói o sub-roteador com os endpoints `/status` e `/v1/*` de telemetria viva.
+pub fn telemetry_router(state: RuntimeProbeState) -> Router {
+    Router::new()
+        .route("/status", get(status_handler))
+        .route("/v1/budget", get(v1_budget))
+        .route("/v1/wormgraph/events", get(v1_wormgraph_events))
+        .route("/v1/invariants", get(v1_invariants))
+        .with_state(state)
+}
+
+/// Constrói o roteador Axum do `arkhe-os-core` com `/healthz`, `/readyz`, `/health`, `/status` e `/v1/*`.
 pub fn build_router(state: RuntimeProbeState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
         .route("/health", get(healthz))
         .route("/readyz", get(readyz))
-        .route("/status", get(|| async { Json(component_status()) }))
+        .route("/status", get(status_handler))
+        .route("/v1/budget", get(v1_budget))
+        .route("/v1/wormgraph/events", get(v1_wormgraph_events))
+        .route("/v1/invariants", get(v1_invariants))
         .with_state(state)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::status::MAX_WORMGRAPH_LIMIT;
+    use rusqlite::{params, Connection};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
@@ -158,6 +222,111 @@ mod tests {
         let (status, body) = get_http(addr, "/readyz").await;
         assert_eq!(status, 503);
         assert_eq!(body["ready"], false);
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn telemetry_endpoints_serve_live_budget_wormgraph_invariants_and_verified_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("wormgraph.db");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE events (
+                sequence INTEGER PRIMARY KEY,
+                kind INTEGER NOT NULL,
+                timestamp_ns INTEGER NOT NULL,
+                cid TEXT NOT NULL UNIQUE,
+                record_hash BLOB NOT NULL,
+                payload_hash BLOB NOT NULL
+            );",
+        )
+        .unwrap();
+
+        for seq in 1..=5i64 {
+            let payload = format!("evento-{seq}");
+            let record_hash = blake3::hash(payload.as_bytes()).as_bytes().to_vec();
+            let payload_hash = blake3::hash(format!("p-{seq}").as_bytes())
+                .as_bytes()
+                .to_vec();
+            let cid = format!("bafk{}", hex::encode(&record_hash));
+            conn.execute(
+                "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    seq,
+                    1i32,
+                    1_700_000_000_000_000_000i64 + seq,
+                    cid,
+                    record_hash,
+                    payload_hash
+                ],
+            )
+            .unwrap();
+        }
+        drop(conn);
+
+        let telemetry = NodeTelemetry::new(
+            Some(dir.path().to_path_buf()),
+            BudgetDto::configured(12.5, 50.0, "USD"),
+        );
+        let probe_state = RuntimeProbeState::new(true).with_telemetry(telemetry);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = build_router(probe_state);
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let (status, budget) = get_http(addr, "/v1/budget").await;
+        assert_eq!(status, 200);
+        assert_eq!(budget["configured"], true);
+        assert_eq!(budget["used"], 12.5);
+        assert_eq!(budget["total"], 50.0);
+        assert_eq!(budget["unit"], "USD");
+
+        let (status, wg) = get_http(addr, "/v1/wormgraph/events?limit=2").await;
+        assert_eq!(status, 200);
+        assert_eq!(wg["total"], 5);
+        let events = wg["events"].as_array().unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0]["sequence"], 5);
+        assert_eq!(events[1]["sequence"], 4);
+        assert_eq!(events[0]["kind"], "VERIFY_OK");
+
+        // Limite acima do máximo do servidor é truncado de forma segura.
+        let (status, wg_clamped) = get_http(
+            addr,
+            &format!("/v1/wormgraph/events?limit={}", MAX_WORMGRAPH_LIMIT + 500),
+        )
+        .await;
+        assert_eq!(status, 200);
+        assert_eq!(wg_clamped["events"].as_array().unwrap().len(), 5);
+
+        let (status, invariants) = get_http(addr, "/v1/invariants").await;
+        assert_eq!(status, 200);
+        let invs = invariants.as_array().unwrap();
+        assert!(invs.len() >= 5);
+        assert!(invs
+            .iter()
+            .any(|i| i["id"] == "INV-OS-01" && i["status"] == "VERIFIED"));
+        assert!(invs
+            .iter()
+            .any(|i| i["id"] == "INV-OS-02" && i["status"] == "VERIFIED"));
+        assert!(invs
+            .iter()
+            .any(|i| i["id"] == "INV-OS-03" && i["status"] == "VERIFIED"));
+
+        let (status, comps) = get_http(addr, "/status").await;
+        assert_eq!(status, 200);
+        let comp_list = comps.as_array().unwrap();
+        let liveness = comp_list.iter().find(|c| c["name"] == "liveness").unwrap();
+        assert_eq!(liveness["state"], "UP");
+        assert!(liveness.get("record_hash").is_none());
+
+        let wg_comp = comp_list.iter().find(|c| c["name"] == "wormgraph").unwrap();
+        assert_eq!(wg_comp["state"], "VERIFIED");
+        assert_eq!(wg_comp["record_hash"].as_str().unwrap().len(), 64);
 
         server.abort();
     }

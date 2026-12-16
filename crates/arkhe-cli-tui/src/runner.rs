@@ -664,6 +664,7 @@ mod tests {
                 budget_available: 1.0,
                 exceeds: false,
                 unit: "USD",
+                budget_state: crate::data::BudgetState::Configured,
             }
         }
 

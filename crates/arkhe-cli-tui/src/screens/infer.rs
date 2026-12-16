@@ -4,7 +4,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::Frame;
 
-use crate::components::{render_cost_preview, HashChip};
+use crate::components::{render_cost_preview_for, HashChip};
 use crate::data::{ConnectionInfo, CostEstimate, DataSourceMode, InferenceResult};
 use crate::theme::Palette;
 
@@ -71,16 +71,19 @@ impl InferState {
     }
 
     pub fn confirm(&mut self) -> bool {
-        if self.phase.can_execute() {
-            self.request_id = self.request_id.wrapping_add(1);
-            self.active_request_id = Some(self.request_id);
-            self.result = None;
-            self.error = None;
-            self.phase = InferPhase::Executing;
-            true
-        } else {
-            false
+        if !self.phase.can_execute() {
+            return false;
         }
+        if self.estimate.as_ref().is_some_and(|e| e.exceeds) {
+            self.error = Some(arkhe_l10n::t("tui.infer.error.budget_exceeded").to_string());
+            return false;
+        }
+        self.request_id = self.request_id.wrapping_add(1);
+        self.active_request_id = Some(self.request_id);
+        self.result = None;
+        self.error = None;
+        self.phase = InferPhase::Executing;
+        true
     }
 
     pub fn complete(&mut self, result: InferenceResult) {
@@ -214,7 +217,7 @@ fn render_phase_indicator(
     ];
 
     if let Some(est) = &state.estimate {
-        let preview = render_cost_preview(est);
+        let preview = render_cost_preview_for(est, locale);
         spans.push(Span::raw("   "));
         spans.extend(preview.line.spans);
     }

@@ -41,6 +41,8 @@
   "tui.dashboard.value.missing": "✗ ausente",
   "tui.dashboard.value.exceeded": "✗ excedido",
   "tui.dashboard.value.ok": "✓ OK",
+  "tui.dashboard.value.unconfigured": "○ não configurado",
+  "tui.dashboard.value.unavailable": "⚠ indisponível",
   "tui.infer.title.prompt": " PROMPT ",
   "tui.infer.placeholder.prompt": "(digite o prompt)",
   "tui.infer.title.phase": " CAPACIDADE / FASE ",
@@ -62,6 +64,8 @@
   "tui.infer.actions.done": "r/Esc: reiniciar   Tab/Shift+Tab: trocar tela",
   "tui.infer.actions.failed": "r/Esc: reiniciar   Tab/Shift+Tab: trocar tela",
   "tui.cost_preview.summary": "Custo: {cost} {unit} / {available} disponível",
+  "tui.cost_preview.unconfigured": "Custo: {cost} {unit} (orçamento não configurado)",
+  "tui.cost_preview.unavailable": "Custo: {cost} {unit} (orçamento indisponível)",
   "tui.gates.title": " GATES ",
   "tui.gates.col.id": "ID",
   "tui.gates.col.gate": "GATE",
@@ -110,5 +114,6 @@
   "tui.infer.error.no_runtime": "Nenhum backend de inferência conectado. Configure --runtime-url ou ARKHE_RUNTIME_URL.",
   "tui.infer.error.runtime_request": "Falha ao contatar arkhe-runtime ({url}): {detail}",
   "tui.infer.error.runtime_http": "arkhe-runtime rejeitou a execução (HTTP {status}): {detail}",
-  "tui.infer.error.runtime_invalid_response": "Resposta inválida do arkhe-runtime: record_hash ausente ou malformado."
+  "tui.infer.error.runtime_invalid_response": "Resposta inválida do arkhe-runtime: record_hash ausente ou malformado.",
+  "tui.infer.error.budget_exceeded": "Execução bloqueada: custo estimado excede o orçamento disponível."
 }

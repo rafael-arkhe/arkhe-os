@@ -5,7 +5,7 @@ use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::components::render_status_badge;
-use crate::data::{ConnectionInfo, DataSourceMode, GlobalState};
+use crate::data::{BudgetState, ConnectionInfo, DataSourceMode, GlobalState};
 use crate::theme::Palette;
 
 pub fn render(frame: &mut Frame<'_>, area: Rect, state: &GlobalState) {
@@ -81,12 +81,8 @@ fn render_verdict(
             },
         ),
     ]));
-    lines.push(Line::from(vec![
-        Span::styled(
-            arkhe_l10n::t_for(locale, "tui.dashboard.label.budget"),
-            Palette::dim(),
-        ),
-        Span::styled(
+    let (budget_value, budget_style) = match state.budget_state {
+        BudgetState::Configured => (
             format!("{:.2} / {:.2}", state.budget_used, state.budget_total),
             if state.budget_exceeded() {
                 Style::default().fg(Palette::FAILED)
@@ -94,6 +90,21 @@ fn render_verdict(
                 Palette::base()
             },
         ),
+        BudgetState::Unconfigured => (
+            arkhe_l10n::t_for(locale, "tui.dashboard.value.unconfigured").to_string(),
+            Palette::muted(),
+        ),
+        BudgetState::Unavailable => (
+            arkhe_l10n::t_for(locale, "tui.dashboard.value.unavailable").to_string(),
+            Style::default().fg(Palette::PARTIAL),
+        ),
+    };
+    lines.push(Line::from(vec![
+        Span::styled(
+            arkhe_l10n::t_for(locale, "tui.dashboard.label.budget"),
+            Palette::dim(),
+        ),
+        Span::styled(budget_value, budget_style),
     ]));
 
     frame.render_widget(Paragraph::new(lines), inner);
@@ -230,16 +241,23 @@ fn render_footer(
                 arkhe_l10n::t_for(locale, "tui.dashboard.label.budget_state"),
                 Palette::muted(),
             ),
-            if state.budget_exceeded() {
-                Span::styled(
+            match state.budget_state {
+                BudgetState::Configured if state.budget_exceeded() => Span::styled(
                     arkhe_l10n::t_for(locale, "tui.dashboard.value.exceeded"),
                     Style::default().fg(Palette::FAILED),
-                )
-            } else {
-                Span::styled(
+                ),
+                BudgetState::Configured => Span::styled(
                     arkhe_l10n::t_for(locale, "tui.dashboard.value.ok"),
                     Style::default().fg(Palette::VERIFIED),
-                )
+                ),
+                BudgetState::Unconfigured => Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.dashboard.value.unconfigured"),
+                    Palette::muted(),
+                ),
+                BudgetState::Unavailable => Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.dashboard.value.unavailable"),
+                    Style::default().fg(Palette::PARTIAL),
+                ),
             },
         ]),
     ];

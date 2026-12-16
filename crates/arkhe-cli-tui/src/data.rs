@@ -155,23 +155,44 @@ pub struct Invariant {
     pub status: ArkheStatus,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum BudgetState {
+    Configured,
+    #[default]
+    Unconfigured,
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum TelemetryState {
+    #[default]
+    Available,
+    Unavailable,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GlobalState {
     pub status: ArkheStatus,
     pub trust_anchor: Option<String>,
     pub budget_used: f64,
     pub budget_total: f64,
+    #[serde(default)]
+    pub budget_state: BudgetState,
     pub last_check_ns: Option<u64>,
     pub gates_ok: usize,
     pub gates_total: usize,
     pub invariants_ok: usize,
     pub invariants_total: usize,
     pub events_total: u64,
+    #[serde(default)]
+    pub wormgraph_telemetry: TelemetryState,
+    #[serde(default)]
+    pub invariants_telemetry: TelemetryState,
 }
 
 impl GlobalState {
     pub fn budget_exceeded(&self) -> bool {
-        self.budget_used > self.budget_total
+        self.budget_state == BudgetState::Configured && self.budget_used > self.budget_total
     }
 }
 
@@ -181,6 +202,8 @@ pub struct CostEstimate {
     pub budget_available: f64,
     pub exceeds: bool,
     pub unit: &'static str,
+    #[serde(default)]
+    pub budget_state: BudgetState,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -314,12 +337,13 @@ impl DataSource for MockDataSource {
     fn estimate_cost(&self, prompt: &str, _capability: &str) -> CostEstimate {
         let tokens = (prompt.chars().count() / 4).max(1);
         let estimated = (tokens as f64 / 1000.0) * 0.001;
-        let available = self.state.budget_total - self.state.budget_used;
+        let available = (self.state.budget_total - self.state.budget_used).max(0.0);
         CostEstimate {
             estimated_cost: estimated,
             budget_available: available,
-            exceeds: estimated > available,
+            exceeds: self.state.budget_state == BudgetState::Configured && estimated > available,
             unit: "USD",
+            budget_state: self.state.budget_state,
         }
     }
 

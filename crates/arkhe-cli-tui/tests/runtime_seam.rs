@@ -286,3 +286,157 @@ fn seam_unreachable_live_endpoint_fails_closed_in_runner() {
     let infer_en = render_text(&app, &infer, &source, Locale::EnUs);
     assert!(infer_en.contains("Inference blocked"));
 }
+
+#[test]
+fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
+    let verified_hash = *blake3::hash(b"seam-verified-ledger-head").as_bytes();
+    let verified_hex = hex::encode(verified_hash);
+    let hash_for_status = verified_hex.clone();
+
+    let router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(move || {
+                let h = hash_for_status.clone();
+                async move {
+                    Json(json!([
+                        { "name": "liveness", "state": "UP", "detail": "node alive" },
+                        { "name": "wormgraph", "state": "VERIFIED", "detail": "BLAKE3 chain verified", "record_hash": h },
+                        { "name": "forged", "state": "VERIFIED", "detail": "missing hash must stay unverified" },
+                        { "name": "zero_hash", "state": "VERIFIED", "detail": "all-zero hash rejected", "record_hash": "0000000000000000000000000000000000000000000000000000000000000000" }
+                    ]))
+                }
+            }),
+        )
+        .route(
+            "/v1/budget",
+            get(|| async {
+                Json(json!({
+                    "configured": true,
+                    "used": 10.0,
+                    "total": 10.0,
+                    "unit": "USD"
+                }))
+            }),
+        )
+        .route(
+            "/v1/wormgraph/events",
+            get(|| async {
+                Json(json!({
+                    "total": 2,
+                    "events": [
+                        {
+                            "sequence": 42,
+                            "kind": "VERIFY_OK",
+                            "summary": "Live ledger verification passed",
+                            "cid": "bafk9876543210abcdef9876543210abcdef9876543210abcdef9876543210abcd",
+                            "timestamp_ns": 1700000042000000000u64,
+                            "payload_hex": "cafebabe"
+                        },
+                        {
+                            "sequence": 41,
+                            "kind": "BOOT",
+                            "summary": "Node booted",
+                            "cid": "bafk1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcd",
+                            "timestamp_ns": 1700000041000000000u64
+                        }
+                    ]
+                }))
+            }),
+        )
+        .route(
+            "/v1/invariants",
+            get(|| async {
+                Json(json!([
+                    {
+                        "id": "INV-OS-01",
+                        "statement": "Liveness is not verification",
+                        "falsifier": "liveness reports VERIFIED",
+                        "category": "AUDIT",
+                        "status": "VERIFIED"
+                    },
+                    {
+                        "id": "INV-OS-03",
+                        "statement": "Budget limit respected",
+                        "falsifier": "spend exceeds total",
+                        "category": "SAFETY",
+                        "status": "FAILED"
+                    }
+                ]))
+            }),
+        );
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _handle = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build seam telemetry server");
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind ephemeral port");
+            let addr = listener.local_addr().expect("local addr");
+            tx.send(addr).expect("send addr");
+            let _ = axum::serve(listener, router).await;
+        });
+    });
+    let addr = rx.recv().expect("receive addr");
+    let base_url = format!("http://{addr}");
+
+    let config = arkhe_cli_tui::runtime::RuntimeConfig::new(base_url.clone())
+        .with_runtime_url(Some(base_url))
+        .with_trust_anchor(Some("arkhe:live-telemetry-node".into()));
+    let source = RuntimeDataSource::from_config_without_polling(config);
+    source.poll_once();
+
+    // Only the component with a valid non-zero 32-byte record_hash is Verified (INV-TUI-02)
+    let state = source.global_state();
+    assert_eq!(state.gates_ok, 1);
+    assert_eq!(state.gates_total, 4);
+    assert_eq!(state.invariants_ok, 1);
+    assert_eq!(state.invariants_total, 2);
+    assert_eq!(state.events_total, 2);
+
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    // Dashboard shows real budget figures (10.00 / 10.00), gates 1/4, invariants 1/2, events 2
+    let dash_en = render_text(&app, &infer, &source, Locale::EnUs);
+    assert!(dash_en.contains("10.00 / 10.00"));
+    assert!(dash_en.contains("1/4"));
+    assert!(dash_en.contains("1/2"));
+
+    // WormGraph tab displays live records instead of empty placeholder
+    app.set_screen(Screen::WormGraph);
+    let wg_en = render_text(&app, &infer, &source, Locale::EnUs);
+    assert!(!wg_en.contains("No WormGraph events available"));
+    assert!(wg_en.contains("#42"));
+    assert!(wg_en.contains("Live ledger verification passed"));
+
+    // Invariants tab displays live evaluated invariants instead of empty placeholder
+    app.set_screen(Screen::Invariants);
+    let inv_en = render_text(&app, &infer, &source, Locale::EnUs);
+    assert!(!inv_en.contains("No invariants published"));
+    assert!(inv_en.contains("INV-OS-01"));
+    assert!(inv_en.contains("INV-OS-03"));
+
+    // Infer tab previews exhausted budget and blocks confirm()
+    app.set_screen(Screen::Infer);
+    for ch in "budget test".chars() {
+        handle_key(&mut app, &mut infer, &source, key(KeyCode::Char(ch)));
+    }
+    handle_key(&mut app, &mut infer, &source, key(KeyCode::Enter));
+    assert_eq!(infer.phase, InferPhase::Previewing);
+    assert!(infer.estimate.as_ref().unwrap().exceeds);
+
+    let cmd = handle_key(&mut app, &mut infer, &source, key(KeyCode::Enter));
+    assert!(
+        cmd.is_none(),
+        "confirming over-budget prompt must NOT emit Execute command"
+    );
+    assert_eq!(infer.phase, InferPhase::Previewing);
+    let infer_en = render_text(&app, &infer, &source, Locale::EnUs);
+    assert!(infer_en.contains('\u{2717}'));
+}

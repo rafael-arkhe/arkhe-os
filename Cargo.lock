@@ -128,11 +128,13 @@ dependencies = [
  "arkhe-telemetry",
  "axum",
  "blake3",
+ "http-body-util",
  "postcard",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tokio",
+ "tower",
  "tracing",
 ]
 
@@ -185,6 +187,7 @@ dependencies = [
 [[package]]
 name = "arkhe-core"
 version = "0.1.0"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2#7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2"
 dependencies = [
  "async-trait",
  "blake3",
@@ -352,14 +355,18 @@ dependencies = [
  "arkhe-telemetry",
  "axum",
  "blake3",
+ "hex",
  "http-body-util",
  "opentelemetry",
  "opentelemetry_sdk",
  "reqwest 0.12.28",
+ "rusqlite",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
 ]
@@ -432,8 +439,9 @@ dependencies = [
 [[package]]
 name = "arkhe-runtime-client"
 version = "0.1.0"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2#7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2"
 dependencies = [
- "arkhe-core 0.1.0",
+ "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2)",
  "hex",
  "reqwest 0.12.28",
  "serde",

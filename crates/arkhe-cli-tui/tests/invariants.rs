@@ -166,6 +166,7 @@ fn infer_state_machine_blocks_illegal_transitions() {
         budget_available: 10.0,
         exceeds: false,
         unit: "USD",
+        budget_state: arkhe_cli_tui::data::BudgetState::Configured,
     });
     assert_eq!(state.phase, InferPhase::Previewing);
     assert!(state.confirm());

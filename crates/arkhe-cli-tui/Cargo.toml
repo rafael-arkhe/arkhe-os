@@ -13,6 +13,7 @@ path = "src/main.rs"
 test-utils = []
 
 [dependencies]
+arkhe-federation-proto = { workspace = true }
 arkhe-l10n = { path = "../arkhe-l10n" }
 arkhe-runtime-client = { workspace = true }
 blake3 = { workspace = true }
@@ -29,3 +30,5 @@ tokio = { workspace = true }
 [dev-dependencies]
 arkhe-cli-tui = { path = ".", features = ["test-utils"] }
 axum = { workspace = true }
+rcgen = "0.13"
+tokio-stream = { version = "0.1", features = ["net"] }

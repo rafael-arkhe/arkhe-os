@@ -9,6 +9,7 @@ name = "arkhe-mcp"
 path = "src/main.rs"
 
 [dependencies]
+arkhe-federation-proto = { workspace = true }
 arkhe-health = { workspace = true, features = ["axum"] }
 arkhe-l10n = { path = "../arkhe-l10n" }
 arkhe-observability = { path = "../arkhe-observability" }
@@ -26,4 +27,6 @@ axum = { workspace = true }
 
 [dev-dependencies]
 http-body-util = "0.1"
+rcgen = "0.13"
+tokio-stream = { version = "0.1", features = ["net"] }
 tower = { workspace = true, features = ["util"] }

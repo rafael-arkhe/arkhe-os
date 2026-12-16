@@ -70,6 +70,7 @@ arkhe-verify-primitives = { git = "https://github.com/rafael-arkhe/arkhe", rev =
 arkhe-health = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "a2d594136f80ee9dc187e20aacb3eb8a61740a3a", features = ["axum"] }
 arkhe-telemetry = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "7e7bd10cf9052acaa17bca9fcac039c250f9e66f" }
 arkhe-runtime-client = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "7623b034ced26f5d6f2ee1d8a5a85e565b51cbc2" }
+arkhe-federation-proto = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "87a3615b426a66da151157fa3644e38250295fd5", default-features = false, features = ["ring"] }
 ed25519-dalek = "3.0"
 bs58 = "0.5"
 cid = { version = "0.11", default-features = false, features = ["alloc", "serde-codec"] }

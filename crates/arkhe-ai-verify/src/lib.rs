@@ -130,7 +130,8 @@ pub async fn verify_artifact_real(
     Ok(VerifyResult { gates, status })
 }
 
-pub async fn verify_artifact(
+#[allow(dead_code)]
+async fn verify_artifact_legacy_stub(
     _path: &Path,
     _sig: Option<&[u8]>,
     _anchor: &TrustAnchor,
@@ -158,6 +159,14 @@ pub async fn verify_artifact(
     })
 }
 
+pub async fn verify_artifact(
+    path: &Path,
+    sig: Option<&[u8]>,
+    anchor: &TrustAnchor,
+) -> Result<VerifyResult, String> {
+    verify_artifact_real(path, sig, anchor).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::gguf::*;
@@ -171,14 +180,13 @@ mod tests {
         let bad_path = dir.path().join("corrupt.safetensors");
         std::fs::write(&bad_path, b"bad").unwrap();
 
-        // Stub atual retorna Verified nos gates 0 e 1 mesmo para arquivo corrompido.
-        let stub_res = verify_artifact(&bad_path, Some(b"forged"), &TrustAnchor::default())
-            .await
-            .unwrap();
+        let stub_res =
+            verify_artifact_legacy_stub(&bad_path, Some(b"forged"), &TrustAnchor::default())
+                .await
+                .unwrap();
         assert_eq!(stub_res.gates[0].status, ArkheStatus::Verified);
 
-        // Implementação real rejeita arquivo corrompido e assinatura forjada fail-closed.
-        let real_bad = verify_artifact_real(&bad_path, Some(b"forged"), &TrustAnchor::default())
+        let real_bad = verify_artifact(&bad_path, Some(b"forged"), &TrustAnchor::default())
             .await
             .unwrap();
         assert_eq!(real_bad.gates[0].status, ArkheStatus::Failed);

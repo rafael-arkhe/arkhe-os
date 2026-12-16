@@ -71,7 +71,7 @@ pub fn parse_sbom_real(raw: &[u8]) -> Result<SbomDocument, String> {
     Err("FAIL_CLOSED: formato SBOM não reconhecido (esperado SPDX ou CycloneDX)".to_string())
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 fn parse_sbom_legacy_stub() {}
 
 pub fn parse_sbom(raw: &[u8]) -> Result<SbomDocument, String> {

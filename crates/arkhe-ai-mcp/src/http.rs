@@ -253,10 +253,13 @@ async fn mcp(State(state): State<McpProbeState>, Json(body): Json<Value>) -> Jso
     }
 }
 
-/// Constrói a rota autenticada `POST /mcp` com middleware Bearer fail-closed.
+/// Constrói as rotas autenticadas `/mcp` (JSON-RPC compatível) e `/mcp/stream` (Streamable HTTP `rmcp`)
+/// com middleware Bearer fail-closed.
 pub fn mcp_route(state: McpProbeState) -> Router {
+    let rmcp_service = crate::rmcp_server::streamable_http_service(state.runtime_client().cloned());
     Router::new()
         .route("/mcp", post(mcp))
+        .nest_service("/mcp/stream", rmcp_service)
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_mcp_bearer_auth,

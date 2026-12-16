@@ -1,6 +1,7 @@
 pub mod frame;
 pub mod http;
 pub mod preamble;
+pub mod rmcp_server;
 pub mod rpc;
 pub mod server;
 

@@ -44,11 +44,22 @@ fn build_app(registry: Arc<HealthRegistry>, state: McpProbeState) -> Router {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    if std::env::args().skip(1).any(|arg| arg == "--stdio") {
+        let client = arkhe_ai_mcp::rpc::RuntimeHttpClient::from_env();
+        return match arkhe_ai_mcp::rmcp_server::serve_rmcp_stdio(client).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("arkhe-os-mcp: erro: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     if std::env::args().skip(1).any(|arg| arg == "--probe-readyz") {
         return match probe_readyz(&resolve_bind_addr()).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
-                eprintln!("arkhe-mcp: erro: {err}");
+                eprintln!("arkhe-os-mcp: erro: {err}");
                 ExitCode::FAILURE
             }
         };
@@ -57,7 +68,7 @@ async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("arkhe-mcp: erro: {err}");
+            eprintln!("arkhe-os-mcp: erro: {err}");
             ExitCode::FAILURE
         }
     }

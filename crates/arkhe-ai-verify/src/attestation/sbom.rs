@@ -71,7 +71,12 @@ pub fn parse_sbom_real(raw: &[u8]) -> Result<SbomDocument, String> {
     Err("FAIL_CLOSED: formato SBOM não reconhecido (esperado SPDX ou CycloneDX)".to_string())
 }
 
-pub fn parse_sbom() {}
+#[allow(dead_code)]
+fn parse_sbom_legacy_stub() {}
+
+pub fn parse_sbom(raw: &[u8]) -> Result<SbomDocument, String> {
+    parse_sbom_real(raw)
+}
 
 #[cfg(test)]
 mod tests {
@@ -79,7 +84,7 @@ mod tests {
 
     #[test]
     fn contract_parse_sbom_stub_vs_real() {
-        parse_sbom();
+        parse_sbom_legacy_stub();
 
         let spdx = serde_json::json!({
             "spdxVersion": "SPDX-2.3",
@@ -87,11 +92,11 @@ mod tests {
             "packages": [{"name": "arkhe-os", "versionInfo": "0.1.0"}]
         })
         .to_string();
-        let parsed = parse_sbom_real(spdx.as_bytes()).expect("SPDX válido");
+        let parsed = parse_sbom(spdx.as_bytes()).expect("SPDX válido");
         assert_eq!(parsed.format, SbomFormat::Spdx);
         assert_eq!(parsed.component_count, 1);
 
-        assert!(parse_sbom_real(b"").is_err());
-        assert!(parse_sbom_real(b"{}").is_err());
+        assert!(parse_sbom(b"").is_err());
+        assert!(parse_sbom(b"{}").is_err());
     }
 }

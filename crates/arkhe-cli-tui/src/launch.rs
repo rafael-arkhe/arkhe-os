@@ -16,6 +16,10 @@ pub struct CliArgs {
     /// Executa com dados simulados locais e exibe o banner [DEMO] em todas as telas
     #[arg(long, default_value_t = false)]
     pub demo: bool,
+
+    /// Encerra com código de erro na inicialização se o nó arkhe-os estiver desconectado
+    #[arg(long, default_value_t = false)]
+    pub fail_fast: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +30,7 @@ pub enum LaunchMode {
         runtime_url: Option<String>,
         trust_anchor: Option<String>,
         runtime_token: Option<String>,
+        fail_fast: bool,
     },
 }
 
@@ -38,6 +43,7 @@ impl LaunchMode {
                 runtime_url,
                 trust_anchor,
                 runtime_token,
+                ..
             } => Some(
                 RuntimeConfig::new(endpoint)
                     .with_runtime_url(runtime_url)
@@ -77,5 +83,6 @@ where
         runtime_url,
         trust_anchor,
         runtime_token,
+        fail_fast: cli.fail_fast,
     }
 }

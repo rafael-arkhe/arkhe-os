@@ -25,6 +25,7 @@ fn main() -> ExitCode {
             runtime_url,
             trust_anchor,
             runtime_token,
+            fail_fast: _,
         } => {
             let config = RuntimeConfig::new(endpoint)
                 .with_runtime_url(runtime_url)
@@ -67,6 +68,7 @@ mod tests {
                 runtime_url: None,
                 trust_anchor: None,
                 runtime_token: None,
+                fail_fast: false,
             }
         );
     }
@@ -87,6 +89,7 @@ mod tests {
                 runtime_url: Some("http://arkhe-runtime:8090".into()),
                 trust_anchor: Some("arkhe:reference-node-2026".into()),
                 runtime_token: None,
+                fail_fast: false,
             }
         );
 
@@ -109,6 +112,7 @@ mod tests {
                 runtime_url: Some("http://10.0.0.6:9090".into()),
                 trust_anchor: None,
                 runtime_token: None,
+                fail_fast: false,
             }
         );
     }

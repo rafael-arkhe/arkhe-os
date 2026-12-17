@@ -115,6 +115,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             runtime_url: None,
             trust_anchor: None,
             runtime_token: None,
+            fail_fast: false,
         }
     );
 
@@ -132,6 +133,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             runtime_url: Some("http://arkhe-runtime.local:8090".into()),
             trust_anchor: Some("arkhe:seam-anchor-2026".into()),
             runtime_token: Some("tok-seam".into()),
+            fail_fast: false,
         }
     );
 
@@ -141,6 +143,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
         "http://127.0.0.1:9001",
         "--runtime-url",
         "http://127.0.0.1:9002",
+        "--fail-fast",
     ]);
     assert_eq!(
         resolve_launch_mode(&flag_cli, |k| match k {
@@ -153,6 +156,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             runtime_url: Some("http://127.0.0.1:9002".into()),
             trust_anchor: None,
             runtime_token: None,
+            fail_fast: true,
         }
     );
 

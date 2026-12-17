@@ -56,6 +56,10 @@ pub struct App {
     pub focus: Focus,
     pub selected: usize,
     pub show_detail: bool,
+    pub show_help: bool,
+    pub filter_active: bool,
+    pub filter_query: String,
+    pub status_notice: Option<String>,
     pub should_quit: bool,
     pub wormgraph_selected: usize,
     pub invariants_selected: usize,
@@ -69,6 +73,10 @@ impl Default for App {
             focus: Focus::Navigation,
             selected: 0,
             show_detail: false,
+            show_help: false,
+            filter_active: false,
+            filter_query: String::new(),
+            status_notice: None,
             should_quit: false,
             wormgraph_selected: 0,
             invariants_selected: 0,
@@ -82,10 +90,40 @@ impl App {
         Self::default()
     }
 
+    pub fn reset_screen_overlays(&mut self) {
+        self.show_detail = false;
+        self.show_help = false;
+        self.filter_active = false;
+        self.filter_query.clear();
+        self.status_notice = None;
+    }
+
+    pub fn clear_filter(&mut self) {
+        self.filter_active = false;
+        self.filter_query.clear();
+        match self.screen {
+            Screen::WormGraph => self.wormgraph_selected = 0,
+            Screen::Invariants => self.invariants_selected = 0,
+            _ => {}
+        }
+    }
+
+    pub fn toggle_help(&mut self) {
+        self.show_help = !self.show_help;
+    }
+
+    pub fn set_notice(&mut self, notice: impl Into<String>) {
+        self.status_notice = Some(notice.into());
+    }
+
+    pub fn clear_notice(&mut self) {
+        self.status_notice = None;
+    }
+
     pub fn next_screen(&mut self) {
         let i = (self.screen.index() + 1) % Screen::ALL.len();
         self.screen = Screen::ALL[i];
-        self.show_detail = false;
+        self.reset_screen_overlays();
     }
 
     pub fn prev_screen(&mut self) {
@@ -95,12 +133,12 @@ impl App {
             self.screen.index() - 1
         };
         self.screen = Screen::ALL[i];
-        self.show_detail = false;
+        self.reset_screen_overlays();
     }
 
     pub fn set_screen(&mut self, s: Screen) {
         self.screen = s;
-        self.show_detail = false;
+        self.reset_screen_overlays();
     }
 
     pub fn scroll_down(&mut self, data: &dyn DataSource) {

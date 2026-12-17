@@ -17,13 +17,13 @@ fn live_default_endpoint_renders_disconnected_banner_when_unreachable() {
     assert_eq!(data.connection_info().mode, DataSourceMode::Disconnected);
     assert!(!data.is_demo());
 
-    let app = App::new();
+    let mut app = App::new();
     let infer_state = InferState::default();
 
     let backend = TestBackend::new(100, 24);
     let mut terminal = Terminal::new(backend).expect("create test terminal");
     terminal
-        .draw(|f| draw(f, &app, &infer_state, &data))
+        .draw(|f| draw(f, &mut app, &infer_state, &data))
         .expect("draw disconnected screen");
 
     let buffer = terminal.backend().buffer();
@@ -106,7 +106,7 @@ fn demo_banner_renders_on_all_five_screens_with_symbol_text_and_partial_color() 
         let backend = TestBackend::new(100, 24);
         let mut terminal = Terminal::new(backend).expect("create test terminal");
         terminal
-            .draw(|f| draw(f, &app, &infer_state, &data))
+            .draw(|f| draw(f, &mut app, &infer_state, &data))
             .expect("draw screen");
 
         let buffer = terminal.backend().buffer();
@@ -154,7 +154,7 @@ fn demo_inference_uses_blake3_and_labels_demo_digest() {
     let backend = TestBackend::new(120, 24);
     let mut terminal = Terminal::new(backend).expect("create test terminal");
     terminal
-        .draw(|f| draw(f, &app, &infer_state, &data))
+        .draw(|f| draw(f, &mut app, &infer_state, &data))
         .expect("draw infer done screen");
 
     let rendered: String = terminal

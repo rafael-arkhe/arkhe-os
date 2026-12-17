@@ -116,7 +116,7 @@ fn infer_hints_match_key_routing_and_never_advertise_esc_quit() {
     let backend = TestBackend::new(120, 30);
     let mut terminal = Terminal::new(backend).expect("test terminal");
     terminal
-        .draw(|f| draw(f, &app, &infer, &data))
+        .draw(|f| draw(f, &mut app, &infer, &data))
         .expect("draw infer screen");
     let buffer = terminal.backend().buffer();
     let rendered: String = buffer.content().iter().map(|c| c.symbol()).collect();

@@ -1,6 +1,7 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) e roteamento MCP do `arkhe-ai-mcp`.
 
 use crate::rpc::{handle_rpc, handle_rpc_async_value, RuntimeHttpClient};
+use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use axum::{
     extract::{Json, Request, State},
     http::{header, HeaderValue, StatusCode},
@@ -115,6 +116,10 @@ impl McpProbeState {
         self
     }
 
+    pub fn probe_timeout(&self) -> Duration {
+        self.probe_timeout
+    }
+
     pub fn with_runtime_client(mut self, client: Option<RuntimeHttpClient>) -> Self {
         self.runtime_client = client;
         self
@@ -195,52 +200,6 @@ async fn require_mcp_bearer_auth(
     }
 }
 
-async fn healthz() -> Response {
-    (
-        StatusCode::OK,
-        Json(json!({
-            "status": "ok",
-            "service": "arkhe-ai-mcp",
-        })),
-    )
-        .into_response()
-}
-
-async fn readyz(State(state): State<McpProbeState>) -> Response {
-    let check = tokio::time::timeout(state.probe_timeout, async {
-        if !state.is_ready() {
-            return false;
-        }
-        let probe_req = r#"{"jsonrpc":"2.0","id":0,"method":"tools/list"}"#;
-        let raw = handle_rpc(probe_req);
-        serde_json::from_str::<Value>(&raw)
-            .map(|value| value.get("result").is_some())
-            .unwrap_or(false)
-    })
-    .await;
-
-    match check {
-        Ok(true) => (
-            StatusCode::OK,
-            Json(json!({
-                "ready": true,
-                "service": "arkhe-ai-mcp",
-                "rpc": "ready",
-            })),
-        )
-            .into_response(),
-        _ => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({
-                "ready": false,
-                "service": "arkhe-ai-mcp",
-                "rpc": "unavailable",
-            })),
-        )
-            .into_response(),
-    }
-}
-
 async fn mcp(State(state): State<McpProbeState>, Json(body): Json<Value>) -> Json<Value> {
     Json(handle_rpc_async_value(&body, state.runtime_client()).await)
 }
@@ -259,12 +218,27 @@ pub fn mcp_route(state: McpProbeState) -> Router {
 /// Constrói o roteador Axum do `arkhe-ai-mcp` com `/healthz`, `/readyz`, `/health` (sem autenticação)
 /// e `/mcp` (protegido por Bearer token fail-closed).
 pub fn build_router(state: McpProbeState) -> Router {
+    let token_state = state.clone();
+    let ready_state = state.clone();
+    let registry = Arc::new(
+        HealthRegistry::new("arkhe-ai-mcp")
+            .with_check(SyncHealthCheck::new("mcp_auth_token", move || {
+                token_state.has_mcp_token()
+            }))
+            .with_check(SyncHealthCheck::new("runtime_ready", move || {
+                ready_state.is_ready()
+            }))
+            .with_check(SyncHealthCheck::new("json_rpc", || {
+                let raw = handle_rpc(r#"{"jsonrpc":"2.0","id":"readyz","method":"ping"}"#);
+                serde_json::from_str::<Value>(&raw)
+                    .map(|v| v.get("result").is_some() && v.get("error").is_none())
+                    .unwrap_or(false)
+            })),
+    );
     Router::new()
-        .route("/healthz", get(healthz))
         .route("/health", get(|| async { "OK" }))
-        .route("/readyz", get(readyz))
-        .with_state(state.clone())
         .merge(mcp_route(state))
+        .merge(arkhe_health::axum::router(registry))
 }
 
 #[cfg(test)]
@@ -311,7 +285,9 @@ mod tests {
 
     #[tokio::test]
     async fn healthz_and_readyz_reflect_mcp_runtime_state() {
-        let probe_state = McpProbeState::new(true);
+        let probe_state = McpProbeState::new(true)
+            .with_mcp_token(TEST_MCP_TOKEN)
+            .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = build_router(probe_state.clone());
@@ -321,7 +297,7 @@ mod tests {
 
         let (status, body) = get_http(addr, "/healthz").await;
         assert_eq!(status, 200);
-        assert_eq!(body["status"], "ok");
+        assert_eq!(body["alive"], true);
         assert_eq!(body["service"], "arkhe-ai-mcp");
 
         let (status, body) = get_http(addr, "/readyz").await;

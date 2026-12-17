@@ -4,9 +4,25 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Wrap};
 use ratatui::Frame;
 
+use crate::app::Screen;
 use crate::components::{render_cost_preview_with_locale, HashChip};
-use crate::data::{ConnectionInfo, CostEstimate, CostVerdict, DataSourceMode, InferenceResult};
+use crate::data::{
+    ConnectionInfo, CostEstimate, CostVerdict, DataSourceMode, InferenceResult,
+    TelemetryCapabilities,
+};
+use crate::interaction::{format_infer_action_hints, UiKeyContext};
 use crate::theme::Palette;
+
+/// Capacidades suportadas alinhadas ao mapeamento de intenções em `runtime.rs` / `arkhe-runtime-client`.
+pub const SUPPORTED_CAPABILITIES: [&str; 7] = [
+    "text_generation",
+    "query_knowledge_base",
+    "triage_report",
+    "implement",
+    "simulate",
+    "publish",
+    "release_software",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InferPhase {
@@ -26,6 +42,7 @@ impl InferPhase {
 #[derive(Debug, Clone)]
 pub struct InferState {
     pub prompt: String,
+    pub cursor: usize,
     pub capability: String,
     pub phase: InferPhase,
     pub estimate: Option<CostEstimate>,
@@ -39,7 +56,8 @@ impl Default for InferState {
     fn default() -> Self {
         Self {
             prompt: String::new(),
-            capability: "text_generation".into(),
+            cursor: 0,
+            capability: SUPPORTED_CAPABILITIES[0].into(),
             phase: InferPhase::Editing,
             estimate: None,
             result: None,
@@ -51,16 +69,80 @@ impl Default for InferState {
 }
 
 impl InferState {
+    fn byte_index_for_char(&self, char_idx: usize) -> usize {
+        self.prompt
+            .char_indices()
+            .nth(char_idx)
+            .map_or(self.prompt.len(), |(idx, _)| idx)
+    }
+
     pub fn type_char(&mut self, c: char) {
         if self.phase == InferPhase::Editing {
-            self.prompt.push(c);
+            let char_len = self.prompt.chars().count();
+            let pos = self.cursor.min(char_len);
+            let byte_idx = self.byte_index_for_char(pos);
+            self.prompt.insert(byte_idx, c);
+            self.cursor = pos + 1;
         }
     }
 
     pub fn backspace(&mut self) {
         if self.phase == InferPhase::Editing {
-            self.prompt.pop();
+            let char_len = self.prompt.chars().count();
+            let pos = self.cursor.min(char_len);
+            if pos > 0 {
+                let start = self.byte_index_for_char(pos - 1);
+                let end = self.byte_index_for_char(pos);
+                self.prompt.replace_range(start..end, "");
+                self.cursor = pos - 1;
+            }
         }
+    }
+
+    pub fn move_cursor_left(&mut self) {
+        if self.phase == InferPhase::Editing {
+            let char_len = self.prompt.chars().count();
+            self.cursor = self.cursor.min(char_len).saturating_sub(1);
+        }
+    }
+
+    pub fn move_cursor_right(&mut self) {
+        if self.phase == InferPhase::Editing {
+            let char_len = self.prompt.chars().count();
+            self.cursor = (self.cursor.min(char_len) + 1).min(char_len);
+        }
+    }
+
+    pub fn move_cursor_home(&mut self) {
+        if self.phase == InferPhase::Editing {
+            self.cursor = 0;
+        }
+    }
+
+    pub fn move_cursor_end(&mut self) {
+        if self.phase == InferPhase::Editing {
+            self.cursor = self.prompt.chars().count();
+        }
+    }
+
+    pub fn cycle_capability(&mut self) {
+        if self.phase != InferPhase::Editing {
+            return;
+        }
+        let current_idx = SUPPORTED_CAPABILITIES
+            .iter()
+            .position(|cap| cap.eq_ignore_ascii_case(self.capability.trim()))
+            .unwrap_or(0);
+        let next_idx = (current_idx + 1) % SUPPORTED_CAPABILITIES.len();
+        self.capability = SUPPORTED_CAPABILITIES[next_idx].to_string();
+    }
+
+    pub fn can_confirm(&self) -> bool {
+        self.phase.can_execute()
+            && self
+                .estimate
+                .as_ref()
+                .is_some_and(|est| est.verdict.allows_execution())
     }
 
     pub fn request_preview(&mut self, estimate: CostEstimate) {
@@ -71,11 +153,7 @@ impl InferState {
     }
 
     pub fn confirm(&mut self) -> bool {
-        let verdict_allows = self
-            .estimate
-            .as_ref()
-            .is_some_and(|est| est.verdict.allows_execution());
-        if self.phase.can_execute() && verdict_allows {
+        if self.can_confirm() {
             self.request_id = self.request_id.wrapping_add(1);
             self.active_request_id = Some(self.request_id);
             self.result = None;
@@ -172,12 +250,36 @@ fn render_prompt(
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let text = if state.prompt.is_empty() {
-        arkhe_l10n::t_for(locale, "tui.infer.placeholder.prompt").to_string()
-    } else {
-        state.prompt.clone()
-    };
-    frame.render_widget(Paragraph::new(text).style(Palette::base()), inner);
+    if state.prompt.is_empty() {
+        frame.render_widget(
+            Paragraph::new(arkhe_l10n::t_for(locale, "tui.infer.placeholder.prompt"))
+                .style(Palette::muted()),
+            inner,
+        );
+        if state.phase == InferPhase::Editing && inner.width > 0 && inner.height > 0 {
+            frame.set_cursor_position((inner.x, inner.y));
+        }
+        return;
+    }
+
+    let char_len = state.prompt.chars().count();
+    let cursor_pos = state.cursor.min(char_len);
+    let max_visible = (inner.width as usize).saturating_sub(1);
+    let scroll_x = cursor_pos.saturating_sub(max_visible) as u16;
+
+    frame.render_widget(
+        Paragraph::new(state.prompt.as_str())
+            .style(Palette::base())
+            .scroll((0, scroll_x)),
+        inner,
+    );
+
+    if state.phase == InferPhase::Editing && inner.width > 0 && inner.height > 0 {
+        let rel_x = (cursor_pos as u16)
+            .saturating_sub(scroll_x)
+            .min(inner.width.saturating_sub(1));
+        frame.set_cursor_position((inner.x + rel_x, inner.y));
+    }
 }
 
 fn render_phase_indicator(
@@ -287,13 +389,19 @@ fn render_output(
 
         if let Some(verdict) = &result.formal_verdict {
             out.push(Line::from(vec![
-                Span::styled("verdict:     ", Palette::dim()),
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.label.verdict"),
+                    Palette::dim(),
+                ),
                 Span::styled(verdict.clone(), Palette::accent()),
             ]));
         }
         if let Some(exec_digest) = result.execution_receipt_digest {
             out.push(Line::from(vec![
-                Span::styled("exec_digest: ", Palette::dim()),
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.label.exec_digest"),
+                    Palette::dim(),
+                ),
                 Span::styled(
                     HashChip::full(hex::encode(exec_digest)).render(),
                     Palette::accent(),
@@ -357,18 +465,30 @@ fn render_output(
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
-pub fn action_hints(phase: InferPhase) -> &'static str {
+pub fn action_hints(phase: InferPhase) -> String {
     action_hints_for(phase, arkhe_l10n::Locale::active())
 }
 
-pub fn action_hints_for(phase: InferPhase, locale: arkhe_l10n::Locale) -> &'static str {
-    match phase {
-        InferPhase::Editing => arkhe_l10n::t_for(locale, "tui.infer.actions.editing"),
-        InferPhase::Previewing => arkhe_l10n::t_for(locale, "tui.infer.actions.previewing"),
-        InferPhase::Executing => arkhe_l10n::t_for(locale, "tui.infer.actions.executing"),
-        InferPhase::Done => arkhe_l10n::t_for(locale, "tui.infer.actions.done"),
-        InferPhase::Failed => arkhe_l10n::t_for(locale, "tui.infer.actions.failed"),
-    }
+pub fn action_hints_for(phase: InferPhase, locale: arkhe_l10n::Locale) -> String {
+    let ctx = UiKeyContext {
+        screen: Screen::Infer,
+        show_detail: false,
+        capabilities: TelemetryCapabilities::full(),
+        infer_phase: phase,
+        infer_can_execute: phase == InferPhase::Previewing,
+    };
+    format_infer_action_hints(ctx, locale)
+}
+
+pub fn action_hints_for_state(state: &InferState, locale: arkhe_l10n::Locale) -> String {
+    let ctx = UiKeyContext {
+        screen: Screen::Infer,
+        show_detail: false,
+        capabilities: TelemetryCapabilities::full(),
+        infer_phase: state.phase,
+        infer_can_execute: state.can_confirm(),
+    };
+    format_infer_action_hints(ctx, locale)
 }
 
 fn render_actions(
@@ -384,7 +504,7 @@ fn render_actions(
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let text = action_hints_for(state.phase, locale);
+    let text = action_hints_for_state(state, locale);
 
     frame.render_widget(Paragraph::new(text).style(Palette::muted()), inner);
 }

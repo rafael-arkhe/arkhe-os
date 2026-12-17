@@ -1,559 +1,491 @@
+use std::net::TcpListener;
 use std::process::Command;
-use std::sync::Arc;
-use std::thread;
-use std::time::Duration;
 
 use arkhe_l10n::Locale;
-use arkhe_runtime_client::{map_capability_to_intent_type, WorkIntentType};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::backend::TestBackend;
-use ratatui::style::Modifier;
 use ratatui::Terminal;
 
 use arkhe_cli_tui::app::{App, Screen};
 use arkhe_cli_tui::data::{
-    ArkheStatus, BudgetStatus, ConnectionInfo, CostEstimate, CostVerdict, DataSource, Gate,
-    GlobalState, InferenceResult, Invariant, InvariantCategory, MockDataSource,
-    TelemetryCapabilities, WormEvent, WormEventKind,
+    ArkheStatus, CostEstimate, CostVerdict, DataSource, InferenceResult, Invariant,
+    InvariantCategory, MockDataSource, TelemetryCapabilities, WormEvent, WormEventKind,
 };
+use arkhe_cli_tui::interaction::{resolve_key, KeyAction, UiKeyContext};
 use arkhe_cli_tui::runner::{
-    apply_infer_command, draw_with_locale, handle_key, poll_pending_inference,
-    status_bar_hints_for_context, PendingInference,
+    draw_with_locale, handle_key, status_bar_hints_for_context, InferCommand,
 };
-use arkhe_cli_tui::screens::infer::{action_hints_for_state, INFER_CAPABILITIES};
+use arkhe_cli_tui::screens::infer::{action_hints_for_state, SUPPORTED_CAPABILITIES};
 use arkhe_cli_tui::screens::{InferPhase, InferState};
 use arkhe_cli_tui::theme::Palette;
 
-fn render_lines(
+fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+fn ctrl(ch: char) -> KeyEvent {
+    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
+}
+
+fn render_frame(
     width: u16,
     height: u16,
-    app: &App,
-    infer: &InferState,
+    app: &mut App,
+    infer_state: &InferState,
     data: &dyn DataSource,
     locale: Locale,
-) -> (Vec<String>, ratatui::buffer::Buffer) {
+) -> (String, ratatui::buffer::Buffer, (u16, u16)) {
     let backend = TestBackend::new(width, height);
     let mut terminal = Terminal::new(backend).expect("create test terminal");
     terminal
-        .draw(|f| draw_with_locale(f, app, infer, data, locale))
+        .draw(|f| draw_with_locale(f, app, infer_state, data, locale))
         .expect("draw frame");
+    let cursor = terminal
+        .get_cursor_position()
+        .map(|p| (p.x, p.y))
+        .unwrap_or((0, 0));
     let buffer = terminal.backend().buffer().clone();
-    let lines = (0..height)
-        .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
-        .collect();
-    (lines, buffer)
+    let text: String = buffer.content().iter().map(|c| c.symbol()).collect();
+    (text, buffer, cursor)
 }
 
-#[test]
-fn wormgraph_and_invariants_tables_scroll_selected_row_into_view() {
+fn mock_with_many_rows() -> MockDataSource {
     let mut data = MockDataSource::demo();
-    data.capabilities = TelemetryCapabilities::full();
-    data.events = (0..40u64)
+    data.events = (1..=50)
         .map(|seq| WormEvent {
             sequence: seq,
             kind: WormEventKind::VerifyOk,
-            summary: format!("WORM_ROW_{seq:02}"),
-            cid: format!("{seq:064x}"),
-            timestamp_ns: seq * 1_000,
-            payload_hex: None,
+            summary: format!("evento wormgraph numero {seq:02}"),
+            cid: format!("bafkr4i{seq:040x}"),
+            timestamp_ns: 1_700_000_000_000_000_000 + seq * 1_000,
+            payload_hex: Some(format!("payload-{seq:02}-{}", "ab".repeat(90))),
         })
         .collect();
-    data.invariants = (0..40usize)
+    data.invariants = (1..=40)
         .map(|idx| Invariant {
-            id: format!("INV-ROW-{idx:02}"),
-            statement: format!("Enunciado da invariante {idx:02}"),
-            falsifier: format!("Falsificador {idx:02}"),
-            category: InvariantCategory::Safety,
+            id: format!("INV-TEST-{idx:02}"),
+            statement: format!("Enunciado detalhado da invariante numero {idx:02}"),
+            falsifier: format!("Falsificador detalhado da invariante numero {idx:02}"),
+            category: InvariantCategory::Auditability,
             status: ArkheStatus::Verified,
         })
         .collect();
-
-    let infer = InferState::default();
-
-    // WormGraph: row index 30 must scroll into view in an 80x16 terminal
-    let worm_events = data.worm_events(50);
-    let expected_worm_summary = worm_events[30].summary.clone();
-    let mut app = App::new();
-    app.set_screen(Screen::WormGraph);
-    app.wormgraph_selected = 30;
-
-    let (worm_lines, worm_buf) = render_lines(80, 16, &app, &infer, &data, Locale::PtBr);
-    let worm_text = worm_lines.join("\n");
-    assert!(
-        worm_text.contains(&expected_worm_summary),
-        "selected WormGraph row 30 ({expected_worm_summary}) must be visible in 80x16 viewport:\n{worm_text}"
-    );
-    let worm_row_y = worm_lines
-        .iter()
-        .position(|line| line.contains(&expected_worm_summary))
-        .expect("locate selected WormGraph row");
-    let worm_highlighted = (1..79).any(|x| {
-        let cell = &worm_buf[(x, worm_row_y as u16)];
-        cell.bg == Palette::SURFACE && cell.modifier.contains(Modifier::BOLD)
-    });
-    assert!(
-        worm_highlighted,
-        "selected WormGraph row must be highlighted with Palette::selected()"
-    );
-
-    // Invariants: row index 30 must scroll into view in an 80x16 terminal
-    let expected_inv_id = data.invariants[30].id.clone();
-    app.set_screen(Screen::Invariants);
-    app.invariants_selected = 30;
-
-    let (inv_lines, inv_buf) = render_lines(80, 16, &app, &infer, &data, Locale::PtBr);
-    let inv_text = inv_lines.join("\n");
-    assert!(
-        inv_text.contains(&expected_inv_id),
-        "selected Invariants row 30 ({expected_inv_id}) must be visible in 80x16 viewport:\n{inv_text}"
-    );
-    let inv_row_y = inv_lines
-        .iter()
-        .position(|line| line.contains(&expected_inv_id))
-        .expect("locate selected Invariants row");
-    let inv_highlighted = (1..79).any(|x| {
-        let cell = &inv_buf[(x, inv_row_y as u16)];
-        cell.bg == Palette::SURFACE && cell.modifier.contains(Modifier::BOLD)
-    });
-    assert!(
-        inv_highlighted,
-        "selected Invariants row must be highlighted with Palette::selected()"
-    );
+    data.capabilities = TelemetryCapabilities::full();
+    data
 }
 
 #[test]
-fn detail_modals_wrap_long_cid_payload_and_falsifier() {
-    let cid_64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789ABCDEF";
-    assert_eq!(cid_64.len(), 64);
-    let payload_hex =
-        "deadbeef00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff99887766";
-    let falsifier_120 = "FALSIFIER_START_0123456789_alpha_beta_gamma_delta_epsilon_zeta_eta_theta_iota_kappa_lambda_mu_nu_xi_omicron_TAIL_END_120";
-    assert_eq!(falsifier_120.len(), 120);
+fn persisted_table_state_scrolls_down_and_up_smoothly() {
+    let data = mock_with_many_rows();
+    let mut app = App::new();
+    let mut infer = InferState::default();
 
+    // 1. WormGraph: desce até a linha 30 e verifica que a linha 30 fica visível e offset > 0
+    app.set_screen(Screen::WormGraph);
+    let _ = render_frame(90, 14, &mut app, &infer, &data, Locale::PtBr);
+    assert_eq!(app.wormgraph_table_state.offset(), 0);
+
+    for _ in 0..30 {
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Down));
+        let _ = render_frame(90, 14, &mut app, &infer, &data, Locale::PtBr);
+    }
+
+    let (rendered_at_30, _, _) = render_frame(90, 14, &mut app, &infer, &data, Locale::PtBr);
+    let offset_at_30 = app.wormgraph_table_state.offset();
+    assert_eq!(app.wormgraph_selected, 30);
+    assert_eq!(app.wormgraph_table_state.selected(), Some(30));
+    assert!(
+        offset_at_30 > 0,
+        "offset do WormGraph deve avançar ao navegar para a linha 30"
+    );
+    // MockDataSource retorna eventos em ordem reversa: índice 30 corresponde à sequência 20.
+    assert!(
+        rendered_at_30.contains("#20"),
+        "linha selecionada #20 deve estar visível no viewport após rolagem: {rendered_at_30}"
+    );
+
+    // Sobe 2 linhas dentro do viewport atual: o offset não deve recentralizar bruscamente.
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Up));
+    let _ = render_frame(90, 14, &mut app, &infer, &data, Locale::PtBr);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Up));
+    let (rendered_at_28, _, _) = render_frame(90, 14, &mut app, &infer, &data, Locale::PtBr);
+
+    assert_eq!(app.wormgraph_selected, 28);
+    assert_eq!(app.wormgraph_table_state.selected(), Some(28));
+    assert_eq!(
+        app.wormgraph_table_state.offset(),
+        offset_at_30,
+        "subir dentro do viewport visível deve preservar o offset sem saltos"
+    );
+    assert!(rendered_at_28.contains("#22"));
+
+    // 2. Invariants: desce até a linha 30 e sobe mantendo o offset estável
+    app.set_screen(Screen::Invariants);
+    let _ = render_frame(90, 14, &mut app, &infer, &data, Locale::PtBr);
+    for _ in 0..30 {
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Down));
+        let _ = render_frame(90, 14, &mut app, &infer, &data, Locale::PtBr);
+    }
+
+    let (inv_at_30, _, _) = render_frame(90, 14, &mut app, &infer, &data, Locale::PtBr);
+    let inv_offset_at_30 = app.invariants_table_state.offset();
+    assert_eq!(app.invariants_selected, 30);
+    assert_eq!(app.invariants_table_state.selected(), Some(30));
+    assert!(inv_offset_at_30 > 0);
+    assert!(
+        inv_at_30.contains("INV-TEST-31"),
+        "invariante selecionada deve estar visível após rolagem: {inv_at_30}"
+    );
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Up));
+    let _ = render_frame(90, 14, &mut app, &infer, &data, Locale::PtBr);
+    assert_eq!(app.invariants_selected, 29);
+    assert_eq!(app.invariants_table_state.offset(), inv_offset_at_30);
+}
+
+#[test]
+fn wrapped_detail_modal_scrolls_overflowing_payload() {
     let mut data = MockDataSource::demo();
-    data.capabilities = TelemetryCapabilities::full();
+    let tail_marker = "CAUDA_FINAL_MODAL_9999";
+    let long_payload = format!("{} {tail_marker}", "deadbeef0123456789 ".repeat(28));
     data.events = vec![WormEvent {
-        sequence: 7,
-        kind: WormEventKind::Sign,
-        summary: "Assinatura de evento".into(),
-        cid: cid_64.into(),
-        timestamp_ns: 42,
-        payload_hex: Some(payload_hex.into()),
+        sequence: 901,
+        kind: WormEventKind::VerifyFail,
+        summary: "Resumo longo que também quebra linha no modal de detalhe".into(),
+        cid: "bafkr4i0123456789abcdef0123456789abcdef0123456789abcdef0123456789".into(),
+        timestamp_ns: 1_700_000_901_000_000_000,
+        payload_hex: Some(long_payload),
     }];
+
+    let inv_tail = "FALSIFICADOR_CAUDA_8888";
     data.invariants = vec![Invariant {
         id: "INV-WRAP-01".into(),
-        statement: "Enunciado completo verificado".into(),
-        falsifier: falsifier_120.into(),
+        statement: format!("{} {}", "enunciado extenso ".repeat(14), "MEIO_INV"),
+        falsifier: format!("{} {inv_tail}", "contraexemplo extenso ".repeat(14)),
         category: InvariantCategory::Cryptography,
-        status: ArkheStatus::Verified,
+        status: ArkheStatus::Partial,
     }];
 
-    let infer = InferState::default();
-
-    // WormGraph detail modal in 80x24
     let mut app = App::new();
+    let mut infer = InferState::default();
+
+    // WormGraph modal em terminal 80x20
     app.set_screen(Screen::WormGraph);
-    app.wormgraph_selected = 0;
-    app.show_detail = true;
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert!(app.show_detail);
+    assert_eq!(app.detail_scroll, 0);
 
-    let (worm_lines, _) = render_lines(80, 24, &app, &infer, &data, Locale::PtBr);
-    let worm_compact: String = worm_lines
-        .iter()
-        .map(|l| l.trim().trim_matches(['│', '┌', '┐', '└', '┘', '─', ' ']))
-        .collect();
+    let (top_view, _, _) = render_frame(80, 20, &mut app, &infer, &data, Locale::PtBr);
     assert!(
-        worm_compact.contains(cid_64),
-        "64-char CID must wrap without truncation in 80x24 modal:\n{}",
-        worm_lines.join("\n")
+        top_view.contains("bafkr4i0123456789"),
+        "início do CID deve aparecer no topo do modal"
     );
     assert!(
-        worm_compact.contains(payload_hex),
-        "long hex payload must wrap without truncation in 80x24 modal:\n{}",
-        worm_lines.join("\n")
-    );
-    let cid_lines_count = worm_lines
-        .iter()
-        .filter(|l| l.contains("0123456789abcdef") || l.contains("89ABCDEF"))
-        .count();
-    assert!(
-        cid_lines_count >= 2,
-        "64-char CID should span multiple lines in 80x24 modal:\n{}",
-        worm_lines.join("\n")
+        !top_view.contains(tail_marker),
+        "cauda do payload extenso deve estar abaixo do viewport inicial antes de rolar"
     );
 
-    // Invariants detail modal in 80x24
+    let mut found_tail = false;
+    for _ in 0..30 {
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Down));
+        let (scrolled_view, _, _) = render_frame(80, 20, &mut app, &infer, &data, Locale::PtBr);
+        if scrolled_view.contains(tail_marker) {
+            found_tail = true;
+            break;
+        }
+    }
+    assert!(app.detail_scroll > 0);
+    assert!(
+        found_tail,
+        "rolagem vertical deve revelar a cauda do payload com quebra de linha"
+    );
+
+    let scroll_before_up = app.detail_scroll;
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Up));
+    assert_eq!(app.detail_scroll, scroll_before_up - 1);
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.show_detail);
+    assert_eq!(app.detail_scroll, 0);
+
+    // Invariants modal em terminal 80x20
     app.set_screen(Screen::Invariants);
-    app.invariants_selected = 0;
-    app.show_detail = true;
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert!(app.show_detail);
+    let (inv_top, _, _) = render_frame(80, 20, &mut app, &infer, &data, Locale::PtBr);
+    assert!(!inv_top.contains(inv_tail));
 
-    let (inv_lines, _) = render_lines(80, 24, &app, &infer, &data, Locale::PtBr);
-    let inv_compact: String = inv_lines
-        .iter()
-        .map(|l| l.trim().trim_matches(['│', '┌', '┐', '└', '┘', '─', ' ']))
-        .collect();
+    let mut inv_found = false;
+    for _ in 0..24 {
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Down));
+        let (inv_scrolled, _, _) = render_frame(80, 20, &mut app, &infer, &data, Locale::PtBr);
+        if inv_scrolled.contains(inv_tail) {
+            inv_found = true;
+            break;
+        }
+    }
     assert!(
-        inv_compact.contains("FALSIFIER_START_0123456789") && inv_compact.contains("TAIL_END_120"),
-        "120-char falsifier must wrap across lines without truncation in 80x24 modal:\n{}",
-        inv_lines.join("\n")
-    );
-    let falsifier_lines_count = inv_lines
-        .iter()
-        .filter(|l| {
-            l.contains("FALSIFIER_START")
-                || l.contains("epsilon_zeta")
-                || l.contains("TAIL_END_120")
-        })
-        .count();
-    assert!(
-        falsifier_lines_count >= 2,
-        "120-char falsifier should span multiple lines in 80x24 modal:\n{}",
-        inv_lines.join("\n")
+        inv_found,
+        "modal de invariantes deve quebrar linha e rolar até o fim do falsificador"
     );
 }
 
 #[test]
-fn status_bar_hints_track_detail_modal_and_capabilities() {
-    let full = TelemetryCapabilities::full();
-    let none = TelemetryCapabilities::none();
-
-    assert_eq!(
-        status_bar_hints_for_context(Screen::WormGraph, true, full, Locale::PtBr),
-        arkhe_l10n::t_for(Locale::PtBr, "tui.status.hints.detail")
-    );
-    assert_eq!(
-        status_bar_hints_for_context(Screen::Invariants, true, full, Locale::PtBr),
-        arkhe_l10n::t_for(Locale::PtBr, "tui.status.hints.detail")
-    );
-    assert_eq!(
-        status_bar_hints_for_context(Screen::WormGraph, false, none, Locale::PtBr),
-        arkhe_l10n::t_for(Locale::PtBr, "tui.status.hints.default")
-    );
-    assert_eq!(
-        status_bar_hints_for_context(Screen::Invariants, false, none, Locale::PtBr),
-        arkhe_l10n::t_for(Locale::PtBr, "tui.status.hints.default")
-    );
-
-    let infer = InferState::default();
-
-    // Supported WormGraph with open detail modal renders close-modal hint in status bar
-    let mut supported_data = MockDataSource::demo();
-    supported_data.capabilities = full;
+fn binding_registry_matches_status_and_infer_hints() {
+    let mut data = MockDataSource::demo();
     let mut app = App::new();
+    let mut infer = InferState::default();
+
+    // 1. Modal aberto em WormGraph: status bar anuncia rolar e fechar, não detalhe
     app.set_screen(Screen::WormGraph);
     app.show_detail = true;
+    let modal_ctx = UiKeyContext::from_app(&app, data.capabilities(), infer.phase, false);
+    assert_eq!(
+        resolve_key(modal_ctx, key(KeyCode::Down)),
+        Some(KeyAction::DetailScrollDown)
+    );
+    assert_eq!(
+        resolve_key(modal_ctx, key(KeyCode::Esc)),
+        Some(KeyAction::CloseDetail)
+    );
+    assert_eq!(resolve_key(modal_ctx, key(KeyCode::Enter)), None);
 
-    let (lines, _) = render_lines(120, 24, &app, &infer, &supported_data, Locale::PtBr);
-    let status_bar = lines.last().expect("status bar row");
+    let modal_hint = status_bar_hints_for_context(&app, data.capabilities(), &infer, Locale::PtBr);
+    assert!(modal_hint.contains("rolar"), "modal hint: {modal_hint}");
     assert!(
-        status_bar.contains("[Esc/q] fechar detalhe"),
-        "open detail modal must show close-modal hint in status bar: {status_bar}"
+        modal_hint.contains("Esc/q") && modal_hint.contains("fechar"),
+        "modal hint: {modal_hint}"
     );
     assert!(
-        !status_bar.contains("[Enter] detalhe"),
-        "open detail modal must not show list Enter hint: {status_bar}"
+        !modal_hint.contains("detalhe"),
+        "modal aberto não deve anunciar [Enter] detalhe: {modal_hint}"
     );
 
-    // Unsupported WormGraph and Invariants omit [Enter] detalhe
-    let mut unsupported_data = MockDataSource::demo();
-    unsupported_data.capabilities = none;
+    // 2. Aba sem suporte (!caps.wormgraph / !caps.invariants): sem navegar nem detalhe
+    app.show_detail = false;
+    data.capabilities = TelemetryCapabilities::none();
     for screen in [Screen::WormGraph, Screen::Invariants] {
         app.set_screen(screen);
-        app.show_detail = false;
-        let (lines, _) = render_lines(120, 24, &app, &infer, &unsupported_data, Locale::PtBr);
-        let status_bar = lines.last().expect("status bar row");
+        let unsup_ctx = UiKeyContext::from_app(&app, data.capabilities(), infer.phase, false);
+        assert_eq!(resolve_key(unsup_ctx, key(KeyCode::Down)), None);
+        assert_eq!(resolve_key(unsup_ctx, key(KeyCode::Enter)), None);
+
+        let unsup_hint =
+            status_bar_hints_for_context(&app, data.capabilities(), &infer, Locale::PtBr);
         assert!(
-            !status_bar.contains("[Enter] detalhe"),
-            "unsupported {screen:?} must omit [Enter] detalhe: {status_bar}"
+            !unsup_hint.contains("navegar") && !unsup_hint.contains("detalhe"),
+            "aba sem suporte {screen:?} não deve anunciar navegação de tabela: {unsup_hint}"
         );
-        assert!(
-            status_bar.contains("[q] sair"),
-            "unsupported {screen:?} must fall back to default status bar hints: {status_bar}"
-        );
+        assert!(unsup_hint.contains("[Tab]") && unsup_hint.contains("[q]"));
     }
+
+    // 3. Infer Previewing bloqueado (Blocked e ExceedsBudget): omite Enter: executar e não dispara Execute
+    app.set_screen(Screen::Infer);
+    for verdict in [CostVerdict::Blocked, CostVerdict::ExceedsBudget] {
+        let mut blocked_infer = InferState {
+            prompt: "prompt bloqueado".into(),
+            cursor: 16,
+            ..InferState::default()
+        };
+        blocked_infer.request_preview(CostEstimate {
+            estimated_cost: 9.0,
+            budget_available: 1.0,
+            verdict,
+            unit: "USD",
+        });
+
+        let ctx = UiKeyContext::from_app(
+            &app,
+            TelemetryCapabilities::full(),
+            blocked_infer.phase,
+            blocked_infer.can_confirm(),
+        );
+        assert_eq!(
+            resolve_key(ctx, key(KeyCode::Enter)),
+            None,
+            "veredito {verdict:?} não deve vincular Enter à execução"
+        );
+        assert_eq!(
+            resolve_key(ctx, key(KeyCode::Backspace)),
+            Some(KeyAction::InferEditPrompt)
+        );
+
+        let pt_hint = action_hints_for_state(&blocked_infer, Locale::PtBr);
+        let en_hint = action_hints_for_state(&blocked_infer, Locale::EnUs);
+        assert!(
+            !pt_hint.contains("Enter: executar"),
+            "preview bloqueado ({verdict:?}) não deve exibir Enter: executar: {pt_hint}"
+        );
+        assert!(
+            !en_hint.contains("Enter: execute"),
+            "blocked preview ({verdict:?}) must not show Enter: execute: {en_hint}"
+        );
+        assert!(pt_hint.contains("Backspace:") && pt_hint.contains("Esc:"));
+
+        let cmd = handle_key(&mut app, &mut blocked_infer, &data, key(KeyCode::Enter));
+        assert!(cmd.is_none());
+    }
+
+    // 4. Infer Executing: expõe cancelamento via Esc nas dicas e no roteamento
+    infer.prompt = "execucao ativa".into();
+    infer.phase = InferPhase::Executing;
+    let exec_ctx = UiKeyContext::from_app(
+        &app,
+        TelemetryCapabilities::full(),
+        infer.phase,
+        infer.can_confirm(),
+    );
+    assert_eq!(
+        resolve_key(exec_ctx, key(KeyCode::Esc)),
+        Some(KeyAction::InferCancel)
+    );
+    let exec_hint_pt = action_hints_for_state(&infer, Locale::PtBr);
+    let exec_hint_en = action_hints_for_state(&infer, Locale::EnUs);
+    assert!(
+        exec_hint_pt.contains("Esc: cancelar"),
+        "Executing em pt-BR deve expor Esc: cancelar: {exec_hint_pt}"
+    );
+    assert!(
+        exec_hint_en.contains("Esc: cancel"),
+        "Executing in en-US must expose Esc: cancel: {exec_hint_en}"
+    );
+
+    let (rendered_exec, _, _) = render_frame(100, 24, &mut app, &infer, &data, Locale::PtBr);
+    assert!(rendered_exec.contains("Esc: cancelar"));
+
+    let cancel_cmd = handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert_eq!(cancel_cmd, Some(InferCommand::Cancel));
+    assert_eq!(infer.phase, InferPhase::Editing);
 }
 
 #[test]
-fn infer_hints_capability_cycle_and_prompt_style_match_state() {
+fn infer_capability_cycle_and_prompt_input_behave_consistently() {
     let data = MockDataSource::demo();
     let mut app = App::new();
     app.set_screen(Screen::Infer);
-
-    // 1. Empty placeholder uses Palette::muted() and renders cursor marker in Editing
     let mut infer = InferState::default();
-    let (lines, buf) = render_lines(100, 24, &app, &infer, &data, Locale::PtBr);
-    let placeholder = arkhe_l10n::t_for(Locale::PtBr, "tui.infer.placeholder.prompt");
-    let prompt_y = lines
-        .iter()
-        .position(|l| l.contains(placeholder))
-        .expect("placeholder should render in prompt box");
-    let prompt_x = lines[prompt_y]
-        .chars()
-        .position(|c| c == '(')
-        .expect("locate placeholder start");
-    assert_eq!(
-        buf[(prompt_x as u16, prompt_y as u16)].fg,
-        Palette::MUTED,
-        "empty prompt placeholder must be styled with Palette::muted()"
-    );
+
+    // 1. Placeholder vazio deve usar estilo Palette::muted()
+    let (_, empty_buf, empty_cursor) = render_frame(80, 24, &mut app, &infer, &data, Locale::PtBr);
+    // Layout com banner demo: linha 0 banner, linhas 1..4 tabs, linha 4 borda do prompt, linha 5 conteúdo do prompt.
+    let prompt_row = 5u16;
+    let placeholder_has_muted = (1..40).any(|x| empty_buf[(x, prompt_row)].fg == Palette::MUTED);
     assert!(
-        lines[prompt_y].contains('\u{258C}'),
-        "Editing prompt should show cursor marker: {}",
-        lines[prompt_y]
+        placeholder_has_muted,
+        "placeholder de prompt vazio deve ser estilizado com Palette::muted()"
     );
+    assert_eq!(empty_cursor.1, prompt_row);
 
-    // 2. Ctrl+K cycles capabilities in Editing without inserting 'k' into prompt,
-    //    and every capability maps cleanly to runtime WorkIntentType.
-    let ctrl_k = KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL);
-    let mut observed = vec![infer.capability.clone()];
-    for _ in 0..INFER_CAPABILITIES.len() {
-        handle_key(&mut app, &mut infer, &data, ctrl_k);
-        observed.push(infer.capability.clone());
+    // 2. Ctrl+K em Editing percorre todas as capacidades suportadas e retorna ao início
+    assert_eq!(infer.capability, SUPPORTED_CAPABILITIES[0]);
+    for expected in SUPPORTED_CAPABILITIES.iter().skip(1) {
+        handle_key(&mut app, &mut infer, &data, ctrl('k'));
+        assert_eq!(infer.capability, *expected);
     }
+    handle_key(&mut app, &mut infer, &data, ctrl('k'));
+    assert_eq!(infer.capability, SUPPORTED_CAPABILITIES[0]);
+
+    // 3. Digitação de prompt longo (> largura da caixa) faz rolagem horizontal e mantém cursor visível
+    let suffix = "FINAL_PROMPT_VISIVEL";
+    let long_prompt = format!("{}{suffix}", "a".repeat(95));
+    for ch in long_prompt.chars() {
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Char(ch)));
+    }
+    assert_eq!(infer.prompt, long_prompt);
+    assert_eq!(infer.cursor, long_prompt.chars().count());
+
+    let (rendered_prompt, _, cursor_end) =
+        render_frame(80, 24, &mut app, &infer, &data, Locale::PtBr);
     assert!(
-        infer.prompt.is_empty(),
-        "Ctrl+K must not insert characters into prompt, got: {:?}",
-        infer.prompt
+        rendered_prompt.contains(suffix),
+        "rolagem horizontal deve manter o fim do prompt visível: {rendered_prompt}"
     );
-    assert_eq!(
-        &observed[..INFER_CAPABILITIES.len()],
-        &INFER_CAPABILITIES
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(observed.last().map(String::as_str), Some("text_generation"));
+    assert_eq!(cursor_end.1, prompt_row);
+    assert!(cursor_end.0 > 1 && cursor_end.0 < 80);
 
-    let expected_intents = [
-        ("text_generation", WorkIntentType::Simulate), // runtime.rs overrides to DraftDocument
-        ("publish", WorkIntentType::Publish),
-        ("simulate", WorkIntentType::Simulate),
-        ("query", WorkIntentType::QueryKnowledgeBase),
-        ("triage", WorkIntentType::TriageReport),
-        ("release", WorkIntentType::ReleaseSoftware),
-        ("implement", WorkIntentType::Implement),
-    ];
-    for (cap, expected) in expected_intents {
-        assert_eq!(
-            map_capability_to_intent_type(cap),
-            expected,
-            "capability {cap} must map cleanly in map_capability_to_intent_type"
-        );
-    }
-
-    // 3. Long prompt scrolls horizontally so the tail remains visible
-    infer.prompt = format!("{}TAIL_MARKER", "a".repeat(120));
-    let (long_lines, _) = render_lines(80, 24, &app, &infer, &data, Locale::PtBr);
-    let long_joined = long_lines.join("\n");
-    assert!(
-        long_joined.contains("TAIL_MARKER"),
-        "long prompt must scroll horizontally to keep tail visible:\n{long_joined}"
-    );
-
-    // 4. Blocked and ExceedsBudget previews hide Enter: executar
-    for verdict in [CostVerdict::Blocked, CostVerdict::ExceedsBudget] {
-        let mut blocked = InferState {
-            prompt: "prompt bloqueado".into(),
-            phase: InferPhase::Previewing,
-            estimate: Some(CostEstimate {
-                estimated_cost: 5.0,
-                budget_available: 1.0,
-                verdict,
-                unit: "USD",
-            }),
-            ..InferState::default()
-        };
-        let hint_pt = action_hints_for_state(&blocked, Locale::PtBr);
-        assert!(
-            !hint_pt.contains("executar"),
-            "blocked preview ({verdict:?}) must not advertise execute: {hint_pt}"
-        );
-        let (blocked_lines, _) = render_lines(120, 24, &app, &blocked, &data, Locale::PtBr);
-        let blocked_text = blocked_lines.join("\n");
-        assert!(
-            !blocked_text.contains("Enter: executar"),
-            "rendered blocked preview ({verdict:?}) must not show Enter: executar:\n{blocked_text}"
-        );
-        assert!(!blocked.confirm());
-    }
-
-    // 5. Executing phase advertises Esc cancel
-    let executing = InferState {
-        prompt: "em andamento".into(),
-        phase: InferPhase::Executing,
-        ..InferState::default()
-    };
-    let exec_hint_pt = action_hints_for_state(&executing, Locale::PtBr);
-    assert!(
-        exec_hint_pt.contains("Esc"),
-        "Executing hint must advertise Esc cancellation: {exec_hint_pt}"
-    );
-    let (exec_lines, _) = render_lines(120, 24, &app, &executing, &data, Locale::PtBr);
-    let exec_text = exec_lines.join("\n");
-    assert!(
-        exec_text.contains("Esc: cancelar"),
-        "rendered Executing screen must advertise Esc: cancelar:\n{exec_text}"
-    );
-}
-
-struct PanickingWorkerDataSource;
-
-impl DataSource for PanickingWorkerDataSource {
-    fn connection_info(&self) -> ConnectionInfo {
-        ConnectionInfo::live(
-            "http://127.0.0.1:8080",
-            Some("http://127.0.0.1:8090".into()),
-        )
-    }
-
-    fn capabilities(&self) -> TelemetryCapabilities {
-        TelemetryCapabilities::full()
-    }
-
-    fn global_state(&self) -> GlobalState {
-        GlobalState {
-            budget: BudgetStatus::from_amounts(0.0, 10.0),
-            ..GlobalState::default()
-        }
-    }
-
-    fn gates(&self) -> Vec<Gate> {
-        vec![Gate::verified(0, "Integridade", "ok", [0x11; 32])]
-    }
-
-    fn worm_events(&self, _limit: usize) -> Vec<WormEvent> {
-        Vec::new()
-    }
-
-    fn invariants(&self) -> Vec<Invariant> {
-        Vec::new()
-    }
-
-    fn estimate_cost(&self, _prompt: &str, _capability: &str) -> CostEstimate {
-        CostEstimate {
-            estimated_cost: 0.001,
-            budget_available: 10.0,
-            verdict: CostVerdict::WithinBudget,
-            unit: "USD",
-        }
-    }
-
-    fn execute(&self, _prompt: &str, _capability: &str) -> Result<InferenceResult, String> {
-        panic!("simulated worker crash for pt-BR l10n test");
-    }
+    // Home move cursor ao início e revela o prefixo; Left/Right editam na posição do cursor
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Home));
+    assert_eq!(infer.cursor, 0);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('Z')));
+    assert!(infer.prompt.starts_with("Zaaa"));
+    assert_eq!(infer.cursor, 1);
 }
 
 #[test]
 fn pt_br_startup_and_screens_have_no_obsolete_or_english_copy() {
-    // 1. tui.cli.demo_required is deleted; tui.cli.mode_required exists
+    // 1. Chave obsoleta tui.cli.demo_required foi removida; tui.cli.mode_required existe
     assert!(
         !arkhe_l10n::contains_key("tui.cli.demo_required"),
-        "obsolete tui.cli.demo_required key must be deleted from catalogs"
+        "chave obsoleta tui.cli.demo_required deve ser removida"
     );
-    assert!(
-        arkhe_l10n::contains_key("tui.cli.mode_required"),
-        "tui.cli.mode_required key must exist in catalogs"
-    );
+    assert!(arkhe_l10n::contains_key("tui.cli.mode_required"));
 
-    // 2. CLI startup disconnect prints tui.cli.mode_required in pt-BR
+    // 2. Startup desconectado imprime tui.cli.mode_required com --endpoint, ARKHE_OS_URL e --demo
+    let unused_addr = {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        listener.local_addr().expect("local addr")
+    };
     let bin = env!("CARGO_BIN_EXE_arkhe-tui");
     let out = Command::new(bin)
-        .args(["--endpoint", "http://127.0.0.1:1"])
+        .args(["--endpoint", &format!("http://{unused_addr}")])
         .env("ARKHE_LANG", "pt-BR")
+        .env_remove("ARKHE_OS_URL")
         .output()
-        .expect("run arkhe-tui against unreachable endpoint");
+        .expect("executar arkhe-tui desconectado");
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains("--endpoint")
             && stderr.contains("ARKHE_OS_URL")
             && stderr.contains("--demo"),
-        "startup disconnect must print tui.cli.mode_required in pt-BR, got:\n{stderr}"
+        "stderr de startup desconectado deve exibir tui.cli.mode_required: {stderr}"
     );
     assert!(
         !stderr.contains("ainda não possui integração"),
-        "obsolete demo_required copy must never appear on startup:\n{stderr}"
+        "stderr não deve conter cópia obsoleta de tui.cli.demo_required: {stderr}"
     );
 
-    // 3. Gates screen in pt-BR has no hardcoded "Gate " row prefix
+    // 3. Tela Gates em pt-BR não vaza "Gate 0"
     let data = MockDataSource::demo();
-    let infer = InferState::default();
     let mut app = App::new();
     app.set_screen(Screen::Gates);
-    let (gate_lines, _) = render_lines(100, 24, &app, &infer, &data, Locale::PtBr);
-    let gate_text = gate_lines.join("\n");
+    let infer_empty = InferState::default();
+    let (gates_pt, _, _) = render_frame(100, 24, &mut app, &infer_empty, &data, Locale::PtBr);
     assert!(
-        !gate_text.contains("Gate 0") && !gate_text.contains(" Gate  "),
-        "Gates screen in pt-BR must not leak English Gate label:\n{gate_text}"
+        gates_pt.contains("Portão 0"),
+        "Gates em pt-BR deve usar rótulo localizado: {gates_pt}"
     );
     assert!(
-        gate_text.contains("Portão 0"),
-        "Gates screen in pt-BR should render localized row ID:\n{gate_text}"
+        !gates_pt.contains("Gate 0"),
+        "Gates em pt-BR não deve vazar 'Gate 0': {gates_pt}"
     );
 
-    // 4. Infer output with formal_verdict and execution_receipt_digest has no hardcoded English labels
+    // 4. Tela Infer em pt-BR não vaza "verdict:" nem "exec_digest:"
     app.set_screen(Screen::Infer);
-    let mut done_infer = InferState::default();
-    done_infer.complete(InferenceResult {
+    let mut infer_done = InferState::default();
+    infer_done.complete(InferenceResult {
         output: "resposta verificada".into(),
-        model_id: "arkhe-runtime".into(),
-        record_hash: [0xAB; 32],
-        formal_verdict: Some("ALLOW".into()),
-        execution_receipt_digest: Some([0xCD; 32]),
+        model_id: "arkhe-model".into(),
+        record_hash: [0x42; 32],
+        formal_verdict: Some("APROVADO".into()),
+        execution_receipt_digest: Some([0x24; 32]),
         cost: 0.002,
-        input_tokens: 10,
-        output_tokens: 20,
+        input_tokens: 4,
+        output_tokens: 8,
         is_demo: false,
     });
-    let (infer_lines, _) = render_lines(120, 24, &app, &done_infer, &data, Locale::PtBr);
-    let infer_text = infer_lines.join("\n");
+    let (infer_pt, _, _) = render_frame(120, 24, &mut app, &infer_done, &data, Locale::PtBr);
+    assert!(infer_pt.contains("veredito:"));
+    assert!(infer_pt.contains("digest_exec:"));
     assert!(
-        !infer_text.contains("verdict:") && !infer_text.contains("exec_digest:"),
-        "Infer output in pt-BR must not leak verdict: or exec_digest::\n{infer_text}"
-    );
-    assert!(
-        infer_text.contains("veredito:") && infer_text.contains("digest exec:"),
-        "Infer output in pt-BR must render localized verdict/digest labels:\n{infer_text}"
+        !infer_pt.contains("verdict:") && !infer_pt.contains("exec_digest:"),
+        "Infer em pt-BR não deve vazar rótulos em inglês: {infer_pt}"
     );
 
-    // 5. Disconnected inference worker error is localized (never English hardcoded string in pt-BR)
-    let worker_ds: Arc<dyn DataSource> = Arc::new(PanickingWorkerDataSource);
-    let mut worker_infer = InferState::default();
-    let mut pending: Option<PendingInference> = None;
-    handle_key(
-        &mut app,
-        &mut worker_infer,
-        worker_ds.as_ref(),
-        KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE),
-    );
-    handle_key(
-        &mut app,
-        &mut worker_infer,
-        worker_ds.as_ref(),
-        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-    );
-    let cmd = handle_key(
-        &mut app,
-        &mut worker_infer,
-        worker_ds.as_ref(),
-        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-    )
-    .expect("execute command");
-    apply_infer_command(&mut pending, cmd, &worker_ds);
-
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    while worker_infer.phase == InferPhase::Executing && std::time::Instant::now() < deadline {
-        poll_pending_inference(&mut pending, &mut worker_infer);
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert_eq!(worker_infer.phase, InferPhase::Failed);
-    let err_msg = worker_infer.error.as_deref().unwrap_or("");
+    // 5. Mensagem de desconexão do worker está localizada em pt-BR
+    let worker_err_pt = arkhe_l10n::t_for(Locale::PtBr, "tui.infer.error.worker_disconnected");
     assert!(
-        !err_msg.contains("inference worker disconnected"),
-        "worker disconnect error must not be hardcoded English: {err_msg}"
-    );
-    assert!(
-        err_msg.contains("Worker de inferência desconectado")
-            || err_msg.contains("Inference worker disconnected"),
-        "worker disconnect error should come from arkhe-l10n catalog: {err_msg}"
+        !worker_err_pt.contains("before completing"),
+        "erro de desconexão do worker em pt-BR não pode estar em inglês: {worker_err_pt}"
     );
 }

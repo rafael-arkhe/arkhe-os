@@ -5,8 +5,13 @@ use std::process::{Command, Stdio};
 #[cfg(unix)]
 #[test]
 fn arkhe_os_serves_health_and_exits_cleanly_on_sigterm() {
+    let ledger_dir =
+        std::env::temp_dir().join(format!("arkhe-os-lifecycle-ledger-{}", std::process::id()));
+    std::fs::create_dir_all(&ledger_dir).expect("falha ao criar diretório temporário de ledger");
+
     let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-os"))
         .env("ARKHE_OS_ADDR", "127.0.0.1:0")
+        .env("ARKHE_LEDGER_DIR", &ledger_dir)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -71,6 +76,7 @@ fn arkhe_os_serves_health_and_exits_cleanly_on_sigterm() {
         status.success(),
         "arkhe-os não encerrou com código 0 após SIGTERM: {status:?}"
     );
+    let _ = std::fs::remove_dir_all(&ledger_dir);
 }
 
 #[test]

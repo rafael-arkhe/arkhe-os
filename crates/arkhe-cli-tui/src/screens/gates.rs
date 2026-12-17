@@ -42,7 +42,7 @@ pub fn render_with_locale(
             };
             let id_str = g.id.to_string();
             Row::new(vec![
-                arkhe_l10n::t_fmt_for(locale, "tui.gates.row.id", &[("id", &id_str)]),
+                arkhe_l10n::t_fmt_for(locale, "tui.gates.row_id", &[("id", &id_str)]),
                 format!("{} {}", badge.symbol, g.name),
                 g.detail.clone(),
                 hash_cell,
@@ -60,7 +60,7 @@ pub fn render_with_locale(
     let table = Table::new(
         rows,
         [
-            ratatui::layout::Constraint::Length(10),
+            ratatui::layout::Constraint::Length(8),
             ratatui::layout::Constraint::Length(24),
             ratatui::layout::Constraint::Min(20),
             ratatui::layout::Constraint::Length(20),

@@ -173,7 +173,6 @@ mod tests {
     };
     use http_body_util::BodyExt;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tower::ServiceExt;
 
     async fn http_get(addr: std::net::SocketAddr, path: &str) -> String {

@@ -272,6 +272,74 @@ async fn test_wal_legacy_migration_imports_segments_and_verifies_wormgraph() {
     assert_eq!(wal2.recover().unwrap(), expected);
 }
 
+async fn rehydrate_chain_hashes(payloads: &[Vec<u8>]) -> Vec<[u8; 32]> {
+    let mut graph = WormGraph::new();
+    let mut hashes = Vec::with_capacity(payloads.len());
+    for (idx, payload) in payloads.iter().enumerate() {
+        let hash = graph
+            .append(idx as u64, payload.clone(), 1_700_000_000 + idx as u64)
+            .await
+            .expect("wormgraph append");
+        hashes.push(hash.0);
+    }
+    graph.verify_chain().expect("verify_chain must pass");
+    graph
+        .verify_canonical()
+        .await
+        .expect("verify_canonical must pass");
+    hashes
+}
+
+#[tokio::test]
+async fn test_wal_legacy_migration_crash_before_rename_is_idempotent() {
+    let dir = tempdir().unwrap();
+    write_legacy_segment(&dir.path().join("wal.0"), &[b"legacy-0", b"legacy-1"]);
+    write_legacy_segment(
+        &dir.path().join("wal.1"),
+        &[b"legacy-2", b"legacy-3", b"legacy-4"],
+    );
+
+    let make_config = || WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 10,
+    };
+
+    let expected: Vec<Vec<u8>> = (0..5).map(|i| format!("legacy-{i}").into_bytes()).collect();
+    let initial_chain_hashes = {
+        let mut wal = WriteAheadLog::open(make_config()).expect("primeira migração deve suceder");
+        let recovered = wal.recover().expect("recuperação inicial após migração");
+        assert_eq!(recovered, expected);
+        rehydrate_chain_hashes(&recovered).await
+    };
+
+    // Simula crash entre tx.commit() e std::fs::rename(): restaura wal.0 e wal.1 na raiz.
+    let backup_dir = dir.path().join(LEGACY_WAL_DIR_NAME);
+    std::fs::copy(backup_dir.join("wal.0"), dir.path().join("wal.0")).unwrap();
+    std::fs::copy(backup_dir.join("wal.1"), dir.path().join("wal.1")).unwrap();
+
+    let mut wal_reopened =
+        WriteAheadLog::open(make_config()).expect("reabertura após crash antes do rename");
+    let recovered_after_crash = wal_reopened
+        .recover()
+        .expect("recuperação após reabertura");
+    assert_eq!(
+        recovered_after_crash, expected,
+        "segmentos já comprometidos não podem ser duplicados após crash antes do rename"
+    );
+
+    let chain_hashes_after_crash = rehydrate_chain_hashes(&recovered_after_crash).await;
+    assert_eq!(
+        chain_hashes_after_crash, initial_chain_hashes,
+        "hashes da cadeia WormGraph devem permanecer idênticos após reinicialização"
+    );
+
+    assert!(!dir.path().join("wal.0").exists());
+    assert!(!dir.path().join("wal.1").exists());
+    assert!(backup_dir.join("wal.0").is_file());
+    assert!(backup_dir.join("wal.1").is_file());
+}
+
 #[test]
 fn test_legacy_segment_recovery_truncates_partial_and_rejects_mid_file_corruption() {
     let dir = tempdir().unwrap();

@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS wal_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     lock_epoch INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS wal_legacy_migrations (
+    segment_idx INTEGER PRIMARY KEY,
+    content_hash BLOB NOT NULL
+);
 ";
 
 pub struct WriteAheadLog {

@@ -40,8 +40,9 @@ pub fn render_with_locale(
                 Some(h) => HashChip::truncated(hex::encode(h)).render(),
                 None => "\u{2014}".into(),
             };
+            let id_str = g.id.to_string();
             Row::new(vec![
-                format!("Gate {}", g.id),
+                arkhe_l10n::t_fmt_for(locale, "tui.gates.row_id", &[("id", &id_str)]),
                 format!("{} {}", badge.symbol, g.name),
                 g.detail.clone(),
                 hash_cell,

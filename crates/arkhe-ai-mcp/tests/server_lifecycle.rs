@@ -9,6 +9,10 @@ fn arkhe_mcp_serves_health_and_exits_cleanly_on_sigterm() {
         .env_remove("LISTEN_FDS")
         .env_remove("LISTEN_PID")
         .env("ARKHE_MCP_ADDR", "127.0.0.1:0")
+        .env(
+            "ARKHE_MCP_TOKEN",
+            "lifecycle-test-mcp-token-with-at-least-32-bytes",
+        )
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

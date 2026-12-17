@@ -1,0 +1,510 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::layout::{Constraint, Rect};
+use ratatui::text::Line;
+use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState, Wrap};
+use ratatui::Frame;
+
+use crate::app::{App, Screen};
+use crate::data::TelemetryCapabilities;
+use crate::screens::InferPhase;
+use crate::theme::Palette;
+
+/// Ações de teclado canônicas roteadas pelo registro compartilhado da TUI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyAction {
+    Quit,
+    NextScreen,
+    PrevScreen,
+    SelectScreen(Screen),
+    ScrollDown,
+    ScrollUp,
+    ToggleDetail,
+    CloseDetail,
+    DetailScrollDown,
+    DetailScrollUp,
+    InferBackToDashboard,
+    InferReset,
+    InferCancel,
+    InferPreviewCost,
+    InferConfirmExecute,
+    InferEditPrompt,
+    InferCycleCapability,
+    InferCursorLeft,
+    InferCursorRight,
+    InferCursorHome,
+    InferCursorEnd,
+    InferBackspace,
+}
+
+/// Padrão declarativo de correspondência para eventos de teclado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyPattern {
+    Ctrl(char),
+    Code(KeyCode),
+    AnyCode(&'static [KeyCode]),
+    ScreenDigit(Screen, char),
+}
+
+impl KeyPattern {
+    pub fn matches(self, key: KeyEvent) -> bool {
+        match self {
+            KeyPattern::Ctrl(ch) => {
+                key.modifiers.contains(KeyModifiers::CONTROL)
+                    && matches!(key.code, KeyCode::Char(c) if c.eq_ignore_ascii_case(&ch))
+            }
+            KeyPattern::Code(code) => {
+                !key.modifiers.contains(KeyModifiers::CONTROL) && key.code == code
+            }
+            KeyPattern::AnyCode(codes) => {
+                !key.modifiers.contains(KeyModifiers::CONTROL) && codes.contains(&key.code)
+            }
+            KeyPattern::ScreenDigit(_, digit) => {
+                !key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char(digit)
+            }
+        }
+    }
+}
+
+/// Entrada declarativa no registro de atalhos da TUI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyBinding {
+    pub pattern: KeyPattern,
+    pub action: KeyAction,
+    pub key_label: &'static str,
+    pub status_hint_key: Option<&'static str>,
+    pub action_hint_key: Option<&'static str>,
+}
+
+/// Contexto completo da interface usado para derivar atalhos ativos e dicas exibidas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiKeyContext {
+    pub screen: Screen,
+    pub show_detail: bool,
+    pub capabilities: TelemetryCapabilities,
+    pub infer_phase: InferPhase,
+    pub infer_can_execute: bool,
+}
+
+impl UiKeyContext {
+    pub fn from_app(
+        app: &App,
+        capabilities: TelemetryCapabilities,
+        infer_phase: InferPhase,
+        infer_can_execute: bool,
+    ) -> Self {
+        Self {
+            screen: app.screen,
+            show_detail: app.show_detail,
+            capabilities,
+            infer_phase,
+            infer_can_execute,
+        }
+    }
+
+    pub fn list_supported(self) -> bool {
+        match self.screen {
+            Screen::WormGraph => self.capabilities.wormgraph,
+            Screen::Invariants => self.capabilities.invariants,
+            _ => false,
+        }
+    }
+
+    pub fn detail_modal_active(self) -> bool {
+        self.show_detail && self.list_supported()
+    }
+}
+
+const UP_KEYS: &[KeyCode] = &[KeyCode::Up, KeyCode::Char('k')];
+const DOWN_KEYS: &[KeyCode] = &[KeyCode::Down, KeyCode::Char('j')];
+const QUIT_OR_CLOSE_KEYS: &[KeyCode] = &[KeyCode::Esc, KeyCode::Char('q')];
+const RESET_KEYS: &[KeyCode] = &[KeyCode::Char('r'), KeyCode::Esc];
+
+/// Retorna a lista ordenada de atalhos ativos para o contexto atual da TUI.
+pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
+    let mut bindings = Vec::with_capacity(16);
+
+    // Ctrl+C sempre encerra imediatamente em qualquer tela/estado.
+    bindings.push(KeyBinding {
+        pattern: KeyPattern::Ctrl('c'),
+        action: KeyAction::Quit,
+        key_label: "Ctrl+C",
+        status_hint_key: None,
+        action_hint_key: None,
+    });
+
+    if ctx.screen == Screen::Infer {
+        match ctx.infer_phase {
+            InferPhase::Editing => {
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Enter),
+                    action: KeyAction::InferPreviewCost,
+                    key_label: "Enter",
+                    status_hint_key: None,
+                    action_hint_key: Some("tui.hint.preview_cost"),
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Ctrl('k'),
+                    action: KeyAction::InferCycleCapability,
+                    key_label: "Ctrl+K",
+                    status_hint_key: None,
+                    action_hint_key: Some("tui.hint.capability"),
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Tab),
+                    action: KeyAction::NextScreen,
+                    key_label: "Tab/Shift+Tab",
+                    status_hint_key: Some("tui.hint.switch_screen"),
+                    action_hint_key: Some("tui.hint.switch_screen"),
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::BackTab),
+                    action: KeyAction::PrevScreen,
+                    key_label: "Shift+Tab",
+                    status_hint_key: None,
+                    action_hint_key: None,
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Esc),
+                    action: KeyAction::InferBackToDashboard,
+                    key_label: "Esc",
+                    status_hint_key: Some("tui.hint.dashboard_or_reset"),
+                    action_hint_key: Some("tui.hint.back_to_dashboard"),
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Backspace),
+                    action: KeyAction::InferBackspace,
+                    key_label: "Backspace",
+                    status_hint_key: None,
+                    action_hint_key: None,
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Left),
+                    action: KeyAction::InferCursorLeft,
+                    key_label: "Left",
+                    status_hint_key: None,
+                    action_hint_key: None,
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Right),
+                    action: KeyAction::InferCursorRight,
+                    key_label: "Right",
+                    status_hint_key: None,
+                    action_hint_key: None,
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Home),
+                    action: KeyAction::InferCursorHome,
+                    key_label: "Home",
+                    status_hint_key: None,
+                    action_hint_key: None,
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::End),
+                    action: KeyAction::InferCursorEnd,
+                    key_label: "End",
+                    status_hint_key: None,
+                    action_hint_key: None,
+                });
+            }
+            InferPhase::Previewing => {
+                if ctx.infer_can_execute {
+                    bindings.push(KeyBinding {
+                        pattern: KeyPattern::Code(KeyCode::Enter),
+                        action: KeyAction::InferConfirmExecute,
+                        key_label: "Enter",
+                        status_hint_key: None,
+                        action_hint_key: Some("tui.hint.execute"),
+                    });
+                }
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Backspace),
+                    action: KeyAction::InferEditPrompt,
+                    key_label: "Backspace",
+                    status_hint_key: None,
+                    action_hint_key: Some("tui.hint.edit_prompt"),
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Tab),
+                    action: KeyAction::NextScreen,
+                    key_label: "Tab/Shift+Tab",
+                    status_hint_key: Some("tui.hint.switch_screen"),
+                    action_hint_key: Some("tui.hint.switch_screen"),
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::BackTab),
+                    action: KeyAction::PrevScreen,
+                    key_label: "Shift+Tab",
+                    status_hint_key: None,
+                    action_hint_key: None,
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Esc),
+                    action: KeyAction::InferReset,
+                    key_label: "Esc",
+                    status_hint_key: Some("tui.hint.dashboard_or_reset"),
+                    action_hint_key: Some("tui.hint.reset"),
+                });
+            }
+            InferPhase::Executing => {
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Tab),
+                    action: KeyAction::NextScreen,
+                    key_label: "Tab/Shift+Tab",
+                    status_hint_key: Some("tui.hint.switch_screen"),
+                    action_hint_key: Some("tui.hint.switch_screen"),
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::BackTab),
+                    action: KeyAction::PrevScreen,
+                    key_label: "Shift+Tab",
+                    status_hint_key: None,
+                    action_hint_key: None,
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Esc),
+                    action: KeyAction::InferCancel,
+                    key_label: "Esc",
+                    status_hint_key: Some("tui.hint.cancel"),
+                    action_hint_key: Some("tui.hint.cancel"),
+                });
+            }
+            InferPhase::Done | InferPhase::Failed => {
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::AnyCode(RESET_KEYS),
+                    action: KeyAction::InferReset,
+                    key_label: "r/Esc",
+                    status_hint_key: Some("tui.hint.dashboard_or_reset"),
+                    action_hint_key: Some("tui.hint.reset"),
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Tab),
+                    action: KeyAction::NextScreen,
+                    key_label: "Tab/Shift+Tab",
+                    status_hint_key: Some("tui.hint.switch_screen"),
+                    action_hint_key: Some("tui.hint.switch_screen"),
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::BackTab),
+                    action: KeyAction::PrevScreen,
+                    key_label: "Shift+Tab",
+                    status_hint_key: None,
+                    action_hint_key: None,
+                });
+            }
+        }
+        return bindings;
+    }
+
+    if ctx.detail_modal_active() {
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::AnyCode(UP_KEYS),
+            action: KeyAction::DetailScrollUp,
+            key_label: "\u{2191}\u{2193}",
+            status_hint_key: Some("tui.hint.scroll"),
+            action_hint_key: None,
+        });
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::AnyCode(DOWN_KEYS),
+            action: KeyAction::DetailScrollDown,
+            key_label: "\u{2191}\u{2193}",
+            status_hint_key: None,
+            action_hint_key: None,
+        });
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::AnyCode(QUIT_OR_CLOSE_KEYS),
+            action: KeyAction::CloseDetail,
+            key_label: "Esc/q",
+            status_hint_key: Some("tui.hint.close_detail"),
+            action_hint_key: None,
+        });
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::Code(KeyCode::Tab),
+            action: KeyAction::NextScreen,
+            key_label: "Tab",
+            status_hint_key: Some("tui.hint.next_screen"),
+            action_hint_key: None,
+        });
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::Code(KeyCode::BackTab),
+            action: KeyAction::PrevScreen,
+            key_label: "Shift+Tab",
+            status_hint_key: None,
+            action_hint_key: None,
+        });
+        push_screen_digit_bindings(&mut bindings, false);
+        return bindings;
+    }
+
+    if ctx.list_supported() {
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::AnyCode(UP_KEYS),
+            action: KeyAction::ScrollUp,
+            key_label: "\u{2191}\u{2193}",
+            status_hint_key: Some("tui.hint.navigate"),
+            action_hint_key: None,
+        });
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::AnyCode(DOWN_KEYS),
+            action: KeyAction::ScrollDown,
+            key_label: "\u{2191}\u{2193}",
+            status_hint_key: None,
+            action_hint_key: None,
+        });
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::Code(KeyCode::Enter),
+            action: KeyAction::ToggleDetail,
+            key_label: "Enter",
+            status_hint_key: Some("tui.hint.detail"),
+            action_hint_key: None,
+        });
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::Code(KeyCode::Tab),
+            action: KeyAction::NextScreen,
+            key_label: "Tab",
+            status_hint_key: Some("tui.hint.next_screen"),
+            action_hint_key: None,
+        });
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::Code(KeyCode::BackTab),
+            action: KeyAction::PrevScreen,
+            key_label: "Shift+Tab",
+            status_hint_key: None,
+            action_hint_key: None,
+        });
+        push_screen_digit_bindings(&mut bindings, false);
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::AnyCode(QUIT_OR_CLOSE_KEYS),
+            action: KeyAction::Quit,
+            key_label: "q",
+            status_hint_key: Some("tui.hint.quit"),
+            action_hint_key: None,
+        });
+        return bindings;
+    }
+
+    bindings.push(KeyBinding {
+        pattern: KeyPattern::Code(KeyCode::Tab),
+        action: KeyAction::NextScreen,
+        key_label: "Tab",
+        status_hint_key: Some("tui.hint.next_screen"),
+        action_hint_key: None,
+    });
+    bindings.push(KeyBinding {
+        pattern: KeyPattern::Code(KeyCode::BackTab),
+        action: KeyAction::PrevScreen,
+        key_label: "Shift+Tab",
+        status_hint_key: None,
+        action_hint_key: None,
+    });
+    push_screen_digit_bindings(&mut bindings, true);
+    bindings.push(KeyBinding {
+        pattern: KeyPattern::AnyCode(QUIT_OR_CLOSE_KEYS),
+        action: KeyAction::Quit,
+        key_label: "q",
+        status_hint_key: Some("tui.hint.quit"),
+        action_hint_key: None,
+    });
+
+    bindings
+}
+
+fn push_screen_digit_bindings(bindings: &mut Vec<KeyBinding>, show_hint: bool) {
+    let digits = [
+        (Screen::Dashboard, '1'),
+        (Screen::Gates, '2'),
+        (Screen::WormGraph, '3'),
+        (Screen::Invariants, '4'),
+        (Screen::Infer, '5'),
+    ];
+    for (idx, (screen, digit)) in digits.into_iter().enumerate() {
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::ScreenDigit(screen, digit),
+            action: KeyAction::SelectScreen(screen),
+            key_label: "1-5",
+            status_hint_key: if show_hint && idx == 0 {
+                Some("tui.hint.go_to_screen")
+            } else {
+                None
+            },
+            action_hint_key: None,
+        });
+    }
+}
+
+/// Resolve um `KeyEvent` usando a mesma tabela declarativa que gera as dicas de UI.
+pub fn resolve_key(ctx: UiKeyContext, key: KeyEvent) -> Option<KeyAction> {
+    bindings_for_context(ctx)
+        .into_iter()
+        .find(|b| b.pattern.matches(key))
+        .map(|b| b.action)
+}
+
+/// Formata as dicas da barra de status a partir dos atalhos ativos no contexto.
+pub fn format_status_hints(ctx: UiKeyContext, locale: arkhe_l10n::Locale) -> String {
+    bindings_for_context(ctx)
+        .into_iter()
+        .filter_map(|b| {
+            b.status_hint_key
+                .map(|k| format!("[{}] {}", b.key_label, arkhe_l10n::t_for(locale, k)))
+        })
+        .collect::<Vec<_>>()
+        .join(" \u{00B7} ")
+}
+
+/// Formata as dicas de ação da tela `Infer` a partir dos atalhos ativos no contexto.
+pub fn format_infer_action_hints(ctx: UiKeyContext, locale: arkhe_l10n::Locale) -> String {
+    bindings_for_context(ctx)
+        .into_iter()
+        .filter_map(|b| {
+            b.action_hint_key
+                .map(|k| format!("{}: {}", b.key_label, arkhe_l10n::t_for(locale, k)))
+        })
+        .collect::<Vec<_>>()
+        .join("   ")
+}
+
+/// Renderiza uma tabela com estado persistente (`TableState`) e destaque unificado.
+pub fn render_scrollable_table<'a, I, C>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    block: Block<'a>,
+    header: Row<'a>,
+    rows: I,
+    widths: C,
+    state: &mut TableState,
+) where
+    I: IntoIterator<Item = Row<'a>>,
+    C: IntoIterator,
+    C::Item: Into<Constraint>,
+{
+    let table = Table::new(rows, widths)
+        .header(header)
+        .block(block)
+        .row_highlight_style(Palette::selected());
+
+    frame.render_stateful_widget(table, area, state);
+}
+
+/// Renderiza um modal de detalhe com quebra de linha (`Wrap { trim: false }`) e rolagem vertical.
+pub fn render_wrapped_modal<'a>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    title: &'a str,
+    lines: Vec<Line<'a>>,
+    scroll: u16,
+) {
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Palette::border_hi())
+        .style(Palette::surface());
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .style(Palette::surface())
+            .wrap(Wrap { trim: false })
+            .scroll((scroll, 0)),
+        inner,
+    );
+}

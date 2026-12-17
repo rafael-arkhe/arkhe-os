@@ -20,6 +20,7 @@ services:
       # NOTA: "did:arkhe:" é um identificador interno não-resolvível.
       # Não é um DID no sentido W3C. Ver anti-scope.md.
       ARKHE_TRUST_ANCHOR: "arkhe:reference-node-2026"
+      ARKHE_LEDGER_DIR: "/var/lib/arkhe/ledger"
       ARKHE_DISK_BUDGET_BYTES: "1073741824"
       RUST_LOG: "info"
     ports:
@@ -45,7 +46,9 @@ services:
       ARKHE_TRUST_ANCHOR: "arkhe:reference-node-2026"
       ARKHE_BUDGET: "100.0"
       # Token Bearer obrigatório (mínimo de 32 bytes, distinto de ARKHE_RUNTIME_TOKEN)
-      # para autenticar chamadas em POST /mcp. Se omitido ou inválido, POST /mcp falha fechado (503).
+      # para autenticar chamadas em POST /mcp. Se omitido ou menor que 32 bytes,
+      # POST /mcp falha fechado (503) e o serviço arkhe-mcp permanece não pronto
+      # em /readyz (HTTP 503) até que um token válido de 32 bytes seja fornecido.
       ARKHE_MCP_TOKEN: "${ARKHE_MCP_TOKEN:-}"
       RUST_LOG: "info"
     ports:

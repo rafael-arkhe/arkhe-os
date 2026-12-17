@@ -17,9 +17,13 @@ const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8081";
 const SD_LISTEN_FDS_START: std::os::unix::io::RawFd = 3;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
-fn default_health_registry() -> Arc<HealthRegistry> {
+fn default_health_registry(state: &McpProbeState) -> Arc<HealthRegistry> {
+    let token_state = state.clone();
     Arc::new(
         HealthRegistry::new("arkhe-ai-mcp")
+            .with_check(SyncHealthCheck::new("mcp_auth_token", move || {
+                token_state.has_mcp_token()
+            }))
             .with_check(SyncHealthCheck::new("json_rpc", || {
                 let raw = handle_rpc(r#"{"jsonrpc":"2.0","id":"readyz","method":"ping"}"#);
                 serde_json::from_str::<Value>(&raw)
@@ -186,7 +190,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| format!("falha ao inicializar telemetria: {e}"))?;
 
     let state = McpProbeState::from_env();
-    let app = build_app(default_health_registry(), state);
+    let app = build_app(default_health_registry(&state), state);
 
     let (listener, adopted) = bind_or_adopt_listener().await?;
     let local_addr = listener.local_addr()?;
@@ -282,7 +286,8 @@ mod tests {
 
     #[tokio::test]
     async fn metrics_endpoint_exposes_http_counters_and_histograms() {
-        let app = build_app(default_health_registry(), McpProbeState::new(true));
+        let state = McpProbeState::new(true);
+        let app = build_app(default_health_registry(&state), state);
         let health = app
             .clone()
             .oneshot(Request::get("/health").body(Body::empty()).unwrap())
@@ -384,7 +389,7 @@ mod tests {
     async fn main_app_enforces_bearer_auth_on_mcp_while_probes_stay_open() {
         let token = "main-app-bearer-token-with-at-least-32-bytes-len";
         let state = McpProbeState::new(true).with_mcp_token(token).unwrap();
-        let app = build_app(default_health_registry(), state);
+        let app = build_app(default_health_registry(&state), state);
 
         let unauth = app
             .clone()
@@ -416,5 +421,67 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(health.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn readyz_returns_503_when_mcp_token_is_missing() {
+        // Sem ARKHE_MCP_TOKEN configurado: /readyz deve falhar fechado (503) enquanto /healthz permanece 200.
+        let unconfigured_state = McpProbeState::new(true);
+        let unconfigured_app = build_app(
+            default_health_registry(&unconfigured_state),
+            unconfigured_state,
+        );
+
+        let readyz_unconfigured = unconfigured_app
+            .clone()
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            readyz_unconfigured.status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        let body = String::from_utf8(
+            readyz_unconfigured
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(body.contains("\"ready\":false"));
+        assert!(body.contains("\"mcp_auth_token\":\"unavailable\""));
+
+        let healthz_unconfigured = unconfigured_app
+            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(healthz_unconfigured.status(), StatusCode::OK);
+
+        // Com token Bearer válido (>= 32 bytes): /readyz retorna HTTP 200.
+        let configured_state = McpProbeState::new(true)
+            .with_mcp_token("valid-mcp-bearer-token-with-at-least-32-bytes")
+            .unwrap();
+        let configured_app =
+            build_app(default_health_registry(&configured_state), configured_state);
+        let readyz_configured = configured_app
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(readyz_configured.status(), StatusCode::OK);
+        let ok_body = String::from_utf8(
+            readyz_configured
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(ok_body.contains("\"ready\":true"));
+        assert!(ok_body.contains("\"mcp_auth_token\":\"ready\""));
     }
 }

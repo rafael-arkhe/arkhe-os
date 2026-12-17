@@ -265,7 +265,7 @@ fn handle_infer_key(
 
 pub fn draw(
     frame: &mut Frame<'_>,
-    app: &App,
+    app: &mut App,
     infer_state: &screens::InferState,
     data: &dyn DataSource,
 ) {
@@ -274,7 +274,7 @@ pub fn draw(
 
 pub fn draw_with_locale(
     frame: &mut Frame<'_>,
-    app: &App,
+    app: &mut App,
     infer_state: &screens::InferState,
     data: &dyn DataSource,
     locale: arkhe_l10n::Locale,
@@ -409,7 +409,7 @@ fn render_tabs(
 fn render_screen(
     frame: &mut Frame<'_>,
     area: Rect,
-    app: &App,
+    app: &mut App,
     infer_state: &screens::InferState,
     data: &dyn DataSource,
     conn: &ConnectionInfo,
@@ -666,7 +666,7 @@ mod tests {
         let backend = TestBackend::new(100, 24);
         let mut terminal = Terminal::new(backend).expect("create test terminal");
         terminal
-            .draw(|f| draw(f, &app, &infer_state, &data))
+            .draw(|f| draw(f, &mut app, &infer_state, &data))
             .expect("draw infer screen");
 
         let rendered: String = terminal
@@ -732,7 +732,7 @@ mod tests {
         }
     }
 
-    fn render_infer(app: &App, infer_state: &InferState, data: &dyn DataSource) -> String {
+    fn render_infer(app: &mut App, infer_state: &InferState, data: &dyn DataSource) -> String {
         let backend = TestBackend::new(120, 24);
         let mut terminal = Terminal::new(backend).expect("create test terminal");
         terminal
@@ -786,7 +786,7 @@ mod tests {
         .expect("confirming preview must return Execute command");
         apply_infer_command(&mut pending, cmd, &data);
         poll_pending_inference(&mut pending, &mut infer_state);
-        let rendered = render_infer(&app, &infer_state, data.as_ref());
+        let rendered = render_infer(&mut app, &infer_state, data.as_ref());
         let tick_elapsed = tick_start.elapsed();
 
         assert_eq!(infer_state.phase, InferPhase::Executing);

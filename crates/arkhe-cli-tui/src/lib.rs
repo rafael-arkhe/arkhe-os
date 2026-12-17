@@ -4,6 +4,7 @@ pub mod app;
 pub mod components;
 pub mod data;
 pub mod demo;
+pub mod interaction;
 pub mod launch;
 pub mod runner;
 pub mod runtime;

@@ -20,6 +20,7 @@ use crate::app::{App, Screen};
 use crate::data::{
     ArkheStatus, ConnectionInfo, DataSource, DataSourceMode, InferenceResult, TelemetryCapabilities,
 };
+use crate::interaction::{format_status_hints, resolve_key, KeyAction, UiKeyContext};
 use crate::screens;
 use crate::theme::Palette;
 
@@ -88,7 +89,7 @@ pub fn poll_pending_inference(
             Err(()) => {
                 infer_state.fail_for(
                     request_id,
-                    "inference worker disconnected before completing".to_string(),
+                    arkhe_l10n::t("tui.infer.error.worker_disconnected").to_string(),
                 );
             }
         }
@@ -148,116 +149,84 @@ pub fn handle_key(
     data: &dyn DataSource,
     key: KeyEvent,
 ) -> Option<InferCommand> {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-        app.quit();
-        return Some(InferCommand::Cancel);
+    let ctx = UiKeyContext::from_app(
+        app,
+        data.capabilities(),
+        infer_state.phase,
+        infer_state.can_confirm(),
+    );
+
+    if let Some(action) = resolve_key(ctx, key) {
+        return dispatch_action(app, infer_state, data, action);
     }
 
-    match key.code {
-        KeyCode::Tab => {
-            app.next_screen();
-            return None;
+    if app.screen == Screen::Infer
+        && infer_state.phase == screens::InferPhase::Editing
+        && !key.modifiers.contains(KeyModifiers::CONTROL)
+    {
+        if let KeyCode::Char(c) = key.code {
+            infer_state.type_char(c);
         }
-        KeyCode::BackTab => {
-            app.prev_screen();
-            return None;
-        }
-        _ => {}
-    }
-
-    if app.screen == Screen::Infer {
-        return handle_infer_key(app, infer_state, data, key);
-    }
-
-    match key.code {
-        KeyCode::Char('q') | KeyCode::Esc => {
-            if app.show_detail {
-                app.show_detail = false;
-            } else {
-                app.quit();
-            }
-        }
-        KeyCode::Char('1') => app.set_screen(Screen::Dashboard),
-        KeyCode::Char('2') => app.set_screen(Screen::Gates),
-        KeyCode::Char('3') => app.set_screen(Screen::WormGraph),
-        KeyCode::Char('4') => app.set_screen(Screen::Invariants),
-        KeyCode::Char('5') => app.set_screen(Screen::Infer),
-        KeyCode::Down | KeyCode::Char('j') => app.scroll_down(data),
-        KeyCode::Up | KeyCode::Char('k') => app.scroll_up(),
-        KeyCode::Enter => {
-            if matches!(app.screen, Screen::WormGraph | Screen::Invariants) {
-                app.toggle_detail();
-            }
-        }
-        _ => {}
     }
 
     None
 }
 
-fn handle_infer_key(
+fn dispatch_action(
     app: &mut App,
     infer_state: &mut screens::InferState,
     data: &dyn DataSource,
-    key: KeyEvent,
+    action: KeyAction,
 ) -> Option<InferCommand> {
-    match key.code {
-        KeyCode::Tab => app.next_screen(),
-        KeyCode::BackTab => app.prev_screen(),
-        KeyCode::Esc => {
-            if infer_state.phase == screens::InferPhase::Editing {
-                app.set_screen(Screen::Dashboard);
-            } else {
-                infer_state.reset();
-                return Some(InferCommand::Cancel);
+    match action {
+        KeyAction::Quit => {
+            app.quit();
+            return Some(InferCommand::Cancel);
+        }
+        KeyAction::NextScreen => app.next_screen(),
+        KeyAction::PrevScreen => app.prev_screen(),
+        KeyAction::SelectScreen(screen) => app.set_screen(screen),
+        KeyAction::ScrollDown => app.scroll_down(data),
+        KeyAction::ScrollUp => app.scroll_up(),
+        KeyAction::ToggleDetail => app.toggle_detail(),
+        KeyAction::CloseDetail => app.close_detail(),
+        KeyAction::DetailScrollDown => app.scroll_detail_down(),
+        KeyAction::DetailScrollUp => app.scroll_detail_up(),
+        KeyAction::InferBackToDashboard => app.set_screen(Screen::Dashboard),
+        KeyAction::InferReset | KeyAction::InferCancel => {
+            infer_state.reset();
+            return Some(InferCommand::Cancel);
+        }
+        KeyAction::InferPreviewCost => {
+            if !infer_state.prompt.trim().is_empty() {
+                let est = data.estimate_cost(&infer_state.prompt, &infer_state.capability);
+                infer_state.request_preview(est);
             }
         }
-        KeyCode::Backspace => {
-            if infer_state.phase == screens::InferPhase::Previewing {
-                infer_state.phase = screens::InferPhase::Editing;
-                infer_state.estimate = None;
-            } else {
-                infer_state.backspace();
+        KeyAction::InferConfirmExecute => {
+            if infer_state.confirm() {
+                let request_id = infer_state
+                    .active_request_id
+                    .expect("confirm must assign active_request_id");
+                let prompt = infer_state.prompt.clone();
+                let capability = infer_state.capability.clone();
+                return Some(InferCommand::Execute {
+                    request_id,
+                    prompt,
+                    capability,
+                });
             }
         }
-        KeyCode::Enter => {
-            let phase = infer_state.phase;
-            match phase {
-                screens::InferPhase::Editing => {
-                    if !infer_state.prompt.trim().is_empty() {
-                        let est = data.estimate_cost(&infer_state.prompt, &infer_state.capability);
-                        infer_state.request_preview(est);
-                    }
-                }
-                screens::InferPhase::Previewing if infer_state.confirm() => {
-                    let request_id = infer_state
-                        .active_request_id
-                        .expect("confirm must assign active_request_id");
-                    let prompt = infer_state.prompt.clone();
-                    let capability = infer_state.capability.clone();
-                    return Some(InferCommand::Execute {
-                        request_id,
-                        prompt,
-                        capability,
-                    });
-                }
-                _ => {}
-            }
+        KeyAction::InferEditPrompt => {
+            infer_state.phase = screens::InferPhase::Editing;
+            infer_state.estimate = None;
         }
-        KeyCode::Char('r') => {
-            if matches!(
-                infer_state.phase,
-                screens::InferPhase::Done | screens::InferPhase::Failed
-            ) {
-                infer_state.reset();
-            } else {
-                infer_state.type_char('r');
-            }
-        }
-        KeyCode::Char(c) if infer_state.phase == screens::InferPhase::Editing => {
-            infer_state.type_char(c);
-        }
-        _ => {}
+        KeyAction::InferCycleCapability => infer_state.cycle_capability(),
+        KeyAction::InferCursorLeft => infer_state.move_cursor_left(),
+        KeyAction::InferCursorRight => infer_state.move_cursor_right(),
+        KeyAction::InferCursorHome => infer_state.move_cursor_home(),
+        KeyAction::InferCursorEnd => infer_state.move_cursor_end(),
+        KeyAction::InferBackspace => infer_state.backspace(),
     }
 
     None
@@ -310,7 +279,16 @@ pub fn draw_with_locale(
             caps,
             locale,
         );
-        render_status_bar(frame, chunks[3], app, data, &conn, locale);
+        render_status_bar(
+            frame,
+            chunks[3],
+            app,
+            infer_state,
+            data,
+            &conn,
+            caps,
+            locale,
+        );
     } else {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -332,7 +310,16 @@ pub fn draw_with_locale(
             caps,
             locale,
         );
-        render_status_bar(frame, chunks[2], app, data, &conn, locale);
+        render_status_bar(
+            frame,
+            chunks[2],
+            app,
+            infer_state,
+            data,
+            &conn,
+            caps,
+            locale,
+        );
     }
 }
 
@@ -437,14 +424,23 @@ fn render_screen(
                 let dim = Block::default().style(Style::default().bg(Palette::BG));
                 frame.render_widget(dim, area);
                 if let Some(ev) = events.get(app.wormgraph_selected) {
-                    screens::wormgraph::render_detail_with_locale(frame, detail_area, ev, locale);
+                    screens::wormgraph::render_detail_with_locale(
+                        frame,
+                        detail_area,
+                        ev,
+                        app.detail_scroll,
+                        locale,
+                    );
                 }
             } else {
+                app.wormgraph_table_state.select(
+                    (!events.is_empty()).then(|| app.wormgraph_selected.min(events.len() - 1)),
+                );
                 screens::wormgraph::render_with_capability(
                     frame,
                     area,
                     &events,
-                    app.wormgraph_selected,
+                    &mut app.wormgraph_table_state,
                     caps.wormgraph,
                     locale,
                 );
@@ -457,14 +453,24 @@ fn render_screen(
                 let dim = Block::default().style(Style::default().bg(Palette::BG));
                 frame.render_widget(dim, area);
                 if let Some(inv) = invariants.get(app.invariants_selected) {
-                    screens::invariants::render_detail_with_locale(frame, detail_area, inv, locale);
+                    screens::invariants::render_detail_with_locale(
+                        frame,
+                        detail_area,
+                        inv,
+                        app.detail_scroll,
+                        locale,
+                    );
                 }
             } else {
+                app.invariants_table_state.select(
+                    (!invariants.is_empty())
+                        .then(|| app.invariants_selected.min(invariants.len() - 1)),
+                );
                 screens::invariants::render_with_capability(
                     frame,
                     area,
                     &invariants,
-                    app.invariants_selected,
+                    &mut app.invariants_table_state,
                     caps.invariants,
                     locale,
                 );
@@ -476,30 +482,44 @@ fn render_screen(
     }
 }
 
-pub fn status_bar_hints(screen: Screen) -> &'static str {
+pub fn status_bar_hints(screen: Screen) -> String {
     status_bar_hints_for(screen, arkhe_l10n::Locale::active())
 }
 
-pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> &'static str {
-    match screen {
-        Screen::Infer => arkhe_l10n::t_for(locale, "tui.status.hints.infer"),
-        Screen::WormGraph | Screen::Invariants => {
-            arkhe_l10n::t_for(locale, "tui.status.hints.list")
-        }
-        _ => arkhe_l10n::t_for(locale, "tui.status.hints.default"),
-    }
+pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> String {
+    let ctx = UiKeyContext {
+        screen,
+        show_detail: false,
+        capabilities: TelemetryCapabilities::full(),
+        infer_phase: screens::InferPhase::Editing,
+        infer_can_execute: false,
+    };
+    format_status_hints(ctx, locale)
 }
 
+pub fn status_bar_hints_for_context(
+    app: &App,
+    caps: TelemetryCapabilities,
+    infer_state: &screens::InferState,
+    locale: arkhe_l10n::Locale,
+) -> String {
+    let ctx = UiKeyContext::from_app(app, caps, infer_state.phase, infer_state.can_confirm());
+    format_status_hints(ctx, locale)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_status_bar(
     frame: &mut Frame<'_>,
     area: Rect,
     app: &App,
+    infer_state: &screens::InferState,
     data: &dyn DataSource,
     conn: &ConnectionInfo,
+    caps: TelemetryCapabilities,
     locale: arkhe_l10n::Locale,
 ) {
     let state = data.global_state();
-    let hints = status_bar_hints_for(app.screen, locale);
+    let hints = status_bar_hints_for_context(app, caps, infer_state, locale);
     let anchor_ok = state.trust_anchor.is_some();
     let anchor_marker = if anchor_ok { "\u{2713}" } else { "\u{2717}" };
     let anchor_colour = if anchor_ok {

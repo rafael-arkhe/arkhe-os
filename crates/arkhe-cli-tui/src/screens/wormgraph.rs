@@ -1,31 +1,43 @@
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, Wrap};
+use ratatui::widgets::{Block, Borders, Paragraph, Row, TableState, Wrap};
 use ratatui::Frame;
 
 use crate::components::HashChip;
 use crate::data::WormEvent;
+use crate::interaction::{render_scrollable_table, render_wrapped_modal};
 use crate::theme::Palette;
 
-pub fn render(frame: &mut Frame<'_>, area: Rect, events: &[WormEvent], selected: usize) {
-    render_with_locale(frame, area, events, selected, arkhe_l10n::Locale::active());
+pub fn render(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    events: &[WormEvent],
+    table_state: &mut TableState,
+) {
+    render_with_locale(
+        frame,
+        area,
+        events,
+        table_state,
+        arkhe_l10n::Locale::active(),
+    );
 }
 
 pub fn render_with_locale(
     frame: &mut Frame<'_>,
     area: Rect,
     events: &[WormEvent],
-    selected: usize,
+    table_state: &mut TableState,
     locale: arkhe_l10n::Locale,
 ) {
-    render_with_capability(frame, area, events, selected, true, locale);
+    render_with_capability(frame, area, events, table_state, true, locale);
 }
 
 pub fn render_with_capability(
     frame: &mut Frame<'_>,
     area: Rect,
     events: &[WormEvent],
-    selected: usize,
+    table_state: &mut TableState,
     supported: bool,
     locale: arkhe_l10n::Locale,
 ) {
@@ -60,106 +72,101 @@ pub fn render_with_capability(
         return;
     }
 
+    let clamped = table_state.selected().unwrap_or(0).min(events.len() - 1);
+    table_state.select(Some(clamped));
+
     let rows: Vec<Row<'_>> = events
         .iter()
-        .enumerate()
-        .map(|(i, e)| {
-            let style = if i == selected {
-                Palette::selected()
-            } else {
-                Palette::base()
-            };
+        .map(|e| {
             Row::new(vec![
                 format!("#{}", e.sequence),
                 e.kind.code().to_string(),
                 e.summary.clone(),
                 HashChip::truncated(e.cid.clone()).render(),
             ])
-            .style(style)
+            .style(Palette::base())
         })
         .collect();
 
-    let table = Table::new(
+    let header = Row::new(vec![
+        arkhe_l10n::t_for(locale, "tui.wormgraph.col.seq"),
+        arkhe_l10n::t_for(locale, "tui.wormgraph.col.kind"),
+        arkhe_l10n::t_for(locale, "tui.wormgraph.col.summary"),
+        arkhe_l10n::t_for(locale, "tui.wormgraph.col.cid"),
+    ])
+    .style(Palette::dim());
+
+    render_scrollable_table(
+        frame,
+        area,
+        block,
+        header,
         rows,
         [
-            ratatui::layout::Constraint::Length(8),
-            ratatui::layout::Constraint::Length(14),
-            ratatui::layout::Constraint::Min(30),
-            ratatui::layout::Constraint::Length(28),
+            Constraint::Length(8),
+            Constraint::Length(14),
+            Constraint::Min(30),
+            Constraint::Length(28),
         ],
-    )
-    .header(
-        Row::new(vec![
-            arkhe_l10n::t_for(locale, "tui.wormgraph.col.seq"),
-            arkhe_l10n::t_for(locale, "tui.wormgraph.col.kind"),
-            arkhe_l10n::t_for(locale, "tui.wormgraph.col.summary"),
-            arkhe_l10n::t_for(locale, "tui.wormgraph.col.cid"),
-        ])
-        .style(Palette::dim()),
-    )
-    .block(block);
-
-    frame.render_widget(table, area);
+        table_state,
+    );
 }
 
-pub fn render_detail(frame: &mut Frame<'_>, area: Rect, event: &WormEvent) {
-    render_detail_with_locale(frame, area, event, arkhe_l10n::Locale::active());
+pub fn render_detail(frame: &mut Frame<'_>, area: Rect, event: &WormEvent, scroll: u16) {
+    render_detail_with_locale(frame, area, event, scroll, arkhe_l10n::Locale::active());
 }
 
 pub fn render_detail_with_locale(
     frame: &mut Frame<'_>,
     area: Rect,
     event: &WormEvent,
+    scroll: u16,
     locale: arkhe_l10n::Locale,
 ) {
-    let block = Block::default()
-        .title(arkhe_l10n::t_for(locale, "tui.wormgraph.detail.title"))
-        .borders(Borders::ALL)
-        .border_style(Palette::border_hi())
-        .style(Palette::surface());
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-
     let cid_full = HashChip::full(event.cid.clone()).render();
     let mut lines = vec![
-        ratatui::text::Line::from(vec![
-            ratatui::text::Span::styled(
+        Line::from(vec![
+            Span::styled(
                 arkhe_l10n::t_for(locale, "tui.wormgraph.detail.seq"),
                 Palette::dim(),
             ),
-            ratatui::text::Span::raw(event.sequence.to_string()),
+            Span::raw(event.sequence.to_string()),
         ]),
-        ratatui::text::Line::from(vec![
-            ratatui::text::Span::styled(
+        Line::from(vec![
+            Span::styled(
                 arkhe_l10n::t_for(locale, "tui.wormgraph.detail.kind"),
                 Palette::dim(),
             ),
-            ratatui::text::Span::styled(event.kind.code().to_string(), Palette::accent()),
+            Span::styled(event.kind.code().to_string(), Palette::accent()),
         ]),
-        ratatui::text::Line::from(vec![
-            ratatui::text::Span::styled(
+        Line::from(vec![
+            Span::styled(
                 arkhe_l10n::t_for(locale, "tui.wormgraph.detail.cid"),
                 Palette::dim(),
             ),
-            ratatui::text::Span::raw(cid_full),
+            Span::raw(cid_full),
         ]),
-        ratatui::text::Line::from(vec![
-            ratatui::text::Span::styled(
+        Line::from(vec![
+            Span::styled(
                 arkhe_l10n::t_for(locale, "tui.wormgraph.detail.summary"),
                 Palette::dim(),
             ),
-            ratatui::text::Span::raw(event.summary.clone()),
+            Span::raw(event.summary.clone()),
         ]),
     ];
     if let Some(p) = &event.payload_hex {
-        lines.push(ratatui::text::Line::from(vec![
-            ratatui::text::Span::styled(
-                arkhe_l10n::t_for(locale, "tui.wormgraph.detail.payload"),
-                Palette::dim(),
-            ),
-        ]));
-        lines.push(ratatui::text::Line::from(format!("  {p}")));
+        lines.push(Line::from(vec![Span::styled(
+            arkhe_l10n::t_for(locale, "tui.wormgraph.detail.payload"),
+            Palette::dim(),
+        )]));
+        lines.push(Line::from(format!("  {p}")));
     }
 
-    frame.render_widget(Paragraph::new(lines), inner);
+    render_wrapped_modal(
+        frame,
+        area,
+        arkhe_l10n::t_for(locale, "tui.wormgraph.detail.title"),
+        lines,
+        scroll,
+    );
 }

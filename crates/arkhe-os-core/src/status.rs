@@ -1,7 +1,11 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::ThreadId;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 /// Limite padrão de eventos retornados por `GET /v1/wormgraph/events`.
@@ -9,6 +13,9 @@ pub const DEFAULT_WORMGRAPH_LIMIT: usize = 50;
 
 /// Limite máximo imposto pelo servidor em `GET /v1/wormgraph/events`.
 pub const MAX_WORMGRAPH_LIMIT: usize = 200;
+
+/// Tempo de vida (TTL) curto do cache compartilhado de snapshot de telemetria.
+pub const TELEMETRY_SNAPSHOT_TTL: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ComponentStatus {
@@ -113,6 +120,362 @@ pub struct InvariantDto {
     pub falsifier: String,
     pub category: String,
     pub status: String,
+}
+
+/// Snapshot compartilhado de telemetria do WormGraph mantido em cache de TTL curto.
+#[derive(Debug, Clone)]
+pub struct TelemetrySnapshot {
+    pub persisted: bool,
+    pub total: u64,
+    pub events: Vec<WormEventDto>,
+    pub data_version: Option<i64>,
+    pub refreshed_at: Instant,
+}
+
+/// Contadores internos de observabilidade do leitor persistente de telemetria SQLite.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct TelemetryReaderStats {
+    pub connection_opens: u64,
+    pub refresh_count: u64,
+    pub count_scans: u64,
+    pub cache_hits: u64,
+    pub last_refresh_thread_id: Option<ThreadId>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileIdentity {
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(not(unix))]
+    len: u64,
+    #[cfg(not(unix))]
+    modified: Option<SystemTime>,
+}
+
+#[allow(dead_code)]
+impl FileIdentity {
+    fn from_path(path: &Path) -> Option<Self> {
+        let meta = std::fs::metadata(path).ok()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Some(Self {
+                dev: meta.dev(),
+                ino: meta.ino(),
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            Some(Self {
+                len: meta.len(),
+                modified: meta.modified().ok(),
+            })
+        }
+    }
+}
+
+#[allow(dead_code)]
+#[derive(Default)]
+struct SqliteConnectionState {
+    conn: Option<Connection>,
+    open_path: Option<PathBuf>,
+    file_identity: Option<FileIdentity>,
+    last_data_version: Option<i64>,
+}
+
+#[allow(dead_code)]
+impl SqliteConnectionState {
+    fn reset(&mut self) {
+        self.conn = None;
+        self.open_path = None;
+        self.file_identity = None;
+        self.last_data_version = None;
+    }
+}
+
+/// Leitor interno persistente somente leitura de SQLite com cache de snapshot de TTL curto
+/// e detecção de alterações via `PRAGMA data_version`.
+#[allow(dead_code)]
+pub(crate) struct SqliteTelemetryReader {
+    ledger_dir: Option<PathBuf>,
+    boot_event: WormEventDto,
+    ttl: Duration,
+    cache: Mutex<Option<Arc<TelemetrySnapshot>>>,
+    conn_state: Mutex<SqliteConnectionState>,
+    connection_opens: AtomicU64,
+    refresh_count: AtomicU64,
+    count_scans: AtomicU64,
+    cache_hits: AtomicU64,
+    last_refresh_thread_id: Mutex<Option<ThreadId>>,
+}
+
+impl fmt::Debug for SqliteTelemetryReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SqliteTelemetryReader")
+            .field("ledger_dir", &self.ledger_dir)
+            .field("ttl", &self.ttl)
+            .field(
+                "connection_opens",
+                &self.connection_opens.load(Ordering::Relaxed),
+            )
+            .field("refresh_count", &self.refresh_count.load(Ordering::Relaxed))
+            .field("count_scans", &self.count_scans.load(Ordering::Relaxed))
+            .field("cache_hits", &self.cache_hits.load(Ordering::Relaxed))
+            .finish()
+    }
+}
+
+#[allow(dead_code)]
+impl SqliteTelemetryReader {
+    pub(crate) fn new(ledger_dir: Option<PathBuf>, boot_event: WormEventDto) -> Self {
+        Self::with_ttl(ledger_dir, boot_event, TELEMETRY_SNAPSHOT_TTL)
+    }
+
+    pub(crate) fn with_ttl(
+        ledger_dir: Option<PathBuf>,
+        boot_event: WormEventDto,
+        ttl: Duration,
+    ) -> Self {
+        Self {
+            ledger_dir,
+            boot_event,
+            ttl,
+            cache: Mutex::new(None),
+            conn_state: Mutex::new(SqliteConnectionState::default()),
+            connection_opens: AtomicU64::new(0),
+            refresh_count: AtomicU64::new(0),
+            count_scans: AtomicU64::new(0),
+            cache_hits: AtomicU64::new(0),
+            last_refresh_thread_id: Mutex::new(None),
+        }
+    }
+
+    pub(crate) fn cached_snapshot(&self) -> Option<Arc<TelemetrySnapshot>> {
+        let guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let snapshot = guard.as_ref()?;
+        if snapshot.refreshed_at.elapsed() < self.ttl {
+            self.cache_hits.fetch_add(1, Ordering::Relaxed);
+            Some(Arc::clone(snapshot))
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn ephemeral_snapshot(&self) -> Arc<TelemetrySnapshot> {
+        Arc::new(TelemetrySnapshot {
+            persisted: false,
+            total: 1,
+            events: vec![self.boot_event.clone()],
+            data_version: None,
+            refreshed_at: Instant::now(),
+        })
+    }
+
+    pub(crate) fn snapshot(&self) -> Arc<TelemetrySnapshot> {
+        if let Some(cached) = self.cached_snapshot() {
+            return cached;
+        }
+
+        let mut state = self.conn_state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cached) = self.cached_snapshot() {
+            return cached;
+        }
+
+        self.refresh_count.fetch_add(1, Ordering::Relaxed);
+        *self
+            .last_refresh_thread_id
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(std::thread::current().id());
+
+        self.refresh_locked(&mut state)
+    }
+
+    pub(crate) fn stats(&self) -> TelemetryReaderStats {
+        TelemetryReaderStats {
+            connection_opens: self.connection_opens.load(Ordering::Relaxed),
+            refresh_count: self.refresh_count.load(Ordering::Relaxed),
+            count_scans: self.count_scans.load(Ordering::Relaxed),
+            cache_hits: self.cache_hits.load(Ordering::Relaxed),
+            last_refresh_thread_id: *self
+                .last_refresh_thread_id
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()),
+        }
+    }
+
+    fn store_snapshot(&self, snapshot: Arc<TelemetrySnapshot>) -> Arc<TelemetrySnapshot> {
+        let mut guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some(Arc::clone(&snapshot));
+        snapshot
+    }
+
+    fn store_ephemeral_snapshot(&self) -> Arc<TelemetrySnapshot> {
+        self.store_snapshot(self.ephemeral_snapshot())
+    }
+
+    fn refresh_locked(&self, state: &mut SqliteConnectionState) -> Arc<TelemetrySnapshot> {
+        let Some(dir) = self.ledger_dir.as_deref() else {
+            return self.store_ephemeral_snapshot();
+        };
+
+        let Some(db_path) = find_sqlite_index_path(dir) else {
+            state.reset();
+            return self.store_ephemeral_snapshot();
+        };
+
+        let Some(identity) = FileIdentity::from_path(&db_path) else {
+            state.reset();
+            return self.store_ephemeral_snapshot();
+        };
+
+        let needs_reopen = state.conn.is_none()
+            || state.open_path.as_deref() != Some(db_path.as_path())
+            || state.file_identity != Some(identity);
+
+        if needs_reopen {
+            state.reset();
+            match open_readonly_connection(&db_path) {
+                Ok(conn) => {
+                    self.connection_opens.fetch_add(1, Ordering::Relaxed);
+                    state.conn = Some(conn);
+                    state.open_path = Some(db_path);
+                    state.file_identity = Some(identity);
+                }
+                Err(_) => {
+                    return self.store_ephemeral_snapshot();
+                }
+            }
+        }
+
+        let Some(conn) = state.conn.as_mut() else {
+            return self.store_ephemeral_snapshot();
+        };
+
+        let observed_version =
+            match conn.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0)) {
+                Ok(version) => version,
+                Err(_) => {
+                    state.reset();
+                    return self.store_ephemeral_snapshot();
+                }
+            };
+
+        if state.last_data_version == Some(observed_version) {
+            let previous = self.cache.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(prev) = previous.filter(|s| s.persisted) {
+                let refreshed = Arc::new(TelemetrySnapshot {
+                    persisted: true,
+                    total: prev.total,
+                    events: prev.events.clone(),
+                    data_version: Some(observed_version),
+                    refreshed_at: Instant::now(),
+                });
+                return self.store_snapshot(refreshed);
+            }
+        }
+
+        match query_snapshot_from_connection(conn) {
+            Ok((total, events, tx_data_version)) => {
+                self.count_scans.fetch_add(1, Ordering::Relaxed);
+                state.last_data_version = Some(tx_data_version);
+                let snapshot = Arc::new(TelemetrySnapshot {
+                    persisted: true,
+                    total,
+                    events,
+                    data_version: Some(tx_data_version),
+                    refreshed_at: Instant::now(),
+                });
+                self.store_snapshot(snapshot)
+            }
+            Err(_) => {
+                state.reset();
+                self.store_ephemeral_snapshot()
+            }
+        }
+    }
+}
+
+#[allow(dead_code)]
+fn open_readonly_connection(path: &Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.execute_batch(
+        "PRAGMA query_only = ON;
+         PRAGMA busy_timeout = 500;",
+    )?;
+    Ok(conn)
+}
+
+#[allow(dead_code)]
+fn query_snapshot_from_connection(
+    conn: &mut Connection,
+) -> rusqlite::Result<(u64, Vec<WormEventDto>, i64)> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Deferred)?;
+
+    let total_i64: i64 = tx.query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))?;
+    let total = u64::try_from(total_i64).unwrap_or(0);
+
+    let mut events = Vec::new();
+    {
+        let mut stmt = tx.prepare(
+            "SELECT sequence, kind, timestamp_ns, cid, record_hash, payload_hash
+             FROM events
+             ORDER BY sequence DESC
+             LIMIT ?1",
+        )?;
+        let limit_i64 = i64::try_from(MAX_WORMGRAPH_LIMIT).unwrap_or(200);
+        let rows = stmt.query_map([limit_i64], |row| {
+            let seq: i64 = row.get(0)?;
+            let kind_i32: i32 = row.get(1)?;
+            let ts: i64 = row.get(2)?;
+            let cid: String = row.get(3)?;
+            let record_hash_bytes: Vec<u8> = row.get(4)?;
+            let payload_hash_bytes: Vec<u8> = row.get(5)?;
+            Ok((
+                seq,
+                kind_i32,
+                ts,
+                cid,
+                record_hash_bytes,
+                payload_hash_bytes,
+            ))
+        })?;
+
+        for row in rows.flatten() {
+            let (seq, kind_i32, ts, cid, record_hash_bytes, payload_hash_bytes) = row;
+            let kind = wormgraph_kind_code(kind_i32).to_string();
+            let sequence = u64::try_from(seq).unwrap_or(0);
+            let timestamp_ns = u64::try_from(ts).unwrap_or(0);
+            let record_hash =
+                if record_hash_bytes.len() == 32 && record_hash_bytes.iter().any(|&b| b != 0) {
+                    Some(hex::encode(&record_hash_bytes))
+                } else {
+                    None
+                };
+            let payload_hex = if payload_hash_bytes.is_empty() {
+                None
+            } else {
+                Some(hex::encode(&payload_hash_bytes))
+            };
+            events.push(WormEventDto {
+                sequence,
+                summary: format!("Evento WormGraph #{sequence} ({kind})"),
+                kind,
+                cid,
+                timestamp_ns,
+                payload_hex,
+                record_hash,
+            });
+        }
+    }
+
+    let data_version: i64 = tx.query_row("PRAGMA data_version", [], |row| row.get(0))?;
+    // Encerra a transação de leitura imediatamente para não reter frames de WAL durante checkpoints.
+    tx.commit()?;
+    Ok((total, events, data_version))
 }
 
 /// Estado de telemetria em tempo real exposto pelos endpoints `/v1/*` do `arkhe-os-core`.

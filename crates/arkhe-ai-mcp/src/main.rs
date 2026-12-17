@@ -3,7 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arkhe_ai_mcp::http::{mcp_route, McpProbeState};
-use arkhe_ai_mcp::rpc::handle_rpc;
+use arkhe_ai_mcp::rpc::{handle_rpc, RuntimeHttpClient};
+use arkhe_ai_mcp::stdio::run_stdio;
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use arkhe_os_core::status::component_status;
 use arkhe_os_core::telemetry::http_trace_middleware;
@@ -49,6 +50,17 @@ async fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("arkhe-mcp: erro: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    if std::env::args().skip(1).any(|arg| arg == "--stdio") {
+        let runtime = RuntimeHttpClient::from_env();
+        return match run_stdio(runtime.as_ref()).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("arkhe-mcp: erro no transporte stdio: {err}");
                 ExitCode::FAILURE
             }
         };

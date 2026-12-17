@@ -1,9 +1,14 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) e roteamento MCP do `arkhe-ai-mcp`.
 
-use crate::rpc::{handle_rpc, handle_rpc_async_value, RuntimeHttpClient};
+use crate::rpc::{
+    handle_rpc, handle_rpc_async_value, McpErrorPayload, RuntimeHttpClient,
+    MCP_PROTOCOL_VERSION_LATEST,
+};
+use crate::session::{InMemorySessionStore, McpSessionStore, MCP_SESSION_ID_HEADER};
 use axum::{
+    body::Body,
     extract::{Json, Request, State},
-    http::{header, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -60,13 +65,14 @@ fn constant_time_token_eq(provided: &str, expected: &str) -> bool {
     diff == 0
 }
 
-/// Estado compartilhado das sondas de prontidão, autenticação Bearer de entrada e cliente HTTP do `arkhe-runtime`.
+/// Estado compartilhado das sondas de prontidão, autenticação Bearer de entrada, sessões Streamable HTTP e cliente HTTP do `arkhe-runtime`.
 #[derive(Clone)]
 pub struct McpProbeState {
     ready: Arc<AtomicBool>,
     probe_timeout: Duration,
     runtime_client: Option<RuntimeHttpClient>,
     mcp_token: Option<Arc<String>>,
+    session_store: Arc<dyn McpSessionStore>,
 }
 
 impl McpProbeState {
@@ -76,6 +82,7 @@ impl McpProbeState {
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
             runtime_client: None,
             mcp_token: None,
+            session_store: Arc::new(InMemorySessionStore::new()),
         }
     }
 
@@ -120,6 +127,15 @@ impl McpProbeState {
         self
     }
 
+    pub fn with_session_store(mut self, store: Arc<dyn McpSessionStore>) -> Self {
+        self.session_store = store;
+        self
+    }
+
+    pub fn session_store(&self) -> &dyn McpSessionStore {
+        self.session_store.as_ref()
+    }
+
     pub fn runtime_client(&self) -> Option<&RuntimeHttpClient> {
         self.runtime_client.as_ref()
     }
@@ -154,20 +170,30 @@ impl Default for McpProbeState {
     }
 }
 
+fn structured_error_response(status: StatusCode, payload: McpErrorPayload) -> Response {
+    (
+        status,
+        Json(json!({
+            "error": payload.error_code,
+            "error_code": payload.error_code,
+            "message": payload.message,
+            "hint": payload.hint,
+            "doc_url": payload.doc_url,
+        })),
+    )
+        .into_response()
+}
+
 async fn require_mcp_bearer_auth(
     State(state): State<McpProbeState>,
     req: Request,
     next: Next,
 ) -> Response {
     let Some(expected_token) = state.mcp_token() else {
-        return (
+        return structured_error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({
-                "error": "MCP_AUTH_UNCONFIGURED",
-                "message": "ARKHE_MCP_TOKEN não configurado; endpoint POST /mcp bloqueado em modo fail-closed"
-            })),
-        )
-            .into_response();
+            McpErrorPayload::mcp_auth_unconfigured(),
+        );
     };
 
     let provided = req
@@ -180,14 +206,10 @@ async fn require_mcp_bearer_auth(
     match provided {
         Some(token) if constant_time_token_eq(token, expected_token) => next.run(req).await,
         _ => {
-            let mut resp = (
+            let mut resp = structured_error_response(
                 StatusCode::UNAUTHORIZED,
-                Json(json!({
-                    "error": "AUTH_REQUIRED",
-                    "message": "Autenticação Bearer válida é obrigatória em POST /mcp"
-                })),
-            )
-                .into_response();
+                McpErrorPayload::auth_required(),
+            );
             resp.headers_mut()
                 .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
             resp
@@ -241,14 +263,129 @@ async fn readyz(State(state): State<McpProbeState>) -> Response {
     }
 }
 
-async fn mcp(State(state): State<McpProbeState>, Json(body): Json<Value>) -> Json<Value> {
-    Json(handle_rpc_async_value(&body, state.runtime_client()).await)
+fn extract_session_id(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(MCP_SESSION_ID_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
 }
 
-/// Constrói a rota autenticada `POST /mcp` com middleware Bearer fail-closed.
+fn attach_session_header(resp: &mut Response, session_id: &str) {
+    if let Ok(value) = HeaderValue::from_str(session_id) {
+        resp.headers_mut()
+            .insert(HeaderName::from_static("mcp-session-id"), value);
+    }
+}
+
+async fn mcp_post(
+    State(state): State<McpProbeState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let method = body.get("method").and_then(Value::as_str).unwrap_or("");
+    let incoming_session_id = extract_session_id(&headers);
+
+    if method != "initialize" {
+        if let Some(ref session_id) = incoming_session_id {
+            if !state.session_store().session_exists(session_id) {
+                return structured_error_response(
+                    StatusCode::NOT_FOUND,
+                    McpErrorPayload::session_not_found(session_id),
+                );
+            }
+        }
+    }
+
+    let rpc_resp = handle_rpc_async_value(&body, state.runtime_client()).await;
+    let mut response = Json(rpc_resp.clone()).into_response();
+
+    if method == "initialize" {
+        let negotiated = rpc_resp
+            .pointer("/result/protocolVersion")
+            .and_then(Value::as_str)
+            .unwrap_or(MCP_PROTOCOL_VERSION_LATEST)
+            .to_string();
+        let session = state.session_store().create_session(negotiated);
+        attach_session_header(&mut response, &session.id);
+    } else if let Some(session_id) = incoming_session_id {
+        attach_session_header(&mut response, &session_id);
+    }
+
+    response
+}
+
+async fn mcp_get(State(state): State<McpProbeState>, headers: HeaderMap) -> Response {
+    if let Some(accept) = headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+    {
+        if !accept.contains("text/event-stream") && !accept.contains("*/*") {
+            return structured_error_response(
+                StatusCode::NOT_ACCEPTABLE,
+                McpErrorPayload::not_acceptable(),
+            );
+        }
+    }
+
+    let Some(session_id) = extract_session_id(&headers) else {
+        return structured_error_response(
+            StatusCode::BAD_REQUEST,
+            McpErrorPayload::session_required(),
+        );
+    };
+
+    let Some(session) = state.session_store().get_session(&session_id) else {
+        return structured_error_response(
+            StatusCode::NOT_FOUND,
+            McpErrorPayload::session_not_found(&session_id),
+        );
+    };
+
+    let event_data = json!({
+        "session_id": session.id,
+        "protocolVersion": session.protocol_version,
+        "service": "arkhe-ai-mcp",
+    });
+    let sse_frame = format!("event: ready\ndata: {event_data}\n\n");
+
+    let mut response = (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/event-stream"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        Body::from(sse_frame),
+    )
+        .into_response();
+    attach_session_header(&mut response, &session.id);
+    response
+}
+
+async fn mcp_delete(State(state): State<McpProbeState>, headers: HeaderMap) -> Response {
+    let Some(session_id) = extract_session_id(&headers) else {
+        return structured_error_response(
+            StatusCode::BAD_REQUEST,
+            McpErrorPayload::session_required(),
+        );
+    };
+
+    if state.session_store().delete_session(&session_id) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        structured_error_response(
+            StatusCode::NOT_FOUND,
+            McpErrorPayload::session_not_found(&session_id),
+        )
+    }
+}
+
+/// Constrói as rotas Streamable HTTP autenticadas em `/mcp` (`POST`, `GET` SSE e `DELETE`)
+/// com middleware Bearer fail-closed.
 pub fn mcp_route(state: McpProbeState) -> Router {
     Router::new()
-        .route("/mcp", post(mcp))
+        .route("/mcp", post(mcp_post).get(mcp_get).delete(mcp_delete))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_mcp_bearer_auth,

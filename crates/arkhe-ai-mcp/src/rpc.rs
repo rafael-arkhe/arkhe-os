@@ -429,6 +429,20 @@ fn tool_call_value(id: Value, payload: &Value, is_error: bool) -> Value {
     })
 }
 
+/// Negocia a versão do protocolo MCP solicitada pelo cliente em `initialize`.
+///
+/// Aceita `2025-03-26` (mais recente) e `2024-11-05` (retrocompatível). Quando o cliente
+/// omite `params.protocolVersion`, preserva `2024-11-05` para retrocompatibilidade; quando
+/// informa uma versão desconhecida, retorna a versão mais recente suportada (`2025-03-26`).
+pub fn negotiate_protocol_version(requested: Option<&str>) -> &'static str {
+    match requested.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(MCP_PROTOCOL_VERSION_LATEST) => MCP_PROTOCOL_VERSION_LATEST,
+        Some(MCP_PROTOCOL_VERSION_LEGACY) => MCP_PROTOCOL_VERSION_LEGACY,
+        None => MCP_PROTOCOL_VERSION_LEGACY,
+        Some(_) => MCP_PROTOCOL_VERSION_LATEST,
+    }
+}
+
 /// Processa uma requisição JSON-RPC MCP já desserializada no locale ativo.
 pub fn handle_rpc_value(request: &Value) -> Value {
     handle_rpc_value_for_locale(request, Locale::active())
@@ -439,11 +453,17 @@ pub fn handle_rpc_value_for_locale(request: &Value, locale: Locale) -> Value {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
     let result = match method {
-        "initialize" => json!({
-            "protocolVersion": "2024-11-05",
-            "capabilities": {"tools": {}},
-            "serverInfo": {"name": "arkhe-os", "version": env!("CARGO_PKG_VERSION")}
-        }),
+        "initialize" => {
+            let requested_version = request
+                .pointer("/params/protocolVersion")
+                .and_then(Value::as_str);
+            let negotiated = negotiate_protocol_version(requested_version);
+            json!({
+                "protocolVersion": negotiated,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "arkhe-os", "version": env!("CARGO_PKG_VERSION")}
+            })
+        }
         "tools/list" => tools_list_payload(locale),
         "tools/call" => {
             let name = request
@@ -523,14 +543,21 @@ pub async fn handle_rpc_async_value_for_locale(
                         .unwrap_or(false);
                     (res, !ok)
                 }
-                None => (
-                    json!({
-                        "configured": false,
-                        "reachable": false,
-                        "error": "ARKHE_RUNTIME_URL não configurado"
-                    }),
-                    true,
-                ),
+                None => {
+                    let err = McpErrorPayload::runtime_url_unconfigured();
+                    (
+                        json!({
+                            "configured": false,
+                            "reachable": false,
+                            "error": err.message,
+                            "error_code": err.error_code,
+                            "message": err.message,
+                            "hint": err.hint,
+                            "doc_url": err.doc_url,
+                        }),
+                        true,
+                    )
+                }
             };
             tool_call_value(id, &payload, is_error)
         }
@@ -544,15 +571,22 @@ pub async fn handle_rpc_async_value_for_locale(
                     Ok(res) => (res, false),
                     Err(err) => (json!({"configured": true, "error": err}), true),
                 },
-                None => (
-                    json!({
-                        "configured": false,
-                        "found": false,
-                        "digest": digest,
-                        "error": "ARKHE_RUNTIME_URL não configurado"
-                    }),
-                    true,
-                ),
+                None => {
+                    let err = McpErrorPayload::runtime_url_unconfigured();
+                    (
+                        json!({
+                            "configured": false,
+                            "found": false,
+                            "digest": digest,
+                            "error": err.message,
+                            "error_code": err.error_code,
+                            "message": err.message,
+                            "hint": err.hint,
+                            "doc_url": err.doc_url,
+                        }),
+                        true,
+                    )
+                }
             };
             tool_call_value(id, &payload, is_error)
         }
@@ -564,13 +598,20 @@ pub async fn handle_rpc_async_value_for_locale(
                     Ok(res) => (res, false),
                     Err(err) => (json!({"configured": true, "error": err}), true),
                 },
-                None => (
-                    json!({
-                        "configured": false,
-                        "error": "ARKHE_RUNTIME_URL não configurado"
-                    }),
-                    true,
-                ),
+                None => {
+                    let err = McpErrorPayload::runtime_url_unconfigured();
+                    (
+                        json!({
+                            "configured": false,
+                            "error": err.message,
+                            "error_code": err.error_code,
+                            "message": err.message,
+                            "hint": err.hint,
+                            "doc_url": err.doc_url,
+                        }),
+                        true,
+                    )
+                }
             };
             tool_call_value(id, &payload, is_error)
         }

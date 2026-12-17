@@ -325,17 +325,6 @@ fn tools_list_payload(locale: Locale) -> Value {
                         "proposed_work": {"type": "object"}
                     }
                 }
-            },
-            {
-                "name": "arkhe_get_evidence",
-                "description": "Consulta um envelope de evidência verificável em GET /v1/evidence/{digest} no arkhe-runtime.",
-                "inputSchema": {
-                    "type": "object",
-                    "required": ["digest"],
-                    "properties": {
-                        "digest": {"type": "string"}
-                    }
-                }
             }
         ]
     })
@@ -496,7 +485,7 @@ pub async fn handle_rpc_async_value_for_locale(
             };
             tool_call_value(id, &payload, is_error)
         }
-        "arkhe_evidence_get" | "arkhe_get_evidence" => {
+        "arkhe_evidence_get" => {
             let digest = request
                 .pointer("/params/arguments/digest")
                 .and_then(Value::as_str)
@@ -600,7 +589,17 @@ mod tests {
         assert!(pt.contains("Informa quais componentes do Arkhe OS"));
         assert!(en.contains("Report which Arkhe OS components"));
         assert!(pt.contains("arkhe_submit_work"));
-        assert!(pt.contains("arkhe_get_evidence"));
+        assert!(pt.contains("arkhe_evidence_get"));
+        assert!(!pt.contains("arkhe_get_evidence"));
+        let pt_json: Value = serde_json::from_str(&pt).unwrap();
+        let tools = pt_json["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 4);
+
+        let removed_tool = handle_rpc_for_locale(
+            r#"{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"arkhe_get_evidence"}}"#,
+            Locale::PtBr,
+        );
+        assert!(removed_tool.contains("MCP_UNKNOWN_TOOL"));
 
         let bad = r#"{"jsonrpc":"2.0","id":5,"method":"tools/execute"}"#;
         assert!(handle_rpc_for_locale(bad, Locale::PtBr).contains("Método não encontrado"));
@@ -719,7 +718,7 @@ mod tests {
             "id": 12,
             "method": "tools/call",
             "params": {
-                "name": "arkhe_get_evidence",
+                "name": "arkhe_evidence_get",
                 "arguments": { "digest": expected_digest }
             }
         })
@@ -773,7 +772,6 @@ mod tests {
             json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "arkhe_status"}}),
             json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "arkhe_runtime_health"}}),
             json!({"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "arkhe_evidence_get", "arguments": {"digest": valid_digest}}}),
-            json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "arkhe_get_evidence", "arguments": {"digest": valid_digest}}}),
             json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test work"}}}),
             json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "unknown_tool_xyz"}}),
             Value::Null,

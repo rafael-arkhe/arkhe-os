@@ -6,11 +6,10 @@
 
 use arkhe_mmr::{verify_inclusion_proof, InclusionProof};
 use arkhe_os_core::types::GateResult;
-use fips204::ml_dsa_65;
-use fips204::traits::{SerDes, Verifier};
+use arkhe_pqc_core::{verify_ml_dsa_65, PqcError, ML_DSA_65_PK_LEN, ML_DSA_65_SIG_LEN};
 
-pub const MLDSA65_PK_LEN: usize = ml_dsa_65::PK_LEN;
-pub const MLDSA65_SIG_LEN: usize = ml_dsa_65::SIG_LEN;
+pub const MLDSA65_PK_LEN: usize = ML_DSA_65_PK_LEN;
+pub const MLDSA65_SIG_LEN: usize = ML_DSA_65_SIG_LEN;
 
 /// Registro unificado de contextos FIPS 204 (ML-DSA-65) compartilhado entre os repositórios Arkhe.
 ///
@@ -72,36 +71,24 @@ pub fn verify_mldsa65_strict(
     if !Fips204Context::is_registered(context) {
         return Err("contexto FIPS 204 não registrado no catálogo normativo Arkhe".into());
     }
-    if public_key.len() != MLDSA65_PK_LEN {
-        return Err(format!(
+    verify_ml_dsa_65(public_key, message, signature, context).map_err(|err| match err {
+        PqcError::EmptyContext => {
+            "contexto FIPS 204 vazio é proibido em verificação ativa (fail-closed)".into()
+        }
+        PqcError::ContextTooLong { .. } => {
+            "contexto FIPS 204 excede o limite normativo de 255 bytes".into()
+        }
+        PqcError::InvalidPublicKeyLength { expected, actual } => format!(
             "tamanho inválido da chave pública ML-DSA-65: esperado {} bytes, recebido {} bytes",
-            MLDSA65_PK_LEN,
-            public_key.len()
-        ));
-    }
-    if signature.len() != MLDSA65_SIG_LEN {
-        return Err(format!(
+            expected, actual
+        ),
+        PqcError::InvalidSignatureLength { expected, actual } => format!(
             "tamanho inválido da assinatura ML-DSA-65: esperado {} bytes, recebido {} bytes",
-            MLDSA65_SIG_LEN,
-            signature.len()
-        ));
-    }
-
-    let pk_arr: [u8; MLDSA65_PK_LEN] = public_key
-        .try_into()
-        .map_err(|_| "falha ao converter chave pública ML-DSA-65".to_string())?;
-    let sig_arr: [u8; MLDSA65_SIG_LEN] = signature
-        .try_into()
-        .map_err(|_| "falha ao converter assinatura ML-DSA-65".to_string())?;
-
-    let pk = ml_dsa_65::PublicKey::try_from_bytes(pk_arr)
-        .map_err(|_| "chave pública ML-DSA-65 malformada".to_string())?;
-
-    if pk.verify(message, &sig_arr, context) {
-        Ok(())
-    } else {
-        Err("assinatura ML-DSA-65 inválida para a mensagem e contexto informados".into())
-    }
+            expected, actual
+        ),
+        PqcError::InvalidPublicKey => "chave pública ML-DSA-65 malformada".into(),
+        _ => "assinatura ML-DSA-65 inválida para a mensagem e contexto informados".into(),
+    })
 }
 
 /// Verifica evidência híbrida (Ed25519 + ML-DSA-65 + prova de inclusão `AKG-MMR-v2`).
@@ -229,8 +216,8 @@ fn encode_value(value: &serde_json::Value, out: &mut Vec<u8>) -> Result<(), Stri
 mod tests {
     use super::*;
     use arkhe_mmr::{Mmr, PROFILE_ID};
+    use arkhe_pqc_core::keygen_ml_dsa_65_from_seed;
     use ed25519_dalek::{Signer as EdSigner, SigningKey as EdSigningKey};
-    use fips204::traits::{KeyGen, Signer as FipsSigner};
 
     #[test]
     fn rejeita_contexto_vazio_em_is_registered_e_verify_mldsa65_strict() {
@@ -239,14 +226,14 @@ mod tests {
             "contexto FIPS 204 vazio não pode ser aceito em is_registered"
         );
 
-        let (pk, sk) = ml_dsa_65::KG::keygen_from_seed(&[0x42u8; 32]);
+        let (pk, sk) = keygen_ml_dsa_65_from_seed(&[0x42u8; 32]);
         let msg = b"payload-teste-contexto-vazio";
         // Assinatura criptograficamente válida sob contexto vazio para provar que
         // a rejeição ocorre de forma fail-closed pela política de contexto.
         let sig = sk
-            .try_sign_with_seed(&[0u8; 32], msg, b"")
+            .sign_deterministic_legacy_empty_context(msg)
             .expect("assinatura FIPS 204 determinística");
-        let pk_bytes = pk.into_bytes();
+        let pk_bytes = pk.to_bytes();
 
         let err = verify_mldsa65_strict(&pk_bytes, msg, &sig, b"")
             .expect_err("verify_mldsa65_strict deve rejeitar contexto vazio fail-closed");
@@ -268,8 +255,8 @@ mod tests {
             Fips204Context::RbbAttestV1,
         ];
 
-        let (pk, sk) = ml_dsa_65::KG::keygen_from_seed(&[0x11u8; 32]);
-        let pk_bytes = pk.into_bytes();
+        let (pk, sk) = keygen_ml_dsa_65_from_seed(&[0x11u8; 32]);
+        let pk_bytes = pk.to_bytes();
         let msg = b"payload-teste-contextos-registrados";
 
         for ctx in contextos {
@@ -277,7 +264,7 @@ mod tests {
             assert!(!ctx_bytes.is_empty());
             assert!(Fips204Context::is_registered(ctx_bytes));
             let sig = sk
-                .try_sign_with_seed(&[0u8; 32], msg, ctx_bytes)
+                .sign_deterministic(msg, ctx_bytes)
                 .expect("assinatura FIPS 204 determinística");
             verify_mldsa65_strict(&pk_bytes, msg, &sig, ctx_bytes)
                 .unwrap_or_else(|e| panic!("contexto registrado {:?} deveria passar: {e}", ctx));
@@ -293,8 +280,8 @@ mod tests {
         let ed_pk = ed_sk.verifying_key().to_bytes();
         let ed_sig = ed_sk.sign(artifact).to_bytes();
 
-        let (mldsa_pk, mldsa_sk) = ml_dsa_65::KG::keygen_from_seed(&[0x34u8; 32]);
-        let mldsa_pk_bytes = mldsa_pk.into_bytes();
+        let (mldsa_pk, mldsa_sk) = keygen_ml_dsa_65_from_seed(&[0x34u8; 32]);
+        let mldsa_pk_bytes = mldsa_pk.to_bytes();
 
         let mmr = Mmr::from_raw_leaves(&[&expected_blake3[..]]);
         let mmr_root = mmr.root();
@@ -308,7 +295,7 @@ mod tests {
 
         // 1. Contexto vazio com assinatura válida deve falhar fail-closed.
         let empty_ctx_sig = mldsa_sk
-            .try_sign_with_seed(&[0u8; 32], artifact, b"")
+            .sign_deterministic_legacy_empty_context(artifact)
             .expect("assinatura FIPS 204 com contexto vazio");
         let empty_res = verify_hybrid_pqc(HybridPqcEvidence {
             artifact,
@@ -335,7 +322,7 @@ mod tests {
         // 2. Contexto registrado não vazio continua passando.
         let valid_ctx = Fips204Context::WormgraphV1.as_bytes();
         let valid_sig = mldsa_sk
-            .try_sign_with_seed(&[0u8; 32], artifact, valid_ctx)
+            .sign_deterministic(artifact, valid_ctx)
             .expect("assinatura FIPS 204 com contexto registrado");
         let valid_res = verify_hybrid_pqc(HybridPqcEvidence {
             artifact,

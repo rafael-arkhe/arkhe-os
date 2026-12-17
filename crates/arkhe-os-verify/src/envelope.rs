@@ -19,16 +19,15 @@ pub fn emit_ml_dsa_65_envelope(
     if let GateResult::Fail(err) = crate::gates::gate_sanitization(artifact) {
         return Err(GateResult::Fail(err));
     }
-    use fips204::traits::{KeyGen, SerDes, Signer};
-    let (pk, sk) = fips204::ml_dsa_65::KG::keygen_from_seed(seed);
+    let (pk, sk) = arkhe_pqc_core::keygen_ml_dsa_65_from_seed(seed);
     let mut envelope =
         ReceiptEnvelope::new_ml_dsa_65(context, blake3_bytes(artifact), mmr_proof, Vec::new());
     let digest = envelope.canonical_digest();
     let sig = sk
-        .try_sign_with_seed(&[0u8; 32], &digest, envelope.context.as_bytes())
+        .sign_deterministic(&digest, envelope.context.as_bytes())
         .map_err(|_| GateResult::Fail("Falha ao assinar envelope ML-DSA-65".into()))?;
     envelope.signature = sig.to_vec();
-    Ok((envelope, pk.into_bytes()))
+    Ok((envelope, pk.to_bytes()))
 }
 
 /// Verifies a versioned [`ReceiptEnvelope`] against `public_key` under an

@@ -1,6 +1,7 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) e roteamento MCP do `arkhe-ai-mcp`.
 
-use crate::rpc::{handle_rpc, handle_rpc_async_value, RuntimeHttpClient};
+use crate::rpc::handle_rpc_async_value;
+use crate::rpc::RuntimeHttpClient;
 use axum::{
     extract::{Json, Request, State},
     http::{header, HeaderValue, StatusCode},
@@ -195,52 +196,6 @@ async fn require_mcp_bearer_auth(
     }
 }
 
-async fn healthz() -> Response {
-    (
-        StatusCode::OK,
-        Json(json!({
-            "status": "ok",
-            "service": "arkhe-ai-mcp",
-        })),
-    )
-        .into_response()
-}
-
-async fn readyz(State(state): State<McpProbeState>) -> Response {
-    let check = tokio::time::timeout(state.probe_timeout, async {
-        if !state.is_ready() {
-            return false;
-        }
-        let probe_req = r#"{"jsonrpc":"2.0","id":0,"method":"tools/list"}"#;
-        let raw = handle_rpc(probe_req);
-        serde_json::from_str::<Value>(&raw)
-            .map(|value| value.get("result").is_some())
-            .unwrap_or(false)
-    })
-    .await;
-
-    match check {
-        Ok(true) => (
-            StatusCode::OK,
-            Json(json!({
-                "ready": true,
-                "service": "arkhe-ai-mcp",
-                "rpc": "ready",
-            })),
-        )
-            .into_response(),
-        _ => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({
-                "ready": false,
-                "service": "arkhe-ai-mcp",
-                "rpc": "unavailable",
-            })),
-        )
-            .into_response(),
-    }
-}
-
 async fn mcp(State(state): State<McpProbeState>, Json(body): Json<Value>) -> Json<Value> {
     Json(handle_rpc_async_value(&body, state.runtime_client()).await)
 }
@@ -256,14 +211,11 @@ pub fn mcp_route(state: McpProbeState) -> Router {
         .with_state(state)
 }
 
-/// Constrói o roteador Axum do `arkhe-ai-mcp` com `/healthz`, `/readyz`, `/health` (sem autenticação)
+/// Constrói o roteador Axum do `arkhe-ai-mcp` com `/health` (sem autenticação)
 /// e `/mcp` (protegido por Bearer token fail-closed).
 pub fn build_router(state: McpProbeState) -> Router {
     Router::new()
-        .route("/healthz", get(healthz))
         .route("/health", get(|| async { "OK" }))
-        .route("/readyz", get(readyz))
-        .with_state(state.clone())
         .merge(mcp_route(state))
 }
 

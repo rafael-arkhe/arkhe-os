@@ -5,7 +5,6 @@ use std::time::Duration;
 use arkhe_ai_mcp::http::{mcp_route, McpProbeState};
 use arkhe_ai_mcp::rpc::handle_rpc;
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
-use arkhe_os_core::status::component_status;
 use arkhe_os_core::telemetry::http_trace_middleware;
 use axum::{middleware, routing::get, Router};
 use serde_json::Value;
@@ -18,18 +17,12 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 fn default_health_registry() -> Arc<HealthRegistry> {
     Arc::new(
-        HealthRegistry::new("arkhe-ai-mcp")
-            .with_check(SyncHealthCheck::new("json_rpc", || {
-                let raw = handle_rpc(r#"{"jsonrpc":"2.0","id":"readyz","method":"ping"}"#);
-                serde_json::from_str::<Value>(&raw)
-                    .map(|v| v.get("result").is_some() && v.get("error").is_none())
-                    .unwrap_or(false)
-            }))
-            .with_check(SyncHealthCheck::new("os_components", || {
-                component_status()
-                    .iter()
-                    .any(|c| c.name == "liveness" && c.state == "UP")
-            })),
+        HealthRegistry::new("arkhe-ai-mcp").with_check(SyncHealthCheck::new("json_rpc", || {
+            let raw = handle_rpc(r#"{"jsonrpc":"2.0","id":"readyz","method":"ping"}"#);
+            serde_json::from_str::<Value>(&raw)
+                .map(|v| v.get("result").is_some() && v.get("error").is_none())
+                .unwrap_or(false)
+        })),
     )
 }
 

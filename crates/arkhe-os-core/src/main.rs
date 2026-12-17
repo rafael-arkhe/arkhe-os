@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use arkhe_os_core::http::{telemetry_router, RuntimeProbeState};
-use arkhe_os_core::status::component_status;
 use arkhe_os_core::telemetry;
 use axum::{middleware, routing::get, Router};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -13,14 +12,7 @@ const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn default_health_registry() -> Arc<HealthRegistry> {
-    let mut registry = HealthRegistry::new("arkhe-os-core").with_check(SyncHealthCheck::new(
-        "component_status",
-        || {
-            component_status()
-                .iter()
-                .any(|c| c.name == "liveness" && c.state == "UP")
-        },
-    ));
+    let mut registry = HealthRegistry::new("arkhe-os-core");
     if let Ok(ledger_dir) = std::env::var("ARKHE_LEDGER_DIR") {
         registry = registry.with_check(SyncHealthCheck::new("ledger_dir", move || {
             std::path::Path::new(&ledger_dir).is_dir()

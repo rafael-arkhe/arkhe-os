@@ -1,3 +1,5 @@
+use ratatui::widgets::TableState;
+
 use crate::data::DataSource;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,11 +65,18 @@ pub struct App {
     pub should_quit: bool,
     pub wormgraph_selected: usize,
     pub invariants_selected: usize,
+    pub wormgraph_table_state: TableState,
+    pub invariants_table_state: TableState,
+    pub detail_scroll: u16,
     pub wormgraph_limit: usize,
 }
 
 impl Default for App {
     fn default() -> Self {
+        let mut wormgraph_table_state = TableState::default();
+        wormgraph_table_state.select(Some(0));
+        let mut invariants_table_state = TableState::default();
+        invariants_table_state.select(Some(0));
         Self {
             screen: Screen::Dashboard,
             focus: Focus::Navigation,
@@ -80,6 +89,9 @@ impl Default for App {
             should_quit: false,
             wormgraph_selected: 0,
             invariants_selected: 0,
+            wormgraph_table_state,
+            invariants_table_state,
+            detail_scroll: 0,
             wormgraph_limit: 50,
         }
     }
@@ -92,6 +104,7 @@ impl App {
 
     pub fn reset_screen_overlays(&mut self) {
         self.show_detail = false;
+        self.detail_scroll = 0;
         self.show_help = false;
         self.filter_active = false;
         self.filter_query.clear();
@@ -102,8 +115,14 @@ impl App {
         self.filter_active = false;
         self.filter_query.clear();
         match self.screen {
-            Screen::WormGraph => self.wormgraph_selected = 0,
-            Screen::Invariants => self.invariants_selected = 0,
+            Screen::WormGraph => {
+                self.wormgraph_selected = 0;
+                self.wormgraph_table_state.select(Some(0));
+            }
+            Screen::Invariants => {
+                self.invariants_selected = 0;
+                self.invariants_table_state.select(Some(0));
+            }
             _ => {}
         }
     }
@@ -152,6 +171,8 @@ impl App {
                 } else {
                     self.wormgraph_selected.min(len - 1)
                 };
+                self.wormgraph_table_state
+                    .select((len > 0).then_some(self.wormgraph_selected));
             }
             Screen::Invariants => {
                 let invariants = data.invariants();
@@ -163,6 +184,8 @@ impl App {
                 } else {
                     self.invariants_selected.min(len - 1)
                 };
+                self.invariants_table_state
+                    .select((len > 0).then_some(self.invariants_selected));
             }
             _ => {}
         }
@@ -181,6 +204,8 @@ impl App {
                 } else {
                     self.wormgraph_selected = len - 1;
                 }
+                self.wormgraph_table_state
+                    .select((len > 0).then_some(self.wormgraph_selected));
             }
             Screen::Invariants => {
                 let invariants = data.invariants();
@@ -194,6 +219,8 @@ impl App {
                 } else {
                     self.invariants_selected = len - 1;
                 }
+                self.invariants_table_state
+                    .select((len > 0).then_some(self.invariants_selected));
             }
             _ => {}
         }
@@ -203,9 +230,13 @@ impl App {
         match self.screen {
             Screen::WormGraph => {
                 self.wormgraph_selected = self.wormgraph_selected.saturating_sub(1);
+                self.wormgraph_table_state
+                    .select(Some(self.wormgraph_selected));
             }
             Screen::Invariants => {
                 self.invariants_selected = self.invariants_selected.saturating_sub(1);
+                self.invariants_table_state
+                    .select(Some(self.invariants_selected));
             }
             _ => {}
         }
@@ -213,6 +244,20 @@ impl App {
 
     pub fn toggle_detail(&mut self) {
         self.show_detail = !self.show_detail;
+        self.detail_scroll = 0;
+    }
+
+    pub fn close_detail(&mut self) {
+        self.show_detail = false;
+        self.detail_scroll = 0;
+    }
+
+    pub fn scroll_detail_down(&mut self) {
+        self.detail_scroll = self.detail_scroll.saturating_add(1);
+    }
+
+    pub fn scroll_detail_up(&mut self) {
+        self.detail_scroll = self.detail_scroll.saturating_sub(1);
     }
 
     pub fn quit(&mut self) {

@@ -26,7 +26,7 @@ fn key(code: KeyCode) -> KeyEvent {
 }
 
 fn render_text(
-    app: &App,
+    app: &mut App,
     infer_state: &InferState,
     data: &dyn DataSource,
     locale: Locale,
@@ -195,7 +195,7 @@ fn seam_live_launch_mode_drives_runner_against_local_runtime() {
     let mut pending: Option<PendingInference> = None;
 
     // Dashboard renders live runtime anchor & status without [DEMO] banner
-    let dash_pt = render_text(&app, &infer, source.as_ref(), Locale::PtBr);
+    let dash_pt = render_text(&mut app, &infer, source.as_ref(), Locale::PtBr);
     assert!(!dash_pt.contains("[DEMO]"));
     assert!(dash_pt.contains("AO VIVO"));
     assert!(dash_pt.contains("arkhe:seam-live-node"));
@@ -209,7 +209,7 @@ fn seam_live_launch_mode_drives_runner_against_local_runtime() {
         key(KeyCode::Char('2')),
     );
     assert_eq!(app.screen, Screen::Gates);
-    let gates_en = render_text(&app, &infer, source.as_ref(), Locale::EnUs);
+    let gates_en = render_text(&mut app, &infer, source.as_ref(), Locale::EnUs);
     assert!(!gates_en.contains("[DEMO]"));
     assert!(gates_en.contains("liveness"));
     assert!(gates_en.contains("verify"));
@@ -251,7 +251,7 @@ fn seam_live_launch_mode_drives_runner_against_local_runtime() {
     assert_eq!(infer.phase, InferPhase::Done);
     assert!(pending.is_none());
 
-    let infer_en = render_text(&app, &infer, source.as_ref(), Locale::EnUs);
+    let infer_en = render_text(&mut app, &infer, source.as_ref(), Locale::EnUs);
     assert!(!infer_en.contains("[DEMO]"));
     assert!(infer_en.contains("seam-verified:ping"));
     assert!(infer_en.contains("arkhe-runtime-seam"));
@@ -282,12 +282,12 @@ fn seam_unreachable_live_endpoint_fails_closed_in_runner() {
 
     let mut app = App::new();
     let infer = InferState::default();
-    let dash_pt = render_text(&app, &infer, &source, Locale::PtBr);
+    let dash_pt = render_text(&mut app, &infer, &source, Locale::PtBr);
     assert!(dash_pt.contains("[DESCONECTADO]"));
     assert!(dash_pt.contains(&unreachable));
 
     app.set_screen(Screen::Infer);
-    let infer_en = render_text(&app, &infer, &source, Locale::EnUs);
+    let infer_en = render_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(infer_en.contains("Inference blocked"));
 }
 
@@ -407,21 +407,21 @@ fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
     let mut infer = InferState::default();
 
     // Dashboard shows real budget figures (10.00 / 10.00), gates 1/4, invariants 1/2, events 2
-    let dash_en = render_text(&app, &infer, &source, Locale::EnUs);
+    let dash_en = render_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(dash_en.contains("10.00 / 10.00"));
     assert!(dash_en.contains("1/4"));
     assert!(dash_en.contains("1/2"));
 
     // WormGraph tab displays live records instead of empty placeholder
     app.set_screen(Screen::WormGraph);
-    let wg_en = render_text(&app, &infer, &source, Locale::EnUs);
+    let wg_en = render_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(!wg_en.contains("No WormGraph events available"));
     assert!(wg_en.contains("#42"));
     assert!(wg_en.contains("Live ledger verification passed"));
 
     // Invariants tab displays live evaluated invariants instead of empty placeholder
     app.set_screen(Screen::Invariants);
-    let inv_en = render_text(&app, &infer, &source, Locale::EnUs);
+    let inv_en = render_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(!inv_en.contains("No invariants published"));
     assert!(inv_en.contains("INV-OS-01"));
     assert!(inv_en.contains("INV-OS-03"));
@@ -444,7 +444,7 @@ fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
         "confirming over-budget prompt must NOT emit Execute command"
     );
     assert_eq!(infer.phase, InferPhase::Previewing);
-    let infer_en = render_text(&app, &infer, &source, Locale::EnUs);
+    let infer_en = render_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(infer_en.contains('\u{2717}'));
 }
 

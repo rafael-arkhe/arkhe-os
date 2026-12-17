@@ -122,7 +122,7 @@ fn infer_hints_match_key_routing_and_never_advertise_esc_quit() {
     let backend = TestBackend::new(120, 30);
     let mut terminal = Terminal::new(backend).expect("test terminal");
     terminal
-        .draw(|f| draw(f, &app, &infer, &data))
+        .draw(|f| draw(f, &mut app, &infer, &data))
         .expect("draw infer screen");
     let buffer = terminal.backend().buffer();
     let rendered: String = buffer.content().iter().map(|c| c.symbol()).collect();
@@ -186,7 +186,12 @@ impl DataSource for CountingDataSource {
     }
 }
 
-fn render_frame(app: &App, infer: &InferState, data: &dyn DataSource, locale: Locale) -> String {
+fn render_frame(
+    app: &mut App,
+    infer: &InferState,
+    data: &dyn DataSource,
+    locale: Locale,
+) -> String {
     let backend = TestBackend::new(140, 32);
     let mut terminal = Terminal::new(backend).expect("create test terminal");
     terminal
@@ -210,10 +215,10 @@ fn help_overlay_table_filter_and_hash_copy_in_runner() {
     // 1. `?` opens help modal, renders localized keybindings, and `Esc` closes without quitting
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('?')));
     assert!(app.show_help);
-    let help_pt = render_frame(&app, &infer, &data, Locale::PtBr);
+    let help_pt = render_frame(&mut app, &infer, &data, Locale::PtBr);
     assert!(help_pt.contains("AJUDA"));
     assert!(help_pt.contains("Ctrl+R"));
-    let help_en = render_frame(&app, &infer, &data, Locale::EnUs);
+    let help_en = render_frame(&mut app, &infer, &data, Locale::EnUs);
     assert!(help_en.contains("HELP"));
     assert!(help_en.contains("OSC 52"));
 
@@ -265,7 +270,7 @@ fn help_overlay_table_filter_and_hash_copy_in_runner() {
     assert!(!app.filter_active);
     assert!(!app.filter_query.is_empty());
 
-    let wg_filtered = render_frame(&app, &infer, &data, Locale::EnUs);
+    let wg_filtered = render_frame(&mut app, &infer, &data, Locale::EnUs);
     assert!(wg_filtered.contains("Filter /:"));
     assert!(wg_filtered.contains(&format!("#{}", target_event.sequence)));
 
@@ -283,7 +288,7 @@ fn help_overlay_table_filter_and_hash_copy_in_runner() {
     let osc = osc52_sequence(&target_event.cid);
     assert!(osc.starts_with("\x1b]52;c;") && osc.ends_with('\x07'));
 
-    let wg_with_notice = render_frame(&app, &infer, &data, Locale::PtBr);
+    let wg_with_notice = render_frame(&mut app, &infer, &data, Locale::PtBr);
     assert!(wg_with_notice.contains(&target_event.cid));
 
     // Esc clears applied filter before quitting
@@ -301,7 +306,7 @@ fn help_overlay_table_filter_and_hash_copy_in_runner() {
         handle_key(&mut app, &mut infer, &data, key(KeyCode::Char(ch)));
     }
     assert_eq!(app.invariants_selected, 0);
-    let inv_filtered = render_frame(&app, &infer, &data, Locale::PtBr);
+    let inv_filtered = render_frame(&mut app, &infer, &data, Locale::PtBr);
     assert!(inv_filtered.contains("Filtro /:"));
     assert!(inv_filtered.contains(&all_invs[0].id));
 

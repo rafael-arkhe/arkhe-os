@@ -20,6 +20,7 @@ use crate::app::{App, Screen};
 use crate::data::{
     ArkheStatus, ConnectionInfo, DataSource, DataSourceMode, InferenceResult, TelemetryCapabilities,
 };
+use crate::interaction::{format_status_hints, resolve_key, KeyAction, UiKeyContext};
 use crate::screens;
 use crate::theme::Palette;
 
@@ -88,7 +89,7 @@ pub fn poll_pending_inference(
             Err(()) => {
                 infer_state.fail_for(
                     request_id,
-                    "inference worker disconnected before completing".to_string(),
+                    arkhe_l10n::t("tui.infer.error.worker_disconnected").to_string(),
                 );
             }
         }
@@ -182,7 +183,9 @@ pub fn handle_key(
     data: &dyn DataSource,
     key: KeyEvent,
 ) -> Option<InferCommand> {
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C'))
+    {
         app.quit();
         return Some(InferCommand::Cancel);
     }
@@ -195,172 +198,163 @@ pub fn handle_key(
         return None;
     }
 
-    match key.code {
-        KeyCode::Tab => {
-            app.next_screen();
-            return None;
-        }
-        KeyCode::BackTab => {
-            app.prev_screen();
-            return None;
-        }
-        _ => {}
-    }
+    let ctx = UiKeyContext::from_app(
+        app,
+        data.capabilities(),
+        infer_state.phase,
+        infer_state.can_confirm(),
+    );
 
-    if app.screen == Screen::Infer {
-        return handle_infer_key(app, infer_state, data, key);
-    }
-
-    if app.show_help {
-        if matches!(
-            key.code,
-            KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q')
-        ) {
-            app.show_help = false;
-        }
-        return None;
-    }
-
-    if app.filter_active {
+    if app.screen != Screen::Infer {
         match key.code {
-            KeyCode::Esc => app.clear_filter(),
-            KeyCode::Enter => app.filter_active = false,
-            KeyCode::Backspace => {
-                app.filter_query.pop();
-                app.clamp_selection(data);
+            KeyCode::Tab => {
+                app.next_screen();
+                return None;
             }
-            KeyCode::Down => app.scroll_down(data),
-            KeyCode::Up => app.scroll_up(),
-            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
-                app.filter_query.push(c);
-                app.clamp_selection(data);
+            KeyCode::BackTab => {
+                app.prev_screen();
+                return None;
             }
             _ => {}
         }
-        return None;
+
+        if app.show_help {
+            if !key.modifiers.contains(KeyModifiers::CONTROL)
+                && matches!(
+                    key.code,
+                    KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q')
+                )
+            {
+                app.show_help = false;
+            }
+            return None;
+        }
+
+        if app.filter_active {
+            match key.code {
+                KeyCode::Esc => app.clear_filter(),
+                KeyCode::Enter => app.filter_active = false,
+                KeyCode::Backspace => {
+                    app.filter_query.pop();
+                    app.clamp_selection(data);
+                }
+                KeyCode::Down => app.scroll_down(data),
+                KeyCode::Up => app.scroll_up(),
+                KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    app.filter_query.push(c);
+                    app.clamp_selection(data);
+                }
+                _ => {}
+            }
+            return None;
+        }
+
+        if !key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Char('?') => {
+                    app.toggle_help();
+                    return None;
+                }
+                KeyCode::Char('/') if ctx.list_supported() => {
+                    app.filter_active = true;
+                    app.close_detail();
+                    app.clear_notice();
+                    return None;
+                }
+                KeyCode::Char('y') if app.screen == Screen::WormGraph && ctx.list_supported() => {
+                    let events = data.worm_events(app.wormgraph_limit);
+                    let filtered = screens::wormgraph::filter_events(&events, &app.filter_query);
+                    if !filtered.is_empty() {
+                        let idx = app.wormgraph_selected.min(filtered.len() - 1);
+                        let cid = filtered[idx].cid.clone();
+                        emit_osc52(&cid);
+                        app.set_notice(arkhe_l10n::t_fmt(
+                            "tui.notice.copied_hash",
+                            &[("hash", &cid)],
+                        ));
+                    }
+                    return None;
+                }
+                KeyCode::Esc if !app.show_detail && !app.filter_query.is_empty() => {
+                    app.clear_filter();
+                    return None;
+                }
+                _ => {}
+            }
+        }
     }
 
-    match key.code {
-        KeyCode::Char('?') => app.toggle_help(),
-        KeyCode::Char('/') => {
-            if matches!(app.screen, Screen::WormGraph | Screen::Invariants) {
-                app.filter_active = true;
-                app.show_detail = false;
-                app.clear_notice();
-            }
+    if let Some(action) = resolve_key(ctx, key) {
+        return dispatch_action(app, infer_state, data, action);
+    }
+
+    if app.screen == Screen::Infer
+        && infer_state.phase == screens::InferPhase::Editing
+        && !key.modifiers.contains(KeyModifiers::CONTROL)
+    {
+        if let KeyCode::Char(c) = key.code {
+            infer_state.type_char(c);
         }
-        KeyCode::Char('y') => {
-            if app.screen == Screen::WormGraph {
-                let events = data.worm_events(app.wormgraph_limit);
-                let filtered = screens::wormgraph::filter_events(&events, &app.filter_query);
-                if !filtered.is_empty() {
-                    let idx = app.wormgraph_selected.min(filtered.len() - 1);
-                    let cid = filtered[idx].cid.clone();
-                    emit_osc52(&cid);
-                    app.set_notice(arkhe_l10n::t_fmt(
-                        "tui.notice.copied_hash",
-                        &[("hash", &cid)],
-                    ));
-                }
-            }
-        }
-        KeyCode::Esc => {
-            if app.show_detail {
-                app.show_detail = false;
-            } else if !app.filter_query.is_empty() {
-                app.clear_filter();
-            } else {
-                app.quit();
-            }
-        }
-        KeyCode::Char('q') => {
-            if app.show_detail {
-                app.show_detail = false;
-            } else {
-                app.quit();
-            }
-        }
-        KeyCode::Char('1') => app.set_screen(Screen::Dashboard),
-        KeyCode::Char('2') => app.set_screen(Screen::Gates),
-        KeyCode::Char('3') => app.set_screen(Screen::WormGraph),
-        KeyCode::Char('4') => app.set_screen(Screen::Invariants),
-        KeyCode::Char('5') => app.set_screen(Screen::Infer),
-        KeyCode::Down | KeyCode::Char('j') => app.scroll_down(data),
-        KeyCode::Up | KeyCode::Char('k') => app.scroll_up(),
-        KeyCode::Enter => {
-            if matches!(app.screen, Screen::WormGraph | Screen::Invariants) {
-                app.toggle_detail();
-            }
-        }
-        _ => {}
     }
 
     None
 }
 
-fn handle_infer_key(
+fn dispatch_action(
     app: &mut App,
     infer_state: &mut screens::InferState,
     data: &dyn DataSource,
-    key: KeyEvent,
+    action: KeyAction,
 ) -> Option<InferCommand> {
-    match key.code {
-        KeyCode::Tab => app.next_screen(),
-        KeyCode::BackTab => app.prev_screen(),
-        KeyCode::Esc => {
-            if infer_state.phase == screens::InferPhase::Editing {
-                app.set_screen(Screen::Dashboard);
-            } else {
-                infer_state.reset();
-                return Some(InferCommand::Cancel);
+    match action {
+        KeyAction::Quit => {
+            app.quit();
+            return Some(InferCommand::Cancel);
+        }
+        KeyAction::NextScreen => app.next_screen(),
+        KeyAction::PrevScreen => app.prev_screen(),
+        KeyAction::SelectScreen(screen) => app.set_screen(screen),
+        KeyAction::ScrollDown => app.scroll_down(data),
+        KeyAction::ScrollUp => app.scroll_up(),
+        KeyAction::ToggleDetail => app.toggle_detail(),
+        KeyAction::CloseDetail => app.close_detail(),
+        KeyAction::DetailScrollDown => app.scroll_detail_down(),
+        KeyAction::DetailScrollUp => app.scroll_detail_up(),
+        KeyAction::InferBackToDashboard => app.set_screen(Screen::Dashboard),
+        KeyAction::InferReset | KeyAction::InferCancel => {
+            infer_state.reset();
+            return Some(InferCommand::Cancel);
+        }
+        KeyAction::InferPreviewCost => {
+            if !infer_state.prompt.trim().is_empty() {
+                let est = data.estimate_cost(&infer_state.prompt, &infer_state.capability);
+                infer_state.request_preview(est);
             }
         }
-        KeyCode::Backspace => {
-            if infer_state.phase == screens::InferPhase::Previewing {
-                infer_state.phase = screens::InferPhase::Editing;
-                infer_state.estimate = None;
-            } else {
-                infer_state.backspace();
+        KeyAction::InferConfirmExecute => {
+            if infer_state.confirm() {
+                let request_id = infer_state
+                    .active_request_id
+                    .expect("confirm must assign active_request_id");
+                let prompt = infer_state.prompt.clone();
+                let capability = infer_state.capability.clone();
+                return Some(InferCommand::Execute {
+                    request_id,
+                    prompt,
+                    capability,
+                });
             }
         }
-        KeyCode::Enter => {
-            let phase = infer_state.phase;
-            match phase {
-                screens::InferPhase::Editing => {
-                    if !infer_state.prompt.trim().is_empty() {
-                        let est = data.estimate_cost(&infer_state.prompt, &infer_state.capability);
-                        infer_state.request_preview(est);
-                    }
-                }
-                screens::InferPhase::Previewing if infer_state.confirm() => {
-                    let request_id = infer_state
-                        .active_request_id
-                        .expect("confirm must assign active_request_id");
-                    let prompt = infer_state.prompt.clone();
-                    let capability = infer_state.capability.clone();
-                    return Some(InferCommand::Execute {
-                        request_id,
-                        prompt,
-                        capability,
-                    });
-                }
-                _ => {}
-            }
+        KeyAction::InferEditPrompt => {
+            infer_state.phase = screens::InferPhase::Editing;
+            infer_state.estimate = None;
         }
-        KeyCode::Char('r') => {
-            if matches!(
-                infer_state.phase,
-                screens::InferPhase::Done | screens::InferPhase::Failed
-            ) {
-                infer_state.reset();
-            } else {
-                infer_state.type_char('r');
-            }
-        }
-        KeyCode::Char(c) if infer_state.phase == screens::InferPhase::Editing => {
-            infer_state.type_char(c);
-        }
-        _ => {}
+        KeyAction::InferCycleCapability => infer_state.cycle_capability(),
+        KeyAction::InferCursorLeft => infer_state.move_cursor_left(),
+        KeyAction::InferCursorRight => infer_state.move_cursor_right(),
+        KeyAction::InferCursorHome => infer_state.move_cursor_home(),
+        KeyAction::InferCursorEnd => infer_state.move_cursor_end(),
+        KeyAction::InferBackspace => infer_state.backspace(),
     }
 
     None
@@ -368,7 +362,7 @@ fn handle_infer_key(
 
 pub fn draw(
     frame: &mut Frame<'_>,
-    app: &App,
+    app: &mut App,
     infer_state: &screens::InferState,
     data: &dyn DataSource,
 ) {
@@ -377,7 +371,7 @@ pub fn draw(
 
 pub fn draw_with_locale(
     frame: &mut Frame<'_>,
-    app: &App,
+    app: &mut App,
     infer_state: &screens::InferState,
     data: &dyn DataSource,
     locale: arkhe_l10n::Locale,
@@ -413,7 +407,16 @@ pub fn draw_with_locale(
             caps,
             locale,
         );
-        render_status_bar(frame, chunks[3], app, data, &conn, locale);
+        render_status_bar(
+            frame,
+            chunks[3],
+            app,
+            infer_state,
+            data,
+            &conn,
+            caps,
+            locale,
+        );
     } else {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -435,7 +438,16 @@ pub fn draw_with_locale(
             caps,
             locale,
         );
-        render_status_bar(frame, chunks[2], app, data, &conn, locale);
+        render_status_bar(
+            frame,
+            chunks[2],
+            app,
+            infer_state,
+            data,
+            &conn,
+            caps,
+            locale,
+        );
     }
 
     if app.show_help {
@@ -516,7 +528,7 @@ fn render_tabs(
 fn render_screen(
     frame: &mut Frame<'_>,
     area: Rect,
-    app: &App,
+    app: &mut App,
     infer_state: &screens::InferState,
     data: &dyn DataSource,
     conn: &ConnectionInfo,
@@ -550,15 +562,19 @@ fn render_screen(
                         frame,
                         detail_area,
                         filtered[idx],
+                        app.detail_scroll,
                         locale,
                     );
                 }
             } else {
+                app.wormgraph_table_state.select(
+                    (!filtered.is_empty()).then(|| app.wormgraph_selected.min(filtered.len() - 1)),
+                );
                 screens::wormgraph::render_with_filter(
                     frame,
                     area,
                     &events,
-                    app.wormgraph_selected,
+                    &mut app.wormgraph_table_state,
                     caps.wormgraph,
                     &app.filter_query,
                     app.filter_active,
@@ -579,15 +595,19 @@ fn render_screen(
                         frame,
                         detail_area,
                         filtered[idx],
+                        app.detail_scroll,
                         locale,
                     );
                 }
             } else {
+                app.invariants_table_state.select(
+                    (!filtered.is_empty()).then(|| app.invariants_selected.min(filtered.len() - 1)),
+                );
                 screens::invariants::render_with_filter(
                     frame,
                     area,
                     &invariants,
-                    app.invariants_selected,
+                    &mut app.invariants_table_state,
                     caps.invariants,
                     &app.filter_query,
                     app.filter_active,
@@ -601,30 +621,44 @@ fn render_screen(
     }
 }
 
-pub fn status_bar_hints(screen: Screen) -> &'static str {
+pub fn status_bar_hints(screen: Screen) -> String {
     status_bar_hints_for(screen, arkhe_l10n::Locale::active())
 }
 
-pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> &'static str {
-    match screen {
-        Screen::Infer => arkhe_l10n::t_for(locale, "tui.status.hints.infer"),
-        Screen::WormGraph | Screen::Invariants => {
-            arkhe_l10n::t_for(locale, "tui.status.hints.list")
-        }
-        _ => arkhe_l10n::t_for(locale, "tui.status.hints.default"),
-    }
+pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> String {
+    let ctx = UiKeyContext {
+        screen,
+        show_detail: false,
+        capabilities: TelemetryCapabilities::full(),
+        infer_phase: screens::InferPhase::Editing,
+        infer_can_execute: false,
+    };
+    format_status_hints(ctx, locale)
 }
 
+pub fn status_bar_hints_for_context(
+    app: &App,
+    caps: TelemetryCapabilities,
+    infer_state: &screens::InferState,
+    locale: arkhe_l10n::Locale,
+) -> String {
+    let ctx = UiKeyContext::from_app(app, caps, infer_state.phase, infer_state.can_confirm());
+    format_status_hints(ctx, locale)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_status_bar(
     frame: &mut Frame<'_>,
     area: Rect,
     app: &App,
+    infer_state: &screens::InferState,
     data: &dyn DataSource,
     conn: &ConnectionInfo,
+    caps: TelemetryCapabilities,
     locale: arkhe_l10n::Locale,
 ) {
     let state = data.global_state();
-    let hints = status_bar_hints_for(app.screen, locale);
+    let hints = status_bar_hints_for_context(app, caps, infer_state, locale);
     let anchor_ok = state.trust_anchor.is_some();
     let anchor_marker = if anchor_ok { "\u{2713}" } else { "\u{2717}" };
     let anchor_colour = if anchor_ok {
@@ -819,7 +853,7 @@ mod tests {
         let backend = TestBackend::new(100, 24);
         let mut terminal = Terminal::new(backend).expect("create test terminal");
         terminal
-            .draw(|f| draw(f, &app, &infer_state, &data))
+            .draw(|f| draw(f, &mut app, &infer_state, &data))
             .expect("draw infer screen");
 
         let rendered: String = terminal
@@ -885,7 +919,7 @@ mod tests {
         }
     }
 
-    fn render_infer(app: &App, infer_state: &InferState, data: &dyn DataSource) -> String {
+    fn render_infer(app: &mut App, infer_state: &InferState, data: &dyn DataSource) -> String {
         let backend = TestBackend::new(120, 24);
         let mut terminal = Terminal::new(backend).expect("create test terminal");
         terminal
@@ -939,7 +973,7 @@ mod tests {
         .expect("confirming preview must return Execute command");
         apply_infer_command(&mut pending, cmd, &data);
         poll_pending_inference(&mut pending, &mut infer_state);
-        let rendered = render_infer(&app, &infer_state, data.as_ref());
+        let rendered = render_infer(&mut app, &infer_state, data.as_ref());
         let tick_elapsed = tick_start.elapsed();
 
         assert_eq!(infer_state.phase, InferPhase::Executing);

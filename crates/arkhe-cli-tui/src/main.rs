@@ -41,7 +41,7 @@ fn main() -> ExitCode {
                         conn.endpoint.as_deref().unwrap_or(DEFAULT_ENDPOINT)
                     );
                 }
-                eprintln!("{}", arkhe_l10n::t("tui.cli.demo_required"));
+                eprintln!("{}", arkhe_l10n::t("tui.cli.mode_required"));
                 return ExitCode::FAILURE;
             }
             if let Err(err) = runner::run(Arc::new(data)) {

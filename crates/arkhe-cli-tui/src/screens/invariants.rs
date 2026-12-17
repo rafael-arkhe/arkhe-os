@@ -1,10 +1,11 @@
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, Wrap};
+use ratatui::widgets::{Block, Borders, Paragraph, Row, TableState, Wrap};
 use ratatui::Frame;
 
 use crate::components::badge_content;
 use crate::data::Invariant;
+use crate::interaction::{render_scrollable_table, render_wrapped_modal};
 use crate::theme::Palette;
 
 pub fn filter_invariants<'a>(invariants: &'a [Invariant], query: &str) -> Vec<&'a Invariant> {
@@ -24,12 +25,17 @@ pub fn filter_invariants<'a>(invariants: &'a [Invariant], query: &str) -> Vec<&'
         .collect()
 }
 
-pub fn render(frame: &mut Frame<'_>, area: Rect, invariants: &[Invariant], selected: usize) {
+pub fn render(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    invariants: &[Invariant],
+    table_state: &mut TableState,
+) {
     render_with_locale(
         frame,
         area,
         invariants,
-        selected,
+        table_state,
         arkhe_l10n::Locale::active(),
     );
 }
@@ -38,22 +44,29 @@ pub fn render_with_locale(
     frame: &mut Frame<'_>,
     area: Rect,
     invariants: &[Invariant],
-    selected: usize,
+    table_state: &mut TableState,
     locale: arkhe_l10n::Locale,
 ) {
-    render_with_capability(frame, area, invariants, selected, true, locale);
+    render_with_capability(frame, area, invariants, table_state, true, locale);
 }
 
 pub fn render_with_capability(
     frame: &mut Frame<'_>,
     area: Rect,
     invariants: &[Invariant],
-    selected: usize,
+    table_state: &mut TableState,
     supported: bool,
     locale: arkhe_l10n::Locale,
 ) {
     render_with_filter(
-        frame, area, invariants, selected, supported, "", false, locale,
+        frame,
+        area,
+        invariants,
+        table_state,
+        supported,
+        "",
+        false,
+        locale,
     );
 }
 
@@ -62,7 +75,7 @@ pub fn render_with_filter(
     frame: &mut Frame<'_>,
     area: Rect,
     invariants: &[Invariant],
-    selected: usize,
+    table_state: &mut TableState,
     supported: bool,
     filter_query: &str,
     filter_active: bool,
@@ -138,28 +151,36 @@ pub fn render_with_filter(
         return;
     }
 
-    let clamped_selected = selected.min(filtered.len().saturating_sub(1));
+    let clamped = table_state.selected().unwrap_or(0).min(filtered.len() - 1);
+    table_state.select(Some(clamped));
+
     let rows: Vec<Row<'_>> = filtered
         .iter()
-        .enumerate()
-        .map(|(i, inv)| {
+        .map(|inv| {
             let badge = badge_content(inv.status);
-            let style = if i == clamped_selected {
-                Palette::selected()
-            } else {
-                Palette::base()
-            };
             Row::new(vec![
                 inv.id.clone(),
                 inv.statement.clone(),
                 inv.category.code().to_string(),
                 format!("{} {}", badge.symbol, badge.label),
             ])
-            .style(style)
+            .style(Palette::base())
         })
         .collect();
 
-    let table = Table::new(
+    let header = Row::new(vec![
+        arkhe_l10n::t_for(locale, "tui.invariants.col.id"),
+        arkhe_l10n::t_for(locale, "tui.invariants.col.statement"),
+        arkhe_l10n::t_for(locale, "tui.invariants.col.category"),
+        arkhe_l10n::t_for(locale, "tui.invariants.col.status"),
+    ])
+    .style(Palette::dim());
+
+    render_scrollable_table(
+        frame,
+        table_area,
+        block,
+        header,
         rows,
         [
             Constraint::Length(14),
@@ -167,65 +188,53 @@ pub fn render_with_filter(
             Constraint::Length(8),
             Constraint::Length(16),
         ],
-    )
-    .header(
-        Row::new(vec![
-            arkhe_l10n::t_for(locale, "tui.invariants.col.id"),
-            arkhe_l10n::t_for(locale, "tui.invariants.col.statement"),
-            arkhe_l10n::t_for(locale, "tui.invariants.col.category"),
-            arkhe_l10n::t_for(locale, "tui.invariants.col.status"),
-        ])
-        .style(Palette::dim()),
-    )
-    .block(block);
-
-    frame.render_widget(table, table_area);
+        table_state,
+    );
 }
 
-pub fn render_detail(frame: &mut Frame<'_>, area: Rect, inv: &Invariant) {
-    render_detail_with_locale(frame, area, inv, arkhe_l10n::Locale::active());
+pub fn render_detail(frame: &mut Frame<'_>, area: Rect, inv: &Invariant, scroll: u16) {
+    render_detail_with_locale(frame, area, inv, scroll, arkhe_l10n::Locale::active());
 }
 
 pub fn render_detail_with_locale(
     frame: &mut Frame<'_>,
     area: Rect,
     inv: &Invariant,
+    scroll: u16,
     locale: arkhe_l10n::Locale,
 ) {
-    let block = Block::default()
-        .title(arkhe_l10n::t_for(locale, "tui.invariants.detail.title"))
-        .borders(Borders::ALL)
-        .border_style(Palette::border_hi())
-        .style(Palette::surface());
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-
     let lines = vec![
-        ratatui::text::Line::from(vec![
-            ratatui::text::Span::styled(
+        Line::from(vec![
+            Span::styled(
                 arkhe_l10n::t_for(locale, "tui.invariants.detail.id"),
                 Palette::dim(),
             ),
-            ratatui::text::Span::styled(inv.id.clone(), Palette::accent()),
+            Span::styled(inv.id.clone(), Palette::accent()),
         ]),
-        ratatui::text::Line::from(vec![
-            ratatui::text::Span::styled(
+        Line::from(vec![
+            Span::styled(
                 arkhe_l10n::t_for(locale, "tui.invariants.detail.statement"),
                 Palette::dim(),
             ),
-            ratatui::text::Span::raw(inv.statement.clone()),
+            Span::raw(inv.statement.clone()),
         ]),
-        ratatui::text::Line::from(vec![
-            ratatui::text::Span::styled(
+        Line::from(vec![
+            Span::styled(
                 arkhe_l10n::t_for(locale, "tui.invariants.detail.falsifier"),
                 Palette::dim(),
             ),
-            ratatui::text::Span::styled(
+            Span::styled(
                 inv.falsifier.clone(),
                 ratatui::style::Style::default().fg(Palette::PARTIAL),
             ),
         ]),
     ];
 
-    frame.render_widget(Paragraph::new(lines), inner);
+    render_wrapped_modal(
+        frame,
+        area,
+        arkhe_l10n::t_for(locale, "tui.invariants.detail.title"),
+        lines,
+        scroll,
+    );
 }

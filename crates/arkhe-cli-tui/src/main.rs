@@ -25,7 +25,7 @@ fn main() -> ExitCode {
             runtime_url,
             trust_anchor,
             runtime_token,
-            fail_fast: _,
+            fail_fast,
         } => {
             let config = RuntimeConfig::new(endpoint)
                 .with_runtime_url(runtime_url)
@@ -33,7 +33,7 @@ fn main() -> ExitCode {
                 .with_runtime_token(runtime_token);
             let data = RuntimeDataSource::connect(config);
             let conn = data.connection_info();
-            if conn.mode == DataSourceMode::Disconnected {
+            if fail_fast && conn.mode == DataSourceMode::Disconnected {
                 eprintln!("{}", arkhe_l10n::t("tui.banner.disconnected"));
                 if let Some(reason) = conn.error {
                     eprintln!(

@@ -5,9 +5,12 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 /// Consulta SQL O(log N) para leitura apenas do `record_hash` mais recente do WormGraph.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const WORMGRAPH_HEAD_SQL: &str =
     "SELECT record_hash FROM events ORDER BY sequence DESC LIMIT 1";
+
+/// Consulta SQL O(log N) sobre as extremidades da chave primária para contar eventos contíguos.
+pub(crate) const WORMGRAPH_COUNT_RANGE_SQL: &str =
+    "SELECT (SELECT MIN(sequence) FROM events), (SELECT MAX(sequence) FROM events)";
 
 /// Limite padrão de eventos retornados por `GET /v1/wormgraph/events`.
 pub const DEFAULT_WORMGRAPH_LIMIT: usize = 50;
@@ -191,52 +194,43 @@ impl NodeTelemetry {
         WormEventsResponseDto { total: 1, events }
     }
 
+    fn wormgraph_head(&self) -> WormGraphHeadState {
+        if let Some(dir) = &self.ledger_dir {
+            if let Some(head) = read_sqlite_wormgraph_head(dir) {
+                return head;
+            }
+        }
+
+        let head_record_hash = self
+            .boot_event
+            .record_hash
+            .as_deref()
+            .filter(|h| is_valid_nonzero_hash32(h))
+            .map(str::to_string);
+
+        WormGraphHeadState {
+            head_record_hash,
+            ledger_persisted: false,
+        }
+    }
+
     /// Relatório vivo dos componentes, incluindo prova criptográfica BLAKE3 do ledger
     /// quando disponível, sem promover `liveness` (`UP`) a `VERIFIED`.
     pub fn components(&self) -> Vec<ComponentStatus> {
-        let mut items = component_status();
-        let latest = self.wormgraph_events(1);
-        if let Some(head_hash) = latest
-            .events
-            .first()
-            .and_then(|e| e.record_hash.as_deref())
-            .filter(|h| is_valid_nonzero_hash32(h))
-        {
-            items.push(ComponentStatus {
-                name: "wormgraph",
-                state: "VERIFIED",
-                detail: "ledger de proveniência BLAKE3 encadeado e verificado",
-                record_hash: Some(head_hash.to_string()),
-            });
-        } else {
-            items.push(ComponentStatus {
-                name: "wormgraph",
-                state: "UNAVAILABLE",
-                detail: "nenhum registro de proveniência com record_hash válido encontrado",
-                record_hash: None,
-            });
-        }
-        items
+        let head = self.wormgraph_head();
+        components_with_head(&head)
     }
 
     /// Avalia as invariantes vivas do nó `arkhe-os-core`.
     pub fn invariants(&self, ready: bool) -> Vec<InvariantDto> {
-        let components = self.components();
+        let head = self.wormgraph_head();
+        let components = components_with_head(&head);
         let liveness_honest = components
             .iter()
             .any(|c| c.name == "liveness" && c.state == "UP" && c.record_hash.is_none());
 
-        let latest = self.wormgraph_events(1);
-        let ledger_verified = latest
-            .events
-            .first()
-            .and_then(|e| e.record_hash.as_deref())
-            .is_some_and(is_valid_nonzero_hash32);
-        let ledger_persisted = self
-            .ledger_dir
-            .as_deref()
-            .and_then(find_sqlite_index_path)
-            .is_some();
+        let ledger_verified = head.head_record_hash.is_some();
+        let ledger_persisted = head.ledger_persisted;
 
         let wormgraph_status = if ledger_verified && ledger_persisted {
             "VERIFIED"
@@ -389,11 +383,30 @@ fn wormgraph_kind_code(kind: i32) -> &'static str {
 }
 
 /// Estado resumido da cabeça do ledger WormGraph (sem varredura `COUNT(*)`).
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct WormGraphHeadState {
     head_record_hash: Option<String>,
     ledger_persisted: bool,
+}
+
+fn components_with_head(head: &WormGraphHeadState) -> Vec<ComponentStatus> {
+    let mut items = component_status();
+    if let Some(head_hash) = head.head_record_hash.as_deref() {
+        items.push(ComponentStatus {
+            name: "wormgraph",
+            state: "VERIFIED",
+            detail: "ledger de proveniência BLAKE3 encadeado e verificado",
+            record_hash: Some(head_hash.to_string()),
+        });
+    } else {
+        items.push(ComponentStatus {
+            name: "wormgraph",
+            state: "UNAVAILABLE",
+            detail: "nenhum registro de proveniência com record_hash válido encontrado",
+            record_hash: None,
+        });
+    }
+    items
 }
 
 fn decode_valid_record_hash(bytes: &[u8]) -> Option<String> {
@@ -404,10 +417,15 @@ fn decode_valid_record_hash(bytes: &[u8]) -> Option<String> {
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+fn open_sqlite_readonly(db_path: &Path) -> Option<Connection> {
+    #[cfg(test)]
+    test_hooks::record_open(db_path);
+    Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
+}
+
 fn read_sqlite_wormgraph_head(dir: &Path) -> Option<WormGraphHeadState> {
     let db_path = find_sqlite_index_path(dir)?;
-    let conn = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    let conn = open_sqlite_readonly(&db_path)?;
 
     let record_hash_bytes: Option<Vec<u8>> = conn
         .query_row(WORMGRAPH_HEAD_SQL, [], |row| row.get(0))
@@ -425,12 +443,19 @@ fn read_sqlite_wormgraph_head(dir: &Path) -> Option<WormGraphHeadState> {
 
 fn read_sqlite_wormgraph_events(dir: &Path, limit: usize) -> Option<WormEventsResponseDto> {
     let db_path = find_sqlite_index_path(dir)?;
-    let conn = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    let conn = open_sqlite_readonly(&db_path)?;
 
-    let total_i64: i64 = conn
-        .query_row("SELECT COUNT(*) FROM events", [], |row| row.get(0))
+    let (min_seq, max_seq): (Option<i64>, Option<i64>) = conn
+        .query_row(WORMGRAPH_COUNT_RANGE_SQL, [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
         .ok()?;
-    let total = u64::try_from(total_i64).unwrap_or(0);
+    let total = match (min_seq, max_seq) {
+        (Some(min), Some(max)) if max >= min => {
+            u64::try_from(i128::from(max) - i128::from(min) + 1).unwrap_or(0)
+        }
+        _ => 0,
+    };
 
     if limit == 0 {
         return Some(WormEventsResponseDto {
@@ -474,12 +499,7 @@ fn read_sqlite_wormgraph_events(dir: &Path, limit: usize) -> Option<WormEventsRe
         let kind = wormgraph_kind_code(kind_i32).to_string();
         let sequence = u64::try_from(seq).unwrap_or(0);
         let timestamp_ns = u64::try_from(ts).unwrap_or(0);
-        let record_hash =
-            if record_hash_bytes.len() == 32 && record_hash_bytes.iter().any(|&b| b != 0) {
-                Some(hex::encode(&record_hash_bytes))
-            } else {
-                None
-            };
+        let record_hash = decode_valid_record_hash(&record_hash_bytes);
         let payload_hex = if payload_hash_bytes.is_empty() {
             None
         } else {
@@ -548,6 +568,68 @@ pub fn component_status() -> Vec<ComponentStatus> {
             record_hash: None,
         },
     ]
+}
+
+#[cfg(test)]
+pub(crate) mod test_hooks {
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use std::thread::ThreadId;
+
+    struct SqliteOpenWatch {
+        db_path: PathBuf,
+        worker_thread: ThreadId,
+        total_opens: usize,
+        worker_opens: usize,
+    }
+
+    static WATCH: Mutex<Option<SqliteOpenWatch>> = Mutex::new(None);
+
+    pub(crate) fn record_open(db_path: &Path) {
+        let current = std::thread::current().id();
+        if let Ok(mut guard) = WATCH.lock() {
+            if let Some(watch) = guard.as_mut() {
+                if watch.db_path == db_path {
+                    watch.total_opens += 1;
+                    if current == watch.worker_thread {
+                        watch.worker_opens += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) struct SqliteOpenGuard;
+
+    impl SqliteOpenGuard {
+        pub(crate) fn start(db_path: PathBuf, worker_thread: ThreadId) -> Self {
+            if let Ok(mut guard) = WATCH.lock() {
+                *guard = Some(SqliteOpenWatch {
+                    db_path,
+                    worker_thread,
+                    total_opens: 0,
+                    worker_opens: 0,
+                });
+            }
+            Self
+        }
+
+        pub(crate) fn snapshot(&self) -> (usize, usize) {
+            WATCH
+                .lock()
+                .ok()
+                .and_then(|guard| guard.as_ref().map(|w| (w.total_opens, w.worker_opens)))
+                .unwrap_or((0, 0))
+        }
+    }
+
+    impl Drop for SqliteOpenGuard {
+        fn drop(&mut self) {
+            if let Ok(mut guard) = WATCH.lock() {
+                *guard = None;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -629,5 +711,64 @@ mod tests {
                 ledger_persisted: true,
             }
         );
+    }
+
+    #[test]
+    fn wormgraph_queries_use_primary_key_edge_seeks_and_count_contiguous_sequences() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_test_db(dir.path());
+
+        let explain = |sql: &str| -> Vec<String> {
+            let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+            stmt.query_map([], |row| row.get::<_, String>(3))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+
+        let range_plan = explain(WORMGRAPH_COUNT_RANGE_SQL);
+        assert!(
+            range_plan.iter().any(|step| step.contains("SEARCH events")),
+            "plano MIN/MAX deve usar SEARCH na chave primária: {range_plan:?}"
+        );
+        assert!(
+            !range_plan.iter().any(|step| step.contains("idx_kind")),
+            "plano MIN/MAX não pode varrer idx_kind: {range_plan:?}"
+        );
+
+        let head_plan = explain(WORMGRAPH_HEAD_SQL);
+        assert!(
+            !head_plan.iter().any(|step| step.contains("idx_kind")),
+            "consulta de cabeça não pode varrer idx_kind: {head_plan:?}"
+        );
+
+        let telemetry =
+            NodeTelemetry::new(Some(dir.path().to_path_buf()), BudgetDto::unconfigured());
+        let empty_resp = telemetry.wormgraph_events(10);
+        assert_eq!(empty_resp.total, 0);
+        assert!(empty_resp.events.is_empty());
+
+        let record_hash = blake3::hash(b"zero-based").as_bytes().to_vec();
+        let payload_hash = blake3::hash(b"payload").as_bytes().to_vec();
+        for seq in 0..=4i64 {
+            conn.execute(
+                "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    seq,
+                    1i32,
+                    1_700_000_000i64 + seq,
+                    format!("bafk{seq:064x}"),
+                    &record_hash,
+                    &payload_hash
+                ],
+            )
+            .unwrap();
+        }
+
+        let zero_based = telemetry.wormgraph_events(2);
+        assert_eq!(zero_based.total, 5);
+        assert_eq!(zero_based.events.len(), 2);
+        assert_eq!(zero_based.events[0].sequence, 4);
     }
 }

@@ -1,6 +1,6 @@
 use ratatui::layout::{Constraint, Rect};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, Wrap};
+use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState, Wrap};
 use ratatui::Frame;
 
 use crate::components::badge_content;
@@ -66,7 +66,6 @@ pub fn render_with_capability(
         return;
     }
 
-    let _ = selected;
     let rows: Vec<Row<'_>> = invariants
         .iter()
         .map(|inv| {
@@ -99,9 +98,11 @@ pub fn render_with_capability(
         ])
         .style(Palette::dim()),
     )
+    .row_highlight_style(Palette::selected())
     .block(block);
 
-    frame.render_widget(table, area);
+    let mut state = TableState::default().with_selected(Some(selected.min(invariants.len() - 1)));
+    frame.render_stateful_widget(table, area, &mut state);
 }
 
 pub fn render_detail(frame: &mut Frame<'_>, area: Rect, inv: &Invariant) {
@@ -149,5 +150,5 @@ pub fn render_detail_with_locale(
         ]),
     ];
 
-    frame.render_widget(Paragraph::new(lines), inner);
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }

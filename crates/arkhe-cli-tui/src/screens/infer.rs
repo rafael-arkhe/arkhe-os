@@ -194,12 +194,41 @@ fn render_prompt(
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let text = if state.prompt.is_empty() {
-        arkhe_l10n::t_for(locale, "tui.infer.placeholder.prompt").to_string()
+    if state.prompt.is_empty() {
+        let placeholder = arkhe_l10n::t_for(locale, "tui.infer.placeholder.prompt");
+        let line = if state.phase == InferPhase::Editing {
+            Line::from(vec![
+                Span::styled(placeholder, Palette::muted()),
+                Span::styled(" \u{258C}", Palette::accent()),
+            ])
+        } else {
+            Line::from(Span::styled(placeholder, Palette::muted()))
+        };
+        frame.render_widget(Paragraph::new(line).style(Palette::muted()), inner);
     } else {
-        state.prompt.clone()
-    };
-    frame.render_widget(Paragraph::new(text).style(Palette::base()), inner);
+        let show_cursor = state.phase == InferPhase::Editing;
+        let line = if show_cursor {
+            Line::from(vec![
+                Span::styled(state.prompt.as_str(), Palette::base()),
+                Span::styled("\u{258C}", Palette::accent()),
+            ])
+        } else {
+            Line::from(Span::styled(state.prompt.as_str(), Palette::base()))
+        };
+        let display_width = state.prompt.chars().count() + usize::from(show_cursor);
+        let viewport_width = usize::from(inner.width);
+        let scroll_x = if viewport_width > 0 && display_width > viewport_width {
+            u16::try_from(display_width - viewport_width).unwrap_or(u16::MAX)
+        } else {
+            0
+        };
+        frame.render_widget(
+            Paragraph::new(line)
+                .style(Palette::base())
+                .scroll((0, scroll_x)),
+            inner,
+        );
+    }
 }
 
 fn render_phase_indicator(
@@ -309,13 +338,19 @@ fn render_output(
 
         if let Some(verdict) = &result.formal_verdict {
             out.push(Line::from(vec![
-                Span::styled("verdict:     ", Palette::dim()),
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.label.formal_verdict"),
+                    Palette::dim(),
+                ),
                 Span::styled(verdict.clone(), Palette::accent()),
             ]));
         }
         if let Some(exec_digest) = result.execution_receipt_digest {
             out.push(Line::from(vec![
-                Span::styled("exec_digest: ", Palette::dim()),
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.label.exec_digest"),
+                    Palette::dim(),
+                ),
                 Span::styled(
                     HashChip::full(hex::encode(exec_digest)).render(),
                     Palette::accent(),
@@ -418,7 +453,7 @@ fn render_actions(
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let text = action_hints_for(state.phase, locale);
+    let text = action_hints_for_state(state, locale);
 
     frame.render_widget(Paragraph::new(text).style(Palette::muted()), inner);
 }

@@ -40,8 +40,9 @@ pub fn render_with_locale(
                 Some(h) => HashChip::truncated(hex::encode(h)).render(),
                 None => "\u{2014}".into(),
             };
+            let id_str = g.id.to_string();
             Row::new(vec![
-                format!("Gate {}", g.id),
+                arkhe_l10n::t_fmt_for(locale, "tui.gates.row.id", &[("id", &id_str)]),
                 format!("{} {}", badge.symbol, g.name),
                 g.detail.clone(),
                 hash_cell,
@@ -59,7 +60,7 @@ pub fn render_with_locale(
     let table = Table::new(
         rows,
         [
-            ratatui::layout::Constraint::Length(8),
+            ratatui::layout::Constraint::Length(10),
             ratatui::layout::Constraint::Length(24),
             ratatui::layout::Constraint::Min(20),
             ratatui::layout::Constraint::Length(20),

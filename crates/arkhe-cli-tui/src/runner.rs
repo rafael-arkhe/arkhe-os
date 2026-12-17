@@ -88,7 +88,7 @@ pub fn poll_pending_inference(
             Err(()) => {
                 infer_state.fail_for(
                     request_id,
-                    "inference worker disconnected before completing".to_string(),
+                    arkhe_l10n::t("tui.infer.error.worker_disconnected").to_string(),
                 );
             }
         }
@@ -201,6 +201,15 @@ fn handle_infer_key(
     data: &dyn DataSource,
     key: KeyEvent,
 ) -> Option<InferCommand> {
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('k') | KeyCode::Char('K'))
+    {
+        if infer_state.phase == screens::InferPhase::Editing {
+            infer_state.cycle_capability();
+        }
+        return None;
+    }
+
     match key.code {
         KeyCode::Tab => app.next_screen(),
         KeyCode::BackTab => app.prev_screen(),
@@ -310,7 +319,7 @@ pub fn draw_with_locale(
             caps,
             locale,
         );
-        render_status_bar(frame, chunks[3], app, data, &conn, locale);
+        render_status_bar(frame, chunks[3], app, data, &conn, caps, locale);
     } else {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -332,7 +341,7 @@ pub fn draw_with_locale(
             caps,
             locale,
         );
-        render_status_bar(frame, chunks[2], app, data, &conn, locale);
+        render_status_bar(frame, chunks[2], app, data, &conn, caps, locale);
     }
 }
 
@@ -433,7 +442,7 @@ fn render_screen(
         Screen::WormGraph => {
             let events = data.worm_events(app.wormgraph_limit);
             if app.show_detail && caps.wormgraph {
-                let detail_area = centered_rect(70, 50, area);
+                let detail_area = centered_rect(70, 70, area);
                 let dim = Block::default().style(Style::default().bg(Palette::BG));
                 frame.render_widget(dim, area);
                 if let Some(ev) = events.get(app.wormgraph_selected) {
@@ -453,7 +462,7 @@ fn render_screen(
         Screen::Invariants => {
             let invariants = data.invariants();
             if app.show_detail && caps.invariants {
-                let detail_area = centered_rect(70, 30, area);
+                let detail_area = centered_rect(70, 55, area);
                 let dim = Block::default().style(Style::default().bg(Palette::BG));
                 frame.render_widget(dim, area);
                 if let Some(inv) = invariants.get(app.invariants_selected) {
@@ -514,16 +523,18 @@ pub fn status_bar_hints_for_context(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_status_bar(
     frame: &mut Frame<'_>,
     area: Rect,
     app: &App,
     data: &dyn DataSource,
     conn: &ConnectionInfo,
+    caps: TelemetryCapabilities,
     locale: arkhe_l10n::Locale,
 ) {
     let state = data.global_state();
-    let hints = status_bar_hints_for(app.screen, locale);
+    let hints = status_bar_hints_for_context(app.screen, app.show_detail, caps, locale);
     let anchor_ok = state.trust_anchor.is_some();
     let anchor_marker = if anchor_ok { "\u{2713}" } else { "\u{2717}" };
     let anchor_colour = if anchor_ok {

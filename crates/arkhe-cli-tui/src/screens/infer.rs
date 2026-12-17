@@ -8,6 +8,16 @@ use crate::components::{render_cost_preview_with_locale, HashChip};
 use crate::data::{ConnectionInfo, CostEstimate, CostVerdict, DataSourceMode, InferenceResult};
 use crate::theme::Palette;
 
+pub const INFER_CAPABILITIES: [&str; 7] = [
+    "text_generation",
+    "publish",
+    "simulate",
+    "query",
+    "triage",
+    "release",
+    "implement",
+];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InferPhase {
     Editing,
@@ -61,6 +71,18 @@ impl InferState {
         if self.phase == InferPhase::Editing {
             self.prompt.pop();
         }
+    }
+
+    pub fn cycle_capability(&mut self) {
+        if self.phase != InferPhase::Editing {
+            return;
+        }
+        let next_idx = INFER_CAPABILITIES
+            .iter()
+            .position(|&cap| cap == self.capability)
+            .map(|idx| (idx + 1) % INFER_CAPABILITIES.len())
+            .unwrap_or(0);
+        self.capability = INFER_CAPABILITIES[next_idx].to_string();
     }
 
     pub fn request_preview(&mut self, estimate: CostEstimate) {
@@ -369,6 +391,18 @@ pub fn action_hints_for(phase: InferPhase, locale: arkhe_l10n::Locale) -> &'stat
         InferPhase::Done => arkhe_l10n::t_for(locale, "tui.infer.actions.done"),
         InferPhase::Failed => arkhe_l10n::t_for(locale, "tui.infer.actions.failed"),
     }
+}
+
+pub fn action_hints_for_state(state: &InferState, locale: arkhe_l10n::Locale) -> &'static str {
+    if state.phase == InferPhase::Previewing
+        && state
+            .estimate
+            .as_ref()
+            .is_some_and(|est| !est.verdict.allows_execution())
+    {
+        return arkhe_l10n::t_for(locale, "tui.infer.actions.previewing_blocked");
+    }
+    action_hints_for(state.phase, locale)
 }
 
 fn render_actions(

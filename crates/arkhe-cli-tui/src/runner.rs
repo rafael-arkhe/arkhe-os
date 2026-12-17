@@ -481,10 +481,34 @@ pub fn status_bar_hints(screen: Screen) -> &'static str {
 }
 
 pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> &'static str {
+    status_bar_hints_for_context(screen, false, TelemetryCapabilities::full(), locale)
+}
+
+pub fn status_bar_hints_for_context(
+    screen: Screen,
+    show_detail: bool,
+    caps: TelemetryCapabilities,
+    locale: arkhe_l10n::Locale,
+) -> &'static str {
     match screen {
         Screen::Infer => arkhe_l10n::t_for(locale, "tui.status.hints.infer"),
-        Screen::WormGraph | Screen::Invariants => {
-            arkhe_l10n::t_for(locale, "tui.status.hints.list")
+        Screen::WormGraph => {
+            if !caps.wormgraph {
+                arkhe_l10n::t_for(locale, "tui.status.hints.default")
+            } else if show_detail {
+                arkhe_l10n::t_for(locale, "tui.status.hints.detail")
+            } else {
+                arkhe_l10n::t_for(locale, "tui.status.hints.list")
+            }
+        }
+        Screen::Invariants => {
+            if !caps.invariants {
+                arkhe_l10n::t_for(locale, "tui.status.hints.default")
+            } else if show_detail {
+                arkhe_l10n::t_for(locale, "tui.status.hints.detail")
+            } else {
+                arkhe_l10n::t_for(locale, "tui.status.hints.list")
+            }
         }
         _ => arkhe_l10n::t_for(locale, "tui.status.hints.default"),
     }

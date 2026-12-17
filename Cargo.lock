@@ -244,7 +244,7 @@ dependencies = [
 [[package]]
 name = "arkhe-health"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=a2d594136f80ee9dc187e20aacb3eb8a61740a3a#a2d594136f80ee9dc187e20aacb3eb8a61740a3a"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=d309bea9143fff9d5faa5d44f1fb9a5f31660ede#d309bea9143fff9d5faa5d44f1fb9a5f31660ede"
 dependencies = [
  "async-trait",
  "axum",

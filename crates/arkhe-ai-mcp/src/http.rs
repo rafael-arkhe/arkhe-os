@@ -1,7 +1,7 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) e roteamento MCP do `arkhe-ai-mcp`.
 
-use crate::rpc::handle_rpc_async_value;
-use crate::rpc::RuntimeHttpClient;
+use crate::rpc::{handle_rpc, handle_rpc_async_value, RuntimeHttpClient};
+use arkhe_health::{HealthRegistry, ReadinessGate};
 use axum::{
     extract::{Json, Request, State},
     http::{header, HeaderValue, StatusCode},
@@ -211,11 +211,35 @@ pub fn mcp_route(state: McpProbeState) -> Router {
         .with_state(state)
 }
 
-/// Constrói o roteador Axum do `arkhe-ai-mcp` com `/health` (sem autenticação)
+/// Constrói o [`HealthRegistry`] fail-closed do `arkhe-ai-mcp`, exigindo o portão
+/// obrigatório `mcp_auth_token` (`ARKHE_MCP_TOKEN` válido) além da sonda `json_rpc`.
+pub fn build_mcp_health_registry(state: &McpProbeState) -> Arc<HealthRegistry> {
+    let gate_state = state.clone();
+    Arc::new(
+        HealthRegistry::fail_closed("arkhe-ai-mcp")
+            .with_timeout(state.probe_timeout)
+            .require_gates(["mcp_auth_token"])
+            .with_gate(ReadinessGate::mandatory_sync("mcp_auth_token", move || {
+                gate_state.is_ready() && gate_state.has_mcp_token()
+            }))
+            .with_gate(ReadinessGate::auxiliary_sync("json_rpc", || {
+                let raw = handle_rpc(r#"{"jsonrpc":"2.0","id":"readyz","method":"ping"}"#);
+                serde_json::from_str::<Value>(&raw)
+                    .map(|v| v.get("result").is_some() && v.get("error").is_none())
+                    .unwrap_or(false)
+            }))
+            .build()
+            .expect("registro fail-closed de prontidão do arkhe-ai-mcp"),
+    )
+}
+
+/// Constrói o roteador Axum do `arkhe-ai-mcp` com `/healthz`, `/readyz`, `/health` (sem autenticação)
 /// e `/mcp` (protegido por Bearer token fail-closed).
 pub fn build_router(state: McpProbeState) -> Router {
+    let registry = build_mcp_health_registry(&state);
     Router::new()
         .route("/health", get(|| async { "OK" }))
+        .merge(arkhe_health::axum::router(registry))
         .merge(mcp_route(state))
 }
 
@@ -263,7 +287,9 @@ mod tests {
 
     #[tokio::test]
     async fn healthz_and_readyz_reflect_mcp_runtime_state() {
-        let probe_state = McpProbeState::new(true);
+        let probe_state = McpProbeState::new(true)
+            .with_mcp_token(TEST_MCP_TOKEN)
+            .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = build_router(probe_state.clone());
@@ -279,11 +305,13 @@ mod tests {
         let (status, body) = get_http(addr, "/readyz").await;
         assert_eq!(status, 200);
         assert_eq!(body["ready"], true);
+        assert_eq!(body["components"]["mcp_auth_token"], "ready");
 
         probe_state.set_ready(false);
         let (status, body) = get_http(addr, "/readyz").await;
         assert_eq!(status, 503);
         assert_eq!(body["ready"], false);
+        assert_eq!(body["components"]["mcp_auth_token"], "unavailable");
 
         server.abort();
     }

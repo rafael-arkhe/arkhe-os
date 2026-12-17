@@ -21,6 +21,7 @@ services:
       # Não é um DID no sentido W3C. Ver anti-scope.md.
       ARKHE_TRUST_ANCHOR: "arkhe:reference-node-2026"
       ARKHE_DISK_BUDGET_BYTES: "1073741824"
+      ARKHE_LEDGER_DIR: "/var/lib/arkhe/ledger"
       RUST_LOG: "info"
     ports:
       - "8080:8080"

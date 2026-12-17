@@ -1,8 +1,9 @@
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use arkhe_health::{HealthRegistry, SyncHealthCheck};
+use arkhe_health::{HealthRegistry, ReadinessGate};
 use arkhe_os_core::http::{telemetry_router, RuntimeProbeState};
 use arkhe_os_core::telemetry;
 use axum::{middleware, routing::get, Router};
@@ -11,14 +12,25 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
+fn health_registry_for_ledger_dir(ledger_dir: Option<PathBuf>) -> Arc<HealthRegistry> {
+    Arc::new(
+        HealthRegistry::fail_closed("arkhe-os-core")
+            .require_gates(["ledger_dir"])
+            .with_gate(ReadinessGate::mandatory_sync("ledger_dir", move || {
+                ledger_dir.as_deref().is_some_and(|path| path.is_dir())
+            }))
+            .build()
+            .expect("registro fail-closed de prontidão do arkhe-os-core"),
+    )
+}
+
 fn default_health_registry() -> Arc<HealthRegistry> {
-    let mut registry = HealthRegistry::new("arkhe-os-core");
-    if let Ok(ledger_dir) = std::env::var("ARKHE_LEDGER_DIR") {
-        registry = registry.with_check(SyncHealthCheck::new("ledger_dir", move || {
-            std::path::Path::new(&ledger_dir).is_dir()
-        }));
-    }
-    Arc::new(registry)
+    let ledger_dir = std::env::var("ARKHE_LEDGER_DIR")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    health_registry_for_ledger_dir(ledger_dir)
 }
 
 fn build_app(registry: Arc<HealthRegistry>) -> Router {
@@ -234,9 +246,15 @@ mod tests {
     async fn healthz_readyz_probe_and_legacy_health_behave_as_expected() {
         let dep_ok = Arc::new(AtomicBool::new(true));
         let flag = Arc::clone(&dep_ok);
-        let registry = Arc::new(HealthRegistry::new("arkhe-os-core").with_check(
-            SyncHealthCheck::new("component_status", move || flag.load(Ordering::SeqCst)),
-        ));
+        let registry = Arc::new(
+            HealthRegistry::fail_closed("arkhe-os-core")
+                .require_gates(["ledger_dir"])
+                .with_gate(ReadinessGate::mandatory_sync("ledger_dir", move || {
+                    flag.load(Ordering::SeqCst)
+                }))
+                .build()
+                .unwrap(),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = build_app(registry);
@@ -260,7 +278,7 @@ mod tests {
         let degraded = http_get(addr, "/readyz").await;
         assert!(degraded.starts_with("HTTP/1.1 503"));
         assert!(degraded.contains("\"ready\":false"));
-        assert!(degraded.contains("\"component_status\":\"unavailable\""));
+        assert!(degraded.contains("\"ledger_dir\":\"unavailable\""));
         assert!(probe_readyz(&addr.to_string()).await.is_err());
 
         let still_live = http_get(addr, "/healthz").await;
@@ -292,5 +310,49 @@ mod tests {
             let _: serde_json::Value =
                 serde_json::from_slice(&bytes).expect("resposta deve ser JSON válido");
         }
+    }
+
+    #[tokio::test]
+    async fn readyz_returns_503_when_ledger_dir_is_unset_or_missing() {
+        // 1. ARKHE_LEDGER_DIR ausente -> HTTP 503 com ledger_dir=unavailable.
+        let unset_app = build_app(health_registry_for_ledger_dir(None));
+        let unset_resp = unset_app
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(unset_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let unset_bytes = unset_resp.into_body().collect().await.unwrap().to_bytes();
+        let unset_json: serde_json::Value = serde_json::from_slice(&unset_bytes).unwrap();
+        assert_eq!(unset_json["ready"], false);
+        assert_eq!(unset_json["components"]["ledger_dir"], "unavailable");
+
+        // 2. Diretório configurado inexistente -> HTTP 503 com ledger_dir=unavailable.
+        let missing_dir = tempfile::tempdir().unwrap().keep();
+        std::fs::remove_dir_all(&missing_dir).unwrap();
+        let missing_app = build_app(health_registry_for_ledger_dir(Some(missing_dir)));
+        let missing_resp = missing_app
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(missing_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let missing_bytes = missing_resp.into_body().collect().await.unwrap().to_bytes();
+        let missing_json: serde_json::Value = serde_json::from_slice(&missing_bytes).unwrap();
+        assert_eq!(missing_json["ready"], false);
+        assert_eq!(missing_json["components"]["ledger_dir"], "unavailable");
+
+        // 3. Diretório de ledger existente -> HTTP 200 com ledger_dir=ready.
+        let existing_dir = tempfile::tempdir().unwrap();
+        let ready_app = build_app(health_registry_for_ledger_dir(Some(
+            existing_dir.path().to_path_buf(),
+        )));
+        let ready_resp = ready_app
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(ready_resp.status(), StatusCode::OK);
+        let ready_bytes = ready_resp.into_body().collect().await.unwrap().to_bytes();
+        let ready_json: serde_json::Value = serde_json::from_slice(&ready_bytes).unwrap();
+        assert_eq!(ready_json["ready"], true);
+        assert_eq!(ready_json["components"]["ledger_dir"], "ready");
     }
 }

@@ -20,6 +20,7 @@ scope = "readiness"
 url = "http://arkhe-os:8080/readyz"
 expected_status_min = 200
 expected_status_max = 299
+required_components = ["ledger_dir"]
 timeout_ms = 1500
 
 [[probes]]
@@ -38,4 +39,5 @@ scope = "readiness"
 url = "http://arkhe-mcp:8081/readyz"
 expected_status_min = 200
 expected_status_max = 299
+required_components = ["mcp_auth_token"]
 timeout_ms = 1500

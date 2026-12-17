@@ -60,22 +60,17 @@ pub fn render_with_capability(
         return;
     }
 
+    let _ = selected;
     let rows: Vec<Row<'_>> = events
         .iter()
-        .enumerate()
-        .map(|(i, e)| {
-            let style = if i == selected {
-                Palette::selected()
-            } else {
-                Palette::base()
-            };
+        .map(|e| {
             Row::new(vec![
                 format!("#{}", e.sequence),
                 e.kind.code().to_string(),
                 e.summary.clone(),
                 HashChip::truncated(e.cid.clone()).render(),
             ])
-            .style(style)
+            .style(Palette::base())
         })
         .collect();
 

@@ -66,23 +66,18 @@ pub fn render_with_capability(
         return;
     }
 
+    let _ = selected;
     let rows: Vec<Row<'_>> = invariants
         .iter()
-        .enumerate()
-        .map(|(i, inv)| {
+        .map(|inv| {
             let badge = badge_content(inv.status);
-            let style = if i == selected {
-                Palette::selected()
-            } else {
-                Palette::base()
-            };
             Row::new(vec![
                 inv.id.clone(),
                 inv.statement.clone(),
                 inv.category.code().to_string(),
                 format!("{} {}", badge.symbol, badge.label),
             ])
-            .style(style)
+            .style(Palette::base())
         })
         .collect();
 

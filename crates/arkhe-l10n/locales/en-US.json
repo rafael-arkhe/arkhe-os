@@ -17,7 +17,6 @@
   "tui.screen.wormgraph": "WormGraph",
   "tui.screen.invariants": "Invariants",
   "tui.screen.infer": "Infer",
-  "tui.cli.demo_required": "arkhe-tui is not connected to a live arkhe-os-core backend yet.\nThis binary is for local UI development only and displays synthetic sample data.\nRe-run with `arkhe-tui --demo` to launch the demo mode.",
   "tui.cli.mode_required": "No endpoint or explicit mode provided.\nPass `--endpoint <URL>` (or set `ARKHE_OS_URL`) to connect to arkhe-os-core, or run `arkhe-tui --demo` for demo mode with simulated data.",
   "tui.cli.unknown_arg": "Unknown argument: {arg}\nUsage: arkhe-tui --demo | --help",
   "tui.cli.help": "arkhe-tui (unreleased preview — local UI development only)\n\nUsage:\n  arkhe-tui --demo    Launch the TUI with synthetic sample data (MockDataSource::demo)\n  arkhe-tui --help    Show this help message",

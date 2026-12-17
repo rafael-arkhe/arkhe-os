@@ -20,7 +20,7 @@ use arkhe_cli_tui::screens::InferState;
 use arkhe_cli_tui::theme::Palette;
 
 fn render_screen_text(
-    app: &App,
+    app: &mut App,
     infer_state: &InferState,
     data: &dyn DataSource,
     locale: Locale,
@@ -154,21 +154,21 @@ fn live_runtime_datasource_polls_arkhe_os_core_and_maps_honestly() {
     // Live dashboard should NOT show [DEMO] banner and should display real anchor
     let mut app = App::new();
     let infer = InferState::default();
-    let (dash_text, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    let (dash_text, _) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
     assert!(!dash_text.contains("[DEMO]"));
     assert!(dash_text.contains("arkhe:reference-node-2026"));
     assert!(dash_text.contains("PARTIAL"));
 
     // Gates screen renders real components from GET /status
     app.set_screen(Screen::Gates);
-    let (gates_text, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    let (gates_text, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(!gates_text.contains("[DEMO]"));
     assert!(gates_text.contains("groth16"));
     assert!(gates_text.contains("boot"));
 
     // WormGraph screen shows honest empty state when no live endpoint exists
     app.set_screen(Screen::WormGraph);
-    let (wg_text, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    let (wg_text, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(wg_text.contains("No WormGraph events available"));
 
     // Missing --runtime-url fails closed on execute
@@ -198,11 +198,11 @@ fn live_runtime_datasource_shows_missing_anchor_when_unset() {
 
     assert!(source.global_state().trust_anchor.is_none());
 
-    let app = App::new();
+    let mut app = App::new();
     let infer = InferState::default();
-    let (pt_text, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    let (pt_text, _) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
     assert!(pt_text.contains("(ausente)"));
-    let (en_text, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    let (en_text, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(en_text.contains("(missing)"));
 }
 
@@ -237,14 +237,14 @@ fn disconnected_runtime_fails_closed_and_blocks_inference_in_both_locales() {
     let infer = InferState::default();
 
     // pt-BR disconnected dashboard
-    let (pt_dash, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    let (pt_dash, _) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
     assert!(pt_dash.contains("[DESCONECTADO]"));
     assert!(pt_dash.contains("arkhe-os"));
     assert!(pt_dash.contains("--demo"));
     assert!(pt_dash.contains("(ausente)"));
 
     // en-US disconnected dashboard
-    let (en_dash, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    let (en_dash, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(en_dash.contains("[DISCONNECTED]"));
     assert!(en_dash.contains("arkhe-os"));
     assert!(en_dash.contains("--demo"));
@@ -252,7 +252,7 @@ fn disconnected_runtime_fails_closed_and_blocks_inference_in_both_locales() {
 
     // Disconnected Infer screen shows fail-closed block message
     app.set_screen(Screen::Infer);
-    let (en_infer, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    let (en_infer, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(en_infer.contains("Inference blocked"));
 }
 
@@ -399,7 +399,7 @@ fn demo_mode_renders_persistent_banner_on_all_five_screens_in_both_locales() {
         for screen in Screen::ALL {
             let mut app = App::new();
             app.set_screen(screen);
-            let (rendered, buffer) = render_screen_text(&app, &infer, &data, locale);
+            let (rendered, buffer) = render_screen_text(&mut app, &infer, &data, locale);
 
             assert!(
                 rendered.contains("[DEMO]"),
@@ -441,12 +441,12 @@ fn demo_inference_uses_real_blake3_and_labels_synthetic_output_in_both_locales()
     let mut infer = InferState::default();
     infer.complete(result);
 
-    let (pt_text, _) = render_screen_text(&app, &infer, &data, Locale::PtBr);
+    let (pt_text, _) = render_screen_text(&mut app, &infer, &data, Locale::PtBr);
     assert!(pt_text.contains("[DEMO]"));
     assert!(pt_text.contains("simulado") || pt_text.contains("simulada"));
     assert!(pt_text.contains(&hex::encode(expected_blake3)));
 
-    let (en_text, _) = render_screen_text(&app, &infer, &data, Locale::EnUs);
+    let (en_text, _) = render_screen_text(&mut app, &infer, &data, Locale::EnUs);
     assert!(en_text.contains("[DEMO]"));
     assert!(en_text.contains("simulated") || en_text.contains("Simulated"));
     assert!(en_text.contains(&hex::encode(expected_blake3)));
@@ -492,13 +492,13 @@ fn live_dashboard_and_infer_agree_on_unavailable_budget_and_unsupported_tabs() {
     infer.request_preview(estimate);
 
     // Dashboard shows neutral unavailable budget, live components vs verified gates, and no green OK for budget
-    let (dash_pt, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    let (dash_pt, _) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
     assert!(dash_pt.contains("○ indisponível"));
     assert!(dash_pt.contains("1/3 ativos"));
     assert!(dash_pt.contains("0/3 verificados"));
     assert!(!dash_pt.contains("✓ OK"));
 
-    let (dash_en, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    let (dash_en, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(dash_en.contains("○ unavailable"));
     assert!(dash_en.contains("1/3 live"));
     assert!(dash_en.contains("0/3 verified"));
@@ -506,7 +506,7 @@ fn live_dashboard_and_infer_agree_on_unavailable_budget_and_unsupported_tabs() {
 
     // Infer preview renders neutral budget unavailable without red cross
     app.set_screen(Screen::Infer);
-    let (infer_pt, infer_buf_pt) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    let (infer_pt, infer_buf_pt) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
     assert!(infer_pt.contains("orçamento indisponível"));
     assert!(infer_pt.contains('○'));
     let has_failed_in_preview =
@@ -516,20 +516,20 @@ fn live_dashboard_and_infer_agree_on_unavailable_budget_and_unsupported_tabs() {
         "live Infer preview with unavailable budget must not use Palette::FAILED"
     );
 
-    let (infer_en, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    let (infer_en, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(infer_en.contains("budget unavailable"));
     assert!(infer_en.contains('○'));
 
     // WormGraph and Invariants tabs render localized capability-unavailable notices in both locales
     app.set_screen(Screen::WormGraph);
-    let (wg_pt, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    let (wg_pt, _) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
     assert!(wg_pt.contains("ainda não expõe telemetria do WormGraph"));
-    let (wg_en, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    let (wg_en, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(wg_en.contains("does not expose WormGraph telemetry yet"));
 
     app.set_screen(Screen::Invariants);
-    let (inv_pt, _) = render_screen_text(&app, &infer, &source, Locale::PtBr);
+    let (inv_pt, _) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
     assert!(inv_pt.contains("ainda não publica invariantes ao vivo"));
-    let (inv_en, _) = render_screen_text(&app, &infer, &source, Locale::EnUs);
+    let (inv_en, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(inv_en.contains("does not publish live invariants yet"));
 }

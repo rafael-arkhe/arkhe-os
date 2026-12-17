@@ -1,8 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
+
+/// Consulta SQL O(log N) para leitura apenas do `record_hash` mais recente do WormGraph.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const WORMGRAPH_HEAD_SQL: &str =
+    "SELECT record_hash FROM events ORDER BY sequence DESC LIMIT 1";
 
 /// Limite padrão de eventos retornados por `GET /v1/wormgraph/events`.
 pub const DEFAULT_WORMGRAPH_LIMIT: usize = 50;
@@ -383,6 +388,41 @@ fn wormgraph_kind_code(kind: i32) -> &'static str {
     }
 }
 
+/// Estado resumido da cabeça do ledger WormGraph (sem varredura `COUNT(*)`).
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WormGraphHeadState {
+    head_record_hash: Option<String>,
+    ledger_persisted: bool,
+}
+
+fn decode_valid_record_hash(bytes: &[u8]) -> Option<String> {
+    if bytes.len() == 32 && bytes.iter().any(|&b| b != 0) {
+        Some(hex::encode(bytes))
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn read_sqlite_wormgraph_head(dir: &Path) -> Option<WormGraphHeadState> {
+    let db_path = find_sqlite_index_path(dir)?;
+    let conn = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+
+    let record_hash_bytes: Option<Vec<u8>> = conn
+        .query_row(WORMGRAPH_HEAD_SQL, [], |row| row.get(0))
+        .optional()
+        .ok()?;
+    let head_record_hash = record_hash_bytes
+        .as_deref()
+        .and_then(decode_valid_record_hash);
+
+    Some(WormGraphHeadState {
+        head_record_hash,
+        ledger_persisted: true,
+    })
+}
+
 fn read_sqlite_wormgraph_events(dir: &Path, limit: usize) -> Option<WormEventsResponseDto> {
     let db_path = find_sqlite_index_path(dir)?;
     let conn = Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
@@ -508,4 +548,86 @@ pub fn component_status() -> Vec<ComponentStatus> {
             record_hash: None,
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::params;
+
+    fn create_test_db(dir: &Path) -> Connection {
+        let conn = Connection::open(dir.join("wormgraph.db")).unwrap();
+        conn.execute_batch(include_str!(
+            "../../arkhe-os-wormgraph/src/index/schema.sql"
+        ))
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn read_sqlite_wormgraph_head_handles_empty_missing_valid_and_zero_hashes() {
+        let missing = tempfile::tempdir().unwrap();
+        assert!(read_sqlite_wormgraph_head(missing.path()).is_none());
+
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_test_db(dir.path());
+
+        let empty_head = read_sqlite_wormgraph_head(dir.path()).unwrap();
+        assert_eq!(
+            empty_head,
+            WormGraphHeadState {
+                head_record_hash: None,
+                ledger_persisted: true,
+            }
+        );
+
+        let valid_hash = blake3::hash(b"seq-0").as_bytes().to_vec();
+        let payload_hash = blake3::hash(b"payload-0").as_bytes().to_vec();
+        conn.execute(
+            "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                0i64,
+                0i32,
+                1_700_000_000i64,
+                "bafk0",
+                &valid_hash,
+                &payload_hash
+            ],
+        )
+        .unwrap();
+
+        let valid_head = read_sqlite_wormgraph_head(dir.path()).unwrap();
+        assert_eq!(
+            valid_head,
+            WormGraphHeadState {
+                head_record_hash: Some(hex::encode(&valid_hash)),
+                ledger_persisted: true,
+            }
+        );
+
+        let zero_hash = vec![0u8; 32];
+        conn.execute(
+            "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                1i64,
+                1i32,
+                1_700_000_001i64,
+                "bafk1",
+                &zero_hash,
+                &payload_hash
+            ],
+        )
+        .unwrap();
+
+        let zero_head = read_sqlite_wormgraph_head(dir.path()).unwrap();
+        assert_eq!(
+            zero_head,
+            WormGraphHeadState {
+                head_record_hash: None,
+                ledger_persisted: true,
+            }
+        );
+    }
 }

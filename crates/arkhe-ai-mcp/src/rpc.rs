@@ -11,6 +11,52 @@ use serde_json::{json, Value};
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
 pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Caminho da documentação de referência para configuração e resolução de erros do `arkhe-mcp`.
+pub const MCP_API_DOC_URL: &str = "docs/API_REFERENCE.md";
+
+/// Payload estruturado de erro do `arkhe-mcp` contendo código estável, orientação em `pt-BR`
+/// e referência à documentação.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct McpErrorPayload {
+    pub error: String,
+    pub error_code: String,
+    pub message: String,
+    pub hint: String,
+    pub doc_url: String,
+}
+
+impl McpErrorPayload {
+    pub fn auth_unconfigured() -> Self {
+        Self {
+            error: "MCP_AUTH_UNCONFIGURED".to_string(),
+            error_code: "MCP_AUTH_UNCONFIGURED".to_string(),
+            message: "ARKHE_MCP_TOKEN não configurado; endpoint POST /mcp bloqueado em modo fail-closed".to_string(),
+            hint: "Defina ARKHE_MCP_TOKEN com pelo menos 32 bytes sem espaços ou use 'arkhe-mcp --stdio' para hosts MCP locais.".to_string(),
+            doc_url: MCP_API_DOC_URL.to_string(),
+        }
+    }
+
+    pub fn auth_required() -> Self {
+        Self {
+            error: "AUTH_REQUIRED".to_string(),
+            error_code: "AUTH_REQUIRED".to_string(),
+            message: "Autenticação Bearer válida é obrigatória em POST /mcp".to_string(),
+            hint: "Envie o cabeçalho 'Authorization: Bearer <ARKHE_MCP_TOKEN>' correspondente ao token configurado no servidor.".to_string(),
+            doc_url: MCP_API_DOC_URL.to_string(),
+        }
+    }
+
+    pub fn runtime_unconfigured() -> Self {
+        Self {
+            error: "ARKHE_RUNTIME_URL não configurado".to_string(),
+            error_code: "MCP_RUNTIME_UNCONFIGURED".to_string(),
+            message: "ARKHE_RUNTIME_URL não configurado".to_string(),
+            hint: "Defina ARKHE_RUNTIME_URL apontando para o arkhe-runtime (ex.: http://127.0.0.1:8080) e, quando necessário, ARKHE_RUNTIME_TOKEN.".to_string(),
+            doc_url: MCP_API_DOC_URL.to_string(),
+        }
+    }
+}
+
 /// Adaptador assíncrono de `arkhe-ai-mcp` sobre o SDK canônico [`ArkheRuntimeClient`].
 #[derive(Debug, Clone)]
 pub struct RuntimeHttpClient {

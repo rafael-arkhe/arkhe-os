@@ -681,4 +681,118 @@ mod tests {
         mcp_server.abort();
         rt_server.abort();
     }
+
+    #[tokio::test]
+    async fn mcp_structured_errors_include_code_hint_and_doc_url() {
+        let http = reqwest::Client::new();
+
+        // 1. HTTP 503 MCP_AUTH_UNCONFIGURED quando ARKHE_MCP_TOKEN não está configurado
+        let unconfigured_state = McpProbeState::new(true);
+        let listener_503 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr_503 = listener_503.local_addr().unwrap();
+        let server_503 = tokio::spawn(async move {
+            let _ = axum::serve(listener_503, build_router(unconfigured_state)).await;
+        });
+
+        let resp_503 = http
+            .post(format!("http://{addr_503}/mcp"))
+            .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp_503.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+        let body_503: Value = resp_503.json().await.unwrap();
+        assert_eq!(body_503["error"], "MCP_AUTH_UNCONFIGURED");
+        assert_eq!(body_503["error_code"], "MCP_AUTH_UNCONFIGURED");
+        assert!(
+            body_503["hint"]
+                .as_str()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false),
+            "HTTP 503 deve incluir campo hint não vazio: {body_503}"
+        );
+        assert!(
+            body_503["doc_url"]
+                .as_str()
+                .map(|s| s.contains("docs/API_REFERENCE.md"))
+                .unwrap_or(false),
+            "HTTP 503 deve incluir doc_url apontando para docs/API_REFERENCE.md: {body_503}"
+        );
+        server_503.abort();
+
+        // 2. HTTP 401 AUTH_REQUIRED quando o cabeçalho Authorization Bearer está ausente
+        let authed_no_runtime_state = McpProbeState::new(true)
+            .with_mcp_token(TEST_MCP_TOKEN)
+            .unwrap();
+        let listener_401 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr_401 = listener_401.local_addr().unwrap();
+        let server_401 = tokio::spawn(async move {
+            let _ = axum::serve(listener_401, build_router(authed_no_runtime_state)).await;
+        });
+
+        let resp_401 = http
+            .post(format!("http://{addr_401}/mcp"))
+            .json(&json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp_401.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let body_401: Value = resp_401.json().await.unwrap();
+        assert_eq!(body_401["error"], "AUTH_REQUIRED");
+        assert_eq!(body_401["error_code"], "AUTH_REQUIRED");
+        assert!(
+            body_401["hint"]
+                .as_str()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false),
+            "HTTP 401 deve incluir campo hint não vazio: {body_401}"
+        );
+        assert!(
+            body_401["doc_url"]
+                .as_str()
+                .map(|s| s.contains("docs/API_REFERENCE.md"))
+                .unwrap_or(false),
+            "HTTP 401 deve incluir doc_url apontando para docs/API_REFERENCE.md: {body_401}"
+        );
+
+        // 3. Chamadas de ferramentas quando ARKHE_RUNTIME_URL não está configurado
+        let tool_calls = vec![
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "arkhe_runtime_health"}}),
+            json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "arkhe_evidence_get", "arguments": {"digest": "a".repeat(64)}}}),
+            json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test"}}}),
+        ];
+
+        for call in tool_calls {
+            let resp: Value = http
+                .post(format!("http://{addr_401}/mcp"))
+                .bearer_auth(TEST_MCP_TOKEN)
+                .json(&call)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(resp["result"]["isError"], true);
+            let inner_text = resp["result"]["content"][0]["text"].as_str().unwrap();
+            let inner: Value = serde_json::from_str(inner_text).unwrap();
+            assert_eq!(inner["error_code"], "MCP_RUNTIME_UNCONFIGURED");
+            assert!(
+                inner["hint"]
+                    .as_str()
+                    .map(|s| !s.trim().is_empty())
+                    .unwrap_or(false),
+                "erro de ARKHE_RUNTIME_URL ausente deve incluir hint não vazio: {inner}"
+            );
+            assert!(
+                inner["doc_url"]
+                    .as_str()
+                    .map(|s| s.contains("docs/API_REFERENCE.md"))
+                    .unwrap_or(false),
+                "erro de ARKHE_RUNTIME_URL ausente deve incluir doc_url: {inner}"
+            );
+        }
+
+        server_401.abort();
+    }
 }

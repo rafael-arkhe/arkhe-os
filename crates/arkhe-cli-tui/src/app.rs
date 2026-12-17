@@ -141,18 +141,62 @@ impl App {
         self.reset_screen_overlays();
     }
 
+    pub fn clamp_selection(&mut self, data: &dyn DataSource) {
+        match self.screen {
+            Screen::WormGraph => {
+                let events = data.worm_events(self.wormgraph_limit);
+                let len =
+                    crate::screens::wormgraph::filter_events(&events, &self.filter_query).len();
+                self.wormgraph_selected = if len == 0 {
+                    0
+                } else {
+                    self.wormgraph_selected.min(len - 1)
+                };
+            }
+            Screen::Invariants => {
+                let invariants = data.invariants();
+                let len = crate::screens::invariants::filter_invariants(
+                    &invariants,
+                    &self.filter_query,
+                )
+                .len();
+                self.invariants_selected = if len == 0 {
+                    0
+                } else {
+                    self.invariants_selected.min(len - 1)
+                };
+            }
+            _ => {}
+        }
+    }
+
     pub fn scroll_down(&mut self, data: &dyn DataSource) {
         match self.screen {
             Screen::WormGraph => {
-                let len = data.worm_events(self.wormgraph_limit).len();
-                if len > 0 && self.wormgraph_selected + 1 < len {
+                let events = data.worm_events(self.wormgraph_limit);
+                let len =
+                    crate::screens::wormgraph::filter_events(&events, &self.filter_query).len();
+                if len == 0 {
+                    self.wormgraph_selected = 0;
+                } else if self.wormgraph_selected + 1 < len {
                     self.wormgraph_selected += 1;
+                } else {
+                    self.wormgraph_selected = len - 1;
                 }
             }
             Screen::Invariants => {
-                let len = data.invariants().len();
-                if len > 0 && self.invariants_selected + 1 < len {
+                let invariants = data.invariants();
+                let len = crate::screens::invariants::filter_invariants(
+                    &invariants,
+                    &self.filter_query,
+                )
+                .len();
+                if len == 0 {
+                    self.invariants_selected = 0;
+                } else if self.invariants_selected + 1 < len {
                     self.invariants_selected += 1;
+                } else {
+                    self.invariants_selected = len - 1;
                 }
             }
             _ => {}

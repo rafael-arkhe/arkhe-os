@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 
 use crate::index::sqlite::{SqliteIndex, INDEX_SCHEMA_SQL};
 
@@ -143,16 +143,35 @@ impl WriteAheadLog {
         }
 
         // Lê e valida todos os segmentos legados antes de iniciar a importação transacional.
-        let mut migrated_paths = Vec::with_capacity(indices.len());
-        let mut payloads = Vec::new();
-        for idx in indices {
-            let path = self.config.dir.join(format!("wal.{idx}"));
-            let segment_payloads = recovery::recover(&path)?;
-            payloads.extend(segment_payloads);
-            migrated_paths.push((idx, path));
+        struct RecoveredLegacySegment {
+            idx: usize,
+            segment_idx: i64,
+            path: PathBuf,
+            payloads: Vec<Vec<u8>>,
+            content_hash: [u8; 32],
         }
 
-        // Importa todos os registros legados em uma única transação atômica.
+        let mut segments = Vec::with_capacity(indices.len());
+        for idx in indices {
+            let segment_idx = i64::try_from(idx).map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("índice de segmento WAL legado fora do intervalo i64: wal.{idx}"),
+                )
+            })?;
+            let path = self.config.dir.join(format!("wal.{idx}"));
+            let segment_payloads = recovery::recover(&path)?;
+            let content_hash = compute_legacy_segment_hash(&segment_payloads);
+            segments.push(RecoveredLegacySegment {
+                idx,
+                segment_idx,
+                path,
+                payloads: segment_payloads,
+                content_hash,
+            });
+        }
+
+        // Importa e registra cada segmento legado de forma idempotente em uma única transação atômica.
         {
             let mut conn = self
                 .conn
@@ -162,24 +181,64 @@ impl WriteAheadLog {
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(sqlite_to_io_err)?;
             {
-                let mut stmt = tx
+                let mut select_migration = tx
+                    .prepare(
+                        "SELECT content_hash FROM wal_legacy_migrations WHERE segment_idx = ?1",
+                    )
+                    .map_err(sqlite_to_io_err)?;
+                let mut insert_entry = tx
                     .prepare("INSERT INTO wal_entries (payload, checksum) VALUES (?1, ?2)")
                     .map_err(sqlite_to_io_err)?;
-                for payload in &payloads {
-                    let checksum = i64::from(WalEntry::compute_checksum(payload));
-                    stmt.execute(params![payload.as_slice(), checksum])
+                let mut insert_migration = tx
+                    .prepare(
+                        "INSERT INTO wal_legacy_migrations (segment_idx, content_hash) VALUES (?1, ?2)",
+                    )
+                    .map_err(sqlite_to_io_err)?;
+
+                for segment in &segments {
+                    let existing_hash: Option<Vec<u8>> = select_migration
+                        .query_row(params![segment.segment_idx], |row| row.get(0))
+                        .optional()
+                        .map_err(sqlite_to_io_err)?;
+
+                    if let Some(stored_hash) = existing_hash {
+                        if stored_hash.as_slice() != segment.content_hash.as_slice() {
+                            return Err(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                format!(
+                                    "hash divergente para segmento WAL legado wal.{} já migrado",
+                                    segment.idx
+                                ),
+                            ));
+                        }
+                        continue;
+                    }
+
+                    for payload in &segment.payloads {
+                        let checksum = i64::from(WalEntry::compute_checksum(payload));
+                        insert_entry
+                            .execute(params![payload.as_slice(), checksum])
+                            .map_err(sqlite_to_io_err)?;
+                    }
+
+                    insert_migration
+                        .execute(params![
+                            segment.segment_idx,
+                            segment.content_hash.as_slice()
+                        ])
                         .map_err(sqlite_to_io_err)?;
                 }
             }
             tx.commit().map_err(sqlite_to_io_err)?;
         }
 
-        // Move os segmentos legados para a pasta de backup `legacy_wal/`.
+        // Move todos os segmentos legados descobertos para a pasta de backup `legacy_wal/`,
+        // incluindo segmentos já comprometidos em uma tentativa anterior interrompida.
         let backup_dir = self.config.dir.join(LEGACY_WAL_DIR_NAME);
         std::fs::create_dir_all(&backup_dir)?;
-        for (idx, src_path) in migrated_paths {
-            let dst_path = backup_dir.join(format!("wal.{idx}"));
-            std::fs::rename(&src_path, &dst_path)?;
+        for segment in &segments {
+            let dst_path = backup_dir.join(format!("wal.{}", segment.idx));
+            std::fs::rename(&segment.path, &dst_path)?;
         }
 
         #[cfg(unix)]
@@ -245,6 +304,16 @@ impl WriteAheadLog {
         }
         Ok(valid_payloads)
     }
+}
+
+fn compute_legacy_segment_hash(payloads: &[Vec<u8>]) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&(payloads.len() as u64).to_le_bytes());
+    for payload in payloads {
+        hasher.update(&(payload.len() as u64).to_le_bytes());
+        hasher.update(payload);
+    }
+    *hasher.finalize().as_bytes()
 }
 
 fn sqlite_to_io_err(err: rusqlite::Error) -> io::Error {

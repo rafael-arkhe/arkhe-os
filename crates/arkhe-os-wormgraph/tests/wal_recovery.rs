@@ -320,9 +320,7 @@ async fn test_wal_legacy_migration_crash_before_rename_is_idempotent() {
 
     let mut wal_reopened =
         WriteAheadLog::open(make_config()).expect("reabertura após crash antes do rename");
-    let recovered_after_crash = wal_reopened
-        .recover()
-        .expect("recuperação após reabertura");
+    let recovered_after_crash = wal_reopened.recover().expect("recuperação após reabertura");
     assert_eq!(
         recovered_after_crash, expected,
         "segmentos já comprometidos não podem ser duplicados após crash antes do rename"
@@ -338,6 +336,91 @@ async fn test_wal_legacy_migration_crash_before_rename_is_idempotent() {
     assert!(!dir.path().join("wal.1").exists());
     assert!(backup_dir.join("wal.0").is_file());
     assert!(backup_dir.join("wal.1").is_file());
+}
+
+#[tokio::test]
+async fn test_wal_legacy_migration_partial_rename_crash_completes_cleanup() {
+    let dir = tempdir().unwrap();
+    write_legacy_segment(&dir.path().join("wal.0"), &[b"legacy-0", b"legacy-1"]);
+    write_legacy_segment(
+        &dir.path().join("wal.1"),
+        &[b"legacy-2", b"legacy-3", b"legacy-4"],
+    );
+
+    let make_config = || WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 10,
+    };
+
+    let expected: Vec<Vec<u8>> = (0..5).map(|i| format!("legacy-{i}").into_bytes()).collect();
+    let initial_chain_hashes = {
+        let mut wal = WriteAheadLog::open(make_config()).expect("primeira migração deve suceder");
+        let recovered = wal.recover().expect("recuperação inicial");
+        assert_eq!(recovered, expected);
+        rehydrate_chain_hashes(&recovered).await
+    };
+
+    // Simula crash após mover wal.0 e antes de mover wal.1 para legacy_wal/.
+    let backup_dir = dir.path().join(LEGACY_WAL_DIR_NAME);
+    std::fs::rename(backup_dir.join("wal.1"), dir.path().join("wal.1")).unwrap();
+    assert!(!dir.path().join("wal.0").exists());
+    assert!(dir.path().join("wal.1").is_file());
+    assert!(backup_dir.join("wal.0").is_file());
+    assert!(!backup_dir.join("wal.1").exists());
+
+    let mut wal_reopened =
+        WriteAheadLog::open(make_config()).expect("reabertura após rename parcial");
+    let recovered_after_crash = wal_reopened
+        .recover()
+        .expect("recuperação após rename parcial");
+    assert_eq!(recovered_after_crash, expected);
+    assert_eq!(
+        rehydrate_chain_hashes(&recovered_after_crash).await,
+        initial_chain_hashes
+    );
+
+    assert!(!dir.path().join("wal.0").exists());
+    assert!(!dir.path().join("wal.1").exists());
+    assert!(backup_dir.join("wal.0").is_file());
+    assert!(backup_dir.join("wal.1").is_file());
+}
+
+#[test]
+fn test_wal_legacy_migration_rejects_mismatched_segment_hash() {
+    let dir = tempdir().unwrap();
+    write_legacy_segment(&dir.path().join("wal.0"), &[b"legacy-0", b"legacy-1"]);
+    write_legacy_segment(&dir.path().join("wal.1"), &[b"legacy-2", b"legacy-3"]);
+
+    let make_config = || WalConfig {
+        dir: dir.path().to_path_buf(),
+        sync_on_append: true,
+        max_entries_per_segment: 10,
+    };
+
+    let expected: Vec<Vec<u8>> = (0..4).map(|i| format!("legacy-{i}").into_bytes()).collect();
+    {
+        let mut wal = WriteAheadLog::open(make_config()).expect("primeira migração deve suceder");
+        assert_eq!(wal.recover().unwrap(), expected);
+    }
+
+    // Reintroduz wal.1 com conteúdo adulterado após o segmento já ter sido migrado.
+    let tampered_path = dir.path().join("wal.1");
+    write_legacy_segment(&tampered_path, &[b"legacy-2", b"adulterado"]);
+
+    let err = WriteAheadLog::open(make_config())
+        .err()
+        .expect("hash divergente em segmento já migrado deve falhar fechado");
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(
+        tampered_path.is_file(),
+        "segmento adulterado não deve ser movido para legacy_wal/ quando a migração falha"
+    );
+
+    // Removendo o arquivo adulterado, o banco permanece intacto sem duplicações.
+    std::fs::remove_file(&tampered_path).unwrap();
+    let mut wal_after = WriteAheadLog::open(make_config()).unwrap();
+    assert_eq!(wal_after.recover().unwrap(), expected);
 }
 
 #[test]

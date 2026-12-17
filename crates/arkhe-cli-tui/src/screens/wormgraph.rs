@@ -98,7 +98,10 @@ pub fn render_with_filter(
                 Palette::dim(),
             ),
         ]);
-        frame.render_widget(Paragraph::new(filter_line).style(Palette::base()), chunks[0]);
+        frame.render_widget(
+            Paragraph::new(filter_line).style(Palette::base()),
+            chunks[0],
+        );
         chunks[1]
     } else {
         area

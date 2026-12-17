@@ -344,7 +344,7 @@ impl RuntimeDataSource {
             };
 
             let (lock, cvar) = &*refresh_signal;
-            let mut last_seq = lock.lock().map(|g| *g).unwrap_or(0);
+            let mut last_seq = 0u64;
 
             while !stop_flag.load(Ordering::Relaxed) {
                 let guard = match lock.lock() {

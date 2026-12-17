@@ -155,11 +155,9 @@ impl App {
             }
             Screen::Invariants => {
                 let invariants = data.invariants();
-                let len = crate::screens::invariants::filter_invariants(
-                    &invariants,
-                    &self.filter_query,
-                )
-                .len();
+                let len =
+                    crate::screens::invariants::filter_invariants(&invariants, &self.filter_query)
+                        .len();
                 self.invariants_selected = if len == 0 {
                     0
                 } else {
@@ -186,11 +184,9 @@ impl App {
             }
             Screen::Invariants => {
                 let invariants = data.invariants();
-                let len = crate::screens::invariants::filter_invariants(
-                    &invariants,
-                    &self.filter_query,
-                )
-                .len();
+                let len =
+                    crate::screens::invariants::filter_invariants(&invariants, &self.filter_query)
+                        .len();
                 if len == 0 {
                     self.invariants_selected = 0;
                 } else if self.invariants_selected + 1 < len {

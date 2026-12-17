@@ -12,13 +12,21 @@ const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn default_health_registry() -> Arc<HealthRegistry> {
-    let mut registry = HealthRegistry::new("arkhe-os-core");
-    if let Ok(ledger_dir) = std::env::var("ARKHE_LEDGER_DIR") {
-        registry = registry.with_check(SyncHealthCheck::new("ledger_dir", move || {
-            std::path::Path::new(&ledger_dir).is_dir()
-        }));
-    }
-    Arc::new(registry)
+    let ledger_dir = std::env::var("ARKHE_LEDGER_DIR")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    Arc::new(
+        HealthRegistry::new("arkhe-os-core").with_check(SyncHealthCheck::new(
+            "ledger_dir",
+            move || {
+                ledger_dir
+                    .as_deref()
+                    .map(|dir| std::path::Path::new(dir).is_dir())
+                    .unwrap_or(false)
+            },
+        )),
+    )
 }
 
 fn build_app(registry: Arc<HealthRegistry>) -> Router {
@@ -291,6 +299,98 @@ mod tests {
             let bytes = resp.into_body().collect().await.unwrap().to_bytes();
             let _: serde_json::Value =
                 serde_json::from_slice(&bytes).expect("resposta deve ser JSON válido");
+        }
+    }
+
+    #[tokio::test]
+    async fn readyz_returns_503_when_ledger_dir_is_unset_or_missing() {
+        let prev_ledger_dir = std::env::var_os("ARKHE_LEDGER_DIR");
+
+        // 1. ARKHE_LEDGER_DIR não definido -> /readyz retorna 503, /healthz permanece 200.
+        std::env::remove_var("ARKHE_LEDGER_DIR");
+        let app_unset = build_app(default_health_registry());
+        let resp_unset = app_unset
+            .clone()
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp_unset.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body_unset = String::from_utf8(
+            resp_unset
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(body_unset.contains("\"ready\":false"));
+        assert!(body_unset.contains("\"ledger_dir\":\"unavailable\""));
+
+        let live_unset = app_unset
+            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(live_unset.status(), StatusCode::OK);
+
+        // 2. ARKHE_LEDGER_DIR vazio -> /readyz retorna 503.
+        std::env::set_var("ARKHE_LEDGER_DIR", "   ");
+        let app_empty = build_app(default_health_registry());
+        let resp_empty = app_empty
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp_empty.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // 3. ARKHE_LEDGER_DIR apontando para diretório inexistente -> /readyz retorna 503.
+        let missing_dir = std::env::temp_dir().join(format!(
+            "arkhe-os-missing-ledger-dir-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&missing_dir);
+        std::env::set_var("ARKHE_LEDGER_DIR", &missing_dir);
+        let app_missing = build_app(default_health_registry());
+        let resp_missing = app_missing
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp_missing.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // 4. ARKHE_LEDGER_DIR apontando para diretório existente -> /readyz retorna 200.
+        std::fs::create_dir_all(&missing_dir).unwrap();
+        std::env::set_var("ARKHE_LEDGER_DIR", &missing_dir);
+        let app_valid = build_app(default_health_registry());
+        let resp_valid = app_valid
+            .clone()
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp_valid.status(), StatusCode::OK);
+        let body_valid = String::from_utf8(
+            resp_valid
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(body_valid.contains("\"ready\":true"));
+        assert!(body_valid.contains("\"ledger_dir\":\"ready\""));
+
+        // 5. Remoção do diretório em tempo de execução faz /readyz voltar para 503.
+        std::fs::remove_dir_all(&missing_dir).unwrap();
+        let resp_removed = app_valid
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp_removed.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        match prev_ledger_dir {
+            Some(val) => std::env::set_var("ARKHE_LEDGER_DIR", val),
+            None => std::env::remove_var("ARKHE_LEDGER_DIR"),
         }
     }
 }

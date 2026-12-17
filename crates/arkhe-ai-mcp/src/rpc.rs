@@ -6,7 +6,102 @@ use arkhe_runtime_client::{
     ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
     TelemetryInput, WorkIntentType,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+
+/// URL base da seção de erros estruturados do servidor MCP em `docs/API_REFERENCE.md`.
+pub const MCP_ERRORS_DOC_URL: &str =
+    "https://github.com/rafael-arkhe/arkhe-os/blob/main/docs/API_REFERENCE.md#erros-estruturados";
+
+/// URL base da seção de transporte Streamable HTTP em `docs/API_REFERENCE.md`.
+pub const MCP_HTTP_DOC_URL: &str =
+    "https://github.com/rafael-arkhe/arkhe-os/blob/main/docs/API_REFERENCE.md#transporte-streamable-http";
+
+/// Versão mais recente suportada da especificação Anthropic MCP.
+pub const MCP_PROTOCOL_VERSION_LATEST: &str = "2025-03-26";
+
+/// Versão legada suportada da especificação Anthropic MCP para retrocompatibilidade.
+pub const MCP_PROTOCOL_VERSION_LEGACY: &str = "2024-11-05";
+
+/// Payload estruturado de erro MCP no estilo Stripe com código legível por máquina,
+/// mensagem operacional, dica de remediação em pt-BR e link para documentação.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpErrorPayload {
+    pub error_code: String,
+    pub message: String,
+    pub hint: String,
+    pub doc_url: String,
+}
+
+impl McpErrorPayload {
+    pub fn new(
+        error_code: impl Into<String>,
+        message: impl Into<String>,
+        hint: impl Into<String>,
+        doc_url: impl Into<String>,
+    ) -> Self {
+        Self {
+            error_code: error_code.into(),
+            message: message.into(),
+            hint: hint.into(),
+            doc_url: doc_url.into(),
+        }
+    }
+
+    pub fn mcp_auth_unconfigured() -> Self {
+        Self::new(
+            "MCP_AUTH_UNCONFIGURED",
+            "ARKHE_MCP_TOKEN não configurado; endpoint /mcp bloqueado em modo fail-closed.",
+            "Defina a variável de ambiente ARKHE_MCP_TOKEN com pelo menos 32 bytes sem espaços em branco (ou use `arkhe-mcp --stdio` para clientes locais).",
+            MCP_ERRORS_DOC_URL,
+        )
+    }
+
+    pub fn auth_required() -> Self {
+        Self::new(
+            "AUTH_REQUIRED",
+            "Autenticação Bearer válida é obrigatória em /mcp.",
+            "Envie o cabeçalho HTTP `Authorization: Bearer <ARKHE_MCP_TOKEN>` usando o mesmo token configurado no servidor `arkhe-mcp`.",
+            MCP_ERRORS_DOC_URL,
+        )
+    }
+
+    pub fn runtime_url_unconfigured() -> Self {
+        Self::new(
+            "ARKHE_RUNTIME_URL_UNCONFIGURED",
+            "ARKHE_RUNTIME_URL não configurado.",
+            "Defina a variável de ambiente ARKHE_RUNTIME_URL apontando para a instância do `arkhe-runtime` (ex.: http://127.0.0.1:8080) e opcionalmente ARKHE_RUNTIME_TOKEN.",
+            MCP_ERRORS_DOC_URL,
+        )
+    }
+
+    pub fn session_required() -> Self {
+        Self::new(
+            "MCP_SESSION_REQUIRED",
+            "Cabeçalho `Mcp-Session-Id` obrigatório para esta operação Streamable HTTP.",
+            "Execute primeiro `POST /mcp` com o método `initialize` e reutilize o valor retornado no cabeçalho `Mcp-Session-Id`.",
+            MCP_HTTP_DOC_URL,
+        )
+    }
+
+    pub fn session_not_found(session_id: &str) -> Self {
+        Self::new(
+            "MCP_SESSION_NOT_FOUND",
+            format!("Sessão MCP `{session_id}` não encontrada ou já encerrada."),
+            "Inicie uma nova sessão via `POST /mcp` com o método `initialize` para obter um novo `Mcp-Session-Id`.",
+            MCP_HTTP_DOC_URL,
+        )
+    }
+
+    pub fn not_acceptable() -> Self {
+        Self::new(
+            "MCP_NOT_ACCEPTABLE",
+            "O endpoint `GET /mcp` requer `Accept: text/event-stream`.",
+            "Inclua o cabeçalho `Accept: text/event-stream` ao abrir o fluxo SSE em `GET /mcp`.",
+            MCP_HTTP_DOC_URL,
+        )
+    }
+}
 
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
 pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
@@ -770,5 +865,60 @@ mod tests {
             assert_eq!(sync_err["error"]["code"], -32700);
             assert_eq!(sync_err["error"]["data"]["error_code"], "MCP_PARSE_ERROR");
         }
+    }
+
+    #[test]
+    fn tools_list_exposes_canonical_arkhe_evidence_get_and_omits_duplicate() {
+        let resp = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 100,
+            "method": "tools/list"
+        }));
+        let tools = resp["result"]["tools"]
+            .as_array()
+            .expect("tools deve ser um array");
+        let names: Vec<&str> = tools
+            .iter()
+            .filter_map(|t| t.get("name").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            names.len(),
+            4,
+            "esperadas exatamente 4 ferramentas únicas: {names:?}"
+        );
+        assert!(names.contains(&"arkhe_status"));
+        assert!(names.contains(&"arkhe_runtime_health"));
+        assert!(names.contains(&"arkhe_evidence_get"));
+        assert!(names.contains(&"arkhe_submit_work"));
+        assert!(
+            !names.contains(&"arkhe_get_evidence"),
+            "ferramenta duplicada arkhe_get_evidence não deve constar em tools/list"
+        );
+    }
+
+    #[test]
+    fn initialize_negotiates_2025_03_26_and_2024_11_05() {
+        let init_latest = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 101,
+            "method": "initialize",
+            "params": { "protocolVersion": "2025-03-26" }
+        }));
+        assert_eq!(init_latest["result"]["protocolVersion"], "2025-03-26");
+
+        let init_legacy = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 102,
+            "method": "initialize",
+            "params": { "protocolVersion": "2024-11-05" }
+        }));
+        assert_eq!(init_legacy["result"]["protocolVersion"], "2024-11-05");
+
+        let init_default = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 103,
+            "method": "initialize"
+        }));
+        assert_eq!(init_default["result"]["protocolVersion"], "2024-11-05");
     }
 }

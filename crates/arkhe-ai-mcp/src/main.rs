@@ -3,7 +3,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arkhe_ai_mcp::http::{mcp_route, McpProbeState};
-use arkhe_ai_mcp::rpc::handle_rpc;
+use arkhe_ai_mcp::rpc::{handle_rpc, RuntimeHttpClient};
+use arkhe_ai_mcp::stdio::run_stdio;
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use arkhe_os_core::status::component_status;
 use arkhe_os_core::telemetry::http_trace_middleware;
@@ -44,6 +45,21 @@ fn build_app(registry: Arc<HealthRegistry>, state: McpProbeState) -> Router {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    if std::env::args().skip(1).any(|arg| arg == "--stdio") {
+        // Modo stdio: não inicializa arkhe_telemetry (que escreve NDJSON em stdout)
+        // para garantir que apenas quadros JSON-RPC 2.0 válidos sejam emitidos em stdout.
+        let runtime = RuntimeHttpClient::from_env();
+        let stdin = tokio::io::BufReader::new(tokio::io::stdin());
+        let stdout = tokio::io::stdout();
+        return match run_stdio(stdin, stdout, runtime.as_ref()).await {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("arkhe-mcp: erro: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     if std::env::args().skip(1).any(|arg| arg == "--probe-readyz") {
         return match probe_readyz(&resolve_bind_addr()).await {
             Ok(()) => ExitCode::SUCCESS,

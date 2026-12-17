@@ -1,6 +1,6 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) e roteamento MCP do `arkhe-ai-mcp`.
 
-use crate::rpc::{handle_rpc, handle_rpc_async_value, RuntimeHttpClient};
+use crate::rpc::{handle_rpc, handle_rpc_async_value, McpErrorPayload, RuntimeHttpClient};
 use axum::{
     extract::{Json, Request, State},
     http::{header, HeaderValue, StatusCode},
@@ -162,10 +162,7 @@ async fn require_mcp_bearer_auth(
     let Some(expected_token) = state.mcp_token() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({
-                "error": "MCP_AUTH_UNCONFIGURED",
-                "message": "ARKHE_MCP_TOKEN não configurado; endpoint POST /mcp bloqueado em modo fail-closed"
-            })),
+            Json(McpErrorPayload::auth_unconfigured()),
         )
             .into_response();
     };
@@ -182,10 +179,7 @@ async fn require_mcp_bearer_auth(
         _ => {
             let mut resp = (
                 StatusCode::UNAUTHORIZED,
-                Json(json!({
-                    "error": "AUTH_REQUIRED",
-                    "message": "Autenticação Bearer válida é obrigatória em POST /mcp"
-                })),
+                Json(McpErrorPayload::auth_required()),
             )
                 .into_response();
             resp.headers_mut()

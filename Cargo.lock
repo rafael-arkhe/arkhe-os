@@ -194,9 +194,8 @@ dependencies = [
 [[package]]
 name = "arkhe-core"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7d6ab1e689950efc014b8dee6907ef390e391b4c#7d6ab1e689950efc014b8dee6907ef390e391b4c"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=df9ca646c9c6cdf0c76fc503962cade19ad17711#df9ca646c9c6cdf0c76fc503962cade19ad17711"
 dependencies = [
- "arkhe-mmr 0.3.0",
  "async-trait",
  "blake3",
  "serde",
@@ -207,8 +206,9 @@ dependencies = [
 [[package]]
 name = "arkhe-core"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=df9ca646c9c6cdf0c76fc503962cade19ad17711#df9ca646c9c6cdf0c76fc503962cade19ad17711"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=f3b7fb43b54730e035014e86ffb1ecaca28d6f1d#f3b7fb43b54730e035014e86ffb1ecaca28d6f1d"
 dependencies = [
+ "arkhe-mmr 0.3.0",
  "async-trait",
  "blake3",
  "serde",
@@ -417,9 +417,9 @@ dependencies = [
 [[package]]
 name = "arkhe-runtime-client"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7d6ab1e689950efc014b8dee6907ef390e391b4c#7d6ab1e689950efc014b8dee6907ef390e391b4c"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=f3b7fb43b54730e035014e86ffb1ecaca28d6f1d#f3b7fb43b54730e035014e86ffb1ecaca28d6f1d"
 dependencies = [
- "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=7d6ab1e689950efc014b8dee6907ef390e391b4c)",
+ "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=f3b7fb43b54730e035014e86ffb1ecaca28d6f1d)",
  "base64 0.22.1",
  "chrono",
  "ed25519-dalek 2.2.0",

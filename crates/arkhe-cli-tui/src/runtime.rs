@@ -165,7 +165,8 @@ impl RuntimeSnapshot {
 /// cryptographic `record_hash`, and process liveness (`UP`) is not verification.
 pub fn map_component_state(state: &str) -> ArkheStatus {
     match state.trim().to_ascii_uppercase().as_str() {
-        "UP" | "PARTIAL" | "DEGRADED" => ArkheStatus::Partial,
+        "UP" | "PARTIAL" => ArkheStatus::Partial,
+        "DEGRADED" => ArkheStatus::Degraded,
         "UNAVAILABLE" | "UNBOUND" | "NONEXISTENT" | "STUB" => ArkheStatus::Nonexistent,
         "FAILED" | "ERROR" | "DOWN" => ArkheStatus::Failed,
         "PENDING" => ArkheStatus::Pending,
@@ -227,6 +228,8 @@ pub fn map_components(
         ArkheStatus::Failed
     } else if gates.iter().any(|g| g.status == ArkheStatus::Blocked) {
         ArkheStatus::Blocked
+    } else if gates.iter().any(|g| g.status == ArkheStatus::Degraded) {
+        ArkheStatus::Degraded
     } else if gates.iter().any(|g| g.status == ArkheStatus::Partial) {
         ArkheStatus::Partial
     } else if gates.iter().any(|g| g.status == ArkheStatus::Pending) {
@@ -577,7 +580,8 @@ fn map_invariant_category(raw: &str) -> InvariantCategory {
 fn map_invariant_status(raw: &str) -> ArkheStatus {
     match raw.trim().to_ascii_uppercase().as_str() {
         "VERIFIED" | "OK" | "PASS" => ArkheStatus::Verified,
-        "PARTIAL" | "DEGRADED" => ArkheStatus::Partial,
+        "PARTIAL" => ArkheStatus::Partial,
+        "DEGRADED" => ArkheStatus::Degraded,
         "FAILED" | "FAIL" | "ERROR" => ArkheStatus::Failed,
         "PENDING" => ArkheStatus::Pending,
         "BLOCKED" => ArkheStatus::Blocked,
@@ -789,6 +793,59 @@ impl DataSource for RuntimeDataSource {
                 .or_else(|| parsed.formal_verdict.clone())
                 .unwrap_or_else(|| "OK".to_string());
 
+            let tau_label = parsed
+                .acal_summary
+                .as_ref()
+                .and_then(|s| s.resolved_tau_label())
+                .or_else(|| {
+                    parsed
+                        .acal_snapshot
+                        .as_ref()
+                        .and_then(|s| s.resolved_tau_label())
+                })
+                .map(ToString::to_string);
+
+            let schema_active = parsed
+                .acal_snapshot
+                .as_ref()
+                .and_then(|s| s.schema_active)
+                .or_else(|| {
+                    parsed
+                        .acal_summary
+                        .as_ref()
+                        .and_then(|s| s.resolved_schema_active())
+                });
+            let process_model_active = parsed
+                .acal_snapshot
+                .as_ref()
+                .and_then(|s| s.process_model_active)
+                .or_else(|| {
+                    parsed
+                        .acal_summary
+                        .as_ref()
+                        .and_then(|s| s.resolved_process_model_active())
+                });
+            let broadcast_active = parsed
+                .acal_snapshot
+                .as_ref()
+                .and_then(|s| s.broadcast_active)
+                .or_else(|| {
+                    parsed
+                        .acal_summary
+                        .as_ref()
+                        .and_then(|s| s.resolved_broadcast_active())
+                });
+            let metacognition_active = parsed
+                .acal_snapshot
+                .as_ref()
+                .and_then(|s| s.metacognition_active)
+                .or_else(|| {
+                    parsed
+                        .acal_summary
+                        .as_ref()
+                        .and_then(|s| s.resolved_metacognition_active())
+                });
+
             Ok(InferenceResult {
                 output,
                 model_id: parsed.model_id.unwrap_or_else(|| "arkhe-runtime".into()),
@@ -801,6 +858,11 @@ impl DataSource for RuntimeDataSource {
                     .unwrap_or_else(|| (prompt.chars().count() / 4).max(1)),
                 output_tokens: parsed.output_tokens.unwrap_or(0),
                 is_demo: false,
+                tau_label,
+                schema_active,
+                process_model_active,
+                broadcast_active,
+                metacognition_active,
             })
         })
     }

@@ -3,7 +3,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use arkhe_l10n::Locale;
-use axum::http::StatusCode;
+use axum::extract::Request;
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::Parser;
@@ -115,6 +118,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             runtime_url: None,
             trust_anchor: None,
             runtime_token: None,
+            telemetry_token: None,
             fail_fast: false,
         }
     );
@@ -124,6 +128,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
         "ARKHE_RUNTIME_URL" => Some("http://arkhe-runtime.local:8090".into()),
         "ARKHE_TRUST_ANCHOR" => Some("arkhe:seam-anchor-2026".into()),
         "ARKHE_RUNTIME_TOKEN" => Some("tok-seam".into()),
+        "ARKHE_OS_TELEMETRY_TOKEN" => Some("seam-telemetry-bearer-token-32-bytes-minimum".into()),
         _ => None,
     });
     assert_eq!(
@@ -133,6 +138,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             runtime_url: Some("http://arkhe-runtime.local:8090".into()),
             trust_anchor: Some("arkhe:seam-anchor-2026".into()),
             runtime_token: Some("tok-seam".into()),
+            telemetry_token: Some("seam-telemetry-bearer-token-32-bytes-minimum".into()),
             fail_fast: false,
         }
     );
@@ -156,6 +162,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             runtime_url: Some("http://127.0.0.1:9002".into()),
             trust_anchor: None,
             runtime_token: None,
+            telemetry_token: None,
             fail_fast: true,
         }
     );
@@ -293,12 +300,14 @@ fn seam_unreachable_live_endpoint_fails_closed_in_runner() {
 
 #[test]
 fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
+    const SEAM_TELEMETRY_TOKEN: &str = "seam-telemetry-bearer-token-32-bytes-minimum-value";
+
     let verified_hash = *blake3::hash(b"seam-verified-ledger-head").as_bytes();
     let verified_hex = hex::encode(verified_hash);
     let hash_for_status = verified_hex.clone();
 
-    let router = Router::new()
-        .route("/health", get(|| async { "OK" }))
+    let expected_auth = format!("Bearer {SEAM_TELEMETRY_TOKEN}");
+    let protected_telemetry = Router::new()
         .route(
             "/status",
             get(move || {
@@ -369,7 +378,31 @@ fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
                     }
                 ]))
             }),
-        );
+        )
+        .route_layer(middleware::from_fn(move |req: Request, next: Next| {
+            let expected_auth = expected_auth.clone();
+            async move {
+                let authorized = req
+                    .headers()
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .map(|v| v == expected_auth)
+                    .unwrap_or(false);
+                if authorized {
+                    next.run(req).await
+                } else {
+                    let mut resp: Response =
+                        (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+                    resp.headers_mut()
+                        .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+                    resp
+                }
+            }
+        }));
+
+    let router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .merge(protected_telemetry);
 
     let (tx, rx) = std::sync::mpsc::channel();
     let _handle = std::thread::spawn(move || {
@@ -389,9 +422,20 @@ fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
     let addr = rx.recv().expect("receive addr");
     let base_url = format!("http://{addr}");
 
+    // Sem token configurado, o cliente falha fechado como Disconnected contra servidor autenticado.
+    let unauth_config = arkhe_cli_tui::runtime::RuntimeConfig::new(base_url.clone())
+        .with_runtime_url(Some(base_url.clone()));
+    let unauth_source = RuntimeDataSource::from_config_without_polling(unauth_config);
+    unauth_source.poll_once();
+    assert_eq!(
+        unauth_source.connection_info().mode,
+        DataSourceMode::Disconnected
+    );
+
     let config = arkhe_cli_tui::runtime::RuntimeConfig::new(base_url.clone())
         .with_runtime_url(Some(base_url))
-        .with_trust_anchor(Some("arkhe:live-telemetry-node".into()));
+        .with_trust_anchor(Some("arkhe:live-telemetry-node".into()))
+        .with_telemetry_token(Some(SEAM_TELEMETRY_TOKEN.into()));
     let source = RuntimeDataSource::from_config_without_polling(config);
     source.poll_once();
 

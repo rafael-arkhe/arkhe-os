@@ -153,6 +153,7 @@
   "tui.hint.capability": "capability",
   "tui.hint.execute": "execute",
   "tui.hint.edit_prompt": "edit prompt",
+  "tui.hint.retry": "retry",
   "tui.hint.reset": "reset",
   "tui.hint.cancel": "cancel"
 }

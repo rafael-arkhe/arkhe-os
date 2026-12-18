@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,6 +10,7 @@ use axum::{middleware, routing::get, Router};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
+const DEFAULT_TELEMETRY_BIND_ADDR: &str = "127.0.0.1:8081";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn default_health_registry() -> Arc<HealthRegistry> {
@@ -27,6 +29,22 @@ fn default_health_registry() -> Arc<HealthRegistry> {
             },
         )),
     )
+}
+
+#[allow(dead_code)]
+fn build_probe_app(registry: Arc<HealthRegistry>) -> Router {
+    let router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .merge(arkhe_health::axum::router(registry))
+        .layer(middleware::from_fn(telemetry::http_trace_middleware));
+    arkhe_observability::apply_http_metrics_layer(router, "arkhe-os-core")
+}
+
+#[allow(dead_code)]
+fn build_telemetry_app(probe_state: RuntimeProbeState) -> Router {
+    let router = telemetry_router(probe_state)
+        .layer(middleware::from_fn(telemetry::http_trace_middleware));
+    arkhe_observability::instrument_router(router, "arkhe-os-core")
 }
 
 fn build_app(registry: Arc<HealthRegistry>) -> Router {
@@ -65,6 +83,23 @@ fn resolve_bind_addr() -> String {
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_string())
+}
+
+#[allow(dead_code)]
+fn parse_telemetry_bind_addr(raw: Option<&str>) -> Result<SocketAddr, String> {
+    let raw_addr = raw
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(DEFAULT_TELEMETRY_BIND_ADDR);
+    raw_addr
+        .parse()
+        .map_err(|e| format!("endereço ARKHE_OS_TELEMETRY_ADDR inválido '{raw_addr}': {e}"))
+}
+
+#[allow(dead_code)]
+fn resolve_telemetry_bind_addr() -> Result<SocketAddr, String> {
+    let raw = std::env::var("ARKHE_OS_TELEMETRY_ADDR").ok();
+    parse_telemetry_bind_addr(raw.as_deref())
 }
 
 fn resolve_probe_addr(bind_addr: &str) -> String {

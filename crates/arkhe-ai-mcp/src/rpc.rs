@@ -101,6 +101,33 @@ impl McpErrorPayload {
             MCP_HTTP_DOC_URL,
         )
     }
+
+    pub fn origin_forbidden() -> Self {
+        Self::new(
+            "MCP_ORIGIN_FORBIDDEN",
+            "Cabeçalho `Origin` não autorizado para o transporte Streamable HTTP em `/mcp`.",
+            "Envie uma origem permitida ou configure `ARKHE_MCP_ALLOWED_ORIGINS` com as origens confiáveis (especificação MCP 2025-03-26).",
+            MCP_HTTP_DOC_URL,
+        )
+    }
+
+    pub fn session_capacity_exceeded(max_sessions: usize) -> Self {
+        Self::new(
+            "MCP_SESSION_CAPACITY_EXCEEDED",
+            format!("Capacidade máxima de sessões MCP atingida ({max_sessions} sessões ativas)."),
+            "Encerre sessões inativas via `DELETE /mcp`, aguarde a expiração por `idle_ttl` ou ajuste `ARKHE_MCP_MAX_SESSIONS`.",
+            MCP_HTTP_DOC_URL,
+        )
+    }
+
+    pub fn session_entropy_unavailable() -> Self {
+        Self::new(
+            "MCP_SESSION_ENTROPY_UNAVAILABLE",
+            "Não foi possível gerar identificador criptográfico de sessão MCP no CSPRNG do sistema.",
+            "Verifique a disponibilidade do gerador de entropia do sistema operacional e tente novamente.",
+            MCP_HTTP_DOC_URL,
+        )
+    }
 }
 
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.

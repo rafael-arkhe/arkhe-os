@@ -207,8 +207,18 @@ fn systemd_units_reference_existing_workspace_binaries_and_valid_config() {
         "arkhe-mcp.socket não deve colidir com a porta 8080"
     );
 
+    assert!(
+        workspace_bins.contains("arkhe"),
+        "workspace deve expor o binário unificado 'arkhe'; disponíveis: {:?}",
+        workspace_bins
+    );
+
     let debian_rules =
         fs::read_to_string(workspace_root.join("packaging/debian/rules")).expect("debian/rules");
+    assert!(
+        debian_rules.contains("cp target/release/arkhe debian/arkhe-os/usr/bin/"),
+        "packaging/debian/rules deve copiar target/release/arkhe para debian/arkhe-os/usr/bin/"
+    );
     assert!(
         debian_rules.contains("cp target/release/arkhe-* debian/arkhe-os/usr/bin/"),
         "packaging/debian/rules deve copiar target/release/arkhe-* para debian/arkhe-os/usr/bin/"
@@ -338,7 +348,7 @@ fn arkhe_verify_artifact_subcommand_json_and_exit_codes() {
         .expect("falha ao executar arkhe-verify sem alvo");
     assert_eq!(cli_err.status.code(), Some(1));
 
-    // Exit code 2: Gate 0 (entrada vazia) e Gate 1 (digest BLAKE3 divergente).
+    // Exit code 1: Gate 0 (entrada vazia / malformada).
     let empty_path = dir.join("empty.bin");
     fs::write(&empty_path, b"").expect("falha ao gravar arquivo vazio");
     let gate0_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
@@ -351,11 +361,13 @@ fn arkhe_verify_artifact_subcommand_json_and_exit_codes() {
         ])
         .output()
         .expect("falha ao executar arkhe-verify em arquivo vazio");
-    assert_eq!(gate0_out.status.code(), Some(2));
+    assert_eq!(gate0_out.status.code(), Some(1));
     let gate0_json: serde_json::Value =
         serde_json::from_slice(&gate0_out.stdout).expect("JSON válido no Gate 0");
-    assert_eq!(gate0_json["exit_code"], 2);
+    assert_eq!(gate0_json["exit_code"], 1);
     assert_eq!(gate0_json["gates"][0]["code"], "GATE_EMPTY_INPUT");
+
+    // Exit code 2: Gate 1 (digest BLAKE3 divergente).
 
     let bad_hash_path = dir.join("bad_hash.json");
     let mut bad_hash = evidence_json.clone();
@@ -533,7 +545,7 @@ fn arkhe_verify_mldsa65_envelope_subcommand_blocks_downgrade() {
         "GATE_EVIDENCE_REQUIRED"
     );
 
-    // Exit code 3: CBOR malformado falha fechado.
+    // Exit code 1: CBOR malformado falha fechado (MalformedInput).
     let malformed_path = dir.join("malformed.cbor");
     fs::write(&malformed_path, b"\xff\xfe\xfdnot-valid-cbor").expect("gravar malformed.cbor");
     let malformed_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
@@ -547,7 +559,7 @@ fn arkhe_verify_mldsa65_envelope_subcommand_blocks_downgrade() {
         ])
         .output()
         .expect("falha ao executar arkhe-verify com CBOR malformado");
-    assert_eq!(malformed_out.status.code(), Some(3));
+    assert_eq!(malformed_out.status.code(), Some(1));
 
     let _ = fs::remove_dir_all(&dir);
 }

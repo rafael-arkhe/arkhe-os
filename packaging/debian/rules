@@ -12,4 +12,5 @@ override_dh_auto_install:
 	mkdir -p debian/arkhe-os/etc/arkhe
 	mkdir -p debian/arkhe-os/var/lib/arkhe
 	mkdir -p debian/arkhe-os/usr/share/man/man1
+	cp target/release/arkhe debian/arkhe-os/usr/bin/ 2>/dev/null || true
 	cp target/release/arkhe-* debian/arkhe-os/usr/bin/ 2>/dev/null || true

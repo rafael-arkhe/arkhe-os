@@ -1,42 +1,46 @@
 use std::process::ExitCode;
 
-use crate::gates::{gate_hash, gate_inclusion, gate_sanitization, gate_signature};
+use arkhe_l10n::Locale;
 use arkhe_os_core::types::GateResult;
 use serde::{Deserialize, Serialize};
 
-/// Código de saída semântico do subcomando `arkhe-verify verify` (0 a 4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use crate::envelope::{
+    decode_and_verify_receipt_envelope, EnvelopeError, SuitePolicy, ML_DSA_65_PUBLIC_KEY_LEN,
+};
+use crate::gates::{gate_hash, gate_inclusion, gate_sanitization, gate_signature};
+
+#[derive(Clone, Copy)]
+pub struct VerificationEvidence<'a> {
+    pub artifact: &'a [u8],
+    pub expected_blake3: &'a [u8; 32],
+    pub verifying_key: &'a [u8; 32],
+    pub signature: &'a [u8; 64],
+    pub leaf_index: u64,
+    pub siblings: &'a [[u8; 32]],
+    pub root: &'a [u8; 32],
+}
+
+/// Código de saída semântico da verificação de artefatos (`0` a `4`),
+/// conforme `docs/ui-ux/05-cli.md` e `<ExitCodeHint>` em `docs/ui-ux/02-componentes.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum VerifyExitCode {
-    /// Todos os gates e políticas criptográficas foram aprovados (`VERIFIED`).
+    /// Todos os gates aprovados (`VERIFIED`).
     Verified = 0,
-    /// Erro de CLI, E/S ou análise de entrada.
-    CliOrIoError = 1,
-    /// Falha no Gate 0 (sanitização) ou Gate 1 (digest BLAKE3).
-    SanitizationOrHashFailure = 2,
-    /// Falha no Gate 2 (assinatura), ausência de evidência ou política de envelope.
-    SignatureOrPolicyFailure = 3,
-    /// Falha no Gate 3 (prova de inclusão Merkle).
-    InclusionFailure = 4,
+    /// Entrada malformada, vazia, acima do limite ou erro de leitura/codificação.
+    MalformedInput = 1,
+    /// Divergência de hash BLAKE3.
+    HashMismatch = 2,
+    /// Evidência ausente, assinatura rejeitada ou downgrade de suite ML-DSA-65.
+    SignatureFailed = 3,
+    /// Prova de inclusão Merkle inválida.
+    InclusionFailed = 4,
 }
 
 impl VerifyExitCode {
+    #[must_use]
     pub const fn as_u8(self) -> u8 {
         self as u8
-    }
-
-    pub fn from_gate_result(result: &GateResult) -> Self {
-        match result.code() {
-            "GATE_PASS" => Self::Verified,
-            "GATE_EMPTY_INPUT" | "GATE_INPUT_TOO_LARGE" | "GATE_HASH_MISMATCH" => {
-                Self::SanitizationOrHashFailure
-            }
-            "GATE_INVALID_VERIFYING_KEY" | "GATE_SIGNATURE_REJECTED" | "GATE_EVIDENCE_REQUIRED" => {
-                Self::SignatureOrPolicyFailure
-            }
-            "GATE_INCLUSION_PROOF_INVALID" => Self::InclusionFailure,
-            _ => Self::SignatureOrPolicyFailure,
-        }
     }
 }
 
@@ -46,26 +50,69 @@ impl From<VerifyExitCode> for ExitCode {
     }
 }
 
-/// Entrada estruturada por gate no relatório de verificação.
+/// Estado individual de um gate no relatório de verificação.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GateReportEntry {
+pub struct GateReport {
     pub gate_id: u8,
     pub name: String,
-    pub code: String,
     pub status: String,
+    pub code: String,
+    pub message: String,
 }
 
-/// Relatório estruturado emitido pelo subcomando `arkhe-verify verify`.
+/// Relatório estruturado de verificação compatível com `--json` em `docs/ui-ux/05-cli.md`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VerificationReport {
+pub struct VerifyReport {
     pub status: String,
     pub artifact: String,
     pub record_hash: String,
     pub exit_code: u8,
-    pub gates: Vec<GateReportEntry>,
+    pub gates: Vec<GateReport>,
 }
 
-/// Estrutura JSON aceita via `--evidence <arquivo.json>`.
+impl VerifyReport {
+    /// Constrói um relatório de erro de entrada malformada (exit code `1`).
+    #[must_use]
+    pub fn malformed_input(
+        artifact: impl Into<String>,
+        code: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        let code = code.into();
+        let message = message.into();
+        Self {
+            status: "FAILED".to_string(),
+            artifact: artifact.into(),
+            record_hash: String::new(),
+            exit_code: VerifyExitCode::MalformedInput.as_u8(),
+            gates: vec![
+                GateReport {
+                    gate_id: 0,
+                    name: "Sanitização".to_string(),
+                    status: "FAILED".to_string(),
+                    code,
+                    message,
+                },
+                skipped_gate(1, "Hash"),
+                skipped_gate(2, "Assinatura"),
+                skipped_gate(3, "Inclusão"),
+            ],
+        }
+    }
+
+    #[must_use]
+    pub fn exit_code_enum(&self) -> VerifyExitCode {
+        match self.exit_code {
+            0 => VerifyExitCode::Verified,
+            1 => VerifyExitCode::MalformedInput,
+            2 => VerifyExitCode::HashMismatch,
+            3 => VerifyExitCode::SignatureFailed,
+            _ => VerifyExitCode::InclusionFailed,
+        }
+    }
+}
+
+/// Representação JSON de evidência externa passada via `--evidence <arquivo>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvidenceFile {
     #[serde(alias = "hash")]
@@ -81,15 +128,60 @@ pub struct EvidenceFile {
     pub root: String,
 }
 
-#[derive(Clone, Copy)]
-pub struct VerificationEvidence<'a> {
-    pub artifact: &'a [u8],
-    pub expected_blake3: &'a [u8; 32],
-    pub verifying_key: &'a [u8; 32],
-    pub signature: &'a [u8; 64],
+/// Evidência decodificada em buffers próprios para alimentar `VerificationEvidence`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnedVerificationEvidence {
+    pub expected_blake3: [u8; 32],
+    pub verifying_key: [u8; 32],
+    pub signature: [u8; 64],
     pub leaf_index: u64,
-    pub siblings: &'a [[u8; 32]],
-    pub root: &'a [u8; 32],
+    pub siblings: Vec<[u8; 32]>,
+    pub root: [u8; 32],
+}
+
+impl EvidenceFile {
+    /// Faz o parsing de um JSON de evidência e decodifica todos os campos hexadecimais.
+    pub fn parse_json(bytes: &[u8]) -> Result<OwnedVerificationEvidence, String> {
+        let parsed: Self = serde_json::from_slice(bytes)
+            .map_err(|err| format!("evidência JSON malformada: {err}"))?;
+        let expected_blake3 = decode_hex_array::<32>(&parsed.expected_blake3)
+            .map_err(|err| format!("campo expected_blake3 inválido: {err}"))?;
+        let verifying_key = decode_hex_array::<32>(&parsed.verifying_key)
+            .map_err(|err| format!("campo verifying_key inválido: {err}"))?;
+        let signature = decode_hex_array::<64>(&parsed.signature)
+            .map_err(|err| format!("campo signature inválido: {err}"))?;
+        let root = decode_hex_array::<32>(&parsed.root)
+            .map_err(|err| format!("campo root inválido: {err}"))?;
+        let mut siblings = Vec::with_capacity(parsed.siblings.len());
+        for (idx, sibling) in parsed.siblings.iter().enumerate() {
+            let decoded = decode_hex_array::<32>(sibling)
+                .map_err(|err| format!("campo siblings[{idx}] inválido: {err}"))?;
+            siblings.push(decoded);
+        }
+        Ok(OwnedVerificationEvidence {
+            expected_blake3,
+            verifying_key,
+            signature,
+            leaf_index: parsed.leaf_index,
+            siblings,
+            root,
+        })
+    }
+}
+
+impl OwnedVerificationEvidence {
+    #[must_use]
+    pub fn as_evidence<'a>(&'a self, artifact: &'a [u8]) -> VerificationEvidence<'a> {
+        VerificationEvidence {
+            artifact,
+            expected_blake3: &self.expected_blake3,
+            verifying_key: &self.verifying_key,
+            signature: &self.signature,
+            leaf_index: self.leaf_index,
+            siblings: &self.siblings,
+            root: &self.root,
+        }
+    }
 }
 
 /// Artifact bytes alone are not a verification. Signature and inclusion stay closed.
@@ -122,207 +214,289 @@ pub fn verify_with_evidence(evidence: VerificationEvidence<'_>) -> GateResult {
     )
 }
 
-fn gate_entry(gate_id: u8, name: &str, result: &GateResult) -> GateReportEntry {
-    let status = match result {
-        GateResult::Pass => "VERIFIED",
-        GateResult::Fail(_) => "FAILED",
-    };
-    GateReportEntry {
-        gate_id,
-        name: name.to_string(),
-        code: result.code().to_string(),
-        status: status.to_string(),
-    }
-}
-
-fn skipped_gate(gate_id: u8, name: &str) -> GateReportEntry {
-    GateReportEntry {
-        gate_id,
-        name: name.to_string(),
-        code: "GATE_SKIPPED".to_string(),
-        status: "SKIPPED".to_string(),
-    }
-}
-
-/// Executa o pipeline completo de 4 gates via `verify_with_evidence` e retorna o relatório estruturado.
-pub fn verify_report(
-    artifact_label: &str,
-    evidence: VerificationEvidence<'_>,
-) -> VerificationReport {
-    let record_hash = encode_hex(blake3::hash(evidence.artifact).as_bytes());
-    let overall = verify_with_evidence(evidence);
-    let exit_code = VerifyExitCode::from_gate_result(&overall);
-
-    let g0 = gate_sanitization(evidence.artifact);
-    let gates = if matches!(g0, GateResult::Fail(_)) {
-        vec![
-            gate_entry(0, "Sanitização", &g0),
-            skipped_gate(1, "Hash"),
-            skipped_gate(2, "Assinatura"),
-            skipped_gate(3, "Inclusão"),
-        ]
-    } else {
-        let g1 = gate_hash(evidence.artifact, evidence.expected_blake3);
-        if matches!(g1, GateResult::Fail(_)) {
-            vec![
-                gate_entry(0, "Sanitização", &g0),
-                gate_entry(1, "Hash", &g1),
-                skipped_gate(2, "Assinatura"),
-                skipped_gate(3, "Inclusão"),
-            ]
-        } else {
-            let g2 = gate_signature(
-                evidence.artifact,
-                evidence.verifying_key,
-                evidence.signature,
-            );
-            if matches!(g2, GateResult::Fail(_)) {
-                vec![
-                    gate_entry(0, "Sanitização", &g0),
-                    gate_entry(1, "Hash", &g1),
-                    gate_entry(2, "Assinatura", &g2),
-                    skipped_gate(3, "Inclusão"),
-                ]
-            } else {
-                let g3 = gate_inclusion(
-                    evidence.artifact,
-                    evidence.leaf_index,
-                    evidence.siblings,
-                    evidence.root,
-                );
-                vec![
-                    gate_entry(0, "Sanitização", &g0),
-                    gate_entry(1, "Hash", &g1),
-                    gate_entry(2, "Assinatura", &g2),
-                    gate_entry(3, "Inclusão", &g3),
-                ]
-            }
-        }
-    };
-
-    VerificationReport {
-        status: if overall == GateResult::Pass {
-            "VERIFIED".to_string()
-        } else {
-            "FAILED".to_string()
-        },
-        artifact: artifact_label.to_string(),
-        record_hash,
-        exit_code: exit_code.as_u8(),
-        gates,
-    }
-}
-
-/// Relatório fail-closed quando um artefato é verificado sem evidência criptográfica.
-pub fn verify_report_without_evidence(artifact_label: &str, artifact: &[u8]) -> VerificationReport {
-    let record_hash = encode_hex(blake3::hash(artifact).as_bytes());
-    let overall = verify_4_gates(artifact);
-    let exit_code = VerifyExitCode::from_gate_result(&overall);
+/// Executa o pipeline completo de 4 gates sobre um artefato e produz um [`VerifyReport`]
+/// estruturado com códigos estáveis e exit code semântico (`0` a `4`).
+///
+/// Sem evidência (`evidence: None`), falha em modo fail-closed com `GATE_EVIDENCE_REQUIRED`
+/// e código de saída `3` (após validar sanitização no Gate 0).
+#[must_use]
+pub fn verify_artifact_report(
+    artifact_label: impl Into<String>,
+    artifact: &[u8],
+    evidence: Option<&VerificationEvidence<'_>>,
+) -> VerifyReport {
+    let locale = Locale::active();
+    let artifact_label = artifact_label.into();
+    let record_hash = blake3::hash(artifact).to_hex().to_string();
 
     let g0 = gate_sanitization(artifact);
-    let gates = if matches!(g0, GateResult::Fail(_)) {
-        vec![
-            gate_entry(0, "Sanitização", &g0),
-            skipped_gate(1, "Hash"),
-            skipped_gate(2, "Assinatura"),
-            skipped_gate(3, "Inclusão"),
-        ]
-    } else {
-        vec![
-            gate_entry(0, "Sanitização", &GateResult::Pass),
-            skipped_gate(1, "Hash"),
-            gate_entry(2, "Assinatura", &overall),
-            skipped_gate(3, "Inclusão"),
-        ]
+    if !matches!(g0, GateResult::Pass) {
+        return VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: artifact_label,
+            record_hash,
+            exit_code: VerifyExitCode::MalformedInput.as_u8(),
+            gates: vec![
+                gate_report_from_result(0, "Sanitização", &g0, locale),
+                skipped_gate(1, "Hash"),
+                skipped_gate(2, "Assinatura"),
+                skipped_gate(3, "Inclusão"),
+            ],
+        };
+    }
+    let g0_report = gate_report_from_result(0, "Sanitização", &g0, locale);
+
+    let Some(ev) = evidence else {
+        let missing = GateResult::fail_coded_for("GATE_EVIDENCE_REQUIRED", locale);
+        return VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: artifact_label,
+            record_hash,
+            exit_code: VerifyExitCode::SignatureFailed.as_u8(),
+            gates: vec![
+                g0_report,
+                skipped_gate(1, "Hash"),
+                gate_report_from_result(2, "Assinatura", &missing, locale),
+                skipped_gate(3, "Inclusão"),
+            ],
+        };
     };
 
-    VerificationReport {
-        status: "FAILED".to_string(),
-        artifact: artifact_label.to_string(),
+    let g1 = gate_hash(artifact, ev.expected_blake3);
+    let g1_report = gate_report_from_result(1, "Hash", &g1, locale);
+    if !matches!(g1, GateResult::Pass) {
+        return VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: artifact_label,
+            record_hash,
+            exit_code: VerifyExitCode::HashMismatch.as_u8(),
+            gates: vec![
+                g0_report,
+                g1_report,
+                skipped_gate(2, "Assinatura"),
+                skipped_gate(3, "Inclusão"),
+            ],
+        };
+    }
+
+    let g2 = gate_signature(artifact, ev.verifying_key, ev.signature);
+    let g2_report = gate_report_from_result(2, "Assinatura", &g2, locale);
+    if !matches!(g2, GateResult::Pass) {
+        return VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: artifact_label,
+            record_hash,
+            exit_code: VerifyExitCode::SignatureFailed.as_u8(),
+            gates: vec![g0_report, g1_report, g2_report, skipped_gate(3, "Inclusão")],
+        };
+    }
+
+    let g3 = gate_inclusion(artifact, ev.leaf_index, ev.siblings, ev.root);
+    let g3_report = gate_report_from_result(3, "Inclusão", &g3, locale);
+    if !matches!(g3, GateResult::Pass) {
+        return VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: artifact_label,
+            record_hash,
+            exit_code: VerifyExitCode::InclusionFailed.as_u8(),
+            gates: vec![g0_report, g1_report, g2_report, g3_report],
+        };
+    }
+
+    VerifyReport {
+        status: "VERIFIED".to_string(),
+        artifact: artifact_label,
         record_hash,
-        exit_code: exit_code.as_u8(),
-        gates,
+        exit_code: VerifyExitCode::Verified.as_u8(),
+        gates: vec![g0_report, g1_report, g2_report, g3_report],
     }
 }
 
-/// Decodifica e verifica um `ReceiptEnvelope` CBOR sob `SuitePolicy::mldsa65_only()`,
-/// falhando fechado em chave ausente, CBOR malformado ou suítes não permitidas.
+/// Decodifica e verifica um envelope `AKG-CBOR-v1` sob `SuitePolicy::mldsa65_only()`,
+/// validando opcionalmente o artefato associado contra `payload_digest`.
+#[must_use]
 pub fn verify_envelope_report(
-    envelope_label: &str,
-    envelope_cbor: &[u8],
-    public_key: Option<&[u8]>,
-) -> VerificationReport {
-    let fallback_hash = encode_hex(blake3::hash(envelope_cbor).as_bytes());
+    artifact_label: impl Into<String>,
+    envelope_bytes: &[u8],
+    raw_key_bytes: &[u8],
+    artifact: Option<&[u8]>,
+) -> VerifyReport {
+    let locale = Locale::active();
+    let artifact_label = artifact_label.into();
 
-    let Some(pk) = public_key else {
-        let missing_key = GateResult::fail_coded("GATE_EVIDENCE_REQUIRED");
-        return VerificationReport {
+    if envelope_bytes.is_empty() {
+        let empty = GateResult::fail_coded_for("GATE_EMPTY_INPUT", locale);
+        return VerifyReport {
             status: "FAILED".to_string(),
-            artifact: envelope_label.to_string(),
-            record_hash: fallback_hash,
-            exit_code: VerifyExitCode::SignatureOrPolicyFailure.as_u8(),
+            artifact: artifact_label,
+            record_hash: String::new(),
+            exit_code: VerifyExitCode::MalformedInput.as_u8(),
             gates: vec![
-                gate_entry(0, "Sanitização", &GateResult::Pass),
+                gate_report_from_result(0, "Sanitização", &empty, locale),
                 skipped_gate(1, "Hash"),
-                gate_entry(2, "Assinatura", &missing_key),
-                skipped_gate(3, "Inclusão"),
-            ],
-        };
-    };
-
-    if pk.is_empty() {
-        let invalid_key = GateResult::fail_coded("GATE_INVALID_VERIFYING_KEY");
-        return VerificationReport {
-            status: "FAILED".to_string(),
-            artifact: envelope_label.to_string(),
-            record_hash: fallback_hash,
-            exit_code: VerifyExitCode::SignatureOrPolicyFailure.as_u8(),
-            gates: vec![
-                gate_entry(0, "Sanitização", &GateResult::Pass),
-                skipped_gate(1, "Hash"),
-                gate_entry(2, "Assinatura", &invalid_key),
+                skipped_gate(2, "Assinatura"),
                 skipped_gate(3, "Inclusão"),
             ],
         };
     }
 
-    match crate::envelope::decode_and_verify_receipt_envelope(
-        envelope_cbor,
-        pk,
-        &crate::envelope::SuitePolicy::mldsa65_only(),
-    ) {
-        Ok((env, _)) => VerificationReport {
-            status: "VERIFIED".to_string(),
-            artifact: envelope_label.to_string(),
-            record_hash: encode_hex(&env.canonical_digest()),
-            exit_code: VerifyExitCode::Verified.as_u8(),
-            gates: vec![
-                gate_entry(0, "Sanitização", &GateResult::Pass),
-                gate_entry(1, "Hash", &GateResult::Pass),
-                gate_entry(2, "Assinatura", &GateResult::Pass),
-                gate_entry(3, "Inclusão", &GateResult::Pass),
-            ],
-        },
-        Err(_) => {
-            let rejected = GateResult::fail_coded("GATE_SIGNATURE_REJECTED");
-            VerificationReport {
+    if let Some(bytes) = artifact {
+        let g0 = gate_sanitization(bytes);
+        if !matches!(g0, GateResult::Pass) {
+            return VerifyReport {
                 status: "FAILED".to_string(),
-                artifact: envelope_label.to_string(),
-                record_hash: fallback_hash,
-                exit_code: VerifyExitCode::SignatureOrPolicyFailure.as_u8(),
+                artifact: artifact_label,
+                record_hash: blake3::hash(bytes).to_hex().to_string(),
+                exit_code: VerifyExitCode::MalformedInput.as_u8(),
                 gates: vec![
-                    gate_entry(0, "Sanitização", &GateResult::Pass),
-                    gate_entry(1, "Hash", &GateResult::Pass),
-                    gate_entry(2, "Assinatura", &rejected),
+                    gate_report_from_result(0, "Sanitização", &g0, locale),
+                    skipped_gate(1, "Hash"),
+                    skipped_gate(2, "Assinatura"),
                     skipped_gate(3, "Inclusão"),
                 ],
+            };
+        }
+    }
+
+    let key_bytes = normalize_public_key_bytes(raw_key_bytes);
+    let fallback_hash = blake3::hash(envelope_bytes).to_hex().to_string();
+
+    match decode_and_verify_receipt_envelope(
+        envelope_bytes,
+        &key_bytes,
+        &SuitePolicy::mldsa65_only(),
+    ) {
+        Ok((envelope, canonical_digest)) => {
+            let record_hash = blake3::Hash::from_bytes(canonical_digest)
+                .to_hex()
+                .to_string();
+            let g0_report = GateReport {
+                gate_id: 0,
+                name: "Sanitização".to_string(),
+                status: "VERIFIED".to_string(),
+                code: "GATE_PASS".to_string(),
+                message: GateResult::Pass.localized_message(locale),
+            };
+
+            if let Some(bytes) = artifact {
+                let g1 = gate_hash(bytes, &envelope.payload_digest);
+                if !matches!(g1, GateResult::Pass) {
+                    return VerifyReport {
+                        status: "FAILED".to_string(),
+                        artifact: artifact_label,
+                        record_hash,
+                        exit_code: VerifyExitCode::HashMismatch.as_u8(),
+                        gates: vec![
+                            g0_report,
+                            gate_report_from_result(1, "Hash", &g1, locale),
+                            skipped_gate(2, "Assinatura"),
+                            skipped_gate(3, "Inclusão"),
+                        ],
+                    };
+                }
+            }
+
+            let g1_report = GateReport {
+                gate_id: 1,
+                name: "Hash".to_string(),
+                status: "VERIFIED".to_string(),
+                code: "GATE_PASS".to_string(),
+                message: GateResult::Pass.localized_message(locale),
+            };
+            let g2_report = GateReport {
+                gate_id: 2,
+                name: "Assinatura".to_string(),
+                status: "VERIFIED".to_string(),
+                code: "GATE_PASS".to_string(),
+                message: format!(
+                    "Assinatura {} verificada sob SuitePolicy::mldsa65_only().",
+                    envelope.suite
+                ),
+            };
+            let g3_message = match envelope.mmr_proof {
+                Some(proof) => format!(
+                    "Referência MMR vinculada ao envelope (folha {}/{}).",
+                    proof.leaf_index, proof.total_leaves
+                ),
+                None => GateResult::Pass.localized_message(locale),
+            };
+            let g3_report = GateReport {
+                gate_id: 3,
+                name: "Inclusão".to_string(),
+                status: "VERIFIED".to_string(),
+                code: "GATE_PASS".to_string(),
+                message: g3_message,
+            };
+
+            VerifyReport {
+                status: "VERIFIED".to_string(),
+                artifact: artifact_label,
+                record_hash,
+                exit_code: VerifyExitCode::Verified.as_u8(),
+                gates: vec![g0_report, g1_report, g2_report, g3_report],
             }
         }
+        Err(err) => match err {
+            EnvelopeError::MalformedEncoding
+            | EnvelopeError::UnsupportedVersion(_)
+            | EnvelopeError::UnknownSuite(_)
+            | EnvelopeError::UnregisteredContext => VerifyReport {
+                status: "FAILED".to_string(),
+                artifact: artifact_label,
+                record_hash: fallback_hash,
+                exit_code: VerifyExitCode::MalformedInput.as_u8(),
+                gates: vec![
+                    GateReport {
+                        gate_id: 0,
+                        name: "Sanitização".to_string(),
+                        status: "FAILED".to_string(),
+                        code: "GATE_FAILED".to_string(),
+                        message: format!("Envelope AKG-CBOR-v1 inválido: {err}"),
+                    },
+                    skipped_gate(1, "Hash"),
+                    skipped_gate(2, "Assinatura"),
+                    skipped_gate(3, "Inclusão"),
+                ],
+            },
+            EnvelopeError::DisallowedSuite { .. }
+            | EnvelopeError::SuiteNotCompiled(_)
+            | EnvelopeError::Signature(_) => VerifyReport {
+                status: "FAILED".to_string(),
+                artifact: artifact_label,
+                record_hash: fallback_hash,
+                exit_code: VerifyExitCode::SignatureFailed.as_u8(),
+                gates: vec![
+                    GateReport {
+                        gate_id: 0,
+                        name: "Sanitização".to_string(),
+                        status: "VERIFIED".to_string(),
+                        code: "GATE_PASS".to_string(),
+                        message: GateResult::Pass.localized_message(locale),
+                    },
+                    GateReport {
+                        gate_id: 1,
+                        name: "Hash".to_string(),
+                        status: "VERIFIED".to_string(),
+                        code: "GATE_PASS".to_string(),
+                        message: GateResult::Pass.localized_message(locale),
+                    },
+                    GateReport {
+                        gate_id: 2,
+                        name: "Assinatura".to_string(),
+                        status: "FAILED".to_string(),
+                        code: "GATE_SIGNATURE_REJECTED".to_string(),
+                        message: format!("Envelope ML-DSA-65 rejeitado: {err}"),
+                    },
+                    skipped_gate(3, "Inclusão"),
+                ],
+            },
+        },
     }
 }
 
-/// Formata o relatório para leitura humana localizada (`pt-BR` por padrão via `arkhe-l10n`).
-pub fn format_human_report(report: &VerificationReport, locale: arkhe_l10n::Locale) -> String {
+/// Formata o [`VerifyReport`] para leitura humana localizada (`pt-BR` por padrão via `arkhe-l10n`).
+#[must_use]
+pub fn format_human_report(report: &VerifyReport, locale: Locale) -> String {
     let mut out = String::new();
     for gate in &report.gates {
         let icon = match gate.status.as_str() {
@@ -330,88 +504,111 @@ pub fn format_human_report(report: &VerificationReport, locale: arkhe_l10n::Loca
             "FAILED" => "✗",
             _ => "○",
         };
-        let detail = if gate.code == "GATE_SKIPPED" {
-            match locale {
-                arkhe_l10n::Locale::PtBr => "Ignorado.".to_string(),
-                arkhe_l10n::Locale::EnUs => "Skipped.".to_string(),
-            }
+        if gate.status == "FAILED" {
+            out.push_str(&format!(
+                "{icon} Gate {} · {:<14} [{}] {}\n",
+                gate.gate_id, gate.name, gate.code, gate.message
+            ));
         } else {
-            let key = format!("gate.code.{}", gate.code);
-            let msg = arkhe_l10n::t_for(locale, &key);
-            if gate.status == "VERIFIED" {
-                msg.to_string()
-            } else {
-                format!("{}: {msg}", gate.code)
-            }
-        };
-        out.push_str(&format!(
-            "{icon} Gate {} · {:<14} {detail}\n",
-            gate.gate_id, gate.name
-        ));
+            out.push_str(&format!(
+                "{icon} Gate {} · {:<14} {}\n",
+                gate.gate_id, gate.name, gate.message
+            ));
+        }
     }
     out.push_str("─────────────────────────────────────────────────────────────\n");
     match locale {
-        arkhe_l10n::Locale::PtBr => {
+        Locale::PtBr => {
             out.push_str(&format!("Resultado: {}\n", report.status));
-            out.push_str(&format!("record_hash: {}\n", report.record_hash));
+            if !report.record_hash.is_empty() {
+                out.push_str(&format!("record_hash: {}\n", report.record_hash));
+            }
             out.push_str(&format!("Código de Saída: {}\n", report.exit_code));
         }
-        arkhe_l10n::Locale::EnUs => {
+        Locale::EnUs => {
             out.push_str(&format!("Result: {}\n", report.status));
-            out.push_str(&format!("record_hash: {}\n", report.record_hash));
+            if !report.record_hash.is_empty() {
+                out.push_str(&format!("record_hash: {}\n", report.record_hash));
+            }
             out.push_str(&format!("Exit Code: {}\n", report.exit_code));
         }
     }
     out
 }
 
-/// Codifica bytes em hexadecimal minúsculo.
-pub fn encode_hex(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut s = String::with_capacity(bytes.len() * 2);
-    for &b in bytes {
-        s.push(HEX[(b >> 4) as usize] as char);
-        s.push(HEX[(b & 0x0f) as usize] as char);
+fn gate_report_from_result(
+    gate_id: u8,
+    name: &str,
+    result: &GateResult,
+    locale: Locale,
+) -> GateReport {
+    let status = match result {
+        GateResult::Pass => "VERIFIED",
+        GateResult::Fail(_) => "FAILED",
+    };
+    GateReport {
+        gate_id,
+        name: name.to_string(),
+        status: status.to_string(),
+        code: result.code().to_string(),
+        message: result.localized_message(locale),
     }
-    s
 }
 
-/// Decodifica string hexadecimal (com ou sem prefixo `0x`).
-pub fn decode_hex(input: &str) -> Result<Vec<u8>, String> {
-    let trimmed = input.trim();
-    let hex_str = trimmed
-        .strip_prefix("0x")
-        .or_else(|| trimmed.strip_prefix("0X"))
-        .unwrap_or(trimmed);
-    if !hex_str.len().is_multiple_of(2) {
-        return Err("comprimento hexadecimal ímpar".to_string());
+fn skipped_gate(gate_id: u8, name: &str) -> GateReport {
+    GateReport {
+        gate_id,
+        name: name.to_string(),
+        status: "SKIPPED".to_string(),
+        code: "GATE_SKIPPED".to_string(),
+        message: "Gate ignorado devido a falha anterior no pipeline.".to_string(),
     }
-    let bytes = hex_str.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.chunks_exact(2) {
-        let hi = hex_nibble(pair[0])
-            .ok_or_else(|| format!("caractere hexadecimal inválido: '{}'", pair[0] as char))?;
-        let lo = hex_nibble(pair[1])
-            .ok_or_else(|| format!("caractere hexadecimal inválido: '{}'", pair[1] as char))?;
+}
+
+fn normalize_public_key_bytes(raw: &[u8]) -> Vec<u8> {
+    if raw.len() == ML_DSA_65_PUBLIC_KEY_LEN {
+        return raw.to_vec();
+    }
+    if let Ok(text) = std::str::from_utf8(raw) {
+        let trimmed = text.trim();
+        if let Ok(decoded) = decode_hex_vec(trimmed) {
+            return decoded;
+        }
+    }
+    raw.to_vec()
+}
+
+/// Decodifica string hexadecimal (com ou sem prefixo `0x`) em um array fixo de `N` bytes.
+pub fn decode_hex_array<const N: usize>(input: &str) -> Result<[u8; N], String> {
+    let decoded = decode_hex_vec(input.trim())?;
+    decoded
+        .try_into()
+        .map_err(|v: Vec<u8>| format!("esperados {N} bytes, recebidos {}", v.len()))
+}
+
+fn decode_hex_vec(input: &str) -> Result<Vec<u8>, String> {
+    let hex_str = input
+        .strip_prefix("0x")
+        .or_else(|| input.strip_prefix("0X"))
+        .unwrap_or(input);
+    let (pairs, remainder) = hex_str.as_bytes().as_chunks::<2>();
+    if pairs.is_empty() || !remainder.is_empty() {
+        return Err("comprimento hexadecimal inválido".to_string());
+    }
+    let mut out = Vec::with_capacity(pairs.len());
+    for &[hi_byte, lo_byte] in pairs {
+        let hi = hex_nibble(hi_byte)?;
+        let lo = hex_nibble(lo_byte)?;
         out.push((hi << 4) | lo);
     }
     Ok(out)
 }
 
-/// Decodifica string hexadecimal em um array fixo de `N` bytes.
-pub fn decode_hex_array<const N: usize>(input: &str, field: &str) -> Result<[u8; N], String> {
-    let bytes = decode_hex(input).map_err(|err| format!("{field}: {err}"))?;
-    let len = bytes.len();
-    bytes
-        .try_into()
-        .map_err(|_| format!("{field}: esperado {N} bytes em hexadecimal, obtido {len}"))
-}
-
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
+fn hex_nibble(b: u8) -> Result<u8, String> {
+    match b {
+        b'0'..=b'9' => Ok(b - b'0'),
+        b'a'..=b'f' => Ok(b - b'a' + 10),
+        b'A'..=b'F' => Ok(b - b'A' + 10),
+        _ => Err("caractere hexadecimal inválido".to_string()),
     }
 }

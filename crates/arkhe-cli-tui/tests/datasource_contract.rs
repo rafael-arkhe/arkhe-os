@@ -428,6 +428,7 @@ fn contract_runtime_datasource_disconnected_fails_closed() {
         runtime_url: None,
         trust_anchor: Some("should-not-leak".into()),
         runtime_token: None,
+        telemetry_token: None,
         poll_timeout: Duration::from_millis(200),
         poll_interval: Duration::from_secs(60),
         execute_timeout: Duration::from_millis(200),

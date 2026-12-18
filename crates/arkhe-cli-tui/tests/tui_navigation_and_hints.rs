@@ -427,7 +427,11 @@ fn pt_br_startup_and_screens_have_no_obsolete_or_english_copy() {
     };
     let bin = env!("CARGO_BIN_EXE_arkhe-tui");
     let out = Command::new(bin)
-        .args(["--endpoint", &format!("http://{unused_addr}")])
+        .args([
+            "--endpoint",
+            &format!("http://{unused_addr}"),
+            "--fail-fast",
+        ])
         .env("ARKHE_LANG", "pt-BR")
         .env_remove("ARKHE_OS_URL")
         .output()

@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, IsTerminal, Write};
 use std::sync::mpsc::{self, TryRecvError};
 use std::sync::Arc;
 use std::thread;
@@ -13,7 +13,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Tabs};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph, Tabs};
 use ratatui::{Frame, Terminal};
 
 use crate::app::{App, Screen};
@@ -143,18 +143,146 @@ where
     }
 }
 
+pub fn osc52_sequence(text: &str) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let bytes = text.as_bytes();
+    let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        encoded.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        encoded.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            encoded.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            encoded.push('=');
+        }
+        if chunk.len() > 2 {
+            encoded.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            encoded.push('=');
+        }
+    }
+    format!("\x1b]52;c;{encoded}\x07")
+}
+
+fn emit_osc52(text: &str) {
+    let mut stdout = io::stdout();
+    if stdout.is_terminal() {
+        let seq = osc52_sequence(text);
+        let _ = write!(stdout, "{seq}");
+        let _ = stdout.flush();
+    }
+}
+
 pub fn handle_key(
     app: &mut App,
     infer_state: &mut screens::InferState,
     data: &dyn DataSource,
     key: KeyEvent,
 ) -> Option<InferCommand> {
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C'))
+    {
+        app.quit();
+        return Some(InferCommand::Cancel);
+    }
+
+    if key.modifiers.contains(KeyModifiers::CONTROL)
+        && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R'))
+    {
+        data.refresh();
+        app.set_notice(arkhe_l10n::t("tui.notice.refreshing"));
+        return None;
+    }
+
     let ctx = UiKeyContext::from_app(
         app,
         data.capabilities(),
         infer_state.phase,
         infer_state.can_confirm(),
     );
+
+    if app.screen != Screen::Infer {
+        match key.code {
+            KeyCode::Tab => {
+                app.next_screen();
+                return None;
+            }
+            KeyCode::BackTab => {
+                app.prev_screen();
+                return None;
+            }
+            _ => {}
+        }
+
+        if app.show_help {
+            if !key.modifiers.contains(KeyModifiers::CONTROL)
+                && matches!(
+                    key.code,
+                    KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q')
+                )
+            {
+                app.show_help = false;
+            }
+            return None;
+        }
+
+        if app.filter_active {
+            match key.code {
+                KeyCode::Esc => app.clear_filter(),
+                KeyCode::Enter => app.filter_active = false,
+                KeyCode::Backspace => {
+                    app.filter_query.pop();
+                    app.clamp_selection(data);
+                }
+                KeyCode::Down => app.scroll_down(data),
+                KeyCode::Up => app.scroll_up(),
+                KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    app.filter_query.push(c);
+                    app.clamp_selection(data);
+                }
+                _ => {}
+            }
+            return None;
+        }
+
+        if !key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Char('?') => {
+                    app.toggle_help();
+                    return None;
+                }
+                KeyCode::Char('/') if ctx.list_supported() => {
+                    app.filter_active = true;
+                    app.close_detail();
+                    app.clear_notice();
+                    return None;
+                }
+                KeyCode::Char('y') if app.screen == Screen::WormGraph && ctx.list_supported() => {
+                    let events = data.worm_events(app.wormgraph_limit);
+                    let filtered = screens::wormgraph::filter_events(&events, &app.filter_query);
+                    if !filtered.is_empty() {
+                        let idx = app.wormgraph_selected.min(filtered.len() - 1);
+                        let cid = filtered[idx].cid.clone();
+                        emit_osc52(&cid);
+                        app.set_notice(arkhe_l10n::t_fmt(
+                            "tui.notice.copied_hash",
+                            &[("hash", &cid)],
+                        ));
+                    }
+                    return None;
+                }
+                KeyCode::Esc if !app.show_detail && !app.filter_query.is_empty() => {
+                    app.clear_filter();
+                    return None;
+                }
+                _ => {}
+            }
+        }
+    }
 
     if let Some(action) = resolve_key(ctx, key) {
         return dispatch_action(app, infer_state, data, action);
@@ -197,7 +325,7 @@ fn dispatch_action(
             infer_state.reset();
             return Some(InferCommand::Cancel);
         }
-        KeyAction::InferPreviewCost => {
+        KeyAction::InferPreviewCost | KeyAction::InferRetry => {
             if !infer_state.prompt.trim().is_empty() {
                 let est = data.estimate_cost(&infer_state.prompt, &infer_state.capability);
                 infer_state.request_preview(est);
@@ -217,10 +345,11 @@ fn dispatch_action(
                 });
             }
         }
-        KeyAction::InferEditPrompt => {
-            infer_state.phase = screens::InferPhase::Editing;
-            infer_state.estimate = None;
-        }
+        KeyAction::InferEditPrompt => infer_state.edit(),
+        KeyAction::InferOutputScrollUp => infer_state.scroll_output_up(),
+        KeyAction::InferOutputScrollDown => infer_state.scroll_output_down(),
+        KeyAction::InferOutputPageUp => infer_state.scroll_output_page_up(),
+        KeyAction::InferOutputPageDown => infer_state.scroll_output_page_down(),
         KeyAction::InferCycleCapability => infer_state.cycle_capability(),
         KeyAction::InferCursorLeft => infer_state.move_cursor_left(),
         KeyAction::InferCursorRight => infer_state.move_cursor_right(),
@@ -321,6 +450,10 @@ pub fn draw_with_locale(
             locale,
         );
     }
+
+    if app.show_help {
+        render_help_modal(frame, size, locale);
+    }
 }
 
 fn render_mode_banner(
@@ -419,59 +552,66 @@ fn render_screen(
         }
         Screen::WormGraph => {
             let events = data.worm_events(app.wormgraph_limit);
+            let filtered = screens::wormgraph::filter_events(&events, &app.filter_query);
             if app.show_detail && caps.wormgraph {
                 let detail_area = centered_rect(70, 50, area);
                 let dim = Block::default().style(Style::default().bg(Palette::BG));
                 frame.render_widget(dim, area);
-                if let Some(ev) = events.get(app.wormgraph_selected) {
+                if !filtered.is_empty() {
+                    let idx = app.wormgraph_selected.min(filtered.len() - 1);
                     screens::wormgraph::render_detail_with_locale(
                         frame,
                         detail_area,
-                        ev,
+                        filtered[idx],
                         app.detail_scroll,
                         locale,
                     );
                 }
             } else {
                 app.wormgraph_table_state.select(
-                    (!events.is_empty()).then(|| app.wormgraph_selected.min(events.len() - 1)),
+                    (!filtered.is_empty()).then(|| app.wormgraph_selected.min(filtered.len() - 1)),
                 );
-                screens::wormgraph::render_with_capability(
+                screens::wormgraph::render_with_filter(
                     frame,
                     area,
                     &events,
                     &mut app.wormgraph_table_state,
                     caps.wormgraph,
+                    &app.filter_query,
+                    app.filter_active,
                     locale,
                 );
             }
         }
         Screen::Invariants => {
             let invariants = data.invariants();
+            let filtered = screens::invariants::filter_invariants(&invariants, &app.filter_query);
             if app.show_detail && caps.invariants {
                 let detail_area = centered_rect(70, 30, area);
                 let dim = Block::default().style(Style::default().bg(Palette::BG));
                 frame.render_widget(dim, area);
-                if let Some(inv) = invariants.get(app.invariants_selected) {
+                if !filtered.is_empty() {
+                    let idx = app.invariants_selected.min(filtered.len() - 1);
                     screens::invariants::render_detail_with_locale(
                         frame,
                         detail_area,
-                        inv,
+                        filtered[idx],
                         app.detail_scroll,
                         locale,
                     );
                 }
             } else {
                 app.invariants_table_state.select(
-                    (!invariants.is_empty())
-                        .then(|| app.invariants_selected.min(invariants.len() - 1)),
+                    (!filtered.is_empty()).then(|| app.invariants_selected.min(filtered.len() - 1)),
                 );
-                screens::invariants::render_with_capability(
+                screens::invariants::render_with_filter(
                     frame,
                     area,
                     &invariants,
                     &mut app.invariants_table_state,
                     caps.invariants,
+                    &app.filter_query,
+                    app.filter_active,
                     locale,
                 );
             }
@@ -556,20 +696,48 @@ fn render_status_bar(
             Style::default().fg(anchor_colour),
         ),
         Span::raw(arkhe_l10n::t_for(locale, "tui.status.anchor_label")),
-        Span::styled(hints, Palette::dim()),
     ];
 
-    if app.screen == Screen::Infer {
-        spans.push(Span::styled(
-            arkhe_l10n::t_for(locale, "tui.status.ctrl_c_quit"),
-            Palette::dim(),
-        ));
+    if let Some(notice) = app.status_notice.as_deref() {
+        spans.push(Span::styled(notice, Palette::accent()));
+    } else {
+        spans.push(Span::styled(hints, Palette::dim()));
+        if app.screen == Screen::Infer {
+            spans.push(Span::styled(
+                arkhe_l10n::t_for(locale, "tui.status.ctrl_c_quit"),
+                Palette::dim(),
+            ));
+        }
     }
 
     frame.render_widget(
         Paragraph::new(Line::from(spans)).style(Palette::base()),
         area,
     );
+}
+
+fn render_help_modal(frame: &mut Frame<'_>, area: Rect, locale: arkhe_l10n::Locale) {
+    let modal_area = centered_rect(74, 56, area);
+    frame.render_widget(Clear, modal_area);
+    let block = Block::default()
+        .title(arkhe_l10n::t_for(locale, "tui.help.title"))
+        .borders(Borders::ALL)
+        .border_style(Palette::border_hi())
+        .style(Palette::surface());
+    let inner = block.inner(modal_area);
+    frame.render_widget(block, modal_area);
+
+    let lines = vec![
+        Line::from(arkhe_l10n::t_for(locale, "tui.help.line.nav")),
+        Line::from(arkhe_l10n::t_for(locale, "tui.help.line.scroll")),
+        Line::from(arkhe_l10n::t_for(locale, "tui.help.line.detail")),
+        Line::from(arkhe_l10n::t_for(locale, "tui.help.line.filter")),
+        Line::from(arkhe_l10n::t_for(locale, "tui.help.line.copy")),
+        Line::from(arkhe_l10n::t_for(locale, "tui.help.line.refresh")),
+        Line::from(arkhe_l10n::t_for(locale, "tui.help.line.help")),
+        Line::from(arkhe_l10n::t_for(locale, "tui.help.line.close")),
+    ];
+    frame.render_widget(Paragraph::new(lines).style(Palette::surface()), inner);
 }
 
 fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {

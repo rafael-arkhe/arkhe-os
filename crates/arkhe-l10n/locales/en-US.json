@@ -141,5 +141,7 @@
   "tui.hint.execute": "execute",
   "tui.hint.edit_prompt": "edit prompt",
   "tui.hint.reset": "reset",
-  "tui.hint.cancel": "cancel"
+  "tui.hint.cancel": "cancel",
+  "tui.hint.inspect_output": "inspect output",
+  "tui.hint.retry": "retry"
 }

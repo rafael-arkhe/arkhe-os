@@ -342,6 +342,7 @@ dependencies = [
  "blake3",
  "hex",
  "http-body-util",
+ "metrics",
  "opentelemetry",
  "opentelemetry_sdk",
  "reqwest 0.12.28",

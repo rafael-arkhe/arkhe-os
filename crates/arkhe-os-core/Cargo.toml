@@ -18,6 +18,7 @@ serde_json = "1.0"
 thiserror = { workspace = true }
 blake3 = { workspace = true }
 hex = { workspace = true }
+metrics = "0.24"
 rusqlite = { version = "0.43", features = ["bundled"] }
 tokio = { workspace = true }
 tracing = { workspace = true }

@@ -119,6 +119,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             trust_anchor: None,
             runtime_token: None,
             telemetry_token: None,
+            fail_fast: false,
         }
     );
 
@@ -138,6 +139,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             trust_anchor: Some("arkhe:seam-anchor-2026".into()),
             runtime_token: Some("tok-seam".into()),
             telemetry_token: Some("seam-telemetry-bearer-token-32-bytes-minimum".into()),
+            fail_fast: false,
         }
     );
 
@@ -147,6 +149,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
         "http://127.0.0.1:9001",
         "--runtime-url",
         "http://127.0.0.1:9002",
+        "--fail-fast",
     ]);
     assert_eq!(
         resolve_launch_mode(&flag_cli, |k| match k {
@@ -160,6 +163,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             trust_anchor: None,
             runtime_token: None,
             telemetry_token: None,
+            fail_fast: true,
         }
     );
 
@@ -625,5 +629,121 @@ fn live_infer_blocks_exceeded_budget_and_allows_unavailable_budget() {
     assert_eq!(
         live_infer.result.as_ref().map(|r| r.output.as_str()),
         Some("seam-verified:run live")
+    );
+}
+
+#[test]
+fn seam_startup_keeps_disconnected_tui_open_unless_fail_fast() {
+    let unused_addr = {
+        let listener = StdTcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        listener.local_addr().expect("local addr")
+    };
+    let unreachable = format!("http://{unused_addr}");
+    let bin = env!("CARGO_BIN_EXE_arkhe-tui");
+
+    // 1. With --fail-fast, disconnected startup exits immediately with disconnected diagnostic
+    let fail_fast_out = std::process::Command::new(bin)
+        .args(["--endpoint", &unreachable, "--fail-fast"])
+        .env_remove("ARKHE_OS_URL")
+        .env("ARKHE_LANG", "pt-BR")
+        .output()
+        .expect("run arkhe-tui --fail-fast");
+    assert!(
+        !fail_fast_out.status.success(),
+        "expected --fail-fast to exit non-zero when endpoint is unreachable"
+    );
+    let fail_fast_stderr = String::from_utf8_lossy(&fail_fast_out.stderr);
+    assert!(
+        fail_fast_stderr.contains("[DESCONECTADO]") || fail_fast_stderr.contains("[DISCONNECTED]"),
+        "expected --fail-fast stderr to include disconnected banner, got: {fail_fast_stderr}"
+    );
+    assert!(
+        fail_fast_stderr.contains("--demo"),
+        "expected --fail-fast stderr to include demo hint, got: {fail_fast_stderr}"
+    );
+
+    // 2. Without --fail-fast, startup must NOT take the early disconnect exit path
+    let default_out = std::process::Command::new(bin)
+        .args(["--endpoint", &unreachable])
+        .env_remove("ARKHE_OS_URL")
+        .env("ARKHE_LANG", "pt-BR")
+        .output()
+        .expect("run arkhe-tui without --fail-fast");
+    let default_stderr = String::from_utf8_lossy(&default_out.stderr);
+    assert!(
+        !default_stderr.contains("[DESCONECTADO]") && !default_stderr.contains("[DISCONNECTED]"),
+        "default startup must enter runner::run instead of exiting on disconnect, got stderr: {default_stderr}"
+    );
+    assert!(
+        !default_stderr.contains("--demo"),
+        "default startup must not emit startup disconnect exit text, got stderr: {default_stderr}"
+    );
+}
+
+#[test]
+fn seam_ctrl_r_refreshes_disconnected_source_to_live() {
+    let addr = {
+        let listener = StdTcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        listener.local_addr().expect("local addr")
+    };
+    let base_url = format!("http://{addr}");
+
+    let mut config = arkhe_cli_tui::runtime::RuntimeConfig::new(base_url);
+    config.poll_timeout = Duration::from_millis(250);
+    // Long interval so only an immediate Ctrl+R wakeup can transition to Live before the 3s deadline
+    config.poll_interval = Duration::from_secs(60);
+
+    let source = RuntimeDataSource::connect(config);
+    assert_eq!(source.connection_info().mode, DataSourceMode::Disconnected);
+
+    // Boot the server on the previously unreachable address
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let _server = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build delayed server runtime");
+        rt.block_on(async move {
+            let router = Router::new()
+                .route("/health", get(|| async { "OK" }))
+                .route(
+                    "/status",
+                    get(|| async {
+                        Json(json!([
+                            { "name": "liveness", "state": "UP", "detail": "booted after tui start" }
+                        ]))
+                    }),
+                );
+            let listener = tokio::net::TcpListener::bind(addr)
+                .await
+                .expect("rebind ephemeral port");
+            ready_tx.send(()).expect("signal server ready");
+            let _ = axum::serve(listener, router).await;
+        });
+    });
+    ready_rx.recv().expect("wait for server bind");
+
+    let mut app = App::new();
+    let mut infer = InferState::default();
+    let ctrl_r = KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    let tick_start = Instant::now();
+    handle_key(&mut app, &mut infer, &source, ctrl_r);
+    assert!(
+        tick_start.elapsed() < Duration::from_millis(100),
+        "Ctrl+R must wake poller asynchronously without blocking UI tick"
+    );
+    assert!(
+        app.status_notice.is_some(),
+        "Ctrl+R must set a status notice"
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while source.connection_info().mode != DataSourceMode::Live && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        source.connection_info().mode,
+        DataSourceMode::Live,
+        "Ctrl+R must refresh disconnected RuntimeDataSource to Live before poll_interval"
     );
 }

@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -272,6 +272,7 @@ pub struct RuntimeDataSource {
     exec_client: reqwest::Client,
     runtime: Arc<tokio::runtime::Runtime>,
     stop_flag: Arc<AtomicBool>,
+    refresh_signal: Arc<(Mutex<u64>, Condvar)>,
     poller: Option<JoinHandle<()>>,
 }
 
@@ -313,6 +314,7 @@ impl RuntimeDataSource {
             exec_client,
             runtime,
             stop_flag: Arc::new(AtomicBool::new(false)),
+            refresh_signal: Arc::new((Mutex::new(0), Condvar::new())),
             poller: None,
         }
     }
@@ -339,6 +341,7 @@ impl RuntimeDataSource {
         let snapshot = Arc::clone(&self.snapshot);
         let client = self.client.clone();
         let stop_flag = Arc::clone(&self.stop_flag);
+        let refresh_signal = Arc::clone(&self.refresh_signal);
         let interval = config.poll_interval;
 
         let handle = thread::spawn(move || {
@@ -349,17 +352,23 @@ impl RuntimeDataSource {
                 return;
             };
 
-            let step = Duration::from_millis(100);
+            let (lock, cvar) = &*refresh_signal;
+            let mut last_seq = 0u64;
+
             while !stop_flag.load(Ordering::Relaxed) {
-                let mut waited = Duration::ZERO;
-                while waited < interval {
-                    if stop_flag.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let sleep_for = (interval - waited).min(step);
-                    thread::sleep(sleep_for);
-                    waited += sleep_for;
-                }
+                let guard = match lock.lock() {
+                    Ok(g) => g,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                let (guard, _) = match cvar.wait_timeout_while(guard, interval, |seq| {
+                    *seq == last_seq && !stop_flag.load(Ordering::Relaxed)
+                }) {
+                    Ok(res) => res,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                last_seq = *guard;
+                drop(guard);
+
                 if stop_flag.load(Ordering::Relaxed) {
                     return;
                 }
@@ -377,6 +386,10 @@ impl RuntimeDataSource {
 impl Drop for RuntimeDataSource {
     fn drop(&mut self) {
         self.stop_flag.store(true, Ordering::Relaxed);
+        let (lock, cvar) = &*self.refresh_signal;
+        if let Ok(_guard) = lock.lock() {
+            cvar.notify_all();
+        }
         if let Some(handle) = self.poller.take() {
             let _ = handle.join();
         }
@@ -586,6 +599,16 @@ impl DataSource for RuntimeDataSource {
             .read()
             .map(|s| s.capabilities)
             .unwrap_or_else(|_| TelemetryCapabilities::none())
+    }
+
+    fn refresh(&self) {
+        let (lock, cvar) = &*self.refresh_signal;
+        let mut seq = match lock.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *seq = seq.wrapping_add(1);
+        cvar.notify_all();
     }
 
     fn global_state(&self) -> GlobalState {

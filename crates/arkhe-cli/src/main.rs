@@ -269,6 +269,7 @@ fn handle_tui(args: TuiArgs) -> ExitCode {
         endpoint: args.endpoint,
         runtime_url: args.runtime_url,
         demo: args.demo,
+        fail_fast: false,
     };
     match resolve_launch_mode(&cli_args, |k| std::env::var(k).ok()) {
         LaunchMode::Demo => {
@@ -285,6 +286,7 @@ fn handle_tui(args: TuiArgs) -> ExitCode {
             trust_anchor,
             runtime_token,
             telemetry_token,
+            ..
         } => {
             let config = RuntimeConfig::new(endpoint)
                 .with_runtime_url(runtime_url)

@@ -6,6 +6,7 @@ pub use entry::WalEntry;
 pub use recovery::recover;
 pub use rotation::WalConfig;
 
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -17,6 +18,9 @@ use crate::index::sqlite::{SqliteIndex, INDEX_SCHEMA_SQL};
 
 /// Nome do banco SQLite embutido utilizado pelo `WriteAheadLog` e `SqliteIndex`.
 pub const DB_FILE_NAME: &str = "wormgraph.db";
+
+/// Nome do arquivo de bloqueio exclusivo do sistema operacional para exclusão de escritor único.
+pub const WRITER_LOCK_FILE_NAME: &str = "wormgraph.lock";
 
 /// Diretório de backup para segmentos legados `wal.<index>` após migração.
 pub const LEGACY_WAL_DIR_NAME: &str = "legacy_wal";
@@ -37,15 +41,39 @@ CREATE TABLE IF NOT EXISTS wal_legacy_migrations (
 );
 ";
 
+/// Timeout limitado para operações de escrita SQLite após aquisição do lockfile do SO.
+const WRITER_BUSY_TIMEOUT: Duration = Duration::from_millis(250);
+
 pub struct WriteAheadLog {
     config: WalConfig,
     db_path: PathBuf,
     conn: Arc<Mutex<Connection>>,
+    _writer_lock: File,
 }
 
 impl WriteAheadLog {
     pub fn open(config: WalConfig) -> io::Result<Self> {
         std::fs::create_dir_all(&config.dir)?;
+
+        // Exclusão imediata de escritor único via bloqueio consultivo exclusivo do SO,
+        // liberando o SQLite para operar em modo WAL com leitores concorrentes.
+        let lock_path = config.dir.join(WRITER_LOCK_FILE_NAME);
+        let writer_lock = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)?;
+        writer_lock.try_lock().map_err(|err| match err {
+            TryLockError::WouldBlock => io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!(
+                    "bloqueio exclusivo de escritor ativo em '{}'",
+                    lock_path.display()
+                ),
+            ),
+            TryLockError::Error(io_err) => io_err,
+        })?;
 
         let db_path = config.dir.join(DB_FILE_NAME);
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -53,20 +81,19 @@ impl WriteAheadLog {
             | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let mut conn = Connection::open_with_flags(&db_path, flags).map_err(sqlite_to_io_err)?;
 
-        // Falha imediata se outro processo/handle detiver o bloqueio exclusivo.
-        conn.busy_timeout(Duration::from_millis(0))
+        conn.busy_timeout(WRITER_BUSY_TIMEOUT)
             .map_err(sqlite_to_io_err)?;
 
         let autocheckpoint = config.wal_autocheckpoint_pages();
         let pragmas = format!(
-            "PRAGMA locking_mode = EXCLUSIVE;
+            "PRAGMA locking_mode = NORMAL;
              PRAGMA journal_mode = WAL;
              PRAGMA synchronous = FULL;
              PRAGMA wal_autocheckpoint = {autocheckpoint};"
         );
         conn.execute_batch(&pragmas).map_err(sqlite_to_io_err)?;
 
-        // Adquire e retém o bloqueio exclusivo imediatamente via transação de escrita.
+        // Inicializa o esquema e registra a época do escritor sob o lockfile já retido.
         {
             let tx = conn
                 .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -87,6 +114,7 @@ impl WriteAheadLog {
             config,
             db_path,
             conn: Arc::new(Mutex::new(conn)),
+            _writer_lock: writer_lock,
         };
 
         wal.migrate_legacy_segments()?;

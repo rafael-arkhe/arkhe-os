@@ -104,9 +104,13 @@ fn arkhe_os_exits_nonzero_without_panicking_on_bind_conflict() {
     );
 }
 
-fn http_get_raw(addr: &str, path: &str) -> String {
+fn http_get_raw(addr: &str, path: &str, bearer_token: Option<&str>) -> String {
     let mut stream = TcpStream::connect(addr).expect("falha ao conectar ao arkhe-os");
-    let req = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let auth_header = bearer_token
+        .map(|token| format!("Authorization: Bearer {token}\r\n"))
+        .unwrap_or_default();
+    let req =
+        format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n{auth_header}Connection: close\r\n\r\n");
     stream
         .write_all(req.as_bytes())
         .expect("falha ao enviar requisição HTTP");
@@ -120,6 +124,8 @@ fn http_get_raw(addr: &str, path: &str) -> String {
 #[cfg(unix)]
 #[test]
 fn arkhe_os_isolates_probes_from_loopback_telemetry_and_shuts_down_both_on_sigterm() {
+    const TELEMETRY_TOKEN: &str = "arkhe-os-lifecycle-split-bearer-token-32-bytes-min";
+
     let ledger_dir = std::env::temp_dir().join(format!(
         "arkhe-os-lifecycle-split-ledger-{}",
         std::process::id()
@@ -129,6 +135,7 @@ fn arkhe_os_isolates_probes_from_loopback_telemetry_and_shuts_down_both_on_sigte
     let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-os"))
         .env("ARKHE_OS_ADDR", "127.0.0.1:0")
         .env("ARKHE_OS_TELEMETRY_ADDR", "127.0.0.1:0")
+        .env("ARKHE_OS_TELEMETRY_TOKEN", TELEMETRY_TOKEN)
         .env("ARKHE_LEDGER_DIR", &ledger_dir)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -169,9 +176,9 @@ fn arkhe_os_isolates_probes_from_loopback_telemetry_and_shuts_down_both_on_sigte
     let telemetry_addr = &addrs[1];
     assert_ne!(probe_addr, telemetry_addr);
 
-    assert!(http_get_raw(probe_addr, "/health").starts_with("HTTP/1.1 200"));
-    assert!(http_get_raw(probe_addr, "/healthz").starts_with("HTTP/1.1 200"));
-    assert!(http_get_raw(probe_addr, "/readyz").starts_with("HTTP/1.1 200"));
+    assert!(http_get_raw(probe_addr, "/health", None).starts_with("HTTP/1.1 200"));
+    assert!(http_get_raw(probe_addr, "/healthz", None).starts_with("HTTP/1.1 200"));
+    assert!(http_get_raw(probe_addr, "/readyz", None).starts_with("HTTP/1.1 200"));
     for blocked in [
         "/status",
         "/v1/budget",
@@ -179,7 +186,7 @@ fn arkhe_os_isolates_probes_from_loopback_telemetry_and_shuts_down_both_on_sigte
         "/v1/invariants",
         "/metrics",
     ] {
-        let resp = http_get_raw(probe_addr, blocked);
+        let resp = http_get_raw(probe_addr, blocked, Some(TELEMETRY_TOKEN));
         assert!(
             resp.starts_with("HTTP/1.1 404"),
             "listener de sondas deve retornar 404 para {blocked}, recebido: {resp:?}"
@@ -193,10 +200,15 @@ fn arkhe_os_isolates_probes_from_loopback_telemetry_and_shuts_down_both_on_sigte
         "/v1/invariants",
         "/metrics",
     ] {
-        let resp = http_get_raw(telemetry_addr, allowed);
+        let unauth = http_get_raw(telemetry_addr, allowed, None);
+        assert!(
+            unauth.starts_with("HTTP/1.1 401"),
+            "listener de telemetria loopback deve retornar 401 sem Bearer para {allowed}, recebido: {unauth:?}"
+        );
+        let resp = http_get_raw(telemetry_addr, allowed, Some(TELEMETRY_TOKEN));
         assert!(
             resp.starts_with("HTTP/1.1 200"),
-            "listener de telemetria loopback deve retornar 200 para {allowed}, recebido: {resp:?}"
+            "listener de telemetria loopback deve retornar 200 com Bearer para {allowed}, recebido: {resp:?}"
         );
     }
 

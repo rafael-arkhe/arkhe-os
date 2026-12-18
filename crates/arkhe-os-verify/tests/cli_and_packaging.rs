@@ -207,8 +207,18 @@ fn systemd_units_reference_existing_workspace_binaries_and_valid_config() {
         "arkhe-mcp.socket não deve colidir com a porta 8080"
     );
 
+    assert!(
+        workspace_bins.contains("arkhe"),
+        "workspace deve expor o binário unificado 'arkhe'; disponíveis: {:?}",
+        workspace_bins
+    );
+
     let debian_rules =
         fs::read_to_string(workspace_root.join("packaging/debian/rules")).expect("debian/rules");
+    assert!(
+        debian_rules.contains("cp target/release/arkhe debian/arkhe-os/usr/bin/"),
+        "packaging/debian/rules deve copiar target/release/arkhe para debian/arkhe-os/usr/bin/"
+    );
     assert!(
         debian_rules.contains("cp target/release/arkhe-* debian/arkhe-os/usr/bin/"),
         "packaging/debian/rules deve copiar target/release/arkhe-* para debian/arkhe-os/usr/bin/"

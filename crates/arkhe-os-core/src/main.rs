@@ -6,10 +6,17 @@ use std::time::Duration;
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use arkhe_os_core::http::{telemetry_router, RuntimeProbeState};
 use arkhe_os_core::telemetry;
-use axum::{middleware, routing::get, Router};
+use axum::{
+    http::StatusCode,
+    middleware,
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8080";
+const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
 const DEFAULT_TELEMETRY_BIND_ADDR: &str = "127.0.0.1:8081";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -31,6 +38,17 @@ fn default_health_registry() -> Arc<HealthRegistry> {
     )
 }
 
+async fn metrics_auth_unconfigured() -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(json!({
+            "error": "TELEMETRY_AUTH_UNCONFIGURED",
+            "message": "ARKHE_OS_TELEMETRY_TOKEN não configurado; endpoint /metrics bloqueado em modo fail-closed"
+        })),
+    )
+        .into_response()
+}
+
 fn build_probe_app(registry: Arc<HealthRegistry>) -> Router {
     let router = Router::new()
         .route("/health", get(|| async { "OK" }))
@@ -40,9 +58,18 @@ fn build_probe_app(registry: Arc<HealthRegistry>) -> Router {
 }
 
 fn build_telemetry_app(probe_state: RuntimeProbeState) -> Router {
+    let bearer_token = probe_state.telemetry_token().map(str::to_owned);
     let router =
         telemetry_router(probe_state).layer(middleware::from_fn(telemetry::http_trace_middleware));
-    arkhe_observability::instrument_router(router, "arkhe-os-core")
+    match bearer_token {
+        Some(token) => {
+            arkhe_observability::instrument_router_with_bearer(router, "arkhe-os-core", Some(token))
+        }
+        None => {
+            let router = router.route("/metrics", get(metrics_auth_unconfigured));
+            arkhe_observability::apply_http_metrics_layer(router, "arkhe-os-core")
+        }
+    }
 }
 
 #[tokio::main]
@@ -256,9 +283,11 @@ mod tests {
         resp
     }
 
+    const TEST_TELEMETRY_TOKEN: &str = "arkhe-os-core-telemetry-bearer-token-32-bytes-min";
+
     #[test]
     fn default_bind_addr_is_port_8080() {
-        assert_eq!(DEFAULT_BIND_ADDR, "0.0.0.0:8080");
+        assert_eq!(DEFAULT_BIND_ADDR, "127.0.0.1:8080");
     }
 
     #[test]
@@ -347,7 +376,11 @@ mod tests {
     #[tokio::test]
     async fn metrics_endpoint_exposes_http_counters_and_histograms() {
         let probe_app = build_probe_app(default_health_registry());
-        let telemetry_app = build_telemetry_app(RuntimeProbeState::from_env(true));
+        let probe_state = RuntimeProbeState::new(true)
+            .with_telemetry_token(TEST_TELEMETRY_TOKEN)
+            .unwrap();
+        let telemetry_app = build_telemetry_app(probe_state);
+        let auth_header = format!("Bearer {TEST_TELEMETRY_TOKEN}");
 
         let health = probe_app
             .oneshot(Request::get("/health").body(Body::empty()).unwrap())
@@ -355,9 +388,28 @@ mod tests {
             .unwrap();
         assert_eq!(health.status(), StatusCode::OK);
 
-        let status = telemetry_app
+        let status_unauth = telemetry_app
             .clone()
             .oneshot(Request::get("/status").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(status_unauth.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            status_unauth
+                .headers()
+                .get(axum::http::header::WWW_AUTHENTICATE)
+                .and_then(|v| v.to_str().ok()),
+            Some("Bearer")
+        );
+
+        let status = telemetry_app
+            .clone()
+            .oneshot(
+                Request::get("/status")
+                    .header(axum::http::header::AUTHORIZATION, &auth_header)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(status.status(), StatusCode::OK);
@@ -373,8 +425,27 @@ mod tests {
         .unwrap();
         assert!(status_body.contains("liveness"));
 
-        let metrics_resp = telemetry_app
+        let metrics_unauth = telemetry_app
+            .clone()
             .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(metrics_unauth.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            metrics_unauth
+                .headers()
+                .get(axum::http::header::WWW_AUTHENTICATE)
+                .and_then(|v| v.to_str().ok()),
+            Some("Bearer")
+        );
+
+        let metrics_resp = telemetry_app
+            .oneshot(
+                Request::get("/metrics")
+                    .header(axum::http::header::AUTHORIZATION, &auth_header)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(metrics_resp.status(), StatusCode::OK);
@@ -434,22 +505,81 @@ mod tests {
 
     #[tokio::test]
     async fn main_app_exposes_v1_telemetry_endpoints() {
-        let app = build_telemetry_app(RuntimeProbeState::from_env(true));
-
+        // 1. Sem token configurado -> sondas continuam 200 e todos os endpoints de telemetria e /metrics falham fechados (503).
+        let probe_app = build_probe_app(default_health_registry());
+        let unconfigured_app = build_telemetry_app(RuntimeProbeState::new(true));
+        for probe in ["/health", "/healthz"] {
+            let resp = probe_app
+                .clone()
+                .oneshot(Request::get(probe).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+        }
         for path in [
+            "/status",
             "/v1/budget",
             "/v1/wormgraph/events?limit=50",
             "/v1/invariants",
+            "/metrics",
         ] {
-            let resp = app
+            let resp = unconfigured_app
                 .clone()
                 .oneshot(Request::get(path).body(Body::empty()).unwrap())
                 .await
                 .unwrap();
             assert_eq!(
                 resp.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "endpoint {path} deve retornar HTTP 503 sem ARKHE_OS_TELEMETRY_TOKEN"
+            );
+        }
+
+        // 2. Com token válido configurado -> 401 + WWW-Authenticate: Bearer sem token; 200 com Bearer válido.
+        let probe_state = RuntimeProbeState::new(true)
+            .with_telemetry_token(TEST_TELEMETRY_TOKEN)
+            .unwrap();
+        let app = build_telemetry_app(probe_state);
+        let auth_header = format!("Bearer {TEST_TELEMETRY_TOKEN}");
+
+        for path in [
+            "/status",
+            "/v1/budget",
+            "/v1/wormgraph/events?limit=50",
+            "/v1/invariants",
+        ] {
+            let unauth = app
+                .clone()
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                unauth.status(),
+                StatusCode::UNAUTHORIZED,
+                "endpoint {path} deve retornar HTTP 401 sem cabeçalho Bearer"
+            );
+            assert_eq!(
+                unauth
+                    .headers()
+                    .get(axum::http::header::WWW_AUTHENTICATE)
+                    .and_then(|v| v.to_str().ok()),
+                Some("Bearer")
+            );
+
+            let resp = app
+                .clone()
+                .oneshot(
+                    Request::get(path)
+                        .header(axum::http::header::AUTHORIZATION, &auth_header)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
                 StatusCode::OK,
-                "endpoint {path} deve retornar HTTP 200"
+                "endpoint {path} deve retornar HTTP 200 com Bearer válido"
             );
             let bytes = resp.into_body().collect().await.unwrap().to_bytes();
             let _: serde_json::Value =

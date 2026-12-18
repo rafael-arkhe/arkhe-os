@@ -575,4 +575,14 @@ mod tests {
         assert!(resp.contains("http_request_duration_seconds_bucket"));
         handle.shutdown();
     }
+
+    #[test]
+    fn wormgraph_read_error_counter_records_low_cardinality_labels() {
+        record_wormgraph_read_error("test-wg-svc", "head", "busy");
+        let rendered = render_metrics();
+        assert!(rendered.contains("arkhe_wormgraph_telemetry_read_errors_total"));
+        assert!(rendered.contains("service=\"test-wg-svc\""));
+        assert!(rendered.contains("op=\"head\""));
+        assert!(rendered.contains("reason=\"busy\""));
+    }
 }

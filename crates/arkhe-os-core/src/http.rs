@@ -188,6 +188,11 @@ pub fn build_router(state: RuntimeProbeState) -> Router {
         .with_state(state)
 }
 
+/// Serve um roteador do `arkhe-os-core` sobre um `TcpListener` já vinculado.
+pub async fn serve(listener: tokio::net::TcpListener, router: Router) -> std::io::Result<()> {
+    axum::serve(listener, router).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 pub const INDEX_SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -126,6 +126,60 @@ impl SqliteIndex {
         Ok(())
     }
 
+    /// Reproduz registros em lotes transacionais de até `chunk_size` entradas usando
+    /// `INSERT OR IGNORE`, mantendo uso constante de memória e retornando o total processado.
+    pub fn replay_chunked(
+        &mut self,
+        iter: impl Iterator<Item = EventIndexRecord>,
+        chunk_size: usize,
+    ) -> Result<usize, String> {
+        if chunk_size == 0 {
+            return Err("chunk_size deve ser maior que zero".to_string());
+        }
+
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| "mutex da conexão SQLite envenenado".to_string())?;
+        let mut iter = iter.peekable();
+        let mut total_replayed = 0usize;
+
+        while iter.peek().is_some() {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|e| {
+                    format!("falha ao iniciar transação de replay no índice SQLite: {e}")
+                })?;
+            {
+                let mut stmt = tx
+                    .prepare_cached(
+                        "INSERT OR IGNORE INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    )
+                    .map_err(|e| {
+                        format!("falha ao preparar instrução de replay no índice SQLite: {e}")
+                    })?;
+
+                for record in iter.by_ref().take(chunk_size) {
+                    stmt.execute(params![
+                        record.sequence,
+                        record.kind,
+                        record.timestamp_ns,
+                        record.cid,
+                        record.record_hash,
+                        record.payload_hash,
+                    ])
+                    .map_err(|e| format!("falha ao sincronizar registro no índice SQLite: {e}"))?;
+                    total_replayed += 1;
+                }
+            }
+            tx.commit()
+                .map_err(|e| format!("falha ao confirmar lote de replay no índice SQLite: {e}"))?;
+        }
+
+        Ok(total_replayed)
+    }
+
     pub fn query_by_cid(&self, cid: &str) -> Option<EventIndexRecord> {
         let conn = self.conn.lock().ok()?;
         conn.query_row(
@@ -180,5 +234,48 @@ impl SqliteIndex {
 impl Default for SqliteIndex {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_record(seq: i64) -> EventIndexRecord {
+        EventIndexRecord {
+            sequence: seq,
+            kind: 0,
+            timestamp_ns: seq * 10,
+            cid: format!("bafk-sample-{seq}"),
+            record_hash: vec![seq as u8; 32],
+            payload_hash: vec![(seq.wrapping_add(1)) as u8; 32],
+        }
+    }
+
+    #[test]
+    fn replay_chunked_rejects_zero_chunk_size() {
+        let mut index = SqliteIndex::new();
+        let err = index
+            .replay_chunked(std::iter::empty(), 0)
+            .expect_err("chunk_size zero deve falhar");
+        assert!(err.contains("chunk_size"));
+    }
+
+    #[test]
+    fn replay_chunked_handles_empty_exact_and_partial_chunks_idempotently() {
+        let mut index = SqliteIndex::new();
+        assert_eq!(index.replay_chunked(std::iter::empty(), 4).unwrap(), 0);
+        assert_eq!(index.count().unwrap(), 0);
+
+        // Lote exato de 4 entradas com chunk_size = 2.
+        let replayed = index.replay_chunked((0..4).map(sample_record), 2).unwrap();
+        assert_eq!(replayed, 4);
+        assert_eq!(index.count().unwrap(), 4);
+
+        // Lote parcial + entradas já existentes (idempotência via INSERT OR IGNORE).
+        let replayed_again = index.replay_chunked((2..7).map(sample_record), 2).unwrap();
+        assert_eq!(replayed_again, 5);
+        assert_eq!(index.count().unwrap(), 7);
+        assert_eq!(index.query_by_sequence(6), Some(sample_record(6)));
     }
 }

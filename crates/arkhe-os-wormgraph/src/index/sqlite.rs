@@ -126,6 +126,13 @@ impl SqliteIndex {
         Ok(())
     }
 
+    /// Insere um lote de registros de forma idempotente em uma única transação SQLite,
+    /// retornando a quantidade de registros efetivamente inseridos.
+    pub fn insert_batch_if_absent(&mut self, records: &[EventIndexRecord]) -> Result<usize, String> {
+        let _ = records;
+        todo!("implementar inserção em lote transacional no SqliteIndex")
+    }
+
     pub fn query_by_cid(&self, cid: &str) -> Option<EventIndexRecord> {
         let conn = self.conn.lock().ok()?;
         conn.query_row(

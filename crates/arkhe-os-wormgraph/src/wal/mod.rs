@@ -332,6 +332,65 @@ impl WriteAheadLog {
         }
         Ok(valid_payloads)
     }
+
+    /// Recupera até `limit` entradas WAL válidas com `seq > after_seq` em ordem crescente,
+    /// retornando `(last_seq, payloads)` para permitir replay em fluxo com RAM constante.
+    pub fn recover_chunk(
+        &mut self,
+        after_seq: i64,
+        limit: usize,
+    ) -> io::Result<(i64, Vec<Vec<u8>>)> {
+        if limit == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "limit deve ser maior que zero",
+            ));
+        }
+        let limit_sql = i64::try_from(limit).unwrap_or(i64::MAX);
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| io::Error::other("mutex da conexão SQLite envenenado"))?;
+        let mut stmt = conn
+            .prepare_cached(
+                "SELECT seq, payload, checksum
+                 FROM wal_entries
+                 WHERE seq > ?1
+                 ORDER BY seq ASC
+                 LIMIT ?2",
+            )
+            .map_err(sqlite_to_io_err)?;
+        let rows = stmt
+            .query_map(params![after_seq, limit_sql], |row| {
+                let seq: i64 = row.get(0)?;
+                let payload: Vec<u8> = row.get(1)?;
+                let checksum: i64 = row.get(2)?;
+                Ok((seq, payload, checksum))
+            })
+            .map_err(sqlite_to_io_err)?;
+
+        let mut last_seq = after_seq;
+        let mut valid_payloads = Vec::with_capacity(limit.min(4096));
+        for row in rows {
+            let (seq, payload, checksum_raw) = row.map_err(sqlite_to_io_err)?;
+            let checksum = u32::try_from(checksum_raw).map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "checksum WAL fora do intervalo u32",
+                )
+            })?;
+            let entry = WalEntry { payload, checksum };
+            if !entry.verify() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "WAL checksum mismatch",
+                ));
+            }
+            last_seq = seq;
+            valid_payloads.push(entry.payload);
+        }
+        Ok((last_seq, valid_payloads))
+    }
 }
 
 fn compute_legacy_segment_hash(payloads: &[Vec<u8>]) -> [u8; 32] {

@@ -1,9 +1,16 @@
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use arkhe_l10n::Locale;
 use arkhe_os_core::status::component_status;
 use arkhe_os_core::types::GateResult;
-use arkhe_os_verify::verify::{verify_4_gates, VerifyExitCode};
+use arkhe_os_verify::verify::{
+    decode_hex_array, format_human_report, verify_4_gates, verify_envelope_report, verify_report,
+    verify_report_without_evidence, EvidenceFile, VerificationEvidence, VerificationReport,
+    VerifyExitCode,
+};
+use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand};
 
 #[derive(Debug, Parser)]
@@ -76,7 +83,22 @@ struct VerifyArgs {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(err) => {
+            let is_info = matches!(
+                err.kind(),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+            );
+            let _ = err.print();
+            return if is_info {
+                ExitCode::SUCCESS
+            } else {
+                VerifyExitCode::CliOrIoError.into()
+            };
+        }
+    };
+
     match run(cli).await {
         Ok(code) => code.into(),
         Err(err) => {
@@ -88,8 +110,13 @@ async fn main() -> ExitCode {
 
 async fn run(cli: Cli) -> Result<VerifyExitCode, String> {
     if let Some(Commands::Verify(args)) = cli.command {
-        let _ = args;
-        return Err("subcomando verify ainda não implementado".to_string());
+        if cli.health || cli.boot_check {
+            return Err(
+                "os sinalizadores --health e --boot-check não podem ser combinados com verify"
+                    .to_string(),
+            );
+        }
+        return run_verify(args);
     }
 
     if cli.health {
@@ -104,6 +131,151 @@ async fn run(cli: Cli) -> Result<VerifyExitCode, String> {
 
     run_daemon().await?;
     Ok(VerifyExitCode::Verified)
+}
+
+fn run_verify(args: VerifyArgs) -> Result<VerifyExitCode, String> {
+    if args.envelope.is_some() && args.path.is_some() {
+        return Err("informe apenas <PATH> ou --envelope <FILE>, não ambos".to_string());
+    }
+
+    let report = if let Some(envelope_path) = args.envelope {
+        let envelope_bytes = fs::read(&envelope_path)
+            .map_err(|e| format!("falha ao ler envelope '{}': {e}", envelope_path.display()))?;
+        let key_bytes = match args.key {
+            Some(key_path) => Some(
+                fs::read(&key_path)
+                    .map_err(|e| format!("falha ao ler chave pública '{key_path}': {e}"))?,
+            ),
+            None => None,
+        };
+        verify_envelope_report(
+            &envelope_path.display().to_string(),
+            &envelope_bytes,
+            key_bytes.as_deref(),
+        )
+    } else if let Some(artifact_path) = args.path {
+        let artifact_bytes = fs::read(&artifact_path)
+            .map_err(|e| format!("falha ao ler artefato '{}': {e}", artifact_path.display()))?;
+        let label = artifact_path.display().to_string();
+
+        if let Some(evidence_path) = args.evidence {
+            let raw = fs::read_to_string(&evidence_path).map_err(|e| {
+                format!(
+                    "falha ao ler arquivo de evidência '{}': {e}",
+                    evidence_path.display()
+                )
+            })?;
+            let evidence_file: EvidenceFile = serde_json::from_str(&raw).map_err(|e| {
+                format!(
+                    "JSON de evidência inválido em '{}': {e}",
+                    evidence_path.display()
+                )
+            })?;
+            let expected_blake3 =
+                decode_hex_array::<32>(&evidence_file.expected_blake3, "expected_blake3")?;
+            let verifying_key =
+                decode_hex_array::<32>(&evidence_file.verifying_key, "verifying_key")?;
+            let signature = decode_hex_array::<64>(&evidence_file.signature, "signature")?;
+            let root = decode_hex_array::<32>(&evidence_file.root, "root")?;
+            let siblings = evidence_file
+                .siblings
+                .iter()
+                .enumerate()
+                .map(|(i, s)| decode_hex_array::<32>(s, &format!("siblings[{i}]")))
+                .collect::<Result<Vec<[u8; 32]>, String>>()?;
+
+            verify_report(
+                &label,
+                VerificationEvidence {
+                    artifact: &artifact_bytes,
+                    expected_blake3: &expected_blake3,
+                    verifying_key: &verifying_key,
+                    signature: &signature,
+                    leaf_index: evidence_file.leaf_index,
+                    siblings: &siblings,
+                    root: &root,
+                },
+            )
+        } else if let (Some(hash), Some(key), Some(sig), Some(root)) =
+            (args.hash, args.key, args.sig, args.root)
+        {
+            let expected_blake3 = decode_hex_array::<32>(&hash, "--hash")?;
+            let verifying_key = decode_fixed_bytes_or_file::<32>(&key, "--key")?;
+            let signature = decode_fixed_bytes_or_file::<64>(&sig, "--sig")?;
+            let root_bytes = decode_hex_array::<32>(&root, "--root")?;
+            let siblings = args
+                .siblings
+                .iter()
+                .enumerate()
+                .map(|(i, s)| decode_hex_array::<32>(s, &format!("--siblings[{i}]")))
+                .collect::<Result<Vec<[u8; 32]>, String>>()?;
+
+            verify_report(
+                &label,
+                VerificationEvidence {
+                    artifact: &artifact_bytes,
+                    expected_blake3: &expected_blake3,
+                    verifying_key: &verifying_key,
+                    signature: &signature,
+                    leaf_index: args.leaf_index.unwrap_or(0),
+                    siblings: &siblings,
+                    root: &root_bytes,
+                },
+            )
+        } else {
+            verify_report_without_evidence(&label, &artifact_bytes)
+        }
+    } else {
+        return Err("informe um caminho de artefato <PATH> ou --envelope <FILE>".to_string());
+    };
+
+    emit_report(&report, args.json)?;
+    Ok(exit_code_from_report(&report))
+}
+
+fn decode_fixed_bytes_or_file<const N: usize>(value: &str, field: &str) -> Result<[u8; N], String> {
+    if let Ok(decoded) = decode_hex_array::<N>(value, field) {
+        return Ok(decoded);
+    }
+    let path = Path::new(value);
+    if path.is_file() {
+        let raw =
+            fs::read(path).map_err(|e| format!("{field}: falha ao ler arquivo '{value}': {e}"))?;
+        if raw.len() == N {
+            let mut arr = [0u8; N];
+            arr.copy_from_slice(&raw);
+            return Ok(arr);
+        }
+        if let Ok(text) = std::str::from_utf8(&raw) {
+            return decode_hex_array::<N>(text, field);
+        }
+        return Err(format!(
+            "{field}: arquivo '{value}' deve conter {N} bytes brutos ou hexadecimal válido"
+        ));
+    }
+    decode_hex_array::<N>(value, field)
+}
+
+fn emit_report(report: &VerificationReport, json: bool) -> Result<(), String> {
+    if json {
+        let serialized = serde_json::to_string_pretty(report)
+            .map_err(|e| format!("falha ao serializar relatório JSON: {e}"))?;
+        println!("{serialized}");
+    } else {
+        print!("{}", format_human_report(report, Locale::active()));
+    }
+    Ok(())
+}
+
+fn exit_code_from_report(report: &VerificationReport) -> VerifyExitCode {
+    match report.exit_code {
+        0 => VerifyExitCode::Verified,
+        1 => VerifyExitCode::CliOrIoError,
+        2 => VerifyExitCode::SanitizationOrHashFailure,
+        3 => VerifyExitCode::SignatureOrPolicyFailure,
+        4 => VerifyExitCode::InclusionFailure,
+        _ => VerifyExitCode::CliOrIoError,
+    }
 }
 
 fn run_health_check() -> Result<(), String> {
@@ -214,5 +386,45 @@ mod tests {
     fn cli_rejects_conflicting_flags() {
         let res = Cli::try_parse_from(["arkhe-verify", "--health", "--boot-check"]);
         assert!(res.is_err());
+    }
+
+    #[test]
+    fn cli_parses_verify_subcommand_artifact_and_envelope() {
+        let artifact_cli = Cli::try_parse_from([
+            "arkhe-verify",
+            "verify",
+            "/tmp/model.bin",
+            "--evidence",
+            "/tmp/ev.json",
+            "--json",
+        ])
+        .unwrap();
+        match artifact_cli.command {
+            Some(Commands::Verify(args)) => {
+                assert_eq!(args.path, Some(PathBuf::from("/tmp/model.bin")));
+                assert_eq!(args.evidence, Some(PathBuf::from("/tmp/ev.json")));
+                assert!(args.json);
+            }
+            None => panic!("esperado subcomando verify"),
+        }
+
+        let env_cli = Cli::try_parse_from([
+            "arkhe-verify",
+            "verify",
+            "--envelope",
+            "/tmp/receipt.cbor",
+            "--key",
+            "/tmp/pk.bin",
+            "--json",
+        ])
+        .unwrap();
+        match env_cli.command {
+            Some(Commands::Verify(args)) => {
+                assert_eq!(args.envelope, Some(PathBuf::from("/tmp/receipt.cbor")));
+                assert_eq!(args.key.as_deref(), Some("/tmp/pk.bin"));
+                assert!(args.json);
+            }
+            None => panic!("esperado subcomando verify"),
+        }
     }
 }

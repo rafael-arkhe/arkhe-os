@@ -12,7 +12,7 @@ use axum::{middleware, routing::get, Router};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8081";
+const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8081";
 #[cfg(unix)]
 const SD_LISTEN_FDS_START: std::os::unix::io::RawFd = 3;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn default_bind_addr_is_port_8081() {
-        assert_eq!(DEFAULT_BIND_ADDR, "0.0.0.0:8081");
+        assert_eq!(DEFAULT_BIND_ADDR, "127.0.0.1:8081");
         assert_eq!(resolve_probe_addr("0.0.0.0:8081"), "127.0.0.1:8081");
         assert_eq!(resolve_probe_addr("[::]:8081"), "[::1]:8081");
         assert_eq!(resolve_probe_addr("127.0.0.1:18081"), "127.0.0.1:18081");

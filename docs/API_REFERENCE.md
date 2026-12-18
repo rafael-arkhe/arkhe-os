@@ -76,6 +76,8 @@ Erros de autenticação, sessão e configuração de runtime retornam payload JS
 | `MCP_SESSION_REQUIRED` | `400 Bad Request` em `GET`/`DELETE /mcp` | Cabeçalho `Mcp-Session-Id` ausente. Execute `POST /mcp` com `initialize` primeiro. |
 | `MCP_SESSION_NOT_FOUND` | `404 Not Found` em `/mcp` | `Mcp-Session-Id` inexistente ou já encerrado via `DELETE /mcp`. |
 | `MCP_NOT_ACCEPTABLE` | `406 Not Acceptable` em `GET /mcp` | Cabeçalho `Accept` não aceita `text/event-stream`. |
+| `MCP_ORIGIN_FORBIDDEN` | `403 Forbidden` em `/mcp` | Cabeçalho `Origin` fora da allowlist configurada em `ARKHE_MCP_ALLOWED_ORIGINS` (MCP 2025-03-26). |
+| `MCP_SESSION_CAPACITY_EXCEEDED` | `429 Too Many Requests` em `POST /mcp` | Limite `ARKHE_MCP_MAX_SESSIONS` atingido após purga de sessões expiradas por `idle_ttl`. |
 
 ---
 
@@ -126,7 +128,10 @@ Libera a memória alocada por strings de retorno das funções FFI.
 | `ARKHE_TRUST_ANCHOR` | Identificador da âncora de confiança do nó | `arkhe:reference-node-2026` |
 | `ARKHE_DISK_BUDGET_BYTES` | Orçamento máximo de espaço em disco em bytes | `1073741824` (1GB) |
 | `ARKHE_BUDGET` | Orçamento de cota para operações MCP | `100.0` |
-| `ARKHE_MCP_ADDR` | Endereço TCP de escuta HTTP do `arkhe-mcp` | `0.0.0.0:8081` |
+| `ARKHE_MCP_ADDR` | Endereço TCP de escuta HTTP do `arkhe-mcp` | `127.0.0.1:8081` |
+| `ARKHE_MCP_ALLOWED_ORIGINS` | Lista separada por vírgulas de origens `Origin` permitidas em `/mcp` (MCP 2025-03-26) | Origens loopback (`localhost`, `127.0.0.1`, `[::1]`) |
+| `ARKHE_MCP_MAX_SESSIONS` | Capacidade máxima de sessões Streamable HTTP simultâneas em memória | `1024` |
+| `ARKHE_MCP_SESSION_IDLE_TTL_SECS` | Tempo de vida ocioso (`idle_ttl`) de uma sessão Streamable HTTP em segundos | `1800` (30 min) |
 | `ARKHE_MCP_TOKEN` | Token Bearer de entrada obrigatório para `/mcp` (mínimo 32 bytes sem espaços; fail-closed 503 se ausente) | *(obrigatório em modo HTTP)* |
 | `ARKHE_RUNTIME_URL` | URL base da instância `arkhe-runtime` consultada pelas ferramentas MCP | *(não configurado)* |
 | `ARKHE_RUNTIME_TOKEN` | Token Bearer de saída enviado pelo `arkhe-mcp` ao `arkhe-runtime` | *(opcional)* |

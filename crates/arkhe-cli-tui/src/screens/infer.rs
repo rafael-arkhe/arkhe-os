@@ -548,6 +548,14 @@ fn output_lines(
                 .map(|line| Line::from(Span::styled(line.to_string(), err_style)))
                 .collect()
         }
+    } else if conn.is_auth_failure() {
+        vec![Line::from(vec![
+            Span::styled("\u{1F512} ", Style::default().fg(Palette::PARTIAL)),
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.infer.blocked_auth"),
+                Style::default().fg(Palette::PARTIAL),
+            ),
+        ])]
     } else if conn.mode == DataSourceMode::Disconnected {
         vec![Line::from(vec![
             Span::styled("\u{2717} ", Style::default().fg(Palette::FAILED)),

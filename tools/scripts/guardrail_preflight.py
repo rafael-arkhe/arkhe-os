@@ -255,7 +255,6 @@ def validate_cargo_tomls(root: Path) -> int:
         if p and Path(p.decode("utf-8")).name == "Cargo.toml"
     )
     errors = 0
-    parsed: dict[Path, tuple[str, str, dict[str, object]]] = {}
 
     for rel in manifests:
         full = root / rel
@@ -263,7 +262,7 @@ def validate_cargo_tomls(root: Path) -> int:
             continue
         raw_text = full.read_text(encoding="utf-8")
         try:
-            data = tomllib.loads(full.read_text(encoding="utf-8"))
+            data = tomllib.loads(raw_text)
         except tomllib.TOMLDecodeError as exc:
             match = TOML_ERR_LINE_RE.search(str(exc))
             line_no = int(match.group(1)) if match else 1

@@ -18,6 +18,9 @@ use crate::index::sqlite::{SqliteIndex, INDEX_SCHEMA_SQL};
 /// Nome do banco SQLite embutido utilizado pelo `WriteAheadLog` e `SqliteIndex`.
 pub const DB_FILE_NAME: &str = "wormgraph.db";
 
+/// Nome do arquivo de bloqueio exclusivo do sistema operacional para exclusão de escritor único.
+pub const WRITER_LOCK_FILE_NAME: &str = "wormgraph.lock";
+
 /// Diretório de backup para segmentos legados `wal.<index>` após migração.
 pub const LEGACY_WAL_DIR_NAME: &str = "legacy_wal";
 

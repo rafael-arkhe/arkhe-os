@@ -1,8 +1,79 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
+
+/// Erro estruturado de leitura da telemetria SQLite do WormGraph.
+#[derive(Debug)]
+pub enum WormGraphReadError {
+    /// Nenhum arquivo SQLite (`wormgraph.db` ou `index.db`) foi encontrado no diretório configurado.
+    NotFound,
+    /// Falha de abertura ou consulta no SQLite.
+    Sqlite(rusqlite::Error),
+}
+
+impl WormGraphReadError {
+    /// Classificação limitada de baixa cardinalidade para métricas Prometheus e logs.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::NotFound => "not_found",
+            Self::Sqlite(err) => match err {
+                rusqlite::Error::SqliteFailure(ffi_err, _) => match ffi_err.code {
+                    rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked => {
+                        "busy"
+                    }
+                    rusqlite::ErrorCode::CannotOpen => "cannot_open",
+                    rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt => {
+                        "corrupt"
+                    }
+                    rusqlite::ErrorCode::SchemaChanged => "schema",
+                    _ => "sqlite_error",
+                },
+                _ => "query_error",
+            },
+        }
+    }
+}
+
+impl fmt::Display for WormGraphReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFound => write!(
+                f,
+                "banco SQLite do WormGraph não encontrado no diretório configurado"
+            ),
+            Self::Sqlite(err) => write!(f, "erro SQLite na leitura do WormGraph: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for WormGraphReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::NotFound => None,
+            Self::Sqlite(err) => Some(err),
+        }
+    }
+}
+
+impl From<rusqlite::Error> for WormGraphReadError {
+    fn from(err: rusqlite::Error) -> Self {
+        Self::Sqlite(err)
+    }
+}
+
+/// Estado explícito da leitura do ledger WormGraph (efêmero, sucesso ou erro).
+#[derive(Debug)]
+pub enum WormGraphReadState<T> {
+    /// `ARKHE_LEDGER_DIR` não configurado (modo efêmero local).
+    NotConfigured,
+    /// Leitura persistente concluída com sucesso.
+    Ok(T),
+    /// Falha ao abrir ou consultar o banco SQLite configurado.
+    ReadError(WormGraphReadError),
+}
 
 /// Consulta SQL O(log N) para leitura apenas do `record_hash` mais recente do WormGraph.
 pub(crate) const WORMGRAPH_HEAD_SQL: &str =

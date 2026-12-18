@@ -70,6 +70,10 @@ pub fn prometheus_handle() -> &'static PrometheusHandle {
             "http_request_duration_seconds",
             "HTTP request latency in seconds, labeled by service, method, matched path, and status code."
         );
+        metrics::describe_counter!(
+            "arkhe_wormgraph_telemetry_read_errors_total",
+            "Total WormGraph SQLite telemetry read failures, labeled by service, op, and bounded reason."
+        );
         handle
     })
 }
@@ -142,6 +146,18 @@ pub fn record_http_request(
         "status" => status_label,
     )
     .record(duration.as_secs_f64());
+}
+
+/// Registra uma falha de leitura SQLite da telemetria do WormGraph com rótulos de baixa cardinalidade.
+pub fn record_wormgraph_read_error(service: &'static str, op: &'static str, reason: &'static str) {
+    let _ = prometheus_handle();
+    metrics::counter!(
+        "arkhe_wormgraph_telemetry_read_errors_total",
+        "service" => service,
+        "op" => op,
+        "reason" => reason,
+    )
+    .increment(1);
 }
 
 /// Handle to a background synchronous loopback HTTP `/metrics` listener.

@@ -391,7 +391,10 @@ pub fn draw_with_locale(
     let caps = data.capabilities();
     let has_banner = matches!(
         conn.mode,
-        DataSourceMode::Demo | DataSourceMode::Disconnected
+        DataSourceMode::Demo
+            | DataSourceMode::Disconnected
+            | DataSourceMode::Unauthorized
+            | DataSourceMode::AuthMisconfigured
     );
 
     if has_banner {
@@ -480,6 +483,16 @@ fn render_mode_banner(
         DataSourceMode::Disconnected => (
             ArkheStatus::Failed.symbol(),
             arkhe_l10n::t_for(locale, "tui.banner.disconnected"),
+            Palette::FAILED,
+        ),
+        DataSourceMode::Unauthorized => (
+            ArkheStatus::Blocked.symbol(),
+            arkhe_l10n::t_for(locale, "tui.banner.auth_required"),
+            Palette::PARTIAL,
+        ),
+        DataSourceMode::AuthMisconfigured => (
+            ArkheStatus::Blocked.symbol(),
+            arkhe_l10n::t_for(locale, "tui.banner.auth_misconfigured"),
             Palette::FAILED,
         ),
         DataSourceMode::Live => return,
@@ -580,7 +593,7 @@ fn render_screen(
                 app.wormgraph_table_state.select(
                     (!filtered.is_empty()).then(|| app.wormgraph_selected.min(filtered.len() - 1)),
                 );
-                screens::wormgraph::render_with_filter(
+                screens::wormgraph::render_with_connection(
                     frame,
                     area,
                     &events,
@@ -588,6 +601,7 @@ fn render_screen(
                     caps.wormgraph,
                     &app.filter_query,
                     app.filter_active,
+                    Some(conn),
                     locale,
                 );
             }
@@ -613,7 +627,7 @@ fn render_screen(
                 app.invariants_table_state.select(
                     (!filtered.is_empty()).then(|| app.invariants_selected.min(filtered.len() - 1)),
                 );
-                screens::invariants::render_with_filter(
+                screens::invariants::render_with_connection(
                     frame,
                     area,
                     &invariants,
@@ -621,6 +635,7 @@ fn render_screen(
                     caps.invariants,
                     &app.filter_query,
                     app.filter_active,
+                    Some(conn),
                     locale,
                 );
             }
@@ -702,6 +717,16 @@ fn render_status_bar(
         DataSourceMode::Disconnected => (
             "\u{2717}",
             arkhe_l10n::t_for(locale, "tui.status.mode.disconnected"),
+            Palette::FAILED,
+        ),
+        DataSourceMode::Unauthorized => (
+            "\u{1F512}",
+            arkhe_l10n::t_for(locale, "tui.status.mode.unauthorized"),
+            Palette::PARTIAL,
+        ),
+        DataSourceMode::AuthMisconfigured => (
+            "\u{1F512}",
+            arkhe_l10n::t_for(locale, "tui.status.mode.auth_misconfigured"),
             Palette::FAILED,
         ),
         DataSourceMode::Demo => (

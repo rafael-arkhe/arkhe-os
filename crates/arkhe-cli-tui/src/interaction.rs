@@ -32,6 +32,10 @@ pub enum KeyAction {
     InferToggleOutputModal,
     InferHistoryPrev,
     InferHistoryNext,
+    InferOutputScrollUp,
+    InferOutputScrollDown,
+    InferOutputPageUp,
+    InferOutputPageDown,
     InferCycleCapability,
     InferCursorLeft,
     InferCursorRight,
@@ -126,7 +130,7 @@ impl UiKeyContext {
 const UP_KEYS: &[KeyCode] = &[KeyCode::Up, KeyCode::Char('k')];
 const DOWN_KEYS: &[KeyCode] = &[KeyCode::Down, KeyCode::Char('j')];
 const QUIT_OR_CLOSE_KEYS: &[KeyCode] = &[KeyCode::Esc, KeyCode::Char('q')];
-const EDIT_PROMPT_KEYS: &[KeyCode] = &[KeyCode::Char('e'), KeyCode::Backspace];
+const EDIT_PROMPT_KEYS: &[KeyCode] = &[KeyCode::Char('e'), KeyCode::Backspace, KeyCode::Esc];
 
 /// Retorna a lista ordenada de atalhos ativos para o contexto atual da TUI.
 pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
@@ -340,32 +344,53 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
                     action_hint_key: Some("tui.hint.inspect_output"),
                 });
                 bindings.push(KeyBinding {
+                    pattern: KeyPattern::AnyCode(EDIT_PROMPT_KEYS),
+                    action: KeyAction::InferEditPrompt,
+                    key_label: "e/Esc",
+                    status_hint_key: Some("tui.hint.edit_prompt"),
+                    action_hint_key: Some("tui.hint.edit_prompt"),
+                });
+                bindings.push(KeyBinding {
                     pattern: KeyPattern::Code(KeyCode::Enter),
                     action: KeyAction::InferRetry,
                     key_label: "Enter",
-                    status_hint_key: None,
+                    status_hint_key: Some("tui.hint.retry"),
                     action_hint_key: Some("tui.hint.retry"),
                 });
                 bindings.push(KeyBinding {
-                    pattern: KeyPattern::AnyCode(EDIT_PROMPT_KEYS),
-                    action: KeyAction::InferEditPrompt,
-                    key_label: "e/Backspace",
+                    pattern: KeyPattern::AnyCode(UP_KEYS),
+                    action: KeyAction::InferOutputScrollUp,
+                    key_label: "\u{2191}\u{2193}",
+                    status_hint_key: Some("tui.hint.scroll"),
+                    action_hint_key: Some("tui.hint.scroll"),
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::AnyCode(DOWN_KEYS),
+                    action: KeyAction::InferOutputScrollDown,
+                    key_label: "\u{2191}\u{2193}",
                     status_hint_key: None,
-                    action_hint_key: Some("tui.hint.edit_prompt"),
+                    action_hint_key: None,
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::PageUp),
+                    action: KeyAction::InferOutputPageUp,
+                    key_label: "PgUp",
+                    status_hint_key: None,
+                    action_hint_key: None,
+                });
+                bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::PageDown),
+                    action: KeyAction::InferOutputPageDown,
+                    key_label: "PgDn",
+                    status_hint_key: None,
+                    action_hint_key: None,
                 });
                 bindings.push(KeyBinding {
                     pattern: KeyPattern::Code(KeyCode::Char('r')),
                     action: KeyAction::InferReset,
                     key_label: "r",
-                    status_hint_key: None,
+                    status_hint_key: Some("tui.hint.reset"),
                     action_hint_key: Some("tui.hint.reset"),
-                });
-                bindings.push(KeyBinding {
-                    pattern: KeyPattern::Code(KeyCode::Esc),
-                    action: KeyAction::InferEditPrompt,
-                    key_label: "Esc",
-                    status_hint_key: Some("tui.hint.edit_prompt"),
-                    action_hint_key: None,
                 });
                 bindings.push(KeyBinding {
                     pattern: KeyPattern::Code(KeyCode::Tab),

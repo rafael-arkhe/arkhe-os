@@ -198,8 +198,9 @@ fn dispatch_action(
             infer_state.reset();
             return Some(InferCommand::Cancel);
         }
-        KeyAction::InferPreviewCost => {
+        KeyAction::InferPreviewCost | KeyAction::InferRetry => {
             if !infer_state.prompt.trim().is_empty() {
+                app.close_detail();
                 let est = data.estimate_cost(&infer_state.prompt, &infer_state.capability);
                 infer_state.request_preview(est);
             }
@@ -221,19 +222,15 @@ fn dispatch_action(
         }
         KeyAction::InferEditPrompt => {
             app.close_detail();
-            infer_state.edit_prompt();
-        }
-        KeyAction::InferRetry => {
-            if !infer_state.prompt.trim().is_empty() {
-                app.close_detail();
-                infer_state.edit_prompt();
-                let est = data.estimate_cost(&infer_state.prompt, &infer_state.capability);
-                infer_state.request_preview(est);
-            }
+            infer_state.edit();
         }
         KeyAction::InferToggleOutputModal => app.toggle_detail(),
         KeyAction::InferHistoryPrev => infer_state.history_prev(),
         KeyAction::InferHistoryNext => infer_state.history_next(),
+        KeyAction::InferOutputScrollUp => infer_state.scroll_output_up(),
+        KeyAction::InferOutputScrollDown => infer_state.scroll_output_down(),
+        KeyAction::InferOutputPageUp => infer_state.scroll_output_page_up(),
+        KeyAction::InferOutputPageDown => infer_state.scroll_output_page_down(),
         KeyAction::InferCycleCapability => infer_state.cycle_capability(),
         KeyAction::InferCursorLeft => infer_state.move_cursor_left(),
         KeyAction::InferCursorRight => infer_state.move_cursor_right(),

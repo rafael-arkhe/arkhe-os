@@ -140,8 +140,8 @@
   "tui.hint.capability": "capacidade",
   "tui.hint.execute": "executar",
   "tui.hint.edit_prompt": "voltar a editar",
+  "tui.hint.retry": "repetir",
   "tui.hint.reset": "reiniciar",
   "tui.hint.cancel": "cancelar",
-  "tui.hint.inspect_output": "ver saída",
-  "tui.hint.retry": "repetir"
+  "tui.hint.inspect_output": "ver saída"
 }

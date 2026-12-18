@@ -64,6 +64,7 @@ pub struct InferState {
     pub active_request_id: Option<u64>,
     pub history: VecDeque<PromptHistoryEntry>,
     pub history_cursor: Option<usize>,
+    pub output_scroll: u16,
 }
 
 impl Default for InferState {
@@ -80,6 +81,7 @@ impl Default for InferState {
             active_request_id: None,
             history: VecDeque::new(),
             history_cursor: None,
+            output_scroll: 0,
         }
     }
 }
@@ -157,11 +159,7 @@ impl InferState {
     }
 
     pub fn edit_prompt(&mut self) {
-        self.phase = InferPhase::Editing;
-        self.estimate = None;
-        self.result = None;
-        self.error = None;
-        self.history_cursor = None;
+        self.edit();
     }
 
     fn record_history(&mut self) {
@@ -228,9 +226,47 @@ impl InferState {
                 .is_some_and(|est| est.verdict.allows_execution())
     }
 
+    pub const OUTPUT_PAGE_SCROLL_STEP: u16 = 5;
+
+    pub fn scroll_output_up(&mut self) {
+        self.output_scroll = self.output_scroll.saturating_sub(1);
+    }
+
+    pub fn scroll_output_down(&mut self) {
+        self.output_scroll = self.output_scroll.saturating_add(1);
+    }
+
+    pub fn scroll_output_page_up(&mut self) {
+        self.output_scroll = self
+            .output_scroll
+            .saturating_sub(Self::OUTPUT_PAGE_SCROLL_STEP);
+    }
+
+    pub fn scroll_output_page_down(&mut self) {
+        self.output_scroll = self
+            .output_scroll
+            .saturating_add(Self::OUTPUT_PAGE_SCROLL_STEP);
+    }
+
+    pub fn edit(&mut self) {
+        self.phase = InferPhase::Editing;
+        self.estimate = None;
+        self.result = None;
+        self.error = None;
+        self.output_scroll = 0;
+        self.history_cursor = None;
+    }
+
     pub fn request_preview(&mut self, estimate: CostEstimate) {
-        if self.phase == InferPhase::Editing {
+        if matches!(
+            self.phase,
+            InferPhase::Editing | InferPhase::Done | InferPhase::Failed
+        ) {
             self.estimate = Some(estimate);
+            self.result = None;
+            self.error = None;
+            self.output_scroll = 0;
+            self.history_cursor = None;
             self.phase = InferPhase::Previewing;
         }
     }
@@ -242,6 +278,7 @@ impl InferState {
             self.active_request_id = Some(self.request_id);
             self.result = None;
             self.error = None;
+            self.output_scroll = 0;
             self.phase = InferPhase::Executing;
             true
         } else {
@@ -252,12 +289,15 @@ impl InferState {
     pub fn complete(&mut self, result: InferenceResult) {
         self.result = Some(result);
         self.error = None;
+        self.output_scroll = 0;
         self.phase = InferPhase::Done;
         self.active_request_id = None;
     }
 
     pub fn fail(&mut self, reason: String) {
+        self.result = None;
         self.error = Some(reason);
+        self.output_scroll = 0;
         self.phase = InferPhase::Failed;
         self.active_request_id = None;
     }
@@ -500,19 +540,12 @@ fn output_lines(
         ]));
         out
     } else if let Some(err) = &state.error {
+        let err_style = Style::default().fg(Palette::FAILED);
         if err.is_empty() {
-            vec![Line::from(Span::styled(
-                String::new(),
-                Style::default().fg(Palette::FAILED),
-            ))]
+            vec![Line::from(Span::styled(String::new(), err_style))]
         } else {
             err.lines()
-                .map(|line| {
-                    Line::from(Span::styled(
-                        line.to_string(),
-                        Style::default().fg(Palette::FAILED),
-                    ))
-                })
+                .map(|line| Line::from(Span::styled(line.to_string(), err_style)))
                 .collect()
         }
     } else if conn.mode == DataSourceMode::Disconnected {
@@ -582,17 +615,73 @@ fn render_output(
     conn: &ConnectionInfo,
     locale: arkhe_l10n::Locale,
 ) {
+    let lines = output_lines(state, conn, locale);
+
+    let base_title = arkhe_l10n::t_for(locale, "tui.infer.title.output");
+    let inner = Block::default().borders(Borders::ALL).inner(area);
+    let total_lines = wrapped_line_count(&lines, inner.width);
+    let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let viewport_height = usize::from(inner.height);
+    let max_scroll = total_lines
+        .saturating_sub(viewport_height)
+        .min(usize::from(u16::MAX)) as u16;
+    let clamped_scroll = state.output_scroll.min(max_scroll);
+
+    let title = if max_scroll > 0 && viewport_height > 0 {
+        let first_line = usize::from(clamped_scroll) + 1;
+        let last_line = (usize::from(clamped_scroll) + viewport_height).min(total_lines);
+        format!(
+            "{} [{first_line}-{last_line}/{total_lines}] ",
+            base_title.trim_end()
+        )
+    } else {
+        base_title.to_string()
+    };
+
     let block = Block::default()
-        .title(arkhe_l10n::t_for(locale, "tui.infer.title.output"))
+        .title(title)
         .borders(Borders::ALL)
         .border_style(Palette::border())
         .style(Palette::base());
-    let inner = block.inner(area);
     frame.render_widget(block, area);
+    frame.render_widget(paragraph.scroll((clamped_scroll, 0)), inner);
+}
 
-    let lines = output_lines(state, conn, locale);
-
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+fn wrapped_line_count(lines: &[Line<'_>], width: u16) -> usize {
+    let max_width = usize::from(width);
+    if max_width == 0 {
+        return 0;
+    }
+    lines
+        .iter()
+        .map(|line| {
+            let line_width = line.width();
+            if line_width == 0 {
+                return 1;
+            }
+            let mut rows = 1usize;
+            let mut col = 0usize;
+            for span in &line.spans {
+                for chunk in span.content.split_inclusive(char::is_whitespace) {
+                    let w = chunk.chars().count();
+                    if col > 0 && col + w > max_width {
+                        rows += 1;
+                        col = 0;
+                    }
+                    if w > max_width {
+                        rows += (w - 1) / max_width;
+                        col = w % max_width;
+                        if col == 0 {
+                            col = max_width;
+                        }
+                    } else {
+                        col += w;
+                    }
+                }
+            }
+            rows.max(line_width.div_ceil(max_width))
+        })
+        .sum()
 }
 
 pub fn action_hints(phase: InferPhase) -> String {

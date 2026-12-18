@@ -125,7 +125,9 @@ def main() -> int:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
 
-    print("OK: docker-compose.yml has no duplicate YAML keys and no curl healthchecks on distroless services.")
+    print(
+        "OK: docker-compose.yml has no duplicate YAML keys and no curl healthchecks on distroless services."
+    )
     return 0
 
 

@@ -12,7 +12,7 @@ use axum::{middleware, routing::get, Router};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const DEFAULT_BIND_ADDR: &str = "0.0.0.0:8081";
+const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8081";
 #[cfg(unix)]
 const SD_LISTEN_FDS_START: std::os::unix::io::RawFd = 3;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -49,13 +49,8 @@ fn build_app(registry: Arc<HealthRegistry>, state: McpProbeState) -> Router {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    if std::env::args().skip(1).any(|arg| arg == "--stdio") {
-        // Modo stdio: não inicializa arkhe_telemetry (que escreve NDJSON em stdout)
-        // para garantir que apenas quadros JSON-RPC 2.0 válidos sejam emitidos em stdout.
-        let runtime = RuntimeHttpClient::from_env();
-        let stdin = tokio::io::BufReader::new(tokio::io::stdin());
-        let stdout = tokio::io::stdout();
-        return match run_stdio(stdin, stdout, runtime.as_ref()).await {
+    if std::env::args().skip(1).any(|arg| arg == "--probe-readyz") {
+        return match probe_readyz(&resolve_bind_addr()).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("arkhe-mcp: erro: {err}");
@@ -64,11 +59,14 @@ async fn main() -> ExitCode {
         };
     }
 
-    if std::env::args().skip(1).any(|arg| arg == "--probe-readyz") {
-        return match probe_readyz(&resolve_bind_addr()).await {
+    if std::env::args().skip(1).any(|arg| arg == "--stdio") {
+        // Modo stdio: não inicializa arkhe_telemetry (que escreve NDJSON em stdout)
+        // para garantir que apenas quadros JSON-RPC 2.0 válidos sejam emitidos em stdout.
+        let runtime = RuntimeHttpClient::from_env();
+        return match run_stdio(runtime.as_ref()).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
-                eprintln!("arkhe-mcp: erro: {err}");
+                eprintln!("arkhe-mcp: erro no transporte stdio: {err}");
                 ExitCode::FAILURE
             }
         };
@@ -255,7 +253,7 @@ mod tests {
 
     #[test]
     fn default_bind_addr_is_port_8081() {
-        assert_eq!(DEFAULT_BIND_ADDR, "0.0.0.0:8081");
+        assert_eq!(DEFAULT_BIND_ADDR, "127.0.0.1:8081");
         assert_eq!(resolve_probe_addr("0.0.0.0:8081"), "127.0.0.1:8081");
         assert_eq!(resolve_probe_addr("[::]:8081"), "[::1]:8081");
         assert_eq!(resolve_probe_addr("127.0.0.1:18081"), "127.0.0.1:18081");

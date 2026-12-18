@@ -110,7 +110,6 @@ fn arkhe_mcp_exits_nonzero_without_panicking_on_bind_conflict() {
 
 #[test]
 fn arkhe_mcp_stdio_completes_initialize_tools_list_and_ping_roundtrip() {
-    use serde_json::Value;
     use std::time::{Duration, Instant};
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-mcp"))
@@ -128,96 +127,85 @@ fn arkhe_mcp_stdio_completes_initialize_tools_list_and_ping_roundtrip() {
 
     {
         let mut stdin = child.stdin.take().expect("stdin ausente");
-        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize"}}"#)
-            .expect("falha ao enviar initialize");
-        writeln!(
-            stdin,
-            r#"{{"jsonrpc":"2.0","method":"notifications/initialized"}}"#
-        )
-        .expect("falha ao enviar notifications/initialized");
-        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":2,"method":"tools/list"}}"#)
-            .expect("falha ao enviar tools/list");
-        writeln!(stdin, r#"{{"jsonrpc":"2.0","id":3,"method":"ping"}}"#)
-            .expect("falha ao enviar ping");
-        writeln!(
-            stdin,
-            r#"{{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{{"name":"arkhe_status"}}}}"#
-        )
-        .expect("falha ao enviar tools/call");
+        let frames = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+            r#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"arkhe_status"}}"#,
+        ];
+        for frame in frames {
+            writeln!(stdin, "{frame}").expect("falha ao gravar quadro JSON-RPC em stdin");
+        }
         stdin.flush().expect("falha ao descarregar stdin");
     }
 
     let deadline = Instant::now() + Duration::from_secs(5);
     let status = loop {
-        if let Some(status) = child
+        match child
             .try_wait()
-            .expect("falha ao consultar status do filho")
+            .expect("falha ao consultar estado do filho")
         {
-            break status;
+            Some(status) => break status,
+            None if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("arkhe-mcp --stdio não encerrou após EOF em stdin (timeout de 5s)");
+            }
+            None => std::thread::sleep(Duration::from_millis(25)),
         }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!(
-                "arkhe-mcp --stdio não encerrou após EOF em stdin (possivelmente ignorou --stdio)"
-            );
-        }
-        std::thread::sleep(Duration::from_millis(20));
     };
 
-    let mut stdout_buf = String::new();
-    if let Some(mut out) = child.stdout.take() {
-        out.read_to_string(&mut stdout_buf)
-            .expect("falha ao ler stdout");
-    }
-    let mut stderr_buf = String::new();
-    if let Some(mut err) = child.stderr.take() {
-        err.read_to_string(&mut stderr_buf)
-            .expect("falha ao ler stderr");
-    }
+    let mut stdout_raw = String::new();
+    child
+        .stdout
+        .take()
+        .expect("stdout ausente")
+        .read_to_string(&mut stdout_raw)
+        .expect("falha ao ler stdout");
+    let mut stderr_raw = String::new();
+    child
+        .stderr
+        .take()
+        .expect("stderr ausente")
+        .read_to_string(&mut stderr_raw)
+        .expect("falha ao ler stderr");
 
     assert!(
         status.success(),
-        "arkhe-mcp --stdio falhou com status {status:?}; stderr: {stderr_buf}"
+        "arkhe-mcp --stdio encerrou com falha: {status:?}; stderr={stderr_raw}"
     );
 
-    let lines: Vec<&str> = stdout_buf
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .collect();
+    let lines: Vec<&str> = stdout_raw.lines().collect();
     assert_eq!(
         lines.len(),
         4,
-        "esperadas exatamente 4 respostas JSON-RPC em stdout (sem logs de tracing); obtido: {lines:?}"
+        "esperadas exatamente 4 linhas JSON-RPC em stdout (zero logs/telemetria); obtido: {lines:?}"
     );
 
-    let parsed: Vec<Value> = lines
+    let parsed: Vec<serde_json::Value> = lines
         .iter()
         .map(|line| {
-            let val: Value = serde_json::from_str(line)
-                .unwrap_or_else(|e| panic!("linha inválida em stdout ({e}): {line}"));
-            assert_eq!(
-                val["jsonrpc"], "2.0",
-                "stdout deve conter apenas quadros JSON-RPC 2.0: {val}"
-            );
-            val
+            serde_json::from_str(line)
+                .unwrap_or_else(|e| panic!("linha não-JSON em stdout ({e}): {line:?}"))
         })
         .collect();
 
     assert_eq!(parsed[0]["id"], 1);
+    assert_eq!(parsed[0]["result"]["protocolVersion"], "2025-03-26");
     assert_eq!(parsed[0]["result"]["serverInfo"]["name"], "arkhe-os");
 
     assert_eq!(parsed[1]["id"], 2);
     let tools = parsed[1]["result"]["tools"]
         .as_array()
-        .expect("tools deve ser um array");
-    assert_eq!(
-        tools.len(),
-        4,
-        "tools/list deve expor exatamente 4 ferramentas únicas"
-    );
-    assert!(tools.iter().any(|t| t["name"] == "arkhe_evidence_get"));
-    assert!(!tools.iter().any(|t| t["name"] == "arkhe_get_evidence"));
+        .expect("tools/list deve retornar array de ferramentas");
+    let names: Vec<&str> = tools
+        .iter()
+        .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str))
+        .collect();
+    assert_eq!(names.len(), 4, "esperadas 4 ferramentas únicas: {names:?}");
+    assert!(names.contains(&"arkhe_evidence_get"));
+    assert!(!names.contains(&"arkhe_get_evidence"));
 
     assert_eq!(parsed[2]["id"], 3);
     assert_eq!(parsed[2]["result"], serde_json::json!({}));

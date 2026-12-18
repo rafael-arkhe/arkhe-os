@@ -6,19 +6,27 @@ use arkhe_runtime_client::{
     ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
     TelemetryInput, WorkIntentType,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-/// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
-pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
+/// URL base da seção de erros estruturados do servidor MCP em `docs/API_REFERENCE.md`.
+pub const MCP_ERRORS_DOC_URL: &str =
+    "https://github.com/rafael-arkhe/arkhe-os/blob/main/docs/API_REFERENCE.md#erros-estruturados";
 
-/// Caminho da documentação de referência para configuração e resolução de erros do `arkhe-mcp`.
-pub const MCP_API_DOC_URL: &str = "docs/API_REFERENCE.md";
+/// URL base da seção de transporte Streamable HTTP em `docs/API_REFERENCE.md`.
+pub const MCP_HTTP_DOC_URL: &str =
+    "https://github.com/rafael-arkhe/arkhe-os/blob/main/docs/API_REFERENCE.md#transporte-streamable-http";
 
-/// Payload estruturado de erro do `arkhe-mcp` contendo código estável, orientação em `pt-BR`
-/// e referência à documentação.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// Versão mais recente suportada da especificação Anthropic MCP.
+pub const MCP_PROTOCOL_VERSION_LATEST: &str = "2025-03-26";
+
+/// Versão legada suportada da especificação Anthropic MCP para retrocompatibilidade.
+pub const MCP_PROTOCOL_VERSION_LEGACY: &str = "2024-11-05";
+
+/// Payload estruturado de erro MCP no estilo Stripe com código legível por máquina,
+/// mensagem operacional, dica de remediação em pt-BR e link para documentação.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpErrorPayload {
-    pub error: String,
     pub error_code: String,
     pub message: String,
     pub hint: String,
@@ -26,36 +34,104 @@ pub struct McpErrorPayload {
 }
 
 impl McpErrorPayload {
-    pub fn auth_unconfigured() -> Self {
+    pub fn new(
+        error_code: impl Into<String>,
+        message: impl Into<String>,
+        hint: impl Into<String>,
+        doc_url: impl Into<String>,
+    ) -> Self {
         Self {
-            error: "MCP_AUTH_UNCONFIGURED".to_string(),
-            error_code: "MCP_AUTH_UNCONFIGURED".to_string(),
-            message: "ARKHE_MCP_TOKEN não configurado; endpoint POST /mcp bloqueado em modo fail-closed".to_string(),
-            hint: "Defina ARKHE_MCP_TOKEN com pelo menos 32 bytes sem espaços ou use 'arkhe-mcp --stdio' para hosts MCP locais.".to_string(),
-            doc_url: MCP_API_DOC_URL.to_string(),
+            error_code: error_code.into(),
+            message: message.into(),
+            hint: hint.into(),
+            doc_url: doc_url.into(),
         }
+    }
+
+    pub fn mcp_auth_unconfigured() -> Self {
+        Self::new(
+            "MCP_AUTH_UNCONFIGURED",
+            "ARKHE_MCP_TOKEN não configurado; endpoint /mcp bloqueado em modo fail-closed.",
+            "Defina a variável de ambiente ARKHE_MCP_TOKEN com pelo menos 32 bytes sem espaços em branco (ou use `arkhe-mcp --stdio` para clientes locais).",
+            MCP_ERRORS_DOC_URL,
+        )
     }
 
     pub fn auth_required() -> Self {
-        Self {
-            error: "AUTH_REQUIRED".to_string(),
-            error_code: "AUTH_REQUIRED".to_string(),
-            message: "Autenticação Bearer válida é obrigatória em POST /mcp".to_string(),
-            hint: "Envie o cabeçalho 'Authorization: Bearer <ARKHE_MCP_TOKEN>' correspondente ao token configurado no servidor.".to_string(),
-            doc_url: MCP_API_DOC_URL.to_string(),
-        }
+        Self::new(
+            "AUTH_REQUIRED",
+            "Autenticação Bearer válida é obrigatória em /mcp.",
+            "Envie o cabeçalho HTTP `Authorization: Bearer <ARKHE_MCP_TOKEN>` usando o mesmo token configurado no servidor `arkhe-mcp`.",
+            MCP_ERRORS_DOC_URL,
+        )
     }
 
-    pub fn runtime_unconfigured() -> Self {
-        Self {
-            error: "ARKHE_RUNTIME_URL não configurado".to_string(),
-            error_code: "MCP_RUNTIME_UNCONFIGURED".to_string(),
-            message: "ARKHE_RUNTIME_URL não configurado".to_string(),
-            hint: "Defina ARKHE_RUNTIME_URL apontando para o arkhe-runtime (ex.: http://127.0.0.1:8080) e, quando necessário, ARKHE_RUNTIME_TOKEN.".to_string(),
-            doc_url: MCP_API_DOC_URL.to_string(),
-        }
+    pub fn runtime_url_unconfigured() -> Self {
+        Self::new(
+            "ARKHE_RUNTIME_URL_UNCONFIGURED",
+            "ARKHE_RUNTIME_URL não configurado.",
+            "Defina a variável de ambiente ARKHE_RUNTIME_URL apontando para a instância do `arkhe-runtime` (ex.: http://127.0.0.1:8080) e opcionalmente ARKHE_RUNTIME_TOKEN.",
+            MCP_ERRORS_DOC_URL,
+        )
+    }
+
+    pub fn session_required() -> Self {
+        Self::new(
+            "MCP_SESSION_REQUIRED",
+            "Cabeçalho `Mcp-Session-Id` obrigatório para esta operação Streamable HTTP.",
+            "Execute primeiro `POST /mcp` com o método `initialize` e reutilize o valor retornado no cabeçalho `Mcp-Session-Id`.",
+            MCP_HTTP_DOC_URL,
+        )
+    }
+
+    pub fn session_not_found(session_id: &str) -> Self {
+        Self::new(
+            "MCP_SESSION_NOT_FOUND",
+            format!("Sessão MCP `{session_id}` não encontrada ou já encerrada."),
+            "Inicie uma nova sessão via `POST /mcp` com o método `initialize` para obter um novo `Mcp-Session-Id`.",
+            MCP_HTTP_DOC_URL,
+        )
+    }
+
+    pub fn not_acceptable() -> Self {
+        Self::new(
+            "MCP_NOT_ACCEPTABLE",
+            "O endpoint `GET /mcp` requer `Accept: text/event-stream`.",
+            "Inclua o cabeçalho `Accept: text/event-stream` ao abrir o fluxo SSE em `GET /mcp`.",
+            MCP_HTTP_DOC_URL,
+        )
+    }
+
+    pub fn origin_forbidden() -> Self {
+        Self::new(
+            "MCP_ORIGIN_FORBIDDEN",
+            "Cabeçalho `Origin` não autorizado para o transporte Streamable HTTP em `/mcp`.",
+            "Envie uma origem permitida ou configure `ARKHE_MCP_ALLOWED_ORIGINS` com as origens confiáveis (especificação MCP 2025-03-26).",
+            MCP_HTTP_DOC_URL,
+        )
+    }
+
+    pub fn session_capacity_exceeded(max_sessions: usize) -> Self {
+        Self::new(
+            "MCP_SESSION_CAPACITY_EXCEEDED",
+            format!("Capacidade máxima de sessões MCP atingida ({max_sessions} sessões ativas)."),
+            "Encerre sessões inativas via `DELETE /mcp`, aguarde a expiração por `idle_ttl` ou ajuste `ARKHE_MCP_MAX_SESSIONS`.",
+            MCP_HTTP_DOC_URL,
+        )
+    }
+
+    pub fn session_entropy_unavailable() -> Self {
+        Self::new(
+            "MCP_SESSION_ENTROPY_UNAVAILABLE",
+            "Não foi possível gerar identificador criptográfico de sessão MCP no CSPRNG do sistema.",
+            "Verifique a disponibilidade do gerador de entropia do sistema operacional e tente novamente.",
+            MCP_HTTP_DOC_URL,
+        )
     }
 }
+
+/// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
+pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Adaptador assíncrono de `arkhe-ai-mcp` sobre o SDK canônico [`ArkheRuntimeClient`].
 #[derive(Debug, Clone)]
@@ -380,6 +456,20 @@ fn tool_call_value(id: Value, payload: &Value, is_error: bool) -> Value {
     })
 }
 
+/// Negocia a versão do protocolo MCP solicitada pelo cliente em `initialize`.
+///
+/// Aceita `2025-03-26` (mais recente) e `2024-11-05` (retrocompatível). Quando o cliente
+/// omite `params.protocolVersion`, preserva `2024-11-05` para retrocompatibilidade; quando
+/// informa uma versão desconhecida, retorna a versão mais recente suportada (`2025-03-26`).
+pub fn negotiate_protocol_version(requested: Option<&str>) -> &'static str {
+    match requested.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(MCP_PROTOCOL_VERSION_LATEST) => MCP_PROTOCOL_VERSION_LATEST,
+        Some(MCP_PROTOCOL_VERSION_LEGACY) => MCP_PROTOCOL_VERSION_LEGACY,
+        None => MCP_PROTOCOL_VERSION_LEGACY,
+        Some(_) => MCP_PROTOCOL_VERSION_LATEST,
+    }
+}
+
 /// Processa uma requisição JSON-RPC MCP já desserializada no locale ativo.
 pub fn handle_rpc_value(request: &Value) -> Value {
     handle_rpc_value_for_locale(request, Locale::active())
@@ -390,11 +480,17 @@ pub fn handle_rpc_value_for_locale(request: &Value, locale: Locale) -> Value {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
     let result = match method {
-        "initialize" => json!({
-            "protocolVersion": "2024-11-05",
-            "capabilities": {"tools": {}},
-            "serverInfo": {"name": "arkhe-os", "version": env!("CARGO_PKG_VERSION")}
-        }),
+        "initialize" => {
+            let requested_version = request
+                .pointer("/params/protocolVersion")
+                .and_then(Value::as_str);
+            let negotiated = negotiate_protocol_version(requested_version);
+            json!({
+                "protocolVersion": negotiated,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "arkhe-os", "version": env!("CARGO_PKG_VERSION")}
+            })
+        }
         "tools/list" => tools_list_payload(locale),
         "tools/call" => {
             let name = request
@@ -475,13 +571,14 @@ pub async fn handle_rpc_async_value_for_locale(
                     (res, !ok)
                 }
                 None => {
-                    let err = McpErrorPayload::runtime_unconfigured();
+                    let err = McpErrorPayload::runtime_url_unconfigured();
                     (
                         json!({
                             "configured": false,
                             "reachable": false,
                             "error": err.message,
                             "error_code": err.error_code,
+                            "message": err.message,
                             "hint": err.hint,
                             "doc_url": err.doc_url,
                         }),
@@ -502,7 +599,7 @@ pub async fn handle_rpc_async_value_for_locale(
                     Err(err) => (json!({"configured": true, "error": err}), true),
                 },
                 None => {
-                    let err = McpErrorPayload::runtime_unconfigured();
+                    let err = McpErrorPayload::runtime_url_unconfigured();
                     (
                         json!({
                             "configured": false,
@@ -510,6 +607,7 @@ pub async fn handle_rpc_async_value_for_locale(
                             "digest": digest,
                             "error": err.message,
                             "error_code": err.error_code,
+                            "message": err.message,
                             "hint": err.hint,
                             "doc_url": err.doc_url,
                         }),
@@ -528,12 +626,13 @@ pub async fn handle_rpc_async_value_for_locale(
                     Err(err) => (json!({"configured": true, "error": err}), true),
                 },
                 None => {
-                    let err = McpErrorPayload::runtime_unconfigured();
+                    let err = McpErrorPayload::runtime_url_unconfigured();
                     (
                         json!({
                             "configured": false,
                             "error": err.message,
                             "error_code": err.error_code,
+                            "message": err.message,
                             "hint": err.hint,
                             "doc_url": err.doc_url,
                         }),
@@ -832,5 +931,60 @@ mod tests {
             assert_eq!(sync_err["error"]["code"], -32700);
             assert_eq!(sync_err["error"]["data"]["error_code"], "MCP_PARSE_ERROR");
         }
+    }
+
+    #[test]
+    fn tools_list_exposes_canonical_arkhe_evidence_get_and_omits_duplicate() {
+        let resp = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 100,
+            "method": "tools/list"
+        }));
+        let tools = resp["result"]["tools"]
+            .as_array()
+            .expect("tools deve ser um array");
+        let names: Vec<&str> = tools
+            .iter()
+            .filter_map(|t| t.get("name").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            names.len(),
+            4,
+            "esperadas exatamente 4 ferramentas únicas: {names:?}"
+        );
+        assert!(names.contains(&"arkhe_status"));
+        assert!(names.contains(&"arkhe_runtime_health"));
+        assert!(names.contains(&"arkhe_evidence_get"));
+        assert!(names.contains(&"arkhe_submit_work"));
+        assert!(
+            !names.contains(&"arkhe_get_evidence"),
+            "ferramenta duplicada arkhe_get_evidence não deve constar em tools/list"
+        );
+    }
+
+    #[test]
+    fn initialize_negotiates_2025_03_26_and_2024_11_05() {
+        let init_latest = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 101,
+            "method": "initialize",
+            "params": { "protocolVersion": "2025-03-26" }
+        }));
+        assert_eq!(init_latest["result"]["protocolVersion"], "2025-03-26");
+
+        let init_legacy = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 102,
+            "method": "initialize",
+            "params": { "protocolVersion": "2024-11-05" }
+        }));
+        assert_eq!(init_legacy["result"]["protocolVersion"], "2024-11-05");
+
+        let init_default = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 103,
+            "method": "initialize"
+        }));
+        assert_eq!(init_default["result"]["protocolVersion"], "2024-11-05");
     }
 }

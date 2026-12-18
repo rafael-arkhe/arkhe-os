@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -10,7 +12,7 @@ use crate::data::{
     ConnectionInfo, CostEstimate, CostVerdict, DataSourceMode, InferenceResult,
     TelemetryCapabilities,
 };
-use crate::interaction::{format_infer_action_hints, UiKeyContext};
+use crate::interaction::{format_infer_action_hints, render_wrapped_modal, UiKeyContext};
 use crate::theme::Palette;
 
 /// Capacidades suportadas alinhadas ao mapeamento de intenções em `runtime.rs` / `arkhe-runtime-client`.
@@ -39,6 +41,16 @@ impl InferPhase {
     }
 }
 
+/// Capacidade máxima do histórico de prompts em memória (sem persistência em disco).
+pub const PROMPT_HISTORY_CAPACITY: usize = 20;
+
+/// Entrada imutável do histórico recente de prompts submetidos na tela Inferir.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptHistoryEntry {
+    pub prompt: String,
+    pub capability: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct InferState {
     pub prompt: String,
@@ -50,6 +62,9 @@ pub struct InferState {
     pub error: Option<String>,
     pub request_id: u64,
     pub active_request_id: Option<u64>,
+    pub history: VecDeque<PromptHistoryEntry>,
+    pub history_cursor: Option<usize>,
+    pub output_scroll: u16,
 }
 
 impl Default for InferState {
@@ -64,6 +79,9 @@ impl Default for InferState {
             error: None,
             request_id: 0,
             active_request_id: None,
+            history: VecDeque::new(),
+            history_cursor: None,
+            output_scroll: 0,
         }
     }
 }
@@ -83,6 +101,7 @@ impl InferState {
             let byte_idx = self.byte_index_for_char(pos);
             self.prompt.insert(byte_idx, c);
             self.cursor = pos + 1;
+            self.history_cursor = None;
         }
     }
 
@@ -95,6 +114,7 @@ impl InferState {
                 let end = self.byte_index_for_char(pos);
                 self.prompt.replace_range(start..end, "");
                 self.cursor = pos - 1;
+                self.history_cursor = None;
             }
         }
     }
@@ -135,6 +155,67 @@ impl InferState {
             .unwrap_or(0);
         let next_idx = (current_idx + 1) % SUPPORTED_CAPABILITIES.len();
         self.capability = SUPPORTED_CAPABILITIES[next_idx].to_string();
+        self.history_cursor = None;
+    }
+
+    pub fn edit_prompt(&mut self) {
+        self.edit();
+    }
+
+    fn record_history(&mut self) {
+        if self.prompt.trim().is_empty() {
+            return;
+        }
+        let entry = PromptHistoryEntry {
+            prompt: self.prompt.clone(),
+            capability: self.capability.clone(),
+        };
+        if self.history.back() != Some(&entry) {
+            while self.history.len() >= PROMPT_HISTORY_CAPACITY {
+                self.history.pop_front();
+            }
+            self.history.push_back(entry);
+        }
+        self.history_cursor = None;
+    }
+
+    pub fn history_prev(&mut self) {
+        if self.phase != InferPhase::Editing || self.history.is_empty() {
+            return;
+        }
+        let next_idx = match self.history_cursor {
+            None => self.history.len() - 1,
+            Some(idx) => idx.saturating_sub(1),
+        };
+        self.history_cursor = Some(next_idx);
+        if let Some(entry) = self.history.get(next_idx) {
+            self.prompt = entry.prompt.clone();
+            self.cursor = self.prompt.chars().count();
+            self.capability = entry.capability.clone();
+        }
+    }
+
+    pub fn history_next(&mut self) {
+        if self.phase != InferPhase::Editing {
+            return;
+        }
+        let Some(idx) = self.history_cursor else {
+            return;
+        };
+        if idx + 1 < self.history.len() {
+            let next_idx = idx + 1;
+            self.history_cursor = Some(next_idx);
+            if let Some(entry) = self.history.get(next_idx) {
+                self.prompt = entry.prompt.clone();
+                self.cursor = self.prompt.chars().count();
+                self.capability = entry.capability.clone();
+            }
+        } else {
+            self.history_cursor = None;
+            self.prompt.clear();
+            self.cursor = 0;
+            self.capability = SUPPORTED_CAPABILITIES[0].into();
+        }
     }
 
     pub fn can_confirm(&self) -> bool {
@@ -145,19 +226,59 @@ impl InferState {
                 .is_some_and(|est| est.verdict.allows_execution())
     }
 
+    pub const OUTPUT_PAGE_SCROLL_STEP: u16 = 5;
+
+    pub fn scroll_output_up(&mut self) {
+        self.output_scroll = self.output_scroll.saturating_sub(1);
+    }
+
+    pub fn scroll_output_down(&mut self) {
+        self.output_scroll = self.output_scroll.saturating_add(1);
+    }
+
+    pub fn scroll_output_page_up(&mut self) {
+        self.output_scroll = self
+            .output_scroll
+            .saturating_sub(Self::OUTPUT_PAGE_SCROLL_STEP);
+    }
+
+    pub fn scroll_output_page_down(&mut self) {
+        self.output_scroll = self
+            .output_scroll
+            .saturating_add(Self::OUTPUT_PAGE_SCROLL_STEP);
+    }
+
+    pub fn edit(&mut self) {
+        self.phase = InferPhase::Editing;
+        self.estimate = None;
+        self.result = None;
+        self.error = None;
+        self.output_scroll = 0;
+        self.history_cursor = None;
+    }
+
     pub fn request_preview(&mut self, estimate: CostEstimate) {
-        if self.phase == InferPhase::Editing {
+        if matches!(
+            self.phase,
+            InferPhase::Editing | InferPhase::Done | InferPhase::Failed
+        ) {
             self.estimate = Some(estimate);
+            self.result = None;
+            self.error = None;
+            self.output_scroll = 0;
+            self.history_cursor = None;
             self.phase = InferPhase::Previewing;
         }
     }
 
     pub fn confirm(&mut self) -> bool {
         if self.can_confirm() {
+            self.record_history();
             self.request_id = self.request_id.wrapping_add(1);
             self.active_request_id = Some(self.request_id);
             self.result = None;
             self.error = None;
+            self.output_scroll = 0;
             self.phase = InferPhase::Executing;
             true
         } else {
@@ -168,12 +289,15 @@ impl InferState {
     pub fn complete(&mut self, result: InferenceResult) {
         self.result = Some(result);
         self.error = None;
+        self.output_scroll = 0;
         self.phase = InferPhase::Done;
         self.active_request_id = None;
     }
 
     pub fn fail(&mut self, reason: String) {
+        self.result = None;
         self.error = Some(reason);
+        self.output_scroll = 0;
         self.phase = InferPhase::Failed;
         self.active_request_id = None;
     }
@@ -196,8 +320,10 @@ impl InferState {
 
     pub fn reset(&mut self) {
         let next_request_id = self.request_id;
+        let history = std::mem::take(&mut self.history);
         *self = Self {
             request_id: next_request_id,
+            history,
             ..Self::default()
         };
     }
@@ -328,22 +454,12 @@ fn render_phase_indicator(
     frame.render_widget(Paragraph::new(Line::from(spans)), inner);
 }
 
-fn render_output(
-    frame: &mut Frame<'_>,
-    area: Rect,
+fn output_lines(
     state: &InferState,
     conn: &ConnectionInfo,
     locale: arkhe_l10n::Locale,
-) {
-    let block = Block::default()
-        .title(arkhe_l10n::t_for(locale, "tui.infer.title.output"))
-        .borders(Borders::ALL)
-        .border_style(Palette::border())
-        .style(Palette::base());
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-
-    let lines = if let Some(result) = &state.result {
+) -> Vec<Line<'static>> {
+    if let Some(result) = &state.result {
         let mut out = Vec::new();
         if result.is_demo {
             out.push(Line::from(vec![
@@ -354,7 +470,13 @@ fn render_output(
                 ),
             ]));
         }
-        out.push(Line::from(result.output.clone()));
+        if result.output.is_empty() {
+            out.push(Line::from(""));
+        } else {
+            for line in result.output.lines() {
+                out.push(Line::from(line.to_string()));
+            }
+        }
         out.push(Line::from(""));
         out.push(Line::from(vec![
             Span::styled(
@@ -418,10 +540,14 @@ fn render_output(
         ]));
         out
     } else if let Some(err) = &state.error {
-        vec![Line::from(Span::styled(
-            err.clone(),
-            Style::default().fg(Palette::FAILED),
-        ))]
+        let err_style = Style::default().fg(Palette::FAILED);
+        if err.is_empty() {
+            vec![Line::from(Span::styled(String::new(), err_style))]
+        } else {
+            err.lines()
+                .map(|line| Line::from(Span::styled(line.to_string(), err_style)))
+                .collect()
+        }
     } else if conn.mode == DataSourceMode::Disconnected {
         vec![Line::from(vec![
             Span::styled("\u{2717} ", Style::default().fg(Palette::FAILED)),
@@ -460,9 +586,102 @@ fn render_output(
             arkhe_l10n::t_for(locale, "tui.infer.empty_result"),
             Palette::dim(),
         ))]
+    }
+}
+
+/// Renderiza o modal de detalhe da saída da tela Inferir em tela cheia da área de conteúdo.
+pub fn render_output_modal_with_context(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &InferState,
+    conn: &ConnectionInfo,
+    scroll: u16,
+    locale: arkhe_l10n::Locale,
+) {
+    let lines = output_lines(state, conn, locale);
+    render_wrapped_modal(
+        frame,
+        area,
+        arkhe_l10n::t_for(locale, "tui.infer.title.output"),
+        lines,
+        scroll,
+    );
+}
+
+fn render_output(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &InferState,
+    conn: &ConnectionInfo,
+    locale: arkhe_l10n::Locale,
+) {
+    let lines = output_lines(state, conn, locale);
+
+    let base_title = arkhe_l10n::t_for(locale, "tui.infer.title.output");
+    let inner = Block::default().borders(Borders::ALL).inner(area);
+    let total_lines = wrapped_line_count(&lines, inner.width);
+    let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let viewport_height = usize::from(inner.height);
+    let max_scroll = total_lines
+        .saturating_sub(viewport_height)
+        .min(usize::from(u16::MAX)) as u16;
+    let clamped_scroll = state.output_scroll.min(max_scroll);
+
+    let title = if max_scroll > 0 && viewport_height > 0 {
+        let first_line = usize::from(clamped_scroll) + 1;
+        let last_line = (usize::from(clamped_scroll) + viewport_height).min(total_lines);
+        format!(
+            "{} [{first_line}-{last_line}/{total_lines}] ",
+            base_title.trim_end()
+        )
+    } else {
+        base_title.to_string()
     };
 
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Palette::border())
+        .style(Palette::base());
+    frame.render_widget(block, area);
+    frame.render_widget(paragraph.scroll((clamped_scroll, 0)), inner);
+}
+
+fn wrapped_line_count(lines: &[Line<'_>], width: u16) -> usize {
+    let max_width = usize::from(width);
+    if max_width == 0 {
+        return 0;
+    }
+    lines
+        .iter()
+        .map(|line| {
+            let line_width = line.width();
+            if line_width == 0 {
+                return 1;
+            }
+            let mut rows = 1usize;
+            let mut col = 0usize;
+            for span in &line.spans {
+                for chunk in span.content.split_inclusive(char::is_whitespace) {
+                    let w = chunk.chars().count();
+                    if col > 0 && col + w > max_width {
+                        rows += 1;
+                        col = 0;
+                    }
+                    if w > max_width {
+                        rows += (w - 1) / max_width;
+                        col = w % max_width;
+                        if col == 0 {
+                            col = max_width;
+                        }
+                    } else {
+                        col += w;
+                    }
+                }
+            }
+            rows.max(line_width.div_ceil(max_width))
+        })
+        .sum()
 }
 
 pub fn action_hints(phase: InferPhase) -> String {

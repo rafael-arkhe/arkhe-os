@@ -3,7 +3,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use arkhe_l10n::Locale;
-use axum::http::StatusCode;
+use axum::extract::Request;
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clap::Parser;
@@ -115,6 +118,8 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             runtime_url: None,
             trust_anchor: None,
             runtime_token: None,
+            telemetry_token: None,
+            fail_fast: false,
         }
     );
 
@@ -123,6 +128,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
         "ARKHE_RUNTIME_URL" => Some("http://arkhe-runtime.local:8090".into()),
         "ARKHE_TRUST_ANCHOR" => Some("arkhe:seam-anchor-2026".into()),
         "ARKHE_RUNTIME_TOKEN" => Some("tok-seam".into()),
+        "ARKHE_OS_TELEMETRY_TOKEN" => Some("seam-telemetry-bearer-token-32-bytes-minimum".into()),
         _ => None,
     });
     assert_eq!(
@@ -132,6 +138,8 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             runtime_url: Some("http://arkhe-runtime.local:8090".into()),
             trust_anchor: Some("arkhe:seam-anchor-2026".into()),
             runtime_token: Some("tok-seam".into()),
+            telemetry_token: Some("seam-telemetry-bearer-token-32-bytes-minimum".into()),
+            fail_fast: false,
         }
     );
 
@@ -141,6 +149,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
         "http://127.0.0.1:9001",
         "--runtime-url",
         "http://127.0.0.1:9002",
+        "--fail-fast",
     ]);
     assert_eq!(
         resolve_launch_mode(&flag_cli, |k| match k {
@@ -153,6 +162,8 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             runtime_url: Some("http://127.0.0.1:9002".into()),
             trust_anchor: None,
             runtime_token: None,
+            telemetry_token: None,
+            fail_fast: true,
         }
     );
 
@@ -289,12 +300,14 @@ fn seam_unreachable_live_endpoint_fails_closed_in_runner() {
 
 #[test]
 fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
+    const SEAM_TELEMETRY_TOKEN: &str = "seam-telemetry-bearer-token-32-bytes-minimum-value";
+
     let verified_hash = *blake3::hash(b"seam-verified-ledger-head").as_bytes();
     let verified_hex = hex::encode(verified_hash);
     let hash_for_status = verified_hex.clone();
 
-    let router = Router::new()
-        .route("/health", get(|| async { "OK" }))
+    let expected_auth = format!("Bearer {SEAM_TELEMETRY_TOKEN}");
+    let protected_telemetry = Router::new()
         .route(
             "/status",
             get(move || {
@@ -365,7 +378,31 @@ fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
                     }
                 ]))
             }),
-        );
+        )
+        .route_layer(middleware::from_fn(move |req: Request, next: Next| {
+            let expected_auth = expected_auth.clone();
+            async move {
+                let authorized = req
+                    .headers()
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .map(|v| v == expected_auth)
+                    .unwrap_or(false);
+                if authorized {
+                    next.run(req).await
+                } else {
+                    let mut resp: Response =
+                        (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
+                    resp.headers_mut()
+                        .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+                    resp
+                }
+            }
+        }));
+
+    let router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .merge(protected_telemetry);
 
     let (tx, rx) = std::sync::mpsc::channel();
     let _handle = std::thread::spawn(move || {
@@ -385,9 +422,20 @@ fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
     let addr = rx.recv().expect("receive addr");
     let base_url = format!("http://{addr}");
 
+    // Sem token configurado, o cliente falha fechado como Disconnected contra servidor autenticado.
+    let unauth_config = arkhe_cli_tui::runtime::RuntimeConfig::new(base_url.clone())
+        .with_runtime_url(Some(base_url.clone()));
+    let unauth_source = RuntimeDataSource::from_config_without_polling(unauth_config);
+    unauth_source.poll_once();
+    assert_eq!(
+        unauth_source.connection_info().mode,
+        DataSourceMode::Disconnected
+    );
+
     let config = arkhe_cli_tui::runtime::RuntimeConfig::new(base_url.clone())
         .with_runtime_url(Some(base_url))
-        .with_trust_anchor(Some("arkhe:live-telemetry-node".into()));
+        .with_trust_anchor(Some("arkhe:live-telemetry-node".into()))
+        .with_telemetry_token(Some(SEAM_TELEMETRY_TOKEN.into()));
     let source = RuntimeDataSource::from_config_without_polling(config);
     source.poll_once();
 
@@ -581,5 +629,121 @@ fn live_infer_blocks_exceeded_budget_and_allows_unavailable_budget() {
     assert_eq!(
         live_infer.result.as_ref().map(|r| r.output.as_str()),
         Some("seam-verified:run live")
+    );
+}
+
+#[test]
+fn seam_startup_keeps_disconnected_tui_open_unless_fail_fast() {
+    let unused_addr = {
+        let listener = StdTcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        listener.local_addr().expect("local addr")
+    };
+    let unreachable = format!("http://{unused_addr}");
+    let bin = env!("CARGO_BIN_EXE_arkhe-tui");
+
+    // 1. With --fail-fast, disconnected startup exits immediately with disconnected diagnostic
+    let fail_fast_out = std::process::Command::new(bin)
+        .args(["--endpoint", &unreachable, "--fail-fast"])
+        .env_remove("ARKHE_OS_URL")
+        .env("ARKHE_LANG", "pt-BR")
+        .output()
+        .expect("run arkhe-tui --fail-fast");
+    assert!(
+        !fail_fast_out.status.success(),
+        "expected --fail-fast to exit non-zero when endpoint is unreachable"
+    );
+    let fail_fast_stderr = String::from_utf8_lossy(&fail_fast_out.stderr);
+    assert!(
+        fail_fast_stderr.contains("[DESCONECTADO]") || fail_fast_stderr.contains("[DISCONNECTED]"),
+        "expected --fail-fast stderr to include disconnected banner, got: {fail_fast_stderr}"
+    );
+    assert!(
+        fail_fast_stderr.contains("--demo"),
+        "expected --fail-fast stderr to include demo hint, got: {fail_fast_stderr}"
+    );
+
+    // 2. Without --fail-fast, startup must NOT take the early disconnect exit path
+    let default_out = std::process::Command::new(bin)
+        .args(["--endpoint", &unreachable])
+        .env_remove("ARKHE_OS_URL")
+        .env("ARKHE_LANG", "pt-BR")
+        .output()
+        .expect("run arkhe-tui without --fail-fast");
+    let default_stderr = String::from_utf8_lossy(&default_out.stderr);
+    assert!(
+        !default_stderr.contains("[DESCONECTADO]") && !default_stderr.contains("[DISCONNECTED]"),
+        "default startup must enter runner::run instead of exiting on disconnect, got stderr: {default_stderr}"
+    );
+    assert!(
+        !default_stderr.contains("--demo"),
+        "default startup must not emit startup disconnect exit text, got stderr: {default_stderr}"
+    );
+}
+
+#[test]
+fn seam_ctrl_r_refreshes_disconnected_source_to_live() {
+    let addr = {
+        let listener = StdTcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        listener.local_addr().expect("local addr")
+    };
+    let base_url = format!("http://{addr}");
+
+    let mut config = arkhe_cli_tui::runtime::RuntimeConfig::new(base_url);
+    config.poll_timeout = Duration::from_millis(250);
+    // Long interval so only an immediate Ctrl+R wakeup can transition to Live before the 3s deadline
+    config.poll_interval = Duration::from_secs(60);
+
+    let source = RuntimeDataSource::connect(config);
+    assert_eq!(source.connection_info().mode, DataSourceMode::Disconnected);
+
+    // Boot the server on the previously unreachable address
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let _server = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build delayed server runtime");
+        rt.block_on(async move {
+            let router = Router::new()
+                .route("/health", get(|| async { "OK" }))
+                .route(
+                    "/status",
+                    get(|| async {
+                        Json(json!([
+                            { "name": "liveness", "state": "UP", "detail": "booted after tui start" }
+                        ]))
+                    }),
+                );
+            let listener = tokio::net::TcpListener::bind(addr)
+                .await
+                .expect("rebind ephemeral port");
+            ready_tx.send(()).expect("signal server ready");
+            let _ = axum::serve(listener, router).await;
+        });
+    });
+    ready_rx.recv().expect("wait for server bind");
+
+    let mut app = App::new();
+    let mut infer = InferState::default();
+    let ctrl_r = KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL);
+    let tick_start = Instant::now();
+    handle_key(&mut app, &mut infer, &source, ctrl_r);
+    assert!(
+        tick_start.elapsed() < Duration::from_millis(100),
+        "Ctrl+R must wake poller asynchronously without blocking UI tick"
+    );
+    assert!(
+        app.status_notice.is_some(),
+        "Ctrl+R must set a status notice"
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while source.connection_info().mode != DataSourceMode::Live && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        source.connection_info().mode,
+        DataSourceMode::Live,
+        "Ctrl+R must refresh disconnected RuntimeDataSource to Live before poll_interval"
     );
 }

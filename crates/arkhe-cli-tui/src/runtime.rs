@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -27,6 +27,7 @@ pub struct RuntimeConfig {
     pub runtime_url: Option<String>,
     pub trust_anchor: Option<String>,
     pub runtime_token: Option<String>,
+    pub telemetry_token: Option<String>,
     pub poll_timeout: Duration,
     pub poll_interval: Duration,
     pub execute_timeout: Duration,
@@ -39,6 +40,7 @@ impl RuntimeConfig {
             runtime_url: None,
             trust_anchor: None,
             runtime_token: None,
+            telemetry_token: None,
             poll_timeout: DEFAULT_POLL_TIMEOUT,
             poll_interval: DEFAULT_POLL_INTERVAL,
             execute_timeout: DEFAULT_EXECUTE_TIMEOUT,
@@ -57,6 +59,13 @@ impl RuntimeConfig {
 
     pub fn with_runtime_token(mut self, token: Option<String>) -> Self {
         self.runtime_token = token.filter(|s| !s.trim().is_empty());
+        self
+    }
+
+    pub fn with_telemetry_token(mut self, token: Option<String>) -> Self {
+        self.telemetry_token = token
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         self
     }
 }
@@ -263,6 +272,7 @@ pub struct RuntimeDataSource {
     exec_client: reqwest::Client,
     runtime: Arc<tokio::runtime::Runtime>,
     stop_flag: Arc<AtomicBool>,
+    refresh_signal: Arc<(Mutex<u64>, Condvar)>,
     poller: Option<JoinHandle<()>>,
 }
 
@@ -304,6 +314,7 @@ impl RuntimeDataSource {
             exec_client,
             runtime,
             stop_flag: Arc::new(AtomicBool::new(false)),
+            refresh_signal: Arc::new((Mutex::new(0), Condvar::new())),
             poller: None,
         }
     }
@@ -330,6 +341,7 @@ impl RuntimeDataSource {
         let snapshot = Arc::clone(&self.snapshot);
         let client = self.client.clone();
         let stop_flag = Arc::clone(&self.stop_flag);
+        let refresh_signal = Arc::clone(&self.refresh_signal);
         let interval = config.poll_interval;
 
         let handle = thread::spawn(move || {
@@ -340,17 +352,23 @@ impl RuntimeDataSource {
                 return;
             };
 
-            let step = Duration::from_millis(100);
+            let (lock, cvar) = &*refresh_signal;
+            let mut last_seq = 0u64;
+
             while !stop_flag.load(Ordering::Relaxed) {
-                let mut waited = Duration::ZERO;
-                while waited < interval {
-                    if stop_flag.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    let sleep_for = (interval - waited).min(step);
-                    thread::sleep(sleep_for);
-                    waited += sleep_for;
-                }
+                let guard = match lock.lock() {
+                    Ok(g) => g,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                let (guard, _) = match cvar.wait_timeout_while(guard, interval, |seq| {
+                    *seq == last_seq && !stop_flag.load(Ordering::Relaxed)
+                }) {
+                    Ok(res) => res,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                last_seq = *guard;
+                drop(guard);
+
                 if stop_flag.load(Ordering::Relaxed) {
                     return;
                 }
@@ -368,6 +386,10 @@ impl RuntimeDataSource {
 impl Drop for RuntimeDataSource {
     fn drop(&mut self) {
         self.stop_flag.store(true, Ordering::Relaxed);
+        let (lock, cvar) = &*self.refresh_signal;
+        if let Ok(_guard) = lock.lock() {
+            cvar.notify_all();
+        }
         if let Some(handle) = self.poller.take() {
             let _ = handle.join();
         }
@@ -393,7 +415,11 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
         );
     }
 
-    let status_resp = match client.get(&status_url).send().await {
+    let mut status_req = client.get(&status_url);
+    if let Some(token) = config.telemetry_token.as_deref() {
+        status_req = status_req.bearer_auth(token);
+    }
+    let status_resp = match status_req.send().await {
         Ok(resp) => resp,
         Err(err) => {
             return RuntimeSnapshot::disconnected(config, format!("GET /status: {err}"));
@@ -420,10 +446,11 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     let wormgraph_url = format!("{base}/v1/wormgraph/events?limit={DEFAULT_WORMGRAPH_POLL_LIMIT}");
     let invariants_url = format!("{base}/v1/invariants");
 
+    let telemetry_token = config.telemetry_token.as_deref();
     let (budget_opt, wormgraph_opt, invariants_opt) = tokio::join!(
-        fetch_optional_json::<BudgetDto>(client, &budget_url),
-        fetch_optional_json::<WormEventsWire>(client, &wormgraph_url),
-        fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url),
+        fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token),
+        fetch_optional_json::<WormEventsWire>(client, &wormgraph_url, telemetry_token),
+        fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url, telemetry_token),
     );
 
     let mut capabilities = TelemetryCapabilities::none();
@@ -493,8 +520,13 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
 async fn fetch_optional_json<T: serde::de::DeserializeOwned>(
     client: &reqwest::Client,
     url: &str,
+    bearer_token: Option<&str>,
 ) -> Option<T> {
-    let resp = client.get(url).send().await.ok()?;
+    let mut req = client.get(url);
+    if let Some(token) = bearer_token {
+        req = req.bearer_auth(token);
+    }
+    let resp = req.send().await.ok()?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND || !resp.status().is_success() {
         return None;
     }
@@ -582,6 +614,16 @@ impl DataSource for RuntimeDataSource {
             .read()
             .map(|s| s.capabilities)
             .unwrap_or_else(|_| TelemetryCapabilities::none())
+    }
+
+    fn refresh(&self) {
+        let (lock, cvar) = &*self.refresh_signal;
+        let mut seq = match lock.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *seq = seq.wrapping_add(1);
+        cvar.notify_all();
     }
 
     fn global_state(&self) -> GlobalState {

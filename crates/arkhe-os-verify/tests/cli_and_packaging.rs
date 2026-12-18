@@ -207,10 +207,359 @@ fn systemd_units_reference_existing_workspace_binaries_and_valid_config() {
         "arkhe-mcp.socket não deve colidir com a porta 8080"
     );
 
+    assert!(
+        workspace_bins.contains("arkhe"),
+        "workspace deve expor o binário unificado 'arkhe'; disponíveis: {:?}",
+        workspace_bins
+    );
+
     let debian_rules =
         fs::read_to_string(workspace_root.join("packaging/debian/rules")).expect("debian/rules");
+    assert!(
+        debian_rules.contains("cp target/release/arkhe debian/arkhe-os/usr/bin/"),
+        "packaging/debian/rules deve copiar target/release/arkhe para debian/arkhe-os/usr/bin/"
+    );
     assert!(
         debian_rules.contains("cp target/release/arkhe-* debian/arkhe-os/usr/bin/"),
         "packaging/debian/rules deve copiar target/release/arkhe-* para debian/arkhe-os/usr/bin/"
     );
+}
+
+fn make_temp_test_dir(tag: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("relógio do sistema anterior à época Unix")
+        .as_nanos();
+    let dir =
+        std::env::temp_dir().join(format!("arkhe-verify-{tag}-{}-{nanos}", std::process::id()));
+    fs::create_dir_all(&dir).expect("falha ao criar diretório temporário de teste");
+    dir
+}
+
+fn single_leaf_merkle_root(artifact: &[u8]) -> [u8; 32] {
+    let digest = blake3::hash(artifact);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&[0x00]);
+    hasher.update(digest.as_bytes());
+    *hasher.finalize().as_bytes()
+}
+
+#[test]
+fn arkhe_verify_artifact_subcommand_json_and_exit_codes() {
+    use ed25519_dalek::{Signer, SigningKey};
+
+    let dir = make_temp_test_dir("artifact");
+    let artifact_bytes = b"arkhe-os-artifact-payload-v1";
+    let artifact_path = dir.join("model.safetensors");
+    fs::write(&artifact_path, artifact_bytes).expect("falha ao gravar artefato");
+
+    let signing_key = SigningKey::from_bytes(&[0x42u8; 32]);
+    let signature = signing_key.sign(artifact_bytes);
+    let expected_hash = *blake3::hash(artifact_bytes).as_bytes();
+    let verifying_key = signing_key.verifying_key().to_bytes();
+    let root = single_leaf_merkle_root(artifact_bytes);
+
+    let evidence_path = dir.join("evidence.json");
+    let evidence_json = serde_json::json!({
+        "expected_blake3": hex::encode(expected_hash),
+        "verifying_key": hex::encode(verifying_key),
+        "signature": hex::encode(signature.to_bytes()),
+        "leaf_index": 0,
+        "siblings": [],
+        "root": hex::encode(root),
+    });
+    fs::write(
+        &evidence_path,
+        serde_json::to_string_pretty(&evidence_json).expect("serializar evidência"),
+    )
+    .expect("falha ao gravar evidence.json");
+
+    // Exit code 0: VERIFIED com --evidence e --json.
+    let ok_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "verify",
+            artifact_path.to_str().unwrap(),
+            "--evidence",
+            evidence_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar arkhe-verify verify");
+    assert_eq!(
+        ok_out.status.code(),
+        Some(0),
+        "esperado exit 0, obtido {:?}; stdout={}, stderr={}",
+        ok_out.status.code(),
+        String::from_utf8_lossy(&ok_out.stdout),
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&ok_out.stdout).expect("stdout deve ser JSON válido");
+    assert_eq!(parsed["status"], "VERIFIED");
+    assert_eq!(parsed["exit_code"], 0);
+    assert_eq!(parsed["artifact"], artifact_path.to_str().unwrap());
+    assert_eq!(parsed["record_hash"], hex::encode(expected_hash));
+    let gates = parsed["gates"].as_array().expect("gates deve ser array");
+    assert_eq!(gates.len(), 4);
+    for (idx, gate) in gates.iter().enumerate() {
+        assert_eq!(gate["gate_id"], idx as u64);
+        assert_eq!(gate["code"], "GATE_PASS");
+        assert_eq!(gate["status"], "VERIFIED");
+    }
+
+    // Exit code 0: flags explícitas (--hash, --key, --sig, --root) e saída humana pt-BR.
+    let human_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .env("ARKHE_LANG", "pt-BR")
+        .args([
+            "verify",
+            artifact_path.to_str().unwrap(),
+            "--hash",
+            &hex::encode(expected_hash),
+            "--key",
+            &hex::encode(verifying_key),
+            "--sig",
+            &hex::encode(signature.to_bytes()),
+            "--root",
+            &hex::encode(root),
+            "--leaf-index",
+            "0",
+        ])
+        .output()
+        .expect("falha ao executar arkhe-verify verify com flags explícitas");
+    assert_eq!(human_out.status.code(), Some(0));
+    let human_stdout = String::from_utf8_lossy(&human_out.stdout);
+    assert!(human_stdout.contains("Resultado: VERIFIED"));
+    assert!(human_stdout.contains("Código de Saída: 0"));
+
+    // Exit code 1: erro de CLI/E/S (arquivo inexistente e argumentos ausentes).
+    let io_err = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "verify",
+            dir.join("nao-existe.bin").to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar arkhe-verify com arquivo ausente");
+    assert_eq!(io_err.status.code(), Some(1));
+
+    let cli_err = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args(["verify", "--json"])
+        .output()
+        .expect("falha ao executar arkhe-verify sem alvo");
+    assert_eq!(cli_err.status.code(), Some(1));
+
+    // Exit code 1: Gate 0 (entrada vazia / malformada).
+    let empty_path = dir.join("empty.bin");
+    fs::write(&empty_path, b"").expect("falha ao gravar arquivo vazio");
+    let gate0_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "verify",
+            empty_path.to_str().unwrap(),
+            "--evidence",
+            evidence_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar arkhe-verify em arquivo vazio");
+    assert_eq!(gate0_out.status.code(), Some(1));
+    let gate0_json: serde_json::Value =
+        serde_json::from_slice(&gate0_out.stdout).expect("JSON válido no Gate 0");
+    assert_eq!(gate0_json["exit_code"], 1);
+    assert_eq!(gate0_json["gates"][0]["code"], "GATE_EMPTY_INPUT");
+
+    // Exit code 2: Gate 1 (digest BLAKE3 divergente).
+
+    let bad_hash_path = dir.join("bad_hash.json");
+    let mut bad_hash = evidence_json.clone();
+    bad_hash["expected_blake3"] = serde_json::Value::String(hex::encode([0xFFu8; 32]));
+    fs::write(&bad_hash_path, bad_hash.to_string()).expect("gravar bad_hash.json");
+    let gate1_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "verify",
+            artifact_path.to_str().unwrap(),
+            "--evidence",
+            bad_hash_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar arkhe-verify com hash divergente");
+    assert_eq!(gate1_out.status.code(), Some(2));
+    let gate1_json: serde_json::Value =
+        serde_json::from_slice(&gate1_out.stdout).expect("JSON válido no Gate 1");
+    assert_eq!(gate1_json["exit_code"], 2);
+    assert_eq!(gate1_json["gates"][1]["code"], "GATE_HASH_MISMATCH");
+
+    // Exit code 3: fail-closed sem evidência e assinatura Ed25519 inválida.
+    let no_evidence_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args(["verify", artifact_path.to_str().unwrap(), "--json"])
+        .output()
+        .expect("falha ao executar arkhe-verify sem evidência");
+    assert_eq!(no_evidence_out.status.code(), Some(3));
+    let no_ev_json: serde_json::Value =
+        serde_json::from_slice(&no_evidence_out.stdout).expect("JSON válido sem evidência");
+    assert_eq!(no_ev_json["exit_code"], 3);
+    assert_eq!(no_ev_json["gates"][2]["code"], "GATE_EVIDENCE_REQUIRED");
+
+    let bad_sig_path = dir.join("bad_sig.json");
+    let mut bad_sig = evidence_json.clone();
+    bad_sig["signature"] = serde_json::Value::String(hex::encode([0xAAu8; 64]));
+    fs::write(&bad_sig_path, bad_sig.to_string()).expect("gravar bad_sig.json");
+    let gate2_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "verify",
+            artifact_path.to_str().unwrap(),
+            "--evidence",
+            bad_sig_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar arkhe-verify com assinatura inválida");
+    assert_eq!(gate2_out.status.code(), Some(3));
+    let gate2_json: serde_json::Value =
+        serde_json::from_slice(&gate2_out.stdout).expect("JSON válido no Gate 2");
+    assert_eq!(gate2_json["exit_code"], 3);
+    assert_eq!(gate2_json["gates"][2]["code"], "GATE_SIGNATURE_REJECTED");
+
+    // Exit code 4: Gate 3 (prova de inclusão Merkle inválida).
+    let bad_root_path = dir.join("bad_root.json");
+    let mut bad_root = evidence_json;
+    bad_root["root"] = serde_json::Value::String(hex::encode([0x11u8; 32]));
+    fs::write(&bad_root_path, bad_root.to_string()).expect("gravar bad_root.json");
+    let gate3_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "verify",
+            artifact_path.to_str().unwrap(),
+            "--evidence",
+            bad_root_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar arkhe-verify com raiz Merkle inválida");
+    assert_eq!(gate3_out.status.code(), Some(4));
+    let gate3_json: serde_json::Value =
+        serde_json::from_slice(&gate3_out.stdout).expect("JSON válido no Gate 3");
+    assert_eq!(gate3_json["exit_code"], 4);
+    assert_eq!(
+        gate3_json["gates"][3]["code"],
+        "GATE_INCLUSION_PROOF_INVALID"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn arkhe_verify_mldsa65_envelope_subcommand_blocks_downgrade() {
+    use arkhe_os_verify::{
+        emit_ml_dsa_65_envelope, Fips204Context, MmrProofRef, ReceiptEnvelope, SuiteId,
+        RECEIPT_ENVELOPE_VERSION_V1,
+    };
+
+    let dir = make_temp_test_dir("envelope");
+    let payload = b"arkhe-os-cli-mldsa65-envelope-v1";
+    let mmr = Some(MmrProofRef {
+        root: [0x5Au8; 32],
+        leaf_index: 1,
+        total_leaves: 4,
+    });
+    let (env, pk) = emit_ml_dsa_65_envelope(
+        payload,
+        Fips204Context::ReceiptEnvelopeV1,
+        mmr,
+        &[0x65u8; 32],
+    )
+    .expect("emitir envelope ML-DSA-65");
+
+    let env_path = dir.join("receipt.cbor");
+    let pk_path = dir.join("pubkey.bin");
+    fs::write(&env_path, env.encode_cbor()).expect("gravar receipt.cbor");
+    fs::write(&pk_path, pk).expect("gravar pubkey.bin");
+
+    // Exit code 0: envelope ML-DSA-65 válido.
+    let ok_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "verify",
+            "--envelope",
+            env_path.to_str().unwrap(),
+            "--key",
+            pk_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar arkhe-verify verify --envelope");
+    assert_eq!(
+        ok_out.status.code(),
+        Some(0),
+        "esperado exit 0 para envelope ML-DSA-65 válido; stdout={}, stderr={}",
+        String::from_utf8_lossy(&ok_out.stdout),
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    let ok_json: serde_json::Value =
+        serde_json::from_slice(&ok_out.stdout).expect("stdout JSON válido");
+    assert_eq!(ok_json["status"], "VERIFIED");
+    assert_eq!(ok_json["exit_code"], 0);
+    assert_eq!(ok_json["record_hash"], hex::encode(env.canonical_digest()));
+
+    // Exit code 3: downgrade para Ed25519 rejeitado sob SuitePolicy::mldsa65_only().
+    let downgrade_ed = ReceiptEnvelope {
+        version: RECEIPT_ENVELOPE_VERSION_V1,
+        suite: SuiteId::Ed25519,
+        context: Fips204Context::LegacyEmpty,
+        payload_digest: env.payload_digest,
+        mmr_proof: mmr,
+        signature: vec![0u8; 64],
+    };
+    let ed_path = dir.join("downgrade_ed25519.cbor");
+    let ed_pk_path = dir.join("ed_pubkey.bin");
+    fs::write(&ed_path, downgrade_ed.encode_cbor()).expect("gravar downgrade_ed25519.cbor");
+    fs::write(&ed_pk_path, [0u8; 32]).expect("gravar ed_pubkey.bin");
+
+    let ed_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "verify",
+            "--envelope",
+            ed_path.to_str().unwrap(),
+            "--key",
+            ed_pk_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar arkhe-verify com envelope Ed25519");
+    assert_eq!(ed_out.status.code(), Some(3));
+    let ed_json: serde_json::Value =
+        serde_json::from_slice(&ed_out.stdout).expect("JSON válido no downgrade Ed25519");
+    assert_eq!(ed_json["status"], "FAILED");
+    assert_eq!(ed_json["exit_code"], 3);
+    assert_eq!(ed_json["gates"][2]["code"], "GATE_SIGNATURE_REJECTED");
+
+    // Exit code 3: chave ausente falha fechado.
+    let missing_key_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args(["verify", "--envelope", env_path.to_str().unwrap(), "--json"])
+        .output()
+        .expect("falha ao executar arkhe-verify sem --key");
+    assert_eq!(missing_key_out.status.code(), Some(3));
+    let missing_key_json: serde_json::Value =
+        serde_json::from_slice(&missing_key_out.stdout).expect("JSON válido sem --key");
+    assert_eq!(missing_key_json["exit_code"], 3);
+    assert_eq!(
+        missing_key_json["gates"][2]["code"],
+        "GATE_EVIDENCE_REQUIRED"
+    );
+
+    // Exit code 1: CBOR malformado falha fechado (MalformedInput).
+    let malformed_path = dir.join("malformed.cbor");
+    fs::write(&malformed_path, b"\xff\xfe\xfdnot-valid-cbor").expect("gravar malformed.cbor");
+    let malformed_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "verify",
+            "--envelope",
+            malformed_path.to_str().unwrap(),
+            "--key",
+            pk_path.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar arkhe-verify com CBOR malformado");
+    assert_eq!(malformed_out.status.code(), Some(1));
+
+    let _ = fs::remove_dir_all(&dir);
 }

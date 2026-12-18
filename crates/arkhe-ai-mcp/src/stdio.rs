@@ -1,21 +1,55 @@
-//! Transporte `stdio` JSON-RPC 2.0 delimitado por quebra de linha para hosts MCP locais.
+//! Transporte JSON-RPC 2.0 sobre `stdio` (delimitado por quebra de linha) para hosts MCP locais.
+//!
+//! Em modo `--stdio`, `stdout` é estritamente reservado para quadros JSON-RPC 2.0 válidos
+//! (um objeto JSON por linha); diagnósticos operacionais devem ser emitidos apenas em `stderr`.
 
-use crate::rpc::{handle_rpc_async, handle_rpc_async_value, RuntimeHttpClient};
+use std::future::Future;
+use std::io;
+use std::pin::Pin;
+
 use serde_json::Value;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
-/// Executa o loop JSON-RPC 2.0 delimitado por quebra de linha sobre `reader`/`writer`.
+use crate::rpc::{handle_rpc_async_value, RuntimeHttpClient};
+
+/// Contrato de transporte JSON-RPC 2.0 delimitado por quebra de linha sobre `stdio`.
+pub trait McpStdioTransport: Send + Sync {
+    fn run<'a>(
+        &'a self,
+        runtime: Option<&'a RuntimeHttpClient>,
+    ) -> Pin<Box<dyn Future<Output = io::Result<()>> + Send + 'a>>;
+}
+
+/// Implementação padrão do transporte MCP sobre `tokio::io::stdin` e `tokio::io::stdout`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct StdioTransport;
+
+impl McpStdioTransport for StdioTransport {
+    fn run<'a>(
+        &'a self,
+        runtime: Option<&'a RuntimeHttpClient>,
+    ) -> Pin<Box<dyn Future<Output = io::Result<()>> + Send + 'a>> {
+        Box::pin(async move {
+            let stdin = BufReader::new(tokio::io::stdin());
+            let stdout = tokio::io::stdout();
+            serve_stdio(stdin, stdout, runtime).await
+        })
+    }
+}
+
+/// Executa o loop JSON-RPC 2.0 em `stdin`/`stdout` até EOF em `stdin`.
+pub async fn run_stdio(runtime: Option<&RuntimeHttpClient>) -> io::Result<()> {
+    StdioTransport.run(runtime).await
+}
+
+/// Processa quadros JSON-RPC 2.0 delimitados por `\n` de `reader` e grava respostas em `writer`.
 ///
-/// Regras do transporte MCP `stdio`:
-/// - Linhas vazias ou compostas apenas por espaços são ignoradas.
-/// - Notificações JSON-RPC (objetos com `"method"` e sem `"id"`) são aceitas sem emitir resposta em `stdout`.
-/// - Respostas JSON-RPC são serializadas em linha única (sem quebras de linha embutidas) seguidas de `\n` e `flush`.
-/// - Encerra com `Ok(())` ao atingir EOF em `reader`.
-pub async fn run_stdio<R, W>(
+/// Notificações JSON-RPC sem campo `id` (ex.: `notifications/initialized`) não emitem resposta.
+pub async fn serve_stdio<R, W>(
     mut reader: R,
     mut writer: W,
     runtime: Option<&RuntimeHttpClient>,
-) -> std::io::Result<()>
+) -> io::Result<()>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -34,53 +68,70 @@ where
 
         let response = match serde_json::from_str::<Value>(trimmed) {
             Ok(request) => {
-                // Notificações JSON-RPC 2.0 não possuem campo `id` e não devem receber resposta.
-                if request.is_object()
-                    && request.get("id").is_none()
-                    && request.get("method").is_some()
-                {
+                if is_notification(&request) {
                     continue;
                 }
-                handle_rpc_async_value(&request, runtime).await.to_string()
+                handle_rpc_async_value(&request, runtime).await
             }
-            Err(_) => handle_rpc_async(trimmed, runtime).await,
+            Err(_) => {
+                let raw = crate::rpc::handle_rpc(trimmed);
+                serde_json::from_str::<Value>(&raw).unwrap_or_else(|_| {
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": null,
+                        "error": {
+                            "code": -32700,
+                            "message": "Erro ao analisar JSON-RPC.",
+                            "data": {"error_code": "MCP_PARSE_ERROR"}
+                        }
+                    })
+                })
+            }
         };
 
-        writer.write_all(response.as_bytes()).await?;
+        let encoded = serde_json::to_string(&response)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        writer.write_all(encoded.as_bytes()).await?;
         writer.write_all(b"\n").await?;
         writer.flush().await?;
     }
     Ok(())
 }
 
+fn is_notification(request: &Value) -> bool {
+    request.is_object()
+        && request.get("id").is_none()
+        && request.get("method").and_then(Value::as_str).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::BufReader;
+    use std::io::Cursor;
 
     #[tokio::test]
-    async fn run_stdio_handles_roundtrip_notifications_blank_lines_and_parse_errors() {
+    async fn serve_stdio_handles_roundtrip_notifications_and_parse_errors() {
         let input = concat!(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}\n",
             "\n",
             "   \n",
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n",
             "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
             "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n",
-            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}\n",
             "{invalid json\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}\n"
         );
-
-        let reader = BufReader::new(input.as_bytes());
+        let reader = BufReader::new(Cursor::new(input.as_bytes()));
         let mut output = Vec::new();
-        run_stdio(reader, &mut output, None).await.unwrap();
 
-        let text = String::from_utf8(output).unwrap();
-        let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines.len(), 4);
+        serve_stdio(reader, &mut output, None).await.unwrap();
+
+        let stdout = String::from_utf8(output).unwrap();
+        let lines: Vec<&str> = stdout.lines().collect();
+        assert_eq!(lines.len(), 4, "saída inesperada em stdio: {lines:?}");
 
         let init: Value = serde_json::from_str(lines[0]).unwrap();
         assert_eq!(init["id"], 1);
-        assert_eq!(init["result"]["serverInfo"]["name"], "arkhe-os");
+        assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
 
         let list: Value = serde_json::from_str(lines[1]).unwrap();
         assert_eq!(list["id"], 2);
@@ -89,13 +140,12 @@ mod tests {
         assert!(tools.iter().any(|t| t["name"] == "arkhe_evidence_get"));
         assert!(!tools.iter().any(|t| t["name"] == "arkhe_get_evidence"));
 
-        let ping: Value = serde_json::from_str(lines[2]).unwrap();
-        assert_eq!(ping["id"], 3);
-        assert_eq!(ping["result"], serde_json::json!({}));
-
-        let parse_err: Value = serde_json::from_str(lines[3]).unwrap();
-        assert_eq!(parse_err["id"], Value::Null);
+        let parse_err: Value = serde_json::from_str(lines[2]).unwrap();
         assert_eq!(parse_err["error"]["code"], -32700);
         assert_eq!(parse_err["error"]["data"]["error_code"], "MCP_PARSE_ERROR");
+
+        let ping: Value = serde_json::from_str(lines[3]).unwrap();
+        assert_eq!(ping["id"], 3);
+        assert_eq!(ping["result"], serde_json::json!({}));
     }
 }

@@ -405,7 +405,12 @@ pub mod axum_metrics {
                 .get(header::AUTHORIZATION)
                 .and_then(|v| v.to_str().ok());
             if !verify_bearer_header(auth, expected) {
-                return (StatusCode::UNAUTHORIZED, "unauthorized\n").into_response();
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    [(header::WWW_AUTHENTICATE, "Bearer")],
+                    "unauthorized\n",
+                )
+                    .into_response();
             }
         }
         metrics_handler().await
@@ -623,6 +628,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(unauth.status(), axum::http::StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            unauth
+                .headers()
+                .get(axum::http::header::WWW_AUTHENTICATE)
+                .and_then(|v| v.to_str().ok()),
+            Some("Bearer")
+        );
 
         let auth = app
             .oneshot(

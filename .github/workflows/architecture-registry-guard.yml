@@ -15,10 +15,10 @@ concurrency:
 jobs:
   canonical-registry-guard:
     name: Validar registro arquitetural canônico (reutilizável)
-    uses: rafael-arkhe/arkhe-chain/.github/workflows/architecture-registry-guard.yml@7be877d698b87f8d9a0cd2497513dda2608f8c37 # canonical-registry-guard
+    uses: rafael-arkhe/arkhe-chain/.github/workflows/architecture-registry-guard.yml@b1d7d51de9bcbfb78c8c147ba1cbb10534ece65b # canonical-registry-guard
     with:
       repo: rafael-arkhe/arkhe-os
-      registry_ref: 7be877d698b87f8d9a0cd2497513dda2608f8c37
+      registry_ref: b1d7d51de9bcbfb78c8c147ba1cbb10534ece65b
 
   arkhe-observability-parity:
     name: Verificar paridade byte a byte de arkhe-observability
@@ -32,7 +32,8 @@ jobs:
 
       - name: Verificar checksum SHA-256 de arkhe-observability/src/lib.rs
         env:
-          EXPECTED_SHA256: 20e3535a8e4c97e1572fda9187d15de6b170a460cc1c9adadf1b31ac61854fc4
+          # Base canônica arkhe-chain@9bec1318f54ec7c3583da385bb09c257c3e6e184 + delta de segurança #226 (WWW-Authenticate: Bearer em HTTP 401)
+          EXPECTED_SHA256: c4b14b25df1b88760d951bb1afe0101e3fcb88618df50ef3ed4d78c5df2fc04d
           CANONICAL_REV: 9bec1318f54ec7c3583da385bb09c257c3e6e184
           MIRROR_PATH: crates/arkhe-observability/src/lib.rs
         run: |

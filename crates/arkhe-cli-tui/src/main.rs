@@ -25,11 +25,13 @@ fn main() -> ExitCode {
             runtime_url,
             trust_anchor,
             runtime_token,
+            telemetry_token,
         } => {
             let config = RuntimeConfig::new(endpoint)
                 .with_runtime_url(runtime_url)
                 .with_trust_anchor(trust_anchor)
-                .with_runtime_token(runtime_token);
+                .with_runtime_token(runtime_token)
+                .with_telemetry_token(telemetry_token);
             let data = RuntimeDataSource::connect(config);
             let conn = data.connection_info();
             if conn.mode == DataSourceMode::Disconnected {
@@ -67,6 +69,7 @@ mod tests {
                 runtime_url: None,
                 trust_anchor: None,
                 runtime_token: None,
+                telemetry_token: None,
             }
         );
     }
@@ -78,6 +81,9 @@ mod tests {
             "ARKHE_OS_URL" => Some("http://arkhe-os:8080".into()),
             "ARKHE_RUNTIME_URL" => Some("http://arkhe-runtime:8090".into()),
             "ARKHE_TRUST_ANCHOR" => Some("arkhe:reference-node-2026".into()),
+            "ARKHE_OS_TELEMETRY_TOKEN" => {
+                Some("tui-telemetry-bearer-token-32-bytes-minimum-value".into())
+            }
             _ => None,
         });
         assert_eq!(
@@ -87,6 +93,7 @@ mod tests {
                 runtime_url: Some("http://arkhe-runtime:8090".into()),
                 trust_anchor: Some("arkhe:reference-node-2026".into()),
                 runtime_token: None,
+                telemetry_token: Some("tui-telemetry-bearer-token-32-bytes-minimum-value".into()),
             }
         );
 
@@ -109,6 +116,7 @@ mod tests {
                 runtime_url: Some("http://10.0.0.6:9090".into()),
                 trust_anchor: None,
                 runtime_token: None,
+                telemetry_token: None,
             }
         );
     }

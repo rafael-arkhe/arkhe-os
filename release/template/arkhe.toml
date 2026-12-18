@@ -1,7 +1,8 @@
 # Arkhe Node Reference Configuration
 [node]
 trust_anchor = "arkhe:reference-node-2026"
-listen_addr = "0.0.0.0:8080"
+# Padrão loopback; defina ARKHE_OS_ADDR="0.0.0.0:8080" explicitamente em contêineres.
+listen_addr = "127.0.0.1:8080"
 mcp_addr = "0.0.0.0:8081"
 pqc_enabled = true
 memory_budget_mb = 512

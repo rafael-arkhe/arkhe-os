@@ -4,7 +4,7 @@ use crate::rpc::{
     handle_rpc, handle_rpc_async_value, McpErrorPayload, RuntimeHttpClient,
     MCP_PROTOCOL_VERSION_LATEST,
 };
-use crate::session::{InMemorySessionStore, McpSessionStore, MCP_SESSION_ID_HEADER};
+use crate::session::{InMemorySessionStore, McpSessionStore, SessionConfig, MCP_SESSION_ID_HEADER};
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use axum::{
     body::Body,
@@ -66,6 +66,71 @@ fn constant_time_token_eq(provided: &str, expected: &str) -> bool {
     diff == 0
 }
 
+/// Origens loopback padrão permitidas pelo transporte Streamable HTTP conforme MCP 2025-03-26.
+pub fn default_allowed_origins() -> Vec<String> {
+    vec![
+        "http://localhost".to_string(),
+        "http://127.0.0.1".to_string(),
+        "http://[::1]".to_string(),
+        "https://localhost".to_string(),
+        "https://127.0.0.1".to_string(),
+        "https://[::1]".to_string(),
+    ]
+}
+
+/// Configuração HTTP do servidor Streamable HTTP MCP (allowlist de `Origin` e limites de sessão).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpConfig {
+    pub allowed_origins: Vec<String>,
+    pub session: SessionConfig,
+}
+
+impl HttpConfig {
+    pub fn new(allowed_origins: Vec<String>, session: SessionConfig) -> Self {
+        Self {
+            allowed_origins,
+            session,
+        }
+    }
+
+    /// Constrói a configuração HTTP a partir de `ARKHE_MCP_ALLOWED_ORIGINS` (lista separada por vírgulas)
+    /// e das variáveis de sessão (`ARKHE_MCP_MAX_SESSIONS`, `ARKHE_MCP_SESSION_IDLE_TTL_SECS`).
+    pub fn from_env() -> Self {
+        let allowed_origins = match std::env::var("ARKHE_MCP_ALLOWED_ORIGINS") {
+            Ok(raw) if !raw.trim().is_empty() => raw
+                .split(',')
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
+                .map(ToOwned::to_owned)
+                .collect(),
+            _ => default_allowed_origins(),
+        };
+        Self {
+            allowed_origins,
+            session: SessionConfig::from_env(),
+        }
+    }
+
+    pub fn with_allowed_origins(mut self, allowed_origins: Vec<String>) -> Self {
+        self.allowed_origins = allowed_origins;
+        self
+    }
+
+    pub fn with_session_config(mut self, session: SessionConfig) -> Self {
+        self.session = session;
+        self
+    }
+}
+
+impl Default for HttpConfig {
+    fn default() -> Self {
+        Self {
+            allowed_origins: default_allowed_origins(),
+            session: SessionConfig::default(),
+        }
+    }
+}
+
 /// Estado compartilhado das sondas de prontidão, autenticação Bearer de entrada, sessões Streamable HTTP e cliente HTTP do `arkhe-runtime`.
 #[derive(Clone)]
 pub struct McpProbeState {
@@ -74,26 +139,32 @@ pub struct McpProbeState {
     runtime_client: Option<RuntimeHttpClient>,
     mcp_token: Option<Arc<String>>,
     session_store: Arc<dyn McpSessionStore>,
+    http_config: HttpConfig,
 }
 
 impl McpProbeState {
     pub fn new(ready: bool) -> Self {
+        let http_config = HttpConfig::default();
+        let session_store = Arc::new(InMemorySessionStore::with_config(
+            http_config.session.clone(),
+        ));
         Self {
             ready: Arc::new(AtomicBool::new(ready)),
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
             runtime_client: None,
             mcp_token: None,
-            session_store: Arc::new(InMemorySessionStore::new()),
+            session_store,
+            http_config,
         }
     }
 
-    /// Constrói estado a partir de `ARKHE_MCP_TOKEN` (autenticação de entrada) e
-    /// `ARKHE_RUNTIME_URL` / `ARKHE_RUNTIME_TOKEN` (cliente de saída).
+    /// Constrói estado a partir de `ARKHE_MCP_TOKEN` (autenticação de entrada),
+    /// `ARKHE_MCP_ALLOWED_ORIGINS` / limites de sessão e `ARKHE_RUNTIME_URL` / `ARKHE_RUNTIME_TOKEN`.
     ///
     /// Mantém `ARKHE_MCP_TOKEN` estritamente separado de `ARKHE_RUNTIME_TOKEN`: se
     /// `ARKHE_MCP_TOKEN` estiver ausente ou inválido, `POST /mcp` falha fechado com HTTP 503.
     pub fn from_env() -> Self {
-        let mut state = Self::new(true);
+        let mut state = Self::new(true).with_http_config(HttpConfig::from_env());
         state.runtime_client = RuntimeHttpClient::from_env();
         match std::env::var("ARKHE_MCP_TOKEN") {
             Ok(raw) => match validate_mcp_token(&raw) {
@@ -116,6 +187,21 @@ impl McpProbeState {
             }
         }
         state
+    }
+
+    pub fn with_http_config(mut self, config: HttpConfig) -> Self {
+        self.session_store = Arc::new(InMemorySessionStore::with_config(config.session.clone()));
+        self.http_config = config;
+        self
+    }
+
+    pub fn with_allowed_origins(mut self, allowed_origins: Vec<String>) -> Self {
+        self.http_config.allowed_origins = allowed_origins;
+        self
+    }
+
+    pub fn http_config(&self) -> &HttpConfig {
+        &self.http_config
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {

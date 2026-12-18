@@ -1,12 +1,90 @@
 //! Gerenciamento do ciclo de vida de sessões Streamable HTTP (`Mcp-Session-Id`).
 
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::RwLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Nome canônico do cabeçalho HTTP de sessão Streamable HTTP da especificação MCP 2025-03-26.
 pub const MCP_SESSION_ID_HEADER: &str = "Mcp-Session-Id";
+
+/// Limite padrão de sessões Streamable HTTP simultâneas em memória.
+pub const DEFAULT_MAX_SESSIONS: usize = 1024;
+
+/// Tempo de vida ocioso (TTL) padrão de uma sessão Streamable HTTP em memória (30 minutos).
+pub const DEFAULT_SESSION_IDLE_TTL: Duration = Duration::from_secs(30 * 60);
+
+/// Configuração de capacidade máxima e expiração por inatividade do armazenamento de sessões MCP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionConfig {
+    pub max_sessions: usize,
+    pub idle_ttl: Duration,
+}
+
+impl SessionConfig {
+    pub fn new(max_sessions: usize, idle_ttl: Duration) -> Self {
+        Self {
+            max_sessions,
+            idle_ttl,
+        }
+    }
+
+    /// Constrói configuração de sessão a partir de `ARKHE_MCP_MAX_SESSIONS` e
+    /// `ARKHE_MCP_SESSION_IDLE_TTL_SECS`, aplicando padrões seguros quando ausentes.
+    pub fn from_env() -> Self {
+        let max_sessions = std::env::var("ARKHE_MCP_MAX_SESSIONS")
+            .ok()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .unwrap_or(DEFAULT_MAX_SESSIONS);
+        let idle_ttl = std::env::var("ARKHE_MCP_SESSION_IDLE_TTL_SECS")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map(Duration::from_secs)
+            .unwrap_or(DEFAULT_SESSION_IDLE_TTL);
+        Self {
+            max_sessions,
+            idle_ttl,
+        }
+    }
+}
+
+impl Default for SessionConfig {
+    fn default() -> Self {
+        Self {
+            max_sessions: DEFAULT_MAX_SESSIONS,
+            idle_ttl: DEFAULT_SESSION_IDLE_TTL,
+        }
+    }
+}
+
+/// Erros retornados pelo armazenamento de sessões Streamable HTTP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionStoreError {
+    /// Limite máximo de sessões simultâneas atingido após purga de sessões expiradas.
+    CapacityExceeded { max_sessions: usize },
+    /// Falha ao obter entropia criptográfica do CSPRNG do sistema operacional.
+    EntropyFailure(String),
+}
+
+impl fmt::Display for SessionStoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CapacityExceeded { max_sessions } => write!(
+                f,
+                "limite máximo de sessões MCP atingido ({max_sessions} sessões ativas)"
+            ),
+            Self::EntropyFailure(reason) => {
+                write!(
+                    f,
+                    "falha ao gerar entropia criptográfica para sessão MCP: {reason}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for SessionStoreError {}
 
 /// Metadados de uma sessão MCP ativa negociada via `POST /mcp` (`initialize`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,11 +116,24 @@ pub trait McpSessionStore: Send + Sync {
 pub struct InMemorySessionStore {
     sessions: RwLock<HashMap<String, McpSession>>,
     counter: AtomicU64,
+    config: SessionConfig,
 }
 
 impl InMemorySessionStore {
     pub fn new() -> Self {
-        Self::default()
+        Self::with_config(SessionConfig::default())
+    }
+
+    pub fn with_config(config: SessionConfig) -> Self {
+        Self {
+            sessions: RwLock::new(HashMap::new()),
+            counter: AtomicU64::new(0),
+            config,
+        }
+    }
+
+    pub fn config(&self) -> &SessionConfig {
+        &self.config
     }
 
     fn next_session_id(&self) -> (String, u64) {

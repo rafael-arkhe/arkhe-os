@@ -204,7 +204,7 @@ async fn load_telemetry_snapshot(telemetry: Arc<NodeTelemetry>) -> Arc<Telemetry
     let fallback = Arc::clone(&telemetry);
     tokio::task::spawn_blocking(move || telemetry.snapshot())
         .await
-        .unwrap_or_else(|_| fallback.ephemeral_snapshot())
+        .unwrap_or_else(|_| fallback.fallback_snapshot())
 }
 
 async fn status_handler(State(state): State<RuntimeProbeState>) -> Json<Vec<ComponentStatus>> {
@@ -294,6 +294,11 @@ pub fn build_router(state: RuntimeProbeState) -> Router {
         .route("/readyz", get(readyz))
         .with_state(state.clone())
         .merge(telemetry_router(state))
+}
+
+/// Serve um roteador do `arkhe-os-core` sobre um `TcpListener` já vinculado.
+pub async fn serve(listener: tokio::net::TcpListener, router: Router) -> std::io::Result<()> {
+    axum::serve(listener, router).await
 }
 
 #[cfg(test)]

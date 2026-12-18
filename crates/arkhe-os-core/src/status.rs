@@ -8,6 +8,78 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+/// Erro estruturado de leitura da telemetria SQLite do WormGraph.
+#[derive(Debug)]
+pub enum WormGraphReadError {
+    /// Nenhum arquivo SQLite (`wormgraph.db` ou `index.db`) foi encontrado no diretório configurado.
+    NotFound,
+    /// Falha de abertura ou consulta no SQLite.
+    Sqlite(rusqlite::Error),
+}
+
+impl WormGraphReadError {
+    /// Classificação limitada de baixa cardinalidade para métricas Prometheus e logs.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::NotFound => "not_found",
+            Self::Sqlite(err) => match err {
+                rusqlite::Error::SqliteFailure(ffi_err, _) => match ffi_err.code {
+                    rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked => {
+                        "busy"
+                    }
+                    rusqlite::ErrorCode::CannotOpen => "cannot_open",
+                    rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt => {
+                        "corrupt"
+                    }
+                    rusqlite::ErrorCode::SchemaChanged => "schema",
+                    _ => "sqlite_error",
+                },
+                _ => "query_error",
+            },
+        }
+    }
+}
+
+impl fmt::Display for WormGraphReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFound => write!(
+                f,
+                "banco SQLite do WormGraph não encontrado no diretório configurado"
+            ),
+            Self::Sqlite(err) => write!(f, "erro SQLite na leitura do WormGraph: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for WormGraphReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::NotFound => None,
+            Self::Sqlite(err) => Some(err),
+        }
+    }
+}
+
+impl From<rusqlite::Error> for WormGraphReadError {
+    fn from(err: rusqlite::Error) -> Self {
+        Self::Sqlite(err)
+    }
+}
+
+/// Estado explícito da leitura do ledger WormGraph (efêmero, sucesso ou erro).
+#[derive(Debug)]
+pub enum WormGraphReadState<T> {
+    /// `ARKHE_LEDGER_DIR` não configurado (modo efêmero local).
+    NotConfigured,
+    /// Leitura persistente concluída com sucesso.
+    Ok(T),
+    /// Falha ao abrir ou consultar o banco SQLite configurado.
+    ReadError(WormGraphReadError),
+}
+
+/// Timeout limitado para leituras SQLite somente leitura na telemetria do `arkhe-os-core`.
+const SQLITE_READ_BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 /// Limite padrão de eventos retornados por `GET /v1/wormgraph/events`.
 pub const DEFAULT_WORMGRAPH_LIMIT: usize = 50;
 
@@ -310,6 +382,29 @@ impl SqliteTelemetryReader {
         self.store_snapshot(self.ephemeral_snapshot())
     }
 
+    pub(crate) fn fail_closed_snapshot(&self) -> Arc<TelemetrySnapshot> {
+        Arc::new(TelemetrySnapshot {
+            persisted: false,
+            total: 0,
+            events: Vec::new(),
+            data_version: None,
+            refreshed_at: Instant::now(),
+        })
+    }
+
+    fn store_failed_snapshot(&self, err: WormGraphReadError) -> Arc<TelemetrySnapshot> {
+        let reason = err.reason();
+        tracing::warn!(
+            service = "arkhe-os-core",
+            op = "snapshot",
+            reason,
+            error = %err,
+            "falha ao ler snapshot SQLite do WormGraph; reportando estado fail-closed"
+        );
+        arkhe_observability::record_wormgraph_read_error("arkhe-os-core", "snapshot", reason);
+        self.store_snapshot(self.fail_closed_snapshot())
+    }
+
     fn refresh_locked(&self, state: &mut SqliteConnectionState) -> Arc<TelemetrySnapshot> {
         let Some(dir) = self.ledger_dir.as_deref() else {
             return self.store_ephemeral_snapshot();
@@ -317,12 +412,12 @@ impl SqliteTelemetryReader {
 
         let Some(db_path) = find_sqlite_index_path(dir) else {
             state.reset();
-            return self.store_ephemeral_snapshot();
+            return self.store_failed_snapshot(WormGraphReadError::NotFound);
         };
 
         let Some(identity) = FileIdentity::from_path(&db_path) else {
             state.reset();
-            return self.store_ephemeral_snapshot();
+            return self.store_failed_snapshot(WormGraphReadError::NotFound);
         };
 
         let needs_reopen = state.conn.is_none()
@@ -338,22 +433,22 @@ impl SqliteTelemetryReader {
                     state.open_path = Some(db_path);
                     state.file_identity = Some(identity);
                 }
-                Err(_) => {
-                    return self.store_ephemeral_snapshot();
+                Err(err) => {
+                    return self.store_failed_snapshot(WormGraphReadError::Sqlite(err));
                 }
             }
         }
 
         let Some(conn) = state.conn.as_mut() else {
-            return self.store_ephemeral_snapshot();
+            return self.store_failed_snapshot(WormGraphReadError::NotFound);
         };
 
         let observed_version =
             match conn.query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0)) {
                 Ok(version) => version,
-                Err(_) => {
+                Err(err) => {
                     state.reset();
-                    return self.store_ephemeral_snapshot();
+                    return self.store_failed_snapshot(WormGraphReadError::Sqlite(err));
                 }
             };
 
@@ -384,9 +479,9 @@ impl SqliteTelemetryReader {
                 });
                 self.store_snapshot(snapshot)
             }
-            Err(_) => {
+            Err(err) => {
                 state.reset();
-                self.store_ephemeral_snapshot()
+                self.store_failed_snapshot(WormGraphReadError::Sqlite(err))
             }
         }
     }
@@ -394,10 +489,8 @@ impl SqliteTelemetryReader {
 
 fn open_readonly_connection(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    conn.execute_batch(
-        "PRAGMA query_only = ON;
-         PRAGMA busy_timeout = 500;",
-    )?;
+    conn.busy_timeout(SQLITE_READ_BUSY_TIMEOUT)?;
+    conn.execute_batch("PRAGMA query_only = ON;")?;
     Ok(conn)
 }
 
@@ -435,17 +528,12 @@ fn query_snapshot_from_connection(
             ))
         })?;
 
-        for row in rows.flatten() {
-            let (seq, kind_i32, ts, cid, record_hash_bytes, payload_hash_bytes) = row;
+        for row in rows {
+            let (seq, kind_i32, ts, cid, record_hash_bytes, payload_hash_bytes) = row?;
             let kind = wormgraph_kind_code(kind_i32).to_string();
             let sequence = u64::try_from(seq).unwrap_or(0);
             let timestamp_ns = u64::try_from(ts).unwrap_or(0);
-            let record_hash =
-                if record_hash_bytes.len() == 32 && record_hash_bytes.iter().any(|&b| b != 0) {
-                    Some(hex::encode(&record_hash_bytes))
-                } else {
-                    None
-                };
+            let record_hash = decode_valid_record_hash(&record_hash_bytes);
             let payload_hex = if payload_hash_bytes.is_empty() {
                 None
             } else {
@@ -552,9 +640,14 @@ impl NodeTelemetry {
         self.reader.snapshot()
     }
 
-    /// Retorna um snapshot efêmero baseado no evento de boot para fallback seguro.
-    pub(crate) fn ephemeral_snapshot(&self) -> Arc<TelemetrySnapshot> {
-        self.reader.ephemeral_snapshot()
+    /// Retorna um snapshot de fallback seguro: fail-closed quando `ARKHE_LEDGER_DIR`
+    /// está configurado, ou efêmero baseado no evento de boot caso contrário.
+    pub(crate) fn fallback_snapshot(&self) -> Arc<TelemetrySnapshot> {
+        if self.ledger_dir.is_some() {
+            self.reader.fail_closed_snapshot()
+        } else {
+            self.reader.ephemeral_snapshot()
+        }
     }
 
     /// Retorna contadores de observabilidade do cache e do leitor persistente de SQLite.
@@ -793,6 +886,13 @@ fn wormgraph_kind_code(kind: i32) -> &'static str {
     }
 }
 
+fn decode_valid_record_hash(bytes: &[u8]) -> Option<String> {
+    if bytes.len() == 32 && bytes.iter().any(|&b| b != 0) {
+        Some(hex::encode(bytes))
+    } else {
+        None
+    }
+}
 /// Honest report of this revision. Liveness is not verification.
 pub fn component_status() -> Vec<ComponentStatus> {
     vec![
@@ -954,11 +1054,11 @@ mod tests {
             NodeTelemetry::new(Some(dir.path().to_path_buf()), BudgetDto::unconfigured())
                 .with_snapshot_ttl(Duration::from_millis(20));
 
-        // Antes de wormgraph.db existir: fallback efêmero (INV-OS-02 = PARTIAL).
+        // Antes de wormgraph.db existir com ARKHE_LEDGER_DIR configurado: modo fail-closed (INV-OS-02 = FAILED).
         let invs_before = telemetry.invariants(true);
         assert!(invs_before
             .iter()
-            .any(|i| i.id == "INV-OS-02" && i.status == "PARTIAL"));
+            .any(|i| i.id == "INV-OS-02" && i.status == "FAILED"));
         assert_eq!(telemetry.reader_stats().connection_opens, 0);
 
         // Banco aparece após a inicialização.
@@ -985,5 +1085,95 @@ mod tests {
         assert_eq!(resp2.total, 4);
         assert_eq!(resp2.events[0].sequence, 40);
         assert_eq!(telemetry.reader_stats().connection_opens, 2);
+    }
+
+    #[test]
+    fn configured_ledger_fails_closed_and_records_metric_when_sqlite_is_exclusively_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_wormgraph_db(&dir.path().join("wormgraph.db"), &[]);
+        conn.execute_batch(
+            "PRAGMA locking_mode = EXCLUSIVE;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = FULL;",
+        )
+        .unwrap();
+
+        let record_hash = blake3::hash(b"locked-record").as_bytes().to_vec();
+        let payload_hash = blake3::hash(b"locked-payload").as_bytes().to_vec();
+        conn.execute(
+            "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                0i64,
+                0i32,
+                1_700_000_000i64,
+                "bafklocked",
+                &record_hash,
+                &payload_hash
+            ],
+        )
+        .unwrap();
+
+        // Mantém a conexão exclusiva aberta para forçar SQLITE_BUSY nas leituras de telemetria.
+        let telemetry =
+            NodeTelemetry::new(Some(dir.path().to_path_buf()), BudgetDto::unconfigured());
+
+        let components = telemetry.components();
+        let wg_comp = components
+            .iter()
+            .find(|c| c.name == "wormgraph")
+            .expect("componente wormgraph deve existir");
+        assert_eq!(wg_comp.state, "UNAVAILABLE");
+        assert!(wg_comp.record_hash.is_none());
+
+        let invariants = telemetry.invariants(true);
+        let inv_os_02 = invariants
+            .iter()
+            .find(|i| i.id == "INV-OS-02")
+            .expect("INV-OS-02 deve existir");
+        assert_eq!(inv_os_02.status, "FAILED");
+
+        let events = telemetry.wormgraph_events(10);
+        assert_eq!(events.total, 0);
+        assert!(events.events.is_empty());
+
+        let rendered = arkhe_observability::render_metrics();
+        assert!(
+            rendered.contains("arkhe_wormgraph_telemetry_read_errors_total"),
+            "métrica arkhe_wormgraph_telemetry_read_errors_total não foi registrada: {rendered}"
+        );
+        assert!(rendered.contains("service=\"arkhe-os-core\""));
+        assert!(rendered.contains("reason=\"busy\""));
+        assert!(
+            !rendered.contains(&dir.path().display().to_string()),
+            "rótulos Prometheus não podem vazar caminho do diretório do ledger"
+        );
+
+        drop(conn);
+    }
+
+    #[test]
+    fn ephemeral_node_without_ledger_dir_keeps_boot_event_fallback() {
+        let telemetry = NodeTelemetry::new(None, BudgetDto::unconfigured());
+
+        let events = telemetry.wormgraph_events(10);
+        assert_eq!(events.total, 1);
+        assert_eq!(events.events.len(), 1);
+        assert_eq!(events.events[0].kind, "BOOT");
+
+        let components = telemetry.components();
+        let wg_comp = components
+            .iter()
+            .find(|c| c.name == "wormgraph")
+            .expect("componente wormgraph deve existir");
+        assert_eq!(wg_comp.state, "VERIFIED");
+        assert!(wg_comp.record_hash.is_some());
+
+        let invariants = telemetry.invariants(true);
+        let inv_os_02 = invariants
+            .iter()
+            .find(|i| i.id == "INV-OS-02")
+            .expect("INV-OS-02 deve existir");
+        assert_eq!(inv_os_02.status, "PARTIAL");
     }
 }

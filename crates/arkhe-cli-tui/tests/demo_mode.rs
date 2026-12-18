@@ -90,6 +90,10 @@ fn cli_help_exits_zero_and_documents_live_and_demo_options() {
         stdout.contains("--demo"),
         "expected --help output to document --demo, got: {stdout}"
     );
+    assert!(
+        stdout.contains("--fail-fast"),
+        "expected --help output to document --fail-fast, got: {stdout}"
+    );
 }
 
 #[test]

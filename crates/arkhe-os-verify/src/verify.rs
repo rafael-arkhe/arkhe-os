@@ -9,6 +9,7 @@ use crate::envelope::{
 };
 use crate::gates::{gate_hash, gate_inclusion, gate_sanitization, gate_signature};
 
+#[derive(Clone, Copy)]
 pub struct VerificationEvidence<'a> {
     pub artifact: &'a [u8],
     pub expected_blake3: &'a [u8; 32],
@@ -114,9 +115,13 @@ impl VerifyReport {
 /// Representação JSON de evidência externa passada via `--evidence <arquivo>`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EvidenceFile {
+    #[serde(alias = "hash")]
     pub expected_blake3: String,
+    #[serde(alias = "key")]
     pub verifying_key: String,
+    #[serde(alias = "sig")]
     pub signature: String,
+    #[serde(default)]
     pub leaf_index: u64,
     #[serde(default)]
     pub siblings: Vec<String>,
@@ -489,6 +494,48 @@ pub fn verify_envelope_report(
     }
 }
 
+/// Formata o [`VerifyReport`] para leitura humana localizada (`pt-BR` por padrão via `arkhe-l10n`).
+#[must_use]
+pub fn format_human_report(report: &VerifyReport, locale: Locale) -> String {
+    let mut out = String::new();
+    for gate in &report.gates {
+        let icon = match gate.status.as_str() {
+            "VERIFIED" => "✓",
+            "FAILED" => "✗",
+            _ => "○",
+        };
+        if gate.status == "FAILED" {
+            out.push_str(&format!(
+                "{icon} Gate {} · {:<14} [{}] {}\n",
+                gate.gate_id, gate.name, gate.code, gate.message
+            ));
+        } else {
+            out.push_str(&format!(
+                "{icon} Gate {} · {:<14} {}\n",
+                gate.gate_id, gate.name, gate.message
+            ));
+        }
+    }
+    out.push_str("─────────────────────────────────────────────────────────────\n");
+    match locale {
+        Locale::PtBr => {
+            out.push_str(&format!("Resultado: {}\n", report.status));
+            if !report.record_hash.is_empty() {
+                out.push_str(&format!("record_hash: {}\n", report.record_hash));
+            }
+            out.push_str(&format!("Código de Saída: {}\n", report.exit_code));
+        }
+        Locale::EnUs => {
+            out.push_str(&format!("Result: {}\n", report.status));
+            if !report.record_hash.is_empty() {
+                out.push_str(&format!("record_hash: {}\n", report.record_hash));
+            }
+            out.push_str(&format!("Exit Code: {}\n", report.exit_code));
+        }
+    }
+    out
+}
+
 fn gate_report_from_result(
     gate_id: u8,
     name: &str,
@@ -531,7 +578,8 @@ fn normalize_public_key_bytes(raw: &[u8]) -> Vec<u8> {
     raw.to_vec()
 }
 
-fn decode_hex_array<const N: usize>(input: &str) -> Result<[u8; N], String> {
+/// Decodifica string hexadecimal (com ou sem prefixo `0x`) em um array fixo de `N` bytes.
+pub fn decode_hex_array<const N: usize>(input: &str) -> Result<[u8; N], String> {
     let decoded = decode_hex_vec(input.trim())?;
     decoded
         .try_into()
@@ -539,7 +587,11 @@ fn decode_hex_array<const N: usize>(input: &str) -> Result<[u8; N], String> {
 }
 
 fn decode_hex_vec(input: &str) -> Result<Vec<u8>, String> {
-    let (pairs, remainder) = input.as_bytes().as_chunks::<2>();
+    let hex_str = input
+        .strip_prefix("0x")
+        .or_else(|| input.strip_prefix("0X"))
+        .unwrap_or(input);
+    let (pairs, remainder) = hex_str.as_bytes().as_chunks::<2>();
     if pairs.is_empty() || !remainder.is_empty() {
         return Err("comprimento hexadecimal inválido".to_string());
     }

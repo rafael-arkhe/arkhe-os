@@ -284,11 +284,13 @@ fn handle_tui(args: TuiArgs) -> ExitCode {
             runtime_url,
             trust_anchor,
             runtime_token,
+            telemetry_token,
         } => {
             let config = RuntimeConfig::new(endpoint)
                 .with_runtime_url(runtime_url)
                 .with_trust_anchor(trust_anchor)
-                .with_runtime_token(runtime_token);
+                .with_runtime_token(runtime_token)
+                .with_telemetry_token(telemetry_token);
             let data = RuntimeDataSource::connect(config);
             let conn = data.connection_info();
             if conn.mode == DataSourceMode::Disconnected {

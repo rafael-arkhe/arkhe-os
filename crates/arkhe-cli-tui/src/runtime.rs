@@ -157,6 +157,45 @@ impl RuntimeSnapshot {
             invariants: Vec::new(),
         }
     }
+
+    fn auth_failure(
+        config: &RuntimeConfig,
+        mode: DataSourceMode,
+        reason: impl Into<String>,
+    ) -> Self {
+        let state = GlobalState {
+            status: ArkheStatus::Blocked,
+            trust_anchor: None,
+            budget: BudgetStatus::Unavailable,
+            last_check_ns: now_ns(),
+            components_up: 0,
+            gates_ok: 0,
+            gates_total: 0,
+            invariants_ok: 0,
+            invariants_total: 0,
+            events_total: 0,
+        };
+        let connection = match mode {
+            DataSourceMode::AuthMisconfigured => ConnectionInfo::auth_misconfigured(
+                config.endpoint.clone(),
+                config.runtime_url.clone(),
+                reason,
+            ),
+            _ => ConnectionInfo::unauthorized(
+                config.endpoint.clone(),
+                config.runtime_url.clone(),
+                reason,
+            ),
+        };
+        Self {
+            connection,
+            capabilities: TelemetryCapabilities::none(),
+            state,
+            gates: Vec::new(),
+            worm_events: Vec::new(),
+            invariants: Vec::new(),
+        }
+    }
 }
 
 /// Maps `arkhe-os-core` component states into canonical `ArkheStatus` values.
@@ -427,10 +466,17 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     };
 
     if !status_resp.status().is_success() {
-        return RuntimeSnapshot::disconnected(
-            config,
-            format!("GET /status HTTP {}", status_resp.status().as_u16()),
-        );
+        let status = status_resp.status();
+        let reason = format!("GET /status HTTP {}", status.as_u16());
+        return match status {
+            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
+                RuntimeSnapshot::auth_failure(config, DataSourceMode::Unauthorized, reason)
+            }
+            reqwest::StatusCode::SERVICE_UNAVAILABLE => {
+                RuntimeSnapshot::auth_failure(config, DataSourceMode::AuthMisconfigured, reason)
+            }
+            _ => RuntimeSnapshot::disconnected(config, reason),
+        };
     }
 
     let components: Vec<ComponentStatusDto> = match status_resp.json().await {

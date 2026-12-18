@@ -391,7 +391,10 @@ pub fn draw_with_locale(
     let caps = data.capabilities();
     let has_banner = matches!(
         conn.mode,
-        DataSourceMode::Demo | DataSourceMode::Disconnected
+        DataSourceMode::Demo
+            | DataSourceMode::Disconnected
+            | DataSourceMode::Unauthorized
+            | DataSourceMode::AuthMisconfigured
     );
 
     if has_banner {
@@ -477,7 +480,9 @@ fn render_mode_banner(
             arkhe_l10n::t_for(locale, "tui.banner.demo"),
             Palette::PARTIAL,
         ),
-        DataSourceMode::Disconnected => (
+        DataSourceMode::Disconnected
+        | DataSourceMode::Unauthorized
+        | DataSourceMode::AuthMisconfigured => (
             ArkheStatus::Failed.symbol(),
             arkhe_l10n::t_for(locale, "tui.banner.disconnected"),
             Palette::FAILED,
@@ -699,7 +704,9 @@ fn render_status_bar(
             arkhe_l10n::t_for(locale, "tui.status.mode.live"),
             Palette::VERIFIED,
         ),
-        DataSourceMode::Disconnected => (
+        DataSourceMode::Disconnected
+        | DataSourceMode::Unauthorized
+        | DataSourceMode::AuthMisconfigured => (
             "\u{2717}",
             arkhe_l10n::t_for(locale, "tui.status.mode.disconnected"),
             Palette::FAILED,

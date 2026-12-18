@@ -207,6 +207,81 @@ impl BudgetStatus {
     }
 }
 
+/// Vocabulário epistêmico canônico ACAL compartilhado com `@arkhe/ui` (`TauBadge`).
+pub const CANONICAL_TAU_LABELS: [&str; 5] = [
+    "CONFIRMADO",
+    "DERIVADO",
+    "HIPÓTESE",
+    "REPORTADO",
+    "NÃO ENCONTRADO",
+];
+
+/// Normaliza uma string de status epistêmico para o vocabulário canônico ACAL.
+pub fn normalize_tau_label(raw: &str) -> Option<&'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    match trimmed.to_uppercase().as_str() {
+        "CONFIRMADO" => Some("CONFIRMADO"),
+        "DERIVADO" => Some("DERIVADO"),
+        "HIPÓTESE" | "HIPOTESE" => Some("HIPÓTESE"),
+        "REPORTADO" => Some("REPORTADO"),
+        "NÃO ENCONTRADO" | "NAO ENCONTRADO" | "NAO_ENCONTRADO" | "NÃO_ENCONTRADO" => {
+            Some("NÃO ENCONTRADO")
+        }
+        _ => None,
+    }
+}
+
+/// Snapshot dos módulos ACAL e rótulo epistêmico τ obtido via `GET /v1/acal/snapshot`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcalSnapshotState {
+    #[serde(default)]
+    pub tau_label: Option<String>,
+    #[serde(default)]
+    pub schema_active: bool,
+    #[serde(default)]
+    pub process_model_active: bool,
+    #[serde(default)]
+    pub broadcast_active: bool,
+    #[serde(default)]
+    pub metacognition_active: bool,
+}
+
+impl AcalSnapshotState {
+    pub fn is_degraded(&self) -> bool {
+        !(self.schema_active
+            && self.process_model_active
+            && self.broadcast_active
+            && self.metacognition_active)
+    }
+
+    pub fn degraded_modules(&self) -> Vec<&'static str> {
+        let mut degraded = Vec::new();
+        if !self.schema_active {
+            degraded.push("schema");
+        }
+        if !self.process_model_active {
+            degraded.push("process_model");
+        }
+        if !self.broadcast_active {
+            degraded.push("broadcast");
+        }
+        if !self.metacognition_active {
+            degraded.push("metacognition");
+        }
+        degraded
+    }
+
+    pub fn canonical_tau(&self) -> &'static str {
+        self.tau_label
+            .as_deref()
+            .and_then(normalize_tau_label)
+            .unwrap_or("HIPÓTESE")
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GlobalState {
     pub status: ArkheStatus,
@@ -219,6 +294,8 @@ pub struct GlobalState {
     pub invariants_ok: usize,
     pub invariants_total: usize,
     pub events_total: u64,
+    #[serde(default)]
+    pub acal: Option<AcalSnapshotState>,
 }
 
 impl GlobalState {
@@ -345,6 +422,12 @@ pub struct InferenceResult {
     pub output_tokens: usize,
     #[serde(default)]
     pub is_demo: bool,
+    #[serde(default)]
+    pub tau_label: Option<String>,
+    #[serde(default)]
+    pub acal_degraded: bool,
+    #[serde(default)]
+    pub acal_degraded_modules: Vec<String>,
 }
 
 pub trait DataSource: Send + Sync {
@@ -449,6 +532,9 @@ impl DataSource for MockDataSource {
             input_tokens: (prompt.chars().count() / 4).max(1),
             output_tokens: 16,
             is_demo: true,
+            tau_label: Some("REPORTADO".into()),
+            acal_degraded: false,
+            acal_degraded_modules: Vec::new(),
         })
     }
 }

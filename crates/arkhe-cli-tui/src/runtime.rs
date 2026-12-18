@@ -143,6 +143,7 @@ impl RuntimeSnapshot {
             invariants_ok: 0,
             invariants_total: 0,
             events_total: 0,
+            acal: None,
         };
         Self {
             connection: ConnectionInfo::disconnected(
@@ -260,6 +261,7 @@ pub fn map_components(
         invariants_ok: 0,
         invariants_total: 0,
         events_total: 0,
+        acal: None,
     };
 
     (state, gates)
@@ -801,6 +803,9 @@ impl DataSource for RuntimeDataSource {
                     .unwrap_or_else(|| (prompt.chars().count() / 4).max(1)),
                 output_tokens: parsed.output_tokens.unwrap_or(0),
                 is_demo: false,
+                tau_label: None,
+                acal_degraded: false,
+                acal_degraded_modules: Vec::new(),
             })
         })
     }

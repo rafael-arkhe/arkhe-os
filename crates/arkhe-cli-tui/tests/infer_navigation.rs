@@ -395,6 +395,9 @@ fn sample_result(output: String) -> InferenceResult {
         input_tokens: 12,
         output_tokens: 34,
         is_demo: false,
+        tau_label: None,
+        acal_degraded: false,
+        acal_degraded_modules: Vec::new(),
     }
 }
 
@@ -428,6 +431,9 @@ fn infer_output_modal_scrolls_and_closes_without_quitting() {
         input_tokens: 12,
         output_tokens: 240,
         is_demo: false,
+        tau_label: None,
+        acal_degraded: false,
+        acal_degraded_modules: Vec::new(),
     });
     assert_eq!(infer.phase, InferPhase::Done);
 
@@ -595,6 +601,9 @@ fn infer_history_recalls_prompt_and_capability_after_reset() {
             input_tokens: 2,
             output_tokens: 4,
             is_demo: true,
+            tau_label: None,
+            acal_degraded: false,
+            acal_degraded_modules: Vec::new(),
         });
         assert_eq!(infer.phase, InferPhase::Done);
     };

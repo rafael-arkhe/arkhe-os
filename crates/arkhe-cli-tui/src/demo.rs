@@ -31,6 +31,7 @@ impl DemoDataSource {
             invariants_ok: 8,
             invariants_total: 10,
             events_total: 1247,
+            acal: None,
         };
 
         let gates = vec![
@@ -221,6 +222,9 @@ impl DataSource for DemoDataSource {
             input_tokens: (prompt.chars().count() / 4).max(1),
             output_tokens: 16,
             is_demo: true,
+            tau_label: Some("REPORTADO".into()),
+            acal_degraded: false,
+            acal_degraded_modules: Vec::new(),
         })
     }
 }

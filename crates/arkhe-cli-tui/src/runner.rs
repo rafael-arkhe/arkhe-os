@@ -941,6 +941,9 @@ mod tests {
                 input_tokens: 1,
                 output_tokens: 1,
                 is_demo: false,
+                tau_label: None,
+                acal_degraded: false,
+                acal_degraded_modules: Vec::new(),
             })
         }
     }
@@ -1094,6 +1097,9 @@ mod tests {
             input_tokens: 1,
             output_tokens: 1,
             is_demo: false,
+            tau_label: None,
+            acal_degraded: false,
+            acal_degraded_modules: Vec::new(),
         };
         assert!(!infer_state.complete_for(first_id, stale_result.clone()));
         assert_eq!(infer_state.phase, InferPhase::Editing);

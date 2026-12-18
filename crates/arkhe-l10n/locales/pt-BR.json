@@ -156,5 +156,9 @@
   "tui.hint.retry": "repetir",
   "tui.hint.reset": "reiniciar",
   "tui.hint.cancel": "cancelar",
-  "tui.hint.inspect_output": "ver saída"
+  "tui.hint.inspect_output": "ver saída",
+  "tui.infer.label.tau": "τ epistêmico: ",
+  "tui.infer.acal_degraded_banner": "⚠ ACAL degradado ({modules})",
+  "tui.dashboard.label.acal_tau": "  τ ACAL:      ",
+  "tui.dashboard.acal_degraded_banner": "  ⚠ ACAL degradado: {modules}"
 }

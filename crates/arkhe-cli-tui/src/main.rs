@@ -26,6 +26,7 @@ fn main() -> ExitCode {
             trust_anchor,
             runtime_token,
             telemetry_token,
+            fail_fast,
         } => {
             let config = RuntimeConfig::new(endpoint)
                 .with_runtime_url(runtime_url)
@@ -34,7 +35,7 @@ fn main() -> ExitCode {
                 .with_telemetry_token(telemetry_token);
             let data = RuntimeDataSource::connect(config);
             let conn = data.connection_info();
-            if conn.mode == DataSourceMode::Disconnected {
+            if fail_fast && conn.mode == DataSourceMode::Disconnected {
                 eprintln!("{}", arkhe_l10n::t("tui.banner.disconnected"));
                 if let Some(reason) = conn.error {
                     eprintln!(
@@ -70,6 +71,7 @@ mod tests {
                 trust_anchor: None,
                 runtime_token: None,
                 telemetry_token: None,
+                fail_fast: false,
             }
         );
     }
@@ -94,6 +96,7 @@ mod tests {
                 trust_anchor: Some("arkhe:reference-node-2026".into()),
                 runtime_token: None,
                 telemetry_token: Some("tui-telemetry-bearer-token-32-bytes-minimum-value".into()),
+                fail_fast: false,
             }
         );
 
@@ -117,6 +120,7 @@ mod tests {
                 trust_anchor: None,
                 runtime_token: None,
                 telemetry_token: None,
+                fail_fast: false,
             }
         );
     }

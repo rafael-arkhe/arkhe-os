@@ -58,6 +58,10 @@ pub struct App {
     pub focus: Focus,
     pub selected: usize,
     pub show_detail: bool,
+    pub show_help: bool,
+    pub filter_active: bool,
+    pub filter_query: String,
+    pub status_notice: Option<String>,
     pub should_quit: bool,
     pub wormgraph_selected: usize,
     pub invariants_selected: usize,
@@ -78,6 +82,10 @@ impl Default for App {
             focus: Focus::Navigation,
             selected: 0,
             show_detail: false,
+            show_help: false,
+            filter_active: false,
+            filter_query: String::new(),
+            status_notice: None,
             should_quit: false,
             wormgraph_selected: 0,
             invariants_selected: 0,
@@ -94,11 +102,47 @@ impl App {
         Self::default()
     }
 
+    pub fn reset_screen_overlays(&mut self) {
+        self.show_detail = false;
+        self.detail_scroll = 0;
+        self.show_help = false;
+        self.filter_active = false;
+        self.filter_query.clear();
+        self.status_notice = None;
+    }
+
+    pub fn clear_filter(&mut self) {
+        self.filter_active = false;
+        self.filter_query.clear();
+        match self.screen {
+            Screen::WormGraph => {
+                self.wormgraph_selected = 0;
+                self.wormgraph_table_state.select(Some(0));
+            }
+            Screen::Invariants => {
+                self.invariants_selected = 0;
+                self.invariants_table_state.select(Some(0));
+            }
+            _ => {}
+        }
+    }
+
+    pub fn toggle_help(&mut self) {
+        self.show_help = !self.show_help;
+    }
+
+    pub fn set_notice(&mut self, notice: impl Into<String>) {
+        self.status_notice = Some(notice.into());
+    }
+
+    pub fn clear_notice(&mut self) {
+        self.status_notice = None;
+    }
+
     pub fn next_screen(&mut self) {
         let i = (self.screen.index() + 1) % Screen::ALL.len();
         self.screen = Screen::ALL[i];
-        self.show_detail = false;
-        self.detail_scroll = 0;
+        self.reset_screen_overlays();
     }
 
     pub fn prev_screen(&mut self) {
@@ -108,30 +152,72 @@ impl App {
             self.screen.index() - 1
         };
         self.screen = Screen::ALL[i];
-        self.show_detail = false;
-        self.detail_scroll = 0;
+        self.reset_screen_overlays();
     }
 
     pub fn set_screen(&mut self, s: Screen) {
         self.screen = s;
-        self.show_detail = false;
-        self.detail_scroll = 0;
+        self.reset_screen_overlays();
+    }
+
+    pub fn clamp_selection(&mut self, data: &dyn DataSource) {
+        match self.screen {
+            Screen::WormGraph => {
+                let events = data.worm_events(self.wormgraph_limit);
+                let len =
+                    crate::screens::wormgraph::filter_events(&events, &self.filter_query).len();
+                self.wormgraph_selected = if len == 0 {
+                    0
+                } else {
+                    self.wormgraph_selected.min(len - 1)
+                };
+                self.wormgraph_table_state
+                    .select((len > 0).then_some(self.wormgraph_selected));
+            }
+            Screen::Invariants => {
+                let invariants = data.invariants();
+                let len =
+                    crate::screens::invariants::filter_invariants(&invariants, &self.filter_query)
+                        .len();
+                self.invariants_selected = if len == 0 {
+                    0
+                } else {
+                    self.invariants_selected.min(len - 1)
+                };
+                self.invariants_table_state
+                    .select((len > 0).then_some(self.invariants_selected));
+            }
+            _ => {}
+        }
     }
 
     pub fn scroll_down(&mut self, data: &dyn DataSource) {
         match self.screen {
             Screen::WormGraph => {
-                let len = data.worm_events(self.wormgraph_limit).len();
-                if len > 0 && self.wormgraph_selected + 1 < len {
+                let events = data.worm_events(self.wormgraph_limit);
+                let len =
+                    crate::screens::wormgraph::filter_events(&events, &self.filter_query).len();
+                if len == 0 {
+                    self.wormgraph_selected = 0;
+                } else if self.wormgraph_selected + 1 < len {
                     self.wormgraph_selected += 1;
+                } else {
+                    self.wormgraph_selected = len - 1;
                 }
                 self.wormgraph_table_state
                     .select((len > 0).then_some(self.wormgraph_selected));
             }
             Screen::Invariants => {
-                let len = data.invariants().len();
-                if len > 0 && self.invariants_selected + 1 < len {
+                let invariants = data.invariants();
+                let len =
+                    crate::screens::invariants::filter_invariants(&invariants, &self.filter_query)
+                        .len();
+                if len == 0 {
+                    self.invariants_selected = 0;
+                } else if self.invariants_selected + 1 < len {
                     self.invariants_selected += 1;
+                } else {
+                    self.invariants_selected = len - 1;
                 }
                 self.invariants_table_state
                     .select((len > 0).then_some(self.invariants_selected));

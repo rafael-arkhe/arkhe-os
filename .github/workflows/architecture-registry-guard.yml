@@ -32,8 +32,8 @@ jobs:
 
       - name: Verificar checksum SHA-256 de arkhe-observability/src/lib.rs
         env:
-          # Base canônica arkhe-chain@9bec1318f54ec7c3583da385bb09c257c3e6e184 + delta de segurança #226 (WWW-Authenticate: Bearer em HTTP 401)
-          EXPECTED_SHA256: c4b14b25df1b88760d951bb1afe0101e3fcb88618df50ef3ed4d78c5df2fc04d
+          # Base canônica arkhe-chain@9bec1318f54ec7c3583da385bb09c257c3e6e184 + deltas de main (#226 WWW-Authenticate: Bearer em HTTP 401; #235 arkhe_wormgraph_telemetry_read_errors_total)
+          EXPECTED_SHA256: 60c6eee08de7ec19a7d58930908704bb2133502e20ee0065ec471d716f0c439b
           CANONICAL_REV: 9bec1318f54ec7c3583da385bb09c257c3e6e184
           MIRROR_PATH: crates/arkhe-observability/src/lib.rs
         run: |

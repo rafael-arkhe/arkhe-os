@@ -1,4 +1,4 @@
-use ratatui::layout::{Constraint, Rect};
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Row, TableState, Wrap};
 use ratatui::Frame;
@@ -7,6 +7,22 @@ use crate::components::HashChip;
 use crate::data::WormEvent;
 use crate::interaction::{render_scrollable_table, render_wrapped_modal};
 use crate::theme::Palette;
+
+pub fn filter_events<'a>(events: &'a [WormEvent], query: &str) -> Vec<&'a WormEvent> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return events.iter().collect();
+    }
+    events
+        .iter()
+        .filter(|e| {
+            format!("#{}", e.sequence).to_lowercase().contains(&needle)
+                || e.kind.code().to_lowercase().contains(&needle)
+                || e.summary.to_lowercase().contains(&needle)
+                || e.cid.to_lowercase().contains(&needle)
+        })
+        .collect()
+}
 
 pub fn render(
     frame: &mut Frame<'_>,
@@ -41,6 +57,29 @@ pub fn render_with_capability(
     supported: bool,
     locale: arkhe_l10n::Locale,
 ) {
+    render_with_filter(
+        frame,
+        area,
+        events,
+        table_state,
+        supported,
+        "",
+        false,
+        locale,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_with_filter(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    events: &[WormEvent],
+    table_state: &mut TableState,
+    supported: bool,
+    filter_query: &str,
+    filter_active: bool,
+    locale: arkhe_l10n::Locale,
+) {
     let block = Block::default()
         .title(arkhe_l10n::t_for(locale, "tui.wormgraph.title"))
         .borders(Borders::ALL)
@@ -61,9 +100,37 @@ pub fn render_with_capability(
         return;
     }
 
+    let filtered = filter_events(events, filter_query);
+    let show_filter_bar = filter_active || !filter_query.is_empty();
+    let table_area = if show_filter_bar && area.height > 3 {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(1), Constraint::Min(3)])
+            .split(area);
+        let cursor = if filter_active { "_" } else { "" };
+        let filter_line = Line::from(vec![
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.filter.prompt"),
+                Palette::accent(),
+            ),
+            Span::raw(format!("{filter_query}{cursor}")),
+            Span::styled(
+                format!("  ({}/{})", filtered.len(), events.len()),
+                Palette::dim(),
+            ),
+        ]);
+        frame.render_widget(
+            Paragraph::new(filter_line).style(Palette::base()),
+            chunks[0],
+        );
+        chunks[1]
+    } else {
+        area
+    };
+
     if events.is_empty() {
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
+        let inner = block.inner(table_area);
+        frame.render_widget(block, table_area);
         frame.render_widget(
             Paragraph::new(arkhe_l10n::t_for(locale, "tui.wormgraph.empty"))
                 .style(Palette::muted()),
@@ -72,10 +139,21 @@ pub fn render_with_capability(
         return;
     }
 
-    let clamped = table_state.selected().unwrap_or(0).min(events.len() - 1);
+    if filtered.is_empty() {
+        let inner = block.inner(table_area);
+        frame.render_widget(block, table_area);
+        frame.render_widget(
+            Paragraph::new(arkhe_l10n::t_for(locale, "tui.filter.no_matches"))
+                .style(Palette::muted()),
+            inner,
+        );
+        return;
+    }
+
+    let clamped = table_state.selected().unwrap_or(0).min(filtered.len() - 1);
     table_state.select(Some(clamped));
 
-    let rows: Vec<Row<'_>> = events
+    let rows: Vec<Row<'_>> = filtered
         .iter()
         .map(|e| {
             Row::new(vec![
@@ -98,7 +176,7 @@ pub fn render_with_capability(
 
     render_scrollable_table(
         frame,
-        area,
+        table_area,
         block,
         header,
         rows,

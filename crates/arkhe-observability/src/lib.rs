@@ -83,6 +83,10 @@ pub fn prometheus_handle() -> &'static PrometheusHandle {
             "rpc_server_duration_seconds",
             "RPC/IPC/P2P server request latency in seconds, labeled by service, rpc_method, and rpc_status."
         );
+        metrics::describe_counter!(
+            "arkhe_wormgraph_telemetry_read_errors_total",
+            "Total WormGraph SQLite telemetry read failures, labeled by service, op, and bounded reason."
+        );
         handle
     })
 }
@@ -186,6 +190,18 @@ pub fn record_rpc_request(
         "rpc_status" => normalized_status,
     )
     .record(duration.as_secs_f64());
+}
+
+/// Registra uma falha de leitura SQLite da telemetria do WormGraph com rótulos de baixa cardinalidade.
+pub fn record_wormgraph_read_error(service: &'static str, op: &'static str, reason: &'static str) {
+    let _ = prometheus_handle();
+    metrics::counter!(
+        "arkhe_wormgraph_telemetry_read_errors_total",
+        "service" => service,
+        "op" => op,
+        "reason" => reason,
+    )
+    .increment(1);
 }
 
 /// Handle to a background synchronous loopback HTTP `/metrics` listener.
@@ -686,5 +702,15 @@ mod tests {
         assert!(body.contains("rpc_status=\"ok\""));
         assert!(body.contains("rpc_status=\"error\""));
         assert!(body.contains("le=\"0.25\""));
+    }
+
+    #[test]
+    fn wormgraph_read_error_counter_records_low_cardinality_labels() {
+        record_wormgraph_read_error("test-wg-svc", "head", "busy");
+        let rendered = render_metrics();
+        assert!(rendered.contains("arkhe_wormgraph_telemetry_read_errors_total"));
+        assert!(rendered.contains("service=\"test-wg-svc\""));
+        assert!(rendered.contains("op=\"head\""));
+        assert!(rendered.contains("reason=\"busy\""));
     }
 }

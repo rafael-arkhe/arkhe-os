@@ -362,6 +362,7 @@ pub trait DataSource: Send + Sync {
     fn capabilities(&self) -> TelemetryCapabilities {
         TelemetryCapabilities::none()
     }
+    fn refresh(&self) {}
     fn global_state(&self) -> GlobalState;
     fn gates(&self) -> Vec<Gate>;
     fn worm_events(&self, limit: usize) -> Vec<WormEvent>;

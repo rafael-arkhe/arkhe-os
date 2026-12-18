@@ -8,12 +8,14 @@ on:
       - '**/*.py'
       - 'ruff.toml'
       - 'pyproject.toml'
+      - 'uv.lock'
       - '.github/workflows/python-lint.yml'
   pull_request:
     paths:
       - '**/*.py'
       - 'ruff.toml'
       - 'pyproject.toml'
+      - 'uv.lock'
       - '.github/workflows/python-lint.yml'
   workflow_dispatch:
 

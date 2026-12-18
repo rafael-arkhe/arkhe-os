@@ -24,6 +24,7 @@ members = [
     "crates/arkhe-mobile",
     "crates/arkhe-ffi",
     "crates/arkhe-cli-tui",
+    "crates/arkhe-cli",
 
     # Replay & Exec
     "crates/arkhe-replay",

@@ -148,6 +148,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "arkhe-cli"
+version = "0.1.0"
+dependencies = [
+ "arkhe-cli-tui",
+ "arkhe-l10n",
+ "arkhe-os-verify",
+ "blake3",
+ "clap",
+ "ed25519-dalek 3.0.0",
+ "hex",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "arkhe-cli-tui"
 version = "0.1.0"
 dependencies = [

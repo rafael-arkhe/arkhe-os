@@ -1,9 +1,10 @@
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use arkhe_os_core::status::component_status;
 use arkhe_os_core::types::GateResult;
-use arkhe_os_verify::verify::verify_4_gates;
-use clap::Parser;
+use arkhe_os_verify::verify::{verify_4_gates, VerifyExitCode};
+use clap::{Args, Parser, Subcommand};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -18,32 +19,91 @@ struct Cli {
     /// Executa a verificação única de integridade na inicialização e encerra
     #[arg(long, conflicts_with = "health")]
     boot_check: bool,
+
+    /// Subcomando opcional de verificação sob demanda
+    #[command(subcommand)]
+    command: Option<Commands>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Verifica um artefato (4 gates) ou envelope pós-quântico ML-DSA-65
+    Verify(VerifyArgs),
+}
+
+#[derive(Debug, Args)]
+struct VerifyArgs {
+    /// Caminho do artefato a ser verificado nos 4 gates
+    #[arg(value_name = "PATH")]
+    path: Option<PathBuf>,
+
+    /// Arquivo JSON com evidência criptográfica (hash, chave, assinatura e prova Merkle)
+    #[arg(long, value_name = "FILE")]
+    evidence: Option<PathBuf>,
+
+    /// Digest BLAKE3 esperado em hexadecimal (32 bytes)
+    #[arg(long, value_name = "HEX")]
+    hash: Option<String>,
+
+    /// Chave pública (hexadecimal ou caminho de arquivo)
+    #[arg(long, value_name = "KEY")]
+    key: Option<String>,
+
+    /// Assinatura Ed25519 em hexadecimal (64 bytes) ou caminho de arquivo
+    #[arg(long, value_name = "SIG")]
+    sig: Option<String>,
+
+    /// Raiz Merkle esperada em hexadecimal (32 bytes)
+    #[arg(long, value_name = "HEX")]
+    root: Option<String>,
+
+    /// Índice da folha na árvore Merkle
+    #[arg(long, value_name = "INDEX")]
+    leaf_index: Option<u64>,
+
+    /// Nós irmãos da prova Merkle em hexadecimal (repetível ou separado por vírgula)
+    #[arg(long, value_name = "HEX", value_delimiter = ',')]
+    siblings: Vec<String>,
+
+    /// Caminho do envelope CBOR de recibo pós-quântico ML-DSA-65
+    #[arg(long, value_name = "FILE")]
+    envelope: Option<PathBuf>,
+
+    /// Emite o relatório estruturado em formato JSON na saída padrão
+    #[arg(long)]
+    json: bool,
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(cli).await {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code.into(),
         Err(err) => {
             eprintln!("arkhe-verify: erro: {err}");
-            ExitCode::FAILURE
+            VerifyExitCode::CliOrIoError.into()
         }
     }
 }
 
-async fn run(cli: Cli) -> Result<(), String> {
+async fn run(cli: Cli) -> Result<VerifyExitCode, String> {
+    if let Some(Commands::Verify(args)) = cli.command {
+        let _ = args;
+        return Err("subcomando verify ainda não implementado".to_string());
+    }
+
     if cli.health {
         run_health_check()?;
-        return Ok(());
+        return Ok(VerifyExitCode::Verified);
     }
 
     if cli.boot_check {
         run_boot_check()?;
-        return Ok(());
+        return Ok(VerifyExitCode::Verified);
     }
 
-    run_daemon().await
+    run_daemon().await?;
+    Ok(VerifyExitCode::Verified)
 }
 
 fn run_health_check() -> Result<(), String> {

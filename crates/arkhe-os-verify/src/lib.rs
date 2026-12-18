@@ -10,6 +10,99 @@ pub use envelope::{
     verify_receipt_envelope, verify_receipt_envelope_default, EnvelopeError, Fips204Context,
     MmrProofRef, ReceiptEnvelope, SuiteId, SuitePolicy, RECEIPT_ENVELOPE_VERSION_V1,
 };
+pub use verify::{
+    verify_artifact_report, verify_envelope_report, EvidenceFile, GateReport,
+    OwnedVerificationEvidence, VerificationEvidence, VerifyExitCode, VerifyReport,
+};
+
+/// Ciclo de vida compartilhado do verificador (`--health`, `--boot-check` e modo daemon),
+/// consumido tanto por `arkhe-verify` (systemd) quanto por `arkhe daemon`.
+pub mod daemon {
+    use arkhe_os_core::status::component_status;
+    use arkhe_os_core::types::GateResult;
+
+    use crate::verify::verify_4_gates;
+
+    pub fn run_health_check() -> Result<(), String> {
+        let components = component_status();
+        let liveness_ok = components
+            .iter()
+            .any(|c| c.name == "liveness" && c.state == "UP");
+        if !liveness_ok {
+            return Err("componente liveness indisponível".to_string());
+        }
+
+        // Confirma comportamento fail-closed das 4 portas sem evidência.
+        match verify_4_gates(b"health-self-check") {
+            GateResult::Fail(_) => {}
+            GateResult::Pass => {
+                return Err(
+                    "verificação fail-closed inesperadamente aprovada sem evidência".to_string(),
+                );
+            }
+        }
+
+        println!(
+            "arkhe-verify: saúde OK ({} componentes avaliados)",
+            components.len()
+        );
+        Ok(())
+    }
+
+    pub fn run_boot_check() -> Result<(), String> {
+        let components = component_status();
+        if components.is_empty() {
+            return Err("nenhum componente reportado na verificação de inicialização".to_string());
+        }
+
+        // Confirma comportamento fail-closed das portas de verificação no boot.
+        match verify_4_gates(b"boot-self-check") {
+            GateResult::Fail(_) => {}
+            GateResult::Pass => {
+                return Err("verificação de boot aprovada sem evidência criptográfica".to_string());
+            }
+        }
+
+        println!(
+            "arkhe-verify: verificação de inicialização concluída ({} componentes)",
+            components.len()
+        );
+        Ok(())
+    }
+
+    pub async fn run_daemon() -> Result<(), String> {
+        run_health_check()?;
+        println!("arkhe-verify: daemon ativo aguardando sinal de encerramento");
+        shutdown_signal().await?;
+        println!("arkhe-verify: encerramento limpo concluído");
+        Ok(())
+    }
+
+    async fn shutdown_signal() -> Result<(), String> {
+        let ctrl_c = async {
+            tokio::signal::ctrl_c()
+                .await
+                .map_err(|e| format!("falha ao registrar manipulador SIGINT: {e}"))
+        };
+
+        #[cfg(unix)]
+        let terminate = async {
+            let mut sigterm =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                    .map_err(|e| format!("falha ao registrar manipulador SIGTERM: {e}"))?;
+            sigterm.recv().await;
+            Ok::<(), String>(())
+        };
+
+        #[cfg(not(unix))]
+        let terminate = std::future::pending::<Result<(), String>>();
+
+        tokio::select! {
+            res = ctrl_c => res,
+            res = terminate => res,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

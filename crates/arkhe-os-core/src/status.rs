@@ -1,16 +1,14 @@
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use tracing::warn;
 
-/// Consulta SQL O(log N) para leitura apenas do `record_hash` mais recente do WormGraph.
-pub(crate) const WORMGRAPH_HEAD_SQL: &str =
-    "SELECT record_hash FROM events ORDER BY sequence DESC LIMIT 1";
-
-/// Consulta SQL O(log N) sobre as extremidades da chave primária para contar eventos contíguos.
-pub(crate) const WORMGRAPH_COUNT_RANGE_SQL: &str =
-    "SELECT (SELECT MIN(sequence) FROM events), (SELECT MAX(sequence) FROM events)";
+use crate::wormgraph_client::{
+    resolve_wormgraph_socket_path, UdsWormGraphSnapshotClient, WormGraphHeadSnapshotDto,
+    WormGraphSnapshotClient, DEFAULT_WORMGRAPH_SOCKET_NAME,
+};
 
 /// Limite padrão de eventos retornados por `GET /v1/wormgraph/events`.
 pub const DEFAULT_WORMGRAPH_LIMIT: usize = 50;
@@ -127,6 +125,8 @@ pub struct InvariantDto {
 #[derive(Debug, Clone)]
 pub struct NodeTelemetry {
     ledger_dir: Option<PathBuf>,
+    socket_path: Option<PathBuf>,
+    snapshot_client: Option<Arc<dyn WormGraphSnapshotClient>>,
     budget: BudgetDto,
     boot_event: WormEventDto,
 }
@@ -140,8 +140,16 @@ impl Default for NodeTelemetry {
 impl NodeTelemetry {
     pub fn new(ledger_dir: Option<PathBuf>, budget: BudgetDto) -> Self {
         let boot_event = build_boot_event(ledger_dir.as_deref());
+        let socket_path = ledger_dir
+            .as_deref()
+            .map(|dir| dir.join(DEFAULT_WORMGRAPH_SOCKET_NAME));
+        let snapshot_client = socket_path.clone().map(|path| {
+            Arc::new(UdsWormGraphSnapshotClient::new(path)) as Arc<dyn WormGraphSnapshotClient>
+        });
         Self {
             ledger_dir,
+            socket_path,
+            snapshot_client,
             budget,
             boot_event,
         }
@@ -153,12 +161,55 @@ impl NodeTelemetry {
             .map(|v| v.trim().to_string())
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);
-        Self::new(ledger_dir, BudgetDto::from_env())
+        let socket_path = resolve_wormgraph_socket_path(ledger_dir.as_deref());
+        let boot_event = build_boot_event(ledger_dir.as_deref());
+        let snapshot_client = socket_path.clone().map(|path| {
+            Arc::new(UdsWormGraphSnapshotClient::new(path)) as Arc<dyn WormGraphSnapshotClient>
+        });
+        Self {
+            ledger_dir,
+            socket_path,
+            snapshot_client,
+            budget: BudgetDto::from_env(),
+            boot_event,
+        }
     }
 
     pub fn with_ledger_dir(mut self, ledger_dir: Option<PathBuf>) -> Self {
         self.boot_event = build_boot_event(ledger_dir.as_deref());
+        self.socket_path = ledger_dir
+            .as_deref()
+            .map(|dir| dir.join(DEFAULT_WORMGRAPH_SOCKET_NAME));
+        self.snapshot_client = self.socket_path.clone().map(|path| {
+            Arc::new(UdsWormGraphSnapshotClient::new(path)) as Arc<dyn WormGraphSnapshotClient>
+        });
         self.ledger_dir = ledger_dir;
+        self
+    }
+
+    pub fn with_wormgraph_socket(mut self, socket_path: PathBuf) -> Self {
+        self.snapshot_client = Some(Arc::new(UdsWormGraphSnapshotClient::new(
+            socket_path.clone(),
+        )));
+        self.socket_path = Some(socket_path);
+        self
+    }
+
+    pub fn with_wormgraph_socket_timeout(
+        mut self,
+        socket_path: PathBuf,
+        timeout: Duration,
+    ) -> Self {
+        self.snapshot_client = Some(Arc::new(UdsWormGraphSnapshotClient::with_timeout(
+            socket_path.clone(),
+            timeout,
+        )));
+        self.socket_path = Some(socket_path);
+        self
+    }
+
+    pub fn with_snapshot_client(mut self, client: Arc<dyn WormGraphSnapshotClient>) -> Self {
+        self.snapshot_client = Some(client);
         self
     }
 
@@ -171,6 +222,10 @@ impl NodeTelemetry {
         self.ledger_dir.as_deref()
     }
 
+    pub fn socket_path(&self) -> Option<&Path> {
+        self.socket_path.as_deref()
+    }
+
     pub fn budget(&self) -> BudgetDto {
         self.budget.clone()
     }
@@ -180,10 +235,27 @@ impl NodeTelemetry {
     pub fn wormgraph_events(&self, requested_limit: usize) -> WormEventsResponseDto {
         let limit = requested_limit.min(MAX_WORMGRAPH_LIMIT);
 
-        if let Some(dir) = &self.ledger_dir {
-            if let Some(resp) = read_sqlite_wormgraph_events(dir, limit) {
-                return resp;
-            }
+        if let Some(client) = &self.snapshot_client {
+            return match client.fetch_events(limit) {
+                Ok(mut resp) => {
+                    if resp.events.len() > limit {
+                        resp.events.truncate(limit);
+                    }
+                    resp
+                }
+                Err(err) => {
+                    warn!(
+                        error = %err,
+                        reason = err.reason(),
+                        "falha ao consultar eventos do WormGraph via UDS; mantendo falha fechada"
+                    );
+                    arkhe_observability::record_wormgraph_read_error("events", err.reason());
+                    WormEventsResponseDto {
+                        total: 0,
+                        events: Vec::new(),
+                    }
+                }
+            };
         }
 
         let events = if limit == 0 {
@@ -194,11 +266,30 @@ impl NodeTelemetry {
         WormEventsResponseDto { total: 1, events }
     }
 
-    fn wormgraph_head(&self) -> WormGraphHeadState {
-        if let Some(dir) = &self.ledger_dir {
-            if let Some(head) = read_sqlite_wormgraph_head(dir) {
-                return head;
-            }
+    fn wormgraph_head(&self) -> WormGraphHeadSnapshotDto {
+        if let Some(client) = &self.snapshot_client {
+            return match client.fetch_head() {
+                Ok(head) => WormGraphHeadSnapshotDto {
+                    head_record_hash: head
+                        .head_record_hash
+                        .as_deref()
+                        .filter(|h| is_valid_nonzero_hash32(h))
+                        .map(str::to_string),
+                    ledger_persisted: head.ledger_persisted,
+                },
+                Err(err) => {
+                    warn!(
+                        error = %err,
+                        reason = err.reason(),
+                        "falha ao consultar head do WormGraph via UDS; reportando UNAVAILABLE"
+                    );
+                    arkhe_observability::record_wormgraph_read_error("head", err.reason());
+                    WormGraphHeadSnapshotDto {
+                        head_record_hash: None,
+                        ledger_persisted: false,
+                    }
+                }
+            };
         }
 
         let head_record_hash = self
@@ -208,7 +299,7 @@ impl NodeTelemetry {
             .filter(|h| is_valid_nonzero_hash32(h))
             .map(str::to_string);
 
-        WormGraphHeadState {
+        WormGraphHeadSnapshotDto {
             head_record_hash,
             ledger_persisted: false,
         }
@@ -358,38 +449,7 @@ fn build_boot_event(ledger_dir: Option<&Path>) -> WormEventDto {
     }
 }
 
-fn find_sqlite_index_path(dir: &Path) -> Option<PathBuf> {
-    for candidate in ["wormgraph.db", "index.db"] {
-        let path = dir.join(candidate);
-        if path.is_file() {
-            return Some(path);
-        }
-    }
-    None
-}
-
-fn wormgraph_kind_code(kind: i32) -> &'static str {
-    match kind {
-        0 => "BOOT",
-        1 => "VERIFY_OK",
-        2 => "VERIFY_FAIL",
-        3 => "SIGN",
-        4 => "REKOR",
-        5 => "IDE",
-        6 => "DEFENSE",
-        7 => "MONITOR",
-        _ => "BOOT",
-    }
-}
-
-/// Estado resumido da cabeça do ledger WormGraph (sem varredura `COUNT(*)`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct WormGraphHeadState {
-    head_record_hash: Option<String>,
-    ledger_persisted: bool,
-}
-
-fn components_with_head(head: &WormGraphHeadState) -> Vec<ComponentStatus> {
+fn components_with_head(head: &WormGraphHeadSnapshotDto) -> Vec<ComponentStatus> {
     let mut items = component_status();
     if let Some(head_hash) = head.head_record_hash.as_deref() {
         items.push(ComponentStatus {
@@ -407,116 +467,6 @@ fn components_with_head(head: &WormGraphHeadState) -> Vec<ComponentStatus> {
         });
     }
     items
-}
-
-fn decode_valid_record_hash(bytes: &[u8]) -> Option<String> {
-    if bytes.len() == 32 && bytes.iter().any(|&b| b != 0) {
-        Some(hex::encode(bytes))
-    } else {
-        None
-    }
-}
-
-fn open_sqlite_readonly(db_path: &Path) -> Option<Connection> {
-    #[cfg(test)]
-    test_hooks::record_open(db_path);
-    Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
-}
-
-fn read_sqlite_wormgraph_head(dir: &Path) -> Option<WormGraphHeadState> {
-    let db_path = find_sqlite_index_path(dir)?;
-    let conn = open_sqlite_readonly(&db_path)?;
-
-    let record_hash_bytes: Option<Vec<u8>> = conn
-        .query_row(WORMGRAPH_HEAD_SQL, [], |row| row.get(0))
-        .optional()
-        .ok()?;
-    let head_record_hash = record_hash_bytes
-        .as_deref()
-        .and_then(decode_valid_record_hash);
-
-    Some(WormGraphHeadState {
-        head_record_hash,
-        ledger_persisted: true,
-    })
-}
-
-fn read_sqlite_wormgraph_events(dir: &Path, limit: usize) -> Option<WormEventsResponseDto> {
-    let db_path = find_sqlite_index_path(dir)?;
-    let conn = open_sqlite_readonly(&db_path)?;
-
-    let (min_seq, max_seq): (Option<i64>, Option<i64>) = conn
-        .query_row(WORMGRAPH_COUNT_RANGE_SQL, [], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
-        .ok()?;
-    let total = match (min_seq, max_seq) {
-        (Some(min), Some(max)) if max >= min => {
-            u64::try_from(i128::from(max) - i128::from(min) + 1).unwrap_or(0)
-        }
-        _ => 0,
-    };
-
-    if limit == 0 {
-        return Some(WormEventsResponseDto {
-            total,
-            events: Vec::new(),
-        });
-    }
-
-    let mut stmt = conn
-        .prepare(
-            "SELECT sequence, kind, timestamp_ns, cid, record_hash, payload_hash
-             FROM events
-             ORDER BY sequence DESC
-             LIMIT ?1",
-        )
-        .ok()?;
-
-    let limit_i64 = i64::try_from(limit).unwrap_or(MAX_WORMGRAPH_LIMIT as i64);
-    let rows = stmt
-        .query_map([limit_i64], |row| {
-            let seq: i64 = row.get(0)?;
-            let kind_i32: i32 = row.get(1)?;
-            let ts: i64 = row.get(2)?;
-            let cid: String = row.get(3)?;
-            let record_hash_bytes: Vec<u8> = row.get(4)?;
-            let payload_hash_bytes: Vec<u8> = row.get(5)?;
-            Ok((
-                seq,
-                kind_i32,
-                ts,
-                cid,
-                record_hash_bytes,
-                payload_hash_bytes,
-            ))
-        })
-        .ok()?;
-
-    let mut events = Vec::new();
-    for row in rows.flatten() {
-        let (seq, kind_i32, ts, cid, record_hash_bytes, payload_hash_bytes) = row;
-        let kind = wormgraph_kind_code(kind_i32).to_string();
-        let sequence = u64::try_from(seq).unwrap_or(0);
-        let timestamp_ns = u64::try_from(ts).unwrap_or(0);
-        let record_hash = decode_valid_record_hash(&record_hash_bytes);
-        let payload_hex = if payload_hash_bytes.is_empty() {
-            None
-        } else {
-            Some(hex::encode(&payload_hash_bytes))
-        };
-        events.push(WormEventDto {
-            sequence,
-            summary: format!("Evento WormGraph #{sequence} ({kind})"),
-            kind,
-            cid,
-            timestamp_ns,
-            payload_hex,
-            record_hash,
-        });
-    }
-
-    Some(WormEventsResponseDto { total, events })
 }
 
 /// Honest report of this revision. Liveness is not verification.
@@ -571,204 +521,138 @@ pub fn component_status() -> Vec<ComponentStatus> {
 }
 
 #[cfg(test)]
-pub(crate) mod test_hooks {
-    use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
-    use std::thread::ThreadId;
-
-    struct SqliteOpenWatch {
-        db_path: PathBuf,
-        worker_thread: ThreadId,
-        total_opens: usize,
-        worker_opens: usize,
-    }
-
-    static WATCH: Mutex<Option<SqliteOpenWatch>> = Mutex::new(None);
-
-    pub(crate) fn record_open(db_path: &Path) {
-        let current = std::thread::current().id();
-        if let Ok(mut guard) = WATCH.lock() {
-            if let Some(watch) = guard.as_mut() {
-                if watch.db_path == db_path {
-                    watch.total_opens += 1;
-                    if current == watch.worker_thread {
-                        watch.worker_opens += 1;
-                    }
-                }
-            }
-        }
-    }
-
-    pub(crate) struct SqliteOpenGuard;
-
-    impl SqliteOpenGuard {
-        pub(crate) fn start(db_path: PathBuf, worker_thread: ThreadId) -> Self {
-            if let Ok(mut guard) = WATCH.lock() {
-                *guard = Some(SqliteOpenWatch {
-                    db_path,
-                    worker_thread,
-                    total_opens: 0,
-                    worker_opens: 0,
-                });
-            }
-            Self
-        }
-
-        pub(crate) fn snapshot(&self) -> (usize, usize) {
-            WATCH
-                .lock()
-                .ok()
-                .and_then(|guard| guard.as_ref().map(|w| (w.total_opens, w.worker_opens)))
-                .unwrap_or((0, 0))
-        }
-    }
-
-    impl Drop for SqliteOpenGuard {
-        fn drop(&mut self) {
-            if let Ok(mut guard) = WATCH.lock() {
-                *guard = None;
-            }
-        }
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
-    use rusqlite::params;
+    use crate::wormgraph_client::WormGraphClientError;
 
-    fn create_test_db(dir: &Path) -> Connection {
-        let conn = Connection::open(dir.join("wormgraph.db")).unwrap();
-        conn.execute_batch(include_str!(
-            "../../arkhe-os-wormgraph/src/index/schema.sql"
-        ))
-        .unwrap();
-        conn
+    #[derive(Debug)]
+    struct StaticSnapshotClient {
+        head: Result<WormGraphHeadSnapshotDto, &'static str>,
+        events: Result<WormEventsResponseDto, &'static str>,
     }
 
-    #[test]
-    fn read_sqlite_wormgraph_head_handles_empty_missing_valid_and_zero_hashes() {
-        let missing = tempfile::tempdir().unwrap();
-        assert!(read_sqlite_wormgraph_head(missing.path()).is_none());
-
-        let dir = tempfile::tempdir().unwrap();
-        let conn = create_test_db(dir.path());
-
-        let empty_head = read_sqlite_wormgraph_head(dir.path()).unwrap();
-        assert_eq!(
-            empty_head,
-            WormGraphHeadState {
-                head_record_hash: None,
-                ledger_persisted: true,
-            }
-        );
-
-        let valid_hash = blake3::hash(b"seq-0").as_bytes().to_vec();
-        let payload_hash = blake3::hash(b"payload-0").as_bytes().to_vec();
-        conn.execute(
-            "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                0i64,
-                0i32,
-                1_700_000_000i64,
-                "bafk0",
-                &valid_hash,
-                &payload_hash
-            ],
-        )
-        .unwrap();
-
-        let valid_head = read_sqlite_wormgraph_head(dir.path()).unwrap();
-        assert_eq!(
-            valid_head,
-            WormGraphHeadState {
-                head_record_hash: Some(hex::encode(&valid_hash)),
-                ledger_persisted: true,
-            }
-        );
-
-        let zero_hash = vec![0u8; 32];
-        conn.execute(
-            "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                1i64,
-                1i32,
-                1_700_000_001i64,
-                "bafk1",
-                &zero_hash,
-                &payload_hash
-            ],
-        )
-        .unwrap();
-
-        let zero_head = read_sqlite_wormgraph_head(dir.path()).unwrap();
-        assert_eq!(
-            zero_head,
-            WormGraphHeadState {
-                head_record_hash: None,
-                ledger_persisted: true,
-            }
-        );
-    }
-
-    #[test]
-    fn wormgraph_queries_use_primary_key_edge_seeks_and_count_contiguous_sequences() {
-        let dir = tempfile::tempdir().unwrap();
-        let conn = create_test_db(dir.path());
-
-        let explain = |sql: &str| -> Vec<String> {
-            let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
-            stmt.query_map([], |row| row.get::<_, String>(3))
-                .unwrap()
-                .map(Result::unwrap)
-                .collect()
-        };
-
-        let range_plan = explain(WORMGRAPH_COUNT_RANGE_SQL);
-        assert!(
-            range_plan.iter().any(|step| step.contains("SEARCH events")),
-            "plano MIN/MAX deve usar SEARCH na chave primária: {range_plan:?}"
-        );
-        assert!(
-            !range_plan.iter().any(|step| step.contains("idx_kind")),
-            "plano MIN/MAX não pode varrer idx_kind: {range_plan:?}"
-        );
-
-        let head_plan = explain(WORMGRAPH_HEAD_SQL);
-        assert!(
-            !head_plan.iter().any(|step| step.contains("idx_kind")),
-            "consulta de cabeça não pode varrer idx_kind: {head_plan:?}"
-        );
-
-        let telemetry =
-            NodeTelemetry::new(Some(dir.path().to_path_buf()), BudgetDto::unconfigured());
-        let empty_resp = telemetry.wormgraph_events(10);
-        assert_eq!(empty_resp.total, 0);
-        assert!(empty_resp.events.is_empty());
-
-        let record_hash = blake3::hash(b"zero-based").as_bytes().to_vec();
-        let payload_hash = blake3::hash(b"payload").as_bytes().to_vec();
-        for seq in 0..=4i64 {
-            conn.execute(
-                "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    seq,
-                    1i32,
-                    1_700_000_000i64 + seq,
-                    format!("bafk{seq:064x}"),
-                    &record_hash,
-                    &payload_hash
-                ],
-            )
-            .unwrap();
+    impl WormGraphSnapshotClient for StaticSnapshotClient {
+        fn fetch_head(&self) -> Result<WormGraphHeadSnapshotDto, WormGraphClientError> {
+            self.head
+                .clone()
+                .map_err(|msg| WormGraphClientError::Connect(msg.to_string()))
         }
 
-        let zero_based = telemetry.wormgraph_events(2);
-        assert_eq!(zero_based.total, 5);
-        assert_eq!(zero_based.events.len(), 2);
-        assert_eq!(zero_based.events[0].sequence, 4);
+        fn fetch_events(
+            &self,
+            limit: usize,
+        ) -> Result<WormEventsResponseDto, WormGraphClientError> {
+            self.events
+                .clone()
+                .map(|mut resp| {
+                    resp.events.truncate(limit);
+                    resp
+                })
+                .map_err(|msg| WormGraphClientError::Timeout(msg.to_string()))
+        }
+    }
+
+    #[test]
+    fn standalone_ephemeral_mode_preserves_boot_event_without_socket_or_ledger_dir() {
+        let telemetry = NodeTelemetry::default();
+        assert!(telemetry.socket_path().is_none());
+
+        let events = telemetry.wormgraph_events(10);
+        assert_eq!(events.total, 1);
+        assert_eq!(events.events.len(), 1);
+        assert_eq!(events.events[0].kind, "BOOT");
+
+        let comps = telemetry.components();
+        let wg = comps.iter().find(|c| c.name == "wormgraph").unwrap();
+        assert_eq!(wg.state, "VERIFIED");
+        assert!(wg.record_hash.is_some());
+
+        let invs = telemetry.invariants(true);
+        let inv2 = invs.iter().find(|i| i.id == "INV-OS-02").unwrap();
+        assert_eq!(inv2.status, "PARTIAL");
+    }
+
+    #[test]
+    fn configured_snapshot_client_fails_closed_and_increments_metric_on_error() {
+        let failing_client = Arc::new(StaticSnapshotClient {
+            head: Err("socket indisponível"),
+            events: Err("tempo limite excedido"),
+        });
+        let telemetry = NodeTelemetry::default().with_snapshot_client(failing_client);
+
+        let events = telemetry.wormgraph_events(10);
+        assert_eq!(events.total, 0);
+        assert!(
+            events.events.is_empty(),
+            "não deve fazer fallback silencioso para boot_event quando UDS está configurado"
+        );
+
+        let comps = telemetry.components();
+        let wg = comps.iter().find(|c| c.name == "wormgraph").unwrap();
+        assert_eq!(wg.state, "UNAVAILABLE");
+        assert!(wg.record_hash.is_none());
+
+        let invs = telemetry.invariants(true);
+        let inv2 = invs.iter().find(|i| i.id == "INV-OS-02").unwrap();
+        assert_eq!(inv2.status, "FAILED");
+
+        let rendered = arkhe_observability::render_metrics();
+        assert!(rendered.contains("arkhe_wormgraph_telemetry_read_errors_total"));
+    }
+
+    #[test]
+    fn configured_snapshot_client_rejects_zero_hash_and_promotes_valid_persisted_hash() {
+        let zero_client = Arc::new(StaticSnapshotClient {
+            head: Ok(WormGraphHeadSnapshotDto {
+                head_record_hash: Some(hex::encode([0u8; 32])),
+                ledger_persisted: true,
+            }),
+            events: Ok(WormEventsResponseDto {
+                total: 0,
+                events: Vec::new(),
+            }),
+        });
+        let zero_telemetry = NodeTelemetry::default().with_snapshot_client(zero_client);
+        let wg_zero = zero_telemetry
+            .components()
+            .into_iter()
+            .find(|c| c.name == "wormgraph")
+            .unwrap();
+        assert_eq!(wg_zero.state, "UNAVAILABLE");
+        assert!(wg_zero.record_hash.is_none());
+
+        let valid_hash = hex::encode(blake3::hash(b"persisted-head").as_bytes());
+        let valid_client = Arc::new(StaticSnapshotClient {
+            head: Ok(WormGraphHeadSnapshotDto {
+                head_record_hash: Some(valid_hash.clone()),
+                ledger_persisted: true,
+            }),
+            events: Ok(WormEventsResponseDto {
+                total: 1,
+                events: vec![WormEventDto {
+                    sequence: 0,
+                    kind: "VERIFY_OK".to_string(),
+                    summary: "Evento WormGraph #0 (VERIFY_OK)".to_string(),
+                    cid: "bafk0".to_string(),
+                    timestamp_ns: 1_700_000_000,
+                    payload_hex: None,
+                    record_hash: Some(valid_hash.clone()),
+                }],
+            }),
+        });
+        let valid_telemetry = NodeTelemetry::default().with_snapshot_client(valid_client);
+        let wg_valid = valid_telemetry
+            .components()
+            .into_iter()
+            .find(|c| c.name == "wormgraph")
+            .unwrap();
+        assert_eq!(wg_valid.state, "VERIFIED");
+        assert_eq!(wg_valid.record_hash.as_deref(), Some(valid_hash.as_str()));
+        let inv2 = valid_telemetry
+            .invariants(true)
+            .into_iter()
+            .find(|i| i.id == "INV-OS-02")
+            .unwrap();
+        assert_eq!(inv2.status, "VERIFIED");
     }
 }

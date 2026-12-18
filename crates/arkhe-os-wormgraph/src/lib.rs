@@ -3,6 +3,7 @@ pub mod cll;
 pub mod index;
 pub mod mmr;
 pub mod record;
+pub mod uds_api;
 pub mod wal;
 
 pub use arkhe_core::{

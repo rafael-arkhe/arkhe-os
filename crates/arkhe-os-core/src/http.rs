@@ -191,10 +191,54 @@ pub fn build_router(state: RuntimeProbeState) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::status::MAX_WORMGRAPH_LIMIT;
-    use rusqlite::{params, Connection};
+    use crate::status::{WormEventDto, MAX_WORMGRAPH_LIMIT};
+    use crate::wormgraph_client::{
+        WormGraphClientError, WormGraphHeadSnapshotDto, WormGraphSnapshotClient,
+    };
+    use std::sync::atomic::AtomicUsize;
+    use std::thread::ThreadId;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
+
+    #[derive(Debug)]
+    struct StubSnapshotClient {
+        head: WormGraphHeadSnapshotDto,
+        events: Vec<WormEventDto>,
+        total: u64,
+        worker_thread: Option<ThreadId>,
+        total_calls: AtomicUsize,
+        worker_calls: AtomicUsize,
+    }
+
+    impl StubSnapshotClient {
+        fn record_call(&self) {
+            self.total_calls.fetch_add(1, Ordering::Relaxed);
+            if let Some(worker) = self.worker_thread {
+                if std::thread::current().id() == worker {
+                    self.worker_calls.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+
+    impl WormGraphSnapshotClient for StubSnapshotClient {
+        fn fetch_head(&self) -> Result<WormGraphHeadSnapshotDto, WormGraphClientError> {
+            self.record_call();
+            Ok(self.head.clone())
+        }
+
+        fn fetch_events(
+            &self,
+            limit: usize,
+        ) -> Result<WormEventsResponseDto, WormGraphClientError> {
+            self.record_call();
+            let clamped = limit.min(MAX_WORMGRAPH_LIMIT);
+            Ok(WormEventsResponseDto {
+                total: self.total,
+                events: self.events.iter().take(clamped).cloned().collect(),
+            })
+        }
+    }
 
     async fn get_http(addr: std::net::SocketAddr, path: &str) -> (u16, serde_json::Value) {
         let mut stream = TcpStream::connect(addr).await.unwrap();
@@ -245,48 +289,37 @@ mod tests {
 
     #[tokio::test]
     async fn telemetry_endpoints_serve_live_budget_wormgraph_invariants_and_verified_status() {
-        let dir = tempfile::tempdir().unwrap();
-        let db_path = dir.path().join("wormgraph.db");
-        let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE events (
-                sequence INTEGER PRIMARY KEY,
-                kind INTEGER NOT NULL,
-                timestamp_ns INTEGER NOT NULL,
-                cid TEXT NOT NULL UNIQUE,
-                record_hash BLOB NOT NULL,
-                payload_hash BLOB NOT NULL
-            );",
-        )
-        .unwrap();
-
-        for seq in 1..=5i64 {
+        let mut events = Vec::new();
+        for seq in (1..=5u64).rev() {
             let payload = format!("evento-{seq}");
-            let record_hash = blake3::hash(payload.as_bytes()).as_bytes().to_vec();
-            let payload_hash = blake3::hash(format!("p-{seq}").as_bytes())
-                .as_bytes()
-                .to_vec();
-            let cid = format!("bafk{}", hex::encode(&record_hash));
-            conn.execute(
-                "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    seq,
-                    1i32,
-                    1_700_000_000_000_000_000i64 + seq,
-                    cid,
-                    record_hash,
-                    payload_hash
-                ],
-            )
-            .unwrap();
+            let record_hash = hex::encode(blake3::hash(payload.as_bytes()).as_bytes());
+            let payload_hash = hex::encode(blake3::hash(format!("p-{seq}").as_bytes()).as_bytes());
+            events.push(WormEventDto {
+                sequence: seq,
+                kind: "VERIFY_OK".to_string(),
+                summary: format!("Evento WormGraph #{seq} (VERIFY_OK)"),
+                cid: format!("bafk{record_hash}"),
+                timestamp_ns: 1_700_000_000_000_000_000 + seq,
+                payload_hex: Some(payload_hash),
+                record_hash: Some(record_hash),
+            });
         }
-        drop(conn);
+        let head_hash = events[0].record_hash.clone();
+        let client = Arc::new(StubSnapshotClient {
+            head: WormGraphHeadSnapshotDto {
+                head_record_hash: head_hash,
+                ledger_persisted: true,
+            },
+            events,
+            total: 5,
+            worker_thread: None,
+            total_calls: AtomicUsize::new(0),
+            worker_calls: AtomicUsize::new(0),
+        });
 
-        let telemetry = NodeTelemetry::new(
-            Some(dir.path().to_path_buf()),
-            BudgetDto::configured(12.5, 50.0, "USD"),
-        );
+        let telemetry = NodeTelemetry::default()
+            .with_budget(BudgetDto::configured(12.5, 50.0, "USD"))
+            .with_snapshot_client(client);
         let probe_state = RuntimeProbeState::new(true).with_telemetry(telemetry);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -350,84 +383,38 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn telemetry_handlers_do_not_block_current_thread_health_probe() {
-        use crate::status::{
-            test_hooks::SqliteOpenGuard, WORMGRAPH_COUNT_RANGE_SQL, WORMGRAPH_HEAD_SQL,
-        };
-
-        let dir = tempfile::tempdir().unwrap();
-        let db_path = dir.path().join("wormgraph.db");
-        let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(include_str!(
-            "../../arkhe-os-wormgraph/src/index/schema.sql"
-        ))
-        .unwrap();
-        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF;")
-            .unwrap();
-
-        let tx = conn.unchecked_transaction().unwrap();
-        {
-            let mut stmt = tx
-                .prepare(
-                    "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                )
-                .unwrap();
-            let record_hash = blake3::hash(b"wormgraph-100k-record").as_bytes().to_vec();
-            let payload_hash = blake3::hash(b"wormgraph-100k-payload").as_bytes().to_vec();
-            for seq in 0..100_000i64 {
-                let cid = format!("bafk{seq:064x}");
-                stmt.execute(params![
-                    seq,
-                    1i32,
-                    1_700_000_000_000_000_000i64 + seq,
-                    cid,
-                    &record_hash,
-                    &payload_hash
-                ])
-                .unwrap();
-            }
+        let worker_thread = std::thread::current().id();
+        let record_hash = hex::encode(blake3::hash(b"wormgraph-100k-record").as_bytes());
+        let payload_hash = hex::encode(blake3::hash(b"wormgraph-100k-payload").as_bytes());
+        let mut events = Vec::with_capacity(50);
+        for idx in 0..50u64 {
+            let seq = 99_999 - idx;
+            events.push(WormEventDto {
+                sequence: seq,
+                kind: "VERIFY_OK".to_string(),
+                summary: format!("Evento WormGraph #{seq} (VERIFY_OK)"),
+                cid: format!("bafk{seq:064x}"),
+                timestamp_ns: 1_700_000_000_000_000_000 + seq,
+                payload_hex: Some(payload_hash.clone()),
+                record_hash: Some(record_hash.clone()),
+            });
         }
-        tx.commit().unwrap();
 
-        // Verifica que COUNT(*) foi substituído por buscas na chave primária.
-        assert!(
-            !WORMGRAPH_COUNT_RANGE_SQL
-                .to_ascii_uppercase()
-                .contains("COUNT("),
-            "consulta de total não pode regredir para COUNT(*)"
-        );
-        let range_plan: Vec<String> = conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {WORMGRAPH_COUNT_RANGE_SQL}"))
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(3))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert!(
-            range_plan.iter().any(|step| step.contains("SEARCH events")),
-            "consulta MIN/MAX deve usar SEARCH na chave primária: {range_plan:?}"
-        );
-        assert!(
-            !range_plan.iter().any(|step| step.contains("idx_kind")),
-            "consulta MIN/MAX não pode fazer varredura completa em idx_kind: {range_plan:?}"
-        );
-        let head_plan: Vec<String> = conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {WORMGRAPH_HEAD_SQL}"))
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(3))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert!(
-            !head_plan.iter().any(|step| step.contains("idx_kind")),
-            "consulta de cabeça não pode varrer idx_kind: {head_plan:?}"
-        );
-        drop(conn);
+        let client = Arc::new(StubSnapshotClient {
+            head: WormGraphHeadSnapshotDto {
+                head_record_hash: Some(record_hash),
+                ledger_persisted: true,
+            },
+            events,
+            total: 100_000,
+            worker_thread: Some(worker_thread),
+            total_calls: AtomicUsize::new(0),
+            worker_calls: AtomicUsize::new(0),
+        });
 
-        let telemetry = NodeTelemetry::new(
-            Some(dir.path().to_path_buf()),
-            BudgetDto::configured(12.5, 50.0, "USD"),
-        );
+        let telemetry = NodeTelemetry::default()
+            .with_budget(BudgetDto::configured(12.5, 50.0, "USD"))
+            .with_snapshot_client(Arc::clone(&client) as Arc<dyn WormGraphSnapshotClient>);
         let probe_state = RuntimeProbeState::new(true).with_telemetry(telemetry);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -436,15 +423,10 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
 
-        let worker_thread = std::thread::current().id();
-        let open_guard = SqliteOpenGuard::start(db_path.clone(), worker_thread);
-
         let poll_bursts = 10usize;
         let mut health_latencies_us = Vec::new();
-        let mut burst_latencies_us = Vec::new();
 
         for _ in 0..poll_bursts {
-            let t0 = std::time::Instant::now();
             let poll_task = tokio::spawn(async move {
                 let ((st_status, comps), (st_events, wg), (st_inv, invs)) = tokio::join!(
                     get_http(addr, "/status"),
@@ -480,38 +462,23 @@ mod tests {
                 lats
             });
             poll_task.await.unwrap();
-            burst_latencies_us.push(t0.elapsed().as_micros());
             health_latencies_us.extend(health_task.await.unwrap());
         }
 
-        let (total_opens, worker_opens) = open_guard.snapshot();
+        let worker_calls = client.worker_calls.load(Ordering::Relaxed);
+        let total_calls = client.total_calls.load(Ordering::Relaxed);
         assert_eq!(
-            worker_opens, 0,
-            "leituras SQLite não podem bloquear a thread worker do Tokio (spawn_blocking)"
+            worker_calls, 0,
+            "consultas UDS não podem bloquear a thread worker do Tokio (spawn_blocking)"
         );
         assert_eq!(
-            total_opens,
+            total_calls,
             poll_bursts * 3,
-            "cada ciclo de telemetria deve abrir SQLite exatamente 3 vezes (1 /status, 1 /v1/wormgraph/events, 1 /v1/invariants)"
+            "cada ciclo de telemetria deve consultar o cliente de snapshot exatamente 3 vezes"
         );
 
         health_latencies_us.sort_unstable();
-        burst_latencies_us.sort_unstable();
-        let h_p50 = health_latencies_us[health_latencies_us.len() / 2];
         let h_p95 = health_latencies_us[(health_latencies_us.len() * 95) / 100];
-        let h_max = *health_latencies_us.last().unwrap();
-        let b_p50 = burst_latencies_us[burst_latencies_us.len() / 2];
-        let b_p95 = burst_latencies_us[(burst_latencies_us.len() * 95) / 100];
-        println!(
-            "POST-FIX 100k rows: healthz p50={:.2}ms p95={:.2}ms max={:.2}ms | burst p50={:.2}ms p95={:.2}ms | opens/burst={} worker_opens={}",
-            h_p50 as f64 / 1000.0,
-            h_p95 as f64 / 1000.0,
-            h_max as f64 / 1000.0,
-            b_p50 as f64 / 1000.0,
-            b_p95 as f64 / 1000.0,
-            total_opens / poll_bursts,
-            worker_opens,
-        );
         assert!(
             h_p95 < 5_000,
             "latência p95 de /healthz em runtime current_thread deve ficar abaixo de 5 ms (obtido {:.2} ms)",

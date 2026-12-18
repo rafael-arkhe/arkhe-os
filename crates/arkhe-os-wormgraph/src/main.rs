@@ -1,8 +1,12 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use arkhe_os_core::wormgraph_client::{
+    resolve_wormgraph_socket_path, DEFAULT_WORMGRAPH_SOCKET_NAME,
+};
 use arkhe_os_wormgraph::cid::compute_cid_v1;
 use arkhe_os_wormgraph::index::sqlite::EventIndexRecord;
+use arkhe_os_wormgraph::uds_api::WormGraphUdsServer;
 use arkhe_os_wormgraph::wal::{WalConfig, WriteAheadLog};
 use arkhe_os_wormgraph::WormGraph;
 use tracing::{error, info};
@@ -78,13 +82,19 @@ async fn run(data_dir: PathBuf) -> Result<(), String> {
         .await
         .map_err(|e| format!("falha na verificação canônica do WormGraph: {e}"))?;
 
+    let socket_path = resolve_wormgraph_socket_path(Some(&data_dir))
+        .unwrap_or_else(|| data_dir.join(DEFAULT_WORMGRAPH_SOCKET_NAME));
+    let uds_server = WormGraphUdsServer::bind(socket_path, index)?;
+
     info!(
         data_dir = %data_dir.display(),
+        socket = %uds_server.socket_path().display(),
         records = graph.len(),
         "arkhe-wormgraph inicializado e cadeia verificada"
     );
 
-    shutdown_signal().await?;
+    uds_server.serve_until(shutdown_signal()).await?;
+    drop(wal);
 
     info!("arkhe-wormgraph encerrado com sucesso");
     Ok(())

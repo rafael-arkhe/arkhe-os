@@ -213,6 +213,7 @@ impl InferState {
     }
 
     pub fn fail(&mut self, reason: String) {
+        self.result = None;
         self.error = Some(reason);
         self.output_scroll = 0;
         self.phase = InferPhase::Failed;
@@ -376,14 +377,6 @@ fn render_output(
     conn: &ConnectionInfo,
     locale: arkhe_l10n::Locale,
 ) {
-    let block = Block::default()
-        .title(arkhe_l10n::t_for(locale, "tui.infer.title.output"))
-        .borders(Borders::ALL)
-        .border_style(Palette::border())
-        .style(Palette::base());
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-
     let lines = if let Some(result) = &state.result {
         let mut out = Vec::new();
         if result.is_demo {
@@ -395,7 +388,13 @@ fn render_output(
                 ),
             ]));
         }
-        out.push(Line::from(result.output.clone()));
+        if result.output.is_empty() {
+            out.push(Line::from(""));
+        } else {
+            for line in result.output.lines() {
+                out.push(Line::from(line.to_string()));
+            }
+        }
         out.push(Line::from(""));
         out.push(Line::from(vec![
             Span::styled(
@@ -459,10 +458,14 @@ fn render_output(
         ]));
         out
     } else if let Some(err) = &state.error {
-        vec![Line::from(Span::styled(
-            err.clone(),
-            Style::default().fg(Palette::FAILED),
-        ))]
+        let err_style = Style::default().fg(Palette::FAILED);
+        if err.is_empty() {
+            vec![Line::from(Span::styled(String::new(), err_style))]
+        } else {
+            err.lines()
+                .map(|line| Line::from(Span::styled(line.to_string(), err_style)))
+                .collect()
+        }
     } else if conn.mode == DataSourceMode::Disconnected {
         vec![Line::from(vec![
             Span::styled("\u{2717} ", Style::default().fg(Palette::FAILED)),
@@ -503,7 +506,71 @@ fn render_output(
         ))]
     };
 
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    let base_title = arkhe_l10n::t_for(locale, "tui.infer.title.output");
+    let inner = Block::default().borders(Borders::ALL).inner(area);
+    let total_lines = wrapped_line_count(&lines, inner.width);
+    let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let viewport_height = usize::from(inner.height);
+    let max_scroll = total_lines
+        .saturating_sub(viewport_height)
+        .min(usize::from(u16::MAX)) as u16;
+    let clamped_scroll = state.output_scroll.min(max_scroll);
+
+    let title = if max_scroll > 0 && viewport_height > 0 {
+        let first_line = usize::from(clamped_scroll) + 1;
+        let last_line = (usize::from(clamped_scroll) + viewport_height).min(total_lines);
+        format!(
+            "{} [{first_line}-{last_line}/{total_lines}] ",
+            base_title.trim_end()
+        )
+    } else {
+        base_title.to_string()
+    };
+
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Palette::border())
+        .style(Palette::base());
+    frame.render_widget(block, area);
+    frame.render_widget(paragraph.scroll((clamped_scroll, 0)), inner);
+}
+
+fn wrapped_line_count(lines: &[Line<'_>], width: u16) -> usize {
+    let max_width = usize::from(width);
+    if max_width == 0 {
+        return 0;
+    }
+    lines
+        .iter()
+        .map(|line| {
+            let line_width = line.width();
+            if line_width == 0 {
+                return 1;
+            }
+            let mut rows = 1usize;
+            let mut col = 0usize;
+            for span in &line.spans {
+                for chunk in span.content.split_inclusive(char::is_whitespace) {
+                    let w = chunk.chars().count();
+                    if col > 0 && col + w > max_width {
+                        rows += 1;
+                        col = 0;
+                    }
+                    if w > max_width {
+                        rows += (w - 1) / max_width;
+                        col = w % max_width;
+                        if col == 0 {
+                            col = max_width;
+                        }
+                    } else {
+                        col += w;
+                    }
+                }
+            }
+            rows.max(line_width.div_ceil(max_width))
+        })
+        .sum()
 }
 
 pub fn action_hints(phase: InferPhase) -> String {

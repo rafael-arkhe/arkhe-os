@@ -18,7 +18,8 @@ use ratatui::{Frame, Terminal};
 
 use crate::app::{App, Screen};
 use crate::data::{
-    ArkheStatus, ConnectionInfo, DataSource, DataSourceMode, InferenceResult, TelemetryCapabilities,
+    ArkheStatus, ConnectionFailureKind, ConnectionInfo, DataSource, DataSourceMode,
+    InferenceResult, TelemetryCapabilities,
 };
 use crate::interaction::{format_status_hints, resolve_key, KeyAction, UiKeyContext};
 use crate::screens;
@@ -203,7 +204,8 @@ pub fn handle_key(
         data.capabilities(),
         infer_state.phase,
         infer_state.can_confirm(),
-    );
+    )
+    .with_auth_failure(data.connection_info().is_auth_failure());
 
     if app.screen != Screen::Infer {
         match key.code {
@@ -365,6 +367,10 @@ fn dispatch_action(
         KeyAction::InferCursorHome => infer_state.move_cursor_home(),
         KeyAction::InferCursorEnd => infer_state.move_cursor_end(),
         KeyAction::InferBackspace => infer_state.backspace(),
+        KeyAction::RetryAuth => {
+            data.refresh();
+            app.set_notice(arkhe_l10n::t("tui.notice.refreshing"));
+        }
     }
 
     None
@@ -477,11 +483,23 @@ fn render_mode_banner(
             arkhe_l10n::t_for(locale, "tui.banner.demo"),
             Palette::PARTIAL,
         ),
-        DataSourceMode::Disconnected => (
-            ArkheStatus::Failed.symbol(),
-            arkhe_l10n::t_for(locale, "tui.banner.disconnected"),
-            Palette::FAILED,
-        ),
+        DataSourceMode::Disconnected => match conn.failure_kind {
+            Some(ConnectionFailureKind::Unauthorized) => (
+                ArkheStatus::Blocked.symbol(),
+                arkhe_l10n::t_for(locale, "tui.banner.unauthorized"),
+                Palette::FAILED,
+            ),
+            Some(ConnectionFailureKind::ServerAuthUnconfigured) => (
+                ArkheStatus::Partial.symbol(),
+                arkhe_l10n::t_for(locale, "tui.banner.server_auth_unconfigured"),
+                Palette::PARTIAL,
+            ),
+            Some(ConnectionFailureKind::Offline) | None => (
+                ArkheStatus::Failed.symbol(),
+                arkhe_l10n::t_for(locale, "tui.banner.disconnected"),
+                Palette::FAILED,
+            ),
+        },
         DataSourceMode::Live => return,
     };
 
@@ -580,7 +598,7 @@ fn render_screen(
                 app.wormgraph_table_state.select(
                     (!filtered.is_empty()).then(|| app.wormgraph_selected.min(filtered.len() - 1)),
                 );
-                screens::wormgraph::render_with_filter(
+                screens::wormgraph::render_with_filter_and_failure(
                     frame,
                     area,
                     &events,
@@ -588,6 +606,7 @@ fn render_screen(
                     caps.wormgraph,
                     &app.filter_query,
                     app.filter_active,
+                    conn.failure_kind,
                     locale,
                 );
             }
@@ -613,7 +632,7 @@ fn render_screen(
                 app.invariants_table_state.select(
                     (!filtered.is_empty()).then(|| app.invariants_selected.min(filtered.len() - 1)),
                 );
-                screens::invariants::render_with_filter(
+                screens::invariants::render_with_filter_and_failure(
                     frame,
                     area,
                     &invariants,
@@ -621,6 +640,7 @@ fn render_screen(
                     caps.invariants,
                     &app.filter_query,
                     app.filter_active,
+                    conn.failure_kind,
                     locale,
                 );
             }
@@ -658,6 +678,7 @@ pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> Strin
         capabilities: TelemetryCapabilities::full(),
         infer_phase: screens::InferPhase::Editing,
         infer_can_execute: false,
+        auth_failure: false,
     };
     format_status_hints(ctx, locale)
 }
@@ -684,7 +705,11 @@ fn render_status_bar(
     locale: arkhe_l10n::Locale,
 ) {
     let state = data.global_state();
-    let hints = status_bar_hints_for_context(app, caps, infer_state, locale);
+    let hints = format_status_hints(
+        UiKeyContext::from_app(app, caps, infer_state.phase, infer_state.can_confirm())
+            .with_auth_failure(conn.is_auth_failure()),
+        locale,
+    );
     let anchor_ok = state.trust_anchor.is_some();
     let anchor_marker = if anchor_ok { "\u{2713}" } else { "\u{2717}" };
     let anchor_colour = if anchor_ok {
@@ -699,11 +724,23 @@ fn render_status_bar(
             arkhe_l10n::t_for(locale, "tui.status.mode.live"),
             Palette::VERIFIED,
         ),
-        DataSourceMode::Disconnected => (
-            "\u{2717}",
-            arkhe_l10n::t_for(locale, "tui.status.mode.disconnected"),
-            Palette::FAILED,
-        ),
+        DataSourceMode::Disconnected => match conn.failure_kind {
+            Some(ConnectionFailureKind::Unauthorized) => (
+                ArkheStatus::Blocked.symbol(),
+                arkhe_l10n::t_for(locale, "tui.status.mode.unauthorized"),
+                Palette::FAILED,
+            ),
+            Some(ConnectionFailureKind::ServerAuthUnconfigured) => (
+                "\u{26A0}",
+                arkhe_l10n::t_for(locale, "tui.status.mode.server_auth_unconfigured"),
+                Palette::PARTIAL,
+            ),
+            Some(ConnectionFailureKind::Offline) | None => (
+                "\u{2717}",
+                arkhe_l10n::t_for(locale, "tui.status.mode.disconnected"),
+                Palette::FAILED,
+            ),
+        },
         DataSourceMode::Demo => (
             "\u{26A0}",
             arkhe_l10n::t_for(locale, "tui.status.mode.demo"),

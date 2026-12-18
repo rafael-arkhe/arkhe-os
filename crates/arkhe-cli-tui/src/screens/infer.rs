@@ -696,6 +696,7 @@ pub fn action_hints_for(phase: InferPhase, locale: arkhe_l10n::Locale) -> String
         capabilities: TelemetryCapabilities::full(),
         infer_phase: phase,
         infer_can_execute: phase == InferPhase::Previewing,
+        auth_failure: false,
     };
     format_infer_action_hints(ctx, locale)
 }
@@ -707,6 +708,7 @@ pub fn action_hints_for_state(state: &InferState, locale: arkhe_l10n::Locale) ->
         capabilities: TelemetryCapabilities::full(),
         infer_phase: state.phase,
         infer_can_execute: state.can_confirm(),
+        auth_failure: false,
     };
     format_infer_action_hints(ctx, locale)
 }

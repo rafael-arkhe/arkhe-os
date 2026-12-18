@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use clap::Parser;
 
-use arkhe_cli_tui::data::{DataSource, DataSourceMode};
+use arkhe_cli_tui::data::{ConnectionFailureKind, DataSource, DataSourceMode};
 use arkhe_cli_tui::demo::DemoDataSource;
 use arkhe_cli_tui::launch::{resolve_launch_mode, CliArgs, LaunchMode};
 use arkhe_cli_tui::runner;
@@ -38,14 +38,26 @@ fn main() -> ExitCode {
             let data = RuntimeDataSource::connect(config);
             let conn = data.connection_info();
             if fail_fast && conn.mode == DataSourceMode::Disconnected {
-                eprintln!("{}", arkhe_l10n::t("tui.banner.disconnected"));
+                let (banner_key, guidance_key) = match conn.failure_kind {
+                    Some(ConnectionFailureKind::Unauthorized) => {
+                        ("tui.banner.unauthorized", "tui.cli.auth_required")
+                    }
+                    Some(ConnectionFailureKind::ServerAuthUnconfigured) => (
+                        "tui.banner.server_auth_unconfigured",
+                        "tui.cli.server_auth_unconfigured",
+                    ),
+                    Some(ConnectionFailureKind::Offline) | None => {
+                        ("tui.banner.disconnected", "tui.cli.mode_required")
+                    }
+                };
+                eprintln!("{}", arkhe_l10n::t(banner_key));
                 if let Some(reason) = conn.error {
                     eprintln!(
                         "{}: {reason}",
                         conn.endpoint.as_deref().unwrap_or(DEFAULT_ENDPOINT)
                     );
                 }
-                eprintln!("{}", arkhe_l10n::t("tui.cli.mode_required"));
+                eprintln!("{}", arkhe_l10n::t(guidance_key));
                 return ExitCode::FAILURE;
             }
             if let Err(err) = runner::run(Arc::new(data)) {

@@ -6,7 +6,8 @@ use ratatui::Frame;
 
 use crate::components::render_status_badge;
 use crate::data::{
-    BudgetStatus, ConnectionInfo, DataSourceMode, GlobalState, TelemetryCapabilities,
+    BudgetStatus, ConnectionFailureKind, ConnectionInfo, DataSourceMode, GlobalState,
+    TelemetryCapabilities,
 };
 use crate::theme::Palette;
 
@@ -228,13 +229,20 @@ fn render_disconnected_footer(
     conn: &ConnectionInfo,
     locale: arkhe_l10n::Locale,
 ) {
+    let (title_key, border_color) = match conn.failure_kind {
+        Some(ConnectionFailureKind::Unauthorized) => ("tui.dashboard.auth.title", Palette::FAILED),
+        Some(ConnectionFailureKind::ServerAuthUnconfigured) => {
+            ("tui.dashboard.server_auth.title", Palette::PARTIAL)
+        }
+        Some(ConnectionFailureKind::Offline) | None => {
+            ("tui.dashboard.disconnected.title", Palette::FAILED)
+        }
+    };
+
     let block = Block::default()
-        .title(arkhe_l10n::t_for(
-            locale,
-            "tui.dashboard.disconnected.title",
-        ))
+        .title(arkhe_l10n::t_for(locale, title_key))
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Palette::FAILED))
+        .border_style(Style::default().fg(border_color))
         .style(Palette::base());
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -242,7 +250,7 @@ fn render_disconnected_footer(
     let endpoint = conn.endpoint.as_deref().unwrap_or("http://127.0.0.1:8080");
     let reason = conn.error.as_deref().unwrap_or("unreachable");
 
-    let lines = vec![
+    let mut lines = vec![
         Line::from(vec![
             Span::styled(
                 arkhe_l10n::t_for(locale, "tui.dashboard.disconnected.endpoint"),
@@ -255,18 +263,43 @@ fn render_disconnected_footer(
                 arkhe_l10n::t_for(locale, "tui.dashboard.disconnected.reason"),
                 Palette::muted(),
             ),
-            Span::styled(reason.to_string(), Style::default().fg(Palette::FAILED)),
+            Span::styled(reason.to_string(), Style::default().fg(border_color)),
         ]),
         Line::from(""),
-        Line::from(Span::styled(
-            arkhe_l10n::t_for(locale, "tui.dashboard.disconnected.hint_start"),
-            Palette::base(),
-        )),
-        Line::from(Span::styled(
-            arkhe_l10n::t_for(locale, "tui.dashboard.disconnected.hint_demo"),
-            Style::default().fg(Palette::PARTIAL),
-        )),
     ];
+
+    match conn.failure_kind {
+        Some(ConnectionFailureKind::Unauthorized) => {
+            lines.push(Line::from(Span::styled(
+                arkhe_l10n::t_for(locale, "tui.dashboard.auth.hint_token"),
+                Palette::base(),
+            )));
+            lines.push(Line::from(Span::styled(
+                arkhe_l10n::t_for(locale, "tui.dashboard.auth.hint_retry"),
+                Style::default().fg(Palette::PARTIAL),
+            )));
+        }
+        Some(ConnectionFailureKind::ServerAuthUnconfigured) => {
+            lines.push(Line::from(Span::styled(
+                arkhe_l10n::t_for(locale, "tui.dashboard.server_auth.hint_server"),
+                Palette::base(),
+            )));
+            lines.push(Line::from(Span::styled(
+                arkhe_l10n::t_for(locale, "tui.dashboard.auth.hint_retry"),
+                Style::default().fg(Palette::PARTIAL),
+            )));
+        }
+        Some(ConnectionFailureKind::Offline) | None => {
+            lines.push(Line::from(Span::styled(
+                arkhe_l10n::t_for(locale, "tui.dashboard.disconnected.hint_start"),
+                Palette::base(),
+            )));
+            lines.push(Line::from(Span::styled(
+                arkhe_l10n::t_for(locale, "tui.dashboard.disconnected.hint_demo"),
+                Style::default().fg(Palette::PARTIAL),
+            )));
+        }
+    }
 
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }

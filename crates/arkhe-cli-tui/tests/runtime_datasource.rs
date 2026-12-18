@@ -1,20 +1,23 @@
+use std::fs;
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::process::Command;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arkhe_l10n::Locale;
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 use serde_json::{json, Value};
 
 use arkhe_cli_tui::app::{App, Screen};
 use arkhe_cli_tui::data::{
-    ArkheStatus, BudgetStatus, CostVerdict, DataSource, DataSourceMode, MockDataSource,
-    TelemetryCapabilities,
+    ArkheStatus, BudgetStatus, ConnectionFailureKind, CostVerdict, DataSource, DataSourceMode,
+    MockDataSource, TelemetryCapabilities,
 };
-use arkhe_cli_tui::runner::draw_with_locale;
+use arkhe_cli_tui::runner::{draw_with_locale, handle_key};
 use arkhe_cli_tui::runtime::{map_component_state, RuntimeConfig, RuntimeDataSource};
 use arkhe_cli_tui::screens::InferState;
 use arkhe_cli_tui::theme::Palette;
@@ -534,4 +537,273 @@ fn live_dashboard_and_infer_agree_on_unavailable_budget_and_unsupported_tabs() {
     assert!(inv_pt.contains("ainda não publica invariantes ao vivo"));
     let (inv_en, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(inv_en.contains("does not publish live invariants yet"));
+}
+
+#[test]
+fn telemetry_token_file_and_auth_error_classification() {
+    const VALID_TOKEN: &str = "arkhe-tui-telemetry-token-32-bytes-minimum-ok";
+    const WRONG_TOKEN: &str = "arkhe-tui-telemetry-token-32-bytes-wrong-val";
+
+    // 1. Servidor que exige Bearer token em /status (401 sem token ou inválido; 403 em token revogado)
+    let auth_router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|headers: HeaderMap| async move {
+                let auth = headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok());
+                match auth {
+                    Some(h) if h == format!("Bearer {VALID_TOKEN}") => (
+                        StatusCode::OK,
+                        Json(json!([
+                            { "name": "liveness", "state": "UP", "detail": "ok" }
+                        ])),
+                    ),
+                    Some("Bearer revoked-scope-token-32-bytes-minimum-value") => (
+                        StatusCode::FORBIDDEN,
+                        Json(json!({
+                            "error": "FORBIDDEN_SCOPE",
+                            "message": "escopo de telemetria insuficiente"
+                        })),
+                    ),
+                    _ => (
+                        StatusCode::UNAUTHORIZED,
+                        Json(json!({
+                            "error": "AUTH_REQUIRED",
+                            "message": "Autenticação Bearer válida é obrigatória nos endpoints de telemetria"
+                        })),
+                    ),
+                }
+            }),
+        );
+    let (auth_addr, _auth_server) = spawn_test_server(auth_router);
+    let auth_base = format!("http://{auth_addr}");
+
+    // 1a. HTTP 401 -> ConnectionFailureKind::Unauthorized com preservação do corpo e telas dedicadas
+    let unauth_source =
+        RuntimeDataSource::from_config_without_polling(RuntimeConfig::new(auth_base.clone()));
+    unauth_source.poll_once();
+    let conn_401 = unauth_source.connection_info();
+    assert_eq!(conn_401.mode, DataSourceMode::Disconnected);
+    assert_eq!(
+        conn_401.failure_kind,
+        Some(ConnectionFailureKind::Unauthorized)
+    );
+    assert!(conn_401.is_auth_failure());
+    let err_401 = conn_401.error.as_deref().unwrap_or("");
+    assert!(err_401.contains("401"), "expected 401 in error: {err_401}");
+    assert!(
+        err_401.contains("AUTH_REQUIRED"),
+        "server error body must be preserved: {err_401}"
+    );
+
+    let mut app = App::new();
+    let infer = InferState::default();
+    let (dash_401_pt, _) = render_screen_text(&mut app, &infer, &unauth_source, Locale::PtBr);
+    assert!(dash_401_pt.contains("[SEM AUTORIZAÇÃO]"));
+    assert!(dash_401_pt.contains("--telemetry-token-file"));
+    assert!(dash_401_pt.contains("ARKHE_OS_TELEMETRY_TOKEN"));
+    assert!(dash_401_pt.contains("[r] tentar novamente"));
+    assert!(
+        !dash_401_pt.contains("Inicie o nó com `arkhe-os`"),
+        "401 must not instruct operator to start the node"
+    );
+
+    let (dash_401_en, _) = render_screen_text(&mut app, &infer, &unauth_source, Locale::EnUs);
+    assert!(dash_401_en.contains("[UNAUTHORIZED]"));
+    assert!(dash_401_en.contains("--telemetry-token-file"));
+    assert!(dash_401_en.contains("[r] retry auth"));
+
+    app.set_screen(Screen::WormGraph);
+    let (wg_401_pt, _) = render_screen_text(&mut app, &infer, &unauth_source, Locale::PtBr);
+    assert!(wg_401_pt.contains("bloqueada por autenticação"));
+    assert!(!wg_401_pt.contains("ainda não expõe telemetria"));
+
+    app.set_screen(Screen::Invariants);
+    let (inv_401_en, _) = render_screen_text(&mut app, &infer, &unauth_source, Locale::EnUs);
+    assert!(inv_401_en.contains("blocked by authentication"));
+    assert!(!inv_401_en.contains("does not publish live invariants yet"));
+
+    // 1b. HTTP 403 -> ConnectionFailureKind::Unauthorized com preservação do corpo
+    let forbidden_source = RuntimeDataSource::from_config_without_polling(
+        RuntimeConfig::new(auth_base.clone())
+            .with_telemetry_token(Some("revoked-scope-token-32-bytes-minimum-value".into())),
+    );
+    forbidden_source.poll_once();
+    let conn_403 = forbidden_source.connection_info();
+    assert_eq!(
+        conn_403.failure_kind,
+        Some(ConnectionFailureKind::Unauthorized)
+    );
+    let err_403 = conn_403.error.as_deref().unwrap_or("");
+    assert!(err_403.contains("403"), "expected 403 in error: {err_403}");
+    assert!(
+        err_403.contains("FORBIDDEN_SCOPE"),
+        "403 error body must be preserved: {err_403}"
+    );
+
+    // 2. Servidor com HTTP 503 (ARKHE_OS_TELEMETRY_TOKEN não configurado no servidor)
+    let unconfigured_router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|| async {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({
+                        "error": "TELEMETRY_AUTH_UNCONFIGURED",
+                        "message": "ARKHE_OS_TELEMETRY_TOKEN não configurado; endpoints de telemetria bloqueados em modo fail-closed"
+                    })),
+                )
+            }),
+        );
+    let (unconf_addr, _unconf_server) = spawn_test_server(unconfigured_router);
+    let unconf_base = format!("http://{unconf_addr}");
+
+    let unconf_source =
+        RuntimeDataSource::from_config_without_polling(RuntimeConfig::new(unconf_base.clone()));
+    unconf_source.poll_once();
+    let conn_503 = unconf_source.connection_info();
+    assert_eq!(conn_503.mode, DataSourceMode::Disconnected);
+    assert_eq!(
+        conn_503.failure_kind,
+        Some(ConnectionFailureKind::ServerAuthUnconfigured)
+    );
+    assert!(conn_503.is_auth_failure());
+    let err_503 = conn_503.error.as_deref().unwrap_or("");
+    assert!(err_503.contains("503"), "expected 503 in error: {err_503}");
+    assert!(err_503.contains("TELEMETRY_AUTH_UNCONFIGURED"));
+
+    app.set_screen(Screen::Dashboard);
+    let (dash_503_pt, _) = render_screen_text(&mut app, &infer, &unconf_source, Locale::PtBr);
+    assert!(dash_503_pt.contains("[AUTH NÃO CONFIGURADA]"));
+    assert!(dash_503_pt.contains("ARKHE_OS_TELEMETRY_TOKEN"));
+
+    app.set_screen(Screen::WormGraph);
+    let (wg_503_en, _) = render_screen_text(&mut app, &infer, &unconf_source, Locale::EnUs);
+    assert!(wg_503_en.contains("HTTP 503"));
+    assert!(!wg_503_en.contains("does not expose WormGraph telemetry yet"));
+
+    app.set_screen(Screen::Invariants);
+    let (inv_503_pt, _) = render_screen_text(&mut app, &infer, &unconf_source, Locale::PtBr);
+    assert!(inv_503_pt.contains("HTTP 503"));
+    assert!(!inv_503_pt.contains("ainda não publica invariantes ao vivo"));
+
+    // 3. Carregamento seguro por --telemetry-token-file: valida permissões fail-closed e rotação + atalho `r`
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let token_path = std::env::temp_dir().join(format!(
+        "arkhe_tui_token_{}_{}.secret",
+        std::process::id(),
+        unique
+    ));
+
+    // 3a. Arquivo inexistente falha fechado
+    let missing_source = RuntimeDataSource::from_config_without_polling(
+        RuntimeConfig::new(auth_base.clone()).with_telemetry_token_file(Some(token_path.clone())),
+    );
+    missing_source.poll_once();
+    assert_eq!(
+        missing_source.connection_info().failure_kind,
+        Some(ConnectionFailureKind::Unauthorized)
+    );
+
+    // 3b. Permissões permissivas (0644 em Unix) falham fechadas sem vazar o segredo
+    fs::write(&token_path, format!("{VALID_TOKEN}\n")).expect("write token file");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&token_path, fs::Permissions::from_mode(0o644)).expect("chmod 0644");
+        let insecure_source = RuntimeDataSource::from_config_without_polling(
+            RuntimeConfig::new(auth_base.clone())
+                .with_telemetry_token_file(Some(token_path.clone())),
+        );
+        insecure_source.poll_once();
+        let conn = insecure_source.connection_info();
+        assert_eq!(conn.mode, DataSourceMode::Disconnected);
+        assert_eq!(conn.failure_kind, Some(ConnectionFailureKind::Unauthorized));
+        let reason = conn.error.as_deref().unwrap_or("");
+        assert!(
+            reason.contains("0644") && reason.contains("0600"),
+            "insecure permissions must be reported clearly: {reason}"
+        );
+        assert!(
+            !reason.contains(VALID_TOKEN),
+            "token secret must never leak into error messages"
+        );
+
+        // Restringe para 0600 antes do teste de rotação
+        fs::set_permissions(&token_path, fs::Permissions::from_mode(0o600)).expect("chmod 0600");
+    }
+
+    // 3c. Arquivo 0600 com token errado -> 401; rotaciona arquivo -> pressiona `r` -> reconecta em Live
+    fs::write(&token_path, format!("{WRONG_TOKEN}\n")).expect("write wrong token");
+    let rotatable_source = RuntimeDataSource::from_config_without_polling(
+        RuntimeConfig::new(auth_base.clone()).with_telemetry_token_file(Some(token_path.clone())),
+    );
+    rotatable_source.poll_once();
+    assert_eq!(
+        rotatable_source.connection_info().failure_kind,
+        Some(ConnectionFailureKind::Unauthorized)
+    );
+
+    // Rotaciona o arquivo de token para o segredo válido e pressiona `r` na tela de erro de autenticação
+    fs::write(&token_path, format!("{VALID_TOKEN}\n")).expect("rotate token file");
+    app.set_screen(Screen::Dashboard);
+    let mut infer_state = InferState::default();
+    handle_key(
+        &mut app,
+        &mut infer_state,
+        &rotatable_source,
+        KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE),
+    );
+    let recovered = rotatable_source.connection_info();
+    assert_eq!(
+        recovered.mode,
+        DataSourceMode::Live,
+        "pressing `r` after rotating token file must immediately recover Live mode: {recovered:?}"
+    );
+    assert_eq!(recovered.failure_kind, None);
+
+    let _ = fs::remove_file(&token_path);
+
+    // 4. --fail-fast CLI imprime orientação específica de auth (401/503) em vez de tui.cli.mode_required
+    let bin = env!("CARGO_BIN_EXE_arkhe-tui");
+    let out_401 = Command::new(bin)
+        .args(["--endpoint", &auth_base, "--fail-fast"])
+        .env("ARKHE_LANG", "pt-BR")
+        .env_remove("ARKHE_OS_TELEMETRY_TOKEN")
+        .output()
+        .expect("run arkhe-tui --fail-fast against 401");
+    assert!(!out_401.status.success());
+    let stderr_401 = String::from_utf8_lossy(&out_401.stderr);
+    assert!(
+        stderr_401.contains("--telemetry-token-file")
+            && stderr_401.contains("ARKHE_OS_TELEMETRY_TOKEN"),
+        "401 --fail-fast stderr must guide telemetry token setup: {stderr_401}"
+    );
+    assert!(
+        !stderr_401.contains("Nenhum endpoint ou modo explícito informado"),
+        "401 --fail-fast must not emit mode_required: {stderr_401}"
+    );
+
+    let out_503 = Command::new(bin)
+        .args(["--endpoint", &unconf_base, "--fail-fast"])
+        .env("ARKHE_LANG", "pt-BR")
+        .env_remove("ARKHE_OS_TELEMETRY_TOKEN")
+        .output()
+        .expect("run arkhe-tui --fail-fast against 503");
+    assert!(!out_503.status.success());
+    let stderr_503 = String::from_utf8_lossy(&out_503.stderr);
+    assert!(
+        stderr_503.contains("503") && stderr_503.contains("ARKHE_OS_TELEMETRY_TOKEN"),
+        "503 --fail-fast stderr must guide server token configuration: {stderr_503}"
+    );
+    assert!(
+        !stderr_503.contains("Nenhum endpoint ou modo explícito informado"),
+        "503 --fail-fast must not emit mode_required: {stderr_503}"
+    );
 }

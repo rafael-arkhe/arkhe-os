@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
@@ -11,8 +12,8 @@ use arkhe_runtime_client::{
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
-    ArkheStatus, BudgetStatus, ConnectionInfo, CostEstimate, CostVerdict, DataSource,
-    DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, InvariantCategory,
+    ArkheStatus, BudgetStatus, ConnectionFailureKind, ConnectionInfo, CostEstimate, CostVerdict,
+    DataSource, DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, InvariantCategory,
     TelemetryCapabilities, WormEvent, WormEventKind,
 };
 
@@ -140,6 +141,14 @@ struct RuntimeSnapshot {
 
 impl RuntimeSnapshot {
     fn disconnected(config: &RuntimeConfig, reason: impl Into<String>) -> Self {
+        Self::disconnected_with_kind(config, ConnectionFailureKind::Offline, reason)
+    }
+
+    fn disconnected_with_kind(
+        config: &RuntimeConfig,
+        failure_kind: ConnectionFailureKind,
+        reason: impl Into<String>,
+    ) -> Self {
         let state = GlobalState {
             status: ArkheStatus::Failed,
             trust_anchor: None,
@@ -153,9 +162,10 @@ impl RuntimeSnapshot {
             events_total: 0,
         };
         Self {
-            connection: ConnectionInfo::disconnected(
+            connection: ConnectionInfo::disconnected_with_kind(
                 config.endpoint.clone(),
                 config.runtime_url.clone(),
+                failure_kind,
                 reason,
             ),
             capabilities: TelemetryCapabilities::none(),
@@ -165,6 +175,108 @@ impl RuntimeSnapshot {
             invariants: Vec::new(),
         }
     }
+}
+
+/// Lê e valida de forma fail-closed um arquivo contendo o token Bearer de telemetria.
+///
+/// Em sistemas Unix, rejeita arquivos acessíveis por grupo ou outros (`mode & 0o077 != 0`),
+/// exigindo permissões restritas ao proprietário (ex.: `0600` ou `0400`). Nunca inclui o
+/// conteúdo do token em mensagens de erro.
+pub fn read_telemetry_token_file(path: &Path) -> Result<String, String> {
+    let metadata = fs::metadata(path).map_err(|err| {
+        format!(
+            "falha ao acessar arquivo de token '{}': {err}",
+            path.display()
+        )
+    })?;
+
+    if !metadata.is_file() {
+        return Err(format!(
+            "caminho do token '{}' não é um arquivo regular",
+            path.display()
+        ));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = metadata.permissions().mode() & 0o777;
+        if mode & 0o077 != 0 {
+            return Err(format!(
+                "permissões inseguras no arquivo de token '{}' (modo {:04o}; esperado 0600 ou 0400)",
+                path.display(),
+                mode
+            ));
+        }
+    }
+
+    let raw = fs::read_to_string(path)
+        .map_err(|err| format!("falha ao ler arquivo de token '{}': {err}", path.display()))?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(format!("arquivo de token '{}' está vazio", path.display()));
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err(format!(
+            "arquivo de token '{}' contém espaços em branco inválidos",
+            path.display()
+        ));
+    }
+
+    Ok(trimmed.to_string())
+}
+
+fn resolve_telemetry_token(config: &RuntimeConfig) -> Result<Option<String>, String> {
+    if let Some(path) = config.telemetry_token_file.as_deref() {
+        read_telemetry_token_file(path).map(Some)
+    } else {
+        Ok(config.telemetry_token.clone())
+    }
+}
+
+fn classify_status_failure(status: reqwest::StatusCode) -> ConnectionFailureKind {
+    match status {
+        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
+            ConnectionFailureKind::Unauthorized
+        }
+        reqwest::StatusCode::SERVICE_UNAVAILABLE => ConnectionFailureKind::ServerAuthUnconfigured,
+        _ => ConnectionFailureKind::Offline,
+    }
+}
+
+fn extract_server_error_detail(body: &str) -> Option<String> {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if let Ok(json) = serde_json::from_str::<serde_json::Value>(trimmed) {
+        let code = json
+            .get("error")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let message = json
+            .get("message")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        match (code, message) {
+            (Some(c), Some(m)) => return Some(format!("{c}: {m}")),
+            (None, Some(m)) => return Some(m.to_string()),
+            (Some(c), None) => return Some(c.to_string()),
+            (None, None) => {}
+        }
+    }
+
+    let single_line: String = trimmed
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(200)
+        .collect();
+    (!single_line.is_empty()).then_some(single_line)
 }
 
 /// Maps `arkhe-os-core` component states into canonical `ArkheStatus` values.
@@ -423,8 +535,19 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
         );
     }
 
+    let telemetry_token = match resolve_telemetry_token(config) {
+        Ok(token) => token,
+        Err(err) => {
+            return RuntimeSnapshot::disconnected_with_kind(
+                config,
+                ConnectionFailureKind::Unauthorized,
+                err,
+            );
+        }
+    };
+
     let mut status_req = client.get(&status_url);
-    if let Some(token) = config.telemetry_token.as_deref() {
+    if let Some(token) = telemetry_token.as_deref() {
         status_req = status_req.bearer_auth(token);
     }
     let status_resp = match status_req.send().await {
@@ -435,10 +558,14 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     };
 
     if !status_resp.status().is_success() {
-        return RuntimeSnapshot::disconnected(
-            config,
-            format!("GET /status HTTP {}", status_resp.status().as_u16()),
-        );
+        let status = status_resp.status();
+        let failure_kind = classify_status_failure(status);
+        let body = status_resp.text().await.unwrap_or_default();
+        let reason = match extract_server_error_detail(&body) {
+            Some(detail) => format!("GET /status HTTP {}: {detail}", status.as_u16()),
+            None => format!("GET /status HTTP {}", status.as_u16()),
+        };
+        return RuntimeSnapshot::disconnected_with_kind(config, failure_kind, reason);
     }
 
     let components: Vec<ComponentStatusDto> = match status_resp.json().await {
@@ -454,11 +581,11 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     let wormgraph_url = format!("{base}/v1/wormgraph/events?limit={DEFAULT_WORMGRAPH_POLL_LIMIT}");
     let invariants_url = format!("{base}/v1/invariants");
 
-    let telemetry_token = config.telemetry_token.as_deref();
+    let telemetry_token_ref = telemetry_token.as_deref();
     let (budget_opt, wormgraph_opt, invariants_opt) = tokio::join!(
-        fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token),
-        fetch_optional_json::<WormEventsWire>(client, &wormgraph_url, telemetry_token),
-        fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url, telemetry_token),
+        fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token_ref),
+        fetch_optional_json::<WormEventsWire>(client, &wormgraph_url, telemetry_token_ref),
+        fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url, telemetry_token_ref),
     );
 
     let mut capabilities = TelemetryCapabilities::none();
@@ -625,13 +752,17 @@ impl DataSource for RuntimeDataSource {
     }
 
     fn refresh(&self) {
-        let (lock, cvar) = &*self.refresh_signal;
-        let mut seq = match lock.lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        *seq = seq.wrapping_add(1);
-        cvar.notify_all();
+        if self.poller.is_some() {
+            let (lock, cvar) = &*self.refresh_signal;
+            let mut seq = match lock.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            *seq = seq.wrapping_add(1);
+            cvar.notify_all();
+        } else {
+            self.poll_once();
+        }
     }
 
     fn global_state(&self) -> GlobalState {

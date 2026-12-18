@@ -156,5 +156,21 @@
   "tui.hint.retry": "retry",
   "tui.hint.reset": "reset",
   "tui.hint.cancel": "cancel",
-  "tui.hint.inspect_output": "inspect output"
+  "tui.hint.inspect_output": "inspect output",
+  "tui.hint.retry_auth": "retry auth",
+  "tui.banner.unauthorized": "[UNAUTHORIZED] Telemetry token missing, invalid, or rejected by arkhe-os (fail-closed mode)",
+  "tui.banner.server_auth_unconfigured": "[SERVER AUTH UNCONFIGURED] arkhe-os server missing ARKHE_OS_TELEMETRY_TOKEN (HTTP 503 fail-closed)",
+  "tui.status.mode.unauthorized": "UNAUTHORIZED",
+  "tui.status.mode.server_auth_unconfigured": "AUTH 503",
+  "tui.cli.auth_required": "Bearer authentication missing or rejected on telemetry endpoints.\nPass `--telemetry-token-file <PATH>` (mode 0600, recommended) or set `ARKHE_OS_TELEMETRY_TOKEN`, or run `arkhe-tui --demo` for demo mode.",
+  "tui.cli.server_auth_unconfigured": "The arkhe-os server is in fail-closed mode because `ARKHE_OS_TELEMETRY_TOKEN` is not configured (HTTP 503).\nConfigure `ARKHE_OS_TELEMETRY_TOKEN` (minimum 32 bytes) on the arkhe-os server and try again.",
+  "tui.dashboard.auth.title": " AUTHENTICATION ERROR (FAIL-CLOSED) ",
+  "tui.dashboard.auth.hint_token": "  Pass `--telemetry-token-file <PATH>` (0600) or set `ARKHE_OS_TELEMETRY_TOKEN`.",
+  "tui.dashboard.auth.hint_retry": "  After rotating the token file, press `r` (or `Ctrl+R`) to retry immediately.",
+  "tui.dashboard.server_auth.title": " SERVER AUTH UNCONFIGURED (HTTP 503) ",
+  "tui.dashboard.server_auth.hint_server": "  Configure `ARKHE_OS_TELEMETRY_TOKEN` (>= 32 bytes) on the arkhe-os server.",
+  "tui.wormgraph.auth_blocked": "WormGraph telemetry blocked by authentication (HTTP 401/403): pass `--telemetry-token-file` or `ARKHE_OS_TELEMETRY_TOKEN` and press `r` to retry.",
+  "tui.wormgraph.server_auth_unconfigured": "WormGraph telemetry blocked (HTTP 503): configure `ARKHE_OS_TELEMETRY_TOKEN` on the arkhe-os server and press `r` to retry.",
+  "tui.invariants.auth_blocked": "Invariants telemetry blocked by authentication (HTTP 401/403): pass `--telemetry-token-file` or `ARKHE_OS_TELEMETRY_TOKEN` and press `r` to retry.",
+  "tui.invariants.server_auth_unconfigured": "Invariants telemetry blocked (HTTP 503): configure `ARKHE_OS_TELEMETRY_TOKEN` on the arkhe-os server and press `r` to retry."
 }

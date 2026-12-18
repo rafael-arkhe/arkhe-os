@@ -10,9 +10,9 @@ use arkhe_runtime_client::{
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
-    ArkheStatus, BudgetStatus, ConnectionInfo, CostEstimate, CostVerdict, DataSource,
-    DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, InvariantCategory,
-    TelemetryCapabilities, WormEvent, WormEventKind,
+    normalize_tau_label, AcalSnapshotState, ArkheStatus, BudgetStatus, ConnectionInfo,
+    CostEstimate, CostVerdict, DataSource, DataSourceMode, Gate, GlobalState, InferenceResult,
+    Invariant, InvariantCategory, TelemetryCapabilities, WormEvent, WormEventKind,
 };
 
 pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8080";
@@ -447,13 +447,23 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     let budget_url = format!("{base}/v1/budget");
     let wormgraph_url = format!("{base}/v1/wormgraph/events?limit={DEFAULT_WORMGRAPH_POLL_LIMIT}");
     let invariants_url = format!("{base}/v1/invariants");
+    let acal_base = config
+        .runtime_url
+        .as_deref()
+        .unwrap_or(&config.endpoint)
+        .trim_end_matches('/');
+    let acal_url = format!("{acal_base}/v1/acal/snapshot");
 
     let telemetry_token = config.telemetry_token.as_deref();
-    let (budget_opt, wormgraph_opt, invariants_opt) = tokio::join!(
+    let acal_token = config.runtime_token.as_deref().or(telemetry_token);
+    let (budget_opt, wormgraph_opt, invariants_opt, acal_opt) = tokio::join!(
         fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token),
         fetch_optional_json::<WormEventsWire>(client, &wormgraph_url, telemetry_token),
         fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url, telemetry_token),
+        fetch_optional_json::<AcalSnapshotState>(client, &acal_url, acal_token),
     );
+
+    state.acal = acal_opt;
 
     let mut capabilities = TelemetryCapabilities::none();
 
@@ -748,33 +758,77 @@ impl DataSource for RuntimeDataSource {
         let sdk = ArkheRuntimeClient::with_credentials_and_client(
             runtime_url,
             credentials,
-            requested_by,
+            requested_by.clone(),
             self.exec_client.clone(),
         )
         .map_err(|err| err.to_string())?;
 
+        let work_value = serde_json::to_value(&work).map_err(|err| err.to_string())?;
+
         self.runtime.block_on(async {
-            let parsed = sdk.submit_work(&work).await.map_err(|err| match err {
-                RuntimeClientError::HttpStatus { status, body } => {
-                    let status_str = status.to_string();
-                    let detail = if body.trim().is_empty() {
-                        "error".to_string()
-                    } else {
-                        body
-                    };
-                    arkhe_l10n::t_fmt(
-                        "tui.infer.error.runtime_http",
-                        &[("status", &status_str), ("detail", &detail)],
-                    )
-                }
-                RuntimeClientError::InvalidResponse(_) => {
+            let raw_response = sdk
+                .submit_work_value_for_actor(&requested_by, &work_value)
+                .await
+                .map_err(|err| match err {
+                    RuntimeClientError::HttpStatus { status, body } => {
+                        let status_str = status.to_string();
+                        let detail = if body.trim().is_empty() {
+                            "error".to_string()
+                        } else {
+                            body
+                        };
+                        arkhe_l10n::t_fmt(
+                            "tui.infer.error.runtime_http",
+                            &[("status", &status_str), ("detail", &detail)],
+                        )
+                    }
+                    RuntimeClientError::InvalidResponse(_) => {
+                        arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
+                    }
+                    other => arkhe_l10n::t_fmt(
+                        "tui.infer.error.runtime_request",
+                        &[("url", &work_url), ("detail", &other.to_string())],
+                    ),
+                })?;
+
+            let parsed: arkhe_runtime_client::WorkExecutionResponse =
+                serde_json::from_value(raw_response.clone()).map_err(|_| {
                     arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
-                }
-                other => arkhe_l10n::t_fmt(
-                    "tui.infer.error.runtime_request",
-                    &[("url", &work_url), ("detail", &other.to_string())],
-                ),
-            })?;
+                })?;
+
+            let acal_snapshot: Option<AcalSnapshotState> = raw_response
+                .get("acal_snapshot")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok());
+            let acal_summary_tau = raw_response
+                .get("acal_summary")
+                .and_then(|v| v.as_str())
+                .and_then(normalize_tau_label);
+            let acal_eval_tau = raw_response
+                .get("acal_evaluation")
+                .and_then(|v| v.get("tau_label"))
+                .and_then(|v| v.as_str())
+                .and_then(normalize_tau_label);
+            let snapshot_tau = acal_snapshot
+                .as_ref()
+                .and_then(|s| s.tau_label.as_deref())
+                .and_then(normalize_tau_label);
+            let tau_label = acal_summary_tau
+                .or(snapshot_tau)
+                .or(acal_eval_tau)
+                .map(str::to_string);
+            let acal_degraded = acal_snapshot
+                .as_ref()
+                .is_some_and(AcalSnapshotState::is_degraded);
+            let acal_degraded_modules = acal_snapshot
+                .as_ref()
+                .map(|s| {
+                    s.degraded_modules()
+                        .into_iter()
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
 
             let record_hash = parse_hash32(&parsed.record_hash).ok_or_else(|| {
                 arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
@@ -803,9 +857,9 @@ impl DataSource for RuntimeDataSource {
                     .unwrap_or_else(|| (prompt.chars().count() / 4).max(1)),
                 output_tokens: parsed.output_tokens.unwrap_or(0),
                 is_demo: false,
-                tau_label: None,
-                acal_degraded: false,
-                acal_degraded_modules: Vec::new(),
+                tau_label,
+                acal_degraded,
+                acal_degraded_modules,
             })
         })
     }

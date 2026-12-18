@@ -534,3 +534,138 @@ fn live_dashboard_and_infer_agree_on_unavailable_budget_and_unsupported_tabs() {
     let (inv_en, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(inv_en.contains("does not publish live invariants yet"));
 }
+
+#[test]
+fn acal_snapshot_and_work_response_render_canonical_tau_and_degradation_in_dashboard_and_infer() {
+    let record_hash = "ab".repeat(32);
+    let record_hash_work = record_hash.clone();
+
+    let router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|| async {
+                Json(serde_json::json!([
+                    { "name": "runtime", "state": "UP", "detail": "ready" }
+                ]))
+            }),
+        )
+        .route(
+            "/v1/acal/snapshot",
+            get(|| async {
+                Json(serde_json::json!({
+                    "tau_label": "HIPÓTESE",
+                    "schema_active": true,
+                    "process_model_active": false,
+                    "broadcast_active": true,
+                    "metacognition_active": false
+                }))
+            }),
+        )
+        .route(
+            "/v1/work",
+            post(move || {
+                let hash = record_hash_work.clone();
+                async move {
+                    Json(serde_json::json!({
+                        "record_hash": hash,
+                        "formal_verdict": "OK",
+                        "output": "proposta auditada com ACAL",
+                        "model_id": "arkhe-acal-v1",
+                        "cost": 0.002,
+                        "input_tokens": 10,
+                        "output_tokens": 18,
+                        "acal_summary": "CONFIRMADO",
+                        "acal_snapshot": {
+                            "tau_label": "CONFIRMADO",
+                            "schema_active": true,
+                            "process_model_active": false,
+                            "broadcast_active": true,
+                            "metacognition_active": true
+                        }
+                    }))
+                }
+            }),
+        );
+
+    let (addr, _server) = spawn_test_server(router);
+    let base = format!("http://{addr}");
+    let config = RuntimeConfig::new(base.clone())
+        .with_runtime_url(Some(base))
+        .with_trust_anchor(Some("arkhe:acal-node".into()));
+    let source = RuntimeDataSource::from_config_without_polling(config);
+    source.poll_once();
+
+    let state = source.global_state();
+    let acal = state
+        .acal
+        .as_ref()
+        .expect("GET /v1/acal/snapshot deve popular GlobalState.acal");
+    assert_eq!(acal.canonical_tau(), "HIPÓTESE");
+    assert!(acal.is_degraded());
+    assert_eq!(
+        acal.degraded_modules(),
+        vec!["process_model", "metacognition"]
+    );
+
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    // Dashboard exibe τ canônico e alerta de degradação ACAL em pt-BR e en-US
+    let (dash_pt, _) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
+    assert!(
+        dash_pt.contains("τ: HIPÓTESE"),
+        "Dashboard pt-BR deve exibir τ canônico: {dash_pt}"
+    );
+    assert!(
+        dash_pt.contains("ACAL degradado: process_model, metacognition"),
+        "Dashboard pt-BR deve alertar módulos ACAL degradados: {dash_pt}"
+    );
+    assert!(
+        !dash_pt.contains("LEMMA")
+            && !dash_pt.contains("CONJECTURE")
+            && !dash_pt.contains("REFUTED"),
+        "Dashboard não deve vazar taxonomia legada"
+    );
+
+    let (dash_en, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
+    assert!(
+        dash_en.contains("τ: HIPÓTESE"),
+        "Dashboard en-US deve manter taxonomia canônica ACAL: {dash_en}"
+    );
+    assert!(
+        dash_en.contains("ACAL degraded: process_model, metacognition"),
+        "Dashboard en-US deve alertar módulos ACAL degradados: {dash_en}"
+    );
+
+    // Infer executa POST /v1/work e renderiza τ canônico + banner de degradação ACAL
+    let result = source
+        .execute("verificar acoplamento ACAL", "text_generation")
+        .expect("POST /v1/work deve retornar InferenceResult com campos ACAL");
+    assert_eq!(result.tau_label.as_deref(), Some("CONFIRMADO"));
+    assert!(result.acal_degraded);
+    assert_eq!(result.acal_degraded_modules, vec!["process_model"]);
+
+    infer.complete(result);
+    app.set_screen(Screen::Infer);
+
+    let (infer_pt, _) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
+    assert!(
+        infer_pt.contains("τ: CONFIRMADO"),
+        "Infer pt-BR deve exibir τ canônico: {infer_pt}"
+    );
+    assert!(
+        infer_pt.contains("ACAL degradado (process_model)"),
+        "Infer pt-BR deve exibir alerta de degradação ACAL: {infer_pt}"
+    );
+
+    let (infer_en, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
+    assert!(
+        infer_en.contains("τ: CONFIRMADO"),
+        "Infer en-US deve manter rótulo canônico ACAL: {infer_en}"
+    );
+    assert!(
+        infer_en.contains("ACAL degraded (process_model)"),
+        "Infer en-US deve exibir alerta de degradação ACAL: {infer_en}"
+    );
+}

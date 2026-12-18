@@ -9,8 +9,8 @@ use ratatui::Frame;
 use crate::app::Screen;
 use crate::components::{render_cost_preview_with_locale, HashChip};
 use crate::data::{
-    ConnectionInfo, CostEstimate, CostVerdict, DataSourceMode, InferenceResult,
-    TelemetryCapabilities,
+    normalize_tau_label, ConnectionInfo, CostEstimate, CostVerdict, DataSourceMode,
+    InferenceResult, TelemetryCapabilities,
 };
 use crate::interaction::{format_infer_action_hints, render_wrapped_modal, UiKeyContext};
 use crate::theme::Palette;
@@ -517,6 +517,38 @@ fn output_lines(
                 ),
                 Span::styled(verdict.clone(), Palette::accent()),
             ]));
+        }
+        if let Some(raw_tau) = result.tau_label.as_deref() {
+            let tau = normalize_tau_label(raw_tau).unwrap_or("HIPÓTESE");
+            let tau_style = match tau {
+                "CONFIRMADO" => Style::default().fg(Palette::VERIFIED),
+                "DERIVADO" => Palette::accent(),
+                "NÃO ENCONTRADO" => Style::default().fg(Palette::FAILED),
+                _ => Style::default().fg(Palette::PARTIAL),
+            };
+            out.push(Line::from(vec![
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.infer.label.tau"),
+                    Palette::dim(),
+                ),
+                Span::styled(format!("τ: {tau}"), tau_style),
+            ]));
+        }
+        if result.acal_degraded {
+            let modules = if result.acal_degraded_modules.is_empty() {
+                "ACAL".to_string()
+            } else {
+                result.acal_degraded_modules.join(", ")
+            };
+            let banner = arkhe_l10n::t_fmt_for(
+                locale,
+                "tui.infer.acal_degraded_banner",
+                &[("modules", &modules)],
+            );
+            out.push(Line::from(Span::styled(
+                banner,
+                Style::default().fg(Palette::PARTIAL),
+            )));
         }
         if let Some(exec_digest) = result.execution_receipt_digest {
             out.push(Line::from(vec![

@@ -1,10 +1,11 @@
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Row, TableState, Wrap};
 use ratatui::Frame;
 
 use crate::components::HashChip;
-use crate::data::WormEvent;
+use crate::data::{ConnectionInfo, DataSourceMode, WormEvent};
 use crate::interaction::{render_scrollable_table, render_wrapped_modal};
 use crate::theme::Palette;
 
@@ -80,6 +81,31 @@ pub fn render_with_filter(
     filter_active: bool,
     locale: arkhe_l10n::Locale,
 ) {
+    render_with_connection(
+        frame,
+        area,
+        events,
+        table_state,
+        supported,
+        filter_query,
+        filter_active,
+        None,
+        locale,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_with_connection(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    events: &[WormEvent],
+    table_state: &mut TableState,
+    supported: bool,
+    filter_query: &str,
+    filter_active: bool,
+    conn: Option<&ConnectionInfo>,
+    locale: arkhe_l10n::Locale,
+) {
     let block = Block::default()
         .title(arkhe_l10n::t_for(locale, "tui.wormgraph.title"))
         .borders(Borders::ALL)
@@ -89,6 +115,28 @@ pub fn render_with_filter(
     if !supported {
         let inner = block.inner(area);
         frame.render_widget(block, area);
+        if let Some(conn) = conn.filter(|c| c.is_auth_failure()) {
+            let color = match conn.mode {
+                DataSourceMode::AuthMisconfigured => Palette::FAILED,
+                _ => Palette::PARTIAL,
+            };
+            let mut lines = vec![Line::from(vec![
+                Span::styled("\u{1F512} ", Style::default().fg(color)),
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.wormgraph.auth_required"),
+                    Style::default().fg(color),
+                ),
+            ])];
+            if let Some(reason) = conn.error.as_deref() {
+                lines.push(Line::from(""));
+                lines.push(Line::from(Span::styled(
+                    reason.to_string(),
+                    Palette::muted(),
+                )));
+            }
+            frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+            return;
+        }
         let notice = Line::from(vec![
             Span::styled("\u{25CB} ", Palette::muted()),
             Span::styled(

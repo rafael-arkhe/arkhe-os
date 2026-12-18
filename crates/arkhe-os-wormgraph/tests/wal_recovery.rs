@@ -491,7 +491,7 @@ fn test_legacy_segment_recovery_truncates_partial_and_rejects_mid_file_corruptio
 
 #[cfg(unix)]
 #[test]
-fn wormgraph_recovery_5k_wal_records_single_tx_budget() {
+fn wormgraph_daemon_recovery_5k_wal_records_tx_frame_budget() {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
 
@@ -661,5 +661,86 @@ fn wormgraph_recovery_5k_wal_records_single_tx_budget() {
     assert_eq!(
         last.payload_hash,
         blake3::hash(&last_payload).as_bytes().to_vec()
+    );
+}
+
+#[tokio::test]
+async fn wormgraph_recovery_5k_wal_records_single_tx_budget() {
+    use std::time::{Duration, Instant};
+
+    const RECORD_COUNT: usize = 5_000;
+
+    let dir = tempdir().unwrap();
+    let wal_config = WalConfig {
+        dir: dir.path().to_path_buf(),
+        ..WalConfig::default()
+    };
+
+    // Inicializa o banco SQLite do WAL e semeia 5.000 registros válidos em uma transação,
+    // limpando o índice `events` em seguida para forçar a reindexação completa na recuperação.
+    let db_path = {
+        let wal = WriteAheadLog::open(wal_config.clone()).unwrap();
+        wal.db_path().to_path_buf()
+    };
+    {
+        let mut conn = Connection::open(&db_path).unwrap();
+        let tx = conn.transaction().unwrap();
+        {
+            let mut stmt = tx
+                .prepare("INSERT INTO wal_entries (payload, checksum) VALUES (?1, ?2)")
+                .unwrap();
+            for i in 0..RECORD_COUNT {
+                let payload = format!("wormgraph-wal-record-{i:05}").into_bytes();
+                let checksum = i64::from(WalEntry::compute_checksum(&payload));
+                stmt.execute(rusqlite::params![payload.as_slice(), checksum])
+                    .unwrap();
+            }
+        }
+        tx.execute("DELETE FROM events", []).unwrap();
+        tx.commit().unwrap();
+    }
+
+    let start = Instant::now();
+    let (wal, graph) = arkhe_os_wormgraph::recover_from_wal(wal_config)
+        .await
+        .expect("recuperação de 5.000 registros WAL deve suceder");
+    let elapsed = start.elapsed();
+
+    let index = wal.index();
+    assert_eq!(
+        graph.len(),
+        RECORD_COUNT,
+        "todos os {RECORD_COUNT} registros devem ser reidratados no WormGraph"
+    );
+    assert_eq!(
+        index.count().unwrap(),
+        RECORD_COUNT,
+        "todos os {RECORD_COUNT} registros devem estar indexados no SqliteIndex"
+    );
+    assert!(
+        index.query_by_sequence(0).is_some(),
+        "primeiro registro (seq=0) deve estar indexado"
+    );
+    assert!(
+        index.query_by_sequence((RECORD_COUNT / 2) as i64).is_some(),
+        "registro intermediário deve estar indexado"
+    );
+    assert!(
+        index.query_by_sequence((RECORD_COUNT - 1) as i64).is_some(),
+        "último registro deve estar indexado"
+    );
+    assert!(
+        elapsed < Duration::from_millis(500),
+        "recuperação de {RECORD_COUNT} registros WAL excedeu orçamento de 500ms: {elapsed:?}"
+    );
+    assert!(
+        graph.verify_chain_call_count() <= 1,
+        "verify_chain deve ser executado no máximo uma vez, mas foi chamado {} vezes",
+        graph.verify_chain_call_count()
+    );
+    assert_eq!(
+        graph.verify_chain_call_count(),
+        1,
+        "verify_chain deve ser executado exatamente uma vez via verify_canonical"
     );
 }

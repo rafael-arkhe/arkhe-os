@@ -91,3 +91,34 @@ fn test_sqlite_index_persists_across_restarts_with_wal_store() {
         assert_eq!(index.query_by_sequence(999), None);
     }
 }
+
+#[test]
+fn test_sqlite_index_insert_batch_if_absent_is_idempotent() {
+    let mut index = SqliteIndex::new();
+    assert_eq!(index.insert_batch_if_absent(&[]).unwrap(), 0);
+
+    let records: Vec<EventIndexRecord> = (0..10)
+        .map(|i| {
+            let payload = format!("batch-event-{i}");
+            EventIndexRecord {
+                sequence: i,
+                kind: 1,
+                timestamp_ns: 1_700_000_000 + i,
+                cid: compute_cid_v1(payload.as_bytes()),
+                record_hash: vec![i as u8; 32],
+                payload_hash: blake3::hash(payload.as_bytes()).as_bytes().to_vec(),
+            }
+        })
+        .collect();
+
+    assert_eq!(index.insert_batch_if_absent(&records[..6]).unwrap(), 6);
+    assert_eq!(index.count().unwrap(), 6);
+
+    // Reenvia registros 0..6 (já existentes) junto com 6..10 (novos).
+    assert_eq!(index.insert_batch_if_absent(&records).unwrap(), 4);
+    assert_eq!(index.count().unwrap(), 10);
+
+    // Reenvio completo não deve inserir duplicatas.
+    assert_eq!(index.insert_batch_if_absent(&records).unwrap(), 0);
+    assert_eq!(index.count().unwrap(), 10);
+}

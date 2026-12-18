@@ -1,10 +1,15 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) e roteamento MCP do `arkhe-ai-mcp`.
 
-use crate::rpc::{handle_rpc, handle_rpc_async_value, RuntimeHttpClient};
+use crate::rpc::{
+    handle_rpc, handle_rpc_async_value, McpErrorPayload, RuntimeHttpClient,
+    MCP_PROTOCOL_VERSION_LATEST,
+};
+use crate::session::{InMemorySessionStore, McpSessionStore, MCP_SESSION_ID_HEADER};
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use axum::{
+    body::Body,
     extract::{Json, Request, State},
-    http::{header, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -61,13 +66,14 @@ fn constant_time_token_eq(provided: &str, expected: &str) -> bool {
     diff == 0
 }
 
-/// Estado compartilhado das sondas de prontidão, autenticação Bearer de entrada e cliente HTTP do `arkhe-runtime`.
+/// Estado compartilhado das sondas de prontidão, autenticação Bearer de entrada, sessões Streamable HTTP e cliente HTTP do `arkhe-runtime`.
 #[derive(Clone)]
 pub struct McpProbeState {
     ready: Arc<AtomicBool>,
     probe_timeout: Duration,
     runtime_client: Option<RuntimeHttpClient>,
     mcp_token: Option<Arc<String>>,
+    session_store: Arc<dyn McpSessionStore>,
 }
 
 impl McpProbeState {
@@ -77,6 +83,7 @@ impl McpProbeState {
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
             runtime_client: None,
             mcp_token: None,
+            session_store: Arc::new(InMemorySessionStore::new()),
         }
     }
 
@@ -125,6 +132,15 @@ impl McpProbeState {
         self
     }
 
+    pub fn with_session_store(mut self, store: Arc<dyn McpSessionStore>) -> Self {
+        self.session_store = store;
+        self
+    }
+
+    pub fn session_store(&self) -> &dyn McpSessionStore {
+        self.session_store.as_ref()
+    }
+
     pub fn runtime_client(&self) -> Option<&RuntimeHttpClient> {
         self.runtime_client.as_ref()
     }
@@ -159,20 +175,30 @@ impl Default for McpProbeState {
     }
 }
 
+fn structured_error_response(status: StatusCode, payload: McpErrorPayload) -> Response {
+    (
+        status,
+        Json(json!({
+            "error": payload.error_code,
+            "error_code": payload.error_code,
+            "message": payload.message,
+            "hint": payload.hint,
+            "doc_url": payload.doc_url,
+        })),
+    )
+        .into_response()
+}
+
 async fn require_mcp_bearer_auth(
     State(state): State<McpProbeState>,
     req: Request,
     next: Next,
 ) -> Response {
     let Some(expected_token) = state.mcp_token() else {
-        return (
+        return structured_error_response(
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({
-                "error": "MCP_AUTH_UNCONFIGURED",
-                "message": "ARKHE_MCP_TOKEN não configurado; endpoint POST /mcp bloqueado em modo fail-closed"
-            })),
-        )
-            .into_response();
+            McpErrorPayload::mcp_auth_unconfigured(),
+        );
     };
 
     let provided = req
@@ -185,14 +211,10 @@ async fn require_mcp_bearer_auth(
     match provided {
         Some(token) if constant_time_token_eq(token, expected_token) => next.run(req).await,
         _ => {
-            let mut resp = (
+            let mut resp = structured_error_response(
                 StatusCode::UNAUTHORIZED,
-                Json(json!({
-                    "error": "AUTH_REQUIRED",
-                    "message": "Autenticação Bearer válida é obrigatória em POST /mcp"
-                })),
-            )
-                .into_response();
+                McpErrorPayload::auth_required(),
+            );
             resp.headers_mut()
                 .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
             resp
@@ -200,14 +222,129 @@ async fn require_mcp_bearer_auth(
     }
 }
 
-async fn mcp(State(state): State<McpProbeState>, Json(body): Json<Value>) -> Json<Value> {
-    Json(handle_rpc_async_value(&body, state.runtime_client()).await)
+fn extract_session_id(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(MCP_SESSION_ID_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
 }
 
-/// Constrói a rota autenticada `POST /mcp` com middleware Bearer fail-closed.
+fn attach_session_header(resp: &mut Response, session_id: &str) {
+    if let Ok(value) = HeaderValue::from_str(session_id) {
+        resp.headers_mut()
+            .insert(HeaderName::from_static("mcp-session-id"), value);
+    }
+}
+
+async fn mcp_post(
+    State(state): State<McpProbeState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let method = body.get("method").and_then(Value::as_str).unwrap_or("");
+    let incoming_session_id = extract_session_id(&headers);
+
+    if method != "initialize" {
+        if let Some(ref session_id) = incoming_session_id {
+            if !state.session_store().session_exists(session_id) {
+                return structured_error_response(
+                    StatusCode::NOT_FOUND,
+                    McpErrorPayload::session_not_found(session_id),
+                );
+            }
+        }
+    }
+
+    let rpc_resp = handle_rpc_async_value(&body, state.runtime_client()).await;
+    let mut response = Json(rpc_resp.clone()).into_response();
+
+    if method == "initialize" {
+        let negotiated = rpc_resp
+            .pointer("/result/protocolVersion")
+            .and_then(Value::as_str)
+            .unwrap_or(MCP_PROTOCOL_VERSION_LATEST)
+            .to_string();
+        let session = state.session_store().create_session(negotiated);
+        attach_session_header(&mut response, &session.id);
+    } else if let Some(session_id) = incoming_session_id {
+        attach_session_header(&mut response, &session_id);
+    }
+
+    response
+}
+
+async fn mcp_get(State(state): State<McpProbeState>, headers: HeaderMap) -> Response {
+    if let Some(accept) = headers
+        .get(header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+    {
+        if !accept.contains("text/event-stream") && !accept.contains("*/*") {
+            return structured_error_response(
+                StatusCode::NOT_ACCEPTABLE,
+                McpErrorPayload::not_acceptable(),
+            );
+        }
+    }
+
+    let Some(session_id) = extract_session_id(&headers) else {
+        return structured_error_response(
+            StatusCode::BAD_REQUEST,
+            McpErrorPayload::session_required(),
+        );
+    };
+
+    let Some(session) = state.session_store().get_session(&session_id) else {
+        return structured_error_response(
+            StatusCode::NOT_FOUND,
+            McpErrorPayload::session_not_found(&session_id),
+        );
+    };
+
+    let event_data = json!({
+        "session_id": session.id,
+        "protocolVersion": session.protocol_version,
+        "service": "arkhe-ai-mcp",
+    });
+    let sse_frame = format!("event: ready\ndata: {event_data}\n\n");
+
+    let mut response = (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/event-stream"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        Body::from(sse_frame),
+    )
+        .into_response();
+    attach_session_header(&mut response, &session.id);
+    response
+}
+
+async fn mcp_delete(State(state): State<McpProbeState>, headers: HeaderMap) -> Response {
+    let Some(session_id) = extract_session_id(&headers) else {
+        return structured_error_response(
+            StatusCode::BAD_REQUEST,
+            McpErrorPayload::session_required(),
+        );
+    };
+
+    if state.session_store().delete_session(&session_id) {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        structured_error_response(
+            StatusCode::NOT_FOUND,
+            McpErrorPayload::session_not_found(&session_id),
+        )
+    }
+}
+
+/// Constrói as rotas Streamable HTTP autenticadas em `/mcp` (`POST`, `GET` SSE e `DELETE`)
+/// com middleware Bearer fail-closed.
 pub fn mcp_route(state: McpProbeState) -> Router {
     Router::new()
-        .route("/mcp", post(mcp))
+        .route("/mcp", post(mcp_post).get(mcp_get).delete(mcp_delete))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_mcp_bearer_auth,
@@ -656,5 +793,216 @@ mod tests {
 
         mcp_server.abort();
         rt_server.abort();
+    }
+
+    #[tokio::test]
+    async fn mcp_streamable_http_negotiates_session_sse_and_delete_teardown() {
+        let probe_state = McpProbeState::new(true)
+            .with_mcp_token(TEST_MCP_TOKEN)
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, build_router(probe_state)).await;
+        });
+
+        let http = reqwest::Client::new();
+        let url = format!("http://{addr}/mcp");
+
+        // 1. POST /mcp com initialize negocia protocolVersion 2025-03-26 e retorna Mcp-Session-Id.
+        let init_resp = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": { "protocolVersion": "2025-03-26" }
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(init_resp.status(), reqwest::StatusCode::OK);
+        let session_id = init_resp
+            .headers()
+            .get("mcp-session-id")
+            .and_then(|v| v.to_str().ok())
+            .expect("POST /mcp initialize deve retornar cabeçalho Mcp-Session-Id")
+            .to_string();
+        assert!(!session_id.is_empty());
+        let init_body: Value = init_resp.json().await.unwrap();
+        assert_eq!(init_body["result"]["protocolVersion"], "2025-03-26");
+
+        // 2. GET /mcp sem Bearer token deve falhar fechado com 401.
+        let unauth_sse = http
+            .get(&url)
+            .header(header::ACCEPT, "text/event-stream")
+            .header("Mcp-Session-Id", &session_id)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth_sse.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        // 3. GET /mcp autenticado com Accept: text/event-stream e Mcp-Session-Id retorna SSE válido.
+        let sse_resp = http
+            .get(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(header::ACCEPT, "text/event-stream")
+            .header("Mcp-Session-Id", &session_id)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sse_resp.status(), reqwest::StatusCode::OK);
+        let content_type = sse_resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(
+            content_type.contains("text/event-stream"),
+            "Content-Type SSE esperado, obtido: {content_type}"
+        );
+        assert_eq!(
+            sse_resp
+                .headers()
+                .get("mcp-session-id")
+                .and_then(|v| v.to_str().ok()),
+            Some(session_id.as_str())
+        );
+        let sse_body = sse_resp.text().await.unwrap();
+        assert!(
+            sse_body.contains("event:") && sse_body.contains("data:"),
+            "framing SSE inválido: {sse_body:?}"
+        );
+        assert!(sse_body.contains(&session_id));
+
+        // 4. DELETE /mcp sem Bearer token deve falhar fechado com 401.
+        let unauth_del = http
+            .delete(&url)
+            .header("Mcp-Session-Id", &session_id)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth_del.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+        // 5. DELETE /mcp autenticado encerra a sessão com 204 No Content.
+        let del_resp = http
+            .delete(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header("Mcp-Session-Id", &session_id)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(del_resp.status(), reqwest::StatusCode::NO_CONTENT);
+
+        // 6. Uso posterior do Mcp-Session-Id removido deve retornar 404 MCP_SESSION_NOT_FOUND.
+        let after_del = http
+            .get(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(header::ACCEPT, "text/event-stream")
+            .header("Mcp-Session-Id", &session_id)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(after_del.status(), reqwest::StatusCode::NOT_FOUND);
+        let after_del_body: Value = after_del.json().await.unwrap();
+        assert_eq!(after_del_body["error_code"], "MCP_SESSION_NOT_FOUND");
+        assert!(after_del_body["hint"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()));
+        assert!(after_del_body["doc_url"]
+            .as_str()
+            .is_some_and(|s| s.contains("docs/API_REFERENCE.md")));
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn mcp_structured_errors_include_code_hint_and_doc_url() {
+        // 1. HTTP 503 MCP_AUTH_UNCONFIGURED quando ARKHE_MCP_TOKEN não está definido.
+        let unconfigured_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let unconfigured_addr = unconfigured_listener.local_addr().unwrap();
+        let unconfigured_server = tokio::spawn(async move {
+            let _ = axum::serve(
+                unconfigured_listener,
+                build_router(McpProbeState::new(true)),
+            )
+            .await;
+        });
+
+        let http = reqwest::Client::new();
+        let resp_503 = http
+            .post(format!("http://{unconfigured_addr}/mcp"))
+            .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp_503.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
+        let body_503: Value = resp_503.json().await.unwrap();
+        assert_eq!(body_503["error_code"], "MCP_AUTH_UNCONFIGURED");
+        assert!(body_503["message"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(body_503["hint"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(body_503["doc_url"]
+            .as_str()
+            .is_some_and(|s| s.contains("docs/API_REFERENCE.md")));
+        unconfigured_server.abort();
+
+        // 2. HTTP 401 AUTH_REQUIRED e erro de ferramenta quando ARKHE_RUNTIME_URL não está configurado.
+        let configured_state = McpProbeState::new(true)
+            .with_mcp_token(TEST_MCP_TOKEN)
+            .unwrap();
+        let configured_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let configured_addr = configured_listener.local_addr().unwrap();
+        let configured_server = tokio::spawn(async move {
+            let _ = axum::serve(configured_listener, build_router(configured_state)).await;
+        });
+
+        let url = format!("http://{configured_addr}/mcp");
+        let resp_401 = http
+            .post(&url)
+            .json(&json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp_401.status(), reqwest::StatusCode::UNAUTHORIZED);
+        let body_401: Value = resp_401.json().await.unwrap();
+        assert_eq!(body_401["error_code"], "AUTH_REQUIRED");
+        assert!(body_401["message"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(body_401["hint"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(body_401["doc_url"]
+            .as_str()
+            .is_some_and(|s| s.contains("docs/API_REFERENCE.md")));
+
+        // 3. Chamada de ferramenta com ARKHE_RUNTIME_URL ausente retorna erro estruturado.
+        let tool_resp: Value = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "arkhe_runtime_health"}
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(tool_resp["result"]["isError"], true);
+        let payload_text = tool_resp["result"]["content"][0]["text"]
+            .as_str()
+            .expect("conteúdo textual da ferramenta ausente");
+        let payload_json: Value = serde_json::from_str(payload_text).unwrap();
+        assert_eq!(payload_json["error_code"], "ARKHE_RUNTIME_URL_UNCONFIGURED");
+        assert!(payload_json["message"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()));
+        assert!(payload_json["hint"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(payload_json["doc_url"]
+            .as_str()
+            .is_some_and(|s| s.contains("docs/API_REFERENCE.md")));
+
+        configured_server.abort();
     }
 }

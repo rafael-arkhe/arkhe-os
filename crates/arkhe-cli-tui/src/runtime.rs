@@ -27,6 +27,7 @@ pub struct RuntimeConfig {
     pub runtime_url: Option<String>,
     pub trust_anchor: Option<String>,
     pub runtime_token: Option<String>,
+    pub telemetry_token: Option<String>,
     pub poll_timeout: Duration,
     pub poll_interval: Duration,
     pub execute_timeout: Duration,
@@ -39,6 +40,7 @@ impl RuntimeConfig {
             runtime_url: None,
             trust_anchor: None,
             runtime_token: None,
+            telemetry_token: None,
             poll_timeout: DEFAULT_POLL_TIMEOUT,
             poll_interval: DEFAULT_POLL_INTERVAL,
             execute_timeout: DEFAULT_EXECUTE_TIMEOUT,
@@ -57,6 +59,13 @@ impl RuntimeConfig {
 
     pub fn with_runtime_token(mut self, token: Option<String>) -> Self {
         self.runtime_token = token.filter(|s| !s.trim().is_empty());
+        self
+    }
+
+    pub fn with_telemetry_token(mut self, token: Option<String>) -> Self {
+        self.telemetry_token = token
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         self
     }
 }

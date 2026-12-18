@@ -24,6 +24,31 @@ use std::{
 /// Timeout padrão aplicado às verificações locais de readiness.
 pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// Comprimento mínimo em bytes exigido para o token Bearer de telemetria (`ARKHE_OS_TELEMETRY_TOKEN`).
+pub const MIN_TELEMETRY_TOKEN_LEN: usize = 32;
+
+/// Valida o token Bearer de telemetria configurado via `ARKHE_OS_TELEMETRY_TOKEN`.
+///
+/// Rejeita valores vazios, compostos apenas por espaços em branco, com espaços internos
+/// ou menores que [`MIN_TELEMETRY_TOKEN_LEN`] bytes.
+pub fn validate_telemetry_token(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(
+            "ARKHE_OS_TELEMETRY_TOKEN não pode ser vazio ou conter apenas espaços".to_string(),
+        );
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err("ARKHE_OS_TELEMETRY_TOKEN não pode conter espaços em branco".to_string());
+    }
+    if trimmed.len() < MIN_TELEMETRY_TOKEN_LEN {
+        return Err(format!(
+            "ARKHE_OS_TELEMETRY_TOKEN deve conter pelo menos {MIN_TELEMETRY_TOKEN_LEN} bytes"
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
 /// Parâmetros de consulta aceitos por `GET /v1/wormgraph/events`.
 #[derive(Debug, Default, Deserialize)]
 pub struct WormEventsQuery {
@@ -36,6 +61,7 @@ pub struct RuntimeProbeState {
     ready: Arc<AtomicBool>,
     probe_timeout: Duration,
     telemetry: Arc<NodeTelemetry>,
+    telemetry_token: Option<Arc<String>>,
 }
 
 impl RuntimeProbeState {
@@ -44,6 +70,7 @@ impl RuntimeProbeState {
             ready: Arc::new(AtomicBool::new(ready)),
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
             telemetry: Arc::new(NodeTelemetry::default()),
+            telemetry_token: None,
         }
     }
 
@@ -52,6 +79,7 @@ impl RuntimeProbeState {
             ready: Arc::new(AtomicBool::new(ready)),
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
             telemetry: Arc::new(NodeTelemetry::from_env()),
+            telemetry_token: None,
         }
     }
 
@@ -63,6 +91,21 @@ impl RuntimeProbeState {
     pub fn with_telemetry(mut self, telemetry: NodeTelemetry) -> Self {
         self.telemetry = Arc::new(telemetry);
         self
+    }
+
+    /// Configura o token Bearer de telemetria após validar o comprimento mínimo de 32 bytes.
+    pub fn with_telemetry_token(mut self, token: impl AsRef<str>) -> Result<Self, String> {
+        let validated = validate_telemetry_token(token.as_ref())?;
+        self.telemetry_token = Some(Arc::new(validated));
+        Ok(self)
+    }
+
+    pub fn has_telemetry_token(&self) -> bool {
+        self.telemetry_token.is_some()
+    }
+
+    pub fn telemetry_token(&self) -> Option<&str> {
+        self.telemetry_token.as_deref().map(String::as_str)
     }
 
     pub fn telemetry(&self) -> &NodeTelemetry {

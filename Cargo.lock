@@ -194,7 +194,7 @@ dependencies = [
 [[package]]
 name = "arkhe-core"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7d6ab1e689950efc014b8dee6907ef390e391b4c#7d6ab1e689950efc014b8dee6907ef390e391b4c"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=237b0cc386bb8e29339477fd76f9d141060126d3#237b0cc386bb8e29339477fd76f9d141060126d3"
 dependencies = [
  "arkhe-mmr 0.3.0",
  "async-trait",
@@ -417,9 +417,9 @@ dependencies = [
 [[package]]
 name = "arkhe-runtime-client"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7d6ab1e689950efc014b8dee6907ef390e391b4c#7d6ab1e689950efc014b8dee6907ef390e391b4c"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=237b0cc386bb8e29339477fd76f9d141060126d3#237b0cc386bb8e29339477fd76f9d141060126d3"
 dependencies = [
- "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=7d6ab1e689950efc014b8dee6907ef390e391b4c)",
+ "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=237b0cc386bb8e29339477fd76f9d141060126d3)",
  "base64 0.22.1",
  "chrono",
  "ed25519-dalek 2.2.0",

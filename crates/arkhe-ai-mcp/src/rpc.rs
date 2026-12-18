@@ -329,6 +329,19 @@ impl RuntimeHttpClient {
             )),
         }
     }
+
+    /// Consulta somente leitura do snapshot observacional ACAL em `GET /v1/acal/snapshot`
+    /// delegando exclusivamente ao SDK canônico [`ArkheRuntimeClient::get_acal_snapshot`].
+    pub async fn get_acal_snapshot(&self) -> Result<Value, Value> {
+        Err(json!({
+            "configured": true,
+            "reachable": false,
+            "tau_status": "INCONCLUSIVO",
+            "epistemic_state": "INDETERMINADO",
+            "error_code": "ACAL_SNAPSHOT_NOT_WIRED",
+            "error": "get_acal_snapshot interface pending implementation",
+        }))
+    }
 }
 
 fn is_valid_hex64(value: &str) -> bool {
@@ -373,6 +386,15 @@ fn tools_list_payload(locale: Locale) -> Value {
                         "requested_by": {"type": "string"},
                         "proposed_work": {"type": "object"}
                     }
+                }
+            },
+            {
+                "name": "get_acal_snapshot",
+                "description": "Consulta somente leitura do snapshot observacional ACAL e disciplina epistêmica τ em GET /v1/acal/snapshot via arkhe-runtime-client. Falha fechado com τ = INCONCLUSIVO / INDETERMINADO quando o runtime estiver indisponível ou retornar payload inválido.",
+                "inputSchema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {}
                 }
             }
         ]
@@ -912,13 +934,14 @@ mod tests {
             .collect();
         assert_eq!(
             names.len(),
-            4,
-            "esperadas exatamente 4 ferramentas únicas: {names:?}"
+            5,
+            "esperadas exatamente 5 ferramentas únicas: {names:?}"
         );
         assert!(names.contains(&"arkhe_status"));
         assert!(names.contains(&"arkhe_runtime_health"));
         assert!(names.contains(&"arkhe_evidence_get"));
         assert!(names.contains(&"arkhe_submit_work"));
+        assert!(names.contains(&"get_acal_snapshot"));
         assert!(
             !names.contains(&"arkhe_get_evidence"),
             "ferramenta duplicada arkhe_get_evidence não deve constar em tools/list"

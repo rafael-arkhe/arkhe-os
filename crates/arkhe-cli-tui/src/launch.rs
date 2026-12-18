@@ -26,6 +26,7 @@ pub enum LaunchMode {
         runtime_url: Option<String>,
         trust_anchor: Option<String>,
         runtime_token: Option<String>,
+        telemetry_token: Option<String>,
     },
 }
 
@@ -38,11 +39,13 @@ impl LaunchMode {
                 runtime_url,
                 trust_anchor,
                 runtime_token,
+                telemetry_token,
             } => Some(
                 RuntimeConfig::new(endpoint)
                     .with_runtime_url(runtime_url)
                     .with_trust_anchor(trust_anchor)
-                    .with_runtime_token(runtime_token),
+                    .with_runtime_token(runtime_token)
+                    .with_telemetry_token(telemetry_token),
             ),
         }
     }
@@ -71,11 +74,13 @@ where
 
     let trust_anchor = env_var("ARKHE_TRUST_ANCHOR").filter(|s| !s.trim().is_empty());
     let runtime_token = env_var("ARKHE_RUNTIME_TOKEN").filter(|s| !s.trim().is_empty());
+    let telemetry_token = env_var("ARKHE_OS_TELEMETRY_TOKEN").filter(|s| !s.trim().is_empty());
 
     LaunchMode::Live {
         endpoint,
         runtime_url,
         trust_anchor,
         runtime_token,
+        telemetry_token,
     }
 }

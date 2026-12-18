@@ -1,0 +1,24 @@
+[package]
+name = "arkhe-cli"
+version = "0.1.0"
+edition = "2021"
+license.workspace = true
+description = "Interface de linha de comando unificada do Arkhe OS"
+
+[[bin]]
+name = "arkhe"
+path = "src/main.rs"
+
+[dependencies]
+arkhe-cli-tui = { path = "../arkhe-cli-tui" }
+arkhe-l10n = { path = "../arkhe-l10n" }
+arkhe-os-verify = { path = "../arkhe-os-verify" }
+clap = { workspace = true }
+serde_json = "1.0"
+tokio = { workspace = true }
+
+[dev-dependencies]
+blake3 = { workspace = true }
+ed25519-dalek = { workspace = true }
+hex = { workspace = true }
+tempfile = { workspace = true }

@@ -5,7 +5,7 @@ use crate::runtime::{RuntimeConfig, DEFAULT_ENDPOINT};
 #[derive(Debug, Clone, Parser)]
 #[command(name = "arkhe-tui", version, about = "Terminal UI para o Arkhe OS")]
 pub struct CliArgs {
-    /// Endpoint HTTP do arkhe-os (também lê ARKHE_OS_URL; padrão: http://127.0.0.1:8080)
+    /// Endpoint HTTP de telemetria do arkhe-os (também lê ARKHE_OS_URL; padrão: http://127.0.0.1:8081)
     #[arg(long)]
     pub endpoint: Option<String>,
 

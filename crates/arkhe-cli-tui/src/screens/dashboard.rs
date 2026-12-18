@@ -238,7 +238,10 @@ fn render_disconnected_footer(
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let endpoint = conn.endpoint.as_deref().unwrap_or("http://127.0.0.1:8080");
+    let endpoint = conn
+        .endpoint
+        .as_deref()
+        .unwrap_or(crate::runtime::DEFAULT_ENDPOINT);
     let reason = conn.error.as_deref().unwrap_or("unreachable");
 
     let lines = vec![

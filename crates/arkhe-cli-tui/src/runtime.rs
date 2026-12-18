@@ -15,7 +15,7 @@ use crate::data::{
     TelemetryCapabilities, WormEvent, WormEventKind,
 };
 
-pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8080";
+pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8081";
 pub const DEFAULT_POLL_TIMEOUT: Duration = Duration::from_millis(800);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub const DEFAULT_EXECUTE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -376,22 +376,7 @@ impl Drop for RuntimeDataSource {
 
 async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> RuntimeSnapshot {
     let base = config.endpoint.trim_end_matches('/');
-    let health_url = format!("{base}/health");
     let status_url = format!("{base}/status");
-
-    let health_resp = match client.get(&health_url).send().await {
-        Ok(resp) => resp,
-        Err(err) => {
-            return RuntimeSnapshot::disconnected(config, format!("GET /health: {err}"));
-        }
-    };
-
-    if !health_resp.status().is_success() {
-        return RuntimeSnapshot::disconnected(
-            config,
-            format!("GET /health HTTP {}", health_resp.status().as_u16()),
-        );
-    }
 
     let status_resp = match client.get(&status_url).send().await {
         Ok(resp) => resp,

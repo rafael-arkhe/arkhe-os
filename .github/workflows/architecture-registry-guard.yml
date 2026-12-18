@@ -21,7 +21,7 @@ jobs:
       registry_ref: b1d7d51de9bcbfb78c8c147ba1cbb10534ece65b
 
   arkhe-observability-parity:
-    name: Verificar paridade byte a byte de arkhe-observability
+    name: Verificar consumo canônico de arkhe-observability (sem espelho local)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -30,17 +30,18 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verificar checksum SHA-256 de arkhe-observability/src/lib.rs
+      - name: Bloquear reintrodução de espelho local e validar pin canônico de arkhe-observability
         env:
-          # Base canônica arkhe-chain@9bec1318f54ec7c3583da385bb09c257c3e6e184 + deltas de main (#226 WWW-Authenticate: Bearer em HTTP 401; #235 arkhe_wormgraph_telemetry_read_errors_total)
-          EXPECTED_SHA256: 60c6eee08de7ec19a7d58930908704bb2133502e20ee0065ec471d716f0c439b
-          CANONICAL_REV: 9bec1318f54ec7c3583da385bb09c257c3e6e184
-          MIRROR_PATH: crates/arkhe-observability/src/lib.rs
+          MIRROR_DIR: crates/arkhe-observability
+          CANONICAL_REPO: https://github.com/rafael-arkhe/arkhe-chain
         run: |
           set -euo pipefail
-          actual_sha256="$(sha256sum "$MIRROR_PATH" | awk '{print $1}')"
-          if [ "$actual_sha256" != "$EXPECTED_SHA256" ]; then
-            echo "::error file=${MIRROR_PATH}::Divergência detectada no espelho de arkhe-observability (esperado SHA-256 ${EXPECTED_SHA256} da revisão canônica arkhe-chain@${CANONICAL_REV}, obtido ${actual_sha256}). Atualize primeiro rafael-arkhe/arkhe-chain:probes/arkhe-observability e sincronize o espelho." >&2
+          if [ -e "$MIRROR_DIR" ]; then
+            echo "::error file=${MIRROR_DIR}::Espelho local proibido detectado em ${MIRROR_DIR}. O arkhe-os consome arkhe-observability diretamente da fonte canônica ${CANONICAL_REPO} (PR #233)." >&2
             exit 1
           fi
-          echo "Paridade SHA-256 confirmada para ${MIRROR_PATH} (arkhe-chain@${CANONICAL_REV}: ${actual_sha256})."
+          if ! grep -Eq '^[[:space:]]*arkhe-observability[[:space:]]*=[[:space:]]*\{[^}]*git[[:space:]]*=[[:space:]]*"https://github\.com/rafael-arkhe/arkhe-chain"[^}]*rev[[:space:]]*=[[:space:]]*"[0-9a-f]{40}"' Cargo.toml; then
+            echo "::error file=Cargo.toml::Dependência workspace arkhe-observability deve fixar git=\"${CANONICAL_REPO}\" com rev SHA-1 de 40 dígitos em Cargo.toml." >&2
+            exit 1
+          fi
+          echo "Consumo canônico de arkhe-observability confirmado (sem espelho local em ${MIRROR_DIR} e pin imutável em Cargo.toml)."

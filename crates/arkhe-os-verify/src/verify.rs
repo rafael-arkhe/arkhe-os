@@ -539,14 +539,14 @@ fn decode_hex_array<const N: usize>(input: &str) -> Result<[u8; N], String> {
 }
 
 fn decode_hex_vec(input: &str) -> Result<Vec<u8>, String> {
-    let bytes = input.as_bytes();
-    if bytes.is_empty() || !bytes.len().is_multiple_of(2) {
+    let (pairs, remainder) = input.as_bytes().as_chunks::<2>();
+    if pairs.is_empty() || !remainder.is_empty() {
         return Err("comprimento hexadecimal inválido".to_string());
     }
-    let mut out = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.chunks_exact(2) {
-        let hi = hex_nibble(pair[0])?;
-        let lo = hex_nibble(pair[1])?;
+    let mut out = Vec::with_capacity(pairs.len());
+    for &[hi_byte, lo_byte] in pairs {
+        let hi = hex_nibble(hi_byte)?;
+        let lo = hex_nibble(lo_byte)?;
         out.push((hi << 4) | lo);
     }
     Ok(out)

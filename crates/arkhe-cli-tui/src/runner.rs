@@ -322,17 +322,20 @@ fn dispatch_action(
         KeyAction::DetailScrollUp => app.scroll_detail_up(),
         KeyAction::InferBackToDashboard => app.set_screen(Screen::Dashboard),
         KeyAction::InferReset | KeyAction::InferCancel => {
+            app.close_detail();
             infer_state.reset();
             return Some(InferCommand::Cancel);
         }
         KeyAction::InferPreviewCost | KeyAction::InferRetry => {
             if !infer_state.prompt.trim().is_empty() {
+                app.close_detail();
                 let est = data.estimate_cost(&infer_state.prompt, &infer_state.capability);
                 infer_state.request_preview(est);
             }
         }
         KeyAction::InferConfirmExecute => {
             if infer_state.confirm() {
+                app.close_detail();
                 let request_id = infer_state
                     .active_request_id
                     .expect("confirm must assign active_request_id");
@@ -345,7 +348,13 @@ fn dispatch_action(
                 });
             }
         }
-        KeyAction::InferEditPrompt => infer_state.edit(),
+        KeyAction::InferEditPrompt => {
+            app.close_detail();
+            infer_state.edit();
+        }
+        KeyAction::InferToggleOutputModal => app.toggle_detail(),
+        KeyAction::InferHistoryPrev => infer_state.history_prev(),
+        KeyAction::InferHistoryNext => infer_state.history_next(),
         KeyAction::InferOutputScrollUp => infer_state.scroll_output_up(),
         KeyAction::InferOutputScrollDown => infer_state.scroll_output_down(),
         KeyAction::InferOutputPageUp => infer_state.scroll_output_page_up(),
@@ -617,7 +626,23 @@ fn render_screen(
             }
         }
         Screen::Infer => {
-            screens::infer::render_with_context(frame, area, infer_state, conn, locale);
+            if app.show_detail
+                && matches!(
+                    infer_state.phase,
+                    screens::InferPhase::Done | screens::InferPhase::Failed
+                )
+            {
+                screens::infer::render_output_modal_with_context(
+                    frame,
+                    area,
+                    infer_state,
+                    conn,
+                    app.detail_scroll,
+                    locale,
+                );
+            } else {
+                screens::infer::render_with_context(frame, area, infer_state, conn, locale);
+            }
         }
     }
 }

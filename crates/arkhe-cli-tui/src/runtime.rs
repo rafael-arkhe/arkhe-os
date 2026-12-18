@@ -402,7 +402,11 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
         );
     }
 
-    let status_resp = match client.get(&status_url).send().await {
+    let mut status_req = client.get(&status_url);
+    if let Some(token) = config.telemetry_token.as_deref() {
+        status_req = status_req.bearer_auth(token);
+    }
+    let status_resp = match status_req.send().await {
         Ok(resp) => resp,
         Err(err) => {
             return RuntimeSnapshot::disconnected(config, format!("GET /status: {err}"));
@@ -429,10 +433,11 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     let wormgraph_url = format!("{base}/v1/wormgraph/events?limit={DEFAULT_WORMGRAPH_POLL_LIMIT}");
     let invariants_url = format!("{base}/v1/invariants");
 
+    let telemetry_token = config.telemetry_token.as_deref();
     let (budget_opt, wormgraph_opt, invariants_opt) = tokio::join!(
-        fetch_optional_json::<BudgetDto>(client, &budget_url),
-        fetch_optional_json::<WormEventsWire>(client, &wormgraph_url),
-        fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url),
+        fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token),
+        fetch_optional_json::<WormEventsWire>(client, &wormgraph_url, telemetry_token),
+        fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url, telemetry_token),
     );
 
     let mut capabilities = TelemetryCapabilities::none();
@@ -502,8 +507,13 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
 async fn fetch_optional_json<T: serde::de::DeserializeOwned>(
     client: &reqwest::Client,
     url: &str,
+    bearer_token: Option<&str>,
 ) -> Option<T> {
-    let resp = client.get(url).send().await.ok()?;
+    let mut req = client.get(url);
+    if let Some(token) = bearer_token {
+        req = req.bearer_auth(token);
+    }
+    let resp = req.send().await.ok()?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND || !resp.status().is_success() {
         return None;
     }

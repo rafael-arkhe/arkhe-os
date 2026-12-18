@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -10,7 +12,7 @@ use crate::data::{
     ConnectionInfo, CostEstimate, CostVerdict, DataSourceMode, InferenceResult,
     TelemetryCapabilities,
 };
-use crate::interaction::{format_infer_action_hints, UiKeyContext};
+use crate::interaction::{format_infer_action_hints, render_wrapped_modal, UiKeyContext};
 use crate::theme::Palette;
 
 /// Capacidades suportadas alinhadas ao mapeamento de intenções em `runtime.rs` / `arkhe-runtime-client`.
@@ -39,6 +41,16 @@ impl InferPhase {
     }
 }
 
+/// Capacidade máxima do histórico de prompts em memória (sem persistência em disco).
+pub const PROMPT_HISTORY_CAPACITY: usize = 20;
+
+/// Entrada imutável do histórico recente de prompts submetidos na tela Inferir.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptHistoryEntry {
+    pub prompt: String,
+    pub capability: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct InferState {
     pub prompt: String,
@@ -50,6 +62,8 @@ pub struct InferState {
     pub error: Option<String>,
     pub request_id: u64,
     pub active_request_id: Option<u64>,
+    pub history: VecDeque<PromptHistoryEntry>,
+    pub history_cursor: Option<usize>,
     pub output_scroll: u16,
 }
 
@@ -65,6 +79,8 @@ impl Default for InferState {
             error: None,
             request_id: 0,
             active_request_id: None,
+            history: VecDeque::new(),
+            history_cursor: None,
             output_scroll: 0,
         }
     }
@@ -85,6 +101,7 @@ impl InferState {
             let byte_idx = self.byte_index_for_char(pos);
             self.prompt.insert(byte_idx, c);
             self.cursor = pos + 1;
+            self.history_cursor = None;
         }
     }
 
@@ -97,6 +114,7 @@ impl InferState {
                 let end = self.byte_index_for_char(pos);
                 self.prompt.replace_range(start..end, "");
                 self.cursor = pos - 1;
+                self.history_cursor = None;
             }
         }
     }
@@ -137,6 +155,67 @@ impl InferState {
             .unwrap_or(0);
         let next_idx = (current_idx + 1) % SUPPORTED_CAPABILITIES.len();
         self.capability = SUPPORTED_CAPABILITIES[next_idx].to_string();
+        self.history_cursor = None;
+    }
+
+    pub fn edit_prompt(&mut self) {
+        self.edit();
+    }
+
+    fn record_history(&mut self) {
+        if self.prompt.trim().is_empty() {
+            return;
+        }
+        let entry = PromptHistoryEntry {
+            prompt: self.prompt.clone(),
+            capability: self.capability.clone(),
+        };
+        if self.history.back() != Some(&entry) {
+            while self.history.len() >= PROMPT_HISTORY_CAPACITY {
+                self.history.pop_front();
+            }
+            self.history.push_back(entry);
+        }
+        self.history_cursor = None;
+    }
+
+    pub fn history_prev(&mut self) {
+        if self.phase != InferPhase::Editing || self.history.is_empty() {
+            return;
+        }
+        let next_idx = match self.history_cursor {
+            None => self.history.len() - 1,
+            Some(idx) => idx.saturating_sub(1),
+        };
+        self.history_cursor = Some(next_idx);
+        if let Some(entry) = self.history.get(next_idx) {
+            self.prompt = entry.prompt.clone();
+            self.cursor = self.prompt.chars().count();
+            self.capability = entry.capability.clone();
+        }
+    }
+
+    pub fn history_next(&mut self) {
+        if self.phase != InferPhase::Editing {
+            return;
+        }
+        let Some(idx) = self.history_cursor else {
+            return;
+        };
+        if idx + 1 < self.history.len() {
+            let next_idx = idx + 1;
+            self.history_cursor = Some(next_idx);
+            if let Some(entry) = self.history.get(next_idx) {
+                self.prompt = entry.prompt.clone();
+                self.cursor = self.prompt.chars().count();
+                self.capability = entry.capability.clone();
+            }
+        } else {
+            self.history_cursor = None;
+            self.prompt.clear();
+            self.cursor = 0;
+            self.capability = SUPPORTED_CAPABILITIES[0].into();
+        }
     }
 
     pub fn can_confirm(&self) -> bool {
@@ -175,6 +254,7 @@ impl InferState {
         self.result = None;
         self.error = None;
         self.output_scroll = 0;
+        self.history_cursor = None;
     }
 
     pub fn request_preview(&mut self, estimate: CostEstimate) {
@@ -186,12 +266,14 @@ impl InferState {
             self.result = None;
             self.error = None;
             self.output_scroll = 0;
+            self.history_cursor = None;
             self.phase = InferPhase::Previewing;
         }
     }
 
     pub fn confirm(&mut self) -> bool {
         if self.can_confirm() {
+            self.record_history();
             self.request_id = self.request_id.wrapping_add(1);
             self.active_request_id = Some(self.request_id);
             self.result = None;
@@ -238,8 +320,10 @@ impl InferState {
 
     pub fn reset(&mut self) {
         let next_request_id = self.request_id;
+        let history = std::mem::take(&mut self.history);
         *self = Self {
             request_id: next_request_id,
+            history,
             ..Self::default()
         };
     }
@@ -370,14 +454,12 @@ fn render_phase_indicator(
     frame.render_widget(Paragraph::new(Line::from(spans)), inner);
 }
 
-fn render_output(
-    frame: &mut Frame<'_>,
-    area: Rect,
+fn output_lines(
     state: &InferState,
     conn: &ConnectionInfo,
     locale: arkhe_l10n::Locale,
-) {
-    let lines = if let Some(result) = &state.result {
+) -> Vec<Line<'static>> {
+    if let Some(result) = &state.result {
         let mut out = Vec::new();
         if result.is_demo {
             out.push(Line::from(vec![
@@ -504,7 +586,36 @@ fn render_output(
             arkhe_l10n::t_for(locale, "tui.infer.empty_result"),
             Palette::dim(),
         ))]
-    };
+    }
+}
+
+/// Renderiza o modal de detalhe da saída da tela Inferir em tela cheia da área de conteúdo.
+pub fn render_output_modal_with_context(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &InferState,
+    conn: &ConnectionInfo,
+    scroll: u16,
+    locale: arkhe_l10n::Locale,
+) {
+    let lines = output_lines(state, conn, locale);
+    render_wrapped_modal(
+        frame,
+        area,
+        arkhe_l10n::t_for(locale, "tui.infer.title.output"),
+        lines,
+        scroll,
+    );
+}
+
+fn render_output(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &InferState,
+    conn: &ConnectionInfo,
+    locale: arkhe_l10n::Locale,
+) {
+    let lines = output_lines(state, conn, locale);
 
     let base_title = arkhe_l10n::t_for(locale, "tui.infer.title.output");
     let inner = Block::default().borders(Borders::ALL).inner(area);

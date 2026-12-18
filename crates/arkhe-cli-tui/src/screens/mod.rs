@@ -4,4 +4,4 @@ pub mod infer;
 pub mod invariants;
 pub mod wormgraph;
 
-pub use infer::{InferPhase, InferState};
+pub use infer::{InferPhase, InferState, PromptHistoryEntry};

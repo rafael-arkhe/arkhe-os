@@ -1,12 +1,31 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde::{Deserialize, Serialize};
+
+/// Registra uma falha de leitura SQLite da telemetria do WormGraph com rótulos de baixa cardinalidade.
+fn record_wormgraph_read_error(service: &'static str, op: &'static str, reason: &'static str) {
+    static DESCRIBE: Once = Once::new();
+    let _ = arkhe_observability::prometheus_handle();
+    DESCRIBE.call_once(|| {
+        metrics::describe_counter!(
+            "arkhe_wormgraph_telemetry_read_errors_total",
+            "Total WormGraph SQLite telemetry read failures, labeled by service, op, and bounded reason."
+        );
+    });
+    metrics::counter!(
+        "arkhe_wormgraph_telemetry_read_errors_total",
+        "service" => service,
+        "op" => op,
+        "reason" => reason,
+    )
+    .increment(1);
+}
 
 /// Erro estruturado de leitura da telemetria SQLite do WormGraph.
 #[derive(Debug)]
@@ -401,7 +420,7 @@ impl SqliteTelemetryReader {
             error = %err,
             "falha ao ler snapshot SQLite do WormGraph; reportando estado fail-closed"
         );
-        arkhe_observability::record_wormgraph_read_error("arkhe-os-core", "snapshot", reason);
+        record_wormgraph_read_error("arkhe-os-core", "snapshot", reason);
         self.store_snapshot(self.fail_closed_snapshot())
     }
 
@@ -1175,5 +1194,15 @@ mod tests {
             .find(|i| i.id == "INV-OS-02")
             .expect("INV-OS-02 deve existir");
         assert_eq!(inv_os_02.status, "PARTIAL");
+    }
+
+    #[test]
+    fn wormgraph_read_error_counter_records_low_cardinality_labels() {
+        record_wormgraph_read_error("test-wg-svc", "head", "busy");
+        let rendered = arkhe_observability::render_metrics();
+        assert!(rendered.contains("arkhe_wormgraph_telemetry_read_errors_total"));
+        assert!(rendered.contains("service=\"test-wg-svc\""));
+        assert!(rendered.contains("op=\"head\""));
+        assert!(rendered.contains("reason=\"busy\""));
     }
 }

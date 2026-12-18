@@ -1,8 +1,79 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
+
+/// Erro estruturado de leitura da telemetria SQLite do WormGraph.
+#[derive(Debug)]
+pub enum WormGraphReadError {
+    /// Nenhum arquivo SQLite (`wormgraph.db` ou `index.db`) foi encontrado no diretório configurado.
+    NotFound,
+    /// Falha de abertura ou consulta no SQLite.
+    Sqlite(rusqlite::Error),
+}
+
+impl WormGraphReadError {
+    /// Classificação limitada de baixa cardinalidade para métricas Prometheus e logs.
+    pub fn reason(&self) -> &'static str {
+        match self {
+            Self::NotFound => "not_found",
+            Self::Sqlite(err) => match err {
+                rusqlite::Error::SqliteFailure(ffi_err, _) => match ffi_err.code {
+                    rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked => {
+                        "busy"
+                    }
+                    rusqlite::ErrorCode::CannotOpen => "cannot_open",
+                    rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt => {
+                        "corrupt"
+                    }
+                    rusqlite::ErrorCode::SchemaChanged => "schema",
+                    _ => "sqlite_error",
+                },
+                _ => "query_error",
+            },
+        }
+    }
+}
+
+impl fmt::Display for WormGraphReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFound => write!(
+                f,
+                "banco SQLite do WormGraph não encontrado no diretório configurado"
+            ),
+            Self::Sqlite(err) => write!(f, "erro SQLite na leitura do WormGraph: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for WormGraphReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::NotFound => None,
+            Self::Sqlite(err) => Some(err),
+        }
+    }
+}
+
+impl From<rusqlite::Error> for WormGraphReadError {
+    fn from(err: rusqlite::Error) -> Self {
+        Self::Sqlite(err)
+    }
+}
+
+/// Estado explícito da leitura do ledger WormGraph (efêmero, sucesso ou erro).
+#[derive(Debug)]
+pub enum WormGraphReadState<T> {
+    /// `ARKHE_LEDGER_DIR` não configurado (modo efêmero local).
+    NotConfigured,
+    /// Leitura persistente concluída com sucesso.
+    Ok(T),
+    /// Falha ao abrir ou consultar o banco SQLite configurado.
+    ReadError(WormGraphReadError),
+}
 
 /// Consulta SQL O(log N) para leitura apenas do `record_hash` mais recente do WormGraph.
 pub(crate) const WORMGRAPH_HEAD_SQL: &str =
@@ -11,6 +82,9 @@ pub(crate) const WORMGRAPH_HEAD_SQL: &str =
 /// Consulta SQL O(log N) sobre as extremidades da chave primária para contar eventos contíguos.
 pub(crate) const WORMGRAPH_COUNT_RANGE_SQL: &str =
     "SELECT (SELECT MIN(sequence) FROM events), (SELECT MAX(sequence) FROM events)";
+
+/// Timeout limitado para leituras SQLite somente leitura na telemetria do `arkhe-os-core`.
+const SQLITE_READ_BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// Limite padrão de eventos retornados por `GET /v1/wormgraph/events`.
 pub const DEFAULT_WORMGRAPH_LIMIT: usize = 50;
@@ -180,37 +254,88 @@ impl NodeTelemetry {
     pub fn wormgraph_events(&self, requested_limit: usize) -> WormEventsResponseDto {
         let limit = requested_limit.min(MAX_WORMGRAPH_LIMIT);
 
-        if let Some(dir) = &self.ledger_dir {
-            if let Some(resp) = read_sqlite_wormgraph_events(dir, limit) {
-                return resp;
+        match self.read_wormgraph_events_state(limit) {
+            WormGraphReadState::Ok(resp) => resp,
+            WormGraphReadState::NotConfigured => {
+                let events = if limit == 0 {
+                    Vec::new()
+                } else {
+                    vec![self.boot_event.clone()]
+                };
+                WormEventsResponseDto { total: 1, events }
+            }
+            WormGraphReadState::ReadError(err) => {
+                let reason = err.reason();
+                tracing::warn!(
+                    service = "arkhe-os-core",
+                    op = "events",
+                    reason,
+                    error = %err,
+                    "falha ao ler eventos SQLite do WormGraph; retornando vazio em modo fail-closed"
+                );
+                arkhe_observability::record_wormgraph_read_error("arkhe-os-core", "events", reason);
+                WormEventsResponseDto {
+                    total: 0,
+                    events: Vec::new(),
+                }
             }
         }
+    }
 
-        let events = if limit == 0 {
-            Vec::new()
-        } else {
-            vec![self.boot_event.clone()]
+    fn read_wormgraph_events_state(
+        &self,
+        limit: usize,
+    ) -> WormGraphReadState<WormEventsResponseDto> {
+        let Some(dir) = &self.ledger_dir else {
+            return WormGraphReadState::NotConfigured;
         };
-        WormEventsResponseDto { total: 1, events }
+        match read_sqlite_wormgraph_events(dir, limit) {
+            Ok(resp) => WormGraphReadState::Ok(resp),
+            Err(err) => WormGraphReadState::ReadError(err),
+        }
+    }
+
+    fn read_wormgraph_head_state(&self) -> WormGraphReadState<WormGraphHeadState> {
+        let Some(dir) = &self.ledger_dir else {
+            return WormGraphReadState::NotConfigured;
+        };
+        match read_sqlite_wormgraph_head(dir) {
+            Ok(head) => WormGraphReadState::Ok(head),
+            Err(err) => WormGraphReadState::ReadError(err),
+        }
     }
 
     fn wormgraph_head(&self) -> WormGraphHeadState {
-        if let Some(dir) = &self.ledger_dir {
-            if let Some(head) = read_sqlite_wormgraph_head(dir) {
-                return head;
+        match self.read_wormgraph_head_state() {
+            WormGraphReadState::Ok(head) => head,
+            WormGraphReadState::NotConfigured => {
+                let head_record_hash = self
+                    .boot_event
+                    .record_hash
+                    .as_deref()
+                    .filter(|h| is_valid_nonzero_hash32(h))
+                    .map(str::to_string);
+
+                WormGraphHeadState {
+                    head_record_hash,
+                    ledger_persisted: false,
+                }
             }
-        }
-
-        let head_record_hash = self
-            .boot_event
-            .record_hash
-            .as_deref()
-            .filter(|h| is_valid_nonzero_hash32(h))
-            .map(str::to_string);
-
-        WormGraphHeadState {
-            head_record_hash,
-            ledger_persisted: false,
+            WormGraphReadState::ReadError(err) => {
+                let reason = err.reason();
+                tracing::warn!(
+                    service = "arkhe-os-core",
+                    op = "head",
+                    reason,
+                    error = %err,
+                    "falha ao ler cabeça SQLite do WormGraph; reportando estado fail-closed"
+                );
+                arkhe_observability::record_wormgraph_read_error("arkhe-os-core", "head", reason);
+                WormGraphHeadState {
+                    head_record_hash: None,
+                    ledger_persisted: false,
+                }
+            }
         }
     }
 
@@ -417,39 +542,43 @@ fn decode_valid_record_hash(bytes: &[u8]) -> Option<String> {
     }
 }
 
-fn open_sqlite_readonly(db_path: &Path) -> Option<Connection> {
+fn open_sqlite_readonly(db_path: &Path) -> Result<Connection, rusqlite::Error> {
     #[cfg(test)]
     test_hooks::record_open(db_path);
-    Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()
+    let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.busy_timeout(SQLITE_READ_BUSY_TIMEOUT)?;
+    conn.execute_batch("PRAGMA query_only = ON;")?;
+    Ok(conn)
 }
 
-fn read_sqlite_wormgraph_head(dir: &Path) -> Option<WormGraphHeadState> {
-    let db_path = find_sqlite_index_path(dir)?;
+fn read_sqlite_wormgraph_head(dir: &Path) -> Result<WormGraphHeadState, WormGraphReadError> {
+    let db_path = find_sqlite_index_path(dir).ok_or(WormGraphReadError::NotFound)?;
     let conn = open_sqlite_readonly(&db_path)?;
 
     let record_hash_bytes: Option<Vec<u8>> = conn
         .query_row(WORMGRAPH_HEAD_SQL, [], |row| row.get(0))
-        .optional()
-        .ok()?;
+        .optional()?;
     let head_record_hash = record_hash_bytes
         .as_deref()
         .and_then(decode_valid_record_hash);
 
-    Some(WormGraphHeadState {
+    Ok(WormGraphHeadState {
         head_record_hash,
         ledger_persisted: true,
     })
 }
 
-fn read_sqlite_wormgraph_events(dir: &Path, limit: usize) -> Option<WormEventsResponseDto> {
-    let db_path = find_sqlite_index_path(dir)?;
+fn read_sqlite_wormgraph_events(
+    dir: &Path,
+    limit: usize,
+) -> Result<WormEventsResponseDto, WormGraphReadError> {
+    let db_path = find_sqlite_index_path(dir).ok_or(WormGraphReadError::NotFound)?;
     let conn = open_sqlite_readonly(&db_path)?;
 
-    let (min_seq, max_seq): (Option<i64>, Option<i64>) = conn
-        .query_row(WORMGRAPH_COUNT_RANGE_SQL, [], |row| {
+    let (min_seq, max_seq): (Option<i64>, Option<i64>) =
+        conn.query_row(WORMGRAPH_COUNT_RANGE_SQL, [], |row| {
             Ok((row.get(0)?, row.get(1)?))
-        })
-        .ok()?;
+        })?;
     let total = match (min_seq, max_seq) {
         (Some(min), Some(max)) if max >= min => {
             u64::try_from(i128::from(max) - i128::from(min) + 1).unwrap_or(0)
@@ -458,44 +587,40 @@ fn read_sqlite_wormgraph_events(dir: &Path, limit: usize) -> Option<WormEventsRe
     };
 
     if limit == 0 {
-        return Some(WormEventsResponseDto {
+        return Ok(WormEventsResponseDto {
             total,
             events: Vec::new(),
         });
     }
 
-    let mut stmt = conn
-        .prepare(
-            "SELECT sequence, kind, timestamp_ns, cid, record_hash, payload_hash
+    let mut stmt = conn.prepare(
+        "SELECT sequence, kind, timestamp_ns, cid, record_hash, payload_hash
              FROM events
              ORDER BY sequence DESC
              LIMIT ?1",
-        )
-        .ok()?;
+    )?;
 
     let limit_i64 = i64::try_from(limit).unwrap_or(MAX_WORMGRAPH_LIMIT as i64);
-    let rows = stmt
-        .query_map([limit_i64], |row| {
-            let seq: i64 = row.get(0)?;
-            let kind_i32: i32 = row.get(1)?;
-            let ts: i64 = row.get(2)?;
-            let cid: String = row.get(3)?;
-            let record_hash_bytes: Vec<u8> = row.get(4)?;
-            let payload_hash_bytes: Vec<u8> = row.get(5)?;
-            Ok((
-                seq,
-                kind_i32,
-                ts,
-                cid,
-                record_hash_bytes,
-                payload_hash_bytes,
-            ))
-        })
-        .ok()?;
+    let rows = stmt.query_map([limit_i64], |row| {
+        let seq: i64 = row.get(0)?;
+        let kind_i32: i32 = row.get(1)?;
+        let ts: i64 = row.get(2)?;
+        let cid: String = row.get(3)?;
+        let record_hash_bytes: Vec<u8> = row.get(4)?;
+        let payload_hash_bytes: Vec<u8> = row.get(5)?;
+        Ok((
+            seq,
+            kind_i32,
+            ts,
+            cid,
+            record_hash_bytes,
+            payload_hash_bytes,
+        ))
+    })?;
 
     let mut events = Vec::new();
-    for row in rows.flatten() {
-        let (seq, kind_i32, ts, cid, record_hash_bytes, payload_hash_bytes) = row;
+    for row in rows {
+        let (seq, kind_i32, ts, cid, record_hash_bytes, payload_hash_bytes) = row?;
         let kind = wormgraph_kind_code(kind_i32).to_string();
         let sequence = u64::try_from(seq).unwrap_or(0);
         let timestamp_ns = u64::try_from(ts).unwrap_or(0);
@@ -516,7 +641,7 @@ fn read_sqlite_wormgraph_events(dir: &Path, limit: usize) -> Option<WormEventsRe
         });
     }
 
-    Some(WormEventsResponseDto { total, events })
+    Ok(WormEventsResponseDto { total, events })
 }
 
 /// Honest report of this revision. Liveness is not verification.
@@ -649,7 +774,10 @@ mod tests {
     #[test]
     fn read_sqlite_wormgraph_head_handles_empty_missing_valid_and_zero_hashes() {
         let missing = tempfile::tempdir().unwrap();
-        assert!(read_sqlite_wormgraph_head(missing.path()).is_none());
+        assert!(matches!(
+            read_sqlite_wormgraph_head(missing.path()),
+            Err(WormGraphReadError::NotFound)
+        ));
 
         let dir = tempfile::tempdir().unwrap();
         let conn = create_test_db(dir.path());
@@ -770,5 +898,95 @@ mod tests {
         assert_eq!(zero_based.total, 5);
         assert_eq!(zero_based.events.len(), 2);
         assert_eq!(zero_based.events[0].sequence, 4);
+    }
+
+    #[test]
+    fn configured_ledger_fails_closed_and_records_metric_when_sqlite_is_exclusively_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = create_test_db(dir.path());
+        conn.execute_batch(
+            "PRAGMA locking_mode = EXCLUSIVE;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = FULL;",
+        )
+        .unwrap();
+
+        let record_hash = blake3::hash(b"locked-record").as_bytes().to_vec();
+        let payload_hash = blake3::hash(b"locked-payload").as_bytes().to_vec();
+        conn.execute(
+            "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                0i64,
+                0i32,
+                1_700_000_000i64,
+                "bafklocked",
+                &record_hash,
+                &payload_hash
+            ],
+        )
+        .unwrap();
+
+        // Mantém a conexão exclusiva aberta para forçar SQLITE_BUSY nas leituras de telemetria.
+        let telemetry =
+            NodeTelemetry::new(Some(dir.path().to_path_buf()), BudgetDto::unconfigured());
+
+        let components = telemetry.components();
+        let wg_comp = components
+            .iter()
+            .find(|c| c.name == "wormgraph")
+            .expect("componente wormgraph deve existir");
+        assert_eq!(wg_comp.state, "UNAVAILABLE");
+        assert!(wg_comp.record_hash.is_none());
+
+        let invariants = telemetry.invariants(true);
+        let inv_os_02 = invariants
+            .iter()
+            .find(|i| i.id == "INV-OS-02")
+            .expect("INV-OS-02 deve existir");
+        assert_eq!(inv_os_02.status, "FAILED");
+
+        let events = telemetry.wormgraph_events(10);
+        assert_eq!(events.total, 0);
+        assert!(events.events.is_empty());
+
+        let rendered = arkhe_observability::render_metrics();
+        assert!(
+            rendered.contains("arkhe_wormgraph_telemetry_read_errors_total"),
+            "métrica arkhe_wormgraph_telemetry_read_errors_total não foi registrada: {rendered}"
+        );
+        assert!(rendered.contains("service=\"arkhe-os-core\""));
+        assert!(rendered.contains("reason=\"busy\""));
+        assert!(
+            !rendered.contains(&dir.path().display().to_string()),
+            "rótulos Prometheus não podem vazar caminho do diretório do ledger"
+        );
+
+        drop(conn);
+    }
+
+    #[test]
+    fn ephemeral_node_without_ledger_dir_keeps_boot_event_fallback() {
+        let telemetry = NodeTelemetry::new(None, BudgetDto::unconfigured());
+
+        let events = telemetry.wormgraph_events(10);
+        assert_eq!(events.total, 1);
+        assert_eq!(events.events.len(), 1);
+        assert_eq!(events.events[0].kind, "BOOT");
+
+        let components = telemetry.components();
+        let wg_comp = components
+            .iter()
+            .find(|c| c.name == "wormgraph")
+            .expect("componente wormgraph deve existir");
+        assert_eq!(wg_comp.state, "VERIFIED");
+        assert!(wg_comp.record_hash.is_some());
+
+        let invariants = telemetry.invariants(true);
+        let inv_os_02 = invariants
+            .iter()
+            .find(|i| i.id == "INV-OS-02")
+            .expect("INV-OS-02 deve existir");
+        assert_eq!(inv_os_02.status, "PARTIAL");
     }
 }

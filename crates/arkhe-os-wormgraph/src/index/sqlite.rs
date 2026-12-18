@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 pub const INDEX_SCHEMA_SQL: &str = include_str!("schema.sql");
 
@@ -128,9 +128,52 @@ impl SqliteIndex {
 
     /// Insere um lote de registros de forma idempotente em uma única transação SQLite,
     /// retornando a quantidade de registros efetivamente inseridos.
-    pub fn insert_batch_if_absent(&mut self, records: &[EventIndexRecord]) -> Result<usize, String> {
-        let _ = records;
-        todo!("implementar inserção em lote transacional no SqliteIndex")
+    pub fn insert_batch_if_absent(
+        &mut self,
+        records: &[EventIndexRecord],
+    ) -> Result<usize, String> {
+        if records.is_empty() {
+            return Ok(0);
+        }
+
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| "mutex da conexão SQLite envenenado".to_string())?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| format!("falha ao iniciar transação em lote no índice SQLite: {e}"))?;
+
+        let mut inserted = 0usize;
+        {
+            let mut stmt = tx
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                )
+                .map_err(|e| {
+                    format!("falha ao preparar inserção em lote no índice SQLite: {e}")
+                })?;
+
+            for record in records {
+                let changed = stmt
+                    .execute(params![
+                        record.sequence,
+                        record.kind,
+                        record.timestamp_ns,
+                        record.cid,
+                        record.record_hash,
+                        record.payload_hash,
+                    ])
+                    .map_err(|e| format!("falha ao sincronizar lote no índice SQLite: {e}"))?;
+                inserted += changed;
+            }
+        }
+
+        tx.commit()
+            .map_err(|e| format!("falha ao confirmar transação em lote no índice SQLite: {e}"))?;
+
+        Ok(inserted)
     }
 
     pub fn query_by_cid(&self, cid: &str) -> Option<EventIndexRecord> {

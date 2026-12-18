@@ -221,6 +221,10 @@ fn dispatch_action(
             infer_state.phase = screens::InferPhase::Editing;
             infer_state.estimate = None;
         }
+        KeyAction::InferRetry
+        | KeyAction::InferToggleOutputModal
+        | KeyAction::InferHistoryPrev
+        | KeyAction::InferHistoryNext => {}
         KeyAction::InferCycleCapability => infer_state.cycle_capability(),
         KeyAction::InferCursorLeft => infer_state.move_cursor_left(),
         KeyAction::InferCursorRight => infer_state.move_cursor_right(),

@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -39,6 +41,16 @@ impl InferPhase {
     }
 }
 
+/// Capacidade máxima do histórico de prompts em memória (sem persistência em disco).
+pub const PROMPT_HISTORY_CAPACITY: usize = 20;
+
+/// Entrada imutável do histórico recente de prompts submetidos na tela Inferir.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PromptHistoryEntry {
+    pub prompt: String,
+    pub capability: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct InferState {
     pub prompt: String,
@@ -50,6 +62,8 @@ pub struct InferState {
     pub error: Option<String>,
     pub request_id: u64,
     pub active_request_id: Option<u64>,
+    pub history: VecDeque<PromptHistoryEntry>,
+    pub history_cursor: Option<usize>,
 }
 
 impl Default for InferState {
@@ -64,6 +78,8 @@ impl Default for InferState {
             error: None,
             request_id: 0,
             active_request_id: None,
+            history: VecDeque::new(),
+            history_cursor: None,
         }
     }
 }
@@ -196,8 +212,10 @@ impl InferState {
 
     pub fn reset(&mut self) {
         let next_request_id = self.request_id;
+        let history = std::mem::take(&mut self.history);
         *self = Self {
             request_id: next_request_id,
+            history,
             ..Self::default()
         };
     }

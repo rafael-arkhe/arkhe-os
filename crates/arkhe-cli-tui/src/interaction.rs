@@ -28,6 +28,10 @@ pub enum KeyAction {
     InferPreviewCost,
     InferConfirmExecute,
     InferEditPrompt,
+    InferRetry,
+    InferToggleOutputModal,
+    InferHistoryPrev,
+    InferHistoryNext,
     InferCycleCapability,
     InferCursorLeft,
     InferCursorRight,
@@ -109,8 +113,13 @@ impl UiKeyContext {
         }
     }
 
+    pub fn infer_output_modal_supported(self) -> bool {
+        self.screen == Screen::Infer
+            && matches!(self.infer_phase, InferPhase::Done | InferPhase::Failed)
+    }
+
     pub fn detail_modal_active(self) -> bool {
-        self.show_detail && self.list_supported()
+        self.show_detail && (self.list_supported() || self.infer_output_modal_supported())
     }
 }
 

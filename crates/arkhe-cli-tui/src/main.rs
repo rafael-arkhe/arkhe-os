@@ -26,13 +26,15 @@ fn main() -> ExitCode {
             trust_anchor,
             runtime_token,
             telemetry_token,
+            telemetry_token_file,
             fail_fast,
         } => {
             let config = RuntimeConfig::new(endpoint)
                 .with_runtime_url(runtime_url)
                 .with_trust_anchor(trust_anchor)
                 .with_runtime_token(runtime_token)
-                .with_telemetry_token(telemetry_token);
+                .with_telemetry_token(telemetry_token)
+                .with_telemetry_token_file(telemetry_token_file);
             let data = RuntimeDataSource::connect(config);
             let conn = data.connection_info();
             if fail_fast && conn.mode == DataSourceMode::Disconnected {
@@ -71,6 +73,7 @@ mod tests {
                 trust_anchor: None,
                 runtime_token: None,
                 telemetry_token: None,
+                telemetry_token_file: None,
                 fail_fast: false,
             }
         );
@@ -96,6 +99,7 @@ mod tests {
                 trust_anchor: Some("arkhe:reference-node-2026".into()),
                 runtime_token: None,
                 telemetry_token: Some("tui-telemetry-bearer-token-32-bytes-minimum-value".into()),
+                telemetry_token_file: None,
                 fail_fast: false,
             }
         );
@@ -106,10 +110,13 @@ mod tests {
             "http://10.0.0.5:9000",
             "--runtime-url",
             "http://10.0.0.6:9090",
+            "--telemetry-token-file",
+            "/run/secrets/arkhe-telemetry.token",
         ]);
         let mode = resolve_launch_mode(&cli_flag, |k| match k {
             "ARKHE_OS_URL" => Some("http://ignored:8080".into()),
             "ARKHE_RUNTIME_URL" => Some("http://ignored:8090".into()),
+            "ARKHE_OS_TELEMETRY_TOKEN" => Some("ignored-env-token".into()),
             _ => None,
         });
         assert_eq!(
@@ -120,6 +127,9 @@ mod tests {
                 trust_anchor: None,
                 runtime_token: None,
                 telemetry_token: None,
+                telemetry_token_file: Some(std::path::PathBuf::from(
+                    "/run/secrets/arkhe-telemetry.token"
+                )),
                 fail_fast: false,
             }
         );

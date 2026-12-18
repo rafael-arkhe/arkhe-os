@@ -290,12 +290,21 @@ pub enum DataSourceMode {
     Demo,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConnectionFailureKind {
+    Offline,
+    Unauthorized,
+    ServerAuthUnconfigured,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectionInfo {
     pub mode: DataSourceMode,
     pub endpoint: Option<String>,
     pub runtime_url: Option<String>,
     pub error: Option<String>,
+    #[serde(default)]
+    pub failure_kind: Option<ConnectionFailureKind>,
 }
 
 impl ConnectionInfo {
@@ -305,6 +314,7 @@ impl ConnectionInfo {
             endpoint: None,
             runtime_url: None,
             error: None,
+            failure_kind: None,
         }
     }
 
@@ -314,6 +324,7 @@ impl ConnectionInfo {
             endpoint: Some(endpoint.into()),
             runtime_url,
             error: None,
+            failure_kind: None,
         }
     }
 
@@ -322,12 +333,31 @@ impl ConnectionInfo {
         runtime_url: Option<String>,
         error: impl Into<String>,
     ) -> Self {
+        Self::disconnected_with_kind(endpoint, runtime_url, ConnectionFailureKind::Offline, error)
+    }
+
+    pub fn disconnected_with_kind(
+        endpoint: impl Into<String>,
+        runtime_url: Option<String>,
+        failure_kind: ConnectionFailureKind,
+        error: impl Into<String>,
+    ) -> Self {
         Self {
             mode: DataSourceMode::Disconnected,
             endpoint: Some(endpoint.into()),
             runtime_url,
             error: Some(error.into()),
+            failure_kind: Some(failure_kind),
         }
+    }
+
+    pub fn is_auth_failure(&self) -> bool {
+        matches!(
+            self.failure_kind,
+            Some(
+                ConnectionFailureKind::Unauthorized | ConnectionFailureKind::ServerAuthUnconfigured
+            )
+        )
     }
 }
 
@@ -354,6 +384,7 @@ pub trait DataSource: Send + Sync {
             endpoint: None,
             runtime_url: None,
             error: None,
+            failure_kind: None,
         }
     }
     fn is_demo(&self) -> bool {

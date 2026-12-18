@@ -78,9 +78,17 @@ struct TuiArgs {
     #[arg(long)]
     runtime_url: Option<String>,
 
+    /// Arquivo contendo o token Bearer de telemetria (evita exposição em ps/argv; fallback: ARKHE_OS_TELEMETRY_TOKEN)
+    #[arg(long)]
+    telemetry_token_file: Option<PathBuf>,
+
     /// Executa com dados simulados locais e exibe o banner [DEMO] em todas as telas
     #[arg(long, default_value_t = false)]
     demo: bool,
+
+    /// Encerra com código de erro na inicialização se o nó arkhe-os estiver desconectado ou sem autorização
+    #[arg(long, default_value_t = false)]
+    fail_fast: bool,
 }
 
 fn main() -> ExitCode {
@@ -268,7 +276,9 @@ fn handle_tui(args: TuiArgs) -> ExitCode {
     let cli_args = TuiCliArgs {
         endpoint: args.endpoint,
         runtime_url: args.runtime_url,
+        telemetry_token_file: args.telemetry_token_file,
         demo: args.demo,
+        fail_fast: args.fail_fast,
     };
     match resolve_launch_mode(&cli_args, |k| std::env::var(k).ok()) {
         LaunchMode::Demo => {
@@ -285,15 +295,18 @@ fn handle_tui(args: TuiArgs) -> ExitCode {
             trust_anchor,
             runtime_token,
             telemetry_token,
+            telemetry_token_file,
+            fail_fast,
         } => {
             let config = RuntimeConfig::new(endpoint)
                 .with_runtime_url(runtime_url)
                 .with_trust_anchor(trust_anchor)
                 .with_runtime_token(runtime_token)
-                .with_telemetry_token(telemetry_token);
+                .with_telemetry_token(telemetry_token)
+                .with_telemetry_token_file(telemetry_token_file);
             let data = RuntimeDataSource::connect(config);
             let conn = data.connection_info();
-            if conn.mode == DataSourceMode::Disconnected {
+            if fail_fast && conn.mode == DataSourceMode::Disconnected {
                 eprintln!("{}", arkhe_l10n::t("tui.banner.disconnected"));
                 if let Some(reason) = conn.error {
                     eprintln!(

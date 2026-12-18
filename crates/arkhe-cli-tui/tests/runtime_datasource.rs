@@ -214,6 +214,7 @@ fn disconnected_runtime_fails_closed_and_blocks_inference_in_both_locales() {
         trust_anchor: Some("should-be-cleared-when-disconnected".into()),
         runtime_token: None,
         telemetry_token: None,
+        telemetry_token_file: None,
         poll_timeout: Duration::from_millis(200),
         poll_interval: Duration::from_secs(60),
         execute_timeout: Duration::from_millis(200),

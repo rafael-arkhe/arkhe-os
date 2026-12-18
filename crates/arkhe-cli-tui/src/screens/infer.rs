@@ -335,6 +335,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, state: &InferState) {
         endpoint: None,
         runtime_url: None,
         error: None,
+        failure_kind: None,
     };
     render_with_context(frame, area, state, &conn, arkhe_l10n::Locale::active());
 }

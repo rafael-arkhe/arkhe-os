@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
@@ -28,6 +29,7 @@ pub struct RuntimeConfig {
     pub trust_anchor: Option<String>,
     pub runtime_token: Option<String>,
     pub telemetry_token: Option<String>,
+    pub telemetry_token_file: Option<PathBuf>,
     pub poll_timeout: Duration,
     pub poll_interval: Duration,
     pub execute_timeout: Duration,
@@ -41,6 +43,7 @@ impl RuntimeConfig {
             trust_anchor: None,
             runtime_token: None,
             telemetry_token: None,
+            telemetry_token_file: None,
             poll_timeout: DEFAULT_POLL_TIMEOUT,
             poll_interval: DEFAULT_POLL_INTERVAL,
             execute_timeout: DEFAULT_EXECUTE_TIMEOUT,
@@ -66,6 +69,11 @@ impl RuntimeConfig {
         self.telemetry_token = token
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        self
+    }
+
+    pub fn with_telemetry_token_file(mut self, path: Option<PathBuf>) -> Self {
+        self.telemetry_token_file = path.filter(|p| !p.as_os_str().is_empty());
         self
     }
 }

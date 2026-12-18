@@ -3,6 +3,8 @@ pub mod http;
 pub mod preamble;
 pub mod rpc;
 pub mod server;
+pub mod session;
+pub mod stdio;
 
 #[cfg(test)]
 mod tests {

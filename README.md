@@ -40,7 +40,7 @@ O Arkhe é estruturado de forma modular e hierárquica para garantir isolamento 
 
 | Camada | Descrição | Principais Componentes |
 |---|---|---|
-| **Camada 0 — Fundamentos** | Fundamentos compartilhados de localização, observabilidade e MMR. | `arkhe-l10n`, `arkhe-observability`, `arkhe-mmr` (BLAKE3). |
+| **Camada 0 — Fundamentos** | Fundamentos compartilhados de localização, observabilidade e MMR. | `arkhe-l10n`, `arkhe-mmr` (BLAKE3); `arkhe-health` e `arkhe-observability` (via `arkhe-chain`). |
 | **Camada 1 — Sistema Operacional** | Orquestrador do SO, integridade, proveniência e boot. | `arkhe-os-core`, `arkhe-os-verify`, `arkhe-os-wormgraph`, `arkhe-iso`, `arkhe-image-builder`. |
 | **Camada 2 — Servidor MCP IA** | Engine de contexto de IA com garantia de segurança *fail-closed*. | `arkhe-ai-mcp`, `arkhe-ai-context`, `arkhe-ai-routing`, `arkhe-ai-verify`. |
 | **Camada 3 — Extensões** | Módulos de aplicação, revisão, avaliação, CLI/TUI e bindings multiplataforma. | `arkhe-mobile` (C-ABI/FFI), `arkhe-ffi`, `arkhe-code-review`, `arkhe-eval`, `arkhe-cli-tui`. |

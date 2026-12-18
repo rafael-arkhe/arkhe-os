@@ -7,7 +7,7 @@ use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use arkhe_os_core::http::{telemetry_router, RuntimeProbeState};
 use arkhe_os_core::telemetry;
 use axum::{
-    http::StatusCode,
+    http::{header, HeaderMap, StatusCode},
     middleware,
     response::{IntoResponse, Response},
     routing::get,
@@ -49,6 +49,21 @@ async fn metrics_auth_unconfigured() -> Response {
         .into_response()
 }
 
+async fn metrics_with_bearer(headers: HeaderMap, expected: Arc<String>) -> Response {
+    let auth = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok());
+    if !arkhe_observability::verify_bearer_header(auth, &expected) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            [(header::WWW_AUTHENTICATE, "Bearer")],
+            "unauthorized\n",
+        )
+            .into_response();
+    }
+    arkhe_observability::axum_metrics::metrics_handler().await
+}
+
 fn build_probe_app(registry: Arc<HealthRegistry>) -> Router {
     let router = Router::new()
         .route("/health", get(|| async { "OK" }))
@@ -61,15 +76,20 @@ fn build_telemetry_app(probe_state: RuntimeProbeState) -> Router {
     let bearer_token = probe_state.telemetry_token().map(str::to_owned);
     let router =
         telemetry_router(probe_state).layer(middleware::from_fn(telemetry::http_trace_middleware));
-    match bearer_token {
+    let router = match bearer_token {
         Some(token) => {
-            arkhe_observability::instrument_router_with_bearer(router, "arkhe-os-core", Some(token))
+            let expected = Arc::new(token);
+            router.route(
+                "/metrics",
+                get(move |headers: HeaderMap| {
+                    let expected = Arc::clone(&expected);
+                    async move { metrics_with_bearer(headers, expected).await }
+                }),
+            )
         }
-        None => {
-            let router = router.route("/metrics", get(metrics_auth_unconfigured));
-            arkhe_observability::apply_http_metrics_layer(router, "arkhe-os-core")
-        }
-    }
+        None => router.route("/metrics", get(metrics_auth_unconfigured)),
+    };
+    arkhe_observability::apply_http_metrics_layer(router, "arkhe-os-core")
 }
 
 #[tokio::main]

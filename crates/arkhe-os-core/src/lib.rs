@@ -5,6 +5,7 @@ pub mod http;
 pub mod status;
 pub mod telemetry;
 pub mod types;
+pub mod wormgraph_client;
 
 #[cfg(test)]
 mod tests {

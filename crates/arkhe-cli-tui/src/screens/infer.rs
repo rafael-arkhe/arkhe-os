@@ -50,6 +50,7 @@ pub struct InferState {
     pub error: Option<String>,
     pub request_id: u64,
     pub active_request_id: Option<u64>,
+    pub output_scroll: u16,
 }
 
 impl Default for InferState {
@@ -64,6 +65,7 @@ impl Default for InferState {
             error: None,
             request_id: 0,
             active_request_id: None,
+            output_scroll: 0,
         }
     }
 }
@@ -145,9 +147,45 @@ impl InferState {
                 .is_some_and(|est| est.verdict.allows_execution())
     }
 
+    pub const OUTPUT_PAGE_SCROLL_STEP: u16 = 5;
+
+    pub fn scroll_output_up(&mut self) {
+        self.output_scroll = self.output_scroll.saturating_sub(1);
+    }
+
+    pub fn scroll_output_down(&mut self) {
+        self.output_scroll = self.output_scroll.saturating_add(1);
+    }
+
+    pub fn scroll_output_page_up(&mut self) {
+        self.output_scroll = self
+            .output_scroll
+            .saturating_sub(Self::OUTPUT_PAGE_SCROLL_STEP);
+    }
+
+    pub fn scroll_output_page_down(&mut self) {
+        self.output_scroll = self
+            .output_scroll
+            .saturating_add(Self::OUTPUT_PAGE_SCROLL_STEP);
+    }
+
+    pub fn edit(&mut self) {
+        self.phase = InferPhase::Editing;
+        self.estimate = None;
+        self.result = None;
+        self.error = None;
+        self.output_scroll = 0;
+    }
+
     pub fn request_preview(&mut self, estimate: CostEstimate) {
-        if self.phase == InferPhase::Editing {
+        if matches!(
+            self.phase,
+            InferPhase::Editing | InferPhase::Done | InferPhase::Failed
+        ) {
             self.estimate = Some(estimate);
+            self.result = None;
+            self.error = None;
+            self.output_scroll = 0;
             self.phase = InferPhase::Previewing;
         }
     }
@@ -158,6 +196,7 @@ impl InferState {
             self.active_request_id = Some(self.request_id);
             self.result = None;
             self.error = None;
+            self.output_scroll = 0;
             self.phase = InferPhase::Executing;
             true
         } else {
@@ -168,12 +207,14 @@ impl InferState {
     pub fn complete(&mut self, result: InferenceResult) {
         self.result = Some(result);
         self.error = None;
+        self.output_scroll = 0;
         self.phase = InferPhase::Done;
         self.active_request_id = None;
     }
 
     pub fn fail(&mut self, reason: String) {
         self.error = Some(reason);
+        self.output_scroll = 0;
         self.phase = InferPhase::Failed;
         self.active_request_id = None;
     }

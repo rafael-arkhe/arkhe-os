@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+use std::fmt;
 use std::process::ExitCode;
 
 use arkhe_l10n::Locale;
@@ -8,6 +10,228 @@ use crate::envelope::{
     decode_and_verify_receipt_envelope, EnvelopeError, SuitePolicy, ML_DSA_65_PUBLIC_KEY_LEN,
 };
 use crate::gates::{gate_hash, gate_inclusion, gate_sanitization, gate_signature};
+use crate::pqc::{verify_mldsa65_strict, Fips204Context};
+
+/// Separador de domínio canônico para digests de atualizações de regra em tempo real.
+pub const RULE_SHIFT_DOMAIN_SEPARATOR: &[u8] = b"arkhe-os:realtime-rule-shift:v1";
+
+/// Contexto FIPS 204 padrão (não vazio e registrado) para envelopes de atualização de regra.
+pub const RULE_SHIFT_FIPS204_CONTEXT: &[u8] = Fips204Context::Rfc0002V1.as_bytes();
+
+/// Envelope autenticado e ordenado para atualizações de regra/política em tempo real.
+///
+/// Toda mudança de regra em tempo real exige assinatura criptográfica `ML-DSA-65`
+/// com contexto FIPS 204 não vazio, número de sequência estritamente monotônico
+/// e nonce único de 32 bytes para proteção anti-replay.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedRuleShiftEnvelope {
+    /// Identificador não vazio da regra ou política alvo.
+    pub rule_id: String,
+    /// Conteúdo da atualização de regra/política (sujeito à sanitização do Gate 0).
+    pub policy_payload: Vec<u8>,
+    /// Número de sequência estritamente monotônico (`> última sequência aplicada`).
+    pub sequence: u64,
+    /// Nonce criptográfico único de 32 bytes (não pode ser composto apenas de zeros).
+    pub nonce: [u8; 32],
+    /// Contexto FIPS 204 não vazio registrado no catálogo normativo Arkhe.
+    pub fips204_context: Vec<u8>,
+    /// Assinatura `ML-DSA-65` sobre [`Self::canonical_digest`].
+    pub signature: Vec<u8>,
+}
+
+impl SignedRuleShiftEnvelope {
+    /// Calcula o digest `BLAKE3` canônico do envelope com separador de domínio e
+    /// prefixação explícita de comprimento para todos os campos variáveis.
+    #[must_use]
+    pub fn canonical_digest(&self) -> [u8; 32] {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(RULE_SHIFT_DOMAIN_SEPARATOR);
+        hasher.update(&(self.rule_id.len() as u64).to_be_bytes());
+        hasher.update(self.rule_id.as_bytes());
+        hasher.update(&(self.policy_payload.len() as u64).to_be_bytes());
+        hasher.update(&self.policy_payload);
+        hasher.update(&self.sequence.to_be_bytes());
+        hasher.update(&self.nonce);
+        hasher.update(&(self.fips204_context.len() as u64).to_be_bytes());
+        hasher.update(&self.fips204_context);
+        *hasher.finalize().as_bytes()
+    }
+}
+
+/// Erro fail-closed retornado ao rejeitar uma atualização de regra em tempo real.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuleShiftError {
+    /// Atualização recebida sem assinatura criptográfica.
+    UnsignedUpdate,
+    /// Identificador de regra ausente ou vazio.
+    EmptyRuleId,
+    /// Payload rejeitado pelo gate de sanitização.
+    InvalidPayload(String),
+    /// Nonce composto exclusivamente por zeros.
+    ZeroNonce,
+    /// Sequência igual ou inferior à última sequência aplicada (replay ou regressão).
+    SequenceRegression { expected_gt: u64, received: u64 },
+    /// Nonce já consumido anteriormente (tentativa de replay).
+    ReplayedNonce,
+    /// Falha na verificação criptográfica `ML-DSA-65` ou contexto FIPS 204 inválido.
+    InvalidSignature(String),
+}
+
+impl fmt::Display for RuleShiftError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsignedUpdate => {
+                write!(
+                    f,
+                    "atualização de regra rejeitada: assinatura criptográfica obrigatória ausente"
+                )
+            }
+            Self::EmptyRuleId => {
+                write!(
+                    f,
+                    "atualização de regra rejeitada: identificador de regra vazio"
+                )
+            }
+            Self::InvalidPayload(err) => {
+                write!(f, "atualização de regra rejeitada: payload inválido ({err})")
+            }
+            Self::ZeroNonce => {
+                write!(
+                    f,
+                    "atualização de regra rejeitada: nonce composto apenas por zeros é proibido"
+                )
+            }
+            Self::SequenceRegression {
+                expected_gt,
+                received,
+            } => write!(
+                f,
+                "atualização de regra rejeitada: sequência não monotônica (esperado > {expected_gt}, recebido {received})"
+            ),
+            Self::ReplayedNonce => {
+                write!(
+                    f,
+                    "atualização de regra rejeitada: nonce já utilizado anteriormente (replay)"
+                )
+            }
+            Self::InvalidSignature(err) => {
+                write!(
+                    f,
+                    "atualização de regra rejeitada: verificação criptográfica ML-DSA-65 falhou ({err})"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for RuleShiftError {}
+
+/// Resumo imutável de uma atualização de regra verificada com sucesso.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedRuleShift {
+    pub rule_id: String,
+    pub sequence: u64,
+    pub nonce: [u8; 32],
+    pub digest: [u8; 32],
+}
+
+/// Rastreador de sequência monotônica e proteção anti-replay por nonce
+/// para atualizações de regra em tempo real.
+#[derive(Debug, Default)]
+pub struct RuleShiftSequenceTracker {
+    last_sequence: u64,
+    seen_nonces: HashSet<[u8; 32]>,
+}
+
+impl RuleShiftSequenceTracker {
+    /// Cria um rastreador iniciado em `initial_sequence`.
+    #[must_use]
+    pub fn new(initial_sequence: u64) -> Self {
+        Self {
+            last_sequence: initial_sequence,
+            seen_nonces: HashSet::new(),
+        }
+    }
+
+    /// Retorna a última sequência aceita e aplicada.
+    #[must_use]
+    pub const fn last_sequence(&self) -> u64 {
+        self.last_sequence
+    }
+
+    /// Verifica o envelope em modo fail-closed e só avança o estado interno
+    /// (sequência e conjunto de nonces) quando todas as checagens são aprovadas.
+    pub fn verify_and_advance(
+        &mut self,
+        envelope: &SignedRuleShiftEnvelope,
+        verifying_key: &[u8],
+    ) -> Result<VerifiedRuleShift, RuleShiftError> {
+        let verified = verify_signed_rule_shift(envelope, verifying_key, self.last_sequence)?;
+        if self.seen_nonces.contains(&envelope.nonce) {
+            return Err(RuleShiftError::ReplayedNonce);
+        }
+        self.last_sequence = envelope.sequence;
+        self.seen_nonces.insert(envelope.nonce);
+        Ok(verified)
+    }
+}
+
+/// Verifica uma atualização de regra em tempo real em modo fail-closed,
+/// exigindo autenticidade `ML-DSA-65` e sequência estritamente maior que `last_applied_sequence`.
+pub fn verify_signed_rule_shift(
+    envelope: &SignedRuleShiftEnvelope,
+    verifying_key: &[u8],
+    last_applied_sequence: u64,
+) -> Result<VerifiedRuleShift, RuleShiftError> {
+    if envelope.rule_id.trim().is_empty() {
+        return Err(RuleShiftError::EmptyRuleId);
+    }
+    if let GateResult::Fail(err) = gate_sanitization(&envelope.policy_payload) {
+        return Err(RuleShiftError::InvalidPayload(err));
+    }
+    if envelope.nonce == [0u8; 32] {
+        return Err(RuleShiftError::ZeroNonce);
+    }
+    if envelope.sequence <= last_applied_sequence {
+        return Err(RuleShiftError::SequenceRegression {
+            expected_gt: last_applied_sequence,
+            received: envelope.sequence,
+        });
+    }
+    if envelope.signature.is_empty() {
+        return Err(RuleShiftError::UnsignedUpdate);
+    }
+
+    let digest = envelope.canonical_digest();
+    verify_mldsa65_strict(
+        verifying_key,
+        &digest,
+        &envelope.signature,
+        &envelope.fips204_context,
+    )
+    .map_err(RuleShiftError::InvalidSignature)?;
+
+    Ok(VerifiedRuleShift {
+        rule_id: envelope.rule_id.clone(),
+        sequence: envelope.sequence,
+        nonce: envelope.nonce,
+        digest,
+    })
+}
+
+/// Adaptador [`GateResult`] para [`verify_signed_rule_shift`] em modo fail-closed.
+#[must_use]
+pub fn gate_signed_rule_shift(
+    envelope: &SignedRuleShiftEnvelope,
+    verifying_key: &[u8],
+    last_applied_sequence: u64,
+) -> GateResult {
+    match verify_signed_rule_shift(envelope, verifying_key, last_applied_sequence) {
+        Ok(_) => GateResult::Pass,
+        Err(err) => GateResult::Fail(err.to_string()),
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct VerificationEvidence<'a> {

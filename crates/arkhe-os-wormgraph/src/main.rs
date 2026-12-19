@@ -5,6 +5,10 @@ use arkhe_os_wormgraph::wal::WalConfig;
 use tracing::{error, info};
 
 const DEFAULT_DATA_DIR: &str = "/var/lib/arkhe/wormgraph";
+#[allow(dead_code)]
+const HEALTH_ADDR_ENV: &str = "ARKHE_WORMGRAPH_HEALTH_ADDR";
+#[allow(dead_code)]
+const DEFAULT_HEALTH_BIND_ADDR: &str = "127.0.0.1:8082";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -30,6 +34,15 @@ fn resolve_data_dir() -> PathBuf {
         .filter(|val| !val.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR))
+}
+
+#[allow(dead_code)]
+fn resolve_health_addr() -> String {
+    std::env::var(HEALTH_ADDR_ENV)
+        .ok()
+        .map(|val| val.trim().to_string())
+        .filter(|val| !val.is_empty())
+        .unwrap_or_else(|| DEFAULT_HEALTH_BIND_ADDR.to_string())
 }
 
 async fn run(data_dir: PathBuf) -> Result<(), String> {

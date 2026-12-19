@@ -378,6 +378,22 @@ impl SqliteTelemetryReader {
         self.refresh_locked(&mut state)
     }
 
+    /// Verifica em modo somente leitura se o diretório configurado contém um banco SQLite
+    /// do WormGraph íntegro e legível (`persisted == true`), sem depender de cache expirável.
+    pub fn is_wormgraph_healthy(&self) -> bool {
+        let Some(dir) = self.ledger_dir.as_deref() else {
+            return false;
+        };
+        if !dir.is_dir() {
+            let mut state = self.conn_state.lock().unwrap_or_else(|e| e.into_inner());
+            state.reset();
+            return false;
+        }
+        let mut state = self.conn_state.lock().unwrap_or_else(|e| e.into_inner());
+        let snapshot = self.refresh_locked(&mut state);
+        snapshot.persisted
+    }
+
     pub(crate) fn stats(&self) -> TelemetryReaderStats {
         TelemetryReaderStats {
             connection_opens: self.connection_opens.load(Ordering::Relaxed),
@@ -672,6 +688,11 @@ impl NodeTelemetry {
     /// Retorna contadores de observabilidade do cache e do leitor persistente de SQLite.
     pub fn reader_stats(&self) -> TelemetryReaderStats {
         self.reader.stats()
+    }
+
+    /// Verifica se o banco SQLite do WormGraph está acessível e legível (`persisted == true`).
+    pub fn is_wormgraph_healthy(&self) -> bool {
+        self.reader.is_wormgraph_healthy()
     }
 
     /// Projeta a resposta de `GET /v1/wormgraph/events` em memória a partir de um snapshot compartilhado.

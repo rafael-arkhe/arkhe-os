@@ -145,6 +145,11 @@ impl RuntimeProbeState {
     pub fn is_ready(&self) -> bool {
         self.ready.load(Ordering::Acquire)
     }
+
+    /// Verifica se o banco SQLite do WormGraph configurado está legível e persistido.
+    pub fn is_wormgraph_healthy(&self) -> bool {
+        self.telemetry.is_wormgraph_healthy()
+    }
 }
 
 impl Default for RuntimeProbeState {

@@ -1,3 +1,4 @@
+pub mod catalog;
 pub mod frame;
 pub mod http;
 pub mod preamble;

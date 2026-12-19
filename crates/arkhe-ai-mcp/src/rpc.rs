@@ -32,47 +32,7 @@ pub const RESOURCE_URI_RUNTIME_HEALTH: &str = "arkhe://runtime/health";
 /// URI canônica do recurso somente leitura de metadados e capacidades do servidor MCP.
 pub const RESOURCE_URI_SERVER_INFO: &str = "arkhe://server/info";
 
-/// Anotações de classificação de risco e efeitos colaterais de uma ferramenta MCP (MCP 2025-03-26).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolAnnotations {
-    pub read_only_hint: bool,
-    pub destructive_hint: bool,
-    pub idempotent_hint: bool,
-    pub open_world_hint: bool,
-}
-
-impl ToolAnnotations {
-    /// Classificação para ferramentas estritamente somente leitura em domínio fechado.
-    pub const fn read_only() -> Self {
-        Self {
-            read_only_hint: true,
-            destructive_hint: false,
-            idempotent_hint: true,
-            open_world_hint: false,
-        }
-    }
-
-    /// Classificação fail-closed para ferramentas que mutam estado e podem interagir com entidades externas.
-    pub const fn mutating_open_world() -> Self {
-        Self {
-            read_only_hint: false,
-            destructive_hint: true,
-            idempotent_hint: false,
-            open_world_hint: true,
-        }
-    }
-}
-
-/// Definição tipada de ferramenta MCP com `annotations` obrigatórias em tempo de compilação.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolDefinition {
-    pub name: String,
-    pub description: String,
-    pub input_schema: Value,
-    pub annotations: ToolAnnotations,
-}
+pub use crate::catalog::{ToolAnnotations, ToolDefinition};
 
 /// Descritor de recurso somente leitura anunciado em `resources/list` (MCP 2025-03-26).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -632,6 +632,82 @@ fn live_infer_blocks_exceeded_budget_and_allows_unavailable_budget() {
     );
 }
 
+fn spawn_router_server(router: Router) -> (SocketAddr, std::thread::JoinHandle<()>) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build seam router server");
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind ephemeral port");
+            let addr = listener.local_addr().expect("local addr");
+            tx.send(addr).expect("send addr");
+            let _ = axum::serve(listener, router).await;
+        });
+    });
+    let addr = rx.recv().expect("receive addr");
+    (addr, handle)
+}
+
+#[test]
+fn seam_default_endpoint_targets_loopback_telemetry_without_health_route() {
+    assert_eq!(DEFAULT_ENDPOINT, "http://127.0.0.1:8081");
+
+    let telemetry_router = Router::new()
+        .route(
+            "/status",
+            get(|| async {
+                Json(json!([
+                    { "name": "liveness", "state": "UP", "detail": "telemetry listener alive" }
+                ]))
+            }),
+        )
+        .route(
+            "/v1/budget",
+            get(|| async {
+                Json(json!({
+                    "configured": true,
+                    "used": 1.0,
+                    "total": 10.0,
+                    "unit": "USD"
+                }))
+            }),
+        );
+
+    let (telemetry_addr, _telemetry_server) = spawn_router_server(telemetry_router);
+    let cli = CliArgs::parse_from([
+        "arkhe-tui",
+        "--endpoint",
+        &format!("http://{telemetry_addr}"),
+    ]);
+    let config = resolve_launch_mode(&cli, |_| None)
+        .into_runtime_config()
+        .expect("live config");
+    let source = RuntimeDataSource::from_config_without_polling(config);
+    source.poll_once();
+
+    assert_eq!(source.connection_info().mode, DataSourceMode::Live);
+    assert!(source.capabilities().budget);
+
+    let probe_only_router = Router::new().route("/health", get(|| async { "OK" }));
+    let (probe_addr, _probe_server) = spawn_router_server(probe_only_router);
+    let probe_cli =
+        CliArgs::parse_from(["arkhe-tui", "--endpoint", &format!("http://{probe_addr}")]);
+    let probe_config = resolve_launch_mode(&probe_cli, |_| None)
+        .into_runtime_config()
+        .expect("live config");
+    let probe_source = RuntimeDataSource::from_config_without_polling(probe_config);
+    probe_source.poll_once();
+
+    assert_eq!(
+        probe_source.connection_info().mode,
+        DataSourceMode::Disconnected
+    );
+}
+
 #[test]
 fn seam_startup_keeps_disconnected_tui_open_unless_fail_fast() {
     let unused_addr = {

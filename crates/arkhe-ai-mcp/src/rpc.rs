@@ -356,6 +356,48 @@ impl RuntimeHttpClient {
             )),
         }
     }
+
+    /// Consulta somente leitura do snapshot observacional ACAL em `GET /v1/acal/snapshot`
+    /// delegando exclusivamente ao SDK canônico [`ArkheRuntimeClient::get_acal_snapshot`].
+    pub async fn get_acal_snapshot(&self) -> Result<Value, Value> {
+        match self.sdk.get_acal_snapshot().await {
+            Ok(snapshot) => {
+                let tau_status = snapshot
+                    .last_tau_label
+                    .clone()
+                    .or_else(|| {
+                        snapshot
+                            .last_report
+                            .as_ref()
+                            .map(|r| r.tau_status.as_str().to_string())
+                    })
+                    .unwrap_or_else(|| "NÃO ENCONTRADO".to_string());
+                Ok(json!({
+                    "configured": true,
+                    "reachable": true,
+                    "tau_status": tau_status,
+                    "monitoring_authority": snapshot.monitoring_authority,
+                    "snapshot": snapshot,
+                }))
+            }
+            Err(RuntimeClientError::InvalidResponse(reason)) => Err(json!({
+                "configured": true,
+                "reachable": false,
+                "tau_status": "INCONCLUSIVO",
+                "epistemic_state": "INDETERMINADO",
+                "error_code": "ACAL_SNAPSHOT_INVALID_PAYLOAD",
+                "error": format!("payload ACAL inválido do arkhe-runtime: {reason}"),
+            })),
+            Err(err) => Err(json!({
+                "configured": true,
+                "reachable": false,
+                "tau_status": "INCONCLUSIVO",
+                "epistemic_state": "INDETERMINADO",
+                "error_code": "ACAL_SNAPSHOT_UNAVAILABLE",
+                "error": format!("falha ao consultar GET /v1/acal/snapshot no arkhe-runtime: {err}"),
+            })),
+        }
+    }
 }
 
 fn is_valid_hex64(value: &str) -> bool {
@@ -400,6 +442,15 @@ fn tools_list_payload(locale: Locale) -> Value {
                         "requested_by": {"type": "string"},
                         "proposed_work": {"type": "object"}
                     }
+                }
+            },
+            {
+                "name": "get_acal_snapshot",
+                "description": "Consulta somente leitura do snapshot observacional ACAL e disciplina epistêmica τ em GET /v1/acal/snapshot via arkhe-runtime-client. Falha fechado com τ = INCONCLUSIVO / INDETERMINADO quando o runtime estiver indisponível ou retornar payload inválido.",
+                "inputSchema": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {}
                 }
             }
         ]
@@ -630,6 +681,32 @@ pub async fn handle_rpc_async_value_for_locale(
                     (
                         json!({
                             "configured": false,
+                            "error": err.message,
+                            "error_code": err.error_code,
+                            "message": err.message,
+                            "hint": err.hint,
+                            "doc_url": err.doc_url,
+                        }),
+                        true,
+                    )
+                }
+            };
+            tool_call_value(id, &payload, is_error)
+        }
+        "get_acal_snapshot" => {
+            let (payload, is_error) = match runtime {
+                Some(client) => match client.get_acal_snapshot().await {
+                    Ok(res) => (res, false),
+                    Err(err_payload) => (err_payload, true),
+                },
+                None => {
+                    let err = McpErrorPayload::runtime_url_unconfigured();
+                    (
+                        json!({
+                            "configured": false,
+                            "reachable": false,
+                            "tau_status": "INCONCLUSIVO",
+                            "epistemic_state": "INDETERMINADO",
                             "error": err.message,
                             "error_code": err.error_code,
                             "message": err.message,
@@ -939,13 +1016,14 @@ mod tests {
             .collect();
         assert_eq!(
             names.len(),
-            4,
-            "esperadas exatamente 4 ferramentas únicas: {names:?}"
+            5,
+            "esperadas exatamente 5 ferramentas únicas: {names:?}"
         );
         assert!(names.contains(&"arkhe_status"));
         assert!(names.contains(&"arkhe_runtime_health"));
         assert!(names.contains(&"arkhe_evidence_get"));
         assert!(names.contains(&"arkhe_submit_work"));
+        assert!(names.contains(&"get_acal_snapshot"));
         assert!(
             !names.contains(&"arkhe_get_evidence"),
             "ferramenta duplicada arkhe_get_evidence não deve constar em tools/list"
@@ -976,5 +1054,178 @@ mod tests {
             "method": "initialize"
         }));
         assert_eq!(init_default["result"]["protocolVersion"], "2024-11-05");
+    }
+
+    #[tokio::test]
+    async fn mcp_get_acal_snapshot_delegates_to_runtime_and_fails_closed() {
+        let expected_token = "Bearer acal-mcp-token";
+        let app = Router::new().route(
+            "/v1/acal/snapshot",
+            get(move |headers: HeaderMap| async move {
+                let auth = headers
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if auth != expected_token {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        Json(json!({"error": "unauthorized"})),
+                    );
+                }
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "step_index": 3,
+                        "previous_focus": "text_generation",
+                        "monitored_evaluations": 3,
+                        "last_report": {
+                            "provenance": { "provenance": "in_memory_simulation" },
+                            "tau_status": "HIPÓTESE",
+                            "modeling_scope": "observational_only",
+                            "broadcast_attended": true,
+                            "effective_noise": 0.12,
+                            "calibrated_confidence_bps": 7800,
+                            "exceeds_noise_threshold": false,
+                            "actual_focus_share_bps": 6500,
+                            "reported_focus_share_bps": 6500,
+                            "reported_competition_bps": 3500,
+                            "reported_transition": "steady",
+                            "process_confidence_bps": 7800,
+                            "schema_active": true,
+                            "process_model_active": true,
+                            "focus_dwell_steps": 3,
+                            "focus_transitions_tracked": 1
+                        },
+                        "last_derived_noise_level": 0.12,
+                        "last_tau_label": "HIPÓTESE",
+                        "schema_active": true,
+                        "process_model_active": true,
+                        "broadcast_active": true,
+                        "metacognition_active": true,
+                        "monitoring_authority": "observational_only_no_containment_authority"
+                    })),
+                )
+            }),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client =
+            RuntimeHttpClient::new(format!("http://{addr}"), Some("acal-mcp-token".to_string()));
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": 201,
+            "method": "tools/call",
+            "params": {
+                "name": "get_acal_snapshot",
+                "arguments": {}
+            }
+        });
+
+        // 1. Happy path via ArkheRuntimeClient::get_acal_snapshot()
+        let ok_resp = handle_rpc_async_value(&req, Some(&client)).await;
+        assert_eq!(ok_resp["result"]["isError"], json!(false));
+        let ok_payload: Value =
+            serde_json::from_str(ok_resp["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(ok_payload["configured"], true);
+        assert_eq!(ok_payload["reachable"], true);
+        assert_eq!(ok_payload["tau_status"], "HIPÓTESE");
+        assert_eq!(ok_payload["snapshot"]["monitored_evaluations"], 3);
+        assert_eq!(
+            ok_payload["snapshot"]["monitoring_authority"],
+            "observational_only_no_containment_authority"
+        );
+
+        // 2. Missing runtime client fails closed
+        let missing_resp = handle_rpc_async_value(&req, None).await;
+        assert_eq!(missing_resp["result"]["isError"], json!(true));
+        let missing_payload: Value = serde_json::from_str(
+            missing_resp["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(missing_payload["tau_status"], "INCONCLUSIVO");
+        assert_eq!(missing_payload["epistemic_state"], "INDETERMINADO");
+
+        // 3. Unauthorized / unreachable runtime fails closed
+        let bad_client =
+            RuntimeHttpClient::new(format!("http://{addr}"), Some("wrong-token".to_string()));
+        let unauth_resp = handle_rpc_async_value(&req, Some(&bad_client)).await;
+        assert_eq!(unauth_resp["result"]["isError"], json!(true));
+        let unauth_payload: Value = serde_json::from_str(
+            unauth_resp["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(unauth_payload["tau_status"], "INCONCLUSIVO");
+        assert_eq!(unauth_payload["epistemic_state"], "INDETERMINADO");
+
+        server.abort();
+
+        // 4. Forged tau_label ("CONFIRMADO") on in_memory_simulation fails closed via SDK validation
+        let forged_app = Router::new().route(
+            "/v1/acal/snapshot",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "step_index": 1,
+                        "previous_focus": null,
+                        "monitored_evaluations": 1,
+                        "last_report": {
+                            "provenance": { "provenance": "in_memory_simulation" },
+                            "tau_status": "CONFIRMADO",
+                            "modeling_scope": "observational_only",
+                            "broadcast_attended": true,
+                            "effective_noise": 0.1,
+                            "calibrated_confidence_bps": 9000,
+                            "exceeds_noise_threshold": false,
+                            "actual_focus_share_bps": 5000,
+                            "reported_focus_share_bps": 5000,
+                            "reported_competition_bps": 5000,
+                            "reported_transition": "steady",
+                            "process_confidence_bps": 9000,
+                            "schema_active": true,
+                            "process_model_active": true,
+                            "focus_dwell_steps": 1,
+                            "focus_transitions_tracked": 0
+                        },
+                        "last_derived_noise_level": 0.1,
+                        "last_tau_label": "CONFIRMADO",
+                        "schema_active": true,
+                        "process_model_active": true,
+                        "broadcast_active": true,
+                        "metacognition_active": true,
+                        "monitoring_authority": "observational_only_no_containment_authority"
+                    })),
+                )
+            }),
+        );
+        let forged_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let forged_addr = forged_listener.local_addr().unwrap();
+        let forged_server = tokio::spawn(async move {
+            let _ = axum::serve(forged_listener, forged_app).await;
+        });
+
+        let forged_client = RuntimeHttpClient::new(format!("http://{forged_addr}"), None);
+        let forged_resp = handle_rpc_async_value(&req, Some(&forged_client)).await;
+        assert_eq!(forged_resp["result"]["isError"], json!(true));
+        let forged_payload: Value = serde_json::from_str(
+            forged_resp["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(forged_payload["tau_status"], "INCONCLUSIVO");
+        assert_eq!(forged_payload["epistemic_state"], "INDETERMINADO");
+
+        forged_server.abort();
     }
 }

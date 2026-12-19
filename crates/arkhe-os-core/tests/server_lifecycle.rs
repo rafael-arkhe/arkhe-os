@@ -1,6 +1,26 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::process::{Command, Stdio};
+
+#[cfg(unix)]
+fn seed_wormgraph_db(ledger_dir: &Path) {
+    let db_path = ledger_dir.join("wormgraph.db");
+    let conn = rusqlite::Connection::open(&db_path).expect("falha ao criar wormgraph.db");
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = FULL;
+         CREATE TABLE IF NOT EXISTS events (
+             sequence INTEGER PRIMARY KEY,
+             kind INTEGER NOT NULL,
+             timestamp_ns INTEGER NOT NULL,
+             cid TEXT NOT NULL UNIQUE,
+             record_hash BLOB NOT NULL,
+             payload_hash BLOB NOT NULL
+         );",
+    )
+    .expect("falha ao inicializar esquema do wormgraph.db");
+}
 
 #[cfg(unix)]
 #[test]
@@ -8,6 +28,7 @@ fn arkhe_os_serves_health_and_exits_cleanly_on_sigterm() {
     let ledger_dir =
         std::env::temp_dir().join(format!("arkhe-os-lifecycle-ledger-{}", std::process::id()));
     std::fs::create_dir_all(&ledger_dir).expect("falha ao criar diretório temporário de ledger");
+    seed_wormgraph_db(&ledger_dir);
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-os"))
         .env("ARKHE_OS_ADDR", "127.0.0.1:0")
@@ -131,6 +152,7 @@ fn arkhe_os_isolates_probes_from_loopback_telemetry_and_shuts_down_both_on_sigte
         std::process::id()
     ));
     std::fs::create_dir_all(&ledger_dir).expect("falha ao criar diretório temporário de ledger");
+    seed_wormgraph_db(&ledger_dir);
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-os"))
         .env("ARKHE_OS_ADDR", "127.0.0.1:0")

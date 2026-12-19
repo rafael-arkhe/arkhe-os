@@ -11,6 +11,7 @@ fn arkhe_wormgraph_initializes_data_dir_and_exits_cleanly_on_sigterm() {
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-wormgraph"))
         .env("ARKHE_WORMGRAPH_DIR", &data_dir)
+        .env("ARKHE_WORMGRAPH_HEALTH_ADDR", "127.0.0.1:0")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -49,6 +50,7 @@ fn arkhe_wormgraph_initializes_data_dir_and_exits_cleanly_on_sigterm() {
     // Uma segunda instância apontando para o mesmo diretório deve falhar imediatamente.
     let second = Command::new(env!("CARGO_BIN_EXE_arkhe-wormgraph"))
         .env("ARKHE_WORMGRAPH_DIR", &data_dir)
+        .env("ARKHE_WORMGRAPH_HEALTH_ADDR", "127.0.0.1:0")
         .output()
         .expect("falha ao executar segunda instância de arkhe-wormgraph");
     assert!(
@@ -79,6 +81,7 @@ fn arkhe_wormgraph_rejects_second_instance_on_same_data_dir() {
 
     let mut first = Command::new(env!("CARGO_BIN_EXE_arkhe-wormgraph"))
         .env("ARKHE_WORMGRAPH_DIR", &data_dir)
+        .env("ARKHE_WORMGRAPH_HEALTH_ADDR", "127.0.0.1:0")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -104,6 +107,7 @@ fn arkhe_wormgraph_rejects_second_instance_on_same_data_dir() {
 
     let second = Command::new(env!("CARGO_BIN_EXE_arkhe-wormgraph"))
         .env("ARKHE_WORMGRAPH_DIR", &data_dir)
+        .env("ARKHE_WORMGRAPH_HEALTH_ADDR", "127.0.0.1:0")
         .output()
         .expect("falha ao iniciar segunda instância do arkhe-wormgraph");
 
@@ -209,6 +213,7 @@ async fn arkhe_wormgraph_allows_concurrent_core_telemetry_reads() {
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-wormgraph"))
         .env("ARKHE_WORMGRAPH_DIR", &data_dir)
+        .env("ARKHE_WORMGRAPH_HEALTH_ADDR", "127.0.0.1:0")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

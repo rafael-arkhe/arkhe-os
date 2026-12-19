@@ -582,6 +582,7 @@ fn wormgraph_daemon_recovery_5k_wal_records_tx_frame_budget() {
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-wormgraph"))
         .env("ARKHE_WORMGRAPH_DIR", &data_dir)
+        .env("ARKHE_WORMGRAPH_HEALTH_ADDR", "127.0.0.1:0")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

@@ -395,5 +395,34 @@ fn render_footer(
         )));
     }
 
+    if let Some(acal) = &state.acal {
+        let tau = acal.canonical_tau();
+        let tau_style = match tau {
+            "CONFIRMADO" => Style::default().fg(Palette::VERIFIED),
+            "DERIVADO" => Palette::accent(),
+            "NÃO ENCONTRADO" => Style::default().fg(Palette::FAILED),
+            _ => Style::default().fg(Palette::PARTIAL),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.dashboard.label.acal_tau"),
+                Palette::muted(),
+            ),
+            Span::styled(format!("τ: {tau}"), tau_style),
+        ]));
+        if acal.is_degraded() {
+            let modules = acal.degraded_modules().join(", ");
+            let banner = arkhe_l10n::t_fmt_for(
+                locale,
+                "tui.dashboard.acal_degraded_banner",
+                &[("modules", &modules)],
+            );
+            lines.push(Line::from(Span::styled(
+                banner,
+                Style::default().fg(Palette::PARTIAL),
+            )));
+        }
+    }
+
     frame.render_widget(Paragraph::new(lines), inner);
 }

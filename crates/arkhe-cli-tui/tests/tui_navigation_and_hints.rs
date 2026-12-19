@@ -478,6 +478,8 @@ fn pt_br_startup_and_screens_have_no_obsolete_or_english_copy() {
         output_tokens: 8,
         is_demo: false,
         tau_label: None,
+        acal_degraded: false,
+        acal_degraded_modules: Vec::new(),
         schema_active: None,
         process_model_active: None,
         broadcast_active: None,

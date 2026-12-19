@@ -12,9 +12,9 @@ use arkhe_runtime_client::{
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
-    ArkheStatus, BudgetStatus, ConnectionInfo, CostEstimate, CostVerdict, DataSource,
-    DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, InvariantCategory,
-    TelemetryCapabilities, WormEvent, WormEventKind,
+    normalize_tau_label, AcalSnapshotState, ArkheStatus, BudgetStatus, ConnectionInfo,
+    CostEstimate, CostVerdict, DataSource, DataSourceMode, Gate, GlobalState, InferenceResult,
+    Invariant, InvariantCategory, TelemetryCapabilities, WormEvent, WormEventKind,
 };
 
 pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8081";
@@ -153,6 +153,7 @@ impl RuntimeSnapshot {
             invariants_ok: 0,
             invariants_total: 0,
             events_total: 0,
+            acal: None,
         };
         Self {
             connection: ConnectionInfo::disconnected(
@@ -184,6 +185,7 @@ impl RuntimeSnapshot {
             invariants_ok: 0,
             invariants_total: 0,
             events_total: 0,
+            acal: None,
         };
         let connection = match mode {
             DataSourceMode::AuthMisconfigured => ConnectionInfo::auth_misconfigured(
@@ -369,6 +371,7 @@ pub fn map_components(
         invariants_ok: 0,
         invariants_total: 0,
         events_total: 0,
+        acal: None,
     };
 
     (state, gates)
@@ -553,13 +556,23 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     let budget_url = format!("{base}/v1/budget");
     let wormgraph_url = format!("{base}/v1/wormgraph/events?limit={DEFAULT_WORMGRAPH_POLL_LIMIT}");
     let invariants_url = format!("{base}/v1/invariants");
+    let acal_base = config
+        .runtime_url
+        .as_deref()
+        .unwrap_or(&config.endpoint)
+        .trim_end_matches('/');
+    let acal_url = format!("{acal_base}/v1/acal/snapshot");
 
     let telemetry_token_ref = telemetry_token.as_deref();
-    let (budget_opt, wormgraph_opt, invariants_opt) = tokio::join!(
+    let acal_token = config.runtime_token.as_deref().or(telemetry_token_ref);
+    let (budget_opt, wormgraph_opt, invariants_opt, acal_opt) = tokio::join!(
         fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token_ref),
         fetch_optional_json::<WormEventsWire>(client, &wormgraph_url, telemetry_token_ref),
         fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url, telemetry_token_ref),
+        fetch_optional_json::<AcalSnapshotState>(client, &acal_url, acal_token),
     );
+
+    state.acal = acal_opt;
 
     let mut capabilities = TelemetryCapabilities::none();
 
@@ -917,15 +930,16 @@ impl DataSource for RuntimeDataSource {
         let sdk = ArkheRuntimeClient::with_credentials_and_client(
             runtime_url,
             credentials,
-            requested_by,
+            requested_by.clone(),
             self.exec_client.clone(),
         )
         .map_err(|err| err.to_string())?;
 
+        let work_value = serde_json::to_value(&work).map_err(|err| err.to_string())?;
+
         self.runtime.block_on(async {
-            let work_value = serde_json::to_value(&work).map_err(|err| err.to_string())?;
             let raw_response = sdk
-                .submit_work_value_for_actor(&work.intent.requested_by, &work_value)
+                .submit_work_value_for_actor(&requested_by, &work_value)
                 .await
                 .map_err(|err| match err {
                     RuntimeClientError::HttpStatus { status, body } => {
@@ -953,8 +967,26 @@ impl DataSource for RuntimeDataSource {
                 .map_err(|_| {
                     arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
                 })?;
-            let acal_envelope: WorkAcalEnvelope =
-                serde_json::from_value(raw_response).unwrap_or_default();
+
+            let acal_summary_str = raw_response
+                .get("acal_summary")
+                .and_then(serde_json::Value::as_str)
+                .and_then(normalize_tau_label);
+            let acal_eval_tau = raw_response
+                .get("acal_evaluation")
+                .and_then(|v| v.get("tau_label"))
+                .and_then(serde_json::Value::as_str)
+                .and_then(normalize_tau_label);
+            let acal_envelope = WorkAcalEnvelope {
+                acal_summary: raw_response
+                    .get("acal_summary")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok()),
+                acal_snapshot: raw_response
+                    .get("acal_snapshot")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok()),
+            };
 
             let record_hash = parse_hash32(&parsed.record_hash).ok_or_else(|| {
                 arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
@@ -971,17 +1003,21 @@ impl DataSource for RuntimeDataSource {
                 .or_else(|| parsed.formal_verdict.clone())
                 .unwrap_or_else(|| "OK".to_string());
 
-            let tau_label = acal_envelope
-                .acal_summary
-                .as_ref()
-                .and_then(|s| s.resolved_tau_label())
+            let tau_label = acal_summary_str
+                .or_else(|| {
+                    acal_envelope
+                        .acal_summary
+                        .as_ref()
+                        .and_then(|s| s.resolved_tau_label())
+                })
                 .or_else(|| {
                     acal_envelope
                         .acal_snapshot
                         .as_ref()
                         .and_then(|s| s.resolved_tau_label())
                 })
-                .map(ToString::to_string);
+                .or(acal_eval_tau)
+                .map(|raw| normalize_tau_label(raw).unwrap_or(raw).to_string());
 
             let schema_active = acal_envelope
                 .acal_snapshot
@@ -1024,6 +1060,21 @@ impl DataSource for RuntimeDataSource {
                         .and_then(|s| s.resolved_metacognition_active())
                 });
 
+            let mut acal_degraded_modules = Vec::new();
+            if schema_active == Some(false) {
+                acal_degraded_modules.push("schema".to_string());
+            }
+            if process_model_active == Some(false) {
+                acal_degraded_modules.push("process_model".to_string());
+            }
+            if broadcast_active == Some(false) {
+                acal_degraded_modules.push("broadcast".to_string());
+            }
+            if metacognition_active == Some(false) {
+                acal_degraded_modules.push("metacognition".to_string());
+            }
+            let acal_degraded = !acal_degraded_modules.is_empty();
+
             Ok(InferenceResult {
                 output,
                 model_id: parsed.model_id.unwrap_or_else(|| "arkhe-runtime".into()),
@@ -1037,6 +1088,8 @@ impl DataSource for RuntimeDataSource {
                 output_tokens: parsed.output_tokens.unwrap_or(0),
                 is_demo: false,
                 tau_label,
+                acal_degraded,
+                acal_degraded_modules,
                 schema_active,
                 process_model_active,
                 broadcast_active,

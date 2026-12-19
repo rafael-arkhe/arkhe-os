@@ -529,6 +529,22 @@ fn open_readonly_connection(path: &Path) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
+/// Valida de forma somente leitura se o banco SQLite do WormGraph (`wormgraph.db` ou `index.db`)
+/// existe no diretório informado e permite consulta à tabela `events`.
+pub fn check_wormgraph_readable(dir: &Path) -> Result<(), WormGraphReadError> {
+    if !dir.is_dir() {
+        return Err(WormGraphReadError::NotFound);
+    }
+    let db_path = find_sqlite_index_path(dir).ok_or(WormGraphReadError::NotFound)?;
+    let conn = open_readonly_connection(&db_path)?;
+    let mut stmt = conn.prepare(
+        "SELECT sequence, kind, timestamp_ns, cid, record_hash, payload_hash FROM events LIMIT 1",
+    )?;
+    let mut rows = stmt.query([])?;
+    let _ = rows.next()?;
+    Ok(())
+}
+
 fn query_snapshot_from_connection(
     conn: &mut Connection,
 ) -> rusqlite::Result<(u64, Vec<WormEventDto>, i64)> {
@@ -1225,5 +1241,59 @@ mod tests {
         assert!(rendered.contains("service=\"test-wg-svc\""));
         assert!(rendered.contains("op=\"head\""));
         assert!(rendered.contains("reason=\"busy\""));
+    }
+
+    #[test]
+    fn check_wormgraph_readable_detects_missing_corrupt_invalid_schema_and_valid_db() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // 1. Diretório inexistente -> NotFound.
+        let missing_dir = dir.path().join("nao-existe");
+        assert!(matches!(
+            check_wormgraph_readable(&missing_dir),
+            Err(WormGraphReadError::NotFound)
+        ));
+
+        // 2. Diretório existente sem wormgraph.db nem index.db -> NotFound.
+        assert!(matches!(
+            check_wormgraph_readable(dir.path()),
+            Err(WormGraphReadError::NotFound)
+        ));
+
+        // 3. Arquivo wormgraph.db corrompido (bytes inválidos) -> Sqlite (reason = "corrupt").
+        let db_path = dir.path().join("wormgraph.db");
+        std::fs::write(&db_path, b"conteudo-invalido-nao-sqlite").unwrap();
+        let corrupt_err = check_wormgraph_readable(dir.path()).unwrap_err();
+        assert_eq!(corrupt_err.reason(), "corrupt");
+
+        // 4. Banco SQLite válido sem a tabela `events` -> Sqlite (erro de consulta/esquema).
+        std::fs::remove_file(&db_path).unwrap();
+        {
+            let empty_conn = Connection::open(&db_path).unwrap();
+            empty_conn
+                .execute_batch("CREATE TABLE unrelated (id INTEGER PRIMARY KEY);")
+                .unwrap();
+        }
+        assert!(matches!(
+            check_wormgraph_readable(dir.path()),
+            Err(WormGraphReadError::Sqlite(_))
+        ));
+
+        // 5. Banco wormgraph.db válido com tabela `events` vazia -> Ok.
+        std::fs::remove_file(&db_path).unwrap();
+        let conn = create_wormgraph_db(&db_path, &[]);
+        assert!(check_wormgraph_readable(dir.path()).is_ok());
+
+        // 6. Banco wormgraph.db válido com registros -> Ok.
+        insert_event(&conn, 1);
+        assert!(check_wormgraph_readable(dir.path()).is_ok());
+        drop(conn);
+
+        // 7. Fallback index.db válido -> Ok.
+        std::fs::remove_file(&db_path).unwrap();
+        let index_path = dir.path().join("index.db");
+        let index_conn = create_wormgraph_db(&index_path, &[1]);
+        assert!(check_wormgraph_readable(dir.path()).is_ok());
+        drop(index_conn);
     }
 }

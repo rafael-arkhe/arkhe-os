@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use arkhe_health::{AsyncHealthCheck, ComponentStatus, HealthRegistry};
 use arkhe_os_core::http::{telemetry_router, RuntimeProbeState};
+use arkhe_os_core::status::{check_wormgraph_readable, WormGraphReadError};
 use arkhe_os_core::telemetry;
 use axum::{
     http::{header, HeaderMap, StatusCode},
@@ -20,16 +21,50 @@ const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
 const DEFAULT_TELEMETRY_BIND_ADDR: &str = "127.0.0.1:8081";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
+fn allow_empty_ledger_from_env() -> bool {
+    std::env::var("ARKHE_OS_ALLOW_EMPTY_LEDGER")
+        .ok()
+        .map(|v| {
+            let trimmed = v.trim();
+            trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
+        })
+        .unwrap_or(false)
+}
+
 fn health_registry_for_state(probe_state: RuntimeProbeState) -> Arc<HealthRegistry> {
+    let ledger_dir = std::env::var("ARKHE_LEDGER_DIR")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    let allow_empty_ledger = allow_empty_ledger_from_env();
     Arc::new(
         HealthRegistry::new("arkhe-os-core").with_check(AsyncHealthCheck::new(
             "ledger_dir",
             move || {
                 let state = probe_state.clone();
+                let ledger_dir = ledger_dir.clone();
                 async move {
-                    let healthy = tokio::task::spawn_blocking(move || state.is_wormgraph_healthy())
-                        .await
-                        .unwrap_or(false);
+                    let healthy = tokio::task::spawn_blocking(move || {
+                        if state.is_wormgraph_healthy() {
+                            return true;
+                        }
+                        if allow_empty_ledger {
+                            if let Some(dir) = ledger_dir.as_deref() {
+                                let path = std::path::Path::new(dir);
+                                if path.is_dir()
+                                    && matches!(
+                                        check_wormgraph_readable(path),
+                                        Err(WormGraphReadError::NotFound)
+                                    )
+                                {
+                                    return true;
+                                }
+                            }
+                        }
+                        false
+                    })
+                    .await
+                    .unwrap_or(false);
                     ComponentStatus::from_ready(healthy)
                 }
             },
@@ -299,35 +334,6 @@ mod tests {
     use http_body_util::BodyExt;
     use std::sync::atomic::{AtomicBool, Ordering};
     use tower::ServiceExt;
-
-    static LEDGER_ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
-    fn create_valid_wormgraph_db(dir: &std::path::Path) {
-        let db_path = dir.join("wormgraph.db");
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        conn.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = FULL;
-             CREATE TABLE IF NOT EXISTS events (
-                 sequence INTEGER PRIMARY KEY,
-                 kind INTEGER NOT NULL,
-                 timestamp_ns INTEGER NOT NULL,
-                 cid TEXT NOT NULL UNIQUE,
-                 record_hash BLOB NOT NULL,
-                 payload_hash BLOB NOT NULL
-             );",
-        )
-        .unwrap();
-        let record_hash = blake3::hash(b"readyz-seed").as_bytes().to_vec();
-        let payload_hash = blake3::hash(b"readyz-payload").as_bytes().to_vec();
-        let cid = format!("bafk{}", hex::encode(&record_hash));
-        conn.execute(
-            "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            rusqlite::params![1i64, 0i32, 1_700_000_000i64, cid, record_hash, payload_hash],
-        )
-        .unwrap();
-    }
 
     async fn http_get(addr: std::net::SocketAddr, path: &str) -> String {
         let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
@@ -642,10 +648,36 @@ mod tests {
         }
     }
 
+    async fn lock_ledger_env() -> tokio::sync::MutexGuard<'static, ()> {
+        static ENV_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+        ENV_LOCK
+            .get_or_init(|| tokio::sync::Mutex::new(()))
+            .lock()
+            .await
+    }
+
+    fn create_valid_wormgraph_db(path: &std::path::Path) {
+        let conn = rusqlite::Connection::open(path).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS events (
+                 sequence INTEGER PRIMARY KEY,
+                 kind INTEGER NOT NULL,
+                 timestamp_ns INTEGER NOT NULL,
+                 cid TEXT NOT NULL UNIQUE,
+                 record_hash BLOB NOT NULL,
+                 payload_hash BLOB NOT NULL
+             );",
+        )
+        .unwrap();
+    }
+
     #[tokio::test]
     async fn readyz_returns_503_when_ledger_dir_is_unset_or_missing() {
-        let _env_guard = LEDGER_ENV_LOCK.lock().await;
+        let _env_guard = lock_ledger_env().await;
         let prev_ledger_dir = std::env::var_os("ARKHE_LEDGER_DIR");
+        let prev_allow_empty = std::env::var_os("ARKHE_OS_ALLOW_EMPTY_LEDGER");
+        std::env::remove_var("ARKHE_OS_ALLOW_EMPTY_LEDGER");
 
         // 1. ARKHE_LEDGER_DIR não definido -> /readyz retorna 503, /healthz permanece 200.
         std::env::remove_var("ARKHE_LEDGER_DIR");
@@ -700,7 +732,7 @@ mod tests {
 
         // 4. ARKHE_LEDGER_DIR apontando para diretório existente com wormgraph.db válido -> /readyz retorna 200.
         std::fs::create_dir_all(&missing_dir).unwrap();
-        create_valid_wormgraph_db(&missing_dir);
+        create_valid_wormgraph_db(&missing_dir.join("wormgraph.db"));
         std::env::set_var("ARKHE_LEDGER_DIR", &missing_dir);
         let app_valid = build_probe_app(default_health_registry());
         let resp_valid = app_valid
@@ -734,19 +766,26 @@ mod tests {
             Some(val) => std::env::set_var("ARKHE_LEDGER_DIR", val),
             None => std::env::remove_var("ARKHE_LEDGER_DIR"),
         }
+        match prev_allow_empty {
+            Some(val) => std::env::set_var("ARKHE_OS_ALLOW_EMPTY_LEDGER", val),
+            None => std::env::remove_var("ARKHE_OS_ALLOW_EMPTY_LEDGER"),
+        }
     }
 
     #[tokio::test]
     async fn readyz_returns_503_when_wormgraph_db_missing_or_corrupt() {
-        let _env_guard = LEDGER_ENV_LOCK.lock().await;
+        let _env_guard = lock_ledger_env().await;
         let prev_ledger_dir = std::env::var_os("ARKHE_LEDGER_DIR");
+        let prev_allow_empty = std::env::var_os("ARKHE_OS_ALLOW_EMPTY_LEDGER");
 
         let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("wormgraph.db");
         std::env::set_var("ARKHE_LEDGER_DIR", dir.path());
+        std::env::remove_var("ARKHE_OS_ALLOW_EMPTY_LEDGER");
 
-        // 1. Diretório existente sem wormgraph.db -> /readyz deve falhar fechado com 503.
-        let app = build_probe_app(default_health_registry());
-        let resp_missing_db = app
+        // 1. Diretório existe, mas wormgraph.db está ausente (padrão fail-closed) -> 503 em /readyz, 200 em /healthz.
+        let app_missing_db = build_probe_app(default_health_registry());
+        let resp_missing_db = app_missing_db
             .clone()
             .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
             .await
@@ -765,41 +804,67 @@ mod tests {
         assert!(body_missing_db.contains("\"ready\":false"));
         assert!(body_missing_db.contains("\"ledger_dir\":\"unavailable\""));
 
-        // 2. wormgraph.db corrompido (bytes inválidos) -> /readyz retorna 503.
-        let db_path = dir.path().join("wormgraph.db");
-        std::fs::write(&db_path, b"not-a-valid-sqlite-database").unwrap();
-        let resp_corrupt = app
+        let live = app_missing_db
+            .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(live.status(), StatusCode::OK);
+
+        // 2. Com ARKHE_OS_ALLOW_EMPTY_LEDGER=true em bootstrap inicial -> /readyz retorna 200.
+        std::env::set_var("ARKHE_OS_ALLOW_EMPTY_LEDGER", "true");
+        let app_bootstrap = build_probe_app(default_health_registry());
+        let resp_bootstrap = app_bootstrap
             .clone()
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(resp_bootstrap.status(), StatusCode::OK);
+
+        // 3. wormgraph.db corrompido -> /readyz retorna 503 mesmo com ARKHE_OS_ALLOW_EMPTY_LEDGER=true.
+        std::fs::write(&db_path, b"arquivo-corrompido-nao-sqlite").unwrap();
+        let resp_corrupt_bootstrap = app_bootstrap
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            resp_corrupt_bootstrap.status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+
+        std::env::remove_var("ARKHE_OS_ALLOW_EMPTY_LEDGER");
+        let app_corrupt = build_probe_app(default_health_registry());
+        let resp_corrupt = app_corrupt
             .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(resp_corrupt.status(), StatusCode::SERVICE_UNAVAILABLE);
 
-        // 3. wormgraph.db SQLite válido porém sem a tabela `events` -> /readyz retorna 503.
+        // 4. Banco SQLite sem tabela `events` -> /readyz retorna 503.
         std::fs::remove_file(&db_path).unwrap();
         {
             let conn = rusqlite::Connection::open(&db_path).unwrap();
-            conn.execute_batch("CREATE TABLE unrelated (id INTEGER PRIMARY KEY);")
+            conn.execute_batch("CREATE TABLE other (id INTEGER PRIMARY KEY);")
                 .unwrap();
         }
-        let resp_bad_schema = app
-            .clone()
+        let app_bad_schema = build_probe_app(default_health_registry());
+        let resp_bad_schema = app_bad_schema
             .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(resp_bad_schema.status(), StatusCode::SERVICE_UNAVAILABLE);
 
-        // 4. wormgraph.db íntegro com tabela `events` -> /readyz retorna 200.
+        // 5. Banco wormgraph.db válido com tabela `events` -> /readyz retorna 200.
         std::fs::remove_file(&db_path).unwrap();
-        create_valid_wormgraph_db(dir.path());
-        let resp_healthy = app
+        create_valid_wormgraph_db(&db_path);
+        let app_valid = build_probe_app(default_health_registry());
+        let resp_valid = app_valid
             .clone()
             .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
             .await
             .unwrap();
-        assert_eq!(resp_healthy.status(), StatusCode::OK);
-        let body_healthy = String::from_utf8(
-            resp_healthy
+        assert_eq!(resp_valid.status(), StatusCode::OK);
+        let body_valid = String::from_utf8(
+            resp_valid
                 .into_body()
                 .collect()
                 .await
@@ -808,23 +873,27 @@ mod tests {
                 .to_vec(),
         )
         .unwrap();
-        assert!(body_healthy.contains("\"ready\":true"));
-        assert!(body_healthy.contains("\"ledger_dir\":\"ready\""));
+        assert!(body_valid.contains("\"ready\":true"));
+        assert!(body_valid.contains("\"ledger_dir\":\"ready\""));
 
-        // 5. Corrupção do wormgraph.db em tempo de execução faz /readyz voltar imediatamente para 503.
-        std::fs::write(&db_path, b"corrupted-runtime-bytes").unwrap();
-        let resp_corrupted_runtime = app
+        // 6. Corrupção em tempo de execução faz /readyz voltar imediatamente para 503.
+        std::fs::write(&db_path, b"corrompido-em-execucao").unwrap();
+        let resp_runtime_corrupt = app_valid
             .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(
-            resp_corrupted_runtime.status(),
+            resp_runtime_corrupt.status(),
             StatusCode::SERVICE_UNAVAILABLE
         );
 
         match prev_ledger_dir {
             Some(val) => std::env::set_var("ARKHE_LEDGER_DIR", val),
             None => std::env::remove_var("ARKHE_LEDGER_DIR"),
+        }
+        match prev_allow_empty {
+            Some(val) => std::env::set_var("ARKHE_OS_ALLOW_EMPTY_LEDGER", val),
+            None => std::env::remove_var("ARKHE_OS_ALLOW_EMPTY_LEDGER"),
         }
     }
 }

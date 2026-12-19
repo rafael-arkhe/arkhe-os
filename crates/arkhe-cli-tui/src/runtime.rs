@@ -12,8 +12,8 @@ use arkhe_runtime_client::{
 use serde::{Deserialize, Serialize};
 
 use crate::data::{
-    ArkheStatus, BudgetStatus, ConnectionFailureKind, ConnectionInfo, CostEstimate, CostVerdict,
-    DataSource, DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, InvariantCategory,
+    ArkheStatus, BudgetStatus, ConnectionInfo, CostEstimate, CostVerdict, DataSource,
+    DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, InvariantCategory,
     TelemetryCapabilities, WormEvent, WormEventKind,
 };
 
@@ -22,6 +22,7 @@ pub const DEFAULT_POLL_TIMEOUT: Duration = Duration::from_millis(800);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub const DEFAULT_EXECUTE_TIMEOUT: Duration = Duration::from_secs(15);
 pub const DEFAULT_WORMGRAPH_POLL_LIMIT: usize = 50;
+const MAX_SERVER_ERROR_MESSAGE_CHARS: usize = 200;
 
 #[derive(Debug, Clone)]
 pub struct RuntimeConfig {
@@ -141,14 +142,6 @@ struct RuntimeSnapshot {
 
 impl RuntimeSnapshot {
     fn disconnected(config: &RuntimeConfig, reason: impl Into<String>) -> Self {
-        Self::disconnected_with_kind(config, ConnectionFailureKind::Offline, reason)
-    }
-
-    fn disconnected_with_kind(
-        config: &RuntimeConfig,
-        failure_kind: ConnectionFailureKind,
-        reason: impl Into<String>,
-    ) -> Self {
         let state = GlobalState {
             status: ArkheStatus::Failed,
             trust_anchor: None,
@@ -162,12 +155,50 @@ impl RuntimeSnapshot {
             events_total: 0,
         };
         Self {
-            connection: ConnectionInfo::disconnected_with_kind(
+            connection: ConnectionInfo::disconnected(
                 config.endpoint.clone(),
                 config.runtime_url.clone(),
-                failure_kind,
                 reason,
             ),
+            capabilities: TelemetryCapabilities::none(),
+            state,
+            gates: Vec::new(),
+            worm_events: Vec::new(),
+            invariants: Vec::new(),
+        }
+    }
+
+    fn auth_failure(
+        config: &RuntimeConfig,
+        mode: DataSourceMode,
+        reason: impl Into<String>,
+    ) -> Self {
+        let state = GlobalState {
+            status: ArkheStatus::Blocked,
+            trust_anchor: None,
+            budget: BudgetStatus::Unavailable,
+            last_check_ns: now_ns(),
+            components_up: 0,
+            gates_ok: 0,
+            gates_total: 0,
+            invariants_ok: 0,
+            invariants_total: 0,
+            events_total: 0,
+        };
+        let connection = match mode {
+            DataSourceMode::AuthMisconfigured => ConnectionInfo::auth_misconfigured(
+                config.endpoint.clone(),
+                config.runtime_url.clone(),
+                reason,
+            ),
+            _ => ConnectionInfo::unauthorized(
+                config.endpoint.clone(),
+                config.runtime_url.clone(),
+                reason,
+            ),
+        };
+        Self {
+            connection,
             capabilities: TelemetryCapabilities::none(),
             state,
             gates: Vec::new(),
@@ -232,51 +263,6 @@ fn resolve_telemetry_token(config: &RuntimeConfig) -> Result<Option<String>, Str
     } else {
         Ok(config.telemetry_token.clone())
     }
-}
-
-fn classify_status_failure(status: reqwest::StatusCode) -> ConnectionFailureKind {
-    match status {
-        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
-            ConnectionFailureKind::Unauthorized
-        }
-        reqwest::StatusCode::SERVICE_UNAVAILABLE => ConnectionFailureKind::ServerAuthUnconfigured,
-        _ => ConnectionFailureKind::Offline,
-    }
-}
-
-fn extract_server_error_detail(body: &str) -> Option<String> {
-    let trimmed = body.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-
-    if let Ok(json) = serde_json::from_str::<serde_json::Value>(trimmed) {
-        let code = json
-            .get("error")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let message = json
-            .get("message")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        match (code, message) {
-            (Some(c), Some(m)) => return Some(format!("{c}: {m}")),
-            (None, Some(m)) => return Some(m.to_string()),
-            (Some(c), None) => return Some(c.to_string()),
-            (None, None) => {}
-        }
-    }
-
-    let single_line: String = trimmed
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(200)
-        .collect();
-    (!single_line.is_empty()).then_some(single_line)
 }
 
 /// Maps `arkhe-os-core` component states into canonical `ArkheStatus` values.
@@ -538,11 +524,7 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     let telemetry_token = match resolve_telemetry_token(config) {
         Ok(token) => token,
         Err(err) => {
-            return RuntimeSnapshot::disconnected_with_kind(
-                config,
-                ConnectionFailureKind::Unauthorized,
-                err,
-            );
+            return RuntimeSnapshot::auth_failure(config, DataSourceMode::Unauthorized, err);
         }
     };
 
@@ -559,13 +541,17 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
 
     if !status_resp.status().is_success() {
         let status = status_resp.status();
-        let failure_kind = classify_status_failure(status);
         let body = status_resp.text().await.unwrap_or_default();
-        let reason = match extract_server_error_detail(&body) {
-            Some(detail) => format!("GET /status HTTP {}: {detail}", status.as_u16()),
-            None => format!("GET /status HTTP {}", status.as_u16()),
+        let reason = extract_server_error_message(status, &body, telemetry_token.as_deref());
+        return match status {
+            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
+                RuntimeSnapshot::auth_failure(config, DataSourceMode::Unauthorized, reason)
+            }
+            reqwest::StatusCode::SERVICE_UNAVAILABLE => {
+                RuntimeSnapshot::auth_failure(config, DataSourceMode::AuthMisconfigured, reason)
+            }
+            _ => RuntimeSnapshot::disconnected(config, reason),
         };
-        return RuntimeSnapshot::disconnected_with_kind(config, failure_kind, reason);
     }
 
     let components: Vec<ComponentStatusDto> = match status_resp.json().await {
@@ -650,6 +636,61 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
         worm_events,
         invariants,
     }
+}
+
+fn extract_server_error_message(
+    status: reqwest::StatusCode,
+    body: &str,
+    telemetry_token: Option<&str>,
+) -> String {
+    let prefix = format!("GET /status HTTP {}", status.as_u16());
+    let raw_message = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|val| {
+            let code = val
+                .get("error")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let message = val
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            match (code, message) {
+                (Some(c), Some(m)) => Some(format!("{c}: {m}")),
+                (None, Some(m)) => Some(m.to_string()),
+                (Some(c), None) => Some(c.to_string()),
+                (None, None) => None,
+            }
+        })
+        .unwrap_or_else(|| body.to_string());
+
+    let redacted = match telemetry_token.filter(|t| !t.is_empty()) {
+        Some(tok) => raw_message.replace(tok, "[REDACTED]"),
+        None => raw_message,
+    };
+
+    let cleaned: String = redacted
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let normalized = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() {
+        return prefix;
+    }
+
+    let truncated = if normalized.chars().count() > MAX_SERVER_ERROR_MESSAGE_CHARS {
+        let head: String = normalized
+            .chars()
+            .take(MAX_SERVER_ERROR_MESSAGE_CHARS)
+            .collect();
+        format!("{head}...")
+    } else {
+        normalized
+    };
+
+    format!("{prefix}: {truncated}")
 }
 
 async fn fetch_optional_json<T: serde::de::DeserializeOwned>(
@@ -823,6 +864,9 @@ impl DataSource for RuntimeDataSource {
         }
 
         let conn = self.connection_info();
+        if conn.is_auth_failure() {
+            return Err(arkhe_l10n::t("tui.infer.error.auth_required").to_string());
+        }
         if conn.mode != DataSourceMode::Live {
             return Err(arkhe_l10n::t("tui.infer.error.disconnected").to_string());
         }

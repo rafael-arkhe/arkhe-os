@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use clap::Parser;
 
-use arkhe_cli_tui::data::{ConnectionFailureKind, DataSource, DataSourceMode};
+use arkhe_cli_tui::data::{DataSource, DataSourceMode};
 use arkhe_cli_tui::demo::DemoDataSource;
 use arkhe_cli_tui::launch::{resolve_launch_mode, CliArgs, LaunchMode};
 use arkhe_cli_tui::runner;
@@ -37,18 +37,17 @@ fn main() -> ExitCode {
                 .with_telemetry_token_file(telemetry_token_file);
             let data = RuntimeDataSource::connect(config);
             let conn = data.connection_info();
-            if fail_fast && conn.mode == DataSourceMode::Disconnected {
-                let (banner_key, guidance_key) = match conn.failure_kind {
-                    Some(ConnectionFailureKind::Unauthorized) => {
-                        ("tui.banner.unauthorized", "tui.cli.auth_required")
+            if fail_fast && conn.mode != DataSourceMode::Live {
+                let (banner_key, guidance_key) = if conn.is_auth_failure() {
+                    match conn.mode {
+                        DataSourceMode::AuthMisconfigured => (
+                            "tui.banner.auth_misconfigured",
+                            "tui.cli.auth_misconfigured",
+                        ),
+                        _ => ("tui.banner.auth_required", "tui.cli.auth_required"),
                     }
-                    Some(ConnectionFailureKind::ServerAuthUnconfigured) => (
-                        "tui.banner.server_auth_unconfigured",
-                        "tui.cli.server_auth_unconfigured",
-                    ),
-                    Some(ConnectionFailureKind::Offline) | None => {
-                        ("tui.banner.disconnected", "tui.cli.mode_required")
-                    }
+                } else {
+                    ("tui.banner.disconnected", "tui.cli.mode_required")
                 };
                 eprintln!("{}", arkhe_l10n::t(banner_key));
                 if let Some(reason) = conn.error {

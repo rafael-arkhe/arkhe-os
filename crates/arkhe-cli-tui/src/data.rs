@@ -287,7 +287,15 @@ impl TelemetryCapabilities {
 pub enum DataSourceMode {
     Live,
     Disconnected,
+    Unauthorized,
+    AuthMisconfigured,
     Demo,
+}
+
+impl DataSourceMode {
+    pub fn is_auth_failure(self) -> bool {
+        matches!(self, Self::Unauthorized | Self::AuthMisconfigured)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -342,8 +350,13 @@ impl ConnectionInfo {
         failure_kind: ConnectionFailureKind,
         error: impl Into<String>,
     ) -> Self {
+        let mode = match failure_kind {
+            ConnectionFailureKind::Offline => DataSourceMode::Disconnected,
+            ConnectionFailureKind::Unauthorized => DataSourceMode::Unauthorized,
+            ConnectionFailureKind::ServerAuthUnconfigured => DataSourceMode::AuthMisconfigured,
+        };
         Self {
-            mode: DataSourceMode::Disconnected,
+            mode,
             endpoint: Some(endpoint.into()),
             runtime_url,
             error: Some(error.into()),
@@ -351,13 +364,41 @@ impl ConnectionInfo {
         }
     }
 
-    pub fn is_auth_failure(&self) -> bool {
-        matches!(
-            self.failure_kind,
-            Some(
-                ConnectionFailureKind::Unauthorized | ConnectionFailureKind::ServerAuthUnconfigured
-            )
+    pub fn unauthorized(
+        endpoint: impl Into<String>,
+        runtime_url: Option<String>,
+        error: impl Into<String>,
+    ) -> Self {
+        Self::disconnected_with_kind(
+            endpoint,
+            runtime_url,
+            ConnectionFailureKind::Unauthorized,
+            error,
         )
+    }
+
+    pub fn auth_misconfigured(
+        endpoint: impl Into<String>,
+        runtime_url: Option<String>,
+        error: impl Into<String>,
+    ) -> Self {
+        Self::disconnected_with_kind(
+            endpoint,
+            runtime_url,
+            ConnectionFailureKind::ServerAuthUnconfigured,
+            error,
+        )
+    }
+
+    pub fn is_auth_failure(&self) -> bool {
+        self.mode.is_auth_failure()
+            || matches!(
+                self.failure_kind,
+                Some(
+                    ConnectionFailureKind::Unauthorized
+                        | ConnectionFailureKind::ServerAuthUnconfigured
+                )
+            )
     }
 }
 

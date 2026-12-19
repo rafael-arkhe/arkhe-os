@@ -5,7 +5,7 @@ use ratatui::widgets::{Block, Borders, Paragraph, Row, TableState, Wrap};
 use ratatui::Frame;
 
 use crate::components::badge_content;
-use crate::data::{ArkheStatus, ConnectionFailureKind, Invariant};
+use crate::data::{ConnectionInfo, DataSourceMode, Invariant};
 use crate::interaction::{render_scrollable_table, render_wrapped_modal};
 use crate::theme::Palette;
 
@@ -82,7 +82,7 @@ pub fn render_with_filter(
     filter_active: bool,
     locale: arkhe_l10n::Locale,
 ) {
-    render_with_filter_and_failure(
+    render_with_connection(
         frame,
         area,
         invariants,
@@ -96,7 +96,7 @@ pub fn render_with_filter(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn render_with_filter_and_failure(
+pub fn render_with_connection(
     frame: &mut Frame<'_>,
     area: Rect,
     invariants: &[Invariant],
@@ -104,7 +104,7 @@ pub fn render_with_filter_and_failure(
     supported: bool,
     filter_query: &str,
     filter_active: bool,
-    failure_kind: Option<ConnectionFailureKind>,
+    conn: Option<&ConnectionInfo>,
     locale: arkhe_l10n::Locale,
 ) {
     let block = Block::default()
@@ -116,24 +116,34 @@ pub fn render_with_filter_and_failure(
     if !supported {
         let inner = block.inner(area);
         frame.render_widget(block, area);
-        let (symbol, key, style) = match failure_kind {
-            Some(ConnectionFailureKind::Unauthorized) => (
-                ArkheStatus::Blocked.symbol(),
-                "tui.invariants.auth_blocked",
-                Style::default().fg(Palette::FAILED),
-            ),
-            Some(ConnectionFailureKind::ServerAuthUnconfigured) => (
-                ArkheStatus::Partial.symbol(),
-                "tui.invariants.server_auth_unconfigured",
-                Style::default().fg(Palette::PARTIAL),
-            ),
-            Some(ConnectionFailureKind::Offline) | None => {
-                ("\u{25CB}", "tui.invariants.unsupported", Palette::muted())
+        if let Some(conn) = conn.filter(|c| c.is_auth_failure()) {
+            let color = match conn.mode {
+                DataSourceMode::AuthMisconfigured => Palette::FAILED,
+                _ => Palette::PARTIAL,
+            };
+            let mut lines = vec![Line::from(vec![
+                Span::styled("\u{1F512} ", Style::default().fg(color)),
+                Span::styled(
+                    arkhe_l10n::t_for(locale, "tui.invariants.auth_required"),
+                    Style::default().fg(color),
+                ),
+            ])];
+            if let Some(reason) = conn.error.as_deref() {
+                lines.push(Line::from(""));
+                lines.push(Line::from(Span::styled(
+                    reason.to_string(),
+                    Palette::muted(),
+                )));
             }
-        };
+            frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+            return;
+        }
         let notice = Line::from(vec![
-            Span::styled(format!("{symbol} "), style),
-            Span::styled(arkhe_l10n::t_for(locale, key), style),
+            Span::styled("\u{25CB} ", Palette::muted()),
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.invariants.unsupported"),
+                Palette::muted(),
+            ),
         ]);
         frame.render_widget(Paragraph::new(notice).wrap(Wrap { trim: false }), inner);
         return;

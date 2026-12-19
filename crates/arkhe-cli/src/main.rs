@@ -1,9 +1,10 @@
 use std::fs;
+use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use arkhe_cli_tui::data::{ConnectionFailureKind, DataSource, DataSourceMode};
+use arkhe_cli_tui::data::{DataSource, DataSourceMode};
 use arkhe_cli_tui::demo::DemoDataSource;
 use arkhe_cli_tui::launch::{resolve_launch_mode, CliArgs as TuiCliArgs, LaunchMode};
 use arkhe_cli_tui::runner;
@@ -12,7 +13,8 @@ use arkhe_os_verify::daemon::{run_boot_check, run_daemon, run_health_check};
 use arkhe_os_verify::verify::{
     verify_artifact_report, verify_envelope_report, EvidenceFile, VerifyReport,
 };
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
+use clap_complete::Shell;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -33,6 +35,8 @@ enum Commands {
     Daemon(DaemonArgs),
     /// Inicia a interface interativa de terminal (TUI) do Arkhe OS
     Tui(TuiArgs),
+    /// Gera script de autocompletar para o shell especificado
+    Completions(CompletionsArgs),
 }
 
 #[derive(Debug, Args)]
@@ -91,13 +95,26 @@ struct TuiArgs {
     fail_fast: bool,
 }
 
+#[derive(Debug, Args)]
+struct CompletionsArgs {
+    /// Shell de destino para o script de autocompletar (bash, zsh, fish, powershell, elvish)
+    #[arg(value_enum)]
+    shell: Shell,
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
         Commands::Verify(args) => handle_verify(args),
         Commands::Daemon(args) => handle_daemon(args),
         Commands::Tui(args) => handle_tui(args),
+        Commands::Completions(args) => handle_completions(args),
     }
+}
+
+fn handle_completions(args: CompletionsArgs) -> ExitCode {
+    clap_complete::generate(args.shell, &mut Cli::command(), "arkhe", &mut io::stdout());
+    ExitCode::SUCCESS
 }
 
 fn handle_verify(args: VerifyArgs) -> ExitCode {
@@ -296,7 +313,7 @@ fn handle_tui(args: TuiArgs) -> ExitCode {
             runtime_token,
             telemetry_token,
             telemetry_token_file,
-            fail_fast,
+            fail_fast: _,
         } => {
             let config = RuntimeConfig::new(endpoint)
                 .with_runtime_url(runtime_url)
@@ -306,18 +323,17 @@ fn handle_tui(args: TuiArgs) -> ExitCode {
                 .with_telemetry_token_file(telemetry_token_file);
             let data = RuntimeDataSource::connect(config);
             let conn = data.connection_info();
-            if fail_fast && conn.mode == DataSourceMode::Disconnected {
-                let (banner_key, guidance_key) = match conn.failure_kind {
-                    Some(ConnectionFailureKind::Unauthorized) => {
-                        ("tui.banner.unauthorized", "tui.cli.auth_required")
+            if conn.mode != DataSourceMode::Live {
+                let (banner_key, guidance_key) = if conn.is_auth_failure() {
+                    match conn.mode {
+                        DataSourceMode::AuthMisconfigured => (
+                            "tui.banner.auth_misconfigured",
+                            "tui.cli.auth_misconfigured",
+                        ),
+                        _ => ("tui.banner.auth_required", "tui.cli.auth_required"),
                     }
-                    Some(ConnectionFailureKind::ServerAuthUnconfigured) => (
-                        "tui.banner.server_auth_unconfigured",
-                        "tui.cli.server_auth_unconfigured",
-                    ),
-                    Some(ConnectionFailureKind::Offline) | None => {
-                        ("tui.banner.disconnected", "tui.cli.mode_required")
-                    }
+                } else {
+                    ("tui.banner.disconnected", "tui.cli.mode_required")
                 };
                 eprintln!("{}", arkhe_l10n::t(banner_key));
                 if let Some(reason) = conn.error {

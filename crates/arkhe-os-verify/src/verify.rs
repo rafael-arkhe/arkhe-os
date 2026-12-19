@@ -13,9 +13,14 @@ use crate::gates::{gate_hash, gate_inclusion, gate_sanitization, gate_signature}
 use crate::pqc::{verify_mldsa65_strict, Fips204Context};
 
 /// Separador de domínio canônico para digests de atualizações de regra em tempo real.
+///
+/// Invariante normativa: esta constante é imutável e independente de [`Locale`];
+/// nunca deve ser traduzida ou localizada.
 pub const RULE_SHIFT_DOMAIN_SEPARATOR: &[u8] = b"arkhe-os:realtime-rule-shift:v1";
 
 /// Contexto FIPS 204 padrão (não vazio e registrado) para envelopes de atualização de regra.
+///
+/// Invariante normativa: permanece bit-a-bit idêntico independentemente do [`Locale`] ativo.
 pub const RULE_SHIFT_FIPS204_CONTEXT: &[u8] = Fips204Context::Rfc0002V1.as_bytes();
 
 /// Envelope autenticado e ordenado para atualizações de regra/política em tempo real.
@@ -43,6 +48,10 @@ pub struct SignedRuleShiftEnvelope {
 impl SignedRuleShiftEnvelope {
     /// Calcula o digest `BLAKE3` canônico do envelope com separador de domínio e
     /// prefixação explícita de comprimento para todos os campos variáveis.
+    ///
+    /// Invariante normativa: o digest retornado é bit-a-bit idêntico sob qualquer [`Locale`]
+    /// (`Locale::PtBr` ou `Locale::EnUs`), pois depende apenas dos bytes canônicos do envelope
+    /// e de [`RULE_SHIFT_DOMAIN_SEPARATOR`].
     #[must_use]
     pub fn canonical_digest(&self) -> [u8; 32] {
         let mut hasher = blake3::Hasher::new();

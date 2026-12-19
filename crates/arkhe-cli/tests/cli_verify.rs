@@ -1,10 +1,12 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
 use arkhe_os_verify::{
-    emit_ml_dsa_65_envelope, EvidenceFile, Fips204Context, MmrProofRef, ReceiptEnvelope, SuiteId,
-    RECEIPT_ENVELOPE_VERSION_V1,
+    emit_ml_dsa_65_envelope, AssuranceGateStatus, ExternalEvaluatorIdentity, ExternalEvaluatorRole,
+    Fips204Context, MmrProofRef, ReceiptEnvelope, ReplicationManifestV1, ReplicationMode, SuiteId,
+    INDEPENDENT_ASSURANCE_VERSION_V1, RECEIPT_ENVELOPE_VERSION_V1,
 };
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::Value;
@@ -22,25 +24,55 @@ fn single_leaf_root(artifact: &[u8]) -> [u8; 32] {
     *hasher.finalize().as_bytes()
 }
 
-fn valid_evidence_for(artifact: &[u8]) -> EvidenceFile {
+fn signed_manifest_for(
+    expected_artifact_digest: [u8; 32],
+    dep_root: [u8; 32],
+) -> ReplicationManifestV1 {
     let signing = SigningKey::from_bytes(&[0x42u8; 32]);
-    let signature = signing.sign(artifact);
-    let expected = *blake3::hash(artifact).as_bytes();
-    let root = single_leaf_root(artifact);
+    let mut metrics = BTreeMap::new();
+    metrics.insert("avc_composite_index".to_string(), 0.91);
 
-    EvidenceFile {
-        expected_blake3: hex::encode(expected),
-        verifying_key: hex::encode(signing.verifying_key().to_bytes()),
-        signature: hex::encode(signature.to_bytes()),
+    let mut manifest = ReplicationManifestV1 {
+        assurance_version: INDEPENDENT_ASSURANCE_VERSION_V1.to_string(),
+        criteria_satisfied: true,
+        environment_digest: hex::encode([0x44u8; 32]),
+        evaluator: ExternalEvaluatorIdentity {
+            credential_id: "cred-arkhe-cli-01".to_string(),
+            evaluator_id: "ext-arkhe-cli-01".to_string(),
+            organization: "Independent Audit Lab".to_string(),
+            process_id: "pid-arkhe-cli-01".to_string(),
+            pubkey_hex: hex::encode(signing.verifying_key().to_bytes()),
+            role: ExternalEvaluatorRole::BlindReplicator,
+        },
+        expires_at: 1_700_086_400,
+        replicated_artifact_digest: hex::encode(expected_artifact_digest),
+        replicated_at: 1_700_000_000,
+        replicated_bundle_digest: hex::encode([0x11u8; 32]),
+        replicated_dependency_root_digest: hex::encode(dep_root),
+        replicated_metrics: metrics,
+        replicated_verdict: AssuranceGateStatus::VerifiedInProtocolScope,
+        replication_id: "rep-arkhe-cli-001".to_string(),
+        replication_mode: ReplicationMode::Blind,
+        signature_hex: "0".repeat(128),
         leaf_index: 0,
         siblings: Vec::new(),
-        root: hex::encode(root),
-    }
+    };
+    let message = manifest
+        .canonical_signing_message()
+        .expect("serializar payload canônico de assinatura");
+    manifest.signature_hex = hex::encode(signing.sign(&message).to_bytes());
+    manifest
 }
 
-fn write_json(path: &Path, evidence: &EvidenceFile) {
-    let body = serde_json::to_vec_pretty(evidence).expect("serializar evidência JSON");
-    fs::write(path, body).expect("gravar arquivo de evidência");
+fn valid_evidence_for(artifact: &[u8]) -> ReplicationManifestV1 {
+    let expected = *blake3::hash(artifact).as_bytes();
+    let root = single_leaf_root(artifact);
+    signed_manifest_for(expected, root)
+}
+
+fn write_json(path: &Path, evidence: &ReplicationManifestV1) {
+    let body = serde_json::to_vec_pretty(evidence).expect("serializar manifesto JSON");
+    fs::write(path, body).expect("gravar arquivo de manifesto");
 }
 
 #[test]
@@ -189,8 +221,7 @@ fn arkhe_cli_verify_json_and_semantic_exit_codes() {
     assert_eq!(bad_cbor_out.status.code(), Some(1));
 
     // 4. Divergência de hash BLAKE3 -> exit 2
-    let mut bad_hash_ev = valid_ev.clone();
-    bad_hash_ev.expected_blake3 = hex::encode([0xAAu8; 32]);
+    let bad_hash_ev = signed_manifest_for([0xAAu8; 32], single_leaf_root(artifact_bytes));
     let bad_hash_path = dir.path().join("bad-hash.json");
     write_json(&bad_hash_path, &bad_hash_ev);
     let hash_out = Command::new(arkhe_bin())
@@ -222,7 +253,7 @@ fn arkhe_cli_verify_json_and_semantic_exit_codes() {
 
     // 6. Assinatura Ed25519 rejeitada -> exit 3
     let mut bad_sig_ev = valid_ev.clone();
-    bad_sig_ev.signature = hex::encode([0x11u8; 64]);
+    bad_sig_ev.signature_hex = hex::encode([0x11u8; 64]);
     let bad_sig_path = dir.path().join("bad-sig.json");
     write_json(&bad_sig_path, &bad_sig_ev);
     let sig_out = Command::new(arkhe_bin())
@@ -272,8 +303,7 @@ fn arkhe_cli_verify_json_and_semantic_exit_codes() {
     );
 
     // 8. Falha de inclusão Merkle -> exit 4
-    let mut bad_root_ev = valid_ev;
-    bad_root_ev.root = hex::encode([0xFFu8; 32]);
+    let bad_root_ev = signed_manifest_for(*blake3::hash(artifact_bytes).as_bytes(), [0xFFu8; 32]);
     let bad_root_path = dir.path().join("bad-root.json");
     write_json(&bad_root_path, &bad_root_ev);
     let merkle_out = Command::new(arkhe_bin())

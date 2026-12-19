@@ -246,7 +246,12 @@ fn single_leaf_merkle_root(artifact: &[u8]) -> [u8; 32] {
 
 #[test]
 fn arkhe_verify_artifact_subcommand_json_and_exit_codes() {
+    use arkhe_os_verify::{
+        AssuranceGateStatus, ExternalEvaluatorIdentity, ExternalEvaluatorRole,
+        ReplicationManifestV1, ReplicationMode, INDEPENDENT_ASSURANCE_VERSION_V1,
+    };
     use ed25519_dalek::{Signer, SigningKey};
+    use std::collections::BTreeMap;
 
     let dir = make_temp_test_dir("artifact");
     let artifact_bytes = b"arkhe-os-artifact-payload-v1";
@@ -254,23 +259,51 @@ fn arkhe_verify_artifact_subcommand_json_and_exit_codes() {
     fs::write(&artifact_path, artifact_bytes).expect("falha ao gravar artefato");
 
     let signing_key = SigningKey::from_bytes(&[0x42u8; 32]);
-    let signature = signing_key.sign(artifact_bytes);
+    let artifact_signature = signing_key.sign(artifact_bytes);
     let expected_hash = *blake3::hash(artifact_bytes).as_bytes();
     let verifying_key = signing_key.verifying_key().to_bytes();
     let root = single_leaf_merkle_root(artifact_bytes);
 
+    let sign_manifest = |artifact_digest: [u8; 32], dep_root: [u8; 32]| -> ReplicationManifestV1 {
+        let mut metrics = BTreeMap::new();
+        metrics.insert("avc_composite_index".to_string(), 0.91);
+        let mut manifest = ReplicationManifestV1 {
+            assurance_version: INDEPENDENT_ASSURANCE_VERSION_V1.to_string(),
+            criteria_satisfied: true,
+            environment_digest: hex::encode([0x44u8; 32]),
+            evaluator: ExternalEvaluatorIdentity {
+                credential_id: "cred-cli-test-01".to_string(),
+                evaluator_id: "ext-cli-test-01".to_string(),
+                organization: "Independent Audit Lab".to_string(),
+                process_id: "pid-cli-test-01".to_string(),
+                pubkey_hex: hex::encode(verifying_key),
+                role: ExternalEvaluatorRole::BlindReplicator,
+            },
+            expires_at: 1_700_086_400,
+            replicated_artifact_digest: hex::encode(artifact_digest),
+            replicated_at: 1_700_000_000,
+            replicated_bundle_digest: hex::encode([0x11u8; 32]),
+            replicated_dependency_root_digest: hex::encode(dep_root),
+            replicated_metrics: metrics,
+            replicated_verdict: AssuranceGateStatus::VerifiedInProtocolScope,
+            replication_id: "rep-cli-test-001".to_string(),
+            replication_mode: ReplicationMode::Blind,
+            signature_hex: "0".repeat(128),
+            leaf_index: 0,
+            siblings: Vec::new(),
+        };
+        let msg = manifest
+            .canonical_signing_message()
+            .expect("serializar payload canônico de assinatura");
+        manifest.signature_hex = hex::encode(signing_key.sign(&msg).to_bytes());
+        manifest
+    };
+
+    let valid_manifest = sign_manifest(expected_hash, root);
     let evidence_path = dir.join("evidence.json");
-    let evidence_json = serde_json::json!({
-        "expected_blake3": hex::encode(expected_hash),
-        "verifying_key": hex::encode(verifying_key),
-        "signature": hex::encode(signature.to_bytes()),
-        "leaf_index": 0,
-        "siblings": [],
-        "root": hex::encode(root),
-    });
     fs::write(
         &evidence_path,
-        serde_json::to_string_pretty(&evidence_json).expect("serializar evidência"),
+        serde_json::to_string_pretty(&valid_manifest).expect("serializar manifesto"),
     )
     .expect("falha ao gravar evidence.json");
 
@@ -318,7 +351,7 @@ fn arkhe_verify_artifact_subcommand_json_and_exit_codes() {
             "--key",
             &hex::encode(verifying_key),
             "--sig",
-            &hex::encode(signature.to_bytes()),
+            &hex::encode(artifact_signature.to_bytes()),
             "--root",
             &hex::encode(root),
             "--leaf-index",
@@ -368,11 +401,13 @@ fn arkhe_verify_artifact_subcommand_json_and_exit_codes() {
     assert_eq!(gate0_json["gates"][0]["code"], "GATE_EMPTY_INPUT");
 
     // Exit code 2: Gate 1 (digest BLAKE3 divergente).
-
     let bad_hash_path = dir.join("bad_hash.json");
-    let mut bad_hash = evidence_json.clone();
-    bad_hash["expected_blake3"] = serde_json::Value::String(hex::encode([0xFFu8; 32]));
-    fs::write(&bad_hash_path, bad_hash.to_string()).expect("gravar bad_hash.json");
+    let bad_hash = sign_manifest([0xFFu8; 32], root);
+    fs::write(
+        &bad_hash_path,
+        serde_json::to_string_pretty(&bad_hash).expect("serializar bad_hash"),
+    )
+    .expect("gravar bad_hash.json");
     let gate1_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
         .args([
             "verify",
@@ -401,9 +436,13 @@ fn arkhe_verify_artifact_subcommand_json_and_exit_codes() {
     assert_eq!(no_ev_json["gates"][2]["code"], "GATE_EVIDENCE_REQUIRED");
 
     let bad_sig_path = dir.join("bad_sig.json");
-    let mut bad_sig = evidence_json.clone();
-    bad_sig["signature"] = serde_json::Value::String(hex::encode([0xAAu8; 64]));
-    fs::write(&bad_sig_path, bad_sig.to_string()).expect("gravar bad_sig.json");
+    let mut bad_sig = valid_manifest;
+    bad_sig.signature_hex = hex::encode([0xAAu8; 64]);
+    fs::write(
+        &bad_sig_path,
+        serde_json::to_string_pretty(&bad_sig).expect("serializar bad_sig"),
+    )
+    .expect("gravar bad_sig.json");
     let gate2_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
         .args([
             "verify",
@@ -422,9 +461,12 @@ fn arkhe_verify_artifact_subcommand_json_and_exit_codes() {
 
     // Exit code 4: Gate 3 (prova de inclusão Merkle inválida).
     let bad_root_path = dir.join("bad_root.json");
-    let mut bad_root = evidence_json;
-    bad_root["root"] = serde_json::Value::String(hex::encode([0x11u8; 32]));
-    fs::write(&bad_root_path, bad_root.to_string()).expect("gravar bad_root.json");
+    let bad_root = sign_manifest(expected_hash, [0x11u8; 32]);
+    fs::write(
+        &bad_root_path,
+        serde_json::to_string_pretty(&bad_root).expect("serializar bad_root"),
+    )
+    .expect("gravar bad_root.json");
     let gate3_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
         .args([
             "verify",

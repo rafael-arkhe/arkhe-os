@@ -10,8 +10,10 @@ use arkhe_cli_tui::launch::{resolve_launch_mode, CliArgs as TuiCliArgs, LaunchMo
 use arkhe_cli_tui::runner;
 use arkhe_cli_tui::runtime::{RuntimeConfig, RuntimeDataSource, DEFAULT_ENDPOINT};
 use arkhe_os_verify::daemon::{run_boot_check, run_daemon, run_health_check};
+use arkhe_os_verify::replication_manifest::ReplicationManifestV1;
 use arkhe_os_verify::verify::{
-    verify_artifact_report, verify_envelope_report, EvidenceFile, VerifyReport,
+    verify_artifact_report, verify_envelope_report, verify_replication_manifest_report,
+    VerifyReport,
 };
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use clap_complete::Shell;
@@ -228,14 +230,13 @@ fn build_verify_report(args: &VerifyArgs) -> VerifyReport {
                 );
             }
         };
-        let owned = match EvidenceFile::parse_json(&evidence_raw) {
+        let manifest = match ReplicationManifestV1::parse_json(&evidence_raw) {
             Ok(ev) => ev,
             Err(err) => {
-                return VerifyReport::malformed_input(label, "GATE_FAILED", err);
+                return VerifyReport::malformed_input(label, "GATE_FAILED", err.to_string());
             }
         };
-        let evidence = owned.as_evidence(&artifact_bytes);
-        verify_artifact_report(label, &artifact_bytes, Some(&evidence))
+        verify_replication_manifest_report(label, &artifact_bytes, &manifest)
     } else {
         verify_artifact_report(label, &artifact_bytes, None)
     }

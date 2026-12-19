@@ -23,6 +23,97 @@ pub const MCP_PROTOCOL_VERSION_LATEST: &str = "2025-03-26";
 /// Versão legada suportada da especificação Anthropic MCP para retrocompatibilidade.
 pub const MCP_PROTOCOL_VERSION_LEGACY: &str = "2024-11-05";
 
+/// URI canônica do recurso somente leitura de status dos componentes do Arkhe OS.
+pub const RESOURCE_URI_STATUS_COMPONENTS: &str = "arkhe://status/components";
+
+/// URI canônica do recurso somente leitura de saúde do `arkhe-runtime`.
+pub const RESOURCE_URI_RUNTIME_HEALTH: &str = "arkhe://runtime/health";
+
+/// URI canônica do recurso somente leitura de metadados e capacidades do servidor MCP.
+pub const RESOURCE_URI_SERVER_INFO: &str = "arkhe://server/info";
+
+/// Anotações de classificação de risco e efeitos colaterais de uma ferramenta MCP (MCP 2025-03-26).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolAnnotations {
+    pub read_only_hint: bool,
+    pub destructive_hint: bool,
+    pub idempotent_hint: bool,
+    pub open_world_hint: bool,
+}
+
+impl ToolAnnotations {
+    /// Classificação para ferramentas estritamente somente leitura em domínio fechado.
+    pub const fn read_only() -> Self {
+        Self {
+            read_only_hint: true,
+            destructive_hint: false,
+            idempotent_hint: true,
+            open_world_hint: false,
+        }
+    }
+
+    /// Classificação fail-closed para ferramentas que mutam estado e podem interagir com entidades externas.
+    pub const fn mutating_open_world() -> Self {
+        Self {
+            read_only_hint: false,
+            destructive_hint: true,
+            idempotent_hint: false,
+            open_world_hint: true,
+        }
+    }
+}
+
+/// Definição tipada de ferramenta MCP com `annotations` obrigatórias em tempo de compilação.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolDefinition {
+    pub name: String,
+    pub description: String,
+    pub input_schema: Value,
+    pub annotations: ToolAnnotations,
+}
+
+/// Descritor de recurso somente leitura anunciado em `resources/list` (MCP 2025-03-26).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceDescriptor {
+    pub uri: String,
+    pub name: String,
+    pub description: String,
+    pub mime_type: String,
+}
+
+/// Conteúdo textual retornado por `resources/read` para uma URI autorizada (MCP 2025-03-26).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourceContent {
+    pub uri: String,
+    pub mime_type: String,
+    pub text: String,
+}
+
+/// Capacidade `tools` anunciada no handshake `initialize`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolsCapability {}
+
+/// Capacidade `resources` anunciada no handshake `initialize` (MCP 2025-03-26).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourcesCapability {
+    pub subscribe: bool,
+    pub list_changed: bool,
+}
+
+/// Conjunto de capacidades do servidor MCP anunciadas em `initialize`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerCapabilities {
+    pub tools: ToolsCapability,
+    pub resources: ResourcesCapability,
+}
+
 /// Payload estruturado de erro MCP no estilo Stripe com código legível por máquina,
 /// mensagem operacional, dica de remediação em pt-BR e link para documentação.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -538,7 +629,7 @@ pub fn handle_rpc_value_for_locale(request: &Value, locale: Locale) -> Value {
             let negotiated = negotiate_protocol_version(requested_version);
             json!({
                 "protocolVersion": negotiated,
-                "capabilities": {"tools": {}},
+                "capabilities": ServerCapabilities::default(),
                 "serverInfo": {"name": "arkhe-os", "version": env!("CARGO_PKG_VERSION")}
             })
         }

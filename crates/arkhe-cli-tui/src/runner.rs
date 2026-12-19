@@ -2,7 +2,7 @@ use std::io::{self, IsTerminal, Write};
 use std::sync::mpsc::{self, TryRecvError};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::execute;
@@ -126,6 +126,7 @@ where
     let mut pending: Option<PendingInference> = None;
 
     loop {
+        app.expire_notice_if_due(Instant::now());
         poll_pending_inference(&mut pending, infer_state);
         terminal.draw(|f| draw(f, app, infer_state, data.as_ref()))?;
 
@@ -198,6 +199,8 @@ pub fn handle_key(
         return None;
     }
 
+    app.clear_notice();
+
     let ctx = UiKeyContext::from_app(
         app,
         data.capabilities(),
@@ -258,7 +261,6 @@ pub fn handle_key(
                 KeyCode::Char('/') if ctx.list_supported() => {
                     app.filter_active = true;
                     app.close_detail();
-                    app.clear_notice();
                     return None;
                 }
                 KeyCode::Char('y') if app.screen == Screen::WormGraph && ctx.list_supported() => {
@@ -748,8 +750,16 @@ fn render_status_bar(
         Span::raw(arkhe_l10n::t_for(locale, "tui.status.anchor_label")),
     ];
 
-    if let Some(notice) = app.status_notice.as_deref() {
+    if let Some(notice) = app.notice_text() {
         spans.push(Span::styled(notice, Palette::accent()));
+        if app.screen == Screen::Infer {
+            spans.push(Span::styled(
+                arkhe_l10n::t_for(locale, "tui.status.ctrl_c_quit"),
+                Palette::dim(),
+            ));
+        }
+        spans.push(Span::styled(" · ", Palette::dim()));
+        spans.push(Span::styled(hints, Palette::dim()));
     } else {
         spans.push(Span::styled(hints, Palette::dim()));
         if app.screen == Screen::Infer {
@@ -1254,5 +1264,94 @@ mod tests {
         assert_eq!(infer_state.phase, InferPhase::Failed);
         assert!(pending.is_none());
         assert!(infer_state.error.is_some());
+    }
+
+    #[test]
+    fn ctrl_r_notice_expires_and_restores_status_bar_hints() {
+        let data = MockDataSource::demo();
+        let mut app = App::new();
+        let mut infer_state = InferState::default();
+        let ctrl_r = KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL);
+        let locale = arkhe_l10n::Locale::active();
+        let refreshing = arkhe_l10n::t_for(locale, "tui.notice.refreshing");
+        let ctrl_c_quit = arkhe_l10n::t_for(locale, "tui.status.ctrl_c_quit");
+
+        let render_screen_str =
+            |app: &mut App, infer_state: &InferState, data: &dyn DataSource| -> String {
+                let backend = TestBackend::new(140, 24);
+                let mut terminal = Terminal::new(backend).expect("create test terminal");
+                terminal
+                    .draw(|f| draw_with_locale(f, app, infer_state, data, locale))
+                    .expect("draw screen");
+                terminal
+                    .backend()
+                    .buffer()
+                    .content()
+                    .iter()
+                    .map(|c| c.symbol())
+                    .collect()
+            };
+
+        // 1. Ctrl+R em Infer define aviso com TTL e não suprime [Ctrl+C] nem atalhos contextuais
+        app.set_screen(Screen::Infer);
+        let infer_hints =
+            status_bar_hints_for_context(&app, data.capabilities(), &infer_state, locale);
+        handle_key(&mut app, &mut infer_state, &data, ctrl_r);
+
+        let expires_at = app
+            .status_notice
+            .as_ref()
+            .expect("Ctrl+R deve definir status_notice com expiração")
+            .expires_at;
+        assert_eq!(app.notice_text(), Some(refreshing));
+
+        let with_notice = render_screen_str(&mut app, &infer_state, &data);
+        assert!(
+            with_notice.contains(refreshing),
+            "aviso transitório deve aparecer antes de expirar: {with_notice}"
+        );
+        assert!(
+            with_notice.contains(ctrl_c_quit),
+            "[Ctrl+C] em Infer não pode ser suprimido durante aviso transitório: {with_notice}"
+        );
+        assert!(
+            with_notice.contains(&infer_hints),
+            "atalhos contextuais devem permanecer visíveis ao lado do aviso: {with_notice}"
+        );
+
+        // 2. Antes do prazo de TTL o aviso permanece; ao atingir expires_at ele expira
+        let before_deadline = expires_at
+            .checked_sub(Duration::from_millis(1))
+            .expect("instante anterior ao prazo de expiração");
+        assert!(!app.expire_notice_if_due(before_deadline));
+        assert!(app.status_notice.is_some());
+
+        assert!(app.expire_notice_if_due(expires_at));
+        assert!(app.status_notice.is_none());
+
+        let after_expiry = render_screen_str(&mut app, &infer_state, &data);
+        assert!(
+            !after_expiry.contains(refreshing),
+            "aviso expirado não deve permanecer na barra de status: {after_expiry}"
+        );
+        assert!(after_expiry.contains(&infer_hints));
+        assert!(after_expiry.contains(ctrl_c_quit));
+
+        // 3. Tecla subsequente não-refresh limpa imediatamente o aviso e restaura os atalhos
+        app.set_screen(Screen::WormGraph);
+        let wormgraph_hints =
+            status_bar_hints_for_context(&app, data.capabilities(), &infer_state, locale);
+        handle_key(&mut app, &mut infer_state, &data, ctrl_r);
+        assert!(app.status_notice.is_some());
+
+        handle_key(&mut app, &mut infer_state, &data, key(KeyCode::Down));
+        assert!(
+            app.status_notice.is_none(),
+            "tecla de navegação subsequente deve limpar status_notice"
+        );
+
+        let after_nav = render_screen_str(&mut app, &infer_state, &data);
+        assert!(!after_nav.contains(refreshing));
+        assert!(after_nav.contains(&wormgraph_hints));
     }
 }

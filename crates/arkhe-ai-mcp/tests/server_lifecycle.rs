@@ -201,8 +201,9 @@ fn arkhe_mcp_stdio_completes_initialize_tools_list_and_ping_roundtrip() {
         .iter()
         .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str))
         .collect();
-    assert_eq!(names.len(), 4, "esperadas 4 ferramentas únicas: {names:?}");
+    assert_eq!(names.len(), 5, "esperadas 5 ferramentas únicas: {names:?}");
     assert!(names.contains(&"arkhe_evidence_get"));
+    assert!(names.contains(&"get_acal_snapshot"));
     assert!(!names.contains(&"arkhe_get_evidence"));
 
     assert_eq!(parsed[2]["id"], 3);

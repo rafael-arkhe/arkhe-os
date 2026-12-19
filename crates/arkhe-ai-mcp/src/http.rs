@@ -548,6 +548,7 @@ pub fn build_router(state: McpProbeState) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
@@ -1106,6 +1107,7 @@ mod tests {
             .unwrap();
         assert_eq!(resp_503.status(), reqwest::StatusCode::SERVICE_UNAVAILABLE);
         let body_503: Value = resp_503.json().await.unwrap();
+        assert_eq!(body_503["error"], "MCP_AUTH_UNCONFIGURED");
         assert_eq!(body_503["error_code"], "MCP_AUTH_UNCONFIGURED");
         assert!(body_503["message"].as_str().is_some_and(|s| !s.is_empty()));
         assert!(body_503["hint"].as_str().is_some_and(|s| !s.is_empty()));
@@ -1133,6 +1135,7 @@ mod tests {
             .unwrap();
         assert_eq!(resp_401.status(), reqwest::StatusCode::UNAUTHORIZED);
         let body_401: Value = resp_401.json().await.unwrap();
+        assert_eq!(body_401["error"], "AUTH_REQUIRED");
         assert_eq!(body_401["error_code"], "AUTH_REQUIRED");
         assert!(body_401["message"].as_str().is_some_and(|s| !s.is_empty()));
         assert!(body_401["hint"].as_str().is_some_and(|s| !s.is_empty()));
@@ -1140,35 +1143,37 @@ mod tests {
             .as_str()
             .is_some_and(|s| s.contains("docs/API_REFERENCE.md")));
 
-        // 3. Chamada de ferramenta com ARKHE_RUNTIME_URL ausente retorna erro estruturado.
-        let tool_resp: Value = http
-            .post(&url)
-            .bearer_auth(TEST_MCP_TOKEN)
-            .json(&json!({
-                "jsonrpc": "2.0",
-                "id": 3,
-                "method": "tools/call",
-                "params": {"name": "arkhe_runtime_health"}
-            }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(tool_resp["result"]["isError"], true);
-        let payload_text = tool_resp["result"]["content"][0]["text"]
-            .as_str()
-            .expect("conteúdo textual da ferramenta ausente");
-        let payload_json: Value = serde_json::from_str(payload_text).unwrap();
-        assert_eq!(payload_json["error_code"], "ARKHE_RUNTIME_URL_UNCONFIGURED");
-        assert!(payload_json["message"]
-            .as_str()
-            .is_some_and(|s| !s.is_empty()));
-        assert!(payload_json["hint"].as_str().is_some_and(|s| !s.is_empty()));
-        assert!(payload_json["doc_url"]
-            .as_str()
-            .is_some_and(|s| s.contains("docs/API_REFERENCE.md")));
+        // 3. Chamadas de ferramentas com ARKHE_RUNTIME_URL ausente retornam erro estruturado.
+        let tool_calls = vec![
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "arkhe_runtime_health"}}),
+            json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "arkhe_evidence_get", "arguments": {"digest": "a".repeat(64)}}}),
+            json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test"}}}),
+        ];
+        for call in tool_calls {
+            let tool_resp: Value = http
+                .post(&url)
+                .bearer_auth(TEST_MCP_TOKEN)
+                .json(&call)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(tool_resp["result"]["isError"], true);
+            let payload_text = tool_resp["result"]["content"][0]["text"]
+                .as_str()
+                .expect("conteúdo textual da ferramenta ausente");
+            let payload_json: Value = serde_json::from_str(payload_text).unwrap();
+            assert_eq!(payload_json["error_code"], "ARKHE_RUNTIME_URL_UNCONFIGURED");
+            assert!(payload_json["message"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty()));
+            assert!(payload_json["hint"].as_str().is_some_and(|s| !s.is_empty()));
+            assert!(payload_json["doc_url"]
+                .as_str()
+                .is_some_and(|s| s.contains("docs/API_REFERENCE.md")));
+        }
 
         configured_server.abort();
     }

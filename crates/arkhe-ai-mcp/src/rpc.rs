@@ -784,6 +784,16 @@ mod tests {
         assert!(en.contains("Report which Arkhe OS components"));
         assert!(pt.contains("arkhe_submit_work"));
         assert!(pt.contains("arkhe_evidence_get"));
+        assert!(!pt.contains("arkhe_get_evidence"));
+        let pt_json: Value = serde_json::from_str(&pt).unwrap();
+        let tools = pt_json["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 4);
+
+        let removed_tool = handle_rpc_for_locale(
+            r#"{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"arkhe_get_evidence"}}"#,
+            Locale::PtBr,
+        );
+        assert!(removed_tool.contains("MCP_UNKNOWN_TOOL"));
 
         let bad = r#"{"jsonrpc":"2.0","id":5,"method":"tools/execute"}"#;
         assert!(handle_rpc_for_locale(bad, Locale::PtBr).contains("Método não encontrado"));

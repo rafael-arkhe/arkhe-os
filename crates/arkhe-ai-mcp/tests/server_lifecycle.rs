@@ -116,6 +116,7 @@ fn arkhe_mcp_stdio_completes_initialize_tools_list_and_ping_roundtrip() {
         .arg("--stdio")
         .env_remove("LISTEN_FDS")
         .env_remove("LISTEN_PID")
+        .env_remove("ARKHE_RUNTIME_URL")
         .env_remove("ARKHE_MCP_TOKEN")
         .env("ARKHE_MCP_ADDR", "127.0.0.1:0")
         .stdin(Stdio::piped())
@@ -131,6 +132,7 @@ fn arkhe_mcp_stdio_completes_initialize_tools_list_and_ping_roundtrip() {
             r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
             r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
             r#"{"jsonrpc":"2.0","id":3,"method":"ping"}"#,
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"arkhe_status"}}"#,
         ];
         for frame in frames {
             writeln!(stdin, "{frame}").expect("falha ao gravar quadro JSON-RPC em stdin");
@@ -177,8 +179,8 @@ fn arkhe_mcp_stdio_completes_initialize_tools_list_and_ping_roundtrip() {
     let lines: Vec<&str> = stdout_raw.lines().collect();
     assert_eq!(
         lines.len(),
-        3,
-        "esperadas exatamente 3 linhas JSON-RPC em stdout (zero logs/telemetria); obtido: {lines:?}"
+        4,
+        "esperadas exatamente 4 linhas JSON-RPC em stdout (zero logs/telemetria); obtido: {lines:?}"
     );
 
     let parsed: Vec<serde_json::Value> = lines
@@ -208,4 +210,7 @@ fn arkhe_mcp_stdio_completes_initialize_tools_list_and_ping_roundtrip() {
 
     assert_eq!(parsed[2]["id"], 3);
     assert_eq!(parsed[2]["result"], serde_json::json!({}));
+
+    assert_eq!(parsed[3]["id"], 4);
+    assert_eq!(parsed[3]["result"]["isError"], false);
 }

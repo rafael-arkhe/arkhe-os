@@ -489,6 +489,181 @@ fn test_legacy_segment_recovery_truncates_partial_and_rejects_mid_file_corruptio
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn wormgraph_daemon_recovery_5k_wal_records_tx_frame_budget() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    use arkhe_os_wormgraph::cid::compute_cid_v1;
+    use arkhe_os_wormgraph::index::sqlite::SqliteIndex;
+
+    const RECORD_COUNT: usize = 5_000;
+    const EXPECTED_MAX_TX_BUDGET: usize = 10;
+
+    /// Lê o cabeçalho e os quadros válidos do arquivo SQLite `-wal`, retornando
+    /// `(checkpoint_seq, committed_txs)` para a geração ativa do WAL.
+    fn inspect_sqlite_wal_commits(wal_path: &Path) -> (u32, usize) {
+        let wal = std::fs::read(wal_path).expect("falha ao ler arquivo SQLite -wal");
+        assert!(
+            wal.len() >= 32,
+            "arquivo SQLite -wal inválido: tamanho {} bytes",
+            wal.len()
+        );
+        let page_size = u32::from_be_bytes(wal[8..12].try_into().unwrap()) as usize;
+        let checkpoint_seq = u32::from_be_bytes(wal[12..16].try_into().unwrap());
+        let salt1 = u32::from_be_bytes(wal[16..20].try_into().unwrap());
+        let salt2 = u32::from_be_bytes(wal[20..24].try_into().unwrap());
+        assert!(page_size >= 512, "page_size SQLite inválido: {page_size}");
+
+        let frame_size = 24 + page_size;
+        let mut committed_txs = 0usize;
+        let mut offset = 32usize;
+        while offset + frame_size <= wal.len() {
+            let db_size = u32::from_be_bytes(wal[offset + 4..offset + 8].try_into().unwrap());
+            let frame_salt1 = u32::from_be_bytes(wal[offset + 8..offset + 12].try_into().unwrap());
+            let frame_salt2 = u32::from_be_bytes(wal[offset + 12..offset + 16].try_into().unwrap());
+            if frame_salt1 != salt1 || frame_salt2 != salt2 {
+                break;
+            }
+            if db_size > 0 {
+                committed_txs += 1;
+            }
+            offset += frame_size;
+        }
+        (checkpoint_seq, committed_txs)
+    }
+
+    struct ChildGuard(Option<std::process::Child>);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    let dir = tempdir().unwrap();
+    let data_dir = dir.path().join("wormgraph");
+    let db_path = data_dir.join(DB_FILE_NAME);
+    let wal_file_path = data_dir.join(format!("{DB_FILE_NAME}-wal"));
+
+    // Inicializa o esquema canônico do WAL e índice via WriteAheadLog::open.
+    {
+        let _wal = WriteAheadLog::open(WalConfig {
+            dir: data_dir.clone(),
+            ..WalConfig::default()
+        })
+        .expect("falha ao inicializar WAL");
+    }
+
+    // Semeia 5.000 entradas válidas em uma única transação para preparar o teste rapidamente.
+    {
+        let mut conn = Connection::open(&db_path).expect("falha ao abrir wormgraph.db");
+        let tx = conn
+            .transaction()
+            .expect("falha ao iniciar transação de semente");
+        {
+            let mut stmt = tx
+                .prepare("INSERT INTO wal_entries (payload, checksum) VALUES (?1, ?2)")
+                .expect("falha ao preparar INSERT em wal_entries");
+            for i in 0..RECORD_COUNT {
+                let payload = format!("wal-record-{i:05}").into_bytes();
+                let checksum = i64::from(WalEntry::compute_checksum(&payload));
+                stmt.execute(rusqlite::params![payload, checksum])
+                    .expect("falha ao semear entrada WAL");
+            }
+        }
+        tx.commit().expect("falha ao confirmar semente WAL");
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .expect("falha ao executar checkpoint da semente WAL");
+    }
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-wormgraph"))
+        .env("ARKHE_WORMGRAPH_DIR", &data_dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("falha ao iniciar arkhe-wormgraph");
+
+    let stdout = child.stdout.take().expect("stdout ausente");
+    let mut child_guard = ChildGuard(Some(child));
+    let mut reader = BufReader::new(stdout);
+    let mut line = String::new();
+    let mut ready = false;
+
+    for _ in 0..50 {
+        line.clear();
+        let n = reader.read_line(&mut line).expect("falha ao ler stdout");
+        if n == 0 {
+            break;
+        }
+        if line.contains("arkhe-wormgraph inicializado") {
+            ready = true;
+            break;
+        }
+    }
+    assert!(
+        ready,
+        "arkhe-wormgraph não concluiu a recuperação de {RECORD_COUNT} registros WAL"
+    );
+
+    // Inspeciona o arquivo -wal enquanto o daemon está ativo (antes do checkpoint de encerramento).
+    let (checkpoint_seq, committed_txs) = inspect_sqlite_wal_commits(&wal_file_path);
+    assert_eq!(
+        checkpoint_seq, 0,
+        "recuperação em lotes de {RECORD_COUNT} registros não deve disparar resets de autocheckpoint \
+         (checkpoint_seq={checkpoint_seq}, committed_txs={committed_txs})"
+    );
+    assert!(
+        (1..=EXPECTED_MAX_TX_BUDGET).contains(&committed_txs),
+        "recuperação de {RECORD_COUNT} registros WAL excedeu orçamento transacional: \
+         {committed_txs} transações SQLite (esperado entre 1 e {EXPECTED_MAX_TX_BUDGET}; \
+         autocommit por registro produziria >= {RECORD_COUNT})"
+    );
+
+    let mut running = child_guard.0.take().expect("processo filho ausente");
+    let kill_status = Command::new("kill")
+        .args(["-TERM", &running.id().to_string()])
+        .status()
+        .expect("falha ao enviar SIGTERM");
+    assert!(kill_status.success(), "falha ao enviar SIGTERM");
+
+    let exit_status = running
+        .wait()
+        .expect("falha ao aguardar encerramento do arkhe-wormgraph");
+    assert!(
+        exit_status.success(),
+        "arkhe-wormgraph não encerrou com código 0 após SIGTERM: {exit_status:?}"
+    );
+
+    // Confirma que todos os 5.000 registros foram indexados com CID e payload_hash íntegros.
+    let index = SqliteIndex::open(&db_path).expect("falha ao reabrir SqliteIndex");
+    assert_eq!(index.count().unwrap(), RECORD_COUNT);
+
+    let first_payload = format!("wal-record-{:05}", 0).into_bytes();
+    let first = index
+        .query_by_sequence(0)
+        .expect("registro inicial ausente no índice");
+    assert_eq!(first.cid, compute_cid_v1(&first_payload));
+    assert_eq!(
+        first.payload_hash,
+        blake3::hash(&first_payload).as_bytes().to_vec()
+    );
+
+    let last_idx = RECORD_COUNT - 1;
+    let last_payload = format!("wal-record-{last_idx:05}").into_bytes();
+    let last = index
+        .query_by_sequence(last_idx as i64)
+        .expect("registro final ausente no índice");
+    assert_eq!(last.cid, compute_cid_v1(&last_payload));
+    assert_eq!(
+        last.payload_hash,
+        blake3::hash(&last_payload).as_bytes().to_vec()
+    );
+}
+
 #[tokio::test]
 async fn wormgraph_recovery_5k_wal_records_single_tx_budget() {
     use std::time::{Duration, Instant};

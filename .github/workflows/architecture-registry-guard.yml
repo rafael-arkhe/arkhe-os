@@ -19,3 +19,29 @@ jobs:
     with:
       repo: rafael-arkhe/arkhe-os
       registry_ref: b1d7d51de9bcbfb78c8c147ba1cbb10534ece65b
+
+  arkhe-observability-parity:
+    name: Verificar consumo canônico de arkhe-observability (sem espelho local)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bloquear reintrodução de espelho local e validar pin canônico de arkhe-observability
+        env:
+          MIRROR_DIR: crates/arkhe-observability
+          CANONICAL_REPO: https://github.com/rafael-arkhe/arkhe-chain
+        run: |
+          set -euo pipefail
+          if [ -e "$MIRROR_DIR" ]; then
+            echo "::error file=${MIRROR_DIR}::Espelho local proibido detectado em ${MIRROR_DIR}. O arkhe-os consome arkhe-observability diretamente da fonte canônica ${CANONICAL_REPO} (PR #233)." >&2
+            exit 1
+          fi
+          if ! grep -Eq '^[[:space:]]*arkhe-observability[[:space:]]*=[[:space:]]*\{[^}]*git[[:space:]]*=[[:space:]]*"https://github\.com/rafael-arkhe/arkhe-chain"[^}]*rev[[:space:]]*=[[:space:]]*"[0-9a-f]{40}"' Cargo.toml; then
+            echo "::error file=Cargo.toml::Dependência workspace arkhe-observability deve fixar git=\"${CANONICAL_REPO}\" com rev SHA-1 de 40 dígitos em Cargo.toml." >&2
+            exit 1
+          fi
+          echo "Consumo canônico de arkhe-observability confirmado (sem espelho local em ${MIRROR_DIR} e pin imutável em Cargo.toml)."

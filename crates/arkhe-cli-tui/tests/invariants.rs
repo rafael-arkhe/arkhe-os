@@ -10,7 +10,7 @@ use arkhe_cli_tui::screens::InferPhase;
 #[test]
 fn inv_tui_01_status_is_closed_enum() {
     let all = ArkheStatus::ALL;
-    assert_eq!(all.len(), 6);
+    assert_eq!(all.len(), 7);
     for s in all {
         assert!(!s.label().is_empty());
         assert!(!s.symbol().is_empty());
@@ -18,6 +18,7 @@ fn inv_tui_01_status_is_closed_enum() {
     let labels: Vec<&str> = all.iter().map(|s| s.label()).collect();
     assert!(labels.contains(&"VERIFIED"));
     assert!(labels.contains(&"PARTIAL"));
+    assert!(labels.contains(&"DEGRADED"));
     assert!(labels.contains(&"FAILED"));
     assert!(labels.contains(&"NONEXISTENT"));
     assert!(labels.contains(&"PENDING"));

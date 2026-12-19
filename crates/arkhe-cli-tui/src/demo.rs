@@ -221,6 +221,11 @@ impl DataSource for DemoDataSource {
             input_tokens: (prompt.chars().count() / 4).max(1),
             output_tokens: 16,
             is_demo: true,
+            tau_label: None,
+            schema_active: None,
+            process_model_active: None,
+            broadcast_active: None,
+            metacognition_active: None,
         })
     }
 }

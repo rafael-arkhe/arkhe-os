@@ -477,6 +477,11 @@ fn pt_br_startup_and_screens_have_no_obsolete_or_english_copy() {
         input_tokens: 4,
         output_tokens: 8,
         is_demo: false,
+        tau_label: None,
+        schema_active: None,
+        process_model_active: None,
+        broadcast_active: None,
+        metacognition_active: None,
     });
     let (infer_pt, _, _) = render_frame(120, 24, &mut app, &infer_done, &data, Locale::PtBr);
     assert!(infer_pt.contains("veredito:"));

@@ -101,10 +101,7 @@ where
 fn is_notification(request: &Value) -> bool {
     request.is_object()
         && request.get("id").is_none()
-        && request
-            .get("method")
-            .and_then(Value::as_str)
-            .is_some_and(|m| m.starts_with("notifications/"))
+        && request.get("method").and_then(Value::as_str).is_some()
 }
 
 #[cfg(test)]
@@ -117,9 +114,11 @@ mod tests {
         let input = concat!(
             "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}\n",
             "\n",
+            "   \n",
             "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n",
             "{invalid json\n",
-            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n"
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}\n"
         );
         let reader = BufReader::new(Cursor::new(input.as_bytes()));
         let mut output = Vec::new();
@@ -128,18 +127,25 @@ mod tests {
 
         let stdout = String::from_utf8(output).unwrap();
         let lines: Vec<&str> = stdout.lines().collect();
-        assert_eq!(lines.len(), 3, "saída inesperada em stdio: {lines:?}");
+        assert_eq!(lines.len(), 4, "saída inesperada em stdio: {lines:?}");
 
         let init: Value = serde_json::from_str(lines[0]).unwrap();
         assert_eq!(init["id"], 1);
         assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
 
-        let parse_err: Value = serde_json::from_str(lines[1]).unwrap();
+        let list: Value = serde_json::from_str(lines[1]).unwrap();
+        assert_eq!(list["id"], 2);
+        let tools = list["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 4);
+        assert!(tools.iter().any(|t| t["name"] == "arkhe_evidence_get"));
+        assert!(!tools.iter().any(|t| t["name"] == "arkhe_get_evidence"));
+
+        let parse_err: Value = serde_json::from_str(lines[2]).unwrap();
         assert_eq!(parse_err["error"]["code"], -32700);
         assert_eq!(parse_err["error"]["data"]["error_code"], "MCP_PARSE_ERROR");
 
-        let ping: Value = serde_json::from_str(lines[2]).unwrap();
-        assert_eq!(ping["id"], 2);
+        let ping: Value = serde_json::from_str(lines[3]).unwrap();
+        assert_eq!(ping["id"], 3);
         assert_eq!(ping["result"], serde_json::json!({}));
     }
 }

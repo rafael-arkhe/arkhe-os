@@ -35,7 +35,26 @@ fn main() -> ExitCode {
                 .with_telemetry_token(telemetry_token);
             let data = RuntimeDataSource::connect(config);
             let conn = data.connection_info();
-            if fail_fast && conn.mode == DataSourceMode::Disconnected {
+            if fail_fast && conn.mode != DataSourceMode::Live {
+                if conn.is_auth_failure() {
+                    let banner_key = match conn.mode {
+                        DataSourceMode::AuthMisconfigured => "tui.banner.auth_misconfigured",
+                        _ => "tui.banner.auth_required",
+                    };
+                    eprintln!("{}", arkhe_l10n::t(banner_key));
+                    if let Some(reason) = conn.error {
+                        eprintln!(
+                            "{}: {reason}",
+                            conn.endpoint.as_deref().unwrap_or(DEFAULT_ENDPOINT)
+                        );
+                    }
+                    let hint_key = match conn.mode {
+                        DataSourceMode::AuthMisconfigured => "tui.cli.auth_misconfigured",
+                        _ => "tui.cli.auth_required",
+                    };
+                    eprintln!("{}", arkhe_l10n::t(hint_key));
+                    return ExitCode::FAILURE;
+                }
                 eprintln!("{}", arkhe_l10n::t("tui.banner.disconnected"));
                 if let Some(reason) = conn.error {
                     eprintln!(

@@ -660,3 +660,213 @@ fn infer_preserves_acal_tau_and_degradation_banner() {
         "Infer screen must render τ: NÃO ENCONTRADO when tau_label is absent: {missing_text}"
     );
 }
+
+#[test]
+fn status_401_and_503_classify_as_auth_failure_not_offline() {
+    use clap::CommandFactory;
+    use std::process::Command;
+
+    const SECRET_TOKEN: &str = "super-secret-telemetry-token-never-print-0123456789";
+
+    // 1. /health 200 OK + /status 401 Unauthorized
+    let router_401 = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|| async {
+                (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({
+                        "error": "AUTH_REQUIRED",
+                        "message": "Autenticação Bearer válida é obrigatória nos endpoints de telemetria"
+                    })),
+                )
+            }),
+        );
+    let (addr_401, _server_401) = spawn_test_server(router_401);
+    let config_401 = RuntimeConfig::new(format!("http://{addr_401}"))
+        .with_telemetry_token(Some(SECRET_TOKEN.into()));
+    let source_401 = RuntimeDataSource::from_config_without_polling(config_401);
+    source_401.poll_once();
+
+    let conn_401 = source_401.connection_info();
+    assert_eq!(conn_401.mode, DataSourceMode::Unauthorized);
+    assert!(conn_401.is_auth_failure());
+    assert_eq!(source_401.global_state().status, ArkheStatus::Blocked);
+    assert!(source_401.global_state().trust_anchor.is_none());
+    let err_401 = conn_401
+        .error
+        .as_deref()
+        .expect("401 must preserve server error");
+    assert!(err_401.contains("401"), "expected HTTP 401 in: {err_401}");
+    assert!(
+        err_401.contains("Autenticação Bearer válida"),
+        "expected server message in: {err_401}"
+    );
+    assert!(!err_401.contains(SECRET_TOKEN));
+
+    let infer = InferState::default();
+    let mut app = App::new();
+
+    let (dash_pt_401, _) = render_screen_text(&mut app, &infer, &source_401, Locale::PtBr);
+    assert!(dash_pt_401.contains("[AUTENTICAÇÃO NECESSÁRIA]"));
+    assert!(dash_pt_401.contains("ARKHE_OS_TELEMETRY_TOKEN"));
+    assert!(dash_pt_401.contains("Autenticação Bearer válida"));
+    assert!(!dash_pt_401.contains("[DESCONECTADO]"));
+    assert!(!dash_pt_401.contains("Inicie o nó"));
+    assert!(!dash_pt_401.contains(SECRET_TOKEN));
+
+    let (dash_en_401, _) = render_screen_text(&mut app, &infer, &source_401, Locale::EnUs);
+    assert!(dash_en_401.contains("[AUTH REQUIRED]"));
+    assert!(dash_en_401.contains("ARKHE_OS_TELEMETRY_TOKEN"));
+    assert!(!dash_en_401.contains("[DISCONNECTED]"));
+
+    app.set_screen(Screen::WormGraph);
+    let (wg_pt_401, _) = render_screen_text(&mut app, &infer, &source_401, Locale::PtBr);
+    assert!(wg_pt_401.contains("[AUTENTICAÇÃO NECESSÁRIA]"));
+    assert!(wg_pt_401.contains("ARKHE_OS_TELEMETRY_TOKEN"));
+    assert!(!wg_pt_401.contains("ainda não expõe telemetria"));
+
+    let (wg_en_401, _) = render_screen_text(&mut app, &infer, &source_401, Locale::EnUs);
+    assert!(wg_en_401.contains("[AUTH REQUIRED]"));
+    assert!(wg_en_401.contains("ARKHE_OS_TELEMETRY_TOKEN"));
+    assert!(!wg_en_401.contains("does not expose WormGraph telemetry yet"));
+
+    app.set_screen(Screen::Invariants);
+    let (inv_pt_401, _) = render_screen_text(&mut app, &infer, &source_401, Locale::PtBr);
+    assert!(inv_pt_401.contains("[AUTENTICAÇÃO NECESSÁRIA]"));
+    assert!(inv_pt_401.contains("ARKHE_OS_TELEMETRY_TOKEN"));
+    assert!(!inv_pt_401.contains("ainda não publica invariantes"));
+
+    let (inv_en_401, _) = render_screen_text(&mut app, &infer, &source_401, Locale::EnUs);
+    assert!(inv_en_401.contains("[AUTH REQUIRED]"));
+    assert!(inv_en_401.contains("ARKHE_OS_TELEMETRY_TOKEN"));
+    assert!(!inv_en_401.contains("does not publish live invariants yet"));
+
+    app.set_screen(Screen::Infer);
+    let (infer_pt_401, _) = render_screen_text(&mut app, &infer, &source_401, Locale::PtBr);
+    assert!(infer_pt_401.contains("ARKHE_OS_TELEMETRY_TOKEN"));
+    let exec_err = source_401
+        .execute("check status", "text_generation")
+        .expect_err("execute must fail closed on auth failure");
+    assert!(exec_err.contains("ARKHE_OS_TELEMETRY_TOKEN"));
+
+    // 2. /health 200 OK + /status 403 Forbidden (redacts echoed token)
+    let router_403 = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|| async {
+                (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({
+                        "error": "FORBIDDEN",
+                        "message": format!("Token rejeitado: {SECRET_TOKEN}\n\x1b[31minjected")
+                    })),
+                )
+            }),
+        );
+    let (addr_403, _server_403) = spawn_test_server(router_403);
+    let config_403 = RuntimeConfig::new(format!("http://{addr_403}"))
+        .with_telemetry_token(Some(SECRET_TOKEN.into()));
+    let source_403 = RuntimeDataSource::from_config_without_polling(config_403);
+    source_403.poll_once();
+
+    let conn_403 = source_403.connection_info();
+    assert_eq!(conn_403.mode, DataSourceMode::Unauthorized);
+    let err_403 = conn_403
+        .error
+        .as_deref()
+        .expect("403 must preserve sanitized server error");
+    assert!(err_403.contains("403"));
+    assert!(err_403.contains("[REDACTED]"));
+    assert!(
+        !err_403.contains(SECRET_TOKEN),
+        "secret token must never be exposed in error message: {err_403}"
+    );
+    assert!(!err_403.contains('\n') && !err_403.contains('\x1b'));
+
+    // 3. /health 200 OK + /status 503 AuthMisconfigured
+    let router_503 = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|| async {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(json!({
+                        "error": "TELEMETRY_AUTH_UNCONFIGURED",
+                        "message": "ARKHE_OS_TELEMETRY_TOKEN não configurado; endpoints de telemetria bloqueados em modo fail-closed"
+                    })),
+                )
+            }),
+        );
+    let (addr_503, _server_503) = spawn_test_server(router_503);
+    let config_503 = RuntimeConfig::new(format!("http://{addr_503}"));
+    let source_503 = RuntimeDataSource::from_config_without_polling(config_503);
+    source_503.poll_once();
+
+    let conn_503 = source_503.connection_info();
+    assert_eq!(conn_503.mode, DataSourceMode::AuthMisconfigured);
+    assert!(conn_503.is_auth_failure());
+    let err_503 = conn_503
+        .error
+        .as_deref()
+        .expect("503 must preserve server error");
+    assert!(err_503.contains("503"));
+    assert!(err_503.contains("ARKHE_OS_TELEMETRY_TOKEN não configurado"));
+
+    app.set_screen(Screen::Dashboard);
+    let (dash_pt_503, _) = render_screen_text(&mut app, &infer, &source_503, Locale::PtBr);
+    assert!(dash_pt_503.contains("[AUTENTICAÇÃO NECESSÁRIA]"));
+    assert!(dash_pt_503.contains("ARKHE_OS_TELEMETRY_TOKEN"));
+    assert!(dash_pt_503.contains("503"));
+    assert!(!dash_pt_503.contains("[DESCONECTADO]"));
+
+    // 4. --help documents ARKHE_OS_TELEMETRY_TOKEN
+    let help = arkhe_cli_tui::launch::CliArgs::command()
+        .render_help()
+        .to_string();
+    assert!(
+        help.contains("ARKHE_OS_TELEMETRY_TOKEN"),
+        "--help must document ARKHE_OS_TELEMETRY_TOKEN: {help}"
+    );
+
+    // 5. --fail-fast emits specific auth guidance (not mode_required) and never leaks token
+    let bin = env!("CARGO_BIN_EXE_arkhe-tui");
+    for (addr, expected_code) in [(addr_401, "401"), (addr_503, "503")] {
+        let out = Command::new(bin)
+            .args(["--endpoint", &format!("http://{addr}"), "--fail-fast"])
+            .env("ARKHE_LANG", "pt-BR")
+            .env("ARKHE_OS_TELEMETRY_TOKEN", SECRET_TOKEN)
+            .env_remove("ARKHE_OS_URL")
+            .output()
+            .expect("run arkhe-tui --fail-fast");
+        assert!(!out.status.success());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("[AUTENTICAÇÃO NECESSÁRIA]"),
+            "stderr for HTTP {expected_code} must contain auth banner: {stderr}"
+        );
+        assert!(
+            stderr.contains("ARKHE_OS_TELEMETRY_TOKEN"),
+            "stderr for HTTP {expected_code} must mention ARKHE_OS_TELEMETRY_TOKEN: {stderr}"
+        );
+        assert!(
+            stderr.contains(expected_code),
+            "stderr must preserve HTTP {expected_code}: {stderr}"
+        );
+        assert!(
+            !stderr.contains("Nenhum endpoint ou modo explícito informado"),
+            "stderr for HTTP {expected_code} must not print mode_required: {stderr}"
+        );
+        assert!(
+            !stderr.contains("[DESCONECTADO]"),
+            "stderr for HTTP {expected_code} must not print [DESCONECTADO]: {stderr}"
+        );
+        assert!(
+            !stderr.contains(SECRET_TOKEN),
+            "stderr must never leak ARKHE_OS_TELEMETRY_TOKEN value: {stderr}"
+        );
+    }
+}

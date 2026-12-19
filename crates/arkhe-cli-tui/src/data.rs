@@ -291,7 +291,15 @@ impl TelemetryCapabilities {
 pub enum DataSourceMode {
     Live,
     Disconnected,
+    Unauthorized,
+    AuthMisconfigured,
     Demo,
+}
+
+impl DataSourceMode {
+    pub fn is_auth_failure(self) -> bool {
+        matches!(self, Self::Unauthorized | Self::AuthMisconfigured)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -332,6 +340,36 @@ impl ConnectionInfo {
             runtime_url,
             error: Some(error.into()),
         }
+    }
+
+    pub fn unauthorized(
+        endpoint: impl Into<String>,
+        runtime_url: Option<String>,
+        error: impl Into<String>,
+    ) -> Self {
+        Self {
+            mode: DataSourceMode::Unauthorized,
+            endpoint: Some(endpoint.into()),
+            runtime_url,
+            error: Some(error.into()),
+        }
+    }
+
+    pub fn auth_misconfigured(
+        endpoint: impl Into<String>,
+        runtime_url: Option<String>,
+        error: impl Into<String>,
+    ) -> Self {
+        Self {
+            mode: DataSourceMode::AuthMisconfigured,
+            endpoint: Some(endpoint.into()),
+            runtime_url,
+            error: Some(error.into()),
+        }
+    }
+
+    pub fn is_auth_failure(&self) -> bool {
+        self.mode.is_auth_failure()
     }
 }
 

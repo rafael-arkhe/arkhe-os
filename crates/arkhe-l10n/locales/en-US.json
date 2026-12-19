@@ -156,5 +156,18 @@
   "tui.hint.retry": "retry",
   "tui.hint.reset": "reset",
   "tui.hint.cancel": "cancel",
-  "tui.hint.inspect_output": "inspect output"
+  "tui.hint.inspect_output": "inspect output",
+  "tui.banner.auth_required": "[AUTH REQUIRED] Set ARKHE_OS_TELEMETRY_TOKEN to access arkhe-os telemetry",
+  "tui.banner.auth_misconfigured": "[AUTH REQUIRED] arkhe-os server is missing ARKHE_OS_TELEMETRY_TOKEN configuration (HTTP 503)",
+  "tui.status.mode.unauthorized": "UNAUTH",
+  "tui.status.mode.auth_misconfigured": "AUTH 503",
+  "tui.cli.auth_required": "The arkhe-os node is reachable (/health 200 OK), but rejected telemetry access (HTTP 401/403).\nSet the ARKHE_OS_TELEMETRY_TOKEN environment variable to the Bearer token configured on the server, or run `arkhe-tui --demo` for demo mode.",
+  "tui.cli.auth_misconfigured": "The arkhe-os node is reachable (/health 200 OK), but telemetry is locked in fail-closed mode (HTTP 503).\nConfigure ARKHE_OS_TELEMETRY_TOKEN on the arkhe-os server and export the same value in ARKHE_OS_TELEMETRY_TOKEN for the TUI, or run `arkhe-tui --demo`.",
+  "tui.dashboard.auth.title": " AUTHENTICATION REQUIRED ",
+  "tui.dashboard.auth.hint_token": "  Set ARKHE_OS_TELEMETRY_TOKEN to a valid Bearer token and press Ctrl+R (or restart the TUI).",
+  "tui.dashboard.auth.hint_server_misconfigured": "  Configure ARKHE_OS_TELEMETRY_TOKEN on both the arkhe-os server and the TUI (HTTP 503 fail-closed).",
+  "tui.wormgraph.auth_required": "[AUTH REQUIRED] WormGraph events locked: set ARKHE_OS_TELEMETRY_TOKEN to authenticate against arkhe-os telemetry.",
+  "tui.invariants.auth_required": "[AUTH REQUIRED] Invariants locked: set ARKHE_OS_TELEMETRY_TOKEN to authenticate against arkhe-os telemetry.",
+  "tui.infer.blocked_auth": "Inference blocked: Bearer authentication required (set ARKHE_OS_TELEMETRY_TOKEN).",
+  "tui.infer.error.auth_required": "Inference blocked: Bearer authentication required for arkhe-os telemetry (set ARKHE_OS_TELEMETRY_TOKEN)."
 }

@@ -4,7 +4,9 @@ use crate::rpc::{
     handle_rpc, handle_rpc_async_value, McpErrorPayload, RuntimeHttpClient,
     MCP_PROTOCOL_VERSION_LATEST,
 };
-use crate::session::{InMemorySessionStore, McpSessionStore, MCP_SESSION_ID_HEADER};
+use crate::session::{
+    InMemorySessionStore, McpSessionStore, SessionConfig, SessionStoreError, MCP_SESSION_ID_HEADER,
+};
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use axum::{
     body::Body,
@@ -66,6 +68,71 @@ fn constant_time_token_eq(provided: &str, expected: &str) -> bool {
     diff == 0
 }
 
+/// Origens loopback padrão permitidas pelo transporte Streamable HTTP conforme MCP 2025-03-26.
+pub fn default_allowed_origins() -> Vec<String> {
+    vec![
+        "http://localhost".to_string(),
+        "http://127.0.0.1".to_string(),
+        "http://[::1]".to_string(),
+        "https://localhost".to_string(),
+        "https://127.0.0.1".to_string(),
+        "https://[::1]".to_string(),
+    ]
+}
+
+/// Configuração HTTP do servidor Streamable HTTP MCP (allowlist de `Origin` e limites de sessão).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpConfig {
+    pub allowed_origins: Vec<String>,
+    pub session: SessionConfig,
+}
+
+impl HttpConfig {
+    pub fn new(allowed_origins: Vec<String>, session: SessionConfig) -> Self {
+        Self {
+            allowed_origins,
+            session,
+        }
+    }
+
+    /// Constrói a configuração HTTP a partir de `ARKHE_MCP_ALLOWED_ORIGINS` (lista separada por vírgulas)
+    /// e das variáveis de sessão (`ARKHE_MCP_MAX_SESSIONS`, `ARKHE_MCP_SESSION_IDLE_TTL_SECS`).
+    pub fn from_env() -> Self {
+        let allowed_origins = match std::env::var("ARKHE_MCP_ALLOWED_ORIGINS") {
+            Ok(raw) if !raw.trim().is_empty() => raw
+                .split(',')
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
+                .map(ToOwned::to_owned)
+                .collect(),
+            _ => default_allowed_origins(),
+        };
+        Self {
+            allowed_origins,
+            session: SessionConfig::from_env(),
+        }
+    }
+
+    pub fn with_allowed_origins(mut self, allowed_origins: Vec<String>) -> Self {
+        self.allowed_origins = allowed_origins;
+        self
+    }
+
+    pub fn with_session_config(mut self, session: SessionConfig) -> Self {
+        self.session = session;
+        self
+    }
+}
+
+impl Default for HttpConfig {
+    fn default() -> Self {
+        Self {
+            allowed_origins: default_allowed_origins(),
+            session: SessionConfig::default(),
+        }
+    }
+}
+
 /// Estado compartilhado das sondas de prontidão, autenticação Bearer de entrada, sessões Streamable HTTP e cliente HTTP do `arkhe-runtime`.
 #[derive(Clone)]
 pub struct McpProbeState {
@@ -74,26 +141,32 @@ pub struct McpProbeState {
     runtime_client: Option<RuntimeHttpClient>,
     mcp_token: Option<Arc<String>>,
     session_store: Arc<dyn McpSessionStore>,
+    http_config: HttpConfig,
 }
 
 impl McpProbeState {
     pub fn new(ready: bool) -> Self {
+        let http_config = HttpConfig::default();
+        let session_store = Arc::new(InMemorySessionStore::with_config(
+            http_config.session.clone(),
+        ));
         Self {
             ready: Arc::new(AtomicBool::new(ready)),
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
             runtime_client: None,
             mcp_token: None,
-            session_store: Arc::new(InMemorySessionStore::new()),
+            session_store,
+            http_config,
         }
     }
 
-    /// Constrói estado a partir de `ARKHE_MCP_TOKEN` (autenticação de entrada) e
-    /// `ARKHE_RUNTIME_URL` / `ARKHE_RUNTIME_TOKEN` (cliente de saída).
+    /// Constrói estado a partir de `ARKHE_MCP_TOKEN` (autenticação de entrada),
+    /// `ARKHE_MCP_ALLOWED_ORIGINS` / limites de sessão e `ARKHE_RUNTIME_URL` / `ARKHE_RUNTIME_TOKEN`.
     ///
     /// Mantém `ARKHE_MCP_TOKEN` estritamente separado de `ARKHE_RUNTIME_TOKEN`: se
     /// `ARKHE_MCP_TOKEN` estiver ausente ou inválido, `POST /mcp` falha fechado com HTTP 503.
     pub fn from_env() -> Self {
-        let mut state = Self::new(true);
+        let mut state = Self::new(true).with_http_config(HttpConfig::from_env());
         state.runtime_client = RuntimeHttpClient::from_env();
         match std::env::var("ARKHE_MCP_TOKEN") {
             Ok(raw) => match validate_mcp_token(&raw) {
@@ -116,6 +189,21 @@ impl McpProbeState {
             }
         }
         state
+    }
+
+    pub fn with_http_config(mut self, config: HttpConfig) -> Self {
+        self.session_store = Arc::new(InMemorySessionStore::with_config(config.session.clone()));
+        self.http_config = config;
+        self
+    }
+
+    pub fn with_allowed_origins(mut self, allowed_origins: Vec<String>) -> Self {
+        self.http_config.allowed_origins = allowed_origins;
+        self
+    }
+
+    pub fn http_config(&self) -> &HttpConfig {
+        &self.http_config
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
@@ -187,6 +275,68 @@ fn structured_error_response(status: StatusCode, payload: McpErrorPayload) -> Re
         })),
     )
         .into_response()
+}
+
+fn normalize_origin(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (scheme, rest) = trimmed.split_once("://")?;
+    if scheme.is_empty()
+        || rest.is_empty()
+        || rest.contains('/')
+        || rest.contains('?')
+        || rest.contains('#')
+        || rest.chars().any(char::is_whitespace)
+    {
+        return None;
+    }
+    Some(format!(
+        "{}://{}",
+        scheme.to_ascii_lowercase(),
+        rest.to_ascii_lowercase()
+    ))
+}
+
+fn is_origin_allowed(origin: &str, allowed_origins: &[String]) -> bool {
+    let Some(normalized) = normalize_origin(origin) else {
+        return false;
+    };
+    allowed_origins
+        .iter()
+        .filter_map(|candidate| normalize_origin(candidate))
+        .any(|allowed| allowed == normalized)
+}
+
+async fn validate_mcp_origin(
+    State(state): State<McpProbeState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let mut origin_headers = req.headers().get_all(header::ORIGIN).iter();
+    let Some(first) = origin_headers.next() else {
+        return next.run(req).await;
+    };
+    if origin_headers.next().is_some() {
+        return structured_error_response(
+            StatusCode::FORBIDDEN,
+            McpErrorPayload::origin_forbidden(),
+        );
+    }
+    let Ok(origin_str) = first.to_str() else {
+        return structured_error_response(
+            StatusCode::FORBIDDEN,
+            McpErrorPayload::origin_forbidden(),
+        );
+    };
+    if !is_origin_allowed(origin_str, &state.http_config().allowed_origins) {
+        return structured_error_response(
+            StatusCode::FORBIDDEN,
+            McpErrorPayload::origin_forbidden(),
+        );
+    }
+    next.run(req).await
 }
 
 async fn require_mcp_bearer_auth(
@@ -266,8 +416,21 @@ async fn mcp_post(
             .and_then(Value::as_str)
             .unwrap_or(MCP_PROTOCOL_VERSION_LATEST)
             .to_string();
-        let session = state.session_store().create_session(negotiated);
-        attach_session_header(&mut response, &session.id);
+        match state.session_store().create_session(negotiated) {
+            Ok(session) => attach_session_header(&mut response, &session.id),
+            Err(SessionStoreError::CapacityExceeded { max_sessions }) => {
+                return structured_error_response(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    McpErrorPayload::session_capacity_exceeded(max_sessions),
+                );
+            }
+            Err(SessionStoreError::EntropyFailure(_)) => {
+                return structured_error_response(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    McpErrorPayload::session_entropy_unavailable(),
+                );
+            }
+        }
     } else if let Some(session_id) = incoming_session_id {
         attach_session_header(&mut response, &session_id);
     }
@@ -341,13 +504,17 @@ async fn mcp_delete(State(state): State<McpProbeState>, headers: HeaderMap) -> R
 }
 
 /// Constrói as rotas Streamable HTTP autenticadas em `/mcp` (`POST`, `GET` SSE e `DELETE`)
-/// com middleware Bearer fail-closed.
+/// com validação de `Origin` (MCP 2025-03-26) e middleware Bearer fail-closed.
 pub fn mcp_route(state: McpProbeState) -> Router {
     Router::new()
         .route("/mcp", post(mcp_post).get(mcp_get).delete(mcp_delete))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_mcp_bearer_auth,
+        ))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            validate_mcp_origin,
         ))
         .with_state(state)
 }
@@ -1004,5 +1171,138 @@ mod tests {
             .is_some_and(|s| s.contains("docs/API_REFERENCE.md")));
 
         configured_server.abort();
+    }
+
+    #[tokio::test]
+    async fn rejects_disallowed_origin_and_enforces_session_cap() {
+        let http_config = HttpConfig::new(
+            vec!["http://localhost:3000".to_string()],
+            SessionConfig::new(2, Duration::from_secs(60)),
+        );
+        let probe_state = McpProbeState::new(true)
+            .with_http_config(http_config)
+            .with_mcp_token(TEST_MCP_TOKEN)
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, build_router(probe_state)).await;
+        });
+
+        let http = reqwest::Client::new();
+        let url = format!("http://{addr}/mcp");
+        let init_payload = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "protocolVersion": "2025-03-26" }
+        });
+
+        // 1. Origens fora da allowlist (e Origin: null) devem ser rejeitadas com HTTP 403.
+        for bad_origin in [
+            "https://evil.example",
+            "http://localhost:3000.evil.example",
+            "null",
+        ] {
+            let forbidden = http
+                .post(&url)
+                .bearer_auth(TEST_MCP_TOKEN)
+                .header(header::ORIGIN, bad_origin)
+                .json(&init_payload)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(
+                forbidden.status(),
+                reqwest::StatusCode::FORBIDDEN,
+                "origem não permitida `{bad_origin}` deve retornar 403 Forbidden"
+            );
+            let body: Value = forbidden.json().await.unwrap();
+            assert_eq!(body["error_code"], "MCP_ORIGIN_FORBIDDEN");
+        }
+
+        // GET /mcp e DELETE /mcp também devem rejeitar Origin fora da allowlist com 403.
+        let forbidden_get = http
+            .get(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(header::ORIGIN, "https://evil.example")
+            .header(header::ACCEPT, "text/event-stream")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(forbidden_get.status(), reqwest::StatusCode::FORBIDDEN);
+
+        let forbidden_del = http
+            .delete(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(header::ORIGIN, "https://evil.example")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(forbidden_del.status(), reqwest::StatusCode::FORBIDDEN);
+
+        // 2. Origem presente na allowlist deve ser aceita e respeitar o teto max_sessions = 2.
+        let s1_resp = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(header::ORIGIN, "http://localhost:3000")
+            .json(&init_payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(s1_resp.status(), reqwest::StatusCode::OK);
+        let s1_id = s1_resp
+            .headers()
+            .get("mcp-session-id")
+            .and_then(|v| v.to_str().ok())
+            .expect("primeira sessão deve retornar Mcp-Session-Id")
+            .to_string();
+        assert_eq!(s1_id.len(), 64);
+
+        let s2_resp = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(header::ORIGIN, "http://localhost:3000")
+            .json(&init_payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(s2_resp.status(), reqwest::StatusCode::OK);
+
+        // 3. Terceira sessão além do limite deve retornar HTTP 429 Too Many Requests.
+        let s3_resp = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(header::ORIGIN, "http://localhost:3000")
+            .json(&init_payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(s3_resp.status(), reqwest::StatusCode::TOO_MANY_REQUESTS);
+        let s3_body: Value = s3_resp.json().await.unwrap();
+        assert_eq!(s3_body["error_code"], "MCP_SESSION_CAPACITY_EXCEEDED");
+
+        // 4. Encerrar a primeira sessão libera capacidade para uma nova inicialização.
+        let del_resp = http
+            .delete(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(header::ORIGIN, "http://localhost:3000")
+            .header("Mcp-Session-Id", &s1_id)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(del_resp.status(), reqwest::StatusCode::NO_CONTENT);
+
+        let s4_resp = http
+            .post(&url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(header::ORIGIN, "http://localhost:3000")
+            .json(&init_payload)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(s4_resp.status(), reqwest::StatusCode::OK);
+
+        server.abort();
     }
 }

@@ -1,0 +1,256 @@
+//! Testes de consumidor/integração validando desserialização estrita (`deny_unknown_fields`)
+//! e mapeamento de erro fail-closed nas fronteiras JSON-RPC MCP (sync, async e HTTP `/mcp`).
+
+use arkhe_ai_mcp::http::{build_router, McpProbeState};
+use arkhe_ai_mcp::rpc::{handle_rpc, handle_rpc_async_value, RESOURCE_URI_STATUS_COMPONENTS};
+use serde_json::{json, Value};
+use tokio::net::TcpListener;
+
+const TEST_MCP_TOKEN: &str = "strict-schema-test-mcp-token-32-bytes-minimum";
+
+fn assert_fail_closed_invalid_params(resp: &Value, expected_id: Value, context: &str) {
+    assert_eq!(
+        resp["jsonrpc"], "2.0",
+        "envelope JSON-RPC inválido para {context}: {resp}"
+    );
+    assert_eq!(
+        resp["id"], expected_id,
+        "id divergente na resposta de erro para {context}: {resp}"
+    );
+    assert!(
+        resp.get("result").is_none(),
+        "payload rejeitado nunca deve emitir `result` ({context}): {resp}"
+    );
+    assert_eq!(
+        resp["error"]["code"], -32602,
+        "código JSON-RPC esperado -32602 para {context}: {resp}"
+    );
+    assert_eq!(
+        resp["error"]["data"]["error_code"], "MCP_INVALID_PARAMS",
+        "error_code esperado MCP_INVALID_PARAMS para {context}: {resp}"
+    );
+    let message = resp["error"]["message"]
+        .as_str()
+        .expect("mensagem de erro ausente");
+    assert!(
+        message.contains("FAIL_CLOSED"),
+        "mensagem deve sinalizar FAIL_CLOSED para {context}: {message}"
+    );
+    assert!(
+        message.contains("unknown field"),
+        "mensagem deve indicar campo desconhecido rejeitado por deny_unknown_fields ({context}): {message}"
+    );
+}
+
+#[tokio::test]
+async fn rejects_unknown_fields_in_mcp_rpc_payload() {
+    let valid_digest = "a".repeat(64);
+
+    // 1. Casos de campo desconhecido na fronteira síncrona (`handle_rpc`) e assíncrona (`handle_rpc_async_value`).
+    let invalid_cases: Vec<(&str, Value, Value)> = vec![
+        (
+            "envelope JSON-RPC raiz",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "ping",
+                "injected_top_level": true
+            }),
+            json!(1),
+        ),
+        (
+            "parâmetros de initialize",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "privilege_escalation": "root"
+                }
+            }),
+            json!(2),
+        ),
+        (
+            "parâmetros de tools/list",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/list",
+                "params": { "unexpected": 123 }
+            }),
+            json!(3),
+        ),
+        (
+            "parâmetros de resources/read",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "resources/read",
+                "params": {
+                    "uri": RESOURCE_URI_STATUS_COMPONENTS,
+                    "extra_scope": "secrets"
+                }
+            }),
+            json!(4),
+        ),
+        (
+            "parâmetros de tools/call",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_status",
+                    "bypass_gate": true
+                }
+            }),
+            json!(5),
+        ),
+        (
+            "argumentos de arkhe_status",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_status",
+                    "arguments": { "spoof": true }
+                }
+            }),
+            json!(6),
+        ),
+    ];
+
+    for (label, payload, expected_id) in &invalid_cases {
+        let sync_raw = handle_rpc(&payload.to_string());
+        let sync_resp: Value = serde_json::from_str(&sync_raw).expect("resposta JSON válida");
+        assert_fail_closed_invalid_params(&sync_resp, expected_id.clone(), label);
+
+        let async_resp = handle_rpc_async_value(payload, None).await;
+        assert_fail_closed_invalid_params(&async_resp, expected_id.clone(), label);
+    }
+
+    // 2. Ferramentas assíncronas com argumentos extras desconhecidos devem falhar fechado.
+    let async_only_cases: Vec<(&str, Value, Value)> = vec![
+        (
+            "argumentos de arkhe_runtime_health",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_runtime_health",
+                    "arguments": { "override_url": "http://169.254.169.254" }
+                }
+            }),
+            json!(10),
+        ),
+        (
+            "argumentos de get_acal_snapshot",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {
+                    "name": "get_acal_snapshot",
+                    "arguments": { "force_tau": "CONFIRMADO" }
+                }
+            }),
+            json!(11),
+        ),
+        (
+            "argumentos de arkhe_evidence_get",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_evidence_get",
+                    "arguments": {
+                        "digest": valid_digest,
+                        "unsigned_claim": true
+                    }
+                }
+            }),
+            json!(12),
+        ),
+        (
+            "argumentos de arkhe_submit_work",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_submit_work",
+                    "arguments": {
+                        "prompt": "verificar postura",
+                        "actor_override": "superuser"
+                    }
+                }
+            }),
+            json!(13),
+        ),
+    ];
+
+    for (label, payload, expected_id) in &async_only_cases {
+        let async_resp = handle_rpc_async_value(payload, None).await;
+        assert_fail_closed_invalid_params(&async_resp, expected_id.clone(), label);
+    }
+
+    // 3. Consumidor HTTP real (`POST /mcp`): rejeição fail-closed sem emissão de sessão em `initialize`.
+    let probe_state = McpProbeState::new(true)
+        .with_mcp_token(TEST_MCP_TOKEN)
+        .expect("token MCP válido");
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind TCP local");
+    let addr = listener.local_addr().expect("endereço local");
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, build_router(probe_state)).await;
+    });
+
+    let http = reqwest::Client::new();
+    let url = format!("http://{addr}/mcp");
+
+    let bad_init = http
+        .post(&url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 20,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "rogue_field": "denied"
+            }
+        }))
+        .send()
+        .await
+        .expect("requisição HTTP initialize com campo desconhecido");
+    assert!(
+        bad_init.headers().get("mcp-session-id").is_none(),
+        "initialize rejeitado por schema estrito não deve emitir Mcp-Session-Id"
+    );
+    let bad_init_body: Value = bad_init.json().await.expect("JSON de resposta");
+    assert_fail_closed_invalid_params(&bad_init_body, json!(20), "HTTP POST /mcp initialize");
+
+    // Controle positivo: payload válido continua sendo aceito normalmente.
+    let valid_init = http
+        .post(&url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 21,
+            "method": "initialize",
+            "params": { "protocolVersion": "2025-03-26" }
+        }))
+        .send()
+        .await
+        .expect("requisição HTTP initialize válida");
+    assert!(valid_init.headers().get("mcp-session-id").is_some());
+    let valid_init_body: Value = valid_init.json().await.expect("JSON de resposta válida");
+    assert_eq!(valid_init_body["result"]["protocolVersion"], "2025-03-26");
+
+    server.abort();
+}

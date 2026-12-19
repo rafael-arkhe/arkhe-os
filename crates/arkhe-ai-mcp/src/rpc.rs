@@ -32,6 +32,79 @@ pub const RESOURCE_URI_RUNTIME_HEALTH: &str = "arkhe://runtime/health";
 /// URI canônica do recurso somente leitura de metadados e capacidades do servidor MCP.
 pub const RESOURCE_URI_SERVER_INFO: &str = "arkhe://server/info";
 
+/// Envelope JSON-RPC 2.0 estrito aceito pela fronteira MCP (`deny_unknown_fields`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JsonRpcRequest {
+    #[serde(default)]
+    pub jsonrpc: Option<String>,
+    #[serde(default)]
+    pub id: Option<Value>,
+    #[serde(default)]
+    pub method: Option<String>,
+    #[serde(default)]
+    pub params: Option<Value>,
+}
+
+/// Parâmetros vazios para métodos ou ferramentas que não aceitam campos extras.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmptyParams {}
+
+/// Parâmetros aceitos por `initialize` (MCP 2025-03-26 / 2024-11-05).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InitializeParams {
+    #[serde(default)]
+    pub protocol_version: Option<String>,
+    #[serde(default)]
+    pub capabilities: Option<Value>,
+    #[serde(default)]
+    pub client_info: Option<Value>,
+}
+
+/// Parâmetros aceitos por `resources/read`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResourceReadParams {
+    #[serde(default)]
+    pub uri: Option<String>,
+}
+
+/// Parâmetros aceitos por `tools/call`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolCallParams {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub arguments: Option<Value>,
+}
+
+/// Argumentos aceitos pela ferramenta MCP `arkhe_evidence_get`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EvidenceGetArgs {
+    #[serde(default)]
+    pub digest: String,
+}
+
+/// Argumentos aceitos pela ferramenta MCP `arkhe_submit_work`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubmitWorkArgs {
+    #[serde(default)]
+    pub prompt: Option<String>,
+    #[serde(default)]
+    pub capability: Option<String>,
+    #[serde(default)]
+    pub requested_by: Option<String>,
+    #[serde(default)]
+    pub proposed_work: Option<Value>,
+    #[serde(default)]
+    pub intent: Option<Value>,
+}
+
 /// Anotações de classificação de risco e efeitos colaterais de uma ferramenta MCP (MCP 2025-03-26).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -348,37 +421,44 @@ impl RuntimeHttpClient {
     /// configurada do serviço (`self.sdk.default_actor()`, definida via `ARKHE_RUNTIME_ACTOR`),
     /// impedindo override arbitrário por `requested_by` no payload MCP.
     pub async fn submit_work_from_args(&self, args: &Value) -> Result<Value, String> {
+        let parsed: SubmitWorkArgs = serde_json::from_value(args.clone())
+            .map_err(|e| format!("argumentos inválidos para arkhe_submit_work: {e}"))?;
+        self.submit_work_from_parsed(&parsed, args).await
+    }
+
+    async fn submit_work_from_parsed(
+        &self,
+        parsed: &SubmitWorkArgs,
+        raw_args: &Value,
+    ) -> Result<Value, String> {
         let actor = self.sdk.default_actor();
-        if let Some(proposed) = args.get("proposed_work").filter(|v| v.is_object()) {
+        if let Some(proposed) = parsed.proposed_work.as_ref().filter(|v| v.is_object()) {
             return self
                 .sdk
                 .submit_work_value_for_actor(actor, proposed)
                 .await
                 .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
-        if args.get("intent").is_some() {
+        if parsed.intent.is_some() {
             return self
                 .sdk
-                .submit_work_value_for_actor(actor, args)
+                .submit_work_value_for_actor(actor, raw_args)
                 .await
                 .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
 
-        let prompt = args
-            .get("prompt")
-            .and_then(Value::as_str)
+        let prompt = parsed
+            .prompt
+            .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 "parâmetro obrigatório ausente: `prompt` ou `proposed_work`".to_string()
             })?;
-        let capability = args
-            .get("capability")
-            .and_then(Value::as_str)
-            .unwrap_or("text_generation");
-        let requested_by = args
-            .get("requested_by")
-            .and_then(Value::as_str)
+        let capability = parsed.capability.as_deref().unwrap_or("text_generation");
+        let requested_by = parsed
+            .requested_by
+            .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or(actor);
@@ -501,13 +581,13 @@ pub fn tool_definitions(locale: Locale) -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "arkhe_status".to_string(),
             description: t_for(locale, "ai_mcp.tool.arkhe_status.description").to_string(),
-            input_schema: json!({"type": "object", "properties": {}}),
+            input_schema: json!({"type": "object", "additionalProperties": false, "properties": {}}),
             annotations: ToolAnnotations::read_only(),
         },
         ToolDefinition {
             name: "arkhe_runtime_health".to_string(),
             description: "Consulta somente leitura em GET /health do arkhe-runtime para verificar o estado real do runtime.".to_string(),
-            input_schema: json!({"type": "object", "properties": {}}),
+            input_schema: json!({"type": "object", "additionalProperties": false, "properties": {}}),
             annotations: ToolAnnotations::read_only(),
         },
         ToolDefinition {
@@ -515,6 +595,7 @@ pub fn tool_definitions(locale: Locale) -> Vec<ToolDefinition> {
             description: "Consulta somente leitura em GET /v1/evidence/{digest} do arkhe-runtime para verificar um digest de evidência.".to_string(),
             input_schema: json!({
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                     "digest": {
                         "type": "string",
@@ -530,6 +611,7 @@ pub fn tool_definitions(locale: Locale) -> Vec<ToolDefinition> {
             description: "Submete trabalho governado (ProposedWork) para POST /v1/work no arkhe-runtime.".to_string(),
             input_schema: json!({
                 "type": "object",
+                "additionalProperties": false,
                 "properties": {
                     "prompt": {"type": "string"},
                     "capability": {"type": "string"},
@@ -642,8 +724,35 @@ fn resource_read_value(id: Value, content: ResourceContent) -> Value {
     })
 }
 
-fn validate_resource_uri(request: &Value) -> Result<&str, Option<&str>> {
-    let Some(uri) = request.pointer("/params/uri").and_then(Value::as_str) else {
+fn invalid_params_value(id: Value, detail: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {
+            "code": -32602,
+            "message": format!("FAIL_CLOSED: parâmetros JSON-RPC inválidos: {detail}"),
+            "data": {
+                "error_code": "MCP_INVALID_PARAMS",
+                "detail": detail,
+                "hint": "Remova campos desconhecidos ou corrija os tipos do payload conforme o esquema estrito publicado em `tools/list`.",
+                "doc_url": MCP_ERRORS_DOC_URL
+            }
+        }
+    })
+}
+
+fn parse_optional_params<T>(params: Option<Value>) -> Result<T, serde_json::Error>
+where
+    T: Default + for<'de> Deserialize<'de>,
+{
+    match params {
+        None | Some(Value::Null) => Ok(T::default()),
+        Some(value) => serde_json::from_value(value),
+    }
+}
+
+fn validate_resource_uri(uri: Option<&str>) -> Result<&str, Option<&str>> {
+    let Some(uri) = uri else {
         return Err(None);
     };
     if uri.is_empty()
@@ -687,8 +796,12 @@ fn static_resource_payload(uri: &str) -> Option<Value> {
     }
 }
 
-fn handle_resources_read_sync(id: Value, request: &Value) -> Value {
-    let uri = match validate_resource_uri(request) {
+fn handle_resources_read_sync(id: Value, params: Option<Value>) -> Value {
+    let parsed: ResourceReadParams = match parse_optional_params(params) {
+        Ok(parsed) => parsed,
+        Err(err) => return invalid_params_value(id, &err.to_string()),
+    };
+    let uri = match validate_resource_uri(parsed.uri.as_deref()) {
         Ok(uri) => uri,
         Err(raw) => return invalid_resource_uri_value(id, raw),
     };
@@ -711,10 +824,14 @@ fn handle_resources_read_sync(id: Value, request: &Value) -> Value {
 
 async fn handle_resources_read_async(
     id: Value,
-    request: &Value,
+    params: Option<Value>,
     runtime: Option<&RuntimeHttpClient>,
 ) -> Value {
-    let uri = match validate_resource_uri(request) {
+    let parsed: ResourceReadParams = match parse_optional_params(params) {
+        Ok(parsed) => parsed,
+        Err(err) => return invalid_params_value(id, &err.to_string()),
+    };
+    let uri = match validate_resource_uri(parsed.uri.as_deref()) {
         Ok(uri) => uri,
         Err(raw) => return invalid_resource_uri_value(id, raw),
     };
@@ -809,31 +926,62 @@ pub fn handle_rpc_value(request: &Value) -> Value {
 
 /// Processa uma requisição JSON-RPC MCP já desserializada para um locale específico.
 pub fn handle_rpc_value_for_locale(request: &Value, locale: Locale) -> Value {
+    if !request.is_object() {
+        return method_not_found_value(Value::Null, locale);
+    }
     let id = request.get("id").cloned().unwrap_or(Value::Null);
-    let method = request.get("method").and_then(Value::as_str).unwrap_or("");
+    let parsed: JsonRpcRequest = match serde_json::from_value(request.clone()) {
+        Ok(parsed) => parsed,
+        Err(err) => return invalid_params_value(id, &err.to_string()),
+    };
+    dispatch_sync_request(parsed, locale)
+}
+
+fn dispatch_sync_request(parsed: JsonRpcRequest, locale: Locale) -> Value {
+    let id = parsed.id.unwrap_or(Value::Null);
+    let method = parsed.method.as_deref().unwrap_or("");
     let result = match method {
         "initialize" => {
-            let requested_version = request
-                .pointer("/params/protocolVersion")
-                .and_then(Value::as_str);
-            let negotiated = negotiate_protocol_version(requested_version);
+            let params: InitializeParams = match parse_optional_params(parsed.params) {
+                Ok(params) => params,
+                Err(err) => return invalid_params_value(id, &err.to_string()),
+            };
+            let negotiated = negotiate_protocol_version(params.protocol_version.as_deref());
             json!({
                 "protocolVersion": negotiated,
                 "capabilities": ServerCapabilities::default(),
                 "serverInfo": {"name": "arkhe-os", "version": env!("CARGO_PKG_VERSION")}
             })
         }
-        "tools/list" => tools_list_payload(locale),
-        "resources/list" => resources_list_payload(),
-        "resources/templates/list" => resource_templates_list_payload(),
-        "resources/read" => return handle_resources_read_sync(id, request),
+        "tools/list" => {
+            if let Err(err) = parse_optional_params::<EmptyParams>(parsed.params) {
+                return invalid_params_value(id, &err.to_string());
+            }
+            tools_list_payload(locale)
+        }
+        "resources/list" => {
+            if let Err(err) = parse_optional_params::<EmptyParams>(parsed.params) {
+                return invalid_params_value(id, &err.to_string());
+            }
+            resources_list_payload()
+        }
+        "resources/templates/list" => {
+            if let Err(err) = parse_optional_params::<EmptyParams>(parsed.params) {
+                return invalid_params_value(id, &err.to_string());
+            }
+            resource_templates_list_payload()
+        }
+        "resources/read" => return handle_resources_read_sync(id, parsed.params),
         "tools/call" => {
-            let name = request
-                .pointer("/params/name")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            if name != "arkhe_status" {
+            let params: ToolCallParams = match parse_optional_params(parsed.params) {
+                Ok(params) => params,
+                Err(err) => return invalid_params_value(id, &err.to_string()),
+            };
+            if params.name != "arkhe_status" {
                 return unknown_tool_value(id, locale);
+            }
+            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments) {
+                return invalid_params_value(id, &err.to_string());
             }
             let components = component_status();
             let payload = json!({
@@ -842,7 +990,12 @@ pub fn handle_rpc_value_for_locale(request: &Value, locale: Locale) -> Value {
             });
             return tool_call_value(id, &payload, false);
         }
-        "notifications/initialized" | "ping" => json!({}),
+        "notifications/initialized" | "ping" => {
+            if let Err(err) = parse_optional_params::<EmptyParams>(parsed.params) {
+                return invalid_params_value(id, &err.to_string());
+            }
+            json!({})
+        }
         _ => return method_not_found_value(id, locale),
     };
     json!({"jsonrpc": "2.0", "id": id, "result": result})
@@ -872,21 +1025,32 @@ pub async fn handle_rpc_async_value_for_locale(
     locale: Locale,
     runtime: Option<&RuntimeHttpClient>,
 ) -> Value {
-    let method = request.get("method").and_then(Value::as_str).unwrap_or("");
+    if !request.is_object() {
+        return method_not_found_value(Value::Null, locale);
+    }
+    let id_fallback = request.get("id").cloned().unwrap_or(Value::Null);
+    let parsed: JsonRpcRequest = match serde_json::from_value(request.clone()) {
+        Ok(parsed) => parsed,
+        Err(err) => return invalid_params_value(id_fallback, &err.to_string()),
+    };
+    let method = parsed.method.as_deref().unwrap_or("");
     if method == "resources/read" {
-        let id = request.get("id").cloned().unwrap_or(Value::Null);
-        return handle_resources_read_async(id, request, runtime).await;
+        let id = parsed.id.unwrap_or(Value::Null);
+        return handle_resources_read_async(id, parsed.params, runtime).await;
     }
     if method != "tools/call" {
-        return handle_rpc_value_for_locale(request, locale);
+        return dispatch_sync_request(parsed, locale);
     }
-    let id = request.get("id").cloned().unwrap_or(Value::Null);
-    let name = request
-        .pointer("/params/name")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    match name {
+    let id = parsed.id.unwrap_or(Value::Null);
+    let params: ToolCallParams = match parse_optional_params(parsed.params) {
+        Ok(params) => params,
+        Err(err) => return invalid_params_value(id, &err.to_string()),
+    };
+    match params.name.as_str() {
         "arkhe_status" => {
+            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments) {
+                return invalid_params_value(id, &err.to_string());
+            }
             let components = component_status();
             let runtime_health = match runtime {
                 Some(client) => Some(client.check_health().await),
@@ -900,6 +1064,9 @@ pub async fn handle_rpc_async_value_for_locale(
             tool_call_value(id, &payload, false)
         }
         "arkhe_runtime_health" => {
+            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments) {
+                return invalid_params_value(id, &err.to_string());
+            }
             let (payload, is_error) = match runtime {
                 Some(client) => {
                     let res = client.check_health().await;
@@ -928,10 +1095,11 @@ pub async fn handle_rpc_async_value_for_locale(
             tool_call_value(id, &payload, is_error)
         }
         "arkhe_evidence_get" => {
-            let digest = request
-                .pointer("/params/arguments/digest")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let args: EvidenceGetArgs = match parse_optional_params(params.arguments) {
+                Ok(args) => args,
+                Err(err) => return invalid_params_value(id, &err.to_string()),
+            };
+            let digest = args.digest.as_str();
             let (payload, is_error) = match runtime {
                 Some(client) => match client.get_evidence(digest).await {
                     Ok(res) => (res, false),
@@ -957,10 +1125,15 @@ pub async fn handle_rpc_async_value_for_locale(
             tool_call_value(id, &payload, is_error)
         }
         "arkhe_submit_work" => {
-            let empty_args = Value::Object(serde_json::Map::new());
-            let args = request.pointer("/params/arguments").unwrap_or(&empty_args);
+            let raw_args = params
+                .arguments
+                .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+            let args: SubmitWorkArgs = match parse_optional_params(Some(raw_args.clone())) {
+                Ok(args) => args,
+                Err(err) => return invalid_params_value(id, &err.to_string()),
+            };
             let (payload, is_error) = match runtime {
-                Some(client) => match client.submit_work_from_args(args).await {
+                Some(client) => match client.submit_work_from_parsed(&args, &raw_args).await {
                     Ok(res) => (res, false),
                     Err(err) => (json!({"configured": true, "error": err}), true),
                 },
@@ -982,6 +1155,9 @@ pub async fn handle_rpc_async_value_for_locale(
             tool_call_value(id, &payload, is_error)
         }
         "get_acal_snapshot" => {
+            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments) {
+                return invalid_params_value(id, &err.to_string());
+            }
             let (payload, is_error) = match runtime {
                 Some(client) => match client.get_acal_snapshot().await {
                     Ok(res) => (res, false),
@@ -1007,7 +1183,7 @@ pub async fn handle_rpc_async_value_for_locale(
             };
             tool_call_value(id, &payload, is_error)
         }
-        _ => handle_rpc_value_for_locale(request, locale),
+        _ => unknown_tool_value(id, locale),
     }
 }
 

@@ -410,7 +410,7 @@ async fn mcp_post(
     let rpc_resp = handle_rpc_async_value(&body, state.runtime_client()).await;
     let mut response = Json(rpc_resp.clone()).into_response();
 
-    if method == "initialize" {
+    if method == "initialize" && rpc_resp.get("error").is_none() {
         let negotiated = rpc_resp
             .pointer("/result/protocolVersion")
             .and_then(Value::as_str)

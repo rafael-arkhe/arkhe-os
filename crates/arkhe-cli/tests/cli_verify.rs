@@ -350,3 +350,55 @@ fn arkhe_cli_subcommands_dispatch_health_and_tui_flags() {
         "esperado banner fail-closed em stderr; recebido: {stderr}"
     );
 }
+
+#[test]
+fn arkhe_cli_completions_generates_scripts_for_bash_zsh_fish_powershell() {
+    let cases = [
+        ("bash", "_arkhe"),
+        ("zsh", "#compdef arkhe"),
+        ("fish", "complete -c arkhe"),
+        ("powershell", "Register-ArgumentCompleter"),
+        ("elvish", "set edit:completion:arg-completer[arkhe]"),
+    ];
+
+    for (shell, expected_marker) in cases {
+        let out = Command::new(arkhe_bin())
+            .args(["completions", shell])
+            .output()
+            .unwrap_or_else(|err| panic!("falha ao executar arkhe completions {shell}: {err}"));
+
+        assert!(
+            out.status.success(),
+            "arkhe completions {shell} falhou: stdout={}, stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+
+        let script = String::from_utf8(out.stdout)
+            .unwrap_or_else(|err| panic!("saída UTF-8 inválida para {shell}: {err}"));
+        assert!(
+            !script.trim().is_empty(),
+            "script de autocompletar vazio para {shell}"
+        );
+        assert!(
+            script.contains(expected_marker),
+            "script para {shell} não contém marcador esperado '{expected_marker}'"
+        );
+        for subcommand in ["verify", "daemon", "tui", "completions"] {
+            assert!(
+                script.contains(subcommand),
+                "script para {shell} não referencia o subcomando '{subcommand}'"
+            );
+        }
+    }
+
+    // Shell não suportado deve encerrar com erro
+    let invalid = Command::new(arkhe_bin())
+        .args(["completions", "shell-inexistente"])
+        .output()
+        .expect("executar arkhe completions com shell inválido");
+    assert!(
+        !invalid.status.success(),
+        "arkhe completions com shell inválido deveria falhar"
+    );
+}

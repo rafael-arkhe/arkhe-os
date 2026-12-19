@@ -1,5 +1,6 @@
 pub use crate::session::{
-    InMemorySessionStore, McpSession, McpSessionStore, MCP_SESSION_ID_HEADER,
+    InMemorySessionStore, McpSession, McpSessionStore, SessionConfig, SessionStoreError,
+    MCP_SESSION_ID_HEADER,
 };
 pub use crate::stdio::{McpStdioTransport, StdioTransport};
 

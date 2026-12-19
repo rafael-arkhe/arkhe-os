@@ -11,8 +11,10 @@ pub use envelope::{
     MmrProofRef, ReceiptEnvelope, SuiteId, SuitePolicy, RECEIPT_ENVELOPE_VERSION_V1,
 };
 pub use verify::{
-    verify_artifact_report, verify_envelope_report, EvidenceFile, GateReport,
-    OwnedVerificationEvidence, VerificationEvidence, VerifyExitCode, VerifyReport,
+    gate_signed_rule_shift, verify_artifact_report, verify_envelope_report,
+    verify_signed_rule_shift, EvidenceFile, GateReport, OwnedVerificationEvidence, RuleShiftError,
+    RuleShiftSequenceTracker, SignedRuleShiftEnvelope, VerificationEvidence, VerifiedRuleShift,
+    VerifyExitCode, VerifyReport, RULE_SHIFT_DOMAIN_SEPARATOR, RULE_SHIFT_FIPS204_CONTEXT,
 };
 
 /// Ciclo de vida compartilhado do verificador (`--health`, `--boot-check` e modo daemon),

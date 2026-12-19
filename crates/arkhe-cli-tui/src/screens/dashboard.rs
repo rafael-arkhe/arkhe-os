@@ -16,6 +16,7 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, state: &GlobalState) {
         endpoint: None,
         runtime_url: None,
         error: None,
+        failure_kind: None,
     };
     render_with_context(frame, area, state, &conn, arkhe_l10n::Locale::active());
 }
@@ -269,8 +270,12 @@ fn render_auth_failure_footer(
             Palette::base(),
         )),
         Line::from(Span::styled(
-            arkhe_l10n::t_for(locale, "tui.dashboard.disconnected.hint_demo"),
+            arkhe_l10n::t_for(locale, "tui.dashboard.auth.hint_retry"),
             Style::default().fg(Palette::PARTIAL),
+        )),
+        Line::from(Span::styled(
+            arkhe_l10n::t_for(locale, "tui.dashboard.disconnected.hint_demo"),
+            Palette::muted(),
         )),
     ];
 

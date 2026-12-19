@@ -119,6 +119,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             trust_anchor: None,
             runtime_token: None,
             telemetry_token: None,
+            telemetry_token_file: None,
             fail_fast: false,
         }
     );
@@ -139,6 +140,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             trust_anchor: Some("arkhe:seam-anchor-2026".into()),
             runtime_token: Some("tok-seam".into()),
             telemetry_token: Some("seam-telemetry-bearer-token-32-bytes-minimum".into()),
+            telemetry_token_file: None,
             fail_fast: false,
         }
     );
@@ -163,6 +165,7 @@ fn seam_launch_mode_resolution_defaults_env_flags_and_demo() {
             trust_anchor: None,
             runtime_token: None,
             telemetry_token: None,
+            telemetry_token_file: None,
             fail_fast: true,
         }
     );

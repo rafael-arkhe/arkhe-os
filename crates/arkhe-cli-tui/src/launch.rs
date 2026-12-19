@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use clap::Parser;
 
 use crate::runtime::{RuntimeConfig, DEFAULT_ENDPOINT};
@@ -18,6 +20,10 @@ pub struct CliArgs {
     #[arg(long)]
     pub runtime_url: Option<String>,
 
+    /// Arquivo contendo o token Bearer de telemetria (evita exposição em ps/argv; fallback: ARKHE_OS_TELEMETRY_TOKEN)
+    #[arg(long)]
+    pub telemetry_token_file: Option<PathBuf>,
+
     /// Executa com dados simulados locais e exibe o banner [DEMO] em todas as telas
     #[arg(long, default_value_t = false)]
     pub demo: bool,
@@ -36,6 +42,7 @@ pub enum LaunchMode {
         trust_anchor: Option<String>,
         runtime_token: Option<String>,
         telemetry_token: Option<String>,
+        telemetry_token_file: Option<PathBuf>,
         fail_fast: bool,
     },
 }
@@ -50,13 +57,15 @@ impl LaunchMode {
                 trust_anchor,
                 runtime_token,
                 telemetry_token,
+                telemetry_token_file,
                 ..
             } => Some(
                 RuntimeConfig::new(endpoint)
                     .with_runtime_url(runtime_url)
                     .with_trust_anchor(trust_anchor)
                     .with_runtime_token(runtime_token)
-                    .with_telemetry_token(telemetry_token),
+                    .with_telemetry_token(telemetry_token)
+                    .with_telemetry_token_file(telemetry_token_file),
             ),
         }
     }
@@ -85,7 +94,15 @@ where
 
     let trust_anchor = env_var("ARKHE_TRUST_ANCHOR").filter(|s| !s.trim().is_empty());
     let runtime_token = env_var("ARKHE_RUNTIME_TOKEN").filter(|s| !s.trim().is_empty());
-    let telemetry_token = env_var("ARKHE_OS_TELEMETRY_TOKEN").filter(|s| !s.trim().is_empty());
+    let telemetry_token_file = cli
+        .telemetry_token_file
+        .clone()
+        .filter(|p| !p.as_os_str().is_empty());
+    let telemetry_token = if telemetry_token_file.is_some() {
+        None
+    } else {
+        env_var("ARKHE_OS_TELEMETRY_TOKEN").filter(|s| !s.trim().is_empty())
+    };
 
     LaunchMode::Live {
         endpoint,
@@ -93,6 +110,7 @@ where
         trust_anchor,
         runtime_token,
         telemetry_token,
+        telemetry_token_file,
         fail_fast: cli.fail_fast,
     }
 }

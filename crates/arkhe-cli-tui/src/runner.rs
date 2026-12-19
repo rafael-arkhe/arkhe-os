@@ -206,7 +206,8 @@ pub fn handle_key(
         data.capabilities(),
         infer_state.phase,
         infer_state.can_confirm(),
-    );
+    )
+    .with_auth_failure(data.connection_info().is_auth_failure());
 
     if app.screen != Screen::Infer {
         match key.code {
@@ -367,6 +368,10 @@ fn dispatch_action(
         KeyAction::InferCursorHome => infer_state.move_cursor_home(),
         KeyAction::InferCursorEnd => infer_state.move_cursor_end(),
         KeyAction::InferBackspace => infer_state.backspace(),
+        KeyAction::RetryAuth => {
+            data.refresh();
+            app.set_notice(arkhe_l10n::t("tui.notice.refreshing"));
+        }
     }
 
     None
@@ -675,6 +680,7 @@ pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> Strin
         capabilities: TelemetryCapabilities::full(),
         infer_phase: screens::InferPhase::Editing,
         infer_can_execute: false,
+        auth_failure: false,
     };
     format_status_hints(ctx, locale)
 }
@@ -701,7 +707,11 @@ fn render_status_bar(
     locale: arkhe_l10n::Locale,
 ) {
     let state = data.global_state();
-    let hints = status_bar_hints_for_context(app, caps, infer_state, locale);
+    let hints = format_status_hints(
+        UiKeyContext::from_app(app, caps, infer_state.phase, infer_state.can_confirm())
+            .with_auth_failure(conn.is_auth_failure()),
+        locale,
+    );
     let anchor_ok = state.trust_anchor.is_some();
     let anchor_marker = if anchor_ok { "\u{2713}" } else { "\u{2717}" };
     let anchor_colour = if anchor_ok {

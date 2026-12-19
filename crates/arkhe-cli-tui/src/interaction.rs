@@ -42,6 +42,7 @@ pub enum KeyAction {
     InferCursorHome,
     InferCursorEnd,
     InferBackspace,
+    RetryAuth,
 }
 
 /// Padrão declarativo de correspondência para eventos de teclado.
@@ -91,6 +92,7 @@ pub struct UiKeyContext {
     pub capabilities: TelemetryCapabilities,
     pub infer_phase: InferPhase,
     pub infer_can_execute: bool,
+    pub auth_failure: bool,
 }
 
 impl UiKeyContext {
@@ -106,7 +108,13 @@ impl UiKeyContext {
             capabilities,
             infer_phase,
             infer_can_execute,
+            auth_failure: false,
         }
+    }
+
+    pub fn with_auth_failure(mut self, auth_failure: bool) -> Self {
+        self.auth_failure = auth_failure;
+        self
     }
 
     pub fn list_supported(self) -> bool {
@@ -409,6 +417,16 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
             }
         }
         return bindings;
+    }
+
+    if ctx.auth_failure {
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::Code(KeyCode::Char('r')),
+            action: KeyAction::RetryAuth,
+            key_label: "r",
+            status_hint_key: Some("tui.hint.retry_auth"),
+            action_hint_key: None,
+        });
     }
 
     if ctx.list_supported() {

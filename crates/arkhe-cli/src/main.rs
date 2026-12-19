@@ -82,9 +82,17 @@ struct TuiArgs {
     #[arg(long)]
     runtime_url: Option<String>,
 
+    /// Arquivo contendo o token Bearer de telemetria (evita exposição em ps/argv; fallback: ARKHE_OS_TELEMETRY_TOKEN)
+    #[arg(long)]
+    telemetry_token_file: Option<PathBuf>,
+
     /// Executa com dados simulados locais e exibe o banner [DEMO] em todas as telas
     #[arg(long, default_value_t = false)]
     demo: bool,
+
+    /// Encerra com código de erro na inicialização se o nó arkhe-os estiver desconectado ou sem autorização
+    #[arg(long, default_value_t = false)]
+    fail_fast: bool,
 }
 
 #[derive(Debug, Args)]
@@ -285,8 +293,9 @@ fn handle_tui(args: TuiArgs) -> ExitCode {
     let cli_args = TuiCliArgs {
         endpoint: args.endpoint,
         runtime_url: args.runtime_url,
+        telemetry_token_file: args.telemetry_token_file,
         demo: args.demo,
-        fail_fast: false,
+        fail_fast: args.fail_fast,
     };
     match resolve_launch_mode(&cli_args, |k| std::env::var(k).ok()) {
         LaunchMode::Demo => {
@@ -303,24 +312,37 @@ fn handle_tui(args: TuiArgs) -> ExitCode {
             trust_anchor,
             runtime_token,
             telemetry_token,
+            telemetry_token_file,
             fail_fast: _,
         } => {
             let config = RuntimeConfig::new(endpoint)
                 .with_runtime_url(runtime_url)
                 .with_trust_anchor(trust_anchor)
                 .with_runtime_token(runtime_token)
-                .with_telemetry_token(telemetry_token);
+                .with_telemetry_token(telemetry_token)
+                .with_telemetry_token_file(telemetry_token_file);
             let data = RuntimeDataSource::connect(config);
             let conn = data.connection_info();
-            if conn.mode == DataSourceMode::Disconnected {
-                eprintln!("{}", arkhe_l10n::t("tui.banner.disconnected"));
+            if conn.mode != DataSourceMode::Live {
+                let (banner_key, guidance_key) = if conn.is_auth_failure() {
+                    match conn.mode {
+                        DataSourceMode::AuthMisconfigured => (
+                            "tui.banner.auth_misconfigured",
+                            "tui.cli.auth_misconfigured",
+                        ),
+                        _ => ("tui.banner.auth_required", "tui.cli.auth_required"),
+                    }
+                } else {
+                    ("tui.banner.disconnected", "tui.cli.mode_required")
+                };
+                eprintln!("{}", arkhe_l10n::t(banner_key));
                 if let Some(reason) = conn.error {
                     eprintln!(
                         "{}: {reason}",
                         conn.endpoint.as_deref().unwrap_or(DEFAULT_ENDPOINT)
                     );
                 }
-                eprintln!("{}", arkhe_l10n::t("tui.cli.mode_required"));
+                eprintln!("{}", arkhe_l10n::t(guidance_key));
                 return ExitCode::FAILURE;
             }
             if let Err(err) = runner::run(Arc::new(data)) {

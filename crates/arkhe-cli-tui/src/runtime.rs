@@ -1,3 +1,5 @@
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
@@ -29,6 +31,7 @@ pub struct RuntimeConfig {
     pub trust_anchor: Option<String>,
     pub runtime_token: Option<String>,
     pub telemetry_token: Option<String>,
+    pub telemetry_token_file: Option<PathBuf>,
     pub poll_timeout: Duration,
     pub poll_interval: Duration,
     pub execute_timeout: Duration,
@@ -42,6 +45,7 @@ impl RuntimeConfig {
             trust_anchor: None,
             runtime_token: None,
             telemetry_token: None,
+            telemetry_token_file: None,
             poll_timeout: DEFAULT_POLL_TIMEOUT,
             poll_interval: DEFAULT_POLL_INTERVAL,
             execute_timeout: DEFAULT_EXECUTE_TIMEOUT,
@@ -67,6 +71,11 @@ impl RuntimeConfig {
         self.telemetry_token = token
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        self
+    }
+
+    pub fn with_telemetry_token_file(mut self, path: Option<PathBuf>) -> Self {
+        self.telemetry_token_file = path.filter(|p| !p.as_os_str().is_empty());
         self
     }
 }
@@ -196,6 +205,63 @@ impl RuntimeSnapshot {
             worm_events: Vec::new(),
             invariants: Vec::new(),
         }
+    }
+}
+
+/// Lê e valida de forma fail-closed um arquivo contendo o token Bearer de telemetria.
+///
+/// Em sistemas Unix, rejeita arquivos acessíveis por grupo ou outros (`mode & 0o077 != 0`),
+/// exigindo permissões restritas ao proprietário (ex.: `0600` ou `0400`). Nunca inclui o
+/// conteúdo do token em mensagens de erro.
+pub fn read_telemetry_token_file(path: &Path) -> Result<String, String> {
+    let metadata = fs::metadata(path).map_err(|err| {
+        format!(
+            "falha ao acessar arquivo de token '{}': {err}",
+            path.display()
+        )
+    })?;
+
+    if !metadata.is_file() {
+        return Err(format!(
+            "caminho do token '{}' não é um arquivo regular",
+            path.display()
+        ));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = metadata.permissions().mode() & 0o777;
+        if mode & 0o077 != 0 {
+            return Err(format!(
+                "permissões inseguras no arquivo de token '{}' (modo {:04o}; esperado 0600 ou 0400)",
+                path.display(),
+                mode
+            ));
+        }
+    }
+
+    let raw = fs::read_to_string(path)
+        .map_err(|err| format!("falha ao ler arquivo de token '{}': {err}", path.display()))?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(format!("arquivo de token '{}' está vazio", path.display()));
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err(format!(
+            "arquivo de token '{}' contém espaços em branco inválidos",
+            path.display()
+        ));
+    }
+
+    Ok(trimmed.to_string())
+}
+
+fn resolve_telemetry_token(config: &RuntimeConfig) -> Result<Option<String>, String> {
+    if let Some(path) = config.telemetry_token_file.as_deref() {
+        read_telemetry_token_file(path).map(Some)
+    } else {
+        Ok(config.telemetry_token.clone())
     }
 }
 
@@ -443,8 +509,14 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     let base = config.endpoint.trim_end_matches('/');
     let status_url = format!("{base}/status");
 
+    let telemetry_token = match resolve_telemetry_token(config) {
+        Ok(token) => token,
+        Err(err) => {
+            return RuntimeSnapshot::auth_failure(config, DataSourceMode::Unauthorized, err);
+        }
+    };
     let mut status_req = client.get(&status_url);
-    if let Some(token) = config.telemetry_token.as_deref() {
+    if let Some(token) = telemetry_token.as_deref() {
         status_req = status_req.bearer_auth(token);
     }
     let status_resp = match status_req.send().await {
@@ -457,7 +529,7 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     if !status_resp.status().is_success() {
         let status = status_resp.status();
         let body = status_resp.text().await.unwrap_or_default();
-        let reason = extract_server_error_message(status, &body, config.telemetry_token.as_deref());
+        let reason = extract_server_error_message(status, &body, telemetry_token.as_deref());
         return match status {
             reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
                 RuntimeSnapshot::auth_failure(config, DataSourceMode::Unauthorized, reason)
@@ -482,11 +554,11 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     let wormgraph_url = format!("{base}/v1/wormgraph/events?limit={DEFAULT_WORMGRAPH_POLL_LIMIT}");
     let invariants_url = format!("{base}/v1/invariants");
 
-    let telemetry_token = config.telemetry_token.as_deref();
+    let telemetry_token_ref = telemetry_token.as_deref();
     let (budget_opt, wormgraph_opt, invariants_opt) = tokio::join!(
-        fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token),
-        fetch_optional_json::<WormEventsWire>(client, &wormgraph_url, telemetry_token),
-        fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url, telemetry_token),
+        fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token_ref),
+        fetch_optional_json::<WormEventsWire>(client, &wormgraph_url, telemetry_token_ref),
+        fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url, telemetry_token_ref),
     );
 
     let mut capabilities = TelemetryCapabilities::none();
@@ -562,10 +634,22 @@ fn extract_server_error_message(
     let raw_message = serde_json::from_str::<serde_json::Value>(body)
         .ok()
         .and_then(|val| {
-            val.get("message")
+            let code = val
+                .get("error")
                 .and_then(serde_json::Value::as_str)
-                .or_else(|| val.get("error").and_then(serde_json::Value::as_str))
-                .map(ToString::to_string)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            let message = val
+                .get("message")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            match (code, message) {
+                (Some(c), Some(m)) => Some(format!("{c}: {m}")),
+                (None, Some(m)) => Some(m.to_string()),
+                (Some(c), None) => Some(c.to_string()),
+                (None, None) => None,
+            }
         })
         .unwrap_or_else(|| body.to_string());
 
@@ -697,13 +781,17 @@ impl DataSource for RuntimeDataSource {
     }
 
     fn refresh(&self) {
-        let (lock, cvar) = &*self.refresh_signal;
-        let mut seq = match lock.lock() {
-            Ok(g) => g,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        *seq = seq.wrapping_add(1);
-        cvar.notify_all();
+        if self.poller.is_some() {
+            let (lock, cvar) = &*self.refresh_signal;
+            let mut seq = match lock.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            *seq = seq.wrapping_add(1);
+            cvar.notify_all();
+        } else {
+            self.poll_once();
+        }
     }
 
     fn global_state(&self) -> GlobalState {

@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use arkhe_health::{HealthRegistry, SyncHealthCheck};
+use arkhe_health::{AsyncHealthCheck, ComponentStatus, HealthRegistry};
 use arkhe_os_core::http::{telemetry_router, RuntimeProbeState};
 use arkhe_os_core::status::{check_wormgraph_readable, WormGraphReadError};
 use arkhe_os_core::telemetry;
@@ -31,40 +31,50 @@ fn allow_empty_ledger_from_env() -> bool {
         .unwrap_or(false)
 }
 
-fn default_health_registry() -> Arc<HealthRegistry> {
+fn health_registry_for_state(probe_state: RuntimeProbeState) -> Arc<HealthRegistry> {
     let ledger_dir = std::env::var("ARKHE_LEDGER_DIR")
         .ok()
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
     let allow_empty_ledger = allow_empty_ledger_from_env();
     Arc::new(
-        HealthRegistry::new("arkhe-os-core").with_check(SyncHealthCheck::new(
+        HealthRegistry::new("arkhe-os-core").with_check(AsyncHealthCheck::new(
             "ledger_dir",
             move || {
-                let Some(dir) = ledger_dir.as_deref() else {
-                    return false;
-                };
-                let path = std::path::Path::new(dir);
-                if !path.is_dir() {
-                    return false;
-                }
-                match check_wormgraph_readable(path) {
-                    Ok(()) => true,
-                    Err(WormGraphReadError::NotFound) if allow_empty_ledger => true,
-                    Err(err) => {
-                        tracing::warn!(
-                            service = "arkhe-os-core",
-                            op = "readyz",
-                            reason = err.reason(),
-                            error = %err,
-                            "sonda /readyz falhou ao validar legibilidade do WormGraph"
-                        );
+                let state = probe_state.clone();
+                let ledger_dir = ledger_dir.clone();
+                async move {
+                    let healthy = tokio::task::spawn_blocking(move || {
+                        if state.is_wormgraph_healthy() {
+                            return true;
+                        }
+                        if allow_empty_ledger {
+                            if let Some(dir) = ledger_dir.as_deref() {
+                                let path = std::path::Path::new(dir);
+                                if path.is_dir()
+                                    && matches!(
+                                        check_wormgraph_readable(path),
+                                        Err(WormGraphReadError::NotFound)
+                                    )
+                                {
+                                    return true;
+                                }
+                            }
+                        }
                         false
-                    }
+                    })
+                    .await
+                    .unwrap_or(false);
+                    ComponentStatus::from_ready(healthy)
                 }
             },
         )),
     )
+}
+
+#[cfg(test)]
+fn default_health_registry() -> Arc<HealthRegistry> {
+    health_registry_for_state(RuntimeProbeState::from_env(true))
 }
 
 async fn metrics_auth_unconfigured() -> Response {
@@ -218,8 +228,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         .await
         .map_err(|e| format!("falha ao inicializar telemetria: {e}"))?;
 
-    let probe_app = build_probe_app(default_health_registry());
-    let telemetry_app = build_telemetry_app(RuntimeProbeState::from_env(true));
+    let probe_state = RuntimeProbeState::from_env(true);
+    let probe_app = build_probe_app(health_registry_for_state(probe_state.clone()));
+    let telemetry_app = build_telemetry_app(probe_state);
 
     let probe_addr = resolve_bind_addr();
     let probe_listener = tokio::net::TcpListener::bind(&probe_addr)
@@ -315,6 +326,7 @@ async fn shutdown_signal() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arkhe_health::SyncHealthCheck;
     use axum::{
         body::Body,
         http::{Request, StatusCode},

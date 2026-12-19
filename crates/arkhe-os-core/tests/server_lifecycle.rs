@@ -1,13 +1,15 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 #[cfg(unix)]
-fn init_wormgraph_db(ledger_dir: &std::path::Path) {
+fn init_wormgraph_db(ledger_dir: &Path) {
     let conn = rusqlite::Connection::open(ledger_dir.join("wormgraph.db"))
         .expect("falha ao inicializar wormgraph.db temporário");
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = FULL;
          CREATE TABLE IF NOT EXISTS events (
              sequence INTEGER PRIMARY KEY,
              kind INTEGER NOT NULL,

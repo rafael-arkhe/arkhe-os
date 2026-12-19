@@ -383,8 +383,12 @@ name = "arkhe-os-wormgraph"
 version = "0.1.0"
 dependencies = [
  "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=df9ca646c9c6cdf0c76fc503962cade19ad17711)",
+ "arkhe-health",
+ "arkhe-observability",
  "arkhe-os-core",
+ "arkhe-telemetry",
  "arkhe-wormgraph",
+ "axum",
  "blake3",
  "cid",
  "ed25519-dalek 3.0.0",
@@ -395,7 +399,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

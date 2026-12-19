@@ -495,57 +495,247 @@ fn is_valid_hex64(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// Retorna o catálogo tipado de ferramentas MCP com `ToolAnnotations` obrigatórias.
+pub fn tool_definitions(locale: Locale) -> Vec<ToolDefinition> {
+    vec![
+        ToolDefinition {
+            name: "arkhe_status".to_string(),
+            description: t_for(locale, "ai_mcp.tool.arkhe_status.description").to_string(),
+            input_schema: json!({"type": "object", "properties": {}}),
+            annotations: ToolAnnotations::read_only(),
+        },
+        ToolDefinition {
+            name: "arkhe_runtime_health".to_string(),
+            description: "Consulta somente leitura em GET /health do arkhe-runtime para verificar o estado real do runtime.".to_string(),
+            input_schema: json!({"type": "object", "properties": {}}),
+            annotations: ToolAnnotations::read_only(),
+        },
+        ToolDefinition {
+            name: "arkhe_evidence_get".to_string(),
+            description: "Consulta somente leitura em GET /v1/evidence/{digest} do arkhe-runtime para verificar um digest de evidência.".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "digest": {
+                        "type": "string",
+                        "description": "Digest BLAKE3 hexadecimal de 64 caracteres."
+                    }
+                },
+                "required": ["digest"]
+            }),
+            annotations: ToolAnnotations::read_only(),
+        },
+        ToolDefinition {
+            name: "arkhe_submit_work".to_string(),
+            description: "Submete trabalho governado (ProposedWork) para POST /v1/work no arkhe-runtime.".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string"},
+                    "capability": {"type": "string"},
+                    "requested_by": {"type": "string"},
+                    "proposed_work": {"type": "object"}
+                }
+            }),
+            annotations: ToolAnnotations::mutating_open_world(),
+        },
+        ToolDefinition {
+            name: "get_acal_snapshot".to_string(),
+            description: "Consulta somente leitura do snapshot observacional ACAL e disciplina epistêmica τ em GET /v1/acal/snapshot via arkhe-runtime-client. Falha fechado com τ = INCONCLUSIVO / INDETERMINADO quando o runtime estiver indisponível ou retornar payload inválido.".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+            }),
+            annotations: ToolAnnotations::read_only(),
+        },
+    ]
+}
+
 fn tools_list_payload(locale: Locale) -> Value {
     json!({
-        "tools": [
-            {
-                "name": "arkhe_status",
-                "description": t_for(locale, "ai_mcp.tool.arkhe_status.description"),
-                "inputSchema": {"type": "object", "properties": {}}
-            },
-            {
-                "name": "arkhe_runtime_health",
-                "description": "Consulta somente leitura em GET /health do arkhe-runtime para verificar o estado real do runtime.",
-                "inputSchema": {"type": "object", "properties": {}}
-            },
-            {
-                "name": "arkhe_evidence_get",
-                "description": "Consulta somente leitura em GET /v1/evidence/{digest} do arkhe-runtime para verificar um digest de evidência.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "digest": {
-                            "type": "string",
-                            "description": "Digest BLAKE3 hexadecimal de 64 caracteres."
-                        }
-                    },
-                    "required": ["digest"]
-                }
-            },
-            {
-                "name": "arkhe_submit_work",
-                "description": "Submete trabalho governado (ProposedWork) para POST /v1/work no arkhe-runtime.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "prompt": {"type": "string"},
-                        "capability": {"type": "string"},
-                        "requested_by": {"type": "string"},
-                        "proposed_work": {"type": "object"}
-                    }
-                }
-            },
-            {
-                "name": "get_acal_snapshot",
-                "description": "Consulta somente leitura do snapshot observacional ACAL e disciplina epistêmica τ em GET /v1/acal/snapshot via arkhe-runtime-client. Falha fechado com τ = INCONCLUSIVO / INDETERMINADO quando o runtime estiver indisponível ou retornar payload inválido.",
-                "inputSchema": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {}
-                }
-            }
-        ]
+        "tools": tool_definitions(locale)
     })
+}
+
+/// Retorna a lista allowlist de recursos diagnósticos/status somente leitura do servidor MCP.
+pub fn resource_descriptors() -> Vec<ResourceDescriptor> {
+    vec![
+        ResourceDescriptor {
+            uri: RESOURCE_URI_STATUS_COMPONENTS.to_string(),
+            name: "Status dos componentes do Arkhe OS".to_string(),
+            description: "Snapshot somente leitura do estado atual dos componentes do Arkhe OS."
+                .to_string(),
+            mime_type: "application/json".to_string(),
+        },
+        ResourceDescriptor {
+            uri: RESOURCE_URI_RUNTIME_HEALTH.to_string(),
+            name: "Saúde do arkhe-runtime".to_string(),
+            description:
+                "Snapshot somente leitura de conectividade e saúde do arkhe-runtime (GET /health)."
+                    .to_string(),
+            mime_type: "application/json".to_string(),
+        },
+        ResourceDescriptor {
+            uri: RESOURCE_URI_SERVER_INFO.to_string(),
+            name: "Metadados do servidor Arkhe MCP".to_string(),
+            description: "Metadados somente leitura do servidor MCP, versões de protocolo suportadas e capacidades anunciadas."
+                .to_string(),
+            mime_type: "application/json".to_string(),
+        },
+    ]
+}
+
+fn resources_list_payload() -> Value {
+    json!({
+        "resources": resource_descriptors()
+    })
+}
+
+fn resource_templates_list_payload() -> Value {
+    json!({
+        "resourceTemplates": []
+    })
+}
+
+fn invalid_resource_uri_value(id: Value, uri: Option<&str>) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {
+            "code": -32602,
+            "message": "Parâmetro `params.uri` inválido ou fora do escopo permitido (`arkhe://`).",
+            "data": {
+                "error_code": "MCP_INVALID_RESOURCE_URI",
+                "uri": uri,
+                "hint": "Consulte `resources/list` e forneça uma URI válida no esquema `arkhe://` sem sequências de travessia.",
+                "doc_url": MCP_ERRORS_DOC_URL
+            }
+        }
+    })
+}
+
+fn resource_not_found_value(id: Value, uri: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {
+            "code": -32002,
+            "message": format!("Recurso MCP não encontrado: `{uri}`."),
+            "data": {
+                "error_code": "MCP_RESOURCE_NOT_FOUND",
+                "uri": uri,
+                "hint": "Consulte `resources/list` para descobrir as URIs somente leitura anunciadas por este servidor.",
+                "doc_url": MCP_ERRORS_DOC_URL
+            }
+        }
+    })
+}
+
+fn resource_read_value(id: Value, content: ResourceContent) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {
+            "contents": [content]
+        }
+    })
+}
+
+fn validate_resource_uri(request: &Value) -> Result<&str, Option<&str>> {
+    let Some(uri) = request.pointer("/params/uri").and_then(Value::as_str) else {
+        return Err(None);
+    };
+    if uri.is_empty()
+        || uri.trim() != uri
+        || uri.bytes().any(|b| b.is_ascii_control())
+        || uri.contains("..")
+        || !uri.starts_with("arkhe://")
+    {
+        return Err(Some(uri));
+    }
+    Ok(uri)
+}
+
+fn runtime_unconfigured_health_payload() -> Value {
+    let err = McpErrorPayload::runtime_url_unconfigured();
+    json!({
+        "configured": false,
+        "reachable": false,
+        "error": err.message,
+        "error_code": err.error_code,
+        "message": err.message,
+        "hint": err.hint,
+        "doc_url": err.doc_url,
+    })
+}
+
+fn static_resource_payload(uri: &str) -> Option<Value> {
+    match uri {
+        RESOURCE_URI_STATUS_COMPONENTS => Some(json!({
+            "service": "arkhe-ai-mcp",
+            "components": component_status(),
+        })),
+        RESOURCE_URI_SERVER_INFO => Some(json!({
+            "service": "arkhe-ai-mcp",
+            "name": "arkhe-os",
+            "version": env!("CARGO_PKG_VERSION"),
+            "protocolVersions": [MCP_PROTOCOL_VERSION_LATEST, MCP_PROTOCOL_VERSION_LEGACY],
+            "capabilities": ServerCapabilities::default(),
+        })),
+        _ => None,
+    }
+}
+
+fn handle_resources_read_sync(id: Value, request: &Value) -> Value {
+    let uri = match validate_resource_uri(request) {
+        Ok(uri) => uri,
+        Err(raw) => return invalid_resource_uri_value(id, raw),
+    };
+    let payload = if uri == RESOURCE_URI_RUNTIME_HEALTH {
+        runtime_unconfigured_health_payload()
+    } else if let Some(payload) = static_resource_payload(uri) {
+        payload
+    } else {
+        return resource_not_found_value(id, uri);
+    };
+    resource_read_value(
+        id,
+        ResourceContent {
+            uri: uri.to_string(),
+            mime_type: "application/json".to_string(),
+            text: payload.to_string(),
+        },
+    )
+}
+
+async fn handle_resources_read_async(
+    id: Value,
+    request: &Value,
+    runtime: Option<&RuntimeHttpClient>,
+) -> Value {
+    let uri = match validate_resource_uri(request) {
+        Ok(uri) => uri,
+        Err(raw) => return invalid_resource_uri_value(id, raw),
+    };
+    let payload = if uri == RESOURCE_URI_RUNTIME_HEALTH {
+        match runtime {
+            Some(client) => client.check_health().await,
+            None => runtime_unconfigured_health_payload(),
+        }
+    } else if let Some(payload) = static_resource_payload(uri) {
+        payload
+    } else {
+        return resource_not_found_value(id, uri);
+    };
+    resource_read_value(
+        id,
+        ResourceContent {
+            uri: uri.to_string(),
+            mime_type: "application/json".to_string(),
+            text: payload.to_string(),
+        },
+    )
 }
 
 fn parse_error_value(locale: Locale) -> Value {
@@ -634,6 +824,9 @@ pub fn handle_rpc_value_for_locale(request: &Value, locale: Locale) -> Value {
             })
         }
         "tools/list" => tools_list_payload(locale),
+        "resources/list" => resources_list_payload(),
+        "resources/templates/list" => resource_templates_list_payload(),
+        "resources/read" => return handle_resources_read_sync(id, request),
         "tools/call" => {
             let name = request
                 .pointer("/params/name")
@@ -680,6 +873,10 @@ pub async fn handle_rpc_async_value_for_locale(
     runtime: Option<&RuntimeHttpClient>,
 ) -> Value {
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
+    if method == "resources/read" {
+        let id = request.get("id").cloned().unwrap_or(Value::Null);
+        return handle_resources_read_async(id, request, runtime).await;
+    }
     if method != "tools/call" {
         return handle_rpc_value_for_locale(request, locale);
     }

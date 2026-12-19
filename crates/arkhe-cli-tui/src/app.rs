@@ -1,6 +1,40 @@
+use std::ops::Deref;
+use std::time::{Duration, Instant};
+
 use ratatui::widgets::TableState;
 
 use crate::data::DataSource;
+
+/// TTL padrão para avisos transitórios exibidos na barra de status.
+pub const DEFAULT_NOTICE_TTL: Duration = Duration::from_secs(3);
+
+/// Aviso transitório exibido na barra de status com expiração determinística por TTL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusNotice {
+    pub message: String,
+    pub expires_at: Instant,
+}
+
+impl StatusNotice {
+    pub fn new(message: impl Into<String>, expires_at: Instant) -> Self {
+        Self {
+            message: message.into(),
+            expires_at,
+        }
+    }
+
+    pub fn is_expired(&self, now: Instant) -> bool {
+        now >= self.expires_at
+    }
+}
+
+impl Deref for StatusNotice {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        &self.message
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -61,7 +95,7 @@ pub struct App {
     pub show_help: bool,
     pub filter_active: bool,
     pub filter_query: String,
-    pub status_notice: Option<String>,
+    pub status_notice: Option<StatusNotice>,
     pub should_quit: bool,
     pub wormgraph_selected: usize,
     pub invariants_selected: usize,
@@ -132,11 +166,33 @@ impl App {
     }
 
     pub fn set_notice(&mut self, notice: impl Into<String>) {
-        self.status_notice = Some(notice.into());
+        self.set_notice_at(notice, Instant::now(), DEFAULT_NOTICE_TTL);
+    }
+
+    pub fn set_notice_at(&mut self, notice: impl Into<String>, now: Instant, ttl: Duration) {
+        self.status_notice = Some(StatusNotice::new(notice, now + ttl));
     }
 
     pub fn clear_notice(&mut self) {
         self.status_notice = None;
+    }
+
+    /// Expira `status_notice` quando o instante `now` atinge ou ultrapassa `expires_at`.
+    pub fn expire_notice_if_due(&mut self, now: Instant) -> bool {
+        if self
+            .status_notice
+            .as_ref()
+            .is_some_and(|notice| notice.is_expired(now))
+        {
+            self.status_notice = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn notice_text(&self) -> Option<&str> {
+        self.status_notice.as_deref()
     }
 
     pub fn next_screen(&mut self) {

@@ -1,4 +1,5 @@
 use std::fs;
+use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -12,7 +13,8 @@ use arkhe_os_verify::daemon::{run_boot_check, run_daemon, run_health_check};
 use arkhe_os_verify::verify::{
     verify_artifact_report, verify_envelope_report, EvidenceFile, VerifyReport,
 };
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, Parser, Subcommand};
+use clap_complete::Shell;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -33,6 +35,8 @@ enum Commands {
     Daemon(DaemonArgs),
     /// Inicia a interface interativa de terminal (TUI) do Arkhe OS
     Tui(TuiArgs),
+    /// Gera script de autocompletar para o shell especificado
+    Completions(CompletionsArgs),
 }
 
 #[derive(Debug, Args)]
@@ -70,7 +74,7 @@ struct DaemonArgs {
 
 #[derive(Debug, Args)]
 struct TuiArgs {
-    /// Endpoint HTTP do arkhe-os (também lê ARKHE_OS_URL; padrão: http://127.0.0.1:8080)
+    /// Endpoint HTTP de telemetria do arkhe-os (também lê ARKHE_OS_URL; padrão: http://127.0.0.1:8081)
     #[arg(long)]
     endpoint: Option<String>,
 
@@ -83,13 +87,26 @@ struct TuiArgs {
     demo: bool,
 }
 
+#[derive(Debug, Args)]
+struct CompletionsArgs {
+    /// Shell de destino para o script de autocompletar (bash, zsh, fish, powershell, elvish)
+    #[arg(value_enum)]
+    shell: Shell,
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
         Commands::Verify(args) => handle_verify(args),
         Commands::Daemon(args) => handle_daemon(args),
         Commands::Tui(args) => handle_tui(args),
+        Commands::Completions(args) => handle_completions(args),
     }
+}
+
+fn handle_completions(args: CompletionsArgs) -> ExitCode {
+    clap_complete::generate(args.shell, &mut Cli::command(), "arkhe", &mut io::stdout());
+    ExitCode::SUCCESS
 }
 
 fn handle_verify(args: VerifyArgs) -> ExitCode {
@@ -286,7 +303,7 @@ fn handle_tui(args: TuiArgs) -> ExitCode {
             trust_anchor,
             runtime_token,
             telemetry_token,
-            ..
+            fail_fast: _,
         } => {
             let config = RuntimeConfig::new(endpoint)
                 .with_runtime_url(runtime_url)

@@ -3,9 +3,14 @@ use clap::Parser;
 use crate::runtime::{RuntimeConfig, DEFAULT_ENDPOINT};
 
 #[derive(Debug, Clone, Parser)]
-#[command(name = "arkhe-tui", version, about = "Terminal UI para o Arkhe OS")]
+#[command(
+    name = "arkhe-tui",
+    version,
+    about = "Terminal UI para o Arkhe OS",
+    after_help = "Variáveis de ambiente:\n  ARKHE_OS_URL              Endpoint HTTP de telemetria do arkhe-os (padrão: http://127.0.0.1:8081)\n  ARKHE_OS_TELEMETRY_TOKEN  Token Bearer para autenticar /status e /v1/* no arkhe-os\n  ARKHE_RUNTIME_URL         Endpoint HTTP do arkhe-runtime para inferência em /v1/work\n  ARKHE_RUNTIME_TOKEN       Token Bearer opcional para o arkhe-runtime\n  ARKHE_TRUST_ANCHOR        Identificador opcional da âncora de confiança"
+)]
 pub struct CliArgs {
-    /// Endpoint HTTP de telemetria do arkhe-os (também lê ARKHE_OS_URL; padrão: http://127.0.0.1:8081)
+    /// Endpoint HTTP de telemetria do arkhe-os (também lê ARKHE_OS_URL e ARKHE_OS_TELEMETRY_TOKEN; padrão: http://127.0.0.1:8081)
     #[arg(long)]
     pub endpoint: Option<String>,
 
@@ -17,7 +22,7 @@ pub struct CliArgs {
     #[arg(long, default_value_t = false)]
     pub demo: bool,
 
-    /// Encerra com código de erro na inicialização se o nó arkhe-os estiver desconectado
+    /// Encerra com código de erro na inicialização se o nó arkhe-os estiver desconectado ou rejeitar autenticação
     #[arg(long, default_value_t = false)]
     pub fail_fast: bool,
 }

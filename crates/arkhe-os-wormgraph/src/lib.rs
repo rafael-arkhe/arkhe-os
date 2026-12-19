@@ -11,8 +11,16 @@ pub use arkhe_core::{
 };
 pub use arkhe_wormgraph::WormGraph as CanonicalWormGraph;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use arkhe_os_core::types::ArkheHash;
+use cid::compute_cid_v1;
+use index::sqlite::EventIndexRecord;
 use mmr::MerkleMountainRange;
+use wal::{WalConfig, WriteAheadLog};
+
+/// Tamanho máximo de lote por transação SQLite durante a reidratação do WAL.
+pub const RECOVERY_INDEX_BATCH_SIZE: usize = 10_000;
 
 /// Estado MMR respaldado por hashing real BLAKE3 via `MerkleMountainRange`.
 pub struct MmrState {
@@ -63,6 +71,7 @@ impl MmrState {
 pub struct WormGraph {
     canonical: CanonicalWormGraph,
     chain: Vec<EvidenceEnvelope>,
+    verify_chain_calls: AtomicUsize,
 }
 
 impl std::fmt::Debug for WormGraph {
@@ -78,6 +87,7 @@ impl WormGraph {
         Self {
             canonical: CanonicalWormGraph::new(),
             chain: Vec::new(),
+            verify_chain_calls: AtomicUsize::new(0),
         }
     }
 
@@ -137,6 +147,7 @@ impl WormGraph {
 
     /// Verifica a integridade causal e ausência de colisões na cadeia local.
     pub fn verify_chain(&self) -> Result<(), String> {
+        self.verify_chain_calls.fetch_add(1, Ordering::Relaxed);
         let mut expected_parent: Option<Digest32> = None;
         for (idx, envelope) in self.chain.iter().enumerate() {
             match expected_parent {
@@ -194,6 +205,68 @@ impl WormGraph {
     pub fn chain(&self) -> &[EvidenceEnvelope] {
         &self.chain
     }
+
+    /// Retorna quantas vezes `verify_chain` foi executado nesta instância.
+    pub fn verify_chain_call_count(&self) -> usize {
+        self.verify_chain_calls.load(Ordering::Relaxed)
+    }
+}
+
+/// Abre o WAL, reidrata o `WormGraph`, sincroniza o `SqliteIndex` em lotes transacionais
+/// via `tokio::task::spawn_blocking` e valida a cadeia canônica em uma única passagem.
+pub async fn recover_from_wal(wal_config: WalConfig) -> Result<(WriteAheadLog, WormGraph), String> {
+    let data_dir = wal_config.dir.clone();
+    let (wal, recovered) =
+        tokio::task::spawn_blocking(move || WriteAheadLog::open_and_recover(wal_config))
+            .await
+            .map_err(|e| format!("falha na tarefa bloqueante de recuperação do WAL: {e}"))?
+            .map_err(|e| {
+                format!(
+                    "falha ao abrir e recuperar entradas WAL em '{}': {e}",
+                    data_dir.display()
+                )
+            })?;
+
+    let mut graph = WormGraph::new();
+    let mut index_entries = Vec::with_capacity(recovered.len());
+    for (idx, payload) in recovered.into_iter().enumerate() {
+        let cid = compute_cid_v1(&payload);
+        let payload_hash = blake3::hash(&payload).as_bytes().to_vec();
+        let record_hash = graph
+            .append(idx as u64, payload, 0)
+            .await
+            .map_err(|e| format!("falha ao reidratar registro {idx} no WormGraph: {e}"))?;
+
+        index_entries.push(EventIndexRecord {
+            sequence: idx as i64,
+            kind: 0,
+            timestamp_ns: 0,
+            cid,
+            record_hash: record_hash.0.to_vec(),
+            payload_hash,
+        });
+    }
+
+    if !index_entries.is_empty() {
+        let mut index = wal.index();
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
+            for chunk in index_entries.chunks(RECOVERY_INDEX_BATCH_SIZE) {
+                index.insert_batch_if_absent(chunk).map_err(|e| {
+                    format!("falha ao indexar lote de registros no SqliteIndex: {e}")
+                })?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| format!("falha na tarefa bloqueante de indexação do SqliteIndex: {e}"))??;
+    }
+
+    graph
+        .verify_canonical()
+        .await
+        .map_err(|e| format!("falha na verificação canônica do WormGraph: {e}"))?;
+
+    Ok((wal, graph))
 }
 
 #[cfg(test)]

@@ -54,7 +54,9 @@ pub fn render_with_capabilities(
 
     render_verdict(frame, chunks[0], state, locale);
     render_metrics(frame, chunks[1], state, caps, locale);
-    if conn.mode == DataSourceMode::Disconnected {
+    if conn.is_auth_failure() {
+        render_auth_failure_footer(frame, chunks[2], conn, locale);
+    } else if conn.mode == DataSourceMode::Disconnected {
         render_disconnected_footer(frame, chunks[2], conn, locale);
     } else {
         render_footer(frame, chunks[2], state, locale);
@@ -219,6 +221,60 @@ fn render_metrics(
     ];
 
     frame.render_widget(Paragraph::new(lines), inner);
+}
+
+fn render_auth_failure_footer(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    conn: &ConnectionInfo,
+    locale: arkhe_l10n::Locale,
+) {
+    let border_color = match conn.mode {
+        DataSourceMode::AuthMisconfigured => Palette::FAILED,
+        _ => Palette::PARTIAL,
+    };
+    let block = Block::default()
+        .title(arkhe_l10n::t_for(locale, "tui.dashboard.auth.title"))
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(border_color))
+        .style(Palette::base());
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let endpoint = conn.endpoint.as_deref().unwrap_or("http://127.0.0.1:8080");
+    let reason = conn.error.as_deref().unwrap_or("HTTP 401");
+    let hint_key = match conn.mode {
+        DataSourceMode::AuthMisconfigured => "tui.dashboard.auth.hint_server_misconfigured",
+        _ => "tui.dashboard.auth.hint_token",
+    };
+
+    let lines = vec![
+        Line::from(vec![
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.dashboard.disconnected.endpoint"),
+                Palette::muted(),
+            ),
+            Span::styled(endpoint.to_string(), Palette::accent()),
+        ]),
+        Line::from(vec![
+            Span::styled(
+                arkhe_l10n::t_for(locale, "tui.dashboard.disconnected.reason"),
+                Palette::muted(),
+            ),
+            Span::styled(reason.to_string(), Style::default().fg(border_color)),
+        ]),
+        Line::from(""),
+        Line::from(Span::styled(
+            arkhe_l10n::t_for(locale, hint_key),
+            Palette::base(),
+        )),
+        Line::from(Span::styled(
+            arkhe_l10n::t_for(locale, "tui.dashboard.disconnected.hint_demo"),
+            Style::default().fg(Palette::PARTIAL),
+        )),
+    ];
+
+    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
 fn render_disconnected_footer(

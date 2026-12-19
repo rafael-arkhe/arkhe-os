@@ -422,14 +422,14 @@ fn seam_live_telemetry_populates_all_tabs_and_blocks_over_budget_infer() {
     let addr = rx.recv().expect("receive addr");
     let base_url = format!("http://{addr}");
 
-    // Sem token configurado, o cliente falha fechado como Disconnected contra servidor autenticado.
+    // Sem token configurado, o cliente falha fechado como Unauthorized contra servidor autenticado.
     let unauth_config = arkhe_cli_tui::runtime::RuntimeConfig::new(base_url.clone())
         .with_runtime_url(Some(base_url.clone()));
     let unauth_source = RuntimeDataSource::from_config_without_polling(unauth_config);
     unauth_source.poll_once();
     assert_eq!(
         unauth_source.connection_info().mode,
-        DataSourceMode::Disconnected
+        DataSourceMode::Unauthorized
     );
 
     let config = arkhe_cli_tui::runtime::RuntimeConfig::new(base_url.clone())

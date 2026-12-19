@@ -976,6 +976,11 @@ mod tests {
                 input_tokens: 1,
                 output_tokens: 1,
                 is_demo: false,
+                tau_label: None,
+                schema_active: None,
+                process_model_active: None,
+                broadcast_active: None,
+                metacognition_active: None,
             })
         }
     }
@@ -1129,6 +1134,11 @@ mod tests {
             input_tokens: 1,
             output_tokens: 1,
             is_demo: false,
+            tau_label: None,
+            schema_active: None,
+            process_model_active: None,
+            broadcast_active: None,
+            metacognition_active: None,
         };
         assert!(!infer_state.complete_for(first_id, stale_result.clone()));
         assert_eq!(infer_state.phase, InferPhase::Editing);

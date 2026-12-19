@@ -470,6 +470,28 @@ fn output_lines(
                 ),
             ]));
         }
+        let tau_label = result.resolved_tau_label();
+        let tau_color = match tau_label {
+            "CONFIRMADO" => Palette::VERIFIED,
+            "DERIVADO" => Palette::ACCENT,
+            "HIPÓTESE" | "REPORTADO" => Palette::PARTIAL,
+            _ => Palette::FAILED,
+        };
+        out.push(Line::from(vec![Span::styled(
+            format!("\u{03C4}: {tau_label}"),
+            Style::default().fg(tau_color),
+        )]));
+        let inactive_modules = result.inactive_acal_modules();
+        if !inactive_modules.is_empty() {
+            let banner = format!(
+                "\u{26A0} DEGRADAÇÃO ACAL: módulos inativos ({}) — saída sem monitoramento metacognitivo completo",
+                inactive_modules.join(", ")
+            );
+            out.push(Line::from(vec![Span::styled(
+                banner,
+                Style::default().fg(Palette::FAILED),
+            )]));
+        }
         if result.output.is_empty() {
             out.push(Line::from(""));
         } else {

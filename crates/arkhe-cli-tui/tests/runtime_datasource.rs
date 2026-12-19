@@ -82,6 +82,7 @@ fn component_state_mapping_never_fabricates_verified() {
 
     assert_eq!(map_component_state("UP"), ArkheStatus::Partial);
     assert_eq!(map_component_state("PARTIAL"), ArkheStatus::Partial);
+    assert_eq!(map_component_state("DEGRADED"), ArkheStatus::Degraded);
     assert_eq!(map_component_state("UNAVAILABLE"), ArkheStatus::Nonexistent);
     assert_eq!(map_component_state("UNBOUND"), ArkheStatus::Nonexistent);
     assert_eq!(map_component_state("FAILED"), ArkheStatus::Failed);
@@ -533,6 +534,131 @@ fn live_dashboard_and_infer_agree_on_unavailable_budget_and_unsupported_tabs() {
     assert!(inv_pt.contains("ainda não publica invariantes ao vivo"));
     let (inv_en, _) = render_screen_text(&mut app, &infer, &source, Locale::EnUs);
     assert!(inv_en.contains("does not publish live invariants yet"));
+}
+
+#[test]
+fn infer_preserves_acal_tau_and_degradation_banner() {
+    let expected_hash = *blake3::hash(b"acal-live-receipt").as_bytes();
+    let expected_hex = hex::encode(expected_hash);
+    let hex_clone = expected_hex.clone();
+
+    let router = Router::new()
+        .route("/health", get(|| async { "OK" }))
+        .route(
+            "/status",
+            get(|| async {
+                Json(json!([
+                    { "name": "liveness", "state": "UP", "detail": "ok" },
+                    { "name": "metacognition", "state": "DEGRADED", "detail": "HOT lesioned" }
+                ]))
+            }),
+        )
+        .route(
+            "/v1/work",
+            post(move |Json(body): Json<Value>| {
+                let record_hash = hex_clone.clone();
+                async move {
+                    let prompt = body
+                        .pointer("/telemetry/external_goal")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if prompt == "no_acal" {
+                        return (
+                            StatusCode::OK,
+                            Json(json!({
+                                "record_hash": record_hash,
+                                "output": "plain output",
+                                "model_id": "arkhe-runtime-v1"
+                            })),
+                        );
+                    }
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "record_hash": record_hash,
+                            "output": "proposta com monitoramento ACAL",
+                            "model_id": "arkhe-runtime-v1",
+                            "acal_summary": {
+                                "proposal_digest": record_hash,
+                                "authority": "observational_only",
+                                "acal_monitoring": {
+                                    "step_index": 3,
+                                    "tau_label": "HIPÓTESE",
+                                    "schema_active": true,
+                                    "process_model_active": true,
+                                    "broadcast_attended": true
+                                }
+                            },
+                            "acal_snapshot": {
+                                "step_index": 3,
+                                "monitored_evaluations": 1,
+                                "last_tau_label": "HIPÓTESE",
+                                "schema_active": true,
+                                "process_model_active": true,
+                                "broadcast_active": true,
+                                "metacognition_active": false,
+                                "monitoring_authority": "observational_only"
+                            }
+                        })),
+                    )
+                }
+            }),
+        );
+
+    let (addr, _server) = spawn_test_server(router);
+    let base = format!("http://{addr}");
+    let config = RuntimeConfig::new(base.clone())
+        .with_runtime_url(Some(base))
+        .with_trust_anchor(Some("arkhe:acal-node".into()));
+    let source = RuntimeDataSource::from_config_without_polling(config);
+    source.poll_once();
+
+    // Dashboard must distinguish Degraded from Partial
+    assert_eq!(source.global_state().status, ArkheStatus::Degraded);
+    let mut app = App::new();
+    let mut infer = InferState::default();
+    let (dash_text, _) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
+    assert!(
+        dash_text.contains("DEGRADED"),
+        "dashboard must render DEGRADED: {dash_text}"
+    );
+
+    // Live inference must preserve tau_label and ACAL lesion flags
+    let degraded_result = source
+        .execute("avaliar hipótese", "text_generation")
+        .expect("live /v1/work with ACAL payload should succeed");
+    assert_eq!(degraded_result.tau_label.as_deref(), Some("HIPÓTESE"));
+    assert_eq!(degraded_result.schema_active, Some(true));
+    assert_eq!(degraded_result.process_model_active, Some(true));
+    assert_eq!(degraded_result.broadcast_active, Some(true));
+    assert_eq!(degraded_result.metacognition_active, Some(false));
+    assert!(degraded_result.is_acal_degraded());
+
+    app.set_screen(Screen::Infer);
+    infer.complete(degraded_result);
+    let (infer_text, _) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
+    assert!(
+        infer_text.contains("τ: HIPÓTESE"),
+        "Infer screen must render τ: HIPÓTESE badge: {infer_text}"
+    );
+    assert!(
+        infer_text.contains("DEGRADAÇÃO ACAL") && infer_text.contains("metacognition"),
+        "Infer screen must render explicit ACAL degradation banner: {infer_text}"
+    );
+
+    // Missing ACAL payload must render explicit τ: NÃO ENCONTRADO
+    let missing_acal = source
+        .execute("no_acal", "text_generation")
+        .expect("live /v1/work without ACAL payload should succeed");
+    assert!(missing_acal.tau_label.is_none());
+    assert!(!missing_acal.is_acal_degraded());
+
+    infer.complete(missing_acal);
+    let (missing_text, _) = render_screen_text(&mut app, &infer, &source, Locale::PtBr);
+    assert!(
+        missing_text.contains("τ: NÃO ENCONTRADO"),
+        "Infer screen must render τ: NÃO ENCONTRADO when tau_label is absent: {missing_text}"
+    );
 }
 
 #[test]

@@ -10,7 +10,7 @@ use crate::envelope::{
     decode_and_verify_receipt_envelope, EnvelopeError, SuitePolicy, ML_DSA_65_PUBLIC_KEY_LEN,
 };
 use crate::gates::{gate_hash, gate_inclusion, gate_sanitization, gate_signature};
-use crate::pqc::Fips204Context;
+use crate::pqc::{verify_mldsa65_strict, Fips204Context};
 
 /// Separador de domínio canônico para digests de atualizações de regra em tempo real.
 pub const RULE_SHIFT_DOMAIN_SEPARATOR: &[u8] = b"arkhe-os:realtime-rule-shift:v1";
@@ -167,15 +167,13 @@ impl RuleShiftSequenceTracker {
         envelope: &SignedRuleShiftEnvelope,
         verifying_key: &[u8],
     ) -> Result<VerifiedRuleShift, RuleShiftError> {
-        let _ = (
-            envelope,
-            verifying_key,
-            self.last_sequence,
-            &self.seen_nonces,
-        );
-        Err(RuleShiftError::InvalidSignature(
-            "validação fail-closed de atualização de regra ainda não implementada".to_string(),
-        ))
+        let verified = verify_signed_rule_shift(envelope, verifying_key, self.last_sequence)?;
+        if self.seen_nonces.contains(&envelope.nonce) {
+            return Err(RuleShiftError::ReplayedNonce);
+        }
+        self.last_sequence = envelope.sequence;
+        self.seen_nonces.insert(envelope.nonce);
+        Ok(verified)
     }
 }
 
@@ -186,10 +184,40 @@ pub fn verify_signed_rule_shift(
     verifying_key: &[u8],
     last_applied_sequence: u64,
 ) -> Result<VerifiedRuleShift, RuleShiftError> {
-    let _ = (envelope, verifying_key, last_applied_sequence);
-    Err(RuleShiftError::InvalidSignature(
-        "validação fail-closed de atualização de regra ainda não implementada".to_string(),
-    ))
+    if envelope.rule_id.trim().is_empty() {
+        return Err(RuleShiftError::EmptyRuleId);
+    }
+    if let GateResult::Fail(err) = gate_sanitization(&envelope.policy_payload) {
+        return Err(RuleShiftError::InvalidPayload(err));
+    }
+    if envelope.nonce == [0u8; 32] {
+        return Err(RuleShiftError::ZeroNonce);
+    }
+    if envelope.sequence <= last_applied_sequence {
+        return Err(RuleShiftError::SequenceRegression {
+            expected_gt: last_applied_sequence,
+            received: envelope.sequence,
+        });
+    }
+    if envelope.signature.is_empty() {
+        return Err(RuleShiftError::UnsignedUpdate);
+    }
+
+    let digest = envelope.canonical_digest();
+    verify_mldsa65_strict(
+        verifying_key,
+        &digest,
+        &envelope.signature,
+        &envelope.fips204_context,
+    )
+    .map_err(RuleShiftError::InvalidSignature)?;
+
+    Ok(VerifiedRuleShift {
+        rule_id: envelope.rule_id.clone(),
+        sequence: envelope.sequence,
+        nonce: envelope.nonce,
+        digest,
+    })
 }
 
 /// Adaptador [`GateResult`] para [`verify_signed_rule_shift`] em modo fail-closed.

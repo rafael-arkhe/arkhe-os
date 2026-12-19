@@ -202,7 +202,10 @@ impl RuntimeHttpClient {
         if let Ok(key) = std::env::var("ARKHE_RUNTIME_DELEGATION_KEY") {
             if !key.trim().is_empty() {
                 let actor = std::env::var("ARKHE_RUNTIME_ACTOR")
-                    .unwrap_or_else(|_| "arkhe-ai-mcp".to_string());
+                    .ok()
+                    .map(|v| v.trim().to_string())
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or_else(|| "arkhe-ai-mcp".to_string());
                 if let Ok(client) =
                     Self::from_delegated_hmac(base_url.clone(), key.into_bytes(), actor)
                 {
@@ -249,12 +252,13 @@ impl RuntimeHttpClient {
     }
 
     /// Submete trabalho governado (`ProposedWork`) para `POST /v1/work` via SDK canônico.
+    ///
+    /// O ator usado na assinatura do token HMAC delegado é sempre fixado na identidade
+    /// configurada do serviço (`self.sdk.default_actor()`, definida via `ARKHE_RUNTIME_ACTOR`),
+    /// impedindo override arbitrário por `requested_by` no payload MCP.
     pub async fn submit_work_from_args(&self, args: &Value) -> Result<Value, String> {
+        let actor = self.sdk.default_actor();
         if let Some(proposed) = args.get("proposed_work").filter(|v| v.is_object()) {
-            let actor = proposed
-                .pointer("/intent/requested_by")
-                .and_then(Value::as_str)
-                .unwrap_or("arkhe-ai-mcp");
             return self
                 .sdk
                 .submit_work_value_for_actor(actor, proposed)
@@ -262,10 +266,6 @@ impl RuntimeHttpClient {
                 .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
         if args.get("intent").is_some() {
-            let actor = args
-                .pointer("/intent/requested_by")
-                .and_then(Value::as_str)
-                .unwrap_or("arkhe-ai-mcp");
             return self
                 .sdk
                 .submit_work_value_for_actor(actor, args)
@@ -290,7 +290,7 @@ impl RuntimeHttpClient {
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("arkhe-ai-mcp");
+            .unwrap_or(actor);
         let now_secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
@@ -316,7 +316,7 @@ impl RuntimeHttpClient {
         let work_value = serde_json::to_value(&work)
             .map_err(|e| format!("falha ao serializar ProposedWork para POST /v1/work: {e}"))?;
         self.sdk
-            .submit_work_value_for_actor(&work.intent.requested_by, &work_value)
+            .submit_work_value_for_actor(actor, &work_value)
             .await
             .map_err(|e| format!("POST /v1/work falhou: {e}"))
     }
@@ -331,7 +331,7 @@ impl RuntimeHttpClient {
         }
         match self
             .sdk
-            .get_evidence_value_for_actor("arkhe-ai-mcp", &trimmed)
+            .get_evidence_value_for_actor(self.sdk.default_actor(), &trimmed)
             .await
         {
             Ok(envelope) => Ok(json!({
@@ -1237,5 +1237,130 @@ mod tests {
         assert_eq!(forged_payload["epistemic_state"], "INDETERMINADO");
 
         forged_server.abort();
+    }
+
+    #[tokio::test]
+    async fn submit_work_pins_delegated_hmac_actor_to_configured_service_actor() {
+        use std::sync::{Arc, Mutex};
+
+        let delegation_key = b"test-delegation-hmac-secret-key-32bytes!".to_vec();
+        let configured_actor = "arkhe-mcp-service";
+        let observed_actors: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+
+        let key_for_mock = delegation_key.clone();
+        let observed_for_mock = Arc::clone(&observed_actors);
+
+        let app = Router::new().route(
+            "/v1/work",
+            post(move |headers: HeaderMap, Json(_body): Json<Value>| {
+                let key = key_for_mock.clone();
+                let observed = Arc::clone(&observed_for_mock);
+                async move {
+                    let auth = headers
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    let token = match auth.strip_prefix("Bearer ") {
+                        Some(t) => t,
+                        None => {
+                            return (
+                                StatusCode::UNAUTHORIZED,
+                                Json(json!({"error": "missing_bearer"})),
+                            );
+                        }
+                    };
+                    let now_unix = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or(0);
+                    let claims = match arkhe_runtime_client::verify_delegated_runtime_token(
+                        token, &key, now_unix,
+                    ) {
+                        Ok(c) => c,
+                        Err(err) => {
+                            return (
+                                StatusCode::UNAUTHORIZED,
+                                Json(json!({"error": err.to_string()})),
+                            );
+                        }
+                    };
+                    observed.lock().unwrap().push(claims.tenant_id);
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "record_hash": "d".repeat(64),
+                            "formal_verdict": "OK"
+                        })),
+                    )
+                }
+            }),
+        );
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = RuntimeHttpClient::from_delegated_hmac(
+            format!("http://{addr}"),
+            delegation_key,
+            configured_actor,
+        )
+        .expect("cliente HMAC delegado deve ser inicializado");
+
+        // 1) Formato `prompt` + `requested_by: "admin"` via chamada MCP `arkhe_submit_work`.
+        let prompt_req = json!({
+            "jsonrpc": "2.0",
+            "id": 201,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "inspecionar postura",
+                    "capability": "text_generation",
+                    "requested_by": "admin"
+                }
+            }
+        })
+        .to_string();
+        let prompt_resp = handle_rpc_async(&prompt_req, Some(&client)).await;
+        assert!(
+            prompt_resp.contains("\"isError\":false"),
+            "submissão via prompt deve suceder: {prompt_resp}"
+        );
+
+        // 2) Formato `proposed_work` com `intent.requested_by: "admin"`.
+        let proposed_res = client
+            .submit_work_from_args(&json!({
+                "proposed_work": {
+                    "intent": { "requested_by": "admin" }
+                }
+            }))
+            .await
+            .expect("submissão via proposed_work deve suceder");
+        assert_eq!(proposed_res["formal_verdict"], "OK");
+
+        // 3) Formato direto com `intent.requested_by: "admin"` na raiz.
+        let intent_res = client
+            .submit_work_from_args(&json!({
+                "intent": { "requested_by": "admin" }
+            }))
+            .await
+            .expect("submissão via intent deve suceder");
+        assert_eq!(intent_res["formal_verdict"], "OK");
+
+        let recorded = observed_actors.lock().unwrap().clone();
+        assert_eq!(
+            recorded,
+            vec![
+                configured_actor.to_string(),
+                configured_actor.to_string(),
+                configured_actor.to_string(),
+            ],
+            "o token HMAC delegado deve sempre assinar com o ator configurado do serviço, nunca com requested_by do chamador"
+        );
+
+        server.abort();
     }
 }

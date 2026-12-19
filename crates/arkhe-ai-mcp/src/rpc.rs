@@ -1075,7 +1075,7 @@ mod tests {
         assert!(!pt.contains("arkhe_get_evidence"));
         let pt_json: Value = serde_json::from_str(&pt).unwrap();
         let tools = pt_json["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 4);
+        assert_eq!(tools.len(), 5);
 
         let removed_tool = handle_rpc_for_locale(
             r#"{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"arkhe_get_evidence"}}"#,
@@ -1217,6 +1217,11 @@ mod tests {
         let requests = vec![
             json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
             json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            json!({"jsonrpc": "2.0", "id": 21, "method": "resources/list"}),
+            json!({"jsonrpc": "2.0", "id": 22, "method": "resources/templates/list"}),
+            json!({"jsonrpc": "2.0", "id": 23, "method": "resources/read", "params": {"uri": RESOURCE_URI_STATUS_COMPONENTS}}),
+            json!({"jsonrpc": "2.0", "id": 24, "method": "resources/read", "params": {"uri": "arkhe://unknown/resource"}}),
+            json!({"jsonrpc": "2.0", "id": 25, "method": "resources/read", "params": {"uri": "file:///etc/passwd"}}),
             json!({"jsonrpc": "2.0", "id": 3, "method": "ping"}),
             json!({"jsonrpc": "2.0", "id": "n1", "method": "notifications/initialized"}),
             json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "arkhe_status"}}),
@@ -1248,6 +1253,11 @@ mod tests {
         let requests = vec![
             json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
             json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            json!({"jsonrpc": "2.0", "id": 21, "method": "resources/list"}),
+            json!({"jsonrpc": "2.0", "id": 22, "method": "resources/templates/list"}),
+            json!({"jsonrpc": "2.0", "id": 23, "method": "resources/read", "params": {"uri": RESOURCE_URI_RUNTIME_HEALTH}}),
+            json!({"jsonrpc": "2.0", "id": 24, "method": "resources/read", "params": {"uri": "arkhe://unknown/resource"}}),
+            json!({"jsonrpc": "2.0", "id": 25, "method": "resources/read", "params": {"uri": "file:///etc/passwd"}}),
             json!({"jsonrpc": "2.0", "id": 3, "method": "ping"}),
             json!({"jsonrpc": "2.0", "id": 4, "method": "notifications/initialized"}),
             json!({"jsonrpc": "2.0", "id": 5, "method": "tools/execute"}),
@@ -1648,6 +1658,186 @@ mod tests {
             ],
             "o token HMAC delegado deve sempre assinar com o ator configurado do serviço, nunca com requested_by do chamador"
         );
+
+        server.abort();
+    }
+
+    #[test]
+    fn initialize_advertises_tools_and_resources_capabilities() {
+        let resp = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 301,
+            "method": "initialize",
+            "params": { "protocolVersion": MCP_PROTOCOL_VERSION_LATEST }
+        }));
+        let capabilities = &resp["result"]["capabilities"];
+        assert!(
+            capabilities.get("tools").is_some(),
+            "initialize deve anunciar capabilities.tools: {resp}"
+        );
+        assert!(
+            capabilities.get("resources").is_some(),
+            "initialize deve anunciar capabilities.resources: {resp}"
+        );
+        assert_eq!(capabilities["resources"]["subscribe"], false);
+        assert_eq!(capabilities["resources"]["listChanged"], false);
+    }
+
+    #[test]
+    fn tools_list_includes_valid_annotations_for_all_registered_tools() {
+        let resp = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 302,
+            "method": "tools/list"
+        }));
+        let raw_tools = resp["result"]["tools"]
+            .as_array()
+            .expect("tools/list deve retornar array");
+        assert!(!raw_tools.is_empty());
+
+        for tool in raw_tools {
+            let def: ToolDefinition = serde_json::from_value(tool.clone())
+                .unwrap_or_else(|err| panic!("tool sem ToolAnnotations válidas ({err}): {tool}"));
+            let ann = tool
+                .get("annotations")
+                .expect("toda tool deve incluir annotations em camelCase");
+            assert!(ann.get("readOnlyHint").and_then(Value::as_bool).is_some());
+            assert!(ann
+                .get("destructiveHint")
+                .and_then(Value::as_bool)
+                .is_some());
+            assert!(ann.get("idempotentHint").and_then(Value::as_bool).is_some());
+            assert!(ann.get("openWorldHint").and_then(Value::as_bool).is_some());
+
+            if def.name == "arkhe_submit_work" {
+                assert_eq!(def.annotations, ToolAnnotations::mutating_open_world());
+                assert!(!def.annotations.read_only_hint);
+                assert!(def.annotations.destructive_hint);
+                assert!(!def.annotations.idempotent_hint);
+                assert!(def.annotations.open_world_hint);
+            } else {
+                assert_eq!(
+                    def.annotations,
+                    ToolAnnotations::read_only(),
+                    "ferramenta somente leitura `{}` deve ter ToolAnnotations::read_only()",
+                    def.name
+                );
+                assert!(def.annotations.read_only_hint);
+                assert!(!def.annotations.destructive_hint);
+                assert!(def.annotations.idempotent_hint);
+                assert!(!def.annotations.open_world_hint);
+            }
+        }
+    }
+
+    #[test]
+    fn resources_list_and_read_return_valid_content_and_fail_closed_on_invalid_or_unknown_uri() {
+        let list_resp = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 303,
+            "method": "resources/list"
+        }));
+        let resources: Vec<ResourceDescriptor> =
+            serde_json::from_value(list_resp["result"]["resources"].clone())
+                .expect("resources/list deve retornar lista válida de ResourceDescriptor");
+        assert_eq!(resources.len(), 3);
+
+        for resource in &resources {
+            assert!(resource.uri.starts_with("arkhe://"));
+            assert_eq!(resource.mime_type, "application/json");
+            let read_resp = handle_rpc_value(&json!({
+                "jsonrpc": "2.0",
+                "id": 304,
+                "method": "resources/read",
+                "params": { "uri": resource.uri }
+            }));
+            let contents: Vec<ResourceContent> = serde_json::from_value(
+                read_resp["result"]["contents"].clone(),
+            )
+            .unwrap_or_else(|err| {
+                panic!(
+                    "resources/read falhou para `{}` ({err}): {read_resp}",
+                    resource.uri
+                )
+            });
+            assert_eq!(contents.len(), 1);
+            assert_eq!(contents[0].uri, resource.uri);
+            assert_eq!(contents[0].mime_type, "application/json");
+            let parsed_body: Value = serde_json::from_str(&contents[0].text)
+                .expect("conteúdo textual do recurso deve ser JSON válido");
+            assert!(parsed_body.is_object());
+        }
+
+        let templates_resp = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 305,
+            "method": "resources/templates/list"
+        }));
+        assert_eq!(templates_resp["result"]["resourceTemplates"], json!([]));
+
+        // URI desconhecida dentro do esquema arkhe:// -> -32002 (MCP_RESOURCE_NOT_FOUND)
+        let unknown_resp = handle_rpc_value(&json!({
+            "jsonrpc": "2.0",
+            "id": 306,
+            "method": "resources/read",
+            "params": { "uri": "arkhe://secrets/private-key" }
+        }));
+        assert_eq!(unknown_resp["error"]["code"], -32002);
+        assert_eq!(
+            unknown_resp["error"]["data"]["error_code"],
+            "MCP_RESOURCE_NOT_FOUND"
+        );
+
+        // URIs fora do escopo permitido, com travessia ou ausentes -> -32602 (MCP_INVALID_RESOURCE_URI)
+        for bad_req in [
+            json!({"jsonrpc": "2.0", "id": 307, "method": "resources/read", "params": {"uri": "file:///etc/passwd"}}),
+            json!({"jsonrpc": "2.0", "id": 308, "method": "resources/read", "params": {"uri": "arkhe://status/../secrets"}}),
+            json!({"jsonrpc": "2.0", "id": 309, "method": "resources/read", "params": {"uri": ""}}),
+            json!({"jsonrpc": "2.0", "id": 310, "method": "resources/read", "params": {}}),
+        ] {
+            let err_resp = handle_rpc_value(&bad_req);
+            assert_eq!(
+                err_resp["error"]["code"], -32602,
+                "esperado -32602 para {bad_req}, obtido: {err_resp}"
+            );
+            assert_eq!(
+                err_resp["error"]["data"]["error_code"],
+                "MCP_INVALID_RESOURCE_URI"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn async_resources_read_runtime_health_queries_configured_runtime() {
+        let app = Router::new().route(
+            "/health",
+            get(|| async { Json(json!({ "status": "ok", "service": "arkhe-runtime" })) }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = RuntimeHttpClient::new(format!("http://{addr}"), None);
+        let resp = handle_rpc_async_value(
+            &json!({
+                "jsonrpc": "2.0",
+                "id": 311,
+                "method": "resources/read",
+                "params": { "uri": RESOURCE_URI_RUNTIME_HEALTH }
+            }),
+            Some(&client),
+        )
+        .await;
+        let contents: Vec<ResourceContent> =
+            serde_json::from_value(resp["result"]["contents"].clone()).unwrap();
+        assert_eq!(contents.len(), 1);
+        assert_eq!(contents[0].uri, RESOURCE_URI_RUNTIME_HEALTH);
+        let body: Value = serde_json::from_str(&contents[0].text).unwrap();
+        assert_eq!(body["configured"], true);
+        assert_eq!(body["reachable"], true);
+        assert_eq!(body["body"]["service"], "arkhe-runtime");
 
         server.abort();
     }

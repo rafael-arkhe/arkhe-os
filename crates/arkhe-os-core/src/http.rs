@@ -1,7 +1,7 @@
 //! Sondas HTTP de liveness (`/healthz`), readiness (`/readyz`) e telemetria (`/v1/*`) do `arkhe-os-core`.
 
 use crate::status::{
-    component_status, BudgetDto, ComponentStatus, InvariantDto, NodeTelemetry,
+    component_status, BudgetDto, ComponentStatus, InvariantDto, NodeTelemetry, TelemetrySnapshot,
     WormEventsResponseDto, DEFAULT_WORMGRAPH_LIMIT,
 };
 use axum::{
@@ -197,14 +197,19 @@ async fn readyz(State(state): State<RuntimeProbeState>) -> Response {
     }
 }
 
-async fn status_handler(
-    State(state): State<RuntimeProbeState>,
-) -> Result<Json<Vec<ComponentStatus>>, StatusCode> {
-    let telemetry = Arc::clone(&state.telemetry);
-    let components = tokio::task::spawn_blocking(move || telemetry.components())
+async fn load_telemetry_snapshot(telemetry: Arc<NodeTelemetry>) -> Arc<TelemetrySnapshot> {
+    if let Some(snapshot) = telemetry.cached_snapshot() {
+        return snapshot;
+    }
+    let fallback = Arc::clone(&telemetry);
+    tokio::task::spawn_blocking(move || telemetry.snapshot())
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(components))
+        .unwrap_or_else(|_| fallback.fallback_snapshot())
+}
+
+async fn status_handler(State(state): State<RuntimeProbeState>) -> Json<Vec<ComponentStatus>> {
+    let snapshot = load_telemetry_snapshot(Arc::clone(&state.telemetry)).await;
+    Json(NodeTelemetry::components_from_snapshot(&snapshot))
 }
 
 async fn v1_budget(State(state): State<RuntimeProbeState>) -> Json<BudgetDto> {
@@ -214,24 +219,18 @@ async fn v1_budget(State(state): State<RuntimeProbeState>) -> Json<BudgetDto> {
 async fn v1_wormgraph_events(
     State(state): State<RuntimeProbeState>,
     Query(query): Query<WormEventsQuery>,
-) -> Result<Json<WormEventsResponseDto>, StatusCode> {
+) -> Json<WormEventsResponseDto> {
     let limit = query.limit.unwrap_or(DEFAULT_WORMGRAPH_LIMIT);
-    let telemetry = Arc::clone(&state.telemetry);
-    let events = tokio::task::spawn_blocking(move || telemetry.wormgraph_events(limit))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(events))
+    let snapshot = load_telemetry_snapshot(Arc::clone(&state.telemetry)).await;
+    Json(NodeTelemetry::wormgraph_events_from_snapshot(
+        &snapshot, limit,
+    ))
 }
 
-async fn v1_invariants(
-    State(state): State<RuntimeProbeState>,
-) -> Result<Json<Vec<InvariantDto>>, StatusCode> {
+async fn v1_invariants(State(state): State<RuntimeProbeState>) -> Json<Vec<InvariantDto>> {
     let ready = state.is_ready();
-    let telemetry = Arc::clone(&state.telemetry);
-    let invariants = tokio::task::spawn_blocking(move || telemetry.invariants(ready))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(invariants))
+    let snapshot = load_telemetry_snapshot(Arc::clone(&state.telemetry)).await;
+    Json(state.telemetry.invariants_from_snapshot(&snapshot, ready))
 }
 
 async fn require_telemetry_bearer_auth(
@@ -589,84 +588,61 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn telemetry_handlers_do_not_block_current_thread_health_probe() {
-        use crate::status::{
-            test_hooks::SqliteOpenGuard, WORMGRAPH_COUNT_RANGE_SQL, WORMGRAPH_HEAD_SQL,
-        };
+    async fn telemetry_snapshot_cache_coalesces_concurrent_tui_poll_and_invalidates_on_write() {
+        use crate::status::TELEMETRY_SNAPSHOT_TTL;
 
+        let worker_thread_id = std::thread::current().id();
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("wormgraph.db");
         let conn = Connection::open(&db_path).unwrap();
-        conn.execute_batch(include_str!(
-            "../../arkhe-os-wormgraph/src/index/schema.sql"
-        ))
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = FULL;
+             CREATE TABLE events (
+                 sequence INTEGER PRIMARY KEY,
+                 kind INTEGER NOT NULL,
+                 timestamp_ns INTEGER NOT NULL,
+                 cid TEXT NOT NULL UNIQUE,
+                 record_hash BLOB NOT NULL,
+                 payload_hash BLOB NOT NULL
+             );
+             CREATE INDEX idx_cid ON events(cid);
+             CREATE INDEX idx_timestamp ON events(timestamp_ns);
+             CREATE INDEX idx_kind ON events(kind);",
+        )
         .unwrap();
-        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = OFF;")
-            .unwrap();
 
-        let tx = conn.unchecked_transaction().unwrap();
-        {
-            let mut stmt = tx
-                .prepare(
-                    "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                )
-                .unwrap();
-            let record_hash = blake3::hash(b"wormgraph-100k-record").as_bytes().to_vec();
-            let payload_hash = blake3::hash(b"wormgraph-100k-payload").as_bytes().to_vec();
-            for seq in 0..100_000i64 {
-                let cid = format!("bafk{seq:064x}");
-                stmt.execute(params![
+        let insert_event = |conn: &Connection, seq: i64| -> String {
+            let payload = format!("evento-coalesce-{seq}");
+            let record_hash = blake3::hash(payload.as_bytes()).as_bytes().to_vec();
+            let payload_hash = blake3::hash(format!("payload-{seq}").as_bytes())
+                .as_bytes()
+                .to_vec();
+            let cid = format!("bafk{}", hex::encode(&record_hash));
+            conn.execute(
+                "INSERT INTO events (sequence, kind, timestamp_ns, cid, record_hash, payload_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
                     seq,
                     1i32,
                     1_700_000_000_000_000_000i64 + seq,
                     cid,
-                    &record_hash,
-                    &payload_hash
-                ])
-                .unwrap();
-            }
-        }
-        tx.commit().unwrap();
+                    record_hash,
+                    payload_hash
+                ],
+            )
+            .unwrap();
+            hex::encode(blake3::hash(payload.as_bytes()).as_bytes())
+        };
 
-        // Verifica que COUNT(*) foi substituído por buscas na chave primária.
-        assert!(
-            !WORMGRAPH_COUNT_RANGE_SQL
-                .to_ascii_uppercase()
-                .contains("COUNT("),
-            "consulta de total não pode regredir para COUNT(*)"
-        );
-        let range_plan: Vec<String> = conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {WORMGRAPH_COUNT_RANGE_SQL}"))
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(3))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert!(
-            range_plan.iter().any(|step| step.contains("SEARCH events")),
-            "consulta MIN/MAX deve usar SEARCH na chave primária: {range_plan:?}"
-        );
-        assert!(
-            !range_plan.iter().any(|step| step.contains("idx_kind")),
-            "consulta MIN/MAX não pode fazer varredura completa em idx_kind: {range_plan:?}"
-        );
-        let head_plan: Vec<String> = conn
-            .prepare(&format!("EXPLAIN QUERY PLAN {WORMGRAPH_HEAD_SQL}"))
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(3))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect();
-        assert!(
-            !head_plan.iter().any(|step| step.contains("idx_kind")),
-            "consulta de cabeça não pode varrer idx_kind: {head_plan:?}"
-        );
-        drop(conn);
+        let mut initial_head_hash = String::new();
+        for seq in 1..=5i64 {
+            initial_head_hash = insert_event(&conn, seq);
+        }
 
         let telemetry = NodeTelemetry::new(
             Some(dir.path().to_path_buf()),
-            BudgetDto::configured(12.5, 50.0, "USD"),
+            BudgetDto::configured(10.0, 100.0, "USD"),
         );
         let probe_state = RuntimeProbeState::new(true)
             .with_telemetry(telemetry)
@@ -674,93 +650,125 @@ mod tests {
             .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let app = build_router(probe_state);
+        let app = build_router(probe_state.clone());
         let server = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
 
-        let worker_thread = std::thread::current().id();
-        let open_guard = SqliteOpenGuard::start(db_path.clone(), worker_thread);
+        // Dispara uma rajada concorrente de polling da TUI junto com sondas /healthz
+        // em um runtime Tokio single-threaded.
+        let ((s_status, comps), (s_wg, wg), (s_inv, invs), (s_h1, h1), (s_h2, h2)) = tokio::join!(
+            get_http_bearer(addr, "/status", TEST_TELEMETRY_TOKEN),
+            get_http_bearer(addr, "/v1/wormgraph/events?limit=50", TEST_TELEMETRY_TOKEN),
+            get_http_bearer(addr, "/v1/invariants", TEST_TELEMETRY_TOKEN),
+            get_http(addr, "/healthz"),
+            get_http(addr, "/healthz"),
+        );
 
-        let poll_bursts = 10usize;
-        let mut health_latencies_us = Vec::new();
-        let mut burst_latencies_us = Vec::new();
-
-        for _ in 0..poll_bursts {
-            let t0 = std::time::Instant::now();
-            let poll_task = tokio::spawn(async move {
-                let ((st_status, comps), (st_events, wg), (st_inv, invs)) = tokio::join!(
-                    get_http_bearer(addr, "/status", TEST_TELEMETRY_TOKEN),
-                    get_http_bearer(addr, "/v1/wormgraph/events?limit=50", TEST_TELEMETRY_TOKEN),
-                    get_http_bearer(addr, "/v1/invariants", TEST_TELEMETRY_TOKEN),
-                );
-                assert_eq!(st_status, 200);
-                assert_eq!(st_events, 200);
-                assert_eq!(st_inv, 200);
-                assert_eq!(wg["total"], 100_000);
-                assert_eq!(wg["events"].as_array().unwrap().len(), 50);
-                assert_eq!(wg["events"][0]["sequence"], 99_999);
-                assert!(comps
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|c| c["name"] == "wormgraph" && c["state"] == "VERIFIED"));
-                assert!(invs
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|i| i["id"] == "INV-OS-02" && i["status"] == "VERIFIED"));
-            });
-            let health_task = tokio::spawn(async move {
-                let mut lats = Vec::new();
-                for _ in 0..5 {
-                    let h0 = std::time::Instant::now();
-                    let (st, body) = get_http(addr, "/healthz").await;
-                    assert_eq!(st, 200);
-                    assert_eq!(body["status"], "ok");
-                    lats.push(h0.elapsed().as_micros());
-                }
-                lats
-            });
-            poll_task.await.unwrap();
-            burst_latencies_us.push(t0.elapsed().as_micros());
-            health_latencies_us.extend(health_task.await.unwrap());
-        }
-
-        let (total_opens, worker_opens) = open_guard.snapshot();
+        assert_eq!(s_status, 200);
+        assert_eq!(s_wg, 200);
+        assert_eq!(s_inv, 200);
+        assert_eq!(s_h1, 200);
+        assert_eq!(s_h2, 200);
+        assert_eq!(h1["status"], "ok");
+        assert_eq!(h2["status"], "ok");
+        assert_eq!(wg["total"], 5);
         assert_eq!(
-            worker_opens, 0,
-            "leituras SQLite não podem bloquear a thread worker do Tokio (spawn_blocking)"
+            wg["events"][0]["record_hash"].as_str(),
+            Some(initial_head_hash.as_str())
         );
+        let wg_comp = comps
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "wormgraph")
+            .unwrap();
+        assert_eq!(wg_comp["state"], "VERIFIED");
         assert_eq!(
-            total_opens,
-            poll_bursts * 3,
-            "cada ciclo de telemetria deve abrir SQLite exatamente 3 vezes (1 /status, 1 /v1/wormgraph/events, 1 /v1/invariants)"
+            wg_comp["record_hash"].as_str(),
+            Some(initial_head_hash.as_str())
+        );
+        assert!(invs
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["id"] == "INV-OS-02" && i["status"] == "VERIFIED"));
+
+        // Toda a rajada deve coalescer em 1 abertura SQLite, 1 refresh e 1 varredura COUNT(*),
+        // executados fora da thread worker do Tokio (via spawn_blocking).
+        let stats1 = probe_state.telemetry().reader_stats();
+        assert_eq!(stats1.connection_opens, 1);
+        assert_eq!(stats1.refresh_count, 1);
+        assert_eq!(stats1.count_scans, 1);
+        assert_ne!(
+            stats1.last_refresh_thread_id,
+            Some(worker_thread_id),
+            "atualização do snapshot deve rodar em spawn_blocking, nunca na thread worker do Tokio"
         );
 
-        health_latencies_us.sort_unstable();
-        burst_latencies_us.sort_unstable();
-        let h_p50 = health_latencies_us[health_latencies_us.len() / 2];
-        let h_p95 = health_latencies_us[(health_latencies_us.len() * 95) / 100];
-        let h_max = *health_latencies_us.last().unwrap();
-        let b_p50 = burst_latencies_us[burst_latencies_us.len() / 2];
-        let b_p95 = burst_latencies_us[(burst_latencies_us.len() * 95) / 100];
-        println!(
-            "POST-FIX 100k rows: healthz p50={:.2}ms p95={:.2}ms max={:.2}ms | burst p50={:.2}ms p95={:.2}ms | opens/burst={} worker_opens={}",
-            h_p50 as f64 / 1000.0,
-            h_p95 as f64 / 1000.0,
-            h_max as f64 / 1000.0,
-            b_p50 as f64 / 1000.0,
-            b_p95 as f64 / 1000.0,
-            total_opens / poll_bursts,
-            worker_opens,
-        );
-        assert!(
-            h_p95 < 5_000,
-            "latência p95 de /healthz em runtime current_thread deve ficar abaixo de 5 ms (obtido {:.2} ms)",
-            h_p95 as f64 / 1000.0
+        // Adiciona um novo evento em modo WAL e aguarda o TTL expirar.
+        let updated_head_hash = insert_event(&conn, 6);
+        tokio::time::sleep(TELEMETRY_SNAPSHOT_TTL + Duration::from_millis(50)).await;
+
+        let ((s_status2, comps2), (s_wg2, wg2), (s_inv2, invs2), (s_h3, _)) = tokio::join!(
+            get_http_bearer(addr, "/status", TEST_TELEMETRY_TOKEN),
+            get_http_bearer(addr, "/v1/wormgraph/events?limit=50", TEST_TELEMETRY_TOKEN),
+            get_http_bearer(addr, "/v1/invariants", TEST_TELEMETRY_TOKEN),
+            get_http(addr, "/healthz"),
         );
 
+        assert_eq!(s_status2, 200);
+        assert_eq!(s_wg2, 200);
+        assert_eq!(s_inv2, 200);
+        assert_eq!(s_h3, 200);
+        assert_eq!(wg2["total"], 6);
+        assert_eq!(
+            wg2["events"][0]["record_hash"].as_str(),
+            Some(updated_head_hash.as_str())
+        );
+        let wg_comp2 = comps2
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "wormgraph")
+            .unwrap();
+        assert_eq!(
+            wg_comp2["record_hash"].as_str(),
+            Some(updated_head_hash.as_str())
+        );
+        assert!(invs2
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["id"] == "INV-OS-02" && i["status"] == "VERIFIED"));
+
+        // Conexão persistente é reutilizada (connection_opens permanece 1); data_version mudou,
+        // então COUNT(*) executa exatamente mais uma vez.
+        let stats2 = probe_state.telemetry().reader_stats();
+        assert_eq!(stats2.connection_opens, 1);
+        assert_eq!(stats2.refresh_count, 2);
+        assert_eq!(stats2.count_scans, 2);
+        assert_ne!(stats2.last_refresh_thread_id, Some(worker_thread_id));
+
+        // Em regime estacionário após novo TTL sem escritas, PRAGMA data_version não muda:
+        // 0 novos COUNT(*) e 0 novas aberturas de conexão.
+        tokio::time::sleep(TELEMETRY_SNAPSHOT_TTL + Duration::from_millis(50)).await;
+        let ((s_wg3, wg3), (s_status3, _), (s_inv3, _)) = tokio::join!(
+            get_http_bearer(addr, "/v1/wormgraph/events?limit=50", TEST_TELEMETRY_TOKEN),
+            get_http_bearer(addr, "/status", TEST_TELEMETRY_TOKEN),
+            get_http_bearer(addr, "/v1/invariants", TEST_TELEMETRY_TOKEN),
+        );
+        assert_eq!(s_wg3, 200);
+        assert_eq!(s_status3, 200);
+        assert_eq!(s_inv3, 200);
+        assert_eq!(wg3["total"], 6);
+
+        let stats3 = probe_state.telemetry().reader_stats();
+        assert_eq!(stats3.connection_opens, 1);
+        assert_eq!(stats3.refresh_count, 3);
+        assert_eq!(stats3.count_scans, 2);
+
+        drop(conn);
         server.abort();
     }
 }

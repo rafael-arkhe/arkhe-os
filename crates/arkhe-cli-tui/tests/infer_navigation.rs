@@ -398,6 +398,10 @@ fn sample_result(output: String) -> InferenceResult {
         tau_label: None,
         acal_degraded: false,
         acal_degraded_modules: Vec::new(),
+        schema_active: None,
+        process_model_active: None,
+        broadcast_active: None,
+        metacognition_active: None,
     }
 }
 
@@ -434,6 +438,10 @@ fn infer_output_modal_scrolls_and_closes_without_quitting() {
         tau_label: None,
         acal_degraded: false,
         acal_degraded_modules: Vec::new(),
+        schema_active: None,
+        process_model_active: None,
+        broadcast_active: None,
+        metacognition_active: None,
     });
     assert_eq!(infer.phase, InferPhase::Done);
 
@@ -604,6 +612,10 @@ fn infer_history_recalls_prompt_and_capability_after_reset() {
             tau_label: None,
             acal_degraded: false,
             acal_degraded_modules: Vec::new(),
+            schema_active: None,
+            process_model_active: None,
+            broadcast_active: None,
+            metacognition_active: None,
         });
         assert_eq!(infer.phase, InferPhase::Done);
     };

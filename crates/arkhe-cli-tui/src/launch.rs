@@ -7,10 +7,10 @@ use crate::runtime::{RuntimeConfig, DEFAULT_ENDPOINT};
     name = "arkhe-tui",
     version,
     about = "Terminal UI para o Arkhe OS",
-    after_help = "Variáveis de ambiente:\n  ARKHE_OS_URL              Endpoint HTTP do arkhe-os (padrão: http://127.0.0.1:8080)\n  ARKHE_OS_TELEMETRY_TOKEN  Token Bearer para autenticar /status e /v1/* no arkhe-os\n  ARKHE_RUNTIME_URL         Endpoint HTTP do arkhe-runtime para inferência em /v1/work\n  ARKHE_RUNTIME_TOKEN       Token Bearer opcional para o arkhe-runtime\n  ARKHE_TRUST_ANCHOR        Identificador opcional da âncora de confiança"
+    after_help = "Variáveis de ambiente:\n  ARKHE_OS_URL              Endpoint HTTP de telemetria do arkhe-os (padrão: http://127.0.0.1:8081)\n  ARKHE_OS_TELEMETRY_TOKEN  Token Bearer para autenticar /status e /v1/* no arkhe-os\n  ARKHE_RUNTIME_URL         Endpoint HTTP do arkhe-runtime para inferência em /v1/work\n  ARKHE_RUNTIME_TOKEN       Token Bearer opcional para o arkhe-runtime\n  ARKHE_TRUST_ANCHOR        Identificador opcional da âncora de confiança"
 )]
 pub struct CliArgs {
-    /// Endpoint HTTP do arkhe-os (também lê ARKHE_OS_URL e ARKHE_OS_TELEMETRY_TOKEN; padrão: http://127.0.0.1:8080)
+    /// Endpoint HTTP de telemetria do arkhe-os (também lê ARKHE_OS_URL e ARKHE_OS_TELEMETRY_TOKEN; padrão: http://127.0.0.1:8081)
     #[arg(long)]
     pub endpoint: Option<String>,
 

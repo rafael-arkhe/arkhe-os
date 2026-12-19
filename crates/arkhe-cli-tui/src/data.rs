@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 pub enum ArkheStatus {
     Verified,
     Partial,
+    Degraded,
     Failed,
     #[default]
     Nonexistent,
@@ -12,9 +13,10 @@ pub enum ArkheStatus {
 }
 
 impl ArkheStatus {
-    pub const ALL: [ArkheStatus; 6] = [
+    pub const ALL: [ArkheStatus; 7] = [
         ArkheStatus::Verified,
         ArkheStatus::Partial,
+        ArkheStatus::Degraded,
         ArkheStatus::Failed,
         ArkheStatus::Nonexistent,
         ArkheStatus::Pending,
@@ -25,6 +27,7 @@ impl ArkheStatus {
         match self {
             ArkheStatus::Verified => "\u{2713}",
             ArkheStatus::Partial => "\u{26A0}",
+            ArkheStatus::Degraded => "\u{25BC}",
             ArkheStatus::Failed => "\u{2717}",
             ArkheStatus::Nonexistent => "\u{25CB}",
             ArkheStatus::Pending => "\u{25D0}",
@@ -36,6 +39,7 @@ impl ArkheStatus {
         match self {
             ArkheStatus::Verified => "VERIFIED",
             ArkheStatus::Partial => "PARTIAL",
+            ArkheStatus::Degraded => "DEGRADED",
             ArkheStatus::Failed => "FAILED",
             ArkheStatus::Nonexistent => "NONEXISTENT",
             ArkheStatus::Pending => "PENDING",
@@ -466,6 +470,48 @@ pub struct InferenceResult {
     pub acal_degraded: bool,
     #[serde(default)]
     pub acal_degraded_modules: Vec<String>,
+    #[serde(default)]
+    pub schema_active: Option<bool>,
+    #[serde(default)]
+    pub process_model_active: Option<bool>,
+    #[serde(default)]
+    pub broadcast_active: Option<bool>,
+    #[serde(default)]
+    pub metacognition_active: Option<bool>,
+}
+
+impl InferenceResult {
+    pub const TAU_NOT_FOUND: &'static str = "NÃO ENCONTRADO";
+
+    pub fn resolved_tau_label(&self) -> &str {
+        self.tau_label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|raw| normalize_tau_label(raw).unwrap_or(raw))
+            .unwrap_or(Self::TAU_NOT_FOUND)
+    }
+
+    pub fn inactive_acal_modules(&self) -> Vec<&'static str> {
+        let mut inactive = Vec::new();
+        if self.schema_active == Some(false) {
+            inactive.push("schema");
+        }
+        if self.process_model_active == Some(false) {
+            inactive.push("process_model");
+        }
+        if self.broadcast_active == Some(false) {
+            inactive.push("broadcast");
+        }
+        if self.metacognition_active == Some(false) {
+            inactive.push("metacognition");
+        }
+        inactive
+    }
+
+    pub fn is_acal_degraded(&self) -> bool {
+        self.acal_degraded || !self.inactive_acal_modules().is_empty()
+    }
 }
 
 pub trait DataSource: Send + Sync {
@@ -573,6 +619,10 @@ impl DataSource for MockDataSource {
             tau_label: Some("REPORTADO".into()),
             acal_degraded: false,
             acal_degraded_modules: Vec::new(),
+            schema_active: None,
+            process_model_active: None,
+            broadcast_active: None,
+            metacognition_active: None,
         })
     }
 }

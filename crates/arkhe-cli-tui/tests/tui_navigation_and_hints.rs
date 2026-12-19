@@ -480,6 +480,10 @@ fn pt_br_startup_and_screens_have_no_obsolete_or_english_copy() {
         tau_label: None,
         acal_degraded: false,
         acal_degraded_modules: Vec::new(),
+        schema_active: None,
+        process_model_active: None,
+        broadcast_active: None,
+        metacognition_active: None,
     });
     let (infer_pt, _, _) = render_frame(120, 24, &mut app, &infer_done, &data, Locale::PtBr);
     assert!(infer_pt.contains("veredito:"));

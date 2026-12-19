@@ -74,7 +74,7 @@ struct DaemonArgs {
 
 #[derive(Debug, Args)]
 struct TuiArgs {
-    /// Endpoint HTTP do arkhe-os (também lê ARKHE_OS_URL; padrão: http://127.0.0.1:8080)
+    /// Endpoint HTTP de telemetria do arkhe-os (também lê ARKHE_OS_URL; padrão: http://127.0.0.1:8081)
     #[arg(long)]
     endpoint: Option<String>,
 

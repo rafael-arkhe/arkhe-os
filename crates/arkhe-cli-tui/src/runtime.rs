@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arkhe_runtime_client::{
     ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
-    TelemetryInput, WorkIntentType,
+    TelemetryInput, WorkExecutionResponse, WorkIntentType,
 };
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +15,7 @@ use crate::data::{
     Invariant, InvariantCategory, TelemetryCapabilities, WormEvent, WormEventKind,
 };
 
-pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8080";
+pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8081";
 pub const DEFAULT_POLL_TIMEOUT: Duration = Duration::from_millis(800);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub const DEFAULT_EXECUTE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -207,7 +207,8 @@ impl RuntimeSnapshot {
 /// cryptographic `record_hash`, and process liveness (`UP`) is not verification.
 pub fn map_component_state(state: &str) -> ArkheStatus {
     match state.trim().to_ascii_uppercase().as_str() {
-        "UP" | "PARTIAL" | "DEGRADED" => ArkheStatus::Partial,
+        "UP" | "PARTIAL" => ArkheStatus::Partial,
+        "DEGRADED" => ArkheStatus::Degraded,
         "UNAVAILABLE" | "UNBOUND" | "NONEXISTENT" | "STUB" => ArkheStatus::Nonexistent,
         "FAILED" | "ERROR" | "DOWN" => ArkheStatus::Failed,
         "PENDING" => ArkheStatus::Pending,
@@ -269,6 +270,8 @@ pub fn map_components(
         ArkheStatus::Failed
     } else if gates.iter().any(|g| g.status == ArkheStatus::Blocked) {
         ArkheStatus::Blocked
+    } else if gates.iter().any(|g| g.status == ArkheStatus::Degraded) {
+        ArkheStatus::Degraded
     } else if gates.iter().any(|g| g.status == ArkheStatus::Partial) {
         ArkheStatus::Partial
     } else if gates.iter().any(|g| g.status == ArkheStatus::Pending) {
@@ -441,22 +444,7 @@ impl Drop for RuntimeDataSource {
 
 async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> RuntimeSnapshot {
     let base = config.endpoint.trim_end_matches('/');
-    let health_url = format!("{base}/health");
     let status_url = format!("{base}/status");
-
-    let health_resp = match client.get(&health_url).send().await {
-        Ok(resp) => resp,
-        Err(err) => {
-            return RuntimeSnapshot::disconnected(config, format!("GET /health: {err}"));
-        }
-    };
-
-    if !health_resp.status().is_success() {
-        return RuntimeSnapshot::disconnected(
-            config,
-            format!("GET /health HTTP {}", health_resp.status().as_u16()),
-        );
-    }
 
     let mut status_req = client.get(&status_url);
     if let Some(token) = config.telemetry_token.as_deref() {
@@ -681,7 +669,8 @@ fn map_invariant_category(raw: &str) -> InvariantCategory {
 fn map_invariant_status(raw: &str) -> ArkheStatus {
     match raw.trim().to_ascii_uppercase().as_str() {
         "VERIFIED" | "OK" | "PASS" => ArkheStatus::Verified,
-        "PARTIAL" | "DEGRADED" => ArkheStatus::Partial,
+        "PARTIAL" => ArkheStatus::Partial,
+        "DEGRADED" => ArkheStatus::Degraded,
         "FAILED" | "FAIL" | "ERROR" => ArkheStatus::Failed,
         "PENDING" => ArkheStatus::Pending,
         "BLOCKED" => ArkheStatus::Blocked,
@@ -886,44 +875,30 @@ impl DataSource for RuntimeDataSource {
                     ),
                 })?;
 
-            let parsed: arkhe_runtime_client::WorkExecutionResponse =
-                serde_json::from_value(raw_response.clone()).map_err(|_| {
+            let parsed: WorkExecutionResponse = serde_json::from_value(raw_response.clone())
+                .map_err(|_| {
                     arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
                 })?;
 
-            let acal_snapshot: Option<AcalSnapshotState> = raw_response
-                .get("acal_snapshot")
-                .cloned()
-                .and_then(|v| serde_json::from_value(v).ok());
-            let acal_summary_tau = raw_response
+            let acal_summary_str = raw_response
                 .get("acal_summary")
-                .and_then(|v| v.as_str())
+                .and_then(serde_json::Value::as_str)
                 .and_then(normalize_tau_label);
             let acal_eval_tau = raw_response
                 .get("acal_evaluation")
                 .and_then(|v| v.get("tau_label"))
-                .and_then(|v| v.as_str())
+                .and_then(serde_json::Value::as_str)
                 .and_then(normalize_tau_label);
-            let snapshot_tau = acal_snapshot
-                .as_ref()
-                .and_then(|s| s.tau_label.as_deref())
-                .and_then(normalize_tau_label);
-            let tau_label = acal_summary_tau
-                .or(snapshot_tau)
-                .or(acal_eval_tau)
-                .map(str::to_string);
-            let acal_degraded = acal_snapshot
-                .as_ref()
-                .is_some_and(AcalSnapshotState::is_degraded);
-            let acal_degraded_modules = acal_snapshot
-                .as_ref()
-                .map(|s| {
-                    s.degraded_modules()
-                        .into_iter()
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default();
+            let acal_envelope = WorkAcalEnvelope {
+                acal_summary: raw_response
+                    .get("acal_summary")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok()),
+                acal_snapshot: raw_response
+                    .get("acal_snapshot")
+                    .cloned()
+                    .and_then(|v| serde_json::from_value(v).ok()),
+            };
 
             let record_hash = parse_hash32(&parsed.record_hash).ok_or_else(|| {
                 arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
@@ -940,6 +915,78 @@ impl DataSource for RuntimeDataSource {
                 .or_else(|| parsed.formal_verdict.clone())
                 .unwrap_or_else(|| "OK".to_string());
 
+            let tau_label = acal_summary_str
+                .or_else(|| {
+                    acal_envelope
+                        .acal_summary
+                        .as_ref()
+                        .and_then(|s| s.resolved_tau_label())
+                })
+                .or_else(|| {
+                    acal_envelope
+                        .acal_snapshot
+                        .as_ref()
+                        .and_then(|s| s.resolved_tau_label())
+                })
+                .or(acal_eval_tau)
+                .map(|raw| normalize_tau_label(raw).unwrap_or(raw).to_string());
+
+            let schema_active = acal_envelope
+                .acal_snapshot
+                .as_ref()
+                .and_then(|s| s.schema_active)
+                .or_else(|| {
+                    acal_envelope
+                        .acal_summary
+                        .as_ref()
+                        .and_then(|s| s.resolved_schema_active())
+                });
+            let process_model_active = acal_envelope
+                .acal_snapshot
+                .as_ref()
+                .and_then(|s| s.process_model_active)
+                .or_else(|| {
+                    acal_envelope
+                        .acal_summary
+                        .as_ref()
+                        .and_then(|s| s.resolved_process_model_active())
+                });
+            let broadcast_active = acal_envelope
+                .acal_snapshot
+                .as_ref()
+                .and_then(|s| s.broadcast_active)
+                .or_else(|| {
+                    acal_envelope
+                        .acal_summary
+                        .as_ref()
+                        .and_then(|s| s.resolved_broadcast_active())
+                });
+            let metacognition_active = acal_envelope
+                .acal_snapshot
+                .as_ref()
+                .and_then(|s| s.metacognition_active)
+                .or_else(|| {
+                    acal_envelope
+                        .acal_summary
+                        .as_ref()
+                        .and_then(|s| s.resolved_metacognition_active())
+                });
+
+            let mut acal_degraded_modules = Vec::new();
+            if schema_active == Some(false) {
+                acal_degraded_modules.push("schema".to_string());
+            }
+            if process_model_active == Some(false) {
+                acal_degraded_modules.push("process_model".to_string());
+            }
+            if broadcast_active == Some(false) {
+                acal_degraded_modules.push("broadcast".to_string());
+            }
+            if metacognition_active == Some(false) {
+                acal_degraded_modules.push("metacognition".to_string());
+            }
+            let acal_degraded = !acal_degraded_modules.is_empty();
+
             Ok(InferenceResult {
                 output,
                 model_id: parsed.model_id.unwrap_or_else(|| "arkhe-runtime".into()),
@@ -955,8 +1002,126 @@ impl DataSource for RuntimeDataSource {
                 tau_label,
                 acal_degraded,
                 acal_degraded_modules,
+                schema_active,
+                process_model_active,
+                broadcast_active,
+                metacognition_active,
             })
         })
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct WorkAcalEnvelope {
+    #[serde(default)]
+    acal_summary: Option<WorkAcalSummary>,
+    #[serde(default)]
+    acal_snapshot: Option<WorkAcalSnapshot>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct WorkAcalMonitoring {
+    #[serde(default)]
+    tau_label: Option<String>,
+    #[serde(default)]
+    schema_active: Option<bool>,
+    #[serde(default)]
+    process_model_active: Option<bool>,
+    #[serde(default)]
+    broadcast_active: Option<bool>,
+    #[serde(default)]
+    metacognition_active: Option<bool>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct WorkAcalSummary {
+    #[serde(default)]
+    tau_label: Option<String>,
+    #[serde(default)]
+    schema_active: Option<bool>,
+    #[serde(default)]
+    process_model_active: Option<bool>,
+    #[serde(default)]
+    broadcast_active: Option<bool>,
+    #[serde(default)]
+    metacognition_active: Option<bool>,
+    #[serde(default)]
+    acal_monitoring: Option<WorkAcalMonitoring>,
+}
+
+impl WorkAcalSummary {
+    fn resolved_tau_label(&self) -> Option<&str> {
+        self.tau_label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                self.acal_monitoring
+                    .as_ref()
+                    .and_then(|m| m.tau_label.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
+    }
+
+    fn resolved_schema_active(&self) -> Option<bool> {
+        self.schema_active
+            .or_else(|| self.acal_monitoring.as_ref().and_then(|m| m.schema_active))
+    }
+
+    fn resolved_process_model_active(&self) -> Option<bool> {
+        self.process_model_active.or_else(|| {
+            self.acal_monitoring
+                .as_ref()
+                .and_then(|m| m.process_model_active)
+        })
+    }
+
+    fn resolved_broadcast_active(&self) -> Option<bool> {
+        self.broadcast_active.or_else(|| {
+            self.acal_monitoring
+                .as_ref()
+                .and_then(|m| m.broadcast_active)
+        })
+    }
+
+    fn resolved_metacognition_active(&self) -> Option<bool> {
+        self.metacognition_active.or_else(|| {
+            self.acal_monitoring
+                .as_ref()
+                .and_then(|m| m.metacognition_active)
+        })
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct WorkAcalSnapshot {
+    #[serde(default)]
+    last_tau_label: Option<String>,
+    #[serde(default)]
+    tau_label: Option<String>,
+    #[serde(default)]
+    schema_active: Option<bool>,
+    #[serde(default)]
+    process_model_active: Option<bool>,
+    #[serde(default)]
+    broadcast_active: Option<bool>,
+    #[serde(default)]
+    metacognition_active: Option<bool>,
+}
+
+impl WorkAcalSnapshot {
+    fn resolved_tau_label(&self) -> Option<&str> {
+        self.last_tau_label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                self.tau_label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
     }
 }
 

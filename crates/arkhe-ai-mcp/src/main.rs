@@ -60,6 +60,8 @@ async fn main() -> ExitCode {
     }
 
     if std::env::args().skip(1).any(|arg| arg == "--stdio") {
+        // Modo stdio: não inicializa arkhe_telemetry (que escreve NDJSON em stdout)
+        // para garantir que apenas quadros JSON-RPC 2.0 válidos sejam emitidos em stdout.
         let runtime = RuntimeHttpClient::from_env();
         return match run_stdio(runtime.as_ref()).await {
             Ok(()) => ExitCode::SUCCESS,

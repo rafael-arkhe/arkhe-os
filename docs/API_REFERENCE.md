@@ -18,7 +18,7 @@ Retorna o estado de saúde básico do nó.
 
 ---
 
-## 2. Endpoints HTTP/REST — Servidor MCP de IA (`arkhe-mcp`)
+## 2. Servidor MCP de IA (`arkhe-mcp`)
 
 **Porta Padrão**: `8081` (configurável via `ARKHE_MCP_ADDR`)
 

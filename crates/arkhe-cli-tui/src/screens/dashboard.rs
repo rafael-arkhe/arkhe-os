@@ -294,7 +294,10 @@ fn render_disconnected_footer(
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let endpoint = conn.endpoint.as_deref().unwrap_or("http://127.0.0.1:8080");
+    let endpoint = conn
+        .endpoint
+        .as_deref()
+        .unwrap_or(crate::runtime::DEFAULT_ENDPOINT);
     let reason = conn.error.as_deref().unwrap_or("unreachable");
 
     let lines = vec![
@@ -380,6 +383,12 @@ fn render_footer(
             },
         ]),
     ];
+    if state.status == crate::data::ArkheStatus::Degraded {
+        lines.push(Line::from(Span::styled(
+            "\u{25BC} DEGRADED: componente(s) em operação degradada — verifique os gates e módulos ACAL",
+            Style::default().fg(Palette::FAILED),
+        )));
+    }
 
     if let Some(acal) = &state.acal {
         let tau = acal.canonical_tau();

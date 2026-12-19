@@ -15,6 +15,7 @@ pub fn badge_content(status: ArkheStatus) -> BadgeContent {
     let style = match status {
         ArkheStatus::Verified => Style::default().fg(Palette::VERIFIED),
         ArkheStatus::Partial => Style::default().fg(Palette::PARTIAL),
+        ArkheStatus::Degraded => Style::default().fg(Palette::FAILED),
         ArkheStatus::Failed => Style::default().fg(Palette::FAILED),
         ArkheStatus::Nonexistent => Style::default().fg(Palette::DIM),
         ArkheStatus::Pending => Style::default().fg(Palette::PENDING),

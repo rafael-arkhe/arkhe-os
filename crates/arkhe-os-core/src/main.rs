@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,6 +17,7 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
+const DEFAULT_TELEMETRY_BIND_ADDR: &str = "127.0.0.1:8081";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn default_health_registry() -> Arc<HealthRegistry> {
@@ -62,13 +64,18 @@ async fn metrics_with_bearer(headers: HeaderMap, expected: Arc<String>) -> Respo
     arkhe_observability::axum_metrics::metrics_handler().await
 }
 
-fn build_app_with_state(registry: Arc<HealthRegistry>, probe_state: RuntimeProbeState) -> Router {
-    let bearer_token = probe_state.telemetry_token().map(str::to_owned);
+fn build_probe_app(registry: Arc<HealthRegistry>) -> Router {
     let router = Router::new()
         .route("/health", get(|| async { "OK" }))
-        .merge(telemetry_router(probe_state))
         .merge(arkhe_health::axum::router(registry))
         .layer(middleware::from_fn(telemetry::http_trace_middleware));
+    arkhe_observability::apply_http_metrics_layer(router, "arkhe-os-core")
+}
+
+fn build_telemetry_app(probe_state: RuntimeProbeState) -> Router {
+    let bearer_token = probe_state.telemetry_token().map(str::to_owned);
+    let router =
+        telemetry_router(probe_state).layer(middleware::from_fn(telemetry::http_trace_middleware));
     let router = match bearer_token {
         Some(token) => {
             let expected = Arc::new(token);
@@ -83,10 +90,6 @@ fn build_app_with_state(registry: Arc<HealthRegistry>, probe_state: RuntimeProbe
         None => router.route("/metrics", get(metrics_auth_unconfigured)),
     };
     arkhe_observability::apply_http_metrics_layer(router, "arkhe-os-core")
-}
-
-fn build_app(registry: Arc<HealthRegistry>) -> Router {
-    build_app_with_state(registry, RuntimeProbeState::from_env(true))
 }
 
 #[tokio::main]
@@ -115,6 +118,27 @@ fn resolve_bind_addr() -> String {
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| DEFAULT_BIND_ADDR.to_string())
+}
+
+fn parse_telemetry_bind_addr(raw: Option<&str>) -> Result<SocketAddr, String> {
+    let raw_addr = raw
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(DEFAULT_TELEMETRY_BIND_ADDR);
+    let addr: SocketAddr = raw_addr
+        .parse()
+        .map_err(|e| format!("endereço ARKHE_OS_TELEMETRY_ADDR inválido '{raw_addr}': {e}"))?;
+    if !addr.ip().is_loopback() {
+        return Err(format!(
+            "ARKHE_OS_TELEMETRY_ADDR deve usar endereço loopback (127.0.0.0/8 ou ::1), recebido '{addr}'"
+        ));
+    }
+    Ok(addr)
+}
+
+fn resolve_telemetry_bind_addr() -> Result<SocketAddr, String> {
+    let raw = std::env::var("ARKHE_OS_TELEMETRY_ADDR").ok();
+    parse_telemetry_bind_addr(raw.as_deref())
 }
 
 fn resolve_probe_addr(bind_addr: &str) -> String {
@@ -159,23 +183,68 @@ async fn probe_readyz(addr: &str) -> Result<(), String> {
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let telemetry_addr = resolve_telemetry_bind_addr()?;
+
     let telemetry_guard = arkhe_telemetry::init("arkhe-os", "info")
         .await
         .map_err(|e| format!("falha ao inicializar telemetria: {e}"))?;
 
-    let app = build_app(default_health_registry());
+    let probe_app = build_probe_app(default_health_registry());
+    let telemetry_app = build_telemetry_app(RuntimeProbeState::from_env(true));
 
-    let addr = resolve_bind_addr();
-    let listener = tokio::net::TcpListener::bind(&addr)
+    let probe_addr = resolve_bind_addr();
+    let probe_listener = tokio::net::TcpListener::bind(&probe_addr)
         .await
-        .map_err(|e| format!("falha ao vincular endereço {addr}: {e}"))?;
-    let local_addr = listener.local_addr()?;
-    tracing::info!(addr = %local_addr, "arkhe-os em execução em {local_addr}");
+        .map_err(|e| format!("falha ao vincular endereço {probe_addr}: {e}"))?;
+    let probe_local_addr = probe_listener.local_addr()?;
 
-    let serve_result = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+    let telemetry_listener = tokio::net::TcpListener::bind(telemetry_addr)
         .await
-        .map_err(|e| format!("falha ao servir HTTP em {local_addr}: {e}"));
+        .map_err(|e| format!("falha ao vincular endereço de telemetria {telemetry_addr}: {e}"))?;
+    let telemetry_local_addr = telemetry_listener.local_addr()?;
+
+    tracing::info!(addr = %probe_local_addr, "arkhe-os em execução em {probe_local_addr}");
+    tracing::info!(
+        telemetry_addr = %telemetry_local_addr,
+        "telemetria loopback do arkhe-os em execução em {telemetry_local_addr}"
+    );
+
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let signal_tx = shutdown_tx.clone();
+    let shutdown_task = tokio::spawn(async move {
+        shutdown_signal().await;
+        let _ = signal_tx.send(true);
+    });
+
+    let mut probe_rx = shutdown_rx.clone();
+    let probe_tx = shutdown_tx.clone();
+    let probe_server = async move {
+        let res = axum::serve(probe_listener, probe_app)
+            .with_graceful_shutdown(async move {
+                let _ = probe_rx.wait_for(|&triggered| triggered).await;
+            })
+            .await
+            .map_err(|e| format!("falha ao servir HTTP em {probe_local_addr}: {e}"));
+        let _ = probe_tx.send(true);
+        res
+    };
+
+    let mut telemetry_rx = shutdown_rx;
+    let telemetry_tx = shutdown_tx;
+    let telemetry_server = async move {
+        let res = axum::serve(telemetry_listener, telemetry_app)
+            .with_graceful_shutdown(async move {
+                let _ = telemetry_rx.wait_for(|&triggered| triggered).await;
+            })
+            .await
+            .map_err(|e| format!("falha ao servir telemetria HTTP em {telemetry_local_addr}: {e}"));
+        let _ = telemetry_tx.send(true);
+        res
+    };
+
+    let (probe_res, telemetry_res) = tokio::join!(probe_server, telemetry_server);
+    shutdown_task.abort();
+    let serve_result = probe_res.and(telemetry_res);
 
     if serve_result.is_ok() {
         tracing::info!("arkhe-os encerrado com sucesso");
@@ -241,22 +310,105 @@ mod tests {
         assert_eq!(DEFAULT_BIND_ADDR, "127.0.0.1:8080");
     }
 
+    #[test]
+    fn resolve_telemetry_bind_addr_enforces_loopback_only() {
+        assert_eq!(
+            parse_telemetry_bind_addr(None).unwrap(),
+            "127.0.0.1:8081".parse::<SocketAddr>().unwrap()
+        );
+        assert_eq!(
+            parse_telemetry_bind_addr(Some("   ")).unwrap(),
+            "127.0.0.1:8081".parse::<SocketAddr>().unwrap()
+        );
+        assert_eq!(
+            parse_telemetry_bind_addr(Some("127.0.0.1:0")).unwrap(),
+            "127.0.0.1:0".parse::<SocketAddr>().unwrap()
+        );
+        assert_eq!(
+            parse_telemetry_bind_addr(Some("[::1]:8081")).unwrap(),
+            "[::1]:8081".parse::<SocketAddr>().unwrap()
+        );
+
+        for invalid in [
+            "0.0.0.0:8081",
+            "[::]:8081",
+            "192.168.1.10:8081",
+            "10.0.0.1:8081",
+            "not-an-addr",
+        ] {
+            assert!(
+                parse_telemetry_bind_addr(Some(invalid)).is_err(),
+                "endereço não loopback ou inválido '{invalid}' deve ser rejeitado"
+            );
+        }
+
+        let prev = std::env::var_os("ARKHE_OS_TELEMETRY_ADDR");
+        std::env::remove_var("ARKHE_OS_TELEMETRY_ADDR");
+        assert_eq!(
+            resolve_telemetry_bind_addr().unwrap(),
+            "127.0.0.1:8081".parse::<SocketAddr>().unwrap()
+        );
+        std::env::set_var("ARKHE_OS_TELEMETRY_ADDR", "0.0.0.0:8081");
+        assert!(resolve_telemetry_bind_addr().is_err());
+        match prev {
+            Some(val) => std::env::set_var("ARKHE_OS_TELEMETRY_ADDR", val),
+            None => std::env::remove_var("ARKHE_OS_TELEMETRY_ADDR"),
+        }
+    }
+
+    #[tokio::test]
+    async fn probe_app_isolates_telemetry_and_metrics_routes() {
+        let probe_app = build_probe_app(default_health_registry());
+
+        for allowed in ["/health", "/healthz"] {
+            let resp = probe_app
+                .clone()
+                .oneshot(Request::get(allowed).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::OK,
+                "sonda pública {allowed} deve retornar HTTP 200"
+            );
+        }
+
+        for isolated in [
+            "/status",
+            "/v1/budget",
+            "/v1/wormgraph/events",
+            "/v1/invariants",
+            "/metrics",
+        ] {
+            let resp = probe_app
+                .clone()
+                .oneshot(Request::get(isolated).body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                resp.status(),
+                StatusCode::NOT_FOUND,
+                "rota operacional {isolated} deve retornar HTTP 404 no listener público de sondas"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn metrics_endpoint_exposes_http_counters_and_histograms() {
+        let probe_app = build_probe_app(default_health_registry());
         let probe_state = RuntimeProbeState::new(true)
             .with_telemetry_token(TEST_TELEMETRY_TOKEN)
             .unwrap();
-        let app = build_app_with_state(default_health_registry(), probe_state);
+        let telemetry_app = build_telemetry_app(probe_state);
         let auth_header = format!("Bearer {TEST_TELEMETRY_TOKEN}");
 
-        let health = app
-            .clone()
+        let health = probe_app
             .oneshot(Request::get("/health").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(health.status(), StatusCode::OK);
 
-        let status_unauth = app
+        let status_unauth = telemetry_app
             .clone()
             .oneshot(Request::get("/status").body(Body::empty()).unwrap())
             .await
@@ -270,7 +422,7 @@ mod tests {
             Some("Bearer")
         );
 
-        let status = app
+        let status = telemetry_app
             .clone()
             .oneshot(
                 Request::get("/status")
@@ -293,7 +445,7 @@ mod tests {
         .unwrap();
         assert!(status_body.contains("liveness"));
 
-        let metrics_unauth = app
+        let metrics_unauth = telemetry_app
             .clone()
             .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
             .await
@@ -307,7 +459,7 @@ mod tests {
             Some("Bearer")
         );
 
-        let metrics_resp = app
+        let metrics_resp = telemetry_app
             .oneshot(
                 Request::get("/metrics")
                     .header(axum::http::header::AUTHORIZATION, &auth_header)
@@ -341,7 +493,7 @@ mod tests {
         ));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let app = build_app(registry);
+        let app = build_probe_app(registry);
         let server = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
@@ -373,11 +525,11 @@ mod tests {
 
     #[tokio::test]
     async fn main_app_exposes_v1_telemetry_endpoints() {
-        // 1. Sem token configurado -> todos os endpoints de telemetria e /metrics falham fechados (503).
-        let unconfigured_app =
-            build_app_with_state(default_health_registry(), RuntimeProbeState::new(true));
+        // 1. Sem token configurado -> sondas continuam 200 e todos os endpoints de telemetria e /metrics falham fechados (503).
+        let probe_app = build_probe_app(default_health_registry());
+        let unconfigured_app = build_telemetry_app(RuntimeProbeState::new(true));
         for probe in ["/health", "/healthz"] {
-            let resp = unconfigured_app
+            let resp = probe_app
                 .clone()
                 .oneshot(Request::get(probe).body(Body::empty()).unwrap())
                 .await
@@ -407,7 +559,7 @@ mod tests {
         let probe_state = RuntimeProbeState::new(true)
             .with_telemetry_token(TEST_TELEMETRY_TOKEN)
             .unwrap();
-        let app = build_app_with_state(default_health_registry(), probe_state);
+        let app = build_telemetry_app(probe_state);
         let auth_header = format!("Bearer {TEST_TELEMETRY_TOKEN}");
 
         for path in [
@@ -461,7 +613,7 @@ mod tests {
 
         // 1. ARKHE_LEDGER_DIR não definido -> /readyz retorna 503, /healthz permanece 200.
         std::env::remove_var("ARKHE_LEDGER_DIR");
-        let app_unset = build_app(default_health_registry());
+        let app_unset = build_probe_app(default_health_registry());
         let resp_unset = app_unset
             .clone()
             .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
@@ -489,7 +641,7 @@ mod tests {
 
         // 2. ARKHE_LEDGER_DIR vazio -> /readyz retorna 503.
         std::env::set_var("ARKHE_LEDGER_DIR", "   ");
-        let app_empty = build_app(default_health_registry());
+        let app_empty = build_probe_app(default_health_registry());
         let resp_empty = app_empty
             .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
             .await
@@ -503,7 +655,7 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&missing_dir);
         std::env::set_var("ARKHE_LEDGER_DIR", &missing_dir);
-        let app_missing = build_app(default_health_registry());
+        let app_missing = build_probe_app(default_health_registry());
         let resp_missing = app_missing
             .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
             .await
@@ -513,7 +665,7 @@ mod tests {
         // 4. ARKHE_LEDGER_DIR apontando para diretório existente -> /readyz retorna 200.
         std::fs::create_dir_all(&missing_dir).unwrap();
         std::env::set_var("ARKHE_LEDGER_DIR", &missing_dir);
-        let app_valid = build_app(default_health_registry());
+        let app_valid = build_probe_app(default_health_registry());
         let resp_valid = app_valid
             .clone()
             .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())

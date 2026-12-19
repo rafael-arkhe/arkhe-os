@@ -979,6 +979,10 @@ mod tests {
                 tau_label: None,
                 acal_degraded: false,
                 acal_degraded_modules: Vec::new(),
+                schema_active: None,
+                process_model_active: None,
+                broadcast_active: None,
+                metacognition_active: None,
             })
         }
     }
@@ -1135,6 +1139,10 @@ mod tests {
             tau_label: None,
             acal_degraded: false,
             acal_degraded_modules: Vec::new(),
+            schema_active: None,
+            process_model_active: None,
+            broadcast_active: None,
+            metacognition_active: None,
         };
         assert!(!infer_state.complete_for(first_id, stale_result.clone()));
         assert_eq!(infer_state.phase, InferPhase::Editing);

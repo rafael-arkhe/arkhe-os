@@ -225,6 +225,10 @@ impl DataSource for DemoDataSource {
             tau_label: Some("REPORTADO".into()),
             acal_degraded: false,
             acal_degraded_modules: Vec::new(),
+            schema_active: None,
+            process_model_active: None,
+            broadcast_active: None,
+            metacognition_active: None,
         })
     }
 }

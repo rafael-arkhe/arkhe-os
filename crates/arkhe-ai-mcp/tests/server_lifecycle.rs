@@ -214,3 +214,178 @@ fn arkhe_mcp_stdio_completes_initialize_tools_list_and_ping_roundtrip() {
     assert_eq!(parsed[3]["id"], 4);
     assert_eq!(parsed[3]["result"]["isError"], false);
 }
+
+#[test]
+fn test_mcp_tools_list_includes_annotations_and_resources_lifecycle() {
+    use std::time::{Duration, Instant};
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_arkhe-mcp"))
+        .arg("--stdio")
+        .env_remove("LISTEN_FDS")
+        .env_remove("LISTEN_PID")
+        .env_remove("ARKHE_RUNTIME_URL")
+        .env_remove("ARKHE_MCP_TOKEN")
+        .env("ARKHE_MCP_ADDR", "127.0.0.1:0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("falha ao iniciar arkhe-mcp --stdio");
+
+    {
+        let mut stdin = child.stdin.take().expect("stdin ausente");
+        let frames = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+            r#"{"jsonrpc":"2.0","id":3,"method":"resources/list"}"#,
+            r#"{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"arkhe://status/components"}}"#,
+            r#"{"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"arkhe://inexistente"}}"#,
+            r#"{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"file:///etc/passwd"}}"#,
+        ];
+        for frame in frames {
+            writeln!(stdin, "{frame}").expect("falha ao gravar quadro JSON-RPC em stdin");
+        }
+        stdin.flush().expect("falha ao descarregar stdin");
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        match child
+            .try_wait()
+            .expect("falha ao consultar estado do filho")
+        {
+            Some(status) => break status,
+            None if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("arkhe-mcp --stdio não encerrou após EOF em stdin (timeout de 5s)");
+            }
+            None => std::thread::sleep(Duration::from_millis(25)),
+        }
+    };
+
+    let mut stdout_raw = String::new();
+    child
+        .stdout
+        .take()
+        .expect("stdout ausente")
+        .read_to_string(&mut stdout_raw)
+        .expect("falha ao ler stdout");
+    let mut stderr_raw = String::new();
+    child
+        .stderr
+        .take()
+        .expect("stderr ausente")
+        .read_to_string(&mut stderr_raw)
+        .expect("falha ao ler stderr");
+
+    assert!(
+        status.success(),
+        "arkhe-mcp --stdio encerrou com falha: {status:?}; stderr={stderr_raw}"
+    );
+
+    let lines: Vec<&str> = stdout_raw.lines().collect();
+    assert_eq!(
+        lines.len(),
+        6,
+        "esperadas exatamente 6 respostas JSON-RPC em stdout; obtido: {lines:?}"
+    );
+
+    let parsed: Vec<serde_json::Value> = lines
+        .iter()
+        .map(|line| {
+            serde_json::from_str(line)
+                .unwrap_or_else(|e| panic!("linha não-JSON em stdout ({e}): {line:?}"))
+        })
+        .collect();
+
+    // 1. initialize anuncia capabilities.resources e capabilities.tools
+    assert_eq!(parsed[0]["id"], 1);
+    assert_eq!(parsed[0]["result"]["protocolVersion"], "2025-03-26");
+    assert!(
+        parsed[0]["result"]["capabilities"]["tools"].is_object(),
+        "capabilities.tools ausente: {}",
+        parsed[0]
+    );
+    assert!(
+        parsed[0]["result"]["capabilities"]["resources"].is_object(),
+        "capabilities.resources ausente: {}",
+        parsed[0]
+    );
+
+    // 2. tools/list retorna annotations válidas para 100% das tools registradas
+    assert_eq!(parsed[1]["id"], 2);
+    let tools = parsed[1]["result"]["tools"]
+        .as_array()
+        .expect("tools/list deve retornar array");
+    assert_eq!(tools.len(), 5);
+    for tool in tools {
+        let name = tool["name"].as_str().expect("nome da tool ausente");
+        let annotations = tool
+            .get("annotations")
+            .unwrap_or_else(|| panic!("tool `{name}` sem annotations: {tool}"));
+        let read_only = annotations["readOnlyHint"]
+            .as_bool()
+            .expect("readOnlyHint booleano esperado");
+        let destructive = annotations["destructiveHint"]
+            .as_bool()
+            .expect("destructiveHint booleano esperado");
+        let idempotent = annotations["idempotentHint"]
+            .as_bool()
+            .expect("idempotentHint booleano esperado");
+        let open_world = annotations["openWorldHint"]
+            .as_bool()
+            .expect("openWorldHint booleano esperado");
+        if name == "arkhe_submit_work" {
+            assert!(!read_only && destructive && !idempotent && open_world);
+        } else {
+            assert!(read_only && !destructive && idempotent && !open_world);
+        }
+    }
+
+    // 3. resources/list anuncia recursos somente leitura
+    assert_eq!(parsed[2]["id"], 3);
+    let resources = parsed[2]["result"]["resources"]
+        .as_array()
+        .expect("resources/list deve retornar array");
+    assert!(
+        resources
+            .iter()
+            .any(|r| r["uri"] == "arkhe://status/components"),
+        "URI arkhe://status/components deve estar anunciada em resources/list: {resources:?}"
+    );
+
+    // 4. resources/read retorna conteúdo válido para URI anunciada
+    assert_eq!(parsed[3]["id"], 4);
+    let contents = parsed[3]["result"]["contents"]
+        .as_array()
+        .expect("resources/read deve retornar array contents");
+    assert_eq!(contents.len(), 1);
+    assert_eq!(contents[0]["uri"], "arkhe://status/components");
+    assert_eq!(contents[0]["mimeType"], "application/json");
+    let body: serde_json::Value = serde_json::from_str(
+        contents[0]["text"]
+            .as_str()
+            .expect("conteúdo textual ausente"),
+    )
+    .expect("texto do recurso deve ser JSON válido");
+    assert_eq!(body["service"], "arkhe-ai-mcp");
+    assert!(body["components"].is_array());
+
+    // 5. resources/read falha fechado com -32002 para URI desconhecida
+    assert_eq!(parsed[4]["id"], 5);
+    assert_eq!(parsed[4]["error"]["code"], -32002);
+    assert_eq!(
+        parsed[4]["error"]["data"]["error_code"],
+        "MCP_RESOURCE_NOT_FOUND"
+    );
+
+    // 6. resources/read falha fechado com -32602 para URI fora do escopo permitido
+    assert_eq!(parsed[5]["id"], 6);
+    assert_eq!(parsed[5]["error"]["code"], -32602);
+    assert_eq!(
+        parsed[5]["error"]["data"]["error_code"],
+        "MCP_INVALID_RESOURCE_URI"
+    );
+}

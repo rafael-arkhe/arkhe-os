@@ -136,7 +136,7 @@ mod tests {
         let list: Value = serde_json::from_str(lines[1]).unwrap();
         assert_eq!(list["id"], 2);
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 4);
+        assert_eq!(tools.len(), 5);
         assert!(tools.iter().any(|t| t["name"] == "arkhe_evidence_get"));
         assert!(!tools.iter().any(|t| t["name"] == "arkhe_get_evidence"));
 

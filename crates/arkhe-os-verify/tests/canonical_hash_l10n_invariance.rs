@@ -19,9 +19,8 @@ use arkhe_os_verify::{
     verify_signed_rule_shift, Fips204Context as EnvelopeFips204Context, SignedRuleShiftEnvelope,
     VerificationEvidence, VerifyExitCode, RULE_SHIFT_DOMAIN_SEPARATOR, RULE_SHIFT_FIPS204_CONTEXT,
 };
+use arkhe_pqc_core::{keygen_ml_dsa_65_from_seed, PqcError};
 use ed25519_dalek::{Signer as EdSigner, SigningKey as EdSigningKey};
-use fips204::ml_dsa_65;
-use fips204::traits::{KeyGen, SerDes, Signer as FipsSigner};
 
 static LOCALE_ENV_LOCK: Mutex<()> = Mutex::new(());
 
@@ -125,9 +124,12 @@ fn test_ptbr_localization_preserves_canonical_digest_and_pqc_domain() {
     }
 
     // 2. Rejeição fail-closed se um domínio canônico for mutado ou localizado.
-    let (pk, sk) = ml_dsa_65::KG::keygen_from_seed(&[0x5Au8; 32]);
-    let pk_bytes = pk.into_bytes();
+    let (pk, sk) = keygen_ml_dsa_65_from_seed(&[0x5Au8; 32]);
+    let pk_bytes = pk.to_bytes();
     let msg = b"artefato-invariancia-l10n-v1";
+    let fallback_valid_sig = sk
+        .sign_deterministic(msg, PqcFips204Context::WormgraphV1.as_bytes())
+        .expect("assinatura determinística FIPS 204");
 
     for mutated_or_localized_ctx in [
         b"".as_slice(),
@@ -139,9 +141,16 @@ fn test_ptbr_localization_preserves_canonical_digest_and_pqc_domain() {
             !PqcFips204Context::is_registered(mutated_or_localized_ctx),
             "contexto mutado/localizado não pode ser aceito no catálogo normativo"
         );
-        let sig = sk
-            .try_sign_with_seed(&[0u8; 32], msg, mutated_or_localized_ctx)
-            .expect("assinatura determinística FIPS 204");
+        let sig = if mutated_or_localized_ctx.is_empty() {
+            assert_eq!(
+                sk.sign_deterministic(msg, mutated_or_localized_ctx),
+                Err(PqcError::EmptyContext)
+            );
+            fallback_valid_sig
+        } else {
+            sk.sign_deterministic(msg, mutated_or_localized_ctx)
+                .expect("assinatura determinística FIPS 204")
+        };
         for locale in [Locale::PtBr, Locale::EnUs] {
             let res = with_active_locale(locale, || {
                 verify_mldsa65_strict(&pk_bytes, msg, &sig, mutated_or_localized_ctx)
@@ -165,11 +174,7 @@ fn test_ptbr_localization_preserves_canonical_digest_and_pqc_domain() {
     };
     let expected_rule_digest = independent_rule_shift_digest(&rule_envelope);
     let rule_sig = sk
-        .try_sign_with_seed(
-            &[0u8; 32],
-            &expected_rule_digest,
-            RULE_SHIFT_FIPS204_CONTEXT,
-        )
+        .sign_deterministic(&expected_rule_digest, RULE_SHIFT_FIPS204_CONTEXT)
         .expect("assinatura determinística ML-DSA-65 para regra");
     rule_envelope.signature = rule_sig.to_vec();
 
@@ -202,7 +207,7 @@ fn test_ptbr_localization_preserves_canonical_digest_and_pqc_domain() {
     for ctx in PqcFips204Context::ALL {
         let ctx_bytes = ctx.as_bytes();
         let sig = sk
-            .try_sign_with_seed(&[0u8; 32], msg, ctx_bytes)
+            .sign_deterministic(msg, ctx_bytes)
             .expect("assinatura determinística FIPS 204");
         let ok_pt = with_active_locale(Locale::PtBr, || {
             verify_mldsa65_strict(&pk_bytes, msg, &sig, ctx_bytes)
@@ -232,7 +237,7 @@ fn test_ptbr_localization_preserves_canonical_digest_and_pqc_domain() {
     let ed_sig = ed_sk.sign(hybrid_artifact).to_bytes();
     let hybrid_ctx = PqcFips204Context::WormgraphV1.as_bytes();
     let hybrid_mldsa_sig = sk
-        .try_sign_with_seed(&[0u8; 32], hybrid_artifact, hybrid_ctx)
+        .sign_deterministic(hybrid_artifact, hybrid_ctx)
         .expect("assinatura híbrida ML-DSA-65");
     let mmr = Mmr::from_raw_leaves(&[&expected_blake3[..]]);
     let mmr_root = mmr.root();

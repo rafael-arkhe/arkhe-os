@@ -6,8 +6,7 @@ use arkhe_os_verify::{
     gate_signed_rule_shift, verify_signed_rule_shift, RuleShiftError, RuleShiftSequenceTracker,
     SignedRuleShiftEnvelope, RULE_SHIFT_FIPS204_CONTEXT,
 };
-use fips204::ml_dsa_65;
-use fips204::traits::{KeyGen, SerDes, Signer};
+use arkhe_pqc_core::{keygen_ml_dsa_65_from_seed, MlDsa65PrivateKey, PqcError};
 
 fn sign_rule_shift(
     rule_id: &str,
@@ -15,7 +14,7 @@ fn sign_rule_shift(
     sequence: u64,
     nonce: [u8; 32],
     fips204_context: &[u8],
-    sk: &ml_dsa_65::PrivateKey,
+    sk: &MlDsa65PrivateKey,
 ) -> SignedRuleShiftEnvelope {
     let mut envelope = SignedRuleShiftEnvelope {
         rule_id: rule_id.to_string(),
@@ -27,7 +26,7 @@ fn sign_rule_shift(
     };
     let digest = envelope.canonical_digest();
     let sig = sk
-        .try_sign_with_seed(&[0u8; 32], &digest, fips204_context)
+        .sign_deterministic(&digest, fips204_context)
         .expect("assinatura determinística ML-DSA-65 deve ser gerada");
     envelope.signature = sig.to_vec();
     envelope
@@ -35,11 +34,11 @@ fn sign_rule_shift(
 
 #[test]
 fn rejects_unauthenticated_or_replayed_rule_shift() {
-    let (pk, sk) = ml_dsa_65::KG::keygen_from_seed(&[0x4Au8; 32]);
-    let pk_bytes = pk.into_bytes();
+    let (pk, sk) = keygen_ml_dsa_65_from_seed(&[0x4Au8; 32]);
+    let pk_bytes = pk.to_bytes();
 
-    let (wrong_pk, _wrong_sk) = ml_dsa_65::KG::keygen_from_seed(&[0x9Bu8; 32]);
-    let wrong_pk_bytes = wrong_pk.into_bytes();
+    let (wrong_pk, _wrong_sk) = keygen_ml_dsa_65_from_seed(&[0x9Bu8; 32]);
+    let wrong_pk_bytes = wrong_pk.to_bytes();
 
     let mut tracker = RuleShiftSequenceTracker::new(0);
 
@@ -95,14 +94,23 @@ fn rejects_unauthenticated_or_replayed_rule_shift() {
     );
 
     // 4. Contexto FIPS 204 vazio ou não registrado deve ser rejeitado fail-closed.
-    let empty_ctx = sign_rule_shift(
-        "policy.rate_limit.v1",
-        br#"{"max_rps": 100}"#,
-        1,
-        [0x13u8; 32],
-        b"",
-        &sk,
+    let mut empty_ctx = SignedRuleShiftEnvelope {
+        rule_id: "policy.rate_limit.v1".to_string(),
+        policy_payload: br#"{"max_rps": 100}"#.to_vec(),
+        sequence: 1,
+        nonce: [0x13u8; 32],
+        fips204_context: Vec::new(),
+        signature: Vec::new(),
+    };
+    let empty_digest = empty_ctx.canonical_digest();
+    assert_eq!(
+        sk.sign_deterministic(&empty_digest, b""),
+        Err(PqcError::EmptyContext)
     );
+    empty_ctx.signature = sk
+        .sign_deterministic(&empty_digest, RULE_SHIFT_FIPS204_CONTEXT)
+        .expect("assinatura determinística ML-DSA-65 deve ser gerada")
+        .to_vec();
     assert!(matches!(
         tracker.verify_and_advance(&empty_ctx, &pk_bytes),
         Err(RuleShiftError::InvalidSignature(_))

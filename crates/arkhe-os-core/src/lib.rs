@@ -49,4 +49,24 @@ mod tests {
         let err = ArkheError::VerificationFailed("test".into());
         assert!(err.to_string().contains("Verification failed: test"));
     }
+
+    #[test]
+    fn test_verification_outcome_uses_canonical_arkhe_core_type() {
+        use crate::types::{VerificationOutcome, VerificationRecord};
+
+        let canonical: arkhe_core::VerificationOutcome = VerificationOutcome::Pass;
+        let record = VerificationRecord {
+            outcome: canonical,
+            evidence_refs: vec!["ev-1".into()],
+            method: "canonical-check".into(),
+            context: "arkhe-os-core".into(),
+            policy: "strict".into(),
+        };
+        assert_eq!(record.outcome, arkhe_core::VerificationOutcome::Pass);
+        assert_ne!(record.outcome, arkhe_core::VerificationOutcome::Fail);
+        assert_ne!(
+            record.outcome,
+            arkhe_core::VerificationOutcome::Inconclusive
+        );
+    }
 }

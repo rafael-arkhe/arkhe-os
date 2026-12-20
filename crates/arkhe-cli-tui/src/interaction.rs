@@ -414,7 +414,7 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
                 pattern: KeyPattern::Code(KeyCode::Char('y')),
                 action: KeyAction::CopySelected,
                 key_label: "y",
-                status_hint_key: None,
+                status_hint_key: Some("tui.hint.copy"),
                 action_hint_key: None,
             });
         }
@@ -422,7 +422,7 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
             pattern: KeyPattern::Ctrl('s'),
             action: KeyAction::ExportSnapshot,
             key_label: "Ctrl+S",
-            status_hint_key: None,
+            status_hint_key: Some("tui.hint.export_snapshot"),
             action_hint_key: None,
         });
         push_screen_digit_bindings(&mut bindings, false);
@@ -633,8 +633,8 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
                     pattern: KeyPattern::Code(KeyCode::Char('y')),
                     action: KeyAction::CopySelected,
                     key_label: "y",
-                    status_hint_key: None,
-                    action_hint_key: None,
+                    status_hint_key: Some("tui.hint.copy"),
+                    action_hint_key: Some("tui.hint.copy"),
                 });
                 bindings.push(KeyBinding {
                     pattern: KeyPattern::Code(KeyCode::Char('r')),
@@ -663,7 +663,7 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
             pattern: KeyPattern::Ctrl('s'),
             action: KeyAction::ExportSnapshot,
             key_label: "Ctrl+S",
-            status_hint_key: None,
+            status_hint_key: Some("tui.hint.export_snapshot"),
             action_hint_key: None,
         });
         return bindings;
@@ -705,7 +705,7 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
             pattern: KeyPattern::Code(KeyCode::Char('y')),
             action: KeyAction::CopySelected,
             key_label: "y",
-            status_hint_key: None,
+            status_hint_key: Some("tui.hint.copy"),
             action_hint_key: None,
         });
         bindings.push(KeyBinding {
@@ -727,7 +727,7 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
             pattern: KeyPattern::Ctrl('s'),
             action: KeyAction::ExportSnapshot,
             key_label: "Ctrl+S",
-            status_hint_key: None,
+            status_hint_key: Some("tui.hint.export_snapshot"),
             action_hint_key: None,
         });
         bindings.push(KeyBinding {
@@ -759,7 +759,7 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
         pattern: KeyPattern::Ctrl('s'),
         action: KeyAction::ExportSnapshot,
         key_label: "Ctrl+S",
-        status_hint_key: None,
+        status_hint_key: Some("tui.hint.export_snapshot"),
         action_hint_key: None,
     });
     bindings.push(KeyBinding {

@@ -1,4 +1,6 @@
+use std::fs;
 use std::io::{self, IsTerminal, Write};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, TryRecvError};
 use std::sync::Arc;
 use std::thread;
@@ -20,7 +22,10 @@ use crate::app::{App, Screen};
 use crate::data::{
     ArkheStatus, ConnectionInfo, DataSource, DataSourceMode, InferenceResult, TelemetryCapabilities,
 };
-use crate::interaction::{format_status_hints, resolve_key, KeyAction, UiKeyContext};
+use crate::interaction::{
+    format_status_hints, resolve_copy_payload, resolve_key, CopyKind, KeyAction, TuiSnapshot,
+    UiKeyContext,
+};
 use crate::screens;
 use crate::theme::Palette;
 
@@ -128,6 +133,7 @@ where
     loop {
         app.expire_notice_if_due(Instant::now());
         poll_pending_inference(&mut pending, infer_state);
+        app.poll_snapshot_export();
         terminal.draw(|f| draw(f, app, infer_state, data.as_ref()))?;
 
         if event::poll(Duration::from_millis(100))? {
@@ -176,6 +182,32 @@ fn emit_osc52(text: &str) {
         let _ = write!(stdout, "{seq}");
         let _ = stdout.flush();
     }
+}
+
+/// Resolve o diretório de destino para exportação de snapshots JSON.
+pub fn resolve_snapshot_dir(app: &App) -> PathBuf {
+    if let Some(dir) = &app.snapshot_dir {
+        return dir.clone();
+    }
+    if let Ok(env_dir) = std::env::var("ARKHE_TUI_SNAPSHOT_DIR") {
+        let trimmed = env_dir.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    std::env::temp_dir()
+}
+
+/// Grava um `TuiSnapshot` JSON determinístico em `dir` retornando o caminho salvo.
+pub fn write_snapshot_to_dir(snapshot: &TuiSnapshot, dir: &Path) -> Result<PathBuf, String> {
+    let json = snapshot.to_json_pretty().map_err(|err| err.to_string())?;
+    let digest = blake3::hash(json.as_bytes());
+    let short_hash = &digest.to_hex()[..8];
+    let file_name = format!("arkhe-tui-snapshot-{}-{short_hash}.json", snapshot.screen);
+    fs::create_dir_all(dir).map_err(|err| err.to_string())?;
+    let path = dir.join(file_name);
+    fs::write(&path, json).map_err(|err| err.to_string())?;
+    Ok(path)
 }
 
 pub fn handle_key(
@@ -235,6 +267,11 @@ pub fn handle_key(
         }
 
         if app.filter_active {
+            if key.modifiers.contains(KeyModifiers::CONTROL)
+                && matches!(key.code, KeyCode::Char('s') | KeyCode::Char('S'))
+            {
+                return dispatch_action(app, infer_state, data, KeyAction::ExportSnapshot);
+            }
             match key.code {
                 KeyCode::Esc => app.clear_filter(),
                 KeyCode::Enter => app.filter_active = false,
@@ -262,20 +299,6 @@ pub fn handle_key(
                 KeyCode::Char('/') if ctx.list_supported() => {
                     app.filter_active = true;
                     app.close_detail();
-                    return None;
-                }
-                KeyCode::Char('y') if app.screen == Screen::WormGraph && ctx.list_supported() => {
-                    let events = data.worm_events(app.wormgraph_limit);
-                    let filtered = screens::wormgraph::filter_events(&events, &app.filter_query);
-                    if !filtered.is_empty() {
-                        let idx = app.wormgraph_selected.min(filtered.len() - 1);
-                        let cid = filtered[idx].cid.clone();
-                        emit_osc52(&cid);
-                        app.set_notice(arkhe_l10n::t_fmt(
-                            "tui.notice.copied_hash",
-                            &[("hash", &cid)],
-                        ));
-                    }
                     return None;
                 }
                 KeyCode::Esc if !app.show_detail && !app.filter_query.is_empty() => {
@@ -372,7 +395,39 @@ fn dispatch_action(
             data.refresh();
             app.set_notice(arkhe_l10n::t("tui.notice.refreshing"));
         }
-        KeyAction::CopySelected | KeyAction::ExportSnapshot => {}
+        KeyAction::CopySelected => {
+            if let Some(payload) = resolve_copy_payload(app, infer_state, data) {
+                emit_osc52(&payload.content);
+                let notice = match payload.kind {
+                    CopyKind::WormGraphCid => {
+                        arkhe_l10n::t_fmt("tui.notice.copied_hash", &[("hash", &payload.summary)])
+                    }
+                    CopyKind::Invariant => arkhe_l10n::t_fmt(
+                        "tui.notice.copied_invariant",
+                        &[("id", &payload.summary)],
+                    ),
+                    CopyKind::InferResult => arkhe_l10n::t_fmt(
+                        "tui.notice.copied_infer",
+                        &[("receipt", &payload.summary)],
+                    ),
+                    CopyKind::InferError => {
+                        arkhe_l10n::t("tui.notice.copied_infer_error").to_string()
+                    }
+                };
+                app.set_notice(notice);
+            }
+        }
+        KeyAction::ExportSnapshot => {
+            let snapshot = TuiSnapshot::capture(app, infer_state, data);
+            let dir = resolve_snapshot_dir(app);
+            let (tx, rx) = mpsc::channel();
+            thread::spawn(move || {
+                let result = write_snapshot_to_dir(&snapshot, &dir);
+                let _ = tx.send(result);
+            });
+            app.set_pending_snapshot(rx);
+            app.set_notice(arkhe_l10n::t("tui.notice.exporting_snapshot"));
+        }
     }
 
     None
@@ -804,6 +859,7 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, locale: arkhe_l10n::Loca
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.detail")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.filter")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.copy")),
+        Line::from(arkhe_l10n::t_for(locale, "tui.help.line.snapshot")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.refresh")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.help")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.close")),

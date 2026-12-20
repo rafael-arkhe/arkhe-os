@@ -669,3 +669,216 @@ fn copy_payload_and_deterministic_tui_snapshot_contract() {
     assert!(infer_payload.content.contains(&hex::encode([0x11; 32])));
     assert!(infer_payload.content.contains(&hex::encode([0x22; 32])));
 }
+
+#[test]
+fn unified_copy_and_non_blocking_json_snapshot_export_work_end_to_end() {
+    let data = mock_with_many_rows();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    // 1. `y` em WormGraph com filtro exibe confirmação no notice com CID completo
+    app.set_screen(Screen::WormGraph);
+    app.filter_query = "numero 09".into();
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('y')));
+    let expected_cid = format!("bafkr4i{:040x}", 9);
+    let wg_notice = app
+        .notice_text()
+        .expect("y em WormGraph deve exibir confirmação no notice");
+    assert!(
+        wg_notice.contains(&expected_cid),
+        "notice de WormGraph deve conter o CID completo {expected_cid}, obtido: {wg_notice}"
+    );
+
+    // 2. `y` em Invariants com filtro exibe confirmação no notice com ID da invariante
+    app.set_screen(Screen::Invariants);
+    app.filter_query = "INV-TEST-15".into();
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('y')));
+    let inv_notice = app
+        .notice_text()
+        .expect("y em Invariants deve exibir confirmação no notice");
+    assert!(
+        inv_notice.contains("INV-TEST-15"),
+        "notice de Invariants deve conter o ID da invariante, obtido: {inv_notice}"
+    );
+
+    // 3. `y` em Infer::Done exibe confirmação no notice com prefixo do recibo; em Infer::Failed copia erro
+    app.set_screen(Screen::Infer);
+    infer.complete(InferenceResult {
+        output: "saída determinística".into(),
+        model_id: "arkhe-model".into(),
+        record_hash: [0xAB; 32],
+        formal_verdict: Some("APROVADO".into()),
+        execution_receipt_digest: Some([0xCD; 32]),
+        cost: 0.002,
+        input_tokens: 4,
+        output_tokens: 6,
+        is_demo: false,
+        tau_label: Some("DERIVADO".into()),
+        acal_degraded: false,
+        acal_degraded_modules: Vec::new(),
+        schema_active: None,
+        process_model_active: None,
+        broadcast_active: None,
+        metacognition_active: None,
+    });
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('y')));
+    let infer_notice = app
+        .notice_text()
+        .expect("y em Infer::Done deve exibir confirmação no notice");
+    let receipt_prefix: String = hex::encode([0xAB; 32]).chars().take(12).collect();
+    assert!(
+        infer_notice.contains(&receipt_prefix),
+        "notice de Infer::Done deve conter o recibo {receipt_prefix}, obtido: {infer_notice}"
+    );
+
+    infer.fail("falha simulada de inferência".into());
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('y')));
+    assert!(
+        app.notice_text().is_some(),
+        "y em Infer::Failed deve exibir confirmação no notice"
+    );
+
+    // 4. `Ctrl+S` exporta snapshot JSON determinístico sem bloquear e reporta caminho no notice
+    let unique_dir =
+        std::env::temp_dir().join(format!("arkhe-tui-snap-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&unique_dir);
+    app.set_screen(Screen::Invariants);
+    app.filter_query = "INV-TEST-15".into();
+    app.snapshot_dir = Some(unique_dir.clone());
+
+    let expected_json = TuiSnapshot::capture(&app, &infer, &data)
+        .to_json_pretty()
+        .expect("gerar JSON esperado");
+
+    let start = std::time::Instant::now();
+    handle_key(&mut app, &mut infer, &data, ctrl('s'));
+    assert!(
+        start.elapsed() < std::time::Duration::from_millis(100),
+        "Ctrl+S não deve bloquear o loop de eventos"
+    );
+    assert!(app.pending_snapshot.is_some());
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let mut completed = false;
+    while std::time::Instant::now() < deadline {
+        if app.poll_snapshot_export() {
+            completed = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(completed, "exportação de snapshot deve concluir");
+
+    let saved_notice = app
+        .notice_text()
+        .expect("notice deve reportar o caminho salvo")
+        .to_string();
+    let expected_dir_str = unique_dir.display().to_string();
+    assert!(
+        saved_notice.contains(&expected_dir_str) && saved_notice.contains(".json"),
+        "notice deve conter o caminho salvo em {expected_dir_str}, obtido: {saved_notice}"
+    );
+
+    let saved_files: Vec<_> = std::fs::read_dir(&unique_dir)
+        .expect("ler diretório de snapshot")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .collect();
+    assert_eq!(saved_files.len(), 1);
+    let file_contents = std::fs::read_to_string(&saved_files[0]).expect("ler snapshot salvo");
+    assert_eq!(
+        file_contents, expected_json,
+        "arquivo salvo deve corresponder exatamente ao snapshot JSON determinístico"
+    );
+
+    // 5. Diretório inválido reporta erro claro no notice (sem pânico)
+    let blocking_file = unique_dir.join("not-a-directory");
+    std::fs::write(&blocking_file, b"occupied").expect("criar arquivo bloqueador");
+    app.snapshot_dir = Some(blocking_file);
+    handle_key(&mut app, &mut infer, &data, ctrl('s'));
+
+    let err_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let mut err_completed = false;
+    while std::time::Instant::now() < err_deadline {
+        if app.poll_snapshot_export() {
+            err_completed = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(err_completed, "exportação com erro deve concluir");
+    let err_notice = app
+        .notice_text()
+        .expect("notice deve reportar erro claro de exportação");
+    assert!(
+        err_notice.contains("Erro ao exportar snapshot")
+            || err_notice.contains("Snapshot export error"),
+        "notice deve reportar erro claro, obtido: {err_notice}"
+    );
+
+    let _ = std::fs::remove_dir_all(&unique_dir);
+}
+
+#[test]
+fn status_bar_displays_localized_copy_and_snapshot_hints() {
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    // WormGraph e Invariants suportados exibem [y] copiar/copy e [Ctrl+S] snapshot
+    for screen in [Screen::WormGraph, Screen::Invariants] {
+        app.set_screen(screen);
+        let pt =
+            status_bar_hints_for_context(&app, TelemetryCapabilities::full(), &infer, Locale::PtBr);
+        let en =
+            status_bar_hints_for_context(&app, TelemetryCapabilities::full(), &infer, Locale::EnUs);
+        assert!(
+            pt.contains("[y] copiar") && pt.contains("[Ctrl+S] snapshot"),
+            "pt-BR em {screen:?} deve anunciar copiar e snapshot: {pt}"
+        );
+        assert!(
+            en.contains("[y] copy") && en.contains("[Ctrl+S] snapshot"),
+            "en-US em {screen:?} deve anunciar copy e snapshot: {en}"
+        );
+    }
+
+    // Dashboard e Gates exibem [Ctrl+S] snapshot, mas não [y] copiar
+    for screen in [Screen::Dashboard, Screen::Gates] {
+        app.set_screen(screen);
+        let pt =
+            status_bar_hints_for_context(&app, TelemetryCapabilities::full(), &infer, Locale::PtBr);
+        assert!(
+            pt.contains("[Ctrl+S] snapshot"),
+            "pt-BR em {screen:?}: {pt}"
+        );
+        assert!(
+            !pt.contains("[y] copiar"),
+            "{screen:?} não deve anunciar [y] copiar: {pt}"
+        );
+    }
+
+    // Infer::Editing não anuncia [y] copiar; Infer::Done anuncia [y] copiar e [Ctrl+S] snapshot
+    app.set_screen(Screen::Infer);
+    let edit_pt =
+        status_bar_hints_for_context(&app, TelemetryCapabilities::full(), &infer, Locale::PtBr);
+    assert!(!edit_pt.contains("[y] copiar"), "Infer::Editing: {edit_pt}");
+    assert!(
+        edit_pt.contains("[Ctrl+S] snapshot"),
+        "Infer::Editing: {edit_pt}"
+    );
+
+    infer.phase = InferPhase::Done;
+    let done_pt =
+        status_bar_hints_for_context(&app, TelemetryCapabilities::full(), &infer, Locale::PtBr);
+    let done_en =
+        status_bar_hints_for_context(&app, TelemetryCapabilities::full(), &infer, Locale::EnUs);
+    assert!(
+        done_pt.contains("[y] copiar") && done_pt.contains("[Ctrl+S] snapshot"),
+        "Infer::Done pt-BR: {done_pt}"
+    );
+    assert!(
+        done_en.contains("[y] copy") && done_en.contains("[Ctrl+S] snapshot"),
+        "Infer::Done en-US: {done_en}"
+    );
+    assert!(action_hints_for_state(&infer, Locale::PtBr).contains("y: copiar"));
+    assert!(action_hints_for_state(&infer, Locale::EnUs).contains("y: copy"));
+}

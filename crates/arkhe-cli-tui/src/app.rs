@@ -1,4 +1,6 @@
 use std::ops::Deref;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
 
 use ratatui::widgets::TableState;
@@ -103,6 +105,8 @@ pub struct App {
     pub invariants_table_state: TableState,
     pub detail_scroll: u16,
     pub wormgraph_limit: usize,
+    pub snapshot_dir: Option<PathBuf>,
+    pub pending_snapshot: Option<mpsc::Receiver<Result<PathBuf, String>>>,
 }
 
 impl Default for App {
@@ -127,6 +131,8 @@ impl Default for App {
             invariants_table_state,
             detail_scroll: 0,
             wormgraph_limit: 50,
+            snapshot_dir: None,
+            pending_snapshot: None,
         }
     }
 }
@@ -193,6 +199,45 @@ impl App {
 
     pub fn notice_text(&self) -> Option<&str> {
         self.status_notice.as_deref()
+    }
+
+    /// Registra o receptor de uma exportação de snapshot em andamento.
+    pub fn set_pending_snapshot(&mut self, rx: mpsc::Receiver<Result<PathBuf, String>>) {
+        self.pending_snapshot = Some(rx);
+    }
+
+    /// Coleta de forma não-bloqueante o resultado da exportação de snapshot JSON e atualiza o notice.
+    pub fn poll_snapshot_export(&mut self) -> bool {
+        let outcome = match self.pending_snapshot.as_ref() {
+            Some(rx) => match rx.try_recv() {
+                Ok(res) => Some(res),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some(Err("worker disconnected".into())),
+            },
+            None => None,
+        };
+
+        if let Some(result) = outcome {
+            self.pending_snapshot = None;
+            match result {
+                Ok(path) => {
+                    let path_str = path.display().to_string();
+                    self.set_notice(arkhe_l10n::t_fmt(
+                        "tui.notice.snapshot_saved",
+                        &[("path", &path_str)],
+                    ));
+                }
+                Err(err) => {
+                    self.set_notice(arkhe_l10n::t_fmt(
+                        "tui.notice.snapshot_error",
+                        &[("error", &err)],
+                    ));
+                }
+            }
+            true
+        } else {
+            false
+        }
     }
 
     pub fn next_screen(&mut self) {

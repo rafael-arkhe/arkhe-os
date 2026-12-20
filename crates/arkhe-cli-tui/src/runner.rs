@@ -372,6 +372,7 @@ fn dispatch_action(
             data.refresh();
             app.set_notice(arkhe_l10n::t("tui.notice.refreshing"));
         }
+        KeyAction::CopySelected | KeyAction::ExportSnapshot => {}
     }
 
     None

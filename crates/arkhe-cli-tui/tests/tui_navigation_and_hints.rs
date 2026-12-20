@@ -11,7 +11,9 @@ use arkhe_cli_tui::data::{
     ArkheStatus, CostEstimate, CostVerdict, DataSource, InferenceResult, Invariant,
     InvariantCategory, MockDataSource, TelemetryCapabilities, WormEvent, WormEventKind,
 };
-use arkhe_cli_tui::interaction::{resolve_key, KeyAction, UiKeyContext};
+use arkhe_cli_tui::interaction::{
+    resolve_copy_payload, resolve_key, CopyKind, KeyAction, TuiSnapshot, UiKeyContext,
+};
 use arkhe_cli_tui::runner::{
     draw_with_locale, handle_key, status_bar_hints_for_context, InferCommand,
 };
@@ -499,4 +501,171 @@ fn pt_br_startup_and_screens_have_no_obsolete_or_english_copy() {
         !worker_err_pt.contains("before completing"),
         "erro de desconexão do worker em pt-BR não pode estar em inglês: {worker_err_pt}"
     );
+}
+
+#[test]
+fn copy_and_snapshot_key_resolution_contract() {
+    let mut app = App::new();
+
+    // 1. `y` resolve para CopySelected em WormGraph e Invariants apenas quando suportados
+    for screen in [Screen::WormGraph, Screen::Invariants] {
+        app.set_screen(screen);
+        let full_ctx = UiKeyContext::from_app(
+            &app,
+            TelemetryCapabilities::full(),
+            InferPhase::Editing,
+            false,
+        );
+        assert_eq!(
+            resolve_key(full_ctx, key(KeyCode::Char('y'))),
+            Some(KeyAction::CopySelected),
+            "y deve resolver para CopySelected em {screen:?} com suporte ativo"
+        );
+
+        let unsup_ctx = UiKeyContext::from_app(
+            &app,
+            TelemetryCapabilities::none(),
+            InferPhase::Editing,
+            false,
+        );
+        assert_eq!(
+            resolve_key(unsup_ctx, key(KeyCode::Char('y'))),
+            None,
+            "y não deve resolver em {screen:?} sem suporte"
+        );
+    }
+
+    // 2. `y` não resolve em Dashboard ou Gates
+    for screen in [Screen::Dashboard, Screen::Gates] {
+        app.set_screen(screen);
+        let ctx = UiKeyContext::from_app(
+            &app,
+            TelemetryCapabilities::full(),
+            InferPhase::Editing,
+            false,
+        );
+        assert_eq!(resolve_key(ctx, key(KeyCode::Char('y'))), None);
+    }
+
+    // 3. `y` em Infer resolve apenas em Done/Failed (nunca em Editing/Previewing/Executing)
+    app.set_screen(Screen::Infer);
+    for phase in [
+        InferPhase::Editing,
+        InferPhase::Previewing,
+        InferPhase::Executing,
+    ] {
+        let ctx = UiKeyContext::from_app(&app, TelemetryCapabilities::full(), phase, true);
+        assert_eq!(
+            resolve_key(ctx, key(KeyCode::Char('y'))),
+            None,
+            "y não pode interceptar digitação/preview/execução em Infer::{phase:?}"
+        );
+    }
+    for phase in [InferPhase::Done, InferPhase::Failed] {
+        let ctx = UiKeyContext::from_app(&app, TelemetryCapabilities::full(), phase, false);
+        assert_eq!(
+            resolve_key(ctx, key(KeyCode::Char('y'))),
+            Some(KeyAction::CopySelected),
+            "y deve resolver para CopySelected em Infer::{phase:?}"
+        );
+    }
+
+    // 4. `Ctrl+S` resolve para ExportSnapshot em todas as telas e no modal de detalhe
+    for screen in Screen::ALL {
+        app.set_screen(screen);
+        let ctx = UiKeyContext::from_app(
+            &app,
+            TelemetryCapabilities::full(),
+            InferPhase::Editing,
+            false,
+        );
+        assert_eq!(
+            resolve_key(ctx, ctrl('s')),
+            Some(KeyAction::ExportSnapshot),
+            "Ctrl+S deve resolver para ExportSnapshot em {screen:?}"
+        );
+    }
+    app.set_screen(Screen::WormGraph);
+    app.show_detail = true;
+    let modal_ctx = UiKeyContext::from_app(
+        &app,
+        TelemetryCapabilities::full(),
+        InferPhase::Editing,
+        false,
+    );
+    assert_eq!(
+        resolve_key(modal_ctx, key(KeyCode::Char('y'))),
+        Some(KeyAction::CopySelected)
+    );
+    assert_eq!(
+        resolve_key(modal_ctx, ctrl('s')),
+        Some(KeyAction::ExportSnapshot)
+    );
+}
+
+#[test]
+fn copy_payload_and_deterministic_tui_snapshot_contract() {
+    let data = mock_with_many_rows();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    // WormGraph com filtro ativo -> resolve CID do evento filtrado
+    app.set_screen(Screen::WormGraph);
+    app.filter_query = "numero 12".into();
+    let wg_payload = resolve_copy_payload(&app, &infer, &data).expect("payload em WormGraph");
+    assert_eq!(wg_payload.kind, CopyKind::WormGraphCid);
+    assert_eq!(wg_payload.content, format!("bafkr4i{:040x}", 12));
+    assert_eq!(wg_payload.summary, wg_payload.content);
+
+    // Snapshot JSON determinístico com filtro ativo em WormGraph
+    let snap_a = TuiSnapshot::capture(&app, &infer, &data)
+        .to_json_pretty()
+        .expect("serializar snapshot A");
+    let snap_b = TuiSnapshot::capture(&app, &infer, &data)
+        .to_json_pretty()
+        .expect("serializar snapshot B");
+    assert_eq!(snap_a, snap_b, "snapshot JSON deve ser determinístico");
+    let parsed: serde_json::Value = serde_json::from_str(&snap_a).expect("JSON válido");
+    assert_eq!(parsed["schema_version"], TuiSnapshot::SCHEMA_VERSION);
+    assert_eq!(parsed["screen"], "wormgraph");
+    assert_eq!(parsed["filter_query"], "numero 12");
+    assert_eq!(parsed["worm_events"].as_array().map(Vec::len), Some(1));
+    assert_eq!(parsed["worm_events"][0]["sequence"], 12);
+
+    // Invariants com filtro ativo -> resolve `id: statement`
+    app.set_screen(Screen::Invariants);
+    app.filter_query = "INV-TEST-07".into();
+    let inv_payload = resolve_copy_payload(&app, &infer, &data).expect("payload em Invariants");
+    assert_eq!(inv_payload.kind, CopyKind::Invariant);
+    assert_eq!(inv_payload.summary, "INV-TEST-07");
+    assert_eq!(
+        inv_payload.content,
+        "INV-TEST-07: Enunciado detalhado da invariante numero 07"
+    );
+
+    // Infer Done -> resolve resposta + recibo
+    app.set_screen(Screen::Infer);
+    infer.complete(InferenceResult {
+        output: "resposta auditada".into(),
+        model_id: "arkhe-model".into(),
+        record_hash: [0x11; 32],
+        formal_verdict: Some("APROVADO".into()),
+        execution_receipt_digest: Some([0x22; 32]),
+        cost: 0.001,
+        input_tokens: 5,
+        output_tokens: 9,
+        is_demo: false,
+        tau_label: Some("DERIVADO".into()),
+        acal_degraded: false,
+        acal_degraded_modules: Vec::new(),
+        schema_active: None,
+        process_model_active: None,
+        broadcast_active: None,
+        metacognition_active: None,
+    });
+    let infer_payload = resolve_copy_payload(&app, &infer, &data).expect("payload em Infer::Done");
+    assert_eq!(infer_payload.kind, CopyKind::InferResult);
+    assert!(infer_payload.content.contains("resposta auditada"));
+    assert!(infer_payload.content.contains(&hex::encode([0x11; 32])));
+    assert!(infer_payload.content.contains(&hex::encode([0x22; 32])));
 }

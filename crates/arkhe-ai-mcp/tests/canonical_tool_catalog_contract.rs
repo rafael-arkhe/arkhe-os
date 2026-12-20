@@ -85,8 +85,13 @@ async fn rejects_unregistered_or_drifted_mcp_tool_schema() {
     assert_eq!(wrong_digest_type["error"]["code"], -32602);
     assert_eq!(
         wrong_digest_type["error"]["data"]["error_code"],
-        "MCP_INVALID_TOOL_ARGUMENTS"
+        "MCP_INVALID_PARAMS"
     );
+    assert!(matches!(
+        catalog.validate_tool_call("arkhe_evidence_get", Some(&json!({ "digest": 12345 }))),
+        Err(CatalogValidationError::InvalidToolArguments { ref name, .. })
+            if name == "arkhe_evidence_get"
+    ));
 
     let unexpected_acal_arg = handle_rpc_async_value(
         &json!({
@@ -104,9 +109,14 @@ async fn rejects_unregistered_or_drifted_mcp_tool_schema() {
     assert_eq!(unexpected_acal_arg["error"]["code"], -32602);
     assert_eq!(
         unexpected_acal_arg["error"]["data"]["error_code"],
-        "MCP_INVALID_TOOL_ARGUMENTS",
+        "MCP_INVALID_PARAMS",
         "get_acal_snapshot com additionalProperties: false deve rejeitar argumentos extras: {unexpected_acal_arg}"
     );
+    assert!(matches!(
+        catalog.validate_tool_call("get_acal_snapshot", Some(&json!({ "forged_override": true }))),
+        Err(CatalogValidationError::InvalidToolArguments { ref name, .. })
+            if name == "get_acal_snapshot"
+    ));
 
     // 4. Validação do catálogo detecta ferramenta não registrada injetada em `tools/list`.
     let mut with_unregistered = listed_tools.clone();

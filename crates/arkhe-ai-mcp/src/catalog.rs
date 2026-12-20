@@ -263,6 +263,7 @@ impl CanonicalMcpToolCatalog {
                 name: CanonicalToolId::ArkheStatus.as_str().to_string(),
                 input_schema: json!({
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {}
                 }),
                 annotations: ToolAnnotations::read_only(),
@@ -274,6 +275,7 @@ impl CanonicalMcpToolCatalog {
                 name: CanonicalToolId::ArkheRuntimeHealth.as_str().to_string(),
                 input_schema: json!({
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {}
                 }),
                 annotations: ToolAnnotations::read_only(),
@@ -289,6 +291,7 @@ impl CanonicalMcpToolCatalog {
                 name: CanonicalToolId::ArkheEvidenceGet.as_str().to_string(),
                 input_schema: json!({
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "digest": {
                             "type": "string",
@@ -309,6 +312,7 @@ impl CanonicalMcpToolCatalog {
                 name: CanonicalToolId::ArkheSubmitWork.as_str().to_string(),
                 input_schema: json!({
                     "type": "object",
+                    "additionalProperties": false,
                     "properties": {
                         "prompt": {"type": "string"},
                         "capability": {"type": "string"},

@@ -2,6 +2,7 @@ pub mod attestation;
 pub mod envelope;
 pub mod gates;
 pub mod pqc;
+pub mod replication_manifest;
 pub mod trust;
 pub mod verify;
 
@@ -10,11 +11,17 @@ pub use envelope::{
     verify_receipt_envelope, verify_receipt_envelope_default, EnvelopeError, Fips204Context,
     MmrProofRef, ReceiptEnvelope, SuiteId, SuitePolicy, RECEIPT_ENVELOPE_VERSION_V1,
 };
+pub use replication_manifest::{
+    AssuranceGateStatus, DecodedReplicationManifest, ExternalEvaluatorIdentity,
+    ExternalEvaluatorRole, ReplicationManifestError, ReplicationManifestV1, ReplicationMode,
+    BLIND_REPLICATION_SIGNATURE_DOMAIN_V1, INDEPENDENT_ASSURANCE_VERSION_V1,
+};
 pub use verify::{
     gate_signed_rule_shift, verify_artifact_report, verify_envelope_report,
-    verify_signed_rule_shift, EvidenceFile, GateReport, OwnedVerificationEvidence, RuleShiftError,
-    RuleShiftSequenceTracker, SignedRuleShiftEnvelope, VerificationEvidence, VerifiedRuleShift,
-    VerifyExitCode, VerifyReport, RULE_SHIFT_DOMAIN_SEPARATOR, RULE_SHIFT_FIPS204_CONTEXT,
+    verify_replication_manifest_json, verify_replication_manifest_report, verify_signed_rule_shift,
+    GateReport, RuleShiftError, RuleShiftSequenceTracker, SignedRuleShiftEnvelope,
+    VerificationEvidence, VerifiedRuleShift, VerifyExitCode, VerifyReport,
+    RULE_SHIFT_DOMAIN_SEPARATOR, RULE_SHIFT_FIPS204_CONTEXT,
 };
 
 /// Ciclo de vida compartilhado do verificador (`--health`, `--boot-check` e modo daemon),

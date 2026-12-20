@@ -11,11 +11,19 @@ use crate::envelope::{
 };
 use crate::gates::{gate_hash, gate_inclusion, gate_sanitization, gate_signature};
 use crate::pqc::{verify_mldsa65_strict, Fips204Context};
+use crate::replication_manifest::{
+    DecodedReplicationManifest, ReplicationManifestError, ReplicationManifestV1,
+};
 
 /// Separador de domínio canônico para digests de atualizações de regra em tempo real.
+///
+/// Invariante normativa: esta constante é imutável e independente de [`Locale`];
+/// nunca deve ser traduzida ou localizada.
 pub const RULE_SHIFT_DOMAIN_SEPARATOR: &[u8] = b"arkhe-os:realtime-rule-shift:v1";
 
 /// Contexto FIPS 204 padrão (não vazio e registrado) para envelopes de atualização de regra.
+///
+/// Invariante normativa: permanece bit-a-bit idêntico independentemente do [`Locale`] ativo.
 pub const RULE_SHIFT_FIPS204_CONTEXT: &[u8] = Fips204Context::Rfc0002V1.as_bytes();
 
 /// Envelope autenticado e ordenado para atualizações de regra/política em tempo real.
@@ -43,6 +51,10 @@ pub struct SignedRuleShiftEnvelope {
 impl SignedRuleShiftEnvelope {
     /// Calcula o digest `BLAKE3` canônico do envelope com separador de domínio e
     /// prefixação explícita de comprimento para todos os campos variáveis.
+    ///
+    /// Invariante normativa: o digest retornado é bit-a-bit idêntico sob qualquer [`Locale`]
+    /// (`Locale::PtBr` ou `Locale::EnUs`), pois depende apenas dos bytes canônicos do envelope
+    /// e de [`RULE_SHIFT_DOMAIN_SEPARATOR`].
     #[must_use]
     pub fn canonical_digest(&self) -> [u8; 32] {
         let mut hasher = blake3::Hasher::new();
@@ -336,75 +348,104 @@ impl VerifyReport {
     }
 }
 
-/// Representação JSON de evidência externa passada via `--evidence <arquivo>`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EvidenceFile {
-    #[serde(alias = "hash")]
-    pub expected_blake3: String,
-    #[serde(alias = "key")]
-    pub verifying_key: String,
-    #[serde(alias = "sig")]
-    pub signature: String,
-    #[serde(default)]
-    pub leaf_index: u64,
-    #[serde(default)]
-    pub siblings: Vec<String>,
-    pub root: String,
+/// Faz o parsing e valida criptograficamente em modo fail-closed um manifesto JSON
+/// canônico [`ReplicationManifestV1`] emitido por `independent_assurance.py`.
+pub fn verify_replication_manifest_json(
+    bytes: &[u8],
+) -> Result<DecodedReplicationManifest, ReplicationManifestError> {
+    let decoded = ReplicationManifestV1::parse_json(bytes)?;
+    decoded.verify_signature()?;
+    Ok(decoded)
 }
 
-/// Evidência decodificada em buffers próprios para alimentar `VerificationEvidence`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OwnedVerificationEvidence {
-    pub expected_blake3: [u8; 32],
-    pub verifying_key: [u8; 32],
-    pub signature: [u8; 64],
-    pub leaf_index: u64,
-    pub siblings: Vec<[u8; 32]>,
-    pub root: [u8; 32],
-}
+/// Executa o pipeline completo de 4 gates sobre um artefato vinculado a um
+/// [`DecodedReplicationManifest`] canônico (`arkhe.f6.independent-assurance.v1`),
+/// sem adaptador paralelo.
+#[must_use]
+pub fn verify_replication_manifest_report(
+    artifact_label: impl Into<String>,
+    artifact: &[u8],
+    manifest: &DecodedReplicationManifest,
+) -> VerifyReport {
+    let locale = Locale::active();
+    let artifact_label = artifact_label.into();
+    let record_hash = blake3::hash(artifact).to_hex().to_string();
 
-impl EvidenceFile {
-    /// Faz o parsing de um JSON de evidência e decodifica todos os campos hexadecimais.
-    pub fn parse_json(bytes: &[u8]) -> Result<OwnedVerificationEvidence, String> {
-        let parsed: Self = serde_json::from_slice(bytes)
-            .map_err(|err| format!("evidência JSON malformada: {err}"))?;
-        let expected_blake3 = decode_hex_array::<32>(&parsed.expected_blake3)
-            .map_err(|err| format!("campo expected_blake3 inválido: {err}"))?;
-        let verifying_key = decode_hex_array::<32>(&parsed.verifying_key)
-            .map_err(|err| format!("campo verifying_key inválido: {err}"))?;
-        let signature = decode_hex_array::<64>(&parsed.signature)
-            .map_err(|err| format!("campo signature inválido: {err}"))?;
-        let root = decode_hex_array::<32>(&parsed.root)
-            .map_err(|err| format!("campo root inválido: {err}"))?;
-        let mut siblings = Vec::with_capacity(parsed.siblings.len());
-        for (idx, sibling) in parsed.siblings.iter().enumerate() {
-            let decoded = decode_hex_array::<32>(sibling)
-                .map_err(|err| format!("campo siblings[{idx}] inválido: {err}"))?;
-            siblings.push(decoded);
-        }
-        Ok(OwnedVerificationEvidence {
-            expected_blake3,
-            verifying_key,
-            signature,
-            leaf_index: parsed.leaf_index,
-            siblings,
-            root,
-        })
+    let g0 = gate_sanitization(artifact);
+    if !matches!(g0, GateResult::Pass) {
+        return VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: artifact_label,
+            record_hash,
+            exit_code: VerifyExitCode::MalformedInput.as_u8(),
+            gates: vec![
+                gate_report_from_result(0, "Sanitização", &g0, locale),
+                skipped_gate(1, "Hash"),
+                skipped_gate(2, "Assinatura"),
+                skipped_gate(3, "Inclusão"),
+            ],
+        };
     }
-}
+    let g0_report = gate_report_from_result(0, "Sanitização", &g0, locale);
 
-impl OwnedVerificationEvidence {
-    #[must_use]
-    pub fn as_evidence<'a>(&'a self, artifact: &'a [u8]) -> VerificationEvidence<'a> {
-        VerificationEvidence {
-            artifact,
-            expected_blake3: &self.expected_blake3,
-            verifying_key: &self.verifying_key,
-            signature: &self.signature,
-            leaf_index: self.leaf_index,
-            siblings: &self.siblings,
-            root: &self.root,
+    let g1 = gate_hash(artifact, &manifest.replicated_artifact_digest);
+    let g1_report = gate_report_from_result(1, "Hash", &g1, locale);
+    if !matches!(g1, GateResult::Pass) {
+        return VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: artifact_label,
+            record_hash,
+            exit_code: VerifyExitCode::HashMismatch.as_u8(),
+            gates: vec![
+                g0_report,
+                g1_report,
+                skipped_gate(2, "Assinatura"),
+                skipped_gate(3, "Inclusão"),
+            ],
+        };
+    }
+
+    let g2 = match manifest.verify_signature() {
+        Ok(()) => GateResult::Pass,
+        Err(ReplicationManifestError::InvalidVerifyingKey(_)) => {
+            GateResult::fail_coded_for("GATE_INVALID_VERIFYING_KEY", locale)
         }
+        Err(_) => GateResult::fail_coded_for("GATE_SIGNATURE_REJECTED", locale),
+    };
+    let g2_report = gate_report_from_result(2, "Assinatura", &g2, locale);
+    if !matches!(g2, GateResult::Pass) {
+        return VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: artifact_label,
+            record_hash,
+            exit_code: VerifyExitCode::SignatureFailed.as_u8(),
+            gates: vec![g0_report, g1_report, g2_report, skipped_gate(3, "Inclusão")],
+        };
+    }
+
+    let g3 = gate_inclusion(
+        artifact,
+        manifest.manifest.leaf_index,
+        &manifest.siblings,
+        &manifest.replicated_dependency_root_digest,
+    );
+    let g3_report = gate_report_from_result(3, "Inclusão", &g3, locale);
+    if !matches!(g3, GateResult::Pass) {
+        return VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: artifact_label,
+            record_hash,
+            exit_code: VerifyExitCode::InclusionFailed.as_u8(),
+            gates: vec![g0_report, g1_report, g2_report, g3_report],
+        };
+    }
+
+    VerifyReport {
+        status: "VERIFIED".to_string(),
+        artifact: artifact_label,
+        record_hash,
+        exit_code: VerifyExitCode::Verified.as_u8(),
+        gates: vec![g0_report, g1_report, g2_report, g3_report],
     }
 }
 

@@ -5,9 +5,11 @@ use std::process::ExitCode;
 use arkhe_l10n::Locale;
 use arkhe_os_core::types::GateResult;
 use arkhe_os_verify::daemon::{run_boot_check, run_daemon, run_health_check};
+use arkhe_os_verify::replication_manifest::ReplicationManifestV1;
 use arkhe_os_verify::verify::{
     decode_hex_array, format_human_report, verify_artifact_report, verify_envelope_report,
-    EvidenceFile, GateReport, VerificationEvidence, VerifyExitCode, VerifyReport,
+    verify_replication_manifest_report, GateReport, VerificationEvidence, VerifyExitCode,
+    VerifyReport,
 };
 use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand};
@@ -160,14 +162,13 @@ fn run_verify(args: VerifyArgs) -> Result<VerifyExitCode, String> {
                     evidence_path.display()
                 )
             })?;
-            let owned = EvidenceFile::parse_json(&raw).map_err(|e| {
+            let manifest = ReplicationManifestV1::parse_json(&raw).map_err(|e| {
                 format!(
-                    "JSON de evidência inválido em '{}': {e}",
+                    "manifesto ReplicationManifestV1 inválido em '{}': {e}",
                     evidence_path.display()
                 )
             })?;
-            let evidence = owned.as_evidence(&artifact_bytes);
-            verify_artifact_report(label, &artifact_bytes, Some(&evidence))
+            verify_replication_manifest_report(label, &artifact_bytes, &manifest)
         } else if let (Some(hash), Some(key), Some(sig), Some(root)) =
             (args.hash, args.key, args.sig, args.root)
         {

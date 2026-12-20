@@ -15,6 +15,12 @@ pub const MLDSA65_SIG_LEN: usize = ml_dsa_65::SIG_LEN;
 /// Registro unificado de contextos FIPS 204 (ML-DSA-65) compartilhado entre os repositórios Arkhe.
 ///
 /// Contexto vazio (`b""`) é proibido em verificação ativa (modo fail-closed).
+///
+/// # Invariante de domínio canônico
+///
+/// Os bytes retornados por [`Self::as_bytes`] são separadores criptográficos normativos
+/// imutáveis e independentes de [`arkhe_l10n::Locale`] (`pt-BR` ou `en-US`): nunca devem
+/// ser traduzidos ou localizados.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Fips204Context {
     WormgraphV1,
@@ -27,6 +33,17 @@ pub enum Fips204Context {
 }
 
 impl Fips204Context {
+    /// Catálogo normativo completo de contextos FIPS 204 registrados e imutáveis.
+    pub const ALL: [Self; 7] = [
+        Self::WormgraphV1,
+        Self::EvidentialV2,
+        Self::AfirV2,
+        Self::Rfc0002V1,
+        Self::C2paClaimV1,
+        Self::RbbEvidenceV3,
+        Self::RbbAttestV1,
+    ];
+
     pub const fn as_bytes(self) -> &'static [u8] {
         match self {
             Self::WormgraphV1 => b"arkhe-wormgraph-v1",
@@ -57,6 +74,8 @@ impl Fips204Context {
 ///
 /// Rejeita chaves ou assinaturas com tamanho incorreto (incluindo `ML-DSA-44` legado),
 /// contexto vazio (`&[]`), contextos não registrados ou com mais de 255 bytes, ou assinaturas inválidas.
+///
+/// O veredito criptográfico e os contextos aceitos são invariantes frente ao `Locale` ativo.
 pub fn verify_mldsa65_strict(
     public_key: &[u8],
     message: &[u8],
@@ -154,6 +173,8 @@ pub fn encode_akg_cbor_v1(value: &serde_json::Value) -> Result<Vec<u8>, String> 
 }
 
 /// Retorna o digest `BLAKE3` de 32 bytes da codificação canônica `AKG-CBOR-v1`.
+///
+/// O digest resultante é determinístico e bit-a-bit idêntico independentemente do `Locale` ativo.
 pub fn akg_cbor_v1_blake3(value: &serde_json::Value) -> Result<[u8; 32], String> {
     let bytes = encode_akg_cbor_v1(value)?;
     Ok(*blake3::hash(&bytes).as_bytes())
@@ -258,21 +279,11 @@ mod tests {
 
     #[test]
     fn aceita_todos_os_contextos_registrados_nao_vazios_em_verify_mldsa65_strict() {
-        let contextos = [
-            Fips204Context::WormgraphV1,
-            Fips204Context::EvidentialV2,
-            Fips204Context::AfirV2,
-            Fips204Context::Rfc0002V1,
-            Fips204Context::C2paClaimV1,
-            Fips204Context::RbbEvidenceV3,
-            Fips204Context::RbbAttestV1,
-        ];
-
         let (pk, sk) = ml_dsa_65::KG::keygen_from_seed(&[0x11u8; 32]);
         let pk_bytes = pk.into_bytes();
         let msg = b"payload-teste-contextos-registrados";
 
-        for ctx in contextos {
+        for ctx in Fips204Context::ALL {
             let ctx_bytes = ctx.as_bytes();
             assert!(!ctx_bytes.is_empty());
             assert!(Fips204Context::is_registered(ctx_bytes));

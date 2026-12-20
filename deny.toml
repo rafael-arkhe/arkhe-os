@@ -28,6 +28,9 @@ ignore = false
 multiple-versions = "warn"
 wildcards = "allow"
 highlight = "simplest-path"
+deny = [
+    { crate = "fips204", wrappers = ["arkhe-pqc-core"], reason = "Consumir ML-DSA-65 exclusivamente via arkhe-pqc-core (TCB PQC único)." },
+]
 
 [sources]
 unknown-registry = "deny"

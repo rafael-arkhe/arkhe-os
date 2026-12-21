@@ -69,12 +69,7 @@ impl GateResult {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum VerificationOutcome {
-    Pass,
-    Fail,
-    Inconclusive,
-}
+pub use arkhe_core::VerificationOutcome;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VerificationRecord {

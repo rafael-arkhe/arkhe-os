@@ -963,7 +963,16 @@ impl DataSource for RuntimeDataSource {
                     ),
                 })?;
 
-            let parsed: WorkExecutionResponse = serde_json::from_value(raw_response.clone())
+            let mut normalized_response = raw_response.clone();
+            if let Some(obj) = normalized_response.as_object_mut() {
+                if obj
+                    .get("acal_summary")
+                    .is_some_and(serde_json::Value::is_string)
+                {
+                    obj.remove("acal_summary");
+                }
+            }
+            let parsed: WorkExecutionResponse = serde_json::from_value(normalized_response)
                 .map_err(|_| {
                     arkhe_l10n::t("tui.infer.error.runtime_invalid_response").to_string()
                 })?;

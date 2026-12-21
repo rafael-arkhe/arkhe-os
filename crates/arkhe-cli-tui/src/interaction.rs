@@ -3,10 +3,14 @@ use ratatui::layout::{Constraint, Rect};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState, Wrap};
 use ratatui::Frame;
+use serde::Serialize;
 
 use crate::app::{App, Screen};
-use crate::data::TelemetryCapabilities;
-use crate::screens::InferPhase;
+use crate::data::{
+    ConnectionInfo, CostEstimate, DataSource, Gate, GlobalState, InferenceResult, Invariant,
+    TelemetryCapabilities, WormEvent,
+};
+use crate::screens::{InferPhase, InferState};
 use crate::theme::Palette;
 
 /// Ações de teclado canônicas roteadas pelo registro compartilhado da TUI.
@@ -43,6 +47,218 @@ pub enum KeyAction {
     InferCursorEnd,
     InferBackspace,
     RetryAuth,
+    CopySelected,
+    ExportSnapshot,
+}
+
+/// Origem do conteúdo selecionado para cópia via clipboard (OSC 52).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopyKind {
+    WormGraphCid,
+    Invariant,
+    InferResult,
+    InferError,
+}
+
+/// Conteúdo estruturado resolvido para cópia via clipboard (`y` / OSC 52).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CopyPayload {
+    pub kind: CopyKind,
+    /// Resumo curto exibido no aviso da barra de status.
+    pub summary: String,
+    /// Conteúdo integral enviado via sequência OSC 52.
+    pub content: String,
+}
+
+/// Resumo serializável do estado da tela `Infer` para snapshots de diagnóstico.
+#[derive(Debug, Clone, Serialize)]
+pub struct InferSnapshot {
+    pub phase: &'static str,
+    pub capability: String,
+    pub prompt: String,
+    pub estimate: Option<CostEstimate>,
+    pub result: Option<InferenceResult>,
+    pub error: Option<String>,
+}
+
+/// Snapshot JSON estruturado e determinístico do estado filtrado atual da TUI.
+#[derive(Debug, Clone, Serialize)]
+pub struct TuiSnapshot {
+    pub schema_version: &'static str,
+    pub screen: &'static str,
+    pub filter_query: String,
+    pub filter_active: bool,
+    pub show_detail: bool,
+    pub selected_index: Option<usize>,
+    pub connection: ConnectionInfo,
+    pub capabilities: TelemetryCapabilities,
+    pub global_state: GlobalState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gates: Option<Vec<Gate>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worm_events: Option<Vec<WormEvent>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invariants: Option<Vec<Invariant>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub infer: Option<InferSnapshot>,
+}
+
+impl TuiSnapshot {
+    pub const SCHEMA_VERSION: &'static str = "arkhe.tui.snapshot.v1";
+
+    /// Captura um snapshot determinístico da visão e do filtro ativos.
+    pub fn capture(app: &App, infer_state: &InferState, data: &dyn DataSource) -> Self {
+        let connection = data.connection_info();
+        let capabilities = data.capabilities();
+        let global_state = data.global_state();
+
+        let screen = match app.screen {
+            Screen::Dashboard => "dashboard",
+            Screen::Gates => "gates",
+            Screen::WormGraph => "wormgraph",
+            Screen::Invariants => "invariants",
+            Screen::Infer => "infer",
+        };
+
+        let mut selected_index = None;
+        let mut gates = None;
+        let mut worm_events = None;
+        let mut invariants = None;
+        let mut infer = None;
+
+        match app.screen {
+            Screen::Dashboard => {}
+            Screen::Gates => {
+                gates = Some(data.gates());
+            }
+            Screen::WormGraph => {
+                let events = data.worm_events(app.wormgraph_limit);
+                let filtered: Vec<WormEvent> =
+                    crate::screens::wormgraph::filter_events(&events, &app.filter_query)
+                        .into_iter()
+                        .cloned()
+                        .collect();
+                selected_index =
+                    (!filtered.is_empty()).then(|| app.wormgraph_selected.min(filtered.len() - 1));
+                worm_events = Some(filtered);
+            }
+            Screen::Invariants => {
+                let all_invs = data.invariants();
+                let filtered: Vec<Invariant> =
+                    crate::screens::invariants::filter_invariants(&all_invs, &app.filter_query)
+                        .into_iter()
+                        .cloned()
+                        .collect();
+                selected_index =
+                    (!filtered.is_empty()).then(|| app.invariants_selected.min(filtered.len() - 1));
+                invariants = Some(filtered);
+            }
+            Screen::Infer => {
+                let phase = match infer_state.phase {
+                    InferPhase::Editing => "editing",
+                    InferPhase::Previewing => "previewing",
+                    InferPhase::Executing => "executing",
+                    InferPhase::Done => "done",
+                    InferPhase::Failed => "failed",
+                };
+                infer = Some(InferSnapshot {
+                    phase,
+                    capability: infer_state.capability.clone(),
+                    prompt: infer_state.prompt.clone(),
+                    estimate: infer_state.estimate.clone(),
+                    result: infer_state.result.clone(),
+                    error: infer_state.error.clone(),
+                });
+            }
+        }
+
+        Self {
+            schema_version: Self::SCHEMA_VERSION,
+            screen,
+            filter_query: app.filter_query.clone(),
+            filter_active: app.filter_active,
+            show_detail: app.show_detail,
+            selected_index,
+            connection,
+            capabilities,
+            global_state,
+            gates,
+            worm_events,
+            invariants,
+            infer,
+        }
+    }
+
+    /// Serializa o snapshot em JSON formatado e determinístico.
+    pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
+    }
+}
+
+/// Resolve o conteúdo selecionado para cópia via clipboard (`y` / OSC 52).
+pub fn resolve_copy_payload(
+    app: &App,
+    infer_state: &InferState,
+    data: &dyn DataSource,
+) -> Option<CopyPayload> {
+    let caps = data.capabilities();
+    match app.screen {
+        Screen::WormGraph if caps.wormgraph => {
+            let events = data.worm_events(app.wormgraph_limit);
+            let filtered = crate::screens::wormgraph::filter_events(&events, &app.filter_query);
+            if filtered.is_empty() {
+                return None;
+            }
+            let idx = app.wormgraph_selected.min(filtered.len() - 1);
+            let cid = filtered[idx].cid.clone();
+            Some(CopyPayload {
+                kind: CopyKind::WormGraphCid,
+                summary: cid.clone(),
+                content: cid,
+            })
+        }
+        Screen::Invariants if caps.invariants => {
+            let invariants = data.invariants();
+            let filtered =
+                crate::screens::invariants::filter_invariants(&invariants, &app.filter_query);
+            if filtered.is_empty() {
+                return None;
+            }
+            let idx = app.invariants_selected.min(filtered.len() - 1);
+            let inv = filtered[idx];
+            Some(CopyPayload {
+                kind: CopyKind::Invariant,
+                summary: inv.id.clone(),
+                content: format!("{}: {}", inv.id, inv.statement),
+            })
+        }
+        Screen::Infer if matches!(infer_state.phase, InferPhase::Done | InferPhase::Failed) => {
+            if let Some(res) = &infer_state.result {
+                let record_hex = hex::encode(res.record_hash);
+                let mut content = res.output.clone();
+                content.push_str("\nrecord_hash=");
+                content.push_str(&record_hex);
+                if let Some(digest) = res.execution_receipt_digest {
+                    content.push_str("\nreceipt_digest=");
+                    content.push_str(&hex::encode(digest));
+                }
+                let summary: String = record_hex.chars().take(12).collect();
+                Some(CopyPayload {
+                    kind: CopyKind::InferResult,
+                    summary,
+                    content,
+                })
+            } else {
+                infer_state.error.as_ref().map(|err| CopyPayload {
+                    kind: CopyKind::InferError,
+                    summary: "erro".into(),
+                    content: err.clone(),
+                })
+            }
+        }
+        _ => None,
+    }
 }
 
 /// Padrão declarativo de correspondência para eventos de teclado.
@@ -130,6 +346,10 @@ impl UiKeyContext {
             && matches!(self.infer_phase, InferPhase::Done | InferPhase::Failed)
     }
 
+    pub fn copy_supported(self) -> bool {
+        self.list_supported() || self.infer_output_modal_supported()
+    }
+
     pub fn detail_modal_active(self) -> bool {
         self.show_detail && (self.list_supported() || self.infer_output_modal_supported())
     }
@@ -187,6 +407,22 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
             action: KeyAction::PrevScreen,
             key_label: "Shift+Tab",
             status_hint_key: None,
+            action_hint_key: None,
+        });
+        if ctx.copy_supported() {
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('y')),
+                action: KeyAction::CopySelected,
+                key_label: "y",
+                status_hint_key: Some("tui.hint.copy"),
+                action_hint_key: None,
+            });
+        }
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::Ctrl('s'),
+            action: KeyAction::ExportSnapshot,
+            key_label: "Ctrl+S",
+            status_hint_key: Some("tui.hint.export_snapshot"),
             action_hint_key: None,
         });
         push_screen_digit_bindings(&mut bindings, false);
@@ -394,6 +630,13 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
                     action_hint_key: None,
                 });
                 bindings.push(KeyBinding {
+                    pattern: KeyPattern::Code(KeyCode::Char('y')),
+                    action: KeyAction::CopySelected,
+                    key_label: "y",
+                    status_hint_key: Some("tui.hint.copy"),
+                    action_hint_key: Some("tui.hint.copy"),
+                });
+                bindings.push(KeyBinding {
                     pattern: KeyPattern::Code(KeyCode::Char('r')),
                     action: KeyAction::InferReset,
                     key_label: "r",
@@ -416,6 +659,13 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
                 });
             }
         }
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::Ctrl('s'),
+            action: KeyAction::ExportSnapshot,
+            key_label: "Ctrl+S",
+            status_hint_key: Some("tui.hint.export_snapshot"),
+            action_hint_key: None,
+        });
         return bindings;
     }
 
@@ -452,6 +702,13 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
             action_hint_key: None,
         });
         bindings.push(KeyBinding {
+            pattern: KeyPattern::Code(KeyCode::Char('y')),
+            action: KeyAction::CopySelected,
+            key_label: "y",
+            status_hint_key: Some("tui.hint.copy"),
+            action_hint_key: None,
+        });
+        bindings.push(KeyBinding {
             pattern: KeyPattern::Code(KeyCode::Tab),
             action: KeyAction::NextScreen,
             key_label: "Tab",
@@ -466,6 +723,13 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
             action_hint_key: None,
         });
         push_screen_digit_bindings(&mut bindings, false);
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::Ctrl('s'),
+            action: KeyAction::ExportSnapshot,
+            key_label: "Ctrl+S",
+            status_hint_key: Some("tui.hint.export_snapshot"),
+            action_hint_key: None,
+        });
         bindings.push(KeyBinding {
             pattern: KeyPattern::AnyCode(QUIT_OR_CLOSE_KEYS),
             action: KeyAction::Quit,
@@ -491,6 +755,13 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
         action_hint_key: None,
     });
     push_screen_digit_bindings(&mut bindings, true);
+    bindings.push(KeyBinding {
+        pattern: KeyPattern::Ctrl('s'),
+        action: KeyAction::ExportSnapshot,
+        key_label: "Ctrl+S",
+        status_hint_key: Some("tui.hint.export_snapshot"),
+        action_hint_key: None,
+    });
     bindings.push(KeyBinding {
         pattern: KeyPattern::AnyCode(QUIT_OR_CLOSE_KEYS),
         action: KeyAction::Quit,

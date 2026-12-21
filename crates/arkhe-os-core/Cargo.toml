@@ -9,6 +9,7 @@ name = "arkhe-os"
 path = "src/main.rs"
 
 [dependencies]
+arkhe-core = { workspace = true }
 arkhe-health = { workspace = true, features = ["axum"] }
 arkhe-l10n = { path = "../arkhe-l10n" }
 arkhe-observability = { workspace = true }

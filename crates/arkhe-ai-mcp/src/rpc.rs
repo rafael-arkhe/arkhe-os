@@ -32,6 +32,11 @@ pub const RESOURCE_URI_RUNTIME_HEALTH: &str = "arkhe://runtime/health";
 /// URI canônica do recurso somente leitura de metadados e capacidades do servidor MCP.
 pub const RESOURCE_URI_SERVER_INFO: &str = "arkhe://server/info";
 
+pub use crate::catalog::{
+    CanonicalMcpToolCatalog, CanonicalToolEntry, CanonicalToolId, CatalogValidationError,
+    ToolAnnotations, ToolDefinition,
+};
+
 /// Envelope JSON-RPC 2.0 estrito aceito pela fronteira MCP (`deny_unknown_fields`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -103,48 +108,6 @@ pub struct SubmitWorkArgs {
     pub proposed_work: Option<Value>,
     #[serde(default)]
     pub intent: Option<Value>,
-}
-
-/// Anotações de classificação de risco e efeitos colaterais de uma ferramenta MCP (MCP 2025-03-26).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolAnnotations {
-    pub read_only_hint: bool,
-    pub destructive_hint: bool,
-    pub idempotent_hint: bool,
-    pub open_world_hint: bool,
-}
-
-impl ToolAnnotations {
-    /// Classificação para ferramentas estritamente somente leitura em domínio fechado.
-    pub const fn read_only() -> Self {
-        Self {
-            read_only_hint: true,
-            destructive_hint: false,
-            idempotent_hint: true,
-            open_world_hint: false,
-        }
-    }
-
-    /// Classificação fail-closed para ferramentas que mutam estado e podem interagir com entidades externas.
-    pub const fn mutating_open_world() -> Self {
-        Self {
-            read_only_hint: false,
-            destructive_hint: true,
-            idempotent_hint: false,
-            open_world_hint: true,
-        }
-    }
-}
-
-/// Definição tipada de ferramenta MCP com `annotations` obrigatórias em tempo de compilação.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolDefinition {
-    pub name: String,
-    pub description: String,
-    pub input_schema: Value,
-    pub annotations: ToolAnnotations,
 }
 
 /// Descritor de recurso somente leitura anunciado em `resources/list` (MCP 2025-03-26).
@@ -403,6 +366,7 @@ impl RuntimeHttpClient {
                     "reachable": false,
                     "endpoint": url,
                     "http_status": status,
+                    "error_code": "ARKHE_RUNTIME_HTTP_ERROR",
                     "body": parsed,
                 })
             }
@@ -410,6 +374,7 @@ impl RuntimeHttpClient {
                 "configured": true,
                 "reachable": false,
                 "endpoint": url,
+                "error_code": "ARKHE_RUNTIME_UNREACHABLE",
                 "error": err.to_string(),
             }),
         }
@@ -575,68 +540,23 @@ fn is_valid_hex64(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-/// Retorna o catálogo tipado de ferramentas MCP com `ToolAnnotations` obrigatórias.
+/// Retorna o catálogo tipado de ferramentas MCP derivado de [`CanonicalMcpToolCatalog`].
 pub fn tool_definitions(locale: Locale) -> Vec<ToolDefinition> {
-    vec![
-        ToolDefinition {
-            name: "arkhe_status".to_string(),
-            description: t_for(locale, "ai_mcp.tool.arkhe_status.description").to_string(),
-            input_schema: json!({"type": "object", "additionalProperties": false, "properties": {}}),
-            annotations: ToolAnnotations::read_only(),
-        },
-        ToolDefinition {
-            name: "arkhe_runtime_health".to_string(),
-            description: "Consulta somente leitura em GET /health do arkhe-runtime para verificar o estado real do runtime.".to_string(),
-            input_schema: json!({"type": "object", "additionalProperties": false, "properties": {}}),
-            annotations: ToolAnnotations::read_only(),
-        },
-        ToolDefinition {
-            name: "arkhe_evidence_get".to_string(),
-            description: "Consulta somente leitura em GET /v1/evidence/{digest} do arkhe-runtime para verificar um digest de evidência.".to_string(),
-            input_schema: json!({
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                    "digest": {
-                        "type": "string",
-                        "description": "Digest BLAKE3 hexadecimal de 64 caracteres."
-                    }
-                },
-                "required": ["digest"]
-            }),
-            annotations: ToolAnnotations::read_only(),
-        },
-        ToolDefinition {
-            name: "arkhe_submit_work".to_string(),
-            description: "Submete trabalho governado (ProposedWork) para POST /v1/work no arkhe-runtime.".to_string(),
-            input_schema: json!({
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                    "prompt": {"type": "string"},
-                    "capability": {"type": "string"},
-                    "requested_by": {"type": "string"},
-                    "proposed_work": {"type": "object"}
-                }
-            }),
-            annotations: ToolAnnotations::mutating_open_world(),
-        },
-        ToolDefinition {
-            name: "get_acal_snapshot".to_string(),
-            description: "Consulta somente leitura do snapshot observacional ACAL e disciplina epistêmica τ em GET /v1/acal/snapshot via arkhe-runtime-client. Falha fechado com τ = INCONCLUSIVO / INDETERMINADO quando o runtime estiver indisponível ou retornar payload inválido.".to_string(),
-            input_schema: json!({
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {}
-            }),
-            annotations: ToolAnnotations::read_only(),
-        },
-    ]
+    CanonicalMcpToolCatalog::canonical().tool_definitions(locale)
 }
 
-fn tools_list_payload(locale: Locale) -> Value {
+fn tools_list_result(id: Value, locale: Locale) -> Value {
+    let catalog = CanonicalMcpToolCatalog::canonical();
+    let tools = catalog.tool_definitions(locale);
+    if let Err(err) = catalog.validate_tools_list(&tools) {
+        return catalog_validation_error_value(id, &err);
+    }
     json!({
-        "tools": tool_definitions(locale)
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {
+            "tools": tools
+        }
     })
 }
 
@@ -879,6 +799,21 @@ fn unknown_tool_value(id: Value, locale: Locale) -> Value {
     })
 }
 
+fn catalog_validation_error_value(id: Value, err: &CatalogValidationError) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {
+            "code": err.jsonrpc_code(),
+            "message": err.to_string(),
+            "data": {
+                "error_code": err.error_code(),
+                "doc_url": MCP_ERRORS_DOC_URL
+            }
+        }
+    })
+}
+
 fn method_not_found_value(id: Value, locale: Locale) -> Value {
     json!({
         "jsonrpc": "2.0",
@@ -957,7 +892,7 @@ fn dispatch_sync_request(parsed: JsonRpcRequest, locale: Locale) -> Value {
             if let Err(err) = parse_optional_params::<EmptyParams>(parsed.params) {
                 return invalid_params_value(id, &err.to_string());
             }
-            tools_list_payload(locale)
+            return tools_list_result(id, locale);
         }
         "resources/list" => {
             if let Err(err) = parse_optional_params::<EmptyParams>(parsed.params) {
@@ -977,18 +912,31 @@ fn dispatch_sync_request(parsed: JsonRpcRequest, locale: Locale) -> Value {
                 Ok(params) => params,
                 Err(err) => return invalid_params_value(id, &err.to_string()),
             };
-            if params.name != "arkhe_status" {
+            let catalog = CanonicalMcpToolCatalog::canonical();
+            let entry = match catalog.resolve_tool(&params.name) {
+                Ok(entry) => entry,
+                Err(_) => return unknown_tool_value(id, locale),
+            };
+            if !entry.available_in_sync_rpc {
                 return unknown_tool_value(id, locale);
             }
-            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments) {
+            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments.clone()) {
                 return invalid_params_value(id, &err.to_string());
             }
-            let components = component_status();
-            let payload = json!({
-                "service": "arkhe-ai-mcp",
-                "components": components,
-            });
-            return tool_call_value(id, &payload, false);
+            if let Err(err) = catalog.validate_tool_call(&params.name, params.arguments.as_ref()) {
+                return catalog_validation_error_value(id, &err);
+            }
+            match entry.id {
+                CanonicalToolId::ArkheStatus => {
+                    let components = component_status();
+                    let payload = json!({
+                        "service": "arkhe-ai-mcp",
+                        "components": components,
+                    });
+                    return tool_call_value(id, &payload, false);
+                }
+                _ => return unknown_tool_value(id, locale),
+            }
         }
         "notifications/initialized" | "ping" => {
             if let Err(err) = parse_optional_params::<EmptyParams>(parsed.params) {
@@ -1046,10 +994,18 @@ pub async fn handle_rpc_async_value_for_locale(
         Ok(params) => params,
         Err(err) => return invalid_params_value(id, &err.to_string()),
     };
-    match params.name.as_str() {
-        "arkhe_status" => {
-            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments) {
+    let catalog = CanonicalMcpToolCatalog::canonical();
+    let entry = match catalog.resolve_tool(&params.name) {
+        Ok(entry) => entry,
+        Err(_) => return unknown_tool_value(id, locale),
+    };
+    let (payload, is_error) = match entry.id {
+        CanonicalToolId::ArkheStatus => {
+            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments.clone()) {
                 return invalid_params_value(id, &err.to_string());
+            }
+            if let Err(err) = catalog.validate_tool_call(&params.name, params.arguments.as_ref()) {
+                return catalog_validation_error_value(id, &err);
             }
             let components = component_status();
             let runtime_health = match runtime {
@@ -1061,13 +1017,16 @@ pub async fn handle_rpc_async_value_for_locale(
                 "components": components,
                 "runtime": runtime_health,
             });
-            tool_call_value(id, &payload, false)
+            (payload, false)
         }
-        "arkhe_runtime_health" => {
-            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments) {
+        CanonicalToolId::ArkheRuntimeHealth => {
+            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments.clone()) {
                 return invalid_params_value(id, &err.to_string());
             }
-            let (payload, is_error) = match runtime {
+            if let Err(err) = catalog.validate_tool_call(&params.name, params.arguments.as_ref()) {
+                return catalog_validation_error_value(id, &err);
+            }
+            match runtime {
                 Some(client) => {
                     let res = client.check_health().await;
                     let ok = res
@@ -1091,19 +1050,28 @@ pub async fn handle_rpc_async_value_for_locale(
                         true,
                     )
                 }
-            };
-            tool_call_value(id, &payload, is_error)
+            }
         }
-        "arkhe_evidence_get" => {
-            let args: EvidenceGetArgs = match parse_optional_params(params.arguments) {
+        CanonicalToolId::ArkheEvidenceGet => {
+            let args: EvidenceGetArgs = match parse_optional_params(params.arguments.clone()) {
                 Ok(args) => args,
                 Err(err) => return invalid_params_value(id, &err.to_string()),
             };
+            if let Err(err) = catalog.validate_tool_call(&params.name, params.arguments.as_ref()) {
+                return catalog_validation_error_value(id, &err);
+            }
             let digest = args.digest.as_str();
-            let (payload, is_error) = match runtime {
+            match runtime {
                 Some(client) => match client.get_evidence(digest).await {
                     Ok(res) => (res, false),
-                    Err(err) => (json!({"configured": true, "error": err}), true),
+                    Err(err) => (
+                        json!({
+                            "configured": true,
+                            "error_code": "ARKHE_RUNTIME_REQUEST_FAILED",
+                            "error": err,
+                        }),
+                        true,
+                    ),
                 },
                 None => {
                     let err = McpErrorPayload::runtime_url_unconfigured();
@@ -1121,10 +1089,9 @@ pub async fn handle_rpc_async_value_for_locale(
                         true,
                     )
                 }
-            };
-            tool_call_value(id, &payload, is_error)
+            }
         }
-        "arkhe_submit_work" => {
+        CanonicalToolId::ArkheSubmitWork => {
             let raw_args = params
                 .arguments
                 .unwrap_or_else(|| Value::Object(serde_json::Map::new()));
@@ -1132,10 +1099,20 @@ pub async fn handle_rpc_async_value_for_locale(
                 Ok(args) => args,
                 Err(err) => return invalid_params_value(id, &err.to_string()),
             };
-            let (payload, is_error) = match runtime {
+            if let Err(err) = catalog.validate_tool_call(&params.name, Some(&raw_args)) {
+                return catalog_validation_error_value(id, &err);
+            }
+            match runtime {
                 Some(client) => match client.submit_work_from_parsed(&args, &raw_args).await {
                     Ok(res) => (res, false),
-                    Err(err) => (json!({"configured": true, "error": err}), true),
+                    Err(err) => (
+                        json!({
+                            "configured": true,
+                            "error_code": "ARKHE_RUNTIME_REQUEST_FAILED",
+                            "error": err,
+                        }),
+                        true,
+                    ),
                 },
                 None => {
                     let err = McpErrorPayload::runtime_url_unconfigured();
@@ -1151,14 +1128,16 @@ pub async fn handle_rpc_async_value_for_locale(
                         true,
                     )
                 }
-            };
-            tool_call_value(id, &payload, is_error)
+            }
         }
-        "get_acal_snapshot" => {
-            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments) {
+        CanonicalToolId::GetAcalSnapshot => {
+            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments.clone()) {
                 return invalid_params_value(id, &err.to_string());
             }
-            let (payload, is_error) = match runtime {
+            if let Err(err) = catalog.validate_tool_call(&params.name, params.arguments.as_ref()) {
+                return catalog_validation_error_value(id, &err);
+            }
+            match runtime {
                 Some(client) => match client.get_acal_snapshot().await {
                     Ok(res) => (res, false),
                     Err(err_payload) => (err_payload, true),
@@ -1180,11 +1159,15 @@ pub async fn handle_rpc_async_value_for_locale(
                         true,
                     )
                 }
-            };
-            tool_call_value(id, &payload, is_error)
+            }
         }
-        _ => unknown_tool_value(id, locale),
+    };
+    if is_error {
+        if let Err(err) = catalog.validate_tool_error_payload(&entry.name, &payload) {
+            return catalog_validation_error_value(id, &err);
+        }
     }
+    tool_call_value(id, &payload, is_error)
 }
 
 /// Processa requisições JSON-RPC MCP de forma assíncrona no locale ativo, suportando

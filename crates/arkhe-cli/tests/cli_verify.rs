@@ -275,7 +275,7 @@ fn arkhe_cli_verify_json_and_semantic_exit_codes() {
     let downgrade_env = ReceiptEnvelope {
         version: RECEIPT_ENVELOPE_VERSION_V1,
         suite: SuiteId::Ed25519,
-        context: Fips204Context::LegacyEmpty,
+        context: Fips204Context::ReceiptEnvelopeV1,
         payload_digest: env.payload_digest,
         mmr_proof: env.mmr_proof,
         signature: vec![0u8; 64],

@@ -112,6 +112,12 @@ jobs:
         with:
           command: check advisories bans licenses sources
           arguments: --all-features
+      - name: "Bloquear dependência direta de fips204 nos manifestos Cargo"
+        run: |
+          if grep -rnE '(^[[:space:]]*fips204[[:space:]]*=|package[[:space:]]*=[[:space:]]*"fips204")' Cargo.toml crates/*/Cargo.toml; then
+            echo "::error::Dependência direta de fips204 é proibida; consuma ML-DSA-65 exclusivamente via arkhe-pqc-core." >&2
+            exit 1
+          fi
 
   ptbr-localization:
     name: "pt-BR localization"

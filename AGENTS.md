@@ -33,6 +33,20 @@ pre-commit install
 pre-commit run --all-files
 ```
 
+### Validação Local de Workflows (`workflow-lint`)
+
+Workflow de CI: job `workflow-lint` em `.github/workflows/workflow-lint.yml` (fixado por SHA em `rafael-arkhe/arkhe/.github/workflows/reusable-workflow-guard.yml`).
+
+Sempre que remover ou mover crates do workspace Cargo — ou alterar gatilhos `paths` em `.github/workflows/*.yml` — execute localmente `validate_workflows.py` junto com toda a suíte de guardrails de workflows (com um clone local de `rafael-arkhe/arkhe` em `../arkhe`):
+
+```bash
+python3 ../arkhe/tools/scripts/validate_workflows.py --repo-root . --baseline .github/workflow-lint-baseline.json
+python3 ../arkhe/tools/scripts/check_workflow_hygiene.py --workflows-dir .github/workflows
+python3 ../arkhe/tools/scripts/ci_supply_chain_guard.py --repo-root .
+python3 ../arkhe/tools/scripts/workflow_permissions_guard.py --repo-root .
+python3 ../arkhe/tools/scripts/audit_guardrails.py --repo-root .
+```
+
 ## Verificações Locais de Rust, Python e TypeScript/Node
 
 ### Validação Unificada de Workspaces Cargo (`workspace-metadata-gate`)

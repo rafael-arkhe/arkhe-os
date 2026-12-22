@@ -36,7 +36,7 @@ members = [
 license = "AGPL-3.0-only"
 
 [workspace.dependencies]
-arkhe-mmr = { git = "https://github.com/rafael-arkhe/arkhe", rev = "b15c6cd1ab427234b3c9e12ae2cc2945a56f61c5" }
+arkhe-mmr = { git = "https://github.com/rafael-arkhe/arkhe", rev = "19278761d4f84f319fc48601d936894675e31edc" }
 arkhe-replay = { path = "crates/arkhe-replay", version = "0.1.0" }
 arkhe-e2e = { path = "crates/arkhe-e2e", version = "0.1.0" }
 arkhe-exec = { path = "crates/arkhe-exec", version = "0.1.0" }

@@ -783,7 +783,7 @@ pub fn format_human_report(report: &VerifyReport, locale: Locale) -> String {
     }
     out.push_str("─────────────────────────────────────────────────────────────\n");
     match locale {
-        Locale::PtBr => {
+        Locale::PtBr | Locale::PtPt => {
             out.push_str(&format!("Resultado: {}\n", report.status));
             if !report.record_hash.is_empty() {
                 out.push_str(&format!("record_hash: {}\n", report.record_hash));

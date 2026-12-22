@@ -11,7 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 arkhe-cli-tui = { path = "../arkhe-cli-tui" }
-arkhe-l10n = { path = "../arkhe-l10n" }
+arkhe-l10n.workspace = true
 arkhe-os-verify = { path = "../arkhe-os-verify" }
 clap = { workspace = true }
 clap_complete = { workspace = true }

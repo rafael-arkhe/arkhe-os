@@ -14,7 +14,7 @@ legacy-mldsa44 = ["arkhe-verify-primitives/ml-dsa-44"]
 legacy-ed25519 = ["arkhe-verify-primitives/ed25519-legacy"]
 
 [dependencies]
-arkhe-l10n = { path = "../arkhe-l10n" }
+arkhe-l10n.workspace = true
 arkhe-mmr = { workspace = true }
 arkhe-os-core = { path = "../arkhe-os-core" }
 arkhe-pqc-core = { workspace = true }

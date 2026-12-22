@@ -1,9 +1,6 @@
 [workspace]
 resolver = "2"
 members = [
-    # Camada 0 — Fundamentos
-    "crates/arkhe-l10n",
-
     # Camada 1 — Sistema Operativo
     "crates/arkhe-os-core",
     "crates/arkhe-os-verify",
@@ -65,6 +62,7 @@ arkhe-pqc-core = { git = "https://github.com/rafael-arkhe/arkhe", rev = "90beb63
 arkhe-verify-primitives = { git = "https://github.com/rafael-arkhe/arkhe", rev = "90beb63a0c843be5e8375bbaa1d5537535155192", features = ["ml-dsa-65"] }
 arkhe-core = { git = "https://github.com/rafael-arkhe/arkhe-chain.git", rev = "ed9f2a4918998b196b3b2b1ad0be9043c8968412" }
 arkhe-health = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "a2d594136f80ee9dc187e20aacb3eb8a61740a3a", features = ["axum"] }
+arkhe-l10n = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "230d672c33345c74e6629334532247ffc350f3b6" }
 arkhe-observability = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "9bec1318f54ec7c3583da385bb09c257c3e6e184" }
 arkhe-telemetry = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "7e7bd10cf9052acaa17bca9fcac039c250f9e66f" }
 arkhe-runtime-client = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0ab953ea3eb65d562481aa754d805a3b1a571de2" }

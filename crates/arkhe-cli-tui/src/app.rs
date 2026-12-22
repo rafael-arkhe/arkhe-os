@@ -45,15 +45,19 @@ pub enum Screen {
     WormGraph,
     Invariants,
     Infer,
+    Artifacts,
+    Governance,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 5] = [
+    pub const ALL: [Screen; 7] = [
         Screen::Dashboard,
         Screen::Gates,
         Screen::WormGraph,
         Screen::Invariants,
         Screen::Infer,
+        Screen::Artifacts,
+        Screen::Governance,
     ];
 
     pub fn title(self) -> &'static str {
@@ -67,6 +71,26 @@ impl Screen {
             Screen::WormGraph => arkhe_l10n::t_for(locale, "tui.screen.wormgraph"),
             Screen::Invariants => arkhe_l10n::t_for(locale, "tui.screen.invariants"),
             Screen::Infer => arkhe_l10n::t_for(locale, "tui.screen.infer"),
+            Screen::Artifacts => {
+                if arkhe_l10n::contains_key("tui.screen.artifacts") {
+                    arkhe_l10n::t_for(locale, "tui.screen.artifacts")
+                } else {
+                    match locale {
+                        arkhe_l10n::Locale::EnUs => "Artifacts",
+                        _ => "Artefatos",
+                    }
+                }
+            }
+            Screen::Governance => {
+                if arkhe_l10n::contains_key("tui.screen.governance") {
+                    arkhe_l10n::t_for(locale, "tui.screen.governance")
+                } else {
+                    match locale {
+                        arkhe_l10n::Locale::EnUs => "Governance",
+                        _ => "Governança",
+                    }
+                }
+            }
         }
     }
 
@@ -77,8 +101,17 @@ impl Screen {
             Screen::WormGraph => 2,
             Screen::Invariants => 3,
             Screen::Infer => 4,
+            Screen::Artifacts => 5,
+            Screen::Governance => 6,
         }
     }
+}
+
+/// Modal de confirmação pendente para ações críticas antes da execução.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PendingConfirmModal {
+    ExportSnapshot,
+    GovernanceVote { proposal_id: String, title: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,12 +134,17 @@ pub struct App {
     pub should_quit: bool,
     pub wormgraph_selected: usize,
     pub invariants_selected: usize,
+    pub artifacts_selected: usize,
+    pub governance_selected: usize,
     pub wormgraph_table_state: TableState,
     pub invariants_table_state: TableState,
+    pub artifacts_table_state: TableState,
+    pub governance_table_state: TableState,
     pub detail_scroll: u16,
     pub wormgraph_limit: usize,
     pub snapshot_dir: Option<PathBuf>,
     pub pending_snapshot: Option<mpsc::Receiver<Result<PathBuf, String>>>,
+    pub pending_confirm: Option<PendingConfirmModal>,
 }
 
 impl Default for App {
@@ -115,6 +153,10 @@ impl Default for App {
         wormgraph_table_state.select(Some(0));
         let mut invariants_table_state = TableState::default();
         invariants_table_state.select(Some(0));
+        let mut artifacts_table_state = TableState::default();
+        artifacts_table_state.select(Some(0));
+        let mut governance_table_state = TableState::default();
+        governance_table_state.select(Some(0));
         Self {
             screen: Screen::Dashboard,
             focus: Focus::Navigation,
@@ -127,12 +169,17 @@ impl Default for App {
             should_quit: false,
             wormgraph_selected: 0,
             invariants_selected: 0,
+            artifacts_selected: 0,
+            governance_selected: 0,
             wormgraph_table_state,
             invariants_table_state,
+            artifacts_table_state,
+            governance_table_state,
             detail_scroll: 0,
             wormgraph_limit: 50,
             snapshot_dir: None,
             pending_snapshot: None,
+            pending_confirm: None,
         }
     }
 }
@@ -146,9 +193,22 @@ impl App {
         self.show_detail = false;
         self.detail_scroll = 0;
         self.show_help = false;
+        self.pending_confirm = None;
         self.filter_active = false;
         self.filter_query.clear();
         self.status_notice = None;
+    }
+
+    pub fn open_confirm(&mut self, modal: PendingConfirmModal) {
+        self.pending_confirm = Some(modal);
+    }
+
+    pub fn take_confirm(&mut self) -> Option<PendingConfirmModal> {
+        self.pending_confirm.take()
+    }
+
+    pub fn cancel_confirm(&mut self) {
+        self.pending_confirm = None;
     }
 
     pub fn clear_filter(&mut self) {
@@ -162,6 +222,14 @@ impl App {
             Screen::Invariants => {
                 self.invariants_selected = 0;
                 self.invariants_table_state.select(Some(0));
+            }
+            Screen::Artifacts => {
+                self.artifacts_selected = 0;
+                self.artifacts_table_state.select(Some(0));
+            }
+            Screen::Governance => {
+                self.governance_selected = 0;
+                self.governance_table_state.select(Some(0));
             }
             _ => {}
         }
@@ -288,6 +356,32 @@ impl App {
                 self.invariants_table_state
                     .select((len > 0).then_some(self.invariants_selected));
             }
+            Screen::Artifacts => {
+                let artifacts = data.artifacts();
+                let len =
+                    crate::screens::artifacts::filter_artifacts(&artifacts, &self.filter_query)
+                        .len();
+                self.artifacts_selected = if len == 0 {
+                    0
+                } else {
+                    self.artifacts_selected.min(len - 1)
+                };
+                self.artifacts_table_state
+                    .select((len > 0).then_some(self.artifacts_selected));
+            }
+            Screen::Governance => {
+                let proposals = data.governance_proposals();
+                let len =
+                    crate::screens::governance::filter_proposals(&proposals, &self.filter_query)
+                        .len();
+                self.governance_selected = if len == 0 {
+                    0
+                } else {
+                    self.governance_selected.min(len - 1)
+                };
+                self.governance_table_state
+                    .select((len > 0).then_some(self.governance_selected));
+            }
             _ => {}
         }
     }
@@ -323,6 +417,36 @@ impl App {
                 self.invariants_table_state
                     .select((len > 0).then_some(self.invariants_selected));
             }
+            Screen::Artifacts => {
+                let artifacts = data.artifacts();
+                let len =
+                    crate::screens::artifacts::filter_artifacts(&artifacts, &self.filter_query)
+                        .len();
+                if len == 0 {
+                    self.artifacts_selected = 0;
+                } else if self.artifacts_selected + 1 < len {
+                    self.artifacts_selected += 1;
+                } else {
+                    self.artifacts_selected = len - 1;
+                }
+                self.artifacts_table_state
+                    .select((len > 0).then_some(self.artifacts_selected));
+            }
+            Screen::Governance => {
+                let proposals = data.governance_proposals();
+                let len =
+                    crate::screens::governance::filter_proposals(&proposals, &self.filter_query)
+                        .len();
+                if len == 0 {
+                    self.governance_selected = 0;
+                } else if self.governance_selected + 1 < len {
+                    self.governance_selected += 1;
+                } else {
+                    self.governance_selected = len - 1;
+                }
+                self.governance_table_state
+                    .select((len > 0).then_some(self.governance_selected));
+            }
             _ => {}
         }
     }
@@ -338,6 +462,16 @@ impl App {
                 self.invariants_selected = self.invariants_selected.saturating_sub(1);
                 self.invariants_table_state
                     .select(Some(self.invariants_selected));
+            }
+            Screen::Artifacts => {
+                self.artifacts_selected = self.artifacts_selected.saturating_sub(1);
+                self.artifacts_table_state
+                    .select(Some(self.artifacts_selected));
+            }
+            Screen::Governance => {
+                self.governance_selected = self.governance_selected.saturating_sub(1);
+                self.governance_table_state
+                    .select(Some(self.governance_selected));
             }
             _ => {}
         }

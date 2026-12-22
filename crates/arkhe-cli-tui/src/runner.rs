@@ -18,7 +18,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Clear, Paragraph, Tabs};
 use ratatui::{Frame, Terminal};
 
-use crate::app::{App, Screen};
+use crate::app::{App, PendingConfirmModal, Screen};
 use crate::data::{
     ArkheStatus, ConnectionInfo, DataSource, DataSourceMode, InferenceResult, TelemetryCapabilities,
 };
@@ -223,6 +223,19 @@ pub fn handle_key(
         return Some(InferCommand::Cancel);
     }
 
+    if app.pending_confirm.is_some() {
+        let ctx = UiKeyContext::from_app(
+            app,
+            data.capabilities(),
+            infer_state.phase,
+            infer_state.can_confirm(),
+        );
+        if let Some(action) = resolve_key(ctx, key) {
+            return dispatch_action(app, infer_state, data, action);
+        }
+        return None;
+    }
+
     if key.modifiers.contains(KeyModifiers::CONTROL)
         && matches!(key.code, KeyCode::Char('r') | KeyCode::Char('R'))
     {
@@ -241,6 +254,13 @@ pub fn handle_key(
     )
     .with_auth_failure(data.connection_info().is_auth_failure());
 
+    if app.show_help {
+        if let Some(action) = resolve_key(ctx, key) {
+            return dispatch_action(app, infer_state, data, action);
+        }
+        return None;
+    }
+
     if app.screen != Screen::Infer {
         match key.code {
             KeyCode::Tab => {
@@ -252,18 +272,6 @@ pub fn handle_key(
                 return None;
             }
             _ => {}
-        }
-
-        if app.show_help {
-            if !key.modifiers.contains(KeyModifiers::CONTROL)
-                && matches!(
-                    key.code,
-                    KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q')
-                )
-            {
-                app.show_help = false;
-            }
-            return None;
         }
 
         if app.filter_active {
@@ -292,10 +300,6 @@ pub fn handle_key(
 
         if !key.modifiers.contains(KeyModifiers::CONTROL) {
             match key.code {
-                KeyCode::Char('?') => {
-                    app.toggle_help();
-                    return None;
-                }
                 KeyCode::Char('/') if ctx.list_supported() => {
                     app.filter_active = true;
                     app.close_detail();
@@ -413,20 +417,82 @@ fn dispatch_action(
                     CopyKind::InferError => {
                         arkhe_l10n::t("tui.notice.copied_infer_error").to_string()
                     }
+                    CopyKind::ArtifactHash => {
+                        format!("Hash do artefato copiado: {}", payload.summary)
+                    }
+                    CopyKind::GovernanceProposal => {
+                        format!("Proposta copiada: {}", payload.summary)
+                    }
                 };
                 app.set_notice(notice);
             }
         }
         KeyAction::ExportSnapshot => {
-            let snapshot = TuiSnapshot::capture(app, infer_state, data);
-            let dir = resolve_snapshot_dir(app);
-            let (tx, rx) = mpsc::channel();
-            thread::spawn(move || {
-                let result = write_snapshot_to_dir(&snapshot, &dir);
-                let _ = tx.send(result);
-            });
-            app.set_pending_snapshot(rx);
-            app.set_notice(arkhe_l10n::t("tui.notice.exporting_snapshot"));
+            app.open_confirm(PendingConfirmModal::ExportSnapshot);
+        }
+        KeyAction::ToggleHelpModal => app.toggle_help(),
+        KeyAction::ConfirmModalAccept => {
+            if let Some(pending) = app.take_confirm() {
+                match pending {
+                    PendingConfirmModal::ExportSnapshot => {
+                        let snapshot = TuiSnapshot::capture(app, infer_state, data);
+                        let dir = resolve_snapshot_dir(app);
+                        let (tx, rx) = mpsc::channel();
+                        thread::spawn(move || {
+                            let result = write_snapshot_to_dir(&snapshot, &dir);
+                            let _ = tx.send(result);
+                        });
+                        app.set_pending_snapshot(rx);
+                        app.set_notice(arkhe_l10n::t("tui.notice.exporting_snapshot"));
+                    }
+                    PendingConfirmModal::GovernanceVote { proposal_id, .. } => {
+                        match data.cast_governance_vote(&proposal_id) {
+                            Ok(_) => {
+                                app.set_notice(format!(
+                                    "Assinatura de governança registrada para {proposal_id}"
+                                ));
+                            }
+                            Err(err) => {
+                                app.set_notice(format!(
+                                    "Falha ao assinar proposta {proposal_id}: {err}"
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        KeyAction::ConfirmModalCancel => {
+            app.cancel_confirm();
+            app.set_notice("Ação cancelada");
+        }
+        KeyAction::ReverifyArtifact => {
+            let artifacts = data.artifacts();
+            let filtered = screens::artifacts::filter_artifacts(&artifacts, &app.filter_query);
+            if !filtered.is_empty() {
+                let idx = app.artifacts_selected.min(filtered.len() - 1);
+                let art = filtered[idx];
+                match data.reverify_artifact(&art.id) {
+                    Ok(_) => {
+                        app.set_notice(format!("Re-verificação solicitada: {}", art.name));
+                    }
+                    Err(err) => {
+                        app.set_notice(format!("Falha ao re-verificar {}: {err}", art.name));
+                    }
+                }
+            }
+        }
+        KeyAction::GovernanceVote => {
+            let proposals = data.governance_proposals();
+            let filtered = screens::governance::filter_proposals(&proposals, &app.filter_query);
+            if !filtered.is_empty() {
+                let idx = app.governance_selected.min(filtered.len() - 1);
+                let prop = filtered[idx];
+                app.open_confirm(PendingConfirmModal::GovernanceVote {
+                    proposal_id: prop.id.clone(),
+                    title: prop.title.clone(),
+                });
+            }
         }
     }
 
@@ -528,6 +594,10 @@ pub fn draw_with_locale(
 
     if app.show_help {
         render_help_modal(frame, size, locale);
+    }
+
+    if let Some(pending_confirm) = app.pending_confirm.as_ref() {
+        render_confirm_modal(frame, size, pending_confirm, locale);
     }
 }
 
@@ -722,6 +792,70 @@ fn render_screen(
                 screens::infer::render_with_context(frame, area, infer_state, conn, locale);
             }
         }
+        Screen::Artifacts => {
+            let artifacts = data.artifacts();
+            let filtered = screens::artifacts::filter_artifacts(&artifacts, &app.filter_query);
+            if app.show_detail {
+                let detail_area = centered_rect(72, 52, area);
+                let dim = Block::default().style(Style::default().bg(Palette::BG));
+                frame.render_widget(dim, area);
+                if !filtered.is_empty() {
+                    let idx = app.artifacts_selected.min(filtered.len() - 1);
+                    screens::artifacts::render_detail_with_locale(
+                        frame,
+                        detail_area,
+                        filtered[idx],
+                        app.detail_scroll,
+                        locale,
+                    );
+                }
+            } else {
+                app.artifacts_table_state.select(
+                    (!filtered.is_empty()).then(|| app.artifacts_selected.min(filtered.len() - 1)),
+                );
+                screens::artifacts::render_with_filter(
+                    frame,
+                    area,
+                    &artifacts,
+                    &mut app.artifacts_table_state,
+                    &app.filter_query,
+                    app.filter_active,
+                    locale,
+                );
+            }
+        }
+        Screen::Governance => {
+            let proposals = data.governance_proposals();
+            let filtered = screens::governance::filter_proposals(&proposals, &app.filter_query);
+            if app.show_detail {
+                let detail_area = centered_rect(72, 52, area);
+                let dim = Block::default().style(Style::default().bg(Palette::BG));
+                frame.render_widget(dim, area);
+                if !filtered.is_empty() {
+                    let idx = app.governance_selected.min(filtered.len() - 1);
+                    screens::governance::render_detail_with_locale(
+                        frame,
+                        detail_area,
+                        filtered[idx],
+                        app.detail_scroll,
+                        locale,
+                    );
+                }
+            } else {
+                app.governance_table_state.select(
+                    (!filtered.is_empty()).then(|| app.governance_selected.min(filtered.len() - 1)),
+                );
+                screens::governance::render_with_filter(
+                    frame,
+                    area,
+                    &proposals,
+                    &mut app.governance_table_state,
+                    &app.filter_query,
+                    app.filter_active,
+                    locale,
+                );
+            }
+        }
     }
 }
 
@@ -733,6 +867,8 @@ pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> Strin
     let ctx = UiKeyContext {
         screen,
         show_detail: false,
+        show_help: false,
+        confirm_modal_active: false,
         capabilities: TelemetryCapabilities::full(),
         infer_phase: screens::InferPhase::Editing,
         infer_can_execute: false,
@@ -843,7 +979,7 @@ fn render_status_bar(
 }
 
 fn render_help_modal(frame: &mut Frame<'_>, area: Rect, locale: arkhe_l10n::Locale) {
-    let modal_area = centered_rect(74, 56, area);
+    let modal_area = centered_rect(78, 74, area);
     frame.render_widget(Clear, modal_area);
     let block = Block::default()
         .title(arkhe_l10n::t_for(locale, "tui.help.title"))
@@ -853,16 +989,107 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, locale: arkhe_l10n::Loca
     let inner = block.inner(modal_area);
     frame.render_widget(block, modal_area);
 
+    let screens_summary = Screen::ALL
+        .iter()
+        .map(|s| format!("[{}] {}", s.index() + 1, s.title_for(locale)))
+        .collect::<Vec<_>>()
+        .join("  ");
+    let screens_label = match locale {
+        arkhe_l10n::Locale::EnUs => "  Screens (1-7): ",
+        _ => "  Telas (1-7):   ",
+    };
+    let nav_line = match locale {
+        arkhe_l10n::Locale::EnUs => "  Tab / Shift+Tab / 1-7   Switch between all 7 screens",
+        _ => "  Tab / Shift+Tab / 1-7   Navegar entre as 7 telas",
+    };
+    let artifact_action_line = match locale {
+        arkhe_l10n::Locale::EnUs => {
+            "  v                       Re-verify selected artifact (Artifacts)"
+        }
+        _ => "  v                       Re-verificar artefato selecionado (Artefatos)",
+    };
+    let gov_action_line = match locale {
+        arkhe_l10n::Locale::EnUs => {
+            "  a                       Sign/approve proposal with confirmation (Governance)"
+        }
+        _ => "  a                       Assinar/aprovar proposta com confirmação (Governança)",
+    };
+
     let lines = vec![
-        Line::from(arkhe_l10n::t_for(locale, "tui.help.line.nav")),
+        Line::from(vec![
+            Span::styled(screens_label, Palette::accent()),
+            Span::raw(screens_summary),
+        ]),
+        Line::from(""),
+        Line::from(nav_line),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.scroll")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.detail")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.filter")),
+        Line::from(artifact_action_line),
+        Line::from(gov_action_line),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.copy")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.snapshot")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.refresh")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.help")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.close")),
+    ];
+    frame.render_widget(Paragraph::new(lines).style(Palette::surface()), inner);
+}
+
+fn render_confirm_modal(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    pending: &PendingConfirmModal,
+    locale: arkhe_l10n::Locale,
+) {
+    let modal_area = centered_rect(68, 34, area);
+    frame.render_widget(Clear, modal_area);
+    let title = match locale {
+        arkhe_l10n::Locale::EnUs => " CONFIRM CRITICAL ACTION ",
+        _ => " CONFIRMAR AÇÃO CRÍTICA ",
+    };
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Palette::PARTIAL))
+        .style(Palette::surface());
+    let inner = block.inner(modal_area);
+    frame.render_widget(block, modal_area);
+
+    let (headline, detail) = match (pending, locale) {
+        (PendingConfirmModal::ExportSnapshot, arkhe_l10n::Locale::EnUs) => (
+            "Export filtered TUI state as deterministic JSON snapshot?".to_string(),
+            "Writes a local diagnostic file to the configured snapshot directory.".to_string(),
+        ),
+        (PendingConfirmModal::ExportSnapshot, _) => (
+            "Exportar o estado filtrado da TUI como snapshot JSON determinístico?".to_string(),
+            "Grava um arquivo de diagnóstico local no diretório de snapshots configurado."
+                .to_string(),
+        ),
+        (PendingConfirmModal::GovernanceVote { proposal_id, title }, arkhe_l10n::Locale::EnUs) => (
+            format!("Sign governance proposal {proposal_id} (quorum 4/7)?"),
+            title.clone(),
+        ),
+        (PendingConfirmModal::GovernanceVote { proposal_id, title }, _) => (
+            format!("Assinar proposta de governança {proposal_id} (quórum 4/7)?"),
+            title.clone(),
+        ),
+    };
+
+    let prompt_line = match locale {
+        arkhe_l10n::Locale::EnUs => "  [Enter / y] Confirm   ·   [Esc / n] Cancel",
+        _ => "  [Enter / y] Confirmar   ·   [Esc / n] Cancelar",
+    };
+
+    let lines = vec![
+        Line::from(Span::styled(headline, Palette::accent())),
+        Line::from(""),
+        Line::from(Span::raw(detail)),
+        Line::from(""),
+        Line::from(Span::styled(
+            prompt_line,
+            Style::default().fg(Palette::PARTIAL),
+        )),
     ];
     frame.render_widget(Paragraph::new(lines).style(Palette::surface()), inner);
 }
@@ -910,7 +1137,7 @@ mod tests {
 
         app.set_screen(Screen::Infer);
         handle_key(&mut app, &mut infer_state, &data, key(KeyCode::Tab));
-        assert_eq!(app.screen, Screen::Dashboard);
+        assert_eq!(app.screen, Screen::Artifacts);
         assert!(!app.should_quit);
 
         app.set_screen(Screen::Infer);

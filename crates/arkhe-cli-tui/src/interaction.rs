@@ -7,8 +7,8 @@ use serde::Serialize;
 
 use crate::app::{App, Screen};
 use crate::data::{
-    ConnectionInfo, CostEstimate, DataSource, Gate, GlobalState, InferenceResult, Invariant,
-    TelemetryCapabilities, WormEvent,
+    ArtifactItem, ConnectionInfo, CostEstimate, DataSource, Gate, GlobalState, GovernanceProposal,
+    InferenceResult, Invariant, TelemetryCapabilities, WormEvent,
 };
 use crate::screens::{InferPhase, InferState};
 use crate::theme::Palette;
@@ -49,6 +49,11 @@ pub enum KeyAction {
     RetryAuth,
     CopySelected,
     ExportSnapshot,
+    ToggleHelpModal,
+    ConfirmModalAccept,
+    ConfirmModalCancel,
+    ReverifyArtifact,
+    GovernanceVote,
 }
 
 /// Origem do conteúdo selecionado para cópia via clipboard (OSC 52).
@@ -57,6 +62,8 @@ pub enum KeyAction {
 pub enum CopyKind {
     WormGraphCid,
     Invariant,
+    ArtifactHash,
+    GovernanceProposal,
     InferResult,
     InferError,
 }
@@ -101,6 +108,10 @@ pub struct TuiSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invariants: Option<Vec<Invariant>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<Vec<ArtifactItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub governance_proposals: Option<Vec<GovernanceProposal>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub infer: Option<InferSnapshot>,
 }
 
@@ -119,12 +130,16 @@ impl TuiSnapshot {
             Screen::WormGraph => "wormgraph",
             Screen::Invariants => "invariants",
             Screen::Infer => "infer",
+            Screen::Artifacts => "artifacts",
+            Screen::Governance => "governance",
         };
 
         let mut selected_index = None;
         let mut gates = None;
         let mut worm_events = None;
         let mut invariants = None;
+        let mut artifacts = None;
+        let mut governance_proposals = None;
         let mut infer = None;
 
         match app.screen {
@@ -171,6 +186,28 @@ impl TuiSnapshot {
                     error: infer_state.error.clone(),
                 });
             }
+            Screen::Artifacts => {
+                let all_artifacts = data.artifacts();
+                let filtered: Vec<ArtifactItem> =
+                    crate::screens::artifacts::filter_artifacts(&all_artifacts, &app.filter_query)
+                        .into_iter()
+                        .cloned()
+                        .collect();
+                selected_index =
+                    (!filtered.is_empty()).then(|| app.artifacts_selected.min(filtered.len() - 1));
+                artifacts = Some(filtered);
+            }
+            Screen::Governance => {
+                let all_proposals = data.governance_proposals();
+                let filtered: Vec<GovernanceProposal> =
+                    crate::screens::governance::filter_proposals(&all_proposals, &app.filter_query)
+                        .into_iter()
+                        .cloned()
+                        .collect();
+                selected_index =
+                    (!filtered.is_empty()).then(|| app.governance_selected.min(filtered.len() - 1));
+                governance_proposals = Some(filtered);
+            }
         }
 
         Self {
@@ -186,6 +223,8 @@ impl TuiSnapshot {
             gates,
             worm_events,
             invariants,
+            artifacts,
+            governance_proposals,
             infer,
         }
     }
@@ -231,6 +270,43 @@ pub fn resolve_copy_payload(
                 kind: CopyKind::Invariant,
                 summary: inv.id.clone(),
                 content: format!("{}: {}", inv.id, inv.statement),
+            })
+        }
+        Screen::Artifacts => {
+            let artifacts = data.artifacts();
+            let filtered =
+                crate::screens::artifacts::filter_artifacts(&artifacts, &app.filter_query);
+            if filtered.is_empty() {
+                return None;
+            }
+            let idx = app.artifacts_selected.min(filtered.len() - 1);
+            let art = filtered[idx];
+            let content = art.hash.clone().unwrap_or_else(|| art.name.clone());
+            let summary: String = content.chars().take(16).collect();
+            Some(CopyPayload {
+                kind: CopyKind::ArtifactHash,
+                summary,
+                content,
+            })
+        }
+        Screen::Governance => {
+            let proposals = data.governance_proposals();
+            let filtered =
+                crate::screens::governance::filter_proposals(&proposals, &app.filter_query);
+            if filtered.is_empty() {
+                return None;
+            }
+            let idx = app.governance_selected.min(filtered.len() - 1);
+            let prop = filtered[idx];
+            let content = prop
+                .evidence_hash
+                .as_deref()
+                .map(|h| format!("{} ({})", prop.id, h))
+                .unwrap_or_else(|| format!("{}: {}", prop.id, prop.title));
+            Some(CopyPayload {
+                kind: CopyKind::GovernanceProposal,
+                summary: prop.id.clone(),
+                content,
             })
         }
         Screen::Infer if matches!(infer_state.phase, InferPhase::Done | InferPhase::Failed) => {
@@ -305,6 +381,8 @@ pub struct KeyBinding {
 pub struct UiKeyContext {
     pub screen: Screen,
     pub show_detail: bool,
+    pub show_help: bool,
+    pub confirm_modal_active: bool,
     pub capabilities: TelemetryCapabilities,
     pub infer_phase: InferPhase,
     pub infer_can_execute: bool,
@@ -321,6 +399,8 @@ impl UiKeyContext {
         Self {
             screen: app.screen,
             show_detail: app.show_detail,
+            show_help: app.show_help,
+            confirm_modal_active: app.pending_confirm.is_some(),
             capabilities,
             infer_phase,
             infer_can_execute,
@@ -337,6 +417,7 @@ impl UiKeyContext {
         match self.screen {
             Screen::WormGraph => self.capabilities.wormgraph,
             Screen::Invariants => self.capabilities.invariants,
+            Screen::Artifacts | Screen::Governance => true,
             _ => false,
         }
     }
@@ -358,11 +439,14 @@ impl UiKeyContext {
 const UP_KEYS: &[KeyCode] = &[KeyCode::Up, KeyCode::Char('k')];
 const DOWN_KEYS: &[KeyCode] = &[KeyCode::Down, KeyCode::Char('j')];
 const QUIT_OR_CLOSE_KEYS: &[KeyCode] = &[KeyCode::Esc, KeyCode::Char('q')];
+const HELP_CLOSE_KEYS: &[KeyCode] = &[KeyCode::Esc, KeyCode::Char('?'), KeyCode::Char('q')];
+const CONFIRM_ACCEPT_KEYS: &[KeyCode] = &[KeyCode::Enter, KeyCode::Char('y'), KeyCode::Char('Y')];
+const CONFIRM_CANCEL_KEYS: &[KeyCode] = &[KeyCode::Esc, KeyCode::Char('n'), KeyCode::Char('N')];
 const EDIT_PROMPT_KEYS: &[KeyCode] = &[KeyCode::Char('e'), KeyCode::Backspace, KeyCode::Esc];
 
 /// Retorna a lista ordenada de atalhos ativos para o contexto atual da TUI.
 pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
-    let mut bindings = Vec::with_capacity(16);
+    let mut bindings = Vec::with_capacity(20);
 
     // Ctrl+C sempre encerra imediatamente em qualquer tela/estado.
     bindings.push(KeyBinding {
@@ -372,6 +456,35 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
         status_hint_key: None,
         action_hint_key: None,
     });
+
+    if ctx.confirm_modal_active {
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::AnyCode(CONFIRM_ACCEPT_KEYS),
+            action: KeyAction::ConfirmModalAccept,
+            key_label: "Enter/y",
+            status_hint_key: Some("tui.hint.confirm"),
+            action_hint_key: None,
+        });
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::AnyCode(CONFIRM_CANCEL_KEYS),
+            action: KeyAction::ConfirmModalCancel,
+            key_label: "Esc/n",
+            status_hint_key: Some("tui.hint.cancel"),
+            action_hint_key: None,
+        });
+        return bindings;
+    }
+
+    if ctx.show_help {
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::AnyCode(HELP_CLOSE_KEYS),
+            action: KeyAction::ToggleHelpModal,
+            key_label: "Esc/?",
+            status_hint_key: Some("tui.hint.close_detail"),
+            action_hint_key: None,
+        });
+        return bindings;
+    }
 
     if ctx.detail_modal_active() {
         bindings.push(KeyBinding {
@@ -701,6 +814,24 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
             status_hint_key: Some("tui.hint.detail"),
             action_hint_key: None,
         });
+        if ctx.screen == Screen::Artifacts {
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('v')),
+                action: KeyAction::ReverifyArtifact,
+                key_label: "v",
+                status_hint_key: Some("tui.hint.reverify"),
+                action_hint_key: None,
+            });
+        }
+        if ctx.screen == Screen::Governance {
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('a')),
+                action: KeyAction::GovernanceVote,
+                key_label: "a",
+                status_hint_key: Some("tui.hint.vote"),
+                action_hint_key: None,
+            });
+        }
         bindings.push(KeyBinding {
             pattern: KeyPattern::Code(KeyCode::Char('y')),
             action: KeyAction::CopySelected,
@@ -723,6 +854,13 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
             action_hint_key: None,
         });
         push_screen_digit_bindings(&mut bindings, false);
+        bindings.push(KeyBinding {
+            pattern: KeyPattern::Code(KeyCode::Char('?')),
+            action: KeyAction::ToggleHelpModal,
+            key_label: "?",
+            status_hint_key: Some("tui.hint.help"),
+            action_hint_key: None,
+        });
         bindings.push(KeyBinding {
             pattern: KeyPattern::Ctrl('s'),
             action: KeyAction::ExportSnapshot,
@@ -756,6 +894,13 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
     });
     push_screen_digit_bindings(&mut bindings, true);
     bindings.push(KeyBinding {
+        pattern: KeyPattern::Code(KeyCode::Char('?')),
+        action: KeyAction::ToggleHelpModal,
+        key_label: "?",
+        status_hint_key: Some("tui.hint.help"),
+        action_hint_key: None,
+    });
+    bindings.push(KeyBinding {
         pattern: KeyPattern::Ctrl('s'),
         action: KeyAction::ExportSnapshot,
         key_label: "Ctrl+S",
@@ -780,12 +925,14 @@ fn push_screen_digit_bindings(bindings: &mut Vec<KeyBinding>, show_hint: bool) {
         (Screen::WormGraph, '3'),
         (Screen::Invariants, '4'),
         (Screen::Infer, '5'),
+        (Screen::Artifacts, '6'),
+        (Screen::Governance, '7'),
     ];
     for (idx, (screen, digit)) in digits.into_iter().enumerate() {
         bindings.push(KeyBinding {
             pattern: KeyPattern::ScreenDigit(screen, digit),
             action: KeyAction::SelectScreen(screen),
-            key_label: "1-5",
+            key_label: "1-7",
             status_hint_key: if show_hint && idx == 0 {
                 Some("tui.hint.go_to_screen")
             } else {
@@ -793,6 +940,23 @@ fn push_screen_digit_bindings(bindings: &mut Vec<KeyBinding>, show_hint: bool) {
             },
             action_hint_key: None,
         });
+    }
+}
+
+fn resolve_hint_label(locale: arkhe_l10n::Locale, key: &'static str) -> &'static str {
+    if arkhe_l10n::contains_key(key) {
+        return arkhe_l10n::t_for(locale, key);
+    }
+    match (key, locale) {
+        ("tui.hint.help", arkhe_l10n::Locale::EnUs) => "help",
+        ("tui.hint.help", _) => "ajuda",
+        ("tui.hint.confirm", arkhe_l10n::Locale::EnUs) => "confirm",
+        ("tui.hint.confirm", _) => "confirmar",
+        ("tui.hint.reverify", arkhe_l10n::Locale::EnUs) => "re-verify",
+        ("tui.hint.reverify", _) => "re-verificar",
+        ("tui.hint.vote", arkhe_l10n::Locale::EnUs) => "sign proposal",
+        ("tui.hint.vote", _) => "assinar proposta",
+        _ => key,
     }
 }
 
@@ -810,7 +974,7 @@ pub fn format_status_hints(ctx: UiKeyContext, locale: arkhe_l10n::Locale) -> Str
         .into_iter()
         .filter_map(|b| {
             b.status_hint_key
-                .map(|k| format!("[{}] {}", b.key_label, arkhe_l10n::t_for(locale, k)))
+                .map(|k| format!("[{}] {}", b.key_label, resolve_hint_label(locale, k)))
         })
         .collect::<Vec<_>>()
         .join(" \u{00B7} ")
@@ -822,7 +986,7 @@ pub fn format_infer_action_hints(ctx: UiKeyContext, locale: arkhe_l10n::Locale) 
         .into_iter()
         .filter_map(|b| {
             b.action_hint_key
-                .map(|k| format!("{}: {}", b.key_label, arkhe_l10n::t_for(locale, k)))
+                .map(|k| format!("{}: {}", b.key_label, resolve_hint_label(locale, k)))
         })
         .collect::<Vec<_>>()
         .join("   ")

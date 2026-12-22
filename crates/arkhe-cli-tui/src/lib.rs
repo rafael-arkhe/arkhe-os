@@ -11,10 +11,11 @@ pub mod runtime;
 pub mod screens;
 pub mod theme;
 
-pub use app::{App, Focus, Screen};
+pub use app::{App, Focus, PendingConfirmModal, Screen};
 pub use data::{
-    ArkheStatus, BudgetStatus, ConnectionFailureKind, ConnectionInfo, CostEstimate, CostVerdict,
-    DataSource, DataSourceMode, Gate, GlobalState, InferenceResult, Invariant, InvariantCategory,
+    format_size_bytes, ArkheStatus, ArtifactItem, ArtifactKind, BudgetStatus,
+    ConnectionFailureKind, ConnectionInfo, CostEstimate, CostVerdict, DataSource, DataSourceMode,
+    Gate, GlobalState, GovernanceProposal, InferenceResult, Invariant, InvariantCategory,
     TelemetryCapabilities, WormEvent, WormEventKind,
 };
 pub use demo::{DemoDataSource, DEMO_SIMULATOR_VERSION};

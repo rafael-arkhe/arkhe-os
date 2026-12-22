@@ -46,6 +46,132 @@ impl ArkheStatus {
             ArkheStatus::Blocked => "BLOCKED",
         }
     }
+
+    /// Conjunto canônico de 6 estados usado pelas superfícies de Artefatos e Governança.
+    pub const CANONICAL_SIX: [ArkheStatus; 6] = [
+        ArkheStatus::Verified,
+        ArkheStatus::Partial,
+        ArkheStatus::Failed,
+        ArkheStatus::Nonexistent,
+        ArkheStatus::Pending,
+        ArkheStatus::Blocked,
+    ];
+
+    /// Normaliza um estado para o conjunto canônico de 6 estados (mapeando `Degraded` para `Partial`).
+    pub const fn normalize_canonical_six(self) -> Self {
+        match self {
+            ArkheStatus::Degraded => ArkheStatus::Partial,
+            other => other,
+        }
+    }
+}
+
+/// Tipo canônico de artefato gerenciado na tela S2 (Artefatos).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ArtifactKind {
+    SquashFs,
+    AiModel,
+    Package,
+}
+
+impl ArtifactKind {
+    pub fn code(self) -> &'static str {
+        match self {
+            ArtifactKind::SquashFs => "SquashFS",
+            ArtifactKind::AiModel => "AI-Model",
+            ArtifactKind::Package => "Package",
+        }
+    }
+
+    pub fn label_for(self, locale: arkhe_l10n::Locale) -> &'static str {
+        match (self, locale) {
+            (ArtifactKind::SquashFs, _) => "SquashFS",
+            (ArtifactKind::AiModel, arkhe_l10n::Locale::EnUs) => "AI-Model",
+            (ArtifactKind::AiModel, _) => "Modelo IA",
+            (ArtifactKind::Package, arkhe_l10n::Locale::EnUs) => "Package",
+            (ArtifactKind::Package, _) => "Pacote",
+        }
+    }
+}
+
+/// Artefato verificável exibido na tela S2 (Artefatos).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactItem {
+    pub id: String,
+    pub name: String,
+    pub kind: ArtifactKind,
+    pub size_bytes: u64,
+    pub status: ArkheStatus,
+    pub hash: Option<String>,
+    pub detail: String,
+}
+
+impl ArtifactItem {
+    /// Retorna o estado canônico de 6 valores respeitando INV-TUI-02 (nunca `Verified` sem hash).
+    pub fn canonical_status(&self) -> ArkheStatus {
+        let normalized = self.status.normalize_canonical_six();
+        if normalized == ArkheStatus::Verified
+            && self
+                .hash
+                .as_deref()
+                .map(str::trim)
+                .is_none_or(str::is_empty)
+        {
+            ArkheStatus::Nonexistent
+        } else {
+            normalized
+        }
+    }
+}
+
+/// Formata um tamanho em bytes para exibição compacta em tabelas e modais.
+pub fn format_size_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.1} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.1} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// Proposta de governança com quórum 4/7 exibida na tela S7 (Governança).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GovernanceProposal {
+    pub id: String,
+    pub title: String,
+    pub signatures: u8,
+    pub quorum_required: u8,
+    pub total_signers: u8,
+    pub status: ArkheStatus,
+    pub evidence_hash: Option<String>,
+    pub evidence_summary: String,
+}
+
+impl GovernanceProposal {
+    pub const DEFAULT_QUORUM_REQUIRED: u8 = 4;
+    pub const DEFAULT_TOTAL_SIGNERS: u8 = 7;
+
+    pub fn canonical_status(&self) -> ArkheStatus {
+        self.status.normalize_canonical_six()
+    }
+
+    pub fn quorum_met(&self) -> bool {
+        self.signatures >= self.quorum_required
+    }
+
+    pub fn quorum_label(&self) -> String {
+        format!(
+            "{}/{} (mín. {})",
+            self.signatures, self.total_signers, self.quorum_required
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -568,6 +694,19 @@ pub trait DataSource: Send + Sync {
     fn gates(&self) -> Vec<Gate>;
     fn worm_events(&self, limit: usize) -> Vec<WormEvent>;
     fn invariants(&self) -> Vec<Invariant>;
+    fn artifacts(&self) -> Vec<ArtifactItem> {
+        Vec::new()
+    }
+    fn governance_proposals(&self) -> Vec<GovernanceProposal> {
+        Vec::new()
+    }
+    fn reverify_artifact(&self, artifact_id: &str) -> Result<String, String> {
+        self.refresh();
+        Ok(artifact_id.to_string())
+    }
+    fn cast_governance_vote(&self, proposal_id: &str) -> Result<String, String> {
+        Ok(proposal_id.to_string())
+    }
     fn estimate_cost(&self, prompt: &str, capability: &str) -> CostEstimate;
     fn execute(&self, prompt: &str, capability: &str) -> Result<InferenceResult, String>;
 }
@@ -579,6 +718,8 @@ pub struct MockDataSource {
     pub gates: Vec<Gate>,
     pub events: Vec<WormEvent>,
     pub invariants: Vec<Invariant>,
+    pub artifacts: Vec<ArtifactItem>,
+    pub proposals: Vec<GovernanceProposal>,
     pub capabilities: TelemetryCapabilities,
 }
 
@@ -591,6 +732,8 @@ impl MockDataSource {
             gates: demo.gates,
             events: demo.events,
             invariants: demo.invariants,
+            artifacts: Vec::new(),
+            proposals: Vec::new(),
             capabilities: TelemetryCapabilities::full(),
         }
     }
@@ -620,6 +763,14 @@ impl DataSource for MockDataSource {
 
     fn invariants(&self) -> Vec<Invariant> {
         self.invariants.clone()
+    }
+
+    fn artifacts(&self) -> Vec<ArtifactItem> {
+        self.artifacts.clone()
+    }
+
+    fn governance_proposals(&self) -> Vec<GovernanceProposal> {
+        self.proposals.clone()
     }
 
     fn estimate_cost(&self, prompt: &str, _capability: &str) -> CostEstimate {

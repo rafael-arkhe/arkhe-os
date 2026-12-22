@@ -413,6 +413,9 @@ fn dispatch_action(
                     CopyKind::InferError => {
                         arkhe_l10n::t("tui.notice.copied_infer_error").to_string()
                     }
+                    CopyKind::ArtifactHash | CopyKind::GovernanceProposal => {
+                        payload.summary.clone()
+                    }
                 };
                 app.set_notice(notice);
             }
@@ -428,6 +431,11 @@ fn dispatch_action(
             app.set_pending_snapshot(rx);
             app.set_notice(arkhe_l10n::t("tui.notice.exporting_snapshot"));
         }
+        KeyAction::ToggleHelpModal => app.toggle_help(),
+        KeyAction::ConfirmModalAccept
+        | KeyAction::ConfirmModalCancel
+        | KeyAction::ReverifyArtifact
+        | KeyAction::GovernanceVote => {}
     }
 
     None
@@ -722,6 +730,7 @@ fn render_screen(
                 screens::infer::render_with_context(frame, area, infer_state, conn, locale);
             }
         }
+        Screen::Artifacts | Screen::Governance => {}
     }
 }
 
@@ -733,6 +742,8 @@ pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> Strin
     let ctx = UiKeyContext {
         screen,
         show_detail: false,
+        show_help: false,
+        confirm_modal_active: false,
         capabilities: TelemetryCapabilities::full(),
         infer_phase: screens::InferPhase::Editing,
         infer_can_execute: false,

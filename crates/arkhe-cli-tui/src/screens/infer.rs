@@ -755,6 +755,8 @@ pub fn action_hints_for(phase: InferPhase, locale: arkhe_l10n::Locale) -> String
     let ctx = UiKeyContext {
         screen: Screen::Infer,
         show_detail: false,
+        show_help: false,
+        confirm_modal_active: false,
         capabilities: TelemetryCapabilities::full(),
         infer_phase: phase,
         infer_can_execute: phase == InferPhase::Previewing,
@@ -767,6 +769,8 @@ pub fn action_hints_for_state(state: &InferState, locale: arkhe_l10n::Locale) ->
     let ctx = UiKeyContext {
         screen: Screen::Infer,
         show_detail: false,
+        show_help: false,
+        confirm_modal_active: false,
         capabilities: TelemetryCapabilities::full(),
         infer_phase: state.phase,
         infer_can_execute: state.can_confirm(),

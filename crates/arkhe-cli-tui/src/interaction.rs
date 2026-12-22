@@ -7,8 +7,8 @@ use serde::Serialize;
 
 use crate::app::{App, Screen};
 use crate::data::{
-    ConnectionInfo, CostEstimate, DataSource, Gate, GlobalState, InferenceResult, Invariant,
-    TelemetryCapabilities, WormEvent,
+    ArtifactItem, ConnectionInfo, CostEstimate, DataSource, Gate, GlobalState, GovernanceProposal,
+    InferenceResult, Invariant, TelemetryCapabilities, WormEvent,
 };
 use crate::screens::{InferPhase, InferState};
 use crate::theme::Palette;
@@ -49,6 +49,11 @@ pub enum KeyAction {
     RetryAuth,
     CopySelected,
     ExportSnapshot,
+    ToggleHelpModal,
+    ConfirmModalAccept,
+    ConfirmModalCancel,
+    ReverifyArtifact,
+    GovernanceVote,
 }
 
 /// Origem do conteúdo selecionado para cópia via clipboard (OSC 52).
@@ -57,6 +62,8 @@ pub enum KeyAction {
 pub enum CopyKind {
     WormGraphCid,
     Invariant,
+    ArtifactHash,
+    GovernanceProposal,
     InferResult,
     InferError,
 }
@@ -101,6 +108,10 @@ pub struct TuiSnapshot {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invariants: Option<Vec<Invariant>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<Vec<ArtifactItem>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub governance_proposals: Option<Vec<GovernanceProposal>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub infer: Option<InferSnapshot>,
 }
 
@@ -119,12 +130,16 @@ impl TuiSnapshot {
             Screen::WormGraph => "wormgraph",
             Screen::Invariants => "invariants",
             Screen::Infer => "infer",
+            Screen::Artifacts => "artifacts",
+            Screen::Governance => "governance",
         };
 
         let mut selected_index = None;
         let mut gates = None;
         let mut worm_events = None;
         let mut invariants = None;
+        let mut artifacts = None;
+        let mut governance_proposals = None;
         let mut infer = None;
 
         match app.screen {
@@ -171,6 +186,12 @@ impl TuiSnapshot {
                     error: infer_state.error.clone(),
                 });
             }
+            Screen::Artifacts => {
+                artifacts = Some(data.artifacts());
+            }
+            Screen::Governance => {
+                governance_proposals = Some(data.governance_proposals());
+            }
         }
 
         Self {
@@ -186,6 +207,8 @@ impl TuiSnapshot {
             gates,
             worm_events,
             invariants,
+            artifacts,
+            governance_proposals,
             infer,
         }
     }
@@ -305,6 +328,8 @@ pub struct KeyBinding {
 pub struct UiKeyContext {
     pub screen: Screen,
     pub show_detail: bool,
+    pub show_help: bool,
+    pub confirm_modal_active: bool,
     pub capabilities: TelemetryCapabilities,
     pub infer_phase: InferPhase,
     pub infer_can_execute: bool,
@@ -321,6 +346,8 @@ impl UiKeyContext {
         Self {
             screen: app.screen,
             show_detail: app.show_detail,
+            show_help: app.show_help,
+            confirm_modal_active: app.pending_confirm.is_some(),
             capabilities,
             infer_phase,
             infer_can_execute,

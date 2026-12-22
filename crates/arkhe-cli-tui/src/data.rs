@@ -732,8 +732,8 @@ impl MockDataSource {
             gates: demo.gates,
             events: demo.events,
             invariants: demo.invariants,
-            artifacts: Vec::new(),
-            proposals: Vec::new(),
+            artifacts: demo.artifacts,
+            proposals: demo.proposals,
             capabilities: TelemetryCapabilities::full(),
         }
     }

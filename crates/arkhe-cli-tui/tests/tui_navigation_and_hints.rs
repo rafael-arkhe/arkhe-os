@@ -6,7 +6,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
-use arkhe_cli_tui::app::{App, Screen};
+use arkhe_cli_tui::app::{App, PendingConfirmModal, Screen};
 use arkhe_cli_tui::data::{
     ArkheStatus, CostEstimate, CostVerdict, DataSource, InferenceResult, Invariant,
     InvariantCategory, MockDataSource, TelemetryCapabilities, WormEvent, WormEventKind,
@@ -752,10 +752,21 @@ fn unified_copy_and_non_blocking_json_snapshot_export_work_end_to_end() {
 
     let start = std::time::Instant::now();
     handle_key(&mut app, &mut infer, &data, ctrl('s'));
+    assert_eq!(
+        app.pending_confirm,
+        Some(PendingConfirmModal::ExportSnapshot),
+        "Ctrl+S deve exigir confirmação explícita antes de exportar"
+    );
+    assert!(
+        app.pending_snapshot.is_none(),
+        "exportação não pode iniciar antes da confirmação no modal"
+    );
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
     assert!(
         start.elapsed() < std::time::Duration::from_millis(100),
-        "Ctrl+S não deve bloquear o loop de eventos"
+        "Ctrl+S + Enter não deve bloquear o loop de eventos"
     );
+    assert!(app.pending_confirm.is_none());
     assert!(app.pending_snapshot.is_some());
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
@@ -796,6 +807,11 @@ fn unified_copy_and_non_blocking_json_snapshot_export_work_end_to_end() {
     std::fs::write(&blocking_file, b"occupied").expect("criar arquivo bloqueador");
     app.snapshot_dir = Some(blocking_file);
     handle_key(&mut app, &mut infer, &data, ctrl('s'));
+    assert_eq!(
+        app.pending_confirm,
+        Some(PendingConfirmModal::ExportSnapshot)
+    );
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('y')));
 
     let err_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
     let mut err_completed = false;
@@ -881,4 +897,275 @@ fn status_bar_displays_localized_copy_and_snapshot_hints() {
     );
     assert!(action_hints_for_state(&infer, Locale::PtBr).contains("y: copiar"));
     assert!(action_hints_for_state(&infer, Locale::EnUs).contains("y: copy"));
+}
+
+#[test]
+fn artifacts_and_governance_navigation_and_canonical_six_states_render() {
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    // 1. Tecla '6' navega diretamente para Screen::Artifacts
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('6')));
+    assert_eq!(app.screen, Screen::Artifacts);
+
+    let (artifacts_pt, _, _) = render_frame(120, 28, &mut app, &infer, &data, Locale::PtBr);
+    assert!(
+        artifacts_pt.contains("ARTEFATOS"),
+        "título da tela S2 em pt-BR deve aparecer: {artifacts_pt}"
+    );
+    // Todos os 6 estados canônicos devem ser renderizados com símbolo + rótulo
+    for status in ArkheStatus::CANONICAL_SIX {
+        assert!(
+            artifacts_pt.contains(status.symbol()) && artifacts_pt.contains(status.label()),
+            "tela Artifacts deve renderizar estado canônico {} {}: {artifacts_pt}",
+            status.symbol(),
+            status.label()
+        );
+    }
+    assert!(artifacts_pt.contains("llama3-8b.safetensors"));
+    assert!(artifacts_pt.contains("core-base.squashfs"));
+
+    // Filtragem por estado/tipo funciona e reduz linhas exibidas
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('/')));
+    for ch in "SquashFS".chars() {
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Char(ch)));
+    }
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    let (filtered_artifacts, _, _) = render_frame(120, 28, &mut app, &infer, &data, Locale::PtBr);
+    assert!(filtered_artifacts.contains("core-base.squashfs"));
+    assert!(!filtered_artifacts.contains("llama3-8b.safetensors"));
+
+    // Enter abre modal de detalhe com hash completo e tamanho em bytes
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert!(app.show_detail);
+    let (artifact_detail, _, _) = render_frame(120, 28, &mut app, &infer, &data, Locale::PtBr);
+    assert!(artifact_detail.contains("DETALHE DO ARTEFATO"));
+    assert!(
+        artifact_detail
+            .contains("9822626ecb93d38a4f1e5c8a9b7d6e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d"),
+        "modal de detalhe deve expor hash completo (INV-TUI-04): {artifact_detail}"
+    );
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.show_detail);
+
+    // Tecla 'v' dispara ação de re-verificação do artefato selecionado
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('v')));
+    let reverify_notice = app
+        .notice_text()
+        .expect("v em Artifacts deve exibir aviso de re-verificação");
+    assert!(
+        reverify_notice.contains("core-base.squashfs"),
+        "aviso de re-verificação deve citar o artefato selecionado: {reverify_notice}"
+    );
+
+    // 2. Tecla '7' navega diretamente para Screen::Governance
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('7')));
+    assert_eq!(app.screen, Screen::Governance);
+    let (gov_pt, _, _) = render_frame(120, 28, &mut app, &infer, &data, Locale::PtBr);
+    assert!(
+        gov_pt.contains("GOVERNANÇA") && gov_pt.contains("4/7"),
+        "tela S7 deve exibir título e quórum 4/7: {gov_pt}"
+    );
+    assert!(gov_pt.contains("#PROP-89"));
+    assert!(gov_pt.contains("3/7"));
+    assert!(gov_pt.contains("5/7"));
+
+    // Enter abre modal de evidência de governança com hash completo
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert!(app.show_detail);
+    let (gov_detail, _, _) = render_frame(120, 28, &mut app, &infer, &data, Locale::PtBr);
+    assert!(gov_detail.contains("EVIDÊNCIA DE GOVERNANÇA"));
+    assert!(gov_detail.contains("a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.show_detail);
+
+    // Tab em Governance retorna a Dashboard e BackTab volta a Governance
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Tab));
+    assert_eq!(app.screen, Screen::Dashboard);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::BackTab));
+    assert_eq!(app.screen, Screen::Governance);
+}
+
+#[test]
+fn help_modal_lists_all_seven_screens_and_toggles_via_key_action() {
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    let ctx = UiKeyContext::from_app(&app, data.capabilities(), infer.phase, false);
+    assert_eq!(
+        resolve_key(ctx, key(KeyCode::Char('?'))),
+        Some(KeyAction::ToggleHelpModal)
+    );
+
+    // Abre com '?'
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('?')));
+    assert!(app.show_help);
+    let (help_pt, _, _) = render_frame(140, 32, &mut app, &infer, &data, Locale::PtBr);
+    for screen in Screen::ALL {
+        let title = screen.title_for(Locale::PtBr);
+        assert!(
+            help_pt.contains(title),
+            "modal de ajuda deve listar todas as 7 telas (faltou {title}): {help_pt}"
+        );
+    }
+    assert!(help_pt.contains("1-7"));
+
+    // Fecha com Esc sem sair da aplicação
+    let open_ctx = UiKeyContext::from_app(&app, data.capabilities(), infer.phase, false);
+    assert_eq!(
+        resolve_key(open_ctx, key(KeyCode::Esc)),
+        Some(KeyAction::ToggleHelpModal)
+    );
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.show_help);
+    assert!(!app.should_quit);
+
+    // Abre novamente com '?' e fecha com '?'
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('?')));
+    assert!(app.show_help);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('?')));
+    assert!(!app.show_help);
+    assert!(!app.should_quit);
+}
+
+#[test]
+fn confirm_modal_blocks_export_snapshot_until_explicit_confirmation() {
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+    let unique_dir =
+        std::env::temp_dir().join(format!("arkhe-tui-confirm-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&unique_dir);
+    app.snapshot_dir = Some(unique_dir.clone());
+
+    // 1. Ctrl+S abre modal de confirmação e NÃO inicia exportação nem cria arquivo
+    handle_key(&mut app, &mut infer, &data, ctrl('s'));
+    assert_eq!(
+        app.pending_confirm,
+        Some(PendingConfirmModal::ExportSnapshot)
+    );
+    assert!(app.pending_snapshot.is_none());
+    assert!(!unique_dir.exists());
+
+    let (modal_rendered, _, _) = render_frame(120, 28, &mut app, &infer, &data, Locale::PtBr);
+    assert!(
+        modal_rendered.contains("CONFIRMAR AÇÃO CRÍTICA")
+            && modal_rendered.contains("[Enter / y] Confirmar")
+            && modal_rendered.contains("[Esc / n] Cancelar"),
+        "modal de confirmação deve renderizar controles explícitos: {modal_rendered}"
+    );
+
+    // Teclas não relacionadas são ignoradas enquanto o modal está ativo
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('6')));
+    assert_eq!(app.screen, Screen::Dashboard);
+    assert!(app.pending_confirm.is_some());
+    assert!(app.pending_snapshot.is_none());
+
+    // 2. Cancelar com 'n' ou Esc fecha o modal sem executar a exportação
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('n')));
+    assert!(app.pending_confirm.is_none());
+    assert!(app.pending_snapshot.is_none());
+    assert!(!app.should_quit);
+    assert!(!unique_dir.exists());
+
+    handle_key(&mut app, &mut infer, &data, ctrl('s'));
+    assert!(app.pending_confirm.is_some());
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(app.pending_confirm.is_none());
+    assert!(app.pending_snapshot.is_none());
+    assert!(!app.should_quit);
+
+    // 3. Confirmar com Enter executa a exportação
+    handle_key(&mut app, &mut infer, &data, ctrl('s'));
+    assert!(app.pending_confirm.is_some());
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert!(app.pending_confirm.is_none());
+    assert!(app.pending_snapshot.is_some());
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while std::time::Instant::now() < deadline {
+        if app.poll_snapshot_export() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(unique_dir.exists());
+    let _ = std::fs::remove_dir_all(&unique_dir);
+}
+
+#[test]
+fn governance_vote_requires_confirmation_modal_before_execution() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct VotingDataSource {
+        inner: MockDataSource,
+        votes_cast: AtomicUsize,
+    }
+
+    impl DataSource for VotingDataSource {
+        fn connection_info(&self) -> arkhe_cli_tui::data::ConnectionInfo {
+            self.inner.connection_info()
+        }
+        fn capabilities(&self) -> TelemetryCapabilities {
+            self.inner.capabilities()
+        }
+        fn global_state(&self) -> arkhe_cli_tui::data::GlobalState {
+            self.inner.global_state()
+        }
+        fn gates(&self) -> Vec<arkhe_cli_tui::data::Gate> {
+            self.inner.gates()
+        }
+        fn worm_events(&self, limit: usize) -> Vec<WormEvent> {
+            self.inner.worm_events(limit)
+        }
+        fn invariants(&self) -> Vec<Invariant> {
+            self.inner.invariants()
+        }
+        fn governance_proposals(&self) -> Vec<arkhe_cli_tui::data::GovernanceProposal> {
+            self.inner.governance_proposals()
+        }
+        fn cast_governance_vote(&self, proposal_id: &str) -> Result<String, String> {
+            self.votes_cast.fetch_add(1, Ordering::SeqCst);
+            Ok(proposal_id.to_string())
+        }
+        fn estimate_cost(&self, prompt: &str, capability: &str) -> CostEstimate {
+            self.inner.estimate_cost(prompt, capability)
+        }
+        fn execute(&self, prompt: &str, capability: &str) -> Result<InferenceResult, String> {
+            self.inner.execute(prompt, capability)
+        }
+    }
+
+    let data = VotingDataSource {
+        inner: MockDataSource::demo(),
+        votes_cast: AtomicUsize::new(0),
+    };
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('7')));
+    assert_eq!(app.screen, Screen::Governance);
+
+    // Pressionar 'a' abre modal de confirmação e NÃO registra voto ainda
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('a')));
+    assert!(matches!(
+        app.pending_confirm,
+        Some(PendingConfirmModal::GovernanceVote { ref proposal_id, .. }) if proposal_id == "#PROP-89"
+    ));
+    assert_eq!(data.votes_cast.load(Ordering::SeqCst), 0);
+
+    // Cancelar com 'n' mantém votes_cast == 0
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('n')));
+    assert!(app.pending_confirm.is_none());
+    assert_eq!(data.votes_cast.load(Ordering::SeqCst), 0);
+
+    // Abrir novamente com 'a' e confirmar com 'y' executa o voto exatamente uma vez
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('a')));
+    assert!(app.pending_confirm.is_some());
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('y')));
+    assert!(app.pending_confirm.is_none());
+    assert_eq!(data.votes_cast.load(Ordering::SeqCst), 1);
+    assert!(app.notice_text().is_some_and(|n| n.contains("#PROP-89")));
 }

@@ -125,9 +125,13 @@ fn app_navigation_preserves_state() {
     app.next_screen();
     assert_eq!(app.screen, Screen::Infer);
     app.next_screen();
+    assert_eq!(app.screen, Screen::Artifacts);
+    app.next_screen();
+    assert_eq!(app.screen, Screen::Governance);
+    app.next_screen();
     assert_eq!(app.screen, Screen::Dashboard);
     app.prev_screen();
-    assert_eq!(app.screen, Screen::Infer);
+    assert_eq!(app.screen, Screen::Governance);
 }
 
 #[test]

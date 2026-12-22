@@ -223,6 +223,14 @@ impl App {
                 self.invariants_selected = 0;
                 self.invariants_table_state.select(Some(0));
             }
+            Screen::Artifacts => {
+                self.artifacts_selected = 0;
+                self.artifacts_table_state.select(Some(0));
+            }
+            Screen::Governance => {
+                self.governance_selected = 0;
+                self.governance_table_state.select(Some(0));
+            }
             _ => {}
         }
     }
@@ -348,6 +356,32 @@ impl App {
                 self.invariants_table_state
                     .select((len > 0).then_some(self.invariants_selected));
             }
+            Screen::Artifacts => {
+                let artifacts = data.artifacts();
+                let len =
+                    crate::screens::artifacts::filter_artifacts(&artifacts, &self.filter_query)
+                        .len();
+                self.artifacts_selected = if len == 0 {
+                    0
+                } else {
+                    self.artifacts_selected.min(len - 1)
+                };
+                self.artifacts_table_state
+                    .select((len > 0).then_some(self.artifacts_selected));
+            }
+            Screen::Governance => {
+                let proposals = data.governance_proposals();
+                let len =
+                    crate::screens::governance::filter_proposals(&proposals, &self.filter_query)
+                        .len();
+                self.governance_selected = if len == 0 {
+                    0
+                } else {
+                    self.governance_selected.min(len - 1)
+                };
+                self.governance_table_state
+                    .select((len > 0).then_some(self.governance_selected));
+            }
             _ => {}
         }
     }
@@ -383,6 +417,36 @@ impl App {
                 self.invariants_table_state
                     .select((len > 0).then_some(self.invariants_selected));
             }
+            Screen::Artifacts => {
+                let artifacts = data.artifacts();
+                let len =
+                    crate::screens::artifacts::filter_artifacts(&artifacts, &self.filter_query)
+                        .len();
+                if len == 0 {
+                    self.artifacts_selected = 0;
+                } else if self.artifacts_selected + 1 < len {
+                    self.artifacts_selected += 1;
+                } else {
+                    self.artifacts_selected = len - 1;
+                }
+                self.artifacts_table_state
+                    .select((len > 0).then_some(self.artifacts_selected));
+            }
+            Screen::Governance => {
+                let proposals = data.governance_proposals();
+                let len =
+                    crate::screens::governance::filter_proposals(&proposals, &self.filter_query)
+                        .len();
+                if len == 0 {
+                    self.governance_selected = 0;
+                } else if self.governance_selected + 1 < len {
+                    self.governance_selected += 1;
+                } else {
+                    self.governance_selected = len - 1;
+                }
+                self.governance_table_state
+                    .select((len > 0).then_some(self.governance_selected));
+            }
             _ => {}
         }
     }
@@ -398,6 +462,16 @@ impl App {
                 self.invariants_selected = self.invariants_selected.saturating_sub(1);
                 self.invariants_table_state
                     .select(Some(self.invariants_selected));
+            }
+            Screen::Artifacts => {
+                self.artifacts_selected = self.artifacts_selected.saturating_sub(1);
+                self.artifacts_table_state
+                    .select(Some(self.artifacts_selected));
+            }
+            Screen::Governance => {
+                self.governance_selected = self.governance_selected.saturating_sub(1);
+                self.governance_table_state
+                    .select(Some(self.governance_selected));
             }
             _ => {}
         }

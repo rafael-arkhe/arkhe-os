@@ -1,6 +1,7 @@
 use crate::data::{
-    ArkheStatus, BudgetStatus, ConnectionInfo, CostEstimate, DataSource, Gate, GlobalState,
-    InferenceResult, Invariant, InvariantCategory, TelemetryCapabilities, WormEvent, WormEventKind,
+    ArkheStatus, ArtifactItem, ArtifactKind, BudgetStatus, ConnectionInfo, CostEstimate,
+    DataSource, Gate, GlobalState, GovernanceProposal, InferenceResult, Invariant,
+    InvariantCategory, TelemetryCapabilities, WormEvent, WormEventKind,
 };
 
 /// Versão explícita do simulador de demonstração (`--demo`).
@@ -16,6 +17,8 @@ pub struct DemoDataSource {
     pub gates: Vec<Gate>,
     pub events: Vec<WormEvent>,
     pub invariants: Vec<Invariant>,
+    pub artifacts: Vec<ArtifactItem>,
+    pub proposals: Vec<GovernanceProposal>,
 }
 
 impl DemoDataSource {
@@ -155,12 +158,136 @@ impl DemoDataSource {
             },
         ];
 
+        let artifacts = vec![
+            ArtifactItem {
+                id: "art-llama3-8b".into(),
+                name: "llama3-8b.safetensors".into(),
+                kind: ArtifactKind::AiModel,
+                size_bytes: 4_939_212_390,
+                status: ArkheStatus::Verified,
+                hash: Some(
+                    "3a4f5c8a9b7d6e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f".into(),
+                ),
+                detail: "4/4 gates verificados · assinatura ML-DSA-65 e inclusão Rekor válidas"
+                    .into(),
+            },
+            ArtifactItem {
+                id: "art-core-squashfs".into(),
+                name: "core-base.squashfs".into(),
+                kind: ArtifactKind::SquashFs,
+                size_bytes: 1_288_490_188,
+                status: ArkheStatus::Verified,
+                hash: Some(
+                    "9822626ecb93d38a4f1e5c8a9b7d6e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d".into(),
+                ),
+                detail: "Imagem SquashFS imutável verificada com prova de inclusão Merkle".into(),
+            },
+            ArtifactItem {
+                id: "art-qwen-gguf".into(),
+                name: "qwen-1.5b.gguf".into(),
+                kind: ArtifactKind::AiModel,
+                size_bytes: 1_932_735_283,
+                status: ArkheStatus::Partial,
+                hash: Some(
+                    "7c8a9b7d4a8b2c1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f".into(),
+                ),
+                detail: "Gates 0 e 1 verificados; prova de inclusão Rekor pendente".into(),
+            },
+            ArtifactItem {
+                id: "art-untrusted-pkg".into(),
+                name: "untrusted-plugin.pkg".into(),
+                kind: ArtifactKind::Package,
+                size_bytes: 524_288_000,
+                status: ArkheStatus::Failed,
+                hash: Some(
+                    "deadbeef00112233445566778899aabbccddeeff00112233445566778899aabb".into(),
+                ),
+                detail: "Falha no Gate 1: divergência de digest BLAKE3 (hash_mismatch)".into(),
+            },
+            ArtifactItem {
+                id: "art-staging-pkg".into(),
+                name: "telemetry-agent.pkg".into(),
+                kind: ArtifactKind::Package,
+                size_bytes: 48_234_496,
+                status: ArkheStatus::Pending,
+                hash: Some(
+                    "5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e".into(),
+                ),
+                detail: "Aguardando verificação de assinatura no pipeline de 4 gates".into(),
+            },
+            ArtifactItem {
+                id: "art-missing-bundle".into(),
+                name: "legacy-initrd.squashfs".into(),
+                kind: ArtifactKind::SquashFs,
+                size_bytes: 314_572_800,
+                status: ArkheStatus::Nonexistent,
+                hash: None,
+                detail: "Sem manifesto ou hash criptográfico registrado no ledger".into(),
+            },
+            ArtifactItem {
+                id: "art-quarantined-model".into(),
+                name: "exp-policy-v0.gguf".into(),
+                kind: ArtifactKind::AiModel,
+                size_bytes: 858_993_459,
+                status: ArkheStatus::Blocked,
+                hash: Some(
+                    "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff".into(),
+                ),
+                detail: "Isolado por política INV-AI-10: tráfego de inferência bloqueado".into(),
+            },
+        ];
+
+        let proposals = vec![
+            GovernanceProposal {
+                id: "#PROP-89".into(),
+                title: "Atualizar chave de trust anchor em validator-02".into(),
+                signatures: 3,
+                quorum_required: GovernanceProposal::DEFAULT_QUORUM_REQUIRED,
+                total_signers: GovernanceProposal::DEFAULT_TOTAL_SIGNERS,
+                status: ArkheStatus::Pending,
+                evidence_hash: Some(
+                    "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90".into(),
+                ),
+                evidence_summary:
+                    "3 de 7 assinaturas coletadas; falta 1 assinatura válida para atingir quórum 4/7."
+                        .into(),
+            },
+            GovernanceProposal {
+                id: "#PROP-88".into(),
+                title: "Alterar orçamento padrão de inferência verificável".into(),
+                signatures: 5,
+                quorum_required: GovernanceProposal::DEFAULT_QUORUM_REQUIRED,
+                total_signers: GovernanceProposal::DEFAULT_TOTAL_SIGNERS,
+                status: ArkheStatus::Verified,
+                evidence_hash: Some(
+                    "f0e1d2c3b4a5968778695a4b3c2d1e0ff0e1d2c3b4a5968778695a4b3c2d1e0f".into(),
+                ),
+                evidence_summary:
+                    "Quórum 5/7 atingido e registrado no WormGraph com recibo assinado.".into(),
+            },
+            GovernanceProposal {
+                id: "#PROP-87".into(),
+                title: "Isolar modelo experimental sem prova Rekor".into(),
+                signatures: 2,
+                quorum_required: GovernanceProposal::DEFAULT_QUORUM_REQUIRED,
+                total_signers: GovernanceProposal::DEFAULT_TOTAL_SIGNERS,
+                status: ArkheStatus::Blocked,
+                evidence_hash: Some(
+                    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
+                ),
+                evidence_summary:
+                    "Execução bloqueada aguardando auditoria de conformidade INV-META-01.".into(),
+            },
+        ];
+
         Self {
             version: DEMO_SIMULATOR_VERSION,
             state,
             gates,
             events,
             invariants,
+            artifacts,
+            proposals,
         }
     }
 
@@ -192,6 +319,14 @@ impl DataSource for DemoDataSource {
 
     fn invariants(&self) -> Vec<Invariant> {
         self.invariants.clone()
+    }
+
+    fn artifacts(&self) -> Vec<ArtifactItem> {
+        self.artifacts.clone()
+    }
+
+    fn governance_proposals(&self) -> Vec<GovernanceProposal> {
+        self.proposals.clone()
     }
 
     fn estimate_cost(&self, prompt: &str, _capability: &str) -> CostEstimate {

@@ -30,9 +30,9 @@ fn tab_and_backtab_switch_screens_from_infer() {
     let mut infer = InferState::default();
     app.set_screen(Screen::Infer);
 
-    // Tab wraps from Infer -> Dashboard without quitting
+    // Tab moves from Infer -> Artifacts without quitting
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Tab));
-    assert_eq!(app.screen, Screen::Dashboard);
+    assert_eq!(app.screen, Screen::Artifacts);
     assert!(!app.should_quit);
 
     // Back to Infer, then Shift+Tab (BackTab) moves to Invariants

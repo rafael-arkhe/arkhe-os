@@ -17,33 +17,44 @@ default: check
 
 # Estágio 1 — validação estrutural, guardrails locais, Ruff, metadados Cargo, rustfmt e Clippy fail-closed
 validate:
-    echo "FAIL_CLOSED: estágio validate pendente de conexão aos comandos canônicos" >&2
-    exit 1
+    python3 tools/scripts/guardrail_preflight.py
+    python3 scripts/check_cargo_workspace_ci_coverage.py --repo-root .
+    python3 scripts/check_single_workspace.py --repo-root .
+    python3 scripts/ci/check_compose_yaml.py
+    ruff check .
+    ruff format --check .
+    cargo metadata --no-deps --format-version 1 >/dev/null
+    RUSTFLAGS="-D warnings" cargo fmt --all -- --check
+    RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
 # Estágio 2 — compilação travada de todos os alvos do workspace Cargo
 compile:
-    echo "FAIL_CLOSED: estágio compile pendente de conexão aos comandos canônicos" >&2
-    exit 1
+    RUSTFLAGS="-D warnings" cargo check --workspace --all-targets --locked
+    RUSTFLAGS="-D warnings" cargo build --workspace --locked
 
 # Estágio 3 — testes determinísticos do workspace Cargo (paridade com job test do CI)
 test:
-    echo "FAIL_CLOSED: estágio test pendente de conexão aos comandos canônicos" >&2
-    exit 1
+    RUSTFLAGS="-D warnings" cargo test --workspace --all-features --locked
 
 # Estágio 4 — empacotamento travado e geração reproduzível do manifesto de release
 package:
-    echo "FAIL_CLOSED: estágio package pendente de conexão aos comandos canônicos" >&2
-    exit 1
+    RUSTFLAGS="-D warnings" cargo build --workspace --release --locked
+    bash scripts/generate-release-manifest.sh target/release-manifest
 
 # Estágio 5 — verificação fail-closed de arquitetura, meta-invariantes e consistência interna
 verify:
-    echo "FAIL_CLOSED: estágio verify pendente de conexão aos comandos canônicos" >&2
-    exit 1
+    bash architecture/test.sh
+    bash scripts/verify-meta-invariants.sh
+    bash scripts/verify-escape-hatch.sh
+    bash scripts/verify-threat-model-coverage.sh
+    bash scripts/ci/check-internal-consistency.sh
+    python3 tools/scripts/guardrail_preflight.py
 
 # Estágio 6 — instalação e verificação reproduzível de dependências locais (sem mutar /usr/local)
 install:
-    echo "FAIL_CLOSED: estágio install pendente de conexão aos comandos canônicos" >&2
-    exit 1
+    cargo fetch --locked
+    cargo metadata --format-version 1 --locked >/dev/null
+    python3 tools/scripts/guardrail_preflight.py
 
 # Pipeline local completo (estágios 1–6 fail-closed; estágio 7 deploy permanece estritamente remoto)
 pipeline-local: validate compile test package verify install

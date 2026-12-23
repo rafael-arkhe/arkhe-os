@@ -27,6 +27,20 @@ python3 tools/scripts/guardrail_preflight.py
 pre-commit run guardrail-preflight --all-files
 ```
 
+### Pipeline Local de 7 Estágios (`justfile`)
+
+O `justfile` na raiz implementa a paridade local de CI nos estágios `1–6` (`validate`, `compile`, `test`, `package`, `verify`, `install`) e o alvo agregado `pipeline-local` (com execução fail-closed; o estágio `7` — `deploy` — permanece estritamente remoto e condicionado aos portões de `verify`). A presença e o contrato fail-closed desses alvos são verificados automaticamente por `python3 tools/scripts/guardrail_preflight.py`.
+
+```bash
+just validate        # Estágio 1: guardrail_preflight.py, guardas de workspace/compose, Ruff, cargo metadata, rustfmt e Clippy --locked
+just compile         # Estágio 2: cargo check --all-targets --locked e cargo build --workspace --locked
+just test            # Estágio 3: cargo test --workspace --all-features --locked
+just package         # Estágio 4: cargo build --workspace --release --locked e scripts/generate-release-manifest.sh
+just verify          # Estágio 5: architecture/test.sh, verify-meta-invariants.sh, escape-hatch, threat-model e consistência interna
+just install         # Estágio 6: cargo fetch --locked, cargo metadata --locked e guardrail_preflight.py
+just pipeline-local  # Executa os estágios 1–6 em sequência fail-closed
+```
+
 ```bash
 pip install pre-commit
 pre-commit install

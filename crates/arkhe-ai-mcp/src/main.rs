@@ -40,12 +40,29 @@ fn default_health_registry(state: &McpProbeState) -> Arc<HealthRegistry> {
 }
 
 fn build_app(registry: Arc<HealthRegistry>, state: McpProbeState) -> Router {
+    let metrics_token = state.metrics_bearer_token();
     let router = Router::new()
         .route("/health", get(|| async { "OK" }))
         .merge(mcp_route(state))
         .merge(arkhe_health::axum::router(registry))
         .layer(middleware::from_fn(http_trace_middleware));
-    arkhe_observability::instrument_router(router, "arkhe-ai-mcp")
+    match metrics_token {
+        Some(token) => {
+            arkhe_observability::instrument_router_with_bearer(router, "arkhe-ai-mcp", Some(token))
+        }
+        None => arkhe_observability::apply_http_metrics_layer(
+            router.route(
+                "/metrics",
+                get(|| async {
+                    (
+                        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                        "token de métricas não configurado (fail-closed)\n",
+                    )
+                }),
+            ),
+            "arkhe-ai-mcp",
+        ),
+    }
 }
 
 #[tokio::main]
@@ -112,11 +129,19 @@ async fn probe_readyz(addr: &str) -> Result<(), String> {
             .write_all(req.as_bytes())
             .await
             .map_err(|e| format!("falha ao enviar sonda /readyz: {e}"))?;
-        let mut resp = String::new();
+        let mut buf = Vec::new();
         stream
-            .read_to_string(&mut resp)
+            .take(MAX_PROBE_RESPONSE_BYTES + 1)
+            .read_to_end(&mut buf)
             .await
             .map_err(|e| format!("falha ao ler resposta /readyz: {e}"))?;
+        if buf.len() as u64 > MAX_PROBE_RESPONSE_BYTES {
+            return Err(format!(
+                "resposta /readyz excedeu o limite máximo de {MAX_PROBE_RESPONSE_BYTES} bytes"
+            ));
+        }
+        let resp = String::from_utf8(buf)
+            .map_err(|e| format!("falha ao decodificar resposta /readyz como UTF-8: {e}"))?;
         let status_line = resp.lines().next().unwrap_or_default();
         if status_line.split_whitespace().nth(1) == Some("200") {
             Ok(())

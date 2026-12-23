@@ -11,6 +11,34 @@ OVMF_FD := "/usr/share/OVMF/OVMF_CODE.fd"
 default: check
 
 # ═══════════════════════════════════════════
+# Pipeline Local Canônico (estágios 1–6 + pipeline-local)
+# O estágio 7 (deploy) permanece estritamente remoto.
+# ═══════════════════════════════════════════
+
+validate:
+    @echo "TODO: implementar estágio validate" >&2
+    @exit 1
+
+compile:
+    @echo "TODO: implementar estágio compile" >&2
+    @exit 1
+
+package:
+    @echo "TODO: implementar estágio package" >&2
+    @exit 1
+
+verify:
+    @echo "TODO: implementar estágio verify" >&2
+    @exit 1
+
+install:
+    @echo "TODO: implementar estágio install" >&2
+    @exit 1
+
+pipeline-local: validate compile test package verify install
+    @echo "=== Pipeline local Arkhe-OS (estágios 1–6) concluído com sucesso! ==="
+
+# ═══════════════════════════════════════════
 # Verificação
 # ═══════════════════════════════════════════
 

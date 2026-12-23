@@ -322,6 +322,140 @@ def validate_cargo_tomls(root: Path) -> int:
     return 0
 
 
+JUSTFILE_REQUIRED_STAGES: tuple[str, ...] = (
+    "validate",
+    "compile",
+    "test",
+    "package",
+    "verify",
+    "install",
+)
+JUSTFILE_RECIPE_RE = re.compile(r"^([a-zA-Z0-9_-]+):(.*)$")
+
+
+def _parse_justfile_recipes(text: str) -> dict[str, tuple[str, list[str]]]:
+    """Return mapping of recipe name -> (dependencies_str, body_lines)."""
+    recipes: dict[str, tuple[str, list[str]]] = {}
+    current_name: str | None = None
+    for raw_line in text.splitlines():
+        if not raw_line or raw_line.startswith("#"):
+            if current_name is not None and not raw_line:
+                current_name = None
+            continue
+        if raw_line[0].isspace():
+            if current_name is not None:
+                recipes[current_name][1].append(raw_line.strip())
+            continue
+        match = JUSTFILE_RECIPE_RE.match(raw_line)
+        if match:
+            name = match.group(1)
+            deps = match.group(2).strip()
+            recipes[name] = (deps, [])
+            current_name = name
+        else:
+            current_name = None
+    return recipes
+
+
+def validate_justfile_pipeline(root: Path) -> int:
+    justfile_path = root / "justfile"
+    if not justfile_path.is_file():
+        print(
+            "::error file=justfile::[justfile-pipeline] justfile não encontrado na raiz do repositório.",
+            file=sys.stderr,
+        )
+        return 1
+
+    recipes = _parse_justfile_recipes(justfile_path.read_text(encoding="utf-8"))
+    errors = 0
+
+    def _err(msg: str) -> None:
+        nonlocal errors
+        print(f"::error file=justfile::[justfile-pipeline] {msg}", file=sys.stderr)
+        errors += 1
+
+    for recipe_name in (*JUSTFILE_REQUIRED_STAGES, "pipeline-local"):
+        if recipe_name not in recipes:
+            _err(f"receita obrigatória '{recipe_name}' ausente em justfile.")
+
+    if "pipeline-local" in recipes:
+        deps_tokens = recipes["pipeline-local"][0].split()
+        expected = list(JUSTFILE_REQUIRED_STAGES)
+        if deps_tokens != expected:
+            _err(
+                f"receita 'pipeline-local' deve declarar dependências na ordem {expected}, "
+                f"encontrado: {deps_tokens}."
+            )
+
+    def _body_text(name: str) -> str:
+        if name not in recipes:
+            return ""
+        deps, body_lines = recipes[name]
+        return "\n".join([deps, *body_lines])
+
+    if "validate" in recipes:
+        validate_body = _body_text("validate")
+        for token in (
+            "tools/scripts/guardrail_preflight.py",
+            "ruff check",
+            "ruff format --check",
+            "cargo metadata",
+            "cargo fmt",
+            "cargo clippy",
+            "--locked",
+        ):
+            if token not in validate_body:
+                _err(f"estágio 'validate' deve invocar '{token}'.")
+
+    if "compile" in recipes:
+        compile_body = _body_text("compile")
+        if "cargo build" not in compile_body or "--locked" not in compile_body:
+            _err("estágio 'compile' deve executar 'cargo build' com '--locked'.")
+
+    if "test" in recipes:
+        test_body = _body_text("test")
+        if "cargo test" not in test_body or "--locked" not in test_body:
+            _err("estágio 'test' deve executar 'cargo test' com '--locked'.")
+
+    if "package" in recipes:
+        package_body = _body_text("package")
+        if (
+            "scripts/generate-release-manifest.sh" not in package_body
+            and "cargo package --list" not in package_body
+        ):
+            _err(
+                "estágio 'package' deve invocar 'scripts/generate-release-manifest.sh' "
+                "ou 'cargo package --list'."
+            )
+
+    if "verify" in recipes:
+        verify_body = _body_text("verify")
+        for script_ref in (
+            "architecture/test.sh",
+            "scripts/verify-meta-invariants.sh",
+            "scripts/verify-escape-hatch.sh",
+            "scripts/verify-threat-model-coverage.sh",
+        ):
+            if script_ref not in verify_body:
+                _err(f"estágio 'verify' deve invocar '{script_ref}'.")
+
+    if "install" in recipes:
+        install_body = _body_text("install")
+        if "pre-commit validate-config" not in install_body:
+            _err("estágio 'install' deve invocar 'pre-commit validate-config'.")
+        if "cargo fetch" not in install_body or "--locked" not in install_body:
+            _err("estágio 'install' deve executar 'cargo fetch' com '--locked'.")
+
+    if errors:
+        print(
+            f"FAIL: justfile-pipeline found {errors} contract violation(s).",
+            file=sys.stderr,
+        )
+        return 1
+    print("ok: justfile-pipeline validated 6 canonical stages + pipeline-local.")
+    return 0
+
+
 def main() -> int:
     print("[guardrail-preflight] running toml-preflight...")
     if validate_cargo_tomls(ROOT) != 0:
@@ -329,6 +463,10 @@ def main() -> int:
 
     print("[guardrail-preflight] running conflict-markers...")
     if validate_conflict_markers(ROOT) != 0:
+        return 1
+
+    print("[guardrail-preflight] running justfile-pipeline...")
+    if validate_justfile_pipeline(ROOT) != 0:
         return 1
 
     failed: list[str] = []

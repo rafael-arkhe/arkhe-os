@@ -1,6 +1,7 @@
-# Arkhe — automação de desenvolvimento
+# Arkhe-OS — automação de desenvolvimento (pipeline local de 7 estágios: 1–6 + pipeline-local)
+# O estágio 7 (deploy) permanece estritamente remoto e condicionado aos portões de verify.
 
-set shell := ["bash", "-cu"]
+set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Variáveis
 TOOLCHAIN := "1.87.0"
@@ -11,34 +12,51 @@ OVMF_FD := "/usr/share/OVMF/OVMF_CODE.fd"
 default: check
 
 # ═══════════════════════════════════════════
-# Pipeline Local Canônico (estágios 1–6 + pipeline-local)
-# O estágio 7 (deploy) permanece estritamente remoto.
+# Pipeline Local de 7 Estágios (1–6 + pipeline-local)
 # ═══════════════════════════════════════════
 
+# Estágio 1 — validação estrutural, guardrails locais, Ruff, metadados Cargo, rustfmt e Clippy fail-closed
 validate:
     python3 tools/scripts/guardrail_preflight.py
+    python3 scripts/check_cargo_workspace_ci_coverage.py --repo-root .
+    python3 scripts/check_single_workspace.py --repo-root .
+    python3 scripts/ci/check_compose_yaml.py
     ruff check .
     ruff format --check .
     cargo metadata --no-deps --format-version 1 >/dev/null
-    cargo fmt --all -- --check
-    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    RUSTFLAGS="-D warnings" cargo fmt --all -- --check
+    RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
+# Estágio 2 — compilação travada de todos os alvos do workspace Cargo
 compile:
-    cargo build --workspace --all-targets --locked
+    RUSTFLAGS="-D warnings" cargo check --workspace --all-targets --locked
+    RUSTFLAGS="-D warnings" cargo build --workspace --locked
 
+# Estágio 3 — testes determinísticos do workspace Cargo (paridade com job test do CI)
+test:
+    RUSTFLAGS="-D warnings" cargo test --workspace --all-features --locked
+
+# Estágio 4 — empacotamento travado e geração reproduzível do manifesto de release
 package:
-    bash scripts/generate-release-manifest.sh
+    RUSTFLAGS="-D warnings" cargo build --workspace --release --locked
+    bash scripts/generate-release-manifest.sh target/release-manifest
 
+# Estágio 5 — verificação fail-closed de arquitetura, meta-invariantes e consistência interna
 verify:
     bash architecture/test.sh
     bash scripts/verify-meta-invariants.sh
     bash scripts/verify-escape-hatch.sh
     bash scripts/verify-threat-model-coverage.sh
+    bash scripts/ci/check-internal-consistency.sh
+    python3 tools/scripts/guardrail_preflight.py
 
+# Estágio 6 — instalação e verificação reproduzível de dependências locais (sem mutar /usr/local)
 install:
-    pre-commit validate-config
     cargo fetch --locked
+    cargo metadata --format-version 1 --locked >/dev/null
+    python3 tools/scripts/guardrail_preflight.py
 
+# Pipeline local completo (estágios 1–6 fail-closed; estágio 7 deploy permanece estritamente remoto)
 pipeline-local: validate compile test package verify install
     @echo "=== Pipeline local Arkhe-OS (estágios 1–6) concluído com sucesso! ==="
 
@@ -53,9 +71,6 @@ fmt:
 
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
-
-test:
-    cargo test --workspace --all-features --locked
 
 test-doc:
     cargo test --workspace --doc

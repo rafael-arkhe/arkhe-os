@@ -59,6 +59,26 @@ PREFLIGHT_STEPS: list[tuple[str, list[str]]] = [
     ),
 ]
 
+PIPELINE_LOCAL_STAGES: tuple[str, ...] = (
+    "validate",
+    "compile",
+    "test",
+    "package",
+    "verify",
+    "install",
+)
+PIPELINE_LOCAL_TARGET = "pipeline-local"
+PIPELINE_REQUIRED_TARGETS: tuple[str, ...] = (*PIPELINE_LOCAL_STAGES, PIPELINE_LOCAL_TARGET)
+PIPELINE_STAGE_REQUIRED_TOKENS: dict[str, tuple[str, ...]] = {
+    "validate": ("guardrail_preflight.py", "ruff", "cargo", "--locked"),
+    "compile": ("cargo", "--locked"),
+    "test": ("cargo test", "--locked"),
+    "package": ("cargo", "--locked"),
+    "verify": ("architecture/test.sh", "scripts/verify-meta-invariants.sh"),
+    "install": ("cargo", "--locked"),
+}
+_JUST_RECIPE_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\s*:(?!=)\s*(.*)$")
+
 
 def _find_line_number(text: str, needle: str, default: int = 1) -> int:
     if not needle:
@@ -322,6 +342,126 @@ def validate_cargo_tomls(root: Path) -> int:
     return 0
 
 
+def _parse_justfile_recipes(
+    text: str,
+) -> tuple[dict[str, tuple[int, list[str], list[str]]], list[tuple[int, str]]]:
+    recipes: dict[str, tuple[int, list[str], list[str]]] = {}
+    duplicates: list[tuple[int, str]] = []
+    current_name: str | None = None
+
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        if line[0] in (" ", "\t"):
+            if current_name is not None:
+                recipes[current_name][2].append(line.strip())
+            continue
+
+        stripped = line.strip()
+        if stripped.startswith("#") or stripped.startswith("["):
+            current_name = None
+            continue
+
+        match = _JUST_RECIPE_RE.match(line)
+        if not match:
+            current_name = None
+            continue
+
+        name = match.group(1)
+        deps_raw = match.group(2).split("#", 1)[0].strip()
+        deps = deps_raw.split() if deps_raw else []
+        if name in recipes:
+            duplicates.append((lineno, name))
+            current_name = None
+            continue
+        recipes[name] = (lineno, deps, [])
+        current_name = name
+
+    return recipes, duplicates
+
+
+def validate_justfile_pipeline_contract(root: Path) -> int:
+    justfile_path = root / "justfile"
+    if not justfile_path.is_file():
+        print(
+            "::error file=justfile,line=1::[justfile-pipeline] justfile não encontrado na raiz do repositório.",
+            file=sys.stderr,
+        )
+        return 1
+
+    text = justfile_path.read_text(encoding="utf-8")
+    recipes, duplicates = _parse_justfile_recipes(text)
+    errors = 0
+
+    for lineno, name in duplicates:
+        if name in PIPELINE_REQUIRED_TARGETS:
+            print(
+                f"::error file=justfile,line={lineno}::[justfile-pipeline] alvo obrigatório duplicado: '{name}'.",
+                file=sys.stderr,
+            )
+            errors += 1
+
+    for target in PIPELINE_REQUIRED_TARGETS:
+        if target not in recipes:
+            print(
+                f"::error file=justfile,line=1::[justfile-pipeline] alvo obrigatório ausente no justfile: '{target}'.",
+                file=sys.stderr,
+            )
+            errors += 1
+
+    if PIPELINE_LOCAL_TARGET in recipes:
+        lineno, deps, _body = recipes[PIPELINE_LOCAL_TARGET]
+        expected_deps = list(PIPELINE_LOCAL_STAGES)
+        if deps != expected_deps:
+            print(
+                f"::error file=justfile,line={lineno}::[justfile-pipeline] "
+                f"'{PIPELINE_LOCAL_TARGET}' deve encadear os estágios 1–6 na ordem "
+                f"{' '.join(expected_deps)} (encontrado: {' '.join(deps) or '<vazio>'}).",
+                file=sys.stderr,
+            )
+            errors += 1
+
+    for stage in PIPELINE_LOCAL_STAGES:
+        if stage not in recipes:
+            continue
+        lineno, _deps, body = recipes[stage]
+        body_text = "\n".join(body)
+        if not body:
+            print(
+                f"::error file=justfile,line={lineno}::[justfile-pipeline] estágio '{stage}' não possui comandos fail-closed.",
+                file=sys.stderr,
+            )
+            errors += 1
+            continue
+        if "FAIL_CLOSED:" in body_text:
+            print(
+                f"::error file=justfile,line={lineno}::[justfile-pipeline] estágio '{stage}' ainda contém stub FAIL_CLOSED pendente de implementação.",
+                file=sys.stderr,
+            )
+            errors += 1
+            continue
+        for token in PIPELINE_STAGE_REQUIRED_TOKENS[stage]:
+            if token not in body_text:
+                print(
+                    f"::error file=justfile,line={lineno}::[justfile-pipeline] "
+                    f"estágio '{stage}' deve invocar '{token}' de forma fail-closed.",
+                    file=sys.stderr,
+                )
+                errors += 1
+
+    if errors:
+        print(
+            f"FAIL: justfile-pipeline found {errors} contract violation(s).",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(
+        f"ok: justfile-pipeline verified {len(PIPELINE_LOCAL_STAGES)} stages + '{PIPELINE_LOCAL_TARGET}'."
+    )
+    return 0
+
+
 def main() -> int:
     print("[guardrail-preflight] running toml-preflight...")
     if validate_cargo_tomls(ROOT) != 0:
@@ -329,6 +469,10 @@ def main() -> int:
 
     print("[guardrail-preflight] running conflict-markers...")
     if validate_conflict_markers(ROOT) != 0:
+        return 1
+
+    print("[guardrail-preflight] running justfile-pipeline...")
+    if validate_justfile_pipeline_contract(ROOT) != 0:
         return 1
 
     failed: list[str] = []
@@ -345,7 +489,9 @@ def main() -> int:
         )
         return 1
 
-    print(f"ok: guardrail-preflight passed (toml-preflight + {len(PREFLIGHT_STEPS)} check(s)).")
+    print(
+        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + {len(PREFLIGHT_STEPS)} check(s))."
+    )
     return 0
 
 

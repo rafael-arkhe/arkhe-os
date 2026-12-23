@@ -1,6 +1,7 @@
-# Arkhe — automação de desenvolvimento
+# Arkhe-OS — automação de desenvolvimento (pipeline local de 7 estágios: 1–6 + pipeline-local)
+# O estágio 7 (deploy) permanece estritamente remoto e condicionado aos portões de verify.
 
-set shell := ["bash", "-cu"]
+set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Variáveis
 TOOLCHAIN := "1.87.0"
@@ -9,6 +10,44 @@ OVMF_FD := "/usr/share/OVMF/OVMF_CODE.fd"
 
 # Default
 default: check
+
+# ═══════════════════════════════════════════
+# Pipeline Local de 7 Estágios (1–6 + pipeline-local)
+# ═══════════════════════════════════════════
+
+# Estágio 1 — validação estrutural, guardrails locais, Ruff, metadados Cargo, rustfmt e Clippy fail-closed
+validate:
+    echo "FAIL_CLOSED: estágio validate pendente de conexão aos comandos canônicos" >&2
+    exit 1
+
+# Estágio 2 — compilação travada de todos os alvos do workspace Cargo
+compile:
+    echo "FAIL_CLOSED: estágio compile pendente de conexão aos comandos canônicos" >&2
+    exit 1
+
+# Estágio 3 — testes determinísticos do workspace Cargo (paridade com job test do CI)
+test:
+    echo "FAIL_CLOSED: estágio test pendente de conexão aos comandos canônicos" >&2
+    exit 1
+
+# Estágio 4 — empacotamento travado e geração reproduzível do manifesto de release
+package:
+    echo "FAIL_CLOSED: estágio package pendente de conexão aos comandos canônicos" >&2
+    exit 1
+
+# Estágio 5 — verificação fail-closed de arquitetura, meta-invariantes e consistência interna
+verify:
+    echo "FAIL_CLOSED: estágio verify pendente de conexão aos comandos canônicos" >&2
+    exit 1
+
+# Estágio 6 — instalação e verificação reproduzível de dependências locais (sem mutar /usr/local)
+install:
+    echo "FAIL_CLOSED: estágio install pendente de conexão aos comandos canônicos" >&2
+    exit 1
+
+# Pipeline local completo (estágios 1–6 fail-closed; estágio 7 deploy permanece estritamente remoto)
+pipeline-local: validate compile test package verify install
+    @echo "=== Pipeline local Arkhe-OS (estágios 1–6) concluído com sucesso! ==="
 
 # ═══════════════════════════════════════════
 # Verificação
@@ -21,9 +60,6 @@ fmt:
 
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
-
-test:
-    cargo test --workspace
 
 test-doc:
     cargo test --workspace --doc

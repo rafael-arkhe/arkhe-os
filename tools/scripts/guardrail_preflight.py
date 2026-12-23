@@ -70,12 +70,25 @@ PIPELINE_LOCAL_STAGES: tuple[str, ...] = (
 PIPELINE_LOCAL_TARGET = "pipeline-local"
 PIPELINE_REQUIRED_TARGETS: tuple[str, ...] = (*PIPELINE_LOCAL_STAGES, PIPELINE_LOCAL_TARGET)
 PIPELINE_STAGE_REQUIRED_TOKENS: dict[str, tuple[str, ...]] = {
-    "validate": ("guardrail_preflight.py", "ruff", "cargo", "--locked"),
-    "compile": ("cargo", "--locked"),
+    "validate": (
+        "tools/scripts/guardrail_preflight.py",
+        "ruff check",
+        "ruff format --check",
+        "cargo metadata",
+        "cargo fmt",
+        "cargo clippy",
+        "--locked",
+    ),
+    "compile": ("cargo build", "--locked"),
     "test": ("cargo test", "--locked"),
-    "package": ("cargo", "--locked"),
-    "verify": ("architecture/test.sh", "scripts/verify-meta-invariants.sh"),
-    "install": ("cargo", "--locked"),
+    "package": ("cargo", "--locked", "scripts/generate-release-manifest.sh"),
+    "verify": (
+        "architecture/test.sh",
+        "scripts/verify-meta-invariants.sh",
+        "scripts/verify-escape-hatch.sh",
+        "scripts/verify-threat-model-coverage.sh",
+    ),
+    "install": ("cargo fetch", "--locked"),
 }
 _JUST_RECIPE_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\s*:(?!=)\s*(.*)$")
 
@@ -455,7 +468,6 @@ def validate_justfile_pipeline_contract(root: Path) -> int:
             file=sys.stderr,
         )
         return 1
-
     print(
         f"ok: justfile-pipeline verified {len(PIPELINE_LOCAL_STAGES)} stages + '{PIPELINE_LOCAL_TARGET}'."
     )

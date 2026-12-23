@@ -32,24 +32,30 @@ pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 /// Comprimento mínimo em bytes exigido para o token Bearer de entrada (`ARKHE_MCP_TOKEN`).
 pub const MIN_MCP_TOKEN_LEN: usize = 32;
 
+fn validate_bearer_token(env_name: &str, raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(format!(
+            "{env_name} não pode ser vazio ou conter apenas espaços"
+        ));
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err(format!("{env_name} não pode conter espaços em branco"));
+    }
+    if trimmed.len() < MIN_MCP_TOKEN_LEN {
+        return Err(format!(
+            "{env_name} deve conter pelo menos {MIN_MCP_TOKEN_LEN} bytes"
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
 /// Valida o token Bearer de entrada configurado via `ARKHE_MCP_TOKEN`.
 ///
 /// Rejeita valores vazios, compostos apenas por espaços em branco, com espaços internos
 /// ou menores que [`MIN_MCP_TOKEN_LEN`] bytes.
 pub fn validate_mcp_token(raw: &str) -> Result<String, String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err("ARKHE_MCP_TOKEN não pode ser vazio ou conter apenas espaços".to_string());
-    }
-    if trimmed.chars().any(char::is_whitespace) {
-        return Err("ARKHE_MCP_TOKEN não pode conter espaços em branco".to_string());
-    }
-    if trimmed.len() < MIN_MCP_TOKEN_LEN {
-        return Err(format!(
-            "ARKHE_MCP_TOKEN deve conter pelo menos {MIN_MCP_TOKEN_LEN} bytes"
-        ));
-    }
-    Ok(trimmed.to_string())
+    validate_bearer_token("ARKHE_MCP_TOKEN", raw)
 }
 
 /// Comparação em tempo constante usando digests BLAKE3 de tamanho fixo (32 bytes),
@@ -140,6 +146,7 @@ pub struct McpProbeState {
     probe_timeout: Duration,
     runtime_client: Option<RuntimeHttpClient>,
     mcp_token: Option<Arc<String>>,
+    metrics_token: Option<Arc<String>>,
     session_store: Arc<dyn McpSessionStore>,
     http_config: HttpConfig,
 }
@@ -155,6 +162,7 @@ impl McpProbeState {
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
             runtime_client: None,
             mcp_token: None,
+            metrics_token: None,
             session_store,
             http_config,
         }
@@ -186,6 +194,20 @@ impl McpProbeState {
                     service = "arkhe-ai-mcp",
                     "ARKHE_MCP_TOKEN não definido; POST /mcp permanecerá bloqueado em modo fail-closed (503)"
                 );
+            }
+        }
+        if let Ok(raw) = std::env::var("ARKHE_MCP_METRICS_TOKEN") {
+            match validate_bearer_token("ARKHE_MCP_METRICS_TOKEN", &raw) {
+                Ok(token) => {
+                    state.metrics_token = Some(Arc::new(token));
+                }
+                Err(reason) => {
+                    tracing::warn!(
+                        service = "arkhe-ai-mcp",
+                        reason = %reason,
+                        "ARKHE_MCP_METRICS_TOKEN inválido; GET /metrics usará ARKHE_MCP_TOKEN se configurado ou permanecerá bloqueado em modo fail-closed (503)"
+                    );
+                }
             }
         }
         state
@@ -238,6 +260,25 @@ impl McpProbeState {
         let validated = validate_mcp_token(token.as_ref())?;
         self.mcp_token = Some(Arc::new(validated));
         Ok(self)
+    }
+
+    /// Configura o token Bearer dedicado de métricas (`ARKHE_MCP_METRICS_TOKEN`) após validar
+    /// o comprimento mínimo de 32 bytes.
+    pub fn with_metrics_token(mut self, token: impl AsRef<str>) -> Result<Self, String> {
+        let validated = validate_bearer_token("ARKHE_MCP_METRICS_TOKEN", token.as_ref())?;
+        self.metrics_token = Some(Arc::new(validated));
+        Ok(self)
+    }
+
+    /// Retorna o token Bearer efetivo para `GET /metrics`, priorizando
+    /// `ARKHE_MCP_METRICS_TOKEN` (quando definido e validado) e reutilizando
+    /// `ARKHE_MCP_TOKEN` como fallback. Retorna `None` quando nenhum token está
+    /// configurado, exigindo bloqueio fail-closed no roteador.
+    pub fn metrics_bearer_token(&self) -> Option<String> {
+        self.metrics_token
+            .as_deref()
+            .or(self.mcp_token.as_deref())
+            .cloned()
     }
 
     pub fn has_mcp_token(&self) -> bool {
@@ -586,6 +627,42 @@ mod tests {
             validate_mcp_token(&format!("  {}  ", "a".repeat(32))).unwrap(),
             "a".repeat(32)
         );
+    }
+
+    #[test]
+    fn metrics_bearer_token_prioritizes_dedicated_token_then_mcp_token_else_none() {
+        let empty = McpProbeState::new(true);
+        assert_eq!(empty.metrics_bearer_token(), None);
+
+        let mcp_only = McpProbeState::new(true)
+            .with_mcp_token(TEST_MCP_TOKEN)
+            .unwrap();
+        assert_eq!(
+            mcp_only.metrics_bearer_token().as_deref(),
+            Some(TEST_MCP_TOKEN)
+        );
+
+        let dedicated_token = "metrics-dedicated-bearer-token-32-bytes-minimum";
+        let both = McpProbeState::new(true)
+            .with_mcp_token(TEST_MCP_TOKEN)
+            .unwrap()
+            .with_metrics_token(dedicated_token)
+            .unwrap();
+        assert_eq!(
+            both.metrics_bearer_token().as_deref(),
+            Some(dedicated_token)
+        );
+
+        let dedicated_only = McpProbeState::new(true)
+            .with_metrics_token(dedicated_token)
+            .unwrap();
+        assert_eq!(
+            dedicated_only.metrics_bearer_token().as_deref(),
+            Some(dedicated_token)
+        );
+        assert!(McpProbeState::new(true)
+            .with_metrics_token("curto")
+            .is_err());
     }
 
     #[tokio::test]

@@ -16,6 +16,7 @@ const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8081";
 #[cfg(unix)]
 const SD_LISTEN_FDS_START: std::os::unix::io::RawFd = 3;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_PROBE_RESPONSE_BYTES: u64 = 64 * 1024;
 
 fn default_health_registry(state: &McpProbeState) -> Arc<HealthRegistry> {
     let token_state = state.clone();
@@ -39,12 +40,29 @@ fn default_health_registry(state: &McpProbeState) -> Arc<HealthRegistry> {
 }
 
 fn build_app(registry: Arc<HealthRegistry>, state: McpProbeState) -> Router {
+    let metrics_token = state.metrics_bearer_token();
     let router = Router::new()
         .route("/health", get(|| async { "OK" }))
         .merge(mcp_route(state))
         .merge(arkhe_health::axum::router(registry))
         .layer(middleware::from_fn(http_trace_middleware));
-    arkhe_observability::instrument_router(router, "arkhe-ai-mcp")
+    match metrics_token {
+        Some(token) => {
+            arkhe_observability::instrument_router_with_bearer(router, "arkhe-ai-mcp", Some(token))
+        }
+        None => arkhe_observability::apply_http_metrics_layer(
+            router.route(
+                "/metrics",
+                get(|| async {
+                    (
+                        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                        "token de métricas não configurado (fail-closed)\n",
+                    )
+                }),
+            ),
+            "arkhe-ai-mcp",
+        ),
+    }
 }
 
 #[tokio::main]
@@ -111,11 +129,19 @@ async fn probe_readyz(addr: &str) -> Result<(), String> {
             .write_all(req.as_bytes())
             .await
             .map_err(|e| format!("falha ao enviar sonda /readyz: {e}"))?;
-        let mut resp = String::new();
+        let mut buf = Vec::new();
         stream
-            .read_to_string(&mut resp)
+            .take(MAX_PROBE_RESPONSE_BYTES + 1)
+            .read_to_end(&mut buf)
             .await
             .map_err(|e| format!("falha ao ler resposta /readyz: {e}"))?;
+        if buf.len() as u64 > MAX_PROBE_RESPONSE_BYTES {
+            return Err(format!(
+                "resposta /readyz excedeu o limite máximo de {MAX_PROBE_RESPONSE_BYTES} bytes"
+            ));
+        }
+        let resp = String::from_utf8(buf)
+            .map_err(|e| format!("falha ao decodificar resposta /readyz como UTF-8: {e}"))?;
         let status_line = resp.lines().next().unwrap_or_default();
         if status_line.split_whitespace().nth(1) == Some("200") {
             Ok(())
@@ -284,7 +310,8 @@ mod tests {
 
     #[tokio::test]
     async fn metrics_endpoint_exposes_http_counters_and_histograms() {
-        let state = McpProbeState::new(true);
+        let token = "metrics-test-bearer-token-with-at-least-32-bytes";
+        let state = McpProbeState::new(true).with_mcp_token(token).unwrap();
         let app = build_app(default_health_registry(&state), state);
         let health = app
             .clone()
@@ -293,8 +320,22 @@ mod tests {
             .unwrap();
         assert_eq!(health.status(), StatusCode::OK);
 
-        let metrics_resp = app
+        // Sem Bearer token: GET /metrics deve rejeitar com 401 Unauthorized.
+        let unauth_resp = app
+            .clone()
             .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(unauth_resp.status(), StatusCode::UNAUTHORIZED);
+
+        // Com Bearer token válido: GET /metrics retorna 200 OK com contadores e histogramas.
+        let metrics_resp = app
+            .oneshot(
+                Request::get("/metrics")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(metrics_resp.status(), StatusCode::OK);
@@ -311,6 +352,49 @@ mod tests {
         assert!(body.contains("http_requests_total"));
         assert!(body.contains("http_request_duration_seconds_bucket"));
         assert!(body.contains("service=\"arkhe-ai-mcp\""));
+
+        // Sem nenhum token configurado: GET /metrics deve falhar fechado (503).
+        let unconfigured_state = McpProbeState::new(true);
+        let unconfigured_app = build_app(
+            default_health_registry(&unconfigured_state),
+            unconfigured_state,
+        );
+        let fail_closed_resp = unconfigured_app
+            .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(fail_closed_resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // Quando ARKHE_MCP_METRICS_TOKEN está definido, ele tem precedência sobre ARKHE_MCP_TOKEN.
+        let dedicated_token = "dedicated-metrics-bearer-token-with-at-least-32b";
+        let dedicated_state = McpProbeState::new(true)
+            .with_mcp_token(token)
+            .unwrap()
+            .with_metrics_token(dedicated_token)
+            .unwrap();
+        let dedicated_app = build_app(default_health_registry(&dedicated_state), dedicated_state);
+        let wrong_token_resp = dedicated_app
+            .clone()
+            .oneshot(
+                Request::get("/metrics")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(wrong_token_resp.status(), StatusCode::UNAUTHORIZED);
+
+        let dedicated_ok = dedicated_app
+            .oneshot(
+                Request::get("/metrics")
+                    .header(header::AUTHORIZATION, format!("Bearer {dedicated_token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(dedicated_ok.status(), StatusCode::OK);
     }
 
     #[tokio::test]
@@ -414,11 +498,69 @@ mod tests {
             .unwrap();
         assert_eq!(authed.status(), StatusCode::OK);
 
+        let metrics_unauth = app
+            .clone()
+            .oneshot(Request::get("/metrics").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(metrics_unauth.status(), StatusCode::UNAUTHORIZED);
+
         let health = app
+            .clone()
             .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(health.status(), StatusCode::OK);
+
+        let ready = app
+            .oneshot(Request::get("/readyz").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(ready.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn probe_readyz_rejects_response_exceeding_64_kib() {
+        let oversized_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let oversized_addr = oversized_listener.local_addr().unwrap();
+        let oversized_server = tokio::spawn(async move {
+            let (mut socket, _) = oversized_listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 256];
+            let _ = socket.read(&mut req_buf).await;
+            let header = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n";
+            let payload_len = (MAX_PROBE_RESPONSE_BYTES as usize) + 1024;
+            let mut resp = Vec::with_capacity(header.len() + payload_len);
+            resp.extend_from_slice(header);
+            resp.resize(header.len() + payload_len, b'a');
+            let _ = socket.write_all(&resp).await;
+            let _ = socket.shutdown().await;
+        });
+
+        let err = probe_readyz(&oversized_addr.to_string())
+            .await
+            .expect_err("resposta /readyz acima de 64 KiB deve ser rejeitada");
+        assert!(
+            err.contains(&MAX_PROBE_RESPONSE_BYTES.to_string()),
+            "mensagem de erro deve mencionar o limite máximo: {err}"
+        );
+        oversized_server.abort();
+
+        let valid_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let valid_addr = valid_listener.local_addr().unwrap();
+        let valid_server = tokio::spawn(async move {
+            let (mut socket, _) = valid_listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 256];
+            let _ = socket.read(&mut req_buf).await;
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 14\r\n\r\n{\"ready\":true}")
+                .await;
+            let _ = socket.shutdown().await;
+        });
+
+        probe_readyz(&valid_addr.to_string())
+            .await
+            .expect("resposta /readyz dentro do limite de 64 KiB deve ser aceita");
+        valid_server.abort();
     }
 
     #[tokio::test]

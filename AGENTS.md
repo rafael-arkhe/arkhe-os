@@ -11,6 +11,28 @@ Todo novo texto de interface, documentação (`README.md`, `docs/**`), comentár
 - Termos técnicos preservados em inglês (`SHA-256`, `WASM`, `MMR`, `trust root`, nomes de crates Rust, comandos CLI e identificadores de API) são mantidos no original conforme o glossário canônico.
 - A dívida histórica conhecida é registrada em `.github/ptbr-baseline.json`. Ao corrigir um arquivo listado, remova a linha correspondente do baseline.
 
+## Pipeline Local Canônico (`just pipeline-local`)
+
+O `justfile` da raiz expõe o pipeline local padronizado de 7 estágios (estágios 1–6 locais + `pipeline-local`; o estágio 7 `deploy` permanece estritamente remoto):
+
+```bash
+just pipeline-local
+# Ou execute estágios individuais:
+just validate
+just compile
+just test
+just package
+just verify
+just install
+```
+
+- `validate`: `python3 tools/scripts/guardrail_preflight.py`, `ruff check .`, `ruff format --check .`, `cargo metadata --no-deps --format-version 1`, `cargo fmt --all -- --check` e `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`.
+- `compile`: `cargo build --workspace --all-targets --locked`.
+- `test`: `cargo test --workspace --all-features --locked`.
+- `package`: `bash scripts/generate-release-manifest.sh`.
+- `verify`: `bash architecture/test.sh`, `bash scripts/verify-meta-invariants.sh`, `bash scripts/verify-escape-hatch.sh` e `bash scripts/verify-threat-model-coverage.sh`.
+- `install`: `pre-commit validate-config` e `cargo fetch --locked`.
+
 ## Verificação Local de Governança `pt-BR`
 
 Workflows de CI: job `ptbr-guard` em `.github/workflows/ptbr-governance.yml` (fixado em `ptbr-guard-v1.3.0`) e job `ptbr-localization` em `.github/workflows/ci.yml`.

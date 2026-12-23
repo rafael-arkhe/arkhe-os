@@ -16,24 +16,28 @@ default: check
 # ═══════════════════════════════════════════
 
 validate:
-    @echo "TODO: implementar estágio validate" >&2
-    @exit 1
+    python3 tools/scripts/guardrail_preflight.py
+    ruff check .
+    ruff format --check .
+    cargo metadata --no-deps --format-version 1 >/dev/null
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
 compile:
-    @echo "TODO: implementar estágio compile" >&2
-    @exit 1
+    cargo build --workspace --all-targets --locked
 
 package:
-    @echo "TODO: implementar estágio package" >&2
-    @exit 1
+    bash scripts/generate-release-manifest.sh
 
 verify:
-    @echo "TODO: implementar estágio verify" >&2
-    @exit 1
+    bash architecture/test.sh
+    bash scripts/verify-meta-invariants.sh
+    bash scripts/verify-escape-hatch.sh
+    bash scripts/verify-threat-model-coverage.sh
 
 install:
-    @echo "TODO: implementar estágio install" >&2
-    @exit 1
+    pre-commit validate-config
+    cargo fetch --locked
 
 pipeline-local: validate compile test package verify install
     @echo "=== Pipeline local Arkhe-OS (estágios 1–6) concluído com sucesso! ==="
@@ -51,7 +55,7 @@ clippy:
     cargo clippy --workspace --all-targets -- -D warnings
 
 test:
-    cargo test --workspace
+    cargo test --workspace --all-features --locked
 
 test-doc:
     cargo test --workspace --doc

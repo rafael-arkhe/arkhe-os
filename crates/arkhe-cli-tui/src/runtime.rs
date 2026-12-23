@@ -478,17 +478,11 @@ impl RuntimeDataSource {
     }
 
     pub fn from_config_without_polling(config: RuntimeConfig) -> Self {
-        let client = reqwest::Client::builder()
-            .connect_timeout(config.poll_timeout)
-            .timeout(config.poll_timeout)
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
+        let client = build_http_client(config.poll_timeout, config.poll_timeout)
+            .expect("construir cliente HTTP endurecido para polling");
 
-        let exec_client = reqwest::Client::builder()
-            .connect_timeout(config.poll_timeout)
-            .timeout(config.execute_timeout)
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
+        let exec_client = build_http_client(config.poll_timeout, config.execute_timeout)
+            .expect("construir cliente HTTP endurecido para execução");
 
         let runtime = Arc::new(
             tokio::runtime::Builder::new_multi_thread()
@@ -590,7 +584,13 @@ impl Drop for RuntimeDataSource {
 }
 
 async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> RuntimeSnapshot {
-    let base = config.endpoint.trim_end_matches('/');
+    let validated_endpoint = match validate_http_endpoint(&config.endpoint) {
+        Ok(url) => url,
+        Err(err) => {
+            return RuntimeSnapshot::disconnected(config, format!("endpoint inválido: {err}"));
+        }
+    };
+    let base = validated_endpoint.as_str().trim_end_matches('/');
     let status_url = format!("{base}/status");
 
     let telemetry_token = match resolve_telemetry_token(config) {
@@ -612,7 +612,10 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
 
     if !status_resp.status().is_success() {
         let status = status_resp.status();
-        let body = status_resp.text().await.unwrap_or_default();
+        let body = match read_bounded_body(status_resp, MAX_HTTP_RESPONSE_BYTES).await {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(err) => err,
+        };
         let reason = extract_server_error_message(status, &body, telemetry_token.as_deref());
         return match status {
             reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => {
@@ -625,7 +628,13 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
         };
     }
 
-    let components: Vec<ComponentStatusDto> = match status_resp.json().await {
+    let status_bytes = match read_bounded_body(status_resp, MAX_HTTP_RESPONSE_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            return RuntimeSnapshot::disconnected(config, format!("GET /status: {err}"));
+        }
+    };
+    let components: Vec<ComponentStatusDto> = match serde_json::from_slice(&status_bytes) {
         Ok(items) => items,
         Err(err) => {
             return RuntimeSnapshot::disconnected(config, format!("GET /status JSON: {err}"));
@@ -637,20 +646,35 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     let budget_url = format!("{base}/v1/budget");
     let wormgraph_url = format!("{base}/v1/wormgraph/events?limit={DEFAULT_WORMGRAPH_POLL_LIMIT}");
     let invariants_url = format!("{base}/v1/invariants");
-    let acal_base = config
+    let acal_url = config
         .runtime_url
         .as_deref()
-        .unwrap_or(&config.endpoint)
-        .trim_end_matches('/');
-    let acal_url = format!("{acal_base}/v1/acal/snapshot");
+        .map(validate_http_endpoint)
+        .transpose()
+        .ok()
+        .flatten()
+        .map(|url| format!("{}/v1/acal/snapshot", url.as_str().trim_end_matches('/')))
+        .or_else(|| {
+            if config.runtime_url.is_none() {
+                Some(format!("{base}/v1/acal/snapshot"))
+            } else {
+                None
+            }
+        });
 
     let telemetry_token_ref = telemetry_token.as_deref();
     let acal_token = config.runtime_token.as_deref().or(telemetry_token_ref);
+    let acal_fut = async {
+        match acal_url.as_deref() {
+            Some(url) => fetch_optional_json::<AcalSnapshotState>(client, url, acal_token).await,
+            None => None,
+        }
+    };
     let (budget_opt, wormgraph_opt, invariants_opt, acal_opt) = tokio::join!(
         fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token_ref),
         fetch_optional_json::<WormEventsWire>(client, &wormgraph_url, telemetry_token_ref),
         fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url, telemetry_token_ref),
-        fetch_optional_json::<AcalSnapshotState>(client, &acal_url, acal_token),
+        acal_fut,
     );
 
     state.acal = acal_opt;
@@ -787,7 +811,10 @@ async fn fetch_optional_json<T: serde::de::DeserializeOwned>(
     if resp.status() == reqwest::StatusCode::NOT_FOUND || !resp.status().is_success() {
         return None;
     }
-    resp.json::<T>().await.ok()
+    let bytes = read_bounded_body(resp, MAX_HTTP_RESPONSE_BYTES)
+        .await
+        .ok()?;
+    serde_json::from_slice::<T>(&bytes).ok()
 }
 
 fn map_worm_event_kind(raw: &str) -> WormEventKind {
@@ -956,8 +983,11 @@ impl DataSource for RuntimeDataSource {
         let Some(runtime_url) = self.config.runtime_url.as_deref() else {
             return Err(arkhe_l10n::t("tui.infer.error.no_runtime").to_string());
         };
+        let validated_runtime_url = validate_http_endpoint(runtime_url)
+            .map_err(|err| format!("runtime_url inválida: {err}"))?;
+        let runtime_base = validated_runtime_url.as_str().trim_end_matches('/');
 
-        let work_url = format!("{}/v1/work", runtime_url.trim_end_matches('/'));
+        let work_url = format!("{runtime_base}/v1/work");
         let trust_anchor = self.global_state().trust_anchor;
         let requested_by = trust_anchor
             .as_deref()
@@ -1551,11 +1581,9 @@ mod tests {
             "resposta > 2 MiB em /status deve falhar fechado"
         );
         assert!(
-            conn.last_error
-                .as_deref()
-                .is_some_and(|e| e.contains("limite")),
+            conn.error.as_deref().is_some_and(|e| e.contains("limite")),
             "erro deve indicar violação do limite de tamanho, obtido: {:?}",
-            conn.last_error
+            conn.error
         );
 
         server_handle.abort();
@@ -1578,11 +1606,11 @@ mod tests {
             let conn = source.connection_info();
             assert_eq!(conn.mode, DataSourceMode::Disconnected);
             assert!(
-                conn.last_error
+                conn.error
                     .as_deref()
                     .is_some_and(|e| e.contains("endpoint inválido")),
                 "endpoint '{bad}' deveria falhar na validação, obtido: {:?}",
-                conn.last_error
+                conn.error
             );
         }
     }

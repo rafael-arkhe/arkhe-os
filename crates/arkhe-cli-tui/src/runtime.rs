@@ -22,7 +22,88 @@ pub const DEFAULT_POLL_TIMEOUT: Duration = Duration::from_millis(800);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub const DEFAULT_EXECUTE_TIMEOUT: Duration = Duration::from_secs(15);
 pub const DEFAULT_WORMGRAPH_POLL_LIMIT: usize = 50;
+pub const MAX_HTTP_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SERVER_ERROR_MESSAGE_CHARS: usize = 200;
+
+/// Valida que um endpoint HTTP/HTTPS é bem-formado, sem credenciais embutidas,
+/// query string ou fragmento.
+pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("URL do endpoint está vazia".to_string());
+    }
+    let parsed = reqwest::Url::parse(trimmed)
+        .map_err(|err| format!("URL do endpoint inválida '{trimmed}': {err}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(format!(
+            "esquema de URL não permitido '{}' (esperado http ou https)",
+            parsed.scheme()
+        ));
+    }
+    if parsed.host_str().is_none() {
+        return Err(format!("URL do endpoint sem host: '{trimmed}'"));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("credenciais embutidas na URL do endpoint não são permitidas".to_string());
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err(
+            "query string e fragmento não são permitidos na URL base do endpoint".to_string(),
+        );
+    }
+    Ok(parsed)
+}
+
+/// Constrói um `reqwest::Client` endurecido com timeouts explícitos e
+/// `reqwest::redirect::Policy::none()` para evitar encaminhamento de credenciais
+/// e redirecionamentos SSRF.
+pub fn build_http_client(
+    connect_timeout: Duration,
+    request_timeout: Duration,
+) -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder()
+        .connect_timeout(connect_timeout)
+        .timeout(request_timeout)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+}
+
+/// Lê o corpo de uma resposta HTTP com teto estrito de `max_bytes`, falhando
+/// fechado caso `Content-Length` ou o fluxo acumulado exceda o limite.
+pub async fn read_bounded_body(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    if let Some(len) = resp.content_length() {
+        if len > max_bytes as u64 {
+            return Err(format!(
+                "corpo da resposta excedeu o limite de {max_bytes} bytes (Content-Length: {len})"
+            ));
+        }
+    }
+
+    let initial_cap = resp
+        .content_length()
+        .and_then(|len| usize::try_from(len).ok())
+        .map(|len| len.min(max_bytes).min(64 * 1024))
+        .unwrap_or(0);
+    let mut buf = Vec::with_capacity(initial_cap);
+
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|err| format!("falha ao ler corpo da resposta HTTP: {err}"))?
+    {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(format!(
+                "corpo da resposta excedeu o limite de {max_bytes} bytes"
+            ));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+
+    Ok(buf)
+}
 
 #[derive(Debug, Clone)]
 pub struct RuntimeConfig {
@@ -1343,5 +1424,166 @@ mod tests {
         assert!(!result.is_demo);
 
         server_handle.abort();
+    }
+
+    #[test]
+    fn redirect_302_does_not_forward_bearer_token() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let target_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let leaked_auth = Arc::new(Mutex::new(None::<String>));
+        let target_hits_srv = Arc::clone(&target_hits);
+        let leaked_auth_srv = Arc::clone(&leaked_auth);
+
+        let (origin_addr, handles) = rt.block_on(async move {
+            let target_app = Router::new().route(
+                "/status",
+                get(move |headers: HeaderMap| {
+                    let hits = Arc::clone(&target_hits_srv);
+                    let leaked = Arc::clone(&leaked_auth_srv);
+                    async move {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        if let Some(auth) =
+                            headers.get("authorization").and_then(|v| v.to_str().ok())
+                        {
+                            if let Ok(mut guard) = leaked.lock() {
+                                *guard = Some(auth.to_string());
+                            }
+                        }
+                        Json(serde_json::json!([
+                            {"name": "kernel", "state": "UP", "detail": "redirected"}
+                        ]))
+                    }
+                }),
+            );
+            let target_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind target");
+            let target_addr = target_listener.local_addr().expect("target addr");
+            let target_handle = tokio::spawn(async move {
+                let _ = axum::serve(target_listener, target_app).await;
+            });
+
+            let redirect_location = format!("http://{target_addr}/status");
+            let origin_app = Router::new().route(
+                "/status",
+                get(move || {
+                    let loc = redirect_location.clone();
+                    async move { (StatusCode::FOUND, [("location", loc)], "") }
+                }),
+            );
+            let origin_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind origin");
+            let origin_addr = origin_listener.local_addr().expect("origin addr");
+            let origin_handle = tokio::spawn(async move {
+                let _ = axum::serve(origin_listener, origin_app).await;
+            });
+
+            (origin_addr, (origin_handle, target_handle))
+        });
+
+        let config = RuntimeConfig::new(format!("http://{origin_addr}"))
+            .with_telemetry_token(Some("token-secreto-nao-encaminhar".to_string()));
+        let source = RuntimeDataSource::from_config_without_polling(config);
+        source.poll_once();
+
+        let conn = source.connection_info();
+        assert_eq!(
+            conn.mode,
+            DataSourceMode::Disconnected,
+            "redirecionamento 302 deve falhar fechado sem marcar Live"
+        );
+        assert_eq!(
+            target_hits.load(Ordering::SeqCst),
+            0,
+            "Policy::none() não pode seguir redirecionamento 302 para o servidor de destino"
+        );
+        assert!(
+            leaked_auth.lock().expect("lock").is_none(),
+            "Authorization: Bearer nunca pode ser encaminhado ao destino de um 302"
+        );
+
+        handles.0.abort();
+        handles.1.abort();
+    }
+
+    #[test]
+    fn oversized_status_response_fails_closed() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let (addr, server_handle) = rt.block_on(async move {
+            let app = Router::new().route(
+                "/status",
+                get(|| async {
+                    let padding = "A".repeat(MAX_HTTP_RESPONSE_BYTES + 1024);
+                    let body =
+                        format!(r#"[{{"name":"kernel","state":"UP","detail":"{padding}"}}]"#);
+                    (StatusCode::OK, [("content-type", "application/json")], body)
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind");
+            let addr = listener.local_addr().expect("addr");
+            let handle = tokio::spawn(async move {
+                let _ = axum::serve(listener, app).await;
+            });
+            (addr, handle)
+        });
+
+        let config = RuntimeConfig::new(format!("http://{addr}"));
+        let source = RuntimeDataSource::from_config_without_polling(config);
+        source.poll_once();
+
+        let conn = source.connection_info();
+        assert_eq!(
+            conn.mode,
+            DataSourceMode::Disconnected,
+            "resposta > 2 MiB em /status deve falhar fechado"
+        );
+        assert!(
+            conn.last_error
+                .as_deref()
+                .is_some_and(|e| e.contains("limite")),
+            "erro deve indicar violação do limite de tamanho, obtido: {:?}",
+            conn.last_error
+        );
+
+        server_handle.abort();
+    }
+
+    #[test]
+    fn invalid_endpoint_fails_closed() {
+        for bad in [
+            "",
+            "ftp://127.0.0.1:8081",
+            "http://user:pass@127.0.0.1:8081",
+            "http://127.0.0.1:8081?foo=bar",
+        ] {
+            assert!(
+                validate_http_endpoint(bad).is_err(),
+                "endpoint '{bad}' deveria ser rejeitado"
+            );
+            let source = RuntimeDataSource::from_config_without_polling(RuntimeConfig::new(bad));
+            source.poll_once();
+            let conn = source.connection_info();
+            assert_eq!(conn.mode, DataSourceMode::Disconnected);
+            assert!(
+                conn.last_error
+                    .as_deref()
+                    .is_some_and(|e| e.contains("endpoint inválido")),
+                "endpoint '{bad}' deveria falhar na validação, obtido: {:?}",
+                conn.last_error
+            );
+        }
     }
 }

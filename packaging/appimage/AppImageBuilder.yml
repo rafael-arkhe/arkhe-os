@@ -1,18 +1,20 @@
-# PREVIEW / DESENVOLVIMENTO LOCAL APENAS (NÃO PRODUÇÃO).
-# O binário arkhe-tui exibe apenas dados sintéticos (--demo) e não substitui um console de nó em produção.
+# Empacotamento AppImage dos binários de produção do Arkhe OS (fail-closed, sem modo --demo forçado).
 version: 1
 script:
-  - cargo build --release --bin arkhe-tui
+  - cargo build --release --locked --bin arkhe --bin arkhe-os --bin arkhe-mcp --bin arkhe-verify
   - mkdir -p AppDir/usr/bin
-  - cp target/release/arkhe-tui AppDir/usr/bin/
+  - cp target/release/arkhe target/release/arkhe-os target/release/arkhe-mcp target/release/arkhe-verify AppDir/usr/bin/
+  - ./AppDir/usr/bin/arkhe --version
+  - ./AppDir/usr/bin/arkhe --help >/dev/null
+  - ./AppDir/usr/bin/arkhe-verify --help >/dev/null
 AppDir:
   path: ./AppDir
   app_info:
-    id: org.arkhe.Os.TuiPreview
-    name: Arkhe OS TUI (Demo Preview)
+    id: org.arkhe.Os
+    name: Arkhe OS
     icon: utilities-terminal
-    version: 0.1.0-preview
-    exec: usr/bin/arkhe-tui
-    exec_args: --demo
+    version: 0.1.0
+    exec: usr/bin/arkhe
+    exec_args: "$@"
 AppImage:
   arch: x86_64

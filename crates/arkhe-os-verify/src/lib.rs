@@ -2,6 +2,7 @@ pub mod attestation;
 pub mod envelope;
 pub mod gates;
 pub mod pqc;
+pub mod release_manifest;
 pub mod replication_manifest;
 pub mod trust;
 pub mod verify;
@@ -10,6 +11,12 @@ pub use envelope::{
     decode_and_verify_receipt_envelope, emit_ml_dsa_65_envelope, gate_receipt_envelope,
     verify_receipt_envelope, verify_receipt_envelope_default, EnvelopeError, Fips204Context,
     MmrProofRef, ReceiptEnvelope, SuiteId, SuitePolicy, RECEIPT_ENVELOPE_VERSION_V1,
+};
+pub use release_manifest::{
+    generate_release_manifest, is_valid_sha256_hex, sha256_hex, verify_release_manifest,
+    OsReleaseManifest, ReleaseArtifactEntry, ReleaseManifestError, ReleaseManifestVerifyReport,
+    DEFAULT_BUILDER_ID, DEFAULT_BUILD_TYPE, NODE_BINARY_NAME, RELEASE_MANIFEST_FILENAME,
+    RELEASE_MANIFEST_SCHEMA_V1,
 };
 pub use replication_manifest::{
     AssuranceGateStatus, DecodedReplicationManifest, ExternalEvaluatorIdentity,

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Gerador canônico do manifesto único de release OS-level (Loop 0tQjHiXVjmM)
+# Gerador canônico fail-closed do manifesto único de release OS-level (Loop 0tQjHiXVjmM)
 # e wrapper fino fail-closed para `arkhe-verify release-manifest` quando
 # `ARKHE_NODE_BINARY` é informado explicitamente.
-# Falha fechado se qualquer receita OS-level, binário obrigatório, smoke test ou SHA-256 falhar.
+# Falha fechado se qualquer receita OS-level, binário obrigatório, WASM, binding FFI,
+# smoke test, SHA-256, SBOM CycloneDX ou assinatura obrigatória (cosign) falhar.
 
 DIST_DIR="${1:-dist}"
 
@@ -35,21 +36,34 @@ if [ -n "${ARKHE_NODE_BINARY:-}" ]; then
     exit 0
 fi
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-mkdir -p "$DIST_DIR"
-DIST_ABS="$(cd "$DIST_DIR" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+TEMPLATE_DIR="${ARKHE_RELEASE_TEMPLATE_DIR:-$REPO_ROOT/release/template}"
+BINDINGS_DIR="${ARKHE_RELEASE_BINDINGS_DIR:-$REPO_ROOT/bindings}"
+MANIFEST_PATH="${ARKHE_CARGO_MANIFEST_PATH:-$REPO_ROOT/Cargo.toml}"
+SIGNING_REQUIRED="${ARKHE_RELEASE_SIGNING_REQUIRED:-0}"
+COSIGN_BIN="${ARKHE_COSIGN_BIN:-cosign}"
 
 REQUIRED_BINS=(arkhe arkhe-tui arkhe-mcp arkhe-os arkhe-verify arkhe-wormgraph)
+REQUIRED_FFI_BINDINGS=(
+    "bindings/c/arkhe_ffi.h"
+    "bindings/python/arkhe_ffi.py"
+)
 
 resolve_bin_dir() {
     if [ -n "${ARKHE_BIN_DIR:-}" ]; then
         printf '%s\n' "$ARKHE_BIN_DIR"
         return 0
     fi
+    if [ -n "${ARKHE_RELEASE_BIN_DIR:-}" ]; then
+        printf '%s\n' "$ARKHE_RELEASE_BIN_DIR"
+        return 0
+    fi
     for candidate in "$REPO_ROOT/target/release" "$REPO_ROOT/target/debug"; do
         local all_present=1
         for bin in "${REQUIRED_BINS[@]}"; do
-            if [ ! -x "$candidate/$bin" ]; then
+            if [ ! -f "$candidate/$bin" ] || [ ! -s "$candidate/$bin" ] || [ ! -x "$candidate/$bin" ]; then
                 all_present=0
                 break
             fi
@@ -66,37 +80,63 @@ echo "=========================================================="
 echo " Arkhe OS — Gerador do Manifesto Único de Release (v1)"
 echo "=========================================================="
 
-echo "[1/6] Localizando binários compilados obrigatórios..."
+echo "[1/6] Validando ferramentas, binários compilados, WASM e bindings FFI..."
+for required_tool in sha256sum python3 cargo; do
+    if ! command -v "$required_tool" >/dev/null 2>&1; then
+        echo "ERRO: utilitário obrigatório '$required_tool' não encontrado no PATH." >&2
+        exit 1
+    fi
+done
+
+if [ "$SIGNING_REQUIRED" = "1" ]; then
+    if ! command -v "$COSIGN_BIN" >/dev/null 2>&1; then
+        echo "ERRO: modo release exige assinatura, mas '$COSIGN_BIN' não está disponível." >&2
+        exit 1
+    fi
+fi
+
 if ! BIN_DIR="$(resolve_bin_dir)"; then
     echo "ERRO: binários obrigatórios ausentes (${REQUIRED_BINS[*]})." >&2
     echo "Execute 'cargo build --workspace --release --locked' (ou defina ARKHE_BIN_DIR)." >&2
     exit 1
 fi
 for bin in "${REQUIRED_BINS[@]}"; do
-    if [ ! -x "$BIN_DIR/$bin" ]; then
-        echo "ERRO: binário obrigatório ausente ou não executável: $BIN_DIR/$bin" >&2
+    if [ ! -f "$BIN_DIR/$bin" ] || [ ! -s "$BIN_DIR/$bin" ] || [ ! -x "$BIN_DIR/$bin" ]; then
+        echo "ERRO: binário obrigatório ausente, vazio ou não executável: $BIN_DIR/$bin" >&2
+        exit 1
+    fi
+done
+
+if [ ! -f "$TEMPLATE_DIR/arkverify.wasm" ] || [ ! -s "$TEMPLATE_DIR/arkverify.wasm" ]; then
+    echo "ERRO: artefato obrigatório ausente ou vazio: $TEMPLATE_DIR/arkverify.wasm" >&2
+    exit 1
+fi
+
+for rel_binding in "${REQUIRED_FFI_BINDINGS[@]}"; do
+    src_binding="$BINDINGS_DIR/${rel_binding#bindings/}"
+    if [ ! -f "$src_binding" ] || [ ! -s "$src_binding" ]; then
+        echo "ERRO: binding FFI obrigatório ausente ou vazio: $src_binding" >&2
         exit 1
     fi
 done
 echo "Binários localizados em: $BIN_DIR"
 
-echo "[2/6] Copiando templates, receitas OS-level e binários reais..."
+echo "[2/6] Copiando templates, receitas OS-level, binários reais, WASM e bindings FFI..."
 mkdir -p \
-    "$DIST_ABS/packaging/alpine" \
-    "$DIST_ABS/packaging/appimage" \
-    "$DIST_ABS/packaging/arch" \
-    "$DIST_ABS/packaging/systemd" \
-    "$DIST_ABS/bindings/c" \
-    "$DIST_ABS/bindings/python" \
-    "$DIST_ABS/bin"
+    "$DIST_DIR/packaging/alpine" \
+    "$DIST_DIR/packaging/appimage" \
+    "$DIST_DIR/packaging/arch" \
+    "$DIST_DIR/packaging/systemd" \
+    "$DIST_DIR/bindings/c" \
+    "$DIST_DIR/bindings/python" \
+    "$DIST_DIR/bin"
+DIST_ABS="$(cd "$DIST_DIR" && pwd)"
 
-cp "$REPO_ROOT"/release/template/* "$DIST_ABS/"
+cp "$TEMPLATE_DIR"/* "$DIST_ABS/"
 if [ ! -s "$DIST_ABS/arkverify.wasm" ]; then
     echo "ERRO: artefato obrigatório ausente ou vazio: $DIST_ABS/arkverify.wasm" >&2
     exit 1
 fi
-install -Dm644 "$REPO_ROOT/bindings/c/arkhe_ffi.h" "$DIST_ABS/bindings/c/arkhe_ffi.h"
-install -Dm644 "$REPO_ROOT/bindings/python/arkhe_ffi.py" "$DIST_ABS/bindings/python/arkhe_ffi.py"
 install -Dm644 "$REPO_ROOT/packaging/alpine/APKBUILD" "$DIST_ABS/packaging/alpine/APKBUILD"
 install -Dm644 "$REPO_ROOT/packaging/appimage/AppImageBuilder.yml" "$DIST_ABS/packaging/appimage/AppImageBuilder.yml"
 install -Dm644 "$REPO_ROOT/packaging/arch/PKGBUILD" "$DIST_ABS/packaging/arch/PKGBUILD"
@@ -107,6 +147,19 @@ done
 
 for bin in "${REQUIRED_BINS[@]}"; do
     install -Dm755 "$BIN_DIR/$bin" "$DIST_ABS/bin/$bin"
+done
+
+for rel_binding in "${REQUIRED_FFI_BINDINGS[@]}"; do
+    src_binding="$BINDINGS_DIR/${rel_binding#bindings/}"
+    install -Dm644 "$src_binding" "$DIST_ABS/$rel_binding"
+done
+
+EXTRA_FFI_LIBS=()
+for ffi_lib in libarkhe_ffi.so libarkhe_ffi.dylib arkhe_ffi.dll; do
+    if [ -f "$BIN_DIR/$ffi_lib" ] && [ -s "$BIN_DIR/$ffi_lib" ]; then
+        install -Dm644 "$BIN_DIR/$ffi_lib" "$DIST_ABS/bin/$ffi_lib"
+        EXTRA_FFI_LIBS+=("bin/$ffi_lib")
+    fi
 done
 
 echo "[3/6] Executando smoke tests de contrato OS-level (fail-closed)..."
@@ -126,12 +179,14 @@ import sys
 from pathlib import Path
 
 text = Path(sys.argv[1]).read_text(encoding="utf-8")
+if "exec_args: --demo" in text:
+    raise SystemExit("ERRO: smoke test AppImageBuilder.yml falhou — proibido forçar 'exec_args: --demo'")
 required = (
     "version: 1",
     "AppDir:",
     "exec: usr/bin/arkhe-tui",
-    "arkhe-os",
     "arkhe-tui",
+    "arkhe-os",
     "arkhe-mcp",
     "arkhe-verify",
     "--locked",
@@ -208,7 +263,7 @@ if payload.get("id") != "smoke" or "result" not in payload or "error" in payload
     raise SystemExit(f"ERRO: resposta JSON-RPC inválida do arkhe-mcp: {payload!r}")
 PY
 
-echo "[4/6] Gerando release-manifest.json e SHA256SUMS com checksums reais..."
+echo "[4/6] Gerando release-manifest.json, SHA256SUMS, provenance SLSA e SBOM CycloneDX..."
 RELEASE_VERSION="$(python3 - "$REPO_ROOT/crates/arkhe-cli-tui/Cargo.toml" <<'PY'
 import sys, tomllib
 from pathlib import Path
@@ -223,17 +278,21 @@ else
     GENERATED_AT_UTC="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 fi
 
-python3 - "$DIST_ABS" "$RELEASE_VERSION" "$GENERATED_AT_UTC" "$REPO_ROOT" <<'PY'
+METADATA_JSON="$(mktemp)"
+trap 'rm -f "$METADATA_JSON"' EXIT
+cargo metadata --manifest-path "$MANIFEST_PATH" --format-version 1 --locked > "$METADATA_JSON"
+
+python3 - "$DIST_ABS" "$RELEASE_VERSION" "$GENERATED_AT_UTC" "$METADATA_JSON" "${EXTRA_FFI_LIBS[@]}" <<'PY'
 import hashlib
 import json
-import subprocess
 import sys
 from pathlib import Path
 
 dist_dir = Path(sys.argv[1])
 release_version = sys.argv[2]
 generated_at_utc = sys.argv[3]
-repo_root = Path(sys.argv[4])
+metadata_path = Path(sys.argv[4])
+extra_ffi_libs = sys.argv[5:]
 
 def artifact_entry(rel_path: str) -> dict:
     full = dist_dir / rel_path
@@ -252,6 +311,15 @@ systemd_paths = sorted(
     for p in (dist_dir / "packaging" / "systemd").iterdir()
     if p.is_file()
 )
+
+cli_artifacts = [
+    artifact_entry("bin/arkhe"),
+    artifact_entry("bin/arkhe-tui"),
+    artifact_entry("arkverify.wasm"),
+    artifact_entry("bindings/c/arkhe_ffi.h"),
+    artifact_entry("bindings/python/arkhe_ffi.py"),
+    *(artifact_entry(p) for p in extra_ffi_libs),
+]
 
 manifest = {
     "schema_version": "arkhe.os.release-manifest.v1",
@@ -274,7 +342,7 @@ manifest = {
             "smoke_test": {
                 "status": "passed",
                 "command": "python3 yaml-contract packaging/appimage/AppImageBuilder.yml",
-                "summary": "Receita AppImageBuilder.yml validada com binários arkhe, arkhe-tui, arkhe-mcp e arkhe-verify.",
+                "summary": "Receita AppImageBuilder.yml validada com binários arkhe, arkhe-tui, arkhe-os, arkhe-mcp e arkhe-verify (sem --demo forçado).",
             },
         },
         {
@@ -302,13 +370,7 @@ manifest = {
         },
         {
             "target": "cli",
-            "artifacts": [
-                artifact_entry("bin/arkhe"),
-                artifact_entry("bin/arkhe-tui"),
-                artifact_entry("arkverify.wasm"),
-                artifact_entry("bindings/c/arkhe_ffi.h"),
-                artifact_entry("bindings/python/arkhe_ffi.py"),
-            ],
+            "artifacts": cli_artifacts,
             "smoke_test": {
                 "status": "passed",
                 "command": "bin/arkhe --help && bin/arkhe-tui --help && bin/arkhe-verify --health",
@@ -335,23 +397,30 @@ manifest_sha256 = hashlib.sha256(manifest_bytes).hexdigest()
 # SHA256SUMS canônico cobrindo todos os artefatos declarados + o próprio release-manifest.json
 seen = set()
 checksum_lines = []
+subjects = [
+    {
+        "name": "release-manifest.json",
+        "digest": {"sha256": manifest_sha256},
+    }
+]
 for entry in manifest["targets"]:
     for art in entry["artifacts"]:
         if art["path"] not in seen:
             seen.add(art["path"])
             checksum_lines.append(f"{art['sha256']}  {art['path']}")
+            subjects.append(
+                {
+                    "name": art["path"],
+                    "digest": {"sha256": art["sha256"]},
+                }
+            )
 checksum_lines.append(f"{manifest_sha256}  release-manifest.json")
 (dist_dir / "SHA256SUMS").write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
 
 provenance = {
     "_type": "https://in-toto.io/Statement/v0.1",
     "predicateType": "https://slsa.dev/provenance/v0.2",
-    "subject": [
-        {
-            "name": "release-manifest.json",
-            "digest": {"sha256": manifest_sha256},
-        }
-    ],
+    "subject": subjects,
     "predicate": {
         "builder": {"id": "https://github.com/rafael-arkhe/arkhe-os/builder"},
         "buildType": "https://arkhe.os/release-manifest/v1",
@@ -361,46 +430,28 @@ provenance = {
     json.dumps(provenance, indent=2) + "\n", encoding="utf-8"
 )
 
-meta_proc = subprocess.run(
-    [
-        "cargo",
-        "metadata",
-        "--format-version",
-        "1",
-        "--locked",
-        "--manifest-path",
-        str(repo_root / "Cargo.toml"),
-    ],
-    capture_output=True,
-    text=True,
-    check=False,
-)
-if meta_proc.returncode != 0:
-    raise SystemExit(
-        f"ERRO: falha ao gerar SBOM via cargo metadata --locked: {meta_proc.stderr.strip()}"
-    )
-cargo_meta = json.loads(meta_proc.stdout)
+meta = json.loads(metadata_path.read_text(encoding="utf-8"))
+packages = meta.get("packages", [])
+if not packages:
+    raise SystemExit("ERRO: cargo metadata --locked não retornou componentes para o SBOM CycloneDX")
+
 components = []
-seen_components = set()
-for pkg in sorted(
-    cargo_meta.get("packages", []),
-    key=lambda p: (p.get("name", ""), p.get("version", "")),
-):
+seen_pkgs = set()
+for pkg in sorted(packages, key=lambda p: (p.get("name", ""), p.get("version", ""))):
     name = pkg.get("name", "")
     version = pkg.get("version", "")
-    if not name or not version or (name, version) in seen_components:
+    if not name or not version or (name, version) in seen_pkgs:
         continue
-    seen_components.add((name, version))
-    comp = {
+    seen_pkgs.add((name, version))
+    component = {
         "type": "library",
         "name": name,
         "version": version,
         "purl": f"pkg:cargo/{name}@{version}",
     }
-    lic = pkg.get("license")
-    if lic:
-        comp["licenses"] = [{"expression": lic}]
-    components.append(comp)
+    if pkg.get("license"):
+        component["licenses"] = [{"expression": pkg["license"]}]
+    components.append(component)
 
 if not components:
     raise SystemExit("ERRO: cargo metadata --locked não retornou componentes para o SBOM CycloneDX")
@@ -425,9 +476,15 @@ sbom = {
 )
 PY
 
-echo "[5/6] Validando SHA256SUMS e contrato via arkhe-verify release-manifest..."
+echo "[5/6] Validando SHA256SUMS, contrato via arkhe-verify release-manifest e assinatura..."
 (cd "$DIST_ABS" && sha256sum -c SHA256SUMS)
 "$DIST_ABS/bin/arkhe-verify" release-manifest "$DIST_ABS/release-manifest.json" --base-dir "$DIST_ABS"
+
+if [ "$SIGNING_REQUIRED" = "1" ]; then
+    "$COSIGN_BIN" sign-blob --yes \
+        --bundle "$DIST_ABS/release-manifest.sigstore" \
+        "$DIST_ABS/release-manifest.json"
+fi
 
 echo "[6/6] Manifesto único de release OS-level gerado e verificado em $DIST_ABS."
 ls -lh "$DIST_ABS"

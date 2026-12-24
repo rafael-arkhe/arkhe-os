@@ -9,6 +9,10 @@ script:
   - install -Dm755 target/release/arkhe-tui AppDir/usr/bin/arkhe-tui
   - install -Dm755 target/release/arkhe-mcp AppDir/usr/bin/arkhe-mcp
   - install -Dm755 target/release/arkhe-verify AppDir/usr/bin/arkhe-verify
+  - ./AppDir/usr/bin/arkhe --version
+  - ./AppDir/usr/bin/arkhe --help >/dev/null
+  - ./AppDir/usr/bin/arkhe-tui --help >/dev/null
+  - ./AppDir/usr/bin/arkhe-verify --help >/dev/null
 AppDir:
   path: ./AppDir
   app_info:

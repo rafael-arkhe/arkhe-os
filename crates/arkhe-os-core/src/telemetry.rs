@@ -127,6 +127,7 @@ pub async fn http_trace_middleware(request: Request, next: Next) -> Response {
     let parsed = parse_traceparent(request.headers());
     let trace_id = parsed.as_ref().map(|(t, _)| t.as_str());
     let parent_span_id = parsed.as_ref().map(|(_, p)| p.as_str());
+    let carrier = extract_w3c_carrier(request.headers());
 
     let span = tracing::info_span!(
         "http_request",
@@ -135,6 +136,9 @@ pub async fn http_trace_middleware(request: Request, next: Next) -> Response {
         trace_id = trace_id,
         parent_span_id = parent_span_id,
     );
+    if !carrier.is_empty() {
+        restore_parent(&span, &carrier);
+    }
 
     let response = next.run(request).instrument(span.clone()).await;
     let status = response.status().as_u16();

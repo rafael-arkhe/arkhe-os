@@ -16,4 +16,6 @@ override_dh_auto_install:
 	cp target/release/arkhe-os debian/arkhe-os/usr/bin/
 	cp target/release/arkhe-mcp debian/arkhe-os/usr/bin/
 	cp target/release/arkhe-verify debian/arkhe-os/usr/bin/
+	cp target/release/arkhe-tui debian/arkhe-os/usr/bin/
+	cp target/release/arkhe-wormgraph debian/arkhe-os/usr/bin/
 	cp target/release/arkhe-* debian/arkhe-os/usr/bin/

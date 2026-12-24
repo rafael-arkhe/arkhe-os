@@ -1,14 +1,44 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Gerador canônico fail-closed do manifesto único de release OS-level (Loop 0tQjHiXVjmM).
+# Gerador canônico fail-closed do manifesto único de release OS-level (Loop 0tQjHiXVjmM)
+# e wrapper fino fail-closed para `arkhe-verify release-manifest` quando
+# `ARKHE_NODE_BINARY` é informado explicitamente.
 # Falha fechado se qualquer receita OS-level, binário obrigatório, WASM, binding FFI,
 # smoke test, SHA-256, SBOM CycloneDX ou assinatura obrigatória (cosign) falhar.
+
+DIST_DIR="${1:-dist}"
+
+if [ -n "${ARKHE_NODE_BINARY:-}" ]; then
+    TEMPLATE_DIR="${ARKHE_RELEASE_TEMPLATE_DIR:-release/template}"
+
+    if [ -n "${ARKHE_VERIFY_BIN:-}" ] && [ -x "${ARKHE_VERIFY_BIN}" ]; then
+        VERIFY_CMD=("${ARKHE_VERIFY_BIN}")
+    elif [ -x "target/release/arkhe-verify" ]; then
+        VERIFY_CMD=("target/release/arkhe-verify")
+    elif [ -x "target/debug/arkhe-verify" ]; then
+        VERIFY_CMD=("target/debug/arkhe-verify")
+    else
+        VERIFY_CMD=("cargo" "run" "--locked" "-p" "arkhe-os-verify" "--bin" "arkhe-verify" "--")
+    fi
+
+    EXTRA_ARGS=("--binary" "${ARKHE_NODE_BINARY}")
+    if [ -d "${TEMPLATE_DIR}" ]; then
+        EXTRA_ARGS+=("--template-dir" "${TEMPLATE_DIR}")
+    fi
+
+    "${VERIFY_CMD[@]}" release-manifest generate \
+        --dist-dir "${DIST_DIR}" \
+        "${EXTRA_ARGS[@]}"
+
+    "${VERIFY_CMD[@]}" release-manifest verify \
+        --dist-dir "${DIST_DIR}"
+    exit 0
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-DIST_DIR="${1:-dist}"
 TEMPLATE_DIR="${ARKHE_RELEASE_TEMPLATE_DIR:-$REPO_ROOT/release/template}"
 BINDINGS_DIR="${ARKHE_RELEASE_BINDINGS_DIR:-$REPO_ROOT/bindings}"
 MANIFEST_PATH="${ARKHE_CARGO_MANIFEST_PATH:-$REPO_ROOT/Cargo.toml}"
@@ -97,10 +127,16 @@ mkdir -p \
     "$DIST_DIR/packaging/appimage" \
     "$DIST_DIR/packaging/arch" \
     "$DIST_DIR/packaging/systemd" \
+    "$DIST_DIR/bindings/c" \
+    "$DIST_DIR/bindings/python" \
     "$DIST_DIR/bin"
 DIST_ABS="$(cd "$DIST_DIR" && pwd)"
 
 cp "$TEMPLATE_DIR"/* "$DIST_ABS/"
+if [ ! -s "$DIST_ABS/arkverify.wasm" ]; then
+    echo "ERRO: artefato obrigatório ausente ou vazio: $DIST_ABS/arkverify.wasm" >&2
+    exit 1
+fi
 install -Dm644 "$REPO_ROOT/packaging/alpine/APKBUILD" "$DIST_ABS/packaging/alpine/APKBUILD"
 install -Dm644 "$REPO_ROOT/packaging/appimage/AppImageBuilder.yml" "$DIST_ABS/packaging/appimage/AppImageBuilder.yml"
 install -Dm644 "$REPO_ROOT/packaging/arch/PKGBUILD" "$DIST_ABS/packaging/arch/PKGBUILD"
@@ -158,6 +194,8 @@ required = (
 missing = [token for token in required if token not in text]
 if missing:
     raise SystemExit(f"ERRO: smoke test AppImageBuilder.yml falhou — ausentes: {', '.join(missing)}")
+if "--demo" in text:
+    raise SystemExit("ERRO: smoke test AppImageBuilder.yml falhou — modo --demo forçado é proibido em produção")
 PY
 
 # Smoke test: PKGBUILD
@@ -395,36 +433,41 @@ provenance = {
 meta = json.loads(metadata_path.read_text(encoding="utf-8"))
 packages = meta.get("packages", [])
 if not packages:
-    raise SystemExit("ERRO: cargo metadata não retornou pacotes para gerar SBOM.")
+    raise SystemExit("ERRO: cargo metadata --locked não retornou componentes para o SBOM CycloneDX")
 
 components = []
 seen_pkgs = set()
-for pkg in sorted(packages, key=lambda p: (p["name"], p["version"])):
-    key = (pkg["name"], pkg["version"])
-    if key in seen_pkgs:
+for pkg in sorted(packages, key=lambda p: (p.get("name", ""), p.get("version", ""))):
+    name = pkg.get("name", "")
+    version = pkg.get("version", "")
+    if not name or not version or (name, version) in seen_pkgs:
         continue
-    seen_pkgs.add(key)
+    seen_pkgs.add((name, version))
     component = {
         "type": "library",
-        "name": pkg["name"],
-        "version": pkg["version"],
-        "purl": f"pkg:cargo/{pkg['name']}@{pkg['version']}",
+        "name": name,
+        "version": version,
+        "purl": f"pkg:cargo/{name}@{version}",
     }
     if pkg.get("license"):
-        component["licenses"] = [{"license": {"id": pkg["license"]}}]
+        component["licenses"] = [{"expression": pkg["license"]}]
     components.append(component)
+
+if not components:
+    raise SystemExit("ERRO: cargo metadata --locked não retornou componentes para o SBOM CycloneDX")
 
 sbom = {
     "bomFormat": "CycloneDX",
     "specVersion": "1.4",
     "version": 1,
     "metadata": {
+        "timestamp": generated_at_utc,
         "component": {
             "name": "arkhe-os",
             "version": release_version,
             "type": "operating-system",
             "hashes": [{"alg": "SHA-256", "content": manifest_sha256}],
-        }
+        },
     },
     "components": components,
 }

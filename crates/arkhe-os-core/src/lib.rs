@@ -1,6 +1,8 @@
 pub mod config;
 pub mod error;
 pub mod formats;
+mod formats_extensions;
+mod formats_pickle_zip;
 pub mod http;
 pub mod status;
 pub mod telemetry;

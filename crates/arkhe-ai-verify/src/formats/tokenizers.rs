@@ -1,3 +1,4 @@
+use super::portable::is_pickle_magic;
 use super::{Header, VerifyError};
 use std::fs::File;
 use std::io::Read;
@@ -11,6 +12,10 @@ pub fn parse<P: AsRef<Path>>(path: P) -> Result<Header, VerifyError> {
 
     if buffer.is_empty() {
         return Err(VerifyError::OutOfBounds);
+    }
+
+    if is_pickle_magic(&buffer) {
+        return Err(VerifyError::ForbiddenPickle);
     }
 
     let is_json = buffer.starts_with(b"{") || buffer.starts_with(b"[");

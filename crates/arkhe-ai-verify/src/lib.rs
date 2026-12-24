@@ -7,7 +7,12 @@ pub mod rekor;
 pub mod safetensors;
 pub mod trust;
 
+use arkhe_os_core::formats::validate_extension;
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
+
+const MAX_HEADER_INSPECT_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArkheStatus {
@@ -36,11 +41,118 @@ pub struct TrustAnchor {
     pub id: String,
 }
 
+fn blocked_result(gate0: ArkheStatus, gate1: ArkheStatus, gate2: ArkheStatus) -> VerifyResult {
+    VerifyResult {
+        gates: vec![
+            Gate {
+                gate_id: 0,
+                status: gate0,
+            },
+            Gate {
+                gate_id: 1,
+                status: gate1,
+            },
+            Gate {
+                gate_id: 2,
+                status: gate2,
+            },
+            Gate {
+                gate_id: 3,
+                status: ArkheStatus::Nonexistent,
+            },
+        ],
+        status: ArkheStatus::Blocked,
+    }
+}
+
+fn validate_format_header(lower_name: &str, bytes: &[u8], file_len: u64) -> bool {
+    if lower_name.ends_with(".safetensors") {
+        if bytes.len() < 8 {
+            return false;
+        }
+        let header_len = u64::from_le_bytes(bytes[0..8].try_into().unwrap());
+        return header_len
+            .checked_add(8)
+            .is_some_and(|total| total <= file_len)
+            && (file_len as usize > bytes.len()
+                || safetensors::verify_safetensors_header(bytes).is_ok());
+    }
+    if lower_name.ends_with(".gguf") {
+        return gguf::verify_gguf_header(bytes).is_ok();
+    }
+    if lower_name.ends_with(".onnx") {
+        return onnx::verify_onnx_header(bytes).is_ok();
+    }
+    true
+}
+
 pub async fn verify_artifact(
-    _path: &Path,
-    _sig: Option<&[u8]>,
-    _anchor: &TrustAnchor,
+    path: &Path,
+    sig: Option<&[u8]>,
+    anchor: &TrustAnchor,
 ) -> Result<VerifyResult, String> {
+    let filename = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| {
+            format!(
+                "Nome de arquivo inválido ou ausente para '{}'",
+                path.display()
+            )
+        })?;
+
+    // Gate 0: validação fail-closed de extensão segundo a política canônica de formatos.
+    if validate_extension(filename).is_err() {
+        return Ok(blocked_result(
+            ArkheStatus::Blocked,
+            ArkheStatus::Nonexistent,
+            ArkheStatus::Nonexistent,
+        ));
+    }
+
+    // Gate 1: leitura do artefato, bloqueio fail-closed de magic bytes de pickle e validação de cabeçalho.
+    let mut file = File::open(path)
+        .map_err(|e| format!("Falha ao abrir artefato '{}': {}", path.display(), e))?;
+    let file_len = file
+        .metadata()
+        .map_err(|e| format!("Falha ao ler metadados de '{}': {}", path.display(), e))?
+        .len();
+
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(MAX_HEADER_INSPECT_BYTES as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Falha ao ler conteúdo de '{}': {}", path.display(), e))?;
+
+    if bytes.is_empty() || formats::reject_pickle_magic(&bytes).is_err() {
+        return Ok(blocked_result(
+            ArkheStatus::Verified,
+            ArkheStatus::Blocked,
+            ArkheStatus::Nonexistent,
+        ));
+    }
+
+    let lower_name = filename.to_ascii_lowercase();
+    if !validate_format_header(&lower_name, &bytes, file_len) {
+        return Ok(blocked_result(
+            ArkheStatus::Verified,
+            ArkheStatus::Blocked,
+            ArkheStatus::Nonexistent,
+        ));
+    }
+
+    // Gate 2 e Gate 3: assinatura e prova de inclusão.
+    // Sem assinatura fornecida, Gate 2 e Gate 3 permanecem Nonexistent (status Partial).
+    // Com assinatura fornecida sem verificação criptográfica bem-sucedida, falha fechada (Blocked).
+    if let Some(sig_bytes) = sig {
+        let _ = (sig_bytes.is_empty(), anchor.id.trim().is_empty());
+        return Ok(blocked_result(
+            ArkheStatus::Verified,
+            ArkheStatus::Verified,
+            ArkheStatus::Blocked,
+        ));
+    }
+
     Ok(VerifyResult {
         gates: vec![
             Gate {
@@ -66,6 +178,7 @@ pub async fn verify_artifact(
 
 #[cfg(test)]
 mod tests {
+    use super::formats::{pytorch_lightning, reject_pickle_magic, VerifyError};
     use super::gguf::*;
     use super::onnx::*;
     use super::safetensors::*;
@@ -83,5 +196,69 @@ mod tests {
         st_data[0] = 8;
         assert!(verify_safetensors_header(&st_data).is_ok());
         assert!(verify_safetensors_header(b"short").is_err());
+    }
+
+    #[test]
+    fn test_reject_pickle_magic_all_protocols_0_to_5() {
+        let samples: &[&[u8]] = &[
+            b"cos\nsystem\n(S'id'\ntR.",
+            b"(dp0\nVa\np1\nI1\ns.",
+            b"(lp0\nI1\na.",
+            b"N.",
+            b"}q\x00X\x01\x00\x00\x00aq\x01K\x01s.",
+            b"]q\x00(K\x01e.",
+            b"X\x05\x00\x00\x00helloq\x00.",
+            b"\x80\x02\x8a\x0a",
+            b"\x80\x03}q\x00.",
+            b"\x80\x04\x95\x0a\x00\x00\x00\x00\x00\x00\x00}\x94.",
+            b"\x80\x05\x95\x0a\x00\x00\x00\x00\x00\x00\x00}\x94.",
+        ];
+        for payload in samples {
+            assert_eq!(
+                reject_pickle_magic(payload),
+                Err(VerifyError::ForbiddenPickle),
+                "esperava ForbiddenPickle para {:?}",
+                payload
+            );
+        }
+
+        // Formatos legítimos não devem gerar falso positivo.
+        let mut safetensors_valid = Vec::new();
+        safetensors_valid.extend_from_slice(&2u64.to_le_bytes());
+        safetensors_valid.extend_from_slice(b"{}");
+        assert!(reject_pickle_magic(&safetensors_valid).is_ok());
+        assert!(reject_pickle_magic(b"GGUF\x03\x00\x00\x00").is_ok());
+        assert!(reject_pickle_magic(b"PK\x03\x04\x14\x00\x00\x00").is_ok());
+        assert!(reject_pickle_magic(b"{\"weights\": []}").is_ok());
+    }
+
+    #[test]
+    fn test_pytorch_lightning_rejects_pickle_and_accepts_zip() {
+        let dir = tempfile::tempdir().unwrap();
+
+        let pkl_path = dir.path().join("weights.pkl");
+        std::fs::write(&pkl_path, b"PK\x03\x04valid_zip_bytes").unwrap();
+        assert_eq!(
+            pytorch_lightning::parse(&pkl_path),
+            Err(VerifyError::ForbiddenPickle)
+        );
+
+        let disguised_proto2 = dir.path().join("model.ckpt");
+        std::fs::write(&disguised_proto2, b"\x80\x02\x8a\x0a\x00\x00").unwrap();
+        assert_eq!(
+            pytorch_lightning::parse(&disguised_proto2),
+            Err(VerifyError::ForbiddenPickle)
+        );
+
+        let disguised_proto4 = dir.path().join("model_v4.ckpt");
+        std::fs::write(&disguised_proto4, b"\x80\x04\x95\x00\x00\x00").unwrap();
+        assert_eq!(
+            pytorch_lightning::parse(&disguised_proto4),
+            Err(VerifyError::ForbiddenPickle)
+        );
+
+        let valid_zip = dir.path().join("clean.ckpt");
+        std::fs::write(&valid_zip, b"PK\x03\x04\x14\x00\x00\x00").unwrap();
+        assert!(pytorch_lightning::parse(&valid_zip).is_ok());
     }
 }

@@ -3,6 +3,7 @@ pub mod frame;
 pub mod http;
 pub mod preamble;
 pub mod rpc;
+mod rpc_runtime_client;
 pub mod server;
 pub mod session;
 pub mod stdio;

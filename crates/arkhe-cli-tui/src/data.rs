@@ -107,8 +107,12 @@ pub struct ArtifactItem {
 }
 
 impl ArtifactItem {
-    /// Retorna o estado canônico de 6 valores respeitando INV-TUI-02 (nunca `Verified` sem hash).
+    /// Retorna o estado canônico de 6 valores respeitando INV-TUI-02 (nunca `Verified` sem hash)
+    /// e bloqueando deterministicamente extensões `.pkl`/`.pickle` em modo fail-closed.
     pub fn canonical_status(&self) -> ArkheStatus {
+        if arkhe_os_core::formats::is_forbidden_pickle_filename(&self.name) {
+            return ArkheStatus::Blocked;
+        }
         let normalized = self.status.normalize_canonical_six();
         if normalized == ArkheStatus::Verified
             && self
@@ -121,6 +125,38 @@ impl ArtifactItem {
         } else {
             normalized
         }
+    }
+
+    /// Inspeciona um artefato local em modo fail-closed usando a política canônica de `arkhe-os-core`,
+    /// bloqueando `.pkl`/`.pickle` (extensão e magic bytes) e validando formatos portáteis AGI.
+    pub fn from_local_inspection(
+        id: impl Into<String>,
+        filename: impl Into<String>,
+        bytes: &[u8],
+    ) -> Result<Self, arkhe_os_core::formats::ArtifactPolicyError> {
+        let filename = filename.into();
+        let report = arkhe_os_core::formats::inspect_artifact_bytes(&filename, bytes)?;
+        let kind = match report.portable_kind {
+            Some(
+                arkhe_os_core::formats::PortableArtifactKind::Rvqs
+                | arkhe_os_core::formats::PortableArtifactKind::TfLite
+                | arkhe_os_core::formats::PortableArtifactKind::Keras
+                | arkhe_os_core::formats::PortableArtifactKind::CoreMlModel
+                | arkhe_os_core::formats::PortableArtifactKind::MtokTokenizer
+                | arkhe_os_core::formats::PortableArtifactKind::BpeMerges
+                | arkhe_os_core::formats::PortableArtifactKind::VocabJson,
+            ) => ArtifactKind::AiModel,
+            _ => ArtifactKind::Package,
+        };
+        Ok(Self {
+            id: id.into(),
+            name: filename,
+            kind,
+            size_bytes: report.size_bytes as u64,
+            status: ArkheStatus::Partial,
+            hash: Some(report.sha256_hex),
+            detail: report.summary,
+        })
     }
 }
 
@@ -809,5 +845,48 @@ impl DataSource for MockDataSource {
             broadcast_active: None,
             metacognition_active: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod artifact_policy_tests {
+    use super::*;
+
+    #[test]
+    fn tui_artifact_item_blocks_pickle_and_validates_portable_formats() {
+        let forged_pkl = ArtifactItem {
+            id: "art-pkl".into(),
+            name: "weights.pkl".into(),
+            kind: ArtifactKind::AiModel,
+            size_bytes: 128,
+            status: ArkheStatus::Verified,
+            hash: Some("a".repeat(64)),
+            detail: "tentativa de exibir pickle como verificado".into(),
+        };
+        assert_eq!(forged_pkl.canonical_status(), ArkheStatus::Blocked);
+
+        // Pickle protocolo 3 disfarçado como .safetensors deve falhar fechado
+        assert!(ArtifactItem::from_local_inspection(
+            "art-disguised",
+            "model.safetensors",
+            b"\x80\x03}q\x00."
+        )
+        .is_err());
+
+        // Template .j2 com SSTI deve falhar fechado
+        assert!(ArtifactItem::from_local_inspection(
+            "art-ssti",
+            "chat.j2",
+            b"{{ ''.__class__.__globals__ }}"
+        )
+        .is_err());
+
+        // .rvqs válido deve ser inspecionado e classificado como AiModel
+        let valid_rvqs =
+            arkhe_os_core::formats::RvqsHeader::encode(1, [0x33; 16], b"pesos-quantizados");
+        let item = ArtifactItem::from_local_inspection("art-rvqs", "model.rvqs", &valid_rvqs)
+            .expect("RVQS válido deve ser aceito na TUI");
+        assert_eq!(item.kind, ArtifactKind::AiModel);
+        assert_eq!(item.canonical_status(), ArkheStatus::Partial);
     }
 }

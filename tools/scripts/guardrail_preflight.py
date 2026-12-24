@@ -91,6 +91,14 @@ PIPELINE_STAGE_REQUIRED_TOKENS: dict[str, tuple[str, ...]] = {
     "install": ("cargo fetch", "--locked"),
 }
 _JUST_RECIPE_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\s*:(?!=)\s*(.*)$")
+_CHECKOUT_USES_RE = re.compile(
+    r"""^uses:\s*['"]?(actions/checkout(?:@[^\s#'"]+)?)['"]?(?:\s+#.*)?$"""
+)
+_CHECKOUT_SHA40_RE = re.compile(r"^actions/checkout@[0-9a-f]{40}$")
+_INLINE_PERSIST_FALSE_RE = re.compile(
+    r"^with:\s*\{[^}]*\bpersist-credentials\s*:\s*false\b[^}]*\}(?:\s+#.*)?$"
+)
+_PERSIST_CREDENTIALS_FALSE_RE = re.compile(r"^persist-credentials:\s*false(?:\s+#.*)?$")
 
 
 def _find_line_number(text: str, needle: str, default: int = 1) -> int:
@@ -474,6 +482,153 @@ def validate_justfile_pipeline_contract(root: Path) -> int:
     return 0
 
 
+def _collect_checkout_persist_credentials_violations(
+    workflow_path: Path,
+    rel_path: str,
+) -> tuple[int, list[tuple[int, str]]]:
+    """Scan a GitHub Actions workflow file (stdlib-only) for actions/checkout steps.
+
+    Returns `(checkout_steps_count, violations)` where each violation is `(lineno, reason)`.
+    """
+    lines = workflow_path.read_text(encoding="utf-8").splitlines()
+    violations: list[tuple[int, str]] = []
+    checkout_count = 0
+    idx = 0
+    total = len(lines)
+
+    while idx < total:
+        raw = lines[idx]
+        stripped = raw.lstrip(" ")
+        if not stripped or stripped.startswith("#"):
+            idx += 1
+            continue
+
+        item_match = re.match(r"^(\s*)-\s+(.*)$", raw)
+        if not item_match:
+            idx += 1
+            continue
+
+        item_indent = len(item_match.group(1))
+        first_content = item_match.group(2).strip()
+        block: list[tuple[int, int, str]] = [(idx + 1, item_indent + 2, first_content)]
+        idx += 1
+
+        while idx < total:
+            nxt = lines[idx]
+            nxt_stripped = nxt.lstrip(" ")
+            if not nxt_stripped or nxt_stripped.startswith("#"):
+                idx += 1
+                continue
+            nxt_indent = len(nxt) - len(nxt_stripped)
+            if nxt_indent <= item_indent:
+                break
+            block.append((idx + 1, nxt_indent, nxt_stripped.strip()))
+            idx += 1
+
+        uses_val: str | None = None
+        uses_lineno: int = block[0][0]
+        uses_indent: int | None = None
+        for lineno, indent, content in block:
+            m = _CHECKOUT_USES_RE.match(content)
+            if m:
+                uses_val = m.group(1)
+                uses_lineno = lineno
+                uses_indent = indent
+                break
+
+        if uses_val is None or uses_indent is None:
+            continue
+
+        checkout_count += 1
+        if not _CHECKOUT_SHA40_RE.match(uses_val):
+            violations.append(
+                (
+                    uses_lineno,
+                    f"passo '{uses_val}' em '{rel_path}' deve ser fixado em SHA-40 (actions/checkout@<sha-40>).",
+                )
+            )
+
+        has_persist_false = False
+        in_with = False
+        with_indent = -1
+        for _lineno, indent, content in block:
+            if in_with:
+                if indent <= with_indent:
+                    in_with = False
+                elif _PERSIST_CREDENTIALS_FALSE_RE.match(content):
+                    has_persist_false = True
+                    break
+            if not in_with and indent == uses_indent:
+                if _INLINE_PERSIST_FALSE_RE.match(content):
+                    has_persist_false = True
+                    break
+                if re.match(r"^with:\s*(?:#.*)?$", content):
+                    in_with = True
+                    with_indent = indent
+
+        if not has_persist_false:
+            violations.append(
+                (
+                    uses_lineno,
+                    f"passo '{uses_val}' em '{rel_path}' deve declarar 'with: persist-credentials: false'.",
+                )
+            )
+
+    return checkout_count, violations
+
+
+def validate_workflow_checkout_persist_credentials(root: Path) -> int:
+    workflows_dir = root / ".github" / "workflows"
+    if not workflows_dir.is_dir():
+        print(
+            "::error file=.github/workflows,line=1::[checkout-persist-credentials] diretório .github/workflows ausente.",
+            file=sys.stderr,
+        )
+        return 1
+
+    workflow_files = sorted(
+        p for p in workflows_dir.iterdir() if p.is_file() and p.suffix in {".yml", ".yaml"}
+    )
+    if not workflow_files:
+        print(
+            "::error file=.github/workflows,line=1::[checkout-persist-credentials] nenhum workflow encontrado em .github/workflows.",
+            file=sys.stderr,
+        )
+        return 1
+
+    total_checkouts = 0
+    total_errors = 0
+    for wf in workflow_files:
+        rel = wf.relative_to(root).as_posix()
+        count, violations = _collect_checkout_persist_credentials_violations(wf, rel)
+        total_checkouts += count
+        for lineno, msg in violations:
+            print(
+                f"::error file={rel},line={lineno}::[checkout-persist-credentials] {msg}",
+                file=sys.stderr,
+            )
+            total_errors += 1
+
+    if total_checkouts == 0:
+        print(
+            "::error file=.github/workflows,line=1::[checkout-persist-credentials] nenhum passo actions/checkout encontrado nos workflows.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if total_errors:
+        print(
+            f"FAIL: checkout-persist-credentials found {total_errors} violation(s) across {total_checkouts} actions/checkout step(s).",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(
+        f"ok: checkout-persist-credentials verified {total_checkouts} actions/checkout step(s) across {len(workflow_files)} workflow(s)."
+    )
+    return 0
+
+
 def main() -> int:
     print("[guardrail-preflight] running toml-preflight...")
     if validate_cargo_tomls(ROOT) != 0:
@@ -485,6 +640,10 @@ def main() -> int:
 
     print("[guardrail-preflight] running justfile-pipeline...")
     if validate_justfile_pipeline_contract(ROOT) != 0:
+        return 1
+
+    print("[guardrail-preflight] running checkout-persist-credentials...")
+    if validate_workflow_checkout_persist_credentials(ROOT) != 0:
         return 1
 
     failed: list[str] = []
@@ -502,7 +661,7 @@ def main() -> int:
         return 1
 
     print(
-        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + {len(PREFLIGHT_STEPS)} check(s))."
+        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + checkout-persist-credentials + {len(PREFLIGHT_STEPS)} check(s))."
     )
     return 0
 

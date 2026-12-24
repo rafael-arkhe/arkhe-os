@@ -3,7 +3,7 @@
 //! vetores dourados determinísticos sincronizados com o perfil `arkhe-chain`.
 
 use super::{Header, PortableHeaderParser, VerifyError};
-use sha2::{Digest, Sha256};
+use arkhe_os_core::formats::{validate_rvqs, ArtifactPolicyError, RvqsHeader};
 
 /// Magic binário do formato `.rvqs` (4 bytes).
 pub const RVQS_MAGIC: &[u8; 4] = b"RVQS";
@@ -180,14 +180,11 @@ pub fn inspect_zip_no_pickle(data: &[u8]) -> Result<usize, VerifyError> {
 
 /// Parser estrutural para artefatos `.rvqs` (cabeçalho fixo de 64 bytes + SHA-256 do payload).
 ///
-/// Layout canônico (little-endian):
+/// Layout canônico sincronizado com `arkhe_os_core::formats::RvqsHeader` (little-endian):
 /// - `0..4`: magic `b"RVQS"`
-/// - `4..6`: `version: u16` (`>= 1`)
-/// - `6..8`: `flags: u16`
-/// - `8..12`: `codebook_levels: u32` (`>= 1`)
-/// - `12..16`: `codebook_size: u32` (`>= 1`)
-/// - `16..24`: `payload_len: u64` (`64 + payload_len == data.len()`)
-/// - `24..32`: metadados de quantização/reservado
+/// - `4..8`: `version: u32` (`>= 1`)
+/// - `8..16`: `payload_len: u64` (`64 + payload_len == data.len()`)
+/// - `16..32`: metadados de quantização (`[u8; 16]`)
 /// - `32..64`: digest SHA-256 (32 bytes) de `&data[64..]`
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RvqsHeaderParser;
@@ -205,41 +202,16 @@ impl PortableHeaderParser for RvqsHeaderParser {
         if is_pickle_magic(data) {
             return Err(VerifyError::ForbiddenPickle);
         }
-        if data.len() < RVQS_HEADER_LEN {
-            return Err(VerifyError::OutOfBounds);
-        }
-        if &data[0..4] != RVQS_MAGIC {
-            return Err(VerifyError::InvalidMagic);
-        }
-
-        let version = u16::from_le_bytes([data[4], data[5]]);
-        if version == 0 {
-            return Err(VerifyError::UnsupportedFormat);
-        }
-
-        let codebook_levels = u32::from_le_bytes([data[8], data[9], data[10], data[11]]);
-        let codebook_size = u32::from_le_bytes([data[12], data[13], data[14], data[15]]);
-        if codebook_levels == 0 || codebook_size == 0 {
-            return Err(VerifyError::InvalidMagic);
-        }
-
-        let payload_len = u64::from_le_bytes(
-            data[16..24]
-                .try_into()
-                .map_err(|_| VerifyError::OutOfBounds)?,
-        );
-        let expected_total = (RVQS_HEADER_LEN as u64)
-            .checked_add(payload_len)
-            .ok_or(VerifyError::OutOfBounds)?;
-        if expected_total != data.len() as u64 {
-            return Err(VerifyError::OutOfBounds);
-        }
-
-        let expected_sha256 = &data[32..64];
-        let computed = Sha256::digest(&data[RVQS_HEADER_LEN..]);
-        if computed.as_slice() != expected_sha256 {
-            return Err(VerifyError::ChecksumMismatch);
-        }
+        validate_rvqs("artifact.rvqs", data).map_err(|err| match err {
+            ArtifactPolicyError::ForbiddenPickleExtension { .. }
+            | ArtifactPolicyError::ForbiddenPickleMagic { .. }
+            | ArtifactPolicyError::ForbiddenEmbeddedPickle { .. } => VerifyError::ForbiddenPickle,
+            ArtifactPolicyError::TruncatedHeader { .. }
+            | ArtifactPolicyError::SizeMismatch { .. } => VerifyError::OutOfBounds,
+            ArtifactPolicyError::ChecksumMismatch { .. } => VerifyError::ChecksumMismatch,
+            ArtifactPolicyError::InvalidMagic { .. } => VerifyError::InvalidMagic,
+            _ => VerifyError::UnsupportedFormat,
+        })?;
 
         Ok(Header {
             format_name: self.format_name().to_string(),
@@ -449,18 +421,7 @@ pub mod golden_vectors {
 
     /// Constrói um artefato `.rvqs` v1 válido (cabeçalho de 64 bytes + SHA-256 real do payload).
     pub fn build_rvqs_v1(payload: &[u8]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(RVQS_HEADER_LEN + payload.len());
-        out.extend_from_slice(RVQS_MAGIC);
-        out.extend_from_slice(&1u16.to_le_bytes()); // version = 1
-        out.extend_from_slice(&0u16.to_le_bytes()); // flags = 0
-        out.extend_from_slice(&4u32.to_le_bytes()); // codebook_levels = 4
-        out.extend_from_slice(&256u32.to_le_bytes()); // codebook_size = 256
-        out.extend_from_slice(&(payload.len() as u64).to_le_bytes());
-        out.extend_from_slice(&[0u8; 8]); // reserved
-        let digest = Sha256::digest(payload);
-        out.extend_from_slice(digest.as_slice());
-        out.extend_from_slice(payload);
-        out
+        RvqsHeader::encode(1, [0x22; 16], payload)
     }
 
     /// Constrói um artefato `.tflite` mínimo válido com identificador `TFL3` e root table em bounds.
@@ -473,11 +434,15 @@ pub mod golden_vectors {
         out
     }
 
-    /// Constrói um arquivo ZIP armazenado (sem compressão) com entradas determinísticas.
+    /// Constrói um arquivo ZIP armazenado (sem compressão) completo com Central Directory e EOCD.
     pub fn build_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut out = Vec::new();
+        let mut central_dir = Vec::new();
         for (name, content) in entries {
+            let local_offset = out.len() as u32;
             let name_bytes = name.as_bytes();
+            let size = content.len() as u32;
+
             out.extend_from_slice(ZIP_LOCAL_HEADER_MAGIC);
             out.extend_from_slice(&20u16.to_le_bytes()); // version needed
             out.extend_from_slice(&0u16.to_le_bytes()); // flags
@@ -485,13 +450,47 @@ pub mod golden_vectors {
             out.extend_from_slice(&0u16.to_le_bytes()); // mod time
             out.extend_from_slice(&0u16.to_le_bytes()); // mod date
             out.extend_from_slice(&0u32.to_le_bytes()); // crc32
-            out.extend_from_slice(&(content.len() as u32).to_le_bytes()); // comp size
-            out.extend_from_slice(&(content.len() as u32).to_le_bytes()); // uncomp size
+            out.extend_from_slice(&size.to_le_bytes()); // comp size
+            out.extend_from_slice(&size.to_le_bytes()); // uncomp size
             out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
             out.extend_from_slice(&0u16.to_le_bytes()); // extra len
             out.extend_from_slice(name_bytes);
             out.extend_from_slice(content);
+
+            central_dir.extend_from_slice(ZIP_CENTRAL_DIR_MAGIC);
+            central_dir.extend_from_slice(&20u16.to_le_bytes()); // version made by
+            central_dir.extend_from_slice(&20u16.to_le_bytes()); // version needed
+            central_dir.extend_from_slice(&0u16.to_le_bytes()); // flags
+            central_dir.extend_from_slice(&0u16.to_le_bytes()); // method = stored
+            central_dir.extend_from_slice(&0u16.to_le_bytes()); // mod time
+            central_dir.extend_from_slice(&0u16.to_le_bytes()); // mod date
+            central_dir.extend_from_slice(&0u32.to_le_bytes()); // crc32
+            central_dir.extend_from_slice(&size.to_le_bytes()); // comp size
+            central_dir.extend_from_slice(&size.to_le_bytes()); // uncomp size
+            central_dir.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
+            central_dir.extend_from_slice(&0u16.to_le_bytes()); // extra len
+            central_dir.extend_from_slice(&0u16.to_le_bytes()); // comment len
+            central_dir.extend_from_slice(&0u16.to_le_bytes()); // disk number
+            central_dir.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+            central_dir.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+            central_dir.extend_from_slice(&local_offset.to_le_bytes());
+            central_dir.extend_from_slice(name_bytes);
         }
+
+        let cd_offset = out.len() as u32;
+        let cd_size = central_dir.len() as u32;
+        let count = entries.len() as u16;
+        out.extend_from_slice(&central_dir);
+
+        // End of Central Directory (PK\x05\x06)
+        out.extend_from_slice(b"PK\x05\x06");
+        out.extend_from_slice(&0u16.to_le_bytes()); // disk number
+        out.extend_from_slice(&0u16.to_le_bytes()); // disk with cd
+        out.extend_from_slice(&count.to_le_bytes()); // entries on disk
+        out.extend_from_slice(&count.to_le_bytes()); // total entries
+        out.extend_from_slice(&cd_size.to_le_bytes());
+        out.extend_from_slice(&cd_offset.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes()); // comment len
         out
     }
 

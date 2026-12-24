@@ -14,7 +14,10 @@ use axum::{
     middleware::Next,
     response::Response,
 };
+use std::collections::HashMap;
 use tracing::Instrument;
+
+const MAX_TRACESTATE_BYTES: usize = 512;
 
 /// Inicializa o subscriber `tracing` em formato JSON delimitado por nova linha em stdout
 /// por meio do crate compartilhado `arkhe-telemetry`.
@@ -67,6 +70,48 @@ pub fn parse_traceparent_str(raw: &str) -> Option<(String, String)> {
         trace_id.to_ascii_lowercase(),
         parent_span_id.to_ascii_lowercase(),
     ))
+}
+
+/// Extrai um carrier W3C sanitizado (`traceparent` e opcionalmente `tracestate`)
+/// a partir dos cabeçalhos HTTP de entrada.
+///
+/// - Valida `traceparent` via [`parse_traceparent_str`] e só insere o valor normalizado
+///   em minúsculas quando válido (fail-closed para versão `ff`, IDs zerados ou malformados).
+/// - Copia `tracestate` somente quando `traceparent` é válido, possui texto ASCII/UTF-8
+///   imprimível (sem caracteres de controle) e respeita o limite máximo de 512 bytes.
+pub fn extract_w3c_carrier(headers: &HeaderMap) -> HashMap<String, String> {
+    let Some(raw_traceparent) = headers
+        .get("traceparent")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+    else {
+        return HashMap::new();
+    };
+
+    if parse_traceparent_str(raw_traceparent).is_none() {
+        return HashMap::new();
+    }
+
+    let mut carrier = HashMap::with_capacity(2);
+    carrier.insert(
+        "traceparent".to_string(),
+        raw_traceparent.to_ascii_lowercase(),
+    );
+
+    if let Some(raw_tracestate) = headers
+        .get("tracestate")
+        .and_then(|v| std::str::from_utf8(v.as_bytes()).ok())
+        .map(str::trim)
+        .filter(|ts| {
+            !ts.is_empty()
+                && ts.len() <= MAX_TRACESTATE_BYTES
+                && ts.chars().all(|c| !c.is_control())
+        })
+    {
+        carrier.insert("tracestate".to_string(), raw_tracestate.to_string());
+    }
+
+    carrier
 }
 
 /// Middleware Axum que extrai `traceparent` W3C e anexa `trace_id` e `parent_span_id`
@@ -291,5 +336,192 @@ mod tests {
         // Guardrail: nenhum segredo, JWT ou query string pode aparecer nos logs.
         assert!(!raw_logs.contains("super_secret_qs"));
         assert!(!raw_logs.contains("eyJ.secret.jwt"));
+    }
+
+    #[test]
+    fn extract_w3c_carrier_validates_and_sanitizes_headers() {
+        use axum::http::HeaderValue;
+
+        // Válido: normaliza traceparent para minúsculas e preserva tracestate válido.
+        let mut valid_headers = HeaderMap::new();
+        valid_headers.insert(
+            "traceparent",
+            HeaderValue::from_static(" 00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-01 "),
+        );
+        valid_headers.insert(
+            "tracestate",
+            HeaderValue::from_static("rojo=00f067aa0ba902b7,congo=t61rcWkgMzE"),
+        );
+        let carrier = extract_w3c_carrier(&valid_headers);
+        assert_eq!(
+            carrier.get("traceparent").map(String::as_str),
+            Some("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+        );
+        assert_eq!(
+            carrier.get("tracestate").map(String::as_str),
+            Some("rojo=00f067aa0ba902b7,congo=t61rcWkgMzE")
+        );
+
+        // Adversarial: traceparent zerado/ff/malformado rejeita tudo (inclusive tracestate).
+        for bad in [
+            "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+            "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            "malformed",
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert("traceparent", HeaderValue::from_static(bad));
+            headers.insert("tracestate", HeaderValue::from_static("vendor=1"));
+            assert!(
+                extract_w3c_carrier(&headers).is_empty(),
+                "invalid traceparent `{bad}` must yield empty carrier"
+            );
+        }
+
+        // Sem traceparent, tracestate sozinho é descartado.
+        let mut only_state = HeaderMap::new();
+        only_state.insert("tracestate", HeaderValue::from_static("vendor=1"));
+        assert!(extract_w3c_carrier(&only_state).is_empty());
+
+        // tracestate > 512 bytes é descartado mantendo traceparent válido.
+        let mut oversized = HeaderMap::new();
+        oversized.insert(
+            "traceparent",
+            HeaderValue::from_static("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
+        );
+        let huge_state = format!("k={}", "a".repeat(MAX_TRACESTATE_BYTES));
+        oversized.insert("tracestate", HeaderValue::from_str(&huge_state).unwrap());
+        let carrier = extract_w3c_carrier(&oversized);
+        assert!(carrier.contains_key("traceparent"));
+        assert!(!carrier.contains_key("tracestate"));
+
+        // tracestate com caractere de controle (\t) é descartado.
+        let mut control_state = HeaderMap::new();
+        control_state.insert(
+            "traceparent",
+            HeaderValue::from_static("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
+        );
+        control_state.insert("tracestate", HeaderValue::from_bytes(b"k=v\tbad").unwrap());
+        let carrier = extract_w3c_carrier(&control_state);
+        assert!(carrier.contains_key("traceparent"));
+        assert!(!carrier.contains_key("tracestate"));
+    }
+
+    #[tokio::test]
+    async fn http_trace_middleware_restores_otel_parent_context_for_downstream_propagation() {
+        use axum::{body::Body, http::Request as HttpRequest, Json};
+        use http_body_util::BodyExt;
+        use opentelemetry::global;
+        use opentelemetry_sdk::propagation::TraceContextPropagator;
+        use tower::ServiceExt;
+
+        let _telemetry_guard = arkhe_telemetry::init("arkhe-os-core-test", "info")
+            .await
+            .ok();
+        global::set_text_map_propagator(TraceContextPropagator::new());
+
+        let app = Router::new()
+            .route(
+                "/downstream",
+                get(|| async {
+                    let ctx = capture_context();
+                    let tp = current_traceparent();
+                    Json(serde_json::json!({
+                        "traceparent": tp,
+                        "tracestate": ctx.get("tracestate").cloned(),
+                    }))
+                }),
+            )
+            .layer(middleware::from_fn(http_trace_middleware));
+
+        // 1. Caso positivo: traceparent + tracestate válidos são restaurados no span
+        //    e propagados para chamadas downstream via capture_context() / current_traceparent().
+        let incoming_trace_id = "4bf92f3577b34da6a3ce929d0e0e4736";
+        let incoming_parent_id = "00f067aa0ba902b7";
+        let incoming_tp = format!("00-{incoming_trace_id}-{incoming_parent_id}-01");
+        let incoming_ts = "rojo=00f067aa0ba902b7,congo=t61rcWkgMzE";
+
+        let resp = app
+            .clone()
+            .oneshot(
+                HttpRequest::get("/downstream")
+                    .header("traceparent", &incoming_tp)
+                    .header("tracestate", incoming_ts)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), axum::http::StatusCode::OK);
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+        let propagated_tp = payload["traceparent"]
+            .as_str()
+            .expect("current_traceparent() must be populated inside handler");
+        let (child_trace_id, child_span_id) =
+            parse_traceparent_str(propagated_tp).expect("propagated traceparent must be valid W3C");
+        assert_eq!(
+            child_trace_id, incoming_trace_id,
+            "downstream trace_id must inherit incoming W3C trace_id"
+        );
+        assert_ne!(
+            child_span_id, incoming_parent_id,
+            "downstream span_id must be a fresh child span id"
+        );
+        assert_eq!(
+            payload["tracestate"].as_str(),
+            Some(incoming_ts),
+            "downstream tracestate must preserve incoming W3C tracestate"
+        );
+
+        // 2. Caso negativo/adversarial: traceparent zerado ou malformado não é propagado
+        //    e não sobrescreve um contexto OpenTelemetry já ativo.
+        let outer_span = tracing::info_span!("outer_active_context");
+        let outer_trace_id = outer_span.in_scope(|| {
+            let outer_tp = current_traceparent().expect("outer span must have active traceparent");
+            parse_traceparent_str(&outer_tp)
+                .expect("valid outer traceparent")
+                .0
+        });
+
+        for bad_tp in [
+            "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+            "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            "not-a-valid-traceparent",
+        ] {
+            let resp = app
+                .clone()
+                .oneshot(
+                    HttpRequest::get("/downstream")
+                        .header("traceparent", bad_tp)
+                        .header("tracestate", "attacker=1")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .instrument(outer_span.clone())
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), axum::http::StatusCode::OK);
+            let body = resp.into_body().collect().await.unwrap().to_bytes();
+            let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+
+            let propagated_tp = payload["traceparent"]
+                .as_str()
+                .expect("outer active traceparent should remain valid");
+            let (active_trace_id, _) =
+                parse_traceparent_str(propagated_tp).expect("valid traceparent");
+            assert_eq!(
+                active_trace_id, outer_trace_id,
+                "malformed/zeroed traceparent `{bad_tp}` must not overwrite active trace_id"
+            );
+            assert_ne!(active_trace_id, "00000000000000000000000000000000");
+            assert_ne!(
+                payload["tracestate"].as_str(),
+                Some("attacker=1"),
+                "tracestate from invalid traceparent `{bad_tp}` must not be propagated"
+            );
+        }
     }
 }

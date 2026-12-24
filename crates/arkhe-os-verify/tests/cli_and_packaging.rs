@@ -913,3 +913,316 @@ fn os_release_manifest_fails_closed_when_any_target_or_sha256_is_removed() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+fn is_valid_sha256_hex(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn validate_packaging_fail_closed_contract(workspace_root: &Path) {
+    let debian_rules = fs::read_to_string(workspace_root.join("packaging/debian/rules"))
+        .expect("ler packaging/debian/rules");
+    assert!(
+        !debian_rules.contains("|| true"),
+        "packaging/debian/rules não pode conter '|| true' (fail-open proibido)"
+    );
+    assert!(
+        debian_rules.contains("--locked"),
+        "packaging/debian/rules deve compilar com --locked"
+    );
+    for required_bin in ["arkhe", "arkhe-os", "arkhe-mcp", "arkhe-verify"] {
+        assert!(
+            debian_rules.contains(&format!("target/release/{required_bin}")),
+            "packaging/debian/rules deve copiar explicitamente target/release/{required_bin}"
+        );
+    }
+
+    let appimage =
+        fs::read_to_string(workspace_root.join("packaging/appimage/AppImageBuilder.yml"))
+            .expect("ler packaging/appimage/AppImageBuilder.yml");
+    assert!(
+        !appimage.contains("--demo"),
+        "packaging/appimage/AppImageBuilder.yml não pode forçar --demo como modo único de produção"
+    );
+    for required_bin in [
+        "arkhe",
+        "arkhe-os",
+        "arkhe-mcp",
+        "arkhe-verify",
+        "arkhe-tui",
+    ] {
+        assert!(
+            appimage.contains(required_bin),
+            "packaging/appimage/AppImageBuilder.yml deve empacotar '{required_bin}'"
+        );
+    }
+
+    let manifest_script =
+        fs::read_to_string(workspace_root.join("scripts/generate-release-manifest.sh"))
+            .expect("ler scripts/generate-release-manifest.sh");
+    assert!(
+        !manifest_script.contains("Arkhe Node Release Binary"),
+        "scripts/generate-release-manifest.sh não pode gerar shell script mock"
+    );
+    assert!(
+        !manifest_script.contains("deterministic-release-build"),
+        "scripts/generate-release-manifest.sh não pode conter placeholder deterministic-release-build"
+    );
+}
+
+fn validate_release_manifest_contract(dist_dir: &Path) {
+    use arkhe_os_verify::{Sha256ReleaseManifestVerifier, OS_RELEASE_MANIFEST_VERSION_V1};
+
+    let manifest_path = dist_dir.join("release-manifest.json");
+    let manifest_bytes = fs::read(&manifest_path).expect("ler release-manifest.json");
+    let manifest_raw = String::from_utf8_lossy(&manifest_bytes);
+    assert!(
+        !manifest_raw.contains("deterministic-release-build"),
+        "release-manifest.json não pode conter placeholder deterministic-release-build"
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&manifest_bytes).expect("parse release-manifest.json");
+    assert_eq!(
+        manifest["schema_version"].as_str(),
+        Some(OS_RELEASE_MANIFEST_VERSION_V1),
+        "schema_version obrigatório divergente"
+    );
+
+    let targets = manifest["targets"]
+        .as_array()
+        .expect("targets deve ser array não vazio");
+    assert!(!targets.is_empty(), "targets não pode ser vazio");
+
+    let mut manifest_paths = HashSet::new();
+    for target in targets {
+        let artifacts = target["artifacts"]
+            .as_array()
+            .expect("artifacts deve ser array");
+        assert!(!artifacts.is_empty(), "target sem artefatos");
+        for artifact in artifacts {
+            let rel_path = artifact["path"].as_str().expect("path string");
+            let sha256 = artifact["sha256"].as_str().expect("sha256 string");
+            let size_bytes = artifact["size_bytes"].as_u64().expect("size_bytes u64");
+            assert!(
+                is_valid_sha256_hex(sha256),
+                "sha256 inválido para {rel_path}: {sha256}"
+            );
+            assert!(size_bytes > 0, "artefato vazio em {rel_path}");
+
+            let disk_bytes = fs::read(dist_dir.join(rel_path))
+                .unwrap_or_else(|e| panic!("falha ao ler artefato {rel_path}: {e}"));
+            let actual_sha256 = Sha256ReleaseManifestVerifier::sha256_hex(&disk_bytes);
+            assert_eq!(
+                sha256, actual_sha256,
+                "digest SHA-256 divergente para {rel_path}"
+            );
+            assert_eq!(size_bytes, disk_bytes.len() as u64);
+            manifest_paths.insert(rel_path.to_string());
+        }
+    }
+
+    for required_path in [
+        "bin/arkhe",
+        "bin/arkhe-os",
+        "bin/arkhe-mcp",
+        "bin/arkhe-verify",
+        "bin/arkhe-tui",
+        "bin/arkhe-wormgraph",
+        "arkverify.wasm",
+        "bindings/c/arkhe_ffi.h",
+        "bindings/python/arkhe_ffi.py",
+    ] {
+        assert!(
+            manifest_paths.contains(required_path),
+            "release-manifest.json deve conter artefato obrigatório '{required_path}'"
+        );
+    }
+
+    let sha256sums = fs::read_to_string(dist_dir.join("SHA256SUMS")).expect("ler SHA256SUMS");
+    for required_path in [
+        "bin/arkhe",
+        "bin/arkhe-os",
+        "bin/arkhe-mcp",
+        "bin/arkhe-verify",
+        "arkverify.wasm",
+        "bindings/c/arkhe_ffi.h",
+        "bindings/python/arkhe_ffi.py",
+        "release-manifest.json",
+    ] {
+        assert!(
+            sha256sums.contains(&format!("  {required_path}")),
+            "SHA256SUMS deve incluir '{required_path}'"
+        );
+    }
+
+    let provenance_raw = fs::read_to_string(dist_dir.join("release-manifest.provenance.json"))
+        .expect("ler release-manifest.provenance.json");
+    assert!(
+        !provenance_raw.contains("deterministic-release-build"),
+        "provenance não pode conter placeholder deterministic-release-build"
+    );
+    let provenance: serde_json::Value =
+        serde_json::from_str(&provenance_raw).expect("parse provenance JSON");
+    let expected_manifest_sha256 = Sha256ReleaseManifestVerifier::sha256_hex(&manifest_bytes);
+    let provenance_sha256 = provenance["subject"][0]["digest"]["sha256"]
+        .as_str()
+        .expect("subject[0].digest.sha256 ausente");
+    assert!(is_valid_sha256_hex(provenance_sha256));
+    assert_eq!(
+        provenance_sha256, expected_manifest_sha256,
+        "provenance deve registrar o SHA-256 real de release-manifest.json"
+    );
+
+    let sbom_raw = fs::read_to_string(dist_dir.join("release-manifest.sbom.json"))
+        .expect("ler release-manifest.sbom.json");
+    let sbom: serde_json::Value = serde_json::from_str(&sbom_raw).expect("parse SBOM JSON");
+    assert_eq!(sbom["bomFormat"].as_str(), Some("CycloneDX"));
+    assert_eq!(sbom["specVersion"].as_str(), Some("1.4"));
+    let components = sbom["components"]
+        .as_array()
+        .expect("SBOM CycloneDX deve conter array 'components' gerado via cargo metadata --locked");
+    assert!(
+        !components.is_empty(),
+        "SBOM CycloneDX não pode ter lista vazia de components"
+    );
+    assert!(
+        components
+            .iter()
+            .any(|c| c["name"].as_str() == Some("arkhe-os-verify")),
+        "SBOM CycloneDX deve listar crate do workspace 'arkhe-os-verify'"
+    );
+}
+
+#[cfg(unix)]
+fn stage_test_release_binaries(workspace_root: &Path, bin_dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let write_exec = |path: &Path, script: &str| {
+        fs::write(path, script).expect("gravar executável de teste");
+        let mut perms = fs::metadata(path).expect("metadados").permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(path, perms).expect("chmod +x");
+    };
+
+    // Sempre usar o binário real arkhe-verify compilado pelo Cargo.
+    let real_verify = PathBuf::from(env!("CARGO_BIN_EXE_arkhe-verify"));
+    fs::copy(&real_verify, bin_dir.join("arkhe-verify")).expect("copiar arkhe-verify real");
+
+    let candidate_dirs = [
+        workspace_root.join("target/release"),
+        workspace_root.join("target/debug"),
+    ];
+
+    for bin_name in ["arkhe", "arkhe-tui", "arkhe-os", "arkhe-wormgraph"] {
+        if let Some(existing) = candidate_dirs
+            .iter()
+            .map(|d| d.join(bin_name))
+            .find(|p| p.is_file())
+        {
+            fs::copy(existing, bin_dir.join(bin_name)).expect("copiar binário compilado");
+        } else {
+            write_exec(
+                &bin_dir.join(bin_name),
+                &format!("#!/usr/bin/env sh\necho '{bin_name} test-harness'\n"),
+            );
+        }
+    }
+
+    if let Some(existing_mcp) = candidate_dirs
+        .iter()
+        .map(|d| d.join("arkhe-mcp"))
+        .find(|p| p.is_file())
+    {
+        fs::copy(existing_mcp, bin_dir.join("arkhe-mcp")).expect("copiar arkhe-mcp compilado");
+    } else {
+        write_exec(
+            &bin_dir.join("arkhe-mcp"),
+            "#!/usr/bin/env sh\nread -r _line || true\nprintf '{\"jsonrpc\":\"2.0\",\"id\":\"smoke\",\"result\":{}}\\n'\n",
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn release_manifest_script_is_fail_closed_and_computes_real_sha256() {
+    let workspace_root: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates/")
+        .parent()
+        .expect("raiz do workspace")
+        .to_path_buf();
+
+    validate_packaging_fail_closed_contract(&workspace_root);
+
+    let script_path = workspace_root.join("scripts/generate-release-manifest.sh");
+    let test_root = make_temp_test_dir("release-manifest-script");
+
+    // 1. Fail-closed: diretório de binários vazio deve falhar com código não-zero.
+    let empty_bins = test_root.join("empty-bins");
+    let failed_dist = test_root.join("dist-empty");
+    fs::create_dir_all(&empty_bins).expect("criar empty-bins");
+    let empty_out = Command::new("bash")
+        .arg(&script_path)
+        .arg(&failed_dist)
+        .env("ARKHE_BIN_DIR", &empty_bins)
+        .output()
+        .expect("executar generate-release-manifest.sh sem binários");
+    assert!(
+        !empty_out.status.success(),
+        "generate-release-manifest.sh deveria falhar fechado sem binários obrigatórios"
+    );
+    assert!(
+        !failed_dist.join("arkhe-node").exists(),
+        "não deve gerar shell script mock arkhe-node quando binários estão ausentes"
+    );
+    assert!(
+        !failed_dist.join("release-manifest.json").exists(),
+        "não deve gerar release-manifest.json quando binários obrigatórios estão ausentes"
+    );
+
+    // 2. Fail-closed: binários parciais (apenas arkhe-verify) devem falhar com código não-zero.
+    let partial_bins = test_root.join("partial-bins");
+    let partial_dist = test_root.join("dist-partial");
+    fs::create_dir_all(&partial_bins).expect("criar partial-bins");
+    fs::copy(
+        env!("CARGO_BIN_EXE_arkhe-verify"),
+        partial_bins.join("arkhe-verify"),
+    )
+    .expect("copiar arkhe-verify");
+    let partial_out = Command::new("bash")
+        .arg(&script_path)
+        .arg(&partial_dist)
+        .env("ARKHE_BIN_DIR", &partial_bins)
+        .output()
+        .expect("executar generate-release-manifest.sh com binários parciais");
+    assert!(
+        !partial_out.status.success(),
+        "generate-release-manifest.sh deveria falhar fechado com binários parciais"
+    );
+
+    // 3. Caminho positivo: todos os binários presentes produzem SHA-256 reais, proveniência e SBOM CycloneDX.
+    let full_bins = test_root.join("full-bins");
+    let full_dist = test_root.join("dist-full");
+    fs::create_dir_all(&full_bins).expect("criar full-bins");
+    stage_test_release_binaries(&workspace_root, &full_bins);
+
+    let ok_out = Command::new("bash")
+        .arg(&script_path)
+        .arg(&full_dist)
+        .env("ARKHE_BIN_DIR", &full_bins)
+        .env("SOURCE_DATE_EPOCH", "1766534400")
+        .output()
+        .expect("executar generate-release-manifest.sh com binários presentes");
+    assert!(
+        ok_out.status.success(),
+        "generate-release-manifest.sh falhou com binários válidos: stdout={}, stderr={}",
+        String::from_utf8_lossy(&ok_out.stdout),
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+
+    validate_release_manifest_contract(&full_dist);
+
+    let _ = fs::remove_dir_all(&test_root);
+}

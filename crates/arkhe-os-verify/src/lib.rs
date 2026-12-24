@@ -14,9 +14,12 @@ pub use envelope::{
 };
 pub use release_manifest::{
     generate_release_manifest, is_valid_sha256_hex, sha256_hex, verify_release_manifest,
-    OsReleaseManifest, ReleaseArtifactEntry, ReleaseManifestError, ReleaseManifestVerifyReport,
-    DEFAULT_BUILDER_ID, DEFAULT_BUILD_TYPE, NODE_BINARY_NAME, RELEASE_MANIFEST_FILENAME,
-    RELEASE_MANIFEST_SCHEMA_V1,
+    OsReleaseArtifact, OsReleaseManifest, OsReleaseManifestError, OsReleaseManifestReport,
+    OsReleaseManifestV1, OsReleaseManifestVerifier, OsReleaseTarget, OsReleaseTargetEntry,
+    ReleaseArtifactEntry, ReleaseManifestError, ReleaseManifestVerifyReport,
+    Sha256ReleaseManifestVerifier, SmokeTestRecord, SmokeTestStatus, DEFAULT_BUILDER_ID,
+    DEFAULT_BUILD_TYPE, NODE_BINARY_NAME, OS_RELEASE_LOOP_ID, OS_RELEASE_MANIFEST_VERSION_V1,
+    RELEASE_MANIFEST_FILENAME, RELEASE_MANIFEST_SCHEMA_V1, REQUIRED_OS_RELEASE_TARGETS,
 };
 pub use replication_manifest::{
     AssuranceGateStatus, DecodedReplicationManifest, ExternalEvaluatorIdentity,

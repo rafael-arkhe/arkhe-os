@@ -654,54 +654,64 @@ fn validate_release_manifest_contract(
     sha256sums: &str,
     dist_dir: &Path,
 ) {
-    let schema_version = manifest["schema_version"]
-        .as_str()
-        .expect("release-manifest.json deve conter campo string 'schema_version'");
-    assert!(
-        !schema_version.trim().is_empty(),
-        "schema_version não pode ser vazio"
+    assert_eq!(
+        manifest["schema_version"].as_str(),
+        Some(arkhe_os_verify::OS_RELEASE_MANIFEST_VERSION_V1),
+        "release-manifest.json deve usar schema_version canônico"
     );
 
-    let artifacts = manifest["artifacts"]
+    let targets = manifest["targets"]
         .as_array()
-        .expect("release-manifest.json deve conter array 'artifacts'");
-    assert!(
-        !artifacts.is_empty(),
-        "lista de artefatos do manifesto de release não pode ser vazia"
+        .expect("release-manifest.json deve conter array 'targets'");
+    assert_eq!(
+        targets.len(),
+        6,
+        "release-manifest.json deve cobrir todos os 6 targets OS-level obrigatórios"
     );
 
     let mut manifest_digests = std::collections::BTreeMap::new();
-    for artifact in artifacts {
-        let rel_path = artifact["path"]
-            .as_str()
-            .expect("cada artefato deve declarar 'path'");
-        let digest = artifact["sha256"]
-            .as_str()
-            .expect("cada artefato deve declarar 'sha256'");
+    for target in targets {
+        let artifacts = target["artifacts"]
+            .as_array()
+            .expect("cada target deve declarar array 'artifacts'");
         assert!(
-            is_valid_sha256_hex(digest),
-            "artefato '{rel_path}' possui sha256 inválido (esperado 64 chars hex): '{digest}'"
+            !artifacts.is_empty(),
+            "lista de artefatos do target não pode ser vazia"
         );
-        let full_path = dist_dir.join(rel_path);
-        assert!(
-            full_path.is_file(),
-            "artefato '{}' declarado no manifesto não existe em {}",
-            rel_path,
-            full_path.display()
-        );
-        let real_digest = compute_sha256_hex(&full_path);
-        assert_eq!(
-            digest, real_digest,
-            "digest SHA-256 divergente para artefato '{rel_path}'"
-        );
-        manifest_digests.insert(rel_path.to_string(), digest.to_string());
+        for artifact in artifacts {
+            let rel_path = artifact["path"]
+                .as_str()
+                .expect("cada artefato deve declarar 'path'");
+            let digest = artifact["sha256"]
+                .as_str()
+                .expect("cada artefato deve declarar 'sha256'");
+            assert!(
+                is_valid_sha256_hex(digest),
+                "artefato '{rel_path}' possui sha256 inválido (esperado 64 chars hex): '{digest}'"
+            );
+            let full_path = dist_dir.join(rel_path);
+            assert!(
+                full_path.is_file(),
+                "artefato '{}' declarado no manifesto não existe em {}",
+                rel_path,
+                full_path.display()
+            );
+            let real_digest = compute_sha256_hex(&full_path);
+            assert_eq!(
+                digest, real_digest,
+                "digest SHA-256 divergente para artefato '{rel_path}'"
+            );
+            manifest_digests.insert(rel_path.to_string(), digest.to_string());
+        }
     }
 
     let required_artifacts = [
-        "arkhe",
-        "arkhe-os",
-        "arkhe-mcp",
-        "arkhe-verify",
+        "bin/arkhe",
+        "bin/arkhe-tui",
+        "bin/arkhe-os",
+        "bin/arkhe-mcp",
+        "bin/arkhe-verify",
+        "bin/arkhe-wormgraph",
         "arkverify.wasm",
         "bindings/c/arkhe_ffi.h",
         "bindings/python/arkhe_ffi.py",
@@ -716,14 +726,14 @@ fn validate_release_manifest_contract(
 
     assert!(
         !provenance_raw.contains("deterministic-release-build"),
-        "arkhe-node.provenance não pode conter placeholder 'deterministic-release-build'"
+        "release-manifest.provenance.json não pode conter placeholder 'deterministic-release-build'"
     );
     let subjects = provenance["subject"]
         .as_array()
-        .expect("arkhe-node.provenance deve conter array 'subject'");
+        .expect("release-manifest.provenance.json deve conter array 'subject'");
     assert!(
         !subjects.is_empty(),
-        "arkhe-node.provenance deve conter ao menos um subject com digest SHA-256 real"
+        "release-manifest.provenance.json deve conter ao menos um subject com digest SHA-256 real"
     );
     for subject in subjects {
         let name = subject["name"]
@@ -739,7 +749,7 @@ fn validate_release_manifest_contract(
         if let Some(expected) = manifest_digests.get(name) {
             assert_eq!(
                 digest, expected,
-                "digest em arkhe-node.provenance difere do digest real para '{name}'"
+                "digest em release-manifest.provenance.json difere do digest real para '{name}'"
             );
         }
     }
@@ -747,20 +757,20 @@ fn validate_release_manifest_contract(
     assert_eq!(
         sbom["bomFormat"].as_str(),
         Some("CycloneDX"),
-        "arkhe-node.sbom deve usar bomFormat=CycloneDX"
+        "release-manifest.sbom.json deve usar bomFormat=CycloneDX"
     );
-    let components = sbom["components"]
-        .as_array()
-        .expect("arkhe-node.sbom deve conter array 'components' derivado de cargo metadata");
+    let components = sbom["components"].as_array().expect(
+        "release-manifest.sbom.json deve conter array 'components' derivado de cargo metadata",
+    );
     assert!(
         !components.is_empty(),
-        "arkhe-node.sbom deve listar componentes reais do workspace Cargo"
+        "release-manifest.sbom.json deve listar componentes reais do workspace Cargo"
     );
     assert!(
         components
             .iter()
             .any(|c| c["name"].as_str() == Some("arkhe-os-verify")),
-        "arkhe-node.sbom deve incluir o crate 'arkhe-os-verify' obtido de cargo metadata"
+        "release-manifest.sbom.json deve incluir o crate 'arkhe-os-verify' obtido de cargo metadata"
     );
 
     assert!(
@@ -816,7 +826,13 @@ fn packaging_contracts_forbid_fail_open_and_forced_demo() {
         !appimage.contains("exec_args: --demo"),
         "packaging/appimage/AppImageBuilder.yml não pode forçar '--demo' como modo único de produção"
     );
-    for bin in ["arkhe", "arkhe-os", "arkhe-mcp", "arkhe-verify"] {
+    for bin in [
+        "arkhe",
+        "arkhe-tui",
+        "arkhe-os",
+        "arkhe-mcp",
+        "arkhe-verify",
+    ] {
         assert!(
             appimage.contains(bin),
             "packaging/appimage/AppImageBuilder.yml deve empacotar o binário real '{bin}'"
@@ -839,17 +855,32 @@ fn packaging_contracts_forbid_fail_open_and_forced_demo() {
     );
 }
 
+#[cfg(unix)]
+fn write_executable_stub(path: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::write(path, body).expect("falha ao gravar executável de teste");
+    let mut perms = fs::metadata(path)
+        .expect("falha ao ler permissões")
+        .permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(path, perms).expect("falha ao marcar executável de teste");
+}
+
+#[cfg(unix)]
 #[test]
 fn release_manifest_script_is_fail_closed_and_computes_real_sha256() {
     let workspace_root = workspace_root_dir();
     let script_path = workspace_root.join("scripts/generate-release-manifest.sh");
 
-    // 1. Falha fechada quando nenhum binário obrigatório existe no diretório de trabalho.
+    // 1. Falha fechada quando nenhum binário obrigatório existe no diretório de binários.
     let empty_workdir = make_temp_test_dir("manifest-empty");
+    let empty_bin_dir = empty_workdir.join("target/release");
+    fs::create_dir_all(&empty_bin_dir).expect("falha ao criar diretório vazio de binários");
     let empty_dist = empty_workdir.join("dist");
     let missing_out = Command::new("bash")
         .arg(&script_path)
         .arg(&empty_dist)
+        .env("ARKHE_BIN_DIR", &empty_bin_dir)
         .current_dir(&empty_workdir)
         .output()
         .expect("falha ao executar generate-release-manifest.sh em diretório vazio");
@@ -865,13 +896,19 @@ fn release_manifest_script_is_fail_closed_and_computes_real_sha256() {
     let partial_workdir = make_temp_test_dir("manifest-partial");
     let partial_bin_dir = partial_workdir.join("target/release");
     fs::create_dir_all(&partial_bin_dir).expect("falha ao criar target/release parcial");
-    for bin in ["arkhe", "arkhe-os", "arkhe-mcp"] {
-        fs::write(partial_bin_dir.join(bin), format!("binary-payload-{bin}"))
-            .expect("falha ao gravar binário parcial");
+    for bin in [
+        "arkhe",
+        "arkhe-tui",
+        "arkhe-os",
+        "arkhe-mcp",
+        "arkhe-wormgraph",
+    ] {
+        write_executable_stub(&partial_bin_dir.join(bin), "#!/bin/sh\nexit 0\n");
     }
     let partial_out = Command::new("bash")
         .arg(&script_path)
         .arg(partial_workdir.join("dist"))
+        .env("ARKHE_BIN_DIR", &partial_bin_dir)
         .current_dir(&partial_workdir)
         .output()
         .expect("falha ao executar generate-release-manifest.sh com binários parciais");
@@ -890,18 +927,22 @@ fn release_manifest_script_is_fail_closed_and_computes_real_sha256() {
         valid_bin_dir.join("arkhe-verify"),
     )
     .expect("falha ao copiar binário real arkhe-verify");
-    for bin in ["arkhe", "arkhe-os", "arkhe-mcp"] {
-        fs::write(
-            valid_bin_dir.join(bin),
-            format!("arkhe-release-binary-bytes-{bin}-v1\n"),
-        )
-        .expect("falha ao gravar binário de teste");
+    for bin in ["arkhe", "arkhe-tui", "arkhe-os", "arkhe-wormgraph"] {
+        write_executable_stub(
+            &valid_bin_dir.join(bin),
+            &format!("#!/bin/sh\necho '{bin} ok'\nexit 0\n"),
+        );
     }
+    write_executable_stub(
+        &valid_bin_dir.join("arkhe-mcp"),
+        "#!/bin/sh\nprintf '{\"jsonrpc\":\"2.0\",\"id\":\"smoke\",\"result\":{}}\\n'\n",
+    );
 
     let valid_dist = valid_workdir.join("dist");
     let ok_out = Command::new("bash")
         .arg(&script_path)
         .arg(&valid_dist)
+        .env("ARKHE_BIN_DIR", &valid_bin_dir)
         .current_dir(&valid_workdir)
         .output()
         .expect("falha ao executar generate-release-manifest.sh com binários presentes");
@@ -917,15 +958,15 @@ fn release_manifest_script_is_fail_closed_and_computes_real_sha256() {
     let manifest: serde_json::Value =
         serde_json::from_str(&manifest_raw).expect("release-manifest.json deve ser JSON válido");
 
-    let provenance_raw = fs::read_to_string(valid_dist.join("arkhe-node.provenance"))
-        .expect("arkhe-node.provenance ausente");
-    let provenance: serde_json::Value =
-        serde_json::from_str(&provenance_raw).expect("arkhe-node.provenance deve ser JSON válido");
+    let provenance_raw = fs::read_to_string(valid_dist.join("release-manifest.provenance.json"))
+        .expect("release-manifest.provenance.json ausente");
+    let provenance: serde_json::Value = serde_json::from_str(&provenance_raw)
+        .expect("release-manifest.provenance.json deve ser JSON válido");
 
-    let sbom_raw =
-        fs::read_to_string(valid_dist.join("arkhe-node.sbom")).expect("arkhe-node.sbom ausente");
+    let sbom_raw = fs::read_to_string(valid_dist.join("release-manifest.sbom.json"))
+        .expect("release-manifest.sbom.json ausente");
     let sbom: serde_json::Value =
-        serde_json::from_str(&sbom_raw).expect("arkhe-node.sbom deve ser JSON válido");
+        serde_json::from_str(&sbom_raw).expect("release-manifest.sbom.json deve ser JSON válido");
 
     let sha256sums = fs::read_to_string(valid_dist.join("SHA256SUMS")).expect("SHA256SUMS ausente");
 
@@ -943,6 +984,7 @@ fn release_manifest_script_is_fail_closed_and_computes_real_sha256() {
     let sign_out = Command::new("bash")
         .arg(&script_path)
         .arg(&sign_dist)
+        .env("ARKHE_BIN_DIR", &valid_bin_dir)
         .env("ARKHE_RELEASE_SIGNING_REQUIRED", "1")
         .env("ARKHE_COSIGN_BIN", "/nonexistent/cosign")
         .current_dir(&valid_workdir)
@@ -954,4 +996,302 @@ fn release_manifest_script_is_fail_closed_and_computes_real_sha256() {
     );
 
     let _ = fs::remove_dir_all(&valid_workdir);
+}
+
+#[test]
+fn packaging_recipes_cover_cli_tui_daemons_mcp_and_systemd() {
+    let workspace_root = workspace_root_dir();
+
+    let apkbuild = fs::read_to_string(workspace_root.join("packaging/alpine/APKBUILD"))
+        .expect("ler packaging/alpine/APKBUILD");
+    let pkgbuild = fs::read_to_string(workspace_root.join("packaging/arch/PKGBUILD"))
+        .expect("ler packaging/arch/PKGBUILD");
+    let appimage =
+        fs::read_to_string(workspace_root.join("packaging/appimage/AppImageBuilder.yml"))
+            .expect("ler packaging/appimage/AppImageBuilder.yml");
+
+    for (name, content) in [("APKBUILD", &apkbuild), ("PKGBUILD", &pkgbuild)] {
+        assert!(
+            content.contains("AGPL-3.0-only"),
+            "{name} deve declarar licença AGPL-3.0-only"
+        );
+        assert!(
+            content.contains("--locked"),
+            "{name} deve compilar com --locked"
+        );
+        assert!(
+            !content.contains("2>/dev/null || true"),
+            "{name} não deve silenciar falhas de instalação de binários"
+        );
+        for required in [
+            "arkhe",
+            "arkhe-tui",
+            "arkhe-mcp",
+            "arkhe-os",
+            "arkhe-verify",
+            "arkhe-wormgraph",
+            "packaging/arkhe-os/etc/systemd/system/*",
+        ] {
+            assert!(
+                content.contains(required),
+                "{name} deve cobrir '{required}'"
+            );
+        }
+    }
+
+    for required in [
+        "--locked",
+        "arkhe",
+        "arkhe-tui",
+        "arkhe-mcp",
+        "arkhe-verify",
+        "exec: usr/bin/arkhe-tui",
+    ] {
+        assert!(
+            appimage.contains(required),
+            "AppImageBuilder.yml deve cobrir '{required}'"
+        );
+    }
+}
+
+#[test]
+fn os_release_manifest_fails_closed_when_any_target_or_sha256_is_removed() {
+    use arkhe_os_verify::{
+        OsReleaseArtifact, OsReleaseManifestV1, OsReleaseTarget, OsReleaseTargetEntry,
+        Sha256ReleaseManifestVerifier, SmokeTestRecord, SmokeTestStatus, OS_RELEASE_LOOP_ID,
+        OS_RELEASE_MANIFEST_VERSION_V1, REQUIRED_OS_RELEASE_TARGETS,
+    };
+
+    let workspace_root = workspace_root_dir();
+    let dir = make_temp_test_dir("os-release-manifest");
+
+    let stage_file = |src: &Path, rel_dst: &str| -> OsReleaseArtifact {
+        let dst = dir.join(rel_dst);
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent).expect("criar diretório destino");
+        }
+        let bytes = fs::read(src).expect("ler artefato de origem");
+        fs::write(&dst, &bytes).expect("gravar artefato no diretório de release");
+        OsReleaseArtifact {
+            name: Path::new(rel_dst)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(rel_dst)
+                .to_string(),
+            path: rel_dst.to_string(),
+            sha256: Sha256ReleaseManifestVerifier::sha256_hex(&bytes),
+            size_bytes: bytes.len() as u64,
+        }
+    };
+
+    let apkbuild_art = stage_file(
+        &workspace_root.join("packaging/alpine/APKBUILD"),
+        "packaging/alpine/APKBUILD",
+    );
+    let appimage_art = stage_file(
+        &workspace_root.join("packaging/appimage/AppImageBuilder.yml"),
+        "packaging/appimage/AppImageBuilder.yml",
+    );
+    let pkgbuild_art = stage_file(
+        &workspace_root.join("packaging/arch/PKGBUILD"),
+        "packaging/arch/PKGBUILD",
+    );
+
+    let mut systemd_arts = Vec::new();
+    for entry in fs::read_dir(workspace_root.join("packaging/arkhe-os/etc/systemd/system"))
+        .expect("listar unidades systemd")
+    {
+        let path = entry.expect("entrada systemd").path();
+        if path.is_file() {
+            let fname = path.file_name().unwrap().to_str().unwrap();
+            systemd_arts.push(stage_file(&path, &format!("packaging/systemd/{fname}")));
+        }
+    }
+    assert!(
+        systemd_arts.len() >= 5,
+        "esperado ao menos 5 unidades systemd"
+    );
+
+    let verify_bin = PathBuf::from(env!("CARGO_BIN_EXE_arkhe-verify"));
+    let cli_art = stage_file(&verify_bin, "bin/arkhe-verify");
+    let mcp_art = stage_file(
+        &workspace_root.join("crates/arkhe-ai-mcp/Cargo.toml"),
+        "packaging/mcp/Cargo.toml",
+    );
+
+    let valid_manifest = OsReleaseManifestV1 {
+        schema_version: OS_RELEASE_MANIFEST_VERSION_V1.to_string(),
+        loop_id: OS_RELEASE_LOOP_ID.to_string(),
+        release_version: "0.1.0".to_string(),
+        generated_at_utc: "2026-12-23T00:00:00Z".to_string(),
+        targets: vec![
+            OsReleaseTargetEntry {
+                target: OsReleaseTarget::Apkbuild,
+                artifacts: vec![apkbuild_art],
+                smoke_test: SmokeTestRecord {
+                    status: SmokeTestStatus::Passed,
+                    command: "sh -n packaging/alpine/APKBUILD".to_string(),
+                    summary: "APKBUILD validado".to_string(),
+                },
+            },
+            OsReleaseTargetEntry {
+                target: OsReleaseTarget::AppImage,
+                artifacts: vec![appimage_art],
+                smoke_test: SmokeTestRecord {
+                    status: SmokeTestStatus::Passed,
+                    command: "yaml check AppImageBuilder.yml".to_string(),
+                    summary: "AppImageBuilder.yml validado".to_string(),
+                },
+            },
+            OsReleaseTargetEntry {
+                target: OsReleaseTarget::Pkgbuild,
+                artifacts: vec![pkgbuild_art],
+                smoke_test: SmokeTestRecord {
+                    status: SmokeTestStatus::Passed,
+                    command: "bash -n packaging/arch/PKGBUILD".to_string(),
+                    summary: "PKGBUILD validado".to_string(),
+                },
+            },
+            OsReleaseTargetEntry {
+                target: OsReleaseTarget::Systemd,
+                artifacts: systemd_arts,
+                smoke_test: SmokeTestRecord {
+                    status: SmokeTestStatus::Passed,
+                    command: "systemd unit check".to_string(),
+                    summary: "Unidades systemd validadas".to_string(),
+                },
+            },
+            OsReleaseTargetEntry {
+                target: OsReleaseTarget::Cli,
+                artifacts: vec![cli_art],
+                smoke_test: SmokeTestRecord {
+                    status: SmokeTestStatus::Passed,
+                    command: "arkhe-verify --health".to_string(),
+                    summary: "CLI verificada".to_string(),
+                },
+            },
+            OsReleaseTargetEntry {
+                target: OsReleaseTarget::Mcp,
+                artifacts: vec![mcp_art],
+                smoke_test: SmokeTestRecord {
+                    status: SmokeTestStatus::Passed,
+                    command: "arkhe-mcp --stdio ping".to_string(),
+                    summary: "MCP verificado".to_string(),
+                },
+            },
+        ],
+    };
+
+    let manifest_path = dir.join("release-manifest.json");
+    fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&valid_manifest).expect("serializar manifesto"),
+    )
+    .expect("gravar manifesto válido");
+
+    // Manifesto completo deve passar com exit code 0 via binário real arkhe-verify.
+    let ok_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "release-manifest",
+            manifest_path.to_str().unwrap(),
+            "--base-dir",
+            dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("executar arkhe-verify release-manifest");
+    assert_eq!(
+        ok_out.status.code(),
+        Some(0),
+        "manifesto válido deveria passar; stdout={}, stderr={}",
+        String::from_utf8_lossy(&ok_out.stdout),
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    let ok_json: serde_json::Value =
+        serde_json::from_slice(&ok_out.stdout).expect("stdout JSON válido");
+    assert_eq!(ok_json["status"], "VERIFIED");
+    assert_eq!(ok_json["verified_targets"].as_array().unwrap().len(), 6);
+
+    // "Se eu deletar isto, qual teste falha?" — remover qualquer um dos 6 targets falha fechado.
+    for removed_target in REQUIRED_OS_RELEASE_TARGETS {
+        let mut mutated = valid_manifest.clone();
+        mutated
+            .targets
+            .retain(|entry| entry.target != removed_target);
+        let mutated_path = dir.join(format!("missing-{}.json", removed_target.as_str()));
+        fs::write(
+            &mutated_path,
+            serde_json::to_string_pretty(&mutated).expect("serializar mutação"),
+        )
+        .expect("gravar manifesto mutado");
+
+        let out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+            .args([
+                "release-manifest",
+                mutated_path.to_str().unwrap(),
+                "--base-dir",
+                dir.to_str().unwrap(),
+                "--json",
+            ])
+            .output()
+            .expect("executar arkhe-verify em manifesto sem target");
+        assert_ne!(
+            out.status.code(),
+            Some(0),
+            "remover target '{}' deveria falhar fechado",
+            removed_target.as_str()
+        );
+    }
+
+    // Corromper ou remover validação SHA-256 falha fechado (exit code 2 = HashMismatch).
+    let mut bad_sha = valid_manifest.clone();
+    bad_sha.targets[0].artifacts[0].sha256 = "0".repeat(64);
+    let bad_sha_path = dir.join("bad-sha256.json");
+    fs::write(
+        &bad_sha_path,
+        serde_json::to_string_pretty(&bad_sha).expect("serializar bad_sha"),
+    )
+    .expect("gravar bad-sha256.json");
+    let bad_sha_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "release-manifest",
+            bad_sha_path.to_str().unwrap(),
+            "--base-dir",
+            dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("executar arkhe-verify com SHA-256 divergente");
+    assert_eq!(
+        bad_sha_out.status.code(),
+        Some(2),
+        "SHA-256 divergente deve retornar exit code 2 (HashMismatch)"
+    );
+
+    // Smoke test não aprovado (failed/skipped) também falha fechado.
+    let mut failed_smoke = valid_manifest;
+    failed_smoke.targets[5].smoke_test.status = SmokeTestStatus::Failed;
+    let failed_smoke_path = dir.join("failed-smoke.json");
+    fs::write(
+        &failed_smoke_path,
+        serde_json::to_string_pretty(&failed_smoke).expect("serializar failed_smoke"),
+    )
+    .expect("gravar failed-smoke.json");
+    let failed_smoke_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "release-manifest",
+            failed_smoke_path.to_str().unwrap(),
+            "--base-dir",
+            dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("executar arkhe-verify com smoke test falho");
+    assert_ne!(
+        failed_smoke_out.status.code(),
+        Some(0),
+        "smoke test com status failed deve falhar fechado"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
 }

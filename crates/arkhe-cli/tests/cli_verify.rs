@@ -432,3 +432,64 @@ fn arkhe_cli_completions_generates_scripts_for_bash_zsh_fish_powershell() {
         "arkhe completions com shell inválido deveria falhar"
     );
 }
+
+#[test]
+fn arkhe_cli_verify_rejects_pickle_and_invalid_portable_artifacts_fail_closed() {
+    let dir = tempdir().expect("criar diretório temporário");
+
+    // 1. Extensão .pkl explícita deve falhar fechado no Gate 0 (exit 1)
+    let pkl_path = dir.path().join("modelo.pkl");
+    fs::write(&pkl_path, b"payload-comum").expect("gravar .pkl");
+    let out_pkl = Command::new(arkhe_bin())
+        .args(["verify", pkl_path.to_str().unwrap(), "--json"])
+        .output()
+        .expect("executar arkhe verify em .pkl");
+    assert_eq!(out_pkl.status.code(), Some(1));
+    let json_pkl: Value = serde_json::from_slice(&out_pkl.stdout).expect("JSON válido");
+    assert_eq!(json_pkl["status"], "FAILED");
+    assert_eq!(json_pkl["gates"][0]["code"], "GATE_FORBIDDEN_PICKLE");
+
+    // 2. Pickle protocolo 4 disfarçado como .safetensors deve falhar fechado (exit 1)
+    let disguised_path = dir.path().join("disfarce.safetensors");
+    fs::write(
+        &disguised_path,
+        b"\x80\x04\x95\x05\x00\x00\x00\x00\x00\x00\x00}\x94.",
+    )
+    .expect("gravar pickle disfarçado");
+    let out_disguised = Command::new(arkhe_bin())
+        .args(["verify", disguised_path.to_str().unwrap(), "--json"])
+        .output()
+        .expect("executar arkhe verify em pickle disfarçado");
+    assert_eq!(out_disguised.status.code(), Some(1));
+    let json_disguised: Value = serde_json::from_slice(&out_disguised.stdout).expect("JSON válido");
+    assert_eq!(json_disguised["gates"][0]["code"], "GATE_FORBIDDEN_PICKLE");
+
+    // 3. .rvqs com cabeçalho truncado/adulterado deve falhar fechado (exit 1)
+    let bad_rvqs_path = dir.path().join("quebrado.rvqs");
+    fs::write(&bad_rvqs_path, b"RVQS\x01\x00\x00\x00truncado").expect("gravar .rvqs inválido");
+    let out_rvqs = Command::new(arkhe_bin())
+        .args(["verify", bad_rvqs_path.to_str().unwrap(), "--json"])
+        .output()
+        .expect("executar arkhe verify em .rvqs inválido");
+    assert_eq!(out_rvqs.status.code(), Some(1));
+    let json_rvqs: Value = serde_json::from_slice(&out_rvqs.stdout).expect("JSON válido");
+    assert_eq!(
+        json_rvqs["gates"][0]["code"],
+        "GATE_INVALID_PORTABLE_FORMAT"
+    );
+
+    // 4. Template .jinja com payload SSTI deve falhar fechado (exit 1)
+    let ssti_path = dir.path().join("ataque.jinja");
+    fs::write(
+        &ssti_path,
+        b"{{ ''.__class__.__mro__[1].__subclasses__() }}",
+    )
+    .expect("gravar .jinja SSTI");
+    let out_ssti = Command::new(arkhe_bin())
+        .args(["verify", ssti_path.to_str().unwrap(), "--json"])
+        .output()
+        .expect("executar arkhe verify em .jinja SSTI");
+    assert_eq!(out_ssti.status.code(), Some(1));
+    let json_ssti: Value = serde_json::from_slice(&out_ssti.stdout).expect("JSON válido");
+    assert_eq!(json_ssti["gates"][0]["code"], "GATE_FORBIDDEN_SSTI");
+}

@@ -1,20 +1,26 @@
-# Empacotamento AppImage dos binários de produção do Arkhe OS (fail-closed, sem modo --demo forçado).
+# Empacotamento AppImage unificado do Arkhe OS (CLI, TUI, daemons e MCP Server; fail-closed, sem --demo forçado).
+# O entrypoint gráfico padrão executa arkhe-tui com repasse de argumentos ("$@"); arkhe, arkhe-os, arkhe-mcp e arkhe-verify ficam disponíveis em AppDir/usr/bin/.
 version: 1
 script:
-  - cargo build --release --locked --bin arkhe --bin arkhe-os --bin arkhe-mcp --bin arkhe-verify
+  - cargo build --release --locked --bin arkhe --bin arkhe-tui --bin arkhe-os --bin arkhe-mcp --bin arkhe-verify
   - mkdir -p AppDir/usr/bin
-  - cp target/release/arkhe target/release/arkhe-os target/release/arkhe-mcp target/release/arkhe-verify AppDir/usr/bin/
+  - install -Dm755 target/release/arkhe AppDir/usr/bin/arkhe
+  - install -Dm755 target/release/arkhe-tui AppDir/usr/bin/arkhe-tui
+  - install -Dm755 target/release/arkhe-os AppDir/usr/bin/arkhe-os
+  - install -Dm755 target/release/arkhe-mcp AppDir/usr/bin/arkhe-mcp
+  - install -Dm755 target/release/arkhe-verify AppDir/usr/bin/arkhe-verify
   - ./AppDir/usr/bin/arkhe --version
   - ./AppDir/usr/bin/arkhe --help >/dev/null
+  - ./AppDir/usr/bin/arkhe-tui --help >/dev/null
   - ./AppDir/usr/bin/arkhe-verify --help >/dev/null
 AppDir:
   path: ./AppDir
   app_info:
     id: org.arkhe.Os
-    name: Arkhe OS
+    name: Arkhe OS (CLI, TUI e MCP)
     icon: utilities-terminal
     version: 0.1.0
-    exec: usr/bin/arkhe
+    exec: usr/bin/arkhe-tui
     exec_args: "$@"
 AppImage:
   arch: x86_64

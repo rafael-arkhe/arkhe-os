@@ -386,6 +386,26 @@ pub fn verify_replication_manifest_report(
             ],
         };
     }
+    if let Err(err) = arkhe_os_core::formats::inspect_artifact_bytes(&artifact_label, artifact) {
+        return VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: artifact_label,
+            record_hash,
+            exit_code: VerifyExitCode::MalformedInput.as_u8(),
+            gates: vec![
+                GateReport {
+                    gate_id: 0,
+                    name: "Sanitização".to_string(),
+                    status: "FAILED".to_string(),
+                    code: err.code().to_string(),
+                    message: err.to_string(),
+                },
+                skipped_gate(1, "Hash"),
+                skipped_gate(2, "Assinatura"),
+                skipped_gate(3, "Inclusão"),
+            ],
+        };
+    }
     let g0_report = gate_report_from_result(0, "Sanitização", &g0, locale);
 
     let g1 = gate_hash(artifact, &manifest.replicated_artifact_digest);
@@ -503,6 +523,26 @@ pub fn verify_artifact_report(
             exit_code: VerifyExitCode::MalformedInput.as_u8(),
             gates: vec![
                 gate_report_from_result(0, "Sanitização", &g0, locale),
+                skipped_gate(1, "Hash"),
+                skipped_gate(2, "Assinatura"),
+                skipped_gate(3, "Inclusão"),
+            ],
+        };
+    }
+    if let Err(err) = arkhe_os_core::formats::inspect_artifact_bytes(&artifact_label, artifact) {
+        return VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: artifact_label,
+            record_hash,
+            exit_code: VerifyExitCode::MalformedInput.as_u8(),
+            gates: vec![
+                GateReport {
+                    gate_id: 0,
+                    name: "Sanitização".to_string(),
+                    status: "FAILED".to_string(),
+                    code: err.code().to_string(),
+                    message: err.to_string(),
+                },
                 skipped_gate(1, "Hash"),
                 skipped_gate(2, "Assinatura"),
                 skipped_gate(3, "Inclusão"),

@@ -36,18 +36,20 @@ compile:
 test:
     RUSTFLAGS="-D warnings" cargo test --workspace --all-features --locked
 
-# Estágio 4 — empacotamento travado e geração reproduzível do manifesto de release
+# Estágio 4 — empacotamento travado, geração reproduzível do manifesto OS-level e verificação SHA-256/smoke tests
 package:
     RUSTFLAGS="-D warnings" cargo build --workspace --release --locked
     bash scripts/generate-release-manifest.sh target/release-manifest
+    target/release/arkhe-verify release-manifest target/release-manifest/release-manifest.json --base-dir target/release-manifest --json
 
-# Estágio 5 — verificação fail-closed de arquitetura, meta-invariantes e consistência interna
+# Estágio 5 — verificação fail-closed de arquitetura, meta-invariantes, empacotamento OS-level e consistência interna
 verify:
     bash architecture/test.sh
     bash scripts/verify-meta-invariants.sh
     bash scripts/verify-escape-hatch.sh
     bash scripts/verify-threat-model-coverage.sh
     bash scripts/ci/check-internal-consistency.sh
+    cargo test -p arkhe-os-verify --test cli_and_packaging --locked
     python3 tools/scripts/guardrail_preflight.py
 
 # Estágio 6 — instalação e verificação reproduzível de dependências locais (sem mutar /usr/local)
@@ -125,6 +127,9 @@ build-all-images:
 
 generate-release-manifest:
     bash scripts/generate-release-manifest.sh
+
+verify-release-manifest:
+    cargo run -p arkhe-os-verify --bin arkhe-verify --locked -- release-manifest target/release-manifest/release-manifest.json --base-dir target/release-manifest --json
 
 install-pc:
     bash scripts/install-pc.sh

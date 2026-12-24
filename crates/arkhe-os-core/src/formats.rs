@@ -1766,6 +1766,10 @@ mod tests {
             Err(FormatError::Forbidden(_))
         ));
         assert!(matches!(
+            validate_extension("checkpoint.pickle"),
+            Err(FormatError::Forbidden(_))
+        ));
+        assert!(matches!(
             validate_extension("model.PICKLE"),
             Err(FormatError::Forbidden(_))
         ));

@@ -11,6 +11,7 @@ use arkhe_os_core::formats::{
     assert_not_pickle, inspect_artifact_bytes, is_forbidden_pickle_filename, validate_extension,
     PortableArtifactKind,
 };
+use formats::portable::{is_pickle_magic, parse_portable_header};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -68,7 +69,7 @@ fn blocked_result(gate0: ArkheStatus, gate1: ArkheStatus, gate2: ArkheStatus) ->
     }
 }
 
-fn validate_format_header(lower_name: &str, bytes: &[u8], file_len: u64) -> bool {
+fn validate_format_header(path: &Path, lower_name: &str, bytes: &[u8], file_len: u64) -> bool {
     if lower_name.ends_with(".safetensors") {
         if bytes.len() < 8 {
             return false;
@@ -86,9 +87,18 @@ fn validate_format_header(lower_name: &str, bytes: &[u8], file_len: u64) -> bool
     if lower_name.ends_with(".onnx") {
         return onnx::verify_onnx_header(bytes).is_ok();
     }
+    if lower_name.ends_with(".ckpt") || lower_name.ends_with(".pt") || lower_name.ends_with(".pth")
+    {
+        return formats::pytorch_lightning::parse(path).is_ok();
+    }
     true
 }
 
+/// Executa a verificação fail-closed em 4 gates para artefatos de IA:
+/// - Gate 0: existência do artefato e política de extensões (`arkhe-os-core`)
+/// - Gate 1: parser estrutural de cabeçalho binário + bloqueio anti-pickle
+/// - Gate 2: verificação de assinatura (nunca reporta `Verified` sem execução)
+/// - Gate 3: prova de inclusão em transparência (`Nonexistent` quando não executada)
 pub async fn verify_artifact(
     path: &Path,
     sig: Option<&[u8]>,
@@ -115,12 +125,21 @@ pub async fn verify_artifact(
 
     // Gate 1: leitura do artefato, bloqueio fail-closed de magic bytes de pickle,
     // validação estrutural de formatos portáteis AGI e verificação de cabeçalho.
-    if PortableArtifactKind::from_filename(filename).is_some() {
+    if let Some(portable_kind) = PortableArtifactKind::from_filename(filename) {
         let bytes = std::fs::read(path)
             .map_err(|e| format!("Falha ao ler conteúdo de '{}': {}", path.display(), e))?;
+        let portable_header_ok = match portable_kind {
+            PortableArtifactKind::Rvqs => parse_portable_header(".rvqs", &bytes).is_ok(),
+            PortableArtifactKind::TfLite => parse_portable_header(".tflite", &bytes).is_ok(),
+            PortableArtifactKind::Keras => parse_portable_header(".keras", &bytes).is_ok(),
+            PortableArtifactKind::CoreMlModel => parse_portable_header(".mlmodel", &bytes).is_ok(),
+            _ => true,
+        };
         if bytes.is_empty()
+            || is_pickle_magic(&bytes)
             || formats::reject_pickle_magic(&bytes).is_err()
             || inspect_artifact_bytes(filename, &bytes).is_err()
+            || !portable_header_ok
         {
             return Ok(blocked_result(
                 ArkheStatus::Verified,
@@ -143,6 +162,7 @@ pub async fn verify_artifact(
             .map_err(|e| format!("Falha ao ler conteúdo de '{}': {}", path.display(), e))?;
 
         if bytes.is_empty()
+            || is_pickle_magic(&bytes)
             || formats::reject_pickle_magic(&bytes).is_err()
             || assert_not_pickle(filename, &bytes).is_err()
         {
@@ -154,7 +174,7 @@ pub async fn verify_artifact(
         }
 
         let lower_name = filename.to_ascii_lowercase();
-        if !validate_format_header(&lower_name, &bytes, file_len) {
+        if !validate_format_header(path, &lower_name, &bytes, file_len) {
             return Ok(blocked_result(
                 ArkheStatus::Verified,
                 ArkheStatus::Blocked,

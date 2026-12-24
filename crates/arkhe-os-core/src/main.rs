@@ -204,11 +204,19 @@ async fn probe_readyz(addr: &str) -> Result<(), String> {
             .write_all(req.as_bytes())
             .await
             .map_err(|e| format!("falha ao enviar sonda /readyz: {e}"))?;
-        let mut resp = String::new();
+        let mut buf = Vec::new();
         stream
-            .read_to_string(&mut resp)
+            .take(MAX_PROBE_RESPONSE_BYTES + 1)
+            .read_to_end(&mut buf)
             .await
             .map_err(|e| format!("falha ao ler resposta /readyz: {e}"))?;
+        if buf.len() as u64 > MAX_PROBE_RESPONSE_BYTES {
+            return Err(format!(
+                "resposta /readyz excedeu o limite máximo de {MAX_PROBE_RESPONSE_BYTES} bytes"
+            ));
+        }
+        let resp = String::from_utf8(buf)
+            .map_err(|e| format!("falha ao decodificar resposta /readyz como UTF-8: {e}"))?;
         let status_line = resp.lines().next().unwrap_or_default();
         if status_line.split_whitespace().nth(1) == Some("200") {
             Ok(())

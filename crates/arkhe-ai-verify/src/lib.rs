@@ -7,7 +7,10 @@ pub mod rekor;
 pub mod safetensors;
 pub mod trust;
 
-use arkhe_os_core::formats::validate_extension;
+use arkhe_os_core::formats::{
+    assert_not_pickle, inspect_artifact_bytes, is_forbidden_pickle_filename, validate_extension,
+    PortableArtifactKind,
+};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -102,7 +105,7 @@ pub async fn verify_artifact(
         })?;
 
     // Gate 0: validação fail-closed de extensão segundo a política canônica de formatos.
-    if validate_extension(filename).is_err() {
+    if validate_extension(filename).is_err() || is_forbidden_pickle_filename(filename) {
         return Ok(blocked_result(
             ArkheStatus::Blocked,
             ArkheStatus::Nonexistent,
@@ -110,35 +113,54 @@ pub async fn verify_artifact(
         ));
     }
 
-    // Gate 1: leitura do artefato, bloqueio fail-closed de magic bytes de pickle e validação de cabeçalho.
-    let mut file = File::open(path)
-        .map_err(|e| format!("Falha ao abrir artefato '{}': {}", path.display(), e))?;
-    let file_len = file
-        .metadata()
-        .map_err(|e| format!("Falha ao ler metadados de '{}': {}", path.display(), e))?
-        .len();
+    // Gate 1: leitura do artefato, bloqueio fail-closed de magic bytes de pickle,
+    // validação estrutural de formatos portáteis AGI e verificação de cabeçalho.
+    if PortableArtifactKind::from_filename(filename).is_some() {
+        let bytes = std::fs::read(path)
+            .map_err(|e| format!("Falha ao ler conteúdo de '{}': {}", path.display(), e))?;
+        if bytes.is_empty()
+            || formats::reject_pickle_magic(&bytes).is_err()
+            || inspect_artifact_bytes(filename, &bytes).is_err()
+        {
+            return Ok(blocked_result(
+                ArkheStatus::Verified,
+                ArkheStatus::Blocked,
+                ArkheStatus::Nonexistent,
+            ));
+        }
+    } else {
+        let mut file = File::open(path)
+            .map_err(|e| format!("Falha ao abrir artefato '{}': {}", path.display(), e))?;
+        let file_len = file
+            .metadata()
+            .map_err(|e| format!("Falha ao ler metadados de '{}': {}", path.display(), e))?
+            .len();
 
-    let mut bytes = Vec::new();
-    file.by_ref()
-        .take(MAX_HEADER_INSPECT_BYTES as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("Falha ao ler conteúdo de '{}': {}", path.display(), e))?;
+        let mut bytes = Vec::new();
+        file.by_ref()
+            .take(MAX_HEADER_INSPECT_BYTES as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("Falha ao ler conteúdo de '{}': {}", path.display(), e))?;
 
-    if bytes.is_empty() || formats::reject_pickle_magic(&bytes).is_err() {
-        return Ok(blocked_result(
-            ArkheStatus::Verified,
-            ArkheStatus::Blocked,
-            ArkheStatus::Nonexistent,
-        ));
-    }
+        if bytes.is_empty()
+            || formats::reject_pickle_magic(&bytes).is_err()
+            || assert_not_pickle(filename, &bytes).is_err()
+        {
+            return Ok(blocked_result(
+                ArkheStatus::Verified,
+                ArkheStatus::Blocked,
+                ArkheStatus::Nonexistent,
+            ));
+        }
 
-    let lower_name = filename.to_ascii_lowercase();
-    if !validate_format_header(&lower_name, &bytes, file_len) {
-        return Ok(blocked_result(
-            ArkheStatus::Verified,
-            ArkheStatus::Blocked,
-            ArkheStatus::Nonexistent,
-        ));
+        let lower_name = filename.to_ascii_lowercase();
+        if !validate_format_header(&lower_name, &bytes, file_len) {
+            return Ok(blocked_result(
+                ArkheStatus::Verified,
+                ArkheStatus::Blocked,
+                ArkheStatus::Nonexistent,
+            ));
+        }
     }
 
     // Gate 2 e Gate 3: assinatura e prova de inclusão.
@@ -196,6 +218,64 @@ mod tests {
         st_data[0] = 8;
         assert!(verify_safetensors_header(&st_data).is_ok());
         assert!(verify_safetensors_header(b"short").is_err());
+    }
+
+    #[test]
+    fn pytorch_lightning_rejects_pickle_magic_and_extension_fail_closed() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // Magic bytes de Pickle protocolo 2 antes aceitos pelo fallback permissivo
+        let disguised = dir.path().join("checkpoint.ckpt");
+        std::fs::write(&disguised, b"\x80\x02\x8a\x0a\x00\x00").unwrap();
+        assert_eq!(
+            crate::formats::pytorch_lightning::parse(&disguised),
+            Err(crate::formats::VerifyError::ForbiddenPickle)
+        );
+
+        // Extensão .pkl explícita
+        let pkl_path = dir.path().join("weights.pkl");
+        std::fs::write(&pkl_path, b"PK\x03\x04clean").unwrap();
+        assert_eq!(
+            crate::formats::pytorch_lightning::parse(&pkl_path),
+            Err(crate::formats::VerifyError::ForbiddenPickle)
+        );
+    }
+
+    #[tokio::test]
+    async fn verify_artifact_rejects_disguised_pickle_and_invalid_portable_formats() {
+        let dir = tempfile::tempdir().unwrap();
+        let anchor = crate::TrustAnchor::default();
+
+        // Pickle protocolo 4 disfarçado como .safetensors
+        let disguised = dir.path().join("model.safetensors");
+        std::fs::write(
+            &disguised,
+            b"\x80\x04\x95\x05\x00\x00\x00\x00\x00\x00\x00}\x94.",
+        )
+        .unwrap();
+        let res = crate::verify_artifact(&disguised, None, &anchor)
+            .await
+            .expect("verify_artifact deve retornar VerifyResult Blocked");
+        assert_eq!(res.status, crate::ArkheStatus::Blocked);
+        assert_eq!(res.gates[1].status, crate::ArkheStatus::Blocked);
+
+        // Template .jinja com vetor SSTI
+        let ssti = dir.path().join("prompt.jinja");
+        std::fs::write(&ssti, b"{{ ''.__class__.__subclasses__() }}").unwrap();
+        let res = crate::verify_artifact(&ssti, None, &anchor)
+            .await
+            .expect("template SSTI deve retornar VerifyResult Blocked");
+        assert_eq!(res.status, crate::ArkheStatus::Blocked);
+        assert_eq!(res.gates[1].status, crate::ArkheStatus::Blocked);
+
+        // .rvqs válido deve passar na inspeção portátil
+        let valid_rvqs = dir.path().join("weights.rvqs");
+        let bytes = arkhe_os_core::formats::RvqsHeader::encode(1, [0x22; 16], b"tensor-data");
+        std::fs::write(&valid_rvqs, bytes).unwrap();
+        let ok = crate::verify_artifact(&valid_rvqs, None, &anchor)
+            .await
+            .expect("RVQS válido deve passar");
+        assert_eq!(ok.status, crate::ArkheStatus::Partial);
     }
 
     #[test]

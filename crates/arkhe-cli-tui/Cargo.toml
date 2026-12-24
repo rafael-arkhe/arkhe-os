@@ -14,6 +14,7 @@ test-utils = []
 
 [dependencies]
 arkhe-l10n.workspace = true
+arkhe-os-core = { path = "../arkhe-os-core" }
 arkhe-runtime-client = { workspace = true }
 blake3 = { workspace = true }
 clap = { workspace = true }

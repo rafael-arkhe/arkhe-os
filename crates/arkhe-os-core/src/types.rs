@@ -50,6 +50,9 @@ impl GateResult {
                     "GATE_SIGNATURE_REJECTED" => "GATE_SIGNATURE_REJECTED",
                     "GATE_INCLUSION_PROOF_INVALID" => "GATE_INCLUSION_PROOF_INVALID",
                     "GATE_EVIDENCE_REQUIRED" => "GATE_EVIDENCE_REQUIRED",
+                    "GATE_FORBIDDEN_PICKLE" => "GATE_FORBIDDEN_PICKLE",
+                    "GATE_FORBIDDEN_SSTI" => "GATE_FORBIDDEN_SSTI",
+                    "GATE_INVALID_PORTABLE_FORMAT" => "GATE_INVALID_PORTABLE_FORMAT",
                     _ => "GATE_FAILED",
                 }
             }
@@ -65,7 +68,13 @@ impl GateResult {
             }
         }
         let key = format!("gate.code.{code}");
-        arkhe_l10n::t_for(locale, &key).to_string()
+        if arkhe_l10n::contains_key(&key) {
+            arkhe_l10n::t_for(locale, &key).to_string()
+        } else if let Self::Fail(raw) = self {
+            raw.clone()
+        } else {
+            arkhe_l10n::t_for(locale, &key).to_string()
+        }
     }
 }
 

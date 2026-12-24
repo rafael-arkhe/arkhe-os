@@ -180,3 +180,122 @@ async fn rejects_unregistered_or_drifted_mcp_tool_schema() {
             if name == "get_acal_snapshot" && error_code == "UNDECLARED_ERROR_DRIFT"
     ));
 }
+
+#[tokio::test]
+async fn mcp_submit_work_rejects_pickle_disguised_bytes_rvqs_and_ssti_fail_closed() {
+    // 1. Referência a arquivo .pkl em proposed_work deve falhar fechado
+    let pkl_resp = handle_rpc_async_value(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 101,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "proposed_work": {
+                        "artifact_path": "models/weights.pkl"
+                    }
+                }
+            }
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(pkl_resp["result"]["isError"], true);
+    let pkl_payload: Value =
+        serde_json::from_str(pkl_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(pkl_payload["error_code"], "ARKHE_ARTIFACT_POLICY_VIOLATION");
+    assert_eq!(pkl_payload["policy_code"], "GATE_FORBIDDEN_PICKLE");
+
+    // 2. Pickle protocolo 4 disfarçado como .safetensors em bytes_hex deve falhar fechado
+    let disguised_resp = handle_rpc_async_value(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 102,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "proposed_work": {
+                        "filename": "model.safetensors",
+                        "artifact_bytes_hex": "80049505000000000000007d942e"
+                    }
+                }
+            }
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(disguised_resp["result"]["isError"], true);
+    let disguised_payload: Value = serde_json::from_str(
+        disguised_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        disguised_payload["error_code"],
+        "ARKHE_ARTIFACT_POLICY_VIOLATION"
+    );
+    assert_eq!(disguised_payload["policy_code"], "GATE_FORBIDDEN_PICKLE");
+
+    // 3. .rvqs corrompido em bytes_hex deve falhar fechado
+    let bad_rvqs_resp = handle_rpc_async_value(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 103,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "proposed_work": {
+                        "filename": "broken.rvqs",
+                        "artifact_bytes_hex": "5256515301000000"
+                    }
+                }
+            }
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(bad_rvqs_resp["result"]["isError"], true);
+    let bad_rvqs_payload: Value = serde_json::from_str(
+        bad_rvqs_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        bad_rvqs_payload["error_code"],
+        "ARKHE_ARTIFACT_POLICY_VIOLATION"
+    );
+    assert_eq!(
+        bad_rvqs_payload["policy_code"],
+        "GATE_INVALID_PORTABLE_FORMAT"
+    );
+
+    // 4. Template .jinja com SSTI no prompt deve falhar fechado
+    let ssti_resp = handle_rpc_async_value(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 104,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "{{ ''.__class__.__mro__[1].__subclasses__() }}"
+                }
+            }
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(ssti_resp["result"]["isError"], true);
+    let ssti_payload: Value =
+        serde_json::from_str(ssti_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        ssti_payload["error_code"],
+        "ARKHE_ARTIFACT_POLICY_VIOLATION"
+    );
+    assert_eq!(ssti_payload["policy_code"], "GATE_FORBIDDEN_SSTI");
+}

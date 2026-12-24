@@ -6,6 +6,8 @@ pub fn gate_sanitization(input: &[u8]) -> GateResult {
         GateResult::fail_coded("GATE_EMPTY_INPUT")
     } else if input.len() > 16 * 1024 * 1024 {
         GateResult::fail_coded("GATE_INPUT_TOO_LARGE")
+    } else if arkhe_os_core::formats::detect_pickle_magic(input).is_some() {
+        GateResult::fail_coded("GATE_FORBIDDEN_PICKLE")
     } else {
         GateResult::Pass
     }

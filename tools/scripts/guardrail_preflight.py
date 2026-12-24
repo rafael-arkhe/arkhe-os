@@ -629,6 +629,252 @@ def validate_workflow_checkout_persist_credentials(root: Path) -> int:
     return 0
 
 
+def _strip_yaml_scalar(raw: str) -> str:
+    """Extract a single YAML scalar string, stripping quotes and trailing comments."""
+    text = raw.strip()
+    if not text:
+        return ""
+    if text[0] in {"'", '"'}:
+        quote = text[0]
+        end = text.find(quote, 1)
+        if end != -1:
+            return text[1:end].strip()
+        return text[1:].strip()
+    if " #" in text:
+        text = text.split(" #", 1)[0].strip()
+    elif text.startswith("#"):
+        return ""
+    return text.strip()
+
+
+def _parse_inline_yaml_list(raw: str) -> list[str]:
+    """Parse an inline YAML flow sequence such as `["a/**", "b.yml"]`."""
+    text = raw.strip()
+    if not text.startswith("["):
+        return []
+    close = text.rfind("]")
+    if close == -1:
+        return []
+    inner = text[1:close].strip()
+    if not inner:
+        return []
+    items: list[str] = []
+    buf: list[str] = []
+    in_quote: str | None = None
+    for ch in inner:
+        if in_quote is not None:
+            buf.append(ch)
+            if ch == in_quote:
+                in_quote = None
+        elif ch in {"'", '"'}:
+            in_quote = ch
+            buf.append(ch)
+        elif ch == ",":
+            val = _strip_yaml_scalar("".join(buf))
+            if val:
+                items.append(val)
+            buf = []
+        else:
+            buf.append(ch)
+    tail = _strip_yaml_scalar("".join(buf))
+    if tail:
+        items.append(tail)
+    return items
+
+
+def _github_path_pattern_matches(pattern: str, rel_path: str) -> bool:
+    """Match a GitHub Actions `paths` glob pattern against a POSIX relative path."""
+    regex_parts: list[str] = ["^"]
+    idx = 0
+    length = len(pattern)
+    while idx < length:
+        if pattern[idx : idx + 3] == "**/":
+            regex_parts.append("(?:.*/)?")
+            idx += 3
+        elif pattern[idx : idx + 2] == "**":
+            regex_parts.append(".*")
+            idx += 2
+        elif pattern[idx] == "*":
+            regex_parts.append("[^/]*")
+            idx += 1
+        elif pattern[idx] == "?":
+            regex_parts.append("[^/]")
+            idx += 1
+        else:
+            regex_parts.append(re.escape(pattern[idx]))
+            idx += 1
+    regex_parts.append("$")
+    return re.match("".join(regex_parts), rel_path) is not None
+
+
+def _paths_include_self(patterns: list[str], rel_path: str) -> bool:
+    """Evaluate GitHub Actions `paths` entries in order to check self-path inclusion."""
+    matched = False
+    for raw_pat in patterns:
+        negated = raw_pat.startswith("!")
+        pat = raw_pat[1:] if negated else raw_pat
+        pat = pat.lstrip("/")
+        if pat.startswith("./"):
+            pat = pat[2:]
+        if not pat:
+            continue
+        if _github_path_pattern_matches(pat, rel_path):
+            matched = not negated
+    return matched
+
+
+def _collect_workflow_self_path_violations(
+    workflow_path: Path,
+    rel_path: str,
+) -> tuple[int, list[tuple[int, str]]]:
+    """Scan a workflow's `on:` block (stdlib-only) for `push.paths` / `pull_request.paths`.
+
+    Returns `(checked_triggers_count, violations)` where each violation is `(lineno, reason)`.
+    """
+    lines = workflow_path.read_text(encoding="utf-8").splitlines()
+    total = len(lines)
+    idx = 0
+
+    # Locate the top-level `on:` block.
+    in_on = False
+    while idx < total:
+        raw = lines[idx]
+        stripped = raw.lstrip(" ")
+        if not stripped or stripped.startswith("#"):
+            idx += 1
+            continue
+        indent = len(raw) - len(stripped)
+        if indent == 0 and re.match(r"""^(?:on|'on'|"on")\s*:\s*(?:#.*)?$""", stripped):
+            in_on = True
+            idx += 1
+            break
+        idx += 1
+
+    if not in_on:
+        return 0, []
+
+    on_lines: list[tuple[int, int, str]] = []
+    while idx < total:
+        raw = lines[idx]
+        stripped = raw.lstrip(" ")
+        if not stripped or stripped.startswith("#"):
+            idx += 1
+            continue
+        indent = len(raw) - len(stripped)
+        if indent == 0:
+            break
+        on_lines.append((idx + 1, indent, stripped))
+        idx += 1
+
+    if not on_lines:
+        return 0, []
+
+    event_indent = min(indent for _lineno, indent, _text in on_lines)
+    triggers: list[tuple[str, int, list[str]]] = []
+
+    pos = 0
+    on_total = len(on_lines)
+    while pos < on_total:
+        lineno, indent, text = on_lines[pos]
+        if indent != event_indent:
+            pos += 1
+            continue
+
+        ev_match = re.match(r"""^(?:['"]?(push|pull_request)['"]?)\s*:\s*(?:#.*)?$""", text)
+        pos += 1
+        if not ev_match:
+            continue
+
+        event_name = ev_match.group(1)
+        while pos < on_total and on_lines[pos][1] > event_indent:
+            p_lineno, p_indent, p_text = on_lines[pos]
+            paths_match = re.match(r"""^['"]?paths['"]?\s*:\s*(.*)$""", p_text)
+            if not paths_match:
+                pos += 1
+                continue
+
+            rest = paths_match.group(1).strip()
+            patterns: list[str] = []
+            if rest.startswith("["):
+                patterns = _parse_inline_yaml_list(rest)
+                pos += 1
+            else:
+                pos += 1
+                while pos < on_total:
+                    item_lineno, item_indent, item_text = on_lines[pos]
+                    if item_indent < p_indent:
+                        break
+                    if item_indent == p_indent and not item_text.startswith("- "):
+                        break
+                    if item_text.startswith("- "):
+                        val = _strip_yaml_scalar(item_text[2:])
+                        if val:
+                            patterns.append(val)
+                    elif item_indent <= p_indent:
+                        break
+                    pos += 1
+
+            triggers.append((event_name, p_lineno, patterns))
+
+    violations: list[tuple[int, str]] = []
+    for event_name, paths_lineno, patterns in triggers:
+        if not _paths_include_self(patterns, rel_path):
+            violations.append(
+                (
+                    paths_lineno,
+                    f"gatilho '{event_name}.paths' em '{rel_path}' deve incluir "
+                    f"'{rel_path}' (ou glob abrangente) para auto-validação.",
+                )
+            )
+
+    return len(triggers), violations
+
+
+def validate_workflow_self_paths(root: Path) -> int:
+    workflows_dir = root / ".github" / "workflows"
+    if not workflows_dir.is_dir():
+        print(
+            "::error file=.github/workflows,line=1::[workflow-self-paths] diretório .github/workflows ausente.",
+            file=sys.stderr,
+        )
+        return 1
+
+    workflow_files = sorted(
+        p for p in workflows_dir.iterdir() if p.is_file() and p.suffix in {".yml", ".yaml"}
+    )
+    if not workflow_files:
+        print(
+            "::error file=.github/workflows,line=1::[workflow-self-paths] nenhum workflow encontrado em .github/workflows.",
+            file=sys.stderr,
+        )
+        return 1
+
+    checked_triggers = 0
+    total_errors = 0
+    for wf in workflow_files:
+        rel = wf.relative_to(root).as_posix()
+        count, violations = _collect_workflow_self_path_violations(wf, rel)
+        checked_triggers += count
+        for lineno, msg in violations:
+            print(
+                f"::error file={rel},line={lineno}::[workflow-self-paths] {msg}",
+                file=sys.stderr,
+            )
+            total_errors += 1
+
+    if total_errors:
+        print(
+            f"FAIL: workflow-self-paths found {total_errors} violation(s) across {checked_triggers} path-filtered trigger(s).",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(
+        f"ok: workflow-self-paths verified {checked_triggers} path-filtered trigger(s) across {len(workflow_files)} workflow(s)."
+    )
+    return 0
+
+
 def main() -> int:
     print("[guardrail-preflight] running toml-preflight...")
     if validate_cargo_tomls(ROOT) != 0:
@@ -646,6 +892,10 @@ def main() -> int:
     if validate_workflow_checkout_persist_credentials(ROOT) != 0:
         return 1
 
+    print("[guardrail-preflight] running workflow-self-paths...")
+    if validate_workflow_self_paths(ROOT) != 0:
+        return 1
+
     failed: list[str] = []
     for name, cmd in PREFLIGHT_STEPS:
         print(f"[guardrail-preflight] running {name}...")
@@ -661,7 +911,7 @@ def main() -> int:
         return 1
 
     print(
-        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + checkout-persist-credentials + {len(PREFLIGHT_STEPS)} check(s))."
+        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + checkout-persist-credentials + workflow-self-paths + {len(PREFLIGHT_STEPS)} check(s))."
     )
     return 0
 

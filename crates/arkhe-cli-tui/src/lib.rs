@@ -8,6 +8,7 @@ pub mod interaction;
 pub mod launch;
 pub mod runner;
 pub mod runtime;
+mod runtime_mapping;
 pub mod screens;
 pub mod theme;
 
@@ -20,5 +21,8 @@ pub use data::{
 };
 pub use demo::{DemoDataSource, DEMO_SIMULATOR_VERSION};
 pub use launch::{resolve_launch_mode, CliArgs, LaunchMode};
-pub use runtime::{RuntimeConfig, RuntimeDataSource};
+pub use runtime::{
+    map_component_state, map_components, BudgetDto, ComponentStatusDto, InvariantDto,
+    RuntimeConfig, RuntimeDataSource, WormEventDto,
+};
 pub use theme::Palette;

@@ -1208,6 +1208,45 @@ pub fn inspect_artifact_bytes(
     })
 }
 
+/// Tabela explícita fail-closed de extensões proibidas no protocolo Arkhe.
+pub const FORBIDDEN_EXTENSIONS: &[(&str, &str)] = &[
+    (
+        ".bak",
+        "Backups de MMR ou checkpoint quebram append-only e integridade imutável (.bak)",
+    ),
+    (
+        ".dump",
+        "Arquivos de dump com payloads podem vazar prompts/saídas (.dump)",
+    ),
+    (
+        ".pkl",
+        "Arquivos Python pickle permitem execução arbitrária de código na desserialização (.pkl)",
+    ),
+    (
+        ".pickle",
+        "Arquivos Python pickle permitem execução arbitrária de código na desserialização (.pickle)",
+    ),
+];
+
+/// Política de formatos portáteis AGI registrados explicitamente no protocolo Arkhe.
+pub const PORTABLE_AGI_FORMATS: &[(&str, ArkheFormatCategory)] = &[
+    (".rvf", ArkheFormatCategory::ManifestsAndModels),
+    (".rvqs", ArkheFormatCategory::ManifestsAndModels),
+    (".og", ArkheFormatCategory::ManifestsAndModels),
+    (".graphml", ArkheFormatCategory::ManifestsAndModels),
+    (".dot", ArkheFormatCategory::ManifestsAndModels),
+    (".gai", ArkheFormatCategory::ManifestsAndModels),
+    (".zkagent", ArkheFormatCategory::VerificationAndFrauds),
+    (".jinja", ArkheFormatCategory::InferenceAndExecution),
+    (".j2", ArkheFormatCategory::InferenceAndExecution),
+    (".prompt", ArkheFormatCategory::InferenceAndExecution),
+    (".mdc", ArkheFormatCategory::InferenceAndExecution),
+    (".mtok", ArkheFormatCategory::ManifestsAndModels),
+    (".tflite", ArkheFormatCategory::InferenceAndExecution),
+    (".keras", ArkheFormatCategory::InferenceAndExecution),
+    (".mlmodel", ArkheFormatCategory::InferenceAndExecution),
+];
+
 /// Valida extensões de arquivo com semântica estrita fail-closed
 pub fn validate_extension(filename: &str) -> Result<FormatStatus, FormatError> {
     let lower = filename.to_lowercase();
@@ -1215,18 +1254,13 @@ pub fn validate_extension(filename: &str) -> Result<FormatStatus, FormatError> {
     // 1. Regra fail-closed: Extensões explicitamente proibidas
     if is_forbidden_pickle_filename(filename) {
         return Err(FormatError::Forbidden(
-            "Arquivos Pickle (.pkl/.pickle) são proibidos por risco de execução arbitrária de código na desserialização".into(),
+            "Arquivos Python pickle (.pkl/.pickle) permitem execução arbitrária de código na desserialização".into(),
         ));
     }
-    if lower.ends_with(".bak") {
-        return Err(FormatError::Forbidden(
-            "Backups de MMR ou checkpoint quebram append-only e integridade imutável (.bak)".into(),
-        ));
-    }
-    if lower.ends_with(".dump") {
-        return Err(FormatError::Forbidden(
-            "Arquivos de dump com payloads podem vazar prompts/saídas (.dump)".into(),
-        ));
+    for (ext, reason) in FORBIDDEN_EXTENSIONS {
+        if lower.ends_with(ext) {
+            return Err(FormatError::Forbidden((*reason).into()));
+        }
     }
     if lower.ends_with(".pem") && !lower.contains(".encrypted.") && !lower.contains("cert") {
         // PEM desprotegido para chaves privadas é proibido
@@ -1660,27 +1694,16 @@ pub fn validate_extension(filename: &str) -> Result<FormatStatus, FormatError> {
         ));
     }
 
-    // 3.10 Formatos portáteis AGI reconhecidos pelo ecossistema Arkhe
-    if let Some(kind) = PortableArtifactKind::from_filename(filename) {
-        let category = match kind {
-            PortableArtifactKind::Rvqs
-            | PortableArtifactKind::MtokTokenizer
-            | PortableArtifactKind::BpeMerges
-            | PortableArtifactKind::VocabJson
-            | PortableArtifactKind::TfLite
-            | PortableArtifactKind::Keras
-            | PortableArtifactKind::CoreMlModel => ArkheFormatCategory::ManifestsAndModels,
-            PortableArtifactKind::Rvf => ArkheFormatCategory::ReceiptsAndEvidence,
-            PortableArtifactKind::JinjaTemplate
-            | PortableArtifactKind::OntologyGraph
-            | PortableArtifactKind::GraphMl
-            | PortableArtifactKind::GraphvizDot
-            | PortableArtifactKind::GaiPackage
-            | PortableArtifactKind::ZkAgent
-            | PortableArtifactKind::PromptTemplate
-            | PortableArtifactKind::MdcRule => ArkheFormatCategory::InferenceAndExecution,
-        };
-        return Ok(FormatStatus::Optional(category));
+    // 3.10 Formatos Portáteis AGI (política explícita + nomes canônicos de tokenizador)
+    for (ext, category) in PORTABLE_AGI_FORMATS {
+        if lower.ends_with(ext) {
+            return Ok(FormatStatus::Optional(category.clone()));
+        }
+    }
+    if PortableArtifactKind::from_filename(filename).is_some() {
+        return Ok(FormatStatus::Optional(
+            ArkheFormatCategory::ManifestsAndModels,
+        ));
     }
 
     Err(FormatError::Unrecognized(filename.to_string()))
@@ -1738,6 +1761,43 @@ mod tests {
             validate_extension("private_key.pem"),
             Err(FormatError::Forbidden(_))
         ));
+        assert!(matches!(
+            validate_extension("weights.pkl"),
+            Err(FormatError::Forbidden(_))
+        ));
+        assert!(matches!(
+            validate_extension("model.PICKLE"),
+            Err(FormatError::Forbidden(_))
+        ));
+    }
+
+    #[test]
+    fn test_portable_agi_formats_explicit_policy() {
+        let expected: &[(&str, ArkheFormatCategory)] = &[
+            ("index.rvf", ArkheFormatCategory::ManifestsAndModels),
+            ("shard.rvqs", ArkheFormatCategory::ManifestsAndModels),
+            ("knowledge.og", ArkheFormatCategory::ManifestsAndModels),
+            ("graph.graphml", ArkheFormatCategory::ManifestsAndModels),
+            ("dag.dot", ArkheFormatCategory::ManifestsAndModels),
+            ("agent.gai", ArkheFormatCategory::ManifestsAndModels),
+            ("proof.zkagent", ArkheFormatCategory::VerificationAndFrauds),
+            ("chat.jinja", ArkheFormatCategory::InferenceAndExecution),
+            ("template.j2", ArkheFormatCategory::InferenceAndExecution),
+            ("system.prompt", ArkheFormatCategory::InferenceAndExecution),
+            ("rules.mdc", ArkheFormatCategory::InferenceAndExecution),
+            ("vocab.mtok", ArkheFormatCategory::ManifestsAndModels),
+            ("edge.tflite", ArkheFormatCategory::InferenceAndExecution),
+            ("vision.keras", ArkheFormatCategory::InferenceAndExecution),
+            ("apple.mlmodel", ArkheFormatCategory::InferenceAndExecution),
+        ];
+
+        for (filename, category) in expected {
+            assert_eq!(
+                validate_extension(filename),
+                Ok(FormatStatus::Optional(category.clone())),
+                "política explícita esperada para {filename}"
+            );
+        }
     }
 
     #[test]

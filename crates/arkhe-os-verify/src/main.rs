@@ -5,6 +5,10 @@ use std::process::ExitCode;
 use arkhe_l10n::Locale;
 use arkhe_os_core::types::GateResult;
 use arkhe_os_verify::daemon::{run_boot_check, run_daemon, run_health_check};
+use arkhe_os_verify::release_manifest::{
+    OsReleaseManifestError, OsReleaseManifestV1, OsReleaseManifestVerifier,
+    Sha256ReleaseManifestVerifier,
+};
 use arkhe_os_verify::replication_manifest::ReplicationManifestV1;
 use arkhe_os_verify::verify::{
     decode_hex_array, format_human_report, verify_artifact_report, verify_envelope_report,
@@ -37,6 +41,23 @@ struct Cli {
 enum Commands {
     /// Verifica um artefato (4 gates) ou envelope pós-quântico ML-DSA-65
     Verify(VerifyArgs),
+    /// Verifica o manifesto único de release OS-level (targets, SHA-256 reais e smoke tests)
+    ReleaseManifest(ReleaseManifestArgs),
+}
+
+#[derive(Debug, Args)]
+struct ReleaseManifestArgs {
+    /// Caminho do arquivo release-manifest.json
+    #[arg(value_name = "MANIFEST")]
+    manifest: PathBuf,
+
+    /// Diretório base para resolução dos caminhos relativos dos artefatos (padrão: diretório do manifesto)
+    #[arg(long, value_name = "DIR")]
+    base_dir: Option<PathBuf>,
+
+    /// Emite o relatório estruturado em formato JSON na saída padrão
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(Debug, Args)]
@@ -110,14 +131,17 @@ async fn main() -> ExitCode {
 }
 
 async fn run(cli: Cli) -> Result<VerifyExitCode, String> {
-    if let Some(Commands::Verify(args)) = cli.command {
+    if let Some(command) = cli.command {
         if cli.health || cli.boot_check {
             return Err(
-                "os sinalizadores --health e --boot-check não podem ser combinados com verify"
+                "os sinalizadores --health e --boot-check não podem ser combinados com subcomandos"
                     .to_string(),
             );
         }
-        return run_verify(args);
+        return match command {
+            Commands::Verify(args) => run_verify(args),
+            Commands::ReleaseManifest(args) => run_release_manifest(args),
+        };
     }
 
     if cli.health {
@@ -205,6 +229,66 @@ fn run_verify(args: VerifyArgs) -> Result<VerifyExitCode, String> {
 
     emit_report(&report, args.json)?;
     Ok(report.exit_code_enum())
+}
+
+fn run_release_manifest(args: ReleaseManifestArgs) -> Result<VerifyExitCode, String> {
+    let raw = fs::read(&args.manifest).map_err(|e| {
+        format!(
+            "falha ao ler manifesto de release '{}': {e}",
+            args.manifest.display()
+        )
+    })?;
+    let manifest = OsReleaseManifestV1::parse_json(&raw).map_err(|e| e.to_string())?;
+    let base_dir = args.base_dir.unwrap_or_else(|| {
+        args.manifest
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
+    });
+
+    let verifier = Sha256ReleaseManifestVerifier;
+    match verifier.verify_manifest(&manifest, &base_dir) {
+        Ok(report) => {
+            if args.json {
+                let serialized = serde_json::to_string_pretty(&report)
+                    .map_err(|e| format!("falha ao serializar relatório JSON: {e}"))?;
+                println!("{serialized}");
+            } else {
+                println!(
+                    "arkhe-verify: manifesto de release {} verificado ({} targets, {} artefatos com SHA-256 validado)",
+                    report.release_version,
+                    report.verified_targets.len(),
+                    report.verified_artifacts
+                );
+            }
+            Ok(VerifyExitCode::Verified)
+        }
+        Err(err) => {
+            let exit_code = match &err {
+                OsReleaseManifestError::Sha256Mismatch { .. }
+                | OsReleaseManifestError::InvalidSha256Format { .. }
+                | OsReleaseManifestError::ArtifactSizeMismatch { .. } => {
+                    VerifyExitCode::HashMismatch
+                }
+                _ => VerifyExitCode::MalformedInput,
+            };
+            if args.json {
+                let payload = serde_json::json!({
+                    "status": "FAILED",
+                    "exit_code": exit_code.as_u8(),
+                    "error": err.to_string(),
+                });
+                let serialized = serde_json::to_string_pretty(&payload)
+                    .map_err(|e| format!("falha ao serializar erro JSON: {e}"))?;
+                println!("{serialized}");
+                Ok(exit_code)
+            } else {
+                eprintln!("arkhe-verify: erro no manifesto de release: {err}");
+                Ok(exit_code)
+            }
+        }
+    }
 }
 
 fn missing_envelope_key_report(label: String, envelope_bytes: &[u8]) -> VerifyReport {
@@ -330,7 +414,7 @@ mod tests {
                 assert_eq!(args.evidence, Some(PathBuf::from("/tmp/ev.json")));
                 assert!(args.json);
             }
-            None => panic!("esperado subcomando verify"),
+            _ => panic!("esperado subcomando verify"),
         }
 
         let env_cli = Cli::try_parse_from([
@@ -349,7 +433,28 @@ mod tests {
                 assert_eq!(args.key.as_deref(), Some("/tmp/pk.bin"));
                 assert!(args.json);
             }
-            None => panic!("esperado subcomando verify"),
+            _ => panic!("esperado subcomando verify"),
+        }
+    }
+
+    #[test]
+    fn cli_parses_release_manifest_subcommand() {
+        let cli = Cli::try_parse_from([
+            "arkhe-verify",
+            "release-manifest",
+            "/tmp/release-manifest.json",
+            "--base-dir",
+            "/tmp",
+            "--json",
+        ])
+        .unwrap();
+        match cli.command {
+            Some(Commands::ReleaseManifest(args)) => {
+                assert_eq!(args.manifest, PathBuf::from("/tmp/release-manifest.json"));
+                assert_eq!(args.base_dir, Some(PathBuf::from("/tmp")));
+                assert!(args.json);
+            }
+            _ => panic!("esperado subcomando release-manifest"),
         }
     }
 }

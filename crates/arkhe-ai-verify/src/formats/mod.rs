@@ -11,6 +11,8 @@ pub enum VerifyError {
     OutOfBounds,
     FileNotFound,
     UnsupportedFormat,
+    ForbiddenFormat(String),
+    InvalidPortableArtifact(String),
     IoError(String),
 }
 

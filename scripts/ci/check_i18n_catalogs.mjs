@@ -29,10 +29,6 @@ export const DEFAULT_CATALOG_CANDIDATES = [
   "../arkhe-chain/kernel/arkhe-l10n/locales",
 ];
 
-const CATALOG_DIRS = [
-  "crates/arkhe-l10n/locales",
-];
-
 const SOURCE_DIRS = [
   "crates/arkhe-os-core/src",
   "crates/arkhe-os-verify/src",
@@ -97,7 +93,18 @@ function collectSourceFiles(dirPath, out = []) {
   return out;
 }
 
+function extractGuardedKeys(source) {
+  const guarded = new Set();
+  const re = /\barkhe_l10n::contains_key\(\s*"([^"]+)"\s*\)/g;
+  let m;
+  while ((m = re.exec(source)) !== null) {
+    guarded.add(m[1]);
+  }
+  return guarded;
+}
+
 export function extractReferencedKeys(source) {
+  const guarded = extractGuardedKeys(source);
   const keys = new Set();
   const patterns = [
     /\barkhe_l10n::(?:t|t_fmt)\(\s*"([^"]+)"/g,
@@ -108,10 +115,49 @@ export function extractReferencedKeys(source) {
   for (const re of patterns) {
     let m;
     while ((m = re.exec(source)) !== null) {
-      keys.add(m[1]);
+      if (!guarded.has(m[1])) {
+        keys.add(m[1]);
+      }
     }
   }
   return keys;
+}
+
+function parseCatalogDirArg(argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--catalog-dir") {
+      const next = argv[i + 1];
+      if (!next || next.startsWith("--")) {
+        return {
+          provided: true,
+          value: null,
+          error: "Flag --catalog-dir requires a directory path argument.",
+        };
+      }
+      return { provided: true, value: next, error: null };
+    }
+    if (arg.startsWith("--catalog-dir=")) {
+      const value = arg.slice("--catalog-dir=".length);
+      if (!value) {
+        return {
+          provided: true,
+          value: null,
+          error: "Flag --catalog-dir requires a non-empty directory path argument.",
+        };
+      }
+      return { provided: true, value, error: null };
+    }
+  }
+  return { provided: false, value: null, error: null };
+}
+
+function isExistingDir(dirPath) {
+  try {
+    return fs.statSync(dirPath).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 export function resolveCatalogDirs({
@@ -120,12 +166,53 @@ export function resolveCatalogDirs({
   repoRoot = REPO_ROOT,
   cwd = process.cwd(),
 } = {}) {
-  void argv;
-  void env;
-  void cwd;
+  const cliArg = parseCatalogDirArg(argv);
+  if (cliArg.error) {
+    return { dirs: [], errors: [cliArg.error] };
+  }
+
+  if (cliArg.provided) {
+    const resolved = path.resolve(cwd, cliArg.value);
+    if (!isExistingDir(resolved)) {
+      return {
+        dirs: [],
+        errors: [
+          `Catalog directory specified via --catalog-dir does not exist: ${cliArg.value} (resolved: ${resolved})`,
+        ],
+      };
+    }
+    return { dirs: [resolved], errors: [] };
+  }
+
+  const envValue = typeof env?.ARKHE_L10N_LOCALES_DIR === "string"
+    ? env.ARKHE_L10N_LOCALES_DIR.trim()
+    : "";
+  if (envValue) {
+    const resolved = path.resolve(cwd, envValue);
+    if (!isExistingDir(resolved)) {
+      return {
+        dirs: [],
+        errors: [
+          `Catalog directory specified via ARKHE_L10N_LOCALES_DIR does not exist: ${envValue} (resolved: ${resolved})`,
+        ],
+      };
+    }
+    return { dirs: [resolved], errors: [] };
+  }
+
+  for (const relDir of DEFAULT_CATALOG_CANDIDATES) {
+    const resolved = path.resolve(repoRoot, relDir);
+    if (isExistingDir(resolved)) {
+      return { dirs: [resolved], errors: [] };
+    }
+  }
+
+  const expectedList = DEFAULT_CATALOG_CANDIDATES.join(", ");
   return {
-    dirs: CATALOG_DIRS.map((relDir) => path.resolve(repoRoot, relDir)),
-    errors: [],
+    dirs: [],
+    errors: [
+      `Canonical i18n catalog directory not found. Expected one of: ${expectedList}; or specify explicitly via --catalog-dir <dir> or ARKHE_L10N_LOCALES_DIR.`,
+    ],
   };
 }
 
@@ -137,6 +224,9 @@ export function runCheck({
   sourceDirs = SOURCE_DIRS,
 } = {}) {
   const { dirs, errors } = resolveCatalogDirs({ argv, env, repoRoot, cwd });
+  if (dirs.length === 0) {
+    return { errors, keyCount: 0 };
+  }
   const allKeys = new Set();
 
   for (const catalogDir of dirs) {

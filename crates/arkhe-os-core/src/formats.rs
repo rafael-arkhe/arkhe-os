@@ -45,6 +45,12 @@ pub fn validate_extension(filename: &str) -> Result<FormatStatus, FormatError> {
             "Arquivos de dump com payloads podem vazar prompts/saídas (.dump)".into(),
         ));
     }
+    if lower.ends_with(".pkl") || lower.ends_with(".pickle") {
+        return Err(FormatError::Forbidden(
+            "Arquivos Python pickle são proibidos por execução arbitrária na desserialização (.pkl/.pickle)"
+                .into(),
+        ));
+    }
     if lower.ends_with(".pem") && !lower.contains(".encrypted.") && !lower.contains("cert") {
         // PEM desprotegido para chaves privadas é proibido
         if lower.contains("key") || lower.contains("priv") {
@@ -322,7 +328,13 @@ pub fn validate_extension(filename: &str) -> Result<FormatStatus, FormatError> {
             ArkheFormatCategory::InferenceAndExecution,
         ));
     }
-    if lower.ends_with(".onnx") || lower.ends_with(".safetensors") {
+    if lower.ends_with(".onnx")
+        || lower.ends_with(".safetensors")
+        || lower.ends_with(".rvqs")
+        || lower.ends_with(".tflite")
+        || lower.ends_with(".keras")
+        || lower.ends_with(".mlmodel")
+    {
         return Ok(FormatStatus::Optional(
             ArkheFormatCategory::InferenceAndExecution,
         ));
@@ -532,6 +544,29 @@ mod tests {
             validate_extension("private_key.pem"),
             Err(FormatError::Forbidden(_))
         ));
+        assert!(matches!(
+            validate_extension("weights.pkl"),
+            Err(FormatError::Forbidden(_))
+        ));
+        assert!(matches!(
+            validate_extension("checkpoint.pickle"),
+            Err(FormatError::Forbidden(_))
+        ));
+    }
+
+    #[test]
+    fn test_portable_model_formats_allowed() {
+        for name in ["model.rvqs", "model.tflite", "model.keras", "model.mlmodel"] {
+            assert!(
+                matches!(
+                    validate_extension(name),
+                    Ok(FormatStatus::Optional(
+                        ArkheFormatCategory::InferenceAndExecution
+                    ))
+                ),
+                "formato portátil esperado como permitido: {name}"
+            );
+        }
     }
 
     #[test]

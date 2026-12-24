@@ -32,7 +32,10 @@ impl fmt::Display for VerifyError {
                 write!(f, "FAIL_CLOSED: payload pickle proibido detectado")
             }
             VerifyError::ChecksumMismatch => {
-                write!(f, "divergência de checksum SHA-256 no cabeçalho do artefato")
+                write!(
+                    f,
+                    "divergência de checksum SHA-256 no cabeçalho do artefato"
+                )
             }
             VerifyError::IoError(msg) => write!(f, "erro de E/S ao ler artefato: {msg}"),
         }
@@ -65,6 +68,7 @@ pub trait PortableHeaderParser {
 
 pub mod hdf5;
 pub mod mlpackage;
+pub mod portable;
 pub mod pytorch_lightning;
 pub mod tfgraph;
 pub mod tokenizers;

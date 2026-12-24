@@ -2,24 +2,30 @@
 pkgname=arkhe-os
 pkgver=0.1.0
 pkgrel=0
-pkgdesc="Deterministic Verified Operating System"
-url="https://github.com/arkhe/os"
+pkgdesc="Sistema operacional determinístico e verificável (CLI, TUI, daemons e MCP Server)"
+url="https://github.com/rafael-arkhe/arkhe-os"
 arch="all"
-license="Apache-2.0 OR MIT"
+license="AGPL-3.0-only"
 makedepends="cargo rust"
 depends="bcachefs-tools nftables"
 subpackages="$pkgname-doc"
 
 build() {
-	cargo build --release --workspace
+	cargo build --release --workspace --locked
 }
 
 package() {
-	mkdir -p "$pkgdir"/usr/bin
-	mkdir -p "$pkgdir"/usr/lib/systemd/system
-	mkdir -p "$pkgdir"/etc/arkhe
-	mkdir -p "$pkgdir"/var/lib/arkhe
-	mkdir -p "$pkgdir"/usr/share/man/man1
+	install -dm755 "$pkgdir"/usr/bin
+	install -dm755 "$pkgdir"/usr/lib/systemd/system
+	install -dm755 "$pkgdir"/etc/arkhe
+	install -dm755 "$pkgdir"/var/lib/arkhe
+	install -dm755 "$pkgdir"/usr/share/man/man1
 
-	cp target/release/arkhe-* "$pkgdir"/usr/bin/ 2>/dev/null || true
+	for bin in arkhe arkhe-tui arkhe-mcp arkhe-os arkhe-verify arkhe-wormgraph; do
+		install -Dm755 "target/release/$bin" "$pkgdir/usr/bin/$bin"
+	done
+
+	for unit in packaging/arkhe-os/etc/systemd/system/*; do
+		install -Dm644 "$unit" "$pkgdir/usr/lib/systemd/system/$(basename "$unit")"
+	done
 }

@@ -1,17 +1,20 @@
-# PREVIEW / DESENVOLVIMENTO LOCAL APENAS (NÃO PRODUÇÃO).
-# O binário arkhe-tui exibe apenas dados sintéticos (--demo) e não substitui um console de nó em produção.
+# Empacotamento AppImage unificado do Arkhe OS (CLI, TUI e MCP Server).
+# O entrypoint gráfico padrão executa arkhe-tui; arkhe e arkhe-mcp ficam disponíveis em AppDir/usr/bin/.
 version: 1
 script:
-  - cargo build --release --bin arkhe-tui
+  - cargo build --release --locked --bin arkhe --bin arkhe-tui --bin arkhe-mcp --bin arkhe-verify
   - mkdir -p AppDir/usr/bin
-  - cp target/release/arkhe-tui AppDir/usr/bin/
+  - install -Dm755 target/release/arkhe AppDir/usr/bin/arkhe
+  - install -Dm755 target/release/arkhe-tui AppDir/usr/bin/arkhe-tui
+  - install -Dm755 target/release/arkhe-mcp AppDir/usr/bin/arkhe-mcp
+  - install -Dm755 target/release/arkhe-verify AppDir/usr/bin/arkhe-verify
 AppDir:
   path: ./AppDir
   app_info:
-    id: org.arkhe.Os.TuiPreview
-    name: Arkhe OS TUI (Demo Preview)
+    id: org.arkhe.Os
+    name: Arkhe OS (CLI, TUI e MCP)
     icon: utilities-terminal
-    version: 0.1.0-preview
+    version: 0.1.0
     exec: usr/bin/arkhe-tui
     exec_args: --demo
 AppImage:

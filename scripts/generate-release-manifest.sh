@@ -1,11 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Gerador canônico do manifesto único de release OS-level (Loop 0tQjHiXVjmM).
+# Gerador canônico do manifesto único de release OS-level (Loop 0tQjHiXVjmM)
+# e wrapper fino fail-closed para `arkhe-verify release-manifest` quando
+# `ARKHE_NODE_BINARY` é informado explicitamente.
 # Falha fechado se qualquer receita OS-level, binário obrigatório, smoke test ou SHA-256 falhar.
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="${1:-dist}"
+
+if [ -n "${ARKHE_NODE_BINARY:-}" ]; then
+    TEMPLATE_DIR="${ARKHE_RELEASE_TEMPLATE_DIR:-release/template}"
+
+    if [ -n "${ARKHE_VERIFY_BIN:-}" ] && [ -x "${ARKHE_VERIFY_BIN}" ]; then
+        VERIFY_CMD=("${ARKHE_VERIFY_BIN}")
+    elif [ -x "target/release/arkhe-verify" ]; then
+        VERIFY_CMD=("target/release/arkhe-verify")
+    elif [ -x "target/debug/arkhe-verify" ]; then
+        VERIFY_CMD=("target/debug/arkhe-verify")
+    else
+        VERIFY_CMD=("cargo" "run" "--locked" "-p" "arkhe-os-verify" "--bin" "arkhe-verify" "--")
+    fi
+
+    EXTRA_ARGS=("--binary" "${ARKHE_NODE_BINARY}")
+    if [ -d "${TEMPLATE_DIR}" ]; then
+        EXTRA_ARGS+=("--template-dir" "${TEMPLATE_DIR}")
+    fi
+
+    "${VERIFY_CMD[@]}" release-manifest generate \
+        --dist-dir "${DIST_DIR}" \
+        "${EXTRA_ARGS[@]}"
+
+    "${VERIFY_CMD[@]}" release-manifest verify \
+        --dist-dir "${DIST_DIR}"
+    exit 0
+fi
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p "$DIST_DIR"
 DIST_ABS="$(cd "$DIST_DIR" && pwd)"
 

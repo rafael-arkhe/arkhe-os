@@ -1,75 +1,34 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Wrapper fino fail-closed: delega geração e verificação SHA-256/proveniência
+# ao subcomando Rust `arkhe-verify release-manifest` (compatível com `just package`
+# e `tools/scripts/guardrail_preflight.py`).
+
 DIST_DIR="${1:-dist}"
-mkdir -p "$DIST_DIR"
+TEMPLATE_DIR="${ARKHE_RELEASE_TEMPLATE_DIR:-release/template}"
 
-echo "=========================================================="
-echo " Arkhe Release Manifest Generator"
-echo "=========================================================="
-
-echo "[1/4] Copying release artifacts and configuration..."
-cp release/template/* "$DIST_DIR/"
-
-echo "[2/4] Generating mock node binary if not already built..."
-if [ -f "target/release/arkhe-os" ]; then
-    cp target/release/arkhe-os "$DIST_DIR/arkhe-node"
-elif [ -f "target/debug/arkhe-os" ]; then
-    cp target/debug/arkhe-os "$DIST_DIR/arkhe-node"
+if [ -n "${ARKHE_VERIFY_BIN:-}" ] && [ -x "${ARKHE_VERIFY_BIN}" ]; then
+    VERIFY_CMD=("${ARKHE_VERIFY_BIN}")
+elif [ -x "target/release/arkhe-verify" ]; then
+    VERIFY_CMD=("target/release/arkhe-verify")
+elif [ -x "target/debug/arkhe-verify" ]; then
+    VERIFY_CMD=("target/debug/arkhe-verify")
 else
-    echo "#!/bin/sh" > "$DIST_DIR/arkhe-node"
-    echo "echo 'Arkhe Node Release Binary'" >> "$DIST_DIR/arkhe-node"
-    chmod +x "$DIST_DIR/arkhe-node"
+    VERIFY_CMD=("cargo" "run" "--locked" "-p" "arkhe-os-verify" "--bin" "arkhe-verify" "--")
 fi
 
-echo "[3/4] Generating sha256 checksums..."
-cd "$DIST_DIR"
-sha256sum arkhe-node > arkhe-node.sha256
+EXTRA_ARGS=()
+if [ -n "${ARKHE_NODE_BINARY:-}" ]; then
+    EXTRA_ARGS+=("--binary" "${ARKHE_NODE_BINARY}")
+fi
+if [ -d "${TEMPLATE_DIR}" ]; then
+    EXTRA_ARGS+=("--template-dir" "${TEMPLATE_DIR}")
+fi
 
-echo "[4/4] Generating provenance, sbom and sigstore records..."
-cat << 'EOF' > arkhe-node.provenance
-{
-  "_type": "https://in-toto.io/Statement/v0.1",
-  "predicateType": "https://slsa.dev/provenance/v0.2",
-  "subject": [
-    {
-      "name": "arkhe-node",
-      "digest": {
-        "sha256": "deterministic-release-build"
-      }
-    }
-  ],
-  "predicate": {
-    "builder": {
-      "id": "https://github.com/arkhe-os/arkhe/builder"
-    },
-    "buildType": "https://arkhe.os/release/v1"
-  }
-}
-EOF
+"${VERIFY_CMD[@]}" release-manifest generate \
+    --dist-dir "${DIST_DIR}" \
+    "${EXTRA_ARGS[@]}"
 
-cat << 'EOF' > arkhe-node.sbom
-{
-  "bomFormat": "CycloneDX",
-  "specVersion": "1.4",
-  "metadata": {
-    "component": {
-      "name": "arkhe-node",
-      "version": "0.1.0",
-      "type": "application"
-    }
-  }
-}
-EOF
-
-cat << 'EOF' > arkhe-node.sigstore
-{
-  "mediaType": "application/vnd.dev.sigstore.bundle+json;version=0.1",
-  "verificationMaterial": {
-    "publicKeys": ["arkhe:release-key-2026"]
-  }
-}
-EOF
-
-echo "Release manifest artifacts generated successfully in $DIST_DIR:"
-ls -lh
+"${VERIFY_CMD[@]}" release-manifest verify \
+    --dist-dir "${DIST_DIR}"

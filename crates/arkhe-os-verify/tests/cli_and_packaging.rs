@@ -605,3 +605,219 @@ fn arkhe_verify_mldsa65_envelope_subcommand_blocks_downgrade() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn arkhe_verify_release_manifest_subcommand_fail_closed() {
+    use arkhe_os_verify::{
+        is_valid_sha256_hex, sha256_hex, OsReleaseManifest, RELEASE_MANIFEST_FILENAME,
+        RELEASE_MANIFEST_SCHEMA_V1,
+    };
+
+    let workspace_root: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates/")
+        .parent()
+        .expect("raiz do workspace")
+        .to_path_buf();
+
+    let dir = make_temp_test_dir("release-manifest");
+    let dist_dir = dir.join("dist");
+    let template_dir = workspace_root.join("release/template");
+
+    // 1. Fail-closed: binário ausente falha sem fabricar stub sintético.
+    let missing_bin = dir.join("nao-existe-arkhe-os");
+    let missing_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "release-manifest",
+            "generate",
+            "--dist-dir",
+            dist_dir.to_str().unwrap(),
+            "--binary",
+            missing_bin.to_str().unwrap(),
+            "--template-dir",
+            template_dir.to_str().unwrap(),
+        ])
+        .output()
+        .expect("falha ao executar release-manifest generate com binário ausente");
+    assert_eq!(missing_out.status.code(), Some(1));
+    assert!(
+        !dist_dir.join("arkhe-node").exists(),
+        "stub sintético não pode ser criado em falha fail-closed"
+    );
+
+    // 2. Fail-closed: binário stub sintético é rejeitado explicitamente.
+    let mock_bin = dir.join("mock-arkhe-os");
+    fs::write(&mock_bin, b"#!/bin/sh\necho 'Arkhe Node Release Binary'\n")
+        .expect("gravar stub sintético");
+    let mock_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "release-manifest",
+            "generate",
+            "--dist-dir",
+            dist_dir.to_str().unwrap(),
+            "--binary",
+            mock_bin.to_str().unwrap(),
+        ])
+        .output()
+        .expect("falha ao executar release-manifest generate com stub sintético");
+    assert_eq!(mock_out.status.code(), Some(1));
+
+    // 3. Geração válida com binário real e template de release.
+    let real_bin = dir.join("arkhe-os-bin");
+    let bin_payload = b"\x7fELF-arkhe-os-release-test-payload-v1";
+    fs::write(&real_bin, bin_payload).expect("gravar binário de teste");
+    let expected_node_sha = sha256_hex(bin_payload);
+
+    let gen_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "release-manifest",
+            "generate",
+            "--dist-dir",
+            dist_dir.to_str().unwrap(),
+            "--binary",
+            real_bin.to_str().unwrap(),
+            "--template-dir",
+            template_dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar release-manifest generate");
+    assert_eq!(
+        gen_out.status.code(),
+        Some(0),
+        "release-manifest generate falhou: stdout={}, stderr={}",
+        String::from_utf8_lossy(&gen_out.stdout),
+        String::from_utf8_lossy(&gen_out.stderr)
+    );
+
+    let manifest: OsReleaseManifest =
+        serde_json::from_slice(&gen_out.stdout).expect("stdout deve ser OsReleaseManifest válido");
+    assert_eq!(manifest.schema_version, RELEASE_MANIFEST_SCHEMA_V1);
+    assert!(is_valid_sha256_hex(&manifest.manifest_sha256));
+    let node_entry = manifest
+        .node_binary_entry()
+        .expect("arkhe-node presente no manifesto");
+    assert_eq!(node_entry.sha256, expected_node_sha);
+    assert_eq!(node_entry.size_bytes, bin_payload.len() as u64);
+
+    // Proveniência deve conter o SHA-256 real e nunca o placeholder histórico.
+    let prov_text =
+        fs::read_to_string(dist_dir.join("arkhe-node.provenance")).expect("ler provenance");
+    assert!(prov_text.contains(&expected_node_sha));
+    assert!(!prov_text.contains("deterministic-release-build"));
+
+    // 4. Verificação bem-sucedida em diretório intacto.
+    let ver_ok = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "release-manifest",
+            "verify",
+            "--dist-dir",
+            dist_dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar release-manifest verify");
+    assert_eq!(ver_ok.status.code(), Some(0));
+    let ver_ok_json: serde_json::Value =
+        serde_json::from_slice(&ver_ok.stdout).expect("JSON válido em verify");
+    assert_eq!(ver_ok_json["status"], "VERIFIED");
+    assert_eq!(ver_ok_json["exit_code"], 0);
+    assert_eq!(ver_ok_json["artifacts_verified"], manifest.artifacts.len());
+
+    // 5. Fail-closed: adulteração do binário retorna exit code 2 (HashMismatch).
+    fs::write(dist_dir.join("arkhe-node"), b"adulterated-bytes").expect("adulterar arkhe-node");
+    let tampered_bin_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "release-manifest",
+            "verify",
+            "--dist-dir",
+            dist_dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar verify em binário adulterado");
+    assert_eq!(tampered_bin_out.status.code(), Some(2));
+    let tampered_bin_json: serde_json::Value =
+        serde_json::from_slice(&tampered_bin_out.stdout).expect("JSON válido em falha");
+    assert_eq!(tampered_bin_json["status"], "FAILED");
+    assert_eq!(tampered_bin_json["exit_code"], 2);
+
+    // Restaura binário e verifica fail-closed em proveniência adulterada.
+    fs::write(dist_dir.join("arkhe-node"), bin_payload).expect("restaurar arkhe-node");
+    let orig_prov = prov_text.clone();
+    fs::write(
+        dist_dir.join("arkhe-node.provenance"),
+        orig_prov.replace(&expected_node_sha, "deterministic-release-build"),
+    )
+    .expect("adulterar provenance");
+    let tampered_prov_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "release-manifest",
+            "verify",
+            "--dist-dir",
+            dist_dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar verify em provenance adulterada");
+    assert_eq!(tampered_prov_out.status.code(), Some(2));
+    fs::write(dist_dir.join("arkhe-node.provenance"), &orig_prov).expect("restaurar provenance");
+
+    // 6. Fail-closed: adulteração do manifesto JSON rejeitada.
+    let manifest_path = dist_dir.join(RELEASE_MANIFEST_FILENAME);
+    let orig_manifest = fs::read_to_string(&manifest_path).expect("ler release-manifest.json");
+    fs::write(
+        &manifest_path,
+        orig_manifest.replace(&expected_node_sha, "deterministic-release-build"),
+    )
+    .expect("adulterar release-manifest.json");
+    let tampered_manifest_out = Command::new(env!("CARGO_BIN_EXE_arkhe-verify"))
+        .args([
+            "release-manifest",
+            "verify",
+            "--dist-dir",
+            dist_dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("falha ao executar verify em manifesto adulterado");
+    assert_eq!(tampered_manifest_out.status.code(), Some(1));
+
+    // 7. Wrapper fino scripts/generate-release-manifest.sh funciona com binário real
+    // e falha fechado quando o binário não existe.
+    let wrapper_dist = dir.join("wrapper-dist");
+    let wrapper_ok = Command::new("bash")
+        .current_dir(&workspace_root)
+        .env("ARKHE_VERIFY_BIN", env!("CARGO_BIN_EXE_arkhe-verify"))
+        .env("ARKHE_NODE_BINARY", &real_bin)
+        .args([
+            "scripts/generate-release-manifest.sh",
+            wrapper_dist.to_str().unwrap(),
+        ])
+        .output()
+        .expect("falha ao executar wrapper generate-release-manifest.sh");
+    assert!(
+        wrapper_ok.status.success(),
+        "wrapper falhou: stdout={}, stderr={}",
+        String::from_utf8_lossy(&wrapper_ok.stdout),
+        String::from_utf8_lossy(&wrapper_ok.stderr)
+    );
+    assert!(wrapper_dist.join(RELEASE_MANIFEST_FILENAME).is_file());
+
+    let wrapper_fail = Command::new("bash")
+        .current_dir(&workspace_root)
+        .env("ARKHE_VERIFY_BIN", env!("CARGO_BIN_EXE_arkhe-verify"))
+        .env("ARKHE_NODE_BINARY", &missing_bin)
+        .args([
+            "scripts/generate-release-manifest.sh",
+            dir.join("wrapper-fail-dist").to_str().unwrap(),
+        ])
+        .output()
+        .expect("falha ao executar wrapper fail-closed");
+    assert!(
+        !wrapper_fail.status.success(),
+        "wrapper deve falhar fechado quando ARKHE_NODE_BINARY não existe"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

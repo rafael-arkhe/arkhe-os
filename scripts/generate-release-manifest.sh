@@ -56,9 +56,17 @@ mkdir -p \
     "$DIST_ABS/packaging/appimage" \
     "$DIST_ABS/packaging/arch" \
     "$DIST_ABS/packaging/systemd" \
+    "$DIST_ABS/bindings/c" \
+    "$DIST_ABS/bindings/python" \
     "$DIST_ABS/bin"
 
 cp "$REPO_ROOT"/release/template/* "$DIST_ABS/"
+if [ ! -s "$DIST_ABS/arkverify.wasm" ]; then
+    echo "ERRO: artefato obrigatório ausente ou vazio: $DIST_ABS/arkverify.wasm" >&2
+    exit 1
+fi
+install -Dm644 "$REPO_ROOT/bindings/c/arkhe_ffi.h" "$DIST_ABS/bindings/c/arkhe_ffi.h"
+install -Dm644 "$REPO_ROOT/bindings/python/arkhe_ffi.py" "$DIST_ABS/bindings/python/arkhe_ffi.py"
 install -Dm644 "$REPO_ROOT/packaging/alpine/APKBUILD" "$DIST_ABS/packaging/alpine/APKBUILD"
 install -Dm644 "$REPO_ROOT/packaging/appimage/AppImageBuilder.yml" "$DIST_ABS/packaging/appimage/AppImageBuilder.yml"
 install -Dm644 "$REPO_ROOT/packaging/arch/PKGBUILD" "$DIST_ABS/packaging/arch/PKGBUILD"
@@ -92,6 +100,7 @@ required = (
     "version: 1",
     "AppDir:",
     "exec: usr/bin/arkhe-tui",
+    "arkhe-os",
     "arkhe-tui",
     "arkhe-mcp",
     "arkhe-verify",
@@ -100,6 +109,8 @@ required = (
 missing = [token for token in required if token not in text]
 if missing:
     raise SystemExit(f"ERRO: smoke test AppImageBuilder.yml falhou — ausentes: {', '.join(missing)}")
+if "--demo" in text:
+    raise SystemExit("ERRO: smoke test AppImageBuilder.yml falhou — modo --demo forçado é proibido em produção")
 PY
 
 # Smoke test: PKGBUILD
@@ -182,15 +193,17 @@ else
     GENERATED_AT_UTC="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 fi
 
-python3 - "$DIST_ABS" "$RELEASE_VERSION" "$GENERATED_AT_UTC" <<'PY'
+python3 - "$DIST_ABS" "$RELEASE_VERSION" "$GENERATED_AT_UTC" "$REPO_ROOT" <<'PY'
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 dist_dir = Path(sys.argv[1])
 release_version = sys.argv[2]
 generated_at_utc = sys.argv[3]
+repo_root = Path(sys.argv[4])
 
 def artifact_entry(rel_path: str) -> dict:
     full = dist_dir / rel_path
@@ -262,11 +275,14 @@ manifest = {
             "artifacts": [
                 artifact_entry("bin/arkhe"),
                 artifact_entry("bin/arkhe-tui"),
+                artifact_entry("arkverify.wasm"),
+                artifact_entry("bindings/c/arkhe_ffi.h"),
+                artifact_entry("bindings/python/arkhe_ffi.py"),
             ],
             "smoke_test": {
                 "status": "passed",
                 "command": "bin/arkhe --help && bin/arkhe-tui --help && bin/arkhe-verify --health",
-                "summary": "CLI unificada (arkhe), TUI (arkhe-tui) e verificação de saúde (arkhe-verify) aprovados.",
+                "summary": "CLI unificada (arkhe), TUI (arkhe-tui), arkverify.wasm, bindings FFI e verificação de saúde (arkhe-verify) aprovados.",
             },
         },
         {
@@ -315,17 +331,64 @@ provenance = {
     json.dumps(provenance, indent=2) + "\n", encoding="utf-8"
 )
 
+meta_proc = subprocess.run(
+    [
+        "cargo",
+        "metadata",
+        "--format-version",
+        "1",
+        "--locked",
+        "--manifest-path",
+        str(repo_root / "Cargo.toml"),
+    ],
+    capture_output=True,
+    text=True,
+    check=False,
+)
+if meta_proc.returncode != 0:
+    raise SystemExit(
+        f"ERRO: falha ao gerar SBOM via cargo metadata --locked: {meta_proc.stderr.strip()}"
+    )
+cargo_meta = json.loads(meta_proc.stdout)
+components = []
+seen_components = set()
+for pkg in sorted(
+    cargo_meta.get("packages", []),
+    key=lambda p: (p.get("name", ""), p.get("version", "")),
+):
+    name = pkg.get("name", "")
+    version = pkg.get("version", "")
+    if not name or not version or (name, version) in seen_components:
+        continue
+    seen_components.add((name, version))
+    comp = {
+        "type": "library",
+        "name": name,
+        "version": version,
+        "purl": f"pkg:cargo/{name}@{version}",
+    }
+    lic = pkg.get("license")
+    if lic:
+        comp["licenses"] = [{"expression": lic}]
+    components.append(comp)
+
+if not components:
+    raise SystemExit("ERRO: cargo metadata --locked não retornou componentes para o SBOM CycloneDX")
+
 sbom = {
     "bomFormat": "CycloneDX",
     "specVersion": "1.4",
+    "version": 1,
     "metadata": {
+        "timestamp": generated_at_utc,
         "component": {
             "name": "arkhe-os",
             "version": release_version,
             "type": "operating-system",
             "hashes": [{"alg": "SHA-256", "content": manifest_sha256}],
-        }
+        },
     },
+    "components": components,
 }
 (dist_dir / "release-manifest.sbom.json").write_text(
     json.dumps(sbom, indent=2) + "\n", encoding="utf-8"

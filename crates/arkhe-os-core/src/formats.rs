@@ -573,6 +573,43 @@ mod tests {
             validate_extension("private_key.pem"),
             Err(FormatError::Forbidden(_))
         ));
+        assert!(matches!(
+            validate_extension("weights.pkl"),
+            Err(FormatError::Forbidden(_))
+        ));
+        assert!(matches!(
+            validate_extension("model.PICKLE"),
+            Err(FormatError::Forbidden(_))
+        ));
+    }
+
+    #[test]
+    fn test_portable_agi_formats_explicit_policy() {
+        let expected: &[(&str, ArkheFormatCategory)] = &[
+            ("index.rvf", ArkheFormatCategory::ManifestsAndModels),
+            ("shard.rvqs", ArkheFormatCategory::ManifestsAndModels),
+            ("knowledge.og", ArkheFormatCategory::ManifestsAndModels),
+            ("graph.graphml", ArkheFormatCategory::ManifestsAndModels),
+            ("dag.dot", ArkheFormatCategory::ManifestsAndModels),
+            ("agent.gai", ArkheFormatCategory::ManifestsAndModels),
+            ("proof.zkagent", ArkheFormatCategory::VerificationAndFrauds),
+            ("chat.jinja", ArkheFormatCategory::InferenceAndExecution),
+            ("template.j2", ArkheFormatCategory::InferenceAndExecution),
+            ("system.prompt", ArkheFormatCategory::InferenceAndExecution),
+            ("rules.mdc", ArkheFormatCategory::InferenceAndExecution),
+            ("vocab.mtok", ArkheFormatCategory::ManifestsAndModels),
+            ("edge.tflite", ArkheFormatCategory::InferenceAndExecution),
+            ("vision.keras", ArkheFormatCategory::InferenceAndExecution),
+            ("apple.mlmodel", ArkheFormatCategory::InferenceAndExecution),
+        ];
+
+        for (filename, category) in expected {
+            assert_eq!(
+                validate_extension(filename),
+                Ok(FormatStatus::Optional(category.clone())),
+                "política explícita esperada para {filename}"
+            );
+        }
     }
 
     #[test]

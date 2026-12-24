@@ -36,6 +36,7 @@ pub use crate::catalog::{
     CanonicalMcpToolCatalog, CanonicalToolEntry, CanonicalToolId, CatalogValidationError,
     ToolAnnotations, ToolDefinition,
 };
+pub use crate::rpc_runtime_client::{RuntimeHttpClient, DEFAULT_RUNTIME_TIMEOUT};
 
 /// Envelope JSON-RPC 2.0 estrito aceito pela fronteira MCP (`deny_unknown_fields`).
 #[derive(Debug, Clone, Deserialize)]
@@ -255,16 +256,6 @@ impl McpErrorPayload {
             MCP_HTTP_DOC_URL,
         )
     }
-}
-
-/// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
-pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Adaptador assíncrono de `arkhe-ai-mcp` sobre o SDK canônico [`ArkheRuntimeClient`].
-#[derive(Debug, Clone)]
-pub struct RuntimeHttpClient {
-    base_url: String,
-    sdk: ArkheRuntimeClient,
 }
 
 impl RuntimeHttpClient {

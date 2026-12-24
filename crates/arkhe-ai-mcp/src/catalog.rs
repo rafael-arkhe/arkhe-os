@@ -324,6 +324,7 @@ impl CanonicalMcpToolCatalog {
                 allowed_error_codes: vec![
                     "ARKHE_RUNTIME_URL_UNCONFIGURED".to_string(),
                     "ARKHE_RUNTIME_REQUEST_FAILED".to_string(),
+                    "ARKHE_ARTIFACT_POLICY_VIOLATION".to_string(),
                 ],
                 available_in_sync_rpc: false,
             },

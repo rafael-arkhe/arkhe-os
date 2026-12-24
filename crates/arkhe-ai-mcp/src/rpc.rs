@@ -1,6 +1,10 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arkhe_l10n::{t_for, Locale};
+use arkhe_os_core::formats::{
+    assert_not_pickle, inspect_artifact_bytes, is_forbidden_pickle_filename,
+    validate_jinja_anti_ssti, ArtifactPolicyError,
+};
 use arkhe_os_core::status::component_status;
 use arkhe_runtime_client::{
     ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
@@ -538,6 +542,120 @@ impl RuntimeHttpClient {
 
 fn is_valid_hex64(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Valida fail-closed referências de artefatos, payloads binários em hex e templates Jinja
+/// presentes nos argumentos de `arkhe_submit_work` antes do encaminhamento ao `arkhe-runtime`.
+pub fn validate_submit_work_artifacts(
+    args: &SubmitWorkArgs,
+    raw_args: &Value,
+) -> Result<(), ArtifactPolicyError> {
+    if let Some(prompt) = args.prompt.as_deref() {
+        if prompt.contains("{{") || prompt.contains("{%") {
+            validate_jinja_anti_ssti("prompt", prompt)?;
+        }
+    }
+    if let Some(proposed) = args.proposed_work.as_ref() {
+        validate_json_value_artifacts(proposed)?;
+    }
+    if let Some(intent) = args.intent.as_ref() {
+        validate_json_value_artifacts(intent)?;
+    }
+    if let Some(obj) = raw_args.as_object() {
+        for (k, v) in obj {
+            if k != "proposed_work" && k != "intent" && k != "prompt" {
+                validate_json_value_artifacts(v)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_json_value_artifacts(value: &Value) -> Result<(), ArtifactPolicyError> {
+    match value {
+        Value::Object(map) => {
+            let filename = [
+                "filename",
+                "artifact_path",
+                "model_path",
+                "template_path",
+                "file",
+                "path",
+                "artifact",
+            ]
+            .iter()
+            .find_map(|key| map.get(*key).and_then(Value::as_str));
+
+            if let Some(name) = filename {
+                if is_forbidden_pickle_filename(name) {
+                    return Err(ArtifactPolicyError::ForbiddenPickleExtension {
+                        filename: name.to_string(),
+                    });
+                }
+            }
+
+            if let Some(hex_str) = map
+                .get("artifact_bytes_hex")
+                .or_else(|| map.get("bytes_hex"))
+                .and_then(Value::as_str)
+            {
+                let bytes = hex::decode(hex_str.trim()).map_err(|err| {
+                    ArtifactPolicyError::InvalidStructuredFormat {
+                        filename: filename.unwrap_or("<inline>").to_string(),
+                        format: "hex".to_string(),
+                        detail: format!("hexadecimal inválido em payload de artefato: {err}"),
+                    }
+                })?;
+                if let Some(name) = filename {
+                    inspect_artifact_bytes(name, &bytes)?;
+                } else {
+                    assert_not_pickle("<inline>", &bytes)?;
+                }
+            }
+
+            if let Some(content) = map
+                .get("content")
+                .or_else(|| map.get("template"))
+                .or_else(|| map.get("jinja"))
+                .and_then(Value::as_str)
+            {
+                if let Some(name) = filename {
+                    inspect_artifact_bytes(name, content.as_bytes())?;
+                } else if map.contains_key("template") || map.contains_key("jinja") {
+                    validate_jinja_anti_ssti("inline.jinja", content)?;
+                }
+            }
+
+            for (key, val) in map {
+                let lower_key = key.to_ascii_lowercase();
+                if let Some(s) = val.as_str() {
+                    if (lower_key.contains("path")
+                        || lower_key.contains("file")
+                        || lower_key.contains("artifact")
+                        || lower_key.contains("model")
+                        || lower_key.contains("template")
+                        || lower_key == "uri"
+                        || lower_key == "name")
+                        && is_forbidden_pickle_filename(s)
+                    {
+                        return Err(ArtifactPolicyError::ForbiddenPickleExtension {
+                            filename: s.to_string(),
+                        });
+                    }
+                } else {
+                    validate_json_value_artifacts(val)?;
+                }
+            }
+            Ok(())
+        }
+        Value::Array(items) => {
+            for item in items {
+                validate_json_value_artifacts(item)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Retorna o catálogo tipado de ferramentas MCP derivado de [`CanonicalMcpToolCatalog`].
@@ -1102,31 +1220,44 @@ pub async fn handle_rpc_async_value_for_locale(
             if let Err(err) = catalog.validate_tool_call(&params.name, Some(&raw_args)) {
                 return catalog_validation_error_value(id, &err);
             }
-            match runtime {
-                Some(client) => match client.submit_work_from_parsed(&args, &raw_args).await {
-                    Ok(res) => (res, false),
-                    Err(err) => (
-                        json!({
-                            "configured": true,
-                            "error_code": "ARKHE_RUNTIME_REQUEST_FAILED",
-                            "error": err,
-                        }),
-                        true,
-                    ),
-                },
-                None => {
-                    let err = McpErrorPayload::runtime_url_unconfigured();
-                    (
-                        json!({
-                            "configured": false,
-                            "error": err.message,
-                            "error_code": err.error_code,
-                            "message": err.message,
-                            "hint": err.hint,
-                            "doc_url": err.doc_url,
-                        }),
-                        true,
-                    )
+            if let Err(err) = validate_submit_work_artifacts(&args, &raw_args) {
+                (
+                    json!({
+                        "configured": runtime.is_some(),
+                        "error_code": "ARKHE_ARTIFACT_POLICY_VIOLATION",
+                        "policy_code": err.code(),
+                        "error": err.to_string(),
+                        "message": err.to_string(),
+                    }),
+                    true,
+                )
+            } else {
+                match runtime {
+                    Some(client) => match client.submit_work_from_parsed(&args, &raw_args).await {
+                        Ok(res) => (res, false),
+                        Err(err) => (
+                            json!({
+                                "configured": true,
+                                "error_code": "ARKHE_RUNTIME_REQUEST_FAILED",
+                                "error": err,
+                            }),
+                            true,
+                        ),
+                    },
+                    None => {
+                        let err = McpErrorPayload::runtime_url_unconfigured();
+                        (
+                            json!({
+                                "configured": false,
+                                "error": err.message,
+                                "error_code": err.error_code,
+                                "message": err.message,
+                                "hint": err.hint,
+                                "doc_url": err.doc_url,
+                            }),
+                            true,
+                        )
+                    }
                 }
             }
         }

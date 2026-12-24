@@ -380,6 +380,7 @@ version = "0.1.0"
 dependencies = [
  "arkhe-cli-tui",
  "arkhe-l10n",
+ "arkhe-os-core",
  "arkhe-runtime-client",
  "axum",
  "blake3",

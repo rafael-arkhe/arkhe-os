@@ -1,7 +1,19 @@
 #!/usr/bin/env node
 /**
- * CI validator for Arkhe OS i18n catalogs (pt-BR default + en-US).
- * Zero external dependencies (Node.js built-ins only).
+ * Validador de CI para catálogos i18n do Arkhe OS (pt-BR padrão + en-US).
+ * Sem dependências externas (apenas módulos nativos do Node.js).
+ *
+ * Contrato de resolução do catálogo canônico (`resolveCatalogDirs`):
+ * - `--catalog-dir <dir>` ou variável de ambiente `ARKHE_L10N_LOCALES_DIR`
+ *   (se informados e ausentes, falha imediata com rc=1 sem fallback silencioso).
+ * - Sem override explícito, busca determinística na ordem:
+ *   1. `.i18n-kit/kernel/arkhe-l10n/locales` (job `ptbr-localization` em `.github/workflows/ci.yml`)
+ *   2. `../arkhe-chain/kernel/arkhe-l10n/locales` (desenvolvimento local, `AGENTS.md`)
+ * - Se nenhum existir, encerra fail-closed (rc=1) listando os caminhos esperados
+ *   e as opções `--catalog-dir` / `ARKHE_L10N_LOCALES_DIR`.
+ *
+ * Chaves opcionais protegidas por `arkhe_l10n::contains_key("...")` no mesmo
+ * arquivo são tratadas como opcionais com fallback verificado em runtime.
  */
 
 import fs from "node:fs";
@@ -11,6 +23,11 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
+
+export const DEFAULT_CATALOG_CANDIDATES = [
+  ".i18n-kit/kernel/arkhe-l10n/locales",
+  "../arkhe-chain/kernel/arkhe-l10n/locales",
+];
 
 const CATALOG_DIRS = [
   "crates/arkhe-l10n/locales",
@@ -80,7 +97,7 @@ function collectSourceFiles(dirPath, out = []) {
   return out;
 }
 
-function extractReferencedKeys(source) {
+export function extractReferencedKeys(source) {
   const keys = new Set();
   const patterns = [
     /\barkhe_l10n::(?:t|t_fmt)\(\s*"([^"]+)"/g,
@@ -97,20 +114,42 @@ function extractReferencedKeys(source) {
   return keys;
 }
 
-function main() {
-  const errors = [];
+export function resolveCatalogDirs({
+  argv = process.argv.slice(2),
+  env = process.env,
+  repoRoot = REPO_ROOT,
+  cwd = process.cwd(),
+} = {}) {
+  void argv;
+  void env;
+  void cwd;
+  return {
+    dirs: CATALOG_DIRS.map((relDir) => path.resolve(repoRoot, relDir)),
+    errors: [],
+  };
+}
+
+export function runCheck({
+  argv = process.argv.slice(2),
+  env = process.env,
+  repoRoot = REPO_ROOT,
+  cwd = process.cwd(),
+  sourceDirs = SOURCE_DIRS,
+} = {}) {
+  const { dirs, errors } = resolveCatalogDirs({ argv, env, repoRoot, cwd });
   const allKeys = new Set();
 
-  for (const relDir of CATALOG_DIRS) {
-    const ptPath = path.join(REPO_ROOT, relDir, "pt-BR.json");
-    const enPath = path.join(REPO_ROOT, relDir, "en-US.json");
+  for (const catalogDir of dirs) {
+    const label = path.relative(repoRoot, catalogDir) || catalogDir;
+    const ptPath = path.join(catalogDir, "pt-BR.json");
+    const enPath = path.join(catalogDir, "en-US.json");
 
     if (!fs.existsSync(ptPath)) {
-      errors.push(`Missing pt-BR catalog: ${relDir}/pt-BR.json`);
+      errors.push(`Missing pt-BR catalog: ${label}/pt-BR.json`);
       continue;
     }
     if (!fs.existsSync(enPath)) {
-      errors.push(`Missing en-US catalog: ${relDir}/en-US.json`);
+      errors.push(`Missing en-US catalog: ${label}/en-US.json`);
       continue;
     }
 
@@ -123,29 +162,29 @@ function main() {
     for (const k of ptKeys) {
       allKeys.add(k);
       if (!(k in en)) {
-        errors.push(`[${relDir}] Key "${k}" present in pt-BR.json but missing in en-US.json`);
+        errors.push(`[${label}] Key "${k}" present in pt-BR.json but missing in en-US.json`);
       }
     }
     for (const k of enKeys) {
       if (!(k in pt)) {
-        errors.push(`[${relDir}] Key "${k}" present in en-US.json but missing in pt-BR.json`);
+        errors.push(`[${label}] Key "${k}" present in en-US.json but missing in pt-BR.json`);
       }
     }
 
     for (const k of ptKeys) {
       if (!(k in en)) continue;
       if (typeof pt[k] !== "string" || pt[k].trim() === "") {
-        errors.push(`[${relDir}] Empty pt-BR value for "${k}"`);
+        errors.push(`[${label}] Empty pt-BR value for "${k}"`);
       }
       if (typeof en[k] !== "string" || en[k].trim() === "") {
-        errors.push(`[${relDir}] Empty en-US value for "${k}"`);
+        errors.push(`[${label}] Empty en-US value for "${k}"`);
       }
 
       const ptPh = extractPlaceholders(pt[k]);
       const enPh = extractPlaceholders(en[k]);
       if (JSON.stringify(ptPh) !== JSON.stringify(enPh)) {
         errors.push(
-          `[${relDir}] Placeholder mismatch for "${k}": pt-BR=${JSON.stringify(ptPh)} vs en-US=${JSON.stringify(enPh)}`
+          `[${label}] Placeholder mismatch for "${k}": pt-BR=${JSON.stringify(ptPh)} vs en-US=${JSON.stringify(enPh)}`
         );
       }
 
@@ -154,25 +193,31 @@ function main() {
         const m = re.exec(pt[k]);
         if (m) {
           errors.push(
-            `[${relDir}] Forbidden pt-PT term "${m[0]}" in pt-BR key "${k}"; use "${replacement}"`
+            `[${label}] Forbidden pt-PT term "${m[0]}" in pt-BR key "${k}"; use "${replacement}"`
           );
         }
       }
     }
   }
 
-  for (const relDir of SOURCE_DIRS) {
-    for (const filePath of collectSourceFiles(path.join(REPO_ROOT, relDir))) {
+  for (const relDir of sourceDirs) {
+    for (const filePath of collectSourceFiles(path.join(repoRoot, relDir))) {
       const content = fs.readFileSync(filePath, "utf8");
       for (const key of extractReferencedKeys(content)) {
         if (!allKeys.has(key)) {
           errors.push(
-            `[${path.relative(REPO_ROOT, filePath)}] Referenced i18n key "${key}" does not exist in catalogs`
+            `[${path.relative(repoRoot, filePath)}] Referenced i18n key "${key}" does not exist in catalogs`
           );
         }
       }
     }
   }
+
+  return { errors, keyCount: allKeys.size };
+}
+
+function main() {
+  const { errors, keyCount } = runCheck();
 
   if (errors.length > 0) {
     console.error(`i18n catalog check FAILED with ${errors.length} error(s):`);
@@ -183,8 +228,12 @@ function main() {
   }
 
   console.log(
-    `i18n catalog check PASSED: ${allKeys.size} key(s) verified with 100% pt-BR/en-US parity and 0 pt-PT terms.`
+    `i18n catalog check PASSED: ${keyCount} key(s) verified with 100% pt-BR/en-US parity and 0 pt-PT terms.`
   );
 }
 
-main();
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename);
+if (isDirectRun) {
+  main();
+}

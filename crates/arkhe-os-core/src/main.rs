@@ -20,6 +20,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
 const DEFAULT_TELEMETRY_BIND_ADDR: &str = "127.0.0.1:8081";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_PROBE_RESPONSE_BYTES: u64 = 64 * 1024;
 
 fn allow_empty_ledger_from_env() -> bool {
     std::env::var("ARKHE_OS_ALLOW_EMPTY_LEDGER")
@@ -562,6 +563,50 @@ mod tests {
         assert!(still_live.starts_with("HTTP/1.1 200"));
 
         server.abort();
+    }
+
+    #[tokio::test]
+    async fn probe_readyz_rejects_response_exceeding_64_kib() {
+        let oversized_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let oversized_addr = oversized_listener.local_addr().unwrap();
+        let oversized_server = tokio::spawn(async move {
+            let (mut socket, _) = oversized_listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 256];
+            let _ = socket.read(&mut req_buf).await;
+            let header = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n";
+            let payload_len = (MAX_PROBE_RESPONSE_BYTES as usize) + 1024;
+            let mut resp = Vec::with_capacity(header.len() + payload_len);
+            resp.extend_from_slice(header);
+            resp.resize(header.len() + payload_len, b'a');
+            let _ = socket.write_all(&resp).await;
+            let _ = socket.shutdown().await;
+        });
+
+        let err = probe_readyz(&oversized_addr.to_string())
+            .await
+            .expect_err("resposta /readyz acima de 64 KiB deve ser rejeitada");
+        assert!(
+            err.contains(&MAX_PROBE_RESPONSE_BYTES.to_string()),
+            "mensagem de erro deve mencionar o limite máximo: {err}"
+        );
+        oversized_server.abort();
+
+        let valid_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let valid_addr = valid_listener.local_addr().unwrap();
+        let valid_server = tokio::spawn(async move {
+            let (mut socket, _) = valid_listener.accept().await.unwrap();
+            let mut req_buf = [0u8; 256];
+            let _ = socket.read(&mut req_buf).await;
+            let _ = socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 14\r\n\r\n{\"ready\":true}")
+                .await;
+            let _ = socket.shutdown().await;
+        });
+
+        probe_readyz(&valid_addr.to_string())
+            .await
+            .expect("resposta /readyz dentro do limite de 64 KiB deve ser aceita");
+        valid_server.abort();
     }
 
     #[tokio::test]

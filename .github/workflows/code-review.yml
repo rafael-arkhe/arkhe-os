@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - 'crates/arkhe-code-review*/**'
+      - '.github/workflows/code-review.yml'
 
 concurrency:
   group: code-review-${{ github.ref }}

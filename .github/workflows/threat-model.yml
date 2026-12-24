@@ -6,10 +6,12 @@ on:
       - "docs/threat-model.md"
       - "crates/arkhe-ai-verify/**"
       - "crates/arkhe-os-wormgraph/**"
+      - ".github/workflows/threat-model.yml"
   push:
     branches: [main]
     paths:
       - "docs/threat-model.md"
+      - ".github/workflows/threat-model.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

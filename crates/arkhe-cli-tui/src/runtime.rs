@@ -1,4 +1,5 @@
 use std::fs;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
@@ -30,6 +31,63 @@ pub const DEFAULT_WORMGRAPH_POLL_LIMIT: usize = 50;
 pub const MAX_HTTP_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SERVER_ERROR_MESSAGE_CHARS: usize = 200;
 
+fn validate_ipv4_host(ip: Ipv4Addr, raw_host: &str) -> Result<bool, String> {
+    if ip.is_link_local() {
+        return Err(format!(
+            "endereço IPv4 link-local não permitido no endpoint: '{raw_host}'"
+        ));
+    }
+    if ip.is_unspecified() {
+        return Err(format!(
+            "endereço IPv4 não-especificado não permitido no endpoint: '{raw_host}'"
+        ));
+    }
+    if ip.is_multicast() {
+        return Err(format!(
+            "endereço IPv4 multicast não permitido no endpoint: '{raw_host}'"
+        ));
+    }
+    if ip.is_broadcast() {
+        return Err(format!(
+            "endereço IPv4 broadcast não permitido no endpoint: '{raw_host}'"
+        ));
+    }
+    Ok(ip.is_loopback())
+}
+
+fn is_ipv6_link_local(ip: Ipv6Addr) -> bool {
+    (ip.segments()[0] & 0xffc0) == 0xfe80
+}
+
+fn validate_ipv6_host(ip: Ipv6Addr, raw_host: &str) -> Result<bool, String> {
+    if is_ipv6_link_local(ip) {
+        return Err(format!(
+            "endereço IPv6 link-local não permitido no endpoint: '{raw_host}'"
+        ));
+    }
+    if ip.is_unspecified() {
+        return Err(format!(
+            "endereço IPv6 não-especificado não permitido no endpoint: '{raw_host}'"
+        ));
+    }
+    if ip.is_multicast() {
+        return Err(format!(
+            "endereço IPv6 multicast não permitido no endpoint: '{raw_host}'"
+        ));
+    }
+    if let Some(mapped_v4) = ip.to_ipv4_mapped() {
+        validate_ipv4_host(mapped_v4, raw_host)?;
+    }
+    Ok(ip.is_loopback())
+}
+
+fn is_cloud_metadata_hostname(normalized_host: &str) -> bool {
+    normalized_host == "metadata.google.internal"
+        || normalized_host.ends_with(".metadata.google.internal")
+        || normalized_host == "metadata.goog"
+        || normalized_host.ends_with(".metadata.goog")
+}
+
 /// Valida que um endpoint HTTP/HTTPS é bem-formado, sem credenciais embutidas,
 /// query string ou fragmento, aplicando invariantes fail-closed de transporte e
 /// proteção contra SSRF (reutilizada por `config.endpoint` e `config.runtime_url`):
@@ -47,15 +105,18 @@ pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
     }
     let parsed = reqwest::Url::parse(trimmed)
         .map_err(|err| format!("URL do endpoint inválida '{trimmed}': {err}"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(format!(
-            "esquema de URL não permitido '{}' (esperado http ou https)",
-            parsed.scheme()
-        ));
-    }
-    if parsed.host_str().is_none() {
+    let require_loopback = match parsed.scheme() {
+        "https" => false,
+        "http" => true,
+        other => {
+            return Err(format!(
+                "esquema de URL não permitido '{other}' (esperado https, ou http apenas para loopback)"
+            ));
+        }
+    };
+    let Some(host) = parsed.host_str() else {
         return Err(format!("URL do endpoint sem host: '{trimmed}'"));
-    }
+    };
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("credenciais embutidas na URL do endpoint não são permitidas".to_string());
     }
@@ -64,6 +125,34 @@ pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
             "query string e fragmento não são permitidos na URL base do endpoint".to_string(),
         );
     }
+
+    let is_loopback =
+        if let Some(v6_literal) = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            let ip = v6_literal
+                .parse::<Ipv6Addr>()
+                .map_err(|err| format!("endereço IPv6 inválido no endpoint '{host}': {err}"))?;
+            validate_ipv6_host(ip, host)?
+        } else if let Ok(ip) = host.parse::<Ipv4Addr>() {
+            validate_ipv4_host(ip, host)?
+        } else {
+            let normalized = host.trim_end_matches('.').to_ascii_lowercase();
+            if normalized.is_empty() {
+                return Err(format!("URL do endpoint sem host válido: '{trimmed}'"));
+            }
+            if is_cloud_metadata_hostname(&normalized) {
+                return Err(format!(
+                    "host de metadados de nuvem não permitido no endpoint: '{host}'"
+                ));
+            }
+            normalized == "localhost"
+        };
+
+    if require_loopback && !is_loopback {
+        return Err(format!(
+            "esquema 'http' não é permitido para host fora de loopback '{host}' (exigido https)"
+        ));
+    }
+
     Ok(parsed)
 }
 

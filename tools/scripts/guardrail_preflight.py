@@ -99,6 +99,19 @@ _INLINE_PERSIST_FALSE_RE = re.compile(
     r"^with:\s*\{[^}]*\bpersist-credentials\s*:\s*false\b[^}]*\}(?:\s+#.*)?$"
 )
 _PERSIST_CREDENTIALS_FALSE_RE = re.compile(r"^persist-credentials:\s*false(?:\s+#.*)?$")
+_HUB_WORKFLOW_PREFIX = "rafael-arkhe/arkhe/.github/workflows/"
+_HUB_WORKFLOW_USES_RE = re.compile(
+    r"""^uses:\s*['"]?(rafael-arkhe/arkhe/\.github/workflows/[^@\s#'"]+)(?:@([^\s#'"]+))?['"]?(?:\s+#.*)?$"""
+)
+_SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
+_HUB_REF_INPUT_KEYS: tuple[str, ...] = (
+    "guard_ref",
+    "tools_ref",
+    "hub_ref",
+    "glossary_ref",
+    "harness_ref",
+)
+_HUB_REF_INPUT_LINE_RE = re.compile(r"^(" + "|".join(_HUB_REF_INPUT_KEYS) + r")\s*:\s*(.*)$")
 
 
 def _find_line_number(text: str, needle: str, default: int = 1) -> int:
@@ -875,6 +888,318 @@ def validate_workflow_self_paths(root: Path) -> int:
     return 0
 
 
+def _parse_inline_yaml_mapping(raw: str) -> dict[str, str]:
+    """Parse a simple inline YAML flow mapping such as `{ guard_ref: abc, foo: bar }`."""
+    text = raw.strip()
+    if not text.startswith("{"):
+        return {}
+    close = text.rfind("}")
+    if close == -1:
+        return {}
+    inner = text[1:close].strip()
+    if not inner:
+        return {}
+    result: dict[str, str] = {}
+    parts: list[str] = []
+    buf: list[str] = []
+    in_quote: str | None = None
+    for ch in inner:
+        if in_quote is not None:
+            buf.append(ch)
+            if ch == in_quote:
+                in_quote = None
+        elif ch in {"'", '"'}:
+            in_quote = ch
+            buf.append(ch)
+        elif ch == ",":
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    parts.append("".join(buf))
+    for part in parts:
+        if ":" not in part:
+            continue
+        key_raw, val_raw = part.split(":", 1)
+        key = _strip_yaml_scalar(key_raw)
+        if key:
+            result[key] = _strip_yaml_scalar(val_raw)
+    return result
+
+
+def _collect_hub_uses_ref_parity_violations_from_text(
+    text: str,
+    rel_path: str,
+) -> tuple[int, list[tuple[int, str]]]:
+    """Scan a workflow's `jobs:` block (stdlib-only) for Guardrail Hub reusable callers.
+
+    Verifies that every `uses: rafael-arkhe/arkhe/.github/workflows/<name>.yml@<sha40>`
+    job keeps its SHA-40 identical to any declared ref input (`guard_ref`, `tools_ref`,
+    `hub_ref`, `glossary_ref`, `harness_ref`) under `with:`.
+    """
+    lines = text.splitlines()
+    total = len(lines)
+    idx = 0
+
+    in_jobs = False
+    while idx < total:
+        raw = lines[idx]
+        stripped = raw.lstrip(" ")
+        if not stripped or stripped.startswith("#"):
+            idx += 1
+            continue
+        indent = len(raw) - len(stripped)
+        if indent == 0 and re.match(r"""^(?:jobs|'jobs'|"jobs")\s*:\s*(?:#.*)?$""", stripped):
+            in_jobs = True
+            idx += 1
+            break
+        idx += 1
+
+    if not in_jobs:
+        return 0, []
+
+    jobs_lines: list[tuple[int, int, str]] = []
+    while idx < total:
+        raw = lines[idx]
+        stripped = raw.lstrip(" ")
+        if not stripped or stripped.startswith("#"):
+            idx += 1
+            continue
+        indent = len(raw) - len(stripped)
+        if indent == 0:
+            break
+        jobs_lines.append((idx + 1, indent, stripped))
+        idx += 1
+
+    if not jobs_lines:
+        return 0, []
+
+    job_indent = min(indent for _lineno, indent, _content in jobs_lines)
+    checked_pairs = 0
+    violations: list[tuple[int, str]] = []
+
+    pos = 0
+    jobs_total = len(jobs_lines)
+    while pos < jobs_total:
+        job_lineno, indent, content = jobs_lines[pos]
+        if indent != job_indent:
+            pos += 1
+            continue
+
+        job_match = re.match(r"""^['"]?([A-Za-z0-9_.-]+)['"]?\s*:\s*(?:#.*)?$""", content)
+        pos += 1
+        if not job_match:
+            continue
+        job_name = job_match.group(1)
+
+        job_body: list[tuple[int, int, str]] = []
+        while pos < jobs_total and jobs_lines[pos][1] > job_indent:
+            job_body.append(jobs_lines[pos])
+            pos += 1
+
+        if not job_body:
+            continue
+
+        field_indent = min(f_indent for _ln, f_indent, _txt in job_body)
+        uses_sha: str | None = None
+        uses_lineno = job_lineno
+        is_hub_caller = False
+
+        for ln, f_indent, f_text in job_body:
+            if f_indent != field_indent:
+                continue
+            uses_match = _HUB_WORKFLOW_USES_RE.match(f_text)
+            if not uses_match:
+                continue
+            is_hub_caller = True
+            uses_lineno = ln
+            target, ref_raw = uses_match.group(1), uses_match.group(2) or ""
+            if not _SHA40_RE.match(ref_raw):
+                violations.append(
+                    (
+                        ln,
+                        f"job '{job_name}' em '{rel_path}' referencia '{target}' sem SHA-40 ('{ref_raw or '<ausente>'}').",
+                    )
+                )
+            else:
+                uses_sha = ref_raw
+            break
+
+        if not is_hub_caller or uses_sha is None:
+            continue
+
+        body_pos = 0
+        body_total = len(job_body)
+        while body_pos < body_total:
+            ln, f_indent, f_text = job_body[body_pos]
+            if f_indent != field_indent:
+                body_pos += 1
+                continue
+            with_match = re.match(r"^with\s*:\s*(.*)$", f_text)
+            if not with_match:
+                body_pos += 1
+                continue
+
+            rest = with_match.group(1).strip()
+            ref_entries: list[tuple[int, str, str]] = []
+            if rest.startswith("{"):
+                inline_map = _parse_inline_yaml_mapping(rest)
+                for key in _HUB_REF_INPUT_KEYS:
+                    if key in inline_map:
+                        ref_entries.append((ln, key, inline_map[key]))
+                body_pos += 1
+            else:
+                body_pos += 1
+                while body_pos < body_total and job_body[body_pos][1] > field_indent:
+                    w_ln, _w_indent, w_text = job_body[body_pos]
+                    ref_match = _HUB_REF_INPUT_LINE_RE.match(w_text)
+                    if ref_match:
+                        ref_entries.append(
+                            (w_ln, ref_match.group(1), _strip_yaml_scalar(ref_match.group(2)))
+                        )
+                    body_pos += 1
+
+            for ref_ln, key, ref_val in ref_entries:
+                checked_pairs += 1
+                if not _SHA40_RE.match(ref_val):
+                    violations.append(
+                        (
+                            ref_ln,
+                            f"job '{job_name}' em '{rel_path}' declara '{key}: {ref_val or '<vazio>'}' sem SHA-40.",
+                        )
+                    )
+                elif ref_val != uses_sha:
+                    violations.append(
+                        (
+                            ref_ln,
+                            f"job '{job_name}' em '{rel_path}' tem divergência entre uses@{uses_sha} (linha {uses_lineno}) e {key}={ref_val}.",
+                        )
+                    )
+
+    return checked_pairs, violations
+
+
+def _collect_hub_uses_ref_parity_violations(
+    workflow_path: Path,
+    rel_path: str,
+) -> tuple[int, list[tuple[int, str]]]:
+    return _collect_hub_uses_ref_parity_violations_from_text(
+        workflow_path.read_text(encoding="utf-8"),
+        rel_path,
+    )
+
+
+def _verify_hub_uses_ref_parity_adversarial() -> list[str]:
+    """Run in-memory adversarial negative check proving divergent guard_ref fails closed."""
+    errors: list[str] = []
+    divergent_yaml = """
+name: CI Supply Chain Guard
+on: [pull_request]
+jobs:
+  supply-chain-guard:
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-ci-supply-chain-guard.yml@9772ff843095f57b760c62e21a8f2f50b50f62d0 # main
+    with:
+      guard_ref: a32075c1280c2286e04db67289cc027dd6e7800b
+  workflow-lint:
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-workflow-guard.yml@1111a4c3730df6df42d535daab04ddbcd3f0e5cb
+    with:
+      tools_ref: 9772ff843095f57b760c62e21a8f2f50b50f62d0
+  guardrail-audit:
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-guardrail-audit.yml@82d2ff76c551d7d1caf29adddf77fe1c1bdc9634
+    with:
+      hub_ref: main
+"""
+    pairs, violations = _collect_hub_uses_ref_parity_violations_from_text(
+        divergent_yaml,
+        ".github/workflows/_adversarial.yml",
+    )
+    if pairs != 3 or len(violations) != 3:
+        errors.append(
+            f"auto-teste adversarial hub-uses-ref-parity esperava (pairs=3, violations=3), obtido (pairs={pairs}, violations={len(violations)})."
+        )
+
+    aligned_yaml = """
+name: CI Supply Chain Guard
+on: [pull_request]
+jobs:
+  supply-chain-guard:
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-ci-supply-chain-guard.yml@9772ff843095f57b760c62e21a8f2f50b50f62d0 # main
+    with:
+      guard_ref: 9772ff843095f57b760c62e21a8f2f50b50f62d0
+"""
+    ok_pairs, ok_violations = _collect_hub_uses_ref_parity_violations_from_text(
+        aligned_yaml,
+        ".github/workflows/_aligned.yml",
+    )
+    if ok_pairs != 1 or ok_violations:
+        errors.append(
+            f"auto-teste positivo hub-uses-ref-parity esperava (pairs=1, violations=0), obtido (pairs={ok_pairs}, violations={len(ok_violations)})."
+        )
+    return errors
+
+
+def validate_hub_uses_ref_parity(root: Path) -> int:
+    selftest_errors = _verify_hub_uses_ref_parity_adversarial()
+    if selftest_errors:
+        for msg in selftest_errors:
+            print(
+                f"::error file=tools/scripts/guardrail_preflight.py,line=1::[hub-uses-ref-parity] {msg}",
+                file=sys.stderr,
+            )
+        print("FAIL: hub-uses-ref-parity adversarial self-test failed.", file=sys.stderr)
+        return 1
+
+    workflows_dir = root / ".github" / "workflows"
+    if not workflows_dir.is_dir():
+        print(
+            "::error file=.github/workflows,line=1::[hub-uses-ref-parity] diretório .github/workflows ausente.",
+            file=sys.stderr,
+        )
+        return 1
+
+    workflow_files = sorted(
+        p for p in workflows_dir.iterdir() if p.is_file() and p.suffix in {".yml", ".yaml"}
+    )
+    if not workflow_files:
+        print(
+            "::error file=.github/workflows,line=1::[hub-uses-ref-parity] nenhum workflow encontrado em .github/workflows.",
+            file=sys.stderr,
+        )
+        return 1
+
+    checked_pairs = 0
+    total_errors = 0
+    for wf in workflow_files:
+        rel = wf.relative_to(root).as_posix()
+        count, violations = _collect_hub_uses_ref_parity_violations(wf, rel)
+        checked_pairs += count
+        for lineno, msg in violations:
+            print(
+                f"::error file={rel},line={lineno}::[hub-uses-ref-parity] {msg}",
+                file=sys.stderr,
+            )
+            total_errors += 1
+
+    if checked_pairs == 0:
+        print(
+            "::error file=.github/workflows,line=1::[hub-uses-ref-parity] nenhum caller do Guardrail Hub com guard_ref/tools_ref/hub_ref encontrado.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if total_errors:
+        print(
+            f"FAIL: hub-uses-ref-parity found {total_errors} violation(s) across {checked_pairs} hub ref pair(s).",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(
+        f"ok: hub-uses-ref-parity verified {checked_pairs} hub ref pair(s) across {len(workflow_files)} workflow(s)."
+    )
+    return 0
+
+
 def validate_ruff_config_contract(root: Path) -> int:
     ruff_toml = root / "ruff.toml"
     if not ruff_toml.is_file():
@@ -957,6 +1282,10 @@ def main() -> int:
     if validate_workflow_self_paths(ROOT) != 0:
         return 1
 
+    print("[guardrail-preflight] running hub-uses-ref-parity...")
+    if validate_hub_uses_ref_parity(ROOT) != 0:
+        return 1
+
     failed: list[str] = []
     for name, cmd in PREFLIGHT_STEPS:
         print(f"[guardrail-preflight] running {name}...")
@@ -972,7 +1301,7 @@ def main() -> int:
         return 1
 
     print(
-        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + ruff-config + checkout-persist-credentials + workflow-self-paths + {len(PREFLIGHT_STEPS)} check(s))."
+        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + ruff-config + checkout-persist-credentials + workflow-self-paths + hub-uses-ref-parity + {len(PREFLIGHT_STEPS)} check(s))."
     )
     return 0
 

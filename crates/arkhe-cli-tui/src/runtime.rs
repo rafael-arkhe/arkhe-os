@@ -31,7 +31,15 @@ pub const MAX_HTTP_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SERVER_ERROR_MESSAGE_CHARS: usize = 200;
 
 /// Valida que um endpoint HTTP/HTTPS é bem-formado, sem credenciais embutidas,
-/// query string ou fragmento.
+/// query string ou fragmento, aplicando invariantes fail-closed de transporte e
+/// proteção contra SSRF (reutilizada por `config.endpoint` e `config.runtime_url`):
+///
+/// 1. Exige `https://` para qualquer host fora de loopback (`127.0.0.0/8`,
+///    `localhost`, `[::1]`) para evitar envio de `Authorization: Bearer` em texto plano.
+/// 2. Rejeita fail-closed endereços IP link-local (`169.254.0.0/16`, `fe80::/10`,
+///    incluindo IPv4-mapped IPv6), não-especificados (`0.0.0.0`, `::`), multicast,
+///    broadcast e hostnames de metadados de nuvem (`metadata.google.internal`,
+///    `metadata.goog`, `169.254.169.254`), mesmo sob `https://`.
 pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -1165,6 +1173,16 @@ mod tests {
             "ftp://127.0.0.1:8081",
             "http://user:pass@127.0.0.1:8081",
             "http://127.0.0.1:8081?foo=bar",
+            "http://api.externo.example:8081",
+            "https://169.254.169.254/latest/meta-data",
+            "https://[fe80::1]:8081",
+            "https://metadata.google.internal",
+            "https://metadata.goog",
+            "https://0.0.0.0:8081",
+            "https://[::]:8081",
+            "https://224.0.0.1:8081",
+            "https://[ff02::1]:8081",
+            "https://[::ffff:169.254.169.254]:8081",
         ] {
             assert!(
                 validate_http_endpoint(bad).is_err(),
@@ -1180,6 +1198,18 @@ mod tests {
                     .is_some_and(|e| e.contains("endpoint inválido")),
                 "endpoint '{bad}' deveria falhar na validação, obtido: {:?}",
                 conn.error
+            );
+        }
+
+        for allowed in [
+            "http://127.0.0.1:8081",
+            "http://localhost:8081",
+            "http://[::1]:8081",
+            "https://api.externo.example:8081",
+        ] {
+            assert!(
+                validate_http_endpoint(allowed).is_ok(),
+                "endpoint legítimo '{allowed}' deveria ser aceito"
             );
         }
     }

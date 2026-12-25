@@ -875,6 +875,63 @@ def validate_workflow_self_paths(root: Path) -> int:
     return 0
 
 
+def validate_ruff_config_contract(root: Path) -> int:
+    ruff_toml = root / "ruff.toml"
+    if not ruff_toml.is_file():
+        print(
+            "::error file=ruff.toml,line=1::[ruff-config] arquivo ruff.toml ausente na raiz.",
+            file=sys.stderr,
+        )
+        return 1
+
+    try:
+        data = tomllib.loads(ruff_toml.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        print(
+            f"::error file=ruff.toml,line=1::[ruff-config] falha ao analisar ruff.toml: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+
+    errors = 0
+    extend_exclude = data.get("extend-exclude")
+    if extend_exclude != ["genesis.md"]:
+        print(
+            "::error file=ruff.toml,line=1::[ruff-config] "
+            'ruff.toml deve declarar `extend-exclude = ["genesis.md"]` para excluir apenas '
+            f"o documento histórico `genesis.md` (obtido: {extend_exclude!r}).",
+            file=sys.stderr,
+        )
+        errors += 1
+
+    if "exclude" in data:
+        print(
+            "::error file=ruff.toml,line=1::[ruff-config] "
+            "ruff.toml não deve redefinir `exclude` global para não desabilitar `*.py`.",
+            file=sys.stderr,
+        )
+        errors += 1
+
+    format_cfg = data.get("format")
+    if isinstance(format_cfg, dict) and "exclude" in format_cfg:
+        print(
+            "::error file=ruff.toml,line=1::[ruff-config] "
+            "`[format]` em ruff.toml não deve definir `exclude` que desabilite `*.py`.",
+            file=sys.stderr,
+        )
+        errors += 1
+
+    if errors:
+        print(
+            f"FAIL: ruff-config found {errors} violation(s) in ruff.toml.",
+            file=sys.stderr,
+        )
+        return 1
+
+    print("ok: ruff-config verified extend-exclude = ['genesis.md'] without disabling *.py.")
+    return 0
+
+
 def main() -> int:
     print("[guardrail-preflight] running toml-preflight...")
     if validate_cargo_tomls(ROOT) != 0:
@@ -886,6 +943,10 @@ def main() -> int:
 
     print("[guardrail-preflight] running justfile-pipeline...")
     if validate_justfile_pipeline_contract(ROOT) != 0:
+        return 1
+
+    print("[guardrail-preflight] running ruff-config...")
+    if validate_ruff_config_contract(ROOT) != 0:
         return 1
 
     print("[guardrail-preflight] running checkout-persist-credentials...")
@@ -911,7 +972,7 @@ def main() -> int:
         return 1
 
     print(
-        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + checkout-persist-credentials + workflow-self-paths + {len(PREFLIGHT_STEPS)} check(s))."
+        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + ruff-config + checkout-persist-credentials + workflow-self-paths + {len(PREFLIGHT_STEPS)} check(s))."
     )
     return 0
 

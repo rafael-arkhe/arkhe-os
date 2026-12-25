@@ -204,8 +204,16 @@ impl Resolve for SafeDnsResolver {
 }
 
 /// Valida que um endpoint HTTP/HTTPS é bem-formado, sem credenciais embutidas,
-/// query string ou fragmento, exigindo HTTPS fora de loopback e bloqueando
-/// endereços link-local/metadados/não-especificados.
+/// query string ou fragmento, aplicando invariantes fail-closed de transporte e
+/// proteção contra SSRF (reutilizada por `config.endpoint` e `config.runtime_url`):
+///
+/// 1. Exige `https://` para qualquer host fora de loopback (`127.0.0.0/8`,
+///    `localhost`, `[::1]`) para evitar envio de `Authorization: Bearer` em texto plano.
+/// 2. Rejeita fail-closed endereços IP link-local (`169.254.0.0/16`, `fe80::/10`,
+///    incluindo IPv4-mapped IPv6), metadados de nuvem (`fd00:ec2::254`),
+///    não-especificados (`0.0.0.0/8`, `::`), multicast, broadcast e hostnames de
+///    metadados de nuvem (`metadata.google.internal`, `metadata.goog`,
+///    `metadata.azure.internal`, `instance-data`), mesmo sob `https://`.
 pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -213,12 +221,15 @@ pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
     }
     let parsed = reqwest::Url::parse(trimmed)
         .map_err(|err| format!("URL do endpoint inválida '{trimmed}': {err}"))?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err(format!(
-            "esquema de URL não permitido '{}' (esperado http ou https)",
-            parsed.scheme()
-        ));
-    }
+    let require_loopback = match parsed.scheme() {
+        "https" => false,
+        "http" => true,
+        other => {
+            return Err(format!(
+                "esquema de URL não permitido '{other}' (esperado https, ou http apenas para loopback)"
+            ));
+        }
+    };
     let Some(host_str) = parsed.host_str() else {
         return Err(format!("URL do endpoint sem host: '{trimmed}'"));
     };
@@ -241,7 +252,7 @@ pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
             .eq_ignore_ascii_case("localhost")
     };
 
-    if parsed.scheme() == "http" && !is_loopback {
+    if require_loopback && !is_loopback {
         return Err(format!(
             "esquema 'http' só é permitido para hosts loopback (127.0.0.0/8, ::1, localhost); use 'https://' para '{host_str}'"
         ));
@@ -1359,11 +1370,13 @@ mod tests {
             "http://127.0.0.1:8081?foo=bar",
             // HTTP em texto claro fora de loopback deve ser rejeitado
             "http://example.com:8081",
+            "http://api.externo.example:8081",
             "http://10.0.0.5:8081",
             "http://arkhe-os.internal:8081",
-            // Endereços link-local, metadados e não-especificados devem ser rejeitados
+            // Endereços link-local, metadados, multicast e não-especificados devem ser rejeitados
             "http://169.254.169.254",
             "https://169.254.169.254",
+            "https://169.254.169.254/latest/meta-data",
             "https://169.254.170.2:8081",
             "https://[fe80::1]:8081",
             "https://[::ffff:169.254.169.254]:8081",
@@ -1371,6 +1384,8 @@ mod tests {
             "https://0.0.0.0:8081",
             "https://[::]:8081",
             "https://[::ffff:0.0.0.0]:8081",
+            "https://224.0.0.1:8081",
+            "https://[ff02::1]:8081",
             // Hostnames de metadados devem ser rejeitados mesmo em HTTPS
             "http://metadata.google.internal",
             "https://metadata.google.internal",
@@ -1399,6 +1414,7 @@ mod tests {
             "http://127.0.0.1:8081",
             "http://localhost:8081",
             "http://[::1]:8081",
+            "https://api.externo.example:8081",
             "https://arkhe-os.example.com:8443",
             "https://10.0.0.5:8443",
             "https://127.0.0.1:8443",

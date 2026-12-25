@@ -5,3 +5,6 @@ line-length = 100
 [lint]
 select = ["E", "F", "I", "W", "UP"]
 ignore = ["E501"]
+
+[format]
+exclude = ["*.md"]

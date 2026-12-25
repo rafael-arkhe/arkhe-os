@@ -3,6 +3,7 @@ pub mod envelope;
 pub mod gates;
 pub mod pqc;
 pub mod release_manifest;
+pub mod release_manifest_v1;
 pub mod replication_manifest;
 pub mod trust;
 pub mod verify;

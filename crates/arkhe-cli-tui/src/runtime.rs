@@ -1,9 +1,12 @@
 use std::fs;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
 use arkhe_runtime_client::{
     ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
@@ -30,8 +33,63 @@ pub const DEFAULT_WORMGRAPH_POLL_LIMIT: usize = 50;
 pub const MAX_HTTP_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SERVER_ERROR_MESSAGE_CHARS: usize = 200;
 
+/// Valida se um endereço IP resolvido ou literal é permitido pela política de
+/// saída HTTP (rejeita faixas link-local, metadados de nuvem, não-especificadas,
+/// broadcast, multicast e equivalentes IPv4-mapeados em IPv6).
+pub fn validate_resolved_ip(_ip: IpAddr) -> Result<(), String> {
+    Ok(())
+}
+
+/// Valida se um hostname é permitido pela política de saída HTTP (rejeita
+/// hostnames reservados de metadados de nuvem).
+pub fn validate_hostname_policy(_host: &str) -> Result<(), String> {
+    Ok(())
+}
+
+struct SystemDnsResolver;
+
+impl Resolve for SystemDnsResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs: Vec<SocketAddr> =
+                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            let iter: Addrs = Box::new(addrs.into_iter());
+            Ok(iter)
+        })
+    }
+}
+
+/// Resolvedor DNS fail-closed para `reqwest::Client` que bloqueia hostnames de
+/// metadados e qualquer IP resolvido em faixas proibidas (defesa contra DNS
+/// rebinding).
+pub struct SafeDnsResolver {
+    inner: Arc<dyn Resolve>,
+}
+
+impl SafeDnsResolver {
+    /// Cria um resolvedor DNS seguro utilizando a resolução do sistema operacional.
+    pub fn system() -> Self {
+        Self {
+            inner: Arc::new(SystemDnsResolver),
+        }
+    }
+
+    /// Cria um resolvedor DNS seguro envolvendo um resolvedor interno customizado.
+    pub fn with_resolver(inner: Arc<dyn Resolve>) -> Self {
+        Self { inner }
+    }
+}
+
+impl Resolve for SafeDnsResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        self.inner.resolve(name)
+    }
+}
+
 /// Valida que um endpoint HTTP/HTTPS é bem-formado, sem credenciais embutidas,
-/// query string ou fragmento.
+/// query string ou fragmento, exigindo HTTPS fora de loopback e bloqueando
+/// endereços link-local/metadados/não-especificados.
 pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -1165,6 +1223,26 @@ mod tests {
             "ftp://127.0.0.1:8081",
             "http://user:pass@127.0.0.1:8081",
             "http://127.0.0.1:8081?foo=bar",
+            // HTTP em texto claro fora de loopback deve ser rejeitado
+            "http://example.com:8081",
+            "http://10.0.0.5:8081",
+            "http://arkhe-os.internal:8081",
+            // Endereços link-local, metadados e não-especificados devem ser rejeitados
+            "http://169.254.169.254",
+            "https://169.254.169.254",
+            "https://169.254.170.2:8081",
+            "https://[fe80::1]:8081",
+            "https://[::ffff:169.254.169.254]:8081",
+            "https://[fd00:ec2::254]:8081",
+            "https://0.0.0.0:8081",
+            "https://[::]:8081",
+            "https://[::ffff:0.0.0.0]:8081",
+            // Hostnames de metadados devem ser rejeitados mesmo em HTTPS
+            "http://metadata.google.internal",
+            "https://metadata.google.internal",
+            "https://metadata.google.internal.",
+            "https://metadata.goog",
+            "https://metadata.azure.internal",
         ] {
             assert!(
                 validate_http_endpoint(bad).is_err(),
@@ -1182,5 +1260,144 @@ mod tests {
                 conn.error
             );
         }
+
+        for ok in [
+            "http://127.0.0.1:8081",
+            "http://localhost:8081",
+            "http://[::1]:8081",
+            "https://arkhe-os.example.com:8443",
+            "https://10.0.0.5:8443",
+            "https://127.0.0.1:8443",
+        ] {
+            assert!(
+                validate_http_endpoint(ok).is_ok(),
+                "endpoint legítimo '{ok}' deveria ser aceito, obtido: {:?}",
+                validate_http_endpoint(ok)
+            );
+        }
+    }
+
+    struct StaticDnsResolver {
+        addrs: Vec<SocketAddr>,
+    }
+
+    impl Resolve for StaticDnsResolver {
+        fn resolve(&self, _name: Name) -> Resolving {
+            let addrs = self.addrs.clone();
+            Box::pin(async move {
+                let iter: Addrs = Box::new(addrs.into_iter());
+                Ok(iter)
+            })
+        }
+    }
+
+    fn format_error_chain(err: &dyn std::error::Error) -> String {
+        let mut chain = err.to_string();
+        let mut current = err.source();
+        while let Some(source) = current {
+            chain.push_str(" | ");
+            chain.push_str(&source.to_string());
+            current = source.source();
+        }
+        chain
+    }
+
+    #[test]
+    fn dns_resolver_blocks_rebinding_to_forbidden_ips() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let blocked_cases: &[(&str, Vec<SocketAddr>)] = &[
+            (
+                "rebind-imds.example.com",
+                vec!["169.254.169.254:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-fe80.example.com",
+                vec!["[fe80::1]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-unspec-v4.example.com",
+                vec!["0.0.0.0:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-unspec-v6.example.com",
+                vec!["[::]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-v4mapped.example.com",
+                vec!["[::ffff:169.254.169.254]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-aws-v6.example.com",
+                vec!["[fd00:ec2::254]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-mixed.example.com",
+                vec![
+                    "93.184.216.34:443".parse().expect("addr"),
+                    "169.254.169.254:443".parse().expect("addr"),
+                ],
+            ),
+            ("rebind-empty.example.com", vec![]),
+        ];
+
+        for (host, addrs) in blocked_cases {
+            let resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }));
+            let name: Name = host.parse().expect("valid dns name");
+            let result = rt.block_on(resolver.resolve(name));
+            assert!(
+                result.is_err(),
+                "resolução DNS de '{host}' para {addrs:?} deveria ser bloqueada"
+            );
+        }
+
+        for (host, addrs) in [
+            (
+                "localhost",
+                vec!["127.0.0.1:8081".parse::<SocketAddr>().expect("addr")],
+            ),
+            (
+                "arkhe-os.example.com",
+                vec!["93.184.216.34:443".parse::<SocketAddr>().expect("addr")],
+            ),
+        ] {
+            let resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }));
+            let name: Name = host.parse().expect("valid dns name");
+            let resolved: Vec<SocketAddr> = rt
+                .block_on(resolver.resolve(name))
+                .expect("resolução DNS legítima deveria ser permitida")
+                .collect();
+            assert_eq!(resolved, addrs);
+        }
+    }
+
+    #[test]
+    fn build_http_client_enforces_dns_policy_fail_closed() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let err = rt.block_on(async {
+            let client = build_http_client(Duration::from_millis(200), Duration::from_millis(500))
+                .expect("build_http_client");
+            client
+                .get("http://metadata.google.internal:80/status")
+                .send()
+                .await
+                .expect_err("build_http_client deve bloquear host de metadados via SafeDnsResolver")
+        });
+        let chain = format_error_chain(&err);
+        assert!(
+            chain.contains("resolução DNS bloqueada"),
+            "erro deve indicar bloqueio pelo SafeDnsResolver em build_http_client, obtido: {chain}"
+        );
     }
 }

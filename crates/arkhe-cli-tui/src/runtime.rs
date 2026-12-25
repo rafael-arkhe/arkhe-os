@@ -1,10 +1,13 @@
 use std::fs;
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::io;
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
 use arkhe_runtime_client::{
     ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
@@ -31,61 +34,173 @@ pub const DEFAULT_WORMGRAPH_POLL_LIMIT: usize = 50;
 pub const MAX_HTTP_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SERVER_ERROR_MESSAGE_CHARS: usize = 200;
 
-fn validate_ipv4_host(ip: Ipv4Addr, raw_host: &str) -> Result<bool, String> {
-    if ip.is_link_local() {
-        return Err(format!(
-            "endereço IPv4 link-local não permitido no endpoint: '{raw_host}'"
-        ));
+const AWS_IPV6_IMDS: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
+
+/// Valida se um endereço IP resolvido ou literal é permitido pela política de
+/// saída HTTP (rejeita faixas link-local, metadados de nuvem, não-especificadas,
+/// broadcast, multicast e equivalentes IPv4-mapeados em IPv6).
+pub fn validate_resolved_ip(ip: IpAddr) -> Result<(), String> {
+    match ip {
+        IpAddr::V4(v4) => {
+            if v4.is_unspecified() || v4.octets()[0] == 0 {
+                return Err(format!(
+                    "endereço IPv4 não-especificado '{v4}' (0.0.0.0/8) não é permitido"
+                ));
+            }
+            if v4.is_link_local() {
+                return Err(format!(
+                    "endereço IPv4 link-local/metadados '{v4}' (169.254.0.0/16) não é permitido"
+                ));
+            }
+            if v4.is_broadcast() {
+                return Err(format!("endereço IPv4 de broadcast '{v4}' não é permitido"));
+            }
+            if v4.is_multicast() {
+                return Err(format!("endereço IPv4 multicast '{v4}' não é permitido"));
+            }
+            Ok(())
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return validate_resolved_ip(IpAddr::V4(mapped));
+            }
+            if v6.is_unspecified() {
+                return Err(format!(
+                    "endereço IPv6 não-especificado '{v6}' (::) não é permitido"
+                ));
+            }
+            if (v6.segments()[0] & 0xffc0) == 0xfe80 {
+                return Err(format!(
+                    "endereço IPv6 link-local '{v6}' (fe80::/10) não é permitido"
+                ));
+            }
+            if v6 == AWS_IPV6_IMDS {
+                return Err(format!(
+                    "endereço IPv6 de metadados de nuvem '{v6}' não é permitido"
+                ));
+            }
+            if v6.is_multicast() {
+                return Err(format!("endereço IPv6 multicast '{v6}' não é permitido"));
+            }
+            Ok(())
+        }
     }
-    if ip.is_unspecified() {
-        return Err(format!(
-            "endereço IPv4 não-especificado não permitido no endpoint: '{raw_host}'"
-        ));
-    }
-    if ip.is_multicast() {
-        return Err(format!(
-            "endereço IPv4 multicast não permitido no endpoint: '{raw_host}'"
-        ));
-    }
-    if ip.is_broadcast() {
-        return Err(format!(
-            "endereço IPv4 broadcast não permitido no endpoint: '{raw_host}'"
-        ));
-    }
-    Ok(ip.is_loopback())
 }
 
-fn is_ipv6_link_local(ip: Ipv6Addr) -> bool {
-    (ip.segments()[0] & 0xffc0) == 0xfe80
+/// Valida se um hostname é permitido pela política de saída HTTP (rejeita
+/// hostnames reservados de metadados de nuvem).
+pub fn validate_hostname_policy(host: &str) -> Result<(), String> {
+    let normalized = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if normalized.is_empty() {
+        return Err("hostname vazio não é permitido".to_string());
+    }
+    let is_blocked_metadata = normalized == "metadata"
+        || normalized == "metadata.google.internal"
+        || normalized.ends_with(".metadata.google.internal")
+        || normalized == "metadata.goog"
+        || normalized.ends_with(".metadata.goog")
+        || normalized == "metadata.azure.internal"
+        || normalized.ends_with(".metadata.azure.internal")
+        || normalized == "instance-data"
+        || normalized == "instance-data.ec2.internal";
+    if is_blocked_metadata {
+        return Err(format!("hostname de metadados bloqueado: '{host}'"));
+    }
+    Ok(())
 }
 
-fn validate_ipv6_host(ip: Ipv6Addr, raw_host: &str) -> Result<bool, String> {
-    if is_ipv6_link_local(ip) {
-        return Err(format!(
-            "endereço IPv6 link-local não permitido no endpoint: '{raw_host}'"
-        ));
-    }
-    if ip.is_unspecified() {
-        return Err(format!(
-            "endereço IPv6 não-especificado não permitido no endpoint: '{raw_host}'"
-        ));
-    }
-    if ip.is_multicast() {
-        return Err(format!(
-            "endereço IPv6 multicast não permitido no endpoint: '{raw_host}'"
-        ));
-    }
-    if let Some(mapped_v4) = ip.to_ipv4_mapped() {
-        validate_ipv4_host(mapped_v4, raw_host)?;
-    }
-    Ok(ip.is_loopback())
+fn parse_url_host_ip(host: &str) -> Option<IpAddr> {
+    let trimmed = host
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(host);
+    trimmed.parse::<IpAddr>().ok()
 }
 
-fn is_cloud_metadata_hostname(normalized_host: &str) -> bool {
-    normalized_host == "metadata.google.internal"
-        || normalized_host.ends_with(".metadata.google.internal")
-        || normalized_host == "metadata.goog"
-        || normalized_host.ends_with(".metadata.goog")
+struct SystemDnsResolver;
+
+impl Resolve for SystemDnsResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs: Vec<SocketAddr> =
+                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
+            let iter: Addrs = Box::new(addrs.into_iter());
+            Ok(iter)
+        })
+    }
+}
+
+/// Resolvedor DNS fail-closed para `reqwest::Client` que bloqueia hostnames de
+/// metadados e qualquer IP resolvido em faixas proibidas (defesa contra DNS
+/// rebinding).
+pub struct SafeDnsResolver {
+    inner: Arc<dyn Resolve>,
+}
+
+impl SafeDnsResolver {
+    /// Cria um resolvedor DNS seguro utilizando a resolução do sistema operacional.
+    pub fn system() -> Self {
+        Self {
+            inner: Arc::new(SystemDnsResolver),
+        }
+    }
+
+    /// Cria um resolvedor DNS seguro envolvendo um resolvedor interno customizado.
+    pub fn with_resolver(inner: Arc<dyn Resolve>) -> Self {
+        Self { inner }
+    }
+}
+
+impl Resolve for SafeDnsResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_string();
+        if let Err(reason) = validate_hostname_policy(&host) {
+            return Box::pin(async move {
+                Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("resolução DNS bloqueada: {reason}"),
+                )
+                .into())
+            });
+        }
+        if let Some(ip) = parse_url_host_ip(&host) {
+            if let Err(reason) = validate_resolved_ip(ip) {
+                return Box::pin(async move {
+                    Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        format!("resolução DNS bloqueada para '{host}': {reason}"),
+                    )
+                    .into())
+                });
+            }
+        }
+        let inner = Arc::clone(&self.inner);
+        Box::pin(async move {
+            let addrs: Vec<SocketAddr> = inner.resolve(name).await?.collect();
+            if addrs.is_empty() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("resolução DNS bloqueada: nenhum endereço retornado para '{host}'"),
+                )
+                .into());
+            }
+            for addr in &addrs {
+                if let Err(reason) = validate_resolved_ip(addr.ip()) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::PermissionDenied,
+                        format!(
+                            "resolução DNS bloqueada para '{host}' ({}): {reason}",
+                            addr.ip()
+                        ),
+                    )
+                    .into());
+                }
+            }
+            let iter: Addrs = Box::new(addrs.into_iter());
+            Ok(iter)
+        })
+    }
 }
 
 /// Valida que um endpoint HTTP/HTTPS é bem-formado, sem credenciais embutidas,
@@ -95,9 +210,10 @@ fn is_cloud_metadata_hostname(normalized_host: &str) -> bool {
 /// 1. Exige `https://` para qualquer host fora de loopback (`127.0.0.0/8`,
 ///    `localhost`, `[::1]`) para evitar envio de `Authorization: Bearer` em texto plano.
 /// 2. Rejeita fail-closed endereços IP link-local (`169.254.0.0/16`, `fe80::/10`,
-///    incluindo IPv4-mapped IPv6), não-especificados (`0.0.0.0`, `::`), multicast,
-///    broadcast e hostnames de metadados de nuvem (`metadata.google.internal`,
-///    `metadata.goog`, `169.254.169.254`), mesmo sob `https://`.
+///    incluindo IPv4-mapped IPv6), metadados de nuvem (`fd00:ec2::254`),
+///    não-especificados (`0.0.0.0/8`, `::`), multicast, broadcast e hostnames de
+///    metadados de nuvem (`metadata.google.internal`, `metadata.goog`,
+///    `metadata.azure.internal`, `instance-data`), mesmo sob `https://`.
 pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -114,7 +230,7 @@ pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
             ));
         }
     };
-    let Some(host) = parsed.host_str() else {
+    let Some(host_str) = parsed.host_str() else {
         return Err(format!("URL do endpoint sem host: '{trimmed}'"));
     };
     if !parsed.username().is_empty() || parsed.password().is_some() {
@@ -126,39 +242,28 @@ pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
         );
     }
 
-    let is_loopback =
-        if let Some(v6_literal) = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-            let ip = v6_literal
-                .parse::<Ipv6Addr>()
-                .map_err(|err| format!("endereço IPv6 inválido no endpoint '{host}': {err}"))?;
-            validate_ipv6_host(ip, host)?
-        } else if let Ok(ip) = host.parse::<Ipv4Addr>() {
-            validate_ipv4_host(ip, host)?
-        } else {
-            let normalized = host.trim_end_matches('.').to_ascii_lowercase();
-            if normalized.is_empty() {
-                return Err(format!("URL do endpoint sem host válido: '{trimmed}'"));
-            }
-            if is_cloud_metadata_hostname(&normalized) {
-                return Err(format!(
-                    "host de metadados de nuvem não permitido no endpoint: '{host}'"
-                ));
-            }
-            normalized == "localhost"
-        };
+    let is_loopback = if let Some(ip) = parse_url_host_ip(host_str) {
+        validate_resolved_ip(ip)?;
+        ip.is_loopback()
+    } else {
+        validate_hostname_policy(host_str)?;
+        host_str
+            .trim_end_matches('.')
+            .eq_ignore_ascii_case("localhost")
+    };
 
     if require_loopback && !is_loopback {
         return Err(format!(
-            "esquema 'http' não é permitido para host fora de loopback '{host}' (exigido https)"
+            "esquema 'http' só é permitido para hosts loopback (127.0.0.0/8, ::1, localhost); use 'https://' para '{host_str}'"
         ));
     }
 
     Ok(parsed)
 }
 
-/// Constrói um `reqwest::Client` endurecido com timeouts explícitos e
+/// Constrói um `reqwest::Client` endurecido com timeouts explícitos,
 /// `reqwest::redirect::Policy::none()` para evitar encaminhamento de credenciais
-/// e redirecionamentos SSRF.
+/// e redirecionamentos SSRF, e `SafeDnsResolver` para mitigar DNS rebinding.
 pub fn build_http_client(
     connect_timeout: Duration,
     request_timeout: Duration,
@@ -167,6 +272,7 @@ pub fn build_http_client(
         .connect_timeout(connect_timeout)
         .timeout(request_timeout)
         .redirect(reqwest::redirect::Policy::none())
+        .dns_resolver(Arc::new(SafeDnsResolver::system()))
         .build()
 }
 
@@ -1262,16 +1368,30 @@ mod tests {
             "ftp://127.0.0.1:8081",
             "http://user:pass@127.0.0.1:8081",
             "http://127.0.0.1:8081?foo=bar",
+            // HTTP em texto claro fora de loopback deve ser rejeitado
+            "http://example.com:8081",
             "http://api.externo.example:8081",
+            "http://10.0.0.5:8081",
+            "http://arkhe-os.internal:8081",
+            // Endereços link-local, metadados, multicast e não-especificados devem ser rejeitados
+            "http://169.254.169.254",
+            "https://169.254.169.254",
             "https://169.254.169.254/latest/meta-data",
+            "https://169.254.170.2:8081",
             "https://[fe80::1]:8081",
-            "https://metadata.google.internal",
-            "https://metadata.goog",
+            "https://[::ffff:169.254.169.254]:8081",
+            "https://[fd00:ec2::254]:8081",
             "https://0.0.0.0:8081",
             "https://[::]:8081",
+            "https://[::ffff:0.0.0.0]:8081",
             "https://224.0.0.1:8081",
             "https://[ff02::1]:8081",
-            "https://[::ffff:169.254.169.254]:8081",
+            // Hostnames de metadados devem ser rejeitados mesmo em HTTPS
+            "http://metadata.google.internal",
+            "https://metadata.google.internal",
+            "https://metadata.google.internal.",
+            "https://metadata.goog",
+            "https://metadata.azure.internal",
         ] {
             assert!(
                 validate_http_endpoint(bad).is_err(),
@@ -1290,16 +1410,144 @@ mod tests {
             );
         }
 
-        for allowed in [
+        for ok in [
             "http://127.0.0.1:8081",
             "http://localhost:8081",
             "http://[::1]:8081",
             "https://api.externo.example:8081",
+            "https://arkhe-os.example.com:8443",
+            "https://10.0.0.5:8443",
+            "https://127.0.0.1:8443",
         ] {
             assert!(
-                validate_http_endpoint(allowed).is_ok(),
-                "endpoint legítimo '{allowed}' deveria ser aceito"
+                validate_http_endpoint(ok).is_ok(),
+                "endpoint legítimo '{ok}' deveria ser aceito, obtido: {:?}",
+                validate_http_endpoint(ok)
             );
         }
+    }
+
+    struct StaticDnsResolver {
+        addrs: Vec<SocketAddr>,
+    }
+
+    impl Resolve for StaticDnsResolver {
+        fn resolve(&self, _name: Name) -> Resolving {
+            let addrs = self.addrs.clone();
+            Box::pin(async move {
+                let iter: Addrs = Box::new(addrs.into_iter());
+                Ok(iter)
+            })
+        }
+    }
+
+    fn format_error_chain(err: &dyn std::error::Error) -> String {
+        let mut chain = err.to_string();
+        let mut current = err.source();
+        while let Some(source) = current {
+            chain.push_str(" | ");
+            chain.push_str(&source.to_string());
+            current = source.source();
+        }
+        chain
+    }
+
+    #[test]
+    fn dns_resolver_blocks_rebinding_to_forbidden_ips() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let blocked_cases: &[(&str, Vec<SocketAddr>)] = &[
+            (
+                "rebind-imds.example.com",
+                vec!["169.254.169.254:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-fe80.example.com",
+                vec!["[fe80::1]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-unspec-v4.example.com",
+                vec!["0.0.0.0:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-unspec-v6.example.com",
+                vec!["[::]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-v4mapped.example.com",
+                vec!["[::ffff:169.254.169.254]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-aws-v6.example.com",
+                vec!["[fd00:ec2::254]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-mixed.example.com",
+                vec![
+                    "93.184.216.34:443".parse().expect("addr"),
+                    "169.254.169.254:443".parse().expect("addr"),
+                ],
+            ),
+            ("rebind-empty.example.com", vec![]),
+        ];
+
+        for (host, addrs) in blocked_cases {
+            let resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }));
+            let name: Name = host.parse().expect("valid dns name");
+            let result = rt.block_on(resolver.resolve(name));
+            assert!(
+                result.is_err(),
+                "resolução DNS de '{host}' para {addrs:?} deveria ser bloqueada"
+            );
+        }
+
+        for (host, addrs) in [
+            (
+                "localhost",
+                vec!["127.0.0.1:8081".parse::<SocketAddr>().expect("addr")],
+            ),
+            (
+                "arkhe-os.example.com",
+                vec!["93.184.216.34:443".parse::<SocketAddr>().expect("addr")],
+            ),
+        ] {
+            let resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }));
+            let name: Name = host.parse().expect("valid dns name");
+            let resolved: Vec<SocketAddr> = rt
+                .block_on(resolver.resolve(name))
+                .expect("resolução DNS legítima deveria ser permitida")
+                .collect();
+            assert_eq!(resolved, addrs);
+        }
+    }
+
+    #[test]
+    fn build_http_client_enforces_dns_policy_fail_closed() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let err = rt.block_on(async {
+            let client = build_http_client(Duration::from_millis(200), Duration::from_millis(500))
+                .expect("build_http_client");
+            client
+                .get("http://metadata.google.internal:80/status")
+                .send()
+                .await
+                .expect_err("build_http_client deve bloquear host de metadados via SafeDnsResolver")
+        });
+        let chain = format_error_chain(&err);
+        assert!(
+            chain.contains("resolução DNS bloqueada"),
+            "erro deve indicar bloqueio pelo SafeDnsResolver em build_http_client, obtido: {chain}"
+        );
     }
 }

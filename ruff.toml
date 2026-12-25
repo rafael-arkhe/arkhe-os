@@ -6,3 +6,6 @@ extend-exclude = ["genesis.md"]
 [lint]
 select = ["E", "F", "I", "W", "UP"]
 ignore = ["E501"]
+
+[format]
+exclude = ["*.md"]

@@ -1200,11 +1200,11 @@ def validate_hub_uses_ref_parity(root: Path) -> int:
     return 0
 
 
-def validate_ruff_config_contract(root: Path) -> int:
+def validate_ruff_format_contract(root: Path) -> int:
     ruff_toml = root / "ruff.toml"
     if not ruff_toml.is_file():
         print(
-            "::error file=ruff.toml,line=1::[ruff-config] arquivo ruff.toml ausente na raiz.",
+            "::error file=ruff.toml,line=1::[ruff-format-contract] arquivo ruff.toml ausente na raiz.",
             file=sys.stderr,
         )
         return 1
@@ -1213,47 +1213,63 @@ def validate_ruff_config_contract(root: Path) -> int:
         data = tomllib.loads(ruff_toml.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as exc:
         print(
-            f"::error file=ruff.toml,line=1::[ruff-config] falha ao analisar ruff.toml: {exc}",
+            f"::error file=ruff.toml,line=1::[ruff-format-contract] falha ao analisar ruff.toml: {exc}",
             file=sys.stderr,
         )
         return 1
 
     errors = 0
-    extend_exclude = data.get("extend-exclude")
-    if extend_exclude != ["genesis.md"]:
-        print(
-            "::error file=ruff.toml,line=1::[ruff-config] "
-            'ruff.toml deve declarar `extend-exclude = ["genesis.md"]` para excluir apenas '
-            f"o documento histórico `genesis.md` (obtido: {extend_exclude!r}).",
-            file=sys.stderr,
-        )
-        errors += 1
+    forbidden_py = {"*.py", "*.pyi", "**/*.py", "**/*.pyi"}
 
     if "exclude" in data:
         print(
-            "::error file=ruff.toml,line=1::[ruff-config] "
+            "::error file=ruff.toml,line=1::[ruff-format-contract] "
             "ruff.toml não deve redefinir `exclude` global para não desabilitar `*.py`.",
             file=sys.stderr,
         )
         errors += 1
 
+    extend_exclude = data.get("extend-exclude")
+    if isinstance(extend_exclude, list):
+        extend_overlap = sorted(forbidden_py.intersection(extend_exclude))
+        if extend_overlap:
+            print(
+                "::error file=ruff.toml,line=1::[ruff-format-contract] "
+                f"`extend-exclude` não pode excluir arquivos Python: {extend_overlap}",
+                file=sys.stderr,
+            )
+            errors += 1
+
     format_cfg = data.get("format")
-    if isinstance(format_cfg, dict) and "exclude" in format_cfg:
+    exclude = format_cfg.get("exclude") if isinstance(format_cfg, dict) else None
+    if not isinstance(exclude, list) or "*.md" not in exclude:
         print(
-            "::error file=ruff.toml,line=1::[ruff-config] "
-            "`[format]` em ruff.toml não deve definir `exclude` que desabilite `*.py`.",
+            "::error file=ruff.toml,line=1::[ruff-format-contract] "
+            "`ruff.toml` deve declarar `[format]` com `exclude` contendo `*.md` "
+            "para preservar documentação Markdown sem relaxar `.py`/`.pyi`.",
             file=sys.stderr,
         )
         errors += 1
+    else:
+        overlap = sorted(forbidden_py.intersection(exclude))
+        if overlap:
+            print(
+                "::error file=ruff.toml,line=1::[ruff-format-contract] "
+                f"`[format].exclude` não pode excluir arquivos Python: {overlap}",
+                file=sys.stderr,
+            )
+            errors += 1
 
     if errors:
         print(
-            f"FAIL: ruff-config found {errors} violation(s) in ruff.toml.",
+            f"FAIL: ruff-format-contract found {errors} violation(s) in ruff.toml.",
             file=sys.stderr,
         )
         return 1
 
-    print("ok: ruff-config verified extend-exclude = ['genesis.md'] without disabling *.py.")
+    print(
+        "ok: ruff-format-contract verified `*.md` exclusion and `.py`/`.pyi` coverage in ruff.toml."
+    )
     return 0
 
 
@@ -1270,8 +1286,8 @@ def main() -> int:
     if validate_justfile_pipeline_contract(ROOT) != 0:
         return 1
 
-    print("[guardrail-preflight] running ruff-config...")
-    if validate_ruff_config_contract(ROOT) != 0:
+    print("[guardrail-preflight] running ruff-format-contract...")
+    if validate_ruff_format_contract(ROOT) != 0:
         return 1
 
     print("[guardrail-preflight] running checkout-persist-credentials...")
@@ -1301,7 +1317,7 @@ def main() -> int:
         return 1
 
     print(
-        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + ruff-config + checkout-persist-credentials + workflow-self-paths + hub-uses-ref-parity + {len(PREFLIGHT_STEPS)} check(s))."
+        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + ruff-format-contract + checkout-persist-credentials + workflow-self-paths + hub-uses-ref-parity + {len(PREFLIGHT_STEPS)} check(s))."
     )
     return 0
 

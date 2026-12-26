@@ -1,7 +1,7 @@
 Name:           arkhe-os
 Version:        0.1.0
-Release:        1%{?dist}
-Summary:        Deterministic Verified Operating System
+Release:        2%{?dist}
+Summary:        Sistema operacional determinístico e verificável (CLI, TUI, daemons e MCP Server)
 
 License:        AGPL-3.0-only
 URL:            https://github.com/rafael-arkhe/arkhe-os
@@ -11,8 +11,9 @@ BuildRequires:  rust cargo systemd-rpm-macros
 Requires:       bcachefs-tools nftables systemd
 
 %description
-Arkhe OS is a deterministic, AI-first operating system with zero-trust execution
-and cryptographically verifiable state ledger.
+O Arkhe OS é um sistema operacional determinístico e verificável voltado a IA,
+com execução zero-trust, CLI, TUI, daemons, servidor MCP e ledger de estado
+criptograficamente verificável.
 
 %prep
 %autosetup
@@ -43,11 +44,12 @@ done
 /usr/bin/arkhe-os
 /usr/bin/arkhe-verify
 /usr/bin/arkhe-wormgraph
-/usr/lib/systemd/system/
-/etc/arkhe/
-/var/lib/arkhe/
-/usr/share/man/man1/
+/usr/lib/systemd/system/arkhe-*
+%dir /etc/arkhe
+%dir /var/lib/arkhe
 
 %changelog
+* Fri Dec 25 2026 Arkhe OS Core Team <dev@arkhe.os> - 0.1.0-2
+- Alinha licença AGPL-3.0-only, URL canônica, build --locked, instalação fail-closed de binários e unidades systemd
 * Mon Jan 01 2025 Arkhe OS Core Team <dev@arkhe.os> - 0.1.0-1
 - Initial RPM release

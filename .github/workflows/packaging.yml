@@ -124,3 +124,60 @@ jobs:
           for unit in packaging/arkhe-os/etc/systemd/system/*.service; do
             systemd-analyze verify "$unit" || exit 1
           done
+      - name: "validar RPM spec e Nix (fail-closed)"
+        run: |
+          set -euo pipefail
+
+          rpm_spec="packaging/rpm/arkhe-os.spec"
+          test -f "$rpm_spec"
+
+          grep -Eq '^License:[[:space:]]+AGPL-3\.0-only$' "$rpm_spec" || {
+            echo "ERRO: $rpm_spec deve declarar License: AGPL-3.0-only" >&2
+            exit 1
+          }
+          grep -Eq '^URL:[[:space:]]+https://github\.com/rafael-arkhe/arkhe-os$' "$rpm_spec" || {
+            echo "ERRO: $rpm_spec deve declarar URL canônica https://github.com/rafael-arkhe/arkhe-os" >&2
+            exit 1
+          }
+          if grep -Eq '\b(Apache-2\.0|MIT)\b|github\.com/arkhe/os' "$rpm_spec"; then
+            echo "ERRO: $rpm_spec contém licença ou URL legada proibida" >&2
+            exit 1
+          fi
+          grep -Eq '^cargo[[:space:]]+build[[:space:]]+--release[[:space:]]+--workspace[[:space:]]+--locked$' "$rpm_spec" || {
+            echo "ERRO: $rpm_spec deve compilar com --release --workspace --locked" >&2
+            exit 1
+          }
+          if grep -Eq '\|\|[[:space:]]*true' "$rpm_spec"; then
+            echo "ERRO: $rpm_spec não deve silenciar falhas com '|| true'" >&2
+            exit 1
+          fi
+          for bin in arkhe arkhe-tui arkhe-mcp arkhe-os arkhe-verify arkhe-wormgraph; do
+            grep -Fq "/usr/bin/${bin}" "$rpm_spec" || {
+              echo "ERRO: $rpm_spec deve empacotar /usr/bin/${bin} em %files" >&2
+              exit 1
+            }
+          done
+          grep -Fq 'packaging/arkhe-os/etc/systemd/system/*' "$rpm_spec" || {
+            echo "ERRO: $rpm_spec deve instalar unidades systemd" >&2
+            exit 1
+          }
+          grep -Fq '/usr/lib/systemd/system/arkhe-*' "$rpm_spec" || {
+            echo "ERRO: $rpm_spec deve listar unidades systemd em %files" >&2
+            exit 1
+          }
+
+          nix_pkg="packaging/nix/arkhe-os.nix"
+          test -f "$nix_pkg"
+
+          grep -Fq 'homepage = "https://github.com/rafael-arkhe/arkhe-os";' "$nix_pkg" || {
+            echo "ERRO: $nix_pkg deve declarar homepage canônica https://github.com/rafael-arkhe/arkhe-os" >&2
+            exit 1
+          }
+          grep -Fq 'license = licenses.agpl3Only;' "$nix_pkg" || {
+            echo "ERRO: $nix_pkg deve declarar license = licenses.agpl3Only;" >&2
+            exit 1
+          }
+          if grep -Eq '\b(asl20|mit)\b|github\.com/arkhe/os' "$nix_pkg"; then
+            echo "ERRO: $nix_pkg contém licença ou URL legada proibida" >&2
+            exit 1
+          fi

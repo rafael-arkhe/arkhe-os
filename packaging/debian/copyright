@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: arkhe-os
-Source: https://github.com/arkhe/os
+Source: https://github.com/rafael-arkhe/arkhe-os
 
 Files: *
 Copyright: 2025 Arkhe OS Contributors
-License: Apache-2.0 or MIT
+License: AGPL-3.0-only

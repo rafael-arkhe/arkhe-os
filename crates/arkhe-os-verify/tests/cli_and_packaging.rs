@@ -1277,22 +1277,40 @@ fn packaging_recipes_cover_cli_tui_daemons_mcp_and_systemd() {
         .expect("ler packaging/alpine/APKBUILD");
     let pkgbuild = fs::read_to_string(workspace_root.join("packaging/arch/PKGBUILD"))
         .expect("ler packaging/arch/PKGBUILD");
+    let rpm_spec = fs::read_to_string(workspace_root.join("packaging/rpm/arkhe-os.spec"))
+        .expect("ler packaging/rpm/arkhe-os.spec");
     let appimage =
         fs::read_to_string(workspace_root.join("packaging/appimage/AppImageBuilder.yml"))
             .expect("ler packaging/appimage/AppImageBuilder.yml");
 
-    for (name, content) in [("APKBUILD", &apkbuild), ("PKGBUILD", &pkgbuild)] {
+    for (name, content) in [
+        ("APKBUILD", &apkbuild),
+        ("PKGBUILD", &pkgbuild),
+        ("arkhe-os.spec", &rpm_spec),
+    ] {
         assert!(
             content.contains("AGPL-3.0-only"),
             "{name} deve declarar licença AGPL-3.0-only"
+        );
+        assert!(
+            content.contains("https://github.com/rafael-arkhe/arkhe-os"),
+            "{name} deve referenciar a URL canônica https://github.com/rafael-arkhe/arkhe-os"
         );
         assert!(
             content.contains("--locked"),
             "{name} deve compilar com --locked"
         );
         assert!(
-            !content.contains("2>/dev/null || true"),
-            "{name} não deve silenciar falhas de instalação de binários"
+            !content.contains("|| true"),
+            "{name} não deve mascarar falhas com '|| true'"
+        );
+        assert!(
+            !content.contains("2>/dev/null"),
+            "{name} não deve silenciar erros com '2>/dev/null'"
+        );
+        assert!(
+            content.contains("install -Dm755"),
+            "{name} deve instalar binários explicitamente com 'install -Dm755'"
         );
         for required in [
             "arkhe",
@@ -1309,6 +1327,11 @@ fn packaging_recipes_cover_cli_tui_daemons_mcp_and_systemd() {
             );
         }
     }
+
+    assert!(
+        rpm_spec.contains("/usr/bin/arkhe"),
+        "arkhe-os.spec deve listar '/usr/bin/arkhe' em %files"
+    );
 
     for required in [
         "--locked",

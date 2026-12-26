@@ -3,8 +3,8 @@ Version:        0.1.0
 Release:        1%{?dist}
 Summary:        Deterministic Verified Operating System
 
-License:        Apache-2.0 OR MIT
-URL:            https://github.com/arkhe/os
+License:        AGPL-3.0-only
+URL:            https://github.com/rafael-arkhe/arkhe-os
 Source0:        %{name}-%{version}.tar.gz
 
 BuildRequires:  rust cargo systemd-rpm-macros
@@ -18,20 +18,31 @@ and cryptographically verifiable state ledger.
 %autosetup
 
 %build
-cargo build --release --workspace
+cargo build --release --workspace --locked
 
 %install
 rm -rf %{buildroot}
-mkdir -p %{buildroot}/usr/bin
-mkdir -p %{buildroot}/usr/lib/systemd/system
-mkdir -p %{buildroot}/etc/arkhe
-mkdir -p %{buildroot}/var/lib/arkhe
-mkdir -p %{buildroot}/usr/share/man/man1
+install -dm755 %{buildroot}/usr/bin
+install -dm755 %{buildroot}/usr/lib/systemd/system
+install -dm755 %{buildroot}/etc/arkhe
+install -dm755 %{buildroot}/var/lib/arkhe
+install -dm755 %{buildroot}/usr/share/man/man1
 
-cp target/release/arkhe-* %{buildroot}/usr/bin/ 2>/dev/null || true
+for bin in arkhe arkhe-tui arkhe-mcp arkhe-os arkhe-verify arkhe-wormgraph; do
+    install -Dm755 "target/release/${bin}" "%{buildroot}/usr/bin/${bin}"
+done
+
+for unit in packaging/arkhe-os/etc/systemd/system/*; do
+    install -Dm644 "${unit}" "%{buildroot}/usr/lib/systemd/system/$(basename "${unit}")"
+done
 
 %files
-/usr/bin/arkhe-*
+/usr/bin/arkhe
+/usr/bin/arkhe-tui
+/usr/bin/arkhe-mcp
+/usr/bin/arkhe-os
+/usr/bin/arkhe-verify
+/usr/bin/arkhe-wormgraph
 /usr/lib/systemd/system/
 /etc/arkhe/
 /var/lib/arkhe/

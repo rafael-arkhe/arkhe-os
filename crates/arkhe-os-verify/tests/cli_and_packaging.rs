@@ -1277,21 +1277,33 @@ fn packaging_recipes_cover_cli_tui_daemons_mcp_and_systemd() {
         .expect("ler packaging/alpine/APKBUILD");
     let pkgbuild = fs::read_to_string(workspace_root.join("packaging/arch/PKGBUILD"))
         .expect("ler packaging/arch/PKGBUILD");
+    let rpm_spec = fs::read_to_string(workspace_root.join("packaging/rpm/arkhe-os.spec"))
+        .expect("ler packaging/rpm/arkhe-os.spec");
+    let nix_pkg = fs::read_to_string(workspace_root.join("packaging/nix/arkhe-os.nix"))
+        .expect("ler packaging/nix/arkhe-os.nix");
     let appimage =
         fs::read_to_string(workspace_root.join("packaging/appimage/AppImageBuilder.yml"))
             .expect("ler packaging/appimage/AppImageBuilder.yml");
 
-    for (name, content) in [("APKBUILD", &apkbuild), ("PKGBUILD", &pkgbuild)] {
+    for (name, content) in [
+        ("APKBUILD", &apkbuild),
+        ("PKGBUILD", &pkgbuild),
+        ("arkhe-os.spec", &rpm_spec),
+    ] {
         assert!(
             content.contains("AGPL-3.0-only"),
             "{name} deve declarar licença AGPL-3.0-only"
+        );
+        assert!(
+            content.contains("https://github.com/rafael-arkhe/arkhe-os"),
+            "{name} deve declarar URL canônica https://github.com/rafael-arkhe/arkhe-os"
         );
         assert!(
             content.contains("--locked"),
             "{name} deve compilar com --locked"
         );
         assert!(
-            !content.contains("2>/dev/null || true"),
+            !content.contains("2>/dev/null || true") && !content.contains("|| true"),
             "{name} não deve silenciar falhas de instalação de binários"
         );
         for required in [
@@ -1309,6 +1321,48 @@ fn packaging_recipes_cover_cli_tui_daemons_mcp_and_systemd() {
             );
         }
     }
+
+    assert!(
+        !rpm_spec.contains("Apache-2.0") && !rpm_spec.contains("MIT"),
+        "arkhe-os.spec não deve declarar licenças legadas Apache-2.0/MIT"
+    );
+    assert!(
+        !rpm_spec.contains("https://github.com/arkhe/os"),
+        "arkhe-os.spec não deve usar URL legada https://github.com/arkhe/os"
+    );
+    assert!(
+        rpm_spec.contains("cargo build --release --workspace --locked"),
+        "arkhe-os.spec deve compilar com cargo build --release --workspace --locked"
+    );
+    for rpm_file in [
+        "/usr/bin/arkhe\n",
+        "/usr/bin/arkhe-tui\n",
+        "/usr/bin/arkhe-mcp\n",
+        "/usr/bin/arkhe-os\n",
+        "/usr/bin/arkhe-verify\n",
+        "/usr/bin/arkhe-wormgraph\n",
+        "/usr/lib/systemd/system/arkhe-*",
+    ] {
+        assert!(
+            rpm_spec.contains(rpm_file),
+            "arkhe-os.spec deve declarar entrada explícita '{rpm_file}' em %files"
+        );
+    }
+
+    assert!(
+        nix_pkg.contains("homepage = \"https://github.com/rafael-arkhe/arkhe-os\";"),
+        "arkhe-os.nix deve declarar homepage canônica https://github.com/rafael-arkhe/arkhe-os"
+    );
+    assert!(
+        nix_pkg.contains("license = licenses.agpl3Only;"),
+        "arkhe-os.nix deve declarar licença licenses.agpl3Only"
+    );
+    assert!(
+        !nix_pkg.contains("asl20")
+            && !nix_pkg.contains(" mit ")
+            && !nix_pkg.contains("https://github.com/arkhe/os"),
+        "arkhe-os.nix não deve conter licença ou URL legada"
+    );
 
     for required in [
         "--locked",

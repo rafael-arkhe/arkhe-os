@@ -12,6 +12,12 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufRea
 
 use crate::rpc::{handle_rpc_async_value, RuntimeHttpClient};
 
+/// Limite máximo em bytes de um quadro JSON-RPC 2.0 recebido via `stdio` (1 MiB).
+pub const MAX_STDIO_FRAME_BYTES: usize = 1024 * 1024;
+
+/// Código de erro estruturado emitido quando um quadro `stdio` excede [`MAX_STDIO_FRAME_BYTES`].
+pub const MCP_FRAME_TOO_LARGE_CODE: &str = "MCP_FRAME_TOO_LARGE";
+
 /// Contrato de transporte JSON-RPC 2.0 delimitado por quebra de linha sobre `stdio`.
 pub trait McpStdioTransport: Send + Sync {
     fn run<'a>(

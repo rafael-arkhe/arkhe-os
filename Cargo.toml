@@ -65,7 +65,7 @@ arkhe-health = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "a2d
 arkhe-l10n = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "230d672c33345c74e6629334532247ffc350f3b6" }
 arkhe-observability = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "9bec1318f54ec7c3583da385bb09c257c3e6e184" }
 arkhe-telemetry = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "7e7bd10cf9052acaa17bca9fcac039c250f9e66f" }
-arkhe-runtime-client = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0ab953ea3eb65d562481aa754d805a3b1a571de2" }
+arkhe-runtime-client = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "233faf80c5cb27573519b7e07a8a6c13c92377ca" }
 ed25519-dalek = "3.0"
 bs58 = "0.5"
 cid = { version = "0.11", default-features = false, features = ["alloc", "serde-codec"] }

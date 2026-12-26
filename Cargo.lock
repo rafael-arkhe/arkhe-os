@@ -324,7 +324,7 @@ dependencies = [
  "arkhe-observability",
  "arkhe-os-core",
  "arkhe-runtime-client",
- "arkhe-telemetry",
+ "arkhe-telemetry 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=7e7bd10cf9052acaa17bca9fcac039c250f9e66f)",
  "axum",
  "blake3",
  "hex",
@@ -407,7 +407,7 @@ dependencies = [
 [[package]]
 name = "arkhe-core"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=0ab953ea3eb65d562481aa754d805a3b1a571de2#0ab953ea3eb65d562481aa754d805a3b1a571de2"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=233faf80c5cb27573519b7e07a8a6c13c92377ca#233faf80c5cb27573519b7e07a8a6c13c92377ca"
 dependencies = [
  "arkhe-mmr",
  "async-trait",
@@ -542,7 +542,7 @@ dependencies = [
  "arkhe-health",
  "arkhe-l10n",
  "arkhe-observability",
- "arkhe-telemetry",
+ "arkhe-telemetry 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=7e7bd10cf9052acaa17bca9fcac039c250f9e66f)",
  "axum",
  "blake3",
  "hex",
@@ -590,7 +590,7 @@ dependencies = [
  "arkhe-health",
  "arkhe-observability",
  "arkhe-os-core",
- "arkhe-telemetry",
+ "arkhe-telemetry 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=7e7bd10cf9052acaa17bca9fcac039c250f9e66f)",
  "arkhe-wormgraph",
  "axum",
  "blake3",
@@ -634,9 +634,10 @@ dependencies = [
 [[package]]
 name = "arkhe-runtime-client"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=0ab953ea3eb65d562481aa754d805a3b1a571de2#0ab953ea3eb65d562481aa754d805a3b1a571de2"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=233faf80c5cb27573519b7e07a8a6c13c92377ca#233faf80c5cb27573519b7e07a8a6c13c92377ca"
 dependencies = [
- "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=0ab953ea3eb65d562481aa754d805a3b1a571de2)",
+ "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=233faf80c5cb27573519b7e07a8a6c13c92377ca)",
+ "arkhe-telemetry 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=233faf80c5cb27573519b7e07a8a6c13c92377ca)",
  "base64 0.22.1",
  "chrono",
  "ed25519-dalek 2.2.0",
@@ -710,6 +711,21 @@ dependencies = [
  "sha2 0.10.9",
  "thiserror 1.0.69",
  "tokio",
+]
+
+[[package]]
+name = "arkhe-telemetry"
+version = "0.1.0"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=233faf80c5cb27573519b7e07a8a6c13c92377ca#233faf80c5cb27573519b7e07a8a6c13c92377ca"
+dependencies = [
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
 ]
 
 [[package]]

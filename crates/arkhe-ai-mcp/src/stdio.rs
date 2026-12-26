@@ -8,9 +8,17 @@ use std::io;
 use std::pin::Pin;
 
 use serde_json::Value;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{
+    AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
+};
 
 use crate::rpc::{handle_rpc_async_value, RuntimeHttpClient};
+
+/// Limite máximo em bytes de um quadro JSON-RPC 2.0 recebido via `stdio` (1 MiB).
+pub const MAX_STDIO_FRAME_BYTES: usize = 1024 * 1024;
+
+/// Código de erro estruturado emitido quando um quadro `stdio` excede [`MAX_STDIO_FRAME_BYTES`].
+pub const MCP_FRAME_TOO_LARGE_CODE: &str = "MCP_FRAME_TOO_LARGE";
 
 /// Contrato de transporte JSON-RPC 2.0 delimitado por quebra de linha sobre `stdio`.
 pub trait McpStdioTransport: Send + Sync {
@@ -45,6 +53,8 @@ pub async fn run_stdio(runtime: Option<&RuntimeHttpClient>) -> io::Result<()> {
 /// Processa quadros JSON-RPC 2.0 delimitados por `\n` de `reader` e grava respostas em `writer`.
 ///
 /// Notificações JSON-RPC sem campo `id` (ex.: `notifications/initialized`) não emitem resposta.
+/// Quadros maiores que [`MAX_STDIO_FRAME_BYTES`] emitem erro JSON-RPC `-32600`
+/// (`MCP_FRAME_TOO_LARGE`) e encerram o loop em modo fail-closed.
 pub async fn serve_stdio<R, W>(
     mut reader: R,
     mut writer: W,
@@ -54,13 +64,46 @@ where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
 {
-    let mut line = String::new();
+    let mut buf = Vec::new();
     loop {
-        line.clear();
-        let bytes_read = reader.read_line(&mut line).await?;
+        buf.clear();
+        let bytes_read = (&mut reader)
+            .take(MAX_STDIO_FRAME_BYTES as u64 + 1)
+            .read_until(b'\n', &mut buf)
+            .await?;
         if bytes_read == 0 {
             break;
         }
+        if buf.len() > MAX_STDIO_FRAME_BYTES {
+            tracing::warn!(
+                bytes_read = buf.len(),
+                max_bytes = MAX_STDIO_FRAME_BYTES,
+                error_code = MCP_FRAME_TOO_LARGE_CODE,
+                "quadro JSON-RPC em stdio excedeu o limite máximo; encerrando sessão em modo fail-closed"
+            );
+            let response = serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": null,
+                "error": {
+                    "code": -32600,
+                    "message": format!(
+                        "Quadro JSON-RPC excedeu o limite máximo de {MAX_STDIO_FRAME_BYTES} bytes."
+                    ),
+                    "data": {
+                        "error_code": MCP_FRAME_TOO_LARGE_CODE,
+                        "max_bytes": MAX_STDIO_FRAME_BYTES,
+                    }
+                }
+            });
+            let encoded = serde_json::to_string(&response)
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+            writer.write_all(encoded.as_bytes()).await?;
+            writer.write_all(b"\n").await?;
+            writer.flush().await?;
+            break;
+        }
+        let line = std::str::from_utf8(&buf)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -147,5 +190,64 @@ mod tests {
         let ping: Value = serde_json::from_str(lines[3]).unwrap();
         assert_eq!(ping["id"], 3);
         assert_eq!(ping["result"], serde_json::json!({}));
+    }
+
+    #[tokio::test]
+    async fn serve_stdio_rejects_oversized_frame_fail_closed() {
+        // Caso 1: quadro válido, seguido de quadro acima de MAX_STDIO_FRAME_BYTES,
+        // seguido de outro ping válido que NÃO pode ser processado (fail-closed).
+        let mut input = Vec::new();
+        input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n");
+        input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\",\"params\":\"");
+        input.resize(input.len() + MAX_STDIO_FRAME_BYTES + 64, b'a');
+        input.extend_from_slice(b"\"}\n");
+        input.extend_from_slice(b"{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}\n");
+
+        let reader = BufReader::new(Cursor::new(input));
+        let mut output = Vec::new();
+        serve_stdio(reader, &mut output, None).await.unwrap();
+
+        let stdout = String::from_utf8(output).unwrap();
+        let lines: Vec<&str> = stdout.lines().collect();
+        assert_eq!(
+            lines.len(),
+            2,
+            "apenas o ping inicial e o erro MCP_FRAME_TOO_LARGE devem ser emitidos: {lines:?}"
+        );
+
+        let first_ping: Value = serde_json::from_str(lines[0]).unwrap();
+        assert_eq!(first_ping["id"], 1);
+        assert_eq!(first_ping["result"], serde_json::json!({}));
+
+        let err_frame: Value = serde_json::from_str(lines[1]).unwrap();
+        assert_eq!(err_frame["jsonrpc"], "2.0");
+        assert!(err_frame["id"].is_null());
+        assert_eq!(err_frame["error"]["code"], -32600);
+        assert_eq!(
+            err_frame["error"]["data"]["error_code"],
+            MCP_FRAME_TOO_LARGE_CODE
+        );
+        assert_eq!(
+            err_frame["error"]["data"]["max_bytes"],
+            MAX_STDIO_FRAME_BYTES
+        );
+
+        // Caso 2: stream excedente sem delimitador '\n' também deve ser interrompido em modo fail-closed.
+        let unbounded = vec![b'x'; MAX_STDIO_FRAME_BYTES + 128];
+        let reader_no_nl = BufReader::new(Cursor::new(unbounded));
+        let mut output_no_nl = Vec::new();
+        serve_stdio(reader_no_nl, &mut output_no_nl, None)
+            .await
+            .unwrap();
+
+        let stdout_no_nl = String::from_utf8(output_no_nl).unwrap();
+        let lines_no_nl: Vec<&str> = stdout_no_nl.lines().collect();
+        assert_eq!(lines_no_nl.len(), 1);
+        let err_no_nl: Value = serde_json::from_str(lines_no_nl[0]).unwrap();
+        assert_eq!(err_no_nl["error"]["code"], -32600);
+        assert_eq!(
+            err_no_nl["error"]["data"]["error_code"],
+            MCP_FRAME_TOO_LARGE_CODE
+        );
     }
 }

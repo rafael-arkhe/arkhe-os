@@ -216,12 +216,17 @@ fn systemd_units_reference_existing_workspace_binaries_and_valid_config() {
     let debian_rules =
         fs::read_to_string(workspace_root.join("packaging/debian/rules")).expect("debian/rules");
     assert!(
+        !debian_rules.contains("target/release/arkhe-*"),
+        "packaging/debian/rules não deve usar glob inseguro target/release/arkhe-*"
+    );
+    assert!(
         debian_rules.contains("install -Dm755 target/release/arkhe debian/arkhe-os/usr/bin/arkhe"),
         "packaging/debian/rules deve instalar target/release/arkhe explicitamente em debian/arkhe-os/usr/bin/arkhe"
     );
     assert!(
-        !debian_rules.contains("cp target/release/arkhe-*"),
-        "packaging/debian/rules não deve usar curinga 'cp target/release/arkhe-*'"
+        debian_rules.contains("install -Dm644 packaging/arkhe-os/etc/systemd/system/")
+            && debian_rules.contains("debian/arkhe-os/usr/lib/systemd/system/"),
+        "packaging/debian/rules deve instalar explicitamente unidades systemd com 'install -Dm644' em debian/arkhe-os/usr/lib/systemd/system/"
     );
 }
 
@@ -1066,6 +1071,18 @@ fn packaging_contracts_forbid_fail_open_and_forced_demo() {
         debian_rules.contains("--locked"),
         "packaging/debian/rules deve compilar com --locked"
     );
+    assert!(
+        !debian_rules.contains("target/release/arkhe-*"),
+        "packaging/debian/rules não deve usar glob inseguro target/release/arkhe-*"
+    );
+    assert!(
+        debian_rules.contains("install -Dm755"),
+        "packaging/debian/rules deve instalar binários explicitamente com 'install -Dm755'"
+    );
+    assert!(
+        debian_rules.contains("install -Dm644"),
+        "packaging/debian/rules deve instalar unidades systemd explicitamente com 'install -Dm644'"
+    );
     for bin in [
         "arkhe",
         "arkhe-os",
@@ -1074,11 +1091,50 @@ fn packaging_contracts_forbid_fail_open_and_forced_demo() {
         "arkhe-tui",
         "arkhe-wormgraph",
     ] {
+        let install_bin =
+            format!("install -Dm755 target/release/{bin} debian/arkhe-os/usr/bin/{bin}");
         assert!(
-            debian_rules.contains(&format!("target/release/{bin}")),
-            "packaging/debian/rules deve copiar explicitamente target/release/{bin}"
+            debian_rules.contains(&install_bin),
+            "packaging/debian/rules deve instalar explicitamente '{install_bin}'"
         );
     }
+    for unit in [
+        "arkhe-boot-verify.service",
+        "arkhe-boot-verify.target",
+        "arkhe-health.service",
+        "arkhe-health.timer",
+        "arkhe-mcp.service",
+        "arkhe-mcp.socket",
+        "arkhe-verify.service",
+        "arkhe-wormgraph.service",
+    ] {
+        let install_unit = format!(
+            "install -Dm644 packaging/arkhe-os/etc/systemd/system/{unit} debian/arkhe-os/usr/lib/systemd/system/{unit}"
+        );
+        assert!(
+            debian_rules.contains(&install_unit),
+            "packaging/debian/rules deve instalar explicitamente a unidade systemd '{unit}'"
+        );
+    }
+
+    let debian_copyright = fs::read_to_string(workspace_root.join("packaging/debian/copyright"))
+        .expect("falha ao ler packaging/debian/copyright");
+    assert!(
+        debian_copyright.contains("Source: https://github.com/rafael-arkhe/arkhe-os"),
+        "packaging/debian/copyright deve declarar Source: https://github.com/rafael-arkhe/arkhe-os"
+    );
+    assert!(
+        !debian_copyright.contains("https://github.com/arkhe/os"),
+        "packaging/debian/copyright não deve usar URL legada https://github.com/arkhe/os"
+    );
+    assert!(
+        debian_copyright.contains("License: AGPL-3.0-only"),
+        "packaging/debian/copyright deve declarar License: AGPL-3.0-only"
+    );
+    assert!(
+        !debian_copyright.contains("Apache-2.0") && !debian_copyright.contains("MIT"),
+        "packaging/debian/copyright não deve declarar licenças legadas Apache-2.0 ou MIT"
+    );
 
     let appimage =
         fs::read_to_string(workspace_root.join("packaging/appimage/AppImageBuilder.yml"))
@@ -1389,8 +1445,8 @@ fn packaging_recipes_cover_cli_tui_daemons_mcp_and_systemd() {
         "packaging/debian/rules não deve silenciar erros com '2>/dev/null'"
     );
     assert!(
-        !debian_rules.contains("cp target/release/arkhe-*"),
-        "packaging/debian/rules não deve usar curinga inseguro 'cp target/release/arkhe-*'"
+        !debian_rules.contains("target/release/arkhe-*"),
+        "packaging/debian/rules não deve usar glob inseguro target/release/arkhe-*"
     );
     for bin in [
         "arkhe",

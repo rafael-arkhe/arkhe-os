@@ -216,12 +216,12 @@ fn systemd_units_reference_existing_workspace_binaries_and_valid_config() {
     let debian_rules =
         fs::read_to_string(workspace_root.join("packaging/debian/rules")).expect("debian/rules");
     assert!(
-        debian_rules.contains("cp target/release/arkhe debian/arkhe-os/usr/bin/"),
-        "packaging/debian/rules deve copiar target/release/arkhe para debian/arkhe-os/usr/bin/"
+        debian_rules.contains("install -Dm755 target/release/arkhe debian/arkhe-os/usr/bin/arkhe"),
+        "packaging/debian/rules deve instalar target/release/arkhe explicitamente em debian/arkhe-os/usr/bin/arkhe"
     );
     assert!(
-        debian_rules.contains("cp target/release/arkhe-* debian/arkhe-os/usr/bin/"),
-        "packaging/debian/rules deve copiar target/release/arkhe-* para debian/arkhe-os/usr/bin/"
+        !debian_rules.contains("cp target/release/arkhe-*"),
+        "packaging/debian/rules não deve usar curinga 'cp target/release/arkhe-*'"
     );
 }
 
@@ -1281,6 +1281,10 @@ fn packaging_recipes_cover_cli_tui_daemons_mcp_and_systemd() {
         .expect("ler packaging/rpm/arkhe-os.spec");
     let nix_pkg = fs::read_to_string(workspace_root.join("packaging/nix/arkhe-os.nix"))
         .expect("ler packaging/nix/arkhe-os.nix");
+    let debian_rules = fs::read_to_string(workspace_root.join("packaging/debian/rules"))
+        .expect("ler packaging/debian/rules");
+    let debian_copyright = fs::read_to_string(workspace_root.join("packaging/debian/copyright"))
+        .expect("ler packaging/debian/copyright");
     let appimage =
         fs::read_to_string(workspace_root.join("packaging/appimage/AppImageBuilder.yml"))
             .expect("ler packaging/appimage/AppImageBuilder.yml");
@@ -1370,6 +1374,71 @@ fn packaging_recipes_cover_cli_tui_daemons_mcp_and_systemd() {
             && !nix_pkg.contains(" mit ")
             && !nix_pkg.contains("https://github.com/arkhe/os"),
         "arkhe-os.nix não deve conter licença ou URL legada"
+    );
+
+    assert!(
+        debian_rules.contains("cargo build --release --workspace --locked"),
+        "packaging/debian/rules deve compilar com cargo build --release --workspace --locked"
+    );
+    assert!(
+        !debian_rules.contains("|| true"),
+        "packaging/debian/rules não deve mascarar falhas com '|| true'"
+    );
+    assert!(
+        !debian_rules.contains("2>/dev/null"),
+        "packaging/debian/rules não deve silenciar erros com '2>/dev/null'"
+    );
+    assert!(
+        !debian_rules.contains("cp target/release/arkhe-*"),
+        "packaging/debian/rules não deve usar curinga inseguro 'cp target/release/arkhe-*'"
+    );
+    for bin in [
+        "arkhe",
+        "arkhe-tui",
+        "arkhe-mcp",
+        "arkhe-os",
+        "arkhe-verify",
+        "arkhe-wormgraph",
+    ] {
+        let install_bin =
+            format!("install -Dm755 target/release/{bin} debian/arkhe-os/usr/bin/{bin}");
+        assert!(
+            debian_rules.contains(&install_bin),
+            "packaging/debian/rules deve instalar explicitamente '{install_bin}'"
+        );
+    }
+    for unit in [
+        "arkhe-boot-verify.service",
+        "arkhe-boot-verify.target",
+        "arkhe-health.service",
+        "arkhe-health.timer",
+        "arkhe-mcp.service",
+        "arkhe-mcp.socket",
+        "arkhe-verify.service",
+        "arkhe-wormgraph.service",
+    ] {
+        let install_unit = format!(
+            "install -Dm644 packaging/arkhe-os/etc/systemd/system/{unit} debian/arkhe-os/usr/lib/systemd/system/{unit}"
+        );
+        assert!(
+            debian_rules.contains(&install_unit),
+            "packaging/debian/rules deve instalar explicitamente a unidade systemd '{unit}'"
+        );
+    }
+
+    assert!(
+        debian_copyright.contains("Source: https://github.com/rafael-arkhe/arkhe-os"),
+        "packaging/debian/copyright deve declarar Source canônica https://github.com/rafael-arkhe/arkhe-os"
+    );
+    assert!(
+        debian_copyright.contains("License: AGPL-3.0-only"),
+        "packaging/debian/copyright deve declarar licença AGPL-3.0-only"
+    );
+    assert!(
+        !debian_copyright.contains("Apache-2.0")
+            && !debian_copyright.contains("MIT")
+            && !debian_copyright.contains("https://github.com/arkhe/os"),
+        "packaging/debian/copyright não deve conter licença ou URL legada"
     );
 
     for required in [

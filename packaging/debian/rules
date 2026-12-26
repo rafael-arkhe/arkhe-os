@@ -7,15 +7,14 @@ override_dh_auto_build:
 	cargo build --release --workspace --locked
 
 override_dh_auto_install:
-	mkdir -p debian/arkhe-os/usr/bin
-	mkdir -p debian/arkhe-os/usr/lib/systemd/system
-	mkdir -p debian/arkhe-os/etc/arkhe
-	mkdir -p debian/arkhe-os/var/lib/arkhe
-	mkdir -p debian/arkhe-os/usr/share/man/man1
-	cp target/release/arkhe debian/arkhe-os/usr/bin/
-	cp target/release/arkhe-os debian/arkhe-os/usr/bin/
-	cp target/release/arkhe-mcp debian/arkhe-os/usr/bin/
-	cp target/release/arkhe-verify debian/arkhe-os/usr/bin/
-	cp target/release/arkhe-tui debian/arkhe-os/usr/bin/
-	cp target/release/arkhe-wormgraph debian/arkhe-os/usr/bin/
-	cp target/release/arkhe-* debian/arkhe-os/usr/bin/
+	install -dm755 debian/arkhe-os/usr/bin
+	install -dm755 debian/arkhe-os/usr/lib/systemd/system
+	install -dm755 debian/arkhe-os/etc/arkhe
+	install -dm755 debian/arkhe-os/var/lib/arkhe
+	install -dm755 debian/arkhe-os/usr/share/man/man1
+	set -e; for bin in arkhe arkhe-os arkhe-mcp arkhe-verify arkhe-tui arkhe-wormgraph; do \
+		install -Dm755 "target/release/$$bin" "debian/arkhe-os/usr/bin/$$bin"; \
+	done
+	set -e; for unit in packaging/arkhe-os/etc/systemd/system/*; do \
+		install -Dm644 "$$unit" "debian/arkhe-os/usr/lib/systemd/system/$$(basename "$$unit")"; \
+	done

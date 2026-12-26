@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 arkhe-core = { workspace = true }
-arkhe-wormgraph = { git = "https://github.com/rafael-arkhe/arkhe-chain.git", rev = "ed9f2a4918998b196b3b2b1ad0be9043c8968412" }
+arkhe-wormgraph = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "1cc283c4d6e69346fdcc426aa89bd647c1397755" }
 arkhe-os-core = { path = "../arkhe-os-core" }
 arkhe-health = { workspace = true, features = ["axum"] }
 arkhe-observability = { workspace = true }

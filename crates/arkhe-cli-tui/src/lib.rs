@@ -10,6 +10,7 @@ pub mod runner;
 pub mod runtime;
 mod runtime_mapping;
 pub mod screens;
+pub mod snapshot;
 pub mod theme;
 
 pub use app::{App, Focus, PendingConfirmModal, Screen};

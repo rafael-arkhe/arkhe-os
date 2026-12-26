@@ -14,9 +14,9 @@ pkgs.rustPlatform.buildRustPackage {
   buildInputs = [ pkgs.openssl ];
 
   meta = with pkgs.lib; {
-    description = "Deterministic Verified Operating System";
-    homepage = "https://github.com/arkhe/os";
-    license = with licenses; [ asl20 mit ];
+    description = "Sistema operacional determinístico e verificável (CLI, TUI, daemons e MCP Server)";
+    homepage = "https://github.com/rafael-arkhe/arkhe-os";
+    license = licenses.agpl3Only;
     maintainers = [ ];
   };
 }

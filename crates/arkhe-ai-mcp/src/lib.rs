@@ -4,6 +4,7 @@ pub mod http;
 pub mod preamble;
 pub mod rpc;
 mod rpc_runtime_client;
+mod rpc_types;
 pub mod server;
 pub mod session;
 pub mod stdio;

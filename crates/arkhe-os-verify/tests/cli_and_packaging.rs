@@ -1303,8 +1303,16 @@ fn packaging_recipes_cover_cli_tui_daemons_mcp_and_systemd() {
             "{name} deve compilar com --locked"
         );
         assert!(
-            !content.contains("2>/dev/null || true") && !content.contains("|| true"),
-            "{name} não deve silenciar falhas de instalação de binários"
+            !content.contains("|| true"),
+            "{name} não deve mascarar falhas com '|| true'"
+        );
+        assert!(
+            !content.contains("2>/dev/null"),
+            "{name} não deve silenciar erros com '2>/dev/null'"
+        );
+        assert!(
+            content.contains("install -Dm755"),
+            "{name} deve instalar binários explicitamente com 'install -Dm755'"
         );
         for required in [
             "arkhe",

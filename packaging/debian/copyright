@@ -1,7 +1,18 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: arkhe-os
-Source: https://github.com/arkhe/os
+Source: https://github.com/rafael-arkhe/arkhe-os
 
 Files: *
-Copyright: 2025 Arkhe OS Contributors
-License: Apache-2.0 or MIT
+Copyright: 2025-2026 Rafael Oliveira / Arkhe OS Contributors
+License: AGPL-3.0-only
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU Affero General Public License as
+ published by the Free Software Foundation, version 3 of the License.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU Affero General Public License for more details.
+ .
+ You should have received a copy of the GNU Affero General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.

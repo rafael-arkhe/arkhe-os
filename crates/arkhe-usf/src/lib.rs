@@ -11,6 +11,7 @@
 
 pub mod canonical;
 pub mod contracts;
+pub mod execution_broker;
 pub mod fs_hierarchy;
 pub mod governance;
 pub mod lab06_compiler;
@@ -19,6 +20,7 @@ pub mod labs_f7;
 pub mod labs_p3;
 pub mod orchestrator;
 pub mod schemas;
+mod security_baseline_eval;
 pub mod store;
 
 pub use usf_contracts::{

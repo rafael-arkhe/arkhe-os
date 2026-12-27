@@ -78,6 +78,10 @@ clippy:
 test-doc:
     cargo test --workspace --doc
 
+# Contrato de gate fail-closed (CPU-only, <30s) para a suíte de regressão Stage 2 CUDA WSL2
+stage2-cuda-regression:
+    pytest tests/test_smoke_cuda.py -v
+
 # ═══════════════════════════════════════════
 # Arkhe-Test Pipeline
 # ═══════════════════════════════════════════

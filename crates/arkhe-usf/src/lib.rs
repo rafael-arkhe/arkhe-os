@@ -18,6 +18,8 @@ pub mod lab06_compiler;
 pub mod labs;
 pub mod labs_f7;
 pub mod labs_f8;
+mod labs_f8_crypto;
+mod labs_f8_runtime;
 pub mod labs_p3;
 pub mod orchestrator;
 pub mod schemas;

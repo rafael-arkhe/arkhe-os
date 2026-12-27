@@ -37,6 +37,11 @@ use crate::contracts::{
 };
 use crate::store::ArtifactStore;
 
+#[allow(unused_imports)]
+pub use crate::labs_f8_crypto::*;
+#[allow(unused_imports)]
+pub use crate::labs_f8_runtime::*;
+
 pub const PORT_TYPE_BLOCKCHAIN_RECEIPT_V1: &str = "usf.f8.blockchain_receipt.v1";
 pub const PORT_TYPE_EDUCATIONAL_CIPHER_RECEIPT_V1: &str = "usf.f8.educational_cipher_receipt.v1";
 pub const PORT_TYPE_CPU_EMULATOR_RECEIPT_V1: &str = "usf.f8.cpu_emulator_receipt.v1";

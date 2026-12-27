@@ -80,7 +80,13 @@ PIPELINE_STAGE_REQUIRED_TOKENS: dict[str, tuple[str, ...]] = {
         "--locked",
     ),
     "compile": ("cargo build", "--locked"),
-    "test": ("cargo test", "--locked"),
+    "test": (
+        "cargo test",
+        "--locked",
+        "uv run --frozen --no-sync",
+        "pytest",
+        "tests/test_ledger_v0616_consumer.py",
+    ),
     "package": ("cargo", "--locked", "scripts/generate-release-manifest.sh"),
     "verify": (
         "architecture/test.sh",
@@ -489,8 +495,37 @@ def validate_justfile_pipeline_contract(root: Path) -> int:
             file=sys.stderr,
         )
         return 1
+
+    python_lint_wf = root / ".github" / "workflows" / "python-lint.yml"
+    if not python_lint_wf.is_file():
+        print(
+            "::error file=.github/workflows/python-lint.yml,line=1::[justfile-pipeline] "
+            "workflow .github/workflows/python-lint.yml ausente.",
+            file=sys.stderr,
+        )
+        return 1
+    python_lint_text = python_lint_wf.read_text(encoding="utf-8")
+    for token in (
+        "uv run --frozen --no-sync",
+        "pytest",
+        "tests/test_ledger_v0616_consumer.py",
+    ):
+        if token not in python_lint_text:
+            print(
+                f"::error file=.github/workflows/python-lint.yml,line=1::[justfile-pipeline] "
+                f"workflow python-lint.yml deve invocar '{token}' em paridade com o estágio 3 (just test).",
+                file=sys.stderr,
+            )
+            errors += 1
+
+    if errors:
+        print(
+            f"FAIL: justfile-pipeline found {errors} CI parity contract violation(s).",
+            file=sys.stderr,
+        )
+        return 1
     print(
-        f"ok: justfile-pipeline verified {len(PIPELINE_LOCAL_STAGES)} stages + '{PIPELINE_LOCAL_TARGET}'."
+        f"ok: justfile-pipeline verified {len(PIPELINE_LOCAL_STAGES)} stages + '{PIPELINE_LOCAL_TARGET}' + python-lint.yml parity."
     )
     return 0
 

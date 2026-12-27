@@ -1,0 +1,31 @@
+{
+  "title": "Mini SIEM — Visão Geral de Eventos de Segurança",
+  "uid": "arkhe-lab06-mini-siem",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Eventos Críticos e Altos",
+      "targets": [
+        {
+          "query": "severity:critical OR severity:high",
+          "index": "arkhe-sec-events"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Últimos Alertas Ingeridos",
+      "targets": [
+        {
+          "query": "*",
+          "index": "arkhe-sec-events"
+        }
+      ]
+    }
+  ]
+}

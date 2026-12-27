@@ -6,15 +6,79 @@ Este documento fornece a especificação completa das interfaces HTTP/REST, do p
 
 ## 1. Endpoints HTTP/REST — Arkhe Kernel OS (`arkhe-os`)
 
-**Porta Padrão**: `8080`
+O binário `arkhe-os` (`crates/arkhe-os-core/src/main.rs`) separa explicitamente as sondas públicas de saúde dos endpoints operacionais de telemetria e métricas em dois listeners HTTP distintos:
 
-### `GET /health`
-Retorna o estado de saúde básico do nó.
+1. **Listener público de sondas (`ARKHE_OS_ADDR`, padrão `127.0.0.1:8080`)**: expõe apenas `/health`, `/healthz` e `/readyz` sem autenticação Bearer. Rotas de telemetria e métricas (`/status`, `/v1/*`, `/metrics`) são isoladas fora deste listener e retornam `404 Not Found`.
+2. **Listener de telemetria loopback (`ARKHE_OS_TELEMETRY_ADDR`, padrão `127.0.0.1:8081`)**: aceita apenas endereços loopback (`127.0.0.0/8` ou `::1`) e expõe `/status`, `/v1/budget`, `/v1/wormgraph/events`, `/v1/invariants` e `/metrics`, todos protegidos por autenticação Bearer **fail-closed**.
+
+> **Nota sobre portas locais:** o padrão de `ARKHE_OS_TELEMETRY_ADDR` (`127.0.0.1:8081`) coincide com o padrão de `ARKHE_MCP_ADDR`. Ao executar `arkhe-os` e `arkhe-mcp` na mesma máquina, defina `ARKHE_OS_TELEMETRY_ADDR` para outra porta loopback (por exemplo, `127.0.0.1:8082`).
+>
+> **Nota de biblioteca:** `arkhe_os_core::http::build_router` (`crates/arkhe-os-core/src/http.rs`) combina `/health`, `/healthz`, `/readyz`, `/status` e `/v1/*` em um único `Router` Axum para consumidores embarcados e testes, preservando o mesmo middleware Bearer fail-closed em `/status` e `/v1/*`.
+
+### Sondas Públicas (`ARKHE_OS_ADDR`, padrão `127.0.0.1:8080`)
+
+#### `GET /health`
+Sonda legada de saúde básica do nó (sem autenticação).
 
 - **Resposta de Sucesso (`200 OK`)**:
   ```text
   OK
   ```
+
+#### `GET /healthz`
+Sonda de liveness (`arkhe-health`), acessível sem autenticação.
+
+- **Resposta de Sucesso (`200 OK`)**: payload JSON indicando que o processo `arkhe-os-core` está ativo.
+
+#### `GET /readyz`
+Sonda de readiness (`arkhe-health`), acessível sem autenticação. Verifica se o ledger SQLite do WormGraph em `ARKHE_LEDGER_DIR` está legível e persistido (ou se o diretório existe e está vazio quando `ARKHE_OS_ALLOW_EMPTY_LEDGER=1` ou `true`).
+
+- **Resposta de Sucesso (`200 OK`)**: JSON com `"ready": true` e estado `"ok"` do componente `ledger_dir`.
+- **Resposta Indisponível (`503 Service Unavailable`)**: JSON com `"ready": false` e `"ledger_dir": "unavailable"` quando o diretório/banco não está configurado ou não está legível.
+
+### Autenticação Fail-Closed dos Endpoints de Telemetria e Métricas
+
+Todos os endpoints do listener `ARKHE_OS_TELEMETRY_ADDR` exigem o cabeçalho `Authorization: Bearer <ARKHE_OS_TELEMETRY_TOKEN>` validado em tempo constante (`MIN_TELEMETRY_TOKEN_LEN = 32` bytes, sem espaços em branco):
+
+| Status HTTP | Código / Corpo | Condição |
+|---|---|---|
+| `503 Service Unavailable` | `{"error": "TELEMETRY_AUTH_UNCONFIGURED", "message": "..."}` | `ARKHE_OS_TELEMETRY_TOKEN` ausente, vazio, com espaços ou menor que 32 bytes (fail-closed). |
+| `401 Unauthorized` | `{"error": "AUTH_REQUIRED", "message": "..."}` em `/status` e `/v1/*` (ou `unauthorized\n` em `/metrics`) + cabeçalho `WWW-Authenticate: Bearer` | Cabeçalho `Authorization: Bearer` ausente ou inválido. |
+
+### Telemetria e Métricas (`ARKHE_OS_TELEMETRY_ADDR`, padrão `127.0.0.1:8081`)
+
+#### `GET /status`
+Retorna o estado real dos subsistemas do nó (`Vec<ComponentStatus>`), incluindo `liveness`, `verify`, `wormgraph`, `mcp`, `iso`, `groth16`, `tpm` e `boot`.
+
+- **Resposta de Sucesso (`200 OK`, `application/json`)**: array de objetos com `name`, `state`, `detail` e, quando aplicável (por exemplo, `wormgraph` verificado), `record_hash` (hex BLAKE3 de 64 caracteres).
+
+#### `GET /v1/budget`
+Retorna a política de orçamento configurada no nó (`BudgetDto`), carregada a partir de `ARKHE_BUDGET_TOTAL`, `ARKHE_BUDGET_USED` e `ARKHE_BUDGET_UNIT`.
+
+- **Resposta de Sucesso (`200 OK`, `application/json`)**:
+  ```json
+  {
+    "configured": true,
+    "used": 12.5,
+    "total": 50.0,
+    "unit": "USD"
+  }
+  ```
+
+#### `GET /v1/wormgraph/events`
+Retorna os eventos mais recentes do registro imutável WormGraph (`WormEventsResponseDto`), ordenados do mais recente para o mais antigo.
+
+- **Parâmetros de Consulta**:
+  - `limit` *(opcional, inteiro)*: quantidade máxima de eventos retornados. Padrão `50` (`DEFAULT_WORMGRAPH_LIMIT`), truncado no máximo em `200` (`MAX_WORMGRAPH_LIMIT`).
+- **Resposta de Sucesso (`200 OK`, `application/json`)**: objeto com `total` (total de eventos) e `events` (array com `sequence`, `kind`, `summary`, `cid`, `timestamp_ns` e campos opcionais `payload_hex` e `record_hash`).
+
+#### `GET /v1/invariants`
+Retorna a avaliação viva dos invariantes operacionais do sistema (`Vec<InvariantDto>`, por exemplo `INV-OS-01`, `INV-OS-02`, `INV-OS-03`).
+
+- **Resposta de Sucesso (`200 OK`, `application/json`)**: array de objetos com `id`, `statement`, `falsifier`, `category` e `status`.
+
+#### `GET /metrics`
+Expõe métricas no formato texto Prometheus (`http_requests_total`, `http_request_duration_seconds_bucket`, contadores de leitura do WormGraph, etc.) com rótulo `service="arkhe-os-core"`, protegido pelo mesmo token Bearer fail-closed (`ARKHE_OS_TELEMETRY_TOKEN`).
 
 ---
 
@@ -125,6 +189,14 @@ Libera a memória alocada por strings de retorno das funções FFI.
 
 | Variável de Ambiente | Descrição | Valor Padrão |
 |---|---|---|
+| `ARKHE_OS_ADDR` | Endereço TCP de escuta HTTP das sondas públicas do `arkhe-os` (`/health`, `/healthz`, `/readyz`) | `127.0.0.1:8080` |
+| `ARKHE_OS_TELEMETRY_ADDR` | Endereço TCP loopback (`127.0.0.0/8` ou `::1`) de telemetria e métricas do `arkhe-os` (`/status`, `/v1/*`, `/metrics`) | `127.0.0.1:8081` |
+| `ARKHE_OS_TELEMETRY_TOKEN` | Token Bearer obrigatório para `/status`, `/v1/*` e `/metrics` do `arkhe-os` (mínimo 32 bytes sem espaços; fail-closed 503 se ausente) | *(obrigatório para telemetria)* |
+| `ARKHE_LEDGER_DIR` | Diretório persistente do banco SQLite do WormGraph (`wormgraph.db` / `index.db`) verificado por `/readyz` e `/v1/*` | *(não configurado)* |
+| `ARKHE_OS_ALLOW_EMPTY_LEDGER` | Permite que `/readyz` retorne `200 OK` quando `ARKHE_LEDGER_DIR` existe mas ainda não possui banco SQLite (`1` ou `true`) | `false` |
+| `ARKHE_BUDGET_TOTAL` | Limite total de orçamento exposto por `GET /v1/budget` | *(não configurado)* |
+| `ARKHE_BUDGET_USED` | Consumo atual de orçamento exposto por `GET /v1/budget` | `0.0` |
+| `ARKHE_BUDGET_UNIT` | Unidade monetária/métrica do orçamento exposto por `GET /v1/budget` | `USD` |
 | `ARKHE_TRUST_ANCHOR` | Identificador da âncora de confiança do nó | `arkhe:reference-node-2026` |
 | `ARKHE_DISK_BUDGET_BYTES` | Orçamento máximo de espaço em disco em bytes | `1073741824` (1GB) |
 | `ARKHE_BUDGET` | Orçamento de cota para operações MCP | `100.0` |
@@ -138,9 +210,10 @@ Libera a memória alocada por strings de retorno das funções FFI.
 | `RUST_LOG` | Nível de verbosidade de logs | `info` |
 | `SOURCE_DATE_EPOCH` | Timestamp fixo para compilação reprodutível | `1787836800` |
 
-### Flags CLI (`arkhe-mcp`)
+### Flags CLI (`arkhe-os` e `arkhe-mcp`)
 
-| Flag | Descrição |
+| Binário / Flag | Descrição |
 |---|---|
-| `--stdio` | Executa o servidor MCP em modo JSON-RPC 2.0 delimitado por quebra de linha sobre `stdin`/`stdout`, com diagnósticos apenas em `stderr`. |
-| `--probe-readyz` | Executa sonda HTTP em `/readyz` contra `ARKHE_MCP_ADDR` e retorna código de saída `0` se pronto. |
+| `arkhe-os --probe-readyz` | Executa sonda HTTP em `/readyz` contra `ARKHE_OS_ADDR` (limite de resposta de 64 KiB) e retorna código de saída `0` se pronto. |
+| `arkhe-mcp --stdio` | Executa o servidor MCP em modo JSON-RPC 2.0 delimitado por quebra de linha sobre `stdin`/`stdout`, com diagnósticos apenas em `stderr`. |
+| `arkhe-mcp --probe-readyz` | Executa sonda HTTP em `/readyz` contra `ARKHE_MCP_ADDR` e retorna código de saída `0` se pronto. |

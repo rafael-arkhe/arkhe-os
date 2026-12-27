@@ -949,6 +949,7 @@ impl Lab12KvWalStore {
             dev_allowlist: Vec::new(),
             dev_authorized_zones: Vec::new(),
             bound_trust_zone: TrustZone::Z2,
+            fhs_compatibility_matrix: BTreeMap::new(),
         }
     }
 
@@ -1098,6 +1099,7 @@ impl Lab01SystemControl {
             dev_allowlist: vec!["/dev/null".to_string(), "/dev/urandom".to_string()],
             dev_authorized_zones: vec![TrustZone::Z1],
             bound_trust_zone: TrustZone::Z1,
+            fhs_compatibility_matrix: BTreeMap::new(),
         }
     }
 
@@ -1220,6 +1222,7 @@ impl Lab13DeviceSandbox {
             ],
             dev_authorized_zones: vec![TrustZone::Z3],
             bound_trust_zone: TrustZone::Z3,
+            fhs_compatibility_matrix: BTreeMap::new(),
         }
     }
 
@@ -1297,6 +1300,7 @@ impl Lab22WorkspaceRunner {
             dev_allowlist: Vec::new(),
             dev_authorized_zones: Vec::new(),
             bound_trust_zone: TrustZone::Z4,
+            fhs_compatibility_matrix: BTreeMap::new(),
         }
     }
 

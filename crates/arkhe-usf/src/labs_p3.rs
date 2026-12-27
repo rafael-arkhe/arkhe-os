@@ -33,6 +33,7 @@ use crate::contracts::{
     SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::governance::{ExecutionBroker, PolicyEngine};
+use crate::labs_f7::C11ArtifactBinding;
 use crate::store::ArtifactStore;
 
 pub const PORT_TYPE_LANG_RECEIPT_V1: &str = "usf.p3.lang_receipt.v1";
@@ -220,6 +221,8 @@ pub struct InterpreterReceipt {
     pub max_depth_reached: usize,
     pub program_digest: String,
     pub trace_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub c11_binding: Option<C11ArtifactBinding>,
 }
 
 struct InterpreterState<'a> {
@@ -461,6 +464,8 @@ pub struct Lab07TypedInterpreter;
 impl Lab07TypedInterpreter {
     pub const COMPONENT_ID: &'static str = "usf.lab07.typed-interpreter";
     pub const LAB_ID: &'static str = "LAB-07";
+    pub const C11_HEADER_REL: &'static str = "c-systems-labs/include/calculator.h";
+    pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/calculator.c";
 
     pub fn evaluate(
         program: &LangProgram,
@@ -504,6 +509,7 @@ impl Lab07TypedInterpreter {
             max_depth_reached: state.max_depth_reached,
             program_digest,
             trace_digest,
+            c11_binding: None,
         })
     }
 
@@ -942,6 +948,8 @@ pub struct ShellExecutionReceipt {
     pub stdout: String,
     pub stages_executed: usize,
     pub receipt_digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub c11_binding: Option<C11ArtifactBinding>,
 }
 
 /// Shell restrito determinístico *fail-closed* (`LAB-15`, `P3`).
@@ -951,6 +959,8 @@ pub struct Lab15RestrictedShell;
 impl Lab15RestrictedShell {
     pub const COMPONENT_ID: &'static str = "usf.lab15.restricted-shell";
     pub const LAB_ID: &'static str = "LAB-15";
+    pub const C11_HEADER_REL: &'static str = "c-systems-labs/include/shell.h";
+    pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/shell.c";
 
     /// Faz parsing determinístico de comandos e pipelines (`|`) aplicando bloqueio
     /// *fail-closed* de metacaracteres/injeção e *allowlist* explícita.
@@ -1060,6 +1070,7 @@ impl Lab15RestrictedShell {
             stdout: buffer,
             stages_executed,
             receipt_digest,
+            c11_binding: None,
         })
     }
 
@@ -1252,6 +1263,8 @@ pub struct EditorCommitReceipt {
     pub total_bytes: usize,
     pub content_digest: String,
     pub commit_version: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub c11_binding: Option<C11ArtifactBinding>,
 }
 
 /// Editor de texto determinístico com validação *fail-closed* via `FhsMountPolicy` (`LAB-18`, `P3`).
@@ -1266,6 +1279,8 @@ pub struct Lab18TextEditor {
 impl Lab18TextEditor {
     pub const COMPONENT_ID: &'static str = "usf.lab18.text-editor";
     pub const LAB_ID: &'static str = "LAB-18";
+    pub const C11_HEADER_REL: &'static str = "c-systems-labs/include/text_editor.h";
+    pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/text_editor.c";
 
     pub fn new(limits: EditorLimits) -> Result<Self, UsfError> {
         if limits.max_total_bytes == 0 || limits.max_lines == 0 || limits.max_line_bytes == 0 {
@@ -1378,6 +1393,7 @@ impl Lab18TextEditor {
             total_bytes: rendered.len(),
             content_digest,
             commit_version: next_version,
+            c11_binding: None,
         };
         let canonical = canonicalize_struct(&receipt)?;
         let ac = store.store_payload(

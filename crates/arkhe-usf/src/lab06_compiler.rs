@@ -333,6 +333,8 @@ pub struct Lab06ExprCompiler;
 impl Lab06ExprCompiler {
     pub const COMPONENT_ID: &'static str = "usf.lab06.expr-compiler";
     pub const LAB_ID: &'static str = "LAB-06";
+    pub const C11_HEADER_REL: &'static str = "c-systems-labs/include/calculator.h";
+    pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/calculator.c";
 
     /// Compila código fonte para `BytecodeProgram` determinístico.
     pub fn compile(source: &str) -> Result<BytecodeProgram, UsfError> {

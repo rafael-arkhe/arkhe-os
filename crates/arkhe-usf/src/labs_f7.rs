@@ -10,7 +10,7 @@
 //! 2. **`LAB-04` (HTTP Server C11)**: manifesto e adaptador USF vinculado ao artefato
 //!    `c-systems-labs/src/http_server.c` (`include/http_server.h`), com validação
 //!    *fail-closed* contra *request smuggling*, `CRLF` inválido, *path traversal* e limites.
-//! 3. **`LAB-05` (Network Protocol)**: máquina de estados determinística *fail-closed*
+//! 3. **`LAB-21` (Network Protocol)**: máquina de estados determinística *fail-closed*
 //!    de *framing*, integridade `SHA-256`, sequência monotônica e *backpressure*.
 //! 4. **`LAB-24` (Memory Allocator C11)**: manifesto e adaptador USF vinculado ao artefato
 //!    `c-systems-labs/src/memory_allocator.c` (`include/memory_allocator.h`), com arena
@@ -27,10 +27,10 @@ use crate::canonical::{
     canonical_struct_digest, canonicalize_struct, normalize_nfc, sha256_bytes_hex, sha256_digest,
 };
 use crate::contracts::{
-    ArtifactContract, CanonicalizationMode, EpistemicClaim, EvidenceContract, EvidenceScope,
-    EvidenceVerdict, FhsMountPolicy, LabManifest, Plane, PortContract, PortDirection,
-    RuntimeCycleSpec, TransportBinding, TrustZone, UniversalComponentContract, UsfError,
-    SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    validate_lab_domain, ArtifactContract, CanonicalizationMode, EpistemicClaim, EvidenceContract,
+    EvidenceScope, EvidenceVerdict, FhsMountPolicy, LabManifest, Plane, PortContract,
+    PortDirection, RuntimeCycleSpec, TransportBinding, TrustZone, UniversalComponentContract,
+    UsfError, SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::store::ArtifactStore;
 
@@ -1451,7 +1451,7 @@ impl Lab04HttpServerC11 {
 }
 
 // ============================================================================
-// 3. LAB-05 (F7 / P5) — Network Protocol (Framing/Backpressure Fail-Closed)
+// 3. LAB-21 (F7 / P5) — Network Protocol (Framing/Backpressure Fail-Closed)
 // ============================================================================
 
 pub const NET_FRAME_MAGIC: [u8; 4] = *b"AUSF";
@@ -1459,7 +1459,7 @@ pub const NET_FRAME_VERSION: u8 = 1;
 pub const NET_FRAME_FLAG_FIN: u8 = 0x01;
 pub const NET_FRAME_HEADER_LEN: usize = 50;
 
-/// Estado fechado da máquina de estados do protocolo de rede (`LAB-05`).
+/// Estado fechado da máquina de estados do protocolo de rede (`LAB-21`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum NetProtocolState {
@@ -1470,7 +1470,7 @@ pub enum NetProtocolState {
     Faulted,
 }
 
-/// Limites explícitos de *framing* e *backpressure* do `LAB-05`.
+/// Limites explícitos de *framing* e *backpressure* do `LAB-21`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NetProtocolLimits {
@@ -1489,7 +1489,7 @@ impl Default for NetProtocolLimits {
     }
 }
 
-/// Frame decodificado e verificado criptograficamente pelo `LAB-05`.
+/// Frame decodificado e verificado criptograficamente pelo `LAB-21`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DecodedFrame {
@@ -1501,7 +1501,7 @@ pub struct DecodedFrame {
     pub payload: Vec<u8>,
 }
 
-/// Recibo determinístico fechado da máquina de estados do `LAB-05`.
+/// Recibo determinístico fechado da máquina de estados do `LAB-21`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NetProtocolReceipt {
@@ -1513,9 +1513,9 @@ pub struct NetProtocolReceipt {
     pub transcript_digest: String,
 }
 
-/// Máquina de estados de protocolo de rede com *framing* e *backpressure* (`LAB-05`).
+/// Máquina de estados de protocolo de rede com *framing* e *backpressure* (`LAB-21`).
 #[derive(Debug, Clone)]
-pub struct Lab05NetProtocol {
+pub struct Lab21NetProtocol {
     pub(crate) limits: NetProtocolLimits,
     state: NetProtocolState,
     recv_buf: Vec<u8>,
@@ -1526,17 +1526,18 @@ pub struct Lab05NetProtocol {
     transcript_digests: Vec<String>,
 }
 
-impl Lab05NetProtocol {
-    pub const COMPONENT_ID: &'static str = "usf.lab05.net-protocol";
-    pub const LAB_ID: &'static str = "LAB-05";
+impl Lab21NetProtocol {
+    pub const COMPONENT_ID: &'static str = "usf.lab21.net-protocol";
+    pub const LAB_ID: &'static str = "LAB-21";
 
     pub fn new(limits: NetProtocolLimits) -> Result<Self, UsfError> {
+        validate_lab_domain(Self::LAB_ID, "Network Protocol")?;
         if limits.max_frame_bytes == 0
             || limits.max_inflight_frames == 0
             || limits.max_buffer_bytes < NET_FRAME_HEADER_LEN
         {
             return Err(UsfError::SchemaValidation {
-                detail: "LAB-05 NetProtocolLimits exige limites positivos e max_buffer_bytes >= 50"
+                detail: "LAB-21 NetProtocolLimits exige limites positivos e max_buffer_bytes >= 50"
                     .to_string(),
             });
         }
@@ -1573,18 +1574,18 @@ impl Lab05NetProtocol {
     ) -> Result<Vec<u8>, UsfError> {
         if seq_no == 0 {
             return Err(UsfError::SchemaValidation {
-                detail: "LAB-05 seq_no deve ser >= 1".to_string(),
+                detail: "LAB-21 seq_no deve ser >= 1".to_string(),
             });
         }
         if flags & !NET_FRAME_FLAG_FIN != 0 {
             return Err(UsfError::SchemaValidation {
-                detail: format!("LAB-05 flags desconhecidas: 0x{flags:02x}"),
+                detail: format!("LAB-21 flags desconhecidas: 0x{flags:02x}"),
             });
         }
         if payload.len() > limits.max_frame_bytes {
             return Err(UsfError::PolicyDenied {
                 detail: format!(
-                    "LAB-05 payload ({} bytes) excede max_frame_bytes ({})",
+                    "LAB-21 payload ({} bytes) excede max_frame_bytes ({})",
                     payload.len(),
                     limits.max_frame_bytes
                 ),
@@ -1592,11 +1593,11 @@ impl Lab05NetProtocol {
         }
         let payload_len_u32 =
             u32::try_from(payload.len()).map_err(|_| UsfError::ExecutionFailed {
-                detail: "LAB-05 overflow no comprimento do frame".to_string(),
+                detail: "LAB-21 overflow no comprimento do frame".to_string(),
             })?;
         let digest_hex = sha256_bytes_hex(payload);
         let digest = hex::decode(&digest_hex).map_err(|err| UsfError::ExecutionFailed {
-            detail: format!("LAB-05 erro ao decodificar digest SHA-256: {err}"),
+            detail: format!("LAB-21 erro ao decodificar digest SHA-256: {err}"),
         })?;
 
         let mut out = Vec::with_capacity(NET_FRAME_HEADER_LEN + payload.len());
@@ -1615,13 +1616,13 @@ impl Lab05NetProtocol {
         match self.state {
             NetProtocolState::Closed => {
                 return Err(UsfError::ExecutionFailed {
-                    detail: "LAB-05 conexão já encerrada (Closed): bytes rejeitados fail-closed"
+                    detail: "LAB-21 conexão já encerrada (Closed): bytes rejeitados fail-closed"
                         .to_string(),
                 });
             }
             NetProtocolState::Faulted => {
                 return Err(UsfError::ExecutionFailed {
-                    detail: "LAB-05 conexão em estado Faulted: operação bloqueada fail-closed"
+                    detail: "LAB-21 conexão em estado Faulted: operação bloqueada fail-closed"
                         .to_string(),
                 });
             }
@@ -1632,7 +1633,7 @@ impl Lab05NetProtocol {
             self.state = NetProtocolState::Backpressured;
             return Err(UsfError::PolicyDenied {
                 detail: format!(
-                    "LAB-05 backpressure: buffer excederia max_buffer_bytes ({})",
+                    "LAB-21 backpressure: buffer excederia max_buffer_bytes ({})",
                     self.limits.max_buffer_bytes
                 ),
             });
@@ -1649,7 +1650,7 @@ impl Lab05NetProtocol {
                 self.state = NetProtocolState::Backpressured;
                 return Err(UsfError::PolicyDenied {
                     detail: format!(
-                        "LAB-05 backpressure: limite de frames inflight atingido ({})",
+                        "LAB-21 backpressure: limite de frames inflight atingido ({})",
                         self.limits.max_inflight_frames
                     ),
                 });
@@ -1658,21 +1659,21 @@ impl Lab05NetProtocol {
             if self.recv_buf[0..4] != NET_FRAME_MAGIC {
                 self.state = NetProtocolState::Faulted;
                 return Err(UsfError::SchemaValidation {
-                    detail: "LAB-05 magic de frame inválido".to_string(),
+                    detail: "LAB-21 magic de frame inválido".to_string(),
                 });
             }
             let version = self.recv_buf[4];
             if version != NET_FRAME_VERSION {
                 self.state = NetProtocolState::Faulted;
                 return Err(UsfError::SchemaValidation {
-                    detail: format!("LAB-05 versão de protocolo não suportada: {version}"),
+                    detail: format!("LAB-21 versão de protocolo não suportada: {version}"),
                 });
             }
             let flags = self.recv_buf[5];
             if flags & !NET_FRAME_FLAG_FIN != 0 {
                 self.state = NetProtocolState::Faulted;
                 return Err(UsfError::SchemaValidation {
-                    detail: format!("LAB-05 flags de frame desconhecidas: 0x{flags:02x}"),
+                    detail: format!("LAB-21 flags de frame desconhecidas: 0x{flags:02x}"),
                 });
             }
 
@@ -1684,7 +1685,7 @@ impl Lab05NetProtocol {
                 self.state = NetProtocolState::Faulted;
                 return Err(UsfError::PolicyDenied {
                     detail: format!(
-                        "LAB-05 frame excede max_frame_bytes ({payload_len} > {})",
+                        "LAB-21 frame excede max_frame_bytes ({payload_len} > {})",
                         self.limits.max_frame_bytes
                     ),
                 });
@@ -1701,7 +1702,7 @@ impl Lab05NetProtocol {
                     stream_id: Self::COMPONENT_ID.to_string(),
                     last_sequence: self.last_seq_no,
                     received_sequence: seq_no,
-                    detail: "LAB-05 seq_no deve ser estritamente monotônico".to_string(),
+                    detail: "LAB-21 seq_no deve ser estritamente monotônico".to_string(),
                 });
             }
 
@@ -1712,7 +1713,7 @@ impl Lab05NetProtocol {
                 self.state = NetProtocolState::Faulted;
                 return Err(UsfError::ArtifactIntegrity {
                     artifact_id: format!("net-frame-{seq_no}"),
-                    detail: "LAB-05 digest SHA-256 do payload diverge do cabeçalho".to_string(),
+                    detail: "LAB-21 digest SHA-256 do payload diverge do cabeçalho".to_string(),
                 });
             }
 
@@ -1737,7 +1738,7 @@ impl Lab05NetProtocol {
                 if !self.recv_buf.is_empty() {
                     self.state = NetProtocolState::Faulted;
                     return Err(UsfError::PolicyDenied {
-                        detail: "LAB-05 bytes extras após frame FIN rejeitados fail-closed"
+                        detail: "LAB-21 bytes extras após frame FIN rejeitados fail-closed"
                             .to_string(),
                     });
                 }
@@ -1759,7 +1760,7 @@ impl Lab05NetProtocol {
     pub fn pop_and_ack_frame(&mut self) -> Result<Option<DecodedFrame>, UsfError> {
         if self.state == NetProtocolState::Faulted {
             return Err(UsfError::ExecutionFailed {
-                detail: "LAB-05 não é permitido consumir frames em estado Faulted".to_string(),
+                detail: "LAB-21 não é permitido consumir frames em estado Faulted".to_string(),
             });
         }
         let frame = self.inflight.pop_front();
@@ -1784,7 +1785,7 @@ impl Lab05NetProtocol {
     ) -> Result<(NetProtocolReceipt, ArtifactContract, EvidenceContract), UsfError> {
         if self.state == NetProtocolState::Faulted {
             return Err(UsfError::ExecutionFailed {
-                detail: "LAB-05 não emite EVC PASS em estado Faulted".to_string(),
+                detail: "LAB-21 não emite EVC PASS em estado Faulted".to_string(),
             });
         }
         let transcript_digest = canonical_struct_digest(&self.transcript_digests)?;
@@ -1809,7 +1810,7 @@ impl Lab05NetProtocol {
         let evc = build_f7_evidence(
             format!("evc-{artifact_id}"),
             Self::LAB_ID,
-            "chk-lab05-net-protocol-framing",
+            "chk-lab21-net-protocol-framing",
             ac.content_digest.clone(),
             created_at_utc,
         )?;

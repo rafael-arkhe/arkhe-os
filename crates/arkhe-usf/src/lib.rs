@@ -6,8 +6,8 @@
 //!
 //! Este crate mantém exclusivamente o runtime OS: `ArtifactStore`, `BuildOrchestrator`,
 //! `PolicyEngine`, `ExecutionBroker`, `FhsMountPolicy`, `sec_hardening`, `fs_hierarchy`
-//! e os laboratórios executáveis (`LAB-01..25`, incluindo os blocos `F7` e `F8`:
-//! `LAB-09`, `LAB-10`, `LAB-11`, `LAB-23` e `LAB-25`).
+//! e os laboratórios executáveis (`LAB-01..25`, incluindo os blocos `F7`: `LAB-02`,
+//! `LAB-04`, `LAB-21`, `LAB-24` e `F8`: `LAB-09`, `LAB-10`, `LAB-11`, `LAB-23` e `LAB-25`).
 
 pub mod canonical;
 pub mod contracts;

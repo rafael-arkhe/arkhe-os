@@ -885,15 +885,67 @@ pub fn is_valid_component_id(s: &str) -> bool {
     first_ok && rest_ok
 }
 
-/// Valida `lab_id` conforme `^LAB-(0[1-9]|1[0-9]|2[0-5])$`.
-pub fn is_valid_lab_id(s: &str) -> bool {
-    let Some(num_str) = s.strip_prefix("LAB-") else {
-        return false;
+/// Catálogo fechado canônico dos 25 laboratórios da Universal Systems Foundry
+/// (`LAB-01..LAB-25`) conforme Seção 5 da especificação arquitetural USF.
+///
+/// Cada entrada mapeia `(lab_id, dominio_oficial)` de forma unívoca e imutável.
+pub const CANONICAL_LAB_CATALOG: [(&str, &str); 25] = [
+    ("LAB-01", "Operating System"),
+    ("LAB-02", "Database"),
+    ("LAB-03", "Virtual Machine"),
+    ("LAB-04", "Web Server"),
+    ("LAB-05", "Game Engine"),
+    ("LAB-06", "Compiler"),
+    ("LAB-07", "Programming Language"),
+    ("LAB-08", "Browser"),
+    ("LAB-09", "Blockchain"),
+    ("LAB-10", "Encryption Algorithm"),
+    ("LAB-11", "CPU Emulator"),
+    ("LAB-12", "File System"),
+    ("LAB-13", "Container Runtime"),
+    ("LAB-14", "Package Manager"),
+    ("LAB-15", "Shell"),
+    ("LAB-16", "Window Manager"),
+    ("LAB-17", "GUI Toolkit"),
+    ("LAB-18", "Text Editor"),
+    ("LAB-19", "IDE"),
+    ("LAB-20", "Version Control System"),
+    ("LAB-21", "Network Protocol"),
+    ("LAB-22", "OS Kernel in Assembly"),
+    ("LAB-23", "Scheduler"),
+    ("LAB-24", "Memory Allocator"),
+    ("LAB-25", "Hypervisor"),
+];
+
+/// Retorna o domínio oficial de um `lab_id` no catálogo fechado `CANONICAL_LAB_CATALOG`.
+#[must_use]
+pub fn canonical_lab_domain(lab_id: &str) -> Option<&'static str> {
+    CANONICAL_LAB_CATALOG
+        .iter()
+        .find_map(|(id, domain)| (*id == lab_id).then_some(*domain))
+}
+
+/// Valida de forma *fail-closed* que `lab_id` existe no catálogo canônico `LAB-01..LAB-25`
+/// e corresponde exatamente ao domínio oficial esperado (`expected_domain`).
+pub fn validate_lab_domain(lab_id: &str, expected_domain: &str) -> Result<(), UsfError> {
+    let Some(actual_domain) = canonical_lab_domain(lab_id) else {
+        return Err(UsfError::SchemaValidation {
+            detail: format!("lab_id '{lab_id}' não pertence ao catálogo canônico LAB-01..LAB-25"),
+        });
     };
-    if num_str.len() != 2 || !num_str.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
+    if actual_domain != expected_domain {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "domínio divergente para '{lab_id}': catálogo canônico define '{actual_domain}', recebido '{expected_domain}'"
+            ),
+        });
     }
-    matches!(num_str.parse::<u8>(), Ok(1..=25))
+    Ok(())
+}
+
+/// Valida `lab_id` conforme `^LAB-(0[1-9]|1[0-9]|2[0-5])$` usando `CANONICAL_LAB_CATALOG`.
+pub fn is_valid_lab_id(s: &str) -> bool {
+    canonical_lab_domain(s).is_some()
 }
 
 /// Contrato de Porta (`PC`, `usf.contract.pc.v1`).

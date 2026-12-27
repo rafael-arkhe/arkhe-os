@@ -116,6 +116,15 @@ impl Resolve for SystemDnsResolver {
 /// Resolvedor DNS fail-closed para `reqwest::Client` que bloqueia hostnames de
 /// metadados e qualquer IP resolvido em faixas proibidas (defesa contra DNS
 /// rebinding).
+///
+/// Política padrão (fail-closed):
+/// - Rejeita sempre link-local (`169.254.0.0/16`, `fe80::/10`), metadados AWS
+///   IPv6 (`fd00:ec2::254`), não-especificados (`0.0.0.0/8`, `::`), broadcast,
+///   multicast e equivalentes IPv4-mapeados em IPv6.
+/// - Fora do modo explícito de rede privada/loopback, rejeita também faixas
+///   RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT
+///   (`100.64.0.0/10`), ULA (`fc00::/7`), equivalentes IPv4-mapeados e
+///   rebinding de hostnames não-loopback para loopback (`127.0.0.0/8`, `::1`).
 pub struct SafeDnsResolver {
     inner: Arc<dyn Resolve>,
 }
@@ -244,8 +253,13 @@ pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
 }
 
 /// Constrói um `reqwest::Client` endurecido com timeouts explícitos,
-/// `reqwest::redirect::Policy::none()` para evitar encaminhamento de credenciais
-/// e redirecionamentos SSRF, e `SafeDnsResolver` para mitigar DNS rebinding.
+/// `.no_proxy()` para impedir que variáveis de ambiente (`HTTP_PROXY`,
+/// `HTTPS_PROXY`, `ALL_PROXY`) contornem `SafeDnsResolver::system()` ou
+/// sequestrem `Authorization: Bearer` (`telemetry_token` /
+/// `telemetry_token_file`), `reqwest::redirect::Policy::none()` para evitar
+/// encaminhamento de credenciais e redirecionamentos SSRF, e `SafeDnsResolver`
+/// para mitigar DNS rebinding (incluindo bloqueio fail-closed de faixas
+/// RFC1918/CGNAT/ULA fora do modo explícito de rede privada/loopback).
 pub fn build_http_client(
     connect_timeout: Duration,
     request_timeout: Duration,

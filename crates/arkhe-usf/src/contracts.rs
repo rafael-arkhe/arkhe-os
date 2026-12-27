@@ -18,6 +18,7 @@ pub const SCHEMA_AC_V1: &str = "usf.contract.ac.v1";
 pub const SCHEMA_EVC_V1: &str = "usf.contract.evc.v1";
 pub const SCHEMA_EVENT_V1: &str = "usf.event.v1";
 pub const SCHEMA_LAB_MANIFEST_V1: &str = "usf.lab.manifest.v1";
+pub const SCHEMA_POLICY_DECISION_V1: &str = "usf.contract.policy-decision.v1";
 
 /// Taxonomia de erros normativos *fail-closed* da Universal Systems Foundry.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]

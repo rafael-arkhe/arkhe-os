@@ -14,13 +14,13 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::canonical::{canonical_struct_digest, sha256_digest};
 use crate::contracts::{
-    EventEnvelope, ExecutionContract, ExecutionScope, FhsAccessOp, FhsAccessRequest,
-    FhsMountPolicy, IdempotencyLedger, LifecycleRecord, LifecycleState, NetworkEgress,
-    ResourceBudget, TrustZone, UniversalComponentContract, UsfError, SCHEMA_EC_V1,
+    is_valid_lab_id, is_valid_sha256_digest, EventEnvelope, ExecutionContract, ExecutionScope,
+    FhsAccessOp, FhsAccessRequest, FhsMountPolicy, IdempotencyLedger, LifecycleRecord,
+    LifecycleState, NetworkEgress, ResourceBudget, TrustZone, UniversalComponentContract, UsfError,
+    SCHEMA_EC_V1,
 };
 
-/// Versão canônica de schema fechado para `PolicyDecision`.
-pub const SCHEMA_POLICY_DECISION_V1: &str = "usf.contract.policy-decision.v1";
+pub use crate::contracts::SCHEMA_POLICY_DECISION_V1;
 
 fn deserialize_policy_decision_schema_version<'de, D>(deserializer: D) -> Result<String, D::Error>
 where
@@ -73,7 +73,7 @@ pub struct PolicyDecision {
 }
 
 impl PolicyDecision {
-    /// Valida *fail-closed* o contrato fechado de `PolicyDecision`, incluindo `schema_version`.
+    /// Valida *fail-closed* o schema fechado de `PolicyDecision` (`usf.contract.policy-decision.v1`).
     pub fn validate(&self) -> Result<(), UsfError> {
         if self.schema_version != SCHEMA_POLICY_DECISION_V1 {
             return Err(UsfError::SchemaValidation {
@@ -85,11 +85,24 @@ impl PolicyDecision {
         }
         if self.decision_id.trim().is_empty()
             || self.identity.trim().is_empty()
-            || self.lab_id.trim().is_empty()
+            || self.reason.trim().is_empty()
         {
             return Err(UsfError::SchemaValidation {
-                detail: "PolicyDecision.decision_id, identity e lab_id são obrigatórios"
+                detail: "PolicyDecision.decision_id, identity e reason são obrigatórios"
                     .to_string(),
+            });
+        }
+        if !is_valid_lab_id(&self.lab_id) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("PolicyDecision.lab_id inválido: '{}'", self.lab_id),
+            });
+        }
+        if !is_valid_sha256_digest(&self.decision_digest) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "PolicyDecision.decision_digest inválido: '{}'",
+                    self.decision_digest
+                ),
             });
         }
         Ok(())
@@ -207,7 +220,7 @@ impl PolicyEngine {
         )
     }
 
-    /// Verifica a integridade criptográfica do digest de uma `PolicyDecision`.
+    /// Verifica o schema fechado e a integridade criptográfica do digest de uma `PolicyDecision`.
     pub fn verify_decision(&self, decision: &PolicyDecision) -> Result<(), UsfError> {
         decision.validate()?;
         let recomputed = compute_decision_digest(decision)?;

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use arkhe_usf::canonical::{
     canonical_json_digest_bytes, canonical_struct_digest, canonicalize_jcs_bytes,
-    parse_closed_json, sha256_digest,
+    canonicalize_struct, parse_closed_json, sha256_digest,
 };
 use arkhe_usf::contracts::{
     check_port_compatibility, ArtifactContract, BootMountMode, CanonicalizationMode,
@@ -15,11 +15,12 @@ use arkhe_usf::contracts::{
     LifecycleState, NetworkEgress, OptMountMode, Plane, PortContract, PortDirection,
     ResourceBudget, RootMountMode, RuntimeCycleSpec, TmpMountMode, TrustZone,
     UniversalComponentContract, UsfError, VarMountMode, SCHEMA_AC_V1, SCHEMA_EC_V1, SCHEMA_EVC_V1,
-    SCHEMA_EVENT_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    SCHEMA_EVENT_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_POLICY_DECISION_V1,
+    SCHEMA_UCC_V1,
 };
 use arkhe_usf::governance::{
     invoke_component_guarded, ExecutionBroker, PolicyDecision, PolicyEngine, PolicyRequest,
-    PolicyRule, PolicyVerdict, SettingsIntent, SCHEMA_POLICY_DECISION_V1,
+    PolicyRule, PolicyVerdict, SettingsIntent,
 };
 use arkhe_usf::labs::{
     bytecode_schema_ref, Lab01SystemControl, Lab03StackVm, Lab06ExprCompiler, Lab12KvWalStore,
@@ -1778,14 +1779,13 @@ fn scenario_17_fhs_tmp_noexec_opt_digest_var_zone_and_home_non_root_enforced() {
 }
 
 // ============================================================================
-// Cenário 18: Schema fechado (deny_unknown_fields) e schema_version obrigatório
-// em PolicyRequest / PolicyDecision / SettingsIntent (fail-closed)
+// Testes Consumidores — Fechamento de PolicyDecision (9/9) e FhsMountPolicy
 // ============================================================================
 #[test]
 fn test_policy_decision_rejects_unknown_fields_and_wrong_schema_version() {
     let mut policy = PolicyEngine::new();
     policy.add_rule(PolicyRule {
-        identity: "runner-schema".to_string(),
+        identity: "runner-closed".to_string(),
         lab_id: "LAB-06".to_string(),
         trust_zone: TrustZone::Z2,
         max_scope: ExecutionScope::Lab,
@@ -1794,69 +1794,76 @@ fn test_policy_decision_rejects_unknown_fields_and_wrong_schema_version() {
     });
 
     let req = PolicyRequest {
-        identity: "runner-schema".to_string(),
+        identity: "runner-closed".to_string(),
         lab_id: "LAB-06".to_string(),
         trust_zone: TrustZone::Z2,
         requested_permissions: vec!["artifact.write".to_string()],
         target_ports: vec!["bytecode_out".to_string()],
         scope: ExecutionScope::Lab,
     };
-
-    // 18a. PolicyDecision emitida pelo PolicyEngine carrega schema_version canônica e passa round-trip fechado
     let decision = policy.evaluate(&req).unwrap();
     assert_eq!(decision.schema_version, SCHEMA_POLICY_DECISION_V1);
     assert!(decision.validate().is_ok());
     assert!(policy.verify_decision(&decision).is_ok());
 
-    let serialized_decision = serde_json::to_vec(&decision).unwrap();
-    let roundtrip: PolicyDecision = parse_closed_json(&serialized_decision).unwrap();
-    assert_eq!(roundtrip, decision);
-    assert!(policy.verify_decision(&roundtrip).is_ok());
+    // Round-trip canônico fechado funciona sem perda
+    let serialized = canonicalize_struct(&decision).unwrap();
+    let parsed: PolicyDecision = parse_closed_json(serialized.as_bytes()).unwrap();
+    assert_eq!(parsed, decision);
+    assert!(policy.verify_decision(&parsed).is_ok());
 
-    // 18b. Campo extra desconhecido em PolicyDecision -> rejeição fail-closed
-    let mut decision_extra_val = serde_json::to_value(&decision).unwrap();
-    decision_extra_val
-        .as_object_mut()
-        .unwrap()
-        .insert("unexpected_field".to_string(), serde_json::json!(true));
-    let decision_extra_bytes = serde_json::to_vec(&decision_extra_val).unwrap();
+    // 1. Campo desconhecido em PolicyDecision -> rejeição fail-closed (deny_unknown_fields)
+    let pd_extra = format!(
+        r#"{{
+            "schema_version": "{SCHEMA_POLICY_DECISION_V1}",
+            "decision_id": "pd-000001",
+            "identity": "runner-closed",
+            "lab_id": "LAB-06",
+            "trust_zone": "Z2",
+            "scope": "LAB",
+            "verdict": "ALLOW",
+            "granted_permissions": ["artifact.write"],
+            "reason": "ok",
+            "decision_digest": "{}",
+            "rogue_override": true
+        }}"#,
+        decision.decision_digest
+    );
     assert!(matches!(
-        parse_closed_json::<PolicyDecision>(&decision_extra_bytes),
+        parse_closed_json::<PolicyDecision>(pd_extra.as_bytes()),
         Err(UsfError::SchemaValidation { .. })
     ));
 
-    // 18c. Campo extra desconhecido em PolicyRequest -> rejeição fail-closed
-    let mut request_extra_val = serde_json::to_value(&req).unwrap();
-    request_extra_val
-        .as_object_mut()
-        .unwrap()
-        .insert("rogue_bypass".to_string(), serde_json::json!("allow"));
-    let request_extra_bytes = serde_json::to_vec(&request_extra_val).unwrap();
+    // 2. Campo desconhecido em PolicyRequest -> rejeição fail-closed
+    let req_extra = r#"{
+        "identity": "runner-closed",
+        "lab_id": "LAB-06",
+        "trust_zone": "Z2",
+        "requested_permissions": ["artifact.write"],
+        "target_ports": ["bytecode_out"],
+        "scope": "LAB",
+        "bypass_policy": true
+    }"#;
     assert!(matches!(
-        parse_closed_json::<PolicyRequest>(&request_extra_bytes),
+        parse_closed_json::<PolicyRequest>(req_extra.as_bytes()),
         Err(UsfError::SchemaValidation { .. })
     ));
 
-    // 18d. Campo extra desconhecido em SettingsIntent -> rejeição fail-closed
-    let intent = SettingsIntent {
-        actor_identity: "ui-admin".to_string(),
-        setting_key: "network.dns".to_string(),
-        new_value: "127.0.0.1".to_string(),
-        trust_zone: TrustZone::Z2,
-        scope: ExecutionScope::Lab,
-    };
-    let mut intent_extra_val = serde_json::to_value(&intent).unwrap();
-    intent_extra_val
-        .as_object_mut()
-        .unwrap()
-        .insert("force_apply".to_string(), serde_json::json!(true));
-    let intent_extra_bytes = serde_json::to_vec(&intent_extra_val).unwrap();
+    // 3. Campo desconhecido em SettingsIntent -> rejeição fail-closed
+    let intent_extra = r#"{
+        "actor_identity": "sys-operator",
+        "setting_key": "network.dns",
+        "new_value": "1.1.1.1",
+        "trust_zone": "Z1",
+        "scope": "LAB",
+        "force_direct_write": true
+    }"#;
     assert!(matches!(
-        parse_closed_json::<SettingsIntent>(&intent_extra_bytes),
+        parse_closed_json::<SettingsIntent>(intent_extra.as_bytes()),
         Err(UsfError::SchemaValidation { .. })
     ));
 
-    // 18e. PolicyDecision sem schema_version -> rejeição fail-closed
+    // 4. PolicyDecision sem schema_version -> rejeição fail-closed na desserialização
     let mut missing_version_val = serde_json::to_value(&decision).unwrap();
     missing_version_val
         .as_object_mut()
@@ -1868,7 +1875,7 @@ fn test_policy_decision_rejects_unknown_fields_and_wrong_schema_version() {
         Err(UsfError::SchemaValidation { .. })
     ));
 
-    // 18f. PolicyDecision com schema_version inválida -> rejeição fail-closed na desserialização
+    // 5. PolicyDecision com schema_version inválida -> rejeição fail-closed na desserialização
     let mut wrong_version_val = serde_json::to_value(&decision).unwrap();
     wrong_version_val.as_object_mut().unwrap().insert(
         "schema_version".to_string(),
@@ -1880,15 +1887,148 @@ fn test_policy_decision_rejects_unknown_fields_and_wrong_schema_version() {
         Err(UsfError::SchemaValidation { .. })
     ));
 
-    // 18g. Mutação em memória de schema_version -> validate() e verify_decision() rejeitam fail-closed
-    let mut mutated_version = decision.clone();
-    mutated_version.schema_version = "usf.contract.policy-decision.v0".to_string();
+    // 6. schema_version incorreto em PolicyDecision em memória -> rejeitado por validate() e verify_decision()
+    let mut wrong_version = decision.clone();
+    wrong_version.schema_version = "usf.contract.policy-decision.v0".to_string();
     assert!(matches!(
-        mutated_version.validate(),
+        wrong_version.validate(),
         Err(UsfError::SchemaValidation { .. })
     ));
     assert!(matches!(
-        policy.verify_decision(&mutated_version),
+        policy.verify_decision(&wrong_version),
         Err(UsfError::SchemaValidation { .. })
     ));
+}
+
+#[test]
+fn test_fhs_mount_policy_fail_closed_blocks_root_and_tmp_exec() {
+    // 1. JSON tentando permitir /root, /tmp com exec ou /etc gravável -> rejeitado fail-closed
+    let root_allowed_json = r#"{
+        "boot": "DENY",
+        "etc": "RO_SETTINGS_INTENT_ONLY",
+        "opt": "RO_ARTIFACT_DIGEST",
+        "var": "RW_ZONE_SCOPED",
+        "tmp": "RW_EPHEMERAL_NOEXEC",
+        "home": "DENY",
+        "root": "RW",
+        "dev": "DENY",
+        "bound_trust_zone": "Z2"
+    }"#;
+    assert!(matches!(
+        parse_closed_json::<FhsMountPolicy>(root_allowed_json.as_bytes()),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    let tmp_exec_json = r#"{
+        "boot": "DENY",
+        "etc": "RO_SETTINGS_INTENT_ONLY",
+        "opt": "RO_ARTIFACT_DIGEST",
+        "var": "RW_ZONE_SCOPED",
+        "tmp": "RW_EPHEMERAL_EXEC",
+        "home": "DENY",
+        "root": "DENY",
+        "dev": "DENY",
+        "bound_trust_zone": "Z2"
+    }"#;
+    assert!(matches!(
+        parse_closed_json::<FhsMountPolicy>(tmp_exec_json.as_bytes()),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    let etc_rw_json = r#"{
+        "boot": "DENY",
+        "etc": "RW_DIRECT",
+        "opt": "RO_ARTIFACT_DIGEST",
+        "var": "RW_ZONE_SCOPED",
+        "tmp": "RW_EPHEMERAL_NOEXEC",
+        "home": "DENY",
+        "root": "DENY",
+        "dev": "DENY",
+        "bound_trust_zone": "Z2"
+    }"#;
+    assert!(matches!(
+        parse_closed_json::<FhsMountPolicy>(etc_rw_json.as_bytes()),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 2. Manifestos LAB-06, LAB-03 e LAB-12 validam FhsMountPolicy fail-closed
+    for mut manifest in [
+        Lab06ExprCompiler::manifest(sample_digest(b"ucc-lab06-fhs")),
+        Lab03StackVm::manifest(sample_digest(b"ucc-lab03-fhs")),
+        Lab12KvWalStore::manifest(sample_digest(b"ucc-lab12-fhs")),
+    ] {
+        assert!(manifest.validate().is_ok());
+        manifest.fhs_mount_policy.bound_trust_zone = TrustZone::Z6;
+        assert!(matches!(
+            manifest.validate(),
+            Err(UsfError::SchemaValidation { .. })
+        ));
+    }
+
+    // 3. ExecutionBroker bloqueia /root, /tmp Execute e /etc Write direto antes de executar
+    let mut broker = ExecutionBroker::new("broker-fhs-consumer", "secret-fhs-consumer");
+    let mut pe = PolicyEngine::new();
+    let ucc_06 = Lab06ExprCompiler::ucc(sample_digest(b"lab06-fhs-bin"));
+    let (ec_06, lc_06) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc_06,
+        TrustZone::Z2,
+        FhsMountPolicy::strict_for_zone(TrustZone::Z2),
+        "idem-fhs-consumer-lab06",
+    );
+    let ev = sample_event("idem-fhs-consumer-lab06", &sample_digest(b"payload-06"), 1);
+
+    let mut side_effects = 0u32;
+    for forbidden_req in [
+        FhsAccessRequest {
+            path: "/root/.bashrc".to_string(),
+            operation: FhsAccessOp::Read,
+            actor_is_root: true,
+            caller_zone: TrustZone::Z2,
+            artifact_digest: None,
+        },
+        FhsAccessRequest {
+            path: "/tmp/payload.bin".to_string(),
+            operation: FhsAccessOp::Execute,
+            actor_is_root: false,
+            caller_zone: TrustZone::Z2,
+            artifact_digest: None,
+        },
+        FhsAccessRequest {
+            path: "/etc/passwd".to_string(),
+            operation: FhsAccessOp::Write,
+            actor_is_root: false,
+            caller_zone: TrustZone::Z2,
+            artifact_digest: None,
+        },
+    ] {
+        let res = broker.execute_with_fhs_checks(
+            &ec_06,
+            &lc_06,
+            &ev,
+            &pe,
+            &[forbidden_req],
+            None,
+            || {
+                side_effects += 1;
+                Ok(b"must-not-run".to_vec())
+            },
+        );
+        assert!(matches!(res, Err(UsfError::FhsMountDenied { .. })));
+    }
+    assert_eq!(side_effects, 0);
+
+    // 4. ExecutionBroker::execute rejeita EC com FhsMountPolicy adulterada (fail-closed)
+    let mut tampered_ec = ec_06;
+    tampered_ec.fhs_mount_policy.bound_trust_zone = TrustZone::Z5;
+    let tampered_res = broker.execute(&tampered_ec, &lc_06, &ev, || {
+        side_effects += 1;
+        Ok(b"must-not-run".to_vec())
+    });
+    assert!(matches!(
+        tampered_res,
+        Err(UsfError::SchemaValidation { .. })
+    ));
+    assert_eq!(side_effects, 0);
 }

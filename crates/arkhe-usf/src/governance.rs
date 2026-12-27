@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::canonical::{canonical_struct_digest, sha256_digest};
 use crate::contracts::{
-    EventEnvelope, ExecutionContract, ExecutionScope, IdempotencyLedger, LifecycleRecord,
-    LifecycleState, NetworkEgress, ResourceBudget, TrustZone, UniversalComponentContract, UsfError,
-    SCHEMA_EC_V1,
+    EventEnvelope, ExecutionContract, ExecutionScope, FhsAccessOp, FhsAccessRequest,
+    FhsMountPolicy, IdempotencyLedger, LifecycleRecord, LifecycleState, NetworkEgress,
+    ResourceBudget, TrustZone, UniversalComponentContract, UsfError, SCHEMA_EC_V1,
 };
 
 /// Veredito de decisão do `PolicyEngine`.
@@ -240,6 +240,78 @@ impl PolicyEngine {
         self.settings_state.get(key).map(String::as_str)
     }
 
+    /// Autoriza uma solicitação de acesso FHS sob `FhsMountPolicy` em modo *fail-closed*.
+    ///
+    /// Escritas em `/etc/<setting_key>` são estritamente bloqueadas salvo quando acompanhadas
+    /// de um par `(&SettingsIntent, &PolicyDecision)` criptograficamente verificado por este
+    /// `PolicyEngine` com veredito `ALLOW`, identidade compatível, `TrustZone` idêntica e
+    /// permissão `settings.write:<setting_key>`.
+    pub fn authorize_fhs_access(
+        &self,
+        policy: &FhsMountPolicy,
+        req: &FhsAccessRequest,
+        approved_settings: Option<(&SettingsIntent, &PolicyDecision)>,
+    ) -> Result<(), UsfError> {
+        let is_etc_write = req.operation == FhsAccessOp::Write
+            && (req.path == "/etc" || req.path.starts_with("/etc/"));
+
+        if is_etc_write {
+            let Some((intent, decision)) = approved_settings else {
+                return policy.check_access(req, false);
+            };
+            if intent.setting_key.trim().is_empty()
+                || intent.setting_key.starts_with('/')
+                || intent.setting_key.contains("..")
+                || intent.setting_key.contains('\\')
+                || intent.setting_key.contains('\0')
+            {
+                return Err(UsfError::FhsMountDenied {
+                    path: req.path.clone(),
+                    operation: req.operation,
+                    detail: format!(
+                        "SettingsIntent.setting_key inválido para mutação em /etc: '{}'",
+                        intent.setting_key
+                    ),
+                });
+            }
+            self.verify_decision(decision)
+                .map_err(|err| UsfError::FhsMountDenied {
+                    path: req.path.clone(),
+                    operation: req.operation,
+                    detail: format!("PolicyDecision inválida para escrita em /etc: {err}"),
+                })?;
+            let required_perm = format!("settings.write:{}", intent.setting_key);
+            if decision.identity != intent.actor_identity
+                || decision.trust_zone != req.caller_zone
+                || intent.trust_zone != req.caller_zone
+                || !decision.granted_permissions.contains(&required_perm)
+            {
+                return Err(UsfError::FhsMountDenied {
+                    path: req.path.clone(),
+                    operation: req.operation,
+                    detail: format!(
+                        "PolicyDecision '{}' não autoriza '{required_perm}' na zona {:?}",
+                        decision.decision_id, req.caller_zone
+                    ),
+                });
+            }
+            let expected_path = format!("/etc/{}", intent.setting_key);
+            if req.path != expected_path {
+                return Err(UsfError::FhsMountDenied {
+                    path: req.path.clone(),
+                    operation: req.operation,
+                    detail: format!(
+                        "caminho '{}' diverge do alvo aprovado pelo SettingsIntent ('{expected_path}')",
+                        req.path
+                    ),
+                });
+            }
+            return policy.check_access(req, true);
+        }
+
+        policy.check_access(req, false)
+    }
+
     fn finalize_decision(
         &self,
         decision_id: String,
@@ -419,8 +491,9 @@ impl ExecutionBroker {
         &self.broker_id
     }
 
-    /// Emite um `ExecutionContract` (`EC`) autenticado após verificar `LC`, `PolicyDecision`,
-    /// `fail_closed == true` e limites de `resource_budget` da `trust_zone`.
+    /// Emite um `ExecutionContract` (`EC`) autenticado com perfil `FhsMountPolicy`
+    /// padrão *fail-closed* para a `trust_zone`, após verificar `LC`, `PolicyDecision`,
+    /// `fail_closed == true` e limites de `resource_budget`.
     #[allow(clippy::too_many_arguments)]
     pub fn issue_execution_contract(
         &mut self,
@@ -431,6 +504,34 @@ impl ExecutionBroker {
         trust_zone: TrustZone,
         idempotency_key: impl Into<String>,
         resource_budget: ResourceBudget,
+        timeout_ms: u64,
+    ) -> Result<ExecutionContract, UsfError> {
+        self.issue_execution_contract_with_fhs_policy(
+            ucc,
+            lifecycle,
+            policy_engine,
+            policy_decision,
+            trust_zone,
+            idempotency_key,
+            resource_budget,
+            FhsMountPolicy::strict_for_zone(trust_zone),
+            timeout_ms,
+        )
+    }
+
+    /// Emite um `ExecutionContract` (`EC`) autenticado vinculando explicitamente um
+    /// `FhsMountPolicy` validado à `trust_zone` e incluído na atestação do Broker.
+    #[allow(clippy::too_many_arguments)]
+    pub fn issue_execution_contract_with_fhs_policy(
+        &mut self,
+        ucc: &UniversalComponentContract,
+        lifecycle: &LifecycleRecord,
+        policy_engine: &PolicyEngine,
+        policy_decision: &PolicyDecision,
+        trust_zone: TrustZone,
+        idempotency_key: impl Into<String>,
+        resource_budget: ResourceBudget,
+        fhs_mount_policy: FhsMountPolicy,
         timeout_ms: u64,
     ) -> Result<ExecutionContract, UsfError> {
         if lifecycle.is_cascade_blocked() || lifecycle.state == LifecycleState::Blocked {
@@ -460,6 +561,7 @@ impl ExecutionBroker {
         }
 
         check_zone_budget(trust_zone, &resource_budget)?;
+        fhs_mount_policy.validate(trust_zone)?;
 
         self.counter += 1;
         let execution_id = format!("exec-{:06}", self.counter);
@@ -471,6 +573,7 @@ impl ExecutionBroker {
             trust_zone,
             idempotency_key: idempotency_key.into(),
             resource_budget,
+            fhs_mount_policy,
             timeout_ms,
             fail_closed: true,
             broker_attestation: None,
@@ -510,6 +613,51 @@ impl ExecutionBroker {
         }
         check_zone_budget(ec.trust_zone, &ec.resource_budget)?;
         Ok(())
+    }
+
+    /// Verifica `EC` autenticado e autoriza um acesso FHS sob `ec.fhs_mount_policy` via
+    /// `PolicyEngine` (*fail-closed*).
+    pub fn authorize_fhs_access(
+        &self,
+        ec: &ExecutionContract,
+        policy_engine: &PolicyEngine,
+        req: &FhsAccessRequest,
+        approved_settings: Option<(&SettingsIntent, &PolicyDecision)>,
+    ) -> Result<(), UsfError> {
+        self.verify_execution_contract(ec)?;
+        if req.caller_zone != ec.trust_zone {
+            return Err(UsfError::FhsMountDenied {
+                path: req.path.clone(),
+                operation: req.operation,
+                detail: format!(
+                    "caller_zone ({:?}) diverge de EC.trust_zone ({:?})",
+                    req.caller_zone, ec.trust_zone
+                ),
+            });
+        }
+        policy_engine.authorize_fhs_access(&ec.fhs_mount_policy, req, approved_settings)
+    }
+
+    /// Executa um componente após validar `EC`, `LC`, `EventEnvelope` e todas as
+    /// solicitações de acesso FHS declaradas (*fail-closed* antes de acionar `executor`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_with_fhs_checks<F>(
+        &mut self,
+        ec: &ExecutionContract,
+        lifecycle: &LifecycleRecord,
+        event: &EventEnvelope,
+        policy_engine: &PolicyEngine,
+        fhs_requests: &[FhsAccessRequest],
+        approved_settings: Option<(&SettingsIntent, &PolicyDecision)>,
+        executor: F,
+    ) -> Result<ExecutionOutcome, UsfError>
+    where
+        F: FnOnce() -> Result<Vec<u8>, UsfError>,
+    {
+        for req in fhs_requests {
+            self.authorize_fhs_access(ec, policy_engine, req, approved_settings)?;
+        }
+        self.execute(ec, lifecycle, event, executor)
     }
 
     /// Executa um componente exclusivamente mediante `EC` emitido por este Broker,

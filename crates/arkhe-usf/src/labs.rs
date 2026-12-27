@@ -16,10 +16,14 @@ use crate::canonical::{
     canonical_struct_digest, canonicalize_struct, parse_closed_json, sha256_digest,
 };
 use crate::contracts::{
-    ArtifactContract, CanonicalizationMode, DependencyKind, EpistemicClaim, LabDependency,
-    LabManifest, Plane, PortContract, PortDirection, RuntimeCycleSpec, TransportBinding, TrustZone,
-    UniversalComponentContract, UsfError, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    ArtifactContract, BootMountMode, CanonicalizationMode, DependencyKind, DevMountMode,
+    EpistemicClaim, EtcMountMode, ExecutionContract, FhsAccessOp, FhsAccessRequest, FhsMountPolicy,
+    HomeMountMode, LabDependency, LabManifest, OptMountMode, Plane, PortContract, PortDirection,
+    RootMountMode, RuntimeCycleSpec, TmpMountMode, TransportBinding, TrustZone,
+    UniversalComponentContract, UsfError, VarMountMode, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1,
+    SCHEMA_UCC_V1,
 };
+use crate::governance::{ExecutionBroker, PolicyDecision, PolicyEngine, SettingsIntent};
 use crate::store::ArtifactStore;
 
 pub const PORT_TYPE_BYTECODE_V1: &str = "usf.bytecode.v1";
@@ -460,6 +464,7 @@ impl Lab06ExprCompiler {
             plane: Plane::P3,
             trust_zone: TrustZone::Z2,
             production_crypto_allowed: false,
+            fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
             dependencies: Vec::new(),
             runtime_cycles: RuntimeCycleSpec {
                 allowed: false,
@@ -721,6 +726,7 @@ impl Lab03StackVm {
             plane: Plane::P5,
             trust_zone: TrustZone::Z2,
             production_crypto_allowed: false,
+            fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
             dependencies: vec![LabDependency {
                 target_lab: Lab06ExprCompiler::LAB_ID.to_string(),
                 kind: DependencyKind::H,
@@ -909,6 +915,46 @@ impl Lab12KvWalStore {
         Ok((snapshot, ac))
     }
 
+    /// Grava `(key, value_json)` no WAL somente após enforçar `FhsMountPolicy` em `wal_path`
+    /// via `ExecutionBroker` e `PolicyEngine` (isolamento `/var/z2/...`, *fail-closed*).
+    pub fn put_guarded_fhs(
+        &mut self,
+        broker: &ExecutionBroker,
+        ec: &ExecutionContract,
+        policy_engine: &PolicyEngine,
+        wal_path: &str,
+        key: impl Into<String>,
+        value_json: &str,
+    ) -> Result<&WalEntry, UsfError> {
+        let req = FhsAccessRequest {
+            path: wal_path.to_string(),
+            operation: FhsAccessOp::Write,
+            actor_is_root: false,
+            caller_zone: ec.trust_zone,
+            artifact_digest: None,
+        };
+        broker.authorize_fhs_access(ec, policy_engine, &req, None)?;
+        self.put(key, value_json)
+    }
+
+    /// Perfil `FhsMountPolicy` *fail-closed* canônico do `LAB-12` (`Z2`):
+    /// `/var` com `RW_ZONE_SCOPED`, `/boot`/`/home`/`/root`/`/dev` em `DENY`.
+    pub fn fhs_mount_policy() -> FhsMountPolicy {
+        FhsMountPolicy {
+            boot: BootMountMode::Deny,
+            etc: EtcMountMode::RoSettingsIntentOnly,
+            opt: OptMountMode::RoArtifactDigest,
+            var: VarMountMode::RwZoneScoped,
+            tmp: TmpMountMode::RwEphemeralNoexec,
+            home: HomeMountMode::Deny,
+            root: RootMountMode::Deny,
+            dev: DevMountMode::Deny,
+            dev_allowlist: Vec::new(),
+            dev_authorized_zones: Vec::new(),
+            bound_trust_zone: TrustZone::Z2,
+        }
+    }
+
     pub fn ucc(artifact_ref: String) -> UniversalComponentContract {
         UniversalComponentContract {
             schema_version: SCHEMA_UCC_V1.to_string(),
@@ -952,6 +998,7 @@ impl Lab12KvWalStore {
             plane: Plane::P4,
             trust_zone: TrustZone::Z2,
             production_crypto_allowed: false,
+            fhs_mount_policy: Self::fhs_mount_policy(),
             dependencies: vec![LabDependency {
                 target_lab: Lab03StackVm::LAB_ID.to_string(),
                 kind: DependencyKind::H,
@@ -988,4 +1035,280 @@ fn compute_wal_entry_hash(
         key,
         value_digest,
     })
+}
+
+// ============================================================================
+// 4. LAB-01 (P1) — Controle de Sistema, Boot Verificado e Settings (/boot, /etc)
+// ============================================================================
+
+/// Laboratório de sistema `LAB-01` (`P1`, `Z1`) com perfil FHS *fail-closed* para
+/// leitura verificada de `/boot`, mutação de `/etc` apenas via `SettingsIntent` aprovado
+/// e allowlist mínima em `/dev`.
+#[derive(Debug, Default)]
+pub struct Lab01SystemControl;
+
+impl Lab01SystemControl {
+    pub const COMPONENT_ID: &'static str = "usf.lab01.system-control";
+    pub const LAB_ID: &'static str = "LAB-01";
+
+    pub fn fhs_mount_policy() -> FhsMountPolicy {
+        FhsMountPolicy {
+            boot: BootMountMode::RoDigestVerified,
+            etc: EtcMountMode::RoSettingsIntentOnly,
+            opt: OptMountMode::RoArtifactDigest,
+            var: VarMountMode::RwZoneScoped,
+            tmp: TmpMountMode::RwEphemeralNoexec,
+            home: HomeMountMode::Deny,
+            root: RootMountMode::Deny,
+            dev: DevMountMode::AllowlistMinimal,
+            dev_allowlist: vec!["/dev/null".to_string(), "/dev/urandom".to_string()],
+            dev_authorized_zones: vec![TrustZone::Z1],
+            bound_trust_zone: TrustZone::Z1,
+        }
+    }
+
+    pub fn ucc(artifact_ref: String) -> UniversalComponentContract {
+        UniversalComponentContract {
+            schema_version: SCHEMA_UCC_V1.to_string(),
+            component_id: Self::COMPONENT_ID.to_string(),
+            lab_id: Self::LAB_ID.to_string(),
+            plane: Plane::P1,
+            version: "0.1.0".to_string(),
+            epistemic_claim: EpistemicClaim::Implemented,
+            ports: Vec::new(),
+            requested_permissions: vec!["boot.verify".to_string(), "settings.apply".to_string()],
+            artifact_ref,
+            policy_decision_ref: None,
+            evidence_refs: Vec::new(),
+        }
+    }
+
+    pub fn manifest(ucc_ref: String) -> LabManifest {
+        LabManifest {
+            schema_version: SCHEMA_LAB_MANIFEST_V1.to_string(),
+            lab_id: Self::LAB_ID.to_string(),
+            name: "System Boot & Settings Control Lab".to_string(),
+            plane: Plane::P1,
+            trust_zone: TrustZone::Z1,
+            production_crypto_allowed: false,
+            fhs_mount_policy: Self::fhs_mount_policy(),
+            dependencies: Vec::new(),
+            runtime_cycles: RuntimeCycleSpec {
+                allowed: false,
+                runtime_cycle_policy: None,
+                startup_order: Vec::new(),
+                shutdown_order: Vec::new(),
+            },
+            ucc_ref,
+        }
+    }
+
+    /// Executa leitura verificada por digest sob `/boot` (bloqueia escrita ou digest ausente).
+    pub fn read_boot_verified(
+        broker: &ExecutionBroker,
+        ec: &ExecutionContract,
+        policy_engine: &PolicyEngine,
+        boot_path: &str,
+        expected_digest: Option<String>,
+    ) -> Result<(), UsfError> {
+        let req = FhsAccessRequest {
+            path: boot_path.to_string(),
+            operation: FhsAccessOp::Read,
+            actor_is_root: false,
+            caller_zone: ec.trust_zone,
+            artifact_digest: expected_digest,
+        };
+        broker.authorize_fhs_access(ec, policy_engine, &req, None)
+    }
+
+    /// Aplica mutação sob `/etc/<setting_key>` exclusivamente com `SettingsIntent` aprovado
+    /// pelo `PolicyEngine` (*fail-closed*).
+    pub fn write_etc_setting_guarded(
+        broker: &ExecutionBroker,
+        ec: &ExecutionContract,
+        policy_engine: &mut PolicyEngine,
+        etc_path: &str,
+        approved: Option<(&SettingsIntent, &PolicyDecision)>,
+    ) -> Result<(), UsfError> {
+        let req = FhsAccessRequest {
+            path: etc_path.to_string(),
+            operation: FhsAccessOp::Write,
+            actor_is_root: false,
+            caller_zone: ec.trust_zone,
+            artifact_digest: None,
+        };
+        broker.authorize_fhs_access(ec, policy_engine, &req, approved)?;
+        if let Some((intent, decision)) = approved {
+            policy_engine.apply_settings_intent(intent, Some(decision))?;
+        }
+        Ok(())
+    }
+
+    /// Avalia uma operação FHS arbitrária sob o perfil do `LAB-01` (*fail-closed*).
+    pub fn execute_fhs_op_guarded(
+        broker: &ExecutionBroker,
+        ec: &ExecutionContract,
+        policy_engine: &PolicyEngine,
+        req: &FhsAccessRequest,
+        approved_settings: Option<(&SettingsIntent, &PolicyDecision)>,
+    ) -> Result<(), UsfError> {
+        broker.authorize_fhs_access(ec, policy_engine, req, approved_settings)
+    }
+}
+
+// ============================================================================
+// 5. LAB-13 (P4) — Sandbox de Dispositivos e Isolamento de Runtime (/dev, /home RO)
+// ============================================================================
+
+/// Laboratório de sistema `LAB-13` (`P4`, `Z3`) com allowlist mínima em `/dev`,
+/// `/home` em `RO_NON_ROOT` e `/var` isolado em `Z3`.
+#[derive(Debug, Default)]
+pub struct Lab13DeviceSandbox;
+
+impl Lab13DeviceSandbox {
+    pub const COMPONENT_ID: &'static str = "usf.lab13.device-sandbox";
+    pub const LAB_ID: &'static str = "LAB-13";
+
+    pub fn fhs_mount_policy() -> FhsMountPolicy {
+        FhsMountPolicy {
+            boot: BootMountMode::Deny,
+            etc: EtcMountMode::RoSettingsIntentOnly,
+            opt: OptMountMode::RoArtifactDigest,
+            var: VarMountMode::RwZoneScoped,
+            tmp: TmpMountMode::RwEphemeralNoexec,
+            home: HomeMountMode::RoNonRoot,
+            root: RootMountMode::Deny,
+            dev: DevMountMode::AllowlistMinimal,
+            dev_allowlist: vec![
+                "/dev/null".to_string(),
+                "/dev/zero".to_string(),
+                "/dev/urandom".to_string(),
+            ],
+            dev_authorized_zones: vec![TrustZone::Z3],
+            bound_trust_zone: TrustZone::Z3,
+        }
+    }
+
+    pub fn ucc(artifact_ref: String) -> UniversalComponentContract {
+        UniversalComponentContract {
+            schema_version: SCHEMA_UCC_V1.to_string(),
+            component_id: Self::COMPONENT_ID.to_string(),
+            lab_id: Self::LAB_ID.to_string(),
+            plane: Plane::P4,
+            version: "0.1.0".to_string(),
+            epistemic_claim: EpistemicClaim::Implemented,
+            ports: Vec::new(),
+            requested_permissions: vec!["device.minimal".to_string()],
+            artifact_ref,
+            policy_decision_ref: None,
+            evidence_refs: Vec::new(),
+        }
+    }
+
+    pub fn manifest(ucc_ref: String) -> LabManifest {
+        LabManifest {
+            schema_version: SCHEMA_LAB_MANIFEST_V1.to_string(),
+            lab_id: Self::LAB_ID.to_string(),
+            name: "Device Isolation & Runtime Sandbox Lab".to_string(),
+            plane: Plane::P4,
+            trust_zone: TrustZone::Z3,
+            production_crypto_allowed: false,
+            fhs_mount_policy: Self::fhs_mount_policy(),
+            dependencies: Vec::new(),
+            runtime_cycles: RuntimeCycleSpec {
+                allowed: false,
+                runtime_cycle_policy: None,
+                startup_order: Vec::new(),
+                shutdown_order: Vec::new(),
+            },
+            ucc_ref,
+        }
+    }
+
+    /// Executa acesso controlado a dispositivo ou caminho FHS sob o perfil do `LAB-13`.
+    pub fn access_fhs_guarded(
+        broker: &ExecutionBroker,
+        ec: &ExecutionContract,
+        policy_engine: &PolicyEngine,
+        req: &FhsAccessRequest,
+    ) -> Result<(), UsfError> {
+        broker.authorize_fhs_access(ec, policy_engine, req, None)
+    }
+}
+
+// ============================================================================
+// 6. LAB-22 (P5) — Workspace Efêmero e Execução de Artefatos (/home RW non-root, /var RO)
+// ============================================================================
+
+/// Laboratório de sistema `LAB-22` (`P5`, `Z4`) com `/home` em `RW_NON_ROOT`,
+/// `/var` em `RO_ONLY`, `/opt` em `RO_ARTIFACT_DIGEST`, `/tmp` em `RW_EPHEMERAL_NOEXEC`
+/// e `/boot`, `/root`, `/dev` estritamente em `DENY`.
+#[derive(Debug, Default)]
+pub struct Lab22WorkspaceRunner;
+
+impl Lab22WorkspaceRunner {
+    pub const COMPONENT_ID: &'static str = "usf.lab22.workspace-runner";
+    pub const LAB_ID: &'static str = "LAB-22";
+
+    pub fn fhs_mount_policy() -> FhsMountPolicy {
+        FhsMountPolicy {
+            boot: BootMountMode::Deny,
+            etc: EtcMountMode::RoSettingsIntentOnly,
+            opt: OptMountMode::RoArtifactDigest,
+            var: VarMountMode::RoOnly,
+            tmp: TmpMountMode::RwEphemeralNoexec,
+            home: HomeMountMode::RwNonRoot,
+            root: RootMountMode::Deny,
+            dev: DevMountMode::Deny,
+            dev_allowlist: Vec::new(),
+            dev_authorized_zones: Vec::new(),
+            bound_trust_zone: TrustZone::Z4,
+        }
+    }
+
+    pub fn ucc(artifact_ref: String) -> UniversalComponentContract {
+        UniversalComponentContract {
+            schema_version: SCHEMA_UCC_V1.to_string(),
+            component_id: Self::COMPONENT_ID.to_string(),
+            lab_id: Self::LAB_ID.to_string(),
+            plane: Plane::P5,
+            version: "0.1.0".to_string(),
+            epistemic_claim: EpistemicClaim::Implemented,
+            ports: Vec::new(),
+            requested_permissions: vec!["workspace.run".to_string()],
+            artifact_ref,
+            policy_decision_ref: None,
+            evidence_refs: Vec::new(),
+        }
+    }
+
+    pub fn manifest(ucc_ref: String) -> LabManifest {
+        LabManifest {
+            schema_version: SCHEMA_LAB_MANIFEST_V1.to_string(),
+            lab_id: Self::LAB_ID.to_string(),
+            name: "Ephemeral Workspace & Artifact Runner Lab".to_string(),
+            plane: Plane::P5,
+            trust_zone: TrustZone::Z4,
+            production_crypto_allowed: false,
+            fhs_mount_policy: Self::fhs_mount_policy(),
+            dependencies: Vec::new(),
+            runtime_cycles: RuntimeCycleSpec {
+                allowed: false,
+                runtime_cycle_policy: None,
+                startup_order: Vec::new(),
+                shutdown_order: Vec::new(),
+            },
+            ucc_ref,
+        }
+    }
+
+    /// Executa operação de workspace sob o perfil FHS *fail-closed* do `LAB-22`.
+    pub fn execute_workspace_op_guarded(
+        broker: &ExecutionBroker,
+        ec: &ExecutionContract,
+        policy_engine: &PolicyEngine,
+        req: &FhsAccessRequest,
+    ) -> Result<(), UsfError> {
+        broker.authorize_fhs_access(ec, policy_engine, req, None)
+    }
 }

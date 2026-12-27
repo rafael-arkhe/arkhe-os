@@ -8,11 +8,13 @@ use arkhe_usf::canonical::{
     parse_closed_json, sha256_digest,
 };
 use arkhe_usf::contracts::{
-    check_port_compatibility, ArtifactContract, CanonicalizationMode, DependencyKind,
-    EpistemicClaim, EventEnvelope, EvidenceContract, EvidenceScope, EvidenceVerdict,
-    ExecutionContract, ExecutionScope, LabDependency, LabManifest, LifecycleRecord, LifecycleState,
-    NetworkEgress, Plane, PortContract, PortDirection, ResourceBudget, RuntimeCycleSpec, TrustZone,
-    UniversalComponentContract, UsfError, SCHEMA_AC_V1, SCHEMA_EC_V1, SCHEMA_EVC_V1,
+    check_port_compatibility, ArtifactContract, BootMountMode, CanonicalizationMode,
+    DependencyKind, DevMountMode, EpistemicClaim, EtcMountMode, EventEnvelope, EvidenceContract,
+    EvidenceScope, EvidenceVerdict, ExecutionContract, ExecutionScope, FhsAccessOp,
+    FhsAccessRequest, FhsMountPolicy, HomeMountMode, LabDependency, LabManifest, LifecycleRecord,
+    LifecycleState, NetworkEgress, OptMountMode, Plane, PortContract, PortDirection,
+    ResourceBudget, RootMountMode, RuntimeCycleSpec, TmpMountMode, TrustZone,
+    UniversalComponentContract, UsfError, VarMountMode, SCHEMA_AC_V1, SCHEMA_EC_V1, SCHEMA_EVC_V1,
     SCHEMA_EVENT_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use arkhe_usf::governance::{
@@ -20,8 +22,8 @@ use arkhe_usf::governance::{
     PolicyVerdict, SettingsIntent,
 };
 use arkhe_usf::labs::{
-    bytecode_schema_ref, Lab03StackVm, Lab06ExprCompiler, Lab12KvWalStore, VmBudget,
-    VmExecutionResult, PORT_TYPE_BYTECODE_V1,
+    bytecode_schema_ref, Lab01SystemControl, Lab03StackVm, Lab06ExprCompiler, Lab12KvWalStore,
+    Lab13DeviceSandbox, Lab22WorkspaceRunner, VmBudget, VmExecutionResult, PORT_TYPE_BYTECODE_V1,
 };
 use arkhe_usf::orchestrator::{BuildOrchestrator, PortLink};
 use arkhe_usf::store::ArtifactStore;
@@ -377,6 +379,7 @@ fn scenario_05_execution_broker_bypass_blocked() {
         trust_zone: TrustZone::Z2,
         idempotency_key: "idem-broker-bypass-001".to_string(),
         resource_budget: default_budget(),
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
         timeout_ms: 5000,
         fail_closed: true,
         broker_attestation: Some(sample_digest(b"fake-signature")),
@@ -400,6 +403,7 @@ fn scenario_06_build_graph_cycle_returns_err_build_graph_cycle() {
         plane: Plane::P1,
         trust_zone: TrustZone::Z2,
         production_crypto_allowed: false,
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
         dependencies: vec![LabDependency {
             target_lab: "LAB-02".to_string(),
             kind: DependencyKind::H,
@@ -420,6 +424,7 @@ fn scenario_06_build_graph_cycle_returns_err_build_graph_cycle() {
         plane: Plane::P2,
         trust_zone: TrustZone::Z2,
         production_crypto_allowed: false,
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
         dependencies: vec![LabDependency {
             target_lab: "LAB-01".to_string(),
             kind: DependencyKind::B,
@@ -456,6 +461,7 @@ fn scenario_07_undeclared_runtime_cycle_rejected_and_declared_allowed() {
         plane: Plane::P4,
         trust_zone: TrustZone::Z2,
         production_crypto_allowed: false,
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
         dependencies: vec![LabDependency {
             target_lab: "LAB-05".to_string(),
             kind: DependencyKind::S,
@@ -476,6 +482,7 @@ fn scenario_07_undeclared_runtime_cycle_rejected_and_declared_allowed() {
         plane: Plane::P5,
         trust_zone: TrustZone::Z2,
         production_crypto_allowed: false,
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
         dependencies: vec![LabDependency {
             target_lab: "LAB-04".to_string(),
             kind: DependencyKind::S,
@@ -680,6 +687,7 @@ fn scenario_10_lab10_production_blocked() {
         plane: Plane::P2,
         trust_zone: TrustZone::Z1,
         production_crypto_allowed: true,
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z1),
         dependencies: Vec::new(),
         runtime_cycles: RuntimeCycleSpec {
             allowed: false,
@@ -1071,4 +1079,700 @@ fn e2e_three_heterogeneous_labs_pipeline() {
         store.get(&snapshot_digest),
         Err(UsfError::ArtifactIntegrity { .. })
     ));
+}
+
+fn issue_lab_ec(
+    broker: &mut ExecutionBroker,
+    policy: &mut PolicyEngine,
+    ucc: &UniversalComponentContract,
+    trust_zone: TrustZone,
+    fhs_policy: FhsMountPolicy,
+    idem_key: &str,
+) -> (ExecutionContract, LifecycleRecord) {
+    policy.add_rule(PolicyRule {
+        identity: "fhs-test-runner".to_string(),
+        lab_id: ucc.lab_id.clone(),
+        trust_zone,
+        max_scope: ExecutionScope::Lab,
+        allowed_permissions: ucc.requested_permissions.iter().cloned().collect(),
+        allowed_ports: ucc.ports.iter().map(|p| p.port_id.clone()).collect(),
+    });
+    let decision = policy
+        .evaluate(&PolicyRequest {
+            identity: "fhs-test-runner".to_string(),
+            lab_id: ucc.lab_id.clone(),
+            trust_zone,
+            requested_permissions: ucc.requested_permissions.clone(),
+            target_ports: ucc.ports.iter().map(|p| p.port_id.clone()).collect(),
+            scope: ExecutionScope::Lab,
+        })
+        .unwrap();
+    let lc = LifecycleRecord::new(&ucc.component_id, &ucc.artifact_ref);
+    let ec = broker
+        .issue_execution_contract_with_fhs_policy(
+            ucc,
+            &lc,
+            policy,
+            &decision,
+            trust_zone,
+            idem_key,
+            default_budget(),
+            fhs_policy,
+            5_000,
+        )
+        .unwrap();
+    (ec, lc)
+}
+
+// ============================================================================
+// Cenário 13: FhsMountPolicy — schema fechado, traversal `..`, caminhos não
+// cobertos, modos inválidos e integridade da atestação do EC
+// ============================================================================
+#[test]
+fn scenario_13_fhs_schema_closed_traversal_and_uncovered_paths_denied() {
+    // 13a. Campo extra desconhecido em FhsMountPolicy -> rejeição fail-closed
+    let policy_extra_json = r#"{
+        "boot": "DENY",
+        "etc": "RO_SETTINGS_INTENT_ONLY",
+        "opt": "RO_ARTIFACT_DIGEST",
+        "var": "RW_ZONE_SCOPED",
+        "tmp": "RW_EPHEMERAL_NOEXEC",
+        "home": "DENY",
+        "root": "DENY",
+        "dev": "DENY",
+        "bound_trust_zone": "Z2",
+        "unknown_mount": "RW"
+    }"#;
+    assert!(matches!(
+        parse_closed_json::<FhsMountPolicy>(policy_extra_json.as_bytes()),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 13b. Modo inválido para /root (apenas DENY é fechado no enum) -> rejeição
+    let root_allow_json = r#"{
+        "boot": "DENY",
+        "etc": "RO_SETTINGS_INTENT_ONLY",
+        "opt": "RO_ARTIFACT_DIGEST",
+        "var": "RW_ZONE_SCOPED",
+        "tmp": "RW_EPHEMERAL_NOEXEC",
+        "home": "DENY",
+        "root": "RW_FULL",
+        "dev": "DENY",
+        "bound_trust_zone": "Z2"
+    }"#;
+    assert!(matches!(
+        parse_closed_json::<FhsMountPolicy>(root_allow_json.as_bytes()),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 13c. Allowlist de /dev contendo dispositivo bruto fora da allowlist mínima -> rejeição
+    let bad_dev_policy = FhsMountPolicy {
+        boot: BootMountMode::Deny,
+        etc: EtcMountMode::RoSettingsIntentOnly,
+        opt: OptMountMode::RoArtifactDigest,
+        var: VarMountMode::RwZoneScoped,
+        tmp: TmpMountMode::RwEphemeralNoexec,
+        home: HomeMountMode::Deny,
+        root: RootMountMode::Deny,
+        dev: DevMountMode::AllowlistMinimal,
+        dev_allowlist: vec!["/dev/sda".to_string()],
+        dev_authorized_zones: vec![TrustZone::Z3],
+        bound_trust_zone: TrustZone::Z3,
+    };
+    assert!(matches!(
+        bad_dev_policy.validate(TrustZone::Z3),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 13d. Divergência entre bound_trust_zone e TrustZone do LabManifest -> rejeição
+    let mut bad_manifest = Lab12KvWalStore::manifest(sample_digest(b"ucc-lab12"));
+    bad_manifest.fhs_mount_policy.bound_trust_zone = TrustZone::Z3;
+    assert!(matches!(
+        bad_manifest.validate(),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 13e. Traversal `..`, `.`, `//`, caminho relativo e caminhos fora do FHS coberto
+    let policy = Lab01SystemControl::fhs_mount_policy();
+    for bad_path in [
+        "/tmp/../etc/shadow",
+        "/var/z1/./../z2/secret",
+        "/boot/..",
+        "/dev//null",
+        "etc/passwd",
+        "/",
+        "/proc/self/mem",
+        "/sys/kernel/security",
+        "/usr/bin/sh",
+        "/tmp/file\0bad",
+    ] {
+        let req = FhsAccessRequest {
+            path: bad_path.to_string(),
+            operation: FhsAccessOp::Read,
+            actor_is_root: false,
+            caller_zone: TrustZone::Z1,
+            artifact_digest: Some(sample_digest(b"art")),
+        };
+        assert!(
+            matches!(
+                policy.check_access(&req, false),
+                Err(UsfError::FhsMountDenied { .. })
+            ),
+            "caminho '{bad_path}' deveria ser negado fail-closed"
+        );
+    }
+
+    // 13f. Adulteração de EC.fhs_mount_policy após emissão pelo Broker -> ERR_BROKER_REQUIRED
+    let mut broker = ExecutionBroker::new("broker-fhs-13", "secret-fhs-13");
+    let mut pe = PolicyEngine::new();
+    let ucc = Lab12KvWalStore::ucc(sample_digest(b"lab12-bin"));
+    let (mut ec, _) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc,
+        TrustZone::Z2,
+        Lab12KvWalStore::fhs_mount_policy(),
+        "idem-fhs-tamper-0013",
+    );
+    ec.fhs_mount_policy.home = HomeMountMode::RwNonRoot;
+    let probe = FhsAccessRequest {
+        path: "/home/user/data".to_string(),
+        operation: FhsAccessOp::Read,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z2,
+        artifact_digest: None,
+    };
+    assert!(matches!(
+        broker.authorize_fhs_access(&ec, &pe, &probe, None),
+        Err(UsfError::BrokerRequired { .. })
+    ));
+}
+
+// ============================================================================
+// Cenário 14: /boot — escrita/mutação sempre negada e RO_DIGEST_VERIFIED
+// ============================================================================
+#[test]
+fn scenario_14_fhs_boot_mutation_denied_and_ro_digest_verified_enforced() {
+    let mut broker = ExecutionBroker::new("broker-fhs-14", "secret-fhs-14");
+    let mut pe = PolicyEngine::new();
+
+    let ucc_01 = Lab01SystemControl::ucc(sample_digest(b"lab01-bin"));
+    let (ec_01, _) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc_01,
+        TrustZone::Z1,
+        Lab01SystemControl::fhs_mount_policy(),
+        "idem-fhs-boot-lab01",
+    );
+
+    // 14a. Escrita, execução e DeviceIo em /boot sempre rejeitados sob RO_DIGEST_VERIFIED
+    for op in [
+        FhsAccessOp::Write,
+        FhsAccessOp::Execute,
+        FhsAccessOp::DeviceIo,
+    ] {
+        let req = FhsAccessRequest {
+            path: "/boot/vmlinuz-arkhe".to_string(),
+            operation: op,
+            actor_is_root: false,
+            caller_zone: TrustZone::Z1,
+            artifact_digest: Some(sample_digest(b"kernel-img")),
+        };
+        assert!(matches!(
+            Lab01SystemControl::execute_fhs_op_guarded(&broker, &ec_01, &pe, &req, None),
+            Err(UsfError::FhsMountDenied { .. })
+        ));
+    }
+
+    // 14b. Leitura em /boot sem digest SHA-256 válido -> rejeitada fail-closed
+    assert!(matches!(
+        Lab01SystemControl::read_boot_verified(&broker, &ec_01, &pe, "/boot/vmlinuz-arkhe", None),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+    assert!(matches!(
+        Lab01SystemControl::read_boot_verified(
+            &broker,
+            &ec_01,
+            &pe,
+            "/boot/vmlinuz-arkhe",
+            Some("not-a-sha256".to_string()),
+        ),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+
+    // 14c. Leitura em /boot com digest SHA-256 válido em LAB-01 -> permitida
+    assert!(Lab01SystemControl::read_boot_verified(
+        &broker,
+        &ec_01,
+        &pe,
+        "/boot/vmlinuz-arkhe",
+        Some(sample_digest(b"kernel-img")),
+    )
+    .is_ok());
+
+    // 14d. Em LAB-12 (/boot = DENY), até leitura com digest válido é rejeitada
+    let ucc_12 = Lab12KvWalStore::ucc(sample_digest(b"lab12-bin"));
+    let (ec_12, _) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc_12,
+        TrustZone::Z2,
+        Lab12KvWalStore::fhs_mount_policy(),
+        "idem-fhs-boot-lab12",
+    );
+    let boot_read_12 = FhsAccessRequest {
+        path: "/boot/vmlinuz-arkhe".to_string(),
+        operation: FhsAccessOp::Read,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z2,
+        artifact_digest: Some(sample_digest(b"kernel-img")),
+    };
+    assert!(matches!(
+        broker.authorize_fhs_access(&ec_12, &pe, &boot_read_12, None),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+}
+
+// ============================================================================
+// Cenário 15: /etc — escrita direta negada vs. SettingsIntent aprovado
+// ============================================================================
+#[test]
+fn scenario_15_fhs_etc_direct_write_denied_and_settings_intent_required() {
+    let mut broker = ExecutionBroker::new("broker-fhs-15", "secret-fhs-15");
+    let mut pe = PolicyEngine::new();
+
+    let ucc_01 = Lab01SystemControl::ucc(sample_digest(b"lab01-etc-bin"));
+    let (ec_01, _) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc_01,
+        TrustZone::Z1,
+        Lab01SystemControl::fhs_mount_policy(),
+        "idem-fhs-etc-lab01",
+    );
+
+    // 15a. Escrita direta em /etc sem SettingsIntent -> negada fail-closed
+    assert!(matches!(
+        Lab01SystemControl::write_etc_setting_guarded(
+            &broker,
+            &ec_01,
+            &mut pe,
+            "/etc/network.dns",
+            None,
+        ),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+    assert!(pe.get_setting("network.dns").is_none());
+
+    // 15b. SettingsIntent negado pelo PolicyEngine -> negado
+    let intent = SettingsIntent {
+        actor_identity: "sys-operator".to_string(),
+        setting_key: "network.dns".to_string(),
+        new_value: "1.1.1.1".to_string(),
+        trust_zone: TrustZone::Z1,
+        scope: ExecutionScope::Lab,
+    };
+    let denied_dec = pe.submit_settings_intent(&intent).unwrap();
+    assert_eq!(denied_dec.verdict, PolicyVerdict::Deny);
+    assert!(matches!(
+        Lab01SystemControl::write_etc_setting_guarded(
+            &broker,
+            &ec_01,
+            &mut pe,
+            "/etc/network.dns",
+            Some((&intent, &denied_dec)),
+        ),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+
+    // 15c. PolicyDecision forjada (veredito adulterado para ALLOW) -> negada
+    let mut forged_dec = denied_dec.clone();
+    forged_dec.verdict = PolicyVerdict::Allow;
+    assert!(matches!(
+        Lab01SystemControl::write_etc_setting_guarded(
+            &broker,
+            &ec_01,
+            &mut pe,
+            "/etc/network.dns",
+            Some((&intent, &forged_dec)),
+        ),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+
+    // 15d. Regra explícita no PolicyEngine aprova SettingsIntent, mas alvo /etc divergente falha
+    pe.add_rule(PolicyRule {
+        identity: "sys-operator".to_string(),
+        lab_id: "LAB-01".to_string(),
+        trust_zone: TrustZone::Z1,
+        max_scope: ExecutionScope::Lab,
+        allowed_permissions: BTreeSet::from(["settings.write:network.dns".to_string()]),
+        allowed_ports: BTreeSet::new(),
+    });
+    let approved_dec = pe.submit_settings_intent(&intent).unwrap();
+    assert_eq!(approved_dec.verdict, PolicyVerdict::Allow);
+
+    assert!(matches!(
+        Lab01SystemControl::write_etc_setting_guarded(
+            &broker,
+            &ec_01,
+            &mut pe,
+            "/etc/shadow",
+            Some((&intent, &approved_dec)),
+        ),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+
+    // 15e. Escrita em /etc/network.dns com SettingsIntent aprovado correspondente -> aceita
+    assert!(Lab01SystemControl::write_etc_setting_guarded(
+        &broker,
+        &ec_01,
+        &mut pe,
+        "/etc/network.dns",
+        Some((&intent, &approved_dec)),
+    )
+    .is_ok());
+    assert_eq!(pe.get_setting("network.dns"), Some("1.1.1.1"));
+}
+
+// ============================================================================
+// Cenário 16: /root sempre negado e /dev restrito a ALLOWLIST_MINIMAL + zona
+// ============================================================================
+#[test]
+fn scenario_16_fhs_root_always_denied_and_dev_allowlist_zone_enforced() {
+    let mut broker = ExecutionBroker::new("broker-fhs-16", "secret-fhs-16");
+    let mut pe = PolicyEngine::new();
+
+    let ucc_13 = Lab13DeviceSandbox::ucc(sample_digest(b"lab13-bin"));
+    let (ec_13, _) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc_13,
+        TrustZone::Z3,
+        Lab13DeviceSandbox::fhs_mount_policy(),
+        "idem-fhs-dev-lab13",
+    );
+
+    // 16a. /root sempre negado para todas as operações, mesmo com actor_is_root = true
+    for is_root in [false, true] {
+        for op in [
+            FhsAccessOp::Read,
+            FhsAccessOp::Write,
+            FhsAccessOp::Execute,
+            FhsAccessOp::DeviceIo,
+        ] {
+            let req = FhsAccessRequest {
+                path: "/root/.ssh/authorized_keys".to_string(),
+                operation: op,
+                actor_is_root: is_root,
+                caller_zone: TrustZone::Z3,
+                artifact_digest: None,
+            };
+            assert!(matches!(
+                Lab13DeviceSandbox::access_fhs_guarded(&broker, &ec_13, &pe, &req),
+                Err(UsfError::FhsMountDenied { .. })
+            ));
+        }
+    }
+
+    // 16b. Dispositivos fora da allowlist mínima (/dev/sda, /dev/mem, /dev/tty0) -> negados
+    for raw_dev in ["/dev/sda", "/dev/mem", "/dev/tty0", "/dev/kmsg"] {
+        let req = FhsAccessRequest {
+            path: raw_dev.to_string(),
+            operation: FhsAccessOp::DeviceIo,
+            actor_is_root: false,
+            caller_zone: TrustZone::Z3,
+            artifact_digest: None,
+        };
+        assert!(matches!(
+            Lab13DeviceSandbox::access_fhs_guarded(&broker, &ec_13, &pe, &req),
+            Err(UsfError::FhsMountDenied { .. })
+        ));
+    }
+
+    // 16c. Zona não autorizada tentando acessar /dev/null -> negado
+    let wrong_zone_dev = FhsAccessRequest {
+        path: "/dev/null".to_string(),
+        operation: FhsAccessOp::DeviceIo,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z2,
+        artifact_digest: None,
+    };
+    assert!(matches!(
+        Lab13DeviceSandbox::access_fhs_guarded(&broker, &ec_13, &pe, &wrong_zone_dev),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+
+    // 16d. Execução em /dev/null -> negada; DeviceIo/Read em /dev/null na zona Z3 -> permitidos
+    let exec_dev = FhsAccessRequest {
+        path: "/dev/null".to_string(),
+        operation: FhsAccessOp::Execute,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z3,
+        artifact_digest: None,
+    };
+    assert!(matches!(
+        Lab13DeviceSandbox::access_fhs_guarded(&broker, &ec_13, &pe, &exec_dev),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+
+    let ok_dev = FhsAccessRequest {
+        path: "/dev/urandom".to_string(),
+        operation: FhsAccessOp::Read,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z3,
+        artifact_digest: None,
+    };
+    assert!(Lab13DeviceSandbox::access_fhs_guarded(&broker, &ec_13, &pe, &ok_dev).is_ok());
+
+    // 16e. Em LAB-22 (/dev = DENY), até /dev/null é negado
+    let ucc_22 = Lab22WorkspaceRunner::ucc(sample_digest(b"lab22-bin"));
+    let (ec_22, _) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc_22,
+        TrustZone::Z4,
+        Lab22WorkspaceRunner::fhs_mount_policy(),
+        "idem-fhs-dev-lab22",
+    );
+    let dev_in_lab22 = FhsAccessRequest {
+        path: "/dev/null".to_string(),
+        operation: FhsAccessOp::Read,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z4,
+        artifact_digest: None,
+    };
+    assert!(matches!(
+        Lab22WorkspaceRunner::execute_workspace_op_guarded(&broker, &ec_22, &pe, &dev_in_lab22),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+}
+
+// ============================================================================
+// Cenário 17: /tmp (noexec), /opt (RO_ARTIFACT_DIGEST), /var (cross-zone/RO)
+// e /home (NON_ROOT / DENY) + bloqueio pré-execução no ExecutionBroker
+// ============================================================================
+#[test]
+fn scenario_17_fhs_tmp_noexec_opt_digest_var_zone_and_home_non_root_enforced() {
+    let mut broker = ExecutionBroker::new("broker-fhs-17", "secret-fhs-17");
+    let mut pe = PolicyEngine::new();
+
+    // LAB-12 (Z2: /var RW_ZONE_SCOPED, /home DENY)
+    let ucc_12 = Lab12KvWalStore::ucc(sample_digest(b"lab12-var-bin"));
+    let (ec_12, lc_12) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc_12,
+        TrustZone::Z2,
+        Lab12KvWalStore::fhs_mount_policy(),
+        "idem-fhs-s17-lab12",
+    );
+
+    // 17a. /var cross-zone em LAB-12 bloqueia gravação no WAL fail-closed
+    let mut kv = Lab12KvWalStore::new();
+    assert!(matches!(
+        kv.put_guarded_fhs(
+            &broker,
+            &ec_12,
+            &pe,
+            "/var/z3/lab12/wal.log",
+            "k1",
+            r#"{"v":1}"#
+        ),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+    assert!(matches!(
+        kv.put_guarded_fhs(&broker, &ec_12, &pe, "/var/wal.log", "k1", r#"{"v":1}"#),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+    assert!(kv.get("k1").is_none());
+    // Caminho na zona correta (/var/z2/...) -> aceito
+    assert!(kv
+        .put_guarded_fhs(
+            &broker,
+            &ec_12,
+            &pe,
+            "/var/z2/lab12/wal.log",
+            "k1",
+            r#"{"v":1}"#
+        )
+        .is_ok());
+    assert_eq!(kv.get("k1"), Some(r#"{"v":1}"#));
+
+    // LAB-22 (Z4: /var RO_ONLY, /home RW_NON_ROOT, /tmp RW_EPHEMERAL_NOEXEC, /opt RO_ARTIFACT_DIGEST)
+    let ucc_22 = Lab22WorkspaceRunner::ucc(sample_digest(b"lab22-ws-bin"));
+    let (ec_22, _) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc_22,
+        TrustZone::Z4,
+        Lab22WorkspaceRunner::fhs_mount_policy(),
+        "idem-fhs-s17-lab22",
+    );
+
+    // 17b. /tmp noexec: Execute bloqueado, Write permitido
+    let tmp_exec = FhsAccessRequest {
+        path: "/tmp/dropper.sh".to_string(),
+        operation: FhsAccessOp::Execute,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z4,
+        artifact_digest: None,
+    };
+    assert!(matches!(
+        Lab22WorkspaceRunner::execute_workspace_op_guarded(&broker, &ec_22, &pe, &tmp_exec),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+    let tmp_write = FhsAccessRequest {
+        path: "/tmp/scratch.txt".to_string(),
+        operation: FhsAccessOp::Write,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z4,
+        artifact_digest: None,
+    };
+    assert!(
+        Lab22WorkspaceRunner::execute_workspace_op_guarded(&broker, &ec_22, &pe, &tmp_write)
+            .is_ok()
+    );
+
+    // 17c. /opt RO_ARTIFACT_DIGEST: Write negado, Read sem digest negado, Read com digest aceito
+    let opt_write = FhsAccessRequest {
+        path: "/opt/tool/bin".to_string(),
+        operation: FhsAccessOp::Write,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z4,
+        artifact_digest: Some(sample_digest(b"tool-bin")),
+    };
+    assert!(matches!(
+        Lab22WorkspaceRunner::execute_workspace_op_guarded(&broker, &ec_22, &pe, &opt_write),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+    let opt_no_digest = FhsAccessRequest {
+        path: "/opt/tool/bin".to_string(),
+        operation: FhsAccessOp::Read,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z4,
+        artifact_digest: None,
+    };
+    assert!(matches!(
+        Lab22WorkspaceRunner::execute_workspace_op_guarded(&broker, &ec_22, &pe, &opt_no_digest),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+    let opt_ok = FhsAccessRequest {
+        path: "/opt/tool/bin".to_string(),
+        operation: FhsAccessOp::Read,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z4,
+        artifact_digest: Some(sample_digest(b"tool-bin")),
+    };
+    assert!(
+        Lab22WorkspaceRunner::execute_workspace_op_guarded(&broker, &ec_22, &pe, &opt_ok).is_ok()
+    );
+
+    // 17d. /var RO_ONLY em LAB-22: Write negado, Read na zona Z4 aceito
+    let var_ro_write = FhsAccessRequest {
+        path: "/var/z4/cache.bin".to_string(),
+        operation: FhsAccessOp::Write,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z4,
+        artifact_digest: None,
+    };
+    assert!(matches!(
+        Lab22WorkspaceRunner::execute_workspace_op_guarded(&broker, &ec_22, &pe, &var_ro_write),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+    let var_ro_read = FhsAccessRequest {
+        path: "/var/z4/cache.bin".to_string(),
+        operation: FhsAccessOp::Read,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z4,
+        artifact_digest: None,
+    };
+    assert!(
+        Lab22WorkspaceRunner::execute_workspace_op_guarded(&broker, &ec_22, &pe, &var_ro_read)
+            .is_ok()
+    );
+
+    // 17e. /home RW_NON_ROOT (LAB-22), RO_NON_ROOT (LAB-13) e DENY (LAB-12):
+    // acesso como root é sempre negado
+    let home_root = FhsAccessRequest {
+        path: "/home/dev/project.rs".to_string(),
+        operation: FhsAccessOp::Read,
+        actor_is_root: true,
+        caller_zone: TrustZone::Z4,
+        artifact_digest: None,
+    };
+    assert!(matches!(
+        Lab22WorkspaceRunner::execute_workspace_op_guarded(&broker, &ec_22, &pe, &home_root),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+    let home_non_root_rw = FhsAccessRequest {
+        path: "/home/dev/project.rs".to_string(),
+        operation: FhsAccessOp::Write,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z4,
+        artifact_digest: None,
+    };
+    assert!(Lab22WorkspaceRunner::execute_workspace_op_guarded(
+        &broker,
+        &ec_22,
+        &pe,
+        &home_non_root_rw
+    )
+    .is_ok());
+
+    let ucc_13 = Lab13DeviceSandbox::ucc(sample_digest(b"lab13-home-bin"));
+    let (ec_13, _) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc_13,
+        TrustZone::Z3,
+        Lab13DeviceSandbox::fhs_mount_policy(),
+        "idem-fhs-s17-lab13",
+    );
+    let home_ro_write = FhsAccessRequest {
+        path: "/home/dev/config.toml".to_string(),
+        operation: FhsAccessOp::Write,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z3,
+        artifact_digest: None,
+    };
+    assert!(matches!(
+        Lab13DeviceSandbox::access_fhs_guarded(&broker, &ec_13, &pe, &home_ro_write),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+    let home_deny_lab12 = FhsAccessRequest {
+        path: "/home/dev/notes.txt".to_string(),
+        operation: FhsAccessOp::Read,
+        actor_is_root: false,
+        caller_zone: TrustZone::Z2,
+        artifact_digest: None,
+    };
+    assert!(matches!(
+        broker.authorize_fhs_access(&ec_12, &pe, &home_deny_lab12, None),
+        Err(UsfError::FhsMountDenied { .. })
+    ));
+
+    // 17f. ExecutionBroker::execute_with_fhs_checks bloqueia o executor antes de qualquer efeito colateral
+    let ev_12 = sample_event("idem-fhs-s17-lab12", &sample_digest(b"payload-12"), 1);
+    let mut side_effects = 0u32;
+    let blocked = broker.execute_with_fhs_checks(
+        &ec_12,
+        &lc_12,
+        &ev_12,
+        &pe,
+        &[FhsAccessRequest {
+            path: "/tmp/evil.bin".to_string(),
+            operation: FhsAccessOp::Execute,
+            actor_is_root: false,
+            caller_zone: TrustZone::Z2,
+            artifact_digest: None,
+        }],
+        None,
+        || {
+            side_effects += 1;
+            Ok(b"should-never-run".to_vec())
+        },
+    );
+    assert!(matches!(blocked, Err(UsfError::FhsMountDenied { .. })));
+    assert_eq!(side_effects, 0);
 }

@@ -3,8 +3,13 @@
 Invariantes fail-closed:
 - Validação estrita de URL e esquema (apenas http/https, sem credenciais embutidas).
 - Proteção anti-SSRF padrão: bloqueia loopback, link-local/metadata, RFC1918, CGNAT,
-  multicast e endereços não especificados, salvo quando o host/IP estiver em allowlist
-  explícita de teste controlado.
+  multicast, endereços não especificados (0.0.0.0/8, ::/128) e IPv4-mapped IPv6
+  (::ffff:0:0/96 com desempacotamento de ipv4_mapped), salvo quando o host/IP estiver
+  em allowlist explícita de teste controlado.
+- Política fail-closed de redirecionamentos HTTP 3xx: max_redirects=0 por padrão
+  (nunca segue redirecionamentos automaticamente; se max_redirects > 0, revalida
+  cada salto com nova fixação de IP).
+- Conector http.client com IP fixado (IP-pinned) para eliminar DNS rebinding (TOCTOU).
 - Relatório determinístico por cabeçalho ausente ou inseguro.
 """
 
@@ -19,6 +24,8 @@ from urllib.parse import urljoin, urlparse
 
 from contracts.errors import SsrfBlockedError
 from contracts.schemas import HeaderCheckResult, HeaderStatus, SecurityHeadersReport
+
+MAX_REDIRECTS: int = 0
 
 REQUIRED_SECURITY_HEADERS: tuple[str, ...] = (
     "Content-Security-Policy",
@@ -59,7 +66,6 @@ _BLOCKED_NETWORKS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
 )
 
 _REDIRECT_STATUSES: frozenset[int] = frozenset({301, 302, 303, 307, 308})
-_MAX_REDIRECTS = 5
 
 HttpFetcher = Callable[[str, float], tuple[int, Mapping[str, str]]]
 HostResolver = Callable[[str], list[str]]
@@ -238,12 +244,12 @@ def _default_fetcher(
     *,
     allowlist_hosts: frozenset[str] = frozenset(),
     resolver: HostResolver | None = None,
-    max_redirects: int = _MAX_REDIRECTS,
+    max_redirects: int = MAX_REDIRECTS,
 ) -> tuple[int, Mapping[str, str]]:
     active_resolver = resolver or _default_resolver
     current_url = url.strip()
 
-    for _ in range(max_redirects + 1):
+    for hop in range(max_redirects + 1):
         safe_url, pinned_ip = _validate_and_resolve_url(
             current_url,
             allowlist=allowlist_hosts,
@@ -297,9 +303,17 @@ def _default_fetcher(
                 (v for k, v in headers.items() if k.lower() == "location"),
                 None,
             )
+            if hop >= max_redirects:
+                raise SsrfBlockedError(
+                    f"Redirecionamento HTTP {status} bloqueado pela política anti-SSRF "
+                    f"(max_redirects={max_redirects}): '{location or '<ausente>'}'."
+                )
             if location:
                 current_url = urljoin(safe_url, location.strip())
                 continue
+            raise SsrfBlockedError(
+                f"Redirecionamento HTTP {status} sem cabeçalho Location (fail-closed)."
+            )
 
         return status, headers
 

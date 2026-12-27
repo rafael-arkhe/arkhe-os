@@ -14,9 +14,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::canonical::{canonical_struct_digest, sha256_digest};
 use crate::contracts::{
-    EventEnvelope, ExecutionContract, ExecutionScope, FhsAccessOp, FhsAccessRequest,
-    FhsMountPolicy, IdempotencyLedger, LifecycleRecord, LifecycleState, NetworkEgress,
-    ResourceBudget, TrustZone, UniversalComponentContract, UsfError, SCHEMA_EC_V1,
+    is_valid_lab_id, is_valid_sha256_digest, EventEnvelope, ExecutionContract, ExecutionScope,
+    FhsAccessOp, FhsAccessRequest, FhsMountPolicy, IdempotencyLedger, LifecycleRecord,
+    LifecycleState, NetworkEgress, ResourceBudget, TrustZone, UniversalComponentContract, UsfError,
+    SCHEMA_EC_V1, SCHEMA_POLICY_DECISION_V1,
 };
 
 /// Veredito de decisão do `PolicyEngine`.
@@ -29,6 +30,7 @@ pub enum PolicyVerdict {
 
 /// Solicitação de avaliação ao `PolicyEngine`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PolicyRequest {
     pub identity: String,
     pub lab_id: String,
@@ -38,9 +40,11 @@ pub struct PolicyRequest {
     pub scope: ExecutionScope,
 }
 
-/// Decisão emitida pelo `PolicyEngine` com digest verificável.
+/// Decisão emitida pelo `PolicyEngine` com digest verificável (`usf.contract.policy-decision.v1`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PolicyDecision {
+    pub schema_version: String,
     pub decision_id: String,
     pub identity: String,
     pub lab_id: String,
@@ -52,8 +56,46 @@ pub struct PolicyDecision {
     pub decision_digest: String,
 }
 
+impl PolicyDecision {
+    /// Valida o schema fechado de `PolicyDecision` (`usf.contract.policy-decision.v1`).
+    pub fn validate(&self) -> Result<(), UsfError> {
+        if self.schema_version != SCHEMA_POLICY_DECISION_V1 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "PolicyDecision.schema_version esperado '{SCHEMA_POLICY_DECISION_V1}', recebido '{}'",
+                    self.schema_version
+                ),
+            });
+        }
+        if self.decision_id.trim().is_empty()
+            || self.identity.trim().is_empty()
+            || self.reason.trim().is_empty()
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: "PolicyDecision.decision_id, identity e reason são obrigatórios"
+                    .to_string(),
+            });
+        }
+        if !is_valid_lab_id(&self.lab_id) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("PolicyDecision.lab_id inválido: '{}'", self.lab_id),
+            });
+        }
+        if !is_valid_sha256_digest(&self.decision_digest) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "PolicyDecision.decision_digest inválido: '{}'",
+                    self.decision_digest
+                ),
+            });
+        }
+        Ok(())
+    }
+}
+
 /// Submissão de `Settings` (`P7`) tratada exclusivamente como `Intent` (`USF-I15` / `TH-12`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SettingsIntent {
     pub actor_identity: String,
     pub setting_key: String,
@@ -162,8 +204,9 @@ impl PolicyEngine {
         )
     }
 
-    /// Verifica a integridade criptográfica do digest de uma `PolicyDecision`.
+    /// Verifica o schema fechado e a integridade criptográfica do digest de uma `PolicyDecision`.
     pub fn verify_decision(&self, decision: &PolicyDecision) -> Result<(), UsfError> {
+        decision.validate()?;
         let recomputed = compute_decision_digest(decision)?;
         if recomputed != decision.decision_digest {
             return Err(UsfError::PolicyDenied {
@@ -321,6 +364,7 @@ impl PolicyEngine {
         reason: String,
     ) -> Result<PolicyDecision, UsfError> {
         let mut decision = PolicyDecision {
+            schema_version: SCHEMA_POLICY_DECISION_V1.to_string(),
             decision_id,
             identity: req.identity.clone(),
             lab_id: req.lab_id.clone(),
@@ -346,6 +390,7 @@ fn scope_rank(scope: ExecutionScope) -> u8 {
 
 #[derive(Serialize)]
 struct PolicyDecisionDigestView<'a> {
+    schema_version: &'a str,
     decision_id: &'a str,
     identity: &'a str,
     lab_id: &'a str,
@@ -358,6 +403,7 @@ struct PolicyDecisionDigestView<'a> {
 
 fn compute_decision_digest(decision: &PolicyDecision) -> Result<String, UsfError> {
     let view = PolicyDecisionDigestView {
+        schema_version: &decision.schema_version,
         decision_id: &decision.decision_id,
         identity: &decision.identity,
         lab_id: &decision.lab_id,

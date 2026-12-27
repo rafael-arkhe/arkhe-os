@@ -4,6 +4,9 @@ Invariantes fail-closed:
 - Campos de formulário são interceptados apenas em memória para feedback educativo imediato.
 - Zero armazenamento em disco, zero logging e zero transmissão de credenciais ou PII.
 - Servidor HTTP local vinculado estritamente a 127.0.0.1.
+- Validação estrita de Content-Length em POST: 0 <= n <= 4 KiB (rejeita Transfer-Encoding,
+  cabeçalhos negativos, não numéricos, vazios ou duplicados com 400 e payloads > 4 KiB
+  com 413, sem leitura de corpo).
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from urllib.parse import parse_qs
 from contracts.errors import SchemaValidationError, ScopeViolationError
 from contracts.schemas import PhishingSimulationResult
 
+MAX_CONTENT_LENGTH_BYTES: int = 4096
 _TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "index.html"
 
 DEFAULT_SCENARIOS: dict[str, tuple[str, ...]] = {
@@ -122,7 +126,7 @@ def create_local_server(
                 content_length = 0
             else:
                 raw_length = raw_lengths[0].strip()
-                if not (raw_length.isascii() and raw_length.isdigit()):
+                if not raw_length or not (raw_length.isascii() and raw_length.isdigit()):
                     self.send_error(
                         HTTPStatus.BAD_REQUEST,
                         "Cabeçalho Content-Length inválido (fail-closed).",
@@ -130,8 +134,11 @@ def create_local_server(
                     return
                 content_length = int(raw_length)
 
-            if content_length > 4096:
-                self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Payload excede o limite.")
+            if content_length > MAX_CONTENT_LENGTH_BYTES:
+                self.send_error(
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                    "Payload excede o limite permitido.",
+                )
                 return
             raw_body = (
                 self.rfile.read(content_length).decode("utf-8", errors="replace")

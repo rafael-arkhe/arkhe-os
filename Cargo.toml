@@ -70,6 +70,7 @@ arkhe-l10n = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2eb
 arkhe-observability = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
 arkhe-telemetry = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
 arkhe-runtime-client = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
+usf-contracts = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
 ed25519-dalek = "3.0"
 bs58 = "0.5"
 cid = { version = "0.11", default-features = false, features = ["alloc", "serde-codec"] }

@@ -101,6 +101,19 @@ jobs:
         run: bash scripts/verify-meta-invariants.sh
       - name: "arquitectura documentada"
         run: bash architecture/test.sh
+      - name: "Checkout pinned arkhe-chain ADR epistemic validator"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rafael-arkhe/arkhe-chain
+          ref: 531cc45cbc0a0dc954df1b9860e37dc936556797
+          token: ${{ secrets.ARKHE_CROSS_REPO_READ_TOKEN || github.token }}
+          path: .arkhe-chain-adr
+          sparse-checkout: |
+            scripts/check_adr_epistemic.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: "completude epistêmica de ADRs (check_adr_epistemic.py)"
+        run: python3 .arkhe-chain-adr/scripts/check_adr_epistemic.py --repo-root . --adr-dir architecture/adr --template-path architecture/adr/0000-template.md --no-legacy-exempt --max-stubs 0 --max-incomplete 0
       - name: "threat model cobre INV-OS-*"
         run: bash scripts/verify-threat-model-coverage.sh
       - name: "consistência interna do repositório"

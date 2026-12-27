@@ -6,11 +6,17 @@ on:
       - "docs/threat-model.md"
       - "crates/arkhe-ai-verify/**"
       - "crates/arkhe-os-wormgraph/**"
+      - "scripts/verify-threat-model-coverage.sh"
+      - "scripts/verify-falsifier-references.sh"
+      - "scripts/verify-meta-invariants.sh"
       - ".github/workflows/threat-model.yml"
   push:
     branches: [main]
     paths:
       - "docs/threat-model.md"
+      - "scripts/verify-threat-model-coverage.sh"
+      - "scripts/verify-falsifier-references.sh"
+      - "scripts/verify-meta-invariants.sh"
       - ".github/workflows/threat-model.yml"
 
 concurrency:
@@ -33,3 +39,5 @@ jobs:
         run: bash scripts/verify-threat-model-coverage.sh
       - name: "Cada falsificador referenciado existe"
         run: bash scripts/verify-falsifier-references.sh
+      - name: "Meta-invariantes fail-closed dos verificadores"
+        run: bash scripts/verify-meta-invariants.sh

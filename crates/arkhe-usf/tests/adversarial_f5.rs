@@ -18,8 +18,8 @@ use arkhe_usf::contracts::{
     SCHEMA_EVENT_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use arkhe_usf::governance::{
-    invoke_component_guarded, ExecutionBroker, PolicyEngine, PolicyRequest, PolicyRule,
-    PolicyVerdict, SettingsIntent,
+    invoke_component_guarded, ExecutionBroker, PolicyDecision, PolicyEngine, PolicyRequest,
+    PolicyRule, PolicyVerdict, SettingsIntent, SCHEMA_POLICY_DECISION_V1,
 };
 use arkhe_usf::labs::{
     bytecode_schema_ref, Lab01SystemControl, Lab03StackVm, Lab06ExprCompiler, Lab12KvWalStore,
@@ -1775,4 +1775,120 @@ fn scenario_17_fhs_tmp_noexec_opt_digest_var_zone_and_home_non_root_enforced() {
     );
     assert!(matches!(blocked, Err(UsfError::FhsMountDenied { .. })));
     assert_eq!(side_effects, 0);
+}
+
+// ============================================================================
+// Cenário 18: Schema fechado (deny_unknown_fields) e schema_version obrigatório
+// em PolicyRequest / PolicyDecision / SettingsIntent (fail-closed)
+// ============================================================================
+#[test]
+fn test_policy_decision_rejects_unknown_fields_and_wrong_schema_version() {
+    let mut policy = PolicyEngine::new();
+    policy.add_rule(PolicyRule {
+        identity: "runner-schema".to_string(),
+        lab_id: "LAB-06".to_string(),
+        trust_zone: TrustZone::Z2,
+        max_scope: ExecutionScope::Lab,
+        allowed_permissions: BTreeSet::from(["artifact.write".to_string()]),
+        allowed_ports: BTreeSet::from(["bytecode_out".to_string()]),
+    });
+
+    let req = PolicyRequest {
+        identity: "runner-schema".to_string(),
+        lab_id: "LAB-06".to_string(),
+        trust_zone: TrustZone::Z2,
+        requested_permissions: vec!["artifact.write".to_string()],
+        target_ports: vec!["bytecode_out".to_string()],
+        scope: ExecutionScope::Lab,
+    };
+
+    // 18a. PolicyDecision emitida pelo PolicyEngine carrega schema_version canônica e passa round-trip fechado
+    let decision = policy.evaluate(&req).unwrap();
+    assert_eq!(decision.schema_version, SCHEMA_POLICY_DECISION_V1);
+    assert!(decision.validate().is_ok());
+    assert!(policy.verify_decision(&decision).is_ok());
+
+    let serialized_decision = serde_json::to_vec(&decision).unwrap();
+    let roundtrip: PolicyDecision = parse_closed_json(&serialized_decision).unwrap();
+    assert_eq!(roundtrip, decision);
+    assert!(policy.verify_decision(&roundtrip).is_ok());
+
+    // 18b. Campo extra desconhecido em PolicyDecision -> rejeição fail-closed
+    let mut decision_extra_val = serde_json::to_value(&decision).unwrap();
+    decision_extra_val
+        .as_object_mut()
+        .unwrap()
+        .insert("unexpected_field".to_string(), serde_json::json!(true));
+    let decision_extra_bytes = serde_json::to_vec(&decision_extra_val).unwrap();
+    assert!(matches!(
+        parse_closed_json::<PolicyDecision>(&decision_extra_bytes),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 18c. Campo extra desconhecido em PolicyRequest -> rejeição fail-closed
+    let mut request_extra_val = serde_json::to_value(&req).unwrap();
+    request_extra_val
+        .as_object_mut()
+        .unwrap()
+        .insert("rogue_bypass".to_string(), serde_json::json!("allow"));
+    let request_extra_bytes = serde_json::to_vec(&request_extra_val).unwrap();
+    assert!(matches!(
+        parse_closed_json::<PolicyRequest>(&request_extra_bytes),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 18d. Campo extra desconhecido em SettingsIntent -> rejeição fail-closed
+    let intent = SettingsIntent {
+        actor_identity: "ui-admin".to_string(),
+        setting_key: "network.dns".to_string(),
+        new_value: "127.0.0.1".to_string(),
+        trust_zone: TrustZone::Z2,
+        scope: ExecutionScope::Lab,
+    };
+    let mut intent_extra_val = serde_json::to_value(&intent).unwrap();
+    intent_extra_val
+        .as_object_mut()
+        .unwrap()
+        .insert("force_apply".to_string(), serde_json::json!(true));
+    let intent_extra_bytes = serde_json::to_vec(&intent_extra_val).unwrap();
+    assert!(matches!(
+        parse_closed_json::<SettingsIntent>(&intent_extra_bytes),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 18e. PolicyDecision sem schema_version -> rejeição fail-closed
+    let mut missing_version_val = serde_json::to_value(&decision).unwrap();
+    missing_version_val
+        .as_object_mut()
+        .unwrap()
+        .remove("schema_version");
+    let missing_version_bytes = serde_json::to_vec(&missing_version_val).unwrap();
+    assert!(matches!(
+        parse_closed_json::<PolicyDecision>(&missing_version_bytes),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 18f. PolicyDecision com schema_version inválida -> rejeição fail-closed na desserialização
+    let mut wrong_version_val = serde_json::to_value(&decision).unwrap();
+    wrong_version_val.as_object_mut().unwrap().insert(
+        "schema_version".to_string(),
+        serde_json::json!("usf.contract.policy-decision.v2"),
+    );
+    let wrong_version_bytes = serde_json::to_vec(&wrong_version_val).unwrap();
+    assert!(matches!(
+        parse_closed_json::<PolicyDecision>(&wrong_version_bytes),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 18g. Mutação em memória de schema_version -> validate() e verify_decision() rejeitam fail-closed
+    let mut mutated_version = decision.clone();
+    mutated_version.schema_version = "usf.contract.policy-decision.v0".to_string();
+    assert!(matches!(
+        mutated_version.validate(),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+    assert!(matches!(
+        policy.verify_decision(&mutated_version),
+        Err(UsfError::SchemaValidation { .. })
+    ));
 }

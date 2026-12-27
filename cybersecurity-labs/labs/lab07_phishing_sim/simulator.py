@@ -103,11 +103,41 @@ def create_local_server(
             self.wfile.write(html_bytes)
 
         def do_POST(self) -> None:
-            content_length = int(self.headers.get("Content-Length", "0"))
+            if "Transfer-Encoding" in self.headers:
+                self.send_error(
+                    HTTPStatus.BAD_REQUEST,
+                    "Cabeçalho Transfer-Encoding não é suportado (fail-closed).",
+                )
+                return
+
+            raw_lengths = self.headers.get_all("Content-Length") or []
+            if len(raw_lengths) > 1:
+                self.send_error(
+                    HTTPStatus.BAD_REQUEST,
+                    "Cabeçalho Content-Length duplicado (fail-closed).",
+                )
+                return
+
+            if not raw_lengths:
+                content_length = 0
+            else:
+                raw_length = raw_lengths[0].strip()
+                if not (raw_length.isascii() and raw_length.isdigit()):
+                    self.send_error(
+                        HTTPStatus.BAD_REQUEST,
+                        "Cabeçalho Content-Length inválido (fail-closed).",
+                    )
+                    return
+                content_length = int(raw_length)
+
             if content_length > 4096:
                 self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Payload excede o limite.")
                 return
-            raw_body = self.rfile.read(content_length).decode("utf-8", errors="replace")
+            raw_body = (
+                self.rfile.read(content_length).decode("utf-8", errors="replace")
+                if content_length > 0
+                else ""
+            )
             parsed = {k: v[0] if v else "" for k, v in parse_qs(raw_body).items()}
             scenario_id = parsed.get("scenario_id", "urgent-password-reset")
             try:

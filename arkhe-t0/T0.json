@@ -34,38 +34,38 @@
     },
     {
       "path": "criteria/inv-bb.json",
-      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
-      "tau": "PENDING",
+      "sha256": "f139c270baa715378bc9147481161ba19e9294a9ed4e9144cd5b6aed587ff85a",
+      "tau": "LEMMA",
       "normative": true,
-      "note": "stub pendente de redação"
+      "note": "Onda 1: critérios fail-closed arkhe-t0-criteria-v1"
     },
     {
       "path": "criteria/l13.json",
-      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
-      "tau": "PENDING",
+      "sha256": "91bfc955691719603f71f59d9d7ac0bf368e54d824a5d7938d3c5ebd3fc83b08",
+      "tau": "LEMMA",
       "normative": true,
-      "note": "stub pendente de redação"
+      "note": "Onda 1: critérios fail-closed arkhe-t0-criteria-v1"
     },
     {
       "path": "criteria/meta-verify.json",
-      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
-      "tau": "PENDING",
+      "sha256": "b11356500bd49fc21119ef02ca3ca512d8e0d8770cc6e0b877d170db1cc0097f",
+      "tau": "LEMMA",
       "normative": true,
-      "note": "stub pendente de redação"
+      "note": "Onda 1: critérios fail-closed arkhe-t0-criteria-v1"
     },
     {
       "path": "golden_vectors/example.json",
-      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
-      "tau": "PENDING",
+      "sha256": "e6922b916ff1635a393209fb79a126805907d52877ed7ded7bb7426a32106cd3",
+      "tau": "LEMMA",
       "normative": true,
-      "note": "stub pendente de redação"
+      "note": "Onda 1: exemplos extraídos de tests/vectors/akg_unified_v1.json"
     },
     {
       "path": "golden_vectors/manifest.json",
-      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
-      "tau": "PENDING",
+      "sha256": "aeb7ac82ede371b642a6805fcf68fad3bde3516cc81ddd8d97f640efc36255b3",
+      "tau": "LEMMA",
       "normative": true,
-      "note": "stub pendente de redação"
+      "note": "Onda 1: manifesto referenciando tests/vectors/akg_unified_v1.json"
     },
     {
       "path": "method/falsifier-discipline.md",
@@ -104,10 +104,10 @@
     },
     {
       "path": "specs/AKG-META-0001-v0.2.md",
-      "sha256": "e6dc6e26bcc9ee11f3351961ba8bea9d77781b19261aeda1c6ee7525b8824662",
-      "tau": "PENDING",
+      "sha256": "c6315dc3b49ab4b470f719f2b18b86504cae76ff4394916b5eecd7c4a26e8414",
+      "tau": "LEMMA",
       "normative": true,
-      "note": "stub pendente de redação"
+      "note": "Onda 1: especificação normativa completa (§1-§4) ancorando T0-C-001 (§2)"
     },
     {
       "path": "specs/AKG-META-0002-v0.2.md",
@@ -118,10 +118,10 @@
     },
     {
       "path": "specs/arkhe-b-order-spec-v0.2.md",
-      "sha256": "5f31e30bcb7221ef04dc94cecceda5e90dee947e2812c473d9455fe7fd1ed115",
-      "tau": "PENDING",
+      "sha256": "a5a30f7b0b28876b78b9f896fdac3e2a7a7432b0aca7c5bf108e9bc2b4dc6076",
+      "tau": "LEMMA",
       "normative": true,
-      "note": "stub pendente de redação"
+      "note": "Onda 1: especificação normativa completa (§1-§6) ancorando T0-C-001 e T0-C-002 (§5)"
     },
     {
       "path": "specs/arkhe-b-test-suite-v0.2.md",
@@ -143,7 +143,7 @@
       "id": "T0-C-001",
       "text": "IntentBinding exige serialização canônica e comparação campo a campo; digest isolado é insuficiente.",
       "tau": "CONJECTURE",
-      "evidence": "specs/AKG-META-0001-v0.2.md §2; Arkhe-B Order Spec §5",
+      "evidence": "specs/AKG-META-0001-v0.2.md §2; specs/arkhe-b-order-spec-v0.2.md §5",
       "falsifier": "alterar amount_cents e recalcular o digest; o gate deve rejeitar"
     },
     {
@@ -165,7 +165,7 @@
     "refuted_versions_included": true
   },
   "signatures": {
-    "git_commit": "d77bc001460c71724065ee71510ec07aaecce2be",
+    "git_commit": "eb336a07119dd91cca7a3e7087558a45601237f0",
     "sigstore_bundle": null,
     "sigstore_bundle_note": "Assinatura Sigstore pendente; nenhum bundle publicado ainda no repositório."
   },

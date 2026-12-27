@@ -4,9 +4,9 @@ Invariantes fail-closed:
 - Campos de formulário são interceptados apenas em memória para feedback educativo imediato.
 - Zero armazenamento em disco, zero logging e zero transmissão de credenciais ou PII.
 - Servidor HTTP local vinculado estritamente a 127.0.0.1.
-- Validação estrita de Content-Length em POST: 0 <= n <= 64 KiB (rejeita cabeçalhos
-  negativos, não numéricos ou duplicados com 400 e payloads > 64 KiB com 413, sem
-  leitura de corpo).
+- Validação estrita de Content-Length em POST: 0 <= n <= 4 KiB (rejeita Transfer-Encoding,
+  cabeçalhos negativos, não numéricos, vazios ou duplicados com 400 e payloads > 4 KiB
+  com 413, sem leitura de corpo).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from urllib.parse import parse_qs
 from contracts.errors import SchemaValidationError, ScopeViolationError
 from contracts.schemas import PhishingSimulationResult
 
-MAX_CONTENT_LENGTH_BYTES: int = 64 * 1024
+MAX_CONTENT_LENGTH_BYTES: int = 4096
 _TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "index.html"
 
 DEFAULT_SCENARIOS: dict[str, tuple[str, ...]] = {
@@ -107,38 +107,44 @@ def create_local_server(
             self.wfile.write(html_bytes)
 
         def do_POST(self) -> None:
-            raw_lengths = self.headers.get_all("Content-Length")
-            if raw_lengths is None or len(raw_lengths) == 0:
-                content_length = 0
-            elif len(raw_lengths) > 1:
+            if "Transfer-Encoding" in self.headers:
                 self.send_error(
                     HTTPStatus.BAD_REQUEST,
-                    "Multiplos cabecalhos Content-Length nao sao permitidos.",
+                    "Cabeçalho Transfer-Encoding não é suportado (fail-closed).",
                 )
                 return
+
+            raw_lengths = self.headers.get_all("Content-Length") or []
+            if len(raw_lengths) > 1:
+                self.send_error(
+                    HTTPStatus.BAD_REQUEST,
+                    "Cabeçalho Content-Length duplicado (fail-closed).",
+                )
+                return
+
+            if not raw_lengths:
+                content_length = 0
             else:
-                stripped = raw_lengths[0].strip()
-                if not stripped or not stripped.isascii() or not stripped.isdigit():
+                raw_length = raw_lengths[0].strip()
+                if not raw_length or not (raw_length.isascii() and raw_length.isdigit()):
                     self.send_error(
                         HTTPStatus.BAD_REQUEST,
-                        "Cabecalho Content-Length invalido.",
+                        "Cabeçalho Content-Length inválido (fail-closed).",
                     )
                     return
-                content_length = int(stripped)
+                content_length = int(raw_length)
 
-            if content_length < 0:
-                self.send_error(
-                    HTTPStatus.BAD_REQUEST,
-                    "Cabecalho Content-Length negativo nao e permitido.",
-                )
-                return
             if content_length > MAX_CONTENT_LENGTH_BYTES:
                 self.send_error(
                     HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
-                    "Payload excede o limite de 64 KiB.",
+                    "Payload excede o limite permitido.",
                 )
                 return
-            raw_body = self.rfile.read(content_length).decode("utf-8", errors="replace")
+            raw_body = (
+                self.rfile.read(content_length).decode("utf-8", errors="replace")
+                if content_length > 0
+                else ""
+            )
             parsed = {k: v[0] if v else "" for k, v in parse_qs(raw_body).items()}
             scenario_id = parsed.get("scenario_id", "urgent-password-reset")
             try:

@@ -1420,6 +1420,7 @@ impl Lab18TextEditor {
             dev_allowlist: Vec::new(),
             dev_authorized_zones: Vec::new(),
             bound_trust_zone: TrustZone::Z2,
+            fhs_compatibility_matrix: BTreeMap::new(),
         }
     }
 

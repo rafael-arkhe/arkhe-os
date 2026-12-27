@@ -61,7 +61,9 @@
         "PASS",
         "FAIL",
         "INCONCLUSIVE",
-        "NOT_RUN"
+        "NOT_RUN",
+        "BLOCKED",
+        "INVALID"
       ]
     },
     "check_id": {

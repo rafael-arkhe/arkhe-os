@@ -1,1 +1,43 @@
-{}
+{
+  "schema_version": "arkhe-t0-criteria-v1",
+  "criterion_id": "AKG-META-VERIFY",
+  "spec_ref": "specs/AKG-META-0001-v0.2.md",
+  "description": "Critérios normativos fail-closed para IntentBinding campo a campo, serialização AKG-CBOR-v1, verificação ML-DSA-65 (FIPS 204), provas AKG-MMR-v2 e bundles Sigstore.",
+  "rules": [
+    {
+      "id": "META-01",
+      "section": "§2",
+      "requirement": "IntentBinding exige serialização canônica AKG-CBOR-v1 e comparação campo a campo (intent_id, actor_id, action, amount_cents, currency, nonce, expires_at); digest isolado é insuficiente.",
+      "falsifier": "alterar amount_cents e recalcular o digest BLAKE3; o gate deve rejeitar",
+      "fail_closed": true
+    },
+    {
+      "id": "META-02",
+      "section": "§2",
+      "requirement": "Codificação AKG-CBOR-v1 deve rejeitar qualquer valor de ponto flutuante (float) e preservar ordenação canônica determinística com domínio AKG:VERIFY:v1\\0.",
+      "falsifier": "submeter payload JSON contendo float (ex.: {\"value\": 1.5}) de akg_unified_v1.json; o codificador deve rejeitar",
+      "fail_closed": true
+    },
+    {
+      "id": "META-03",
+      "section": "§3",
+      "requirement": "Assinaturas PQC devem usar ML-DSA-65 (FIPS 204, pk=1952B, sig=3309B) com contexto registrado não vazio; perfis legados ML-DSA-44 e contextos não registrados ou vazios devem ser rejeitados.",
+      "falsifier": "submeter vetores negativos mldsa65_tampered_signature, mldsa65_wrong_context, mldsa65_unregistered_context, legacy_mldsa44_rejected ou contexto vazio",
+      "fail_closed": true
+    },
+    {
+      "id": "META-04",
+      "section": "§3",
+      "requirement": "Provas de inclusão AKG-MMR-v2 sobre BLAKE3 devem validar raiz esperada e rejeitar raiz adulterada.",
+      "falsifier": "submeter valid_proof contra invalid_root_hex de akg_unified_v1.json; verify_inclusion_proof deve retornar falso",
+      "fail_closed": true
+    },
+    {
+      "id": "META-05",
+      "section": "§1",
+      "requirement": "Verificação Sigstore/Cosign não pode retornar Ok(true) sem validação criptográfica efetiva; ausência de bundle publicado deve permanecer declarada como sigstore_bundle=null com nota explícita.",
+      "falsifier": "declarar sigstore_bundle apontando para arquivo ausente ou inválido em T0.json; verify_t0.sh deve falhar com EXIT=1",
+      "fail_closed": true
+    }
+  ]
+}

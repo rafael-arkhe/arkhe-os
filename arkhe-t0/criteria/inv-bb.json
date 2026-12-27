@@ -1,1 +1,36 @@
-{}
+{
+  "schema_version": "arkhe-t0-criteria-v1",
+  "criterion_id": "INV-BB-28",
+  "spec_ref": "specs/inv-bb-28.md",
+  "description": "Critérios normativos fail-closed para a família de 28 invariantes caixa-preta (INV-BB-01 a INV-BB-28) cobrindo integridade criptográfica, IntentBinding, ContainmentGate, anti-replay e disciplina epistêmica tau.",
+  "rules": [
+    {
+      "id": "INV-BB-CRIT-01",
+      "section": "§2",
+      "requirement": "Invariantes de IntentBinding (INV-BB-01 a INV-BB-06): qualquer divergência campo a campo ou uso de ponto flutuante em valores monetários deve causar rejeição imediata.",
+      "falsifier": "alterar amount_cents ou currency após gerar digest e submeter ao portão; deve rejeitar",
+      "fail_closed": true
+    },
+    {
+      "id": "INV-BB-CRIT-02",
+      "section": "§2",
+      "requirement": "Invariantes criptográficos Ed25519 e ML-DSA-65 (INV-BB-07 a INV-BB-14): exigir cinco verificações de canonicalidade Ed25519 (S, A, R, small-order, cofactorless) e contextos FIPS 204 registrados para ML-DSA-65.",
+      "falsifier": "small_order_A_rejected; torsion_component_R_rejected; legacy_mldsa44_rejected",
+      "fail_closed": true
+    },
+    {
+      "id": "INV-BB-CRIT-03",
+      "section": "§2",
+      "requirement": "Invariantes de proveniência e anti-replay (INV-BB-15 a INV-BB-20): rejeitar reutilização de nonce, ordens expiradas e provas AKG-MMR-v2 com raiz divergente.",
+      "falsifier": "reapresentar nonce já consumido ou validar prova MMR contra invalid_root_hex; deve rejeitar",
+      "fail_closed": true
+    },
+    {
+      "id": "INV-BB-CRIT-04",
+      "section": "§2",
+      "requirement": "Invariantes de contenção e disciplina tau (INV-BB-21 a INV-BB-28): ContainmentGate permanece fail-closed sob erro indeterminado e nenhum stub <= 30 bytes pode receber tau=LEMMA.",
+      "falsifier": "induzir erro de verificador no ContainmentGate ou marcar stub como LEMMA em T0.json; deve bloquear fail-closed",
+      "fail_closed": true
+    }
+  ]
+}

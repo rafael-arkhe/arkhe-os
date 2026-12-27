@@ -1,1 +1,42 @@
-{}
+{
+  "schema_version": "arkhe-t0-golden-example-v1",
+  "description": "Exemplos determinísticos extraídos diretamente de tests/vectors/akg_unified_v1.json para auditoria rápida de AKG-CBOR-v1, AKG-MMR-v2 e contextos ML-DSA-65.",
+  "source_vectors_path": "tests/vectors/akg_unified_v1.json",
+  "source_vectors_sha256": "b0f2e2213fee50924477f4dd6a8cd0d6de9d01745cf5ad20b85cbab418cfe5af",
+  "examples": {
+    "akg_cbor_v1": {
+      "domain_ascii": "AKG:VERIFY:v1\\0",
+      "domain_hex": "414b473a5645524946593a763100",
+      "payload_json": {
+        "cbor": "AKG-CBOR-v1",
+        "mmr": "AKG-MMR-v2",
+        "profile": "ML-DSA-65",
+        "sequence": 42,
+        "verified": true
+      },
+      "canonical_cbor_hex": "a5636d6d726a414b472d4d4d522d76326463626f726b414b472d43424f522d76316770726f66696c65694d4c2d4453412d36356873657175656e6365182a687665726966696564f5",
+      "blake3_digest_hex": "c4fee5224e8b5c04571f5d3a5b677ae021f7b4c7e19c22133c7b3e798d047114",
+      "invalid_float_json": {
+        "value": 1.5
+      }
+    },
+    "akg_mmr_v2": {
+      "profile": "AKG-MMR-v2",
+      "total_leaves": 5,
+      "leaf_index": 2,
+      "leaf_hex": "73e56690726b08e3f98047b0addd126432aaf9287d1c3c97f25b2e927e6527a4",
+      "root_hex": "a200498183f0e38acb213acca16ff1c3114e08485e1b4494d744ba574e8597ed",
+      "invalid_root_hex": "5d00498183f0e38acb213acca16ff1c3114e08485e1b4494d744ba574e8597ed"
+    },
+    "ml_dsa_65": {
+      "valid_example_id": "mldsa65_afir_v2",
+      "valid_context_ascii": "arkhe-afir-v2",
+      "negative_example_ids": [
+        "mldsa65_tampered_signature",
+        "mldsa65_wrong_context",
+        "mldsa65_unregistered_context",
+        "legacy_mldsa44_rejected"
+      ]
+    }
+  }
+}

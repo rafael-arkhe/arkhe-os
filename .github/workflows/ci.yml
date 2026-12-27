@@ -72,6 +72,17 @@ jobs:
           enable-sccache: "true"
       - run: cargo test --all-features
 
+  test-c-labs:
+    name: "test-c-labs (C11 ASan/UBSan/TSan)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: "Executar laboratórios C11 (check-headers, ASan+UBSan e TSan)"
+        run: make -C c-systems-labs check-headers test-asan test-tsan
+
   check-targets:
     name: "check all targets"
     runs-on: ubuntu-latest
@@ -105,7 +116,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: rafael-arkhe/arkhe-chain
-          ref: 531cc45cbc0a0dc954df1b9860e37dc936556797
+          ref: 66b1c6ad65cee252b6d23f6a3b76a2bd6b9533ac
           token: ${{ secrets.ARKHE_CROSS_REPO_READ_TOKEN || github.token }}
           path: .arkhe-chain-adr
           sparse-checkout: |

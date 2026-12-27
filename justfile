@@ -32,8 +32,8 @@ compile:
     RUSTFLAGS="-D warnings" cargo check --workspace --all-targets --locked
     RUSTFLAGS="-D warnings" cargo build --workspace --locked
 
-# Estágio 3 — testes determinísticos do workspace Cargo e suíte Python consumidora do LedgerV0616
-test:
+# Estágio 3 — testes determinísticos do workspace Cargo, laboratórios C11 (ASan/UBSan/TSan) e suíte Python consumidora do LedgerV0616
+test: test-c-labs
     RUSTFLAGS="-D warnings" cargo test --workspace --all-features --locked
     uv run --frozen --no-sync --with pytest==9.2.0 --with cryptography==46.0.7 python -m pytest tests/test_ledger_v0616_consumer.py -v
 

@@ -71,10 +71,34 @@ pub fn build_f7_evidence(
     subject_digest: String,
     observed_at_utc: &str,
 ) -> Result<EvidenceContract, UsfError> {
+    build_f7_evidence_with_refs(
+        evidence_id,
+        lab_id,
+        check_id,
+        subject_digest,
+        Vec::new(),
+        observed_at_utc,
+    )
+}
+
+pub fn build_f7_evidence_with_refs(
+    evidence_id: String,
+    lab_id: &str,
+    check_id: &str,
+    subject_digest: String,
+    extra_artifact_refs: Vec<String>,
+    observed_at_utc: &str,
+) -> Result<EvidenceContract, UsfError> {
+    let mut artifact_refs = vec![subject_digest.clone()];
+    for extra in extra_artifact_refs {
+        if !artifact_refs.contains(&extra) {
+            artifact_refs.push(extra);
+        }
+    }
     let evc = EvidenceContract {
         schema_version: SCHEMA_EVC_V1.to_string(),
         evidence_id,
-        subject_artifact_digest: subject_digest.clone(),
+        subject_artifact_digest: subject_digest,
         scope: EvidenceScope {
             lab_id: lab_id.to_string(),
             environment: "usf-f7-deterministic-sandbox".to_string(),
@@ -82,12 +106,23 @@ pub fn build_f7_evidence(
         },
         verdict: EvidenceVerdict::Pass,
         check_id: check_id.to_string(),
-        artifact_refs: vec![subject_digest],
+        artifact_refs,
         no_auto_generalization: true,
         observed_at_utc: observed_at_utc.to_string(),
     };
     evc.validate()?;
     Ok(evc)
+}
+
+/// Evidência criptográfica fechada de execução dos binários C11 reais sob sanitizers
+/// (`ASan+UBSan`, `TSan`) em `c-systems-labs/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct C11SanitizerEvidence {
+    pub binary_path: String,
+    pub binary_sha256: String,
+    pub report_sha256: String,
+    pub sanitizers_executed: Vec<String>,
 }
 
 /// Vínculo criptográfico fechado de um laboratório USF com seu artefato-fonte C11
@@ -101,6 +136,74 @@ pub struct C11ArtifactBinding {
     pub source_sha256: String,
     pub c_standard: String,
     pub sanitizers_required: Vec<String>,
+    #[serde(default)]
+    pub sanitizer_suite_verified: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sanitizer_binary_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sanitizer_report_sha256: Option<String>,
+}
+
+fn validate_sha256_ref(field: &str, value: &str) -> Result<(), UsfError> {
+    let Some(hex_part) = value.strip_prefix("sha256:") else {
+        return Err(UsfError::SchemaValidation {
+            detail: format!("campo '{field}' deve iniciar com 'sha256:' (recebido '{value}')"),
+        });
+    };
+    if hex_part.len() != 64 || !hex_part.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(UsfError::SchemaValidation {
+            detail: format!("campo '{field}' deve conter digest SHA-256 de 64 hexadecimais"),
+        });
+    }
+    Ok(())
+}
+
+impl C11ArtifactBinding {
+    /// Anexa evidência criptográfica verificada da execução real sob sanitizers
+    /// (`ASan+UBSan`/`TSan`), validando *fail-closed* os digests `SHA-256` e a
+    /// cobertura de todos os sanitizers obrigatórios do laboratório.
+    pub fn with_sanitizer_evidence(
+        mut self,
+        evidence: &C11SanitizerEvidence,
+    ) -> Result<Self, UsfError> {
+        if evidence.binary_path.trim().is_empty() {
+            return Err(UsfError::SchemaValidation {
+                detail: "C11SanitizerEvidence exige binary_path não vazio".to_string(),
+            });
+        }
+        validate_sha256_ref("binary_sha256", &evidence.binary_sha256)?;
+        validate_sha256_ref("report_sha256", &evidence.report_sha256)?;
+        if evidence.sanitizers_executed.is_empty() {
+            return Err(UsfError::SchemaValidation {
+                detail: "C11SanitizerEvidence exige ao menos um sanitizer executado".to_string(),
+            });
+        }
+        for req in &self.sanitizers_required {
+            if !evidence.sanitizers_executed.iter().any(|s| s == req) {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "sanitizer obrigatório '{req}' não foi executado na verificação C11 de '{}'",
+                        self.source_path
+                    ),
+                });
+            }
+        }
+        self.sanitizer_suite_verified = true;
+        self.sanitizer_binary_sha256 = Some(evidence.binary_sha256.clone());
+        self.sanitizer_report_sha256 = Some(evidence.report_sha256.clone());
+        Ok(self)
+    }
+
+    fn extra_evidence_digests(&self) -> Vec<String> {
+        let mut refs = Vec::new();
+        if let Some(ref digest) = self.sanitizer_binary_sha256 {
+            refs.push(digest.clone());
+        }
+        if let Some(ref digest) = self.sanitizer_report_sha256 {
+            refs.push(digest.clone());
+        }
+        refs
+    }
 }
 
 fn verify_c11_files(
@@ -151,6 +254,9 @@ fn verify_c11_files(
         source_sha256: sha256_digest(&source_bytes),
         c_standard: "c11".to_string(),
         sanitizers_required,
+        sanitizer_suite_verified: false,
+        sanitizer_binary_sha256: None,
+        sanitizer_report_sha256: None,
     })
 }
 
@@ -1209,6 +1315,52 @@ impl Lab04HttpServerC11 {
         created_at_utc: &str,
     ) -> Result<(HttpServerC11Receipt, ArtifactContract, EvidenceContract), UsfError> {
         let binding = Self::verify_c11_binding(repo_root)?;
+        Self::persist_receipt(
+            raw_request,
+            limits,
+            binding,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab04-http-c11-smuggling-guard",
+        )
+    }
+
+    /// Valida a requisição HTTP/1.1, o artefato C11 real e a evidência criptográfica da
+    /// execução dos binários C11 sob sanitizers (`ASan+UBSan`/`TSan`), vinculando os digests
+    /// do binário e do relatório ao `AC` e ao `EVC PASS` no `ArtifactStore`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_to_store_with_sanitizer_evidence(
+        raw_request: &[u8],
+        limits: HttpServerLimits,
+        repo_root: &Path,
+        sanitizer_evidence: &C11SanitizerEvidence,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(HttpServerC11Receipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding =
+            Self::verify_c11_binding(repo_root)?.with_sanitizer_evidence(sanitizer_evidence)?;
+        Self::persist_receipt(
+            raw_request,
+            limits,
+            binding,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab04-http-c11-sanitizers-parity",
+        )
+    }
+
+    fn persist_receipt(
+        raw_request: &[u8],
+        limits: HttpServerLimits,
+        binding: C11ArtifactBinding,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+        check_id: &str,
+    ) -> Result<(HttpServerC11Receipt, ArtifactContract, EvidenceContract), UsfError> {
         let parsed = Self::parse_request(raw_request, limits)?;
         let request_digest = canonical_struct_digest(&parsed)?;
         let status_code = match (parsed.method.as_str(), parsed.uri.as_str()) {
@@ -1216,8 +1368,12 @@ impl Lab04HttpServerC11 {
             _ => 404,
         };
 
+        let extra_refs = binding.extra_evidence_digests();
+        let mut parent_digests = vec![binding.source_sha256.clone(), binding.header_sha256.clone()];
+        parent_digests.extend(extra_refs.iter().cloned());
+
         let receipt = HttpServerC11Receipt {
-            c11_binding: binding.clone(),
+            c11_binding: binding,
             method: parsed.method,
             uri: parsed.uri,
             status_code,
@@ -1231,14 +1387,15 @@ impl Lab04HttpServerC11 {
             CanonicalizationMode::Utf8NfcRfc8785Jcs,
             "application/vnd.usf.f7.http-c11-receipt+json",
             Self::COMPONENT_ID,
-            vec![binding.source_sha256, binding.header_sha256],
+            parent_digests,
             created_at_utc,
         )?;
-        let evc = build_f7_evidence(
+        let evc = build_f7_evidence_with_refs(
             format!("evc-{artifact_id}"),
             Self::LAB_ID,
-            "chk-lab04-http-c11-smuggling-guard",
+            check_id,
             ac.content_digest.clone(),
+            extra_refs,
             created_at_utc,
         )?;
         Ok((receipt, ac, evc))
@@ -2078,6 +2235,60 @@ impl Lab24MemoryAllocatorC11 {
     > {
         self.validate()?;
         let binding = Self::verify_c11_binding(repo_root)?;
+        self.persist_receipt(
+            binding,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab24-memory-allocator-c11",
+        )
+    }
+
+    /// Valida a arena, o artefato C11 real e a evidência criptográfica da execução do binário
+    /// C11 sob sanitizers (`ASan+UBSan`), vinculando os digests do binário e do relatório ao
+    /// `AC` e ao `EVC PASS` no `ArtifactStore`.
+    pub fn execute_to_store_with_sanitizer_evidence(
+        &self,
+        repo_root: &Path,
+        sanitizer_evidence: &C11SanitizerEvidence,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<
+        (
+            MemoryAllocatorC11Receipt,
+            ArtifactContract,
+            EvidenceContract,
+        ),
+        UsfError,
+    > {
+        self.validate()?;
+        let binding =
+            Self::verify_c11_binding(repo_root)?.with_sanitizer_evidence(sanitizer_evidence)?;
+        self.persist_receipt(
+            binding,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab24-memory-allocator-c11-sanitizers-parity",
+        )
+    }
+
+    fn persist_receipt(
+        &self,
+        binding: C11ArtifactBinding,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+        check_id: &str,
+    ) -> Result<
+        (
+            MemoryAllocatorC11Receipt,
+            ArtifactContract,
+            EvidenceContract,
+        ),
+        UsfError,
+    > {
         let live_allocations = self.blocks.iter().filter(|b| !b.is_free).count();
         let used_bytes: usize = self
             .blocks
@@ -2094,8 +2305,12 @@ impl Lab24MemoryAllocatorC11 {
         let free_blocks = self.blocks.iter().filter(|b| b.is_free).count();
         let state_digest = canonical_struct_digest(&self.blocks)?;
 
+        let extra_refs = binding.extra_evidence_digests();
+        let mut parent_digests = vec![binding.source_sha256.clone(), binding.header_sha256.clone()];
+        parent_digests.extend(extra_refs.iter().cloned());
+
         let receipt = MemoryAllocatorC11Receipt {
-            c11_binding: binding.clone(),
+            c11_binding: binding,
             arena_bytes: self.config.arena_bytes,
             alignment: self.config.alignment,
             live_allocations,
@@ -2113,14 +2328,15 @@ impl Lab24MemoryAllocatorC11 {
             CanonicalizationMode::Utf8NfcRfc8785Jcs,
             "application/vnd.usf.f7.memory-allocator-c11-receipt+json",
             Self::COMPONENT_ID,
-            vec![binding.source_sha256, binding.header_sha256],
+            parent_digests,
             created_at_utc,
         )?;
-        let evc = build_f7_evidence(
+        let evc = build_f7_evidence_with_refs(
             format!("evc-{artifact_id}"),
             Self::LAB_ID,
-            "chk-lab24-memory-allocator-c11",
+            check_id,
             ac.content_digest.clone(),
+            extra_refs,
             created_at_utc,
         )?;
         Ok((receipt, ac, evc))

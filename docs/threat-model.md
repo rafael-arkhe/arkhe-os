@@ -51,6 +51,8 @@ O modelo de ameaça responde a três perguntas:
 
 ## 3. Adversário
 
+### 3.1 Adversário Técnico (`T-TECH` — Agente, Rede e Storage)
+
 **Capacidades:**
 - Controla o agente de IA que solicita a execução de um artefato.
 - Pode interceptar, modificar ou reordenar mensagens na rede.
@@ -61,6 +63,27 @@ O modelo de ameaça responde a três perguntas:
 - Não consegue quebrar primitivas criptográficas (SHA-256, Ed25519, BLAKE3).
 - Não consegue comprometer o TPM/TEE/TrustZone (assumido honesto).
 - Não consegue alterar o WormGraph sem quebrar a cadeia MMR.
+
+### 3.2 Adversário Institucional e Geopolítico (`T-INST`)
+
+Além do adversário técnico local (`T-TECH`), o modelo de ameaça considera a classe **`T-INST`** (adversário estatal, institucional ou organizacional), cuja atuação ocorre sobre a camada jurídica, regulatória, econômica e de governança que sustenta a TCB e a operação do Arkhe OS:
+
+**Capacidades do adversário `T-INST`:**
+- **Coerção jurisdicional e conflito de leis:** emissão de ordens judiciais ou administrativas extraterritoriais conflitantes entre jurisdições (`BR`/`EU`/`US`), exigindo acesso a chaves, alteração silenciosa de trust anchors ou suspensão seletiva de verificação.
+- **Sanções e controles de exportação:** restrição súbita ao acesso a primitivas criptográficas, hardware com raiz de confiança (`TPM`/`TEE`), pesos de modelos, registros de contêineres ou provedores de nuvem soberana.
+- **Captura regulatória ou organizacional:** cooptação de mantenedores, autoridades certificadoras ou comitês de governança, bem como deriva principal-agente entre operadores, auditores e titulares de direitos.
+- **Interrupção de infraestrutura crítica (uso dual):** revogação unilateral de conectividade, DNS, serviços de carimbo de tempo ou canais de distribuição de artefatos sob cenários de crise geopolítica ou restrição de tecnologia de uso dual.
+
+**Controles verificáveis contra `T-INST`:**
+
+| Subvetor `T-INST` | Ameaça concreta | Controle verificável |
+|:---|:---|:---|
+| Coerção jurisdicional e conflito de leis | Ordem para enfraquecer ou burlar a verificação de um artefato sem trilha de auditoria | Verificação local e offline `fail-closed` (`INV-OS-01`, `INV-OS-02`); qualquer omissão de gate produz `Nonexistent`, nunca `Verified`, e decisões arquiteturais de governança/custódia exigem revisão explícita em ADRs (`ADR-032+` ou `strategic_scope: institutional`) auditada por `arkhe-chain/scripts/check_architecture.py`. |
+| Sanções e controles de exportação | Indisponibilidade de nuvem, registro ou serviço externo de atestação sob regime de sanções | Portabilidade da TCB para execução local/soberana sem dependência obrigatória de autoridade online única; vetores dourados e provas verificáveis offline (`golden/**`, `INV-OS-04`). |
+| Captura regulatória / organizacional e deriva principal-agente | Substituição unilateral de trust anchor ou alteração retroativa de histórico de auditoria | Separação de poderes na gestão de trust anchors com rotação/revogação auditável e registro imutável append-only em WormGraph/MMR (`INV-OS-03`, `cargo test -p arkhe-os-wormgraph --test wal_recovery`). |
+| Uso dual e interrupção de infraestrutura crítica | Bloqueio de infraestrutura externa de rede ou distribuição durante operação | Degradação honesta `fail-closed` sem fallback permissivo (`INV-OS-02`) e verificação contínua de invariantes locais (`bash scripts/verify-meta-invariants.sh`, `bash scripts/verify-threat-model-coverage.sh`). |
+
+**Fronteira limpa com `POL-G1..G3`:** a classe `T-INST` modela vetores de ameaça institucionais, geopolíticos e de sistemas de poder sobre a TCB, governança e continuidade operacional do Arkhe OS. Ela **não** substitui nem duplica os portões `POL-G1..G3` (definidos em `rafael-arkhe/arkhe-chain`), que medem empiricamente indicadores de economia política específica da AGI em bundles de evidência de release.
 
 ## 4. Invariantes de segurança
 

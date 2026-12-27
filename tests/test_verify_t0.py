@@ -1,8 +1,9 @@
 """Testes consumidores e de regressão para o verificador `arkhe-t0/verify_t0.sh`.
 
 Valida o contrato fail-closed de integridade SHA-256 e disciplina epistêmica τ:
-- rejeita stubs vazios (`<= 30 bytes`, JSON `{}` ou título Markdown de 1 linha)
+- rejeita stubs vazios (`<= 30 bytes`, JSON `{}`/inválido ou Markdown apenas cabeçalho)
   marcados como `normative: true` e `tau: "LEMMA"`;
+- rejeita divergência de digest SHA-256 sem resselagem de `T0.json`;
 - rejeita placeholder `"<hash>"` em `signatures.git_commit`;
 - aceita pacotes íntegros com stubs honestamente classificados como `tau: "PENDING"`;
 - valida o pacote real `arkhe-t0/` do repositório.
@@ -57,14 +58,17 @@ def _write_t0_package(
         },
     }
     (pkg_dir / "T0.json").write_text(
-        json.dumps(manifest, indent=2) + "\n",
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
 
 
-def _run_verify(target_dir: Path) -> subprocess.CompletedProcess[str]:
+def _run_verify(target_dir: Path | None = None) -> subprocess.CompletedProcess[str]:
+    cmd = ["bash", str(VERIFY_SCRIPT)]
+    if target_dir is not None:
+        cmd.append(str(target_dir))
     return subprocess.run(
-        ["bash", str(VERIFY_SCRIPT), str(target_dir)],
+        cmd,
         capture_output=True,
         text=True,
         check=False,
@@ -72,7 +76,7 @@ def _run_verify(target_dir: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_verify_t0_rejects_empty_lemma_stub(tmp_path: Path) -> None:
-    """Rejeita stubs ({}, <= 30B ou título de 1 linha) marcados como normative + LEMMA."""
+    """Rejeita stubs ({}, <= 30B ou Markdown somente título) marcados como LEMMA."""
     # Caso 1: arquivo JSON vazio '{}' marcado como normative=true e tau="LEMMA"
     json_case = tmp_path / "empty_json"
     _write_t0_package(
@@ -125,6 +129,63 @@ def test_verify_t0_rejects_empty_lemma_stub(tmp_path: Path) -> None:
     assert res_single.returncode != 0, res_single.stdout + res_single.stderr
     assert "FAIL:" in res_single.stdout
 
+    # Caso 5: Markdown com múltiplos cabeçalhos mas sem corpo substantivo
+    headers_only_case = tmp_path / "headers_only_md"
+    _write_t0_package(
+        headers_only_case,
+        {
+            "specs/headers-only.md": (
+                b"# Titulo Principal\n\n## Secao Vazia Sem Corpo Algum\n",
+                "LEMMA",
+                True,
+            ),
+        },
+    )
+    res_headers = _run_verify(headers_only_case)
+    assert res_headers.returncode != 0, res_headers.stdout + res_headers.stderr
+    assert "empty stub" in res_headers.stdout
+
+
+def test_verify_t0_rejects_invalid_json_lemma(tmp_path: Path) -> None:
+    """JSON malformado marcado como LEMMA deve ser rejeitado de forma fail-closed."""
+    pkg = tmp_path / "broken_json"
+    _write_t0_package(
+        pkg,
+        {
+            "criteria/broken.json": (
+                b"{invalid json payload with more than thirty bytes",
+                "LEMMA",
+                True,
+            ),
+        },
+    )
+    res = _run_verify(pkg)
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert "criteria/broken.json" in res.stdout
+    assert "empty stub" in res.stdout
+
+
+def test_verify_t0_rejects_hash_mismatch(tmp_path: Path) -> None:
+    """Alteração de arquivo sem resselar T0.json deve falhar com EXIT != 0."""
+    pkg = tmp_path / "hash_mismatch"
+    _write_t0_package(
+        pkg,
+        {
+            "README.md": (
+                b"# Arkhe T0\n\nConteudo original verificavel com mais de trinta bytes.\n",
+                "LEMMA",
+                True,
+            ),
+        },
+    )
+    (pkg / "README.md").write_text(
+        "# Arkhe T0\n\nConteudo adulterado sem resselar o manifesto.\n",
+        encoding="utf-8",
+    )
+    res = _run_verify(pkg)
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert "Hash mismatch for README.md" in res.stdout
+
 
 def test_verify_t0_rejects_placeholder_git_commit(tmp_path: Path) -> None:
     """Rejeita signatures.git_commit com placeholder '<hash>'."""
@@ -146,11 +207,13 @@ def test_verify_t0_accepts_valid_package_with_pending_stubs(tmp_path: Path) -> N
     """Aceita pacote íntegro onde LEMMA tem conteúdo real e stubs são PENDING."""
     pkg = tmp_path / "valid_pkg"
     body = b"# Metodo Tau\n\nDefinicao formal da disciplina epistemica tau no pacote T0.\n"
+    substantive_json = b'{"invariant": "L13", "status": "normative_criterion"}\n'
     _write_t0_package(
         pkg,
         {
             "method/tau.md": (body, "LEMMA", True),
-            "criteria/l13.json": (b"{}\n", "PENDING", True),
+            "criteria/inv-bb.json": (b"{}\n", "PENDING", True),
+            "criteria/l13.json": (substantive_json, "LEMMA", True),
             "specs/draft.md": (b"# Draft\n", "PENDING", True),
         },
     )
@@ -160,5 +223,7 @@ def test_verify_t0_accepts_valid_package_with_pending_stubs(tmp_path: Path) -> N
 
 def test_verify_t0_live_package_integrity() -> None:
     """Valida que o pacote real arkhe-t0/ passa 100% em verify_t0.sh."""
-    res = _run_verify(LIVE_T0_DIR)
-    assert res.returncode == 0, res.stdout + res.stderr
+    res_default = _run_verify()
+    assert res_default.returncode == 0, res_default.stdout + res_default.stderr
+    res_explicit = _run_verify(LIVE_T0_DIR)
+    assert res_explicit.returncode == 0, res_explicit.stdout + res_explicit.stderr

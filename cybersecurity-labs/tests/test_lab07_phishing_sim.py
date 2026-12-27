@@ -9,6 +9,7 @@ import urllib.request
 from email.message import Message
 from http import HTTPStatus
 from pathlib import Path
+from typing import Any
 
 import pytest
 from contracts.errors import ScopeViolationError
@@ -76,8 +77,24 @@ def test_lab07_negative_zero_credential_persistence_or_echo_and_loopback_only(
     assert secret_pass not in captured.out + captured.err
 
 
+def _send_raw_http(port: int, payload: bytes) -> int:
+    with socket.create_connection(("127.0.0.1", port), timeout=2.0) as sock:
+        sock.sendall(payload)
+        sock.shutdown(socket.SHUT_WR)
+        response = b""
+        while True:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            response += chunk
+    status_line = response.split(b"\r\n", 1)[0].decode("ascii", errors="replace")
+    parts = status_line.split()
+    assert len(parts) >= 2 and parts[1].isdigit(), f"Resposta HTTP inesperada: {status_line!r}"
+    return int(parts[1])
+
+
 def test_do_post_rejects_negative_or_non_numeric_content_length() -> None:
-    """Rejeita Content-Length negativo, não numérico ou acima de 64 KiB com 400/413 sem rfile.read(-1)."""
+    """Rejeita Content-Length negativo, não numérico ou acima do limite com 400/413 sem rfile.read(-1)."""
     server = create_local_server(host="127.0.0.1", port=0)
 
     # 1. Verificação unitária direta do handler garantindo que rfile.read nunca é chamado com -1.
@@ -93,9 +110,11 @@ def test_do_post_rejects_negative_or_non_numeric_content_length() -> None:
         ("-1", HTTPStatus.BAD_REQUEST),
         ("abc", HTTPStatus.BAD_REQUEST),
         ("", HTTPStatus.BAD_REQUEST),
+        ("+10", HTTPStatus.BAD_REQUEST),
         (str(MAX_CONTENT_LENGTH_BYTES + 1), HTTPStatus.REQUEST_ENTITY_TOO_LARGE),
     ):
-        handler = server.RequestHandlerClass.__new__(server.RequestHandlerClass)
+        handler_cls: Any = server.RequestHandlerClass
+        handler: Any = handler_cls.__new__(handler_cls)
         headers = Message()
         headers["Content-Length"] = raw_length
         spy_rfile = _SpyRFile()
@@ -118,26 +137,55 @@ def test_do_post_rejects_negative_or_non_numeric_content_length() -> None:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        for raw_length, expected_code in (
-            ("-1", "400"),
-            ("abc", "400"),
-            (str(MAX_CONTENT_LENGTH_BYTES + 1), "413"),
-        ):
-            raw_request = (
+        cases = (
+            (
+                b"POST /simulate HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Length: -1\r\n"
+                b"Connection: close\r\n\r\n",
+                400,
+            ),
+            (
+                b"POST /simulate HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Length: abc\r\n"
+                b"Connection: close\r\n\r\n",
+                400,
+            ),
+            (
+                b"POST /simulate HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Length: +10\r\n"
+                b"Connection: close\r\n\r\n",
+                400,
+            ),
+            (
+                b"POST /simulate HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Length: 5\r\n"
+                b"Content-Length: 10\r\n"
+                b"Connection: close\r\n\r\n"
+                b"hello",
+                400,
+            ),
+            (
+                b"POST /simulate HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Transfer-Encoding: chunked\r\n"
+                b"Connection: close\r\n\r\n"
+                b"0\r\n\r\n",
+                400,
+            ),
+            (
                 f"POST /simulate HTTP/1.1\r\n"
-                f"Host: 127.0.0.1:{port}\r\n"
-                f"Content-Length: {raw_length}\r\n"
-                f"Connection: close\r\n"
-                f"\r\n"
-            ).encode("ascii")
-            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-                sock.sendall(raw_request)
-                sock.shutdown(socket.SHUT_WR)
-                response = sock.recv(4096).decode("latin-1", errors="replace")
-            status_line = response.splitlines()[0] if response else ""
-            assert f" {expected_code} " in status_line, (
-                f"Esperado status {expected_code} para Content-Length={raw_length!r}, obtido: {status_line!r}"
-            )
+                f"Host: 127.0.0.1\r\n"
+                f"Content-Length: {MAX_CONTENT_LENGTH_BYTES + 1}\r\n"
+                f"Connection: close\r\n\r\n".encode("ascii"),
+                413,
+            ),
+        )
+        for raw_request, expected_status_code in cases:
+            assert _send_raw_http(port, raw_request) == expected_status_code
     finally:
         server.shutdown()
         server.server_close()

@@ -786,14 +786,11 @@ impl Lab12KvWalStore {
         Self::default()
     }
 
-    /// Grava `(key, value_json)` no WAL com encadeamento criptográfico `SHA-256`.
+    /// Grava `(key, value_json)` no WAL com encadeamento criptográfico `SHA-256`,
+    /// validando a chave em modo *fail-closed* contra *path traversal* e segmentos inválidos.
     pub fn put(&mut self, key: impl Into<String>, value_json: &str) -> Result<&WalEntry, UsfError> {
         let key = key.into();
-        if key.trim().is_empty() {
-            return Err(UsfError::SchemaValidation {
-                detail: "chave KV não pode ser vazia".to_string(),
-            });
-        }
+        validate_kv_key(&key)?;
         let canonical_val = crate::canonical::canonicalize_jcs_str(value_json)?;
         let value_digest = sha256_digest(canonical_val.as_bytes());
         let prev_hash = self
@@ -1013,6 +1010,43 @@ impl Lab12KvWalStore {
             ucc_ref,
         }
     }
+}
+
+fn validate_kv_key(key: &str) -> Result<(), UsfError> {
+    if key.is_empty() || key.trim().is_empty() {
+        return Err(UsfError::SchemaValidation {
+            detail: "chave KV não pode ser vazia".to_string(),
+        });
+    }
+    if key.starts_with('/') || key.ends_with('/') {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "chave KV '{key}' não pode iniciar ou terminar com '/' (rejeitado fail-closed)"
+            ),
+        });
+    }
+    if key.contains('\0') || key.contains('\\') || key.bytes().any(|b| b.is_ascii_control()) {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "chave KV '{key}' contém byte NUL, barra invertida ou caractere de controle"
+            ),
+        });
+    }
+    for segment in key.split('/') {
+        if segment.is_empty() || segment.trim().is_empty() {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("chave KV '{key}' contém segmento vazio ou inválido"),
+            });
+        }
+        if segment == "." || segment == ".." || segment.contains("..") {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "chave KV '{key}' contém path traversal ('{segment}') rejeitado fail-closed"
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 #[derive(Serialize)]

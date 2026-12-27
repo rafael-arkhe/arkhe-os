@@ -11,7 +11,10 @@
 
 use std::collections::BTreeSet;
 
-use arkhe_usf::canonical::{canonical_json_digest_bytes, canonicalize_jcs_bytes, sha256_digest};
+use arkhe_usf::canonical::{
+    canonical_jcs_string, canonical_json_digest_bytes, canonicalize_jcs_bytes,
+    parse_strict_json_value, sha256_digest, sha256_jcs_hex,
+};
 use arkhe_usf::contracts::{
     ArtifactContract, CanonicalizationMode, EpistemicClaim, EvidenceContract, EvidenceScope,
     EvidenceVerdict, ExecutionContract, FhsMountPolicy, NetworkEgress, Plane, PortContract,
@@ -22,6 +25,7 @@ use arkhe_usf::schemas::{
     collect_schema_refs, find_f1_schema_by_version, parse_f1_schema, resolve_f1_schema_ref,
     verify_f1_schema_catalog, F1_SCHEMAS, JSON_SCHEMA_DRAFT_2020_12,
 };
+use arkhe_usf::{ExecutionObservationState, MutationOperationState, PrincipalId, PrincipalType};
 use serde_json::Value;
 
 #[test]
@@ -336,5 +340,28 @@ fn usf_canon_1_digest_parity_matches_usf_contracts_reference_vectors() {
             digest, expected_digest,
             "digest USF-CANON-1 divergente para {name}"
         );
+
+        // Paridade direta com o SSOT reexportado de usf-contracts::canon
+        let strict_val = parse_strict_json_value(raw).unwrap_or_else(|err| {
+            panic!("{name} deve passar no parser estrito USF-CANON-1: {err}")
+        });
+        let ssot_canonical = canonical_jcs_string(&strict_val)
+            .unwrap_or_else(|err| panic!("{name} deve serializar via usf-contracts::canon: {err}"));
+        let ssot_digest = format!(
+            "sha256:{}",
+            sha256_jcs_hex(&strict_val)
+                .unwrap_or_else(|err| panic!("{name} deve gerar digest via usf-contracts: {err}"))
+        );
+        assert_eq!(canonical, ssot_canonical);
+        assert_eq!(digest, ssot_digest);
     }
+
+    // Reexportação das primitivas puras SSOT (PrincipalId, observação e mutação)
+    let principal =
+        PrincipalId::parse("usf://execution/COMPONENT/USF-CORE-001").expect("principal válido");
+    assert_eq!(principal.principal_type(), PrincipalType::Component);
+    assert!(ExecutionObservationState::Known
+        .transition_to(ExecutionObservationState::Unknown)
+        .is_ok());
+    assert!(MutationOperationState::EffectUnknown.forbids_automatic_retry());
 }

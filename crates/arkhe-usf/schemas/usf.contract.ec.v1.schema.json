@@ -13,6 +13,7 @@
     "trust_zone",
     "idempotency_key",
     "resource_budget",
+    "fhs_mount_policy",
     "timeout_ms",
     "fail_closed"
   ],
@@ -82,6 +83,105 @@
           "enum": [
             "DENY",
             "ALLOWLIST_ONLY"
+          ]
+        }
+      }
+    },
+    "fhs_mount_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "boot",
+        "etc",
+        "opt",
+        "var",
+        "tmp",
+        "home",
+        "root",
+        "dev",
+        "bound_trust_zone"
+      ],
+      "properties": {
+        "boot": {
+          "type": "string",
+          "enum": [
+            "RO_DIGEST_VERIFIED",
+            "DENY"
+          ]
+        },
+        "etc": {
+          "type": "string",
+          "const": "RO_SETTINGS_INTENT_ONLY"
+        },
+        "opt": {
+          "type": "string",
+          "const": "RO_ARTIFACT_DIGEST"
+        },
+        "var": {
+          "type": "string",
+          "enum": [
+            "RW_ZONE_SCOPED",
+            "RO_ONLY"
+          ]
+        },
+        "tmp": {
+          "type": "string",
+          "const": "RW_EPHEMERAL_NOEXEC"
+        },
+        "home": {
+          "type": "string",
+          "enum": [
+            "RW_NON_ROOT",
+            "RO_NON_ROOT",
+            "DENY"
+          ]
+        },
+        "root": {
+          "type": "string",
+          "const": "DENY"
+        },
+        "dev": {
+          "type": "string",
+          "enum": [
+            "ALLOWLIST_MINIMAL",
+            "DENY"
+          ]
+        },
+        "dev_allowlist": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "/dev/null",
+              "/dev/zero",
+              "/dev/urandom"
+            ]
+          }
+        },
+        "dev_authorized_zones": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "Z1",
+              "Z2",
+              "Z3",
+              "Z4",
+              "Z5",
+              "Z6"
+            ]
+          }
+        },
+        "bound_trust_zone": {
+          "type": "string",
+          "enum": [
+            "Z0",
+            "Z1",
+            "Z2",
+            "Z3",
+            "Z4",
+            "Z5",
+            "Z6"
           ]
         }
       }

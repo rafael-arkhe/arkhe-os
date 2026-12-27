@@ -9,6 +9,46 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any, Protocol, runtime_checkable
 
+from .crypto_and_locks_v0616 import (
+    ANCHOR_DEPLOYMENT_SCOPE,
+    AUTHORITY_SCOPE,
+    AdjudicationError,
+    AuthorityTrustStore,
+    FaultInjectedError,
+    IntegrityError,
+    KernelFileLock,
+    MultiKernelFileLock,
+    PrincipalSigner,
+    canonical_bytes,
+    canonical_json,
+    write_append_fsync,
+    write_atomic_replace,
+)
+from .domain_semantics_v0616 import (
+    ProjectionV0616,
+    apply_event_semantic,
+    compute_m4_pass,
+    replay_v0616,
+    sign_and_finalize_event,
+)
+from .ledger_v0616 import (
+    AnchorAuthorityService,
+    LedgerV0616,
+    activate_reserved_ledger,
+    approval_op_journal_path,
+    approval_record_path,
+    manifest_sidecar_path,
+    pending_marker_path,
+    quarantine_and_recover_segment,
+    recovery_op_journal_path,
+    register_new_ledger,
+    reserve_new_ledger,
+    tx_intent_journal_path,
+    validate_anchor_entry_v0616,
+    validate_approval_v0616,
+    validate_manifest_v0616,
+)
+
 POLICY_VERSION = "ocrh-policy-v0.6.16"
 ANCHOR_SCHEMA = "aaca-anchor-registry-v0.6.16"
 MANIFEST_SCHEMA = "aaca-recovery-manifest-v0.6.16"
@@ -131,15 +171,48 @@ class LedgerV0616Protocol(Protocol):
 
 
 __all__ = [
+    "ANCHOR_DEPLOYMENT_SCOPE",
     "ANCHOR_SCHEMA",
     "APPROVAL_OP_SCHEMA",
     "APPROVAL_SCHEMA",
+    "AUTHORITY_SCOPE",
+    "AdjudicationError",
     "AnchorAuthorityProtocol",
+    "AnchorAuthorityService",
+    "AuthorityTrustStore",
     "AuthorityTrustStoreProtocol",
+    "FaultInjectedError",
+    "IntegrityError",
+    "KernelFileLock",
+    "LedgerV0616",
     "LedgerV0616Protocol",
     "MANIFEST_SCHEMA",
+    "MultiKernelFileLock",
     "POLICY_VERSION",
+    "PrincipalSigner",
     "PrincipalSignerProtocol",
+    "ProjectionV0616",
     "RECOVERY_OP_SCHEMA",
     "TX_INTENT_SCHEMA",
+    "activate_reserved_ledger",
+    "apply_event_semantic",
+    "approval_op_journal_path",
+    "approval_record_path",
+    "canonical_bytes",
+    "canonical_json",
+    "compute_m4_pass",
+    "manifest_sidecar_path",
+    "pending_marker_path",
+    "quarantine_and_recover_segment",
+    "recovery_op_journal_path",
+    "register_new_ledger",
+    "replay_v0616",
+    "reserve_new_ledger",
+    "sign_and_finalize_event",
+    "tx_intent_journal_path",
+    "validate_anchor_entry_v0616",
+    "validate_approval_v0616",
+    "validate_manifest_v0616",
+    "write_append_fsync",
+    "write_atomic_replace",
 ]

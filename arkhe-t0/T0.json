@@ -97,10 +97,10 @@
     },
     {
       "path": "specs/AKG-L13-0001-v0.3.md",
-      "sha256": "c81ec815217d3284f6712c3b32e9ff139cf8b8d5672e567083b700ab967ffae1",
-      "tau": "PENDING",
+      "sha256": "05dc259102dec6f53710d723b8ca1a9fbd9a161a19b8be6e420af77b80d76063",
+      "tau": "LEMMA",
       "normative": true,
-      "note": "stub pendente de redação"
+      "note": "Onda 2: especificação normativa ContainmentGate de 4 estados (§1-§4)"
     },
     {
       "path": "specs/AKG-META-0001-v0.2.md",
@@ -111,10 +111,10 @@
     },
     {
       "path": "specs/AKG-META-0002-v0.2.md",
-      "sha256": "f4cc226ad16c5c5855bea1a1cc18fc1a19422b08b1a6833d6cc50cd26e2f7d2e",
-      "tau": "PENDING",
+      "sha256": "e0474e052fab84a5f85701b8f2824f1f55d783952ebfd38d841322cefa3ac880",
+      "tau": "LEMMA",
       "normative": true,
-      "note": "stub pendente de redação"
+      "note": "Onda 2: especificação normativa AKG-MMR-v2, AKG-CBOR-v1 e FIPS 204 (§1-§4)"
     },
     {
       "path": "specs/arkhe-b-order-spec-v0.2.md",
@@ -125,17 +125,17 @@
     },
     {
       "path": "specs/arkhe-b-test-suite-v0.2.md",
-      "sha256": "50a39ce5f9e70544d738f3998f43e5a62de769785a88f3b8da100b9f70dc813b",
-      "tau": "PENDING",
+      "sha256": "4c0e7570bb5210515396fbef4ca957ed5faff11933966159a95cc45ffb681efa",
+      "tau": "LEMMA",
       "normative": true,
-      "note": "stub pendente de redação"
+      "note": "Onda 2: matriz normativa de falsificadores Ed25519, IntentBinding e PQC (§1-§4)"
     },
     {
       "path": "specs/inv-bb-28.md",
-      "sha256": "e7a4ef75156c709edb589454027cbaae1b6bcbb5edbe3d4154281edd73007097",
-      "tau": "PENDING",
+      "sha256": "a55f6fb776093877b69c27c1cad97dfd111af1900759d3d088d9801e89854c21",
+      "tau": "LEMMA",
       "normative": true,
-      "note": "stub pendente de redação"
+      "note": "Onda 2: catálogo normativo INV-BB-01 a INV-BB-28 (§1-§3)"
     }
   ],
   "claims": [
@@ -165,7 +165,7 @@
     "refuted_versions_included": true
   },
   "signatures": {
-    "git_commit": "eb336a07119dd91cca7a3e7087558a45601237f0",
+    "git_commit": "a31bae8348b23456d39bd7d53d0035ed33a41e44",
     "sigstore_bundle": null,
     "sigstore_bundle_note": "Assinatura Sigstore pendente; nenhum bundle publicado ainda no repositório."
   },

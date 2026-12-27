@@ -72,8 +72,8 @@ PIPELINE_REQUIRED_TARGETS: tuple[str, ...] = (*PIPELINE_LOCAL_STAGES, PIPELINE_L
 PIPELINE_STAGE_REQUIRED_TOKENS: dict[str, tuple[str, ...]] = {
     "validate": (
         "tools/scripts/guardrail_preflight.py",
-        "ruff check",
-        "ruff format --check",
+        "ruff check .",
+        "ruff format --check .",
         "cargo metadata",
         "cargo fmt",
         "cargo clippy",
@@ -506,6 +506,8 @@ def validate_justfile_pipeline_contract(root: Path) -> int:
         return 1
     python_lint_text = python_lint_wf.read_text(encoding="utf-8")
     for token in (
+        "ruff check .",
+        "ruff format --check .",
         "uv run --frozen --no-sync",
         "pytest",
         "tests/test_ledger_v0616_consumer.py",
@@ -513,7 +515,7 @@ def validate_justfile_pipeline_contract(root: Path) -> int:
         if token not in python_lint_text:
             print(
                 f"::error file=.github/workflows/python-lint.yml,line=1::[justfile-pipeline] "
-                f"workflow python-lint.yml deve invocar '{token}' em paridade com o estágio 3 (just test).",
+                f"workflow python-lint.yml deve invocar '{token}' em paridade com o pipeline local (just validate / just test).",
                 file=sys.stderr,
             )
             errors += 1
@@ -1308,6 +1310,42 @@ def validate_ruff_format_contract(root: Path) -> int:
     return 0
 
 
+_FORBIDDEN_ROOT_FROZEN_ARTIFACT_GLOBS: tuple[str, ...] = (
+    "orch_m1_m4_recovery_v*.py",
+    "test_v*_homologation_supplement*.py",
+    "homologation-supplement-report-*.json",
+)
+
+
+def _find_loose_root_frozen_artifacts(entry_names: list[str]) -> list[str]:
+    matched: list[str] = []
+    for name in sorted(entry_names):
+        if any(fnmatch.fnmatchcase(name, pat) for pat in _FORBIDDEN_ROOT_FROZEN_ARTIFACT_GLOBS):
+            matched.append(name)
+    return matched
+
+
+def validate_no_loose_root_frozen_artifacts(root: Path) -> int:
+    root_files = [entry.name for entry in root.iterdir() if entry.is_file()]
+    violations = _find_loose_root_frozen_artifacts(root_files)
+    if violations:
+        for name in violations:
+            print(
+                f"::error file={name},line=1::[root-frozen-artifacts] "
+                f"artefato congelado/duplicado '{name}' não deve permanecer solto na raiz de arkhe-os "
+                "(a fonte única canônica de homologação é rafael-arkhe/arkhe-chain).",
+                file=sys.stderr,
+            )
+        print(
+            f"FAIL: root-frozen-artifacts found {len(violations)} forbidden frozen artifact(s) in repository root.",
+            file=sys.stderr,
+        )
+        return 1
+
+    print("ok: root-frozen-artifacts verified no loose frozen homologation artifacts in root.")
+    return 0
+
+
 def main() -> int:
     print("[guardrail-preflight] running toml-preflight...")
     if validate_cargo_tomls(ROOT) != 0:
@@ -1323,6 +1361,10 @@ def main() -> int:
 
     print("[guardrail-preflight] running ruff-format-contract...")
     if validate_ruff_format_contract(ROOT) != 0:
+        return 1
+
+    print("[guardrail-preflight] running root-frozen-artifacts...")
+    if validate_no_loose_root_frozen_artifacts(ROOT) != 0:
         return 1
 
     print("[guardrail-preflight] running checkout-persist-credentials...")
@@ -1352,7 +1394,7 @@ def main() -> int:
         return 1
 
     print(
-        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + ruff-format-contract + checkout-persist-credentials + workflow-self-paths + hub-uses-ref-parity + {len(PREFLIGHT_STEPS)} check(s))."
+        f"ok: guardrail-preflight passed (toml-preflight + conflict-markers + justfile-pipeline + ruff-format-contract + root-frozen-artifacts + checkout-persist-credentials + workflow-self-paths + hub-uses-ref-parity + {len(PREFLIGHT_STEPS)} check(s))."
     )
     return 0
 

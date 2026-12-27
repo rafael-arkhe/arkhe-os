@@ -17,6 +17,7 @@
 //!    endereçados por `SHA-256` com validação estrita de integridade e aciclicidade do grafo.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,7 @@ use crate::contracts::{
     SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::governance::{ExecutionBroker, PolicyEngine};
+use crate::labs_f7::{verify_c11_binding, C11ArtifactBinding};
 use crate::store::ArtifactStore;
 
 pub const PORT_TYPE_LANG_RECEIPT_V1: &str = "usf.p3.lang_receipt.v1";
@@ -214,6 +216,8 @@ impl Default for InterpreterBudget {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InterpreterReceipt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub c11_binding: Option<C11ArtifactBinding>,
     pub result: LangValue,
     pub result_type: LangType,
     pub steps_executed: usize,
@@ -461,6 +465,25 @@ pub struct Lab07TypedInterpreter;
 impl Lab07TypedInterpreter {
     pub const COMPONENT_ID: &'static str = "usf.lab07.typed-interpreter";
     pub const LAB_ID: &'static str = "LAB-07";
+    pub const C11_HEADER_REL: &'static str = "c-systems-labs/include/calculator.h";
+    pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/calculator.c";
+
+    /// Verifica a integridade dos arquivos-fonte C11 (`calculator.h` e `calculator.c`)
+    /// e retorna seu vínculo criptográfico `SHA-256`.
+    pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+        verify_c11_binding(
+            repo_root,
+            Self::C11_HEADER_REL,
+            Self::C11_SOURCE_REL,
+            &[
+                "calc_tokenize",
+                "calc_eval",
+                "CALC_ERR_DIV_BY_ZERO",
+                "CALC_ERR_OVERFLOW",
+            ],
+            vec!["address".to_string(), "undefined".to_string()],
+        )
+    }
 
     pub fn evaluate(
         program: &LangProgram,
@@ -498,6 +521,7 @@ impl Lab07TypedInterpreter {
         let trace_digest = canonical_struct_digest(&state.trace)?;
 
         Ok(InterpreterReceipt {
+            c11_binding: None,
             result,
             result_type: result.lang_type(),
             steps_executed: state.steps,
@@ -938,6 +962,8 @@ impl ShellPolicy {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShellExecutionReceipt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub c11_binding: Option<C11ArtifactBinding>,
     pub pipeline: ShellPipeline,
     pub stdout: String,
     pub stages_executed: usize,
@@ -951,6 +977,25 @@ pub struct Lab15RestrictedShell;
 impl Lab15RestrictedShell {
     pub const COMPONENT_ID: &'static str = "usf.lab15.restricted-shell";
     pub const LAB_ID: &'static str = "LAB-15";
+    pub const C11_HEADER_REL: &'static str = "c-systems-labs/include/shell.h";
+    pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/shell.c";
+
+    /// Verifica a integridade dos arquivos-fonte C11 (`shell.h` e `shell.c`)
+    /// e retorna seu vínculo criptográfico `SHA-256`.
+    pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+        verify_c11_binding(
+            repo_root,
+            Self::C11_HEADER_REL,
+            Self::C11_SOURCE_REL,
+            &[
+                "sh_parse_line",
+                "sh_execute_pipeline",
+                "SH_ERR_UNCLOSED_QUOTE",
+                "SH_ERR_TOO_MANY_STAGES",
+            ],
+            vec!["address".to_string(), "undefined".to_string()],
+        )
+    }
 
     /// Faz parsing determinístico de comandos e pipelines (`|`) aplicando bloqueio
     /// *fail-closed* de metacaracteres/injeção e *allowlist* explícita.
@@ -1056,6 +1101,7 @@ impl Lab15RestrictedShell {
         let stages_executed = pipeline.stages.len();
         let receipt_digest = canonical_struct_digest(&(&pipeline, &buffer, stages_executed))?;
         Ok(ShellExecutionReceipt {
+            c11_binding: None,
             pipeline,
             stdout: buffer,
             stages_executed,
@@ -1247,6 +1293,8 @@ impl Default for EditorLimits {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditorCommitReceipt {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub c11_binding: Option<C11ArtifactBinding>,
     pub target_path: String,
     pub line_count: usize,
     pub total_bytes: usize,
@@ -1266,6 +1314,25 @@ pub struct Lab18TextEditor {
 impl Lab18TextEditor {
     pub const COMPONENT_ID: &'static str = "usf.lab18.text-editor";
     pub const LAB_ID: &'static str = "LAB-18";
+    pub const C11_HEADER_REL: &'static str = "c-systems-labs/include/text_editor.h";
+    pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/text_editor.c";
+
+    /// Verifica a integridade dos arquivos-fonte C11 (`text_editor.h` e `text_editor.c`)
+    /// e retorna seu vínculo criptográfico `SHA-256`.
+    pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+        verify_c11_binding(
+            repo_root,
+            Self::C11_HEADER_REL,
+            Self::C11_SOURCE_REL,
+            &[
+                "te_init",
+                "te_save_atomic",
+                "te_validate_rel_path",
+                "TE_ERR_PATH_TRAVERSAL",
+            ],
+            vec!["address".to_string(), "undefined".to_string()],
+        )
+    }
 
     pub fn new(limits: EditorLimits) -> Result<Self, UsfError> {
         if limits.max_total_bytes == 0 || limits.max_lines == 0 || limits.max_line_bytes == 0 {
@@ -1373,6 +1440,7 @@ impl Lab18TextEditor {
         let content_digest = sha256_digest(rendered.as_bytes());
         let next_version = self.commit_counter + 1;
         let receipt = EditorCommitReceipt {
+            c11_binding: None,
             target_path: target_path.to_string(),
             line_count: self.lines.len(),
             total_bytes: rendered.len(),

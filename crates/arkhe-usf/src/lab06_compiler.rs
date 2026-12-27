@@ -2,6 +2,7 @@
 //! descendente, gerador de bytecode (`BytecodeProgram`) e manifesto.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +13,7 @@ use crate::contracts::{
     UniversalComponentContract, UsfError, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::labs::{bytecode_schema_ref, PORT_TYPE_BYTECODE_V1};
+use crate::labs_f7::{verify_c11_binding, C11ArtifactBinding};
 use crate::store::ArtifactStore;
 
 /// Instrução determinística de bytecode emitida por `LAB-06` e executada por `LAB-03`.
@@ -34,6 +36,17 @@ pub enum VmOp {
 pub struct BytecodeProgram {
     pub symbols: Vec<String>,
     pub instructions: Vec<VmOp>,
+}
+
+/// Recibo determinístico fechado do compilador `LAB-06` vinculado ao artefato C11
+/// `c-systems-labs/src/calculator.c` (`include/calculator.h`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompilerC11Receipt {
+    pub c11_binding: C11ArtifactBinding,
+    pub bytecode_digest: String,
+    pub symbol_count: usize,
+    pub instruction_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -333,6 +346,25 @@ pub struct Lab06ExprCompiler;
 impl Lab06ExprCompiler {
     pub const COMPONENT_ID: &'static str = "usf.lab06.expr-compiler";
     pub const LAB_ID: &'static str = "LAB-06";
+    pub const C11_HEADER_REL: &'static str = "c-systems-labs/include/calculator.h";
+    pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/calculator.c";
+
+    /// Verifica a integridade dos arquivos-fonte C11 (`calculator.h` e `calculator.c`)
+    /// e retorna seu vínculo criptográfico `SHA-256`.
+    pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+        verify_c11_binding(
+            repo_root,
+            Self::C11_HEADER_REL,
+            Self::C11_SOURCE_REL,
+            &[
+                "calc_tokenize",
+                "calc_eval",
+                "CALC_ERR_DIV_BY_ZERO",
+                "CALC_ERR_OVERFLOW",
+            ],
+            vec!["address".to_string(), "undefined".to_string()],
+        )
+    }
 
     /// Compila código fonte para `BytecodeProgram` determinístico.
     pub fn compile(source: &str) -> Result<BytecodeProgram, UsfError> {

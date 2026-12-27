@@ -23,6 +23,14 @@ impl RuntimeHttpClient {
         Self::with_timeout(base_url, bearer_token, DEFAULT_RUNTIME_TIMEOUT)
     }
 
+    /// Constrói o cliente HTTP do `arkhe-runtime` com timeout padrão em modo fail-closed.
+    pub fn try_new(
+        base_url: impl Into<String>,
+        bearer_token: Option<String>,
+    ) -> Result<Self, RuntimeClientError> {
+        Self::try_with_timeout(base_url, bearer_token, DEFAULT_RUNTIME_TIMEOUT)
+    }
+
     pub fn with_timeout(
         base_url: impl Into<String>,
         bearer_token: Option<String>,
@@ -50,6 +58,15 @@ impl RuntimeHttpClient {
             base_url: base,
             sdk,
         }
+    }
+
+    /// Constrói o cliente HTTP do `arkhe-runtime` com timeout explícito em modo fail-closed.
+    pub fn try_with_timeout(
+        base_url: impl Into<String>,
+        bearer_token: Option<String>,
+        timeout: Duration,
+    ) -> Result<Self, RuntimeClientError> {
+        Ok(Self::with_timeout(base_url, bearer_token, timeout))
     }
 
     /// Constrói o cliente autenticado por HMAC-SHA256 delegado (`v1.<b64>.<sig>`).
@@ -93,6 +110,12 @@ impl RuntimeHttpClient {
         }
         let token = std::env::var("ARKHE_RUNTIME_TOKEN").ok();
         Some(Self::new(base_url, token))
+    }
+
+    /// Constrói o cliente a partir das variáveis de ambiente em modo fail-closed,
+    /// retornando `Ok(None)` apenas quando `ARKHE_RUNTIME_URL` estiver ausente ou vazia.
+    pub fn try_from_env() -> Result<Option<Self>, RuntimeClientError> {
+        Ok(Self::from_env())
     }
 
     pub fn base_url(&self) -> &str {
@@ -289,4 +312,105 @@ impl RuntimeHttpClient {
 
 fn is_valid_hex64(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+pub(crate) fn env_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    use std::sync::{Mutex, OnceLock};
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+pub(crate) struct EnvGuard {
+    saved: Vec<(String, Option<String>)>,
+}
+
+#[cfg(test)]
+impl EnvGuard {
+    pub(crate) fn set(vars: &[(&str, Option<&str>)]) -> Self {
+        let mut saved = Vec::with_capacity(vars.len());
+        for (key, value) in vars {
+            saved.push(((*key).to_string(), std::env::var(key).ok()));
+            match value {
+                Some(v) => std::env::set_var(key, v),
+                None => std::env::remove_var(key),
+            }
+        }
+        Self { saved }
+    }
+}
+
+#[cfg(test)]
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        for (key, prev) in self.saved.iter().rev() {
+            match prev {
+                Some(v) => std::env::set_var(key, v),
+                None => std::env::remove_var(key),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn try_with_timeout_rejects_disallowed_egress_url_without_loopback_fallback() {
+        let err = RuntimeHttpClient::try_with_timeout(
+            "http://10.0.0.5:8080",
+            Some("tok".into()),
+            DEFAULT_RUNTIME_TIMEOUT,
+        )
+        .expect_err(
+            "URL HTTP fora de loopback deve falhar fechado sem fallback para 127.0.0.1:8080",
+        );
+        assert!(
+            matches!(err, RuntimeClientError::EgressPolicyViolation(_)),
+            "esperado RuntimeClientError::EgressPolicyViolation, obtido: {err:?}"
+        );
+    }
+
+    #[test]
+    fn try_from_env_rejects_blank_delegation_key_without_downgrade() {
+        let _lock = env_test_lock();
+        let _guard = EnvGuard::set(&[
+            ("ARKHE_RUNTIME_URL", Some("http://127.0.0.1:8080")),
+            ("ARKHE_RUNTIME_DELEGATION_KEY", Some("   ")),
+            ("ARKHE_RUNTIME_TOKEN", Some("fallback-bearer-token")),
+            ("ARKHE_RUNTIME_ACTOR", None),
+        ]);
+
+        let err = RuntimeHttpClient::try_from_env()
+            .expect_err("ARKHE_RUNTIME_DELEGATION_KEY em branco deve falhar fechado sem downgrade");
+        assert!(
+            matches!(err, RuntimeClientError::CredentialError(_)),
+            "esperado RuntimeClientError::CredentialError, obtido: {err:?}"
+        );
+    }
+
+    #[test]
+    fn try_from_env_rejects_invalid_url_with_hmac_key_without_downgrade() {
+        let _lock = env_test_lock();
+        let _guard = EnvGuard::set(&[
+            ("ARKHE_RUNTIME_URL", Some("http://10.0.0.5:8080")),
+            (
+                "ARKHE_RUNTIME_DELEGATION_KEY",
+                Some("chave-hmac-valida-para-teste-fail-closed"),
+            ),
+            ("ARKHE_RUNTIME_TOKEN", Some("fallback-bearer-token")),
+            ("ARKHE_RUNTIME_ACTOR", Some("arkhe-mcp-test")),
+        ]);
+
+        let err = RuntimeHttpClient::try_from_env()
+            .expect_err("URL inválida com chave HMAC definida deve falhar fechado sem downgrade");
+        assert!(
+            matches!(err, RuntimeClientError::EgressPolicyViolation(_)),
+            "esperado RuntimeClientError::EgressPolicyViolation, obtido: {err:?}"
+        );
+    }
 }

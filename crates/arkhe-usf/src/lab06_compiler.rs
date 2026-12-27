@@ -2,6 +2,7 @@
 //! descendente, gerador de bytecode (`BytecodeProgram`) e manifesto.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +13,7 @@ use crate::contracts::{
     UniversalComponentContract, UsfError, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::labs::{bytecode_schema_ref, PORT_TYPE_BYTECODE_V1};
+use crate::labs_f7::C11ArtifactBinding;
 use crate::store::ArtifactStore;
 
 /// Instrução determinística de bytecode emitida por `LAB-06` e executada por `LAB-03`.
@@ -382,6 +384,25 @@ impl Lab06ExprCompiler {
         })
     }
 
+    /// Verifica a integridade dos arquivos-fonte C11 (`calculator.h` e `calculator.c`)
+    /// e retorna seu vínculo criptográfico `SHA-256` (execução de `ASan+UBSan` delegada
+    /// ao alvo `just test-c-labs` e ao job `test-c-labs` do CI).
+    pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+        C11ArtifactBinding::verify_files(
+            repo_root,
+            Self::C11_HEADER_REL,
+            Self::C11_SOURCE_REL,
+            &[
+                "calc_tokenize",
+                "calc_eval",
+                "CALC_ERR_DIV_BY_ZERO",
+                "CALC_ERR_OVERFLOW",
+                "CALC_ERR_MAX_DEPTH",
+            ],
+            vec!["address".to_string(), "undefined".to_string()],
+        )
+    }
+
     /// Compila e armazena o artefato de bytecode canônico (`AC`) no `ArtifactStore`.
     pub fn compile_to_store(
         source: &str,
@@ -389,15 +410,51 @@ impl Lab06ExprCompiler {
         artifact_id: &str,
         created_at_utc: &str,
     ) -> Result<ArtifactContract, UsfError> {
+        Self::compile_to_store_inner(source, Vec::new(), store, artifact_id, created_at_utc)
+    }
+
+    /// Compila, valida o vínculo `C11ArtifactBinding` (`calculator.h`/`calculator.c`) e
+    /// armazena o artefato de bytecode (`AC`) referenciando os digests `SHA-256` do C11.
+    pub fn compile_to_store_with_c11_binding(
+        source: &str,
+        repo_root: &Path,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(C11ArtifactBinding, ArtifactContract), UsfError> {
+        let binding = Self::verify_c11_binding(repo_root)?;
+        let ac = Self::compile_to_store_inner(
+            source,
+            vec![binding.source_sha256.clone(), binding.header_sha256.clone()],
+            store,
+            artifact_id,
+            created_at_utc,
+        )?;
+        Ok((binding, ac))
+    }
+
+    fn compile_to_store_inner(
+        source: &str,
+        extra_parent_digests: Vec<String>,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<ArtifactContract, UsfError> {
         let program = Self::compile(source)?;
         let canonical = canonicalize_struct(&program)?;
+        let mut parent_digests = vec![sha256_digest(source.as_bytes())];
+        for digest in extra_parent_digests {
+            if !parent_digests.contains(&digest) {
+                parent_digests.push(digest);
+            }
+        }
         store.store_payload(
             artifact_id,
             canonical.as_bytes(),
             CanonicalizationMode::Utf8NfcRfc8785Jcs,
             "application/vnd.usf.bytecode+json",
             Self::COMPONENT_ID,
-            vec![sha256_digest(source.as_bytes())],
+            parent_digests,
             created_at_utc,
         )
     }

@@ -17,6 +17,7 @@
 //!    endereçados por `SHA-256` com validação estrita de integridade e aciclicidade do grafo.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -69,10 +70,34 @@ fn build_p3_evidence(
     subject_digest: String,
     observed_at_utc: &str,
 ) -> Result<EvidenceContract, UsfError> {
+    build_p3_evidence_with_refs(
+        evidence_id,
+        lab_id,
+        check_id,
+        subject_digest,
+        Vec::new(),
+        observed_at_utc,
+    )
+}
+
+fn build_p3_evidence_with_refs(
+    evidence_id: String,
+    lab_id: &str,
+    check_id: &str,
+    subject_digest: String,
+    extra_artifact_refs: Vec<String>,
+    observed_at_utc: &str,
+) -> Result<EvidenceContract, UsfError> {
+    let mut artifact_refs = vec![subject_digest.clone()];
+    for extra in extra_artifact_refs {
+        if !artifact_refs.contains(&extra) {
+            artifact_refs.push(extra);
+        }
+    }
     let evc = EvidenceContract {
         schema_version: SCHEMA_EVC_V1.to_string(),
         evidence_id,
-        subject_artifact_digest: subject_digest.clone(),
+        subject_artifact_digest: subject_digest,
         scope: EvidenceScope {
             lab_id: lab_id.to_string(),
             environment: "usf-p3-deterministic-sandbox".to_string(),
@@ -80,7 +105,7 @@ fn build_p3_evidence(
         },
         verdict: EvidenceVerdict::Pass,
         check_id: check_id.to_string(),
-        artifact_refs: vec![subject_digest],
+        artifact_refs,
         no_auto_generalization: true,
         observed_at_utc: observed_at_utc.to_string(),
     };
@@ -513,6 +538,25 @@ impl Lab07TypedInterpreter {
         })
     }
 
+    /// Verifica a integridade dos arquivos-fonte C11 (`calculator.h` e `calculator.c`)
+    /// e retorna seu vínculo criptográfico `SHA-256` (execução de `ASan+UBSan` delegada
+    /// ao alvo `just test-c-labs` e ao job `test-c-labs` do CI).
+    pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+        C11ArtifactBinding::verify_files(
+            repo_root,
+            Self::C11_HEADER_REL,
+            Self::C11_SOURCE_REL,
+            &[
+                "calc_tokenize",
+                "calc_eval",
+                "CALC_ERR_DIV_BY_ZERO",
+                "CALC_ERR_OVERFLOW",
+                "CALC_ERR_MAX_DEPTH",
+            ],
+            vec!["address".to_string(), "undefined".to_string()],
+        )
+    }
+
     pub fn execute_to_store(
         program: &LangProgram,
         budget: InterpreterBudget,
@@ -520,7 +564,59 @@ impl Lab07TypedInterpreter {
         artifact_id: &str,
         created_at_utc: &str,
     ) -> Result<(InterpreterReceipt, ArtifactContract, EvidenceContract), UsfError> {
-        let receipt = Self::evaluate(program, budget)?;
+        Self::persist_receipt(
+            program,
+            budget,
+            None,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab07-typed-eval",
+        )
+    }
+
+    /// Executa o interpretador `LAB-07`, valida o vínculo `C11ArtifactBinding`
+    /// (`calculator.h`/`calculator.c`) e persiste recibo (`AC`) + evidência (`EVC PASS`).
+    pub fn execute_to_store_with_c11_binding(
+        program: &LangProgram,
+        budget: InterpreterBudget,
+        repo_root: &Path,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(InterpreterReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding = Self::verify_c11_binding(repo_root)?;
+        Self::persist_receipt(
+            program,
+            budget,
+            Some(binding),
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab07-typed-eval-c11-binding",
+        )
+    }
+
+    fn persist_receipt(
+        program: &LangProgram,
+        budget: InterpreterBudget,
+        binding: Option<C11ArtifactBinding>,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+        check_id: &str,
+    ) -> Result<(InterpreterReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let mut receipt = Self::evaluate(program, budget)?;
+        let mut parent_digests = vec![receipt.program_digest.clone()];
+        let mut extra_refs = Vec::new();
+        if let Some(ref c11) = binding {
+            parent_digests.push(c11.source_sha256.clone());
+            parent_digests.push(c11.header_sha256.clone());
+            extra_refs.push(c11.source_sha256.clone());
+            extra_refs.push(c11.header_sha256.clone());
+        }
+        receipt.c11_binding = binding;
+
         let canonical = canonicalize_struct(&receipt)?;
         let ac = store.store_payload(
             artifact_id,
@@ -528,14 +624,15 @@ impl Lab07TypedInterpreter {
             CanonicalizationMode::Utf8NfcRfc8785Jcs,
             "application/vnd.usf.p3.lang-receipt+json",
             Self::COMPONENT_ID,
-            vec![receipt.program_digest.clone()],
+            parent_digests,
             created_at_utc,
         )?;
-        let evc = build_p3_evidence(
+        let evc = build_p3_evidence_with_refs(
             format!("evc-{artifact_id}"),
             Self::LAB_ID,
-            "chk-lab07-typed-eval",
+            check_id,
             ac.content_digest.clone(),
+            extra_refs,
             created_at_utc,
         )?;
         Ok((receipt, ac, evc))
@@ -1074,6 +1171,24 @@ impl Lab15RestrictedShell {
         })
     }
 
+    /// Verifica a integridade dos arquivos-fonte C11 (`shell.h` e `shell.c`)
+    /// e retorna seu vínculo criptográfico `SHA-256` (execução de `ASan+UBSan` delegada
+    /// ao alvo `just test-c-labs` e ao job `test-c-labs` do CI).
+    pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+        C11ArtifactBinding::verify_files(
+            repo_root,
+            Self::C11_HEADER_REL,
+            Self::C11_SOURCE_REL,
+            &[
+                "sh_parse_line",
+                "sh_execute_pipeline",
+                "SH_ERR_UNCLOSED_QUOTE",
+                "SH_ERR_INVALID_REDIR",
+            ],
+            vec!["address".to_string(), "undefined".to_string()],
+        )
+    }
+
     pub fn execute_to_store(
         input: &str,
         policy: &ShellPolicy,
@@ -1081,7 +1196,59 @@ impl Lab15RestrictedShell {
         artifact_id: &str,
         created_at_utc: &str,
     ) -> Result<(ShellExecutionReceipt, ArtifactContract, EvidenceContract), UsfError> {
-        let receipt = Self::execute_pipeline(input, policy)?;
+        Self::persist_receipt(
+            input,
+            policy,
+            None,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab15-shell-pipeline",
+        )
+    }
+
+    /// Executa o pipeline restrito `LAB-15`, valida o vínculo `C11ArtifactBinding`
+    /// (`shell.h`/`shell.c`) e persiste recibo (`AC`) + evidência (`EVC PASS`).
+    pub fn execute_to_store_with_c11_binding(
+        input: &str,
+        policy: &ShellPolicy,
+        repo_root: &Path,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(ShellExecutionReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding = Self::verify_c11_binding(repo_root)?;
+        Self::persist_receipt(
+            input,
+            policy,
+            Some(binding),
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab15-shell-c11-binding",
+        )
+    }
+
+    fn persist_receipt(
+        input: &str,
+        policy: &ShellPolicy,
+        binding: Option<C11ArtifactBinding>,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+        check_id: &str,
+    ) -> Result<(ShellExecutionReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let mut receipt = Self::execute_pipeline(input, policy)?;
+        let mut parent_digests = vec![sha256_digest(input.as_bytes())];
+        let mut extra_refs = Vec::new();
+        if let Some(ref c11) = binding {
+            parent_digests.push(c11.source_sha256.clone());
+            parent_digests.push(c11.header_sha256.clone());
+            extra_refs.push(c11.source_sha256.clone());
+            extra_refs.push(c11.header_sha256.clone());
+        }
+        receipt.c11_binding = binding;
+
         let canonical = canonicalize_struct(&receipt)?;
         let ac = store.store_payload(
             artifact_id,
@@ -1089,14 +1256,15 @@ impl Lab15RestrictedShell {
             CanonicalizationMode::Utf8NfcRfc8785Jcs,
             "application/vnd.usf.p3.shell-receipt+json",
             Self::COMPONENT_ID,
-            vec![sha256_digest(input.as_bytes())],
+            parent_digests,
             created_at_utc,
         )?;
-        let evc = build_p3_evidence(
+        let evc = build_p3_evidence_with_refs(
             format!("evc-{artifact_id}"),
             Self::LAB_ID,
-            "chk-lab15-shell-pipeline",
+            check_id,
             ac.content_digest.clone(),
+            extra_refs,
             created_at_utc,
         )?;
         Ok((receipt, ac, evc))
@@ -1359,6 +1527,25 @@ impl Lab18TextEditor {
         Ok(self.lines.remove(index))
     }
 
+    /// Verifica a integridade dos arquivos-fonte C11 (`text_editor.h` e `text_editor.c`)
+    /// e retorna seu vínculo criptográfico `SHA-256` (execução de `ASan+UBSan` delegada
+    /// ao alvo `just test-c-labs` e ao job `test-c-labs` do CI).
+    pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+        C11ArtifactBinding::verify_files(
+            repo_root,
+            Self::C11_HEADER_REL,
+            Self::C11_SOURCE_REL,
+            &[
+                "te_init",
+                "te_save_atomic",
+                "te_validate_rel_path",
+                "TE_ERR_PATH_TRAVERSAL",
+                "TE_ERR_CAPACITY_EXCEEDED",
+            ],
+            vec!["address".to_string(), "undefined".to_string()],
+        )
+    }
+
     /// Persiste o buffer atual de forma atômica somente após autorização *fail-closed*
     /// de `FhsMountPolicy` via `ExecutionBroker` + `PolicyEngine`, registrando recibo (`AC`)
     /// e evidência (`EVC`) no `ArtifactStore`.
@@ -1374,6 +1561,64 @@ impl Lab18TextEditor {
         artifact_id: &str,
         created_at_utc: &str,
     ) -> Result<(EditorCommitReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        self.atomic_commit_guarded_inner(
+            broker,
+            ec,
+            policy_engine,
+            target_path,
+            actor_is_root,
+            None,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab18-atomic-commit-fhs",
+        )
+    }
+
+    /// Persiste o buffer de forma atômica após autorização `FhsMountPolicy` e validação
+    /// *fail-closed* do vínculo `C11ArtifactBinding` (`text_editor.h`/`text_editor.c`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn atomic_commit_guarded_with_c11_binding(
+        &mut self,
+        broker: &ExecutionBroker,
+        ec: &ExecutionContract,
+        policy_engine: &PolicyEngine,
+        target_path: &str,
+        actor_is_root: bool,
+        repo_root: &Path,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(EditorCommitReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding = Self::verify_c11_binding(repo_root)?;
+        self.atomic_commit_guarded_inner(
+            broker,
+            ec,
+            policy_engine,
+            target_path,
+            actor_is_root,
+            Some(binding),
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab18-atomic-commit-c11-binding",
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn atomic_commit_guarded_inner(
+        &mut self,
+        broker: &ExecutionBroker,
+        ec: &ExecutionContract,
+        policy_engine: &PolicyEngine,
+        target_path: &str,
+        actor_is_root: bool,
+        binding: Option<C11ArtifactBinding>,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+        check_id: &str,
+    ) -> Result<(EditorCommitReceipt, ArtifactContract, EvidenceContract), UsfError> {
         validate_editor_buffer(&self.lines, self.limits)?;
         let req = FhsAccessRequest {
             path: target_path.to_string(),
@@ -1387,13 +1632,21 @@ impl Lab18TextEditor {
         let rendered = self.render();
         let content_digest = sha256_digest(rendered.as_bytes());
         let next_version = self.commit_counter + 1;
+        let mut parent_digests = vec![content_digest.clone()];
+        let mut extra_refs = Vec::new();
+        if let Some(ref c11) = binding {
+            parent_digests.push(c11.source_sha256.clone());
+            parent_digests.push(c11.header_sha256.clone());
+            extra_refs.push(c11.source_sha256.clone());
+            extra_refs.push(c11.header_sha256.clone());
+        }
         let receipt = EditorCommitReceipt {
             target_path: target_path.to_string(),
             line_count: self.lines.len(),
             total_bytes: rendered.len(),
             content_digest,
             commit_version: next_version,
-            c11_binding: None,
+            c11_binding: binding,
         };
         let canonical = canonicalize_struct(&receipt)?;
         let ac = store.store_payload(
@@ -1402,14 +1655,15 @@ impl Lab18TextEditor {
             CanonicalizationMode::Utf8NfcRfc8785Jcs,
             "application/vnd.usf.p3.editor-receipt+json",
             Self::COMPONENT_ID,
-            vec![receipt.content_digest.clone()],
+            parent_digests,
             created_at_utc,
         )?;
-        let evc = build_p3_evidence(
+        let evc = build_p3_evidence_with_refs(
             format!("evc-{artifact_id}"),
             Self::LAB_ID,
-            "chk-lab18-atomic-commit-fhs",
+            check_id,
             ac.content_digest.clone(),
+            extra_refs,
             created_at_utc,
         )?;
 

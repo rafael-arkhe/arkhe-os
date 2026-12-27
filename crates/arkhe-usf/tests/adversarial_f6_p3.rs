@@ -3,21 +3,25 @@
 //! `LAB-07`, `LAB-14`, `LAB-15`, `LAB-18` e `LAB-20`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 
 use arkhe_usf::canonical::{canonical_struct_digest, parse_closed_json, sha256_digest};
 use arkhe_usf::contracts::{
-    CanonicalizationMode, EventEnvelope, ExecutionContract, ExecutionScope, FhsAccessOp,
-    FhsAccessRequest, FhsMountPolicy, LifecycleRecord, LifecycleState, NetworkEgress,
+    CanonicalizationMode, EventEnvelope, EvidenceVerdict, ExecutionContract, ExecutionScope,
+    FhsAccessOp, FhsAccessRequest, FhsMountPolicy, LifecycleRecord, LifecycleState, NetworkEgress,
     ResourceBudget, TrustZone, UniversalComponentContract, UsfError, SCHEMA_EVENT_V1,
 };
 use arkhe_usf::governance::{
     invoke_component_guarded, ExecutionBroker, PolicyEngine, PolicyRequest, PolicyRule,
 };
+use arkhe_usf::lab06_compiler::Lab06ExprCompiler;
+use arkhe_usf::labs_f7::{default_repo_root, Lab04HttpServerC11, Lab24MemoryAllocatorC11};
 use arkhe_usf::labs_p3::{
-    EditorLimits, InterpreterBudget, InterpreterReceipt, Lab07TypedInterpreter,
-    Lab14PackageManager, Lab15RestrictedShell, Lab18TextEditor, Lab20ContentVcs, LangBinOp,
-    LangExpr, LangFunction, LangProgram, LangType, LangValue, LockfileEntry, PackageLockfile,
-    PackageManifest, PackageSpec, ShellPolicy, VcsCommit,
+    EditorCommitReceipt, EditorLimits, InterpreterBudget, InterpreterReceipt,
+    Lab07TypedInterpreter, Lab14PackageManager, Lab15RestrictedShell, Lab18TextEditor,
+    Lab20ContentVcs, LangBinOp, LangExpr, LangFunction, LangProgram, LangType, LangValue,
+    LockfileEntry, PackageLockfile, PackageManifest, PackageSpec, ShellExecutionReceipt,
+    ShellPolicy, VcsCommit,
 };
 use arkhe_usf::orchestrator::BuildOrchestrator;
 use arkhe_usf::store::ArtifactStore;
@@ -921,4 +925,304 @@ fn e2e_f6_p3_five_labs_orchestrated_via_execution_broker() {
     // Confirma que os 5 labs P3 têm nomes e escopos distintos
     let lab_ids: BTreeSet<&str> = manifests.iter().map(|m| m.lab_id.as_str()).collect();
     assert_eq!(lab_ids.len(), 5);
+}
+
+// ============================================================================
+// Teste Consumidor (falha se deletado): Vínculo C11ArtifactBinding (SHA-256 +
+// assinaturas de headers) nos 3 artefatos C11 restantes (LAB-06/LAB-07,
+// LAB-15 e LAB-18), sem invocar cc/make em cargo test -p arkhe-usf (Rank 2).
+// ============================================================================
+#[test]
+fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
+    let repo_root = default_repo_root();
+    let mut store = ArtifactStore::new();
+
+    // 1. Validar que a execução de ASan+UBSan permanece delegada a just test-c-labs e ao CI
+    let justfile_text =
+        fs::read_to_string(repo_root.join("justfile")).expect("falha ao ler justfile");
+    assert!(
+        justfile_text.contains("test-c-labs:")
+            && justfile_text.contains("make -C c-systems-labs check-headers test-asan test-tsan"),
+        "justfile deve delegar ASan+UBSan ao alvo test-c-labs"
+    );
+    let ci_yml_text = fs::read_to_string(repo_root.join(".github/workflows/ci.yml"))
+        .expect("falha ao ler .github/workflows/ci.yml");
+    assert!(
+        ci_yml_text.contains("test-c-labs:")
+            && ci_yml_text.contains("make -C c-systems-labs check-headers test-asan test-tsan"),
+        "ci.yml deve manter o job test-c-labs para execução de ASan+UBSan"
+    );
+
+    // 2. LAB-06 (calculator.h / calculator.c): digests SHA-256 exatos + parent_digests no AC
+    let calc_hdr_digest = sha256_digest(
+        &fs::read(repo_root.join(Lab06ExprCompiler::C11_HEADER_REL))
+            .expect("falha ao ler calculator.h"),
+    );
+    let calc_src_digest = sha256_digest(
+        &fs::read(repo_root.join(Lab06ExprCompiler::C11_SOURCE_REL))
+            .expect("falha ao ler calculator.c"),
+    );
+    let (b06, ac06) = Lab06ExprCompiler::compile_to_store_with_c11_binding(
+        "let x = 2 + 3 * 4; return x;",
+        &repo_root,
+        &mut store,
+        "art-lab06-c11-binding",
+        "2026-12-27T15:00:00Z",
+    )
+    .unwrap();
+    assert_eq!(b06.c_standard, "c11");
+    assert_eq!(b06.header_path, "c-systems-labs/include/calculator.h");
+    assert_eq!(b06.source_path, "c-systems-labs/src/calculator.c");
+    assert_eq!(b06.header_sha256, calc_hdr_digest);
+    assert_eq!(b06.source_sha256, calc_src_digest);
+    assert_eq!(
+        b06.sanitizers_required,
+        vec!["address".to_string(), "undefined".to_string()]
+    );
+    assert!(!b06.sanitizer_suite_verified);
+    assert!(b06.sanitizer_binary_sha256.is_none());
+    assert!(b06.sanitizer_report_sha256.is_none());
+    assert!(ac06.input_digests.contains(&calc_src_digest));
+    assert!(ac06.input_digests.contains(&calc_hdr_digest));
+
+    // 3. LAB-07 (calculator.h / calculator.c): recibo, AC e EVC PASS com c11_binding fechado
+    let (r07, ac07, evc07) = Lab07TypedInterpreter::execute_to_store_with_c11_binding(
+        &factorial_program(5),
+        InterpreterBudget::default(),
+        &repo_root,
+        &mut store,
+        "art-lab07-c11-binding",
+        "2026-12-27T15:00:01Z",
+    )
+    .unwrap();
+    assert_eq!(r07.result, LangValue::Int(120));
+    assert_eq!(r07.c11_binding.as_ref(), Some(&b06));
+    assert_eq!(evc07.verdict, EvidenceVerdict::Pass);
+    assert!(ac07.input_digests.contains(&calc_src_digest));
+    assert!(ac07.input_digests.contains(&calc_hdr_digest));
+    assert!(evc07.artifact_refs.contains(&calc_src_digest));
+    assert!(evc07.artifact_refs.contains(&calc_hdr_digest));
+    let stored07 = store.get(&ac07.content_digest).unwrap();
+    let parsed07: InterpreterReceipt = parse_closed_json(&stored07.canonical_bytes).unwrap();
+    assert_eq!(parsed07, r07);
+
+    // 4. LAB-15 (shell.h / shell.c): digests SHA-256 exatos + AC e EVC PASS
+    let sh_hdr_digest = sha256_digest(
+        &fs::read(repo_root.join(Lab15RestrictedShell::C11_HEADER_REL))
+            .expect("falha ao ler shell.h"),
+    );
+    let sh_src_digest = sha256_digest(
+        &fs::read(repo_root.join(Lab15RestrictedShell::C11_SOURCE_REL))
+            .expect("falha ao ler shell.c"),
+    );
+    let (r15, ac15, evc15) = Lab15RestrictedShell::execute_to_store_with_c11_binding(
+        "echo arkhe c11 | upper",
+        &ShellPolicy::default_safe(),
+        &repo_root,
+        &mut store,
+        "art-lab15-c11-binding",
+        "2026-12-27T15:00:02Z",
+    )
+    .unwrap();
+    let b15 = r15
+        .c11_binding
+        .as_ref()
+        .expect("LAB-15 deve anexar C11ArtifactBinding");
+    assert_eq!(b15.c_standard, "c11");
+    assert_eq!(b15.header_path, "c-systems-labs/include/shell.h");
+    assert_eq!(b15.source_path, "c-systems-labs/src/shell.c");
+    assert_eq!(b15.header_sha256, sh_hdr_digest);
+    assert_eq!(b15.source_sha256, sh_src_digest);
+    assert_eq!(
+        b15.sanitizers_required,
+        vec!["address".to_string(), "undefined".to_string()]
+    );
+    assert!(!b15.sanitizer_suite_verified);
+    assert_eq!(evc15.verdict, EvidenceVerdict::Pass);
+    assert!(ac15.input_digests.contains(&sh_src_digest));
+    assert!(ac15.input_digests.contains(&sh_hdr_digest));
+    assert!(evc15.artifact_refs.contains(&sh_src_digest));
+    assert!(evc15.artifact_refs.contains(&sh_hdr_digest));
+    let stored15 = store.get(&ac15.content_digest).unwrap();
+    let parsed15: ShellExecutionReceipt = parse_closed_json(&stored15.canonical_bytes).unwrap();
+    assert_eq!(parsed15, r15);
+
+    // 5. LAB-18 (text_editor.h / text_editor.c): commit atômico + FHS + C11ArtifactBinding
+    let te_hdr_digest = sha256_digest(
+        &fs::read(repo_root.join(Lab18TextEditor::C11_HEADER_REL))
+            .expect("falha ao ler text_editor.h"),
+    );
+    let te_src_digest = sha256_digest(
+        &fs::read(repo_root.join(Lab18TextEditor::C11_SOURCE_REL))
+            .expect("falha ao ler text_editor.c"),
+    );
+    let mut broker = ExecutionBroker::new("broker-lab18-c11", "secret-lab18-c11");
+    let mut pe = PolicyEngine::new();
+    let ucc18 = Lab18TextEditor::ucc(sha256_digest(b"lab18-c11-bin"));
+    let (ec18, _lc18) = issue_p3_ec(
+        &mut broker,
+        &mut pe,
+        &ucc18,
+        Lab18TextEditor::fhs_mount_policy(),
+        "idem-lab18-c11-01",
+    );
+    let mut editor = Lab18TextEditor::new(EditorLimits::default()).unwrap();
+    editor.insert_line(0, "c11 gap buffer binding").unwrap();
+    let (r18, ac18, evc18) = editor
+        .atomic_commit_guarded_with_c11_binding(
+            &broker,
+            &ec18,
+            &pe,
+            "/var/z2/editor/c11_binding.txt",
+            false,
+            &repo_root,
+            &mut store,
+            "art-lab18-c11-binding",
+            "2026-12-27T15:00:03Z",
+        )
+        .unwrap();
+    let b18 = r18
+        .c11_binding
+        .as_ref()
+        .expect("LAB-18 deve anexar C11ArtifactBinding");
+    assert_eq!(b18.c_standard, "c11");
+    assert_eq!(b18.header_path, "c-systems-labs/include/text_editor.h");
+    assert_eq!(b18.source_path, "c-systems-labs/src/text_editor.c");
+    assert_eq!(b18.header_sha256, te_hdr_digest);
+    assert_eq!(b18.source_sha256, te_src_digest);
+    assert_eq!(
+        b18.sanitizers_required,
+        vec!["address".to_string(), "undefined".to_string()]
+    );
+    assert!(!b18.sanitizer_suite_verified);
+    assert_eq!(evc18.verdict, EvidenceVerdict::Pass);
+    assert!(ac18.input_digests.contains(&te_src_digest));
+    assert!(ac18.input_digests.contains(&te_hdr_digest));
+    assert!(evc18.artifact_refs.contains(&te_src_digest));
+    assert!(evc18.artifact_refs.contains(&te_hdr_digest));
+    let stored18 = store.get(&ac18.content_digest).unwrap();
+    let parsed18: EditorCommitReceipt = parse_closed_json(&stored18.canonical_bytes).unwrap();
+    assert_eq!(parsed18, r18);
+
+    // 6. Cobertura 5/5: todos os arquivos .c em c-systems-labs/src/ possuem C11ArtifactBinding ativo
+    let b04 = Lab04HttpServerC11::verify_c11_binding(&repo_root).unwrap();
+    let b24 = Lab24MemoryAllocatorC11::verify_c11_binding(&repo_root).unwrap();
+    let bound_sources: BTreeSet<String> = [
+        b04.source_path,
+        b24.source_path,
+        b06.source_path,
+        b15.source_path.clone(),
+        b18.source_path.clone(),
+    ]
+    .into_iter()
+    .collect();
+    let disk_sources: BTreeSet<String> = fs::read_dir(repo_root.join("c-systems-labs/src"))
+        .expect("falha ao listar c-systems-labs/src")
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("c") {
+                Some(format!(
+                    "c-systems-labs/src/{}",
+                    path.file_name()?.to_str()?
+                ))
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(
+        bound_sources, disk_sources,
+        "todos os 5 fontes C11 em c-systems-labs/src/ devem estar cobertos por C11ArtifactBinding"
+    );
+
+    // 7. Adversariais fail-closed: raiz sem arquivos, símbolo ausente no cabeçalho e fonte vazio
+    let tmp_root =
+        std::env::temp_dir().join(format!("arkhe_usf_c11_binding_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp_root);
+    fs::create_dir_all(tmp_root.join("c-systems-labs/include")).unwrap();
+    fs::create_dir_all(tmp_root.join("c-systems-labs/src")).unwrap();
+
+    // 7a. Arquivos ausentes -> Err(ArtifactIntegrity) em todos os 4 labs; LAB-18 sem mutação
+    assert!(matches!(
+        Lab06ExprCompiler::verify_c11_binding(&tmp_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+    assert!(matches!(
+        Lab07TypedInterpreter::verify_c11_binding(&tmp_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+    assert!(matches!(
+        Lab15RestrictedShell::verify_c11_binding(&tmp_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+    assert!(matches!(
+        Lab18TextEditor::verify_c11_binding(&tmp_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+    assert!(matches!(
+        editor.atomic_commit_guarded_with_c11_binding(
+            &broker,
+            &ec18,
+            &pe,
+            "/var/z2/editor/should_not_commit.txt",
+            false,
+            &tmp_root,
+            &mut store,
+            "art-lab18-c11-missing",
+            "2026-12-27T15:00:04Z",
+        ),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+    assert!(editor
+        .read_committed("/var/z2/editor/should_not_commit.txt")
+        .is_none());
+
+    // 7b. Cabeçalho adulterado sem símbolo obrigatório -> Err(ArtifactIntegrity)
+    fs::write(
+        tmp_root.join(Lab06ExprCompiler::C11_HEADER_REL),
+        b"/* cabecalho adulterado sem simbolos obrigatorios */",
+    )
+    .unwrap();
+    fs::write(
+        tmp_root.join(Lab06ExprCompiler::C11_SOURCE_REL),
+        b"int dummy(void) { return 0; }\n",
+    )
+    .unwrap();
+    assert!(matches!(
+        Lab06ExprCompiler::verify_c11_binding(&tmp_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+    assert!(matches!(
+        Lab07TypedInterpreter::verify_c11_binding(&tmp_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+
+    fs::write(
+        tmp_root.join(Lab15RestrictedShell::C11_HEADER_REL),
+        b"/* cabecalho adulterado sem simbolos obrigatorios */",
+    )
+    .unwrap();
+    fs::write(
+        tmp_root.join(Lab15RestrictedShell::C11_SOURCE_REL),
+        b"int dummy(void) { return 0; }\n",
+    )
+    .unwrap();
+    assert!(matches!(
+        Lab15RestrictedShell::verify_c11_binding(&tmp_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+
+    // 7c. Fonte C11 vazio com cabeçalho íntegro -> Err(ArtifactIntegrity)
+    fs::copy(
+        repo_root.join(Lab18TextEditor::C11_HEADER_REL),
+        tmp_root.join(Lab18TextEditor::C11_HEADER_REL),
+    )
+    .unwrap();
+    fs::write(tmp_root.join(Lab18TextEditor::C11_SOURCE_REL), b"").unwrap();
+    assert!(matches!(
+        Lab18TextEditor::verify_c11_binding(&tmp_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+
+    let _ = fs::remove_dir_all(&tmp_root);
 }

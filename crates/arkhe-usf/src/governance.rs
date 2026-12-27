@@ -204,8 +204,9 @@ impl PolicyEngine {
         )
     }
 
-    /// Verifica a integridade criptográfica do digest de uma `PolicyDecision`.
+    /// Verifica o schema fechado e a integridade criptográfica do digest de uma `PolicyDecision`.
     pub fn verify_decision(&self, decision: &PolicyDecision) -> Result<(), UsfError> {
+        decision.validate()?;
         let recomputed = compute_decision_digest(decision)?;
         if recomputed != decision.decision_digest {
             return Err(UsfError::PolicyDenied {

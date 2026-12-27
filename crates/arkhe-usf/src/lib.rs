@@ -1,4 +1,4 @@
-//! Universal Systems Foundry (USF) — Runtime OS (`F1–F6`).
+//! Universal Systems Foundry (USF) — Runtime OS (`F1–F7`).
 //!
 //! As primitivas puras/WASM (`USF-CANON-1`, `PrincipalId`, estados de observação e
 //! mutação) têm Fonte Única da Verdade (SSOT) em `rafael-arkhe/arkhe-chain/kernel/usf-contracts`
@@ -6,7 +6,8 @@
 //!
 //! Este crate mantém exclusivamente o runtime OS: `ArtifactStore`, `BuildOrchestrator`,
 //! `PolicyEngine`, `ExecutionBroker`, `FhsMountPolicy`, `sec_hardening`, `fs_hierarchy`
-//! e os laboratórios executáveis (`LAB-01..25`).
+//! e os laboratórios executáveis (`LAB-01..25`, incluindo o bloco `F7`: `LAB-02`,
+//! `LAB-04`, `LAB-05` e `LAB-24`).
 
 pub mod canonical;
 pub mod contracts;
@@ -14,6 +15,7 @@ pub mod fs_hierarchy;
 pub mod governance;
 pub mod lab06_compiler;
 pub mod labs;
+pub mod labs_f7;
 pub mod labs_p3;
 pub mod orchestrator;
 pub mod schemas;

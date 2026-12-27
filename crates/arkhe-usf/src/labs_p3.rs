@@ -34,7 +34,7 @@ use crate::contracts::{
     SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::governance::{ExecutionBroker, PolicyEngine};
-use crate::labs_f7::{verify_c11_binding, C11ArtifactBinding};
+use crate::labs_f7::{verify_c11_binding, C11ArtifactBinding, C11SanitizerEvidence};
 use crate::store::ArtifactStore;
 
 pub const PORT_TYPE_LANG_RECEIPT_V1: &str = "usf.p3.lang_receipt.v1";
@@ -70,10 +70,34 @@ fn build_p3_evidence(
     subject_digest: String,
     observed_at_utc: &str,
 ) -> Result<EvidenceContract, UsfError> {
+    build_p3_evidence_with_refs(
+        evidence_id,
+        lab_id,
+        check_id,
+        subject_digest,
+        Vec::new(),
+        observed_at_utc,
+    )
+}
+
+fn build_p3_evidence_with_refs(
+    evidence_id: String,
+    lab_id: &str,
+    check_id: &str,
+    subject_digest: String,
+    extra_artifact_refs: Vec<String>,
+    observed_at_utc: &str,
+) -> Result<EvidenceContract, UsfError> {
+    let mut artifact_refs = vec![subject_digest.clone()];
+    for extra in extra_artifact_refs {
+        if !artifact_refs.contains(&extra) {
+            artifact_refs.push(extra);
+        }
+    }
     let evc = EvidenceContract {
         schema_version: SCHEMA_EVC_V1.to_string(),
         evidence_id,
-        subject_artifact_digest: subject_digest.clone(),
+        subject_artifact_digest: subject_digest,
         scope: EvidenceScope {
             lab_id: lab_id.to_string(),
             environment: "usf-p3-deterministic-sandbox".to_string(),
@@ -81,7 +105,7 @@ fn build_p3_evidence(
         },
         verdict: EvidenceVerdict::Pass,
         check_id: check_id.to_string(),
-        artifact_refs: vec![subject_digest],
+        artifact_refs,
         no_auto_generalization: true,
         observed_at_utc: observed_at_utc.to_string(),
     };
@@ -538,7 +562,87 @@ impl Lab07TypedInterpreter {
         artifact_id: &str,
         created_at_utc: &str,
     ) -> Result<(InterpreterReceipt, ArtifactContract, EvidenceContract), UsfError> {
-        let receipt = Self::evaluate(program, budget)?;
+        Self::persist_receipt(
+            program,
+            budget,
+            None,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab07-typed-eval",
+        )
+    }
+
+    /// Executa o programa tipado, verifica `calculator.{h,c}` e vincula os digests C11
+    /// ao `AC` e ao `EVC PASS` no `ArtifactStore`.
+    pub fn execute_to_store_with_c11_binding(
+        program: &LangProgram,
+        budget: InterpreterBudget,
+        repo_root: &Path,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(InterpreterReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding = Self::verify_c11_binding(repo_root)?;
+        Self::persist_receipt(
+            program,
+            budget,
+            Some(binding),
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab07-typed-eval-c11-binding",
+        )
+    }
+
+    /// Executa o programa tipado, verifica `calculator.{h,c}` e vincula a evidência real
+    /// de execução `ASan+UBSan` (`test_calculator`) ao `AC` e ao `EVC PASS` no `ArtifactStore`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_to_store_with_sanitizer_evidence(
+        program: &LangProgram,
+        budget: InterpreterBudget,
+        repo_root: &Path,
+        sanitizer_evidence: &C11SanitizerEvidence,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(InterpreterReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding =
+            Self::verify_c11_binding(repo_root)?.with_sanitizer_evidence(sanitizer_evidence)?;
+        Self::persist_receipt(
+            program,
+            budget,
+            Some(binding),
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab07-typed-eval-c11-sanitizers-parity",
+        )
+    }
+
+    fn persist_receipt(
+        program: &LangProgram,
+        budget: InterpreterBudget,
+        c11_binding: Option<C11ArtifactBinding>,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+        check_id: &str,
+    ) -> Result<(InterpreterReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let mut receipt = Self::evaluate(program, budget)?;
+        let mut parent_digests = vec![receipt.program_digest.clone()];
+        let mut extra_evc_refs = Vec::new();
+        if let Some(ref binding) = c11_binding {
+            let sanitizer_refs = binding.extra_evidence_digests();
+            parent_digests.push(binding.header_sha256.clone());
+            parent_digests.push(binding.source_sha256.clone());
+            parent_digests.extend(sanitizer_refs.iter().cloned());
+            extra_evc_refs.push(binding.header_sha256.clone());
+            extra_evc_refs.push(binding.source_sha256.clone());
+            extra_evc_refs.extend(sanitizer_refs);
+        }
+        receipt.c11_binding = c11_binding;
+
         let canonical = canonicalize_struct(&receipt)?;
         let ac = store.store_payload(
             artifact_id,
@@ -546,14 +650,15 @@ impl Lab07TypedInterpreter {
             CanonicalizationMode::Utf8NfcRfc8785Jcs,
             "application/vnd.usf.p3.lang-receipt+json",
             Self::COMPONENT_ID,
-            vec![receipt.program_digest.clone()],
+            parent_digests,
             created_at_utc,
         )?;
-        let evc = build_p3_evidence(
+        let evc = build_p3_evidence_with_refs(
             format!("evc-{artifact_id}"),
             Self::LAB_ID,
-            "chk-lab07-typed-eval",
+            check_id,
             ac.content_digest.clone(),
+            extra_evc_refs,
             created_at_utc,
         )?;
         Ok((receipt, ac, evc))
@@ -1116,7 +1221,87 @@ impl Lab15RestrictedShell {
         artifact_id: &str,
         created_at_utc: &str,
     ) -> Result<(ShellExecutionReceipt, ArtifactContract, EvidenceContract), UsfError> {
-        let receipt = Self::execute_pipeline(input, policy)?;
+        Self::persist_receipt(
+            input,
+            policy,
+            None,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab15-shell-pipeline",
+        )
+    }
+
+    /// Executa o pipeline determinístico, verifica `shell.{h,c}` e vincula os digests C11
+    /// ao `AC` e ao `EVC PASS` no `ArtifactStore`.
+    pub fn execute_to_store_with_c11_binding(
+        input: &str,
+        policy: &ShellPolicy,
+        repo_root: &Path,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(ShellExecutionReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding = Self::verify_c11_binding(repo_root)?;
+        Self::persist_receipt(
+            input,
+            policy,
+            Some(binding),
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab15-shell-c11-binding",
+        )
+    }
+
+    /// Executa o pipeline determinístico, verifica `shell.{h,c}` e vincula a evidência real
+    /// de execução `ASan+UBSan` (`test_shell`) ao `AC` e ao `EVC PASS` no `ArtifactStore`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute_to_store_with_sanitizer_evidence(
+        input: &str,
+        policy: &ShellPolicy,
+        repo_root: &Path,
+        sanitizer_evidence: &C11SanitizerEvidence,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(ShellExecutionReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding =
+            Self::verify_c11_binding(repo_root)?.with_sanitizer_evidence(sanitizer_evidence)?;
+        Self::persist_receipt(
+            input,
+            policy,
+            Some(binding),
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab15-shell-c11-sanitizers-parity",
+        )
+    }
+
+    fn persist_receipt(
+        input: &str,
+        policy: &ShellPolicy,
+        c11_binding: Option<C11ArtifactBinding>,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+        check_id: &str,
+    ) -> Result<(ShellExecutionReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let mut receipt = Self::execute_pipeline(input, policy)?;
+        let mut parent_digests = vec![sha256_digest(input.as_bytes())];
+        let mut extra_evc_refs = Vec::new();
+        if let Some(ref binding) = c11_binding {
+            let sanitizer_refs = binding.extra_evidence_digests();
+            parent_digests.push(binding.header_sha256.clone());
+            parent_digests.push(binding.source_sha256.clone());
+            parent_digests.extend(sanitizer_refs.iter().cloned());
+            extra_evc_refs.push(binding.header_sha256.clone());
+            extra_evc_refs.push(binding.source_sha256.clone());
+            extra_evc_refs.extend(sanitizer_refs);
+        }
+        receipt.c11_binding = c11_binding;
+
         let canonical = canonicalize_struct(&receipt)?;
         let ac = store.store_payload(
             artifact_id,
@@ -1124,14 +1309,15 @@ impl Lab15RestrictedShell {
             CanonicalizationMode::Utf8NfcRfc8785Jcs,
             "application/vnd.usf.p3.shell-receipt+json",
             Self::COMPONENT_ID,
-            vec![sha256_digest(input.as_bytes())],
+            parent_digests,
             created_at_utc,
         )?;
-        let evc = build_p3_evidence(
+        let evc = build_p3_evidence_with_refs(
             format!("evc-{artifact_id}"),
             Self::LAB_ID,
-            "chk-lab15-shell-pipeline",
+            check_id,
             ac.content_digest.clone(),
+            extra_evc_refs,
             created_at_utc,
         )?;
         Ok((receipt, ac, evc))
@@ -1426,6 +1612,97 @@ impl Lab18TextEditor {
         artifact_id: &str,
         created_at_utc: &str,
     ) -> Result<(EditorCommitReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        self.atomic_commit_guarded_inner(
+            broker,
+            ec,
+            policy_engine,
+            target_path,
+            actor_is_root,
+            None,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab18-atomic-commit-fhs",
+        )
+    }
+
+    /// Persiste o buffer de forma atômica após validação FHS e verificação criptográfica
+    /// dos arquivos C11 `text_editor.{h,c}`, vinculando os digests C11 ao `AC` e ao `EVC PASS`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn atomic_commit_guarded_with_c11_binding(
+        &mut self,
+        broker: &ExecutionBroker,
+        ec: &ExecutionContract,
+        policy_engine: &PolicyEngine,
+        target_path: &str,
+        actor_is_root: bool,
+        repo_root: &Path,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(EditorCommitReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding = Self::verify_c11_binding(repo_root)?;
+        self.atomic_commit_guarded_inner(
+            broker,
+            ec,
+            policy_engine,
+            target_path,
+            actor_is_root,
+            Some(binding),
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab18-atomic-commit-c11-binding",
+        )
+    }
+
+    /// Persiste o buffer de forma atômica após validação FHS, verificação de `text_editor.{h,c}`
+    /// e evidência real de execução `ASan+UBSan` (`test_text_editor`), vinculando todos os
+    /// digests ao `AC` e ao `EVC PASS` (sem mutação de estado em caso de recusa *fail-closed*).
+    #[allow(clippy::too_many_arguments)]
+    pub fn atomic_commit_guarded_with_sanitizer_evidence(
+        &mut self,
+        broker: &ExecutionBroker,
+        ec: &ExecutionContract,
+        policy_engine: &PolicyEngine,
+        target_path: &str,
+        actor_is_root: bool,
+        repo_root: &Path,
+        sanitizer_evidence: &C11SanitizerEvidence,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(EditorCommitReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding =
+            Self::verify_c11_binding(repo_root)?.with_sanitizer_evidence(sanitizer_evidence)?;
+        self.atomic_commit_guarded_inner(
+            broker,
+            ec,
+            policy_engine,
+            target_path,
+            actor_is_root,
+            Some(binding),
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab18-atomic-commit-c11-sanitizers-parity",
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn atomic_commit_guarded_inner(
+        &mut self,
+        broker: &ExecutionBroker,
+        ec: &ExecutionContract,
+        policy_engine: &PolicyEngine,
+        target_path: &str,
+        actor_is_root: bool,
+        c11_binding: Option<C11ArtifactBinding>,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+        check_id: &str,
+    ) -> Result<(EditorCommitReceipt, ArtifactContract, EvidenceContract), UsfError> {
         validate_editor_buffer(&self.lines, self.limits)?;
         let req = FhsAccessRequest {
             path: target_path.to_string(),
@@ -1439,8 +1716,21 @@ impl Lab18TextEditor {
         let rendered = self.render();
         let content_digest = sha256_digest(rendered.as_bytes());
         let next_version = self.commit_counter + 1;
+
+        let mut parent_digests = vec![content_digest.clone()];
+        let mut extra_evc_refs = Vec::new();
+        if let Some(ref binding) = c11_binding {
+            let sanitizer_refs = binding.extra_evidence_digests();
+            parent_digests.push(binding.header_sha256.clone());
+            parent_digests.push(binding.source_sha256.clone());
+            parent_digests.extend(sanitizer_refs.iter().cloned());
+            extra_evc_refs.push(binding.header_sha256.clone());
+            extra_evc_refs.push(binding.source_sha256.clone());
+            extra_evc_refs.extend(sanitizer_refs);
+        }
+
         let receipt = EditorCommitReceipt {
-            c11_binding: None,
+            c11_binding,
             target_path: target_path.to_string(),
             line_count: self.lines.len(),
             total_bytes: rendered.len(),
@@ -1454,14 +1744,15 @@ impl Lab18TextEditor {
             CanonicalizationMode::Utf8NfcRfc8785Jcs,
             "application/vnd.usf.p3.editor-receipt+json",
             Self::COMPONENT_ID,
-            vec![receipt.content_digest.clone()],
+            parent_digests,
             created_at_utc,
         )?;
-        let evc = build_p3_evidence(
+        let evc = build_p3_evidence_with_refs(
             format!("evc-{artifact_id}"),
             Self::LAB_ID,
-            "chk-lab18-atomic-commit-fhs",
+            check_id,
             ac.content_digest.clone(),
+            extra_evc_refs,
             created_at_utc,
         )?;
 

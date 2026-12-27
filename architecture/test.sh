@@ -19,7 +19,8 @@ for section in \
     "## Alternativas Rejeitadas" \
     "## Premissas & Incertezas" \
     "## Tensões / Paradoxos Aceitos" \
-    "## Critério de Falsificação / Gatilho de Revisão"; do
+    "## Critério de Falsificação / Gatilho de Revisão" \
+    "## Responsável pela Revisão"; do
     if ! grep -Fqx "$section" "$ADR_TEMPLATE"; then
         echo "Erro: seção epistêmica obrigatória ausente em $ADR_TEMPLATE: $section"
         exit 1

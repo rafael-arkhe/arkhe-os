@@ -107,9 +107,36 @@ def create_local_server(
             self.wfile.write(html_bytes)
 
         def do_POST(self) -> None:
-            content_length = int(self.headers.get("Content-Length", "0"))
-            if content_length > 4096:
-                self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Payload excede o limite.")
+            raw_lengths = self.headers.get_all("Content-Length")
+            if raw_lengths is None or len(raw_lengths) == 0:
+                content_length = 0
+            elif len(raw_lengths) > 1:
+                self.send_error(
+                    HTTPStatus.BAD_REQUEST,
+                    "Multiplos cabecalhos Content-Length nao sao permitidos.",
+                )
+                return
+            else:
+                stripped = raw_lengths[0].strip()
+                if not stripped or not stripped.isascii() or not stripped.isdigit():
+                    self.send_error(
+                        HTTPStatus.BAD_REQUEST,
+                        "Cabecalho Content-Length invalido.",
+                    )
+                    return
+                content_length = int(stripped)
+
+            if content_length < 0:
+                self.send_error(
+                    HTTPStatus.BAD_REQUEST,
+                    "Cabecalho Content-Length negativo nao e permitido.",
+                )
+                return
+            if content_length > MAX_CONTENT_LENGTH_BYTES:
+                self.send_error(
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                    "Payload excede o limite de 64 KiB.",
+                )
                 return
             raw_body = self.rfile.read(content_length).decode("utf-8", errors="replace")
             parsed = {k: v[0] if v else "" for k, v in parse_qs(raw_body).items()}

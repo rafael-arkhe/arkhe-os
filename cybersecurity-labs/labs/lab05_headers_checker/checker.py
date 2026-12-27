@@ -41,7 +41,9 @@ _BLOCKED_NETWORKS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
     ipaddress.ip_network("172.16.0.0/12"),
     ipaddress.ip_network("192.168.0.0/16"),
     ipaddress.ip_network("224.0.0.0/4"),
+    ipaddress.ip_network("::/128"),
     ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("::ffff:0:0/96"),
     ipaddress.ip_network("fc00::/7"),
     ipaddress.ip_network("fe80::/10"),
     ipaddress.ip_network("ff00::/8"),
@@ -51,6 +53,64 @@ HttpFetcher = Callable[[str, float], tuple[int, Mapping[str, str]]]
 HostResolver = Callable[[str], list[str]]
 
 
+def _is_blocked_ip(
+    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> ipaddress.IPv4Network | ipaddress.IPv6Network | None:
+    """Verifica se o IP (ou seu ipv4_mapped) pertence a alguma faixa bloqueada em O(m)/O(1)."""
+    candidates: tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, ...]
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        candidates = (ip_obj.ipv4_mapped, ip_obj)
+    else:
+        candidates = (ip_obj,)
+
+    for candidate in candidates:
+        for blocked_net in _BLOCKED_NETWORKS:
+            if candidate in blocked_net:
+                return blocked_net
+    return None
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Bloqueia qualquer redirecionamento HTTP 3xx de forma fail-closed (max_redirects=0)."""
+
+    def redirect_request(  # type: ignore[override]
+        self,
+        req: urllib.request.Request,
+        fp: object,
+        code: int,
+        msg: str,
+        headers: Mapping[str, str],
+        newurl: str,
+    ) -> None:
+        if hasattr(fp, "close"):
+            fp.close()
+        raise SsrfBlockedError(
+            f"Redirecionamento HTTP {code} bloqueado pela política anti-SSRF "
+            f"(max_redirects={MAX_REDIRECTS}): '{newurl}'."
+        )
+
+    def http_error_302(  # type: ignore[override]
+        self,
+        req: urllib.request.Request,
+        fp: object,
+        code: int,
+        msg: str,
+        headers: Mapping[str, str],
+    ) -> object:
+        if hasattr(fp, "close"):
+            fp.close()
+        location = headers.get("Location") or headers.get("location") or "<ausente>"
+        raise SsrfBlockedError(
+            f"Redirecionamento HTTP {code} bloqueado pela política anti-SSRF "
+            f"(max_redirects={MAX_REDIRECTS}): '{location}'."
+        )
+
+    http_error_301 = http_error_302
+    http_error_303 = http_error_302
+    http_error_307 = http_error_302
+    http_error_308 = http_error_302
+
+
 def _default_resolver(hostname: str) -> list[str]:
     infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
     return sorted({str(info[4][0]) for info in infos})
@@ -58,7 +118,8 @@ def _default_resolver(hostname: str) -> list[str]:
 
 def _default_fetcher(url: str, timeout: float) -> tuple[int, Mapping[str, str]]:
     req = urllib.request.Request(url, method="GET", headers={"User-Agent": "ArkheSecLab05/1.0"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+    opener = urllib.request.build_opener(_NoRedirectHandler())
+    with opener.open(req, timeout=timeout) as resp:  # noqa: S310
         headers = {k: v for k, v in resp.headers.items()}
         return int(resp.status), headers
 
@@ -183,12 +244,12 @@ class SecurityHeadersChecker:
 
         for ip_str in ip_strings:
             ip_obj = ipaddress.ip_address(ip_str)
-            for blocked_net in _BLOCKED_NETWORKS:
-                if ip_obj in blocked_net:
-                    raise SsrfBlockedError(
-                        f"Destino '{hostname}' ({ip_str}) bloqueado pela política anti-SSRF "
-                        f"(faixa {blocked_net})."
-                    )
+            blocked_net = _is_blocked_ip(ip_obj)
+            if blocked_net is not None:
+                raise SsrfBlockedError(
+                    f"Destino '{hostname}' ({ip_str}) bloqueado pela política anti-SSRF "
+                    f"(faixa {blocked_net})."
+                )
         return url.strip()
 
     def evaluate_headers(

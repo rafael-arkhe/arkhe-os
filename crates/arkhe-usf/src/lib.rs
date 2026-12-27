@@ -24,6 +24,7 @@ pub mod labs_p3;
 pub mod orchestrator;
 pub mod schemas;
 mod security_baseline_eval;
+pub mod security_contracts;
 pub mod store;
 
 pub use usf_contracts::{

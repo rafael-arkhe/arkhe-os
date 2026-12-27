@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 import threading
 import urllib.parse
 import urllib.request
@@ -67,3 +68,80 @@ def test_lab07_negative_zero_credential_persistence_or_echo_and_loopback_only(
     captured = capsys.readouterr()
     assert secret_user not in captured.out + captured.err
     assert secret_pass not in captured.out + captured.err
+
+
+def _send_raw_http(port: int, payload: bytes) -> int:
+    with socket.create_connection(("127.0.0.1", port), timeout=2.0) as sock:
+        sock.sendall(payload)
+        sock.shutdown(socket.SHUT_WR)
+        response = b""
+        while True:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            response += chunk
+    status_line = response.split(b"\r\n", 1)[0].decode("ascii", errors="replace")
+    parts = status_line.split()
+    assert len(parts) >= 2 and parts[1].isdigit(), f"Resposta HTTP inesperada: {status_line!r}"
+    return int(parts[1])
+
+
+def test_lab07_negative_rejects_invalid_negative_duplicate_and_oversized_content_length() -> None:
+    """Teste negativo fail-closed: rejeita Content-Length negativo, inválido, duplicado, Transfer-Encoding e > 4096."""
+    server = create_local_server(host="127.0.0.1", port=0)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        cases = (
+            (
+                b"POST /simulate HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Length: -1\r\n"
+                b"Connection: close\r\n\r\n",
+                400,
+            ),
+            (
+                b"POST /simulate HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Length: abc\r\n"
+                b"Connection: close\r\n\r\n",
+                400,
+            ),
+            (
+                b"POST /simulate HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Length: +10\r\n"
+                b"Connection: close\r\n\r\n",
+                400,
+            ),
+            (
+                b"POST /simulate HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Length: 5\r\n"
+                b"Content-Length: 10\r\n"
+                b"Connection: close\r\n\r\n"
+                b"hello",
+                400,
+            ),
+            (
+                b"POST /simulate HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Transfer-Encoding: chunked\r\n"
+                b"Connection: close\r\n\r\n"
+                b"0\r\n\r\n",
+                400,
+            ),
+            (
+                b"POST /simulate HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Length: 4097\r\n"
+                b"Connection: close\r\n\r\n",
+                413,
+            ),
+        )
+        for raw_request, expected_status in cases:
+            assert _send_raw_http(port, raw_request) == expected_status
+    finally:
+        server.shutdown()
+        server.server_close()

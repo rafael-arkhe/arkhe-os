@@ -23,7 +23,7 @@ class ScopeViolationError(FailClosedError):
     """Alvo de rede fora da sub-rede ou interface explicitamente autorizada."""
 
 
-class SsrfBlockedError(FailClosedError):
+class SsrfBlockedError(FailClosedError, ValueError):
     """Requisição HTTP bloqueada pela política anti-SSRF ou esquema inválido."""
 
 

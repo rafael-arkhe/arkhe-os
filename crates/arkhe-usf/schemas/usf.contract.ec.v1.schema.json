@@ -183,6 +183,34 @@
             "Z5",
             "Z6"
           ]
+        },
+        "fhs_compatibility_matrix": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "/bin",
+              "/sbin",
+              "/usr",
+              "/lib",
+              "/lib64",
+              "/proc",
+              "/sys"
+            ]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "SUPPORTED_NATIVELY",
+              "SUPPORTED_AS_PROJECTION",
+              "CONDITIONAL",
+              "RESTRICTED_PROJECTION",
+              "CONTROLLED_DEVICE_PROJECTION",
+              "CONTROLLED_RUNTIME_PROJECTION",
+              "CONTROLLED_BOOT_PROJECTION",
+              "UNSUPPORTED",
+              "NOT_APPLICABLE"
+            ]
+          }
         }
       }
     },

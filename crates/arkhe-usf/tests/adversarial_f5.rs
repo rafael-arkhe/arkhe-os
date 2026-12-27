@@ -1179,6 +1179,7 @@ fn scenario_13_fhs_schema_closed_traversal_and_uncovered_paths_denied() {
         dev_allowlist: vec!["/dev/sda".to_string()],
         dev_authorized_zones: vec![TrustZone::Z3],
         bound_trust_zone: TrustZone::Z3,
+        fhs_compatibility_matrix: Default::default(),
     };
     assert!(matches!(
         bad_dev_policy.validate(TrustZone::Z3),

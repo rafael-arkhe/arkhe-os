@@ -17,15 +17,17 @@ use arkhe_usf::canonical::{
     parse_strict_json_value, sha256_digest, sha256_jcs_hex,
 };
 use arkhe_usf::contracts::{
-    ArtifactContract, CanonicalizationMode, DependencyKind, EpistemicClaim, EventEnvelope,
-    EvidenceContract, EvidenceScope, EvidenceVerdict, ExecutionContract, ExecutionScope,
-    FhsMountPolicy, LabDependency, LabManifest, LifecycleState, LifecycleTransition, NetworkEgress,
-    Plane, PortContract, PortDirection, ResourceBudget, RuntimeCycleSpec, TransportBinding,
-    TrustZone, UniversalComponentContract, SCHEMA_AC_V1, SCHEMA_EC_V1, SCHEMA_EVC_V1,
-    SCHEMA_EVENT_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_LIFECYCLE_TRANSITION_V1, SCHEMA_PC_V1,
+    canonical_lab_domain, validate_lab_domain, ArtifactContract, CanonicalizationMode,
+    DependencyKind, EpistemicClaim, EventEnvelope, EvidenceContract, EvidenceScope,
+    EvidenceVerdict, ExecutionContract, ExecutionScope, FhsMountPolicy, LabDependency, LabManifest,
+    LifecycleState, LifecycleTransition, NetworkEgress, Plane, PortContract, PortDirection,
+    ResourceBudget, RuntimeCycleSpec, TransportBinding, TrustZone, UniversalComponentContract,
+    UsfError, CANONICAL_LAB_CATALOG, SCHEMA_AC_V1, SCHEMA_EC_V1, SCHEMA_EVC_V1, SCHEMA_EVENT_V1,
+    SCHEMA_LAB_MANIFEST_V1, SCHEMA_LIFECYCLE_TRANSITION_V1, SCHEMA_PC_V1,
     SCHEMA_POLICY_DECISION_V1, SCHEMA_UCC_V1,
 };
 use arkhe_usf::governance::{PolicyDecision, PolicyVerdict};
+use arkhe_usf::labs_f7::Lab21NetProtocol;
 use arkhe_usf::schemas::{
     collect_schema_refs, find_f1_schema_by_version, parse_f1_schema, resolve_f1_schema_ref,
     verify_f1_schema_catalog, F1_SCHEMAS, JSON_SCHEMA_DRAFT_2020_12,
@@ -509,4 +511,74 @@ fn usf_canon_1_digest_parity_matches_usf_contracts_reference_vectors() {
         .transition_to(ExecutionObservationState::Unknown)
         .is_ok());
     assert!(MutationOperationState::EffectUnknown.forbids_automatic_retry());
+}
+
+#[test]
+fn canonical_lab_catalog_matches_v02_spec_and_rejects_misassigned_domain() {
+    let expected: [(&str, &str); 25] = [
+        ("LAB-01", "Operating System"),
+        ("LAB-02", "Database"),
+        ("LAB-03", "Virtual Machine"),
+        ("LAB-04", "Web Server"),
+        ("LAB-05", "Game Engine"),
+        ("LAB-06", "Compiler"),
+        ("LAB-07", "Programming Language"),
+        ("LAB-08", "Browser"),
+        ("LAB-09", "Blockchain"),
+        ("LAB-10", "Encryption Algorithm"),
+        ("LAB-11", "CPU Emulator"),
+        ("LAB-12", "File System"),
+        ("LAB-13", "Container Runtime"),
+        ("LAB-14", "Package Manager"),
+        ("LAB-15", "Shell"),
+        ("LAB-16", "Window Manager"),
+        ("LAB-17", "GUI Toolkit"),
+        ("LAB-18", "Text Editor"),
+        ("LAB-19", "IDE"),
+        ("LAB-20", "Version Control System"),
+        ("LAB-21", "Network Protocol"),
+        ("LAB-22", "OS Kernel in Assembly"),
+        ("LAB-23", "Scheduler"),
+        ("LAB-24", "Memory Allocator"),
+        ("LAB-25", "Hypervisor"),
+    ];
+
+    assert_eq!(CANONICAL_LAB_CATALOG.len(), 25);
+    assert_eq!(CANONICAL_LAB_CATALOG, expected);
+
+    // Unicidade estrita de IDs e domínios no catálogo fechado
+    let ids: BTreeSet<&str> = CANONICAL_LAB_CATALOG.iter().map(|(id, _)| *id).collect();
+    let domains: BTreeSet<&str> = CANONICAL_LAB_CATALOG.iter().map(|(_, d)| *d).collect();
+    assert_eq!(ids.len(), 25);
+    assert_eq!(domains.len(), 25);
+
+    for (lab_id, domain) in expected {
+        assert_eq!(canonical_lab_domain(lab_id), Some(domain));
+        assert!(validate_lab_domain(lab_id, domain).is_ok());
+    }
+
+    // Alocação canônica: LAB-05 = Game Engine, LAB-21 = Network Protocol
+    assert_eq!(canonical_lab_domain("LAB-05"), Some("Game Engine"));
+    assert_eq!(canonical_lab_domain("LAB-21"), Some("Network Protocol"));
+    assert_eq!(Lab21NetProtocol::LAB_ID, "LAB-21");
+    assert_eq!(Lab21NetProtocol::COMPONENT_ID, "usf.lab21.net-protocol");
+    assert!(validate_lab_domain(Lab21NetProtocol::LAB_ID, "Network Protocol").is_ok());
+
+    // Fail-closed: atribuição trocada ou lab_id fora do catálogo 1..=25 deve ser rejeitada
+    assert!(matches!(
+        validate_lab_domain("LAB-05", "Network Protocol"),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+    assert!(matches!(
+        validate_lab_domain("LAB-21", "Game Engine"),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+    assert!(matches!(
+        validate_lab_domain("LAB-00", "Operating System"),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+    assert!(matches!(
+        validate_lab_domain("LAB-26", "Hypervisor"),
+        Err(UsfError::SchemaValidation { .. })
+    ));
 }

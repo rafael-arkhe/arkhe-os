@@ -1,21 +1,22 @@
 //! Suíte de Testes Positivos, Adversariais (*fail-closed*) e Integração E2E
 //! para a Fase F7: `LAB-02` (Database B-Tree/WAL), `LAB-04` (HTTP Server C11),
-//! `LAB-05` (Network Protocol) e `LAB-24` (Memory Allocator C11).
+//! `LAB-21` (Network Protocol) e `LAB-24` (Memory Allocator C11).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use arkhe_usf::canonical::{canonical_struct_digest, parse_closed_json, sha256_digest};
 use arkhe_usf::contracts::{
-    CanonicalizationMode, EventEnvelope, EvidenceVerdict, ExecutionContract, ExecutionScope,
-    FhsAccessOp, FhsAccessRequest, FhsMountPolicy, LifecycleRecord, LifecycleState, NetworkEgress,
-    ResourceBudget, TrustZone, UniversalComponentContract, UsfError, SCHEMA_EVENT_V1,
+    validate_lab_domain, CanonicalizationMode, EventEnvelope, EvidenceVerdict, ExecutionContract,
+    ExecutionScope, FhsAccessOp, FhsAccessRequest, FhsMountPolicy, LifecycleRecord, LifecycleState,
+    NetworkEgress, ResourceBudget, TrustZone, UniversalComponentContract, UsfError,
+    SCHEMA_EVENT_V1,
 };
 use arkhe_usf::governance::{
     invoke_component_guarded, ExecutionBroker, PolicyEngine, PolicyRequest, PolicyRule,
 };
 use arkhe_usf::labs_f7::{
     default_repo_root, AllocatorArenaConfig, BTreeWalConfig, BTreeWalReceipt, HttpServerC11Receipt,
-    HttpServerLimits, Lab02BTreeWalDb, Lab04HttpServerC11, Lab05NetProtocol,
+    HttpServerLimits, Lab02BTreeWalDb, Lab04HttpServerC11, Lab21NetProtocol,
     Lab24MemoryAllocatorC11, MemoryAllocatorC11Receipt, NetProtocolLimits, NetProtocolReceipt,
     NetProtocolState, WalOp, NET_FRAME_FLAG_FIN, NET_FRAME_MAGIC, NET_FRAME_VERSION,
 };
@@ -284,20 +285,25 @@ fn lab04_http_server_c11_smuggling_and_limits_fail_closed() {
 }
 
 // ============================================================================
-// LAB-05 (Network Protocol): framing fragmentado, backpressure e frame limit
+// LAB-21 (Network Protocol): framing fragmentado, backpressure e frame limit
 // ============================================================================
 #[test]
-fn lab05_net_protocol_framing_backpressure_and_limits_fail_closed() {
+fn lab21_net_protocol_framing_backpressure_and_limits_fail_closed() {
+    assert_eq!(Lab21NetProtocol::LAB_ID, "LAB-21");
+    assert_eq!(Lab21NetProtocol::COMPONENT_ID, "usf.lab21.net-protocol");
+    validate_lab_domain(Lab21NetProtocol::LAB_ID, "Network Protocol")
+        .expect("LAB-21 deve mapear para Network Protocol no catálogo canônico");
+
     let limits = NetProtocolLimits {
         max_frame_bytes: 32,
         max_inflight_frames: 2,
         max_buffer_bytes: 256,
     };
-    let mut proto = Lab05NetProtocol::new(limits).unwrap();
+    let mut proto = Lab21NetProtocol::new(limits).unwrap();
 
     // Positivo 1: entrega fragmentada (chunk a chunk) e reconstrução determinística
-    let f1 = Lab05NetProtocol::encode_frame(1, 0, b"frame-um", limits).unwrap();
-    let f2 = Lab05NetProtocol::encode_frame(2, 0, b"frame-dois", limits).unwrap();
+    let f1 = Lab21NetProtocol::encode_frame(1, 0, b"frame-um", limits).unwrap();
+    let f2 = Lab21NetProtocol::encode_frame(2, 0, b"frame-dois", limits).unwrap();
     let (f1_part_a, f1_part_b) = f1.split_at(19);
     assert_eq!(proto.feed_bytes(f1_part_a).unwrap(), 0);
     assert_eq!(proto.state(), NetProtocolState::Streaming);
@@ -307,7 +313,7 @@ fn lab05_net_protocol_framing_backpressure_and_limits_fail_closed() {
     assert_eq!(proto.state(), NetProtocolState::Backpressured);
 
     // Adversarial 1: backpressure — 3º frame com fila inflight cheia é rejeitado fail-closed
-    let f3 = Lab05NetProtocol::encode_frame(3, NET_FRAME_FLAG_FIN, b"frame-tres", limits).unwrap();
+    let f3 = Lab21NetProtocol::encode_frame(3, NET_FRAME_FLAG_FIN, b"frame-tres", limits).unwrap();
     assert!(matches!(
         proto.feed_bytes(&f3),
         Err(UsfError::PolicyDenied { .. })
@@ -341,19 +347,21 @@ fn lab05_net_protocol_framing_backpressure_and_limits_fail_closed() {
     // Persistência no ArtifactStore + EVC PASS
     let mut store = ArtifactStore::new();
     let (receipt, ac, evc) = proto
-        .snapshot_to_store(&mut store, "art-lab05-proto", "2026-12-27T14:02:00Z")
+        .snapshot_to_store(&mut store, "art-lab21-proto", "2026-12-27T14:02:00Z")
         .unwrap();
     assert_eq!(receipt.frames_decoded, 3);
     assert_eq!(receipt.frames_acked, 3);
     assert_eq!(receipt.state, NetProtocolState::Closed);
     assert_eq!(evc.verdict, EvidenceVerdict::Pass);
+    assert_eq!(evc.scope.lab_id, "LAB-21");
+    assert_eq!(evc.check_id, "chk-lab21-net-protocol-framing");
     assert_eq!(evc.subject_artifact_digest, ac.content_digest);
     let stored = store.get(&ac.content_digest).unwrap();
     let parsed: NetProtocolReceipt = parse_closed_json(&stored.canonical_bytes).unwrap();
     assert_eq!(parsed, receipt);
 
     // Adversarial 3: frame acima de max_frame_bytes -> Faulted + fail-closed
-    let mut proto_oversize = Lab05NetProtocol::new(limits).unwrap();
+    let mut proto_oversize = Lab21NetProtocol::new(limits).unwrap();
     let mut forged_oversize = Vec::new();
     forged_oversize.extend_from_slice(&NET_FRAME_MAGIC);
     forged_oversize.push(NET_FRAME_VERSION);
@@ -367,12 +375,12 @@ fn lab05_net_protocol_framing_backpressure_and_limits_fail_closed() {
     ));
     assert_eq!(proto_oversize.state(), NetProtocolState::Faulted);
     assert!(matches!(
-        proto_oversize.snapshot_to_store(&mut store, "art-lab05-fault", "2026-12-27T14:02:01Z"),
+        proto_oversize.snapshot_to_store(&mut store, "art-lab21-fault", "2026-12-27T14:02:01Z"),
         Err(UsfError::ExecutionFailed { .. })
     ));
 
     // Adversarial 4: sequência não monotônica (replay de seq_no=1) -> ERR_NON_MONOTONIC_SEQUENCE
-    let mut proto_replay = Lab05NetProtocol::new(limits).unwrap();
+    let mut proto_replay = Lab21NetProtocol::new(limits).unwrap();
     proto_replay.feed_bytes(&f1).unwrap();
     assert!(matches!(
         proto_replay.feed_bytes(&f1),
@@ -381,7 +389,7 @@ fn lab05_net_protocol_framing_backpressure_and_limits_fail_closed() {
     assert_eq!(proto_replay.state(), NetProtocolState::Faulted);
 
     // Adversarial 5: payload adulterado -> ERR_ARTIFACT_INTEGRITY
-    let mut proto_tamper = Lab05NetProtocol::new(limits).unwrap();
+    let mut proto_tamper = Lab21NetProtocol::new(limits).unwrap();
     let mut bad_frame = f1.clone();
     let last_idx = bad_frame.len() - 1;
     bad_frame[last_idx] ^= 0xFF;
@@ -520,13 +528,13 @@ fn e2e_f7_four_labs_orchestrated_via_execution_broker() {
             "2026-12-27T14:00:00Z",
         )
         .unwrap();
-    let bin_05 = store
+    let bin_21 = store
         .store_payload(
-            "bin-lab05",
-            b"usf-lab05-net-protocol-v0.1.0",
+            "bin-lab21",
+            b"usf-lab21-net-protocol-v0.1.0",
             CanonicalizationMode::RawBytes,
             "application/octet-stream",
-            Lab05NetProtocol::COMPONENT_ID,
+            Lab21NetProtocol::COMPONENT_ID,
             Vec::new(),
             "2026-12-27T14:00:00Z",
         )
@@ -545,19 +553,22 @@ fn e2e_f7_four_labs_orchestrated_via_execution_broker() {
 
     let ucc_02 = Lab02BTreeWalDb::ucc(bin_02.content_digest);
     let ucc_04 = Lab04HttpServerC11::ucc(bin_04.content_digest);
-    let ucc_05 = Lab05NetProtocol::ucc(bin_05.content_digest);
+    let ucc_21 = Lab21NetProtocol::ucc(bin_21.content_digest);
     let ucc_24 = Lab24MemoryAllocatorC11::ucc(bin_24.content_digest);
+
+    validate_lab_domain(&ucc_21.lab_id, "Network Protocol")
+        .expect("UCC de Lab21NetProtocol deve corresponder ao domínio canônico Network Protocol");
 
     let manifests = vec![
         Lab02BTreeWalDb::manifest(canonical_struct_digest(&ucc_02).unwrap()),
         Lab04HttpServerC11::manifest(canonical_struct_digest(&ucc_04).unwrap()),
-        Lab05NetProtocol::manifest(canonical_struct_digest(&ucc_05).unwrap()),
+        Lab21NetProtocol::manifest(canonical_struct_digest(&ucc_21).unwrap()),
         Lab24MemoryAllocatorC11::manifest(canonical_struct_digest(&ucc_24).unwrap()),
     ];
     let components = vec![
         ucc_02.clone(),
         ucc_04.clone(),
-        ucc_05.clone(),
+        ucc_21.clone(),
         ucc_24.clone(),
     ];
 
@@ -567,7 +578,7 @@ fn e2e_f7_four_labs_orchestrated_via_execution_broker() {
         .unwrap();
     assert_eq!(
         plan.build_order,
-        vec!["LAB-02", "LAB-04", "LAB-05", "LAB-24"]
+        vec!["LAB-02", "LAB-04", "LAB-21", "LAB-24"]
     );
 
     // 3. Executar LAB-02 sob ExecutionBroker com verificação FhsMountPolicy
@@ -641,35 +652,37 @@ fn e2e_f7_four_labs_orchestrated_via_execution_broker() {
         .get(&String::from_utf8(out_04.output_bytes).unwrap())
         .is_ok());
 
-    // 5. Executar LAB-05 sob ExecutionBroker
-    let (ec_05, lc_05) = issue_f7_ec(
+    // 5. Executar LAB-21 sob ExecutionBroker
+    let (ec_21, lc_21) = issue_f7_ec(
         &mut broker,
         &mut policy,
-        &ucc_05,
-        Lab05NetProtocol::fhs_mount_policy(),
-        "idem-f7-e2e-lab05-01",
+        &ucc_21,
+        Lab21NetProtocol::fhs_mount_policy(),
+        "idem-f7-e2e-lab21-01",
     );
-    let out_05 = invoke_component_guarded(
+    let out_21 = invoke_component_guarded(
         &mut broker,
-        Some(&ec_05),
-        &lc_05,
-        &sample_event("idem-f7-e2e-lab05-01", &sha256_digest(b"net-e2e"), 1),
+        Some(&ec_21),
+        &lc_21,
+        &sample_event("idem-f7-e2e-lab21-01", &sha256_digest(b"net-e2e"), 1),
         || {
             let lim = NetProtocolLimits::default();
-            let mut proto = Lab05NetProtocol::new(lim)?;
-            let frame = Lab05NetProtocol::encode_frame(1, NET_FRAME_FLAG_FIN, b"ok-f7", lim)?;
+            let mut proto = Lab21NetProtocol::new(lim)?;
+            let frame = Lab21NetProtocol::encode_frame(1, NET_FRAME_FLAG_FIN, b"ok-f7", lim)?;
             proto.feed_bytes(&frame)?;
             let _ = proto.pop_and_ack_frame()?;
             let (rec, ac, evc) =
-                proto.snapshot_to_store(&mut store, "art-e2e-lab05", "2026-12-27T14:00:03Z")?;
+                proto.snapshot_to_store(&mut store, "art-e2e-lab21", "2026-12-27T14:00:03Z")?;
             assert_eq!(rec.state, NetProtocolState::Closed);
             assert_eq!(evc.verdict, EvidenceVerdict::Pass);
+            assert_eq!(evc.scope.lab_id, "LAB-21");
+            assert_eq!(evc.check_id, "chk-lab21-net-protocol-framing");
             Ok(ac.content_digest.into_bytes())
         },
     )
     .unwrap();
     assert!(store
-        .get(&String::from_utf8(out_05.output_bytes).unwrap())
+        .get(&String::from_utf8(out_21.output_bytes).unwrap())
         .is_ok());
 
     // 6. Executar LAB-24 sob ExecutionBroker

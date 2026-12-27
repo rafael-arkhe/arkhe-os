@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::canonical::{canonical_struct_digest, sha256_digest};
 use crate::contracts::{
@@ -18,49 +18,9 @@ use crate::contracts::{
     FhsMountPolicy, IdempotencyLedger, LifecycleRecord, LifecycleState, NetworkEgress,
     ResourceBudget, TrustZone, UniversalComponentContract, UsfError, SCHEMA_EC_V1,
 };
-
-/// Veredito de decisão do `PolicyEngine`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum PolicyVerdict {
-    Allow,
-    Deny,
-}
-
-/// Solicitação de avaliação ao `PolicyEngine`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PolicyRequest {
-    pub identity: String,
-    pub lab_id: String,
-    pub trust_zone: TrustZone,
-    pub requested_permissions: Vec<String>,
-    pub target_ports: Vec<String>,
-    pub scope: ExecutionScope,
-}
-
-/// Decisão emitida pelo `PolicyEngine` com digest verificável.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PolicyDecision {
-    pub decision_id: String,
-    pub identity: String,
-    pub lab_id: String,
-    pub trust_zone: TrustZone,
-    pub scope: ExecutionScope,
-    pub verdict: PolicyVerdict,
-    pub granted_permissions: Vec<String>,
-    pub reason: String,
-    pub decision_digest: String,
-}
-
-/// Submissão de `Settings` (`P7`) tratada exclusivamente como `Intent` (`USF-I15` / `TH-12`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SettingsIntent {
-    pub actor_identity: String,
-    pub setting_key: String,
-    pub new_value: String,
-    pub trust_zone: TrustZone,
-    pub scope: ExecutionScope,
-}
+pub use crate::contracts::{
+    PolicyDecision, PolicyRequest, PolicyVerdict, SettingsIntent, SCHEMA_POLICY_DECISION_V1,
+};
 
 /// Regra explícita de permissão no `PolicyEngine`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -162,8 +122,10 @@ impl PolicyEngine {
         )
     }
 
-    /// Verifica a integridade criptográfica do digest de uma `PolicyDecision`.
+    /// Verifica o contrato fechado (`schema_version`) e a integridade criptográfica do digest
+    /// de uma `PolicyDecision`.
     pub fn verify_decision(&self, decision: &PolicyDecision) -> Result<(), UsfError> {
+        decision.validate()?;
         let recomputed = compute_decision_digest(decision)?;
         if recomputed != decision.decision_digest {
             return Err(UsfError::PolicyDenied {
@@ -321,6 +283,7 @@ impl PolicyEngine {
         reason: String,
     ) -> Result<PolicyDecision, UsfError> {
         let mut decision = PolicyDecision {
+            schema_version: SCHEMA_POLICY_DECISION_V1.to_string(),
             decision_id,
             identity: req.identity.clone(),
             lab_id: req.lab_id.clone(),
@@ -346,6 +309,7 @@ fn scope_rank(scope: ExecutionScope) -> u8 {
 
 #[derive(Serialize)]
 struct PolicyDecisionDigestView<'a> {
+    schema_version: &'a str,
     decision_id: &'a str,
     identity: &'a str,
     lab_id: &'a str,
@@ -358,6 +322,7 @@ struct PolicyDecisionDigestView<'a> {
 
 fn compute_decision_digest(decision: &PolicyDecision) -> Result<String, UsfError> {
     let view = PolicyDecisionDigestView {
+        schema_version: &decision.schema_version,
         decision_id: &decision.decision_id,
         identity: &decision.identity,
         lab_id: &decision.lab_id,

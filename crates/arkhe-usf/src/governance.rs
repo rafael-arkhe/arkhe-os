@@ -9,6 +9,10 @@
 //! - Orçamento de recursos por `TrustZone` (`Z0..Z6`) e idempotência `ERR_IDEMPOTENCY_CONFLICT`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Instant;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -985,6 +989,70 @@ pub struct ExecutionOutcome {
     pub replayed_from_idempotency: bool,
 }
 
+/// Relógio monotônico injetável utilizado pelo `ExecutionBroker` para enforçar
+/// `ec.timeout_ms` de modo determinístico e *fail-closed*.
+pub trait ExecutionClock: fmt::Debug + Send + Sync {
+    /// Retorna o instante atual em milissegundos em uma escala monotônica.
+    fn now_ms(&self) -> u64;
+}
+
+/// Relógio monotônico padrão baseado em `std::time::Instant`.
+#[derive(Debug)]
+pub struct MonotonicSystemClock {
+    origin: Instant,
+}
+
+impl MonotonicSystemClock {
+    pub fn new() -> Self {
+        Self {
+            origin: Instant::now(),
+        }
+    }
+}
+
+impl Default for MonotonicSystemClock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ExecutionClock for MonotonicSystemClock {
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+}
+
+/// Relógio determinístico controlável em testes e simulações para validar
+/// enforcement *fail-closed* de `ec.timeout_ms` sem depender de `sleep`.
+#[derive(Debug, Clone)]
+pub struct DeterministicClock {
+    now_ms: Arc<AtomicU64>,
+}
+
+impl DeterministicClock {
+    pub fn new(initial_ms: u64) -> Self {
+        Self {
+            now_ms: Arc::new(AtomicU64::new(initial_ms)),
+        }
+    }
+
+    pub fn advance_ms(&self, delta_ms: u64) -> u64 {
+        self.now_ms
+            .fetch_add(delta_ms, Ordering::SeqCst)
+            .saturating_add(delta_ms)
+    }
+
+    pub fn set_ms(&self, value_ms: u64) {
+        self.now_ms.store(value_ms, Ordering::SeqCst);
+    }
+}
+
+impl ExecutionClock for DeterministicClock {
+    fn now_ms(&self) -> u64 {
+        self.now_ms.load(Ordering::SeqCst)
+    }
+}
+
 /// Único ponto autorizado a emitir `EC` autenticado e iniciar execuções (`USF-I04`).
 #[derive(Debug)]
 pub struct ExecutionBroker {
@@ -993,17 +1061,33 @@ pub struct ExecutionBroker {
     counter: u64,
     idempotency: IdempotencyLedger<(String, Vec<u8>)>,
     last_sequence_by_stream: BTreeMap<String, u64>,
+    clock: Arc<dyn ExecutionClock>,
 }
 
 impl ExecutionBroker {
     pub fn new(broker_id: impl Into<String>, broker_secret: impl Into<String>) -> Self {
+        Self::with_clock(broker_id, broker_secret, Arc::new(MonotonicSystemClock::new()))
+    }
+
+    /// Constrói um `ExecutionBroker` com relógio explícito (ex.: `DeterministicClock`).
+    pub fn with_clock(
+        broker_id: impl Into<String>,
+        broker_secret: impl Into<String>,
+        clock: Arc<dyn ExecutionClock>,
+    ) -> Self {
         Self {
             broker_id: broker_id.into(),
             broker_secret: broker_secret.into(),
             counter: 0,
             idempotency: IdempotencyLedger::new(),
             last_sequence_by_stream: BTreeMap::new(),
+            clock,
         }
+    }
+
+    /// Substitui o relógio utilizado para medir `ec.timeout_ms`.
+    pub fn set_clock(&mut self, clock: Arc<dyn ExecutionClock>) {
+        self.clock = clock;
     }
 
     pub fn broker_id(&self) -> &str {
@@ -1323,10 +1407,29 @@ impl ExecutionBroker {
             }
         }
 
+        let clock = Arc::clone(&self.clock);
         let ((output_digest, output_bytes), replayed) =
             self.idempotency
                 .execute_once(&ec.idempotency_key, &event.payload_digest, || {
-                    let bytes = executor()?;
+                    let start_ms = clock.now_ms();
+                    let result = executor();
+                    let end_ms = clock.now_ms();
+                    let elapsed_ms = end_ms.checked_sub(start_ms).ok_or_else(|| {
+                        UsfError::ExecutionFailed {
+                            detail: format!(
+                                "relógio não monotônico detectado durante execução '{}' (início={}ms, fim={}ms)",
+                                ec.execution_id, start_ms, end_ms
+                            ),
+                        }
+                    })?;
+                    if elapsed_ms > ec.timeout_ms {
+                        return Err(UsfError::ExecutionTimeout {
+                            execution_id: ec.execution_id.clone(),
+                            timeout_ms: ec.timeout_ms,
+                            elapsed_ms,
+                        });
+                    }
+                    let bytes = result?;
                     let digest = sha256_digest(&bytes);
                     Ok((digest, bytes))
                 })?;

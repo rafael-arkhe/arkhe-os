@@ -2,6 +2,7 @@
 //! e teste E2E integrando `LAB-06` (Compiler) -> `LAB-03` (Stack VM) -> `LAB-12` (KV/WAL).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use arkhe_usf::canonical::{
     canonical_json_digest_bytes, canonical_struct_digest, canonicalize_jcs_bytes,
@@ -19,8 +20,8 @@ use arkhe_usf::contracts::{
     SCHEMA_POLICY_DECISION_V1, SCHEMA_UCC_V1,
 };
 use arkhe_usf::governance::{
-    invoke_component_guarded, ExecutionBroker, PolicyDecision, PolicyEngine, PolicyRequest,
-    PolicyRule, PolicyVerdict, SettingsIntent,
+    invoke_component_guarded, DeterministicClock, ExecutionBroker, PolicyDecision, PolicyEngine,
+    PolicyRequest, PolicyRule, PolicyVerdict, SettingsIntent,
 };
 use arkhe_usf::labs::{
     bytecode_schema_ref, Lab01SystemControl, Lab03StackVm, Lab06ExprCompiler, Lab12KvWalStore,
@@ -2298,4 +2299,96 @@ fn test_fhs_mount_policy_fail_closed_blocks_root_and_tmp_exec() {
         Err(UsfError::SchemaValidation { .. })
     ));
     assert_eq!(side_effects, 0);
+}
+
+// ============================================================================
+// Cenário 22: Enforcement fail-closed de ec.timeout_ms no ExecutionBroker
+// ============================================================================
+#[test]
+fn scenario_22_execution_broker_enforces_timeout_ms_fail_closed() {
+    let clock = DeterministicClock::new(1_000);
+    let mut broker = ExecutionBroker::with_clock(
+        "broker-timeout-22",
+        "secret-timeout-22",
+        Arc::new(clock.clone()),
+    );
+
+    let mut policy = PolicyEngine::new();
+    policy.add_rule(PolicyRule {
+        identity: "runner".to_string(),
+        lab_id: "LAB-06".to_string(),
+        trust_zone: TrustZone::Z2,
+        max_scope: ExecutionScope::Lab,
+        allowed_permissions: BTreeSet::from(["artifact.write".to_string()]),
+        allowed_ports: BTreeSet::from(["bytecode_out".to_string()]),
+    });
+
+    let art = sample_digest(b"compiler-timeout-bin");
+    let ucc = Lab06ExprCompiler::ucc(art.clone());
+    let lc = LifecycleRecord::new(&ucc.component_id, &art);
+    let decision = policy
+        .evaluate(&PolicyRequest {
+            identity: "runner".to_string(),
+            lab_id: "LAB-06".to_string(),
+            trust_zone: TrustZone::Z2,
+            requested_permissions: vec!["artifact.write".to_string()],
+            target_ports: vec!["bytecode_out".to_string()],
+            scope: ExecutionScope::Lab,
+        })
+        .unwrap();
+
+    let ec = broker
+        .issue_execution_contract(
+            &ucc,
+            &lc,
+            &policy,
+            &decision,
+            TrustZone::Z2,
+            "idem-timeout-scenario-22",
+            default_budget(),
+            250,
+        )
+        .unwrap();
+
+    let payload_digest = sample_digest(b"timeout-payload");
+    let ev1 = sample_event("idem-timeout-scenario-22", &payload_digest, 1);
+
+    // 1. Execução que excede ec.timeout_ms (251ms > 250ms) -> ERR_EXECUTION_TIMEOUT fail-closed
+    let clock_over = clock.clone();
+    let timed_out = broker.execute(&ec, &lc, &ev1, move || {
+        clock_over.advance_ms(251);
+        Ok(b"stale-output-must-be-discarded".to_vec())
+    });
+    assert!(matches!(
+        timed_out,
+        Err(UsfError::ExecutionTimeout {
+            timeout_ms: 250,
+            elapsed_ms: 251,
+            ..
+        })
+    ));
+    assert!(timed_out
+        .unwrap_err()
+        .to_string()
+        .contains("ERR_EXECUTION_TIMEOUT"));
+
+    // 2. Relógio regressivo (não monotônico) também falha fechado sem gravar idempotência
+    let clock_back = clock.clone();
+    let regressed = broker.execute(&ec, &lc, &ev1, move || {
+        clock_back.set_ms(500);
+        Ok(b"non-monotonic-clock".to_vec())
+    });
+    assert!(matches!(regressed, Err(UsfError::ExecutionFailed { .. })));
+
+    // 3. Como timeout e regressão não gravam no IdempotencyLedger nem avançam sequence_no,
+    // uma nova tentativa com o mesmo sequence_no=1 concluindo no limite exato (250ms) é aceita
+    let clock_exact = clock.clone();
+    let ok_outcome = broker
+        .execute(&ec, &lc, &ev1, move || {
+            clock_exact.advance_ms(250);
+            Ok(b"within-timeout-output".to_vec())
+        })
+        .expect("execução exatamente em ec.timeout_ms (250ms) deve ser aceita");
+    assert!(!ok_outcome.replayed_from_idempotency);
+    assert_eq!(ok_outcome.output_bytes, b"within-timeout-output");
 }

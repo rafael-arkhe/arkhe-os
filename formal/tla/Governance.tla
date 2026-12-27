@@ -20,8 +20,13 @@ CastVote(m) ==
        THEN decision' = "APPROVED"
        ELSE decision' = decision
 
+Terminated ==
+    /\ votes = Members
+    /\ UNCHANGED <<votes, decision>>
+
 Next ==
-    \E m \in Members: CastVote(m)
+    \/ \E m \in Members: CastVote(m)
+    \/ Terminated
 
 Spec == Init /\ [][Next]_<<votes, decision>>
 

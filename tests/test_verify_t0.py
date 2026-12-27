@@ -5,6 +5,7 @@ Valida o contrato fail-closed de integridade SHA-256 e disciplina epistêmica τ
   marcados como `normative: true` e `tau: "LEMMA"`;
 - rejeita divergência de digest SHA-256 sem resselagem de `T0.json`;
 - rejeita placeholder `"<hash>"` em `signatures.git_commit`;
+- rejeita `signatures.sigstore_bundle` apontando para arquivo ausente ou inválido;
 - aceita pacotes íntegros com stubs honestamente classificados como `tau: "PENDING"`;
 - valida o pacote real `arkhe-t0/` do repositório.
 """
@@ -31,6 +32,7 @@ def _write_t0_package(
     files: dict[str, tuple[bytes, str, bool]],
     *,
     git_commit: str = VALID_GIT_COMMIT,
+    sigstore_bundle: object = None,
 ) -> None:
     artifacts = []
     for rel_path, (content, tau, normative) in sorted(files.items()):
@@ -47,15 +49,19 @@ def _write_t0_package(
             }
         )
 
+    signatures: dict[str, object] = {
+        "git_commit": git_commit,
+        "sigstore_bundle": sigstore_bundle,
+    }
+    if sigstore_bundle is None:
+        signatures["sigstore_bundle_note"] = "Assinatura Sigstore pendente em ambiente de teste."
+
     manifest = {
         "schema_version": "arkhe-t0-v1",
         "t0_date": "2026-10-31T00:00:00Z",
         "hash_algorithm": "sha256-hex-lowercase",
         "artifacts": artifacts,
-        "signatures": {
-            "git_commit": git_commit,
-            "sigstore_bundle": "T0.json.bundle",
-        },
+        "signatures": signatures,
     }
     (pkg_dir / "T0.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
@@ -145,6 +151,18 @@ def test_verify_t0_rejects_empty_lemma_stub(tmp_path: Path) -> None:
     assert res_headers.returncode != 0, res_headers.stdout + res_headers.stderr
     assert "empty stub" in res_headers.stdout
 
+    # Caso 6: texto curto (<= 30 bytes) com 2 linhas não-cabeçalho marcado como LEMMA
+    tiny_body_case = tmp_path / "tiny_body_stub"
+    _write_t0_package(
+        tiny_body_case,
+        {
+            "specs/tiny-stub.md": (b"linha 1\nlinha 2\n", "LEMMA", True),
+        },
+    )
+    res_tiny = _run_verify(tiny_body_case)
+    assert res_tiny.returncode == 1, res_tiny.stdout + res_tiny.stderr
+    assert "<= 30 bytes" in res_tiny.stdout
+
 
 def test_verify_t0_rejects_invalid_json_lemma(tmp_path: Path) -> None:
     """JSON malformado marcado como LEMMA deve ser rejeitado de forma fail-closed."""
@@ -221,8 +239,75 @@ def test_verify_t0_accepts_valid_package_with_pending_stubs(tmp_path: Path) -> N
     assert res.returncode == 0, res.stdout + res.stderr
 
 
+def test_verify_t0_rejects_missing_sigstore_bundle(tmp_path: Path) -> None:
+    """Rejeita signatures.sigstore_bundle quando aponta para arquivo inexistente."""
+    pkg = tmp_path / "missing_sigstore_bundle"
+    body = b"# Metodo Tau\n\nEspecificacao normativa completa com mais de trinta bytes.\n"
+    _write_t0_package(
+        pkg,
+        {
+            "method/tau.md": (body, "LEMMA", True),
+        },
+        sigstore_bundle="T0.json.bundle",
+    )
+    res = _run_verify(pkg)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "sigstore_bundle" in res.stdout
+    assert "missing file" in res.stdout
+
+
+def test_verify_t0_accepts_existing_sigstore_bundle(tmp_path: Path) -> None:
+    """Aceita signatures.sigstore_bundle quando o arquivo referenciado existe no pacote."""
+    pkg = tmp_path / "existing_sigstore_bundle"
+    body = b"# Metodo Tau\n\nEspecificacao normativa completa com mais de trinta bytes.\n"
+    _write_t0_package(
+        pkg,
+        {
+            "method/tau.md": (body, "LEMMA", True),
+        },
+        sigstore_bundle="T0.json.bundle",
+    )
+    (pkg / "T0.json.bundle").write_text(
+        '{"mediaType": "application/vnd.dev.sigstore.bundle+json;version=0.1"}\n',
+        encoding="utf-8",
+    )
+    res = _run_verify(pkg)
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_verify_t0_rejects_invalid_sigstore_bundle_value(tmp_path: Path) -> None:
+    """Rejeita caminhos vazios, travessia de diretório ou tipos inválidos em sigstore_bundle."""
+    body = b"# Metodo Tau\n\nEspecificacao normativa completa com mais de trinta bytes.\n"
+    for case_name, invalid_value in (
+        ("empty_string", ""),
+        ("path_traversal", "../outside.bundle"),
+        ("invalid_type", 123),
+    ):
+        pkg = tmp_path / f"invalid_sigstore_{case_name}"
+        _write_t0_package(
+            pkg,
+            {
+                "method/tau.md": (body, "LEMMA", True),
+            },
+            sigstore_bundle=invalid_value,
+        )
+        res = _run_verify(pkg)
+        assert res.returncode == 1, f"{case_name}: {res.stdout + res.stderr}"
+        assert "sigstore_bundle" in res.stdout
+
+
 def test_verify_t0_live_package_integrity() -> None:
     """Valida que o pacote real arkhe-t0/ passa 100% em verify_t0.sh."""
+    manifest = json.loads((LIVE_T0_DIR / "T0.json").read_text(encoding="utf-8"))
+    signatures = manifest["signatures"]
+    bundle = signatures.get("sigstore_bundle")
+    if bundle is None:
+        assert signatures.get("sigstore_bundle_note"), (
+            "T0.json com sigstore_bundle=null deve declarar sigstore_bundle_note explícita"
+        )
+    else:
+        assert (LIVE_T0_DIR / bundle).is_file(), f"Bundle ausente: {bundle}"
+
     res_default = _run_verify()
     assert res_default.returncode == 0, res_default.stdout + res_default.stderr
     res_explicit = _run_verify(LIVE_T0_DIR)

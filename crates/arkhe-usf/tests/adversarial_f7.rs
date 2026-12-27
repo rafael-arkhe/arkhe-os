@@ -3,6 +3,10 @@
 //! `LAB-05` (Network Protocol) e `LAB-24` (Memory Allocator C11).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::PathBuf;
+use std::process::Command;
 
 use arkhe_usf::canonical::{canonical_struct_digest, parse_closed_json, sha256_digest};
 use arkhe_usf::contracts::{
@@ -14,10 +18,11 @@ use arkhe_usf::governance::{
     invoke_component_guarded, ExecutionBroker, PolicyEngine, PolicyRequest, PolicyRule,
 };
 use arkhe_usf::labs_f7::{
-    default_repo_root, AllocatorArenaConfig, BTreeWalConfig, BTreeWalReceipt, HttpServerC11Receipt,
-    HttpServerLimits, Lab02BTreeWalDb, Lab04HttpServerC11, Lab05NetProtocol,
-    Lab24MemoryAllocatorC11, MemoryAllocatorC11Receipt, NetProtocolLimits, NetProtocolReceipt,
-    NetProtocolState, WalOp, NET_FRAME_FLAG_FIN, NET_FRAME_MAGIC, NET_FRAME_VERSION,
+    default_repo_root, AllocatorArenaConfig, BTreeWalConfig, BTreeWalReceipt, C11ArtifactBinding,
+    C11SanitizerEvidence, HttpServerC11Receipt, HttpServerLimits, Lab02BTreeWalDb,
+    Lab04HttpServerC11, Lab05NetProtocol, Lab24MemoryAllocatorC11, MemoryAllocatorC11Receipt,
+    NetProtocolLimits, NetProtocolReceipt, NetProtocolState, WalOp, NET_FRAME_FLAG_FIN,
+    NET_FRAME_MAGIC, NET_FRAME_VERSION,
 };
 use arkhe_usf::orchestrator::BuildOrchestrator;
 use arkhe_usf::store::ArtifactStore;
@@ -715,4 +720,275 @@ fn e2e_f7_four_labs_orchestrated_via_execution_broker() {
     // 8. Confirma os 4 labs distintos no Bloco F7 (11 -> 15/25 laboratórios verificados)
     let lab_ids: BTreeSet<&str> = manifests.iter().map(|m| m.lab_id.as_str()).collect();
     assert_eq!(lab_ids.len(), 4);
+}
+
+struct TempBuildDirGuard(PathBuf);
+
+impl Drop for TempBuildDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn tool_available(program: &str) -> bool {
+    match Command::new(program).arg("--version").output() {
+        Ok(out) => out.status.success(),
+        Err(err) if err.kind() == ErrorKind::NotFound => false,
+        Err(_) => false,
+    }
+}
+
+// ============================================================================
+// Teste Consumidor Diferencial C11 (falha se deletado ou houver regressão):
+// Compila e executa os binários reais `test_memory_allocator` (ASan+UBSan) e
+// `test_http_server` (ASan+UBSan e TSan), vinculando os digests dos binários e
+// relatórios ao recibo `EVC PASS` de `LAB-04` e `LAB-24`, além de validar a
+// integração de `test-c-labs` em `justfile` e `.github/workflows/ci.yml`.
+// ============================================================================
+#[test]
+fn c11_real_sanitizers_parity_for_lab04_and_lab24() {
+    let repo_root = default_repo_root();
+
+    // 1. Contrato de integração no pipeline oficial (`justfile` e `ci.yml`)
+    let justfile_text = fs::read_to_string(repo_root.join("justfile"))
+        .expect("justfile deve existir na raiz do repositório");
+    assert!(
+        justfile_text.contains("test: test-c-labs") || justfile_text.contains("just test-c-labs"),
+        "receita `test:` em justfile deve encadear `test-c-labs`"
+    );
+    assert!(
+        justfile_text.contains("make -C c-systems-labs check-headers test-asan test-tsan"),
+        "receita `test-c-labs` em justfile deve executar check-headers, test-asan e test-tsan"
+    );
+
+    let ci_yml_text = fs::read_to_string(repo_root.join(".github/workflows/ci.yml"))
+        .expect(".github/workflows/ci.yml deve existir");
+    assert!(
+        ci_yml_text.contains("test-c-labs:")
+            && ci_yml_text.contains("make -C c-systems-labs check-headers test-asan test-tsan"),
+        ".github/workflows/ci.yml deve conter job `test-c-labs` executando check-headers, test-asan e test-tsan"
+    );
+
+    // 2. Verifica disponibilidade de toolchain C11 (`make` + `cc`/`gcc`)
+    let has_make = tool_available("make");
+    let has_cc = tool_available("cc") || tool_available("gcc");
+    if !(has_make && has_cc) {
+        assert!(
+            std::env::var_os("ARKHE_REQUIRE_C_TOOLCHAIN").is_none(),
+            "ARKHE_REQUIRE_C_TOOLCHAIN definido, mas make/cc não estão disponíveis"
+        );
+        return;
+    }
+
+    // 3. Compila os alvos reais em diretório temporário isolado (sem sujar a árvore git)
+    let tmp_build = std::env::temp_dir().join(format!(
+        "arkhe-usf-f7-c11-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _guard = TempBuildDirGuard(tmp_build.clone());
+    let build_arg = format!("BUILD_DIR={}", tmp_build.display());
+    let asan_alloc_bin = tmp_build.join("asan/test_memory_allocator");
+    let asan_http_bin = tmp_build.join("asan/test_http_server");
+    let tsan_http_bin = tmp_build.join("tsan/test_http_server");
+
+    let make_out = Command::new("make")
+        .arg("-C")
+        .arg(repo_root.join("c-systems-labs"))
+        .arg(&build_arg)
+        .arg("check-headers")
+        .arg(&asan_alloc_bin)
+        .arg(&asan_http_bin)
+        .arg(&tsan_http_bin)
+        .output()
+        .expect("falha ao invocar make para c-systems-labs");
+    assert!(
+        make_out.status.success(),
+        "compilação C11 (check-headers + ASan/UBSan + TSan) falhou fail-closed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&make_out.stdout),
+        String::from_utf8_lossy(&make_out.stderr),
+    );
+
+    // 4. Execução real fail-closed de LAB-24 (`test_memory_allocator` sob ASan+UBSan)
+    let alloc_run = Command::new(&asan_alloc_bin)
+        .output()
+        .expect("falha ao executar binário ASan+UBSan test_memory_allocator");
+    assert!(
+        alloc_run.status.success(),
+        "binário C11 test_memory_allocator (ASan+UBSan) falhou fail-closed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&alloc_run.stdout),
+        String::from_utf8_lossy(&alloc_run.stderr),
+    );
+    let alloc_stdout = String::from_utf8_lossy(&alloc_run.stdout);
+    assert!(
+        alloc_stdout.contains("0 falhas"),
+        "relatório de test_memory_allocator deve confirmar '0 falhas', obtido:\n{alloc_stdout}"
+    );
+    let alloc_bin_bytes =
+        fs::read(&asan_alloc_bin).expect("falha ao ler binário test_memory_allocator");
+    let mut alloc_report_bytes = alloc_run.stdout.clone();
+    alloc_report_bytes.extend_from_slice(&alloc_run.stderr);
+    let alloc_evidence = C11SanitizerEvidence {
+        binary_path: "c-systems-labs/build/asan/test_memory_allocator".to_string(),
+        binary_sha256: sha256_digest(&alloc_bin_bytes),
+        report_sha256: sha256_digest(&alloc_report_bytes),
+        sanitizers_executed: vec!["address".to_string(), "undefined".to_string()],
+    };
+
+    // 5. Execução real fail-closed de LAB-04 (`test_http_server` sob ASan+UBSan e TSan)
+    let http_asan_run = Command::new(&asan_http_bin)
+        .output()
+        .expect("falha ao executar binário ASan+UBSan test_http_server");
+    assert!(
+        http_asan_run.status.success(),
+        "binário C11 test_http_server (ASan+UBSan) falhou fail-closed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&http_asan_run.stdout),
+        String::from_utf8_lossy(&http_asan_run.stderr),
+    );
+    assert!(
+        String::from_utf8_lossy(&http_asan_run.stdout).contains("0 falhas"),
+        "relatório ASan+UBSan de test_http_server deve confirmar '0 falhas'"
+    );
+
+    let http_tsan_run = Command::new(&tsan_http_bin)
+        .output()
+        .expect("falha ao executar binário TSan test_http_server");
+    assert!(
+        http_tsan_run.status.success(),
+        "binário C11 test_http_server (TSan) falhou fail-closed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&http_tsan_run.stdout),
+        String::from_utf8_lossy(&http_tsan_run.stderr),
+    );
+    assert!(
+        String::from_utf8_lossy(&http_tsan_run.stdout).contains("0 falhas"),
+        "relatório TSan de test_http_server deve confirmar '0 falhas'"
+    );
+
+    let mut http_bin_bundle =
+        fs::read(&asan_http_bin).expect("falha ao ler binário ASan test_http_server");
+    http_bin_bundle.extend_from_slice(
+        &fs::read(&tsan_http_bin).expect("falha ao ler binário TSan test_http_server"),
+    );
+    let mut http_report_bundle = http_asan_run.stdout.clone();
+    http_report_bundle.extend_from_slice(&http_asan_run.stderr);
+    http_report_bundle.extend_from_slice(&http_tsan_run.stdout);
+    http_report_bundle.extend_from_slice(&http_tsan_run.stderr);
+    let http_evidence = C11SanitizerEvidence {
+        binary_path: "c-systems-labs/build/{asan,tsan}/test_http_server".to_string(),
+        binary_sha256: sha256_digest(&http_bin_bundle),
+        report_sha256: sha256_digest(&http_report_bundle),
+        sanitizers_executed: vec![
+            "address".to_string(),
+            "undefined".to_string(),
+            "thread".to_string(),
+        ],
+    };
+
+    // 6. Vincular evidência real de sanitizers aos recibos AC + EVC PASS de LAB-04 e LAB-24
+    let mut store = ArtifactStore::new();
+    let (http_receipt, http_ac, http_evc) =
+        Lab04HttpServerC11::execute_to_store_with_sanitizer_evidence(
+            b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n",
+            HttpServerLimits::default(),
+            &repo_root,
+            &http_evidence,
+            &mut store,
+            "art-lab04-sanitizers-parity",
+            "2026-12-27T14:10:00Z",
+        )
+        .unwrap();
+    assert!(http_receipt.c11_binding.sanitizer_suite_verified);
+    assert_eq!(
+        http_receipt.c11_binding.sanitizer_binary_sha256.as_deref(),
+        Some(http_evidence.binary_sha256.as_str())
+    );
+    assert_eq!(
+        http_receipt.c11_binding.sanitizer_report_sha256.as_deref(),
+        Some(http_evidence.report_sha256.as_str())
+    );
+    assert_eq!(http_evc.verdict, EvidenceVerdict::Pass);
+    assert_eq!(http_evc.subject_artifact_digest, http_ac.content_digest);
+    assert!(http_evc
+        .artifact_refs
+        .contains(&http_evidence.binary_sha256));
+    assert!(http_evc
+        .artifact_refs
+        .contains(&http_evidence.report_sha256));
+    assert!(http_ac.input_digests.contains(&http_evidence.binary_sha256));
+    assert!(http_ac.input_digests.contains(&http_evidence.report_sha256));
+
+    let mut alloc = Lab24MemoryAllocatorC11::new(AllocatorArenaConfig::default()).unwrap();
+    let p = alloc.calloc(4, 16).unwrap();
+    alloc.free(p).unwrap();
+    let (alloc_receipt, alloc_ac, alloc_evc) = alloc
+        .execute_to_store_with_sanitizer_evidence(
+            &repo_root,
+            &alloc_evidence,
+            &mut store,
+            "art-lab24-sanitizers-parity",
+            "2026-12-27T14:10:01Z",
+        )
+        .unwrap();
+    assert!(alloc_receipt.c11_binding.sanitizer_suite_verified);
+    assert_eq!(
+        alloc_receipt.c11_binding.sanitizer_binary_sha256.as_deref(),
+        Some(alloc_evidence.binary_sha256.as_str())
+    );
+    assert_eq!(
+        alloc_receipt.c11_binding.sanitizer_report_sha256.as_deref(),
+        Some(alloc_evidence.report_sha256.as_str())
+    );
+    assert_eq!(alloc_evc.verdict, EvidenceVerdict::Pass);
+    assert_eq!(alloc_evc.subject_artifact_digest, alloc_ac.content_digest);
+    assert!(alloc_evc
+        .artifact_refs
+        .contains(&alloc_evidence.binary_sha256));
+    assert!(alloc_evc
+        .artifact_refs
+        .contains(&alloc_evidence.report_sha256));
+    assert!(alloc_ac
+        .input_digests
+        .contains(&alloc_evidence.binary_sha256));
+    assert!(alloc_ac
+        .input_digests
+        .contains(&alloc_evidence.report_sha256));
+
+    // 7. Casos negativos fail-closed: sanitizer obrigatório ausente, digest malformado e campo extra
+    let incomplete_http_evidence = C11SanitizerEvidence {
+        sanitizers_executed: vec!["address".to_string(), "undefined".to_string()],
+        ..http_evidence.clone()
+    };
+    assert!(matches!(
+        Lab04HttpServerC11::execute_to_store_with_sanitizer_evidence(
+            b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n",
+            HttpServerLimits::default(),
+            &repo_root,
+            &incomplete_http_evidence,
+            &mut store,
+            "art-lab04-missing-tsan",
+            "2026-12-27T14:10:02Z",
+        ),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let bad_digest_evidence = C11SanitizerEvidence {
+        binary_sha256: "not-a-valid-sha256".to_string(),
+        ..alloc_evidence
+    };
+    assert!(matches!(
+        alloc.execute_to_store_with_sanitizer_evidence(
+            &repo_root,
+            &bad_digest_evidence,
+            &mut store,
+            "art-lab24-bad-digest",
+            "2026-12-27T14:10:03Z",
+        ),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    assert!(parse_closed_json::<C11ArtifactBinding>(br#"{"extra_field":true}"#).is_err());
+    assert!(parse_closed_json::<C11SanitizerEvidence>(br#"{"extra_field":true}"#).is_err());
 }

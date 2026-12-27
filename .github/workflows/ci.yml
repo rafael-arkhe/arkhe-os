@@ -72,6 +72,17 @@ jobs:
           enable-sccache: "true"
       - run: cargo test --all-features
 
+  test-c-labs:
+    name: "test-c-labs (C11 ASan/UBSan/TSan)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: "Executar laboratórios C11 (check-headers, ASan+UBSan e TSan)"
+        run: make -C c-systems-labs check-headers test-asan test-tsan
+
   check-targets:
     name: "check all targets"
     runs-on: ubuntu-latest

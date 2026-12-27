@@ -407,9 +407,8 @@ dependencies = [
 [[package]]
 name = "arkhe-core"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=233faf80c5cb27573519b7e07a8a6c13c92377ca#233faf80c5cb27573519b7e07a8a6c13c92377ca"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=ed9f2a4918998b196b3b2b1ad0be9043c8968412#ed9f2a4918998b196b3b2b1ad0be9043c8968412"
 dependencies = [
- "arkhe-mmr",
  "async-trait",
  "blake3",
  "serde",
@@ -420,13 +419,17 @@ dependencies = [
 [[package]]
 name = "arkhe-core"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=ed9f2a4918998b196b3b2b1ad0be9043c8968412#ed9f2a4918998b196b3b2b1ad0be9043c8968412"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=eda8974b9afb41690976e9733affa78a17e9c852#eda8974b9afb41690976e9733affa78a17e9c852"
 dependencies = [
+ "arkhe-mmr 0.3.0 (git+https://github.com/rafael-arkhe/arkhe?rev=3ee91a556caa1c2cf21b193ba73d2ec3671de292)",
  "async-trait",
  "blake3",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -498,12 +501,22 @@ dependencies = [
 [[package]]
 name = "arkhe-l10n"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=230d672c33345c74e6629334532247ffc350f3b6#230d672c33345c74e6629334532247ffc350f3b6"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=eda8974b9afb41690976e9733affa78a17e9c852#eda8974b9afb41690976e9733affa78a17e9c852"
 
 [[package]]
 name = "arkhe-mmr"
 version = "0.3.0"
 source = "git+https://github.com/rafael-arkhe/arkhe?rev=19278761d4f84f319fc48601d936894675e31edc#19278761d4f84f319fc48601d936894675e31edc"
+dependencies = [
+ "blake3",
+ "hex",
+ "serde",
+]
+
+[[package]]
+name = "arkhe-mmr"
+version = "0.3.0"
+source = "git+https://github.com/rafael-arkhe/arkhe?rev=3ee91a556caa1c2cf21b193ba73d2ec3671de292#3ee91a556caa1c2cf21b193ba73d2ec3671de292"
 dependencies = [
  "blake3",
  "hex",
@@ -568,7 +581,7 @@ name = "arkhe-os-verify"
 version = "0.1.0"
 dependencies = [
  "arkhe-l10n",
- "arkhe-mmr",
+ "arkhe-mmr 0.3.0 (git+https://github.com/rafael-arkhe/arkhe?rev=19278761d4f84f319fc48601d936894675e31edc)",
  "arkhe-os-core",
  "arkhe-pqc-core 0.2.0",
  "arkhe-verify-primitives 0.2.0",
@@ -634,10 +647,10 @@ dependencies = [
 [[package]]
 name = "arkhe-runtime-client"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=233faf80c5cb27573519b7e07a8a6c13c92377ca#233faf80c5cb27573519b7e07a8a6c13c92377ca"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=eda8974b9afb41690976e9733affa78a17e9c852#eda8974b9afb41690976e9733affa78a17e9c852"
 dependencies = [
- "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=233faf80c5cb27573519b7e07a8a6c13c92377ca)",
- "arkhe-telemetry 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=233faf80c5cb27573519b7e07a8a6c13c92377ca)",
+ "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=eda8974b9afb41690976e9733affa78a17e9c852)",
+ "arkhe-telemetry 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain?rev=eda8974b9afb41690976e9733affa78a17e9c852)",
  "base64 0.22.1",
  "chrono",
  "ed25519-dalek 2.2.0",
@@ -716,8 +729,12 @@ dependencies = [
 [[package]]
 name = "arkhe-telemetry"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=233faf80c5cb27573519b7e07a8a6c13c92377ca#233faf80c5cb27573519b7e07a8a6c13c92377ca"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7e7bd10cf9052acaa17bca9fcac039c250f9e66f#7e7bd10cf9052acaa17bca9fcac039c250f9e66f"
 dependencies = [
+ "axum",
+ "axum-prometheus",
+ "metrics",
+ "metrics-exporter-prometheus",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
@@ -731,12 +748,8 @@ dependencies = [
 [[package]]
 name = "arkhe-telemetry"
 version = "0.1.0"
-source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=7e7bd10cf9052acaa17bca9fcac039c250f9e66f#7e7bd10cf9052acaa17bca9fcac039c250f9e66f"
+source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=eda8974b9afb41690976e9733affa78a17e9c852#eda8974b9afb41690976e9733affa78a17e9c852"
 dependencies = [
- "axum",
- "axum-prometheus",
- "metrics",
- "metrics-exporter-prometheus",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
@@ -786,7 +799,7 @@ version = "0.1.0"
 source = "git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=ed9f2a4918998b196b3b2b1ad0be9043c8968412#ed9f2a4918998b196b3b2b1ad0be9043c8968412"
 dependencies = [
  "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=ed9f2a4918998b196b3b2b1ad0be9043c8968412)",
- "arkhe-mmr",
+ "arkhe-mmr 0.3.0 (git+https://github.com/rafael-arkhe/arkhe?rev=19278761d4f84f319fc48601d936894675e31edc)",
  "arkhe-spdx-eval",
  "arkhe-tee",
  "arkhe-verify-primitives 0.1.0",
@@ -844,7 +857,7 @@ version = "0.1.0"
 source = "git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=ed9f2a4918998b196b3b2b1ad0be9043c8968412#ed9f2a4918998b196b3b2b1ad0be9043c8968412"
 dependencies = [
  "arkhe-core 0.1.0 (git+https://github.com/rafael-arkhe/arkhe-chain.git?rev=ed9f2a4918998b196b3b2b1ad0be9043c8968412)",
- "arkhe-mmr",
+ "arkhe-mmr 0.3.0 (git+https://github.com/rafael-arkhe/arkhe?rev=19278761d4f84f319fc48601d936894675e31edc)",
  "arkhe-safety-core",
  "arkhe-safety-mcu",
  "arkhe-sql",

@@ -1498,6 +1498,43 @@ mod tests {
                 result.is_err(),
                 "resolução DNS de '{host}' para {addrs:?} deveria ser bloqueada fora do modo explícito de rede privada/loopback"
             );
+
+            let private_resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }))
+            .with_private_network(true);
+            let name_private: Name = host.parse().expect("valid dns name");
+            let resolved: Vec<SocketAddr> = rt
+                .block_on(private_resolver.resolve(name_private))
+                .expect("modo explícito de rede privada deve permitir RFC1918/CGNAT/ULA/loopback")
+                .collect();
+            assert_eq!(resolved, *addrs);
+        }
+
+        // Mesmo no modo explícito de rede privada, link-local e metadados continuam bloqueados.
+        for (host, addrs) in [
+            (
+                "private-still-blocks-imds.internal",
+                vec!["169.254.169.254:443".parse::<SocketAddr>().expect("addr")],
+            ),
+            (
+                "private-still-blocks-aws-v6.internal",
+                vec!["[fd00:ec2::254]:443".parse::<SocketAddr>().expect("addr")],
+            ),
+            (
+                "private-still-blocks-fe80.internal",
+                vec!["[fe80::1]:443".parse::<SocketAddr>().expect("addr")],
+            ),
+        ] {
+            let private_resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }))
+            .with_private_network(true);
+            let name: Name = host.parse().expect("valid dns name");
+            assert!(
+                rt.block_on(private_resolver.resolve(name)).is_err(),
+                "modo explícito de rede privada nunca deve liberar link-local/IMDS para '{host}'"
+            );
         }
     }
 }

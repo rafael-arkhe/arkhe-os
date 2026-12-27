@@ -113,6 +113,72 @@ impl Resolve for SystemDnsResolver {
     }
 }
 
+fn is_ipv4_cgnat(v4: std::net::Ipv4Addr) -> bool {
+    let [a, b, _, _] = v4.octets();
+    a == 100 && (b & 0xc0) == 64
+}
+
+fn is_ipv6_ula(v6: Ipv6Addr) -> bool {
+    (v6.segments()[0] & 0xfe00) == 0xfc00
+}
+
+fn is_explicit_loopback_host(host: &str) -> bool {
+    let normalized = host.trim().trim_end_matches('.');
+    normalized.eq_ignore_ascii_case("localhost")
+        || parse_url_host_ip(normalized).is_some_and(|ip| ip.is_loopback())
+}
+
+fn validate_resolved_ip_with_policy(
+    ip: IpAddr,
+    allow_private_network: bool,
+    allow_loopback: bool,
+) -> Result<(), String> {
+    validate_resolved_ip(ip)?;
+    if allow_private_network {
+        return Ok(());
+    }
+    match ip {
+        IpAddr::V4(v4) => {
+            if v4.is_private() {
+                return Err(format!(
+                    "endereço IPv4 privado RFC1918 '{v4}' não é permitido fora do modo explícito de rede privada"
+                ));
+            }
+            if is_ipv4_cgnat(v4) {
+                return Err(format!(
+                    "endereço IPv4 CGNAT '{v4}' (100.64.0.0/10) não é permitido fora do modo explícito de rede privada"
+                ));
+            }
+            if v4.is_loopback() && !allow_loopback {
+                return Err(format!(
+                    "endereço IPv4 loopback '{v4}' não é permitido para hostname não-loopback fora do modo explícito de rede privada/loopback"
+                ));
+            }
+            Ok(())
+        }
+        IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return validate_resolved_ip_with_policy(
+                    IpAddr::V4(mapped),
+                    allow_private_network,
+                    allow_loopback,
+                );
+            }
+            if is_ipv6_ula(v6) {
+                return Err(format!(
+                    "endereço IPv6 ULA '{v6}' (fc00::/7) não é permitido fora do modo explícito de rede privada"
+                ));
+            }
+            if v6.is_loopback() && !allow_loopback {
+                return Err(format!(
+                    "endereço IPv6 loopback '{v6}' não é permitido para hostname não-loopback fora do modo explícito de rede privada/loopback"
+                ));
+            }
+            Ok(())
+        }
+    }
+}
+
 /// Resolvedor DNS fail-closed para `reqwest::Client` que bloqueia hostnames de
 /// metadados e qualquer IP resolvido em faixas proibidas (defesa contra DNS
 /// rebinding).
@@ -127,25 +193,43 @@ impl Resolve for SystemDnsResolver {
 ///   rebinding de hostnames não-loopback para loopback (`127.0.0.0/8`, `::1`).
 pub struct SafeDnsResolver {
     inner: Arc<dyn Resolve>,
+    allow_private_network: bool,
 }
 
 impl SafeDnsResolver {
-    /// Cria um resolvedor DNS seguro utilizando a resolução do sistema operacional.
+    /// Cria um resolvedor DNS seguro utilizando a resolução do sistema operacional
+    /// com política fail-closed (rejeita faixas RFC1918/CGNAT/ULA por padrão).
     pub fn system() -> Self {
         Self {
             inner: Arc::new(SystemDnsResolver),
+            allow_private_network: false,
         }
     }
 
-    /// Cria um resolvedor DNS seguro envolvendo um resolvedor interno customizado.
+    /// Cria um resolvedor DNS seguro envolvendo um resolvedor interno customizado
+    /// com política fail-closed (rejeita faixas RFC1918/CGNAT/ULA por padrão).
     pub fn with_resolver(inner: Arc<dyn Resolve>) -> Self {
-        Self { inner }
+        Self {
+            inner,
+            allow_private_network: false,
+        }
+    }
+
+    /// Habilita ou desabilita explicitamente o modo de rede privada/loopback
+    /// (permite faixas RFC1918/CGNAT/ULA e loopback para hostnames privados,
+    /// mantendo sempre bloqueados link-local, metadados de nuvem, multicast,
+    /// broadcast e não-especificados).
+    pub fn with_private_network(mut self, allow_private_network: bool) -> Self {
+        self.allow_private_network = allow_private_network;
+        self
     }
 }
 
 impl Resolve for SafeDnsResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_string();
+        let allow_private_network = self.allow_private_network;
+        let allow_loopback = allow_private_network || is_explicit_loopback_host(&host);
         if let Err(reason) = validate_hostname_policy(&host) {
             return Box::pin(async move {
                 Err(io::Error::new(
@@ -156,7 +240,9 @@ impl Resolve for SafeDnsResolver {
             });
         }
         if let Some(ip) = parse_url_host_ip(&host) {
-            if let Err(reason) = validate_resolved_ip(ip) {
+            if let Err(reason) =
+                validate_resolved_ip_with_policy(ip, allow_private_network, allow_loopback)
+            {
                 return Box::pin(async move {
                     Err(io::Error::new(
                         io::ErrorKind::PermissionDenied,
@@ -177,7 +263,11 @@ impl Resolve for SafeDnsResolver {
                 .into());
             }
             for addr in &addrs {
-                if let Err(reason) = validate_resolved_ip(addr.ip()) {
+                if let Err(reason) = validate_resolved_ip_with_policy(
+                    addr.ip(),
+                    allow_private_network,
+                    allow_loopback,
+                ) {
                     return Err(io::Error::new(
                         io::ErrorKind::PermissionDenied,
                         format!(
@@ -265,6 +355,7 @@ pub fn build_http_client(
     request_timeout: Duration,
 ) -> Result<reqwest::Client, reqwest::Error> {
     reqwest::Client::builder()
+        .no_proxy()
         .connect_timeout(connect_timeout)
         .timeout(request_timeout)
         .redirect(reqwest::redirect::Policy::none())

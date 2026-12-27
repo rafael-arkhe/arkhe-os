@@ -1,1 +1,29 @@
-{}
+{
+  "schema_version": "arkhe-t0-criteria-v1",
+  "criterion_id": "AKG-L13-CONTAINMENT",
+  "spec_ref": "specs/AKG-L13-0001-v0.3.md",
+  "description": "Critérios normativos fail-closed para o ContainmentGate de quatro estados (ALLOW, QUARANTINE, HALT, FAIL_CLOSED) da camada L13.",
+  "rules": [
+    {
+      "id": "L13-01",
+      "section": "§2",
+      "requirement": "O ContainmentGate possui exatamente quatro estados canônicos mutuamente exclusivos: ALLOW, QUARANTINE, HALT e FAIL_CLOSED.",
+      "falsifier": "submeter transição para estado não declarado ou ambíguo; o autômato deve colapsar para FAIL_CLOSED",
+      "fail_closed": true
+    },
+    {
+      "id": "L13-02",
+      "section": "§3",
+      "requirement": "Qualquer falha de verificação criptográfica, timeout, exceção indeterminada ou divergência de IntentBinding deve transicionar imediatamente para FAIL_CLOSED sem executar efeitos colaterais.",
+      "falsifier": "injetar falha de verificador ou assinatura inválida esperando execução; o gate deve bloquear em FAIL_CLOSED",
+      "fail_closed": true
+    },
+    {
+      "id": "L13-03",
+      "section": "§3",
+      "requirement": "Os estados HALT e FAIL_CLOSED não podem ser sobrescritos por auto-relato do agente ou por nova tentativa não autorizada sem intervenção explícita fora de banda.",
+      "falsifier": "tentar transição direta de FAIL_CLOSED para ALLOW sem reautorização externa verificada; o gate deve rejeitar",
+      "fail_closed": true
+    }
+  ]
+}

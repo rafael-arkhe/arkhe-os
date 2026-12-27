@@ -10,6 +10,10 @@ set -euo pipefail
 #   2. Rejects placeholder or invalid signatures.git_commit values (e.g. "<hash>").
 #   3. Validates signatures.sigstore_bundle: must be null (unsigned) or a valid
 #      relative path to an existing bundle file in TARGET_DIR.
+#   4. Validates canonical JSON contracts for LEMMA criteria/*.json and
+#      golden_vectors/{manifest,example}.json artifacts.
+#   5. Validates that every §N section anchor cited in claims[].evidence exists
+#      in the referenced local specification file.
 
 TARGET_DIR="${1:-$(dirname "$0")}"
 cd "$TARGET_DIR"
@@ -96,6 +100,68 @@ is_empty_stub() {
     return 1
 }
 
+validate_json_contract() {
+    local file="$1"
+
+    case "$file" in
+        criteria/*.json)
+            if jq -e 'has("schema_version")' "$file" >/dev/null 2>&1; then
+                if ! jq -e '
+                    .schema_version == "arkhe-t0-criteria-v1"
+                    and (.criterion_id | type == "string" and length > 0)
+                    and (.spec_ref | type == "string" and length > 0)
+                    and (.rules | type == "array" and length > 0)
+                    and ([.rules[] | (
+                        (.id | type == "string" and length > 0)
+                        and (.requirement | type == "string" and length > 0)
+                        and (.falsifier | type == "string" and length > 0)
+                        and (.fail_closed == true)
+                    )] | all)
+                ' "$file" >/dev/null 2>&1; then
+                    echo "FAIL: $file violates arkhe-t0-criteria-v1 JSON contract"
+                    return 1
+                fi
+                local spec_ref
+                spec_ref=$(jq -r '.spec_ref' "$file")
+                if [[ "$spec_ref" == /* ]] || [[ "$spec_ref" == *".."* ]] || [ ! -f "$spec_ref" ]; then
+                    echo "FAIL: $file spec_ref references missing or invalid file '${spec_ref}'"
+                    return 1
+                fi
+            fi
+            ;;
+        golden_vectors/manifest.json)
+            if ! jq -e '
+                .schema_version == "arkhe-t0-golden-manifest-v1"
+                and (.source_vectors_path | type == "string" and length > 0)
+                and (.source_vectors_sha256 | type == "string" and test("^[0-9a-f]{64}$"))
+                and (.profiles | type == "object" and length > 0)
+                and (.vectors | type == "array" and length > 0)
+                and ([.vectors[] | (
+                    (.id | type == "string" and length > 0)
+                    and (.category | type == "string" and length > 0)
+                    and (.expected_result | type == "string" and length > 0)
+                )] | all)
+            ' "$file" >/dev/null 2>&1; then
+                echo "FAIL: $file violates arkhe-t0-golden-manifest-v1 JSON contract"
+                return 1
+            fi
+            ;;
+        golden_vectors/example.json)
+            if ! jq -e '
+                .schema_version == "arkhe-t0-golden-example-v1"
+                and (.source_vectors_path | type == "string" and length > 0)
+                and (.source_vectors_sha256 | type == "string" and test("^[0-9a-f]{64}$"))
+                and (.examples | type == "object" and length > 0)
+            ' "$file" >/dev/null 2>&1; then
+                echo "FAIL: $file violates arkhe-t0-golden-example-v1 JSON contract"
+                return 1
+            fi
+            ;;
+    esac
+
+    return 0
+}
+
 # Iterate over all files in the directory except T0.json, T0.json.bundle, verify_t0.sh
 while IFS= read -r file; do
     [ -n "$file" ] || continue
@@ -126,6 +192,9 @@ while IFS= read -r file; do
 
     if [ "$artifact_tau" = "LEMMA" ] && is_empty_stub "$file"; then
         echo "FAIL: $file is marked tau=LEMMA in T0.json but is an empty stub (reclassify as PENDING)"
+        FAIL=1
+        file_failed=1
+    elif [ "$artifact_tau" = "LEMMA" ] && ! validate_json_contract "$file"; then
         FAIL=1
         file_failed=1
     fi
@@ -162,6 +231,45 @@ while IFS=$'\t' read -r file tau normative; do
         fi
     fi
 done < <(jq -r '.artifacts[] | [.path, (.tau // ""), ((.normative // false) | tostring)] | @tsv' T0.json)
+
+# Guard 5: Validate that every §N section anchor cited in claims[].evidence exists
+while IFS=$'\t' read -r claim_id evidence; do
+    [ -n "$claim_id" ] || continue
+    [ -n "$evidence" ] || continue
+
+    IFS=';' read -r -a clauses <<< "$evidence"
+    for raw_clause in "${clauses[@]}"; do
+        clause=$(printf '%s' "$raw_clause" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+        [ -n "$clause" ] || continue
+
+        if [[ "$clause" =~ ^(.*)[[:space:]]+§([0-9]+(\.[0-9]+)*)$ ]]; then
+            ref_target=$(printf '%s' "${BASH_REMATCH[1]}" | sed -e 's/[[:space:]]*$//')
+            sec_num="${BASH_REMATCH[2]}"
+
+            if [[ "$ref_target" =~ ^(RFC|FIPS|ISO|NIST|IEEE)[[:space:]] ]]; then
+                continue
+            fi
+
+            if [ -z "$ref_target" ] || [[ "$ref_target" == /* ]] || [[ "$ref_target" == *".."* ]]; then
+                echo "FAIL: claim ${claim_id} evidence has invalid local path '${ref_target}' for §${sec_num}"
+                FAIL=1
+                continue
+            fi
+
+            if [ ! -f "$ref_target" ]; then
+                echo "FAIL: claim ${claim_id} evidence references missing file '${ref_target}' (for §${sec_num})"
+                FAIL=1
+                continue
+            fi
+
+            sec_regex="${sec_num//./\\.}"
+            if ! tr -d '\r' < "$ref_target" | grep -Eq "^#{1,6}[[:space:]]+(§[[:space:]]*)?${sec_regex}([[:space:].:—–-]|$)"; then
+                echo "FAIL: claim ${claim_id} evidence cites missing section §${sec_num} in ${ref_target}"
+                FAIL=1
+            fi
+        fi
+    done
+done < <(jq -r '(.claims // [])[] | [(.id // ""), (.evidence // "")] | @tsv' T0.json)
 
 if [ $FAIL -eq 0 ]; then
     echo "All hashes match and epistemic guards passed successfully."

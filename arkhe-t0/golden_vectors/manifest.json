@@ -1,1 +1,90 @@
-{}
+{
+  "schema_version": "arkhe-t0-golden-manifest-v1",
+  "description": "Manifesto T0 dos vetores dourados canônicos referenciando o conjunto executável real em tests/vectors/akg_unified_v1.json.",
+  "source_vectors_path": "tests/vectors/akg_unified_v1.json",
+  "source_vectors_sha256": "b0f2e2213fee50924477f4dd6a8cd0d6de9d01745cf5ad20b85cbab418cfe5af",
+  "source_vectors_schema": "akg-unified-golden-vectors/v1",
+  "consumer_test_path": "crates/arkhe-os-verify/tests/unified_golden_vectors.rs",
+  "profiles": {
+    "signature": "ML-DSA-65",
+    "fips204_version": "0.4.6",
+    "ml_dsa_65_pk_len": 1952,
+    "ml_dsa_65_sig_len": 3309,
+    "hash": "BLAKE3",
+    "mmr": "AKG-MMR-v2",
+    "mmr_profile_digest_hex": "bc41aa7e27ef8ae51274f5c7ace829c5635e58ddcfcc02d9f7939ad88991143d",
+    "cbor": "AKG-CBOR-v1",
+    "rbb_default_profile_id": 2,
+    "rbb_legacy_profile_id": 1
+  },
+  "vectors": [
+    {
+      "id": "mldsa65_afir_v2",
+      "category": "ml_dsa_65.valid_vectors",
+      "context_ascii": "arkhe-afir-v2",
+      "expected_result": "ACCEPT"
+    },
+    {
+      "id": "mldsa65_wormgraph_v1",
+      "category": "ml_dsa_65.valid_vectors",
+      "context_ascii": "arkhe-wormgraph-v1",
+      "expected_result": "ACCEPT"
+    },
+    {
+      "id": "mldsa65_rbb_evidence_v3",
+      "category": "ml_dsa_65.valid_vectors",
+      "context_ascii": "ARKHE_RBB_EVIDENCE_V3",
+      "expected_result": "ACCEPT"
+    },
+    {
+      "id": "mldsa65_rbb_attest_v1",
+      "category": "ml_dsa_65.valid_vectors",
+      "context_ascii": "ARKHE_RBB_ATTEST_V1",
+      "expected_result": "ACCEPT"
+    },
+    {
+      "id": "mldsa65_tampered_signature",
+      "category": "ml_dsa_65.invalid_vectors",
+      "context_ascii": "arkhe-afir-v2",
+      "expected_result": "REJECT"
+    },
+    {
+      "id": "mldsa65_wrong_context",
+      "category": "ml_dsa_65.invalid_vectors",
+      "context_ascii": "arkhe-wormgraph-v1",
+      "expected_result": "REJECT"
+    },
+    {
+      "id": "mldsa65_unregistered_context",
+      "category": "ml_dsa_65.invalid_vectors",
+      "context_ascii": "arkhe-unregistered-v0",
+      "expected_result": "REJECT"
+    },
+    {
+      "id": "legacy_mldsa44_rejected",
+      "category": "ml_dsa_65.invalid_vectors",
+      "context_ascii": "ARKHE_RBB_EVIDENCE_V3",
+      "expected_result": "REJECT"
+    },
+    {
+      "id": "akg_mmr_v2_valid_proof",
+      "category": "akg_mmr_v2",
+      "expected_result": "ACCEPT"
+    },
+    {
+      "id": "akg_mmr_v2_invalid_root",
+      "category": "akg_mmr_v2",
+      "expected_result": "REJECT"
+    },
+    {
+      "id": "akg_cbor_v1_canonical",
+      "category": "akg_cbor_v1",
+      "expected_result": "ACCEPT"
+    },
+    {
+      "id": "akg_cbor_v1_invalid_float",
+      "category": "akg_cbor_v1",
+      "expected_result": "REJECT"
+    }
+  ]
+}

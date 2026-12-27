@@ -14,13 +14,24 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VERIFY_SCRIPT = REPO_ROOT / "arkhe-t0" / "verify_t0.sh"
 LIVE_T0_DIR = REPO_ROOT / "arkhe-t0"
+UNIFIED_VECTORS_PATH = REPO_ROOT / "tests" / "vectors" / "akg_unified_v1.json"
 VALID_GIT_COMMIT = "0123456789abcdef0123456789abcdef01234567"
+WAVE1_ARTIFACTS = (
+    "specs/AKG-META-0001-v0.2.md",
+    "specs/arkhe-b-order-spec-v0.2.md",
+    "criteria/meta-verify.json",
+    "criteria/inv-bb.json",
+    "criteria/l13.json",
+    "golden_vectors/manifest.json",
+    "golden_vectors/example.json",
+)
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -33,6 +44,7 @@ def _write_t0_package(
     *,
     git_commit: str = VALID_GIT_COMMIT,
     sigstore_bundle: object = None,
+    claims: list[dict[str, str]] | None = None,
 ) -> None:
     artifacts = []
     for rel_path, (content, tau, normative) in sorted(files.items()):
@@ -56,13 +68,15 @@ def _write_t0_package(
     if sigstore_bundle is None:
         signatures["sigstore_bundle_note"] = "Assinatura Sigstore pendente em ambiente de teste."
 
-    manifest = {
+    manifest: dict[str, object] = {
         "schema_version": "arkhe-t0-v1",
         "t0_date": "2026-10-31T00:00:00Z",
         "hash_algorithm": "sha256-hex-lowercase",
         "artifacts": artifacts,
         "signatures": signatures,
     }
+    if claims is not None:
+        manifest["claims"] = claims
     (pkg_dir / "T0.json").write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
@@ -312,3 +326,188 @@ def test_verify_t0_live_package_integrity() -> None:
     assert res_default.returncode == 0, res_default.stdout + res_default.stderr
     res_explicit = _run_verify(LIVE_T0_DIR)
     assert res_explicit.returncode == 0, res_explicit.stdout + res_explicit.stderr
+
+
+def test_claims_evidence_sections_exist(tmp_path: Path) -> None:
+    """Rejeita âncoras §N inexistentes em claims[].evidence e valida as citações reais de T0.json."""
+    spec_body = (
+        b"# Especificacao de Exemplo\n\n"
+        b"## \xc2\xa71 \xe2\x80\x94 Escopo\n\nTexto normativo da secao 1.\n\n"
+        b"## \xc2\xa72 \xe2\x80\x94 IntentBinding\n\nTexto normativo da secao 2.\n"
+    )
+
+    # Caso negativo 1: seção §9 inexistente no arquivo citado
+    missing_sec_pkg = tmp_path / "missing_section"
+    _write_t0_package(
+        missing_sec_pkg,
+        {"specs/sample.md": (spec_body, "LEMMA", True)},
+        claims=[
+            {
+                "id": "T0-C-NEG-1",
+                "text": "Reivindicacao com secao ausente.",
+                "tau": "CONJECTURE",
+                "evidence": "specs/sample.md §9",
+                "falsifier": "alterar payload e verificar rejeicao",
+            }
+        ],
+    )
+    res_missing_sec = _run_verify(missing_sec_pkg)
+    assert res_missing_sec.returncode == 1, res_missing_sec.stdout + res_missing_sec.stderr
+    assert "missing section §9" in res_missing_sec.stdout
+
+    # Caso negativo 2: arquivo citado ausente
+    missing_file_pkg = tmp_path / "missing_file"
+    _write_t0_package(
+        missing_file_pkg,
+        {"specs/sample.md": (spec_body, "LEMMA", True)},
+        claims=[
+            {
+                "id": "T0-C-NEG-2",
+                "text": "Reivindicacao com arquivo ausente.",
+                "tau": "CONJECTURE",
+                "evidence": "specs/inexistente.md §2",
+                "falsifier": "alterar payload e verificar rejeicao",
+            }
+        ],
+    )
+    res_missing_file = _run_verify(missing_file_pkg)
+    assert res_missing_file.returncode == 1, res_missing_file.stdout + res_missing_file.stderr
+    assert "missing file" in res_missing_file.stdout
+
+    # Caso positivo: referência externa + seção §2 existente
+    valid_anchor_pkg = tmp_path / "valid_anchor"
+    _write_t0_package(
+        valid_anchor_pkg,
+        {"specs/sample.md": (spec_body, "LEMMA", True)},
+        claims=[
+            {
+                "id": "T0-C-POS-1",
+                "text": "Reivindicacao com ancora valida.",
+                "tau": "CONJECTURE",
+                "evidence": "RFC 8032; specs/sample.md §2",
+                "falsifier": "alterar payload e verificar rejeicao",
+            }
+        ],
+    )
+    res_valid = _run_verify(valid_anchor_pkg)
+    assert res_valid.returncode == 0, res_valid.stdout + res_valid.stderr
+
+    # Validação no pacote real arkhe-t0/T0.json (T0-C-001 e T0-C-002)
+    manifest = json.loads((LIVE_T0_DIR / "T0.json").read_text(encoding="utf-8"))
+    claims = manifest.get("claims", [])
+    claim_ids = {c["id"] for c in claims}
+    assert {"T0-C-001", "T0-C-002"}.issubset(claim_ids)
+
+    for claim in claims:
+        evidence = claim.get("evidence", "")
+        for raw_clause in evidence.split(";"):
+            clause = raw_clause.strip()
+            match = re.match(r"^(.*)\s+§([0-9]+(?:\.[0-9]+)*)$", clause)
+            if not match:
+                continue
+            ref_target = match.group(1).strip()
+            sec_num = match.group(2)
+            if re.match(r"^(RFC|FIPS|ISO|NIST|IEEE)\s+", ref_target):
+                continue
+            spec_path = LIVE_T0_DIR / ref_target
+            assert spec_path.is_file(), (
+                f"Claim {claim['id']} cita arquivo inexistente: {ref_target} (para §{sec_num})"
+            )
+            content = spec_path.read_text(encoding="utf-8")
+            sec_pattern = re.compile(
+                rf"^#{{1,6}}\s+(?:§\s*)?{re.escape(sec_num)}(?:[\s.:—–-]|$)",
+                re.MULTILINE,
+            )
+            assert sec_pattern.search(content), (
+                f"Claim {claim['id']} cita seção §{sec_num} ausente em {ref_target}"
+            )
+
+
+def test_wave1_artifacts_non_stub_and_sha_verified() -> None:
+    """Garante que artefatos da Onda 1 e todos os LEMMA não são stubs <=30B e têm SHA-256 válido."""
+    manifest = json.loads((LIVE_T0_DIR / "T0.json").read_text(encoding="utf-8"))
+    by_path = {entry["path"]: entry for entry in manifest["artifacts"]}
+
+    for rel_path in WAVE1_ARTIFACTS:
+        assert rel_path in by_path, f"Artefato da Onda 1 ausente em T0.json: {rel_path}"
+        entry = by_path[rel_path]
+        assert entry["tau"] == "LEMMA", (
+            f"Artefato da Onda 1 deve estar promovido para LEMMA: {rel_path} (atual: {entry['tau']})"
+        )
+        file_path = LIVE_T0_DIR / rel_path
+        assert file_path.is_file(), f"Arquivo ausente em disco: {rel_path}"
+        raw = file_path.read_bytes()
+        assert len(raw) > 30, f"Artefato {rel_path} voltou a ser stub ({len(raw)} bytes <= 30)"
+        assert _sha256_bytes(raw) == entry["sha256"], f"SHA-256 divergente para {rel_path}"
+
+    # Todo artefato marcado como LEMMA em T0.json deve ter > 30B e SHA-256 íntegro
+    for entry in manifest["artifacts"]:
+        if entry["tau"] == "LEMMA":
+            raw = (LIVE_T0_DIR / entry["path"]).read_bytes()
+            assert len(raw) > 30, f"Artefato LEMMA {entry['path']} é stub ({len(raw)} bytes)"
+            assert _sha256_bytes(raw) == entry["sha256"]
+
+    # Validação de lastro executável dos golden vectors
+    expected_vectors_sha = _sha256_bytes(UNIFIED_VECTORS_PATH.read_bytes())
+    for gv_rel, expected_schema in (
+        ("golden_vectors/manifest.json", "arkhe-t0-golden-manifest-v1"),
+        ("golden_vectors/example.json", "arkhe-t0-golden-example-v1"),
+    ):
+        payload = json.loads((LIVE_T0_DIR / gv_rel).read_text(encoding="utf-8"))
+        assert payload["schema_version"] == expected_schema
+        assert payload["source_vectors_path"] == "tests/vectors/akg_unified_v1.json"
+        assert payload["source_vectors_sha256"] == expected_vectors_sha
+
+
+def test_verify_t0_rejects_invalid_json_contracts(tmp_path: Path) -> None:
+    """Rejeita criteria/*.json ou golden_vectors/manifest.json que violem o contrato JSON."""
+    spec_body = (
+        b"# Spec de Teste\n\n## \xc2\xa71 \xe2\x80\x94 Escopo\n\nConteudo normativo completo.\n"
+    )
+
+    bad_criteria_pkg = tmp_path / "bad_criteria"
+    bad_criteria = json.dumps(
+        {
+            "schema_version": "arkhe-t0-criteria-v1",
+            "criterion_id": "TEST-CRIT",
+            "spec_ref": "specs/sample.md",
+            "rules": [
+                {
+                    "id": "R-1",
+                    "requirement": "Regra sem fail-closed.",
+                    "falsifier": "entrada invalida",
+                    "fail_closed": False,
+                }
+            ],
+        }
+    ).encode("utf-8")
+    _write_t0_package(
+        bad_criteria_pkg,
+        {
+            "specs/sample.md": (spec_body, "LEMMA", True),
+            "criteria/test.json": (bad_criteria, "LEMMA", True),
+        },
+    )
+    res_bad_crit = _run_verify(bad_criteria_pkg)
+    assert res_bad_crit.returncode == 1, res_bad_crit.stdout + res_bad_crit.stderr
+    assert "arkhe-t0-criteria-v1" in res_bad_crit.stdout
+
+    bad_manifest_pkg = tmp_path / "bad_manifest"
+    bad_manifest = json.dumps(
+        {
+            "schema_version": "arkhe-t0-golden-manifest-v1",
+            "source_vectors_path": "tests/vectors/akg_unified_v1.json",
+            "source_vectors_sha256": "not-a-sha256",
+            "profiles": {"signature": "ML-DSA-65"},
+            "vectors": [],
+        }
+    ).encode("utf-8")
+    _write_t0_package(
+        bad_manifest_pkg,
+        {
+            "golden_vectors/manifest.json": (bad_manifest, "LEMMA", True),
+        },
+    )
+    res_bad_manifest = _run_verify(bad_manifest_pkg)
+    assert res_bad_manifest.returncode == 1, res_bad_manifest.stdout + res_bad_manifest.stderr
+    assert "arkhe-t0-golden-manifest-v1" in res_bad_manifest.stdout

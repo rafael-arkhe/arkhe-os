@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/usf/v1/usf.contract.policy-decision.v1.schema.json",
+  "title": "USF Policy Decision v1",
+  "description": "Decisão fechada emitida pelo PolicyEngine (USF-SCHEMA-01) com digest SHA-256 verificável.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "decision_id",
+    "identity",
+    "lab_id",
+    "trust_zone",
+    "scope",
+    "verdict",
+    "granted_permissions",
+    "reason",
+    "decision_digest"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "usf.contract.policy-decision.v1"
+    },
+    "decision_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "identity": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "lab_id": {
+      "type": "string",
+      "pattern": "^LAB-(0[1-9]|1[0-9]|2[0-5])$"
+    },
+    "trust_zone": {
+      "type": "string",
+      "enum": [
+        "Z0",
+        "Z1",
+        "Z2",
+        "Z3",
+        "Z4",
+        "Z5",
+        "Z6"
+      ]
+    },
+    "scope": {
+      "type": "string",
+      "enum": [
+        "LAB",
+        "STAGING",
+        "PRODUCTION"
+      ]
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "ALLOW",
+        "DENY"
+      ]
+    },
+    "granted_permissions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": ".*\\S.*"
+      }
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "decision_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

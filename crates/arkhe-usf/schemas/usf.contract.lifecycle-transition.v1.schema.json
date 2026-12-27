@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/usf/v1/usf.contract.lifecycle-transition.v1.schema.json",
+  "title": "USF Lifecycle Transition Contract (LC) v1",
+  "description": "Contrato fechado de transição de ciclo de vida (USF-SCHEMA-01) com exigência condicional de evidence_ref para estado VERIFIED.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "subject_id",
+    "artifact_digest",
+    "from_state",
+    "to_state",
+    "actor_identity",
+    "transitioned_at_utc",
+    "reason"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "usf.contract.lifecycle-transition.v1"
+    },
+    "subject_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "artifact_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "from_state": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "SPECIFIED",
+        "IMPLEMENTED",
+        "VERIFICATION_PENDING",
+        "VERIFIED",
+        "HOMOLOGATED",
+        "BLOCKED",
+        "FAILED",
+        "QUARANTINED",
+        "DEPRECATED",
+        "REVOKED"
+      ]
+    },
+    "to_state": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "SPECIFIED",
+        "IMPLEMENTED",
+        "VERIFICATION_PENDING",
+        "VERIFIED",
+        "HOMOLOGATED",
+        "BLOCKED",
+        "FAILED",
+        "QUARANTINED",
+        "DEPRECATED",
+        "REVOKED"
+      ]
+    },
+    "evidence_ref": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "actor_identity": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "transitioned_at_utc": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    }
+  },
+  "if": {
+    "properties": {
+      "to_state": {
+        "const": "VERIFIED"
+      }
+    },
+    "required": [
+      "to_state"
+    ]
+  },
+  "then": {
+    "required": [
+      "evidence_ref"
+    ],
+    "properties": {
+      "evidence_ref": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": ".*\\S.*"
+      }
+    }
+  }
+}

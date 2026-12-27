@@ -86,6 +86,21 @@ test-c-labs:
 stage2-cuda-regression:
     pytest tests/test_smoke_cuda.py -v
 
+# Verificação local de drift de pins SHA-40 do Guardrail Hub (executa quando ARKHE_HUB_DIR estiver definido)
+check-hub-drift:
+    if [ -z "${ARKHE_HUB_DIR:-}" ]; then \
+        echo "Aviso: ARKHE_HUB_DIR não definido; pulando verificação local de drift do Guardrail Hub (defina ARKHE_HUB_DIR=/caminho/para/arkhe)." >&2; \
+    elif [ ! -f "${ARKHE_HUB_DIR}/tools/scripts/check_guardrail_hub_drift.py" ]; then \
+        echo "FAIL_CLOSED: script check_guardrail_hub_drift.py não encontrado em ${ARKHE_HUB_DIR}/tools/scripts/check_guardrail_hub_drift.py." >&2; \
+        exit 1; \
+    else \
+        python3 "${ARKHE_HUB_DIR}/tools/scripts/check_guardrail_hub_drift.py" \
+            --repo-root "${ARKHE_HUB_DIR}" \
+            --workspace-root "$(dirname "$(pwd -P)")" \
+            --source local \
+            --repos rafael-arkhe/arkhe-os; \
+    fi
+
 # ═══════════════════════════════════════════
 # Arkhe-Test Pipeline
 # ═══════════════════════════════════════════

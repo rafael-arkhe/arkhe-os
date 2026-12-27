@@ -78,3 +78,27 @@ Toda rejeição na fronteira MCP emite código determinístico, status HTTP expl
 - **Rejeição de chamadas não mediadas:** `arkhe-chain/integrations/mcp-server/tests/health.test.mjs::test_mcp_rejects_unmediated_call` — comprova bloqueio de `authority: "none"`, cabeçalhos/campos de bypass e mediação HMAC-SHA256 `v1.*`.
 - **Contrato de mediação:** `arkhe-chain/integrations/mcp-server/src/containment-contract.js` (`DEFAULT_CONTAINMENT_TIMEOUT_MS = 5000`, `CONTAINMENT_GATE_TIMEOUT`).
 
+## 6. Alternativas Rejeitadas
+
+- **Adotar um servidor MCP monolítico único para verificação e execução:** rejeitada por misturar superfícies somente leitura (`verify-mcp`, `arkhe-provenance-mcp`) com fronteiras de mutação mediadas pelo `ContainmentGate` (`arkhe-ai-mcp`, `@arkhe/agi-mcp`), violando o princípio de privilégio mínimo.
+- **Delegar a camada MCP inteiramente a um SDK/proxy genérico de terceiros sem enquadramento `Postcard+Deflate` nem timeout *fail-closed*:** rejeitada por perder o controle sobre códigos determinísticos de recusa, autenticação delegada HMAC-SHA256 e orçamento local `< 100ms` (NFR-03).
+
+## 7. Premissas & Incertezas
+
+- **Premissas verificadas:** a separação entre verificação local (`< 100ms`) e mediação remota com timeouts explícitos (`3s`/`5s`/`30s`) permite cumprir NFR-02 e NFR-03 sem mascarar falhas de rede ou sidecar.
+- **Incertezas declaradas:** evoluções futuras da especificação MCP (como novos transportes ou negociação de capacidades) podem exigir extensão da matriz de códigos *fail-closed* nos 4 servidores.
+
+## 8. Tensões / Paradoxos Aceitos
+
+- **Isolamento em 4 servidores especializados vs. simplicidade operacional:** operar 4 servidores MCP exige manutenção coordenada de contratos e timeouts entre `arkhe-os` e `arkhe-chain`, mas evita que falhas ou comprometimentos em ferramentas de leitura ampliem autoridade sobre o runtime.
+
+## 9. Critério de Falsificação / Gatilho de Revisão
+
+- **Critério de falsificação:** vazamento de chamada não mediada (`authority: "none"`) ao runtime, estouro recorrente do SLA local `< 100ms` (NFR-03), ou divergência de contrato entre `arkhe-ai-mcp` e `@arkhe/agi-mcp`.
+- **Gatilho de revisão:** atualização *breaking* da especificação MCP, alteração de porta/timeout canônico, ou revisão semestral em `2027-06-30`.
+
+## 10. Responsável pela Revisão
+
+- **Equipe responsável:** Fronteira MCP & Contenção (`crates/arkhe-ai-mcp` em `arkhe-os` e `integrations/mcp-server` em `arkhe-chain`), com revisão semestral.
+
+

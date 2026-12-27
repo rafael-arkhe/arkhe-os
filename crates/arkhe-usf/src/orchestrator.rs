@@ -9,8 +9,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::contracts::{
-    check_port_compatibility, DependencyKind, EvidenceContract, LabManifest, LifecycleRecord,
-    UniversalComponentContract, UsfError,
+    check_component_substitution, check_port_compatibility, DependencyKind, EvidenceContract,
+    LabManifest, LifecycleRecord, UniversalComponentContract, UsfError,
 };
 
 /// Ligação declarada entre duas portas `PC` de componentes distintos.
@@ -129,6 +129,35 @@ impl BuildOrchestrator {
             build_order,
             verified_links: port_links.to_vec(),
         })
+    }
+
+    /// Valida *fail-closed* a substituição de `existing` por `replacement`, checando
+    /// quarentena/revogação em cascata (`USF-I18`) e compatibilidade estrita de portas
+    /// `PortContract` (`USF-I16`).
+    pub fn validate_component_substitution(
+        &self,
+        existing: &UniversalComponentContract,
+        replacement: &UniversalComponentContract,
+        evidences: &[EvidenceContract],
+        lifecycles: &BTreeMap<String, LifecycleRecord>,
+    ) -> Result<(), UsfError> {
+        for subject in [
+            replacement.component_id.as_str(),
+            replacement.artifact_ref.as_str(),
+            replacement.lab_id.as_str(),
+        ] {
+            if let Some(lc) = lifecycles.get(subject) {
+                if lc.is_cascade_blocked() {
+                    return Err(UsfError::CascadeBlocked {
+                        detail: format!(
+                            "substituto '{}' bloqueado por estado {:?} em '{subject}' (USF-I18)",
+                            replacement.component_id, lc.state
+                        ),
+                    });
+                }
+            }
+        }
+        check_component_substitution(existing, replacement, evidences)
     }
 }
 

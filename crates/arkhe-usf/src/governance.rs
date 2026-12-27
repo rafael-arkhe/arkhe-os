@@ -14,10 +14,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::canonical::{canonical_struct_digest, sha256_digest};
 use crate::contracts::{
-    is_valid_lab_id, is_valid_sha256_digest, EventEnvelope, ExecutionContract, ExecutionScope,
-    FhsAccessOp, FhsAccessRequest, FhsMountPolicy, IdempotencyLedger, LifecycleRecord,
-    LifecycleState, NetworkEgress, ResourceBudget, TrustZone, UniversalComponentContract, UsfError,
-    SCHEMA_EC_V1, SCHEMA_POLICY_DECISION_V1,
+    check_component_substitution, is_valid_lab_id, is_valid_sha256_digest, EventEnvelope,
+    EvidenceContract, ExecutionContract, ExecutionScope, FhsAccessOp, FhsAccessRequest,
+    FhsMountPolicy, IdempotencyLedger, LifecycleRecord, LifecycleState, NetworkEgress,
+    ResourceBudget, TrustZone, UniversalComponentContract, UsfError, SCHEMA_EC_V1,
+    SCHEMA_POLICY_DECISION_V1,
 };
 
 /// Veredito de decisão do `PolicyEngine`.
@@ -521,6 +522,7 @@ pub struct ExecutionBroker {
     broker_secret: String,
     counter: u64,
     idempotency: IdempotencyLedger<(String, Vec<u8>)>,
+    last_sequence_by_stream: BTreeMap<String, u64>,
 }
 
 impl ExecutionBroker {
@@ -530,6 +532,7 @@ impl ExecutionBroker {
             broker_secret: broker_secret.into(),
             counter: 0,
             idempotency: IdempotencyLedger::new(),
+            last_sequence_by_stream: BTreeMap::new(),
         }
     }
 
@@ -706,8 +709,32 @@ impl ExecutionBroker {
         self.execute(ec, lifecycle, event, executor)
     }
 
+    /// Verifica *fail-closed* se `replacement` pode substituir `existing` mantendo
+    /// compatibilidade estrita de `PortContract` (`PC`) e autorização de `PolicyDecision`
+    /// (`USF-I16`).
+    pub fn verify_component_substitution(
+        &self,
+        existing: &UniversalComponentContract,
+        replacement: &UniversalComponentContract,
+        policy_engine: &PolicyEngine,
+        policy_decision: &PolicyDecision,
+        evidences: &[EvidenceContract],
+    ) -> Result<(), UsfError> {
+        policy_engine.verify_decision(policy_decision)?;
+        if policy_decision.lab_id != replacement.lab_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "PolicyDecision '{}' refere-se a '{}', divergindo do substituto '{}' (USF-I16)",
+                    policy_decision.decision_id, policy_decision.lab_id, replacement.lab_id
+                ),
+            });
+        }
+        check_component_substitution(existing, replacement, evidences)
+    }
+
     /// Executa um componente exclusivamente mediante `EC` emitido por este Broker,
-    /// enforçando `LC`, `EventEnvelope` e idempotência (`ERR_IDEMPOTENCY_CONFLICT`).
+    /// enforçando `LC`, `EventEnvelope`, monotonicidade estrita de `sequence_no`
+    /// e idempotência (`ERR_IDEMPOTENCY_CONFLICT`).
     pub fn execute<F>(
         &mut self,
         ec: &ExecutionContract,
@@ -735,6 +762,29 @@ impl ExecutionBroker {
             });
         }
 
+        let stream_id = &ec.execution_id;
+        let last_seq = self.last_sequence_by_stream.get(stream_id).copied();
+        if event.sequence_no == 0 {
+            return Err(UsfError::NonMonotonicSequence {
+                stream_id: stream_id.clone(),
+                last_sequence: last_seq,
+                received_sequence: 0,
+                detail: "EventEnvelope.sequence_no zerado (0) rejeitado fail-closed".to_string(),
+            });
+        }
+        if let Some(prev) = last_seq {
+            if event.sequence_no <= prev {
+                return Err(UsfError::NonMonotonicSequence {
+                    stream_id: stream_id.clone(),
+                    last_sequence: Some(prev),
+                    received_sequence: event.sequence_no,
+                    detail: format!(
+                        "EventEnvelope.sequence_no deve ser estritamente maior que {prev}"
+                    ),
+                });
+            }
+        }
+
         let ((output_digest, output_bytes), replayed) =
             self.idempotency
                 .execute_once(&ec.idempotency_key, &event.payload_digest, || {
@@ -742,6 +792,9 @@ impl ExecutionBroker {
                     let digest = sha256_digest(&bytes);
                     Ok((digest, bytes))
                 })?;
+
+        self.last_sequence_by_stream
+            .insert(stream_id.clone(), event.sequence_no);
 
         Ok(ExecutionOutcome {
             execution_id: ec.execution_id.clone(),

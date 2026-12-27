@@ -82,6 +82,10 @@ test-doc:
 test-c-labs:
     make -C c-systems-labs check-headers test-asan test-tsan
 
+# Contrato de gate fail-closed (CPU-only, <30s) para a suíte de regressão Stage 2 CUDA WSL2
+stage2-cuda-regression:
+    pytest tests/test_smoke_cuda.py -v
+
 # ═══════════════════════════════════════════
 # Arkhe-Test Pipeline
 # ═══════════════════════════════════════════

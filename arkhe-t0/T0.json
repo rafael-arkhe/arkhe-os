@@ -166,7 +166,8 @@
   },
   "signatures": {
     "git_commit": "d77bc001460c71724065ee71510ec07aaecce2be",
-    "sigstore_bundle": "T0.json.bundle"
+    "sigstore_bundle": null,
+    "sigstore_bundle_note": "Assinatura Sigstore pendente; nenhum bundle publicado ainda no repositório."
   },
   "amendment_policy": {
     "t0_immutable": true,

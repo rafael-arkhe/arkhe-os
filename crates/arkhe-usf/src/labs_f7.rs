@@ -22,10 +22,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::canonical::{
-    canonical_struct_digest, canonicalize_struct, normalize_nfc, sha256_digest,
+    canonical_struct_digest, canonicalize_struct, normalize_nfc, sha256_bytes_hex, sha256_digest,
 };
 use crate::contracts::{
     ArtifactContract, CanonicalizationMode, EpistemicClaim, EvidenceContract, EvidenceScope,
@@ -1438,7 +1437,10 @@ impl Lab05NetProtocol {
             u32::try_from(payload.len()).map_err(|_| UsfError::ExecutionFailed {
                 detail: "LAB-05 overflow no comprimento do frame".to_string(),
             })?;
-        let digest = Sha256::digest(payload);
+        let digest_hex = sha256_bytes_hex(payload);
+        let digest = hex::decode(&digest_hex).map_err(|err| UsfError::ExecutionFailed {
+            detail: format!("LAB-05 erro ao decodificar digest SHA-256: {err}"),
+        })?;
 
         let mut out = Vec::with_capacity(NET_FRAME_HEADER_LEN + payload.len());
         out.extend_from_slice(&NET_FRAME_MAGIC);
@@ -1546,10 +1548,10 @@ impl Lab05NetProtocol {
                 });
             }
 
-            let expected_hash = &self.recv_buf[18..50];
+            let expected_hash_hex = hex::encode(&self.recv_buf[18..50]);
             let payload = self.recv_buf[NET_FRAME_HEADER_LEN..total_len].to_vec();
-            let actual_hash = Sha256::digest(&payload);
-            if actual_hash.as_slice() != expected_hash {
+            let actual_hash_hex = sha256_bytes_hex(&payload);
+            if actual_hash_hex != expected_hash_hex {
                 self.state = NetProtocolState::Faulted;
                 return Err(UsfError::ArtifactIntegrity {
                     artifact_id: format!("net-frame-{seq_no}"),
@@ -1558,7 +1560,7 @@ impl Lab05NetProtocol {
             }
 
             self.recv_buf.drain(..total_len);
-            let payload_digest = sha256_digest(&payload);
+            let payload_digest = format!("sha256:{actual_hash_hex}");
             self.last_seq_no = Some(seq_no);
             self.frames_decoded += 1;
             self.transcript_digests
@@ -1745,11 +1747,19 @@ pub struct MemoryAllocatorC11Receipt {
 
 const ALLOC_CANARY_SEED: u64 = 0xA4C0_5F17_9E37_79B9;
 
+fn serialize_u64_hex<S>(value: &u64, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    serializer.serialize_str(&format!("{value:016x}"))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct ArenaBlock {
     offset: usize,
     size: usize,
     is_free: bool,
+    #[serde(serialize_with = "serialize_u64_hex")]
     canary: u64,
 }
 

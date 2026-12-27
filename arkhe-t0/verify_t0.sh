@@ -8,6 +8,8 @@ set -euo pipefail
 #   1. Rejects any artifact with normative=true and tau="LEMMA" whose file is
 #      a stub (<= 30 bytes, empty JSON {}/[], or single-line Markdown title).
 #   2. Rejects placeholder or invalid signatures.git_commit values (e.g. "<hash>").
+#   3. Validates signatures.sigstore_bundle: must be null (unsigned) or a valid
+#      relative path to an existing bundle file in TARGET_DIR.
 
 TARGET_DIR="${1:-$(dirname "$0")}"
 cd "$TARGET_DIR"
@@ -37,6 +39,29 @@ MIN_LEMMA_BYTES=30
 git_commit=$(jq -r '.signatures.git_commit // empty' T0.json)
 if [ -z "$git_commit" ] || [ "$git_commit" = "<hash>" ] || [[ "$git_commit" == \<*\> ]] || ! [[ "$git_commit" =~ ^[0-9a-f]{7,40}$ ]]; then
     echo "FAIL: signatures.git_commit is missing, placeholder, or invalid: '${git_commit}'"
+    FAIL=1
+fi
+
+# Guard 2: Validate signatures.sigstore_bundle (null if unsigned, or existing file if declared)
+sigstore_bundle=""
+sigstore_bundle_norm=""
+sigstore_bundle_type=$(jq -r '.signatures.sigstore_bundle | type' T0.json)
+if [ "$sigstore_bundle_type" = "null" ]; then
+    :
+elif [ "$sigstore_bundle_type" = "string" ]; then
+    sigstore_bundle=$(jq -r '.signatures.sigstore_bundle' T0.json)
+    if [ -z "$sigstore_bundle" ] || [[ "$sigstore_bundle" =~ ^[[:space:]]+$ ]] || [[ "$sigstore_bundle" == /* ]] || [[ "$sigstore_bundle" == *".."* ]]; then
+        echo "FAIL: signatures.sigstore_bundle has invalid path: '${sigstore_bundle}'"
+        FAIL=1
+        sigstore_bundle=""
+    elif [ ! -f "$sigstore_bundle" ]; then
+        echo "FAIL: signatures.sigstore_bundle references missing file: '${sigstore_bundle}'"
+        FAIL=1
+    else
+        sigstore_bundle_norm="${sigstore_bundle#./}"
+    fi
+else
+    echo "FAIL: signatures.sigstore_bundle must be null or a file path string (got ${sigstore_bundle_type})"
     FAIL=1
 fi
 
@@ -74,6 +99,9 @@ is_empty_stub() {
 # Iterate over all files in the directory except T0.json, T0.json.bundle, verify_t0.sh
 while IFS= read -r file; do
     [ -n "$file" ] || continue
+    if [ -n "$sigstore_bundle_norm" ] && [ "$file" = "$sigstore_bundle_norm" ]; then
+        continue
+    fi
 
     # Calculate SHA256 hex lowercase
     actual_hash=$(sha256sum "$file" | awk '{print $1}')

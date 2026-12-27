@@ -1066,7 +1066,11 @@ pub struct ExecutionBroker {
 
 impl ExecutionBroker {
     pub fn new(broker_id: impl Into<String>, broker_secret: impl Into<String>) -> Self {
-        Self::with_clock(broker_id, broker_secret, Arc::new(MonotonicSystemClock::new()))
+        Self::with_clock(
+            broker_id,
+            broker_secret,
+            Arc::new(MonotonicSystemClock::new()),
+        )
     }
 
     /// Constrói um `ExecutionBroker` com relógio explícito (ex.: `DeterministicClock`).

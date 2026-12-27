@@ -1641,9 +1641,8 @@ impl LifecycleTransition {
             || self.reason.trim().is_empty()
         {
             return Err(UsfError::SchemaValidation {
-                detail:
-                    "LifecycleTransition.subject_id, actor_identity e reason são obrigatórios"
-                        .to_string(),
+                detail: "LifecycleTransition.subject_id, actor_identity e reason são obrigatórios"
+                    .to_string(),
             });
         }
         if !is_valid_sha256_digest(&self.artifact_digest) {
@@ -1669,9 +1668,8 @@ impl LifecycleTransition {
                     return Err(UsfError::LifecycleTransition {
                         from: self.from_state,
                         to: self.to_state,
-                        detail:
-                            "transição para VERIFIED exige evidence_ref não vazia (USF-I02)"
-                                .to_string(),
+                        detail: "transição para VERIFIED exige evidence_ref não vazia (USF-I02)"
+                            .to_string(),
                     });
                 }
             }

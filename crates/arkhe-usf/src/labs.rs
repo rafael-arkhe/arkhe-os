@@ -46,27 +46,7 @@ pub fn kv_snapshot_schema_ref() -> String {
 // 1. LAB-06 (P3) — Compilador Determinístico Real (Lexer + Parser + Bytecode)
 // ============================================================================
 
-/// Instrução determinística de bytecode emitida por `LAB-06` e executada por `LAB-03`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "op", content = "arg", rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum VmOp {
-    Push(i64),
-    Load(usize),
-    Store(usize),
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Halt,
-}
-
-/// Programa de bytecode canônico produzido pelo compilador `LAB-06`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BytecodeProgram {
-    pub symbols: Vec<String>,
-    pub instructions: Vec<VmOp>,
-}
+pub use crate::lab06_compiler::{BytecodeProgram, Lab06ExprCompiler, VmOp};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
@@ -357,10 +337,6 @@ fn emit_expr(
     }
     Ok(())
 }
-
-/// Compilador real determinístico (`LAB-06`, `P3`).
-#[derive(Debug, Default)]
-pub struct Lab06ExprCompiler;
 
 impl Lab06ExprCompiler {
     pub const COMPONENT_ID: &'static str = "usf.lab06.expr-compiler";

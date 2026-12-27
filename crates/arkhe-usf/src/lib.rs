@@ -11,6 +11,7 @@ pub mod canonical;
 pub mod contracts;
 pub mod fs_hierarchy;
 pub mod governance;
+pub mod lab06_compiler;
 pub mod labs;
 pub mod labs_p3;
 pub mod orchestrator;

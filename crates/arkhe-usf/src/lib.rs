@@ -8,3 +8,6 @@
 
 pub mod canonical;
 pub mod contracts;
+pub mod governance;
+pub mod orchestrator;
+pub mod store;

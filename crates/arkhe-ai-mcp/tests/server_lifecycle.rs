@@ -389,3 +389,33 @@ fn test_mcp_tools_list_includes_annotations_and_resources_lifecycle() {
         "MCP_INVALID_RESOURCE_URI"
     );
 }
+
+#[test]
+fn arkhe_mcp_stdio_fails_closed_on_invalid_runtime_url() {
+    let secret_bearer = "segredo-stdio-bearer-nao-vazar";
+    let secret_hmac = "segredo-stdio-hmac-nao-vazar";
+    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-mcp"))
+        .arg("--stdio")
+        .env_remove("LISTEN_FDS")
+        .env_remove("LISTEN_PID")
+        .env("ARKHE_RUNTIME_URL", "http://10.0.0.5:8080")
+        .env("ARKHE_RUNTIME_TOKEN", secret_bearer)
+        .env("ARKHE_RUNTIME_DELEGATION_KEY", secret_hmac)
+        .stdin(Stdio::null())
+        .output()
+        .expect("falha ao executar arkhe-mcp --stdio");
+
+    assert!(
+        !output.status.success(),
+        "arkhe-mcp --stdio deve falhar fechado quando ARKHE_RUNTIME_URL é inválida"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("FAIL_CLOSED"),
+        "stderr deve indicar bloqueio FAIL_CLOSED no modo --stdio: {stderr}"
+    );
+    assert!(
+        !stderr.contains(secret_bearer) && !stderr.contains(secret_hmac),
+        "stderr não deve vazar segredos de credenciais: {stderr}"
+    );
+}

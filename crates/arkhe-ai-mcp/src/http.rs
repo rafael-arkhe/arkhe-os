@@ -175,7 +175,18 @@ impl McpProbeState {
     /// `ARKHE_MCP_TOKEN` estiver ausente ou inválido, `POST /mcp` falha fechado com HTTP 503.
     pub fn from_env() -> Self {
         let mut state = Self::new(true).with_http_config(HttpConfig::from_env());
-        state.runtime_client = RuntimeHttpClient::from_env();
+        match RuntimeHttpClient::try_from_env() {
+            Ok(client) => {
+                state.runtime_client = client;
+            }
+            Err(err) => {
+                tracing::warn!(
+                    service = "arkhe-ai-mcp",
+                    error = %err,
+                    "FAIL_CLOSED: configuração inválida do arkhe-runtime; cliente runtime permanecerá desabilitado"
+                );
+            }
+        }
         match std::env::var("ARKHE_MCP_TOKEN") {
             Ok(raw) => match validate_mcp_token(&raw) {
                 Ok(token) => {
@@ -768,7 +779,8 @@ mod tests {
         });
 
         let client =
-            RuntimeHttpClient::new(format!("http://{rt_addr}"), Some("test-token".to_string()));
+            RuntimeHttpClient::try_new(format!("http://{rt_addr}"), Some("test-token".to_string()))
+                .expect("cliente runtime loopback válido");
         let probe_state = McpProbeState::new(true)
             .with_runtime_client(Some(client))
             .with_mcp_token(TEST_MCP_TOKEN)
@@ -897,7 +909,8 @@ mod tests {
         });
 
         let client =
-            RuntimeHttpClient::new(format!("http://{rt_addr}"), Some("test-token".to_string()));
+            RuntimeHttpClient::try_new(format!("http://{rt_addr}"), Some("test-token".to_string()))
+                .expect("cliente runtime loopback válido");
         let probe_state = McpProbeState::new(true)
             .with_runtime_client(Some(client))
             .with_mcp_token(TEST_MCP_TOKEN)
@@ -1386,5 +1399,90 @@ mod tests {
         assert_eq!(s4_resp.status(), reqwest::StatusCode::OK);
 
         server.abort();
+    }
+
+    #[test]
+    fn from_env_disables_runtime_client_and_warns_without_leaking_secrets_on_invalid_runtime_url() {
+        use std::sync::{Arc, Mutex};
+        use tracing::{
+            field::{Field, Visit},
+            Event, Level, Metadata, Subscriber,
+        };
+
+        struct WarnCapture {
+            messages: Arc<Mutex<Vec<String>>>,
+        }
+
+        struct FieldCollector(String);
+
+        impl Visit for FieldCollector {
+            fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+                if !self.0.is_empty() {
+                    self.0.push(' ');
+                }
+                self.0.push_str(&format!("{}={:?}", field.name(), value));
+            }
+        }
+
+        impl Subscriber for WarnCapture {
+            fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+                *metadata.level() <= Level::WARN
+            }
+
+            fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+                tracing::span::Id::from_u64(1)
+            }
+
+            fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
+
+            fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {
+            }
+
+            fn event(&self, event: &Event<'_>) {
+                if *event.metadata().level() == Level::WARN {
+                    let mut collector = FieldCollector(String::new());
+                    event.record(&mut collector);
+                    self.messages
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(collector.0);
+                }
+            }
+
+            fn enter(&self, _span: &tracing::span::Id) {}
+            fn exit(&self, _span: &tracing::span::Id) {}
+        }
+
+        let _lock = crate::rpc_runtime_client::env_test_lock();
+        let secret_bearer = "segredo-runtime-bearer-nao-deve-vazar-em-logs";
+        let secret_hmac = "segredo-runtime-hmac-nao-deve-vazar-em-logs";
+        let _guard = crate::rpc_runtime_client::EnvGuard::set(&[
+            ("ARKHE_RUNTIME_URL", Some("http://10.0.0.5:8080")),
+            ("ARKHE_RUNTIME_TOKEN", Some(secret_bearer)),
+            ("ARKHE_RUNTIME_DELEGATION_KEY", Some(secret_hmac)),
+            ("ARKHE_MCP_TOKEN", Some(TEST_MCP_TOKEN)),
+        ]);
+
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = WarnCapture {
+            messages: Arc::clone(&captured),
+        };
+        let state = tracing::subscriber::with_default(subscriber, McpProbeState::from_env);
+
+        assert!(
+            state.runtime_client().is_none(),
+            "McpProbeState::from_env() deve manter runtime_client() == None quando ARKHE_RUNTIME_URL é inválida"
+        );
+        let warns = captured.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(
+            warns.iter().any(|msg| msg.contains("arkhe-runtime")),
+            "McpProbeState::from_env() deve emitir tracing::warn! ao rejeitar configuração inválida do arkhe-runtime; capturado: {warns:?}"
+        );
+        for msg in warns.iter() {
+            assert!(
+                !msg.contains(secret_bearer) && !msg.contains(secret_hmac),
+                "tracing::warn! não deve vazar segredos de credenciais: {msg}"
+            );
+        }
     }
 }

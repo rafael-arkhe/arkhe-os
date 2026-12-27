@@ -1,0 +1,588 @@
+//! `Policy Engine` (`T`) e `Execution Broker` (`F3`).
+//!
+//! Enforça:
+//! - `USF-I03`: `UCC.requested_permissions` nunca concede privilégio por si só.
+//! - `USF-I04`: `ExecutionBroker` é o único emissor autorizado de `EC` autenticado.
+//! - `USF-I10`: bloqueio explícito de `LAB-10` em escopo `PRODUCTION`.
+//! - `USF-I15` / `TH-12`: submissões de `Settings` (`P7`) operam apenas como `Intent`
+//!   avaliada pelo `PolicyEngine`.
+//! - Orçamento de recursos por `TrustZone` (`Z0..Z6`) e idempotência `ERR_IDEMPOTENCY_CONFLICT`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+
+use crate::canonical::{canonical_struct_digest, sha256_digest};
+use crate::contracts::{
+    EventEnvelope, ExecutionContract, ExecutionScope, IdempotencyLedger, LifecycleRecord,
+    LifecycleState, NetworkEgress, ResourceBudget, TrustZone, UniversalComponentContract, UsfError,
+    SCHEMA_EC_V1,
+};
+
+/// Veredito de decisão do `PolicyEngine`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PolicyVerdict {
+    Allow,
+    Deny,
+}
+
+/// Solicitação de avaliação ao `PolicyEngine`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyRequest {
+    pub identity: String,
+    pub lab_id: String,
+    pub trust_zone: TrustZone,
+    pub requested_permissions: Vec<String>,
+    pub target_ports: Vec<String>,
+    pub scope: ExecutionScope,
+}
+
+/// Decisão emitida pelo `PolicyEngine` com digest verificável.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyDecision {
+    pub decision_id: String,
+    pub identity: String,
+    pub lab_id: String,
+    pub trust_zone: TrustZone,
+    pub scope: ExecutionScope,
+    pub verdict: PolicyVerdict,
+    pub granted_permissions: Vec<String>,
+    pub reason: String,
+    pub decision_digest: String,
+}
+
+/// Submissão de `Settings` (`P7`) tratada exclusivamente como `Intent` (`USF-I15` / `TH-12`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsIntent {
+    pub actor_identity: String,
+    pub setting_key: String,
+    pub new_value: String,
+    pub trust_zone: TrustZone,
+    pub scope: ExecutionScope,
+}
+
+/// Regra explícita de permissão no `PolicyEngine`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PolicyRule {
+    pub identity: String,
+    pub lab_id: String,
+    pub trust_zone: TrustZone,
+    pub max_scope: ExecutionScope,
+    pub allowed_permissions: BTreeSet<String>,
+    pub allowed_ports: BTreeSet<String>,
+}
+
+/// Motor mínimo de políticas (`T`, *fail-closed* por padrão).
+#[derive(Debug, Default)]
+pub struct PolicyEngine {
+    rules: Vec<PolicyRule>,
+    settings_state: BTreeMap<String, String>,
+    counter: u64,
+}
+
+impl PolicyEngine {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registra uma regra explícita de concessão. Sem regra correspondente, o padrão é `DENY`.
+    pub fn add_rule(&mut self, rule: PolicyRule) {
+        self.rules.push(rule);
+    }
+
+    /// Avalia `(identity, trust_zone, requested_permissions, target_ports, scope)` e emite
+    /// `PolicyDecision` com digest verificável.
+    pub fn evaluate(&mut self, req: &PolicyRequest) -> Result<PolicyDecision, UsfError> {
+        self.counter += 1;
+        let decision_id = format!("pd-{:06}", self.counter);
+
+        // Bloqueio explícito LAB-10 em PRODUCTION (USF-I10)
+        if req.lab_id == "LAB-10" && req.scope == ExecutionScope::Production {
+            return self.finalize_decision(
+                decision_id,
+                req,
+                PolicyVerdict::Deny,
+                Vec::new(),
+                "LAB-10 é estritamente bloqueado em escopo PRODUCTION (USF-I10)".to_string(),
+            );
+        }
+
+        // Procura regra explícita aplicável (UCC.requested_permissions nunca concede por si só — USF-I03)
+        let matching_rule = self.rules.iter().find(|r| {
+            r.identity == req.identity
+                && r.lab_id == req.lab_id
+                && r.trust_zone == req.trust_zone
+                && scope_rank(req.scope) <= scope_rank(r.max_scope)
+        });
+
+        let Some(rule) = matching_rule else {
+            return self.finalize_decision(
+                decision_id,
+                req,
+                PolicyVerdict::Deny,
+                Vec::new(),
+                format!(
+                    "nenhuma regra explícita autoriza '{}' em '{}' ({:?}/{:?}) (USF-I03)",
+                    req.identity, req.lab_id, req.trust_zone, req.scope
+                ),
+            );
+        };
+
+        for perm in &req.requested_permissions {
+            if !rule.allowed_permissions.contains(perm) {
+                return self.finalize_decision(
+                    decision_id,
+                    req,
+                    PolicyVerdict::Deny,
+                    Vec::new(),
+                    format!("permissão '{perm}' não concedida pela política (USF-I03)"),
+                );
+            }
+        }
+
+        for port in &req.target_ports {
+            if !rule.allowed_ports.contains(port) {
+                return self.finalize_decision(
+                    decision_id,
+                    req,
+                    PolicyVerdict::Deny,
+                    Vec::new(),
+                    format!("porta '{port}' não autorizada pela política"),
+                );
+            }
+        }
+
+        self.finalize_decision(
+            decision_id,
+            req,
+            PolicyVerdict::Allow,
+            req.requested_permissions.clone(),
+            "autorizado por regra explícita do Policy Engine".to_string(),
+        )
+    }
+
+    /// Verifica a integridade criptográfica do digest de uma `PolicyDecision`.
+    pub fn verify_decision(&self, decision: &PolicyDecision) -> Result<(), UsfError> {
+        let recomputed = compute_decision_digest(decision)?;
+        if recomputed != decision.decision_digest {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "PolicyDecision '{}' possui decision_digest inválido ou forjado",
+                    decision.decision_id
+                ),
+            });
+        }
+        if decision.lab_id == "LAB-10" && decision.scope == ExecutionScope::Production {
+            return Err(UsfError::Lab10ProductionDenied {
+                detail: "LAB-10 não pode ser executado em escopo PRODUCTION (USF-I10)".to_string(),
+            });
+        }
+        if decision.verdict != PolicyVerdict::Allow {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "PolicyDecision '{}' retornou DENY: {}",
+                    decision.decision_id, decision.reason
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// Avalia uma intenção de mudança de `Settings` (`P7`) via `PolicyEngine` (`USF-I15` / `TH-12`).
+    pub fn submit_settings_intent(
+        &mut self,
+        intent: &SettingsIntent,
+    ) -> Result<PolicyDecision, UsfError> {
+        let req = PolicyRequest {
+            identity: intent.actor_identity.clone(),
+            lab_id: "LAB-01".to_string(),
+            trust_zone: intent.trust_zone,
+            requested_permissions: vec![format!("settings.write:{}", intent.setting_key)],
+            target_ports: Vec::new(),
+            scope: intent.scope,
+        };
+        self.evaluate(&req)
+    }
+
+    /// Aplica mutação de `Settings` (`P7`) somente se acompanhada de `PolicyDecision == ALLOW`
+    /// válida e verificada (`USF-I15` / `TH-12`). Mutação direta sem decisão retorna `DENY`.
+    pub fn apply_settings_intent(
+        &mut self,
+        intent: &SettingsIntent,
+        decision: Option<&PolicyDecision>,
+    ) -> Result<(), UsfError> {
+        let Some(dec) = decision else {
+            return Err(UsfError::PolicyDenied {
+                detail: "mutação direta de Settings sem PolicyDecision ALLOW é proibida (USF-I15 / TH-12)"
+                    .to_string(),
+            });
+        };
+        self.verify_decision(dec)?;
+        let required_perm = format!("settings.write:{}", intent.setting_key);
+        if dec.identity != intent.actor_identity
+            || !dec.granted_permissions.contains(&required_perm)
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "PolicyDecision '{}' não cobre a permissão '{required_perm}' para '{}'",
+                    dec.decision_id, intent.actor_identity
+                ),
+            });
+        }
+        self.settings_state
+            .insert(intent.setting_key.clone(), intent.new_value.clone());
+        Ok(())
+    }
+
+    /// Consulta o valor atual de uma configuração em `Settings`.
+    pub fn get_setting(&self, key: &str) -> Option<&str> {
+        self.settings_state.get(key).map(String::as_str)
+    }
+
+    fn finalize_decision(
+        &self,
+        decision_id: String,
+        req: &PolicyRequest,
+        verdict: PolicyVerdict,
+        granted_permissions: Vec<String>,
+        reason: String,
+    ) -> Result<PolicyDecision, UsfError> {
+        let mut decision = PolicyDecision {
+            decision_id,
+            identity: req.identity.clone(),
+            lab_id: req.lab_id.clone(),
+            trust_zone: req.trust_zone,
+            scope: req.scope,
+            verdict,
+            granted_permissions,
+            reason,
+            decision_digest: String::new(),
+        };
+        decision.decision_digest = compute_decision_digest(&decision)?;
+        Ok(decision)
+    }
+}
+
+fn scope_rank(scope: ExecutionScope) -> u8 {
+    match scope {
+        ExecutionScope::Lab => 0,
+        ExecutionScope::Staging => 1,
+        ExecutionScope::Production => 2,
+    }
+}
+
+#[derive(Serialize)]
+struct PolicyDecisionDigestView<'a> {
+    decision_id: &'a str,
+    identity: &'a str,
+    lab_id: &'a str,
+    trust_zone: TrustZone,
+    scope: ExecutionScope,
+    verdict: PolicyVerdict,
+    granted_permissions: &'a [String],
+    reason: &'a str,
+}
+
+fn compute_decision_digest(decision: &PolicyDecision) -> Result<String, UsfError> {
+    let view = PolicyDecisionDigestView {
+        decision_id: &decision.decision_id,
+        identity: &decision.identity,
+        lab_id: &decision.lab_id,
+        trust_zone: decision.trust_zone,
+        scope: decision.scope,
+        verdict: decision.verdict,
+        granted_permissions: &decision.granted_permissions,
+        reason: &decision.reason,
+    };
+    canonical_struct_digest(&view)
+}
+
+/// Limites máximos de recursos permitidos por zona de confiança (`Z0–Z6`).
+pub fn zone_resource_ceiling(zone: TrustZone) -> ResourceBudget {
+    match zone {
+        TrustZone::Z0 => ResourceBudget {
+            cpu_millicores: 250,
+            memory_mib: 64,
+            disk_mib: 0,
+            network_egress: NetworkEgress::Deny,
+        },
+        TrustZone::Z1 => ResourceBudget {
+            cpu_millicores: 500,
+            memory_mib: 128,
+            disk_mib: 32,
+            network_egress: NetworkEgress::Deny,
+        },
+        TrustZone::Z2 => ResourceBudget {
+            cpu_millicores: 1000,
+            memory_mib: 256,
+            disk_mib: 128,
+            network_egress: NetworkEgress::Deny,
+        },
+        TrustZone::Z3 => ResourceBudget {
+            cpu_millicores: 2000,
+            memory_mib: 512,
+            disk_mib: 512,
+            network_egress: NetworkEgress::Deny,
+        },
+        TrustZone::Z4 => ResourceBudget {
+            cpu_millicores: 4000,
+            memory_mib: 1024,
+            disk_mib: 1024,
+            network_egress: NetworkEgress::AllowlistOnly,
+        },
+        TrustZone::Z5 => ResourceBudget {
+            cpu_millicores: 8000,
+            memory_mib: 2048,
+            disk_mib: 4096,
+            network_egress: NetworkEgress::AllowlistOnly,
+        },
+        TrustZone::Z6 => ResourceBudget {
+            cpu_millicores: 16000,
+            memory_mib: 4096,
+            disk_mib: 8192,
+            network_egress: NetworkEgress::AllowlistOnly,
+        },
+    }
+}
+
+fn check_zone_budget(zone: TrustZone, requested: &ResourceBudget) -> Result<(), UsfError> {
+    requested.validate()?;
+    let ceiling = zone_resource_ceiling(zone);
+    if requested.cpu_millicores > ceiling.cpu_millicores {
+        return Err(UsfError::ResourceBudgetExceeded {
+            zone,
+            detail: format!(
+                "cpu_millicores {} excede limite {}",
+                requested.cpu_millicores, ceiling.cpu_millicores
+            ),
+        });
+    }
+    if requested.memory_mib > ceiling.memory_mib {
+        return Err(UsfError::ResourceBudgetExceeded {
+            zone,
+            detail: format!(
+                "memory_mib {} excede limite {}",
+                requested.memory_mib, ceiling.memory_mib
+            ),
+        });
+    }
+    if requested.disk_mib > ceiling.disk_mib {
+        return Err(UsfError::ResourceBudgetExceeded {
+            zone,
+            detail: format!(
+                "disk_mib {} excede limite {}",
+                requested.disk_mib, ceiling.disk_mib
+            ),
+        });
+    }
+    if ceiling.network_egress == NetworkEgress::Deny
+        && requested.network_egress != NetworkEgress::Deny
+    {
+        return Err(UsfError::ResourceBudgetExceeded {
+            zone,
+            detail: "egresso de rede proibido nesta TrustZone".to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// Resultado de execução devolvido pelo `ExecutionBroker`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExecutionOutcome {
+    pub execution_id: String,
+    pub output_digest: String,
+    pub output_bytes: Vec<u8>,
+    pub replayed_from_idempotency: bool,
+}
+
+/// Único ponto autorizado a emitir `EC` autenticado e iniciar execuções (`USF-I04`).
+#[derive(Debug)]
+pub struct ExecutionBroker {
+    broker_id: String,
+    broker_secret: String,
+    counter: u64,
+    idempotency: IdempotencyLedger<(String, Vec<u8>)>,
+}
+
+impl ExecutionBroker {
+    pub fn new(broker_id: impl Into<String>, broker_secret: impl Into<String>) -> Self {
+        Self {
+            broker_id: broker_id.into(),
+            broker_secret: broker_secret.into(),
+            counter: 0,
+            idempotency: IdempotencyLedger::new(),
+        }
+    }
+
+    pub fn broker_id(&self) -> &str {
+        &self.broker_id
+    }
+
+    /// Emite um `ExecutionContract` (`EC`) autenticado após verificar `LC`, `PolicyDecision`,
+    /// `fail_closed == true` e limites de `resource_budget` da `trust_zone`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn issue_execution_contract(
+        &mut self,
+        ucc: &UniversalComponentContract,
+        lifecycle: &LifecycleRecord,
+        policy_engine: &PolicyEngine,
+        policy_decision: &PolicyDecision,
+        trust_zone: TrustZone,
+        idempotency_key: impl Into<String>,
+        resource_budget: ResourceBudget,
+        timeout_ms: u64,
+    ) -> Result<ExecutionContract, UsfError> {
+        if lifecycle.is_cascade_blocked() || lifecycle.state == LifecycleState::Blocked {
+            return Err(UsfError::CascadeBlocked {
+                detail: format!(
+                    "componente '{}' bloqueado por LC em estado {:?}",
+                    ucc.component_id, lifecycle.state
+                ),
+            });
+        }
+
+        if ucc.lab_id == "LAB-10" && policy_decision.scope == ExecutionScope::Production {
+            return Err(UsfError::Lab10ProductionDenied {
+                detail: "ExecutionBroker bloqueou LAB-10 em escopo PRODUCTION (USF-I10)"
+                    .to_string(),
+            });
+        }
+
+        policy_engine.verify_decision(policy_decision)?;
+        if policy_decision.lab_id != ucc.lab_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "PolicyDecision '{}' refere-se a '{}', divergindo de '{}'",
+                    policy_decision.decision_id, policy_decision.lab_id, ucc.lab_id
+                ),
+            });
+        }
+
+        check_zone_budget(trust_zone, &resource_budget)?;
+
+        self.counter += 1;
+        let execution_id = format!("exec-{:06}", self.counter);
+        let mut ec = ExecutionContract {
+            schema_version: SCHEMA_EC_V1.to_string(),
+            execution_id,
+            broker_id: self.broker_id.clone(),
+            component_ref: ucc.artifact_ref.clone(),
+            trust_zone,
+            idempotency_key: idempotency_key.into(),
+            resource_budget,
+            timeout_ms,
+            fail_closed: true,
+            broker_attestation: None,
+        };
+        ec.validate()?;
+        ec.broker_attestation = Some(self.compute_attestation(&ec)?);
+        Ok(ec)
+    }
+
+    /// Verifica se o `EC` foi autenticamente emitido por este `ExecutionBroker` (`USF-I04`).
+    pub fn verify_execution_contract(&self, ec: &ExecutionContract) -> Result<(), UsfError> {
+        ec.validate()?;
+        if ec.broker_id != self.broker_id {
+            return Err(UsfError::BrokerRequired {
+                detail: format!(
+                    "EC '{}' aponta para broker '{}', divergindo de '{}' (USF-I04)",
+                    ec.execution_id, ec.broker_id, self.broker_id
+                ),
+            });
+        }
+        let Some(ref tag) = ec.broker_attestation else {
+            return Err(UsfError::BrokerRequired {
+                detail: format!(
+                    "EC '{}' não possui atestação emitida pelo ExecutionBroker (USF-I04)",
+                    ec.execution_id
+                ),
+            });
+        };
+        let expected = self.compute_attestation(ec)?;
+        if tag != &expected {
+            return Err(UsfError::BrokerRequired {
+                detail: format!(
+                    "EC '{}' possui atestação inválida ou forjada (USF-I04)",
+                    ec.execution_id
+                ),
+            });
+        }
+        check_zone_budget(ec.trust_zone, &ec.resource_budget)?;
+        Ok(())
+    }
+
+    /// Executa um componente exclusivamente mediante `EC` emitido por este Broker,
+    /// enforçando `LC`, `EventEnvelope` e idempotência (`ERR_IDEMPOTENCY_CONFLICT`).
+    pub fn execute<F>(
+        &mut self,
+        ec: &ExecutionContract,
+        lifecycle: &LifecycleRecord,
+        event: &EventEnvelope,
+        executor: F,
+    ) -> Result<ExecutionOutcome, UsfError>
+    where
+        F: FnOnce() -> Result<Vec<u8>, UsfError>,
+    {
+        self.verify_execution_contract(ec)?;
+        event.validate()?;
+
+        if lifecycle.is_cascade_blocked() || lifecycle.state == LifecycleState::Blocked {
+            return Err(UsfError::CascadeBlocked {
+                detail: format!(
+                    "execução recusada: sujeito '{}' está em estado {:?}",
+                    lifecycle.subject_id, lifecycle.state
+                ),
+            });
+        }
+        if event.idempotency_key != ec.idempotency_key {
+            return Err(UsfError::SchemaValidation {
+                detail: "EventEnvelope.idempotency_key diverge de EC.idempotency_key".to_string(),
+            });
+        }
+
+        let ((output_digest, output_bytes), replayed) =
+            self.idempotency
+                .execute_once(&ec.idempotency_key, &event.payload_digest, || {
+                    let bytes = executor()?;
+                    let digest = sha256_digest(&bytes);
+                    Ok((digest, bytes))
+                })?;
+
+        Ok(ExecutionOutcome {
+            execution_id: ec.execution_id.clone(),
+            output_digest,
+            output_bytes,
+            replayed_from_idempotency: replayed,
+        })
+    }
+
+    fn compute_attestation(&self, ec: &ExecutionContract) -> Result<String, UsfError> {
+        let mut unsigned = ec.clone();
+        unsigned.broker_attestation = None;
+        let canonical = crate::canonical::canonicalize_struct(&unsigned)?;
+        let material = format!("{}:{}", self.broker_secret, canonical);
+        Ok(sha256_digest(material.as_bytes()))
+    }
+}
+
+/// Ponto de entrada de runtime de componente que bloqueia *fail-closed* qualquer tentativa
+/// de execução direta sem `EC` autenticado pelo `ExecutionBroker` (`USF-I04`).
+pub fn invoke_component_guarded<F>(
+    broker: &mut ExecutionBroker,
+    ec: Option<&ExecutionContract>,
+    lifecycle: &LifecycleRecord,
+    event: &EventEnvelope,
+    executor: F,
+) -> Result<ExecutionOutcome, UsfError>
+where
+    F: FnOnce() -> Result<Vec<u8>, UsfError>,
+{
+    let Some(contract) = ec else {
+        return Err(UsfError::BrokerRequired {
+            detail: "execução direta de componente sem EC emitido pelo ExecutionBroker é proibida (USF-I04)"
+                .to_string(),
+        });
+    };
+    broker.execute(contract, lifecycle, event, executor)
+}

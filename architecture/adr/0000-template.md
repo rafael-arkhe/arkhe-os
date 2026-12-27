@@ -40,6 +40,10 @@ Declare de forma clara, normativa e verificável a decisão adotada, especifican
 - **Evidência falsificadora:** condição empírica, resultado de benchmark, violação de invariante ou incidente que refuta as premissas desta decisão.
 - **Gatilho objetivo de revisão:** métrica mensurável, limite de SLO, evento de segurança ou marco temporal que obriga a reavaliar ou substituir este ADR.
 
+## Responsável pela Revisão
+
+- **Papel / Equipe responsável:** indique o papel ou grupo responsável pela reavaliação periódica (por exemplo, `Arquitetura Core do arkhe-os`) e a cadência mínima de revisão (por exemplo, `anual` ou `por marco de release`).
+
 ## Consequências
 
 - **Positivas:** ganhos concretos em segurança, manutenibilidade, desempenho ou auditabilidade.

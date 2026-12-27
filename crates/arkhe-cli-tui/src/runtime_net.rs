@@ -245,7 +245,8 @@ pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
 
 /// Constrói um `reqwest::Client` endurecido com timeouts explícitos,
 /// `reqwest::redirect::Policy::none()` para evitar encaminhamento de credenciais
-/// e redirecionamentos SSRF, e `SafeDnsResolver` para mitigar DNS rebinding.
+/// e redirecionamentos SSRF, `.no_proxy()` para ignorar proxies de ambiente
+/// (`HTTP_PROXY`/`HTTPS_PROXY`) e `SafeDnsResolver` para mitigar DNS rebinding.
 pub fn build_http_client(
     connect_timeout: Duration,
     request_timeout: Duration,
@@ -254,6 +255,7 @@ pub fn build_http_client(
         .connect_timeout(connect_timeout)
         .timeout(request_timeout)
         .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
         .dns_resolver(Arc::new(SafeDnsResolver::system()))
         .build()
 }

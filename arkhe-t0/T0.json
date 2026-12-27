@@ -20,14 +20,14 @@
   "artifacts": [
     {
       "path": "CHANGELOG.md",
-      "sha256": "35dcacb394e89659068f7b8fafbf213ccc1eb8f427838592ea677e6e5198d4a5",
+      "sha256": "457ab9fa2bfd1e7a078c663a1797157409bbb66f4c1c337dd5e97aae056f7a1e",
       "tau": "LEMMA",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "README.md",
-      "sha256": "1ea34c52971478c879cb6816f7c24633acf37c852af053b21aa7eb93549bcc58",
+      "sha256": "199ec5e5b0a063c46bd7c3c81413181a32d3925bd545e7191beeaea9f5f780da",
       "tau": "LEMMA",
       "normative": true,
       "note": "pré-registo"
@@ -35,62 +35,62 @@
     {
       "path": "criteria/inv-bb.json",
       "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "criteria/l13.json",
       "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "criteria/meta-verify.json",
       "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "golden_vectors/example.json",
       "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "golden_vectors/manifest.json",
       "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "method/falsifier-discipline.md",
       "sha256": "49659acdd5245187db00a7af5b1c8d757de3f75eff0319e715e1c04280796b2f",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "method/t0-discipline.md",
       "sha256": "abaf649dcf12bf1b79cca789c02cc6172570146e2dd908977c6c1c41f844bb20",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "method/tau.md",
       "sha256": "d3e290f1999508623ac722ebf2e77ca0c11ba527a598e07b4d660d72c55ad301",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "non-claims.md",
-      "sha256": "e5943140debc0793aec94fe69535b632c03423a7074c9c6190933c7bbd3351cc",
+      "sha256": "8ff3471ca33806113d6904256252a400f3cc3480c1e30afa454f7477a54e0b06",
       "tau": "LEMMA",
       "normative": true,
       "note": "pré-registo"
@@ -98,42 +98,42 @@
     {
       "path": "specs/AKG-L13-0001-v0.3.md",
       "sha256": "c81ec815217d3284f6712c3b32e9ff139cf8b8d5672e567083b700ab967ffae1",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "specs/AKG-META-0001-v0.2.md",
       "sha256": "e6dc6e26bcc9ee11f3351961ba8bea9d77781b19261aeda1c6ee7525b8824662",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "specs/AKG-META-0002-v0.2.md",
       "sha256": "f4cc226ad16c5c5855bea1a1cc18fc1a19422b08b1a6833d6cc50cd26e2f7d2e",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "specs/arkhe-b-order-spec-v0.2.md",
       "sha256": "5f31e30bcb7221ef04dc94cecceda5e90dee947e2812c473d9455fe7fd1ed115",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "specs/arkhe-b-test-suite-v0.2.md",
       "sha256": "50a39ce5f9e70544d738f3998f43e5a62de769785a88f3b8da100b9f70dc813b",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     },
     {
       "path": "specs/inv-bb-28.md",
       "sha256": "e7a4ef75156c709edb589454027cbaae1b6bcbb5edbe3d4154281edd73007097",
-      "tau": "LEMMA",
+      "tau": "PENDING",
       "normative": true,
       "note": "pré-registo"
     }

@@ -16,15 +16,19 @@
 //!    layout determinístico em caixa inteira, despacho de eventos e imposição
 //!    *fail-closed* do invariante `P7` (UI sem autoridade de segurança).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use crate::canonical::sha256_digest;
+use crate::canonical::{canonical_struct_digest, canonicalize_struct, sha256_digest};
 use crate::contracts::{
-    DependencyKind, EpistemicClaim, EvidenceContract, EvidenceScope, EvidenceVerdict,
-    FhsMountPolicy, LabDependency, LabManifest, Plane, PortContract, PortDirection,
-    RuntimeCycleSpec, TransportBinding, TrustZone, UniversalComponentContract, UsfError,
-    SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    is_valid_lab_id, is_valid_sha256_digest, validate_lab_domain, ArtifactContract,
+    CanonicalizationMode, DependencyKind, EpistemicClaim, EvidenceContract, EvidenceScope,
+    EvidenceVerdict, FhsMountPolicy, LabDependency, LabManifest, Plane, PortContract,
+    PortDirection, RuntimeCycleSpec, TransportBinding, TrustZone, UniversalComponentContract,
+    UsfError, SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
+use crate::store::ArtifactStore;
 
 pub const PORT_TYPE_GAME_ENGINE_RECEIPT_V1: &str = "usf.f9.game_engine_receipt.v1";
 pub const PORT_TYPE_WINDOW_MANAGER_RECEIPT_V1: &str = "usf.f9.window_manager_receipt.v1";
@@ -66,6 +70,22 @@ pub fn build_f9_evidence(
     };
     evc.validate()?;
     Ok(evc)
+}
+
+fn validate_non_empty_id(field: &str, value: &str, max_len: usize) -> Result<(), UsfError> {
+    if value.is_empty()
+        || value.len() > max_len
+        || value
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "identificador '{field}' inválido: deve ser não vazio, sem espaços/controle e <= {max_len} bytes"
+            ),
+        });
+    }
+    Ok(())
 }
 
 // ============================================================================
@@ -160,13 +180,318 @@ pub struct GameEngineReceipt {
     pub state_digest: String,
 }
 
+#[derive(Serialize)]
+struct GameStatePreimage<'a> {
+    fixed_dt_ms: u32,
+    ticks_executed: u64,
+    entities: &'a BTreeMap<String, EntityState>,
+    assets: &'a BTreeMap<String, String>,
+    active_collisions: &'a [CollisionPair],
+}
+
 /// Laboratório `LAB-05`: Game Engine determinístico com *fixed timestep* e ECS.
 #[derive(Debug, Clone)]
-pub struct Lab05GameEngine;
+pub struct Lab05GameEngine {
+    config: GameEngineConfig,
+    ticks_executed: u64,
+    entities: BTreeMap<String, EntityState>,
+    assets: BTreeMap<String, String>,
+    total_collisions: usize,
+    last_collisions: Vec<CollisionPair>,
+}
 
 impl Lab05GameEngine {
     pub const LAB_ID: &'static str = "LAB-05";
     pub const COMPONENT_ID: &'static str = "usf.lab05.game-engine";
+
+    pub fn new(config: GameEngineConfig) -> Result<Self, UsfError> {
+        validate_lab_domain(Self::LAB_ID, "Game Engine")?;
+        if config.fixed_dt_ms == 0
+            || config.fixed_dt_ms > 1_000
+            || config.max_ticks == 0
+            || config.max_entities == 0
+            || config.max_assets == 0
+            || config.world_min_x >= config.world_max_x
+            || config.world_min_y >= config.world_max_y
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: "GameEngineConfig inválido: fixed_dt_ms em 1..=1000, limites > 0 e bounds do mundo válidos"
+                    .to_string(),
+            });
+        }
+        Ok(Self {
+            config,
+            ticks_executed: 0,
+            entities: BTreeMap::new(),
+            assets: BTreeMap::new(),
+            total_collisions: 0,
+            last_collisions: Vec::new(),
+        })
+    }
+
+    /// Registra um *asset* por identidade de conteúdo (`sha256:<64 hex lowercase>`).
+    pub fn register_asset(&mut self, asset_id: &str, content_digest: &str) -> Result<(), UsfError> {
+        validate_non_empty_id("asset_id", asset_id, 64)?;
+        if !is_valid_sha256_digest(content_digest) {
+            return Err(UsfError::ArtifactIntegrity {
+                artifact_id: asset_id.to_string(),
+                detail: format!(
+                    "digest de asset inválido para '{asset_id}': esperado sha256:<64 hex lowercase>"
+                ),
+            });
+        }
+        if self.assets.contains_key(asset_id) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("asset '{asset_id}' já registrado (imutável por identidade)"),
+            });
+        }
+        if self.assets.len() >= self.config.max_assets {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "limite de assets excedido ({} >= {})",
+                    self.assets.len(),
+                    self.config.max_assets
+                ),
+            });
+        }
+        self.assets
+            .insert(asset_id.to_string(), content_digest.to_string());
+        Ok(())
+    }
+
+    fn check_entity_bounds(&self, x: i64, y: i64, width: u32, height: u32) -> Result<(), UsfError> {
+        let right = x
+            .checked_add(i64::from(width))
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: "overflow aritmético no eixo X da entidade".to_string(),
+            })?;
+        let bottom = y
+            .checked_add(i64::from(height))
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: "overflow aritmético no eixo Y da entidade".to_string(),
+            })?;
+        if x < self.config.world_min_x
+            || right > self.config.world_max_x
+            || y < self.config.world_min_y
+            || bottom > self.config.world_max_y
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "entidade fora dos limites do mundo ([{x}..{right}]x[{y}..{bottom}])"
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// Insere uma entidade determinística no ECS após validar limites, dimensões e *asset*.
+    pub fn spawn_entity(&mut self, spec: EntitySpec) -> Result<(), UsfError> {
+        validate_non_empty_id("entity_id", &spec.entity_id, 64)?;
+        if spec.width == 0 || spec.height == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "entidade '{}' deve possuir dimensões positivas (width > 0 e height > 0)",
+                    spec.entity_id
+                ),
+            });
+        }
+        if self.entities.contains_key(&spec.entity_id) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("entidade duplicada '{}'", spec.entity_id),
+            });
+        }
+        if self.entities.len() >= self.config.max_entities {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "limite de entidades excedido ({} >= {})",
+                    self.entities.len(),
+                    self.config.max_entities
+                ),
+            });
+        }
+        if let Some(ref asset_id) = spec.asset_id {
+            if !self.assets.contains_key(asset_id) {
+                return Err(UsfError::ArtifactNotFound {
+                    digest: asset_id.clone(),
+                });
+            }
+        }
+        self.check_entity_bounds(spec.x, spec.y, spec.width, spec.height)?;
+
+        let state = EntityState {
+            entity_id: spec.entity_id.clone(),
+            x: spec.x,
+            y: spec.y,
+            vx: spec.vx,
+            vy: spec.vy,
+            width: spec.width,
+            height: spec.height,
+            asset_id: spec.asset_id,
+        };
+        self.entities.insert(spec.entity_id, state);
+        self.last_collisions = self.detect_collisions()?;
+        Ok(())
+    }
+
+    fn aabb_overlaps(a: &EntityState, b: &EntityState) -> Result<bool, UsfError> {
+        let a_right =
+            a.x.checked_add(i64::from(a.width))
+                .ok_or_else(|| UsfError::PolicyDenied {
+                    detail: "overflow de AABB em X".to_string(),
+                })?;
+        let a_bottom =
+            a.y.checked_add(i64::from(a.height))
+                .ok_or_else(|| UsfError::PolicyDenied {
+                    detail: "overflow de AABB em Y".to_string(),
+                })?;
+        let b_right =
+            b.x.checked_add(i64::from(b.width))
+                .ok_or_else(|| UsfError::PolicyDenied {
+                    detail: "overflow de AABB em X".to_string(),
+                })?;
+        let b_bottom =
+            b.y.checked_add(i64::from(b.height))
+                .ok_or_else(|| UsfError::PolicyDenied {
+                    detail: "overflow de AABB em Y".to_string(),
+                })?;
+        Ok(a.x < b_right && a_right > b.x && a.y < b_bottom && a_bottom > b.y)
+    }
+
+    fn detect_collisions(&self) -> Result<Vec<CollisionPair>, UsfError> {
+        let list: Vec<&EntityState> = self.entities.values().collect();
+        let mut pairs = Vec::new();
+        for i in 0..list.len() {
+            for j in (i + 1)..list.len() {
+                if Self::aabb_overlaps(list[i], list[j])? {
+                    pairs.push(CollisionPair {
+                        entity_a: list[i].entity_id.clone(),
+                        entity_b: list[j].entity_id.clone(),
+                    });
+                }
+            }
+        }
+        Ok(pairs)
+    }
+
+    /// Avança a simulação em `steps` passos fixos determinísticos (`fixed_dt_ms`).
+    pub fn step_ticks(&mut self, steps: u64) -> Result<&[CollisionPair], UsfError> {
+        if steps == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: "steps deve ser >= 1".to_string(),
+            });
+        }
+        let target_ticks =
+            self.ticks_executed
+                .checked_add(steps)
+                .ok_or_else(|| UsfError::PolicyDenied {
+                    detail: "overflow no contador de ticks da simulação".to_string(),
+                })?;
+        if target_ticks > self.config.max_ticks {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "orçamento de ticks excedido ({target_ticks} > {})",
+                    self.config.max_ticks
+                ),
+            });
+        }
+
+        let dt = i64::from(self.config.fixed_dt_ms);
+        for _ in 0..steps {
+            let mut next_entities = BTreeMap::new();
+            for (id, entity) in &self.entities {
+                let dx = entity
+                    .vx
+                    .checked_mul(dt)
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de velocidade em X na entidade '{id}'"),
+                    })?;
+                let dy = entity
+                    .vy
+                    .checked_mul(dt)
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de velocidade em Y na entidade '{id}'"),
+                    })?;
+                let nx = entity
+                    .x
+                    .checked_add(dx)
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de posição X na entidade '{id}'"),
+                    })?;
+                let ny = entity
+                    .y
+                    .checked_add(dy)
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de posição Y na entidade '{id}'"),
+                    })?;
+                self.check_entity_bounds(nx, ny, entity.width, entity.height)?;
+
+                let mut updated = entity.clone();
+                updated.x = nx;
+                updated.y = ny;
+                next_entities.insert(id.clone(), updated);
+            }
+            self.entities = next_entities;
+            self.ticks_executed += 1;
+            self.last_collisions = self.detect_collisions()?;
+            self.total_collisions = self
+                .total_collisions
+                .saturating_add(self.last_collisions.len());
+        }
+
+        Ok(&self.last_collisions)
+    }
+
+    pub fn entity(&self, entity_id: &str) -> Option<&EntityState> {
+        self.entities.get(entity_id)
+    }
+
+    pub fn ticks_executed(&self) -> u64 {
+        self.ticks_executed
+    }
+
+    pub fn snapshot_to_store(
+        &self,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(GameEngineReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let state_digest = canonical_struct_digest(&GameStatePreimage {
+            fixed_dt_ms: self.config.fixed_dt_ms,
+            ticks_executed: self.ticks_executed,
+            entities: &self.entities,
+            assets: &self.assets,
+            active_collisions: &self.last_collisions,
+        })?;
+        let receipt = GameEngineReceipt {
+            lab_id: Self::LAB_ID.to_string(),
+            fixed_dt_ms: self.config.fixed_dt_ms,
+            ticks_executed: self.ticks_executed,
+            max_ticks: self.config.max_ticks,
+            entity_count: self.entities.len(),
+            asset_count: self.assets.len(),
+            collisions_detected: self.total_collisions,
+            active_collisions: self.last_collisions.clone(),
+            state_digest,
+        };
+        let payload = canonicalize_struct(&receipt)?;
+        let ac = store.store_payload(
+            artifact_id,
+            payload.as_bytes(),
+            CanonicalizationMode::Utf8NfcRfc8785Jcs,
+            "application/json",
+            Self::COMPONENT_ID,
+            Vec::new(),
+            created_at_utc,
+        )?;
+        let evc = build_f9_evidence(
+            format!("evc-{artifact_id}"),
+            Self::LAB_ID,
+            "chk-lab05-game-engine-deterministic-loop",
+            ac.content_digest.clone(),
+            created_at_utc,
+        )?;
+        Ok((receipt, ac, evc))
+    }
 
     pub fn fhs_mount_policy() -> FhsMountPolicy {
         FhsMountPolicy::strict_for_zone(TrustZone::Z2)
@@ -292,13 +617,254 @@ pub struct WindowManagerReceipt {
     pub state_digest: String,
 }
 
+#[derive(Serialize)]
+struct WindowManagerPreimage<'a> {
+    screen_width: u32,
+    screen_height: u32,
+    windows: &'a BTreeMap<String, WindowState>,
+    z_order: &'a [String],
+    focused_window: &'a Option<String>,
+}
+
 /// Laboratório `LAB-16`: Window Manager determinístico com z-order e isolamento por `owner_lab_id`.
 #[derive(Debug, Clone)]
-pub struct Lab16WindowManager;
+pub struct Lab16WindowManager {
+    config: WindowManagerConfig,
+    windows: BTreeMap<String, WindowState>,
+    z_order: Vec<String>,
+    focused_window: Option<String>,
+}
 
 impl Lab16WindowManager {
     pub const LAB_ID: &'static str = "LAB-16";
     pub const COMPONENT_ID: &'static str = "usf.lab16.window-manager";
+
+    pub fn new(config: WindowManagerConfig) -> Result<Self, UsfError> {
+        validate_lab_domain(Self::LAB_ID, "Window Manager")?;
+        if config.screen_width < 64
+            || config.screen_height < 64
+            || config.max_windows == 0
+            || config.max_title_bytes == 0
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: "WindowManagerConfig inválido: tela >= 64x64 e limites > 0".to_string(),
+            });
+        }
+        Ok(Self {
+            config,
+            windows: BTreeMap::new(),
+            z_order: Vec::new(),
+            focused_window: None,
+        })
+    }
+
+    fn validate_rect(&self, rect: WindowRect) -> Result<(), UsfError> {
+        if rect.width == 0 || rect.height == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: "retângulo de janela deve possuir width > 0 e height > 0".to_string(),
+            });
+        }
+        let right = rect
+            .x
+            .checked_add(rect.width)
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: "overflow de coordenada horizontal na janela".to_string(),
+            })?;
+        let bottom = rect
+            .y
+            .checked_add(rect.height)
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: "overflow de coordenada vertical na janela".to_string(),
+            })?;
+        if right > self.config.screen_width || bottom > self.config.screen_height {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "janela excede limites do viewport ({right}x{bottom} > {}x{})",
+                    self.config.screen_width, self.config.screen_height
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    fn check_owner(&self, window_id: &str, caller_lab_id: &str) -> Result<(), UsfError> {
+        let Some(win) = self.windows.get(window_id) else {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("janela '{window_id}' inexistente"),
+            });
+        };
+        if win.owner_lab_id != caller_lab_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "isolamento de janela violado: '{caller_lab_id}' tentou operar janela '{window_id}' de '{}'",
+                    win.owner_lab_id
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// Abre uma nova janela isolada por `owner_lab_id` e a posiciona no topo do z-order.
+    pub fn open_window(&mut self, spec: WindowSpec) -> Result<(), UsfError> {
+        validate_non_empty_id("window_id", &spec.window_id, 64)?;
+        if !is_valid_lab_id(&spec.owner_lab_id) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "owner_lab_id '{}' inválido: deve pertencer a LAB-01..LAB-25",
+                    spec.owner_lab_id
+                ),
+            });
+        }
+        if spec.title.is_empty() || spec.title.len() > self.config.max_title_bytes {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "título de janela inválido: deve estar em 1..={} bytes",
+                    self.config.max_title_bytes
+                ),
+            });
+        }
+        if spec.always_on_top {
+            return Err(UsfError::PolicyDenied {
+                detail:
+                    "overlay always_on_top negado fail-closed para prevenir clickjacking/spoofing"
+                        .to_string(),
+            });
+        }
+        if self.windows.contains_key(&spec.window_id) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("janela duplicada '{}'", spec.window_id),
+            });
+        }
+        if self.windows.len() >= self.config.max_windows {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "limite de janelas excedido ({} >= {})",
+                    self.windows.len(),
+                    self.config.max_windows
+                ),
+            });
+        }
+        self.validate_rect(spec.rect)?;
+
+        let id = spec.window_id.clone();
+        self.windows.insert(
+            id.clone(),
+            WindowState {
+                window_id: spec.window_id,
+                owner_lab_id: spec.owner_lab_id,
+                title: spec.title,
+                rect: spec.rect,
+                visible: true,
+            },
+        );
+        self.z_order.push(id.clone());
+        self.focused_window = Some(id);
+        Ok(())
+    }
+
+    /// Move o foco e eleva a janela ao topo do z-order, exigindo propriedade do `caller_lab_id`.
+    pub fn focus_window(&mut self, window_id: &str, caller_lab_id: &str) -> Result<(), UsfError> {
+        self.check_owner(window_id, caller_lab_id)?;
+        self.z_order.retain(|id| id != window_id);
+        self.z_order.push(window_id.to_string());
+        self.focused_window = Some(window_id.to_string());
+        Ok(())
+    }
+
+    /// Atualiza geometria da janela, exigindo propriedade do `caller_lab_id` e limites do viewport.
+    pub fn set_window_rect(
+        &mut self,
+        window_id: &str,
+        caller_lab_id: &str,
+        rect: WindowRect,
+    ) -> Result<(), UsfError> {
+        self.check_owner(window_id, caller_lab_id)?;
+        self.validate_rect(rect)?;
+        if let Some(win) = self.windows.get_mut(window_id) {
+            win.rect = rect;
+        }
+        Ok(())
+    }
+
+    /// Fecha a janela, exigindo propriedade do `caller_lab_id` e recomputando foco no topo do z-order.
+    pub fn close_window(&mut self, window_id: &str, caller_lab_id: &str) -> Result<(), UsfError> {
+        self.check_owner(window_id, caller_lab_id)?;
+        self.windows.remove(window_id);
+        self.z_order.retain(|id| id != window_id);
+        if self.focused_window.as_deref() == Some(window_id) {
+            self.focused_window = self.z_order.last().cloned();
+        }
+        Ok(())
+    }
+
+    /// Retorna o `window_id` mais alto no z-order que contém o ponto `(x, y)`.
+    #[must_use]
+    pub fn hit_test(&self, x: u32, y: u32) -> Option<&str> {
+        for id in self.z_order.iter().rev() {
+            if let Some(win) = self.windows.get(id) {
+                if !win.visible {
+                    continue;
+                }
+                let right = win.rect.x.saturating_add(win.rect.width);
+                let bottom = win.rect.y.saturating_add(win.rect.height);
+                if x >= win.rect.x && x < right && y >= win.rect.y && y < bottom {
+                    return Some(win.window_id.as_str());
+                }
+            }
+        }
+        None
+    }
+
+    pub fn focused_window(&self) -> Option<&str> {
+        self.focused_window.as_deref()
+    }
+
+    pub fn z_order(&self) -> &[String] {
+        &self.z_order
+    }
+
+    pub fn snapshot_to_store(
+        &self,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(WindowManagerReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let state_digest = canonical_struct_digest(&WindowManagerPreimage {
+            screen_width: self.config.screen_width,
+            screen_height: self.config.screen_height,
+            windows: &self.windows,
+            z_order: &self.z_order,
+            focused_window: &self.focused_window,
+        })?;
+        let receipt = WindowManagerReceipt {
+            lab_id: Self::LAB_ID.to_string(),
+            screen_width: self.config.screen_width,
+            screen_height: self.config.screen_height,
+            window_count: self.windows.len(),
+            focused_window: self.focused_window.clone(),
+            z_order: self.z_order.clone(),
+            isolation_enforced: true,
+            state_digest,
+        };
+        let payload = canonicalize_struct(&receipt)?;
+        let ac = store.store_payload(
+            artifact_id,
+            payload.as_bytes(),
+            CanonicalizationMode::Utf8NfcRfc8785Jcs,
+            "application/json",
+            Self::COMPONENT_ID,
+            Vec::new(),
+            created_at_utc,
+        )?;
+        let evc = build_f9_evidence(
+            format!("evc-{artifact_id}"),
+            Self::LAB_ID,
+            "chk-lab16-window-manager-isolation",
+            ac.content_digest.clone(),
+            created_at_utc,
+        )?;
+        Ok((receipt, ac, evc))
+    }
 
     pub fn fhs_mount_policy() -> FhsMountPolicy {
         FhsMountPolicy::strict_for_zone(TrustZone::Z2)
@@ -454,13 +1020,384 @@ pub struct GuiToolkitReceipt {
     pub state_digest: String,
 }
 
+#[derive(Serialize)]
+struct GuiToolkitPreimage<'a> {
+    viewport_width: u32,
+    viewport_height: u32,
+    events_processed: usize,
+    focused_widget: &'a Option<String>,
+    click_counts: &'a BTreeMap<String, u64>,
+    text_buffers: &'a BTreeMap<String, String>,
+    layout_boxes: &'a [LayoutBox],
+}
+
 /// Laboratório `LAB-17`: GUI Toolkit determinístico com árvore retida, layout e invariante `P7`.
 #[derive(Debug, Clone)]
-pub struct Lab17GuiToolkit;
+pub struct Lab17GuiToolkit {
+    config: GuiToolkitConfig,
+    widgets: BTreeMap<String, WidgetSpec>,
+    children: BTreeMap<String, Vec<String>>,
+    roots: Vec<String>,
+    focused_widget: Option<String>,
+    click_counts: BTreeMap<String, u64>,
+    text_buffers: BTreeMap<String, String>,
+    events_processed: usize,
+}
 
 impl Lab17GuiToolkit {
     pub const LAB_ID: &'static str = "LAB-17";
     pub const COMPONENT_ID: &'static str = "usf.lab17.gui-toolkit";
+
+    pub fn new(config: GuiToolkitConfig) -> Result<Self, UsfError> {
+        validate_lab_domain(Self::LAB_ID, "GUI Toolkit")?;
+        if config.viewport_width < 64
+            || config.viewport_height < 64
+            || config.max_widgets == 0
+            || config.max_tree_depth == 0
+            || config.max_events_per_frame == 0
+            || config.max_label_bytes == 0
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: "GuiToolkitConfig inválido: viewport >= 64x64 e limites > 0".to_string(),
+            });
+        }
+        Ok(Self {
+            config,
+            widgets: BTreeMap::new(),
+            children: BTreeMap::new(),
+            roots: Vec::new(),
+            focused_widget: None,
+            click_counts: BTreeMap::new(),
+            text_buffers: BTreeMap::new(),
+            events_processed: 0,
+        })
+    }
+
+    fn compute_depth(&self, parent_id: Option<&str>) -> Result<usize, UsfError> {
+        let mut depth = 1usize;
+        let mut cursor = parent_id;
+        while let Some(pid) = cursor {
+            let Some(parent) = self.widgets.get(pid) else {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!("widget pai '{pid}' inexistente na árvore retida"),
+                });
+            };
+            depth += 1;
+            if depth > self.config.max_tree_depth {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "profundidade da árvore de widgets excede max_tree_depth ({depth} > {})",
+                        self.config.max_tree_depth
+                    ),
+                });
+            }
+            cursor = parent.parent_id.as_deref();
+        }
+        Ok(depth)
+    }
+
+    /// Adiciona um widget à árvore retida após validar ID, pai, profundidade e orçamento.
+    pub fn add_widget(&mut self, spec: WidgetSpec) -> Result<(), UsfError> {
+        validate_non_empty_id("widget_id", &spec.widget_id, 64)?;
+        if spec.width == 0 || spec.height == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "widget '{}' deve possuir dimensões positivas (width > 0 e height > 0)",
+                    spec.widget_id
+                ),
+            });
+        }
+        if spec.label.len() > self.config.max_label_bytes {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "rótulo do widget '{}' excede max_label_bytes ({} > {})",
+                    spec.widget_id,
+                    spec.label.len(),
+                    self.config.max_label_bytes
+                ),
+            });
+        }
+        if self.widgets.contains_key(&spec.widget_id) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("widget duplicado '{}'", spec.widget_id),
+            });
+        }
+        if self.widgets.len() >= self.config.max_widgets {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "limite de widgets excedido ({} >= {})",
+                    self.widgets.len(),
+                    self.config.max_widgets
+                ),
+            });
+        }
+        if let Some(ref pid) = spec.parent_id {
+            if pid == &spec.widget_id {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!("auto-referência proibida no widget '{}'", spec.widget_id),
+                });
+            }
+            let Some(parent) = self.widgets.get(pid) else {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!("widget pai '{pid}' não encontrado"),
+                });
+            };
+            if parent.kind != WidgetKind::Container {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!(
+                        "widget pai '{pid}' deve ser Container para aceitar filhos (encontrado {:?})",
+                        parent.kind
+                    ),
+                });
+            }
+        }
+        let _depth = self.compute_depth(spec.parent_id.as_deref())?;
+
+        let id = spec.widget_id.clone();
+        if let Some(ref pid) = spec.parent_id {
+            self.children
+                .entry(pid.clone())
+                .or_default()
+                .push(id.clone());
+        } else {
+            self.roots.push(id.clone());
+        }
+        self.widgets.insert(id, spec);
+        Ok(())
+    }
+
+    fn layout_subtree(
+        &self,
+        widget_id: &str,
+        origin_x: u32,
+        origin_y: u32,
+        depth: usize,
+        out: &mut Vec<LayoutBox>,
+        max_depth: &mut usize,
+    ) -> Result<(), UsfError> {
+        let Some(spec) = self.widgets.get(widget_id) else {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("widget '{widget_id}' ausente durante cálculo de layout"),
+            });
+        };
+        let right = origin_x
+            .checked_add(spec.width)
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: format!("overflow horizontal de layout em '{widget_id}'"),
+            })?;
+        let bottom = origin_y
+            .checked_add(spec.height)
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: format!("overflow vertical de layout em '{widget_id}'"),
+            })?;
+        if right > self.config.viewport_width || bottom > self.config.viewport_height {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "layout do widget '{widget_id}' excede viewport ({right}x{bottom} > {}x{})",
+                    self.config.viewport_width, self.config.viewport_height
+                ),
+            });
+        }
+
+        if depth > *max_depth {
+            *max_depth = depth;
+        }
+        out.push(LayoutBox {
+            widget_id: spec.widget_id.clone(),
+            kind: spec.kind,
+            x: origin_x,
+            y: origin_y,
+            width: spec.width,
+            height: spec.height,
+            depth,
+        });
+
+        if let Some(child_ids) = self.children.get(widget_id) {
+            let child_x =
+                origin_x
+                    .checked_add(spec.padding)
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de padding X em '{widget_id}'"),
+                    })?;
+            let mut cursor_y =
+                origin_y
+                    .checked_add(spec.padding)
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de padding Y em '{widget_id}'"),
+                    })?;
+            for cid in child_ids {
+                self.layout_subtree(cid, child_x, cursor_y, depth + 1, out, max_depth)?;
+                if let Some(child_spec) = self.widgets.get(cid) {
+                    cursor_y = cursor_y
+                        .checked_add(child_spec.height)
+                        .and_then(|v| v.checked_add(spec.padding))
+                        .ok_or_else(|| UsfError::PolicyDenied {
+                            detail: format!("overflow vertical acumulado em '{widget_id}'"),
+                        })?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Calcula o layout determinístico em coordenadas inteiras de toda a árvore retida.
+    pub fn compute_layout(&self) -> Result<(Vec<LayoutBox>, usize), UsfError> {
+        let mut boxes = Vec::with_capacity(self.widgets.len());
+        let mut max_depth = 0usize;
+        let mut cursor_y = 0u32;
+        for root_id in &self.roots {
+            self.layout_subtree(root_id, 0, cursor_y, 1, &mut boxes, &mut max_depth)?;
+            if let Some(root_spec) = self.widgets.get(root_id) {
+                cursor_y = cursor_y.checked_add(root_spec.height).ok_or_else(|| {
+                    UsfError::PolicyDenied {
+                        detail: "overflow vertical entre widgets raiz".to_string(),
+                    }
+                })?;
+            }
+        }
+        Ok((boxes, max_depth))
+    }
+
+    /// Despacha um evento de UI respeitando orçamento de frame e o invariante `P7`
+    /// (UI nunca possui autoridade de segurança/política).
+    pub fn dispatch_event(&mut self, event: GuiEvent) -> Result<(), UsfError> {
+        if self.events_processed >= self.config.max_events_per_frame {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "orçamento de eventos por frame excedido ({} >= {})",
+                    self.events_processed, self.config.max_events_per_frame
+                ),
+            });
+        }
+
+        match event {
+            GuiEvent::PrivilegedActionAttempt { requested_action } => {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "invariante P7 violado: GUI Toolkit não possui autoridade de segurança para '{requested_action}'"
+                    ),
+                });
+            }
+            GuiEvent::Click { widget_id } => {
+                let Some(spec) = self.widgets.get(&widget_id) else {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!("widget '{widget_id}' inexistente para evento Click"),
+                    });
+                };
+                if spec.kind != WidgetKind::Button {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!(
+                            "evento Click requer widget Button (recebido {:?} em '{widget_id}')",
+                            spec.kind
+                        ),
+                    });
+                }
+                *self.click_counts.entry(widget_id.clone()).or_insert(0) += 1;
+                self.focused_widget = Some(widget_id);
+            }
+            GuiEvent::Focus { widget_id } => {
+                if !self.widgets.contains_key(&widget_id) {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!("widget '{widget_id}' inexistente para evento Focus"),
+                    });
+                }
+                self.focused_widget = Some(widget_id);
+            }
+            GuiEvent::KeyInput { widget_id, text } => {
+                let Some(spec) = self.widgets.get(&widget_id) else {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!("widget '{widget_id}' inexistente para evento KeyInput"),
+                    });
+                };
+                if spec.kind != WidgetKind::TextInput {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!(
+                            "evento KeyInput requer widget TextInput (recebido {:?} em '{widget_id}')",
+                            spec.kind
+                        ),
+                    });
+                }
+                if text.bytes().any(|b| b.is_ascii_control()) {
+                    return Err(UsfError::SchemaValidation {
+                        detail: "entrada de texto com caracteres de controle rejeitada fail-closed"
+                            .to_string(),
+                    });
+                }
+                let entry = self.text_buffers.entry(widget_id.clone()).or_default();
+                if entry.len().saturating_add(text.len()) > self.config.max_label_bytes {
+                    return Err(UsfError::PolicyDenied {
+                        detail: format!(
+                            "buffer de texto do widget '{widget_id}' excede max_label_bytes ({})",
+                            self.config.max_label_bytes
+                        ),
+                    });
+                }
+                entry.push_str(&text);
+                self.focused_widget = Some(widget_id);
+            }
+        }
+
+        self.events_processed += 1;
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn click_count(&self, widget_id: &str) -> u64 {
+        self.click_counts.get(widget_id).copied().unwrap_or(0)
+    }
+
+    #[must_use]
+    pub fn text_buffer(&self, widget_id: &str) -> Option<&str> {
+        self.text_buffers.get(widget_id).map(String::as_str)
+    }
+
+    pub fn snapshot_to_store(
+        &self,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(GuiToolkitReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let (layout_boxes, max_depth_observed) = self.compute_layout()?;
+        let state_digest = canonical_struct_digest(&GuiToolkitPreimage {
+            viewport_width: self.config.viewport_width,
+            viewport_height: self.config.viewport_height,
+            events_processed: self.events_processed,
+            focused_widget: &self.focused_widget,
+            click_counts: &self.click_counts,
+            text_buffers: &self.text_buffers,
+            layout_boxes: &layout_boxes,
+        })?;
+        let receipt = GuiToolkitReceipt {
+            lab_id: Self::LAB_ID.to_string(),
+            viewport_width: self.config.viewport_width,
+            viewport_height: self.config.viewport_height,
+            widget_count: self.widgets.len(),
+            max_depth_observed,
+            events_processed: self.events_processed,
+            focused_widget: self.focused_widget.clone(),
+            ui_security_authority: false,
+            layout_boxes,
+            state_digest,
+        };
+        let payload = canonicalize_struct(&receipt)?;
+        let ac = store.store_payload(
+            artifact_id,
+            payload.as_bytes(),
+            CanonicalizationMode::Utf8NfcRfc8785Jcs,
+            "application/json",
+            Self::COMPONENT_ID,
+            Vec::new(),
+            created_at_utc,
+        )?;
+        let evc = build_f9_evidence(
+            format!("evc-{artifact_id}"),
+            Self::LAB_ID,
+            "chk-lab17-gui-toolkit-layout-no-authority",
+            ac.content_digest.clone(),
+            created_at_utc,
+        )?;
+        Ok((receipt, ac, evc))
+    }
 
     pub fn fhs_mount_policy() -> FhsMountPolicy {
         FhsMountPolicy::strict_for_zone(TrustZone::Z2)

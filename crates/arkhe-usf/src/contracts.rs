@@ -117,6 +117,13 @@ pub enum UsfError {
         detail: String,
     },
 
+    #[error("ERR_EXECUTION_TIMEOUT: execução '{execution_id}' excedeu timeout_ms ({elapsed_ms}ms > {timeout_ms}ms)")]
+    ExecutionTimeout {
+        execution_id: String,
+        timeout_ms: u64,
+        elapsed_ms: u64,
+    },
+
     #[error("ERR_EXECUTION_FAILED: {detail}")]
     ExecutionFailed { detail: String },
 }

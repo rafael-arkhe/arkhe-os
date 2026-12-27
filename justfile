@@ -78,6 +78,10 @@ clippy:
 test-doc:
     cargo test --workspace --doc
 
+# Laboratórios C11 de sistemas (verificação de cabeçalhos, ASan/UBSan e TSan)
+test-c-labs:
+    make -C c-systems-labs check-headers test-asan test-tsan
+
 # ═══════════════════════════════════════════
 # Arkhe-Test Pipeline
 # ═══════════════════════════════════════════

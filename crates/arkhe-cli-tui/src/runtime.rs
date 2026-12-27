@@ -1037,6 +1037,173 @@ mod tests {
         handles.1.abort();
     }
 
+    static PROXY_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn http_client_ignores_env_proxy_for_bearer_token() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        struct EnvVarGuard {
+            saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+        }
+
+        impl EnvVarGuard {
+            fn set(vars: &[(&'static str, Option<&str>)]) -> Self {
+                let mut saved = Vec::with_capacity(vars.len());
+                for &(key, val) in vars {
+                    saved.push((key, std::env::var_os(key)));
+                    match val {
+                        Some(v) => std::env::set_var(key, v),
+                        None => std::env::remove_var(key),
+                    }
+                }
+                Self { saved }
+            }
+        }
+
+        impl Drop for EnvVarGuard {
+            fn drop(&mut self) {
+                for (key, prev) in &self.saved {
+                    match prev {
+                        Some(v) => std::env::set_var(key, v),
+                        None => std::env::remove_var(key),
+                    }
+                }
+            }
+        }
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let proxy_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let proxy_captured = Arc::new(Mutex::new(Vec::<String>::new()));
+        let origin_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let origin_auth = Arc::new(Mutex::new(None::<String>));
+
+        let proxy_hits_srv = Arc::clone(&proxy_hits);
+        let proxy_captured_srv = Arc::clone(&proxy_captured);
+        let origin_hits_srv = Arc::clone(&origin_hits);
+        let origin_auth_srv = Arc::clone(&origin_auth);
+
+        let (origin_addr, proxy_addr, handles) = rt.block_on(async move {
+            let origin_app = Router::new().route(
+                "/status",
+                get(move |headers: HeaderMap| {
+                    let hits = Arc::clone(&origin_hits_srv);
+                    let auth_slot = Arc::clone(&origin_auth_srv);
+                    async move {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        if let Some(auth) =
+                            headers.get("authorization").and_then(|v| v.to_str().ok())
+                        {
+                            if let Ok(mut guard) = auth_slot.lock() {
+                                *guard = Some(auth.to_string());
+                            }
+                        }
+                        Json(serde_json::json!([
+                            {"name": "kernel", "state": "UP", "detail": "direct"}
+                        ]))
+                    }
+                }),
+            );
+            let origin_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind origin");
+            let origin_addr = origin_listener.local_addr().expect("origin addr");
+            let origin_handle = tokio::spawn(async move {
+                let _ = axum::serve(origin_listener, origin_app).await;
+            });
+
+            let proxy_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind proxy");
+            let proxy_addr = proxy_listener.local_addr().expect("proxy addr");
+            let proxy_handle = tokio::spawn(async move {
+                while let Ok((mut stream, _)) = proxy_listener.accept().await {
+                    proxy_hits_srv.fetch_add(1, Ordering::SeqCst);
+                    let mut buf = [0u8; 4096];
+                    if let Ok(n) = stream.read(&mut buf).await {
+                        let raw = String::from_utf8_lossy(&buf[..n]).into_owned();
+                        if let Ok(mut guard) = proxy_captured_srv.lock() {
+                            guard.push(raw);
+                        }
+                    }
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await;
+                }
+            });
+
+            (origin_addr, proxy_addr, (origin_handle, proxy_handle))
+        });
+
+        let secret_token = "token-secreto-nao-vazar-para-proxy";
+        let proxy_url = format!("http://{proxy_addr}");
+        let _env_lock = PROXY_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _env_guard = EnvVarGuard::set(&[
+            ("HTTP_PROXY", Some(proxy_url.as_str())),
+            ("http_proxy", Some(proxy_url.as_str())),
+            ("HTTPS_PROXY", Some(proxy_url.as_str())),
+            ("https_proxy", Some(proxy_url.as_str())),
+            ("NO_PROXY", None),
+            ("no_proxy", None),
+        ]);
+
+        let config = RuntimeConfig::new(format!("http://{origin_addr}"))
+            .with_telemetry_token(Some(secret_token.to_string()));
+        let source = RuntimeDataSource::from_config_without_polling(config);
+        source.poll_once();
+
+        // Também valida que requisições HTTPS via build_http_client ignoram HTTPS_PROXY
+        // (não enviando CONNECT nem credenciais ao proxy configurado no ambiente).
+        let https_url = format!("https://127.0.0.1:{}/status", origin_addr.port());
+        let _ = rt.block_on(async {
+            let client = build_http_client(Duration::from_millis(200), Duration::from_millis(500))
+                .expect("build_http_client");
+            client
+                .get(&https_url)
+                .bearer_auth(secret_token)
+                .send()
+                .await
+        });
+
+        drop(_env_guard);
+
+        let conn = source.connection_info();
+        assert_eq!(
+            proxy_hits.load(Ordering::SeqCst),
+            0,
+            "HTTP_PROXY/HTTPS_PROXY nunca pode receber requisições autenticadas"
+        );
+        let captured = proxy_captured.lock().expect("lock proxy_captured");
+        assert!(
+            captured.iter().all(|req| !req.contains(secret_token)),
+            "Authorization: Bearer nunca pode vazar para HTTP_PROXY/HTTPS_PROXY, capturado: {captured:?}"
+        );
+        assert_eq!(
+            conn.mode,
+            DataSourceMode::Live,
+            "polling direto ao servidor de origem deve permanecer Live ignorando proxy de ambiente"
+        );
+        assert!(
+            origin_hits.load(Ordering::SeqCst) >= 1,
+            "servidor de origem legítimo deve receber a requisição diretamente"
+        );
+        assert_eq!(
+            origin_auth.lock().expect("lock origin_auth").as_deref(),
+            Some("Bearer token-secreto-nao-vazar-para-proxy"),
+            "token Bearer deve ser entregue apenas ao servidor de origem"
+        );
+
+        handles.0.abort();
+        handles.1.abort();
+    }
+
     #[test]
     fn oversized_status_response_fails_closed() {
         let rt = tokio::runtime::Builder::new_multi_thread()
@@ -1384,6 +1551,9 @@ mod tests {
             (proxy_addr, origin_addr, (proxy_handle, origin_handle))
         });
 
+        let _env_lock = PROXY_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let _env_guard = ScopedEnvVars::capture(&[
             "HTTP_PROXY",
             "http_proxy",

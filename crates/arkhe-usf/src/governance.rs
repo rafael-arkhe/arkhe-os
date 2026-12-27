@@ -936,7 +936,6 @@ pub fn zone_resource_ceiling(zone: TrustZone) -> ResourceBudget {
     }
 }
 
-#[allow(dead_code)]
 pub(crate) fn check_zone_budget(
     zone: TrustZone,
     requested: &ResourceBudget,

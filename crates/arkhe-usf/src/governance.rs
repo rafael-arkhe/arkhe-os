@@ -15,9 +15,11 @@ use serde::{Deserialize, Serialize};
 use crate::canonical::{canonical_struct_digest, sha256_digest};
 use crate::contracts::{
     check_component_substitution, is_valid_lab_id, is_valid_sha256_digest, EventEnvelope,
-    EvidenceContract, ExecutionContract, ExecutionScope, FhsAccessOp, FhsAccessRequest,
-    FhsMountPolicy, IdempotencyLedger, LifecycleRecord, LifecycleState, NetworkEgress,
-    ResourceBudget, TrustZone, UniversalComponentContract, UsfError, SCHEMA_EC_V1,
+    EvidenceContract, ExecutionContract, ExecutionIsolationProfile, ExecutionScope, FhsAccessOp,
+    FhsAccessRequest, FhsMountPolicy, FilesystemPolicyDecision, FsAccessMode, FsDecisionVerdict,
+    FsOperation, IdempotencyLedger, LifecycleRecord, LifecycleState, NetworkEgress,
+    PolicyRevocationNotice, ResourceBudget, TrustZone, UniversalComponentContract, UsfError,
+    SCHEMA_EC_V1, SCHEMA_FS_POLICY_DECISION_V1, SCHEMA_FS_POLICY_REVOCATION_V1,
     SCHEMA_POLICY_DECISION_V1,
 };
 
@@ -122,6 +124,10 @@ pub struct PolicyEngine {
     rules: Vec<PolicyRule>,
     settings_state: BTreeMap<String, String>,
     counter: u64,
+    disconnected: bool,
+    fs_decision_counter: u64,
+    fs_revocation_counter: u64,
+    revoked_fs_decisions: BTreeSet<String>,
 }
 
 impl PolicyEngine {
@@ -132,6 +138,152 @@ impl PolicyEngine {
     /// Registra uma regra explícita de concessão. Sem regra correspondente, o padrão é `DENY`.
     pub fn add_rule(&mut self, rule: PolicyRule) {
         self.rules.push(rule);
+    }
+
+    /// Define o estado de conectividade do `PolicyEngine` (`USF-FND-003`).
+    /// Quando desconectado (`false`), toda emissão ou verificação falha em modo *fail-closed*.
+    pub fn set_connected(&mut self, connected: bool) {
+        self.disconnected = !connected;
+    }
+
+    /// Retorna `true` se o `PolicyEngine` está conectado e operacional.
+    pub fn is_connected(&self) -> bool {
+        !self.disconnected
+    }
+
+    /// Emite uma `FilesystemPolicyDecision` canônica (`USF-FND-003`) em modo *fail-closed*.
+    #[allow(clippy::too_many_arguments)]
+    pub fn issue_fs_policy_decision(
+        &mut self,
+        policy_id: impl Into<String>,
+        policy_version: impl Into<String>,
+        principal_id: impl Into<String>,
+        project_id: impl Into<String>,
+        execution_id: impl Into<String>,
+        object_id: impl Into<String>,
+        operation: FsOperation,
+        access_mode: FsAccessMode,
+        resource_scope: impl Into<String>,
+        trust_zone: TrustZone,
+        execution_isolation_profile_id: impl Into<String>,
+        verdict: FsDecisionVerdict,
+        expires_at_utc: impl Into<String>,
+        nonce: impl Into<String>,
+    ) -> Result<FilesystemPolicyDecision, UsfError> {
+        if !self.is_connected() {
+            return Err(UsfError::PolicyDenied {
+                detail: "PolicyEngine desconectado: emissão de FilesystemPolicyDecision bloqueada fail-closed (FS-I01 / FS-I14)"
+                    .to_string(),
+            });
+        }
+        self.fs_decision_counter += 1;
+        let policy_decision_id = format!("fspd-{:06}", self.fs_decision_counter);
+        let mut decision = FilesystemPolicyDecision {
+            schema_version: SCHEMA_FS_POLICY_DECISION_V1.to_string(),
+            policy_decision_id,
+            policy_id: policy_id.into(),
+            policy_version: policy_version.into(),
+            principal_id: principal_id.into(),
+            project_id: project_id.into(),
+            execution_id: execution_id.into(),
+            object_id: object_id.into(),
+            operation,
+            access_mode,
+            resource_scope: resource_scope.into(),
+            trust_zone,
+            execution_isolation_profile_id: execution_isolation_profile_id.into(),
+            verdict,
+            expires_at_utc: expires_at_utc.into(),
+            nonce: nonce.into(),
+            decision_digest: String::new(),
+        };
+        decision.decision_digest = decision.compute_digest()?;
+        decision.validate()?;
+        Ok(decision)
+    }
+
+    /// Verifica `FilesystemPolicyDecision` em modo *fail-closed* (conectividade, schema,
+    /// digest canônico, ausência de revogação e veredito `ALLOW`).
+    pub fn verify_fs_policy_decision(
+        &self,
+        decision: &FilesystemPolicyDecision,
+    ) -> Result<(), UsfError> {
+        if !self.is_connected() {
+            return Err(UsfError::PolicyDenied {
+                detail: "PolicyEngine desconectado: verificação de FilesystemPolicyDecision rejeitada fail-closed (FS-I01 / FS-I14)"
+                    .to_string(),
+            });
+        }
+        decision.validate()?;
+        if self
+            .revoked_fs_decisions
+            .contains(&decision.policy_decision_id)
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "FilesystemPolicyDecision '{}' foi revogada pelo PolicyEngine",
+                    decision.policy_decision_id
+                ),
+            });
+        }
+        if decision.verdict != FsDecisionVerdict::Allow {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "FilesystemPolicyDecision '{}' não autoriza execução: verdict = {:?}",
+                    decision.policy_decision_id, decision.verdict
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// Emite um `PolicyRevocationNotice` canônico e marca a decisão alvo como revogada.
+    pub fn issue_fs_revocation_notice(
+        &mut self,
+        target_policy_decision_id: Option<String>,
+        execution_id: impl Into<String>,
+        project_id: impl Into<String>,
+        reason: impl Into<String>,
+        issued_at_utc: impl Into<String>,
+    ) -> Result<PolicyRevocationNotice, UsfError> {
+        if !self.is_connected() {
+            return Err(UsfError::PolicyDenied {
+                detail: "PolicyEngine desconectado: emissão de PolicyRevocationNotice bloqueada fail-closed"
+                    .to_string(),
+            });
+        }
+        self.fs_revocation_counter += 1;
+        let revocation_id = format!("fsrev-{:06}", self.fs_revocation_counter);
+        let mut notice = PolicyRevocationNotice {
+            schema_version: SCHEMA_FS_POLICY_REVOCATION_V1.to_string(),
+            revocation_id,
+            target_policy_decision_id: target_policy_decision_id.clone(),
+            execution_id: execution_id.into(),
+            project_id: project_id.into(),
+            reason: reason.into(),
+            issued_at_utc: issued_at_utc.into(),
+            revocation_digest: String::new(),
+        };
+        notice.revocation_digest = notice.compute_digest()?;
+        notice.validate()?;
+        if let Some(target_id) = target_policy_decision_id {
+            self.revoked_fs_decisions.insert(target_id);
+        }
+        Ok(notice)
+    }
+
+    /// Verifica um `PolicyRevocationNotice` em modo *fail-closed*.
+    pub fn verify_fs_revocation_notice(
+        &self,
+        notice: &PolicyRevocationNotice,
+    ) -> Result<(), UsfError> {
+        if !self.is_connected() {
+            return Err(UsfError::PolicyDenied {
+                detail: "PolicyEngine desconectado: verificação de PolicyRevocationNotice rejeitada fail-closed"
+                    .to_string(),
+            });
+        }
+        notice.validate()
     }
 
     /// Avalia `(identity, trust_zone, requested_permissions, target_ports, scope)` e emite
@@ -538,6 +690,16 @@ impl ExecutionBroker {
 
     pub fn broker_id(&self) -> &str {
         &self.broker_id
+    }
+
+    /// Valida *fail-closed* um `ExecutionIsolationProfile` (`USF-EXEC-002` / `FS-I09`),
+    /// exigindo `enforcement_result == CONFIRMED` (rejeitando `REJECTED` e `UNSUPPORTED`
+    /// sem equivalência presumida).
+    pub fn validate_isolation_profile(
+        &self,
+        profile: &ExecutionIsolationProfile,
+    ) -> Result<(), UsfError> {
+        profile.validate_confirmed()
     }
 
     /// Emite um `ExecutionContract` (`EC`) autenticado com perfil `FhsMountPolicy`

@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lab 07 — Simulador Educativo de Conscientização contra Phishing</title>
+</head>
+<body>
+  <main>
+    <h1>Simulador Educativo de Conscientização contra Phishing</h1>
+    <p>
+      Ambiente local de treinamento defensivo. Nenhum dado informado neste formulário é
+      armazenado, registrado em log ou transmitido para terceiros.
+    </p>
+    <form method="post" action="/simulate" autocomplete="off">
+      <input type="hidden" name="scenario_id" value="urgent-password-reset" />
+      <label for="sim-user">Identificador fictício (não use credenciais reais):</label>
+      <input id="sim-user" name="demo_user" type="text" autocomplete="off" />
+      <label for="sim-code">Código fictício de demonstração:</label>
+      <input id="sim-code" name="demo_code" type="password" autocomplete="off" />
+      <button type="submit">Avaliar Sinais de Alerta</button>
+    </form>
+  </main>
+</body>
+</html>

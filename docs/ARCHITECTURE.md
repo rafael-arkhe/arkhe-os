@@ -53,6 +53,17 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 ### Replay & Exec
 - **`arkhe-replay` / `arkhe-e2e` / `arkhe-exec`**: Execução determinística, replay e verificação ponta a ponta.
 
+### Universal Systems Foundry (USF) — Fronteira SSOT (`usf-contracts` ↔ `arkhe-usf`)
+
+O crate `usf-contracts` em `rafael-arkhe/arkhe-chain/kernel/usf-contracts` (`Apache-2.0 OR MIT`, Rust puro compatível com WASM) é a **Fonte Única da Verdade (SSOT)** para as primitivas normativas puras da USF. O crate `arkhe-usf` em `crates/arkhe-usf` (`AGPL-3.0-only`) depende explicitamente de `usf-contracts` e mantém exclusivamente o runtime de sistema operacional:
+
+| Domínio / Primitiva | Fonte Única (SSOT) | Papel em `arkhe-usf` |
+|---|---|---|
+| Canonicalização `USF-CANON-1` (RFC 8785 JCS, NFC, SHA-256, parsing estrito) | `usf-contracts::canon` (`arkhe-chain/kernel/usf-contracts`) | Reexporta e delega via `arkhe_usf::canonical` (sem parser/serializador JCS duplicado) |
+| Identidade e catálogo (`PrincipalId`, `PrincipalType`, `PrincipalRole`, `CANONICAL_LAB_IDS`) | `usf-contracts::identity` (`arkhe-chain/kernel/usf-contracts`) | Reexporta diretamente na raiz de `arkhe-usf` |
+| Estados de observação e mutação (`ExecutionObservationState`, `MutationOperationState`, `ComponentLifecycleState`) | `usf-contracts::lifecycle` (`arkhe-chain/kernel/usf-contracts`) | Reexporta diretamente na raiz de `arkhe-usf` |
+| Runtime OS (`ArtifactStore`, `BuildOrchestrator`, `ExecutionBroker`, `FhsMountPolicy`, `sec_hardening`, `fs_hierarchy`, `LAB-01..25`) | `arkhe-usf` (`arkhe-os/crates/arkhe-usf`) | Implementação canônica de domínio OS |
+
 ---
 
 ## 3. Limites de Recursos e Performance

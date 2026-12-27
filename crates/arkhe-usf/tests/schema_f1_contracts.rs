@@ -11,7 +11,10 @@
 
 use std::collections::BTreeSet;
 
-use arkhe_usf::canonical::sha256_digest;
+use arkhe_usf::canonical::{
+    canonical_jcs_string, canonical_json_digest_bytes, canonicalize_jcs_bytes,
+    parse_strict_json_value, sha256_digest, sha256_jcs_hex,
+};
 use arkhe_usf::contracts::{
     ArtifactContract, CanonicalizationMode, EpistemicClaim, EvidenceContract, EvidenceScope,
     EvidenceVerdict, ExecutionContract, FhsMountPolicy, NetworkEgress, Plane, PortContract,
@@ -22,6 +25,7 @@ use arkhe_usf::schemas::{
     collect_schema_refs, find_f1_schema_by_version, parse_f1_schema, resolve_f1_schema_ref,
     verify_f1_schema_catalog, F1_SCHEMAS, JSON_SCHEMA_DRAFT_2020_12,
 };
+use arkhe_usf::{ExecutionObservationState, MutationOperationState, PrincipalId, PrincipalType};
 use serde_json::Value;
 
 #[test]
@@ -256,4 +260,108 @@ fn rust_structs_match_schema_properties_for_all_five_f1_contracts() {
             "conjunto de chaves serializadas de {version} diverge do schema"
         );
     }
+}
+
+#[test]
+fn usf_canon_1_digest_parity_matches_usf_contracts_reference_vectors() {
+    // Vetores de referência normativos FX-001..FX-004 publicados em
+    // rafael-arkhe/arkhe-chain/kernel/usf-contracts/tests/f1_conformance.rs.
+    let vectors: [(&str, &str, usize, &str); 4] = [
+        (
+            "FX-001",
+            r#"{
+                "trust_domain": "usf://execution",
+                "component_version": "1.0.0",
+                "schema_version": "1",
+                "kind": "COMPONENT_DECLARATION",
+                "component_id": "USF-CORE-001"
+            }"#,
+            144,
+            "sha256:940e9b265524bee68a38ca88616b16a47b300626ee45af776c903163ee2b14a7",
+        ),
+        (
+            "FX-002",
+            r#"{
+                "size_bytes": 4096,
+                "schema_version": "1",
+                "media_type": "application/octet-stream",
+                "digest_algorithm": "SHA-256",
+                "component_id": "USF-FND-001",
+                "artifact_id": "usf://project/demo/artifact/sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }"#,
+            254,
+            "sha256:33535dcb488ef131d7fc6055f13081246c5ba10a551af046fa303b9f10502248",
+        ),
+        (
+            "FX-003",
+            r#"{
+                "schema_version": "1",
+                "resource_scope": {
+                    "project_id": "demo",
+                    "artifact_id": "artifact-demo-001"
+                },
+                "principal_id": "usf://execution/COMPONENT/USF-CORE-001",
+                "policy_id": "USF-POLICY-001",
+                "decision": "ALLOW",
+                "capabilities": ["artifact.read", "artifact.verify"]
+            }"#,
+            250,
+            "sha256:ef8cd56ccc798e03554a9fb49dab835976ae9420349195ae313abbeb53388677",
+        ),
+        (
+            "FX-004",
+            r#"{
+                "verifier_principal_id": "usf://verification/VERIFIER/verifier-001",
+                "subject": {
+                    "artifact_id": "artifact-demo-001",
+                    "artifact_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                },
+                "schema_version": "1",
+                "result": "PASS",
+                "execution_id": "USF-EXECUTION-001",
+                "evidence_id": "USF-EVIDENCE-001"
+            }"#,
+            304,
+            "sha256:7a101120cd0fb672bdc9254667116702bca6072c6873d07ee0c4ac2c4d5bd2ec",
+        ),
+    ];
+
+    for (name, raw, expected_len, expected_digest) in vectors {
+        let canonical = canonicalize_jcs_bytes(raw.as_bytes())
+            .unwrap_or_else(|err| panic!("{name} deve canonicalizar sob USF-CANON-1: {err}"));
+        assert_eq!(
+            canonical.len(),
+            expected_len,
+            "comprimento JCS divergente para {name}"
+        );
+        let digest = canonical_json_digest_bytes(raw.as_bytes())
+            .unwrap_or_else(|err| panic!("{name} deve gerar digest SHA-256: {err}"));
+        assert_eq!(
+            digest, expected_digest,
+            "digest USF-CANON-1 divergente para {name}"
+        );
+
+        // Paridade direta com o SSOT reexportado de usf-contracts::canon
+        let strict_val = parse_strict_json_value(raw).unwrap_or_else(|err| {
+            panic!("{name} deve passar no parser estrito USF-CANON-1: {err}")
+        });
+        let ssot_canonical = canonical_jcs_string(&strict_val)
+            .unwrap_or_else(|err| panic!("{name} deve serializar via usf-contracts::canon: {err}"));
+        let ssot_digest = format!(
+            "sha256:{}",
+            sha256_jcs_hex(&strict_val)
+                .unwrap_or_else(|err| panic!("{name} deve gerar digest via usf-contracts: {err}"))
+        );
+        assert_eq!(canonical, ssot_canonical);
+        assert_eq!(digest, ssot_digest);
+    }
+
+    // Reexportação das primitivas puras SSOT (PrincipalId, observação e mutação)
+    let principal =
+        PrincipalId::parse("usf://execution/COMPONENT/USF-CORE-001").expect("principal válido");
+    assert_eq!(principal.principal_type(), PrincipalType::Component);
+    assert!(ExecutionObservationState::Known
+        .transition_to(ExecutionObservationState::Unknown)
+        .is_ok());
+    assert!(MutationOperationState::EffectUnknown.forbids_automatic_retry());
 }

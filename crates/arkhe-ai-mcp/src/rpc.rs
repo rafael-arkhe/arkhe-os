@@ -835,10 +835,11 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
 
-        let client = RuntimeHttpClient::new(
+        let client = RuntimeHttpClient::try_new(
             format!("http://{addr}"),
             Some("secret-runtime-token".to_string()),
-        );
+        )
+        .expect("cliente runtime loopback válido");
 
         let status_raw = handle_rpc_async(
             r#"{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"arkhe_status"}}"#,
@@ -1093,8 +1094,11 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
 
-        let client =
-            RuntimeHttpClient::new(format!("http://{addr}"), Some("acal-mcp-token".to_string()));
+        let client = RuntimeHttpClient::try_new(
+            format!("http://{addr}"),
+            Some("acal-mcp-token".to_string()),
+        )
+        .expect("cliente runtime loopback válido");
         let req = json!({
             "jsonrpc": "2.0",
             "id": 201,
@@ -1134,7 +1138,8 @@ mod tests {
 
         // 3. Unauthorized / unreachable runtime fails closed
         let bad_client =
-            RuntimeHttpClient::new(format!("http://{addr}"), Some("wrong-token".to_string()));
+            RuntimeHttpClient::try_new(format!("http://{addr}"), Some("wrong-token".to_string()))
+                .expect("cliente runtime loopback válido");
         let unauth_resp = handle_rpc_async_value(&req, Some(&bad_client)).await;
         assert_eq!(unauth_resp["result"]["isError"], json!(true));
         let unauth_payload: Value = serde_json::from_str(
@@ -1193,7 +1198,8 @@ mod tests {
             let _ = axum::serve(forged_listener, forged_app).await;
         });
 
-        let forged_client = RuntimeHttpClient::new(format!("http://{forged_addr}"), None);
+        let forged_client = RuntimeHttpClient::try_new(format!("http://{forged_addr}"), None)
+            .expect("cliente runtime loopback válido");
         let forged_resp = handle_rpc_async_value(&req, Some(&forged_client)).await;
         assert_eq!(forged_resp["result"]["isError"], json!(true));
         let forged_payload: Value = serde_json::from_str(
@@ -1490,7 +1496,8 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
 
-        let client = RuntimeHttpClient::new(format!("http://{addr}"), None);
+        let client = RuntimeHttpClient::try_new(format!("http://{addr}"), None)
+            .expect("cliente runtime loopback válido");
         let resp = handle_rpc_async_value(
             &json!({
                 "jsonrpc": "2.0",

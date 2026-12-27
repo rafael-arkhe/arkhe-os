@@ -175,7 +175,18 @@ impl McpProbeState {
     /// `ARKHE_MCP_TOKEN` estiver ausente ou inválido, `POST /mcp` falha fechado com HTTP 503.
     pub fn from_env() -> Self {
         let mut state = Self::new(true).with_http_config(HttpConfig::from_env());
-        state.runtime_client = RuntimeHttpClient::from_env();
+        match RuntimeHttpClient::try_from_env() {
+            Ok(client) => {
+                state.runtime_client = client;
+            }
+            Err(err) => {
+                tracing::warn!(
+                    service = "arkhe-ai-mcp",
+                    error = %err,
+                    "FAIL_CLOSED: configuração inválida do arkhe-runtime; cliente runtime permanecerá desabilitado"
+                );
+            }
+        }
         match std::env::var("ARKHE_MCP_TOKEN") {
             Ok(raw) => match validate_mcp_token(&raw) {
                 Ok(token) => {
@@ -768,7 +779,8 @@ mod tests {
         });
 
         let client =
-            RuntimeHttpClient::new(format!("http://{rt_addr}"), Some("test-token".to_string()));
+            RuntimeHttpClient::try_new(format!("http://{rt_addr}"), Some("test-token".to_string()))
+                .expect("cliente runtime loopback válido");
         let probe_state = McpProbeState::new(true)
             .with_runtime_client(Some(client))
             .with_mcp_token(TEST_MCP_TOKEN)
@@ -897,7 +909,8 @@ mod tests {
         });
 
         let client =
-            RuntimeHttpClient::new(format!("http://{rt_addr}"), Some("test-token".to_string()));
+            RuntimeHttpClient::try_new(format!("http://{rt_addr}"), Some("test-token".to_string()))
+                .expect("cliente runtime loopback válido");
         let probe_state = McpProbeState::new(true)
             .with_runtime_client(Some(client))
             .with_mcp_token(TEST_MCP_TOKEN)

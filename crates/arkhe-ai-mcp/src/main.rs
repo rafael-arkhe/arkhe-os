@@ -80,7 +80,15 @@ async fn main() -> ExitCode {
     if std::env::args().skip(1).any(|arg| arg == "--stdio") {
         // Modo stdio: não inicializa arkhe_telemetry (que escreve NDJSON em stdout)
         // para garantir que apenas quadros JSON-RPC 2.0 válidos sejam emitidos em stdout.
-        let runtime = RuntimeHttpClient::from_env();
+        let runtime = match RuntimeHttpClient::try_from_env() {
+            Ok(client) => client,
+            Err(err) => {
+                eprintln!(
+                    "arkhe-mcp: FAIL_CLOSED: configuração inválida do arkhe-runtime no modo --stdio: {err}"
+                );
+                return ExitCode::FAILURE;
+            }
+        };
         return match run_stdio(runtime.as_ref()).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {

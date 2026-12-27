@@ -14,9 +14,9 @@ use std::collections::BTreeSet;
 use arkhe_usf::canonical::sha256_digest;
 use arkhe_usf::contracts::{
     ArtifactContract, CanonicalizationMode, EpistemicClaim, EvidenceContract, EvidenceScope,
-    EvidenceVerdict, ExecutionContract, NetworkEgress, Plane, PortContract, PortDirection,
-    ResourceBudget, TransportBinding, TrustZone, UniversalComponentContract, SCHEMA_AC_V1,
-    SCHEMA_EC_V1, SCHEMA_EVC_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    EvidenceVerdict, ExecutionContract, FhsMountPolicy, NetworkEgress, Plane, PortContract,
+    PortDirection, ResourceBudget, TransportBinding, TrustZone, UniversalComponentContract,
+    SCHEMA_AC_V1, SCHEMA_EC_V1, SCHEMA_EVC_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use arkhe_usf::schemas::{
     collect_schema_refs, find_f1_schema_by_version, parse_f1_schema, resolve_f1_schema_ref,
@@ -174,6 +174,7 @@ fn rust_structs_match_schema_properties_for_all_five_f1_contracts() {
             disk_mib: 16,
             network_egress: NetworkEgress::Deny,
         },
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
         timeout_ms: 5_000,
         fail_closed: true,
         broker_attestation: Some("broker-sig-v1".to_string()),

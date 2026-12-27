@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/usf/v1/usf.contract.ac.v1.schema.json",
+  "title": "USF Artifact Contract (AC) v1",
+  "description": "Contrato de Artefato fechado (USF-SCHEMA-01) da Universal Systems Foundry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "artifact_id",
+    "content_digest",
+    "canonicalization",
+    "media_type",
+    "size_bytes",
+    "producer_component_id",
+    "created_at_utc"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "usf.contract.ac.v1"
+    },
+    "artifact_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "content_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "canonicalization": {
+      "type": "string",
+      "enum": [
+        "RAW_BYTES",
+        "UTF8_NFC_TEXT",
+        "UTF8_NFC_RFC8785_JCS"
+      ]
+    },
+    "media_type": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "size_bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "producer_component_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,127}$"
+    },
+    "input_digests": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$"
+      }
+    },
+    "created_at_utc": {
+      "type": "string",
+      "format": "date-time",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    }
+  }
+}

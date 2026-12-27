@@ -11,4 +11,5 @@ pub mod contracts;
 pub mod governance;
 pub mod labs;
 pub mod orchestrator;
+pub mod schemas;
 pub mod store;

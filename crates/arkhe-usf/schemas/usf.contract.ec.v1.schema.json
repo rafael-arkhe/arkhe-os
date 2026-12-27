@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/usf/v1/usf.contract.ec.v1.schema.json",
+  "title": "USF Execution Contract (EC) v1",
+  "description": "Contrato de Execução fechado (USF-SCHEMA-01) da Universal Systems Foundry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "execution_id",
+    "broker_id",
+    "component_ref",
+    "trust_zone",
+    "idempotency_key",
+    "resource_budget",
+    "timeout_ms",
+    "fail_closed"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "usf.contract.ec.v1"
+    },
+    "execution_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "broker_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "component_ref": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "trust_zone": {
+      "type": "string",
+      "enum": [
+        "Z0",
+        "Z1",
+        "Z2",
+        "Z3",
+        "Z4",
+        "Z5",
+        "Z6"
+      ]
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 128
+    },
+    "resource_budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpu_millicores",
+        "memory_mib",
+        "disk_mib",
+        "network_egress"
+      ],
+      "properties": {
+        "cpu_millicores": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 4294967295
+        },
+        "memory_mib": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4294967295
+        },
+        "disk_mib": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "network_egress": {
+          "type": "string",
+          "enum": [
+            "DENY",
+            "ALLOWLIST_ONLY"
+          ]
+        }
+      }
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600000
+    },
+    "fail_closed": {
+      "type": "boolean",
+      "const": true
+    },
+    "broker_attestation": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    }
+  }
+}

@@ -10,6 +10,7 @@ pub mod runner;
 mod runner_render;
 pub mod runtime;
 mod runtime_mapping;
+mod runtime_net;
 pub mod screens;
 pub mod snapshot;
 pub mod theme;

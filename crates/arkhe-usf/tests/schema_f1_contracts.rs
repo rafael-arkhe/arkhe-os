@@ -123,6 +123,10 @@ fn nested_objects_enforce_closed_schemas_and_fail_closed_constants() {
         Some(&Value::Bool(false))
     );
     assert_eq!(
+        ec_schema.pointer("/properties/fhs_mount_policy/properties/root/const"),
+        Some(&Value::String("DENY".to_string()))
+    );
+    assert_eq!(
         ec_schema.pointer("/properties/fail_closed/const"),
         Some(&Value::Bool(true))
     );

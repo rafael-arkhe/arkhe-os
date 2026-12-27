@@ -18,6 +18,7 @@ pub const SCHEMA_AC_V1: &str = "usf.contract.ac.v1";
 pub const SCHEMA_EVC_V1: &str = "usf.contract.evc.v1";
 pub const SCHEMA_EVENT_V1: &str = "usf.event.v1";
 pub const SCHEMA_LAB_MANIFEST_V1: &str = "usf.lab.manifest.v1";
+pub const SCHEMA_POLICY_DECISION_V1: &str = "usf.contract.policy-decision.v1";
 
 /// Taxonomia de erros normativos *fail-closed* da Universal Systems Foundry.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -88,6 +89,14 @@ pub enum UsfError {
     FhsMountDenied {
         path: String,
         operation: FhsAccessOp,
+        detail: String,
+    },
+
+    #[error("ERR_NON_MONOTONIC_SEQUENCE: sequência não monotônica no stream '{stream_id}' (última={last_sequence:?}, recebida={received_sequence}): {detail}")]
+    NonMonotonicSequence {
+        stream_id: String,
+        last_sequence: Option<u64>,
+        received_sequence: u64,
         detail: String,
     },
 
@@ -940,6 +949,105 @@ pub fn check_port_compatibility(
             ),
         });
     }
+    Ok(())
+}
+
+/// Verifica se a direção da porta substituta preserva compatibilidade com a porta original (`USF-I16`).
+fn replacement_direction_compatible(existing: PortDirection, replacement: PortDirection) -> bool {
+    match existing {
+        PortDirection::In => matches!(replacement, PortDirection::In | PortDirection::Bidir),
+        PortDirection::Out => matches!(replacement, PortDirection::Out | PortDirection::Bidir),
+        PortDirection::Bidir => replacement == PortDirection::Bidir,
+    }
+}
+
+/// Valida *fail-closed* se `replacement` pode substituir `existing` preservando todas as
+/// garantias de `PortContract` (`PC`) — invariante `USF-I16`.
+pub fn check_component_substitution(
+    existing: &UniversalComponentContract,
+    replacement: &UniversalComponentContract,
+    evidences: &[EvidenceContract],
+) -> Result<(), UsfError> {
+    existing.validate(evidences)?;
+    replacement.validate(evidences)?;
+
+    for req_port in &existing.ports {
+        let Some(rep_port) = replacement
+            .ports
+            .iter()
+            .find(|p| p.port_id == req_port.port_id)
+        else {
+            return Err(UsfError::PortIncompatible {
+                detail: format!(
+                    "substituição de '{}' por '{}' removeu a porta obrigatória '{}' (USF-I16)",
+                    existing.component_id, replacement.component_id, req_port.port_id
+                ),
+            });
+        };
+
+        if !replacement_direction_compatible(req_port.direction, rep_port.direction) {
+            return Err(UsfError::PortIncompatible {
+                detail: format!(
+                    "porta '{}' na substituição '{}' possui direção incompatível ({:?} vs {:?}) (USF-I16)",
+                    req_port.port_id,
+                    replacement.component_id,
+                    rep_port.direction,
+                    req_port.direction
+                ),
+            });
+        }
+
+        if rep_port.port_type != req_port.port_type {
+            return Err(UsfError::PortIncompatible {
+                detail: format!(
+                    "porta '{}' na substituição '{}' alterou port_type ('{}' vs '{}') (USF-I16)",
+                    req_port.port_id,
+                    replacement.component_id,
+                    rep_port.port_type,
+                    req_port.port_type
+                ),
+            });
+        }
+
+        if rep_port.schema_ref != req_port.schema_ref {
+            return Err(UsfError::PortIncompatible {
+                detail: format!(
+                    "porta '{}' na substituição '{}' alterou schema_ref ('{}' vs '{}') (USF-I16)",
+                    req_port.port_id,
+                    replacement.component_id,
+                    rep_port.schema_ref,
+                    req_port.schema_ref
+                ),
+            });
+        }
+
+        if !semver_ranges_intersect(&req_port.version_range, &rep_port.version_range)? {
+            return Err(UsfError::PortIncompatible {
+                detail: format!(
+                    "porta '{}' na substituição '{}' possui version_range disjunto ('{}' vs '{}') (USF-I16)",
+                    req_port.port_id,
+                    replacement.component_id,
+                    rep_port.version_range,
+                    req_port.version_range
+                ),
+            });
+        }
+
+        if req_port.transport_binding.is_some()
+            && rep_port.transport_binding != req_port.transport_binding
+        {
+            return Err(UsfError::PortIncompatible {
+                detail: format!(
+                    "porta '{}' na substituição '{}' alterou transport_binding ({:?} vs {:?}) (USF-I16)",
+                    req_port.port_id,
+                    replacement.component_id,
+                    rep_port.transport_binding,
+                    req_port.transport_binding
+                ),
+            });
+        }
+    }
+
     Ok(())
 }
 

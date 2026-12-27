@@ -111,15 +111,11 @@
         },
         "etc": {
           "type": "string",
-          "enum": [
-            "RO_SETTINGS_INTENT_ONLY"
-          ]
+          "const": "RO_SETTINGS_INTENT_ONLY"
         },
         "opt": {
           "type": "string",
-          "enum": [
-            "RO_ARTIFACT_DIGEST"
-          ]
+          "const": "RO_ARTIFACT_DIGEST"
         },
         "var": {
           "type": "string",
@@ -130,9 +126,7 @@
         },
         "tmp": {
           "type": "string",
-          "enum": [
-            "RW_EPHEMERAL_NOEXEC"
-          ]
+          "const": "RW_EPHEMERAL_NOEXEC"
         },
         "home": {
           "type": "string",
@@ -144,9 +138,7 @@
         },
         "root": {
           "type": "string",
-          "enum": [
-            "DENY"
-          ]
+          "const": "DENY"
         },
         "dev": {
           "type": "string",

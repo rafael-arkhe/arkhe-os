@@ -5,21 +5,22 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use arkhe_usf::canonical::{
     canonical_json_digest_bytes, canonical_struct_digest, canonicalize_jcs_bytes,
-    parse_closed_json, sha256_digest,
+    canonicalize_struct, parse_closed_json, sha256_digest,
 };
 use arkhe_usf::contracts::{
-    check_port_compatibility, ArtifactContract, BootMountMode, CanonicalizationMode,
-    DependencyKind, DevMountMode, EpistemicClaim, EtcMountMode, EventEnvelope, EvidenceContract,
-    EvidenceScope, EvidenceVerdict, ExecutionContract, ExecutionScope, FhsAccessOp,
-    FhsAccessRequest, FhsMountPolicy, HomeMountMode, LabDependency, LabManifest, LifecycleRecord,
-    LifecycleState, NetworkEgress, OptMountMode, Plane, PortContract, PortDirection,
-    ResourceBudget, RootMountMode, RuntimeCycleSpec, TmpMountMode, TrustZone,
-    UniversalComponentContract, UsfError, VarMountMode, SCHEMA_AC_V1, SCHEMA_EC_V1, SCHEMA_EVC_V1,
-    SCHEMA_EVENT_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    check_component_substitution, check_port_compatibility, ArtifactContract, BootMountMode,
+    CanonicalizationMode, DependencyKind, DevMountMode, EpistemicClaim, EtcMountMode,
+    EventEnvelope, EvidenceContract, EvidenceScope, EvidenceVerdict, ExecutionContract,
+    ExecutionScope, FhsAccessOp, FhsAccessRequest, FhsMountPolicy, HomeMountMode, LabDependency,
+    LabManifest, LifecycleRecord, LifecycleState, NetworkEgress, OptMountMode, Plane, PortContract,
+    PortDirection, ResourceBudget, RootMountMode, RuntimeCycleSpec, TmpMountMode, TransportBinding,
+    TrustZone, UniversalComponentContract, UsfError, VarMountMode, SCHEMA_AC_V1, SCHEMA_EC_V1,
+    SCHEMA_EVC_V1, SCHEMA_EVENT_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1,
+    SCHEMA_POLICY_DECISION_V1, SCHEMA_UCC_V1,
 };
 use arkhe_usf::governance::{
-    invoke_component_guarded, ExecutionBroker, PolicyEngine, PolicyRequest, PolicyRule,
-    PolicyVerdict, SettingsIntent,
+    invoke_component_guarded, ExecutionBroker, PolicyDecision, PolicyEngine, PolicyRequest,
+    PolicyRule, PolicyVerdict, SettingsIntent,
 };
 use arkhe_usf::labs::{
     bytecode_schema_ref, Lab01SystemControl, Lab03StackVm, Lab06ExprCompiler, Lab12KvWalStore,
@@ -1774,5 +1775,501 @@ fn scenario_17_fhs_tmp_noexec_opt_digest_var_zone_and_home_non_root_enforced() {
         },
     );
     assert!(matches!(blocked, Err(UsfError::FhsMountDenied { .. })));
+    assert_eq!(side_effects, 0);
+}
+
+// ============================================================================
+// Testes Consumidores — Fechamento de PolicyDecision (9/9) e FhsMountPolicy
+// ============================================================================
+#[test]
+fn test_policy_decision_rejects_unknown_fields_and_wrong_schema_version() {
+    let mut policy = PolicyEngine::new();
+    policy.add_rule(PolicyRule {
+        identity: "runner-closed".to_string(),
+        lab_id: "LAB-06".to_string(),
+        trust_zone: TrustZone::Z2,
+        max_scope: ExecutionScope::Lab,
+        allowed_permissions: BTreeSet::from(["artifact.write".to_string()]),
+        allowed_ports: BTreeSet::from(["bytecode_out".to_string()]),
+    });
+
+    let req = PolicyRequest {
+        identity: "runner-closed".to_string(),
+        lab_id: "LAB-06".to_string(),
+        trust_zone: TrustZone::Z2,
+        requested_permissions: vec!["artifact.write".to_string()],
+        target_ports: vec!["bytecode_out".to_string()],
+        scope: ExecutionScope::Lab,
+    };
+    let decision = policy.evaluate(&req).unwrap();
+    assert_eq!(decision.schema_version, SCHEMA_POLICY_DECISION_V1);
+    assert!(decision.validate().is_ok());
+    assert!(policy.verify_decision(&decision).is_ok());
+
+    // Round-trip canônico fechado funciona sem perda
+    let serialized = canonicalize_struct(&decision).unwrap();
+    let parsed: PolicyDecision = parse_closed_json(serialized.as_bytes()).unwrap();
+    assert_eq!(parsed, decision);
+
+    // 1. Campo desconhecido em PolicyDecision -> rejeição fail-closed (deny_unknown_fields)
+    let pd_extra = format!(
+        r#"{{
+            "schema_version": "{SCHEMA_POLICY_DECISION_V1}",
+            "decision_id": "pd-000001",
+            "identity": "runner-closed",
+            "lab_id": "LAB-06",
+            "trust_zone": "Z2",
+            "scope": "LAB",
+            "verdict": "ALLOW",
+            "granted_permissions": ["artifact.write"],
+            "reason": "ok",
+            "decision_digest": "{}",
+            "rogue_override": true
+        }}"#,
+        decision.decision_digest
+    );
+    assert!(matches!(
+        parse_closed_json::<PolicyDecision>(pd_extra.as_bytes()),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 2. Campo desconhecido em PolicyRequest -> rejeição fail-closed
+    let req_extra = r#"{
+        "identity": "runner-closed",
+        "lab_id": "LAB-06",
+        "trust_zone": "Z2",
+        "requested_permissions": ["artifact.write"],
+        "target_ports": ["bytecode_out"],
+        "scope": "LAB",
+        "bypass_policy": true
+    }"#;
+    assert!(matches!(
+        parse_closed_json::<PolicyRequest>(req_extra.as_bytes()),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 3. Campo desconhecido em SettingsIntent -> rejeição fail-closed
+    let intent_extra = r#"{
+        "actor_identity": "sys-operator",
+        "setting_key": "network.dns",
+        "new_value": "1.1.1.1",
+        "trust_zone": "Z1",
+        "scope": "LAB",
+        "force_direct_write": true
+    }"#;
+    assert!(matches!(
+        parse_closed_json::<SettingsIntent>(intent_extra.as_bytes()),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 4. schema_version incorreto em PolicyDecision -> rejeitado por validate() e verify_decision()
+    let mut wrong_version = decision.clone();
+    wrong_version.schema_version = "usf.contract.policy-decision.v0".to_string();
+    assert!(matches!(
+        wrong_version.validate(),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+    assert!(matches!(
+        policy.verify_decision(&wrong_version),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+}
+
+// ============================================================================
+// Cenário 19: Monotonicidade estrita de EventEnvelope.sequence_no no ExecutionBroker
+// ============================================================================
+#[test]
+fn scenario_19_execution_broker_strict_monotonic_sequence_no() {
+    let mut broker = ExecutionBroker::new("broker-seq-19", "secret-seq-19");
+    let mut pe = PolicyEngine::new();
+    let ucc = Lab06ExprCompiler::ucc(sample_digest(b"lab06-seq-bin"));
+
+    let (ec1, lc1) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc,
+        TrustZone::Z2,
+        Lab06ExprCompiler::manifest(sample_digest(b"ucc-06")).fhs_mount_policy,
+        "idem-seq-stream-0001",
+    );
+    let payload = sample_digest(b"payload-seq");
+    let mut executions = 0u32;
+
+    // 19a. sequence_no == 0 -> rejeitado fail-closed antes do executor
+    let err_zero = broker.execute(
+        &ec1,
+        &lc1,
+        &sample_event("idem-seq-stream-0001", &payload, 0),
+        || {
+            executions += 1;
+            Ok(b"should-not-run".to_vec())
+        },
+    );
+    assert!(matches!(
+        err_zero,
+        Err(UsfError::NonMonotonicSequence { .. })
+    ));
+    assert_eq!(executions, 0);
+
+    // 19b. sequence_no == 1 -> aceito
+    let ok1 = broker
+        .execute(
+            &ec1,
+            &lc1,
+            &sample_event("idem-seq-stream-0001", &payload, 1),
+            || {
+                executions += 1;
+                Ok(b"ok-1".to_vec())
+            },
+        )
+        .unwrap();
+    assert!(!ok1.replayed_from_idempotency);
+    assert_eq!(executions, 1);
+
+    // 19c. sequence_no repetido (1 novamente) -> rejeitado fail-closed
+    let err_rep = broker.execute(
+        &ec1,
+        &lc1,
+        &sample_event("idem-seq-stream-0001", &payload, 1),
+        || {
+            executions += 1;
+            Ok(b"should-not-run".to_vec())
+        },
+    );
+    assert!(matches!(
+        err_rep,
+        Err(UsfError::NonMonotonicSequence { .. })
+    ));
+    assert_eq!(executions, 1);
+
+    // 19d. sequence_no == 3 -> aceito (replay idempotente com sequência crescente)
+    let ok3 = broker
+        .execute(
+            &ec1,
+            &lc1,
+            &sample_event("idem-seq-stream-0001", &payload, 3),
+            || {
+                executions += 1;
+                Ok(b"should-not-run".to_vec())
+            },
+        )
+        .unwrap();
+    assert!(ok3.replayed_from_idempotency);
+    assert_eq!(executions, 1);
+
+    // 19e. sequence_no regressivo (2 < 3) e zerado fora de ordem (0 < 3) -> rejeitados
+    for bad_seq in [2u64, 0u64, 3u64] {
+        let res = broker.execute(
+            &ec1,
+            &lc1,
+            &sample_event("idem-seq-stream-0001", &payload, bad_seq),
+            || Ok(b"nope".to_vec()),
+        );
+        assert!(
+            matches!(res, Err(UsfError::NonMonotonicSequence { .. })),
+            "sequence_no={bad_seq} deveria falhar fechado após sequence_no=3"
+        );
+    }
+
+    // 19f. Novo stream de execução (ec2) mantém sua própria sequência monotônica iniciando em 1
+    let (ec2, lc2) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc,
+        TrustZone::Z2,
+        Lab06ExprCompiler::manifest(sample_digest(b"ucc-06b")).fhs_mount_policy,
+        "idem-seq-stream-0002",
+    );
+    assert!(broker
+        .execute(
+            &ec2,
+            &lc2,
+            &sample_event("idem-seq-stream-0002", &payload, 1),
+            || Ok(b"stream-2-ok".to_vec()),
+        )
+        .is_ok());
+}
+
+// ============================================================================
+// Cenário 20: USF-I16 — Bloqueio fail-closed de substituição incompatível por PC
+// ============================================================================
+#[test]
+fn scenario_20_usf_i16_incompatible_component_substitution_blocked() {
+    let existing = Lab03StackVm::ucc(sample_digest(b"vm-v1"));
+    let orch = BuildOrchestrator::new();
+    let broker = ExecutionBroker::new("broker-i16", "secret-i16");
+    let mut pe = PolicyEngine::new();
+
+    pe.add_rule(PolicyRule {
+        identity: "release-bot".to_string(),
+        lab_id: Lab03StackVm::LAB_ID.to_string(),
+        trust_zone: TrustZone::Z2,
+        max_scope: ExecutionScope::Lab,
+        allowed_permissions: BTreeSet::from(["component.substitute".to_string()]),
+        allowed_ports: BTreeSet::new(),
+    });
+    let allow_dec = pe
+        .evaluate(&PolicyRequest {
+            identity: "release-bot".to_string(),
+            lab_id: Lab03StackVm::LAB_ID.to_string(),
+            trust_zone: TrustZone::Z2,
+            requested_permissions: vec!["component.substitute".to_string()],
+            target_ports: Vec::new(),
+            scope: ExecutionScope::Lab,
+        })
+        .unwrap();
+    let deny_dec = pe
+        .evaluate(&PolicyRequest {
+            identity: "unauthorized-bot".to_string(),
+            lab_id: Lab03StackVm::LAB_ID.to_string(),
+            trust_zone: TrustZone::Z2,
+            requested_permissions: vec!["component.substitute".to_string()],
+            target_ports: Vec::new(),
+            scope: ExecutionScope::Lab,
+        })
+        .unwrap();
+
+    // 20a. Remoção de porta obrigatória -> ERR_PORT_INCOMPATIBLE
+    let mut dropped_port = Lab03StackVm::ucc(sample_digest(b"vm-v2-dropped"));
+    dropped_port.ports.pop();
+    assert!(matches!(
+        check_component_substitution(&existing, &dropped_port, &[]),
+        Err(UsfError::PortIncompatible { .. })
+    ));
+    assert!(matches!(
+        broker.verify_component_substitution(&existing, &dropped_port, &pe, &allow_dec, &[]),
+        Err(UsfError::PortIncompatible { .. })
+    ));
+
+    // 20b. Alteração de port_type -> ERR_PORT_INCOMPATIBLE
+    let mut wrong_type = Lab03StackVm::ucc(sample_digest(b"vm-v2-type"));
+    wrong_type.ports[0].port_type = "usf.bytecode.v2".to_string();
+    assert!(matches!(
+        orch.validate_component_substitution(&existing, &wrong_type, &[], &BTreeMap::new()),
+        Err(UsfError::PortIncompatible { .. })
+    ));
+
+    // 20c. Alteração de schema_ref -> ERR_PORT_INCOMPATIBLE
+    let mut wrong_schema = Lab03StackVm::ucc(sample_digest(b"vm-v2-schema"));
+    wrong_schema.ports[0].schema_ref = sample_digest(b"divergent-schema");
+    assert!(matches!(
+        broker.verify_component_substitution(&existing, &wrong_schema, &pe, &allow_dec, &[]),
+        Err(UsfError::PortIncompatible { .. })
+    ));
+
+    // 20d. Direção incompatível (In -> Out) -> ERR_PORT_INCOMPATIBLE
+    let mut wrong_dir = Lab03StackVm::ucc(sample_digest(b"vm-v2-dir"));
+    wrong_dir.ports[0].direction = PortDirection::Out;
+    assert!(matches!(
+        check_component_substitution(&existing, &wrong_dir, &[]),
+        Err(UsfError::PortIncompatible { .. })
+    ));
+
+    // 20e. Intervalo SemVer disjunto (^0.1.0 vs ^2.0.0) -> ERR_PORT_INCOMPATIBLE
+    let mut wrong_semver = Lab03StackVm::ucc(sample_digest(b"vm-v2-semver"));
+    wrong_semver.ports[0].version_range = "^2.0.0".to_string();
+    assert!(matches!(
+        check_component_substitution(&existing, &wrong_semver, &[]),
+        Err(UsfError::PortIncompatible { .. })
+    ));
+
+    // 20f. Alteração de transport_binding -> ERR_PORT_INCOMPATIBLE
+    let mut wrong_transport = Lab03StackVm::ucc(sample_digest(b"vm-v2-transport"));
+    wrong_transport.ports[0].transport_binding = Some(TransportBinding::Grpc);
+    assert!(matches!(
+        check_component_substitution(&existing, &wrong_transport, &[]),
+        Err(UsfError::PortIncompatible { .. })
+    ));
+
+    // 20g. Substituto compatível mas com PolicyDecision DENY -> ERR_POLICY_DENIED
+    let compatible = Lab03StackVm::ucc(sample_digest(b"vm-v2-ok"));
+    assert!(matches!(
+        broker.verify_component_substitution(&existing, &compatible, &pe, &deny_dec, &[]),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    // 20h. Substituto compatível com PolicyDecision ALLOW -> aceito
+    assert!(broker
+        .verify_component_substitution(&existing, &compatible, &pe, &allow_dec, &[])
+        .is_ok());
+    assert!(orch
+        .validate_component_substitution(&existing, &compatible, &[], &BTreeMap::new())
+        .is_ok());
+}
+
+// ============================================================================
+// Cenário 21: Endurecimento de Lab12KvWalStore::put contra path traversal
+// ============================================================================
+#[test]
+fn scenario_21_lab12_kv_wal_put_rejects_path_traversal_and_invalid_keys() {
+    let mut kv = Lab12KvWalStore::new();
+    let invalid_keys = [
+        "",
+        "   ",
+        "/",
+        "/etc/passwd",
+        "/pipeline/run-001",
+        "pipeline/run-001/",
+        "..",
+        "../secret",
+        "pipeline/../secret",
+        "pipeline/..",
+        ".",
+        "./pipeline",
+        "pipeline/.",
+        "pipeline\\secret",
+        "..\\secret",
+        "pipeline\0evil",
+        "pipeline//run-001",
+        "pipeline/ /run-001",
+        "pipeline\nrun",
+    ];
+
+    for bad_key in invalid_keys {
+        assert!(
+            matches!(
+                kv.put(bad_key, r#"{"v":1}"#),
+                Err(UsfError::SchemaValidation { .. })
+            ),
+            "chave inválida '{bad_key}' deveria ser rejeitada fail-closed por Lab12KvWalStore::put"
+        );
+    }
+    assert!(kv.replay_from_wal().unwrap().is_empty());
+
+    // Chave relativa normalizada válida continua aceita
+    assert!(kv.put("pipeline/run-002", r#"{"v":2}"#).is_ok());
+    assert_eq!(kv.get("pipeline/run-002"), Some(r#"{"v":2}"#));
+}
+
+#[test]
+fn test_fhs_mount_policy_fail_closed_blocks_root_and_tmp_exec() {
+    // 1. JSON tentando permitir /root, /tmp com exec ou /etc gravável -> rejeitado fail-closed
+    let root_allowed_json = r#"{
+        "boot": "DENY",
+        "etc": "RO_SETTINGS_INTENT_ONLY",
+        "opt": "RO_ARTIFACT_DIGEST",
+        "var": "RW_ZONE_SCOPED",
+        "tmp": "RW_EPHEMERAL_NOEXEC",
+        "home": "DENY",
+        "root": "RW",
+        "dev": "DENY",
+        "bound_trust_zone": "Z2"
+    }"#;
+    assert!(matches!(
+        parse_closed_json::<FhsMountPolicy>(root_allowed_json.as_bytes()),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    let tmp_exec_json = r#"{
+        "boot": "DENY",
+        "etc": "RO_SETTINGS_INTENT_ONLY",
+        "opt": "RO_ARTIFACT_DIGEST",
+        "var": "RW_ZONE_SCOPED",
+        "tmp": "RW_EPHEMERAL_EXEC",
+        "home": "DENY",
+        "root": "DENY",
+        "dev": "DENY",
+        "bound_trust_zone": "Z2"
+    }"#;
+    assert!(matches!(
+        parse_closed_json::<FhsMountPolicy>(tmp_exec_json.as_bytes()),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    let etc_rw_json = r#"{
+        "boot": "DENY",
+        "etc": "RW_DIRECT",
+        "opt": "RO_ARTIFACT_DIGEST",
+        "var": "RW_ZONE_SCOPED",
+        "tmp": "RW_EPHEMERAL_NOEXEC",
+        "home": "DENY",
+        "root": "DENY",
+        "dev": "DENY",
+        "bound_trust_zone": "Z2"
+    }"#;
+    assert!(matches!(
+        parse_closed_json::<FhsMountPolicy>(etc_rw_json.as_bytes()),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 2. Manifestos LAB-06, LAB-03 e LAB-12 validam FhsMountPolicy fail-closed
+    for mut manifest in [
+        Lab06ExprCompiler::manifest(sample_digest(b"ucc-lab06-fhs")),
+        Lab03StackVm::manifest(sample_digest(b"ucc-lab03-fhs")),
+        Lab12KvWalStore::manifest(sample_digest(b"ucc-lab12-fhs")),
+    ] {
+        assert!(manifest.validate().is_ok());
+        manifest.fhs_mount_policy.bound_trust_zone = TrustZone::Z6;
+        assert!(matches!(
+            manifest.validate(),
+            Err(UsfError::SchemaValidation { .. })
+        ));
+    }
+
+    // 3. ExecutionBroker bloqueia /root, /tmp Execute e /etc Write direto antes de executar
+    let mut broker = ExecutionBroker::new("broker-fhs-consumer", "secret-fhs-consumer");
+    let mut pe = PolicyEngine::new();
+    let ucc_06 = Lab06ExprCompiler::ucc(sample_digest(b"lab06-fhs-bin"));
+    let (ec_06, lc_06) = issue_lab_ec(
+        &mut broker,
+        &mut pe,
+        &ucc_06,
+        TrustZone::Z2,
+        FhsMountPolicy::strict_for_zone(TrustZone::Z2),
+        "idem-fhs-consumer-lab06",
+    );
+    let ev = sample_event("idem-fhs-consumer-lab06", &sample_digest(b"payload-06"), 1);
+
+    let mut side_effects = 0u32;
+    for forbidden_req in [
+        FhsAccessRequest {
+            path: "/root/.bashrc".to_string(),
+            operation: FhsAccessOp::Read,
+            actor_is_root: true,
+            caller_zone: TrustZone::Z2,
+            artifact_digest: None,
+        },
+        FhsAccessRequest {
+            path: "/tmp/payload.bin".to_string(),
+            operation: FhsAccessOp::Execute,
+            actor_is_root: false,
+            caller_zone: TrustZone::Z2,
+            artifact_digest: None,
+        },
+        FhsAccessRequest {
+            path: "/etc/passwd".to_string(),
+            operation: FhsAccessOp::Write,
+            actor_is_root: false,
+            caller_zone: TrustZone::Z2,
+            artifact_digest: None,
+        },
+    ] {
+        let res = broker.execute_with_fhs_checks(
+            &ec_06,
+            &lc_06,
+            &ev,
+            &pe,
+            &[forbidden_req],
+            None,
+            || {
+                side_effects += 1;
+                Ok(b"must-not-run".to_vec())
+            },
+        );
+        assert!(matches!(res, Err(UsfError::FhsMountDenied { .. })));
+    }
+    assert_eq!(side_effects, 0);
+
+    // 4. ExecutionBroker::execute rejeita EC com FhsMountPolicy adulterada (fail-closed)
+    let mut tampered_ec = ec_06;
+    tampered_ec.fhs_mount_policy.bound_trust_zone = TrustZone::Z5;
+    let tampered_res = broker.execute(&tampered_ec, &lc_06, &ev, || {
+        side_effects += 1;
+        Ok(b"must-not-run".to_vec())
+    });
+    assert!(matches!(
+        tampered_res,
+        Err(UsfError::SchemaValidation { .. })
+    ));
     assert_eq!(side_effects, 0);
 }

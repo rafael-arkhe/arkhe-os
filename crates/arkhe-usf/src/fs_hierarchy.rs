@@ -14,12 +14,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::canonical::{canonicalize_struct, sha256_digest};
 use crate::contracts::{
-    ArtifactPublicationState, ControlledDataExchangeRecord, ControlledDataExchangeState,
-    EvidenceVerdict, ExecutionIsolationProfile, FilesystemObjectDescriptor,
-    FilesystemPolicyDecision, FsAccessMode, FsConformanceEvidence, FsDurabilityClass,
-    FsIntegrityAlgorithm, FsObjectState, FsOperation, FsStorageClass, PolicyRevocationNotice,
-    TemporaryObjectMetadata, TemporaryObjectState, UsfError, WriteLifecycleState,
-    SCHEMA_FS_CONTROLLED_EXCHANGE_V1, SCHEMA_FS_OBJECT_DESCRIPTOR_V1,
+    parse_utc_timestamp, ArtifactPublicationState, ControlledDataExchangeRecord,
+    ControlledDataExchangeState, EvidenceVerdict, ExecutionIsolationProfile,
+    FilesystemObjectDescriptor, FilesystemPolicyDecision, FsAccessMode, FsConformanceEvidence,
+    FsDurabilityClass, FsIntegrityAlgorithm, FsObjectState, FsOperation, FsStorageClass,
+    PolicyRevocationNotice, TemporaryObjectMetadata, TemporaryObjectState, UsfError,
+    WriteLifecycleState, SCHEMA_FS_CONTROLLED_EXCHANGE_V1, SCHEMA_FS_OBJECT_DESCRIPTOR_V1,
     SCHEMA_FS_TEMPORARY_OBJECT_V1,
 };
 use crate::governance::{ExecutionBroker, PolicyEngine};
@@ -425,8 +425,22 @@ impl FilesystemPolicyMountManager {
             });
         }
 
-        // 4. Expiração UTC estrita
-        if ctx.now_utc.trim().is_empty() || ctx.now_utc >= decision.expires_at_utc {
+        // 4. Expiração UTC estrita (parsing RFC 3339 fail-closed via `parse_utc_timestamp`)
+        let now_ts = parse_utc_timestamp(&ctx.now_utc).map_err(|err| UsfError::PolicyDenied {
+            detail: format!(
+                "timestamp atual inválido em FsAccessContext ('{}'): {err}",
+                ctx.now_utc
+            ),
+        })?;
+        let expires_ts = parse_utc_timestamp(&decision.expires_at_utc).map_err(|err| {
+            UsfError::PolicyDenied {
+                detail: format!(
+                    "FilesystemPolicyDecision '{}' possui expires_at_utc inválido ('{}'): {err}",
+                    decision.policy_decision_id, decision.expires_at_utc
+                ),
+            }
+        })?;
+        if now_ts >= expires_ts {
             return Err(UsfError::PolicyDenied {
                 detail: format!(
                     "FilesystemPolicyDecision '{}' expirada (now='{}', expires_at='{}')",
@@ -1259,12 +1273,13 @@ impl FilesystemPolicyMountManager {
         let _token =
             self.authorize_operation(policy_engine, broker, isolation_profile, decision, ctx)?;
 
+        let now_ts = parse_utc_timestamp(&ctx.now_utc)?;
         let mut cleaned = Vec::new();
         let mut preserved = Vec::new();
 
         for (id, meta) in &mut self.temporaries {
             let same_execution = meta.execution_id == target_execution_id;
-            let lease_expired = meta.lease_expires_at <= ctx.now_utc;
+            let lease_expired = parse_utc_timestamp(&meta.lease_expires_at)? <= now_ts;
             let protected_state = matches!(
                 meta.reconciliation_state,
                 TemporaryObjectState::Quarantined | TemporaryObjectState::ReconciliationRequired

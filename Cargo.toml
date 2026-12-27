@@ -64,12 +64,12 @@ chacha20poly1305 = "0.10"
 hkdf = "0.12"
 arkhe-pqc-core = { git = "https://github.com/rafael-arkhe/arkhe", rev = "90beb63a0c843be5e8375bbaa1d5537535155192", default-features = false, features = ["std", "verify-only", "ml-dsa-65"] }
 arkhe-verify-primitives = { git = "https://github.com/rafael-arkhe/arkhe", rev = "90beb63a0c843be5e8375bbaa1d5537535155192", features = ["ml-dsa-65"] }
-arkhe-core = { git = "https://github.com/rafael-arkhe/arkhe-chain.git", rev = "ed9f2a4918998b196b3b2b1ad0be9043c8968412" }
-arkhe-health = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "a2d594136f80ee9dc187e20aacb3eb8a61740a3a", features = ["axum"] }
-arkhe-l10n = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "eda8974b9afb41690976e9733affa78a17e9c852" }
-arkhe-observability = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "9bec1318f54ec7c3583da385bb09c257c3e6e184" }
-arkhe-telemetry = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "7e7bd10cf9052acaa17bca9fcac039c250f9e66f" }
-arkhe-runtime-client = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "eda8974b9afb41690976e9733affa78a17e9c852" }
+arkhe-core = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
+arkhe-health = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf", features = ["axum"] }
+arkhe-l10n = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
+arkhe-observability = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
+arkhe-telemetry = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
+arkhe-runtime-client = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
 ed25519-dalek = "3.0"
 bs58 = "0.5"
 cid = { version = "0.11", default-features = false, features = ["alloc", "serde-codec"] }

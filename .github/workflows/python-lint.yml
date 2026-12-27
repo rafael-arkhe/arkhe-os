@@ -78,3 +78,6 @@ jobs:
 
       - name: Verify deterministic uv.lock
         run: uv lock --check
+
+      - name: Run LedgerV0616 consumer test suite
+        run: uv run --frozen --no-sync --with pytest==9.2.0 --with cryptography==46.0.7 python -m pytest tests/test_ledger_v0616_consumer.py -v

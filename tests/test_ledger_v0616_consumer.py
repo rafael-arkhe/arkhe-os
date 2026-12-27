@@ -13,10 +13,6 @@ import json
 from pathlib import Path
 
 import pytest
-from verification.ledger_v0616.test_ledger_v0616 import (
-    make_standard_pki,
-    run_comprehensive_suite,
-)
 
 from verification.ledger_v0616 import (
     APPROVAL_OP_SCHEMA,
@@ -35,6 +31,10 @@ from verification.ledger_v0616 import (
     register_new_ledger,
     write_append_fsync,
     write_atomic_replace,
+)
+from verification.ledger_v0616.test_ledger_v0616 import (
+    make_standard_pki,
+    run_comprehensive_suite,
 )
 
 

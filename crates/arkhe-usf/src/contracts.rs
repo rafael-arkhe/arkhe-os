@@ -21,6 +21,7 @@ pub const SCHEMA_EVC_V1: &str = "usf.contract.evc.v1";
 pub const SCHEMA_EVENT_V1: &str = "usf.event.v1";
 pub const SCHEMA_LAB_MANIFEST_V1: &str = "usf.lab.manifest.v1";
 pub const SCHEMA_POLICY_DECISION_V1: &str = "usf.contract.policy-decision.v1";
+pub const SCHEMA_LIFECYCLE_TRANSITION_V1: &str = "usf.contract.lifecycle-transition.v1";
 pub const SCHEMA_FS_POLICY_DECISION_V1: &str = "usf.contract.fs-policy-decision.v1";
 pub const SCHEMA_FS_POLICY_REVOCATION_V1: &str = "usf.contract.fs-policy-revocation.v1";
 pub const SCHEMA_EXECUTION_ISOLATION_PROFILE_V1: &str =
@@ -1605,6 +1606,77 @@ impl LifecycleRecord {
             return true;
         }
         false
+    }
+}
+
+/// Contrato fechado de transição de ciclo de vida (`usf.contract.lifecycle-transition.v1`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LifecycleTransition {
+    pub schema_version: String,
+    pub subject_id: String,
+    pub artifact_digest: String,
+    pub from_state: LifecycleState,
+    pub to_state: LifecycleState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence_ref: Option<String>,
+    pub actor_identity: String,
+    pub transitioned_at_utc: String,
+    pub reason: String,
+}
+
+impl LifecycleTransition {
+    /// Valida *fail-closed* o contrato fechado `LifecycleTransition`.
+    pub fn validate(&self) -> Result<(), UsfError> {
+        if self.schema_version != SCHEMA_LIFECYCLE_TRANSITION_V1 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "LifecycleTransition.schema_version esperado '{SCHEMA_LIFECYCLE_TRANSITION_V1}', recebido '{}'",
+                    self.schema_version
+                ),
+            });
+        }
+        if self.subject_id.trim().is_empty()
+            || self.actor_identity.trim().is_empty()
+            || self.reason.trim().is_empty()
+        {
+            return Err(UsfError::SchemaValidation {
+                detail:
+                    "LifecycleTransition.subject_id, actor_identity e reason são obrigatórios"
+                        .to_string(),
+            });
+        }
+        if !is_valid_sha256_digest(&self.artifact_digest) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "LifecycleTransition.artifact_digest inválido: '{}'",
+                    self.artifact_digest
+                ),
+            });
+        }
+        parse_utc_timestamp(&self.transitioned_at_utc)?;
+        if self.from_state == LifecycleState::Revoked {
+            return Err(UsfError::LifecycleTransition {
+                from: self.from_state,
+                to: self.to_state,
+                detail: "estado REVOKED é terminal e irreversível".to_string(),
+            });
+        }
+        if self.to_state == LifecycleState::Verified {
+            match self.evidence_ref.as_deref() {
+                Some(reference) if !reference.trim().is_empty() => {}
+                _ => {
+                    return Err(UsfError::LifecycleTransition {
+                        from: self.from_state,
+                        to: self.to_state,
+                        detail:
+                            "transição para VERIFIED exige evidence_ref não vazia (USF-I02)"
+                                .to_string(),
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 }
 

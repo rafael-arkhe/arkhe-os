@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::canonical::{canonical_struct_digest, sha256_digest};
 use crate::contracts::{
@@ -22,9 +22,24 @@ use crate::contracts::{
     SecurityBaselineProfile, SecurityBaselineVerdict, SecurityControlAttestation,
     SecurityControlEvidence, SecurityControlId, SecurityControlState, SecurityControlVerdict,
     SecurityException, TrustZone, UniversalComponentContract, UsfError, SCHEMA_EC_V1,
-    SCHEMA_FS_POLICY_DECISION_V1, SCHEMA_FS_POLICY_REVOCATION_V1, SCHEMA_POLICY_DECISION_V1,
-    SCHEMA_SEC_BASELINE_VERDICT_V1, SCHEMA_SEC_EXCEPTION_V1,
+    SCHEMA_FS_POLICY_DECISION_V1, SCHEMA_FS_POLICY_REVOCATION_V1, SCHEMA_SEC_BASELINE_VERDICT_V1,
+    SCHEMA_SEC_EXCEPTION_V1,
 };
+
+pub use crate::contracts::SCHEMA_POLICY_DECISION_V1;
+
+fn deserialize_policy_decision_schema_version<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let version = String::deserialize(deserializer)?;
+    if version != SCHEMA_POLICY_DECISION_V1 {
+        return Err(serde::de::Error::custom(format!(
+            "PolicyDecision.schema_version esperado '{SCHEMA_POLICY_DECISION_V1}', recebido '{version}'"
+        )));
+    }
+    Ok(version)
+}
 
 /// Veredito de decisão do `PolicyEngine`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +65,7 @@ pub struct PolicyRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PolicyDecision {
+    #[serde(deserialize_with = "deserialize_policy_decision_schema_version")]
     pub schema_version: String,
     pub decision_id: String,
     pub identity: String,
@@ -63,7 +79,7 @@ pub struct PolicyDecision {
 }
 
 impl PolicyDecision {
-    /// Valida o schema fechado de `PolicyDecision` (`usf.contract.policy-decision.v1`).
+    /// Valida *fail-closed* o schema fechado de `PolicyDecision` (`usf.contract.policy-decision.v1`).
     pub fn validate(&self) -> Result<(), UsfError> {
         if self.schema_version != SCHEMA_POLICY_DECISION_V1 {
             return Err(UsfError::SchemaValidation {

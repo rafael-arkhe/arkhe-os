@@ -1811,6 +1811,7 @@ fn test_policy_decision_rejects_unknown_fields_and_wrong_schema_version() {
     let serialized = canonicalize_struct(&decision).unwrap();
     let parsed: PolicyDecision = parse_closed_json(serialized.as_bytes()).unwrap();
     assert_eq!(parsed, decision);
+    assert!(policy.verify_decision(&parsed).is_ok());
 
     // 1. Campo desconhecido em PolicyDecision -> rejeição fail-closed (deny_unknown_fields)
     let pd_extra = format!(
@@ -1863,7 +1864,31 @@ fn test_policy_decision_rejects_unknown_fields_and_wrong_schema_version() {
         Err(UsfError::SchemaValidation { .. })
     ));
 
-    // 4. schema_version incorreto em PolicyDecision -> rejeitado por validate() e verify_decision()
+    // 4. PolicyDecision sem schema_version -> rejeição fail-closed na desserialização
+    let mut missing_version_val = serde_json::to_value(&decision).unwrap();
+    missing_version_val
+        .as_object_mut()
+        .unwrap()
+        .remove("schema_version");
+    let missing_version_bytes = serde_json::to_vec(&missing_version_val).unwrap();
+    assert!(matches!(
+        parse_closed_json::<PolicyDecision>(&missing_version_bytes),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 5. PolicyDecision com schema_version inválida -> rejeição fail-closed na desserialização
+    let mut wrong_version_val = serde_json::to_value(&decision).unwrap();
+    wrong_version_val.as_object_mut().unwrap().insert(
+        "schema_version".to_string(),
+        serde_json::json!("usf.contract.policy-decision.v2"),
+    );
+    let wrong_version_bytes = serde_json::to_vec(&wrong_version_val).unwrap();
+    assert!(matches!(
+        parse_closed_json::<PolicyDecision>(&wrong_version_bytes),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 6. schema_version incorreto em PolicyDecision em memória -> rejeitado por validate() e verify_decision()
     let mut wrong_version = decision.clone();
     wrong_version.schema_version = "usf.contract.policy-decision.v0".to_string();
     assert!(matches!(

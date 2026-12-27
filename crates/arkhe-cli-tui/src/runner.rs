@@ -26,6 +26,9 @@ use crate::interaction::{
     format_status_hints, resolve_copy_payload, resolve_key, CopyKind, KeyAction, TuiSnapshot,
     UiKeyContext,
 };
+pub use crate::runner_render::{
+    draw, draw_with_locale, status_bar_hints, status_bar_hints_for, status_bar_hints_for_context,
+};
 use crate::screens;
 use crate::theme::Palette;
 
@@ -499,16 +502,16 @@ fn dispatch_action(
     None
 }
 
-pub fn draw(
+pub(crate) fn draw_impl(
     frame: &mut Frame<'_>,
     app: &mut App,
     infer_state: &screens::InferState,
     data: &dyn DataSource,
 ) {
-    draw_with_locale(frame, app, infer_state, data, arkhe_l10n::Locale::active());
+    draw_with_locale_impl(frame, app, infer_state, data, arkhe_l10n::Locale::active());
 }
 
-pub fn draw_with_locale(
+pub(crate) fn draw_with_locale_impl(
     frame: &mut Frame<'_>,
     app: &mut App,
     infer_state: &screens::InferState,
@@ -859,11 +862,11 @@ fn render_screen(
     }
 }
 
-pub fn status_bar_hints(screen: Screen) -> String {
-    status_bar_hints_for(screen, arkhe_l10n::Locale::active())
+pub(crate) fn status_bar_hints_impl(screen: Screen) -> String {
+    status_bar_hints_for_impl(screen, arkhe_l10n::Locale::active())
 }
 
-pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> String {
+pub(crate) fn status_bar_hints_for_impl(screen: Screen, locale: arkhe_l10n::Locale) -> String {
     let ctx = UiKeyContext {
         screen,
         show_detail: false,
@@ -877,7 +880,7 @@ pub fn status_bar_hints_for(screen: Screen, locale: arkhe_l10n::Locale) -> Strin
     format_status_hints(ctx, locale)
 }
 
-pub fn status_bar_hints_for_context(
+pub(crate) fn status_bar_hints_for_context_impl(
     app: &App,
     caps: TelemetryCapabilities,
     infer_state: &screens::InferState,

@@ -10,10 +10,10 @@ use arkhe_usf::canonical::{
 use arkhe_usf::contracts::{
     check_port_compatibility, ArtifactContract, CanonicalizationMode, DependencyKind,
     EpistemicClaim, EventEnvelope, EvidenceContract, EvidenceScope, EvidenceVerdict,
-    ExecutionContract, ExecutionScope, LabDependency, LabManifest, LifecycleRecord, LifecycleState,
-    NetworkEgress, Plane, PortContract, PortDirection, ResourceBudget, RuntimeCycleSpec, TrustZone,
-    UniversalComponentContract, UsfError, SCHEMA_AC_V1, SCHEMA_EC_V1, SCHEMA_EVC_V1,
-    SCHEMA_EVENT_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    ExecutionContract, ExecutionScope, FhsMountPolicy, LabDependency, LabManifest, LifecycleRecord,
+    LifecycleState, NetworkEgress, Plane, PortContract, PortDirection, ResourceBudget,
+    RuntimeCycleSpec, TrustZone, UniversalComponentContract, UsfError, SCHEMA_AC_V1, SCHEMA_EC_V1,
+    SCHEMA_EVC_V1, SCHEMA_EVENT_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use arkhe_usf::governance::{
     invoke_component_guarded, ExecutionBroker, PolicyEngine, PolicyRequest, PolicyRule,
@@ -377,6 +377,7 @@ fn scenario_05_execution_broker_bypass_blocked() {
         trust_zone: TrustZone::Z2,
         idempotency_key: "idem-broker-bypass-001".to_string(),
         resource_budget: default_budget(),
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
         timeout_ms: 5000,
         fail_closed: true,
         broker_attestation: Some(sample_digest(b"fake-signature")),
@@ -400,6 +401,7 @@ fn scenario_06_build_graph_cycle_returns_err_build_graph_cycle() {
         plane: Plane::P1,
         trust_zone: TrustZone::Z2,
         production_crypto_allowed: false,
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
         dependencies: vec![LabDependency {
             target_lab: "LAB-02".to_string(),
             kind: DependencyKind::H,
@@ -420,6 +422,7 @@ fn scenario_06_build_graph_cycle_returns_err_build_graph_cycle() {
         plane: Plane::P2,
         trust_zone: TrustZone::Z2,
         production_crypto_allowed: false,
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
         dependencies: vec![LabDependency {
             target_lab: "LAB-01".to_string(),
             kind: DependencyKind::B,
@@ -456,6 +459,7 @@ fn scenario_07_undeclared_runtime_cycle_rejected_and_declared_allowed() {
         plane: Plane::P4,
         trust_zone: TrustZone::Z2,
         production_crypto_allowed: false,
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
         dependencies: vec![LabDependency {
             target_lab: "LAB-05".to_string(),
             kind: DependencyKind::S,
@@ -476,6 +480,7 @@ fn scenario_07_undeclared_runtime_cycle_rejected_and_declared_allowed() {
         plane: Plane::P5,
         trust_zone: TrustZone::Z2,
         production_crypto_allowed: false,
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z2),
         dependencies: vec![LabDependency {
             target_lab: "LAB-04".to_string(),
             kind: DependencyKind::S,
@@ -680,6 +685,7 @@ fn scenario_10_lab10_production_blocked() {
         plane: Plane::P2,
         trust_zone: TrustZone::Z1,
         production_crypto_allowed: true,
+        fhs_mount_policy: FhsMountPolicy::strict_for_zone(TrustZone::Z1),
         dependencies: Vec::new(),
         runtime_cycles: RuntimeCycleSpec {
             allowed: false,

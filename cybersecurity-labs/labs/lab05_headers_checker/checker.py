@@ -3,8 +3,11 @@
 Invariantes fail-closed:
 - Validação estrita de URL e esquema (apenas http/https, sem credenciais embutidas).
 - Proteção anti-SSRF padrão: bloqueia loopback, link-local/metadata, RFC1918, CGNAT,
-  multicast e endereços não especificados, salvo quando o host/IP estiver em allowlist
-  explícita de teste controlado.
+  multicast, endereços não especificados (0.0.0.0/8, ::/128) e IPv4-mapped IPv6
+  (::ffff:0:0/96 com desempacotamento de ipv4_mapped), salvo quando o host/IP estiver
+  em allowlist explícita de teste controlado.
+- Política fail-closed de redirecionamentos HTTP 3xx: max_redirects=0 (nunca segue
+  redirecionamentos automaticamente).
 - Relatório determinístico por cabeçalho ausente ou inseguro.
 """
 
@@ -18,6 +21,8 @@ from urllib.parse import urlparse
 
 from contracts.errors import SsrfBlockedError
 from contracts.schemas import HeaderCheckResult, HeaderStatus, SecurityHeadersReport
+
+MAX_REDIRECTS: int = 0
 
 REQUIRED_SECURITY_HEADERS: tuple[str, ...] = (
     "Content-Security-Policy",

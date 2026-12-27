@@ -4,6 +4,9 @@ Invariantes fail-closed:
 - Campos de formulário são interceptados apenas em memória para feedback educativo imediato.
 - Zero armazenamento em disco, zero logging e zero transmissão de credenciais ou PII.
 - Servidor HTTP local vinculado estritamente a 127.0.0.1.
+- Validação estrita de Content-Length em POST: 0 <= n <= 64 KiB (rejeita cabeçalhos
+  negativos, não numéricos ou duplicados com 400 e payloads > 64 KiB com 413, sem
+  leitura de corpo).
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from urllib.parse import parse_qs
 from contracts.errors import SchemaValidationError, ScopeViolationError
 from contracts.schemas import PhishingSimulationResult
 
+MAX_CONTENT_LENGTH_BYTES: int = 64 * 1024
 _TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "index.html"
 
 DEFAULT_SCENARIOS: dict[str, tuple[str, ...]] = {

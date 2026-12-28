@@ -31,6 +31,13 @@ use crate::theme::Palette;
 
 const DEFAULT_MODEL_REGISTRY_ID: &str = "arkhe-agi-core-v1";
 
+fn format_bp_metric(value: Option<u32>) -> String {
+    match value {
+        Some(bp) => format!("{bp}bps"),
+        None => "ausente".to_string(),
+    }
+}
+
 /// Exportador determinístico RFC 8785 JCS *fail-closed* para a camada AGI em `S8`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ArkheUsfAgiJcsExporter;
@@ -99,8 +106,8 @@ pub struct UsfAgiState {
     pub containment_operation: AgiContainmentOperation,
     pub model_registry_operation: ModelRegistryOperation,
     pub acal_degraded: bool,
-    pub calibration_ece_bp: u32,
-    pub calibration_brier_bp: u32,
+    pub calibration_ece_bp: Option<u32>,
+    pub calibration_brier_bp: Option<u32>,
     pub dispatch_consent_scope: Option<String>,
     pub safety_veto_active: bool,
     pub last_dispatch_decision: Option<ActionGateDispatchDecision>,
@@ -126,9 +133,9 @@ impl UsfAgiState {
             containment_operation: AgiContainmentOperation::InterruptAuthority,
             model_registry_operation: ModelRegistryOperation::Promote,
             acal_degraded: false,
-            calibration_ece_bp: 180,
-            calibration_brier_bp: 210,
-            dispatch_consent_scope: Some("lgpd.audit.read".to_string()),
+            calibration_ece_bp: None,
+            calibration_brier_bp: None,
+            dispatch_consent_scope: None,
             safety_veto_active: false,
             last_dispatch_decision: None,
             last_model_registry_decision: None,
@@ -161,7 +168,7 @@ impl UsfAgiState {
         evaluate_agi_epistemic_status(
             telemetry,
             self.acal_degraded,
-            Some(self.calibration_ece_bp),
+            self.calibration_ece_bp,
             DEFAULT_MAX_CALIBRATION_ECE_BP,
         )
     }
@@ -375,25 +382,28 @@ impl UsfAgiState {
                 let short_digest = snap
                     .map(|s| s.jcs_sha256.chars().take(23).collect::<String>())
                     .unwrap_or_else(|| "indisponível".to_string());
+                let ece_label = format_bp_metric(self.calibration_ece_bp);
+                let brier_label = format_bp_metric(self.calibration_brier_bp);
                 (
                     format!(
-                        " Estado AGI · tau=VERIFIED · Telemetria USF P7: {passed}/16 AC PASS · {implemented}/25 impl · ECE={}bps · Brier={}bps · {short_digest}…",
-                        self.calibration_ece_bp, self.calibration_brier_bp
+                        " Estado AGI · tau=VERIFIED · Telemetria USF P7: {passed}/16 AC PASS · {implemented}/25 impl · ECE={ece_label} · Brier={brier_label} · {short_digest}…"
                     ),
                     Style::default().fg(Palette::VERIFIED).bg(Palette::BG),
                 )
             }
-            AgiEpistemicStatus::Hold => (
-                format!(
-                    " Estado AGI · tau=HOLD (abstinência calibrada) · ACAL degradado={} · ECE={}bps/{DEFAULT_MAX_CALIBRATION_ECE_BP}bps",
-                    if self.acal_degraded { "SIM" } else { "NÃO" },
-                    self.calibration_ece_bp
-                ),
-                Style::default()
-                    .fg(Palette::PARTIAL)
-                    .bg(Palette::BG)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            AgiEpistemicStatus::Hold => {
+                let ece_label = format_bp_metric(self.calibration_ece_bp);
+                (
+                    format!(
+                        " Estado AGI · tau=HOLD (abstinência calibrada) · ACAL degradado={} · ECE={ece_label}/{DEFAULT_MAX_CALIBRATION_ECE_BP}bps",
+                        if self.acal_degraded { "SIM" } else { "NÃO" },
+                    ),
+                    Style::default()
+                        .fg(Palette::PARTIAL)
+                        .bg(Palette::BG)
+                        .add_modifier(Modifier::BOLD),
+                )
+            }
             AgiEpistemicStatus::Missing
             | AgiEpistemicStatus::Expired
             | AgiEpistemicStatus::Invalid => {
@@ -521,8 +531,9 @@ pub fn render_agi_subview(
             agi.containment_executions
         ),
         UsfAgiSubView::EvaluationFormalProofs => format!(
-            "AGI-DEF-01 (F1–F6) · ECE={}bps · Brier={}bps · INV-ARKHE-01..18 · [Enter] Prova Formal/ACAL · [e] Exportar JCS",
-            agi.calibration_ece_bp, agi.calibration_brier_bp
+            "AGI-DEF-01 (F1–F6) · ECE={} · Brier={} · INV-ARKHE-01..18 · [Enter] Prova Formal/ACAL · [e] Exportar JCS",
+            format_bp_metric(agi.calibration_ece_bp),
+            format_bp_metric(agi.calibration_brier_bp),
         ),
         UsfAgiSubView::AsiGovernanceFederation => format!(
             "ASI L7–L10 · ModelRegistry ({}) · Seam S6–S7 · AGIEVM · Juno · [p] Modal ModelRegistry · [z] Quarentena L10 · [e] JCS",

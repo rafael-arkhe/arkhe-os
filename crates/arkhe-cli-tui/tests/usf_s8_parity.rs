@@ -858,12 +858,27 @@ fn s8_agi_four_subviews_navigation_filtering_empty_state_and_normative_gates() {
     assert!(missing_view.contains(USF_TELEMETRY_FAIL_CLOSED_TAG));
     assert!(missing_view.contains("tau=MISSING"));
 
-    // Carrega telemetria viva 25/25 VERIFIED -> estado AGI transita para VERIFIED
+    // Carrega telemetria viva 25/25 VERIFIED sem métricas de calibração -> degrada fail-closed para HOLD
+    assert!(app.usf.agi.dispatch_consent_scope.is_none());
     app.usf.emit_and_load_live_telemetry(
         "2026-12-27T12:00:00Z",
         DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
         "2026-12-27T12:01:00Z",
     );
+    assert_eq!(
+        app.usf.agi.epistemic_status(&app.usf.telemetry_evaluation),
+        AgiEpistemicStatus::Hold
+    );
+    let (hold_view, has_green_hold) =
+        render_frame_and_has_verified_green(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(!has_green_hold);
+    assert!(hold_view.contains("tau=HOLD"));
+    assert!(!hold_view.contains("180bps"));
+    assert!(!hold_view.contains("210bps"));
+
+    // Com calibração explícita medida dentro do limite -> estado AGI transita para VERIFIED
+    app.usf.agi.calibration_ece_bp = Some(150);
+    app.usf.agi.calibration_brier_bp = Some(190);
     assert_eq!(
         app.usf.agi.epistemic_status(&app.usf.telemetry_evaluation),
         AgiEpistemicStatus::Verified
@@ -959,8 +974,8 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('a')));
 
     // 1. Modal de Despacho / Simulação ActionGate G1–G4 ('t'):
-    // 1a) Pré-condição consent_scope ausente -> REJECTED_INDETERMINATE
-    app.usf.agi.dispatch_consent_scope = None;
+    // 1a) Por padrão, dispatch_consent_scope é None -> REJECTED_INDETERMINATE sem fabricação
+    assert!(app.usf.agi.dispatch_consent_scope.is_none());
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('t')));
     assert!(app.show_detail);
     assert_eq!(
@@ -985,8 +1000,10 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
     assert!(!app.show_detail);
 
-    // 1b) Com consent_scope presente -> ainda bloqueado fail-closed por Freeze Gate: NOT_AUTHORIZED
+    // 1b) Com consent_scope e calibração explícitos -> ainda bloqueado fail-closed por Freeze Gate: NOT_AUTHORIZED
     app.usf.agi.dispatch_consent_scope = Some("lgpd.audit.read".to_string());
+    app.usf.agi.calibration_ece_bp = Some(150);
+    app.usf.agi.calibration_brier_bp = Some(190);
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('t')));
     assert_eq!(
         app.usf
@@ -1145,4 +1162,45 @@ fn s8_agi_jcs_rfc8785_export_is_deterministic_and_fails_closed_on_empty_or_tampe
     ));
 
     let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn s8_agi_default_state_fails_closed_without_fabricated_calibration_or_consent() {
+    use arkhe_cli_tui::screens::{AgiEpistemicStatus, UsfAgiState};
+
+    let live_snap =
+        emit_live_ac_matrix_telemetry("2026-12-27T12:00:00Z", DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+            .expect("emitir telemetria viva");
+    let verified_telemetry = arkhe_usf::ac_matrix_telemetry::evaluate_telemetry_snapshot(
+        Some(&live_snap),
+        "2026-12-27T12:01:00Z",
+    );
+
+    let mut state = UsfAgiState::new();
+    assert!(state.calibration_ece_bp.is_none());
+    assert!(state.calibration_brier_bp.is_none());
+    assert!(state.dispatch_consent_scope.is_none());
+    assert_eq!(
+        state.epistemic_status(&verified_telemetry),
+        AgiEpistemicStatus::Hold
+    );
+
+    let (hold_banner, _) = state.telemetry_banner_text_and_style(&verified_telemetry);
+    assert!(hold_banner.contains("tau=HOLD"));
+    assert!(hold_banner.contains("ECE=ausente/"));
+    assert!(!hold_banner.contains("180bps"));
+    assert!(!hold_banner.contains("210bps"));
+    assert!(!hold_banner.contains("tau=VERIFIED"));
+
+    // Somente após calibração explícita medida o estado transita para VERIFIED
+    state.calibration_ece_bp = Some(150);
+    state.calibration_brier_bp = Some(190);
+    assert_eq!(
+        state.epistemic_status(&verified_telemetry),
+        AgiEpistemicStatus::Verified
+    );
+    let (verified_banner, _) = state.telemetry_banner_text_and_style(&verified_telemetry);
+    assert!(verified_banner.contains("tau=VERIFIED"));
+    assert!(verified_banner.contains("ECE=150bps"));
+    assert!(verified_banner.contains("Brier=190bps"));
 }

@@ -1,36 +1,37 @@
-//! Fase F9 — Bloco `F9` (`20/25 -> 25/25` laboratórios reais: `LAB-05`, `LAB-08`,
-//! `LAB-16`, `LAB-17` e `LAB-19`).
+//! Fase F9 — Bloco `F9` completo (`20 -> 25/25` laboratórios: `LAB-05`,
+//! `LAB-08`, `LAB-16`, `LAB-17` e `LAB-19`).
 //!
-//! Este módulo define os contratos fechados (`#[serde(deny_unknown_fields)]`),
-//! constantes de portas `PC`, recibos canônicos e manifestos `usf.lab.manifest.v1`
-//! validados contra `CANONICAL_LAB_CATALOG`, bem como os 5 laboratórios determinísticos
-//! *fail-closed* integrados a `BuildOrchestrator`, `PolicyEngine`, `ExecutionBroker`,
-//! `FhsMountPolicy` e `ArtifactStore`:
+//! Este módulo define os contratos fechados, manifestos, recibos e executores
+//! determinísticos *fail-closed* do bloco `F9` (`F9a` + `F9b`):
 //!
-//! 1. **`LAB-05` (Game Engine — `Lab05GameEngine`)**: simulação *fixed-timestep*
-//!    determinística com limites de entidades/ticks e colisão AABB.
-//! 2. **`LAB-08` (Browser — `Lab08Browser`)**: parser HTML/CSS restrito com árvore
-//!    DOM/layout determinística e bloqueio *fail-closed* de profundidade, tags
-//!    malformadas e esquemas de URL não autorizados (`javascript:`, `file://`).
-//! 3. **`LAB-16` (Window Manager — `Lab16WindowManager`)**: compositor de janelas e
-//!    *z-order* isolado por `TrustZone`.
-//! 4. **`LAB-17` (GUI Toolkit — `Lab17GuiToolkit`)**: árvore de widgets imutável com
-//!    layout e despacho de eventos sem estado global (`USF-I01`).
+//! 1. **`LAB-05` (Game Engine — `Lab05GameEngine`)**: loop determinístico de
+//!    *fixed timestep* em ponto fixo inteiro, ECS minimalista, colisões AABB e
+//!    registro de *assets* por digest `sha256:...`.
+//! 2. **`LAB-16` (Window Manager — `Lab16WindowManager`)**: compositor
+//!    determinístico de janelas com z-order, foco exclusivo, *hit-test* e
+//!    isolamento estrito por `owner_lab_id`.
+//! 3. **`LAB-17` (GUI Toolkit — `Lab17GuiToolkit`)**: árvore retida de widgets,
+//!    layout determinístico em caixa inteira, despacho de eventos e imposição
+//!    *fail-closed* do invariante `P7` (UI sem autoridade de segurança).
+//! 4. **`LAB-08` (Browser — `Lab08Browser`)**: parser HTML/CSS restrito com
+//!    árvore DOM/layout determinística e bloqueio *fail-closed* de profundidade,
+//!    tags malformadas e esquemas de URL não autorizados (`javascript:`, `file://`).
 //! 5. **`LAB-19` (IDE — `Lab19IdeWorkbench`)**: fluxo Workbench em `Plane::P7`
 //!    conectado via portas `PC` explícitas a compilação/diagnóstico e submissão
 //!    obrigatória de `SettingsIntent` ao `PolicyEngine` (`USF-I15` / `TH-12`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::canonical::{canonical_struct_digest, canonicalize_struct, sha256_digest};
 use crate::contracts::{
-    check_port_compatibility, validate_lab_domain, ArtifactContract, CanonicalizationMode,
-    EpistemicClaim, EvidenceContract, EvidenceScope, EvidenceVerdict, ExecutionScope,
-    FhsMountPolicy, LabManifest, Plane, PortContract, PortDirection, RuntimeCycleSpec,
-    TransportBinding, TrustZone, UniversalComponentContract, UsfError, SCHEMA_EVC_V1,
-    SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    check_port_compatibility, is_valid_lab_id, is_valid_sha256_digest, validate_lab_domain,
+    ArtifactContract, CanonicalizationMode, DependencyKind, EpistemicClaim, EvidenceContract,
+    EvidenceScope, EvidenceVerdict, ExecutionScope, FhsMountPolicy, LabDependency, LabManifest,
+    Plane, PortContract, PortDirection, RuntimeCycleSpec, TransportBinding, TrustZone,
+    UniversalComponentContract, UsfError, SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1,
+    SCHEMA_UCC_V1,
 };
 use crate::governance::{PolicyDecision, PolicyEngine, SettingsIntent};
 use crate::lab06_compiler::Lab06ExprCompiler;
@@ -65,13 +66,10 @@ pub fn ide_workbench_receipt_schema_ref() -> String {
 
 /// Valida os 5 identificadores e domínios oficiais do Bloco F9 contra `CANONICAL_LAB_CATALOG`.
 pub fn validate_f9_catalog() -> Result<(), UsfError> {
-    validate_lab_domain(Lab05GameEngine::LAB_ID, Lab05GameEngine::CANONICAL_DOMAIN)?;
+    validate_lab_domain(Lab05GameEngine::LAB_ID, "Game Engine")?;
     validate_lab_domain(Lab08Browser::LAB_ID, Lab08Browser::CANONICAL_DOMAIN)?;
-    validate_lab_domain(
-        Lab16WindowManager::LAB_ID,
-        Lab16WindowManager::CANONICAL_DOMAIN,
-    )?;
-    validate_lab_domain(Lab17GuiToolkit::LAB_ID, Lab17GuiToolkit::CANONICAL_DOMAIN)?;
+    validate_lab_domain(Lab16WindowManager::LAB_ID, "Window Manager")?;
+    validate_lab_domain(Lab17GuiToolkit::LAB_ID, "GUI Toolkit")?;
     validate_lab_domain(
         Lab19IdeWorkbench::LAB_ID,
         Lab19IdeWorkbench::CANONICAL_DOMAIN,
@@ -79,7 +77,6 @@ pub fn validate_f9_catalog() -> Result<(), UsfError> {
     Ok(())
 }
 
-/// Constrói um `EvidenceContract` (`EVC`) canônico com `verdict = PASS` para o Bloco F9.
 pub fn build_f9_evidence(
     evidence_id: String,
     lab_id: &str,
@@ -106,29 +103,55 @@ pub fn build_f9_evidence(
     Ok(evc)
 }
 
+fn validate_non_empty_id(field: &str, value: &str, max_len: usize) -> Result<(), UsfError> {
+    if value.is_empty()
+        || value.len() > max_len
+        || value
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "identificador '{field}' inválido: deve ser não vazio, sem espaços/controle e <= {max_len} bytes"
+            ),
+        });
+    }
+    Ok(())
+}
+
 // ============================================================================
-// 1. LAB-05 (F9 / P7) — Game Engine Determinístico
+// 1. LAB-05 (F9a / P5) — Game Engine Determinístico (Fixed Timestep + ECS)
 // ============================================================================
 
-/// Configuração fechada da simulação *fixed-timestep* (`LAB-05`).
+/// Configuração fechada e determinística do motor de jogos (`LAB-05`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GameEngineConfig {
-    pub dt_ms: u64,
+    /// Passo fixo de simulação em milissegundos inteiros (`1..=1000`).
+    pub fixed_dt_ms: u32,
+    /// Orçamento máximo de ticks executáveis por sessão.
     pub max_ticks: u64,
+    /// Número máximo de entidades simultâneas na cena.
     pub max_entities: usize,
+    /// Número máximo de *assets* registrados por digest.
+    pub max_assets: usize,
+    /// Limite mínimo do mundo no eixo X (unidades inteiras de ponto fixo).
     pub world_min_x: i64,
+    /// Limite máximo do mundo no eixo X.
     pub world_max_x: i64,
+    /// Limite mínimo do mundo no eixo Y.
     pub world_min_y: i64,
+    /// Limite máximo do mundo no eixo Y.
     pub world_max_y: i64,
 }
 
 impl Default for GameEngineConfig {
     fn default() -> Self {
         Self {
-            dt_ms: 16,
-            max_ticks: 1_000,
+            fixed_dt_ms: 16,
+            max_ticks: 1_024,
             max_entities: 128,
+            max_assets: 64,
             world_min_x: -10_000,
             world_max_x: 10_000,
             world_min_y: -10_000,
@@ -137,37 +160,38 @@ impl Default for GameEngineConfig {
     }
 }
 
-/// Especificação fechada de entidade AABB no mundo determinístico (`LAB-05`).
+/// Especificação fechada de criação de entidade no ECS (`LAB-05`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct GameEntitySpec {
+pub struct EntitySpec {
     pub entity_id: String,
     pub x: i64,
     pub y: i64,
     pub vx: i64,
     pub vy: i64,
-    pub width: i64,
-    pub height: i64,
+    pub width: u32,
+    pub height: u32,
+    pub asset_id: Option<String>,
 }
 
-/// Estado instantâneo de uma entidade AABB após simulação (`LAB-05`).
+/// Estado determinístico de uma entidade no ECS (`LAB-05`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct GameEntityState {
+pub struct EntityState {
     pub entity_id: String,
     pub x: i64,
     pub y: i64,
     pub vx: i64,
     pub vy: i64,
-    pub width: i64,
-    pub height: i64,
+    pub width: u32,
+    pub height: u32,
+    pub asset_id: Option<String>,
 }
 
-/// Par determinístico de colisão AABB detectado em um tick (`LAB-05`).
+/// Par determinístico de colisão AABB em ordem lexicográfica (`entity_a < entity_b`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct AabbCollision {
-    pub tick: u64,
+pub struct CollisionPair {
     pub entity_a: String,
     pub entity_b: String,
 }
@@ -176,138 +200,139 @@ pub struct AabbCollision {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GameEngineReceipt {
-    pub dt_ms: u64,
+    pub lab_id: String,
+    pub fixed_dt_ms: u32,
     pub ticks_executed: u64,
     pub max_ticks: u64,
     pub entity_count: usize,
+    pub asset_count: usize,
     pub collisions_detected: usize,
-    pub collisions: Vec<AabbCollision>,
+    pub active_collisions: Vec<CollisionPair>,
     pub state_digest: String,
 }
 
 #[derive(Serialize)]
-struct GameEngineStatePreimage<'a> {
-    dt_ms: u64,
+struct GameStatePreimage<'a> {
+    fixed_dt_ms: u32,
     ticks_executed: u64,
-    entities: &'a BTreeMap<String, GameEntityState>,
-    collisions: &'a [AabbCollision],
+    entities: &'a BTreeMap<String, EntityState>,
+    assets: &'a BTreeMap<String, String>,
+    active_collisions: &'a [CollisionPair],
 }
 
-fn aabb_entities_overlap(a: &GameEntityState, b: &GameEntityState) -> Result<bool, UsfError> {
-    let a_max_x =
-        a.x.checked_add(a.width)
-            .ok_or_else(|| UsfError::ExecutionFailed {
-                detail: format!("overflow de coordenada X na entidade '{}'", a.entity_id),
-            })?;
-    let a_max_y =
-        a.y.checked_add(a.height)
-            .ok_or_else(|| UsfError::ExecutionFailed {
-                detail: format!("overflow de coordenada Y na entidade '{}'", a.entity_id),
-            })?;
-    let b_max_x =
-        b.x.checked_add(b.width)
-            .ok_or_else(|| UsfError::ExecutionFailed {
-                detail: format!("overflow de coordenada X na entidade '{}'", b.entity_id),
-            })?;
-    let b_max_y =
-        b.y.checked_add(b.height)
-            .ok_or_else(|| UsfError::ExecutionFailed {
-                detail: format!("overflow de coordenada Y na entidade '{}'", b.entity_id),
-            })?;
-
-    Ok(a.x < b_max_x && a_max_x > b.x && a.y < b_max_y && a_max_y > b.y)
-}
-
-fn check_entity_within_world(
-    cfg: &GameEngineConfig,
-    entity_id: &str,
-    x: i64,
-    y: i64,
-    width: i64,
-    height: i64,
-) -> Result<(), UsfError> {
-    if width <= 0 || height <= 0 {
-        return Err(UsfError::SchemaValidation {
-            detail: format!(
-                "entidade '{entity_id}' exige width > 0 e height > 0 (recebido {width}x{height})"
-            ),
-        });
-    }
-    let max_x = x.checked_add(width).ok_or_else(|| UsfError::PolicyDenied {
-        detail: format!("overflow de coordenada X na entidade '{entity_id}'"),
-    })?;
-    let max_y = y
-        .checked_add(height)
-        .ok_or_else(|| UsfError::PolicyDenied {
-            detail: format!("overflow de coordenada Y na entidade '{entity_id}'"),
-        })?;
-    if x < cfg.world_min_x
-        || max_x > cfg.world_max_x
-        || y < cfg.world_min_y
-        || max_y > cfg.world_max_y
-    {
-        return Err(UsfError::PolicyDenied {
-            detail: format!(
-                "entidade '{entity_id}' fora dos limites do mundo ([{x}..{max_x}], [{y}..{max_y}])"
-            ),
-        });
-    }
-    Ok(())
-}
-
-/// Laboratório `LAB-05`: motor de jogos *fixed-timestep* determinístico com colisão AABB.
+/// Laboratório `LAB-05`: Game Engine determinístico com *fixed timestep* e ECS.
 #[derive(Debug, Clone)]
 pub struct Lab05GameEngine {
-    pub config: GameEngineConfig,
-    pub ticks_executed: u64,
-    pub entities: BTreeMap<String, GameEntityState>,
-    pub collisions: Vec<AabbCollision>,
+    config: GameEngineConfig,
+    ticks_executed: u64,
+    entities: BTreeMap<String, EntityState>,
+    assets: BTreeMap<String, String>,
+    total_collisions: usize,
+    last_collisions: Vec<CollisionPair>,
 }
 
 impl Lab05GameEngine {
     pub const LAB_ID: &'static str = "LAB-05";
     pub const COMPONENT_ID: &'static str = "usf.lab05.game-engine";
-    pub const CANONICAL_DOMAIN: &'static str = "Game Engine";
 
     pub fn new(config: GameEngineConfig) -> Result<Self, UsfError> {
-        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
-        if config.dt_ms == 0 {
+        validate_lab_domain(Self::LAB_ID, "Game Engine")?;
+        if config.fixed_dt_ms == 0
+            || config.fixed_dt_ms > 1_000
+            || config.max_ticks == 0
+            || config.max_entities == 0
+            || config.max_assets == 0
+            || config.world_min_x >= config.world_max_x
+            || config.world_min_y >= config.world_max_y
+        {
             return Err(UsfError::SchemaValidation {
-                detail: "GameEngineConfig.dt_ms == 0 rejeitado fail-closed".to_string(),
-            });
-        }
-        if config.max_ticks == 0 || config.max_entities == 0 {
-            return Err(UsfError::SchemaValidation {
-                detail: "GameEngineConfig exige max_ticks > 0 e max_entities > 0".to_string(),
-            });
-        }
-        if config.world_min_x >= config.world_max_x || config.world_min_y >= config.world_max_y {
-            return Err(UsfError::SchemaValidation {
-                detail: "GameEngineConfig exige limites de mundo válidos (min < max)".to_string(),
+                detail: "GameEngineConfig inválido: fixed_dt_ms em 1..=1000, limites > 0 e bounds do mundo válidos"
+                    .to_string(),
             });
         }
         Ok(Self {
             config,
             ticks_executed: 0,
             entities: BTreeMap::new(),
-            collisions: Vec::new(),
+            assets: BTreeMap::new(),
+            total_collisions: 0,
+            last_collisions: Vec::new(),
         })
     }
 
-    pub fn spawn_entity(&mut self, spec: GameEntitySpec) -> Result<(), UsfError> {
-        if spec.entity_id.trim().is_empty() {
+    /// Registra um *asset* por identidade de conteúdo (`sha256:<64 hex lowercase>`).
+    pub fn register_asset(&mut self, asset_id: &str, content_digest: &str) -> Result<(), UsfError> {
+        validate_non_empty_id("asset_id", asset_id, 64)?;
+        if !is_valid_sha256_digest(content_digest) {
+            return Err(UsfError::ArtifactIntegrity {
+                artifact_id: asset_id.to_string(),
+                detail: format!(
+                    "digest de asset inválido para '{asset_id}': esperado sha256:<64 hex lowercase>"
+                ),
+            });
+        }
+        if self.assets.contains_key(asset_id) {
             return Err(UsfError::SchemaValidation {
-                detail: "entity_id não pode ser vazio".to_string(),
+                detail: format!("asset '{asset_id}' já registrado (imutável por identidade)"),
+            });
+        }
+        if self.assets.len() >= self.config.max_assets {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "limite de assets excedido ({} >= {})",
+                    self.assets.len(),
+                    self.config.max_assets
+                ),
+            });
+        }
+        self.assets
+            .insert(asset_id.to_string(), content_digest.to_string());
+        Ok(())
+    }
+
+    fn check_entity_bounds(&self, x: i64, y: i64, width: u32, height: u32) -> Result<(), UsfError> {
+        let right = x
+            .checked_add(i64::from(width))
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: "overflow aritmético no eixo X da entidade".to_string(),
+            })?;
+        let bottom = y
+            .checked_add(i64::from(height))
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: "overflow aritmético no eixo Y da entidade".to_string(),
+            })?;
+        if x < self.config.world_min_x
+            || right > self.config.world_max_x
+            || y < self.config.world_min_y
+            || bottom > self.config.world_max_y
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "entidade fora dos limites do mundo ([{x}..{right}]x[{y}..{bottom}])"
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// Insere uma entidade determinística no ECS após validar limites, dimensões e *asset*.
+    pub fn spawn_entity(&mut self, spec: EntitySpec) -> Result<(), UsfError> {
+        validate_non_empty_id("entity_id", &spec.entity_id, 64)?;
+        if spec.width == 0 || spec.height == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "entidade '{}' deve possuir dimensões positivas (width > 0 e height > 0)",
+                    spec.entity_id
+                ),
             });
         }
         if self.entities.contains_key(&spec.entity_id) {
             return Err(UsfError::SchemaValidation {
-                detail: format!("entity_id duplicado: '{}'", spec.entity_id),
+                detail: format!("entidade duplicada '{}'", spec.entity_id),
             });
         }
         if self.entities.len() >= self.config.max_entities {
-            return Err(UsfError::ResourceBudgetExceeded {
-                zone: TrustZone::Z2,
+            return Err(UsfError::PolicyDenied {
                 detail: format!(
                     "limite de entidades excedido ({} >= {})",
                     self.entities.len(),
@@ -315,44 +340,85 @@ impl Lab05GameEngine {
                 ),
             });
         }
-        check_entity_within_world(
-            &self.config,
-            &spec.entity_id,
-            spec.x,
-            spec.y,
-            spec.width,
-            spec.height,
-        )?;
-        self.entities.insert(
-            spec.entity_id.clone(),
-            GameEntityState {
-                entity_id: spec.entity_id,
-                x: spec.x,
-                y: spec.y,
-                vx: spec.vx,
-                vy: spec.vy,
-                width: spec.width,
-                height: spec.height,
-            },
-        );
+        if let Some(ref asset_id) = spec.asset_id {
+            if !self.assets.contains_key(asset_id) {
+                return Err(UsfError::ArtifactNotFound {
+                    digest: asset_id.clone(),
+                });
+            }
+        }
+        self.check_entity_bounds(spec.x, spec.y, spec.width, spec.height)?;
+
+        let state = EntityState {
+            entity_id: spec.entity_id.clone(),
+            x: spec.x,
+            y: spec.y,
+            vx: spec.vx,
+            vy: spec.vy,
+            width: spec.width,
+            height: spec.height,
+            asset_id: spec.asset_id,
+        };
+        self.entities.insert(spec.entity_id, state);
+        self.last_collisions = self.detect_collisions()?;
         Ok(())
     }
 
-    pub fn step(&mut self, ticks: u64) -> Result<Vec<AabbCollision>, UsfError> {
-        if ticks == 0 {
+    fn aabb_overlaps(a: &EntityState, b: &EntityState) -> Result<bool, UsfError> {
+        let a_right =
+            a.x.checked_add(i64::from(a.width))
+                .ok_or_else(|| UsfError::PolicyDenied {
+                    detail: "overflow de AABB em X".to_string(),
+                })?;
+        let a_bottom =
+            a.y.checked_add(i64::from(a.height))
+                .ok_or_else(|| UsfError::PolicyDenied {
+                    detail: "overflow de AABB em Y".to_string(),
+                })?;
+        let b_right =
+            b.x.checked_add(i64::from(b.width))
+                .ok_or_else(|| UsfError::PolicyDenied {
+                    detail: "overflow de AABB em X".to_string(),
+                })?;
+        let b_bottom =
+            b.y.checked_add(i64::from(b.height))
+                .ok_or_else(|| UsfError::PolicyDenied {
+                    detail: "overflow de AABB em Y".to_string(),
+                })?;
+        Ok(a.x < b_right && a_right > b.x && a.y < b_bottom && a_bottom > b.y)
+    }
+
+    fn detect_collisions(&self) -> Result<Vec<CollisionPair>, UsfError> {
+        let list: Vec<&EntityState> = self.entities.values().collect();
+        let mut pairs = Vec::new();
+        for i in 0..list.len() {
+            for j in (i + 1)..list.len() {
+                if Self::aabb_overlaps(list[i], list[j])? {
+                    pairs.push(CollisionPair {
+                        entity_a: list[i].entity_id.clone(),
+                        entity_b: list[j].entity_id.clone(),
+                    });
+                }
+            }
+        }
+        Ok(pairs)
+    }
+
+    /// Avança a simulação em `steps` passos fixos determinísticos (`fixed_dt_ms`).
+    pub fn step_ticks(&mut self, steps: u64) -> Result<&[CollisionPair], UsfError> {
+        if steps == 0 {
             return Err(UsfError::SchemaValidation {
-                detail: "número de ticks de simulação deve ser > 0".to_string(),
+                detail: "steps deve ser >= 1".to_string(),
             });
         }
-        let target_ticks = self.ticks_executed.checked_add(ticks).ok_or_else(|| {
-            UsfError::ResourceBudgetExceeded {
-                zone: TrustZone::Z2,
-                detail: "overflow no orçamento de ticks do LAB-05".to_string(),
-            }
-        })?;
+        let target_ticks =
+            self.ticks_executed
+                .checked_add(steps)
+                .ok_or_else(|| UsfError::PolicyDenied {
+                    detail: "overflow no contador de ticks da simulação".to_string(),
+                })?;
         if target_ticks > self.config.max_ticks {
-            return Err(UsfError::ResourceBudgetExceeded {
-                zone: TrustZone::Z2,
+            return Err(UsfError::PolicyDenied {
                 detail: format!(
                     "orçamento de ticks excedido ({target_ticks} > {})",
                     self.config.max_ticks
@@ -360,76 +426,58 @@ impl Lab05GameEngine {
             });
         }
 
-        let dt = i64::try_from(self.config.dt_ms).map_err(|_| UsfError::SchemaValidation {
-            detail: "dt_ms excede intervalo representável i64".to_string(),
-        })?;
-
-        let mut working_entities = self.entities.clone();
-        let mut step_collisions = Vec::new();
-
-        for tick in (self.ticks_executed + 1)..=target_ticks {
-            for entity in working_entities.values_mut() {
+        let dt = i64::from(self.config.fixed_dt_ms);
+        for _ in 0..steps {
+            let mut next_entities = BTreeMap::new();
+            for (id, entity) in &self.entities {
                 let dx = entity
                     .vx
                     .checked_mul(dt)
-                    .ok_or_else(|| UsfError::ExecutionFailed {
-                        detail: format!(
-                            "overflow no deslocamento X da entidade '{}'",
-                            entity.entity_id
-                        ),
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de velocidade em X na entidade '{id}'"),
                     })?;
                 let dy = entity
                     .vy
                     .checked_mul(dt)
-                    .ok_or_else(|| UsfError::ExecutionFailed {
-                        detail: format!(
-                            "overflow no deslocamento Y da entidade '{}'",
-                            entity.entity_id
-                        ),
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de velocidade em Y na entidade '{id}'"),
                     })?;
-                let next_x = entity
+                let nx = entity
                     .x
                     .checked_add(dx)
-                    .ok_or_else(|| UsfError::ExecutionFailed {
-                        detail: format!("overflow de posição X em '{}'", entity.entity_id),
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de posição X na entidade '{id}'"),
                     })?;
-                let next_y = entity
+                let ny = entity
                     .y
                     .checked_add(dy)
-                    .ok_or_else(|| UsfError::ExecutionFailed {
-                        detail: format!("overflow de posição Y em '{}'", entity.entity_id),
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de posição Y na entidade '{id}'"),
                     })?;
+                self.check_entity_bounds(nx, ny, entity.width, entity.height)?;
 
-                check_entity_within_world(
-                    &self.config,
-                    &entity.entity_id,
-                    next_x,
-                    next_y,
-                    entity.width,
-                    entity.height,
-                )?;
-                entity.x = next_x;
-                entity.y = next_y;
+                let mut updated = entity.clone();
+                updated.x = nx;
+                updated.y = ny;
+                next_entities.insert(id.clone(), updated);
             }
-
-            let ordered: Vec<&GameEntityState> = working_entities.values().collect();
-            for i in 0..ordered.len() {
-                for j in (i + 1)..ordered.len() {
-                    if aabb_entities_overlap(ordered[i], ordered[j])? {
-                        step_collisions.push(AabbCollision {
-                            tick,
-                            entity_a: ordered[i].entity_id.clone(),
-                            entity_b: ordered[j].entity_id.clone(),
-                        });
-                    }
-                }
-            }
+            self.entities = next_entities;
+            self.ticks_executed += 1;
+            self.last_collisions = self.detect_collisions()?;
+            self.total_collisions = self
+                .total_collisions
+                .saturating_add(self.last_collisions.len());
         }
 
-        self.entities = working_entities;
-        self.ticks_executed = target_ticks;
-        self.collisions.extend(step_collisions.iter().cloned());
-        Ok(step_collisions)
+        Ok(&self.last_collisions)
+    }
+
+    pub fn entity(&self, entity_id: &str) -> Option<&EntityState> {
+        self.entities.get(entity_id)
+    }
+
+    pub fn ticks_executed(&self) -> u64 {
+        self.ticks_executed
     }
 
     pub fn snapshot_to_store(
@@ -438,19 +486,22 @@ impl Lab05GameEngine {
         artifact_id: &str,
         created_at_utc: &str,
     ) -> Result<(GameEngineReceipt, ArtifactContract, EvidenceContract), UsfError> {
-        let state_digest = canonical_struct_digest(&GameEngineStatePreimage {
-            dt_ms: self.config.dt_ms,
+        let state_digest = canonical_struct_digest(&GameStatePreimage {
+            fixed_dt_ms: self.config.fixed_dt_ms,
             ticks_executed: self.ticks_executed,
             entities: &self.entities,
-            collisions: &self.collisions,
+            assets: &self.assets,
+            active_collisions: &self.last_collisions,
         })?;
         let receipt = GameEngineReceipt {
-            dt_ms: self.config.dt_ms,
+            lab_id: Self::LAB_ID.to_string(),
+            fixed_dt_ms: self.config.fixed_dt_ms,
             ticks_executed: self.ticks_executed,
             max_ticks: self.config.max_ticks,
             entity_count: self.entities.len(),
-            collisions_detected: self.collisions.len(),
-            collisions: self.collisions.clone(),
+            asset_count: self.assets.len(),
+            collisions_detected: self.total_collisions,
+            active_collisions: self.last_collisions.clone(),
             state_digest,
         };
         let payload = canonicalize_struct(&receipt)?;
@@ -466,7 +517,380 @@ impl Lab05GameEngine {
         let evc = build_f9_evidence(
             format!("evc-{artifact_id}"),
             Self::LAB_ID,
-            "chk-lab05-game-engine-deterministic-aabb",
+            "chk-lab05-game-engine-deterministic-loop",
+            ac.content_digest.clone(),
+            created_at_utc,
+        )?;
+        Ok((receipt, ac, evc))
+    }
+
+    pub fn fhs_mount_policy() -> FhsMountPolicy {
+        FhsMountPolicy::strict_for_zone(TrustZone::Z2)
+    }
+
+    pub fn ucc(artifact_ref: String) -> UniversalComponentContract {
+        UniversalComponentContract {
+            schema_version: SCHEMA_UCC_V1.to_string(),
+            component_id: Self::COMPONENT_ID.to_string(),
+            lab_id: Self::LAB_ID.to_string(),
+            plane: Plane::P5,
+            version: "0.1.0".to_string(),
+            epistemic_claim: EpistemicClaim::Implemented,
+            ports: vec![PortContract {
+                schema_version: SCHEMA_PC_V1.to_string(),
+                port_id: "game_engine_receipt_out".to_string(),
+                direction: PortDirection::Out,
+                port_type: PORT_TYPE_GAME_ENGINE_RECEIPT_V1.to_string(),
+                schema_ref: game_engine_receipt_schema_ref(),
+                version_range: "^0.1.0".to_string(),
+                transport_binding: Some(TransportBinding::InProcessIpc),
+            }],
+            requested_permissions: vec!["scene.simulate".to_string(), "artifact.write".to_string()],
+            artifact_ref,
+            policy_decision_ref: None,
+            evidence_refs: Vec::new(),
+        }
+    }
+
+    pub fn manifest(ucc_ref: String) -> LabManifest {
+        LabManifest {
+            schema_version: SCHEMA_LAB_MANIFEST_V1.to_string(),
+            lab_id: Self::LAB_ID.to_string(),
+            name: "Deterministic Fixed-Timestep Game Engine".to_string(),
+            plane: Plane::P5,
+            trust_zone: TrustZone::Z2,
+            production_crypto_allowed: false,
+            fhs_mount_policy: Self::fhs_mount_policy(),
+            dependencies: vec![LabDependency {
+                target_lab: Lab17GuiToolkit::LAB_ID.to_string(),
+                kind: DependencyKind::H,
+                version_range: "^0.1.0".to_string(),
+            }],
+            runtime_cycles: RuntimeCycleSpec {
+                allowed: false,
+                runtime_cycle_policy: None,
+                startup_order: Vec::new(),
+                shutdown_order: Vec::new(),
+            },
+            ucc_ref,
+        }
+    }
+}
+
+// ============================================================================
+// 2. LAB-16 (F9a / P7) — Window Manager Determinístico com Isolamento de Superfície
+// ============================================================================
+
+/// Configuração fechada do compositor de janelas (`LAB-16`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowManagerConfig {
+    pub screen_width: u32,
+    pub screen_height: u32,
+    pub max_windows: usize,
+    pub max_title_bytes: usize,
+}
+
+impl Default for WindowManagerConfig {
+    fn default() -> Self {
+        Self {
+            screen_width: 1_920,
+            screen_height: 1_080,
+            max_windows: 64,
+            max_title_bytes: 128,
+        }
+    }
+}
+
+/// Retângulo de janela em coordenadas inteiras de tela (`LAB-16`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Especificação fechada de abertura de janela (`LAB-16`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowSpec {
+    pub window_id: String,
+    pub owner_lab_id: String,
+    pub title: String,
+    pub rect: WindowRect,
+    pub always_on_top: bool,
+}
+
+/// Estado determinístico de uma janela gerenciada pelo compositor (`LAB-16`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowState {
+    pub window_id: String,
+    pub owner_lab_id: String,
+    pub title: String,
+    pub rect: WindowRect,
+    pub visible: bool,
+}
+
+/// Recibo determinístico fechado do gerenciador de janelas (`LAB-16`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowManagerReceipt {
+    pub lab_id: String,
+    pub screen_width: u32,
+    pub screen_height: u32,
+    pub window_count: usize,
+    pub focused_window: Option<String>,
+    pub z_order: Vec<String>,
+    pub isolation_enforced: bool,
+    pub state_digest: String,
+}
+
+#[derive(Serialize)]
+struct WindowManagerPreimage<'a> {
+    screen_width: u32,
+    screen_height: u32,
+    windows: &'a BTreeMap<String, WindowState>,
+    z_order: &'a [String],
+    focused_window: &'a Option<String>,
+}
+
+/// Laboratório `LAB-16`: Window Manager determinístico com z-order e isolamento por `owner_lab_id`.
+#[derive(Debug, Clone)]
+pub struct Lab16WindowManager {
+    config: WindowManagerConfig,
+    windows: BTreeMap<String, WindowState>,
+    z_order: Vec<String>,
+    focused_window: Option<String>,
+}
+
+impl Lab16WindowManager {
+    pub const LAB_ID: &'static str = "LAB-16";
+    pub const COMPONENT_ID: &'static str = "usf.lab16.window-manager";
+
+    pub fn new(config: WindowManagerConfig) -> Result<Self, UsfError> {
+        validate_lab_domain(Self::LAB_ID, "Window Manager")?;
+        if config.screen_width < 64
+            || config.screen_height < 64
+            || config.max_windows == 0
+            || config.max_title_bytes == 0
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: "WindowManagerConfig inválido: tela >= 64x64 e limites > 0".to_string(),
+            });
+        }
+        Ok(Self {
+            config,
+            windows: BTreeMap::new(),
+            z_order: Vec::new(),
+            focused_window: None,
+        })
+    }
+
+    fn validate_rect(&self, rect: WindowRect) -> Result<(), UsfError> {
+        if rect.width == 0 || rect.height == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: "retângulo de janela deve possuir width > 0 e height > 0".to_string(),
+            });
+        }
+        let right = rect
+            .x
+            .checked_add(rect.width)
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: "overflow de coordenada horizontal na janela".to_string(),
+            })?;
+        let bottom = rect
+            .y
+            .checked_add(rect.height)
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: "overflow de coordenada vertical na janela".to_string(),
+            })?;
+        if right > self.config.screen_width || bottom > self.config.screen_height {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "janela excede limites do viewport ({right}x{bottom} > {}x{})",
+                    self.config.screen_width, self.config.screen_height
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    fn check_owner(&self, window_id: &str, caller_lab_id: &str) -> Result<(), UsfError> {
+        let Some(win) = self.windows.get(window_id) else {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("janela '{window_id}' inexistente"),
+            });
+        };
+        if win.owner_lab_id != caller_lab_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "isolamento de janela violado: '{caller_lab_id}' tentou operar janela '{window_id}' de '{}'",
+                    win.owner_lab_id
+                ),
+            });
+        }
+        Ok(())
+    }
+
+    /// Abre uma nova janela isolada por `owner_lab_id` e a posiciona no topo do z-order.
+    pub fn open_window(&mut self, spec: WindowSpec) -> Result<(), UsfError> {
+        validate_non_empty_id("window_id", &spec.window_id, 64)?;
+        if !is_valid_lab_id(&spec.owner_lab_id) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "owner_lab_id '{}' inválido: deve pertencer a LAB-01..LAB-25",
+                    spec.owner_lab_id
+                ),
+            });
+        }
+        if spec.title.is_empty() || spec.title.len() > self.config.max_title_bytes {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "título de janela inválido: deve estar em 1..={} bytes",
+                    self.config.max_title_bytes
+                ),
+            });
+        }
+        if spec.always_on_top {
+            return Err(UsfError::PolicyDenied {
+                detail:
+                    "overlay always_on_top negado fail-closed para prevenir clickjacking/spoofing"
+                        .to_string(),
+            });
+        }
+        if self.windows.contains_key(&spec.window_id) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("janela duplicada '{}'", spec.window_id),
+            });
+        }
+        if self.windows.len() >= self.config.max_windows {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "limite de janelas excedido ({} >= {})",
+                    self.windows.len(),
+                    self.config.max_windows
+                ),
+            });
+        }
+        self.validate_rect(spec.rect)?;
+
+        let id = spec.window_id.clone();
+        self.windows.insert(
+            id.clone(),
+            WindowState {
+                window_id: spec.window_id,
+                owner_lab_id: spec.owner_lab_id,
+                title: spec.title,
+                rect: spec.rect,
+                visible: true,
+            },
+        );
+        self.z_order.push(id.clone());
+        self.focused_window = Some(id);
+        Ok(())
+    }
+
+    /// Move o foco e eleva a janela ao topo do z-order, exigindo propriedade do `caller_lab_id`.
+    pub fn focus_window(&mut self, window_id: &str, caller_lab_id: &str) -> Result<(), UsfError> {
+        self.check_owner(window_id, caller_lab_id)?;
+        self.z_order.retain(|id| id != window_id);
+        self.z_order.push(window_id.to_string());
+        self.focused_window = Some(window_id.to_string());
+        Ok(())
+    }
+
+    /// Atualiza geometria da janela, exigindo propriedade do `caller_lab_id` e limites do viewport.
+    pub fn set_window_rect(
+        &mut self,
+        window_id: &str,
+        caller_lab_id: &str,
+        rect: WindowRect,
+    ) -> Result<(), UsfError> {
+        self.check_owner(window_id, caller_lab_id)?;
+        self.validate_rect(rect)?;
+        if let Some(win) = self.windows.get_mut(window_id) {
+            win.rect = rect;
+        }
+        Ok(())
+    }
+
+    /// Fecha a janela, exigindo propriedade do `caller_lab_id` e recomputando foco no topo do z-order.
+    pub fn close_window(&mut self, window_id: &str, caller_lab_id: &str) -> Result<(), UsfError> {
+        self.check_owner(window_id, caller_lab_id)?;
+        self.windows.remove(window_id);
+        self.z_order.retain(|id| id != window_id);
+        if self.focused_window.as_deref() == Some(window_id) {
+            self.focused_window = self.z_order.last().cloned();
+        }
+        Ok(())
+    }
+
+    /// Retorna o `window_id` mais alto no z-order que contém o ponto `(x, y)`.
+    #[must_use]
+    pub fn hit_test(&self, x: u32, y: u32) -> Option<&str> {
+        for id in self.z_order.iter().rev() {
+            if let Some(win) = self.windows.get(id) {
+                if !win.visible {
+                    continue;
+                }
+                let right = win.rect.x.saturating_add(win.rect.width);
+                let bottom = win.rect.y.saturating_add(win.rect.height);
+                if x >= win.rect.x && x < right && y >= win.rect.y && y < bottom {
+                    return Some(win.window_id.as_str());
+                }
+            }
+        }
+        None
+    }
+
+    pub fn focused_window(&self) -> Option<&str> {
+        self.focused_window.as_deref()
+    }
+
+    pub fn z_order(&self) -> &[String] {
+        &self.z_order
+    }
+
+    pub fn snapshot_to_store(
+        &self,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(WindowManagerReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let state_digest = canonical_struct_digest(&WindowManagerPreimage {
+            screen_width: self.config.screen_width,
+            screen_height: self.config.screen_height,
+            windows: &self.windows,
+            z_order: &self.z_order,
+            focused_window: &self.focused_window,
+        })?;
+        let receipt = WindowManagerReceipt {
+            lab_id: Self::LAB_ID.to_string(),
+            screen_width: self.config.screen_width,
+            screen_height: self.config.screen_height,
+            window_count: self.windows.len(),
+            focused_window: self.focused_window.clone(),
+            z_order: self.z_order.clone(),
+            isolation_enforced: true,
+            state_digest,
+        };
+        let payload = canonicalize_struct(&receipt)?;
+        let ac = store.store_payload(
+            artifact_id,
+            payload.as_bytes(),
+            CanonicalizationMode::Utf8NfcRfc8785Jcs,
+            "application/json",
+            Self::COMPONENT_ID,
+            Vec::new(),
+            created_at_utc,
+        )?;
+        let evc = build_f9_evidence(
+            format!("evc-{artifact_id}"),
+            Self::LAB_ID,
+            "chk-lab16-window-manager-isolation",
             ac.content_digest.clone(),
             created_at_utc,
         )?;
@@ -487,32 +911,558 @@ impl Lab05GameEngine {
             epistemic_claim: EpistemicClaim::Implemented,
             ports: vec![PortContract {
                 schema_version: SCHEMA_PC_V1.to_string(),
-                port_id: "game_engine_receipt_out".to_string(),
+                port_id: "window_manager_receipt_out".to_string(),
                 direction: PortDirection::Out,
-                port_type: PORT_TYPE_GAME_ENGINE_RECEIPT_V1.to_string(),
-                schema_ref: game_engine_receipt_schema_ref(),
+                port_type: PORT_TYPE_WINDOW_MANAGER_RECEIPT_V1.to_string(),
+                schema_ref: window_manager_receipt_schema_ref(),
                 version_range: "^0.1.0".to_string(),
                 transport_binding: Some(TransportBinding::InProcessIpc),
             }],
-            requested_permissions: vec!["game.simulate".to_string(), "artifact.write".to_string()],
+            requested_permissions: vec!["window.compose".to_string(), "artifact.write".to_string()],
             artifact_ref,
             policy_decision_ref: None,
             evidence_refs: Vec::new(),
         }
     }
 
-    pub fn validated_manifest(ucc_ref: String) -> Result<LabManifest, UsfError> {
-        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
-        let manifest = Self::manifest(ucc_ref);
-        manifest.validate()?;
-        Ok(manifest)
+    pub fn manifest(ucc_ref: String) -> LabManifest {
+        LabManifest {
+            schema_version: SCHEMA_LAB_MANIFEST_V1.to_string(),
+            lab_id: Self::LAB_ID.to_string(),
+            name: "Deterministic Isolated Window Manager".to_string(),
+            plane: Plane::P7,
+            trust_zone: TrustZone::Z2,
+            production_crypto_allowed: false,
+            fhs_mount_policy: Self::fhs_mount_policy(),
+            dependencies: vec![LabDependency {
+                target_lab: Lab17GuiToolkit::LAB_ID.to_string(),
+                kind: DependencyKind::H,
+                version_range: "^0.1.0".to_string(),
+            }],
+            runtime_cycles: RuntimeCycleSpec {
+                allowed: false,
+                runtime_cycle_policy: None,
+                startup_order: Vec::new(),
+                shutdown_order: Vec::new(),
+            },
+            ucc_ref,
+        }
+    }
+}
+
+// ============================================================================
+// 3. LAB-17 (F9a / P7) — GUI Toolkit Determinístico (Árvore Retida + Invariante P7)
+// ============================================================================
+
+/// Configuração fechada do kit de interface gráfica (`LAB-17`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuiToolkitConfig {
+    pub viewport_width: u32,
+    pub viewport_height: u32,
+    pub max_widgets: usize,
+    pub max_tree_depth: usize,
+    pub max_events_per_frame: usize,
+    pub max_label_bytes: usize,
+}
+
+impl Default for GuiToolkitConfig {
+    fn default() -> Self {
+        Self {
+            viewport_width: 1_280,
+            viewport_height: 720,
+            max_widgets: 128,
+            max_tree_depth: 16,
+            max_events_per_frame: 64,
+            max_label_bytes: 256,
+        }
+    }
+}
+
+/// Tipo de widget suportado pela árvore retida do `LAB-17`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum WidgetKind {
+    Container,
+    Label,
+    Button,
+    TextInput,
+}
+
+/// Especificação fechada de criação de widget (`LAB-17`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WidgetSpec {
+    pub widget_id: String,
+    pub parent_id: Option<String>,
+    pub kind: WidgetKind,
+    pub label: String,
+    pub width: u32,
+    pub height: u32,
+    pub padding: u32,
+}
+
+/// Caixa de layout computada de forma determinística (`LAB-17`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutBox {
+    pub widget_id: String,
+    pub kind: WidgetKind,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub depth: usize,
+}
+
+/// Evento fechado despachado para a árvore de widgets (`LAB-17`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
+pub enum GuiEvent {
+    Click {
+        widget_id: String,
+    },
+    Focus {
+        widget_id: String,
+    },
+    KeyInput {
+        widget_id: String,
+        text: String,
+    },
+    /// Tentativa explícita de elevar privilégio/política pela UI — sempre negada *fail-closed* (invariante P7).
+    PrivilegedActionAttempt {
+        requested_action: String,
+    },
+}
+
+/// Recibo determinístico fechado do kit de interface gráfica (`LAB-17`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GuiToolkitReceipt {
+    pub lab_id: String,
+    pub viewport_width: u32,
+    pub viewport_height: u32,
+    pub widget_count: usize,
+    pub max_depth_observed: usize,
+    pub events_processed: usize,
+    pub focused_widget: Option<String>,
+    pub ui_security_authority: bool,
+    pub layout_boxes: Vec<LayoutBox>,
+    pub state_digest: String,
+}
+
+#[derive(Serialize)]
+struct GuiToolkitPreimage<'a> {
+    viewport_width: u32,
+    viewport_height: u32,
+    events_processed: usize,
+    focused_widget: &'a Option<String>,
+    click_counts: &'a BTreeMap<String, u64>,
+    text_buffers: &'a BTreeMap<String, String>,
+    layout_boxes: &'a [LayoutBox],
+}
+
+/// Laboratório `LAB-17`: GUI Toolkit determinístico com árvore retida, layout e invariante `P7`.
+#[derive(Debug, Clone)]
+pub struct Lab17GuiToolkit {
+    config: GuiToolkitConfig,
+    widgets: BTreeMap<String, WidgetSpec>,
+    children: BTreeMap<String, Vec<String>>,
+    roots: Vec<String>,
+    focused_widget: Option<String>,
+    click_counts: BTreeMap<String, u64>,
+    text_buffers: BTreeMap<String, String>,
+    events_processed: usize,
+}
+
+impl Lab17GuiToolkit {
+    pub const LAB_ID: &'static str = "LAB-17";
+    pub const COMPONENT_ID: &'static str = "usf.lab17.gui-toolkit";
+
+    pub fn new(config: GuiToolkitConfig) -> Result<Self, UsfError> {
+        validate_lab_domain(Self::LAB_ID, "GUI Toolkit")?;
+        if config.viewport_width < 64
+            || config.viewport_height < 64
+            || config.max_widgets == 0
+            || config.max_tree_depth == 0
+            || config.max_events_per_frame == 0
+            || config.max_label_bytes == 0
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: "GuiToolkitConfig inválido: viewport >= 64x64 e limites > 0".to_string(),
+            });
+        }
+        Ok(Self {
+            config,
+            widgets: BTreeMap::new(),
+            children: BTreeMap::new(),
+            roots: Vec::new(),
+            focused_widget: None,
+            click_counts: BTreeMap::new(),
+            text_buffers: BTreeMap::new(),
+            events_processed: 0,
+        })
+    }
+
+    fn compute_depth(&self, parent_id: Option<&str>) -> Result<usize, UsfError> {
+        let mut depth = 1usize;
+        let mut cursor = parent_id;
+        while let Some(pid) = cursor {
+            let Some(parent) = self.widgets.get(pid) else {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!("widget pai '{pid}' inexistente na árvore retida"),
+                });
+            };
+            depth += 1;
+            if depth > self.config.max_tree_depth {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "profundidade da árvore de widgets excede max_tree_depth ({depth} > {})",
+                        self.config.max_tree_depth
+                    ),
+                });
+            }
+            cursor = parent.parent_id.as_deref();
+        }
+        Ok(depth)
+    }
+
+    /// Adiciona um widget à árvore retida após validar ID, pai, profundidade e orçamento.
+    pub fn add_widget(&mut self, spec: WidgetSpec) -> Result<(), UsfError> {
+        validate_non_empty_id("widget_id", &spec.widget_id, 64)?;
+        if spec.width == 0 || spec.height == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "widget '{}' deve possuir dimensões positivas (width > 0 e height > 0)",
+                    spec.widget_id
+                ),
+            });
+        }
+        if spec.label.len() > self.config.max_label_bytes {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "rótulo do widget '{}' excede max_label_bytes ({} > {})",
+                    spec.widget_id,
+                    spec.label.len(),
+                    self.config.max_label_bytes
+                ),
+            });
+        }
+        if self.widgets.contains_key(&spec.widget_id) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("widget duplicado '{}'", spec.widget_id),
+            });
+        }
+        if self.widgets.len() >= self.config.max_widgets {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "limite de widgets excedido ({} >= {})",
+                    self.widgets.len(),
+                    self.config.max_widgets
+                ),
+            });
+        }
+        if let Some(ref pid) = spec.parent_id {
+            if pid == &spec.widget_id {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!("auto-referência proibida no widget '{}'", spec.widget_id),
+                });
+            }
+            let Some(parent) = self.widgets.get(pid) else {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!("widget pai '{pid}' não encontrado"),
+                });
+            };
+            if parent.kind != WidgetKind::Container {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!(
+                        "widget pai '{pid}' deve ser Container para aceitar filhos (encontrado {:?})",
+                        parent.kind
+                    ),
+                });
+            }
+        }
+        let _depth = self.compute_depth(spec.parent_id.as_deref())?;
+
+        let id = spec.widget_id.clone();
+        if let Some(ref pid) = spec.parent_id {
+            self.children
+                .entry(pid.clone())
+                .or_default()
+                .push(id.clone());
+        } else {
+            self.roots.push(id.clone());
+        }
+        self.widgets.insert(id, spec);
+        Ok(())
+    }
+
+    fn layout_subtree(
+        &self,
+        widget_id: &str,
+        origin_x: u32,
+        origin_y: u32,
+        depth: usize,
+        out: &mut Vec<LayoutBox>,
+        max_depth: &mut usize,
+    ) -> Result<(), UsfError> {
+        let Some(spec) = self.widgets.get(widget_id) else {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("widget '{widget_id}' ausente durante cálculo de layout"),
+            });
+        };
+        let right = origin_x
+            .checked_add(spec.width)
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: format!("overflow horizontal de layout em '{widget_id}'"),
+            })?;
+        let bottom = origin_y
+            .checked_add(spec.height)
+            .ok_or_else(|| UsfError::PolicyDenied {
+                detail: format!("overflow vertical de layout em '{widget_id}'"),
+            })?;
+        if right > self.config.viewport_width || bottom > self.config.viewport_height {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "layout do widget '{widget_id}' excede viewport ({right}x{bottom} > {}x{})",
+                    self.config.viewport_width, self.config.viewport_height
+                ),
+            });
+        }
+
+        if depth > *max_depth {
+            *max_depth = depth;
+        }
+        out.push(LayoutBox {
+            widget_id: spec.widget_id.clone(),
+            kind: spec.kind,
+            x: origin_x,
+            y: origin_y,
+            width: spec.width,
+            height: spec.height,
+            depth,
+        });
+
+        if let Some(child_ids) = self.children.get(widget_id) {
+            let child_x =
+                origin_x
+                    .checked_add(spec.padding)
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de padding X em '{widget_id}'"),
+                    })?;
+            let mut cursor_y =
+                origin_y
+                    .checked_add(spec.padding)
+                    .ok_or_else(|| UsfError::PolicyDenied {
+                        detail: format!("overflow de padding Y em '{widget_id}'"),
+                    })?;
+            for cid in child_ids {
+                self.layout_subtree(cid, child_x, cursor_y, depth + 1, out, max_depth)?;
+                if let Some(child_spec) = self.widgets.get(cid) {
+                    cursor_y = cursor_y
+                        .checked_add(child_spec.height)
+                        .and_then(|v| v.checked_add(spec.padding))
+                        .ok_or_else(|| UsfError::PolicyDenied {
+                            detail: format!("overflow vertical acumulado em '{widget_id}'"),
+                        })?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Calcula o layout determinístico em coordenadas inteiras de toda a árvore retida.
+    pub fn compute_layout(&self) -> Result<(Vec<LayoutBox>, usize), UsfError> {
+        let mut boxes = Vec::with_capacity(self.widgets.len());
+        let mut max_depth = 0usize;
+        let mut cursor_y = 0u32;
+        for root_id in &self.roots {
+            self.layout_subtree(root_id, 0, cursor_y, 1, &mut boxes, &mut max_depth)?;
+            if let Some(root_spec) = self.widgets.get(root_id) {
+                cursor_y = cursor_y.checked_add(root_spec.height).ok_or_else(|| {
+                    UsfError::PolicyDenied {
+                        detail: "overflow vertical entre widgets raiz".to_string(),
+                    }
+                })?;
+            }
+        }
+        Ok((boxes, max_depth))
+    }
+
+    /// Despacha um evento de UI respeitando orçamento de frame e o invariante `P7`
+    /// (UI nunca possui autoridade de segurança/política).
+    pub fn dispatch_event(&mut self, event: GuiEvent) -> Result<(), UsfError> {
+        if self.events_processed >= self.config.max_events_per_frame {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "orçamento de eventos por frame excedido ({} >= {})",
+                    self.events_processed, self.config.max_events_per_frame
+                ),
+            });
+        }
+
+        match event {
+            GuiEvent::PrivilegedActionAttempt { requested_action } => {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "invariante P7 violado: GUI Toolkit não possui autoridade de segurança para '{requested_action}'"
+                    ),
+                });
+            }
+            GuiEvent::Click { widget_id } => {
+                let Some(spec) = self.widgets.get(&widget_id) else {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!("widget '{widget_id}' inexistente para evento Click"),
+                    });
+                };
+                if spec.kind != WidgetKind::Button {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!(
+                            "evento Click requer widget Button (recebido {:?} em '{widget_id}')",
+                            spec.kind
+                        ),
+                    });
+                }
+                *self.click_counts.entry(widget_id.clone()).or_insert(0) += 1;
+                self.focused_widget = Some(widget_id);
+            }
+            GuiEvent::Focus { widget_id } => {
+                if !self.widgets.contains_key(&widget_id) {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!("widget '{widget_id}' inexistente para evento Focus"),
+                    });
+                }
+                self.focused_widget = Some(widget_id);
+            }
+            GuiEvent::KeyInput { widget_id, text } => {
+                let Some(spec) = self.widgets.get(&widget_id) else {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!("widget '{widget_id}' inexistente para evento KeyInput"),
+                    });
+                };
+                if spec.kind != WidgetKind::TextInput {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!(
+                            "evento KeyInput requer widget TextInput (recebido {:?} em '{widget_id}')",
+                            spec.kind
+                        ),
+                    });
+                }
+                if text.bytes().any(|b| b.is_ascii_control()) {
+                    return Err(UsfError::SchemaValidation {
+                        detail: "entrada de texto com caracteres de controle rejeitada fail-closed"
+                            .to_string(),
+                    });
+                }
+                let entry = self.text_buffers.entry(widget_id.clone()).or_default();
+                if entry.len().saturating_add(text.len()) > self.config.max_label_bytes {
+                    return Err(UsfError::PolicyDenied {
+                        detail: format!(
+                            "buffer de texto do widget '{widget_id}' excede max_label_bytes ({})",
+                            self.config.max_label_bytes
+                        ),
+                    });
+                }
+                entry.push_str(&text);
+                self.focused_widget = Some(widget_id);
+            }
+        }
+
+        self.events_processed += 1;
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn click_count(&self, widget_id: &str) -> u64 {
+        self.click_counts.get(widget_id).copied().unwrap_or(0)
+    }
+
+    #[must_use]
+    pub fn text_buffer(&self, widget_id: &str) -> Option<&str> {
+        self.text_buffers.get(widget_id).map(String::as_str)
+    }
+
+    pub fn snapshot_to_store(
+        &self,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(GuiToolkitReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let (layout_boxes, max_depth_observed) = self.compute_layout()?;
+        let state_digest = canonical_struct_digest(&GuiToolkitPreimage {
+            viewport_width: self.config.viewport_width,
+            viewport_height: self.config.viewport_height,
+            events_processed: self.events_processed,
+            focused_widget: &self.focused_widget,
+            click_counts: &self.click_counts,
+            text_buffers: &self.text_buffers,
+            layout_boxes: &layout_boxes,
+        })?;
+        let receipt = GuiToolkitReceipt {
+            lab_id: Self::LAB_ID.to_string(),
+            viewport_width: self.config.viewport_width,
+            viewport_height: self.config.viewport_height,
+            widget_count: self.widgets.len(),
+            max_depth_observed,
+            events_processed: self.events_processed,
+            focused_widget: self.focused_widget.clone(),
+            ui_security_authority: false,
+            layout_boxes,
+            state_digest,
+        };
+        let payload = canonicalize_struct(&receipt)?;
+        let ac = store.store_payload(
+            artifact_id,
+            payload.as_bytes(),
+            CanonicalizationMode::Utf8NfcRfc8785Jcs,
+            "application/json",
+            Self::COMPONENT_ID,
+            Vec::new(),
+            created_at_utc,
+        )?;
+        let evc = build_f9_evidence(
+            format!("evc-{artifact_id}"),
+            Self::LAB_ID,
+            "chk-lab17-gui-toolkit-layout-no-authority",
+            ac.content_digest.clone(),
+            created_at_utc,
+        )?;
+        Ok((receipt, ac, evc))
+    }
+
+    pub fn fhs_mount_policy() -> FhsMountPolicy {
+        FhsMountPolicy::strict_for_zone(TrustZone::Z2)
+    }
+
+    pub fn ucc(artifact_ref: String) -> UniversalComponentContract {
+        UniversalComponentContract {
+            schema_version: SCHEMA_UCC_V1.to_string(),
+            component_id: Self::COMPONENT_ID.to_string(),
+            lab_id: Self::LAB_ID.to_string(),
+            plane: Plane::P7,
+            version: "0.1.0".to_string(),
+            epistemic_claim: EpistemicClaim::Implemented,
+            ports: vec![PortContract {
+                schema_version: SCHEMA_PC_V1.to_string(),
+                port_id: "gui_toolkit_receipt_out".to_string(),
+                direction: PortDirection::Out,
+                port_type: PORT_TYPE_GUI_TOOLKIT_RECEIPT_V1.to_string(),
+                schema_ref: gui_toolkit_receipt_schema_ref(),
+                version_range: "^0.1.0".to_string(),
+                transport_binding: Some(TransportBinding::InProcessIpc),
+            }],
+            requested_permissions: vec!["ui.render".to_string(), "artifact.write".to_string()],
+            artifact_ref,
+            policy_decision_ref: None,
+            evidence_refs: Vec::new(),
+        }
     }
 
     pub fn manifest(ucc_ref: String) -> LabManifest {
         LabManifest {
             schema_version: SCHEMA_LAB_MANIFEST_V1.to_string(),
             lab_id: Self::LAB_ID.to_string(),
-            name: "Deterministic Fixed-Timestep Game Engine".to_string(),
+            name: "Deterministic Retained-Tree GUI Toolkit".to_string(),
             plane: Plane::P7,
             trust_zone: TrustZone::Z2,
             production_crypto_allowed: false,
@@ -530,7 +1480,7 @@ impl Lab05GameEngine {
 }
 
 // ============================================================================
-// 2. LAB-08 (F9 / P7) — Browser Restrito DOM/CSS
+// 4. LAB-08 (F9b / P7) — Browser Restrito DOM/CSS
 // ============================================================================
 
 /// Configuração fechada do parser HTML/CSS e layout DOM (`LAB-08`).
@@ -571,7 +1521,7 @@ pub struct DomNode {
 /// Caixa de layout determinística computada a partir da árvore DOM + CSS (`LAB-08`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct LayoutBox {
+pub struct BrowserLayoutBox {
     pub node_id: usize,
     pub tag: String,
     pub x: u32,
@@ -813,7 +1763,7 @@ fn compute_dom_layout(
     x: u32,
     y: &mut u32,
     avail_width: u32,
-    out: &mut Vec<LayoutBox>,
+    out: &mut Vec<BrowserLayoutBox>,
 ) -> u32 {
     let rule = css.get(&node.tag);
     let width = rule
@@ -822,7 +1772,7 @@ fn compute_dom_layout(
         .min(avail_width.max(1));
     let start_y = *y;
     let box_index = out.len();
-    out.push(LayoutBox {
+    out.push(BrowserLayoutBox {
         node_id: node.node_id,
         tag: node.tag.clone(),
         x,
@@ -853,7 +1803,7 @@ fn compute_dom_layout(
 pub struct Lab08Browser {
     pub config: BrowserConfig,
     pub root: Option<DomNode>,
-    pub layout_boxes: Vec<LayoutBox>,
+    pub layout_boxes: Vec<BrowserLayoutBox>,
     pub css_rules_applied: usize,
     pub node_count: usize,
     pub max_observed_depth: usize,
@@ -890,7 +1840,7 @@ impl Lab08Browser {
         &mut self,
         html: &str,
         css: &str,
-    ) -> Result<(DomNode, Vec<LayoutBox>), UsfError> {
+    ) -> Result<(DomNode, Vec<BrowserLayoutBox>), UsfError> {
         if html.len().saturating_add(css.len()) > self.config.max_input_bytes {
             return Err(UsfError::ResourceBudgetExceeded {
                 zone: TrustZone::Z2,
@@ -1146,773 +2096,6 @@ impl Lab08Browser {
             schema_version: SCHEMA_LAB_MANIFEST_V1.to_string(),
             lab_id: Self::LAB_ID.to_string(),
             name: "Restricted Deterministic HTML/CSS Browser".to_string(),
-            plane: Plane::P7,
-            trust_zone: TrustZone::Z2,
-            production_crypto_allowed: false,
-            fhs_mount_policy: Self::fhs_mount_policy(),
-            dependencies: Vec::new(),
-            runtime_cycles: RuntimeCycleSpec {
-                allowed: false,
-                runtime_cycle_policy: None,
-                startup_order: Vec::new(),
-                shutdown_order: Vec::new(),
-            },
-            ucc_ref,
-        }
-    }
-}
-
-// ============================================================================
-// 3. LAB-16 (F9 / P7) — Window Manager Isolado por TrustZone
-// ============================================================================
-
-/// Configuração fechada do compositor de janelas (`LAB-16`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WindowManagerConfig {
-    pub max_windows: usize,
-    pub screen_width: i64,
-    pub screen_height: i64,
-}
-
-impl Default for WindowManagerConfig {
-    fn default() -> Self {
-        Self {
-            max_windows: 64,
-            screen_width: 3_840,
-            screen_height: 2_160,
-        }
-    }
-}
-
-/// Retângulo geométrico fechado de uma janela (`LAB-16`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WindowRect {
-    pub x: i64,
-    pub y: i64,
-    pub width: i64,
-    pub height: i64,
-}
-
-/// Especificação fechada de janela com zona de confiança e `z_index` (`LAB-16`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WindowSpec {
-    pub window_id: String,
-    pub trust_zone: TrustZone,
-    pub z_index: u32,
-    pub rect: WindowRect,
-}
-
-/// Entrada ordenada no plano de composição determinístico (`LAB-16`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CompositedWindow {
-    pub window_id: String,
-    pub trust_zone: TrustZone,
-    pub z_index: u32,
-    pub rect: WindowRect,
-}
-
-/// Recibo determinístico fechado da composição de janelas (`LAB-16`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WindowManagerReceipt {
-    pub window_count: usize,
-    pub max_windows: usize,
-    pub zone_isolation_verified: bool,
-    pub z_order: Vec<String>,
-    pub composition_digest: String,
-}
-
-fn window_rects_overlap(a: WindowRect, b: WindowRect) -> Result<bool, UsfError> {
-    let a_max_x =
-        a.x.checked_add(a.width)
-            .ok_or_else(|| UsfError::SchemaValidation {
-                detail: "overflow de geometria X em janela".to_string(),
-            })?;
-    let a_max_y =
-        a.y.checked_add(a.height)
-            .ok_or_else(|| UsfError::SchemaValidation {
-                detail: "overflow de geometria Y em janela".to_string(),
-            })?;
-    let b_max_x =
-        b.x.checked_add(b.width)
-            .ok_or_else(|| UsfError::SchemaValidation {
-                detail: "overflow de geometria X em janela".to_string(),
-            })?;
-    let b_max_y =
-        b.y.checked_add(b.height)
-            .ok_or_else(|| UsfError::SchemaValidation {
-                detail: "overflow de geometria Y em janela".to_string(),
-            })?;
-
-    Ok(a.x < b_max_x && a_max_x > b.x && a.y < b_max_y && a_max_y > b.y)
-}
-
-/// Laboratório `LAB-16`: compositor de janelas e *z-order* isolado por `TrustZone`.
-#[derive(Debug, Clone)]
-pub struct Lab16WindowManager {
-    pub config: WindowManagerConfig,
-    pub windows: BTreeMap<String, WindowSpec>,
-}
-
-impl Lab16WindowManager {
-    pub const LAB_ID: &'static str = "LAB-16";
-    pub const COMPONENT_ID: &'static str = "usf.lab16.window-manager";
-    pub const CANONICAL_DOMAIN: &'static str = "Window Manager";
-
-    pub fn new(config: WindowManagerConfig) -> Result<Self, UsfError> {
-        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
-        if config.max_windows == 0 || config.screen_width <= 0 || config.screen_height <= 0 {
-            return Err(UsfError::SchemaValidation {
-                detail: "WindowManagerConfig exige max_windows > 0 e dimensões de tela positivas"
-                    .to_string(),
-            });
-        }
-        Ok(Self {
-            config,
-            windows: BTreeMap::new(),
-        })
-    }
-
-    pub fn register_window(&mut self, spec: WindowSpec) -> Result<(), UsfError> {
-        if spec.window_id.trim().is_empty() {
-            return Err(UsfError::SchemaValidation {
-                detail: "window_id não pode ser vazio".to_string(),
-            });
-        }
-        if self.windows.contains_key(&spec.window_id) {
-            return Err(UsfError::SchemaValidation {
-                detail: format!("window_id duplicado: '{}'", spec.window_id),
-            });
-        }
-        if self.windows.len() >= self.config.max_windows {
-            return Err(UsfError::ResourceBudgetExceeded {
-                zone: spec.trust_zone,
-                detail: format!(
-                    "overflow de janelas ({} >= {})",
-                    self.windows.len(),
-                    self.config.max_windows
-                ),
-            });
-        }
-        if spec.rect.width <= 0 || spec.rect.height <= 0 || spec.rect.x < 0 || spec.rect.y < 0 {
-            return Err(UsfError::SchemaValidation {
-                detail: format!(
-                    "geometria nula ou negativa rejeitada fail-closed para '{}': {:?}",
-                    spec.window_id, spec.rect
-                ),
-            });
-        }
-        let max_x =
-            spec.rect
-                .x
-                .checked_add(spec.rect.width)
-                .ok_or_else(|| UsfError::SchemaValidation {
-                    detail: format!("overflow de largura para janela '{}'", spec.window_id),
-                })?;
-        let max_y = spec.rect.y.checked_add(spec.rect.height).ok_or_else(|| {
-            UsfError::SchemaValidation {
-                detail: format!("overflow de altura para janela '{}'", spec.window_id),
-            }
-        })?;
-        if max_x > self.config.screen_width || max_y > self.config.screen_height {
-            return Err(UsfError::SchemaValidation {
-                detail: format!(
-                    "janela '{}' excede os limites da tela ({}x{})",
-                    spec.window_id, self.config.screen_width, self.config.screen_height
-                ),
-            });
-        }
-
-        for existing in self.windows.values() {
-            if existing.trust_zone != spec.trust_zone
-                && window_rects_overlap(existing.rect, spec.rect)?
-            {
-                return Err(UsfError::PolicyDenied {
-                    detail: format!(
-                        "sobreposição entre TrustZones incompatíveis bloqueada fail-closed: '{}' ({:?}) vs '{}' ({:?})",
-                        spec.window_id, spec.trust_zone, existing.window_id, existing.trust_zone
-                    ),
-                });
-            }
-        }
-
-        self.windows.insert(spec.window_id.clone(), spec);
-        Ok(())
-    }
-
-    pub fn compose(&self) -> Result<Vec<CompositedWindow>, UsfError> {
-        let mut list: Vec<CompositedWindow> = self
-            .windows
-            .values()
-            .map(|w| CompositedWindow {
-                window_id: w.window_id.clone(),
-                trust_zone: w.trust_zone,
-                z_index: w.z_index,
-                rect: w.rect,
-            })
-            .collect();
-
-        for i in 0..list.len() {
-            for j in (i + 1)..list.len() {
-                if list[i].trust_zone != list[j].trust_zone
-                    && window_rects_overlap(list[i].rect, list[j].rect)?
-                {
-                    return Err(UsfError::PolicyDenied {
-                        detail: format!(
-                            "violação de isolamento de TrustZone na composição entre '{}' ({:?}) e '{}' ({:?})",
-                            list[i].window_id,
-                            list[i].trust_zone,
-                            list[j].window_id,
-                            list[j].trust_zone
-                        ),
-                    });
-                }
-            }
-        }
-
-        list.sort_by(|a, b| {
-            a.z_index
-                .cmp(&b.z_index)
-                .then_with(|| a.window_id.cmp(&b.window_id))
-        });
-        Ok(list)
-    }
-
-    pub fn snapshot_to_store(
-        &self,
-        store: &mut ArtifactStore,
-        artifact_id: &str,
-        created_at_utc: &str,
-    ) -> Result<(WindowManagerReceipt, ArtifactContract, EvidenceContract), UsfError> {
-        let composed = self.compose()?;
-        let composition_digest = canonical_struct_digest(&composed)?;
-        let z_order = composed.iter().map(|w| w.window_id.clone()).collect();
-        let receipt = WindowManagerReceipt {
-            window_count: composed.len(),
-            max_windows: self.config.max_windows,
-            zone_isolation_verified: true,
-            z_order,
-            composition_digest,
-        };
-        let payload = canonicalize_struct(&receipt)?;
-        let ac = store.store_payload(
-            artifact_id,
-            payload.as_bytes(),
-            CanonicalizationMode::Utf8NfcRfc8785Jcs,
-            "application/json",
-            Self::COMPONENT_ID,
-            Vec::new(),
-            created_at_utc,
-        )?;
-        let evc = build_f9_evidence(
-            format!("evc-{artifact_id}"),
-            Self::LAB_ID,
-            "chk-lab16-window-manager-trustzone-isolation",
-            ac.content_digest.clone(),
-            created_at_utc,
-        )?;
-        Ok((receipt, ac, evc))
-    }
-
-    pub fn fhs_mount_policy() -> FhsMountPolicy {
-        FhsMountPolicy::strict_for_zone(TrustZone::Z2)
-    }
-
-    pub fn ucc(artifact_ref: String) -> UniversalComponentContract {
-        UniversalComponentContract {
-            schema_version: SCHEMA_UCC_V1.to_string(),
-            component_id: Self::COMPONENT_ID.to_string(),
-            lab_id: Self::LAB_ID.to_string(),
-            plane: Plane::P7,
-            version: "0.1.0".to_string(),
-            epistemic_claim: EpistemicClaim::Implemented,
-            ports: vec![PortContract {
-                schema_version: SCHEMA_PC_V1.to_string(),
-                port_id: "window_manager_receipt_out".to_string(),
-                direction: PortDirection::Out,
-                port_type: PORT_TYPE_WINDOW_MANAGER_RECEIPT_V1.to_string(),
-                schema_ref: window_manager_receipt_schema_ref(),
-                version_range: "^0.1.0".to_string(),
-                transport_binding: Some(TransportBinding::InProcessIpc),
-            }],
-            requested_permissions: vec!["wm.compose".to_string(), "artifact.write".to_string()],
-            artifact_ref,
-            policy_decision_ref: None,
-            evidence_refs: Vec::new(),
-        }
-    }
-
-    pub fn validated_manifest(ucc_ref: String) -> Result<LabManifest, UsfError> {
-        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
-        let manifest = Self::manifest(ucc_ref);
-        manifest.validate()?;
-        Ok(manifest)
-    }
-
-    pub fn manifest(ucc_ref: String) -> LabManifest {
-        LabManifest {
-            schema_version: SCHEMA_LAB_MANIFEST_V1.to_string(),
-            lab_id: Self::LAB_ID.to_string(),
-            name: "TrustZone-Isolated Window Manager Compositor".to_string(),
-            plane: Plane::P7,
-            trust_zone: TrustZone::Z2,
-            production_crypto_allowed: false,
-            fhs_mount_policy: Self::fhs_mount_policy(),
-            dependencies: Vec::new(),
-            runtime_cycles: RuntimeCycleSpec {
-                allowed: false,
-                runtime_cycle_policy: None,
-                startup_order: Vec::new(),
-                shutdown_order: Vec::new(),
-            },
-            ucc_ref,
-        }
-    }
-}
-
-// ============================================================================
-// 4. LAB-17 (F9 / P7) — GUI Toolkit Imutável sem Estado Global (USF-I01)
-// ============================================================================
-
-/// Configuração fechada da árvore de widgets imutável (`LAB-17`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GuiToolkitConfig {
-    pub max_depth: usize,
-    pub max_widgets: usize,
-    pub viewport_width: u32,
-    pub viewport_height: u32,
-}
-
-impl Default for GuiToolkitConfig {
-    fn default() -> Self {
-        Self {
-            max_depth: 12,
-            max_widgets: 256,
-            viewport_width: 1_280,
-            viewport_height: 720,
-        }
-    }
-}
-
-/// Tipo fechado de widget na árvore imutável (`LAB-17`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum WidgetKind {
-    Container,
-    Label,
-    Button,
-    Input,
-}
-
-/// Especificação fechada de um nó de widget para construção validada (`LAB-17`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WidgetSpec {
-    pub widget_id: String,
-    pub kind: WidgetKind,
-    pub label: String,
-    pub width: u32,
-    pub height: u32,
-    pub children: Vec<String>,
-}
-
-/// Nó validado e imutável da árvore de widgets (`LAB-17`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WidgetNode {
-    pub widget_id: String,
-    pub kind: WidgetKind,
-    pub label: String,
-    pub width: u32,
-    pub height: u32,
-    pub depth: usize,
-    pub children: Vec<WidgetNode>,
-}
-
-/// Caixa de layout determinística produzida para cada widget (`LAB-17`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WidgetLayoutBox {
-    pub widget_id: String,
-    pub x: u32,
-    pub y: u32,
-    pub width: u32,
-    pub height: u32,
-}
-
-/// Tipo de evento despachado sobre a árvore de widgets (`LAB-17`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum WidgetEventKind {
-    Click,
-    Focus,
-    KeyPress,
-}
-
-/// Evento fechado despachado de forma pura sobre a árvore imutável (`LAB-17`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WidgetEvent {
-    pub kind: WidgetEventKind,
-    pub x: u32,
-    pub y: u32,
-    pub payload: String,
-}
-
-/// Resultado determinístico do despacho de eventos (sem mutação global — `USF-I01`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct WidgetEventResult {
-    pub target_widget_id: Option<String>,
-    pub propagation_path: Vec<String>,
-    pub handled: bool,
-}
-
-/// Recibo determinístico fechado da execução do toolkit GUI (`LAB-17`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GuiToolkitReceipt {
-    pub widget_count: usize,
-    pub max_observed_depth: usize,
-    pub stateless_verified: bool,
-    pub dispatched_events: usize,
-    pub tree_digest: String,
-    pub layout_digest: String,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn build_widget_node(
-    widget_id: &str,
-    depth: usize,
-    config: &GuiToolkitConfig,
-    spec_map: &BTreeMap<&str, &WidgetSpec>,
-    visiting: &mut BTreeSet<String>,
-    visited: &mut BTreeSet<String>,
-    max_observed_depth: &mut usize,
-) -> Result<WidgetNode, UsfError> {
-    if visiting.contains(widget_id) {
-        return Err(UsfError::SchemaValidation {
-            detail: format!("ciclo de widgets detectado envolvendo '{widget_id}'"),
-        });
-    }
-    if visited.contains(widget_id) {
-        return Err(UsfError::SchemaValidation {
-            detail: format!(
-                "widget '{widget_id}' referenciado por múltiplos pais (ciclo/alias proibido)"
-            ),
-        });
-    }
-    if depth > config.max_depth {
-        return Err(UsfError::ResourceBudgetExceeded {
-            zone: TrustZone::Z2,
-            detail: format!(
-                "profundidade da árvore de widgets excedeu o limite ({depth} > {})",
-                config.max_depth
-            ),
-        });
-    }
-    if visited.len() >= config.max_widgets {
-        return Err(UsfError::ResourceBudgetExceeded {
-            zone: TrustZone::Z2,
-            detail: format!(
-                "quantidade de widgets excedeu o limite ({} >= {})",
-                visited.len(),
-                config.max_widgets
-            ),
-        });
-    }
-
-    let Some(spec) = spec_map.get(widget_id) else {
-        return Err(UsfError::SchemaValidation {
-            detail: format!("widget referenciado '{widget_id}' não encontrado na especificação"),
-        });
-    };
-    if spec.width == 0 || spec.height == 0 {
-        return Err(UsfError::SchemaValidation {
-            detail: format!("widget '{widget_id}' exige width > 0 e height > 0"),
-        });
-    }
-
-    visiting.insert(widget_id.to_string());
-    visited.insert(widget_id.to_string());
-    if depth > *max_observed_depth {
-        *max_observed_depth = depth;
-    }
-
-    let mut children = Vec::with_capacity(spec.children.len());
-    for child_id in &spec.children {
-        children.push(build_widget_node(
-            child_id,
-            depth + 1,
-            config,
-            spec_map,
-            visiting,
-            visited,
-            max_observed_depth,
-        )?);
-    }
-
-    visiting.remove(widget_id);
-
-    Ok(WidgetNode {
-        widget_id: spec.widget_id.clone(),
-        kind: spec.kind,
-        label: spec.label.clone(),
-        width: spec.width,
-        height: spec.height,
-        depth,
-        children,
-    })
-}
-
-fn layout_widget_tree(
-    node: &WidgetNode,
-    x: u32,
-    y: &mut u32,
-    viewport_width: u32,
-    out: &mut Vec<WidgetLayoutBox>,
-) {
-    let width = node.width.min(viewport_width.max(1));
-    let start_y = *y;
-    let idx = out.len();
-    out.push(WidgetLayoutBox {
-        widget_id: node.widget_id.clone(),
-        x,
-        y: start_y,
-        width,
-        height: node.height,
-    });
-
-    let mut child_y = start_y;
-    let child_x = x.saturating_add(4);
-    let child_avail = width.saturating_sub(8).max(1);
-    for child in &node.children {
-        layout_widget_tree(child, child_x, &mut child_y, child_avail, out);
-    }
-
-    let children_span = child_y.saturating_sub(start_y);
-    let final_height = node.height.max(children_span);
-    out[idx].height = final_height;
-    *y = start_y.saturating_add(final_height);
-}
-
-fn find_hit_path(
-    node: &WidgetNode,
-    boxes: &BTreeMap<&str, &WidgetLayoutBox>,
-    x: u32,
-    y: u32,
-    path: &mut Vec<String>,
-) -> bool {
-    let Some(b) = boxes.get(node.widget_id.as_str()) else {
-        return false;
-    };
-    let inside =
-        x >= b.x && x < b.x.saturating_add(b.width) && y >= b.y && y < b.y.saturating_add(b.height);
-    if !inside {
-        return false;
-    }
-
-    for child in &node.children {
-        if find_hit_path(child, boxes, x, y, path) {
-            path.push(node.widget_id.clone());
-            return true;
-        }
-    }
-    path.push(node.widget_id.clone());
-    true
-}
-
-/// Laboratório `LAB-17`: árvore de widgets imutável sem estado global (`USF-I01`).
-#[derive(Debug, Clone)]
-pub struct Lab17GuiToolkit {
-    pub config: GuiToolkitConfig,
-    pub root: WidgetNode,
-    pub layout: Vec<WidgetLayoutBox>,
-    pub widget_count: usize,
-    pub max_observed_depth: usize,
-    pub dispatched_events: usize,
-}
-
-impl Lab17GuiToolkit {
-    pub const LAB_ID: &'static str = "LAB-17";
-    pub const COMPONENT_ID: &'static str = "usf.lab17.gui-toolkit";
-    pub const CANONICAL_DOMAIN: &'static str = "GUI Toolkit";
-
-    pub fn build_tree(
-        config: GuiToolkitConfig,
-        root_id: &str,
-        specs: &[WidgetSpec],
-    ) -> Result<Self, UsfError> {
-        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
-        if config.max_depth == 0
-            || config.max_widgets == 0
-            || config.viewport_width == 0
-            || config.viewport_height == 0
-        {
-            return Err(UsfError::SchemaValidation {
-                detail: "GuiToolkitConfig exige limites e viewport positivos".to_string(),
-            });
-        }
-        if specs.is_empty() {
-            return Err(UsfError::SchemaValidation {
-                detail: "especificação de widgets não pode ser vazia".to_string(),
-            });
-        }
-        if specs.len() > config.max_widgets {
-            return Err(UsfError::ResourceBudgetExceeded {
-                zone: TrustZone::Z2,
-                detail: format!(
-                    "quantidade de widgets excede max_widgets ({} > {})",
-                    specs.len(),
-                    config.max_widgets
-                ),
-            });
-        }
-
-        let mut spec_map: BTreeMap<&str, &WidgetSpec> = BTreeMap::new();
-        for spec in specs {
-            if spec.widget_id.trim().is_empty() {
-                return Err(UsfError::SchemaValidation {
-                    detail: "widget_id não pode ser vazio".to_string(),
-                });
-            }
-            if spec_map.insert(spec.widget_id.as_str(), spec).is_some() {
-                return Err(UsfError::SchemaValidation {
-                    detail: format!("widget_id duplicado: '{}'", spec.widget_id),
-                });
-            }
-        }
-
-        let mut visiting = BTreeSet::new();
-        let mut visited = BTreeSet::new();
-        let mut max_observed_depth = 0usize;
-        let root = build_widget_node(
-            root_id,
-            1,
-            &config,
-            &spec_map,
-            &mut visiting,
-            &mut visited,
-            &mut max_observed_depth,
-        )?;
-
-        let mut layout = Vec::with_capacity(visited.len());
-        let mut cursor_y = 0u32;
-        layout_widget_tree(&root, 0, &mut cursor_y, config.viewport_width, &mut layout);
-
-        Ok(Self {
-            config,
-            root,
-            layout,
-            widget_count: visited.len(),
-            max_observed_depth,
-            dispatched_events: 0,
-        })
-    }
-
-    /// Despacha um evento de forma puramente funcional sobre a árvore imutável,
-    /// retornando uma nova instância sem mutar estado global (`USF-I01`).
-    #[must_use]
-    pub fn dispatch_event(&self, event: &WidgetEvent) -> (Self, WidgetEventResult) {
-        let boxes: BTreeMap<&str, &WidgetLayoutBox> = self
-            .layout
-            .iter()
-            .map(|b| (b.widget_id.as_str(), b))
-            .collect();
-        let mut path = Vec::new();
-        let hit = find_hit_path(&self.root, &boxes, event.x, event.y, &mut path);
-        let target_widget_id = if hit { path.first().cloned() } else { None };
-        let result = WidgetEventResult {
-            target_widget_id,
-            propagation_path: path,
-            handled: hit,
-        };
-        let mut next = self.clone();
-        next.dispatched_events = next.dispatched_events.saturating_add(1);
-        (next, result)
-    }
-
-    pub fn snapshot_to_store(
-        &self,
-        store: &mut ArtifactStore,
-        artifact_id: &str,
-        created_at_utc: &str,
-    ) -> Result<(GuiToolkitReceipt, ArtifactContract, EvidenceContract), UsfError> {
-        let tree_digest = canonical_struct_digest(&self.root)?;
-        let layout_digest = canonical_struct_digest(&self.layout)?;
-        let receipt = GuiToolkitReceipt {
-            widget_count: self.widget_count,
-            max_observed_depth: self.max_observed_depth,
-            stateless_verified: true,
-            dispatched_events: self.dispatched_events,
-            tree_digest,
-            layout_digest,
-        };
-        let payload = canonicalize_struct(&receipt)?;
-        let ac = store.store_payload(
-            artifact_id,
-            payload.as_bytes(),
-            CanonicalizationMode::Utf8NfcRfc8785Jcs,
-            "application/json",
-            Self::COMPONENT_ID,
-            Vec::new(),
-            created_at_utc,
-        )?;
-        let evc = build_f9_evidence(
-            format!("evc-{artifact_id}"),
-            Self::LAB_ID,
-            "chk-lab17-gui-toolkit-immutable-usf-i01",
-            ac.content_digest.clone(),
-            created_at_utc,
-        )?;
-        Ok((receipt, ac, evc))
-    }
-
-    pub fn fhs_mount_policy() -> FhsMountPolicy {
-        FhsMountPolicy::strict_for_zone(TrustZone::Z2)
-    }
-
-    pub fn ucc(artifact_ref: String) -> UniversalComponentContract {
-        UniversalComponentContract {
-            schema_version: SCHEMA_UCC_V1.to_string(),
-            component_id: Self::COMPONENT_ID.to_string(),
-            lab_id: Self::LAB_ID.to_string(),
-            plane: Plane::P7,
-            version: "0.1.0".to_string(),
-            epistemic_claim: EpistemicClaim::Implemented,
-            ports: vec![PortContract {
-                schema_version: SCHEMA_PC_V1.to_string(),
-                port_id: "gui_toolkit_receipt_out".to_string(),
-                direction: PortDirection::Out,
-                port_type: PORT_TYPE_GUI_TOOLKIT_RECEIPT_V1.to_string(),
-                schema_ref: gui_toolkit_receipt_schema_ref(),
-                version_range: "^0.1.0".to_string(),
-                transport_binding: Some(TransportBinding::InProcessIpc),
-            }],
-            requested_permissions: vec!["gui.layout".to_string(), "artifact.write".to_string()],
-            artifact_ref,
-            policy_decision_ref: None,
-            evidence_refs: Vec::new(),
-        }
-    }
-
-    pub fn validated_manifest(ucc_ref: String) -> Result<LabManifest, UsfError> {
-        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
-        let manifest = Self::manifest(ucc_ref);
-        manifest.validate()?;
-        Ok(manifest)
-    }
-
-    pub fn manifest(ucc_ref: String) -> LabManifest {
-        LabManifest {
-            schema_version: SCHEMA_LAB_MANIFEST_V1.to_string(),
-            lab_id: Self::LAB_ID.to_string(),
-            name: "Immutable Stateless GUI Toolkit".to_string(),
             plane: Plane::P7,
             trust_zone: TrustZone::Z2,
             production_crypto_allowed: false,

@@ -18,20 +18,19 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Aviso normativo permanente de ausência de autoridade de segurança na UI.
-pub const USF_UI_AUTHORITY_NOTICE: &str =
-    "Sem autoridade de segurança · Decisões atribuídas a USF-FND-003";
+pub const USF_UI_AUTHORITY_NOTICE: &str = arkhe_usf::USF_AUTHORITY_NOTICE;
 
 /// Identificador canônico da autoridade de política normativa.
-pub const USF_POLICY_AUTHORITY_ID: &str = "USF-FND-003";
+pub const USF_POLICY_AUTHORITY_ID: &str = arkhe_usf::USF_POLICY_AUTHORITY_ID;
 
 /// Estado normativo permanente do Freeze Gate nesta fase (código de máquina).
 pub const USF_FREEZE_GATE_STATUS: &str = "FREEZE_NOT_AUTHORIZED";
 
 /// Rótulo normativo obrigatório exibido na interface e preservado na exportação.
-pub const USF_FREEZE_GATE_BANNER: &str = "Freeze Gate: NOT_AUTHORIZED";
+pub const USF_FREEZE_GATE_BANNER: &str = arkhe_usf::USF_FREEZE_GATE_LABEL;
 
 /// Marcador normativo obrigatório de proveniência criptográfica RC4.
-pub const USF_RC4_PROVENANCE_GATE: &str = "ORIGINAL_RC4_SOURCE_127ED848 = NOT_RECOVERED";
+pub const USF_RC4_PROVENANCE_GATE: &str = arkhe_usf::ORIGINAL_RC4_SOURCE_127ED848_STATUS;
 
 /// Versão canônica de schema para exportação determinística JCS da tela `S8`.
 pub const USF_JCS_EXPORT_SCHEMA_V1: &str = "usf.tui.s8.export.v1";

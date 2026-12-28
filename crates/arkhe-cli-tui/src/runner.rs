@@ -621,6 +621,23 @@ fn dispatch_action(
                 app.close_detail();
             }
         }
+        KeyAction::JumpToUsfStudio => {
+            let target_view = match app.screen {
+                Screen::Artifacts => screens::UsfSubView::ArtifactsWorm,
+                Screen::Governance => screens::UsfSubView::TrustIdentity,
+                Screen::Invariants => screens::UsfSubView::Conformance,
+                Screen::Gates => screens::UsfSubView::PolicyMountManager,
+                Screen::WormGraph => screens::UsfSubView::ExecutionDebugger,
+                _ => screens::UsfSubView::Workspace,
+            };
+            app.set_screen(Screen::UsfStudio);
+            app.usf.set_view(target_view);
+            app.usf_table_state.select(Some(0));
+            app.set_notice(format!(
+                "Salto contextual → USF P7 · {}",
+                target_view.title()
+            ));
+        }
     }
 
     None

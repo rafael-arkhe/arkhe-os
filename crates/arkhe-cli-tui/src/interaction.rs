@@ -64,6 +64,7 @@ pub enum KeyAction {
     UsfToggleNegCatalog,
     UsfExportJcs,
     UsfToggleModal,
+    JumpToUsfStudio,
     UsfAgiCycleSubView,
     UsfExitAgiMode,
     UsfAgiActionGateModal,
@@ -685,6 +686,15 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
                 action_hint_key: None,
             });
         }
+        if ctx.screen != Screen::UsfStudio {
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('u')),
+                action: KeyAction::JumpToUsfStudio,
+                key_label: "u",
+                status_hint_key: None,
+                action_hint_key: None,
+            });
+        }
         bindings.push(KeyBinding {
             pattern: KeyPattern::Code(KeyCode::Char('y')),
             action: KeyAction::CopySelected,
@@ -746,6 +756,13 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
         action_hint_key: None,
     });
     push_screen_digit_bindings(&mut bindings, true);
+    bindings.push(KeyBinding {
+        pattern: KeyPattern::Code(KeyCode::Char('u')),
+        action: KeyAction::JumpToUsfStudio,
+        key_label: "u",
+        status_hint_key: None,
+        action_hint_key: None,
+    });
     bindings.push(KeyBinding {
         pattern: KeyPattern::Code(KeyCode::Char('?')),
         action: KeyAction::ToggleHelpModal,

@@ -416,12 +416,12 @@ fn s8_renders_live_verified_ac_matrix_telemetry_with_honest_declared_labs() {
         "faltou 16/16 AC PASS: {rendered}"
     );
     assert!(
-        rendered.contains("25/25 impl"),
-        "faltou 25/25 impl: {rendered}"
+        rendered.contains("25/25 impl (sem pendentes)"),
+        "faltou 25/25 impl (sem pendentes): {rendered}"
     );
     assert!(
-        rendered.contains("sem pendentes"),
-        "todos os 25 laboratórios implementados devem exibir 'sem pendentes': {rendered}"
+        !rendered.contains("DECLARED/NOT_RUN"),
+        "com 25/25 implementados não deve haver DECLARED/NOT_RUN no banner: {rendered}"
     );
     assert!(
         rendered.contains("idade 120s/900s"),
@@ -440,7 +440,7 @@ fn s8_renders_live_verified_ac_matrix_telemetry_with_honest_declared_labs() {
     assert!(rendered.contains(USF_POLICY_AUTHORITY_ID));
     assert!(rendered.contains(USF_RC4_PROVENANCE_GATE));
 
-    // LAB-08 e LAB-19 na tabela Workspace aparecem como IMPLEMENTED · PASS · VERIFIED
+    // LAB-08 e LAB-19 na tabela Workspace aparecem como IMPLEMENTED · PASS · VERIFIED (25/25 fechados)
     app.filter_query = "LAB-08".to_string();
     let lab08_view = render_frame(180, 38, &mut app, &infer, &data, Locale::PtBr);
     assert!(

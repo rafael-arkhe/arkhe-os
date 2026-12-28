@@ -2046,13 +2046,23 @@ fn ac_matrix_live_telemetry_emits_deterministic_jcs_snapshot_with_normative_gate
         ORIGINAL_RC4_SOURCE_127ED848_STATUS
     );
 
-    // Cobertura completa 25/25: todos os laboratórios canônicos LAB-01..LAB-25 implementados e verificados
-    for entry in &snap_a.labs {
-        assert!(
-            entry.implemented,
-            "laboratório {} deveria estar implementado (25/25)",
-            entry.lab_id
-        );
+    // Bloco F9b fechado (25/25): todos os 25 laboratórios (incluindo LAB-08 e LAB-19)
+    // estão implementados e verificados, com zero estados DECLARED ou NOT_RUN
+    assert!(snap_a.labs.iter().all(|l| l.implemented
+        && l.epistemic_claim == EpistemicClaim::Verified
+        && l.verdict == EvidenceVerdict::Pass));
+    assert!(snap_a
+        .labs
+        .iter()
+        .all(|l| l.epistemic_claim != EpistemicClaim::Declared
+            && l.verdict != EvidenceVerdict::NotRun));
+    for f9b_id in ["LAB-08", "LAB-19"] {
+        let entry = snap_a
+            .labs
+            .iter()
+            .find(|l| l.lab_id == f9b_id)
+            .expect("lab canônico F9b presente");
+        assert!(entry.implemented);
         assert_eq!(entry.epistemic_claim, EpistemicClaim::Verified);
         assert_eq!(entry.verdict, EvidenceVerdict::Pass);
     }

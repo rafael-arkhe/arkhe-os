@@ -2113,7 +2113,7 @@ impl Lab08Browser {
 }
 
 // ============================================================================
-// 5. LAB-19 (F9 / P7) — IDE Workbench com Portas PC e SettingsIntent
+// 5. LAB-19 (F9b / P7) — IDE Workbench com Portas PC e SettingsIntent
 // ============================================================================
 
 /// Configuração fechada do Workbench IDE (`LAB-19`).
@@ -2230,7 +2230,7 @@ impl Lab19IdeWorkbench {
         }
     }
 
-    /// Executa compilação determinística via `Lab06Compiler` após validar compatibilidade
+    /// Executa compilação determinística via `Lab06ExprCompiler` após validar compatibilidade
     /// explícita de porta `PC` (`USF-PC-COMPAT`) e registra diagnósticos no Workbench `P7`.
     pub fn compile_via_compiler_port(
         &mut self,

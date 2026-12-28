@@ -241,6 +241,19 @@ async fn verify_artifact_and_parsers_reject_oversized_inputs_without_unbounded_r
     assert_eq!(res_rvqs.status, ArkheStatus::Blocked);
     assert_eq!(res_rvqs.gates[1].status, ArkheStatus::Blocked);
 
+    // 2b. Tokenizer portátil (vocab.json) acima de MAX_PORTABLE_ARTIFACT_BYTES deve bloquear no Gate 1.
+    let oversized_vocab = dir.path().join("vocab.json");
+    {
+        let mut f = std::fs::File::create(&oversized_vocab).unwrap();
+        f.write_all(br#"{"a":0}"#).unwrap();
+        f.set_len((MAX_PORTABLE_ARTIFACT_BYTES as u64) + 1).unwrap();
+    }
+    let res_vocab = verify_artifact(&oversized_vocab, None, &anchor)
+        .await
+        .expect("verify_artifact deve retornar Blocked para vocab.json acima do teto");
+    assert_eq!(res_vocab.status, ArkheStatus::Blocked);
+    assert_eq!(res_vocab.gates[1].status, ArkheStatus::Blocked);
+
     // 3. Arquivo esparso tfgraph acima de MAX_HEADER_INSPECT_BYTES com tag GraphDef válida (0x0a).
     let oversized_tf = dir.path().join("oversized.pb");
     {

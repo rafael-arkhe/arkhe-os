@@ -383,6 +383,7 @@ dependencies = [
  "arkhe-l10n",
  "arkhe-os-core",
  "arkhe-runtime-client",
+ "arkhe-usf",
  "axum",
  "blake3",
  "clap",

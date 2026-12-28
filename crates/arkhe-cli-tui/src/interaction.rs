@@ -54,6 +54,13 @@ pub enum KeyAction {
     ConfirmModalCancel,
     ReverifyArtifact,
     GovernanceVote,
+    UsfNextSubView,
+    UsfPrevSubView,
+    UsfPrimaryAction,
+    UsfSecondaryAction,
+    UsfTertiaryAction,
+    UsfCycleFilter,
+    UsfToggleModal,
 }
 
 /// Padrão declarativo de correspondência para eventos de teclado.
@@ -136,7 +143,7 @@ impl UiKeyContext {
         match self.screen {
             Screen::WormGraph => self.capabilities.wormgraph,
             Screen::Invariants => self.capabilities.invariants,
-            Screen::Artifacts | Screen::Governance => true,
+            Screen::Artifacts | Screen::Governance | Screen::UsfStudio => true,
             _ => false,
         }
     }
@@ -162,6 +169,8 @@ const HELP_CLOSE_KEYS: &[KeyCode] = &[KeyCode::Esc, KeyCode::Char('?'), KeyCode:
 const CONFIRM_ACCEPT_KEYS: &[KeyCode] = &[KeyCode::Enter, KeyCode::Char('y'), KeyCode::Char('Y')];
 const CONFIRM_CANCEL_KEYS: &[KeyCode] = &[KeyCode::Esc, KeyCode::Char('n'), KeyCode::Char('N')];
 const EDIT_PROMPT_KEYS: &[KeyCode] = &[KeyCode::Char('e'), KeyCode::Backspace, KeyCode::Esc];
+const USF_PREV_SUBVIEW_KEYS: &[KeyCode] = &[KeyCode::Char('['), KeyCode::Char('h')];
+const USF_NEXT_SUBVIEW_KEYS: &[KeyCode] = &[KeyCode::Char(']'), KeyCode::Char('l')];
 
 /// Retorna a lista ordenada de atalhos ativos para o contexto atual da TUI.
 pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
@@ -551,6 +560,57 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
                 action_hint_key: None,
             });
         }
+        if ctx.screen == Screen::UsfStudio {
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::AnyCode(USF_PREV_SUBVIEW_KEYS),
+                action: KeyAction::UsfPrevSubView,
+                key_label: "[/] h/l",
+                status_hint_key: Some("tui.hint.usf_subview"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::AnyCode(USF_NEXT_SUBVIEW_KEYS),
+                action: KeyAction::UsfNextSubView,
+                key_label: "]",
+                status_hint_key: None,
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('f')),
+                action: KeyAction::UsfCycleFilter,
+                key_label: "f",
+                status_hint_key: Some("tui.hint.usf_filter"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('x')),
+                action: KeyAction::UsfPrimaryAction,
+                key_label: "x",
+                status_hint_key: Some("tui.hint.usf_action"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('s')),
+                action: KeyAction::UsfSecondaryAction,
+                key_label: "s",
+                status_hint_key: Some("tui.hint.usf_simulate"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('d')),
+                action: KeyAction::UsfTertiaryAction,
+                key_label: "d",
+                status_hint_key: Some("tui.hint.usf_critical"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('m')),
+                action: KeyAction::UsfToggleModal,
+                key_label: "m",
+                status_hint_key: Some("tui.hint.usf_modal"),
+                action_hint_key: None,
+            });
+        }
         bindings.push(KeyBinding {
             pattern: KeyPattern::Code(KeyCode::Char('y')),
             action: KeyAction::CopySelected,
@@ -646,12 +706,13 @@ fn push_screen_digit_bindings(bindings: &mut Vec<KeyBinding>, show_hint: bool) {
         (Screen::Infer, '5'),
         (Screen::Artifacts, '6'),
         (Screen::Governance, '7'),
+        (Screen::UsfStudio, '8'),
     ];
     for (idx, (screen, digit)) in digits.into_iter().enumerate() {
         bindings.push(KeyBinding {
             pattern: KeyPattern::ScreenDigit(screen, digit),
             action: KeyAction::SelectScreen(screen),
-            key_label: "1-7",
+            key_label: "1-8",
             status_hint_key: if show_hint && idx == 0 {
                 Some("tui.hint.go_to_screen")
             } else {
@@ -675,6 +736,18 @@ fn resolve_hint_label(locale: arkhe_l10n::Locale, key: &'static str) -> &'static
         ("tui.hint.reverify", _) => "re-verificar",
         ("tui.hint.vote", arkhe_l10n::Locale::EnUs) => "sign proposal",
         ("tui.hint.vote", _) => "assinar proposta",
+        ("tui.hint.usf_subview", arkhe_l10n::Locale::EnUs) => "sub-views (9)",
+        ("tui.hint.usf_subview", _) => "sub-visões (9)",
+        ("tui.hint.usf_filter", arkhe_l10n::Locale::EnUs) => "filter",
+        ("tui.hint.usf_filter", _) => "filtro",
+        ("tui.hint.usf_action", arkhe_l10n::Locale::EnUs) => "action",
+        ("tui.hint.usf_action", _) => "ação",
+        ("tui.hint.usf_simulate", arkhe_l10n::Locale::EnUs) => "simulate",
+        ("tui.hint.usf_simulate", _) => "simular",
+        ("tui.hint.usf_critical", arkhe_l10n::Locale::EnUs) => "revoke/reconcile",
+        ("tui.hint.usf_critical", _) => "revogar/reconciliar",
+        ("tui.hint.usf_modal", arkhe_l10n::Locale::EnUs) => "spec modal",
+        ("tui.hint.usf_modal", _) => "modal spec",
         _ => key,
     }
 }

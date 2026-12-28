@@ -216,6 +216,7 @@ impl App {
         self.filter_query.clear();
         self.status_notice = None;
         self.usf.active_modal = None;
+        self.usf.agi.active_modal = None;
     }
 
     pub fn open_confirm(&mut self, modal: PendingConfirmModal) {
@@ -253,6 +254,7 @@ impl App {
             Screen::UsfStudio => {
                 self.usf.filter.reset();
                 self.usf.selected = 0;
+                self.usf.agi.selected = 0;
                 self.usf_table_state.select(Some(0));
             }
             _ => {}
@@ -526,6 +528,7 @@ impl App {
         self.show_detail = false;
         self.detail_scroll = 0;
         self.usf.active_modal = None;
+        self.usf.agi.active_modal = None;
     }
 
     pub fn scroll_detail_down(&mut self) {

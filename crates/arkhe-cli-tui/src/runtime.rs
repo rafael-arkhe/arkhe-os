@@ -1707,4 +1707,191 @@ mod tests {
             );
         }
     }
+
+    #[tokio::test]
+    async fn fetch_snapshot_forwards_active_otel_traceparent() {
+        use std::collections::HashMap;
+        use tracing::Instrument;
+
+        let _telemetry_guard = arkhe_telemetry::init("arkhe-cli-tui-test", "info")
+            .await
+            .ok();
+
+        type CapturedHeaders = Arc<Mutex<Vec<(String, Option<String>, Option<String>)>>>;
+        let captured: CapturedHeaders = Arc::new(Mutex::new(Vec::new()));
+
+        let record = |slot: &CapturedHeaders, path: &str, headers: &HeaderMap| {
+            let tp = headers
+                .get("traceparent")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let ts = headers
+                .get("tracestate")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            slot.lock()
+                .expect("lock captured")
+                .push((path.to_string(), tp, ts));
+        };
+
+        let c_status = Arc::clone(&captured);
+        let c_budget = Arc::clone(&captured);
+        let c_worm = Arc::clone(&captured);
+        let c_inv = Arc::clone(&captured);
+        let c_acal = Arc::clone(&captured);
+
+        let app = Router::new()
+            .route(
+                "/status",
+                get(move |headers: HeaderMap| {
+                    let slot = Arc::clone(&c_status);
+                    async move {
+                        record(&slot, "/status", &headers);
+                        Json(serde_json::json!([
+                            {"name": "kernel", "state": "UP", "detail": "ready"}
+                        ]))
+                    }
+                }),
+            )
+            .route(
+                "/v1/budget",
+                get(move |headers: HeaderMap| {
+                    let slot = Arc::clone(&c_budget);
+                    async move {
+                        record(&slot, "/v1/budget", &headers);
+                        Json(serde_json::json!({
+                            "configured": true,
+                            "used": 1.0,
+                            "total": 10.0
+                        }))
+                    }
+                }),
+            )
+            .route(
+                "/v1/wormgraph/events",
+                get(move |headers: HeaderMap| {
+                    let slot = Arc::clone(&c_worm);
+                    async move {
+                        record(&slot, "/v1/wormgraph/events", &headers);
+                        Json(serde_json::json!({
+                            "total": 0,
+                            "events": []
+                        }))
+                    }
+                }),
+            )
+            .route(
+                "/v1/invariants",
+                get(move |headers: HeaderMap| {
+                    let slot = Arc::clone(&c_inv);
+                    async move {
+                        record(&slot, "/v1/invariants", &headers);
+                        Json(serde_json::json!([]))
+                    }
+                }),
+            )
+            .route(
+                "/v1/acal/snapshot",
+                get(move |headers: HeaderMap| {
+                    let slot = Arc::clone(&c_acal);
+                    async move {
+                        record(&slot, "/v1/acal/snapshot", &headers);
+                        StatusCode::NOT_FOUND
+                    }
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server_handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = build_http_client(DEFAULT_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT)
+            .expect("build_http_client");
+        let config = RuntimeConfig::new(format!("http://{addr}"));
+
+        // 1. Caso positivo: com span OpenTelemetry ativo, todas as requisições HTTP
+        //    de polling devem propagar traceparent (e tracestate) do span ativo.
+        let parent_trace_id = "4bf92f3577b34da6a3ce929d0e0e4736";
+        let parent_span_id = "00f067aa0ba902b7";
+        let parent_tracestate = "arkhe=tui-test";
+        let mut parent_carrier = HashMap::new();
+        parent_carrier.insert(
+            "traceparent".to_string(),
+            format!("00-{parent_trace_id}-{parent_span_id}-01"),
+        );
+        parent_carrier.insert("tracestate".to_string(), parent_tracestate.to_string());
+
+        let active_span = tracing::info_span!("tui_fetch_snapshot_trace");
+        arkhe_os_core::telemetry::restore_parent(&active_span, &parent_carrier);
+        let expected_tp = active_span.in_scope(|| {
+            arkhe_os_core::telemetry::current_traceparent()
+                .expect("span ativo deve produzir traceparent W3C")
+        });
+        let (expected_tid, expected_sid) =
+            arkhe_os_core::telemetry::parse_traceparent_str(&expected_tp)
+                .expect("traceparent ativo deve ser W3C válido");
+        assert_eq!(expected_tid, parent_trace_id);
+        assert_ne!(expected_sid, parent_span_id);
+
+        let snapshot = fetch_snapshot(&client, &config)
+            .instrument(active_span)
+            .await;
+        assert_eq!(snapshot.connection.mode, DataSourceMode::Live);
+
+        let active_requests = {
+            let mut guard = captured.lock().expect("lock captured");
+            std::mem::take(&mut *guard)
+        };
+        for required_path in [
+            "/status",
+            "/v1/budget",
+            "/v1/wormgraph/events",
+            "/v1/invariants",
+            "/v1/acal/snapshot",
+        ] {
+            let (_, seen_tp, seen_ts) = active_requests
+                .iter()
+                .find(|(path, _, _)| path == required_path)
+                .unwrap_or_else(|| panic!("requisição esperada para {required_path} não ocorreu"));
+            assert_eq!(
+                seen_tp.as_deref(),
+                Some(expected_tp.as_str()),
+                "{required_path} deve propagar o traceparent W3C do span OpenTelemetry ativo"
+            );
+            assert_eq!(
+                seen_ts.as_deref(),
+                Some(parent_tracestate),
+                "{required_path} deve preservar tracestate do span OpenTelemetry ativo"
+            );
+        }
+
+        // 2. Caso condicional (passivo): fora de qualquer span ativo, nenhum cabeçalho
+        //    traceparent/tracestate deve ser injetado.
+        let snapshot_no_span = fetch_snapshot(&client, &config)
+            .instrument(tracing::Span::none())
+            .await;
+        assert_eq!(snapshot_no_span.connection.mode, DataSourceMode::Live);
+
+        let passive_requests = captured.lock().expect("lock captured").clone();
+        assert!(
+            !passive_requests.is_empty(),
+            "polling sem span ativo deve alcançar o servidor"
+        );
+        for (path, seen_tp, seen_ts) in &passive_requests {
+            assert!(
+                seen_tp.is_none(),
+                "{path} não deve enviar traceparent quando não há span ativo, obtido: {seen_tp:?}"
+            );
+            assert!(
+                seen_ts.is_none(),
+                "{path} não deve enviar tracestate quando não há span ativo, obtido: {seen_ts:?}"
+            );
+        }
+
+        server_handle.abort();
+    }
 }

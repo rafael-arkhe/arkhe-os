@@ -3,6 +3,7 @@
 Status: Proposto
 Data: AAAA-MM-DD
 Escopo: ARKHE-OS
+strategic_scope: institutional
 Reversibilidade: 1-way | 2-way
 
 > **Valores válidos de `Status:`:** `Proposto` | `Aceito` | `Depreciado` | `Substituído` (se substituído, indicar o ID sucessor, por exemplo `Substituído por ADR-SYS-008`).

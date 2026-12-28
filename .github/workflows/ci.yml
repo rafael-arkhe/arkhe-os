@@ -116,7 +116,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: rafael-arkhe/arkhe-chain
-          ref: 66b1c6ad65cee252b6d23f6a3b76a2bd6b9533ac
+          ref: 14b016c96394558f999310429b09dd8cbe116f0a
           token: ${{ secrets.ARKHE_CROSS_REPO_READ_TOKEN || github.token }}
           path: .arkhe-chain-adr
           sparse-checkout: |

@@ -353,10 +353,13 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
             return RuntimeSnapshot::auth_failure(config, DataSourceMode::Unauthorized, err);
         }
     };
-    let mut status_req = client.get(&status_url);
-    if let Some(token) = telemetry_token.as_deref() {
-        status_req = status_req.bearer_auth(token);
-    }
+    let traceparent = snapshot_traceparent();
+    let status_req = build_telemetry_get(
+        client,
+        &status_url,
+        telemetry_token.as_deref(),
+        &traceparent,
+    );
     let status_resp = match status_req.send().await {
         Ok(resp) => resp,
         Err(err) => {
@@ -420,14 +423,27 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     let acal_token = config.runtime_token.as_deref().or(telemetry_token_ref);
     let acal_fut = async {
         match acal_url.as_deref() {
-            Some(url) => fetch_optional_json::<AcalSnapshotState>(client, url, acal_token).await,
+            Some(url) => {
+                fetch_optional_json::<AcalSnapshotState>(client, url, acal_token, &traceparent)
+                    .await
+            }
             None => None,
         }
     };
     let (budget_opt, wormgraph_opt, invariants_opt, acal_opt) = tokio::join!(
-        fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token_ref),
-        fetch_optional_json::<WormEventsWire>(client, &wormgraph_url, telemetry_token_ref),
-        fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url, telemetry_token_ref),
+        fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token_ref, &traceparent),
+        fetch_optional_json::<WormEventsWire>(
+            client,
+            &wormgraph_url,
+            telemetry_token_ref,
+            &traceparent
+        ),
+        fetch_optional_json::<Vec<InvariantDto>>(
+            client,
+            &invariants_url,
+            telemetry_token_ref,
+            &traceparent
+        ),
         acal_fut,
     );
 
@@ -556,11 +572,9 @@ async fn fetch_optional_json<T: serde::de::DeserializeOwned>(
     client: &reqwest::Client,
     url: &str,
     bearer_token: Option<&str>,
+    traceparent: &str,
 ) -> Option<T> {
-    let mut req = client.get(url);
-    if let Some(token) = bearer_token {
-        req = req.bearer_auth(token);
-    }
+    let req = build_telemetry_get(client, url, bearer_token, traceparent);
     let resp = req.send().await.ok()?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND || !resp.status().is_success() {
         return None;
@@ -1813,8 +1827,8 @@ mod tests {
             "snapshot_traceparent() deve gerar traceparent W3C válido: {generated}"
         );
 
-        let recorded: Arc<Mutex<HashMap<&'static str, Vec<Option<(String, String)>>>>> =
-            Arc::new(Mutex::new(HashMap::new()));
+        type RecordedTraces = HashMap<&'static str, Vec<Option<(String, String)>>>;
+        let recorded: Arc<Mutex<RecordedTraces>> = Arc::new(Mutex::new(HashMap::new()));
 
         let rec_status = Arc::clone(&recorded);
         let rec_budget = Arc::clone(&recorded);

@@ -40,9 +40,22 @@ use arkhe_usf::governance::{
 };
 use arkhe_usf::labs::{
     bytecode_schema_ref, kv_snapshot_schema_ref, vm_result_schema_ref, Lab01SystemControl,
-    Lab03StackVm, Lab06ExprCompiler, Lab12KvWalStore, VmBudget, PORT_TYPE_BYTECODE_V1,
+    Lab03StackVm, Lab06ExprCompiler, Lab12KvWalStore, Lab13DeviceSandbox, Lab22WorkspaceRunner,
+    VmBudget, PORT_TYPE_BYTECODE_V1,
 };
-use arkhe_usf::labs_f7::Lab21NetProtocol;
+use arkhe_usf::labs_f7::{
+    Lab02BTreeWalDb, Lab04HttpServerC11, Lab21NetProtocol, Lab24MemoryAllocatorC11,
+};
+use arkhe_usf::labs_f8::{
+    Lab09Blockchain, Lab10EducationalCipher, Lab11CpuEmulator, Lab23Scheduler, Lab25Hypervisor,
+};
+use arkhe_usf::labs_f9::{
+    Lab05GameEngine, Lab08Browser, Lab16WindowManager, Lab17GuiToolkit, Lab19IdeWorkbench,
+};
+use arkhe_usf::labs_p3::{
+    Lab07TypedInterpreter, Lab14PackageManager, Lab15RestrictedShell, Lab18TextEditor,
+    Lab20ContentVcs,
+};
 use arkhe_usf::orchestrator::{BuildOrchestrator, PortLink};
 use arkhe_usf::schemas::{
     find_f1_schema_by_version, parse_f1_schema, resolve_f1_schema_ref, verify_f1_schema_catalog,
@@ -330,6 +343,95 @@ fn ac_01_twenty_five_labs_have_canonical_identity_and_closed_catalog() {
         validate_lab_domain("LAB-99", "Unknown"),
         Err(UsfError::SchemaValidation { .. })
     ));
+}
+
+#[test]
+fn ac_01_canonical_component_ids_and_lab_uniqueness_ssot_guard() {
+    // Fonte Única da Verdade (SSOT) dos 25 laboratórios canônicos LAB-01..LAB-25:
+    // verifica identidade única e padrão canônico de COMPONENT_ID com hífen (kebab-case).
+    let canonical_components: [(&str, &str); 25] = [
+        (Lab01SystemControl::LAB_ID, Lab01SystemControl::COMPONENT_ID),
+        (Lab02BTreeWalDb::LAB_ID, Lab02BTreeWalDb::COMPONENT_ID),
+        (Lab03StackVm::LAB_ID, Lab03StackVm::COMPONENT_ID),
+        (Lab04HttpServerC11::LAB_ID, Lab04HttpServerC11::COMPONENT_ID),
+        (Lab05GameEngine::LAB_ID, Lab05GameEngine::COMPONENT_ID),
+        (Lab06ExprCompiler::LAB_ID, Lab06ExprCompiler::COMPONENT_ID),
+        (
+            Lab07TypedInterpreter::LAB_ID,
+            Lab07TypedInterpreter::COMPONENT_ID,
+        ),
+        (Lab08Browser::LAB_ID, Lab08Browser::COMPONENT_ID),
+        (Lab09Blockchain::LAB_ID, Lab09Blockchain::COMPONENT_ID),
+        (
+            Lab10EducationalCipher::LAB_ID,
+            Lab10EducationalCipher::COMPONENT_ID,
+        ),
+        (Lab11CpuEmulator::LAB_ID, Lab11CpuEmulator::COMPONENT_ID),
+        (Lab12KvWalStore::LAB_ID, Lab12KvWalStore::COMPONENT_ID),
+        (Lab13DeviceSandbox::LAB_ID, Lab13DeviceSandbox::COMPONENT_ID),
+        (
+            Lab14PackageManager::LAB_ID,
+            Lab14PackageManager::COMPONENT_ID,
+        ),
+        (
+            Lab15RestrictedShell::LAB_ID,
+            Lab15RestrictedShell::COMPONENT_ID,
+        ),
+        (Lab16WindowManager::LAB_ID, Lab16WindowManager::COMPONENT_ID),
+        (Lab17GuiToolkit::LAB_ID, Lab17GuiToolkit::COMPONENT_ID),
+        (Lab18TextEditor::LAB_ID, Lab18TextEditor::COMPONENT_ID),
+        (Lab19IdeWorkbench::LAB_ID, Lab19IdeWorkbench::COMPONENT_ID),
+        (Lab20ContentVcs::LAB_ID, Lab20ContentVcs::COMPONENT_ID),
+        (Lab21NetProtocol::LAB_ID, Lab21NetProtocol::COMPONENT_ID),
+        (
+            Lab22WorkspaceRunner::LAB_ID,
+            Lab22WorkspaceRunner::COMPONENT_ID,
+        ),
+        (Lab23Scheduler::LAB_ID, Lab23Scheduler::COMPONENT_ID),
+        (
+            Lab24MemoryAllocatorC11::LAB_ID,
+            Lab24MemoryAllocatorC11::COMPONENT_ID,
+        ),
+        (Lab25Hypervisor::LAB_ID, Lab25Hypervisor::COMPONENT_ID),
+    ];
+
+    // Consolidação F9 (SSOT em labs_f9): padrão hífen alinhado em todos os labs F9
+    assert_eq!(Lab05GameEngine::COMPONENT_ID, "usf.lab05.game-engine");
+    assert_eq!(Lab08Browser::COMPONENT_ID, "usf.lab08.browser");
+    assert_eq!(Lab16WindowManager::COMPONENT_ID, "usf.lab16.window-manager");
+    assert_eq!(Lab17GuiToolkit::COMPONENT_ID, "usf.lab17.gui-toolkit");
+    assert_eq!(Lab19IdeWorkbench::COMPONENT_ID, "usf.lab19.ide-workbench");
+
+    let mut seen_lab_ids = BTreeSet::new();
+    let mut seen_component_ids = BTreeSet::new();
+
+    for (idx, (lab_id, component_id)) in canonical_components.iter().enumerate() {
+        let expected_lab_id = format!("LAB-{:02}", idx + 1);
+        let expected_prefix = format!("usf.lab{:02}.", idx + 1);
+        assert_eq!(*lab_id, expected_lab_id);
+        assert!(
+            component_id.starts_with(&expected_prefix),
+            "COMPONENT_ID '{component_id}' deve iniciar com '{expected_prefix}'"
+        );
+        assert!(
+            !component_id.contains('_'),
+            "COMPONENT_ID '{component_id}' deve usar padrão hífen (kebab-case), nunca underscore"
+        );
+        assert!(
+            seen_lab_ids.insert(*lab_id),
+            "LAB_ID duplicado detectado: {lab_id}"
+        );
+        assert!(
+            seen_component_ids.insert(*component_id),
+            "COMPONENT_ID duplicado detectado: {component_id}"
+        );
+    }
+
+    let expected_catalog_ids: BTreeSet<&str> =
+        CANONICAL_LAB_CATALOG.iter().map(|(id, _)| *id).collect();
+    assert_eq!(seen_lab_ids, expected_catalog_ids);
+    assert_eq!(seen_lab_ids.len(), CANONICAL_LAB_IDS.len());
+    assert_eq!(seen_component_ids.len(), 25);
 }
 
 // ============================================================================

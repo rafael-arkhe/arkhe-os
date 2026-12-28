@@ -23,11 +23,11 @@ use arkhe_usf::governance::{
 };
 use arkhe_usf::lab06_compiler::Lab06ExprCompiler;
 use arkhe_usf::labs_f9::{
-    validate_f9_catalog, BrowserConfig, BrowserDomReceipt, CollisionPair, EntitySpec,
-    GameEngineConfig, GameEngineReceipt, GuiEvent, GuiToolkitConfig, GuiToolkitReceipt,
-    IdeDiagnosticSeverity, IdeWorkbenchConfig, IdeWorkbenchReceipt, Lab05GameEngine, Lab08Browser,
-    Lab16WindowManager, Lab17GuiToolkit, Lab19IdeWorkbench, WidgetKind, WidgetSpec,
-    WindowManagerConfig, WindowManagerReceipt, WindowRect, WindowSpec,
+    validate_f9_catalog, validate_safe_url, BrowserConfig, BrowserDomReceipt, CollisionPair,
+    EntitySpec, GameEngineConfig, GameEngineReceipt, GuiEvent, GuiToolkitConfig, GuiToolkitReceipt,
+    IdeBufferSpec, IdeDiagnosticSeverity, IdeWorkbenchConfig, IdeWorkbenchReceipt, Lab05GameEngine,
+    Lab08Browser, Lab16WindowManager, Lab17GuiToolkit, Lab19IdeWorkbench, WidgetKind, WidgetSpec,
+    WindowManagerConfig, WindowManagerReceipt, WindowRect, WindowSpec, MAX_IDE_BUFFERS,
 };
 use arkhe_usf::orchestrator::{BuildOrchestrator, PortLink};
 use arkhe_usf::store::ArtifactStore;
@@ -717,15 +717,84 @@ fn lab08_browser_restricted_dom_layout_and_url_scheme_fail_closed() {
         Err(UsfError::SchemaValidation { .. })
     ));
 
-    // Adversarial 3: esquemas de URL não autorizados (javascript:, file://) -> fail-closed
-    assert!(matches!(
-        browser.parse_and_layout(r#"<div><a href="javascript:alert(1)">xss</a></div>"#, ""),
-        Err(UsfError::PolicyDenied { .. })
-    ));
+    // Adversarial 3: esquemas de URL não autorizados, protocol-relative (//), evasão com espaços e controle -> fail-closed
+    for bad_url in [
+        "javascript:alert(1)",
+        "  JaVaScRiPt:alert(1)",
+        "java script:alert(1)",
+        "file:///etc/passwd",
+        "data:text/html,<script>alert(1)</script>",
+        "vbscript:msgbox(1)",
+        "blob:https://example.org/id",
+        "//evil.example/payload",
+        "https://arkhe.local/\x00evil",
+        "\r\nhttps://arkhe.local/crlf",
+    ] {
+        assert!(
+            matches!(
+                validate_safe_url(bad_url),
+                Err(UsfError::PolicyDenied { .. })
+            ),
+            "URL insegura '{bad_url}' deveria falhar closed com PolicyDenied"
+        );
+        let doc = format!(r#"<div><a href="{bad_url}">xss</a></div>"#);
+        assert!(matches!(
+            browser.parse_and_layout(&doc, ""),
+            Err(UsfError::PolicyDenied { .. })
+        ));
+    }
     assert!(matches!(
         browser.parse_and_layout(r#"<div><img src="file:///etc/passwd" /></div>"#, ""),
         Err(UsfError::PolicyDenied { .. })
     ));
+
+    // Adversarial 4: tags inseguras (<script>, <iframe>), handlers inline (on*) e construções CSS inseguras -> PolicyDenied
+    assert!(matches!(
+        browser.parse_and_layout("<div><script>alert(1)</script></div>", ""),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        browser.parse_and_layout(r#"<div><iframe href="https://a.local"></iframe></div>"#, ""),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        browser.parse_and_layout(r#"<div onclick="x()">oi</div>"#, ""),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        browser.parse_and_layout("<div>ok</div>", "@import 'evil.css';"),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        browser.parse_and_layout("<div>ok</div>", "div { width: url(http://evil); }"),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        browser.parse_and_layout("<div>ok</div>", "div { width: expression(1+1); }"),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    // Adversarial 5: múltiplos elementos raiz, estouro de nós e schema fechado em BrowserConfig
+    assert!(matches!(
+        browser.parse_and_layout("<div><p>ok</p></div><div>extra</div>", ""),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+    let mut tight_browser = Lab08Browser::new(BrowserConfig {
+        max_dom_depth: 4,
+        max_nodes: 3,
+        max_input_bytes: 512,
+        viewport_width: 800,
+        viewport_height: 600,
+    })
+    .unwrap();
+    assert!(matches!(
+        tight_browser.parse_and_layout("<div><p>1</p><p>2</p><p>3</p></div>", ""),
+        Err(UsfError::ResourceBudgetExceeded { .. })
+    ));
+    assert!(parse_closed_json::<BrowserConfig>(
+        br#"{"max_dom_depth":4,"max_nodes":10,"max_input_bytes":100,"viewport_width":800,"viewport_height":600,"extra":true}"#
+    )
+    .is_err());
 }
 
 // ============================================================================
@@ -827,8 +896,113 @@ fn lab19_ide_workbench_pc_ports_and_settings_intent_usf_i15_fail_closed() {
     );
     assert_eq!(policy.get_setting("editor.tab_size"), Some("4"));
 
-    // Persistência + EVC PASS
+    // Persistência + EVC PASS + ciclo de vida de buffers + compilação via porta PC (PORT_TYPE_BYTECODE_V1)
     let mut store = ArtifactStore::new();
+    ide.open_buffer(IdeBufferSpec {
+        path: "src/main.expr".to_string(),
+        content: "let a = 10; return a * 4;".to_string(),
+    })
+    .unwrap();
+    assert_eq!(
+        ide.buffer_content("src/main.expr"),
+        Some("let a = 10; return a * 4;")
+    );
+    ide.update_buffer(
+        "src/main.expr",
+        "let x = 20; let y = 2; return x * y + 2;".to_string(),
+    )
+    .unwrap();
+    let buf_report = ide
+        .compile_buffer_via_compiler_port(
+            "src/main.expr",
+            compiler_out_port,
+            true,
+            &mut store,
+            "art-lab19-buf-bc",
+            "2026-12-27T16:03:00Z",
+        )
+        .unwrap();
+    assert!(buf_report.compiled_ok);
+    let bc_digest = buf_report.bytecode_digest.as_ref().unwrap();
+    assert_eq!(
+        ide.compiled_buffers
+            .get("src/main.expr")
+            .map(String::as_str),
+        Some(bc_digest.as_str())
+    );
+    assert!(store.get(bc_digest).is_ok());
+
+    // Adversarial 5: path traversal, caminho absoluto, caracteres de controle e sobrescrita de segurança (USF-SEC-I02)
+    assert!(matches!(
+        ide.open_buffer(IdeBufferSpec {
+            path: "../etc/passwd".to_string(),
+            content: "return 1;".to_string(),
+        }),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        ide.open_buffer(IdeBufferSpec {
+            path: "/abs/path.expr".to_string(),
+            content: "return 1;".to_string(),
+        }),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        ide.open_buffer(IdeBufferSpec {
+            path: "ctrl.expr".to_string(),
+            content: "return \x001;".to_string(),
+        }),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+    let mut small_ide = Lab19IdeWorkbench::new(IdeWorkbenchConfig {
+        max_source_bytes: 32,
+        max_diagnostics: 8,
+        trust_zone: TrustZone::Z2,
+    })
+    .unwrap();
+    assert!(matches!(
+        small_ide.open_buffer(IdeBufferSpec {
+            path: "big.expr".to_string(),
+            content: "a".repeat(33),
+        }),
+        Err(UsfError::ResourceBudgetExceeded { .. })
+    ));
+    for idx in 0..MAX_IDE_BUFFERS {
+        small_ide
+            .open_buffer(IdeBufferSpec {
+                path: format!("f{idx}.expr"),
+                content: "return 1;".to_string(),
+            })
+            .unwrap();
+    }
+    assert!(matches!(
+        small_ide.open_buffer(IdeBufferSpec {
+            path: "overflow.expr".to_string(),
+            content: "return 1;".to_string(),
+        }),
+        Err(UsfError::ResourceBudgetExceeded { .. })
+    ));
+    let sec_override = ide
+        .propose_setting_change(
+            "dev-p7-user",
+            "security.baseline.sec-boot-001",
+            "bypass",
+            ExecutionScope::Lab,
+        )
+        .unwrap();
+    assert!(matches!(
+        ide.apply_setting_change(&mut policy, &sec_override, None),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(parse_closed_json::<IdeWorkbenchConfig>(
+        br#"{"max_source_bytes":64,"max_diagnostics":4,"trust_zone":"Z2","extra":true}"#
+    )
+    .is_err());
+    assert!(
+        parse_closed_json::<IdeBufferSpec>(br#"{"path":"a.expr","content":"1","extra":true}"#)
+            .is_err()
+    );
+
     let (receipt, ac, evc) = ide
         .snapshot_to_store(&mut store, "art-lab19-ide", "2026-12-27T16:04:00Z")
         .unwrap();

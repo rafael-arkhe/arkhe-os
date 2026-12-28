@@ -16,7 +16,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
-const MAX_HEADER_INSPECT_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_HEADER_INSPECT_BYTES: usize = 64 * 1024;
 
 /// Limite máximo de bytes lidos em memória para inspeção estrutural de artefatos portáteis.
 pub const MAX_PORTABLE_ARTIFACT_BYTES: usize = 4 * 1024 * 1024;
@@ -129,8 +129,32 @@ pub async fn verify_artifact(
     // Gate 1: leitura do artefato, bloqueio fail-closed de magic bytes de pickle,
     // validação estrutural de formatos portáteis AGI e verificação de cabeçalho.
     if let Some(portable_kind) = PortableArtifactKind::from_filename(filename) {
-        let bytes = std::fs::read(path)
+        let mut file = File::open(path)
+            .map_err(|e| format!("Falha ao abrir artefato '{}': {}", path.display(), e))?;
+        let file_len = file
+            .metadata()
+            .map_err(|e| format!("Falha ao ler metadados de '{}': {}", path.display(), e))?
+            .len();
+        if file_len > MAX_PORTABLE_ARTIFACT_BYTES as u64 {
+            return Ok(blocked_result(
+                ArkheStatus::Verified,
+                ArkheStatus::Blocked,
+                ArkheStatus::Nonexistent,
+            ));
+        }
+
+        let mut bytes = Vec::new();
+        file.by_ref()
+            .take((MAX_PORTABLE_ARTIFACT_BYTES as u64).saturating_add(1))
+            .read_to_end(&mut bytes)
             .map_err(|e| format!("Falha ao ler conteúdo de '{}': {}", path.display(), e))?;
+        if bytes.len() > MAX_PORTABLE_ARTIFACT_BYTES {
+            return Ok(blocked_result(
+                ArkheStatus::Verified,
+                ArkheStatus::Blocked,
+                ArkheStatus::Nonexistent,
+            ));
+        }
         let portable_header_ok = match portable_kind {
             PortableArtifactKind::Rvqs => parse_portable_header(".rvqs", &bytes).is_ok(),
             PortableArtifactKind::TfLite => parse_portable_header(".tflite", &bytes).is_ok(),

@@ -4,9 +4,10 @@ use std::io::Read;
 use std::path::Path;
 
 pub fn parse<P: AsRef<Path>>(path: P) -> Result<Header, VerifyError> {
-    let mut file = File::open(path).map_err(|e| VerifyError::IoError(e.to_string()))?;
+    let file = File::open(path).map_err(|e| VerifyError::IoError(e.to_string()))?;
     let mut buffer = Vec::new();
-    file.read_to_end(&mut buffer)
+    file.take(crate::MAX_HEADER_INSPECT_BYTES as u64)
+        .read_to_end(&mut buffer)
         .map_err(|e| VerifyError::IoError(e.to_string()))?;
 
     if buffer.len() < 4 {

@@ -194,6 +194,24 @@ impl C11ArtifactBinding {
         Ok(self)
     }
 
+    /// Verifica a integridade dos arquivos-fonte C11 (`.h` + `.c`) e a presença dos
+    /// símbolos obrigatórios no cabeçalho, delegando para [`verify_c11_binding`].
+    pub fn verify_files(
+        repo_root: &Path,
+        header_rel: &str,
+        source_rel: &str,
+        required_header_symbols: &[&str],
+        sanitizers_required: Vec<String>,
+    ) -> Result<Self, UsfError> {
+        verify_c11_binding(
+            repo_root,
+            header_rel,
+            source_rel,
+            required_header_symbols,
+            sanitizers_required,
+        )
+    }
+
     pub(crate) fn extra_evidence_digests(&self) -> Vec<String> {
         let mut refs = Vec::new();
         if let Some(ref digest) = self.sanitizer_binary_sha256 {

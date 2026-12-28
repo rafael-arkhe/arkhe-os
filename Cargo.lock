@@ -383,6 +383,7 @@ dependencies = [
  "arkhe-l10n",
  "arkhe-os-core",
  "arkhe-runtime-client",
+ "arkhe-telemetry",
  "arkhe-usf",
  "axum",
  "blake3",
@@ -395,6 +396,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

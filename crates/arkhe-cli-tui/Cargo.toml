@@ -30,4 +30,6 @@ tokio = { workspace = true }
 
 [dev-dependencies]
 arkhe-cli-tui = { path = ".", features = ["test-utils"] }
+arkhe-telemetry = { workspace = true }
 axum = { workspace = true }
+tracing = { workspace = true }

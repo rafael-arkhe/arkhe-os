@@ -1,6 +1,25 @@
 use std::fmt;
 use std::path::Path;
 
+/// Limite máximo de bytes lidos para inspeção de cabeçalhos de artefatos (64 KiB).
+pub const MAX_HEADER_INSPECT_BYTES: usize = 64 * 1024;
+
+/// Limite máximo de bytes lidos para validação estrutural completa de artefatos portáteis (16 MiB).
+pub const MAX_PORTABLE_ARTIFACT_BYTES: usize = 16 * 1024 * 1024;
+
+/// Lê um arquivo de disco respeitando o teto `max_bytes` em modo fail-closed.
+///
+/// Quando `reject_truncated` é `true`, arquivos cujo tamanho exceda `max_bytes`
+/// são rejeitados com [`VerifyError::OutOfBounds`] sem alocar o arquivo inteiro.
+#[allow(dead_code)]
+pub(crate) fn read_bounded(
+    _path: &Path,
+    _max_bytes: usize,
+    _reject_truncated: bool,
+) -> Result<Vec<u8>, VerifyError> {
+    unimplemented!("contrato read_bounded pendente de implementação no commit seguinte")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
     pub format_name: String,

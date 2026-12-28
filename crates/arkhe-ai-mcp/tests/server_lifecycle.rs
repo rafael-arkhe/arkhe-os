@@ -203,9 +203,10 @@ fn arkhe_mcp_stdio_completes_initialize_tools_list_and_ping_roundtrip() {
         .iter()
         .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str))
         .collect();
-    assert_eq!(names.len(), 5, "esperadas 5 ferramentas únicas: {names:?}");
+    assert_eq!(names.len(), 6, "esperadas 6 ferramentas únicas: {names:?}");
     assert!(names.contains(&"arkhe_evidence_get"));
     assert!(names.contains(&"get_acal_snapshot"));
+    assert!(names.contains(&"arkhe_usf_status"));
     assert!(!names.contains(&"arkhe_get_evidence"));
 
     assert_eq!(parsed[2]["id"], 3);
@@ -319,7 +320,7 @@ fn test_mcp_tools_list_includes_annotations_and_resources_lifecycle() {
     let tools = parsed[1]["result"]["tools"]
         .as_array()
         .expect("tools/list deve retornar array");
-    assert_eq!(tools.len(), 5);
+    assert_eq!(tools.len(), 6);
     for tool in tools {
         let name = tool["name"].as_str().expect("nome da tool ausente");
         let annotations = tool

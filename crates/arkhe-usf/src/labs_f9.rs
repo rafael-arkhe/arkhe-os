@@ -34,7 +34,7 @@ use crate::contracts::{
     SCHEMA_UCC_V1,
 };
 use crate::governance::{PolicyDecision, PolicyEngine, SettingsIntent};
-use crate::lab06_compiler::Lab06ExprCompiler;
+use crate::lab06_compiler::{BytecodeProgram, Lab06ExprCompiler};
 use crate::labs::{bytecode_schema_ref, PORT_TYPE_BYTECODE_V1};
 use crate::store::ArtifactStore;
 
@@ -1548,30 +1548,62 @@ struct CssBoxRule {
     height: Option<u32>,
 }
 
+const FORBIDDEN_SECURITY_HTML_TAGS: &[&str] = &[
+    "script", "iframe", "object", "embed", "style", "svg", "form", "input", "link", "meta", "base",
+];
+
+const FORBIDDEN_CSS_CONSTRUCTS: &[&str] = &[
+    "@import",
+    "url(",
+    "expression(",
+    "javascript:",
+    "file://",
+    "data:",
+    "vbscript:",
+];
+
 fn is_valid_html_ident(s: &str) -> bool {
     !s.is_empty()
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// Valida uma URL de atributo HTML em modo *fail-closed*, permitindo apenas `https://`,
+/// `http://` ou caminhos relativos seguros (bloqueando caracteres de controle, URLs
+/// *protocol-relative* `//`, evasões com espaços internos e esquemas como `javascript:`,
+/// `file:`, `data:`, `vbscript:` e `blob:`).
+pub fn validate_safe_url(raw_url: &str) -> Result<(), UsfError> {
+    validate_url_attribute_value("href", raw_url)
+}
+
 fn validate_url_attribute_value(attr: &str, raw_value: &str) -> Result<(), UsfError> {
+    if raw_value.bytes().any(|b| b.is_ascii_control()) {
+        return Err(UsfError::PolicyDenied {
+            detail: format!("atributo de URL '{attr}' contém caracteres de controle proibidos"),
+        });
+    }
     let trimmed = raw_value.trim();
     if trimmed.is_empty() {
         return Err(UsfError::SchemaValidation {
             detail: format!("atributo de URL '{attr}' não pode ser vazio"),
         });
     }
-    if trimmed.bytes().any(|b| b.is_ascii_control()) {
+    if trimmed.starts_with("//") {
         return Err(UsfError::PolicyDenied {
-            detail: format!("atributo de URL '{attr}' contém caracteres de controle proibidos"),
+            detail: format!("URL protocol-relative em '{attr}': '{trimmed}' rejeitada fail-closed"),
         });
     }
 
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.starts_with("javascript:")
-        || lower.starts_with("file:")
-        || lower.starts_with("data:")
-        || lower.starts_with("vbscript:")
+    let compact_lower: String = trimmed
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    if compact_lower.starts_with("javascript:")
+        || compact_lower.starts_with("file:")
+        || compact_lower.starts_with("data:")
+        || compact_lower.starts_with("vbscript:")
+        || compact_lower.starts_with("blob:")
     {
         return Err(UsfError::PolicyDenied {
             detail: format!(
@@ -1580,12 +1612,13 @@ fn validate_url_attribute_value(attr: &str, raw_value: &str) -> Result<(), UsfEr
         });
     }
 
+    let lower = trimmed.to_ascii_lowercase();
     if lower.starts_with("https://") || lower.starts_with("http://") {
         return Ok(());
     }
 
-    if let Some(colon_idx) = lower.find(':') {
-        let before_colon = &lower[..colon_idx];
+    if let Some(colon_idx) = compact_lower.find(':') {
+        let before_colon = &compact_lower[..colon_idx];
         if !before_colon.contains('/') && !before_colon.contains('?') && !before_colon.contains('#')
         {
             return Err(UsfError::PolicyDenied {
@@ -1609,10 +1642,14 @@ fn is_url_attribute(attr_name: &str) -> bool {
 fn parse_restricted_css(css: &str) -> Result<BTreeMap<String, CssBoxRule>, UsfError> {
     let mut rules: BTreeMap<String, CssBoxRule> = BTreeMap::new();
     let lower_css = css.to_ascii_lowercase();
-    if lower_css.contains("javascript:") || lower_css.contains("file://") {
-        return Err(UsfError::PolicyDenied {
-            detail: "CSS contém esquema de URL não autorizado (javascript:/file://)".to_string(),
-        });
+    for forbidden in FORBIDDEN_CSS_CONSTRUCTS {
+        if lower_css.contains(forbidden) {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "construção CSS insegura '{forbidden}' bloqueada fail-closed (LAB-08)"
+                ),
+            });
+        }
     }
 
     let mut rest = css.trim();
@@ -1705,6 +1742,13 @@ fn parse_tag_attributes(raw_attrs: &str) -> Result<BTreeMap<String, String>, Usf
                 detail: format!("nome de atributo HTML inválido: '{name}'"),
             });
         }
+        if name.starts_with("on") {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "atributo HTML inseguro '{name}' (handler inline) bloqueado fail-closed"
+                ),
+            });
+        }
         while i < bytes.len() && bytes[i].is_ascii_whitespace() {
             i += 1;
         }
@@ -1741,10 +1785,14 @@ fn parse_tag_attributes(raw_attrs: &str) -> Result<BTreeMap<String, String>, Usf
         }
         if name == "style" {
             let lower_style = value.to_ascii_lowercase();
-            if lower_style.contains("javascript:") || lower_style.contains("file://") {
-                return Err(UsfError::PolicyDenied {
-                    detail: "atributo style contém esquema de URL não autorizado".to_string(),
-                });
+            for forbidden in FORBIDDEN_CSS_CONSTRUCTS {
+                if lower_style.contains(forbidden) {
+                    return Err(UsfError::PolicyDenied {
+                        detail: format!(
+                            "atributo style contém construção CSS insegura '{forbidden}'"
+                        ),
+                    });
+                }
             }
         }
         if attrs.insert(name.clone(), value).is_some() {
@@ -1755,6 +1803,35 @@ fn parse_tag_attributes(raw_attrs: &str) -> Result<BTreeMap<String, String>, Usf
     }
 
     Ok(attrs)
+}
+
+fn find_html_tag_end(slice: &str) -> Option<usize> {
+    let bytes = slice.as_bytes();
+    let mut quote: Option<u8> = None;
+    for (idx, &b) in bytes.iter().enumerate() {
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'>' => return Some(idx),
+            None => {}
+        }
+    }
+    None
+}
+
+fn has_unquoted_lt(s: &str) -> bool {
+    let mut quote: Option<u8> = None;
+    for b in s.bytes() {
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if b == b'"' || b == b'\'' => quote = Some(b),
+            None if b == b'<' => return true,
+            None => {}
+        }
+    }
+    false
 }
 
 fn compute_dom_layout(
@@ -1862,7 +1939,7 @@ impl Lab08Browser {
 
         while i < bytes.len() {
             if bytes[i] == b'<' {
-                let Some(rel_end) = html[i + 1..].find('>') else {
+                let Some(rel_end) = find_html_tag_end(&html[i + 1..]) else {
                     return Err(UsfError::SchemaValidation {
                         detail: "tag HTML malformada: '>' ausente".to_string(),
                     });
@@ -1870,7 +1947,7 @@ impl Lab08Browser {
                 let inner = html[i + 1..i + 1 + rel_end].trim();
                 i += rel_end + 2;
 
-                if inner.is_empty() || inner.contains('<') {
+                if inner.is_empty() || has_unquoted_lt(inner) {
                     return Err(UsfError::SchemaValidation {
                         detail: format!("tag HTML malformada: '<{inner}>'"),
                     });
@@ -1916,6 +1993,13 @@ impl Lab08Browser {
                     if !is_valid_html_ident(&tag) {
                         return Err(UsfError::SchemaValidation {
                             detail: format!("nome de tag HTML inválido: '{tag_raw}'"),
+                        });
+                    }
+                    if FORBIDDEN_SECURITY_HTML_TAGS.contains(&tag.as_str()) {
+                        return Err(UsfError::PolicyDenied {
+                            detail: format!(
+                                "tag HTML insegura '<{tag}>' bloqueada fail-closed (LAB-08)"
+                            ),
                         });
                     }
                     let depth = stack.len() + 1;
@@ -2177,9 +2261,68 @@ pub struct IdeWorkbenchReceipt {
     pub state_digest: String,
 }
 
+/// Limite determinístico padrão de buffers abertos simultaneamente no Workbench IDE (`LAB-19`).
+pub const MAX_IDE_BUFFERS: usize = 32;
+
+/// Especificação fechada de abertura de buffer no Workbench IDE (`LAB-19`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdeBufferSpec {
+    pub path: String,
+    pub content: String,
+}
+
+fn validate_ide_buffer_path(path: &str) -> Result<(), UsfError> {
+    if path.is_empty()
+        || path.len() > 256
+        || path.starts_with('/')
+        || path.contains("..")
+        || path.contains('\\')
+        || path
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "caminho de buffer inválido ou traversal rejeitado fail-closed: '{path}'"
+            ),
+        });
+    }
+    Ok(())
+}
+
+fn validate_ide_buffer_content(
+    content: &str,
+    max_bytes: usize,
+    trust_zone: TrustZone,
+) -> Result<(), UsfError> {
+    if content.len() > max_bytes {
+        return Err(UsfError::ResourceBudgetExceeded {
+            zone: trust_zone,
+            detail: format!(
+                "conteúdo do buffer ({} bytes) excede max_source_bytes ({max_bytes})",
+                content.len()
+            ),
+        });
+    }
+    if content
+        .bytes()
+        .any(|b| b.is_ascii_control() && b != b'\n' && b != b'\r' && b != b'\t')
+    {
+        return Err(UsfError::SchemaValidation {
+            detail:
+                "conteúdo de buffer com caracteres de controle não permitidos rejeitado fail-closed"
+                    .to_string(),
+        });
+    }
+    Ok(())
+}
+
 #[derive(Serialize)]
 struct IdeWorkbenchStatePreimage<'a> {
     compilations_run: usize,
+    buffers: &'a BTreeMap<String, String>,
+    compiled_buffers: &'a BTreeMap<String, String>,
     diagnostics: &'a [IdeDiagnostic],
     last_bytecode_digest: &'a Option<String>,
     applied_settings: &'a BTreeMap<String, String>,
@@ -2190,6 +2333,8 @@ struct IdeWorkbenchStatePreimage<'a> {
 #[derive(Debug, Clone)]
 pub struct Lab19IdeWorkbench {
     pub config: IdeWorkbenchConfig,
+    pub buffers: BTreeMap<String, String>,
+    pub compiled_buffers: BTreeMap<String, String>,
     pub compilations_run: usize,
     pub diagnostics: Vec<IdeDiagnostic>,
     pub last_bytecode_digest: Option<String>,
@@ -2211,11 +2356,54 @@ impl Lab19IdeWorkbench {
         }
         Ok(Self {
             config,
+            buffers: BTreeMap::new(),
+            compiled_buffers: BTreeMap::new(),
             compilations_run: 0,
             diagnostics: Vec::new(),
             last_bytecode_digest: None,
             applied_settings: BTreeMap::new(),
         })
+    }
+
+    /// Abre um novo buffer validando caminho relativo, orçamento de tamanho e caracteres de controle.
+    pub fn open_buffer(&mut self, spec: IdeBufferSpec) -> Result<(), UsfError> {
+        validate_ide_buffer_path(&spec.path)?;
+        validate_ide_buffer_content(
+            &spec.content,
+            self.config.max_source_bytes,
+            self.config.trust_zone,
+        )?;
+        if !self.buffers.contains_key(&spec.path) && self.buffers.len() >= MAX_IDE_BUFFERS {
+            return Err(UsfError::ResourceBudgetExceeded {
+                zone: self.config.trust_zone,
+                detail: format!("número de buffers excede MAX_IDE_BUFFERS ({MAX_IDE_BUFFERS})"),
+            });
+        }
+        self.buffers.insert(spec.path, spec.content);
+        Ok(())
+    }
+
+    /// Atualiza o conteúdo de um buffer já aberto no Workbench.
+    pub fn update_buffer(&mut self, path: &str, content: String) -> Result<(), UsfError> {
+        validate_ide_buffer_path(path)?;
+        validate_ide_buffer_content(
+            &content,
+            self.config.max_source_bytes,
+            self.config.trust_zone,
+        )?;
+        let Some(slot) = self.buffers.get_mut(path) else {
+            return Err(UsfError::ArtifactNotFound {
+                digest: format!("buffer:{path}"),
+            });
+        };
+        *slot = content;
+        Ok(())
+    }
+
+    /// Consulta o conteúdo atual de um buffer pelo caminho relativo.
+    #[must_use]
+    pub fn buffer_content(&self, path: &str) -> Option<&str> {
+        self.buffers.get(path).map(String::as_str)
     }
 
     pub fn compiler_input_port() -> PortContract {
@@ -2230,14 +2418,12 @@ impl Lab19IdeWorkbench {
         }
     }
 
-    /// Executa compilação determinística via `Lab06ExprCompiler` após validar compatibilidade
-    /// explícita de porta `PC` (`USF-PC-COMPAT`) e registra diagnósticos no Workbench `P7`.
-    pub fn compile_via_compiler_port(
+    fn compile_via_compiler_port_inner(
         &mut self,
         source: &str,
         compiler_out_port: &PortContract,
         policy_allowed: bool,
-    ) -> Result<IdeCompileReport, UsfError> {
+    ) -> Result<(IdeCompileReport, Option<BytecodeProgram>), UsfError> {
         let in_port = Self::compiler_input_port();
         check_port_compatibility(compiler_out_port, &in_port, policy_allowed)?;
 
@@ -2278,13 +2464,16 @@ impl Lab19IdeWorkbench {
                 };
                 self.diagnostics.push(diag.clone());
                 self.last_bytecode_digest = Some(bytecode_digest.clone());
-                Ok(IdeCompileReport {
-                    source_digest,
-                    bytecode_digest: Some(bytecode_digest),
-                    instruction_count: program.instructions.len(),
-                    diagnostics: vec![diag],
-                    compiled_ok: true,
-                })
+                Ok((
+                    IdeCompileReport {
+                        source_digest,
+                        bytecode_digest: Some(bytecode_digest),
+                        instruction_count: program.instructions.len(),
+                        diagnostics: vec![diag],
+                        compiled_ok: true,
+                    },
+                    Some(program),
+                ))
             }
             Err(err) => {
                 let diag = IdeDiagnostic {
@@ -2293,15 +2482,66 @@ impl Lab19IdeWorkbench {
                     message: err.to_string(),
                 };
                 self.diagnostics.push(diag.clone());
-                Ok(IdeCompileReport {
-                    source_digest,
-                    bytecode_digest: None,
-                    instruction_count: 0,
-                    diagnostics: vec![diag],
-                    compiled_ok: false,
-                })
+                Ok((
+                    IdeCompileReport {
+                        source_digest,
+                        bytecode_digest: None,
+                        instruction_count: 0,
+                        diagnostics: vec![diag],
+                        compiled_ok: false,
+                    },
+                    None,
+                ))
             }
         }
+    }
+
+    /// Executa compilação determinística via `Lab06ExprCompiler` após validar compatibilidade
+    /// explícita de porta `PC` (`USF-PC-COMPAT`) e registra diagnósticos no Workbench `P7`.
+    pub fn compile_via_compiler_port(
+        &mut self,
+        source: &str,
+        compiler_out_port: &PortContract,
+        policy_allowed: bool,
+    ) -> Result<IdeCompileReport, UsfError> {
+        let (report, _program) =
+            self.compile_via_compiler_port_inner(source, compiler_out_port, policy_allowed)?;
+        Ok(report)
+    }
+
+    /// Compila um buffer aberto via porta `PC` (`PORT_TYPE_BYTECODE_V1`) e persiste o
+    /// `BytecodeProgram` canônico no `ArtifactStore` quando a compilação obtém êxito.
+    pub fn compile_buffer_via_compiler_port(
+        &mut self,
+        buffer_path: &str,
+        compiler_out_port: &PortContract,
+        policy_allowed: bool,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<IdeCompileReport, UsfError> {
+        let Some(source) = self.buffers.get(buffer_path).cloned() else {
+            return Err(UsfError::ArtifactNotFound {
+                digest: format!("buffer:{buffer_path}"),
+            });
+        };
+        let (report, maybe_program) =
+            self.compile_via_compiler_port_inner(&source, compiler_out_port, policy_allowed)?;
+        if let Some(program) = maybe_program {
+            let payload = canonicalize_struct(&program)?;
+            let ac = store.store_payload(
+                artifact_id,
+                payload.as_bytes(),
+                CanonicalizationMode::Utf8NfcRfc8785Jcs,
+                "application/json",
+                Lab06ExprCompiler::COMPONENT_ID,
+                Vec::new(),
+                created_at_utc,
+            )?;
+            self.compiled_buffers
+                .insert(buffer_path.to_string(), ac.content_digest);
+        }
+        Ok(report)
     }
 
     /// Emite um `SettingsIntent` obrigatório para mutação de configuração no Workbench `P7`
@@ -2363,6 +2603,8 @@ impl Lab19IdeWorkbench {
     ) -> Result<(IdeWorkbenchReceipt, ArtifactContract, EvidenceContract), UsfError> {
         let state_digest = canonical_struct_digest(&IdeWorkbenchStatePreimage {
             compilations_run: self.compilations_run,
+            buffers: &self.buffers,
+            compiled_buffers: &self.compiled_buffers,
             diagnostics: &self.diagnostics,
             last_bytecode_digest: &self.last_bytecode_digest,
             applied_settings: &self.applied_settings,

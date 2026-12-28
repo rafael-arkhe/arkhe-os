@@ -1,3 +1,6 @@
+> [!WARNING]
+> **Repositório consolidado (somente leitura):** este repositório (`rafael-arkhe/arkhe-os`) foi consolidado no monorepo unificado [**`rafael-arkhe/arkhe-chain`**](https://github.com/rafael-arkhe/arkhe-chain). O desenvolvimento ativo da camada Arkhe OS (incluindo `crates/arkhe-mobile` e esta documentação) continua em [`rafael-arkhe/arkhe-chain/os/`](https://github.com/rafael-arkhe/arkhe-chain/tree/main/os).
+
 # Guia de Instalação e Execução para Dispositivos Móveis (Android & iOS)
 
 O Arkhe OS foi projetado desde a sua concepção para ser leve, seguro e capaz de ser executado diretamente em hardware móvel de borda (Android e iOS) através do crate C-ABI `arkhe-mobile`.
@@ -44,8 +47,8 @@ No app Termux instalado no seu dispositivo Android:
 pkg update && pkg install -y git rust clang make
 
 # 2. Clonar o repositório
-git clone https://github.com/arkhe-os/arkhe.git
-cd arkhe
+git clone https://github.com/rafael-arkhe/arkhe-os.git
+cd arkhe-os
 
 # 3. Executar o instalador para ambiente móvel
 bash scripts/install-mobile.sh
@@ -78,6 +81,11 @@ class ArkheMobile {
 }
 ```
 
+> [!NOTE]
+> **Transparência epistêmica (comportamento real nesta revisão):**
+> - `arkhe_mobile_init` aceita `enable_pqc` na configuração, mas retorna `pqc_active: false` nesta revisão (não há criptografia pós-quântica ativa no runtime móvel).
+> - `arkhe_mobile_execute_mcp` opera em modo *fail-closed* e retorna `status: "unavailable"` (`fail_closed: true`) por não haver modelo verificado vinculado (alinhado ao [`README.md`](../README.md#o-que-funciona-hoje-transparência-de-status)).
+
 ---
 
 ## 4. Integração no iOS (Xcode / Swift)
@@ -98,12 +106,18 @@ func initArkheMobile() {
     if let configCStr = config.cString(using: .utf8) {
         if let resPtr = arkhe_mobile_init(configCStr) {
             let response = String(cString: resPtr)
+            // Nesta revisão, arkhe_mobile_init retorna pqc_active: false
             print("Arkhe iOS Init: \(response)")
             arkhe_mobile_free_string(resPtr)
         }
     }
 }
 ```
+
+> [!NOTE]
+> **Transparência epistêmica (comportamento real nesta revisão):**
+> - Mesmo enviando `"enable_pqc":true`, `arkhe_mobile_init` retorna `pqc_active: false` nesta revisão (junto com `pqc_requested: true`).
+> - Caso invoque `arkhe_mobile_execute_mcp` via Swift/C-ABI, a função opera em modo *fail-closed* e retorna `status: "unavailable"` (`fail_closed: true`) por não haver modelo verificado vinculado (alinhado ao [`README.md`](../README.md#integração-móvel-android-e-ios)).
 
 ---
 

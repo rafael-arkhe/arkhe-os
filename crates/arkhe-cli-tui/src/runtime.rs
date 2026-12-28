@@ -152,7 +152,6 @@ pub struct RuntimeDataSource {
     config: RuntimeConfig,
     snapshot: Arc<RwLock<RuntimeSnapshot>>,
     client: reqwest::Client,
-    exec_client: reqwest::Client,
     runtime: Arc<tokio::runtime::Runtime>,
     stop_flag: Arc<AtomicBool>,
     refresh_signal: Arc<(Mutex<u64>, Condvar)>,
@@ -171,9 +170,6 @@ impl RuntimeDataSource {
         let client = build_http_client(config.poll_timeout, config.poll_timeout)
             .expect("construir cliente HTTP endurecido para polling");
 
-        let exec_client = build_http_client(config.poll_timeout, config.execute_timeout)
-            .expect("construir cliente HTTP endurecido para execução");
-
         let runtime = Arc::new(
             tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(1)
@@ -188,7 +184,6 @@ impl RuntimeDataSource {
             config,
             snapshot: Arc::new(RwLock::new(initial)),
             client,
-            exec_client,
             runtime,
             stop_flag: Arc::new(AtomicBool::new(false)),
             refresh_signal: Arc::new((Mutex::new(0), Condvar::new())),
@@ -796,11 +791,11 @@ impl DataSource for RuntimeDataSource {
             },
         };
 
-        let sdk = ArkheRuntimeClient::with_credentials_and_client(
+        let sdk = ArkheRuntimeClient::with_credentials_and_timeout(
             runtime_url,
             credentials,
             requested_by.clone(),
-            self.exec_client.clone(),
+            self.config.execute_timeout,
         )
         .map_err(|err| err.to_string())?;
 

@@ -650,6 +650,7 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
             &missing_eval,
             false,
             Some(120),
+            Some(180),
             DEFAULT_MAX_CALIBRATION_ECE_BP
         ),
         AgiEpistemicStatus::Missing
@@ -666,6 +667,7 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
             &expired_eval,
             false,
             Some(120),
+            Some(180),
             DEFAULT_MAX_CALIBRATION_ECE_BP
         ),
         AgiEpistemicStatus::Expired
@@ -682,6 +684,7 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
             &invalid_eval,
             false,
             Some(120),
+            Some(180),
             DEFAULT_MAX_CALIBRATION_ECE_BP
         ),
         AgiEpistemicStatus::Invalid
@@ -695,7 +698,13 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         "2026-12-27T12:01:00Z",
     );
     assert_eq!(
-        evaluate_agi_epistemic_status(&verified_eval, false, None, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        evaluate_agi_epistemic_status(
+            &verified_eval,
+            false,
+            None,
+            Some(180),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
         AgiEpistemicStatus::Hold
     );
     assert_eq!(
@@ -703,6 +712,17 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
             &verified_eval,
             false,
             Some(150),
+            None,
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
+        AgiEpistemicStatus::Hold
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(
+            &verified_eval,
+            false,
+            Some(150),
+            Some(180),
             DEFAULT_MAX_CALIBRATION_ECE_BP
         ),
         AgiEpistemicStatus::Verified
@@ -712,6 +732,7 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
             &verified_eval,
             true,
             Some(150),
+            Some(180),
             DEFAULT_MAX_CALIBRATION_ECE_BP
         ),
         AgiEpistemicStatus::Hold
@@ -721,6 +742,7 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
             &verified_eval,
             false,
             Some(450),
+            Some(180),
             DEFAULT_MAX_CALIBRATION_ECE_BP
         ),
         AgiEpistemicStatus::Hold
@@ -858,7 +880,7 @@ fn s8_agi_four_subviews_navigation_filtering_empty_state_and_normative_gates() {
     assert!(missing_view.contains(USF_TELEMETRY_FAIL_CLOSED_TAG));
     assert!(missing_view.contains("tau=MISSING"));
 
-    // Carrega telemetria viva 25/25 VERIFIED sem métricas de calibração -> degrada fail-closed para HOLD
+    // Carrega telemetria viva 25/25 VERIFIED -> sem calibração medida, degrada fail-closed para HOLD (HIPÓTESE)
     assert!(app.usf.agi.dispatch_consent_scope.is_none());
     app.usf.emit_and_load_live_telemetry(
         "2026-12-27T12:00:00Z",
@@ -873,12 +895,14 @@ fn s8_agi_four_subviews_navigation_filtering_empty_state_and_normative_gates() {
         render_frame_and_has_verified_green(180, 38, &mut app, &infer, &data, Locale::PtBr);
     assert!(!has_green_hold);
     assert!(hold_view.contains("tau=HOLD"));
+    assert!(hold_view.contains("HOLD (HIPÓTESE)"));
+    assert!(hold_view.contains("não medido"));
     assert!(!hold_view.contains("180bps"));
     assert!(!hold_view.contains("210bps"));
 
-    // Com calibração explícita medida dentro do limite -> estado AGI transita para VERIFIED
+    // Com calibração medida válida -> estado AGI transita para VERIFIED
     app.usf.agi.calibration_ece_bp = Some(150);
-    app.usf.agi.calibration_brier_bp = Some(190);
+    app.usf.agi.calibration_brier_bp = Some(180);
     assert_eq!(
         app.usf.agi.epistemic_status(&app.usf.telemetry_evaluation),
         AgiEpistemicStatus::Verified
@@ -1000,10 +1024,10 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
     assert!(!app.show_detail);
 
-    // 1b) Com consent_scope e calibração explícitos -> ainda bloqueado fail-closed por Freeze Gate: NOT_AUTHORIZED
+    // 1b) Com consent_scope presente e calibração medida -> ainda bloqueado fail-closed por Freeze Gate: NOT_AUTHORIZED
     app.usf.agi.dispatch_consent_scope = Some("lgpd.audit.read".to_string());
     app.usf.agi.calibration_ece_bp = Some(150);
-    app.usf.agi.calibration_brier_bp = Some(190);
+    app.usf.agi.calibration_brier_bp = Some(180);
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('t')));
     assert_eq!(
         app.usf
@@ -1187,7 +1211,9 @@ fn s8_agi_default_state_fails_closed_without_fabricated_calibration_or_consent()
 
     let (hold_banner, _) = state.telemetry_banner_text_and_style(&verified_telemetry);
     assert!(hold_banner.contains("tau=HOLD"));
-    assert!(hold_banner.contains("ECE=ausente/"));
+    assert!(hold_banner.contains("HOLD (HIPÓTESE)"));
+    assert!(hold_banner.contains("ECE=não medido/"));
+    assert!(hold_banner.contains("Brier=não medido"));
     assert!(!hold_banner.contains("180bps"));
     assert!(!hold_banner.contains("210bps"));
     assert!(!hold_banner.contains("tau=VERIFIED"));

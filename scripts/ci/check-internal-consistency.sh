@@ -101,8 +101,37 @@ if [ "$legacy_url_found" -ne 0 ]; then
     exit 1
 fi
 
-# 6. Confirmar pinagem SHA-40 do workflow reutilizável reusable-trivy-scan.yml em security.yml e packaging.yml
-echo "6. Verificando pinagem SHA-40 de reusable-trivy-scan.yml em .github/workflows/..."
+# 6. Confirmar varredura Trivy fail-closed pinada em SHA-40 nos workflows de packaging e security
+echo "6. Verificando passo Trivy fail-closed (SHA-40 + exit-code: '1') em packaging.yml e security.yml..."
+trivy_missing=0
+
+check_trivy_workflow() {
+    local rel_wf="$1"
+    local wf_file="$REPO_ROOT/$rel_wf"
+    if [ ! -f "$wf_file" ]; then
+        echo "Erro: Workflow obrigatório '$rel_wf' não encontrado!"
+        trivy_missing=1
+        return
+    fi
+    if ! grep -Eq '^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*aquasecurity/trivy-action@[0-9a-f]{40}([[:space:]]|$|#)' "$wf_file"; then
+        echo "Erro: '$rel_wf' deve declarar 'aquasecurity/trivy-action@<SHA40>' pinado em 40 caracteres hexadecimais!"
+        trivy_missing=1
+    fi
+    if ! grep -Eq "^[[:space:]]*exit-code:[[:space:]]*'1'([[:space:]]*#.*)?$" "$wf_file"; then
+        echo "Erro: '$rel_wf' deve declarar \"exit-code: '1'\" (fail-closed) na varredura Trivy!"
+        trivy_missing=1
+    fi
+}
+
+check_trivy_workflow ".github/workflows/packaging.yml"
+check_trivy_workflow ".github/workflows/security.yml"
+
+if [ "$trivy_missing" -ne 0 ]; then
+    exit 1
+fi
+
+# 7. Confirmar pinagem SHA-40 do workflow reutilizável reusable-trivy-scan.yml em security.yml e packaging.yml
+echo "7. Verificando pinagem SHA-40 de reusable-trivy-scan.yml em .github/workflows/..."
 TRIVY_WORKFLOW_RE='rafael-arkhe/arkhe/\.github/workflows/reusable-trivy-scan\.yml@'
 trivy_pin_error=0
 for wf_rel in ".github/workflows/security.yml" ".github/workflows/packaging.yml"; do
@@ -130,8 +159,50 @@ if [ "$trivy_pin_error" -ne 0 ]; then
     exit 1
 fi
 
-# 7. Verificar endurecimento dos Dockerfiles de produção (distroless nonroot sem bash/curl)
-echo "7. Verificando endurecimento distroless não-root em Dockerfile, Dockerfile.mcp e Dockerfile.all..."
+# 8. Confirmar que todos os Dockerfile* declaram USER não-root no estágio final
+echo "8. Verificando que todos os Dockerfile* declaram USER não-root no estágio final..."
+dockerfile_root_violation=0
+while IFS= read -r -d '' dockerfile_path; do
+    rel_dockerfile="${dockerfile_path#"$REPO_ROOT/"}"
+    final_user="$(
+        awk '
+            /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+            {
+                line = $0
+                sub(/^[[:space:]]+/, "", line)
+                upper = toupper(line)
+                if (upper ~ /^FROM[[:space:]]+/) {
+                    final_user = ""
+                    next
+                }
+                if (upper ~ /^USER[[:space:]]+/) {
+                    sub(/^[^[:space:]]+[[:space:]]+/, "", line)
+                    sub(/[[:space:]]*#.*$/, "", line)
+                    sub(/[[:space:]]+$/, "", line)
+                    final_user = line
+                }
+            }
+            END { print final_user }
+        ' "$dockerfile_path"
+    )"
+    user_part="${final_user%%:*}"
+    user_part_lower="$(printf '%s' "$user_part" | tr '[:upper:]' '[:lower:]')"
+    if [ -z "$user_part_lower" ] || [ "$user_part_lower" = "root" ] || [ "$user_part_lower" = "0" ]; then
+        echo "Erro: FAIL_CLOSED: Dockerfile '$rel_dockerfile' não declara USER não-root no estágio final (encontrado: '${final_user:-<ausente>}')."
+        dockerfile_root_violation=1
+    fi
+done < <(
+    find "$REPO_ROOT" \
+        \( -path "$REPO_ROOT/.git" -o -path "$REPO_ROOT/target" \) -prune -o \
+        -type f \( -name 'Dockerfile' -o -name 'Dockerfile.*' -o -name '*.Dockerfile' \) -print0
+)
+
+if [ "$dockerfile_root_violation" -ne 0 ]; then
+    exit 1
+fi
+
+# 9. Verificar endurecimento dos Dockerfiles de produção (distroless nonroot sem bash/curl)
+echo "9. Verificando endurecimento distroless não-root em Dockerfile, Dockerfile.mcp e Dockerfile.all..."
 dockerfile_errors=0
 
 check_prod_dockerfile() {

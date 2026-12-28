@@ -2,6 +2,9 @@ use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use arkhe_l10n::Locale;
+use arkhe_usf::ac_matrix_telemetry::{
+    emit_live_ac_matrix_telemetry, write_telemetry_snapshot_jcs, DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
+};
 use arkhe_usf::canonical::{canonical_struct_digest, canonicalize_struct, sha256_digest};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::backend::TestBackend;
@@ -11,11 +14,13 @@ use arkhe_cli_tui::app::{App, Screen};
 use arkhe_cli_tui::data::{DataSource, MockDataSource};
 use arkhe_cli_tui::runner::{draw_with_locale, handle_key};
 use arkhe_cli_tui::screens::{
-    ArkheUsfJcsExporter, InferState, UsfCategoryFilter, UsfInspectionTarget, UsfJcsExportError,
-    UsfJcsExporter, UsfNormativeGateFilter, UsfSubView, CANONICAL_NEG_VECTORS,
-    CANONICAL_XCF_FINDINGS, USF_FREEZE_GATE_BANNER, USF_FREEZE_GATE_STATUS,
-    USF_POLICY_AUTHORITY_ID, USF_RC4_PROVENANCE_GATE, USF_UI_AUTHORITY_NOTICE,
+    ArkheUsfJcsExporter, InferState, TelemetryFreshnessStatus, UsfCategoryFilter,
+    UsfInspectionTarget, UsfJcsExportError, UsfJcsExporter, UsfNormativeGateFilter, UsfSubView,
+    CANONICAL_NEG_VECTORS, CANONICAL_XCF_FINDINGS, USF_FREEZE_GATE_BANNER, USF_FREEZE_GATE_STATUS,
+    USF_POLICY_AUTHORITY_ID, USF_RC4_PROVENANCE_GATE, USF_TELEMETRY_FAIL_CLOSED_TAG,
+    USF_UI_AUTHORITY_NOTICE,
 };
+use arkhe_cli_tui::theme::Palette;
 
 fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
@@ -335,4 +340,274 @@ fn s8_jcs_rfc8785_export_fails_closed_on_empty_selection_and_tampered_normative_
     ));
 
     let _ = fs::remove_dir_all(&temp_dir);
+}
+
+fn render_frame_and_has_verified_green(
+    width: u16,
+    height: u16,
+    app: &mut App,
+    infer_state: &InferState,
+    data: &dyn DataSource,
+    locale: Locale,
+) -> (String, bool) {
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend).expect("criar terminal de teste");
+    terminal
+        .draw(|f| draw_with_locale(f, app, infer_state, data, locale))
+        .expect("renderizar frame");
+    let buffer = terminal.backend().buffer();
+    let content = buffer.content();
+    let w = width as usize;
+    let mut s8_start_row = None;
+    let mut s8_has_green = false;
+    for row in 0..(height as usize) {
+        let row_cells = &content[row * w..(row + 1) * w];
+        let row_text: String = row_cells.iter().map(|cell| cell.symbol()).collect();
+        if s8_start_row.is_none() && row_text.contains("USF P7 · Unified Studio") {
+            s8_start_row = Some(row);
+        }
+        if s8_start_row.is_some()
+            && row + 1 < height as usize
+            && row_cells.iter().any(|cell| cell.fg == Palette::VERIFIED)
+        {
+            s8_has_green = true;
+        }
+    }
+    assert!(
+        s8_start_row.is_some(),
+        "cabeçalho da tela S8 'USF P7 · Unified Studio' não encontrado no buffer"
+    );
+    let text: String = content.iter().map(|cell| cell.symbol()).collect();
+    (text, s8_has_green)
+}
+
+#[test]
+fn s8_renders_live_verified_ac_matrix_telemetry_with_honest_declared_labs() {
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+    let temp_dir = unique_temp_dir("usf-s8-telemetry-verified");
+    let telemetry_path = temp_dir.join("ac_matrix_telemetry.json");
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('8')));
+    assert_eq!(app.screen, Screen::UsfStudio);
+
+    let measured_at = "2026-12-27T12:00:00Z";
+    let evaluated_at = "2026-12-27T12:02:00Z";
+    let snapshot = emit_live_ac_matrix_telemetry(measured_at, DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+        .expect("emitir telemetria viva AC-01..AC-16");
+    write_telemetry_snapshot_jcs(&telemetry_path, &snapshot).expect("gravar snapshot JCS em disco");
+
+    app.usf.load_telemetry_file(&telemetry_path, evaluated_at);
+    assert_eq!(
+        app.usf.telemetry_evaluation.status,
+        TelemetryFreshnessStatus::Verified
+    );
+    assert_eq!(app.usf.telemetry_evaluation.age_seconds, Some(120));
+
+    let (rendered, has_green) =
+        render_frame_and_has_verified_green(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(
+        has_green,
+        "estado VERIFIED deve destacar telemetria verificada"
+    );
+    assert!(
+        rendered.contains("16/16 AC PASS"),
+        "faltou 16/16 AC PASS: {rendered}"
+    );
+    assert!(
+        rendered.contains("23/25 impl"),
+        "faltou 23/25 impl: {rendered}"
+    );
+    assert!(
+        rendered.contains("LAB-08/LAB-19 DECLARED/NOT_RUN"),
+        "LAB-08/LAB-19 devem ser exibidos honestamente como DECLARED/NOT_RUN: {rendered}"
+    );
+    assert!(
+        rendered.contains("idade 120s/900s"),
+        "faltou idade da medição: {rendered}"
+    );
+    let short_digest: String = snapshot.jcs_sha256.chars().take(23).collect();
+    assert!(
+        rendered.contains(&short_digest),
+        "faltou digest jcs_sha256 ({short_digest}): {rendered}"
+    );
+    assert!(!rendered.contains(USF_TELEMETRY_FAIL_CLOSED_TAG));
+
+    // Portões normativos obrigatórios preservados
+    assert!(rendered.contains(USF_FREEZE_GATE_BANNER));
+    assert!(rendered.contains("Sem autoridade de segurança"));
+    assert!(rendered.contains(USF_POLICY_AUTHORITY_ID));
+    assert!(rendered.contains(USF_RC4_PROVENANCE_GATE));
+
+    // LAB-08 e LAB-19 na tabela Workspace aparecem como DECLARED · NOT_RUN (nunca IMPLEMENTED)
+    app.filter_query = "LAB-08".to_string();
+    let lab08_view = render_frame(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(
+        lab08_view.contains("LAB-08") && lab08_view.contains("DECLARED · NOT_RUN"),
+        "LAB-08 deve renderizar DECLARED · NOT_RUN: {lab08_view}"
+    );
+    app.filter_query = "LAB-19".to_string();
+    let lab19_view = render_frame(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(
+        lab19_view.contains("LAB-19") && lab19_view.contains("DECLARED · NOT_RUN"),
+        "LAB-19 deve renderizar DECLARED · NOT_RUN: {lab19_view}"
+    );
+    app.filter_query.clear();
+
+    // Payload JCS exportado preserva telemetry_status = VERIFIED e telemetry_jcs_sha256 real
+    let payload = app.usf.build_jcs_export_payload("");
+    assert_eq!(payload.telemetry_status, TelemetryFreshnessStatus::Verified);
+    assert_eq!(
+        payload.telemetry_jcs_sha256.as_deref(),
+        Some(snapshot.jcs_sha256.as_str())
+    );
+    assert!(ArkheUsfJcsExporter.export_canonical(&payload).is_ok());
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn s8_fails_closed_when_ac_matrix_telemetry_is_missing() {
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+    let temp_dir = unique_temp_dir("usf-s8-telemetry-missing");
+    let nonexistent = temp_dir.join("inexistente_ac_matrix.json");
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('8')));
+    app.usf
+        .load_telemetry_file(&nonexistent, "2026-12-27T12:00:00Z");
+
+    assert_eq!(
+        app.usf.telemetry_evaluation.status,
+        TelemetryFreshnessStatus::FailClosedMissing
+    );
+    assert!(app.usf.telemetry_evaluation.snapshot.is_none());
+
+    let (rendered, has_green) =
+        render_frame_and_has_verified_green(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(
+        !has_green,
+        "estado FAIL_CLOSED_MISSING jamais pode renderizar prontidão verde"
+    );
+    assert!(rendered.contains(USF_TELEMETRY_FAIL_CLOSED_TAG));
+    assert!(rendered.contains("FAIL_CLOSED_MISSING"));
+    assert!(!rendered.contains("16/16 AC PASS"));
+    assert!(!rendered.contains("23/25 impl"));
+
+    // Portões normativos obrigatórios preservados
+    assert!(rendered.contains(USF_FREEZE_GATE_BANNER));
+    assert!(rendered.contains("Sem autoridade de segurança"));
+    assert!(rendered.contains(USF_POLICY_AUTHORITY_ID));
+    assert!(rendered.contains(USF_RC4_PROVENANCE_GATE));
+
+    let payload = app.usf.build_jcs_export_payload("");
+    assert_eq!(
+        payload.telemetry_status,
+        TelemetryFreshnessStatus::FailClosedMissing
+    );
+    assert!(payload.telemetry_jcs_sha256.is_none());
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn s8_fails_closed_when_ac_matrix_telemetry_is_expired() {
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('8')));
+
+    // Emite snapshot com TTL de 60s e avalia 120s depois -> FAIL_CLOSED_EXPIRED
+    app.usf
+        .emit_and_load_live_telemetry("2026-12-27T12:00:00Z", 60, "2026-12-27T12:02:00Z");
+    assert_eq!(
+        app.usf.telemetry_evaluation.status,
+        TelemetryFreshnessStatus::FailClosedExpired
+    );
+    assert!(app.usf.telemetry_evaluation.snapshot.is_none());
+
+    let (rendered, has_green) =
+        render_frame_and_has_verified_green(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(
+        !has_green,
+        "estado FAIL_CLOSED_EXPIRED jamais pode renderizar prontidão verde"
+    );
+    assert!(rendered.contains(USF_TELEMETRY_FAIL_CLOSED_TAG));
+    assert!(rendered.contains("FAIL_CLOSED_EXPIRED"));
+    assert!(rendered.contains("expirada"));
+    assert!(!rendered.contains("16/16 AC PASS"));
+
+    assert!(rendered.contains(USF_FREEZE_GATE_BANNER));
+    assert!(rendered.contains("Sem autoridade de segurança"));
+    assert!(rendered.contains(USF_POLICY_AUTHORITY_ID));
+    assert!(rendered.contains(USF_RC4_PROVENANCE_GATE));
+}
+
+#[test]
+fn s8_fails_closed_when_ac_matrix_telemetry_is_tampered_or_normative_gate_altered() {
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('8')));
+
+    let measured_at = "2026-12-27T12:00:00Z";
+    let evaluated_at = "2026-12-27T12:01:00Z";
+    let snapshot = emit_live_ac_matrix_telemetry(measured_at, DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+        .expect("emitir snapshot base");
+    let canonical_json = canonicalize_struct(&snapshot).expect("canonicalizar snapshot");
+
+    // 1. Adulteração de 1 byte no JSON canônico -> FAIL_CLOSED_INVALID
+    let mut tampered_bytes = canonical_json.into_bytes();
+    let pos = tampered_bytes
+        .windows(b"LAB-01".len())
+        .position(|w| w == b"LAB-01")
+        .expect("localizar LAB-01 no JSON");
+    tampered_bytes[pos + 5] = b'9';
+    app.usf.load_telemetry_json(tampered_bytes, evaluated_at);
+
+    assert_eq!(
+        app.usf.telemetry_evaluation.status,
+        TelemetryFreshnessStatus::FailClosedInvalid
+    );
+    assert!(app.usf.telemetry_evaluation.snapshot.is_none());
+
+    let (rendered_tampered, has_green_tampered) =
+        render_frame_and_has_verified_green(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(!has_green_tampered);
+    assert!(rendered_tampered.contains(USF_TELEMETRY_FAIL_CLOSED_TAG));
+    assert!(rendered_tampered.contains("FAIL_CLOSED_INVALID"));
+    assert!(!rendered_tampered.contains("16/16 AC PASS"));
+
+    // 2. Portão normativo adulterado no snapshot -> FAIL_CLOSED_INVALID
+    let mut tampered_gate = snapshot;
+    tampered_gate.normative_gates.freeze_gate = "Freeze Gate: AUTHORIZED".to_string();
+    app.usf.load_telemetry_snapshot(tampered_gate, evaluated_at);
+
+    assert_eq!(
+        app.usf.telemetry_evaluation.status,
+        TelemetryFreshnessStatus::FailClosedInvalid
+    );
+    assert!(app.usf.telemetry_evaluation.snapshot.is_none());
+
+    let (rendered_gate, has_green_gate) =
+        render_frame_and_has_verified_green(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(!has_green_gate);
+    assert!(rendered_gate.contains(USF_TELEMETRY_FAIL_CLOSED_TAG));
+    assert!(rendered_gate.contains("FAIL_CLOSED_INVALID"));
+    assert!(rendered_gate.contains(USF_FREEZE_GATE_BANNER));
+    assert!(rendered_gate.contains("Sem autoridade de segurança"));
+    assert!(rendered_gate.contains(USF_POLICY_AUTHORITY_ID));
+    assert!(rendered_gate.contains(USF_RC4_PROVENANCE_GATE));
+
+    // Exportação JCS também rejeita payload inconsistente (status fail-closed com digest preenchido)
+    let mut forged_payload = app.usf.build_jcs_export_payload("");
+    forged_payload.telemetry_jcs_sha256 = Some(sha256_digest(b"forged"));
+    assert!(matches!(
+        ArkheUsfJcsExporter.export_canonical(&forged_payload),
+        Err(UsfJcsExportError::InvalidCatalogIntegrity { .. })
+    ));
 }

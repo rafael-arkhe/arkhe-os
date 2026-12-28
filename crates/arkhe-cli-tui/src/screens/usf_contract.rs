@@ -7,6 +7,13 @@
 
 use std::path::{Path, PathBuf};
 
+use arkhe_usf::ac_matrix_telemetry::{
+    evaluate_telemetry_file, evaluate_telemetry_json, evaluate_telemetry_snapshot,
+};
+pub use arkhe_usf::ac_matrix_telemetry::{
+    TelemetryEvaluation, TelemetryFreshnessStatus, UsfAcMatrixTelemetryV1, CANONICAL_AC_GATE_COUNT,
+    CANONICAL_LAB_COUNT, DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -31,6 +38,56 @@ pub const USF_JCS_EXPORT_SCHEMA_V1: &str = "usf.tui.s8.export.v1";
 
 /// Identificador do modo de canonicalização RFC 8785 JCS + UTF-8 NFC.
 pub const USF_JCS_CANONICALIZATION_ID: &str = "RFC8785-JCS+UTF8-NFC";
+
+/// Variável de ambiente opcional com o caminho de um snapshot JSON `UsfAcMatrixTelemetryV1`.
+pub const USF_AC_TELEMETRY_ENV_VAR: &str = "ARKHE_USF_AC_TELEMETRY_PATH";
+
+/// Rótulo normativo em `pt-BR` exibido pela tela `S8` em qualquer estado *fail-closed* de telemetria.
+pub const USF_TELEMETRY_FAIL_CLOSED_TAG: &str = "INDISPONIVEL_FAIL_CLOSED";
+
+/// Origem configurável da telemetria viva `AC-01..AC-16` (`LAB-01..LAB-25`) consumida pela tela `S8`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum UsfS8TelemetrySource {
+    /// Sem artefato configurado (avaliação estritamente *fail-closed* `FAIL_CLOSED_MISSING`).
+    #[default]
+    Unconfigured,
+    /// Arquivo JSON em disco (ex.: via `ARKHE_USF_AC_TELEMETRY_PATH`) avaliado por `evaluate_telemetry_file`.
+    FilePath(PathBuf),
+    /// Payload JSON bruto em memória avaliado por `evaluate_telemetry_json`.
+    RawJson(Vec<u8>),
+    /// Snapshot estruturado avaliado por `evaluate_telemetry_snapshot`.
+    Snapshot(Box<UsfAcMatrixTelemetryV1>),
+}
+
+impl UsfS8TelemetrySource {
+    /// Resolve a origem padrão a partir da variável de ambiente `ARKHE_USF_AC_TELEMETRY_PATH`.
+    /// Quando ausente ou vazia, retorna [`Self::Unconfigured`] (*fail-closed*).
+    #[must_use]
+    pub fn from_env() -> Self {
+        match std::env::var(USF_AC_TELEMETRY_ENV_VAR) {
+            Ok(raw) => {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    Self::Unconfigured
+                } else {
+                    Self::FilePath(PathBuf::from(trimmed))
+                }
+            }
+            Err(_) => Self::Unconfigured,
+        }
+    }
+
+    /// Executa a avaliação *fail-closed* da fonte de telemetria no instante `now_utc`.
+    #[must_use]
+    pub fn evaluate(&self, now_utc: &str) -> TelemetryEvaluation {
+        match self {
+            Self::Unconfigured => evaluate_telemetry_snapshot(None, now_utc),
+            Self::FilePath(path) => evaluate_telemetry_file(path, now_utc),
+            Self::RawJson(bytes) => evaluate_telemetry_json(Some(bytes.as_slice()), now_utc),
+            Self::Snapshot(snapshot) => evaluate_telemetry_snapshot(Some(snapshot), now_utc),
+        }
+    }
+}
 
 /// Filtro de categoria para itens do `USF P7 Studio` (famílias A–F, testes `FS-*`,
 /// vetores `NEG-001..035` e achados `XCF-001..009`).
@@ -372,6 +429,9 @@ pub struct UsfJcsExportPayload {
     pub filtered_rows_count: usize,
     pub filtered_neg_vectors: Vec<UsfNegVectorSnapshot>,
     pub filtered_xcf_findings: Vec<UsfXcfFindingSnapshot>,
+    pub telemetry_status: TelemetryFreshnessStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub telemetry_jcs_sha256: Option<String>,
 }
 
 /// Artefato determinístico produzido pela exportação RFC 8785 JCS em modo *fail-closed*.

@@ -15,6 +15,7 @@ arkhe-observability = { workspace = true }
 arkhe-os-core = { path = "../arkhe-os-core" }
 arkhe-runtime-client = { workspace = true }
 arkhe-telemetry = { workspace = true, features = ["axum"] }
+arkhe-usf = { workspace = true }
 blake3 = { workspace = true }
 hex = { workspace = true }
 postcard = { workspace = true }

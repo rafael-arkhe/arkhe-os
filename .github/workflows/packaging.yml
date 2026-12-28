@@ -181,6 +181,61 @@ jobs:
             echo "ERRO: $nix_pkg contém licença ou URL legada proibida" >&2
             exit 1
           fi
+      - name: "validar Debian rules e copyright (fail-closed)"
+        run: |
+          set -euo pipefail
+
+          debian_rules="packaging/debian/rules"
+          test -f "$debian_rules"
+
+          grep -Eq '^[[:space:]]+cargo[[:space:]]+build[[:space:]]+--release[[:space:]]+--workspace[[:space:]]+--locked$' "$debian_rules" || {
+            echo "ERRO: $debian_rules deve compilar com --release --workspace --locked" >&2
+            exit 1
+          }
+          if grep -Eq '\|\|[[:space:]]*true|2>/dev/null' "$debian_rules"; then
+            echo "ERRO: $debian_rules não deve silenciar falhas com '|| true' ou '2>/dev/null'" >&2
+            exit 1
+          fi
+          if grep -Fq 'cp target/release/arkhe-*' "$debian_rules"; then
+            echo "ERRO: $debian_rules não deve usar curinga inseguro 'cp target/release/arkhe-*'" >&2
+            exit 1
+          fi
+          for bin in arkhe arkhe-tui arkhe-mcp arkhe-os arkhe-verify arkhe-wormgraph; do
+            grep -Fq "install -Dm755 target/release/${bin} debian/arkhe-os/usr/bin/${bin}" "$debian_rules" || {
+              echo "ERRO: $debian_rules deve instalar explicitamente target/release/${bin} em debian/arkhe-os/usr/bin/${bin}" >&2
+              exit 1
+            }
+          done
+          for unit in \
+            arkhe-boot-verify.service \
+            arkhe-boot-verify.target \
+            arkhe-health.service \
+            arkhe-health.timer \
+            arkhe-mcp.service \
+            arkhe-mcp.socket \
+            arkhe-verify.service \
+            arkhe-wormgraph.service; do
+            grep -Fq "install -Dm644 packaging/arkhe-os/etc/systemd/system/${unit} debian/arkhe-os/usr/lib/systemd/system/${unit}" "$debian_rules" || {
+              echo "ERRO: $debian_rules deve instalar explicitamente a unidade systemd ${unit}" >&2
+              exit 1
+            }
+          done
+
+          debian_copyright="packaging/debian/copyright"
+          test -f "$debian_copyright"
+
+          grep -Eq '^Source:[[:space:]]+https://github\.com/rafael-arkhe/arkhe-os$' "$debian_copyright" || {
+            echo "ERRO: $debian_copyright deve declarar Source canônica https://github.com/rafael-arkhe/arkhe-os" >&2
+            exit 1
+          }
+          grep -Eq '^License:[[:space:]]+AGPL-3\.0-only$' "$debian_copyright" || {
+            echo "ERRO: $debian_copyright deve declarar License: AGPL-3.0-only" >&2
+            exit 1
+          }
+          if grep -Eq '\b(Apache-2\.0|MIT)\b|github\.com/arkhe/os' "$debian_copyright"; then
+            echo "ERRO: $debian_copyright contém licença ou URL legada proibida" >&2
+            exit 1
+          fi
 
   trivy-scan:
     name: "Trivy scan (packaging)"

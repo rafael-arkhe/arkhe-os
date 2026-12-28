@@ -1,24 +1,35 @@
 //! Suíte de Testes Positivos, Adversariais (*fail-closed*) e Integração E2E
-//! para o Bloco F9a (`20 -> 23/25` laboratórios): `LAB-05` (Game Engine),
-//! `LAB-16` (Window Manager) e `LAB-17` (GUI Toolkit).
+//! para o Bloco F9 completo (`20 -> 25/25` laboratórios): `LAB-05` (Game Engine),
+//! `LAB-08` (Browser), `LAB-16` (Window Manager), `LAB-17` (GUI Toolkit) e
+//! `LAB-19` (IDE Workbench).
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use arkhe_usf::ac_matrix_telemetry::{
+    emit_live_ac_matrix_telemetry, evaluate_telemetry_snapshot, TelemetryFreshnessStatus,
+    DEFAULT_TELEMETRY_MAX_AGE_SECONDS, ORIGINAL_RC4_SOURCE_127ED848_STATUS, USF_AUTHORITY_NOTICE,
+    USF_FREEZE_GATE_STATUS, USF_POLICY_AUTHORITY_REF,
+};
 use arkhe_usf::canonical::{canonical_struct_digest, parse_closed_json, sha256_digest};
 use arkhe_usf::contracts::{
-    validate_lab_domain, CanonicalizationMode, EventEnvelope, EvidenceVerdict, ExecutionContract,
-    ExecutionScope, FhsMountPolicy, LifecycleRecord, LifecycleState, NetworkEgress, ResourceBudget,
-    TrustZone, UniversalComponentContract, UsfError, SCHEMA_EVENT_V1,
+    validate_lab_domain, CanonicalizationMode, EpistemicClaim, EventEnvelope, EvidenceVerdict,
+    ExecutionContract, ExecutionScope, FhsMountPolicy, LifecycleRecord, LifecycleState,
+    NetworkEgress, Plane, PortContract, PortDirection, ResourceBudget, TrustZone,
+    UniversalComponentContract, UsfError, SCHEMA_EVENT_V1, SCHEMA_PC_V1,
 };
 use arkhe_usf::governance::{
     invoke_component_guarded, ExecutionBroker, PolicyEngine, PolicyRequest, PolicyRule,
+    PolicyVerdict,
 };
+use arkhe_usf::lab06_compiler::Lab06ExprCompiler;
 use arkhe_usf::labs_f9::{
-    CollisionPair, EntitySpec, GameEngineConfig, GameEngineReceipt, GuiEvent, GuiToolkitConfig,
-    GuiToolkitReceipt, Lab05GameEngine, Lab16WindowManager, Lab17GuiToolkit, WidgetKind,
-    WidgetSpec, WindowManagerConfig, WindowManagerReceipt, WindowRect, WindowSpec,
+    validate_f9_catalog, BrowserConfig, BrowserDomReceipt, CollisionPair, EntitySpec,
+    GameEngineConfig, GameEngineReceipt, GuiEvent, GuiToolkitConfig, GuiToolkitReceipt,
+    IdeDiagnosticSeverity, IdeWorkbenchConfig, IdeWorkbenchReceipt, Lab05GameEngine, Lab08Browser,
+    Lab16WindowManager, Lab17GuiToolkit, Lab19IdeWorkbench, WidgetKind, WidgetSpec,
+    WindowManagerConfig, WindowManagerReceipt, WindowRect, WindowSpec,
 };
-use arkhe_usf::orchestrator::BuildOrchestrator;
+use arkhe_usf::orchestrator::{BuildOrchestrator, PortLink};
 use arkhe_usf::store::ArtifactStore;
 
 fn default_budget() -> ResourceBudget {
@@ -652,4 +663,386 @@ fn e2e_f9a_three_labs_orchestrated_via_execution_broker() {
     // 6. Confirma 3 laboratórios distintos no Bloco F9a (20 -> 23/25 laboratórios verificados)
     let lab_ids: BTreeSet<&str> = manifests.iter().map(|m| m.lab_id.as_str()).collect();
     assert_eq!(lab_ids.len(), 3);
+}
+
+// ============================================================================
+// 5. LAB-08 (Browser): parser HTML/CSS restrito, DOM/layout e URL fail-closed
+// ============================================================================
+#[test]
+fn lab08_browser_restricted_dom_layout_and_url_scheme_fail_closed() {
+    let cfg = BrowserConfig {
+        max_dom_depth: 4,
+        max_nodes: 16,
+        max_input_bytes: 4_096,
+        viewport_width: 800,
+        viewport_height: 600,
+    };
+    let mut browser = Lab08Browser::new(cfg).unwrap();
+
+    // Positivo: documento válido com HTTPS e link relativo + CSS restrito
+    let html = r#"<main><header><h1>Arkhe USF</h1></header><nav><a href="https://arkhe.local/docs">Docs</a><a href="/status">Status</a></nav></main>"#;
+    let css = "main { width: 760px; } header { height: 48px; }";
+    let (dom, layout) = browser.parse_and_layout(html, css).unwrap();
+    assert_eq!(dom.tag, "main");
+    assert_eq!(browser.node_count, 6);
+    assert_eq!(browser.max_observed_depth, 3);
+    assert_eq!(layout.len(), 6);
+    assert_eq!(layout[0].width, 760);
+
+    let mut store = ArtifactStore::new();
+    let (receipt, ac, evc) = browser
+        .snapshot_to_store(&mut store, "art-lab08-dom", "2026-12-27T16:01:00Z")
+        .unwrap();
+    assert_eq!(receipt.node_count, 6);
+    assert_eq!(receipt.css_rules_applied, 2);
+    assert_eq!(evc.verdict, EvidenceVerdict::Pass);
+    let stored = store.get(&ac.content_digest).unwrap();
+    let parsed: BrowserDomReceipt = parse_closed_json(&stored.canonical_bytes).unwrap();
+    assert_eq!(parsed, receipt);
+
+    // Adversarial 1: profundidade excessiva (> max_dom_depth = 4) -> fail-closed
+    let deep_html = "<div><div><div><div><div>profundo</div></div></div></div></div>";
+    assert!(matches!(
+        browser.parse_and_layout(deep_html, ""),
+        Err(UsfError::ResourceBudgetExceeded { .. })
+    ));
+
+    // Adversarial 2: tags malformadas / divergentes / não fechadas -> fail-closed
+    assert!(matches!(
+        browser.parse_and_layout("<div><span>mismatched</div></span>", ""),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+    assert!(matches!(
+        browser.parse_and_layout("<div><p>sem-fechamento</div>", ""),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // Adversarial 3: esquemas de URL não autorizados (javascript:, file://) -> fail-closed
+    assert!(matches!(
+        browser.parse_and_layout(r#"<div><a href="javascript:alert(1)">xss</a></div>"#, ""),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        browser.parse_and_layout(r#"<div><img src="file:///etc/passwd" /></div>"#, ""),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+}
+
+// ============================================================================
+// 6. LAB-19 (IDE Workbench P7): portas PC + SettingsIntent fail-closed (USF-I15 / TH-12)
+// ============================================================================
+#[test]
+fn lab19_ide_workbench_pc_ports_and_settings_intent_usf_i15_fail_closed() {
+    let mut ide = Lab19IdeWorkbench::new(IdeWorkbenchConfig::default()).unwrap();
+    let compiler_ucc = Lab06ExprCompiler::ucc(sha256_digest(b"lab06-compiler-bin"));
+    let compiler_out_port = &compiler_ucc.ports[0];
+
+    // Positivo 1: compilação determinística conectada via porta PC explícita
+    let ok_report = ide
+        .compile_via_compiler_port("let x = 20; return x + 22;", compiler_out_port, true)
+        .unwrap();
+    assert!(ok_report.compiled_ok);
+    assert!(ok_report.bytecode_digest.is_some());
+    assert_eq!(
+        ok_report.diagnostics[0].severity,
+        IdeDiagnosticSeverity::Info
+    );
+
+    // Positivo 2: erro de sintaxe gera diagnóstico estruturado determinístico
+    let err_report = ide
+        .compile_via_compiler_port("let x = ;", compiler_out_port, true)
+        .unwrap();
+    assert!(!err_report.compiled_ok);
+    assert!(err_report.bytecode_digest.is_none());
+    assert_eq!(
+        err_report.diagnostics[0].severity,
+        IdeDiagnosticSeverity::Error
+    );
+
+    // Adversarial 1: porta PC incompatível ou sem permissão de política -> fail-closed
+    let incompatible_port = PortContract {
+        schema_version: SCHEMA_PC_V1.to_string(),
+        port_id: "wrong_port".to_string(),
+        direction: PortDirection::Out,
+        port_type: "usf.unknown.v1".to_string(),
+        schema_ref: sha256_digest(b"wrong"),
+        version_range: "^0.1.0".to_string(),
+        transport_binding: None,
+    };
+    assert!(matches!(
+        ide.compile_via_compiler_port("return 1;", &incompatible_port, true),
+        Err(UsfError::PortIncompatible { .. })
+    ));
+    assert!(matches!(
+        ide.compile_via_compiler_port("return 1;", compiler_out_port, false),
+        Err(UsfError::PortIncompatible { .. })
+    ));
+
+    // Adversarial 2: mutação direta de configuração sem SettingsIntent -> fail-closed (USF-I15 / TH-12)
+    assert!(matches!(
+        ide.attempt_direct_setting_mutation("editor.tab_size", "2"),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    // Adversarial 3: aplicar SettingsIntent sem PolicyDecision (None) -> fail-closed (USF-I15 / TH-12)
+    let mut policy = PolicyEngine::new();
+    let intent = ide
+        .propose_setting_change("dev-p7-user", "editor.tab_size", "4", ExecutionScope::Lab)
+        .unwrap();
+    assert!(matches!(
+        ide.apply_setting_change(&mut policy, &intent, None),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(ide.applied_settings.is_empty());
+
+    // Adversarial 4: PolicyDecision DENY (sem regra) -> fail-closed
+    let deny_dec = policy.submit_settings_intent(&intent).unwrap();
+    assert_eq!(deny_dec.verdict, PolicyVerdict::Deny);
+    assert!(matches!(
+        ide.apply_setting_change(&mut policy, &intent, Some(&deny_dec)),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(ide.applied_settings.is_empty());
+
+    // Positivo 3: SettingsIntent aprovado pelo PolicyEngine -> mutação aplicada e auditada
+    policy.add_rule(PolicyRule {
+        identity: "dev-p7-user".to_string(),
+        lab_id: "LAB-01".to_string(),
+        trust_zone: TrustZone::Z2,
+        max_scope: ExecutionScope::Lab,
+        allowed_permissions: ["settings.write:editor.tab_size".to_string()]
+            .into_iter()
+            .collect(),
+        allowed_ports: BTreeSet::new(),
+    });
+    let allow_dec = policy.submit_settings_intent(&intent).unwrap();
+    assert_eq!(allow_dec.verdict, PolicyVerdict::Allow);
+    ide.apply_setting_change(&mut policy, &intent, Some(&allow_dec))
+        .unwrap();
+    assert_eq!(
+        ide.applied_settings
+            .get("editor.tab_size")
+            .map(String::as_str),
+        Some("4")
+    );
+    assert_eq!(policy.get_setting("editor.tab_size"), Some("4"));
+
+    // Persistência + EVC PASS
+    let mut store = ArtifactStore::new();
+    let (receipt, ac, evc) = ide
+        .snapshot_to_store(&mut store, "art-lab19-ide", "2026-12-27T16:04:00Z")
+        .unwrap();
+    assert_eq!(receipt.plane, Plane::P7);
+    assert!(receipt.settings_intent_enforced);
+    assert_eq!(receipt.applied_settings_count, 1);
+    assert_eq!(evc.verdict, EvidenceVerdict::Pass);
+    let stored = store.get(&ac.content_digest).unwrap();
+    let parsed: IdeWorkbenchReceipt = parse_closed_json(&stored.canonical_bytes).unwrap();
+    assert_eq!(parsed, receipt);
+}
+
+// ============================================================================
+// 7. E2E Bloco F9b + Telemetria Viva AC-01..AC-16 (25/25 laboratórios verificados)
+// ============================================================================
+#[test]
+fn e2e_f9b_lab08_lab19_and_ac_matrix_25_of_25_verified() {
+    validate_f9_catalog().unwrap();
+
+    let mut store = ArtifactStore::new();
+    let mut policy = PolicyEngine::new();
+    let mut broker = ExecutionBroker::new("broker-f9b-e2e", "usf-f9b-e2e-broker-secret");
+
+    let bin_06 = store
+        .store_payload(
+            "bin-lab06",
+            b"usf-lab06-compiler-v0.1.0",
+            CanonicalizationMode::RawBytes,
+            "application/octet-stream",
+            Lab06ExprCompiler::COMPONENT_ID,
+            Vec::new(),
+            "2026-12-27T16:00:00Z",
+        )
+        .unwrap();
+    let bin_08 = store
+        .store_payload(
+            "bin-lab08",
+            b"usf-lab08-browser-v0.1.0",
+            CanonicalizationMode::RawBytes,
+            "application/octet-stream",
+            Lab08Browser::COMPONENT_ID,
+            Vec::new(),
+            "2026-12-27T16:00:00Z",
+        )
+        .unwrap();
+    let bin_19 = store
+        .store_payload(
+            "bin-lab19",
+            b"usf-lab19-ide-workbench-v0.1.0",
+            CanonicalizationMode::RawBytes,
+            "application/octet-stream",
+            Lab19IdeWorkbench::COMPONENT_ID,
+            Vec::new(),
+            "2026-12-27T16:00:00Z",
+        )
+        .unwrap();
+
+    let ucc_06 = Lab06ExprCompiler::ucc(bin_06.content_digest);
+    let ucc_08 = Lab08Browser::ucc(bin_08.content_digest);
+    let ucc_19 = Lab19IdeWorkbench::ucc(bin_19.content_digest);
+
+    let manifests = vec![
+        Lab06ExprCompiler::manifest(canonical_struct_digest(&ucc_06).unwrap()),
+        Lab08Browser::validated_manifest(canonical_struct_digest(&ucc_08).unwrap()).unwrap(),
+        Lab19IdeWorkbench::validated_manifest(canonical_struct_digest(&ucc_19).unwrap()).unwrap(),
+    ];
+    for m in &manifests {
+        assert!(!m.production_crypto_allowed);
+        assert_eq!(
+            m.fhs_mount_policy,
+            FhsMountPolicy::strict_for_zone(TrustZone::Z2)
+        );
+    }
+
+    let components = vec![ucc_06.clone(), ucc_08.clone(), ucc_19.clone()];
+    let port_links = vec![PortLink {
+        from_component: Lab06ExprCompiler::COMPONENT_ID.to_string(),
+        from_port_id: "bytecode_out".to_string(),
+        to_component: Lab19IdeWorkbench::COMPONENT_ID.to_string(),
+        to_port_id: "compiler_bytecode_in".to_string(),
+        policy_allowed: true,
+    }];
+
+    // 1. Orquestrar LAB-06 -> LAB-19 (porta PC explícita) e LAB-08
+    let plan = BuildOrchestrator::new()
+        .plan_build(&manifests, &components, &[], &BTreeMap::new(), &port_links)
+        .unwrap();
+    assert_eq!(plan.build_order.len(), 3);
+    assert_eq!(plan.verified_links.len(), 1);
+
+    // 2. Executar LAB-08 via ExecutionBroker
+    let (ec_08, lc_08) = issue_f9a_ec(
+        &mut broker,
+        &mut policy,
+        &ucc_08,
+        Lab08Browser::fhs_mount_policy(),
+        "idem-f9b-e2e-lab08-01",
+    );
+    let out_08 = invoke_component_guarded(
+        &mut broker,
+        Some(&ec_08),
+        &lc_08,
+        &sample_event("idem-f9b-e2e-lab08-01", &sha256_digest(b"browser-e2e"), 1),
+        || {
+            let mut browser = Lab08Browser::new(BrowserConfig::default())?;
+            browser.parse_and_layout(
+                r#"<section><a href="https://arkhe.local">Arkhe</a></section>"#,
+                "section { width: 600px; }",
+            )?;
+            let (rec, ac, evc) =
+                browser.snapshot_to_store(&mut store, "art-e2e-lab08", "2026-12-27T16:00:02Z")?;
+            assert_eq!(rec.node_count, 2);
+            assert_eq!(evc.verdict, EvidenceVerdict::Pass);
+            Ok(ac.content_digest.into_bytes())
+        },
+    )
+    .unwrap();
+    assert!(store
+        .get(&String::from_utf8(out_08.output_bytes).unwrap())
+        .is_ok());
+
+    // 3. Executar LAB-19 via ExecutionBroker (LAB-06 -> LAB-19 + SettingsIntent USF-I15)
+    policy.add_rule(PolicyRule {
+        identity: "usf-f9b-runner".to_string(),
+        lab_id: "LAB-01".to_string(),
+        trust_zone: TrustZone::Z2,
+        max_scope: ExecutionScope::Lab,
+        allowed_permissions: ["settings.write:ide.theme".to_string()]
+            .into_iter()
+            .collect(),
+        allowed_ports: BTreeSet::new(),
+    });
+    let (ec_19, lc_19) = issue_f9a_ec(
+        &mut broker,
+        &mut policy,
+        &ucc_19,
+        Lab19IdeWorkbench::fhs_mount_policy(),
+        "idem-f9b-e2e-lab19-01",
+    );
+    let out_19 = invoke_component_guarded(
+        &mut broker,
+        Some(&ec_19),
+        &lc_19,
+        &sample_event("idem-f9b-e2e-lab19-01", &sha256_digest(b"ide-e2e"), 1),
+        || {
+            let mut ide = Lab19IdeWorkbench::new(IdeWorkbenchConfig::default())?;
+            let report =
+                ide.compile_via_compiler_port("let a = 7; return a * 6;", &ucc_06.ports[0], true)?;
+            assert!(report.compiled_ok);
+            let intent = ide.propose_setting_change(
+                "usf-f9b-runner",
+                "ide.theme",
+                "dark-high-contrast",
+                ExecutionScope::Lab,
+            )?;
+            let dec = policy.submit_settings_intent(&intent)?;
+            ide.apply_setting_change(&mut policy, &intent, Some(&dec))?;
+            let (rec, ac, evc) =
+                ide.snapshot_to_store(&mut store, "art-e2e-lab19", "2026-12-27T16:00:05Z")?;
+            assert!(rec.settings_intent_enforced);
+            assert_eq!(rec.applied_settings_count, 1);
+            assert_eq!(evc.verdict, EvidenceVerdict::Pass);
+            Ok(ac.content_digest.into_bytes())
+        },
+    )
+    .unwrap();
+    assert!(store
+        .get(&String::from_utf8(out_19.output_bytes).unwrap())
+        .is_ok());
+
+    // 4. Rejeição fail-closed de campos desconhecidos nos recibos F9b
+    assert!(parse_closed_json::<BrowserDomReceipt>(br#"{"extra_field":true}"#).is_err());
+    assert!(parse_closed_json::<IdeWorkbenchReceipt>(br#"{"extra_field":true}"#).is_err());
+
+    // 5. Consumidor de telemetria viva UsfAcMatrixTelemetryV1: confirmar 25/25 labs verificados
+    //    e zero estados DECLARED / NOT_RUN, preservando jcs_sha256 e portões normativos
+    let snapshot =
+        emit_live_ac_matrix_telemetry("2026-12-27T16:00:00Z", DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+            .expect("emissão viva da matriz AC-01..AC-16 deve fechar 25/25");
+    assert_eq!(snapshot.passed_ac_count(), 16);
+    assert_eq!(snapshot.implemented_lab_count(), 25);
+    assert_eq!(snapshot.status, TelemetryFreshnessStatus::Verified);
+    assert_eq!(snapshot.jcs_sha256, snapshot.compute_jcs_sha256().unwrap());
+    assert_eq!(snapshot.normative_gates.freeze_gate, USF_FREEZE_GATE_STATUS);
+    assert_eq!(
+        snapshot.normative_gates.authority_notice,
+        USF_AUTHORITY_NOTICE
+    );
+    assert_eq!(
+        snapshot.normative_gates.policy_authority_ref,
+        USF_POLICY_AUTHORITY_REF
+    );
+    assert_eq!(
+        snapshot.normative_gates.original_rc4_source_127ed848,
+        ORIGINAL_RC4_SOURCE_127ED848_STATUS
+    );
+
+    let declared_or_not_run = snapshot
+        .labs
+        .iter()
+        .filter(|l| {
+            !l.implemented
+                || l.epistemic_claim == EpistemicClaim::Declared
+                || l.verdict == EvidenceVerdict::NotRun
+        })
+        .count();
+    assert_eq!(
+        declared_or_not_run, 0,
+        "matriz viva AC-01..AC-16 deve ter zero laboratórios em DECLARED/NOT_RUN"
+    );
+
+    let eval = evaluate_telemetry_snapshot(Some(&snapshot), "2026-12-27T16:01:00Z");
+    assert_eq!(eval.status, TelemetryFreshnessStatus::Verified);
+    assert!(eval
+        .reason_pt_br
+        .contains("25/25 laboratórios implementados"));
 }

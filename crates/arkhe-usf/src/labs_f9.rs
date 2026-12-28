@@ -26,12 +26,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::canonical::{canonical_struct_digest, canonicalize_struct, sha256_digest};
 use crate::contracts::{
-    is_valid_lab_id, is_valid_sha256_digest, validate_lab_domain, ArtifactContract,
-    CanonicalizationMode, DependencyKind, EpistemicClaim, EvidenceContract, EvidenceScope,
-    EvidenceVerdict, FhsMountPolicy, LabDependency, LabManifest, Plane, PortContract,
-    PortDirection, RuntimeCycleSpec, TransportBinding, TrustZone, UniversalComponentContract,
-    UsfError, SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    check_port_compatibility, is_valid_lab_id, is_valid_sha256_digest, validate_lab_domain,
+    ArtifactContract, CanonicalizationMode, DependencyKind, EpistemicClaim, EvidenceContract,
+    EvidenceScope, EvidenceVerdict, ExecutionScope, FhsMountPolicy, LabDependency, LabManifest,
+    Plane, PortContract, PortDirection, RuntimeCycleSpec, TransportBinding, TrustZone,
+    UniversalComponentContract, UsfError, SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1,
+    SCHEMA_UCC_V1,
 };
+use crate::governance::{PolicyDecision, PolicyEngine, SettingsIntent};
+use crate::lab06_compiler::Lab06ExprCompiler;
 use crate::labs::{bytecode_schema_ref, PORT_TYPE_BYTECODE_V1};
 use crate::store::ArtifactStore;
 
@@ -1539,6 +1542,262 @@ pub struct BrowserDomReceipt {
     pub layout_digest: String,
 }
 
+#[derive(Debug, Clone, Default)]
+struct CssBoxRule {
+    width: Option<u32>,
+    height: Option<u32>,
+}
+
+fn is_valid_html_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn validate_url_attribute_value(attr: &str, raw_value: &str) -> Result<(), UsfError> {
+    let trimmed = raw_value.trim();
+    if trimmed.is_empty() {
+        return Err(UsfError::SchemaValidation {
+            detail: format!("atributo de URL '{attr}' não pode ser vazio"),
+        });
+    }
+    if trimmed.bytes().any(|b| b.is_ascii_control()) {
+        return Err(UsfError::PolicyDenied {
+            detail: format!("atributo de URL '{attr}' contém caracteres de controle proibidos"),
+        });
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("javascript:")
+        || lower.starts_with("file:")
+        || lower.starts_with("data:")
+        || lower.starts_with("vbscript:")
+    {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "esquema de URL não autorizado em '{attr}': '{trimmed}' rejeitado fail-closed"
+            ),
+        });
+    }
+
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return Ok(());
+    }
+
+    if let Some(colon_idx) = lower.find(':') {
+        let before_colon = &lower[..colon_idx];
+        if !before_colon.contains('/') && !before_colon.contains('?') && !before_colon.contains('#')
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "esquema de URL '{before_colon}:' fora da allowlist em '{attr}' rejeitado fail-closed"
+                ),
+            });
+        }
+    }
+
+    Ok(())
+}
+
+fn is_url_attribute(attr_name: &str) -> bool {
+    matches!(
+        attr_name,
+        "href" | "src" | "action" | "formaction" | "poster" | "data"
+    )
+}
+
+fn parse_restricted_css(css: &str) -> Result<BTreeMap<String, CssBoxRule>, UsfError> {
+    let mut rules: BTreeMap<String, CssBoxRule> = BTreeMap::new();
+    let lower_css = css.to_ascii_lowercase();
+    if lower_css.contains("javascript:") || lower_css.contains("file://") {
+        return Err(UsfError::PolicyDenied {
+            detail: "CSS contém esquema de URL não autorizado (javascript:/file://)".to_string(),
+        });
+    }
+
+    let mut rest = css.trim();
+    while !rest.is_empty() {
+        let Some((selector_raw, after_open)) = rest.split_once('{') else {
+            return Err(UsfError::SchemaValidation {
+                detail: "regra CSS malformada: '{' ausente".to_string(),
+            });
+        };
+        let Some((body_raw, after_close)) = after_open.split_once('}') else {
+            return Err(UsfError::SchemaValidation {
+                detail: "regra CSS malformada: '}' ausente".to_string(),
+            });
+        };
+        let selector = selector_raw.trim().to_ascii_lowercase();
+        if !is_valid_html_ident(&selector) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("seletor CSS inválido: '{selector}'"),
+            });
+        }
+        let entry = rules.entry(selector).or_default();
+        for decl in body_raw.split(';') {
+            let decl = decl.trim();
+            if decl.is_empty() {
+                continue;
+            }
+            let Some((prop_raw, val_raw)) = decl.split_once(':') else {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!("declaração CSS malformada: '{decl}'"),
+                });
+            };
+            let prop = prop_raw.trim().to_ascii_lowercase();
+            let val_clean = val_raw.trim().trim_end_matches("px").trim();
+            match prop.as_str() {
+                "width" => {
+                    let parsed =
+                        val_clean
+                            .parse::<u32>()
+                            .map_err(|_| UsfError::SchemaValidation {
+                                detail: format!("valor inválido de width em CSS: '{val_raw}'"),
+                            })?;
+                    if parsed == 0 {
+                        return Err(UsfError::SchemaValidation {
+                            detail: "CSS width deve ser > 0".to_string(),
+                        });
+                    }
+                    entry.width = Some(parsed);
+                }
+                "height" => {
+                    let parsed =
+                        val_clean
+                            .parse::<u32>()
+                            .map_err(|_| UsfError::SchemaValidation {
+                                detail: format!("valor inválido de height em CSS: '{val_raw}'"),
+                            })?;
+                    if parsed == 0 {
+                        return Err(UsfError::SchemaValidation {
+                            detail: "CSS height deve ser > 0".to_string(),
+                        });
+                    }
+                    entry.height = Some(parsed);
+                }
+                _ => {}
+            }
+        }
+        rest = after_close.trim();
+    }
+    Ok(rules)
+}
+
+fn parse_tag_attributes(raw_attrs: &str) -> Result<BTreeMap<String, String>, UsfError> {
+    let mut attrs = BTreeMap::new();
+    let bytes = raw_attrs.as_bytes();
+    let mut i = 0;
+
+    while i < bytes.len() {
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let name_start = i;
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'=' {
+            i += 1;
+        }
+        let name = raw_attrs[name_start..i].to_ascii_lowercase();
+        if !is_valid_html_ident(&name) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("nome de atributo HTML inválido: '{name}'"),
+            });
+        }
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] != b'=' {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("atributo HTML '{name}' sem valor explícito"),
+            });
+        }
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || (bytes[i] != b'"' && bytes[i] != b'\'') {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("valor do atributo HTML '{name}' deve estar entre aspas"),
+            });
+        }
+        let quote = bytes[i];
+        i += 1;
+        let val_start = i;
+        while i < bytes.len() && bytes[i] != quote {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("aspas não fechadas no atributo HTML '{name}'"),
+            });
+        }
+        let value = raw_attrs[val_start..i].to_string();
+        i += 1;
+
+        if is_url_attribute(&name) {
+            validate_url_attribute_value(&name, &value)?;
+        }
+        if name == "style" {
+            let lower_style = value.to_ascii_lowercase();
+            if lower_style.contains("javascript:") || lower_style.contains("file://") {
+                return Err(UsfError::PolicyDenied {
+                    detail: "atributo style contém esquema de URL não autorizado".to_string(),
+                });
+            }
+        }
+        if attrs.insert(name.clone(), value).is_some() {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("atributo HTML duplicado: '{name}'"),
+            });
+        }
+    }
+
+    Ok(attrs)
+}
+
+fn compute_dom_layout(
+    node: &DomNode,
+    css: &BTreeMap<String, CssBoxRule>,
+    x: u32,
+    y: &mut u32,
+    avail_width: u32,
+    out: &mut Vec<BrowserLayoutBox>,
+) -> u32 {
+    let rule = css.get(&node.tag);
+    let width = rule
+        .and_then(|r| r.width)
+        .unwrap_or(avail_width)
+        .min(avail_width.max(1));
+    let start_y = *y;
+    let box_index = out.len();
+    out.push(BrowserLayoutBox {
+        node_id: node.node_id,
+        tag: node.tag.clone(),
+        x,
+        y: start_y,
+        width,
+        height: 0,
+    });
+
+    let mut child_y = start_y;
+    if !node.text.is_empty() {
+        child_y = child_y.saturating_add(20);
+    }
+    let child_x = x.saturating_add(8);
+    let child_avail = width.saturating_sub(16).max(1);
+    for child in &node.children {
+        let _ = compute_dom_layout(child, css, child_x, &mut child_y, child_avail, out);
+    }
+
+    let content_height = child_y.saturating_sub(start_y).max(24);
+    let final_height = rule.and_then(|r| r.height).unwrap_or(content_height);
+    out[box_index].height = final_height;
+    *y = start_y.saturating_add(final_height);
+    final_height
+}
+
 /// Laboratório `LAB-08`: parser HTML/CSS restrito + árvore DOM/layout determinística.
 #[derive(Debug, Clone)]
 pub struct Lab08Browser {
@@ -1554,6 +1813,248 @@ impl Lab08Browser {
     pub const LAB_ID: &'static str = "LAB-08";
     pub const COMPONENT_ID: &'static str = "usf.lab08.browser";
     pub const CANONICAL_DOMAIN: &'static str = "Browser";
+
+    pub fn new(config: BrowserConfig) -> Result<Self, UsfError> {
+        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
+        if config.max_dom_depth == 0
+            || config.max_nodes == 0
+            || config.max_input_bytes == 0
+            || config.viewport_width == 0
+            || config.viewport_height == 0
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: "BrowserConfig exige limites positivos e viewport > 0".to_string(),
+            });
+        }
+        Ok(Self {
+            config,
+            root: None,
+            layout_boxes: Vec::new(),
+            css_rules_applied: 0,
+            node_count: 0,
+            max_observed_depth: 0,
+        })
+    }
+
+    pub fn parse_and_layout(
+        &mut self,
+        html: &str,
+        css: &str,
+    ) -> Result<(DomNode, Vec<BrowserLayoutBox>), UsfError> {
+        if html.len().saturating_add(css.len()) > self.config.max_input_bytes {
+            return Err(UsfError::ResourceBudgetExceeded {
+                zone: TrustZone::Z2,
+                detail: format!(
+                    "entrada HTML+CSS excede max_input_bytes ({} > {})",
+                    html.len().saturating_add(css.len()),
+                    self.config.max_input_bytes
+                ),
+            });
+        }
+        let css_rules = parse_restricted_css(css)?;
+
+        let bytes = html.as_bytes();
+        let mut i = 0;
+        let mut stack: Vec<DomNode> = Vec::new();
+        let mut roots: Vec<DomNode> = Vec::new();
+        let mut next_node_id: usize = 0;
+        let mut max_observed_depth: usize = 0;
+
+        while i < bytes.len() {
+            if bytes[i] == b'<' {
+                let Some(rel_end) = html[i + 1..].find('>') else {
+                    return Err(UsfError::SchemaValidation {
+                        detail: "tag HTML malformada: '>' ausente".to_string(),
+                    });
+                };
+                let inner = html[i + 1..i + 1 + rel_end].trim();
+                i += rel_end + 2;
+
+                if inner.is_empty() || inner.contains('<') {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!("tag HTML malformada: '<{inner}>'"),
+                    });
+                }
+
+                if let Some(closing_raw) = inner.strip_prefix('/') {
+                    let closing_tag = closing_raw.trim().to_ascii_lowercase();
+                    if !is_valid_html_ident(&closing_tag) {
+                        return Err(UsfError::SchemaValidation {
+                            detail: format!("tag de fechamento HTML inválida: '</{closing_tag}>'"),
+                        });
+                    }
+                    let Some(completed) = stack.pop() else {
+                        return Err(UsfError::SchemaValidation {
+                            detail: format!(
+                                "tag de fechamento inesperada '</{closing_tag}>' sem abertura"
+                            ),
+                        });
+                    };
+                    if completed.tag != closing_tag {
+                        return Err(UsfError::SchemaValidation {
+                            detail: format!(
+                                "tag de fechamento divergente: esperado '</{}>', recebido '</{closing_tag}>'",
+                                completed.tag
+                            ),
+                        });
+                    }
+                    if let Some(parent) = stack.last_mut() {
+                        parent.children.push(completed);
+                    } else {
+                        roots.push(completed);
+                    }
+                } else {
+                    let (body, self_closing) = match inner.strip_suffix('/') {
+                        Some(stripped) => (stripped.trim(), true),
+                        None => (inner, false),
+                    };
+                    let (tag_raw, attrs_raw) = match body.find(char::is_whitespace) {
+                        Some(pos) => (&body[..pos], body[pos..].trim()),
+                        None => (body, ""),
+                    };
+                    let tag = tag_raw.to_ascii_lowercase();
+                    if !is_valid_html_ident(&tag) {
+                        return Err(UsfError::SchemaValidation {
+                            detail: format!("nome de tag HTML inválido: '{tag_raw}'"),
+                        });
+                    }
+                    let depth = stack.len() + 1;
+                    if depth > self.config.max_dom_depth {
+                        return Err(UsfError::ResourceBudgetExceeded {
+                            zone: TrustZone::Z2,
+                            detail: format!(
+                                "profundidade DOM excedeu o limite ({depth} > {})",
+                                self.config.max_dom_depth
+                            ),
+                        });
+                    }
+                    if next_node_id >= self.config.max_nodes {
+                        return Err(UsfError::ResourceBudgetExceeded {
+                            zone: TrustZone::Z2,
+                            detail: format!(
+                                "quantidade de nós DOM excedeu o limite ({} >= {})",
+                                next_node_id, self.config.max_nodes
+                            ),
+                        });
+                    }
+                    let attributes = parse_tag_attributes(attrs_raw)?;
+                    let node = DomNode {
+                        node_id: next_node_id,
+                        tag,
+                        attributes,
+                        text: String::new(),
+                        depth,
+                        children: Vec::new(),
+                    };
+                    next_node_id += 1;
+                    if depth > max_observed_depth {
+                        max_observed_depth = depth;
+                    }
+
+                    if self_closing {
+                        if let Some(parent) = stack.last_mut() {
+                            parent.children.push(node);
+                        } else {
+                            roots.push(node);
+                        }
+                    } else {
+                        stack.push(node);
+                    }
+                }
+            } else {
+                let text_end = html[i..].find('<').map_or(bytes.len(), |pos| i + pos);
+                let text = html[i..text_end].trim();
+                i = text_end;
+                if !text.is_empty() {
+                    let Some(current) = stack.last_mut() else {
+                        return Err(UsfError::SchemaValidation {
+                            detail: "texto fora de elemento raiz HTML rejeitado fail-closed"
+                                .to_string(),
+                        });
+                    };
+                    if !current.text.is_empty() {
+                        current.text.push(' ');
+                    }
+                    current.text.push_str(text);
+                }
+            }
+        }
+
+        if let Some(unclosed) = stack.pop() {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("tag HTML não fechada: '<{}>'", unclosed.tag),
+            });
+        }
+        if roots.len() != 1 {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "documento HTML deve possuir exatamente 1 elemento raiz (encontrados {})",
+                    roots.len()
+                ),
+            });
+        }
+
+        let root = roots.remove(0);
+        let mut layout_boxes = Vec::new();
+        let mut cursor_y = 0u32;
+        let _ = compute_dom_layout(
+            &root,
+            &css_rules,
+            0,
+            &mut cursor_y,
+            self.config.viewport_width,
+            &mut layout_boxes,
+        );
+
+        self.root = Some(root.clone());
+        self.layout_boxes = layout_boxes.clone();
+        self.css_rules_applied = css_rules.len();
+        self.node_count = next_node_id;
+        self.max_observed_depth = max_observed_depth;
+
+        Ok((root, layout_boxes))
+    }
+
+    pub fn snapshot_to_store(
+        &self,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(BrowserDomReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let Some(ref root) = self.root else {
+            return Err(UsfError::ExecutionFailed {
+                detail: "nenhum documento DOM foi analisado antes do snapshot LAB-08".to_string(),
+            });
+        };
+        let dom_digest = canonical_struct_digest(root)?;
+        let layout_digest = canonical_struct_digest(&self.layout_boxes)?;
+        let receipt = BrowserDomReceipt {
+            node_count: self.node_count,
+            max_observed_depth: self.max_observed_depth,
+            css_rules_applied: self.css_rules_applied,
+            layout_box_count: self.layout_boxes.len(),
+            dom_digest,
+            layout_digest,
+        };
+        let payload = canonicalize_struct(&receipt)?;
+        let ac = store.store_payload(
+            artifact_id,
+            payload.as_bytes(),
+            CanonicalizationMode::Utf8NfcRfc8785Jcs,
+            "application/json",
+            Self::COMPONENT_ID,
+            Vec::new(),
+            created_at_utc,
+        )?;
+        let evc = build_f9_evidence(
+            format!("evc-{artifact_id}"),
+            Self::LAB_ID,
+            "chk-lab08-browser-dom-url-policy",
+            ac.content_digest.clone(),
+            created_at_utc,
+        )?;
+        Ok((receipt, ac, evc))
+    }
 
     pub fn fhs_mount_policy() -> FhsMountPolicy {
         FhsMountPolicy::strict_for_zone(TrustZone::Z2)
@@ -1676,6 +2177,14 @@ pub struct IdeWorkbenchReceipt {
     pub state_digest: String,
 }
 
+#[derive(Serialize)]
+struct IdeWorkbenchStatePreimage<'a> {
+    compilations_run: usize,
+    diagnostics: &'a [IdeDiagnostic],
+    last_bytecode_digest: &'a Option<String>,
+    applied_settings: &'a BTreeMap<String, String>,
+}
+
 /// Laboratório `LAB-19`: Workbench IDE em `Plane::P7` conectado via portas `PC` explícitas
 /// à compilação (`LAB-06`) e protegido por `SettingsIntent` obrigatório (`USF-I15` / `TH-12`).
 #[derive(Debug, Clone)]
@@ -1692,6 +2201,23 @@ impl Lab19IdeWorkbench {
     pub const COMPONENT_ID: &'static str = "usf.lab19.ide-workbench";
     pub const CANONICAL_DOMAIN: &'static str = "IDE";
 
+    pub fn new(config: IdeWorkbenchConfig) -> Result<Self, UsfError> {
+        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
+        if config.max_source_bytes == 0 || config.max_diagnostics == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: "IdeWorkbenchConfig exige max_source_bytes > 0 e max_diagnostics > 0"
+                    .to_string(),
+            });
+        }
+        Ok(Self {
+            config,
+            compilations_run: 0,
+            diagnostics: Vec::new(),
+            last_bytecode_digest: None,
+            applied_settings: BTreeMap::new(),
+        })
+    }
+
     pub fn compiler_input_port() -> PortContract {
         PortContract {
             schema_version: SCHEMA_PC_V1.to_string(),
@@ -1702,6 +2228,172 @@ impl Lab19IdeWorkbench {
             version_range: "^0.1.0".to_string(),
             transport_binding: Some(TransportBinding::InProcessIpc),
         }
+    }
+
+    /// Executa compilação determinística via `Lab06ExprCompiler` após validar compatibilidade
+    /// explícita de porta `PC` (`USF-PC-COMPAT`) e registra diagnósticos no Workbench `P7`.
+    pub fn compile_via_compiler_port(
+        &mut self,
+        source: &str,
+        compiler_out_port: &PortContract,
+        policy_allowed: bool,
+    ) -> Result<IdeCompileReport, UsfError> {
+        let in_port = Self::compiler_input_port();
+        check_port_compatibility(compiler_out_port, &in_port, policy_allowed)?;
+
+        if source.len() > self.config.max_source_bytes {
+            return Err(UsfError::ResourceBudgetExceeded {
+                zone: self.config.trust_zone,
+                detail: format!(
+                    "código-fonte excede max_source_bytes ({} > {})",
+                    source.len(),
+                    self.config.max_source_bytes
+                ),
+            });
+        }
+        if self.diagnostics.len() >= self.config.max_diagnostics {
+            return Err(UsfError::ResourceBudgetExceeded {
+                zone: self.config.trust_zone,
+                detail: format!(
+                    "limite de diagnósticos do Workbench excedido ({} >= {})",
+                    self.diagnostics.len(),
+                    self.config.max_diagnostics
+                ),
+            });
+        }
+
+        let source_digest = sha256_digest(source.as_bytes());
+        self.compilations_run = self.compilations_run.saturating_add(1);
+
+        match Lab06ExprCompiler::compile(source) {
+            Ok(program) => {
+                let bytecode_digest = canonical_struct_digest(&program)?;
+                let diag = IdeDiagnostic {
+                    code: "IDE-COMPILE-OK".to_string(),
+                    severity: IdeDiagnosticSeverity::Info,
+                    message: format!(
+                        "compilação determinística concluída ({} instruções)",
+                        program.instructions.len()
+                    ),
+                };
+                self.diagnostics.push(diag.clone());
+                self.last_bytecode_digest = Some(bytecode_digest.clone());
+                Ok(IdeCompileReport {
+                    source_digest,
+                    bytecode_digest: Some(bytecode_digest),
+                    instruction_count: program.instructions.len(),
+                    diagnostics: vec![diag],
+                    compiled_ok: true,
+                })
+            }
+            Err(err) => {
+                let diag = IdeDiagnostic {
+                    code: "IDE-COMPILE-ERR".to_string(),
+                    severity: IdeDiagnosticSeverity::Error,
+                    message: err.to_string(),
+                };
+                self.diagnostics.push(diag.clone());
+                Ok(IdeCompileReport {
+                    source_digest,
+                    bytecode_digest: None,
+                    instruction_count: 0,
+                    diagnostics: vec![diag],
+                    compiled_ok: false,
+                })
+            }
+        }
+    }
+
+    /// Emite um `SettingsIntent` obrigatório para mutação de configuração no Workbench `P7`
+    /// (`USF-I15` / `TH-12`), sem alterar o estado diretamente.
+    pub fn propose_setting_change(
+        &self,
+        actor_identity: &str,
+        setting_key: &str,
+        new_value: &str,
+        scope: ExecutionScope,
+    ) -> Result<SettingsIntent, UsfError> {
+        if actor_identity.trim().is_empty() || setting_key.trim().is_empty() {
+            return Err(UsfError::SchemaValidation {
+                detail: "SettingsIntent exige actor_identity e setting_key não vazios".to_string(),
+            });
+        }
+        Ok(SettingsIntent {
+            actor_identity: actor_identity.to_string(),
+            setting_key: setting_key.to_string(),
+            new_value: new_value.to_string(),
+            trust_zone: self.config.trust_zone,
+            scope,
+        })
+    }
+
+    /// Aplica uma mutação de configuração somente após verificação *fail-closed* no `PolicyEngine`
+    /// via `apply_settings_intent` (`USF-I15` / `TH-12`).
+    pub fn apply_setting_change(
+        &mut self,
+        policy: &mut PolicyEngine,
+        intent: &SettingsIntent,
+        decision: Option<&PolicyDecision>,
+    ) -> Result<(), UsfError> {
+        policy.apply_settings_intent(intent, decision)?;
+        self.applied_settings
+            .insert(intent.setting_key.clone(), intent.new_value.clone());
+        Ok(())
+    }
+
+    /// Qualquer tentativa de mutação direta de configuração sem `SettingsIntent` + `PolicyEngine`
+    /// é rejeitada *fail-closed* (`USF-I15` / `TH-12`).
+    pub fn attempt_direct_setting_mutation(
+        &mut self,
+        setting_key: &str,
+        _new_value: &str,
+    ) -> Result<(), UsfError> {
+        Err(UsfError::PolicyDenied {
+            detail: format!(
+                "mutação direta de configuração '{setting_key}' no LAB-19 (P7) bloqueada fail-closed: emita SettingsIntent e submeta ao PolicyEngine (USF-I15 / TH-12)"
+            ),
+        })
+    }
+
+    pub fn snapshot_to_store(
+        &self,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(IdeWorkbenchReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let state_digest = canonical_struct_digest(&IdeWorkbenchStatePreimage {
+            compilations_run: self.compilations_run,
+            diagnostics: &self.diagnostics,
+            last_bytecode_digest: &self.last_bytecode_digest,
+            applied_settings: &self.applied_settings,
+        })?;
+        let receipt = IdeWorkbenchReceipt {
+            plane: Plane::P7,
+            compilations_run: self.compilations_run,
+            diagnostics_count: self.diagnostics.len(),
+            applied_settings_count: self.applied_settings.len(),
+            settings_intent_enforced: true,
+            last_bytecode_digest: self.last_bytecode_digest.clone(),
+            state_digest,
+        };
+        let payload = canonicalize_struct(&receipt)?;
+        let ac = store.store_payload(
+            artifact_id,
+            payload.as_bytes(),
+            CanonicalizationMode::Utf8NfcRfc8785Jcs,
+            "application/json",
+            Self::COMPONENT_ID,
+            Vec::new(),
+            created_at_utc,
+        )?;
+        let evc = build_f9_evidence(
+            format!("evc-{artifact_id}"),
+            Self::LAB_ID,
+            "chk-lab19-ide-workbench-pc-settings-intent",
+            ac.content_digest.clone(),
+            created_at_utc,
+        )?;
+        Ok((receipt, ac, evc))
     }
 
     pub fn fhs_mount_policy() -> FhsMountPolicy {

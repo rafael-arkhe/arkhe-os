@@ -10,6 +10,7 @@
 //! `LAB-04`, `LAB-21`, `LAB-24`; `F8`: `LAB-09`, `LAB-10`, `LAB-11`, `LAB-23`, `LAB-25`;
 //! e `F9a`: `LAB-05`, `LAB-16`, `LAB-17`).
 
+pub mod ac_matrix_telemetry;
 pub mod canonical;
 pub mod contracts;
 pub mod execution_broker;
@@ -30,6 +31,13 @@ mod security_baseline_eval;
 pub mod security_contracts;
 pub mod store;
 
+pub use crate::ac_matrix_telemetry::{
+    AcGateSpec, AcGateTelemetryEntry, LabTelemetryEntry, NormativeGatesSnapshot,
+    TelemetryEvaluation, TelemetryFreshnessStatus, UsfAcMatrixTelemetryV1, CANONICAL_AC_MATRIX,
+    DEFAULT_TELEMETRY_MAX_AGE_SECONDS, ORIGINAL_RC4_SOURCE_127ED848_STATUS,
+    SCHEMA_USF_AC_MATRIX_TELEMETRY_V1, USF_AUTHORITY_NOTICE, USF_FREEZE_GATE_STATUS,
+    USF_POLICY_AUTHORITY_REF,
+};
 pub use crate::labs_f7::{
     default_repo_root, verify_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,
 };

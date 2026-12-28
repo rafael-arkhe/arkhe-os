@@ -98,7 +98,7 @@ pub fn run_test_i04() -> FalsifierResult {
     // Falsificador 2: Remover/adulterar uma folha no MMR
     let mut tampered_mmr = MerkleMountainRange::new();
     // Inserir apenas duas folhas em vez de três (simulando remoção de folha)
-    for leaf in &stream.mmr.leaves[0..2] {
+    for leaf in &stream.mmr.leaves()[0..2] {
         tampered_mmr.append(leaf.clone());
     }
     let f2_root_divergence = tampered_mmr.root_hash() != root;
@@ -114,11 +114,84 @@ pub fn run_test_i04() -> FalsifierResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
+
+    fn reference_mmr_root(leaves: &[ArkheHash]) -> ArkheHash {
+        if leaves.is_empty() {
+            return ArkheHash::from_bytes(&[]);
+        }
+        let mut combined = Vec::with_capacity(leaves.len() * 32);
+        for leaf in leaves {
+            combined.extend_from_slice(&leaf.0);
+        }
+        ArkheHash::from_bytes(&combined)
+    }
 
     #[test]
     fn test_i04_falsifier() {
         let res = run_test_i04();
         assert!(res.passed);
+    }
+
+    #[test]
+    fn test_i04_mmr_incremental_root_parity() {
+        let mut mmr = MerkleMountainRange::new();
+        assert!(mmr.leaves().is_empty());
+        assert_eq!(
+            mmr.root_hash(),
+            reference_mmr_root(&[]),
+            "MMR vazio deve produzir o mesmo digest BLAKE3 de entrada vazia"
+        );
+
+        let mut expected_leaves = Vec::new();
+        for i in 0u64..64 {
+            let leaf = ArkheHash::from_bytes(&i.to_be_bytes());
+            mmr.append(leaf.clone());
+            expected_leaves.push(leaf);
+
+            let first_root = mmr.root_hash();
+            let repeated_root = mmr.root_hash();
+            assert_eq!(
+                first_root, repeated_root,
+                "chamadas repetidas a root_hash() devem ser idempotentes na folha {i}"
+            );
+            assert_eq!(
+                first_root,
+                reference_mmr_root(&expected_leaves),
+                "paridade bit-a-bit de root_hash() violada após {i} appends"
+            );
+            assert_eq!(mmr.leaves(), expected_leaves.as_slice());
+        }
+    }
+
+    #[test]
+    fn test_i04_mmr_linear_budget_4096() {
+        const N: usize = 4096;
+        let leaves: Vec<ArkheHash> = (0..N)
+            .map(|i| ArkheHash::from_bytes(&(i as u64).to_be_bytes()))
+            .collect();
+
+        let mut mmr = MerkleMountainRange::new();
+        let start = Instant::now();
+        let mut last_root = mmr.root_hash();
+        for leaf in &leaves {
+            mmr.append(leaf.clone());
+            last_root = mmr.root_hash();
+        }
+        let elapsed = start.elapsed();
+
+        assert_eq!(mmr.leaves().len(), N);
+        assert_eq!(
+            last_root,
+            reference_mmr_root(&leaves),
+            "raiz final após {N} appends incrementais deve ter paridade exata com o hash direto das folhas"
+        );
+        // Com complexidade O(N) (O(1) por append/root_hash), N=4096 conclui em < 1 ms no perfil de teste;
+        // uma regressão quadrática O(N²) copia e re-hasheia ~256 MiB (~190 ms) e viola este orçamento.
+        assert!(
+            elapsed < Duration::from_millis(50),
+            "orçamento linear violado para N={N} appends + root_hash(): {elapsed:?} (esperado < 50ms)"
+        );
     }
 
     #[test]

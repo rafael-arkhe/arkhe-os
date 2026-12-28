@@ -1,7 +1,7 @@
 use arkhe_os_core::types::ArkheHash;
 
 pub struct MerkleMountainRange {
-    pub leaves: Vec<ArkheHash>,
+    leaves: Vec<ArkheHash>,
     hasher: blake3::Hasher,
 }
 
@@ -17,6 +17,11 @@ impl MerkleMountainRange {
             leaves: Vec::new(),
             hasher: blake3::Hasher::new(),
         }
+    }
+
+    /// Retorna uma visualização imutável das folhas acumuladas em ordem append-only.
+    pub fn leaves(&self) -> &[ArkheHash] {
+        &self.leaves
     }
 
     pub fn append(&mut self, hash: ArkheHash) {

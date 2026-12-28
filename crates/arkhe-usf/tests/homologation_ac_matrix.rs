@@ -369,7 +369,10 @@ fn ac_01_canonical_component_ids_and_lab_uniqueness_ssot_guard() {
         (Lab11CpuEmulator::LAB_ID, Lab11CpuEmulator::COMPONENT_ID),
         (Lab12KvWalStore::LAB_ID, Lab12KvWalStore::COMPONENT_ID),
         (Lab13DeviceSandbox::LAB_ID, Lab13DeviceSandbox::COMPONENT_ID),
-        (Lab14PackageManager::LAB_ID, Lab14PackageManager::COMPONENT_ID),
+        (
+            Lab14PackageManager::LAB_ID,
+            Lab14PackageManager::COMPONENT_ID,
+        ),
         (
             Lab15RestrictedShell::LAB_ID,
             Lab15RestrictedShell::COMPONENT_ID,

@@ -32,9 +32,11 @@ pub mod security_contracts;
 pub mod store;
 
 pub use crate::ac_matrix_telemetry::{
-    AcGateSpec, AcGateTelemetryEntry, LabTelemetryEntry, NormativeGatesSnapshot,
-    TelemetryEvaluation, TelemetryFreshnessStatus, UsfAcMatrixTelemetryV1, CANONICAL_AC_MATRIX,
-    DEFAULT_TELEMETRY_MAX_AGE_SECONDS, ORIGINAL_RC4_SOURCE_127ED848_STATUS,
+    emit_ac_matrix_telemetry_from_observations, emit_live_ac_matrix_telemetry,
+    evaluate_telemetry_file, evaluate_telemetry_json, evaluate_telemetry_snapshot,
+    write_telemetry_snapshot_jcs, AcGateSpec, AcGateTelemetryEntry, LabTelemetryEntry,
+    NormativeGatesSnapshot, TelemetryEvaluation, TelemetryFreshnessStatus, UsfAcMatrixTelemetryV1,
+    CANONICAL_AC_MATRIX, DEFAULT_TELEMETRY_MAX_AGE_SECONDS, ORIGINAL_RC4_SOURCE_127ED848_STATUS,
     SCHEMA_USF_AC_MATRIX_TELEMETRY_V1, USF_AUTHORITY_NOTICE, USF_FREEZE_GATE_STATUS,
     USF_POLICY_AUTHORITY_REF,
 };

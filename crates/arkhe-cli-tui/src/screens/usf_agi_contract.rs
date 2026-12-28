@@ -156,12 +156,15 @@ impl AgiEpistemicStatus {
 }
 
 /// Avalia em modo *fail-closed* o estado epistêmico `tau` da camada AGI a partir da
-/// telemetria viva `AC-01..AC-16`, estado de ablação ACAL e calibração ECE.
+/// telemetria viva `AC-01..AC-16`, estado de ablação ACAL e calibração ECE (`Option<u32>`).
+///
+/// Quando a telemetria está `Verified`, a ausência de métrica ECE (`None`),
+/// ablação ACAL degradada ou `ece_bp > max_ece_bp` degradam obrigatoriamente para `Hold`.
 #[must_use]
 pub fn evaluate_agi_epistemic_status(
     telemetry: &TelemetryEvaluation,
     acal_degraded: bool,
-    calibration_ece_bp: u32,
+    calibration_ece_bp: Option<u32>,
     max_ece_bp: u32,
 ) -> AgiEpistemicStatus {
     match telemetry.status {
@@ -169,7 +172,9 @@ pub fn evaluate_agi_epistemic_status(
         TelemetryFreshnessStatus::FailClosedExpired => AgiEpistemicStatus::Expired,
         TelemetryFreshnessStatus::FailClosedInvalid => AgiEpistemicStatus::Invalid,
         TelemetryFreshnessStatus::Verified => {
-            if acal_degraded || calibration_ece_bp > max_ece_bp {
+            let ece_missing_or_exceeded =
+                calibration_ece_bp.is_none_or(|ece_bp| ece_bp > max_ece_bp);
+            if acal_degraded || ece_missing_or_exceeded {
                 AgiEpistemicStatus::Hold
             } else {
                 AgiEpistemicStatus::Verified

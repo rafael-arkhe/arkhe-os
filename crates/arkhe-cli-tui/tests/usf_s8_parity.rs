@@ -646,7 +646,12 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         "ausente",
     );
     assert_eq!(
-        evaluate_agi_epistemic_status(&missing_eval, false, 120, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        evaluate_agi_epistemic_status(
+            &missing_eval,
+            false,
+            Some(120),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
         AgiEpistemicStatus::Missing
     );
 
@@ -657,7 +662,12 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         "expirado",
     );
     assert_eq!(
-        evaluate_agi_epistemic_status(&expired_eval, false, 120, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        evaluate_agi_epistemic_status(
+            &expired_eval,
+            false,
+            Some(120),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
         AgiEpistemicStatus::Expired
     );
 
@@ -668,7 +678,12 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         "inválido",
     );
     assert_eq!(
-        evaluate_agi_epistemic_status(&invalid_eval, false, 120, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        evaluate_agi_epistemic_status(
+            &invalid_eval,
+            false,
+            Some(120),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
         AgiEpistemicStatus::Invalid
     );
 
@@ -680,15 +695,34 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         "2026-12-27T12:01:00Z",
     );
     assert_eq!(
-        evaluate_agi_epistemic_status(&verified_eval, false, 150, DEFAULT_MAX_CALIBRATION_ECE_BP),
-        AgiEpistemicStatus::Verified
-    );
-    assert_eq!(
-        evaluate_agi_epistemic_status(&verified_eval, true, 150, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        evaluate_agi_epistemic_status(&verified_eval, false, None, DEFAULT_MAX_CALIBRATION_ECE_BP),
         AgiEpistemicStatus::Hold
     );
     assert_eq!(
-        evaluate_agi_epistemic_status(&verified_eval, false, 450, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        evaluate_agi_epistemic_status(
+            &verified_eval,
+            false,
+            Some(150),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
+        AgiEpistemicStatus::Verified
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(
+            &verified_eval,
+            true,
+            Some(150),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
+        AgiEpistemicStatus::Hold
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(
+            &verified_eval,
+            false,
+            Some(450),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
         AgiEpistemicStatus::Hold
     );
 

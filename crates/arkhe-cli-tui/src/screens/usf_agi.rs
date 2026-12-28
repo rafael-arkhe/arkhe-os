@@ -161,7 +161,7 @@ impl UsfAgiState {
         evaluate_agi_epistemic_status(
             telemetry,
             self.acal_degraded,
-            self.calibration_ece_bp,
+            Some(self.calibration_ece_bp),
             DEFAULT_MAX_CALIBRATION_ECE_BP,
         )
     }

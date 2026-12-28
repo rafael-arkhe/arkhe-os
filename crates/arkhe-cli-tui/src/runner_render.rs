@@ -367,6 +367,31 @@ fn render_screen(
                 );
             }
         }
+        Screen::UsfStudio => {
+            if app.show_detail {
+                let detail_area = centered_rect(78, 68, area);
+                let dim = Block::default().style(Style::default().bg(Palette::BG));
+                frame.render_widget(dim, area);
+                screens::usf::render_detail(
+                    frame,
+                    detail_area,
+                    &app.usf,
+                    &app.filter_query,
+                    app.detail_scroll,
+                    locale,
+                );
+            } else {
+                screens::usf::render(
+                    frame,
+                    area,
+                    &app.usf,
+                    &mut app.usf_table_state,
+                    &app.filter_query,
+                    app.filter_active,
+                    locale,
+                );
+            }
+        }
     }
 }
 
@@ -585,6 +610,7 @@ fn render_confirm_modal(
             format!("Assinar proposta de governança {proposal_id} (quórum 4/7)?"),
             title.clone(),
         ),
+        (PendingConfirmModal::UsfCriticalAction(action), _) => action.confirm_copy(),
     };
 
     let prompt_line = match locale {

@@ -54,6 +54,13 @@ pub enum KeyAction {
     ConfirmModalCancel,
     ReverifyArtifact,
     GovernanceVote,
+    UsfNextSubView,
+    UsfPrevSubView,
+    UsfPrimaryAction,
+    UsfSecondaryAction,
+    UsfTertiaryAction,
+    UsfCycleFilter,
+    UsfToggleModal,
 }
 
 /// Padrão declarativo de correspondência para eventos de teclado.
@@ -136,7 +143,7 @@ impl UiKeyContext {
         match self.screen {
             Screen::WormGraph => self.capabilities.wormgraph,
             Screen::Invariants => self.capabilities.invariants,
-            Screen::Artifacts | Screen::Governance => true,
+            Screen::Artifacts | Screen::Governance | Screen::UsfStudio => true,
             _ => false,
         }
     }
@@ -646,12 +653,13 @@ fn push_screen_digit_bindings(bindings: &mut Vec<KeyBinding>, show_hint: bool) {
         (Screen::Infer, '5'),
         (Screen::Artifacts, '6'),
         (Screen::Governance, '7'),
+        (Screen::UsfStudio, '8'),
     ];
     for (idx, (screen, digit)) in digits.into_iter().enumerate() {
         bindings.push(KeyBinding {
             pattern: KeyPattern::ScreenDigit(screen, digit),
             action: KeyAction::SelectScreen(screen),
-            key_label: "1-7",
+            key_label: "1-8",
             status_hint_key: if show_hint && idx == 0 {
                 Some("tui.hint.go_to_screen")
             } else {

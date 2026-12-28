@@ -16,6 +16,7 @@ test-utils = []
 arkhe-l10n.workspace = true
 arkhe-os-core = { path = "../arkhe-os-core" }
 arkhe-runtime-client = { workspace = true }
+arkhe-usf = { workspace = true }
 blake3 = { workspace = true }
 clap = { workspace = true }
 crossterm = "0.29.0"

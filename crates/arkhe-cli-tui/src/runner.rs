@@ -418,6 +418,9 @@ fn dispatch_action(
                     CopyKind::GovernanceProposal => {
                         format!("Proposta copiada: {}", payload.summary)
                     }
+                    CopyKind::UsfItem => {
+                        format!("Item USF copiado: {}", payload.summary)
+                    }
                 };
                 app.set_notice(notice);
             }
@@ -454,6 +457,10 @@ fn dispatch_action(
                             }
                         }
                     }
+                    PendingConfirmModal::UsfCriticalAction(action) => {
+                        let notice = app.usf.execute_confirmed_action(action);
+                        app.set_notice(notice);
+                    }
                 }
             }
         }
@@ -487,6 +494,61 @@ fn dispatch_action(
                     proposal_id: prop.id.clone(),
                     title: prop.title.clone(),
                 });
+            }
+        }
+        KeyAction::UsfNextSubView => {
+            app.usf.next_view();
+            app.usf_table_state.select(Some(0));
+            app.close_detail();
+            app.set_notice(format!("USF P7 · {}", app.usf.active_view.title()));
+        }
+        KeyAction::UsfPrevSubView => {
+            app.usf.prev_view();
+            app.usf_table_state.select(Some(0));
+            app.close_detail();
+            app.set_notice(format!("USF P7 · {}", app.usf.active_view.title()));
+        }
+        KeyAction::UsfCycleFilter => {
+            let notice = app.usf.cycle_filter();
+            app.usf_table_state.select(Some(0));
+            app.set_notice(notice);
+        }
+        KeyAction::UsfPrimaryAction => match app.usf.trigger_primary_action() {
+            screens::UsfActionOutcome::Notice(msg) => app.set_notice(msg),
+            screens::UsfActionOutcome::RequireConfirm(action) => {
+                app.open_confirm(PendingConfirmModal::UsfCriticalAction(action));
+            }
+            screens::UsfActionOutcome::OpenedModal(_) => {
+                app.show_detail = true;
+                app.detail_scroll = 0;
+            }
+        },
+        KeyAction::UsfSecondaryAction => match app.usf.trigger_secondary_action() {
+            screens::UsfActionOutcome::Notice(msg) => app.set_notice(msg),
+            screens::UsfActionOutcome::RequireConfirm(action) => {
+                app.open_confirm(PendingConfirmModal::UsfCriticalAction(action));
+            }
+            screens::UsfActionOutcome::OpenedModal(_) => {
+                app.show_detail = true;
+                app.detail_scroll = 0;
+            }
+        },
+        KeyAction::UsfTertiaryAction => match app.usf.trigger_tertiary_action() {
+            screens::UsfActionOutcome::Notice(msg) => app.set_notice(msg),
+            screens::UsfActionOutcome::RequireConfirm(action) => {
+                app.open_confirm(PendingConfirmModal::UsfCriticalAction(action));
+            }
+            screens::UsfActionOutcome::OpenedModal(_) => {
+                app.show_detail = true;
+                app.detail_scroll = 0;
+            }
+        },
+        KeyAction::UsfToggleModal => {
+            if app.usf.toggle_spec_modal().is_some() {
+                app.show_detail = true;
+                app.detail_scroll = 0;
+            } else {
+                app.close_detail();
             }
         }
     }

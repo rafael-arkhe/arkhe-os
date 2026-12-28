@@ -15,6 +15,7 @@ pub enum CopyKind {
     Invariant,
     ArtifactHash,
     GovernanceProposal,
+    UsfItem,
     InferResult,
     InferError,
 }
@@ -83,6 +84,7 @@ impl TuiSnapshot {
             Screen::Infer => "infer",
             Screen::Artifacts => "artifacts",
             Screen::Governance => "governance",
+            Screen::UsfStudio => "usf_studio",
         };
 
         let mut selected_index = None;
@@ -158,6 +160,10 @@ impl TuiSnapshot {
                 selected_index =
                     (!filtered.is_empty()).then(|| app.governance_selected.min(filtered.len() - 1));
                 governance_proposals = Some(filtered);
+            }
+            Screen::UsfStudio => {
+                let len = app.usf.current_item_count(&app.filter_query);
+                selected_index = (len > 0).then(|| app.usf.selected.min(len - 1));
             }
         }
 
@@ -260,6 +266,14 @@ pub fn resolve_copy_payload(
                 content,
             })
         }
+        Screen::UsfStudio => app
+            .usf
+            .selected_copy_summary_and_content(&app.filter_query)
+            .map(|(summary, content)| CopyPayload {
+                kind: CopyKind::UsfItem,
+                summary,
+                content,
+            }),
         Screen::Infer if matches!(infer_state.phase, InferPhase::Done | InferPhase::Failed) => {
             if let Some(res) = &infer_state.result {
                 let record_hex = hex::encode(res.record_hash);

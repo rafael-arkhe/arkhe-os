@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use ratatui::widgets::TableState;
 
 use crate::data::DataSource;
+use crate::screens::{UsfCriticalAction, UsfStudioState};
 
 /// TTL padrão para avisos transitórios exibidos na barra de status.
 pub const DEFAULT_NOTICE_TTL: Duration = Duration::from_secs(3);
@@ -47,10 +48,11 @@ pub enum Screen {
     Infer,
     Artifacts,
     Governance,
+    UsfStudio,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 7] = [
+    pub const ALL: [Screen; 8] = [
         Screen::Dashboard,
         Screen::Gates,
         Screen::WormGraph,
@@ -58,6 +60,7 @@ impl Screen {
         Screen::Infer,
         Screen::Artifacts,
         Screen::Governance,
+        Screen::UsfStudio,
     ];
 
     pub fn title(self) -> &'static str {
@@ -91,6 +94,13 @@ impl Screen {
                     }
                 }
             }
+            Screen::UsfStudio => {
+                if arkhe_l10n::contains_key("tui.screen.usf_studio") {
+                    arkhe_l10n::t_for(locale, "tui.screen.usf_studio")
+                } else {
+                    "USF P7 Studio"
+                }
+            }
         }
     }
 
@@ -103,6 +113,7 @@ impl Screen {
             Screen::Infer => 4,
             Screen::Artifacts => 5,
             Screen::Governance => 6,
+            Screen::UsfStudio => 7,
         }
     }
 }
@@ -112,6 +123,7 @@ impl Screen {
 pub enum PendingConfirmModal {
     ExportSnapshot,
     GovernanceVote { proposal_id: String, title: String },
+    UsfCriticalAction(UsfCriticalAction),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,6 +152,8 @@ pub struct App {
     pub invariants_table_state: TableState,
     pub artifacts_table_state: TableState,
     pub governance_table_state: TableState,
+    pub usf_table_state: TableState,
+    pub usf: UsfStudioState,
     pub detail_scroll: u16,
     pub wormgraph_limit: usize,
     pub snapshot_dir: Option<PathBuf>,
@@ -157,6 +171,8 @@ impl Default for App {
         artifacts_table_state.select(Some(0));
         let mut governance_table_state = TableState::default();
         governance_table_state.select(Some(0));
+        let mut usf_table_state = TableState::default();
+        usf_table_state.select(Some(0));
         Self {
             screen: Screen::Dashboard,
             focus: Focus::Navigation,
@@ -175,6 +191,8 @@ impl Default for App {
             invariants_table_state,
             artifacts_table_state,
             governance_table_state,
+            usf_table_state,
+            usf: UsfStudioState::new(),
             detail_scroll: 0,
             wormgraph_limit: 50,
             snapshot_dir: None,
@@ -197,6 +215,7 @@ impl App {
         self.filter_active = false;
         self.filter_query.clear();
         self.status_notice = None;
+        self.usf.active_modal = None;
     }
 
     pub fn open_confirm(&mut self, modal: PendingConfirmModal) {
@@ -230,6 +249,10 @@ impl App {
             Screen::Governance => {
                 self.governance_selected = 0;
                 self.governance_table_state.select(Some(0));
+            }
+            Screen::UsfStudio => {
+                self.usf.selected = 0;
+                self.usf_table_state.select(Some(0));
             }
             _ => {}
         }
@@ -382,6 +405,12 @@ impl App {
                 self.governance_table_state
                     .select((len > 0).then_some(self.governance_selected));
             }
+            Screen::UsfStudio => {
+                self.usf.clamp_selection(&self.filter_query);
+                let len = self.usf.current_item_count(&self.filter_query);
+                self.usf_table_state
+                    .select((len > 0).then_some(self.usf.selected));
+            }
             _ => {}
         }
     }
@@ -447,6 +476,12 @@ impl App {
                 self.governance_table_state
                     .select((len > 0).then_some(self.governance_selected));
             }
+            Screen::UsfStudio => {
+                self.usf.scroll_down(&self.filter_query);
+                let len = self.usf.current_item_count(&self.filter_query);
+                self.usf_table_state
+                    .select((len > 0).then_some(self.usf.selected));
+            }
             _ => {}
         }
     }
@@ -472,6 +507,10 @@ impl App {
                 self.governance_selected = self.governance_selected.saturating_sub(1);
                 self.governance_table_state
                     .select(Some(self.governance_selected));
+            }
+            Screen::UsfStudio => {
+                self.usf.scroll_up();
+                self.usf_table_state.select(Some(self.usf.selected));
             }
             _ => {}
         }

@@ -27,8 +27,7 @@ use crate::interaction::{render_scrollable_table, render_wrapped_modal};
 use crate::theme::Palette;
 
 /// Aviso normativo permanente de ausência de autoridade de segurança na UI.
-pub const USF_UI_AUTHORITY_NOTICE: &str =
-    "Sem autoridade de segurança · Decisões atribuídas a USF-FND-003";
+pub const USF_UI_AUTHORITY_NOTICE: &str = arkhe_usf::USF_AUTHORITY_NOTICE;
 
 /// Estado normativo permanente do Freeze Gate nesta fase.
 pub const USF_FREEZE_GATE_STATUS: &str = "FREEZE_NOT_AUTHORIZED";
@@ -526,14 +525,7 @@ const RPC_ENVELOPE_17_FIELDS: &[(&str, &str)] = &[
 ];
 
 fn lab_family(lab_id: &str) -> (&'static str, &'static str, &'static str) {
-    match lab_id {
-        "LAB-01" | "LAB-22" | "LAB-23" | "LAB-24" | "LAB-25" => ("A", "P0", "Kernel & Sistemas"),
-        "LAB-03" | "LAB-06" | "LAB-07" | "LAB-11" => ("B", "P1", "Linguagens & Runtime"),
-        "LAB-02" | "LAB-12" | "LAB-20" => ("C", "P2", "Storage & Dados"),
-        "LAB-04" | "LAB-09" | "LAB-10" | "LAB-13" | "LAB-21" => ("D", "P3", "Rede & Segurança"),
-        "LAB-14" | "LAB-15" | "LAB-18" | "LAB-19" => ("E", "P4", "Ferramentas & CLI"),
-        _ => ("F", "P5", "Interface & Mídia"),
-    }
+    arkhe_usf::canonical_lab_family(lab_id).unwrap_or(("F", "P5", "Interface & Mídia"))
 }
 
 fn lab_dependencies(lab_id: &str) -> &'static [&'static str] {

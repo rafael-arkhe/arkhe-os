@@ -325,6 +325,7 @@ dependencies = [
  "arkhe-os-core",
  "arkhe-runtime-client",
  "arkhe-telemetry",
+ "arkhe-usf",
  "axum",
  "blake3",
  "hex",
@@ -365,6 +366,7 @@ dependencies = [
  "arkhe-cli-tui",
  "arkhe-l10n",
  "arkhe-os-verify",
+ "arkhe-usf",
  "blake3",
  "clap",
  "clap_complete",
@@ -426,6 +428,7 @@ name = "arkhe-e2e"
 version = "0.1.0"
 dependencies = [
  "arkhe-replay",
+ "arkhe-usf",
  "async-trait",
  "blake3",
  "serde",
@@ -438,6 +441,7 @@ name = "arkhe-eval"
 version = "0.1.0"
 dependencies = [
  "arkhe-os-core",
+ "arkhe-usf",
  "serde",
 ]
 
@@ -567,6 +571,7 @@ dependencies = [
  "arkhe-mmr",
  "arkhe-os-core",
  "arkhe-pqc-core",
+ "arkhe-usf",
  "arkhe-verify-primitives",
  "blake3",
  "clap",

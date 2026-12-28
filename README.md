@@ -123,6 +123,21 @@ O workspace raiz declara **20 crates** em `crates/`:
 | **Replay & Exec** | `arkhe-e2e` | — | Framework ponta a ponta com asserções determinísticas. |
 | **USF** | `arkhe-usf` | — | Runtime de sistema operacional do *Universal Systems Foundry* (delegando primitivas puras ao SSOT `usf-contracts`). |
 
+### Mapa de integração USF P7 no workspace
+
+Os contratos *fail-closed* de `crates/arkhe-usf` (`CANONICAL_LAB_CATALOG` com 25 laboratórios, `FhsMountPolicy`, `EvidenceVerdict`, `USF-FND-003`, `Freeze Gate: NOT_AUTHORIZED` e aviso `Sem autoridade de segurança`) estão conectados diretamente aos seguintes crates e recipes do workspace (sem dependências circulares):
+
+| Crate / Arquivo | Ponto de integração real com `arkhe-usf` | Verificação local |
+|---|---|---|
+| `crates/arkhe-usf` | SSOT de contratos USF P7 (`usf_p7_status_summary`, `evaluate_fhs_access_fail_closed`, `validate_evidence_verdict_fail_closed`). | `cargo test -p arkhe-usf --test schema_f1_contracts` |
+| `crates/arkhe-cli` | Subcomandos `arkhe usf status`, `catalog`, `check-fhs` e `check-evidence` com saída `--json` e código de saída não-zero em rejeição *fail-closed*. | `cargo test -p arkhe-cli --test cli_verify` |
+| `crates/arkhe-cli-tui` | Tela `S8 · USF P7 Studio`, resumo USF P7 no `Dashboard`, atalho contextual `u` nas demais telas para salto direto à sub-visão USF correspondente e `usf_summary` no `TuiSnapshot`. | `cargo test -p arkhe-cli-tui --test tui_navigation_and_hints` |
+| `crates/arkhe-ai-mcp` | Ferramenta somente leitura `arkhe_usf_status` (com avaliação *fail-closed* de `FhsMountPolicy`) e recurso `arkhe://usf/status`. | `cargo test -p arkhe-ai-mcp --test canonical_tool_catalog_contract` |
+| `crates/arkhe-os-verify` | Pontes `verify_usf_evidence_report` e `verify_usf_fhs_policy_report` integrando `EvidenceVerdict` e `FhsMountPolicy` ao `VerifyReport`. | `cargo test -p arkhe-os-verify --lib usf_verify_tests` |
+| `crates/arkhe-eval` | Ponte `EvalVerdict::to_usf_evidence_verdict` e `validate_usf_fail_closed` sob `USF-FND-003`. | `cargo test -p arkhe-eval` |
+| `crates/arkhe-e2e` | Verificadores determinísticos `UsfFhsPolicyChecker` e `UsfEvidenceVerdictChecker` para `TestRun`. | `cargo test -p arkhe-e2e` |
+| `justfile` | Recipes `just usf-test` e `just usf-audit` preservando os 6 estágios locais e `pipeline-local`. | `just usf-test && just usf-audit` |
+
 ---
 
 ## Guia de início rápido (Quickstart)

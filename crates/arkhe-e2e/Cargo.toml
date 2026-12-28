@@ -12,6 +12,7 @@ blake3 = { workspace = true }
 async-trait = { workspace = true }
 
 arkhe-replay = { path = "../arkhe-replay", version = "0.1.0" }
+arkhe-usf = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

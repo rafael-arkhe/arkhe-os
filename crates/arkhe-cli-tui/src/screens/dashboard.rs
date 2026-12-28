@@ -424,5 +424,17 @@ fn render_footer(
         }
     }
 
+    let usf_summary = arkhe_usf::usf_p7_status_summary();
+    lines.push(Line::from(vec![
+        Span::styled("USF P7 Studio: ", Palette::muted()),
+        Span::styled(
+            format!(
+                "{} labs · {} · {} · [8]/u → S8",
+                usf_summary.total_labs, usf_summary.freeze_gate_label, usf_summary.policy_authority
+            ),
+            Palette::accent(),
+        ),
+    ]));
+
     frame.render_widget(Paragraph::new(lines), inner);
 }

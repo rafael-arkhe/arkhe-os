@@ -301,4 +301,121 @@ mod tests {
         let run = TestRun::with_cache_size("small", 2);
         assert_eq!(run.cache().capacity(), 2);
     }
+
+    #[tokio::test]
+    async fn usf_p7_fhs_and_evidence_checkers_enforce_fail_closed() {
+        let mut run = TestRun::new("usf-p7-e2e");
+        let summary = arkhe_usf::usf_p7_status_summary();
+        assert_eq!(summary.total_labs, 25);
+        assert_eq!(summary.freeze_gate, arkhe_usf::USF_FREEZE_GATE_STATUS);
+
+        let policy = arkhe_usf::contracts::FhsMountPolicy::strict_for_zone(
+            arkhe_usf::contracts::TrustZone::Z1,
+        )
+        .with_default_complementary_matrix();
+
+        let allow_checker = UsfFhsPolicyChecker {
+            policy: policy.clone(),
+            operation: arkhe_usf::contracts::FhsAccessOp::Read,
+            caller_zone: arkhe_usf::contracts::TrustZone::Z1,
+            artifact_digest: None,
+            expect_allowed: true,
+        };
+        run.assert(
+            "FHS leitura /etc permitida",
+            "/etc/hostname",
+            &allow_checker,
+        );
+
+        let deny_checker = UsfFhsPolicyChecker {
+            policy,
+            operation: arkhe_usf::contracts::FhsAccessOp::Write,
+            caller_zone: arkhe_usf::contracts::TrustZone::Z1,
+            artifact_digest: None,
+            expect_allowed: false,
+        };
+        run.assert(
+            "FHS escrita /boot bloqueada fail-closed",
+            "/boot/vmlinuz",
+            &deny_checker,
+        );
+
+        let ev_checker = UsfEvidenceVerdictChecker {
+            verdict: arkhe_usf::contracts::EvidenceVerdict::Pass,
+        };
+        run.assert("Evidência USF PASS aceita", "ev-e2e-001", &ev_checker);
+
+        let report = run.finish().unwrap();
+        assert!(report.passed);
+
+        // Negativo: evidência BLOCKED deve falhar a asserção E2E (fail-closed)
+        let mut fail_run = TestRun::new("usf-p7-e2e-fail-closed");
+        let blocked_checker = UsfEvidenceVerdictChecker {
+            verdict: arkhe_usf::contracts::EvidenceVerdict::Blocked,
+        };
+        fail_run.assert(
+            "Evidência USF BLOCKED rejeitada",
+            "ev-e2e-002",
+            &blocked_checker,
+        );
+        let fail_report = fail_run.finish().unwrap();
+        assert!(!fail_report.passed);
+    }
+}
+
+/// Verificador E2E determinístico para validação *fail-closed* de `FhsMountPolicy` (`USF-FND-003`).
+#[derive(Debug, Clone)]
+pub struct UsfFhsPolicyChecker {
+    pub policy: arkhe_usf::contracts::FhsMountPolicy,
+    pub operation: arkhe_usf::contracts::FhsAccessOp,
+    pub caller_zone: arkhe_usf::contracts::TrustZone,
+    pub artifact_digest: Option<String>,
+    pub expect_allowed: bool,
+}
+
+impl AssertionChecker for UsfFhsPolicyChecker {
+    fn check(&self, description: &str, path: &str) -> AssertionResult {
+        let req = arkhe_usf::contracts::FhsAccessRequest {
+            path: path.to_string(),
+            operation: self.operation,
+            caller_zone: self.caller_zone,
+            actor_is_root: false,
+            artifact_digest: self.artifact_digest.clone(),
+        };
+        let report = arkhe_usf::evaluate_fhs_access_fail_closed(&self.policy, &req, false);
+        let passed = report.allowed == self.expect_allowed;
+        AssertionResult {
+            description: description.to_string(),
+            passed,
+            diagnostic: if passed {
+                None
+            } else {
+                Some(format!(
+                    "USF-FND-003 divergiu para '{path}': allowed={} (esperado={}), detalhe={}",
+                    report.allowed, self.expect_allowed, report.detail
+                ))
+            },
+        }
+    }
+}
+
+/// Verificador E2E determinístico para validação *fail-closed* de `EvidenceVerdict` (`USF-FND-003`).
+#[derive(Debug, Clone)]
+pub struct UsfEvidenceVerdictChecker {
+    pub verdict: arkhe_usf::contracts::EvidenceVerdict,
+}
+
+impl AssertionChecker for UsfEvidenceVerdictChecker {
+    fn check(&self, description: &str, evidence_id: &str) -> AssertionResult {
+        let report = arkhe_usf::validate_evidence_verdict_fail_closed(evidence_id, self.verdict);
+        AssertionResult {
+            description: description.to_string(),
+            passed: report.accepted,
+            diagnostic: if report.accepted {
+                None
+            } else {
+                Some(report.detail)
+            },
+        }
+    }
 }

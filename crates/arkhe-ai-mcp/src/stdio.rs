@@ -179,8 +179,9 @@ mod tests {
         let list: Value = serde_json::from_str(lines[1]).unwrap();
         assert_eq!(list["id"], 2);
         let tools = list["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 5);
+        assert_eq!(tools.len(), 6);
         assert!(tools.iter().any(|t| t["name"] == "arkhe_evidence_get"));
+        assert!(tools.iter().any(|t| t["name"] == "arkhe_usf_status"));
         assert!(!tools.iter().any(|t| t["name"] == "arkhe_get_evidence"));
 
         let parse_err: Value = serde_json::from_str(lines[2]).unwrap();

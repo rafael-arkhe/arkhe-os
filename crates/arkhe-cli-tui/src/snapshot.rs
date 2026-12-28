@@ -65,6 +65,8 @@ pub struct TuiSnapshot {
     pub governance_proposals: Option<Vec<GovernanceProposal>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub infer: Option<InferSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usf_summary: Option<arkhe_usf::UsfP7StatusSummary>,
 }
 
 impl TuiSnapshot {
@@ -94,6 +96,7 @@ impl TuiSnapshot {
         let mut artifacts = None;
         let mut governance_proposals = None;
         let mut infer = None;
+        let mut usf_summary = None;
 
         match app.screen {
             Screen::Dashboard => {}
@@ -164,6 +167,7 @@ impl TuiSnapshot {
             Screen::UsfStudio => {
                 let len = app.usf.current_item_count(&app.filter_query);
                 selected_index = (len > 0).then(|| app.usf.selected.min(len - 1));
+                usf_summary = Some(arkhe_usf::usf_p7_status_summary());
             }
         }
 
@@ -183,6 +187,7 @@ impl TuiSnapshot {
             artifacts,
             governance_proposals,
             infer,
+            usf_summary,
         }
     }
 

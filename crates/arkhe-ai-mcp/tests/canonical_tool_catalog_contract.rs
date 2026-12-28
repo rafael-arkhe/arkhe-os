@@ -299,3 +299,77 @@ async fn mcp_submit_work_rejects_pickle_disguised_bytes_rvqs_and_ssti_fail_close
     );
     assert_eq!(ssti_payload["policy_code"], "GATE_FORBIDDEN_SSTI");
 }
+
+#[tokio::test]
+async fn usf_p7_mcp_tool_and_resource_expose_canonical_catalog_and_fail_closed_fhs() {
+    let catalog = CanonicalMcpToolCatalog::canonical();
+
+    // 1. Consulta somente leitura do resumo USF P7
+    let status_resp = handle_rpc_async_value(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 201,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_usf_status",
+                "arguments": {}
+            }
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(status_resp["result"]["isError"], false);
+    let status_payload: Value = serde_json::from_str(
+        status_resp["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(status_payload["usf"]["total_labs"], 25);
+    assert_eq!(status_payload["usf"]["freeze_gate"], "NOT_AUTHORIZED");
+    assert_eq!(status_payload["usf"]["policy_authority"], "USF-FND-003");
+
+    // 2. Avaliação FHS negada (fail-closed) para escrita em /boot
+    let deny_resp = handle_rpc_async_value(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 202,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_usf_status",
+                "arguments": {
+                    "path": "/boot/vmlinuz",
+                    "operation": "write",
+                    "zone": "Z1"
+                }
+            }
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(deny_resp["result"]["isError"], true);
+    let deny_payload: Value =
+        serde_json::from_str(deny_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(deny_payload["error_code"], "USF_FHS_ACCESS_DENIED");
+    assert_eq!(deny_payload["fhs_evaluation"]["allowed"], false);
+    assert_eq!(deny_payload["fhs_evaluation"]["verdict"], "BLOCKED");
+    catalog
+        .validate_tool_error_payload("arkhe_usf_status", &deny_payload)
+        .expect("error_code de arkhe_usf_status deve estar registrado no manifesto canônico");
+
+    // 3. Recurso somente leitura arkhe://usf/status
+    let res_resp = handle_rpc_async_value(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 203,
+            "method": "resources/read",
+            "params": { "uri": "arkhe://usf/status" }
+        }),
+        None,
+    )
+    .await;
+    let res_text = res_resp["result"]["contents"][0]["text"].as_str().unwrap();
+    let res_payload: Value = serde_json::from_str(res_text).unwrap();
+    assert_eq!(res_payload["usf"]["total_labs"], 25);
+    assert_eq!(res_payload["usf"]["freeze_gate"], "NOT_AUTHORIZED");
+}

@@ -2029,7 +2029,7 @@ fn ac_matrix_live_telemetry_emits_deterministic_jcs_snapshot_with_normative_gate
     assert_eq!(snap_a.ac_gates.len(), 16);
     assert_eq!(snap_a.passed_ac_count(), 16);
     assert_eq!(snap_a.labs.len(), 25);
-    assert_eq!(snap_a.implemented_lab_count(), 24);
+    assert_eq!(snap_a.implemented_lab_count(), 25);
 
     // Portões normativos obrigatórios preservados integralmente
     assert_eq!(snap_a.normative_gates.freeze_gate, USF_FREEZE_GATE_STATUS);
@@ -2046,24 +2046,16 @@ fn ac_matrix_live_telemetry_emits_deterministic_jcs_snapshot_with_normative_gate
         ORIGINAL_RC4_SOURCE_127ED848_STATUS
     );
 
-    // LAB-08 implementado e verificado; LAB-19 (pendente PR 2) mantém honestidade epistêmica DECLARED/NOT_RUN
-    let lab08_entry = snap_a
-        .labs
-        .iter()
-        .find(|l| l.lab_id == "LAB-08")
-        .expect("LAB-08 presente");
-    assert!(lab08_entry.implemented);
-    assert_eq!(lab08_entry.epistemic_claim, EpistemicClaim::Verified);
-    assert_eq!(lab08_entry.verdict, EvidenceVerdict::Pass);
-
-    let lab19_entry = snap_a
-        .labs
-        .iter()
-        .find(|l| l.lab_id == "LAB-19")
-        .expect("LAB-19 presente");
-    assert!(!lab19_entry.implemented);
-    assert_eq!(lab19_entry.epistemic_claim, EpistemicClaim::Declared);
-    assert_eq!(lab19_entry.verdict, EvidenceVerdict::NotRun);
+    // Cobertura completa 25/25: todos os laboratórios canônicos LAB-01..LAB-25 implementados e verificados
+    for entry in &snap_a.labs {
+        assert!(
+            entry.implemented,
+            "laboratório {} deveria estar implementado (25/25)",
+            entry.lab_id
+        );
+        assert_eq!(entry.epistemic_claim, EpistemicClaim::Verified);
+        assert_eq!(entry.verdict, EvidenceVerdict::Pass);
+    }
 
     // Anti-hardcode: digests de evidência dos 16 gates e 25 labs são únicos e derivados da execução
     let ac_digests: BTreeSet<&str> = snap_a
@@ -2231,12 +2223,13 @@ fn ac_matrix_telemetry_enforces_fail_closed_missing_expired_and_invalid_states()
     );
     assert!(eval_failed.snapshot.is_none());
 
-    // 9. Laboratório não implementado (LAB-19) tentando declarar VERIFIED/PASS -> rejeitado (USF-I02)
+    // 9. Laboratório marcado como não implementado tentando declarar VERIFIED/PASS -> rejeitado (USF-I02)
     let mut dishonest_labs = snap.labs.clone();
     let lab19 = dishonest_labs
         .iter_mut()
         .find(|l| l.lab_id == "LAB-19")
         .expect("LAB-19 presente");
+    lab19.implemented = false;
     lab19.epistemic_claim = EpistemicClaim::Verified;
     lab19.verdict = EvidenceVerdict::Pass;
     assert!(matches!(

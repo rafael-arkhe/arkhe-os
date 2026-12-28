@@ -11,13 +11,18 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::canonical::sha256_digest;
+use crate::canonical::{canonical_struct_digest, canonicalize_struct, sha256_digest};
 use crate::contracts::{
-    DependencyKind, EpistemicClaim, FhsMountPolicy, LabDependency, LabManifest, Plane,
+    check_port_compatibility, ArtifactContract, CanonicalizationMode, DependencyKind,
+    EpistemicClaim, EvidenceContract, FhsMountPolicy, LabDependency, LabManifest, Plane,
     PortContract, PortDirection, RuntimeCycleSpec, TransportBinding, TrustZone,
     UniversalComponentContract, UsfError, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
+use crate::governance::{PolicyDecision, PolicyEngine, SettingsIntent};
+use crate::lab06_compiler::Lab06ExprCompiler;
 use crate::labs::{bytecode_schema_ref, PORT_TYPE_BYTECODE_V1};
+use crate::labs_f9::build_f9_evidence;
+use crate::store::ArtifactStore;
 
 /// Tipo canônico da porta de saída `PC` para recibos do IDE Workbench (`LAB-19`).
 pub const PORT_TYPE_IDE_WORKBENCH_RECEIPT_V1: &str = "usf.f9.ide_workbench_receipt.v1";
@@ -115,24 +120,274 @@ pub struct IdeWorkbenchReceipt {
     pub state_digest: String,
 }
 
+#[derive(Serialize)]
+struct IdeWorkbenchPreimage<'a> {
+    buffers: &'a BTreeMap<String, String>,
+    compiled_buffers: &'a BTreeMap<String, String>,
+    approved_settings: &'a BTreeMap<String, String>,
+    diagnostics: &'a [IdeDiagnostic],
+}
+
+fn validate_buffer_path(path: &str) -> Result<(), UsfError> {
+    if path.is_empty()
+        || path.len() > 256
+        || path.starts_with('/')
+        || path.contains("..")
+        || path.contains('\\')
+        || path
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "caminho de buffer inválido ou traversal rejeitado fail-closed: '{path}'"
+            ),
+        });
+    }
+    Ok(())
+}
+
+fn validate_buffer_content(content: &str, max_bytes: usize) -> Result<(), UsfError> {
+    if content.len() > max_bytes {
+        return Err(UsfError::ResourceBudgetExceeded {
+            zone: TrustZone::Z2,
+            detail: format!(
+                "conteúdo do buffer ({} bytes) excede max_buffer_bytes ({max_bytes})",
+                content.len()
+            ),
+        });
+    }
+    if content
+        .bytes()
+        .any(|b| b.is_ascii_control() && b != b'\n' && b != b'\r' && b != b'\t')
+    {
+        return Err(UsfError::SchemaValidation {
+            detail:
+                "conteúdo de buffer com caracteres de controle não permitidos rejeitado fail-closed"
+                    .to_string(),
+        });
+    }
+    Ok(())
+}
+
 /// Executor determinístico *fail-closed* do laboratório `LAB-19` (IDE Workbench).
 #[derive(Debug, Clone)]
 pub struct Lab19IdeWorkbench {
-    #[allow(dead_code)]
     config: IdeWorkbenchConfig,
-    #[allow(dead_code)]
     buffers: BTreeMap<String, String>,
-    #[allow(dead_code)]
     compiled_buffers: BTreeMap<String, String>,
-    #[allow(dead_code)]
     approved_settings: BTreeMap<String, String>,
-    #[allow(dead_code)]
     diagnostics: Vec<IdeDiagnostic>,
 }
 
 impl Lab19IdeWorkbench {
     pub const LAB_ID: &'static str = "LAB-19";
     pub const COMPONENT_ID: &'static str = "usf.lab19.ide_workbench";
+
+    /// Cria um novo IDE Workbench `LAB-19` validando a configuração em modo *fail-closed*.
+    pub fn new(config: IdeWorkbenchConfig) -> Result<Self, UsfError> {
+        config.validate()?;
+        Ok(Self {
+            config,
+            buffers: BTreeMap::new(),
+            compiled_buffers: BTreeMap::new(),
+            approved_settings: BTreeMap::new(),
+            diagnostics: Vec::new(),
+        })
+    }
+
+    /// Abre um novo buffer validando caminho, limites e caracteres de controle.
+    pub fn open_buffer(&mut self, spec: IdeBufferSpec) -> Result<(), UsfError> {
+        validate_buffer_path(&spec.path)?;
+        validate_buffer_content(&spec.content, self.config.max_buffer_bytes)?;
+        if !self.buffers.contains_key(&spec.path) && self.buffers.len() >= self.config.max_buffers {
+            return Err(UsfError::ResourceBudgetExceeded {
+                zone: TrustZone::Z2,
+                detail: format!(
+                    "número de buffers excede max_buffers ({})",
+                    self.config.max_buffers
+                ),
+            });
+        }
+        self.buffers.insert(spec.path, spec.content);
+        Ok(())
+    }
+
+    /// Atualiza o conteúdo de um buffer já aberto.
+    pub fn update_buffer(&mut self, path: &str, content: String) -> Result<(), UsfError> {
+        validate_buffer_path(path)?;
+        validate_buffer_content(&content, self.config.max_buffer_bytes)?;
+        let Some(slot) = self.buffers.get_mut(path) else {
+            return Err(UsfError::ArtifactNotFound {
+                digest: format!("buffer:{path}"),
+            });
+        };
+        *slot = content;
+        Ok(())
+    }
+
+    /// Consulta o conteúdo atual de um buffer pelo caminho relativo.
+    #[must_use]
+    pub fn buffer_content(&self, path: &str) -> Option<&str> {
+        self.buffers.get(path).map(String::as_str)
+    }
+
+    /// Consulta os diagnósticos acumulados na sessão.
+    #[must_use]
+    pub fn diagnostics(&self) -> &[IdeDiagnostic] {
+        &self.diagnostics
+    }
+
+    fn push_diagnostic(&mut self, diag: IdeDiagnostic) -> Result<(), UsfError> {
+        if self.diagnostics.len() >= self.config.max_diagnostics {
+            return Err(UsfError::ResourceBudgetExceeded {
+                zone: TrustZone::Z2,
+                detail: format!(
+                    "número de diagnósticos excede max_diagnostics ({})",
+                    self.config.max_diagnostics
+                ),
+            });
+        }
+        self.diagnostics.push(diag);
+        Ok(())
+    }
+
+    /// Compila um buffer aberto via ligação explícita de portas `PC` (`LAB-06 -> LAB-19`)
+    /// e armazena o `BytecodeProgram` canônico no `ArtifactStore`.
+    pub fn compile_buffer_via_lab06(
+        &mut self,
+        buffer_path: &str,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<IdeCompileReport, UsfError> {
+        let Some(source) = self.buffers.get(buffer_path).cloned() else {
+            return Err(UsfError::ArtifactNotFound {
+                digest: format!("buffer:{buffer_path}"),
+            });
+        };
+
+        // Valida compatibilidade explícita de portas PC (LAB-06 OUT -> LAB-19 IN) antes de executar
+        let lab06_ucc = Lab06ExprCompiler::ucc(sha256_digest(b"lab06-port-check"));
+        let lab19_ucc = Self::ucc(sha256_digest(b"lab19-port-check"));
+        let out_port = lab06_ucc
+            .ports
+            .iter()
+            .find(|p| p.direction == PortDirection::Out && p.port_type == PORT_TYPE_BYTECODE_V1)
+            .ok_or_else(|| UsfError::PortIncompatible {
+                detail: "porta OUT PORT_TYPE_BYTECODE_V1 ausente no LAB-06".to_string(),
+            })?;
+        let in_port = lab19_ucc
+            .ports
+            .iter()
+            .find(|p| p.direction == PortDirection::In && p.port_type == PORT_TYPE_BYTECODE_V1)
+            .ok_or_else(|| UsfError::PortIncompatible {
+                detail: "porta IN PORT_TYPE_BYTECODE_V1 ausente no LAB-19".to_string(),
+            })?;
+        check_port_compatibility(out_port, in_port, true)?;
+
+        let program = match Lab06ExprCompiler::compile(&source) {
+            Ok(prog) => prog,
+            Err(err) => {
+                self.push_diagnostic(IdeDiagnostic {
+                    buffer_path: buffer_path.to_string(),
+                    severity: IdeDiagnosticSeverity::Error,
+                    code: "LAB06_COMPILE_ERROR".to_string(),
+                    message: err.to_string(),
+                })?;
+                return Err(err);
+            }
+        };
+
+        let payload = canonicalize_struct(&program)?;
+        let ac = store.store_payload(
+            artifact_id,
+            payload.as_bytes(),
+            CanonicalizationMode::Utf8NfcRfc8785Jcs,
+            "application/json",
+            Lab06ExprCompiler::COMPONENT_ID,
+            Vec::new(),
+            created_at_utc,
+        )?;
+
+        self.compiled_buffers
+            .insert(buffer_path.to_string(), ac.content_digest.clone());
+        self.push_diagnostic(IdeDiagnostic {
+            buffer_path: buffer_path.to_string(),
+            severity: IdeDiagnosticSeverity::Info,
+            code: "LAB06_COMPILE_OK".to_string(),
+            message: format!(
+                "Bytecode compilado com {} instruções ({})",
+                program.instructions.len(),
+                ac.content_digest
+            ),
+        })?;
+
+        Ok(IdeCompileReport {
+            buffer_path: buffer_path.to_string(),
+            bytecode_artifact_digest: ac.content_digest,
+            symbol_count: program.symbols.len(),
+            instruction_count: program.instructions.len(),
+        })
+    }
+
+    /// Aplica uma mudança de configuração exclusivamente via `SettingsIntent` validado pelo
+    /// `PolicyEngine` (`USF-I15` / `TH-12`). Qualquer mutação direta sem `PolicyDecision::Allow`
+    /// ou tentativa de sobrescrever controles de segurança (`USF-SEC-I02`) falha *fail-closed*.
+    pub fn apply_setting_change(
+        &mut self,
+        policy: &mut PolicyEngine,
+        intent: &SettingsIntent,
+        decision: Option<&PolicyDecision>,
+    ) -> Result<(), UsfError> {
+        policy.apply_settings_intent(intent, decision)?;
+        self.approved_settings
+            .insert(intent.setting_key.clone(), intent.new_value.clone());
+        Ok(())
+    }
+
+    /// Emite snapshot canônico fechado do IDE Workbench no `ArtifactStore` com `ui_security_authority: false`.
+    pub fn snapshot_to_store(
+        &self,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(IdeWorkbenchReceipt, ArtifactContract, EvidenceContract), UsfError> {
+        let state_digest = canonical_struct_digest(&IdeWorkbenchPreimage {
+            buffers: &self.buffers,
+            compiled_buffers: &self.compiled_buffers,
+            approved_settings: &self.approved_settings,
+            diagnostics: &self.diagnostics,
+        })?;
+        let receipt = IdeWorkbenchReceipt {
+            lab_id: Self::LAB_ID.to_string(),
+            plane: Plane::P7,
+            buffer_count: self.buffers.len(),
+            compiled_buffers: self.compiled_buffers.clone(),
+            approved_settings: self.approved_settings.clone(),
+            diagnostics: self.diagnostics.clone(),
+            ui_security_authority: false,
+            state_digest,
+        };
+        let payload = canonicalize_struct(&receipt)?;
+        let ac = store.store_payload(
+            artifact_id,
+            payload.as_bytes(),
+            CanonicalizationMode::Utf8NfcRfc8785Jcs,
+            "application/json",
+            Self::COMPONENT_ID,
+            self.compiled_buffers.values().cloned().collect(),
+            created_at_utc,
+        )?;
+        let evc = build_f9_evidence(
+            format!("evc-{artifact_id}"),
+            Self::LAB_ID,
+            "chk-lab19-ide-workbench-pc-ports-and-settings-intent",
+            ac.content_digest.clone(),
+            created_at_utc,
+        )?;
+        Ok((receipt, ac, evc))
+    }
 
     /// Política FHS estrita para `TrustZone::Z2`.
     #[must_use]
@@ -157,7 +412,7 @@ impl Lab19IdeWorkbench {
                     direction: PortDirection::In,
                     port_type: PORT_TYPE_BYTECODE_V1.to_string(),
                     schema_ref: bytecode_schema_ref(),
-                    version_range: "^1.0.0".to_string(),
+                    version_range: "^0.1.0".to_string(),
                     transport_binding: Some(TransportBinding::InProcessIpc),
                 },
                 PortContract {

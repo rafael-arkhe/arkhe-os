@@ -250,22 +250,17 @@ fn lab08_execution_broker_and_ac_matrix_telemetry_consumer_24_of_25() {
     let stored_digest = String::from_utf8(outcome.output_bytes).unwrap();
     assert!(store.get(&stored_digest).is_ok());
 
-    // Assertivas no consumidor UsfAcMatrixTelemetryV1 (estado intermediário 24/25)
+    // Assertivas no consumidor UsfAcMatrixTelemetryV1 (cobertura plena 25/25 após PR 2)
     let snap = emit_live_ac_matrix_telemetry(NOW_UTC, DEFAULT_TELEMETRY_MAX_AGE_SECONDS).unwrap();
     let eval = evaluate_telemetry_snapshot(Some(&snap), NOW_UTC);
     assert_eq!(eval.status, TelemetryFreshnessStatus::Verified);
     assert_eq!(snap.passed_ac_count(), 16);
-    assert_eq!(snap.implemented_lab_count(), 24);
+    assert_eq!(snap.implemented_lab_count(), 25);
 
     let lab08 = snap.labs.iter().find(|l| l.lab_id == "LAB-08").unwrap();
     assert!(lab08.implemented);
     assert_eq!(lab08.epistemic_claim, EpistemicClaim::Verified);
     assert_eq!(lab08.verdict, EvidenceVerdict::Pass);
-
-    let lab19 = snap.labs.iter().find(|l| l.lab_id == "LAB-19").unwrap();
-    assert!(!lab19.implemented);
-    assert_eq!(lab19.epistemic_claim, EpistemicClaim::Declared);
-    assert_eq!(lab19.verdict, EvidenceVerdict::NotRun);
 
     // Portões normativos fail-closed preservados
     assert_eq!(snap.normative_gates.freeze_gate, USF_FREEZE_GATE_STATUS);

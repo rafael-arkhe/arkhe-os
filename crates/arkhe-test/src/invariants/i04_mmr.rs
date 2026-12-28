@@ -193,4 +193,37 @@ mod tests {
             "orçamento linear violado para N={N} appends + root_hash(): {elapsed:?} (esperado < 50ms)"
         );
     }
+
+    #[test]
+    fn test_i04_mmr_root_hash_linear_parity() {
+        let mut mmr = MerkleMountainRange::new();
+        assert_eq!(
+            mmr.root_hash(),
+            ArkheHash::from_bytes(&[]),
+            "MMR vazia deve produzir o mesmo hash que ArkheHash::from_bytes(&[])"
+        );
+        // Chamadas repetidas sem mutação devem ser idempotentes.
+        assert_eq!(mmr.root_hash(), ArkheHash::from_bytes(&[]));
+
+        // 64 folhas * 32 bytes = 2048 bytes, cobrindo a fronteira de chunk de 1024 bytes do BLAKE3.
+        let mut concatenated = Vec::with_capacity(64 * 32);
+        for i in 0u64..64 {
+            let leaf = ArkheHash::from_bytes(&i.to_be_bytes());
+            concatenated.extend_from_slice(&leaf.0);
+            mmr.append(leaf);
+
+            let expected = ArkheHash::from_bytes(&concatenated);
+            let actual = mmr.root_hash();
+            assert_eq!(
+                actual, expected,
+                "divergência de paridade linear na folha {i}"
+            );
+            // Verifica idempotência de root_hash() sem consumir o estado interno.
+            assert_eq!(
+                mmr.root_hash(),
+                actual,
+                "root_hash() deve ser idempotente em leituras consecutivas (folha {i})"
+            );
+        }
+    }
 }

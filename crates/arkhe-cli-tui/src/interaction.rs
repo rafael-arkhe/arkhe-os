@@ -60,6 +60,9 @@ pub enum KeyAction {
     UsfSecondaryAction,
     UsfTertiaryAction,
     UsfCycleFilter,
+    UsfCycleGateFilter,
+    UsfToggleNegCatalog,
+    UsfExportJcs,
     UsfToggleModal,
 }
 
@@ -583,6 +586,27 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
                 action_hint_key: None,
             });
             bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('g')),
+                action: KeyAction::UsfCycleGateFilter,
+                key_label: "g",
+                status_hint_key: Some("tui.hint.usf_gate_filter"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('n')),
+                action: KeyAction::UsfToggleNegCatalog,
+                key_label: "n",
+                status_hint_key: Some("tui.hint.usf_neg_catalog"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('e')),
+                action: KeyAction::UsfExportJcs,
+                key_label: "e",
+                status_hint_key: Some("tui.hint.usf_export_jcs"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
                 pattern: KeyPattern::Code(KeyCode::Char('x')),
                 action: KeyAction::UsfPrimaryAction,
                 key_label: "x",
@@ -738,8 +762,14 @@ fn resolve_hint_label(locale: arkhe_l10n::Locale, key: &'static str) -> &'static
         ("tui.hint.vote", _) => "assinar proposta",
         ("tui.hint.usf_subview", arkhe_l10n::Locale::EnUs) => "sub-views (9)",
         ("tui.hint.usf_subview", _) => "sub-visões (9)",
-        ("tui.hint.usf_filter", arkhe_l10n::Locale::EnUs) => "filter",
-        ("tui.hint.usf_filter", _) => "filtro",
+        ("tui.hint.usf_filter", arkhe_l10n::Locale::EnUs) => "category",
+        ("tui.hint.usf_filter", _) => "categoria",
+        ("tui.hint.usf_gate_filter", arkhe_l10n::Locale::EnUs) => "gate",
+        ("tui.hint.usf_gate_filter", _) => "portão",
+        ("tui.hint.usf_neg_catalog", arkhe_l10n::Locale::EnUs) => "NEG vectors",
+        ("tui.hint.usf_neg_catalog", _) => "vetores NEG",
+        ("tui.hint.usf_export_jcs", arkhe_l10n::Locale::EnUs) => "export JCS",
+        ("tui.hint.usf_export_jcs", _) => "exportar JCS",
         ("tui.hint.usf_action", arkhe_l10n::Locale::EnUs) => "action",
         ("tui.hint.usf_action", _) => "ação",
         ("tui.hint.usf_simulate", arkhe_l10n::Locale::EnUs) => "simulate",

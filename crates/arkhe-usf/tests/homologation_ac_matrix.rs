@@ -10,6 +10,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use arkhe_usf::ac_matrix_telemetry::{
+    emit_ac_matrix_telemetry_from_observations, emit_live_ac_matrix_telemetry,
+    evaluate_telemetry_file, evaluate_telemetry_json, evaluate_telemetry_snapshot,
+    write_telemetry_snapshot_jcs, TelemetryFreshnessStatus, CANONICAL_AC_MATRIX,
+    DEFAULT_TELEMETRY_MAX_AGE_SECONDS, ORIGINAL_RC4_SOURCE_127ED848_STATUS,
+    SCHEMA_USF_AC_MATRIX_TELEMETRY_V1, USF_AUTHORITY_NOTICE, USF_FREEZE_GATE_STATUS,
+    USF_POLICY_AUTHORITY_REF,
+};
 use arkhe_usf::canonical::{
     canonical_json_digest_bytes, canonicalize_jcs_bytes, canonicalize_struct, parse_closed_json,
     sha256_digest,
@@ -46,116 +54,6 @@ use serde_json::Value;
 
 const NOW_UTC: &str = "2026-12-27T12:00:00Z";
 const EXPIRES_UTC: &str = "2026-12-27T13:00:00Z";
-
-/// Registro normativo de um critério de aceitação da matriz `AC-01..AC-16`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct HomologationCriterion {
-    id: &'static str,
-    criterion: &'static str,
-    expected_evidence: &'static str,
-    test_symbol: &'static str,
-}
-
-/// Catálogo fechado dos 16 critérios de aceitação arquitetural (`AC-01..AC-16`, Seção 12).
-const HOMOLOGATION_AC_MATRIX: [HomologationCriterion; 16] = [
-    HomologationCriterion {
-        id: "AC-01",
-        criterion: "25 laboratórios possuem identidade canônica",
-        expected_evidence: "Catálogo validado",
-        test_symbol: "ac_01_twenty_five_labs_have_canonical_identity_and_closed_catalog",
-    },
-    HomologationCriterion {
-        id: "AC-02",
-        criterion: "Todo laboratório tem perfil de execução",
-        expected_evidence: "Execution Contract",
-        test_symbol: "ac_02_every_lab_has_authenticated_execution_contract_profile",
-    },
-    HomologationCriterion {
-        id: "AC-03",
-        criterion: "Dependências estão classificadas",
-        expected_evidence: "Grafo sem ciclos obrigatórios",
-        test_symbol: "ac_03_dependencies_classified_and_build_cycles_rejected_fail_closed",
-    },
-    HomologationCriterion {
-        id: "AC-04",
-        criterion: "UCC e PC possuem versionamento",
-        expected_evidence: "Testes de schema",
-        test_symbol: "ac_04_ucc_and_pc_enforce_versioned_closed_schemas_and_semver",
-    },
-    HomologationCriterion {
-        id: "AC-05",
-        criterion: "Estados de lifecycle são explícitos",
-        expected_evidence: "Testes de transição",
-        test_symbol: "ac_05_lifecycle_states_enforce_explicit_transitions_and_anti_regression",
-    },
-    HomologationCriterion {
-        id: "AC-06",
-        criterion: "A UI não é autoridade de segurança",
-        expected_evidence: "Testes de autorização no backend",
-        test_symbol: "ac_06_ui_is_not_security_authority_backend_policy_engine_enforces",
-    },
-    HomologationCriterion {
-        id: "AC-07",
-        criterion: "Execução passa pelo broker",
-        expected_evidence: "Testes de bypass",
-        test_symbol: "ac_07_execution_passes_exclusively_through_broker_bypass_blocked",
-    },
-    HomologationCriterion {
-        id: "AC-08",
-        criterion: "Artefatos são endereçados por conteúdo",
-        expected_evidence: "Testes de digest",
-        test_symbol: "ac_08_artifacts_are_content_addressed_and_tamper_evident",
-    },
-    HomologationCriterion {
-        id: "AC-09",
-        criterion: "Evidências vinculam artefato e ambiente",
-        expected_evidence: "Testes de obsolescência",
-        test_symbol: "ac_09_evidences_bind_artifact_and_environment_and_reject_stale_digests",
-    },
-    HomologationCriterion {
-        id: "AC-10",
-        criterion: "Falhas são contidas",
-        expected_evidence: "Testes de isolamento",
-        test_symbol: "ac_10_faults_are_contained_across_fs_timeout_and_vm_budgets",
-    },
-    HomologationCriterion {
-        id: "AC-11",
-        criterion: "API distingue falha e negação",
-        expected_evidence: "Testes de erro",
-        test_symbol: "ac_11_api_distinguishes_policy_denial_from_operational_failure",
-    },
-    HomologationCriterion {
-        id: "AC-12",
-        criterion: "UI oferece navegação coerente",
-        expected_evidence: "Testes de interação",
-        test_symbol: "ac_12_ui_control_plane_navigation_and_settings_flow_are_coherent",
-    },
-    HomologationCriterion {
-        id: "AC-13",
-        criterion: "Operações importantes geram eventos",
-        expected_evidence: "Testes de auditabilidade",
-        test_symbol: "ac_13_critical_operations_emit_monotonic_idempotent_worm_audit_events",
-    },
-    HomologationCriterion {
-        id: "AC-14",
-        criterion: "Revogação é propagada",
-        expected_evidence: "Testes de credenciais e evidências",
-        test_symbol: "ac_14_revocation_propagates_across_cascade_lc_and_active_mounts",
-    },
-    HomologationCriterion {
-        id: "AC-15",
-        criterion: "MVP tem fluxo ponta a ponta",
-        expected_evidence: "Relatório de integração",
-        test_symbol: "ac_15_mvp_end_to_end_pipeline_lab06_to_lab03_to_lab12_verified",
-    },
-    HomologationCriterion {
-        id: "AC-16",
-        criterion: "Reprodução independente é possível",
-        expected_evidence: "Relatório de terceiro",
-        test_symbol:
-            "ac_16_independent_reproduction_produces_identical_digests_without_auto_generalization",
-    },
-];
 
 // ============================================================================
 // Helpers determinísticos compartilhados pela matriz AC-01..AC-16
@@ -358,12 +256,12 @@ fn allow_lab_rule(
 // ============================================================================
 #[test]
 fn homologation_ac_matrix_contract_is_complete_ordered_and_closed() {
-    assert_eq!(HOMOLOGATION_AC_MATRIX.len(), 16);
+    assert_eq!(CANONICAL_AC_MATRIX.len(), 16);
 
     let mut seen_ids = BTreeSet::new();
     let mut seen_symbols = BTreeSet::new();
 
-    for (idx, entry) in HOMOLOGATION_AC_MATRIX.iter().enumerate() {
+    for (idx, entry) in CANONICAL_AC_MATRIX.iter().enumerate() {
         let expected_id = format!("AC-{:02}", idx + 1);
         assert_eq!(entry.id, expected_id);
         assert!(!entry.criterion.trim().is_empty());
@@ -2110,4 +2008,291 @@ fn security_contracts_reexport_parity_preserved() {
         TypeId::of::<RootMountMode>(),
         TypeId::of::<sec_contracts::RootMountMode>()
     );
+}
+
+// ============================================================================
+// Telemetria Viva AC-01..AC-16 / LAB-01..LAB-25 (UsfAcMatrixTelemetryV1)
+// ============================================================================
+
+#[test]
+fn ac_matrix_live_telemetry_emits_deterministic_jcs_snapshot_with_normative_gates() {
+    let snap_a = emit_live_ac_matrix_telemetry(NOW_UTC, DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+        .expect("emissão viva AC-01..AC-16 deve produzir snapshot válido");
+    let snap_b = emit_live_ac_matrix_telemetry(NOW_UTC, DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+        .expect("segunda emissão viva independente deve ser determinística");
+
+    assert_eq!(snap_a, snap_b);
+    assert_eq!(snap_a.schema_version, SCHEMA_USF_AC_MATRIX_TELEMETRY_V1);
+    assert_eq!(snap_a.status, TelemetryFreshnessStatus::Verified);
+    assert_eq!(snap_a.measured_at_utc, NOW_UTC);
+    assert_eq!(snap_a.max_age_seconds, DEFAULT_TELEMETRY_MAX_AGE_SECONDS);
+    assert_eq!(snap_a.ac_gates.len(), 16);
+    assert_eq!(snap_a.passed_ac_count(), 16);
+    assert_eq!(snap_a.labs.len(), 25);
+    assert_eq!(snap_a.implemented_lab_count(), 23);
+
+    // Portões normativos obrigatórios preservados integralmente
+    assert_eq!(snap_a.normative_gates.freeze_gate, USF_FREEZE_GATE_STATUS);
+    assert_eq!(
+        snap_a.normative_gates.authority_notice,
+        USF_AUTHORITY_NOTICE
+    );
+    assert_eq!(
+        snap_a.normative_gates.policy_authority_ref,
+        USF_POLICY_AUTHORITY_REF
+    );
+    assert_eq!(
+        snap_a.normative_gates.original_rc4_source_127ed848,
+        ORIGINAL_RC4_SOURCE_127ED848_STATUS
+    );
+
+    // Honestidade epistêmica: LAB-08 e LAB-19 (pendentes F9b) nunca declaram VERIFIED/PASS
+    for pending_id in ["LAB-08", "LAB-19"] {
+        let entry = snap_a
+            .labs
+            .iter()
+            .find(|l| l.lab_id == pending_id)
+            .expect("lab canônico presente");
+        assert!(!entry.implemented);
+        assert_eq!(entry.epistemic_claim, EpistemicClaim::Declared);
+        assert_eq!(entry.verdict, EvidenceVerdict::NotRun);
+    }
+
+    // Anti-hardcode: digests de evidência dos 16 gates e 25 labs são únicos e derivados da execução
+    let ac_digests: BTreeSet<&str> = snap_a
+        .ac_gates
+        .iter()
+        .map(|g| g.evidence_digest.as_str())
+        .collect();
+    assert_eq!(
+        ac_digests.len(),
+        16,
+        "cada critério AC-01..AC-16 deve possuir digest de evidência próprio derivado da sonda viva"
+    );
+    let lab_digests: BTreeSet<&str> = snap_a
+        .labs
+        .iter()
+        .map(|l| l.probe_digest.as_str())
+        .collect();
+    assert_eq!(
+        lab_digests.len(),
+        25,
+        "cada laboratório LAB-01..LAB-25 deve possuir probe_digest próprio"
+    );
+
+    // Alterar measured_at_utc ou max_age_seconds deve alterar jcs_sha256 (anti-estático)
+    let snap_later =
+        emit_live_ac_matrix_telemetry("2026-12-27T12:00:05Z", DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+            .expect("snapshot com timestamp distinto");
+    let snap_shorter_ttl =
+        emit_live_ac_matrix_telemetry(NOW_UTC, 300).expect("snapshot com TTL distinto");
+    assert_ne!(snap_a.jcs_sha256, snap_later.jcs_sha256);
+    assert_ne!(snap_a.jcs_sha256, snap_shorter_ttl.jcs_sha256);
+    assert_eq!(
+        snap_a.jcs_sha256,
+        snap_a
+            .compute_jcs_sha256()
+            .expect("recomputação JCS deve bater")
+    );
+}
+
+#[test]
+fn ac_matrix_telemetry_enforces_fail_closed_missing_expired_and_invalid_states() {
+    let snap = emit_live_ac_matrix_telemetry("2026-12-27T12:00:00Z", 60)
+        .expect("snapshot vivo com TTL=60s");
+
+    // 1. Ausente -> FAIL_CLOSED_MISSING (sem snapshot exposto)
+    let eval_none = evaluate_telemetry_snapshot(None, "2026-12-27T12:00:10Z");
+    assert_eq!(
+        eval_none.status,
+        TelemetryFreshnessStatus::FailClosedMissing
+    );
+    assert!(eval_none.snapshot.is_none());
+    assert_eq!(
+        eval_none.normative_gates.freeze_gate,
+        USF_FREEZE_GATE_STATUS
+    );
+    assert_eq!(
+        eval_none.status.label_pt_br(),
+        "INDISPONIVEL_FAIL_CLOSED (evidência ausente)"
+    );
+
+    let eval_empty = evaluate_telemetry_json(Some(b"   \n\t "), "2026-12-27T12:00:10Z");
+    assert_eq!(
+        eval_empty.status,
+        TelemetryFreshnessStatus::FailClosedMissing
+    );
+    assert!(eval_empty.snapshot.is_none());
+
+    // 2. Dentro do TTL e fronteira exata (age == max_age_seconds) -> VERIFIED
+    let eval_fresh = evaluate_telemetry_snapshot(Some(&snap), "2026-12-27T12:01:00Z");
+    assert_eq!(eval_fresh.status, TelemetryFreshnessStatus::Verified);
+    assert_eq!(eval_fresh.age_seconds, Some(60));
+    assert!(eval_fresh.snapshot.is_some());
+
+    // 3. Expirado (+1s e +1ms) -> FAIL_CLOSED_EXPIRED (sem snapshot exposto)
+    let eval_expired_sec = evaluate_telemetry_snapshot(Some(&snap), "2026-12-27T12:01:01Z");
+    assert_eq!(
+        eval_expired_sec.status,
+        TelemetryFreshnessStatus::FailClosedExpired
+    );
+    assert_eq!(eval_expired_sec.age_seconds, Some(61));
+    assert!(eval_expired_sec.snapshot.is_none());
+
+    let eval_expired_ms = evaluate_telemetry_snapshot(Some(&snap), "2026-12-27T12:01:00.001Z");
+    assert_eq!(
+        eval_expired_ms.status,
+        TelemetryFreshnessStatus::FailClosedExpired
+    );
+    assert!(eval_expired_ms.snapshot.is_none());
+
+    // 4. Timestamp no futuro (clock skew) -> FAIL_CLOSED_INVALID
+    let eval_future = evaluate_telemetry_snapshot(Some(&snap), "2026-12-27T11:59:59Z");
+    assert_eq!(
+        eval_future.status,
+        TelemetryFreshnessStatus::FailClosedInvalid
+    );
+    assert!(eval_future.snapshot.is_none());
+
+    // 5. Adulteração de 1 byte no jcs_sha256 -> FAIL_CLOSED_INVALID
+    let mut tampered_digest = snap.clone();
+    tampered_digest.jcs_sha256 = sha256_digest(b"digest-forjado");
+    let eval_tampered = evaluate_telemetry_snapshot(Some(&tampered_digest), "2026-12-27T12:00:10Z");
+    assert_eq!(
+        eval_tampered.status,
+        TelemetryFreshnessStatus::FailClosedInvalid
+    );
+    assert!(eval_tampered.snapshot.is_none());
+
+    // 6. Adulteração de portão normativo (Freeze Gate: AUTHORIZED) -> FAIL_CLOSED_INVALID
+    let mut tampered_gate = snap.clone();
+    tampered_gate.normative_gates.freeze_gate = "Freeze Gate: AUTHORIZED".to_string();
+    tampered_gate.jcs_sha256 = tampered_gate
+        .compute_jcs_sha256()
+        .expect("digest recalculado ainda deve falhar no portão normativo");
+    let eval_gate = evaluate_telemetry_snapshot(Some(&tampered_gate), "2026-12-27T12:00:10Z");
+    assert_eq!(
+        eval_gate.status,
+        TelemetryFreshnessStatus::FailClosedInvalid
+    );
+    assert!(eval_gate.snapshot.is_none());
+
+    // 7. JSON corrompido, campo extra desconhecido e chave duplicada -> FAIL_CLOSED_INVALID
+    let canonical_json = canonicalize_struct(&snap).expect("serialização JCS válida");
+    let eval_corrupt = evaluate_telemetry_json(Some(b"{invalido"), "2026-12-27T12:00:10Z");
+    assert_eq!(
+        eval_corrupt.status,
+        TelemetryFreshnessStatus::FailClosedInvalid
+    );
+
+    let with_unknown_field = format!(
+        "{},\"campo_extra\":true}}",
+        canonical_json.trim_end_matches('}')
+    );
+    let eval_unknown =
+        evaluate_telemetry_json(Some(with_unknown_field.as_bytes()), "2026-12-27T12:00:10Z");
+    assert_eq!(
+        eval_unknown.status,
+        TelemetryFreshnessStatus::FailClosedInvalid
+    );
+
+    let with_dup_key = format!(
+        "{},\"max_age_seconds\":60}}",
+        canonical_json.trim_end_matches('}')
+    );
+    let eval_dup = evaluate_telemetry_json(Some(with_dup_key.as_bytes()), "2026-12-27T12:00:10Z");
+    assert_eq!(eval_dup.status, TelemetryFreshnessStatus::FailClosedInvalid);
+
+    // 8. Critério AC com veredito FAIL jamais pode ser VERIFIED (sela como FAIL_CLOSED_INVALID)
+    let mut failing_gates = snap.ac_gates.clone();
+    failing_gates[0].verdict = EvidenceVerdict::Fail;
+    let failed_snap = emit_ac_matrix_telemetry_from_observations(
+        "2026-12-27T12:00:00Z",
+        60,
+        failing_gates,
+        snap.labs.clone(),
+    )
+    .expect("observação com AC falhando deve selar em FAIL_CLOSED_INVALID");
+    assert_eq!(
+        failed_snap.status,
+        TelemetryFreshnessStatus::FailClosedInvalid
+    );
+    let eval_failed = evaluate_telemetry_snapshot(Some(&failed_snap), "2026-12-27T12:00:10Z");
+    assert_eq!(
+        eval_failed.status,
+        TelemetryFreshnessStatus::FailClosedInvalid
+    );
+    assert!(eval_failed.snapshot.is_none());
+
+    // 9. Laboratório não implementado (LAB-08) tentando declarar VERIFIED/PASS -> rejeitado (USF-I02)
+    let mut dishonest_labs = snap.labs.clone();
+    let lab08 = dishonest_labs
+        .iter_mut()
+        .find(|l| l.lab_id == "LAB-08")
+        .expect("LAB-08 presente");
+    lab08.epistemic_claim = EpistemicClaim::Verified;
+    lab08.verdict = EvidenceVerdict::Pass;
+    assert!(matches!(
+        emit_ac_matrix_telemetry_from_observations(
+            "2026-12-27T12:00:00Z",
+            60,
+            snap.ac_gates.clone(),
+            dishonest_labs,
+        ),
+        Err(UsfError::EpistemicViolation { .. })
+    ));
+}
+
+#[test]
+fn ac_matrix_telemetry_file_roundtrip_jcs_and_fail_closed_tampering() {
+    let dir = std::env::temp_dir().join(format!(
+        "arkhe_usf_ac_matrix_telemetry_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("usf_ac_matrix_telemetry.v1.jcs.json");
+
+    // Arquivo ausente -> FAIL_CLOSED_MISSING
+    let missing_eval = evaluate_telemetry_file(&path, "2026-12-27T12:00:10Z");
+    assert_eq!(
+        missing_eval.status,
+        TelemetryFreshnessStatus::FailClosedMissing
+    );
+    assert!(missing_eval.snapshot.is_none());
+
+    // Gravar JCS canônico e ler dentro do TTL -> VERIFIED
+    let snap =
+        emit_live_ac_matrix_telemetry("2026-12-27T12:00:00Z", 120).expect("emissão viva válida");
+    let written = write_telemetry_snapshot_jcs(&path, &snap).expect("gravação JCS bem-sucedida");
+    assert!(!written.is_empty());
+
+    let verified_eval = evaluate_telemetry_file(&path, "2026-12-27T12:01:30Z");
+    assert_eq!(verified_eval.status, TelemetryFreshnessStatus::Verified);
+    assert_eq!(verified_eval.age_seconds, Some(90));
+    assert_eq!(verified_eval.snapshot.as_ref(), Some(&snap));
+
+    // Leitura após TTL -> FAIL_CLOSED_EXPIRED
+    let expired_eval = evaluate_telemetry_file(&path, "2026-12-27T12:02:01Z");
+    assert_eq!(
+        expired_eval.status,
+        TelemetryFreshnessStatus::FailClosedExpired
+    );
+    assert!(expired_eval.snapshot.is_none());
+
+    // Adulteração de 1 byte no arquivo em disco -> FAIL_CLOSED_INVALID
+    let mut raw = std::fs::read(&path).expect("leitura do arquivo gravado");
+    let pos = raw
+        .windows(4)
+        .position(|w| w == b"PASS")
+        .expect("ocorrência de PASS no snapshot");
+    raw[pos] = b'F';
+    std::fs::write(&path, &raw).expect("escrita adulterada");
+    let tampered_eval = evaluate_telemetry_file(&path, "2026-12-27T12:00:30Z");
+    assert_eq!(
+        tampered_eval.status,
+        TelemetryFreshnessStatus::FailClosedInvalid
+    );
+    assert!(tampered_eval.snapshot.is_none());
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

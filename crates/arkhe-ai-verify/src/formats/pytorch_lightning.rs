@@ -1,7 +1,9 @@
 use super::portable::{inspect_zip_no_pickle, is_pickle_magic};
-use super::{is_pickle_extension, reject_pickle_magic, Header, VerifyError};
+use super::{
+    is_pickle_extension, read_bounded, reject_pickle_magic, Header, VerifyError,
+    MAX_PORTABLE_ARTIFACT_BYTES,
+};
 use arkhe_os_core::formats::{assert_not_pickle, is_forbidden_pickle_filename};
-use std::fs;
 use std::path::Path;
 
 /// Valida checkpoints PyTorch Lightning em modo fail-closed.
@@ -19,11 +21,7 @@ pub fn parse<P: AsRef<Path>>(path: P) -> Result<Header, VerifyError> {
         return Err(VerifyError::ForbiddenPickle);
     }
 
-    if !path_ref.exists() {
-        return Err(VerifyError::FileNotFound);
-    }
-
-    let bytes = fs::read(path_ref).map_err(|e| VerifyError::IoError(e.to_string()))?;
+    let bytes = read_bounded(path_ref, MAX_PORTABLE_ARTIFACT_BYTES, true)?;
 
     // Política fail-closed: rejeita payloads Python pickle (protocolos 0 a 5),
     // inclusive disfarçados e arquivos ZIP contendo entradas .pkl/.pickle embutidas.

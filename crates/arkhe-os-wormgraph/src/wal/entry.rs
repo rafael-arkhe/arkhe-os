@@ -1,38 +1,5 @@
 use std::io::{Read, Write};
 
-/// Polinômio refletido CRC32C (Castagnoli / iSCSI).
-const CRC32C_POLY: u32 = 0x82F6_3B78;
-
-/// Tabelas pré-computadas *slicing-by-4* (4 KiB em `.rodata`) para cálculo CRC32C sem novas dependências.
-const CRC32C_TABLES: [[u32; 256]; 4] = {
-    let mut tables = [[0u32; 256]; 4];
-    let mut i = 0usize;
-    while i < 256 {
-        let mut crc = i as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (CRC32C_POLY & mask);
-            bit += 1;
-        }
-        tables[0][i] = crc;
-        i += 1;
-    }
-
-    let mut t = 1usize;
-    while t < 4 {
-        let mut j = 0usize;
-        while j < 256 {
-            let prev = tables[t - 1][j];
-            tables[t][j] = (prev >> 8) ^ tables[0][(prev & 0xFF) as usize];
-            j += 1;
-        }
-        t += 1;
-    }
-
-    tables
-};
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalEntry {
     pub payload: Vec<u8>,
@@ -46,23 +13,7 @@ impl WalEntry {
     }
 
     pub fn compute_checksum(data: &[u8]) -> u32 {
-        let mut crc = 0xFFFF_FFFFu32;
-        let chunks = data.chunks_exact(4);
-        let remainder = chunks.remainder();
-
-        for chunk in chunks {
-            crc ^= u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-            crc = CRC32C_TABLES[3][(crc & 0xFF) as usize]
-                ^ CRC32C_TABLES[2][((crc >> 8) & 0xFF) as usize]
-                ^ CRC32C_TABLES[1][((crc >> 16) & 0xFF) as usize]
-                ^ CRC32C_TABLES[0][(crc >> 24) as usize];
-        }
-
-        for &byte in remainder {
-            crc = (crc >> 8) ^ CRC32C_TABLES[0][((crc ^ u32::from(byte)) & 0xFF) as usize];
-        }
-
-        !crc
+        crc32c::crc32c(data)
     }
 
     pub fn verify(&self) -> bool {

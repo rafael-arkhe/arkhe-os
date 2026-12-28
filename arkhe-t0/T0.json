@@ -6,10 +6,10 @@
       "specs/",
       "criteria/",
       "method/",
-      "README.md",
       "non-claims.md"
     ],
     "descriptive": [
+      "README.md",
       "CHANGELOG.md",
       "golden_vectors/"
     ],
@@ -31,7 +31,7 @@
       "path": "README.md",
       "sha256": "199ec5e5b0a063c46bd7c3c81413181a32d3925bd545e7191beeaea9f5f780da",
       "tau": "LEMMA",
-      "normative": true,
+      "normative": false,
       "note": "pré-registro"
     },
     {
@@ -78,7 +78,7 @@
     },
     {
       "path": "method/t0-discipline.md",
-      "sha256": "2339488fc5dba9c4d6ea0add9b5e30f95df9ec21024bf53311cd972ef38770f3",
+      "sha256": "3103f9e87e2d875af1e0ef085010dc93ebb61b6a2757a54d327ba8baae1cce10",
       "tau": "LEMMA",
       "normative": true,
       "note": "pré-registro"

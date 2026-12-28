@@ -101,8 +101,37 @@ if [ "$legacy_url_found" -ne 0 ]; then
     exit 1
 fi
 
-# 6. Confirmar que todos os Dockerfile* declaram USER não-root no estágio final
-echo "6. Verificando que todos os Dockerfile* declaram USER não-root no estágio final..."
+# 6. Confirmar pinagem SHA-40 do workflow reutilizável reusable-trivy-scan.yml em security.yml e packaging.yml
+echo "6. Verificando pinagem SHA-40 de reusable-trivy-scan.yml em .github/workflows/..."
+TRIVY_WORKFLOW_RE='rafael-arkhe/arkhe/\.github/workflows/reusable-trivy-scan\.yml@'
+trivy_pin_error=0
+for wf_rel in ".github/workflows/security.yml" ".github/workflows/packaging.yml"; do
+    wf_file="$REPO_ROOT/$wf_rel"
+    if [ ! -f "$wf_file" ]; then
+        echo "Erro: Workflow obrigatório '$wf_rel' ausente para validação de reusable-trivy-scan.yml!"
+        trivy_pin_error=1
+        continue
+    fi
+    matched_lines=0
+    while IFS= read -r trivy_line; do
+        [ -z "$trivy_line" ] && continue
+        matched_lines=$((matched_lines + 1))
+        if ! grep -Eq "uses:[[:space:]]*['\"]?${TRIVY_WORKFLOW_RE}[0-9a-f]{40}(['\"]|[[:space:]]|#|$)" <<<"$trivy_line"; then
+            echo "Erro: '$wf_rel' contém referência não fixada em SHA-40 para reusable-trivy-scan.yml: $trivy_line"
+            trivy_pin_error=1
+        fi
+    done < <(grep -E "uses:[[:space:]]*['\"]?${TRIVY_WORKFLOW_RE}" "$wf_file" || true)
+    if [ "$matched_lines" -eq 0 ]; then
+        echo "Erro: '$wf_rel' deve invocar 'rafael-arkhe/arkhe/.github/workflows/reusable-trivy-scan.yml@<sha-40>'!"
+        trivy_pin_error=1
+    fi
+done
+if [ "$trivy_pin_error" -ne 0 ]; then
+    exit 1
+fi
+
+# 7. Confirmar que todos os Dockerfile* declaram USER não-root no estágio final
+echo "7. Verificando que todos os Dockerfile* declaram USER não-root no estágio final..."
 dockerfile_root_violation=0
 while IFS= read -r -d '' dockerfile_path; do
     rel_dockerfile="${dockerfile_path#"$REPO_ROOT/"}"

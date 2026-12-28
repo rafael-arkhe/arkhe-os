@@ -29,6 +29,12 @@ mod security_baseline_eval;
 pub mod security_contracts;
 pub mod store;
 
+pub use crate::contracts::{
+    canonical_lab_family, evaluate_fhs_access_fail_closed, usf_p7_status_summary,
+    validate_evidence_verdict_fail_closed, UsfEvidenceValidationReport, UsfFhsEvaluationReport,
+    UsfLabCatalogEntry, UsfP7StatusSummary, SCHEMA_USF_P7_STATUS_V1, USF_AUTHORITY_NOTICE,
+    USF_FREEZE_GATE_LABEL, USF_FREEZE_GATE_STATUS, USF_POLICY_AUTHORITY_ID,
+};
 pub use crate::labs_f7::{
     default_repo_root, verify_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,
 };

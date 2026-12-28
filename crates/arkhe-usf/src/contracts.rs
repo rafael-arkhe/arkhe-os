@@ -2466,3 +2466,202 @@ impl FsConformanceEvidence {
         Ok(())
     }
 }
+
+/// Identificador normativo do motor de decisão *fail-closed* da USF.
+pub const USF_POLICY_AUTHORITY_ID: &str = "USF-FND-003";
+
+/// Estado normativo permanente do Freeze Gate nesta fase (bloqueado *fail-closed*).
+pub const USF_FREEZE_GATE_STATUS: &str = "NOT_AUTHORIZED";
+
+/// Rótulo normativo completo do Freeze Gate exibido em CLI, TUI, MCP e relatórios.
+pub const USF_FREEZE_GATE_LABEL: &str = "Freeze Gate: NOT_AUTHORIZED";
+
+/// Aviso normativo permanente de ausência de autoridade de segurança na camada de interface.
+pub const USF_AUTHORITY_NOTICE: &str =
+    "Sem autoridade de segurança · Decisões atribuídas a USF-FND-003";
+
+/// Identificador de schema fechado para o resumo de integração USF P7 no workspace.
+pub const SCHEMA_USF_P7_STATUS_V1: &str = "usf.p7.workspace-status.v1";
+
+/// Classifica um `lab_id` do catálogo fechado `CANONICAL_LAB_CATALOG` na sua família
+/// `(código A..F, plano P0..P5, rótulo em pt-BR)`.
+#[must_use]
+pub fn canonical_lab_family(lab_id: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    canonical_lab_domain(lab_id)?;
+    let info = match lab_id {
+        "LAB-01" | "LAB-22" | "LAB-23" | "LAB-24" | "LAB-25" => ("A", "P0", "Kernel & Sistemas"),
+        "LAB-03" | "LAB-06" | "LAB-07" | "LAB-11" => ("B", "P1", "Linguagens & Runtime"),
+        "LAB-02" | "LAB-12" | "LAB-20" => ("C", "P2", "Storage & Dados"),
+        "LAB-04" | "LAB-09" | "LAB-10" | "LAB-13" | "LAB-21" => ("D", "P3", "Rede & Segurança"),
+        "LAB-14" | "LAB-15" | "LAB-18" | "LAB-19" => ("E", "P4", "Ferramentas & CLI"),
+        _ => ("F", "P5", "Interface & Mídia"),
+    };
+    Some(info)
+}
+
+/// Entrada estruturada de um laboratório canônico da USF P7 para consumo entre crates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UsfLabCatalogEntry {
+    pub lab_id: String,
+    pub domain: String,
+    pub family: String,
+    pub plane: String,
+    pub family_label: String,
+}
+
+/// Resumo determinístico e *fail-closed* do estado da USF P7 no workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UsfP7StatusSummary {
+    pub schema_version: String,
+    pub freeze_gate: String,
+    pub freeze_gate_label: String,
+    pub authority_notice: String,
+    pub policy_authority: String,
+    pub total_labs: usize,
+    pub fhs_complementary_paths: usize,
+    pub default_fhs_policy_valid: bool,
+    pub labs: Vec<UsfLabCatalogEntry>,
+}
+
+/// Relatório estruturado de avaliação *fail-closed* de acesso FHS via `FhsMountPolicy`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UsfFhsEvaluationReport {
+    pub path: String,
+    pub operation: FhsAccessOp,
+    pub caller_zone: TrustZone,
+    pub verdict: EvidenceVerdict,
+    pub allowed: bool,
+    pub policy_authority: String,
+    pub freeze_gate: String,
+    pub authority_notice: String,
+    pub detail: String,
+}
+
+/// Relatório estruturado de validação *fail-closed* de um `EvidenceVerdict`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UsfEvidenceValidationReport {
+    pub evidence_id: String,
+    pub verdict: EvidenceVerdict,
+    pub accepted: bool,
+    pub policy_authority: String,
+    pub freeze_gate: String,
+    pub authority_notice: String,
+    pub detail: String,
+}
+
+/// Constrói o resumo canônico da USF P7 diretamente a partir de `CANONICAL_LAB_CATALOG`
+/// e valida a política FHS estrita padrão (`TrustZone::Z1` + 7 caminhos complementares).
+#[must_use]
+pub fn usf_p7_status_summary() -> UsfP7StatusSummary {
+    let default_policy =
+        FhsMountPolicy::strict_for_zone(TrustZone::Z1).with_default_complementary_matrix();
+    let default_fhs_policy_valid = default_policy.validate(TrustZone::Z1).is_ok();
+    let labs = CANONICAL_LAB_CATALOG
+        .iter()
+        .map(|(lab_id, domain)| {
+            let (family, plane, family_label) =
+                canonical_lab_family(lab_id).unwrap_or(("F", "P5", "Interface & Mídia"));
+            UsfLabCatalogEntry {
+                lab_id: (*lab_id).to_string(),
+                domain: (*domain).to_string(),
+                family: family.to_string(),
+                plane: plane.to_string(),
+                family_label: family_label.to_string(),
+            }
+        })
+        .collect();
+
+    UsfP7StatusSummary {
+        schema_version: SCHEMA_USF_P7_STATUS_V1.to_string(),
+        freeze_gate: USF_FREEZE_GATE_STATUS.to_string(),
+        freeze_gate_label: USF_FREEZE_GATE_LABEL.to_string(),
+        authority_notice: USF_AUTHORITY_NOTICE.to_string(),
+        policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+        total_labs: CANONICAL_LAB_CATALOG.len(),
+        fhs_complementary_paths: FHS_COMPLEMENTARY_PATHS.len(),
+        default_fhs_policy_valid,
+        labs,
+    }
+}
+
+/// Avalia uma solicitação de acesso FHS em modo *fail-closed* e retorna relatório estruturado.
+#[must_use]
+pub fn evaluate_fhs_access_fail_closed(
+    policy: &FhsMountPolicy,
+    req: &FhsAccessRequest,
+    etc_settings_intent_approved: bool,
+) -> UsfFhsEvaluationReport {
+    match policy.check_access(req, etc_settings_intent_approved) {
+        Ok(()) => UsfFhsEvaluationReport {
+            path: req.path.clone(),
+            operation: req.operation,
+            caller_zone: req.caller_zone,
+            verdict: EvidenceVerdict::Pass,
+            allowed: true,
+            policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+            freeze_gate: USF_FREEZE_GATE_STATUS.to_string(),
+            authority_notice: USF_AUTHORITY_NOTICE.to_string(),
+            detail: format!(
+                "Acesso FHS permitido por {USF_POLICY_AUTHORITY_ID} sob FhsMountPolicy ({:?})",
+                req.caller_zone
+            ),
+        },
+        Err(err) => UsfFhsEvaluationReport {
+            path: req.path.clone(),
+            operation: req.operation,
+            caller_zone: req.caller_zone,
+            verdict: EvidenceVerdict::Blocked,
+            allowed: false,
+            policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+            freeze_gate: USF_FREEZE_GATE_STATUS.to_string(),
+            authority_notice: USF_AUTHORITY_NOTICE.to_string(),
+            detail: err.to_string(),
+        },
+    }
+}
+
+/// Valida um `EvidenceVerdict` em modo estritamente *fail-closed*:
+/// apenas `EvidenceVerdict::Pass` com `evidence_id` não vazio é aceito.
+#[must_use]
+pub fn validate_evidence_verdict_fail_closed(
+    evidence_id: &str,
+    verdict: EvidenceVerdict,
+) -> UsfEvidenceValidationReport {
+    let trimmed = evidence_id.trim();
+    if trimmed.is_empty() {
+        return UsfEvidenceValidationReport {
+            evidence_id: String::new(),
+            verdict: EvidenceVerdict::Invalid,
+            accepted: false,
+            policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+            freeze_gate: USF_FREEZE_GATE_STATUS.to_string(),
+            authority_notice: USF_AUTHORITY_NOTICE.to_string(),
+            detail: "FAIL_CLOSED: evidence_id vazio rejeitado por USF-FND-003".to_string(),
+        };
+    }
+
+    let accepted = verdict == EvidenceVerdict::Pass;
+    let detail = if accepted {
+        format!(
+            "Evidência '{trimmed}' aceita com veredito PASS sob {USF_POLICY_AUTHORITY_ID} ({USF_FREEZE_GATE_LABEL})"
+        )
+    } else {
+        format!(
+            "FAIL_CLOSED: evidência '{trimmed}' rejeitada com veredito {verdict:?} sob {USF_POLICY_AUTHORITY_ID}"
+        )
+    };
+
+    UsfEvidenceValidationReport {
+        evidence_id: trimmed.to_string(),
+        verdict,
+        accepted,
+        policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+        freeze_gate: USF_FREEZE_GATE_STATUS.to_string(),
+        authority_notice: USF_AUTHORITY_NOTICE.to_string(),
+        detail,
+    }
+}

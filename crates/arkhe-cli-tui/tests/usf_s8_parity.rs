@@ -416,12 +416,12 @@ fn s8_renders_live_verified_ac_matrix_telemetry_with_honest_declared_labs() {
         "faltou 16/16 AC PASS: {rendered}"
     );
     assert!(
-        rendered.contains("23/25 impl"),
-        "faltou 23/25 impl: {rendered}"
+        rendered.contains("25/25 impl (sem pendentes)"),
+        "faltou 25/25 impl (sem pendentes): {rendered}"
     );
     assert!(
-        rendered.contains("LAB-08/LAB-19 DECLARED/NOT_RUN"),
-        "LAB-08/LAB-19 devem ser exibidos honestamente como DECLARED/NOT_RUN: {rendered}"
+        !rendered.contains("DECLARED/NOT_RUN"),
+        "com 25/25 implementados não deve haver DECLARED/NOT_RUN no banner: {rendered}"
     );
     assert!(
         rendered.contains("idade 120s/900s"),
@@ -440,18 +440,18 @@ fn s8_renders_live_verified_ac_matrix_telemetry_with_honest_declared_labs() {
     assert!(rendered.contains(USF_POLICY_AUTHORITY_ID));
     assert!(rendered.contains(USF_RC4_PROVENANCE_GATE));
 
-    // LAB-08 e LAB-19 na tabela Workspace aparecem como DECLARED · NOT_RUN (nunca IMPLEMENTED)
+    // LAB-08 e LAB-19 na tabela Workspace aparecem como IMPLEMENTED · PASS · VERIFIED (25/25 fechados)
     app.filter_query = "LAB-08".to_string();
     let lab08_view = render_frame(180, 38, &mut app, &infer, &data, Locale::PtBr);
     assert!(
-        lab08_view.contains("LAB-08") && lab08_view.contains("DECLARED · NOT_RUN"),
-        "LAB-08 deve renderizar DECLARED · NOT_RUN: {lab08_view}"
+        lab08_view.contains("LAB-08") && lab08_view.contains("IMPLEMENTED · PASS · VERIFIED"),
+        "LAB-08 deve renderizar IMPLEMENTED · PASS · VERIFIED: {lab08_view}"
     );
     app.filter_query = "LAB-19".to_string();
     let lab19_view = render_frame(180, 38, &mut app, &infer, &data, Locale::PtBr);
     assert!(
-        lab19_view.contains("LAB-19") && lab19_view.contains("DECLARED · NOT_RUN"),
-        "LAB-19 deve renderizar DECLARED · NOT_RUN: {lab19_view}"
+        lab19_view.contains("LAB-19") && lab19_view.contains("IMPLEMENTED · PASS · VERIFIED"),
+        "LAB-19 deve renderizar IMPLEMENTED · PASS · VERIFIED: {lab19_view}"
     );
     app.filter_query.clear();
 
@@ -494,7 +494,7 @@ fn s8_fails_closed_when_ac_matrix_telemetry_is_missing() {
     assert!(rendered.contains(USF_TELEMETRY_FAIL_CLOSED_TAG));
     assert!(rendered.contains("FAIL_CLOSED_MISSING"));
     assert!(!rendered.contains("16/16 AC PASS"));
-    assert!(!rendered.contains("23/25 impl"));
+    assert!(!rendered.contains("25/25 impl"));
 
     // Portões normativos obrigatórios preservados
     assert!(rendered.contains(USF_FREEZE_GATE_BANNER));

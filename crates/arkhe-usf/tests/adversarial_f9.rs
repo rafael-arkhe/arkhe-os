@@ -5,12 +5,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use arkhe_usf::ac_matrix_telemetry::{
+    emit_live_ac_matrix_telemetry, evaluate_telemetry_snapshot, TelemetryFreshnessStatus,
+    DEFAULT_TELEMETRY_MAX_AGE_SECONDS, ORIGINAL_RC4_SOURCE_127ED848_STATUS, USF_AUTHORITY_NOTICE,
+    USF_FREEZE_GATE_STATUS, USF_POLICY_AUTHORITY_REF,
+};
 use arkhe_usf::canonical::{canonical_struct_digest, parse_closed_json, sha256_digest};
 use arkhe_usf::contracts::{
-    validate_lab_domain, CanonicalizationMode, EventEnvelope, EvidenceVerdict, ExecutionContract,
-    ExecutionScope, FhsMountPolicy, LifecycleRecord, LifecycleState, NetworkEgress, Plane,
-    PortContract, PortDirection, ResourceBudget, TrustZone, UniversalComponentContract, UsfError,
-    SCHEMA_EVENT_V1, SCHEMA_PC_V1,
+    validate_lab_domain, CanonicalizationMode, EpistemicClaim, EventEnvelope, EvidenceVerdict,
+    ExecutionContract, ExecutionScope, FhsMountPolicy, LifecycleRecord, LifecycleState,
+    NetworkEgress, Plane, PortContract, PortDirection, ResourceBudget, TrustZone,
+    UniversalComponentContract, UsfError, SCHEMA_EVENT_V1, SCHEMA_PC_V1,
 };
 use arkhe_usf::governance::{
     invoke_component_guarded, ExecutionBroker, PolicyEngine, PolicyRequest, PolicyRule,
@@ -661,7 +666,7 @@ fn e2e_f9a_three_labs_orchestrated_via_execution_broker() {
 }
 
 // ============================================================================
-// 2. LAB-08 (Browser): parser HTML/CSS restrito, DOM/layout e URL fail-closed
+// 5. LAB-08 (Browser): parser HTML/CSS restrito, DOM/layout e URL fail-closed
 // ============================================================================
 #[test]
 fn lab08_browser_restricted_dom_layout_and_url_scheme_fail_closed() {
@@ -724,8 +729,7 @@ fn lab08_browser_restricted_dom_layout_and_url_scheme_fail_closed() {
 }
 
 // ============================================================================
-
-// 5. LAB-19 (IDE Workbench P7): portas PC + SettingsIntent fail-closed (USF-I15 / TH-12)
+// 6. LAB-19 (IDE Workbench P7): portas PC + SettingsIntent fail-closed (USF-I15 / TH-12)
 // ============================================================================
 #[test]
 fn lab19_ide_workbench_pc_ports_and_settings_intent_usf_i15_fail_closed() {
@@ -837,7 +841,7 @@ fn lab19_ide_workbench_pc_ports_and_settings_intent_usf_i15_fail_closed() {
     assert_eq!(parsed, receipt);
 }
 // ============================================================================
-// 7. E2E Bloco F9 completo: orquestração dos 5 laboratórios (20 -> 25/25) via ExecutionBroker
+// 7. E2E Bloco F9 completo: orquestração dos 5 laboratórios (20 -> 25/25) + Telemetria Viva AC-01..AC-16
 // ============================================================================
 #[test]
 fn e2e_f9_five_labs_orchestrated_via_execution_broker() {
@@ -929,6 +933,13 @@ fn e2e_f9_five_labs_orchestrated_via_execution_broker() {
         Lab17GuiToolkit::manifest(canonical_struct_digest(&ucc_17).unwrap()),
         Lab19IdeWorkbench::validated_manifest(canonical_struct_digest(&ucc_19).unwrap()).unwrap(),
     ];
+    for m in &manifests {
+        assert!(!m.production_crypto_allowed);
+        assert_eq!(
+            m.fhs_mount_policy,
+            FhsMountPolicy::strict_for_zone(TrustZone::Z2)
+        );
+    }
     let components = vec![
         ucc_05.clone(),
         ucc_06.clone(),
@@ -1179,4 +1190,47 @@ fn e2e_f9_five_labs_orchestrated_via_execution_broker() {
     .into_iter()
     .collect();
     assert_eq!(f9_ids.len(), 5);
+
+    // 9. Consumidor de telemetria viva UsfAcMatrixTelemetryV1: confirmar 25/25 labs verificados
+    //    e zero estados DECLARED / NOT_RUN, preservando jcs_sha256 e portões normativos
+    let snapshot =
+        emit_live_ac_matrix_telemetry("2026-12-27T16:00:00Z", DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+            .expect("emissão viva da matriz AC-01..AC-16 deve fechar 25/25");
+    assert_eq!(snapshot.passed_ac_count(), 16);
+    assert_eq!(snapshot.implemented_lab_count(), 25);
+    assert_eq!(snapshot.status, TelemetryFreshnessStatus::Verified);
+    assert_eq!(snapshot.jcs_sha256, snapshot.compute_jcs_sha256().unwrap());
+    assert_eq!(snapshot.normative_gates.freeze_gate, USF_FREEZE_GATE_STATUS);
+    assert_eq!(
+        snapshot.normative_gates.authority_notice,
+        USF_AUTHORITY_NOTICE
+    );
+    assert_eq!(
+        snapshot.normative_gates.policy_authority_ref,
+        USF_POLICY_AUTHORITY_REF
+    );
+    assert_eq!(
+        snapshot.normative_gates.original_rc4_source_127ed848,
+        ORIGINAL_RC4_SOURCE_127ED848_STATUS
+    );
+
+    let declared_or_not_run = snapshot
+        .labs
+        .iter()
+        .filter(|l| {
+            !l.implemented
+                || l.epistemic_claim == EpistemicClaim::Declared
+                || l.verdict == EvidenceVerdict::NotRun
+        })
+        .count();
+    assert_eq!(
+        declared_or_not_run, 0,
+        "matriz viva AC-01..AC-16 deve ter zero laboratórios em DECLARED/NOT_RUN"
+    );
+
+    let eval = evaluate_telemetry_snapshot(Some(&snapshot), "2026-12-27T16:01:00Z");
+    assert_eq!(eval.status, TelemetryFreshnessStatus::Verified);
+    assert!(eval
+        .reason_pt_br
+        .contains("25/25 laboratórios implementados"));
 }

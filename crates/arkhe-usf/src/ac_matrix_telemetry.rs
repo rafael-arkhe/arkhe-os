@@ -44,7 +44,10 @@ use crate::labs_f7::{
 use crate::labs_f8::{
     Lab09Blockchain, Lab10EducationalCipher, Lab11CpuEmulator, Lab23Scheduler, Lab25Hypervisor,
 };
-use crate::labs_f9::{Lab05GameEngine, Lab16WindowManager, Lab17GuiToolkit};
+use crate::labs_f9::{
+    BrowserConfig, IdeWorkbenchConfig, Lab05GameEngine, Lab08Browser, Lab16WindowManager,
+    Lab17GuiToolkit, Lab19IdeWorkbench,
+};
 use crate::labs_p3::{
     Lab07TypedInterpreter, Lab14PackageManager, Lab15RestrictedShell, Lab18TextEditor,
     Lab20ContentVcs,
@@ -674,7 +677,7 @@ pub fn emit_live_ac_matrix_telemetry(
     let labs = CANONICAL_LAB_CATALOG
         .iter()
         .map(|(lab_id, domain)| execute_live_lab_probe(lab_id, domain))
-        .collect::<Vec<_>>();
+        .collect::<Result<Vec<_>, _>>()?;
 
     emit_ac_matrix_telemetry_from_observations(measured_at_utc, max_age_seconds, ac_gates, labs)
 }
@@ -1527,6 +1530,7 @@ fn build_implemented_lab_contracts(
         "LAB-05" => Lab05GameEngine::ucc(art_ref),
         "LAB-06" => Lab06ExprCompiler::ucc(art_ref),
         "LAB-07" => Lab07TypedInterpreter::ucc(art_ref),
+        "LAB-08" => Lab08Browser::ucc(art_ref),
         "LAB-09" => Lab09Blockchain::ucc(art_ref),
         "LAB-10" => Lab10EducationalCipher::ucc(art_ref),
         "LAB-11" => Lab11CpuEmulator::ucc(art_ref),
@@ -1537,6 +1541,7 @@ fn build_implemented_lab_contracts(
         "LAB-16" => Lab16WindowManager::ucc(art_ref),
         "LAB-17" => Lab17GuiToolkit::ucc(art_ref),
         "LAB-18" => Lab18TextEditor::ucc(art_ref),
+        "LAB-19" => Lab19IdeWorkbench::ucc(art_ref),
         "LAB-20" => Lab20ContentVcs::ucc(art_ref),
         "LAB-21" => Lab21NetProtocol::ucc(art_ref),
         "LAB-22" => Lab22WorkspaceRunner::ucc(art_ref),
@@ -1554,6 +1559,7 @@ fn build_implemented_lab_contracts(
         "LAB-05" => Lab05GameEngine::manifest(ucc_ref),
         "LAB-06" => Lab06ExprCompiler::manifest(ucc_ref),
         "LAB-07" => Lab07TypedInterpreter::manifest(ucc_ref),
+        "LAB-08" => Lab08Browser::manifest(ucc_ref),
         "LAB-09" => Lab09Blockchain::manifest(ucc_ref),
         "LAB-10" => Lab10EducationalCipher::manifest(ucc_ref),
         "LAB-11" => Lab11CpuEmulator::manifest(ucc_ref),
@@ -1564,6 +1570,7 @@ fn build_implemented_lab_contracts(
         "LAB-16" => Lab16WindowManager::manifest(ucc_ref),
         "LAB-17" => Lab17GuiToolkit::manifest(ucc_ref),
         "LAB-18" => Lab18TextEditor::manifest(ucc_ref),
+        "LAB-19" => Lab19IdeWorkbench::manifest(ucc_ref),
         "LAB-20" => Lab20ContentVcs::manifest(ucc_ref),
         "LAB-21" => Lab21NetProtocol::manifest(ucc_ref),
         "LAB-22" => Lab22WorkspaceRunner::manifest(ucc_ref),
@@ -1575,45 +1582,90 @@ fn build_implemented_lab_contracts(
     Some((ucc, manifest))
 }
 
-fn execute_live_lab_probe(lab_id: &str, domain: &str) -> LabTelemetryEntry {
-    if let Some((ucc, manifest)) = build_implemented_lab_contracts(lab_id) {
-        let validation = validate_lab_domain(&ucc.lab_id, domain)
-            .and_then(|()| ucc.validate(&[]))
-            .and_then(|()| manifest.validate())
-            .and_then(|()| canonical_struct_digest(&(&ucc, &manifest)));
-        match validation {
-            Ok(probe_digest) => LabTelemetryEntry {
-                lab_id: lab_id.to_string(),
-                domain: domain.to_string(),
-                implemented: true,
-                epistemic_claim: EpistemicClaim::Verified,
-                verdict: EvidenceVerdict::Pass,
-                probe_digest,
-                summary_pt_br: format!(
-                    "Laboratório {lab_id} ({domain}) validado com UCC/LabManifest fechados."
-                ),
-            },
-            Err(err) => LabTelemetryEntry {
-                lab_id: lab_id.to_string(),
-                domain: domain.to_string(),
-                implemented: true,
-                epistemic_claim: EpistemicClaim::Implemented,
-                verdict: EvidenceVerdict::Fail,
-                probe_digest: sha256_digest(format!("lab-fail:{lab_id}:{err}").as_bytes()),
-                summary_pt_br: format!("Falha na validação viva de {lab_id}: {err}"),
-            },
+fn execute_f9b_runtime_probe(lab_id: &str) -> Result<Option<String>, UsfError> {
+    match lab_id {
+        "LAB-08" => {
+            let mut browser = Lab08Browser::new(BrowserConfig::default())?;
+            let (dom, layout) = browser.parse_and_layout(
+                r#"<main><a href="https://arkhe.local/usf">USF</a></main>"#,
+                "main { width: 800px; }",
+            )?;
+            if !matches!(
+                browser.parse_and_layout(r#"<div><a href="javascript:alert(1)">x</a></div>"#, ""),
+                Err(UsfError::PolicyDenied { .. })
+            ) {
+                return Err(UsfError::ExecutionFailed {
+                    detail: "LAB-08 não bloqueou esquema javascript: em sonda viva".to_string(),
+                });
+            }
+            let digest = canonical_struct_digest(&(&dom, &layout))?;
+            Ok(Some(digest))
         }
-    } else {
-        LabTelemetryEntry {
+        "LAB-19" => {
+            let mut ide = Lab19IdeWorkbench::new(IdeWorkbenchConfig::default())?;
+            let compiler_ucc =
+                Lab06ExprCompiler::ucc(sha256_digest(b"live-probe:lab06-compiler-for-lab19"));
+            let report = ide.compile_via_compiler_port(
+                "let a = 6; return a * 7;",
+                &compiler_ucc.ports[0],
+                true,
+            )?;
+            if !report.compiled_ok {
+                return Err(UsfError::ExecutionFailed {
+                    detail: "LAB-19 falhou ao compilar expressão válida via porta PC LAB-06"
+                        .to_string(),
+                });
+            }
+            if !matches!(
+                ide.attempt_direct_setting_mutation("ide.theme", "bypass"),
+                Err(UsfError::PolicyDenied { .. })
+            ) {
+                return Err(UsfError::ExecutionFailed {
+                    detail: "LAB-19 não bloqueou mutação direta sem SettingsIntent (USF-I15)"
+                        .to_string(),
+                });
+            }
+            let digest = canonical_struct_digest(&report)?;
+            Ok(Some(digest))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn execute_live_lab_probe(lab_id: &str, domain: &str) -> Result<LabTelemetryEntry, UsfError> {
+    let Some((ucc, manifest)) = build_implemented_lab_contracts(lab_id) else {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "laboratório canônico '{lab_id}' ({domain}) sem executor registrado no catálogo vivo (bloqueio fail-closed)"
+            ),
+        });
+    };
+
+    let validation = validate_lab_domain(&ucc.lab_id, domain)
+        .and_then(|()| ucc.validate(&[]))
+        .and_then(|()| manifest.validate())
+        .and_then(|()| execute_f9b_runtime_probe(lab_id))
+        .and_then(|runtime_digest| canonical_struct_digest(&(&ucc, &manifest, runtime_digest)));
+    Ok(match validation {
+        Ok(probe_digest) => LabTelemetryEntry {
             lab_id: lab_id.to_string(),
             domain: domain.to_string(),
-            implemented: false,
-            epistemic_claim: EpistemicClaim::Declared,
-            verdict: EvidenceVerdict::NotRun,
-            probe_digest: sha256_digest(format!("declared:{lab_id}:{domain}").as_bytes()),
+            implemented: true,
+            epistemic_claim: EpistemicClaim::Verified,
+            verdict: EvidenceVerdict::Pass,
+            probe_digest,
             summary_pt_br: format!(
-                "Laboratório {lab_id} ({domain}) declarado no catálogo canônico (pendente de entrega F9b)."
+                "Laboratório {lab_id} ({domain}) validado com UCC/LabManifest fechados."
             ),
-        }
-    }
+        },
+        Err(err) => LabTelemetryEntry {
+            lab_id: lab_id.to_string(),
+            domain: domain.to_string(),
+            implemented: true,
+            epistemic_claim: EpistemicClaim::Implemented,
+            verdict: EvidenceVerdict::Fail,
+            probe_digest: sha256_digest(format!("lab-fail:{lab_id}:{err}").as_bytes()),
+            summary_pt_br: format!("Falha na validação viva de {lab_id}: {err}"),
+        },
+    })
 }

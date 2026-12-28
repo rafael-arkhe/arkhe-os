@@ -1,7 +1,7 @@
 FROM rust:1.100.1-slim-bookworm AS builder
 WORKDIR /app
 COPY . .
-RUN cargo build --release --bin arkhe-os --bin arkhe-mcp --bin arkhe-iso --bin arkhe-image-builder
+RUN cargo build --release --locked --bin arkhe-os --bin arkhe-mcp --bin arkhe-iso --bin arkhe-image-builder
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -13,7 +13,12 @@ COPY --from=builder /app/target/release/arkhe-mcp /usr/local/bin/arkhe-mcp
 COPY --from=builder /app/target/release/arkhe-iso /usr/local/bin/arkhe-iso
 COPY --from=builder /app/target/release/arkhe-image-builder /usr/local/bin/arkhe-image-builder
 
-RUN mkdir -p /etc/arkhe /var/lib/arkhe
+RUN mkdir -p /etc/arkhe /var/lib/arkhe \
+    && chown 65532:65532 /etc/arkhe /var/lib/arkhe
 EXPOSE 8080 8081
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8080/healthz || exit 1
+
+USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/arkhe-os"]

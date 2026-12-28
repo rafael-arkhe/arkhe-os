@@ -16,6 +16,13 @@ services:
       dockerfile: Dockerfile
       args:
         SOURCE_DATE_EPOCH: 1787836800
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       # NOTA: "did:arkhe:" é um identificador interno não-resolvível.
       # Não é um DID no sentido W3C. Ver anti-scope.md.
@@ -42,6 +49,13 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.mcp
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       ARKHE_TRUST_ANCHOR: "arkhe:reference-node-2026"
       ARKHE_BUDGET: "100.0"
@@ -67,8 +81,10 @@ services:
 
   arkhe-health-agent:
     # Sidecar fora de processo que expõe /healthz e /readyz uniformes para arkhe-os e arkhe-mcp.
-    image: ghcr.io/rafael-arkhe/arkhe-health-agent:latest
+    image: ghcr.io/rafael-arkhe/arkhe-health-agent:0.1.0
     read_only: true
+    tmpfs:
+      - /tmp
     cap_drop:
       - ALL
     security_opt:
@@ -96,6 +112,13 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.tui
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: ["--demo"]
     environment:
       ARKHE_TRUST_ANCHOR: "arkhe:reference-node-2026"
@@ -110,6 +133,13 @@ services:
 
   otel-collector:
     image: docker.io/otel/opentelemetry-collector-contrib:0.135.0
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     volumes:
       - ./ops/otel/collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
@@ -126,6 +156,13 @@ services:
 
   edge-proxy:
     image: docker.io/envoyproxy/envoy:v1.32.3
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     command: ["-c", "/etc/envoy/envoy.yaml"]
     volumes:
       - ./ops/otel/envoy.yaml:/etc/envoy/envoy.yaml:ro

@@ -287,7 +287,7 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
             return RuntimeSnapshot::auth_failure(config, DataSourceMode::Unauthorized, err);
         }
     };
-    let mut status_req = client.get(&status_url);
+    let mut status_req = inject_trace_context(client.get(&status_url));
     if let Some(token) = telemetry_token.as_deref() {
         status_req = status_req.bearer_auth(token);
     }
@@ -486,12 +486,29 @@ fn extract_server_error_message(
     format!("{prefix}: {truncated}")
 }
 
+/// Injeta passivamente cabeçalhos W3C (`traceparent` e, quando presente, `tracestate`)
+/// retornados por `arkhe_os_core::telemetry::capture_context()` apenas quando há um span
+/// OpenTelemetry ativo com `traceparent` válido (`O(1)` em tempo e espaço por requisição).
+fn inject_trace_context(mut req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    let context = arkhe_os_core::telemetry::capture_context();
+    if let Some(traceparent) = context
+        .get("traceparent")
+        .filter(|tp| arkhe_os_core::telemetry::parse_traceparent_str(tp).is_some())
+    {
+        req = req.header("traceparent", traceparent);
+        if let Some(tracestate) = context.get("tracestate") {
+            req = req.header("tracestate", tracestate);
+        }
+    }
+    req
+}
+
 async fn fetch_optional_json<T: serde::de::DeserializeOwned>(
     client: &reqwest::Client,
     url: &str,
     bearer_token: Option<&str>,
 ) -> Option<T> {
-    let mut req = client.get(url);
+    let mut req = inject_trace_context(client.get(url));
     if let Some(token) = bearer_token {
         req = req.bearer_auth(token);
     }

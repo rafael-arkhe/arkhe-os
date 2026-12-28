@@ -81,7 +81,7 @@ services:
 
   arkhe-health-agent:
     # Sidecar fora de processo que expõe /healthz e /readyz uniformes para arkhe-os e arkhe-mcp.
-    image: ghcr.io/rafael-arkhe/arkhe-health-agent:0.1.0
+    image: ghcr.io/rafael-arkhe/arkhe-health-agent:v0.1.0
     read_only: true
     tmpfs:
       - /tmp

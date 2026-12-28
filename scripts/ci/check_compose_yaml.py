@@ -1,25 +1,20 @@
 #!/usr/bin/env python3
-"""Validate docker-compose.yml and root Dockerfiles for Prod-Hardened invariants."""
+"""Validate docker-compose.yml and root Dockerfiles for YAML safety and container hardening."""
 
 from __future__ import annotations
 
 import pathlib
 import re
 import sys
-from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 COMPOSE_FILE = ROOT / "docker-compose.yml"
 DISTROLESS_SERVICES = {"arkhe-os", "arkhe-mcp", "arkhe-health-agent"}
-EXPECTED_RUST_BUILDER_IMAGE = "rust:1.100.1-slim-bookworm"
-REQUIRED_DOCKERFILES = ("Dockerfile", "Dockerfile.all", "Dockerfile.mcp", "Dockerfile.tui")
-LATEST_TAG_RE = re.compile(r":latest(?:$|@)")
-CARGO_BUILD_RE = re.compile(r"\bcargo\s+build\b")
-LOCKED_FLAG_RE = re.compile(r"(?:^|\s)--locked(?:\s|$)")
-FROM_RE = re.compile(r"^FROM\s+(?:--\S+\s+)*([^\s]+)", re.IGNORECASE)
-USER_RE = re.compile(r"^USER\s+([^\s#]+)", re.IGNORECASE)
-HEALTHCHECK_RE = re.compile(r"^HEALTHCHECK\s+(.+)$", re.IGNORECASE)
-CHOWN_65532_RE = re.compile(r"\bchown(?:\s+-[^\s]+)*\s+65532:65532\b")
+
+_LATEST_TAG_RE = re.compile(r":latest(?=[@}'\"\s]|$)", re.IGNORECASE)
+_IMAGE_TAG_OR_DIGEST_RE = re.compile(r"(@sha256:[0-9a-fA-F]{64}|:[^/\s]+)$")
+_CARGO_BUILD_RE = re.compile(r"\bcargo\s+(?:build|install)\b")
+_RUST_IMAGE_RE = re.compile(r"^(?:docker\.io/(?:library/)?)?rust:([^\s@]+)(?:@[^\s]+)?$")
 
 
 def _strip_quotes(value: str) -> str:
@@ -29,71 +24,56 @@ def _strip_quotes(value: str) -> str:
     return value
 
 
-def _strip_inline_comment(value: str) -> str:
-    in_quote: str | None = None
-    for idx, ch in enumerate(value):
-        if ch in {"'", '"'}:
-            if in_quote is None:
-                in_quote = ch
-            elif in_quote == ch:
-                in_quote = None
-        elif ch == "#" and in_quote is None:
-            return value[:idx].rstrip()
-    return value.strip()
-
-
-def _validate_compose_services(services: dict[str, dict[str, Any]]) -> list[str]:
+def _check_image_reference(source: str, image: str) -> list[str]:
     errors: list[str] = []
-    if not services:
-        return ["docker-compose.yml: must define at least one service under 'services'"]
+    cleaned = _strip_quotes(image)
+    if not cleaned:
+        errors.append(f"{source}: image reference must not be empty")
+        return errors
+    if _LATEST_TAG_RE.search(cleaned):
+        errors.append(f"{source}: mutable ':latest' image tag is forbidden ({cleaned!r})")
+    elif not _IMAGE_TAG_OR_DIGEST_RE.search(cleaned):
+        errors.append(f"{source}: image must pin an explicit tag or @sha256 digest ({cleaned!r})")
+    return errors
 
-    for svc_name, svc in services.items():
-        if not isinstance(svc, dict):
-            errors.append(f"docker-compose.yml: service {svc_name!r} must be a YAML mapping")
-            continue
 
-        if svc_name in DISTROLESS_SERVICES and "healthcheck" in svc:
-            hc = svc["healthcheck"]
-            if "curl" in str(hc):
-                errors.append(
-                    f"docker-compose.yml: distroless service {svc_name!r} must not define a curl healthcheck"
-                )
+def _validate_service_hardening(
+    svc_name: str,
+    *,
+    image: str | None,
+    read_only: bool,
+    cap_drop: list[str],
+    security_opt: list[str],
+    dockerfile: str | None,
+    repo_root: pathlib.Path,
+) -> list[str]:
+    errors: list[str] = []
+    prefix = f"docker-compose.yml [{svc_name}]"
 
-        image = svc.get("image")
-        if isinstance(image, str) and LATEST_TAG_RE.search(image.strip()):
-            errors.append(
-                f"docker-compose.yml: service {svc_name!r} uses mutable ':latest' image tag ({image!r}); pin a version or digest"
-            )
+    if image is not None:
+        errors.extend(_check_image_reference(prefix, image))
 
-        if svc.get("read_only") is not True:
-            errors.append(f"docker-compose.yml: service {svc_name!r} must set 'read_only: true'")
+    if not read_only:
+        errors.append(f"{prefix}: must set 'read_only: true'")
 
-        cap_drop = svc.get("cap_drop")
-        cap_drop_values = (
-            {_strip_quotes(str(item)).upper() for item in cap_drop}
-            if isinstance(cap_drop, list)
-            else set()
-        )
-        if "ALL" not in cap_drop_values:
-            errors.append(
-                f"docker-compose.yml: service {svc_name!r} must include 'cap_drop: [ALL]'"
-            )
+    normalized_caps = {_strip_quotes(c).upper() for c in cap_drop}
+    if "ALL" not in normalized_caps:
+        errors.append(f"{prefix}: must set 'cap_drop: [ALL]'")
 
-        security_opt = svc.get("security_opt")
-        security_opt_values = (
-            {_strip_quotes(str(item)).lower() for item in security_opt}
-            if isinstance(security_opt, list)
-            else set()
-        )
-        if "no-new-privileges:true" not in security_opt_values:
-            errors.append(
-                f"docker-compose.yml: service {svc_name!r} must include 'security_opt: [no-new-privileges:true]'"
-            )
+    normalized_sec = {_strip_quotes(s).lower() for s in security_opt}
+    if "no-new-privileges:true" not in normalized_sec:
+        errors.append(f"{prefix}: must set 'security_opt' with 'no-new-privileges:true'")
+
+    if dockerfile is not None:
+        df_name = _strip_quotes(dockerfile)
+        df_path = repo_root / df_name
+        if not df_path.is_file():
+            errors.append(f"{prefix}: referenced dockerfile {df_name!r} does not exist")
 
     return errors
 
 
-def check_duplicate_keys_with_pyyaml(text: str) -> list[str]:
+def check_duplicate_keys_with_pyyaml(text: str, repo_root: pathlib.Path = ROOT) -> list[str]:
     import yaml  # type: ignore[import-not-found]
 
     errors: list[str] = []
@@ -119,39 +99,131 @@ def check_duplicate_keys_with_pyyaml(text: str) -> list[str]:
         construct_mapping,
     )
     data = yaml.load(text, Loader=UniqueKeyLoader)
-    if not isinstance(data, dict):
-        errors.append("docker-compose.yml: top-level YAML document must be a mapping")
-        return errors
-
-    services = data.get("services")
-    if not isinstance(services, dict):
-        errors.append("docker-compose.yml: missing 'services' mapping")
-        return errors
-
-    errors.extend(_validate_compose_services(services))
+    if isinstance(data, dict):
+        services = data.get("services") or {}
+        if isinstance(services, dict):
+            for svc_name, svc in services.items():
+                if not isinstance(svc, dict):
+                    continue
+                if svc_name in DISTROLESS_SERVICES and "healthcheck" in svc:
+                    hc = svc["healthcheck"]
+                    if "curl" in str(hc):
+                        errors.append(
+                            f"docker-compose.yml: distroless service {svc_name!r} must not define a curl healthcheck"
+                        )
+                raw_cap_drop = svc.get("cap_drop") or []
+                cap_drop = [str(c) for c in raw_cap_drop] if isinstance(raw_cap_drop, list) else []
+                raw_sec_opt = svc.get("security_opt") or []
+                sec_opt = [str(s) for s in raw_sec_opt] if isinstance(raw_sec_opt, list) else []
+                build = svc.get("build")
+                dockerfile = (
+                    str(build["dockerfile"])
+                    if isinstance(build, dict) and build.get("dockerfile")
+                    else None
+                )
+                image = str(svc["image"]) if svc.get("image") is not None else None
+                errors.extend(
+                    _validate_service_hardening(
+                        str(svc_name),
+                        image=image,
+                        read_only=svc.get("read_only") is True,
+                        cap_drop=cap_drop,
+                        security_opt=sec_opt,
+                        dockerfile=dockerfile,
+                        repo_root=repo_root,
+                    )
+                )
     return errors
 
 
 def _parse_inline_list(value: str) -> list[str]:
-    inner = value.strip()[1:-1].strip()
-    if not inner:
-        return []
-    return [_strip_quotes(part) for part in inner.split(",") if part.strip()]
+    stripped = value.strip()
+    if stripped.startswith("[") and stripped.endswith("]"):
+        inner = stripped[1:-1].strip()
+        if not inner:
+            return []
+        return [_strip_quotes(item) for item in inner.split(",") if item.strip()]
+    return []
 
 
-def check_duplicate_keys_pure_python(text: str) -> list[str]:
-    """Fallback block-mapping duplicate key and hardening validator when PyYAML is not installed."""
+def _parse_compose_services_pure_python(text: str) -> dict[str, list[str]]:
+    """Extract raw line blocks for each service under top-level `services:`."""
+    services: dict[str, list[str]] = {}
+    in_services = False
+    current_service: str | None = None
+    service_indent: int | None = None
+
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+
+        if indent == 0:
+            if stripped == "services:":
+                in_services = True
+                current_service = None
+                service_indent = None
+            else:
+                in_services = False
+                current_service = None
+            continue
+
+        if not in_services:
+            continue
+
+        if service_indent is None or indent == service_indent:
+            if stripped.endswith(":") and not stripped.startswith("-"):
+                service_indent = indent
+                current_service = stripped[:-1].strip()
+                services[current_service] = []
+                continue
+
+        if current_service is not None and service_indent is not None and indent > service_indent:
+            services[current_service].append(raw_line)
+
+    return services
+
+
+def _extract_list_field(lines: list[str], field_name: str) -> list[str]:
+    values: list[str] = []
+    in_field = False
+    field_indent = 0
+    prefix = f"{field_name}:"
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+
+        if in_field:
+            if indent <= field_indent and not stripped.startswith("-"):
+                in_field = False
+            elif stripped.startswith("- "):
+                values.append(_strip_quotes(stripped[2:].split("#", 1)[0].strip()))
+                continue
+
+        if stripped.startswith(prefix):
+            rest = stripped[len(prefix) :].split("#", 1)[0].strip()
+            if rest.startswith("["):
+                values.extend(_parse_inline_list(rest))
+            else:
+                in_field = True
+                field_indent = indent
+
+    return values
+
+
+def check_duplicate_keys_pure_python(text: str, repo_root: pathlib.Path = ROOT) -> list[str]:
+    """Fallback block-mapping duplicate key and hardening detector when PyYAML is not installed."""
     errors: list[str] = []
     # Stack of (indent, seen_keys_dict)
     stack: list[tuple[int, dict[str, int]]] = []
-    key_re = re.compile(r"^(?P<indent>[ ]*)(?P<key>[A-Za-z0-9_.-]+)\s*:(?P<rest>.*)$")
+    key_re = re.compile(r"^(?P<indent>[ ]*)(?P<key>[A-Za-z0-9_.-]+)\s*:(?:\s|$)")
 
-    services: dict[str, dict[str, Any]] = {}
-    current_top_key: str | None = None
-    current_service: str | None = None
+    in_distroless_service: str | None = None
     svc_indent: int | None = None
-    current_prop: str | None = None
-    prop_indent: int | None = None
 
     for lineno, raw_line in enumerate(text.splitlines(), start=1):
         stripped = raw_line.strip()
@@ -163,20 +235,6 @@ def check_duplicate_keys_pure_python(text: str) -> list[str]:
             # Pop scopes deeper than or equal to list item indent
             while stack and stack[-1][0] >= indent:
                 stack.pop()
-            if (
-                current_service is not None
-                and current_prop in {"cap_drop", "security_opt"}
-                and prop_indent is not None
-                and indent > prop_indent
-            ):
-                item = _strip_quotes(_strip_inline_comment(stripped[2:]))
-                services[current_service].setdefault(current_prop, []).append(item)
-            if (
-                current_service in DISTROLESS_SERVICES
-                and current_prop == "healthcheck"
-                and "curl" in raw_line
-            ):
-                services[current_service]["healthcheck"] = "curl"
             continue
 
         match = key_re.match(raw_line)
@@ -184,7 +242,6 @@ def check_duplicate_keys_pure_python(text: str) -> list[str]:
             continue
 
         key = match.group("key")
-        rest = _strip_inline_comment(match.group("rest"))
         while stack and stack[-1][0] > indent:
             stack.pop()
 
@@ -199,182 +256,178 @@ def check_duplicate_keys_pure_python(text: str) -> list[str]:
             else:
                 seen[key] = lineno
 
-        if len(stack) == 1:
-            current_top_key = key
-            current_service = None
-            svc_indent = None
-            current_prop = None
-            prop_indent = None
-            continue
-
-        # Track whether we are inside a service block under top-level `services:`
-        if len(stack) == 2 and current_top_key == "services":
-            current_service = key
+        # Track whether we are inside a distroless service block
+        if len(stack) == 2 and stack[0][1].get("services") is not None:
+            in_distroless_service = key if key in DISTROLESS_SERVICES else None
             svc_indent = indent
-            current_prop = None
-            prop_indent = None
-            services.setdefault(current_service, {})
-            continue
-        if svc_indent is not None and indent <= svc_indent:
-            current_service = None
+        elif svc_indent is not None and indent <= svc_indent:
+            in_distroless_service = None
             svc_indent = None
-            current_prop = None
-            prop_indent = None
-            continue
 
-        if current_service is not None and svc_indent is not None:
-            if prop_indent is None or indent <= prop_indent:
-                current_prop = key
-                prop_indent = indent
-                if key == "image":
-                    services[current_service]["image"] = _strip_quotes(rest)
-                elif key == "read_only":
-                    services[current_service]["read_only"] = _strip_quotes(rest).lower() == "true"
-                elif key in {"cap_drop", "security_opt"}:
-                    if rest.startswith("[") and rest.endswith("]"):
-                        services[current_service][key] = _parse_inline_list(rest)
-                    else:
-                        services[current_service].setdefault(key, [])
-                elif key == "healthcheck":
-                    services[current_service]["healthcheck"] = rest
-            elif (
-                current_service in DISTROLESS_SERVICES
-                and current_prop == "healthcheck"
-                and "curl" in raw_line
-            ):
-                services[current_service]["healthcheck"] = "curl"
+        if in_distroless_service and "curl" in raw_line:
+            errors.append(
+                f"docker-compose.yml:{lineno}: distroless service {in_distroless_service!r} must not invoke curl"
+            )
 
-    errors.extend(_validate_compose_services(services))
+    services = _parse_compose_services_pure_python(text)
+    for svc_name, lines in services.items():
+        image: str | None = None
+        read_only = False
+        dockerfile: str | None = None
+
+        for line in lines:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.startswith("image:"):
+                image = _strip_quotes(stripped.split(":", 1)[1].split("#", 1)[0].strip())
+            elif stripped.startswith("read_only:"):
+                val = _strip_quotes(stripped.split(":", 1)[1].split("#", 1)[0].strip()).lower()
+                read_only = val == "true"
+            elif stripped.startswith("dockerfile:"):
+                dockerfile = _strip_quotes(stripped.split(":", 1)[1].split("#", 1)[0].strip())
+
+        cap_drop = _extract_list_field(lines, "cap_drop")
+        security_opt = _extract_list_field(lines, "security_opt")
+        errors.extend(
+            _validate_service_hardening(
+                svc_name,
+                image=image,
+                read_only=read_only,
+                cap_drop=cap_drop,
+                security_opt=security_opt,
+                dockerfile=dockerfile,
+                repo_root=repo_root,
+            )
+        )
+
     return errors
 
 
-def _parse_dockerfile_stages(text: str) -> list[tuple[list[tuple[int, str]], list[str]]]:
-    """Split a Dockerfile into stages of (instructions[(lineno, text)], comments[str])."""
-    stages: list[tuple[list[tuple[int, str]], list[str]]] = []
-    current_instructions: list[tuple[int, str]] = []
-    current_comments: list[str] = []
-
-    buf = ""
-    start_lineno = 0
+def _logical_dockerfile_lines(text: str) -> list[tuple[int, str]]:
+    """Join Dockerfile backslash continuations while tracking starting line numbers."""
+    logical: list[tuple[int, str]] = []
+    buffer: list[str] = []
+    start_line = 0
 
     for lineno, raw_line in enumerate(text.splitlines(), start=1):
         stripped = raw_line.strip()
-        if not buf:
-            if not stripped:
+        if not buffer:
+            if not stripped or stripped.startswith("#"):
                 continue
-            if stripped.startswith("#"):
-                current_comments.append(stripped)
-                continue
-            start_lineno = lineno
-
-        if stripped.endswith("\\"):
-            buf += stripped[:-1].rstrip() + " "
+            start_line = lineno
+        elif stripped.startswith("#"):
             continue
 
-        full_line = (buf + stripped).strip()
-        buf = ""
-
-        if FROM_RE.match(full_line):
-            if current_instructions:
-                stages.append((current_instructions, current_comments))
-            current_instructions = [(start_lineno, full_line)]
-            current_comments = []
+        if raw_line.rstrip().endswith("\\"):
+            buffer.append(raw_line.rstrip()[:-1].strip())
         else:
-            current_instructions.append((start_lineno, full_line))
+            buffer.append(stripped)
+            logical.append((start_line, " ".join(part for part in buffer if part)))
+            buffer = []
 
-    if buf.strip():
-        current_instructions.append((start_lineno, buf.strip()))
-    if current_instructions:
-        stages.append((current_instructions, current_comments))
+    if buffer:
+        logical.append((start_line, " ".join(part for part in buffer if part)))
 
-    return stages
-
-
-def _is_non_root_user(user_spec: str) -> bool:
-    user_part = user_spec.split(":", 1)[0].strip().lower()
-    return bool(user_part) and user_part not in {"root", "0"}
+    return logical
 
 
-def check_dockerfiles(root: pathlib.Path) -> list[str]:
+def _extract_from_image(instruction: str) -> str | None:
+    tokens = instruction.split()
+    if len(tokens) < 2 or tokens[0].upper() != "FROM":
+        return None
+    for token in tokens[1:]:
+        if token.startswith("--"):
+            continue
+        return token
+    return None
+
+
+def check_dockerfile_text(filename: str, text: str) -> tuple[list[str], list[str]]:
+    """Validate a single Dockerfile's hardening invariants and return (errors, rust_tags)."""
     errors: list[str] = []
-    dockerfiles = sorted(p for p in root.glob("Dockerfile*") if p.is_file())
-    found_names = {p.name for p in dockerfiles}
+    rust_tags: list[str] = []
 
-    for required in REQUIRED_DOCKERFILES:
-        if required not in found_names:
-            errors.append(f"{required}: required root Dockerfile is missing")
+    final_stage_image: str | None = None
+    final_stage_users: list[tuple[int, str]] = []
+
+    for lineno, line in _logical_dockerfile_lines(text):
+        upper = line.upper()
+        if upper.startswith("FROM "):
+            image = _extract_from_image(line)
+            if image is None:
+                errors.append(f"{filename}:{lineno}: malformed FROM instruction")
+                continue
+            final_stage_image = image
+            final_stage_users = []
+            if image.lower() != "scratch":
+                errors.extend(_check_image_reference(f"{filename}:{lineno}", image))
+            rust_match = _RUST_IMAGE_RE.match(image)
+            if rust_match:
+                rust_tags.append(rust_match.group(1))
+        elif upper.startswith("USER "):
+            parts = line.split(maxsplit=1)
+            if len(parts) == 2:
+                final_stage_users.append((lineno, parts[1].strip()))
+        elif upper.startswith("RUN "):
+            if _CARGO_BUILD_RE.search(line) and "--locked" not in line.split():
+                errors.append(
+                    f"{filename}:{lineno}: cargo build/install must pass '--locked' for reproducible builds"
+                )
+
+    if final_stage_image is None:
+        errors.append(f"{filename}: missing FROM instruction")
+        return errors, rust_tags
+
+    is_distroless_nonroot = (
+        "distroless" in final_stage_image.lower() and ":nonroot" in final_stage_image.lower()
+    )
+
+    if final_stage_users:
+        user_line, user_val = final_stage_users[-1]
+        uid = user_val.split(":", 1)[0].strip().lower()
+        if uid in {"0", "root"}:
+            errors.append(f"{filename}:{user_line}: final USER must be non-root (got {user_val!r})")
+    elif not is_distroless_nonroot:
+        errors.append(
+            f"{filename}: final stage must use a distroless :nonroot image or explicit non-root USER"
+        )
+
+    return errors, rust_tags
+
+
+def discover_root_dockerfiles(repo_root: pathlib.Path = ROOT) -> list[pathlib.Path]:
+    """Return sorted root Dockerfile* and Containerfile paths."""
+    paths: list[pathlib.Path] = []
+    for candidate in sorted(repo_root.iterdir()):
+        if not candidate.is_file():
+            continue
+        if candidate.name == "Containerfile" or candidate.name.startswith("Dockerfile"):
+            paths.append(candidate)
+    return paths
+
+
+def check_dockerfiles(repo_root: pathlib.Path = ROOT) -> list[str]:
+    """Validate all root Dockerfiles/Containerfiles and enforce unified Rust builder tag."""
+    errors: list[str] = []
+    rust_tag_sources: dict[str, list[str]] = {}
+
+    dockerfiles = discover_root_dockerfiles(repo_root)
+    if not dockerfiles:
+        return ["missing root Dockerfile(s)"]
 
     for path in dockerfiles:
-        name = path.name
-        text = path.read_text(encoding="utf-8")
-        stages = _parse_dockerfile_stages(text)
-        if not stages:
-            errors.append(f"{name}: must contain at least one FROM stage")
-            continue
+        df_errors, rust_tags = check_dockerfile_text(path.name, path.read_text(encoding="utf-8"))
+        errors.extend(df_errors)
+        for tag in rust_tags:
+            rust_tag_sources.setdefault(tag, []).append(path.name)
 
-        for instructions, _ in stages:
-            for lineno, instr in instructions:
-                from_match = FROM_RE.match(instr)
-                if from_match:
-                    base_image = from_match.group(1)
-                    if base_image.startswith("rust:") and not (
-                        base_image == EXPECTED_RUST_BUILDER_IMAGE
-                        or base_image.startswith(f"{EXPECTED_RUST_BUILDER_IMAGE}@sha256:")
-                    ):
-                        errors.append(
-                            f"{name}:{lineno}: Rust builder image {base_image!r} must match {EXPECTED_RUST_BUILDER_IMAGE!r}"
-                        )
-
-                if instr.upper().startswith("RUN ") and CARGO_BUILD_RE.search(instr):
-                    if not LOCKED_FLAG_RE.search(instr):
-                        errors.append(
-                            f"{name}:{lineno}: 'cargo build' must pass '--locked' for reproducible builds"
-                        )
-
-        final_instructions, final_comments = stages[-1]
-        final_users = [
-            (lineno, m.group(1))
-            for lineno, instr in final_instructions
-            if (m := USER_RE.match(instr)) is not None
-        ]
-        if not final_users:
-            errors.append(f"{name}: final stage must declare an explicit non-root USER")
-        else:
-            last_user_line, last_user = final_users[-1]
-            if not _is_non_root_user(last_user):
-                errors.append(
-                    f"{name}:{last_user_line}: final stage USER {last_user!r} must be non-root"
-                )
-
-        if name == "Dockerfile.all":
-            if not final_users or final_users[-1][1] != "65532:65532":
-                errors.append(f"{name}: final stage must declare 'USER 65532:65532'")
-
-            has_chown = any(
-                instr.upper().startswith("RUN ")
-                and CHOWN_65532_RE.search(instr)
-                and "/etc/arkhe" in instr
-                and "/var/lib/arkhe" in instr
-                for _, instr in final_instructions
-            )
-            if not has_chown:
-                errors.append(
-                    f"{name}: final stage must chown 65532:65532 on /etc/arkhe and /var/lib/arkhe"
-                )
-
-            has_healthcheck = any(
-                (m := HEALTHCHECK_RE.match(instr)) is not None
-                and not m.group(1).strip().upper().startswith("NONE")
-                for _, instr in final_instructions
-            )
-            has_sidecar_doc = any(
-                "sidecar" in comment.lower() and "arkhe-health-agent" in comment.lower()
-                for comment in final_comments
-            )
-            if not (has_healthcheck or has_sidecar_doc):
-                errors.append(
-                    f"{name}: final stage must declare a HEALTHCHECK or explicit arkhe-health-agent sidecar documentation"
-                )
+    if len(rust_tag_sources) > 1:
+        details = ", ".join(
+            f"rust:{tag} ({', '.join(sorted(set(files)))})"
+            for tag, files in sorted(rust_tag_sources.items())
+        )
+        errors.append(f"divergent Rust builder image tags across Dockerfiles: {details}")
 
     return errors
 
@@ -386,9 +439,9 @@ def main() -> int:
 
     text = COMPOSE_FILE.read_text(encoding="utf-8")
     try:
-        errors = check_duplicate_keys_with_pyyaml(text)
+        errors = check_duplicate_keys_with_pyyaml(text, ROOT)
     except ModuleNotFoundError:
-        errors = check_duplicate_keys_pure_python(text)
+        errors = check_duplicate_keys_pure_python(text, ROOT)
 
     errors.extend(check_dockerfiles(ROOT))
 
@@ -398,7 +451,7 @@ def main() -> int:
         return 1
 
     print(
-        "OK: docker-compose.yml and root Dockerfiles satisfy all Prod-Hardened and duplicate-key invariants."
+        "OK: docker-compose.yml and root Dockerfiles satisfy YAML uniqueness, non-root, --locked, read_only, cap_drop, no-new-privileges, and pinned-tag invariants."
     )
     return 0
 

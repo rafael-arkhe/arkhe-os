@@ -1251,6 +1251,9 @@ impl UsfStudioState {
             filtered_rows_count,
             filtered_neg_vectors,
             filtered_xcf_findings,
+            telemetry_status:
+                crate::screens::usf_contract::TelemetryFreshnessStatus::FailClosedMissing,
+            telemetry_jcs_sha256: None,
         }
     }
 

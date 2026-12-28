@@ -251,6 +251,7 @@ impl App {
                 self.governance_table_state.select(Some(0));
             }
             Screen::UsfStudio => {
+                self.usf.filter.reset();
                 self.usf.selected = 0;
                 self.usf_table_state.select(Some(0));
             }

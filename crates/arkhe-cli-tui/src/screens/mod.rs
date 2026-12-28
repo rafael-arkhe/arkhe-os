@@ -9,7 +9,10 @@ pub mod usf_contract;
 pub mod wormgraph;
 
 pub use infer::{InferPhase, InferState, PromptHistoryEntry};
-pub use usf::{UsfActionOutcome, UsfCriticalAction, UsfModalKind, UsfStudioState, UsfSubView};
+pub use usf::{
+    ArkheUsfJcsExporter, UsfActionOutcome, UsfCriticalAction, UsfModalKind, UsfStudioState,
+    UsfSubView,
+};
 pub use usf_contract::{
     UsfCategoryFilter, UsfInspectionTarget, UsfJcsExportArtifact, UsfJcsExportError,
     UsfJcsExportPayload, UsfJcsExporter, UsfNegVectorDetail, UsfNegVectorSnapshot,

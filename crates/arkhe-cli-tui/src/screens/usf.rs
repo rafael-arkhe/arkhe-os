@@ -10,12 +10,15 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
+use arkhe_usf::ac_matrix_telemetry::{emit_live_ac_matrix_telemetry, LabTelemetryEntry};
 use arkhe_usf::canonical::{canonical_struct_digest, canonicalize_struct, sha256_digest};
 use arkhe_usf::contracts::{
-    EvidenceVerdict, ExecutionIsolationProfile, FhsMountPolicy, FilesystemPolicyDecision,
-    FsAccessMode, FsDecisionVerdict, FsOperation, IsolationEnforcementResult, TrustZone,
-    CANONICAL_LAB_CATALOG, FHS_COMPLEMENTARY_PATHS, SCHEMA_EXECUTION_ISOLATION_PROFILE_V1,
+    is_valid_sha256_digest, EpistemicClaim, EvidenceVerdict, ExecutionIsolationProfile,
+    FhsMountPolicy, FilesystemPolicyDecision, FsAccessMode, FsDecisionVerdict, FsOperation,
+    IsolationEnforcementResult, TrustZone, CANONICAL_LAB_CATALOG, FHS_COMPLEMENTARY_PATHS,
+    SCHEMA_EXECUTION_ISOLATION_PROFILE_V1,
 };
 use arkhe_usf::fs_hierarchy::{FilesystemPolicyMountManager, FsAccessContext};
 use arkhe_usf::governance::{ExecutionBroker, PolicyEngine};
@@ -28,10 +31,12 @@ use ratatui::Frame;
 
 use crate::interaction::{render_scrollable_table, render_wrapped_modal};
 use crate::screens::usf_contract::{
-    UsfCategoryFilter, UsfInspectionTarget, UsfJcsExportArtifact, UsfJcsExportError,
-    UsfJcsExportPayload, UsfJcsExporter, UsfNegVectorDetail, UsfNormativeGateFilter, UsfTuiFilter,
-    UsfXcfFindingDetail, CANONICAL_NEG_VECTORS, CANONICAL_XCF_FINDINGS,
-    USF_JCS_CANONICALIZATION_ID, USF_JCS_EXPORT_SCHEMA_V1,
+    TelemetryEvaluation, TelemetryFreshnessStatus, UsfAcMatrixTelemetryV1, UsfCategoryFilter,
+    UsfInspectionTarget, UsfJcsExportArtifact, UsfJcsExportError, UsfJcsExportPayload,
+    UsfJcsExporter, UsfNegVectorDetail, UsfNormativeGateFilter, UsfS8TelemetrySource, UsfTuiFilter,
+    UsfXcfFindingDetail, CANONICAL_AC_GATE_COUNT, CANONICAL_LAB_COUNT, CANONICAL_NEG_VECTORS,
+    CANONICAL_XCF_FINDINGS, DEFAULT_TELEMETRY_MAX_AGE_SECONDS, USF_JCS_CANONICALIZATION_ID,
+    USF_JCS_EXPORT_SCHEMA_V1, USF_TELEMETRY_FAIL_CLOSED_TAG,
 };
 pub use crate::screens::usf_contract::{
     USF_FREEZE_GATE_BANNER, USF_FREEZE_GATE_STATUS, USF_POLICY_AUTHORITY_ID,
@@ -41,6 +46,61 @@ use crate::theme::Palette;
 
 const NOW_UTC: &str = "2026-12-27T12:00:00Z";
 const EXPIRES_UTC: &str = "2026-12-27T13:00:00Z";
+
+fn current_utc_rfc3339() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+
+    // Conversão civil a partir de dias Unix (algoritmo de Howard Hinnant).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut year = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    if month <= 2 {
+        year += 1;
+    }
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+const fn telemetry_status_code(status: TelemetryFreshnessStatus) -> &'static str {
+    match status {
+        TelemetryFreshnessStatus::Verified => "VERIFIED",
+        TelemetryFreshnessStatus::FailClosedMissing => "FAIL_CLOSED_MISSING",
+        TelemetryFreshnessStatus::FailClosedExpired => "FAIL_CLOSED_EXPIRED",
+        TelemetryFreshnessStatus::FailClosedInvalid => "FAIL_CLOSED_INVALID",
+    }
+}
+
+const fn format_epistemic_claim(claim: EpistemicClaim) -> &'static str {
+    match claim {
+        EpistemicClaim::Declared => "DECLARED",
+        EpistemicClaim::Implemented => "IMPLEMENTED",
+        EpistemicClaim::Verified => "VERIFIED",
+    }
+}
+
+const fn format_evidence_verdict(verdict: EvidenceVerdict) -> &'static str {
+    match verdict {
+        EvidenceVerdict::Pass => "PASS",
+        EvidenceVerdict::Fail => "FAIL",
+        EvidenceVerdict::Inconclusive => "INCONCLUSIVE",
+        EvidenceVerdict::NotRun => "NOT_RUN",
+        EvidenceVerdict::Blocked => "BLOCKED",
+        EvidenceVerdict::Invalid => "INVALID",
+    }
+}
 
 /// As 9 sub-visões oficiais do **USF P7 · Unified Studio**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -485,6 +545,25 @@ impl ArkheUsfJcsExporter {
         if payload.filtered_rows_count == 0 {
             return Err(UsfJcsExportError::EmptyFilteredSelection);
         }
+        if payload.telemetry_status.is_verified() {
+            let valid_digest = payload
+                .telemetry_jcs_sha256
+                .as_deref()
+                .is_some_and(is_valid_sha256_digest);
+            if !valid_digest {
+                return Err(UsfJcsExportError::InvalidCatalogIntegrity {
+                    detail: "telemetry_status VERIFIED exige telemetry_jcs_sha256 SHA-256 válido"
+                        .to_string(),
+                });
+            }
+        } else if payload.telemetry_jcs_sha256.is_some() {
+            return Err(UsfJcsExportError::InvalidCatalogIntegrity {
+                detail: format!(
+                    "telemetry_jcs_sha256 deve ser ausente em estado fail-closed ({})",
+                    telemetry_status_code(payload.telemetry_status)
+                ),
+            });
+        }
         Ok(())
     }
 }
@@ -826,6 +905,8 @@ pub struct UsfStudioState {
     pub filter: UsfTuiFilter,
     pub conformance_show_neg: bool,
     pub last_jcs_export: Option<UsfJcsExportArtifact>,
+    pub telemetry_source: UsfS8TelemetrySource,
+    pub telemetry_evaluation: TelemetryEvaluation,
     pub policy_section_index: usize,
     pub manager: FilesystemPolicyMountManager,
     pub policy_engine: PolicyEngine,
@@ -872,6 +953,10 @@ impl UsfStudioState {
             })
             .collect();
 
+        let telemetry_source = UsfS8TelemetrySource::from_env();
+        let telemetry_now = current_utc_rfc3339();
+        let telemetry_evaluation = telemetry_source.evaluate(&telemetry_now);
+
         let mut state = Self {
             active_view: UsfSubView::Workspace,
             selected: 0,
@@ -879,6 +964,8 @@ impl UsfStudioState {
             filter: UsfTuiFilter::new(),
             conformance_show_neg: false,
             last_jcs_export: None,
+            telemetry_source,
+            telemetry_evaluation,
             policy_section_index: 0,
             manager: FilesystemPolicyMountManager::new("mgr-usf-p7-tui", "secret-mgr-usf-p7-tui"),
             policy_engine: PolicyEngine::new(),
@@ -1212,6 +1299,129 @@ impl UsfStudioState {
         }
     }
 
+    /// Define explicitamente a origem da telemetria viva `AC-01..AC-16` e avalia em modo *fail-closed*.
+    pub fn set_telemetry_source(&mut self, source: UsfS8TelemetrySource, now_utc: &str) -> String {
+        self.telemetry_source = source;
+        self.refresh_telemetry_at(now_utc)
+    }
+
+    /// Reavalia a origem configurada de telemetria viva `AC-01..AC-16` no instante `now_utc`.
+    pub fn refresh_telemetry_at(&mut self, now_utc: &str) -> String {
+        self.telemetry_evaluation = self.telemetry_source.evaluate(now_utc);
+        self.record_audit(format!(
+            "Telemetria AC-01..AC-16 [{}]: {}",
+            telemetry_status_code(self.telemetry_evaluation.status),
+            self.telemetry_evaluation.reason_pt_br
+        ))
+    }
+
+    /// Carrega e avalia em modo *fail-closed* um arquivo JSON `UsfAcMatrixTelemetryV1`.
+    pub fn load_telemetry_file(&mut self, path: impl Into<PathBuf>, now_utc: &str) -> String {
+        self.set_telemetry_source(UsfS8TelemetrySource::FilePath(path.into()), now_utc)
+    }
+
+    /// Carrega e avalia em modo *fail-closed* um payload JSON bruto `UsfAcMatrixTelemetryV1`.
+    pub fn load_telemetry_json(&mut self, raw_json: Vec<u8>, now_utc: &str) -> String {
+        self.set_telemetry_source(UsfS8TelemetrySource::RawJson(raw_json), now_utc)
+    }
+
+    /// Carrega e avalia em modo *fail-closed* um snapshot estruturado `UsfAcMatrixTelemetryV1`.
+    pub fn load_telemetry_snapshot(
+        &mut self,
+        snapshot: UsfAcMatrixTelemetryV1,
+        now_utc: &str,
+    ) -> String {
+        self.set_telemetry_source(UsfS8TelemetrySource::Snapshot(Box::new(snapshot)), now_utc)
+    }
+
+    /// Emite telemetria viva diretamente via `arkhe_usf::ac_matrix_telemetry::emit_live_ac_matrix_telemetry`
+    /// e aplica a avaliação *fail-closed* resultante na tela `S8`.
+    pub fn emit_and_load_live_telemetry(
+        &mut self,
+        measured_at_utc: &str,
+        max_age_seconds: u64,
+        now_utc: &str,
+    ) -> String {
+        match emit_live_ac_matrix_telemetry(measured_at_utc, max_age_seconds) {
+            Ok(snapshot) => self.load_telemetry_snapshot(snapshot, now_utc),
+            Err(err) => {
+                self.telemetry_source = UsfS8TelemetrySource::Unconfigured;
+                self.telemetry_evaluation = TelemetryEvaluation::fail_closed(
+                    TelemetryFreshnessStatus::FailClosedInvalid,
+                    now_utc,
+                    None,
+                    format!("Falha ao emitir telemetria viva AC-01..AC-16: {err}"),
+                );
+                self.record_audit(format!(
+                    "Telemetria AC-01..AC-16 [FAIL_CLOSED_INVALID]: {}",
+                    self.telemetry_evaluation.reason_pt_br
+                ))
+            }
+        }
+    }
+
+    /// Emite telemetria viva no instante UTC atual com TTL padrão (`DEFAULT_TELEMETRY_MAX_AGE_SECONDS`).
+    pub fn emit_live_telemetry_now(&mut self) -> String {
+        let now = current_utc_rfc3339();
+        self.emit_and_load_live_telemetry(&now, DEFAULT_TELEMETRY_MAX_AGE_SECONDS, &now)
+    }
+
+    /// Retorna a entrada verificada de um laboratório (`LAB-01..LAB-25`) somente quando a telemetria
+    /// estiver estritamente em estado `VERIFIED`.
+    pub fn live_lab_telemetry(&self, lab_id: &str) -> Option<&LabTelemetryEntry> {
+        if !self.telemetry_evaluation.status.is_verified() {
+            return None;
+        }
+        self.telemetry_evaluation
+            .snapshot
+            .as_ref()?
+            .labs
+            .iter()
+            .find(|entry| entry.lab_id == lab_id)
+    }
+
+    /// Produz o texto e estilo normativos da barra de telemetria viva `AC-01..AC-16` na tela `S8`.
+    pub fn telemetry_banner_text_and_style(&self) -> (String, Style) {
+        if self.telemetry_evaluation.status.is_verified() {
+            if let Some(snap) = &self.telemetry_evaluation.snapshot {
+                let passed = snap.passed_ac_count();
+                let implemented = snap.implemented_lab_count();
+                let declared_ids: Vec<&str> = snap
+                    .labs
+                    .iter()
+                    .filter(|lab| !lab.implemented)
+                    .map(|lab| lab.lab_id.as_str())
+                    .collect();
+                let declared_note = if declared_ids.is_empty() {
+                    "sem pendentes".to_string()
+                } else {
+                    format!("{} DECLARED/NOT_RUN", declared_ids.join("/"))
+                };
+                let age = self.telemetry_evaluation.age_seconds.unwrap_or(0);
+                let short_digest: String = snap.jcs_sha256.chars().take(23).collect();
+                return (
+                    format!(
+                        " Telemetria AC-01..AC-16: VERIFIED · {passed}/{CANONICAL_AC_GATE_COUNT} AC PASS · {implemented}/{CANONICAL_LAB_COUNT} impl ({declared_note}) · idade {age}s/{}s · {short_digest}…",
+                        snap.max_age_seconds
+                    ),
+                    Style::default().fg(Palette::VERIFIED).bg(Palette::BG),
+                );
+            }
+        }
+
+        let code = telemetry_status_code(self.telemetry_evaluation.status);
+        (
+            format!(
+                " Telemetria AC-01..AC-16: {USF_TELEMETRY_FAIL_CLOSED_TAG} ({code}) · {}",
+                self.telemetry_evaluation.reason_pt_br
+            ),
+            Style::default()
+                .fg(Palette::FAILED)
+                .bg(Palette::BG)
+                .add_modifier(Modifier::BOLD),
+        )
+    }
+
     /// Constrói o payload determinístico da tela `S8` para exportação RFC 8785 JCS.
     pub fn build_jcs_export_payload(&self, filter_query: &str) -> UsfJcsExportPayload {
         let effective = self.effective_filter(filter_query);
@@ -1232,6 +1442,17 @@ impl UsfStudioState {
             .into_iter()
             .map(|finding| finding.to_snapshot())
             .collect();
+        let telemetry_jcs_sha256 = self
+            .telemetry_evaluation
+            .status
+            .is_verified()
+            .then(|| {
+                self.telemetry_evaluation
+                    .snapshot
+                    .as_ref()
+                    .map(|snap| snap.jcs_sha256.clone())
+            })
+            .flatten();
 
         UsfJcsExportPayload {
             schema_version: USF_JCS_EXPORT_SCHEMA_V1.to_string(),
@@ -1251,9 +1472,8 @@ impl UsfStudioState {
             filtered_rows_count,
             filtered_neg_vectors,
             filtered_xcf_findings,
-            telemetry_status:
-                crate::screens::usf_contract::TelemetryFreshnessStatus::FailClosedMissing,
-            telemetry_jcs_sha256: None,
+            telemetry_status: self.telemetry_evaluation.status,
+            telemetry_jcs_sha256,
         }
     }
 
@@ -1297,7 +1517,20 @@ impl UsfStudioState {
                         UsfNormativeGateFilter::FreezeNotAuthorized,
                     ];
                     let scope = format!("Fam {fam} · {layer} ({fam_name})");
-                    let detail = "FS-ADR-003 · Z2 · EXEC-002".to_string();
+                    let detail = if let Some(lab) = self.live_lab_telemetry(id) {
+                        let claim = format_epistemic_claim(lab.epistemic_claim);
+                        let verdict = format_evidence_verdict(lab.verdict);
+                        if lab.implemented {
+                            format!("IMPLEMENTED · {verdict} · {claim}")
+                        } else {
+                            format!("{claim} · {verdict} (não implementado)")
+                        }
+                    } else {
+                        format!(
+                            "{USF_TELEMETRY_FAIL_CLOSED_TAG} · {}",
+                            telemetry_status_code(self.telemetry_evaluation.status)
+                        )
+                    };
                     filter
                         .matches_item(category, &gates, &[id, domain, &scope, &detail])
                         .then_some([(*id).to_string(), (*domain).to_string(), scope, detail])
@@ -2279,10 +2512,11 @@ pub fn render(
     _locale: arkhe_l10n::Locale,
 ) {
     let show_filter_bar = filter_active || !filter_query.is_empty();
-    let chunks = if show_filter_bar && area.height > 8 {
+    let chunks = if show_filter_bar && area.height > 9 {
         Layout::default()
             .direction(Direction::Vertical)
             .constraints([
+                Constraint::Length(1),
                 Constraint::Length(1),
                 Constraint::Length(1),
                 Constraint::Length(1),
@@ -2295,6 +2529,7 @@ pub fn render(
         Layout::default()
             .direction(Direction::Vertical)
             .constraints([
+                Constraint::Length(1),
                 Constraint::Length(1),
                 Constraint::Length(1),
                 Constraint::Length(1),
@@ -2345,7 +2580,15 @@ pub fn render(
         chunks[1],
     );
 
-    // 3. Barra de KPIs e ações contextuais da sub-visão ativa
+    // 3. Barra de telemetria viva AC-01..AC-16 (fail-closed quando ausente, expirada ou inválida)
+    let (telemetry_text, telemetry_style) = state.telemetry_banner_text_and_style();
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(telemetry_text, telemetry_style)))
+            .style(Palette::base()),
+        chunks[2],
+    );
+
+    // 4. Barra de KPIs e ações contextuais da sub-visão ativa
     let kpi_text = match state.active_view {
         UsfSubView::Workspace => format!(
             "{} · Execuções isoladas: {} · [f] categoria · [g] portão · [e] Exportar JCS · [x] Nova execução",
@@ -2405,10 +2648,10 @@ pub fn render(
             Palette::muted(),
         )))
         .style(Palette::base()),
-        chunks[2],
+        chunks[3],
     );
 
-    let (table_area, footer_area) = if show_filter_bar && area.height > 8 {
+    let (table_area, footer_area) = if show_filter_bar && area.height > 9 {
         let cursor = if filter_active { "_" } else { "" };
         let filter_line = Line::from(vec![
             Span::styled(" Filtro (/): ", Palette::accent()),
@@ -2416,11 +2659,11 @@ pub fn render(
         ]);
         frame.render_widget(
             Paragraph::new(filter_line).style(Palette::base()),
-            chunks[3],
+            chunks[4],
         );
-        (chunks[4], chunks[5])
+        (chunks[5], chunks[6])
     } else {
-        (chunks[3], chunks[4])
+        (chunks[4], chunks[5])
     };
 
     let rows_data = state.filtered_rows(filter_query);
@@ -2537,11 +2780,16 @@ pub fn render_detail(
                     .iter()
                     .filter(|v| v.2 == EvidenceVerdict::Pass)
                     .count();
+                let (telemetry_summary, _) = state.telemetry_banner_text_and_style();
                 (
                     " PRÉVIA CONFORMANCEREPORT (SEÇÃO 4.9) ",
                     vec![
                         Line::from(format!("Testes obrigatórios FS-*: {passed}/14 PASS")),
-                        Line::from(format!("Vetores negativos NEG-001..035: {}/35", state.neg_vectors_passed)),
+                        Line::from(format!(
+                            "Vetores negativos NEG-001..035: {}/35",
+                            state.neg_vectors_passed
+                        )),
+                        Line::from(telemetry_summary.trim().to_string()),
                         Line::from("Perfis de conformidade: C0, C1, C2, C3, C4, C5"),
                         Line::from(format!(
                             "Veredito Freeze Gate: {USF_FREEZE_GATE_BANNER} ({USF_FREEZE_GATE_STATUS})"
@@ -2692,6 +2940,30 @@ pub fn render_detail(
         lines.push(Line::from(format!("Escopo:        {}", row[2])));
         lines.push(Line::from(format!("Detalhe:       {}", row[3])));
         if state.active_view == UsfSubView::Workspace {
+            lines.push(Line::from(""));
+            lines.push(Line::from("Telemetria Viva AC-01..AC-16:"));
+            if let Some(lab) = state.live_lab_telemetry(&row[0]) {
+                let snap_digest = state
+                    .telemetry_evaluation
+                    .snapshot
+                    .as_ref()
+                    .map(|s| s.jcs_sha256.as_str())
+                    .unwrap_or("indisponível");
+                lines.push(Line::from(format!(
+                    "  Estado do laboratório: {} · {} (implementado={})",
+                    format_epistemic_claim(lab.epistemic_claim),
+                    format_evidence_verdict(lab.verdict),
+                    if lab.implemented { "sim" } else { "não" }
+                )));
+                lines.push(Line::from(format!("  Resumo: {}", lab.summary_pt_br)));
+                lines.push(Line::from(format!("  Digest JCS: {snap_digest}")));
+            } else {
+                lines.push(Line::from(format!(
+                    "  {USF_TELEMETRY_FAIL_CLOSED_TAG} ({}): {}",
+                    telemetry_status_code(state.telemetry_evaluation.status),
+                    state.telemetry_evaluation.reason_pt_br
+                )));
+            }
             lines.push(Line::from(""));
             lines.push(Line::from("Inspetor FS-ADR-003:"));
             lines.push(Line::from(format!(

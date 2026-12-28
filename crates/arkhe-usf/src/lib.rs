@@ -13,6 +13,7 @@
 pub mod canonical;
 pub mod contracts;
 pub mod execution_broker;
+mod fhs_policy;
 pub mod fs_hierarchy;
 pub mod governance;
 pub mod lab06_compiler;

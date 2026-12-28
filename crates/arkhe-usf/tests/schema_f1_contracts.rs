@@ -582,3 +582,109 @@ fn canonical_lab_catalog_matches_v02_spec_and_rejects_misassigned_domain() {
         Err(UsfError::SchemaValidation { .. })
     ));
 }
+
+#[test]
+fn usf_p7_workspace_integration_contracts_are_fail_closed() {
+    use arkhe_usf::ac_matrix_telemetry::{
+        TelemetryFreshnessStatus, ORIGINAL_RC4_SOURCE_127ED848_STATUS, USF_AUTHORITY_NOTICE,
+    };
+    use arkhe_usf::contracts::{
+        evaluate_fhs_access_fail_closed, usf_p7_status_summary, usf_p7_status_summary_at,
+        validate_evidence_verdict_fail_closed, EvidenceVerdict, FhsAccessOp, FhsAccessRequest,
+        FhsMountPolicy, TrustZone, USF_FREEZE_GATE_CODE, USF_FREEZE_GATE_LABEL,
+        USF_POLICY_AUTHORITY_ID,
+    };
+
+    let summary = usf_p7_status_summary();
+    assert_eq!(summary.total_labs, 25);
+    assert_eq!(summary.implemented_labs, 25);
+    assert_eq!(summary.passed_labs, 25);
+    assert_eq!(summary.ac_gates_total, 16);
+    assert_eq!(summary.ac_gates_passed, 16);
+    assert_eq!(summary.telemetry_status, TelemetryFreshnessStatus::Verified);
+    assert!(summary.telemetry_jcs_sha256.starts_with("sha256:"));
+    assert_eq!(summary.labs.len(), 25);
+    assert!(summary
+        .labs
+        .iter()
+        .all(|lab| lab.implemented && lab.verdict == EvidenceVerdict::Pass));
+    assert_eq!(summary.fhs_complementary_paths, 7);
+    assert!(summary.default_fhs_policy_valid);
+    assert_eq!(summary.freeze_gate, USF_FREEZE_GATE_CODE);
+    assert_eq!(summary.freeze_gate_label, USF_FREEZE_GATE_LABEL);
+    assert_eq!(summary.authority_notice, USF_AUTHORITY_NOTICE);
+    assert_eq!(summary.policy_authority, USF_POLICY_AUTHORITY_ID);
+    assert_eq!(
+        summary.original_rc4_source_127ed848,
+        ORIGINAL_RC4_SOURCE_127ED848_STATUS
+    );
+
+    // Determinismo JCS para o mesmo timestamp e bloqueio fail-closed para timestamp inválido
+    let det_a = usf_p7_status_summary_at("2026-12-27T12:00:00Z");
+    let det_b = usf_p7_status_summary_at("2026-12-27T12:00:00Z");
+    assert_eq!(det_a.telemetry_jcs_sha256, det_b.telemetry_jcs_sha256);
+
+    let invalid = usf_p7_status_summary_at("not-a-timestamp");
+    assert_eq!(
+        invalid.telemetry_status,
+        TelemetryFreshnessStatus::FailClosedInvalid
+    );
+    assert_eq!(invalid.implemented_labs, 0);
+    assert_eq!(invalid.passed_labs, 0);
+    assert_eq!(invalid.ac_gates_passed, 0);
+    assert!(invalid.telemetry_jcs_sha256.is_empty());
+    assert!(invalid
+        .labs
+        .iter()
+        .all(|lab| !lab.implemented && lab.verdict == EvidenceVerdict::Blocked));
+
+    let policy = FhsMountPolicy::strict_for_zone(TrustZone::Z1).with_default_complementary_matrix();
+
+    // Leitura em /etc é permitida sob RO_SETTINGS_INTENT_ONLY
+    let allowed_req = FhsAccessRequest {
+        path: "/etc/hostname".to_string(),
+        operation: FhsAccessOp::Read,
+        caller_zone: TrustZone::Z1,
+        actor_is_root: false,
+        artifact_digest: None,
+    };
+    let allowed = evaluate_fhs_access_fail_closed(&policy, &allowed_req, false);
+    assert!(allowed.allowed);
+    assert_eq!(allowed.verdict, EvidenceVerdict::Pass);
+    assert_eq!(allowed.policy_authority, "USF-FND-003");
+    assert_eq!(allowed.freeze_gate, "NOT_AUTHORIZED");
+
+    // Escrita em /boot deve falhar fechada (BLOCKED)
+    let blocked_req = FhsAccessRequest {
+        path: "/boot/vmlinuz".to_string(),
+        operation: FhsAccessOp::Write,
+        caller_zone: TrustZone::Z1,
+        actor_is_root: false,
+        artifact_digest: None,
+    };
+    let blocked = evaluate_fhs_access_fail_closed(&policy, &blocked_req, false);
+    assert!(!blocked.allowed);
+    assert_eq!(blocked.verdict, EvidenceVerdict::Blocked);
+    assert_eq!(blocked.policy_authority, "USF-FND-003");
+
+    // Somente PASS com evidence_id não vazio é aceito
+    let ev_pass = validate_evidence_verdict_fail_closed("ev-001", EvidenceVerdict::Pass);
+    assert!(ev_pass.accepted);
+    assert_eq!(ev_pass.verdict, EvidenceVerdict::Pass);
+
+    for rejected in [
+        EvidenceVerdict::Fail,
+        EvidenceVerdict::Inconclusive,
+        EvidenceVerdict::NotRun,
+        EvidenceVerdict::Blocked,
+        EvidenceVerdict::Invalid,
+    ] {
+        let rep = validate_evidence_verdict_fail_closed("ev-002", rejected);
+        assert!(!rep.accepted);
+        assert_eq!(rep.verdict, rejected);
+    }
+
+    let empty_id = validate_evidence_verdict_fail_closed("   ", EvidenceVerdict::Pass);
+    assert!(!empty_id.accepted);
+    assert_eq!(empty_id.verdict, EvidenceVerdict::Invalid);
+}

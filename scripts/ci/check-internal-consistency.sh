@@ -101,4 +101,46 @@ if [ "$legacy_url_found" -ne 0 ]; then
     exit 1
 fi
 
+# 6. Confirmar que todos os Dockerfile* declaram USER não-root no estágio final
+echo "6. Verificando que todos os Dockerfile* declaram USER não-root no estágio final..."
+dockerfile_root_violation=0
+while IFS= read -r -d '' dockerfile_path; do
+    rel_dockerfile="${dockerfile_path#"$REPO_ROOT/"}"
+    final_user="$(
+        awk '
+            /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+            {
+                line = $0
+                sub(/^[[:space:]]+/, "", line)
+                upper = toupper(line)
+                if (upper ~ /^FROM[[:space:]]+/) {
+                    final_user = ""
+                    next
+                }
+                if (upper ~ /^USER[[:space:]]+/) {
+                    sub(/^[^[:space:]]+[[:space:]]+/, "", line)
+                    sub(/[[:space:]]*#.*$/, "", line)
+                    sub(/[[:space:]]+$/, "", line)
+                    final_user = line
+                }
+            }
+            END { print final_user }
+        ' "$dockerfile_path"
+    )"
+    user_part="${final_user%%:*}"
+    user_part_lower="$(printf '%s' "$user_part" | tr '[:upper:]' '[:lower:]')"
+    if [ -z "$user_part_lower" ] || [ "$user_part_lower" = "root" ] || [ "$user_part_lower" = "0" ]; then
+        echo "Erro: FAIL_CLOSED: Dockerfile '$rel_dockerfile' não declara USER não-root no estágio final (encontrado: '${final_user:-<ausente>}')."
+        dockerfile_root_violation=1
+    fi
+done < <(
+    find "$REPO_ROOT" \
+        \( -path "$REPO_ROOT/.git" -o -path "$REPO_ROOT/target" \) -prune -o \
+        -type f \( -name 'Dockerfile' -o -name 'Dockerfile.*' -o -name '*.Dockerfile' \) -print0
+)
+
+if [ "$dockerfile_root_violation" -ne 0 ]; then
+    exit 1
+fi
+
 echo "Consistência interna OK."

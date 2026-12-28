@@ -1,15 +1,9 @@
 use super::portable::is_pickle_magic;
-use super::{Header, VerifyError};
-use std::fs::File;
-use std::io::Read;
+use super::{read_bounded, Header, VerifyError, MAX_HEADER_INSPECT_BYTES};
 use std::path::Path;
 
 pub fn parse<P: AsRef<Path>>(path: P) -> Result<Header, VerifyError> {
-    let file = File::open(path).map_err(|e| VerifyError::IoError(e.to_string()))?;
-    let mut buffer = Vec::new();
-    file.take(crate::MAX_HEADER_INSPECT_BYTES as u64)
-        .read_to_end(&mut buffer)
-        .map_err(|e| VerifyError::IoError(e.to_string()))?;
+    let buffer = read_bounded(path.as_ref(), MAX_HEADER_INSPECT_BYTES, true)?;
 
     if buffer.is_empty() {
         return Err(VerifyError::OutOfBounds);

@@ -745,3 +745,34 @@ async fn wormgraph_recovery_5k_wal_records_single_tx_budget() {
         "verify_chain deve ser executado exatamente uma vez via verify_canonical"
     );
 }
+
+#[test]
+fn test_wal_crc32c_iscsi_contract() {
+    // Vetor canônico iSCSI (RFC 3720 Apêndice B.4) para "123456789".
+    assert_eq!(WalEntry::compute_checksum(b"123456789"), 0xE306_9283);
+
+    // Entrada vazia deve resultar em 0x0000_0000.
+    assert_eq!(WalEntry::compute_checksum(b""), 0x0000_0000);
+
+    // Vetores adicionais de 32 bytes da RFC 3720 Apêndice B.4.
+    assert_eq!(WalEntry::compute_checksum(&[0x00u8; 32]), 0x8A91_36AA);
+    assert_eq!(WalEntry::compute_checksum(&[0xFFu8; 32]), 0x62A8_AB43);
+
+    let ascending: Vec<u8> = (0u8..32).collect();
+    assert_eq!(WalEntry::compute_checksum(&ascending), 0x46DD_794E);
+
+    let descending: Vec<u8> = (0u8..32).rev().collect();
+    assert_eq!(WalEntry::compute_checksum(&descending), 0x113F_DB5C);
+
+    // Round-trip de serialização/desserialização com payload multi-KB (exercita caminho SIMD/largo).
+    let large_payload: Vec<u8> = (0..4096usize).map(|i| (i % 251) as u8).collect();
+    let entry = WalEntry::new(large_payload.clone());
+    assert!(entry.verify());
+    let encoded = entry.to_bytes().expect("serialização WAL deve suceder");
+    let mut cursor = std::io::Cursor::new(encoded);
+    let decoded = WalEntry::deserialize(&mut cursor)
+        .expect("desserialização WAL deve suceder")
+        .expect("entrada WAL deve estar presente");
+    assert_eq!(decoded, entry);
+    assert_eq!(decoded.payload, large_payload);
+}

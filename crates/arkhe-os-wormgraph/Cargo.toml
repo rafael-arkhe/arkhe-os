@@ -19,6 +19,7 @@ axum = { workspace = true }
 serde = { workspace = true }
 cid = { workspace = true }
 blake3 = { workspace = true }
+crc32c = { workspace = true }
 ed25519-dalek = { workspace = true }
 hex = { workspace = true }
 rusqlite = { version = "0.43", features = ["bundled"] }

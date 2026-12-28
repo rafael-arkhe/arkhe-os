@@ -745,3 +745,48 @@ async fn wormgraph_recovery_5k_wal_records_single_tx_budget() {
         "verify_chain deve ser executado exatamente uma vez via verify_canonical"
     );
 }
+
+#[test]
+fn test_wal_crc32c_iscsi_canonical_vector_and_parity() {
+    /// Referência canônica bit-a-bit CRC32C (Castagnoli / iSCSI, polinômio refletido 0x82F63B78).
+    fn crc32c_reference_bitwise(data: &[u8]) -> u32 {
+        let mut crc = 0xFFFF_FFFFu32;
+        for &byte in data {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0x82F6_3B78 & mask);
+            }
+        }
+        !crc
+    }
+
+    // Vetor canônico iSCSI/Castagnoli (RFC 3720 / ITU-T).
+    assert_eq!(
+        WalEntry::compute_checksum(b"123456789"),
+        0xE306_9283,
+        "CRC32C do vetor canônico iSCSI \"123456789\" deve ser 0xE3069283"
+    );
+    assert_eq!(
+        WalEntry::compute_checksum(b""),
+        0x0000_0000,
+        "CRC32C de payload vazio deve ser 0x00000000"
+    );
+
+    // Paridade bit-a-bit em todos os comprimentos de 0..=64 bytes (cobrindo restos mod 4) e 512 bytes.
+    for len in (0usize..=64).chain([127, 128, 255, 512, 1025]) {
+        let payload: Vec<u8> = (0..len)
+            .map(|i| ((i.wrapping_mul(37).wrapping_add(11)) & 0xFF) as u8)
+            .collect();
+        let expected = crc32c_reference_bitwise(&payload);
+        let actual = WalEntry::compute_checksum(&payload);
+        assert_eq!(
+            actual, expected,
+            "divergência de paridade CRC32C para payload de {len} bytes"
+        );
+
+        let entry = WalEntry::new(payload);
+        assert_eq!(entry.checksum, expected);
+        assert!(entry.verify());
+    }
+}

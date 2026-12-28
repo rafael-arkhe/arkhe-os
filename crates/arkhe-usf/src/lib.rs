@@ -26,6 +26,9 @@ pub mod schemas;
 mod security_baseline_eval;
 pub mod store;
 
+pub use crate::labs_f7::{
+    default_repo_root, verify_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,
+};
 pub use usf_contracts::{
     canon as usf_canon, ComponentLifecycleState, ExecutionLifecycleState,
     ExecutionObservationState, MutationOperationState, PrincipalId, PrincipalRole, PrincipalType,

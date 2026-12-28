@@ -194,7 +194,7 @@ impl C11ArtifactBinding {
         Ok(self)
     }
 
-    fn extra_evidence_digests(&self) -> Vec<String> {
+    pub(crate) fn extra_evidence_digests(&self) -> Vec<String> {
         let mut refs = Vec::new();
         if let Some(ref digest) = self.sanitizer_binary_sha256 {
             refs.push(digest.clone());
@@ -206,7 +206,9 @@ impl C11ArtifactBinding {
     }
 }
 
-fn verify_c11_files(
+/// Verifica a integridade dos arquivos-fonte C11 (`.h` + `.c`) e a presença dos
+/// símbolos obrigatórios no cabeçalho, retornando seu vínculo criptográfico `SHA-256`.
+pub fn verify_c11_binding(
     repo_root: &Path,
     header_rel: &str,
     source_rel: &str,
@@ -1057,7 +1059,7 @@ impl Lab04HttpServerC11 {
     /// Verifica a integridade dos arquivos-fonte C11 (`http_server.h` e `http_server.c`)
     /// e retorna seu vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        verify_c11_files(
+        verify_c11_binding(
             repo_root,
             Self::C11_HEADER_REL,
             Self::C11_SOURCE_REL,
@@ -1981,7 +1983,7 @@ impl Lab24MemoryAllocatorC11 {
     /// Verifica a integridade dos arquivos-fonte C11 (`memory_allocator.h` e
     /// `memory_allocator.c`) e retorna seu vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        verify_c11_files(
+        verify_c11_binding(
             repo_root,
             Self::C11_HEADER_REL,
             Self::C11_SOURCE_REL,

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+REPO_ROOT="${ARKHE_CONSISTENCY_REPO_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 
 echo "Verificando consistência interna do repositório..."
 
@@ -68,6 +68,36 @@ done < <(
 )
 
 if [ "$broken_links" -ne 0 ]; then
+    exit 1
+fi
+
+# 5. Bloquear URL legada de repositório em README.md e docs/**/*.md
+echo "5. Verificando ausência de URLs legadas (github.com/arkhe-os/arkhe.git) em README.md e docs/..."
+LEGACY_REPO_URL="github.com/arkhe-os/arkhe.git"
+legacy_url_found=0
+
+check_legacy_url_file() {
+    local target_file="$1"
+    local rel_path="${target_file#"$REPO_ROOT/"}"
+    local matches=""
+    if matches="$(grep -Fn "$LEGACY_REPO_URL" "$target_file")"; then
+        echo "Erro: URL legada '$LEGACY_REPO_URL' encontrada em '$rel_path' (use 'github.com/rafael-arkhe/arkhe-os.git'):"
+        echo "$matches"
+        legacy_url_found=1
+    fi
+}
+
+if [ -f "$REPO_ROOT/README.md" ]; then
+    check_legacy_url_file "$REPO_ROOT/README.md"
+fi
+
+if [ -d "$REPO_ROOT/docs" ]; then
+    while IFS= read -r -d '' doc_file; do
+        check_legacy_url_file "$doc_file"
+    done < <(find "$REPO_ROOT/docs" -type f -name '*.md' -print0)
+fi
+
+if [ "$legacy_url_found" -ne 0 ]; then
     exit 1
 fi
 

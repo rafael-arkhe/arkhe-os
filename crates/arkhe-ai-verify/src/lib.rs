@@ -12,11 +12,10 @@ use arkhe_os_core::formats::{
     PortableArtifactKind,
 };
 use formats::portable::{is_pickle_magic, parse_portable_header};
+use formats::{MAX_HEADER_INSPECT_BYTES, MAX_PORTABLE_ARTIFACT_BYTES};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-
-const MAX_HEADER_INSPECT_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArkheStatus {
@@ -126,8 +125,23 @@ pub async fn verify_artifact(
     // Gate 1: leitura do artefato, bloqueio fail-closed de magic bytes de pickle,
     // validação estrutural de formatos portáteis AGI e verificação de cabeçalho.
     if let Some(portable_kind) = PortableArtifactKind::from_filename(filename) {
-        let bytes = std::fs::read(path)
-            .map_err(|e| format!("Falha ao ler conteúdo de '{}': {}", path.display(), e))?;
+        let bytes = match formats::read_bounded(path, MAX_PORTABLE_ARTIFACT_BYTES, true) {
+            Ok(bytes) => bytes,
+            Err(formats::VerifyError::OutOfBounds) => {
+                return Ok(blocked_result(
+                    ArkheStatus::Verified,
+                    ArkheStatus::Blocked,
+                    ArkheStatus::Nonexistent,
+                ));
+            }
+            Err(e) => {
+                return Err(format!(
+                    "Falha ao ler conteúdo de '{}': {}",
+                    path.display(),
+                    e
+                ));
+            }
+        };
         let portable_header_ok = match portable_kind {
             PortableArtifactKind::Rvqs => parse_portable_header(".rvqs", &bytes).is_ok(),
             PortableArtifactKind::TfLite => parse_portable_header(".tflite", &bytes).is_ok(),

@@ -8,7 +8,10 @@
 //! estritamente `Sem autoridade de segurança` (decisões atribuídas a
 //! `USF-FND-003` e `Freeze Gate: NOT_AUTHORIZED`).
 
-use arkhe_usf::canonical::sha256_digest;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use arkhe_usf::canonical::{canonical_struct_digest, canonicalize_struct, sha256_digest};
 use arkhe_usf::contracts::{
     EvidenceVerdict, ExecutionIsolationProfile, FhsMountPolicy, FilesystemPolicyDecision,
     FsAccessMode, FsDecisionVerdict, FsOperation, IsolationEnforcementResult, TrustZone,
@@ -24,14 +27,17 @@ use ratatui::widgets::{Block, Borders, Paragraph, Row, TableState};
 use ratatui::Frame;
 
 use crate::interaction::{render_scrollable_table, render_wrapped_modal};
+use crate::screens::usf_contract::{
+    UsfCategoryFilter, UsfInspectionTarget, UsfJcsExportArtifact, UsfJcsExportError,
+    UsfJcsExportPayload, UsfJcsExporter, UsfNegVectorDetail, UsfNormativeGateFilter, UsfTuiFilter,
+    UsfXcfFindingDetail, CANONICAL_NEG_VECTORS, CANONICAL_XCF_FINDINGS,
+    USF_JCS_CANONICALIZATION_ID, USF_JCS_EXPORT_SCHEMA_V1,
+};
+pub use crate::screens::usf_contract::{
+    USF_FREEZE_GATE_BANNER, USF_FREEZE_GATE_STATUS, USF_POLICY_AUTHORITY_ID,
+    USF_RC4_PROVENANCE_GATE, USF_UI_AUTHORITY_NOTICE,
+};
 use crate::theme::Palette;
-
-/// Aviso normativo permanente de ausência de autoridade de segurança na UI.
-pub const USF_UI_AUTHORITY_NOTICE: &str =
-    "Sem autoridade de segurança · Decisões atribuídas a USF-FND-003";
-
-/// Estado normativo permanente do Freeze Gate nesta fase.
-pub const USF_FREEZE_GATE_STATUS: &str = "FREEZE_NOT_AUTHORIZED";
 
 const NOW_UTC: &str = "2026-12-27T12:00:00Z";
 const EXPIRES_UTC: &str = "2026-12-27T13:00:00Z";
@@ -202,22 +208,6 @@ pub enum UsfActionOutcome {
     OpenedModal(UsfModalKind),
 }
 
-const FAMILY_FILTERS: &[(&str, &str)] = &[
-    ("ALL", "Todas (25)"),
-    ("A", "Família A · Kernel & Sistemas"),
-    ("B", "Família B · Linguagens & Runtime"),
-    ("C", "Família C · Storage & Dados"),
-    ("D", "Família D · Rede & Segurança"),
-    ("E", "Família E · Ferramentas & CLI"),
-    ("F", "Família F · Interface & Mídia"),
-];
-
-const XCF_FILTERS: &[(&str, &str)] = &[
-    ("ALL", "Todos (9)"),
-    ("BLOCKER", "BLOCKER (4)"),
-    ("MAJOR", "MAJOR (5)"),
-];
-
 const POLICY_SECTIONS: &[&str] = &[
     "Matriz FHS (15 caminhos)",
     "Hierarquia /usf/ (6 domínios)",
@@ -362,62 +352,197 @@ const MANDATORY_CONFORMANCE_TESTS: &[(&str, &str)] = &[
     ),
 ];
 
-const XCF_FINDINGS: &[(&str, &str, &str, &str)] = &[
-    (
-        "XCF-001",
-        "BLOCKER",
-        "Trust ↔ RPC",
-        "Vinculação criptográfica obrigatória de principal_id e nonce 128-bit",
-    ),
-    (
-        "XCF-002",
-        "BLOCKER",
-        "Catalog ↔ Conformance",
-        "Fechamento do catálogo de 25 laboratórios sem aliases órfãos",
-    ),
-    (
-        "XCF-003",
-        "BLOCKER",
-        "RPC ↔ Storage",
-        "Separação estrita entre Control Plane (1 MiB) e Data Plane (rpc.artifact.transfer.*)",
-    ),
-    (
-        "XCF-004",
-        "BLOCKER",
-        "Freeze ↔ Evidence",
-        "Proibição de Freeze Gate sem 14/14 PASS + 35 vetores NEG + reconciliação",
-    ),
-    (
-        "XCF-005",
-        "MAJOR",
-        "RPC ↔ Recovery",
-        "Máquina de idempotência durável de 8 etapas (RECEIVED → RESPONDED)",
-    ),
-    (
-        "XCF-006",
-        "MAJOR",
-        "Trust ↔ Mounts",
-        "Propagação de revogação de delegação para projeções ativas",
-    ),
-    (
-        "XCF-007",
-        "MAJOR",
-        "Policy ↔ FHS",
-        "Cobertura explícita dos 15 caminhos FHS sem fallback permissivo",
-    ),
-    (
-        "XCF-008",
-        "MAJOR",
-        "Exec ↔ WORM",
-        "Vínculo obrigatório entre execution_id e registro WORM imutável",
-    ),
-    (
-        "XCF-009",
-        "MAJOR",
-        "Catalog ↔ DAG",
-        "Fonte única de verdade para topologia DAG acíclica dos 25 laboratórios",
-    ),
-];
+fn conformance_test_classification(
+    test_id: &str,
+) -> (UsfCategoryFilter, &'static [UsfNormativeGateFilter]) {
+    match test_id {
+        "FS-CONF-001" | "FS-CONF-003" => (
+            UsfCategoryFilter::ConfinementKernel,
+            &[
+                UsfNormativeGateFilter::UsfFnd003,
+                UsfNormativeGateFilter::UsfExec002,
+            ],
+        ),
+        "FS-CONF-002" | "FS-CONF-004" => (
+            UsfCategoryFilter::ConfinementKernel,
+            &[UsfNormativeGateFilter::UsfExec002],
+        ),
+        "FS-ART-001" | "FS-ART-002" => (
+            UsfCategoryFilter::RuntimeArtifacts,
+            &[UsfNormativeGateFilter::UsfFnd003],
+        ),
+        "FS-ART-003" => (
+            UsfCategoryFilter::RuntimeArtifacts,
+            &[
+                UsfNormativeGateFilter::FreezeNotAuthorized,
+                UsfNormativeGateFilter::UsfFnd003,
+            ],
+        ),
+        "FS-EVD-001" | "FS-EVD-002" => (
+            UsfCategoryFilter::StorageEvidence,
+            &[UsfNormativeGateFilter::UsfFnd003],
+        ),
+        "FS-TMP-001" | "FS-TMP-002" | "FS-REC-001" => (
+            UsfCategoryFilter::ToolsRecovery,
+            &[UsfNormativeGateFilter::UsfFnd003],
+        ),
+        "FS-AUTH-001" => (
+            UsfCategoryFilter::NetworkTrust,
+            &[
+                UsfNormativeGateFilter::UsfFnd003,
+                UsfNormativeGateFilter::FreezeNotAuthorized,
+            ],
+        ),
+        _ => (
+            UsfCategoryFilter::InterfaceRpc,
+            &[
+                UsfNormativeGateFilter::FreezeNotAuthorized,
+                UsfNormativeGateFilter::Rc4NotRecovered,
+                UsfNormativeGateFilter::UsfFnd003,
+            ],
+        ),
+    }
+}
+
+fn xcf_finding_gates(finding: &UsfXcfFindingDetail) -> Vec<UsfNormativeGateFilter> {
+    let mut gates = vec![finding.normative_gate];
+    if finding.id == "XCF-004" {
+        gates.push(UsfNormativeGateFilter::Rc4NotRecovered);
+        gates.push(UsfNormativeGateFilter::UsfFnd003);
+    } else if finding.id == "XCF-001" || finding.id == "XCF-006" {
+        gates.push(UsfNormativeGateFilter::UsfFnd003);
+    } else if finding.id == "XCF-008" {
+        gates.push(UsfNormativeGateFilter::UsfExec002);
+    }
+    gates
+}
+
+/// Exportador determinístico JSON (**RFC 8785 JCS**) em modo *fail-closed* reutilizando
+/// diretamente `arkhe_usf::canonical` (`canonicalize_struct`, `canonical_struct_digest`, `sha256_digest`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ArkheUsfJcsExporter;
+
+impl ArkheUsfJcsExporter {
+    fn validate_fail_closed(payload: &UsfJcsExportPayload) -> Result<(), UsfJcsExportError> {
+        if payload.schema_version != USF_JCS_EXPORT_SCHEMA_V1 {
+            return Err(UsfJcsExportError::NormativeGateViolation {
+                gate: "schema_version",
+                detail: format!(
+                    "esperado '{USF_JCS_EXPORT_SCHEMA_V1}', recebido '{}'",
+                    payload.schema_version
+                ),
+            });
+        }
+        if payload.canonicalization != USF_JCS_CANONICALIZATION_ID {
+            return Err(UsfJcsExportError::NormativeGateViolation {
+                gate: "canonicalization",
+                detail: format!(
+                    "esperado '{USF_JCS_CANONICALIZATION_ID}', recebido '{}'",
+                    payload.canonicalization
+                ),
+            });
+        }
+        if !payload
+            .authority_notice
+            .contains("Sem autoridade de segurança")
+            || !payload.authority_notice.contains(USF_POLICY_AUTHORITY_ID)
+            || payload.policy_authority != USF_POLICY_AUTHORITY_ID
+        {
+            return Err(UsfJcsExportError::NormativeGateViolation {
+                gate: USF_POLICY_AUTHORITY_ID,
+                detail: "aviso 'Sem autoridade de segurança' ou autoridade USF-FND-003 ausente"
+                    .to_string(),
+            });
+        }
+        if payload.freeze_gate != USF_FREEZE_GATE_BANNER
+            || payload.freeze_gate_status != USF_FREEZE_GATE_STATUS
+        {
+            return Err(UsfJcsExportError::NormativeGateViolation {
+                gate: USF_FREEZE_GATE_BANNER,
+                detail: format!(
+                    "Freeze Gate alterado para '{}' / '{}'",
+                    payload.freeze_gate, payload.freeze_gate_status
+                ),
+            });
+        }
+        if payload.rc4_provenance_gate != USF_RC4_PROVENANCE_GATE {
+            return Err(UsfJcsExportError::NormativeGateViolation {
+                gate: USF_RC4_PROVENANCE_GATE,
+                detail: format!("marcador RC4 divergente: '{}'", payload.rc4_provenance_gate),
+            });
+        }
+        if payload.canonical_lab_count != CANONICAL_LAB_IDS.len()
+            || payload.fhs_matrix_count != 15
+            || payload.dag_cycles != 0
+        {
+            return Err(UsfJcsExportError::InvalidCatalogIntegrity {
+                detail: format!(
+                    "labs={}, fhs={}, ciclos_dag={}",
+                    payload.canonical_lab_count, payload.fhs_matrix_count, payload.dag_cycles
+                ),
+            });
+        }
+        if payload.filtered_rows_count == 0 {
+            return Err(UsfJcsExportError::EmptyFilteredSelection);
+        }
+        Ok(())
+    }
+}
+
+impl UsfJcsExporter for ArkheUsfJcsExporter {
+    fn export_canonical(
+        &self,
+        payload: &UsfJcsExportPayload,
+    ) -> Result<UsfJcsExportArtifact, UsfJcsExportError> {
+        Self::validate_fail_closed(payload)?;
+
+        let canonical_json = canonicalize_struct(payload).map_err(|err| {
+            UsfJcsExportError::CanonicalizationFailed {
+                detail: err.to_string(),
+            }
+        })?;
+        let sha256_digest_value = sha256_digest(canonical_json.as_bytes());
+        let verified_digest = canonical_struct_digest(payload).map_err(|err| {
+            UsfJcsExportError::CanonicalizationFailed {
+                detail: err.to_string(),
+            }
+        })?;
+        if sha256_digest_value != verified_digest {
+            return Err(UsfJcsExportError::CanonicalizationFailed {
+                detail: "divergência determinística entre digest JCS e bytes canônicos".to_string(),
+            });
+        }
+
+        Ok(UsfJcsExportArtifact {
+            canonical_json,
+            sha256_digest: sha256_digest_value,
+        })
+    }
+
+    fn export_to_dir(
+        &self,
+        payload: &UsfJcsExportPayload,
+        dir: &Path,
+    ) -> Result<(PathBuf, UsfJcsExportArtifact), UsfJcsExportError> {
+        let artifact = self.export_canonical(payload)?;
+        let digest_hex = artifact
+            .sha256_digest
+            .strip_prefix("sha256:")
+            .unwrap_or(&artifact.sha256_digest);
+        let short_hash: String = digest_hex.chars().take(12).collect();
+        let file_name = format!("usf-s8-jcs-{short_hash}.json");
+        fs::create_dir_all(dir).map_err(|err| UsfJcsExportError::IoError {
+            detail: err.to_string(),
+        })?;
+        let path = dir.join(file_name);
+        fs::write(&path, artifact.canonical_json.as_bytes()).map_err(|err| {
+            UsfJcsExportError::IoError {
+                detail: err.to_string(),
+            }
+        })?;
+        Ok((path, artifact))
+    }
+}
 
 const TRUST_PRINCIPALS: &[(&str, &str, &str, &str)] = &[
     (
@@ -698,8 +823,9 @@ pub struct UsfStudioState {
     pub active_view: UsfSubView,
     pub selected: usize,
     pub active_modal: Option<UsfModalKind>,
-    pub family_filter_index: usize,
-    pub xcf_filter_index: usize,
+    pub filter: UsfTuiFilter,
+    pub conformance_show_neg: bool,
+    pub last_jcs_export: Option<UsfJcsExportArtifact>,
     pub policy_section_index: usize,
     pub manager: FilesystemPolicyMountManager,
     pub policy_engine: PolicyEngine,
@@ -750,8 +876,9 @@ impl UsfStudioState {
             active_view: UsfSubView::Workspace,
             selected: 0,
             active_modal: None,
-            family_filter_index: 0,
-            xcf_filter_index: 0,
+            filter: UsfTuiFilter::new(),
+            conformance_show_neg: false,
+            last_jcs_export: None,
             policy_section_index: 0,
             manager: FilesystemPolicyMountManager::new("mgr-usf-p7-tui", "secret-mgr-usf-p7-tui"),
             policy_engine: PolicyEngine::new(),
@@ -1005,25 +1132,174 @@ impl UsfStudioState {
         rows
     }
 
-    fn filtered_rows(&self, filter_query: &str) -> Vec<[String; 4]> {
-        let needle = filter_query.trim().to_lowercase();
-        let all_rows: Vec<[String; 4]> = match self.active_view {
-            UsfSubView::Workspace => {
-                let active_fam = FAMILY_FILTERS[self.family_filter_index].0;
-                CANONICAL_LAB_CATALOG
-                    .iter()
-                    .filter(|(id, _)| active_fam == "ALL" || lab_family(id).0 == active_fam)
-                    .map(|(id, domain)| {
-                        let (fam, layer, fam_name) = lab_family(id);
-                        [
-                            (*id).to_string(),
-                            (*domain).to_string(),
-                            format!("Fam {fam} · {layer} ({fam_name})"),
-                            "FS-ADR-003 · Z2 · EXEC-002".to_string(),
-                        ]
-                    })
-                    .collect()
+    /// Constrói o filtro efetivo combinando categoria, portão normativo e busca textual.
+    pub fn effective_filter(&self, filter_query: &str) -> UsfTuiFilter {
+        let mut combined = self.filter.clone();
+        if !filter_query.trim().is_empty() {
+            combined.query = filter_query.to_string();
+        }
+        combined
+    }
+
+    /// Retorna os vetores negativos `NEG-001..035` filtrados por categoria, portão e consulta.
+    pub fn filtered_neg_vectors(&self, filter_query: &str) -> Vec<&'static UsfNegVectorDetail> {
+        let filter = self.effective_filter(filter_query);
+        CANONICAL_NEG_VECTORS
+            .iter()
+            .filter(|vec| {
+                filter.matches_item(
+                    vec.category,
+                    &[vec.normative_gate],
+                    &[
+                        vec.id,
+                        vec.title,
+                        vec.conformance_profile,
+                        vec.related_test,
+                        vec.attack_surface,
+                        vec.expected_fail_closed,
+                        vec.normative_ref,
+                    ],
+                )
+            })
+            .collect()
+    }
+
+    /// Retorna os achados `XCF-001..009` filtrados por categoria, portão e consulta.
+    pub fn filtered_xcf_findings(&self, filter_query: &str) -> Vec<&'static UsfXcfFindingDetail> {
+        let filter = self.effective_filter(filter_query);
+        CANONICAL_XCF_FINDINGS
+            .iter()
+            .filter(|finding| {
+                let gates = xcf_finding_gates(finding);
+                filter.matches_item(
+                    finding.category,
+                    &gates,
+                    &[
+                        finding.id,
+                        finding.severity,
+                        finding.scope,
+                        finding.summary,
+                        finding.rationale,
+                        finding.remediation_gate,
+                    ],
+                )
+            })
+            .collect()
+    }
+
+    /// Resolve o alvo detalhado selecionado para inspeção (`NEG` ou `XCF`) ao pressionar `Enter`.
+    pub fn selected_inspection_target(&self, filter_query: &str) -> Option<UsfInspectionTarget> {
+        match self.active_view {
+            UsfSubView::Conformance if self.conformance_show_neg => {
+                let vectors = self.filtered_neg_vectors(filter_query);
+                if vectors.is_empty() {
+                    None
+                } else {
+                    let idx = self.selected.min(vectors.len() - 1);
+                    Some(UsfInspectionTarget::NegVector(vectors[idx]))
+                }
             }
+            UsfSubView::CrossConsistency => {
+                let findings = self.filtered_xcf_findings(filter_query);
+                if findings.is_empty() {
+                    None
+                } else {
+                    let idx = self.selected.min(findings.len() - 1);
+                    Some(UsfInspectionTarget::XcfFinding(findings[idx]))
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Constrói o payload determinístico da tela `S8` para exportação RFC 8785 JCS.
+    pub fn build_jcs_export_payload(&self, filter_query: &str) -> UsfJcsExportPayload {
+        let effective = self.effective_filter(filter_query);
+        let filtered_rows_count = self.filtered_rows(filter_query).len();
+        let conformance_passed = self
+            .conformance_verdicts
+            .iter()
+            .filter(|entry| entry.2 == EvidenceVerdict::Pass)
+            .count();
+        let neg_passed = self.neg_vectors_passed >= CANONICAL_NEG_VECTORS.len();
+        let filtered_neg_vectors = self
+            .filtered_neg_vectors(filter_query)
+            .into_iter()
+            .map(|vec| vec.to_snapshot(neg_passed))
+            .collect();
+        let filtered_xcf_findings = self
+            .filtered_xcf_findings(filter_query)
+            .into_iter()
+            .map(|finding| finding.to_snapshot())
+            .collect();
+
+        UsfJcsExportPayload {
+            schema_version: USF_JCS_EXPORT_SCHEMA_V1.to_string(),
+            canonicalization: USF_JCS_CANONICALIZATION_ID.to_string(),
+            authority_notice: USF_UI_AUTHORITY_NOTICE.to_string(),
+            policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+            freeze_gate: USF_FREEZE_GATE_BANNER.to_string(),
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+            rc4_provenance_gate: USF_RC4_PROVENANCE_GATE.to_string(),
+            active_subview: self.active_view.short_title().to_string(),
+            filter: effective,
+            canonical_lab_count: CANONICAL_LAB_IDS.len(),
+            fhs_matrix_count: self.fhs_matrix_rows().len(),
+            dag_cycles: detect_dag_cycles(),
+            conformance_passed,
+            neg_vectors_passed: self.neg_vectors_passed,
+            filtered_rows_count,
+            filtered_neg_vectors,
+            filtered_xcf_findings,
+        }
+    }
+
+    /// Executa a exportação determinística JSON (RFC 8785 JCS) em modo *fail-closed* para `dir`.
+    pub fn export_jcs_fail_closed(
+        &mut self,
+        filter_query: &str,
+        dir: &Path,
+    ) -> Result<(PathBuf, UsfJcsExportArtifact), UsfJcsExportError> {
+        let payload = self.build_jcs_export_payload(filter_query);
+        let exporter = ArkheUsfJcsExporter;
+        match exporter.export_to_dir(&payload, dir) {
+            Ok((path, artifact)) => {
+                let short_digest: String = artifact.sha256_digest.chars().take(23).collect();
+                self.last_jcs_export = Some(artifact.clone());
+                self.record_audit(format!(
+                    "Exportação JCS (RFC 8785) concluída: {} ({short_digest}…)",
+                    path.display()
+                ));
+                Ok((path, artifact))
+            }
+            Err(err) => {
+                self.record_audit(err.to_string());
+                Err(err)
+            }
+        }
+    }
+
+    fn filtered_rows(&self, filter_query: &str) -> Vec<[String; 4]> {
+        let filter = self.effective_filter(filter_query);
+        let needle = filter.query.trim().to_lowercase();
+        let all_rows: Vec<[String; 4]> = match self.active_view {
+            UsfSubView::Workspace => CANONICAL_LAB_CATALOG
+                .iter()
+                .filter_map(|(id, domain)| {
+                    let (fam, layer, fam_name) = lab_family(id);
+                    let category = UsfCategoryFilter::from_family_code(fam);
+                    let gates = [
+                        UsfNormativeGateFilter::UsfFnd003,
+                        UsfNormativeGateFilter::UsfExec002,
+                        UsfNormativeGateFilter::FreezeNotAuthorized,
+                    ];
+                    let scope = format!("Fam {fam} · {layer} ({fam_name})");
+                    let detail = "FS-ADR-003 · Z2 · EXEC-002".to_string();
+                    filter
+                        .matches_item(category, &gates, &[id, domain, &scope, &detail])
+                        .then_some([(*id).to_string(), (*domain).to_string(), scope, detail])
+                })
+                .collect(),
             UsfSubView::DependencyGraph => {
                 let cycles = detect_dag_cycles();
                 let i5_tag = if self.i5_validated {
@@ -1033,20 +1309,24 @@ impl UsfStudioState {
                 };
                 CANONICAL_LAB_CATALOG
                     .iter()
-                    .map(|(id, domain)| {
-                        let (_, layer, _) = lab_family(id);
+                    .filter_map(|(id, domain)| {
+                        let (fam, layer, _) = lab_family(id);
+                        let category = UsfCategoryFilter::from_family_code(fam);
                         let deps = lab_dependencies(id);
                         let deps_str = if deps.is_empty() {
                             "(raiz P0)".to_string()
                         } else {
                             deps.join(", ")
                         };
-                        [
-                            (*id).to_string(),
-                            format!("{layer} · {domain}"),
-                            deps_str,
-                            format!("DAG:{cycles} ciclos · {i5_tag}"),
-                        ]
+                        let col1 = format!("{layer} · {domain}");
+                        let col3 = format!("DAG:{cycles} ciclos · {i5_tag}");
+                        filter
+                            .matches_item(
+                                category,
+                                &[UsfNormativeGateFilter::MajorFindings],
+                                &[id, &col1, &deps_str, &col3],
+                            )
+                            .then_some([(*id).to_string(), col1, deps_str, col3])
                     })
                     .collect()
             }
@@ -1154,33 +1434,54 @@ impl UsfStudioState {
                 }
                 rows
             }
-            UsfSubView::Conformance => self
-                .conformance_verdicts
-                .iter()
-                .map(|(id, desc, verdict, detail)| {
+            UsfSubView::Conformance => {
+                if self.conformance_show_neg {
+                    let status_label = if self.neg_vectors_passed >= CANONICAL_NEG_VECTORS.len() {
+                        "BLOQUEADO (FAIL-CLOSED)"
+                    } else {
+                        "AGUARDANDO SIMULAÇÃO"
+                    };
+                    self.filtered_neg_vectors(filter_query)
+                        .into_iter()
+                        .map(|vec| {
+                            [
+                                vec.id.to_string(),
+                                format!("{} · {}", vec.conformance_profile, status_label),
+                                format!("{} · {}", vec.related_test, vec.category.family_code()),
+                                vec.title.to_string(),
+                            ]
+                        })
+                        .collect()
+                } else {
+                    self.conformance_verdicts
+                        .iter()
+                        .filter_map(|(id, desc, verdict, detail)| {
+                            let (category, gates) = conformance_test_classification(id);
+                            let verdict_str = format!("{verdict:?}").to_uppercase();
+                            filter
+                                .matches_item(category, gates, &[id, &verdict_str, desc, detail])
+                                .then_some([
+                                    (*id).to_string(),
+                                    verdict_str,
+                                    (*desc).to_string(),
+                                    detail.clone(),
+                                ])
+                        })
+                        .collect()
+                }
+            }
+            UsfSubView::CrossConsistency => self
+                .filtered_xcf_findings(filter_query)
+                .into_iter()
+                .map(|finding| {
                     [
-                        (*id).to_string(),
-                        format!("{verdict:?}").to_uppercase(),
-                        (*desc).to_string(),
-                        detail.clone(),
+                        finding.id.to_string(),
+                        finding.severity.to_string(),
+                        finding.scope.to_string(),
+                        finding.summary.to_string(),
                     ]
                 })
                 .collect(),
-            UsfSubView::CrossConsistency => {
-                let active_sev = XCF_FILTERS[self.xcf_filter_index].0;
-                XCF_FINDINGS
-                    .iter()
-                    .filter(|(_, sev, _, _)| active_sev == "ALL" || *sev == active_sev)
-                    .map(|&(id, sev, scope, desc)| {
-                        [
-                            id.to_string(),
-                            sev.to_string(),
-                            scope.to_string(),
-                            desc.to_string(),
-                        ]
-                    })
-                    .collect()
-            }
             UsfSubView::TrustIdentity => TRUST_PRINCIPALS
                 .iter()
                 .map(|&(principal, domain, status, rule)| {
@@ -1215,7 +1516,15 @@ impl UsfStudioState {
                 .collect(),
         };
 
-        if needle.is_empty() {
+        if needle.is_empty()
+            || matches!(
+                self.active_view,
+                UsfSubView::Workspace
+                    | UsfSubView::DependencyGraph
+                    | UsfSubView::Conformance
+                    | UsfSubView::CrossConsistency
+            )
+        {
             return all_rows;
         }
         all_rows
@@ -1255,25 +1564,47 @@ impl UsfStudioState {
     pub fn cycle_filter(&mut self) -> String {
         self.selected = 0;
         match self.active_view {
-            UsfSubView::Workspace => {
-                self.family_filter_index = (self.family_filter_index + 1) % FAMILY_FILTERS.len();
-                let label = FAMILY_FILTERS[self.family_filter_index].1;
-                self.record_audit(format!("Filtro de família: {label}"))
-            }
             UsfSubView::PolicyMountManager => {
                 self.policy_section_index = (self.policy_section_index + 1) % POLICY_SECTIONS.len();
                 let label = POLICY_SECTIONS[self.policy_section_index];
                 self.record_audit(format!("Seção Policy & Mounts: {label}"))
             }
-            UsfSubView::CrossConsistency => {
-                self.xcf_filter_index = (self.xcf_filter_index + 1) % XCF_FILTERS.len();
-                let label = XCF_FILTERS[self.xcf_filter_index].1;
-                self.record_audit(format!("Filtro XCF: {label}"))
+            _ => {
+                let category = self.filter.cycle_category();
+                self.record_audit(format!("Filtro de categoria: {}", category.label_pt_br()))
             }
-            _ => self.record_audit(format!(
-                "Filtro textual disponível via [/] em {}",
-                self.active_view.short_title()
-            )),
+        }
+    }
+
+    /// Alterna o filtro de portão normativo (`UsfNormativeGateFilter`) na tela `S8`.
+    pub fn cycle_normative_gate_filter(&mut self) -> String {
+        self.selected = 0;
+        let gate = self.filter.cycle_normative_gate();
+        self.record_audit(format!(
+            "Filtro de portão normativo: {}",
+            gate.label_pt_br()
+        ))
+    }
+
+    /// Alterna entre a matriz de 14 testes `FS-*` e o catálogo detalhado de 35 vetores `NEG-001..035`.
+    pub fn toggle_conformance_neg_catalog(&mut self) -> String {
+        self.selected = 0;
+        self.active_modal = None;
+        if self.active_view != UsfSubView::Conformance {
+            self.active_view = UsfSubView::Conformance;
+            self.conformance_show_neg = true;
+        } else {
+            self.conformance_show_neg = !self.conformance_show_neg;
+        }
+        if self.conformance_show_neg {
+            self.record_audit(
+                "Catálogo NEG-001..035 ativo (35 vetores negativos · pressione Enter para inspecionar)"
+                    .to_string(),
+            )
+        } else {
+            self.record_audit(
+                "Matriz de conformidade FS-* (14 testes obrigatórios) ativa".to_string(),
+            )
         }
     }
 
@@ -1980,7 +2311,7 @@ pub fn render(
         ),
         Span::styled(" │ ", Palette::dim()),
         Span::styled(
-            format!("Freeze Gate: {USF_FREEZE_GATE_STATUS}"),
+            format!("{USF_FREEZE_GATE_BANNER} ({USF_FREEZE_GATE_STATUS})"),
             Style::default()
                 .fg(Palette::FAILED)
                 .bg(Palette::BG)
@@ -2014,15 +2345,17 @@ pub fn render(
     // 3. Barra de KPIs e ações contextuais da sub-visão ativa
     let kpi_text = match state.active_view {
         UsfSubView::Workspace => format!(
-            "Filtro: {} · Execuções isoladas: {} · [f] família · [x] Nova execução isolada · [m] Contrato v0.2",
-            FAMILY_FILTERS[state.family_filter_index].1, state.isolated_executions_count
+            "{} · Execuções isoladas: {} · [f] categoria · [g] portão · [e] Exportar JCS · [x] Nova execução",
+            state.filter.summary_pt_br(),
+            state.isolated_executions_count
         ),
         UsfSubView::DependencyGraph => format!(
-            "Topologia: DAG ({} ciclos) · 25 labs (XCF-009) · [x] Validar Contrato I5 · [m] Relatório I5",
-            detect_dag_cycles()
+            "Topologia: DAG ({} ciclos) · 25 labs (XCF-009) · {} · [x] Validar Contrato I5 · [e] Exportar JCS",
+            detect_dag_cycles(),
+            state.filter.summary_pt_br()
         ),
         UsfSubView::ExecutionDebugger => {
-            "USF-EXEC-002 · IsolationAccepted=TRUE · 13/13 dimensões · [x] Simular Violação FS-CONF-001 · [m] Envelope RPC".to_string()
+            "USF-EXEC-002 · IsolationAccepted=TRUE · 13/13 dimensões · [x] Simular Violação FS-CONF-001 · [e] Exportar JCS".to_string()
         }
         UsfSubView::PolicyMountManager => format!(
             "Seção: {} · [f] alternar seção · [x] Solicitar Projeção · [s] Bind Mount Cego · [d] Revogar/Reuso PID",
@@ -2038,21 +2371,27 @@ pub fn render(
                 .iter()
                 .filter(|v| v.2 == EvidenceVerdict::Pass)
                 .count();
+            let mode_label = if state.conformance_show_neg {
+                "Modo: Vetores NEG (35)"
+            } else {
+                "Modo: Testes FS-* (14)"
+            };
             format!(
-                "Testes FS-*: {passed}/14 PASS · Vetores NEG: {}/35 · Perfis C0..C5 · [x] Executar suíte (14) · [s] 35 Vetores · [m] Modais",
-                state.neg_vectors_passed
+                "{mode_label} · FS-*: {passed}/14 PASS · NEG: {}/35 · {} · [n] NEG/FS · [f] cat · [g] portão · [e] JCS",
+                state.neg_vectors_passed,
+                state.filter.summary_pt_br()
             )
         }
         UsfSubView::CrossConsistency => format!(
-            "Filtro: {} · 4 BLOCKER / 5 MAJOR · [f] severidade · [x] Bloqueadores Freeze · [s] Testes Derivados",
-            XCF_FILTERS[state.xcf_filter_index].1
+            "{} · 4 BLOCKER / 5 MAJOR · [f] categoria · [g] portão · [Enter] inspecionar XCF · [e] Exportar JCS",
+            state.filter.summary_pt_br()
         ),
         UsfSubView::TrustIdentity => format!(
             "8 principals · 4 domínios (Z0..Z3) · Rotações: {} · [x] Delegation Grant · [s] Simular Rotação/Revogação",
             state.rotated_principals_count
         ),
         UsfSubView::IpcRpcProtocol => format!(
-            "Etapa: {} · Quarentena: {} · [x] Avançar Etapa · [s] Simular Queda & UNKNOWN · [d] Validar RPC · [m] RPC-001..016",
+            "Etapa: {} · Quarentena: {} · [x] Avançar Etapa · [s] Simular Queda & UNKNOWN · [d] Validar RPC · [e] Exportar JCS",
             RPC_IDEMPOTENCY_STEPS[state.rpc_step_index].0,
             if state.rpc_quarantined { "SIM" } else { "NÃO" }
         ),
@@ -2084,6 +2423,9 @@ pub fn render(
     let rows_data = state.filtered_rows(filter_query);
     let block = Block::default()
         .title(format!(" S8 · {} ", state.active_view.title()))
+        .title_bottom(format!(
+            " {USF_RC4_PROVENANCE_GATE} · [f] cat · [g] portão · [n] NEG(35) · [e] JCS "
+        ))
         .borders(Borders::ALL)
         .border_style(Palette::border_hi())
         .style(Palette::base());
@@ -2178,7 +2520,10 @@ pub fn render_detail(
             UsfModalKind::FreezeGate => (
                 " FREEZE GATE — ESTADO NORMATIVO ",
                 vec![
-                    Line::from(format!("Status atual: {USF_FREEZE_GATE_STATUS}")),
+                    Line::from(format!(
+                        "Status atual: {USF_FREEZE_GATE_BANNER} ({USF_FREEZE_GATE_STATUS})"
+                    )),
+                    Line::from(format!("Proveniência RC4: {USF_RC4_PROVENANCE_GATE}")),
                     Line::from("Bloqueadores ativos: XCF-001, XCF-002, XCF-003, XCF-004 (4 BLOCKER)"),
                     Line::from("UI P7 não possui autoridade para autorizar congelamento (USF-FND-003)."),
                 ],
@@ -2195,7 +2540,10 @@ pub fn render_detail(
                         Line::from(format!("Testes obrigatórios FS-*: {passed}/14 PASS")),
                         Line::from(format!("Vetores negativos NEG-001..035: {}/35", state.neg_vectors_passed)),
                         Line::from("Perfis de conformidade: C0, C1, C2, C3, C4, C5"),
-                        Line::from(format!("Veredito Freeze Gate: {USF_FREEZE_GATE_STATUS}")),
+                        Line::from(format!(
+                            "Veredito Freeze Gate: {USF_FREEZE_GATE_BANNER} ({USF_FREEZE_GATE_STATUS})"
+                        )),
+                        Line::from(format!("Proveniência RC4: {USF_RC4_PROVENANCE_GATE}")),
                     ],
                 )
             }
@@ -2247,10 +2595,91 @@ pub fn render_detail(
         return;
     }
 
+    // Inspetor detalhado para vetores NEG e achados XCF
+    if let Some(target) = state.selected_inspection_target(filter_query) {
+        match target {
+            UsfInspectionTarget::NegVector(vec) => {
+                let status = if state.neg_vectors_passed >= CANONICAL_NEG_VECTORS.len() {
+                    "BLOQUEADO FAIL-CLOSED (35/35)"
+                } else {
+                    "AGUARDANDO SIMULAÇÃO (pressione 's' em Conformidade)"
+                };
+                let lines = vec![
+                    Line::from(Span::styled(USF_UI_AUTHORITY_NOTICE, Palette::accent())),
+                    Line::from(format!(
+                        "{USF_FREEZE_GATE_BANNER} ({USF_FREEZE_GATE_STATUS}) · {USF_RC4_PROVENANCE_GATE}"
+                    )),
+                    Line::from(""),
+                    Line::from(format!("Vetor Negativo:    {}", vec.id)),
+                    Line::from(format!("Título:            {}", vec.title)),
+                    Line::from(format!("Perfil:            {}", vec.conformance_profile)),
+                    Line::from(format!("Categoria:         {}", vec.category.label_pt_br())),
+                    Line::from(format!("Portão Normativo:  {}", vec.normative_gate.label_pt_br())),
+                    Line::from(format!("Teste Relacionado: {}", vec.related_test)),
+                    Line::from(format!("Estado Atual:      {status}")),
+                    Line::from(""),
+                    Line::from(format!("Superfície de Ataque: {}", vec.attack_surface)),
+                    Line::from(format!("Resposta Fail-Closed: {}", vec.expected_fail_closed)),
+                    Line::from(format!("Referência Normativa: {}", vec.normative_ref)),
+                ];
+                render_wrapped_modal(
+                    frame,
+                    area,
+                    " INSPETOR VETOR NEG · FAIL-CLOSED ",
+                    lines,
+                    scroll,
+                );
+                return;
+            }
+            UsfInspectionTarget::XcfFinding(finding) => {
+                let blocker_label = if finding.freeze_blocker {
+                    "SIM (bloqueia Freeze Gate)"
+                } else {
+                    "NÃO (achado MAJOR)"
+                };
+                let lines = vec![
+                    Line::from(Span::styled(USF_UI_AUTHORITY_NOTICE, Palette::accent())),
+                    Line::from(format!(
+                        "{USF_FREEZE_GATE_BANNER} ({USF_FREEZE_GATE_STATUS}) · {USF_RC4_PROVENANCE_GATE}"
+                    )),
+                    Line::from(""),
+                    Line::from(format!("Achado XCF:        {}", finding.id)),
+                    Line::from(format!("Severidade:        {}", finding.severity)),
+                    Line::from(format!("Escopo Cruzado:    {}", finding.scope)),
+                    Line::from(format!("Categoria:         {}", finding.category.label_pt_br())),
+                    Line::from(format!(
+                        "Portão Normativo:  {}",
+                        finding.normative_gate.label_pt_br()
+                    )),
+                    Line::from(format!("Bloqueador Freeze: {blocker_label}")),
+                    Line::from(""),
+                    Line::from(format!("Resumo:            {}", finding.summary)),
+                    Line::from(format!("Justificativa:     {}", finding.rationale)),
+                    Line::from(format!(
+                        "Testes Derivados:  {}",
+                        finding.derived_tests.join(", ")
+                    )),
+                    Line::from(format!("Critério Portão:   {}", finding.remediation_gate)),
+                ];
+                render_wrapped_modal(
+                    frame,
+                    area,
+                    " INSPETOR ACHADO XCF · CONSISTÊNCIA CRUZADA ",
+                    lines,
+                    scroll,
+                );
+                return;
+            }
+        }
+    }
+
     // Inspetor contextual do item selecionado
     let rows = state.filtered_rows(filter_query);
     let mut lines = vec![
         Line::from(Span::styled(USF_UI_AUTHORITY_NOTICE, Palette::accent())),
+        Line::from(format!(
+            "{USF_FREEZE_GATE_BANNER} · {USF_RC4_PROVENANCE_GATE}"
+        )),
         Line::from(format!("Visão ativa: {}", state.active_view.title())),
         Line::from(""),
     ];

@@ -13,6 +13,7 @@ path = "src/main.rs"
 arkhe-cli-tui = { path = "../arkhe-cli-tui" }
 arkhe-l10n.workspace = true
 arkhe-os-verify = { path = "../arkhe-os-verify" }
+arkhe-usf = { workspace = true }
 clap = { workspace = true }
 clap_complete = { workspace = true }
 serde_json = "1.0"

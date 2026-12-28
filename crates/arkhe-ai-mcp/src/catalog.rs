@@ -62,16 +62,18 @@ pub enum CanonicalToolId {
     ArkheEvidenceGet,
     ArkheSubmitWork,
     GetAcalSnapshot,
+    ArkheUsfStatus,
 }
 
 impl CanonicalToolId {
     /// Lista ordenada de todas as ferramentas canônicas suportadas.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::ArkheStatus,
         Self::ArkheRuntimeHealth,
         Self::ArkheEvidenceGet,
         Self::ArkheSubmitWork,
         Self::GetAcalSnapshot,
+        Self::ArkheUsfStatus,
     ];
 
     /// Retorna o nome canônico exato anunciado em `tools/list` e aceito em `tools/call`.
@@ -82,6 +84,7 @@ impl CanonicalToolId {
             Self::ArkheEvidenceGet => "arkhe_evidence_get",
             Self::ArkheSubmitWork => "arkhe_submit_work",
             Self::GetAcalSnapshot => "get_acal_snapshot",
+            Self::ArkheUsfStatus => "arkhe_usf_status",
         }
     }
 
@@ -94,6 +97,7 @@ impl CanonicalToolId {
             "arkhe_evidence_get" => Some(Self::ArkheEvidenceGet),
             "arkhe_submit_work" => Some(Self::ArkheSubmitWork),
             "get_acal_snapshot" => Some(Self::GetAcalSnapshot),
+            "arkhe_usf_status" => Some(Self::ArkheUsfStatus),
             _ => None,
         }
     }
@@ -116,6 +120,10 @@ impl CanonicalToolId {
             }
             Self::GetAcalSnapshot => {
                 "Consulta somente leitura do snapshot observacional ACAL e disciplina epistêmica τ em GET /v1/acal/snapshot via arkhe-runtime-client. Falha fechado com τ = INCONCLUSIVO / INDETERMINADO quando o runtime estiver indisponível ou retornar payload inválido."
+                    .to_string()
+            }
+            Self::ArkheUsfStatus => {
+                "Consulta somente leitura do catálogo canônico USF P7 (25 laboratórios) e avaliação fail-closed de FhsMountPolicy via USF-FND-003 (Freeze Gate: NOT_AUTHORIZED; sem autoridade de segurança)."
                     .to_string()
             }
         }
@@ -343,6 +351,38 @@ impl CanonicalMcpToolCatalog {
                     "ACAL_SNAPSHOT_UNAVAILABLE".to_string(),
                 ],
                 available_in_sync_rpc: false,
+            },
+            CanonicalToolEntry {
+                id: CanonicalToolId::ArkheUsfStatus,
+                name: CanonicalToolId::ArkheUsfStatus.as_str().to_string(),
+                input_schema: json!({
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "path": {
+                            "type": "string",
+                            "description": "Caminho FHS opcional para avaliação fail-closed (ex.: /etc/hostname)."
+                        },
+                        "operation": {
+                            "type": "string",
+                            "description": "Operação FHS opcional: read, write, execute ou device-io."
+                        },
+                        "zone": {
+                            "type": "string",
+                            "description": "Zona de confiança opcional: Z0..Z6 (padrão: Z1)."
+                        },
+                        "digest": {
+                            "type": "string",
+                            "description": "Digest SHA-256 opcional (sha256:<64 hex>)."
+                        }
+                    }
+                }),
+                annotations: ToolAnnotations::read_only(),
+                allowed_error_codes: vec![
+                    "USF_INVALID_FHS_REQUEST".to_string(),
+                    "USF_FHS_ACCESS_DENIED".to_string(),
+                ],
+                available_in_sync_rpc: true,
             },
         ];
         Self { entries }

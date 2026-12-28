@@ -1361,3 +1361,56 @@ fn usf_p7_studio_fail_closed_simulations_and_critical_confirm_modals() {
         "máquina RPC em quarentena deve bloquear avanço fail-closed"
     );
 }
+
+#[test]
+fn tui_screens_connect_to_usf_p7_via_dashboard_summary_contextual_jump_and_snapshot() {
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    // 1. Dashboard exibe resumo USF P7 Studio com telemetria viva 25/25 e portões normativos ativos
+    let (dash_text, _, _) = render_frame(120, 32, &mut app, &infer, &data, Locale::PtBr);
+    assert!(
+        dash_text.contains("USF P7 Studio:") && dash_text.contains("25/25 labs"),
+        "Dashboard deve exibir resumo USF P7 Studio (25/25 labs): {dash_text}"
+    );
+    assert!(
+        dash_text.contains("Freeze Gate: NOT_AUTHORIZED") && dash_text.contains("USF-FND-003"),
+        "Dashboard deve preservar portões normativos USF P7: {dash_text}"
+    );
+
+    // 2. Salto contextual 'u' a partir de cada tela para a sub-visão USF P7 correspondente
+    let jumps = [
+        (Screen::Dashboard, UsfSubView::Workspace),
+        (Screen::Gates, UsfSubView::PolicyMountManager),
+        (Screen::WormGraph, UsfSubView::ExecutionDebugger),
+        (Screen::Invariants, UsfSubView::Conformance),
+        (Screen::Artifacts, UsfSubView::ArtifactsWorm),
+        (Screen::Governance, UsfSubView::TrustIdentity),
+    ];
+    for (origin, expected_subview) in jumps {
+        app.set_screen(origin);
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('u')));
+        assert_eq!(
+            app.screen,
+            Screen::UsfStudio,
+            "tecla 'u' em {origin:?} deve saltar para Screen::UsfStudio"
+        );
+        assert_eq!(
+            app.usf.active_view, expected_subview,
+            "tecla 'u' em {origin:?} deve abrir {expected_subview:?}"
+        );
+    }
+
+    // 3. Snapshot JSON na tela S8 captura usf_summary canônico com telemetria viva 25/25
+    let snapshot = TuiSnapshot::capture(&app, &infer, &data);
+    let usf_summary = snapshot
+        .usf_summary
+        .expect("TuiSnapshot em UsfStudio deve incluir usf_summary");
+    assert_eq!(usf_summary.total_labs, 25);
+    assert_eq!(usf_summary.implemented_labs, 25);
+    assert_eq!(usf_summary.ac_gates_total, 16);
+    assert_eq!(usf_summary.ac_gates_passed, 16);
+    assert_eq!(usf_summary.freeze_gate, "NOT_AUTHORIZED");
+    assert_eq!(usf_summary.policy_authority, "USF-FND-003");
+}

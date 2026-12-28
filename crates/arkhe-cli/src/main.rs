@@ -15,7 +15,13 @@ use arkhe_os_verify::verify::{
     verify_artifact_report, verify_envelope_report, verify_replication_manifest_report,
     VerifyReport,
 };
-use clap::{Args, CommandFactory, Parser, Subcommand};
+use arkhe_usf::contracts::{
+    EvidenceVerdict, FhsAccessOp, FhsAccessRequest, FhsMountPolicy, TrustZone,
+};
+use arkhe_usf::{
+    evaluate_fhs_access_fail_closed, usf_p7_status_summary, validate_evidence_verdict_fail_closed,
+};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use clap_complete::Shell;
 
 #[derive(Debug, Parser)]
@@ -37,6 +43,8 @@ enum Commands {
     Daemon(DaemonArgs),
     /// Inicia a interface interativa de terminal (TUI) do Arkhe OS
     Tui(TuiArgs),
+    /// Inspeciona o catálogo canônico e executa portões fail-closed da USF P7 (`USF-FND-003`)
+    Usf(UsfArgs),
     /// Gera script de autocompletar para o shell especificado
     Completions(CompletionsArgs),
 }
@@ -104,12 +112,135 @@ struct CompletionsArgs {
     shell: Shell,
 }
 
+#[derive(Debug, Args)]
+struct UsfArgs {
+    #[command(subcommand)]
+    action: UsfAction,
+}
+
+#[derive(Debug, Subcommand)]
+enum UsfAction {
+    /// Exibe o relatório de estado normativo da USF P7 (`Freeze Gate: NOT_AUTHORIZED`, `USF-FND-003`)
+    Status {
+        /// Emite o relatório em formato JSON estruturado
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    /// Inspeciona o catálogo fechado canônico `CANONICAL_LAB_CATALOG` (25 laboratórios A–F)
+    Catalog {
+        /// Filtra por família (A, B, C, D, E ou F)
+        #[arg(long)]
+        family: Option<String>,
+        /// Emite o catálogo em formato JSON estruturado
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    /// Avalia uma solicitação de acesso FHS em modo fail-closed contra `FhsMountPolicy`
+    CheckFhs {
+        /// Caminho FHS solicitado (ex.: `/etc/hostname`, `/boot/vmlinuz`)
+        #[arg(long)]
+        path: String,
+        /// Operação FHS solicitada
+        #[arg(long, value_enum)]
+        op: CliFhsOp,
+        /// Zona de confiança solicitante (`Z0..Z6`)
+        #[arg(long, value_enum, default_value_t = CliTrustZone::Z1)]
+        zone: CliTrustZone,
+        /// Digest SHA-256 opcional (`sha256:<64 hex>`) exigido por `/opt` ou `/boot`
+        #[arg(long)]
+        digest: Option<String>,
+        /// Emite o relatório em formato JSON estruturado
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+    /// Valida um `EvidenceVerdict` em modo estritamente fail-closed (`USF-FND-003`)
+    CheckEvidence {
+        /// Identificador da evidência avaliada
+        #[arg(long)]
+        id: String,
+        /// Veredito normativo da evidência
+        #[arg(long, value_enum)]
+        verdict: CliEvidenceVerdict,
+        /// Emite o relatório em formato JSON estruturado
+        #[arg(long, default_value_t = false)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliFhsOp {
+    Read,
+    Write,
+    Execute,
+    DeviceIo,
+}
+
+impl From<CliFhsOp> for FhsAccessOp {
+    fn from(value: CliFhsOp) -> Self {
+        match value {
+            CliFhsOp::Read => Self::Read,
+            CliFhsOp::Write => Self::Write,
+            CliFhsOp::Execute => Self::Execute,
+            CliFhsOp::DeviceIo => Self::DeviceIo,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliTrustZone {
+    Z0,
+    Z1,
+    Z2,
+    Z3,
+    Z4,
+    Z5,
+    Z6,
+}
+
+impl From<CliTrustZone> for TrustZone {
+    fn from(value: CliTrustZone) -> Self {
+        match value {
+            CliTrustZone::Z0 => Self::Z0,
+            CliTrustZone::Z1 => Self::Z1,
+            CliTrustZone::Z2 => Self::Z2,
+            CliTrustZone::Z3 => Self::Z3,
+            CliTrustZone::Z4 => Self::Z4,
+            CliTrustZone::Z5 => Self::Z5,
+            CliTrustZone::Z6 => Self::Z6,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliEvidenceVerdict {
+    Pass,
+    Fail,
+    Inconclusive,
+    NotRun,
+    Blocked,
+    Invalid,
+}
+
+impl From<CliEvidenceVerdict> for EvidenceVerdict {
+    fn from(value: CliEvidenceVerdict) -> Self {
+        match value {
+            CliEvidenceVerdict::Pass => Self::Pass,
+            CliEvidenceVerdict::Fail => Self::Fail,
+            CliEvidenceVerdict::Inconclusive => Self::Inconclusive,
+            CliEvidenceVerdict::NotRun => Self::NotRun,
+            CliEvidenceVerdict::Blocked => Self::Blocked,
+            CliEvidenceVerdict::Invalid => Self::Invalid,
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
         Commands::Verify(args) => handle_verify(args),
         Commands::Daemon(args) => handle_daemon(args),
         Commands::Tui(args) => handle_tui(args),
+        Commands::Usf(args) => handle_usf(args),
         Commands::Completions(args) => handle_completions(args),
     }
 }
@@ -351,6 +482,147 @@ fn handle_tui(args: TuiArgs) -> ExitCode {
                 return ExitCode::FAILURE;
             }
             ExitCode::SUCCESS
+        }
+    }
+}
+
+fn handle_usf(args: UsfArgs) -> ExitCode {
+    match args.action {
+        UsfAction::Status { json } => {
+            let summary = usf_p7_status_summary();
+            if json {
+                match serde_json::to_string_pretty(&summary) {
+                    Ok(rendered) => println!("{rendered}"),
+                    Err(err) => {
+                        eprintln!("arkhe usf: erro ao serializar JSON: {err}");
+                        return ExitCode::from(1);
+                    }
+                }
+            } else {
+                println!("USF P7 · {}", summary.freeze_gate_label);
+                println!("{}", summary.authority_notice);
+                println!(
+                    "Catálogo canônico: {}/{} laboratórios | AC-Matrix: {}/{} ({:?}) | Caminhos FHS complementares: {} | Política FHS padrão válida: {}",
+                    summary.implemented_labs,
+                    summary.total_labs,
+                    summary.ac_gates_passed,
+                    summary.ac_gates_total,
+                    summary.telemetry_status,
+                    summary.fhs_complementary_paths,
+                    summary.default_fhs_policy_valid
+                );
+            }
+            if summary.default_fhs_policy_valid && summary.telemetry_status.is_verified() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            }
+        }
+        UsfAction::Catalog { family, json } => {
+            let mut summary = usf_p7_status_summary();
+            if let Some(fam) = family {
+                let fam_upper = fam.trim().to_ascii_uppercase();
+                if !matches!(fam_upper.as_str(), "A" | "B" | "C" | "D" | "E" | "F") {
+                    eprintln!(
+                        "FAIL_CLOSED: família '{fam}' inválida (esperado A, B, C, D, E ou F)"
+                    );
+                    return ExitCode::from(2);
+                }
+                summary.labs.retain(|lab| lab.family == fam_upper);
+                summary.total_labs = summary.labs.len();
+            }
+            if json {
+                match serde_json::to_string_pretty(&summary) {
+                    Ok(rendered) => println!("{rendered}"),
+                    Err(err) => {
+                        eprintln!("arkhe usf: erro ao serializar catálogo JSON: {err}");
+                        return ExitCode::from(1);
+                    }
+                }
+            } else {
+                println!(
+                    "USF P7 · Catálogo Canônico ({} laboratórios) · {}",
+                    summary.total_labs, summary.freeze_gate_label
+                );
+                println!("{}", summary.authority_notice);
+                for lab in &summary.labs {
+                    println!(
+                        "{} | Família {} ({}) | {} | {}",
+                        lab.lab_id, lab.family, lab.plane, lab.family_label, lab.domain
+                    );
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        UsfAction::CheckFhs {
+            path,
+            op,
+            zone,
+            digest,
+            json,
+        } => {
+            let trust_zone: TrustZone = zone.into();
+            let policy =
+                FhsMountPolicy::strict_for_zone(trust_zone).with_default_complementary_matrix();
+            let req = FhsAccessRequest {
+                path,
+                operation: op.into(),
+                caller_zone: trust_zone,
+                actor_is_root: false,
+                artifact_digest: digest,
+            };
+            let report = evaluate_fhs_access_fail_closed(&policy, &req, false);
+            if json {
+                match serde_json::to_string_pretty(&report) {
+                    Ok(rendered) => println!("{rendered}"),
+                    Err(err) => {
+                        eprintln!("arkhe usf: erro ao serializar relatório FHS JSON: {err}");
+                        return ExitCode::from(1);
+                    }
+                }
+            } else {
+                println!(
+                    "USF P7 FHS · {:?} {} ({:?}) -> {:?} | Freeze Gate: {}",
+                    report.operation,
+                    report.path,
+                    report.caller_zone,
+                    report.verdict,
+                    report.freeze_gate
+                );
+                println!("{}", report.authority_notice);
+                println!("Detalhe: {}", report.detail);
+            }
+            if report.allowed {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            }
+        }
+        UsfAction::CheckEvidence { id, verdict, json } => {
+            let report = validate_evidence_verdict_fail_closed(&id, verdict.into());
+            if json {
+                match serde_json::to_string_pretty(&report) {
+                    Ok(rendered) => println!("{rendered}"),
+                    Err(err) => {
+                        eprintln!(
+                            "arkhe usf: erro ao serializar relatório de evidência JSON: {err}"
+                        );
+                        return ExitCode::from(1);
+                    }
+                }
+            } else {
+                println!(
+                    "USF P7 Evidência · {} -> {:?} (aceita={}) | Freeze Gate: {}",
+                    report.evidence_id, report.verdict, report.accepted, report.freeze_gate
+                );
+                println!("{}", report.authority_notice);
+                println!("Detalhe: {}", report.detail);
+            }
+            if report.accepted {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            }
         }
     }
 }

@@ -30,9 +30,9 @@ pub use replication_manifest::{
 pub use verify::{
     gate_signed_rule_shift, verify_artifact_report, verify_envelope_report,
     verify_replication_manifest_json, verify_replication_manifest_report, verify_signed_rule_shift,
-    GateReport, RuleShiftError, RuleShiftSequenceTracker, SignedRuleShiftEnvelope,
-    VerificationEvidence, VerifiedRuleShift, VerifyExitCode, VerifyReport,
-    RULE_SHIFT_DOMAIN_SEPARATOR, RULE_SHIFT_FIPS204_CONTEXT,
+    verify_usf_evidence_report, verify_usf_fhs_policy_report, GateReport, RuleShiftError,
+    RuleShiftSequenceTracker, SignedRuleShiftEnvelope, VerificationEvidence, VerifiedRuleShift,
+    VerifyExitCode, VerifyReport, RULE_SHIFT_DOMAIN_SEPARATOR, RULE_SHIFT_FIPS204_CONTEXT,
 };
 
 /// Ciclo de vida compartilhado do verificador (`--health`, `--boot-check` e modo daemon),

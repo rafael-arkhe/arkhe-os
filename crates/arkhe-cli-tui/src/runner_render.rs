@@ -552,9 +552,9 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, locale: arkhe_l10n::Loca
     };
     let usf_action_line = match locale {
         arkhe_l10n::Locale::EnUs => {
-            "  [/] h/l · f · x/s/d/m   USF P7 Studio: 9 sub-views, filters, fail-closed actions & modals"
+            "  [/] h/l · f/g · n · e   USF P7 Studio: 9 sub-views, category/gate filters, NEG/XCF & JCS export"
         }
-        _ => "  [/] h/l · f · x/s/d/m   USF P7 Studio: 9 sub-visões, filtros, ações fail-closed e modais",
+        _ => "  [/] h/l · f/g · n · e   USF P7 Studio: 9 sub-visões, filtros categoria/portão, NEG/XCF e JCS",
     };
 
     let lines = vec![

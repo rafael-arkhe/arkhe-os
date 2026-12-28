@@ -12,7 +12,7 @@ Reversibilidade: 1-way | 2-way
 > - `1-way` (*porta de mão única*): decisão irreversível ou com custo elevado de reversão (por exemplo, alterações de formato criptográfico, migrações destrutivas de schema, quebra de contrato/ABI ou protocolo público). Exige análise rigorosa antes da aprovação.
 > - `2-way` (*porta de mão dupla*): decisão reversível com baixo custo operacional (por exemplo, ajuste de configuração, *feature flag*, refatoração interna sem quebra de contrato externo).
 >
-> **Escopo estratégico (`strategic_scope: institutional`):** obrigatório em novos ADRs institucionais que toquem **governança, criptografia, rede, regulação ou custódia**. O verificador `check_adr_epistemic.py` (executado em `.github/workflows/ci.yml`) falha fechado caso a seção `## Contexto Geopolítico, Histórico e de Sistemas de Poder` ou qualquer dos 4 eixos obrigatórios esteja ausente.
+> **Escopo estratégico (`strategic_scope: institutional`):** obrigatório em novos ADRs `ADR-SYS-*` que toquem **governança, criptografia, rede, regulação ou custódia**. O validador canônico `check_adr_epistemic.py` (`rafael-arkhe/arkhe-chain`) falha fechado caso a seção `## Contexto Geopolítico, Histórico e de Sistemas de Poder` (com seus 4 eixos obrigatórios) esteja ausente.
 >
 > **Numeração e registro:** novos ADRs do `arkhe-os` são criados em `architecture/adr/` usando o padrão `ADR-SYS-<NÚMERO>-<slug-em-kebab-case>.md`, mantendo paridade estrutural com o template canônico em `rafael-arkhe/arkhe-chain/docs/adr/0000-template.md`.
 
@@ -22,7 +22,7 @@ Descreva de forma objetiva o problema arquitetural, as restrições técnicas, o
 
 ## Contexto Geopolítico, Histórico e de Sistemas de Poder
 
-> **Aplicabilidade e fronteira com `POL-G1..G3`:** obrigatória para `ADR-032+` e para ADRs marcados com `strategic_scope: institutional` (governança, criptografia, rede, regulação ou custódia). Esta seção audita o contexto estratégico da decisão arquitetural sem sobrepor os portões empíricos `POL-G1..G3` (economia política específica da AGI validada em bundles de evidência de release). Caso algum subitem não se aplique, justifique explicitamente — nunca omita o tópico.
+> **Aplicabilidade e fronteira com `POL-G1..G3`:** obrigatória para novos ADRs `ADR-SYS-*` marcados com `strategic_scope: institutional` (governança, criptografia, rede, regulação ou custódia). Esta seção audita o contexto estratégico da decisão arquitetural sem sobrepor os portões empíricos `POL-G1..G3` (economia política específica da AGI validada em bundles de evidência de release). Caso algum subitem não se aplique, justifique explicitamente — nunca omita o tópico.
 
 1. **Exposição geopolítica e conflito de leis:** analise riscos de sanções econômicas, controles de exportação (criptografia, hardware TEE/TPM, pesos ou nuvem soberana) e conflitos normativos entre jurisdições (`BR`/`EU`/`US`), incluindo mitigação de dependência jurisdicional única.
 2. **Filosofia política e sistemas de poder:** declare quem detém poder de veto, como opera a separação de poderes, quais são os mecanismos de reversibilidade institucional e quais controles impedem captura regulatória, estatal ou corporativa.

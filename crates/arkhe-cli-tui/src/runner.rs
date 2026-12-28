@@ -513,6 +513,32 @@ fn dispatch_action(
             app.usf_table_state.select(Some(0));
             app.set_notice(notice);
         }
+        KeyAction::UsfCycleGateFilter => {
+            let notice = app.usf.cycle_normative_gate_filter();
+            app.usf_table_state.select(Some(0));
+            app.set_notice(notice);
+        }
+        KeyAction::UsfToggleNegCatalog => {
+            let notice = app.usf.toggle_conformance_neg_catalog();
+            app.usf_table_state.select(Some(0));
+            app.close_detail();
+            app.set_notice(notice);
+        }
+        KeyAction::UsfExportJcs => {
+            let dir = resolve_snapshot_dir(app);
+            match app.usf.export_jcs_fail_closed(&app.filter_query, &dir) {
+                Ok((path, artifact)) => {
+                    let short_digest: String = artifact.sha256_digest.chars().take(23).collect();
+                    app.set_notice(format!(
+                        "JCS RFC 8785 exportado: {} ({short_digest}…)",
+                        path.display()
+                    ));
+                }
+                Err(err) => {
+                    app.set_notice(err.to_string());
+                }
+            }
+        }
         KeyAction::UsfPrimaryAction => match app.usf.trigger_primary_action() {
             screens::UsfActionOutcome::Notice(msg) => app.set_notice(msg),
             screens::UsfActionOutcome::RequireConfirm(action) => {

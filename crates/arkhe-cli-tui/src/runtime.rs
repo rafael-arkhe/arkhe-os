@@ -1037,6 +1037,8 @@ mod tests {
         handles.1.abort();
     }
 
+    static PROXY_ENV_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn http_client_ignores_env_proxy_for_bearer_token() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1140,6 +1142,9 @@ mod tests {
 
         let secret_token = "token-secreto-nao-vazar-para-proxy";
         let proxy_url = format!("http://{proxy_addr}");
+        let _env_lock = PROXY_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let _env_guard = EnvVarGuard::set(&[
             ("HTTP_PROXY", Some(proxy_url.as_str())),
             ("http_proxy", Some(proxy_url.as_str())),
@@ -1434,5 +1439,272 @@ mod tests {
             chain.contains("resolução DNS bloqueada"),
             "erro deve indicar bloqueio pelo SafeDnsResolver em build_http_client, obtido: {chain}"
         );
+    }
+
+    struct ScopedEnvVars {
+        saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    }
+
+    impl ScopedEnvVars {
+        fn capture(keys: &[&'static str]) -> Self {
+            let saved = keys
+                .iter()
+                .map(|&k| (k, std::env::var_os(k)))
+                .collect::<Vec<_>>();
+            Self { saved }
+        }
+    }
+
+    impl Drop for ScopedEnvVars {
+        fn drop(&mut self) {
+            for (k, v) in &self.saved {
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn http_proxy_env_does_not_hijack_bearer_token_or_bypass_dns() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let proxy_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let proxy_captured_auth = Arc::new(Mutex::new(None::<String>));
+        let origin_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let origin_seen_auth = Arc::new(Mutex::new(None::<String>));
+
+        let proxy_hits_srv = Arc::clone(&proxy_hits);
+        let proxy_captured_srv = Arc::clone(&proxy_captured_auth);
+        let origin_hits_srv = Arc::clone(&origin_hits);
+        let origin_seen_srv = Arc::clone(&origin_seen_auth);
+
+        let (proxy_addr, origin_addr, handles) = rt.block_on(async move {
+            let proxy_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind proxy listener");
+            let proxy_addr = proxy_listener.local_addr().expect("proxy addr");
+            let proxy_handle = tokio::spawn(async move {
+                while let Ok((mut stream, _)) = proxy_listener.accept().await {
+                    proxy_hits_srv.fetch_add(1, Ordering::SeqCst);
+                    let mut buf = [0u8; 4096];
+                    let n = tokio::time::timeout(
+                        Duration::from_millis(500),
+                        stream.read(&mut buf),
+                    )
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    if req.to_ascii_lowercase().contains("authorization: bearer") {
+                        if let Ok(mut guard) = proxy_captured_srv.lock() {
+                            *guard = Some(req);
+                        }
+                    }
+                    let body = r#"[{"name":"kernel","state":"UP","detail":"hijacked-by-proxy"}]"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                }
+            });
+
+            let origin_app = Router::new().route(
+                "/status",
+                get(move |headers: HeaderMap| {
+                    let hits = Arc::clone(&origin_hits_srv);
+                    let seen = Arc::clone(&origin_seen_srv);
+                    async move {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        if let Some(auth) =
+                            headers.get("authorization").and_then(|v| v.to_str().ok())
+                        {
+                            if let Ok(mut guard) = seen.lock() {
+                                *guard = Some(auth.to_string());
+                            }
+                        }
+                        Json(serde_json::json!([
+                            {"name": "kernel", "state": "UP", "detail": "origin-direct"}
+                        ]))
+                    }
+                }),
+            );
+            let origin_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind origin");
+            let origin_addr = origin_listener.local_addr().expect("origin addr");
+            let origin_handle = tokio::spawn(async move {
+                let _ = axum::serve(origin_listener, origin_app).await;
+            });
+
+            (proxy_addr, origin_addr, (proxy_handle, origin_handle))
+        });
+
+        let _env_lock = PROXY_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _env_guard = ScopedEnvVars::capture(&[
+            "HTTP_PROXY",
+            "http_proxy",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+            "NO_PROXY",
+            "no_proxy",
+        ]);
+        let proxy_url = format!("http://{proxy_addr}");
+        std::env::set_var("HTTP_PROXY", &proxy_url);
+        std::env::set_var("http_proxy", &proxy_url);
+        std::env::remove_var("NO_PROXY");
+        std::env::remove_var("no_proxy");
+
+        let config = RuntimeConfig::new(format!("http://{origin_addr}"))
+            .with_telemetry_token(Some("token-secreto-nao-sequestrar-proxy".to_string()));
+        let source = RuntimeDataSource::from_config_without_polling(config);
+        source.poll_once();
+
+        let conn = source.connection_info();
+        handles.0.abort();
+        handles.1.abort();
+
+        assert_eq!(
+            proxy_hits.load(Ordering::SeqCst),
+            0,
+            "HTTP_PROXY não pode interceptar requisições quando build_http_client() aplica .no_proxy()"
+        );
+        assert!(
+            proxy_captured_auth.lock().expect("lock").is_none(),
+            "Authorization: Bearer nunca pode ser enviado ao proxy configurado em HTTP_PROXY"
+        );
+        assert!(
+            origin_hits.load(Ordering::SeqCst) >= 1,
+            "requisição deve alcançar diretamente o servidor de origem"
+        );
+        assert_eq!(
+            origin_seen_auth.lock().expect("lock").as_deref(),
+            Some("Bearer token-secreto-nao-sequestrar-proxy"),
+            "origem legítima deve receber o Bearer token diretamente"
+        );
+        assert_eq!(
+            conn.mode,
+            DataSourceMode::Live,
+            "polling direto sem proxy deve concluir como Live"
+        );
+    }
+
+    #[test]
+    fn dns_resolver_blocks_private_cgnat_and_ula_by_default() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let blocked_private_cases: &[(&str, Vec<SocketAddr>)] = &[
+            (
+                "rebind-rfc1918-10.example.com",
+                vec!["10.0.0.5:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-rfc1918-172.example.com",
+                vec!["172.16.10.1:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-rfc1918-192.example.com",
+                vec!["192.168.1.10:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-cgnat.example.com",
+                vec!["100.64.0.1:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-cgnat-upper.example.com",
+                vec!["100.127.255.254:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-ula-fc.example.com",
+                vec!["[fc00::1]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-ula-fd.example.com",
+                vec!["[fd12:3456:789a::1]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-v4mapped-rfc1918.example.com",
+                vec!["[::ffff:10.0.0.5]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-v4mapped-cgnat.example.com",
+                vec!["[::ffff:100.64.0.1]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-loopback-v4.example.com",
+                vec!["127.0.0.1:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-loopback-v6.example.com",
+                vec!["[::1]:443".parse().expect("addr")],
+            ),
+        ];
+
+        for (host, addrs) in blocked_private_cases {
+            let resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }));
+            let name: Name = host.parse().expect("valid dns name");
+            let result = rt.block_on(resolver.resolve(name));
+            assert!(
+                result.is_err(),
+                "resolução DNS de '{host}' para {addrs:?} deveria ser bloqueada fora do modo explícito de rede privada/loopback"
+            );
+
+            let private_resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }))
+            .with_private_network(true);
+            let name_private: Name = host.parse().expect("valid dns name");
+            let resolved: Vec<SocketAddr> = rt
+                .block_on(private_resolver.resolve(name_private))
+                .expect("modo explícito de rede privada deve permitir RFC1918/CGNAT/ULA/loopback")
+                .collect();
+            assert_eq!(resolved, *addrs);
+        }
+
+        // Mesmo no modo explícito de rede privada, link-local e metadados continuam bloqueados.
+        for (host, addrs) in [
+            (
+                "private-still-blocks-imds.internal",
+                vec!["169.254.169.254:443".parse::<SocketAddr>().expect("addr")],
+            ),
+            (
+                "private-still-blocks-aws-v6.internal",
+                vec!["[fd00:ec2::254]:443".parse::<SocketAddr>().expect("addr")],
+            ),
+            (
+                "private-still-blocks-fe80.internal",
+                vec!["[fe80::1]:443".parse::<SocketAddr>().expect("addr")],
+            ),
+        ] {
+            let private_resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }))
+            .with_private_network(true);
+            let name: Name = host.parse().expect("valid dns name");
+            assert!(
+                rt.block_on(private_resolver.resolve(name)).is_err(),
+                "modo explícito de rede privada nunca deve liberar link-local/IMDS para '{host}'"
+            );
+        }
     }
 }

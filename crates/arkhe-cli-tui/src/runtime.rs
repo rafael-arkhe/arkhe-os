@@ -1,9 +1,11 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use arkhe_os_core::telemetry::{current_traceparent, parse_traceparent_str};
 
 use arkhe_runtime_client::{
     ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
@@ -269,6 +271,70 @@ impl Drop for RuntimeDataSource {
             let _ = handle.join();
         }
     }
+}
+
+static TRACE_FALLBACK_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+/// Captura o cabeçalho W3C `traceparent` do contexto OpenTelemetry ativo ou gera
+/// um identificador W3C válido (`00-<32hex>-<16hex>-01`) para o ciclo atual de
+/// polling quando a TUI executa sem subscriber OTel configurado.
+///
+/// Complexidade: `O(1)` em tempo e espaço (string fixa de 55 bytes).
+pub fn snapshot_traceparent() -> String {
+    if let Some(raw) = current_traceparent() {
+        let trimmed = raw.trim();
+        if parse_traceparent_str(trimmed).is_some() {
+            return trimmed.to_ascii_lowercase();
+        }
+    }
+
+    let seq = TRACE_FALLBACK_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"arkhe-cli-tui:w3c-traceparent:v1");
+    hasher.update(&seq.to_le_bytes());
+    hasher.update(&pid.to_le_bytes());
+    hasher.update(&nanos.to_le_bytes());
+    let digest = hasher.finalize();
+    let bytes = digest.as_bytes();
+
+    let mut trace_id = [0u8; 16];
+    trace_id.copy_from_slice(&bytes[0..16]);
+    if trace_id.iter().all(|&b| b == 0) {
+        trace_id[15] = 1;
+    }
+
+    let mut parent_id = [0u8; 8];
+    parent_id.copy_from_slice(&bytes[16..24]);
+    if parent_id.iter().all(|&b| b == 0) {
+        parent_id[7] = 1;
+    }
+
+    format!("00-{}-{}-01", hex::encode(trace_id), hex::encode(parent_id))
+}
+
+/// Constrói uma requisição `GET` de telemetria aplicando autenticação Bearer
+/// (quando configurada) e propagação fail-closed do cabeçalho W3C `traceparent`.
+pub fn build_telemetry_get(
+    client: &reqwest::Client,
+    url: &str,
+    bearer_token: Option<&str>,
+    traceparent: &str,
+) -> reqwest::RequestBuilder {
+    let mut req = client.get(url);
+    if let Some(token) = bearer_token {
+        req = req.bearer_auth(token);
+    }
+    let trimmed = traceparent.trim();
+    if parse_traceparent_str(trimmed).is_some() {
+        req = req.header("traceparent", trimmed.to_ascii_lowercase());
+    }
+    req
 }
 
 async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> RuntimeSnapshot {
@@ -1706,5 +1772,210 @@ mod tests {
                 "modo explícito de rede privada nunca deve liberar link-local/IMDS para '{host}'"
             );
         }
+    }
+
+    #[test]
+    fn fetch_snapshot_propagates_valid_w3c_traceparent_across_all_endpoints() {
+        use arkhe_os_core::telemetry::parse_traceparent;
+        use std::collections::HashMap;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        // Contrato do helper: rejeita fail-closed traceparent inválido/zerado.
+        let probe_client =
+            build_http_client(Duration::from_millis(200), Duration::from_millis(200))
+                .expect("build_http_client");
+        for bad_tp in [
+            "",
+            "malformed",
+            "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+            "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        ] {
+            let built =
+                build_telemetry_get(&probe_client, "http://127.0.0.1:8081/status", None, bad_tp)
+                    .build()
+                    .expect("build request");
+            assert!(
+                built.headers().get("traceparent").is_none(),
+                "traceparent inválido '{bad_tp}' não pode ser injetado no cabeçalho HTTP"
+            );
+        }
+
+        let generated = snapshot_traceparent();
+        assert_eq!(generated.len(), 55, "traceparent W3C deve possuir 55 bytes");
+        assert!(
+            parse_traceparent_str(&generated).is_some(),
+            "snapshot_traceparent() deve gerar traceparent W3C válido: {generated}"
+        );
+
+        let recorded: Arc<Mutex<HashMap<&'static str, Vec<Option<(String, String)>>>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+
+        let rec_status = Arc::clone(&recorded);
+        let rec_budget = Arc::clone(&recorded);
+        let rec_worm = Arc::clone(&recorded);
+        let rec_invariants = Arc::clone(&recorded);
+        let rec_acal = Arc::clone(&recorded);
+
+        let (addr, server_handle) = rt.block_on(async move {
+            let app = Router::new()
+                .route(
+                    "/status",
+                    get(move |headers: HeaderMap| {
+                        let rec = Arc::clone(&rec_status);
+                        async move {
+                            rec.lock()
+                                .expect("lock")
+                                .entry("/status")
+                                .or_default()
+                                .push(parse_traceparent(&headers));
+                            Json(serde_json::json!([
+                                {"name": "kernel", "state": "UP", "detail": "ready"}
+                            ]))
+                        }
+                    }),
+                )
+                .route(
+                    "/v1/budget",
+                    get(move |headers: HeaderMap| {
+                        let rec = Arc::clone(&rec_budget);
+                        async move {
+                            rec.lock()
+                                .expect("lock")
+                                .entry("/v1/budget")
+                                .or_default()
+                                .push(parse_traceparent(&headers));
+                            Json(serde_json::json!({
+                                "configured": true,
+                                "used": 1.25,
+                                "total": 10.0
+                            }))
+                        }
+                    }),
+                )
+                .route(
+                    "/v1/wormgraph/events",
+                    get(move |headers: HeaderMap| {
+                        let rec = Arc::clone(&rec_worm);
+                        async move {
+                            rec.lock()
+                                .expect("lock")
+                                .entry("/v1/wormgraph/events")
+                                .or_default()
+                                .push(parse_traceparent(&headers));
+                            Json(serde_json::json!({
+                                "total": 0,
+                                "events": []
+                            }))
+                        }
+                    }),
+                )
+                .route(
+                    "/v1/invariants",
+                    get(move |headers: HeaderMap| {
+                        let rec = Arc::clone(&rec_invariants);
+                        async move {
+                            rec.lock()
+                                .expect("lock")
+                                .entry("/v1/invariants")
+                                .or_default()
+                                .push(parse_traceparent(&headers));
+                            Json(serde_json::json!([]))
+                        }
+                    }),
+                )
+                .route(
+                    "/v1/acal/snapshot",
+                    get(move |headers: HeaderMap| {
+                        let rec = Arc::clone(&rec_acal);
+                        async move {
+                            rec.lock()
+                                .expect("lock")
+                                .entry("/v1/acal/snapshot")
+                                .or_default()
+                                .push(parse_traceparent(&headers));
+                            Json(serde_json::json!({}))
+                        }
+                    }),
+                );
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind");
+            let addr = listener.local_addr().expect("addr");
+            let handle = tokio::spawn(async move {
+                let _ = axum::serve(listener, app).await;
+            });
+            (addr, handle)
+        });
+
+        let config = RuntimeConfig::new(format!("http://{addr}"));
+        let source = RuntimeDataSource::from_config_without_polling(config);
+        source.poll_once();
+        source.poll_once();
+
+        server_handle.abort();
+
+        let captured = recorded.lock().expect("lock");
+        let endpoints = [
+            "/status",
+            "/v1/budget",
+            "/v1/wormgraph/events",
+            "/v1/invariants",
+            "/v1/acal/snapshot",
+        ];
+
+        for ep in endpoints {
+            let entries = captured
+                .get(ep)
+                .unwrap_or_else(|| panic!("endpoint {ep} deve ter sido consultado no polling"));
+            assert_eq!(
+                entries.len(),
+                2,
+                "endpoint {ep} deve registrar exatamente 2 ciclos de polling"
+            );
+            for (tick, parsed) in entries.iter().enumerate() {
+                assert!(
+                    parsed.is_some(),
+                    "endpoint {ep} no ciclo {tick} deve receber cabeçalho W3C traceparent válido"
+                );
+            }
+        }
+
+        for tick in 0..2 {
+            let status_tid = captured["/status"][tick]
+                .as_ref()
+                .expect("traceparent válido em /status")
+                .0
+                .as_str();
+            for ep in [
+                "/v1/budget",
+                "/v1/wormgraph/events",
+                "/v1/invariants",
+                "/v1/acal/snapshot",
+            ] {
+                let ep_tid = captured[ep][tick]
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("traceparent válido em {ep}"))
+                    .0
+                    .as_str();
+                assert_eq!(
+                    ep_tid, status_tid,
+                    "endpoint {ep} no ciclo {tick} deve compartilhar o mesmo trace_id de /status"
+                );
+            }
+        }
+
+        let tick0_tid = &captured["/status"][0].as_ref().expect("tick 0").0;
+        let tick1_tid = &captured["/status"][1].as_ref().expect("tick 1").0;
+        assert_ne!(
+            tick0_tid, tick1_tid,
+            "ciclos consecutivos de fetch_snapshot devem gerar trace_id distintos"
+        );
     }
 }

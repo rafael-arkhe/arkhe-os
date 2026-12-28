@@ -9,7 +9,7 @@ trap 'rm -rf "$TMP_BASE"' EXIT
 
 create_valid_fixture() {
     local fixture_dir="$1"
-    mkdir -p "$fixture_dir/crates/demo" "$fixture_dir/docs"
+    mkdir -p "$fixture_dir/crates/demo" "$fixture_dir/docs" "$fixture_dir/.github/workflows"
 
     cat <<'EOF' > "$fixture_dir/Cargo.toml"
 [workspace]
@@ -35,17 +35,45 @@ git clone https://github.com/rafael-arkhe/arkhe-os.git
 cd arkhe-os
 ```
 EOF
+
+    cat <<'EOF' > "$fixture_dir/.github/workflows/packaging.yml"
+name: Packaging
+jobs:
+  docker:
+    steps:
+      - name: "Varredura Trivy da imagem (fail-closed)"
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+EOF
+
+    cat <<'EOF' > "$fixture_dir/.github/workflows/security.yml"
+name: Security
+jobs:
+  trivy-fs:
+    steps:
+      - name: "Varredura Trivy filesystem (fail-closed)"
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scanners: vuln,misconfig,secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+EOF
 }
 
-echo "[1/4] Validando execução positiva no repositório atual..."
+echo "[1/8] Validando execução positiva no repositório atual..."
 bash "$CHECK_SCRIPT"
 
-echo "[2/4] Validando execução positiva em fixture limpa..."
+echo "[2/8] Validando execução positiva em fixture limpa..."
 clean_fixture="$TMP_BASE/clean"
 create_valid_fixture "$clean_fixture"
 ARKHE_CONSISTENCY_REPO_ROOT="$clean_fixture" bash "$CHECK_SCRIPT"
 
-echo "[3/4] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
+echo "[3/8] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
 docs_legacy_fixture="$TMP_BASE/docs-legacy"
 create_valid_fixture "$docs_legacy_fixture"
 cat <<'EOF' > "$docs_legacy_fixture/docs/MOBILE_INSTALLATION.md"
@@ -67,7 +95,7 @@ if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     exit 1
 fi
 
-echo "[4/4] Validando falha fail-closed com URL legada em README.md..."
+echo "[4/8] Validando falha fail-closed com URL legada em README.md..."
 readme_legacy_fixture="$TMP_BASE/readme-legacy"
 create_valid_fixture "$readme_legacy_fixture"
 printf '\ngit clone https://github.com/arkhe-os/arkhe.git\n' >> "$readme_legacy_fixture/README.md"
@@ -78,6 +106,82 @@ if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$readme_legacy_fixture" bash "$CHECK_S
 fi
 if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     echo "ERRO: falha inesperada (não mencionou github.com/arkhe-os/arkhe.git):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[5/8] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em packaging.yml..."
+pkg_no_trivy_fixture="$TMP_BASE/pkg-no-trivy"
+create_valid_fixture "$pkg_no_trivy_fixture"
+cat <<'EOF' > "$pkg_no_trivy_fixture/.github/workflows/packaging.yml"
+name: Packaging
+jobs:
+  docker:
+    steps:
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          exit-code: '1'
+EOF
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$pkg_no_trivy_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar sem aquasecurity/trivy-action@<SHA40> em packaging.yml!" >&2
+    exit 1
+fi
+if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou aquasecurity/trivy-action@<SHA40>):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[6/8] Validando falha fail-closed sem exit-code: '1' em packaging.yml..."
+pkg_no_exit_fixture="$TMP_BASE/pkg-no-exit"
+create_valid_fixture "$pkg_no_exit_fixture"
+grep -v "exit-code: '1'" "$pkg_no_exit_fixture/.github/workflows/packaging.yml" > "$pkg_no_exit_fixture/.github/workflows/packaging.yml.tmp"
+mv "$pkg_no_exit_fixture/.github/workflows/packaging.yml.tmp" "$pkg_no_exit_fixture/.github/workflows/packaging.yml"
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$pkg_no_exit_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar sem exit-code: '1' em packaging.yml!" >&2
+    exit 1
+fi
+if ! grep -Fq "exit-code: '1'" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou exit-code: '1'):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[7/8] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em security.yml..."
+sec_no_trivy_fixture="$TMP_BASE/sec-no-trivy"
+create_valid_fixture "$sec_no_trivy_fixture"
+cat <<'EOF' > "$sec_no_trivy_fixture/.github/workflows/security.yml"
+name: Security
+jobs:
+  audit:
+    steps:
+      - run: cargo audit
+EOF
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$sec_no_trivy_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar sem aquasecurity/trivy-action@<SHA40> em security.yml!" >&2
+    exit 1
+fi
+if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou aquasecurity/trivy-action@<SHA40>):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[8/8] Validando falha fail-closed sem exit-code: '1' em security.yml..."
+sec_no_exit_fixture="$TMP_BASE/sec-no-exit"
+create_valid_fixture "$sec_no_exit_fixture"
+grep -v "exit-code: '1'" "$sec_no_exit_fixture/.github/workflows/security.yml" > "$sec_no_exit_fixture/.github/workflows/security.yml.tmp"
+mv "$sec_no_exit_fixture/.github/workflows/security.yml.tmp" "$sec_no_exit_fixture/.github/workflows/security.yml"
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$sec_no_exit_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar sem exit-code: '1' em security.yml!" >&2
+    exit 1
+fi
+if ! grep -Fq "exit-code: '1'" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou exit-code: '1'):" >&2
     echo "$output" >&2
     exit 1
 fi

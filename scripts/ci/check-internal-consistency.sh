@@ -101,4 +101,33 @@ if [ "$legacy_url_found" -ne 0 ]; then
     exit 1
 fi
 
+# 6. Confirmar varredura Trivy fail-closed pinada em SHA-40 nos workflows de packaging e security
+echo "6. Verificando passo Trivy fail-closed (SHA-40 + exit-code: '1') em packaging.yml e security.yml..."
+trivy_missing=0
+
+check_trivy_workflow() {
+    local rel_wf="$1"
+    local wf_file="$REPO_ROOT/$rel_wf"
+    if [ ! -f "$wf_file" ]; then
+        echo "Erro: Workflow obrigatório '$rel_wf' não encontrado!"
+        trivy_missing=1
+        return
+    fi
+    if ! grep -Eq '^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*aquasecurity/trivy-action@[0-9a-f]{40}([[:space:]]|$|#)' "$wf_file"; then
+        echo "Erro: '$rel_wf' deve declarar 'aquasecurity/trivy-action@<SHA40>' pinado em 40 caracteres hexadecimais!"
+        trivy_missing=1
+    fi
+    if ! grep -Eq "^[[:space:]]*exit-code:[[:space:]]*'1'([[:space:]]*#.*)?$" "$wf_file"; then
+        echo "Erro: '$rel_wf' deve declarar \"exit-code: '1'\" (fail-closed) na varredura Trivy!"
+        trivy_missing=1
+    fi
+}
+
+check_trivy_workflow ".github/workflows/packaging.yml"
+check_trivy_workflow ".github/workflows/security.yml"
+
+if [ "$trivy_missing" -ne 0 ]; then
+    exit 1
+fi
+
 echo "Consistência interna OK."

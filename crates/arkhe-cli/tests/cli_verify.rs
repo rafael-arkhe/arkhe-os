@@ -493,3 +493,116 @@ fn arkhe_cli_verify_rejects_pickle_and_invalid_portable_artifacts_fail_closed() 
     let json_ssti: Value = serde_json::from_slice(&out_ssti.stdout).expect("JSON válido");
     assert_eq!(json_ssti["gates"][0]["code"], "GATE_FORBIDDEN_SSTI");
 }
+
+#[test]
+fn cli_usf_p7_commands_enforce_canonical_catalog_and_fail_closed_gates() {
+    // 1. arkhe usf status --json -> telemetria viva 25/25, 16/16 AC PASS, Freeze Gate NOT_AUTHORIZED, USF-FND-003
+    let status_out = Command::new(arkhe_bin())
+        .args(["usf", "status", "--json"])
+        .output()
+        .expect("executar arkhe usf status");
+    assert_eq!(status_out.status.code(), Some(0));
+    let status_json: Value = serde_json::from_slice(&status_out.stdout).expect("JSON válido");
+    assert_eq!(status_json["total_labs"], 25);
+    assert_eq!(status_json["implemented_labs"], 25);
+    assert_eq!(status_json["passed_labs"], 25);
+    assert_eq!(status_json["ac_gates_total"], 16);
+    assert_eq!(status_json["ac_gates_passed"], 16);
+    assert_eq!(status_json["telemetry_status"], "VERIFIED");
+    assert!(status_json["telemetry_jcs_sha256"]
+        .as_str()
+        .unwrap_or_default()
+        .starts_with("sha256:"));
+    assert_eq!(status_json["freeze_gate"], "NOT_AUTHORIZED");
+    assert_eq!(
+        status_json["freeze_gate_label"],
+        "Freeze Gate: NOT_AUTHORIZED"
+    );
+    assert_eq!(status_json["policy_authority"], "USF-FND-003");
+    assert!(status_json["authority_notice"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("Sem autoridade de segurança"));
+
+    // 2. arkhe usf catalog --family A --json -> 5 labs da Família A (todos 5/5 implementados e PASS)
+    let cat_out = Command::new(arkhe_bin())
+        .args(["usf", "catalog", "--family", "A", "--json"])
+        .output()
+        .expect("executar arkhe usf catalog");
+    assert_eq!(cat_out.status.code(), Some(0));
+    let cat_json: Value = serde_json::from_slice(&cat_out.stdout).expect("JSON válido");
+    assert_eq!(cat_json["total_labs"], 5);
+    assert_eq!(cat_json["implemented_labs"], 5);
+    assert_eq!(cat_json["passed_labs"], 5);
+
+    // 3. arkhe usf check-fhs: leitura em /etc permitida (exit 0), escrita em /boot bloqueada (exit 2)
+    let fhs_ok = Command::new(arkhe_bin())
+        .args([
+            "usf",
+            "check-fhs",
+            "--path",
+            "/etc/hostname",
+            "--op",
+            "read",
+            "--zone",
+            "z1",
+            "--json",
+        ])
+        .output()
+        .expect("executar arkhe usf check-fhs permitido");
+    assert_eq!(fhs_ok.status.code(), Some(0));
+    let fhs_ok_json: Value = serde_json::from_slice(&fhs_ok.stdout).expect("JSON válido");
+    assert_eq!(fhs_ok_json["allowed"], true);
+    assert_eq!(fhs_ok_json["verdict"], "PASS");
+
+    let fhs_deny = Command::new(arkhe_bin())
+        .args([
+            "usf",
+            "check-fhs",
+            "--path",
+            "/boot/vmlinuz",
+            "--op",
+            "write",
+            "--zone",
+            "z1",
+            "--json",
+        ])
+        .output()
+        .expect("executar arkhe usf check-fhs bloqueado");
+    assert_eq!(fhs_deny.status.code(), Some(2));
+    let fhs_deny_json: Value = serde_json::from_slice(&fhs_deny.stdout).expect("JSON válido");
+    assert_eq!(fhs_deny_json["allowed"], false);
+    assert_eq!(fhs_deny_json["verdict"], "BLOCKED");
+
+    // 4. arkhe usf check-evidence: PASS -> exit 0, INCONCLUSIVE -> exit 2 (fail-closed)
+    let ev_pass = Command::new(arkhe_bin())
+        .args([
+            "usf",
+            "check-evidence",
+            "--id",
+            "ev-cli-01",
+            "--verdict",
+            "pass",
+            "--json",
+        ])
+        .output()
+        .expect("executar arkhe usf check-evidence pass");
+    assert_eq!(ev_pass.status.code(), Some(0));
+
+    let ev_inc = Command::new(arkhe_bin())
+        .args([
+            "usf",
+            "check-evidence",
+            "--id",
+            "ev-cli-02",
+            "--verdict",
+            "inconclusive",
+            "--json",
+        ])
+        .output()
+        .expect("executar arkhe usf check-evidence inconclusive");
+    assert_eq!(ev_inc.status.code(), Some(2));
+    let ev_inc_json: Value = serde_json::from_slice(&ev_inc.stdout).expect("JSON válido");
+    assert_eq!(ev_inc_json["accepted"], false);
+    assert_eq!(ev_inc_json["verdict"], "INCONCLUSIVE");
+}

@@ -26,6 +26,9 @@ pub const RESOURCE_URI_RUNTIME_HEALTH: &str = "arkhe://runtime/health";
 /// URI canônica do recurso somente leitura de metadados e capacidades do servidor MCP.
 pub const RESOURCE_URI_SERVER_INFO: &str = "arkhe://server/info";
 
+/// URI canônica do recurso somente leitura de estado normativo e telemetria viva 25/25 da USF P7 (`USF-FND-003`).
+pub const RESOURCE_URI_USF_STATUS: &str = "arkhe://usf/status";
+
 pub use crate::catalog::{
     CanonicalMcpToolCatalog, CanonicalToolEntry, CanonicalToolId, CatalogValidationError,
     ToolAnnotations, ToolDefinition,
@@ -79,6 +82,13 @@ pub fn resource_descriptors() -> Vec<ResourceDescriptor> {
             uri: RESOURCE_URI_SERVER_INFO.to_string(),
             name: "Metadados do servidor Arkhe MCP".to_string(),
             description: "Metadados somente leitura do servidor MCP, versões de protocolo suportadas e capacidades anunciadas."
+                .to_string(),
+            mime_type: "application/json".to_string(),
+        },
+        ResourceDescriptor {
+            uri: RESOURCE_URI_USF_STATUS.to_string(),
+            name: "Estado normativo da USF P7".to_string(),
+            description: "Resumo somente leitura da telemetria viva 25/25 (AC-01..AC-16), catálogo canônico USF P7 e política FHS padrão sob USF-FND-003 (Freeze Gate: NOT_AUTHORIZED)."
                 .to_string(),
             mime_type: "application/json".to_string(),
         },
@@ -209,7 +219,133 @@ fn static_resource_payload(uri: &str) -> Option<Value> {
             "protocolVersions": [MCP_PROTOCOL_VERSION_LATEST, MCP_PROTOCOL_VERSION_LEGACY],
             "capabilities": ServerCapabilities::default(),
         })),
+        RESOURCE_URI_USF_STATUS => Some(json!({
+            "service": "arkhe-ai-mcp",
+            "usf": arkhe_usf::usf_p7_status_summary(),
+        })),
         _ => None,
+    }
+}
+
+fn eval_usf_status_tool(arguments: Option<&Value>) -> (Value, bool) {
+    let summary = arkhe_usf::usf_p7_status_summary();
+    let Some(obj) = arguments.and_then(Value::as_object) else {
+        return (
+            json!({
+                "service": "arkhe-ai-mcp",
+                "usf": summary,
+            }),
+            false,
+        );
+    };
+    if obj.is_empty() {
+        return (
+            json!({
+                "service": "arkhe-ai-mcp",
+                "usf": summary,
+            }),
+            false,
+        );
+    }
+
+    let Some(path) = obj
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    else {
+        return (
+            json!({
+                "error_code": "USF_INVALID_FHS_REQUEST",
+                "error": "FAIL_CLOSED: informe `path` não vazio ao avaliar FhsMountPolicy em `arkhe_usf_status`.",
+                "policy_authority": arkhe_usf::USF_POLICY_AUTHORITY_ID,
+                "freeze_gate": arkhe_usf::USF_FREEZE_GATE_CODE,
+            }),
+            true,
+        );
+    };
+
+    let op_str = obj
+        .get("operation")
+        .and_then(Value::as_str)
+        .unwrap_or("read")
+        .trim()
+        .to_ascii_lowercase();
+    let operation = match op_str.as_str() {
+        "read" => arkhe_usf::contracts::FhsAccessOp::Read,
+        "write" => arkhe_usf::contracts::FhsAccessOp::Write,
+        "execute" => arkhe_usf::contracts::FhsAccessOp::Execute,
+        "device-io" | "device_io" => arkhe_usf::contracts::FhsAccessOp::DeviceIo,
+        _ => {
+            return (
+                json!({
+                    "error_code": "USF_INVALID_FHS_REQUEST",
+                    "error": format!("FAIL_CLOSED: operação FHS inválida `{op_str}` (use read, write, execute ou device-io)."),
+                    "policy_authority": arkhe_usf::USF_POLICY_AUTHORITY_ID,
+                    "freeze_gate": arkhe_usf::USF_FREEZE_GATE_CODE,
+                }),
+                true,
+            );
+        }
+    };
+
+    let zone_str = obj
+        .get("zone")
+        .and_then(Value::as_str)
+        .unwrap_or("Z1")
+        .trim()
+        .to_ascii_uppercase();
+    let caller_zone = match zone_str.as_str() {
+        "Z0" => arkhe_usf::contracts::TrustZone::Z0,
+        "Z1" => arkhe_usf::contracts::TrustZone::Z1,
+        "Z2" => arkhe_usf::contracts::TrustZone::Z2,
+        "Z3" => arkhe_usf::contracts::TrustZone::Z3,
+        "Z4" => arkhe_usf::contracts::TrustZone::Z4,
+        "Z5" => arkhe_usf::contracts::TrustZone::Z5,
+        "Z6" => arkhe_usf::contracts::TrustZone::Z6,
+        _ => {
+            return (
+                json!({
+                    "error_code": "USF_INVALID_FHS_REQUEST",
+                    "error": format!("FAIL_CLOSED: TrustZone inválida `{zone_str}` (esperado Z0..Z6)."),
+                    "policy_authority": arkhe_usf::USF_POLICY_AUTHORITY_ID,
+                    "freeze_gate": arkhe_usf::USF_FREEZE_GATE_CODE,
+                }),
+                true,
+            );
+        }
+    };
+
+    let artifact_digest = obj.get("digest").and_then(Value::as_str).map(String::from);
+    let policy = arkhe_usf::contracts::FhsMountPolicy::strict_for_zone(caller_zone)
+        .with_default_complementary_matrix();
+    let req = arkhe_usf::contracts::FhsAccessRequest {
+        path: path.to_string(),
+        operation,
+        caller_zone,
+        actor_is_root: false,
+        artifact_digest,
+    };
+    let report = arkhe_usf::evaluate_fhs_access_fail_closed(&policy, &req, false);
+    if report.allowed {
+        (
+            json!({
+                "service": "arkhe-ai-mcp",
+                "usf": summary,
+                "fhs_evaluation": report,
+            }),
+            false,
+        )
+    } else {
+        (
+            json!({
+                "service": "arkhe-ai-mcp",
+                "error_code": "USF_FHS_ACCESS_DENIED",
+                "error": report.detail,
+                "fhs_evaluation": report,
+            }),
+            true,
+        )
     }
 }
 
@@ -417,20 +553,32 @@ fn dispatch_sync_request(parsed: JsonRpcRequest, locale: Locale) -> Value {
             if !entry.available_in_sync_rpc {
                 return unknown_tool_value(id, locale);
             }
-            if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments.clone()) {
-                return invalid_params_value(id, &err.to_string());
-            }
-            if let Err(err) = catalog.validate_tool_call(&params.name, params.arguments.as_ref()) {
-                return catalog_validation_error_value(id, &err);
-            }
             match entry.id {
                 CanonicalToolId::ArkheStatus => {
+                    if let Err(err) = parse_optional_params::<EmptyParams>(params.arguments.clone())
+                    {
+                        return invalid_params_value(id, &err.to_string());
+                    }
+                    if let Err(err) =
+                        catalog.validate_tool_call(&params.name, params.arguments.as_ref())
+                    {
+                        return catalog_validation_error_value(id, &err);
+                    }
                     let components = component_status();
                     let payload = json!({
                         "service": "arkhe-ai-mcp",
                         "components": components,
                     });
                     return tool_call_value(id, &payload, false);
+                }
+                CanonicalToolId::ArkheUsfStatus => {
+                    if let Err(err) =
+                        catalog.validate_tool_call(&params.name, params.arguments.as_ref())
+                    {
+                        return catalog_validation_error_value(id, &err);
+                    }
+                    let (payload, is_error) = eval_usf_status_tool(params.arguments.as_ref());
+                    return tool_call_value(id, &payload, is_error);
                 }
                 _ => return unknown_tool_value(id, locale),
             }
@@ -671,6 +819,12 @@ pub async fn handle_rpc_async_value_for_locale(
                 }
             }
         }
+        CanonicalToolId::ArkheUsfStatus => {
+            if let Err(err) = catalog.validate_tool_call(&params.name, params.arguments.as_ref()) {
+                return catalog_validation_error_value(id, &err);
+            }
+            eval_usf_status_tool(params.arguments.as_ref())
+        }
     };
     if is_error {
         if let Err(err) = catalog.validate_tool_error_payload(&entry.name, &payload) {
@@ -746,7 +900,7 @@ mod tests {
         assert!(!pt.contains("arkhe_get_evidence"));
         let pt_json: Value = serde_json::from_str(&pt).unwrap();
         let tools = pt_json["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 5);
+        assert_eq!(tools.len(), 6);
 
         let removed_tool = handle_rpc_for_locale(
             r#"{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"arkhe_get_evidence"}}"#,
@@ -996,14 +1150,15 @@ mod tests {
             .collect();
         assert_eq!(
             names.len(),
-            5,
-            "esperadas exatamente 5 ferramentas únicas: {names:?}"
+            6,
+            "esperadas exatamente 6 ferramentas únicas: {names:?}"
         );
         assert!(names.contains(&"arkhe_status"));
         assert!(names.contains(&"arkhe_runtime_health"));
         assert!(names.contains(&"arkhe_evidence_get"));
         assert!(names.contains(&"arkhe_submit_work"));
         assert!(names.contains(&"get_acal_snapshot"));
+        assert!(names.contains(&"arkhe_usf_status"));
         assert!(
             !names.contains(&"arkhe_get_evidence"),
             "ferramenta duplicada arkhe_get_evidence não deve constar em tools/list"
@@ -1417,7 +1572,7 @@ mod tests {
         let resources: Vec<ResourceDescriptor> =
             serde_json::from_value(list_resp["result"]["resources"].clone())
                 .expect("resources/list deve retornar lista válida de ResourceDescriptor");
-        assert_eq!(resources.len(), 3);
+        assert_eq!(resources.len(), 4);
 
         for resource in &resources {
             assert!(resource.uri.starts_with("arkhe://"));

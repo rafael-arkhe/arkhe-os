@@ -13,7 +13,16 @@ COPY --from=builder /app/target/release/arkhe-mcp /usr/local/bin/arkhe-mcp
 COPY --from=builder /app/target/release/arkhe-iso /usr/local/bin/arkhe-iso
 COPY --from=builder /app/target/release/arkhe-image-builder /usr/local/bin/arkhe-image-builder
 
-RUN mkdir -p /etc/arkhe /var/lib/arkhe
+RUN groupadd --gid 65532 arkhe \
+    && useradd --uid 65532 --gid 65532 --no-create-home --shell /usr/sbin/nologin arkhe \
+    && mkdir -p /etc/arkhe /var/lib/arkhe \
+    && chown -R arkhe:arkhe /etc/arkhe /var/lib/arkhe
+
+USER 65532:65532
+
 EXPOSE 8080 8081
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8080/health || exit 1
 
 ENTRYPOINT ["/usr/local/bin/arkhe-os"]

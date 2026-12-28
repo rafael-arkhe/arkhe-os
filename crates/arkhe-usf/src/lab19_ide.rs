@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::canonical::{canonical_struct_digest, canonicalize_struct, sha256_digest};
 use crate::contracts::{
-    check_port_compatibility, ArtifactContract, CanonicalizationMode, DependencyKind,
-    EpistemicClaim, EvidenceContract, FhsMountPolicy, LabDependency, LabManifest, Plane,
-    PortContract, PortDirection, RuntimeCycleSpec, TransportBinding, TrustZone,
+    check_port_compatibility, validate_lab_domain, ArtifactContract, CanonicalizationMode,
+    DependencyKind, EpistemicClaim, EvidenceContract, FhsMountPolicy, LabDependency, LabManifest,
+    Plane, PortContract, PortDirection, RuntimeCycleSpec, TransportBinding, TrustZone,
     UniversalComponentContract, UsfError, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::governance::{PolicyDecision, PolicyEngine, SettingsIntent};
@@ -182,10 +182,12 @@ pub struct Lab19IdeWorkbench {
 
 impl Lab19IdeWorkbench {
     pub const LAB_ID: &'static str = "LAB-19";
-    pub const COMPONENT_ID: &'static str = "usf.lab19.ide_workbench";
+    pub const COMPONENT_ID: &'static str = "usf.lab19.ide-workbench";
+    pub const CANONICAL_DOMAIN: &'static str = "IDE";
 
     /// Cria um novo IDE Workbench `LAB-19` validando a configuração em modo *fail-closed*.
     pub fn new(config: IdeWorkbenchConfig) -> Result<Self, UsfError> {
+        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
         config.validate()?;
         Ok(Self {
             config,
@@ -346,6 +348,20 @@ impl Lab19IdeWorkbench {
         Ok(())
     }
 
+    /// Qualquer tentativa de mutação direta de configuração sem `SettingsIntent` + `PolicyEngine`
+    /// é rejeitada *fail-closed* (`USF-I15` / `TH-12`).
+    pub fn attempt_direct_setting_mutation(
+        &mut self,
+        setting_key: &str,
+        _new_value: &str,
+    ) -> Result<(), UsfError> {
+        Err(UsfError::PolicyDenied {
+            detail: format!(
+                "mutação direta de configuração '{setting_key}' no LAB-19 (P7) bloqueada fail-closed: emita SettingsIntent e submeta ao PolicyEngine (USF-I15 / TH-12)"
+            ),
+        })
+    }
+
     /// Emite snapshot canônico fechado do IDE Workbench no `ArtifactStore` com `ui_security_authority: false`.
     pub fn snapshot_to_store(
         &self,
@@ -434,6 +450,14 @@ impl Lab19IdeWorkbench {
             policy_decision_ref: None,
             evidence_refs: Vec::new(),
         }
+    }
+
+    /// Constrói e valida em modo *fail-closed* o manifesto canônico (`usf.lab.manifest.v1`) para `LAB-19`.
+    pub fn validated_manifest(ucc_ref: String) -> Result<LabManifest, UsfError> {
+        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
+        let manifest = Self::manifest(ucc_ref);
+        manifest.validate()?;
+        Ok(manifest)
     }
 
     /// Manifesto canônico fechado (`usf.lab.manifest.v1`) para `LAB-19`.

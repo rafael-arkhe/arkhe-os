@@ -38,18 +38,15 @@ use crate::lab06_compiler::Lab06ExprCompiler;
 use crate::labs::{bytecode_schema_ref, PORT_TYPE_BYTECODE_V1};
 use crate::store::ArtifactStore;
 
+pub use crate::lab08_browser::{browser_dom_receipt_schema_ref, PORT_TYPE_BROWSER_DOM_RECEIPT_V1};
+pub use crate::lab19_ide::{ide_workbench_receipt_schema_ref, PORT_TYPE_IDE_WORKBENCH_RECEIPT_V1};
+
 pub const PORT_TYPE_GAME_ENGINE_RECEIPT_V1: &str = "usf.f9.game_engine_receipt.v1";
-pub const PORT_TYPE_BROWSER_DOM_RECEIPT_V1: &str = "usf.f9.browser_dom_receipt.v1";
 pub const PORT_TYPE_WINDOW_MANAGER_RECEIPT_V1: &str = "usf.f9.window_manager_receipt.v1";
 pub const PORT_TYPE_GUI_TOOLKIT_RECEIPT_V1: &str = "usf.f9.gui_toolkit_receipt.v1";
-pub const PORT_TYPE_IDE_WORKBENCH_RECEIPT_V1: &str = "usf.f9.ide_workbench_receipt.v1";
 
 pub fn game_engine_receipt_schema_ref() -> String {
     sha256_digest(b"usf.schema.f9.game_engine_receipt.v1")
-}
-
-pub fn browser_dom_receipt_schema_ref() -> String {
-    sha256_digest(b"usf.schema.f9.browser_dom_receipt.v1")
 }
 
 pub fn window_manager_receipt_schema_ref() -> String {
@@ -58,10 +55,6 @@ pub fn window_manager_receipt_schema_ref() -> String {
 
 pub fn gui_toolkit_receipt_schema_ref() -> String {
     sha256_digest(b"usf.schema.f9.gui_toolkit_receipt.v1")
-}
-
-pub fn ide_workbench_receipt_schema_ref() -> String {
-    sha256_digest(b"usf.schema.f9.ide_workbench_receipt.v1")
 }
 
 /// Valida os 5 identificadores e domínios oficiais do Bloco F9 contra `CANONICAL_LAB_CATALOG`.

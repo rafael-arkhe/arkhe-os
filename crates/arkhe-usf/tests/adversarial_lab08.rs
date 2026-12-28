@@ -180,9 +180,9 @@ fn lab08_execution_broker_and_ac_matrix_telemetry_consumer_24_of_25() {
 
     let art_ref = sha256_digest(b"lab08-browser-artifact");
     let ucc = Lab08Browser::ucc(art_ref);
-    let manifest = Lab08Browser::manifest(sha256_digest(b"lab08-ucc"));
+    let manifest = Lab08Browser::validated_manifest(sha256_digest(b"lab08-ucc")).unwrap();
     ucc.validate(&[]).unwrap();
-    manifest.validate().unwrap();
+    assert_eq!(manifest.lab_id, Lab08Browser::LAB_ID);
 
     policy.add_rule(PolicyRule {
         identity: "usf-lab08-runner".to_string(),

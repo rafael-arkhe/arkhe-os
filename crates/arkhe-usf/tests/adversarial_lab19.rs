@@ -31,7 +31,12 @@ const NOW_UTC: &str = "2026-12-27T18:30:00Z";
 
 #[test]
 fn lab19_ide_workbench_pc_ports_compilation_and_replay_determinism() {
-    validate_lab_domain(Lab19IdeWorkbench::LAB_ID, "IDE").unwrap();
+    validate_lab_domain(
+        Lab19IdeWorkbench::LAB_ID,
+        Lab19IdeWorkbench::CANONICAL_DOMAIN,
+    )
+    .unwrap();
+    assert_eq!(Lab19IdeWorkbench::COMPONENT_ID, "usf.lab19.ide-workbench");
 
     let cfg = IdeWorkbenchConfig::default();
     let mut ide_a = Lab19IdeWorkbench::new(cfg).unwrap();
@@ -92,7 +97,11 @@ fn lab19_ide_workbench_settings_intent_usf_i15_and_bounds_fail_closed() {
     let mut policy = PolicyEngine::new();
     let mut store = ArtifactStore::new();
 
-    // 1. Mutação direta de Settings sem PolicyDecision ALLOW bloqueada fail-closed (USF-I15 / TH-12)
+    // 1. Mutação direta de Settings sem SettingsIntent ou sem PolicyDecision ALLOW bloqueada fail-closed (USF-I15 / TH-12)
+    assert!(matches!(
+        ide.attempt_direct_setting_mutation("editor.tab_size", "2"),
+        Err(UsfError::PolicyDenied { .. })
+    ));
     let intent = SettingsIntent {
         actor_identity: "usf.ide.operator".to_string(),
         setting_key: "editor.tab_size".to_string(),
@@ -209,8 +218,8 @@ fn e2e_ac_matrix_25_of_25() {
     let ucc_08 = Lab08Browser::ucc(sha256_digest(b"e2e-art-lab08"));
     let ucc_19 = Lab19IdeWorkbench::ucc(sha256_digest(b"e2e-art-lab19"));
     let m_06 = Lab06ExprCompiler::manifest(sha256_digest(b"e2e-ucc-lab06"));
-    let m_08 = Lab08Browser::manifest(sha256_digest(b"e2e-ucc-lab08"));
-    let m_19 = Lab19IdeWorkbench::manifest(sha256_digest(b"e2e-ucc-lab19"));
+    let m_08 = Lab08Browser::validated_manifest(sha256_digest(b"e2e-ucc-lab08")).unwrap();
+    let m_19 = Lab19IdeWorkbench::validated_manifest(sha256_digest(b"e2e-ucc-lab19")).unwrap();
 
     let orchestrator = BuildOrchestrator::new();
     let link = PortLink {

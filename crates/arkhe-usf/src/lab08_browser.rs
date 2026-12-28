@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::canonical::{canonical_struct_digest, canonicalize_struct, sha256_digest};
 use crate::contracts::{
-    ArtifactContract, CanonicalizationMode, EpistemicClaim, EvidenceContract, FhsMountPolicy,
-    LabManifest, Plane, PortContract, PortDirection, RuntimeCycleSpec, TransportBinding, TrustZone,
-    UniversalComponentContract, UsfError, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    validate_lab_domain, ArtifactContract, CanonicalizationMode, EpistemicClaim, EvidenceContract,
+    FhsMountPolicy, LabManifest, Plane, PortContract, PortDirection, RuntimeCycleSpec,
+    TransportBinding, TrustZone, UniversalComponentContract, UsfError, SCHEMA_LAB_MANIFEST_V1,
+    SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::labs_f9::build_f9_evidence;
 use crate::store::ArtifactStore;
@@ -330,9 +331,11 @@ pub struct Lab08Browser {
 impl Lab08Browser {
     pub const LAB_ID: &'static str = "LAB-08";
     pub const COMPONENT_ID: &'static str = "usf.lab08.browser";
+    pub const CANONICAL_DOMAIN: &'static str = "Browser";
 
     /// Cria um novo motor `LAB-08` validando a configuração em modo *fail-closed*.
     pub fn new(config: BrowserConfig) -> Result<Self, UsfError> {
+        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
         config.validate()?;
         Ok(Self { config })
     }
@@ -860,6 +863,14 @@ impl Lab08Browser {
             policy_decision_ref: None,
             evidence_refs: Vec::new(),
         }
+    }
+
+    /// Constrói e valida em modo *fail-closed* o manifesto canônico (`usf.lab.manifest.v1`) para `LAB-08`.
+    pub fn validated_manifest(ucc_ref: String) -> Result<LabManifest, UsfError> {
+        validate_lab_domain(Self::LAB_ID, Self::CANONICAL_DOMAIN)?;
+        let manifest = Self::manifest(ucc_ref);
+        manifest.validate()?;
+        Ok(manifest)
     }
 
     /// Manifesto canônico fechado (`usf.lab.manifest.v1`) para `LAB-08`.

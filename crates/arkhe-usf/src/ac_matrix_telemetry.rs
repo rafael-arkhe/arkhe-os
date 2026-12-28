@@ -34,6 +34,7 @@ use crate::governance::{
     SettingsIntent,
 };
 use crate::lab06_compiler::Lab06ExprCompiler;
+use crate::lab08_browser::Lab08Browser;
 use crate::labs::{
     bytecode_schema_ref, Lab01SystemControl, Lab03StackVm, Lab12KvWalStore, Lab13DeviceSandbox,
     Lab22WorkspaceRunner, VmBudget, PORT_TYPE_BYTECODE_V1,
@@ -1527,6 +1528,7 @@ fn build_implemented_lab_contracts(
         "LAB-05" => Lab05GameEngine::ucc(art_ref),
         "LAB-06" => Lab06ExprCompiler::ucc(art_ref),
         "LAB-07" => Lab07TypedInterpreter::ucc(art_ref),
+        "LAB-08" => Lab08Browser::ucc(art_ref),
         "LAB-09" => Lab09Blockchain::ucc(art_ref),
         "LAB-10" => Lab10EducationalCipher::ucc(art_ref),
         "LAB-11" => Lab11CpuEmulator::ucc(art_ref),
@@ -1554,6 +1556,7 @@ fn build_implemented_lab_contracts(
         "LAB-05" => Lab05GameEngine::manifest(ucc_ref),
         "LAB-06" => Lab06ExprCompiler::manifest(ucc_ref),
         "LAB-07" => Lab07TypedInterpreter::manifest(ucc_ref),
+        "LAB-08" => Lab08Browser::manifest(ucc_ref),
         "LAB-09" => Lab09Blockchain::manifest(ucc_ref),
         "LAB-10" => Lab10EducationalCipher::manifest(ucc_ref),
         "LAB-11" => Lab11CpuEmulator::manifest(ucc_ref),

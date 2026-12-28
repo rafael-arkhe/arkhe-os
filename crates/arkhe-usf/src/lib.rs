@@ -18,6 +18,7 @@ mod fhs_policy;
 pub mod fs_hierarchy;
 pub mod governance;
 pub mod lab06_compiler;
+pub mod lab08_browser;
 pub mod labs;
 pub mod labs_f7;
 pub mod labs_f8;

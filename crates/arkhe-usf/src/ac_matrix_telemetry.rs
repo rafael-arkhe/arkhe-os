@@ -34,6 +34,8 @@ use crate::governance::{
     SettingsIntent,
 };
 use crate::lab06_compiler::Lab06ExprCompiler;
+use crate::lab08_browser::{BrowserConfig, Lab08Browser};
+use crate::lab19_ide::{IdeBufferSpec, IdeWorkbenchConfig, Lab19IdeWorkbench};
 use crate::labs::{
     bytecode_schema_ref, Lab01SystemControl, Lab03StackVm, Lab12KvWalStore, Lab13DeviceSandbox,
     Lab22WorkspaceRunner, VmBudget, PORT_TYPE_BYTECODE_V1,
@@ -44,10 +46,7 @@ use crate::labs_f7::{
 use crate::labs_f8::{
     Lab09Blockchain, Lab10EducationalCipher, Lab11CpuEmulator, Lab23Scheduler, Lab25Hypervisor,
 };
-use crate::labs_f9::{
-    BrowserConfig, IdeWorkbenchConfig, Lab05GameEngine, Lab08Browser, Lab16WindowManager,
-    Lab17GuiToolkit, Lab19IdeWorkbench,
-};
+use crate::labs_f9::{Lab05GameEngine, Lab16WindowManager, Lab17GuiToolkit};
 use crate::labs_p3::{
     Lab07TypedInterpreter, Lab14PackageManager, Lab15RestrictedShell, Lab18TextEditor,
     Lab20ContentVcs,
@@ -1585,13 +1584,13 @@ fn build_implemented_lab_contracts(
 fn execute_f9b_runtime_probe(lab_id: &str) -> Result<Option<String>, UsfError> {
     match lab_id {
         "LAB-08" => {
-            let mut browser = Lab08Browser::new(BrowserConfig::default())?;
-            let (dom, layout) = browser.parse_and_layout(
-                r#"<main><a href="https://arkhe.local/usf">USF</a></main>"#,
-                "main { width: 800px; }",
-            )?;
+            let browser = Lab08Browser::new(BrowserConfig::default())?;
+            let (dom, _nodes, _depth) = browser
+                .parse_html(r#"<section><a href="https://arkhe.local/usf">USF</a></section>"#)?;
+            let rules = browser.parse_css("section { width: 800px; }")?;
+            let layout = browser.compute_layout(&dom, &rules);
             if !matches!(
-                browser.parse_and_layout(r#"<div><a href="javascript:alert(1)">x</a></div>"#, ""),
+                browser.parse_html(r#"<div><a href="javascript:alert(1)">x</a></div>"#),
                 Err(UsfError::PolicyDenied { .. })
             ) {
                 return Err(UsfError::ExecutionFailed {
@@ -1603,14 +1602,18 @@ fn execute_f9b_runtime_probe(lab_id: &str) -> Result<Option<String>, UsfError> {
         }
         "LAB-19" => {
             let mut ide = Lab19IdeWorkbench::new(IdeWorkbenchConfig::default())?;
-            let compiler_ucc =
-                Lab06ExprCompiler::ucc(sha256_digest(b"live-probe:lab06-compiler-for-lab19"));
-            let report = ide.compile_via_compiler_port(
-                "let a = 6; return a * 7;",
-                &compiler_ucc.ports[0],
-                true,
+            let mut store = ArtifactStore::new();
+            ide.open_buffer(IdeBufferSpec {
+                path: "probe.expr".to_string(),
+                content: "let a = 6; return a * 7;".to_string(),
+            })?;
+            let report = ide.compile_buffer_via_lab06(
+                "probe.expr",
+                &mut store,
+                "live-probe-lab19-bc",
+                "2026-12-27T00:00:00Z",
             )?;
-            if !report.compiled_ok {
+            if report.instruction_count == 0 {
                 return Err(UsfError::ExecutionFailed {
                     detail: "LAB-19 falhou ao compilar expressão válida via porta PC LAB-06"
                         .to_string(),

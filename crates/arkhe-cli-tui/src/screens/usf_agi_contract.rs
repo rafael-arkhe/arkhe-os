@@ -165,6 +165,9 @@ impl AgiEpistemicStatus {
 
 /// Avalia em modo *fail-closed* o estado epistêmico `tau` da camada AGI a partir da
 /// telemetria viva `AC-01..AC-16`, estado de ablação ACAL e métricas medidas de calibração (ECE/Brier).
+///
+/// Quando a telemetria está `Verified`, a ausência de métrica ECE ou Brier (`None`),
+/// ablação ACAL degradada ou `ece_bp > max_ece_bp` degradam obrigatoriamente para `Hold`.
 #[must_use]
 pub fn evaluate_agi_epistemic_status(
     telemetry: &TelemetryEvaluation,

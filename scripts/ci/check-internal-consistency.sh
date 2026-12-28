@@ -201,4 +201,81 @@ if [ "$dockerfile_root_violation" -ne 0 ]; then
     exit 1
 fi
 
+# 9. Verificar endurecimento dos Dockerfiles de produção (distroless nonroot sem bash/curl)
+echo "9. Verificando endurecimento distroless não-root em Dockerfile, Dockerfile.mcp e Dockerfile.all..."
+dockerfile_errors=0
+
+check_prod_dockerfile() {
+    local df_name="$1"
+    local df_path="$REPO_ROOT/$df_name"
+    [ -f "$df_path" ] || return 0
+
+    local final_stage
+    final_stage="$(
+        awk '
+            {
+                sub(/\r$/, "")
+                line = $0
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", line)
+                if (buf == "" && (line == "" || line ~ /^#/)) next
+                if (line ~ /\\$/) {
+                    sub(/\\$/, "", line)
+                    buf = buf line " "
+                    next
+                }
+                full = buf line
+                buf = ""
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", full)
+                if (toupper(full) ~ /^FROM[[:space:]]+/) {
+                    stage = full
+                } else if (stage != "") {
+                    stage = stage "\n" full
+                }
+            }
+            END {
+                if (buf != "") {
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", buf)
+                    if (stage != "") stage = stage "\n" buf
+                }
+                print stage
+            }
+        ' "$df_path"
+    )"
+
+    if [ -z "$final_stage" ]; then
+        echo "Erro: FAIL_CLOSED: '$df_name' não possui estágio FROM válido!"
+        dockerfile_errors=1
+        return 0
+    fi
+
+    local final_from
+    final_from="$(printf '%s\n' "$final_stage" | head -n 1)"
+    if ! printf '%s\n' "$final_from" | grep -Eiq '^FROM[[:space:]]+gcr\.io/distroless/cc-debian12:nonroot([[:space:]]|$)'; then
+        echo "Erro: FAIL_CLOSED: '$df_name' deve usar 'gcr.io/distroless/cc-debian12:nonroot' no estágio final (encontrado: '$final_from')!"
+        dockerfile_errors=1
+    fi
+
+    local final_user
+    final_user="$(printf '%s\n' "$final_stage" | sed -nE 's/^[Uu][Ss][Ee][Rr][[:space:]]+([^[:space:]#]+).*/\1/p' | tail -n 1)"
+    local primary_user="${final_user%%:*}"
+    primary_user="$(printf '%s' "$primary_user" | tr '[:upper:]' '[:lower:]')"
+    if [ -z "$primary_user" ] || [ "$primary_user" = "root" ] || [ "$primary_user" = "0" ]; then
+        echo "Erro: FAIL_CLOSED: '$df_name' deve declarar USER não-root no estágio final (encontrado: '${final_user:-<ausente>}')!"
+        dockerfile_errors=1
+    fi
+
+    if printf '%s\n' "$final_stage" | grep -Eiq '(^|[[:space:];&|])(apt-get|bash|curl)([[:space:];&|]|$)'; then
+        echo "Erro: FAIL_CLOSED: '$df_name' não deve instalar ou invocar apt-get/bash/curl no estágio final!"
+        dockerfile_errors=1
+    fi
+}
+
+for prod_df in Dockerfile Dockerfile.mcp Dockerfile.all; do
+    check_prod_dockerfile "$prod_df"
+done
+
+if [ "$dockerfile_errors" -ne 0 ]; then
+    exit 1
+fi
+
 echo "Consistência interna OK."

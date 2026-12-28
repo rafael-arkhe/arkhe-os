@@ -7,8 +7,10 @@ use arkhe_ai_verify::formats::portable::golden_vectors::{
 use arkhe_ai_verify::formats::portable::{
     KerasHeaderParser, MlModelHeaderParser, RvqsHeaderParser, TfliteHeaderParser,
 };
-use arkhe_ai_verify::formats::{pytorch_lightning, PortableHeaderParser, VerifyError};
-use arkhe_ai_verify::{verify_artifact, ArkheStatus, TrustAnchor};
+use arkhe_ai_verify::formats::{
+    pytorch_lightning, tfgraph, tokenizers, PortableHeaderParser, VerifyError,
+};
+use arkhe_ai_verify::{verify_artifact, ArkheStatus, TrustAnchor, MAX_PORTABLE_ARTIFACT_BYTES};
 
 #[tokio::test]
 async fn inv_os_01_bundle_ausente_produz_nonexistent() {
@@ -195,4 +197,65 @@ async fn inv_os_01_rejects_pickle_extension_and_disguised_magic_bytes() {
         .unwrap();
     assert_eq!(r_bad_sig.status, ArkheStatus::Blocked);
     assert_eq!(r_bad_sig.gates[2].status, ArkheStatus::Blocked);
+}
+
+#[tokio::test]
+async fn verify_artifact_rejects_oversized_portable_and_tokenizer_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let anchor = TrustAnchor::default();
+    let oversized_len = MAX_PORTABLE_ARTIFACT_BYTES + 1024;
+
+    // 1. Modelo portátil (.tflite) acima de MAX_PORTABLE_ARTIFACT_BYTES deve bloquear fail-closed no Gate 1.
+    let mut oversized_tflite = build_tflite_v3();
+    oversized_tflite.resize(oversized_len, 0u8);
+    let tflite_path = dir.path().join("oversized.tflite");
+    std::fs::write(&tflite_path, &oversized_tflite).unwrap();
+    let tflite_res = verify_artifact(&tflite_path, None, &anchor).await.unwrap();
+    assert_eq!(
+        tflite_res.status,
+        ArkheStatus::Blocked,
+        "artefato .tflite acima do limite deve ser bloqueado fail-closed"
+    );
+    assert_eq!(tflite_res.gates[1].status, ArkheStatus::Blocked);
+
+    // 2. Tokenizer portátil (vocab.json) acima de MAX_PORTABLE_ARTIFACT_BYTES deve bloquear fail-closed no Gate 1.
+    let mut oversized_vocab = br#"{"a":0}"#.to_vec();
+    oversized_vocab.resize(oversized_len, b' ');
+    let vocab_path = dir.path().join("vocab.json");
+    std::fs::write(&vocab_path, &oversized_vocab).unwrap();
+    let vocab_res = verify_artifact(&vocab_path, None, &anchor).await.unwrap();
+    assert_eq!(
+        vocab_res.status,
+        ArkheStatus::Blocked,
+        "vocab.json acima do limite deve ser bloqueado fail-closed"
+    );
+    assert_eq!(vocab_res.gates[1].status, ArkheStatus::Blocked);
+
+    // 3. tfgraph::parse deve limitar a leitura em memória sem alocar o arquivo inteiro.
+    let mut oversized_pb = vec![0x0a, 0x01, 0x02, 0x03];
+    oversized_pb.resize(oversized_len, 0u8);
+    let pb_path = dir.path().join("oversized_graph.pb");
+    std::fs::write(&pb_path, &oversized_pb).unwrap();
+    let pb_header = tfgraph::parse(&pb_path)
+        .expect("tfgraph::parse deve validar cabeçalho com leitura limitada");
+    assert!(
+        pb_header.metadata_bytes < oversized_len
+            && pb_header.metadata_bytes <= MAX_PORTABLE_ARTIFACT_BYTES,
+        "tfgraph::parse não deve ler o arquivo inteiro em memória (lidos: {} bytes)",
+        pb_header.metadata_bytes
+    );
+
+    // 4. tokenizers::parse deve limitar a leitura em memória sem alocar o arquivo inteiro.
+    let mut oversized_tokenizer = br#"{"version":"1.0"}"#.to_vec();
+    oversized_tokenizer.resize(oversized_len, b' ');
+    let tok_path = dir.path().join("tokenizer.json");
+    std::fs::write(&tok_path, &oversized_tokenizer).unwrap();
+    let tok_header = tokenizers::parse(&tok_path)
+        .expect("tokenizers::parse deve validar cabeçalho com leitura limitada");
+    assert!(
+        tok_header.metadata_bytes < oversized_len
+            && tok_header.metadata_bytes <= MAX_PORTABLE_ARTIFACT_BYTES,
+        "tokenizers::parse não deve ler o arquivo inteiro em memória (lidos: {} bytes)",
+        tok_header.metadata_bytes
+    );
 }

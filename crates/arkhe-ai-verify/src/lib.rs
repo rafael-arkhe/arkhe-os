@@ -18,6 +18,9 @@ use std::path::Path;
 
 const MAX_HEADER_INSPECT_BYTES: usize = 64 * 1024;
 
+/// Limite máximo de bytes lidos em memória para inspeção estrutural de artefatos portáteis.
+pub const MAX_PORTABLE_ARTIFACT_BYTES: usize = 4 * 1024 * 1024;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArkheStatus {
     Verified,

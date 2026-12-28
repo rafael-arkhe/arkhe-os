@@ -9,7 +9,7 @@ trap 'rm -rf "$TMP_BASE"' EXIT
 
 create_valid_fixture() {
     local fixture_dir="$1"
-    mkdir -p "$fixture_dir/crates/demo" "$fixture_dir/docs"
+    mkdir -p "$fixture_dir/crates/demo" "$fixture_dir/docs" "$fixture_dir/.github/workflows"
 
     cat <<'EOF' > "$fixture_dir/Cargo.toml"
 [workspace]
@@ -35,17 +35,39 @@ git clone https://github.com/rafael-arkhe/arkhe-os.git
 cd arkhe-os
 ```
 EOF
+
+    cat <<'EOF' > "$fixture_dir/.github/workflows/security.yml"
+name: Security
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trivy-scan:
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-trivy-scan.yml@880116d8df7e703d51344938c693cc4c87525b80 # reusable-trivy-scan
+EOF
+
+    cat <<'EOF' > "$fixture_dir/.github/workflows/packaging.yml"
+name: Packaging
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trivy-scan:
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-trivy-scan.yml@880116d8df7e703d51344938c693cc4c87525b80 # reusable-trivy-scan
+EOF
 }
 
-echo "[1/4] Validando execução positiva no repositório atual..."
+echo "[1/6] Validando execução positiva no repositório atual..."
 bash "$CHECK_SCRIPT"
 
-echo "[2/4] Validando execução positiva em fixture limpa..."
+echo "[2/6] Validando execução positiva em fixture limpa..."
 clean_fixture="$TMP_BASE/clean"
 create_valid_fixture "$clean_fixture"
 ARKHE_CONSISTENCY_REPO_ROOT="$clean_fixture" bash "$CHECK_SCRIPT"
 
-echo "[3/4] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
+echo "[3/6] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
 docs_legacy_fixture="$TMP_BASE/docs-legacy"
 create_valid_fixture "$docs_legacy_fixture"
 cat <<'EOF' > "$docs_legacy_fixture/docs/MOBILE_INSTALLATION.md"
@@ -67,7 +89,7 @@ if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     exit 1
 fi
 
-echo "[4/4] Validando falha fail-closed com URL legada em README.md..."
+echo "[4/6] Validando falha fail-closed com URL legada em README.md..."
 readme_legacy_fixture="$TMP_BASE/readme-legacy"
 create_valid_fixture "$readme_legacy_fixture"
 printf '\ngit clone https://github.com/arkhe-os/arkhe.git\n' >> "$readme_legacy_fixture/README.md"
@@ -78,6 +100,56 @@ if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$readme_legacy_fixture" bash "$CHECK_S
 fi
 if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     echo "ERRO: falha inesperada (não mencionou github.com/arkhe-os/arkhe.git):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[5/6] Validando falha fail-closed com reusable-trivy-scan.yml não pinado em SHA-40..."
+trivy_unpinned_fixture="$TMP_BASE/trivy-unpinned"
+create_valid_fixture "$trivy_unpinned_fixture"
+cat <<'EOF' > "$trivy_unpinned_fixture/.github/workflows/security.yml"
+name: Security
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trivy-scan:
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-trivy-scan.yml@main
+EOF
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$trivy_unpinned_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar com reusable-trivy-scan.yml@main!" >&2
+    exit 1
+fi
+if ! grep -Fq "reusable-trivy-scan.yml" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou reusable-trivy-scan.yml):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[6/6] Validando falha fail-closed quando reusable-trivy-scan.yml é removido de security.yml..."
+trivy_missing_fixture="$TMP_BASE/trivy-missing"
+create_valid_fixture "$trivy_missing_fixture"
+cat <<'EOF' > "$trivy_missing_fixture/.github/workflows/security.yml"
+name: Security
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "ok"
+EOF
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$trivy_missing_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar quando reusable-trivy-scan.yml está ausente!" >&2
+    exit 1
+fi
+if ! grep -Fq "reusable-trivy-scan.yml" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou reusable-trivy-scan.yml):" >&2
     echo "$output" >&2
     exit 1
 fi

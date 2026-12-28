@@ -531,12 +531,12 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, locale: arkhe_l10n::Loca
         .collect::<Vec<_>>()
         .join("  ");
     let screens_label = match locale {
-        arkhe_l10n::Locale::EnUs => "  Screens (1-7): ",
-        _ => "  Telas (1-7):   ",
+        arkhe_l10n::Locale::EnUs => "  Screens (1-8): ",
+        _ => "  Telas (1-8):   ",
     };
     let nav_line = match locale {
-        arkhe_l10n::Locale::EnUs => "  Tab / Shift+Tab / 1-7   Switch between all 7 screens",
-        _ => "  Tab / Shift+Tab / 1-7   Navegar entre as 7 telas",
+        arkhe_l10n::Locale::EnUs => "  Tab / Shift+Tab / 1-8   Switch between all 8 screens",
+        _ => "  Tab / Shift+Tab / 1-8   Navegar entre as 8 telas",
     };
     let artifact_action_line = match locale {
         arkhe_l10n::Locale::EnUs => {
@@ -549,6 +549,12 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, locale: arkhe_l10n::Loca
             "  a                       Sign/approve proposal with confirmation (Governance)"
         }
         _ => "  a                       Assinar/aprovar proposta com confirmação (Governança)",
+    };
+    let usf_action_line = match locale {
+        arkhe_l10n::Locale::EnUs => {
+            "  [/] h/l · f · x/s/d/m   USF P7 Studio: 9 sub-views, filters, fail-closed actions & modals"
+        }
+        _ => "  [/] h/l · f · x/s/d/m   USF P7 Studio: 9 sub-visões, filtros, ações fail-closed e modais",
     };
 
     let lines = vec![
@@ -563,6 +569,7 @@ fn render_help_modal(frame: &mut Frame<'_>, area: Rect, locale: arkhe_l10n::Loca
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.filter")),
         Line::from(artifact_action_line),
         Line::from(gov_action_line),
+        Line::from(usf_action_line),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.copy")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.snapshot")),
         Line::from(arkhe_l10n::t_for(locale, "tui.help.line.refresh")),

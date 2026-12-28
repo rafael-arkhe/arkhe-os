@@ -524,6 +524,7 @@ impl App {
     pub fn close_detail(&mut self) {
         self.show_detail = false;
         self.detail_scroll = 0;
+        self.usf.active_modal = None;
     }
 
     pub fn scroll_detail_down(&mut self) {

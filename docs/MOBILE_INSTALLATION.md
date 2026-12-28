@@ -54,7 +54,7 @@ cd arkhe-os
 bash scripts/install-mobile.sh
 
 # 4. Executar os binários nativos no celular
-~/.local/bin/arkhe-os
+"${PREFIX:-$HOME/.local}/bin/arkhe-os"
 ```
 
 ---
@@ -126,3 +126,4 @@ func initArkheMobile() {
 - **Consumo de RAM**: Limite configurado em até **15 MB de RSS**, evitando que o sistema operacional móvel encerre o aplicativo por uso excessivo de memória em segundo plano.
 - **Bateria & CPU**: Inicialização sob demanda e execução sem threads zumbis ociosas.
 - **Isolamento de Segurança**: Execução contida dentro da sandbox nativa do aplicativo.
+- **Transparência de Status (revisão atual)**: Em `crates/arkhe-mobile/src/lib.rs`, `arkhe_mobile_init` reporta `pqc_active: false` e `arkhe_mobile_execute_mcp` opera em modo *fail-closed*, retornando `status: "unavailable"` com `fail_closed: true` por não haver modelo verificado vinculado.

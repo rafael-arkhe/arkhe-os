@@ -31,6 +31,13 @@ use crate::theme::Palette;
 
 const DEFAULT_MODEL_REGISTRY_ID: &str = "arkhe-agi-core-v1";
 
+fn format_calibration_bp(metric: Option<u32>) -> String {
+    match metric {
+        Some(bp) => format!("{bp}bps"),
+        None => "não medido".to_string(),
+    }
+}
+
 /// Exportador determinístico RFC 8785 JCS *fail-closed* para a camada AGI em `S8`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ArkheUsfAgiJcsExporter;
@@ -99,8 +106,8 @@ pub struct UsfAgiState {
     pub containment_operation: AgiContainmentOperation,
     pub model_registry_operation: ModelRegistryOperation,
     pub acal_degraded: bool,
-    pub calibration_ece_bp: u32,
-    pub calibration_brier_bp: u32,
+    pub calibration_ece_bp: Option<u32>,
+    pub calibration_brier_bp: Option<u32>,
     pub dispatch_consent_scope: Option<String>,
     pub safety_veto_active: bool,
     pub last_dispatch_decision: Option<ActionGateDispatchDecision>,
@@ -126,9 +133,9 @@ impl UsfAgiState {
             containment_operation: AgiContainmentOperation::InterruptAuthority,
             model_registry_operation: ModelRegistryOperation::Promote,
             acal_degraded: false,
-            calibration_ece_bp: 180,
-            calibration_brier_bp: 210,
-            dispatch_consent_scope: Some("lgpd.audit.read".to_string()),
+            calibration_ece_bp: None,
+            calibration_brier_bp: None,
+            dispatch_consent_scope: None,
             safety_veto_active: false,
             last_dispatch_decision: None,
             last_model_registry_decision: None,
@@ -162,6 +169,7 @@ impl UsfAgiState {
             telemetry,
             self.acal_degraded,
             self.calibration_ece_bp,
+            self.calibration_brier_bp,
             DEFAULT_MAX_CALIBRATION_ECE_BP,
         )
     }
@@ -200,9 +208,19 @@ impl UsfAgiState {
             .into_iter()
             .map(|item| {
                 let state_col = if tau.is_verified() {
-                    format!("{} · tau:{}", item.status_tag, tau.code())
+                    format!(
+                        "{} · tau:{} ({})",
+                        item.status_tag,
+                        tau.code(),
+                        tau.canonical_tau_pt_br()
+                    )
                 } else {
-                    format!("{} · tau:{}", USF_TELEMETRY_FAIL_CLOSED_TAG, tau.code())
+                    format!(
+                        "{} · tau:{} ({})",
+                        USF_TELEMETRY_FAIL_CLOSED_TAG,
+                        tau.code(),
+                        tau.canonical_tau_pt_br()
+                    )
                 };
                 [
                     item.id.to_string(),
@@ -367,6 +385,8 @@ impl UsfAgiState {
         telemetry: &TelemetryEvaluation,
     ) -> (String, Style) {
         let tau = self.epistemic_status(telemetry);
+        let ece_label = format_calibration_bp(self.calibration_ece_bp);
+        let brier_label = format_calibration_bp(self.calibration_brier_bp);
         match tau {
             AgiEpistemicStatus::Verified => {
                 let snap = telemetry.snapshot.as_ref();
@@ -377,17 +397,17 @@ impl UsfAgiState {
                     .unwrap_or_else(|| "indisponível".to_string());
                 (
                     format!(
-                        " Estado AGI · tau=VERIFIED · Telemetria USF P7: {passed}/16 AC PASS · {implemented}/25 impl · ECE={}bps · Brier={}bps · {short_digest}…",
-                        self.calibration_ece_bp, self.calibration_brier_bp
+                        " Estado AGI · tau=VERIFIED ({}) · Telemetria USF P7: {passed}/16 AC PASS · {implemented}/25 impl · ECE={ece_label} · Brier={brier_label} · {short_digest}…",
+                        tau.canonical_tau_pt_br()
                     ),
                     Style::default().fg(Palette::VERIFIED).bg(Palette::BG),
                 )
             }
             AgiEpistemicStatus::Hold => (
                 format!(
-                    " Estado AGI · tau=HOLD (abstinência calibrada) · ACAL degradado={} · ECE={}bps/{DEFAULT_MAX_CALIBRATION_ECE_BP}bps",
-                    if self.acal_degraded { "SIM" } else { "NÃO" },
-                    self.calibration_ece_bp
+                    " Estado AGI · tau=HOLD ({}) · abstinência calibrada · ACAL degradado={} · ECE={ece_label}/{DEFAULT_MAX_CALIBRATION_ECE_BP}bps · Brier={brier_label}",
+                    tau.canonical_tau_pt_br(),
+                    if self.acal_degraded { "SIM" } else { "NÃO" }
                 ),
                 Style::default()
                     .fg(Palette::PARTIAL)
@@ -405,8 +425,9 @@ impl UsfAgiState {
                 };
                 (
                     format!(
-                        " Estado AGI · {USF_TELEMETRY_FAIL_CLOSED_TAG} · tau={} ({status_label}) · {}",
+                        " Estado AGI · {USF_TELEMETRY_FAIL_CLOSED_TAG} · tau={} ({} / {status_label}) · {}",
                         tau.code(),
+                        tau.canonical_tau_pt_br(),
                         telemetry.reason_pt_br
                     ),
                     Style::default()
@@ -521,8 +542,9 @@ pub fn render_agi_subview(
             agi.containment_executions
         ),
         UsfAgiSubView::EvaluationFormalProofs => format!(
-            "AGI-DEF-01 (F1–F6) · ECE={}bps · Brier={}bps · INV-ARKHE-01..18 · [Enter] Prova Formal/ACAL · [e] Exportar JCS",
-            agi.calibration_ece_bp, agi.calibration_brier_bp
+            "AGI-DEF-01 (F1–F6) · ECE={} · Brier={} · INV-ARKHE-01..18 · [Enter] Prova Formal/ACAL · [e] Exportar JCS",
+            format_calibration_bp(agi.calibration_ece_bp),
+            format_calibration_bp(agi.calibration_brier_bp)
         ),
         UsfAgiSubView::AsiGovernanceFederation => format!(
             "ASI L7–L10 · ModelRegistry ({}) · Seam S6–S7 · AGIEVM · Juno · [p] Modal ModelRegistry · [z] Quarentena L10 · [e] JCS",
@@ -629,9 +651,10 @@ pub fn render_agi_modal(
             "{USF_FREEZE_GATE_BANNER} ({USF_FREEZE_GATE_STATUS}) · {USF_RC4_PROVENANCE_GATE}"
         )),
         Line::from(format!(
-            "Sub-tela AGI: {} · Disciplina tau: {}",
+            "Sub-tela AGI: {} · Disciplina tau: {} ({})",
             agi.active_view.short_title(),
-            tau.code()
+            tau.code(),
+            tau.canonical_tau_pt_br()
         )),
         Line::from(""),
     ];
@@ -665,8 +688,9 @@ pub fn render_agi_modal(
                 "  • G2 consent_scope (LGPD):      {consent_label}"
             )));
             lines.push(Line::from(format!(
-                "  • G3 Disciplina tau / USF P7:   {}",
-                tau.code()
+                "  • G3 Disciplina tau / USF P7:   {} ({})",
+                tau.code(),
+                tau.canonical_tau_pt_br()
             )));
             lines.push(Line::from(format!(
                 "  • G4 Portão Normativo:          {USF_FREEZE_GATE_BANNER}"
@@ -770,8 +794,9 @@ pub fn render_agi_modal(
                 lines.push(Line::from(format!("  • Digest JCS: {}", snap.jcs_sha256)));
             } else {
                 lines.push(Line::from(format!(
-                    "  • {USF_TELEMETRY_FAIL_CLOSED_TAG} · tau={} · {}",
+                    "  • {USF_TELEMETRY_FAIL_CLOSED_TAG} · tau={} ({}) · {}",
                     tau.code(),
+                    tau.canonical_tau_pt_br(),
                     telemetry.reason_pt_br
                 )));
             }
@@ -824,4 +849,104 @@ pub fn render_agi_modal(
     }
 
     render_wrapped_modal(frame, area, modal.title_pt_br(), lines, scroll);
+}
+
+#[cfg(test)]
+mod tests {
+    use arkhe_usf::ac_matrix_telemetry::{
+        emit_live_ac_matrix_telemetry, evaluate_telemetry_snapshot,
+        DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
+    };
+
+    use super::*;
+
+    fn verified_telemetry() -> TelemetryEvaluation {
+        let live_snap = emit_live_ac_matrix_telemetry(
+            "2026-12-27T12:00:00Z",
+            DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
+        )
+        .expect("emitir telemetria viva");
+        evaluate_telemetry_snapshot(Some(&live_snap), "2026-12-27T12:01:00Z")
+    }
+
+    #[test]
+    fn usf_agi_state_new_starts_without_synthetic_calibration_or_consent() {
+        let state = UsfAgiState::new();
+        assert_eq!(state.calibration_ece_bp, None);
+        assert_eq!(state.calibration_brier_bp, None);
+        assert_eq!(state.dispatch_consent_scope, None);
+    }
+
+    #[test]
+    fn usf_agi_epistemic_status_holds_when_ece_or_brier_is_missing() {
+        let verified = verified_telemetry();
+
+        let default_state = UsfAgiState::new();
+        assert_eq!(
+            default_state.epistemic_status(&verified),
+            AgiEpistemicStatus::Hold
+        );
+
+        let mut missing_brier = UsfAgiState::new();
+        missing_brier.calibration_ece_bp = Some(150);
+        assert_eq!(
+            missing_brier.epistemic_status(&verified),
+            AgiEpistemicStatus::Hold
+        );
+
+        let mut missing_ece = UsfAgiState::new();
+        missing_ece.calibration_brier_bp = Some(180);
+        assert_eq!(
+            missing_ece.epistemic_status(&verified),
+            AgiEpistemicStatus::Hold
+        );
+
+        let mut measured = UsfAgiState::new();
+        measured.calibration_ece_bp = Some(150);
+        measured.calibration_brier_bp = Some(180);
+        assert_eq!(
+            measured.epistemic_status(&verified),
+            AgiEpistemicStatus::Verified
+        );
+    }
+
+    #[test]
+    fn usf_agi_telemetry_banner_never_shows_synthetic_values_and_shows_hold_hipotese_when_missing()
+    {
+        let verified = verified_telemetry();
+        let state = UsfAgiState::new();
+        let (banner, _) = state.telemetry_banner_text_and_style(&verified);
+
+        assert!(!banner.contains("ECE=180bps"));
+        assert!(!banner.contains("Brier=210bps"));
+        assert!(
+            banner.contains("não medido"),
+            "banner deve indicar 'não medido': {banner}"
+        );
+        assert!(
+            banner.contains("HOLD (HIPÓTESE)"),
+            "banner deve indicar 'HOLD (HIPÓTESE)': {banner}"
+        );
+    }
+
+    #[test]
+    fn usf_agi_canonical_tau_pt_br_maps_all_epistemic_states() {
+        assert_eq!(
+            AgiEpistemicStatus::Verified.canonical_tau_pt_br(),
+            "CONFIRMADO"
+        );
+        assert_eq!(AgiEpistemicStatus::Hold.canonical_tau_pt_br(), "HIPÓTESE");
+        assert_eq!(
+            AgiEpistemicStatus::Missing.canonical_tau_pt_br(),
+            "NÃO ENCONTRADO"
+        );
+        assert_eq!(
+            AgiEpistemicStatus::Expired.canonical_tau_pt_br(),
+            "NÃO ENCONTRADO"
+        );
+        assert_eq!(
+            AgiEpistemicStatus::Invalid.canonical_tau_pt_br(),
+            "NÃO ENCONTRADO"
+        );
+    }
 }

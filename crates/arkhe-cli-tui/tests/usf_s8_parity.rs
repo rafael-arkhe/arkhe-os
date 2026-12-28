@@ -646,7 +646,13 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         "ausente",
     );
     assert_eq!(
-        evaluate_agi_epistemic_status(&missing_eval, false, 120, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        evaluate_agi_epistemic_status(
+            &missing_eval,
+            false,
+            Some(120),
+            Some(180),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
         AgiEpistemicStatus::Missing
     );
 
@@ -657,7 +663,13 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         "expirado",
     );
     assert_eq!(
-        evaluate_agi_epistemic_status(&expired_eval, false, 120, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        evaluate_agi_epistemic_status(
+            &expired_eval,
+            false,
+            Some(120),
+            Some(180),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
         AgiEpistemicStatus::Expired
     );
 
@@ -668,7 +680,13 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         "inválido",
     );
     assert_eq!(
-        evaluate_agi_epistemic_status(&invalid_eval, false, 120, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        evaluate_agi_epistemic_status(
+            &invalid_eval,
+            false,
+            Some(120),
+            Some(180),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
         AgiEpistemicStatus::Invalid
     );
 
@@ -680,15 +698,53 @@ fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_j
         "2026-12-27T12:01:00Z",
     );
     assert_eq!(
-        evaluate_agi_epistemic_status(&verified_eval, false, 150, DEFAULT_MAX_CALIBRATION_ECE_BP),
-        AgiEpistemicStatus::Verified
-    );
-    assert_eq!(
-        evaluate_agi_epistemic_status(&verified_eval, true, 150, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        evaluate_agi_epistemic_status(
+            &verified_eval,
+            false,
+            None,
+            Some(180),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
         AgiEpistemicStatus::Hold
     );
     assert_eq!(
-        evaluate_agi_epistemic_status(&verified_eval, false, 450, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        evaluate_agi_epistemic_status(
+            &verified_eval,
+            false,
+            Some(150),
+            None,
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
+        AgiEpistemicStatus::Hold
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(
+            &verified_eval,
+            false,
+            Some(150),
+            Some(180),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
+        AgiEpistemicStatus::Verified
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(
+            &verified_eval,
+            true,
+            Some(150),
+            Some(180),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
+        AgiEpistemicStatus::Hold
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(
+            &verified_eval,
+            false,
+            Some(450),
+            Some(180),
+            DEFAULT_MAX_CALIBRATION_ECE_BP
+        ),
         AgiEpistemicStatus::Hold
     );
 
@@ -824,12 +880,25 @@ fn s8_agi_four_subviews_navigation_filtering_empty_state_and_normative_gates() {
     assert!(missing_view.contains(USF_TELEMETRY_FAIL_CLOSED_TAG));
     assert!(missing_view.contains("tau=MISSING"));
 
-    // Carrega telemetria viva 25/25 VERIFIED -> estado AGI transita para VERIFIED
+    // Carrega telemetria viva 25/25 VERIFIED -> sem calibração medida, permanece em HOLD (HIPÓTESE)
     app.usf.emit_and_load_live_telemetry(
         "2026-12-27T12:00:00Z",
         DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
         "2026-12-27T12:01:00Z",
     );
+    assert_eq!(
+        app.usf.agi.epistemic_status(&app.usf.telemetry_evaluation),
+        AgiEpistemicStatus::Hold
+    );
+    let (hold_view, has_green_hold) =
+        render_frame_and_has_verified_green(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(!has_green_hold);
+    assert!(hold_view.contains("HOLD (HIPÓTESE)"));
+    assert!(hold_view.contains("não medido"));
+
+    // Com calibração medida válida -> estado AGI transita para VERIFIED
+    app.usf.agi.calibration_ece_bp = Some(150);
+    app.usf.agi.calibration_brier_bp = Some(180);
     assert_eq!(
         app.usf.agi.epistemic_status(&app.usf.telemetry_evaluation),
         AgiEpistemicStatus::Verified
@@ -951,8 +1020,10 @@ fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close()
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
     assert!(!app.show_detail);
 
-    // 1b) Com consent_scope presente -> ainda bloqueado fail-closed por Freeze Gate: NOT_AUTHORIZED
+    // 1b) Com consent_scope presente e calibração medida -> ainda bloqueado fail-closed por Freeze Gate: NOT_AUTHORIZED
     app.usf.agi.dispatch_consent_scope = Some("lgpd.audit.read".to_string());
+    app.usf.agi.calibration_ece_bp = Some(150);
+    app.usf.agi.calibration_brier_bp = Some(180);
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('t')));
     assert_eq!(
         app.usf

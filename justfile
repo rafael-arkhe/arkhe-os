@@ -115,7 +115,7 @@ arkhe-test-suite:
 # USF P7 — Testes e Auditoria no Workspace
 # ═══════════════════════════════════════════
 
-# Executa testes da USF P7 em arkhe-usf e nos crates consumidores conectados
+# Executa testes da USF P7 em arkhe-usf e nos crates consumidores conectados (CLI, TUI, MCP, Verify, Eval e E2E)
 usf-test:
     cargo test -p arkhe-usf --locked
     cargo test -p arkhe-cli-tui --locked
@@ -125,7 +125,7 @@ usf-test:
     cargo test -p arkhe-eval --locked
     cargo test -p arkhe-e2e --locked
 
-# Auditoria fail-closed da USF P7 (status normativo, catálogo e checagem FHS via CLI)
+# Auditoria fail-closed da USF P7 (telemetria viva 25/25, catálogo e checagens FHS/evidência via CLI)
 usf-audit:
     cargo run -p arkhe-cli --bin arkhe --locked -- usf status --json
     cargo run -p arkhe-cli --bin arkhe --locked -- usf catalog --json >/dev/null

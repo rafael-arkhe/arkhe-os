@@ -30,6 +30,8 @@ use ratatui::widgets::{Block, Borders, Paragraph, Row, TableState};
 use ratatui::Frame;
 
 use crate::interaction::{render_scrollable_table, render_wrapped_modal};
+use crate::screens::usf_agi::{render_agi_modal, render_agi_subview, UsfAgiState};
+use crate::screens::usf_agi_contract::{AgiContainmentOperation, UsfAgiModalKind, UsfAgiSubView};
 use crate::screens::usf_contract::{
     TelemetryEvaluation, TelemetryFreshnessStatus, UsfAcMatrixTelemetryV1, UsfCategoryFilter,
     UsfInspectionTarget, UsfJcsExportArtifact, UsfJcsExportError, UsfJcsExportPayload,
@@ -196,13 +198,31 @@ impl UsfSubView {
 /// Ações críticas do USF P7 Studio que exigem confirmação explícita via `PendingConfirmModal`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UsfCriticalAction {
-    NewIsolatedExecution { lab_id: String },
-    SimulateViolationFsConf001 { execution_id: String },
-    RequestProjection { target_path: String },
-    RevokeProjection { mount_id: String },
-    AtomicPublish { object_id: String },
-    ReconcileRecord { object_id: String },
-    SimulateRotationRevocation { principal_id: String },
+    NewIsolatedExecution {
+        lab_id: String,
+    },
+    SimulateViolationFsConf001 {
+        execution_id: String,
+    },
+    RequestProjection {
+        target_path: String,
+    },
+    RevokeProjection {
+        mount_id: String,
+    },
+    AtomicPublish {
+        object_id: String,
+    },
+    ReconcileRecord {
+        object_id: String,
+    },
+    SimulateRotationRevocation {
+        principal_id: String,
+    },
+    AgiContainment {
+        operation: AgiContainmentOperation,
+        target: String,
+    },
 }
 
 impl UsfCriticalAction {
@@ -239,6 +259,15 @@ impl UsfCriticalAction {
             UsfCriticalAction::SimulateRotationRevocation { principal_id } => (
                 format!("Simular rotação e revogação de credencial para {principal_id}?"),
                 "Verifica invalidação imediata de tokens delegados (TRUST-001..012).".to_string(),
+            ),
+            UsfCriticalAction::AgiContainment { operation, target } => (
+                format!(
+                    "Confirmar contenção AGI: {} em '{target}'?",
+                    operation.label_pt_br()
+                ),
+                format!(
+                    "Execução fail-closed auditada sob {USF_POLICY_AUTHORITY_ID} ({USF_FREEZE_GATE_BANNER})."
+                ),
             ),
         }
     }
@@ -893,6 +922,8 @@ fn make_fs_ctx(
 #[derive(Debug)]
 pub struct UsfStudioState {
     pub active_view: UsfSubView,
+    pub agi_mode: bool,
+    pub agi: UsfAgiState,
     pub selected: usize,
     pub active_modal: Option<UsfModalKind>,
     pub filter: UsfTuiFilter,
@@ -952,6 +983,8 @@ impl UsfStudioState {
 
         let mut state = Self {
             active_view: UsfSubView::Workspace,
+            agi_mode: false,
+            agi: UsfAgiState::new(),
             selected: 0,
             active_modal: None,
             filter: UsfTuiFilter::new(),
@@ -1139,19 +1172,102 @@ impl UsfStudioState {
         }
     }
 
-    pub fn next_view(&mut self) {
-        self.active_view = self.active_view.next();
+    pub fn active_view_title(&self) -> &'static str {
+        if self.agi_mode {
+            self.agi.active_view.title()
+        } else {
+            self.active_view.title()
+        }
+    }
+
+    pub fn enter_or_next_agi_view(&mut self) -> String {
+        if !self.agi_mode {
+            self.agi_mode = true;
+            self.agi.set_view(UsfAgiSubView::CognitionMemory);
+        } else {
+            self.agi.next_view();
+        }
         self.selected = 0;
         self.active_modal = None;
+        self.record_audit(format!("USF P7 [AGI] · {}", self.agi.active_view.title()))
+    }
+
+    pub fn exit_agi_mode(&mut self) -> String {
+        self.agi_mode = false;
+        self.agi.active_modal = None;
+        self.selected = 0;
+        self.active_modal = None;
+        self.record_audit(format!("USF P7 · {}", self.active_view.title()))
+    }
+
+    pub fn open_agi_modal(&mut self, modal: UsfAgiModalKind) -> String {
+        self.agi_mode = true;
+        self.active_modal = None;
+        self.agi.active_modal = Some(modal);
+        match modal {
+            UsfAgiModalKind::ActionGateDispatch => {
+                let decision = self.agi.evaluate_dispatch_now(&self.telemetry_evaluation);
+                self.record_audit(format!(
+                    "ActionGate G1–G4 [{}]: {}",
+                    decision.verdict.code(),
+                    decision.reason_pt_br
+                ))
+            }
+            UsfAgiModalKind::ModelRegistryPromotePin => {
+                let decision = self
+                    .agi
+                    .evaluate_model_registry_now(&self.telemetry_evaluation);
+                self.record_audit(format!(
+                    "ModelRegistry [{}]: {}",
+                    decision.status_code, decision.reason_pt_br
+                ))
+            }
+            UsfAgiModalKind::ContainmentKillSwitch => self.record_audit(format!(
+                "Modal Contenção / Kill-Switch aberto: {}",
+                self.agi.containment_operation.label_pt_br()
+            )),
+            UsfAgiModalKind::ReceiptProofAcalInspector => self.record_audit(
+                "Inspetor de Recibo JCS, Prova Formal & Ablação ACAL aberto".to_string(),
+            ),
+        }
+    }
+
+    #[must_use]
+    pub fn build_agi_containment_confirm_action(&self) -> UsfCriticalAction {
+        let operation = self.agi.containment_operation;
+        UsfCriticalAction::AgiContainment {
+            operation,
+            target: operation.default_target().to_string(),
+        }
+    }
+
+    pub fn next_view(&mut self) {
+        if self.agi_mode {
+            self.agi.next_view();
+            self.selected = 0;
+            self.active_modal = None;
+        } else {
+            self.active_view = self.active_view.next();
+            self.selected = 0;
+            self.active_modal = None;
+        }
     }
 
     pub fn prev_view(&mut self) {
-        self.active_view = self.active_view.prev();
-        self.selected = 0;
-        self.active_modal = None;
+        if self.agi_mode {
+            self.agi.prev_view();
+            self.selected = 0;
+            self.active_modal = None;
+        } else {
+            self.active_view = self.active_view.prev();
+            self.selected = 0;
+            self.active_modal = None;
+        }
     }
 
     pub fn set_view(&mut self, view: UsfSubView) {
+        self.agi_mode = false;
+        self.agi.active_modal = None;
         self.active_view = view;
         self.selected = 0;
         self.active_modal = None;
@@ -1476,6 +1592,28 @@ impl UsfStudioState {
         filter_query: &str,
         dir: &Path,
     ) -> Result<(PathBuf, UsfJcsExportArtifact), UsfJcsExportError> {
+        if self.agi_mode {
+            let effective = self.effective_filter(filter_query);
+            return match self.agi.export_jcs_fail_closed(
+                &effective,
+                &self.telemetry_evaluation,
+                dir,
+            ) {
+                Ok((path, artifact)) => {
+                    let short_digest: String = artifact.sha256_digest.chars().take(23).collect();
+                    self.last_jcs_export = Some(artifact.clone());
+                    self.record_audit(format!(
+                        "Exportação JCS AGI (RFC 8785) concluída: {} ({short_digest}…)",
+                        path.display()
+                    ));
+                    Ok((path, artifact))
+                }
+                Err(err) => {
+                    self.record_audit(err.to_string());
+                    Err(err)
+                }
+            };
+        }
         let payload = self.build_jcs_export_payload(filter_query);
         let exporter = ArkheUsfJcsExporter;
         match exporter.export_to_dir(&payload, dir) {
@@ -1497,6 +1635,9 @@ impl UsfStudioState {
 
     fn filtered_rows(&self, filter_query: &str) -> Vec<[String; 4]> {
         let filter = self.effective_filter(filter_query);
+        if self.agi_mode {
+            return self.agi.filtered_rows(&filter, &self.telemetry_evaluation);
+        }
         let needle = filter.query.trim().to_lowercase();
         let all_rows: Vec<[String; 4]> = match self.active_view {
             UsfSubView::Workspace => CANONICAL_LAB_CATALOG
@@ -1767,6 +1908,12 @@ impl UsfStudioState {
     }
 
     pub fn clamp_selection(&mut self, filter_query: &str) {
+        if self.agi_mode {
+            let filter = self.effective_filter(filter_query);
+            self.agi.clamp_selection(&filter);
+            self.selected = self.agi.selected;
+            return;
+        }
         let len = self.current_item_count(filter_query);
         self.selected = if len == 0 {
             0
@@ -1776,6 +1923,12 @@ impl UsfStudioState {
     }
 
     pub fn scroll_down(&mut self, filter_query: &str) {
+        if self.agi_mode {
+            let filter = self.effective_filter(filter_query);
+            self.agi.scroll_down(&filter);
+            self.selected = self.agi.selected;
+            return;
+        }
         let len = self.current_item_count(filter_query);
         if len == 0 {
             self.selected = 0;
@@ -1787,6 +1940,11 @@ impl UsfStudioState {
     }
 
     pub fn scroll_up(&mut self) {
+        if self.agi_mode {
+            self.agi.scroll_up();
+            self.selected = self.agi.selected;
+            return;
+        }
         self.selected = self.selected.saturating_sub(1);
     }
 
@@ -1817,6 +1975,8 @@ impl UsfStudioState {
 
     /// Alterna entre a matriz de 14 testes `FS-*` e o catálogo detalhado de 35 vetores `NEG-001..035`.
     pub fn toggle_conformance_neg_catalog(&mut self) -> String {
+        self.agi_mode = false;
+        self.agi.active_modal = None;
         self.selected = 0;
         self.active_modal = None;
         if self.active_view != UsfSubView::Conformance {
@@ -2089,6 +2249,14 @@ impl UsfStudioState {
     }
 
     pub fn trigger_primary_action(&mut self) -> UsfActionOutcome {
+        if self.agi_mode {
+            let modal = match self.agi.active_view {
+                UsfAgiSubView::AsiGovernanceFederation => UsfAgiModalKind::ModelRegistryPromotePin,
+                _ => UsfAgiModalKind::ActionGateDispatch,
+            };
+            let _ = self.open_agi_modal(modal);
+            return UsfActionOutcome::OpenedModal(UsfModalKind::FreezeGate);
+        }
         match self.active_view {
             UsfSubView::Workspace => {
                 let lab_id = CANONICAL_LAB_CATALOG
@@ -2126,6 +2294,33 @@ impl UsfStudioState {
     }
 
     pub fn trigger_secondary_action(&mut self) -> UsfActionOutcome {
+        if self.agi_mode {
+            return match self.agi.active_view {
+                UsfAgiSubView::ExecutionContainment => {
+                    let op = self.agi.cycle_containment_operation();
+                    UsfActionOutcome::Notice(
+                        self.record_audit(format!(
+                            "Operação de contenção AGI: {}",
+                            op.label_pt_br()
+                        )),
+                    )
+                }
+                UsfAgiSubView::AsiGovernanceFederation => {
+                    let op = self.agi.cycle_model_registry_operation();
+                    UsfActionOutcome::Notice(
+                        self.record_audit(format!("Operação ModelRegistry: {}", op.label_pt_br())),
+                    )
+                }
+                _ => {
+                    let decision = self.agi.evaluate_dispatch_now(&self.telemetry_evaluation);
+                    UsfActionOutcome::Notice(self.record_audit(format!(
+                        "ActionGate G1–G4 [{}]: {}",
+                        decision.verdict.code(),
+                        decision.reason_pt_br
+                    )))
+                }
+            };
+        }
         match self.active_view {
             UsfSubView::Workspace => {
                 self.active_modal = Some(UsfModalKind::ContractV02);
@@ -2168,6 +2363,9 @@ impl UsfStudioState {
     }
 
     pub fn trigger_tertiary_action(&mut self) -> UsfActionOutcome {
+        if self.agi_mode {
+            return UsfActionOutcome::RequireConfirm(self.build_agi_containment_confirm_action());
+        }
         match self.active_view {
             UsfSubView::PolicyMountManager => {
                 if self.policy_section_index == 3 {
@@ -2202,6 +2400,26 @@ impl UsfStudioState {
     }
 
     pub fn toggle_spec_modal(&mut self) -> Option<UsfModalKind> {
+        if self.agi_mode {
+            let next_modal = match self.agi.active_modal {
+                None => match self.agi.active_view {
+                    UsfAgiSubView::CognitionMemory => UsfAgiModalKind::ActionGateDispatch,
+                    UsfAgiSubView::ExecutionContainment => UsfAgiModalKind::ContainmentKillSwitch,
+                    UsfAgiSubView::EvaluationFormalProofs => {
+                        UsfAgiModalKind::ReceiptProofAcalInspector
+                    }
+                    UsfAgiSubView::AsiGovernanceFederation => {
+                        UsfAgiModalKind::ModelRegistryPromotePin
+                    }
+                },
+                Some(_) => {
+                    self.agi.active_modal = None;
+                    return None;
+                }
+            };
+            let _ = self.open_agi_modal(next_modal);
+            return Some(UsfModalKind::FreezeGate);
+        }
         let modal = match self.active_view {
             UsfSubView::Workspace => UsfModalKind::ContractV02,
             UsfSubView::DependencyGraph => UsfModalKind::ContractI5Report,
@@ -2477,6 +2695,10 @@ impl UsfStudioState {
                     "TRUST-001..012: rotação e revogação concluídas para {principal_id} (tokens antigos invalidados)"
                 ))
             }
+            UsfCriticalAction::AgiContainment { operation, target } => {
+                let msg = self.agi.execute_confirmed_containment(operation, &target);
+                self.record_audit(msg)
+            }
         }
     }
 
@@ -2504,6 +2726,21 @@ pub fn render(
     filter_active: bool,
     _locale: arkhe_l10n::Locale,
 ) {
+    if state.agi_mode {
+        let effective = state.effective_filter(filter_query);
+        render_agi_subview(
+            frame,
+            area,
+            &state.agi,
+            &effective,
+            &state.telemetry_evaluation,
+            &state.last_event_summary,
+            table_state,
+            filter_query,
+            filter_active,
+        );
+        return;
+    }
     let show_filter_bar = filter_active || !filter_query.is_empty();
     let chunks = if show_filter_bar && area.height > 9 {
         Layout::default()
@@ -2721,6 +2958,19 @@ pub fn render_detail(
     scroll: u16,
     _locale: arkhe_l10n::Locale,
 ) {
+    if state.agi_mode {
+        let effective = state.effective_filter(filter_query);
+        render_agi_modal(
+            frame,
+            area,
+            &state.agi,
+            &effective,
+            &state.telemetry_evaluation,
+            &state.audit_log,
+            scroll,
+        );
+        return;
+    }
     if let Some(modal) = state.active_modal {
         let (title, body_lines) = match modal {
             UsfModalKind::ContractV02 => (

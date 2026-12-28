@@ -123,7 +123,7 @@ impl CanonicalToolId {
                     .to_string()
             }
             Self::ArkheUsfStatus => {
-                "Consulta somente leitura do catálogo canônico USF P7 (25 laboratórios) e avaliação fail-closed de FhsMountPolicy via USF-FND-003 (Freeze Gate: NOT_AUTHORIZED; sem autoridade de segurança)."
+                "Consulta somente leitura da telemetria viva 25/25 e catálogo canônico USF P7 (16 critérios AC-01..AC-16, 25 laboratórios) com avaliação fail-closed de FhsMountPolicy via USF-FND-003 (Freeze Gate: NOT_AUTHORIZED; sem autoridade de segurança)."
                     .to_string()
             }
         }

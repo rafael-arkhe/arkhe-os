@@ -26,7 +26,7 @@ pub const RESOURCE_URI_RUNTIME_HEALTH: &str = "arkhe://runtime/health";
 /// URI canônica do recurso somente leitura de metadados e capacidades do servidor MCP.
 pub const RESOURCE_URI_SERVER_INFO: &str = "arkhe://server/info";
 
-/// URI canônica do recurso somente leitura de estado normativo da USF P7 (`USF-FND-003`).
+/// URI canônica do recurso somente leitura de estado normativo e telemetria viva 25/25 da USF P7 (`USF-FND-003`).
 pub const RESOURCE_URI_USF_STATUS: &str = "arkhe://usf/status";
 
 pub use crate::catalog::{
@@ -88,7 +88,7 @@ pub fn resource_descriptors() -> Vec<ResourceDescriptor> {
         ResourceDescriptor {
             uri: RESOURCE_URI_USF_STATUS.to_string(),
             name: "Estado normativo da USF P7".to_string(),
-            description: "Resumo somente leitura do catálogo canônico USF P7 (25 laboratórios) e política FHS padrão sob USF-FND-003 (Freeze Gate: NOT_AUTHORIZED)."
+            description: "Resumo somente leitura da telemetria viva 25/25 (AC-01..AC-16), catálogo canônico USF P7 e política FHS padrão sob USF-FND-003 (Freeze Gate: NOT_AUTHORIZED)."
                 .to_string(),
             mime_type: "application/json".to_string(),
         },

@@ -496,7 +496,7 @@ fn arkhe_cli_verify_rejects_pickle_and_invalid_portable_artifacts_fail_closed() 
 
 #[test]
 fn cli_usf_p7_commands_enforce_canonical_catalog_and_fail_closed_gates() {
-    // 1. arkhe usf status --json -> 25 labs, Freeze Gate NOT_AUTHORIZED, USF-FND-003
+    // 1. arkhe usf status --json -> telemetria viva 25/25, 16/16 AC PASS, Freeze Gate NOT_AUTHORIZED, USF-FND-003
     let status_out = Command::new(arkhe_bin())
         .args(["usf", "status", "--json"])
         .output()
@@ -505,9 +505,14 @@ fn cli_usf_p7_commands_enforce_canonical_catalog_and_fail_closed_gates() {
     let status_json: Value = serde_json::from_slice(&status_out.stdout).expect("JSON válido");
     assert_eq!(status_json["total_labs"], 25);
     assert_eq!(status_json["implemented_labs"], 25);
+    assert_eq!(status_json["passed_labs"], 25);
     assert_eq!(status_json["ac_gates_total"], 16);
     assert_eq!(status_json["ac_gates_passed"], 16);
     assert_eq!(status_json["telemetry_status"], "VERIFIED");
+    assert!(status_json["telemetry_jcs_sha256"]
+        .as_str()
+        .unwrap_or_default()
+        .starts_with("sha256:"));
     assert_eq!(status_json["freeze_gate"], "NOT_AUTHORIZED");
     assert_eq!(
         status_json["freeze_gate_label"],
@@ -519,7 +524,7 @@ fn cli_usf_p7_commands_enforce_canonical_catalog_and_fail_closed_gates() {
         .unwrap_or_default()
         .contains("Sem autoridade de segurança"));
 
-    // 2. arkhe usf catalog --family A --json -> 5 labs da Família A
+    // 2. arkhe usf catalog --family A --json -> 5 labs da Família A (todos 5/5 implementados e PASS)
     let cat_out = Command::new(arkhe_bin())
         .args(["usf", "catalog", "--family", "A", "--json"])
         .output()
@@ -527,6 +532,8 @@ fn cli_usf_p7_commands_enforce_canonical_catalog_and_fail_closed_gates() {
     assert_eq!(cat_out.status.code(), Some(0));
     let cat_json: Value = serde_json::from_slice(&cat_out.stdout).expect("JSON válido");
     assert_eq!(cat_json["total_labs"], 5);
+    assert_eq!(cat_json["implemented_labs"], 5);
+    assert_eq!(cat_json["passed_labs"], 5);
 
     // 3. arkhe usf check-fhs: leitura em /etc permitida (exit 0), escrita em /boot bloqueada (exit 2)
     let fhs_ok = Command::new(arkhe_bin())

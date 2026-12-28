@@ -304,7 +304,7 @@ async fn mcp_submit_work_rejects_pickle_disguised_bytes_rvqs_and_ssti_fail_close
 async fn usf_p7_mcp_tool_and_resource_expose_canonical_catalog_and_fail_closed_fhs() {
     let catalog = CanonicalMcpToolCatalog::canonical();
 
-    // 1. Consulta somente leitura do resumo USF P7
+    // 1. Consulta somente leitura do resumo USF P7 com telemetria viva 25/25
     let status_resp = handle_rpc_async_value(
         &json!({
             "jsonrpc": "2.0",
@@ -327,9 +327,19 @@ async fn usf_p7_mcp_tool_and_resource_expose_canonical_catalog_and_fail_closed_f
     .unwrap();
     assert_eq!(status_payload["usf"]["total_labs"], 25);
     assert_eq!(status_payload["usf"]["implemented_labs"], 25);
+    assert_eq!(status_payload["usf"]["passed_labs"], 25);
+    assert_eq!(status_payload["usf"]["ac_gates_total"], 16);
     assert_eq!(status_payload["usf"]["ac_gates_passed"], 16);
     assert_eq!(status_payload["usf"]["telemetry_status"], "VERIFIED");
+    assert!(status_payload["usf"]["telemetry_jcs_sha256"]
+        .as_str()
+        .unwrap_or_default()
+        .starts_with("sha256:"));
     assert_eq!(status_payload["usf"]["freeze_gate"], "NOT_AUTHORIZED");
+    assert_eq!(
+        status_payload["usf"]["freeze_gate_label"],
+        "Freeze Gate: NOT_AUTHORIZED"
+    );
     assert_eq!(status_payload["usf"]["policy_authority"], "USF-FND-003");
 
     // 2. Avaliação FHS negada (fail-closed) para escrita em /boot
@@ -374,5 +384,9 @@ async fn usf_p7_mcp_tool_and_resource_expose_canonical_catalog_and_fail_closed_f
     let res_text = res_resp["result"]["contents"][0]["text"].as_str().unwrap();
     let res_payload: Value = serde_json::from_str(res_text).unwrap();
     assert_eq!(res_payload["usf"]["total_labs"], 25);
+    assert_eq!(res_payload["usf"]["implemented_labs"], 25);
+    assert_eq!(res_payload["usf"]["passed_labs"], 25);
+    assert_eq!(res_payload["usf"]["ac_gates_passed"], 16);
+    assert_eq!(res_payload["usf"]["telemetry_status"], "VERIFIED");
     assert_eq!(res_payload["usf"]["freeze_gate"], "NOT_AUTHORIZED");
 }

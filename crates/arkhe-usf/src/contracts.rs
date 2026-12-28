@@ -2470,17 +2470,11 @@ impl FsConformanceEvidence {
 /// Identificador normativo do motor de decisão *fail-closed* da USF.
 pub const USF_POLICY_AUTHORITY_ID: &str = crate::ac_matrix_telemetry::USF_POLICY_AUTHORITY_REF;
 
-/// Estado normativo permanente do Freeze Gate nesta fase (bloqueado *fail-closed*).
-pub const USF_FREEZE_GATE_STATUS: &str = "NOT_AUTHORIZED";
-
-/// Código de máquina canônico do Freeze Gate (alias sem colisão com `ac_matrix_telemetry::USF_FREEZE_GATE_STATUS`).
-pub const USF_FREEZE_GATE_CODE: &str = USF_FREEZE_GATE_STATUS;
+/// Código curto normativo permanente do Freeze Gate nesta fase (bloqueado *fail-closed*).
+pub const USF_FREEZE_GATE_CODE: &str = "NOT_AUTHORIZED";
 
 /// Rótulo normativo completo do Freeze Gate exibido em CLI, TUI, MCP e relatórios.
 pub const USF_FREEZE_GATE_LABEL: &str = crate::ac_matrix_telemetry::USF_FREEZE_GATE_STATUS;
-
-/// Aviso normativo permanente de ausência de autoridade de segurança na camada de interface.
-pub const USF_AUTHORITY_NOTICE: &str = crate::ac_matrix_telemetry::USF_AUTHORITY_NOTICE;
 
 /// Identificador de schema fechado para o resumo de integração USF P7 no workspace.
 pub const SCHEMA_USF_P7_STATUS_V1: &str = "usf.p7.workspace-status.v1";
@@ -2502,7 +2496,7 @@ pub fn canonical_lab_family(lab_id: &str) -> Option<(&'static str, &'static str,
 }
 
 /// Entrada estruturada de um laboratório canônico da USF P7 para consumo entre crates,
-/// enriquecida com o estado vivo de `UsfAcMatrixTelemetryV1`.
+/// enriquecida com o estado real da telemetria viva `AC-01..AC-16`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UsfLabCatalogEntry {
@@ -2512,12 +2506,11 @@ pub struct UsfLabCatalogEntry {
     pub plane: String,
     pub family_label: String,
     pub implemented: bool,
-    pub epistemic_claim: EpistemicClaim,
     pub verdict: EvidenceVerdict,
 }
 
 /// Resumo determinístico e *fail-closed* do estado da USF P7 no workspace,
-/// alimentado pela telemetria viva `UsfAcMatrixTelemetryV1` (`emit_live_ac_matrix_telemetry`).
+/// alimentado pela telemetria viva `25/25` (`UsfAcMatrixTelemetryV1`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UsfP7StatusSummary {
@@ -2526,13 +2519,15 @@ pub struct UsfP7StatusSummary {
     pub freeze_gate_label: String,
     pub authority_notice: String,
     pub policy_authority: String,
+    pub original_rc4_source_127ed848: String,
     pub total_labs: usize,
     pub implemented_labs: usize,
+    pub passed_labs: usize,
     pub ac_gates_total: usize,
     pub ac_gates_passed: usize,
-    pub telemetry_schema_version: String,
     pub telemetry_status: crate::ac_matrix_telemetry::TelemetryFreshnessStatus,
-    pub telemetry_jcs_sha256: Option<String>,
+    pub telemetry_measured_at_utc: String,
+    pub telemetry_jcs_sha256: String,
     pub fhs_complementary_paths: usize,
     pub default_fhs_policy_valid: bool,
     pub labs: Vec<UsfLabCatalogEntry>,
@@ -2566,137 +2561,172 @@ pub struct UsfEvidenceValidationReport {
     pub detail: String,
 }
 
-fn current_utc_rfc3339() -> String {
+/// Converte o instante atual do relógio do sistema em timestamp UTC RFC 3339 (`YYYY-MM-DDTHH:MM:SSZ`).
+fn current_utc_timestamp_rfc3339() -> Result<String, UsfError> {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let days = (secs / 86_400) as i64;
-    let rem = secs % 86_400;
-    let hour = rem / 3_600;
-    let minute = (rem % 3_600) / 60;
-    let second = rem % 60;
+        .map_err(|err| UsfError::SchemaValidation {
+            detail: format!("relógio do sistema anterior ao UNIX_EPOCH: {err}"),
+        })?
+        .as_secs();
 
+    let days = (secs / 86_400) as i64;
+    let sod = secs % 86_400;
+    let hour = sod / 3_600;
+    let minute = (sod % 3_600) / 60;
+    let second = sod % 60;
+
+    // Algoritmo de Howard Hinnant (civil_from_days) para data gregoriana UTC exata.
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = (z - era * 146_097) as u64;
     let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let mut year = yoe as i64 + era * 400;
+    let y = (yoe as i64) + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    if month <= 2 {
-        year += 1;
-    }
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+    let year = y + i64::from(month <= 2);
+
+    Ok(format!(
+        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z"
+    ))
 }
 
-/// Constrói o resumo canônico da USF P7 consumindo a telemetria viva `UsfAcMatrixTelemetryV1`
-/// (`emit_live_ac_matrix_telemetry`, `25/25` laboratórios e `16/16` portões `AC-01..AC-16`)
-/// e validando a política FHS estrita padrão (`TrustZone::Z1` + 7 caminhos complementares).
+/// Constrói o resumo canônico da USF P7 a partir da telemetria viva `AC-01..AC-16` / `LAB-01..LAB-25`
+/// em `measured_at_utc` e valida a política FHS estrita padrão (`TrustZone::Z1` + 7 caminhos complementares).
 ///
-/// Em caso de falha na emissão da telemetria viva, degrada de forma estritamente *fail-closed*
-/// (`TelemetryFreshnessStatus::FailClosedInvalid`, `implemented_labs = 0`, `ac_gates_passed = 0`).
+/// Falha fechado (`telemetry_status = FAIL_CLOSED_INVALID`, contagens zeradas e labs `BLOCKED`)
+/// se a emissão viva ou a validação do snapshot falharem.
 #[must_use]
-pub fn usf_p7_status_summary() -> UsfP7StatusSummary {
+pub fn usf_p7_status_summary_at(measured_at_utc: &str) -> UsfP7StatusSummary {
+    use crate::ac_matrix_telemetry::{
+        emit_live_ac_matrix_telemetry, TelemetryFreshnessStatus, CANONICAL_AC_GATE_COUNT,
+        DEFAULT_TELEMETRY_MAX_AGE_SECONDS, ORIGINAL_RC4_SOURCE_127ED848_STATUS,
+        USF_AUTHORITY_NOTICE,
+    };
+
     let default_policy =
         FhsMountPolicy::strict_for_zone(TrustZone::Z1).with_default_complementary_matrix();
     let default_fhs_policy_valid = default_policy.validate(TrustZone::Z1).is_ok();
-    let measured_at_utc = current_utc_rfc3339();
 
-    match crate::ac_matrix_telemetry::emit_live_ac_matrix_telemetry(
-        &measured_at_utc,
-        crate::ac_matrix_telemetry::DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
-    ) {
-        Ok(snapshot) => {
-            let implemented_labs = snapshot
-                .labs
-                .iter()
-                .filter(|lab| lab.implemented && lab.verdict == EvidenceVerdict::Pass)
-                .count();
-            let ac_gates_total = snapshot.ac_gates.len();
-            let ac_gates_passed = snapshot
-                .ac_gates
-                .iter()
-                .filter(|gate| gate.verdict == EvidenceVerdict::Pass)
-                .count();
-            let labs = snapshot
-                .labs
-                .iter()
-                .map(|lab| {
-                    let (family, plane, family_label) = canonical_lab_family(&lab.lab_id)
-                        .unwrap_or(("F", "P5", "Interface & Mídia"));
-                    UsfLabCatalogEntry {
-                        lab_id: lab.lab_id.clone(),
-                        domain: lab.domain.clone(),
-                        family: family.to_string(),
-                        plane: plane.to_string(),
-                        family_label: family_label.to_string(),
-                        implemented: lab.implemented,
-                        epistemic_claim: lab.epistemic_claim,
-                        verdict: lab.verdict,
-                    }
-                })
-                .collect();
+    let live_snapshot =
+        emit_live_ac_matrix_telemetry(measured_at_utc, DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+            .ok()
+            .filter(|snap| snap.validate().is_ok() && snap.status.is_verified());
 
-            UsfP7StatusSummary {
-                schema_version: SCHEMA_USF_P7_STATUS_V1.to_string(),
-                freeze_gate: USF_FREEZE_GATE_STATUS.to_string(),
-                freeze_gate_label: snapshot.normative_gates.freeze_gate,
-                authority_notice: snapshot.normative_gates.authority_notice,
-                policy_authority: snapshot.normative_gates.policy_authority_ref,
-                total_labs: CANONICAL_LAB_CATALOG.len(),
-                implemented_labs,
-                ac_gates_total,
-                ac_gates_passed,
-                telemetry_schema_version: snapshot.schema_version,
-                telemetry_status: snapshot.status,
-                telemetry_jcs_sha256: Some(snapshot.jcs_sha256),
-                fhs_complementary_paths: FHS_COMPLEMENTARY_PATHS.len(),
-                default_fhs_policy_valid,
-                labs,
-            }
+    let (
+        telemetry_status,
+        telemetry_jcs_sha256,
+        ac_gates_total,
+        ac_gates_passed,
+        implemented_labs,
+        passed_labs,
+        labs,
+    ) = if let Some(snapshot) = live_snapshot {
+        let mut by_lab_id = std::collections::BTreeMap::new();
+        for entry in &snapshot.labs {
+            by_lab_id.insert(entry.lab_id.as_str(), (entry.implemented, entry.verdict));
         }
-        Err(_) => {
-            let labs = CANONICAL_LAB_CATALOG
-                .iter()
-                .map(|(lab_id, domain)| {
-                    let (family, plane, family_label) =
-                        canonical_lab_family(lab_id).unwrap_or(("F", "P5", "Interface & Mídia"));
-                    UsfLabCatalogEntry {
-                        lab_id: (*lab_id).to_string(),
-                        domain: (*domain).to_string(),
-                        family: family.to_string(),
-                        plane: plane.to_string(),
-                        family_label: family_label.to_string(),
-                        implemented: false,
-                        epistemic_claim: EpistemicClaim::Declared,
-                        verdict: EvidenceVerdict::NotRun,
-                    }
-                })
-                .collect();
 
-            UsfP7StatusSummary {
-                schema_version: SCHEMA_USF_P7_STATUS_V1.to_string(),
-                freeze_gate: USF_FREEZE_GATE_STATUS.to_string(),
-                freeze_gate_label: USF_FREEZE_GATE_LABEL.to_string(),
-                authority_notice: USF_AUTHORITY_NOTICE.to_string(),
-                policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
-                total_labs: CANONICAL_LAB_CATALOG.len(),
-                implemented_labs: 0,
-                ac_gates_total: crate::ac_matrix_telemetry::CANONICAL_AC_GATE_COUNT,
-                ac_gates_passed: 0,
-                telemetry_schema_version:
-                    crate::ac_matrix_telemetry::SCHEMA_USF_AC_MATRIX_TELEMETRY_V1.to_string(),
-                telemetry_status:
-                    crate::ac_matrix_telemetry::TelemetryFreshnessStatus::FailClosedInvalid,
-                telemetry_jcs_sha256: None,
-                fhs_complementary_paths: FHS_COMPLEMENTARY_PATHS.len(),
-                default_fhs_policy_valid,
-                labs,
-            }
-        }
+        let labs: Vec<UsfLabCatalogEntry> = CANONICAL_LAB_CATALOG
+            .iter()
+            .map(|(lab_id, domain)| {
+                let (family, plane, family_label) =
+                    canonical_lab_family(lab_id).unwrap_or(("F", "P5", "Interface & Mídia"));
+                let (implemented, verdict) = by_lab_id
+                    .get(lab_id)
+                    .copied()
+                    .unwrap_or((false, EvidenceVerdict::Blocked));
+                UsfLabCatalogEntry {
+                    lab_id: (*lab_id).to_string(),
+                    domain: (*domain).to_string(),
+                    family: family.to_string(),
+                    plane: plane.to_string(),
+                    family_label: family_label.to_string(),
+                    implemented,
+                    verdict,
+                }
+            })
+            .collect();
+
+        let implemented_labs = labs.iter().filter(|lab| lab.implemented).count();
+        let passed_labs = labs
+            .iter()
+            .filter(|lab| lab.verdict == EvidenceVerdict::Pass)
+            .count();
+        let ac_gates_total = snapshot.ac_gates.len();
+        let ac_gates_passed = snapshot
+            .ac_gates
+            .iter()
+            .filter(|gate| gate.verdict == EvidenceVerdict::Pass)
+            .count();
+
+        (
+            snapshot.status,
+            snapshot.jcs_sha256,
+            ac_gates_total,
+            ac_gates_passed,
+            implemented_labs,
+            passed_labs,
+            labs,
+        )
+    } else {
+        let labs: Vec<UsfLabCatalogEntry> = CANONICAL_LAB_CATALOG
+            .iter()
+            .map(|(lab_id, domain)| {
+                let (family, plane, family_label) =
+                    canonical_lab_family(lab_id).unwrap_or(("F", "P5", "Interface & Mídia"));
+                UsfLabCatalogEntry {
+                    lab_id: (*lab_id).to_string(),
+                    domain: (*domain).to_string(),
+                    family: family.to_string(),
+                    plane: plane.to_string(),
+                    family_label: family_label.to_string(),
+                    implemented: false,
+                    verdict: EvidenceVerdict::Blocked,
+                }
+            })
+            .collect();
+        (
+            TelemetryFreshnessStatus::FailClosedInvalid,
+            String::new(),
+            CANONICAL_AC_GATE_COUNT,
+            0,
+            0,
+            0,
+            labs,
+        )
+    };
+
+    UsfP7StatusSummary {
+        schema_version: SCHEMA_USF_P7_STATUS_V1.to_string(),
+        freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
+        freeze_gate_label: USF_FREEZE_GATE_LABEL.to_string(),
+        authority_notice: USF_AUTHORITY_NOTICE.to_string(),
+        policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+        original_rc4_source_127ed848: ORIGINAL_RC4_SOURCE_127ED848_STATUS.to_string(),
+        total_labs: CANONICAL_LAB_CATALOG.len(),
+        implemented_labs,
+        passed_labs,
+        ac_gates_total,
+        ac_gates_passed,
+        telemetry_status,
+        telemetry_measured_at_utc: measured_at_utc.to_string(),
+        telemetry_jcs_sha256,
+        fhs_complementary_paths: FHS_COMPLEMENTARY_PATHS.len(),
+        default_fhs_policy_valid,
+        labs,
+    }
+}
+
+/// Constrói o resumo canônico da USF P7 diretamente a partir da telemetria viva `25/25`
+/// no instante UTC atual e valida a política FHS estrita padrão (`TrustZone::Z1` + 7 caminhos complementares).
+#[must_use]
+pub fn usf_p7_status_summary() -> UsfP7StatusSummary {
+    match current_utc_timestamp_rfc3339() {
+        Ok(now_utc) => usf_p7_status_summary_at(&now_utc),
+        Err(_) => usf_p7_status_summary_at(""),
     }
 }
 
@@ -2707,6 +2737,8 @@ pub fn evaluate_fhs_access_fail_closed(
     req: &FhsAccessRequest,
     etc_settings_intent_approved: bool,
 ) -> UsfFhsEvaluationReport {
+    use crate::ac_matrix_telemetry::USF_AUTHORITY_NOTICE;
+
     match policy.check_access(req, etc_settings_intent_approved) {
         Ok(()) => UsfFhsEvaluationReport {
             path: req.path.clone(),
@@ -2715,7 +2747,7 @@ pub fn evaluate_fhs_access_fail_closed(
             verdict: EvidenceVerdict::Pass,
             allowed: true,
             policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
-            freeze_gate: USF_FREEZE_GATE_STATUS.to_string(),
+            freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
             authority_notice: USF_AUTHORITY_NOTICE.to_string(),
             detail: format!(
                 "Acesso FHS permitido por {USF_POLICY_AUTHORITY_ID} sob FhsMountPolicy ({:?})",
@@ -2729,7 +2761,7 @@ pub fn evaluate_fhs_access_fail_closed(
             verdict: EvidenceVerdict::Blocked,
             allowed: false,
             policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
-            freeze_gate: USF_FREEZE_GATE_STATUS.to_string(),
+            freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
             authority_notice: USF_AUTHORITY_NOTICE.to_string(),
             detail: err.to_string(),
         },
@@ -2743,6 +2775,8 @@ pub fn validate_evidence_verdict_fail_closed(
     evidence_id: &str,
     verdict: EvidenceVerdict,
 ) -> UsfEvidenceValidationReport {
+    use crate::ac_matrix_telemetry::USF_AUTHORITY_NOTICE;
+
     let trimmed = evidence_id.trim();
     if trimmed.is_empty() {
         return UsfEvidenceValidationReport {
@@ -2750,7 +2784,7 @@ pub fn validate_evidence_verdict_fail_closed(
             verdict: EvidenceVerdict::Invalid,
             accepted: false,
             policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
-            freeze_gate: USF_FREEZE_GATE_STATUS.to_string(),
+            freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
             authority_notice: USF_AUTHORITY_NOTICE.to_string(),
             detail: "FAIL_CLOSED: evidence_id vazio rejeitado por USF-FND-003".to_string(),
         };
@@ -2772,7 +2806,7 @@ pub fn validate_evidence_verdict_fail_closed(
         verdict,
         accepted,
         policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
-        freeze_gate: USF_FREEZE_GATE_STATUS.to_string(),
+        freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
         authority_notice: USF_AUTHORITY_NOTICE.to_string(),
         detail,
     }

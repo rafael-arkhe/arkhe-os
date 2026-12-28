@@ -611,3 +611,504 @@ fn s8_fails_closed_when_ac_matrix_telemetry_is_tampered_or_normative_gate_altere
         Err(UsfJcsExportError::InvalidCatalogIntegrity { .. })
     ));
 }
+
+#[test]
+fn s8_agi_contract_enforces_fail_closed_epistemic_actiongate_modelregistry_and_jcs_gates() {
+    use arkhe_cli_tui::screens::{
+        evaluate_action_gate_dispatch, evaluate_agi_epistemic_status,
+        evaluate_model_registry_action, validate_agi_jcs_payload, ActionGateDispatchRequest,
+        ActionGateDispatchVerdict, AgiEpistemicStatus, ModelRegistryActionRequest,
+        ModelRegistryOperation, TelemetryEvaluation, UsfAgiJcsExportPayload, UsfAgiModalKind,
+        UsfAgiSubView, UsfTuiFilter, CANONICAL_AGI_ITEMS, DEFAULT_MAX_CALIBRATION_ECE_BP,
+        USF_AGI_JCS_EXPORT_SCHEMA_V1, USF_JCS_CANONICALIZATION_ID,
+    };
+
+    // 1. Contrato fecha exatamente 4 sub-telas AGI e 4 modais interativos
+    assert_eq!(UsfAgiSubView::ALL.len(), 4);
+    assert_eq!(UsfAgiModalKind::ALL.len(), 4);
+    for subview in UsfAgiSubView::ALL {
+        let count = CANONICAL_AGI_ITEMS
+            .iter()
+            .filter(|item| item.subview == subview)
+            .count();
+        assert!(
+            count >= 5,
+            "sub-tela AGI {:?} deve conter itens canônicos completos",
+            subview
+        );
+    }
+
+    // 2. Disciplina epistêmica tau fail-closed (MISSING/EXPIRED/INVALID/HOLD/VERIFIED)
+    let missing_eval = TelemetryEvaluation::fail_closed(
+        TelemetryFreshnessStatus::FailClosedMissing,
+        "2026-12-27T12:00:00Z",
+        None,
+        "ausente",
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(&missing_eval, false, 120, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        AgiEpistemicStatus::Missing
+    );
+
+    let expired_eval = TelemetryEvaluation::fail_closed(
+        TelemetryFreshnessStatus::FailClosedExpired,
+        "2026-12-27T12:00:00Z",
+        Some(1200),
+        "expirado",
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(&expired_eval, false, 120, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        AgiEpistemicStatus::Expired
+    );
+
+    let invalid_eval = TelemetryEvaluation::fail_closed(
+        TelemetryFreshnessStatus::FailClosedInvalid,
+        "2026-12-27T12:00:00Z",
+        None,
+        "inválido",
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(&invalid_eval, false, 120, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        AgiEpistemicStatus::Invalid
+    );
+
+    let live_snap =
+        emit_live_ac_matrix_telemetry("2026-12-27T12:00:00Z", DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+            .expect("emitir telemetria viva");
+    let verified_eval = arkhe_usf::ac_matrix_telemetry::evaluate_telemetry_snapshot(
+        Some(&live_snap),
+        "2026-12-27T12:01:00Z",
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(&verified_eval, false, 150, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        AgiEpistemicStatus::Verified
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(&verified_eval, true, 150, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        AgiEpistemicStatus::Hold
+    );
+    assert_eq!(
+        evaluate_agi_epistemic_status(&verified_eval, false, 450, DEFAULT_MAX_CALIBRATION_ECE_BP),
+        AgiEpistemicStatus::Hold
+    );
+
+    // 3. ActionGate G1–G4 bloqueia fail-closed em SAFETY_VETO, consent_scope ausente, tau != VERIFIED e Freeze Gate
+    let veto_decision = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
+        action_id: "act-veto".to_string(),
+        consent_scope: Some("lgpd.audit.read".to_string()),
+        safety_veto_active: true,
+        epistemic_status: AgiEpistemicStatus::Verified,
+        freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+    });
+    assert!(veto_decision.blocked);
+    assert_eq!(veto_decision.verdict, ActionGateDispatchVerdict::SafetyVeto);
+
+    let no_consent = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
+        action_id: "act-no-consent".to_string(),
+        consent_scope: None,
+        safety_veto_active: false,
+        epistemic_status: AgiEpistemicStatus::Verified,
+        freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+    });
+    assert!(no_consent.blocked);
+    assert_eq!(
+        no_consent.verdict,
+        ActionGateDispatchVerdict::RejectedIndeterminate
+    );
+
+    let freeze_blocked = evaluate_action_gate_dispatch(&ActionGateDispatchRequest {
+        action_id: "act-freeze".to_string(),
+        consent_scope: Some("lgpd.audit.read".to_string()),
+        safety_veto_active: false,
+        epistemic_status: AgiEpistemicStatus::Verified,
+        freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+    });
+    assert!(freeze_blocked.blocked);
+    assert_eq!(
+        freeze_blocked.verdict,
+        ActionGateDispatchVerdict::BlockedFreezeGate
+    );
+
+    // 4. ModelRegistry bloqueia promote/pin sob Freeze Gate: NOT_AUTHORIZED; resolve somente-leitura exige VERIFIED
+    let valid_digest = sha256_digest(b"arkhe-agi-model-v1");
+    let promote_res = evaluate_model_registry_action(&ModelRegistryActionRequest {
+        operation: ModelRegistryOperation::Promote,
+        model_id: "arkhe-agi-core-v1".to_string(),
+        digest_sha256: valid_digest.clone(),
+        epistemic_status: AgiEpistemicStatus::Verified,
+        freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+    });
+    assert!(!promote_res.allowed);
+    assert_eq!(promote_res.status_code, "BLOCKED_FREEZE_NOT_AUTHORIZED");
+
+    let resolve_missing = evaluate_model_registry_action(&ModelRegistryActionRequest {
+        operation: ModelRegistryOperation::Resolve,
+        model_id: "arkhe-agi-core-v1".to_string(),
+        digest_sha256: valid_digest.clone(),
+        epistemic_status: AgiEpistemicStatus::Missing,
+        freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+    });
+    assert!(!resolve_missing.allowed);
+    assert_eq!(resolve_missing.status_code, "REJECTED_INDETERMINATE");
+
+    let resolve_ok = evaluate_model_registry_action(&ModelRegistryActionRequest {
+        operation: ModelRegistryOperation::Resolve,
+        model_id: "arkhe-agi-core-v1".to_string(),
+        digest_sha256: valid_digest,
+        epistemic_status: AgiEpistemicStatus::Verified,
+        freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+    });
+    assert!(resolve_ok.allowed);
+    assert_eq!(resolve_ok.status_code, "RESOLVED_READ_ONLY");
+
+    // 5. Validação fail-closed do payload JCS AGI preserva os 4 portões normativos
+    let valid_payload = UsfAgiJcsExportPayload {
+        schema_version: USF_AGI_JCS_EXPORT_SCHEMA_V1.to_string(),
+        canonicalization: USF_JCS_CANONICALIZATION_ID.to_string(),
+        authority_notice: USF_UI_AUTHORITY_NOTICE.to_string(),
+        policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+        freeze_gate: USF_FREEZE_GATE_BANNER.to_string(),
+        freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        rc4_provenance_gate: USF_RC4_PROVENANCE_GATE.to_string(),
+        active_agi_subview: UsfAgiSubView::CognitionMemory,
+        epistemic_status: AgiEpistemicStatus::Verified,
+        telemetry_status: TelemetryFreshnessStatus::Verified,
+        telemetry_jcs_sha256: Some(live_snap.jcs_sha256),
+        filter: UsfTuiFilter::new(),
+        filtered_items_count: 1,
+        filtered_items: vec![CANONICAL_AGI_ITEMS[0].to_snapshot()],
+    };
+    assert!(validate_agi_jcs_payload(&valid_payload).is_ok());
+
+    let mut tampered = valid_payload.clone();
+    tampered.rc4_provenance_gate = "ORIGINAL_RC4_SOURCE_127ED848 = RECOVERED".to_string();
+    assert!(matches!(
+        validate_agi_jcs_payload(&tampered),
+        Err(UsfJcsExportError::NormativeGateViolation { gate, .. }) if gate == USF_RC4_PROVENANCE_GATE
+    ));
+
+    let mut empty = valid_payload;
+    empty.filtered_items.clear();
+    empty.filtered_items_count = 0;
+    assert!(matches!(
+        validate_agi_jcs_payload(&empty),
+        Err(UsfJcsExportError::EmptyFilteredSelection)
+    ));
+}
+
+#[test]
+fn s8_agi_four_subviews_navigation_filtering_empty_state_and_normative_gates() {
+    use arkhe_cli_tui::screens::{AgiEpistemicStatus, UsfAgiSubView};
+
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('8')));
+    assert_eq!(app.screen, Screen::UsfStudio);
+    assert!(!app.usf.agi_mode);
+
+    // 1. Entra nas sub-telas AGI com 'a' sem quebrar atalhos existentes
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('a')));
+    assert!(app.usf.agi_mode);
+    assert_eq!(app.usf.agi.active_view, UsfAgiSubView::CognitionMemory);
+
+    // Sem telemetria carregada -> estado estritamente fail-closed (MISSING), sem prontidão verde
+    assert_eq!(
+        app.usf.agi.epistemic_status(&app.usf.telemetry_evaluation),
+        AgiEpistemicStatus::Missing
+    );
+    let (missing_view, has_green_missing) =
+        render_frame_and_has_verified_green(180, 38, &mut app, &infer, &data, Locale::PtBr);
+    assert!(!has_green_missing);
+    assert!(missing_view.contains(USF_TELEMETRY_FAIL_CLOSED_TAG));
+    assert!(missing_view.contains("tau=MISSING"));
+
+    // Carrega telemetria viva 25/25 VERIFIED -> estado AGI transita para VERIFIED
+    app.usf.emit_and_load_live_telemetry(
+        "2026-12-27T12:00:00Z",
+        DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
+        "2026-12-27T12:01:00Z",
+    );
+    assert_eq!(
+        app.usf.agi.epistemic_status(&app.usf.telemetry_evaluation),
+        AgiEpistemicStatus::Verified
+    );
+
+    // Verifica cada uma das 4 sub-telas AGI navegando com ']' / 'l' e valida os 4 portões normativos
+    let expected_views = [
+        (UsfAgiSubView::CognitionMemory, "ASM-B1..B3", "Dream-RSI"),
+        (
+            UsfAgiSubView::ExecutionContainment,
+            "ACTIONGATE-G1-G4",
+            "SAFETY_VETO",
+        ),
+        (
+            UsfAgiSubView::EvaluationFormalProofs,
+            "EVAL-F1..F6",
+            "INV-ARKHE-01..18",
+        ),
+        (
+            UsfAgiSubView::AsiGovernanceFederation,
+            "MODEL-REGISTRY",
+            "ReceiptAnchor",
+        ),
+    ];
+
+    for (idx, (subview, id_marker, domain_marker)) in expected_views.iter().enumerate() {
+        if idx > 0 {
+            handle_key(&mut app, &mut infer, &data, key(KeyCode::Char(']')));
+        }
+        assert_eq!(app.usf.agi.active_view, *subview);
+        let (view_text, has_green) =
+            render_frame_and_has_verified_green(180, 38, &mut app, &infer, &data, Locale::PtBr);
+        assert!(has_green, "telemetria VERIFIED deve refletir tau=VERIFIED");
+        assert!(
+            view_text.contains(id_marker),
+            "sub-tela {:?} deve renderizar {id_marker}: {view_text}",
+            subview
+        );
+        assert!(
+            view_text.contains(domain_marker),
+            "sub-tela {:?} deve renderizar {domain_marker}: {view_text}",
+            subview
+        );
+        assert!(view_text.contains(USF_FREEZE_GATE_BANNER));
+        assert!(view_text.contains("Sem autoridade de segurança"));
+        assert!(view_text.contains(USF_POLICY_AUTHORITY_ID));
+        assert!(view_text.contains(USF_RC4_PROVENANCE_GATE));
+    }
+
+    // Navegação reversa com '[' volta para EvaluationFormalProofs
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('[')));
+    assert_eq!(
+        app.usf.agi.active_view,
+        UsfAgiSubView::EvaluationFormalProofs
+    );
+
+    // Filtro textual '/' com estado vazio explícito em pt-BR e limpeza via Esc
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('/')));
+    for ch in "SEM_MATCH_AGI_999".chars() {
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Char(ch)));
+    }
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert_eq!(app.usf.current_item_count(&app.filter_query), 0);
+    let empty_view = render_frame(160, 34, &mut app, &infer, &data, Locale::PtBr);
+    assert!(empty_view.contains("Nenhum item AGI corresponde ao filtro atual"));
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert_eq!(app.usf.current_item_count(&app.filter_query), 5);
+
+    // Tecla 'u' retorna às 9 sub-visões clássicas do USF P7
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('u')));
+    assert!(!app.usf.agi_mode);
+    assert_eq!(app.usf.active_view, UsfSubView::Workspace);
+}
+
+#[test]
+fn s8_agi_four_interactive_modals_fail_closed_validation_confirm_and_esc_close() {
+    use arkhe_cli_tui::app::PendingConfirmModal;
+    use arkhe_cli_tui::screens::{
+        ActionGateDispatchVerdict, UsfAgiModalKind, UsfAgiSubView, UsfCriticalAction,
+    };
+
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('8')));
+    app.usf.emit_and_load_live_telemetry(
+        "2026-12-27T12:00:00Z",
+        DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
+        "2026-12-27T12:01:00Z",
+    );
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('a')));
+
+    // 1. Modal de Despacho / Simulação ActionGate G1–G4 ('t'):
+    // 1a) Pré-condição consent_scope ausente -> REJECTED_INDETERMINATE
+    app.usf.agi.dispatch_consent_scope = None;
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('t')));
+    assert!(app.show_detail);
+    assert_eq!(
+        app.usf.agi.active_modal,
+        Some(UsfAgiModalKind::ActionGateDispatch)
+    );
+    assert_eq!(
+        app.usf
+            .agi
+            .last_dispatch_decision
+            .as_ref()
+            .map(|d| d.verdict),
+        Some(ActionGateDispatchVerdict::RejectedIndeterminate)
+    );
+    let ag_missing_consent = render_frame(160, 36, &mut app, &infer, &data, Locale::PtBr);
+    assert!(ag_missing_consent.contains("ACTIONGATE G1–G4"));
+    assert!(ag_missing_consent.contains("REJECTED_INDETERMINATE"));
+    assert!(ag_missing_consent.contains(USF_FREEZE_GATE_BANNER));
+    assert!(ag_missing_consent.contains("Sem autoridade de segurança"));
+    assert!(ag_missing_consent.contains(USF_POLICY_AUTHORITY_ID));
+    assert!(ag_missing_consent.contains(USF_RC4_PROVENANCE_GATE));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.show_detail);
+
+    // 1b) Com consent_scope presente -> ainda bloqueado fail-closed por Freeze Gate: NOT_AUTHORIZED
+    app.usf.agi.dispatch_consent_scope = Some("lgpd.audit.read".to_string());
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('t')));
+    assert_eq!(
+        app.usf
+            .agi
+            .last_dispatch_decision
+            .as_ref()
+            .map(|d| d.verdict),
+        Some(ActionGateDispatchVerdict::BlockedFreezeGate)
+    );
+    let ag_freeze = render_frame(160, 36, &mut app, &infer, &data, Locale::PtBr);
+    assert!(ag_freeze.contains("BLOCKED_FREEZE_GATE"));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.show_detail);
+
+    // 2. Modal de Contenção / Kill-Switch & Rollback ('z') + confirmação explícita ('c' -> 'n'/'y')
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('z')));
+    assert!(app.show_detail);
+    assert_eq!(
+        app.usf.agi.active_modal,
+        Some(UsfAgiModalKind::ContainmentKillSwitch)
+    );
+    let contain_modal = render_frame(160, 36, &mut app, &infer, &data, Locale::PtBr);
+    assert!(contain_modal.contains("CONTENÇÃO / KILL-SWITCH & ROLLBACK"));
+    assert!(contain_modal.contains("InterruptAuthority"));
+    assert!(contain_modal.contains("ContainmentGate"));
+    assert!(contain_modal.contains("Seam S7"));
+    assert!(contain_modal.contains("RollbackManager"));
+    assert!(contain_modal.contains(USF_FREEZE_GATE_BANNER));
+    assert!(contain_modal.contains(USF_RC4_PROVENANCE_GATE));
+
+    // Pressionar 'c' exige confirmação explícita; cancelar com 'n' não executa
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('c')));
+    assert!(matches!(
+        app.pending_confirm,
+        Some(PendingConfirmModal::UsfCriticalAction(
+            UsfCriticalAction::AgiContainment { .. }
+        ))
+    ));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('n')));
+    assert!(app.pending_confirm.is_none());
+    assert_eq!(app.usf.agi.containment_executions, 0);
+
+    // Confirmar com 'y' executa a contenção e registra auditoria
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('c')));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('y')));
+    assert!(app.pending_confirm.is_none());
+    assert_eq!(app.usf.agi.containment_executions, 1);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.show_detail);
+
+    // 3. Modal Inspetor de Recibo JCS, Prova Formal & Ablação ACAL (Enter sobre item selecionado)
+    app.usf.agi.set_view(UsfAgiSubView::EvaluationFormalProofs);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert!(app.show_detail);
+    let inspector_modal = render_frame(160, 36, &mut app, &infer, &data, Locale::PtBr);
+    assert!(inspector_modal.contains("INSPETOR DE RECIBO JCS, PROVA FORMAL & ABLAÇÃO ACAL"));
+    assert!(inspector_modal.contains("EVAL-F1..F6"));
+    assert!(inspector_modal.contains("Lean4::"));
+    assert!(inspector_modal.contains("ACAL-EVAL-01"));
+    assert!(inspector_modal.contains(USF_FREEZE_GATE_BANNER));
+    assert!(inspector_modal.contains(USF_RC4_PROVENANCE_GATE));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.show_detail);
+
+    // 4. Modal de Promoção / Pin no ModelRegistry ('p') com bloqueio normativo sob Freeze Gate
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('p')));
+    assert!(app.show_detail);
+    assert_eq!(
+        app.usf.agi.active_modal,
+        Some(UsfAgiModalKind::ModelRegistryPromotePin)
+    );
+    let registry_modal = render_frame(160, 36, &mut app, &infer, &data, Locale::PtBr);
+    assert!(registry_modal.contains("PROMOÇÃO / PIN NO MODELREGISTRY"));
+    assert!(registry_modal.contains("BLOCKED_FREEZE_NOT_AUTHORIZED"));
+    assert!(registry_modal.contains("autorizado=NÃO"));
+    assert!(registry_modal.contains(USF_FREEZE_GATE_BANNER));
+    assert!(registry_modal.contains("Sem autoridade de segurança"));
+    assert!(registry_modal.contains(USF_POLICY_AUTHORITY_ID));
+    assert!(registry_modal.contains(USF_RC4_PROVENANCE_GATE));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.show_detail);
+}
+
+#[test]
+fn s8_agi_jcs_rfc8785_export_is_deterministic_and_fails_closed_on_empty_or_tampered() {
+    use arkhe_cli_tui::screens::{ArkheUsfAgiJcsExporter, UsfAgiJcsExporter};
+
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+    let temp_dir = unique_temp_dir("usf-agi-jcs");
+    app.snapshot_dir = Some(temp_dir.clone());
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('8')));
+    app.usf.emit_and_load_live_telemetry(
+        "2026-12-27T12:00:00Z",
+        DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
+        "2026-12-27T12:01:00Z",
+    );
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('a')));
+
+    let effective = app.usf.effective_filter("");
+    let expected_payload = app
+        .usf
+        .agi
+        .build_jcs_export_payload(&effective, &app.usf.telemetry_evaluation);
+    let expected_jcs =
+        canonicalize_struct(&expected_payload).expect("canonicalizar payload AGI JCS");
+    let expected_digest = canonical_struct_digest(&expected_payload).expect("digest AGI JCS");
+
+    // Tecla 'e' no modo AGI exporta RFC 8785 JCS determinístico via arkhe_usf::canonical
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('e')));
+    let artifact_first = app
+        .usf
+        .agi
+        .last_agi_jcs_export
+        .clone()
+        .expect("exportação JCS AGI deve gravar artefato");
+    assert_eq!(artifact_first.canonical_json, expected_jcs);
+    assert_eq!(artifact_first.sha256_digest, expected_digest);
+    assert!(artifact_first
+        .canonical_json
+        .contains(USF_FREEZE_GATE_BANNER));
+    assert!(artifact_first
+        .canonical_json
+        .contains(USF_UI_AUTHORITY_NOTICE));
+    assert!(artifact_first
+        .canonical_json
+        .contains(USF_RC4_PROVENANCE_GATE));
+
+    // Exportação repetida é 100% determinística
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('e')));
+    assert_eq!(
+        app.usf.agi.last_agi_jcs_export.as_ref(),
+        Some(&artifact_first)
+    );
+
+    // Seleção vazia falha fechada sem gravar novo arquivo
+    let files_before = fs::read_dir(&temp_dir).expect("listar temp_dir").count();
+    app.filter_query = "FILTRO_VAZIO_AGI_000".to_string();
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('e')));
+    assert_eq!(
+        fs::read_dir(&temp_dir).expect("listar temp_dir").count(),
+        files_before
+    );
+    assert!(app
+        .notice_text()
+        .is_some_and(|n| n.contains("fail-closed") && n.contains("vazia")));
+
+    // Adulteração de portão normativo falha fechada no ArkheUsfAgiJcsExporter
+    let mut tampered = expected_payload;
+    tampered.freeze_gate = "Freeze Gate: AUTHORIZED".to_string();
+    assert!(matches!(
+        ArkheUsfAgiJcsExporter.export_agi_canonical(&tampered),
+        Err(UsfJcsExportError::NormativeGateViolation { gate, .. }) if gate == USF_FREEZE_GATE_BANNER
+    ));
+
+    let _ = fs::remove_dir_all(&temp_dir);
+}

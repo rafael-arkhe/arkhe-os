@@ -500,13 +500,57 @@ fn dispatch_action(
             app.usf.next_view();
             app.usf_table_state.select(Some(0));
             app.close_detail();
-            app.set_notice(format!("USF P7 · {}", app.usf.active_view.title()));
+            app.set_notice(format!("USF P7 · {}", app.usf.active_view_title()));
         }
         KeyAction::UsfPrevSubView => {
             app.usf.prev_view();
             app.usf_table_state.select(Some(0));
             app.close_detail();
-            app.set_notice(format!("USF P7 · {}", app.usf.active_view.title()));
+            app.set_notice(format!("USF P7 · {}", app.usf.active_view_title()));
+        }
+        KeyAction::UsfAgiCycleSubView => {
+            let notice = app.usf.enter_or_next_agi_view();
+            app.usf_table_state.select(Some(0));
+            app.close_detail();
+            app.set_notice(notice);
+        }
+        KeyAction::UsfExitAgiMode => {
+            let notice = app.usf.exit_agi_mode();
+            app.usf_table_state.select(Some(0));
+            app.close_detail();
+            app.set_notice(notice);
+        }
+        KeyAction::UsfAgiActionGateModal => {
+            let notice = app
+                .usf
+                .open_agi_modal(screens::UsfAgiModalKind::ActionGateDispatch);
+            app.show_detail = true;
+            app.detail_scroll = 0;
+            app.set_notice(notice);
+        }
+        KeyAction::UsfAgiContainmentModal => {
+            let notice = app
+                .usf
+                .open_agi_modal(screens::UsfAgiModalKind::ContainmentKillSwitch);
+            app.show_detail = true;
+            app.detail_scroll = 0;
+            app.set_notice(notice);
+        }
+        KeyAction::UsfAgiModelRegistryModal => {
+            let notice = app
+                .usf
+                .open_agi_modal(screens::UsfAgiModalKind::ModelRegistryPromotePin);
+            app.show_detail = true;
+            app.detail_scroll = 0;
+            app.set_notice(notice);
+        }
+        KeyAction::UsfAgiRequestContainmentConfirm => {
+            if app.usf.agi_mode
+                && app.usf.agi.active_modal == Some(screens::UsfAgiModalKind::ContainmentKillSwitch)
+            {
+                let action = app.usf.build_agi_containment_confirm_action();
+                app.open_confirm(PendingConfirmModal::UsfCriticalAction(action));
+            }
         }
         KeyAction::UsfCycleFilter => {
             let notice = app.usf.cycle_filter();

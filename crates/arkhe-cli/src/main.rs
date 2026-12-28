@@ -43,7 +43,7 @@ enum Commands {
     Daemon(DaemonArgs),
     /// Inicia a interface interativa de terminal (TUI) do Arkhe OS
     Tui(TuiArgs),
-    /// Inspeciona o catálogo canônico e executa portões fail-closed da USF P7 (`USF-FND-003`)
+    /// Inspeciona telemetria viva 25/25, catálogo canônico e portões fail-closed da USF P7 (`USF-FND-003`)
     Usf(UsfArgs),
     /// Gera script de autocompletar para o shell especificado
     Completions(CompletionsArgs),
@@ -120,7 +120,7 @@ struct UsfArgs {
 
 #[derive(Debug, Subcommand)]
 enum UsfAction {
-    /// Exibe o relatório de estado normativo da USF P7 (`Freeze Gate: NOT_AUTHORIZED`, `USF-FND-003`)
+    /// Exibe o relatório de estado normativo e telemetria viva 25/25 da USF P7 (`Freeze Gate: NOT_AUTHORIZED`, `USF-FND-003`)
     Status {
         /// Emite o relatório em formato JSON estruturado
         #[arg(long, default_value_t = false)]
@@ -502,15 +502,20 @@ fn handle_usf(args: UsfArgs) -> ExitCode {
                 println!("USF P7 · {}", summary.freeze_gate_label);
                 println!("{}", summary.authority_notice);
                 println!(
-                    "Catálogo canônico: {}/{} laboratórios | AC-Matrix: {}/{} ({:?}) | Caminhos FHS complementares: {} | Política FHS padrão válida: {}",
-                    summary.implemented_labs,
-                    summary.total_labs,
+                    "Telemetria viva: {} | AC-Matrix: {}/{} PASS | Laboratórios: {}/{} impl ({}/{} PASS) | Caminhos FHS complementares: {} | Política FHS padrão válida: {}",
+                    summary.telemetry_status.label_pt_br(),
                     summary.ac_gates_passed,
                     summary.ac_gates_total,
-                    summary.telemetry_status,
+                    summary.implemented_labs,
+                    summary.total_labs,
+                    summary.passed_labs,
+                    summary.total_labs,
                     summary.fhs_complementary_paths,
                     summary.default_fhs_policy_valid
                 );
+                if !summary.telemetry_jcs_sha256.is_empty() {
+                    println!("Digest JCS (RFC 8785): {}", summary.telemetry_jcs_sha256);
+                }
             }
             if summary.default_fhs_policy_valid && summary.telemetry_status.is_verified() {
                 ExitCode::SUCCESS
@@ -530,6 +535,12 @@ fn handle_usf(args: UsfArgs) -> ExitCode {
                 }
                 summary.labs.retain(|lab| lab.family == fam_upper);
                 summary.total_labs = summary.labs.len();
+                summary.implemented_labs = summary.labs.iter().filter(|l| l.implemented).count();
+                summary.passed_labs = summary
+                    .labs
+                    .iter()
+                    .filter(|l| l.verdict == EvidenceVerdict::Pass)
+                    .count();
             }
             if json {
                 match serde_json::to_string_pretty(&summary) {
@@ -541,18 +552,28 @@ fn handle_usf(args: UsfArgs) -> ExitCode {
                 }
             } else {
                 println!(
-                    "USF P7 · Catálogo Canônico ({} laboratórios) · {}",
-                    summary.total_labs, summary.freeze_gate_label
+                    "USF P7 · Catálogo Canônico ({}/{} laboratórios impl) · {}",
+                    summary.implemented_labs, summary.total_labs, summary.freeze_gate_label
                 );
                 println!("{}", summary.authority_notice);
                 for lab in &summary.labs {
                     println!(
-                        "{} | Família {} ({}) | {} | {}",
-                        lab.lab_id, lab.family, lab.plane, lab.family_label, lab.domain
+                        "  {} [Família {} · {} · {}] {} · impl={} · {:?}",
+                        lab.lab_id,
+                        lab.family,
+                        lab.plane,
+                        lab.family_label,
+                        lab.domain,
+                        lab.implemented,
+                        lab.verdict
                     );
                 }
             }
-            ExitCode::SUCCESS
+            if summary.telemetry_status.is_verified() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(2)
+            }
         }
         UsfAction::CheckFhs {
             path,

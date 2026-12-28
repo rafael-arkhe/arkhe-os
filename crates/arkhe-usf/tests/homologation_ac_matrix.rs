@@ -2235,13 +2235,13 @@ fn ac_matrix_telemetry_enforces_fail_closed_missing_expired_and_invalid_states()
 
     // 9. Laboratório marcado como não implementado tentando declarar VERIFIED/PASS -> rejeitado (USF-I02)
     let mut dishonest_labs = snap.labs.clone();
-    let lab08 = dishonest_labs
+    let lab19 = dishonest_labs
         .iter_mut()
-        .find(|l| l.lab_id == "LAB-08")
-        .expect("LAB-08 presente");
-    lab08.implemented = false;
-    lab08.epistemic_claim = EpistemicClaim::Verified;
-    lab08.verdict = EvidenceVerdict::Pass;
+        .find(|l| l.lab_id == "LAB-19")
+        .expect("LAB-19 presente");
+    lab19.implemented = false;
+    lab19.epistemic_claim = EpistemicClaim::Verified;
+    lab19.verdict = EvidenceVerdict::Pass;
     assert!(matches!(
         emit_ac_matrix_telemetry_from_observations(
             "2026-12-27T12:00:00Z",

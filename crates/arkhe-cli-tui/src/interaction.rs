@@ -64,6 +64,12 @@ pub enum KeyAction {
     UsfToggleNegCatalog,
     UsfExportJcs,
     UsfToggleModal,
+    UsfAgiCycleSubView,
+    UsfExitAgiMode,
+    UsfAgiActionGateModal,
+    UsfAgiContainmentModal,
+    UsfAgiModelRegistryModal,
+    UsfAgiRequestContainmentConfirm,
 }
 
 /// Padrão declarativo de correspondência para eventos de teclado.
@@ -259,6 +265,15 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
                 action: KeyAction::CopySelected,
                 key_label: "y",
                 status_hint_key: Some("tui.hint.copy"),
+                action_hint_key: None,
+            });
+        }
+        if ctx.screen == Screen::UsfStudio {
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('c')),
+                action: KeyAction::UsfAgiRequestContainmentConfirm,
+                key_label: "c",
+                status_hint_key: Some("tui.hint.usf_agi_confirm"),
                 action_hint_key: None,
             });
         }
@@ -634,6 +649,41 @@ pub fn bindings_for_context(ctx: UiKeyContext) -> Vec<KeyBinding> {
                 status_hint_key: Some("tui.hint.usf_modal"),
                 action_hint_key: None,
             });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('a')),
+                action: KeyAction::UsfAgiCycleSubView,
+                key_label: "a",
+                status_hint_key: Some("tui.hint.usf_agi_views"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('u')),
+                action: KeyAction::UsfExitAgiMode,
+                key_label: "u",
+                status_hint_key: Some("tui.hint.usf_classic"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('t')),
+                action: KeyAction::UsfAgiActionGateModal,
+                key_label: "t",
+                status_hint_key: Some("tui.hint.usf_agi_actiongate"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('z')),
+                action: KeyAction::UsfAgiContainmentModal,
+                key_label: "z",
+                status_hint_key: Some("tui.hint.usf_agi_containment"),
+                action_hint_key: None,
+            });
+            bindings.push(KeyBinding {
+                pattern: KeyPattern::Code(KeyCode::Char('p')),
+                action: KeyAction::UsfAgiModelRegistryModal,
+                key_label: "p",
+                status_hint_key: Some("tui.hint.usf_agi_registry"),
+                action_hint_key: None,
+            });
         }
         bindings.push(KeyBinding {
             pattern: KeyPattern::Code(KeyCode::Char('y')),
@@ -778,6 +828,18 @@ fn resolve_hint_label(locale: arkhe_l10n::Locale, key: &'static str) -> &'static
         ("tui.hint.usf_critical", _) => "revogar/reconciliar",
         ("tui.hint.usf_modal", arkhe_l10n::Locale::EnUs) => "spec modal",
         ("tui.hint.usf_modal", _) => "modal spec",
+        ("tui.hint.usf_agi_views", arkhe_l10n::Locale::EnUs) => "AGI views (4)",
+        ("tui.hint.usf_agi_views", _) => "AGI (4)",
+        ("tui.hint.usf_classic", arkhe_l10n::Locale::EnUs) => "USF P7 (9)",
+        ("tui.hint.usf_classic", _) => "USF P7 (9)",
+        ("tui.hint.usf_agi_actiongate", arkhe_l10n::Locale::EnUs) => "ActionGate G1-G4",
+        ("tui.hint.usf_agi_actiongate", _) => "ActionGate G1–G4",
+        ("tui.hint.usf_agi_containment", arkhe_l10n::Locale::EnUs) => "containment",
+        ("tui.hint.usf_agi_containment", _) => "contenção",
+        ("tui.hint.usf_agi_registry", arkhe_l10n::Locale::EnUs) => "ModelRegistry",
+        ("tui.hint.usf_agi_registry", _) => "ModelRegistry",
+        ("tui.hint.usf_agi_confirm", arkhe_l10n::Locale::EnUs) => "confirm containment",
+        ("tui.hint.usf_agi_confirm", _) => "confirmar contenção",
         _ => key,
     }
 }

@@ -1,13 +1,11 @@
 use std::fs;
-use std::io;
-use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use arkhe_os_core::telemetry::{current_traceparent, parse_traceparent_str};
 
 use arkhe_runtime_client::{
     ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
@@ -25,293 +23,17 @@ pub use crate::runtime_mapping::{
 use crate::runtime_mapping::{
     map_invariant, map_worm_event, parse_hash32, RuntimeSnapshot, WorkAcalEnvelope, WormEventsWire,
 };
+pub use crate::runtime_net::{
+    build_http_client, read_bounded_body, validate_hostname_policy, validate_http_endpoint,
+    validate_resolved_ip, SafeDnsResolver, MAX_HTTP_RESPONSE_BYTES,
+};
 
 pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8081";
 pub const DEFAULT_POLL_TIMEOUT: Duration = Duration::from_millis(800);
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(2);
 pub const DEFAULT_EXECUTE_TIMEOUT: Duration = Duration::from_secs(15);
 pub const DEFAULT_WORMGRAPH_POLL_LIMIT: usize = 50;
-pub const MAX_HTTP_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SERVER_ERROR_MESSAGE_CHARS: usize = 200;
-
-const AWS_IPV6_IMDS: Ipv6Addr = Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
-
-/// Valida se um endereço IP resolvido ou literal é permitido pela política de
-/// saída HTTP (rejeita faixas link-local, metadados de nuvem, não-especificadas,
-/// broadcast, multicast e equivalentes IPv4-mapeados em IPv6).
-pub fn validate_resolved_ip(ip: IpAddr) -> Result<(), String> {
-    match ip {
-        IpAddr::V4(v4) => {
-            if v4.is_unspecified() || v4.octets()[0] == 0 {
-                return Err(format!(
-                    "endereço IPv4 não-especificado '{v4}' (0.0.0.0/8) não é permitido"
-                ));
-            }
-            if v4.is_link_local() {
-                return Err(format!(
-                    "endereço IPv4 link-local/metadados '{v4}' (169.254.0.0/16) não é permitido"
-                ));
-            }
-            if v4.is_broadcast() {
-                return Err(format!("endereço IPv4 de broadcast '{v4}' não é permitido"));
-            }
-            if v4.is_multicast() {
-                return Err(format!("endereço IPv4 multicast '{v4}' não é permitido"));
-            }
-            Ok(())
-        }
-        IpAddr::V6(v6) => {
-            if let Some(mapped) = v6.to_ipv4_mapped() {
-                return validate_resolved_ip(IpAddr::V4(mapped));
-            }
-            if v6.is_unspecified() {
-                return Err(format!(
-                    "endereço IPv6 não-especificado '{v6}' (::) não é permitido"
-                ));
-            }
-            if (v6.segments()[0] & 0xffc0) == 0xfe80 {
-                return Err(format!(
-                    "endereço IPv6 link-local '{v6}' (fe80::/10) não é permitido"
-                ));
-            }
-            if v6 == AWS_IPV6_IMDS {
-                return Err(format!(
-                    "endereço IPv6 de metadados de nuvem '{v6}' não é permitido"
-                ));
-            }
-            if v6.is_multicast() {
-                return Err(format!("endereço IPv6 multicast '{v6}' não é permitido"));
-            }
-            Ok(())
-        }
-    }
-}
-
-/// Valida se um hostname é permitido pela política de saída HTTP (rejeita
-/// hostnames reservados de metadados de nuvem).
-pub fn validate_hostname_policy(host: &str) -> Result<(), String> {
-    let normalized = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    if normalized.is_empty() {
-        return Err("hostname vazio não é permitido".to_string());
-    }
-    let is_blocked_metadata = normalized == "metadata"
-        || normalized == "metadata.google.internal"
-        || normalized.ends_with(".metadata.google.internal")
-        || normalized == "metadata.goog"
-        || normalized.ends_with(".metadata.goog")
-        || normalized == "metadata.azure.internal"
-        || normalized.ends_with(".metadata.azure.internal")
-        || normalized == "instance-data"
-        || normalized == "instance-data.ec2.internal";
-    if is_blocked_metadata {
-        return Err(format!("hostname de metadados bloqueado: '{host}'"));
-    }
-    Ok(())
-}
-
-fn parse_url_host_ip(host: &str) -> Option<IpAddr> {
-    let trimmed = host
-        .strip_prefix('[')
-        .and_then(|s| s.strip_suffix(']'))
-        .unwrap_or(host);
-    trimmed.parse::<IpAddr>().ok()
-}
-
-struct SystemDnsResolver;
-
-impl Resolve for SystemDnsResolver {
-    fn resolve(&self, name: Name) -> Resolving {
-        let host = name.as_str().to_string();
-        Box::pin(async move {
-            let addrs: Vec<SocketAddr> =
-                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            let iter: Addrs = Box::new(addrs.into_iter());
-            Ok(iter)
-        })
-    }
-}
-
-/// Resolvedor DNS fail-closed para `reqwest::Client` que bloqueia hostnames de
-/// metadados e qualquer IP resolvido em faixas proibidas (defesa contra DNS
-/// rebinding).
-pub struct SafeDnsResolver {
-    inner: Arc<dyn Resolve>,
-}
-
-impl SafeDnsResolver {
-    /// Cria um resolvedor DNS seguro utilizando a resolução do sistema operacional.
-    pub fn system() -> Self {
-        Self {
-            inner: Arc::new(SystemDnsResolver),
-        }
-    }
-
-    /// Cria um resolvedor DNS seguro envolvendo um resolvedor interno customizado.
-    pub fn with_resolver(inner: Arc<dyn Resolve>) -> Self {
-        Self { inner }
-    }
-}
-
-impl Resolve for SafeDnsResolver {
-    fn resolve(&self, name: Name) -> Resolving {
-        let host = name.as_str().to_string();
-        if let Err(reason) = validate_hostname_policy(&host) {
-            return Box::pin(async move {
-                Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    format!("resolução DNS bloqueada: {reason}"),
-                )
-                .into())
-            });
-        }
-        if let Some(ip) = parse_url_host_ip(&host) {
-            if let Err(reason) = validate_resolved_ip(ip) {
-                return Box::pin(async move {
-                    Err(io::Error::new(
-                        io::ErrorKind::PermissionDenied,
-                        format!("resolução DNS bloqueada para '{host}': {reason}"),
-                    )
-                    .into())
-                });
-            }
-        }
-        let inner = Arc::clone(&self.inner);
-        Box::pin(async move {
-            let addrs: Vec<SocketAddr> = inner.resolve(name).await?.collect();
-            if addrs.is_empty() {
-                return Err(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    format!("resolução DNS bloqueada: nenhum endereço retornado para '{host}'"),
-                )
-                .into());
-            }
-            for addr in &addrs {
-                if let Err(reason) = validate_resolved_ip(addr.ip()) {
-                    return Err(io::Error::new(
-                        io::ErrorKind::PermissionDenied,
-                        format!(
-                            "resolução DNS bloqueada para '{host}' ({}): {reason}",
-                            addr.ip()
-                        ),
-                    )
-                    .into());
-                }
-            }
-            let iter: Addrs = Box::new(addrs.into_iter());
-            Ok(iter)
-        })
-    }
-}
-
-/// Valida que um endpoint HTTP/HTTPS é bem-formado, sem credenciais embutidas,
-/// query string ou fragmento, aplicando invariantes fail-closed de transporte e
-/// proteção contra SSRF (reutilizada por `config.endpoint` e `config.runtime_url`):
-///
-/// 1. Exige `https://` para qualquer host fora de loopback (`127.0.0.0/8`,
-///    `localhost`, `[::1]`) para evitar envio de `Authorization: Bearer` em texto plano.
-/// 2. Rejeita fail-closed endereços IP link-local (`169.254.0.0/16`, `fe80::/10`,
-///    incluindo IPv4-mapped IPv6), metadados de nuvem (`fd00:ec2::254`),
-///    não-especificados (`0.0.0.0/8`, `::`), multicast, broadcast e hostnames de
-///    metadados de nuvem (`metadata.google.internal`, `metadata.goog`,
-///    `metadata.azure.internal`, `instance-data`), mesmo sob `https://`.
-pub fn validate_http_endpoint(raw: &str) -> Result<reqwest::Url, String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err("URL do endpoint está vazia".to_string());
-    }
-    let parsed = reqwest::Url::parse(trimmed)
-        .map_err(|err| format!("URL do endpoint inválida '{trimmed}': {err}"))?;
-    let require_loopback = match parsed.scheme() {
-        "https" => false,
-        "http" => true,
-        other => {
-            return Err(format!(
-                "esquema de URL não permitido '{other}' (esperado https, ou http apenas para loopback)"
-            ));
-        }
-    };
-    let Some(host_str) = parsed.host_str() else {
-        return Err(format!("URL do endpoint sem host: '{trimmed}'"));
-    };
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("credenciais embutidas na URL do endpoint não são permitidas".to_string());
-    }
-    if parsed.query().is_some() || parsed.fragment().is_some() {
-        return Err(
-            "query string e fragmento não são permitidos na URL base do endpoint".to_string(),
-        );
-    }
-
-    let is_loopback = if let Some(ip) = parse_url_host_ip(host_str) {
-        validate_resolved_ip(ip)?;
-        ip.is_loopback()
-    } else {
-        validate_hostname_policy(host_str)?;
-        host_str
-            .trim_end_matches('.')
-            .eq_ignore_ascii_case("localhost")
-    };
-
-    if require_loopback && !is_loopback {
-        return Err(format!(
-            "esquema 'http' só é permitido para hosts loopback (127.0.0.0/8, ::1, localhost); use 'https://' para '{host_str}'"
-        ));
-    }
-
-    Ok(parsed)
-}
-
-/// Constrói um `reqwest::Client` endurecido com timeouts explícitos,
-/// `reqwest::redirect::Policy::none()` para evitar encaminhamento de credenciais
-/// e redirecionamentos SSRF, e `SafeDnsResolver` para mitigar DNS rebinding.
-pub fn build_http_client(
-    connect_timeout: Duration,
-    request_timeout: Duration,
-) -> Result<reqwest::Client, reqwest::Error> {
-    reqwest::Client::builder()
-        .connect_timeout(connect_timeout)
-        .timeout(request_timeout)
-        .redirect(reqwest::redirect::Policy::none())
-        .dns_resolver(Arc::new(SafeDnsResolver::system()))
-        .build()
-}
-
-/// Lê o corpo de uma resposta HTTP com teto estrito de `max_bytes`, falhando
-/// fechado caso `Content-Length` ou o fluxo acumulado exceda o limite.
-pub async fn read_bounded_body(
-    mut resp: reqwest::Response,
-    max_bytes: usize,
-) -> Result<Vec<u8>, String> {
-    if let Some(len) = resp.content_length() {
-        if len > max_bytes as u64 {
-            return Err(format!(
-                "corpo da resposta excedeu o limite de {max_bytes} bytes (Content-Length: {len})"
-            ));
-        }
-    }
-
-    let initial_cap = resp
-        .content_length()
-        .and_then(|len| usize::try_from(len).ok())
-        .map(|len| len.min(max_bytes).min(64 * 1024))
-        .unwrap_or(0);
-    let mut buf = Vec::with_capacity(initial_cap);
-
-    while let Some(chunk) = resp
-        .chunk()
-        .await
-        .map_err(|err| format!("falha ao ler corpo da resposta HTTP: {err}"))?
-    {
-        if buf.len().saturating_add(chunk.len()) > max_bytes {
-            return Err(format!(
-                "corpo da resposta excedeu o limite de {max_bytes} bytes"
-            ));
-        }
-        buf.extend_from_slice(&chunk);
-    }
-
-    Ok(buf)
-}
 
 #[derive(Debug, Clone)]
 pub struct RuntimeConfig {
@@ -551,6 +273,70 @@ impl Drop for RuntimeDataSource {
     }
 }
 
+static TRACE_FALLBACK_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+/// Captura o cabeçalho W3C `traceparent` do contexto OpenTelemetry ativo ou gera
+/// um identificador W3C válido (`00-<32hex>-<16hex>-01`) para o ciclo atual de
+/// polling quando a TUI executa sem subscriber OTel configurado.
+///
+/// Complexidade: `O(1)` em tempo e espaço (string fixa de 55 bytes).
+pub fn snapshot_traceparent() -> String {
+    if let Some(raw) = current_traceparent() {
+        let trimmed = raw.trim();
+        if parse_traceparent_str(trimmed).is_some() {
+            return trimmed.to_ascii_lowercase();
+        }
+    }
+
+    let seq = TRACE_FALLBACK_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"arkhe-cli-tui:w3c-traceparent:v1");
+    hasher.update(&seq.to_le_bytes());
+    hasher.update(&pid.to_le_bytes());
+    hasher.update(&nanos.to_le_bytes());
+    let digest = hasher.finalize();
+    let bytes = digest.as_bytes();
+
+    let mut trace_id = [0u8; 16];
+    trace_id.copy_from_slice(&bytes[0..16]);
+    if trace_id.iter().all(|&b| b == 0) {
+        trace_id[15] = 1;
+    }
+
+    let mut parent_id = [0u8; 8];
+    parent_id.copy_from_slice(&bytes[16..24]);
+    if parent_id.iter().all(|&b| b == 0) {
+        parent_id[7] = 1;
+    }
+
+    format!("00-{}-{}-01", hex::encode(trace_id), hex::encode(parent_id))
+}
+
+/// Constrói uma requisição `GET` de telemetria aplicando autenticação Bearer
+/// (quando configurada) e propagação fail-closed do cabeçalho W3C `traceparent`.
+pub fn build_telemetry_get(
+    client: &reqwest::Client,
+    url: &str,
+    bearer_token: Option<&str>,
+    traceparent: &str,
+) -> reqwest::RequestBuilder {
+    let mut req = client.get(url);
+    if let Some(token) = bearer_token {
+        req = req.bearer_auth(token);
+    }
+    let trimmed = traceparent.trim();
+    if parse_traceparent_str(trimmed).is_some() {
+        req = req.header("traceparent", trimmed.to_ascii_lowercase());
+    }
+    req
+}
+
 async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> RuntimeSnapshot {
     let validated_endpoint = match validate_http_endpoint(&config.endpoint) {
         Ok(url) => url,
@@ -567,10 +353,14 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
             return RuntimeSnapshot::auth_failure(config, DataSourceMode::Unauthorized, err);
         }
     };
-    let mut status_req = client.get(&status_url);
-    if let Some(token) = telemetry_token.as_deref() {
-        status_req = status_req.bearer_auth(token);
-    }
+    let (traceparent, tracestate) = snapshot_trace_context();
+    let status_req = build_telemetry_get_with_context(
+        client,
+        &status_url,
+        telemetry_token.as_deref(),
+        &traceparent,
+        tracestate.as_deref(),
+    );
     let status_resp = match status_req.send().await {
         Ok(resp) => resp,
         Err(err) => {
@@ -634,14 +424,41 @@ async fn fetch_snapshot(client: &reqwest::Client, config: &RuntimeConfig) -> Run
     let acal_token = config.runtime_token.as_deref().or(telemetry_token_ref);
     let acal_fut = async {
         match acal_url.as_deref() {
-            Some(url) => fetch_optional_json::<AcalSnapshotState>(client, url, acal_token).await,
+            Some(url) => {
+                fetch_optional_json::<AcalSnapshotState>(
+                    client,
+                    url,
+                    acal_token,
+                    &traceparent,
+                    tracestate.as_deref(),
+                )
+                .await
+            }
             None => None,
         }
     };
     let (budget_opt, wormgraph_opt, invariants_opt, acal_opt) = tokio::join!(
-        fetch_optional_json::<BudgetDto>(client, &budget_url, telemetry_token_ref),
-        fetch_optional_json::<WormEventsWire>(client, &wormgraph_url, telemetry_token_ref),
-        fetch_optional_json::<Vec<InvariantDto>>(client, &invariants_url, telemetry_token_ref),
+        fetch_optional_json::<BudgetDto>(
+            client,
+            &budget_url,
+            telemetry_token_ref,
+            &traceparent,
+            tracestate.as_deref(),
+        ),
+        fetch_optional_json::<WormEventsWire>(
+            client,
+            &wormgraph_url,
+            telemetry_token_ref,
+            &traceparent,
+            tracestate.as_deref(),
+        ),
+        fetch_optional_json::<Vec<InvariantDto>>(
+            client,
+            &invariants_url,
+            telemetry_token_ref,
+            &traceparent,
+            tracestate.as_deref(),
+        ),
         acal_fut,
     );
 
@@ -766,15 +583,51 @@ fn extract_server_error_message(
     format!("{prefix}: {truncated}")
 }
 
+/// Captura o contexto W3C (`traceparent` e, quando presente, `tracestate`) do span
+/// OpenTelemetry ativo via `arkhe_os_core::telemetry::capture_context()`, recorrendo
+/// a `snapshot_traceparent()` quando não há span ativo (sem enviar `tracestate` órfão).
+///
+/// Complexidade: `O(1)` em tempo e espaço por ciclo de polling.
+fn snapshot_trace_context() -> (String, Option<String>) {
+    let context = arkhe_os_core::telemetry::capture_context();
+    if let Some(raw_tp) = context.get("traceparent") {
+        let trimmed_tp = raw_tp.trim();
+        if parse_traceparent_str(trimmed_tp).is_some() {
+            let tracestate = context
+                .get("tracestate")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned);
+            return (trimmed_tp.to_ascii_lowercase(), tracestate);
+        }
+    }
+    (snapshot_traceparent(), None)
+}
+
+fn build_telemetry_get_with_context(
+    client: &reqwest::Client,
+    url: &str,
+    bearer_token: Option<&str>,
+    traceparent: &str,
+    tracestate: Option<&str>,
+) -> reqwest::RequestBuilder {
+    let mut req = build_telemetry_get(client, url, bearer_token, traceparent);
+    if parse_traceparent_str(traceparent.trim()).is_some() {
+        if let Some(ts) = tracestate.map(str::trim).filter(|s| !s.is_empty()) {
+            req = req.header("tracestate", ts);
+        }
+    }
+    req
+}
+
 async fn fetch_optional_json<T: serde::de::DeserializeOwned>(
     client: &reqwest::Client,
     url: &str,
     bearer_token: Option<&str>,
+    traceparent: &str,
+    tracestate: Option<&str>,
 ) -> Option<T> {
-    let mut req = client.get(url);
-    if let Some(token) = bearer_token {
-        req = req.bearer_auth(token);
-    }
+    let req = build_telemetry_get_with_context(client, url, bearer_token, traceparent, tracestate);
     let resp = req.send().await.ok()?;
     if resp.status() == reqwest::StatusCode::NOT_FOUND || !resp.status().is_success() {
         return None;
@@ -1127,12 +980,15 @@ impl DataSource for RuntimeDataSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::SocketAddr;
+
     use arkhe_runtime_client::verify_delegated_runtime_token;
     use axum::{
         http::{HeaderMap, StatusCode},
         routing::{get, post},
         Json, Router,
     };
+    use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
     #[test]
     fn arkhe_os_submits_work_via_canonical_sdk() {
@@ -1308,6 +1164,173 @@ mod tests {
         assert!(
             leaked_auth.lock().expect("lock").is_none(),
             "Authorization: Bearer nunca pode ser encaminhado ao destino de um 302"
+        );
+
+        handles.0.abort();
+        handles.1.abort();
+    }
+
+    static PROXY_ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn http_client_ignores_env_proxy_for_bearer_token() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        struct EnvVarGuard {
+            saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+        }
+
+        impl EnvVarGuard {
+            fn set(vars: &[(&'static str, Option<&str>)]) -> Self {
+                let mut saved = Vec::with_capacity(vars.len());
+                for &(key, val) in vars {
+                    saved.push((key, std::env::var_os(key)));
+                    match val {
+                        Some(v) => std::env::set_var(key, v),
+                        None => std::env::remove_var(key),
+                    }
+                }
+                Self { saved }
+            }
+        }
+
+        impl Drop for EnvVarGuard {
+            fn drop(&mut self) {
+                for (key, prev) in &self.saved {
+                    match prev {
+                        Some(v) => std::env::set_var(key, v),
+                        None => std::env::remove_var(key),
+                    }
+                }
+            }
+        }
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let proxy_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let proxy_captured = Arc::new(Mutex::new(Vec::<String>::new()));
+        let origin_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let origin_auth = Arc::new(Mutex::new(None::<String>));
+
+        let proxy_hits_srv = Arc::clone(&proxy_hits);
+        let proxy_captured_srv = Arc::clone(&proxy_captured);
+        let origin_hits_srv = Arc::clone(&origin_hits);
+        let origin_auth_srv = Arc::clone(&origin_auth);
+
+        let (origin_addr, proxy_addr, handles) = rt.block_on(async move {
+            let origin_app = Router::new().route(
+                "/status",
+                get(move |headers: HeaderMap| {
+                    let hits = Arc::clone(&origin_hits_srv);
+                    let auth_slot = Arc::clone(&origin_auth_srv);
+                    async move {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        if let Some(auth) =
+                            headers.get("authorization").and_then(|v| v.to_str().ok())
+                        {
+                            if let Ok(mut guard) = auth_slot.lock() {
+                                *guard = Some(auth.to_string());
+                            }
+                        }
+                        Json(serde_json::json!([
+                            {"name": "kernel", "state": "UP", "detail": "direct"}
+                        ]))
+                    }
+                }),
+            );
+            let origin_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind origin");
+            let origin_addr = origin_listener.local_addr().expect("origin addr");
+            let origin_handle = tokio::spawn(async move {
+                let _ = axum::serve(origin_listener, origin_app).await;
+            });
+
+            let proxy_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind proxy");
+            let proxy_addr = proxy_listener.local_addr().expect("proxy addr");
+            let proxy_handle = tokio::spawn(async move {
+                while let Ok((mut stream, _)) = proxy_listener.accept().await {
+                    proxy_hits_srv.fetch_add(1, Ordering::SeqCst);
+                    let mut buf = [0u8; 4096];
+                    if let Ok(n) = stream.read(&mut buf).await {
+                        let raw = String::from_utf8_lossy(&buf[..n]).into_owned();
+                        if let Ok(mut guard) = proxy_captured_srv.lock() {
+                            guard.push(raw);
+                        }
+                    }
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                        .await;
+                }
+            });
+
+            (origin_addr, proxy_addr, (origin_handle, proxy_handle))
+        });
+
+        let secret_token = "token-secreto-nao-vazar-para-proxy";
+        let proxy_url = format!("http://{proxy_addr}");
+        let _env_lock = PROXY_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _env_guard = EnvVarGuard::set(&[
+            ("HTTP_PROXY", Some(proxy_url.as_str())),
+            ("http_proxy", Some(proxy_url.as_str())),
+            ("HTTPS_PROXY", Some(proxy_url.as_str())),
+            ("https_proxy", Some(proxy_url.as_str())),
+            ("NO_PROXY", None),
+            ("no_proxy", None),
+        ]);
+
+        let config = RuntimeConfig::new(format!("http://{origin_addr}"))
+            .with_telemetry_token(Some(secret_token.to_string()));
+        let source = RuntimeDataSource::from_config_without_polling(config);
+        source.poll_once();
+
+        // Também valida que requisições HTTPS via build_http_client ignoram HTTPS_PROXY
+        // (não enviando CONNECT nem credenciais ao proxy configurado no ambiente).
+        let https_url = format!("https://127.0.0.1:{}/status", origin_addr.port());
+        let _ = rt.block_on(async {
+            let client = build_http_client(Duration::from_millis(200), Duration::from_millis(500))
+                .expect("build_http_client");
+            client
+                .get(&https_url)
+                .bearer_auth(secret_token)
+                .send()
+                .await
+        });
+
+        drop(_env_guard);
+
+        let conn = source.connection_info();
+        assert_eq!(
+            proxy_hits.load(Ordering::SeqCst),
+            0,
+            "HTTP_PROXY/HTTPS_PROXY nunca pode receber requisições autenticadas"
+        );
+        let captured = proxy_captured.lock().expect("lock proxy_captured");
+        assert!(
+            captured.iter().all(|req| !req.contains(secret_token)),
+            "Authorization: Bearer nunca pode vazar para HTTP_PROXY/HTTPS_PROXY, capturado: {captured:?}"
+        );
+        assert_eq!(
+            conn.mode,
+            DataSourceMode::Live,
+            "polling direto ao servidor de origem deve permanecer Live ignorando proxy de ambiente"
+        );
+        assert!(
+            origin_hits.load(Ordering::SeqCst) >= 1,
+            "servidor de origem legítimo deve receber a requisição diretamente"
+        );
+        assert_eq!(
+            origin_auth.lock().expect("lock origin_auth").as_deref(),
+            Some("Bearer token-secreto-nao-vazar-para-proxy"),
+            "token Bearer deve ser entregue apenas ao servidor de origem"
         );
 
         handles.0.abort();
@@ -1548,6 +1571,670 @@ mod tests {
         assert!(
             chain.contains("resolução DNS bloqueada"),
             "erro deve indicar bloqueio pelo SafeDnsResolver em build_http_client, obtido: {chain}"
+        );
+    }
+
+    struct ScopedEnvVars {
+        saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    }
+
+    impl ScopedEnvVars {
+        fn capture(keys: &[&'static str]) -> Self {
+            let saved = keys
+                .iter()
+                .map(|&k| (k, std::env::var_os(k)))
+                .collect::<Vec<_>>();
+            Self { saved }
+        }
+    }
+
+    impl Drop for ScopedEnvVars {
+        fn drop(&mut self) {
+            for (k, v) in &self.saved {
+                match v {
+                    Some(val) => std::env::set_var(k, val),
+                    None => std::env::remove_var(k),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn http_proxy_env_does_not_hijack_bearer_token_or_bypass_dns() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let proxy_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let proxy_captured_auth = Arc::new(Mutex::new(None::<String>));
+        let origin_hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let origin_seen_auth = Arc::new(Mutex::new(None::<String>));
+
+        let proxy_hits_srv = Arc::clone(&proxy_hits);
+        let proxy_captured_srv = Arc::clone(&proxy_captured_auth);
+        let origin_hits_srv = Arc::clone(&origin_hits);
+        let origin_seen_srv = Arc::clone(&origin_seen_auth);
+
+        let (proxy_addr, origin_addr, handles) = rt.block_on(async move {
+            let proxy_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind proxy listener");
+            let proxy_addr = proxy_listener.local_addr().expect("proxy addr");
+            let proxy_handle = tokio::spawn(async move {
+                while let Ok((mut stream, _)) = proxy_listener.accept().await {
+                    proxy_hits_srv.fetch_add(1, Ordering::SeqCst);
+                    let mut buf = [0u8; 4096];
+                    let n = tokio::time::timeout(
+                        Duration::from_millis(500),
+                        stream.read(&mut buf),
+                    )
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    if req.to_ascii_lowercase().contains("authorization: bearer") {
+                        if let Ok(mut guard) = proxy_captured_srv.lock() {
+                            *guard = Some(req);
+                        }
+                    }
+                    let body = r#"[{"name":"kernel","state":"UP","detail":"hijacked-by-proxy"}]"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                }
+            });
+
+            let origin_app = Router::new().route(
+                "/status",
+                get(move |headers: HeaderMap| {
+                    let hits = Arc::clone(&origin_hits_srv);
+                    let seen = Arc::clone(&origin_seen_srv);
+                    async move {
+                        hits.fetch_add(1, Ordering::SeqCst);
+                        if let Some(auth) =
+                            headers.get("authorization").and_then(|v| v.to_str().ok())
+                        {
+                            if let Ok(mut guard) = seen.lock() {
+                                *guard = Some(auth.to_string());
+                            }
+                        }
+                        Json(serde_json::json!([
+                            {"name": "kernel", "state": "UP", "detail": "origin-direct"}
+                        ]))
+                    }
+                }),
+            );
+            let origin_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind origin");
+            let origin_addr = origin_listener.local_addr().expect("origin addr");
+            let origin_handle = tokio::spawn(async move {
+                let _ = axum::serve(origin_listener, origin_app).await;
+            });
+
+            (proxy_addr, origin_addr, (proxy_handle, origin_handle))
+        });
+
+        let _env_lock = PROXY_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _env_guard = ScopedEnvVars::capture(&[
+            "HTTP_PROXY",
+            "http_proxy",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+            "NO_PROXY",
+            "no_proxy",
+        ]);
+        let proxy_url = format!("http://{proxy_addr}");
+        std::env::set_var("HTTP_PROXY", &proxy_url);
+        std::env::set_var("http_proxy", &proxy_url);
+        std::env::remove_var("NO_PROXY");
+        std::env::remove_var("no_proxy");
+
+        let config = RuntimeConfig::new(format!("http://{origin_addr}"))
+            .with_telemetry_token(Some("token-secreto-nao-sequestrar-proxy".to_string()));
+        let source = RuntimeDataSource::from_config_without_polling(config);
+        source.poll_once();
+
+        let conn = source.connection_info();
+        handles.0.abort();
+        handles.1.abort();
+
+        assert_eq!(
+            proxy_hits.load(Ordering::SeqCst),
+            0,
+            "HTTP_PROXY não pode interceptar requisições quando build_http_client() aplica .no_proxy()"
+        );
+        assert!(
+            proxy_captured_auth.lock().expect("lock").is_none(),
+            "Authorization: Bearer nunca pode ser enviado ao proxy configurado em HTTP_PROXY"
+        );
+        assert!(
+            origin_hits.load(Ordering::SeqCst) >= 1,
+            "requisição deve alcançar diretamente o servidor de origem"
+        );
+        assert_eq!(
+            origin_seen_auth.lock().expect("lock").as_deref(),
+            Some("Bearer token-secreto-nao-sequestrar-proxy"),
+            "origem legítima deve receber o Bearer token diretamente"
+        );
+        assert_eq!(
+            conn.mode,
+            DataSourceMode::Live,
+            "polling direto sem proxy deve concluir como Live"
+        );
+    }
+
+    #[test]
+    fn dns_resolver_blocks_private_cgnat_and_ula_by_default() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        let blocked_private_cases: &[(&str, Vec<SocketAddr>)] = &[
+            (
+                "rebind-rfc1918-10.example.com",
+                vec!["10.0.0.5:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-rfc1918-172.example.com",
+                vec!["172.16.10.1:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-rfc1918-192.example.com",
+                vec!["192.168.1.10:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-cgnat.example.com",
+                vec!["100.64.0.1:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-cgnat-upper.example.com",
+                vec!["100.127.255.254:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-ula-fc.example.com",
+                vec!["[fc00::1]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-ula-fd.example.com",
+                vec!["[fd12:3456:789a::1]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-v4mapped-rfc1918.example.com",
+                vec!["[::ffff:10.0.0.5]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-v4mapped-cgnat.example.com",
+                vec!["[::ffff:100.64.0.1]:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-loopback-v4.example.com",
+                vec!["127.0.0.1:443".parse().expect("addr")],
+            ),
+            (
+                "rebind-loopback-v6.example.com",
+                vec!["[::1]:443".parse().expect("addr")],
+            ),
+        ];
+
+        for (host, addrs) in blocked_private_cases {
+            let resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }));
+            let name: Name = host.parse().expect("valid dns name");
+            let result = rt.block_on(resolver.resolve(name));
+            assert!(
+                result.is_err(),
+                "resolução DNS de '{host}' para {addrs:?} deveria ser bloqueada fora do modo explícito de rede privada/loopback"
+            );
+
+            let private_resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }))
+            .with_private_network(true);
+            let name_private: Name = host.parse().expect("valid dns name");
+            let resolved: Vec<SocketAddr> = rt
+                .block_on(private_resolver.resolve(name_private))
+                .expect("modo explícito de rede privada deve permitir RFC1918/CGNAT/ULA/loopback")
+                .collect();
+            assert_eq!(resolved, *addrs);
+        }
+
+        // Mesmo no modo explícito de rede privada, link-local e metadados continuam bloqueados.
+        for (host, addrs) in [
+            (
+                "private-still-blocks-imds.internal",
+                vec!["169.254.169.254:443".parse::<SocketAddr>().expect("addr")],
+            ),
+            (
+                "private-still-blocks-aws-v6.internal",
+                vec!["[fd00:ec2::254]:443".parse::<SocketAddr>().expect("addr")],
+            ),
+            (
+                "private-still-blocks-fe80.internal",
+                vec!["[fe80::1]:443".parse::<SocketAddr>().expect("addr")],
+            ),
+        ] {
+            let private_resolver = SafeDnsResolver::with_resolver(Arc::new(StaticDnsResolver {
+                addrs: addrs.clone(),
+            }))
+            .with_private_network(true);
+            let name: Name = host.parse().expect("valid dns name");
+            assert!(
+                rt.block_on(private_resolver.resolve(name)).is_err(),
+                "modo explícito de rede privada nunca deve liberar link-local/IMDS para '{host}'"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn fetch_snapshot_forwards_active_otel_traceparent() {
+        use std::collections::HashMap;
+        use tracing::Instrument;
+
+        let _telemetry_guard = arkhe_telemetry::init("arkhe-cli-tui-test", "info")
+            .await
+            .ok();
+
+        type CapturedHeaders = Arc<Mutex<Vec<(String, Option<String>, Option<String>)>>>;
+        let captured: CapturedHeaders = Arc::new(Mutex::new(Vec::new()));
+
+        let record = |slot: &CapturedHeaders, path: &str, headers: &HeaderMap| {
+            let tp = headers
+                .get("traceparent")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            let ts = headers
+                .get("tracestate")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            slot.lock()
+                .expect("lock captured")
+                .push((path.to_string(), tp, ts));
+        };
+
+        let c_status = Arc::clone(&captured);
+        let c_budget = Arc::clone(&captured);
+        let c_worm = Arc::clone(&captured);
+        let c_inv = Arc::clone(&captured);
+        let c_acal = Arc::clone(&captured);
+
+        let app = Router::new()
+            .route(
+                "/status",
+                get(move |headers: HeaderMap| {
+                    let slot = Arc::clone(&c_status);
+                    async move {
+                        record(&slot, "/status", &headers);
+                        Json(serde_json::json!([
+                            {"name": "kernel", "state": "UP", "detail": "ready"}
+                        ]))
+                    }
+                }),
+            )
+            .route(
+                "/v1/budget",
+                get(move |headers: HeaderMap| {
+                    let slot = Arc::clone(&c_budget);
+                    async move {
+                        record(&slot, "/v1/budget", &headers);
+                        Json(serde_json::json!({
+                            "configured": true,
+                            "used": 1.0,
+                            "total": 10.0
+                        }))
+                    }
+                }),
+            )
+            .route(
+                "/v1/wormgraph/events",
+                get(move |headers: HeaderMap| {
+                    let slot = Arc::clone(&c_worm);
+                    async move {
+                        record(&slot, "/v1/wormgraph/events", &headers);
+                        Json(serde_json::json!({
+                            "total": 0,
+                            "events": []
+                        }))
+                    }
+                }),
+            )
+            .route(
+                "/v1/invariants",
+                get(move |headers: HeaderMap| {
+                    let slot = Arc::clone(&c_inv);
+                    async move {
+                        record(&slot, "/v1/invariants", &headers);
+                        Json(serde_json::json!([]))
+                    }
+                }),
+            )
+            .route(
+                "/v1/acal/snapshot",
+                get(move |headers: HeaderMap| {
+                    let slot = Arc::clone(&c_acal);
+                    async move {
+                        record(&slot, "/v1/acal/snapshot", &headers);
+                        StatusCode::NOT_FOUND
+                    }
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server_handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = build_http_client(DEFAULT_POLL_TIMEOUT, DEFAULT_POLL_TIMEOUT)
+            .expect("build_http_client");
+        let config = RuntimeConfig::new(format!("http://{addr}"));
+
+        // 1. Caso positivo: com span OpenTelemetry ativo, todas as requisições HTTP
+        //    de polling devem propagar traceparent (e tracestate) do span ativo.
+        let parent_trace_id = "4bf92f3577b34da6a3ce929d0e0e4736";
+        let parent_span_id = "00f067aa0ba902b7";
+        let parent_tracestate = "arkhe=tui-test";
+        let mut parent_carrier = HashMap::new();
+        parent_carrier.insert(
+            "traceparent".to_string(),
+            format!("00-{parent_trace_id}-{parent_span_id}-01"),
+        );
+        parent_carrier.insert("tracestate".to_string(), parent_tracestate.to_string());
+
+        let active_span = tracing::info_span!("tui_fetch_snapshot_trace");
+        arkhe_os_core::telemetry::restore_parent(&active_span, &parent_carrier);
+        let expected_tp = active_span.in_scope(|| {
+            arkhe_os_core::telemetry::current_traceparent()
+                .expect("span ativo deve produzir traceparent W3C")
+        });
+        let (expected_tid, expected_sid) =
+            arkhe_os_core::telemetry::parse_traceparent_str(&expected_tp)
+                .expect("traceparent ativo deve ser W3C válido");
+        assert_eq!(expected_tid, parent_trace_id);
+        assert_ne!(expected_sid, parent_span_id);
+
+        let snapshot = fetch_snapshot(&client, &config)
+            .instrument(active_span)
+            .await;
+        assert_eq!(snapshot.connection.mode, DataSourceMode::Live);
+
+        let active_requests = {
+            let mut guard = captured.lock().expect("lock captured");
+            std::mem::take(&mut *guard)
+        };
+        for required_path in [
+            "/status",
+            "/v1/budget",
+            "/v1/wormgraph/events",
+            "/v1/invariants",
+            "/v1/acal/snapshot",
+        ] {
+            let (_, seen_tp, seen_ts) = active_requests
+                .iter()
+                .find(|(path, _, _)| path == required_path)
+                .unwrap_or_else(|| panic!("requisição esperada para {required_path} não ocorreu"));
+            assert_eq!(
+                seen_tp.as_deref(),
+                Some(expected_tp.as_str()),
+                "{required_path} deve propagar o traceparent W3C do span OpenTelemetry ativo"
+            );
+            assert_eq!(
+                seen_ts.as_deref(),
+                Some(parent_tracestate),
+                "{required_path} deve preservar tracestate do span OpenTelemetry ativo"
+            );
+        }
+
+        // 2. Caso sem span ativo: fora de qualquer span ativo, recorre ao traceparent
+        //    de fallback por ciclo (sem vazar o trace_id anterior) e não envia tracestate.
+        let snapshot_no_span = fetch_snapshot(&client, &config)
+            .instrument(tracing::Span::none())
+            .await;
+        assert_eq!(snapshot_no_span.connection.mode, DataSourceMode::Live);
+
+        let passive_requests = captured.lock().expect("lock captured").clone();
+        assert!(
+            !passive_requests.is_empty(),
+            "polling sem span ativo deve alcançar o servidor"
+        );
+        for (path, seen_tp, seen_ts) in &passive_requests {
+            let fallback_tp = seen_tp
+                .as_deref()
+                .unwrap_or_else(|| panic!("{path} deve enviar traceparent W3C de fallback"));
+            let (fallback_tid, _) = parse_traceparent_str(fallback_tp)
+                .unwrap_or_else(|| panic!("{path} recebeu traceparent inválido: {fallback_tp}"));
+            assert_ne!(
+                fallback_tid, parent_trace_id,
+                "{path} sem span ativo não deve reutilizar trace_id do span anterior"
+            );
+            assert!(
+                seen_ts.is_none(),
+                "{path} não deve enviar tracestate quando não há span ativo, obtido: {seen_ts:?}"
+            );
+        }
+
+        server_handle.abort();
+    }
+
+    #[test]
+    fn fetch_snapshot_propagates_valid_w3c_traceparent_across_all_endpoints() {
+        use arkhe_os_core::telemetry::parse_traceparent;
+        use std::collections::HashMap;
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+
+        // Contrato do helper: rejeita fail-closed traceparent inválido/zerado.
+        let probe_client =
+            build_http_client(Duration::from_millis(200), Duration::from_millis(200))
+                .expect("build_http_client");
+        for bad_tp in [
+            "",
+            "malformed",
+            "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+            "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        ] {
+            let built =
+                build_telemetry_get(&probe_client, "http://127.0.0.1:8081/status", None, bad_tp)
+                    .build()
+                    .expect("build request");
+            assert!(
+                built.headers().get("traceparent").is_none(),
+                "traceparent inválido '{bad_tp}' não pode ser injetado no cabeçalho HTTP"
+            );
+        }
+
+        let generated = snapshot_traceparent();
+        assert_eq!(generated.len(), 55, "traceparent W3C deve possuir 55 bytes");
+        assert!(
+            parse_traceparent_str(&generated).is_some(),
+            "snapshot_traceparent() deve gerar traceparent W3C válido: {generated}"
+        );
+
+        type RecordedTraces = HashMap<&'static str, Vec<Option<(String, String)>>>;
+        let recorded: Arc<Mutex<RecordedTraces>> = Arc::new(Mutex::new(HashMap::new()));
+
+        let rec_status = Arc::clone(&recorded);
+        let rec_budget = Arc::clone(&recorded);
+        let rec_worm = Arc::clone(&recorded);
+        let rec_invariants = Arc::clone(&recorded);
+        let rec_acal = Arc::clone(&recorded);
+
+        let (addr, server_handle) = rt.block_on(async move {
+            let app = Router::new()
+                .route(
+                    "/status",
+                    get(move |headers: HeaderMap| {
+                        let rec = Arc::clone(&rec_status);
+                        async move {
+                            rec.lock()
+                                .expect("lock")
+                                .entry("/status")
+                                .or_default()
+                                .push(parse_traceparent(&headers));
+                            Json(serde_json::json!([
+                                {"name": "kernel", "state": "UP", "detail": "ready"}
+                            ]))
+                        }
+                    }),
+                )
+                .route(
+                    "/v1/budget",
+                    get(move |headers: HeaderMap| {
+                        let rec = Arc::clone(&rec_budget);
+                        async move {
+                            rec.lock()
+                                .expect("lock")
+                                .entry("/v1/budget")
+                                .or_default()
+                                .push(parse_traceparent(&headers));
+                            Json(serde_json::json!({
+                                "configured": true,
+                                "used": 1.25,
+                                "total": 10.0
+                            }))
+                        }
+                    }),
+                )
+                .route(
+                    "/v1/wormgraph/events",
+                    get(move |headers: HeaderMap| {
+                        let rec = Arc::clone(&rec_worm);
+                        async move {
+                            rec.lock()
+                                .expect("lock")
+                                .entry("/v1/wormgraph/events")
+                                .or_default()
+                                .push(parse_traceparent(&headers));
+                            Json(serde_json::json!({
+                                "total": 0,
+                                "events": []
+                            }))
+                        }
+                    }),
+                )
+                .route(
+                    "/v1/invariants",
+                    get(move |headers: HeaderMap| {
+                        let rec = Arc::clone(&rec_invariants);
+                        async move {
+                            rec.lock()
+                                .expect("lock")
+                                .entry("/v1/invariants")
+                                .or_default()
+                                .push(parse_traceparent(&headers));
+                            Json(serde_json::json!([]))
+                        }
+                    }),
+                )
+                .route(
+                    "/v1/acal/snapshot",
+                    get(move |headers: HeaderMap| {
+                        let rec = Arc::clone(&rec_acal);
+                        async move {
+                            rec.lock()
+                                .expect("lock")
+                                .entry("/v1/acal/snapshot")
+                                .or_default()
+                                .push(parse_traceparent(&headers));
+                            Json(serde_json::json!({}))
+                        }
+                    }),
+                );
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind");
+            let addr = listener.local_addr().expect("addr");
+            let handle = tokio::spawn(async move {
+                let _ = axum::serve(listener, app).await;
+            });
+            (addr, handle)
+        });
+
+        let config = RuntimeConfig::new(format!("http://{addr}"));
+        let source = RuntimeDataSource::from_config_without_polling(config);
+        source.poll_once();
+        source.poll_once();
+
+        server_handle.abort();
+
+        let captured = recorded.lock().expect("lock");
+        let endpoints = [
+            "/status",
+            "/v1/budget",
+            "/v1/wormgraph/events",
+            "/v1/invariants",
+            "/v1/acal/snapshot",
+        ];
+
+        for ep in endpoints {
+            let entries = captured
+                .get(ep)
+                .unwrap_or_else(|| panic!("endpoint {ep} deve ter sido consultado no polling"));
+            assert_eq!(
+                entries.len(),
+                2,
+                "endpoint {ep} deve registrar exatamente 2 ciclos de polling"
+            );
+            for (tick, parsed) in entries.iter().enumerate() {
+                assert!(
+                    parsed.is_some(),
+                    "endpoint {ep} no ciclo {tick} deve receber cabeçalho W3C traceparent válido"
+                );
+            }
+        }
+
+        for tick in 0..2 {
+            let status_tid = captured["/status"][tick]
+                .as_ref()
+                .expect("traceparent válido em /status")
+                .0
+                .as_str();
+            for ep in [
+                "/v1/budget",
+                "/v1/wormgraph/events",
+                "/v1/invariants",
+                "/v1/acal/snapshot",
+            ] {
+                let ep_tid = captured[ep][tick]
+                    .as_ref()
+                    .unwrap_or_else(|| panic!("traceparent válido em {ep}"))
+                    .0
+                    .as_str();
+                assert_eq!(
+                    ep_tid, status_tid,
+                    "endpoint {ep} no ciclo {tick} deve compartilhar o mesmo trace_id de /status"
+                );
+            }
+        }
+
+        let tick0_tid = &captured["/status"][0].as_ref().expect("tick 0").0;
+        let tick1_tid = &captured["/status"][1].as_ref().expect("tick 1").0;
+        assert_ne!(
+            tick0_tid, tick1_tid,
+            "ciclos consecutivos de fetch_snapshot devem gerar trace_id distintos"
         );
     }
 }

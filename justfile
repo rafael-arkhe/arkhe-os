@@ -32,9 +32,10 @@ compile:
     RUSTFLAGS="-D warnings" cargo check --workspace --all-targets --locked
     RUSTFLAGS="-D warnings" cargo build --workspace --locked
 
-# Estágio 3 — testes determinísticos do workspace Cargo (paridade com job test do CI)
-test:
+# Estágio 3 — testes determinísticos do workspace Cargo, laboratórios C11 (ASan/UBSan/TSan) e suíte Python consumidora do LedgerV0616
+test: test-c-labs
     RUSTFLAGS="-D warnings" cargo test --workspace --all-features --locked
+    uv run --frozen --no-sync --with pytest==9.2.0 --with cryptography==46.0.7 python -m pytest tests/test_ledger_v0616_consumer.py -v
 
 # Estágio 4 — empacotamento travado, geração reproduzível do manifesto OS-level e verificação SHA-256/smoke tests
 package:
@@ -77,6 +78,29 @@ clippy:
 test-doc:
     cargo test --workspace --doc
 
+# Laboratórios C11 de sistemas (verificação de cabeçalhos, ASan/UBSan e TSan)
+test-c-labs:
+    make -C c-systems-labs check-headers test-asan test-tsan
+
+# Contrato de gate fail-closed (CPU-only, <30s) para a suíte de regressão Stage 2 CUDA WSL2
+stage2-cuda-regression:
+    pytest tests/test_smoke_cuda.py -v
+
+# Verificação local de drift de pins SHA-40 do Guardrail Hub (executa quando ARKHE_HUB_DIR estiver definido)
+check-hub-drift:
+    if [ -z "${ARKHE_HUB_DIR:-}" ]; then \
+        echo "Aviso: ARKHE_HUB_DIR não definido; pulando verificação local de drift do Guardrail Hub (defina ARKHE_HUB_DIR=/caminho/para/arkhe)." >&2; \
+    elif [ ! -f "${ARKHE_HUB_DIR}/tools/scripts/check_guardrail_hub_drift.py" ]; then \
+        echo "FAIL_CLOSED: script check_guardrail_hub_drift.py não encontrado em ${ARKHE_HUB_DIR}/tools/scripts/check_guardrail_hub_drift.py." >&2; \
+        exit 1; \
+    else \
+        python3 "${ARKHE_HUB_DIR}/tools/scripts/check_guardrail_hub_drift.py" \
+            --repo-root "${ARKHE_HUB_DIR}" \
+            --workspace-root "$(dirname "$(pwd -P)")" \
+            --source local \
+            --repos rafael-arkhe/arkhe-os; \
+    fi
+
 # ═══════════════════════════════════════════
 # Arkhe-Test Pipeline
 # ═══════════════════════════════════════════
@@ -86,6 +110,27 @@ arkhe-test:
 
 arkhe-test-suite:
     cargo test -p arkhe-test
+
+# ═══════════════════════════════════════════
+# USF P7 — Testes e Auditoria no Workspace
+# ═══════════════════════════════════════════
+
+# Executa testes da USF P7 em arkhe-usf e nos crates consumidores conectados (CLI, TUI, MCP, Verify, Eval e E2E)
+usf-test:
+    cargo test -p arkhe-usf --locked
+    cargo test -p arkhe-cli-tui --locked
+    cargo test -p arkhe-cli --locked
+    cargo test -p arkhe-ai-mcp --locked
+    cargo test -p arkhe-os-verify --lib --locked
+    cargo test -p arkhe-eval --locked
+    cargo test -p arkhe-e2e --locked
+
+# Auditoria fail-closed da USF P7 (telemetria viva 25/25, catálogo e checagens FHS/evidência via CLI)
+usf-audit:
+    cargo run -p arkhe-cli --bin arkhe --locked -- usf status --json
+    cargo run -p arkhe-cli --bin arkhe --locked -- usf catalog --json >/dev/null
+    cargo run -p arkhe-cli --bin arkhe --locked -- usf check-fhs --path /etc/hostname --op read --zone z1 --json
+    cargo run -p arkhe-cli --bin arkhe --locked -- usf check-evidence --id audit-smoke --verdict pass --json
 
 # ═══════════════════════════════════════════
 # Arquitectura

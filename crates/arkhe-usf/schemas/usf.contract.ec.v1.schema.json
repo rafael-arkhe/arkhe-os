@@ -1,0 +1,232 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/usf/v1/usf.contract.ec.v1.schema.json",
+  "title": "USF Execution Contract (EC) v1",
+  "description": "Contrato de Execução fechado (USF-SCHEMA-01) da Universal Systems Foundry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "execution_id",
+    "broker_id",
+    "component_ref",
+    "trust_zone",
+    "idempotency_key",
+    "resource_budget",
+    "fhs_mount_policy",
+    "timeout_ms",
+    "fail_closed"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "usf.contract.ec.v1"
+    },
+    "execution_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "broker_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "component_ref": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "trust_zone": {
+      "type": "string",
+      "enum": [
+        "Z0",
+        "Z1",
+        "Z2",
+        "Z3",
+        "Z4",
+        "Z5",
+        "Z6"
+      ]
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 128
+    },
+    "resource_budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpu_millicores",
+        "memory_mib",
+        "disk_mib",
+        "network_egress"
+      ],
+      "properties": {
+        "cpu_millicores": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 4294967295
+        },
+        "memory_mib": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4294967295
+        },
+        "disk_mib": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "network_egress": {
+          "type": "string",
+          "enum": [
+            "DENY",
+            "ALLOWLIST_ONLY"
+          ]
+        }
+      }
+    },
+    "fhs_mount_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "boot",
+        "etc",
+        "opt",
+        "var",
+        "tmp",
+        "home",
+        "root",
+        "dev",
+        "bound_trust_zone"
+      ],
+      "properties": {
+        "boot": {
+          "type": "string",
+          "enum": [
+            "RO_DIGEST_VERIFIED",
+            "DENY"
+          ]
+        },
+        "etc": {
+          "type": "string",
+          "const": "RO_SETTINGS_INTENT_ONLY"
+        },
+        "opt": {
+          "type": "string",
+          "const": "RO_ARTIFACT_DIGEST"
+        },
+        "var": {
+          "type": "string",
+          "enum": [
+            "RW_ZONE_SCOPED",
+            "RO_ONLY"
+          ]
+        },
+        "tmp": {
+          "type": "string",
+          "const": "RW_EPHEMERAL_NOEXEC"
+        },
+        "home": {
+          "type": "string",
+          "enum": [
+            "RW_NON_ROOT",
+            "RO_NON_ROOT",
+            "DENY"
+          ]
+        },
+        "root": {
+          "type": "string",
+          "const": "DENY"
+        },
+        "dev": {
+          "type": "string",
+          "enum": [
+            "ALLOWLIST_MINIMAL",
+            "DENY"
+          ]
+        },
+        "dev_allowlist": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "/dev/null",
+              "/dev/zero",
+              "/dev/urandom"
+            ]
+          }
+        },
+        "dev_authorized_zones": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "Z1",
+              "Z2",
+              "Z3",
+              "Z4",
+              "Z5",
+              "Z6"
+            ]
+          }
+        },
+        "bound_trust_zone": {
+          "type": "string",
+          "enum": [
+            "Z0",
+            "Z1",
+            "Z2",
+            "Z3",
+            "Z4",
+            "Z5",
+            "Z6"
+          ]
+        },
+        "fhs_compatibility_matrix": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "/bin",
+              "/sbin",
+              "/usr",
+              "/lib",
+              "/lib64",
+              "/proc",
+              "/sys"
+            ]
+          },
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "SUPPORTED_NATIVELY",
+              "SUPPORTED_AS_PROJECTION",
+              "CONDITIONAL",
+              "RESTRICTED_PROJECTION",
+              "CONTROLLED_DEVICE_PROJECTION",
+              "CONTROLLED_RUNTIME_PROJECTION",
+              "CONTROLLED_BOOT_PROJECTION",
+              "UNSUPPORTED",
+              "NOT_APPLICABLE"
+            ]
+          }
+        }
+      }
+    },
+    "timeout_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3600000
+    },
+    "fail_closed": {
+      "type": "boolean",
+      "const": true
+    },
+    "broker_attestation": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    }
+  }
+}

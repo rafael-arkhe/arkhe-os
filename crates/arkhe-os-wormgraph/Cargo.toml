@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 arkhe-core = { workspace = true }
-arkhe-wormgraph = { git = "https://github.com/rafael-arkhe/arkhe-chain.git", rev = "ed9f2a4918998b196b3b2b1ad0be9043c8968412" }
+arkhe-wormgraph = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
 arkhe-os-core = { path = "../arkhe-os-core" }
 arkhe-health = { workspace = true, features = ["axum"] }
 arkhe-observability = { workspace = true }
@@ -19,6 +19,7 @@ axum = { workspace = true }
 serde = { workspace = true }
 cid = { workspace = true }
 blake3 = { workspace = true }
+crc32c = { workspace = true }
 ed25519-dalek = { workspace = true }
 hex = { workspace = true }
 rusqlite = { version = "0.43", features = ["bundled"] }

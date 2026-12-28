@@ -72,6 +72,17 @@ jobs:
           enable-sccache: "true"
       - run: cargo test --all-features
 
+  test-c-labs:
+    name: "test-c-labs (C11 ASan/UBSan/TSan)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: "Executar laboratórios C11 (check-headers, ASan+UBSan e TSan)"
+        run: make -C c-systems-labs check-headers test-asan test-tsan
+
   check-targets:
     name: "check all targets"
     runs-on: ubuntu-latest
@@ -101,6 +112,19 @@ jobs:
         run: bash scripts/verify-meta-invariants.sh
       - name: "arquitectura documentada"
         run: bash architecture/test.sh
+      - name: "Checkout pinned arkhe-chain ADR epistemic validator"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rafael-arkhe/arkhe-chain
+          ref: 14b016c96394558f999310429b09dd8cbe116f0a
+          token: ${{ secrets.ARKHE_CROSS_REPO_READ_TOKEN || github.token }}
+          path: .arkhe-chain-adr
+          sparse-checkout: |
+            scripts/check_adr_epistemic.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: "completude epistêmica de ADRs (check_adr_epistemic.py)"
+        run: python3 .arkhe-chain-adr/scripts/check_adr_epistemic.py --repo-root . --adr-dir architecture/adr --template-path architecture/adr/0000-template.md --no-legacy-exempt --max-stubs 0 --max-incomplete 0
       - name: "threat model cobre INV-OS-*"
         run: bash scripts/verify-threat-model-coverage.sh
       - name: "consistência interna do repositório"
@@ -151,10 +175,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-          cache: "npm"
-          cache-dependency-path: .i18n-kit/packages/i18n-kit/package-lock.json
       - name: "Install @arkhe/i18n-kit dependencies"
-        run: npm ci --prefix .i18n-kit/packages/i18n-kit
+        run: |
+          if [ -f .i18n-kit/packages/i18n-kit/package-lock.json ]; then
+            npm ci --prefix .i18n-kit/packages/i18n-kit
+          else
+            npm install --prefix .i18n-kit/packages/i18n-kit --no-audit --no-fund --no-package-lock
+          fi
       - name: "Validate pt-BR templates, catalogs, Stitch discovery and zero HTML drift"
         run: node .i18n-kit/packages/i18n-kit/bin/arkhe-i18n.mjs --check --repo-root .
       - name: "Validate pt-BR HTML mocks"

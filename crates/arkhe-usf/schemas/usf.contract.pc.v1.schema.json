@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/usf/v1/usf.contract.pc.v1.schema.json",
+  "title": "USF Port Contract (PC) v1",
+  "description": "Contrato de Porta fechado (USF-SCHEMA-01) da Universal Systems Foundry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "port_id",
+    "direction",
+    "port_type",
+    "schema_ref",
+    "version_range"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "usf.contract.pc.v1"
+    },
+    "port_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "direction": {
+      "type": "string",
+      "enum": [
+        "IN",
+        "OUT",
+        "BIDIR"
+      ]
+    },
+    "port_type": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "schema_ref": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "version_range": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "transport_binding": {
+      "type": "string",
+      "enum": [
+        "IN_PROCESS_IPC",
+        "UNIX_SOCKET",
+        "GRPC",
+        "HTTP_LOCAL",
+        "FILE_PIPE"
+      ]
+    }
+  }
+}

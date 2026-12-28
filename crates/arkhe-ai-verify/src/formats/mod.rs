@@ -1,5 +1,58 @@
 use std::fmt;
+use std::fs::File;
+use std::io::{ErrorKind, Read};
 use std::path::Path;
+
+/// Limite máximo de bytes lidos para inspeção de cabeçalhos de artefatos (64 KiB).
+pub const MAX_HEADER_INSPECT_BYTES: usize = 64 * 1024;
+
+/// Limite máximo de bytes lidos para validação estrutural completa de artefatos portáteis (16 MiB).
+pub const MAX_PORTABLE_ARTIFACT_BYTES: usize = 16 * 1024 * 1024;
+
+/// Lê um arquivo de disco respeitando o teto `max_bytes` em modo fail-closed.
+///
+/// Usa `File::open` diretamente (sem checagem prévia `Path::exists()` sujeita a TOCTOU),
+/// mapeando [`ErrorKind::NotFound`] para [`VerifyError::FileNotFound`].
+/// Quando `reject_truncated` é `true`, arquivos cujo tamanho exceda `max_bytes`
+/// são rejeitados com [`VerifyError::OutOfBounds`] sem alocar o arquivo inteiro.
+pub(crate) fn read_bounded(
+    path: &Path,
+    max_bytes: usize,
+    reject_truncated: bool,
+) -> Result<Vec<u8>, VerifyError> {
+    let file = File::open(path).map_err(|e| match e.kind() {
+        ErrorKind::NotFound => VerifyError::FileNotFound,
+        _ => VerifyError::IoError(e.to_string()),
+    })?;
+
+    let max_bytes_u64 = max_bytes as u64;
+    let initial_cap = match file.metadata() {
+        Ok(meta) => {
+            let file_len = meta.len();
+            if reject_truncated && file_len > max_bytes_u64 {
+                return Err(VerifyError::OutOfBounds);
+            }
+            usize::try_from(file_len)
+                .unwrap_or(max_bytes)
+                .min(max_bytes)
+        }
+        Err(_) => 0,
+    };
+
+    let mut buffer = Vec::with_capacity(initial_cap);
+    file.take(max_bytes_u64.saturating_add(1))
+        .read_to_end(&mut buffer)
+        .map_err(|e| VerifyError::IoError(e.to_string()))?;
+
+    if buffer.len() > max_bytes {
+        if reject_truncated {
+            return Err(VerifyError::OutOfBounds);
+        }
+        buffer.truncate(max_bytes);
+    }
+
+    Ok(buffer)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Header {
@@ -63,13 +116,9 @@ pub trait PortableHeaderParser {
     /// Valida e extrai o cabeçalho estrutural dos bytes do artefato em modo fail-closed.
     fn parse_header(&self, data: &[u8]) -> Result<Header, VerifyError>;
 
-    /// Carrega o arquivo do disco e delega a validação para [`Self::parse_header`].
+    /// Carrega o arquivo do disco com teto de leitura limitada e delega a validação para [`Self::parse_header`].
     fn parse_path<P: AsRef<Path>>(&self, path: P) -> Result<Header, VerifyError> {
-        let p = path.as_ref();
-        if !p.exists() {
-            return Err(VerifyError::FileNotFound);
-        }
-        let data = std::fs::read(p).map_err(|e| VerifyError::IoError(e.to_string()))?;
+        let data = read_bounded(path.as_ref(), MAX_PORTABLE_ARTIFACT_BYTES, true)?;
         self.parse_header(&data)
     }
 }
@@ -193,3 +242,34 @@ pub mod portable;
 pub mod pytorch_lightning;
 pub mod tfgraph;
 pub mod tokenizers;
+
+#[cfg(test)]
+mod tests {
+    use super::{read_bounded, VerifyError};
+
+    #[test]
+    fn read_bounded_enforces_exact_limit_truncation_and_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let file_path = dir.path().join("sample.bin");
+        std::fs::write(&file_path, b"0123456789").unwrap();
+
+        // Limite exato aceito em modo estrito.
+        assert_eq!(read_bounded(&file_path, 10, true).unwrap(), b"0123456789");
+
+        // Acima do limite rejeitado com OutOfBounds em modo estrito.
+        assert_eq!(
+            read_bounded(&file_path, 9, true),
+            Err(VerifyError::OutOfBounds)
+        );
+
+        // Em modo prefixo (reject_truncated = false), trunca exatamente no teto.
+        assert_eq!(read_bounded(&file_path, 4, false).unwrap(), b"0123");
+
+        // Arquivo ausente mapeado diretamente para FileNotFound sem TOCTOU.
+        let missing = dir.path().join("missing.bin");
+        assert_eq!(
+            read_bounded(&missing, 16, true),
+            Err(VerifyError::FileNotFound)
+        );
+    }
+}

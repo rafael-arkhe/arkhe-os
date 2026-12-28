@@ -745,3 +745,79 @@ async fn wormgraph_recovery_5k_wal_records_single_tx_budget() {
         "verify_chain deve ser executado exatamente uma vez via verify_canonical"
     );
 }
+
+#[test]
+fn test_wal_crc32c_iscsi_canonical_vector_and_parity() {
+    /// Referência canônica bit-a-bit CRC32C (Castagnoli / iSCSI, polinômio refletido 0x82F63B78).
+    fn crc32c_reference_bitwise(data: &[u8]) -> u32 {
+        let mut crc = 0xFFFF_FFFFu32;
+        for &byte in data {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                let mask = (crc & 1).wrapping_neg();
+                crc = (crc >> 1) ^ (0x82F6_3B78 & mask);
+            }
+        }
+        !crc
+    }
+
+    // Vetor canônico iSCSI/Castagnoli (RFC 3720 / ITU-T).
+    assert_eq!(
+        WalEntry::compute_checksum(b"123456789"),
+        0xE306_9283,
+        "CRC32C do vetor canônico iSCSI \"123456789\" deve ser 0xE3069283"
+    );
+    assert_eq!(
+        WalEntry::compute_checksum(b""),
+        0x0000_0000,
+        "CRC32C de payload vazio deve ser 0x00000000"
+    );
+
+    // Paridade bit-a-bit em todos os comprimentos de 0..=64 bytes (cobrindo restos mod 4) e 512 bytes.
+    for len in (0usize..=64).chain([127, 128, 255, 512, 1025]) {
+        let payload: Vec<u8> = (0..len)
+            .map(|i| ((i.wrapping_mul(37).wrapping_add(11)) & 0xFF) as u8)
+            .collect();
+        let expected = crc32c_reference_bitwise(&payload);
+        let actual = WalEntry::compute_checksum(&payload);
+        assert_eq!(
+            actual, expected,
+            "divergência de paridade CRC32C para payload de {len} bytes"
+        );
+
+        let entry = WalEntry::new(payload);
+        assert_eq!(entry.checksum, expected);
+        assert!(entry.verify());
+    }
+}
+
+#[test]
+fn test_wal_crc32c_iscsi_contract() {
+    // Vetor canônico iSCSI (RFC 3720 Apêndice B.4) para "123456789".
+    assert_eq!(WalEntry::compute_checksum(b"123456789"), 0xE306_9283);
+
+    // Entrada vazia deve resultar em 0x0000_0000.
+    assert_eq!(WalEntry::compute_checksum(b""), 0x0000_0000);
+
+    // Vetores adicionais de 32 bytes da RFC 3720 Apêndice B.4.
+    assert_eq!(WalEntry::compute_checksum(&[0x00u8; 32]), 0x8A91_36AA);
+    assert_eq!(WalEntry::compute_checksum(&[0xFFu8; 32]), 0x62A8_AB43);
+
+    let ascending: Vec<u8> = (0u8..32).collect();
+    assert_eq!(WalEntry::compute_checksum(&ascending), 0x46DD_794E);
+
+    let descending: Vec<u8> = (0u8..32).rev().collect();
+    assert_eq!(WalEntry::compute_checksum(&descending), 0x113F_DB5C);
+
+    // Round-trip de serialização/desserialização com payload multi-KB (exercita caminho SIMD/largo).
+    let large_payload: Vec<u8> = (0..4096usize).map(|i| (i % 251) as u8).collect();
+    let entry = WalEntry::new(large_payload.clone());
+    assert!(entry.verify());
+    let encoded = entry.to_bytes().expect("serialização WAL deve suceder");
+    let mut cursor = std::io::Cursor::new(encoded);
+    let decoded = WalEntry::deserialize(&mut cursor)
+        .expect("desserialização WAL deve suceder")
+        .expect("entrada WAL deve estar presente");
+    assert_eq!(decoded, entry);
+    assert_eq!(decoded.payload, large_payload);
+}

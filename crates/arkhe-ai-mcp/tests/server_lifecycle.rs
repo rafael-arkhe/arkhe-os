@@ -203,9 +203,10 @@ fn arkhe_mcp_stdio_completes_initialize_tools_list_and_ping_roundtrip() {
         .iter()
         .filter_map(|t| t.get("name").and_then(serde_json::Value::as_str))
         .collect();
-    assert_eq!(names.len(), 5, "esperadas 5 ferramentas únicas: {names:?}");
+    assert_eq!(names.len(), 6, "esperadas 6 ferramentas únicas: {names:?}");
     assert!(names.contains(&"arkhe_evidence_get"));
     assert!(names.contains(&"get_acal_snapshot"));
+    assert!(names.contains(&"arkhe_usf_status"));
     assert!(!names.contains(&"arkhe_get_evidence"));
 
     assert_eq!(parsed[2]["id"], 3);
@@ -319,7 +320,7 @@ fn test_mcp_tools_list_includes_annotations_and_resources_lifecycle() {
     let tools = parsed[1]["result"]["tools"]
         .as_array()
         .expect("tools/list deve retornar array");
-    assert_eq!(tools.len(), 5);
+    assert_eq!(tools.len(), 6);
     for tool in tools {
         let name = tool["name"].as_str().expect("nome da tool ausente");
         let annotations = tool
@@ -387,5 +388,35 @@ fn test_mcp_tools_list_includes_annotations_and_resources_lifecycle() {
     assert_eq!(
         parsed[5]["error"]["data"]["error_code"],
         "MCP_INVALID_RESOURCE_URI"
+    );
+}
+
+#[test]
+fn arkhe_mcp_stdio_fails_closed_on_invalid_runtime_url() {
+    let secret_bearer = "segredo-stdio-bearer-nao-vazar";
+    let secret_hmac = "segredo-stdio-hmac-nao-vazar";
+    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-mcp"))
+        .arg("--stdio")
+        .env_remove("LISTEN_FDS")
+        .env_remove("LISTEN_PID")
+        .env("ARKHE_RUNTIME_URL", "http://10.0.0.5:8080")
+        .env("ARKHE_RUNTIME_TOKEN", secret_bearer)
+        .env("ARKHE_RUNTIME_DELEGATION_KEY", secret_hmac)
+        .stdin(Stdio::null())
+        .output()
+        .expect("falha ao executar arkhe-mcp --stdio");
+
+    assert!(
+        !output.status.success(),
+        "arkhe-mcp --stdio deve falhar fechado quando ARKHE_RUNTIME_URL é inválida"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("FAIL_CLOSED"),
+        "stderr deve indicar bloqueio FAIL_CLOSED no modo --stdio: {stderr}"
+    );
+    assert!(
+        !stderr.contains(secret_bearer) && !stderr.contains(secret_hmac),
+        "stderr não deve vazar segredos de credenciais: {stderr}"
     );
 }

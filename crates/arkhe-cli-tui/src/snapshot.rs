@@ -15,6 +15,7 @@ pub enum CopyKind {
     Invariant,
     ArtifactHash,
     GovernanceProposal,
+    UsfItem,
     InferResult,
     InferError,
 }
@@ -64,6 +65,8 @@ pub struct TuiSnapshot {
     pub governance_proposals: Option<Vec<GovernanceProposal>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub infer: Option<InferSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usf_summary: Option<arkhe_usf::UsfP7StatusSummary>,
 }
 
 impl TuiSnapshot {
@@ -83,6 +86,7 @@ impl TuiSnapshot {
             Screen::Infer => "infer",
             Screen::Artifacts => "artifacts",
             Screen::Governance => "governance",
+            Screen::UsfStudio => "usf_studio",
         };
 
         let mut selected_index = None;
@@ -92,6 +96,7 @@ impl TuiSnapshot {
         let mut artifacts = None;
         let mut governance_proposals = None;
         let mut infer = None;
+        let mut usf_summary = None;
 
         match app.screen {
             Screen::Dashboard => {}
@@ -159,6 +164,11 @@ impl TuiSnapshot {
                     (!filtered.is_empty()).then(|| app.governance_selected.min(filtered.len() - 1));
                 governance_proposals = Some(filtered);
             }
+            Screen::UsfStudio => {
+                let len = app.usf.current_item_count(&app.filter_query);
+                selected_index = (len > 0).then(|| app.usf.selected.min(len - 1));
+                usf_summary = Some(arkhe_usf::usf_p7_status_summary());
+            }
         }
 
         Self {
@@ -177,6 +187,7 @@ impl TuiSnapshot {
             artifacts,
             governance_proposals,
             infer,
+            usf_summary,
         }
     }
 
@@ -260,6 +271,14 @@ pub fn resolve_copy_payload(
                 content,
             })
         }
+        Screen::UsfStudio => app
+            .usf
+            .selected_copy_summary_and_content(&app.filter_query)
+            .map(|(summary, content)| CopyPayload {
+                kind: CopyKind::UsfItem,
+                summary,
+                content,
+            }),
         Screen::Infer if matches!(infer_state.phase, InferPhase::Done | InferPhase::Failed) => {
             if let Some(res) = &infer_state.result {
                 let record_hex = hex::encode(res.record_hash);

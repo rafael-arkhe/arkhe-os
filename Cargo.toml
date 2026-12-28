@@ -27,20 +27,25 @@ members = [
     "crates/arkhe-replay",
     "crates/arkhe-e2e",
     "crates/arkhe-exec",
+
+    # Universal Systems Foundry (USF)
+    "crates/arkhe-usf",
 ]
 
 [workspace.package]
 license = "AGPL-3.0-only"
 
 [workspace.dependencies]
-arkhe-mmr = { git = "https://github.com/rafael-arkhe/arkhe", rev = "19278761d4f84f319fc48601d936894675e31edc" }
+arkhe-mmr = { git = "https://github.com/rafael-arkhe/arkhe", rev = "3ee91a556caa1c2cf21b193ba73d2ec3671de292" }
 arkhe-replay = { path = "crates/arkhe-replay", version = "0.1.0" }
 arkhe-e2e = { path = "crates/arkhe-e2e", version = "0.1.0" }
 arkhe-exec = { path = "crates/arkhe-exec", version = "0.1.0" }
+arkhe-usf = { path = "crates/arkhe-usf", version = "0.1.0" }
 hex = "0.4"
 async-trait = "0.1"
 # Camada 0
 blake3 = "1.5"
+crc32c = "0.6"
 rand = "0.10"
 zeroize = "1.8"
 
@@ -58,14 +63,15 @@ tempfile = "3"
 sha2 = "0.11"
 chacha20poly1305 = "0.10"
 hkdf = "0.12"
-arkhe-pqc-core = { git = "https://github.com/rafael-arkhe/arkhe", rev = "90beb63a0c843be5e8375bbaa1d5537535155192", default-features = false, features = ["std", "verify-only", "ml-dsa-65"] }
-arkhe-verify-primitives = { git = "https://github.com/rafael-arkhe/arkhe", rev = "90beb63a0c843be5e8375bbaa1d5537535155192", features = ["ml-dsa-65"] }
-arkhe-core = { git = "https://github.com/rafael-arkhe/arkhe-chain.git", rev = "ed9f2a4918998b196b3b2b1ad0be9043c8968412" }
-arkhe-health = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "a2d594136f80ee9dc187e20aacb3eb8a61740a3a", features = ["axum"] }
-arkhe-l10n = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "230d672c33345c74e6629334532247ffc350f3b6" }
-arkhe-observability = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "9bec1318f54ec7c3583da385bb09c257c3e6e184" }
-arkhe-telemetry = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "7e7bd10cf9052acaa17bca9fcac039c250f9e66f" }
-arkhe-runtime-client = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "233faf80c5cb27573519b7e07a8a6c13c92377ca" }
+arkhe-pqc-core = { git = "https://github.com/rafael-arkhe/arkhe", rev = "3ee91a556caa1c2cf21b193ba73d2ec3671de292", default-features = false, features = ["std", "verify-only", "ml-dsa-65"] }
+arkhe-verify-primitives = { git = "https://github.com/rafael-arkhe/arkhe", rev = "3ee91a556caa1c2cf21b193ba73d2ec3671de292", features = ["ml-dsa-65"] }
+arkhe-core = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
+arkhe-health = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf", features = ["axum"] }
+arkhe-l10n = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
+arkhe-observability = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
+arkhe-telemetry = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
+arkhe-runtime-client = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
+usf-contracts = { git = "https://github.com/rafael-arkhe/arkhe-chain", rev = "0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf" }
 ed25519-dalek = "3.0"
 bs58 = "0.5"
 cid = { version = "0.11", default-features = false, features = ["alloc", "serde-codec"] }

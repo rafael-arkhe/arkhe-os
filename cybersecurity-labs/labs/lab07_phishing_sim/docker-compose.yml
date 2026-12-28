@@ -1,0 +1,16 @@
+# Lab 07 — Phishing Awareness Simulator (somente local em 127.0.0.1, non-root, read-only)
+services:
+  phishing-awareness-sim:
+    build:
+      context: ../..
+      dockerfile: labs/lab07_phishing_sim/Dockerfile
+    user: "10002:10002"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8087:8087"
+    tmpfs:
+      - /tmp

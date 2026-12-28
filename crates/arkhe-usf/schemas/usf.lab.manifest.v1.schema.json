@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/usf/v1/usf.lab.manifest.v1.schema.json",
+  "title": "USF Lab Manifest v1",
+  "description": "Manifesto de Laboratório fechado (USF-SCHEMA-01) com referência offline $ref para FhsMountPolicy e bloqueio normativo de LAB-10 em produção (USF-I10).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "lab_id",
+    "name",
+    "plane",
+    "trust_zone",
+    "production_crypto_allowed",
+    "fhs_mount_policy",
+    "dependencies",
+    "runtime_cycles",
+    "ucc_ref"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "usf.lab.manifest.v1"
+    },
+    "lab_id": {
+      "type": "string",
+      "pattern": "^LAB-(0[1-9]|1[0-9]|2[0-5])$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "plane": {
+      "type": "string",
+      "enum": [
+        "P0",
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "T"
+      ]
+    },
+    "trust_zone": {
+      "type": "string",
+      "enum": [
+        "Z0",
+        "Z1",
+        "Z2",
+        "Z3",
+        "Z4",
+        "Z5",
+        "Z6"
+      ]
+    },
+    "production_crypto_allowed": {
+      "type": "boolean"
+    },
+    "fhs_mount_policy": {
+      "$ref": "usf.contract.ec.v1.schema.json#/properties/fhs_mount_policy"
+    },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target_lab",
+          "kind",
+          "version_range"
+        ],
+        "properties": {
+          "target_lab": {
+            "type": "string",
+            "pattern": "^LAB-(0[1-9]|1[0-9]|2[0-5])$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "H",
+              "S",
+              "I",
+              "B"
+            ]
+          },
+          "version_range": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": ".*\\S.*"
+          }
+        }
+      }
+    },
+    "runtime_cycles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowed",
+        "startup_order",
+        "shutdown_order"
+      ],
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "runtime_cycle_policy": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        },
+        "startup_order": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^LAB-(0[1-9]|1[0-9]|2[0-5])$"
+          }
+        },
+        "shutdown_order": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^LAB-(0[1-9]|1[0-9]|2[0-5])$"
+          }
+        }
+      }
+    },
+    "ucc_ref": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  },
+  "if": {
+    "properties": {
+      "lab_id": {
+        "const": "LAB-10"
+      }
+    },
+    "required": [
+      "lab_id"
+    ]
+  },
+  "then": {
+    "required": [
+      "production_crypto_allowed"
+    ],
+    "properties": {
+      "production_crypto_allowed": {
+        "const": false
+      }
+    }
+  }
+}

@@ -18,7 +18,10 @@ use arkhe_cli_tui::runner::{
     draw_with_locale, handle_key, status_bar_hints_for_context, InferCommand,
 };
 use arkhe_cli_tui::screens::infer::{action_hints_for_state, SUPPORTED_CAPABILITIES};
-use arkhe_cli_tui::screens::{InferPhase, InferState};
+use arkhe_cli_tui::screens::usf::{
+    detect_dag_cycles, USF_FREEZE_GATE_STATUS, USF_UI_AUTHORITY_NOTICE,
+};
+use arkhe_cli_tui::screens::{InferPhase, InferState, UsfCriticalAction, UsfSubView};
 use arkhe_cli_tui::theme::Palette;
 
 fn key(code: KeyCode) -> KeyEvent {
@@ -980,15 +983,17 @@ fn artifacts_and_governance_navigation_and_canonical_six_states_render() {
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
     assert!(!app.show_detail);
 
-    // Tab em Governance retorna a Dashboard e BackTab volta a Governance
+    // Tab em Governance avança para UsfStudio, depois retorna a Dashboard; BackTab volta a UsfStudio
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Tab));
+    assert_eq!(app.screen, Screen::UsfStudio);
     handle_key(&mut app, &mut infer, &data, key(KeyCode::Tab));
     assert_eq!(app.screen, Screen::Dashboard);
     handle_key(&mut app, &mut infer, &data, key(KeyCode::BackTab));
-    assert_eq!(app.screen, Screen::Governance);
+    assert_eq!(app.screen, Screen::UsfStudio);
 }
 
 #[test]
-fn help_modal_lists_all_seven_screens_and_toggles_via_key_action() {
+fn help_modal_lists_all_eight_screens_and_toggles_via_key_action() {
     let data = MockDataSource::demo();
     let mut app = App::new();
     let mut infer = InferState::default();
@@ -1007,10 +1012,10 @@ fn help_modal_lists_all_seven_screens_and_toggles_via_key_action() {
         let title = screen.title_for(Locale::PtBr);
         assert!(
             help_pt.contains(title),
-            "modal de ajuda deve listar todas as 7 telas (faltou {title}): {help_pt}"
+            "modal de ajuda deve listar todas as 8 telas (faltou {title}): {help_pt}"
         );
     }
-    assert!(help_pt.contains("1-7"));
+    assert!(help_pt.contains("1-8"));
 
     // Fecha com Esc sem sair da aplicação
     let open_ctx = UiKeyContext::from_app(&app, data.capabilities(), infer.phase, false);
@@ -1168,4 +1173,244 @@ fn governance_vote_requires_confirmation_modal_before_execution() {
     assert!(app.pending_confirm.is_none());
     assert_eq!(data.votes_cast.load(Ordering::SeqCst), 1);
     assert!(app.notice_text().is_some_and(|n| n.contains("#PROP-89")));
+}
+
+#[test]
+fn usf_p7_studio_s8_navigation_nine_subviews_and_authority_invariants() {
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    // 1. Tecla '8' navega diretamente para S8 · USF P7 Studio
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('8')));
+    assert_eq!(app.screen, Screen::UsfStudio);
+    assert_eq!(app.usf.active_view, UsfSubView::Workspace);
+    assert_eq!(
+        app.usf.current_item_count(""),
+        arkhe_usf::CANONICAL_LAB_IDS.len()
+    );
+    assert_eq!(app.usf.fhs_matrix_rows().len(), 15);
+    assert_eq!(detect_dag_cycles(), 0);
+
+    let (rendered_ws, _, _) = render_frame(160, 34, &mut app, &infer, &data, Locale::PtBr);
+    assert!(
+        rendered_ws.contains(USF_UI_AUTHORITY_NOTICE),
+        "S8 deve preservar aviso 'Sem autoridade de segurança' / USF-FND-003: {rendered_ws}"
+    );
+    assert!(
+        rendered_ws.contains(USF_FREEZE_GATE_STATUS),
+        "S8 deve preservar Freeze Gate FREEZE_NOT_AUTHORIZED: {rendered_ws}"
+    );
+    assert!(rendered_ws.contains("LAB-01"));
+
+    // 2. Navegação pelas 9 sub-visões com ']' / 'l' e retorno com '[' / 'h'
+    for expected in UsfSubView::ALL.iter().skip(1) {
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Char(']')));
+        assert_eq!(app.usf.active_view, *expected);
+        let (view_out, _, _) = render_frame(160, 34, &mut app, &infer, &data, Locale::PtBr);
+        assert!(
+            view_out.contains(expected.title()),
+            "sub-visão {:?} deve renderizar seu título: {view_out}",
+            expected
+        );
+    }
+    // Wrap-around com 'l' volta a Workspace e 'h' retorna a IpcRpcProtocol
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('l')));
+    assert_eq!(app.usf.active_view, UsfSubView::Workspace);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('h')));
+    assert_eq!(app.usf.active_view, UsfSubView::IpcRpcProtocol);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('[')));
+    assert_eq!(app.usf.active_view, UsfSubView::TrustIdentity);
+
+    // 3. Inspetor FS-ADR-003 (Enter) e modal de especificação (m)
+    app.usf.set_view(UsfSubView::Workspace);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert!(app.show_detail);
+    let (inspector_out, _, _) = render_frame(140, 30, &mut app, &infer, &data, Locale::PtBr);
+    assert!(inspector_out.contains("FS-ADR-003"));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.show_detail);
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('m')));
+    assert!(app.show_detail);
+    let (spec_modal, _, _) = render_frame(140, 30, &mut app, &infer, &data, Locale::PtBr);
+    assert!(spec_modal.contains("v0.2") && spec_modal.contains("USF-FND-003"));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Esc));
+    assert!(!app.show_detail);
+
+    // 4. Cópia do item selecionado via 'y'
+    let payload = resolve_copy_payload(&app, &infer, &data).expect("copy payload em UsfStudio");
+    assert_eq!(payload.kind, CopyKind::UsfItem);
+    assert!(payload.content.contains("LAB-01"));
+}
+
+#[test]
+fn usf_p7_studio_fail_closed_simulations_and_critical_confirm_modals() {
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('8')));
+    assert_eq!(app.screen, Screen::UsfStudio);
+
+    // 1. Grafo de Dependências: validação de Contrato I5 (0 ciclos, 25 labs)
+    app.usf.set_view(UsfSubView::DependencyGraph);
+    assert!(!app.usf.i5_validated);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('x')));
+    assert!(app.usf.i5_validated);
+    assert!(app
+        .notice_text()
+        .is_some_and(|n| n.contains("Contrato I5") && n.contains("0 ciclos")));
+
+    // 2. Policy & Mount Manager: Bind Mount Cego (FS-CONF-001) + Reuso de PID (FS-TMP-001) + Revogar projeção com confirmação
+    app.usf.set_view(UsfSubView::PolicyMountManager);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('s')));
+    assert_eq!(app.usf.blind_mount_blocked_count, 1);
+    assert!(app
+        .notice_text()
+        .is_some_and(|n| n.contains("FS-CONF-001") && n.contains("BLOQUEADO")));
+
+    // Revogar projeção exige confirmação (cancelar não revoga; confirmar revoga)
+    let active_mount = app
+        .usf
+        .active_mount_id
+        .clone()
+        .expect("projeção inicial deve estar ativa");
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('d')));
+    assert!(matches!(
+        app.pending_confirm,
+        Some(PendingConfirmModal::UsfCriticalAction(
+            UsfCriticalAction::RevokeProjection { ref mount_id }
+        )) if mount_id == &active_mount
+    ));
+    let (confirm_out, _, _) = render_frame(140, 30, &mut app, &infer, &data, Locale::PtBr);
+    assert!(confirm_out.contains("CONFIRMAR AÇÃO CRÍTICA") && confirm_out.contains("Revogar"));
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('n')));
+    assert!(app.pending_confirm.is_none());
+    assert_eq!(app.usf.revoked_mounts_count, 0);
+    assert!(app.usf.active_mount_id.is_some());
+
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('d')));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('y')));
+    assert_eq!(app.usf.revoked_mounts_count, 1);
+    assert!(app.usf.active_mount_id.is_none());
+
+    // Alterna para seção Temporários & Leases (índice 3) e simula Reuso de PID (FS-TMP-001)
+    app.usf.policy_section_index = 3;
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('d')));
+    assert_eq!(app.usf.pid_reuse_blocked_count, 1);
+    assert!(app.notice_text().is_some_and(|n| n.contains("FS-TMP-001")));
+
+    // 3. Artefatos & Evidências WORM: GC em quarentena (FS-EVD-002), Publicação Atômica e Reconciliação com confirmação
+    app.usf.set_view(UsfSubView::ArtifactsWorm);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('s')));
+    assert_eq!(app.usf.gc_protected_count, 1);
+    assert!(app
+        .notice_text()
+        .is_some_and(|n| n.contains("FS-EVD-002") && n.contains("EFFECT_UNKNOWN_QUARANTINED")));
+
+    let pub_before = app.usf.published_count;
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('x')));
+    assert!(matches!(
+        app.pending_confirm,
+        Some(PendingConfirmModal::UsfCriticalAction(
+            UsfCriticalAction::AtomicPublish { .. }
+        ))
+    ));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Enter));
+    assert_eq!(app.usf.published_count, pub_before + 1);
+
+    // Reconciliar registro em quarentena com confirmação
+    assert!(app.usf.quarantined_object_id.is_some());
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('d')));
+    assert!(matches!(
+        app.pending_confirm,
+        Some(PendingConfirmModal::UsfCriticalAction(
+            UsfCriticalAction::ReconcileRecord { .. }
+        ))
+    ));
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('y')));
+    assert!(app.usf.quarantined_object_id.is_none());
+    assert!(app.notice_text().is_some_and(|n| n.contains("FS-REC-001")));
+
+    // 4. Conformidade: Suíte 14 testes + 35 Vetores NEG
+    app.usf.set_view(UsfSubView::Conformance);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('x')));
+    assert_eq!(
+        app.usf
+            .conformance_verdicts
+            .iter()
+            .filter(|v| v.2 == arkhe_usf::contracts::EvidenceVerdict::Pass)
+            .count(),
+        14
+    );
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('s')));
+    assert_eq!(app.usf.neg_vectors_passed, 35);
+
+    // 5. Protocolo IPC/RPC: máquina de idempotência 8 etapas + Queda & UNKNOWN fail-closed
+    app.usf.set_view(UsfSubView::IpcRpcProtocol);
+    assert_eq!(app.usf.rpc_step_index, 0);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('x')));
+    assert_eq!(app.usf.rpc_step_index, 1);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('s')));
+    assert!(app.usf.rpc_quarantined);
+    handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('x')));
+    assert_eq!(
+        app.usf.rpc_step_index, 1,
+        "máquina RPC em quarentena deve bloquear avanço fail-closed"
+    );
+}
+
+#[test]
+fn tui_screens_connect_to_usf_p7_via_dashboard_summary_contextual_jump_and_snapshot() {
+    let data = MockDataSource::demo();
+    let mut app = App::new();
+    let mut infer = InferState::default();
+
+    // 1. Dashboard exibe resumo USF P7 Studio com telemetria viva 25/25 e portões normativos ativos
+    let (dash_text, _, _) = render_frame(120, 32, &mut app, &infer, &data, Locale::PtBr);
+    assert!(
+        dash_text.contains("USF P7 Studio:") && dash_text.contains("25/25 labs"),
+        "Dashboard deve exibir resumo USF P7 Studio (25/25 labs): {dash_text}"
+    );
+    assert!(
+        dash_text.contains("Freeze Gate: NOT_AUTHORIZED") && dash_text.contains("USF-FND-003"),
+        "Dashboard deve preservar portões normativos USF P7: {dash_text}"
+    );
+
+    // 2. Salto contextual 'u' a partir de cada tela para a sub-visão USF P7 correspondente
+    let jumps = [
+        (Screen::Dashboard, UsfSubView::Workspace),
+        (Screen::Gates, UsfSubView::PolicyMountManager),
+        (Screen::WormGraph, UsfSubView::ExecutionDebugger),
+        (Screen::Invariants, UsfSubView::Conformance),
+        (Screen::Artifacts, UsfSubView::ArtifactsWorm),
+        (Screen::Governance, UsfSubView::TrustIdentity),
+    ];
+    for (origin, expected_subview) in jumps {
+        app.set_screen(origin);
+        handle_key(&mut app, &mut infer, &data, key(KeyCode::Char('u')));
+        assert_eq!(
+            app.screen,
+            Screen::UsfStudio,
+            "tecla 'u' em {origin:?} deve saltar para Screen::UsfStudio"
+        );
+        assert_eq!(
+            app.usf.active_view, expected_subview,
+            "tecla 'u' em {origin:?} deve abrir {expected_subview:?}"
+        );
+    }
+
+    // 3. Snapshot JSON na tela S8 captura usf_summary canônico com telemetria viva 25/25
+    let snapshot = TuiSnapshot::capture(&app, &infer, &data);
+    let usf_summary = snapshot
+        .usf_summary
+        .expect("TuiSnapshot em UsfStudio deve incluir usf_summary");
+    assert_eq!(usf_summary.total_labs, 25);
+    assert_eq!(usf_summary.implemented_labs, 25);
+    assert_eq!(usf_summary.ac_gates_total, 16);
+    assert_eq!(usf_summary.ac_gates_passed, 16);
+    assert_eq!(usf_summary.freeze_gate, "NOT_AUTHORIZED");
+    assert_eq!(usf_summary.policy_authority, "USF-FND-003");
 }

@@ -91,25 +91,6 @@ impl WormGraph {
         }
     }
 
-    /// Calcula o resumo criptográfico determinístico de um registro de proveniência.
-    fn compute_record_hash(
-        id: u64,
-        ts: u64,
-        subject: Digest32,
-        payload_digest: Digest32,
-        causal_parents: &[Digest32],
-    ) -> Digest32 {
-        let mut buf = Vec::with_capacity(16 + 32 + 32 + causal_parents.len() * 32);
-        buf.extend_from_slice(&id.to_be_bytes());
-        buf.extend_from_slice(&ts.to_be_bytes());
-        buf.extend_from_slice(&subject.0);
-        buf.extend_from_slice(&payload_digest.0);
-        for parent in causal_parents {
-            buf.extend_from_slice(&parent.0);
-        }
-        Digest32::blake3(b"arkhe-os:wormgraph:record:v1\0", &buf)
-    }
-
     /// Registra um novo envelope de evidência no `arkhe-wormgraph` canônico,
     /// encadeando o `record_hash` anterior como pai causal.
     pub async fn append(&mut self, id: u64, data: Vec<u8>, ts: u64) -> Result<Digest32, String> {
@@ -120,17 +101,17 @@ impl WormGraph {
             .last()
             .map(|prev| vec![prev.record_hash])
             .unwrap_or_default();
-        let record_hash =
-            Self::compute_record_hash(id, ts, subject, payload_digest, &causal_parents);
 
-        let envelope = EvidenceEnvelope {
-            record_hash,
+        let mut envelope = EvidenceEnvelope {
+            record_hash: Digest32::ZERO,
             kind: format!("arkhe-os:record:{id}:{ts}"),
             subject,
             payload_digest,
             policy_digest: None,
             causal_parents,
         };
+        let record_hash = CanonicalWormGraph::compute_record_hash(&envelope);
+        envelope.record_hash = record_hash;
 
         let committed = self.canonical.append_verified(envelope.clone()).await?;
         if committed != record_hash {

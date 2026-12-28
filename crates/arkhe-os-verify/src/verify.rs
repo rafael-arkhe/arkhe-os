@@ -917,3 +917,148 @@ fn hex_nibble(b: u8) -> Result<u8, String> {
         _ => Err("caractere hexadecimal inválido".to_string()),
     }
 }
+
+/// Constrói um [`VerifyReport`] *fail-closed* a partir da validação de um `EvidenceVerdict`
+/// da USF P7 (`USF-FND-003`, `Freeze Gate: NOT_AUTHORIZED`).
+#[must_use]
+pub fn verify_usf_evidence_report(
+    evidence_id: &str,
+    verdict: arkhe_usf::contracts::EvidenceVerdict,
+) -> VerifyReport {
+    let report = arkhe_usf::validate_evidence_verdict_fail_closed(evidence_id, verdict);
+    let record_hash = blake3::hash(
+        format!(
+            "usf-evidence:{}:{:?}:{}",
+            report.evidence_id, report.verdict, report.policy_authority
+        )
+        .as_bytes(),
+    )
+    .to_hex()
+    .to_string();
+
+    if report.accepted {
+        VerifyReport {
+            status: "VERIFIED".to_string(),
+            artifact: report.evidence_id,
+            record_hash,
+            exit_code: VerifyExitCode::Verified.as_u8(),
+            gates: vec![GateReport {
+                gate_id: 0,
+                name: "USF-FND-003".to_string(),
+                status: "VERIFIED".to_string(),
+                code: "USF_EVIDENCE_PASS".to_string(),
+                message: format!("{} ({})", report.detail, report.authority_notice),
+            }],
+        }
+    } else {
+        VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: report.evidence_id,
+            record_hash,
+            exit_code: VerifyExitCode::MalformedInput.as_u8(),
+            gates: vec![GateReport {
+                gate_id: 0,
+                name: "USF-FND-003".to_string(),
+                status: "FAILED".to_string(),
+                code: "USF_EVIDENCE_REJECTED".to_string(),
+                message: format!("{} ({})", report.detail, report.authority_notice),
+            }],
+        }
+    }
+}
+
+/// Constrói um [`VerifyReport`] *fail-closed* a partir da avaliação de `FhsMountPolicy`
+/// da USF P7 (`USF-FND-003`, `Freeze Gate: NOT_AUTHORIZED`).
+#[must_use]
+pub fn verify_usf_fhs_policy_report(
+    policy: &arkhe_usf::contracts::FhsMountPolicy,
+    req: &arkhe_usf::contracts::FhsAccessRequest,
+    etc_settings_intent_approved: bool,
+) -> VerifyReport {
+    let report =
+        arkhe_usf::evaluate_fhs_access_fail_closed(policy, req, etc_settings_intent_approved);
+    let record_hash = blake3::hash(
+        format!(
+            "usf-fhs:{}:{:?}:{:?}:{}",
+            report.path, report.operation, report.caller_zone, report.allowed
+        )
+        .as_bytes(),
+    )
+    .to_hex()
+    .to_string();
+
+    if report.allowed {
+        VerifyReport {
+            status: "VERIFIED".to_string(),
+            artifact: report.path,
+            record_hash,
+            exit_code: VerifyExitCode::Verified.as_u8(),
+            gates: vec![GateReport {
+                gate_id: 0,
+                name: "USF-FHS".to_string(),
+                status: "VERIFIED".to_string(),
+                code: "USF_FHS_ALLOWED".to_string(),
+                message: format!("{} ({})", report.detail, report.authority_notice),
+            }],
+        }
+    } else {
+        VerifyReport {
+            status: "FAILED".to_string(),
+            artifact: report.path,
+            record_hash,
+            exit_code: VerifyExitCode::SignatureFailed.as_u8(),
+            gates: vec![GateReport {
+                gate_id: 0,
+                name: "USF-FHS".to_string(),
+                status: "FAILED".to_string(),
+                code: "USF_FHS_DENIED".to_string(),
+                message: format!("{} ({})", report.detail, report.authority_notice),
+            }],
+        }
+    }
+}
+
+#[cfg(test)]
+mod usf_verify_tests {
+    use super::*;
+    use arkhe_usf::contracts::{
+        EvidenceVerdict, FhsAccessOp, FhsAccessRequest, FhsMountPolicy, TrustZone,
+    };
+
+    #[test]
+    fn usf_evidence_and_fhs_reports_are_fail_closed() {
+        let ok = verify_usf_evidence_report("ev-verify-01", EvidenceVerdict::Pass);
+        assert_eq!(ok.status, "VERIFIED");
+        assert_eq!(ok.exit_code, 0);
+        assert!(ok.gates[0].message.contains("Sem autoridade de segurança"));
+
+        let blocked = verify_usf_evidence_report("ev-verify-02", EvidenceVerdict::Blocked);
+        assert_eq!(blocked.status, "FAILED");
+        assert_ne!(blocked.exit_code, 0);
+
+        let policy =
+            FhsMountPolicy::strict_for_zone(TrustZone::Z1).with_default_complementary_matrix();
+        let read_etc = FhsAccessRequest {
+            path: "/etc/hostname".to_string(),
+            operation: FhsAccessOp::Read,
+            caller_zone: TrustZone::Z1,
+            actor_is_root: false,
+            artifact_digest: None,
+        };
+        let fhs_ok = verify_usf_fhs_policy_report(&policy, &read_etc, false);
+        assert_eq!(fhs_ok.status, "VERIFIED");
+        assert_eq!(fhs_ok.exit_code, 0);
+
+        let write_boot = FhsAccessRequest {
+            path: "/boot/vmlinuz".to_string(),
+            operation: FhsAccessOp::Write,
+            caller_zone: TrustZone::Z1,
+            actor_is_root: false,
+            artifact_digest: None,
+        };
+        let fhs_denied = verify_usf_fhs_policy_report(&policy, &write_boot, false);
+        assert_eq!(fhs_denied.status, "FAILED");
+        assert_ne!(fhs_denied.exit_code, 0);
+        assert_eq!(fhs_denied.gates[0].code, "USF_FHS_DENIED");
+    }
+}

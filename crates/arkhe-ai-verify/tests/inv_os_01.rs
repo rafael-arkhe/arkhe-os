@@ -7,8 +7,12 @@ use arkhe_ai_verify::formats::portable::golden_vectors::{
 use arkhe_ai_verify::formats::portable::{
     KerasHeaderParser, MlModelHeaderParser, RvqsHeaderParser, TfliteHeaderParser,
 };
-use arkhe_ai_verify::formats::{pytorch_lightning, PortableHeaderParser, VerifyError};
+use arkhe_ai_verify::formats::{
+    pytorch_lightning, tfgraph, tokenizers, PortableHeaderParser, VerifyError,
+    MAX_HEADER_INSPECT_BYTES, MAX_PORTABLE_ARTIFACT_BYTES,
+};
 use arkhe_ai_verify::{verify_artifact, ArkheStatus, TrustAnchor};
+use std::io::Write;
 
 #[tokio::test]
 async fn inv_os_01_bundle_ausente_produz_nonexistent() {
@@ -195,4 +199,93 @@ async fn inv_os_01_rejects_pickle_extension_and_disguised_magic_bytes() {
         .unwrap();
     assert_eq!(r_bad_sig.status, ArkheStatus::Blocked);
     assert_eq!(r_bad_sig.gates[2].status, ArkheStatus::Blocked);
+}
+
+#[tokio::test]
+async fn verify_artifact_and_parsers_reject_oversized_inputs_without_unbounded_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let anchor = TrustAnchor::default();
+
+    // 1. Arquivo esparso .tflite acima de MAX_PORTABLE_ARTIFACT_BYTES com prefixo TFL3 válido.
+    // Sem o teto de leitura limitada, verify_artifact e TfliteHeaderParser::parse_path leriam
+    // todo o arquivo e aceitariam o cabeçalho em vez de falhar fechado.
+    let oversized_tflite = dir.path().join("oversized.tflite");
+    {
+        let mut f = std::fs::File::create(&oversized_tflite).unwrap();
+        f.write_all(&build_tflite_v3()).unwrap();
+        f.set_len((MAX_PORTABLE_ARTIFACT_BYTES as u64) + 1).unwrap();
+    }
+
+    let res_tflite = verify_artifact(&oversized_tflite, None, &anchor)
+        .await
+        .expect("verify_artifact deve retornar Blocked para artefato portátil acima do teto");
+    assert_eq!(res_tflite.status, ArkheStatus::Blocked);
+    assert_eq!(res_tflite.gates[1].status, ArkheStatus::Blocked);
+
+    assert_eq!(
+        TfliteHeaderParser.parse_path(&oversized_tflite),
+        Err(VerifyError::OutOfBounds),
+        "PortableHeaderParser::parse_path deve rejeitar artefato acima de MAX_PORTABLE_ARTIFACT_BYTES"
+    );
+
+    // 2. Arquivo esparso .rvqs acima de MAX_PORTABLE_ARTIFACT_BYTES deve bloquear no Gate 1.
+    let oversized_rvqs = dir.path().join("oversized.rvqs");
+    {
+        let mut f = std::fs::File::create(&oversized_rvqs).unwrap();
+        f.write_all(&build_rvqs_v1(b"prefix")).unwrap();
+        f.set_len((MAX_PORTABLE_ARTIFACT_BYTES as u64) + 1).unwrap();
+    }
+    let res_rvqs = verify_artifact(&oversized_rvqs, None, &anchor)
+        .await
+        .expect("verify_artifact deve retornar Blocked para .rvqs acima do teto");
+    assert_eq!(res_rvqs.status, ArkheStatus::Blocked);
+    assert_eq!(res_rvqs.gates[1].status, ArkheStatus::Blocked);
+
+    // 2b. Tokenizer portátil (vocab.json) acima de MAX_PORTABLE_ARTIFACT_BYTES deve bloquear no Gate 1.
+    let oversized_vocab = dir.path().join("vocab.json");
+    {
+        let mut f = std::fs::File::create(&oversized_vocab).unwrap();
+        f.write_all(br#"{"a":0}"#).unwrap();
+        f.set_len((MAX_PORTABLE_ARTIFACT_BYTES as u64) + 1).unwrap();
+    }
+    let res_vocab = verify_artifact(&oversized_vocab, None, &anchor)
+        .await
+        .expect("verify_artifact deve retornar Blocked para vocab.json acima do teto");
+    assert_eq!(res_vocab.status, ArkheStatus::Blocked);
+    assert_eq!(res_vocab.gates[1].status, ArkheStatus::Blocked);
+
+    // 3. Arquivo esparso tfgraph acima de MAX_HEADER_INSPECT_BYTES com tag GraphDef válida (0x0a).
+    let oversized_tf = dir.path().join("oversized.pb");
+    {
+        let mut f = std::fs::File::create(&oversized_tf).unwrap();
+        f.write_all(&[0x0a, 0x01, 0x02, 0x03]).unwrap();
+        f.set_len((MAX_HEADER_INSPECT_BYTES as u64) + 1).unwrap();
+    }
+    assert_eq!(
+        tfgraph::parse(&oversized_tf),
+        Err(VerifyError::OutOfBounds),
+        "tfgraph::parse deve rejeitar arquivo acima de MAX_HEADER_INSPECT_BYTES"
+    );
+
+    // 4. Arquivo esparso tokenizers acima de MAX_HEADER_INSPECT_BYTES com prefixo JSON válido.
+    let oversized_tok = dir.path().join("tokenizer.json");
+    {
+        let mut f = std::fs::File::create(&oversized_tok).unwrap();
+        f.write_all(b"{\"version\":\"1.0\"}").unwrap();
+        f.set_len((MAX_HEADER_INSPECT_BYTES as u64) + 1).unwrap();
+    }
+    assert_eq!(
+        tokenizers::parse(&oversized_tok),
+        Err(VerifyError::OutOfBounds),
+        "tokenizers::parse deve rejeitar arquivo acima de MAX_HEADER_INSPECT_BYTES"
+    );
+
+    // 5. Arquivos ausentes devem mapear diretamente para FileNotFound sem TOCTOU.
+    let missing = dir.path().join("nao_existe.tflite");
+    assert_eq!(
+        TfliteHeaderParser.parse_path(&missing),
+        Err(VerifyError::FileNotFound)
+    );
+    assert_eq!(tfgraph::parse(&missing), Err(VerifyError::FileNotFound));
+    assert_eq!(tokenizers::parse(&missing), Err(VerifyError::FileNotFound));
 }

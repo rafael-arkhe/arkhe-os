@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/usf/v1/usf.contract.ucc.v1.schema.json",
+  "title": "USF Universal Component Contract (UCC) v1",
+  "description": "Contrato Universal de Componente fechado (USF-SCHEMA-01) com cláusula if/then para USF-I02 e referência resolvida $ref para PC.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "component_id",
+    "lab_id",
+    "plane",
+    "version",
+    "epistemic_claim",
+    "ports",
+    "requested_permissions",
+    "artifact_ref"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "usf.contract.ucc.v1"
+    },
+    "component_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,127}$"
+    },
+    "lab_id": {
+      "type": "string",
+      "pattern": "^LAB-(0[1-9]|1[0-9]|2[0-5])$"
+    },
+    "plane": {
+      "type": "string",
+      "enum": [
+        "P0",
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "T"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+    },
+    "epistemic_claim": {
+      "type": "string",
+      "enum": [
+        "DECLARED",
+        "IMPLEMENTED",
+        "VERIFIED"
+      ]
+    },
+    "ports": {
+      "type": "array",
+      "items": {
+        "$ref": "usf.contract.pc.v1.schema.json"
+      }
+    },
+    "requested_permissions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": ".*\\S.*"
+      }
+    },
+    "artifact_ref": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "policy_decision_ref": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": ".*\\S.*"
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "epistemic_claim": {
+        "const": "VERIFIED"
+      }
+    },
+    "required": [
+      "epistemic_claim"
+    ]
+  },
+  "then": {
+    "required": [
+      "evidence_refs"
+    ],
+    "properties": {
+      "evidence_refs": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        }
+      }
+    }
+  }
+}

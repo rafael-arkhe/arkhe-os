@@ -13,15 +13,7 @@ impl WalEntry {
     }
 
     pub fn compute_checksum(data: &[u8]) -> u32 {
-        let mut crc = 0xFFFFFFFFu32;
-        for &byte in data {
-            crc ^= u32::from(byte);
-            for _ in 0..8 {
-                let mask = (crc & 1).wrapping_neg();
-                crc = (crc >> 1) ^ (0x82F63B78 & mask);
-            }
-        }
-        !crc
+        crc32c::crc32c(data)
     }
 
     pub fn verify(&self) -> bool {

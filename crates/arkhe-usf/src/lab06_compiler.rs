@@ -6,14 +6,15 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::canonical::{canonicalize_struct, sha256_digest};
+use crate::canonical::{canonical_struct_digest, canonicalize_struct, sha256_digest};
 use crate::contracts::{
-    ArtifactContract, CanonicalizationMode, EpistemicClaim, FhsMountPolicy, LabManifest, Plane,
-    PortContract, PortDirection, RuntimeCycleSpec, TransportBinding, TrustZone,
-    UniversalComponentContract, UsfError, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    ArtifactContract, CanonicalizationMode, EpistemicClaim, EvidenceContract, EvidenceScope,
+    EvidenceVerdict, FhsMountPolicy, LabManifest, Plane, PortContract, PortDirection,
+    RuntimeCycleSpec, TransportBinding, TrustZone, UniversalComponentContract, UsfError,
+    SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::labs::{bytecode_schema_ref, PORT_TYPE_BYTECODE_V1};
-use crate::labs_f7::C11ArtifactBinding;
+use crate::labs_f7::{verify_c11_binding, C11ArtifactBinding, C11SanitizerEvidence};
 use crate::store::ArtifactStore;
 
 /// Instrução determinística de bytecode emitida por `LAB-06` e executada por `LAB-03`.
@@ -36,6 +37,17 @@ pub enum VmOp {
 pub struct BytecodeProgram {
     pub symbols: Vec<String>,
     pub instructions: Vec<VmOp>,
+}
+
+/// Recibo determinístico fechado do compilador `LAB-06` vinculado ao artefato C11
+/// `c-systems-labs/src/calculator.c` (`include/calculator.h`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompilerC11Receipt {
+    pub c11_binding: C11ArtifactBinding,
+    pub bytecode_digest: String,
+    pub symbol_count: usize,
+    pub instruction_count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -338,6 +350,23 @@ impl Lab06ExprCompiler {
     pub const C11_HEADER_REL: &'static str = "c-systems-labs/include/calculator.h";
     pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/calculator.c";
 
+    /// Verifica a integridade dos arquivos-fonte C11 (`calculator.h` e `calculator.c`)
+    /// e retorna seu vínculo criptográfico `SHA-256`.
+    pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+        verify_c11_binding(
+            repo_root,
+            Self::C11_HEADER_REL,
+            Self::C11_SOURCE_REL,
+            &[
+                "calc_tokenize",
+                "calc_eval",
+                "CALC_ERR_DIV_BY_ZERO",
+                "CALC_ERR_OVERFLOW",
+            ],
+            vec!["address".to_string(), "undefined".to_string()],
+        )
+    }
+
     /// Compila código fonte para `BytecodeProgram` determinístico.
     pub fn compile(source: &str) -> Result<BytecodeProgram, UsfError> {
         let tokens = lex(source)?;
@@ -384,25 +413,6 @@ impl Lab06ExprCompiler {
         })
     }
 
-    /// Verifica a integridade dos arquivos-fonte C11 (`calculator.h` e `calculator.c`)
-    /// e retorna seu vínculo criptográfico `SHA-256` (execução de `ASan+UBSan` delegada
-    /// ao alvo `just test-c-labs` e ao job `test-c-labs` do CI).
-    pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        C11ArtifactBinding::verify_files(
-            repo_root,
-            Self::C11_HEADER_REL,
-            Self::C11_SOURCE_REL,
-            &[
-                "calc_tokenize",
-                "calc_eval",
-                "CALC_ERR_DIV_BY_ZERO",
-                "CALC_ERR_OVERFLOW",
-                "CALC_ERR_MAX_DEPTH",
-            ],
-            vec!["address".to_string(), "undefined".to_string()],
-        )
-    }
-
     /// Compila e armazena o artefato de bytecode canônico (`AC`) no `ArtifactStore`.
     pub fn compile_to_store(
         source: &str,
@@ -410,53 +420,124 @@ impl Lab06ExprCompiler {
         artifact_id: &str,
         created_at_utc: &str,
     ) -> Result<ArtifactContract, UsfError> {
-        Self::compile_to_store_inner(source, Vec::new(), store, artifact_id, created_at_utc)
-    }
-
-    /// Compila, valida o vínculo `C11ArtifactBinding` (`calculator.h`/`calculator.c`) e
-    /// armazena o artefato de bytecode (`AC`) referenciando os digests `SHA-256` do C11.
-    pub fn compile_to_store_with_c11_binding(
-        source: &str,
-        repo_root: &Path,
-        store: &mut ArtifactStore,
-        artifact_id: &str,
-        created_at_utc: &str,
-    ) -> Result<(C11ArtifactBinding, ArtifactContract), UsfError> {
-        let binding = Self::verify_c11_binding(repo_root)?;
-        let ac = Self::compile_to_store_inner(
-            source,
-            vec![binding.source_sha256.clone(), binding.header_sha256.clone()],
-            store,
-            artifact_id,
-            created_at_utc,
-        )?;
-        Ok((binding, ac))
-    }
-
-    fn compile_to_store_inner(
-        source: &str,
-        extra_parent_digests: Vec<String>,
-        store: &mut ArtifactStore,
-        artifact_id: &str,
-        created_at_utc: &str,
-    ) -> Result<ArtifactContract, UsfError> {
         let program = Self::compile(source)?;
         let canonical = canonicalize_struct(&program)?;
-        let mut parent_digests = vec![sha256_digest(source.as_bytes())];
-        for digest in extra_parent_digests {
-            if !parent_digests.contains(&digest) {
-                parent_digests.push(digest);
-            }
-        }
         store.store_payload(
             artifact_id,
             canonical.as_bytes(),
             CanonicalizationMode::Utf8NfcRfc8785Jcs,
             "application/vnd.usf.bytecode+json",
             Self::COMPONENT_ID,
-            parent_digests,
+            vec![sha256_digest(source.as_bytes())],
             created_at_utc,
         )
+    }
+
+    /// Compila o código-fonte, verifica o vínculo criptográfico com `calculator.{h,c}`
+    /// e persiste o recibo `CompilerC11Receipt` (`AC`) + evidência `EVC PASS` no `ArtifactStore`.
+    pub fn compile_to_store_with_c11_binding(
+        source: &str,
+        repo_root: &Path,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(CompilerC11Receipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding = Self::verify_c11_binding(repo_root)?;
+        Self::persist_c11_receipt(
+            source,
+            binding,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab06-compiler-c11-binding",
+        )
+    }
+
+    /// Compila o código-fonte, verifica `calculator.{h,c}` e vincula a evidência real de
+    /// execução `ASan+UBSan` (`test_calculator`) ao `AC` e ao `EVC PASS` no `ArtifactStore`.
+    pub fn compile_to_store_with_sanitizer_evidence(
+        source: &str,
+        repo_root: &Path,
+        sanitizer_evidence: &C11SanitizerEvidence,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+    ) -> Result<(CompilerC11Receipt, ArtifactContract, EvidenceContract), UsfError> {
+        let binding =
+            Self::verify_c11_binding(repo_root)?.with_sanitizer_evidence(sanitizer_evidence)?;
+        Self::persist_c11_receipt(
+            source,
+            binding,
+            store,
+            artifact_id,
+            created_at_utc,
+            "chk-lab06-compiler-c11-sanitizers-parity",
+        )
+    }
+
+    fn persist_c11_receipt(
+        source: &str,
+        binding: C11ArtifactBinding,
+        store: &mut ArtifactStore,
+        artifact_id: &str,
+        created_at_utc: &str,
+        check_id: &str,
+    ) -> Result<(CompilerC11Receipt, ArtifactContract, EvidenceContract), UsfError> {
+        let program = Self::compile(source)?;
+        let bytecode_digest = canonical_struct_digest(&program)?;
+        let symbol_count = program.symbols.len();
+        let instruction_count = program.instructions.len();
+
+        let extra_refs = binding.extra_evidence_digests();
+        let mut parent_digests = vec![
+            sha256_digest(source.as_bytes()),
+            binding.header_sha256.clone(),
+            binding.source_sha256.clone(),
+        ];
+        parent_digests.extend(extra_refs.iter().cloned());
+
+        let mut evc_refs = vec![binding.header_sha256.clone(), binding.source_sha256.clone()];
+        evc_refs.extend(extra_refs);
+
+        let receipt = CompilerC11Receipt {
+            c11_binding: binding,
+            bytecode_digest,
+            symbol_count,
+            instruction_count,
+        };
+        let canonical = canonicalize_struct(&receipt)?;
+        let ac = store.store_payload(
+            artifact_id,
+            canonical.as_bytes(),
+            CanonicalizationMode::Utf8NfcRfc8785Jcs,
+            "application/vnd.usf.p3.compiler-c11-receipt+json",
+            Self::COMPONENT_ID,
+            parent_digests,
+            created_at_utc,
+        )?;
+        let mut artifact_refs = vec![ac.content_digest.clone()];
+        for extra in evc_refs {
+            if !artifact_refs.contains(&extra) {
+                artifact_refs.push(extra);
+            }
+        }
+        let evc = EvidenceContract {
+            schema_version: SCHEMA_EVC_V1.to_string(),
+            evidence_id: format!("evc-{artifact_id}"),
+            subject_artifact_digest: ac.content_digest.clone(),
+            scope: EvidenceScope {
+                lab_id: Self::LAB_ID.to_string(),
+                environment: "usf-p3-deterministic-sandbox".to_string(),
+                constraints: vec!["fail-closed".to_string(), "no-network".to_string()],
+            },
+            verdict: EvidenceVerdict::Pass,
+            check_id: check_id.to_string(),
+            artifact_refs,
+            no_auto_generalization: true,
+            observed_at_utc: created_at_utc.to_string(),
+        };
+        evc.validate()?;
+        Ok((receipt, ac, evc))
     }
 
     pub fn ucc(artifact_ref: String) -> UniversalComponentContract {

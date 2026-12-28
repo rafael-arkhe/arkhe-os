@@ -159,64 +159,6 @@ fn validate_sha256_ref(field: &str, value: &str) -> Result<(), UsfError> {
 }
 
 impl C11ArtifactBinding {
-    /// Verifica a integridade dos arquivos-fonte C11 (cabeçalho e implementação),
-    /// valida os símbolos obrigatórios no cabeçalho e retorna o vínculo `SHA-256`
-    /// *fail-closed* sem executar sanitizers.
-    pub fn verify_files(
-        repo_root: &Path,
-        header_rel: &str,
-        source_rel: &str,
-        required_header_symbols: &[&str],
-        sanitizers_required: Vec<String>,
-    ) -> Result<Self, UsfError> {
-        let header_full = repo_root.join(header_rel);
-        let source_full = repo_root.join(source_rel);
-
-        let header_bytes = fs::read(&header_full).map_err(|err| UsfError::ArtifactIntegrity {
-            artifact_id: header_rel.to_string(),
-            detail: format!(
-                "falha ao ler cabeçalho C11 '{}': {err}",
-                header_full.display()
-            ),
-        })?;
-        let source_bytes = fs::read(&source_full).map_err(|err| UsfError::ArtifactIntegrity {
-            artifact_id: source_rel.to_string(),
-            detail: format!("falha ao ler fonte C11 '{}': {err}", source_full.display()),
-        })?;
-
-        if header_bytes.is_empty() || source_bytes.is_empty() {
-            return Err(UsfError::ArtifactIntegrity {
-                artifact_id: source_rel.to_string(),
-                detail: "artefato-fonte C11 vazio rejeitado fail-closed".to_string(),
-            });
-        }
-
-        let header_text =
-            std::str::from_utf8(&header_bytes).map_err(|err| UsfError::InvalidUtf8 {
-                detail: format!("cabeçalho C11 '{header_rel}' não é UTF-8 válido: {err}"),
-            })?;
-        for sym in required_header_symbols {
-            if !header_text.contains(sym) {
-                return Err(UsfError::ArtifactIntegrity {
-                    artifact_id: header_rel.to_string(),
-                    detail: format!("símbolo obrigatório '{sym}' ausente em '{header_rel}'"),
-                });
-            }
-        }
-
-        Ok(Self {
-            header_path: header_rel.to_string(),
-            source_path: source_rel.to_string(),
-            header_sha256: sha256_digest(&header_bytes),
-            source_sha256: sha256_digest(&source_bytes),
-            c_standard: "c11".to_string(),
-            sanitizers_required,
-            sanitizer_suite_verified: false,
-            sanitizer_binary_sha256: None,
-            sanitizer_report_sha256: None,
-        })
-    }
-
     /// Anexa evidência criptográfica verificada da execução real sob sanitizers
     /// (`ASan+UBSan`/`TSan`), validando *fail-closed* os digests `SHA-256` e a
     /// cobertura de todos os sanitizers obrigatórios do laboratório.
@@ -252,7 +194,25 @@ impl C11ArtifactBinding {
         Ok(self)
     }
 
-    fn extra_evidence_digests(&self) -> Vec<String> {
+    /// Verifica a integridade dos arquivos-fonte C11 (`.h` + `.c`) e a presença dos
+    /// símbolos obrigatórios no cabeçalho, delegando para [`verify_c11_binding`].
+    pub fn verify_files(
+        repo_root: &Path,
+        header_rel: &str,
+        source_rel: &str,
+        required_header_symbols: &[&str],
+        sanitizers_required: Vec<String>,
+    ) -> Result<Self, UsfError> {
+        verify_c11_binding(
+            repo_root,
+            header_rel,
+            source_rel,
+            required_header_symbols,
+            sanitizers_required,
+        )
+    }
+
+    pub(crate) fn extra_evidence_digests(&self) -> Vec<String> {
         let mut refs = Vec::new();
         if let Some(ref digest) = self.sanitizer_binary_sha256 {
             refs.push(digest.clone());
@@ -262,6 +222,62 @@ impl C11ArtifactBinding {
         }
         refs
     }
+}
+
+/// Verifica a integridade dos arquivos-fonte C11 (`.h` + `.c`) e a presença dos
+/// símbolos obrigatórios no cabeçalho, retornando seu vínculo criptográfico `SHA-256`.
+pub fn verify_c11_binding(
+    repo_root: &Path,
+    header_rel: &str,
+    source_rel: &str,
+    required_header_symbols: &[&str],
+    sanitizers_required: Vec<String>,
+) -> Result<C11ArtifactBinding, UsfError> {
+    let header_full = repo_root.join(header_rel);
+    let source_full = repo_root.join(source_rel);
+
+    let header_bytes = fs::read(&header_full).map_err(|err| UsfError::ArtifactIntegrity {
+        artifact_id: header_rel.to_string(),
+        detail: format!(
+            "falha ao ler cabeçalho C11 '{}': {err}",
+            header_full.display()
+        ),
+    })?;
+    let source_bytes = fs::read(&source_full).map_err(|err| UsfError::ArtifactIntegrity {
+        artifact_id: source_rel.to_string(),
+        detail: format!("falha ao ler fonte C11 '{}': {err}", source_full.display()),
+    })?;
+
+    if header_bytes.is_empty() || source_bytes.is_empty() {
+        return Err(UsfError::ArtifactIntegrity {
+            artifact_id: source_rel.to_string(),
+            detail: "artefato-fonte C11 vazio rejeitado fail-closed".to_string(),
+        });
+    }
+
+    let header_text = std::str::from_utf8(&header_bytes).map_err(|err| UsfError::InvalidUtf8 {
+        detail: format!("cabeçalho C11 '{header_rel}' não é UTF-8 válido: {err}"),
+    })?;
+    for sym in required_header_symbols {
+        if !header_text.contains(sym) {
+            return Err(UsfError::ArtifactIntegrity {
+                artifact_id: header_rel.to_string(),
+                detail: format!("símbolo obrigatório '{sym}' ausente em '{header_rel}'"),
+            });
+        }
+    }
+
+    Ok(C11ArtifactBinding {
+        header_path: header_rel.to_string(),
+        source_path: source_rel.to_string(),
+        header_sha256: sha256_digest(&header_bytes),
+        source_sha256: sha256_digest(&source_bytes),
+        c_standard: "c11".to_string(),
+        sanitizers_required,
+        sanitizer_suite_verified: false,
+        sanitizer_binary_sha256: None,
+        sanitizer_report_sha256: None,
+    })
 }
 
 // ============================================================================
@@ -1061,7 +1077,7 @@ impl Lab04HttpServerC11 {
     /// Verifica a integridade dos arquivos-fonte C11 (`http_server.h` e `http_server.c`)
     /// e retorna seu vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        C11ArtifactBinding::verify_files(
+        verify_c11_binding(
             repo_root,
             Self::C11_HEADER_REL,
             Self::C11_SOURCE_REL,
@@ -1985,7 +2001,7 @@ impl Lab24MemoryAllocatorC11 {
     /// Verifica a integridade dos arquivos-fonte C11 (`memory_allocator.h` e
     /// `memory_allocator.c`) e retorna seu vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        C11ArtifactBinding::verify_files(
+        verify_c11_binding(
             repo_root,
             Self::C11_HEADER_REL,
             Self::C11_SOURCE_REL,

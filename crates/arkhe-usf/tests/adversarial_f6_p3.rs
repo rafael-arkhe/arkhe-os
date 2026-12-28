@@ -4,6 +4,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::ErrorKind;
+use std::path::PathBuf;
+use std::process::Command;
 
 use arkhe_usf::canonical::{canonical_struct_digest, parse_closed_json, sha256_digest};
 use arkhe_usf::contracts::{
@@ -14,8 +17,8 @@ use arkhe_usf::contracts::{
 use arkhe_usf::governance::{
     invoke_component_guarded, ExecutionBroker, PolicyEngine, PolicyRequest, PolicyRule,
 };
-use arkhe_usf::lab06_compiler::Lab06ExprCompiler;
-use arkhe_usf::labs_f7::{default_repo_root, Lab04HttpServerC11, Lab24MemoryAllocatorC11};
+use arkhe_usf::lab06_compiler::{CompilerC11Receipt, Lab06ExprCompiler};
+use arkhe_usf::labs_f7::{Lab04HttpServerC11, Lab24MemoryAllocatorC11};
 use arkhe_usf::labs_p3::{
     EditorCommitReceipt, EditorLimits, InterpreterBudget, InterpreterReceipt,
     Lab07TypedInterpreter, Lab14PackageManager, Lab15RestrictedShell, Lab18TextEditor,
@@ -25,6 +28,7 @@ use arkhe_usf::labs_p3::{
 };
 use arkhe_usf::orchestrator::BuildOrchestrator;
 use arkhe_usf::store::ArtifactStore;
+use arkhe_usf::{default_repo_root, C11ArtifactBinding, C11SanitizerEvidence};
 
 fn default_budget() -> ResourceBudget {
     ResourceBudget {
@@ -927,17 +931,406 @@ fn e2e_f6_p3_five_labs_orchestrated_via_execution_broker() {
     assert_eq!(lab_ids.len(), 5);
 }
 
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn tool_available(program: &str) -> bool {
+    match Command::new(program).arg("--version").output() {
+        Ok(out) => out.status.success(),
+        Err(err) if err.kind() == ErrorKind::NotFound => false,
+        Err(_) => false,
+    }
+}
+
+fn run_asan_binary_evidence(
+    binary_path: &std::path::Path,
+    rel_label: &str,
+) -> C11SanitizerEvidence {
+    let run = Command::new(binary_path)
+        .output()
+        .unwrap_or_else(|err| panic!("falha ao executar binário ASan+UBSan '{rel_label}': {err}"));
+    assert!(
+        run.status.success(),
+        "binário C11 '{rel_label}' (ASan+UBSan) falhou fail-closed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr),
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        stdout.contains("0 falhas"),
+        "relatório ASan+UBSan de '{rel_label}' deve confirmar '0 falhas', obtido:\n{stdout}"
+    );
+    let bin_bytes = fs::read(binary_path)
+        .unwrap_or_else(|err| panic!("falha ao ler binário '{rel_label}': {err}"));
+    let mut report_bytes = run.stdout.clone();
+    report_bytes.extend_from_slice(&run.stderr);
+    C11SanitizerEvidence {
+        binary_path: rel_label.to_string(),
+        binary_sha256: sha256_digest(&bin_bytes),
+        report_sha256: sha256_digest(&report_bytes),
+        sanitizers_executed: vec!["address".to_string(), "undefined".to_string()],
+    }
+}
+
+// ============================================================================
+// Teste Consumidor Diferencial C11 (falha imediatamente se verify_c11_binding
+// ou a verificação real de binários ASan+UBSan for removida):
+// Fecha 5/5 a paridade criptográfica e diferencial entre `c-systems-labs/` e
+// `crates/arkhe-usf` para `LAB-06`/`LAB-07` (`calculator.{h,c}`),
+// `LAB-15` (`shell.{h,c}`) e `LAB-18` (`text_editor.{h,c}`).
+// ============================================================================
+#[test]
+fn c11_real_asan_parity_for_lab06_lab07_lab15_and_lab18() {
+    let repo_root = default_repo_root();
+
+    // 1. Verificar vínculo criptográfico real SHA-256 (.h + .c + símbolos obrigatórios)
+    let b06 = Lab06ExprCompiler::verify_c11_binding(&repo_root).unwrap();
+    let b07 = Lab07TypedInterpreter::verify_c11_binding(&repo_root).unwrap();
+    let b15 = Lab15RestrictedShell::verify_c11_binding(&repo_root).unwrap();
+    let b18 = Lab18TextEditor::verify_c11_binding(&repo_root).unwrap();
+
+    assert_eq!(b06, b07);
+    assert_eq!(
+        b06.header_sha256,
+        sha256_digest(&fs::read(repo_root.join(Lab06ExprCompiler::C11_HEADER_REL)).unwrap())
+    );
+    assert_eq!(
+        b06.source_sha256,
+        sha256_digest(&fs::read(repo_root.join(Lab06ExprCompiler::C11_SOURCE_REL)).unwrap())
+    );
+    assert_eq!(
+        b15.header_sha256,
+        sha256_digest(&fs::read(repo_root.join(Lab15RestrictedShell::C11_HEADER_REL)).unwrap())
+    );
+    assert_eq!(
+        b15.source_sha256,
+        sha256_digest(&fs::read(repo_root.join(Lab15RestrictedShell::C11_SOURCE_REL)).unwrap())
+    );
+    assert_eq!(
+        b18.header_sha256,
+        sha256_digest(&fs::read(repo_root.join(Lab18TextEditor::C11_HEADER_REL)).unwrap())
+    );
+    assert_eq!(
+        b18.source_sha256,
+        sha256_digest(&fs::read(repo_root.join(Lab18TextEditor::C11_SOURCE_REL)).unwrap())
+    );
+
+    // 2. Recusa fail-closed quando símbolo obrigatório ou fonte C11 diverge
+    let tampered_root = std::env::temp_dir().join(format!(
+        "arkhe-usf-p3-c11-tampered-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _tampered_guard = TempDirGuard(tampered_root.clone());
+    fs::create_dir_all(tampered_root.join("c-systems-labs/include")).unwrap();
+    fs::create_dir_all(tampered_root.join("c-systems-labs/src")).unwrap();
+    for (hdr, src) in [
+        ("calculator.h", "calculator.c"),
+        ("shell.h", "shell.c"),
+        ("text_editor.h", "text_editor.c"),
+    ] {
+        fs::write(
+            tampered_root.join("c-systems-labs/include").join(hdr),
+            b"/* cabecalho adulterado sem simbolos obrigatorios */\n",
+        )
+        .unwrap();
+        fs::write(
+            tampered_root.join("c-systems-labs/src").join(src),
+            b"int placeholder(void) { return 0; }\n",
+        )
+        .unwrap();
+    }
+    assert!(matches!(
+        Lab06ExprCompiler::verify_c11_binding(&tampered_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+    assert!(matches!(
+        Lab07TypedInterpreter::verify_c11_binding(&tampered_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+    assert!(matches!(
+        Lab15RestrictedShell::verify_c11_binding(&tampered_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+    assert!(matches!(
+        Lab18TextEditor::verify_c11_binding(&tampered_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+
+    // 3. Compilar e executar os binários reais ASan+UBSan em diretório temporário isolado
+    let has_make = tool_available("make");
+    let has_cc = tool_available("cc") || tool_available("gcc");
+    if !(has_make && has_cc) {
+        assert!(
+            std::env::var_os("ARKHE_REQUIRE_C_TOOLCHAIN").is_none(),
+            "ARKHE_REQUIRE_C_TOOLCHAIN definido, mas make/cc não estão disponíveis"
+        );
+        return;
+    }
+
+    let tmp_build = std::env::temp_dir().join(format!(
+        "arkhe-usf-p3-c11-build-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _build_guard = TempDirGuard(tmp_build.clone());
+    let build_arg = format!("BUILD_DIR={}", tmp_build.display());
+    let asan_calc_bin = tmp_build.join("asan/test_calculator");
+    let asan_shell_bin = tmp_build.join("asan/test_shell");
+    let asan_editor_bin = tmp_build.join("asan/test_text_editor");
+
+    let make_out = Command::new("make")
+        .arg("-C")
+        .arg(repo_root.join("c-systems-labs"))
+        .arg(&build_arg)
+        .arg("check-headers")
+        .arg(&asan_calc_bin)
+        .arg(&asan_shell_bin)
+        .arg(&asan_editor_bin)
+        .output()
+        .expect("falha ao invocar make para c-systems-labs");
+    assert!(
+        make_out.status.success(),
+        "compilação C11 (check-headers + ASan/UBSan) falhou fail-closed:\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&make_out.stdout),
+        String::from_utf8_lossy(&make_out.stderr),
+    );
+
+    let calc_ev =
+        run_asan_binary_evidence(&asan_calc_bin, "c-systems-labs/build/asan/test_calculator");
+    let shell_ev =
+        run_asan_binary_evidence(&asan_shell_bin, "c-systems-labs/build/asan/test_shell");
+    let editor_ev = run_asan_binary_evidence(
+        &asan_editor_bin,
+        "c-systems-labs/build/asan/test_text_editor",
+    );
+
+    let mut store = ArtifactStore::new();
+
+    // 4. LAB-06: recibo CompilerC11Receipt + AC + EVC PASS vinculados ao calculator.{h,c} + ASan
+    let (r06, ac06, evc06) = Lab06ExprCompiler::compile_to_store_with_sanitizer_evidence(
+        "let x = 6 * 7; return x;",
+        &repo_root,
+        &calc_ev,
+        &mut store,
+        "art-lab06-c11-asan",
+        "2026-12-27T15:00:00Z",
+    )
+    .unwrap();
+    assert!(r06.c11_binding.sanitizer_suite_verified);
+    assert_eq!(r06.c11_binding.header_sha256, b06.header_sha256);
+    assert_eq!(r06.c11_binding.source_sha256, b06.source_sha256);
+    assert_eq!(
+        r06.c11_binding.sanitizer_binary_sha256.as_deref(),
+        Some(calc_ev.binary_sha256.as_str())
+    );
+    assert_eq!(evc06.verdict, EvidenceVerdict::Pass);
+    assert_eq!(evc06.subject_artifact_digest, ac06.content_digest);
+    assert!(evc06.artifact_refs.contains(&b06.header_sha256));
+    assert!(evc06.artifact_refs.contains(&b06.source_sha256));
+    assert!(evc06.artifact_refs.contains(&calc_ev.binary_sha256));
+    assert!(evc06.artifact_refs.contains(&calc_ev.report_sha256));
+    assert!(ac06.input_digests.contains(&calc_ev.binary_sha256));
+    let parsed_06: CompilerC11Receipt =
+        parse_closed_json(&store.get(&ac06.content_digest).unwrap().canonical_bytes).unwrap();
+    assert_eq!(parsed_06, r06);
+
+    // 5. LAB-07: InterpreterReceipt + AC + EVC PASS vinculados ao calculator.{h,c} + ASan
+    let (r07, ac07, evc07) = Lab07TypedInterpreter::execute_to_store_with_sanitizer_evidence(
+        &factorial_program(5),
+        InterpreterBudget::default(),
+        &repo_root,
+        &calc_ev,
+        &mut store,
+        "art-lab07-c11-asan",
+        "2026-12-27T15:00:01Z",
+    )
+    .unwrap();
+    let r07_binding = r07.c11_binding.as_ref().expect("c11_binding presente");
+    assert!(r07_binding.sanitizer_suite_verified);
+    assert_eq!(r07_binding.header_sha256, b07.header_sha256);
+    assert_eq!(r07_binding.source_sha256, b07.source_sha256);
+    assert_eq!(
+        r07_binding.sanitizer_report_sha256.as_deref(),
+        Some(calc_ev.report_sha256.as_str())
+    );
+    assert_eq!(evc07.verdict, EvidenceVerdict::Pass);
+    assert_eq!(evc07.subject_artifact_digest, ac07.content_digest);
+    assert!(evc07.artifact_refs.contains(&b07.source_sha256));
+    assert!(evc07.artifact_refs.contains(&calc_ev.binary_sha256));
+    assert!(ac07.input_digests.contains(&calc_ev.report_sha256));
+    let parsed_07: InterpreterReceipt =
+        parse_closed_json(&store.get(&ac07.content_digest).unwrap().canonical_bytes).unwrap();
+    assert_eq!(parsed_07, r07);
+
+    // 6. LAB-15: ShellExecutionReceipt + AC + EVC PASS vinculados ao shell.{h,c} + ASan
+    let (r15, ac15, evc15) = Lab15RestrictedShell::execute_to_store_with_sanitizer_evidence(
+        "echo arkhe c11 parity | upper | trim",
+        &ShellPolicy::default_safe(),
+        &repo_root,
+        &shell_ev,
+        &mut store,
+        "art-lab15-c11-asan",
+        "2026-12-27T15:00:02Z",
+    )
+    .unwrap();
+    assert_eq!(r15.stdout, "ARKHE C11 PARITY");
+    let r15_binding = r15.c11_binding.as_ref().expect("c11_binding presente");
+    assert!(r15_binding.sanitizer_suite_verified);
+    assert_eq!(r15_binding.header_sha256, b15.header_sha256);
+    assert_eq!(r15_binding.source_sha256, b15.source_sha256);
+    assert_eq!(evc15.verdict, EvidenceVerdict::Pass);
+    assert_eq!(evc15.subject_artifact_digest, ac15.content_digest);
+    assert!(evc15.artifact_refs.contains(&b15.source_sha256));
+    assert!(evc15.artifact_refs.contains(&shell_ev.binary_sha256));
+    assert!(ac15.input_digests.contains(&shell_ev.report_sha256));
+    let parsed_15: ShellExecutionReceipt =
+        parse_closed_json(&store.get(&ac15.content_digest).unwrap().canonical_bytes).unwrap();
+    assert_eq!(parsed_15, r15);
+
+    // 7. LAB-18: EditorCommitReceipt + AC + EVC PASS vinculados ao text_editor.{h,c} + ASan
+    let mut broker = ExecutionBroker::new("broker-lab18-c11", "secret-lab18-c11");
+    let mut pe = PolicyEngine::new();
+    let ucc18 = Lab18TextEditor::ucc(sha256_digest(b"lab18-c11-bin"));
+    let (ec18, _lc18) = issue_p3_ec(
+        &mut broker,
+        &mut pe,
+        &ucc18,
+        Lab18TextEditor::fhs_mount_policy(),
+        "idem-lab18-c11-asan-01",
+    );
+    let mut editor = Lab18TextEditor::new(EditorLimits::default()).unwrap();
+    editor.insert_line(0, "paridade c11 lab18").unwrap();
+
+    let (r18, ac18, evc18) = editor
+        .atomic_commit_guarded_with_sanitizer_evidence(
+            &broker,
+            &ec18,
+            &pe,
+            "/var/z2/editor/c11_parity.txt",
+            false,
+            &repo_root,
+            &editor_ev,
+            &mut store,
+            "art-lab18-c11-asan",
+            "2026-12-27T15:00:03Z",
+        )
+        .unwrap();
+    let r18_binding = r18.c11_binding.as_ref().expect("c11_binding presente");
+    assert!(r18_binding.sanitizer_suite_verified);
+    assert_eq!(r18_binding.header_sha256, b18.header_sha256);
+    assert_eq!(r18_binding.source_sha256, b18.source_sha256);
+    assert_eq!(evc18.verdict, EvidenceVerdict::Pass);
+    assert_eq!(evc18.subject_artifact_digest, ac18.content_digest);
+    assert!(evc18.artifact_refs.contains(&b18.source_sha256));
+    assert!(evc18.artifact_refs.contains(&editor_ev.binary_sha256));
+    assert!(ac18.input_digests.contains(&editor_ev.report_sha256));
+    let parsed_18: EditorCommitReceipt =
+        parse_closed_json(&store.get(&ac18.content_digest).unwrap().canonical_bytes).unwrap();
+    assert_eq!(parsed_18, r18);
+
+    // 8. Casos negativos fail-closed: sanitizer ausente, digest inválido, mutação bloqueada e deny_unknown_fields
+    let missing_ubsan = C11SanitizerEvidence {
+        sanitizers_executed: vec!["address".to_string()],
+        ..calc_ev.clone()
+    };
+    assert!(matches!(
+        Lab06ExprCompiler::compile_to_store_with_sanitizer_evidence(
+            "return 1;",
+            &repo_root,
+            &missing_ubsan,
+            &mut store,
+            "art-lab06-missing-ubsan",
+            "2026-12-27T15:00:04Z",
+        ),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+    assert!(matches!(
+        Lab07TypedInterpreter::execute_to_store_with_sanitizer_evidence(
+            &factorial_program(3),
+            InterpreterBudget::default(),
+            &repo_root,
+            &missing_ubsan,
+            &mut store,
+            "art-lab07-missing-ubsan",
+            "2026-12-27T15:00:05Z",
+        ),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let bad_digest = C11SanitizerEvidence {
+        report_sha256: "digest-invalido".to_string(),
+        ..shell_ev
+    };
+    assert!(matches!(
+        Lab15RestrictedShell::execute_to_store_with_sanitizer_evidence(
+            "echo ok",
+            &ShellPolicy::default_safe(),
+            &repo_root,
+            &bad_digest,
+            &mut store,
+            "art-lab15-bad-digest",
+            "2026-12-27T15:00:06Z",
+        ),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // LAB-18: recusa fail-closed por digest inválido não deve efetivar commit em memória
+    let bad_editor_ev = C11SanitizerEvidence {
+        binary_sha256: "sha256:curto".to_string(),
+        ..editor_ev
+    };
+    assert!(matches!(
+        editor.atomic_commit_guarded_with_sanitizer_evidence(
+            &broker,
+            &ec18,
+            &pe,
+            "/var/z2/editor/uncommitted.txt",
+            false,
+            &repo_root,
+            &bad_editor_ev,
+            &mut store,
+            "art-lab18-bad-digest",
+            "2026-12-27T15:00:07Z",
+        ),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+    assert!(editor
+        .read_committed("/var/z2/editor/uncommitted.txt")
+        .is_none());
+
+    // Schemas fechados (#[serde(deny_unknown_fields)]) rejeitam campos desconhecidos
+    assert!(parse_closed_json::<CompilerC11Receipt>(br#"{"unknown":1}"#).is_err());
+    assert!(parse_closed_json::<InterpreterReceipt>(br#"{"unknown":1}"#).is_err());
+    assert!(parse_closed_json::<ShellExecutionReceipt>(br#"{"unknown":1}"#).is_err());
+    assert!(parse_closed_json::<EditorCommitReceipt>(br#"{"unknown":1}"#).is_err());
+    assert!(parse_closed_json::<C11ArtifactBinding>(br#"{"unknown":1}"#).is_err());
+    assert!(parse_closed_json::<C11SanitizerEvidence>(br#"{"unknown":1}"#).is_err());
+}
+
 // ============================================================================
 // Teste Consumidor (falha se deletado): Vínculo C11ArtifactBinding (SHA-256 +
 // assinaturas de headers) nos 3 artefatos C11 restantes (LAB-06/LAB-07,
-// LAB-15 e LAB-18), sem invocar cc/make em cargo test -p arkhe-usf (Rank 2).
+// LAB-15 e LAB-18), verificando cobertura 5/5 em c-systems-labs/src/ e
+// cenários fail-closed sem depender de cc/make.
 // ============================================================================
 #[test]
 fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
     let repo_root = default_repo_root();
     let mut store = ArtifactStore::new();
 
-    // 1. Validar que a execução de ASan+UBSan permanece delegada a just test-c-labs e ao CI
+    // 1. Validar que a execução de ASan+UBSan permanece configurada em just test-c-labs e no CI
     let justfile_text =
         fs::read_to_string(repo_root.join("justfile")).expect("falha ao ler justfile");
     assert!(
@@ -953,7 +1346,7 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
         "ci.yml deve manter o job test-c-labs para execução de ASan+UBSan"
     );
 
-    // 2. LAB-06 (calculator.h / calculator.c): digests SHA-256 exatos + parent_digests no AC
+    // 2. LAB-06 (calculator.h / calculator.c): digests SHA-256 exatos + AC e EVC PASS
     let calc_hdr_digest = sha256_digest(
         &fs::read(repo_root.join(Lab06ExprCompiler::C11_HEADER_REL))
             .expect("falha ao ler calculator.h"),
@@ -962,7 +1355,7 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
         &fs::read(repo_root.join(Lab06ExprCompiler::C11_SOURCE_REL))
             .expect("falha ao ler calculator.c"),
     );
-    let (b06, ac06) = Lab06ExprCompiler::compile_to_store_with_c11_binding(
+    let (r06, ac06, evc06) = Lab06ExprCompiler::compile_to_store_with_c11_binding(
         "let x = 2 + 3 * 4; return x;",
         &repo_root,
         &mut store,
@@ -970,6 +1363,7 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
         "2026-12-27T15:00:00Z",
     )
     .unwrap();
+    let b06 = &r06.c11_binding;
     assert_eq!(b06.c_standard, "c11");
     assert_eq!(b06.header_path, "c-systems-labs/include/calculator.h");
     assert_eq!(b06.source_path, "c-systems-labs/src/calculator.c");
@@ -982,8 +1376,14 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
     assert!(!b06.sanitizer_suite_verified);
     assert!(b06.sanitizer_binary_sha256.is_none());
     assert!(b06.sanitizer_report_sha256.is_none());
+    assert_eq!(evc06.verdict, EvidenceVerdict::Pass);
     assert!(ac06.input_digests.contains(&calc_src_digest));
     assert!(ac06.input_digests.contains(&calc_hdr_digest));
+    assert!(evc06.artifact_refs.contains(&calc_src_digest));
+    assert!(evc06.artifact_refs.contains(&calc_hdr_digest));
+    let stored06 = store.get(&ac06.content_digest).unwrap();
+    let parsed06: CompilerC11Receipt = parse_closed_json(&stored06.canonical_bytes).unwrap();
+    assert_eq!(parsed06, r06);
 
     // 3. LAB-07 (calculator.h / calculator.c): recibo, AC e EVC PASS com c11_binding fechado
     let (r07, ac07, evc07) = Lab07TypedInterpreter::execute_to_store_with_c11_binding(
@@ -996,7 +1396,7 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
     )
     .unwrap();
     assert_eq!(r07.result, LangValue::Int(120));
-    assert_eq!(r07.c11_binding.as_ref(), Some(&b06));
+    assert_eq!(r07.c11_binding.as_ref(), Some(b06));
     assert_eq!(evc07.verdict, EvidenceVerdict::Pass);
     assert!(ac07.input_digests.contains(&calc_src_digest));
     assert!(ac07.input_digests.contains(&calc_hdr_digest));
@@ -1110,7 +1510,7 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
     let bound_sources: BTreeSet<String> = [
         b04.source_path,
         b24.source_path,
-        b06.source_path,
+        b06.source_path.clone(),
         b15.source_path.clone(),
         b18.source_path.clone(),
     ]

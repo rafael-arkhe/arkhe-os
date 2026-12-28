@@ -1480,7 +1480,7 @@ impl Lab17GuiToolkit {
 }
 
 // ============================================================================
-// 4. LAB-08 (F9b / P7) — Contratos e Manifestos do Browser Restrito DOM/CSS
+// 4. LAB-08 (F9b / P7) — Browser Restrito DOM/CSS
 // ============================================================================
 
 /// Configuração fechada do parser HTML/CSS e layout DOM (`LAB-08`).
@@ -2113,7 +2113,7 @@ impl Lab08Browser {
 }
 
 // ============================================================================
-// 5. LAB-19 (F9b / P7) — Contratos e Manifestos do IDE Workbench
+// 5. LAB-19 (F9b / P7) — IDE Workbench com Portas PC e SettingsIntent
 // ============================================================================
 
 /// Configuração fechada do Workbench IDE (`LAB-19`).

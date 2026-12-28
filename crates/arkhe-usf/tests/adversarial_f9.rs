@@ -840,18 +840,28 @@ fn lab19_ide_workbench_pc_ports_and_settings_intent_usf_i15_fail_closed() {
     let parsed: IdeWorkbenchReceipt = parse_closed_json(&stored.canonical_bytes).unwrap();
     assert_eq!(parsed, receipt);
 }
-
 // ============================================================================
-// 7. E2E Bloco F9b + Telemetria Viva AC-01..AC-16 (25/25 laboratórios verificados)
+// 7. E2E Bloco F9 completo: orquestração dos 5 laboratórios (20 -> 25/25) + Telemetria Viva AC-01..AC-16
 // ============================================================================
 #[test]
-fn e2e_f9b_lab08_lab19_and_ac_matrix_25_of_25_verified() {
+fn e2e_f9_five_labs_orchestrated_via_execution_broker() {
     validate_f9_catalog().unwrap();
 
     let mut store = ArtifactStore::new();
     let mut policy = PolicyEngine::new();
-    let mut broker = ExecutionBroker::new("broker-f9b-e2e", "usf-f9b-e2e-broker-secret");
+    let mut broker = ExecutionBroker::new("broker-f9-e2e", "usf-f9-e2e-broker-secret");
 
+    let bin_05 = store
+        .store_payload(
+            "bin-lab05",
+            b"usf-lab05-game-engine-v0.1.0",
+            CanonicalizationMode::RawBytes,
+            "application/octet-stream",
+            Lab05GameEngine::COMPONENT_ID,
+            Vec::new(),
+            "2026-12-27T16:00:00Z",
+        )
+        .unwrap();
     let bin_06 = store
         .store_payload(
             "bin-lab06",
@@ -874,6 +884,28 @@ fn e2e_f9b_lab08_lab19_and_ac_matrix_25_of_25_verified() {
             "2026-12-27T16:00:00Z",
         )
         .unwrap();
+    let bin_16 = store
+        .store_payload(
+            "bin-lab16",
+            b"usf-lab16-window-manager-v0.1.0",
+            CanonicalizationMode::RawBytes,
+            "application/octet-stream",
+            Lab16WindowManager::COMPONENT_ID,
+            Vec::new(),
+            "2026-12-27T16:00:00Z",
+        )
+        .unwrap();
+    let bin_17 = store
+        .store_payload(
+            "bin-lab17",
+            b"usf-lab17-gui-toolkit-v0.1.0",
+            CanonicalizationMode::RawBytes,
+            "application/octet-stream",
+            Lab17GuiToolkit::COMPONENT_ID,
+            Vec::new(),
+            "2026-12-27T16:00:00Z",
+        )
+        .unwrap();
     let bin_19 = store
         .store_payload(
             "bin-lab19",
@@ -886,13 +918,19 @@ fn e2e_f9b_lab08_lab19_and_ac_matrix_25_of_25_verified() {
         )
         .unwrap();
 
+    let ucc_05 = Lab05GameEngine::ucc(bin_05.content_digest);
     let ucc_06 = Lab06ExprCompiler::ucc(bin_06.content_digest);
     let ucc_08 = Lab08Browser::ucc(bin_08.content_digest);
+    let ucc_16 = Lab16WindowManager::ucc(bin_16.content_digest);
+    let ucc_17 = Lab17GuiToolkit::ucc(bin_17.content_digest);
     let ucc_19 = Lab19IdeWorkbench::ucc(bin_19.content_digest);
 
     let manifests = vec![
+        Lab05GameEngine::manifest(canonical_struct_digest(&ucc_05).unwrap()),
         Lab06ExprCompiler::manifest(canonical_struct_digest(&ucc_06).unwrap()),
         Lab08Browser::validated_manifest(canonical_struct_digest(&ucc_08).unwrap()).unwrap(),
+        Lab16WindowManager::manifest(canonical_struct_digest(&ucc_16).unwrap()),
+        Lab17GuiToolkit::manifest(canonical_struct_digest(&ucc_17).unwrap()),
         Lab19IdeWorkbench::validated_manifest(canonical_struct_digest(&ucc_19).unwrap()).unwrap(),
     ];
     for m in &manifests {
@@ -902,8 +940,14 @@ fn e2e_f9b_lab08_lab19_and_ac_matrix_25_of_25_verified() {
             FhsMountPolicy::strict_for_zone(TrustZone::Z2)
         );
     }
-
-    let components = vec![ucc_06.clone(), ucc_08.clone(), ucc_19.clone()];
+    let components = vec![
+        ucc_05.clone(),
+        ucc_06.clone(),
+        ucc_08.clone(),
+        ucc_16.clone(),
+        ucc_17.clone(),
+        ucc_19.clone(),
+    ];
     let port_links = vec![PortLink {
         from_component: Lab06ExprCompiler::COMPONENT_ID.to_string(),
         from_port_id: "bytecode_out".to_string(),
@@ -912,26 +956,80 @@ fn e2e_f9b_lab08_lab19_and_ac_matrix_25_of_25_verified() {
         policy_allowed: true,
     }];
 
-    // 1. Orquestrar LAB-06 -> LAB-19 (porta PC explícita) e LAB-08
+    // 1. Validar manifestos, UCCs, dependência H (LAB-17 antes de LAB-05/LAB-16) e ligação PC (LAB-06 -> LAB-19)
     let plan = BuildOrchestrator::new()
         .plan_build(&manifests, &components, &[], &BTreeMap::new(), &port_links)
         .unwrap();
-    assert_eq!(plan.build_order.len(), 3);
+    let pos_17 = plan
+        .build_order
+        .iter()
+        .position(|id| id == "LAB-17")
+        .unwrap();
+    let pos_05 = plan
+        .build_order
+        .iter()
+        .position(|id| id == "LAB-05")
+        .unwrap();
+    let pos_16 = plan
+        .build_order
+        .iter()
+        .position(|id| id == "LAB-16")
+        .unwrap();
+    assert!(pos_17 < pos_05 && pos_17 < pos_16);
+    assert_eq!(plan.build_order.len(), 6);
     assert_eq!(plan.verified_links.len(), 1);
 
-    // 2. Executar LAB-08 via ExecutionBroker
+    // 2. Executar LAB-05 via ExecutionBroker
+    let (ec_05, lc_05) = issue_f9a_ec(
+        &mut broker,
+        &mut policy,
+        &ucc_05,
+        Lab05GameEngine::fhs_mount_policy(),
+        "idem-f9-e2e-lab05-01",
+    );
+    let out_05 = invoke_component_guarded(
+        &mut broker,
+        Some(&ec_05),
+        &lc_05,
+        &sample_event("idem-f9-e2e-lab05-01", &sha256_digest(b"game-e2e"), 1),
+        || {
+            let mut engine = Lab05GameEngine::new(GameEngineConfig::default())?;
+            engine.spawn_entity(EntitySpec {
+                entity_id: "hero".to_string(),
+                x: 0,
+                y: 0,
+                vx: 1,
+                vy: 0,
+                width: 16,
+                height: 16,
+                asset_id: None,
+            })?;
+            engine.step_ticks(2)?;
+            let (rec, ac, evc) =
+                engine.snapshot_to_store(&mut store, "art-e2e-lab05", "2026-12-27T16:00:01Z")?;
+            assert_eq!(rec.ticks_executed, 2);
+            assert_eq!(evc.verdict, EvidenceVerdict::Pass);
+            Ok(ac.content_digest.into_bytes())
+        },
+    )
+    .unwrap();
+    assert!(store
+        .get(&String::from_utf8(out_05.output_bytes).unwrap())
+        .is_ok());
+
+    // 3. Executar LAB-08 via ExecutionBroker
     let (ec_08, lc_08) = issue_f9a_ec(
         &mut broker,
         &mut policy,
         &ucc_08,
         Lab08Browser::fhs_mount_policy(),
-        "idem-f9b-e2e-lab08-01",
+        "idem-f9-e2e-lab08-01",
     );
     let out_08 = invoke_component_guarded(
         &mut broker,
         Some(&ec_08),
         &lc_08,
-        &sample_event("idem-f9b-e2e-lab08-01", &sha256_digest(b"browser-e2e"), 1),
+        &sample_event("idem-f9-e2e-lab08-01", &sha256_digest(b"browser-e2e"), 1),
         || {
             let mut browser = Lab08Browser::new(BrowserConfig::default())?;
             browser.parse_and_layout(
@@ -950,9 +1048,84 @@ fn e2e_f9b_lab08_lab19_and_ac_matrix_25_of_25_verified() {
         .get(&String::from_utf8(out_08.output_bytes).unwrap())
         .is_ok());
 
-    // 3. Executar LAB-19 via ExecutionBroker (LAB-06 -> LAB-19 + SettingsIntent USF-I15)
+    // 4. Executar LAB-16 via ExecutionBroker
+    let (ec_16, lc_16) = issue_f9a_ec(
+        &mut broker,
+        &mut policy,
+        &ucc_16,
+        Lab16WindowManager::fhs_mount_policy(),
+        "idem-f9-e2e-lab16-01",
+    );
+    let out_16 = invoke_component_guarded(
+        &mut broker,
+        Some(&ec_16),
+        &lc_16,
+        &sample_event("idem-f9-e2e-lab16-01", &sha256_digest(b"wm-e2e"), 1),
+        || {
+            let mut wm = Lab16WindowManager::new(WindowManagerConfig::default())?;
+            wm.open_window(WindowSpec {
+                window_id: "w-z2".to_string(),
+                owner_lab_id: "LAB-08".to_string(),
+                title: "Browser".to_string(),
+                rect: WindowRect {
+                    x: 0,
+                    y: 0,
+                    width: 400,
+                    height: 300,
+                },
+                always_on_top: false,
+            })?;
+            let (rec, ac, evc) =
+                wm.snapshot_to_store(&mut store, "art-e2e-lab16", "2026-12-27T16:00:03Z")?;
+            assert!(rec.isolation_enforced);
+            assert_eq!(evc.verdict, EvidenceVerdict::Pass);
+            Ok(ac.content_digest.into_bytes())
+        },
+    )
+    .unwrap();
+    assert!(store
+        .get(&String::from_utf8(out_16.output_bytes).unwrap())
+        .is_ok());
+
+    // 5. Executar LAB-17 via ExecutionBroker
+    let (ec_17, lc_17) = issue_f9a_ec(
+        &mut broker,
+        &mut policy,
+        &ucc_17,
+        Lab17GuiToolkit::fhs_mount_policy(),
+        "idem-f9-e2e-lab17-01",
+    );
+    let out_17 = invoke_component_guarded(
+        &mut broker,
+        Some(&ec_17),
+        &lc_17,
+        &sample_event("idem-f9-e2e-lab17-01", &sha256_digest(b"gui-e2e"), 1),
+        || {
+            let mut gui = Lab17GuiToolkit::new(GuiToolkitConfig::default())?;
+            gui.add_widget(WidgetSpec {
+                widget_id: "root".to_string(),
+                parent_id: None,
+                kind: WidgetKind::Container,
+                label: "Root".to_string(),
+                width: 300,
+                height: 100,
+                padding: 8,
+            })?;
+            let (rec, ac, evc) =
+                gui.snapshot_to_store(&mut store, "art-e2e-lab17", "2026-12-27T16:00:04Z")?;
+            assert!(!rec.ui_security_authority);
+            assert_eq!(evc.verdict, EvidenceVerdict::Pass);
+            Ok(ac.content_digest.into_bytes())
+        },
+    )
+    .unwrap();
+    assert!(store
+        .get(&String::from_utf8(out_17.output_bytes).unwrap())
+        .is_ok());
+
+    // 6. Executar LAB-19 via ExecutionBroker (com SettingsIntent aprovado pelo PolicyEngine)
     policy.add_rule(PolicyRule {
-        identity: "usf-f9b-runner".to_string(),
+        identity: "usf-f9-runner".to_string(),
         lab_id: "LAB-01".to_string(),
         trust_zone: TrustZone::Z2,
         max_scope: ExecutionScope::Lab,
@@ -966,20 +1139,20 @@ fn e2e_f9b_lab08_lab19_and_ac_matrix_25_of_25_verified() {
         &mut policy,
         &ucc_19,
         Lab19IdeWorkbench::fhs_mount_policy(),
-        "idem-f9b-e2e-lab19-01",
+        "idem-f9-e2e-lab19-01",
     );
     let out_19 = invoke_component_guarded(
         &mut broker,
         Some(&ec_19),
         &lc_19,
-        &sample_event("idem-f9b-e2e-lab19-01", &sha256_digest(b"ide-e2e"), 1),
+        &sample_event("idem-f9-e2e-lab19-01", &sha256_digest(b"ide-e2e"), 1),
         || {
             let mut ide = Lab19IdeWorkbench::new(IdeWorkbenchConfig::default())?;
             let report =
                 ide.compile_via_compiler_port("let a = 7; return a * 6;", &ucc_06.ports[0], true)?;
             assert!(report.compiled_ok);
             let intent = ide.propose_setting_change(
-                "usf-f9b-runner",
+                "usf-f9-runner",
                 "ide.theme",
                 "dark-high-contrast",
                 ExecutionScope::Lab,
@@ -999,11 +1172,26 @@ fn e2e_f9b_lab08_lab19_and_ac_matrix_25_of_25_verified() {
         .get(&String::from_utf8(out_19.output_bytes).unwrap())
         .is_ok());
 
-    // 4. Rejeição fail-closed de campos desconhecidos nos recibos F9b
+    // 7. Rejeição fail-closed de campos desconhecidos em todos os 5 recibos fechados do Bloco F9
+    assert!(parse_closed_json::<GameEngineReceipt>(br#"{"extra_field":true}"#).is_err());
     assert!(parse_closed_json::<BrowserDomReceipt>(br#"{"extra_field":true}"#).is_err());
+    assert!(parse_closed_json::<WindowManagerReceipt>(br#"{"extra_field":true}"#).is_err());
+    assert!(parse_closed_json::<GuiToolkitReceipt>(br#"{"extra_field":true}"#).is_err());
     assert!(parse_closed_json::<IdeWorkbenchReceipt>(br#"{"extra_field":true}"#).is_err());
 
-    // 5. Consumidor de telemetria viva UsfAcMatrixTelemetryV1: confirmar 25/25 labs verificados
+    // 8. Confirma os 5 laboratórios distintos do Bloco F9 (20/25 -> 25/25 laboratórios reais)
+    let f9_ids: BTreeSet<&str> = [
+        Lab05GameEngine::LAB_ID,
+        Lab08Browser::LAB_ID,
+        Lab16WindowManager::LAB_ID,
+        Lab17GuiToolkit::LAB_ID,
+        Lab19IdeWorkbench::LAB_ID,
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(f9_ids.len(), 5);
+
+    // 9. Consumidor de telemetria viva UsfAcMatrixTelemetryV1: confirmar 25/25 labs verificados
     //    e zero estados DECLARED / NOT_RUN, preservando jcs_sha256 e portões normativos
     let snapshot =
         emit_live_ac_matrix_telemetry("2026-12-27T16:00:00Z", DEFAULT_TELEMETRY_MAX_AGE_SECONDS)

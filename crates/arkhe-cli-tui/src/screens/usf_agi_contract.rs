@@ -150,18 +150,27 @@ impl AgiEpistemicStatus {
         }
     }
 
+    pub const fn canonical_tau_pt_br(&self) -> &'static str {
+        match self {
+            Self::Verified => "CONFIRMADO",
+            Self::Hold => "HIPÓTESE",
+            Self::Missing | Self::Expired | Self::Invalid => "NÃO ENCONTRADO",
+        }
+    }
+
     pub const fn is_verified(self) -> bool {
         matches!(self, Self::Verified)
     }
 }
 
 /// Avalia em modo *fail-closed* o estado epistêmico `tau` da camada AGI a partir da
-/// telemetria viva `AC-01..AC-16`, estado de ablação ACAL e calibração ECE.
+/// telemetria viva `AC-01..AC-16`, estado de ablação ACAL e métricas medidas de calibração (ECE/Brier).
 #[must_use]
 pub fn evaluate_agi_epistemic_status(
     telemetry: &TelemetryEvaluation,
     acal_degraded: bool,
-    calibration_ece_bp: u32,
+    calibration_ece_bp: Option<u32>,
+    calibration_brier_bp: Option<u32>,
     max_ece_bp: u32,
 ) -> AgiEpistemicStatus {
     match telemetry.status {
@@ -169,7 +178,10 @@ pub fn evaluate_agi_epistemic_status(
         TelemetryFreshnessStatus::FailClosedExpired => AgiEpistemicStatus::Expired,
         TelemetryFreshnessStatus::FailClosedInvalid => AgiEpistemicStatus::Invalid,
         TelemetryFreshnessStatus::Verified => {
-            if acal_degraded || calibration_ece_bp > max_ece_bp {
+            let (Some(ece_bp), Some(_brier_bp)) = (calibration_ece_bp, calibration_brier_bp) else {
+                return AgiEpistemicStatus::Hold;
+            };
+            if acal_degraded || ece_bp > max_ece_bp {
                 AgiEpistemicStatus::Hold
             } else {
                 AgiEpistemicStatus::Verified

@@ -35,6 +35,7 @@ use crate::governance::{
 };
 use crate::lab06_compiler::Lab06ExprCompiler;
 use crate::lab08_browser::Lab08Browser;
+use crate::lab19_ide::Lab19IdeWorkbench;
 use crate::labs::{
     bytecode_schema_ref, Lab01SystemControl, Lab03StackVm, Lab12KvWalStore, Lab13DeviceSandbox,
     Lab22WorkspaceRunner, VmBudget, PORT_TYPE_BYTECODE_V1,
@@ -1539,6 +1540,7 @@ fn build_implemented_lab_contracts(
         "LAB-16" => Lab16WindowManager::ucc(art_ref),
         "LAB-17" => Lab17GuiToolkit::ucc(art_ref),
         "LAB-18" => Lab18TextEditor::ucc(art_ref),
+        "LAB-19" => Lab19IdeWorkbench::ucc(art_ref),
         "LAB-20" => Lab20ContentVcs::ucc(art_ref),
         "LAB-21" => Lab21NetProtocol::ucc(art_ref),
         "LAB-22" => Lab22WorkspaceRunner::ucc(art_ref),
@@ -1567,6 +1569,7 @@ fn build_implemented_lab_contracts(
         "LAB-16" => Lab16WindowManager::manifest(ucc_ref),
         "LAB-17" => Lab17GuiToolkit::manifest(ucc_ref),
         "LAB-18" => Lab18TextEditor::manifest(ucc_ref),
+        "LAB-19" => Lab19IdeWorkbench::manifest(ucc_ref),
         "LAB-20" => Lab20ContentVcs::manifest(ucc_ref),
         "LAB-21" => Lab21NetProtocol::manifest(ucc_ref),
         "LAB-22" => Lab22WorkspaceRunner::manifest(ucc_ref),
@@ -1615,7 +1618,7 @@ fn execute_live_lab_probe(lab_id: &str, domain: &str) -> LabTelemetryEntry {
             verdict: EvidenceVerdict::NotRun,
             probe_digest: sha256_digest(format!("declared:{lab_id}:{domain}").as_bytes()),
             summary_pt_br: format!(
-                "Laboratório {lab_id} ({domain}) declarado no catálogo canônico (pendente de entrega F9b)."
+                "Laboratório {lab_id} ({domain}) não registrado no executor vivo (fail-closed)."
             ),
         }
     }

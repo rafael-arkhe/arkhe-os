@@ -2050,3 +2050,64 @@ fn ac_16_independent_reproduction_produces_identical_digests_without_auto_genera
         .unwrap();
     assert_eq!(lc.state, LifecycleState::Homologated);
 }
+
+#[test]
+fn security_contracts_reexport_parity_preserved() {
+    use std::any::TypeId;
+
+    use arkhe_usf::contracts::{
+        DevMountMode, EtcMountMode, HomeMountMode, OptMountMode, RootMountMode,
+        SecurityBaselineProfile, SecurityBaselineVerdict, SecurityControlAttestation,
+        SecurityException, TmpMountMode, VarMountMode,
+    };
+    use arkhe_usf::security_contracts as sec_contracts;
+
+    assert_eq!(
+        TypeId::of::<FhsMountPolicy>(),
+        TypeId::of::<sec_contracts::FhsMountPolicy>()
+    );
+    assert_eq!(
+        TypeId::of::<SecurityBaselineProfile>(),
+        TypeId::of::<sec_contracts::SecurityBaselineProfile>()
+    );
+    assert_eq!(
+        TypeId::of::<SecurityControlAttestation>(),
+        TypeId::of::<sec_contracts::SecurityControlAttestation>()
+    );
+    assert_eq!(
+        TypeId::of::<SecurityBaselineVerdict>(),
+        TypeId::of::<sec_contracts::SecurityBaselineVerdict>()
+    );
+    assert_eq!(
+        TypeId::of::<SecurityException>(),
+        TypeId::of::<sec_contracts::SecurityException>()
+    );
+    assert_eq!(
+        TypeId::of::<DevMountMode>(),
+        TypeId::of::<sec_contracts::DevMountMode>()
+    );
+    assert_eq!(
+        TypeId::of::<EtcMountMode>(),
+        TypeId::of::<sec_contracts::EtcMountMode>()
+    );
+    assert_eq!(
+        TypeId::of::<OptMountMode>(),
+        TypeId::of::<sec_contracts::OptMountMode>()
+    );
+    assert_eq!(
+        TypeId::of::<VarMountMode>(),
+        TypeId::of::<sec_contracts::VarMountMode>()
+    );
+    assert_eq!(
+        TypeId::of::<TmpMountMode>(),
+        TypeId::of::<sec_contracts::TmpMountMode>()
+    );
+    assert_eq!(
+        TypeId::of::<HomeMountMode>(),
+        TypeId::of::<sec_contracts::HomeMountMode>()
+    );
+    assert_eq!(
+        TypeId::of::<RootMountMode>(),
+        TypeId::of::<sec_contracts::RootMountMode>()
+    );
+}

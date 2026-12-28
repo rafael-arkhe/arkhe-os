@@ -5,9 +5,11 @@
     "normative": [
       "specs/",
       "criteria/",
-      "method/"
+      "method/",
+      "non-claims.md"
     ],
     "descriptive": [
+      "README.md",
       "CHANGELOG.md",
       "golden_vectors/"
     ],
@@ -22,14 +24,14 @@
       "path": "CHANGELOG.md",
       "sha256": "3e0ca0db7a42f4f69af6a2f488e1019c502c6b335c8c025c2e6e85aeed7412a7",
       "tau": "LEMMA",
-      "normative": true,
+      "normative": false,
       "note": "pré-registro"
     },
     {
       "path": "README.md",
       "sha256": "199ec5e5b0a063c46bd7c3c81413181a32d3925bd545e7191beeaea9f5f780da",
       "tau": "LEMMA",
-      "normative": true,
+      "normative": false,
       "note": "pré-registro"
     },
     {
@@ -57,14 +59,14 @@
       "path": "golden_vectors/example.json",
       "sha256": "e6922b916ff1635a393209fb79a126805907d52877ed7ded7bb7426a32106cd3",
       "tau": "LEMMA",
-      "normative": true,
+      "normative": false,
       "note": "Onda 1: exemplos extraídos de tests/vectors/akg_unified_v1.json"
     },
     {
       "path": "golden_vectors/manifest.json",
       "sha256": "aeb7ac82ede371b642a6805fcf68fad3bde3516cc81ddd8d97f640efc36255b3",
       "tau": "LEMMA",
-      "normative": true,
+      "normative": false,
       "note": "Onda 1: manifesto referenciando tests/vectors/akg_unified_v1.json"
     },
     {
@@ -76,7 +78,7 @@
     },
     {
       "path": "method/t0-discipline.md",
-      "sha256": "2339488fc5dba9c4d6ea0add9b5e30f95df9ec21024bf53311cd972ef38770f3",
+      "sha256": "3103f9e87e2d875af1e0ef085010dc93ebb61b6a2757a54d327ba8baae1cce10",
       "tau": "LEMMA",
       "normative": true,
       "note": "pré-registro"

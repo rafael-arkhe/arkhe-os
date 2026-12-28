@@ -45,6 +45,7 @@ def _write_t0_package(
     git_commit: str = VALID_GIT_COMMIT,
     sigstore_bundle: object = None,
     claims: list[dict[str, str]] | None = None,
+    scope: dict[str, list[str]] | None = None,
 ) -> None:
     artifacts = []
     for rel_path, (content, tau, normative) in sorted(files.items()):
@@ -75,6 +76,8 @@ def _write_t0_package(
         "artifacts": artifacts,
         "signatures": signatures,
     }
+    if scope is not None:
+        manifest["scope"] = scope
     if claims is not None:
         manifest["claims"] = claims
     (pkg_dir / "T0.json").write_text(
@@ -511,6 +514,129 @@ def test_verify_t0_rejects_invalid_json_contracts(tmp_path: Path) -> None:
     res_bad_manifest = _run_verify(bad_manifest_pkg)
     assert res_bad_manifest.returncode == 1, res_bad_manifest.stdout + res_bad_manifest.stderr
     assert "arkhe-t0-golden-manifest-v1" in res_bad_manifest.stdout
+
+
+def test_verify_t0_guard6_rejects_descriptive_marked_normative(tmp_path: Path) -> None:
+    """Guarda 6 rejeita artefato sob scope.descriptive marcado com normative=true."""
+    pkg = tmp_path / "descriptive_marked_normative"
+    _write_t0_package(
+        pkg,
+        {
+            "CHANGELOG.md": (
+                b"## Historico\n\nRegistro descritivo com mais de trinta bytes.\n",
+                "LEMMA",
+                True,
+            ),
+            "specs/sample.md": (
+                b"# Spec\n\nConteudo normativo completo com mais de trinta bytes.\n",
+                "LEMMA",
+                True,
+            ),
+        },
+        scope={
+            "normative": ["specs/"],
+            "descriptive": ["CHANGELOG.md"],
+            "excluded": ["implementations/", "executions/"],
+        },
+    )
+    res = _run_verify(pkg)
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert "CHANGELOG.md" in res.stdout
+    assert "scope.descriptive" in res.stdout
+
+
+def test_verify_t0_guard6_rejects_excluded_artifact(tmp_path: Path) -> None:
+    """Guarda 6 rejeita artefato listado sob scope.excluded."""
+    pkg = tmp_path / "excluded_artifact"
+    _write_t0_package(
+        pkg,
+        {
+            "implementations/runtime.rs": (
+                b"// Codigo de runtime fora do escopo T0 com mais de trinta bytes.\n",
+                "PENDING",
+                False,
+            ),
+        },
+        scope={
+            "normative": ["specs/"],
+            "descriptive": ["CHANGELOG.md"],
+            "excluded": ["implementations/", "executions/"],
+        },
+    )
+    res = _run_verify(pkg)
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert "implementations/runtime.rs" in res.stdout
+    assert "scope.excluded" in res.stdout
+
+
+def test_verify_t0_guard6_rejects_normative_false_and_uncategorized(tmp_path: Path) -> None:
+    """Guarda 6 rejeita artefato normativo com normative=false e artefato sem categoria."""
+    norm_false_pkg = tmp_path / "normative_marked_false"
+    _write_t0_package(
+        norm_false_pkg,
+        {
+            "specs/sample.md": (
+                b"# Spec\n\nConteudo normativo completo com mais de trinta bytes.\n",
+                "LEMMA",
+                False,
+            ),
+        },
+        scope={
+            "normative": ["specs/"],
+            "descriptive": ["CHANGELOG.md"],
+            "excluded": ["implementations/", "executions/"],
+        },
+    )
+    res_norm_false = _run_verify(norm_false_pkg)
+    assert res_norm_false.returncode != 0, res_norm_false.stdout + res_norm_false.stderr
+    assert "specs/sample.md" in res_norm_false.stdout
+    assert "scope.normative" in res_norm_false.stdout
+
+    uncategorized_pkg = tmp_path / "uncategorized_artifact"
+    _write_t0_package(
+        uncategorized_pkg,
+        {
+            "notes.md": (
+                b"# Notas\n\nArquivo fora de scope.normative e scope.descriptive.\n",
+                "LEMMA",
+                False,
+            ),
+        },
+        scope={
+            "normative": ["specs/"],
+            "descriptive": ["CHANGELOG.md"],
+            "excluded": ["implementations/", "executions/"],
+        },
+    )
+    res_uncat = _run_verify(uncategorized_pkg)
+    assert res_uncat.returncode != 0, res_uncat.stdout + res_uncat.stderr
+    assert "notes.md" in res_uncat.stdout
+    assert "not covered" in res_uncat.stdout
+
+
+def test_verify_t0_live_scope_alignment_and_exit_zero() -> None:
+    """Confirma alinhamento de scope vs artifacts[].normative no T0.json real com EXIT=0."""
+    manifest = json.loads((LIVE_T0_DIR / "T0.json").read_text(encoding="utf-8"))
+    scope = manifest["scope"]
+    assert "non-claims.md" in scope["normative"]
+    assert "README.md" in scope["descriptive"]
+
+    by_path = {entry["path"]: entry for entry in manifest["artifacts"]}
+    for desc_path in (
+        "CHANGELOG.md",
+        "README.md",
+        "golden_vectors/example.json",
+        "golden_vectors/manifest.json",
+    ):
+        assert by_path[desc_path]["normative"] is False, (
+            f"Artefato descritivo deve ter normative=false: {desc_path}"
+        )
+        assert by_path[desc_path]["tau"] == "LEMMA"
+
+    assert by_path["non-claims.md"]["normative"] is True
+
+    res = _run_verify(LIVE_T0_DIR)
+    assert res.returncode == 0, res.stdout + res.stderr
 
 
 _DORA_USES_RE = re.compile(

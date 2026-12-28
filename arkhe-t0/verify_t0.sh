@@ -14,6 +14,8 @@ set -euo pipefail
 #      golden_vectors/{manifest,example}.json artifacts.
 #   5. Validates that every §N section anchor cited in claims[].evidence exists
 #      in the referenced local specification file.
+#   6. When .scope is declared in T0.json, enforces fail-closed alignment
+#      between scope.{normative,descriptive,excluded} and artifacts[].normative.
 
 TARGET_DIR="${1:-$(dirname "$0")}"
 cd "$TARGET_DIR"
@@ -270,6 +272,55 @@ while IFS=$'\t' read -r claim_id evidence; do
         fi
     done
 done < <(jq -r '(.claims // [])[] | [(.id // ""), (.evidence // "")] | @tsv' T0.json)
+
+# Guard 6: When .scope is declared in T0.json, enforce fail-closed alignment
+# between scope.{normative,descriptive,excluded} and artifacts[].normative
+if jq -e 'has("scope") and (.scope != null)' T0.json >/dev/null 2>&1; then
+    if ! jq -e '
+        (.scope | type == "object")
+        and ((.scope.normative // []) | type == "array" and all(type == "string" and length > 0))
+        and ((.scope.descriptive // []) | type == "array" and all(type == "string" and length > 0))
+        and ((.scope.excluded // []) | type == "array" and all(type == "string" and length > 0))
+    ' T0.json >/dev/null 2>&1; then
+        echo "FAIL: T0.json .scope must be an object with string-array fields (normative, descriptive, excluded)"
+        FAIL=1
+    else
+        while IFS= read -r scope_err; do
+            [ -n "$scope_err" ] || continue
+            echo "$scope_err"
+            FAIL=1
+        done < <(jq -r '
+            def matches_scope($p; $entries):
+                ($entries // []) | any(. as $e |
+                    if ($e | endswith("/")) then ($p | startswith($e))
+                    else ($p == $e)
+                    end
+                );
+            .scope as $scope
+            | (.artifacts // [])[]
+            | (.path // "") as $p
+            | .normative as $norm
+            | matches_scope($p; $scope.excluded) as $in_excl
+            | matches_scope($p; $scope.normative) as $in_norm
+            | matches_scope($p; $scope.descriptive) as $in_desc
+            | if $in_excl then
+                  "FAIL: \($p) matches scope.excluded and must not be listed in T0.json"
+              elif ($in_norm and $in_desc) then
+                  "FAIL: \($p) matches both scope.normative and scope.descriptive (ambiguous scope)"
+              elif $in_norm then
+                  if $norm != true then
+                      "FAIL: \($p) is in scope.normative but has normative=\($norm | tojson) (expected true)"
+                  else empty end
+              elif $in_desc then
+                  if $norm != false then
+                      "FAIL: \($p) is in scope.descriptive but has normative=\($norm | tojson) (expected false)"
+                  else empty end
+              else
+                  "FAIL: \($p) is not covered by scope.normative or scope.descriptive"
+              end
+        ' T0.json)
+    fi
+fi
 
 if [ $FAIL -eq 0 ]; then
     echo "All hashes match and epistemic guards passed successfully."

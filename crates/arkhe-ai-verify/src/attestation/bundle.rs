@@ -50,6 +50,7 @@ pub struct MessageSignature {
 }
 
 pub fn parse_bundle(content: &str) -> Result<SigstoreBundle, serde_json::Error> {
-    arkhe_usf::canonical::parse_closed_json(content.as_bytes())
-        .map_err(<serde_json::Error as serde::de::Error>::custom)
+    let value = usf_contracts::canon::parse_strict_json_value(content)
+        .map_err(<serde_json::Error as serde::de::Error>::custom)?;
+    serde_json::from_value(value)
 }

@@ -5,7 +5,7 @@ use arkhe_os_wormgraph::wal::WalConfig;
 use arkhe_os_wormgraph::{
     dispatch_after_durable_intent, DurableIntentConfirmation, EffectChainSummary,
     EffectIntentRecord, EffectLedgerError, EffectLedgerPort, EffectState, EffectTransitionRecord,
-    IdempotencyMode, IdempotencyRecordSnapshot, OutcomeReport, WormgraphEffectLedger,
+    IdempotencyMode, IdempotencyRecordSnapshot, SignedOutcomeReport, WormgraphEffectLedger,
 };
 use ed25519_dalek::SigningKey;
 use rusqlite::{params, Connection};
@@ -46,7 +46,7 @@ impl EffectLedgerPort for FailingFsyncLedger {
 
     fn commit_verified_outcome(
         &self,
-        report: &OutcomeReport,
+        report: &SignedOutcomeReport,
         _actor_id: &str,
     ) -> Result<EffectTransitionRecord, EffectLedgerError> {
         Err(EffectLedgerError::IntentNotDurable {
@@ -253,7 +253,7 @@ fn rejects_self_attested_acknowledged_to_completed() {
     // commit_verified_outcome rejeita fail-closed se o efeito ainda estiver em ACKNOWLEDGED
     // (sem transitar antes para OUTCOME_PENDING).
     let verifier_key = SigningKey::from_bytes(&[0x55; 32]);
-    let ack_report = OutcomeReport::sign_with_key(
+    let ack_report = SignedOutcomeReport::sign_with_key(
         &intent.effect_id,
         d_ack,
         &intent.executor_identity,
@@ -291,7 +291,7 @@ fn rejects_self_attested_acknowledged_to_completed() {
     .unwrap();
     let d_pending = ledger.append_transition(&t_pending).unwrap();
 
-    let self_attested = OutcomeReport::sign_with_key(
+    let self_attested = SignedOutcomeReport::sign_with_key(
         &intent.effect_id,
         d_pending,
         &intent.executor_identity,
@@ -308,7 +308,7 @@ fn rejects_self_attested_acknowledged_to_completed() {
     ));
 
     // Também rejeita se alguém construir a struct manualmente burlando sign_with_key.
-    let manual_self_report = OutcomeReport {
+    let manual_self_report = SignedOutcomeReport {
         effect_id: intent.effect_id.clone(),
         effect_record_digest: d_pending,
         executor_identity: intent.executor_identity.clone(),
@@ -329,7 +329,7 @@ fn rejects_self_attested_acknowledged_to_completed() {
     ));
 
     // 4. Assinatura adulterada de verificador distinto também é rejeitada fail-closed.
-    let mut forged_report = OutcomeReport::sign_with_key(
+    let mut forged_report = SignedOutcomeReport::sign_with_key(
         &intent.effect_id,
         d_pending,
         &intent.executor_identity,
@@ -352,7 +352,7 @@ fn rejects_self_attested_acknowledged_to_completed() {
 
     // 5. OutcomeReport independente (ATK-M08 != ATK-M06) com assinatura Ed25519 válida e
     // effect_record_digest correspondente conclui OUTCOME_PENDING -> COMPLETED com sucesso.
-    let valid_report = OutcomeReport::sign_with_key(
+    let valid_report = SignedOutcomeReport::sign_with_key(
         &intent.effect_id,
         d_pending,
         &intent.executor_identity,
@@ -414,7 +414,7 @@ fn detects_hash_chain_tampering_on_transition_log() {
     let d3 = ledger.append_transition(&t3).unwrap();
 
     let verifier_key = SigningKey::from_bytes(&[0x77; 32]);
-    let report = OutcomeReport::sign_with_key(
+    let report = SignedOutcomeReport::sign_with_key(
         &intent.effect_id,
         d3,
         &intent.executor_identity,

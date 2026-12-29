@@ -108,6 +108,8 @@ pub const C11_ARTIFACT_REGISTRY: &[C11ArtifactSpec] = &[
         header_rel: "c-systems-labs/include/arkhe_hog_perceptron.h",
         source_rel: "c-systems-labs/src/arkhe_hog_perceptron.c",
         required_header_symbols: &[
+            "arkhe_perc_status_t",
+            "ARKHE_HOG_SERIALIZED_SIZE",
             "arkhe_hog_extract_features",
             "arkhe_hog_classify",
             "arkhe_hog_model_verify_sha256",
@@ -120,6 +122,8 @@ pub const C11_ARTIFACT_REGISTRY: &[C11ArtifactSpec] = &[
         header_rel: "c-systems-labs/include/arkhe_hog_perceptron.h",
         source_rel: "c-systems-labs/src/arkhe_hog_cli.c",
         required_header_symbols: &[
+            "arkhe_perc_status_t",
+            "ARKHE_HOG_SERIALIZED_SIZE",
             "arkhe_hog_classify",
             "arkhe_hog_model_serialize",
             "arkhe_hog_model_deserialize",

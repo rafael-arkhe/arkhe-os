@@ -19,7 +19,7 @@ use crate::index::sqlite::{SqliteIndex, INDEX_SCHEMA_SQL};
 use crate::record::{
     DurableIntentConfirmation, EffectChainSummary, EffectIntentRecord, EffectLedgerError,
     EffectLedgerPort, EffectState, EffectTransitionRecord, IdempotencyMode,
-    IdempotencyRecordSnapshot, OutcomeReport,
+    IdempotencyRecordSnapshot, SignedOutcomeReport,
 };
 
 /// Nome do banco SQLite embutido utilizado pelo `WriteAheadLog` e `SqliteIndex`.
@@ -912,7 +912,7 @@ impl EffectLedgerPort for WormgraphEffectLedger {
 
     fn commit_verified_outcome(
         &self,
-        report: &OutcomeReport,
+        report: &SignedOutcomeReport,
         actor_id: &str,
     ) -> Result<EffectTransitionRecord, EffectLedgerError> {
         // EFF-G0-03 / AOS-I10 / AOS-FX-040: valida separação ATK-M06 != ATK-M08 e Ed25519.

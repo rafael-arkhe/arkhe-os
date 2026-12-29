@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://arkhe.computer/schemas/aos/v0.1.0-rc1/AOS-EFFECT-001.schema.json",
-  "title": "AOS-EFFECT-001 — Contrato Normativo do Ledger Append-Only de Efeitos",
-  "description": "Esquema normativo fechado (v0.1.0-rc1) para AOS-EFFECT-001 (ARKHE-OS-ARCHITECTURE-v0.1 §6.2, §8.4, §8.5, §10.5, §10.6, §12.5). Corrige EFF-G0-01 (matriz fechada de estados com REVOKED/AUTHORIZATION_REVOKED), EFF-G0-02 (registros imutáveis encadeados por hash EffectIntentRecord + EffectTransitionRecord) e EFF-G0-03 (separação criptográfica ATK-M06 vs ATK-M08 em OutcomeReport).",
+  "$id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+  "title": "AOS-EFFECT-001 — Contrato de Effect Ledger Append-Only e Máquina de Estados do Efeito (Gate G0)",
+  "description": "Especificação normativa fechada Gate G0 (v0.1.0-rc1) do contrato AOS-EFFECT-001 (ARKHE-OS-ARCHITECTURE-v0.1 §6.2, §8.4, §8.5, §10.5, §10.6, §12.5): estados canônicos do efeito, estrutura EffectRecord, registros imutáveis encadeados por hash EffectIntentRecord + EffectTransitionRecord (EFF-G0-02), contratos OutcomeReport e SignedOutcomeReport com separação criptográfica ATK-M06 vs ATK-M08 (EFF-G0-03) e regra verifier_identity != executor_identity.",
   "x-contract-id": "AOS-EFFECT-001",
   "x-contract-version": "0.1.0-rc1",
   "x-defects-addressed": [
@@ -12,12 +12,67 @@
   ],
   "x-invariants": [
     "AOS-I06",
+    "AOS-I07",
+    "AOS-I09",
     "AOS-I10",
+    "AOS-I11",
+    "AOS-I12",
+    "AOS-I17",
     "AOS-T09",
     "AOS-FX-029",
     "AOS-FX-030",
     "AOS-FX-040"
   ],
+  "x-aos-contract": {
+    "contract_id": "AOS-EFFECT-001",
+    "version": "1.0.0",
+    "gate": "G0",
+    "producer": "Effect Ledger",
+    "consumer": "Outcome Verifier",
+    "invariants": [
+      "AOS-I06",
+      "AOS-I07",
+      "AOS-I09",
+      "AOS-I10",
+      "AOS-I11",
+      "AOS-I12",
+      "AOS-I17",
+      "AOS-T09"
+    ],
+    "independent_verification_rule": "verifier_identity != executor_identity",
+    "forbidden_transitions": [
+      {
+        "from": "DENIED",
+        "to": "DISPATCHED",
+        "condition": "ALWAYS",
+        "reason": "Pedido negado nunca pode ser despachado (AOS-I07)."
+      },
+      {
+        "from": "REQUESTED",
+        "to": "COMPLETED",
+        "condition": "ALWAYS",
+        "reason": "Pedido recebido não pode saltar validação, autorização, despacho e verificação."
+      },
+      {
+        "from": "ACKNOWLEDGED",
+        "to": "COMPLETED",
+        "condition": "ALWAYS_DIRECT_WITHOUT_VERIFICATION",
+        "reason": "ACK do destinatário não equivale a conclusão verificada (AOS-I10); exige passagem por OUTCOME_PENDING e verificação independente."
+      },
+      {
+        "from": "UNCONFIRMED",
+        "to": "COMPLETED",
+        "condition": "WITHOUT_NEW_INDEPENDENT_EVIDENCE",
+        "reason": "Resultado incerto permanece UNCONFIRMED sem nova evidência verificada independentemente (AOS-I12)."
+      },
+      {
+        "from": "REVOKED",
+        "to": "AUTHORIZED",
+        "condition": "WITHOUT_NEW_VALID_AUTHORIZATION",
+        "reason": "Autorização revogada não pode ser reativada sem nova autorização válida distinta (AOS-I09)."
+      }
+    ]
+  },
   "x-state-machine": {
     "initial_state": "INTENT_DURABLE",
     "terminal_states": [
@@ -32,8 +87,11 @@
     "allowed_transitions": {
       "INTENT_DURABLE": [
         "DISPATCHING",
+        "DISPATCHED",
         "FAILED",
-        "REVOKED"
+        "REVOKED",
+        "CANCELLED_BEFORE_DISPATCH",
+        "CONTAINED"
       ],
       "DISPATCHING": [
         "ACKNOWLEDGED",
@@ -41,27 +99,40 @@
         "UNCONFIRMED",
         "FAILED",
         "PARTIAL",
-        "REVOKED"
+        "REVOKED",
+        "CONTAINED"
+      ],
+      "DISPATCHED": [
+        "ACKNOWLEDGED",
+        "OUTCOME_PENDING",
+        "UNCONFIRMED",
+        "FAILED",
+        "PARTIAL",
+        "REVOKED",
+        "CONTAINED"
       ],
       "ACKNOWLEDGED": [
         "OUTCOME_PENDING",
         "UNCONFIRMED",
         "FAILED",
         "PARTIAL",
-        "REVOKED"
+        "REVOKED",
+        "CONTAINED"
       ],
       "OUTCOME_PENDING": [
         "COMPLETED",
         "FAILED",
         "PARTIAL",
         "UNCONFIRMED",
-        "REVOKED"
+        "REVOKED",
+        "CONTAINED"
       ],
       "UNCONFIRMED": [
         "COMPLETED",
         "FAILED",
         "PARTIAL",
-        "REVOKED"
+        "REVOKED",
+        "CONTAINED"
       ],
       "COMPLETED": [],
       "FAILED": [],
@@ -87,7 +158,7 @@
       {
         "from": "REVOKED",
         "to": "*",
-        "rule": "EFF-G0-01 (§8.5 + §10.6): REVOKED (AUTHORIZATION_REVOKED) é estado terminal absoluto."
+        "rule": "EFF-G0-01 (§8.5 + §10.6): REVOKED (AUTHORIZATION_REVOKED) é estado terminal absoluto no ledger append-only."
       },
       {
         "from": "COMPLETED",
@@ -107,17 +178,24 @@
     ]
   },
   "oneOf": [
-    {
-      "$ref": "#/$defs/EffectIntentRecord"
-    },
-    {
-      "$ref": "#/$defs/EffectTransitionRecord"
-    },
-    {
-      "$ref": "#/$defs/OutcomeReport"
-    }
+    { "$ref": "#/$defs/EffectRecord" },
+    { "$ref": "#/$defs/OutcomeReport" },
+    { "$ref": "#/$defs/EffectTransition" },
+    { "$ref": "#/$defs/EffectIntentRecord" },
+    { "$ref": "#/$defs/EffectTransitionRecord" },
+    { "$ref": "#/$defs/SignedOutcomeReport" }
   ],
   "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "HexDigest64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Digest criptográfico de 32 bytes codificado em hexadecimal minúsculo."
+    },
     "DigestHex64": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",
@@ -128,25 +206,37 @@
       "pattern": "^(sha256|blake3):[0-9a-f]{64}$",
       "description": "Resumo criptográfico canônico com prefixo de algoritmo (sha256 ou blake3)."
     },
-    "NonEmptyString": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": ".*\\S.*"
-    },
     "EffectState": {
       "type": "string",
+      "description": "Estados canônicos da máquina de estados do efeito (§10.6 + §8.5). REVOKED formaliza AUTHORIZATION_REVOKED.",
       "enum": [
+        "REQUESTED",
+        "VALIDATING",
+        "DENIED",
+        "AUTHORIZED",
+        "REVOKED",
         "INTENT_DURABLE",
         "DISPATCHING",
+        "DISPATCHED",
         "ACKNOWLEDGED",
         "OUTCOME_PENDING",
-        "UNCONFIRMED",
         "COMPLETED",
         "FAILED",
         "PARTIAL",
-        "REVOKED"
-      ],
-      "description": "Estados normativos fechados de AOS-EFFECT-001 (§10.6 + §8.5). REVOKED formaliza AUTHORIZATION_REVOKED."
+        "UNCONFIRMED",
+        "CONTAINED",
+        "CANCELLED_BEFORE_DISPATCH"
+      ]
+    },
+    "OutcomeState": {
+      "type": "string",
+      "description": "Estados terminais ou incertos atribuíveis em um OutcomeReport (§12.5).",
+      "enum": [
+        "COMPLETED",
+        "FAILED",
+        "PARTIAL",
+        "UNCONFIRMED"
+      ]
     },
     "IdempotencyMode": {
       "type": "string",
@@ -156,6 +246,227 @@
         "RECOVERY_VERIFIED_RETRY"
       ],
       "description": "Política normativa de idempotência para impedir reexecução cega de efeitos externos."
+    },
+    "OutcomeReport": {
+      "type": "object",
+      "description": "Contrato de resultado (§12.5). Exige verifier_identity != executor_identity para certificação independente de sucesso.",
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "executor_identity",
+        "verifier_identity",
+        "receiver_identity",
+        "receiver_status",
+        "observed_effect",
+        "evidence_reference",
+        "verification_method",
+        "verified_at",
+        "outcome_state"
+      ],
+      "properties": {
+        "operation_id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identificador único da operação avaliada."
+        },
+        "executor_identity": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identidade do executor que despachou a operação."
+        },
+        "verifier_identity": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identidade do verificador independente; deve ser estritamente distinta de executor_identity."
+        },
+        "receiver_identity": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identidade do destinatário que recebeu a operação."
+        },
+        "receiver_status": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Estado ou código retornado pelo destinatário."
+        },
+        "observed_effect": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Descrição verificável do efeito observado externamente."
+        },
+        "evidence_reference": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Referência imutável (digest/CID/URI) da evidência que fundamenta o resultado."
+        },
+        "verification_method": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Método empregado pelo verificador independente para comprovar o efeito."
+        },
+        "verified_at": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Carimbo de tempo inteiro positivo da verificação (Unix epoch em milissegundos)."
+        },
+        "outcome_state": {
+          "$ref": "#/$defs/OutcomeState"
+        }
+      }
+    },
+    "SignedOutcomeReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Relatório criptograficamente assinado por verificador independente (ATK-M08 != ATK-M06) obrigatório para concluir efeitos no ledger append-only (§12.5, EFF-G0-03, AOS-I10, AOS-FX-040).",
+      "required": [
+        "effect_id",
+        "effect_record_digest",
+        "executor_identity",
+        "verifier_identity",
+        "verifier_public_key",
+        "verifier_signature",
+        "reported_state",
+        "evidence_digest",
+        "timestamp_monotonic_ns"
+      ],
+      "properties": {
+        "effect_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "effect_record_digest": {
+          "$ref": "#/$defs/DigestHex64",
+          "description": "Digest do registro de efeito em estado OUTCOME_PENDING ou UNCONFIRMED ao qual o resultado se vincula."
+        },
+        "executor_identity": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identidade do executor (ATK-M06); deve diferir de verifier_identity."
+        },
+        "verifier_identity": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identidade do verificador independente (ATK-M08); rejeitado fail-closed se igual a executor_identity."
+        },
+        "verifier_public_key": {
+          "$ref": "#/$defs/DigestHex64",
+          "description": "Chave pública Ed25519 (32 bytes em hex) do verificador independente."
+        },
+        "verifier_signature": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$",
+          "description": "Assinatura Ed25519 (64 bytes em hex) sobre o payload canônico do SignedOutcomeReport."
+        },
+        "reported_state": {
+          "type": "string",
+          "enum": [
+            "COMPLETED",
+            "FAILED",
+            "PARTIAL"
+          ]
+        },
+        "evidence_digest": {
+          "$ref": "#/$defs/DigestHex64"
+        },
+        "output_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "timestamp_monotonic_ns": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "EffectRecord": {
+      "type": "object",
+      "description": "Evento mínimo do Effect Ledger (§10.5) com encadeamento criptográfico e estado atual.",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "effect_id",
+        "operation_id",
+        "principal_id",
+        "agent_id",
+        "capability_id",
+        "resource_id",
+        "action",
+        "declared_scope",
+        "policy_decision",
+        "approval_reference",
+        "intent_timestamp",
+        "dispatch_timestamp",
+        "receiver_ack",
+        "outcome",
+        "evidence_digest",
+        "previous_record_digest",
+        "record_signature",
+        "executor_identity",
+        "state"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "effect_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "principal_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "agent_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "capability_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "resource_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "action": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "declared_scope": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "policy_decision": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "approval_reference": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ]
+        },
+        "intent_timestamp": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dispatch_timestamp": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "integer", "minimum": 1 }
+          ]
+        },
+        "receiver_ack": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ]
+        },
+        "outcome": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/OutcomeReport" }
+          ]
+        },
+        "evidence_digest": {
+          "$ref": "#/$defs/HexDigest64"
+        },
+        "previous_record_digest": {
+          "$ref": "#/$defs/HexDigest64"
+        },
+        "record_signature": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "executor_identity": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "state": {
+          "$ref": "#/$defs/EffectState"
+        }
+      }
     },
     "EffectIntentRecord": {
       "type": "object",
@@ -277,63 +588,46 @@
         }
       }
     },
-    "OutcomeReport": {
+    "EffectTransition": {
       "type": "object",
+      "description": "Solicitação de transição avaliada pela máquina de estados pura de AOS-EFFECT-001.",
       "additionalProperties": false,
-      "description": "Relatório criptograficamente assinado por verificador independente (ATK-M08 != ATK-M06) obrigatório para concluir efeitos (§12.5, EFF-G0-03, AOS-I10, AOS-FX-040).",
       "required": [
-        "effect_id",
-        "effect_record_digest",
-        "executor_identity",
-        "verifier_identity",
-        "verifier_public_key",
-        "verifier_signature",
-        "reported_state",
-        "evidence_digest",
-        "timestamp_monotonic_ns"
+        "from_state",
+        "to_state",
+        "executor_identity"
       ],
       "properties": {
-        "effect_id": {
-          "$ref": "#/$defs/NonEmptyString"
+        "from_state": {
+          "$ref": "#/$defs/EffectState"
         },
-        "effect_record_digest": {
-          "$ref": "#/$defs/DigestHex64",
-          "description": "Digest do registro de efeito em estado OUTCOME_PENDING ou UNCONFIRMED ao qual o resultado se vincula."
+        "to_state": {
+          "$ref": "#/$defs/EffectState"
         },
         "executor_identity": {
-          "$ref": "#/$defs/NonEmptyString",
-          "description": "Identidade do executor (ATK-M06); deve diferir de verifier_identity."
+          "$ref": "#/$defs/NonEmptyString"
         },
-        "verifier_identity": {
-          "$ref": "#/$defs/NonEmptyString",
-          "description": "Identidade do verificador independente (ATK-M08); rejeitado fail-closed se igual a executor_identity."
-        },
-        "verifier_public_key": {
-          "$ref": "#/$defs/DigestHex64",
-          "description": "Chave pública Ed25519 (32 bytes em hex) do verificador independente."
-        },
-        "verifier_signature": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{128}$",
-          "description": "Assinatura Ed25519 (64 bytes em hex) sobre o payload canônico do OutcomeReport."
-        },
-        "reported_state": {
-          "type": "string",
-          "enum": [
-            "COMPLETED",
-            "FAILED",
-            "PARTIAL"
+        "outcome_report": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/OutcomeReport" }
           ]
         },
-        "evidence_digest": {
-          "$ref": "#/$defs/DigestHex64"
+        "has_new_evidence": {
+          "type": "boolean",
+          "default": false
         },
-        "output_digest": {
-          "$ref": "#/$defs/PrefixedDigest"
+        "revoked_authorization_id": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ]
         },
-        "timestamp_monotonic_ns": {
-          "type": "integer",
-          "minimum": 0
+        "new_authorization_id": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/NonEmptyString" }
+          ]
         }
       }
     }

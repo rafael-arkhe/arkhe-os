@@ -16,7 +16,7 @@ use std::time::Instant;
 use arkhe_os_wormgraph::wal::WalConfig;
 use arkhe_os_wormgraph::{
     EffectIntentRecord, EffectLedgerError, EffectLedgerPort, EffectState, EffectTransitionRecord,
-    IdempotencyMode, OutcomeReport, WormgraphEffectLedger,
+    IdempotencyMode, SignedOutcomeReport, WormgraphEffectLedger,
 };
 use ed25519_dalek::SigningKey;
 use tempfile::TempDir;
@@ -744,7 +744,7 @@ impl ExecutionBroker {
             .append_transition(&pending_transition)
             .map_err(map_ledger_error)?;
 
-        let outcome_report = OutcomeReport::sign_with_key(
+        let outcome_report = SignedOutcomeReport::sign_with_key(
             &effect_id,
             pending_digest,
             &executor_identity,
@@ -830,7 +830,7 @@ mod tests {
 
     use arkhe_os_wormgraph::{
         DurableIntentConfirmation, EffectChainSummary, EffectIntentRecord, EffectLedgerError,
-        EffectLedgerPort, EffectTransitionRecord, IdempotencyRecordSnapshot, OutcomeReport,
+        EffectLedgerPort, EffectTransitionRecord, IdempotencyRecordSnapshot, SignedOutcomeReport,
     };
 
     use super::*;
@@ -865,7 +865,7 @@ mod tests {
 
         fn commit_verified_outcome(
             &self,
-            report: &OutcomeReport,
+            report: &SignedOutcomeReport,
             _actor_id: &str,
         ) -> Result<EffectTransitionRecord, EffectLedgerError> {
             Err(EffectLedgerError::IntentNotDurable {

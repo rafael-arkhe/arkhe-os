@@ -145,13 +145,13 @@ def _build_reference_snapshot_observations() -> dict[str, ProbeObservation]:
             catching_up=False,
             wss_newblock_height=3973723,
             wss_unsubscribed_cleanly=True,
-            tls_subject="CN=celestia-mocha-rpc.publicnode.com",
+            tls_subject="CN=public-endpoint.celestia-mocha.quiknode.pro",
             cometbft_node_id="node-cel-mocha",
             independent_verifier_id="verifier-offline-01",
             executor_id="probe-harness-01",
         )
 
-    # Osmosis: 10/10 respondendo com TLSv1.3, archive ~785 blocos atrás do tip
+    # Osmosis: 6 mainnet + 4 testnet respondendo com TLSv1.3, archive ~785 blocos atrás do tip
     osmosis_tip = 28900000
     osmo_test_tip = 14200000
     for rec in OSMOSIS_RECORDS:
@@ -168,7 +168,10 @@ def _build_reference_snapshot_observations() -> dict[str, ProbeObservation]:
             observed_at_utc=SNAPSHOT_UTC,
             tls_verified=True,
             tls_version="TLSv1.3",
-            http_status=101 if rec.protocol == EndpointProtocol.WSS else 200,
+            http_status=None
+            if rec.protocol == EndpointProtocol.GRPC
+            else (101 if rec.protocol == EndpointProtocol.WSS else 200),
+            grpc_status=0 if rec.protocol == EndpointProtocol.GRPC else None,
             observed_chain_id=None
             if rec.protocol == EndpointProtocol.SQS
             else rec.expected_chain_id,
@@ -184,26 +187,26 @@ def _build_reference_snapshot_observations() -> dict[str, ProbeObservation]:
 
     # Juno juno-1 (32 registros):
     # - 16 saudáveis (6 RPC, 1 WSS, 7 REST, 2 gRPC TLS) no tip 45189815..45189830
-    # - 1 RPC catching_up=true (JNO-RPC-004, atraso de 324.263 blocos)
-    # - 1 gRPC plaintext h2c sem TLS (JNO-GRPC-001)
-    # - 14 offline/5xx/ENOTFOUND/grpc-status-2 (incl. JNO-GRPCWEB-001 grpc_status=2)
+    # - 1 RPC catching_up=true (JNO-RPC-004 Stake & Relax, atraso de 324.263 blocos)
+    # - 1 gRPC plaintext h2c sem TLS (JNO-GRPC-001 Polkachu)
+    # - 14 offline/5xx/ENOTFOUND/grpc-status-2 (incl. JNO-GRPCWEB-001 PublicNode grpc_status=2)
     healthy_juno_ids = {
-        "JNO-RPC-001": 45189830,
-        "JNO-RPC-002": 45189828,
-        "JNO-RPC-003": 45189825,
-        "JNO-RPC-005": 45189822,
-        "JNO-RPC-006": 45189819,
-        "JNO-RPC-007": 45189815,
+        "JNO-RPC-003": 45189830,
+        "JNO-RPC-005": 45189828,
+        "JNO-RPC-007": 45189825,
+        "JNO-RPC-008": 45189822,
+        "JNO-RPC-009": 45189819,
+        "JNO-RPC-013": 45189815,
         "JNO-WSS-001": 45189830,
-        "JNO-REST-001": 45189830,
-        "JNO-REST-002": 45189827,
-        "JNO-REST-003": 45189824,
-        "JNO-REST-004": 45189821,
-        "JNO-REST-005": 45189818,
-        "JNO-REST-006": 45189816,
-        "JNO-REST-007": 45189815,
+        "JNO-REST-002": 45189830,
+        "JNO-REST-003": 45189827,
+        "JNO-REST-004": 45189824,
+        "JNO-REST-006": 45189821,
+        "JNO-REST-008": 45189818,
+        "JNO-REST-009": 45189816,
+        "JNO-REST-011": 45189815,
         "JNO-GRPC-002": 45189829,
-        "JNO-GRPC-003": 45189826,
+        "JNO-GRPC-006": 45189826,
     }
     for rec in JUNO_MAINNET_RECORDS:
         if rec.record_id in healthy_juno_ids:
@@ -241,7 +244,7 @@ def _build_reference_snapshot_observations() -> dict[str, ProbeObservation]:
                 observed_chain_id="juno-1",
                 latest_block_height=45189830 - 324263,
                 catching_up=True,
-                tls_subject="CN=WhisperNode",
+                tls_subject="CN=Stake & Relax",
                 cometbft_node_id="node-jno-rpc-004",
                 independent_verifier_id="verifier-offline-01",
                 executor_id="probe-harness-01",
@@ -439,8 +442,10 @@ def test_fail_closed_catching_up_divergent_chain_id_and_plaintext_h2c_grpc() -> 
     """Classifica fail-closed catching_up=true (JNO-RPC-004), mocha-5 vs mocha-4 e h2c (JNO-GRPC-001)."""
     observations = _build_reference_snapshot_observations()
 
-    # 1. catching_up=true (JNO-RPC-004 atrasado 324.263 blocos)
+    # 1. catching_up=true (JNO-RPC-004 Stake & Relax atrasado 324.263 blocos)
     rpc004 = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-RPC-004")
+    assert rpc004.provider == "Stake & Relax"
+    assert rpc004.endpoint_uri == "https://juno-rpc.stakeandrelax.net"
     eval_rpc004 = evaluate_endpoint(
         rpc004,
         observations["JNO-RPC-004"],
@@ -450,8 +455,10 @@ def test_fail_closed_catching_up_divergent_chain_id_and_plaintext_h2c_grpc() -> 
     assert eval_rpc004.height_drift_from_tip == 324263
     assert "JNO-I06" in eval_rpc004.violated_invariants
 
-    # 2. chain_id divergente (Celestia mocha-5 observado vs mocha-4 esperado)
+    # 2. chain_id divergente (Celestia QuickNode mocha-5 observado vs mocha-4 esperado)
     cel001 = CELESTIA_MOCHA_WSS_RECORDS[0]
+    assert cel001.provider == "QuickNode"
+    assert cel001.endpoint_uri == "wss://public-endpoint.celestia-mocha.quiknode.pro/websocket"
     eval_cel001 = evaluate_endpoint(
         cel001,
         observations["CEL-WSS-001"],
@@ -465,6 +472,8 @@ def test_fail_closed_catching_up_divergent_chain_id_and_plaintext_h2c_grpc() -> 
 
     # 3. gRPC sem TLS h2c (JNO-GRPC-001 Polkachu:12690)
     grpc001 = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-GRPC-001")
+    assert grpc001.provider == "Polkachu"
+    assert grpc001.endpoint_uri == "grpcs://juno-grpc.polkachu.com:12690"
     eval_grpc001 = evaluate_endpoint(
         grpc001,
         observations["JNO-GRPC-001"],
@@ -475,8 +484,10 @@ def test_fail_closed_catching_up_divergent_chain_id_and_plaintext_h2c_grpc() -> 
     assert "WSS-I01" in eval_grpc001.violated_invariants
     assert eval_grpc001.tls_identity_status == IdentityObservationStatus.OBSERVED_MISMATCH
 
-    # 4. gRPC-Web com grpc_status=2 (JNO-GRPCWEB-001)
+    # 4. gRPC-Web com grpc_status=2 (JNO-GRPCWEB-001 PublicNode)
     grpcweb001 = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-GRPCWEB-001")
+    assert grpcweb001.provider == "PublicNode"
+    assert grpcweb001.endpoint_uri == "https://juno-grpc-web.publicnode.com"
     eval_grpcweb001 = evaluate_endpoint(
         grpcweb001,
         observations["JNO-GRPCWEB-001"],
@@ -512,11 +523,11 @@ def test_deterministic_sandbox_snapshot_fixture_reproduces_network_counts() -> N
     assert summaries["celestia-mocha"].verified_read_only_count == 0
     assert summaries["celestia-mocha"].non_conformant_count == 1
 
-    assert summaries["osmosis-mainnet"].total_records == 8
-    assert summaries["osmosis-mainnet"].verified_read_only_count == 7
-    assert summaries["osmosis-mainnet"].degraded_count == 1
-    assert summaries["osmosis-testnet"].total_records == 2
-    assert summaries["osmosis-testnet"].verified_read_only_count == 2
+    assert summaries["osmosis-mainnet"].total_records == 6
+    assert summaries["osmosis-mainnet"].verified_read_only_count == 4
+    assert summaries["osmosis-mainnet"].degraded_count == 2
+    assert summaries["osmosis-testnet"].total_records == 4
+    assert summaries["osmosis-testnet"].verified_read_only_count == 4
 
     assert summaries["juno-mainnet"].total_records == 32
     assert summaries["juno-mainnet"].verified_read_only_count == 16
@@ -585,6 +596,118 @@ def test_canonical_registry_32_juno_records_and_authority_plane_isolation() -> N
     assert len(READ_ONLY_TEST_MATRIX["GRPC"]) == 8
     assert len(READ_ONLY_TEST_MATRIX["GRPC_WEB"]) == 6
 
+    assert len(COSMOS_HUB_WSS_RECORDS) == 3
+    assert [(rec.record_id, rec.provider, rec.endpoint_uri) for rec in COSMOS_HUB_WSS_RECORDS] == [
+        ("CSH-WSS-001", "PublicNode", "wss://cosmos-rpc.publicnode.com/websocket"),
+        ("CSH-WSS-002", "Cumulo", "wss://rpc.cosmos.cumulo.com.es/websocket"),
+        ("CSH-WSS-003", "Lavender.Five", "wss://rpc.lavenderfive.com:443/cosmoshub/websocket"),
+    ]
+
+    assert len(CELESTIA_MOCHA_WSS_RECORDS) == 1
+    assert [
+        (rec.record_id, rec.provider, rec.endpoint_uri) for rec in CELESTIA_MOCHA_WSS_RECORDS
+    ] == [
+        (
+            "CEL-WSS-001",
+            "QuickNode",
+            "wss://public-endpoint.celestia-mocha.quiknode.pro/websocket",
+        ),
+    ]
+
+    assert len(OSMOSIS_RECORDS) == 10
+    assert [
+        (
+            rec.record_id,
+            rec.expected_chain_id,
+            rec.protocol,
+            rec.provider,
+            rec.endpoint_uri,
+            rec.role,
+        )
+        for rec in OSMOSIS_RECORDS
+    ] == [
+        (
+            "OSM-GRPC-001",
+            "osmosis-1",
+            EndpointProtocol.GRPC,
+            "OsmosisFoundation",
+            "grpcs://grpc.osmosis.zone:443",
+            "tip",
+        ),
+        (
+            "OSM-RPC-001",
+            "osmosis-1",
+            EndpointProtocol.RPC,
+            "OsmosisFoundation",
+            "https://rpc.osmosis.zone:443",
+            "tip",
+        ),
+        (
+            "OSM-REST-001",
+            "osmosis-1",
+            EndpointProtocol.REST,
+            "OsmosisFoundation",
+            "https://lcd.osmosis.zone",
+            "tip",
+        ),
+        (
+            "OSM-SQS-001",
+            "osmosis-1",
+            EndpointProtocol.SQS,
+            "OsmosisFoundation",
+            "https://sqs.osmosis.zone",
+            "sqs",
+        ),
+        (
+            "OSM-RPC-ARCHIVE-001",
+            "osmosis-1",
+            EndpointProtocol.RPC,
+            "OsmosisFoundationArchive",
+            "https://rpc.archive.osmosis.zone",
+            "archive",
+        ),
+        (
+            "OSM-REST-ARCHIVE-001",
+            "osmosis-1",
+            EndpointProtocol.REST,
+            "OsmosisFoundationArchive",
+            "https://lcd.archive.osmosis.zone",
+            "archive",
+        ),
+        (
+            "OSM-TEST-GRPC-001",
+            "osmo-test-5",
+            EndpointProtocol.GRPC,
+            "OsmosisFoundationTestnet",
+            "grpcs://grpc.testnet.osmosis.zone:443",
+            "tip",
+        ),
+        (
+            "OSM-TEST-RPC-001",
+            "osmo-test-5",
+            EndpointProtocol.RPC,
+            "OsmosisFoundationTestnet",
+            "https://rpc.testnet.osmosis.zone:443",
+            "tip",
+        ),
+        (
+            "OSM-TEST-REST-001",
+            "osmo-test-5",
+            EndpointProtocol.REST,
+            "OsmosisFoundationTestnet",
+            "https://lcd.testnet.osmosis.zone",
+            "tip",
+        ),
+        (
+            "OSM-TEST-SQS-001",
+            "osmo-test-5",
+            EndpointProtocol.SQS,
+            "OsmosisFoundationTestnet",
+            "https://sqs.testnet.osmosis.zone",
+            "sqs",
+        ),
+    ]
+
     assert len(JUNO_MAINNET_RECORDS) == 32
     expected_ids = (
         [f"JNO-RPC-{i:03d}" for i in range(1, 14)]
@@ -594,8 +717,40 @@ def test_canonical_registry_32_juno_records_and_authority_plane_isolation() -> N
         + ["JNO-GRPCWEB-001"]
     )
     assert [rec.record_id for rec in JUNO_MAINNET_RECORDS] == expected_ids
+    juno_by_id = {rec.record_id: rec for rec in JUNO_MAINNET_RECORDS}
+    assert juno_by_id["JNO-RPC-001"].provider == "STAVR"
+    assert juno_by_id["JNO-RPC-001"].endpoint_uri == "https://juno.rpc.m.stavr.tech"
+    assert juno_by_id["JNO-RPC-013"].provider == "Juno Archive/Kintsugi"
+    assert juno_by_id["JNO-RPC-013"].endpoint_uri == "https://rpc-archive.junonetwork.io:443"
+    assert juno_by_id["JNO-RPC-013"].role == "archive"
+    assert juno_by_id["JNO-WSS-001"].endpoint_uri == "wss://juno-rpc.publicnode.com/websocket"
+    assert juno_by_id["JNO-REST-011"].provider == "Cogwheel"
+    assert juno_by_id["JNO-REST-011"].endpoint_uri == "https://juno-api.cogwheel.zone"
+    assert juno_by_id["JNO-GRPC-006"].provider == "Validatus"
+    assert juno_by_id["JNO-GRPC-006"].endpoint_uri == "grpcs://grpc.juno.validatus.com:443"
+    assert juno_by_id["JNO-GRPCWEB-001"].provider == "PublicNode"
+    assert juno_by_id["JNO-GRPCWEB-001"].endpoint_uri == "https://juno-grpc-web.publicnode.com"
+
     assert len(JUNO_TESTNET_DOCUMENTARY_RECORDS) == 4
-    assert len(OSMOSIS_RECORDS) == 10
+    assert [
+        (rec.record_id, rec.protocol, rec.provider, rec.endpoint_uri)
+        for rec in JUNO_TESTNET_DOCUMENTARY_RECORDS
+    ] == [
+        ("JNO-UNI-001", EndpointProtocol.RPC, "Juno Network", "https://rpc-uni.junonetwork.io"),
+        (
+            "JNO-UNI-002",
+            EndpointProtocol.RPC,
+            "Polkachu",
+            "https://juno-testnet-rpc.polkachu.com",
+        ),
+        ("JNO-UNI-003", EndpointProtocol.REST, "Juno Network", "https://lcd-uni.junonetwork.io"),
+        (
+            "JNO-UNI-004",
+            EndpointProtocol.REST,
+            "Polkachu",
+            "https://juno-testnet-api.polkachu.com",
+        ),
+    ]
 
     for record in CANONICAL_ENDPOINT_REGISTRY:
         assert record.tls_identity == IdentityObservationStatus.NOT_OBSERVED

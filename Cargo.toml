@@ -30,6 +30,9 @@ members = [
 
     # Universal Systems Foundry (USF)
     "crates/arkhe-usf",
+
+    # Robótica Aérea & Segurança FPV
+    "crates/arkhe-fpv-gate",
 ]
 
 [workspace.package]
@@ -41,6 +44,7 @@ arkhe-replay = { path = "crates/arkhe-replay", version = "0.1.0" }
 arkhe-e2e = { path = "crates/arkhe-e2e", version = "0.1.0" }
 arkhe-exec = { path = "crates/arkhe-exec", version = "0.1.0" }
 arkhe-usf = { path = "crates/arkhe-usf", version = "0.1.0" }
+arkhe-fpv-gate = { path = "crates/arkhe-fpv-gate", version = "0.1.0" }
 hex = "0.4"
 async-trait = "0.1"
 # Camada 0

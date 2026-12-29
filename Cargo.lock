@@ -470,6 +470,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "arkhe-fpv-gate"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.27",
+ "usf-contracts",
+]
+
+[[package]]
 name = "arkhe-governance"
 version = "0.1.0"
 source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c174942961766d775b607748a43be38c15#4882b6c174942961766d775b607748a43be38c15"

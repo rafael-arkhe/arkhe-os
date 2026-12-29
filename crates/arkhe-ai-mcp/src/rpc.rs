@@ -408,7 +408,7 @@ async fn handle_resources_read_async(
     )
 }
 
-fn parse_error_value(locale: Locale) -> Value {
+pub(crate) fn parse_error_value(locale: Locale) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": null,
@@ -599,7 +599,7 @@ pub fn handle_rpc(body: &str) -> String {
 }
 
 pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
-    let request: Value = match serde_json::from_str(body) {
+    let request: Value = match arkhe_usf::canonical::parse_strict_json_value(body) {
         Ok(value) => value,
         Err(_) => return parse_error_value(locale).to_string(),
     };
@@ -846,7 +846,7 @@ pub async fn handle_rpc_async_for_locale(
     locale: Locale,
     runtime: Option<&RuntimeHttpClient>,
 ) -> String {
-    let request: Value = match serde_json::from_str(body) {
+    let request: Value = match arkhe_usf::canonical::parse_strict_json_value(body) {
         Ok(value) => value,
         Err(_) => return parse_error_value(locale).to_string(),
     };

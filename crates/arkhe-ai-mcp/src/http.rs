@@ -1,15 +1,17 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) e roteamento MCP do `arkhe-ai-mcp`.
 
 use crate::rpc::{
-    handle_rpc, handle_rpc_async_value, McpErrorPayload, RuntimeHttpClient,
+    handle_rpc, handle_rpc_async_value, parse_error_value, McpErrorPayload, RuntimeHttpClient,
     MCP_PROTOCOL_VERSION_LATEST,
 };
 use crate::session::{
     InMemorySessionStore, McpSessionStore, SessionConfig, SessionStoreError, MCP_SESSION_ID_HEADER,
 };
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
+use arkhe_l10n::Locale;
+use arkhe_usf::canonical::parse_strict_json_value;
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::{Json, Request, State},
     http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
     middleware::{self, Next},
@@ -443,8 +445,22 @@ fn attach_session_header(resp: &mut Response, session_id: &str) {
 async fn mcp_post(
     State(state): State<McpProbeState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    raw_body: Bytes,
 ) -> Response {
+    let body = match std::str::from_utf8(&raw_body)
+        .ok()
+        .and_then(|text| parse_strict_json_value(text).ok())
+    {
+        Some(value) => value,
+        None => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(parse_error_value(Locale::active())),
+            )
+                .into_response();
+        }
+    };
+
     let method = body.get("method").and_then(Value::as_str).unwrap_or("");
     let incoming_session_id = extract_session_id(&headers);
 

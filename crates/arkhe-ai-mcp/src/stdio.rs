@@ -7,12 +7,14 @@ use std::future::Future;
 use std::io;
 use std::pin::Pin;
 
+use arkhe_l10n::Locale;
+use arkhe_usf::canonical::parse_strict_json_value;
 use serde_json::Value;
 use tokio::io::{
     AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
 };
 
-use crate::rpc::{handle_rpc_async_value, RuntimeHttpClient};
+use crate::rpc::{handle_rpc_async_value, parse_error_value, RuntimeHttpClient};
 
 /// Limite máximo em bytes de um quadro JSON-RPC 2.0 recebido via `stdio` (1 MiB).
 pub const MAX_STDIO_FRAME_BYTES: usize = 1024 * 1024;
@@ -109,27 +111,14 @@ where
             continue;
         }
 
-        let response = match serde_json::from_str::<Value>(trimmed) {
+        let response = match parse_strict_json_value(trimmed) {
             Ok(request) => {
                 if is_notification(&request) {
                     continue;
                 }
                 handle_rpc_async_value(&request, runtime).await
             }
-            Err(_) => {
-                let raw = crate::rpc::handle_rpc(trimmed);
-                serde_json::from_str::<Value>(&raw).unwrap_or_else(|_| {
-                    serde_json::json!({
-                        "jsonrpc": "2.0",
-                        "id": null,
-                        "error": {
-                            "code": -32700,
-                            "message": "Erro ao analisar JSON-RPC.",
-                            "data": {"error_code": "MCP_PARSE_ERROR"}
-                        }
-                    })
-                })
-            }
+            Err(_) => parse_error_value(Locale::active()),
         };
 
         let encoded = serde_json::to_string(&response)

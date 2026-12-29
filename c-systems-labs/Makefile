@@ -9,7 +9,7 @@ BIN_PLAIN := $(BUILD_DIR)/plain
 BIN_ASAN  := $(BUILD_DIR)/asan
 BIN_TSAN  := $(BUILD_DIR)/tsan
 
-MODULES := calculator text_editor shell memory_allocator http_server
+MODULES := calculator text_editor shell memory_allocator http_server arkhe_hog_perceptron
 
 .PHONY: all clean test test-plain test-asan test-tsan test-valgrind check-headers
 
@@ -41,6 +41,9 @@ $(BIN_PLAIN)/test_memory_allocator: src/memory_allocator.c tests/test_memory_all
 $(BIN_PLAIN)/test_http_server: src/http_server.c tests/test_http_server.c include/http_server.h tests/test_framework.h | $(BIN_PLAIN)
 	$(CC) $(CFLAGS_BASE) src/http_server.c tests/test_http_server.c $(LDFLAGS_PTHREAD) -o $@
 
+$(BIN_PLAIN)/test_arkhe_hog_perceptron: src/arkhe_hog_perceptron.c tests/test_arkhe_hog_perceptron.c include/arkhe_hog_perceptron.h tests/test_framework.h | $(BIN_PLAIN)
+	$(CC) $(CFLAGS_BASE) src/arkhe_hog_perceptron.c tests/test_arkhe_hog_perceptron.c -o $@
+
 # Build com ASan + UBSan
 $(BIN_ASAN)/test_calculator: src/calculator.c tests/test_calculator.c include/calculator.h tests/test_framework.h | $(BIN_ASAN)
 	$(CC) $(CFLAGS_ASAN) src/calculator.c tests/test_calculator.c -o $@
@@ -56,6 +59,9 @@ $(BIN_ASAN)/test_memory_allocator: src/memory_allocator.c tests/test_memory_allo
 
 $(BIN_ASAN)/test_http_server: src/http_server.c tests/test_http_server.c include/http_server.h tests/test_framework.h | $(BIN_ASAN)
 	$(CC) $(CFLAGS_ASAN) src/http_server.c tests/test_http_server.c $(LDFLAGS_PTHREAD) -o $@
+
+$(BIN_ASAN)/test_arkhe_hog_perceptron: src/arkhe_hog_perceptron.c tests/test_arkhe_hog_perceptron.c include/arkhe_hog_perceptron.h tests/test_framework.h | $(BIN_ASAN)
+	$(CC) $(CFLAGS_ASAN) src/arkhe_hog_perceptron.c tests/test_arkhe_hog_perceptron.c -o $@
 
 # Build com TSan para servidor HTTP concorrente
 $(BIN_TSAN)/test_http_server: src/http_server.c tests/test_http_server.c include/http_server.h tests/test_framework.h | $(BIN_TSAN)

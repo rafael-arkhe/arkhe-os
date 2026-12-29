@@ -12,7 +12,7 @@
   "external_aad_legacy_rejected": "AOS-AUTH-001/v1",
   "effect_hash_domain": "ARKHE/AOS-EFFECT/RECORD/v1",
   "canonical_digests": {
-    "cddl_sha256": "07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033",
+    "cddl_sha256": "256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a",
     "auth-capability-payload.cbor": {
       "bytes": 319,
       "sha256": "538fbabac2cd29252d3f0e56a52139609d43c3ddb154e36661e6db041f21412c"

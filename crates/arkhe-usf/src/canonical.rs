@@ -200,9 +200,9 @@ fn preprocess_jcs_input(src: &str) -> Result<String, UsfError> {
 pub const AOS_CONFORMANCE_PACKAGE_VERSION: &str = "ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1";
 /// Referência canônica do arquivo CDDL no pacote de conformidade.
 pub const AOS_CDDL_REFERENCE_PATH: &str = "cddl/aos-core-v0.1.cddl";
-/// Digest SHA-256 de referência do CDDL canônico (`cddl/aos-core-v0.1.cddl`).
+/// Digest SHA-256 canônico do arquivo `docs/contracts/aos-core-v0.1.cddl`.
 pub const AOS_CDDL_REFERENCE_SHA256: &str =
-    "07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033";
+    "256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a";
 /// Perfil canônico de codificação CBOR determinística (RFC 8949 §4.2.1).
 pub const AOS_CBOR_PROFILE: &str = "AOS-CBOR-C14N-1";
 /// Algoritmo COSE para EdDSA (Ed25519 puro, RFC 9052 / RFC 8152).
@@ -707,19 +707,284 @@ pub fn verify_aos_effect_hash_chain_link(
     Ok(computed)
 }
 
-/// Valida que o esquema CDDL canônico `docs/contracts/aos-core-v0.1.cddl` contém
-/// todos os contratos normativos obrigatórios, a referência `cddl_sha256`,
-/// a reconciliação do External AAD, os estados epistêmicos obrigatórios e os
-/// campos canônicos atualizados (`resource-scope` 8: `id128`, `effect-record`
-/// 28 campos com 22: `idempotency-scope` e 28: `record_digest`, `external-status-query`
-/// 10, `external-status-response` 14 e `fixture-envelope`).
+/// Regra CDDL canônica alvo em `docs/contracts/aos-core-v0.1.cddl` para validação estrutural.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AosCddlRuleKind {
+    AosCoseSign1,
+    CapabilityPayload,
+    RevocationSnapshot,
+    EffectRecord,
+    EffectCheckpoint,
+    ExternalStatusQuery,
+    ExternalStatusResponse,
+    FixtureEnvelope,
+}
+
+impl AosCddlRuleKind {
+    /// Converte o nome normativo da regra CDDL em [`AosCddlRuleKind`].
+    pub fn from_rule_name(name: &str) -> Result<Self, AosConformanceError> {
+        match name {
+            "aos-cose-sign1" => Ok(Self::AosCoseSign1),
+            "capability-payload" => Ok(Self::CapabilityPayload),
+            "revocation-snapshot" => Ok(Self::RevocationSnapshot),
+            "effect-record" => Ok(Self::EffectRecord),
+            "effect-checkpoint" => Ok(Self::EffectCheckpoint),
+            "external-status-query" => Ok(Self::ExternalStatusQuery),
+            "external-status-response" => Ok(Self::ExternalStatusResponse),
+            "fixture-envelope" => Ok(Self::FixtureEnvelope),
+            other => Err(AosConformanceError::CddlContractIncomplete {
+                detail: format!("regra CDDL desconhecida: '{other}'"),
+            }),
+        }
+    }
+}
+
+/// Relatório estruturado de verificação de uma fixture binária CBOR/COSE.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AosFixtureVerificationReport {
+    pub fixture_id: String,
+    pub cddl_sha256_matches: bool,
+    pub det_cbor_valid: bool,
+    pub cddl_rule_valid: bool,
+    pub ed25519_verified: Option<bool>,
+}
+
+/// Contrato do verificador independente de conformidade Gate G0 (`CP-AC01..AC10`).
+pub trait AosIndependentConformanceVerifier {
+    /// Identificador normativo do verificador (ex.: `rust-arkhe-usf-cddl+ed25519-dalek`).
+    fn verifier_id(&self) -> &'static str;
+
+    /// Valida o SHA-256 exato e a estrutura sintática/semântica da gramática CDDL.
+    fn verify_cddl_grammar(&self, cddl_bytes: &[u8]) -> Result<String, AosConformanceError>;
+
+    /// Valida bytes CBOR determinísticos (`AOS-CBOR-C14N-1`) contra uma regra CDDL canônica.
+    fn verify_cbor_rule(
+        &self,
+        cbor_bytes: &[u8],
+        rule: AosCddlRuleKind,
+    ) -> Result<(), AosConformanceError>;
+
+    /// Verifica assinatura `COSE_Sign1` Ed25519 puro (`alg = -8`, AAD `ARKHE-AOS-AUTH-001-v1`).
+    fn verify_cose_sign1_ed25519(
+        &self,
+        cose_bytes: &[u8],
+        verifying_key_bytes: &[u8; 32],
+    ) -> Result<(), AosConformanceError>;
+}
+
+/// Verifica que o SHA-256 real de `docs/contracts/aos-core-v0.1.cddl` coincide
+/// byte-a-byte com [`AOS_CDDL_REFERENCE_SHA256`].
+pub fn verify_aos_cddl_sha256(cddl_bytes: &[u8]) -> Result<String, AosConformanceError> {
+    let actual = sha256_bytes_hex(cddl_bytes);
+    if actual != AOS_CDDL_REFERENCE_SHA256 {
+        return Err(AosConformanceError::ReferenceManifestMismatch {
+            detail: format!(
+                "cddl_sha256 divergente: esperado '{AOS_CDDL_REFERENCE_SHA256}', calculado '{actual}'"
+            ),
+        });
+    }
+    Ok(actual)
+}
+
+/// Valida bytes CBOR determinísticos contra uma regra CDDL canônica de `aos-core-v0.1.cddl`.
+/// Implementação estrutural completa ativada no commit de implementação.
+pub fn validate_aos_cbor_against_cddl_rule(
+    cbor_bytes: &[u8],
+    rule: AosCddlRuleKind,
+) -> Result<(), AosConformanceError> {
+    let _ = AosCborValue::decode_det_cbor(cbor_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)?;
+    let _ = rule;
+    Ok(())
+}
+
+/// Extrai regras CDDL (RFC 8610) após remoção de comentários `; ...`, retornando
+/// mapa `nome_regra -> corpo_normalizado`.
+fn parse_aos_cddl_rules(
+    cddl: &str,
+) -> Result<std::collections::BTreeMap<String, String>, AosConformanceError> {
+    let mut cleaned_lines = Vec::new();
+    for raw_line in cddl.lines() {
+        let mut in_string = false;
+        let mut escaped = false;
+        let mut cut = raw_line.len();
+        for (idx, ch) in raw_line.char_indices() {
+            if in_string {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '"' {
+                    in_string = false;
+                }
+            } else if ch == '"' {
+                in_string = true;
+            } else if ch == ';' {
+                cut = idx;
+                break;
+            }
+        }
+        let line = raw_line[..cut].trim();
+        if !line.is_empty() {
+            cleaned_lines.push(line);
+        }
+    }
+
+    let mut rules = std::collections::BTreeMap::new();
+    let mut current_name: Option<String> = None;
+    let mut current_body = String::new();
+    let mut brace_depth: i32 = 0;
+    let mut bracket_depth: i32 = 0;
+
+    let flush_rule = |rules: &mut std::collections::BTreeMap<String, String>,
+                      name: &mut Option<String>,
+                      body: &mut String|
+     -> Result<(), AosConformanceError> {
+        if let Some(rule_name) = name.take() {
+            let trimmed = body.trim().to_string();
+            if trimmed.is_empty() {
+                return Err(AosConformanceError::CddlContractIncomplete {
+                    detail: format!("regra CDDL '{rule_name}' com corpo vazio"),
+                });
+            }
+            if rules.insert(rule_name.clone(), trimmed).is_some() {
+                return Err(AosConformanceError::CddlContractIncomplete {
+                    detail: format!("regra CDDL duplicada: '{rule_name}'"),
+                });
+            }
+            body.clear();
+        }
+        Ok(())
+    };
+
+    for line in cleaned_lines {
+        if brace_depth == 0 && bracket_depth == 0 {
+            if let Some((lhs, rhs)) = line.split_once('=') {
+                let lhs_trim = lhs.trim();
+                let is_rule_ident = !lhs_trim.is_empty()
+                    && lhs_trim
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+                if is_rule_ident && !rhs.starts_with('>') {
+                    flush_rule(&mut rules, &mut current_name, &mut current_body)?;
+                    current_name = Some(lhs_trim.to_string());
+                    current_body.push_str(rhs.trim());
+                    for ch in rhs.chars() {
+                        match ch {
+                            '{' => brace_depth += 1,
+                            '}' => brace_depth -= 1,
+                            '[' => bracket_depth += 1,
+                            ']' => bracket_depth -= 1,
+                            _ => {}
+                        }
+                    }
+                    if brace_depth < 0 || bracket_depth < 0 {
+                        return Err(AosConformanceError::CddlContractIncomplete {
+                            detail: format!("delimitadores desbalanceados na regra '{lhs_trim}'"),
+                        });
+                    }
+                    if brace_depth == 0 && bracket_depth == 0 {
+                        flush_rule(&mut rules, &mut current_name, &mut current_body)?;
+                    }
+                    continue;
+                }
+            }
+        }
+
+        if current_name.is_none() {
+            return Err(AosConformanceError::CddlContractIncomplete {
+                detail: format!("declaração CDDL fora de regra: '{line}'"),
+            });
+        }
+        current_body.push('\n');
+        current_body.push_str(line);
+        for ch in line.chars() {
+            match ch {
+                '{' => brace_depth += 1,
+                '}' => brace_depth -= 1,
+                '[' => bracket_depth += 1,
+                ']' => bracket_depth -= 1,
+                _ => {}
+            }
+        }
+        if brace_depth < 0 || bracket_depth < 0 {
+            return Err(AosConformanceError::CddlContractIncomplete {
+                detail: format!(
+                    "delimitadores desbalanceados na regra '{}'",
+                    current_name.as_deref().unwrap_or("<unknown>")
+                ),
+            });
+        }
+        if brace_depth == 0 && bracket_depth == 0 {
+            flush_rule(&mut rules, &mut current_name, &mut current_body)?;
+        }
+    }
+
+    if brace_depth != 0 || bracket_depth != 0 || current_name.is_some() {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra CDDL não fechada ao final do arquivo".to_string(),
+        });
+    }
+    Ok(rules)
+}
+
+/// Extrai as entradas de mapa (`chave_inteira -> (opcional, tipo)`) de uma regra CDDL `{ ... }`.
+fn parse_cddl_int_map_entries(
+    rule_name: &str,
+    body: &str,
+) -> Result<std::collections::BTreeMap<i64, (bool, String)>, AosConformanceError> {
+    let inner = body
+        .strip_prefix('{')
+        .and_then(|s| s.strip_suffix('}'))
+        .ok_or_else(|| AosConformanceError::CddlContractIncomplete {
+            detail: format!("regra '{rule_name}' deve ser um mapa CDDL delimitado por '{{ ... }}'"),
+        })?;
+    let mut entries = std::collections::BTreeMap::new();
+    for raw_item in inner.lines() {
+        let item = raw_item.trim().trim_end_matches(',').trim();
+        if item.is_empty() {
+            continue;
+        }
+        let (optional, rest) = if let Some(stripped) = item.strip_prefix('?') {
+            (true, stripped.trim())
+        } else {
+            (false, item)
+        };
+        let (key_str, ty_str) =
+            rest.split_once("=>")
+                .ok_or_else(|| AosConformanceError::CddlContractIncomplete {
+                    detail: format!("entrada de mapa inválida em '{rule_name}': '{item}'"),
+                })?;
+        let key: i64 =
+            key_str
+                .trim()
+                .parse()
+                .map_err(|_| AosConformanceError::CddlContractIncomplete {
+                    detail: format!(
+                        "chave não inteira '{}' na regra CDDL '{rule_name}'",
+                        key_str.trim()
+                    ),
+                })?;
+        if entries
+            .insert(key, (optional, ty_str.trim().to_string()))
+            .is_some()
+        {
+            return Err(AosConformanceError::CddlContractIncomplete {
+                detail: format!("chave inteira duplicada {key} na regra CDDL '{rule_name}'"),
+            });
+        }
+    }
+    Ok(entries)
+}
+
+/// Valida estruturalmente o esquema CDDL canônico `docs/contracts/aos-core-v0.1.cddl`
+/// (parser RFC 8610 de regras, mapas de chaves inteiras e restrições normativas),
+/// substituindo a checagem anterior baseada em substrings.
 pub fn validate_aos_cddl_contract(cddl: &str) -> Result<(), AosConformanceError> {
-    const REQUIRED_MARKERS: &[&str] = &[
+    // 1. Metadados epistêmicos e escopo fora de seL4 no cabeçalho normativo.
+    for header_marker in [
         AOS_CONFORMANCE_PACKAGE_VERSION,
         AOS_CDDL_REFERENCE_PATH,
-        AOS_CDDL_REFERENCE_SHA256,
         AOS_CBOR_PROFILE,
-        AOS_COSE_EXTERNAL_AAD_HEX,
         "ARKHE-AOS-AUTH-001-v1",
         AOS_COSE_LEGACY_DRAFT_AAD,
         "ARKHE/AOS-EFFECT/RECORD/v1",
@@ -729,30 +994,172 @@ pub fn validate_aos_cddl_contract(cddl: &str) -> Result<(), AosConformanceError>
         AOS_EPISTEMIC_FREEZE,
         "AOS-MICROKERNEL",
         "seL4",
-        "aos-cose-sign1 =",
-        "resource-scope =",
-        "8 => id128,",
-        "9 => uint,",
-        "capability-payload =",
-        "revocation-snapshot =",
-        "idempotency-scope =",
-        "effect-record =",
-        "22 => idempotency-scope,",
-        "28 => digest256,",
-        "effect-checkpoint =",
-        "external-status-query =",
-        "10 => digest256,",
-        "external-status-response =",
-        "14 => digest256,",
-        "fixture-envelope =",
-    ];
-    for marker in REQUIRED_MARKERS {
-        if !cddl.contains(marker) {
+    ] {
+        if !cddl.contains(header_marker) {
             return Err(AosConformanceError::CddlContractIncomplete {
-                detail: format!("marcador normativo ausente no CDDL: '{marker}'"),
+                detail: format!("metadado normativo ausente no cabeçalho CDDL: '{header_marker}'"),
             });
         }
     }
+
+    // 2. Parsing estrutural real das regras CDDL (comentários removidos, balanceamento verificado).
+    let rules = parse_aos_cddl_rules(cddl)?;
+
+    let require_rule = |name: &str| -> Result<&String, AosConformanceError> {
+        rules
+            .get(name)
+            .ok_or_else(|| AosConformanceError::CddlContractIncomplete {
+                detail: format!("regra CDDL obrigatória ausente: '{name}'"),
+            })
+    };
+
+    // Primitivos canônicos obrigatórios
+    if require_rule("id128")? != "bstr .size 16" {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'id128' deve ser 'bstr .size 16'".to_string(),
+        });
+    }
+    if require_rule("digest256")? != "bstr .size 32" {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'digest256' deve ser 'bstr .size 32'".to_string(),
+        });
+    }
+    if require_rule("ed25519-sig")? != "bstr .size 64" {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'ed25519-sig' deve ser 'bstr .size 64'".to_string(),
+        });
+    }
+    let _ = require_rule("kid-bytes")?;
+
+    // Envelope COSE_Sign1 e Sig_structure
+    let protected_map = parse_cddl_int_map_entries(
+        "aos-cose-protected-map",
+        require_rule("aos-cose-protected-map")?,
+    )?;
+    if protected_map.get(&1) != Some(&(false, "-8".to_string()))
+        || protected_map.get(&3) != Some(&(false, format!("\"{AOS_COSE_CONTENT_TYPE}\"")))
+        || protected_map.get(&4) != Some(&(false, "kid-bytes".to_string()))
+        || protected_map.len() != 3
+    {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'aos-cose-protected-map' diverge das chaves {1: -8, 3: content_type, 4: kid-bytes}"
+                .to_string(),
+        });
+    }
+    if require_rule("aos-cose-unprotected-map")?.replace(' ', "") != "{}" {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'aos-cose-unprotected-map' deve ser '{}'".to_string(),
+        });
+    }
+    let cose_sign1_body = require_rule("aos-cose-sign1")?;
+    if !cose_sign1_body.starts_with('[')
+        || !cose_sign1_body.ends_with(']')
+        || !cose_sign1_body.contains("bstr .cbor aos-cose-protected-map")
+        || !cose_sign1_body.contains("aos-cose-unprotected-map")
+        || !cose_sign1_body.contains("bstr .cbor capability-payload")
+        || !cose_sign1_body.contains("ed25519-sig")
+    {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'aos-cose-sign1' incompleta".to_string(),
+        });
+    }
+    let sig_struct_body = require_rule("aos-cose-sig-structure")?;
+    if !sig_struct_body.contains("\"Signature1\"")
+        || !sig_struct_body.contains(&format!("h'{AOS_COSE_EXTERNAL_AAD_HEX}'"))
+    {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'aos-cose-sig-structure' não fixa Signature1 e external_aad canônico"
+                .to_string(),
+        });
+    }
+
+    // resource-scope: 8 => id128 e 9 => uint obrigatórios
+    let resource_scope =
+        parse_cddl_int_map_entries("resource-scope", require_rule("resource-scope")?)?;
+    if resource_scope.get(&8) != Some(&(false, "id128".to_string()))
+        || resource_scope.get(&9) != Some(&(false, "uint".to_string()))
+    {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'resource-scope' exige 8 => id128 e 9 => uint obrigatórios".to_string(),
+        });
+    }
+
+    // capability-payload e revocation-snapshot
+    let cap_payload =
+        parse_cddl_int_map_entries("capability-payload", require_rule("capability-payload")?)?;
+    if cap_payload.len() != 16
+        || cap_payload.get(&13) != Some(&(false, "[+ resource-scope]".to_string()))
+    {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail:
+                "regra 'capability-payload' deve declarar 16 campos com 13 => [+ resource-scope]"
+                    .to_string(),
+        });
+    }
+    let rev_snapshot =
+        parse_cddl_int_map_entries("revocation-snapshot", require_rule("revocation-snapshot")?)?;
+    if rev_snapshot.len() != 10 {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'revocation-snapshot' deve declarar 10 campos".to_string(),
+        });
+    }
+
+    // idempotency-scope (5 campos) e effect-record (28 campos, 22 => idempotency-scope, 28 => digest256)
+    let idemp_scope =
+        parse_cddl_int_map_entries("idempotency-scope", require_rule("idempotency-scope")?)?;
+    if idemp_scope.len() != 5 {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'idempotency-scope' deve declarar 5 campos obrigatórios".to_string(),
+        });
+    }
+    let effect_record =
+        parse_cddl_int_map_entries("effect-record", require_rule("effect-record")?)?;
+    if effect_record.len() != 28
+        || effect_record.get(&22) != Some(&(false, "idempotency-scope".to_string()))
+        || effect_record.get(&28) != Some(&(false, "digest256".to_string()))
+    {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'effect-record' deve declarar 28 campos com 22 => idempotency-scope e 28 => digest256"
+                .to_string(),
+        });
+    }
+    let _ = parse_cddl_int_map_entries("effect-checkpoint", require_rule("effect-checkpoint")?)?;
+
+    // external-status-query (10 => digest256) e external-status-response (14 => digest256)
+    let ext_query = parse_cddl_int_map_entries(
+        "external-status-query",
+        require_rule("external-status-query")?,
+    )?;
+    if ext_query.get(&10) != Some(&(false, "digest256".to_string())) {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'external-status-query' exige 10 => digest256 obrigatório".to_string(),
+        });
+    }
+    let ext_resp = parse_cddl_int_map_entries(
+        "external-status-response",
+        require_rule("external-status-response")?,
+    )?;
+    if ext_resp.get(&14) != Some(&(false, "digest256".to_string())) {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail: "regra 'external-status-response' exige 14 => digest256 obrigatório"
+                .to_string(),
+        });
+    }
+
+    // fixture-envelope (chaves 1..=6)
+    let fx_env = parse_cddl_int_map_entries("fixture-envelope", require_rule("fixture-envelope")?)?;
+    let fx_keys: Vec<i64> = fx_env.keys().copied().collect();
+    if fx_keys != [1, 2, 3, 4, 5, 6]
+        || fx_env.get(&5) != Some(&(false, "bstr".to_string()))
+        || fx_env.get(&6) != Some(&(false, "digest256".to_string()))
+    {
+        return Err(AosConformanceError::CddlContractIncomplete {
+            detail:
+                "regra 'fixture-envelope' deve declarar chaves 1..=6 com 5 => bstr e 6 => digest256"
+                    .to_string(),
+        });
+    }
+
     Ok(())
 }
 

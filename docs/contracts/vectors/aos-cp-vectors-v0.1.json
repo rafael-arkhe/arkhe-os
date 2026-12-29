@@ -5,7 +5,7 @@
   "cddl_reference": {
     "path": "cddl/aos-core-v0.1.cddl",
     "local_path": "docs/contracts/aos-core-v0.1.cddl",
-    "cddl_sha256": "07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033",
+    "cddl_sha256": "256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a",
     "reference_status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED"
   },
   "cbor_profile": "AOS-CBOR-C14N-1",

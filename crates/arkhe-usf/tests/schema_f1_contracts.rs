@@ -693,8 +693,7 @@ fn usf_p7_workspace_integration_contracts_are_fail_closed() {
 // ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1 (Parte 2): Template + 46 Fixtures
 // ============================================================================
 
-const CANONICAL_CDDL_SHA256: &str =
-    "07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033";
+const CANONICAL_CDDL_SHA256: &str = arkhe_usf::AOS_CDDL_REFERENCE_SHA256;
 const CANONICAL_AUTH_PAYLOAD_SHA256: &str =
     "538fbabac2cd29252d3f0e56a52139609d43c3ddb154e36661e6db041f21412c";
 const CANONICAL_AUTH_PROTECTED_SHA256: &str =
@@ -1539,10 +1538,10 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
         compute_aos_effect_record_hash, sign_aos_cose_sign1, validate_aos_cddl_contract,
         validate_aos_reference_digests_manifest, verify_aos_effect_hash_chain_link, AosCborValue,
         AosConformanceError, AosCoseSign1Envelope, AosCoseSign1Verifier, DeterministicCbor,
-        AOS_CBOR_PROFILE, AOS_CDDL_REFERENCE_SHA256, AOS_CONFORMANCE_PACKAGE_VERSION,
-        AOS_COSE_ALG_EDDSA, AOS_COSE_CONTENT_TYPE, AOS_COSE_EXTERNAL_AAD,
-        AOS_COSE_EXTERNAL_AAD_HEX, AOS_COSE_LEGACY_DRAFT_AAD, AOS_DEFAULT_MAX_CBOR_BYTES,
-        AOS_EFFECT_HASH_DOMAIN, AOS_EFFECT_HASH_PROFILE, AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE,
+        AOS_CBOR_PROFILE, AOS_CONFORMANCE_PACKAGE_VERSION, AOS_COSE_ALG_EDDSA,
+        AOS_COSE_CONTENT_TYPE, AOS_COSE_EXTERNAL_AAD, AOS_COSE_EXTERNAL_AAD_HEX,
+        AOS_COSE_LEGACY_DRAFT_AAD, AOS_DEFAULT_MAX_CBOR_BYTES, AOS_EFFECT_HASH_DOMAIN,
+        AOS_EFFECT_HASH_PROFILE, AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE,
         AOS_EFFECT_RECORD_KEY_RECORD_DIGEST, AOS_EPISTEMIC_CDDL, AOS_EPISTEMIC_FREEZE,
         AOS_EPISTEMIC_IMPLEMENTATION, AOS_EPISTEMIC_STATUS,
     };
@@ -1556,16 +1555,26 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
 
     let cddl = std::fs::read_to_string(&cddl_path)
         .unwrap_or_else(|e| panic!("falha ao ler {}: {e}", cddl_path.display()));
+    arkhe_usf::verify_aos_cddl_sha256(cddl.as_bytes()).expect(
+        "SHA-256 de docs/contracts/aos-core-v0.1.cddl deve coincidir com AOS_CDDL_REFERENCE_SHA256",
+    );
     validate_aos_cddl_contract(&cddl)
-        .expect("CDDL canônico v0.1 deve satisfazer todos os marcadores");
+        .expect("CDDL canônico v0.1 deve satisfazer validação estrutural completa");
 
-    // Testes negativos do CDDL: remover marcadores obrigatórios falha fechado.
+    // Testes negativos do CDDL: adulterar bytes falha em verify_aos_cddl_sha256 e remover regras/campos falha fechado.
+    let mut tampered_cddl_bytes = cddl.as_bytes().to_vec();
+    tampered_cddl_bytes.push(b'\n');
+    assert!(matches!(
+        arkhe_usf::verify_aos_cddl_sha256(&tampered_cddl_bytes),
+        Err(AosConformanceError::ReferenceManifestMismatch { .. })
+    ));
+
     for required in [
         "ARKHE-AOS-AUTH-001-v1",
-        AOS_CDDL_REFERENCE_SHA256,
         "8 => id128,",
         "22 => idempotency-scope,",
         "28 => digest256,",
+        "14 => digest256,",
         "fixture-envelope =",
     ] {
         let corrupted_cddl = cddl.replace(required, "REMOVED");
@@ -1574,7 +1583,7 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
                 validate_aos_cddl_contract(&corrupted_cddl),
                 Err(AosConformanceError::CddlContractIncomplete { .. })
             ),
-            "remover marcador '{required}' do CDDL deve falhar fechado"
+            "remover estrutura '{required}' do CDDL deve falhar fechado"
         );
     }
 

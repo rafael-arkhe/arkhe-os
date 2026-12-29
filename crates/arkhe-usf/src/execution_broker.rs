@@ -7,21 +7,559 @@
 //! - `SEC-T-012` / `USF-SEC-I01`: validação *fail-closed* de baseline sob `RO_DIGEST_VERIFIED`.
 //! - Monotonicidade estrita de `sequence_no`, idempotência e timeout determinístico (`ec.timeout_ms`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use crate::canonical::{canonicalize_struct, sha256_digest};
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use serde::{Deserialize, Serialize};
+
+use crate::canonical::{canonicalize_struct, sha256_bytes_hex, sha256_digest};
 use crate::contracts::{
-    check_component_substitution, EventEnvelope, EvidenceContract, ExecutionContract,
-    ExecutionIsolationProfile, ExecutionScope, FhsAccessRequest, FhsMountPolicy, IdempotencyLedger,
-    LifecycleRecord, LifecycleState, ResourceBudget, SecurityBaselineVerdict, TrustZone,
-    UniversalComponentContract, UsfError, SCHEMA_EC_V1,
+    check_component_substitution, is_valid_sha256_digest, parse_utc_timestamp, EventEnvelope,
+    EvidenceContract, ExecutionContract, ExecutionIsolationProfile, ExecutionScope,
+    FhsAccessRequest, FhsMountPolicy, IdempotencyLedger, LifecycleRecord, LifecycleState,
+    ResourceBudget, SecurityBaselineVerdict, TrustZone, UniversalComponentContract, UsfError,
+    SCHEMA_EC_V1,
 };
 use crate::governance::{check_zone_budget, PolicyDecision, PolicyEngine, SettingsIntent};
 use crate::security_baseline_eval::enforce_security_baseline_for_boot_policy;
+
+/// Versão normativa do contrato `AOS-AUTH-001` no escopo do Gate G0.
+pub const AOS_AUTH_001_VERSION: &str = "AOS-AUTH-001/v0.1.0-rc1";
+/// Separador de domínio para cálculo de `arguments_digest` (`AUTH-G0-01`).
+pub const AOS_AUTH_001_ARGS_DOMAIN: &str = "AOS-AUTH-001:ARGS:v1";
+/// Separador de domínio para assinatura de `AosAuthDecision` (`AUTH-G0-01`).
+pub const AOS_AUTH_001_DECISION_DOMAIN: &str = "AOS-AUTH-001:DECISION:v1";
+/// Separador de domínio para assinatura de `ApprovalReference` (`AUTH-G0-04`).
+pub const AOS_AUTH_001_APPROVAL_DOMAIN: &str = "AOS-AUTH-001:APPROVAL:v1";
+/// Separador de domínio para encadeamento de delegação (`AUTH-G0-03`).
+pub const AOS_AUTH_001_DELEGATION_DOMAIN: &str = "AOS-AUTH-001:DELEGATION:v1";
+/// Separador de domínio para atestação Ed25519 de `ExecutionContract`.
+pub const AOS_AUTH_001_EC_DOMAIN: &str = "AOS-AUTH-001:EC:v1";
+/// Perfil de canonicalização obrigatório em `AosAuthDecision` (`AUTH-G0-01`).
+pub const AOS_AUTH_001_CANONICALIZATION_PROFILE: &str = "RFC8785-JCS:AOS-AUTH-001:ARGS:v1";
+/// Status epistêmico no escopo de contrato (nunca `VERIFIED_IN_SCOPE` antes de T4–T6 em `AOS-HW-REF-001`).
+pub const AOS_AUTH_001_EPISTEMIC_STATUS: &str = "IMPLEMENTED";
+/// Transição atômica única de linearização de `max_uses` (`AUTH-G0-03`).
+pub const AOS_AUTH_001_INTENT_TRANSITION: &str = "AUTHORIZED->INTENT_DURABLE";
+
+/// Veredito normativo do contrato `AOS-AUTH-001`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AosAuthVerdict {
+    Allow,
+    Deny,
+    Indeterminate,
+}
+
+/// Assinatura criptográfica Ed25519 com `key_id` explícito (`AUTH-G0-01`, `AUTH-G0-04`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionSignature {
+    pub algorithm: String,
+    pub key_id: String,
+    pub signature: String,
+}
+
+/// Identidade completa de início de processo para mitigar TOCTOU e reuso de PID (`AUTH-G0-02`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessStartIdentity {
+    pub pid: u32,
+    pub start_time_ns: u64,
+    pub boot_id: String,
+    pub uid: u32,
+    pub gid: u32,
+    pub binary_hash: String,
+}
+
+/// Aprovação humana vinculada criptograficamente à tupla de execução (`AUTH-G0-04`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalReference {
+    pub request_id: String,
+    pub arguments_digest: String,
+    pub target_resource: String,
+    pub action: String,
+    pub monotonic_deadline_ns: u64,
+    pub approver_id: String,
+    pub signature: DecisionSignature,
+}
+
+/// Capacidade verificável com cadeia de delegação e orçamento de usos (`AUTH-G0-03`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArkheCapability {
+    pub capability_id: String,
+    pub capability_digest: String,
+    pub issuer_id: String,
+    pub subject_id: String,
+    pub target_resource: String,
+    pub allowed_actions: Vec<String>,
+    pub max_uses: u64,
+    pub revocation_epoch: u64,
+    pub monotonic_deadline_ns: u64,
+    pub wall_clock_expires_at: String,
+    pub max_wall_clock_skew_ns: u64,
+    pub parent_capability_id: Option<String>,
+    pub delegation_depth: u32,
+    pub max_delegation_depth: u32,
+    pub delegation_chain_digest: String,
+}
+
+/// Decisão de autorização `AOS-AUTH-001` assinada em Ed25519 (`AUTH-G0-01..04`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AosAuthDecision {
+    pub contract_version: String,
+    pub decision_id: String,
+    pub request_id: String,
+    pub verdict: AosAuthVerdict,
+    pub capability_id: String,
+    pub capability_digest: String,
+    pub revocation_epoch: u64,
+    pub nonce: String,
+    pub target_resource: String,
+    pub action: String,
+    pub canonicalization_profile: String,
+    pub arguments_digest: String,
+    pub process_start_identity: ProcessStartIdentity,
+    pub monotonic_deadline_ns: u64,
+    pub wall_clock_expires_at: String,
+    pub max_wall_clock_skew_ns: u64,
+    pub requires_human_approval: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_reference: Option<ApprovalReference>,
+    pub decision_signature: DecisionSignature,
+}
+
+/// Solicitação de despacho verificada por `ATK-M06` antes de `INTENT_DURABLE` (`AUTH-G0-01..04`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AosDispatchRequest {
+    pub contract_version: String,
+    pub request_id: String,
+    pub decision_id: String,
+    pub capability_id: String,
+    pub capability_digest: String,
+    pub revocation_epoch: u64,
+    pub nonce: String,
+    pub target_resource: String,
+    pub action: String,
+    pub arguments: serde_json::Value,
+    pub process_start_identity: ProcessStartIdentity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_reference: Option<ApprovalReference>,
+}
+
+/// Reserva atômica gravada no ledger na transição `AUTHORIZED → INTENT_DURABLE` (`AUTH-G0-03`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IntentDurableReservation {
+    pub transition: String,
+    pub capability_id: String,
+    pub capability_digest: String,
+    pub decision_id: String,
+    pub request_id: String,
+    pub nonce: String,
+    pub use_sequence_token: u64,
+    pub max_uses: u64,
+    pub arguments_digest: String,
+    pub reserved_at_monotonic_ns: u64,
+}
+
+/// Lease de capacidade com controle atômico de linearização de `max_uses` (`AUTH-G0-03`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapabilityLease {
+    pub capability: ArkheCapability,
+    pub consumed_uses: u64,
+}
+
+/// Interface contratual de verificação e linearização `AOS-AUTH-001` (`ATK-M06`).
+pub trait AosAuthContract: Send + Sync {
+    /// Verifica `decision` e `dispatch` contra `observed_process` e efetiva a reserva
+    /// atômica `AUTHORIZED → INTENT_DURABLE` antes de qualquer despacho.
+    fn verify_and_reserve_intent(
+        &self,
+        decision: &AosAuthDecision,
+        dispatch: &AosDispatchRequest,
+        observed_process: &ProcessStartIdentity,
+    ) -> Result<IntentDurableReservation, UsfError>;
+}
+
+/// Calcula `arguments_digest` (`sha256:<64 hex>`) sobre JCS/RFC 8785 com separador de
+/// domínio `AOS-AUTH-001:ARGS:v1` (`AUTH-G0-01`).
+pub fn compute_arguments_digest(arguments: &serde_json::Value) -> Result<String, UsfError> {
+    let canonical = canonicalize_struct(arguments)?;
+    let material = format!("{AOS_AUTH_001_ARGS_DOMAIN}:{canonical}");
+    Ok(sha256_digest(material.as_bytes()))
+}
+
+#[derive(Serialize)]
+struct UnsignedCapabilityPayload<'a> {
+    capability_id: &'a str,
+    issuer_id: &'a str,
+    subject_id: &'a str,
+    target_resource: &'a str,
+    allowed_actions: &'a [String],
+    max_uses: u64,
+    revocation_epoch: u64,
+    monotonic_deadline_ns: u64,
+    wall_clock_expires_at: &'a str,
+    max_wall_clock_skew_ns: u64,
+    parent_capability_id: &'a Option<String>,
+    delegation_depth: u32,
+    max_delegation_depth: u32,
+}
+
+/// Calcula `capability_digest` (`sha256:<64 hex>`) canônico sobre os campos normativos
+/// de `ArkheCapability` (`AUTH-G0-02`, `AUTH-G0-03`).
+pub fn compute_capability_digest(capability: &ArkheCapability) -> Result<String, UsfError> {
+    let payload = UnsignedCapabilityPayload {
+        capability_id: &capability.capability_id,
+        issuer_id: &capability.issuer_id,
+        subject_id: &capability.subject_id,
+        target_resource: &capability.target_resource,
+        allowed_actions: &capability.allowed_actions,
+        max_uses: capability.max_uses,
+        revocation_epoch: capability.revocation_epoch,
+        monotonic_deadline_ns: capability.monotonic_deadline_ns,
+        wall_clock_expires_at: &capability.wall_clock_expires_at,
+        max_wall_clock_skew_ns: capability.max_wall_clock_skew_ns,
+        parent_capability_id: &capability.parent_capability_id,
+        delegation_depth: capability.delegation_depth,
+        max_delegation_depth: capability.max_delegation_depth,
+    };
+    let canonical = canonicalize_struct(&payload)?;
+    let material = format!("AOS-AUTH-001:CAPABILITY:v1:{canonical}");
+    Ok(sha256_digest(material.as_bytes()))
+}
+
+/// Calcula o digest encadeado da delegação (`AUTH-G0-03`).
+pub fn compute_delegation_chain_digest(
+    parent_chain_digest: Option<&str>,
+    capability_digest: &str,
+) -> String {
+    let parent = parent_chain_digest.unwrap_or("ROOT");
+    let material = format!("{AOS_AUTH_001_DELEGATION_DOMAIN}:{parent}:{capability_digest}");
+    sha256_digest(material.as_bytes())
+}
+
+#[derive(Serialize)]
+struct ApprovalSigningTuple<'a> {
+    request_id: &'a str,
+    arguments_digest: &'a str,
+    target_resource: &'a str,
+    action: &'a str,
+    monotonic_deadline_ns: u64,
+    approver_id: &'a str,
+}
+
+/// Assina uma `ApprovalReference` em Ed25519 vinculando a tupla
+/// `(request_id, arguments_digest, target_resource, action, monotonic_deadline_ns, approver_id)`
+/// (`AUTH-G0-04`).
+#[allow(clippy::too_many_arguments)]
+pub fn sign_approval_reference(
+    request_id: impl Into<String>,
+    arguments_digest: impl Into<String>,
+    target_resource: impl Into<String>,
+    action: impl Into<String>,
+    monotonic_deadline_ns: u64,
+    approver_id: impl Into<String>,
+    key_id: impl Into<String>,
+    signing_key: &SigningKey,
+) -> Result<ApprovalReference, UsfError> {
+    let request_id = request_id.into();
+    let arguments_digest = arguments_digest.into();
+    let target_resource = target_resource.into();
+    let action = action.into();
+    let approver_id = approver_id.into();
+    let key_id = key_id.into();
+
+    let tuple = ApprovalSigningTuple {
+        request_id: &request_id,
+        arguments_digest: &arguments_digest,
+        target_resource: &target_resource,
+        action: &action,
+        monotonic_deadline_ns,
+        approver_id: &approver_id,
+    };
+    let canonical = canonicalize_struct(&tuple)?;
+    let material = format!("{AOS_AUTH_001_APPROVAL_DOMAIN}:{canonical}");
+    let sig = signing_key.sign(material.as_bytes());
+
+    Ok(ApprovalReference {
+        request_id,
+        arguments_digest,
+        target_resource,
+        action,
+        monotonic_deadline_ns,
+        approver_id,
+        signature: DecisionSignature {
+            algorithm: "Ed25519".to_string(),
+            key_id,
+            signature: hex::encode(sig.to_bytes()),
+        },
+    })
+}
+
+#[derive(Serialize)]
+struct UnsignedAuthDecision<'a> {
+    contract_version: &'a str,
+    decision_id: &'a str,
+    request_id: &'a str,
+    verdict: AosAuthVerdict,
+    capability_id: &'a str,
+    capability_digest: &'a str,
+    revocation_epoch: u64,
+    nonce: &'a str,
+    target_resource: &'a str,
+    action: &'a str,
+    canonicalization_profile: &'a str,
+    arguments_digest: &'a str,
+    process_start_identity: &'a ProcessStartIdentity,
+    monotonic_deadline_ns: u64,
+    wall_clock_expires_at: &'a str,
+    max_wall_clock_skew_ns: u64,
+    requires_human_approval: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    approval_reference: &'a Option<ApprovalReference>,
+}
+
+impl ProcessStartIdentity {
+    /// Valida *fail-closed* todos os campos de `ProcessStartIdentity` (`AUTH-G0-02`).
+    pub fn validate(&self) -> Result<(), UsfError> {
+        if self.pid == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: "ProcessStartIdentity.pid deve ser >= 1 (AUTH-G0-02)".to_string(),
+            });
+        }
+        if self.start_time_ns == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: "ProcessStartIdentity.start_time_ns deve ser >= 1 (AUTH-G0-02)".to_string(),
+            });
+        }
+        if self.boot_id.trim().is_empty() {
+            return Err(UsfError::SchemaValidation {
+                detail: "ProcessStartIdentity.boot_id é obrigatório (AUTH-G0-02)".to_string(),
+            });
+        }
+        if !is_valid_sha256_digest(&self.binary_hash) {
+            return Err(UsfError::SchemaValidation {
+                detail: "ProcessStartIdentity.binary_hash deve seguir sha256:<64 hex> (AUTH-G0-02)"
+                    .to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+impl ArkheCapability {
+    /// Valida *fail-closed* os invariantes de `ArkheCapability` (`AUTH-G0-02..04`).
+    pub fn validate(&self) -> Result<(), UsfError> {
+        if self.capability_id.trim().is_empty()
+            || self.issuer_id.trim().is_empty()
+            || self.subject_id.trim().is_empty()
+            || self.target_resource.trim().is_empty()
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: "ArkheCapability exige capability_id, issuer_id, subject_id e target_resource preenchidos"
+                    .to_string(),
+            });
+        }
+        if self.allowed_actions.is_empty()
+            || self.allowed_actions.iter().any(|a| a.trim().is_empty())
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: "ArkheCapability.allowed_actions deve conter ao menos uma ação não vazia"
+                    .to_string(),
+            });
+        }
+        if self.max_uses == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: "ArkheCapability.max_uses deve ser >= 1 (AUTH-G0-03)".to_string(),
+            });
+        }
+        if self.monotonic_deadline_ns == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: "ArkheCapability.monotonic_deadline_ns deve ser >= 1 (AUTH-G0-04)"
+                    .to_string(),
+            });
+        }
+        parse_utc_timestamp(&self.wall_clock_expires_at).map_err(|_| {
+            UsfError::SchemaValidation {
+                detail: format!(
+                    "ArkheCapability.wall_clock_expires_at '{}' inválido (esperado RFC 3339 UTC)",
+                    self.wall_clock_expires_at
+                ),
+            }
+        })?;
+        if self.delegation_depth > self.max_delegation_depth {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "ArkheCapability '{}' excede max_delegation_depth ({} > {}) (AUTH-G0-03)",
+                    self.capability_id, self.delegation_depth, self.max_delegation_depth
+                ),
+            });
+        }
+        match (&self.parent_capability_id, self.delegation_depth) {
+            (None, 0) => {}
+            (Some(parent), depth) if depth > 0 && !parent.trim().is_empty() => {}
+            _ => {
+                return Err(UsfError::SchemaValidation {
+                    detail: format!(
+                        "ArkheCapability '{}' possui parent_capability_id incompatível com delegation_depth={} (AUTH-G0-03)",
+                        self.capability_id, self.delegation_depth
+                    ),
+                });
+            }
+        }
+        let expected_digest = compute_capability_digest(self)?;
+        if self.capability_digest != expected_digest {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "ArkheCapability '{}' possui capability_digest divergente do corpo canônico",
+                    self.capability_id
+                ),
+            });
+        }
+        if !is_valid_sha256_digest(&self.delegation_chain_digest) {
+            return Err(UsfError::SchemaValidation {
+                detail: "ArkheCapability.delegation_chain_digest deve seguir sha256:<64 hex>"
+                    .to_string(),
+            });
+        }
+        Ok(())
+    }
+}
+
+fn verify_ed25519_sig(
+    sig: &DecisionSignature,
+    payload: &[u8],
+    verifying_keys: &BTreeMap<String, VerifyingKey>,
+    context: &str,
+) -> Result<(), UsfError> {
+    if sig.algorithm != "Ed25519" {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{context}: algoritmo '{}' rejeitado (esperado Ed25519)",
+                sig.algorithm
+            ),
+        });
+    }
+    if sig.key_id.trim().is_empty() {
+        return Err(UsfError::PolicyDenied {
+            detail: format!("{context}: key_id ausente na assinatura Ed25519"),
+        });
+    }
+    let Some(vk) = verifying_keys.get(&sig.key_id) else {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{context}: key_id '{}' desconhecido ou revogado",
+                sig.key_id
+            ),
+        });
+    };
+    let raw_sig = hex::decode(&sig.signature).map_err(|_| UsfError::PolicyDenied {
+        detail: format!("{context}: assinatura Ed25519 não é hexadecimal válido"),
+    })?;
+    let sig_bytes: [u8; 64] = raw_sig.try_into().map_err(|_| UsfError::PolicyDenied {
+        detail: format!("{context}: assinatura Ed25519 deve possuir exatamente 64 bytes"),
+    })?;
+    let signature = Signature::from_bytes(&sig_bytes);
+    vk.verify(payload, &signature)
+        .map_err(|_| UsfError::PolicyDenied {
+            detail: format!(
+                "{context}: assinatura Ed25519 inválida para key_id '{}'",
+                sig.key_id
+            ),
+        })
+}
+
+fn verify_decision_signature(
+    decision: &AosAuthDecision,
+    verifying_keys: &BTreeMap<String, VerifyingKey>,
+) -> Result<(), UsfError> {
+    let unsigned = UnsignedAuthDecision {
+        contract_version: &decision.contract_version,
+        decision_id: &decision.decision_id,
+        request_id: &decision.request_id,
+        verdict: decision.verdict,
+        capability_id: &decision.capability_id,
+        capability_digest: &decision.capability_digest,
+        revocation_epoch: decision.revocation_epoch,
+        nonce: &decision.nonce,
+        target_resource: &decision.target_resource,
+        action: &decision.action,
+        canonicalization_profile: &decision.canonicalization_profile,
+        arguments_digest: &decision.arguments_digest,
+        process_start_identity: &decision.process_start_identity,
+        monotonic_deadline_ns: decision.monotonic_deadline_ns,
+        wall_clock_expires_at: &decision.wall_clock_expires_at,
+        max_wall_clock_skew_ns: decision.max_wall_clock_skew_ns,
+        requires_human_approval: decision.requires_human_approval,
+        approval_reference: &decision.approval_reference,
+    };
+    let canonical = canonicalize_struct(&unsigned)?;
+    let material = format!("{AOS_AUTH_001_DECISION_DOMAIN}:{canonical}");
+    verify_ed25519_sig(
+        &decision.decision_signature,
+        material.as_bytes(),
+        verifying_keys,
+        "AOS-AUTH-001/AuthorizationDecision",
+    )
+}
+
+fn verify_approval_signature(
+    approval: &ApprovalReference,
+    approver_keys: &BTreeMap<String, VerifyingKey>,
+) -> Result<(), UsfError> {
+    if approval.request_id.trim().is_empty()
+        || approval.target_resource.trim().is_empty()
+        || approval.action.trim().is_empty()
+        || approval.approver_id.trim().is_empty()
+        || approval.monotonic_deadline_ns == 0
+        || !is_valid_sha256_digest(&approval.arguments_digest)
+    {
+        return Err(UsfError::SchemaValidation {
+            detail:
+                "ApprovalReference contém campos obrigatórios ausentes ou inválidos (AUTH-G0-04)"
+                    .to_string(),
+        });
+    }
+    let tuple = ApprovalSigningTuple {
+        request_id: &approval.request_id,
+        arguments_digest: &approval.arguments_digest,
+        target_resource: &approval.target_resource,
+        action: &approval.action,
+        monotonic_deadline_ns: approval.monotonic_deadline_ns,
+        approver_id: &approval.approver_id,
+    };
+    let canonical = canonicalize_struct(&tuple)?;
+    let material = format!("{AOS_AUTH_001_APPROVAL_DOMAIN}:{canonical}");
+    verify_ed25519_sig(
+        &approval.signature,
+        material.as_bytes(),
+        approver_keys,
+        "AOS-AUTH-001/ApprovalReference",
+    )
+}
+
+fn derive_broker_signing_key(broker_id: &str, key_seed: &str) -> (String, SigningKey) {
+    let seed_hex =
+        sha256_bytes_hex(format!("AOS-AUTH-001:BROKER-KEY:v1:{broker_id}:{key_seed}").as_bytes());
+    let seed_bytes = hex::decode(&seed_hex).expect("sha256_bytes_hex sempre produz 64 hex");
+    let seed_array: [u8; 32] = seed_bytes
+        .try_into()
+        .expect("sha256_bytes_hex sempre produz 32 bytes");
+    let signing_key = SigningKey::from_bytes(&seed_array);
+    let pk_digest = sha256_bytes_hex(&signing_key.verifying_key().to_bytes());
+    let key_id = format!("aos-ed25519-{}", &pk_digest[..16]);
+    (key_id, signing_key)
+}
 
 /// Resultado de execução devolvido pelo `ExecutionBroker`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,10 +571,15 @@ pub struct ExecutionOutcome {
 }
 
 /// Relógio monotônico injetável utilizado pelo `ExecutionBroker` para enforçar
-/// `ec.timeout_ms` de modo determinístico e *fail-closed*.
+/// `ec.timeout_ms` e `monotonic_deadline_ns` de modo determinístico e *fail-closed*.
 pub trait ExecutionClock: fmt::Debug + Send + Sync {
     /// Retorna o instante atual em milissegundos em uma escala monotônica.
     fn now_ms(&self) -> u64;
+
+    /// Retorna o instante atual em nanossegundos em uma escala monotônica.
+    fn now_ns(&self) -> u64 {
+        self.now_ms().saturating_mul(1_000_000)
+    }
 }
 
 /// Relógio monotônico padrão baseado em `std::time::Instant`.
@@ -62,6 +605,10 @@ impl Default for MonotonicSystemClock {
 impl ExecutionClock for MonotonicSystemClock {
     fn now_ms(&self) -> u64 {
         u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn now_ns(&self) -> u64 {
+        u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX)
     }
 }
 
@@ -96,49 +643,422 @@ impl ExecutionClock for DeterministicClock {
     }
 }
 
-/// Único ponto autorizado a emitir `EC` autenticado e iniciar execuções (`USF-I04`).
 #[derive(Debug)]
+struct AosAuthRuntimeState {
+    revocation_epoch: u64,
+    leases: BTreeMap<String, CapabilityLease>,
+    used_nonces: BTreeSet<String>,
+    intent_ledger: Vec<IntentDurableReservation>,
+}
+
+/// Único ponto autorizado a emitir `EC` autenticado e iniciar execuções (`USF-I04`, `AOS-AUTH-001`).
 pub struct ExecutionBroker {
     broker_id: String,
-    broker_secret: String,
+    signing_key: SigningKey,
+    key_id: String,
+    verifying_keys: BTreeMap<String, VerifyingKey>,
+    approver_keys: BTreeMap<String, VerifyingKey>,
     counter: u64,
     idempotency: IdempotencyLedger<(String, Vec<u8>)>,
     last_sequence_by_stream: BTreeMap<String, u64>,
     clock: Arc<dyn ExecutionClock>,
+    auth_state: Arc<Mutex<AosAuthRuntimeState>>,
+}
+
+impl fmt::Debug for ExecutionBroker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExecutionBroker")
+            .field("broker_id", &self.broker_id)
+            .field("key_id", &self.key_id)
+            .field("counter", &self.counter)
+            .field("registered_verifying_keys", &self.verifying_keys.len())
+            .field("registered_approver_keys", &self.approver_keys.len())
+            .field("clock", &self.clock)
+            .finish()
+    }
 }
 
 impl ExecutionBroker {
-    pub fn new(broker_id: impl Into<String>, broker_secret: impl Into<String>) -> Self {
-        Self::with_clock(
-            broker_id,
-            broker_secret,
-            Arc::new(MonotonicSystemClock::new()),
-        )
+    /// Constrói um `ExecutionBroker` derivando deterministicamente um par de chaves Ed25519
+    /// com `key_id` explícito a partir de `(broker_id, key_seed)` (substituindo o antigo
+    /// esquema simétrico sem `key_id`/`revocation_epoch`).
+    pub fn new(broker_id: impl Into<String>, key_seed: impl Into<String>) -> Self {
+        Self::with_clock(broker_id, key_seed, Arc::new(MonotonicSystemClock::new()))
     }
 
     /// Constrói um `ExecutionBroker` com relógio explícito (ex.: `DeterministicClock`).
     pub fn with_clock(
         broker_id: impl Into<String>,
-        broker_secret: impl Into<String>,
+        key_seed: impl Into<String>,
         clock: Arc<dyn ExecutionClock>,
     ) -> Self {
+        let broker_id = broker_id.into();
+        let key_seed = key_seed.into();
+        let (key_id, signing_key) = derive_broker_signing_key(&broker_id, &key_seed);
+        Self::with_signing_key(broker_id, key_id, signing_key, 0, clock)
+    }
+
+    /// Constrói um `ExecutionBroker` com chave Ed25519 explícita, `key_id` e
+    /// `revocation_epoch` inicial (`AOS-AUTH-001`).
+    pub fn with_signing_key(
+        broker_id: impl Into<String>,
+        key_id: impl Into<String>,
+        signing_key: SigningKey,
+        initial_revocation_epoch: u64,
+        clock: Arc<dyn ExecutionClock>,
+    ) -> Self {
+        let key_id = key_id.into();
+        let mut verifying_keys = BTreeMap::new();
+        verifying_keys.insert(key_id.clone(), signing_key.verifying_key());
         Self {
             broker_id: broker_id.into(),
-            broker_secret: broker_secret.into(),
+            signing_key,
+            key_id,
+            verifying_keys,
+            approver_keys: BTreeMap::new(),
             counter: 0,
             idempotency: IdempotencyLedger::new(),
             last_sequence_by_stream: BTreeMap::new(),
             clock,
+            auth_state: Arc::new(Mutex::new(AosAuthRuntimeState {
+                revocation_epoch: initial_revocation_epoch,
+                leases: BTreeMap::new(),
+                used_nonces: BTreeSet::new(),
+                intent_ledger: Vec::new(),
+            })),
         }
     }
 
-    /// Substitui o relógio utilizado para medir `ec.timeout_ms`.
+    /// Substitui o relógio utilizado para medir `ec.timeout_ms` e `monotonic_deadline_ns`.
     pub fn set_clock(&mut self, clock: Arc<dyn ExecutionClock>) {
         self.clock = clock;
     }
 
     pub fn broker_id(&self) -> &str {
         &self.broker_id
+    }
+
+    /// Identificador da chave Ed25519 ativa deste broker (`AOS-AUTH-001`).
+    pub fn key_id(&self) -> &str {
+        &self.key_id
+    }
+
+    /// Chave pública Ed25519 ativa deste broker (`AOS-AUTH-001`).
+    pub fn verifying_key(&self) -> VerifyingKey {
+        self.signing_key.verifying_key()
+    }
+
+    /// Registra uma chave pública Ed25519 autorizada para assinaturas de aprovação humana (`AUTH-G0-04`).
+    pub fn register_approver_key(
+        &mut self,
+        key_id: impl Into<String>,
+        verifying_key: VerifyingKey,
+    ) {
+        self.approver_keys.insert(key_id.into(), verifying_key);
+    }
+
+    /// Retorna a época de revogação monotônica atual (`AUTH-G0-02`).
+    pub fn current_revocation_epoch(&self) -> Result<u64, UsfError> {
+        let state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+        Ok(state.revocation_epoch)
+    }
+
+    /// Avança monotonicamente a época de revogação (`AUTH-G0-02`), invalidando
+    /// decisões, capacidades e contratos emitidos em épocas anteriores.
+    pub fn advance_revocation_epoch(&self, new_epoch: u64) -> Result<u64, UsfError> {
+        let mut state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+        if new_epoch < state.revocation_epoch {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "rollback de revocation_epoch rejeitado fail-closed ({new_epoch} < {}) (AUTH-G0-02)",
+                    state.revocation_epoch
+                ),
+            });
+        }
+        state.revocation_epoch = new_epoch;
+        Ok(state.revocation_epoch)
+    }
+
+    /// Registra uma `ArkheCapability` validando cadeia de delegação, profundidade máxima
+    /// e época de revogação (`AUTH-G0-02`, `AUTH-G0-03`).
+    pub fn register_capability(
+        &self,
+        capability: ArkheCapability,
+    ) -> Result<CapabilityLease, UsfError> {
+        capability.validate()?;
+        let mut state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+        if capability.revocation_epoch < state.revocation_epoch {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "ArkheCapability '{}' emitida em revocation_epoch defasado ({} < {}) (AUTH-G0-02)",
+                    capability.capability_id, capability.revocation_epoch, state.revocation_epoch
+                ),
+            });
+        }
+        if let Some(ref parent_id) = capability.parent_capability_id {
+            let Some(parent_lease) = state.leases.get(parent_id) else {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "ArkheCapability '{}' referencia parent_capability_id '{}' inexistente (AUTH-G0-03)",
+                        capability.capability_id, parent_id
+                    ),
+                });
+            };
+            let parent = &parent_lease.capability;
+            if capability.delegation_depth != parent.delegation_depth.saturating_add(1) {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "ArkheCapability '{}' possui delegation_depth={} incompatível com pai '{}' (depth={}) (AUTH-G0-03)",
+                        capability.capability_id,
+                        capability.delegation_depth,
+                        parent_id,
+                        parent.delegation_depth
+                    ),
+                });
+            }
+            if capability.max_delegation_depth > parent.max_delegation_depth {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "delegação '{}' tentou ampliar max_delegation_depth ({} > {}) (AUTH-G0-03)",
+                        capability.capability_id,
+                        capability.max_delegation_depth,
+                        parent.max_delegation_depth
+                    ),
+                });
+            }
+            if capability.max_uses > parent.max_uses {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "delegação '{}' tentou ampliar max_uses ({} > {}) (AUTH-G0-03)",
+                        capability.capability_id, capability.max_uses, parent.max_uses
+                    ),
+                });
+            }
+            if capability.monotonic_deadline_ns > parent.monotonic_deadline_ns {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "delegação '{}' tentou ampliar monotonic_deadline_ns ({} > {}) (AUTH-G0-03)",
+                        capability.capability_id,
+                        capability.monotonic_deadline_ns,
+                        parent.monotonic_deadline_ns
+                    ),
+                });
+            }
+            let expected_chain = compute_delegation_chain_digest(
+                Some(&parent.delegation_chain_digest),
+                &capability.capability_digest,
+            );
+            if capability.delegation_chain_digest != expected_chain {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "ArkheCapability '{}' possui delegation_chain_digest divergente da cadeia do pai '{}' (AUTH-G0-03)",
+                        capability.capability_id, parent_id
+                    ),
+                });
+            }
+        } else {
+            let expected_chain =
+                compute_delegation_chain_digest(None, &capability.capability_digest);
+            if capability.delegation_chain_digest != expected_chain {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "ArkheCapability raiz '{}' possui delegation_chain_digest inválido (AUTH-G0-03)",
+                        capability.capability_id
+                    ),
+                });
+            }
+        }
+
+        let lease = CapabilityLease {
+            capability: capability.clone(),
+            consumed_uses: 0,
+        };
+        state
+            .leases
+            .insert(capability.capability_id.clone(), lease.clone());
+        Ok(lease)
+    }
+
+    /// Emite uma `AosAuthDecision` assinada em Ed25519 vinculando `arguments_digest`,
+    /// `capability_digest`, `revocation_epoch`, `nonce`, `process_start_identity`,
+    /// `monotonic_deadline_ns` e `approval_reference` (`AUTH-G0-01..04`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn issue_auth_decision(
+        &self,
+        capability_id: &str,
+        decision_id: impl Into<String>,
+        request_id: impl Into<String>,
+        action: impl Into<String>,
+        arguments: &serde_json::Value,
+        nonce: impl Into<String>,
+        process_start_identity: ProcessStartIdentity,
+        requires_human_approval: bool,
+        approval_reference: Option<ApprovalReference>,
+    ) -> Result<AosAuthDecision, UsfError> {
+        process_start_identity.validate()?;
+        let action = action.into();
+        let nonce = nonce.into();
+        let decision_id = decision_id.into();
+        let request_id = request_id.into();
+
+        if nonce.len() < 16 || nonce.len() > 128 {
+            return Err(UsfError::SchemaValidation {
+                detail: "AosAuthDecision.nonce deve possuir entre 16 e 128 caracteres (AUTH-G0-02)"
+                    .to_string(),
+            });
+        }
+
+        let arguments_digest = compute_arguments_digest(arguments)?;
+        let (capability, current_epoch) = {
+            let state = self
+                .auth_state
+                .lock()
+                .map_err(|_| UsfError::ExecutionFailed {
+                    detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)"
+                        .to_string(),
+                })?;
+            let Some(lease) = state.leases.get(capability_id) else {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!("ArkheCapability '{capability_id}' não registrada no broker"),
+                });
+            };
+            (lease.capability.clone(), state.revocation_epoch)
+        };
+
+        if capability.revocation_epoch < current_epoch {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "ArkheCapability '{}' revogada (epoch {} < {}) (AUTH-G0-02)",
+                    capability.capability_id, capability.revocation_epoch, current_epoch
+                ),
+            });
+        }
+        if !capability.allowed_actions.iter().any(|a| a == &action) {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "ação '{}' não autorizada pela capacidade '{}'",
+                    action, capability.capability_id
+                ),
+            });
+        }
+
+        let unsigned = UnsignedAuthDecision {
+            contract_version: AOS_AUTH_001_VERSION,
+            decision_id: &decision_id,
+            request_id: &request_id,
+            verdict: AosAuthVerdict::Allow,
+            capability_id: &capability.capability_id,
+            capability_digest: &capability.capability_digest,
+            revocation_epoch: current_epoch,
+            nonce: &nonce,
+            target_resource: &capability.target_resource,
+            action: &action,
+            canonicalization_profile: AOS_AUTH_001_CANONICALIZATION_PROFILE,
+            arguments_digest: &arguments_digest,
+            process_start_identity: &process_start_identity,
+            monotonic_deadline_ns: capability.monotonic_deadline_ns,
+            wall_clock_expires_at: &capability.wall_clock_expires_at,
+            max_wall_clock_skew_ns: capability.max_wall_clock_skew_ns,
+            requires_human_approval,
+            approval_reference: &approval_reference,
+        };
+        let canonical = canonicalize_struct(&unsigned)?;
+        let material = format!("{AOS_AUTH_001_DECISION_DOMAIN}:{canonical}");
+        let sig = self.signing_key.sign(material.as_bytes());
+
+        Ok(AosAuthDecision {
+            contract_version: AOS_AUTH_001_VERSION.to_string(),
+            decision_id,
+            request_id,
+            verdict: AosAuthVerdict::Allow,
+            capability_id: capability.capability_id,
+            capability_digest: capability.capability_digest,
+            revocation_epoch: current_epoch,
+            nonce,
+            target_resource: capability.target_resource,
+            action,
+            canonicalization_profile: AOS_AUTH_001_CANONICALIZATION_PROFILE.to_string(),
+            arguments_digest,
+            process_start_identity,
+            monotonic_deadline_ns: capability.monotonic_deadline_ns,
+            wall_clock_expires_at: capability.wall_clock_expires_at,
+            max_wall_clock_skew_ns: capability.max_wall_clock_skew_ns,
+            requires_human_approval,
+            approval_reference,
+            decision_signature: DecisionSignature {
+                algorithm: "Ed25519".to_string(),
+                key_id: self.key_id.clone(),
+                signature: hex::encode(sig.to_bytes()),
+            },
+        })
+    }
+
+    /// Snapshot imutável das reservas `AUTHORIZED → INTENT_DURABLE` gravadas no ledger.
+    pub fn intent_ledger_snapshot(&self) -> Result<Vec<IntentDurableReservation>, UsfError> {
+        let state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+        Ok(state.intent_ledger.clone())
+    }
+
+    /// Consulta o estado atual de um `CapabilityLease` registrado no broker.
+    pub fn capability_lease(
+        &self,
+        capability_id: &str,
+    ) -> Result<Option<CapabilityLease>, UsfError> {
+        let state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+        Ok(state.leases.get(capability_id).cloned())
+    }
+
+    /// Ponto de despacho `ATK-M06`: aplica todas as verificações fail-closed `AUTH-G0-01..04`,
+    /// lineariza atomicamente `AUTHORIZED → INTENT_DURABLE` gravando `use_sequence_token`
+    /// no ledger antes do despacho, e somente então aciona `executor`.
+    pub fn dispatch_authorized<F>(
+        &self,
+        decision: &AosAuthDecision,
+        dispatch: &AosDispatchRequest,
+        observed_process: &ProcessStartIdentity,
+        executor: F,
+    ) -> Result<(IntentDurableReservation, ExecutionOutcome), UsfError>
+    where
+        F: FnOnce() -> Result<Vec<u8>, UsfError>,
+    {
+        let reservation = self.verify_and_reserve_intent(decision, dispatch, observed_process)?;
+        let bytes = executor()?;
+        let output_digest = sha256_digest(&bytes);
+        let outcome = ExecutionOutcome {
+            execution_id: format!(
+                "{}:use-{}",
+                reservation.decision_id, reservation.use_sequence_token
+            ),
+            output_digest,
+            output_bytes: bytes,
+            replayed_from_idempotency: false,
+        };
+        Ok((reservation, outcome))
     }
 
     /// Valida *fail-closed* um `ExecutionIsolationProfile` (`USF-EXEC-002` / `FS-I09`),
@@ -301,7 +1221,8 @@ impl ExecutionBroker {
         Ok(ec)
     }
 
-    /// Verifica se o `EC` foi autenticamente emitido por este `ExecutionBroker` (`USF-I04`).
+    /// Verifica se o `EC` foi autenticamente emitido por este `ExecutionBroker`
+    /// usando envelope Ed25519 com `key_id` e `revocation_epoch` (`USF-I04`, `AOS-AUTH-001`).
     pub fn verify_execution_contract(&self, ec: &ExecutionContract) -> Result<(), UsfError> {
         ec.validate()?;
         if ec.broker_id != self.broker_id {
@@ -320,15 +1241,62 @@ impl ExecutionBroker {
                 ),
             });
         };
-        let expected = self.compute_attestation(ec)?;
-        if tag != &expected {
+        let parts: Vec<&str> = tag.split(':').collect();
+        if parts.len() != 4 || parts[0] != "aos-ed25519" {
             return Err(UsfError::BrokerRequired {
                 detail: format!(
-                    "EC '{}' possui atestação inválida ou forjada (USF-I04)",
+                    "EC '{}' possui envelope de atestação inválido ou legado sem Ed25519/key_id (USF-I04)",
                     ec.execution_id
                 ),
             });
         }
+        let key_id = parts[1];
+        let epoch_str =
+            parts[2]
+                .strip_prefix("epoch-")
+                .ok_or_else(|| UsfError::BrokerRequired {
+                    detail: format!(
+                        "EC '{}' possui revocation_epoch malformado na atestação (USF-I04)",
+                        ec.execution_id
+                    ),
+                })?;
+        let attested_epoch: u64 = epoch_str.parse().map_err(|_| UsfError::BrokerRequired {
+            detail: format!(
+                "EC '{}' possui revocation_epoch inválido na atestação (USF-I04)",
+                ec.execution_id
+            ),
+        })?;
+        let current_epoch = self.current_revocation_epoch()?;
+        if attested_epoch < current_epoch {
+            return Err(UsfError::BrokerRequired {
+                detail: format!(
+                    "EC '{}' emitido em revocation_epoch defasado ({attested_epoch} < {current_epoch}) (AUTH-G0-02)",
+                    ec.execution_id
+                ),
+            });
+        }
+        let sig = DecisionSignature {
+            algorithm: "Ed25519".to_string(),
+            key_id: key_id.to_string(),
+            signature: parts[3].to_string(),
+        };
+        let mut unsigned = ec.clone();
+        unsigned.broker_attestation = None;
+        let canonical = canonicalize_struct(&unsigned)?;
+        let material =
+            format!("{AOS_AUTH_001_EC_DOMAIN}:{key_id}:epoch-{attested_epoch}:{canonical}");
+        verify_ed25519_sig(
+            &sig,
+            material.as_bytes(),
+            &self.verifying_keys,
+            "AOS-AUTH-001/ExecutionContract",
+        )
+        .map_err(|_| UsfError::BrokerRequired {
+            detail: format!(
+                "EC '{}' possui atestação Ed25519 inválida ou forjada (USF-I04)",
+                ec.execution_id
+            ),
+        })?;
         check_zone_budget(ec.trust_zone, &ec.resource_budget)?;
         Ok(())
     }
@@ -496,8 +1464,243 @@ impl ExecutionBroker {
         let mut unsigned = ec.clone();
         unsigned.broker_attestation = None;
         let canonical = canonicalize_struct(&unsigned)?;
-        let material = format!("{}:{}", self.broker_secret, canonical);
-        Ok(sha256_digest(material.as_bytes()))
+        let epoch = self.current_revocation_epoch()?;
+        let material = format!(
+            "{AOS_AUTH_001_EC_DOMAIN}:{}:epoch-{epoch}:{canonical}",
+            self.key_id
+        );
+        let sig = self.signing_key.sign(material.as_bytes());
+        Ok(format!(
+            "aos-ed25519:{}:epoch-{epoch}:{}",
+            self.key_id,
+            hex::encode(sig.to_bytes())
+        ))
+    }
+}
+
+impl AosAuthContract for ExecutionBroker {
+    fn verify_and_reserve_intent(
+        &self,
+        decision: &AosAuthDecision,
+        dispatch: &AosDispatchRequest,
+        observed_process: &ProcessStartIdentity,
+    ) -> Result<IntentDurableReservation, UsfError> {
+        if decision.contract_version != AOS_AUTH_001_VERSION
+            || dispatch.contract_version != AOS_AUTH_001_VERSION
+        {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("contract_version incompatível: esperado '{AOS_AUTH_001_VERSION}'"),
+            });
+        }
+        if decision.verdict != AosAuthVerdict::Allow {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "AosAuthDecision '{}' não autoriza execução (verdict={:?})",
+                    decision.decision_id, decision.verdict
+                ),
+            });
+        }
+        if decision.canonicalization_profile != AOS_AUTH_001_CANONICALIZATION_PROFILE {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "canonicalization_profile '{}' inválido (esperado '{AOS_AUTH_001_CANONICALIZATION_PROFILE}') (AUTH-G0-01)",
+                    decision.canonicalization_profile
+                ),
+            });
+        }
+        if decision.nonce.len() < 16 || decision.nonce.len() > 128 {
+            return Err(UsfError::SchemaValidation {
+                detail: "AosAuthDecision.nonce fora do intervalo [16, 128] (AUTH-G0-02)"
+                    .to_string(),
+            });
+        }
+        decision.process_start_identity.validate()?;
+        dispatch.process_start_identity.validate()?;
+        observed_process.validate()?;
+
+        // 1. Verificar assinatura Ed25519 + key_id da decisão (AUTH-G0-01).
+        verify_decision_signature(decision, &self.verifying_keys)?;
+
+        // 2. ATK-M06 recalcula e compara arguments_digest sobre JCS/RFC 8785 com separador
+        //    de domínio AOS-AUTH-001:ARGS:v1 antes de INTENT_DURABLE (AUTH-G0-01).
+        let actual_arguments_digest = compute_arguments_digest(&dispatch.arguments)?;
+        if actual_arguments_digest != decision.arguments_digest {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "troca de parâmetros detectada em ATK-M06: arguments_digest esperado '{}', recalculado '{}' (AUTH-G0-01)",
+                    decision.arguments_digest, actual_arguments_digest
+                ),
+            });
+        }
+
+        // 3. Correlação estrita Decision <-> Dispatch e identidade de processo anti-TOCTOU/PID-reuse (AUTH-G0-02).
+        if dispatch.request_id != decision.request_id
+            || dispatch.decision_id != decision.decision_id
+            || dispatch.capability_id != decision.capability_id
+            || dispatch.capability_digest != decision.capability_digest
+            || dispatch.revocation_epoch != decision.revocation_epoch
+            || dispatch.nonce != decision.nonce
+            || dispatch.target_resource != decision.target_resource
+            || dispatch.action != decision.action
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: "divergência entre AosAuthDecision e AosDispatchRequest rejeitada fail-closed (AUTH-G0-02)"
+                    .to_string(),
+            });
+        }
+        if dispatch.process_start_identity != decision.process_start_identity
+            || observed_process != &decision.process_start_identity
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "reuso de PID ou divergência de process_start_identity detectada (pid={}, start_time_ns={}) (AUTH-G0-02)",
+                    observed_process.pid, observed_process.start_time_ns
+                ),
+            });
+        }
+
+        // 4. Relógio monotônico enforced (AUTH-G0-04): wall_clock_expires_at é apenas auditoria.
+        let now_ns = self.clock.now_ns();
+        if now_ns > decision.monotonic_deadline_ns {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "decisão '{}' expirada no relógio monotônico ({now_ns}ns > {}ns) (AUTH-G0-04)",
+                    decision.decision_id, decision.monotonic_deadline_ns
+                ),
+            });
+        }
+        parse_utc_timestamp(&decision.wall_clock_expires_at).map_err(|_| {
+            UsfError::SchemaValidation {
+                detail: "AosAuthDecision.wall_clock_expires_at inválido (AUTH-G0-04)".to_string(),
+            }
+        })?;
+
+        // 5. Aprovação humana vinculada à tupla completa (AUTH-G0-04).
+        if decision.requires_human_approval
+            || decision.approval_reference.is_some()
+            || dispatch.approval_reference.is_some()
+        {
+            let Some(ref approval) = dispatch.approval_reference else {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "decisão '{}' exige approval_reference assinada para despacho (AUTH-G0-04)",
+                        decision.decision_id
+                    ),
+                });
+            };
+            if let Some(ref decision_approval) = decision.approval_reference {
+                if decision_approval != approval {
+                    return Err(UsfError::PolicyDenied {
+                        detail: "approval_reference no despacho diverge da aprovação vinculada à decisão (AUTH-G0-04)"
+                            .to_string(),
+                    });
+                }
+            }
+            verify_approval_signature(approval, &self.approver_keys)?;
+            if approval.request_id != dispatch.request_id
+                || approval.arguments_digest != actual_arguments_digest
+                || approval.target_resource != dispatch.target_resource
+                || approval.action != dispatch.action
+                || approval.monotonic_deadline_ns != decision.monotonic_deadline_ns
+            {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "replay ou desvinculação de approval_reference detectado para request_id '{}' (AUTH-G0-04)",
+                        dispatch.request_id
+                    ),
+                });
+            }
+        }
+
+        // 6. Ponto único de linearização atômica AUTHORIZED -> INTENT_DURABLE (AUTH-G0-02, AUTH-G0-03).
+        let mut state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+
+        if decision.revocation_epoch < state.revocation_epoch {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "revocation_epoch defasado rejeitado fail-closed ({} < {}) (AUTH-G0-02)",
+                    decision.revocation_epoch, state.revocation_epoch
+                ),
+            });
+        }
+        if state.used_nonces.contains(&decision.nonce) {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "replay de nonce '{}' rejeitado fail-closed (AUTH-G0-02)",
+                    decision.nonce
+                ),
+            });
+        }
+
+        let current_epoch = state.revocation_epoch;
+        let Some(lease) = state.leases.get_mut(&decision.capability_id) else {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "ArkheCapability '{}' inexistente no broker (AUTH-G0-03)",
+                    decision.capability_id
+                ),
+            });
+        };
+
+        if lease.capability.capability_digest != decision.capability_digest {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "capability_digest divergente para '{}' (AUTH-G0-02)",
+                    decision.capability_id
+                ),
+            });
+        }
+        if lease.capability.revocation_epoch < current_epoch {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "ArkheCapability '{}' revogada (epoch {} < {}) (AUTH-G0-02)",
+                    lease.capability.capability_id,
+                    lease.capability.revocation_epoch,
+                    current_epoch
+                ),
+            });
+        }
+        if lease.capability.delegation_depth > lease.capability.max_delegation_depth {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "ArkheCapability '{}' viola max_delegation_depth (AUTH-G0-03)",
+                    lease.capability.capability_id
+                ),
+            });
+        }
+        if lease.consumed_uses >= lease.capability.max_uses {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "limite atômico max_uses ({}) esgotado para '{}' na transição AUTHORIZED->INTENT_DURABLE (AUTH-G0-03)",
+                    lease.capability.max_uses, lease.capability.capability_id
+                ),
+            });
+        }
+
+        let next_token = lease.consumed_uses.saturating_add(1);
+        lease.consumed_uses = next_token;
+        let max_uses = lease.capability.max_uses;
+
+        let reservation = IntentDurableReservation {
+            transition: AOS_AUTH_001_INTENT_TRANSITION.to_string(),
+            capability_id: decision.capability_id.clone(),
+            capability_digest: decision.capability_digest.clone(),
+            decision_id: decision.decision_id.clone(),
+            request_id: decision.request_id.clone(),
+            nonce: decision.nonce.clone(),
+            use_sequence_token: next_token,
+            max_uses,
+            arguments_digest: actual_arguments_digest,
+            reserved_at_monotonic_ns: now_ns,
+        };
+        state.used_nonces.insert(decision.nonce.clone());
+        state.intent_ledger.push(reservation.clone());
+        Ok(reservation)
     }
 }
 

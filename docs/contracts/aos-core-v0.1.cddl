@@ -1,19 +1,23 @@
 ; =============================================================================
-; AOS-CORE-CONFORMANCE-PACKAGE-v0.1 — Esquema Normativo CDDL (RFC 8610)
+; ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1 — Esquema Normativo CDDL (RFC 8610)
 ; =============================================================================
 ;
 ; Escopo: Contratos centrais de conformidade do Arkhe-OS (`AOS-AUTH-001`,
 ;         `AOS-EFFECT-001` e `AOS-RECOVERY-001`) para fechamento dos bloqueios
 ;         de especificação e vetores de Gate G0 (`AOS-CORE-B01..B12` / `CP-B01..B12`).
 ;
-; ESTADO EPISTÊMICO ESTRITO (NÃO PROMOVER AUTOMATICAMENTE):
-;   - Especificação : CONFORMANCE_SPECIFICATION_DRAFT
-;   - Vetores       : VECTORS_NOT_VERIFIED (COMPUTED_LOCALLY != VERIFIED)
-;   - Implementação : IMPLEMENTATION_NOT_AUTHORIZED
-;   - Congelamento  : FREEZE_NOT_AUTHORIZED
-;   - Substrato v0.1: Linux LTS + serviços Arkhe; `seL4` é mantido apenas como
-;                     referência futura (`AOS-MICROKERNEL`), nunca dependência
-;                     do v0.1.
+; REFERÊNCIA CANÔNICA DO PACOTE:
+;   - cddl_ref    : cddl/aos-core-v0.1.cddl
+;   - cddl_sha256 : 07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033
+;
+; ESTADOS EPISTÊMICOS OBRIGATÓRIOS (NÃO PROMOVER AUTOMATICAMENTE):
+;   - status         : GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED
+;   - cddl           : SPECIFIED_DRAFT_NOT_COMPILED
+;   - implementation : NOT_AUTHORIZED
+;   - freeze         : NOT_AUTHORIZED
+;   - substrato_v0_1 : Linux LTS + serviços Arkhe; `seL4` é mantido apenas como
+;                      referência futura (`AOS-MICROKERNEL`), nunca dependência
+;                      do v0.1.
 ;
 ; PERFIL CBOR CANÔNICO (`AOS-CBOR-C14N-1`):
 ;   - RFC 8949 core deterministic encoding (§4.2.1).
@@ -47,15 +51,16 @@
 ;
 ; NOTA DE RECONCILIAÇÃO DE EXTERNAL AAD (ELIMINAÇÃO DE AMBIGUIDADE):
 ;   - O draft anterior dos contratos citava `AOS-AUTH-001/v1` como string de
-;     External AAD. Este pacote normativo (`AOS-CORE-CONFORMANCE-PACKAGE-v0.1`)
+;     External AAD. Este pacote normativo (`ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1`)
 ;     reconcilia e fixa de forma única o valor canônico `ARKHE-AOS-AUTH-001-v1`
 ;     (hex `41524b48452d414f532d415554482d3030312d7631`), revogando o uso de
 ;     `AOS-AUTH-001/v1` em todos os envelopes, vetores e verificadores.
 ;
 ; HASH CHAIN DO EFFECT LEDGER (`AOS-EFFECT-HASH-1`):
-;   - `record_hash(R_n) = SHA256(ASCII("ARKHE/AOS-EFFECT/RECORD/v1") || 0x00 || DetCBOR(R_n))`
+;   - `record_digest(R_n) = SHA256(ASCII("ARKHE/AOS-EFFECT/RECORD/v1") || 0x00 || DetCBOR(R_n sem chave 28))`
 ;   - Domínio ASCII exato: `ARKHE/AOS-EFFECT/RECORD/v1` seguido de byte nulo
-;     `0x00` e dos bytes determinísticos `AOS-CBOR-C14N-1` de `R_n`.
+;     `0x00` e dos bytes determinísticos `AOS-CBOR-C14N-1` de `effect-record`
+;     com o campo `28: record_digest` excluído do preimage.
 ;
 ; =============================================================================
 
@@ -109,7 +114,7 @@ resource-scope = {
   ? 5 => uint,               ; max_bytes_limit
   ? 6 => uint,               ; max_invocations
   ? 7 => digest256,          ; parameter_constraints_digest
-  8 => short-tstr,           ; scope_validation_profile_id (OBRIGATÓRIO)
+  8 => id128,                ; scope_validation_profile_id (OBRIGATÓRIO)
   9 => uint,                 ; scope_validation_profile_version (OBRIGATÓRIO)
 }
 
@@ -157,9 +162,10 @@ revocation-snapshot = {
 }
 
 ; -----------------------------------------------------------------------------
-; 4. `effect-hash-record` (`AOS-EFFECT-001`)
-;    Hash chain: SHA256("ARKHE/AOS-EFFECT/RECORD/v1" || 0x00 || DetCBOR(R_n))
-;    Inclui `idempotency-scope` com a tupla completa de 5 elementos.
+; 4. `effect-record` completo (28 campos) e `idempotency-scope` (`AOS-EFFECT-001`)
+;    Hash chain: SHA256("ARKHE/AOS-EFFECT/RECORD/v1" || 0x00 || DetCBOR(R_n sem chave 28))
+;    Inclui `22 => idempotency-scope` (tupla completa de 5 elementos) e
+;    `28 => digest256` (`record_digest`, excluído do preimage).
 ; -----------------------------------------------------------------------------
 idempotency-scope = {
   1 => id128,                ; principal_id
@@ -178,21 +184,35 @@ idempotency-scope = {
 ;   5 = COMPENSATED
 effect-state-code = 0 / 1 / 2 / 3 / 4 / 5
 
-effect-hash-record = {
+effect-record = {
   1 => 1,                    ; schema_version = 1
-  2 => id128,                ; effect_record_id
+  2 => id128,                ; effect_id
   3 => id128,                ; operation_id
   4 => uint,                 ; ledger_sequence (>= 1, monotônico)
-  5 => digest256,            ; previous_record_hash (32 bytes zero para seq=1)
-  6 => id128,                ; capability_id
-  7 => id128,                ; authorization_decision_id
-  8 => idempotency-scope,    ; idempotency_scope (tupla completa)
-  9 => digest256,            ; arguments_digest
-  10 => effect-state-code,   ; state_code
-  11 => unix-timestamp-ms,   ; recorded_at_ms
-  12 => digest256,           ; policy_digest
-  ? 13 => digest256,         ; outcome_evidence_digest
-  ? 14 => short-tstr,        ; external_reference_id
+  5 => digest256,            ; previous_record_digest (32 bytes zero para seq=1)
+  6 => id128,                ; principal_id
+  7 => id128,                ; agent_id
+  8 => id128,                ; capability_id
+  9 => id128,                ; authorization_decision_id
+  10 => short-tstr,          ; resource_id
+  11 => short-tstr,          ; action_id
+  12 => digest256,           ; declared_scope_digest
+  13 => digest256,           ; arguments_digest
+  14 => digest256,           ; policy_digest
+  15 => short-tstr,          ; policy_decision
+  ? 16 => id128,             ; approval_reference
+  17 => effect-state-code,   ; state_code
+  18 => unix-timestamp-ms,   ; intent_timestamp_ms
+  ? 19 => unix-timestamp-ms, ; dispatch_timestamp_ms
+  ? 20 => digest256,         ; receiver_ack_digest
+  ? 21 => digest256,         ; outcome_evidence_digest
+  22 => idempotency-scope,   ; idempotency_scope (OBRIGATÓRIO, tupla completa)
+  ? 23 => short-tstr,        ; external_reference_id
+  24 => unix-timestamp-ms,   ; recorded_at_ms
+  25 => kid-bytes,           ; recorder_kid
+  26 => ed25519-sig,         ; record_signature
+  ? 27 => id128,             ; compensation_reference_id
+  28 => digest256,           ; record_digest (OBRIGATÓRIO, excluído do preimage)
 }
 
 ; -----------------------------------------------------------------------------
@@ -259,4 +279,17 @@ external-status-response = {
   12 => digest256,           ; evidence_digest
   ? 13 => short-tstr,        ; external_reference_id
   14 => digest256,           ; response_context_digest (OBRIGATÓRIO)
+}
+
+; -----------------------------------------------------------------------------
+; 8. `fixture-envelope` (`ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1`)
+;    Envelope determinístico para fixtures positivas e negativas de conformidade.
+; -----------------------------------------------------------------------------
+fixture-envelope = {
+  1 => short-tstr,           ; fixture_id
+  2 => short-tstr,           ; contract
+  3 => short-tstr,           ; case
+  4 => short-tstr,           ; expected_result
+  5 => bstr,                 ; subject_bytes
+  6 => digest256,            ; subject_sha256
 }

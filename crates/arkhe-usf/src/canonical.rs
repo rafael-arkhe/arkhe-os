@@ -787,13 +787,440 @@ pub fn verify_aos_cddl_sha256(cddl_bytes: &[u8]) -> Result<String, AosConformanc
 }
 
 /// Valida bytes CBOR determinísticos contra uma regra CDDL canônica de `aos-core-v0.1.cddl`.
-/// Implementação estrutural completa ativada no commit de implementação.
 pub fn validate_aos_cbor_against_cddl_rule(
     cbor_bytes: &[u8],
     rule: AosCddlRuleKind,
 ) -> Result<(), AosConformanceError> {
-    let _ = AosCborValue::decode_det_cbor(cbor_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)?;
-    let _ = rule;
+    let val = AosCborValue::decode_det_cbor(cbor_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)?;
+    match rule {
+        AosCddlRuleKind::AosCoseSign1 => {
+            let env =
+                AosCoseSign1Envelope::decode_det_cbor(cbor_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)?;
+            validate_aos_cbor_against_cddl_rule(
+                &env.payload_raw,
+                AosCddlRuleKind::CapabilityPayload,
+            )
+        }
+        AosCddlRuleKind::CapabilityPayload => validate_capability_payload_value(&val),
+        AosCddlRuleKind::RevocationSnapshot => validate_revocation_snapshot_value(&val),
+        AosCddlRuleKind::EffectRecord => validate_effect_record_value(&val),
+        AosCddlRuleKind::EffectCheckpoint => validate_effect_checkpoint_value(&val),
+        AosCddlRuleKind::ExternalStatusQuery => validate_external_status_query_value(&val),
+        AosCddlRuleKind::ExternalStatusResponse => validate_external_status_response_value(&val),
+        AosCddlRuleKind::FixtureEnvelope => validate_fixture_envelope_value(&val),
+    }
+}
+
+/// Implementação Rust do verificador independente de conformidade Gate G0
+/// (Validador CDDL #1 + Biblioteca Ed25519 #1 `ed25519-dalek`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RustAosConformanceVerifier;
+
+impl AosIndependentConformanceVerifier for RustAosConformanceVerifier {
+    fn verifier_id(&self) -> &'static str {
+        "rust-arkhe-usf-cddl+ed25519-dalek"
+    }
+
+    fn verify_cddl_grammar(&self, cddl_bytes: &[u8]) -> Result<String, AosConformanceError> {
+        let digest = verify_aos_cddl_sha256(cddl_bytes)?;
+        let cddl_text =
+            std::str::from_utf8(cddl_bytes).map_err(|err| AosConformanceError::InvalidUtf8 {
+                detail: err.to_string(),
+            })?;
+        validate_aos_cddl_contract(cddl_text)?;
+        Ok(digest)
+    }
+
+    fn verify_cbor_rule(
+        &self,
+        cbor_bytes: &[u8],
+        rule: AosCddlRuleKind,
+    ) -> Result<(), AosConformanceError> {
+        validate_aos_cbor_against_cddl_rule(cbor_bytes, rule)
+    }
+
+    fn verify_cose_sign1_ed25519(
+        &self,
+        cose_bytes: &[u8],
+        verifying_key_bytes: &[u8; 32],
+    ) -> Result<(), AosConformanceError> {
+        let env = AosCoseSign1Envelope::decode_det_cbor(cose_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)?;
+        env.verify_ed25519(verifying_key_bytes)
+    }
+}
+
+fn cddl_err(detail: impl Into<String>) -> AosConformanceError {
+    AosConformanceError::CddlContractIncomplete {
+        detail: detail.into(),
+    }
+}
+
+fn expect_map<'a>(
+    val: &'a AosCborValue,
+    ctx: &str,
+) -> Result<&'a [(i64, AosCborValue)], AosConformanceError> {
+    match val {
+        AosCborValue::Map(entries) => Ok(entries.as_slice()),
+        _ => Err(cddl_err(format!(
+            "{ctx}: esperado mapa CBOR de chaves inteiras"
+        ))),
+    }
+}
+
+fn find_key(entries: &[(i64, AosCborValue)], key: i64) -> Option<&AosCborValue> {
+    entries.iter().find(|(k, _)| *k == key).map(|(_, v)| v)
+}
+
+fn ensure_keys_in_set(
+    entries: &[(i64, AosCborValue)],
+    allowed: &[i64],
+    required: &[i64],
+    ctx: &str,
+) -> Result<(), AosConformanceError> {
+    for (k, _) in entries {
+        if !allowed.contains(k) {
+            return Err(AosConformanceError::UnknownField {
+                context: ctx.to_string(),
+                key: *k,
+            });
+        }
+    }
+    for req in required {
+        if find_key(entries, *req).is_none() {
+            return Err(cddl_err(format!("{ctx}: campo obrigatório {req} ausente")));
+        }
+    }
+    Ok(())
+}
+
+fn expect_uint(v: &AosCborValue, ctx: &str) -> Result<u64, AosConformanceError> {
+    match v {
+        AosCborValue::Int(n) if *n >= 0 => {
+            u64::try_from(*n).map_err(|_| cddl_err(format!("{ctx}: uint fora de faixa")))
+        }
+        _ => Err(cddl_err(format!("{ctx}: esperado uint"))),
+    }
+}
+
+fn expect_bstr_len(v: &AosCborValue, exact: usize, ctx: &str) -> Result<(), AosConformanceError> {
+    match v {
+        AosCborValue::Bytes(b) if b.len() == exact => Ok(()),
+        _ => Err(cddl_err(format!("{ctx}: esperado bstr de {exact} bytes"))),
+    }
+}
+
+fn expect_bstr_range(
+    v: &AosCborValue,
+    min: usize,
+    max: usize,
+    ctx: &str,
+) -> Result<(), AosConformanceError> {
+    match v {
+        AosCborValue::Bytes(b) if b.len() >= min && b.len() <= max => Ok(()),
+        _ => Err(cddl_err(format!(
+            "{ctx}: esperado bstr de {min}..={max} bytes"
+        ))),
+    }
+}
+
+fn expect_tstr_range(
+    v: &AosCborValue,
+    min: usize,
+    max: usize,
+    ctx: &str,
+) -> Result<(), AosConformanceError> {
+    match v {
+        AosCborValue::Text(s) if s.len() >= min && s.len() <= max => Ok(()),
+        _ => Err(cddl_err(format!(
+            "{ctx}: esperado tstr de {min}..={max} bytes"
+        ))),
+    }
+}
+
+fn expect_bool(v: &AosCborValue, ctx: &str) -> Result<(), AosConformanceError> {
+    match v {
+        AosCborValue::Bool(_) => Ok(()),
+        _ => Err(cddl_err(format!("{ctx}: esperado bool"))),
+    }
+}
+
+fn validate_idempotency_scope_value(val: &AosCborValue) -> Result<(), AosConformanceError> {
+    let m = expect_map(val, "idempotency-scope")?;
+    ensure_keys_in_set(m, &[1, 2, 3, 4, 5], &[1, 2, 3, 4, 5], "idempotency-scope")?;
+    expect_bstr_len(find_key(m, 1).unwrap(), 16, "idempotency-scope.1")?;
+    expect_tstr_range(find_key(m, 2).unwrap(), 1, 128, "idempotency-scope.2")?;
+    expect_tstr_range(find_key(m, 3).unwrap(), 1, 128, "idempotency-scope.3")?;
+    expect_bstr_range(find_key(m, 4).unwrap(), 1, 64, "idempotency-scope.4")?;
+    expect_tstr_range(find_key(m, 5).unwrap(), 1, 128, "idempotency-scope.5")?;
+    Ok(())
+}
+
+fn validate_resource_scope_value(val: &AosCborValue) -> Result<(), AosConformanceError> {
+    let m = expect_map(val, "resource-scope")?;
+    ensure_keys_in_set(
+        m,
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9],
+        &[1, 2, 3, 4, 8, 9],
+        "resource-scope",
+    )?;
+    expect_tstr_range(find_key(m, 1).unwrap(), 1, 128, "resource-scope.1")?;
+    expect_tstr_range(find_key(m, 2).unwrap(), 1, 512, "resource-scope.2")?;
+    match find_key(m, 3).unwrap() {
+        AosCborValue::Array(actions) if !actions.is_empty() => {
+            for act in actions {
+                expect_tstr_range(act, 1, 128, "resource-scope.3[]")?;
+            }
+        }
+        _ => return Err(cddl_err("resource-scope.3: esperado [+ short-tstr]")),
+    }
+    expect_bool(find_key(m, 4).unwrap(), "resource-scope.4")?;
+    if let Some(v) = find_key(m, 5) {
+        let _ = expect_uint(v, "resource-scope.5")?;
+    }
+    if let Some(v) = find_key(m, 6) {
+        let _ = expect_uint(v, "resource-scope.6")?;
+    }
+    if let Some(v) = find_key(m, 7) {
+        expect_bstr_len(v, 32, "resource-scope.7")?;
+    }
+    expect_bstr_len(find_key(m, 8).unwrap(), 16, "resource-scope.8")?;
+    let _ = expect_uint(find_key(m, 9).unwrap(), "resource-scope.9")?;
+    Ok(())
+}
+
+fn validate_capability_payload_value(val: &AosCborValue) -> Result<(), AosConformanceError> {
+    let m = expect_map(val, "capability-payload")?;
+    ensure_keys_in_set(
+        m,
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+        &[1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+        "capability-payload",
+    )?;
+    if expect_uint(find_key(m, 1).unwrap(), "capability-payload.1")? != 1 {
+        return Err(cddl_err("capability-payload.1 deve ser 1"));
+    }
+    for k in [2, 3, 4] {
+        expect_bstr_len(find_key(m, k).unwrap(), 16, "capability-payload.id128")?;
+    }
+    if let Some(v) = find_key(m, 5) {
+        expect_bstr_len(v, 16, "capability-payload.5")?;
+    }
+    for k in [6, 7, 8, 9, 10, 11] {
+        let _ = expect_uint(find_key(m, k).unwrap(), "capability-payload.uint")?;
+    }
+    expect_bstr_len(find_key(m, 12).unwrap(), 32, "capability-payload.12")?;
+    match find_key(m, 13).unwrap() {
+        AosCborValue::Array(scopes) if !scopes.is_empty() => {
+            for s in scopes {
+                validate_resource_scope_value(s)?;
+            }
+        }
+        _ => {
+            return Err(cddl_err(
+                "capability-payload.13: esperado [+ resource-scope]",
+            ))
+        }
+    }
+    expect_bool(find_key(m, 14).unwrap(), "capability-payload.14")?;
+    if let Some(v) = find_key(m, 15) {
+        expect_bstr_len(v, 32, "capability-payload.15")?;
+    }
+    if let Some(v) = find_key(m, 16) {
+        expect_bstr_range(v, 1, 128, "capability-payload.16")?;
+    }
+    Ok(())
+}
+
+fn validate_revocation_snapshot_value(val: &AosCborValue) -> Result<(), AosConformanceError> {
+    let m = expect_map(val, "revocation-snapshot")?;
+    ensure_keys_in_set(
+        m,
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        "revocation-snapshot",
+    )?;
+    if expect_uint(find_key(m, 1).unwrap(), "revocation-snapshot.1")? != 1 {
+        return Err(cddl_err("revocation-snapshot.1 deve ser 1"));
+    }
+    expect_bstr_len(find_key(m, 2).unwrap(), 16, "revocation-snapshot.2")?;
+    expect_bstr_len(find_key(m, 3).unwrap(), 16, "revocation-snapshot.3")?;
+    for k in [4, 5, 6, 7] {
+        let _ = expect_uint(find_key(m, k).unwrap(), "revocation-snapshot.uint")?;
+    }
+    expect_bstr_len(find_key(m, 8).unwrap(), 32, "revocation-snapshot.8")?;
+    match find_key(m, 9).unwrap() {
+        AosCborValue::Array(entries) => {
+            for e in entries {
+                let em = expect_map(e, "revocation-entry")?;
+                ensure_keys_in_set(em, &[1, 2, 3, 4], &[1, 2, 3], "revocation-entry")?;
+                expect_bstr_len(find_key(em, 1).unwrap(), 16, "revocation-entry.1")?;
+                let _ = expect_uint(find_key(em, 2).unwrap(), "revocation-entry.2")?;
+                let _ = expect_uint(find_key(em, 3).unwrap(), "revocation-entry.3")?;
+                if let Some(ev) = find_key(em, 4) {
+                    expect_bstr_len(ev, 32, "revocation-entry.4")?;
+                }
+            }
+        }
+        _ => {
+            return Err(cddl_err(
+                "revocation-snapshot.9: esperado [* revocation-entry]",
+            ))
+        }
+    }
+    expect_bstr_len(find_key(m, 10).unwrap(), 32, "revocation-snapshot.10")?;
+    Ok(())
+}
+
+fn validate_effect_record_value(val: &AosCborValue) -> Result<(), AosConformanceError> {
+    let m = expect_map(val, "effect-record")?;
+    let allowed: Vec<i64> = (1..=28).collect();
+    let required = [
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 22, 24, 25, 26, 28,
+    ];
+    ensure_keys_in_set(m, &allowed, &required, "effect-record")?;
+    if expect_uint(find_key(m, 1).unwrap(), "effect-record.1")? != 1 {
+        return Err(cddl_err("effect-record.1 deve ser 1"));
+    }
+    for k in [2, 3, 6, 7, 8, 9] {
+        expect_bstr_len(find_key(m, k).unwrap(), 16, "effect-record.id128")?;
+    }
+    for k in [4, 18, 24] {
+        let _ = expect_uint(find_key(m, k).unwrap(), "effect-record.uint")?;
+    }
+    for k in [5, 12, 13, 14, 28] {
+        expect_bstr_len(find_key(m, k).unwrap(), 32, "effect-record.digest256")?;
+    }
+    for k in [10, 11, 15] {
+        expect_tstr_range(find_key(m, k).unwrap(), 1, 128, "effect-record.tstr")?;
+    }
+    let state = expect_uint(find_key(m, 17).unwrap(), "effect-record.17")?;
+    if state > 5 {
+        return Err(cddl_err("effect-record.17 fora de 0..=5"));
+    }
+    validate_idempotency_scope_value(find_key(m, 22).unwrap())?;
+    expect_bstr_range(find_key(m, 25).unwrap(), 1, 64, "effect-record.25")?;
+    expect_bstr_len(find_key(m, 26).unwrap(), 64, "effect-record.26")?;
+    if let Some(v) = find_key(m, 16) {
+        expect_bstr_len(v, 16, "effect-record.16")?;
+    }
+    if let Some(v) = find_key(m, 19) {
+        let _ = expect_uint(v, "effect-record.19")?;
+    }
+    if let Some(v) = find_key(m, 20) {
+        expect_bstr_len(v, 32, "effect-record.20")?;
+    }
+    if let Some(v) = find_key(m, 21) {
+        expect_bstr_len(v, 32, "effect-record.21")?;
+    }
+    if let Some(v) = find_key(m, 23) {
+        expect_tstr_range(v, 1, 128, "effect-record.23")?;
+    }
+    if let Some(v) = find_key(m, 27) {
+        expect_bstr_len(v, 16, "effect-record.27")?;
+    }
+    Ok(())
+}
+
+fn validate_effect_checkpoint_value(val: &AosCborValue) -> Result<(), AosConformanceError> {
+    let m = expect_map(val, "effect-checkpoint")?;
+    let all: Vec<i64> = (1..=11).collect();
+    ensure_keys_in_set(m, &all, &all, "effect-checkpoint")?;
+    if expect_uint(find_key(m, 1).unwrap(), "effect-checkpoint.1")? != 1 {
+        return Err(cddl_err("effect-checkpoint.1 deve ser 1"));
+    }
+    for k in [2, 3] {
+        expect_bstr_len(find_key(m, k).unwrap(), 16, "effect-checkpoint.id128")?;
+    }
+    for k in [4, 5, 8, 9] {
+        let _ = expect_uint(find_key(m, k).unwrap(), "effect-checkpoint.uint")?;
+    }
+    for k in [6, 7, 11] {
+        expect_bstr_len(find_key(m, k).unwrap(), 32, "effect-checkpoint.digest256")?;
+    }
+    expect_bstr_range(find_key(m, 10).unwrap(), 1, 64, "effect-checkpoint.10")?;
+    Ok(())
+}
+
+fn validate_external_status_query_value(val: &AosCborValue) -> Result<(), AosConformanceError> {
+    let m = expect_map(val, "external-status-query")?;
+    let allowed: Vec<i64> = (1..=11).collect();
+    let required: Vec<i64> = (1..=10).collect();
+    ensure_keys_in_set(m, &allowed, &required, "external-status-query")?;
+    if expect_uint(find_key(m, 1).unwrap(), "external-status-query.1")? != 1 {
+        return Err(cddl_err("external-status-query.1 deve ser 1"));
+    }
+    for k in [2, 3, 4] {
+        expect_bstr_len(find_key(m, k).unwrap(), 16, "external-status-query.id128")?;
+    }
+    validate_idempotency_scope_value(find_key(m, 5).unwrap())?;
+    expect_tstr_range(find_key(m, 6).unwrap(), 1, 128, "external-status-query.6")?;
+    for k in [7, 8, 9] {
+        let _ = expect_uint(find_key(m, k).unwrap(), "external-status-query.uint")?;
+    }
+    expect_bstr_len(find_key(m, 10).unwrap(), 32, "external-status-query.10")?;
+    if let Some(v) = find_key(m, 11) {
+        expect_tstr_range(v, 1, 128, "external-status-query.11")?;
+    }
+    Ok(())
+}
+
+fn validate_external_status_response_value(val: &AosCborValue) -> Result<(), AosConformanceError> {
+    let m = expect_map(val, "external-status-response")?;
+    let allowed: Vec<i64> = (1..=14).collect();
+    let required = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14];
+    ensure_keys_in_set(m, &allowed, &required, "external-status-response")?;
+    if expect_uint(find_key(m, 1).unwrap(), "external-status-response.1")? != 1 {
+        return Err(cddl_err("external-status-response.1 deve ser 1"));
+    }
+    for k in [2, 3, 4, 5] {
+        expect_bstr_len(
+            find_key(m, k).unwrap(),
+            16,
+            "external-status-response.id128",
+        )?;
+    }
+    let observed = expect_uint(find_key(m, 6).unwrap(), "external-status-response.6")?;
+    if observed > 4 {
+        return Err(cddl_err("external-status-response.6 fora de 0..=4"));
+    }
+    expect_bool(find_key(m, 7).unwrap(), "external-status-response.7")?;
+    expect_bool(find_key(m, 8).unwrap(), "external-status-response.8")?;
+    let _ = expect_uint(find_key(m, 9).unwrap(), "external-status-response.9")?;
+    expect_tstr_range(
+        find_key(m, 10).unwrap(),
+        1,
+        128,
+        "external-status-response.10",
+    )?;
+    for k in [11, 12, 14] {
+        expect_bstr_len(
+            find_key(m, k).unwrap(),
+            32,
+            "external-status-response.digest256",
+        )?;
+    }
+    if let Some(v) = find_key(m, 13) {
+        expect_tstr_range(v, 1, 128, "external-status-response.13")?;
+    }
+    Ok(())
+}
+
+fn validate_fixture_envelope_value(val: &AosCborValue) -> Result<(), AosConformanceError> {
+    let m = expect_map(val, "fixture-envelope")?;
+    ensure_keys_in_set(
+        m,
+        &[1, 2, 3, 4, 5, 6],
+        &[1, 2, 3, 4, 5, 6],
+        "fixture-envelope",
+    )?;
+    for k in [1, 2, 3, 4] {
+        expect_tstr_range(find_key(m, k).unwrap(), 1, 128, "fixture-envelope.tstr")?;
+    }
+    match find_key(m, 5).unwrap() {
+        AosCborValue::Bytes(_) => {}
+        _ => return Err(cddl_err("fixture-envelope.5: esperado bstr")),
+    }
+    expect_bstr_len(find_key(m, 6).unwrap(), 32, "fixture-envelope.6")?;
     Ok(())
 }
 

@@ -36,9 +36,13 @@ impl JwtToken {
         let claims_bytes = base64_url_decode(parts[1])?;
         let signature = base64_url_decode(parts[2])?;
 
-        let header: JwtHeader = serde_json::from_slice(&header_bytes)
+        let canonical_header = arkhe_usf::canonical::canonicalize_jcs_bytes(&header_bytes)
             .map_err(|e| format!("Invalid JWT header: {}", e))?;
-        let claims: JwtClaims = serde_json::from_slice(&claims_bytes)
+        let header: JwtHeader = serde_json::from_str(&canonical_header)
+            .map_err(|e| format!("Invalid JWT header: {}", e))?;
+        let canonical_claims = arkhe_usf::canonical::canonicalize_jcs_bytes(&claims_bytes)
+            .map_err(|e| format!("Invalid JWT claims: {}", e))?;
+        let claims: JwtClaims = serde_json::from_str(&canonical_claims)
             .map_err(|e| format!("Invalid JWT claims: {}", e))?;
 
         let raw_header_claims = format!("{}.{}", parts[0], parts[1]);

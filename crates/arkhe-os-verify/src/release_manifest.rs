@@ -211,10 +211,10 @@ impl OsReleaseManifest {
         Ok(manifest)
     }
 
-    /// Desserializa e valida estritamente o manifesto a partir de bytes JSON.
+    /// Desserializa e valida estritamente o manifesto a partir de bytes JSON (F0.1).
     pub fn parse_json(raw: &[u8]) -> Result<Self, ReleaseManifestError> {
-        let manifest: Self =
-            serde_json::from_slice(raw).map_err(|e| ReleaseManifestError::Json(e.to_string()))?;
+        let manifest: Self = arkhe_usf::canonical::parse_closed_json(raw)
+            .map_err(|e| ReleaseManifestError::Json(e.to_string()))?;
         manifest.validate()?;
         Ok(manifest)
     }
@@ -626,7 +626,7 @@ pub fn verify_release_manifest(
             let raw_prov = fs::read(&prov_file).map_err(|e| {
                 ReleaseManifestError::Io(format!("falha ao ler arkhe-node.provenance: {e}"))
             })?;
-            let prov: serde_json::Value = serde_json::from_slice(&raw_prov)
+            let prov: serde_json::Value = arkhe_usf::canonical::parse_closed_json(&raw_prov)
                 .map_err(|e| ReleaseManifestError::Json(format!("arkhe-node.provenance: {e}")))?;
             let subjects = prov
                 .get("subject")

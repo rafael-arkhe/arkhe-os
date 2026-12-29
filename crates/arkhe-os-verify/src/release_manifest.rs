@@ -913,4 +913,104 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn f01_rejects_duplicate_keys_and_non_finite_numbers_in_release_manifests() {
+        // 1. OsReleaseManifest::parse_json — chave duplicada na raiz e número não finito.
+        let valid_manifest = OsReleaseManifest::new(
+            "0.1.0",
+            vec![sample_entry(NODE_BINARY_NAME, b"elf-node", "binary")],
+        )
+        .expect("manifesto válido");
+        let valid_json = serde_json::to_string(&valid_manifest).expect("serializa manifesto");
+
+        let dup_manifest = valid_json.replacen(
+            r#""version":"0.1.0""#,
+            r#""version":"0.1.0","version":"9.9.9""#,
+            1,
+        );
+        assert!(
+            matches!(
+                OsReleaseManifest::parse_json(dup_manifest.as_bytes()),
+                Err(ReleaseManifestError::Json(_))
+            ),
+            "OsReleaseManifest::parse_json deve rejeitar chave duplicada sob F0.1"
+        );
+
+        let nan_manifest = valid_json.replacen(r#""size_bytes":8"#, r#""size_bytes":NaN"#, 1);
+        assert!(
+            matches!(
+                OsReleaseManifest::parse_json(nan_manifest.as_bytes()),
+                Err(ReleaseManifestError::Json(_))
+            ),
+            "OsReleaseManifest::parse_json deve rejeitar número não finito (NaN)"
+        );
+
+        let inf_manifest = valid_json.replacen(r#""size_bytes":8"#, r#""size_bytes":Infinity"#, 1);
+        assert!(
+            matches!(
+                OsReleaseManifest::parse_json(inf_manifest.as_bytes()),
+                Err(ReleaseManifestError::Json(_))
+            ),
+            "OsReleaseManifest::parse_json deve rejeitar número não finito (Infinity)"
+        );
+
+        // 2. verify_release_manifest (arkhe-node.provenance) — chave duplicada e não finito.
+        let dir = temp_dir("f01-provenance");
+        fs::write(dir.join(NODE_BINARY_NAME), b"\x7fELF-real-node-binary").unwrap();
+        generate_release_manifest(&dir, None, None, "0.1.0")
+            .expect("generate_release_manifest deve criar manifesto válido");
+        let node_sha = sha256_hex(b"\x7fELF-real-node-binary");
+
+        let dup_prov = format!(
+            r#"{{"subject":[{{"name":"{NODE_BINARY_NAME}","digest":{{"sha256":"{node_sha}","sha256":"{node_sha}"}}}}]}}"#
+        );
+        fs::write(dir.join("arkhe-node.provenance"), dup_prov).unwrap();
+        assert!(
+            matches!(
+                verify_release_manifest(&dir, None),
+                Err(ReleaseManifestError::Json(_))
+            ),
+            "arkhe-node.provenance com chave duplicada deve ser rejeitado sob F0.1"
+        );
+
+        let inf_prov = format!(
+            r#"{{"subject":[{{"name":"{NODE_BINARY_NAME}","digest":{{"sha256":"{node_sha}"}},"score":Infinity}}]}}"#
+        );
+        fs::write(dir.join("arkhe-node.provenance"), inf_prov).unwrap();
+        assert!(
+            matches!(
+                verify_release_manifest(&dir, None),
+                Err(ReleaseManifestError::Json(_))
+            ),
+            "arkhe-node.provenance com número não finito deve ser rejeitado sob F0.1"
+        );
+
+        // 3. OsReleaseManifestV1::parse_json — chave duplicada e número não finito.
+        let v1_manifest = build_valid_manifest(&dir);
+        let v1_json = serde_json::to_string(&v1_manifest).expect("serializa v1");
+        let dup_v1 = v1_json.replacen(
+            r#""release_version":"0.1.0""#,
+            r#""release_version":"0.1.0","release_version":"9.9.9""#,
+            1,
+        );
+        assert!(
+            matches!(
+                OsReleaseManifestV1::parse_json(dup_v1.as_bytes()),
+                Err(OsReleaseManifestError::JsonParse(_))
+            ),
+            "OsReleaseManifestV1::parse_json deve rejeitar chave duplicada sob F0.1"
+        );
+
+        let nan_v1 = v1_json.replacen(r#""size_bytes":"#, r#""size_bytes":NaN,"ignored":"#, 1);
+        assert!(
+            matches!(
+                OsReleaseManifestV1::parse_json(nan_v1.as_bytes()),
+                Err(OsReleaseManifestError::JsonParse(_))
+            ),
+            "OsReleaseManifestV1::parse_json deve rejeitar número não finito sob F0.1"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

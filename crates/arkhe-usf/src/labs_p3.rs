@@ -22,6 +22,7 @@ use std::path::Path;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
+use crate::c11_registry::verify_c11_binding_from_registry;
 use crate::canonical::{
     canonical_struct_digest, canonicalize_struct, normalize_nfc, sha256_digest,
 };
@@ -34,7 +35,7 @@ use crate::contracts::{
     SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::governance::{ExecutionBroker, PolicyEngine};
-use crate::labs_f7::{verify_c11_binding, C11ArtifactBinding, C11SanitizerEvidence};
+use crate::labs_f7::{C11ArtifactBinding, C11SanitizerEvidence};
 use crate::store::ArtifactStore;
 
 pub const PORT_TYPE_LANG_RECEIPT_V1: &str = "usf.p3.lang_receipt.v1";
@@ -493,20 +494,10 @@ impl Lab07TypedInterpreter {
     pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/calculator.c";
 
     /// Verifica a integridade dos arquivos-fonte C11 (`calculator.h` e `calculator.c`)
-    /// e retorna seu vínculo criptográfico `SHA-256`.
+    /// via catálogo único [`crate::c11_registry::C11_ARTIFACT_REGISTRY`] e retorna seu
+    /// vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        verify_c11_binding(
-            repo_root,
-            Self::C11_HEADER_REL,
-            Self::C11_SOURCE_REL,
-            &[
-                "calc_tokenize",
-                "calc_eval",
-                "CALC_ERR_DIV_BY_ZERO",
-                "CALC_ERR_OVERFLOW",
-            ],
-            vec!["address".to_string(), "undefined".to_string()],
-        )
+        verify_c11_binding_from_registry(repo_root, Self::C11_SOURCE_REL)
     }
 
     pub fn evaluate(
@@ -1086,20 +1077,10 @@ impl Lab15RestrictedShell {
     pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/shell.c";
 
     /// Verifica a integridade dos arquivos-fonte C11 (`shell.h` e `shell.c`)
-    /// e retorna seu vínculo criptográfico `SHA-256`.
+    /// via catálogo único [`crate::c11_registry::C11_ARTIFACT_REGISTRY`] e retorna seu
+    /// vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        verify_c11_binding(
-            repo_root,
-            Self::C11_HEADER_REL,
-            Self::C11_SOURCE_REL,
-            &[
-                "sh_parse_line",
-                "sh_execute_pipeline",
-                "SH_ERR_UNCLOSED_QUOTE",
-                "SH_ERR_TOO_MANY_STAGES",
-            ],
-            vec!["address".to_string(), "undefined".to_string()],
-        )
+        verify_c11_binding_from_registry(repo_root, Self::C11_SOURCE_REL)
     }
 
     /// Faz parsing determinístico de comandos e pipelines (`|`) aplicando bloqueio
@@ -1504,20 +1485,10 @@ impl Lab18TextEditor {
     pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/text_editor.c";
 
     /// Verifica a integridade dos arquivos-fonte C11 (`text_editor.h` e `text_editor.c`)
-    /// e retorna seu vínculo criptográfico `SHA-256`.
+    /// via catálogo único [`crate::c11_registry::C11_ARTIFACT_REGISTRY`] e retorna seu
+    /// vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        verify_c11_binding(
-            repo_root,
-            Self::C11_HEADER_REL,
-            Self::C11_SOURCE_REL,
-            &[
-                "te_init",
-                "te_save_atomic",
-                "te_validate_rel_path",
-                "TE_ERR_PATH_TRAVERSAL",
-            ],
-            vec!["address".to_string(), "undefined".to_string()],
-        )
+        verify_c11_binding_from_registry(repo_root, Self::C11_SOURCE_REL)
     }
 
     pub fn new(limits: EditorLimits) -> Result<Self, UsfError> {

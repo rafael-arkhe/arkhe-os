@@ -11,6 +11,7 @@
 //! e `F9`: `LAB-05`, `LAB-08`, `LAB-16`, `LAB-17`, `LAB-19`).
 
 pub mod ac_matrix_telemetry;
+pub mod c11_registry;
 pub mod canonical;
 pub mod contracts;
 pub mod execution_broker;
@@ -41,6 +42,10 @@ pub use crate::ac_matrix_telemetry::{
     CANONICAL_AC_MATRIX, DEFAULT_TELEMETRY_MAX_AGE_SECONDS, ORIGINAL_RC4_SOURCE_127ED848_STATUS,
     SCHEMA_USF_AC_MATRIX_TELEMETRY_V1, USF_AUTHORITY_NOTICE, USF_FREEZE_GATE_STATUS,
     USF_POLICY_AUTHORITY_REF,
+};
+pub use crate::c11_registry::{
+    find_c11_artifact_spec, verify_all_c11_bindings, verify_c11_binding_from_registry,
+    C11ArtifactSpec, C11_ARTIFACT_REGISTRY,
 };
 pub use crate::contracts::{
     canonical_lab_family, evaluate_fhs_access_fail_closed, usf_p7_status_summary,

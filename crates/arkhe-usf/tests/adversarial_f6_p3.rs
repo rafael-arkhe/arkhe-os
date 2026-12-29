@@ -32,8 +32,9 @@ use arkhe_usf::labs_p3::{
 use arkhe_usf::orchestrator::BuildOrchestrator;
 use arkhe_usf::store::ArtifactStore;
 use arkhe_usf::{
-    default_repo_root, verify_hog_cli_c11_binding, verify_hog_perceptron_c11_binding,
-    C11ArtifactBinding, C11SanitizerEvidence,
+    default_repo_root, verify_all_c11_bindings, verify_hog_cli_c11_binding,
+    verify_hog_perceptron_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,
+    C11_ARTIFACT_REGISTRY,
 };
 
 fn default_budget() -> ResourceBudget {
@@ -1510,65 +1511,21 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
     let parsed18: EditorCommitReceipt = parse_closed_json(&stored18.canonical_bytes).unwrap();
     assert_eq!(parsed18, r18);
 
-    // 6. HOG Perceptron (arkhe_hog_perceptron.h / arkhe_hog_perceptron.c) e
-    //    HOG CLI (arkhe_hog_perceptron.h / arkhe_hog_cli.c): digests SHA-256 exatos
-    let hog_hdr_bytes = fs::read(repo_root.join(C11_HOG_PERCEPTRON_HEADER_REL))
-        .expect("falha ao ler arkhe_hog_perceptron.h");
-    let hog_hdr_digest = sha256_digest(&hog_hdr_bytes);
-    let hog_perc_src_digest = sha256_digest(
-        &fs::read(repo_root.join(C11_HOG_PERCEPTRON_SOURCE_REL))
-            .expect("falha ao ler arkhe_hog_perceptron.c"),
-    );
-    let hog_cli_src_digest = sha256_digest(
-        &fs::read(repo_root.join(C11_HOG_CLI_SOURCE_REL)).expect("falha ao ler arkhe_hog_cli.c"),
-    );
-
-    let b_hog_perc = verify_hog_perceptron_c11_binding(&repo_root).unwrap();
-    assert_eq!(b_hog_perc.c_standard, "c11");
-    assert_eq!(b_hog_perc.header_path, C11_HOG_PERCEPTRON_HEADER_REL);
-    assert_eq!(b_hog_perc.source_path, C11_HOG_PERCEPTRON_SOURCE_REL);
-    assert_eq!(b_hog_perc.header_sha256, hog_hdr_digest);
-    assert_eq!(b_hog_perc.source_sha256, hog_perc_src_digest);
+    // 6. Cobertura 100% via catálogo único C11_ARTIFACT_REGISTRY: todos os arquivos .c em
+    // c-systems-labs/src/ possuem C11ArtifactBinding ativo e paridade com os métodos de cada lab
+    let all_bindings = verify_all_c11_bindings(&repo_root).unwrap();
     assert_eq!(
-        b_hog_perc.sanitizers_required,
-        vec!["address".to_string(), "undefined".to_string()]
+        all_bindings.len(),
+        C11_ARTIFACT_REGISTRY.len(),
+        "verify_all_c11_bindings deve retornar exatamente um vínculo por entrada de C11_ARTIFACT_REGISTRY"
     );
-    assert!(!b_hog_perc.sanitizer_suite_verified);
-    assert!(b_hog_perc.sanitizer_binary_sha256.is_none());
-    assert!(b_hog_perc.sanitizer_report_sha256.is_none());
-
-    let b_hog_cli = verify_hog_cli_c11_binding(&repo_root).unwrap();
-    assert_eq!(b_hog_cli.c_standard, "c11");
-    assert_eq!(b_hog_cli.header_path, C11_HOG_PERCEPTRON_HEADER_REL);
-    assert_eq!(b_hog_cli.source_path, C11_HOG_CLI_SOURCE_REL);
-    assert_eq!(b_hog_cli.header_sha256, hog_hdr_digest);
-    assert_eq!(b_hog_cli.source_sha256, hog_cli_src_digest);
+    let bound_sources: BTreeSet<String> =
+        all_bindings.iter().map(|b| b.source_path.clone()).collect();
     assert_eq!(
-        b_hog_cli.sanitizers_required,
-        vec![
-            "address".to_string(),
-            "undefined".to_string(),
-            "thread".to_string()
-        ]
+        bound_sources.len(),
+        C11_ARTIFACT_REGISTRY.len(),
+        "C11_ARTIFACT_REGISTRY não pode conter entradas duplicadas para o mesmo fonte .c"
     );
-    assert!(!b_hog_cli.sanitizer_suite_verified);
-    assert!(b_hog_cli.sanitizer_binary_sha256.is_none());
-    assert!(b_hog_cli.sanitizer_report_sha256.is_none());
-
-    // 7. Cobertura 7/7: todos os arquivos .c em c-systems-labs/src/ possuem C11ArtifactBinding ativo
-    let b04 = Lab04HttpServerC11::verify_c11_binding(&repo_root).unwrap();
-    let b24 = Lab24MemoryAllocatorC11::verify_c11_binding(&repo_root).unwrap();
-    let bound_sources: BTreeSet<String> = [
-        b04.source_path,
-        b24.source_path,
-        b06.source_path.clone(),
-        b15.source_path.clone(),
-        b18.source_path.clone(),
-        b_hog_perc.source_path.clone(),
-        b_hog_cli.source_path.clone(),
-    ]
-    .into_iter()
-    .collect();
     let disk_sources: BTreeSet<String> = fs::read_dir(repo_root.join("c-systems-labs/src"))
         .expect("falha ao listar c-systems-labs/src")
         .filter_map(|entry| {
@@ -1586,8 +1543,62 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
     assert_eq!(bound_sources.len(), 7);
     assert_eq!(
         bound_sources, disk_sources,
-        "todos os 7 fontes C11 em c-systems-labs/src/ devem estar cobertos por C11ArtifactBinding"
+        "todos os fontes C11 em c-systems-labs/src/ devem estar cobertos por C11_ARTIFACT_REGISTRY"
     );
+
+    // 7. Paridade exata dos bindings delegados pelos labs e validação dos 2 módulos HOG C11
+    let b04 = Lab04HttpServerC11::verify_c11_binding(&repo_root).unwrap();
+    let b24 = Lab24MemoryAllocatorC11::verify_c11_binding(&repo_root).unwrap();
+    assert!(all_bindings.contains(&b04));
+    assert!(all_bindings.contains(&b24));
+    assert!(all_bindings.contains(b06));
+    assert!(all_bindings.contains(b15));
+    assert!(all_bindings.contains(b18));
+
+    let hog_hdr_bytes = fs::read(repo_root.join(C11_HOG_PERCEPTRON_HEADER_REL))
+        .expect("falha ao ler arkhe_hog_perceptron.h");
+    let hog_hdr_digest = sha256_digest(&hog_hdr_bytes);
+    let hog_perc_src_digest = sha256_digest(
+        &fs::read(repo_root.join(C11_HOG_PERCEPTRON_SOURCE_REL))
+            .expect("falha ao ler arkhe_hog_perceptron.c"),
+    );
+    let hog_cli_src_digest = sha256_digest(
+        &fs::read(repo_root.join(C11_HOG_CLI_SOURCE_REL)).expect("falha ao ler arkhe_hog_cli.c"),
+    );
+
+    let b_hog_perc = verify_hog_perceptron_c11_binding(&repo_root).unwrap();
+    assert!(all_bindings.contains(&b_hog_perc));
+    assert_eq!(b_hog_perc.c_standard, "c11");
+    assert_eq!(b_hog_perc.header_path, C11_HOG_PERCEPTRON_HEADER_REL);
+    assert_eq!(b_hog_perc.source_path, C11_HOG_PERCEPTRON_SOURCE_REL);
+    assert_eq!(b_hog_perc.header_sha256, hog_hdr_digest);
+    assert_eq!(b_hog_perc.source_sha256, hog_perc_src_digest);
+    assert_eq!(
+        b_hog_perc.sanitizers_required,
+        vec!["address".to_string(), "undefined".to_string()]
+    );
+    assert!(!b_hog_perc.sanitizer_suite_verified);
+    assert!(b_hog_perc.sanitizer_binary_sha256.is_none());
+    assert!(b_hog_perc.sanitizer_report_sha256.is_none());
+
+    let b_hog_cli = verify_hog_cli_c11_binding(&repo_root).unwrap();
+    assert!(all_bindings.contains(&b_hog_cli));
+    assert_eq!(b_hog_cli.c_standard, "c11");
+    assert_eq!(b_hog_cli.header_path, C11_HOG_PERCEPTRON_HEADER_REL);
+    assert_eq!(b_hog_cli.source_path, C11_HOG_CLI_SOURCE_REL);
+    assert_eq!(b_hog_cli.header_sha256, hog_hdr_digest);
+    assert_eq!(b_hog_cli.source_sha256, hog_cli_src_digest);
+    assert_eq!(
+        b_hog_cli.sanitizers_required,
+        vec![
+            "address".to_string(),
+            "undefined".to_string(),
+            "thread".to_string()
+        ]
+    );
+    assert!(!b_hog_cli.sanitizer_suite_verified);
+    assert!(b_hog_cli.sanitizer_binary_sha256.is_none());
+    assert!(b_hog_cli.sanitizer_report_sha256.is_none());
 
     // 8. Adversariais fail-closed: raiz sem arquivos, símbolo ausente no cabeçalho e fonte vazio
     let tmp_root =
@@ -1596,7 +1607,11 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
     fs::create_dir_all(tmp_root.join("c-systems-labs/include")).unwrap();
     fs::create_dir_all(tmp_root.join("c-systems-labs/src")).unwrap();
 
-    // 8a. Arquivos ausentes -> Err(ArtifactIntegrity) em todos os labs e módulos HOG; LAB-18 sem mutação
+    // 8a. Arquivos ausentes -> Err(ArtifactIntegrity) no catálogo único, labs e módulos HOG; LAB-18 sem mutação
+    assert!(matches!(
+        verify_all_c11_bindings(&tmp_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
     assert!(matches!(
         Lab06ExprCompiler::verify_c11_binding(&tmp_root),
         Err(UsfError::ArtifactIntegrity { .. })

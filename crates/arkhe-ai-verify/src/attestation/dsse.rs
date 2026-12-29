@@ -1,7 +1,8 @@
-// Parser DSSE envelope
+// Parser estrito F0.1 de envelope DSSE
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct DsseEnvelope {
     #[serde(rename = "payloadType")]
     pub payload_type: String,
@@ -10,6 +11,7 @@ pub struct DsseEnvelope {
 }
 
 #[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct DsseSignature {
     pub sig: String,
     #[serde(rename = "keyid")]
@@ -17,5 +19,6 @@ pub struct DsseSignature {
 }
 
 pub fn parse_dsse(content: &str) -> Result<DsseEnvelope, serde_json::Error> {
-    serde_json::from_str(content)
+    arkhe_usf::canonical::parse_closed_json(content.as_bytes())
+        .map_err(<serde_json::Error as serde::de::Error>::custom)
 }

@@ -352,6 +352,7 @@ name = "arkhe-ai-verify"
 version = "0.1.0"
 dependencies = [
  "arkhe-os-core",
+ "arkhe-usf",
  "serde",
  "serde_json",
  "sha2 0.11.3",

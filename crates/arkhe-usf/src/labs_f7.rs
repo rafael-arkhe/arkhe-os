@@ -285,41 +285,17 @@ pub const C11_HOG_PERCEPTRON_SOURCE_REL: &str = "c-systems-labs/src/arkhe_hog_pe
 pub const C11_HOG_CLI_SOURCE_REL: &str = "c-systems-labs/src/arkhe_hog_cli.c";
 
 /// Verifica a integridade dos arquivos-fonte C11 (`arkhe_hog_perceptron.h` e
-/// `arkhe_hog_perceptron.c`) e retorna seu vínculo criptográfico `SHA-256`.
+/// `arkhe_hog_perceptron.c`) via catálogo único [`crate::c11_registry::C11_ARTIFACT_REGISTRY`]
+/// e retorna seu vínculo criptográfico `SHA-256`.
 pub fn verify_hog_perceptron_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-    verify_c11_binding(
-        repo_root,
-        C11_HOG_PERCEPTRON_HEADER_REL,
-        C11_HOG_PERCEPTRON_SOURCE_REL,
-        &[
-            "arkhe_perc_status_t",
-            "ARKHE_HOG_SERIALIZED_SIZE",
-            "arkhe_hog_extract_features",
-            "arkhe_hog_classify",
-        ],
-        vec!["address".to_string(), "undefined".to_string()],
-    )
+    crate::c11_registry::verify_c11_binding_from_registry(repo_root, C11_HOG_PERCEPTRON_SOURCE_REL)
 }
 
 /// Verifica a integridade dos arquivos-fonte C11 (`arkhe_hog_perceptron.h` e
-/// `arkhe_hog_cli.c`) e retorna seu vínculo criptográfico `SHA-256`.
+/// `arkhe_hog_cli.c`) via catálogo único [`crate::c11_registry::C11_ARTIFACT_REGISTRY`]
+/// e retorna seu vínculo criptográfico `SHA-256`.
 pub fn verify_hog_cli_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-    verify_c11_binding(
-        repo_root,
-        C11_HOG_PERCEPTRON_HEADER_REL,
-        C11_HOG_CLI_SOURCE_REL,
-        &[
-            "arkhe_perc_status_t",
-            "ARKHE_HOG_SERIALIZED_SIZE",
-            "arkhe_hog_model_deserialize",
-            "arkhe_hog_classify",
-        ],
-        vec![
-            "address".to_string(),
-            "undefined".to_string(),
-            "thread".to_string(),
-        ],
-    )
+    crate::c11_registry::verify_c11_binding_from_registry(repo_root, C11_HOG_CLI_SOURCE_REL)
 }
 
 // ============================================================================
@@ -1117,23 +1093,10 @@ impl Lab04HttpServerC11 {
     pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/http_server.c";
 
     /// Verifica a integridade dos arquivos-fonte C11 (`http_server.h` e `http_server.c`)
-    /// e retorna seu vínculo criptográfico `SHA-256`.
+    /// via catálogo único [`crate::c11_registry::C11_ARTIFACT_REGISTRY`] e retorna seu
+    /// vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        verify_c11_binding(
-            repo_root,
-            Self::C11_HEADER_REL,
-            Self::C11_SOURCE_REL,
-            &[
-                "http_parse_request",
-                "HTTP_ERR_SMUGGLING",
-                "HTTP_ERR_PATH_TRAVERSAL",
-            ],
-            vec![
-                "address".to_string(),
-                "undefined".to_string(),
-                "thread".to_string(),
-            ],
-        )
+        crate::c11_registry::verify_c11_binding_from_registry(repo_root, Self::C11_SOURCE_REL)
     }
 
     /// Analisa uma requisição HTTP/1.1 de forma estritamente *fail-closed* em paridade
@@ -2041,20 +2004,10 @@ impl Lab24MemoryAllocatorC11 {
     }
 
     /// Verifica a integridade dos arquivos-fonte C11 (`memory_allocator.h` e
-    /// `memory_allocator.c`) e retorna seu vínculo criptográfico `SHA-256`.
+    /// `memory_allocator.c`) via catálogo único [`crate::c11_registry::C11_ARTIFACT_REGISTRY`]
+    /// e retorna seu vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        verify_c11_binding(
-            repo_root,
-            Self::C11_HEADER_REL,
-            Self::C11_SOURCE_REL,
-            &[
-                "ma_init",
-                "ma_calloc",
-                "MA_ERR_DOUBLE_FREE",
-                "MA_ERR_OVERFLOW",
-            ],
-            vec!["address".to_string(), "undefined".to_string()],
-        )
+        crate::c11_registry::verify_c11_binding_from_registry(repo_root, Self::C11_SOURCE_REL)
     }
 
     fn align_up(&self, size: usize) -> Result<usize, UsfError> {

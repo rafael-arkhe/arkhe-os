@@ -1674,4 +1674,25 @@ mod tests {
 
         server.abort();
     }
+
+    #[tokio::test]
+    async fn handle_rpc_sync_and_async_reject_duplicate_json_keys_fail_closed() {
+        let duplicate_payload =
+            r#"{"jsonrpc":"2.0","id":99,"method":"ping","method":"initialize"}"#;
+
+        let sync_resp: Value = serde_json::from_str(&handle_rpc(duplicate_payload)).unwrap();
+        assert_eq!(sync_resp["jsonrpc"], "2.0");
+        assert!(sync_resp["id"].is_null());
+        assert!(sync_resp.get("result").is_none());
+        assert_eq!(sync_resp["error"]["code"], -32700);
+        assert_eq!(sync_resp["error"]["data"]["error_code"], "MCP_PARSE_ERROR");
+
+        let async_resp: Value =
+            serde_json::from_str(&handle_rpc_async(duplicate_payload, None).await).unwrap();
+        assert_eq!(async_resp["jsonrpc"], "2.0");
+        assert!(async_resp["id"].is_null());
+        assert!(async_resp.get("result").is_none());
+        assert_eq!(async_resp["error"]["code"], -32700);
+        assert_eq!(async_resp["error"]["data"]["error_code"], "MCP_PARSE_ERROR");
+    }
 }

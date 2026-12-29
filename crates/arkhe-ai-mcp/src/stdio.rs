@@ -244,9 +244,11 @@ mod tests {
     #[tokio::test]
     async fn serve_stdio_rejects_duplicate_json_keys_fail_closed() {
         let input = concat!(
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"arkhe_status\",\"name\":\"arkhe_usf_status\"}}\n",
-            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"arkhe_usf_status\",\"arguments\":{\"path\":\"/etc\",\"path\":\"/var\"}}}\n",
-            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}\n"
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"method\":\"initialize\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"arkhe_status\",\"name\":\"arkhe_usf_status\"}}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"arkhe_usf_status\",\"arguments\":{\"path\":\"/etc\",\"path\":\"/var\"}}}\n",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\",\"method\":\"ping\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\"}\n"
         );
         let reader = BufReader::new(Cursor::new(input.as_bytes()));
         let mut output = Vec::new();
@@ -255,11 +257,17 @@ mod tests {
 
         let stdout = String::from_utf8(output).unwrap();
         let lines: Vec<&str> = stdout.lines().collect();
-        assert_eq!(lines.len(), 3, "saída inesperada em stdio: {lines:?}");
+        assert_eq!(
+            lines.len(),
+            5,
+            "todos os 4 quadros com chaves duplicadas devem emitir erro -32700 e o ping válido deve seguir: {lines:?}"
+        );
 
         for (idx, context) in [
-            (0, "chaves duplicadas em params.name"),
-            (1, "chaves duplicadas em params.arguments"),
+            (0, "chaves duplicadas na raiz"),
+            (1, "chaves duplicadas em params.name"),
+            (2, "chaves duplicadas em params.arguments"),
+            (3, "chaves duplicadas em notificação"),
         ] {
             let err_resp: Value = serde_json::from_str(lines[idx]).unwrap();
             assert_eq!(err_resp["jsonrpc"], "2.0", "{context}: {err_resp}");
@@ -281,8 +289,8 @@ mod tests {
             );
         }
 
-        let ping: Value = serde_json::from_str(lines[2]).unwrap();
-        assert_eq!(ping["id"], 3);
+        let ping: Value = serde_json::from_str(lines[4]).unwrap();
+        assert_eq!(ping["id"], 4);
         assert_eq!(ping["result"], serde_json::json!({}));
     }
 }

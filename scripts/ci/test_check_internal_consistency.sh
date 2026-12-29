@@ -50,6 +50,37 @@ ENTRYPOINT ["/usr/bin/arkhe-os"]
 EOF
     done
 
+    cat <<'EOF' > "$fixture_dir/.github/workflows/reusable-container-publish.yml"
+name: Reusable Container Publish
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  publish:
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: "Build local da imagem para varredura Trivy"
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          load: true
+          push: false
+      - name: "Varredura Trivy da imagem (fail-closed)"
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+      - name: "Build e publicação da imagem no GHCR"
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          push: true
+EOF
+
     cat <<'EOF' > "$fixture_dir/.github/workflows/packaging.yml"
 name: Packaging
 on:
@@ -58,16 +89,30 @@ permissions:
   contents: read
 jobs:
   docker:
-    steps:
-      - name: "Varredura Trivy da imagem (fail-closed)"
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: image
-          severity: HIGH,CRITICAL
-          exit-code: '1'
-          ignore-unfixed: true
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/reusable-container-publish.yml
   trivy-scan:
     uses: rafael-arkhe/arkhe/.github/workflows/reusable-trivy-scan.yml@cdd19cf57bc7c770dda81ea7a15a5549f8133837 # reusable-trivy-scan
+EOF
+
+    cat <<'EOF' > "$fixture_dir/.github/workflows/release.yml"
+name: Release
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+permissions:
+  contents: read
+jobs:
+  publish-container:
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/reusable-container-publish.yml
 EOF
 
     cat <<'EOF' > "$fixture_dir/.github/workflows/security.yml"
@@ -91,15 +136,15 @@ jobs:
 EOF
 }
 
-echo "[1/14] Validando execução positiva no repositório atual..."
+echo "[1/18] Validando execução positiva no repositório atual..."
 bash "$CHECK_SCRIPT"
 
-echo "[2/14] Validando execução positiva em fixture limpa..."
+echo "[2/18] Validando execução positiva em fixture limpa..."
 clean_fixture="$TMP_BASE/clean"
 create_valid_fixture "$clean_fixture"
 ARKHE_CONSISTENCY_REPO_ROOT="$clean_fixture" bash "$CHECK_SCRIPT"
 
-echo "[3/14] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
+echo "[3/18] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
 docs_legacy_fixture="$TMP_BASE/docs-legacy"
 create_valid_fixture "$docs_legacy_fixture"
 cat <<'EOF' > "$docs_legacy_fixture/docs/MOBILE_INSTALLATION.md"
@@ -121,7 +166,7 @@ if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     exit 1
 fi
 
-echo "[4/14] Validando falha fail-closed com URL legada em README.md..."
+echo "[4/18] Validando falha fail-closed com URL legada em README.md..."
 readme_legacy_fixture="$TMP_BASE/readme-legacy"
 create_valid_fixture "$readme_legacy_fixture"
 printf '\ngit clone https://github.com/arkhe-os/arkhe.git\n' >> "$readme_legacy_fixture/README.md"
@@ -136,23 +181,29 @@ if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     exit 1
 fi
 
-echo "[5/14] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em packaging.yml..."
-pkg_no_trivy_fixture="$TMP_BASE/pkg-no-trivy"
-create_valid_fixture "$pkg_no_trivy_fixture"
-cat <<'EOF' > "$pkg_no_trivy_fixture/.github/workflows/packaging.yml"
-name: Packaging
+echo "[5/18] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em reusable-container-publish.yml..."
+reusable_no_trivy_fixture="$TMP_BASE/reusable-no-trivy"
+create_valid_fixture "$reusable_no_trivy_fixture"
+cat <<'EOF' > "$reusable_no_trivy_fixture/.github/workflows/reusable-container-publish.yml"
+name: Reusable Container Publish
 jobs:
-  docker:
+  publish:
     steps:
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          load: true
+          push: false
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
+          severity: HIGH,CRITICAL
           exit-code: '1'
-  trivy-scan:
-    uses: rafael-arkhe/arkhe/.github/workflows/reusable-trivy-scan.yml@cdd19cf57bc7c770dda81ea7a15a5549f8133837 # reusable-trivy-scan
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          push: true
 EOF
 
-if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$pkg_no_trivy_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
-    echo "ERRO: check-internal-consistency.sh deveria falhar sem aquasecurity/trivy-action@<SHA40> em packaging.yml!" >&2
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$reusable_no_trivy_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar sem aquasecurity/trivy-action@<SHA40> em reusable-container-publish.yml!" >&2
     exit 1
 fi
 if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
@@ -161,14 +212,14 @@ if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
     exit 1
 fi
 
-echo "[6/14] Validando falha fail-closed sem exit-code: '1' em packaging.yml..."
-pkg_no_exit_fixture="$TMP_BASE/pkg-no-exit"
-create_valid_fixture "$pkg_no_exit_fixture"
-grep -v "exit-code: '1'" "$pkg_no_exit_fixture/.github/workflows/packaging.yml" > "$pkg_no_exit_fixture/.github/workflows/packaging.yml.tmp"
-mv "$pkg_no_exit_fixture/.github/workflows/packaging.yml.tmp" "$pkg_no_exit_fixture/.github/workflows/packaging.yml"
+echo "[6/18] Validando falha fail-closed sem exit-code: '1' em reusable-container-publish.yml..."
+reusable_no_exit_fixture="$TMP_BASE/reusable-no-exit"
+create_valid_fixture "$reusable_no_exit_fixture"
+grep -v "exit-code: '1'" "$reusable_no_exit_fixture/.github/workflows/reusable-container-publish.yml" > "$reusable_no_exit_fixture/.github/workflows/reusable-container-publish.yml.tmp"
+mv "$reusable_no_exit_fixture/.github/workflows/reusable-container-publish.yml.tmp" "$reusable_no_exit_fixture/.github/workflows/reusable-container-publish.yml"
 
-if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$pkg_no_exit_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
-    echo "ERRO: check-internal-consistency.sh deveria falhar sem exit-code: '1' em packaging.yml!" >&2
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$reusable_no_exit_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar sem exit-code: '1' em reusable-container-publish.yml!" >&2
     exit 1
 fi
 if ! grep -Fq "exit-code: '1'" <<<"$output"; then
@@ -177,7 +228,106 @@ if ! grep -Fq "exit-code: '1'" <<<"$output"; then
     exit 1
 fi
 
-echo "[7/14] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em security.yml..."
+echo "[7/18] Validando falha fail-closed com Trivy após push: true em reusable-container-publish.yml..."
+reusable_post_push_fixture="$TMP_BASE/reusable-post-push"
+create_valid_fixture "$reusable_post_push_fixture"
+cat <<'EOF' > "$reusable_post_push_fixture/.github/workflows/reusable-container-publish.yml"
+name: Reusable Container Publish
+jobs:
+  publish:
+    steps:
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          load: true
+          push: true
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+EOF
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$reusable_post_push_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar quando Trivy ocorre após push: true!" >&2
+    exit 1
+fi
+if ! grep -Fq "pré-push" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou pré-push):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[8/18] Validando falha fail-closed quando packaging.yml não referencia reusable-container-publish.yml..."
+pkg_no_reusable_fixture="$TMP_BASE/pkg-no-reusable"
+create_valid_fixture "$pkg_no_reusable_fixture"
+cat <<'EOF' > "$pkg_no_reusable_fixture/.github/workflows/packaging.yml"
+name: Packaging
+jobs:
+  docker:
+    steps:
+      - run: echo "sem reusable"
+  trivy-scan:
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-trivy-scan.yml@cdd19cf57bc7c770dda81ea7a15a5549f8133837 # reusable-trivy-scan
+EOF
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$pkg_no_reusable_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar sem reusable-container-publish.yml em packaging.yml!" >&2
+    exit 1
+fi
+if ! grep -Fq "reusable-container-publish.yml" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou reusable-container-publish.yml):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[9/18] Validando falha fail-closed quando release.yml não referencia reusable-container-publish.yml..."
+rel_no_reusable_fixture="$TMP_BASE/rel-no-reusable"
+create_valid_fixture "$rel_no_reusable_fixture"
+cat <<'EOF' > "$rel_no_reusable_fixture/.github/workflows/release.yml"
+name: Release
+jobs:
+  publish-container:
+    steps:
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          push: true
+EOF
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$rel_no_reusable_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar sem reusable-container-publish.yml em release.yml!" >&2
+    exit 1
+fi
+if ! grep -Fq "reusable-container-publish.yml" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou reusable-container-publish.yml):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[10/18] Validando falha fail-closed quando release.yml faz bypass com push: true direto..."
+rel_bypass_fixture="$TMP_BASE/rel-bypass"
+create_valid_fixture "$rel_bypass_fixture"
+cat <<'EOF' > "$rel_bypass_fixture/.github/workflows/release.yml"
+name: Release
+jobs:
+  publish-container:
+    uses: ./.github/workflows/reusable-container-publish.yml
+  bypass-push:
+    steps:
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          push: true
+EOF
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$rel_bypass_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar quando release.yml executa push: true diretamente!" >&2
+    exit 1
+fi
+if ! grep -Fq "push: true" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou push: true):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[11/18] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em security.yml..."
 sec_no_trivy_fixture="$TMP_BASE/sec-no-trivy"
 create_valid_fixture "$sec_no_trivy_fixture"
 cat <<'EOF' > "$sec_no_trivy_fixture/.github/workflows/security.yml"
@@ -200,7 +350,7 @@ if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
     exit 1
 fi
 
-echo "[8/14] Validando falha fail-closed sem exit-code: '1' em security.yml..."
+echo "[12/18] Validando falha fail-closed sem exit-code: '1' em security.yml..."
 sec_no_exit_fixture="$TMP_BASE/sec-no-exit"
 create_valid_fixture "$sec_no_exit_fixture"
 grep -v "exit-code: '1'" "$sec_no_exit_fixture/.github/workflows/security.yml" > "$sec_no_exit_fixture/.github/workflows/security.yml.tmp"
@@ -216,7 +366,7 @@ if ! grep -Fq "exit-code: '1'" <<<"$output"; then
     exit 1
 fi
 
-echo "[9/14] Validando falha fail-closed com reusable-trivy-scan.yml não pinado em SHA-40..."
+echo "[13/18] Validando falha fail-closed com reusable-trivy-scan.yml não pinado em SHA-40..."
 trivy_unpinned_fixture="$TMP_BASE/trivy-unpinned"
 create_valid_fixture "$trivy_unpinned_fixture"
 cat <<'EOF' > "$trivy_unpinned_fixture/.github/workflows/security.yml"
@@ -249,7 +399,7 @@ if ! grep -Fq "reusable-trivy-scan.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[10/14] Validando falha fail-closed quando reusable-trivy-scan.yml é removido de security.yml..."
+echo "[14/18] Validando falha fail-closed quando reusable-trivy-scan.yml é removido de security.yml..."
 trivy_missing_fixture="$TMP_BASE/trivy-missing"
 create_valid_fixture "$trivy_missing_fixture"
 cat <<'EOF' > "$trivy_missing_fixture/.github/workflows/security.yml"
@@ -280,7 +430,7 @@ if ! grep -Fq "reusable-trivy-scan.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[11/14] Validando falha fail-closed com Dockerfile multi-stage sem USER no estágio final..."
+echo "[15/18] Validando falha fail-closed com Dockerfile multi-stage sem USER no estágio final..."
 dockerfile_no_user_fixture="$TMP_BASE/dockerfile-no-user"
 create_valid_fixture "$dockerfile_no_user_fixture"
 cat <<'EOF' > "$dockerfile_no_user_fixture/Dockerfile.all"
@@ -300,7 +450,7 @@ if ! grep -Fq "Dockerfile.all" <<<"$output"; then
     exit 1
 fi
 
-echo "[12/14] Validando falha fail-closed com Dockerfile declarando USER root..."
+echo "[16/18] Validando falha fail-closed com Dockerfile declarando USER root..."
 dockerfile_root_fixture="$TMP_BASE/dockerfile-root"
 create_valid_fixture "$dockerfile_root_fixture"
 cat <<'EOF' > "$dockerfile_root_fixture/Dockerfile.root"
@@ -319,7 +469,7 @@ if ! grep -Fq "Dockerfile.root" <<<"$output"; then
     exit 1
 fi
 
-echo "[13/14] Validando falha fail-closed com Dockerfile.all usando debian-slim e bash/curl..."
+echo "[17/18] Validando falha fail-closed com Dockerfile.all usando debian-slim e bash/curl..."
 debian_all_fixture="$TMP_BASE/debian-all"
 create_valid_fixture "$debian_all_fixture"
 cat <<'EOF' > "$debian_all_fixture/Dockerfile.all"
@@ -345,7 +495,7 @@ if ! grep -Fq "Dockerfile.all" <<<"$output" || ! grep -Fq "gcr.io/distroless/cc-
     exit 1
 fi
 
-echo "[14/14] Validando falha fail-closed com Dockerfile.all distroless sem USER não-root..."
+echo "[18/18] Validando falha fail-closed com Dockerfile.all distroless sem USER não-root..."
 root_user_fixture="$TMP_BASE/root-user-all"
 create_valid_fixture "$root_user_fixture"
 cat <<'EOF' > "$root_user_fixture/Dockerfile.all"

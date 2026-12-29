@@ -2015,3 +2015,494 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
         fx["subject_sha256_hex"].as_str().unwrap()
     );
 }
+
+// ============================================================================
+// AOS-WSS-ENDPOINT-REGISTRY-v0.1: Catálogo Fechado Web3 + Não-Autoridade
+// ============================================================================
+
+fn validate_aos_wss_endpoint_registry(registry: &Value) -> Result<(), String> {
+    let root = registry
+        .as_object()
+        .ok_or_else(|| "raiz do catálogo deve ser um objeto JSON".to_string())?;
+
+    let expected_root_keys: BTreeSet<&str> = [
+        "registry_id",
+        "schema_version",
+        "contract_ref",
+        "conformance_ref",
+        "title",
+        "description",
+        "closed_catalog",
+        "additional_properties_allowed",
+        "epistemic_gates",
+        "authority_boundary",
+        "state_schema",
+        "address_taxonomy",
+        "entry_schema",
+        "expected_source_count",
+        "endpoints",
+    ]
+    .into_iter()
+    .collect();
+    let actual_root_keys: BTreeSet<&str> = root.keys().map(String::as_str).collect();
+    if actual_root_keys != expected_root_keys {
+        return Err(format!(
+            "conjunto fechado de chaves da raiz divergente: esperado={expected_root_keys:?}, atual={actual_root_keys:?}"
+        ));
+    }
+
+    if root["registry_id"].as_str() != Some("AOS-WSS-ENDPOINT-REGISTRY-v0.1") {
+        return Err("registry_id inválido".to_string());
+    }
+    if root["schema_version"].as_str() != Some("aos.wss.endpoint.registry.v0.1") {
+        return Err("schema_version inválido".to_string());
+    }
+    if root["closed_catalog"].as_bool() != Some(true)
+        || root["additional_properties_allowed"].as_bool() != Some(false)
+    {
+        return Err(
+            "catálogo deve permanecer fechado (additional_properties_allowed=false)".into(),
+        );
+    }
+
+    // Portões epistêmicos fail-closed.
+    let gates = root["epistemic_gates"]
+        .as_object()
+        .ok_or_else(|| "epistemic_gates deve ser objeto".to_string())?;
+    if gates.get("implementation").and_then(Value::as_str) != Some("NOT_AUTHORIZED") {
+        return Err("epistemic_gates.implementation deve permanecer NOT_AUTHORIZED".to_string());
+    }
+    if gates.get("freeze").and_then(Value::as_str) != Some("NOT_AUTHORIZED") {
+        return Err("epistemic_gates.freeze deve permanecer NOT_AUTHORIZED".to_string());
+    }
+    if gates.get("live_probe_executed").and_then(Value::as_bool) != Some(false) {
+        return Err(
+            "epistemic_gates.live_probe_executed deve ser false no catálogo inicial".into(),
+        );
+    }
+    if gates.get("default_identity_state").and_then(Value::as_str) != Some("NOT_OBSERVED") {
+        return Err("epistemic_gates.default_identity_state deve ser NOT_OBSERVED".to_string());
+    }
+    if gates
+        .get("implicit_promotion_allowed")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err("epistemic_gates.implicit_promotion_allowed deve ser false".to_string());
+    }
+
+    // Fronteira de não-autoridade: transporte != autoridade; fora do Authority Plane.
+    let boundary = root["authority_boundary"]
+        .as_object()
+        .ok_or_else(|| "authority_boundary deve ser objeto".to_string())?;
+    if boundary
+        .get("authority_plane_member")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err("catálogo WSS não pode pertencer ao Authority Plane".to_string());
+    }
+    if boundary
+        .get("transport_is_authority")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err("transporte nunca é autoridade (transport_is_authority deve ser false)".into());
+    }
+    let replaces = boundary
+        .get("replaces_contracts")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "replaces_contracts deve ser array".to_string())?;
+    if !replaces.is_empty() {
+        return Err("replaces_contracts deve permanecer vazio".to_string());
+    }
+    let non_substituted: BTreeSet<&str> = boundary
+        .get("non_substituted_contracts")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "non_substituted_contracts deve ser array".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let required_non_substituted: BTreeSet<&str> =
+        ["AOS-AUTH-001", "AOS-EFFECT-001", "AOS-RECOVERY-001"]
+            .into_iter()
+            .collect();
+    if non_substituted != required_non_substituted {
+        return Err(
+            "non_substituted_contracts deve listar AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001"
+                .into(),
+        );
+    }
+    let invariants = boundary
+        .get("invariants")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "authority_boundary.invariants deve ser objeto".to_string())?;
+    for inv in [
+        "secure_connection_equals_authorization",
+        "reliable_delivery_equals_proven_execution",
+        "reconnection_equals_proven_recovery",
+        "ack_equals_completed",
+        "auto_https_to_wss_conversion_allowed",
+        "read_probe_authorizes_transaction",
+    ] {
+        if invariants.get(inv).and_then(Value::as_bool) != Some(false) {
+            return Err(format!(
+                "invariante de não-autoridade '{inv}' deve ser false"
+            ));
+        }
+    }
+
+    // Schema fechado de estados epistêmicos.
+    let state_schema = root["state_schema"]
+        .as_object()
+        .ok_or_else(|| "state_schema deve ser objeto".to_string())?;
+    let discovery_states: BTreeSet<&str> = state_schema
+        .get("discovery_states")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "discovery_states deve ser array".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let expected_discovery: BTreeSet<&str> = [
+        "DOCUMENTED",
+        "DIRECTORY_LISTED",
+        "SCANNER_LISTED",
+        "UNVERIFIED",
+    ]
+    .into_iter()
+    .collect();
+    if discovery_states != expected_discovery {
+        return Err("discovery_states diverge do conjunto fechado normativo".to_string());
+    }
+    let identity_states: BTreeSet<&str> = state_schema
+        .get("identity_observation_states")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "identity_observation_states deve ser array".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if !identity_states.contains("NOT_OBSERVED") {
+        return Err("identity_observation_states deve conter NOT_OBSERVED".to_string());
+    }
+    let effect_states: BTreeSet<&str> = state_schema
+        .get("effect_confirmation_states")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "effect_confirmation_states deve ser array".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let expected_effects: BTreeSet<&str> = ["ACKNOWLEDGED", "UNCONFIRMED", "COMPLETED"]
+        .into_iter()
+        .collect();
+    if effect_states != expected_effects
+        || state_schema
+            .get("effect_confirmation_strictly_distinct")
+            .and_then(Value::as_bool)
+            != Some(true)
+    {
+        return Err(
+            "effect_confirmation_states deve separar ACKNOWLEDGED, UNCONFIRMED e COMPLETED".into(),
+        );
+    }
+    if state_schema
+        .get("allowed_initial_identity_state")
+        .and_then(Value::as_str)
+        != Some("NOT_OBSERVED")
+    {
+        return Err("allowed_initial_identity_state deve ser NOT_OBSERVED".to_string());
+    }
+
+    // Taxonomia estrita de endereços (`wss://` vs `libp2p` vs HTTP IPFS).
+    let taxonomy = root["address_taxonomy"]
+        .as_object()
+        .ok_or_else(|| "address_taxonomy deve ser objeto".to_string())?;
+    let expected_classes: BTreeSet<&str> = ["wss_uri", "libp2p_multiaddr", "ipfs_http_gateway"]
+        .into_iter()
+        .collect();
+    let actual_classes: BTreeSet<&str> = taxonomy.keys().map(String::as_str).collect();
+    if actual_classes != expected_classes {
+        return Err(format!(
+            "address_taxonomy deve declarar exatamente {expected_classes:?}, recebido {actual_classes:?}"
+        ));
+    }
+    for class_name in &expected_classes {
+        let class_def = taxonomy[*class_name]
+            .as_object()
+            .ok_or_else(|| format!("definição da classe '{class_name}' deve ser objeto"))?;
+        if class_def
+            .get("interchangeable_with")
+            .and_then(Value::as_array)
+            .map(Vec::is_empty)
+            != Some(true)
+        {
+            return Err(format!(
+                "classe '{class_name}' não pode ser intercambiável com outras classes"
+            ));
+        }
+        if class_def
+            .get("auto_conversion_from_https_allowed")
+            .and_then(Value::as_bool)
+            != Some(false)
+        {
+            return Err(format!(
+                "classe '{class_name}' não pode permitir conversão automática de https:// para wss://"
+            ));
+        }
+    }
+
+    // Schema fechado das entradas e validação das 4 fontes Web3 priorizadas.
+    let entry_schema = root["entry_schema"]
+        .as_object()
+        .ok_or_else(|| "entry_schema deve ser objeto".to_string())?;
+    if entry_schema
+        .get("additional_properties_allowed")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err("entry_schema deve ser fechado (additional_properties_allowed=false)".into());
+    }
+    let required_entry_keys: BTreeSet<&str> = entry_schema
+        .get("required_fields")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "entry_schema.required_fields deve ser array".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let required_identity_keys: BTreeSet<&str> = entry_schema
+        .get("identity_required_fields")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "entry_schema.identity_required_fields deve ser array".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+
+    let expected_count = root["expected_source_count"]
+        .as_u64()
+        .ok_or_else(|| "expected_source_count deve ser inteiro".to_string())?
+        as usize;
+    let endpoints = root["endpoints"]
+        .as_array()
+        .ok_or_else(|| "endpoints deve ser array".to_string())?;
+    if expected_count != 4 || endpoints.len() != 4 {
+        return Err(format!(
+            "catálogo inicial deve conter exatamente 4 fontes Web3 priorizadas (expected={expected_count}, atual={})",
+            endpoints.len()
+        ));
+    }
+
+    let mut seen_entry_ids = BTreeSet::new();
+    let mut seen_source_ids = BTreeSet::new();
+    let mut seen_addresses = BTreeSet::new();
+    let mut seen_classes = BTreeSet::new();
+
+    for entry in endpoints {
+        let obj = entry
+            .as_object()
+            .ok_or_else(|| "cada registro em endpoints deve ser objeto".to_string())?;
+        let entry_keys: BTreeSet<&str> = obj.keys().map(String::as_str).collect();
+        if entry_keys != required_entry_keys {
+            return Err(format!(
+                "chaves fechadas inválidas em registro: esperado={required_entry_keys:?}, atual={entry_keys:?}"
+            ));
+        }
+
+        let entry_id = obj["entry_id"]
+            .as_str()
+            .ok_or_else(|| "entry_id deve ser string".to_string())?;
+        let source_id = obj["source_id"]
+            .as_str()
+            .ok_or_else(|| "source_id deve ser string".to_string())?;
+        let address_class = obj["address_class"]
+            .as_str()
+            .ok_or_else(|| "address_class deve ser string".to_string())?;
+        let address = obj["address"]
+            .as_str()
+            .ok_or_else(|| "address deve ser string".to_string())?;
+        let discovery_state = obj["discovery_state"]
+            .as_str()
+            .ok_or_else(|| "discovery_state deve ser string".to_string())?;
+
+        if !seen_entry_ids.insert(entry_id) {
+            return Err(format!("entry_id duplicado: {entry_id}"));
+        }
+        if !seen_source_ids.insert(source_id) {
+            return Err(format!("source_id duplicado: {source_id}"));
+        }
+        if !seen_addresses.insert(address) {
+            return Err(format!("address duplicado: {address}"));
+        }
+        if !expected_classes.contains(address_class) {
+            return Err(format!(
+                "address_class desconhecido em {entry_id}: {address_class}"
+            ));
+        }
+        seen_classes.insert(address_class);
+
+        if !discovery_states.contains(discovery_state) {
+            return Err(format!(
+                "discovery_state inválido em {entry_id}: {discovery_state}"
+            ));
+        }
+        if obj["authority_plane_member"].as_bool() != Some(false)
+            || obj["grants_authority"].as_bool() != Some(false)
+            || obj["auto_https_to_wss_conversion"].as_bool() != Some(false)
+        {
+            return Err(format!(
+                "registro {entry_id} viola invariante de não-autoridade ou conversão automática"
+            ));
+        }
+
+        // Validação estrita da taxonomia de endereços (`wss://` vs `libp2p` vs HTTP IPFS).
+        let class_def = taxonomy[address_class]
+            .as_object()
+            .ok_or_else(|| format!("definição ausente para {address_class}"))?;
+        let req_prefix = class_def["required_prefix"]
+            .as_str()
+            .ok_or_else(|| format!("required_prefix ausente em {address_class}"))?;
+        if !address.starts_with(req_prefix) {
+            return Err(format!(
+                "endereço '{address}' em {entry_id} não respeita prefixo '{req_prefix}' da classe '{address_class}'"
+            ));
+        }
+        for forbidden in class_def["forbidden_prefixes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if address.starts_with(forbidden) {
+                return Err(format!(
+                    "endereço '{address}' em {entry_id} usa prefixo proibido '{forbidden}' para '{address_class}'"
+                ));
+            }
+        }
+        for segment in class_def["required_segments"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if !address.contains(segment) {
+                return Err(format!(
+                    "endereço '{address}' em {entry_id} omite segmento obrigatório '{segment}' para '{address_class}'"
+                ));
+            }
+        }
+
+        // Identidades iniciais devem permanecer estritamente `NOT_OBSERVED`.
+        let identities = obj["identities"]
+            .as_object()
+            .ok_or_else(|| format!("identities em {entry_id} deve ser objeto"))?;
+        let actual_id_keys: BTreeSet<&str> = identities.keys().map(String::as_str).collect();
+        if actual_id_keys != required_identity_keys {
+            return Err(format!(
+                "identities em {entry_id} diverge do schema fechado: {actual_id_keys:?}"
+            ));
+        }
+        for (id_field, id_val) in identities {
+            if id_val.as_str() != Some("NOT_OBSERVED") {
+                return Err(format!(
+                    "identidade '{id_field}' em {entry_id} deve iniciar como NOT_OBSERVED, recebido {id_val}"
+                ));
+            }
+        }
+    }
+
+    // Todas as 3 classes de endereço (`wss_uri`, `libp2p_multiaddr`, `ipfs_http_gateway`) devem estar cobertas.
+    if seen_classes != expected_classes {
+        return Err(format!(
+            "as 4 fontes priorizadas devem cobrir toda a taxonomia {expected_classes:?}, coberto {seen_classes:?}"
+        ));
+    }
+
+    Ok(())
+}
+
+#[test]
+fn test_aos_wss_endpoint_registry_schema_and_non_authority() {
+    use std::path::PathBuf;
+
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
+    let registry_path = repo_root.join("docs/contracts/AOS-WSS-ENDPOINT-REGISTRY-v0.1.json");
+    let raw = std::fs::read_to_string(&registry_path).unwrap_or_else(|e| {
+        panic!(
+            "catálogo fechado obrigatório {} ausente ou ilegível: {e}",
+            registry_path.display()
+        )
+    });
+
+    // Parsing JSON estrito (F0.1) + validação integral do catálogo fechado.
+    let registry = parse_strict_json_value(&raw)
+        .expect("AOS-WSS-ENDPOINT-REGISTRY-v0.1.json deve passar no parser JSON estrito");
+    validate_aos_wss_endpoint_registry(&registry).expect(
+        "catálogo AOS-WSS-ENDPOINT-REGISTRY-v0.1.json deve satisfazer todos os invariantes",
+    );
+
+    // Verifica presença explícita da fonte canônica Juno (`juno-1` / `wss://juno-rpc.publicnode.com/websocket`).
+    let endpoints = registry["endpoints"].as_array().expect("endpoints array");
+    assert!(
+        endpoints.iter().any(|e| {
+            e["network"].as_str() == Some("juno-1")
+                && e["address_class"].as_str() == Some("wss_uri")
+                && e["address"].as_str() == Some("wss://juno-rpc.publicnode.com/websocket")
+        }),
+        "catálogo deve incluir a fonte priorizada juno-1 em wss_uri"
+    );
+
+    // Negativo 1: promover catálogo para o Authority Plane ou declarar transporte como autoridade falha fechado.
+    let mut authority_escalated = registry.clone();
+    authority_escalated["authority_boundary"]["authority_plane_member"] = Value::Bool(true);
+    assert!(validate_aos_wss_endpoint_registry(&authority_escalated).is_err());
+
+    let mut transport_authority = registry.clone();
+    transport_authority["authority_boundary"]["transport_is_authority"] = Value::Bool(true);
+    assert!(validate_aos_wss_endpoint_registry(&transport_authority).is_err());
+
+    let mut substitutes_auth = registry.clone();
+    substitutes_auth["authority_boundary"]["replaces_contracts"] =
+        serde_json::json!(["AOS-AUTH-001"]);
+    assert!(validate_aos_wss_endpoint_registry(&substitutes_auth).is_err());
+
+    // Negativo 2: autorizar implementação ou freeze sem homologação falha fechado.
+    let mut authorized_impl = registry.clone();
+    authorized_impl["epistemic_gates"]["implementation"] = Value::String("AUTHORIZED".to_string());
+    assert!(validate_aos_wss_endpoint_registry(&authorized_impl).is_err());
+
+    // Negativo 3: promoção implícita de estado de descoberta ou identidade inicial falha fechado.
+    let mut promoted_discovery = registry.clone();
+    promoted_discovery["endpoints"][0]["discovery_state"] = Value::String("VERIFIED".to_string());
+    assert!(validate_aos_wss_endpoint_registry(&promoted_discovery).is_err());
+
+    let mut promoted_identity = registry.clone();
+    promoted_identity["endpoints"][0]["identities"]["tls_certificate_identity"] =
+        Value::String("VERIFIED_IN_SCOPE".to_string());
+    assert!(validate_aos_wss_endpoint_registry(&promoted_identity).is_err());
+
+    // Negativo 4: mistura de taxonomia (`https://` em `wss_uri` ou `wss://` em `libp2p_multiaddr`) falha fechado.
+    let mut https_as_wss = registry.clone();
+    https_as_wss["endpoints"][0]["address"] =
+        Value::String("https://juno-rpc.publicnode.com".to_string());
+    assert!(validate_aos_wss_endpoint_registry(&https_as_wss).is_err());
+
+    let mut wss_as_libp2p = registry.clone();
+    wss_as_libp2p["endpoints"][2]["address"] =
+        Value::String("wss://bootstrap.libp2p.io/ws".to_string());
+    assert!(validate_aos_wss_endpoint_registry(&wss_as_libp2p).is_err());
+
+    // Negativo 5: campo desconhecido na raiz ou em entrada viola catálogo fechado.
+    let mut unknown_root_field = registry.clone();
+    unknown_root_field
+        .as_object_mut()
+        .unwrap()
+        .insert("unexpected_field".to_string(), Value::Bool(true));
+    assert!(validate_aos_wss_endpoint_registry(&unknown_root_field).is_err());
+
+    let mut unknown_entry_field = registry.clone();
+    unknown_entry_field["endpoints"][0]
+        .as_object_mut()
+        .unwrap()
+        .insert("extra_privilege".to_string(), Value::Bool(true));
+    assert!(validate_aos_wss_endpoint_registry(&unknown_entry_field).is_err());
+}

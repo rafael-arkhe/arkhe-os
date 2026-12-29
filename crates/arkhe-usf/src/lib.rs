@@ -54,7 +54,8 @@ pub use crate::contracts::{
     USF_FREEZE_GATE_CODE, USF_FREEZE_GATE_LABEL, USF_POLICY_AUTHORITY_ID,
 };
 pub use crate::labs_f7::{
-    default_repo_root, verify_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,
+    default_repo_root, verify_c11_binding, verify_hog_cli_c11_binding,
+    verify_hog_perceptron_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,
 };
 pub use usf_contracts::{
     canon as usf_canon, ComponentLifecycleState, ExecutionLifecycleState,

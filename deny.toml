@@ -1,6 +1,12 @@
 [advisories]
 unmaintained = "workspace"
 yanked = "warn"
+ignore = [
+    { id = "RUSTSEC-2023-0071", reason = "Transitiva via arkhe-verify-core (rsa ^0.9.8), sem patch na série 0.9.x; usada apenas em verificação de chave pública." },
+    { id = "RUSTSEC-2026-0620", reason = "Transitiva via ed25519-dalek 2.2.0 (curve25519-dalek ^4; série 5.x atualizada para 5.1.1); bug restrito ao backend AVX-512, desabilitado em builds stable padrão." },
+    { id = "RUSTSEC-2026-0682", reason = "Transitiva via arkhe-pqc-core 0.2.0 (fips204 = '=0.4.6'); dependência direta de fips204 proibida e sem entrada disparadora conhecida; aguarda atualização upstream." },
+    { id = "RUSTSEC-2026-0707", reason = "Transitiva via arkhe-pqc-core 0.2.0 (fips204 = '=0.4.6'); builds release x86_64/aarch64/wasm32 não são afetados; aguarda atualização upstream." },
+]
 
 [licenses]
 version = 2
@@ -13,6 +19,8 @@ allow = [
     "BSD-3-Clause",
     "BSL-1.0",
     "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
     "MIT",
     "MIT-0",
     "Unicode-3.0",

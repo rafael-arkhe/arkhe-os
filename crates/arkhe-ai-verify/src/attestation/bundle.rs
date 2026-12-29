@@ -1,4 +1,4 @@
-// Parser de .sigstore.json
+// Parser estrito F0.1 de .sigstore.json
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug)]

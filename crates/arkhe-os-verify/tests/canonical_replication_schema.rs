@@ -169,3 +169,12 @@ fn f01_rejects_duplicate_keys_and_non_finite_numbers_in_replication_manifest() {
         assert!(matches!(err, ReplicationManifestError::MalformedJson(_)));
     }
 }
+
+#[test]
+fn rejects_duplicate_keys_in_replication_manifest() {
+    let dup_json = CANONICAL_ARKHE_CHAIN_REPLICATION_MANIFEST_JSON
+        .replace(r#""ece": 0.018,"#, r#""ece": 0.999, "ece": 0.018,"#);
+    let err = ReplicationManifestV1::parse_json(dup_json.as_bytes())
+        .expect_err("manifesto de replicação com chave duplicada em métricas deve falhar fechado");
+    assert!(matches!(err, ReplicationManifestError::MalformedJson(_)));
+}

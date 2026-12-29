@@ -211,7 +211,7 @@ impl OsReleaseManifest {
         Ok(manifest)
     }
 
-    /// Desserializa e valida estritamente o manifesto a partir de bytes JSON.
+    /// Desserializa e valida estritamente o manifesto a partir de bytes JSON (F0.1).
     pub fn parse_json(raw: &[u8]) -> Result<Self, ReleaseManifestError> {
         let raw_str = std::str::from_utf8(raw)
             .map_err(|e| ReleaseManifestError::Json(format!("UTF-8 inválido: {e}")))?;
@@ -1018,6 +1018,81 @@ mod tests {
                 Err(OsReleaseManifestError::JsonParse(_))
             ),
             "OsReleaseManifestV1::parse_json deve rejeitar número não finito sob F0.1"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn strict_f01_rejects_duplicate_keys_in_manifests_and_provenance() {
+        let dir = temp_dir("f01-dup-keys");
+
+        // 1. OsReleaseManifest::parse_json com chave duplicada deve falhar fechado.
+        let valid_manifest = OsReleaseManifest::new(
+            "0.1.0",
+            vec![sample_entry(NODE_BINARY_NAME, b"elf-node-bin", "binary")],
+        )
+        .expect("manifesto válido");
+        let manifest_json =
+            serde_json::to_string(&valid_manifest).expect("serializar manifesto válido");
+        let dup_manifest_json = manifest_json.replacen(
+            r#""version":"0.1.0""#,
+            r#""version":"0.0.1","version":"0.1.0""#,
+            1,
+        );
+        assert!(
+            matches!(
+                OsReleaseManifest::parse_json(dup_manifest_json.as_bytes()),
+                Err(ReleaseManifestError::Json(_))
+            ),
+            "OsReleaseManifest com chave duplicada deve falhar fechado"
+        );
+
+        // 2. OsReleaseManifestV1::parse_json com chave duplicada deve falhar fechado.
+        let valid_v1 = build_valid_manifest(&dir);
+        let v1_json = serde_json::to_string(&valid_v1).expect("serializar manifesto v1");
+        let dup_v1_json = v1_json.replacen(
+            r#""release_version":"0.1.0""#,
+            r#""release_version":"0.0.1","release_version":"0.1.0""#,
+            1,
+        );
+        assert!(
+            matches!(
+                OsReleaseManifestV1::parse_json(dup_v1_json.as_bytes()),
+                Err(OsReleaseManifestError::JsonParse(_))
+            ),
+            "OsReleaseManifestV1 com chave duplicada deve falhar fechado"
+        );
+
+        // 3. arkhe-node.provenance com chave duplicada deve falhar fechado em verify_release_manifest.
+        let dist_dir = dir.join("dist");
+        fs::create_dir_all(&dist_dir).expect("criar dist_dir");
+        let node_bytes = b"\x7fELF-arkhe-node-real-payload";
+        fs::write(dist_dir.join(NODE_BINARY_NAME), node_bytes).expect("gravar arkhe-node");
+        let dist_manifest = OsReleaseManifest::new(
+            "0.1.0",
+            vec![sample_entry(NODE_BINARY_NAME, node_bytes, "binary")],
+        )
+        .expect("manifesto de dist");
+        let manifest_path = dist_dir.join(RELEASE_MANIFEST_FILENAME);
+        fs::write(
+            &manifest_path,
+            serde_json::to_vec(&dist_manifest).expect("serializar dist_manifest"),
+        )
+        .expect("gravar release-manifest.json");
+        let node_sha = sha256_hex(node_bytes);
+        let dup_provenance = format!(
+            r#"{{"subject":[],"subject":[{{"name":"{NODE_BINARY_NAME}","digest":{{"sha256":"{node_sha}"}}}}]}}"#
+        );
+        fs::write(dist_dir.join("arkhe-node.provenance"), dup_provenance)
+            .expect("gravar arkhe-node.provenance");
+
+        assert!(
+            matches!(
+                verify_release_manifest(&dist_dir, Some(&manifest_path)),
+                Err(ReleaseManifestError::Json(_))
+            ),
+            "arkhe-node.provenance com chave duplicada deve falhar fechado"
         );
 
         let _ = fs::remove_dir_all(&dir);

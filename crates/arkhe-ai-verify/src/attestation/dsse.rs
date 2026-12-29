@@ -1,4 +1,4 @@
-// Parser DSSE envelope
+// Parser estrito F0.1 de envelope DSSE
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug)]

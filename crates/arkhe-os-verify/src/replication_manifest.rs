@@ -196,8 +196,9 @@ pub struct DecodedReplicationManifest {
 }
 
 impl ReplicationManifestV1 {
-    /// Faz o parsing de um JSON canônico `ReplicationManifestV1`, valida versão,
-    /// campos obrigatórios, janela temporal, métricas finitas e digests hexadecimais.
+    /// Faz o parsing estrito F0.1 (UTF-8 + NFC + sem chaves duplicadas + sem números não finitos)
+    /// de um JSON `ReplicationManifestV1`, valida versão, campos obrigatórios, janela temporal,
+    /// métricas finitas e digests hexadecimais.
     pub fn parse_json(
         bytes: &[u8],
     ) -> Result<DecodedReplicationManifest, ReplicationManifestError> {

@@ -15,10 +15,10 @@ concurrency:
 jobs:
   canonical-registry-guard:
     name: Validar registro arquitetural canônico, Foundry e AST Solidity
-    uses: rafael-arkhe/arkhe-chain/.github/workflows/reusable-architecture-guard.yml@eda8974b9afb41690976e9733affa78a17e9c852 # canonical-registry-guard
+    uses: rafael-arkhe/arkhe-chain/.github/workflows/reusable-architecture-guard.yml@0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf # canonical-registry-guard
     with:
       repo: rafael-arkhe/arkhe-os
-      registry_ref: eda8974b9afb41690976e9733affa78a17e9c852
+      registry_ref: 0b2ebaa375b1da45b3d0614dcd4eb29b8a0891cf
 
   arkhe-observability-parity:
     name: Verificar consumo canônico de arkhe-observability (sem espelho local)

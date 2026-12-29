@@ -8,6 +8,9 @@ license.workspace = true
 name = "arkhe-os"
 path = "src/main.rs"
 
+[features]
+test-support = []
+
 [dependencies]
 arkhe-core = { workspace = true }
 arkhe-health = { workspace = true, features = ["axum"] }

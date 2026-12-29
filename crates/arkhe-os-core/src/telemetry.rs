@@ -4,9 +4,18 @@
 //! secretos nunca são registrados nos campos de log.
 
 pub use arkhe_telemetry::{
-    capture_context, current_traceparent, instrument, instrument_layers, restore_parent,
-    shutdown_signal, JsonLogLayer, TelemetryGuard,
+    capture_context, current_traceparent, instrument_layers, restore_parent, shutdown_signal,
+    JsonLogLayer, TelemetryGuard,
 };
+
+/// Aplica as camadas de telemetria OTLP/W3C (`arkhe-telemetry`) e a exposição
+/// Prometheus `GET /metrics` de baixa cardinalidade (`arkhe-observability`).
+pub fn instrument<S>(app: axum::Router<S>) -> axum::Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    arkhe_observability::instrument_router(instrument_layers(app), "arkhe-os-core")
+}
 
 use axum::{
     extract::{MatchedPath, Request},

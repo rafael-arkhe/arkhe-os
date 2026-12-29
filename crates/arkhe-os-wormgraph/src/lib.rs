@@ -11,7 +11,8 @@ pub use arkhe_core::{
 };
 pub use arkhe_wormgraph::WormGraph as CanonicalWormGraph;
 pub use record::{
-    EffectRecord, EffectState, EffectTransitionContext, EffectTransitionError, OutcomeReport,
+    validate_effect_transition, EffectRecord, EffectState, EffectTransitionContext,
+    EffectTransitionError, OutcomeReport,
 };
 
 use std::sync::atomic::{AtomicUsize, Ordering};

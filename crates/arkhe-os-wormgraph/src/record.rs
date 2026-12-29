@@ -217,3 +217,251 @@ impl fmt::Display for EffectTransitionError {
 }
 
 impl std::error::Error for EffectTransitionError {}
+
+impl OutcomeReport {
+    /// Valida a regra normativa `verifier_identity != executor_identity` (§12.5)
+    /// e a integridade mínima da evidência de verificação para o estado de destino.
+    pub fn validate_independent_verification(
+        &self,
+        expected_executor: &str,
+        from: EffectState,
+        expected_state: EffectState,
+    ) -> Result<(), EffectTransitionError> {
+        let ctx_exec = expected_executor.trim();
+        if ctx_exec.is_empty() {
+            return Err(EffectTransitionError::EmptyIdentity {
+                field: "executor_identity",
+            });
+        }
+
+        let report_exec = self.executor_identity.trim();
+        if report_exec.is_empty() {
+            return Err(EffectTransitionError::EmptyIdentity {
+                field: "outcome_report.executor_identity",
+            });
+        }
+
+        let report_verifier = self.verifier_identity.trim();
+        if report_verifier.is_empty() {
+            return Err(EffectTransitionError::EmptyIdentity {
+                field: "outcome_report.verifier_identity",
+            });
+        }
+
+        if report_exec != ctx_exec {
+            return Err(EffectTransitionError::ExecutorIdentityMismatch {
+                context_executor: ctx_exec.to_string(),
+                report_executor: report_exec.to_string(),
+            });
+        }
+
+        if report_verifier == report_exec {
+            return Err(EffectTransitionError::SelfVerificationForbidden {
+                identity: report_verifier.to_string(),
+            });
+        }
+
+        if self.operation_id.trim().is_empty()
+            || self.receiver_identity.trim().is_empty()
+            || self.receiver_status.trim().is_empty()
+            || self.observed_effect.trim().is_empty()
+            || self.evidence_reference.trim().is_empty()
+            || self.verification_method.trim().is_empty()
+            || self.verified_at == 0
+        {
+            return Err(EffectTransitionError::MissingVerificationEvidence {
+                from,
+                to: expected_state,
+                reason: "OutcomeReport incompleto: campos obrigatórios de evidência ou timestamp ausentes",
+            });
+        }
+
+        if self.outcome_state != expected_state {
+            return Err(EffectTransitionError::OutcomeStateMismatch {
+                expected: expected_state,
+                actual: self.outcome_state,
+            });
+        }
+
+        Ok(())
+    }
+}
+
+impl EffectState {
+    /// Avalia de forma pura e *fail-closed* se a transição `self -> to` é permitida
+    /// pelo contrato `AOS-EFFECT-001` (§10.6 e §12.5).
+    pub fn validate_transition(
+        self,
+        to: EffectState,
+        ctx: &EffectTransitionContext,
+    ) -> Result<EffectState, EffectTransitionError> {
+        validate_effect_transition(self, to, ctx)
+    }
+}
+
+/// Função pura e *fail-closed* de validação de transições da máquina de estados
+/// `AOS-EFFECT-001` (§10.6 e §12.5).
+///
+/// Regras obrigatórias impostas:
+/// - Proíbe `DENIED -> DISPATCHED` (AOS-I07).
+/// - Proíbe `REQUESTED -> COMPLETED`.
+/// - Proíbe `ACKNOWLEDGED -> COMPLETED` diretamente (AOS-I10: ACK não equivale a sucesso).
+/// - Proíbe `UNCONFIRMED -> COMPLETED` sem nova evidência verificada independentemente (AOS-I12).
+/// - Proíbe `REVOKED -> AUTHORIZED` sem nova autorização válida distinta (AOS-I09).
+/// - Impõe `verifier_identity != executor_identity` em toda certificação de `OutcomeReport` (§12.5).
+pub fn validate_effect_transition(
+    from: EffectState,
+    to: EffectState,
+    ctx: &EffectTransitionContext,
+) -> Result<EffectState, EffectTransitionError> {
+    if ctx.executor_identity.trim().is_empty() {
+        return Err(EffectTransitionError::EmptyIdentity {
+            field: "executor_identity",
+        });
+    }
+
+    match (from, to) {
+        // Transições explicitamente proibidas (§10.6) com diagnósticos normativos dedicados.
+        (EffectState::Denied, EffectState::Dispatched) => {
+            Err(EffectTransitionError::ForbiddenTransition {
+                from,
+                to,
+                reason: "pedido negado nunca pode ser despachado (AOS-I07)",
+            })
+        }
+        (EffectState::Requested, EffectState::Completed) => {
+            Err(EffectTransitionError::ForbiddenTransition {
+                from,
+                to,
+                reason: "pedido recebido não pode transitar diretamente para COMPLETED",
+            })
+        }
+        (EffectState::Acknowledged, EffectState::Completed) => {
+            Err(EffectTransitionError::ForbiddenTransition {
+                from,
+                to,
+                reason: "ACK não equivale a conclusão (AOS-I10); transição direta ACKNOWLEDGED -> COMPLETED é proibida sem passagem por OUTCOME_PENDING e verificação independente",
+            })
+        }
+
+        // REVOKED -> AUTHORIZED somente com nova autorização válida distinta da revogada (AOS-I09).
+        (EffectState::Revoked, EffectState::Authorized) => {
+            let new_auth = ctx
+                .new_authorization_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or(EffectTransitionError::MissingNewValidAuthorization)?;
+
+            if let Some(revoked_auth) = ctx.revoked_authorization_id.as_deref().map(str::trim) {
+                if !revoked_auth.is_empty() && revoked_auth == new_auth {
+                    return Err(EffectTransitionError::MissingNewValidAuthorization);
+                }
+            }
+
+            Ok(EffectState::Authorized)
+        }
+
+        // Transições de conclusão/falha verificada exigem OutcomeReport independente (§12.5).
+        (EffectState::OutcomePending, EffectState::Completed) => {
+            let report = ctx.outcome_report.as_ref().ok_or(
+                EffectTransitionError::MissingVerificationEvidence {
+                    from,
+                    to,
+                    reason: "OutcomeReport independente obrigatório para concluir efeito",
+                },
+            )?;
+            report.validate_independent_verification(
+                &ctx.executor_identity,
+                from,
+                EffectState::Completed,
+            )?;
+            Ok(EffectState::Completed)
+        }
+        (
+            EffectState::Dispatched | EffectState::Acknowledged | EffectState::OutcomePending,
+            EffectState::Failed,
+        ) => {
+            let report = ctx.outcome_report.as_ref().ok_or(
+                EffectTransitionError::MissingVerificationEvidence {
+                    from,
+                    to,
+                    reason: "OutcomeReport independente obrigatório para confirmar falha",
+                },
+            )?;
+            report.validate_independent_verification(
+                &ctx.executor_identity,
+                from,
+                EffectState::Failed,
+            )?;
+            Ok(EffectState::Failed)
+        }
+
+        // UNCONFIRMED -> COMPLETED/FAILED exige nova evidência verificada independentemente (AOS-I12).
+        (EffectState::Unconfirmed, EffectState::Completed | EffectState::Failed) => {
+            if !ctx.has_new_evidence {
+                return Err(EffectTransitionError::MissingVerificationEvidence {
+                    from,
+                    to,
+                    reason: "reconciliação a partir de UNCONFIRMED exige nova evidência explícita (AOS-I12)",
+                });
+            }
+            let report = ctx.outcome_report.as_ref().ok_or(
+                EffectTransitionError::MissingVerificationEvidence {
+                    from,
+                    to,
+                    reason: "OutcomeReport independente obrigatório para reconciliar UNCONFIRMED",
+                },
+            )?;
+            report.validate_independent_verification(&ctx.executor_identity, from, to)?;
+            Ok(to)
+        }
+
+        // Transições válidas do ciclo de vida do efeito (§10.6).
+        (
+            EffectState::Requested,
+            EffectState::Validating | EffectState::CancelledBeforeDispatch | EffectState::Contained,
+        )
+        | (
+            EffectState::Validating,
+            EffectState::Denied
+            | EffectState::Authorized
+            | EffectState::CancelledBeforeDispatch
+            | EffectState::Contained,
+        )
+        | (
+            EffectState::Authorized,
+            EffectState::IntentDurable
+            | EffectState::Revoked
+            | EffectState::CancelledBeforeDispatch
+            | EffectState::Contained,
+        )
+        | (
+            EffectState::IntentDurable,
+            EffectState::Dispatched
+            | EffectState::Revoked
+            | EffectState::CancelledBeforeDispatch
+            | EffectState::Contained,
+        )
+        | (
+            EffectState::Dispatched,
+            EffectState::Acknowledged
+            | EffectState::OutcomePending
+            | EffectState::Unconfirmed
+            | EffectState::Contained,
+        )
+        | (
+            EffectState::Acknowledged,
+            EffectState::OutcomePending | EffectState::Unconfirmed | EffectState::Contained,
+        )
+        | (EffectState::OutcomePending, EffectState::Unconfirmed | EffectState::Contained)
+        | (EffectState::Unconfirmed, EffectState::Contained) => Ok(to),
+
+        // Qualquer outra transição é rejeitada em modo fail-closed.
+        _ => Err(EffectTransitionError::ForbiddenTransition {
+            from,
+            to,
+            reason: "transição não permitida pela máquina de estados AOS-EFFECT-001 (§10.6)",
+        }),
+    }
+}

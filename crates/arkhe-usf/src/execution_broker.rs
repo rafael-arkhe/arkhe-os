@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
+use serde::{Deserialize, Serialize};
+
 use crate::canonical::{canonicalize_struct, sha256_digest};
 use crate::contracts::{
     check_component_substitution, EventEnvelope, EvidenceContract, ExecutionContract,
@@ -22,6 +24,169 @@ use crate::contracts::{
 };
 use crate::governance::{check_zone_budget, PolicyDecision, PolicyEngine, SettingsIntent};
 use crate::security_baseline_eval::enforce_security_baseline_for_boot_policy;
+
+/// Versão normativa do contrato `AOS-AUTH-001` no escopo do Gate G0.
+pub const AOS_AUTH_001_VERSION: &str = "AOS-AUTH-001/v0.1.0-rc1";
+/// Separador de domínio para cálculo de `arguments_digest` (`AUTH-G0-01`).
+pub const AOS_AUTH_001_ARGS_DOMAIN: &str = "AOS-AUTH-001:ARGS:v1";
+/// Separador de domínio para assinatura de `AosAuthDecision` (`AUTH-G0-01`).
+pub const AOS_AUTH_001_DECISION_DOMAIN: &str = "AOS-AUTH-001:DECISION:v1";
+/// Separador de domínio para assinatura de `ApprovalReference` (`AUTH-G0-04`).
+pub const AOS_AUTH_001_APPROVAL_DOMAIN: &str = "AOS-AUTH-001:APPROVAL:v1";
+/// Separador de domínio para encadeamento de delegação (`AUTH-G0-03`).
+pub const AOS_AUTH_001_DELEGATION_DOMAIN: &str = "AOS-AUTH-001:DELEGATION:v1";
+/// Separador de domínio para atestação Ed25519 de `ExecutionContract`.
+pub const AOS_AUTH_001_EC_DOMAIN: &str = "AOS-AUTH-001:EC:v1";
+/// Perfil de canonicalização obrigatório em `AosAuthDecision` (`AUTH-G0-01`).
+pub const AOS_AUTH_001_CANONICALIZATION_PROFILE: &str = "RFC8785-JCS:AOS-AUTH-001:ARGS:v1";
+/// Status epistêmico no escopo de contrato (nunca `VERIFIED_IN_SCOPE` antes de T4–T6 em `AOS-HW-REF-001`).
+pub const AOS_AUTH_001_EPISTEMIC_STATUS: &str = "IMPLEMENTED";
+/// Transição atômica única de linearização de `max_uses` (`AUTH-G0-03`).
+pub const AOS_AUTH_001_INTENT_TRANSITION: &str = "AUTHORIZED->INTENT_DURABLE";
+
+/// Veredito normativo do contrato `AOS-AUTH-001`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AosAuthVerdict {
+    Allow,
+    Deny,
+    Indeterminate,
+}
+
+/// Assinatura criptográfica Ed25519 com `key_id` explícito (`AUTH-G0-01`, `AUTH-G0-04`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionSignature {
+    pub algorithm: String,
+    pub key_id: String,
+    pub signature: String,
+}
+
+/// Identidade completa de início de processo para mitigar TOCTOU e reuso de PID (`AUTH-G0-02`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProcessStartIdentity {
+    pub pid: u32,
+    pub start_time_ns: u64,
+    pub boot_id: String,
+    pub uid: u32,
+    pub gid: u32,
+    pub binary_hash: String,
+}
+
+/// Aprovação humana vinculada criptograficamente à tupla de execução (`AUTH-G0-04`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalReference {
+    pub request_id: String,
+    pub arguments_digest: String,
+    pub target_resource: String,
+    pub action: String,
+    pub monotonic_deadline_ns: u64,
+    pub approver_id: String,
+    pub signature: DecisionSignature,
+}
+
+/// Capacidade verificável com cadeia de delegação e orçamento de usos (`AUTH-G0-03`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArkheCapability {
+    pub capability_id: String,
+    pub capability_digest: String,
+    pub issuer_id: String,
+    pub subject_id: String,
+    pub target_resource: String,
+    pub allowed_actions: Vec<String>,
+    pub max_uses: u64,
+    pub revocation_epoch: u64,
+    pub monotonic_deadline_ns: u64,
+    pub wall_clock_expires_at: String,
+    pub max_wall_clock_skew_ns: u64,
+    pub parent_capability_id: Option<String>,
+    pub delegation_depth: u32,
+    pub max_delegation_depth: u32,
+    pub delegation_chain_digest: String,
+}
+
+/// Decisão de autorização `AOS-AUTH-001` assinada em Ed25519 (`AUTH-G0-01..04`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AosAuthDecision {
+    pub contract_version: String,
+    pub decision_id: String,
+    pub request_id: String,
+    pub verdict: AosAuthVerdict,
+    pub capability_id: String,
+    pub capability_digest: String,
+    pub revocation_epoch: u64,
+    pub nonce: String,
+    pub target_resource: String,
+    pub action: String,
+    pub canonicalization_profile: String,
+    pub arguments_digest: String,
+    pub process_start_identity: ProcessStartIdentity,
+    pub monotonic_deadline_ns: u64,
+    pub wall_clock_expires_at: String,
+    pub max_wall_clock_skew_ns: u64,
+    pub requires_human_approval: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_reference: Option<ApprovalReference>,
+    pub decision_signature: DecisionSignature,
+}
+
+/// Solicitação de despacho verificada por `ATK-M06` antes de `INTENT_DURABLE` (`AUTH-G0-01..04`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AosDispatchRequest {
+    pub contract_version: String,
+    pub request_id: String,
+    pub decision_id: String,
+    pub capability_id: String,
+    pub capability_digest: String,
+    pub revocation_epoch: u64,
+    pub nonce: String,
+    pub target_resource: String,
+    pub action: String,
+    pub arguments: serde_json::Value,
+    pub process_start_identity: ProcessStartIdentity,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_reference: Option<ApprovalReference>,
+}
+
+/// Reserva atômica gravada no ledger na transição `AUTHORIZED → INTENT_DURABLE` (`AUTH-G0-03`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IntentDurableReservation {
+    pub transition: String,
+    pub capability_id: String,
+    pub capability_digest: String,
+    pub decision_id: String,
+    pub request_id: String,
+    pub nonce: String,
+    pub use_sequence_token: u64,
+    pub max_uses: u64,
+    pub arguments_digest: String,
+    pub reserved_at_monotonic_ns: u64,
+}
+
+/// Lease de capacidade com controle atômico de linearização de `max_uses` (`AUTH-G0-03`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CapabilityLease {
+    pub capability: ArkheCapability,
+    pub consumed_uses: u64,
+}
+
+/// Interface contratual de verificação e linearização `AOS-AUTH-001` (`ATK-M06`).
+pub trait AosAuthContract: Send + Sync {
+    /// Verifica `decision` e `dispatch` contra `observed_process` e efetiva a reserva
+    /// atômica `AUTHORIZED → INTENT_DURABLE` antes de qualquer despacho.
+    fn verify_and_reserve_intent(
+        &self,
+        decision: &AosAuthDecision,
+        dispatch: &AosDispatchRequest,
+        observed_process: &ProcessStartIdentity,
+    ) -> Result<IntentDurableReservation, UsfError>;
+}
 
 /// Resultado de execução devolvido pelo `ExecutionBroker`.
 #[derive(Debug, Clone, PartialEq, Eq)]

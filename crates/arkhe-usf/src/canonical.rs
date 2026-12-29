@@ -192,12 +192,17 @@ fn preprocess_jcs_input(src: &str) -> Result<String, UsfError> {
 }
 
 // =============================================================================
-// AOS-CORE-CONFORMANCE-PACKAGE-v0.1 — Contratos e Verificação Fail-Closed
+// ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1 — Contratos e Verificação Fail-Closed
 // (`AOS-CBOR-C14N-1`, `COSE_Sign1` Ed25519 puro e `AOS-EFFECT-HASH-1`)
 // =============================================================================
 
 /// Identificador normativo do pacote de conformidade.
-pub const AOS_CONFORMANCE_PACKAGE_VERSION: &str = "AOS-CORE-CONFORMANCE-PACKAGE-v0.1";
+pub const AOS_CONFORMANCE_PACKAGE_VERSION: &str = "ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1";
+/// Referência canônica do arquivo CDDL no pacote de conformidade.
+pub const AOS_CDDL_REFERENCE_PATH: &str = "cddl/aos-core-v0.1.cddl";
+/// Digest SHA-256 de referência do CDDL canônico (`cddl/aos-core-v0.1.cddl`).
+pub const AOS_CDDL_REFERENCE_SHA256: &str =
+    "07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033";
 /// Perfil canônico de codificação CBOR determinística (RFC 8949 §4.2.1).
 pub const AOS_CBOR_PROFILE: &str = "AOS-CBOR-C14N-1";
 /// Algoritmo COSE para EdDSA (Ed25519 puro, RFC 9052 / RFC 8152).
@@ -214,17 +219,40 @@ pub const AOS_COSE_LEGACY_DRAFT_AAD: &str = "AOS-AUTH-001/v1";
 pub const AOS_EFFECT_HASH_PROFILE: &str = "AOS-EFFECT-HASH-1";
 /// Separador de domínio ASCII do hash chain do Effect Ledger.
 pub const AOS_EFFECT_HASH_DOMAIN: &[u8] = b"ARKHE/AOS-EFFECT/RECORD/v1";
+/// Chave inteira do campo `idempotency_scope` em `effect-record` (28 campos).
+pub const AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE: i64 = 22;
+/// Chave inteira do campo `record_digest` em `effect-record` (excluída do preimage).
+pub const AOS_EFFECT_RECORD_KEY_RECORD_DIGEST: i64 = 28;
 /// Limite padrão de tamanho CBOR validado antes de alocar memória (64 KiB).
 pub const AOS_DEFAULT_MAX_CBOR_BYTES: usize = 65_536;
 /// Profundidade máxima de aninhamento CBOR para evitar exaustão de pilha.
 pub const AOS_MAX_CBOR_DEPTH: usize = 32;
 
-/// Estado epistêmico estrito do pacote de conformidade (nunca promover automaticamente).
-pub const AOS_EPISTEMIC_STATUS_SPEC: &str = "CONFORMANCE_SPECIFICATION_DRAFT";
-pub const AOS_EPISTEMIC_STATUS_COMPUTATION: &str = "COMPUTED_LOCALLY";
-pub const AOS_EPISTEMIC_STATUS_VECTORS: &str = "VECTORS_NOT_VERIFIED";
-pub const AOS_EPISTEMIC_STATUS_IMPL: &str = "IMPLEMENTATION_NOT_AUTHORIZED";
-pub const AOS_EPISTEMIC_STATUS_FREEZE: &str = "FREEZE_NOT_AUTHORIZED";
+/// Estados epistêmicos obrigatórios do pacote de conformidade (nunca promover automaticamente).
+pub const AOS_EPISTEMIC_STATUS: &str = "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED";
+pub const AOS_EPISTEMIC_CDDL: &str = "SPECIFIED_DRAFT_NOT_COMPILED";
+pub const AOS_EPISTEMIC_IMPLEMENTATION: &str = "NOT_AUTHORIZED";
+pub const AOS_EPISTEMIC_FREEZE: &str = "NOT_AUTHORIZED";
+
+/// Digests e tamanhos canônicos de referência (`auth-vector-manifest` e `effect-hash-chain-manifest`).
+pub const AOS_REF_AUTH_CAPABILITY_PAYLOAD_BYTES: u64 = 319;
+pub const AOS_REF_AUTH_CAPABILITY_PAYLOAD_SHA256: &str =
+    "538fbabac2cd29252d3f0e56a52139609d43c3ddb154e36661e6db041f21412c";
+pub const AOS_REF_AUTH_PROTECTED_HEADER_BYTES: u64 = 47;
+pub const AOS_REF_AUTH_PROTECTED_HEADER_SHA256: &str =
+    "f98562f7c9278504140530d1b87150b73ec872e80f25fcee6f830ea6d1187630";
+pub const AOS_REF_AUTH_SIG_STRUCTURE_BYTES: u64 = 405;
+pub const AOS_REF_AUTH_SIG_STRUCTURE_SHA256: &str =
+    "df279b60ee3142e5af6f38b228f7a29600eed465992b1f6cfa7bf001ed11565b";
+pub const AOS_REF_AUTH_COSE_SIGN1_BYTES: u64 = 439;
+pub const AOS_REF_AUTH_COSE_SIGN1_SHA256: &str =
+    "246e7880cae0a9ddc2afc84aee2511f771f3546faa83d7c14c9b38b0e508c265";
+pub const AOS_REF_AUTH_SIGNATURE_HEX: &str =
+    "1389872fe3136d2e073a015d05418b3307546869c9848811292842f48964664d3b89c12547d8c467c4abf44c6a9e94db4c5fb2144ec740490099922a81673703";
+pub const AOS_REF_EFFECT_RECORD_001_SHA256: &str =
+    "29a0ad27143513e5c8baace9f47a591a40d295cf60e773196f831da23ed992db";
+pub const AOS_REF_EFFECT_RECORD_002_SHA256: &str =
+    "768ea0ae104e679a196c26e41cb853eb2813747954342195e7198f622c2fcd13";
 
 /// Taxonomia de erros *fail-closed* para conformidade `AOS-CORE-CONFORMANCE-PACKAGE-v0.1`.
 #[derive(Debug, thiserror::Error, Clone, PartialEq, Eq)]
@@ -295,6 +323,9 @@ pub enum AosConformanceError {
 
     #[error("ERR_AOS_CDDL_CONTRACT_INCOMPLETE: contrato CDDL incompleto: {detail}")]
     CddlContractIncomplete { detail: String },
+
+    #[error("ERR_AOS_REFERENCE_MANIFEST_MISMATCH: manifesto de referência divergente: {detail}")]
+    ReferenceManifestMismatch { detail: String },
 }
 
 /// Árvore de valores CBOR determinística (`AOS-CBOR-C14N-1`), deliberadamente sem floats.
@@ -544,26 +575,55 @@ pub fn sign_aos_cose_sign1(
 }
 
 /// Calcula o hash canônico de registro do Effect Ledger (`AOS-EFFECT-HASH-1`):
-/// `SHA256(ASCII("ARKHE/AOS-EFFECT/RECORD/v1") || 0x00 || DetCBOR(R_n))`.
+/// `SHA256(ASCII("ARKHE/AOS-EFFECT/RECORD/v1") || 0x00 || DetCBOR(R_n sem chave 28))`.
+///
+/// Caso o mapa `effect-record` já contenha a chave `28` (`record_digest`), ela é
+/// excluída do preimage conforme a especificação canônica.
 pub fn compute_aos_effect_record_hash(
     record_det_cbor: &[u8],
 ) -> Result<[u8; 32], AosConformanceError> {
     use sha2::{Digest, Sha256};
 
-    let _ = AosCborValue::decode_det_cbor(record_det_cbor, AOS_DEFAULT_MAX_CBOR_BYTES)?;
+    let decoded = AosCborValue::decode_det_cbor(record_det_cbor, AOS_DEFAULT_MAX_CBOR_BYTES)?;
+    let preimage_bytes = match decoded {
+        AosCborValue::Map(entries) => {
+            if entries
+                .iter()
+                .any(|(k, _)| *k == AOS_EFFECT_RECORD_KEY_RECORD_DIGEST)
+            {
+                let without_digest: Vec<(i64, AosCborValue)> = entries
+                    .into_iter()
+                    .filter(|(k, _)| *k != AOS_EFFECT_RECORD_KEY_RECORD_DIGEST)
+                    .collect();
+                AosCborValue::Map(without_digest).encode_det_cbor()?
+            } else {
+                record_det_cbor.to_vec()
+            }
+        }
+        _ => {
+            return Err(AosConformanceError::HashChainMismatch {
+                detail: "effect-record deve ser um mapa CBOR de chaves inteiras".to_string(),
+            });
+        }
+    };
+
     let mut hasher = Sha256::new();
     hasher.update(AOS_EFFECT_HASH_DOMAIN);
     hasher.update([0x00u8]);
-    hasher.update(record_det_cbor);
+    hasher.update(&preimage_bytes);
     let digest = hasher.finalize();
     let mut out = [0u8; 32];
     out.copy_from_slice(&digest);
     Ok(out)
 }
 
-/// Verifica um elo do hash chain do Effect Ledger (`AOS-EFFECT-HASH-1`), garantindo
-/// que o campo inteiro `5` (`previous_record_hash`) coincide com `expected_previous_hash`
-/// e que o digest computado coincide com `expected_record_hash`.
+/// Verifica um elo do hash chain do Effect Ledger (`AOS-EFFECT-HASH-1`) sobre
+/// `effect-record`, garantindo:
+/// - campo `5` (`previous_record_digest`) == `expected_previous_hash`;
+/// - campo `22` (`idempotency_scope`) presente como mapa CBOR com as 5 chaves (`1..=5`);
+/// - campo `28` (`record_digest`), quando presente, == `expected_record_hash` e
+///   excluído do preimage;
+/// - digest computado == `expected_record_hash`.
 pub fn verify_aos_effect_hash_chain_link(
     record_det_cbor: &[u8],
     expected_previous_hash: &[u8; 32],
@@ -572,7 +632,7 @@ pub fn verify_aos_effect_hash_chain_link(
     let decoded = AosCborValue::decode_det_cbor(record_det_cbor, AOS_DEFAULT_MAX_CBOR_BYTES)?;
     let AosCborValue::Map(entries) = decoded else {
         return Err(AosConformanceError::HashChainMismatch {
-            detail: "effect-hash-record deve ser um mapa CBOR de chaves inteiras".to_string(),
+            detail: "effect-record deve ser um mapa CBOR de chaves inteiras".to_string(),
         });
     };
     let prev_bytes = entries
@@ -583,23 +643,62 @@ pub fn verify_aos_effect_hash_chain_link(
             _ => None,
         })
         .ok_or_else(|| AosConformanceError::HashChainMismatch {
-            detail: "campo 5 (previous_record_hash) ausente ou não é bstr".to_string(),
+            detail: "campo 5 (previous_record_digest) ausente ou não é bstr".to_string(),
         })?;
     if prev_bytes != expected_previous_hash {
         return Err(AosConformanceError::HashChainMismatch {
             detail: format!(
-                "previous_record_hash divergente: esperado {}, recebido {}",
+                "previous_record_digest divergente: esperado {}, recebido {}",
                 hex::encode(expected_previous_hash),
                 hex::encode(prev_bytes)
             ),
         });
     }
 
+    let idempotency_entries = entries
+        .iter()
+        .find(|(k, _)| *k == AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE)
+        .and_then(|(_, v)| match v {
+            AosCborValue::Map(m) => Some(m.as_slice()),
+            _ => None,
+        })
+        .ok_or_else(|| AosConformanceError::HashChainMismatch {
+            detail: "campo 22 (idempotency_scope) ausente ou não é mapa CBOR".to_string(),
+        })?;
+    let idempotency_keys: Vec<i64> = idempotency_entries.iter().map(|(k, _)| *k).collect();
+    if idempotency_keys != [1, 2, 3, 4, 5] {
+        return Err(AosConformanceError::HashChainMismatch {
+            detail: format!(
+                "campo 22 (idempotency_scope) deve conter exatamente as chaves [1, 2, 3, 4, 5], recebido {idempotency_keys:?}"
+            ),
+        });
+    }
+
+    if let Some((_, embedded_val)) = entries
+        .iter()
+        .find(|(k, _)| *k == AOS_EFFECT_RECORD_KEY_RECORD_DIGEST)
+    {
+        let AosCborValue::Bytes(embedded_bytes) = embedded_val else {
+            return Err(AosConformanceError::HashChainMismatch {
+                detail: "campo 28 (record_digest) deve ser bstr de 32 bytes".to_string(),
+            });
+        };
+        if embedded_bytes.as_slice() != expected_record_hash {
+            return Err(AosConformanceError::HashChainMismatch {
+                detail: format!(
+                    "campo 28 (record_digest) embutido diverge do esperado: esperado {}, recebido {}",
+                    hex::encode(expected_record_hash),
+                    hex::encode(embedded_bytes)
+                ),
+            });
+        }
+    }
+
     let computed = compute_aos_effect_record_hash(record_det_cbor)?;
     if &computed != expected_record_hash {
         return Err(AosConformanceError::HashChainMismatch {
             detail: format!(
-                "record_hash divergente: esperado {}, computado {}",
+                "record_digest divergente: esperado {}, computado {}",
                 hex::encode(expected_record_hash),
                 hex::encode(computed)
             ),
@@ -609,30 +708,43 @@ pub fn verify_aos_effect_hash_chain_link(
 }
 
 /// Valida que o esquema CDDL canônico `docs/contracts/aos-core-v0.1.cddl` contém
-/// todos os 6 contratos normativos obrigatórios, a reconciliação do External AAD,
-/// o estado epistêmico estrito e a referência não-obrigatória a `seL4`.
+/// todos os contratos normativos obrigatórios, a referência `cddl_sha256`,
+/// a reconciliação do External AAD, os estados epistêmicos obrigatórios e os
+/// campos canônicos atualizados (`resource-scope` 8: `id128`, `effect-record`
+/// 28 campos com 22: `idempotency-scope` e 28: `record_digest`, `external-status-query`
+/// 10, `external-status-response` 14 e `fixture-envelope`).
 pub fn validate_aos_cddl_contract(cddl: &str) -> Result<(), AosConformanceError> {
     const REQUIRED_MARKERS: &[&str] = &[
         AOS_CONFORMANCE_PACKAGE_VERSION,
+        AOS_CDDL_REFERENCE_PATH,
+        AOS_CDDL_REFERENCE_SHA256,
         AOS_CBOR_PROFILE,
         AOS_COSE_EXTERNAL_AAD_HEX,
         "ARKHE-AOS-AUTH-001-v1",
         AOS_COSE_LEGACY_DRAFT_AAD,
         "ARKHE/AOS-EFFECT/RECORD/v1",
-        AOS_EPISTEMIC_STATUS_SPEC,
-        AOS_EPISTEMIC_STATUS_COMPUTATION,
-        AOS_EPISTEMIC_STATUS_VECTORS,
-        AOS_EPISTEMIC_STATUS_IMPL,
-        AOS_EPISTEMIC_STATUS_FREEZE,
+        AOS_EPISTEMIC_STATUS,
+        AOS_EPISTEMIC_CDDL,
+        AOS_EPISTEMIC_IMPLEMENTATION,
+        AOS_EPISTEMIC_FREEZE,
         "AOS-MICROKERNEL",
         "seL4",
         "aos-cose-sign1 =",
+        "resource-scope =",
+        "8 => id128,",
+        "9 => uint,",
         "capability-payload =",
         "revocation-snapshot =",
-        "effect-hash-record =",
+        "idempotency-scope =",
+        "effect-record =",
+        "22 => idempotency-scope,",
+        "28 => digest256,",
         "effect-checkpoint =",
         "external-status-query =",
+        "10 => digest256,",
         "external-status-response =",
+        "14 => digest256,",
+        "fixture-envelope =",
     ];
     for marker in REQUIRED_MARKERS {
         if !cddl.contains(marker) {
@@ -641,6 +753,105 @@ pub fn validate_aos_cddl_contract(cddl: &str) -> Result<(), AosConformanceError>
             });
         }
     }
+    Ok(())
+}
+
+/// Valida estritamente o bloco `reference_digests` (`auth-vector-manifest` e
+/// `effect-hash-chain-manifest`) e os estados epistêmicos canônicos no manifesto
+/// JSON de vetores de conformidade.
+pub fn validate_aos_reference_digests_manifest(
+    manifest: &serde_json::Value,
+) -> Result<(), AosConformanceError> {
+    let check_str = |ptr: &str, expected: &str| -> Result<(), AosConformanceError> {
+        let actual = manifest.pointer(ptr).and_then(serde_json::Value::as_str);
+        if actual != Some(expected) {
+            return Err(AosConformanceError::ReferenceManifestMismatch {
+                detail: format!(
+                    "campo '{ptr}' divergente: esperado '{expected}', recebido {actual:?}"
+                ),
+            });
+        }
+        Ok(())
+    };
+    let check_u64 = |ptr: &str, expected: u64| -> Result<(), AosConformanceError> {
+        let actual = manifest.pointer(ptr).and_then(serde_json::Value::as_u64);
+        if actual != Some(expected) {
+            return Err(AosConformanceError::ReferenceManifestMismatch {
+                detail: format!(
+                    "campo '{ptr}' divergente: esperado {expected}, recebido {actual:?}"
+                ),
+            });
+        }
+        Ok(())
+    };
+
+    check_str("/package_id", AOS_CONFORMANCE_PACKAGE_VERSION)?;
+    check_str("/cddl_reference/path", AOS_CDDL_REFERENCE_PATH)?;
+    check_str("/cddl_reference/cddl_sha256", AOS_CDDL_REFERENCE_SHA256)?;
+    check_str("/cddl_reference/reference_status", AOS_EPISTEMIC_STATUS)?;
+
+    check_str("/epistemic_state/status", AOS_EPISTEMIC_STATUS)?;
+    check_str("/epistemic_state/cddl", AOS_EPISTEMIC_CDDL)?;
+    check_str(
+        "/epistemic_state/implementation",
+        AOS_EPISTEMIC_IMPLEMENTATION,
+    )?;
+    check_str("/epistemic_state/freeze", AOS_EPISTEMIC_FREEZE)?;
+
+    check_str(
+        "/reference_digests/auth-vector-manifest/reference_status",
+        AOS_EPISTEMIC_STATUS,
+    )?;
+    check_u64(
+        "/reference_digests/auth-vector-manifest/auth-capability-payload.cbor/byte_length",
+        AOS_REF_AUTH_CAPABILITY_PAYLOAD_BYTES,
+    )?;
+    check_str(
+        "/reference_digests/auth-vector-manifest/auth-capability-payload.cbor/sha256",
+        AOS_REF_AUTH_CAPABILITY_PAYLOAD_SHA256,
+    )?;
+    check_u64(
+        "/reference_digests/auth-vector-manifest/auth-protected-header.cbor/byte_length",
+        AOS_REF_AUTH_PROTECTED_HEADER_BYTES,
+    )?;
+    check_str(
+        "/reference_digests/auth-vector-manifest/auth-protected-header.cbor/sha256",
+        AOS_REF_AUTH_PROTECTED_HEADER_SHA256,
+    )?;
+    check_u64(
+        "/reference_digests/auth-vector-manifest/auth-sig-structure.cbor/byte_length",
+        AOS_REF_AUTH_SIG_STRUCTURE_BYTES,
+    )?;
+    check_str(
+        "/reference_digests/auth-vector-manifest/auth-sig-structure.cbor/sha256",
+        AOS_REF_AUTH_SIG_STRUCTURE_SHA256,
+    )?;
+    check_u64(
+        "/reference_digests/auth-vector-manifest/auth-cose-sign1.cbor/byte_length",
+        AOS_REF_AUTH_COSE_SIGN1_BYTES,
+    )?;
+    check_str(
+        "/reference_digests/auth-vector-manifest/auth-cose-sign1.cbor/sha256",
+        AOS_REF_AUTH_COSE_SIGN1_SHA256,
+    )?;
+    check_str(
+        "/reference_digests/auth-vector-manifest/signature_hex",
+        AOS_REF_AUTH_SIGNATURE_HEX,
+    )?;
+
+    check_str(
+        "/reference_digests/effect-hash-chain-manifest/reference_status",
+        AOS_EPISTEMIC_STATUS,
+    )?;
+    check_str(
+        "/reference_digests/effect-hash-chain-manifest/effect-record-001/sha256",
+        AOS_REF_EFFECT_RECORD_001_SHA256,
+    )?;
+    check_str(
+        "/reference_digests/effect-hash-chain-manifest/effect-record-002/sha256",
+        AOS_REF_EFFECT_RECORD_002_SHA256,
+    )?;
+
     Ok(())
 }
 

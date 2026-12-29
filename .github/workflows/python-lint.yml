@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - '**/*.py'
+      - 'aerial-fpv-labs/**'
       - 'ops/verification/wsl/**'
       - 'tests/test_smoke_cuda.py'
       - 'justfile'
@@ -16,6 +17,7 @@ on:
   pull_request:
     paths:
       - '**/*.py'
+      - 'aerial-fpv-labs/**'
       - 'ops/verification/wsl/**'
       - 'tests/test_smoke_cuda.py'
       - 'justfile'
@@ -87,6 +89,12 @@ jobs:
 
       - name: Run LedgerV0616 consumer test suite
         run: uv run --frozen --no-sync --with pytest==9.2.0 --with cryptography==46.0.7 python -m pytest tests/test_ledger_v0616_consumer.py -v
+
+      - name: Run Aerial FPV Labs lint, format & gate tests
+        run: |
+          ruff check aerial-fpv-labs
+          ruff format --check aerial-fpv-labs
+          uv run --frozen --no-sync --with pytest==9.2.0 python -m pytest aerial-fpv-labs/tests/test_fpv_pipeline_gates.py -v
 
   stage2-cuda-regression:
     name: Stage 2 CUDA Regression (CPU)

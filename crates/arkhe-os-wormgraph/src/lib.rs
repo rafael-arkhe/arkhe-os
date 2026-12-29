@@ -15,6 +15,7 @@ pub use record::{
     EffectLedgerPort, EffectState, EffectTransitionRecord, IdempotencyMode,
     IdempotencyRecordSnapshot, OutcomeReport, AOS_EFFECT_CONTRACT_ID, AOS_EFFECT_CONTRACT_VERSION,
 };
+pub use wal::{dispatch_after_durable_intent, WormgraphEffectLedger};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

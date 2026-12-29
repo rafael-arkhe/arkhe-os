@@ -11,6 +11,7 @@ on:
   pull_request:
     paths:
       - "packaging/**"
+      - "Dockerfile*"
       - ".github/workflows/packaging.yml"
       - ".github/workflows/reusable-container-publish.yml"
   workflow_dispatch:
@@ -46,6 +47,108 @@ jobs:
         type=sha,prefix=sha-
         type=ref,event=branch
         type=semver,pattern={{version}}
+
+  docker-smoke-test:
+    name: "smoke test ${{ matrix.image }}"
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: cli
+            dockerfile: Dockerfile
+          - image: mcp
+            dockerfile: Dockerfile.mcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: "Build local da imagem para smoke test de HEALTHCHECK"
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          load: true
+          push: false
+          tags: arkhe-${{ matrix.image }}:smoke-${{ github.sha }}
+
+      - name: "Smoke test de HEALTHCHECK do container (fail-closed)"
+        shell: bash
+        env:
+          IMAGE: ${{ matrix.image }}
+          IMAGE_REF: arkhe-${{ matrix.image }}:smoke-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          CONTAINER_NAME="arkhe-health-smoke-${IMAGE}-${GITHUB_RUN_ID:-local}"
+          cleanup() {
+            local exit_code=$?
+            if [ "$exit_code" -ne 0 ]; then
+              docker logs "$CONTAINER_NAME" 2>&1 || true
+              docker inspect --format='{{json .State.Health}}' "$CONTAINER_NAME" 2>&1 || true
+            fi
+            docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          RUN_ARGS=(
+            -d
+            --name "$CONTAINER_NAME"
+            --read-only
+            --tmpfs /tmp
+            --cap-drop=ALL
+            --security-opt=no-new-privileges:true
+          )
+
+          case "$IMAGE" in
+            cli)
+              RUN_ARGS+=(
+                -e ARKHE_LEDGER_DIR=/tmp
+                -e ARKHE_OS_ALLOW_EMPTY_LEDGER=1
+              )
+              ;;
+            mcp)
+              RUN_ARGS+=(
+                -e ARKHE_MCP_TOKEN=smoke-test-mcp-token-with-at-least-32-bytes
+              )
+              ;;
+            *)
+              echo "::error::Imagem não suportada no smoke test de HEALTHCHECK: '${IMAGE}'."
+              exit 1
+              ;;
+          esac
+
+          docker run "${RUN_ARGS[@]}" "$IMAGE_REF"
+
+          STATUS="none"
+          for _ in $(seq 1 30); do
+            STATUS="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$CONTAINER_NAME")"
+            echo "Health status (${IMAGE}): ${STATUS}"
+            if [ "$STATUS" = "healthy" ]; then
+              break
+            fi
+            if [ "$STATUS" = "none" ]; then
+              echo "::error::Container '${IMAGE}' não declara HEALTHCHECK (Health.Status=none)."
+              exit 1
+            fi
+            RUNNING="$(docker inspect --format='{{.State.Running}}' "$CONTAINER_NAME")"
+            if [ "$RUNNING" != "true" ]; then
+              echo "::error::Container '${IMAGE}' encerrou inesperadamente antes de atingir status healthy."
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if [ "$STATUS" != "healthy" ]; then
+            echo "::error::Container '${IMAGE}' não atingiu Health.Status == healthy em 30s (status final: ${STATUS})."
+            exit 1
+          fi
 
   packaging-lint:
     name: "validar packaging"

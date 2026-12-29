@@ -280,6 +280,24 @@ pub fn verify_c11_binding(
     })
 }
 
+pub const C11_HOG_PERCEPTRON_HEADER_REL: &str = "c-systems-labs/include/arkhe_hog_perceptron.h";
+pub const C11_HOG_PERCEPTRON_SOURCE_REL: &str = "c-systems-labs/src/arkhe_hog_perceptron.c";
+pub const C11_HOG_CLI_SOURCE_REL: &str = "c-systems-labs/src/arkhe_hog_cli.c";
+
+/// Verifica a integridade dos arquivos-fonte C11 (`arkhe_hog_perceptron.h` e
+/// `arkhe_hog_perceptron.c`) e retorna seu vínculo criptográfico `SHA-256`.
+pub fn verify_hog_perceptron_c11_binding(
+    _repo_root: &Path,
+) -> Result<C11ArtifactBinding, UsfError> {
+    todo!("implementar vínculo C11ArtifactBinding de arkhe_hog_perceptron.c")
+}
+
+/// Verifica a integridade dos arquivos-fonte C11 (`arkhe_hog_perceptron.h` e
+/// `arkhe_hog_cli.c`) e retorna seu vínculo criptográfico `SHA-256`.
+pub fn verify_hog_cli_c11_binding(_repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+    todo!("implementar vínculo C11ArtifactBinding de arkhe_hog_cli.c")
+}
+
 // ============================================================================
 // 1. LAB-02 (F7 / P4) — Database B-Tree/WAL Determinístico
 // ============================================================================

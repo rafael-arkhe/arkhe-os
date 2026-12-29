@@ -1,8 +1,14 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
 use ed25519_dalek::{Signature, VerifyingKey};
+use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Number, Value};
+use usf_contracts::canon::{
+    parse_strict_json_value, validate_nfc, JSON_SAFE_INT_MAX, JSON_SAFE_INT_MIN, JSON_SAFE_UINT_MAX,
+};
+use usf_contracts::UsfContractError;
 
 /// Versão canônica do contrato F6 de assurance independente em `arkhe-chain`.
 ///
@@ -196,10 +202,18 @@ impl ReplicationManifestV1 {
     pub fn parse_json(
         bytes: &[u8],
     ) -> Result<DecodedReplicationManifest, ReplicationManifestError> {
-        let normalized = arkhe_usf::canonical::canonicalize_utf8_nfc_bytes(bytes)
-            .map_err(|err| ReplicationManifestError::MalformedJson(err.to_string()))?;
-        let value = parse_strict_json_value_with_finite_floats(&normalized)
-            .map_err(ReplicationManifestError::MalformedJson)?;
+        let raw_str = std::str::from_utf8(bytes).map_err(|err| {
+            ReplicationManifestError::MalformedJson(format!("UTF-8 inválido: {err}"))
+        })?;
+        let value = match parse_strict_json_value(raw_str) {
+            Ok(v) => v,
+            Err(UsfContractError::ForbiddenFloat { ref path })
+                if path.starts_with("$.replicated_metrics.") =>
+            {
+                parse_strict_json_with_finite_metrics(raw_str)?
+            }
+            Err(err) => return Err(ReplicationManifestError::MalformedJson(err.to_string())),
+        };
         let parsed: Self = serde_json::from_value(value)
             .map_err(|err| ReplicationManifestError::MalformedJson(err.to_string()))?;
         parsed.decode()
@@ -380,113 +394,207 @@ fn strict_lower_hex_nibble(byte: u8, field: &str) -> Result<u8, ReplicationManif
     }
 }
 
-/// Faz parsing JSON estrito F0.1 (sem BOM, sem entrada vazia, sem chaves duplicadas em nenhum
-/// nível, sem números não finitos e sem caracteres residuais), permitindo floats finitos exigidos
-/// por `replicated_metrics: BTreeMap<String, f64>`.
-fn parse_strict_json_value_with_finite_floats(raw: &str) -> Result<serde_json::Value, String> {
-    use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
-
+/// Parsing JSON estrito F0.1 para `ReplicationManifestV1` quando há métricas
+/// de ponto flutuante finitas sob `$.replicated_metrics.*` (contrato `arkhe-chain`).
+///
+/// Mantém todas as garantias de `usf_contracts::canon::parse_strict_json_value`
+/// (sem BOM, sem chaves duplicadas em qualquer profundidade, NFC, inteiros seguros,
+/// sem bytes extras) e rejeita ponto flutuante fora de `$.replicated_metrics.*`.
+fn parse_strict_json_with_finite_metrics(raw: &str) -> Result<Value, ReplicationManifestError> {
     if raw.starts_with('\u{FEFF}') {
-        return Err("BOM UTF-8 proibido em manifesto JSON".to_string());
+        return Err(ReplicationManifestError::MalformedJson(
+            "BOM UTF-8 proibido".to_string(),
+        ));
     }
     if raw.trim().is_empty() {
-        return Err("entrada JSON vazia".to_string());
-    }
-
-    struct StrictFiniteValueSeed;
-
-    impl<'de> DeserializeSeed<'de> for StrictFiniteValueSeed {
-        type Value = serde_json::Value;
-
-        fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-        where
-            D: serde::Deserializer<'de>,
-        {
-            struct StrictFiniteValueVisitor;
-
-            impl<'de> Visitor<'de> for StrictFiniteValueVisitor {
-                type Value = serde_json::Value;
-
-                fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                    f.write_str("um valor JSON válido sem chaves duplicadas e com números finitos")
-                }
-
-                fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E> {
-                    Ok(serde_json::Value::Bool(v))
-                }
-
-                fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
-                    Ok(serde_json::Value::Number(v.into()))
-                }
-
-                fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
-                    Ok(serde_json::Value::Number(v.into()))
-                }
-
-                fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E>
-                where
-                    E: serde::de::Error,
-                {
-                    serde_json::Number::from_f64(v)
-                        .map(serde_json::Value::Number)
-                        .ok_or_else(|| {
-                            E::custom("número de ponto flutuante não finito proibido em F0.1")
-                        })
-                }
-
-                fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
-                    Ok(serde_json::Value::String(v.to_string()))
-                }
-
-                fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
-                    Ok(serde_json::Value::String(v))
-                }
-
-                fn visit_none<E>(self) -> Result<Self::Value, E> {
-                    Ok(serde_json::Value::Null)
-                }
-
-                fn visit_unit<E>(self) -> Result<Self::Value, E> {
-                    Ok(serde_json::Value::Null)
-                }
-
-                fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
-                where
-                    A: SeqAccess<'de>,
-                {
-                    let mut vec = Vec::new();
-                    while let Some(elem) = seq.next_element_seed(StrictFiniteValueSeed)? {
-                        vec.push(elem);
-                    }
-                    Ok(serde_json::Value::Array(vec))
-                }
-
-                fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
-                where
-                    A: MapAccess<'de>,
-                {
-                    let mut obj = serde_json::Map::new();
-                    while let Some(key) = map.next_key::<String>()? {
-                        if obj.contains_key(&key) {
-                            return Err(serde::de::Error::custom(format!(
-                                "chave JSON duplicada rejeitada (F0.1): '{key}'"
-                            )));
-                        }
-                        let val = map.next_value_seed(StrictFiniteValueSeed)?;
-                        obj.insert(key, val);
-                    }
-                    Ok(serde_json::Value::Object(obj))
-                }
-            }
-
-            deserializer.deserialize_any(StrictFiniteValueVisitor)
-        }
+        return Err(ReplicationManifestError::MalformedJson(
+            "entrada JSON vazia".to_string(),
+        ));
     }
 
     let mut de = serde_json::Deserializer::from_str(raw);
-    let value = StrictFiniteValueSeed
-        .deserialize(&mut de)
-        .map_err(|err| err.to_string())?;
-    de.end().map_err(|err| err.to_string())?;
+    let mut first_error: Option<String> = None;
+    let seed = StrictMetricsValueSeed {
+        path: "$".to_string(),
+        first_error: &mut first_error,
+    };
+    let parsed = seed.deserialize(&mut de);
+    if let Some(err) = first_error {
+        return Err(ReplicationManifestError::MalformedJson(err));
+    }
+    let value = parsed.map_err(|err| ReplicationManifestError::MalformedJson(err.to_string()))?;
+    de.end()
+        .map_err(|err| ReplicationManifestError::MalformedJson(err.to_string()))?;
     Ok(value)
+}
+
+struct StrictMetricsValueSeed<'a> {
+    path: String,
+    first_error: &'a mut Option<String>,
+}
+
+impl<'de> DeserializeSeed<'de> for StrictMetricsValueSeed<'_> {
+    type Value = Value;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        deserializer.deserialize_any(StrictMetricsValueVisitor {
+            path: self.path,
+            first_error: self.first_error,
+        })
+    }
+}
+
+struct StrictMetricsValueVisitor<'a> {
+    path: String,
+    first_error: &'a mut Option<String>,
+}
+
+impl StrictMetricsValueVisitor<'_> {
+    fn record_error(&mut self, msg: String) {
+        if self.first_error.is_none() {
+            *self.first_error = Some(msg);
+        }
+    }
+}
+
+impl<'de> Visitor<'de> for StrictMetricsValueVisitor<'_> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("valor JSON estrito F0.1 para ReplicationManifestV1")
+    }
+
+    fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E> {
+        Ok(Value::Bool(v))
+    }
+
+    fn visit_i64<E>(mut self, v: i64) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        if !(JSON_SAFE_INT_MIN..=JSON_SAFE_INT_MAX).contains(&v) {
+            self.record_error(format!(
+                "inteiro fora do intervalo seguro JSON em '{}': {v}",
+                self.path
+            ));
+            return Err(de::Error::custom("inteiro fora do intervalo seguro JSON"));
+        }
+        Ok(Value::Number(Number::from(v)))
+    }
+
+    fn visit_u64<E>(mut self, v: u64) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        if v > JSON_SAFE_UINT_MAX {
+            self.record_error(format!(
+                "inteiro fora do intervalo seguro JSON em '{}': {v}",
+                self.path
+            ));
+            return Err(de::Error::custom("inteiro fora do intervalo seguro JSON"));
+        }
+        Ok(Value::Number(Number::from(v)))
+    }
+
+    fn visit_f64<E>(mut self, v: f64) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        if !self.path.starts_with("$.replicated_metrics.") {
+            self.record_error(format!(
+                "ponto flutuante proibido fora de replicated_metrics em '{}'",
+                self.path
+            ));
+            return Err(de::Error::custom(
+                "ponto flutuante proibido sob USF-CANON-1",
+            ));
+        }
+        if !v.is_finite() {
+            self.record_error(format!("número não finito em '{}'", self.path));
+            return Err(de::Error::custom("número não finito proibido"));
+        }
+        let num = Number::from_f64(v).ok_or_else(|| {
+            self.record_error(format!("número não finito em '{}'", self.path));
+            de::Error::custom("número não finito proibido")
+        })?;
+        Ok(Value::Number(num))
+    }
+
+    fn visit_str<E>(mut self, v: &str) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        if let Err(err) = validate_nfc(v, &self.path) {
+            self.record_error(err.to_string());
+            return Err(de::Error::custom("string fora de Unicode NFC"));
+        }
+        Ok(Value::String(v.to_string()))
+    }
+
+    fn visit_string<E>(mut self, v: String) -> Result<Self::Value, E>
+    where
+        E: de::Error,
+    {
+        if let Err(err) = validate_nfc(&v, &self.path) {
+            self.record_error(err.to_string());
+            return Err(de::Error::custom("string fora de Unicode NFC"));
+        }
+        Ok(Value::String(v))
+    }
+
+    fn visit_none<E>(self) -> Result<Self::Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        let mut items = Vec::new();
+        let mut idx = 0usize;
+        while let Some(elem) = seq.next_element_seed(StrictMetricsValueSeed {
+            path: format!("{}[{idx}]", self.path),
+            first_error: self.first_error,
+        })? {
+            items.push(elem);
+            idx += 1;
+        }
+        Ok(Value::Array(items))
+    }
+
+    fn visit_map<A>(mut self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut seen = HashSet::new();
+        let mut out = Map::new();
+        while let Some(key) = map.next_key::<String>()? {
+            let child_path = if self.path == "$" {
+                format!("$.{key}")
+            } else {
+                format!("{}.{key}", self.path)
+            };
+            if let Err(err) = validate_nfc(&key, &child_path) {
+                self.record_error(err.to_string());
+                return Err(de::Error::custom("chave JSON fora de Unicode NFC"));
+            }
+            if !seen.insert(key.clone()) {
+                self.record_error(format!("chave JSON duplicada '{}' em '{}'", key, self.path));
+                return Err(de::Error::custom("chave JSON duplicada detectada"));
+            }
+            let val = map.next_value_seed(StrictMetricsValueSeed {
+                path: child_path,
+                first_error: self.first_error,
+            })?;
+            out.insert(key, val);
+        }
+        Ok(Value::Object(out))
+    }
 }

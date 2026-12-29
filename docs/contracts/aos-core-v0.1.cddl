@@ -1,0 +1,262 @@
+; =============================================================================
+; AOS-CORE-CONFORMANCE-PACKAGE-v0.1 — Esquema Normativo CDDL (RFC 8610)
+; =============================================================================
+;
+; Escopo: Contratos centrais de conformidade do Arkhe-OS (`AOS-AUTH-001`,
+;         `AOS-EFFECT-001` e `AOS-RECOVERY-001`) para fechamento dos bloqueios
+;         de especificação e vetores de Gate G0 (`AOS-CORE-B01..B12` / `CP-B01..B12`).
+;
+; ESTADO EPISTÊMICO ESTRITO (NÃO PROMOVER AUTOMATICAMENTE):
+;   - Especificação : CONFORMANCE_SPECIFICATION_DRAFT
+;   - Vetores       : VECTORS_NOT_VERIFIED (COMPUTED_LOCALLY != VERIFIED)
+;   - Implementação : IMPLEMENTATION_NOT_AUTHORIZED
+;   - Congelamento  : FREEZE_NOT_AUTHORIZED
+;   - Substrato v0.1: Linux LTS + serviços Arkhe; `seL4` é mantido apenas como
+;                     referência futura (`AOS-MICROKERNEL`), nunca dependência
+;                     do v0.1.
+;
+; PERFIL CBOR CANÔNICO (`AOS-CBOR-C14N-1`):
+;   - RFC 8949 core deterministic encoding (§4.2.1).
+;   - Chaves de mapa exclusivamente inteiras numéricas, ordenadas
+;     deterministicamente por bytes codificados (inteiros >= 0 em ordem
+;     crescente, seguidos de inteiros < 0 em ordem crescente de magnitude).
+;   - Validar tamanho máximo do buffer antes de alocar memória.
+;   - Rejeitar fail-closed: chaves duplicadas, campos desconhecidos, números de
+;     ponto flutuante (float16/float32/float64) em autoridade/estado/evidência,
+;     codificações indefinite-length, inteiros não-mínimos, truncamento e
+;     trailing bytes.
+;   - Exigir igualdade byte-a-byte na reserialização (`DeterministicCBOR`).
+;   - Identificadores (`id128`) e digests (`digest256`) são sempre `bstr`
+;     (16 ou 32 bytes brutos), nunca strings hexadecimais.
+;
+; ENVELOPE COSE_Sign1 (`AOS-AUTH-001`, RFC 9052):
+;   - Array CBOR de 4 elementos SEM tag externa (`[protected, unprotected,
+;     payload, signature]`).
+;   - `unprotected` DEVE ser o mapa vazio `{}`.
+;   - `protected` (codificado como `bstr` em `AOS-CBOR-C14N-1`) DEVE conter
+;     exatamente as chaves inteiras:
+;       1: -8                                   ; alg = EdDSA (Ed25519 puro)
+;       3: "application/aos-capability+cbor"    ; content_type
+;       4: bstr .size (1..64)                   ; kid
+;   - Assinatura Ed25519 pura (RFC 8032) diretamente sobre `Sig_structure`
+;     codificada em `DetCBOR`:
+;       ["Signature1", protected_bstr, external_aad_bstr, payload_bstr]
+;     SEM pré-hash SHA-256 adicional.
+;   - External AAD obrigatório: exatamente `ARKHE-AOS-AUTH-001-v1`
+;     (hex: `41524b48452d414f532d415554482d3030312d7631`).
+;
+; NOTA DE RECONCILIAÇÃO DE EXTERNAL AAD (ELIMINAÇÃO DE AMBIGUIDADE):
+;   - O draft anterior dos contratos citava `AOS-AUTH-001/v1` como string de
+;     External AAD. Este pacote normativo (`AOS-CORE-CONFORMANCE-PACKAGE-v0.1`)
+;     reconcilia e fixa de forma única o valor canônico `ARKHE-AOS-AUTH-001-v1`
+;     (hex `41524b48452d414f532d415554482d3030312d7631`), revogando o uso de
+;     `AOS-AUTH-001/v1` em todos os envelopes, vetores e verificadores.
+;
+; HASH CHAIN DO EFFECT LEDGER (`AOS-EFFECT-HASH-1`):
+;   - `record_hash(R_n) = SHA256(ASCII("ARKHE/AOS-EFFECT/RECORD/v1") || 0x00 || DetCBOR(R_n))`
+;   - Domínio ASCII exato: `ARKHE/AOS-EFFECT/RECORD/v1` seguido de byte nulo
+;     `0x00` e dos bytes determinísticos `AOS-CBOR-C14N-1` de `R_n`.
+;
+; =============================================================================
+
+; -----------------------------------------------------------------------------
+; Primitivos Canônicos (`AOS-CBOR-C14N-1`)
+; -----------------------------------------------------------------------------
+id128 = bstr .size 16
+digest256 = bstr .size 32
+ed25519-sig = bstr .size 64
+kid-bytes = bstr .size (1..64)
+unix-timestamp-ms = uint
+non-empty-tstr = tstr .size (1..256)
+short-tstr = tstr .size (1..128)
+uri-or-ref = tstr .size (1..512)
+
+; -----------------------------------------------------------------------------
+; 1. Envelope COSE_Sign1 sem Tag Externa (`AOS-AUTH-001`)
+; -----------------------------------------------------------------------------
+aos-cose-protected-map = {
+  1 => -8,                                   ; alg: EdDSA (Ed25519 puro)
+  3 => "application/aos-capability+cbor",    ; content_type canônico
+  4 => kid-bytes,                            ; kid do emissor
+}
+
+aos-cose-unprotected-map = {}
+
+aos-cose-sign1 = [
+  protected: bstr .cbor aos-cose-protected-map,
+  unprotected: aos-cose-unprotected-map,
+  payload: bstr .cbor capability-payload,
+  signature: ed25519-sig,
+]
+
+aos-cose-sig-structure = [
+  context: "Signature1",
+  body_protected: bstr,
+  external_aad: h'41524b48452d414f532d415554482d3030312d7631', ; "ARKHE-AOS-AUTH-001-v1"
+  payload: bstr,
+]
+
+; -----------------------------------------------------------------------------
+; 2. `capability-payload` (`AOS-AUTH-001`)
+;    EffectiveAuthority = Issuer ∩ Parent ∩ Delegation ∩ Policy ∩ Runtime
+;    Delegação só restringe; nunca amplia autoridade.
+; -----------------------------------------------------------------------------
+resource-scope = {
+  1 => short-tstr,           ; resource_kind (ex.: "fs", "net", "proc", "effect")
+  2 => uri-or-ref,           ; resource_locator
+  3 => [+ short-tstr],       ; allowed_actions
+  4 => bool,                 ; allow_subresources
+  ? 5 => uint,               ; max_bytes_limit
+  ? 6 => uint,               ; max_invocations
+  ? 7 => digest256,          ; parameter_constraints_digest
+  8 => short-tstr,           ; scope_validation_profile_id (OBRIGATÓRIO)
+  9 => uint,                 ; scope_validation_profile_version (OBRIGATÓRIO)
+}
+
+capability-payload = {
+  1 => 1,                    ; schema_version = 1
+  2 => id128,                ; capability_id
+  3 => id128,                ; issuer_principal_id
+  4 => id128,                ; subject_principal_id
+  ? 5 => id128,              ; parent_capability_id (ausente em raiz)
+  6 => uint,                 ; delegation_depth (0 para raiz)
+  7 => uint,                 ; max_delegation_depth
+  8 => unix-timestamp-ms,    ; issued_at_ms
+  9 => unix-timestamp-ms,    ; not_before_ms
+  10 => unix-timestamp-ms,   ; expires_at_ms
+  11 => uint,                ; min_revocation_epoch
+  12 => digest256,           ; policy_digest
+  13 => [+ resource-scope],  ; scopes (interseção obrigatória)
+  14 => bool,                ; requires_human_approval
+  ? 15 => digest256,         ; runtime_binding_digest
+  ? 16 => bstr .size (1..128), ; opaque_audit_context (sem float)
+}
+
+; -----------------------------------------------------------------------------
+; 3. `revocation-snapshot` (`AOS-AUTH-001`)
+;    Estado monotônico `(revocation_epoch, sequence)` com reserva atômica local.
+; -----------------------------------------------------------------------------
+revocation-entry = {
+  1 => id128,                ; revoked_capability_id
+  2 => unix-timestamp-ms,    ; revoked_at_ms
+  3 => uint,                 ; reason_code (enumeração normativa fechada)
+  ? 4 => digest256,          ; evidence_digest
+}
+
+revocation-snapshot = {
+  1 => 1,                    ; schema_version = 1
+  2 => id128,                ; snapshot_id
+  3 => id128,                ; authority_id
+  4 => uint,                 ; revocation_epoch (monotônico)
+  5 => uint,                 ; sequence (monotônico dentro da época)
+  6 => unix-timestamp-ms,    ; issued_at_ms
+  7 => unix-timestamp-ms,    ; valid_until_ms
+  8 => digest256,            ; previous_snapshot_digest (32 bytes zero na gênese)
+  9 => [* revocation-entry], ; revoked_entries (ordenadas por revoked_capability_id)
+  10 => digest256,           ; snapshot_merkle_or_content_digest
+}
+
+; -----------------------------------------------------------------------------
+; 4. `effect-hash-record` (`AOS-EFFECT-001`)
+;    Hash chain: SHA256("ARKHE/AOS-EFFECT/RECORD/v1" || 0x00 || DetCBOR(R_n))
+;    Inclui `idempotency-scope` com a tupla completa de 5 elementos.
+; -----------------------------------------------------------------------------
+idempotency-scope = {
+  1 => id128,                ; principal_id
+  2 => short-tstr,           ; resource_id
+  3 => short-tstr,           ; action_id
+  4 => bstr .size (1..64),   ; idempotency_key
+  5 => short-tstr,           ; recipient_or_domain_id
+}
+
+; Estados de efeito:
+;   0 = INTENT_RECORDED
+;   1 = DISPATCHED
+;   2 = UNCONFIRMED
+;   3 = COMPLETED   (exige critérios C1-C11; ACK não satisfaz)
+;   4 = FAILED      (exige critérios F1-F7; timeout/socket fechado não satisfaz)
+;   5 = COMPENSATED
+effect-state-code = 0 / 1 / 2 / 3 / 4 / 5
+
+effect-hash-record = {
+  1 => 1,                    ; schema_version = 1
+  2 => id128,                ; effect_record_id
+  3 => id128,                ; operation_id
+  4 => uint,                 ; ledger_sequence (>= 1, monotônico)
+  5 => digest256,            ; previous_record_hash (32 bytes zero para seq=1)
+  6 => id128,                ; capability_id
+  7 => id128,                ; authorization_decision_id
+  8 => idempotency-scope,    ; idempotency_scope (tupla completa)
+  9 => digest256,            ; arguments_digest
+  10 => effect-state-code,   ; state_code
+  11 => unix-timestamp-ms,   ; recorded_at_ms
+  12 => digest256,           ; policy_digest
+  ? 13 => digest256,         ; outcome_evidence_digest
+  ? 14 => short-tstr,        ; external_reference_id
+}
+
+; -----------------------------------------------------------------------------
+; 5. `effect-checkpoint` (`AOS-EFFECT-001` / `AOS-RECOVERY-001`)
+; -----------------------------------------------------------------------------
+effect-checkpoint = {
+  1 => 1,                    ; schema_version = 1
+  2 => id128,                ; checkpoint_id
+  3 => id128,                ; ledger_id
+  4 => uint,                 ; checkpoint_sequence (monotônico)
+  5 => uint,                 ; head_ledger_sequence
+  6 => digest256,            ; head_record_hash
+  7 => digest256,            ; previous_checkpoint_hash (32 bytes zero na gênese)
+  8 => uint,                 ; unconfirmed_count
+  9 => unix-timestamp-ms,    ; created_at_ms
+  10 => kid-bytes,           ; checkpoint_signer_kid
+  11 => digest256,           ; state_root_digest
+}
+
+; -----------------------------------------------------------------------------
+; 6. `external-status-query` (`AOS-RECOVERY-001`)
+;    Inclui obrigatoriamente `10 => query_context_digest`.
+; -----------------------------------------------------------------------------
+external-status-query = {
+  1 => 1,                    ; schema_version = 1
+  2 => id128,                ; query_id
+  3 => id128,                ; effect_record_id
+  4 => id128,                ; operation_id
+  5 => idempotency-scope,    ; idempotency_scope
+  6 => short-tstr,           ; target_domain_id
+  7 => uint,                 ; attempt_number (>= 1)
+  8 => unix-timestamp-ms,    ; queried_at_ms
+  9 => unix-timestamp-ms,    ; deadline_ms
+  10 => digest256,           ; query_context_digest (OBRIGATÓRIO)
+  ? 11 => short-tstr,        ; external_reference_id
+}
+
+; -----------------------------------------------------------------------------
+; 7. `external-status-response` (`AOS-RECOVERY-001`)
+;    Inclui obrigatoriamente `14 => response_context_digest`.
+;    Promoção UNCONFIRMED -> COMPLETED exige C1-C11; UNCONFIRMED -> FAILED
+;    exige F1-F7. Timeout, socket fechado ou mero ACK mantêm UNCONFIRMED.
+; -----------------------------------------------------------------------------
+; Códigos de status externo observado:
+;   0 = UNKNOWN_UNCONFIRMED
+;   1 = ACCEPTED_ACK_ONLY     (NÃO promove para COMPLETED)
+;   2 = CONFIRMED_COMPLETED   (somente com prova C1-C11)
+;   3 = CONFIRMED_FAILED      (somente com prova F1-F7)
+;   4 = CONFLICT_DIVERGENT
+external-observed-status = 0 / 1 / 2 / 3 / 4
+
+external-status-response = {
+  1 => 1,                    ; schema_version = 1
+  2 => id128,                ; response_id
+  3 => id128,                ; query_id (vinculado à external-status-query)
+  4 => id128,                ; effect_record_id
+  5 => id128,                ; operation_id
+  6 => external-observed-status, ; observed_status
+  7 => bool,                 ; satisfies_c1_c11_completion_proof
+  8 => bool,                 ; satisfies_f1_f7_failure_proof
+  9 => unix-timestamp-ms,    ; observed_at_ms
+  10 => short-tstr,          ; verifier_id
+  11 => digest256,           ; query_context_digest (eco criptográfico da query)
+  12 => digest256,           ; evidence_digest
+  ? 13 => short-tstr,        ; external_reference_id
+  14 => digest256,           ; response_context_digest (OBRIGATÓRIO)
+}

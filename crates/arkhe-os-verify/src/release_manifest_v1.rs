@@ -118,9 +118,13 @@ pub struct OsReleaseManifestV1 {
 }
 
 impl OsReleaseManifestV1 {
-    /// Decodifica um manifesto JSON estrito F0.1 (`deny_unknown_fields`, sem chaves duplicadas).
+    /// Decodifica um manifesto JSON estrito (`USF-CANON-1` F0.1 + `deny_unknown_fields`).
     pub fn parse_json(raw: &[u8]) -> Result<Self, OsReleaseManifestError> {
-        arkhe_usf::canonical::parse_closed_json(raw)
+        let raw_str = std::str::from_utf8(raw)
+            .map_err(|err| OsReleaseManifestError::JsonParse(format!("UTF-8 inválido: {err}")))?;
+        let value = usf_contracts::canon::parse_strict_json_value(raw_str)
+            .map_err(|err| OsReleaseManifestError::JsonParse(err.to_string()))?;
+        serde_json::from_value(value)
             .map_err(|err| OsReleaseManifestError::JsonParse(err.to_string()))
     }
 }

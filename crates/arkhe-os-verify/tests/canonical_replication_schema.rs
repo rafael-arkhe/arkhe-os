@@ -129,6 +129,48 @@ fn rejects_unsupported_assurance_version_and_invalid_window() {
 }
 
 #[test]
+fn f01_rejects_duplicate_keys_and_non_finite_numbers_in_replication_manifest() {
+    // Chave duplicada no nível raiz.
+    let dup_root = CANONICAL_ARKHE_CHAIN_REPLICATION_MANIFEST_JSON.replacen(
+        r#""replication_mode": "blind""#,
+        r#""replication_mode": "blind", "replication_mode": "open_replay""#,
+        1,
+    );
+    let err = ReplicationManifestV1::parse_json(dup_root.as_bytes())
+        .expect_err("chave duplicada na raiz deve ser rejeitada sob F0.1");
+    assert!(matches!(err, ReplicationManifestError::MalformedJson(_)));
+
+    // Chave duplicada dentro do objeto aninhado `evaluator`.
+    let dup_nested = CANONICAL_ARKHE_CHAIN_REPLICATION_MANIFEST_JSON.replacen(
+        r#""role": "blind_replicator""#,
+        r#""role": "blind_replicator", "role": "independent_auditor""#,
+        1,
+    );
+    let err = ReplicationManifestV1::parse_json(dup_nested.as_bytes())
+        .expect_err("chave duplicada em evaluator deve ser rejeitada sob F0.1");
+    assert!(matches!(err, ReplicationManifestError::MalformedJson(_)));
+
+    // Chave duplicada dentro de `replicated_metrics`.
+    let dup_metric = CANONICAL_ARKHE_CHAIN_REPLICATION_MANIFEST_JSON.replacen(
+        r#""ece": 0.018"#,
+        r#""ece": 0.018, "ece": 0.001"#,
+        1,
+    );
+    let err = ReplicationManifestV1::parse_json(dup_metric.as_bytes())
+        .expect_err("chave duplicada em replicated_metrics deve ser rejeitada sob F0.1");
+    assert!(matches!(err, ReplicationManifestError::MalformedJson(_)));
+
+    // Números não finitos (NaN, Infinity, -Infinity).
+    for non_finite in ["NaN", "Infinity", "-Infinity"] {
+        let bad_metric =
+            CANONICAL_ARKHE_CHAIN_REPLICATION_MANIFEST_JSON.replacen("0.018", non_finite, 1);
+        let err = ReplicationManifestV1::parse_json(bad_metric.as_bytes())
+            .expect_err("número não finito deve ser rejeitado sob F0.1");
+        assert!(matches!(err, ReplicationManifestError::MalformedJson(_)));
+    }
+}
+
+#[test]
 fn rejects_duplicate_keys_in_replication_manifest() {
     let dup_json = CANONICAL_ARKHE_CHAIN_REPLICATION_MANIFEST_JSON
         .replace(r#""ece": 0.018,"#, r#""ece": 0.999, "ece": 0.018,"#);

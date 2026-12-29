@@ -6,5 +6,5 @@ RUN cargo build --release --locked --bin arkhe-mcp
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=builder /app/target/release/arkhe-mcp /usr/bin/arkhe-mcp
 USER 65532:65532
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/bin/arkhe-mcp", "--probe-readyz"]
+HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --retries=3 CMD ["/usr/bin/arkhe-mcp", "--probe-readyz"]
 ENTRYPOINT ["/usr/bin/arkhe-mcp"]

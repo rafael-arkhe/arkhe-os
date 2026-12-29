@@ -134,9 +134,10 @@ check_reusable_container_publish() {
         trivy_missing=1
     fi
 
-    local load_line trivy_line push_line
+    local load_line trivy_line smoke_line push_line
     load_line="$(grep -nE '^[[:space:]]*load:[[:space:]]*true([[:space:]]*#.*)?$' "$wf_file" | head -n 1 | cut -d: -f1 || true)"
     trivy_line="$(grep -nE '^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*aquasecurity/trivy-action@[0-9a-f]{40}([[:space:]]|$|#)' "$wf_file" | head -n 1 | cut -d: -f1 || true)"
+    smoke_line="$(grep -nE 'docker[[:space:]]+inspect.*State\.Health\.Status' "$wf_file" | head -n 1 | cut -d: -f1 || true)"
     push_line="$(grep -nE '^[[:space:]]*push:[[:space:]]*true([[:space:]]*#.*)?$' "$wf_file" | head -n 1 | cut -d: -f1 || true)"
 
     if [ -z "$load_line" ] || [ -z "$push_line" ]; then
@@ -144,6 +145,14 @@ check_reusable_container_publish() {
         trivy_missing=1
     elif [ -n "$trivy_line" ] && { [ "$load_line" -ge "$trivy_line" ] || [ "$trivy_line" -ge "$push_line" ]; }; then
         echo "Erro: '$rel_wf' deve executar varredura Trivy pré-push (ordem obrigatória: load: true -> trivy-action -> push: true)!"
+        trivy_missing=1
+    fi
+
+    if [ -z "$smoke_line" ] || ! grep -Eq 'healthy' "$wf_file"; then
+        echo "Erro: FAIL_CLOSED: '$rel_wf' deve executar smoke test de HEALTHCHECK via 'docker inspect' validando '.State.Health.Status == healthy'!"
+        trivy_missing=1
+    elif [ -n "$load_line" ] && [ -n "$push_line" ] && { [ "$load_line" -ge "$smoke_line" ] || [ "$smoke_line" -ge "$push_line" ]; }; then
+        echo "Erro: FAIL_CLOSED: '$rel_wf' deve executar smoke test de HEALTHCHECK pré-push (ordem obrigatória: load: true -> docker inspect .State.Health.Status -> push: true)!"
         trivy_missing=1
     fi
 }
@@ -316,20 +325,35 @@ check_prod_dockerfile() {
         dockerfile_errors=1
     fi
 
-    local final_healthcheck
-    final_healthcheck="$(printf '%s\n' "$final_stage" | grep -Ei '^HEALTHCHECK[[:space:]]+' | tail -n 1 || true)"
-    if [ -z "$final_healthcheck" ]; then
-        echo "Erro: FAIL_CLOSED: '$df_name' deve declarar HEALTHCHECK no estágio final apontando para '--probe-readyz'!"
-        dockerfile_errors=1
-    elif ! printf '%s\n' "$final_healthcheck" | grep -Eiq '^HEALTHCHECK[[:space:]]+.*CMD[[:space:]]*\[[^]]*\]' \
-        || ! printf '%s\n' "$final_healthcheck" | grep -Eq '\[[^]]*"--probe-readyz"[^]]*\]'; then
-        echo "Erro: FAIL_CLOSED: '$df_name' deve declarar HEALTHCHECK em forma exec JSON (CMD [...]) invocando '--probe-readyz' (encontrado: '$final_healthcheck')!"
-        dockerfile_errors=1
-    fi
-
     if printf '%s\n' "$final_stage" | grep -Eiq '(^|[[:space:];&|])(apt-get|bash|curl)([[:space:];&|]|$)'; then
         echo "Erro: FAIL_CLOSED: '$df_name' não deve instalar ou invocar apt-get/bash/curl no estágio final!"
         dockerfile_errors=1
+    fi
+
+    local final_healthcheck
+    final_healthcheck="$(printf '%s\n' "$final_stage" | grep -Ei '^HEALTHCHECK[[:space:]]+' | tail -n 1 || true)"
+    if [ -z "$final_healthcheck" ] || printf '%s\n' "$final_healthcheck" | grep -Eiq '^HEALTHCHECK[[:space:]]+NONE([[:space:]]|$)'; then
+        echo "Erro: FAIL_CLOSED: '$df_name' deve declarar HEALTHCHECK ativo com '--probe-readyz' no estágio final (encontrado: '${final_healthcheck:-<ausente>}')!"
+        dockerfile_errors=1
+    elif ! printf '%s\n' "$final_healthcheck" | grep -Eiq '^HEALTHCHECK([[:space:]]+--[a-z-]+=[0-9a-zA-Z]+)*[[:space:]]+CMD[[:space:]]*\[[^]]*\]' \
+        || ! printf '%s\n' "$final_healthcheck" | grep -Eq '\[[^]]*"--probe-readyz"[^]]*\]'; then
+        echo "Erro: FAIL_CLOSED: '$df_name' deve declarar HEALTHCHECK em forma exec JSON (CMD [...]) invocando '--probe-readyz' (encontrado: '$final_healthcheck')!"
+        dockerfile_errors=1
+    else
+        case "$df_name" in
+            Dockerfile)
+                if ! printf '%s\n' "$final_healthcheck" | grep -Fq '"/usr/bin/arkhe-os"'; then
+                    echo "Erro: FAIL_CLOSED: '$df_name' deve usar '/usr/bin/arkhe-os' no HEALTHCHECK (encontrado: '$final_healthcheck')!"
+                    dockerfile_errors=1
+                fi
+                ;;
+            Dockerfile.mcp)
+                if ! printf '%s\n' "$final_healthcheck" | grep -Fq '"/usr/bin/arkhe-mcp"'; then
+                    echo "Erro: FAIL_CLOSED: '$df_name' deve usar '/usr/bin/arkhe-mcp' no HEALTHCHECK (encontrado: '$final_healthcheck')!"
+                    dockerfile_errors=1
+                fi
+                ;;
+        esac
     fi
 }
 

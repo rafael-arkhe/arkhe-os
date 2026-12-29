@@ -99,6 +99,77 @@ jobs:
           ignore-unfixed: true
           format: table
 
+      - name: "Smoke test de HEALTHCHECK do container (fail-closed)"
+        shell: bash
+        env:
+          IMAGE: ${{ inputs.image }}
+          IMAGE_REF: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${{ inputs.image }}:trivy-scan-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          CONTAINER_NAME="arkhe-health-smoke-${IMAGE}-${GITHUB_RUN_ID:-local}"
+          cleanup() {
+            local exit_code=$?
+            if [ "$exit_code" -ne 0 ]; then
+              docker logs "$CONTAINER_NAME" 2>&1 || true
+              docker inspect --format='{{json .State.Health}}' "$CONTAINER_NAME" 2>&1 || true
+            fi
+            docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          RUN_ARGS=(
+            -d
+            --name "$CONTAINER_NAME"
+            --read-only
+            --tmpfs /tmp
+            --cap-drop=ALL
+            --security-opt=no-new-privileges:true
+          )
+
+          case "$IMAGE" in
+            cli)
+              RUN_ARGS+=(
+                -e ARKHE_LEDGER_DIR=/tmp
+                -e ARKHE_OS_ALLOW_EMPTY_LEDGER=1
+              )
+              ;;
+            mcp)
+              RUN_ARGS+=(
+                -e ARKHE_MCP_TOKEN=smoke-test-mcp-token-with-at-least-32-bytes
+              )
+              ;;
+            *)
+              echo "::error::Imagem não suportada no smoke test de HEALTHCHECK: '${IMAGE}'."
+              exit 1
+              ;;
+          esac
+
+          docker run "${RUN_ARGS[@]}" "$IMAGE_REF"
+
+          STATUS="none"
+          for _ in $(seq 1 30); do
+            STATUS="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$CONTAINER_NAME")"
+            echo "Health status (${IMAGE}): ${STATUS}"
+            if [ "$STATUS" = "healthy" ]; then
+              break
+            fi
+            if [ "$STATUS" = "none" ]; then
+              echo "::error::Container '${IMAGE}' não declara HEALTHCHECK (Health.Status=none)."
+              exit 1
+            fi
+            RUNNING="$(docker inspect --format='{{.State.Running}}' "$CONTAINER_NAME")"
+            if [ "$RUNNING" != "true" ]; then
+              echo "::error::Container '${IMAGE}' encerrou inesperadamente antes de atingir status healthy."
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if [ "$STATUS" != "healthy" ]; then
+            echo "::error::Container '${IMAGE}' não atingiu Health.Status == healthy em 30s (status final: ${STATUS})."
+            exit 1
+          fi
+
       - name: "Build e publicação da imagem no GHCR"
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build

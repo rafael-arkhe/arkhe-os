@@ -40,8 +40,8 @@ Os subsistemas do Arkhe-OS não compartilham estado privilegiado por convenção
 
 | Contrato | Produtor | Consumidor | Responsabilidade | Estado v0.1 |
 | --- | --- | --- | --- | --- |
-| `AOS-HW-001` | Hardware Adapter | Kernel | Descoberta e recursos de hardware | `SPECIFIED_DRAFT` |
-| `AOS-BOOT-001` | Boot Verifier | System Manager | Resultado da validação do boot | `SPECIFIED_DRAFT` |
+| `AOS-HW-001` | Hardware Adapter | Kernel | Descoberta e recursos de hardware (`AOS-HW-REF-001`: `docs/contracts/AOS-HW-001.schema.json`) | `SPECIFIED_DRAFT` |
+| `AOS-BOOT-001` | Boot Verifier | System Manager | Resultado da validação do boot (`BOOT_BLOCKED` fail-closed: `docs/contracts/AOS-BOOT-001.schema.json`) | `SPECIFIED_DRAFT` |
 | `AOS-PROC-001` | Process Manager | Trust Layer | Identidade e ciclo de vida de processos | `SPECIFIED_DRAFT` |
 | `AOS-MEM-001` | Memory Manager | Process Manager | Mapeamento e limites de memória | `SPECIFIED_DRAFT` |
 | `AOS-IPC-001` | IPC Service | System Services | Comunicação autenticada | `SPECIFIED_DRAFT` |
@@ -101,4 +101,4 @@ Para preservar a disciplina de Fonte Única da Verdade (SSOT) e evitar duplicaç
 
 1. **Fronteira com `7JuoNEQC2Xs`:** a generalidade normativa e os contratos puros/WASM (`usf-contracts`, `arkhe-core`, `arkhe-l10n`, `arkhe-observability`, `arkhe-health`) permanecem sob responsabilidade canônica de `rafael-arkhe/arkhe-chain`. Este baseline em `rafael-arkhe/arkhe-os` apenas consome essas primitivas via dependência explícita, sem redefini-las.
 2. **Fronteira com `jHHI2sElAMY`:** escopos de execução e validação pertencentes à trilha `jHHI2sElAMY` não são sobrepostos nem duplicados por este índice normativo; qualquer evolução futura dos contratos `AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001` deverá acoplar-se diretamente aos crates já mapeados na Seção 4 (`arkhe-usf`, `arkhe-os-wormgraph`, `arkhe-os-core`, `arkhe-exec`).
-3. **Verificação executável:** a aderência terminológica (`§2.4`) e a integridade do status epistêmico (`AOS-I20`) são protegidas pelo teste `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::enforces_linux_kernel_substrate_naming_and_epistemic_status`.
+3. **Verificação executável:** a aderência terminológica (`§2.4`) e a integridade do status epistêmico (`AOS-I20`) são protegidas pelo teste `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::enforces_linux_kernel_substrate_naming_and_epistemic_status`; os contratos fechados da primeira onda pós-G0 (Gates `G1–G2`: `AOS-HW-001` e `AOS-BOOT-001`) são validados em modo *fail-closed* por `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_aos_hw_001_and_boot_001_fail_closed_contracts`.

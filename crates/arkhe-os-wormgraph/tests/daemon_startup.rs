@@ -148,11 +148,15 @@ async fn arkhe_wormgraph_allows_concurrent_core_telemetry_reads() {
         }
     }
 
+    const TEST_TELEMETRY_TOKEN: &str = "wormgraph-daemon-startup-telemetry-bearer-token-32b";
+
     async fn get_json(addr: std::net::SocketAddr, path: &str) -> (u16, serde_json::Value) {
         let mut stream = TcpStream::connect(addr)
             .await
             .expect("falha ao conectar ao arkhe-os-core");
-        let req = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+        let req = format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {TEST_TELEMETRY_TOKEN}\r\nConnection: close\r\n\r\n"
+        );
         stream
             .write_all(req.as_bytes())
             .await
@@ -246,7 +250,10 @@ async fn arkhe_wormgraph_allows_concurrent_core_telemetry_reads() {
     // Serve o roteador HTTP do arkhe-os-core apontando para o mesmo diretório enquanto
     // arkhe-wormgraph permanece ativo.
     let telemetry = NodeTelemetry::new(Some(data_dir.clone()), BudgetDto::unconfigured());
-    let probe_state = RuntimeProbeState::new(true).with_telemetry(telemetry);
+    let probe_state = RuntimeProbeState::new(true)
+        .with_telemetry(telemetry)
+        .with_telemetry_token(TEST_TELEMETRY_TOKEN)
+        .expect("token Bearer de teste deve ser válido");
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("falha ao vincular TcpListener");

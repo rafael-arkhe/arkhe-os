@@ -1,0 +1,464 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v0.1.0-rc1/AOS-RECOVERY-001.schema.json",
+  "title": "AOS-RECOVERY-001 (v0.1.0-rc1) — Contrato de Recuperação, Reconciliação de Efeitos e Transições do OS",
+  "description": "Esquema normativo fechado das lacunas REC-G0-01..04 do contrato AOS-RECOVERY-001 (ARKHE-OS-ARCHITECTURE-v0.1 §12.2, §12.4, §13.1–§13.4): payloads assinados de recuperação, matriz fechada de estados do OS, domínio obrigatório de idempotency_mode e política determinística para truncamento de WAL, corrupção de cadeia e divergência de âncora monotônica/TPM.",
+  "oneOf": [
+    { "$ref": "#/$defs/RecoveryRequest" },
+    { "$ref": "#/$defs/ReconciliationEntry" },
+    { "$ref": "#/$defs/RecoveryReport" },
+    { "$ref": "#/$defs/SystemTransitionReceipt" },
+    { "$ref": "#/$defs/DispatchRequest" },
+    { "$ref": "#/$defs/EffectIntentRecord" }
+  ],
+  "$defs": {
+    "ContractVersion": {
+      "description": "Versão normativa fixa do contrato AOS-RECOVERY-001.",
+      "type": "string",
+      "const": "0.1.0-rc1"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "DigestHex": {
+      "description": "Digest criptográfico de 32 bytes codificado em hexadecimal minúsculo (64 caracteres).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "SignatureHex": {
+      "description": "Assinatura criptográfica Ed25519 de 64 bytes codificada em hexadecimal minúsculo (128 caracteres).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{128}$"
+    },
+    "IdempotencyMode": {
+      "description": "Domínio obrigatório de idempotência para DispatchRequest e EffectIntentRecord (REC-G0-03, AOS-I12, AOS-T10, AOS-FX-039).",
+      "type": "string",
+      "enum": [
+        "NON_IDEMPOTENT",
+        "IDEMPOTENT_WITH_KEY",
+        "READ_ONLY_QUERY"
+      ]
+    },
+    "OsSystemState": {
+      "description": "Estados fechados do ciclo de vida operacional do Arkhe-OS (§13.2, REC-G0-02).",
+      "type": "string",
+      "enum": [
+        "BOOT_BLOCKED",
+        "RECOVERY",
+        "OPERATIONAL",
+        "DEGRADED",
+        "CONTAINMENT",
+        "HALTED"
+      ]
+    },
+    "EffectStatus": {
+      "description": "Estado de reconciliação de um efeito registrado no Effect Ledger.",
+      "type": "string",
+      "enum": [
+        "INTENDED",
+        "DISPATCHED",
+        "UNCONFIRMED",
+        "COMPLETED",
+        "FAILED",
+        "PARTIAL"
+      ]
+    },
+    "ReconciliationAction": {
+      "description": "Ação determinística determinada pela reconciliação pós-crash.",
+      "type": "string",
+      "enum": [
+        "MARK_UNCONFIRMED_AND_ESCALATE",
+        "RETRY_WITH_PRESERVED_KEY",
+        "SAFE_REEXECUTE_READ_ONLY",
+        "NO_OP_ALREADY_FINAL"
+      ]
+    },
+    "DispatchRequest": {
+      "description": "Requisição de despacho de efeito com domínio obrigatório de idempotency_mode (REC-G0-03).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "effect_id",
+        "idempotency_mode",
+        "payload_digest",
+        "critical"
+      ],
+      "properties": {
+        "contract_version": { "$ref": "#/$defs/ContractVersion" },
+        "effect_id": { "$ref": "#/$defs/NonEmptyString" },
+        "idempotency_mode": { "$ref": "#/$defs/IdempotencyMode" },
+        "idempotency_key": {
+          "type": ["string", "null"]
+        },
+        "payload_digest": { "$ref": "#/$defs/DigestHex" },
+        "critical": { "type": "boolean" }
+      },
+      "if": {
+        "properties": {
+          "idempotency_mode": { "const": "IDEMPOTENT_WITH_KEY" }
+        },
+        "required": ["idempotency_mode"]
+      },
+      "then": {
+        "required": ["idempotency_key"],
+        "properties": {
+          "idempotency_key": { "$ref": "#/$defs/NonEmptyString" }
+        }
+      }
+    },
+    "EffectIntentRecord": {
+      "description": "Registro persistido de intenção/despacho de efeito no ledger com idempotency_mode obrigatório (REC-G0-03).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "effect_id",
+        "idempotency_mode",
+        "status",
+        "critical"
+      ],
+      "properties": {
+        "contract_version": { "$ref": "#/$defs/ContractVersion" },
+        "effect_id": { "$ref": "#/$defs/NonEmptyString" },
+        "idempotency_mode": { "$ref": "#/$defs/IdempotencyMode" },
+        "idempotency_key": {
+          "type": ["string", "null"]
+        },
+        "status": { "$ref": "#/$defs/EffectStatus" },
+        "critical": { "type": "boolean" },
+        "dispatched_at_seq": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        }
+      }
+    },
+    "RecoveryExitChecklist": {
+      "description": "Checklist explícito obrigatório para autorizar a saída RECOVERY -> OPERATIONAL (§13.2, REC-G0-02).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ledger_integrity_verified",
+        "unclassified_critical_effects",
+        "monotonic_anchor_valid",
+        "kill_switch_inactive"
+      ],
+      "properties": {
+        "ledger_integrity_verified": {
+          "description": "Integridade do WAL e da cadeia de hashes verificada sem violações.",
+          "type": "boolean"
+        },
+        "unclassified_critical_effects": {
+          "description": "Quantidade de efeitos críticos ainda não classificados (deve ser 0 para OPERATIONAL).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "monotonic_anchor_valid": {
+          "description": "Âncora monotônica/TPM compatível com ledger_head_digest.",
+          "type": "boolean"
+        },
+        "kill_switch_inactive": {
+          "description": "Kill switch operacional inativo.",
+          "type": "boolean"
+        }
+      }
+    },
+    "RecoveryAuditEvent": {
+      "description": "Evento auditável obrigatório emitido durante a recuperação de WAL (REC-G0-04, AOS-T09, AOS-T20, AOS-FX-029/030).",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "event_type",
+            "valid_offset",
+            "discarded_bytes",
+            "marked_unconfirmed_effects",
+            "reason"
+          ],
+          "properties": {
+            "event_type": { "const": "WalTailTruncated" },
+            "valid_offset": { "type": "integer", "minimum": 0 },
+            "discarded_bytes": { "type": "integer", "minimum": 1 },
+            "marked_unconfirmed_effects": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/NonEmptyString" }
+            },
+            "reason": { "$ref": "#/$defs/NonEmptyString" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "event_type",
+            "at_sequence",
+            "expected_digest",
+            "observed_digest",
+            "target_state"
+          ],
+          "properties": {
+            "event_type": { "const": "HashChainBroken" },
+            "at_sequence": { "type": "integer", "minimum": 0 },
+            "expected_digest": { "$ref": "#/$defs/DigestHex" },
+            "observed_digest": { "$ref": "#/$defs/DigestHex" },
+            "target_state": {
+              "type": "string",
+              "enum": ["CONTAINMENT", "HALTED"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "event_type",
+            "expected_anchor_digest",
+            "ledger_head_digest",
+            "target_state"
+          ],
+          "properties": {
+            "event_type": { "const": "MonotonicAnchorDiverged" },
+            "expected_anchor_digest": { "$ref": "#/$defs/DigestHex" },
+            "ledger_head_digest": { "$ref": "#/$defs/DigestHex" },
+            "target_state": {
+              "type": "string",
+              "enum": ["CONTAINMENT", "HALTED"]
+            }
+          }
+        }
+      ]
+    },
+    "RecoveryRequest": {
+      "description": "Payload formal de solicitação de recuperação do OS (§12, REC-G0-01).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "boot_id",
+        "ledger_head_digest",
+        "expected_anchor_digest",
+        "current_state",
+        "requested_at_seq",
+        "signature"
+      ],
+      "properties": {
+        "contract_version": { "$ref": "#/$defs/ContractVersion" },
+        "boot_id": { "$ref": "#/$defs/NonEmptyString" },
+        "ledger_head_digest": { "$ref": "#/$defs/DigestHex" },
+        "expected_anchor_digest": { "$ref": "#/$defs/DigestHex" },
+        "current_state": { "$ref": "#/$defs/OsSystemState" },
+        "requested_at_seq": { "type": "integer", "minimum": 0 },
+        "signature": { "$ref": "#/$defs/SignatureHex" }
+      }
+    },
+    "ReconciliationEntry": {
+      "description": "Entrada formal assinada de reconciliação de efeito pós-crash (§12, REC-G0-01, REC-G0-03).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "boot_id",
+        "effect_id",
+        "idempotency_mode",
+        "previous_status",
+        "reconciled_status",
+        "action",
+        "ledger_head_digest",
+        "expected_anchor_digest",
+        "requires_external_probe",
+        "signature"
+      ],
+      "properties": {
+        "contract_version": { "$ref": "#/$defs/ContractVersion" },
+        "boot_id": { "$ref": "#/$defs/NonEmptyString" },
+        "effect_id": { "$ref": "#/$defs/NonEmptyString" },
+        "idempotency_mode": { "$ref": "#/$defs/IdempotencyMode" },
+        "idempotency_key": {
+          "type": ["string", "null"]
+        },
+        "previous_status": { "$ref": "#/$defs/EffectStatus" },
+        "reconciled_status": { "$ref": "#/$defs/EffectStatus" },
+        "action": { "$ref": "#/$defs/ReconciliationAction" },
+        "ledger_head_digest": { "$ref": "#/$defs/DigestHex" },
+        "expected_anchor_digest": { "$ref": "#/$defs/DigestHex" },
+        "requires_external_probe": { "type": "boolean" },
+        "signature": { "$ref": "#/$defs/SignatureHex" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "idempotency_mode": { "const": "NON_IDEMPOTENT" },
+              "previous_status": { "const": "DISPATCHED" }
+            },
+            "required": ["idempotency_mode", "previous_status"]
+          },
+          "then": {
+            "properties": {
+              "reconciled_status": { "const": "UNCONFIRMED" },
+              "action": { "const": "MARK_UNCONFIRMED_AND_ESCALATE" },
+              "requires_external_probe": { "const": true }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": { "const": "RETRY_WITH_PRESERVED_KEY" }
+            },
+            "required": ["action"]
+          },
+          "then": {
+            "required": ["idempotency_key"],
+            "properties": {
+              "idempotency_mode": { "const": "IDEMPOTENT_WITH_KEY" },
+              "idempotency_key": { "$ref": "#/$defs/NonEmptyString" }
+            }
+          }
+        }
+      ]
+    },
+    "RecoveryReport": {
+      "description": "Relatório formal assinado de recuperação do WAL e reconciliação de efeitos (§12, REC-G0-01, REC-G0-04).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "boot_id",
+        "ledger_head_digest",
+        "expected_anchor_digest",
+        "resulting_state",
+        "valid_entries_count",
+        "valid_offset",
+        "audit_events",
+        "reconciliations",
+        "exit_checklist",
+        "signature"
+      ],
+      "properties": {
+        "contract_version": { "$ref": "#/$defs/ContractVersion" },
+        "boot_id": { "$ref": "#/$defs/NonEmptyString" },
+        "ledger_head_digest": { "$ref": "#/$defs/DigestHex" },
+        "expected_anchor_digest": { "$ref": "#/$defs/DigestHex" },
+        "resulting_state": { "$ref": "#/$defs/OsSystemState" },
+        "valid_entries_count": { "type": "integer", "minimum": 0 },
+        "valid_offset": { "type": "integer", "minimum": 0 },
+        "audit_events": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/RecoveryAuditEvent" }
+        },
+        "reconciliations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ReconciliationEntry" }
+        },
+        "exit_checklist": { "$ref": "#/$defs/RecoveryExitChecklist" },
+        "signature": { "$ref": "#/$defs/SignatureHex" }
+      }
+    },
+    "SystemTransitionReceipt": {
+      "description": "Recibo formal assinado de transição na matriz fechada de estados do OS (§12, §13.2, REC-G0-01, REC-G0-02).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contract_version",
+        "boot_id",
+        "from_state",
+        "to_state",
+        "ledger_head_digest",
+        "expected_anchor_digest",
+        "signature"
+      ],
+      "properties": {
+        "contract_version": { "$ref": "#/$defs/ContractVersion" },
+        "boot_id": { "$ref": "#/$defs/NonEmptyString" },
+        "from_state": { "$ref": "#/$defs/OsSystemState" },
+        "to_state": { "$ref": "#/$defs/OsSystemState" },
+        "ledger_head_digest": { "$ref": "#/$defs/DigestHex" },
+        "expected_anchor_digest": { "$ref": "#/$defs/DigestHex" },
+        "evidence_digest": {
+          "anyOf": [
+            { "$ref": "#/$defs/DigestHex" },
+            { "type": "null" }
+          ]
+        },
+        "exit_checklist": {
+          "anyOf": [
+            { "$ref": "#/$defs/RecoveryExitChecklist" },
+            { "type": "null" }
+          ]
+        },
+        "signature": { "$ref": "#/$defs/SignatureHex" }
+      },
+      "allOf": [
+        {
+          "not": {
+            "properties": {
+              "from_state": { "const": "BOOT_BLOCKED" },
+              "to_state": { "const": "OPERATIONAL" }
+            },
+            "required": ["from_state", "to_state"]
+          }
+        },
+        {
+          "not": {
+            "properties": {
+              "from_state": { "const": "CONTAINMENT" },
+              "to_state": { "const": "OPERATIONAL" }
+            },
+            "required": ["from_state", "to_state"]
+          }
+        },
+        {
+          "not": {
+            "properties": {
+              "from_state": { "const": "HALTED" },
+              "to_state": { "const": "OPERATIONAL" }
+            },
+            "required": ["from_state", "to_state"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "from_state": { "const": "DEGRADED" },
+              "to_state": { "const": "OPERATIONAL" }
+            },
+            "required": ["from_state", "to_state"]
+          },
+          "then": {
+            "required": ["evidence_digest"],
+            "properties": {
+              "evidence_digest": { "$ref": "#/$defs/DigestHex" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "from_state": { "const": "RECOVERY" },
+              "to_state": { "const": "OPERATIONAL" }
+            },
+            "required": ["from_state", "to_state"]
+          },
+          "then": {
+            "required": ["exit_checklist"],
+            "properties": {
+              "exit_checklist": {
+                "type": "object",
+                "properties": {
+                  "ledger_integrity_verified": { "const": true },
+                  "unclassified_critical_effects": { "const": 0 },
+                  "monotonic_anchor_valid": { "const": true },
+                  "kill_switch_inactive": { "const": true }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

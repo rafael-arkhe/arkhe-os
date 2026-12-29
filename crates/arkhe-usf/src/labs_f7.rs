@@ -286,16 +286,40 @@ pub const C11_HOG_CLI_SOURCE_REL: &str = "c-systems-labs/src/arkhe_hog_cli.c";
 
 /// Verifica a integridade dos arquivos-fonte C11 (`arkhe_hog_perceptron.h` e
 /// `arkhe_hog_perceptron.c`) e retorna seu vínculo criptográfico `SHA-256`.
-pub fn verify_hog_perceptron_c11_binding(
-    _repo_root: &Path,
-) -> Result<C11ArtifactBinding, UsfError> {
-    todo!("implementar vínculo C11ArtifactBinding de arkhe_hog_perceptron.c")
+pub fn verify_hog_perceptron_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+    verify_c11_binding(
+        repo_root,
+        C11_HOG_PERCEPTRON_HEADER_REL,
+        C11_HOG_PERCEPTRON_SOURCE_REL,
+        &[
+            "arkhe_perc_status_t",
+            "ARKHE_HOG_SERIALIZED_SIZE",
+            "arkhe_hog_extract_features",
+            "arkhe_hog_classify",
+        ],
+        vec!["address".to_string(), "undefined".to_string()],
+    )
 }
 
 /// Verifica a integridade dos arquivos-fonte C11 (`arkhe_hog_perceptron.h` e
 /// `arkhe_hog_cli.c`) e retorna seu vínculo criptográfico `SHA-256`.
-pub fn verify_hog_cli_c11_binding(_repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-    todo!("implementar vínculo C11ArtifactBinding de arkhe_hog_cli.c")
+pub fn verify_hog_cli_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
+    verify_c11_binding(
+        repo_root,
+        C11_HOG_PERCEPTRON_HEADER_REL,
+        C11_HOG_CLI_SOURCE_REL,
+        &[
+            "arkhe_perc_status_t",
+            "ARKHE_HOG_SERIALIZED_SIZE",
+            "arkhe_hog_model_deserialize",
+            "arkhe_hog_classify",
+        ],
+        vec![
+            "address".to_string(),
+            "undefined".to_string(),
+            "thread".to_string(),
+        ],
+    )
 }
 
 // ============================================================================

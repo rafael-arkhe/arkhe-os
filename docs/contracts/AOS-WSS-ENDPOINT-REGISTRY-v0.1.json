@@ -1,0 +1,392 @@
+{
+  "schema_version": "aos.wss.endpoint-registry.v0.1",
+  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",
+  "contract_ref": "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1",
+  "conformance_profile": "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1",
+  "title": "Catálogo Estruturado de Endpoints WSS e Web3 do Arkhe-OS (Fora do Authority Plane)",
+  "epistemic_governance": {
+    "status": "SPECIFIED_DRAFT",
+    "implementation": "NOT_AUTHORIZED",
+    "freeze": "NOT_AUTHORIZED",
+    "blocking_gate": "G0",
+    "authority_plane_member": false,
+    "transport_is_not_authority": true,
+    "implicit_https_to_wss_conversion_allowed": false,
+    "acknowledged_equals_completed": false,
+    "reconnection_equals_recovery": false,
+    "cargo_transport_dependencies_authorized": false,
+    "notes": "Registro operacional estritamente fora do Authority Plane. Conexão segura não equivale a autorização (AOS-AUTH-001), ACK/HTTP 200 não equivale a COMPLETED (AOS-EFFECT-001) e reconexão não equivale a recuperação comprovada (AOS-RECOVERY-001)."
+  },
+  "cross_repo_boundaries": {
+    "juno_endpoint_conformance": {
+      "spec_id": "AOS-JUNO-ENDPOINT-CONFORMANCE-v0.1",
+      "loop_ref": "quO1ufKo6Ls",
+      "chain_id": "juno-1",
+      "invariants": [
+        "JNO-I01",
+        "JNO-I02",
+        "JNO-I03",
+        "JNO-I04",
+        "JNO-I05",
+        "JNO-I06",
+        "JNO-I07",
+        "JNO-I08",
+        "JNO-I09",
+        "JNO-I10"
+      ],
+      "initial_inventory_summary": {
+        "rpc_count": 13,
+        "wss_confirmed_count": 1,
+        "rest_count": 11,
+        "grpc_count": 6,
+        "grpc_web_count": 1,
+        "total_records": 32
+      }
+    },
+    "arkhe_os_core_boundary": {
+      "loop_ref": "QxJMbpE1lR0",
+      "contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001",
+        "AOS-CBOR-C14N-1"
+      ],
+      "rule": "Nenhum endpoint registrado neste catálogo pode conceder autoridade, emitir capability COSE_Sign1 ou promover efeito de ACKNOWLEDGED/UNCONFIRMED para COMPLETED sem verificação dos contratos centrais."
+    }
+  },
+  "lifecycle_schema": {
+    "closed_state_set": true,
+    "allowed_states": [
+      "DISCOVERED",
+      "DOCUMENTED",
+      "TRANSPORT_VERIFIED",
+      "PROTOCOL_VERIFIED",
+      "CHAIN_ID_VERIFIED",
+      "IDENTITY_VERIFIED",
+      "CONSISTENCY_VERIFIED",
+      "CONFORMANCE_VERIFIED",
+      "DEGRADED",
+      "UNAVAILABLE",
+      "REVOKED",
+      "QUARANTINED"
+    ],
+    "allowed_initial_states": [
+      "DISCOVERED",
+      "DOCUMENTED",
+      "DIRECTORY_LISTED",
+      "SCANNER_LISTED"
+    ],
+    "promotion_policy": {
+      "implicit_promotion_allowed": false,
+      "conformance_verified_requires_all_layers": [
+        "layer_a_transport",
+        "layer_b_protocol",
+        "layer_c_arkhe_contracts"
+      ],
+      "required_layer_verdict": "PASS"
+    }
+  },
+  "address_taxonomy": {
+    "strict_slot_separation": true,
+    "forbid_implicit_https_to_wss_conversion": true,
+    "slots": {
+      "wss_uri": {
+        "format": "wss://<host>[:<port>][/<path>]",
+        "allowed_schemes": [
+          "wss"
+        ],
+        "forbidden_patterns": [
+          "https://",
+          "http://",
+          "ws://",
+          "/dnsaddr/",
+          "/dns4/",
+          "/dns6/",
+          "/ip4/",
+          "/ip6/",
+          "/p2p/",
+          "ipfs.io",
+          "dweb.link",
+          "delegated-ipfs.dev"
+        ],
+        "description": "URI WebSocket Secure explícita. Proibido converter https:// em wss:// ou misturar multiaddress libp2p ou gateway HTTP IPFS."
+      },
+      "libp2p_multiaddr": {
+        "format": "/(dnsaddr|dns4|dns6|ip4|ip6)/.../(wss|p2p)/...",
+        "required_prefix": "/",
+        "forbidden_prefixes": [
+          "wss://",
+          "ws://",
+          "https://",
+          "http://"
+        ],
+        "description": "Multiaddress libp2p estritamente separado de URI wss://host/path e de gateways HTTP IPFS."
+      },
+      "ipfs_http_gateway": {
+        "format": "https://<gateway-host>[/<path>]",
+        "allowed_schemes": [
+          "https"
+        ],
+        "known_gateway_hosts": [
+          "ipfs.io",
+          "dweb.link",
+          "delegated-ipfs.dev"
+        ],
+        "description": "Gateway HTTP/HTTPS IPFS estritamente separado de URI wss://host/path e de multiaddress libp2p."
+      }
+    }
+  },
+  "conformance_layers_spec": {
+    "profile_id": "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1",
+    "layer_a_transport": {
+      "name": "Camada A — Transporte TLS/WSS",
+      "checks": [
+        "TLS 1.3+ com cadeia PKI válida, SNI e verificação de hostname",
+        "Upgrade WebSocket RFC 6455 explícito sem downgrade para ws://",
+        "Ausência de conversão implícita de https:// para wss://",
+        "Limites de frame, backpressure e encerramento limpo fail-closed"
+      ]
+    },
+    "layer_b_protocol": {
+      "name": "Camada B — Protocolo de Rede e Cadeia",
+      "checks": [
+        "Conformidade do protocolo declarado (libp2p, Nostr/HashTree, CometBFT JSON-RPC, Filecoin Lotus JSON-RPC)",
+        "Verificação explícita de chain_id / network_id quando aplicável (ex.: juno-1, filecoin-mainnet)",
+        "Separação entre identidade TLS, provedor e nó/protocolo (JNO-I02)",
+        "Sondas de homologação estritamente somente leitura sem mutação (JNO-I09)"
+      ]
+    },
+    "layer_c_arkhe_contracts": {
+      "name": "Camada C — Contratos Centrais do Arkhe-OS",
+      "checks": [
+        "AOS-AUTH-001: transporte WSS/WS-Security nunca substitui capability COSE_Sign1 Ed25519",
+        "Anti-replay: rejeição fail-closed de mensagens duplicadas, expiradas ou fora de época",
+        "AOS-EFFECT-001: ACK de transporte / HTTP 200 / WSS ACK nunca promove efeito para COMPLETED",
+        "AOS-RECOVERY-001: preservação de UNCONFIRMED e failover sem presumir recuperação comprovada"
+      ]
+    }
+  },
+  "covered_invariants": {
+    "transport_and_protocol": [
+      "WSS-I01",
+      "WSS-I02",
+      "WSS-I03",
+      "WSS-I04",
+      "WSS-I05",
+      "WSS-I06",
+      "WSS-I07",
+      "WSS-I08",
+      "WSS-I09",
+      "WSS-I10",
+      "WSS-I11",
+      "WSS-I12"
+    ],
+    "arkhe_integration": [
+      "WSS-INT-I01",
+      "WSS-INT-I02",
+      "WSS-INT-I03",
+      "WSS-INT-I04",
+      "WSS-INT-I05",
+      "WSS-INT-I06",
+      "WSS-INT-I07",
+      "WSS-INT-I08"
+    ]
+  },
+  "prioritized_web3_sources": [
+    {
+      "source_id": "libp2p-ipfs",
+      "display_name": "libp2p/IPFS",
+      "priority": 1,
+      "allowed_address_slots": [
+        "libp2p_multiaddr",
+        "ipfs_http_gateway"
+      ],
+      "description": "Rede peer-to-peer libp2p (multiaddress explícito) e gateways HTTP IPFS separados; nunca convertidos implicitamente em URI wss://."
+    },
+    {
+      "source_id": "hashtree-nostr",
+      "display_name": "HashTree/Nostr",
+      "priority": 2,
+      "allowed_address_slots": [
+        "wss_uri"
+      ],
+      "description": "Relays Nostr e sincronização HashTree sobre URI wss://host/path explícita."
+    },
+    {
+      "source_id": "rpc-wss-juno",
+      "display_name": "RPC WSS (incluindo juno-1)",
+      "priority": 3,
+      "allowed_address_slots": [
+        "wss_uri"
+      ],
+      "boundary_ref": "AOS-JUNO-ENDPOINT-CONFORMANCE-v0.1 (quO1ufKo6Ls)",
+      "description": "Endpoints RPC WebSocket Secure explícitos, incluindo a rede Cosmos/CometBFT juno-1."
+    },
+    {
+      "source_id": "filecoin",
+      "display_name": "Filecoin",
+      "priority": 4,
+      "allowed_address_slots": [
+        "wss_uri"
+      ],
+      "description": "Endpoints JSON-RPC WSS da rede Filecoin (Lotus) para consultas verificáveis somente leitura."
+    }
+  ],
+  "endpoints": [
+    {
+      "endpoint_id": "AOS-LIBP2P-WSS-001",
+      "source_family": "libp2p/IPFS",
+      "address_slot": "libp2p_multiaddr",
+      "address": "/dnsaddr/bootstrap.libp2p.io/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+      "protocol": "libp2p",
+      "chain_id": null,
+      "state": "DOCUMENTED",
+      "discovery_source": "DOCUMENTED",
+      "authority_plane_member": false,
+      "implicit_https_to_wss_converted": false,
+      "identities": {
+        "tls_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_identity": "NOT_OBSERVED"
+      },
+      "conformance_evidence": {
+        "layer_a_transport": "NOT_RUN",
+        "layer_b_protocol": "NOT_RUN",
+        "layer_c_arkhe_contracts": "NOT_RUN"
+      }
+    },
+    {
+      "endpoint_id": "AOS-IPFS-GW-001",
+      "source_family": "libp2p/IPFS",
+      "address_slot": "ipfs_http_gateway",
+      "address": "https://ipfs.io",
+      "protocol": "ipfs-http-gateway",
+      "chain_id": null,
+      "state": "DOCUMENTED",
+      "discovery_source": "DIRECTORY_LISTED",
+      "authority_plane_member": false,
+      "implicit_https_to_wss_converted": false,
+      "identities": {
+        "tls_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_identity": "NOT_OBSERVED"
+      },
+      "conformance_evidence": {
+        "layer_a_transport": "NOT_RUN",
+        "layer_b_protocol": "NOT_RUN",
+        "layer_c_arkhe_contracts": "NOT_RUN"
+      }
+    },
+    {
+      "endpoint_id": "AOS-IPFS-GW-002",
+      "source_family": "libp2p/IPFS",
+      "address_slot": "ipfs_http_gateway",
+      "address": "https://dweb.link",
+      "protocol": "ipfs-http-gateway",
+      "chain_id": null,
+      "state": "DOCUMENTED",
+      "discovery_source": "DIRECTORY_LISTED",
+      "authority_plane_member": false,
+      "implicit_https_to_wss_converted": false,
+      "identities": {
+        "tls_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_identity": "NOT_OBSERVED"
+      },
+      "conformance_evidence": {
+        "layer_a_transport": "NOT_RUN",
+        "layer_b_protocol": "NOT_RUN",
+        "layer_c_arkhe_contracts": "NOT_RUN"
+      }
+    },
+    {
+      "endpoint_id": "AOS-IPFS-GW-003",
+      "source_family": "libp2p/IPFS",
+      "address_slot": "ipfs_http_gateway",
+      "address": "https://delegated-ipfs.dev",
+      "protocol": "ipfs-http-gateway",
+      "chain_id": null,
+      "state": "DOCUMENTED",
+      "discovery_source": "DOCUMENTED",
+      "authority_plane_member": false,
+      "implicit_https_to_wss_converted": false,
+      "identities": {
+        "tls_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_identity": "NOT_OBSERVED"
+      },
+      "conformance_evidence": {
+        "layer_a_transport": "NOT_RUN",
+        "layer_b_protocol": "NOT_RUN",
+        "layer_c_arkhe_contracts": "NOT_RUN"
+      }
+    },
+    {
+      "endpoint_id": "AOS-NOSTR-WSS-001",
+      "source_family": "HashTree/Nostr",
+      "address_slot": "wss_uri",
+      "address": "wss://relay.damus.io/",
+      "protocol": "nostr-hashtree-wss",
+      "chain_id": null,
+      "state": "DOCUMENTED",
+      "discovery_source": "SCANNER_LISTED",
+      "authority_plane_member": false,
+      "implicit_https_to_wss_converted": false,
+      "identities": {
+        "tls_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_identity": "NOT_OBSERVED"
+      },
+      "conformance_evidence": {
+        "layer_a_transport": "NOT_RUN",
+        "layer_b_protocol": "NOT_RUN",
+        "layer_c_arkhe_contracts": "NOT_RUN"
+      }
+    },
+    {
+      "endpoint_id": "JNO-WSS-001",
+      "source_family": "RPC WSS",
+      "address_slot": "wss_uri",
+      "address": "wss://juno-rpc.publicnode.com/websocket",
+      "protocol": "cometbft-rpc-wss",
+      "chain_id": "juno-1",
+      "state": "DOCUMENTED",
+      "discovery_source": "DIRECTORY_LISTED",
+      "authority_plane_member": false,
+      "implicit_https_to_wss_converted": false,
+      "boundary_ref": "AOS-JUNO-ENDPOINT-CONFORMANCE-v0.1 (quO1ufKo6Ls)",
+      "identities": {
+        "tls_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_identity": "NOT_OBSERVED"
+      },
+      "conformance_evidence": {
+        "layer_a_transport": "NOT_RUN",
+        "layer_b_protocol": "NOT_RUN",
+        "layer_c_arkhe_contracts": "NOT_RUN"
+      }
+    },
+    {
+      "endpoint_id": "AOS-FIL-WSS-001",
+      "source_family": "Filecoin",
+      "address_slot": "wss_uri",
+      "address": "wss://api.node.glif.io/rpc/v1",
+      "protocol": "filecoin-lotus-rpc-wss",
+      "chain_id": "filecoin-mainnet",
+      "state": "DOCUMENTED",
+      "discovery_source": "DOCUMENTED",
+      "authority_plane_member": false,
+      "implicit_https_to_wss_converted": false,
+      "identities": {
+        "tls_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_identity": "NOT_OBSERVED"
+      },
+      "conformance_evidence": {
+        "layer_a_transport": "NOT_RUN",
+        "layer_b_protocol": "NOT_RUN",
+        "layer_c_arkhe_contracts": "NOT_RUN"
+      }
+    }
+  ]
+}

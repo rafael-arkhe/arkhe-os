@@ -1,0 +1,170 @@
+# Template de Relatório de Conformidade — `AOS-CORE-CONFORMANCE-PACKAGE-v0.1`
+
+> **AVISO EPISTÊMICO ESTRITO (NÃO REMOVER NEM ATENUAR)**
+>
+> - **Estado do documento:** `CONFORMANCE_SPECIFICATION_DRAFT`
+> - **Estado dos vetores e fixtures:** `VECTORS_NOT_VERIFIED` (`COMPUTED_LOCALLY` ≠ `VERIFIED`; todo artefato gerado localmente permanece estritamente em `GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED` até dupla verificação independente)
+> - **Autorização de implementação do OS:** `OS implementation = NOT_AUTHORIZED` (`IMPLEMENTATION_NOT_AUTHORIZED`)
+> - **Autorização de congelamento (Gate G0):** `FREEZE = NOT_AUTHORIZED` (`FREEZE_NOT_AUTHORIZED`)
+> - **Microkernel (`seL4`):** mantido exclusivamente como referência futura sob o escopo `AOS-MICROKERNEL`; **não** constitui requisito de implementação nem dependência desta fase normativa.
+
+---
+
+## 1. Metadados do Relatório de Conformidade
+
+| Campo | Valor Obrigatório |
+| --- | --- |
+| Pacote normativo | `AOS-CORE-CONFORMANCE-PACKAGE-v0.1` |
+| Contratos cobertos | `AOS-CBOR-C14N-1`, `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001` |
+| Perfil de serialização | `AOS-CBOR-C14N-1` (RFC 8949 *core deterministic encoding*, chaves inteiras ordenadas por bytes, sem `float`, sem *indefinite-length*, sem chaves duplicadas, sem campos desconhecidos) |
+| Envelope criptográfico | `aos-cose-sign1` (`COSE_Sign1` sem tag externa, `unprotected = {}`, `protected` com `1: -8`, `3: "application/aos-capability+cbor"`, `4: kid`, Ed25519 puro sobre `Sig_structure` sem pré-hash SHA-256 adicional) |
+| External AAD canônico | `ARKHE-AOS-AUTH-001-v1` |
+| Domínio de hash chain | `AOS-EFFECT-HASH-1`: `SHA256(ASCII("ARKHE/AOS-EFFECT/RECORD/v1") \|\| 0x00 \|\| DetCBOR(R_n))` |
+| Catálogo de fixtures adversariais | `docs/contracts/fixtures/aos-cp-fixtures-v0.1.json` (46 fixtures: `AUTH-SIG-001..010`, `REV-001..010`, `CHAIN-001..010`, `CRASH-001..016`) |
+| Estado epistêmico atual | `CONFORMANCE_SPECIFICATION_DRAFT` / `VECTORS_NOT_VERIFIED` |
+| Gate de implementação | `IMPLEMENTATION_NOT_AUTHORIZED` (`OS implementation = NOT_AUTHORIZED`) |
+| Gate de congelamento | `FREEZE_NOT_AUTHORIZED` (`FREEZE = NOT_AUTHORIZED`) |
+| Referência futura de microkernel | `seL4` apenas como referência futura (`AOS-MICROKERNEL`) |
+| Commit SHA auditado | `<PREENCHER_SHA_40_CHARS>` |
+| Data UTC da execução | `<PREENCHER_YYYY-MM-DDTHH:MM:SSZ>` |
+| Auditor responsável | `<PREENCHER_IDENTIDADE_AUDITOR>` |
+
+---
+
+## 2. Reconciliação Explícita do External AAD (`AOS-AUTH-001`)
+
+Esta seção registra de forma imutável a reconciliação do valor de `external_aad` aplicado à estrutura `Sig_structure` do envelope `COSE_Sign1` (`AOS-AUTH-001`):
+
+| Atributo | Valor | Situação Normativa |
+| --- | --- | --- |
+| External AAD canônico vigente | `ARKHE-AOS-AUTH-001-v1` | **OBRIGATÓRIO** em todos os envelopes `aos-cose-sign1`, vetores e fixtures |
+| External AAD de rascunho anterior (legado) | `AOS-AUTH-001/v1` | **OBSOLETO E EXPLICITAMENTE REJEITADO** (`DENY` — `AOS_AUTH_ERR_LEGACY_EXTERNAL_AAD`) |
+
+Regras de reconciliação:
+1. Qualquer implementação, vetor ou fixture que utilize `AOS-AUTH-001/v1` **deve** falhar de modo *fail-closed* com decisão `DENY` (coberto pela fixture `AUTH-SIG-002`).
+2. Nenhum mecanismo de compatibilidade retroativa, fallback silencioso ou tentativa dupla de verificação (*dual-AAD fallback*) é permitido.
+3. Toda assinatura válida em `AOS-AUTH-001` deve ser verificada exclusivamente com Ed25519 puro (`alg = -8`) sobre `Sig_structure = ["Signature1", body_protected, bstr(ASCII("ARKHE-AOS-AUTH-001-v1")), payload]`, sem pré-hash SHA-256 adicional.
+
+---
+
+## 3. Protocolo de Dupla Verificação Independente (Obrigatório para `CP-AC01..AC10`)
+
+Nenhum critério em `CP-AC01..AC10` pode transitar de `OPEN` / `VECTORS_NOT_VERIFIED` para `VERIFIED` com base em execução única ou cálculo local (`COMPUTED_LOCALLY` ≠ `VERIFIED`). O fechamento exige simultaneamente:
+
+1. **2 validadores CDDL independentes** (implementações distintas, sem compartilhamento de parser CDDL/CBOR, executados sobre os mesmos artefatos e produzindo resultado idêntico em 100% dos casos positivos e negativos).
+2. **2 bibliotecas Ed25519 independentes** (implementações criptográficas distintas conforme RFC 8032 com verificação estrita, executadas sobre a mesma `Sig_structure` com External AAD `ARKHE-AOS-AUTH-001-v1` e sem pré-hash SHA-256 adicional).
+
+### 3.1 Registro dos 2 Validadores CDDL Independentes
+
+| Papel | Validador CDDL | Versão / Commit SHA | Ambiente / OS | Comando Reproduzível | Digest SHA-256 do Log | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| Validador CDDL Independente #1 | `<ex.: cddl-rs / cddlc>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
+| Validador CDDL Independente #2 | `<ex.: cbor-diag / zcddl>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
+
+### 3.2 Registro das 2 Bibliotecas Ed25519 Independentes
+
+| Papel | Biblioteca Ed25519 | Versão / Commit SHA | Modo de Verificação | Comando Reproduzível | Digest SHA-256 do Log | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| Biblioteca Ed25519 Independente #1 | `<ex.: ed25519-dalek (verify_strict)>` | `<PENDENTE>` | Ed25519 puro (`alg = -8`), sem pré-hash SHA-256 | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
+| Biblioteca Ed25519 Independente #2 | `<ex.: libsodium / ring / openssl>` | `<PENDENTE>` | Ed25519 puro (`alg = -8`), sem pré-hash SHA-256 | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
+
+---
+
+## 4. Invariantes do Pacote de Conformidade (`CP-I01..I10`)
+
+| ID | Invariante Normativo | Contratos Relacionados | Evidência / Fixture | Status |
+| --- | --- | --- | --- | --- |
+| `CP-I01` | Serialização determinística estrita `AOS-CBOR-C14N-1` com igualdade byte a byte na reserialização (sem `float`, sem *indefinite-length*, sem chaves duplicadas, sem *trailing bytes*, sem campos desconhecidos). | `AOS-CBOR-C14N-1` | `AUTH-SIG-006..008`, `CRASH-016` | `VECTORS_NOT_VERIFIED` |
+| `CP-I02` | Envelope `aos-cose-sign1` sem tag externa, `unprotected = {}`, `alg = -8` (Ed25519 puro sobre `Sig_structure`) e External AAD exclusivo `ARKHE-AOS-AUTH-001-v1` (rejeitando `AOS-AUTH-001/v1`). | `AOS-AUTH-001` | `AUTH-SIG-001..005`, `AUTH-SIG-009` | `VECTORS_NOT_VERIFIED` |
+| `CP-I03` | `EffectiveAuthority = Issuer ∩ Parent ∩ Delegation ∩ Policy ∩ Runtime`; delegação apenas restringe escopo e exige `scope_validation_profile_id (8)` e `scope_validation_profile_version (9)`. | `AOS-AUTH-001` | `AUTH-SIG-001`, `AUTH-SIG-010` | `VECTORS_NOT_VERIFIED` |
+| `CP-I04` | `RevocationState` estritamente monotônico em `(revocation_epoch, sequence)` com rejeição de rollback, cascata de revogação em delegação e reserva atômica local para `max_uses`. | `AOS-AUTH-001` | `REV-001..010` | `VECTORS_NOT_VERIFIED` |
+| `CP-I05` | Encadeamento criptográfico `AOS-EFFECT-HASH-1`: `SHA256(ASCII("ARKHE/AOS-EFFECT/RECORD/v1") \|\| 0x00 \|\| DetCBOR(R_n))` com detecção de fork (`LEDGER_FORK_DETECTED`), adulteração de `prev_hash` e divergência de checkpoint externo. | `AOS-EFFECT-001` | `CHAIN-001..004`, `CHAIN-008`, `CHAIN-010` | `VECTORS_NOT_VERIFIED` |
+| `CP-I06` | `EffectRecord` exige tupla `idempotency-scope` completa (`principal_id`, `resource_id`, `action_id`, `idempotency_key`, `recipient_or_domain_id`), proibindo auto-atestação `ACKNOWLEDGED -> COMPLETED`, coerção `PARTIAL != FAILED` e *retry* cego em `NON_IDEMPOTENT`. | `AOS-EFFECT-001` | `CHAIN-005..007`, `CHAIN-009` | `VECTORS_NOT_VERIFIED` |
+| `CP-I07` | Algoritmo determinístico de recuperação `R0–R8` com promoção `UNCONFIRMED -> COMPLETED` condicionada integralmente a `C1–C11` (ACK nunca satisfaz `C6`; `query_context_digest` e `response_context_digest` obrigatórios). | `AOS-RECOVERY-001` | `CRASH-001..004` | `VECTORS_NOT_VERIFIED` |
+| `CP-I08` | Promoção `UNCONFIRMED -> FAILED` condicionada integralmente a `F1–F7` (*timeout* e *socket* fechado nunca satisfazem `F2–F4`); sob evidência insuficiente o efeito permanece em `UNCONFIRMED`. | `AOS-RECOVERY-001` | `CRASH-005..008` | `VECTORS_NOT_VERIFIED` |
+| `CP-I09` | Truncamento parcial de *tail* do WAL é sempre evento auditável (nunca silencioso); corrupção no meio do WAL, rollback ou divergência levam de forma *fail-closed* a `CONTAINMENT` ou `HALTED`; a matriz de estados do OS proíbe `CONTAINMENT -> OPERATIONAL` e `HALTED -> OPERATIONAL` diretos. | `AOS-RECOVERY-001` | `CRASH-009..016` | `VECTORS_NOT_VERIFIED` |
+| `CP-I10` | Disciplina epistêmica estrita: `COMPUTED_LOCALLY` ≠ `VERIFIED`; nenhum vetor é promovido sem 2 validadores CDDL independentes + 2 bibliotecas Ed25519 independentes e fechamento formal do Gate G0. | Governança | Template + Relatório | `VECTORS_NOT_VERIFIED` |
+
+---
+
+## 5. Critérios de Aceitação de Conformidade (`CP-AC01..AC10`)
+
+Todos os critérios iniciam em `OPEN (VECTORS_NOT_VERIFIED)` e somente podem ser marcados como `PASS` após evidência reproduzível dos **2 validadores CDDL independentes** e das **2 bibliotecas Ed25519 independentes**.
+
+| ID | Critério de Aceitação | Validador CDDL #1 | Validador CDDL #2 | Lib Ed25519 #1 | Lib Ed25519 #2 | Evidência / Digest | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `CP-AC01` | Gramáticas CDDL de `AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001` compilam e validam sem ambiguidade em 2 validadores CDDL independentes. | `PENDING` | `PENDING` | `N/A` | `N/A` | `<PENDENTE>` | `OPEN` |
+| `CP-AC02` | Perfil `AOS-CBOR-C14N-1` validado em ida e volta byte a byte, rejeitando `float`, *indefinite-length*, chaves duplicadas, *trailing bytes* e campos desconhecidos. | `PENDING` | `PENDING` | `N/A` | `N/A` | `<PENDENTE>` | `OPEN` |
+| `CP-AC03` | Vetores positivos e adversariais `AUTH-SIG-001..010` verificados com 2 bibliotecas Ed25519 independentes usando exclusivamente External AAD `ARKHE-AOS-AUTH-001-v1` (rejeitando `AOS-AUTH-001/v1`). | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `<PENDENTE>` | `OPEN` |
+| `CP-AC04` | Vetores de monotonicidade, cascata de delegação, `max_uses` concorrente e janela temporal `REV-001..010` reproduzidos com decisão determinística idêntica. | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `<PENDENTE>` | `OPEN` |
+| `CP-AC05` | Vetores `CHAIN-001..010` validados para `AOS-EFFECT-HASH-1`, `LEDGER_FORK_DETECTED`, `prev_hash`, `idempotency-scope`, `PARTIAL != FAILED` e proibição de auto-atestação e *retry* cego em `NON_IDEMPOTENT`. | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `<PENDENTE>` | `OPEN` |
+| `CP-AC06` | Vetores `CRASH-001..016` validados para algoritmo `R0–R8`, condições `C1–C11`, condições `F1–F7`, permanência em `UNCONFIRMED`, truncamento auditável de *tail* do WAL e transições *fail-closed* `CONTAINMENT`/`HALTED`. | `PENDING` | `PENDING` | `N/A` | `N/A` | `<PENDENTE>` | `OPEN` |
+| `CP-AC07` | Matriz de estados do OS verificada contra transições ilegais (`CONTAINMENT -> OPERATIONAL` direto e `HALTED -> OPERATIONAL` direto bloqueados). | `PENDING` | `PENDING` | `N/A` | `N/A` | `<PENDENTE>` | `OPEN` |
+| `CP-AC08` | Paridade integral entre os 46 IDs de `docs/contracts/fixtures/aos-cp-fixtures-v0.1.json`, o template de relatório e os testes executáveis de consumidor. | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `<PENDENTE>` | `OPEN` |
+| `CP-AC09` | Reprodutibilidade determinística limpa em ambiente isolado (sem acesso de rede, com checksums SHA-256 registrados para entradas, ferramentas e saídas). | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `<PENDENTE>` | `OPEN` |
+| `CP-AC10` | Encerramento formal auditado de todos os bloqueios `CP-B01..B12` e `AOS-CORE-B01..B12` antes de qualquer autorização de `FREEZE` ou implementação do OS. | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `<PENDENTE>` | `OPEN` |
+
+---
+
+## 6. Bloqueios Explícitos do Pacote de Conformidade (`CP-B01..B12`)
+
+Todos os bloqueios abaixo permanecem **explicitamente ABERTOS (`BLOCKING`)** até fechamento formal com evidência independente:
+
+| ID | Bloqueio do Pacote de Conformidade | Condição de Remoção | Status |
+| --- | --- | --- | --- |
+| `CP-B01` | Ausência de execução confirmada no Validador CDDL Independente #1 sobre todas as gramáticas normativas. | Log assinado e digest SHA-256 do Validador CDDL #1 com 100% de paridade. | `OPEN (BLOCKING)` |
+| `CP-B02` | Ausência de execução confirmada no Validador CDDL Independente #2 (implementação distinta). | Log assinado e digest SHA-256 do Validador CDDL #2 sem divergência vs #1. | `OPEN (BLOCKING)` |
+| `CP-B03` | Ausência de verificação independente de `AUTH-SIG-001..010` na Biblioteca Ed25519 Independente #1. | Execução estrita RFC 8032 / COSE_Sign1 (`alg = -8`, AAD `ARKHE-AOS-AUTH-001-v1`). | `OPEN (BLOCKING)` |
+| `CP-B04` | Ausência de verificação independente de `AUTH-SIG-001..010` na Biblioteca Ed25519 Independente #2. | Execução estrita independente sem divergência vs Biblioteca #1. | `OPEN (BLOCKING)` |
+| `CP-B05` | Vetores binários CBOR/COSE permanecem em `VECTORS_NOT_VERIFIED` (`COMPUTED_LOCALLY` ≠ `VERIFIED`). | Promoção auditada após `CP-B01..B04` com digests congelados. | `OPEN (BLOCKING)` |
+| `CP-B06` | Teste de reserialização byte a byte `AOS-CBOR-C14N-1` ainda sem confirmação cruzada entre 2 implementações. | Evidência de igualdade byte a byte em 2 encoders/decoders CBOR determinísticos independentes. | `OPEN (BLOCKING)` |
+| `CP-B07` | Validação concorrente real de reserva atômica local para `max_uses` (`REV-006`) ainda sem harness independente. | Evidência de exclusão mútua determinística sob contenção concorrente. | `OPEN (BLOCKING)` |
+| `CP-B08` | Vetores binários de `EffectRecord` encadeado (`AOS-EFFECT-HASH-1`) ainda sem validação cruzada entre 2 implementações. | Verificação independente de `CHAIN-001..010` com hash `ARKHE/AOS-EFFECT/RECORD/v1`. | `OPEN (BLOCKING)` |
+| `CP-B09` | Simulação determinística de falhas de crash `R0–R8` (`CRASH-001..016`) ainda restrita ao plano de especificação/fixtures. | Execução independente cobrindo `C1–C11`, `F1–F7` e truncamento auditável de *tail* do WAL. | `OPEN (BLOCKING)` |
+| `CP-B10` | Matriz de transições de estado do OS (`OPERATIONAL` / `DEGRADED` / `CONTAINMENT` / `HALTED`) sem prova formal vinculada ao relatório. | Verificação exaustiva bloqueando `CONTAINMENT -> OPERATIONAL` e `HALTED -> OPERATIONAL` diretos. | `OPEN (BLOCKING)` |
+| `CP-B11` | Manifesto de reprodutibilidade (versões exatas, hashes de binários, ambiente isolado) ainda pendente de preenchimento em execução real. | Preenchimento integral das Seções 1 e 3 com checksums verificáveis. | `OPEN (BLOCKING)` |
+| `CP-B12` | Aprovação formal do Gate G0 não emitida (`FREEZE_NOT_AUTHORIZED` / `IMPLEMENTATION_NOT_AUTHORIZED`). | Assinatura formal de governança após fechamento integral de `CP-AC01..AC10` e `AOS-CORE-B01..B12`. | `OPEN (BLOCKING)` |
+
+---
+
+## 7. Bloqueios Explícitos dos Contratos Centrais (`AOS-CORE-B01..B12`)
+
+Todos os bloqueios estruturais dos contratos centrais permanecem **explicitamente ABERTOS (`BLOCKING`)** até fechamento do Gate G0:
+
+| ID | Bloqueio dos Contratos Centrais | Contrato Afetado | Status |
+| --- | --- | --- | --- |
+| `AOS-CORE-B01` | Congelamento normativo de `AOS-CBOR-C14N-1` pendente de validação cruzada dos validadores CDDL. | `AOS-CBOR-C14N-1` | `OPEN (BLOCKING)` |
+| `AOS-CORE-B02` | Reconciliação final de todos os consumidores legados que ainda referenciem `AOS-AUTH-001/v1` em vez de `ARKHE-AOS-AUTH-001-v1`. | `AOS-AUTH-001` | `OPEN (BLOCKING)` |
+| `AOS-CORE-B03` | Catálogo normativo fechado de perfis de validação de escopo (`scope_validation_profile_id (8)` e `scope_validation_profile_version (9)`). | `AOS-AUTH-001` | `OPEN (BLOCKING)` |
+| `AOS-CORE-B04` | Especificação formal da âncora persistente monotônica para `RevocationState (revocation_epoch, sequence)` resistente a rollback. | `AOS-AUTH-001` | `OPEN (BLOCKING)` |
+| `AOS-CORE-B05` | Semântica formal de reserva atômica local e reconciliação pós-crash para capacidades com `max_uses` limitado. | `AOS-AUTH-001` / `AOS-RECOVERY-001` | `OPEN (BLOCKING)` |
+| `AOS-CORE-B06` | Fechamento definitivo dos 28 campos de `effect-record` e da tupla completa `idempotency-scope` em CDDL verificado. | `AOS-EFFECT-001` | `OPEN (BLOCKING)` |
+| `AOS-CORE-B07` | Protocolo de verificação independente de checkpoints externos assinados e resposta mandatória a `LEDGER_FORK_DETECTED`. | `AOS-EFFECT-001` | `OPEN (BLOCKING)` |
+| `AOS-CORE-B08` | Fechamento do contrato de evidência externa para `external-status-query` (`query_context_digest = 10`) e `external-status-response` (`response_context_digest = 14`). | `AOS-EFFECT-001` / `AOS-RECOVERY-001` | `OPEN (BLOCKING)` |
+| `AOS-CORE-B09` | Prova de não vacuidade e completude das condições `C1–C11` (`UNCONFIRMED -> COMPLETED`) e `F1–F7` (`UNCONFIRMED -> FAILED`). | `AOS-RECOVERY-001` | `OPEN (BLOCKING)` |
+| `AOS-CORE-B10` | Especificação do evento auditável obrigatório para truncamento parcial de *tail* do WAL e classificação *fail-closed* de corrupção de segmento. | `AOS-RECOVERY-001` | `OPEN (BLOCKING)` |
+| `AOS-CORE-B11` | Formalização da matriz de estados do OS e do protocolo de saída controlada de `CONTAINMENT` e `HALTED` (sem salto direto para `OPERATIONAL`). | `AOS-RECOVERY-001` | `OPEN (BLOCKING)` |
+| `AOS-CORE-B12` | Delimitação de fronteira arquitetural com o futuro microkernel (`seL4` apenas como referência futura em `AOS-MICROKERNEL`, fora do escopo do Gate G0). | `AOS-MICROKERNEL` | `OPEN (BLOCKING)` |
+
+---
+
+## 8. Inventário das 46 Fixtures Adversariais (`docs/contracts/fixtures/aos-cp-fixtures-v0.1.json`)
+
+| Categoria | Faixa de IDs | Quantidade | Contrato | Cobertura Normativa Obrigatória |
+| --- | --- | --- | --- | --- |
+| Assinatura e Envelope CBOR/COSE | `AUTH-SIG-001..010` | 10 | `AOS-AUTH-001` | `COSE_Sign1` EdDSA (`alg = -8`), sem tag externa, `unprotected = {}`, External AAD `ARKHE-AOS-AUTH-001-v1`, rejeição de AAD legado `AOS-AUTH-001/v1`, chave duplicada CBOR, `float` em autoridade, *trailing bytes* / *indefinite-length*, `kid` inválido ou assinatura corrompida, delegação ampliando escopo. |
+| Revogação e Janela Monotônica | `REV-001..010` | 10 | `AOS-AUTH-001` | `RevocationState` monotônico `(revocation_epoch, sequence)`, rollback de época, regressão de sequência, cascata de revogação em cadeia de delegação, `max_uses` esgotado/concorrente, expiração monotônica, token fora de janela, snapshot ausente/expirado. |
+| Encadeamento de Efeitos | `CHAIN-001..010` | 10 | `AOS-EFFECT-001` | `EffectRecord` encadeado via `SHA256(ASCII("ARKHE/AOS-EFFECT/RECORD/v1") \|\| 0x00 \|\| DetCBOR(R_n))`, fork de sequência (`LEDGER_FORK_DETECTED`), adulteração de `prev_hash`, domínio inválido, auto-atestação `ACKNOWLEDGED -> COMPLETED` sem verificador independente, `PARTIAL != FAILED`, *retry* cego em `NON_IDEMPOTENT`, divergência contra checkpoint externo, `idempotency-scope` incompleto, lacuna de sequência. |
+| Recuperação e Crash Determinístico | `CRASH-001..016` | 16 | `AOS-RECOVERY-001` | Algoritmo determinístico `R0–R8`, promoção `UNCONFIRMED -> COMPLETED` exigindo `C1–C11` (ACK nunca satisfaz `C6`), promoção `UNCONFIRMED -> FAILED` exigindo `F1–F7` (*timeout*/*socket* fechado nunca satisfaz `F2–F4`), permanência em `UNCONFIRMED` sob evidência insuficiente, truncamento parcial de *tail* do WAL como evento auditável (nunca silencioso), corrupção/rollback levando *fail-closed* a `CONTAINMENT`/`HALTED`, matriz de estados do OS proibindo `CONTAINMENT -> OPERATIONAL` e `HALTED -> OPERATIONAL` diretos. |
+| **Total** | **46 IDs fechados** | **46** | **Núcleo AOS** | **Cobertura completa da Parte 2 de `AOS-CORE-CONFORMANCE-PACKAGE-v0.1`** |
+
+---
+
+## 9. Declaração Final de Gate G0 (Bloqueada por Padrão)
+
+- `CONFORMANCE_SPECIFICATION_DRAFT`: **ATIVO**
+- `COMPUTED_LOCALLY` ≠ `VERIFIED`: **ENFORCED**
+- `VECTORS_NOT_VERIFIED`: **ATIVO**
+- `OS implementation = NOT_AUTHORIZED` (`IMPLEMENTATION_NOT_AUTHORIZED`): **BLOQUEADO**
+- `FREEZE = NOT_AUTHORIZED` (`FREEZE_NOT_AUTHORIZED`): **BLOQUEADO**
+- `seL4`: **Apenas referência futura (`AOS-MICROKERNEL`)**

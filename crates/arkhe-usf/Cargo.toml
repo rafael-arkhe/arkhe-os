@@ -6,6 +6,7 @@ license.workspace = true
 description = "Universal Systems Foundry (USF) MVP: contratos fechados, canonicalização RFC 8785, orquestração, governança fail-closed e laboratórios executáveis"
 
 [dependencies]
+ed25519-dalek = { workspace = true }
 hex = { workspace = true }
 semver = "1.0"
 serde = { workspace = true }

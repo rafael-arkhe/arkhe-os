@@ -1,0 +1,341 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v0.1.0-rc1/AOS-EFFECT-001.schema.json",
+  "title": "AOS-EFFECT-001 — Contrato Normativo do Ledger Append-Only de Efeitos",
+  "description": "Esquema normativo fechado (v0.1.0-rc1) para AOS-EFFECT-001 (ARKHE-OS-ARCHITECTURE-v0.1 §6.2, §8.4, §8.5, §10.5, §10.6, §12.5). Corrige EFF-G0-01 (matriz fechada de estados com REVOKED/AUTHORIZATION_REVOKED), EFF-G0-02 (registros imutáveis encadeados por hash EffectIntentRecord + EffectTransitionRecord) e EFF-G0-03 (separação criptográfica ATK-M06 vs ATK-M08 em OutcomeReport).",
+  "x-contract-id": "AOS-EFFECT-001",
+  "x-contract-version": "0.1.0-rc1",
+  "x-defects-addressed": [
+    "EFF-G0-01",
+    "EFF-G0-02",
+    "EFF-G0-03"
+  ],
+  "x-invariants": [
+    "AOS-I06",
+    "AOS-I10",
+    "AOS-T09",
+    "AOS-FX-029",
+    "AOS-FX-030",
+    "AOS-FX-040"
+  ],
+  "x-state-machine": {
+    "initial_state": "INTENT_DURABLE",
+    "terminal_states": [
+      "COMPLETED",
+      "FAILED",
+      "PARTIAL",
+      "REVOKED"
+    ],
+    "revocation_state_alias": {
+      "REVOKED": "AUTHORIZATION_REVOKED"
+    },
+    "allowed_transitions": {
+      "INTENT_DURABLE": [
+        "DISPATCHING",
+        "FAILED",
+        "REVOKED"
+      ],
+      "DISPATCHING": [
+        "ACKNOWLEDGED",
+        "OUTCOME_PENDING",
+        "UNCONFIRMED",
+        "FAILED",
+        "PARTIAL",
+        "REVOKED"
+      ],
+      "ACKNOWLEDGED": [
+        "OUTCOME_PENDING",
+        "UNCONFIRMED",
+        "FAILED",
+        "PARTIAL",
+        "REVOKED"
+      ],
+      "OUTCOME_PENDING": [
+        "COMPLETED",
+        "FAILED",
+        "PARTIAL",
+        "UNCONFIRMED",
+        "REVOKED"
+      ],
+      "UNCONFIRMED": [
+        "COMPLETED",
+        "FAILED",
+        "PARTIAL",
+        "REVOKED"
+      ],
+      "COMPLETED": [],
+      "FAILED": [],
+      "PARTIAL": [],
+      "REVOKED": []
+    },
+    "forbidden_transitions": [
+      {
+        "from": "ACKNOWLEDGED",
+        "to": "COMPLETED",
+        "rule": "AOS-I10 / AOS-FX-040: ACK de transporte não atesta conclusão; exige OUTCOME_PENDING + OutcomeReport independente (verifier_identity != executor_identity)."
+      },
+      {
+        "from": "INTENT_DURABLE",
+        "to": "COMPLETED",
+        "rule": "AOS-I06 / AOS-I10: efeito não pode concluir sem despacho nem verificação independente."
+      },
+      {
+        "from": "DISPATCHING",
+        "to": "COMPLETED",
+        "rule": "AOS-I10: conclusão exige transição via OUTCOME_PENDING ou UNCONFIRMED com OutcomeReport verificado."
+      },
+      {
+        "from": "REVOKED",
+        "to": "*",
+        "rule": "EFF-G0-01 (§8.5 + §10.6): REVOKED (AUTHORIZATION_REVOKED) é estado terminal absoluto."
+      },
+      {
+        "from": "COMPLETED",
+        "to": "*",
+        "rule": "EFF-G0-01: COMPLETED é terminal e imutável."
+      },
+      {
+        "from": "FAILED",
+        "to": "*",
+        "rule": "EFF-G0-01: FAILED é terminal e distinto de PARTIAL."
+      },
+      {
+        "from": "PARTIAL",
+        "to": "*",
+        "rule": "EFF-G0-01: PARTIAL é terminal e proíbe reexecução cega."
+      }
+    ]
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/EffectIntentRecord"
+    },
+    {
+      "$ref": "#/$defs/EffectTransitionRecord"
+    },
+    {
+      "$ref": "#/$defs/OutcomeReport"
+    }
+  ],
+  "$defs": {
+    "DigestHex64": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Resumo criptográfico de 32 bytes codificado em hexadecimal minúsculo (64 caracteres)."
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$",
+      "description": "Resumo criptográfico canônico com prefixo de algoritmo (sha256 ou blake3)."
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "EffectState": {
+      "type": "string",
+      "enum": [
+        "INTENT_DURABLE",
+        "DISPATCHING",
+        "ACKNOWLEDGED",
+        "OUTCOME_PENDING",
+        "UNCONFIRMED",
+        "COMPLETED",
+        "FAILED",
+        "PARTIAL",
+        "REVOKED"
+      ],
+      "description": "Estados normativos fechados de AOS-EFFECT-001 (§10.6 + §8.5). REVOKED formaliza AUTHORIZATION_REVOKED."
+    },
+    "IdempotencyMode": {
+      "type": "string",
+      "enum": [
+        "STRICT_ONCE",
+        "IDEMPOTENT_KEYED",
+        "RECOVERY_VERIFIED_RETRY"
+      ],
+      "description": "Política normativa de idempotência para impedir reexecução cega de efeitos externos."
+    },
+    "EffectIntentRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro imutável inicial de intenção de efeito, persistido com fsync em INTENT_DURABLE antes de qualquer despacho externo (AOS-I06, EFF-G0-02). Exige message_id != idempotency_key (§6.2).",
+      "required": [
+        "effect_id",
+        "message_id",
+        "idempotency_key",
+        "idempotency_mode",
+        "sequence_no",
+        "state",
+        "arguments_digest",
+        "policy_version",
+        "executor_identity",
+        "actor_id",
+        "timestamp_monotonic_ns",
+        "record_digest"
+      ],
+      "properties": {
+        "effect_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "message_id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identificador único da mensagem de solicitação; normativamente distinto de idempotency_key (§6.2)."
+        },
+        "idempotency_key": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "description": "Chave lógica de idempotência distinta de message_id (§6.2)."
+        },
+        "idempotency_mode": {
+          "$ref": "#/$defs/IdempotencyMode"
+        },
+        "sequence_no": {
+          "type": "integer",
+          "const": 1,
+          "description": "Número de sequência monotônico inicial (sempre 1 para EffectIntentRecord)."
+        },
+        "state": {
+          "type": "string",
+          "const": "INTENT_DURABLE"
+        },
+        "arguments_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest canônico dos argumentos/payload do efeito."
+        },
+        "policy_version": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Versão da política sob a qual o efeito foi autorizado."
+        },
+        "executor_identity": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identidade do executor autorizado (ATK-M06)."
+        },
+        "actor_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "timestamp_monotonic_ns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "record_digest": {
+          "$ref": "#/$defs/DigestHex64",
+          "description": "Digest BLAKE3 canônico do registro com domínio ARKHE/AOS-EFFECT/INTENT/v1."
+        }
+      }
+    },
+    "EffectTransitionRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro imutável append-only encadeado por hash que representa uma transição válida na matriz fechada de AOS-EFFECT-001 (EFF-G0-02, AOS-T09).",
+      "required": [
+        "effect_id",
+        "sequence_no",
+        "from_state",
+        "to_state",
+        "previous_record_digest",
+        "record_digest",
+        "actor_id",
+        "evidence_digest",
+        "timestamp_monotonic_ns"
+      ],
+      "properties": {
+        "effect_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "sequence_no": {
+          "type": "integer",
+          "minimum": 2,
+          "description": "Número de sequência estritamente monotônico (prev.sequence_no + 1)."
+        },
+        "from_state": {
+          "$ref": "#/$defs/EffectState"
+        },
+        "to_state": {
+          "$ref": "#/$defs/EffectState"
+        },
+        "previous_record_digest": {
+          "$ref": "#/$defs/DigestHex64",
+          "description": "Digest do registro imediatamente anterior na cadeia do efeito."
+        },
+        "record_digest": {
+          "$ref": "#/$defs/DigestHex64",
+          "description": "Digest BLAKE3 canônico desta transição com domínio ARKHE/AOS-EFFECT/TRANSITION/v1."
+        },
+        "actor_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "evidence_digest": {
+          "$ref": "#/$defs/DigestHex64",
+          "description": "Digest BLAKE3 da evidência associada à transição."
+        },
+        "timestamp_monotonic_ns": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "OutcomeReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Relatório criptograficamente assinado por verificador independente (ATK-M08 != ATK-M06) obrigatório para concluir efeitos (§12.5, EFF-G0-03, AOS-I10, AOS-FX-040).",
+      "required": [
+        "effect_id",
+        "effect_record_digest",
+        "executor_identity",
+        "verifier_identity",
+        "verifier_public_key",
+        "verifier_signature",
+        "reported_state",
+        "evidence_digest",
+        "timestamp_monotonic_ns"
+      ],
+      "properties": {
+        "effect_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "effect_record_digest": {
+          "$ref": "#/$defs/DigestHex64",
+          "description": "Digest do registro de efeito em estado OUTCOME_PENDING ou UNCONFIRMED ao qual o resultado se vincula."
+        },
+        "executor_identity": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identidade do executor (ATK-M06); deve diferir de verifier_identity."
+        },
+        "verifier_identity": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identidade do verificador independente (ATK-M08); rejeitado fail-closed se igual a executor_identity."
+        },
+        "verifier_public_key": {
+          "$ref": "#/$defs/DigestHex64",
+          "description": "Chave pública Ed25519 (32 bytes em hex) do verificador independente."
+        },
+        "verifier_signature": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$",
+          "description": "Assinatura Ed25519 (64 bytes em hex) sobre o payload canônico do OutcomeReport."
+        },
+        "reported_state": {
+          "type": "string",
+          "enum": [
+            "COMPLETED",
+            "FAILED",
+            "PARTIAL"
+          ]
+        },
+        "evidence_digest": {
+          "$ref": "#/$defs/DigestHex64"
+        },
+        "output_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "timestamp_monotonic_ns": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

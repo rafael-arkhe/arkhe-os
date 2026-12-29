@@ -10,6 +10,11 @@ pub use arkhe_core::{
     Digest32,
 };
 pub use arkhe_wormgraph::WormGraph as CanonicalWormGraph;
+pub use record::{
+    DurableIntentConfirmation, EffectChainSummary, EffectIntentRecord, EffectLedgerError,
+    EffectLedgerPort, EffectState, EffectTransitionRecord, IdempotencyMode,
+    IdempotencyRecordSnapshot, OutcomeReport, AOS_EFFECT_CONTRACT_ID, AOS_EFFECT_CONTRACT_VERSION,
+};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

@@ -118,9 +118,9 @@ pub struct OsReleaseManifestV1 {
 }
 
 impl OsReleaseManifestV1 {
-    /// Decodifica um manifesto JSON estrito (`deny_unknown_fields`).
+    /// Decodifica um manifesto JSON estrito F0.1 (`deny_unknown_fields`, sem chaves duplicadas).
     pub fn parse_json(raw: &[u8]) -> Result<Self, OsReleaseManifestError> {
-        serde_json::from_slice(raw)
+        arkhe_usf::canonical::parse_closed_json(raw)
             .map_err(|err| OsReleaseManifestError::JsonParse(err.to_string()))
     }
 }

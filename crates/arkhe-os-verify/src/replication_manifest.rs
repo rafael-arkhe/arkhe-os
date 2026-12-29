@@ -190,12 +190,17 @@ pub struct DecodedReplicationManifest {
 }
 
 impl ReplicationManifestV1 {
-    /// Faz o parsing de um JSON canônico `ReplicationManifestV1`, valida versão,
-    /// campos obrigatórios, janela temporal, métricas finitas e digests hexadecimais.
+    /// Faz o parsing estrito F0.1 (UTF-8 + NFC + sem chaves duplicadas + sem números não finitos)
+    /// de um JSON `ReplicationManifestV1`, valida versão, campos obrigatórios, janela temporal,
+    /// métricas finitas e digests hexadecimais.
     pub fn parse_json(
         bytes: &[u8],
     ) -> Result<DecodedReplicationManifest, ReplicationManifestError> {
-        let parsed: Self = serde_json::from_slice(bytes)
+        let normalized = arkhe_usf::canonical::canonicalize_utf8_nfc_bytes(bytes)
+            .map_err(|err| ReplicationManifestError::MalformedJson(err.to_string()))?;
+        let value = parse_strict_json_value_with_finite_floats(&normalized)
+            .map_err(ReplicationManifestError::MalformedJson)?;
+        let parsed: Self = serde_json::from_value(value)
             .map_err(|err| ReplicationManifestError::MalformedJson(err.to_string()))?;
         parsed.decode()
     }
@@ -373,4 +378,115 @@ fn strict_lower_hex_nibble(byte: u8, field: &str) -> Result<u8, ReplicationManif
             reason: "caractere fora de hexadecimal minúsculo [0-9a-f]".to_string(),
         }),
     }
+}
+
+/// Faz parsing JSON estrito F0.1 (sem BOM, sem entrada vazia, sem chaves duplicadas em nenhum
+/// nível, sem números não finitos e sem caracteres residuais), permitindo floats finitos exigidos
+/// por `replicated_metrics: BTreeMap<String, f64>`.
+fn parse_strict_json_value_with_finite_floats(raw: &str) -> Result<serde_json::Value, String> {
+    use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
+
+    if raw.starts_with('\u{FEFF}') {
+        return Err("BOM UTF-8 proibido em manifesto JSON".to_string());
+    }
+    if raw.trim().is_empty() {
+        return Err("entrada JSON vazia".to_string());
+    }
+
+    struct StrictFiniteValueSeed;
+
+    impl<'de> DeserializeSeed<'de> for StrictFiniteValueSeed {
+        type Value = serde_json::Value;
+
+        fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            struct StrictFiniteValueVisitor;
+
+            impl<'de> Visitor<'de> for StrictFiniteValueVisitor {
+                type Value = serde_json::Value;
+
+                fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    f.write_str("um valor JSON válido sem chaves duplicadas e com números finitos")
+                }
+
+                fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E> {
+                    Ok(serde_json::Value::Bool(v))
+                }
+
+                fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E> {
+                    Ok(serde_json::Value::Number(v.into()))
+                }
+
+                fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+                    Ok(serde_json::Value::Number(v.into()))
+                }
+
+                fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E>
+                where
+                    E: serde::de::Error,
+                {
+                    serde_json::Number::from_f64(v)
+                        .map(serde_json::Value::Number)
+                        .ok_or_else(|| {
+                            E::custom("número de ponto flutuante não finito proibido em F0.1")
+                        })
+                }
+
+                fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+                    Ok(serde_json::Value::String(v.to_string()))
+                }
+
+                fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+                    Ok(serde_json::Value::String(v))
+                }
+
+                fn visit_none<E>(self) -> Result<Self::Value, E> {
+                    Ok(serde_json::Value::Null)
+                }
+
+                fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                    Ok(serde_json::Value::Null)
+                }
+
+                fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+                where
+                    A: SeqAccess<'de>,
+                {
+                    let mut vec = Vec::new();
+                    while let Some(elem) = seq.next_element_seed(StrictFiniteValueSeed)? {
+                        vec.push(elem);
+                    }
+                    Ok(serde_json::Value::Array(vec))
+                }
+
+                fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+                where
+                    A: MapAccess<'de>,
+                {
+                    let mut obj = serde_json::Map::new();
+                    while let Some(key) = map.next_key::<String>()? {
+                        if obj.contains_key(&key) {
+                            return Err(serde::de::Error::custom(format!(
+                                "chave JSON duplicada rejeitada (F0.1): '{key}'"
+                            )));
+                        }
+                        let val = map.next_value_seed(StrictFiniteValueSeed)?;
+                        obj.insert(key, val);
+                    }
+                    Ok(serde_json::Value::Object(obj))
+                }
+            }
+
+            deserializer.deserialize_any(StrictFiniteValueVisitor)
+        }
+    }
+
+    let mut de = serde_json::Deserializer::from_str(raw);
+    let value = StrictFiniteValueSeed
+        .deserialize(&mut de)
+        .map_err(|err| err.to_string())?;
+    de.end().map_err(|err| err.to_string())?;
+    Ok(value)
 }

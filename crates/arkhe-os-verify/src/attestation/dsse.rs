@@ -1,12 +1,14 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DsseSignature {
     pub keyid: Option<String>,
     pub sig: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DsseEnvelope {
     pub payload: String,
     #[serde(rename = "payloadType")]
@@ -16,8 +18,8 @@ pub struct DsseEnvelope {
 
 impl DsseEnvelope {
     pub fn parse_json(json_str: &str) -> Result<Self, String> {
-        let envelope: DsseEnvelope =
-            serde_json::from_str(json_str).map_err(|e| format!("Invalid DSSE envelope: {}", e))?;
+        let envelope: DsseEnvelope = arkhe_usf::canonical::parse_closed_json(json_str.as_bytes())
+            .map_err(|e| format!("Invalid DSSE envelope: {}", e))?;
         if envelope.signatures.is_empty() {
             return Err("DSSE envelope contains no signatures".into());
         }

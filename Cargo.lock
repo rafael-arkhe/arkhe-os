@@ -637,6 +637,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror 2.0.27",
  "tokio",
  "tracing",
 ]
@@ -767,12 +768,15 @@ dependencies = [
 name = "arkhe-usf"
 version = "0.1.0"
 dependencies = [
+ "arkhe-os-wormgraph",
+ "blake3",
  "ed25519-dalek 3.0.0",
  "hex",
  "semver",
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "tempfile",
  "thiserror 2.0.27",
  "unicode-normalization",
  "usf-contracts",

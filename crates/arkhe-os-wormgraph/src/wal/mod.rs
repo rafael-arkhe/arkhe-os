@@ -12,6 +12,7 @@ pub use recovery::{
 };
 pub use rotation::WalConfig;
 
+use std::fmt;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,11 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 
 use crate::index::sqlite::{SqliteIndex, INDEX_SCHEMA_SQL};
+use crate::record::{
+    DurableIntentConfirmation, EffectChainSummary, EffectIntentRecord as LedgerEffectIntentRecord,
+    EffectLedgerError, EffectLedgerPort, EffectState, EffectTransitionRecord,
+    IdempotencyMode as LedgerIdempotencyMode, IdempotencyRecordSnapshot, SignedOutcomeReport,
+};
 
 /// Nome do banco SQLite embutido utilizado pelo `WriteAheadLog` e `SqliteIndex`.
 pub const DB_FILE_NAME: &str = "wormgraph.db";
@@ -44,6 +50,49 @@ CREATE TABLE IF NOT EXISTS wal_meta (
 CREATE TABLE IF NOT EXISTS wal_legacy_migrations (
     segment_idx INTEGER PRIMARY KEY,
     content_hash BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS effect_intents (
+    effect_id TEXT PRIMARY KEY,
+    message_id TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    idempotency_mode TEXT NOT NULL,
+    sequence_no INTEGER NOT NULL CHECK (sequence_no = 1),
+    state TEXT NOT NULL CHECK (state = 'INTENT_DURABLE'),
+    arguments_digest TEXT NOT NULL,
+    policy_version TEXT NOT NULL,
+    executor_identity TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    timestamp_monotonic_ns INTEGER NOT NULL,
+    record_digest BLOB NOT NULL UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_effect_intents_idempotency_key
+    ON effect_intents (idempotency_key);
+CREATE TABLE IF NOT EXISTS effect_transitions (
+    effect_id TEXT NOT NULL,
+    sequence_no INTEGER NOT NULL CHECK (sequence_no >= 2),
+    from_state TEXT NOT NULL,
+    to_state TEXT NOT NULL,
+    previous_record_digest BLOB NOT NULL,
+    record_digest BLOB NOT NULL UNIQUE,
+    actor_id TEXT NOT NULL,
+    evidence_digest BLOB NOT NULL,
+    timestamp_monotonic_ns INTEGER NOT NULL,
+    PRIMARY KEY (effect_id, sequence_no),
+    FOREIGN KEY (effect_id) REFERENCES effect_intents(effect_id)
+);
+CREATE TABLE IF NOT EXISTS effect_outcomes (
+    effect_id TEXT PRIMARY KEY,
+    effect_record_digest BLOB NOT NULL,
+    executor_identity TEXT NOT NULL,
+    verifier_identity TEXT NOT NULL,
+    verifier_public_key BLOB NOT NULL,
+    verifier_signature BLOB NOT NULL,
+    reported_state TEXT NOT NULL,
+    evidence_digest BLOB NOT NULL,
+    output_digest TEXT,
+    output_bytes BLOB,
+    timestamp_monotonic_ns INTEGER NOT NULL,
+    FOREIGN KEY (effect_id) REFERENCES effect_intents(effect_id)
 );
 ";
 
@@ -435,5 +484,799 @@ fn sqlite_to_io_err(err: rusqlite::Error) -> io::Error {
             io::Error::new(io::ErrorKind::WouldBlock, err)
         }
         _ => io::Error::other(err),
+    }
+}
+
+/// Ledger *append-only* durável de efeitos (`AOS-EFFECT-001`) apoiado no `WriteAheadLog`
+/// SQLite/WAL (`PRAGMA synchronous = FULL` + bloqueio exclusivo de escritor).
+pub struct WormgraphEffectLedger {
+    wal: WriteAheadLog,
+}
+
+impl fmt::Debug for WormgraphEffectLedger {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WormgraphEffectLedger")
+            .field("db_path", &self.wal.db_path)
+            .finish()
+    }
+}
+
+impl WormgraphEffectLedger {
+    /// Abre (ou cria) um `WormgraphEffectLedger` durável no diretório configurado.
+    pub fn open(config: WalConfig) -> io::Result<Self> {
+        let wal = WriteAheadLog::open(config)?;
+        Ok(Self { wal })
+    }
+
+    /// Constrói um `WormgraphEffectLedger` sobre um `WriteAheadLog` já aberto.
+    #[must_use]
+    pub fn from_wal(wal: WriteAheadLog) -> Self {
+        Self { wal }
+    }
+
+    /// Retorna o caminho do banco SQLite WAL subjacente (`<dir>/wormgraph.db`).
+    #[must_use]
+    pub fn db_path(&self) -> &Path {
+        self.wal.db_path()
+    }
+
+    fn load_intent_in_conn(
+        conn: &Connection,
+        effect_id: &str,
+    ) -> Result<Option<LedgerEffectIntentRecord>, EffectLedgerError> {
+        let row = conn
+            .query_row(
+                "SELECT effect_id, message_id, idempotency_key, idempotency_mode, sequence_no,
+                        state, arguments_digest, policy_version, executor_identity, actor_id,
+                        timestamp_monotonic_ns, record_digest
+                 FROM effect_intents
+                 WHERE effect_id = ?1",
+                params![effect_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, i64>(4)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, String>(6)?,
+                        row.get::<_, String>(7)?,
+                        row.get::<_, String>(8)?,
+                        row.get::<_, String>(9)?,
+                        row.get::<_, i64>(10)?,
+                        row.get::<_, Vec<u8>>(11)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(sqlite_to_ledger_err)?;
+
+        let Some((
+            effect_id,
+            message_id,
+            idempotency_key,
+            idempotency_mode_raw,
+            sequence_no_raw,
+            state_raw,
+            arguments_digest,
+            policy_version,
+            executor_identity,
+            actor_id,
+            ts_raw,
+            digest_vec,
+        )) = row
+        else {
+            return Ok(None);
+        };
+
+        let sequence_no =
+            u64::try_from(sequence_no_raw).map_err(|_| EffectLedgerError::HashChainTampered {
+                effect_id: effect_id.clone(),
+                sequence_no: 1,
+                detail: "sequence_no negativo no registro de intenção".to_string(),
+            })?;
+        let timestamp_monotonic_ns =
+            u64::try_from(ts_raw).map_err(|_| EffectLedgerError::HashChainTampered {
+                effect_id: effect_id.clone(),
+                sequence_no,
+                detail: "timestamp_monotonic_ns negativo no registro de intenção".to_string(),
+            })?;
+        let record_digest = bytes_to_digest32(&digest_vec, &effect_id, sequence_no)?;
+
+        Ok(Some(LedgerEffectIntentRecord {
+            effect_id,
+            message_id,
+            idempotency_key,
+            idempotency_mode: LedgerIdempotencyMode::from_canonical_str(&idempotency_mode_raw)?,
+            sequence_no,
+            state: EffectState::from_canonical_str(&state_raw)?,
+            arguments_digest,
+            policy_version,
+            executor_identity,
+            actor_id,
+            timestamp_monotonic_ns,
+            record_digest,
+        }))
+    }
+
+    fn load_transitions_in_conn(
+        conn: &Connection,
+        effect_id: &str,
+    ) -> Result<Vec<EffectTransitionRecord>, EffectLedgerError> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT effect_id, sequence_no, from_state, to_state, previous_record_digest,
+                        record_digest, actor_id, evidence_digest, timestamp_monotonic_ns
+                 FROM effect_transitions
+                 WHERE effect_id = ?1
+                 ORDER BY sequence_no ASC",
+            )
+            .map_err(sqlite_to_ledger_err)?;
+
+        let rows = stmt
+            .query_map(params![effect_id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, Vec<u8>>(4)?,
+                    row.get::<_, Vec<u8>>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, Vec<u8>>(7)?,
+                    row.get::<_, i64>(8)?,
+                ))
+            })
+            .map_err(sqlite_to_ledger_err)?;
+
+        let mut transitions = Vec::new();
+        for row in rows {
+            let (eff_id, seq_raw, from_raw, to_raw, prev_vec, rec_vec, actor_id, ev_vec, ts_raw) =
+                row.map_err(sqlite_to_ledger_err)?;
+            let sequence_no =
+                u64::try_from(seq_raw).map_err(|_| EffectLedgerError::HashChainTampered {
+                    effect_id: eff_id.clone(),
+                    sequence_no: 0,
+                    detail: "sequence_no negativo em effect_transitions".to_string(),
+                })?;
+            let timestamp_monotonic_ns =
+                u64::try_from(ts_raw).map_err(|_| EffectLedgerError::HashChainTampered {
+                    effect_id: eff_id.clone(),
+                    sequence_no,
+                    detail: "timestamp_monotonic_ns negativo em effect_transitions".to_string(),
+                })?;
+            transitions.push(EffectTransitionRecord {
+                effect_id: eff_id.clone(),
+                sequence_no,
+                from_state: EffectState::from_canonical_str(&from_raw)?,
+                to_state: EffectState::from_canonical_str(&to_raw)?,
+                previous_record_digest: bytes_to_digest32(&prev_vec, &eff_id, sequence_no)?,
+                record_digest: bytes_to_digest32(&rec_vec, &eff_id, sequence_no)?,
+                actor_id,
+                evidence_digest: bytes_to_digest32(&ev_vec, &eff_id, sequence_no)?,
+                timestamp_monotonic_ns,
+            });
+        }
+        Ok(transitions)
+    }
+
+    fn verify_chain_slices(
+        intent: &LedgerEffectIntentRecord,
+        transitions: &[EffectTransitionRecord],
+    ) -> Result<EffectChainSummary, EffectLedgerError> {
+        intent.validate()?;
+        let mut expected_seq = 1u64;
+        let mut current_state = intent.state;
+        let mut prev_digest = intent.record_digest;
+
+        for tr in transitions {
+            expected_seq = expected_seq.checked_add(1).ok_or_else(|| {
+                EffectLedgerError::HashChainTampered {
+                    effect_id: intent.effect_id.clone(),
+                    sequence_no: tr.sequence_no,
+                    detail: "estouro de sequence_no na cadeia de transições".to_string(),
+                }
+            })?;
+
+            if tr.effect_id != intent.effect_id {
+                return Err(EffectLedgerError::HashChainTampered {
+                    effect_id: intent.effect_id.clone(),
+                    sequence_no: tr.sequence_no,
+                    detail: format!("effect_id divergente na transição: '{}'", tr.effect_id),
+                });
+            }
+            if tr.sequence_no != expected_seq {
+                return Err(EffectLedgerError::HashChainTampered {
+                    effect_id: intent.effect_id.clone(),
+                    sequence_no: tr.sequence_no,
+                    detail: format!(
+                        "lacuna ou reordenação de sequence_no (esperado {expected_seq}, encontrado {})",
+                        tr.sequence_no
+                    ),
+                });
+            }
+            if tr.from_state != current_state {
+                return Err(EffectLedgerError::HashChainTampered {
+                    effect_id: intent.effect_id.clone(),
+                    sequence_no: tr.sequence_no,
+                    detail: format!(
+                        "from_state ({:?}) diverge do estado anterior ({:?})",
+                        tr.from_state, current_state
+                    ),
+                });
+            }
+            if tr.previous_record_digest != prev_digest {
+                return Err(EffectLedgerError::HashChainTampered {
+                    effect_id: intent.effect_id.clone(),
+                    sequence_no: tr.sequence_no,
+                    detail: "previous_record_digest diverge do digest do registro anterior"
+                        .to_string(),
+                });
+            }
+            tr.validate_structure()?;
+
+            current_state = tr.to_state;
+            prev_digest = tr.record_digest;
+        }
+
+        Ok(EffectChainSummary {
+            effect_id: intent.effect_id.clone(),
+            current_state,
+            head_sequence_no: expected_seq,
+            head_record_digest: prev_digest,
+            transition_count: transitions.len(),
+        })
+    }
+}
+
+impl EffectLedgerPort for WormgraphEffectLedger {
+    fn persist_intent_durable(
+        &self,
+        intent: &LedgerEffectIntentRecord,
+    ) -> Result<DurableIntentConfirmation, EffectLedgerError> {
+        intent.validate()?;
+        let wal_payload =
+            serde_json::to_vec(intent).map_err(|e| EffectLedgerError::StorageFailure {
+                detail: format!("falha ao serializar EffectIntentRecord: {e}"),
+            })?;
+        let checksum = i64::from(WalEntry::compute_checksum(&wal_payload));
+
+        let mut conn = self
+            .wal
+            .conn
+            .lock()
+            .map_err(|_| EffectLedgerError::StorageFailure {
+                detail: "mutex da conexão SQLite envenenado".to_string(),
+            })?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(sqlite_to_ledger_err)?;
+
+        // Verifica conflito de idempotência na gravação de intenção (mesma chave com argumentos distintos).
+        let existing_args: Option<String> = tx
+            .query_row(
+                "SELECT arguments_digest FROM effect_intents WHERE idempotency_key = ?1 LIMIT 1",
+                params![intent.idempotency_key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sqlite_to_ledger_err)?;
+        if let Some(expected_digest) = existing_args {
+            if expected_digest != intent.arguments_digest {
+                return Err(EffectLedgerError::IdempotencyConflict {
+                    idempotency_key: intent.idempotency_key.clone(),
+                    expected_digest,
+                    actual_digest: intent.arguments_digest.clone(),
+                });
+            }
+        }
+
+        let seq_sql =
+            i64::try_from(intent.sequence_no).map_err(|_| EffectLedgerError::InvalidSchema {
+                detail: "sequence_no fora do intervalo i64".to_string(),
+            })?;
+        let ts_sql = i64::try_from(intent.timestamp_monotonic_ns).map_err(|_| {
+            EffectLedgerError::InvalidSchema {
+                detail: "timestamp_monotonic_ns fora do intervalo i64".to_string(),
+            }
+        })?;
+
+        tx.execute(
+            "INSERT INTO effect_intents (
+                effect_id, message_id, idempotency_key, idempotency_mode, sequence_no,
+                state, arguments_digest, policy_version, executor_identity, actor_id,
+                timestamp_monotonic_ns, record_digest
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            params![
+                intent.effect_id,
+                intent.message_id,
+                intent.idempotency_key,
+                intent.idempotency_mode.as_str(),
+                seq_sql,
+                intent.state.as_str(),
+                intent.arguments_digest,
+                intent.policy_version,
+                intent.executor_identity,
+                intent.actor_id,
+                ts_sql,
+                intent.record_digest.as_slice(),
+            ],
+        )
+        .map_err(sqlite_to_ledger_err)?;
+
+        tx.execute(
+            "INSERT INTO wal_entries (payload, checksum) VALUES (?1, ?2)",
+            params![wal_payload.as_slice(), checksum],
+        )
+        .map_err(sqlite_to_ledger_err)?;
+
+        // Commit com PRAGMA synchronous = FULL garante fsync antes do retorno.
+        tx.commit().map_err(sqlite_to_ledger_err)?;
+
+        Ok(DurableIntentConfirmation {
+            effect_id: intent.effect_id.clone(),
+            record_digest: intent.record_digest,
+            fsync_confirmed: true,
+        })
+    }
+
+    fn append_transition(
+        &self,
+        transition: &EffectTransitionRecord,
+    ) -> Result<[u8; 32], EffectLedgerError> {
+        transition.validate_structure()?;
+
+        // AOS-I10 / AOS-FX-040: COMPLETED só pode ser gravado via commit_verified_outcome.
+        if transition.to_state == EffectState::Completed {
+            return Err(EffectLedgerError::ForbiddenTransition {
+                effect_id: transition.effect_id.clone(),
+                from: transition.from_state,
+                to: transition.to_state,
+                detail: "transição para COMPLETED exige commit_verified_outcome com OutcomeReport independente (AOS-I10 / AOS-FX-040)".to_string(),
+            });
+        }
+
+        let wal_payload =
+            serde_json::to_vec(transition).map_err(|e| EffectLedgerError::StorageFailure {
+                detail: format!("falha ao serializar EffectTransitionRecord: {e}"),
+            })?;
+        let checksum = i64::from(WalEntry::compute_checksum(&wal_payload));
+
+        let mut conn = self
+            .wal
+            .conn
+            .lock()
+            .map_err(|_| EffectLedgerError::StorageFailure {
+                detail: "mutex da conexão SQLite envenenado".to_string(),
+            })?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(sqlite_to_ledger_err)?;
+
+        let Some(intent) = Self::load_intent_in_conn(&tx, &transition.effect_id)? else {
+            return Err(EffectLedgerError::IntentNotDurable {
+                effect_id: transition.effect_id.clone(),
+                detail: "EffectIntentRecord ausente no ledger em disco".to_string(),
+            });
+        };
+        let existing_transitions = Self::load_transitions_in_conn(&tx, &transition.effect_id)?;
+        let summary = Self::verify_chain_slices(&intent, &existing_transitions)?;
+
+        let expected_seq = summary.head_sequence_no + 1;
+        if transition.sequence_no != expected_seq {
+            return Err(EffectLedgerError::NonMonotonicSequence {
+                effect_id: transition.effect_id.clone(),
+                expected: expected_seq,
+                received: transition.sequence_no,
+            });
+        }
+        if transition.from_state != summary.current_state {
+            return Err(EffectLedgerError::ForbiddenTransition {
+                effect_id: transition.effect_id.clone(),
+                from: transition.from_state,
+                to: transition.to_state,
+                detail: format!(
+                    "estado atual no ledger é {:?}, divergindo de from_state {:?}",
+                    summary.current_state, transition.from_state
+                ),
+            });
+        }
+        if transition.previous_record_digest != summary.head_record_digest {
+            return Err(EffectLedgerError::HashChainTampered {
+                effect_id: transition.effect_id.clone(),
+                sequence_no: transition.sequence_no,
+                detail: "previous_record_digest não corresponde ao head atual no ledger"
+                    .to_string(),
+            });
+        }
+
+        let seq_sql = i64::try_from(transition.sequence_no).map_err(|_| {
+            EffectLedgerError::InvalidSchema {
+                detail: "sequence_no fora do intervalo i64".to_string(),
+            }
+        })?;
+        let ts_sql = i64::try_from(transition.timestamp_monotonic_ns).map_err(|_| {
+            EffectLedgerError::InvalidSchema {
+                detail: "timestamp_monotonic_ns fora do intervalo i64".to_string(),
+            }
+        })?;
+
+        tx.execute(
+            "INSERT INTO effect_transitions (
+                effect_id, sequence_no, from_state, to_state, previous_record_digest,
+                record_digest, actor_id, evidence_digest, timestamp_monotonic_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                transition.effect_id,
+                seq_sql,
+                transition.from_state.as_str(),
+                transition.to_state.as_str(),
+                transition.previous_record_digest.as_slice(),
+                transition.record_digest.as_slice(),
+                transition.actor_id,
+                transition.evidence_digest.as_slice(),
+                ts_sql,
+            ],
+        )
+        .map_err(sqlite_to_ledger_err)?;
+
+        tx.execute(
+            "INSERT INTO wal_entries (payload, checksum) VALUES (?1, ?2)",
+            params![wal_payload.as_slice(), checksum],
+        )
+        .map_err(sqlite_to_ledger_err)?;
+
+        tx.commit().map_err(sqlite_to_ledger_err)?;
+        Ok(transition.record_digest)
+    }
+
+    fn commit_verified_outcome(
+        &self,
+        report: &SignedOutcomeReport,
+        actor_id: &str,
+    ) -> Result<EffectTransitionRecord, EffectLedgerError> {
+        // EFF-G0-03 / AOS-I10 / AOS-FX-040: valida separação ATK-M06 != ATK-M08 e Ed25519.
+        report.verify_independent_attestation()?;
+
+        let mut conn = self
+            .wal
+            .conn
+            .lock()
+            .map_err(|_| EffectLedgerError::StorageFailure {
+                detail: "mutex da conexão SQLite envenenado".to_string(),
+            })?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(sqlite_to_ledger_err)?;
+
+        let Some(intent) = Self::load_intent_in_conn(&tx, &report.effect_id)? else {
+            return Err(EffectLedgerError::IntentNotDurable {
+                effect_id: report.effect_id.clone(),
+                detail: "EffectIntentRecord ausente ao registrar OutcomeReport".to_string(),
+            });
+        };
+        if intent.executor_identity != report.executor_identity {
+            return Err(EffectLedgerError::InvalidSchema {
+                detail: format!(
+                    "OutcomeReport.executor_identity ('{}') diverge do intent ('{}')",
+                    report.executor_identity, intent.executor_identity
+                ),
+            });
+        }
+
+        let existing_transitions = Self::load_transitions_in_conn(&tx, &report.effect_id)?;
+        let summary = Self::verify_chain_slices(&intent, &existing_transitions)?;
+
+        // AOS-I10 / AOS-FX-040: exige OUTCOME_PENDING ou UNCONFIRMED (bloqueia ACKNOWLEDGED -> COMPLETED).
+        if !matches!(
+            summary.current_state,
+            EffectState::OutcomePending | EffectState::Unconfirmed
+        ) {
+            return Err(EffectLedgerError::ForbiddenTransition {
+                effect_id: report.effect_id.clone(),
+                from: summary.current_state,
+                to: report.reported_state,
+                detail: "OutcomeReport exige estado atual OUTCOME_PENDING ou UNCONFIRMED (ACKNOWLEDGED -> COMPLETED é proibido — AOS-I10 / AOS-FX-040)".to_string(),
+            });
+        }
+
+        if report.effect_record_digest != summary.head_record_digest {
+            return Err(EffectLedgerError::HashChainTampered {
+                effect_id: report.effect_id.clone(),
+                sequence_no: summary.head_sequence_no,
+                detail: "OutcomeReport.effect_record_digest diverge do head atual da cadeia"
+                    .to_string(),
+            });
+        }
+
+        let transition = EffectTransitionRecord::new(
+            &report.effect_id,
+            summary.head_sequence_no + 1,
+            summary.current_state,
+            report.reported_state,
+            summary.head_record_digest,
+            actor_id,
+            report.evidence_digest,
+            report.timestamp_monotonic_ns,
+        )?;
+
+        let wal_payload = serde_json::to_vec(&(&transition, report)).map_err(|e| {
+            EffectLedgerError::StorageFailure {
+                detail: format!("falha ao serializar transição + OutcomeReport: {e}"),
+            }
+        })?;
+        let checksum = i64::from(WalEntry::compute_checksum(&wal_payload));
+
+        let seq_sql = i64::try_from(transition.sequence_no).map_err(|_| {
+            EffectLedgerError::InvalidSchema {
+                detail: "sequence_no fora do intervalo i64".to_string(),
+            }
+        })?;
+        let ts_sql = i64::try_from(transition.timestamp_monotonic_ns).map_err(|_| {
+            EffectLedgerError::InvalidSchema {
+                detail: "timestamp_monotonic_ns fora do intervalo i64".to_string(),
+            }
+        })?;
+
+        tx.execute(
+            "INSERT INTO effect_transitions (
+                effect_id, sequence_no, from_state, to_state, previous_record_digest,
+                record_digest, actor_id, evidence_digest, timestamp_monotonic_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                transition.effect_id,
+                seq_sql,
+                transition.from_state.as_str(),
+                transition.to_state.as_str(),
+                transition.previous_record_digest.as_slice(),
+                transition.record_digest.as_slice(),
+                transition.actor_id,
+                transition.evidence_digest.as_slice(),
+                ts_sql,
+            ],
+        )
+        .map_err(sqlite_to_ledger_err)?;
+
+        tx.execute(
+            "INSERT INTO effect_outcomes (
+                effect_id, effect_record_digest, executor_identity, verifier_identity,
+                verifier_public_key, verifier_signature, reported_state, evidence_digest,
+                output_digest, output_bytes, timestamp_monotonic_ns
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10)",
+            params![
+                report.effect_id,
+                report.effect_record_digest.as_slice(),
+                report.executor_identity,
+                report.verifier_identity,
+                report.verifier_public_key.as_slice(),
+                report.verifier_signature.as_slice(),
+                report.reported_state.as_str(),
+                report.evidence_digest.as_slice(),
+                report.output_digest,
+                ts_sql,
+            ],
+        )
+        .map_err(sqlite_to_ledger_err)?;
+
+        tx.execute(
+            "INSERT INTO wal_entries (payload, checksum) VALUES (?1, ?2)",
+            params![wal_payload.as_slice(), checksum],
+        )
+        .map_err(sqlite_to_ledger_err)?;
+
+        tx.commit().map_err(sqlite_to_ledger_err)?;
+        Ok(transition)
+    }
+
+    fn is_intent_durable(&self, effect_id: &str) -> Result<bool, EffectLedgerError> {
+        let conn = self
+            .wal
+            .conn
+            .lock()
+            .map_err(|_| EffectLedgerError::StorageFailure {
+                detail: "mutex da conexão SQLite envenenado".to_string(),
+            })?;
+        let Some(intent) = Self::load_intent_in_conn(&conn, effect_id)? else {
+            return Ok(false);
+        };
+        intent.validate()?;
+        Ok(intent.state == EffectState::IntentDurable)
+    }
+
+    fn lookup_idempotency(
+        &self,
+        idempotency_key: &str,
+    ) -> Result<Option<IdempotencyRecordSnapshot>, EffectLedgerError> {
+        let conn = self
+            .wal
+            .conn
+            .lock()
+            .map_err(|_| EffectLedgerError::StorageFailure {
+                detail: "mutex da conexão SQLite envenenado".to_string(),
+            })?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT effect_id FROM effect_intents
+                 WHERE idempotency_key = ?1
+                 ORDER BY rowid DESC",
+            )
+            .map_err(sqlite_to_ledger_err)?;
+        let effect_ids: Vec<String> = stmt
+            .query_map(params![idempotency_key], |row| row.get(0))
+            .map_err(sqlite_to_ledger_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(sqlite_to_ledger_err)?;
+
+        if effect_ids.is_empty() {
+            return Ok(None);
+        }
+
+        let mut latest_snapshot: Option<IdempotencyRecordSnapshot> = None;
+        for eff_id in effect_ids {
+            let Some(intent) = Self::load_intent_in_conn(&conn, &eff_id)? else {
+                continue;
+            };
+            let transitions = Self::load_transitions_in_conn(&conn, &eff_id)?;
+            let summary = Self::verify_chain_slices(&intent, &transitions)?;
+            let outcome_row: Option<(Option<String>, Option<Vec<u8>>)> = conn
+                .query_row(
+                    "SELECT output_digest, output_bytes FROM effect_outcomes WHERE effect_id = ?1",
+                    params![eff_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(sqlite_to_ledger_err)?;
+            let (output_digest, output_bytes) = outcome_row.unwrap_or((None, None));
+            let snapshot = IdempotencyRecordSnapshot {
+                effect_id: intent.effect_id,
+                idempotency_key: intent.idempotency_key,
+                arguments_digest: intent.arguments_digest,
+                current_state: summary.current_state,
+                head_sequence_no: summary.head_sequence_no,
+                head_record_digest: summary.head_record_digest,
+                output_digest,
+                output_bytes,
+            };
+            if snapshot.current_state == EffectState::Completed {
+                return Ok(Some(snapshot));
+            }
+            if latest_snapshot.is_none() {
+                latest_snapshot = Some(snapshot);
+            }
+        }
+
+        Ok(latest_snapshot)
+    }
+
+    fn store_completed_output(
+        &self,
+        effect_id: &str,
+        output_digest: &str,
+        output_bytes: &[u8],
+    ) -> Result<(), EffectLedgerError> {
+        let mut conn = self
+            .wal
+            .conn
+            .lock()
+            .map_err(|_| EffectLedgerError::StorageFailure {
+                detail: "mutex da conexão SQLite envenenado".to_string(),
+            })?;
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(sqlite_to_ledger_err)?;
+        let updated = tx
+            .execute(
+                "UPDATE effect_outcomes
+                 SET output_digest = ?2, output_bytes = ?3
+                 WHERE effect_id = ?1 AND reported_state = 'COMPLETED'",
+                params![effect_id, output_digest, output_bytes],
+            )
+            .map_err(sqlite_to_ledger_err)?;
+        if updated != 1 {
+            return Err(EffectLedgerError::ForbiddenTransition {
+                effect_id: effect_id.to_string(),
+                from: EffectState::OutcomePending,
+                to: EffectState::Completed,
+                detail: "store_completed_output exige efeito já confirmado em COMPLETED"
+                    .to_string(),
+            });
+        }
+        tx.commit().map_err(sqlite_to_ledger_err)?;
+        Ok(())
+    }
+
+    fn verify_effect_chain(
+        &self,
+        effect_id: &str,
+    ) -> Result<EffectChainSummary, EffectLedgerError> {
+        let conn = self
+            .wal
+            .conn
+            .lock()
+            .map_err(|_| EffectLedgerError::StorageFailure {
+                detail: "mutex da conexão SQLite envenenado".to_string(),
+            })?;
+        let Some(intent) = Self::load_intent_in_conn(&conn, effect_id)? else {
+            return Err(EffectLedgerError::IntentNotDurable {
+                effect_id: effect_id.to_string(),
+                detail: "efeito inexistente no ledger".to_string(),
+            });
+        };
+        let transitions = Self::load_transitions_in_conn(&conn, effect_id)?;
+        Self::verify_chain_slices(&intent, &transitions)
+    }
+
+    fn get_effect_history(
+        &self,
+        effect_id: &str,
+    ) -> Result<Option<(LedgerEffectIntentRecord, Vec<EffectTransitionRecord>)>, EffectLedgerError>
+    {
+        let conn = self
+            .wal
+            .conn
+            .lock()
+            .map_err(|_| EffectLedgerError::StorageFailure {
+                detail: "mutex da conexão SQLite envenenado".to_string(),
+            })?;
+        let Some(intent) = Self::load_intent_in_conn(&conn, effect_id)? else {
+            return Ok(None);
+        };
+        let transitions = Self::load_transitions_in_conn(&conn, effect_id)?;
+        Self::verify_chain_slices(&intent, &transitions)?;
+        Ok(Some((intent, transitions)))
+    }
+}
+
+/// Impõe o invariante `AOS-I06`: `executor` só pode ser invocado após confirmação durável
+/// de `INTENT_DURABLE` (`fsync_confirmed == true`) e leitura verificada no ledger em disco.
+pub fn dispatch_after_durable_intent<L, F, T, E>(
+    ledger: &L,
+    intent: &LedgerEffectIntentRecord,
+    executor: F,
+) -> Result<(DurableIntentConfirmation, T), EffectLedgerError>
+where
+    L: EffectLedgerPort + ?Sized,
+    F: FnOnce() -> Result<T, E>,
+    E: fmt::Display,
+{
+    let confirmation = ledger.persist_intent_durable(intent)?;
+    if !confirmation.fsync_confirmed
+        || confirmation.record_digest != intent.record_digest
+        || !ledger.is_intent_durable(&intent.effect_id)?
+    {
+        return Err(EffectLedgerError::IntentNotDurable {
+            effect_id: intent.effect_id.clone(),
+            detail: "confirmação de fsync em INTENT_DURABLE ausente; despacho bloqueado"
+                .to_string(),
+        });
+    }
+
+    let output = executor().map_err(|err| EffectLedgerError::StorageFailure {
+        detail: format!("falha na execução após INTENT_DURABLE: {err}"),
+    })?;
+    Ok((confirmation, output))
+}
+
+fn bytes_to_digest32(
+    bytes: &[u8],
+    effect_id: &str,
+    sequence_no: u64,
+) -> Result<[u8; 32], EffectLedgerError> {
+    if bytes.len() != 32 {
+        return Err(EffectLedgerError::HashChainTampered {
+            effect_id: effect_id.to_string(),
+            sequence_no,
+            detail: format!("digest inválido com {} bytes (esperado 32)", bytes.len()),
+        });
+    }
+    let mut out = [0u8; 32];
+    out.copy_from_slice(bytes);
+    Ok(out)
+}
+
+fn sqlite_to_ledger_err(err: rusqlite::Error) -> EffectLedgerError {
+    EffectLedgerError::StorageFailure {
+        detail: err.to_string(),
     }
 }

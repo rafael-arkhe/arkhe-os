@@ -11,9 +11,12 @@ pub use arkhe_core::{
 };
 pub use arkhe_wormgraph::WormGraph as CanonicalWormGraph;
 pub use record::{
-    validate_effect_transition, EffectRecord, EffectState, EffectTransitionContext,
-    EffectTransitionError, OutcomeReport,
+    validate_effect_transition, DurableIntentConfirmation, EffectChainSummary, EffectIntentRecord,
+    EffectLedgerError, EffectLedgerPort, EffectRecord, EffectState, EffectTransitionContext,
+    EffectTransitionError, EffectTransitionRecord, IdempotencyMode, IdempotencyRecordSnapshot,
+    OutcomeReport, SignedOutcomeReport, AOS_EFFECT_CONTRACT_ID, AOS_EFFECT_CONTRACT_VERSION,
 };
+pub use wal::{dispatch_after_durable_intent, WormgraphEffectLedger};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

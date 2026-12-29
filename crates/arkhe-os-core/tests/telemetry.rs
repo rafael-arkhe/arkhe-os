@@ -3,13 +3,16 @@ use axum::{routing::get, Router};
 
 #[tokio::test]
 async fn arkhe_os_telemetry_traceparent_and_metrics_avoid_secret_leaks() {
-    let app = instrument(Router::new().route(
-        "/status",
-        get(|| async {
-            tracing::info!(event = "status_checked", "ok");
-            "OK"
-        }),
-    ));
+    let app = arkhe_observability::axum_metrics::instrument_router(
+        instrument(Router::new().route(
+            "/status",
+            get(|| async {
+                tracing::info!(event = "status_checked", "ok");
+                "OK"
+            }),
+        )),
+        "arkhe-os-core",
+    );
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -38,7 +41,7 @@ async fn arkhe_os_telemetry_traceparent_and_metrics_avoid_secret_leaks() {
         .unwrap();
     assert_eq!(metrics_resp.status(), 200);
     let text = metrics_resp.text().await.unwrap();
-    assert!(text.contains("axum_http_requests_total"));
+    assert!(text.contains("http_requests_total"));
     for secret in ["query-leak", "jwt-leak", "tenant-leak"] {
         assert!(!text.contains(secret), "metric leaked {secret}");
     }

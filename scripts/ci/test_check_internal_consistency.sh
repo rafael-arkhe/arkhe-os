@@ -145,15 +145,15 @@ jobs:
 EOF
 }
 
-echo "[1/26] Validando execução positiva no repositório atual..."
+echo "[1/28] Validando execução positiva no repositório atual..."
 bash "$CHECK_SCRIPT"
 
-echo "[2/26] Validando execução positiva em fixture limpa..."
+echo "[2/28] Validando execução positiva em fixture limpa..."
 clean_fixture="$TMP_BASE/clean"
 create_valid_fixture "$clean_fixture"
 ARKHE_CONSISTENCY_REPO_ROOT="$clean_fixture" bash "$CHECK_SCRIPT"
 
-echo "[3/26] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
+echo "[3/28] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
 docs_legacy_fixture="$TMP_BASE/docs-legacy"
 create_valid_fixture "$docs_legacy_fixture"
 cat <<'EOF' > "$docs_legacy_fixture/docs/MOBILE_INSTALLATION.md"
@@ -175,7 +175,7 @@ if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     exit 1
 fi
 
-echo "[4/26] Validando falha fail-closed com URL legada em README.md..."
+echo "[4/28] Validando falha fail-closed com URL legada em README.md..."
 readme_legacy_fixture="$TMP_BASE/readme-legacy"
 create_valid_fixture "$readme_legacy_fixture"
 printf '\ngit clone https://github.com/arkhe-os/arkhe.git\n' >> "$readme_legacy_fixture/README.md"
@@ -190,7 +190,7 @@ if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     exit 1
 fi
 
-echo "[5/26] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em reusable-container-publish.yml..."
+echo "[5/28] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em reusable-container-publish.yml..."
 reusable_no_trivy_fixture="$TMP_BASE/reusable-no-trivy"
 create_valid_fixture "$reusable_no_trivy_fixture"
 cat <<'EOF' > "$reusable_no_trivy_fixture/.github/workflows/reusable-container-publish.yml"
@@ -221,7 +221,7 @@ if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
     exit 1
 fi
 
-echo "[6/26] Validando falha fail-closed sem exit-code: '1' em reusable-container-publish.yml..."
+echo "[6/28] Validando falha fail-closed sem exit-code: '1' em reusable-container-publish.yml..."
 reusable_no_exit_fixture="$TMP_BASE/reusable-no-exit"
 create_valid_fixture "$reusable_no_exit_fixture"
 grep -v "exit-code: '1'" "$reusable_no_exit_fixture/.github/workflows/reusable-container-publish.yml" > "$reusable_no_exit_fixture/.github/workflows/reusable-container-publish.yml.tmp"
@@ -237,7 +237,7 @@ if ! grep -Fq "exit-code: '1'" <<<"$output"; then
     exit 1
 fi
 
-echo "[7/26] Validando falha fail-closed com Trivy após push: true em reusable-container-publish.yml..."
+echo "[7/28] Validando falha fail-closed com Trivy após push: true em reusable-container-publish.yml..."
 reusable_post_push_fixture="$TMP_BASE/reusable-post-push"
 create_valid_fixture "$reusable_post_push_fixture"
 cat <<'EOF' > "$reusable_post_push_fixture/.github/workflows/reusable-container-publish.yml"
@@ -265,7 +265,7 @@ if ! grep -Fq "pré-push" <<<"$output"; then
     exit 1
 fi
 
-echo "[8/26] Validando falha fail-closed quando packaging.yml não referencia reusable-container-publish.yml..."
+echo "[8/28] Validando falha fail-closed quando packaging.yml não referencia reusable-container-publish.yml..."
 pkg_no_reusable_fixture="$TMP_BASE/pkg-no-reusable"
 create_valid_fixture "$pkg_no_reusable_fixture"
 cat <<'EOF' > "$pkg_no_reusable_fixture/.github/workflows/packaging.yml"
@@ -288,7 +288,7 @@ if ! grep -Fq "reusable-container-publish.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[9/26] Validando falha fail-closed quando release.yml não referencia reusable-container-publish.yml..."
+echo "[9/28] Validando falha fail-closed quando release.yml não referencia reusable-container-publish.yml..."
 rel_no_reusable_fixture="$TMP_BASE/rel-no-reusable"
 create_valid_fixture "$rel_no_reusable_fixture"
 cat <<'EOF' > "$rel_no_reusable_fixture/.github/workflows/release.yml"
@@ -311,7 +311,7 @@ if ! grep -Fq "reusable-container-publish.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[10/26] Validando falha fail-closed quando release.yml faz bypass com push: true direto..."
+echo "[10/28] Validando falha fail-closed quando release.yml faz bypass com push: true direto..."
 rel_bypass_fixture="$TMP_BASE/rel-bypass"
 create_valid_fixture "$rel_bypass_fixture"
 cat <<'EOF' > "$rel_bypass_fixture/.github/workflows/release.yml"
@@ -336,7 +336,7 @@ if ! grep -Fq "push: true" <<<"$output"; then
     exit 1
 fi
 
-echo "[11/26] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em security.yml..."
+echo "[11/28] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em security.yml..."
 sec_no_trivy_fixture="$TMP_BASE/sec-no-trivy"
 create_valid_fixture "$sec_no_trivy_fixture"
 cat <<'EOF' > "$sec_no_trivy_fixture/.github/workflows/security.yml"
@@ -359,7 +359,7 @@ if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
     exit 1
 fi
 
-echo "[12/26] Validando falha fail-closed sem exit-code: '1' em security.yml..."
+echo "[12/28] Validando falha fail-closed sem exit-code: '1' em security.yml..."
 sec_no_exit_fixture="$TMP_BASE/sec-no-exit"
 create_valid_fixture "$sec_no_exit_fixture"
 grep -v "exit-code: '1'" "$sec_no_exit_fixture/.github/workflows/security.yml" > "$sec_no_exit_fixture/.github/workflows/security.yml.tmp"
@@ -375,7 +375,7 @@ if ! grep -Fq "exit-code: '1'" <<<"$output"; then
     exit 1
 fi
 
-echo "[13/26] Validando falha fail-closed com reusable-trivy-scan.yml não pinado em SHA-40..."
+echo "[13/28] Validando falha fail-closed com reusable-trivy-scan.yml não pinado em SHA-40..."
 trivy_unpinned_fixture="$TMP_BASE/trivy-unpinned"
 create_valid_fixture "$trivy_unpinned_fixture"
 cat <<'EOF' > "$trivy_unpinned_fixture/.github/workflows/security.yml"
@@ -408,7 +408,7 @@ if ! grep -Fq "reusable-trivy-scan.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[14/26] Validando falha fail-closed quando reusable-trivy-scan.yml é removido de security.yml..."
+echo "[14/28] Validando falha fail-closed quando reusable-trivy-scan.yml é removido de security.yml..."
 trivy_missing_fixture="$TMP_BASE/trivy-missing"
 create_valid_fixture "$trivy_missing_fixture"
 cat <<'EOF' > "$trivy_missing_fixture/.github/workflows/security.yml"
@@ -439,7 +439,7 @@ if ! grep -Fq "reusable-trivy-scan.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[15/26] Validando falha fail-closed com Dockerfile multi-stage sem USER no estágio final..."
+echo "[15/28] Validando falha fail-closed com Dockerfile multi-stage sem USER no estágio final..."
 dockerfile_no_user_fixture="$TMP_BASE/dockerfile-no-user"
 create_valid_fixture "$dockerfile_no_user_fixture"
 cat <<'EOF' > "$dockerfile_no_user_fixture/Dockerfile.all"
@@ -459,7 +459,7 @@ if ! grep -Fq "Dockerfile.all" <<<"$output"; then
     exit 1
 fi
 
-echo "[16/26] Validando falha fail-closed com Dockerfile declarando USER root..."
+echo "[16/28] Validando falha fail-closed com Dockerfile declarando USER root..."
 dockerfile_root_fixture="$TMP_BASE/dockerfile-root"
 create_valid_fixture "$dockerfile_root_fixture"
 cat <<'EOF' > "$dockerfile_root_fixture/Dockerfile.root"
@@ -478,7 +478,7 @@ if ! grep -Fq "Dockerfile.root" <<<"$output"; then
     exit 1
 fi
 
-echo "[17/26] Validando falha fail-closed com Dockerfile.all usando debian-slim e bash/curl..."
+echo "[17/28] Validando falha fail-closed com Dockerfile.all usando debian-slim e bash/curl..."
 debian_all_fixture="$TMP_BASE/debian-all"
 create_valid_fixture "$debian_all_fixture"
 cat <<'EOF' > "$debian_all_fixture/Dockerfile.all"
@@ -504,7 +504,7 @@ if ! grep -Fq "Dockerfile.all" <<<"$output" || ! grep -Fq "gcr.io/distroless/cc-
     exit 1
 fi
 
-echo "[18/26] Validando falha fail-closed com Dockerfile.all distroless sem USER não-root..."
+echo "[18/28] Validando falha fail-closed com Dockerfile.all distroless sem USER não-root..."
 root_user_fixture="$TMP_BASE/root-user-all"
 create_valid_fixture "$root_user_fixture"
 cat <<'EOF' > "$root_user_fixture/Dockerfile.all"
@@ -529,7 +529,7 @@ if ! grep -Fq "USER não-root" <<<"$output"; then
     exit 1
 fi
 
-echo "[19/26] Validando falha fail-closed ao remover HEALTHCHECK de Dockerfile..."
+echo "[19/28] Validando falha fail-closed ao remover HEALTHCHECK de Dockerfile..."
 dockerfile_no_hc_fixture="$TMP_BASE/dockerfile-no-hc"
 create_valid_fixture "$dockerfile_no_hc_fixture"
 grep -v '^HEALTHCHECK ' "$dockerfile_no_hc_fixture/Dockerfile" > "$dockerfile_no_hc_fixture/Dockerfile.tmp"
@@ -545,7 +545,7 @@ if ! grep -Fq "Dockerfile" <<<"$output" || ! grep -Fq "HEALTHCHECK" <<<"$output"
     exit 1
 fi
 
-echo "[20/26] Validando falha fail-closed ao remover HEALTHCHECK de Dockerfile.mcp..."
+echo "[20/28] Validando falha fail-closed ao remover HEALTHCHECK de Dockerfile.mcp..."
 dockerfile_mcp_no_hc_fixture="$TMP_BASE/dockerfile-mcp-no-hc"
 create_valid_fixture "$dockerfile_mcp_no_hc_fixture"
 grep -v '^HEALTHCHECK ' "$dockerfile_mcp_no_hc_fixture/Dockerfile.mcp" > "$dockerfile_mcp_no_hc_fixture/Dockerfile.mcp.tmp"
@@ -561,7 +561,7 @@ if ! grep -Fq "Dockerfile.mcp" <<<"$output" || ! grep -Fq "HEALTHCHECK" <<<"$out
     exit 1
 fi
 
-echo "[21/26] Validando falha fail-closed com HEALTHCHECK em forma shell (incompatível com distroless) em Dockerfile..."
+echo "[21/28] Validando falha fail-closed com HEALTHCHECK em forma shell (incompatível com distroless) em Dockerfile..."
 dockerfile_shell_hc_fixture="$TMP_BASE/dockerfile-shell-hc"
 create_valid_fixture "$dockerfile_shell_hc_fixture"
 cat <<'EOF' > "$dockerfile_shell_hc_fixture/Dockerfile"
@@ -587,7 +587,7 @@ if ! grep -Fq "Dockerfile" <<<"$output" || ! grep -Fq "exec JSON" <<<"$output"; 
     exit 1
 fi
 
-echo "[22/26] Validando falha fail-closed com Dockerfile.mcp usando HEALTHCHECK em forma shell..."
+echo "[22/28] Validando falha fail-closed com Dockerfile.mcp usando HEALTHCHECK em forma shell..."
 mcp_shell_hc_fixture="$TMP_BASE/mcp-shell-hc"
 create_valid_fixture "$mcp_shell_hc_fixture"
 cat <<'EOF' > "$mcp_shell_hc_fixture/Dockerfile.mcp"
@@ -613,7 +613,7 @@ if ! grep -Fq "forma exec" <<<"$output"; then
     exit 1
 fi
 
-echo "[23/26] Validando falha fail-closed ao remover USER de Dockerfile..."
+echo "[23/28] Validando falha fail-closed ao remover USER de Dockerfile..."
 dockerfile_no_user_prod_fixture="$TMP_BASE/dockerfile-no-user-prod"
 create_valid_fixture "$dockerfile_no_user_prod_fixture"
 grep -v '^USER ' "$dockerfile_no_user_prod_fixture/Dockerfile" > "$dockerfile_no_user_prod_fixture/Dockerfile.tmp"
@@ -629,7 +629,7 @@ if ! grep -Fq "Dockerfile" <<<"$output" || ! grep -Fq "USER não-root" <<<"$outp
     exit 1
 fi
 
-echo "[24/26] Validando falha fail-closed ao remover USER de Dockerfile.mcp..."
+echo "[24/28] Validando falha fail-closed ao remover USER de Dockerfile.mcp..."
 dockerfile_mcp_no_user_fixture="$TMP_BASE/dockerfile-mcp-no-user"
 create_valid_fixture "$dockerfile_mcp_no_user_fixture"
 grep -v '^USER ' "$dockerfile_mcp_no_user_fixture/Dockerfile.mcp" > "$dockerfile_mcp_no_user_fixture/Dockerfile.mcp.tmp"
@@ -645,7 +645,7 @@ if ! grep -Fq "Dockerfile.mcp" <<<"$output" || ! grep -Fq "USER não-root" <<<"$
     exit 1
 fi
 
-echo "[25/26] Validando falha fail-closed sem smoke test de HEALTHCHECK em reusable-container-publish.yml..."
+echo "[25/28] Validando falha fail-closed sem smoke test de HEALTHCHECK em reusable-container-publish.yml..."
 reusable_no_smoke_fixture="$TMP_BASE/reusable-no-smoke"
 create_valid_fixture "$reusable_no_smoke_fixture"
 cat <<'EOF' > "$reusable_no_smoke_fixture/.github/workflows/reusable-container-publish.yml"
@@ -676,7 +676,7 @@ if ! grep -Fq "smoke test de HEALTHCHECK" <<<"$output"; then
     exit 1
 fi
 
-echo "[26/26] Validando falha fail-closed com smoke test de HEALTHCHECK após push: true..."
+echo "[26/28] Validando falha fail-closed com smoke test de HEALTHCHECK após push: true..."
 reusable_post_smoke_fixture="$TMP_BASE/reusable-post-smoke"
 create_valid_fixture "$reusable_post_smoke_fixture"
 cat <<'EOF' > "$reusable_post_smoke_fixture/.github/workflows/reusable-container-publish.yml"
@@ -709,5 +709,98 @@ if ! grep -Fq "smoke test de HEALTHCHECK pré-push" <<<"$output"; then
     echo "$output" >&2
     exit 1
 fi
+
+echo "[27/28] Validando que deny.toml permite a licença \"ISC\" em [licenses].allow..."
+python3 - "$REPO_ROOT/deny.toml" <<'PY'
+import sys
+import tomllib
+from pathlib import Path
+
+deny_path = Path(sys.argv[1])
+if not deny_path.is_file():
+    print(f"ERRO: {deny_path} não encontrado!", file=sys.stderr)
+    sys.exit(1)
+
+data = tomllib.loads(deny_path.read_text(encoding="utf-8"))
+allow = data.get("licenses", {}).get("allow", [])
+if not isinstance(allow, list) or "ISC" not in allow:
+    print(
+        'ERRO: deny.toml deve listar "ISC" em [licenses].allow '
+        '(alinhado a arkhe-chain/deny.toml:27).',
+        file=sys.stderr,
+    )
+    sys.exit(1)
+PY
+
+echo "[28/28] Validando que .github/workflows/ci.yml não passa enable-sccache nem toolchain para Swatinem/rust-cache..."
+python3 - "$REPO_ROOT/.github/workflows/ci.yml" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+ci_path = Path(sys.argv[1])
+if not ci_path.is_file():
+    print(f"ERRO: {ci_path} não encontrado!", file=sys.stderr)
+    sys.exit(1)
+
+lines = ci_path.read_text(encoding="utf-8").splitlines()
+uses_re = re.compile(r"^(\s*)(?:(-\s*))?uses:\s*Swatinem/rust-cache@")
+forbidden_inputs = {"enable-sccache", "toolchain"}
+errors = []
+
+i = 0
+while i < len(lines):
+    m = uses_re.match(lines[i])
+    if not m:
+        i += 1
+        continue
+
+    step_indent = len(m.group(1)) + (len(m.group(2)) if m.group(2) else 0)
+    uses_line = i + 1
+    i += 1
+
+    while i < len(lines):
+        raw = lines[i]
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            i += 1
+            continue
+
+        indent = len(raw) - len(raw.lstrip(" "))
+        if indent < step_indent or (indent == step_indent and stripped.startswith("- ")):
+            break
+
+        if indent == step_indent and re.match(r"^with\s*:", stripped):
+            with_indent = indent
+            i += 1
+            while i < len(lines):
+                wraw = lines[i]
+                wstripped = wraw.strip()
+                if not wstripped or wstripped.startswith("#"):
+                    i += 1
+                    continue
+                windent = len(wraw) - len(wraw.lstrip(" "))
+                if windent <= with_indent:
+                    break
+                key_match = re.match(r"^([A-Za-z0-9_-]+)\s*:", wstripped)
+                if key_match and key_match.group(1) in forbidden_inputs:
+                    errors.append(
+                        f"linha {i + 1} (passo Swatinem/rust-cache na linha {uses_line}): "
+                        f"input inválido '{key_match.group(1)}'"
+                    )
+                i += 1
+            continue
+
+        i += 1
+
+if errors:
+    print(
+        "ERRO: .github/workflows/ci.yml passa inputs inválidos para Swatinem/rust-cache:",
+        file=sys.stderr,
+    )
+    for err in errors:
+        print(f"  - {err}", file=sys.stderr)
+    sys.exit(1)
+PY
 
 echo "OK: todos os testes consumidores e negativos de check-internal-consistency.sh passaram."

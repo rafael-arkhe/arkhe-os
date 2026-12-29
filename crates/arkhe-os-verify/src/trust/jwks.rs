@@ -37,8 +37,10 @@ impl JwksCache {
     }
 
     pub fn load_jwks_json(&mut self, json_str: &str) -> Result<JwksState, String> {
+        let canonical = arkhe_usf::canonical::canonicalize_jcs_bytes(json_str.as_bytes())
+            .map_err(|e| format!("Invalid JWKS JSON: {}", e))?;
         let jwks: Jwks =
-            serde_json::from_str(json_str).map_err(|e| format!("Invalid JWKS JSON: {}", e))?;
+            serde_json::from_str(&canonical).map_err(|e| format!("Invalid JWKS JSON: {}", e))?;
         if jwks.keys.is_empty() {
             self.keyset = None;
             Ok(JwksState::Nonexistent)

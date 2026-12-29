@@ -11,6 +11,7 @@
 //! e `F9`: `LAB-05`, `LAB-08`, `LAB-16`, `LAB-17`, `LAB-19`).
 
 pub mod ac_matrix_telemetry;
+pub mod c11_registry;
 pub mod canonical;
 pub mod contracts;
 pub mod execution_broker;
@@ -42,6 +43,10 @@ pub use crate::ac_matrix_telemetry::{
     SCHEMA_USF_AC_MATRIX_TELEMETRY_V1, USF_AUTHORITY_NOTICE, USF_FREEZE_GATE_STATUS,
     USF_POLICY_AUTHORITY_REF,
 };
+pub use crate::c11_registry::{
+    find_c11_artifact_spec, verify_all_c11_bindings, verify_c11_binding_from_registry,
+    C11ArtifactSpec, C11_ARTIFACT_REGISTRY,
+};
 pub use crate::contracts::{
     canonical_lab_family, evaluate_fhs_access_fail_closed, usf_p7_status_summary,
     usf_p7_status_summary_at, validate_evidence_verdict_fail_closed, UsfEvidenceValidationReport,
@@ -49,7 +54,8 @@ pub use crate::contracts::{
     USF_FREEZE_GATE_CODE, USF_FREEZE_GATE_LABEL, USF_POLICY_AUTHORITY_ID,
 };
 pub use crate::labs_f7::{
-    default_repo_root, verify_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,
+    default_repo_root, verify_c11_binding, verify_hog_cli_c11_binding,
+    verify_hog_perceptron_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,
 };
 pub use usf_contracts::{
     canon as usf_canon, ComponentLifecycleState, ExecutionLifecycleState,

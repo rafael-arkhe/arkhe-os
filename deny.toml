@@ -2,11 +2,10 @@
 unmaintained = "workspace"
 yanked = "warn"
 ignore = [
-    # Dependências transitivas de crates canônicos upstream (arkhe-chain / arkhe) sem patch compatível no grafo atual:
-    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9.10 é transitivo via arkhe-verify-core (arkhe-chain) em modo de verificação pública, sem decriptação/assinatura privada." },
-    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 é transitivo via ed25519-dalek 2.2.0 (arkhe-chain/arkhe); afeta exclusivamente o backend AVX-512, não habilitado em arkhe-os." },
-    { id = "RUSTSEC-2026-0682", reason = "fips204 0.4.6 é transitivo via arkhe-pqc-core 0.2.0 (rafael-arkhe/arkhe); nenhuma entrada explorável conhecida; aguarda bump upstream para fips204 >=0.5.2." },
-    { id = "RUSTSEC-2026-0707", reason = "fips204 0.4.6 é transitivo via arkhe-pqc-core 0.2.0 (verify-only em x86_64/aarch64); afeta apenas alvos embarcados/32-bit com opt-level s/z." },
+    { id = "RUSTSEC-2023-0071", reason = "Transitiva via arkhe-verify-core (rsa ^0.9.8), sem patch na série 0.9.x; usada apenas em verificação de chave pública." },
+    { id = "RUSTSEC-2026-0620", reason = "Transitiva via ed25519-dalek 2.2.0 (curve25519-dalek ^4; série 5.x atualizada para 5.1.1); bug restrito ao backend AVX-512, desabilitado em builds stable padrão." },
+    { id = "RUSTSEC-2026-0682", reason = "Transitiva via arkhe-pqc-core 0.2.0 (fips204 = '=0.4.6'); dependência direta de fips204 proibida e sem entrada disparadora conhecida; aguarda atualização upstream." },
+    { id = "RUSTSEC-2026-0707", reason = "Transitiva via arkhe-pqc-core 0.2.0 (fips204 = '=0.4.6'); builds release x86_64/aarch64/wasm32 não são afetados; aguarda atualização upstream." },
 ]
 
 [licenses]

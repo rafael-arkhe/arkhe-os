@@ -375,4 +375,115 @@ mod tests {
         std::fs::write(&valid_zip, b"PK\x03\x04\x14\x00\x00\x00").unwrap();
         assert!(pytorch_lightning::parse(&valid_zip).is_ok());
     }
+
+    #[test]
+    fn f01_rejects_duplicate_keys_non_finite_and_unknown_fields_in_dsse_and_bundle() {
+        use crate::attestation::bundle::parse_bundle;
+        use crate::attestation::dsse::parse_dsse;
+
+        // DSSE válido continua aceito.
+        let valid_dsse = r#"{
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": "SGVsbG8=",
+            "signatures": [{"sig": "c2ln", "keyid": "k1"}]
+        }"#;
+        assert!(
+            parse_dsse(valid_dsse).is_ok(),
+            "parse_dsse deve aceitar envelope válido"
+        );
+
+        // DSSE com chave duplicada rejeitado sob F0.1.
+        let dup_dsse = r#"{
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": "SGVsbG8=",
+            "payload": "ZmFrZQ==",
+            "signatures": [{"sig": "c2ln", "keyid": "k1"}]
+        }"#;
+        assert!(
+            parse_dsse(dup_dsse).is_err(),
+            "parse_dsse deve rejeitar chave duplicada sob F0.1"
+        );
+
+        // DSSE com número não finito rejeitado sob F0.1.
+        let nan_dsse = r#"{
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": "SGVsbG8=",
+            "signatures": [{"sig": "c2ln", "keyid": "k1"}],
+            "nonce": NaN
+        }"#;
+        assert!(
+            parse_dsse(nan_dsse).is_err(),
+            "parse_dsse deve rejeitar número não finito sob F0.1"
+        );
+
+        // DSSE com campo desconhecido rejeitado por deny_unknown_fields.
+        let unknown_dsse = r#"{
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": "SGVsbG8=",
+            "signatures": [{"sig": "c2ln", "keyid": "k1"}],
+            "extra_field": "unexpected"
+        }"#;
+        assert!(
+            parse_dsse(unknown_dsse).is_err(),
+            "parse_dsse deve rejeitar campo desconhecido"
+        );
+
+        // SigstoreBundle válido continua aceito.
+        let valid_bundle = r#"{
+            "mediaType": "application/vnd.dev.sigstore.bundle+json;version=0.1",
+            "verificationMaterial": {
+                "publicKey": {"hint": "key-hint"},
+                "tlogEntries": [{"logIndex": "1", "logId": {"keyId": "abc"}}]
+            },
+            "messageSignature": {"signature": "c2ln"}
+        }"#;
+        assert!(
+            parse_bundle(valid_bundle).is_ok(),
+            "parse_bundle deve aceitar SigstoreBundle válido"
+        );
+
+        // SigstoreBundle com chave duplicada rejeitado sob F0.1.
+        let dup_bundle = r#"{
+            "mediaType": "application/vnd.dev.sigstore.bundle+json;version=0.1",
+            "verificationMaterial": {
+                "publicKey": {"hint": "key-hint", "hint": "evil-hint"},
+                "tlogEntries": [{"logIndex": "1", "logId": {"keyId": "abc"}}]
+            },
+            "messageSignature": {"signature": "c2ln"}
+        }"#;
+        assert!(
+            parse_bundle(dup_bundle).is_err(),
+            "parse_bundle deve rejeitar chave duplicada sob F0.1"
+        );
+
+        // SigstoreBundle com número não finito rejeitado sob F0.1.
+        let inf_bundle = r#"{
+            "mediaType": "application/vnd.dev.sigstore.bundle+json;version=0.1",
+            "verificationMaterial": {
+                "publicKey": {"hint": "key-hint"},
+                "tlogEntries": [{"logIndex": "1", "logId": {"keyId": "abc"}}]
+            },
+            "messageSignature": {"signature": "c2ln"},
+            "score": Infinity
+        }"#;
+        assert!(
+            parse_bundle(inf_bundle).is_err(),
+            "parse_bundle deve rejeitar número não finito sob F0.1"
+        );
+
+        // SigstoreBundle com campo desconhecido rejeitado por deny_unknown_fields.
+        let unknown_bundle = r#"{
+            "mediaType": "application/vnd.dev.sigstore.bundle+json;version=0.1",
+            "verificationMaterial": {
+                "publicKey": {"hint": "key-hint"},
+                "tlogEntries": [{"logIndex": "1", "logId": {"keyId": "abc"}}]
+            },
+            "messageSignature": {"signature": "c2ln"},
+            "unexpected": true
+        }"#;
+        assert!(
+            parse_bundle(unknown_bundle).is_err(),
+            "parse_bundle deve rejeitar campo desconhecido"
+        );
+    }
 }

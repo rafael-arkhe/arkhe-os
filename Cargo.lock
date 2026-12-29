@@ -560,7 +560,7 @@ source = "git+https://github.com/rafael-arkhe/arkhe-chain?rev=4882b6c17494296176
 dependencies = [
  "arkhe-governance",
  "axum",
- "metrics 0.24.6",
+ "metrics",
  "metrics-exporter-prometheus",
  "opentelemetry",
  "subtle",
@@ -580,7 +580,7 @@ dependencies = [
  "blake3",
  "hex",
  "http-body-util",
- "metrics 0.25.1",
+ "metrics",
  "opentelemetry",
  "opentelemetry_sdk",
  "reqwest 0.13.5",
@@ -3429,16 +3429,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "metrics"
-version = "0.25.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb1b882a87a42420c952fbb7173ff4fa5d380b51eb26c95bf77435811201db7a"
-dependencies = [
- "portable-atomic",
- "rapidhash",
-]
-
-[[package]]
 name = "metrics-exporter-prometheus"
 version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3447,7 +3437,7 @@ dependencies = [
  "base64 0.22.1",
  "evmap",
  "indexmap",
- "metrics 0.24.6",
+ "metrics",
  "metrics-util",
  "quanta",
  "thiserror 2.0.27",
@@ -3462,7 +3452,7 @@ dependencies = [
  "crossbeam-epoch",
  "crossbeam-utils",
  "hashbrown 0.16.1",
- "metrics 0.24.6",
+ "metrics",
  "quanta",
  "rand 0.9.5",
  "rand_xoshiro",

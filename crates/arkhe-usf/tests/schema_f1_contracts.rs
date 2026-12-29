@@ -688,3 +688,316 @@ fn usf_p7_workspace_integration_contracts_are_fail_closed() {
     assert!(!empty_id.accepted);
     assert_eq!(empty_id.verdict, EvidenceVerdict::Invalid);
 }
+
+#[test]
+fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
+    use arkhe_usf::{
+        compute_aos_effect_record_hash, sign_aos_cose_sign1, validate_aos_cddl_contract,
+        verify_aos_effect_hash_chain_link, AosCborValue, AosConformanceError, AosCoseSign1Envelope,
+        AosCoseSign1Verifier, DeterministicCbor, AOS_CBOR_PROFILE, AOS_CONFORMANCE_PACKAGE_VERSION,
+        AOS_COSE_ALG_EDDSA, AOS_COSE_CONTENT_TYPE, AOS_COSE_EXTERNAL_AAD,
+        AOS_COSE_EXTERNAL_AAD_HEX, AOS_COSE_LEGACY_DRAFT_AAD, AOS_DEFAULT_MAX_CBOR_BYTES,
+        AOS_EFFECT_HASH_DOMAIN, AOS_EFFECT_HASH_PROFILE, AOS_EPISTEMIC_STATUS_COMPUTATION,
+        AOS_EPISTEMIC_STATUS_FREEZE, AOS_EPISTEMIC_STATUS_IMPL, AOS_EPISTEMIC_STATUS_SPEC,
+        AOS_EPISTEMIC_STATUS_VECTORS,
+    };
+    use std::path::PathBuf;
+
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
+    let cddl_path = repo_root.join("docs/contracts/aos-core-v0.1.cddl");
+    let vectors_path = repo_root.join("docs/contracts/vectors/aos-cp-vectors-v0.1.json");
+
+    let cddl = std::fs::read_to_string(&cddl_path)
+        .unwrap_or_else(|e| panic!("falha ao ler {}: {e}", cddl_path.display()));
+    validate_aos_cddl_contract(&cddl)
+        .expect("CDDL canônico v0.1 deve satisfazer todos os marcadores");
+
+    // Teste negativo: remover marcador obrigatório no CDDL falha fechado.
+    let corrupted_cddl = cddl.replace("ARKHE-AOS-AUTH-001-v1", "REMOVED");
+    assert!(matches!(
+        validate_aos_cddl_contract(&corrupted_cddl),
+        Err(AosConformanceError::CddlContractIncomplete { .. })
+    ));
+
+    let vectors_raw = std::fs::read_to_string(&vectors_path)
+        .unwrap_or_else(|e| panic!("falha ao ler {}: {e}", vectors_path.display()));
+    let vectors: Value =
+        serde_json::from_str(&vectors_raw).expect("aos-cp-vectors-v0.1.json deve ser JSON válido");
+
+    // 1. Metadados normativos, estado epistêmico estrito e reconciliação de External AAD.
+    assert_eq!(
+        vectors["package_id"].as_str(),
+        Some(AOS_CONFORMANCE_PACKAGE_VERSION)
+    );
+    assert_eq!(vectors["vectors_id"].as_str(), Some("AOS-CP-VECTORS-v0.1"));
+    assert_eq!(vectors["cbor_profile"].as_str(), Some(AOS_CBOR_PROFILE));
+    assert_eq!(
+        vectors["effect_hash_profile"].as_str(),
+        Some(AOS_EFFECT_HASH_PROFILE)
+    );
+    assert_eq!(
+        vectors["epistemic_state"]["specification"].as_str(),
+        Some(AOS_EPISTEMIC_STATUS_SPEC)
+    );
+    assert_eq!(
+        vectors["epistemic_state"]["computation"].as_str(),
+        Some(AOS_EPISTEMIC_STATUS_COMPUTATION)
+    );
+    assert_eq!(
+        vectors["epistemic_state"]["vectors"].as_str(),
+        Some(AOS_EPISTEMIC_STATUS_VECTORS)
+    );
+    assert_eq!(
+        vectors["epistemic_state"]["implementation"].as_str(),
+        Some(AOS_EPISTEMIC_STATUS_IMPL)
+    );
+    assert_eq!(
+        vectors["epistemic_state"]["freeze"].as_str(),
+        Some(AOS_EPISTEMIC_STATUS_FREEZE)
+    );
+    assert_eq!(
+        vectors["external_aad_reconciliation"]["canonical_external_aad_ascii"].as_str(),
+        Some("ARKHE-AOS-AUTH-001-v1")
+    );
+    assert_eq!(
+        vectors["external_aad_reconciliation"]["canonical_external_aad_hex"].as_str(),
+        Some(AOS_COSE_EXTERNAL_AAD_HEX)
+    );
+    assert_eq!(
+        hex::encode(AOS_COSE_EXTERNAL_AAD),
+        AOS_COSE_EXTERNAL_AAD_HEX
+    );
+    assert_eq!(
+        vectors["external_aad_reconciliation"]["revoked_legacy_draft_aad_ascii"].as_str(),
+        Some(AOS_COSE_LEGACY_DRAFT_AAD)
+    );
+
+    // 2. Primitivos CBOR determinísticos (`AOS-CBOR-C14N-1`).
+    let primitives = vectors["cbor_primitives"]
+        .as_array()
+        .expect("cbor_primitives deve ser array");
+    assert!(!primitives.is_empty());
+    for prim in primitives {
+        let id = prim["id"].as_str().expect("id de primitivo");
+        let raw = hex::decode(prim["cbor_hex"].as_str().expect("cbor_hex"))
+            .unwrap_or_else(|e| panic!("hex inválido em {id}: {e}"));
+        let decoded = AosCborValue::decode_det_cbor(&raw, AOS_DEFAULT_MAX_CBOR_BYTES)
+            .unwrap_or_else(|e| panic!("falha ao decodificar primitivo {id}: {e}"));
+        let reencoded = decoded
+            .encode_det_cbor()
+            .unwrap_or_else(|e| panic!("falha ao reserializar primitivo {id}: {e}"));
+        assert_eq!(reencoded, raw, "round-trip CBOR deve ser idêntico em {id}");
+
+        match prim["kind"].as_str().expect("kind") {
+            "int" => {
+                let expected = prim["value"].as_i64().expect("valor inteiro");
+                assert_eq!(decoded, AosCborValue::Int(i128::from(expected)));
+            }
+            "bstr" => {
+                let expected = hex::decode(prim["hex_value"].as_str().expect("hex_value"))
+                    .expect("hex_value válido");
+                assert_eq!(decoded, AosCborValue::Bytes(expected));
+            }
+            "tstr" => {
+                let expected = prim["value"].as_str().expect("tstr value");
+                assert_eq!(decoded, AosCborValue::Text(expected.to_string()));
+            }
+            "int_map_order" => {
+                let expected_keys: Vec<i64> = prim["expected_key_order"]
+                    .as_array()
+                    .expect("expected_key_order")
+                    .iter()
+                    .map(|v| v.as_i64().expect("chave inteira"))
+                    .collect();
+                let AosCborValue::Map(entries) = decoded else {
+                    panic!("primitivo {id} deve decodificar como mapa");
+                };
+                let actual_keys: Vec<i64> = entries.into_iter().map(|(k, _)| k).collect();
+                assert_eq!(actual_keys, expected_keys);
+            }
+            other => panic!("kind desconhecido em cbor_primitives: {other}"),
+        }
+    }
+
+    // 3. Vetores negativos CBOR + validação de tamanho máximo antes de alocar.
+    let neg_vectors = vectors["cbor_negative_vectors"]
+        .as_array()
+        .expect("cbor_negative_vectors deve ser array");
+    assert!(neg_vectors.len() >= 9);
+    for neg in neg_vectors {
+        let id = neg["id"].as_str().expect("id negativo");
+        let expected_err = neg["expected_error"].as_str().expect("expected_error");
+        let raw = hex::decode(neg["cbor_hex"].as_str().expect("cbor_hex")).expect("hex válido");
+        let err = AosCborValue::decode_det_cbor(&raw, AOS_DEFAULT_MAX_CBOR_BYTES)
+            .expect_err(&format!("vetor negativo {id} deve falhar"));
+        assert!(
+            err.to_string().contains(expected_err),
+            "vetor negativo {id}: esperado '{expected_err}', recebido '{err}'"
+        );
+    }
+    let oversized = vec![0u8; 65];
+    assert!(matches!(
+        AosCborValue::decode_det_cbor(&oversized, 64),
+        Err(AosConformanceError::MaxSizeExceeded {
+            actual: 65,
+            max: 64
+        })
+    ));
+
+    // 4. Vetores COSE_Sign1 (299B, 385B, 419B) com Ed25519 puro e External AAD canônico.
+    let cose_vectors = vectors["cose_sign1_vectors"]
+        .as_array()
+        .expect("cose_sign1_vectors deve ser array");
+    assert_eq!(cose_vectors.len(), 3);
+    let mut observed_sizes = Vec::new();
+    for vec_entry in cose_vectors {
+        let id = vec_entry["id"].as_str().expect("id COSE");
+        assert_eq!(
+            vec_entry["computation_status"].as_str(),
+            Some(AOS_EPISTEMIC_STATUS_COMPUTATION)
+        );
+        let expected_len = vec_entry["byte_length"].as_u64().expect("byte_length") as usize;
+        let raw_env =
+            hex::decode(vec_entry["cose_sign1_cbor_hex"].as_str().expect("cose hex")).unwrap();
+        assert_eq!(raw_env.len(), expected_len, "tamanho exato em {id}");
+        observed_sizes.push(raw_env.len());
+
+        let env = AosCoseSign1Envelope::decode_det_cbor(&raw_env, AOS_DEFAULT_MAX_CBOR_BYTES)
+            .unwrap_or_else(|e| panic!("falha ao decodificar envelope COSE {id}: {e}"));
+        assert_eq!(env.encode_det_cbor().unwrap(), raw_env);
+        assert_eq!(env.protected_header.alg, AOS_COSE_ALG_EDDSA);
+        assert_eq!(env.protected_header.content_type, AOS_COSE_CONTENT_TYPE);
+        let expected_kid = hex::decode(vec_entry["kid_hex"].as_str().expect("kid_hex")).unwrap();
+        assert_eq!(env.protected_header.kid, expected_kid);
+
+        let expected_sig_struct = hex::decode(
+            vec_entry["sig_structure_cbor_hex"]
+                .as_str()
+                .expect("sig_struct"),
+        )
+        .unwrap();
+        let built_sig_struct = env
+            .build_sig_structure(AOS_COSE_EXTERNAL_AAD)
+            .expect("Sig_structure determinística");
+        assert_eq!(built_sig_struct, expected_sig_struct);
+
+        let vk_bytes: [u8; 32] = hex::decode(vec_entry["verifying_key_hex"].as_str().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        env.verify_ed25519(&vk_bytes)
+            .unwrap_or_else(|e| panic!("assinatura Ed25519 inválida em {id}: {e}"));
+
+        // Reprodução determinística via seed de teste garante paridade entre Python e Rust.
+        let seed_bytes: [u8; 32] = hex::decode(vec_entry["seed_hex"].as_str().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let resigned = sign_aos_cose_sign1(&seed_bytes, &expected_kid, &env.payload_raw)
+            .expect("reassinatura determinística");
+        assert_eq!(resigned.encode_det_cbor().unwrap(), raw_env);
+
+        // Negativo 1: External AAD legado (`AOS-AUTH-001/v1`) DEVE falhar.
+        assert!(matches!(
+            env.verify_ed25519_with_aad(&vk_bytes, AOS_COSE_LEGACY_DRAFT_AAD.as_bytes()),
+            Err(AosConformanceError::InvalidSignature { .. })
+        ));
+
+        // Negativo 2: adulteração de 1 bit na assinatura DEVE falhar.
+        let mut tampered_sig = env.clone();
+        tampered_sig.signature[0] ^= 0x01;
+        assert!(matches!(
+            tampered_sig.verify_ed25519(&vk_bytes),
+            Err(AosConformanceError::InvalidSignature { .. })
+        ));
+
+        // Negativo 3: adulteração de 1 byte no payload DEVE falhar.
+        let mut tampered_payload = env.clone();
+        let last = tampered_payload.payload_raw.len() - 1;
+        tampered_payload.payload_raw[last] ^= 0x01;
+        assert!(matches!(
+            tampered_payload.verify_ed25519(&vk_bytes),
+            Err(AosConformanceError::InvalidSignature { .. })
+        ));
+    }
+    assert_eq!(observed_sizes, vec![299, 385, 419]);
+
+    // 5. Vetor `revocation-snapshot`.
+    let rev = &vectors["revocation_snapshot_vector"];
+    assert_eq!(
+        rev["computation_status"].as_str(),
+        Some(AOS_EPISTEMIC_STATUS_COMPUTATION)
+    );
+    let rev_raw = hex::decode(rev["cbor_hex"].as_str().unwrap()).unwrap();
+    assert_eq!(rev_raw.len(), rev["byte_length"].as_u64().unwrap() as usize);
+    let rev_val = AosCborValue::decode_det_cbor(&rev_raw, AOS_DEFAULT_MAX_CBOR_BYTES)
+        .expect("revocation-snapshot deve ser DetCBOR válido");
+    assert_eq!(rev_val.encode_det_cbor().unwrap(), rev_raw);
+    let AosCborValue::Map(rev_entries) = rev_val else {
+        panic!("revocation-snapshot deve ser mapa de chaves inteiras");
+    };
+    assert!(rev_entries
+        .iter()
+        .any(|(k, v)| *k == 4 && *v == AosCborValue::Int(2)));
+    assert!(rev_entries
+        .iter()
+        .any(|(k, v)| *k == 5 && *v == AosCborValue::Int(1)));
+    assert_eq!(
+        sha256_digest(&rev_raw),
+        format!("sha256:{}", rev["sha256_hex"].as_str().unwrap())
+    );
+
+    // 6. Vetores do hash chain do Effect Ledger (`AOS-EFFECT-HASH-1`, registros 1 e 2).
+    let chain = &vectors["effect_hash_chain_vectors"];
+    assert_eq!(
+        chain["domain_separator_ascii"].as_str().unwrap().as_bytes(),
+        AOS_EFFECT_HASH_DOMAIN
+    );
+    let records = chain["records"].as_array().expect("records array");
+    assert_eq!(records.len(), 2);
+
+    let mut expected_prev = [0u8; 32];
+    for (idx, rec) in records.iter().enumerate() {
+        assert_eq!(
+            rec["computation_status"].as_str(),
+            Some(AOS_EPISTEMIC_STATUS_COMPUTATION)
+        );
+        assert_eq!(rec["ledger_sequence"].as_u64(), Some((idx + 1) as u64));
+        let prev_hex: [u8; 32] = hex::decode(rec["previous_record_hash_hex"].as_str().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert_eq!(prev_hex, expected_prev);
+
+        let rec_cbor = hex::decode(rec["record_det_cbor_hex"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            rec_cbor.len(),
+            rec["byte_length"].as_u64().unwrap() as usize
+        );
+        let expected_hash: [u8; 32] = hex::decode(rec["record_hash_hex"].as_str().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+
+        let verified_hash =
+            verify_aos_effect_hash_chain_link(&rec_cbor, &expected_prev, &expected_hash)
+                .expect("elo do hash chain deve verificar");
+        assert_eq!(verified_hash, expected_hash);
+        assert_eq!(
+            compute_aos_effect_record_hash(&rec_cbor).unwrap(),
+            expected_hash
+        );
+
+        // Negativo: hash anterior adulterado DEVE falhar.
+        let mut wrong_prev = expected_prev;
+        wrong_prev[0] ^= 0xff;
+        assert!(matches!(
+            verify_aos_effect_hash_chain_link(&rec_cbor, &wrong_prev, &expected_hash),
+            Err(AosConformanceError::HashChainMismatch { .. })
+        ));
+
+        expected_prev = verified_hash;
+    }
+}

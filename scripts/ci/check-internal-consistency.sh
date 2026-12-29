@@ -101,8 +101,8 @@ if [ "$legacy_url_found" -ne 0 ]; then
     exit 1
 fi
 
-# 6. Confirmar varredura Trivy fail-closed pinada em SHA-40 nos workflows de packaging, security e release
-echo "6. Verificando passo Trivy fail-closed (SHA-40 + exit-code: '1') em packaging.yml, security.yml e release.yml..."
+# 6. Confirmar varredura Trivy fail-closed pinada em SHA-40 em security.yml e no fluxo unificado pré-push de container
+echo "6. Verificando Trivy fail-closed (SHA-40 + exit-code: '1') em security.yml e fluxo unificado de container em packaging.yml/release.yml..."
 trivy_missing=0
 
 check_trivy_workflow() {
@@ -123,51 +123,53 @@ check_trivy_workflow() {
     fi
 }
 
-check_trivy_before_push() {
-    local rel_wf="$1"
-    local job_name="$2"
+check_reusable_container_publish() {
+    local rel_wf=".github/workflows/reusable-container-publish.yml"
     local wf_file="$REPO_ROOT/$rel_wf"
-    [ -f "$wf_file" ] || return 0
+    check_trivy_workflow "$rel_wf"
+    [ -f "$wf_file" ] || return
 
-    if ! awk -v job="$job_name" '
-        BEGIN {
-            in_job = 0
-            found_job = 0
-            trivy_line = 0
-            push_line = 0
-            job_re = "^[[:space:]]{2}" job ":[[:space:]]*(#.*)?$"
-        }
-        $0 ~ job_re {
-            in_job = 1
-            found_job = 1
-            next
-        }
-        in_job && (/^[[:space:]]{2}[A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ || /^[^[:space:]#]/) {
-            in_job = 0
-        }
-        in_job {
-            if (trivy_line == 0 && $0 ~ /^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*aquasecurity\/trivy-action@[0-9a-f]{40}([[:space:]]|$|#)/) {
-                trivy_line = NR
-            }
-            if (push_line == 0 && $0 ~ /^[[:space:]]*push:[[:space:]]*true([[:space:]]*#.*)?$/) {
-                push_line = NR
-            }
-        }
-        END {
-            if (!found_job || trivy_line == 0 || push_line == 0 || trivy_line >= push_line) {
-                exit 1
-            }
-        }
-    ' "$wf_file"; then
-        echo "Erro: '$rel_wf' (job '$job_name') deve executar 'aquasecurity/trivy-action@<SHA40>' antes de 'push: true'!"
+    if ! grep -Eq "^[[:space:]]*severity:[[:space:]]*['\"]?HIGH,CRITICAL['\"]?([[:space:]]*#.*)?$" "$wf_file"; then
+        echo "Erro: '$rel_wf' deve declarar 'severity: HIGH,CRITICAL' na varredura Trivy!"
+        trivy_missing=1
+    fi
+
+    local load_line trivy_line push_line
+    load_line="$(grep -nE '^[[:space:]]*load:[[:space:]]*true([[:space:]]*#.*)?$' "$wf_file" | head -n 1 | cut -d: -f1 || true)"
+    trivy_line="$(grep -nE '^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*aquasecurity/trivy-action@[0-9a-f]{40}([[:space:]]|$|#)' "$wf_file" | head -n 1 | cut -d: -f1 || true)"
+    push_line="$(grep -nE '^[[:space:]]*push:[[:space:]]*true([[:space:]]*#.*)?$' "$wf_file" | head -n 1 | cut -d: -f1 || true)"
+
+    if [ -z "$load_line" ] || [ -z "$push_line" ]; then
+        echo "Erro: '$rel_wf' deve executar build local ('load: true') antes do push ('push: true')!"
+        trivy_missing=1
+    elif [ -n "$trivy_line" ] && { [ "$load_line" -ge "$trivy_line" ] || [ "$trivy_line" -ge "$push_line" ]; }; then
+        echo "Erro: '$rel_wf' deve executar varredura Trivy pré-push (ordem obrigatória: load: true -> trivy-action -> push: true)!"
         trivy_missing=1
     fi
 }
 
-check_trivy_workflow ".github/workflows/packaging.yml"
+check_container_publish_caller() {
+    local rel_wf="$1"
+    local wf_file="$REPO_ROOT/$rel_wf"
+    if [ ! -f "$wf_file" ]; then
+        echo "Erro: Workflow obrigatório '$rel_wf' não encontrado!"
+        trivy_missing=1
+        return
+    fi
+    if ! grep -Eq "^[[:space:]]*uses:[[:space:]]*['\"]?\./\.github/workflows/reusable-container-publish\.yml['\"]?([[:space:]]*#.*)?$" "$wf_file"; then
+        echo "Erro: '$rel_wf' deve delegar a publicação de container para './.github/workflows/reusable-container-publish.yml'!"
+        trivy_missing=1
+    fi
+    if grep -Eq '^[[:space:]]*push:[[:space:]]*true([[:space:]]*#.*)?$' "$wf_file"; then
+        echo "Erro: '$rel_wf' não deve executar 'push: true' diretamente; delegue para './.github/workflows/reusable-container-publish.yml'!"
+        trivy_missing=1
+    fi
+}
+
 check_trivy_workflow ".github/workflows/security.yml"
-check_trivy_workflow ".github/workflows/release.yml"
-check_trivy_before_push ".github/workflows/release.yml" "publish-container"
+check_reusable_container_publish
+check_container_publish_caller ".github/workflows/packaging.yml"
+check_container_publish_caller ".github/workflows/release.yml"
 
 if [ "$trivy_missing" -ne 0 ]; then
     exit 1

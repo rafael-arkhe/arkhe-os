@@ -648,3 +648,137 @@ fn cli_enforces_stage5_failsafe_l4_stage7_lipo_l5_and_stage8_preflight_l6() {
         "FPV_STAGE8_POST_CRASH_SEQUENCE_INVALID",
     );
 }
+
+fn deep_merge_json(base: &mut Value, patch: &Value) {
+    if let (Some(base_map), Some(patch_map)) = (base.as_object_mut(), patch.as_object()) {
+        for (key, value) in patch_map {
+            match base_map.get_mut(key) {
+                Some(existing) if existing.is_object() && value.is_object() => {
+                    deep_merge_json(existing, value);
+                }
+                _ => {
+                    base_map.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    }
+}
+
+fn run_python_validator_raw(raw_payload: &str) -> (i32, String, String) {
+    let file = NamedTempFile::new().expect("criar arquivo temporário para validator.py");
+    std::fs::write(file.path(), raw_payload).expect("gravar payload para validator.py");
+
+    let validator_path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../aerial-fpv-labs/validator.py");
+
+    let output = Command::new("python3")
+        .arg(&validator_path)
+        .arg(file.path())
+        .output()
+        .expect("executar aerial-fpv-labs/validator.py via python3");
+
+    let code = output.status.code().unwrap_or(-1);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (code, stdout, stderr)
+}
+
+#[test]
+fn differential_parity_between_arkhe_fpv_gate_and_python_validator() {
+    let vectors_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../aerial-fpv-labs/fpv_differential_vectors.json");
+    let raw_suite = std::fs::read_to_string(&vectors_path)
+        .expect("ler aerial-fpv-labs/fpv_differential_vectors.json");
+    let suite: Value =
+        serde_json::from_str(&raw_suite).expect("parsear fpv_differential_vectors.json");
+
+    let base_rust = &suite["base_rust_manifest"];
+    let base_python = &suite["base_python_manifest"];
+    let vectors = suite["vectors"]
+        .as_array()
+        .expect("campo `vectors` deve ser lista JSON");
+    assert!(
+        !vectors.is_empty(),
+        "suíte diferencial deve conter ao menos um vetor"
+    );
+
+    for vector in vectors {
+        let id = vector["id"].as_str().expect("id do vetor");
+        let expected = vector["expected"].as_str().expect("expected do vetor");
+
+        if expected == "parse_error" {
+            let needle = vector["duplicate_key_needle"]
+                .as_str()
+                .expect("duplicate_key_needle");
+            let replacement = vector["duplicate_key_replacement"]
+                .as_str()
+                .expect("duplicate_key_replacement");
+
+            let rust_raw = serde_json::to_string_pretty(base_rust)
+                .expect("serializar base_rust")
+                .replacen(needle, replacement, 1);
+            let py_raw = serde_json::to_string_pretty(base_python)
+                .expect("serializar base_python")
+                .replacen(needle, replacement, 1);
+
+            let (rust_code, _, rust_stderr) = run_cli_raw(&rust_raw, "json");
+            let (py_code, _, py_stderr) = run_python_validator_raw(&py_raw);
+            assert_eq!(
+                rust_code, 1,
+                "vetor `{id}`: arkhe-fpv-gate deveria retornar parse_error (exit 1); stderr={rust_stderr}"
+            );
+            assert_eq!(
+                py_code, 2,
+                "vetor `{id}`: validator.py deveria retornar parse_error (exit 2); stderr={py_stderr}"
+            );
+            continue;
+        }
+
+        let mut rust_manifest = base_rust.clone();
+        if let Some(patch) = vector.get("rust_patch") {
+            deep_merge_json(&mut rust_manifest, patch);
+        }
+        let mut py_manifest = base_python.clone();
+        if let Some(patch) = vector.get("python_patch") {
+            deep_merge_json(&mut py_manifest, patch);
+        }
+
+        let (rust_code, rust_verdict) = run_cli_json(&rust_manifest);
+        let py_raw = serde_json::to_string(&py_manifest).expect("serializar py_manifest");
+        let (py_code, py_stdout, py_stderr) = run_python_validator_raw(&py_raw);
+        assert!(
+            py_stderr.is_empty(),
+            "vetor `{id}`: erro inesperado em validator.py: {py_stderr}"
+        );
+        let py_report: Value =
+            serde_json::from_str(&py_stdout).expect("stdout do validator.py deve ser JSON válido");
+
+        match expected {
+            "approved" => {
+                assert_eq!(
+                    rust_code, 0,
+                    "vetor `{id}` deveria aprovar em Rust; veredito={rust_verdict:?}"
+                );
+                assert_eq!(rust_verdict.decision, FpvGateDecision::Approved);
+                assert_eq!(
+                    py_code, 0,
+                    "vetor `{id}` deveria aprovar em Python; report={py_report}"
+                );
+                assert_eq!(py_report["passed"], json!(true));
+            }
+            "rejected" => {
+                assert_eq!(
+                    rust_code, 2,
+                    "vetor `{id}` deveria rejeitar em Rust; veredito={rust_verdict:?}"
+                );
+                assert_eq!(rust_verdict.decision, FpvGateDecision::Rejected);
+                assert_eq!(
+                    py_code, 1,
+                    "vetor `{id}` deveria rejeitar em Python; report={py_report}"
+                );
+                assert_eq!(py_report["passed"], json!(false));
+            }
+            other => panic!("valor inesperado em `expected`: {other}"),
+        }
+    }
+}

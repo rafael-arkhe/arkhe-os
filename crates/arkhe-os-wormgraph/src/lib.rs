@@ -10,6 +10,10 @@ pub use arkhe_core::{
     Digest32,
 };
 pub use arkhe_wormgraph::WormGraph as CanonicalWormGraph;
+pub use record::{
+    validate_effect_transition, EffectRecord, EffectState, EffectTransitionContext,
+    EffectTransitionError, OutcomeReport,
+};
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

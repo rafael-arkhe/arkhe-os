@@ -3,8 +3,8 @@ use std::io::Write;
 use std::path::Path;
 
 use arkhe_os_wormgraph::wal::{
-    recover as recover_legacy_segment, WalConfig, WalEntry, WriteAheadLog, DB_FILE_NAME,
-    LEGACY_WAL_DIR_NAME,
+    recover as recover_legacy_segment, RecoveryAuditEvent, WalConfig, WalEntry, WriteAheadLog,
+    DB_FILE_NAME, LEGACY_WAL_DIR_NAME,
 };
 use arkhe_os_wormgraph::WormGraph;
 use rusqlite::Connection;
@@ -437,10 +437,16 @@ fn test_legacy_segment_recovery_truncates_partial_and_rejects_mid_file_corruptio
         file.write_all(&[0x01, 0x02]).unwrap();
         file.sync_all().unwrap();
     }
-    assert_eq!(
-        recover_legacy_segment(&partial_path).unwrap(),
-        vec![b"valid-entry".to_vec()]
-    );
+    let outcome1 = recover_legacy_segment(&partial_path).unwrap();
+    assert_eq!(outcome1.payloads, vec![b"valid-entry".to_vec()]);
+    assert!(outcome1.report.audit_events.iter().any(|ev| matches!(
+        ev,
+        RecoveryAuditEvent::WalTailTruncated {
+            valid_offset,
+            discarded_bytes: 2,
+            ..
+        } if *valid_offset == valid_len
+    )));
     assert_eq!(std::fs::metadata(&partial_path).unwrap().len(), valid_len);
 
     {
@@ -450,10 +456,16 @@ fn test_legacy_segment_recovery_truncates_partial_and_rejects_mid_file_corruptio
         file.write_all(b"abc").unwrap();
         file.sync_all().unwrap();
     }
-    assert_eq!(
-        recover_legacy_segment(&partial_path).unwrap(),
-        vec![b"valid-entry".to_vec()]
-    );
+    let outcome2 = recover_legacy_segment(&partial_path).unwrap();
+    assert_eq!(outcome2.payloads, vec![b"valid-entry".to_vec()]);
+    assert!(outcome2.report.audit_events.iter().any(|ev| matches!(
+        ev,
+        RecoveryAuditEvent::WalTailTruncated {
+            valid_offset,
+            discarded_bytes: 11,
+            ..
+        } if *valid_offset == valid_len
+    )));
     assert_eq!(std::fs::metadata(&partial_path).unwrap().len(), valid_len);
 
     // Caso 2: corrupção de checksum no meio do segmento legado falha sem truncar nem mover.

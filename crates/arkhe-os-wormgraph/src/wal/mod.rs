@@ -3,7 +3,13 @@ pub mod recovery;
 pub mod rotation;
 
 pub use entry::WalEntry;
-pub use recovery::recover;
+pub use recovery::{
+    can_auto_replay_after_crash, compute_ledger_head_digest, reconcile_effect_after_crash, recover,
+    recover_with_context, DispatchRequest, EffectIntentRecord, EffectStatus, IdempotencyMode,
+    OsSystemState, ReconciliationAction, ReconciliationEntry, RecoveryAuditEvent, RecoveryContext,
+    RecoveryError, RecoveryExitChecklist, RecoveryReport, RecoveryRequest, SystemTransitionReceipt,
+    WalRecoveryOutcome, AOS_RECOVERY_CONTRACT_VERSION,
+};
 pub use rotation::WalConfig;
 
 use std::fs::{File, OpenOptions, TryLockError};
@@ -188,7 +194,22 @@ impl WriteAheadLog {
                 )
             })?;
             let path = self.config.dir.join(format!("wal.{idx}"));
-            let segment_payloads = recovery::recover(&path)?;
+            let outcome = recovery::recover(&path)?;
+            if matches!(
+                outcome.report.resulting_state,
+                OsSystemState::Halted | OsSystemState::Containment
+            ) || !outcome.report.exit_checklist.ledger_integrity_verified
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "falha fail-closed na recuperação do segmento WAL legado wal.{idx}: estado {:?} (eventos={})",
+                        outcome.report.resulting_state,
+                        outcome.report.audit_events.len()
+                    ),
+                ));
+            }
+            let segment_payloads = outcome.payloads;
             let content_hash = compute_legacy_segment_hash(&segment_payloads);
             segments.push(RecoveredLegacySegment {
                 idx,

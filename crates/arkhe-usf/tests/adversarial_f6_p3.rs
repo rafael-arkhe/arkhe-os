@@ -28,7 +28,10 @@ use arkhe_usf::labs_p3::{
 };
 use arkhe_usf::orchestrator::BuildOrchestrator;
 use arkhe_usf::store::ArtifactStore;
-use arkhe_usf::{default_repo_root, C11ArtifactBinding, C11SanitizerEvidence};
+use arkhe_usf::{
+    default_repo_root, verify_all_c11_bindings, C11ArtifactBinding, C11SanitizerEvidence,
+    C11_ARTIFACT_REGISTRY,
+};
 
 fn default_budget() -> ResourceBudget {
     ResourceBudget {
@@ -1504,18 +1507,21 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
     let parsed18: EditorCommitReceipt = parse_closed_json(&stored18.canonical_bytes).unwrap();
     assert_eq!(parsed18, r18);
 
-    // 6. Cobertura 5/5: todos os arquivos .c em c-systems-labs/src/ possuem C11ArtifactBinding ativo
-    let b04 = Lab04HttpServerC11::verify_c11_binding(&repo_root).unwrap();
-    let b24 = Lab24MemoryAllocatorC11::verify_c11_binding(&repo_root).unwrap();
-    let bound_sources: BTreeSet<String> = [
-        b04.source_path,
-        b24.source_path,
-        b06.source_path.clone(),
-        b15.source_path.clone(),
-        b18.source_path.clone(),
-    ]
-    .into_iter()
-    .collect();
+    // 6. Cobertura 100% via catálogo único C11_ARTIFACT_REGISTRY: todos os arquivos .c em
+    // c-systems-labs/src/ possuem C11ArtifactBinding ativo e paridade com os métodos de cada lab
+    let all_bindings = verify_all_c11_bindings(&repo_root).unwrap();
+    assert_eq!(
+        all_bindings.len(),
+        C11_ARTIFACT_REGISTRY.len(),
+        "verify_all_c11_bindings deve retornar exatamente um vínculo por entrada de C11_ARTIFACT_REGISTRY"
+    );
+    let bound_sources: BTreeSet<String> =
+        all_bindings.iter().map(|b| b.source_path.clone()).collect();
+    assert_eq!(
+        bound_sources.len(),
+        C11_ARTIFACT_REGISTRY.len(),
+        "C11_ARTIFACT_REGISTRY não pode conter entradas duplicadas para o mesmo fonte .c"
+    );
     let disk_sources: BTreeSet<String> = fs::read_dir(repo_root.join("c-systems-labs/src"))
         .expect("falha ao listar c-systems-labs/src")
         .filter_map(|entry| {
@@ -1532,7 +1538,64 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
         .collect();
     assert_eq!(
         bound_sources, disk_sources,
-        "todos os 5 fontes C11 em c-systems-labs/src/ devem estar cobertos por C11ArtifactBinding"
+        "todos os fontes C11 em c-systems-labs/src/ devem estar cobertos por C11_ARTIFACT_REGISTRY"
+    );
+
+    // Paridade exata dos bindings delegados pelos labs e validação dos 2 módulos HOG C11
+    let b04 = Lab04HttpServerC11::verify_c11_binding(&repo_root).unwrap();
+    let b24 = Lab24MemoryAllocatorC11::verify_c11_binding(&repo_root).unwrap();
+    assert!(all_bindings.contains(&b04));
+    assert!(all_bindings.contains(&b24));
+    assert!(all_bindings.contains(b06));
+    assert!(all_bindings.contains(b15));
+    assert!(all_bindings.contains(b18));
+
+    let hog_hdr_digest = sha256_digest(
+        &fs::read(repo_root.join("c-systems-labs/include/arkhe_hog_perceptron.h"))
+            .expect("falha ao ler arkhe_hog_perceptron.h"),
+    );
+    let hog_perc_src_digest = sha256_digest(
+        &fs::read(repo_root.join("c-systems-labs/src/arkhe_hog_perceptron.c"))
+            .expect("falha ao ler arkhe_hog_perceptron.c"),
+    );
+    let hog_cli_src_digest = sha256_digest(
+        &fs::read(repo_root.join("c-systems-labs/src/arkhe_hog_cli.c"))
+            .expect("falha ao ler arkhe_hog_cli.c"),
+    );
+    let b_hog_perc = all_bindings
+        .iter()
+        .find(|b| b.source_path == "c-systems-labs/src/arkhe_hog_perceptron.c")
+        .expect("arkhe_hog_perceptron.c deve estar coberto por C11_ARTIFACT_REGISTRY");
+    assert_eq!(b_hog_perc.c_standard, "c11");
+    assert_eq!(
+        b_hog_perc.header_path,
+        "c-systems-labs/include/arkhe_hog_perceptron.h"
+    );
+    assert_eq!(b_hog_perc.header_sha256, hog_hdr_digest);
+    assert_eq!(b_hog_perc.source_sha256, hog_perc_src_digest);
+    assert_eq!(
+        b_hog_perc.sanitizers_required,
+        vec!["address".to_string(), "undefined".to_string()]
+    );
+
+    let b_hog_cli = all_bindings
+        .iter()
+        .find(|b| b.source_path == "c-systems-labs/src/arkhe_hog_cli.c")
+        .expect("arkhe_hog_cli.c deve estar coberto por C11_ARTIFACT_REGISTRY");
+    assert_eq!(b_hog_cli.c_standard, "c11");
+    assert_eq!(
+        b_hog_cli.header_path,
+        "c-systems-labs/include/arkhe_hog_perceptron.h"
+    );
+    assert_eq!(b_hog_cli.header_sha256, hog_hdr_digest);
+    assert_eq!(b_hog_cli.source_sha256, hog_cli_src_digest);
+    assert_eq!(
+        b_hog_cli.sanitizers_required,
+        vec![
+            "address".to_string(),
+            "undefined".to_string(),
+            "thread".to_string()
+        ]
     );
 
     // 7. Adversariais fail-closed: raiz sem arquivos, símbolo ausente no cabeçalho e fonte vazio
@@ -1542,7 +1605,11 @@ fn c11_artifact_binding_hash_headers_for_lab06_lab07_lab15_lab18_fail_closed() {
     fs::create_dir_all(tmp_root.join("c-systems-labs/include")).unwrap();
     fs::create_dir_all(tmp_root.join("c-systems-labs/src")).unwrap();
 
-    // 7a. Arquivos ausentes -> Err(ArtifactIntegrity) em todos os 4 labs; LAB-18 sem mutação
+    // 7a. Arquivos ausentes -> Err(ArtifactIntegrity) no catálogo único e em todos os 4 labs; LAB-18 sem mutação
+    assert!(matches!(
+        verify_all_c11_bindings(&tmp_root),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
     assert!(matches!(
         Lab06ExprCompiler::verify_c11_binding(&tmp_root),
         Err(UsfError::ArtifactIntegrity { .. })

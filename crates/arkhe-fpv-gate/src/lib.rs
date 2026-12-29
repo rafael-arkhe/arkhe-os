@@ -15,11 +15,20 @@ pub const FPV_GATE_SCHEMA_VERSION: &str = "arkhe.fpv.gate.v1";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FpvAirframeClass {
+    /// Micro quadricóptero com dutos (*tiny whoop*, `< 2.5"`, 1S `10000–30000KV` ou 2S `6000–15000KV`).
+    #[serde(rename = "tiny_whoop")]
+    TinyWhoop,
+    /// Micro quadricóptero 3 polegadas (3S `3600–5500KV`, 4S `3000–4500KV` ou 6S `2400–3200KV`).
+    #[serde(rename = "micro_3_inch")]
+    Micro3Inch,
     /// Quadricóptero 5 polegadas alimentado em 6S (`1600–2100KV`).
     FiveInch6s,
     /// Quadricóptero 5 polegadas alimentado em 4S (`2300–2800KV`).
     FiveInch4s,
-    /// Quadricóptero 7 polegadas longo alcance em 6S (`1200–1450KV`, referência `~1300KV`).
+    /// Quadricóptero de corrida 5 polegadas (6S `1600–2100KV` ou 4S `2300–2800KV`, empuxo-peso `>= 10:1`).
+    #[serde(rename = "racing_5_inch")]
+    Racing5Inch,
+    /// Quadricóptero 7 polegadas longo alcance em 6S (`1100–1500KV`, referência `~1300KV`).
     SevenInch6s,
 }
 
@@ -31,6 +40,17 @@ pub enum FpvFlightProfile {
     Cruise,
     /// Voo acrobático/freestyle (`empuxo-peso >= 5:1`).
     Freestyle,
+    /// Voo de corrida (*racing*, `empuxo-peso >= 10:1`).
+    Racing,
+}
+
+/// Modo de voo inicial configurado na controladora de voo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InitialFlightMode {
+    Angle,
+    Horizon,
+    Acro,
 }
 
 /// Ecossistema de vídeo FPV (sistemas não intercambiáveis entre óculos e VTX).
@@ -196,6 +216,18 @@ pub struct RegulatoryCompliance {
     pub visual_observer_assigned: bool,
 }
 
+/// Evidências de operação de voo, treino em simulador e procedimento pós-queda.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlightOpsEvidence {
+    /// Tempo acumulado de treino pré-voo em simulador (em minutos, obrigatório `> 0`).
+    pub simulator_minutes_completed: u32,
+    /// Modo de voo inicial configurado para o primeiro voo (obrigatório `angle`).
+    pub initial_flight_mode: InitialFlightMode,
+    /// Sequência pós-queda obrigatória (`["disarm", "disconnect_lipo", "inspect"]`).
+    pub post_crash_sequence: Vec<String>,
+}
+
 /// Manifesto fechado de construção, bancada, telemetria LiPo e pré-voo FPV.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -206,15 +238,15 @@ pub struct FpvBuildManifest {
     pub build_id: String,
     /// Classe estrutural da aeronave (tamanho da hélice e contagem de células).
     pub airframe_class: FpvAirframeClass,
-    /// Perfil de voo (`cruise` ou `freestyle`).
+    /// Perfil de voo (`cruise`, `freestyle` ou `racing`).
     pub flight_profile: FpvFlightProfile,
     /// Peso total pronto para voo (*All-Up Weight*) em gramas (`> 0`).
     pub all_up_weight_grams: u32,
-    /// Contagem de células em série (`S`) especificada para o conjunto (`4` ou `6`).
+    /// Contagem de células em série (`S`) especificada para o conjunto.
     pub battery_cells: u8,
     /// Constante de velocidade do motor em `KV`.
     pub motor_kv: u32,
-    /// Razão empuxo-peso em milésimos (ex.: `2000` = `2.0:1`, `5000` = `5.0:1`).
+    /// Razão empuxo-peso em milésimos (ex.: `2000` = `2.0:1`, `5000` = `5.0:1`, `10000` = `10.0:1`).
     pub thrust_to_weight_milli: u32,
     /// Ecossistema de vídeo instalado no VTX/Air Unit.
     pub vtx_system: VideoSystem,
@@ -238,6 +270,8 @@ pub struct FpvBuildManifest {
     pub lipo_telemetry: LipoTelemetry,
     /// Evidências de conformidade regulatória.
     pub regulatory: RegulatoryCompliance,
+    /// Evidências de treino em simulador, modo inicial `Angle` e procedimento pós-queda.
+    pub flight_ops: FlightOpsEvidence,
 }
 
 /// Identificador canônico de cada uma das 8 etapas do portão FPV.
@@ -341,8 +375,12 @@ pub const LIPO_MAX_CELL_DELTA_MV: u16 = 100;
 /// Limites de razão empuxo-peso (em milésimos) e limiar regulatório de peso (em gramas).
 pub const MIN_THRUST_TO_WEIGHT_CRUISE_MILLI: u32 = 2_000;
 pub const MIN_THRUST_TO_WEIGHT_FREESTYLE_MILLI: u32 = 5_000;
+pub const MIN_THRUST_TO_WEIGHT_RACING_MILLI: u32 = 10_000;
 pub const REGULATORY_REGISTRATION_THRESHOLD_GRAMS: u32 = 250;
 pub const MIN_ELRS_MAJOR_VERSION: u16 = 3;
+
+/// Sequência pós-queda canônica obrigatória.
+pub const EXPECTED_POST_CRASH_SEQUENCE: [&str; 3] = ["disarm", "disconnect_lipo", "inspect"];
 
 const ALL_STAGES: [FpvStageId; 8] = [
     FpvStageId::Stage1ArchitectureCompatibility,
@@ -365,26 +403,68 @@ const ALL_LOCKS: [SafetyLockId; 6] = [
 ];
 
 impl FpvAirframeClass {
-    /// Retorna a contagem de células em série (`S`) esperada para a classe da aeronave.
+    /// Retorna a contagem principal de células em série (`S`) esperada para a classe da aeronave.
     pub const fn expected_battery_cells(self) -> u8 {
         match self {
-            Self::FiveInch6s | Self::SevenInch6s => 6,
-            Self::FiveInch4s => 4,
+            Self::TinyWhoop => 1,
+            Self::Micro3Inch | Self::FiveInch4s => 4,
+            Self::FiveInch6s | Self::Racing5Inch | Self::SevenInch6s => 6,
         }
     }
 
-    /// Retorna a faixa normativa `(min_kv, max_kv)` de motor para a classe da aeronave.
+    /// Retorna todas as contagens de células em série (`S`) homologadas para a classe.
+    pub const fn supported_battery_cells(self) -> &'static [u8] {
+        match self {
+            Self::TinyWhoop => &[1, 2],
+            Self::Micro3Inch => &[3, 4, 6],
+            Self::FiveInch6s | Self::SevenInch6s => &[6],
+            Self::FiveInch4s => &[4],
+            Self::Racing5Inch => &[4, 6],
+        }
+    }
+
+    /// Retorna a faixa normativa `(min_kv, max_kv)` de motor para a classe e contagem de células.
+    pub const fn kv_range_for_cells(self, battery_cells: u8) -> Option<(u32, u32)> {
+        match (self, battery_cells) {
+            (Self::TinyWhoop, 1) => Some((10_000, 30_000)),
+            (Self::TinyWhoop, 2) => Some((6_000, 15_000)),
+            (Self::Micro3Inch, 3) => Some((3_600, 5_500)),
+            (Self::Micro3Inch, 4) => Some((3_000, 4_500)),
+            (Self::Micro3Inch, 6) => Some((2_400, 3_200)),
+            (Self::FiveInch6s, 6) => Some((1_600, 2_100)),
+            (Self::FiveInch4s, 4) => Some((2_300, 2_800)),
+            (Self::Racing5Inch, 6) => Some((1_600, 2_100)),
+            (Self::Racing5Inch, 4) => Some((2_300, 2_800)),
+            (Self::SevenInch6s, 6) => Some((1_100, 1_500)),
+            _ => None,
+        }
+    }
+
+    /// Retorna a faixa normativa principal `(min_kv, max_kv)` de motor para a classe da aeronave.
     pub const fn kv_range(self) -> (u32, u32) {
         match self {
-            Self::FiveInch6s => (1_600, 2_100),
+            Self::TinyWhoop => (10_000, 30_000),
+            Self::Micro3Inch => (3_000, 4_500),
+            Self::FiveInch6s | Self::Racing5Inch => (1_600, 2_100),
             Self::FiveInch4s => (2_300, 2_800),
-            Self::SevenInch6s => (1_200, 1_450),
+            Self::SevenInch6s => (1_100, 1_500),
         }
     }
 
     /// Indica se a classe corresponde a um frame estrutural de 5 polegadas.
     pub const fn is_five_inch(self) -> bool {
-        matches!(self, Self::FiveInch6s | Self::FiveInch4s)
+        matches!(
+            self,
+            Self::FiveInch6s | Self::FiveInch4s | Self::Racing5Inch
+        )
+    }
+
+    /// Indica se a classe proíbe frame estrutural em plástico rígido impresso em 3D (`>= 5"`).
+    pub const fn forbids_rigid_printed_frame(self) -> bool {
+        matches!(
+            self,
+            Self::FiveInch6s | Self::FiveInch4s | Self::Racing5Inch | Self::SevenInch6s
+        )
     }
 }
 
@@ -527,37 +607,50 @@ fn evaluate_stage_1(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
         );
     }
 
-    let expected_cells = manifest.airframe_class.expected_battery_cells();
-    if manifest.battery_cells != expected_cells {
-        push_violation(
-            violations,
-            "FPV_BATTERY_CELLS_MISMATCH",
-            stage,
-            None,
-            format!(
-                "Contagem de células `{}`S incompatível com a classe `{:?}` (esperado `{}`S).",
-                manifest.battery_cells, manifest.airframe_class, expected_cells
-            ),
-        );
+    match manifest
+        .airframe_class
+        .kv_range_for_cells(manifest.battery_cells)
+    {
+        None => {
+            push_violation(
+                violations,
+                "FPV_BATTERY_CELLS_MISMATCH",
+                stage,
+                None,
+                format!(
+                    "Contagem de células `{}`S incompatível com a classe `{:?}` (suportado: `{:?}`S).",
+                    manifest.battery_cells,
+                    manifest.airframe_class,
+                    manifest.airframe_class.supported_battery_cells()
+                ),
+            );
+        }
+        Some((min_kv, max_kv)) => {
+            if !(min_kv..=max_kv).contains(&manifest.motor_kv) {
+                push_violation(
+                    violations,
+                    "FPV_MOTOR_KV_OUT_OF_RANGE",
+                    stage,
+                    None,
+                    format!(
+                        "Motor `{}KV` fora da faixa segura `{min_kv}..={max_kv}KV` para `{:?}` em `{}S`.",
+                        manifest.motor_kv, manifest.airframe_class, manifest.battery_cells
+                    ),
+                );
+            }
+        }
     }
 
-    let (min_kv, max_kv) = manifest.airframe_class.kv_range();
-    if !(min_kv..=max_kv).contains(&manifest.motor_kv) {
-        push_violation(
-            violations,
-            "FPV_MOTOR_KV_OUT_OF_RANGE",
-            stage,
-            None,
-            format!(
-                "Motor `{}KV` fora da faixa segura `{min_kv}..={max_kv}KV` para `{:?}`.",
-                manifest.motor_kv, manifest.airframe_class
-            ),
-        );
-    }
-
-    let min_tw = match manifest.flight_profile {
-        FpvFlightProfile::Cruise => MIN_THRUST_TO_WEIGHT_CRUISE_MILLI,
-        FpvFlightProfile::Freestyle => MIN_THRUST_TO_WEIGHT_FREESTYLE_MILLI,
+    let min_tw = if manifest.airframe_class == FpvAirframeClass::Racing5Inch
+        || manifest.flight_profile == FpvFlightProfile::Racing
+    {
+        MIN_THRUST_TO_WEIGHT_RACING_MILLI
+    } else {
+        match manifest.flight_profile {
+            FpvFlightProfile::Cruise => MIN_THRUST_TO_WEIGHT_CRUISE_MILLI,
+            FpvFlightProfile::Freestyle => MIN_THRUST_TO_WEIGHT_FREESTYLE_MILLI,
+            FpvFlightProfile::Racing => MIN_THRUST_TO_WEIGHT_RACING_MILLI,
+        }
     };
     if manifest.thrust_to_weight_milli < min_tw {
         push_violation(
@@ -566,8 +659,8 @@ fn evaluate_stage_1(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             stage,
             None,
             format!(
-                "Razão empuxo-peso `{}m` abaixo do mínimo `{min_tw}m` para perfil `{:?}`.",
-                manifest.thrust_to_weight_milli, manifest.flight_profile
+                "Razão empuxo-peso `{}m` abaixo do mínimo `{min_tw}m` para classe `{:?}` e perfil `{:?}`.",
+                manifest.thrust_to_weight_milli, manifest.airframe_class, manifest.flight_profile
             ),
         );
     }
@@ -585,7 +678,7 @@ fn evaluate_stage_1(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
         );
     }
 
-    if manifest.airframe_class.is_five_inch()
+    if manifest.airframe_class.forbids_rigid_printed_frame()
         && manifest.frame_material == FrameMaterial::RigidPrintedPlastic
     {
         push_violation(
@@ -593,7 +686,7 @@ fn evaluate_stage_1(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             "FPV_RIGID_PLASTIC_5INCH_FRAME_FORBIDDEN",
             stage,
             None,
-            "Frame estrutural de 5 polegadas não pode ser impresso em plástico rígido (risco de ressonância mecânica).",
+            "Frame estrutural >= 5 polegadas não pode ser impresso em plástico rígido (risco de ressonância mecânica).",
         );
     }
 
@@ -979,6 +1072,50 @@ fn evaluate_stage_8(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             stage,
             Some(SafetyLockId::L6RegulatoryCompliance),
             "Trava L6 violada: voo com óculos FPV exige observador visual designado.",
+        );
+    }
+
+    if manifest.flight_ops.simulator_minutes_completed == 0 {
+        push_violation(
+            violations,
+            "FPV_STAGE8_SIMULATOR_PREFLIGHT_REQUIRED",
+            stage,
+            None,
+            "Etapa 8 reprovada: treino pré-voo em simulador (> 0 min) é obrigatório antes do primeiro voo real.",
+        );
+    }
+
+    if manifest.flight_ops.initial_flight_mode != InitialFlightMode::Angle {
+        push_violation(
+            violations,
+            "FPV_STAGE8_INITIAL_FLIGHT_MODE_NOT_ANGLE",
+            stage,
+            None,
+            format!(
+                "Etapa 8 reprovada: primeiro voo exige modo inicial `angle` (informado `{:?}`).",
+                manifest.flight_ops.initial_flight_mode
+            ),
+        );
+    }
+
+    let post_crash_matches = manifest.flight_ops.post_crash_sequence.len()
+        == EXPECTED_POST_CRASH_SEQUENCE.len()
+        && manifest
+            .flight_ops
+            .post_crash_sequence
+            .iter()
+            .zip(EXPECTED_POST_CRASH_SEQUENCE.iter())
+            .all(|(actual, expected)| actual == expected);
+    if !post_crash_matches {
+        push_violation(
+            violations,
+            "FPV_STAGE8_POST_CRASH_SEQUENCE_INVALID",
+            stage,
+            None,
+            format!(
+                "Etapa 8 reprovada: sequência pós-queda obrigatória é `{EXPECTED_POST_CRASH_SEQUENCE:?}` (informado `{:?}`).",
+                manifest.flight_ops.post_crash_sequence
+            ),
         );
     }
 

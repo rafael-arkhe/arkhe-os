@@ -83,11 +83,14 @@ def _make_5in_6s_freestyle_manifest() -> dict[str, Any]:
             "min_cell_voltage": 3.2,
             "landing_cell_voltage": 3.5,
             "storage_cell_voltage": 3.8,
+            "max_cell_delta_mv": 20,
             "balanced_charge_in_lipo_bag": True,
+            "no_swelling_or_damage": True,
             "simulator_hours_completed": 12.5,
         },
         "flight_ops": {
             "initial_flight_mode": FlightMode.ANGLE.value,
+            "fpv_goggles_used": True,
             "visual_observer_present": True,
             "aircraft_registered": True,
             "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"],
@@ -148,11 +151,14 @@ def _make_3in_4s_sub250_manifest() -> dict[str, Any]:
             "min_cell_voltage": 3.1,
             "landing_cell_voltage": 3.5,
             "storage_cell_voltage": 3.82,
+            "max_cell_delta_mv": 25,
             "balanced_charge_in_lipo_bag": True,
+            "no_swelling_or_damage": True,
             "simulator_hours_completed": 6.0,
         },
         "flight_ops": {
             "initial_flight_mode": FlightMode.ANGLE.value,
+            "fpv_goggles_used": False,
             "visual_observer_present": False,
             "aircraft_registered": False,
             "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"],
@@ -213,11 +219,14 @@ def _make_7in_6s_lr_manifest() -> dict[str, Any]:
             "min_cell_voltage": 3.05,
             "landing_cell_voltage": 3.45,
             "storage_cell_voltage": 3.78,
+            "max_cell_delta_mv": 30,
             "balanced_charge_in_lipo_bag": True,
+            "no_swelling_or_damage": True,
             "simulator_hours_completed": 20.0,
         },
         "flight_ops": {
             "initial_flight_mode": FlightMode.ANGLE.value,
+            "fpv_goggles_used": True,
             "visual_observer_present": True,
             "aircraft_registered": True,
             "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"],
@@ -507,3 +516,181 @@ def test_cli_fails_closed_on_unknown_field_and_enforce_raises_safety_error(
     with pytest.raises(FpvSafetyError) as exc_info:
         enforce_manifest(manifest)
     assert exc_info.value.lock_id == SafetyLockId.PROPS_OFF_BENCH
+
+
+def _make_tiny_whoop_1s_manifest() -> dict[str, Any]:
+    payload = _make_3in_4s_sub250_manifest()
+    payload["build_name"] = "tiny-whoop-1s-analog"
+    payload["bom"]["drone_class"] = DroneClass.TINY_WHOOP.value
+    payload["bom"]["frame_size_inches"] = 1.6
+    payload["bom"]["frame_geometry"] = FrameGeometry.WHOOP_DUCTED.value
+    payload["bom"]["frame_material"] = MaterialType.POLYCARBONATE.value
+    payload["bom"]["mount_material"] = MaterialType.POLYCARBONATE.value
+    payload["bom"]["camera_ecosystem"] = VideoEcosystem.ANALOG.value
+    payload["bom"]["vtx_ecosystem"] = VideoEcosystem.ANALOG.value
+    payload["bom"]["goggles_ecosystem"] = VideoEcosystem.ANALOG.value
+    payload["powertrain"]["motor_kv"] = 20000
+    payload["powertrain"]["lipo_cells"] = 1
+    payload["powertrain"]["all_up_weight_grams"] = 32.0
+    payload["powertrain"]["max_thrust_per_motor_grams"] = 25.0  # 3.125:1
+    payload["bench"]["low_esr_capacitor_voltage"] = 16
+    return payload
+
+
+def _run_cli_raw(
+    tmp_path: Path, raw_json: str, filename: str = "raw_manifest.json"
+) -> tuple[int, dict[str, Any] | None, str]:
+    manifest_file = tmp_path / filename
+    manifest_file.write_text(raw_json, encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(VALIDATOR_CLI), str(manifest_file)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    parsed = json.loads(proc.stdout) if proc.stdout.strip() else None
+    return proc.returncode, parsed, proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("motor_kv", "expected_rc"),
+    [
+        (1100, 0),
+        (1500, 0),
+        (1099, 1),
+        (1501, 1),
+    ],
+)
+def test_parity_7in_6s_kv_boundaries(
+    tmp_path: Path,
+    motor_kv: int,
+    expected_rc: int,
+) -> None:
+    payload = _make_7in_6s_lr_manifest()
+    payload["powertrain"]["motor_kv"] = motor_kv
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == expected_rc
+    assert report is not None
+    if expected_rc == 0:
+        assert report["passed"] is True
+    else:
+        assert any(v["code"] == "KV_LIPO_OUT_OF_RANGE" for v in report["violations"])
+
+
+def test_parity_f01_rejects_duplicate_json_keys_root_and_nested(tmp_path: Path) -> None:
+    base = json.dumps(_make_5in_6s_freestyle_manifest())
+
+    dup_root = base.replace(
+        '"build_name": "freestyle-5in-6s-dji-o4"',
+        '"build_name": "freestyle-5in-6s-dji-o4", "build_name": "duplicate"',
+        1,
+    )
+    rc, report, stderr = _run_cli_raw(tmp_path, dup_root, "dup_root.json")
+    assert rc == 2
+    assert report is None
+    assert "Chave JSON duplicada" in stderr
+
+    dup_nested = base.replace(
+        '"motor_kv": 1950',
+        '"motor_kv": 1950, "motor_kv": 1950',
+        1,
+    )
+    rc, report, stderr = _run_cli_raw(tmp_path, dup_nested, "dup_nested.json")
+    assert rc == 2
+    assert report is None
+    assert "Chave JSON duplicada" in stderr
+
+
+def test_parity_lipo_max_cell_delta_and_swelling_integrity(tmp_path: Path) -> None:
+    # Limite exato de 100 mV deve aprovar
+    at_limit = _make_5in_6s_freestyle_manifest()
+    at_limit["lipo_preflight"]["max_cell_delta_mv"] = 100
+    rc, report, _ = _run_cli(tmp_path, at_limit, "delta_100.json")
+    assert rc == 0
+    assert report is not None and report["passed"] is True
+
+    # 101 mV deve rejeitar na Trava 5
+    over_limit = _make_5in_6s_freestyle_manifest()
+    over_limit["lipo_preflight"]["max_cell_delta_mv"] = 101
+    rc, report, _ = _run_cli(tmp_path, over_limit, "delta_101.json")
+    assert rc == 1
+    assert report is not None
+    assert any(
+        v["code"] == "LIPO_CELL_IMBALANCE_TOO_HIGH"
+        and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+        for v in report["violations"]
+    )
+
+    # Bateria inchada ou danificada deve rejeitar na Trava 5
+    damaged = _make_5in_6s_freestyle_manifest()
+    damaged["lipo_preflight"]["no_swelling_or_damage"] = False
+    rc, report, _ = _run_cli(tmp_path, damaged, "damaged.json")
+    assert rc == 1
+    assert report is not None
+    assert any(
+        v["code"] == "LIPO_DAMAGED_OR_SWOLLEN"
+        and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+        for v in report["violations"]
+    )
+
+
+def test_parity_sub250g_fpv_goggles_requires_visual_observer(tmp_path: Path) -> None:
+    # Sub-250g com óculos FPV e sem observador visual -> REJEITADO (Trava 6)
+    no_spotter = _make_3in_4s_sub250_manifest()
+    no_spotter["powertrain"]["all_up_weight_grams"] = 249.0
+    no_spotter["flight_ops"]["fpv_goggles_used"] = True
+    no_spotter["flight_ops"]["visual_observer_present"] = False
+    rc, report, _ = _run_cli(tmp_path, no_spotter, "sub250_goggles_no_spotter.json")
+    assert rc == 1
+    assert report is not None
+    assert any(
+        v["code"] == "VISUAL_OBSERVER_REQUIRED_FOR_FPV_GOGGLES"
+        and v["lock_id"] == SafetyLockId.REGULATORY_AND_SPOTTER.value
+        for v in report["violations"]
+    )
+
+    # Sub-250g com óculos FPV e com observador visual -> APROVADO (sem exigir registro)
+    with_spotter = _make_3in_4s_sub250_manifest()
+    with_spotter["powertrain"]["all_up_weight_grams"] = 249.0
+    with_spotter["flight_ops"]["fpv_goggles_used"] = True
+    with_spotter["flight_ops"]["visual_observer_present"] = True
+    with_spotter["flight_ops"]["aircraft_registered"] = False
+    rc, report, _ = _run_cli(tmp_path, with_spotter, "sub250_goggles_with_spotter.json")
+    assert rc == 0
+    assert report is not None and report["passed"] is True
+
+
+def test_parity_tiny_whoop_micro_3in_and_racing_5in_boundaries(tmp_path: Path) -> None:
+    # Tiny whoop 1S válido (20000 KV) e inválido (9999 KV)
+    whoop_ok = _make_tiny_whoop_1s_manifest()
+    rc, report, _ = _run_cli(tmp_path, whoop_ok, "whoop_ok.json")
+    assert rc == 0 and report is not None and report["passed"] is True
+
+    whoop_bad_kv = _make_tiny_whoop_1s_manifest()
+    whoop_bad_kv["powertrain"]["motor_kv"] = 9999
+    rc, report, _ = _run_cli(tmp_path, whoop_bad_kv, "whoop_bad_kv.json")
+    assert rc == 1 and report is not None
+    assert any(v["code"] == "KV_LIPO_OUT_OF_RANGE" for v in report["violations"])
+
+    # Micro 3" 4S fora de faixa (4501 KV > 4500 KV)
+    micro_bad_kv = _make_3in_4s_sub250_manifest()
+    micro_bad_kv["powertrain"]["motor_kv"] = 4501
+    rc, report, _ = _run_cli(tmp_path, micro_bad_kv, "micro_bad_kv.json")
+    assert rc == 1 and report is not None
+    assert any(v["code"] == "KV_LIPO_OUT_OF_RANGE" for v in report["violations"])
+
+    # Racing 5" exatamente 10.0:1 aprova; 9.99:1 rejeita
+    racing_exact = _make_5in_6s_freestyle_manifest()
+    racing_exact["bom"]["drone_class"] = DroneClass.RACING_5_INCH.value
+    racing_exact["powertrain"]["all_up_weight_grams"] = 500.0
+    racing_exact["powertrain"]["max_thrust_per_motor_grams"] = 1250.0  # 10.0:1
+    rc, report, _ = _run_cli(tmp_path, racing_exact, "racing_exact.json")
+    assert rc == 0 and report is not None and report["passed"] is True
+
+    racing_low = _make_5in_6s_freestyle_manifest()
+    racing_low["bom"]["drone_class"] = DroneClass.RACING_5_INCH.value
+    racing_low["powertrain"]["all_up_weight_grams"] = 500.0
+    racing_low["powertrain"]["max_thrust_per_motor_grams"] = 1248.0  # 9.984:1
+    rc, report, _ = _run_cli(tmp_path, racing_low, "racing_low.json")
+    assert rc == 1 and report is not None
+    assert any(v["code"] == "THRUST_TO_WEIGHT_BELOW_RACING" for v in report["violations"])

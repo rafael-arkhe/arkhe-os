@@ -187,7 +187,9 @@ class LipoAndPreflightSpec:
     min_cell_voltage: float
     landing_cell_voltage: float
     storage_cell_voltage: float
+    max_cell_delta_mv: int
     balanced_charge_in_lipo_bag: bool
+    no_swelling_or_damage: bool
     simulator_hours_completed: float
 
 
@@ -196,6 +198,7 @@ class FlightAndPostCrashSpec:
     """Especificação da Etapa 8: operação de voo, observador/registro e pós-queda."""
 
     initial_flight_mode: FlightMode
+    fpv_goggles_used: bool
     visual_observer_present: bool
     aircraft_registered: bool
     post_crash_sequence: tuple[str, ...]

@@ -70,6 +70,11 @@ fn valid_manifest_value() -> Value {
             "registration_id": "PR-ARKHE-001",
             "fpv_goggles_used": true,
             "visual_observer_assigned": true
+        },
+        "flight_ops": {
+            "simulator_minutes_completed": 600,
+            "initial_flight_mode": "angle",
+            "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"]
         }
     })
 }
@@ -205,7 +210,7 @@ fn cli_approves_valid_5inch_4s_7inch_6s_and_sub250g_profiles() {
 #[test]
 fn cli_rejects_f01_unknown_fields_in_root_and_nested_structs() {
     type Mutator = fn(&mut Value);
-    let cases: [(&str, Mutator); 5] = [
+    let cases: [(&str, Mutator); 6] = [
         ("raiz", |v| {
             v["campo_desconhecido"] = json!(true);
         }),
@@ -220,6 +225,9 @@ fn cli_rejects_f01_unknown_fields_in_root_and_nested_structs() {
         }),
         ("regulatory", |v| {
             v["regulatory"]["waiver_override"] = json!(true);
+        }),
+        ("flight_ops", |v| {
+            v["flight_ops"]["skip_simulator"] = json!(true);
         }),
     ];
 
@@ -556,5 +564,178 @@ fn cli_enforces_stage7_failsafe_l4_and_lipo_l5_and_stage8_regulatory_l6() {
         &verdict,
         SafetyLockId::L6RegulatoryCompliance,
         "FPV_LOCK_L6_VISUAL_OBSERVER_REQUIRED",
+    );
+}
+
+#[test]
+fn cli_parity_7inch_6s_kv_boundaries_1100_to_1500() {
+    for (kv, should_approve) in [(1100, true), (1500, true), (1099, false), (1501, false)] {
+        let mut m7 = valid_manifest_value();
+        m7["airframe_class"] = json!("seven_inch6s");
+        m7["flight_profile"] = json!("cruise");
+        m7["battery_cells"] = json!(6);
+        m7["motor_kv"] = json!(kv);
+        m7["thrust_to_weight_milli"] = json!(2200);
+        let (code, verdict) = run_cli_json(&m7);
+        if should_approve {
+            assert_eq!(code, 0, "7\" 6S com {kv}KV deveria aprovar");
+            assert_eq!(verdict.decision, FpvGateDecision::Approved);
+        } else {
+            assert_eq!(code, 2, "7\" 6S com {kv}KV deveria rejeitar");
+            assert_stage_failed(
+                &verdict,
+                FpvStageId::Stage1ArchitectureCompatibility,
+                "FPV_MOTOR_KV_OUT_OF_RANGE",
+            );
+        }
+    }
+}
+
+#[test]
+fn cli_parity_tiny_whoop_micro_3_inch_and_racing_5_inch() {
+    // tiny_whoop 1S aprovado (20000 KV) e rejeitado (9999 KV)
+    let mut whoop = valid_manifest_value();
+    whoop["airframe_class"] = json!("tiny_whoop");
+    whoop["flight_profile"] = json!("cruise");
+    whoop["all_up_weight_grams"] = json!(32);
+    whoop["battery_cells"] = json!(1);
+    whoop["motor_kv"] = json!(20_000);
+    whoop["thrust_to_weight_milli"] = json!(3125);
+    whoop["frame_material"] = json!("rigid_printed_plastic");
+    whoop["mounts_material"] = json!("none_printed");
+    whoop["lipo_telemetry"]["cell_count"] = json!(1);
+    whoop["regulatory"]["aircraft_registered"] = json!(false);
+    whoop["regulatory"]["registration_id"] = json!(null);
+    whoop["regulatory"]["fpv_goggles_used"] = json!(false);
+    whoop["regulatory"]["visual_observer_assigned"] = json!(false);
+    let (code, verdict) = run_cli_json(&whoop);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    whoop["motor_kv"] = json!(9999);
+    let (code, verdict) = run_cli_json(&whoop);
+    assert_eq!(code, 2);
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage1ArchitectureCompatibility,
+        "FPV_MOTOR_KV_OUT_OF_RANGE",
+    );
+
+    // micro_3_inch 4S aprovado (3800 KV) e rejeitado (4501 KV)
+    let mut micro = valid_manifest_value();
+    micro["airframe_class"] = json!("micro_3_inch");
+    micro["flight_profile"] = json!("cruise");
+    micro["all_up_weight_grams"] = json!(235);
+    micro["battery_cells"] = json!(4);
+    micro["motor_kv"] = json!(3800);
+    micro["thrust_to_weight_milli"] = json!(5400);
+    micro["lipo_telemetry"]["cell_count"] = json!(4);
+    micro["regulatory"]["aircraft_registered"] = json!(false);
+    micro["regulatory"]["registration_id"] = json!(null);
+    micro["regulatory"]["fpv_goggles_used"] = json!(false);
+    micro["regulatory"]["visual_observer_assigned"] = json!(false);
+    let (code, verdict) = run_cli_json(&micro);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    micro["motor_kv"] = json!(4501);
+    let (code, verdict) = run_cli_json(&micro);
+    assert_eq!(code, 2);
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage1ArchitectureCompatibility,
+        "FPV_MOTOR_KV_OUT_OF_RANGE",
+    );
+
+    // racing_5_inch exige >= 10:1 (10000m aprova; 9990m rejeita)
+    let mut racing = valid_manifest_value();
+    racing["airframe_class"] = json!("racing_5_inch");
+    racing["flight_profile"] = json!("racing");
+    racing["motor_kv"] = json!(1950);
+    racing["thrust_to_weight_milli"] = json!(10_000);
+    let (code, verdict) = run_cli_json(&racing);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    racing["thrust_to_weight_milli"] = json!(9990);
+    let (code, verdict) = run_cli_json(&racing);
+    assert_eq!(code, 2);
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage1ArchitectureCompatibility,
+        "FPV_THRUST_TO_WEIGHT_TOO_LOW",
+    );
+}
+
+#[test]
+fn cli_parity_lipo_delta_damage_sub250_goggles_and_flight_ops() {
+    // LiPo max_cell_delta_mv: 100 mV aprova; 101 mV rejeita; bateria danificada rejeita
+    let mut delta_ok = valid_manifest_value();
+    delta_ok["lipo_telemetry"]["max_cell_delta_mv"] = json!(100);
+    let (code, verdict) = run_cli_json(&delta_ok);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    let mut delta_high = valid_manifest_value();
+    delta_high["lipo_telemetry"]["max_cell_delta_mv"] = json!(101);
+    let (code, verdict) = run_cli_json(&delta_high);
+    assert_eq!(code, 2);
+    assert_lock_failed(
+        &verdict,
+        SafetyLockId::L5LipoSafety,
+        "FPV_LOCK_L5_CELL_IMBALANCE_TOO_HIGH",
+    );
+
+    let mut damaged = valid_manifest_value();
+    damaged["lipo_telemetry"]["no_swelling_or_damage"] = json!(false);
+    let (code, verdict) = run_cli_json(&damaged);
+    assert_eq!(code, 2);
+    assert_lock_failed(
+        &verdict,
+        SafetyLockId::L5LipoSafety,
+        "FPV_LOCK_L5_DAMAGED_BATTERY",
+    );
+
+    // Sub-250g com óculos FPV exige observador visual
+    let mut sub250_goggles = valid_manifest_value();
+    sub250_goggles["all_up_weight_grams"] = json!(249);
+    sub250_goggles["regulatory"]["aircraft_registered"] = json!(false);
+    sub250_goggles["regulatory"]["registration_id"] = json!(null);
+    sub250_goggles["regulatory"]["fpv_goggles_used"] = json!(true);
+    sub250_goggles["regulatory"]["visual_observer_assigned"] = json!(false);
+    let (code, verdict) = run_cli_json(&sub250_goggles);
+    assert_eq!(code, 2);
+    assert_lock_failed(
+        &verdict,
+        SafetyLockId::L6RegulatoryCompliance,
+        "FPV_LOCK_L6_VISUAL_OBSERVER_REQUIRED",
+    );
+
+    sub250_goggles["regulatory"]["visual_observer_assigned"] = json!(true);
+    let (code, verdict) = run_cli_json(&sub250_goggles);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    // Etapa 8: simulador zerado, modo inicial != angle e sequência pós-queda inválida
+    let mut bad_ops = valid_manifest_value();
+    bad_ops["flight_ops"]["simulator_minutes_completed"] = json!(0);
+    bad_ops["flight_ops"]["initial_flight_mode"] = json!("acro");
+    bad_ops["flight_ops"]["post_crash_sequence"] = json!(["inspect", "disarm", "disconnect_lipo"]);
+    let (code, verdict) = run_cli_json(&bad_ops);
+    assert_eq!(code, 2);
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage8PreflightAndRegulatoryGate,
+        "FPV_STAGE8_SIMULATOR_PREFLIGHT_REQUIRED",
+    );
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage8PreflightAndRegulatoryGate,
+        "FPV_STAGE8_INITIAL_FLIGHT_MODE_NOT_ANGLE",
+    );
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage8PreflightAndRegulatoryGate,
+        "FPV_STAGE8_POST_CRASH_SEQUENCE_INVALID",
     );
 }

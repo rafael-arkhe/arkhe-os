@@ -114,13 +114,16 @@ _LIPO_FIELDS = frozenset(
         "min_cell_voltage",
         "landing_cell_voltage",
         "storage_cell_voltage",
+        "max_cell_delta_mv",
         "balanced_charge_in_lipo_bag",
+        "no_swelling_or_damage",
         "simulator_hours_completed",
     }
 )
 _FLIGHT_FIELDS = frozenset(
     {
         "initial_flight_mode",
+        "fpv_goggles_used",
         "visual_observer_present",
         "aircraft_registered",
         "post_crash_sequence",
@@ -270,8 +273,12 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             min_cell_voltage=_require_float(lipo_raw, "min_cell_voltage", "lipo_preflight"),
             landing_cell_voltage=_require_float(lipo_raw, "landing_cell_voltage", "lipo_preflight"),
             storage_cell_voltage=_require_float(lipo_raw, "storage_cell_voltage", "lipo_preflight"),
+            max_cell_delta_mv=_require_int(lipo_raw, "max_cell_delta_mv", "lipo_preflight"),
             balanced_charge_in_lipo_bag=_require_bool(
                 lipo_raw, "balanced_charge_in_lipo_bag", "lipo_preflight"
+            ),
+            no_swelling_or_damage=_require_bool(
+                lipo_raw, "no_swelling_or_damage", "lipo_preflight"
             ),
             simulator_hours_completed=_require_float(
                 lipo_raw, "simulator_hours_completed", "lipo_preflight"
@@ -281,6 +288,7 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             initial_flight_mode=_require_enum(
                 flight_raw, "initial_flight_mode", FlightMode, "flight_ops"
             ),
+            fpv_goggles_used=_require_bool(flight_raw, "fpv_goggles_used", "flight_ops"),
             visual_observer_present=_require_bool(
                 flight_raw, "visual_observer_present", "flight_ops"
             ),
@@ -288,6 +296,18 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             post_crash_sequence=_require_str_tuple(flight_raw, "post_crash_sequence", "flight_ops"),
         ),
     )
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Rejeita chaves JSON duplicadas em qualquer nível de aninhamento (perfil F0.1)."""
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise FpvSafetyError(
+                f"Chave JSON duplicada rejeitada sob perfil estrito F0.1: {key!r}."
+            )
+        obj[key] = value
+    return obj
 
 
 def load_manifest(path: Path) -> FpvBuildManifest:
@@ -299,7 +319,7 @@ def load_manifest(path: Path) -> FpvBuildManifest:
     except OSError as exc:
         raise FpvSafetyError(f"Falha ao ler manifesto {path}: {exc}") from exc
     try:
-        payload = json.loads(raw_text)
+        payload = json.loads(raw_text, object_pairs_hook=_reject_duplicate_keys)
     except json.JSONDecodeError as exc:
         raise FpvSafetyError(f"JSON inválido em {path}: {exc}") from exc
     return parse_manifest(payload)
@@ -729,12 +749,31 @@ def _validate_stage_7(manifest: FpvBuildManifest) -> StageResult:
                 lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
             )
         )
+    if not (0 <= lipo.max_cell_delta_mv <= 100):
+        violations.append(
+            SafetyViolation(
+                stage,
+                "LIPO_CELL_IMBALANCE_TOO_HIGH",
+                f"Trava 5 violada: desbalanceamento entre células ({lipo.max_cell_delta_mv} mV) "
+                "fora do limite seguro de 0–100 mV.",
+                lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
+            )
+        )
     if not lipo.balanced_charge_in_lipo_bag:
         violations.append(
             SafetyViolation(
                 stage,
                 "LIPO_BALANCED_CHARGE_BAG_REQUIRED",
                 "Trava 5 violada: carga balanceada em LiPo bag antichama é obrigatória.",
+                lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
+            )
+        )
+    if not lipo.no_swelling_or_damage:
+        violations.append(
+            SafetyViolation(
+                stage,
+                "LIPO_DAMAGED_OR_SWOLLEN",
+                "Trava 5 violada: bateria LiPo apresenta inchaço ou dano físico.",
                 lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
             )
         )
@@ -784,6 +823,17 @@ def _validate_stage_8(manifest: FpvBuildManifest) -> StageResult:
                     lock_id=SafetyLockId.REGULATORY_AND_SPOTTER,
                 )
             )
+
+    if ops.fpv_goggles_used and not ops.visual_observer_present:
+        violations.append(
+            SafetyViolation(
+                stage,
+                "VISUAL_OBSERVER_REQUIRED_FOR_FPV_GOGGLES",
+                "Trava 6 violada: voo com óculos FPV exige observador visual presente "
+                "(mesmo em aeronaves <= 250 g).",
+                lock_id=SafetyLockId.REGULATORY_AND_SPOTTER,
+            )
+        )
 
     if ops.post_crash_sequence != _EXPECTED_POST_CRASH_SEQUENCE:
         violations.append(

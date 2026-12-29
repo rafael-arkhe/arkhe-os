@@ -17,11 +17,18 @@ Princípios arquiteturais obrigatórios (`PROVAR, NÃO PROMETER`):
 
 from __future__ import annotations
 
+import argparse
+import hashlib
+import json
+import re
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import parse_qsl, urlparse
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Metadados Normativos (estritamente FORA do Authority Plane)
@@ -991,23 +998,172 @@ CANONICAL_ENDPOINT_REGISTRY: tuple[EndpointRecord, ...] = (
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# Assinaturas de Interface (Commit 1 — Implementação no Commit 2)
+# Implementação Fail-Closed do Contrato e Harness Read-Only (Commit 2)
 # ═══════════════════════════════════════════════════════════════════════════
+
+_IPFS_GATEWAY_HOSTS: frozenset[str] = frozenset(
+    {
+        "ipfs.io",
+        "dweb.link",
+        "delegated-ipfs.dev",
+    }
+)
+_LIBP2P_PREFIXES: tuple[str, ...] = (
+    "/dnsaddr/",
+    "/dns4/",
+    "/dns6/",
+    "/dns/",
+    "/ip4/",
+    "/ip6/",
+)
+_SENSITIVE_QUERY_KEYS: frozenset[str] = frozenset(
+    {
+        "api_key",
+        "apikey",
+        "api-key",
+        "token",
+        "access_token",
+        "auth",
+        "auth_token",
+        "secret",
+        "key",
+        "x-api-key",
+    }
+)
+_SENSITIVE_HEADER_KEYS: frozenset[str] = frozenset(
+    {
+        "authorization",
+        "x-api-key",
+        "api-key",
+        "x-auth-token",
+        "x-secret-key",
+    }
+)
+_SENSITIVE_PATH_TOKEN_RE = re.compile(
+    r"(?:^|/)(?:api[_-]?key|token|secret)[/=][^/?#]+",
+    re.IGNORECASE,
+)
+_UTC_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+_SHA256_LINE_RE = re.compile(r"^([0-9a-f]{64})  ([^\s/\\][^/\\]*)$")
+
+_EXPECTED_SCHEME_BY_PROTOCOL: dict[EndpointProtocol, str] = {
+    EndpointProtocol.RPC: "https",
+    EndpointProtocol.WSS: "wss",
+    EndpointProtocol.REST: "https",
+    EndpointProtocol.GRPC: "grpcs",
+    EndpointProtocol.GRPC_WEB: "https",
+    EndpointProtocol.SQS: "https",
+}
+
+
+class SystemMonotonicClock:
+    """Relógio monotônico real para execução local controlada."""
+
+    def monotonic_ms(self) -> float:
+        return time.monotonic() * 1000.0
+
+    def sleep_ms(self, duration_ms: float) -> None:
+        if duration_ms > 0:
+            time.sleep(duration_ms / 1000.0)
 
 
 def assert_read_only_operation(operation: str) -> ReadOnlyOperation:
     """Valida que a operação pertence à allowlist read-only (JNO-I09)."""
-    raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+    normalized = operation.strip()
+    for allowed in ReadOnlyOperation:
+        if normalized == allowed.value:
+            return allowed
+    raise ExternalEffectForbiddenError(
+        "JNO-I09",
+        f"Operação fora da allowlist read-only bloqueada (zero efeitos externos): {operation!r}.",
+    )
 
 
 def classify_address_taxonomy(uri: str) -> AddressTaxonomy:
     """Classifica estritamente URI wss://, https://, grpcs://, libp2p ou gateway IPFS (WSS-I02)."""
-    raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+    raw = uri.strip()
+    if not raw:
+        raise ProtocolConversionError("WSS-I02", "URI vazia não é permitida.")
+
+    if raw.startswith(_LIBP2P_PREFIXES) and "/p2p/" in raw:
+        return AddressTaxonomy.LIBP2P_MULTIADDR
+
+    parsed = urlparse(raw)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+
+    if not scheme or not host:
+        raise ProtocolConversionError(
+            "WSS-I02",
+            f"Endereço inválido ou incompleto para classificação taxonômica: {uri!r}.",
+        )
+
+    if scheme in {"http", "ws", "grpc", "h2c"}:
+        raise ProtocolConversionError(
+            "WSS-I01",
+            f"Esquema sem TLS ({scheme}://) rejeitado de forma fail-closed: {uri!r}.",
+        )
+
+    if scheme == "https" and (
+        host in _IPFS_GATEWAY_HOSTS
+        or host.endswith(".ipfs.dweb.link")
+        or host.endswith(".ipns.dweb.link")
+    ):
+        return AddressTaxonomy.IPFS_HTTP_GATEWAY
+
+    if scheme == "wss":
+        return AddressTaxonomy.WSS_URI
+    if scheme == "https":
+        return AddressTaxonomy.HTTPS_ENDPOINT
+    if scheme == "grpcs":
+        return AddressTaxonomy.GRPC_ENDPOINT
+
+    raise ProtocolConversionError(
+        "WSS-I02",
+        f"Esquema não autorizado '{scheme}://' em {uri!r}.",
+    )
 
 
 def validate_protocol_and_scheme(record: EndpointRecord, probe_uri: str) -> None:
     """Valida protocolo e esquema sem permitir conversão automática https:// -> wss:// (JNO-I03)."""
-    raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+    record_taxonomy = classify_address_taxonomy(record.endpoint_uri)
+    probe_taxonomy = classify_address_taxonomy(probe_uri)
+
+    if probe_taxonomy in {
+        AddressTaxonomy.LIBP2P_MULTIADDR,
+        AddressTaxonomy.IPFS_HTTP_GATEWAY,
+    }:
+        raise ProtocolConversionError(
+            "WSS-I02",
+            f"Taxonomia {probe_taxonomy.value} não pode ser usada como endpoint {record.protocol.value}: {probe_uri!r}.",
+        )
+
+    record_scheme = urlparse(record.endpoint_uri).scheme.lower()
+    probe_scheme = urlparse(probe_uri).scheme.lower()
+    expected_scheme = _EXPECTED_SCHEME_BY_PROTOCOL[record.protocol]
+
+    if (record_scheme == "https" and probe_scheme == "wss") or (
+        record_scheme == "wss" and probe_scheme == "https"
+    ):
+        raise ProtocolConversionError(
+            "JNO-I03",
+            f"Conversão automática proibida entre {record_scheme}:// e {probe_scheme}:// "
+            f"no registro {record.record_id} ({record.endpoint_uri!r} -> {probe_uri!r}).",
+        )
+
+    if record_scheme != expected_scheme or probe_scheme != expected_scheme:
+        raise ProtocolConversionError(
+            "JNO-I03",
+            f"Esquema divergente para protocolo {record.protocol.value} em {record.record_id}: "
+            f"esperado '{expected_scheme}://', registro='{record_scheme}://', sonda='{probe_scheme}://'.",
+        )
+
+    if record_taxonomy != record.taxonomy or probe_taxonomy != record.taxonomy:
+        raise ProtocolConversionError(
+            "WSS-I02",
+            f"Taxonomia divergente em {record.record_id}: esperado {record.taxonomy.value}, "
+            f"registro={record_taxonomy.value}, sonda={probe_taxonomy.value}.",
+        )
 
 
 def assert_no_hardcoded_api_keys(
@@ -1015,7 +1171,32 @@ def assert_no_hardcoded_api_keys(
     headers: Sequence[tuple[str, str]] = (),
 ) -> None:
     """Falha fechado caso detecte API key, token ou credencial hardcoded (WSS-I09)."""
-    raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+    parsed = urlparse(uri)
+    if parsed.username or parsed.password:
+        raise ApiKeyExposureError(
+            "WSS-I09",
+            f"Credenciais embutidas na URI são proibidas: {uri!r}.",
+        )
+
+    for key, value in parse_qsl(parsed.query, keep_blank_values=True):
+        if key.lower() in _SENSITIVE_QUERY_KEYS and value.strip():
+            raise ApiKeyExposureError(
+                "WSS-I09",
+                f"Parâmetro de API key/token detectado na URI ({key!r}): uso proibido.",
+            )
+
+    if _SENSITIVE_PATH_TOKEN_RE.search(parsed.path or ""):
+        raise ApiKeyExposureError(
+            "WSS-I09",
+            "Segmento de caminho contendo API key/token hardcoded detectado.",
+        )
+
+    for header_name, header_value in headers:
+        if header_name.strip().lower() in _SENSITIVE_HEADER_KEYS and header_value.strip():
+            raise ApiKeyExposureError(
+                "WSS-I09",
+                f"Cabeçalho sensível hardcoded detectado ({header_name!r}): uso proibido.",
+            )
 
 
 def guard_no_implicit_promotion(
@@ -1025,7 +1206,52 @@ def guard_no_implicit_promotion(
     requested_effect_state: EffectLedgerState | None = None,
 ) -> None:
     """Bloqueia promoção implícita de HTTP 200 / WSS ACK / gRPC OK (JNO-I05, JNO-I10, AOS-EFFECT-001)."""
-    raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+    if requested_effect_state == EffectLedgerState.COMPLETED:
+        raise ImplicitPromotionError(
+            "JNO-I10",
+            "HTTP 200, WSS ACK ou gRPC OK em leitura nunca promovem Effect Ledger para COMPLETED "
+            "(ACKNOWLEDGED != UNCONFIRMED != COMPLETED conforme AOS-EFFECT-001).",
+        )
+
+    if requested_classification == ConformanceClassification.CONFORMANCE_VERIFIED:
+        if observation.transport_ack_only:
+            raise ImplicitPromotionError(
+                "JNO-I05",
+                f"Sinal isolado de transporte (HTTP 200 / WSS ACK / gRPC OK) em {observation.record_id} "
+                "não pode promover automaticamente para CONFORMANCE_VERIFIED.",
+            )
+        if observation.plaintext_h2c or not observation.tls_verified:
+            raise ImplicitPromotionError(
+                "JNO-I06",
+                f"Observação sem TLS verificado ou em plaintext h2c em {observation.record_id} "
+                "não pode ser promovida para CONFORMANCE_VERIFIED.",
+            )
+        if observation.catching_up is True:
+            raise ImplicitPromotionError(
+                "JNO-I06",
+                f"Nó com catching_up=true em {observation.record_id} não pode ser promovido "
+                "para CONFORMANCE_VERIFIED.",
+            )
+        if (
+            observation.error_code
+            or (observation.http_status is not None and observation.http_status >= 400)
+            or (observation.grpc_status is not None and observation.grpc_status != 0)
+        ):
+            raise ImplicitPromotionError(
+                "JNO-I06",
+                f"Observação com erro de transporte/status em {observation.record_id} "
+                "não pode ser promovida para CONFORMANCE_VERIFIED.",
+            )
+        if (
+            not observation.independent_verifier_id
+            or not observation.executor_id
+            or observation.independent_verifier_id == observation.executor_id
+        ):
+            raise ImplicitPromotionError(
+                "JNO-I07",
+                f"Verificação independente obrigatória (verifier_identity != executor_identity) "
+                f"ausente ou violada em {observation.record_id}.",
+            )
 
 
 class OsmosisRateLimiter:
@@ -1036,12 +1262,49 @@ class OsmosisRateLimiter:
         clock: ClockProvider,
         min_spacing_ms: int = OSMOSIS_MIN_SPACING_MS,
     ) -> None:
+        if min_spacing_ms < OSMOSIS_MIN_SPACING_MS:
+            raise RateLimitViolationError(
+                "WSS-I10",
+                f"Espaçamento mínimo para Osmosis deve ser >= {OSMOSIS_MIN_SPACING_MS}ms "
+                f"(<= {OSMOSIS_MAX_RPS:.0f} req/s); recebido {min_spacing_ms}ms.",
+            )
         self.clock = clock
         self.min_spacing_ms = min_spacing_ms
+        self._last_request_ms_by_scope: dict[str, float] = {}
+        self.recorded_timestamps_ms: dict[str, list[float]] = {}
+
+    def _required_spacing_ms(self, record: EndpointRecord) -> int:
+        if record.network.startswith("osmosis") or record.expected_chain_id in {
+            "osmosis-1",
+            "osmo-test-5",
+        }:
+            return max(self.min_spacing_ms, record.min_spacing_ms, OSMOSIS_MIN_SPACING_MS)
+        return max(0, record.min_spacing_ms)
 
     def acquire(self, record: EndpointRecord) -> float:
-        """Aplica ou valida espaçamento mínimo para endpoints Osmosis."""
-        raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+        """Aplica espaçamento mínimo para endpoints com rate limit (Osmosis >= 250ms)."""
+        required_ms = self._required_spacing_ms(record)
+        now_ms = self.clock.monotonic_ms()
+        if required_ms <= 0:
+            return now_ms
+
+        scope = "osmosis" if record.network.startswith("osmosis") else record.network
+        last_ms = self._last_request_ms_by_scope.get(scope)
+        if last_ms is not None:
+            elapsed = now_ms - last_ms
+            if elapsed < required_ms:
+                self.clock.sleep_ms(required_ms - elapsed)
+                now_ms = self.clock.monotonic_ms()
+                if (now_ms - last_ms) + 1e-9 < required_ms:
+                    raise RateLimitViolationError(
+                        "WSS-I10",
+                        f"Relógio não avançou o espaçamento mínimo de {required_ms}ms "
+                        f"para {record.record_id} (decorrido={now_ms - last_ms:.2f}ms).",
+                    )
+
+        self._last_request_ms_by_scope[scope] = now_ms
+        self.recorded_timestamps_ms.setdefault(scope, []).append(now_ms)
+        return now_ms
 
     def validate_timestamps_ms(
         self,
@@ -1049,7 +1312,39 @@ class OsmosisRateLimiter:
         timestamps_ms: Sequence[float],
     ) -> None:
         """Falha fechado se qualquer par consecutivo violar o espaçamento mínimo."""
-        raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+        required_ms = self._required_spacing_ms(record)
+        if required_ms <= 0 or len(timestamps_ms) <= 1:
+            return
+
+        for idx in range(1, len(timestamps_ms)):
+            delta = timestamps_ms[idx] - timestamps_ms[idx - 1]
+            if delta < 0:
+                raise RateLimitViolationError(
+                    "WSS-I10",
+                    f"Timestamps não monotônicos detectados para {record.record_id} "
+                    f"no índice {idx}: {timestamps_ms[idx - 1]} -> {timestamps_ms[idx]}.",
+                )
+            if delta + 1e-9 < required_ms:
+                raise RateLimitViolationError(
+                    "WSS-I10",
+                    f"Violação de rate limit Osmosis em {record.record_id}: "
+                    f"espaçamento {delta:.2f}ms < mínimo {required_ms}ms (limite <= {OSMOSIS_MAX_RPS:.0f} req/s).",
+                )
+
+
+def _validate_utc_timestamp(timestamp: str) -> None:
+    if not _UTC_ISO_RE.match(timestamp):
+        raise ConformanceContractError(
+            "JNO-I04",
+            f"Timestamp UTC inválido (esperado YYYY-MM-DDTHH:MM:SSZ): {timestamp!r}.",
+        )
+    try:
+        datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError as exc:
+        raise ConformanceContractError(
+            "JNO-I04",
+            f"Timestamp UTC fora do calendário válido: {timestamp!r}.",
+        ) from exc
 
 
 def evaluate_endpoint(
@@ -1060,7 +1355,323 @@ def evaluate_endpoint(
     max_tip_drift_blocks: int = DEFAULT_MAX_TIP_DRIFT_BLOCKS,
 ) -> EndpointEvaluation:
     """Avalia de forma fail-closed uma observação read-only contra JNO-I01..I10 e WSS-I01..I12."""
-    raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+    if observation.record_id != record.record_id:
+        raise ConformanceContractError(
+            "JNO-I02",
+            f"Observação ({observation.record_id}) não corresponde ao registro ({record.record_id}).",
+        )
+
+    _validate_utc_timestamp(observation.observed_at_utc)
+    assert_read_only_operation(observation.operation)
+    assert_no_hardcoded_api_keys(record.endpoint_uri)
+    assert_no_hardcoded_api_keys(observation.probe_uri, observation.headers)
+    validate_protocol_and_scheme(record, observation.probe_uri)
+
+    violated: list[str] = []
+    blockers: list[str] = []
+    reasons: list[str] = []
+
+    is_error = bool(
+        observation.error_code
+        or (observation.http_status is not None and observation.http_status >= 400)
+        or (observation.grpc_status is not None and observation.grpc_status != 0)
+    )
+
+    # Identidades independentes (JNO-I02): TLS, provedor e CometBFT jamais misturadas.
+    if observation.plaintext_h2c or (
+        record.tls_required and not observation.tls_verified and not is_error
+    ):
+        tls_status = IdentityObservationStatus.OBSERVED_MISMATCH
+    elif observation.tls_verified and observation.tls_subject:
+        tls_status = IdentityObservationStatus.OBSERVED_MATCH
+    else:
+        tls_status = IdentityObservationStatus.NOT_OBSERVED
+
+    record_host = (urlparse(record.endpoint_uri).hostname or "").lower()
+    probe_host = (urlparse(observation.probe_uri).hostname or "").lower()
+    if not is_error and record_host and record_host == probe_host:
+        provider_status = IdentityObservationStatus.OBSERVED_MATCH
+    elif record_host and probe_host and record_host != probe_host:
+        provider_status = IdentityObservationStatus.OBSERVED_MISMATCH
+    else:
+        provider_status = IdentityObservationStatus.NOT_OBSERVED
+
+    if observation.observed_chain_id is not None:
+        if observation.observed_chain_id == record.expected_chain_id:
+            cometbft_status = (
+                IdentityObservationStatus.OBSERVED_MATCH
+                if observation.cometbft_node_id or record.protocol != EndpointProtocol.RPC
+                else IdentityObservationStatus.NOT_OBSERVED
+            )
+        else:
+            cometbft_status = IdentityObservationStatus.OBSERVED_MISMATCH
+    else:
+        cometbft_status = IdentityObservationStatus.NOT_OBSERVED
+
+    height_drift: int | None = None
+    if reference_tip_height is not None and observation.latest_block_height is not None:
+        height_drift = max(0, reference_tip_height - observation.latest_block_height)
+
+    # 1. Falha de conectividade / 5xx / ENOTFOUND / grpc-status != 0 -> OFFLINE (fail-closed)
+    if is_error:
+        violated.extend(["JNO-I06"])
+        blockers.append("JNO-B04")
+        detail_parts = []
+        if observation.error_code:
+            detail_parts.append(f"error_code={observation.error_code}")
+        if observation.http_status is not None and observation.http_status >= 400:
+            detail_parts.append(f"http_status={observation.http_status}")
+        if observation.grpc_status is not None and observation.grpc_status != 0:
+            detail_parts.append(f"grpc_status={observation.grpc_status}")
+        reasons.append(f"Endpoint indisponível ou erro em leitura ({', '.join(detail_parts)}).")
+        return EndpointEvaluation(
+            record_id=record.record_id,
+            network=record.network,
+            expected_chain_id=record.expected_chain_id,
+            observed_chain_id=observation.observed_chain_id,
+            protocol=record.protocol,
+            classification=ConformanceClassification.OFFLINE,
+            violated_invariants=tuple(dict.fromkeys(violated)),
+            blocking_ids=tuple(dict.fromkeys(blockers)),
+            reasons=tuple(reasons),
+            height_drift_from_tip=height_drift,
+            effect_ledger_promotion_blocked=True,
+            tls_identity_status=tls_status,
+            provider_identity_status=provider_status,
+            cometbft_identity_status=cometbft_status,
+        )
+
+    # 2. Plaintext h2c ou ausência de TLS obrigatório -> NON_CONFORMANT (fail-closed)
+    if observation.plaintext_h2c or (record.tls_required and not observation.tls_verified):
+        violated.extend(["JNO-I02", "JNO-I06", "WSS-I01"])
+        blockers.append("JNO-B02")
+        if observation.plaintext_h2c:
+            reasons.append("gRPC em plaintext h2c sem TLS classificado como NON_CONFORMANT.")
+        else:
+            reasons.append("TLS obrigatório não verificado na sondagem read-only.")
+        return EndpointEvaluation(
+            record_id=record.record_id,
+            network=record.network,
+            expected_chain_id=record.expected_chain_id,
+            observed_chain_id=observation.observed_chain_id,
+            protocol=record.protocol,
+            classification=ConformanceClassification.NON_CONFORMANT,
+            violated_invariants=tuple(dict.fromkeys(violated)),
+            blocking_ids=tuple(dict.fromkeys(blockers)),
+            reasons=tuple(reasons),
+            height_drift_from_tip=height_drift,
+            effect_ledger_promotion_blocked=True,
+            tls_identity_status=tls_status,
+            provider_identity_status=provider_status,
+            cometbft_identity_status=cometbft_status,
+        )
+
+    # 3. Bloqueio de promoção implícita (HTTP 200 / WSS ACK / gRPC OK isolado)
+    if observation.transport_ack_only:
+        violated.extend(["JNO-I05", "JNO-I10", "WSS-I05"])
+        blockers.append("JNO-B06")
+        reasons.append(
+            "HTTP 200 / WSS ACK / gRPC OK isolado não promove automaticamente para CONFORMANCE_VERIFIED."
+        )
+        return EndpointEvaluation(
+            record_id=record.record_id,
+            network=record.network,
+            expected_chain_id=record.expected_chain_id,
+            observed_chain_id=observation.observed_chain_id,
+            protocol=record.protocol,
+            classification=ConformanceClassification.UNVERIFIED,
+            violated_invariants=tuple(dict.fromkeys(violated)),
+            blocking_ids=tuple(dict.fromkeys(blockers)),
+            reasons=tuple(reasons),
+            height_drift_from_tip=height_drift,
+            effect_ledger_promotion_blocked=True,
+            tls_identity_status=tls_status,
+            provider_identity_status=provider_status,
+            cometbft_identity_status=cometbft_status,
+        )
+
+    # 4. Divergência de chain_id -> NON_CONFORMANT (JNO-I01, WSS-I11)
+    if record.protocol != EndpointProtocol.SQS:
+        if observation.observed_chain_id is None:
+            violated.extend(["JNO-I01", "JNO-I06", "WSS-I11"])
+            blockers.append("JNO-B01")
+            reasons.append("chain_id ausente na resposta read-only.")
+            return EndpointEvaluation(
+                record_id=record.record_id,
+                network=record.network,
+                expected_chain_id=record.expected_chain_id,
+                observed_chain_id=observation.observed_chain_id,
+                protocol=record.protocol,
+                classification=ConformanceClassification.NON_CONFORMANT,
+                violated_invariants=tuple(dict.fromkeys(violated)),
+                blocking_ids=tuple(dict.fromkeys(blockers)),
+                reasons=tuple(reasons),
+                height_drift_from_tip=height_drift,
+                effect_ledger_promotion_blocked=True,
+                tls_identity_status=tls_status,
+                provider_identity_status=provider_status,
+                cometbft_identity_status=cometbft_status,
+            )
+        if observation.observed_chain_id != record.expected_chain_id:
+            violated.extend(["JNO-I01", "JNO-I06", "WSS-I11"])
+            blockers.append("JNO-B01")
+            reasons.append(
+                f"chain_id divergente: observado {observation.observed_chain_id!r}, "
+                f"esperado {record.expected_chain_id!r}."
+            )
+            return EndpointEvaluation(
+                record_id=record.record_id,
+                network=record.network,
+                expected_chain_id=record.expected_chain_id,
+                observed_chain_id=observation.observed_chain_id,
+                protocol=record.protocol,
+                classification=ConformanceClassification.NON_CONFORMANT,
+                violated_invariants=tuple(dict.fromkeys(violated)),
+                blocking_ids=tuple(dict.fromkeys(blockers)),
+                reasons=tuple(reasons),
+                height_drift_from_tip=height_drift,
+                effect_ledger_promotion_blocked=True,
+                tls_identity_status=tls_status,
+                provider_identity_status=provider_status,
+                cometbft_identity_status=cometbft_status,
+            )
+
+    # 5. Nó com catching_up=true -> DEGRADED (fail-closed, nunca CONFORMANCE_VERIFIED)
+    if observation.catching_up is True:
+        violated.extend(["JNO-I06", "JNO-I07"])
+        blockers.append("JNO-B07")
+        drift_note = (
+            f" (desvio de {height_drift} blocos do tip)" if height_drift is not None else ""
+        )
+        reasons.append(f"Nó em sincronização (catching_up=true){drift_note}; promoção bloqueada.")
+        return EndpointEvaluation(
+            record_id=record.record_id,
+            network=record.network,
+            expected_chain_id=record.expected_chain_id,
+            observed_chain_id=observation.observed_chain_id,
+            protocol=record.protocol,
+            classification=ConformanceClassification.DEGRADED,
+            violated_invariants=tuple(dict.fromkeys(violated)),
+            blocking_ids=tuple(dict.fromkeys(blockers)),
+            reasons=tuple(reasons),
+            height_drift_from_tip=height_drift,
+            effect_ledger_promotion_blocked=True,
+            tls_identity_status=tls_status,
+            provider_identity_status=provider_status,
+            cometbft_identity_status=cometbft_status,
+        )
+
+    # 6. Desvio de altura cross-provider acima do limite -> DEGRADED (archive) ou NON_CONFORMANT (tip)
+    if height_drift is not None and height_drift > max_tip_drift_blocks:
+        violated.extend(["JNO-I06", "JNO-I07", "WSS-I11"])
+        blockers.append("JNO-B08")
+        classification = (
+            ConformanceClassification.DEGRADED
+            if record.role == "archive"
+            else ConformanceClassification.NON_CONFORMANT
+        )
+        reasons.append(
+            f"Desvio de altura cross-provider ({height_drift} blocos) acima do limite "
+            f"({max_tip_drift_blocks} blocos) para escopo role={record.role!r}."
+        )
+        return EndpointEvaluation(
+            record_id=record.record_id,
+            network=record.network,
+            expected_chain_id=record.expected_chain_id,
+            observed_chain_id=observation.observed_chain_id,
+            protocol=record.protocol,
+            classification=classification,
+            violated_invariants=tuple(dict.fromkeys(violated)),
+            blocking_ids=tuple(dict.fromkeys(blockers)),
+            reasons=tuple(reasons),
+            height_drift_from_tip=height_drift,
+            effect_ledger_promotion_blocked=True,
+            tls_identity_status=tls_status,
+            provider_identity_status=provider_status,
+            cometbft_identity_status=cometbft_status,
+        )
+
+    # 7. Controles específicos de WSS (NewBlock + unsubscribe_all limpo)
+    if record.protocol == EndpointProtocol.WSS and (
+        observation.wss_newblock_height is None or observation.wss_unsubscribed_cleanly is not True
+    ):
+        violated.extend(["WSS-I08", "JNO-I06"])
+        blockers.append("JNO-B09")
+        reasons.append(
+            "Sondagem WSS não confirmou ciclo completo status + subscribe NewBlock + unsubscribe_all."
+        )
+        return EndpointEvaluation(
+            record_id=record.record_id,
+            network=record.network,
+            expected_chain_id=record.expected_chain_id,
+            observed_chain_id=observation.observed_chain_id,
+            protocol=record.protocol,
+            classification=ConformanceClassification.DEGRADED,
+            violated_invariants=tuple(dict.fromkeys(violated)),
+            blocking_ids=tuple(dict.fromkeys(blockers)),
+            reasons=tuple(reasons),
+            height_drift_from_tip=height_drift,
+            effect_ledger_promotion_blocked=True,
+            tls_identity_status=tls_status,
+            provider_identity_status=provider_status,
+            cometbft_identity_status=cometbft_status,
+        )
+
+    # 8. Verificação independente obrigatória (verifier_identity != executor_identity)
+    if (
+        not observation.independent_verifier_id
+        or not observation.executor_id
+        or observation.independent_verifier_id == observation.executor_id
+    ):
+        violated.extend(["JNO-I05", "JNO-I07"])
+        blockers.append("JNO-B10")
+        reasons.append(
+            "Ausência de verificação independente (verifier_identity != executor_identity); "
+            "mantido como UNVERIFIED."
+        )
+        return EndpointEvaluation(
+            record_id=record.record_id,
+            network=record.network,
+            expected_chain_id=record.expected_chain_id,
+            observed_chain_id=observation.observed_chain_id,
+            protocol=record.protocol,
+            classification=ConformanceClassification.UNVERIFIED,
+            violated_invariants=tuple(dict.fromkeys(violated)),
+            blocking_ids=tuple(dict.fromkeys(blockers)),
+            reasons=tuple(reasons),
+            height_drift_from_tip=height_drift,
+            effect_ledger_promotion_blocked=True,
+            tls_identity_status=tls_status,
+            provider_identity_status=provider_status,
+            cometbft_identity_status=cometbft_status,
+        )
+
+    return EndpointEvaluation(
+        record_id=record.record_id,
+        network=record.network,
+        expected_chain_id=record.expected_chain_id,
+        observed_chain_id=observation.observed_chain_id,
+        protocol=record.protocol,
+        classification=ConformanceClassification.CONFORMANCE_VERIFIED,
+        violated_invariants=(),
+        blocking_ids=(),
+        reasons=("Conformidade read-only verificada com TLS e verificação independente.",),
+        height_drift_from_tip=height_drift,
+        effect_ledger_promotion_blocked=True,
+        tls_identity_status=tls_status,
+        provider_identity_status=provider_status,
+        cometbft_identity_status=cometbft_status,
+    )
+
+
+def _compute_report_sha256(payload_without_hash: dict[str, Any]) -> str:
+    canonical_bytes = json.dumps(
+        payload_without_hash,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(canonical_bytes).hexdigest()
 
 
 def run_conformance_harness(
@@ -1072,12 +1683,121 @@ def run_conformance_harness(
     max_tip_drift_blocks: int = DEFAULT_MAX_TIP_DRIFT_BLOCKS,
 ) -> ConformanceReport:
     """Executa o harness read-only sobre o catálogo e produz relatório determinístico."""
-    raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+    _validate_utc_timestamp(generated_at_utc)
+
+    ordered_records = sorted(records, key=lambda rec: rec.record_id)
+    observations_by_id: dict[str, ProbeObservation] = {}
+
+    for record in ordered_records:
+        assert_no_hardcoded_api_keys(record.endpoint_uri)
+        if rate_limiter is not None:
+            rate_limiter.acquire(record)
+        observations_by_id[record.record_id] = transport.probe(record)
+
+    # Calcula referência de tip por rede somente a partir de nós saudáveis (TLS + chain_id + !catching_up + role=tip)
+    tip_heights_by_network: dict[str, list[int]] = {}
+    for record in ordered_records:
+        obs = observations_by_id[record.record_id]
+        if (
+            record.role == "tip"
+            and obs.tls_verified
+            and not obs.plaintext_h2c
+            and not obs.error_code
+            and obs.catching_up is not True
+            and obs.observed_chain_id == record.expected_chain_id
+            and obs.latest_block_height is not None
+        ):
+            tip_heights_by_network.setdefault(record.network, []).append(obs.latest_block_height)
+
+    reference_tip_by_network: dict[str, int] = {
+        net: max(heights) for net, heights in tip_heights_by_network.items() if heights
+    }
+
+    evaluations: list[EndpointEvaluation] = []
+    for record in ordered_records:
+        obs = observations_by_id[record.record_id]
+        evaluations.append(
+            evaluate_endpoint(
+                record,
+                obs,
+                reference_tip_height=reference_tip_by_network.get(record.network),
+                max_tip_drift_blocks=max_tip_drift_blocks,
+            )
+        )
+
+    networks = sorted({rec.network for rec in ordered_records})
+    summaries: list[NetworkSummary] = []
+    for net in networks:
+        net_records = [rec for rec in ordered_records if rec.network == net]
+        net_evals = [ev for ev in evaluations if ev.network == net]
+        summaries.append(
+            NetworkSummary(
+                network=net,
+                expected_chain_id=net_records[0].expected_chain_id,
+                total_records=len(net_evals),
+                verified_read_only_count=sum(
+                    1
+                    for ev in net_evals
+                    if ev.classification == ConformanceClassification.CONFORMANCE_VERIFIED
+                ),
+                degraded_count=sum(
+                    1 for ev in net_evals if ev.classification == ConformanceClassification.DEGRADED
+                ),
+                non_conformant_count=sum(
+                    1
+                    for ev in net_evals
+                    if ev.classification == ConformanceClassification.NON_CONFORMANT
+                ),
+                offline_count=sum(
+                    1 for ev in net_evals if ev.classification == ConformanceClassification.OFFLINE
+                ),
+                documentary_only_count=sum(
+                    1
+                    for ev in net_evals
+                    if ev.classification == ConformanceClassification.DOCUMENTARY_ONLY
+                ),
+                unverified_count=sum(
+                    1
+                    for ev in net_evals
+                    if ev.classification == ConformanceClassification.UNVERIFIED
+                ),
+                reference_tip_height=reference_tip_by_network.get(net),
+            )
+        )
+
+    draft_report = ConformanceReport(
+        contract_ids=(JUNO_CONTRACT_ID, WSS_CONTRACT_ID),
+        registry_contract_id=REGISTRY_CONTRACT_ID,
+        authority_plane=AUTHORITY_PLANE,
+        implementation_status=IMPLEMENTATION_STATUS,
+        freeze_status=FREEZE_STATUS,
+        read_only_mode=READ_ONLY_MODE,
+        generated_at_utc=generated_at_utc,
+        network_summaries=tuple(summaries),
+        evaluations=tuple(evaluations),
+        canonical_sha256="",
+    )
+    payload_without_hash = draft_report.to_dict()
+    payload_without_hash.pop("canonical_sha256", None)
+    canonical_digest = _compute_report_sha256(payload_without_hash)
+
+    return ConformanceReport(
+        contract_ids=draft_report.contract_ids,
+        registry_contract_id=draft_report.registry_contract_id,
+        authority_plane=draft_report.authority_plane,
+        implementation_status=draft_report.implementation_status,
+        freeze_status=draft_report.freeze_status,
+        read_only_mode=draft_report.read_only_mode,
+        generated_at_utc=draft_report.generated_at_utc,
+        network_summaries=draft_report.network_summaries,
+        evaluations=draft_report.evaluations,
+        canonical_sha256=canonical_digest,
+    )
 
 
 def canonical_report_json(report: ConformanceReport) -> str:
     """Serializa o relatório em JSON canônico determinístico."""
-    raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+    return json.dumps(report.to_dict(), sort_keys=True, ensure_ascii=False, indent=2) + "\n"
 
 
 def write_evidence_bundle(
@@ -1087,7 +1807,22 @@ def write_evidence_bundle(
     report_filename: str = "conformance-report.json",
 ) -> tuple[Path, Path]:
     """Grava relatório JSON determinístico e manifesto sha256sums.txt (JNO-I04)."""
-    raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+    if "/" in report_filename or "\\" in report_filename or report_filename in {"", ".", ".."}:
+        raise ManifestIntegrityError(
+            "JNO-I04",
+            f"Nome de arquivo de relatório inválido: {report_filename!r}.",
+        )
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    report_path = output_dir / report_filename
+    report_text = canonical_report_json(report)
+    report_bytes = report_text.encode("utf-8")
+    report_path.write_bytes(report_bytes)
+
+    digest = hashlib.sha256(report_bytes).hexdigest()
+    manifest_path = output_dir / "sha256sums.txt"
+    manifest_path.write_text(f"{digest}  {report_filename}\n", encoding="utf-8")
+    return report_path, manifest_path
 
 
 def verify_sha256sums_manifest(
@@ -1096,4 +1831,134 @@ def verify_sha256sums_manifest(
     manifest_filename: str = "sha256sums.txt",
 ) -> dict[str, str]:
     """Verifica de forma fail-closed a integridade de todos os arquivos listados em sha256sums.txt."""
-    raise NotImplementedError("Interface definida no Commit 1; implementação no Commit 2.")
+    manifest_path = bundle_dir / manifest_filename
+    if not manifest_path.is_file():
+        raise ManifestIntegrityError(
+            "JNO-I04",
+            f"Manifesto ausente em {manifest_path}.",
+        )
+
+    raw_lines = manifest_path.read_text(encoding="utf-8").splitlines()
+    if not raw_lines:
+        raise ManifestIntegrityError("JNO-I04", "Manifesto sha256sums.txt está vazio.")
+
+    verified: dict[str, str] = {}
+    for lineno, line in enumerate(raw_lines, start=1):
+        match = _SHA256_LINE_RE.match(line)
+        if not match:
+            raise ManifestIntegrityError(
+                "JNO-I04",
+                f"Linha malformada ou caminho inseguro em {manifest_filename}:{lineno}: {line!r}.",
+            )
+        expected_digest, rel_name = match.group(1), match.group(2)
+        if rel_name in {".", ".."} or ".." in rel_name or rel_name in verified:
+            raise ManifestIntegrityError(
+                "JNO-I04",
+                f"Entrada inválida ou duplicada em {manifest_filename}:{lineno}: {rel_name!r}.",
+            )
+
+        target_path = (bundle_dir / rel_name).resolve()
+        if target_path.parent != bundle_dir.resolve() or not target_path.is_file():
+            raise ManifestIntegrityError(
+                "JNO-I04",
+                f"Arquivo listado no manifesto ausente ou fora do diretório: {rel_name!r}.",
+            )
+
+        actual_digest = hashlib.sha256(target_path.read_bytes()).hexdigest()
+        if actual_digest != expected_digest:
+            raise ManifestIntegrityError(
+                "JNO-I04",
+                f"Divergência SHA-256 para {rel_name!r}: esperado {expected_digest}, obtido {actual_digest}.",
+            )
+        verified[rel_name] = actual_digest
+
+    return verified
+
+
+def _run_self_check() -> int:
+    """Executa autoverificação estática e offline do catálogo canônico (sem rede)."""
+    if AUTHORITY_PLANE is not False or IMPLEMENTATION_STATUS != "NOT_AUTHORIZED":
+        raise ConformanceContractError(
+            "WSS-I07",
+            "Harness deve permanecer estritamente fora do Authority Plane com IMPLEMENTATION=NOT_AUTHORIZED.",
+        )
+
+    seen_ids: set[str] = set()
+    for record in CANONICAL_ENDPOINT_REGISTRY:
+        if record.record_id in seen_ids:
+            raise ConformanceContractError(
+                "JNO-I02",
+                f"ID de registro duplicado no catálogo canônico: {record.record_id!r}.",
+            )
+        seen_ids.add(record.record_id)
+        assert_no_hardcoded_api_keys(record.endpoint_uri)
+        validate_protocol_and_scheme(record, record.endpoint_uri)
+        for op in record.read_only_ops:
+            assert_read_only_operation(op.value)
+
+    print(
+        f"ok: {JUNO_CONTRACT_ID} + {WSS_CONTRACT_ID} self-check aprovado "
+        f"({len(CANONICAL_ENDPOINT_REGISTRY)} registros, {len(JUNO_MAINNET_RECORDS)} juno-1, "
+        f"authority_plane={AUTHORITY_PLANE}, implementation={IMPLEMENTATION_STATUS})."
+    )
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI executável estritamente read-only para inspeção e verificação de evidências."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Harness read-only de conformidade AOS-JUNO-ENDPOINT-CONFORMANCE-v0.1 "
+            "e AOS-WSS-ENDPOINT-CONFORMANCE-v0.1 (fora do Authority Plane)."
+        )
+    )
+    parser.add_argument(
+        "--self-check",
+        action="store_true",
+        help="Valida offline o catálogo canônico, esquemas, allowlist read-only e ausência de API keys.",
+    )
+    parser.add_argument(
+        "--list-registry",
+        action="store_true",
+        help="Imprime resumo JSON determinístico do catálogo canônico inicial.",
+    )
+    parser.add_argument(
+        "--verify-manifest",
+        type=Path,
+        metavar="DIR",
+        help="Verifica de forma fail-closed o manifesto sha256sums.txt no diretório informado.",
+    )
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    if args.verify_manifest is not None:
+        verified = verify_sha256sums_manifest(args.verify_manifest)
+        print(
+            json.dumps(
+                {"status": "ok", "verified_files": verified},
+                sort_keys=True,
+                ensure_ascii=False,
+            )
+        )
+        return 0
+
+    if args.list_registry:
+        summary = {
+            "authority_plane": AUTHORITY_PLANE,
+            "contract_ids": [JUNO_CONTRACT_ID, WSS_CONTRACT_ID],
+            "implementation_status": IMPLEMENTATION_STATUS,
+            "juno_mainnet_count": len(JUNO_MAINNET_RECORDS),
+            "juno_testnet_documentary_count": len(JUNO_TESTNET_DOCUMENTARY_RECORDS),
+            "total_records": len(CANONICAL_ENDPOINT_REGISTRY),
+        }
+        print(json.dumps(summary, sort_keys=True, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.self_check:
+        return _run_self_check()
+
+    parser.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

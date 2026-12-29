@@ -1,0 +1,625 @@
+"""Suíte consumidora determinística (offline) para AOS-JUNO-ENDPOINT-CONFORMANCE-v0.1 e AOS-WSS-ENDPOINT-CONFORMANCE-v0.1.
+
+Executa sem dependência de rede externa e falha imediatamente se qualquer guarda
+fail-closed (`JNO-I01..I10`, `WSS-I01..I12`, `AOS-EFFECT-001`) for removida ou enfraquecida.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools.juno_wss_conformance import (  # noqa: E402
+    AUTHORITY_PLANE,
+    CANONICAL_ENDPOINT_REGISTRY,
+    CELESTIA_MOCHA_WSS_RECORDS,
+    COSMOS_HUB_WSS_RECORDS,
+    FREEZE_STATUS,
+    IMPLEMENTATION_STATUS,
+    JNO_BLOCKERS,
+    JNO_INVARIANTS,
+    JUNO_MAINNET_RECORDS,
+    JUNO_TESTNET_DOCUMENTARY_RECORDS,
+    OSMOSIS_MIN_SPACING_MS,
+    OSMOSIS_RECORDS,
+    READ_ONLY_MODE,
+    READ_ONLY_TEST_MATRIX,
+    WSS_INVARIANTS,
+    AddressTaxonomy,
+    ApiKeyExposureError,
+    ConformanceClassification,
+    EffectLedgerState,
+    EndpointProtocol,
+    EndpointRecord,
+    ExternalEffectForbiddenError,
+    IdentityObservationStatus,
+    ImplicitPromotionError,
+    ManifestIntegrityError,
+    OsmosisRateLimiter,
+    ProbeObservation,
+    ProtocolConversionError,
+    RateLimitViolationError,
+    ReadOnlyOperation,
+    assert_no_hardcoded_api_keys,
+    assert_read_only_operation,
+    canonical_report_json,
+    classify_address_taxonomy,
+    evaluate_endpoint,
+    guard_no_implicit_promotion,
+    main,
+    run_conformance_harness,
+    validate_protocol_and_scheme,
+    verify_sha256sums_manifest,
+    write_evidence_bundle,
+)
+
+SNAPSHOT_UTC = "2026-12-29T14:32:53Z"
+REFERENCE_EVIDENCE_SHA256 = "29527a70fc30e13b59894294257541325a8e969761b6cd338fe172f8eee8d4bf"
+
+
+class FakeMonotonicClock:
+    """Relógio monotônico determinístico para testes offline de rate limiting."""
+
+    def __init__(self, start_ms: float = 1000.0) -> None:
+        self._now_ms = start_ms
+        self.sleeps_ms: list[float] = []
+
+    def monotonic_ms(self) -> float:
+        return self._now_ms
+
+    def sleep_ms(self, duration_ms: float) -> None:
+        self.sleeps_ms.append(duration_ms)
+        self._now_ms += duration_ms
+
+
+class FixtureProbeTransport:
+    """Transporte read-only determinístico alimentado por fixtures offline."""
+
+    def __init__(self, observations_by_id: dict[str, ProbeObservation]) -> None:
+        self._observations_by_id = observations_by_id
+
+    def probe(self, record: EndpointRecord) -> ProbeObservation:
+        return self._observations_by_id[record.record_id]
+
+
+def _default_op_for_protocol(protocol: EndpointProtocol) -> str:
+    mapping = {
+        EndpointProtocol.RPC: ReadOnlyOperation.RPC_STATUS.value,
+        EndpointProtocol.WSS: ReadOnlyOperation.WSS_SUBSCRIBE_NEW_BLOCK.value,
+        EndpointProtocol.REST: ReadOnlyOperation.REST_BLOCKS_LATEST.value,
+        EndpointProtocol.GRPC: ReadOnlyOperation.GRPC_GET_NODE_INFO.value,
+        EndpointProtocol.GRPC_WEB: ReadOnlyOperation.GRPCWEB_GET_NODE_INFO.value,
+        EndpointProtocol.SQS: ReadOnlyOperation.SQS_HEALTHCHECK.value,
+    }
+    return mapping[protocol]
+
+
+def _build_reference_snapshot_observations() -> dict[str, ProbeObservation]:
+    """Constrói fixture determinística modelada sobre os dados reais observados em 2026-12-29T14:32:53Z.
+
+    Não representa estado permanente em produção: serve exclusivamente para validar
+    a classificação fail-closed do harness de forma reproduzível e offline.
+    """
+    obs: dict[str, ProbeObservation] = {}
+
+    # Cosmos Hub WSS: 3/3 OK (cosmoshub-4, TLSv1.3, NewBlock h=34557550)
+    for rec in COSMOS_HUB_WSS_RECORDS:
+        obs[rec.record_id] = ProbeObservation(
+            record_id=rec.record_id,
+            operation=ReadOnlyOperation.WSS_SUBSCRIBE_NEW_BLOCK.value,
+            probe_uri=rec.endpoint_uri,
+            observed_at_utc=SNAPSHOT_UTC,
+            tls_verified=True,
+            tls_version="TLSv1.3",
+            http_status=101,
+            observed_chain_id="cosmoshub-4",
+            latest_block_height=34557550,
+            catching_up=False,
+            wss_newblock_height=34557550,
+            wss_unsubscribed_cleanly=True,
+            tls_subject=f"CN={rec.provider}",
+            cometbft_node_id=f"node-{rec.record_id.lower()}",
+            independent_verifier_id="verifier-offline-01",
+            executor_id="probe-harness-01",
+        )
+
+    # Celestia Mocha WSS: TLSv1.3 + NewBlock h=3973723, porém chain_id observado = mocha-5 (divergente de mocha-4)
+    for rec in CELESTIA_MOCHA_WSS_RECORDS:
+        obs[rec.record_id] = ProbeObservation(
+            record_id=rec.record_id,
+            operation=ReadOnlyOperation.WSS_SUBSCRIBE_NEW_BLOCK.value,
+            probe_uri=rec.endpoint_uri,
+            observed_at_utc=SNAPSHOT_UTC,
+            tls_verified=True,
+            tls_version="TLSv1.3",
+            http_status=101,
+            observed_chain_id="mocha-5",
+            latest_block_height=3973723,
+            catching_up=False,
+            wss_newblock_height=3973723,
+            wss_unsubscribed_cleanly=True,
+            tls_subject="CN=celestia-mocha-rpc.publicnode.com",
+            cometbft_node_id="node-cel-mocha",
+            independent_verifier_id="verifier-offline-01",
+            executor_id="probe-harness-01",
+        )
+
+    # Osmosis: 10/10 respondendo com TLSv1.3, archive ~785 blocos atrás do tip
+    osmosis_tip = 28900000
+    osmo_test_tip = 14200000
+    for rec in OSMOSIS_RECORDS:
+        if rec.expected_chain_id == "osmo-test-5":
+            height = osmo_test_tip
+        elif rec.role == "archive":
+            height = osmosis_tip - 785
+        else:
+            height = osmosis_tip
+        obs[rec.record_id] = ProbeObservation(
+            record_id=rec.record_id,
+            operation=_default_op_for_protocol(rec.protocol),
+            probe_uri=rec.endpoint_uri,
+            observed_at_utc=SNAPSHOT_UTC,
+            tls_verified=True,
+            tls_version="TLSv1.3",
+            http_status=101 if rec.protocol == EndpointProtocol.WSS else 200,
+            observed_chain_id=None
+            if rec.protocol == EndpointProtocol.SQS
+            else rec.expected_chain_id,
+            latest_block_height=None if rec.protocol == EndpointProtocol.SQS else height,
+            catching_up=False,
+            wss_newblock_height=height if rec.protocol == EndpointProtocol.WSS else None,
+            wss_unsubscribed_cleanly=True if rec.protocol == EndpointProtocol.WSS else None,
+            tls_subject=f"CN={rec.provider}",
+            cometbft_node_id=f"node-{rec.record_id.lower()}",
+            independent_verifier_id="verifier-offline-01",
+            executor_id="probe-harness-01",
+        )
+
+    # Juno juno-1 (32 registros):
+    # - 16 saudáveis (6 RPC, 1 WSS, 7 REST, 2 gRPC TLS) no tip 45189815..45189830
+    # - 1 RPC catching_up=true (JNO-RPC-004, atraso de 324.263 blocos)
+    # - 1 gRPC plaintext h2c sem TLS (JNO-GRPC-001)
+    # - 14 offline/5xx/ENOTFOUND/grpc-status-2 (incl. JNO-GRPCWEB-001 grpc_status=2)
+    healthy_juno_ids = {
+        "JNO-RPC-001": 45189830,
+        "JNO-RPC-002": 45189828,
+        "JNO-RPC-003": 45189825,
+        "JNO-RPC-005": 45189822,
+        "JNO-RPC-006": 45189819,
+        "JNO-RPC-007": 45189815,
+        "JNO-WSS-001": 45189830,
+        "JNO-REST-001": 45189830,
+        "JNO-REST-002": 45189827,
+        "JNO-REST-003": 45189824,
+        "JNO-REST-004": 45189821,
+        "JNO-REST-005": 45189818,
+        "JNO-REST-006": 45189816,
+        "JNO-REST-007": 45189815,
+        "JNO-GRPC-002": 45189829,
+        "JNO-GRPC-003": 45189826,
+    }
+    for rec in JUNO_MAINNET_RECORDS:
+        if rec.record_id in healthy_juno_ids:
+            height = healthy_juno_ids[rec.record_id]
+            obs[rec.record_id] = ProbeObservation(
+                record_id=rec.record_id,
+                operation=_default_op_for_protocol(rec.protocol),
+                probe_uri=rec.endpoint_uri,
+                observed_at_utc=SNAPSHOT_UTC,
+                tls_verified=True,
+                tls_version="TLSv1.3",
+                http_status=None
+                if rec.protocol == EndpointProtocol.GRPC
+                else (101 if rec.protocol == EndpointProtocol.WSS else 200),
+                grpc_status=0 if rec.protocol == EndpointProtocol.GRPC else None,
+                observed_chain_id="juno-1",
+                latest_block_height=height,
+                catching_up=False,
+                wss_newblock_height=height if rec.protocol == EndpointProtocol.WSS else None,
+                wss_unsubscribed_cleanly=True if rec.protocol == EndpointProtocol.WSS else None,
+                tls_subject=f"CN={rec.provider}",
+                cometbft_node_id=f"node-{rec.record_id.lower()}",
+                independent_verifier_id="verifier-offline-01",
+                executor_id="probe-harness-01",
+            )
+        elif rec.record_id == "JNO-RPC-004":
+            obs[rec.record_id] = ProbeObservation(
+                record_id=rec.record_id,
+                operation=ReadOnlyOperation.RPC_STATUS.value,
+                probe_uri=rec.endpoint_uri,
+                observed_at_utc=SNAPSHOT_UTC,
+                tls_verified=True,
+                tls_version="TLSv1.3",
+                http_status=200,
+                observed_chain_id="juno-1",
+                latest_block_height=45189830 - 324263,
+                catching_up=True,
+                tls_subject="CN=WhisperNode",
+                cometbft_node_id="node-jno-rpc-004",
+                independent_verifier_id="verifier-offline-01",
+                executor_id="probe-harness-01",
+            )
+        elif rec.record_id == "JNO-GRPC-001":
+            obs[rec.record_id] = ProbeObservation(
+                record_id=rec.record_id,
+                operation=ReadOnlyOperation.GRPC_GET_NODE_INFO.value,
+                probe_uri=rec.endpoint_uri,
+                observed_at_utc=SNAPSHOT_UTC,
+                tls_verified=False,
+                plaintext_h2c=True,
+                grpc_status=0,
+                observed_chain_id="juno-1",
+                latest_block_height=45189830,
+                catching_up=False,
+                cometbft_node_id="node-jno-grpc-001",
+                independent_verifier_id="verifier-offline-01",
+                executor_id="probe-harness-01",
+            )
+        elif rec.record_id == "JNO-GRPCWEB-001":
+            obs[rec.record_id] = ProbeObservation(
+                record_id=rec.record_id,
+                operation=ReadOnlyOperation.GRPCWEB_GET_NODE_INFO.value,
+                probe_uri=rec.endpoint_uri,
+                observed_at_utc=SNAPSHOT_UTC,
+                tls_verified=True,
+                tls_version="TLSv1.3",
+                http_status=200,
+                grpc_status=2,
+                error_code="GRPC_STATUS_2_UNKNOWN",
+                independent_verifier_id="verifier-offline-01",
+                executor_id="probe-harness-01",
+            )
+        else:
+            obs[rec.record_id] = ProbeObservation(
+                record_id=rec.record_id,
+                operation=_default_op_for_protocol(rec.protocol),
+                probe_uri=rec.endpoint_uri,
+                observed_at_utc=SNAPSHOT_UTC,
+                tls_verified=False,
+                http_status=502
+                if rec.protocol in {EndpointProtocol.RPC, EndpointProtocol.REST}
+                else None,
+                error_code="ENOTFOUND_OR_5XX",
+                independent_verifier_id="verifier-offline-01",
+                executor_id="probe-harness-01",
+            )
+
+    # Juno testnet uni-7 (documental): 0/4 operacionais
+    for rec in JUNO_TESTNET_DOCUMENTARY_RECORDS:
+        obs[rec.record_id] = ProbeObservation(
+            record_id=rec.record_id,
+            operation=_default_op_for_protocol(rec.protocol),
+            probe_uri=rec.endpoint_uri,
+            observed_at_utc=SNAPSHOT_UTC,
+            tls_verified=False,
+            error_code="ENOTFOUND",
+            independent_verifier_id="verifier-offline-01",
+            executor_id="probe-harness-01",
+        )
+
+    return obs
+
+
+def test_rejects_automatic_https_to_wss_conversion_jno_i03() -> None:
+    """Falha fechado ao tentar converter https:// <-> wss:// ou misturar taxonomias (JNO-I03, WSS-I02)."""
+    rpc_record = JUNO_MAINNET_RECORDS[0]
+    wss_record = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-WSS-001")
+
+    with pytest.raises(ProtocolConversionError) as exc_info:
+        validate_protocol_and_scheme(rpc_record, "wss://juno-rpc.publicnode.com:443/websocket")
+    assert exc_info.value.invariant_id == "JNO-I03"
+
+    with pytest.raises(ProtocolConversionError) as exc_info_rev:
+        validate_protocol_and_scheme(wss_record, "https://juno-rpc.publicnode.com/websocket")
+    assert exc_info_rev.value.invariant_id == "JNO-I03"
+
+    # Esquemas sem TLS são rejeitados fail-closed
+    with pytest.raises(ProtocolConversionError) as exc_ws:
+        classify_address_taxonomy("ws://juno-rpc.publicnode.com/websocket")
+    assert exc_ws.value.invariant_id == "WSS-I01"
+
+    # Separação estrita de taxonomia: wss:// vs libp2p multiaddr vs gateway HTTP IPFS
+    assert (
+        classify_address_taxonomy("wss://juno-rpc.publicnode.com/websocket")
+        == AddressTaxonomy.WSS_URI
+    )
+    assert (
+        classify_address_taxonomy(
+            "/dnsaddr/bootstrap.libp2p.io/tcp/443/wss/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN"
+        )
+        == AddressTaxonomy.LIBP2P_MULTIADDR
+    )
+    assert (
+        classify_address_taxonomy(
+            "https://dweb.link/ipfs/bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"
+        )
+        == AddressTaxonomy.IPFS_HTTP_GATEWAY
+    )
+    with pytest.raises(ProtocolConversionError) as exc_ipfs:
+        validate_protocol_and_scheme(wss_record, "https://ipfs.io/ipfs/bafybeiexample")
+    assert exc_ipfs.value.invariant_id == "WSS-I02"
+
+
+def test_rejects_implicit_promotion_from_http200_wss_ack_grpc_ok_jno_i05_jno_i10() -> None:
+    """HTTP 200 / WSS ACK / gRPC OK nunca promovem a CONFORMANCE_VERIFIED nem COMPLETED (JNO-I05, JNO-I10)."""
+    rpc_record = JUNO_MAINNET_RECORDS[0]
+    ack_only_obs = ProbeObservation(
+        record_id=rpc_record.record_id,
+        operation=ReadOnlyOperation.RPC_STATUS.value,
+        probe_uri=rpc_record.endpoint_uri,
+        observed_at_utc=SNAPSHOT_UTC,
+        tls_verified=True,
+        tls_version="TLSv1.3",
+        transport_ack_only=True,
+        http_status=200,
+        independent_verifier_id="verifier-offline-01",
+        executor_id="probe-harness-01",
+    )
+
+    with pytest.raises(ImplicitPromotionError) as exc_conformance:
+        guard_no_implicit_promotion(
+            ack_only_obs,
+            requested_classification=ConformanceClassification.CONFORMANCE_VERIFIED,
+        )
+    assert exc_conformance.value.invariant_id == "JNO-I05"
+
+    with pytest.raises(ImplicitPromotionError) as exc_effect:
+        guard_no_implicit_promotion(
+            ack_only_obs,
+            requested_effect_state=EffectLedgerState.COMPLETED,
+        )
+    assert exc_effect.value.invariant_id == "JNO-I10"
+
+    evaluation = evaluate_endpoint(rpc_record, ack_only_obs, reference_tip_height=45189830)
+    assert evaluation.classification == ConformanceClassification.UNVERIFIED
+    assert evaluation.classification != ConformanceClassification.CONFORMANCE_VERIFIED
+    assert "JNO-I05" in evaluation.violated_invariants
+    assert "JNO-I10" in evaluation.violated_invariants
+    assert evaluation.effect_ledger_promotion_blocked is True
+
+    # Mesmo com TLS e chain_id, verifier_identity == executor_identity bloqueia promoção (JNO-I07)
+    self_attested_obs = ProbeObservation(
+        record_id=rpc_record.record_id,
+        operation=ReadOnlyOperation.RPC_STATUS.value,
+        probe_uri=rpc_record.endpoint_uri,
+        observed_at_utc=SNAPSHOT_UTC,
+        tls_verified=True,
+        tls_version="TLSv1.3",
+        http_status=200,
+        observed_chain_id="juno-1",
+        latest_block_height=45189830,
+        catching_up=False,
+        tls_subject="CN=PublicNode",
+        cometbft_node_id="node-001",
+        independent_verifier_id="same-actor",
+        executor_id="same-actor",
+    )
+    with pytest.raises(ImplicitPromotionError) as exc_indep:
+        guard_no_implicit_promotion(
+            self_attested_obs,
+            requested_classification=ConformanceClassification.CONFORMANCE_VERIFIED,
+        )
+    assert exc_indep.value.invariant_id == "JNO-I07"
+    self_eval = evaluate_endpoint(rpc_record, self_attested_obs, reference_tip_height=45189830)
+    assert self_eval.classification == ConformanceClassification.UNVERIFIED
+
+
+def test_rejects_external_effects_and_hardcoded_api_keys_jno_i09() -> None:
+    """Bloqueia qualquer operação mutável/transação (JNO-I09) e API keys hardcoded (WSS-I09)."""
+    for forbidden_op in (
+        "POST /cosmos/tx/v1beta1/txs",
+        "broadcast_tx_sync",
+        "broadcast_tx_commit",
+        "gRPC BroadcastTx",
+        "DELETE /status",
+    ):
+        with pytest.raises(ExternalEffectForbiddenError) as exc_op:
+            assert_read_only_operation(forbidden_op)
+        assert exc_op.value.invariant_id == "JNO-I09"
+
+    with pytest.raises(ApiKeyExposureError):
+        assert_no_hardcoded_api_keys("https://juno-rpc.publicnode.com/?api_key=secret123")
+    with pytest.raises(ApiKeyExposureError):
+        assert_no_hardcoded_api_keys("https://user:pass@juno-rpc.publicnode.com")
+    with pytest.raises(ApiKeyExposureError):
+        assert_no_hardcoded_api_keys(
+            "https://juno-rpc.publicnode.com",
+            headers=(("Authorization", "Bearer tok_12345"),),
+        )
+
+
+def test_fail_closed_catching_up_divergent_chain_id_and_plaintext_h2c_grpc() -> None:
+    """Classifica fail-closed catching_up=true (JNO-RPC-004), mocha-5 vs mocha-4 e h2c (JNO-GRPC-001)."""
+    observations = _build_reference_snapshot_observations()
+
+    # 1. catching_up=true (JNO-RPC-004 atrasado 324.263 blocos)
+    rpc004 = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-RPC-004")
+    eval_rpc004 = evaluate_endpoint(
+        rpc004,
+        observations["JNO-RPC-004"],
+        reference_tip_height=45189830,
+    )
+    assert eval_rpc004.classification == ConformanceClassification.DEGRADED
+    assert eval_rpc004.height_drift_from_tip == 324263
+    assert "JNO-I06" in eval_rpc004.violated_invariants
+
+    # 2. chain_id divergente (Celestia mocha-5 observado vs mocha-4 esperado)
+    cel001 = CELESTIA_MOCHA_WSS_RECORDS[0]
+    eval_cel001 = evaluate_endpoint(
+        cel001,
+        observations["CEL-WSS-001"],
+        reference_tip_height=3973723,
+    )
+    assert eval_cel001.classification == ConformanceClassification.NON_CONFORMANT
+    assert eval_cel001.observed_chain_id == "mocha-5"
+    assert eval_cel001.expected_chain_id == "mocha-4"
+    assert "JNO-I01" in eval_cel001.violated_invariants
+    assert eval_cel001.cometbft_identity_status == IdentityObservationStatus.OBSERVED_MISMATCH
+
+    # 3. gRPC sem TLS h2c (JNO-GRPC-001 Polkachu:12690)
+    grpc001 = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-GRPC-001")
+    eval_grpc001 = evaluate_endpoint(
+        grpc001,
+        observations["JNO-GRPC-001"],
+        reference_tip_height=45189830,
+    )
+    assert eval_grpc001.classification == ConformanceClassification.NON_CONFORMANT
+    assert "JNO-I02" in eval_grpc001.violated_invariants
+    assert "WSS-I01" in eval_grpc001.violated_invariants
+    assert eval_grpc001.tls_identity_status == IdentityObservationStatus.OBSERVED_MISMATCH
+
+    # 4. gRPC-Web com grpc_status=2 (JNO-GRPCWEB-001)
+    grpcweb001 = next(rec for rec in JUNO_MAINNET_RECORDS if rec.record_id == "JNO-GRPCWEB-001")
+    eval_grpcweb001 = evaluate_endpoint(
+        grpcweb001,
+        observations["JNO-GRPCWEB-001"],
+        reference_tip_height=45189830,
+    )
+    assert eval_grpcweb001.classification == ConformanceClassification.OFFLINE
+    assert "JNO-I06" in eval_grpcweb001.violated_invariants
+
+
+def test_deterministic_sandbox_snapshot_fixture_reproduces_network_counts() -> None:
+    """Valida execução end-to-end offline do harness sobre o catálogo completo (50 registros)."""
+    clock = FakeMonotonicClock()
+    limiter = OsmosisRateLimiter(clock=clock, min_spacing_ms=OSMOSIS_MIN_SPACING_MS)
+    transport = FixtureProbeTransport(_build_reference_snapshot_observations())
+
+    report = run_conformance_harness(
+        CANONICAL_ENDPOINT_REGISTRY,
+        transport,
+        generated_at_utc=SNAPSHOT_UTC,
+        rate_limiter=limiter,
+    )
+
+    assert report.authority_plane is False
+    assert report.implementation_status == "NOT_AUTHORIZED"
+    assert report.read_only_mode is True
+    assert len(report.evaluations) == 50
+
+    summaries = {summary.network: summary for summary in report.network_summaries}
+
+    assert summaries["cosmos-hub"].verified_read_only_count == 3
+    assert summaries["cosmos-hub"].total_records == 3
+
+    assert summaries["celestia-mocha"].verified_read_only_count == 0
+    assert summaries["celestia-mocha"].non_conformant_count == 1
+
+    assert summaries["osmosis-mainnet"].total_records == 8
+    assert summaries["osmosis-mainnet"].verified_read_only_count == 7
+    assert summaries["osmosis-mainnet"].degraded_count == 1
+    assert summaries["osmosis-testnet"].total_records == 2
+    assert summaries["osmosis-testnet"].verified_read_only_count == 2
+
+    assert summaries["juno-mainnet"].total_records == 32
+    assert summaries["juno-mainnet"].verified_read_only_count == 16
+    assert summaries["juno-mainnet"].degraded_count == 1
+    assert summaries["juno-mainnet"].non_conformant_count == 1
+    assert summaries["juno-mainnet"].offline_count == 14
+
+    assert summaries["juno-testnet"].total_records == 4
+    assert summaries["juno-testnet"].verified_read_only_count == 0
+    assert summaries["juno-testnet"].offline_count == 4
+
+    # Verifica que todas as 10 chamadas Osmosis respeitaram espaçamento >= 250ms
+    limiter.validate_timestamps_ms(OSMOSIS_RECORDS[0], limiter.recorded_timestamps_ms["osmosis"])
+    assert len(limiter.recorded_timestamps_ms["osmosis"]) == 10
+
+
+def test_sha256sums_manifest_integrity_and_tamper_detection_jno_i04(tmp_path: Path) -> None:
+    """Valida geração determinística do relatório JSON e integridade fail-closed de sha256sums.txt (JNO-I04)."""
+    transport = FixtureProbeTransport(_build_reference_snapshot_observations())
+    report_a = run_conformance_harness(
+        CANONICAL_ENDPOINT_REGISTRY,
+        transport,
+        generated_at_utc=SNAPSHOT_UTC,
+    )
+    report_b = run_conformance_harness(
+        tuple(reversed(CANONICAL_ENDPOINT_REGISTRY)),
+        transport,
+        generated_at_utc=SNAPSHOT_UTC,
+    )
+
+    assert report_a.canonical_sha256 == report_b.canonical_sha256
+    assert canonical_report_json(report_a) == canonical_report_json(report_b)
+
+    report_path, manifest_path = write_evidence_bundle(report_a, tmp_path)
+    verified = verify_sha256sums_manifest(tmp_path)
+    assert report_path.name in verified
+    assert verified[report_path.name] == hashlib.sha256(report_path.read_bytes()).hexdigest()
+
+    # Adulteração de 1 byte no relatório deve falhar fechado
+    tampered = report_path.read_text(encoding="utf-8").replace("juno-1", "juno-2", 1)
+    report_path.write_text(tampered, encoding="utf-8")
+    with pytest.raises(ManifestIntegrityError) as exc_tamper:
+        verify_sha256sums_manifest(tmp_path)
+    assert exc_tamper.value.invariant_id == "JNO-I04"
+
+    # Path traversal no manifesto deve falhar fechado
+    manifest_path.write_text(f"{REFERENCE_EVIDENCE_SHA256}  ../escape.json\n", encoding="utf-8")
+    with pytest.raises(ManifestIntegrityError) as exc_path:
+        verify_sha256sums_manifest(tmp_path)
+    assert exc_path.value.invariant_id == "JNO-I04"
+
+
+def test_canonical_registry_32_juno_records_and_authority_plane_isolation() -> None:
+    """Valida integridade dos 32 registros individuais JNO-*, invariantes e isolamento do Authority Plane."""
+    assert AUTHORITY_PLANE is False
+    assert IMPLEMENTATION_STATUS == "NOT_AUTHORIZED"
+    assert FREEZE_STATUS == "NOT_AUTHORIZED"
+    assert READ_ONLY_MODE is True
+
+    assert len(JNO_INVARIANTS) == 10
+    assert len(WSS_INVARIANTS) == 12
+    assert len(JNO_BLOCKERS) == 12
+    assert len(READ_ONLY_TEST_MATRIX["RPC"]) == 8
+    assert len(READ_ONLY_TEST_MATRIX["WSS"]) == 9
+    assert len(READ_ONLY_TEST_MATRIX["REST"]) == 8
+    assert len(READ_ONLY_TEST_MATRIX["GRPC"]) == 8
+    assert len(READ_ONLY_TEST_MATRIX["GRPC_WEB"]) == 6
+
+    assert len(JUNO_MAINNET_RECORDS) == 32
+    expected_ids = (
+        [f"JNO-RPC-{i:03d}" for i in range(1, 14)]
+        + ["JNO-WSS-001"]
+        + [f"JNO-REST-{i:03d}" for i in range(1, 12)]
+        + [f"JNO-GRPC-{i:03d}" for i in range(1, 7)]
+        + ["JNO-GRPCWEB-001"]
+    )
+    assert [rec.record_id for rec in JUNO_MAINNET_RECORDS] == expected_ids
+    assert len(JUNO_TESTNET_DOCUMENTARY_RECORDS) == 4
+    assert len(OSMOSIS_RECORDS) == 10
+
+    for record in CANONICAL_ENDPOINT_REGISTRY:
+        assert record.tls_identity == IdentityObservationStatus.NOT_OBSERVED
+        assert record.provider_identity == IdentityObservationStatus.NOT_OBSERVED
+        assert record.cometbft_identity == IdentityObservationStatus.NOT_OBSERVED
+        assert_no_hardcoded_api_keys(record.endpoint_uri)
+        validate_protocol_and_scheme(record, record.endpoint_uri)
+
+    assert main(["--self-check"]) == 0
+
+
+def test_osmosis_rate_limiter_enforces_250ms_spacing_max_5_rps() -> None:
+    """Valida rate limiter Osmosis (>= 250ms, <= 5 req/s) e rejeição de rajadas."""
+    clock = FakeMonotonicClock(start_ms=0.0)
+    with pytest.raises(RateLimitViolationError) as exc_init:
+        OsmosisRateLimiter(clock=clock, min_spacing_ms=100)
+    assert exc_init.value.invariant_id == "WSS-I10"
+
+    limiter = OsmosisRateLimiter(clock=clock, min_spacing_ms=250)
+    timestamps = [limiter.acquire(rec) for rec in OSMOSIS_RECORDS]
+    assert timestamps == [0.0, 250.0, 500.0, 750.0, 1000.0, 1250.0, 1500.0, 1750.0, 2000.0, 2250.0]
+    limiter.validate_timestamps_ms(OSMOSIS_RECORDS[0], timestamps)
+
+    # Rajada com espaçamento < 250ms (ex.: 150ms -> 6.67 req/s > 5 req/s) deve falhar fechado
+    with pytest.raises(RateLimitViolationError) as exc_burst:
+        limiter.validate_timestamps_ms(OSMOSIS_RECORDS[0], [0.0, 150.0, 400.0])
+    assert exc_burst.value.invariant_id == "WSS-I10"

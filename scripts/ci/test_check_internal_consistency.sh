@@ -37,16 +37,21 @@ cd arkhe-os
 EOF
 
     for prod_df in Dockerfile Dockerfile.mcp Dockerfile.all; do
-        cat <<'EOF' > "$fixture_dir/$prod_df"
+        local bin_name="arkhe-os"
+        if [ "$prod_df" = "Dockerfile.mcp" ]; then
+            bin_name="arkhe-mcp"
+        fi
+        cat <<EOF > "$fixture_dir/$prod_df"
 FROM rust:1.100.1-slim-bookworm AS builder
 WORKDIR /app
 COPY . .
-RUN cargo build --release --locked --bin arkhe-os
+RUN cargo build --release --locked --bin ${bin_name}
 
 FROM gcr.io/distroless/cc-debian12:nonroot
-COPY --from=builder /app/target/release/arkhe-os /usr/bin/arkhe-os
+COPY --from=builder /app/target/release/${bin_name} /usr/bin/${bin_name}
 USER 65532:65532
-ENTRYPOINT ["/usr/bin/arkhe-os"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/usr/bin/${bin_name}", "--probe-readyz"]
+ENTRYPOINT ["/usr/bin/${bin_name}"]
 EOF
     done
 
@@ -136,15 +141,15 @@ jobs:
 EOF
 }
 
-echo "[1/18] Validando execução positiva no repositório atual..."
+echo "[1/23] Validando execução positiva no repositório atual..."
 bash "$CHECK_SCRIPT"
 
-echo "[2/18] Validando execução positiva em fixture limpa..."
+echo "[2/23] Validando execução positiva em fixture limpa..."
 clean_fixture="$TMP_BASE/clean"
 create_valid_fixture "$clean_fixture"
 ARKHE_CONSISTENCY_REPO_ROOT="$clean_fixture" bash "$CHECK_SCRIPT"
 
-echo "[3/18] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
+echo "[3/23] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
 docs_legacy_fixture="$TMP_BASE/docs-legacy"
 create_valid_fixture "$docs_legacy_fixture"
 cat <<'EOF' > "$docs_legacy_fixture/docs/MOBILE_INSTALLATION.md"
@@ -166,7 +171,7 @@ if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     exit 1
 fi
 
-echo "[4/18] Validando falha fail-closed com URL legada em README.md..."
+echo "[4/23] Validando falha fail-closed com URL legada em README.md..."
 readme_legacy_fixture="$TMP_BASE/readme-legacy"
 create_valid_fixture "$readme_legacy_fixture"
 printf '\ngit clone https://github.com/arkhe-os/arkhe.git\n' >> "$readme_legacy_fixture/README.md"
@@ -181,7 +186,7 @@ if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     exit 1
 fi
 
-echo "[5/18] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em reusable-container-publish.yml..."
+echo "[5/23] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em reusable-container-publish.yml..."
 reusable_no_trivy_fixture="$TMP_BASE/reusable-no-trivy"
 create_valid_fixture "$reusable_no_trivy_fixture"
 cat <<'EOF' > "$reusable_no_trivy_fixture/.github/workflows/reusable-container-publish.yml"
@@ -212,7 +217,7 @@ if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
     exit 1
 fi
 
-echo "[6/18] Validando falha fail-closed sem exit-code: '1' em reusable-container-publish.yml..."
+echo "[6/23] Validando falha fail-closed sem exit-code: '1' em reusable-container-publish.yml..."
 reusable_no_exit_fixture="$TMP_BASE/reusable-no-exit"
 create_valid_fixture "$reusable_no_exit_fixture"
 grep -v "exit-code: '1'" "$reusable_no_exit_fixture/.github/workflows/reusable-container-publish.yml" > "$reusable_no_exit_fixture/.github/workflows/reusable-container-publish.yml.tmp"
@@ -228,7 +233,7 @@ if ! grep -Fq "exit-code: '1'" <<<"$output"; then
     exit 1
 fi
 
-echo "[7/18] Validando falha fail-closed com Trivy após push: true em reusable-container-publish.yml..."
+echo "[7/23] Validando falha fail-closed com Trivy após push: true em reusable-container-publish.yml..."
 reusable_post_push_fixture="$TMP_BASE/reusable-post-push"
 create_valid_fixture "$reusable_post_push_fixture"
 cat <<'EOF' > "$reusable_post_push_fixture/.github/workflows/reusable-container-publish.yml"
@@ -256,7 +261,7 @@ if ! grep -Fq "pré-push" <<<"$output"; then
     exit 1
 fi
 
-echo "[8/18] Validando falha fail-closed quando packaging.yml não referencia reusable-container-publish.yml..."
+echo "[8/23] Validando falha fail-closed quando packaging.yml não referencia reusable-container-publish.yml..."
 pkg_no_reusable_fixture="$TMP_BASE/pkg-no-reusable"
 create_valid_fixture "$pkg_no_reusable_fixture"
 cat <<'EOF' > "$pkg_no_reusable_fixture/.github/workflows/packaging.yml"
@@ -279,7 +284,7 @@ if ! grep -Fq "reusable-container-publish.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[9/18] Validando falha fail-closed quando release.yml não referencia reusable-container-publish.yml..."
+echo "[9/23] Validando falha fail-closed quando release.yml não referencia reusable-container-publish.yml..."
 rel_no_reusable_fixture="$TMP_BASE/rel-no-reusable"
 create_valid_fixture "$rel_no_reusable_fixture"
 cat <<'EOF' > "$rel_no_reusable_fixture/.github/workflows/release.yml"
@@ -302,7 +307,7 @@ if ! grep -Fq "reusable-container-publish.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[10/18] Validando falha fail-closed quando release.yml faz bypass com push: true direto..."
+echo "[10/23] Validando falha fail-closed quando release.yml faz bypass com push: true direto..."
 rel_bypass_fixture="$TMP_BASE/rel-bypass"
 create_valid_fixture "$rel_bypass_fixture"
 cat <<'EOF' > "$rel_bypass_fixture/.github/workflows/release.yml"
@@ -327,7 +332,7 @@ if ! grep -Fq "push: true" <<<"$output"; then
     exit 1
 fi
 
-echo "[11/18] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em security.yml..."
+echo "[11/23] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em security.yml..."
 sec_no_trivy_fixture="$TMP_BASE/sec-no-trivy"
 create_valid_fixture "$sec_no_trivy_fixture"
 cat <<'EOF' > "$sec_no_trivy_fixture/.github/workflows/security.yml"
@@ -350,7 +355,7 @@ if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
     exit 1
 fi
 
-echo "[12/18] Validando falha fail-closed sem exit-code: '1' em security.yml..."
+echo "[12/23] Validando falha fail-closed sem exit-code: '1' em security.yml..."
 sec_no_exit_fixture="$TMP_BASE/sec-no-exit"
 create_valid_fixture "$sec_no_exit_fixture"
 grep -v "exit-code: '1'" "$sec_no_exit_fixture/.github/workflows/security.yml" > "$sec_no_exit_fixture/.github/workflows/security.yml.tmp"
@@ -366,7 +371,7 @@ if ! grep -Fq "exit-code: '1'" <<<"$output"; then
     exit 1
 fi
 
-echo "[13/18] Validando falha fail-closed com reusable-trivy-scan.yml não pinado em SHA-40..."
+echo "[13/23] Validando falha fail-closed com reusable-trivy-scan.yml não pinado em SHA-40..."
 trivy_unpinned_fixture="$TMP_BASE/trivy-unpinned"
 create_valid_fixture "$trivy_unpinned_fixture"
 cat <<'EOF' > "$trivy_unpinned_fixture/.github/workflows/security.yml"
@@ -399,7 +404,7 @@ if ! grep -Fq "reusable-trivy-scan.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[14/18] Validando falha fail-closed quando reusable-trivy-scan.yml é removido de security.yml..."
+echo "[14/23] Validando falha fail-closed quando reusable-trivy-scan.yml é removido de security.yml..."
 trivy_missing_fixture="$TMP_BASE/trivy-missing"
 create_valid_fixture "$trivy_missing_fixture"
 cat <<'EOF' > "$trivy_missing_fixture/.github/workflows/security.yml"
@@ -430,7 +435,7 @@ if ! grep -Fq "reusable-trivy-scan.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[15/18] Validando falha fail-closed com Dockerfile multi-stage sem USER no estágio final..."
+echo "[15/23] Validando falha fail-closed com Dockerfile multi-stage sem USER no estágio final..."
 dockerfile_no_user_fixture="$TMP_BASE/dockerfile-no-user"
 create_valid_fixture "$dockerfile_no_user_fixture"
 cat <<'EOF' > "$dockerfile_no_user_fixture/Dockerfile.all"
@@ -450,7 +455,7 @@ if ! grep -Fq "Dockerfile.all" <<<"$output"; then
     exit 1
 fi
 
-echo "[16/18] Validando falha fail-closed com Dockerfile declarando USER root..."
+echo "[16/23] Validando falha fail-closed com Dockerfile declarando USER root..."
 dockerfile_root_fixture="$TMP_BASE/dockerfile-root"
 create_valid_fixture "$dockerfile_root_fixture"
 cat <<'EOF' > "$dockerfile_root_fixture/Dockerfile.root"
@@ -469,7 +474,7 @@ if ! grep -Fq "Dockerfile.root" <<<"$output"; then
     exit 1
 fi
 
-echo "[17/18] Validando falha fail-closed com Dockerfile.all usando debian-slim e bash/curl..."
+echo "[17/23] Validando falha fail-closed com Dockerfile.all usando debian-slim e bash/curl..."
 debian_all_fixture="$TMP_BASE/debian-all"
 create_valid_fixture "$debian_all_fixture"
 cat <<'EOF' > "$debian_all_fixture/Dockerfile.all"
@@ -495,7 +500,7 @@ if ! grep -Fq "Dockerfile.all" <<<"$output" || ! grep -Fq "gcr.io/distroless/cc-
     exit 1
 fi
 
-echo "[18/18] Validando falha fail-closed com Dockerfile.all distroless sem USER não-root..."
+echo "[18/23] Validando falha fail-closed com Dockerfile.all distroless sem USER não-root..."
 root_user_fixture="$TMP_BASE/root-user-all"
 create_valid_fixture "$root_user_fixture"
 cat <<'EOF' > "$root_user_fixture/Dockerfile.all"
@@ -516,6 +521,96 @@ if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$root_user_fixture" bash "$CHECK_SCRIP
 fi
 if ! grep -Fq "USER não-root" <<<"$output"; then
     echo "ERRO: falha inesperada para Dockerfile.all com USER root:" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[19/23] Validando falha fail-closed ao remover HEALTHCHECK de Dockerfile..."
+dockerfile_no_hc_fixture="$TMP_BASE/dockerfile-no-hc"
+create_valid_fixture "$dockerfile_no_hc_fixture"
+grep -v '^HEALTHCHECK ' "$dockerfile_no_hc_fixture/Dockerfile" > "$dockerfile_no_hc_fixture/Dockerfile.tmp"
+mv "$dockerfile_no_hc_fixture/Dockerfile.tmp" "$dockerfile_no_hc_fixture/Dockerfile"
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$dockerfile_no_hc_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar quando HEALTHCHECK é removido de Dockerfile!" >&2
+    exit 1
+fi
+if ! grep -Fq "Dockerfile" <<<"$output" || ! grep -Fq "HEALTHCHECK" <<<"$output" || ! grep -Fq -- "--probe-readyz" <<<"$output"; then
+    echo "ERRO: falha inesperada ao remover HEALTHCHECK de Dockerfile:" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[20/23] Validando falha fail-closed ao remover HEALTHCHECK de Dockerfile.mcp..."
+dockerfile_mcp_no_hc_fixture="$TMP_BASE/dockerfile-mcp-no-hc"
+create_valid_fixture "$dockerfile_mcp_no_hc_fixture"
+grep -v '^HEALTHCHECK ' "$dockerfile_mcp_no_hc_fixture/Dockerfile.mcp" > "$dockerfile_mcp_no_hc_fixture/Dockerfile.mcp.tmp"
+mv "$dockerfile_mcp_no_hc_fixture/Dockerfile.mcp.tmp" "$dockerfile_mcp_no_hc_fixture/Dockerfile.mcp"
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$dockerfile_mcp_no_hc_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar quando HEALTHCHECK é removido de Dockerfile.mcp!" >&2
+    exit 1
+fi
+if ! grep -Fq "Dockerfile.mcp" <<<"$output" || ! grep -Fq "HEALTHCHECK" <<<"$output" || ! grep -Fq -- "--probe-readyz" <<<"$output"; then
+    echo "ERRO: falha inesperada ao remover HEALTHCHECK de Dockerfile.mcp:" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[21/23] Validando falha fail-closed com HEALTHCHECK em forma shell (incompatível com distroless) em Dockerfile..."
+dockerfile_shell_hc_fixture="$TMP_BASE/dockerfile-shell-hc"
+create_valid_fixture "$dockerfile_shell_hc_fixture"
+cat <<'EOF' > "$dockerfile_shell_hc_fixture/Dockerfile"
+FROM rust:1.100.1-slim-bookworm AS builder
+WORKDIR /app
+COPY . .
+RUN cargo build --release --locked --bin arkhe-os
+
+FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --from=builder /app/target/release/arkhe-os /usr/bin/arkhe-os
+USER 65532:65532
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD /usr/bin/arkhe-os --probe-readyz
+ENTRYPOINT ["/usr/bin/arkhe-os"]
+EOF
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$dockerfile_shell_hc_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar com HEALTHCHECK em forma shell em Dockerfile!" >&2
+    exit 1
+fi
+if ! grep -Fq "Dockerfile" <<<"$output" || ! grep -Fq "exec JSON" <<<"$output"; then
+    echo "ERRO: falha inesperada para HEALTHCHECK em forma shell em Dockerfile:" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[22/23] Validando falha fail-closed ao remover USER de Dockerfile..."
+dockerfile_no_user_prod_fixture="$TMP_BASE/dockerfile-no-user-prod"
+create_valid_fixture "$dockerfile_no_user_prod_fixture"
+grep -v '^USER ' "$dockerfile_no_user_prod_fixture/Dockerfile" > "$dockerfile_no_user_prod_fixture/Dockerfile.tmp"
+mv "$dockerfile_no_user_prod_fixture/Dockerfile.tmp" "$dockerfile_no_user_prod_fixture/Dockerfile"
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$dockerfile_no_user_prod_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar quando USER é removido de Dockerfile!" >&2
+    exit 1
+fi
+if ! grep -Fq "Dockerfile" <<<"$output" || ! grep -Fq "USER não-root" <<<"$output"; then
+    echo "ERRO: falha inesperada ao remover USER de Dockerfile:" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[23/23] Validando falha fail-closed ao remover USER de Dockerfile.mcp..."
+dockerfile_mcp_no_user_fixture="$TMP_BASE/dockerfile-mcp-no-user"
+create_valid_fixture "$dockerfile_mcp_no_user_fixture"
+grep -v '^USER ' "$dockerfile_mcp_no_user_fixture/Dockerfile.mcp" > "$dockerfile_mcp_no_user_fixture/Dockerfile.mcp.tmp"
+mv "$dockerfile_mcp_no_user_fixture/Dockerfile.mcp.tmp" "$dockerfile_mcp_no_user_fixture/Dockerfile.mcp"
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$dockerfile_mcp_no_user_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar quando USER é removido de Dockerfile.mcp!" >&2
+    exit 1
+fi
+if ! grep -Fq "Dockerfile.mcp" <<<"$output" || ! grep -Fq "USER não-root" <<<"$output"; then
+    echo "ERRO: falha inesperada ao remover USER de Dockerfile.mcp:" >&2
     echo "$output" >&2
     exit 1
 fi

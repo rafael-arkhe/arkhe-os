@@ -7,6 +7,7 @@ use crate::rpc::{
 use crate::session::{
     InMemorySessionStore, McpSessionStore, SessionConfig, SessionStoreError, MCP_SESSION_ID_HEADER,
 };
+use crate::strict_json::StrictJsonF01;
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use axum::{
     body::Body,
@@ -443,7 +444,7 @@ fn attach_session_header(resp: &mut Response, session_id: &str) {
 async fn mcp_post(
     State(state): State<McpProbeState>,
     headers: HeaderMap,
-    Json(body): Json<Value>,
+    StrictJsonF01(body): StrictJsonF01,
 ) -> Response {
     let method = body.get("method").and_then(Value::as_str).unwrap_or("");
     let incoming_session_id = extract_session_id(&headers);

@@ -109,7 +109,7 @@ where
             continue;
         }
 
-        let response = match serde_json::from_str::<Value>(trimmed) {
+        let response = match arkhe_usf::canonical::parse_strict_json_value(trimmed) {
             Ok(request) => {
                 if is_notification(&request) {
                     continue;
@@ -250,5 +250,43 @@ mod tests {
             err_no_nl["error"]["data"]["error_code"],
             MCP_FRAME_TOO_LARGE_CODE
         );
+    }
+
+    #[tokio::test]
+    async fn serve_stdio_rejects_duplicate_json_keys_fail_closed() {
+        let input = concat!(
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"method\":\"initialize\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"arkhe_status\",\"name\":\"arkhe_usf_status\"}}\n",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\",\"method\":\"ping\"}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}\n"
+        );
+        let reader = BufReader::new(Cursor::new(input.as_bytes()));
+        let mut output = Vec::new();
+
+        serve_stdio(reader, &mut output, None).await.unwrap();
+
+        let stdout = String::from_utf8(output).unwrap();
+        let lines: Vec<&str> = stdout.lines().collect();
+        assert_eq!(
+            lines.len(),
+            4,
+            "todos os 3 quadros com chaves duplicadas devem emitir erro -32700 e o ping válido deve seguir: {lines:?}"
+        );
+
+        for (idx, line) in lines[..3].iter().enumerate() {
+            let err: Value = serde_json::from_str(line).unwrap();
+            assert_eq!(err["jsonrpc"], "2.0", "linha {idx}");
+            assert!(err["id"].is_null(), "linha {idx}");
+            assert!(err.get("result").is_none(), "linha {idx}");
+            assert_eq!(err["error"]["code"], -32700, "linha {idx}");
+            assert_eq!(
+                err["error"]["data"]["error_code"], "MCP_PARSE_ERROR",
+                "linha {idx}"
+            );
+        }
+
+        let ping: Value = serde_json::from_str(lines[3]).unwrap();
+        assert_eq!(ping["id"], 3);
+        assert_eq!(ping["result"], serde_json::json!({}));
     }
 }

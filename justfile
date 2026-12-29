@@ -32,8 +32,8 @@ compile:
     RUSTFLAGS="-D warnings" cargo check --workspace --all-targets --locked
     RUSTFLAGS="-D warnings" cargo build --workspace --locked
 
-# Estágio 3 — testes determinísticos do workspace Cargo, laboratórios C11 (ASan/UBSan/TSan) e suíte Python consumidora do LedgerV0616
-test: test-c-labs
+# Estágio 3 — testes determinísticos do workspace Cargo, laboratórios C11 (ASan/UBSan/TSan), laboratório FPV e suíte Python consumidora do LedgerV0616
+test: test-c-labs test-aerial-fpv-labs
     RUSTFLAGS="-D warnings" cargo test --workspace --all-features --locked
     uv run --frozen --no-sync --with pytest==9.2.0 --with cryptography==46.0.7 python -m pytest tests/test_ledger_v0616_consumer.py -v
 
@@ -81,6 +81,12 @@ test-doc:
 # Laboratórios C11 de sistemas (verificação de cabeçalhos, ASan/UBSan e TSan)
 test-c-labs:
     make -C c-systems-labs check-headers test-asan test-tsan
+
+# Laboratório isolado de validação FPV (8 etapas e 6 travas fail-closed)
+test-aerial-fpv-labs:
+    ruff check aerial-fpv-labs
+    ruff format --check aerial-fpv-labs
+    pytest aerial-fpv-labs/tests/test_fpv_pipeline_gates.py -v
 
 # Contrato de gate fail-closed (CPU-only, <30s) para a suíte de regressão Stage 2 CUDA WSL2
 stage2-cuda-regression:

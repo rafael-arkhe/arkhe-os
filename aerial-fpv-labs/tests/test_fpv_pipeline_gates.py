@@ -1,0 +1,509 @@
+"""Suíte consumidora/integração fail-closed para as 8 etapas e 6 travas FPV."""
+
+from __future__ import annotations
+
+import copy
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+LABS_ROOT = Path(__file__).resolve().parents[1]
+VALIDATOR_CLI = LABS_ROOT / "validator.py"
+if str(LABS_ROOT) not in sys.path:
+    sys.path.insert(0, str(LABS_ROOT))
+
+from contracts import (  # noqa: E402
+    ContinuityStatus,
+    DroneClass,
+    FlightMode,
+    FpvSafetyError,
+    FrameGeometry,
+    MaterialType,
+    PipelineStage,
+    SafetyLockId,
+    VideoEcosystem,
+)
+from validator import enforce_manifest, parse_manifest  # noqa: E402
+
+
+def _make_5in_6s_freestyle_manifest() -> dict[str, Any]:
+    return {
+        "build_name": "freestyle-5in-6s-dji-o4",
+        "bom": {
+            "drone_class": DroneClass.FREESTYLE_5_INCH.value,
+            "frame_size_inches": 5.0,
+            "frame_geometry": FrameGeometry.SQUISHED_X.value,
+            "frame_material": MaterialType.CARBON_FIBER.value,
+            "mount_material": MaterialType.TPU.value,
+            "motor_count": 4,
+            "cw_prop_count": 2,
+            "ccw_prop_count": 2,
+            "has_esc_4in1": True,
+            "has_flight_controller": True,
+            "has_camera": True,
+            "has_vtx": True,
+            "has_elrs_receiver": True,
+            "has_lipo_battery": True,
+            "camera_ecosystem": VideoEcosystem.DJI_O4.value,
+            "vtx_ecosystem": VideoEcosystem.DJI_O4.value,
+            "goggles_ecosystem": VideoEcosystem.DJI_O4.value,
+        },
+        "powertrain": {
+            "motor_kv": 1950,
+            "lipo_cells": 6,
+            "all_up_weight_grams": 680.0,
+            "max_thrust_per_motor_grams": 1150.0,
+        },
+        "bench": {
+            "continuity_status": ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY.value,
+            "low_esr_capacitor_voltage": 35,
+            "smoke_stopper_used": True,
+            "props_installed": False,
+            "vtx_antenna_connected": True,
+            "vtx_powered": True,
+        },
+        "firmware": {
+            "rx_protocol": "CRSF",
+            "arm_channel": "AUX1",
+            "esc_protocol": "DShot600",
+            "failsafe_tested_props_off": True,
+            "failsafe_motors_stopped": True,
+            "diff_all_backup_saved": True,
+        },
+        "radio": {
+            "channel_order": "AETR",
+            "elrs_tx_version": "3.5.1",
+            "elrs_rx_version": "3.5.0",
+        },
+        "lipo_preflight": {
+            "min_cell_voltage": 3.2,
+            "landing_cell_voltage": 3.5,
+            "storage_cell_voltage": 3.8,
+            "balanced_charge_in_lipo_bag": True,
+            "simulator_hours_completed": 12.5,
+        },
+        "flight_ops": {
+            "initial_flight_mode": FlightMode.ANGLE.value,
+            "visual_observer_present": True,
+            "aircraft_registered": True,
+            "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"],
+        },
+    }
+
+
+def _make_3in_4s_sub250_manifest() -> dict[str, Any]:
+    return {
+        "build_name": "micro-3in-4s-sub250-walksnail",
+        "bom": {
+            "drone_class": DroneClass.MICRO_3_INCH.value,
+            "frame_size_inches": 3.0,
+            "frame_geometry": FrameGeometry.TRUE_X.value,
+            "frame_material": MaterialType.CARBON_FIBER.value,
+            "mount_material": MaterialType.TPU.value,
+            "motor_count": 4,
+            "cw_prop_count": 2,
+            "ccw_prop_count": 2,
+            "has_esc_4in1": True,
+            "has_flight_controller": True,
+            "has_camera": True,
+            "has_vtx": True,
+            "has_elrs_receiver": True,
+            "has_lipo_battery": True,
+            "camera_ecosystem": VideoEcosystem.WALKSNAIL.value,
+            "vtx_ecosystem": VideoEcosystem.WALKSNAIL.value,
+            "goggles_ecosystem": VideoEcosystem.WALKSNAIL.value,
+        },
+        "powertrain": {
+            "motor_kv": 3800,
+            "lipo_cells": 4,
+            "all_up_weight_grams": 235.0,
+            "max_thrust_per_motor_grams": 320.0,
+        },
+        "bench": {
+            "continuity_status": ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY.value,
+            "low_esr_capacitor_voltage": 25,
+            "smoke_stopper_used": True,
+            "props_installed": False,
+            "vtx_antenna_connected": True,
+            "vtx_powered": True,
+        },
+        "firmware": {
+            "rx_protocol": "CRSF",
+            "arm_channel": "AUX1",
+            "esc_protocol": "DShot600",
+            "failsafe_tested_props_off": True,
+            "failsafe_motors_stopped": True,
+            "diff_all_backup_saved": True,
+        },
+        "radio": {
+            "channel_order": "AETR",
+            "elrs_tx_version": "3.4.3",
+            "elrs_rx_version": "3.5.0",
+        },
+        "lipo_preflight": {
+            "min_cell_voltage": 3.1,
+            "landing_cell_voltage": 3.5,
+            "storage_cell_voltage": 3.82,
+            "balanced_charge_in_lipo_bag": True,
+            "simulator_hours_completed": 6.0,
+        },
+        "flight_ops": {
+            "initial_flight_mode": FlightMode.ANGLE.value,
+            "visual_observer_present": False,
+            "aircraft_registered": False,
+            "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"],
+        },
+    }
+
+
+def _make_7in_6s_lr_manifest() -> dict[str, Any]:
+    return {
+        "build_name": "long-range-7in-6s-analog",
+        "bom": {
+            "drone_class": DroneClass.LONG_RANGE_7_INCH.value,
+            "frame_size_inches": 7.0,
+            "frame_geometry": FrameGeometry.DEADCAT.value,
+            "frame_material": MaterialType.CARBON_FIBER.value,
+            "mount_material": MaterialType.TPU.value,
+            "motor_count": 4,
+            "cw_prop_count": 2,
+            "ccw_prop_count": 2,
+            "has_esc_4in1": True,
+            "has_flight_controller": True,
+            "has_camera": True,
+            "has_vtx": True,
+            "has_elrs_receiver": True,
+            "has_lipo_battery": True,
+            "camera_ecosystem": VideoEcosystem.ANALOG.value,
+            "vtx_ecosystem": VideoEcosystem.ANALOG.value,
+            "goggles_ecosystem": VideoEcosystem.ANALOG.value,
+        },
+        "powertrain": {
+            "motor_kv": 1300,
+            "lipo_cells": 6,
+            "all_up_weight_grams": 1150.0,
+            "max_thrust_per_motor_grams": 1400.0,
+        },
+        "bench": {
+            "continuity_status": ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY.value,
+            "low_esr_capacitor_voltage": 50,
+            "smoke_stopper_used": True,
+            "props_installed": False,
+            "vtx_antenna_connected": True,
+            "vtx_powered": True,
+        },
+        "firmware": {
+            "rx_protocol": "CRSF",
+            "arm_channel": "AUX1",
+            "esc_protocol": "DShot600",
+            "failsafe_tested_props_off": True,
+            "failsafe_motors_stopped": True,
+            "diff_all_backup_saved": True,
+        },
+        "radio": {
+            "channel_order": "AETR",
+            "elrs_tx_version": "3.5.0",
+            "elrs_rx_version": "3.3.2",
+        },
+        "lipo_preflight": {
+            "min_cell_voltage": 3.05,
+            "landing_cell_voltage": 3.45,
+            "storage_cell_voltage": 3.78,
+            "balanced_charge_in_lipo_bag": True,
+            "simulator_hours_completed": 20.0,
+        },
+        "flight_ops": {
+            "initial_flight_mode": FlightMode.ANGLE.value,
+            "visual_observer_present": True,
+            "aircraft_registered": True,
+            "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"],
+        },
+    }
+
+
+def _run_cli(
+    tmp_path: Path, payload: dict[str, Any], filename: str = "manifest.json"
+) -> tuple[int, dict[str, Any] | None, str]:
+    manifest_file = tmp_path / filename
+    manifest_file.write_text(json.dumps(payload), encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(VALIDATOR_CLI), str(manifest_file)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    parsed = json.loads(proc.stdout) if proc.stdout.strip() else None
+    return proc.returncode, parsed, proc.stderr
+
+
+@pytest.mark.parametrize(
+    ("builder", "expected_min_twr"),
+    [
+        (_make_5in_6s_freestyle_manifest, 5.0),
+        (_make_3in_4s_sub250_manifest, 2.0),
+        (_make_7in_6s_lr_manifest, 2.0),
+    ],
+)
+def test_cli_approves_valid_fpv_manifests(
+    tmp_path: Path,
+    builder: Any,
+    expected_min_twr: float,
+) -> None:
+    rc, report, stderr = _run_cli(tmp_path, builder())
+    assert rc == 0, f"CLI falhou inesperadamente: stderr={stderr}, report={report}"
+    assert report is not None
+    assert report["passed"] is True
+    assert report["violations"] == []
+    assert len(report["stages"]) == 8
+    assert all(stage["passed"] for stage in report["stages"])
+    assert report["thrust_to_weight_ratio"] >= expected_min_twr
+
+
+def test_cli_approves_5in_racing_build_with_10_to_1_twr(tmp_path: Path) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["build_name"] = "racing-5in-6s-hdzero"
+    payload["bom"]["drone_class"] = DroneClass.RACING_5_INCH.value
+    payload["bom"]["frame_geometry"] = FrameGeometry.TRUE_X.value
+    payload["bom"]["camera_ecosystem"] = VideoEcosystem.HDZERO.value
+    payload["bom"]["vtx_ecosystem"] = VideoEcosystem.HDZERO.value
+    payload["bom"]["goggles_ecosystem"] = VideoEcosystem.HDZERO.value
+    payload["powertrain"]["all_up_weight_grams"] = 520.0
+    payload["powertrain"]["max_thrust_per_motor_grams"] = 1400.0
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 0
+    assert report is not None
+    assert report["passed"] is True
+    assert report["thrust_to_weight_ratio"] >= 10.0
+
+
+def test_stage_1_rejects_incomplete_bom_and_unbalanced_props(tmp_path: Path) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["bom"]["cw_prop_count"] = 3
+    payload["bom"]["ccw_prop_count"] = 1
+    payload["bom"]["has_elrs_receiver"] = False
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 1
+    assert report is not None
+    codes = {v["code"] for v in report["violations"]}
+    assert "BOM_PROP_BALANCE_INVALID" in codes
+    assert "BOM_MISSING_ELRS_RX" in codes
+
+
+def test_stage_2_rejects_5in_pla_frame(tmp_path: Path) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["bom"]["frame_material"] = MaterialType.PLA.value
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 1
+    assert report is not None
+    assert any(
+        v["stage"] == PipelineStage.STAGE_2_FRAME_AND_VIDEO.value
+        and v["code"] == "FRAME_STRUCTURAL_MATERIAL_FORBIDDEN"
+        for v in report["violations"]
+    )
+
+
+def test_stage_2_rejects_dji_o4_mixed_with_analog_goggles(tmp_path: Path) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["bom"]["goggles_ecosystem"] = VideoEcosystem.ANALOG.value
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 1
+    assert report is not None
+    assert any(
+        v["stage"] == PipelineStage.STAGE_2_FRAME_AND_VIDEO.value
+        and v["code"] == "VIDEO_ECOSYSTEM_MISMATCH"
+        for v in report["violations"]
+    )
+
+
+def test_stage_3_rejects_out_of_range_kv_for_6s(tmp_path: Path) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["powertrain"]["motor_kv"] = 2600  # KV de 4S em bateria 6S
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 1
+    assert report is not None
+    assert any(
+        v["stage"] == PipelineStage.STAGE_3_POWERTRAIN_AND_THRUST.value
+        and v["code"] == "KV_LIPO_OUT_OF_RANGE"
+        for v in report["violations"]
+    )
+
+
+def test_stage_3_rejects_thrust_to_weight_below_2_to_1(tmp_path: Path) -> None:
+    payload = _make_7in_6s_lr_manifest()
+    payload["powertrain"]["all_up_weight_grams"] = 2000.0
+    payload["powertrain"]["max_thrust_per_motor_grams"] = 900.0  # 1.8:1
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 1
+    assert report is not None
+    assert any(v["code"] == "THRUST_TO_WEIGHT_BELOW_MINIMUM" for v in report["violations"])
+
+
+def test_stage_3_rejects_racing_below_10_to_1(tmp_path: Path) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["bom"]["drone_class"] = DroneClass.RACING_5_INCH.value
+    payload["powertrain"]["all_up_weight_grams"] = 680.0
+    payload["powertrain"]["max_thrust_per_motor_grams"] = 1150.0  # 6.76:1 (< 10:1)
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 1
+    assert report is not None
+    assert any(v["code"] == "THRUST_TO_WEIGHT_BELOW_RACING" for v in report["violations"])
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value", "expected_code", "expected_lock"),
+    [
+        (
+            "smoke_stopper_used",
+            False,
+            "SMOKE_STOPPER_REQUIRED",
+            SafetyLockId.SMOKE_STOPPER_FIRST_POWER.value,
+        ),
+        (
+            "props_installed",
+            True,
+            "PROPS_INSTALLED_ON_BENCH",
+            SafetyLockId.PROPS_OFF_BENCH.value,
+        ),
+        (
+            "vtx_antenna_connected",
+            False,
+            "VTX_ANTENNA_MISSING",
+            SafetyLockId.VTX_ANTENNA_ATTACHED.value,
+        ),
+        (
+            "continuity_status",
+            ContinuityStatus.CONTINUOUS_SHORT.value,
+            "BENCH_CONTINUITY_FAILED",
+            SafetyLockId.SMOKE_STOPPER_FIRST_POWER.value,
+        ),
+        (
+            "low_esr_capacitor_voltage",
+            25,
+            "LOW_ESR_CAPACITOR_UNDERRATED",
+            None,
+        ),
+    ],
+)
+def test_stage_4_bench_safety_locks_fail_closed(
+    tmp_path: Path,
+    field_name: str,
+    bad_value: Any,
+    expected_code: str,
+    expected_lock: str | None,
+) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["bench"][field_name] = bad_value
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 1
+    assert report is not None
+    assert any(
+        v["stage"] == PipelineStage.STAGE_4_BENCH_SAFETY.value
+        and v["code"] == expected_code
+        and v["lock_id"] == expected_lock
+        for v in report["violations"]
+    )
+
+
+def test_stage_5_rejects_unverified_failsafe_and_missing_diff_all(tmp_path: Path) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["firmware"]["failsafe_tested_props_off"] = False
+    payload["firmware"]["diff_all_backup_saved"] = False
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 1
+    assert report is not None
+    codes = {v["code"] for v in report["violations"]}
+    assert "FAILSAFE_NOT_VERIFIED" in codes
+    assert "DIFF_ALL_BACKUP_MISSING" in codes
+
+
+def test_stage_6_rejects_elrs_major_mismatch_and_wrong_channel_order(tmp_path: Path) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["radio"]["channel_order"] = "TAER"
+    payload["radio"]["elrs_tx_version"] = "3.5.1"
+    payload["radio"]["elrs_rx_version"] = "2.5.2"
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 1
+    assert report is not None
+    codes = {v["code"] for v in report["violations"]}
+    assert "RADIO_CHANNEL_ORDER_INVALID" in codes
+    assert "ELRS_MAJOR_MISMATCH" in codes
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value", "expected_code"),
+    [
+        ("min_cell_voltage", 2.95, "LIPO_BELOW_ABSOLUTE_MIN"),
+        ("storage_cell_voltage", 3.60, "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"),
+        ("storage_cell_voltage", 4.10, "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"),
+        ("balanced_charge_in_lipo_bag", False, "LIPO_BALANCED_CHARGE_BAG_REQUIRED"),
+        ("simulator_hours_completed", 0.0, "SIMULATOR_PREFLIGHT_REQUIRED"),
+    ],
+)
+def test_stage_7_lipo_and_preflight_limits(
+    tmp_path: Path,
+    field_name: str,
+    bad_value: Any,
+    expected_code: str,
+) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["lipo_preflight"][field_name] = bad_value
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 1
+    assert report is not None
+    assert any(
+        v["stage"] == PipelineStage.STAGE_7_LIPO_AND_PREFLIGHT.value and v["code"] == expected_code
+        for v in report["violations"]
+    )
+
+
+def test_stage_8_rejects_acro_initial_mode_missing_spotter_and_bad_post_crash(
+    tmp_path: Path,
+) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["flight_ops"]["initial_flight_mode"] = FlightMode.ACRO.value
+    payload["flight_ops"]["visual_observer_present"] = False
+    payload["flight_ops"]["aircraft_registered"] = False
+    payload["flight_ops"]["post_crash_sequence"] = ["inspect", "disarm", "disconnect_lipo"]
+
+    rc, report, _ = _run_cli(tmp_path, payload)
+    assert rc == 1
+    assert report is not None
+    codes = {v["code"] for v in report["violations"]}
+    assert "INITIAL_FLIGHT_MODE_NOT_ANGLE" in codes
+    assert "VISUAL_OBSERVER_REQUIRED_OVER_250G" in codes
+    assert "AIRCRAFT_REGISTRATION_REQUIRED_OVER_250G" in codes
+    assert "POST_CRASH_SEQUENCE_INVALID" in codes
+
+
+def test_cli_fails_closed_on_unknown_field_and_enforce_raises_safety_error(
+    tmp_path: Path,
+) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["unexpected_extra_field"] = True
+
+    rc, report, stderr = _run_cli(tmp_path, payload)
+    assert rc == 2
+    assert report is None
+    assert "campos desconhecidos" in stderr
+
+    unsafe = copy.deepcopy(_make_5in_6s_freestyle_manifest())
+    unsafe["bench"]["props_installed"] = True
+    manifest = parse_manifest(unsafe)
+    with pytest.raises(FpvSafetyError) as exc_info:
+        enforce_manifest(manifest)
+    assert exc_info.value.lock_id == SafetyLockId.PROPS_OFF_BENCH

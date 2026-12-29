@@ -1,0 +1,423 @@
+{
+  "schema_version": "1.0.0",
+  "domain": "aerial-fpv-robotics",
+  "description": "Manifesto canônico de compatibilidade dos 16 repositórios open-source de drones FPV e robótica aérea integrados ao harness de failsafe Arkhe-OS.",
+  "watchdog_alignment_ms": {
+    "supervision_period_ms": 10,
+    "active_cutoff_deadline_ms": 500,
+    "certified_deenergize_deadline_ms": 2000
+  },
+  "repositories": [
+    {
+      "id": "betaflight",
+      "repository": "betaflight/betaflight",
+      "category": "flight_controller",
+      "role": "Firmware de controladora de voo FPV de baixa latência (modo Angle/Acro, filtros RPM e failsafe estágio 1/2).",
+      "license": "GPL-3.0-only",
+      "recommended_version": "4.5.x",
+      "telemetry_interfaces": [
+        "CRSF",
+        "MSP",
+        "Bidirectional-DShot",
+        "Blackbox"
+      ],
+      "compatible_with": [
+        "ExpressLRS",
+        "bluejay",
+        "AM32",
+        "betaflight-app",
+        "betaflight-tx-lua-scripts",
+        "OpenIPC/firmware"
+      ]
+    },
+    {
+      "id": "inav",
+      "repository": "iNavFlight/inav",
+      "category": "flight_controller",
+      "role": "Firmware de voo com navegação GNSS, retorno ao lar (RTH) e failsafe de longo alcance para multirotores e asa fixa.",
+      "license": "GPL-3.0-only",
+      "recommended_version": "7.1.x",
+      "telemetry_interfaces": [
+        "CRSF",
+        "MSP",
+        "MAVLink",
+        "Bidirectional-DShot"
+      ],
+      "compatible_with": [
+        "ExpressLRS",
+        "edgetx",
+        "bluejay",
+        "AM32",
+        "OpenIPC/firmware"
+      ]
+    },
+    {
+      "id": "ardupilot",
+      "repository": "ArduPilot/ardupilot",
+      "category": "flight_controller",
+      "role": "Pilha autônoma de voo multiplataforma com missões, cercas geográficas (geofence) e failsafe de bateria/enlace.",
+      "license": "GPL-3.0-only",
+      "recommended_version": "Copter-4.5.x",
+      "telemetry_interfaces": [
+        "MAVLink",
+        "CRSF",
+        "DroneCAN",
+        "DShot"
+      ],
+      "compatible_with": [
+        "ExpressLRS",
+        "edgetx",
+        "AM32",
+        "OpenIPC/firmware",
+        "PX4-Autopilot"
+      ]
+    },
+    {
+      "id": "PX4-Autopilot",
+      "repository": "PX4/PX4-Autopilot",
+      "category": "flight_controller",
+      "role": "Autopiloto modular focado em robótica aérea, controle offboard, estimador EKF2 e integração com simuladores.",
+      "license": "BSD-3-Clause",
+      "recommended_version": "v1.15.x",
+      "telemetry_interfaces": [
+        "MAVLink",
+        "CRSF",
+        "uXRCE-DDS",
+        "DShot"
+      ],
+      "compatible_with": [
+        "ExpressLRS",
+        "edgetx",
+        "AM32",
+        "OpenIPC/firmware",
+        "ardupilot",
+        "flightmare",
+        "aerial_gym_simulator"
+      ]
+    },
+    {
+      "id": "bluejay",
+      "repository": "bird-sanctuary/bluejay",
+      "category": "esc_firmware",
+      "role": "Firmware de ESC 8-bit com DShot bidirecional, telemetria de RPM e suporte a PWM de 48/96 kHz.",
+      "license": "GPL-3.0-only",
+      "recommended_version": "0.21.x",
+      "telemetry_interfaces": [
+        "Bidirectional-DShot",
+        "DShot"
+      ],
+      "compatible_with": [
+        "betaflight",
+        "inav"
+      ]
+    },
+    {
+      "id": "AM32",
+      "repository": "am32-firmware/AM32",
+      "category": "esc_firmware",
+      "role": "Firmware de ESC 32-bit open-source com DShot bidirecional, partida suave e telemetria serial ESC.",
+      "license": "GPL-3.0-only",
+      "recommended_version": "2.17.x",
+      "telemetry_interfaces": [
+        "Bidirectional-DShot",
+        "DShot",
+        "ESC-Telemetry"
+      ],
+      "compatible_with": [
+        "betaflight",
+        "inav",
+        "ardupilot",
+        "PX4-Autopilot"
+      ]
+    },
+    {
+      "id": "ExpressLRS",
+      "repository": "ExpressLRS/ExpressLRS",
+      "category": "radio_link",
+      "role": "Enlace de rádio open-source de baixa latência e longo alcance baseado em protocolo CRSF (paridade major 3.x).",
+      "license": "GPL-3.0-only",
+      "recommended_version": "3.5.x",
+      "telemetry_interfaces": [
+        "CRSF",
+        "MAVLink",
+        "ELRS-Target-JSON"
+      ],
+      "compatible_with": [
+        "betaflight",
+        "inav",
+        "ardupilot",
+        "PX4-Autopilot",
+        "edgetx",
+        "ExpressLRS-Configurator"
+      ]
+    },
+    {
+      "id": "edgetx",
+      "repository": "EdgeTX/edgetx",
+      "category": "radio_link",
+      "role": "Sistema operacional open-source para rádios transmissores com suporte nativo a CRSF, ordem AETR e scripts Lua.",
+      "license": "GPL-2.0-only",
+      "recommended_version": "2.10.x",
+      "telemetry_interfaces": [
+        "CRSF",
+        "EdgeTX-Lua",
+        "MAVLink"
+      ],
+      "compatible_with": [
+        "ExpressLRS",
+        "inav",
+        "ardupilot",
+        "PX4-Autopilot",
+        "betaflight-tx-lua-scripts"
+      ]
+    },
+    {
+      "id": "betaflight-app",
+      "repository": "betaflight/betaflight-app",
+      "category": "setup_and_video",
+      "role": "Configurador desktop/web para calibração de bancada (sem hélices), PID, mapeamento de motores e teste de failsafe.",
+      "license": "GPL-3.0-only",
+      "recommended_version": "10.10.x",
+      "telemetry_interfaces": [
+        "MSP",
+        "Blackbox"
+      ],
+      "compatible_with": [
+        "betaflight"
+      ]
+    },
+    {
+      "id": "ExpressLRS-Configurator",
+      "repository": "ExpressLRS/ExpressLRS-Configurator",
+      "category": "setup_and_video",
+      "role": "Ferramenta de compilação e gravação de firmware ExpressLRS com frase de vinculação (binding phrase) e alvos JSON.",
+      "license": "GPL-3.0-only",
+      "recommended_version": "1.7.x",
+      "telemetry_interfaces": [
+        "ELRS-Target-JSON",
+        "WiFi-WebUI"
+      ],
+      "compatible_with": [
+        "ExpressLRS"
+      ]
+    },
+    {
+      "id": "betaflight-tx-lua-scripts",
+      "repository": "betaflight/betaflight-tx-lua-scripts",
+      "category": "setup_and_video",
+      "role": "Scripts Lua executados no rádio EdgeTX para ajuste de PID, taxas e canal VTX via telemetria CRSF/MSP.",
+      "license": "GPL-3.0-only",
+      "recommended_version": "1.7.x",
+      "telemetry_interfaces": [
+        "CRSF",
+        "MSP",
+        "EdgeTX-Lua"
+      ],
+      "compatible_with": [
+        "edgetx",
+        "betaflight"
+      ]
+    },
+    {
+      "id": "OpenIPC/firmware",
+      "repository": "OpenIPC/firmware",
+      "category": "setup_and_video",
+      "role": "Sistema de vídeo digital FPV open-source sobre Wi-Fi Broadcast com sobreposição OSD via MSP ou MAVLink.",
+      "license": "MIT",
+      "recommended_version": "2.4.x-fpv",
+      "telemetry_interfaces": [
+        "MSP",
+        "MAVLink",
+        "WFB-NG"
+      ],
+      "compatible_with": [
+        "betaflight",
+        "inav",
+        "ardupilot",
+        "PX4-Autopilot"
+      ]
+    },
+    {
+      "id": "crazyflie-firmware",
+      "repository": "bitcraze/crazyflie-firmware",
+      "category": "simulation_and_research",
+      "role": "Firmware de nano-quadricóptero open-source para validação indoor, enxames e controle de pesquisa via CRTP.",
+      "license": "GPL-3.0-only",
+      "recommended_version": "2024.10",
+      "telemetry_interfaces": [
+        "CRTP",
+        "CF2X-Dynamics"
+      ],
+      "compatible_with": [
+        "gym-pybullet-drones"
+      ]
+    },
+    {
+      "id": "gym-pybullet-drones",
+      "repository": "learnsyslab/gym-pybullet-drones",
+      "category": "simulation_and_research",
+      "role": "Ambiente Gymnasium CPU-friendly baseado em PyBullet para controle PID e aprendizado por reforço de multirotores CF2X.",
+      "license": "MIT",
+      "recommended_version": "2.0.x",
+      "telemetry_interfaces": [
+        "CF2X-Dynamics",
+        "Gymnasium-API"
+      ],
+      "compatible_with": [
+        "crazyflie-firmware"
+      ]
+    },
+    {
+      "id": "flightmare",
+      "repository": "uzh-rpg/flightmare",
+      "category": "simulation_and_research",
+      "role": "Simulador de quadricópteros de alta taxa de quadros focado em percepção visual, corrida autônoma e ponte MAVLink/ROS.",
+      "license": "MIT",
+      "recommended_version": "1.0.x",
+      "telemetry_interfaces": [
+        "MAVLink",
+        "ROS-Bridge"
+      ],
+      "compatible_with": [
+        "PX4-Autopilot"
+      ]
+    },
+    {
+      "id": "aerial_gym_simulator",
+      "repository": "ntnu-arl/aerial_gym_simulator",
+      "category": "simulation_and_research",
+      "role": "Simulador massivamente paralelo para autonomia aérea e desvio de obstáculos com interface compatível com controle offboard.",
+      "license": "BSD-3-Clause",
+      "recommended_version": "2.0.x",
+      "telemetry_interfaces": [
+        "MAVLink",
+        "Gymnasium-API"
+      ],
+      "compatible_with": [
+        "PX4-Autopilot"
+      ]
+    }
+  ],
+  "compatibility_matrix": [
+    {
+      "source": "ExpressLRS",
+      "target": "betaflight",
+      "protocol": "CRSF",
+      "source_version_prefix": "3.",
+      "target_version_prefix": "4.",
+      "notes": "Paridade major ExpressLRS 3.x com receptor CRSF no Betaflight (ordem de canais AETR)."
+    },
+    {
+      "source": "ExpressLRS",
+      "target": "edgetx",
+      "protocol": "CRSF",
+      "source_version_prefix": "3.",
+      "target_version_prefix": "2.",
+      "notes": "Módulo TX ExpressLRS 3.x operando sob EdgeTX via protocolo serial CRSF."
+    },
+    {
+      "source": "ExpressLRS",
+      "target": "inav",
+      "protocol": "CRSF",
+      "source_version_prefix": "3.",
+      "target_version_prefix": "7.",
+      "notes": "Telemetria e controle CRSF para navegação GNSS e RTH no iNav."
+    },
+    {
+      "source": "PX4-Autopilot",
+      "target": "ardupilot",
+      "protocol": "MAVLink",
+      "source_version_prefix": "v1.",
+      "target_version_prefix": "Copter-4.",
+      "notes": "Interoperabilidade de telemetria e estações de solo via MAVLink."
+    },
+    {
+      "source": "PX4-Autopilot",
+      "target": "OpenIPC/firmware",
+      "protocol": "MAVLink",
+      "source_version_prefix": "v1.",
+      "target_version_prefix": "2.",
+      "notes": "Sobreposição OSD e telemetria de vídeo digital via MAVLink."
+    },
+    {
+      "source": "ardupilot",
+      "target": "OpenIPC/firmware",
+      "protocol": "MAVLink",
+      "source_version_prefix": "Copter-4.",
+      "target_version_prefix": "2.",
+      "notes": "Integração de vídeo digital OpenIPC com telemetria MAVLink no ArduPilot."
+    },
+    {
+      "source": "bluejay",
+      "target": "betaflight",
+      "protocol": "Bidirectional-DShot",
+      "source_version_prefix": "0.",
+      "target_version_prefix": "4.",
+      "notes": "Telemetria de RPM por DShot bidirecional para filtro notch dinâmico."
+    },
+    {
+      "source": "AM32",
+      "target": "betaflight",
+      "protocol": "Bidirectional-DShot",
+      "source_version_prefix": "2.",
+      "target_version_prefix": "4.",
+      "notes": "ESCs 32-bit AM32 integrados ao Betaflight via DShot bidirecional."
+    },
+    {
+      "source": "betaflight-app",
+      "target": "betaflight",
+      "protocol": "MSP",
+      "source_version_prefix": "10.",
+      "target_version_prefix": "4.",
+      "notes": "Configuração de bancada sem hélices e diagnóstico via protocolo MSP."
+    },
+    {
+      "source": "ExpressLRS-Configurator",
+      "target": "ExpressLRS",
+      "protocol": "ELRS-Target-JSON",
+      "source_version_prefix": "1.",
+      "target_version_prefix": "3.",
+      "notes": "Compilação e gravação de alvos ExpressLRS 3.x via definições JSON."
+    },
+    {
+      "source": "betaflight-tx-lua-scripts",
+      "target": "edgetx",
+      "protocol": "EdgeTX-Lua",
+      "source_version_prefix": "1.",
+      "target_version_prefix": "2.",
+      "notes": "Execução de scripts Lua no rádio EdgeTX para ajustes em campo."
+    },
+    {
+      "source": "betaflight-tx-lua-scripts",
+      "target": "betaflight",
+      "protocol": "MSP",
+      "source_version_prefix": "1.",
+      "target_version_prefix": "4.",
+      "notes": "Túnel MSP sobre CRSF para alteração de parâmetros no Betaflight."
+    },
+    {
+      "source": "crazyflie-firmware",
+      "target": "gym-pybullet-drones",
+      "protocol": "CF2X-Dynamics",
+      "source_version_prefix": "2024.",
+      "target_version_prefix": "2.",
+      "notes": "Paridade de parâmetros físicos do modelo CF2X entre firmware e simulação PyBullet."
+    },
+    {
+      "source": "flightmare",
+      "target": "PX4-Autopilot",
+      "protocol": "MAVLink",
+      "source_version_prefix": "1.",
+      "target_version_prefix": "v1.",
+      "notes": "Ponte MAVLink para simulação de voo autônomo com PX4."
+    },
+    {
+      "source": "aerial_gym_simulator",
+      "target": "PX4-Autopilot",
+      "protocol": "MAVLink",
+      "source_version_prefix": "2.",
+      "target_version_prefix": "v1.",
+      "notes": "Simulação paralela de autonomia aérea alinhada à interface MAVLink do PX4."
+    }
+  ]
+}

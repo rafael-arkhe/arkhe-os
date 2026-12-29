@@ -1,0 +1,306 @@
+"""Testes consumidores e de integração CPU-only do harness de failsafe aéreo.
+
+Valida determinismo, estágios temporais do watchdog Arkhe (10 ms / 500 ms / 2 s),
+os 3 cenários obrigatórios de injeção de falha (RC_LOSS, subtensão LiPo e
+tentativa de armar em bancada com hélices instaladas) e a completude/compatibilidade
+do manifesto canônico dos 16 repositórios open-source.
+"""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+LABS_DIR = Path(__file__).resolve().parents[1]
+HARNESS_PATH = LABS_DIR / "sim_failsafe_harness.py"
+MANIFEST_PATH = LABS_DIR / "open_source_stack.json"
+
+
+def _load_harness_module():
+    module_name = "aerial_fpv_sim_failsafe_harness"
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    spec = importlib.util.spec_from_file_location(module_name, HARNESS_PATH)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Não foi possível carregar o módulo em {HARNESS_PATH}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+harness_mod = _load_harness_module()
+
+
+def test_harness_implements_aerial_sim_step_and_watchdog_contract() -> None:
+    """Confirma aderência ao protocolo AerialSimStep e aos limites 10 ms / 500 ms / 2 s."""
+    contract = harness_mod.FailsafeWatchdogContract()
+    assert contract.supervision_period_ms == 10
+    assert contract.active_cutoff_deadline_ms == 500
+    assert contract.certified_deenergize_deadline_ms == 2000
+
+    harness = harness_mod.MultirotorFailsafeHarness(watchdog_contract=contract)
+    assert isinstance(harness, harness_mod.AerialSimStep)
+
+    # Contratos com prazos acima dos limites do watchdog Arkhe devem falhar de modo fail-closed.
+    with pytest.raises(ValueError, match="active_cutoff_deadline_ms"):
+        harness_mod.FailsafeWatchdogContract(active_cutoff_deadline_ms=600)
+    with pytest.raises(ValueError, match="certified_deenergize_deadline_ms"):
+        harness_mod.FailsafeWatchdogContract(certified_deenergize_deadline_ms=2500)
+    with pytest.raises(ValueError, match="dt_ms"):
+        harness.step(harness_mod.StepInput(dt_ms=25))
+
+
+@pytest.mark.parametrize(
+    "protocol",
+    [harness_mod.LinkProtocol.CRSF, harness_mod.LinkProtocol.MAVLINK],
+)
+def test_scenario_a_rc_loss_cuts_motors_within_500ms_and_deenergizes_in_2s(
+    protocol,
+) -> None:
+    """Cenário (a): perda de enlace RC (RC_LOSS) corta motores em <= 500 ms e desenergiza em 2 s."""
+    harness = harness_mod.MultirotorFailsafeHarness()
+
+    # 1. Voo nominal armado em modo Angle (5 passos = 50 ms)
+    armed_steps = [
+        harness_mod.StepInput(
+            dt_ms=10,
+            arm_request=True,
+            throttle_cmd=0.55,
+            roll_cmd_deg=12.0,
+            pitch_cmd_deg=-8.0,
+            cell_voltage_v=4.05,
+            heartbeat_ok=True,
+            link_protocol=protocol,
+        )
+        for _ in range(5)
+    ]
+    armed_outputs = harness_mod.run_simulation(harness, armed_steps)
+    assert armed_outputs[-1].arming_state == harness_mod.ArmingState.ARMED
+    assert armed_outputs[-1].thrust_output == pytest.approx(0.55)
+    assert armed_outputs[-1].roll_deg > 0.0
+    assert armed_outputs[-1].pitch_deg < 0.0
+    assert armed_outputs[-1].stage == harness_mod.WatchdogStage.SUPERVISION
+
+    # 2. Injeção determinística de RC_LOSS por 200 passos (2000 ms)
+    rc_loss_steps = [
+        harness_mod.StepInput(
+            dt_ms=10,
+            arm_request=True,
+            throttle_cmd=0.55,
+            roll_cmd_deg=12.0,
+            pitch_cmd_deg=-8.0,
+            cell_voltage_v=4.05,
+            heartbeat_ok=False,
+            link_protocol=protocol,
+        )
+        for _ in range(200)
+    ]
+    loss_outputs = harness_mod.run_simulation(harness, rc_loss_steps)
+
+    # Passo 50 (500 ms sem heartbeat): corte ativo de motores obrigatório em <= 500 ms
+    cutoff_output = loss_outputs[49]
+    assert cutoff_output.time_since_heartbeat_ms == 500
+    assert cutoff_output.rc_cutoff_elapsed_ms is not None
+    assert cutoff_output.rc_cutoff_elapsed_ms <= 500
+    assert cutoff_output.stage == harness_mod.WatchdogStage.ACTIVE_CUTOFF
+    assert cutoff_output.arming_state == harness_mod.ArmingState.DISARMED
+    assert cutoff_output.thrust_output == 0.0
+    assert cutoff_output.fail_closed is True
+    assert cutoff_output.reason == harness_mod.FailsafeReason.RC_LOSS
+
+    # Passo 200 (2000 ms sem heartbeat): desenergização certificada e lockout fail-closed
+    deenergized_output = loss_outputs[-1]
+    assert deenergized_output.time_since_heartbeat_ms == 2000
+    assert deenergized_output.stage == harness_mod.WatchdogStage.CERTIFIED_DEENERGIZED
+    assert deenergized_output.arming_state == harness_mod.ArmingState.LOCKED_OUT
+    assert deenergized_output.thrust_output == 0.0
+    assert deenergized_output.rearm_locked is True
+    assert deenergized_output.fail_closed is True
+
+
+def test_scenario_b_lipo_sag_landing_alert_and_rearm_lockout() -> None:
+    """Cenário (b): <= 3.5 V/célula dispara alerta de pouso; <= 3.0 V/célula bloqueia re-armamento."""
+    harness = harness_mod.MultirotorFailsafeHarness()
+
+    # Arma em tensão saudável
+    nominal = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.4,
+            cell_voltage_v=3.95,
+            heartbeat_ok=True,
+        )
+    )
+    assert nominal.arming_state == harness_mod.ArmingState.ARMED
+    assert nominal.landing_alert is False
+    assert nominal.rearm_locked is False
+
+    # Sag sob carga levando tensão efetiva <= 3.5 V/célula (3.60 - 0.25*0.60 = 3.45 V)
+    alert_out = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.60,
+            cell_voltage_v=3.60,
+            heartbeat_ok=True,
+        )
+    )
+    assert alert_out.effective_cell_voltage_v <= 3.5
+    assert alert_out.effective_cell_voltage_v > 3.0
+    assert alert_out.landing_alert is True
+    assert alert_out.rearm_locked is False
+    assert alert_out.arming_state == harness_mod.ArmingState.ARMED
+    assert alert_out.reason == harness_mod.FailsafeReason.LIPO_LANDING_ALERT
+
+    # Subtensão crítica <= 3.0 V/célula (3.10 - 0.25*0.60 = 2.95 V)
+    critical_out = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.60,
+            cell_voltage_v=3.10,
+            heartbeat_ok=True,
+        )
+    )
+    assert critical_out.effective_cell_voltage_v <= 3.0
+    assert critical_out.landing_alert is True
+    assert critical_out.rearm_locked is True
+    assert critical_out.arming_state == harness_mod.ArmingState.LOCKED_OUT
+    assert critical_out.thrust_output == 0.0
+    assert critical_out.fail_closed is True
+    assert critical_out.reason == harness_mod.FailsafeReason.LIPO_REARM_LOCKOUT
+
+    # Mesmo com rebote aparente de tensão sem troca de bateria (reset), re-armamento permanece bloqueado
+    rearm_attempt = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.30,
+            cell_voltage_v=3.45,
+            heartbeat_ok=True,
+        )
+    )
+    assert rearm_attempt.arming_state == harness_mod.ArmingState.LOCKED_OUT
+    assert rearm_attempt.thrust_output == 0.0
+    assert rearm_attempt.rearm_locked is True
+    assert rearm_attempt.fail_closed is True
+    assert rearm_attempt.reason == harness_mod.FailsafeReason.LIPO_REARM_LOCKOUT
+
+
+def test_scenario_c_bench_arming_with_props_installed_is_fail_closed() -> None:
+    """Cenário (c): tentativa de armar em bancada com hélices instaladas retorna FAIL_CLOSED."""
+    harness = harness_mod.MultirotorFailsafeHarness()
+
+    blocked = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.25,
+            cell_voltage_v=4.15,
+            heartbeat_ok=True,
+            bench_mode=True,
+            props_installed=True,
+        )
+    )
+    assert blocked.fail_closed is True
+    assert blocked.arming_state == harness_mod.ArmingState.DISARMED
+    assert blocked.thrust_output == 0.0
+    assert blocked.stage == harness_mod.WatchdogStage.ACTIVE_CUTOFF
+    assert blocked.reason == harness_mod.FailsafeReason.BENCH_PROPS_INSTALLED
+
+    # Com hélices removidas em bancada, o teste de failsafe pode armar normalmente
+    bench_safe = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.15,
+            cell_voltage_v=4.15,
+            heartbeat_ok=True,
+            bench_mode=True,
+            props_installed=False,
+        )
+    )
+    assert bench_safe.fail_closed is False
+    assert bench_safe.arming_state == harness_mod.ArmingState.ARMED
+    assert bench_safe.thrust_output == pytest.approx(0.15)
+
+
+def test_simulation_is_deterministic_and_fast_cpu_only() -> None:
+    """Verifica reprodutibilidade bit a bit e orçamento temporal CPU-only (< 5 s)."""
+    start = time.monotonic()
+    steps = [
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.5,
+            roll_cmd_deg=10.0,
+            pitch_cmd_deg=-5.0,
+            cell_voltage_v=4.0,
+            heartbeat_ok=(i < 10),
+        )
+        for i in range(220)
+    ]
+
+    run_one = harness_mod.run_simulation(harness_mod.MultirotorFailsafeHarness(), steps)
+    run_two = harness_mod.run_simulation(harness_mod.MultirotorFailsafeHarness(), steps)
+
+    elapsed = time.monotonic() - start
+    assert run_one == run_two
+    assert elapsed < 5.0
+
+
+def test_open_source_stack_manifest_completeness_and_compatibility() -> None:
+    """Audita 16/16 repositórios canônicos e regras de compatibilidade no manifesto."""
+    raw = harness_mod.load_open_source_stack(MANIFEST_PATH)
+    result = harness_mod.validate_open_source_stack(raw)
+
+    assert result.schema_version == harness_mod.STACK_SCHEMA_VERSION
+    assert result.repo_count == 16
+    assert set(result.repositories.keys()) == set(harness_mod.CANONICAL_OPEN_SOURCE_REPOS)
+
+    # Verifica pares obrigatórios de compatibilidade (ExpressLRS 3.x <-> Betaflight CRSF, PX4/ArduPilot <-> MAVLink)
+    elrs = result.repositories["ExpressLRS"]
+    bf = result.repositories["betaflight"]
+    px4 = result.repositories["PX4-Autopilot"]
+    ardu = result.repositories["ardupilot"]
+
+    assert elrs.recommended_version.startswith("3.")
+    assert "CRSF" in elrs.telemetry_interfaces
+    assert "CRSF" in bf.telemetry_interfaces
+    assert "betaflight" in elrs.compatible_with
+
+    assert "MAVLink" in px4.telemetry_interfaces
+    assert "MAVLink" in ardu.telemetry_interfaces
+
+    rule_pairs = {(r.source, r.target, r.protocol) for r in result.compatibility_rules}
+    assert ("ExpressLRS", "betaflight", "CRSF") in rule_pairs
+    assert ("PX4-Autopilot", "ardupilot", "MAVLink") in rule_pairs
+    assert ("bluejay", "betaflight", "Bidirectional-DShot") in rule_pairs
+    assert ("AM32", "betaflight", "Bidirectional-DShot") in rule_pairs
+
+
+def test_open_source_stack_manifest_rejects_missing_repo_or_protocol_mismatch() -> None:
+    """Testes negativos: remoção de repositório ou protocolo incompatível devem falhar."""
+    raw = harness_mod.load_open_source_stack(MANIFEST_PATH)
+
+    # 1. Remoção de um repositório quebra completude 16/16
+    missing_repo = copy.deepcopy(raw)
+    missing_repo["repositories"] = [
+        r for r in missing_repo["repositories"] if r["id"] != "OpenIPC/firmware"
+    ]
+    with pytest.raises(ValueError, match="ausentes"):
+        harness_mod.validate_open_source_stack(missing_repo)
+
+    # 2. Quebra de protocolo compartilhado na matriz de compatibilidade
+    bad_proto = copy.deepcopy(raw)
+    bad_proto["compatibility_matrix"][0]["protocol"] = "INCOMPATIBLE-BUS"
+    with pytest.raises(ValueError, match="INCOMPATIBLE-BUS"):
+        harness_mod.validate_open_source_stack(bad_proto)
+
+    # 3. Quebra de versão major ExpressLRS 3.x <-> Betaflight
+    bad_version = copy.deepcopy(raw)
+    for repo in bad_version["repositories"]:
+        if repo["id"] == "ExpressLRS":
+            repo["recommended_version"] = "2.5.x"
+    with pytest.raises(ValueError, match="incompatível com prefixo"):
+        harness_mod.validate_open_source_stack(bad_version)

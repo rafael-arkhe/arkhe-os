@@ -13,6 +13,9 @@ pipelines do humanoide Arkhe.
 
 from __future__ import annotations
 
+import json
+import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -237,11 +240,439 @@ class AerialSimStep(Protocol):
         ...
 
 
+MAX_ANGLE_DEG: float = 45.0
+ANGLE_CONVERGENCE_ALPHA: float = 0.25
+
+
+def _require_finite(name: str, value: float) -> float:
+    if not math.isfinite(value):
+        raise ValueError(f"{name} deve ser um número finito (obtido: {value!r}).")
+    return value
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+class MultirotorFailsafeHarness:
+    """Harness headless (CPU-only) de simulação determinística de failsafe aéreo.
+
+    Simula exclusivamente dinâmica simplificada de multirotor (empuxo normalizado,
+    atitude em modo Angle, tensão LiPo por célula com sag sob carga e heartbeat
+    CRSF/MAVLink), respeitando estritamente o contrato temporal do watchdog Arkhe.
+    """
+
+    def __init__(
+        self,
+        *,
+        watchdog_contract: FailsafeWatchdogContract | None = None,
+        battery_policy: BatteryPolicy | None = None,
+    ) -> None:
+        self._watchdog_contract = watchdog_contract or FailsafeWatchdogContract()
+        self._battery_policy = battery_policy or BatteryPolicy()
+        self._sim_time_ms: int = 0
+        self._stage: WatchdogStage = WatchdogStage.SUPERVISION
+        self._arming_state: ArmingState = ArmingState.DISARMED
+        self._rearm_locked: bool = False
+        self._time_since_heartbeat_ms: int = 0
+        self._rc_cutoff_elapsed_ms: int | None = None
+        self._roll_deg: float = 0.0
+        self._pitch_deg: float = 0.0
+
+    @property
+    def watchdog_contract(self) -> FailsafeWatchdogContract:
+        """Retorna o contrato temporal de watchdog ativo."""
+        return self._watchdog_contract
+
+    @property
+    def battery_policy(self) -> BatteryPolicy:
+        """Retorna a política de limiares LiPo ativa."""
+        return self._battery_policy
+
+    def reset(self) -> None:
+        """Reinicia o estado interno do simulador para condições iniciais seguras."""
+        self._sim_time_ms = 0
+        self._stage = WatchdogStage.SUPERVISION
+        self._arming_state = ArmingState.DISARMED
+        self._rearm_locked = False
+        self._time_since_heartbeat_ms = 0
+        self._rc_cutoff_elapsed_ms = None
+        self._roll_deg = 0.0
+        self._pitch_deg = 0.0
+
+    def _validate_step_input(self, step_input: StepInput) -> None:
+        if step_input.dt_ms != self._watchdog_contract.supervision_period_ms:
+            raise ValueError(
+                f"dt_ms ({step_input.dt_ms}) deve corresponder exatamente ao período de "
+                f"supervisão ({self._watchdog_contract.supervision_period_ms} ms)."
+            )
+        throttle = _require_finite("throttle_cmd", step_input.throttle_cmd)
+        if throttle < 0.0 or throttle > 1.0:
+            raise ValueError(
+                f"throttle_cmd deve estar no intervalo [0.0, 1.0] (obtido: {throttle})."
+            )
+        _require_finite("roll_cmd_deg", step_input.roll_cmd_deg)
+        _require_finite("pitch_cmd_deg", step_input.pitch_cmd_deg)
+        cell_v = _require_finite("cell_voltage_v", step_input.cell_voltage_v)
+        if cell_v < 0.0:
+            raise ValueError(f"cell_voltage_v não pode ser negativo (obtido: {cell_v}).")
+
+    def step(self, step_input: StepInput) -> StepOutput:
+        """Executa um passo determinístico de supervisão e dinâmica simplificada."""
+        self._validate_step_input(step_input)
+        self._sim_time_ms += step_input.dt_ms
+
+        if step_input.heartbeat_ok:
+            self._time_since_heartbeat_ms = 0
+        else:
+            self._time_since_heartbeat_ms += step_input.dt_ms
+
+        contract = self._watchdog_contract
+        policy = self._battery_policy
+
+        fail_closed = False
+        reason = FailsafeReason.NONE
+        landing_alert = False
+        thrust_output = 0.0
+
+        # 1. Trava de bancada fail-closed: nunca armar ou girar motores com hélices instaladas.
+        if (
+            step_input.bench_mode
+            and step_input.props_installed
+            and (step_input.arm_request or self._arming_state == ArmingState.ARMED)
+        ):
+            self._arming_state = ArmingState.DISARMED
+            self._stage = WatchdogStage.ACTIVE_CUTOFF
+            fail_closed = True
+            reason = FailsafeReason.BENCH_PROPS_INSTALLED
+            effective_cell_v = step_input.cell_voltage_v
+            landing_alert = effective_cell_v <= policy.landing_alert_cell_v
+            self._update_attitude(0.0, 0.0)
+            return self._build_output(
+                step_input=step_input,
+                fail_closed=fail_closed,
+                reason=reason,
+                thrust_output=0.0,
+                effective_cell_v=effective_cell_v,
+                landing_alert=landing_alert,
+            )
+
+        # 2. Supervisão de perda de enlace RC (CRSF / MAVLink): 500 ms corte / 2000 ms desenergização.
+        if self._time_since_heartbeat_ms >= contract.certified_deenergize_deadline_ms:
+            if self._rc_cutoff_elapsed_ms is None:
+                self._rc_cutoff_elapsed_ms = self._time_since_heartbeat_ms
+            self._stage = WatchdogStage.CERTIFIED_DEENERGIZED
+            self._arming_state = ArmingState.LOCKED_OUT
+            self._rearm_locked = True
+            fail_closed = True
+            reason = FailsafeReason.RC_LOSS
+            effective_cell_v = step_input.cell_voltage_v
+            landing_alert = effective_cell_v <= policy.landing_alert_cell_v
+            self._update_attitude(0.0, 0.0)
+            return self._build_output(
+                step_input=step_input,
+                fail_closed=fail_closed,
+                reason=reason,
+                thrust_output=0.0,
+                effective_cell_v=effective_cell_v,
+                landing_alert=landing_alert,
+            )
+
+        if self._time_since_heartbeat_ms >= contract.active_cutoff_deadline_ms:
+            if self._rc_cutoff_elapsed_ms is None:
+                self._rc_cutoff_elapsed_ms = self._time_since_heartbeat_ms
+            self._stage = WatchdogStage.ACTIVE_CUTOFF
+            self._arming_state = ArmingState.DISARMED
+            fail_closed = True
+            reason = FailsafeReason.RC_LOSS
+            effective_cell_v = step_input.cell_voltage_v
+            landing_alert = effective_cell_v <= policy.landing_alert_cell_v
+            self._update_attitude(0.0, 0.0)
+            return self._build_output(
+                step_input=step_input,
+                fail_closed=fail_closed,
+                reason=reason,
+                thrust_output=0.0,
+                effective_cell_v=effective_cell_v,
+                landing_alert=landing_alert,
+            )
+
+        # 3. Bloqueio persistente de re-armamento (ex.: subtensão crítica LiPo <= 3.0 V/célula).
+        if self._rearm_locked:
+            self._arming_state = ArmingState.LOCKED_OUT
+            self._stage = WatchdogStage.ACTIVE_CUTOFF
+            fail_closed = True
+            reason = FailsafeReason.LIPO_REARM_LOCKOUT
+            effective_cell_v = step_input.cell_voltage_v
+            landing_alert = True
+            self._update_attitude(0.0, 0.0)
+            return self._build_output(
+                step_input=step_input,
+                fail_closed=fail_closed,
+                reason=reason,
+                thrust_output=0.0,
+                effective_cell_v=effective_cell_v,
+                landing_alert=landing_alert,
+            )
+
+        # 4. Transição de armamento solicitada pelo operador.
+        if step_input.arm_request:
+            if self._arming_state == ArmingState.DISARMED and not step_input.heartbeat_ok:
+                fail_closed = True
+                reason = FailsafeReason.NO_HEARTBEAT_ON_ARM
+                self._stage = WatchdogStage.SUPERVISION
+                effective_cell_v = step_input.cell_voltage_v
+                landing_alert = effective_cell_v <= policy.landing_alert_cell_v
+                self._update_attitude(0.0, 0.0)
+                return self._build_output(
+                    step_input=step_input,
+                    fail_closed=fail_closed,
+                    reason=reason,
+                    thrust_output=0.0,
+                    effective_cell_v=effective_cell_v,
+                    landing_alert=landing_alert,
+                )
+            self._arming_state = ArmingState.ARMED
+        else:
+            self._arming_state = ArmingState.DISARMED
+
+        # 5. Avaliação de tensão LiPo com sag sob carga de empuxo.
+        candidate_thrust = (
+            step_input.throttle_cmd if self._arming_state == ArmingState.ARMED else 0.0
+        )
+        effective_cell_v = max(
+            0.0, step_input.cell_voltage_v - policy.sag_coeff_v * candidate_thrust
+        )
+
+        if effective_cell_v <= policy.rearm_lockout_cell_v:
+            self._arming_state = ArmingState.LOCKED_OUT
+            self._rearm_locked = True
+            self._stage = WatchdogStage.ACTIVE_CUTOFF
+            fail_closed = True
+            landing_alert = True
+            reason = FailsafeReason.LIPO_REARM_LOCKOUT
+            thrust_output = 0.0
+            self._update_attitude(0.0, 0.0)
+        else:
+            self._stage = WatchdogStage.SUPERVISION
+            if effective_cell_v <= policy.landing_alert_cell_v:
+                landing_alert = True
+                reason = FailsafeReason.LIPO_LANDING_ALERT
+            thrust_output = candidate_thrust
+            if self._arming_state == ArmingState.ARMED:
+                target_roll = _clamp(step_input.roll_cmd_deg, -MAX_ANGLE_DEG, MAX_ANGLE_DEG)
+                target_pitch = _clamp(step_input.pitch_cmd_deg, -MAX_ANGLE_DEG, MAX_ANGLE_DEG)
+                self._update_attitude(target_roll, target_pitch)
+            else:
+                self._update_attitude(0.0, 0.0)
+
+        return self._build_output(
+            step_input=step_input,
+            fail_closed=fail_closed,
+            reason=reason,
+            thrust_output=thrust_output,
+            effective_cell_v=effective_cell_v,
+            landing_alert=landing_alert,
+        )
+
+    def _update_attitude(self, target_roll_deg: float, target_pitch_deg: float) -> None:
+        self._roll_deg += ANGLE_CONVERGENCE_ALPHA * (target_roll_deg - self._roll_deg)
+        self._pitch_deg += ANGLE_CONVERGENCE_ALPHA * (target_pitch_deg - self._pitch_deg)
+
+    def _build_output(
+        self,
+        *,
+        step_input: StepInput,
+        fail_closed: bool,
+        reason: FailsafeReason,
+        thrust_output: float,
+        effective_cell_v: float,
+        landing_alert: bool,
+    ) -> StepOutput:
+        return StepOutput(
+            sim_time_ms=self._sim_time_ms,
+            stage=self._stage,
+            arming_state=self._arming_state,
+            fail_closed=fail_closed,
+            reason=reason,
+            thrust_output=thrust_output,
+            roll_deg=round(self._roll_deg, 6),
+            pitch_deg=round(self._pitch_deg, 6),
+            effective_cell_voltage_v=round(effective_cell_v, 6),
+            landing_alert=landing_alert,
+            rearm_locked=self._rearm_locked,
+            time_since_heartbeat_ms=self._time_since_heartbeat_ms,
+            link_protocol=step_input.link_protocol,
+            rc_cutoff_elapsed_ms=self._rc_cutoff_elapsed_ms,
+        )
+
+
+def run_simulation(harness: AerialSimStep, steps: Sequence[StepInput]) -> list[StepOutput]:
+    """Executa uma sequência determinística de passos no harness fornecido."""
+    return [harness.step(item) for item in steps]
+
+
 def load_open_source_stack(manifest_path: Path | None = None) -> dict[str, Any]:
     """Carrega o manifesto JSON canônico dos 16 repositórios open-source."""
-    raise NotImplementedError("Implementação do carregador será adicionada no Commit 2.")
+    path = manifest_path or (Path(__file__).resolve().parent / "open_source_stack.json")
+    raw_text = path.read_text(encoding="utf-8")
+    data = json.loads(raw_text)
+    if not isinstance(data, dict):
+        raise ValueError("Manifesto open_source_stack.json deve conter um objeto JSON na raiz.")
+    return data
 
 
 def validate_open_source_stack(manifest: dict[str, Any]) -> ManifestValidationResult:
     """Valida completude 16/16 e regras de compatibilidade do manifesto."""
-    raise NotImplementedError("Implementação do validador será adicionada no Commit 2.")
+    schema_version = manifest.get("schema_version")
+    if schema_version != STACK_SCHEMA_VERSION:
+        raise ValueError(
+            f"schema_version inválido: esperado {STACK_SCHEMA_VERSION!r}, obtido {schema_version!r}."
+        )
+
+    watchdog_cfg = manifest.get("watchdog_alignment_ms")
+    if not isinstance(watchdog_cfg, dict):
+        raise ValueError("Seção watchdog_alignment_ms ausente ou inválida.")
+    FailsafeWatchdogContract(
+        supervision_period_ms=int(watchdog_cfg.get("supervision_period_ms", -1)),
+        active_cutoff_deadline_ms=int(watchdog_cfg.get("active_cutoff_deadline_ms", -1)),
+        certified_deenergize_deadline_ms=int(
+            watchdog_cfg.get("certified_deenergize_deadline_ms", -1)
+        ),
+    )
+
+    raw_repos = manifest.get("repositories")
+    if not isinstance(raw_repos, list):
+        raise ValueError("Campo 'repositories' deve ser uma lista.")
+
+    parsed_repos: dict[str, OpenSourceRepoSpec] = {}
+    for entry in raw_repos:
+        if not isinstance(entry, dict):
+            raise ValueError("Cada entrada de 'repositories' deve ser um objeto JSON.")
+        missing_fields = [f for f in REQUIRED_REPO_FIELDS if f not in entry]
+        if missing_fields:
+            raise ValueError(f"Entrada de repositório sem campos obrigatórios: {missing_fields}.")
+
+        repo_id = str(entry["id"]).strip()
+        if not repo_id:
+            raise ValueError("Campo 'id' de repositório não pode ser vazio.")
+        if repo_id in parsed_repos:
+            raise ValueError(f"Repositório duplicado no manifesto: {repo_id!r}.")
+
+        repo_slug = str(entry["repository"]).strip()
+        if "/" not in repo_slug:
+            raise ValueError(f"Campo 'repository' de {repo_id!r} deve usar formato 'owner/repo'.")
+
+        category = str(entry["category"]).strip()
+        if category not in VALID_REPO_CATEGORIES:
+            raise ValueError(f"Categoria inválida {category!r} para {repo_id!r}.")
+
+        role = str(entry["role"]).strip()
+        license_id = str(entry["license"]).strip()
+        recommended_version = str(entry["recommended_version"]).strip()
+        if not role or not license_id or not recommended_version:
+            raise ValueError(
+                f"Campos role, license e recommended_version são obrigatórios para {repo_id!r}."
+            )
+
+        telemetry = entry["telemetry_interfaces"]
+        if (
+            not isinstance(telemetry, list)
+            or not telemetry
+            or not all(isinstance(t, str) and t.strip() for t in telemetry)
+        ):
+            raise ValueError(f"telemetry_interfaces inválido para {repo_id!r}.")
+
+        compatible = entry["compatible_with"]
+        if not isinstance(compatible, list) or not all(
+            isinstance(c, str) and c.strip() for c in compatible
+        ):
+            raise ValueError(f"compatible_with inválido para {repo_id!r}.")
+
+        parsed_repos[repo_id] = OpenSourceRepoSpec(
+            id=repo_id,
+            repository=repo_slug,
+            category=category,
+            role=role,
+            license=license_id,
+            recommended_version=recommended_version,
+            telemetry_interfaces=tuple(telemetry),
+            compatible_with=tuple(compatible),
+        )
+
+    expected_set = set(CANONICAL_OPEN_SOURCE_REPOS)
+    found_set = set(parsed_repos.keys())
+    missing_repos = sorted(expected_set - found_set)
+    extra_repos = sorted(found_set - expected_set)
+    if missing_repos:
+        raise ValueError(f"Repositórios canônicos ausentes no manifesto: {missing_repos}.")
+    if extra_repos:
+        raise ValueError(f"Repositórios não canônicos encontrados no manifesto: {extra_repos}.")
+
+    for spec in parsed_repos.values():
+        for target_id in spec.compatible_with:
+            if target_id not in parsed_repos:
+                raise ValueError(
+                    f"Referência de compatibilidade desconhecida {target_id!r} em {spec.id!r}."
+                )
+
+    raw_matrix = manifest.get("compatibility_matrix")
+    if not isinstance(raw_matrix, list) or not raw_matrix:
+        raise ValueError("Seção 'compatibility_matrix' deve ser uma lista não vazia.")
+
+    rules: list[CompatibilityRule] = []
+    for item in raw_matrix:
+        if not isinstance(item, dict):
+            raise ValueError("Cada regra de 'compatibility_matrix' deve ser um objeto JSON.")
+        source_id = str(item.get("source", "")).strip()
+        target_id = str(item.get("target", "")).strip()
+        protocol = str(item.get("protocol", "")).strip()
+        if source_id not in parsed_repos or target_id not in parsed_repos:
+            raise ValueError(
+                f"Regra de compatibilidade referencia ID inválido: {source_id!r} -> {target_id!r}."
+            )
+        if not protocol:
+            raise ValueError(f"Regra {source_id!r} -> {target_id!r} sem protocolo definido.")
+
+        src = parsed_repos[source_id]
+        dst = parsed_repos[target_id]
+        if protocol not in src.telemetry_interfaces or protocol not in dst.telemetry_interfaces:
+            raise ValueError(
+                f"Protocolo {protocol!r} não é suportado simultaneamente por "
+                f"{source_id!r} e {target_id!r}."
+            )
+        if target_id not in src.compatible_with and source_id not in dst.compatible_with:
+            raise ValueError(
+                f"Par {source_id!r} <-> {target_id!r} não declarado em compatible_with."
+            )
+
+        src_prefix = item.get("source_version_prefix")
+        dst_prefix = item.get("target_version_prefix")
+        if src_prefix is not None and not src.recommended_version.startswith(str(src_prefix)):
+            raise ValueError(
+                f"Versão {src.recommended_version!r} de {source_id!r} incompatível com "
+                f"prefixo {src_prefix!r}."
+            )
+        if dst_prefix is not None and not dst.recommended_version.startswith(str(dst_prefix)):
+            raise ValueError(
+                f"Versão {dst.recommended_version!r} de {target_id!r} incompatível com "
+                f"prefixo {dst_prefix!r}."
+            )
+
+        rules.append(
+            CompatibilityRule(
+                source=source_id,
+                target=target_id,
+                protocol=protocol,
+                source_version_prefix=str(src_prefix) if src_prefix is not None else None,
+                target_version_prefix=str(dst_prefix) if dst_prefix is not None else None,
+                notes=str(item.get("notes", "")).strip(),
+            )
+        )
+
+    return ManifestValidationResult(
+        schema_version=schema_version,
+        repo_count=len(parsed_repos),
+        repositories=parsed_repos,
+        compatibility_rules=tuple(rules),
+    )

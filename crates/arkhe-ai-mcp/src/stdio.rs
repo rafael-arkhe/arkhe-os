@@ -7,12 +7,14 @@ use std::future::Future;
 use std::io;
 use std::pin::Pin;
 
+use arkhe_l10n::Locale;
+use arkhe_usf::canonical::parse_strict_json_value;
 use serde_json::Value;
 use tokio::io::{
     AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
 };
 
-use crate::rpc::{handle_rpc_async_value, RuntimeHttpClient};
+use crate::rpc::{handle_rpc_async_value, parse_error_value, RuntimeHttpClient};
 
 /// Limite máximo em bytes de um quadro JSON-RPC 2.0 recebido via `stdio` (1 MiB).
 pub const MAX_STDIO_FRAME_BYTES: usize = 1024 * 1024;
@@ -109,27 +111,14 @@ where
             continue;
         }
 
-        let response = match arkhe_usf::canonical::parse_strict_json_value(trimmed) {
+        let response = match parse_strict_json_value(trimmed) {
             Ok(request) => {
                 if is_notification(&request) {
                     continue;
                 }
                 handle_rpc_async_value(&request, runtime).await
             }
-            Err(_) => {
-                let raw = crate::rpc::handle_rpc(trimmed);
-                serde_json::from_str::<Value>(&raw).unwrap_or_else(|_| {
-                    serde_json::json!({
-                        "jsonrpc": "2.0",
-                        "id": null,
-                        "error": {
-                            "code": -32700,
-                            "message": "Erro ao analisar JSON-RPC.",
-                            "data": {"error_code": "MCP_PARSE_ERROR"}
-                        }
-                    })
-                })
-            }
+            Err(_) => parse_error_value(Locale::active()),
         };
 
         let encoded = serde_json::to_string(&response)
@@ -257,8 +246,9 @@ mod tests {
         let input = concat!(
             "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"method\":\"initialize\"}\n",
             "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"arkhe_status\",\"name\":\"arkhe_usf_status\"}}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"arkhe_usf_status\",\"arguments\":{\"path\":\"/etc\",\"path\":\"/var\"}}}\n",
             "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\",\"method\":\"ping\"}\n",
-            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}\n"
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\"}\n"
         );
         let reader = BufReader::new(Cursor::new(input.as_bytes()));
         let mut output = Vec::new();
@@ -269,24 +259,38 @@ mod tests {
         let lines: Vec<&str> = stdout.lines().collect();
         assert_eq!(
             lines.len(),
-            4,
-            "todos os 3 quadros com chaves duplicadas devem emitir erro -32700 e o ping válido deve seguir: {lines:?}"
+            5,
+            "todos os 4 quadros com chaves duplicadas devem emitir erro -32700 e o ping válido deve seguir: {lines:?}"
         );
 
-        for (idx, line) in lines[..3].iter().enumerate() {
-            let err: Value = serde_json::from_str(line).unwrap();
-            assert_eq!(err["jsonrpc"], "2.0", "linha {idx}");
-            assert!(err["id"].is_null(), "linha {idx}");
-            assert!(err.get("result").is_none(), "linha {idx}");
-            assert_eq!(err["error"]["code"], -32700, "linha {idx}");
+        for (idx, context) in [
+            (0, "chaves duplicadas na raiz"),
+            (1, "chaves duplicadas em params.name"),
+            (2, "chaves duplicadas em params.arguments"),
+            (3, "chaves duplicadas em notificação"),
+        ] {
+            let err_resp: Value = serde_json::from_str(lines[idx]).unwrap();
+            assert_eq!(err_resp["jsonrpc"], "2.0", "{context}: {err_resp}");
+            assert!(
+                err_resp["id"].is_null(),
+                "erro de parsing estrito deve emitir id null ({context}): {err_resp}"
+            );
+            assert!(
+                err_resp.get("result").is_none(),
+                "payload com chave duplicada não pode despachar ferramenta ({context}): {err_resp}"
+            );
             assert_eq!(
-                err["error"]["data"]["error_code"], "MCP_PARSE_ERROR",
-                "linha {idx}"
+                err_resp["error"]["code"], -32700,
+                "esperado código JSON-RPC -32700 ({context}): {err_resp}"
+            );
+            assert_eq!(
+                err_resp["error"]["data"]["error_code"], "MCP_PARSE_ERROR",
+                "esperado error_code sanitizado MCP_PARSE_ERROR ({context}): {err_resp}"
             );
         }
 
-        let ping: Value = serde_json::from_str(lines[3]).unwrap();
-        assert_eq!(ping["id"], 3);
+        let ping: Value = serde_json::from_str(lines[4]).unwrap();
+        assert_eq!(ping["id"], 4);
         assert_eq!(ping["result"], serde_json::json!({}));
     }
 }

@@ -408,7 +408,7 @@ async fn handle_resources_read_async(
     )
 }
 
-fn parse_error_value(locale: Locale) -> Value {
+pub(crate) fn parse_error_value(locale: Locale) -> Value {
     json!({
         "jsonrpc": "2.0",
         "id": null,

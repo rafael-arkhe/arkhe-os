@@ -43,7 +43,91 @@ impl C11ArtifactSpec {
 }
 
 /// Catálogo canônico único de todos os artefatos-fonte C11 em `c-systems-labs/src/*.c`.
-pub const C11_ARTIFACT_REGISTRY: &[C11ArtifactSpec] = &[];
+pub const C11_ARTIFACT_REGISTRY: &[C11ArtifactSpec] = &[
+    C11ArtifactSpec {
+        artifact_id: "c11.http_server",
+        header_rel: "c-systems-labs/include/http_server.h",
+        source_rel: "c-systems-labs/src/http_server.c",
+        required_header_symbols: &[
+            "http_parse_request",
+            "HTTP_ERR_SMUGGLING",
+            "HTTP_ERR_PATH_TRAVERSAL",
+        ],
+        sanitizers_required: &["address", "undefined", "thread"],
+    },
+    C11ArtifactSpec {
+        artifact_id: "c11.memory_allocator",
+        header_rel: "c-systems-labs/include/memory_allocator.h",
+        source_rel: "c-systems-labs/src/memory_allocator.c",
+        required_header_symbols: &[
+            "ma_init",
+            "ma_calloc",
+            "MA_ERR_DOUBLE_FREE",
+            "MA_ERR_OVERFLOW",
+        ],
+        sanitizers_required: &["address", "undefined"],
+    },
+    C11ArtifactSpec {
+        artifact_id: "c11.calculator",
+        header_rel: "c-systems-labs/include/calculator.h",
+        source_rel: "c-systems-labs/src/calculator.c",
+        required_header_symbols: &[
+            "calc_tokenize",
+            "calc_eval",
+            "CALC_ERR_DIV_BY_ZERO",
+            "CALC_ERR_OVERFLOW",
+        ],
+        sanitizers_required: &["address", "undefined"],
+    },
+    C11ArtifactSpec {
+        artifact_id: "c11.shell",
+        header_rel: "c-systems-labs/include/shell.h",
+        source_rel: "c-systems-labs/src/shell.c",
+        required_header_symbols: &[
+            "sh_parse_line",
+            "sh_execute_pipeline",
+            "SH_ERR_UNCLOSED_QUOTE",
+            "SH_ERR_TOO_MANY_STAGES",
+        ],
+        sanitizers_required: &["address", "undefined"],
+    },
+    C11ArtifactSpec {
+        artifact_id: "c11.text_editor",
+        header_rel: "c-systems-labs/include/text_editor.h",
+        source_rel: "c-systems-labs/src/text_editor.c",
+        required_header_symbols: &[
+            "te_init",
+            "te_save_atomic",
+            "te_validate_rel_path",
+            "TE_ERR_PATH_TRAVERSAL",
+        ],
+        sanitizers_required: &["address", "undefined"],
+    },
+    C11ArtifactSpec {
+        artifact_id: "c11.arkhe_hog_perceptron",
+        header_rel: "c-systems-labs/include/arkhe_hog_perceptron.h",
+        source_rel: "c-systems-labs/src/arkhe_hog_perceptron.c",
+        required_header_symbols: &[
+            "arkhe_hog_extract_features",
+            "arkhe_hog_classify",
+            "arkhe_hog_model_verify_sha256",
+            "ARKHE_PERC_DEFER_LOW_MARGIN",
+        ],
+        sanitizers_required: &["address", "undefined"],
+    },
+    C11ArtifactSpec {
+        artifact_id: "c11.arkhe_hog_cli",
+        header_rel: "c-systems-labs/include/arkhe_hog_perceptron.h",
+        source_rel: "c-systems-labs/src/arkhe_hog_cli.c",
+        required_header_symbols: &[
+            "arkhe_hog_classify",
+            "arkhe_hog_model_serialize",
+            "arkhe_hog_model_deserialize",
+            "ARKHE_PERC_GATE_FAULT_CLOSED",
+        ],
+        sanitizers_required: &["address", "undefined", "thread"],
+    },
+];
 
 /// Localiza a especificação canônica de um artefato C11 pelo caminho relativo do fonte `.c`.
 pub fn find_c11_artifact_spec(source_rel: &str) -> Option<&'static C11ArtifactSpec> {

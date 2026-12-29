@@ -6,6 +6,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::c11_registry::verify_c11_binding_from_registry;
 use crate::canonical::{canonical_struct_digest, canonicalize_struct, sha256_digest};
 use crate::contracts::{
     ArtifactContract, CanonicalizationMode, EpistemicClaim, EvidenceContract, EvidenceScope,
@@ -14,7 +15,7 @@ use crate::contracts::{
     SCHEMA_EVC_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::labs::{bytecode_schema_ref, PORT_TYPE_BYTECODE_V1};
-use crate::labs_f7::{verify_c11_binding, C11ArtifactBinding, C11SanitizerEvidence};
+use crate::labs_f7::{C11ArtifactBinding, C11SanitizerEvidence};
 use crate::store::ArtifactStore;
 
 /// Instrução determinística de bytecode emitida por `LAB-06` e executada por `LAB-03`.
@@ -351,20 +352,10 @@ impl Lab06ExprCompiler {
     pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/calculator.c";
 
     /// Verifica a integridade dos arquivos-fonte C11 (`calculator.h` e `calculator.c`)
-    /// e retorna seu vínculo criptográfico `SHA-256`.
+    /// via catálogo único [`crate::c11_registry::C11_ARTIFACT_REGISTRY`] e retorna seu
+    /// vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        verify_c11_binding(
-            repo_root,
-            Self::C11_HEADER_REL,
-            Self::C11_SOURCE_REL,
-            &[
-                "calc_tokenize",
-                "calc_eval",
-                "CALC_ERR_DIV_BY_ZERO",
-                "CALC_ERR_OVERFLOW",
-            ],
-            vec!["address".to_string(), "undefined".to_string()],
-        )
+        verify_c11_binding_from_registry(repo_root, Self::C11_SOURCE_REL)
     }
 
     /// Compila código fonte para `BytecodeProgram` determinístico.

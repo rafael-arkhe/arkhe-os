@@ -70,6 +70,11 @@ fn valid_manifest_value() -> Value {
             "registration_id": "PR-ARKHE-001",
             "fpv_goggles_used": true,
             "visual_observer_assigned": true
+        },
+        "preflight_ops": {
+            "simulator_hours_completed": 10,
+            "initial_flight_mode": "angle",
+            "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"]
         }
     })
 }
@@ -180,13 +185,56 @@ fn cli_approves_valid_5inch_4s_7inch_6s_and_sub250g_profiles() {
     assert_eq!(code, 0);
     assert_eq!(verdict.decision, FpvGateDecision::Approved);
 
-    // 7" 6S longo alcance (cruise)
+    // 7" 6S longo alcance (cruise) com 1150KV (faixa padronizada 1100–1500KV, ref. ~1300KV)
     let mut m7 = valid_manifest_value();
     m7["airframe_class"] = json!("seven_inch6s");
     m7["flight_profile"] = json!("cruise");
-    m7["motor_kv"] = json!(1300);
+    m7["motor_kv"] = json!(1150);
     m7["thrust_to_weight_milli"] = json!(2200);
     let (code, verdict) = run_cli_json(&m7);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    // Tiny Whoop 1S ductado (plástico permitido em frame ductado)
+    let mut whoop = valid_manifest_value();
+    whoop["airframe_class"] = json!("tiny_whoop");
+    whoop["flight_profile"] = json!("cruise");
+    whoop["all_up_weight_grams"] = json!(32);
+    whoop["battery_cells"] = json!(1);
+    whoop["motor_kv"] = json!(22000);
+    whoop["thrust_to_weight_milli"] = json!(2600);
+    whoop["frame_material"] = json!("rigid_printed_plastic");
+    whoop["mounts_material"] = json!("rigid_plastic");
+    whoop["lipo_telemetry"]["cell_count"] = json!(1);
+    whoop["regulatory"]["aircraft_registered"] = json!(false);
+    whoop["regulatory"]["registration_id"] = json!(null);
+    let (code, verdict) = run_cli_json(&whoop);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    // Micro 3" 4S sub-250g LOS
+    let mut micro3 = valid_manifest_value();
+    micro3["airframe_class"] = json!("micro_3_inch");
+    micro3["flight_profile"] = json!("cruise");
+    micro3["all_up_weight_grams"] = json!(235);
+    micro3["battery_cells"] = json!(4);
+    micro3["motor_kv"] = json!(3800);
+    micro3["thrust_to_weight_milli"] = json!(5400);
+    micro3["lipo_telemetry"]["cell_count"] = json!(4);
+    micro3["regulatory"]["aircraft_registered"] = json!(false);
+    micro3["regulatory"]["registration_id"] = json!(null);
+    micro3["regulatory"]["fpv_goggles_used"] = json!(false);
+    micro3["regulatory"]["visual_observer_assigned"] = json!(false);
+    let (code, verdict) = run_cli_json(&micro3);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    // Racing 5" 6S com empuxo-peso >= 10:1
+    let mut racing = valid_manifest_value();
+    racing["airframe_class"] = json!("racing_5_inch");
+    racing["flight_profile"] = json!("racing");
+    racing["thrust_to_weight_milli"] = json!(10769);
+    let (code, verdict) = run_cli_json(&racing);
     assert_eq!(code, 0);
     assert_eq!(verdict.decision, FpvGateDecision::Approved);
 
@@ -279,70 +327,83 @@ fn cli_rejects_f01_duplicate_keys_floats_non_nfc_bom_and_empty_input() {
 }
 
 #[test]
-fn cli_enforces_stage1_compatibility_and_value_ranges() {
-    // KV fora da faixa para 5" 6S (2500KV > 2100KV)
+fn cli_enforces_stages_1_to_3_compatibility_and_value_ranges() {
+    // Etapa 3: KV fora da faixa para 5" 6S (2500KV > 2100KV)
     let mut bad_kv = valid_manifest_value();
     bad_kv["motor_kv"] = json!(2500);
     let (code, verdict) = run_cli_json(&bad_kv);
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage1ArchitectureCompatibility,
+        FpvStageId::Stage3PowertrainAndThrust,
         "FPV_MOTOR_KV_OUT_OF_RANGE",
     );
 
-    // Empuxo-peso abaixo de 5:1 para freestyle
+    // Etapa 3: Empuxo-peso abaixo de 5:1 para freestyle
     let mut low_tw = valid_manifest_value();
     low_tw["thrust_to_weight_milli"] = json!(4500);
     let (code, verdict) = run_cli_json(&low_tw);
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage1ArchitectureCompatibility,
+        FpvStageId::Stage3PowertrainAndThrust,
         "FPV_THRUST_TO_WEIGHT_TOO_LOW",
     );
 
-    // Vídeo incompatível (DJI O4 vs Walksnail)
+    // Etapa 3: Racing 5" abaixo de 10:1
+    let mut low_racing = valid_manifest_value();
+    low_racing["airframe_class"] = json!("racing_5_inch");
+    low_racing["flight_profile"] = json!("racing");
+    low_racing["thrust_to_weight_milli"] = json!(9500);
+    let (code, verdict) = run_cli_json(&low_racing);
+    assert_eq!(code, 2);
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage3PowertrainAndThrust,
+        "FPV_THRUST_TO_WEIGHT_TOO_LOW",
+    );
+
+    // Etapa 2: Vídeo incompatível (DJI O4 vs Walksnail)
     let mut bad_video = valid_manifest_value();
     bad_video["goggles_system"] = json!("walksnail");
     let (code, verdict) = run_cli_json(&bad_video);
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage1ArchitectureCompatibility,
+        FpvStageId::Stage2FrameAndVideo,
         "FPV_VIDEO_SYSTEM_MISMATCH",
     );
 
-    // Frame estrutural 5" em plástico rígido impresso
+    // Etapa 2: Frame estrutural 5" em plástico rígido impresso
     let mut bad_frame = valid_manifest_value();
     bad_frame["frame_material"] = json!("rigid_printed_plastic");
     let (code, verdict) = run_cli_json(&bad_frame);
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage1ArchitectureCompatibility,
+        FpvStageId::Stage2FrameAndVideo,
         "FPV_RIGID_PLASTIC_5INCH_FRAME_FORBIDDEN",
     );
 
-    // Suportes em plástico rígido em vez de TPU
+    // Etapa 2: Suportes em plástico rígido em vez de TPU
     let mut bad_mounts = valid_manifest_value();
     bad_mounts["mounts_material"] = json!("rigid_plastic");
     let (code, verdict) = run_cli_json(&bad_mounts);
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage1ArchitectureCompatibility,
+        FpvStageId::Stage2FrameAndVideo,
         "FPV_MOUNTS_MATERIAL_MUST_BE_TPU",
     );
 
-    // Peso zerado fora da faixa
+    // Etapa 1: Peso zerado fora da faixa
     let mut zero_weight = valid_manifest_value();
     zero_weight["all_up_weight_grams"] = json!(0);
     let (code, verdict) = run_cli_json(&zero_weight);
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage1ArchitectureCompatibility,
+        FpvStageId::Stage1MissionAndBom,
         "FPV_WEIGHT_OUT_OF_RANGE",
     );
 }
@@ -356,16 +417,16 @@ fn cli_enforces_stages_2_to_6_and_locks_l1_l2_l3() {
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage2MechanicalAssembly,
+        FpvStageId::Stage2FrameAndVideo,
         "FPV_STAGE2_MECHANICAL_INCOMPLETE",
     );
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage8PreflightAndRegulatoryGate,
+        FpvStageId::Stage8PreflightAndPostCrash,
         "FPV_STAGE8_PRIOR_STAGE_FAILED",
     );
 
-    // Trava L1: hélices presentes na bancada (falha Etapas 2, 5, 7 e Trava L1)
+    // Trava L1: hélices presentes na bancada (falha Etapas 4, 5 e Trava L1)
     let mut l1_bench = valid_manifest_value();
     l1_bench["bench_locks"]["props_removed_on_bench"] = json!(false);
     let (code, verdict) = run_cli_json(&l1_bench);
@@ -377,18 +438,23 @@ fn cli_enforces_stages_2_to_6_and_locks_l1_l2_l3() {
     );
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage5FirmwareAndEscSetup,
+        FpvStageId::Stage4BenchSafety,
+        "FPV_LOCK_L1_PROPS_ON_BENCH",
+    );
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage5FirmwareAndFailsafe,
         "FPV_LOCK_L1_PROPS_ON_BENCH_MOTOR_TEST",
     );
 
-    // Etapa 3 + Trava L2: curto contínuo detectado na continuidade
-    let mut s3_short = valid_manifest_value();
-    s3_short["bench_locks"]["continuous_short_detected"] = json!(true);
-    let (code, verdict) = run_cli_json(&s3_short);
+    // Etapa 4 + Trava L2: curto contínuo detectado na continuidade
+    let mut s4_short = valid_manifest_value();
+    s4_short["bench_locks"]["continuous_short_detected"] = json!(true);
+    let (code, verdict) = run_cli_json(&s4_short);
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage3SolderingAndContinuity,
+        FpvStageId::Stage4BenchSafety,
         "FPV_LOCK_L2_CONTINUOUS_SHORT_DETECTED",
     );
     assert_lock_failed(
@@ -404,7 +470,7 @@ fn cli_enforces_stages_2_to_6_and_locks_l1_l2_l3() {
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage4FirstPowerSmokeStopper,
+        FpvStageId::Stage4BenchSafety,
         "FPV_LOCK_L2_SMOKE_STOPPER_MISSING",
     );
     assert_lock_failed(
@@ -420,7 +486,7 @@ fn cli_enforces_stages_2_to_6_and_locks_l1_l2_l3() {
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage4FirstPowerSmokeStopper,
+        FpvStageId::Stage4BenchSafety,
         "FPV_LOCK_L3_VTX_WITHOUT_ANTENNA",
     );
     assert_lock_failed(
@@ -436,7 +502,7 @@ fn cli_enforces_stages_2_to_6_and_locks_l1_l2_l3() {
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage5FirmwareAndEscSetup,
+        FpvStageId::Stage5FirmwareAndFailsafe,
         "FPV_STAGE5_FC_ESC_SETUP_INCOMPLETE",
     );
 
@@ -449,31 +515,31 @@ fn cli_enforces_stages_2_to_6_and_locks_l1_l2_l3() {
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage6RadioLinkAndChannelOrder,
+        FpvStageId::Stage6RadioLink,
         "FPV_STAGE6_RADIO_PROTOCOL_NOT_CRSF",
     );
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage6RadioLinkAndChannelOrder,
+        FpvStageId::Stage6RadioLink,
         "FPV_STAGE6_CHANNEL_ORDER_NOT_AETR",
     );
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage6RadioLinkAndChannelOrder,
+        FpvStageId::Stage6RadioLink,
         "FPV_STAGE6_ELRS_MAJOR_MISMATCH",
     );
 }
 
 #[test]
-fn cli_enforces_stage7_failsafe_l4_and_lipo_l5_and_stage8_regulatory_l6() {
-    // Trava L4: motores não pararam no failsafe
+fn cli_enforces_stage5_failsafe_l4_stage7_lipo_l5_and_stage8_preflight_l6() {
+    // Etapa 5 + Trava L4: motores não pararam no failsafe
     let mut l4 = valid_manifest_value();
     l4["bench_locks"]["all_motors_stopped_on_failsafe"] = json!(false);
     let (code, verdict) = run_cli_json(&l4);
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage7FailsafeAndLipoVerification,
+        FpvStageId::Stage5FirmwareAndFailsafe,
         "FPV_LOCK_L4_MOTORS_DID_NOT_STOP",
     );
     assert_lock_failed(
@@ -482,14 +548,14 @@ fn cli_enforces_stage7_failsafe_l4_and_lipo_l5_and_stage8_regulatory_l6() {
         "FPV_LOCK_L4_MOTORS_DID_NOT_STOP",
     );
 
-    // Trava L5: tensão mínima abaixo de 3.0 V/célula (2950 mV)
+    // Etapa 7 + Trava L5: tensão mínima abaixo de 3.0 V/célula (2950 mV)
     let mut l5_under = valid_manifest_value();
     l5_under["lipo_telemetry"]["min_cell_voltage_mv"] = json!(2950);
     let (code, verdict) = run_cli_json(&l5_under);
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage7FailsafeAndLipoVerification,
+        FpvStageId::Stage7LipoSafety,
         "FPV_LOCK_L5_MIN_CELL_VOLTAGE_OUT_OF_RANGE",
     );
     assert_lock_failed(
@@ -498,7 +564,7 @@ fn cli_enforces_stage7_failsafe_l4_and_lipo_l5_and_stage8_regulatory_l6() {
         "FPV_LOCK_L5_MIN_CELL_VOLTAGE_OUT_OF_RANGE",
     );
 
-    // Trava L5: tensão de armazenamento fora da faixa (~3.8 V/célula) e sem bolsa antichama
+    // Etapa 7 + Trava L5: tensão de armazenamento fora da faixa (~3.8 V/célula) e sem bolsa antichama
     let mut l5_storage = valid_manifest_value();
     l5_storage["lipo_telemetry"]["storage_cell_voltage_mv"] = json!(4150);
     l5_storage["lipo_telemetry"]["fireproof_bag_or_surface_used"] = json!(false);
@@ -522,7 +588,7 @@ fn cli_enforces_stage7_failsafe_l4_and_lipo_l5_and_stage8_regulatory_l6() {
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage8PreflightAndRegulatoryGate,
+        FpvStageId::Stage8PreflightAndPostCrash,
         "FPV_LOCK_L1_PROPS_NOT_LAST",
     );
     assert_lock_failed(
@@ -539,12 +605,12 @@ fn cli_enforces_stage7_failsafe_l4_and_lipo_l5_and_stage8_regulatory_l6() {
     assert_eq!(code, 2);
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage8PreflightAndRegulatoryGate,
+        FpvStageId::Stage8PreflightAndPostCrash,
         "FPV_LOCK_L6_REGISTRATION_REQUIRED",
     );
     assert_stage_failed(
         &verdict,
-        FpvStageId::Stage8PreflightAndRegulatoryGate,
+        FpvStageId::Stage8PreflightAndPostCrash,
         "FPV_LOCK_L6_VISUAL_OBSERVER_REQUIRED",
     );
     assert_lock_failed(
@@ -556,5 +622,29 @@ fn cli_enforces_stage7_failsafe_l4_and_lipo_l5_and_stage8_regulatory_l6() {
         &verdict,
         SafetyLockId::L6RegulatoryCompliance,
         "FPV_LOCK_L6_VISUAL_OBSERVER_REQUIRED",
+    );
+
+    // Etapa 8: simulador zerado, modo inicial acro e sequência pós-queda inválida
+    let mut preflight_bad = valid_manifest_value();
+    preflight_bad["preflight_ops"]["simulator_hours_completed"] = json!(0);
+    preflight_bad["preflight_ops"]["initial_flight_mode"] = json!("acro");
+    preflight_bad["preflight_ops"]["post_crash_sequence"] =
+        json!(["inspect", "disarm", "disconnect_lipo"]);
+    let (code, verdict) = run_cli_json(&preflight_bad);
+    assert_eq!(code, 2);
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage8PreflightAndPostCrash,
+        "FPV_STAGE8_SIMULATOR_HOURS_REQUIRED",
+    );
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage8PreflightAndPostCrash,
+        "FPV_STAGE8_INITIAL_FLIGHT_MODE_NOT_ANGLE",
+    );
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage8PreflightAndPostCrash,
+        "FPV_STAGE8_POST_CRASH_SEQUENCE_INVALID",
     );
 }

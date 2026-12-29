@@ -1,26 +1,1014 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://arkhe.computer/schemas/aos/v0.1.0-rc1/AOS-RECOVERY-001.schema.json",
-  "title": "AOS-RECOVERY-001 (v0.1.0-rc1) — Contrato de Recuperação, Reconciliação de Efeitos e Transições do OS",
-  "description": "Esquema normativo fechado das lacunas REC-G0-01..04 do contrato AOS-RECOVERY-001 (ARKHE-OS-ARCHITECTURE-v0.1 §12.2, §12.4, §13.1–§13.4): payloads assinados de recuperação, matriz fechada de estados do OS, domínio obrigatório de idempotency_mode e política determinística para truncamento de WAL, corrupção de cadeia e divergência de âncora monotônica/TPM.",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+  "title": "AOS-RECOVERY-001 — Contrato Normativo de Recuperação e Transições do OS",
+  "description": "Especificação fechada (JSON Schema Draft 2020-12) dos payloads normativos de AOS-RECOVERY-001 (RecoveryRequest, ReconciliationEntry, RecoveryReport e SystemTransitionReceipt), do enum IdempotencyMode e da matriz de transições de estados do OS (§13.1–§13.4 de ARKHE-OS-ARCHITECTURE-v0.1 e ARKHE-OS-CORE-CONTRACTS-v0.1-draft). Aplica fail-closed em campos desconhecidos, preserva PARTIAL diferente de FAILED, exige C1–C11 para COMPLETED e F1–F7 para FAILED, e proíbe retry cego.",
+  "x-contract-metadata": {
+    "contract_id": "AOS-RECOVERY-001",
+    "schema_version": "1.0.0",
+    "producer": "Recovery Manager",
+    "consumer": "System Manager",
+    "architecture_ref": "ARKHE-OS-ARCHITECTURE-v0.1 §12.2, §13.1-§13.4",
+    "core_contracts_ref": "ARKHE-OS-CORE-CONTRACTS-v0.1-draft §4",
+    "invariants": [
+      "AOS-I07",
+      "AOS-I10",
+      "AOS-I11",
+      "AOS-I12",
+      "AOS-I17",
+      "AOS-I18"
+    ]
+  },
+  "x-os-transition-matrix": {
+    "source_section": "§13.2",
+    "states": [
+      "POWERED_OFF",
+      "FIRMWARE_INITIALIZING",
+      "BOOT_VALIDATING",
+      "BOOT_BLOCKED",
+      "KERNEL_INITIALIZING",
+      "INITRAMFS_ACTIVE",
+      "ROOT_VALIDATING",
+      "TRUST_INITIALIZING",
+      "SYSTEM_STARTING",
+      "OPERATIONAL",
+      "DEGRADED",
+      "CONTAINMENT",
+      "RECOVERY",
+      "SHUTTING_DOWN",
+      "HALTED"
+    ],
+    "allowed_transitions": {
+      "POWERED_OFF": [
+        "FIRMWARE_INITIALIZING"
+      ],
+      "FIRMWARE_INITIALIZING": [
+        "BOOT_VALIDATING"
+      ],
+      "BOOT_VALIDATING": [
+        "KERNEL_INITIALIZING",
+        "BOOT_BLOCKED"
+      ],
+      "BOOT_BLOCKED": [],
+      "KERNEL_INITIALIZING": [
+        "INITRAMFS_ACTIVE"
+      ],
+      "INITRAMFS_ACTIVE": [
+        "ROOT_VALIDATING"
+      ],
+      "ROOT_VALIDATING": [
+        "TRUST_INITIALIZING",
+        "RECOVERY"
+      ],
+      "TRUST_INITIALIZING": [
+        "SYSTEM_STARTING",
+        "DEGRADED"
+      ],
+      "SYSTEM_STARTING": [
+        "OPERATIONAL"
+      ],
+      "OPERATIONAL": [
+        "DEGRADED",
+        "CONTAINMENT",
+        "SHUTTING_DOWN"
+      ],
+      "DEGRADED": [
+        "RECOVERY"
+      ],
+      "CONTAINMENT": [
+        "RECOVERY"
+      ],
+      "RECOVERY": [
+        "OPERATIONAL",
+        "HALTED"
+      ],
+      "SHUTTING_DOWN": [
+        "HALTED"
+      ],
+      "HALTED": []
+    }
+  },
   "oneOf": [
-    { "$ref": "#/$defs/RecoveryRequest" },
-    { "$ref": "#/$defs/ReconciliationEntry" },
-    { "$ref": "#/$defs/RecoveryReport" },
-    { "$ref": "#/$defs/SystemTransitionReceipt" },
-    { "$ref": "#/$defs/DispatchRequest" },
-    { "$ref": "#/$defs/EffectIntentRecord" }
+    {
+      "$ref": "#/$defs/RecoveryRequest"
+    },
+    {
+      "$ref": "#/$defs/ReconciliationEntry"
+    },
+    {
+      "$ref": "#/$defs/RecoveryReport"
+    },
+    {
+      "$ref": "#/$defs/SystemTransitionReceipt"
+    }
   ],
   "$defs": {
-    "ContractVersion": {
-      "description": "Versão normativa fixa do contrato AOS-RECOVERY-001.",
-      "type": "string",
-      "const": "0.1.0-rc1"
-    },
     "NonEmptyString": {
       "type": "string",
       "minLength": 1,
       "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "Digest": {
+      "type": "string",
+      "description": "Resumo criptográfico prefixado pelo algoritmo (sha256 ou blake3) em hexadecimal minúsculo de 64 caracteres.",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "RecoveryNonce": {
+      "type": "string",
+      "description": "Nonce anti-replay de no mínimo 16 bytes codificado em hexadecimal minúsculo para consultas R4 ao destinatário.",
+      "pattern": "^[0-9a-f]{32,128}$"
+    },
+    "IdempotencyMode": {
+      "type": "string",
+      "description": "Política normativa de idempotência do efeito (§12.4 e §13.4). Qualquer modo diferente de idempotência comprovável proíbe retry cego.",
+      "enum": [
+        "IDEMPOTENT_NATIVE",
+        "IDEMPOTENT_KEYED",
+        "NON_IDEMPOTENT",
+        "UNKNOWN_FAIL_CLOSED"
+      ]
+    },
+    "OsState": {
+      "type": "string",
+      "description": "Conjunto fechado dos 15 estados do sistema operacional definidos em ARKHE-OS-ARCHITECTURE-v0.1 §13.1.",
+      "enum": [
+        "POWERED_OFF",
+        "FIRMWARE_INITIALIZING",
+        "BOOT_VALIDATING",
+        "BOOT_BLOCKED",
+        "KERNEL_INITIALIZING",
+        "INITRAMFS_ACTIVE",
+        "ROOT_VALIDATING",
+        "TRUST_INITIALIZING",
+        "SYSTEM_STARTING",
+        "OPERATIONAL",
+        "DEGRADED",
+        "CONTAINMENT",
+        "RECOVERY",
+        "SHUTTING_DOWN",
+        "HALTED"
+      ]
+    },
+    "RecoveryTriggerReason": {
+      "type": "string",
+      "enum": [
+        "CRASH_AFTER_DISPATCH",
+        "STORAGE_INCONSISTENCY",
+        "WAL_TRUNCATED_TAIL",
+        "DEGRADED_ESCALATION",
+        "CONTAINMENT_EXIT",
+        "ROOT_VALIDATION_FAILURE",
+        "OPERATOR_INITIATED"
+      ]
+    },
+    "PendingEffectState": {
+      "type": "string",
+      "description": "Estados não terminais ou incertos de efeito elegíveis à reconciliação (§10.6).",
+      "enum": [
+        "INTENT_DURABLE",
+        "DISPATCHED",
+        "ACKNOWLEDGED",
+        "OUTCOME_PENDING",
+        "UNCONFIRMED",
+        "PARTIAL"
+      ]
+    },
+    "ResolvedEffectState": {
+      "type": "string",
+      "description": "Estados resultantes da reconciliação. Preserva PARTIAL distinto de FAILED e UNCONFIRMED quando não há prova suficiente.",
+      "enum": [
+        "COMPLETED",
+        "FAILED",
+        "UNCONFIRMED",
+        "PARTIAL",
+        "CONTAINED",
+        "CANCELLED_BEFORE_DISPATCH"
+      ]
+    },
+    "ReconciliationDecision": {
+      "type": "string",
+      "enum": [
+        "PROMOTE_COMPLETED",
+        "MARK_FAILED",
+        "REMAIN_UNCONFIRMED",
+        "PRESERVE_PARTIAL",
+        "CONTAIN",
+        "CANCEL_BEFORE_DISPATCH",
+        "REQUIRE_HUMAN_APPROVAL"
+      ]
+    },
+    "CompletionCriterion": {
+      "type": "string",
+      "description": "Critérios obrigatórios C1–C11 para promover UNCONFIRMED para COMPLETED (ACK isolado não satisfaz C6).",
+      "enum": [
+        "C1",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "C6",
+        "C7",
+        "C8",
+        "C9",
+        "C10",
+        "C11"
+      ]
+    },
+    "FailureCriterion": {
+      "type": "string",
+      "description": "Critérios obrigatórios F1–F7 para declarar FAILED (timeout ou socket fechado isolado não satisfaz F2–F4).",
+      "enum": [
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "F5",
+        "F6",
+        "F7"
+      ]
+    },
+    "RecoveryStage": {
+      "type": "string",
+      "description": "Estágios determinísticos R0–R8 do Recovery Manager (ARKHE-OS-CORE-CONTRACTS-v0.1-draft §4).",
+      "enum": [
+        "R0_FREEZE_DISPATCH",
+        "R1_VALIDATE_LEDGER_CHECKPOINT",
+        "R2_REBUILD_PROJECTION",
+        "R3_ENUMERATE_PENDING",
+        "R4_QUERY_RECEIVER",
+        "R5_EVALUATE_PROFILE",
+        "R6_DECIDE_RECONCILIATION",
+        "R7_RECORD_EVENTS",
+        "R8_RELEASE_OR_HALT"
+      ]
+    },
+    "AllowedOsTransitionPair": {
+      "description": "Matriz normativa fechada de transições permitidas do OS conforme ARKHE-OS-ARCHITECTURE-v0.1 §13.2. Qualquer par (from_state, to_state) fora desta lista é proibido.",
+      "oneOf": [
+        {
+          "properties": {
+            "from_state": {
+              "const": "POWERED_OFF"
+            },
+            "to_state": {
+              "const": "FIRMWARE_INITIALIZING"
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "FIRMWARE_INITIALIZING"
+            },
+            "to_state": {
+              "const": "BOOT_VALIDATING"
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "BOOT_VALIDATING"
+            },
+            "to_state": {
+              "enum": [
+                "KERNEL_INITIALIZING",
+                "BOOT_BLOCKED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "KERNEL_INITIALIZING"
+            },
+            "to_state": {
+              "const": "INITRAMFS_ACTIVE"
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "INITRAMFS_ACTIVE"
+            },
+            "to_state": {
+              "const": "ROOT_VALIDATING"
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "ROOT_VALIDATING"
+            },
+            "to_state": {
+              "enum": [
+                "TRUST_INITIALIZING",
+                "RECOVERY"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "TRUST_INITIALIZING"
+            },
+            "to_state": {
+              "enum": [
+                "SYSTEM_STARTING",
+                "DEGRADED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "SYSTEM_STARTING"
+            },
+            "to_state": {
+              "const": "OPERATIONAL"
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "OPERATIONAL"
+            },
+            "to_state": {
+              "enum": [
+                "DEGRADED",
+                "CONTAINMENT",
+                "SHUTTING_DOWN"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "DEGRADED"
+            },
+            "to_state": {
+              "const": "RECOVERY"
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "CONTAINMENT"
+            },
+            "to_state": {
+              "const": "RECOVERY"
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "RECOVERY"
+            },
+            "to_state": {
+              "enum": [
+                "OPERATIONAL",
+                "HALTED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "from_state": {
+              "const": "SHUTTING_DOWN"
+            },
+            "to_state": {
+              "const": "HALTED"
+            }
+          }
+        }
+      ]
+    },
+    "RecoveryRequest": {
+      "type": "object",
+      "description": "Solicitação formal do System Manager ao Recovery Manager para executar o ciclo determinístico R0–R8.",
+      "additionalProperties": false,
+      "required": [
+        "contract_id",
+        "schema_version",
+        "payload_type",
+        "recovery_id",
+        "recovery_nonce",
+        "requested_by",
+        "trigger_reason",
+        "source_os_state",
+        "ledger_head_sequence",
+        "ledger_head_digest",
+        "require_external_checkpoint",
+        "policy_version",
+        "dispatch_freeze_confirmed",
+        "requested_at_utc"
+      ],
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "const": "AOS-RECOVERY-001"
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "payload_type": {
+          "type": "string",
+          "const": "RecoveryRequest"
+        },
+        "recovery_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "recovery_nonce": {
+          "$ref": "#/$defs/RecoveryNonce"
+        },
+        "requested_by": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "trigger_reason": {
+          "$ref": "#/$defs/RecoveryTriggerReason"
+        },
+        "source_os_state": {
+          "type": "string",
+          "description": "Apenas estados com aresta de entrada para RECOVERY (ou já em RECOVERY) conforme §13.2.",
+          "enum": [
+            "ROOT_VALIDATING",
+            "DEGRADED",
+            "CONTAINMENT",
+            "RECOVERY"
+          ]
+        },
+        "ledger_head_sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ledger_head_digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "require_external_checkpoint": {
+          "type": "boolean"
+        },
+        "external_checkpoint_digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "policy_version": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "dispatch_freeze_confirmed": {
+          "type": "boolean",
+          "const": true,
+          "description": "Pré-condição R0: novos despachos devem estar congelados antes de iniciar a reconciliação."
+        },
+        "requested_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      },
+      "if": {
+        "properties": {
+          "require_external_checkpoint": {
+            "const": true
+          }
+        },
+        "required": [
+          "require_external_checkpoint"
+        ]
+      },
+      "then": {
+        "required": [
+          "external_checkpoint_digest"
+        ]
+      }
+    },
+    "ReconciliationEntry": {
+      "type": "object",
+      "description": "Registro auditável da reconciliação de uma operação pendente ou incerta (passos R3–R7). Proíbe retry cego e promoção sem evidência.",
+      "additionalProperties": false,
+      "required": [
+        "contract_id",
+        "schema_version",
+        "payload_type",
+        "operation_id",
+        "effect_record_id",
+        "ledger_sequence",
+        "idempotency_mode",
+        "prior_effect_state",
+        "resolved_effect_state",
+        "reconciliation_decision",
+        "recovery_nonce",
+        "receiver_consulted",
+        "receiver_ack_only",
+        "authority_revalidated",
+        "blind_retry_attempted",
+        "completion_criteria_met",
+        "failure_criteria_met",
+        "reconciled_at_utc"
+      ],
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "const": "AOS-RECOVERY-001"
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "payload_type": {
+          "type": "string",
+          "const": "ReconciliationEntry"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "effect_record_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "ledger_sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "idempotency_mode": {
+          "$ref": "#/$defs/IdempotencyMode"
+        },
+        "prior_effect_state": {
+          "$ref": "#/$defs/PendingEffectState"
+        },
+        "resolved_effect_state": {
+          "$ref": "#/$defs/ResolvedEffectState"
+        },
+        "reconciliation_decision": {
+          "$ref": "#/$defs/ReconciliationDecision"
+        },
+        "recovery_nonce": {
+          "$ref": "#/$defs/RecoveryNonce"
+        },
+        "receiver_consulted": {
+          "type": "boolean"
+        },
+        "receiver_ack_only": {
+          "type": "boolean",
+          "description": "Verdadeiro quando apenas ACK de recebimento foi observado; impede promoção a COMPLETED (AOS-I10 / C6 / AOS-FX-040)."
+        },
+        "authority_revalidated": {
+          "type": "boolean"
+        },
+        "blind_retry_attempted": {
+          "type": "boolean",
+          "const": false,
+          "description": "Retry cego é normativamente proibido em AOS-RECOVERY-001 (§13.4 e AOS-EFFECT-001)."
+        },
+        "evidence_digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "completion_criteria_met": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/CompletionCriterion"
+          }
+        },
+        "failure_criteria_met": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/FailureCriterion"
+          }
+        },
+        "reconciled_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        },
+        "notes": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "resolved_effect_state": {
+                "const": "COMPLETED"
+              }
+            },
+            "required": [
+              "resolved_effect_state"
+            ]
+          },
+          "then": {
+            "required": [
+              "evidence_digest"
+            ],
+            "properties": {
+              "reconciliation_decision": {
+                "const": "PROMOTE_COMPLETED"
+              },
+              "receiver_ack_only": {
+                "const": false
+              },
+              "completion_criteria_met": {
+                "minItems": 11,
+                "maxItems": 11
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "resolved_effect_state": {
+                "const": "FAILED"
+              }
+            },
+            "required": [
+              "resolved_effect_state"
+            ]
+          },
+          "then": {
+            "required": [
+              "evidence_digest"
+            ],
+            "properties": {
+              "reconciliation_decision": {
+                "const": "MARK_FAILED"
+              },
+              "failure_criteria_met": {
+                "minItems": 7,
+                "maxItems": 7
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "resolved_effect_state": {
+                "const": "PARTIAL"
+              }
+            },
+            "required": [
+              "resolved_effect_state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "reconciliation_decision": {
+                "enum": [
+                  "PRESERVE_PARTIAL",
+                  "REQUIRE_HUMAN_APPROVAL"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "RecoverySummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_pending",
+        "completed_count",
+        "failed_count",
+        "unconfirmed_count",
+        "partial_count",
+        "contained_count",
+        "cancelled_count"
+      ],
+      "properties": {
+        "total_pending": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completed_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unconfirmed_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "partial_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "contained_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cancelled_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "RecoveryReport": {
+      "type": "object",
+      "description": "Relatório consolidado emitido pelo Recovery Manager ao final dos estágios R0–R8 (§13.4 #7).",
+      "additionalProperties": false,
+      "required": [
+        "contract_id",
+        "schema_version",
+        "payload_type",
+        "recovery_id",
+        "recovery_nonce",
+        "request_digest",
+        "stages_executed",
+        "ledger_verified",
+        "checkpoint_verified",
+        "wal_tail_truncated",
+        "truncated_bytes",
+        "projection_version",
+        "entries",
+        "summary",
+        "recommended_os_state",
+        "safe_recovery_proven",
+        "requires_human_approval",
+        "report_digest",
+        "generated_at_utc"
+      ],
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "const": "AOS-RECOVERY-001"
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "payload_type": {
+          "type": "string",
+          "const": "RecoveryReport"
+        },
+        "recovery_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "recovery_nonce": {
+          "$ref": "#/$defs/RecoveryNonce"
+        },
+        "request_digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "stages_executed": {
+          "type": "array",
+          "minItems": 9,
+          "maxItems": 9,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/RecoveryStage"
+          }
+        },
+        "ledger_verified": {
+          "type": "boolean"
+        },
+        "checkpoint_verified": {
+          "type": "boolean"
+        },
+        "wal_tail_truncated": {
+          "type": "boolean",
+          "description": "Registra explicitamente truncamento de cauda UnexpectedEof do WAL (AOS-I18: sem degradação silenciosa)."
+        },
+        "truncated_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "projection_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReconciliationEntry"
+          }
+        },
+        "summary": {
+          "$ref": "#/$defs/RecoverySummary"
+        },
+        "recommended_os_state": {
+          "type": "string",
+          "description": "Saída permitida de RECOVERY conforme §13.2: OPERATIONAL (com prova) ou HALTED (fail-closed).",
+          "enum": [
+            "OPERATIONAL",
+            "HALTED"
+          ]
+        },
+        "safe_recovery_proven": {
+          "type": "boolean"
+        },
+        "requires_human_approval": {
+          "type": "boolean"
+        },
+        "report_digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "generated_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "recommended_os_state": {
+                "const": "OPERATIONAL"
+              }
+            },
+            "required": [
+              "recommended_os_state"
+            ]
+          },
+          "then": {
+            "properties": {
+              "safe_recovery_proven": {
+                "const": true
+              },
+              "ledger_verified": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "wal_tail_truncated": {
+                "const": false
+              }
+            },
+            "required": [
+              "wal_tail_truncated"
+            ]
+          },
+          "then": {
+            "properties": {
+              "truncated_bytes": {
+                "const": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "wal_tail_truncated": {
+                "const": true
+              }
+            },
+            "required": [
+              "wal_tail_truncated"
+            ]
+          },
+          "then": {
+            "properties": {
+              "truncated_bytes": {
+                "minimum": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "SystemTransitionReceipt": {
+      "type": "object",
+      "description": "Recibo auditável de transição da máquina de estados do OS conforme matriz normativa §13.2.",
+      "additionalProperties": false,
+      "required": [
+        "contract_id",
+        "schema_version",
+        "payload_type",
+        "receipt_id",
+        "from_state",
+        "to_state",
+        "transition_sequence",
+        "actor_identity",
+        "reason",
+        "mandatory_checks_passed",
+        "policy_version",
+        "previous_receipt_digest",
+        "receipt_digest",
+        "transitioned_at_utc"
+      ],
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "const": "AOS-RECOVERY-001"
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "payload_type": {
+          "type": "string",
+          "const": "SystemTransitionReceipt"
+        },
+        "receipt_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "from_state": {
+          "$ref": "#/$defs/OsState"
+        },
+        "to_state": {
+          "$ref": "#/$defs/OsState"
+        },
+        "transition_sequence": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "actor_identity": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "reason": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "recovery_report_ref": {
+          "$ref": "#/$defs/Digest"
+        },
+        "mandatory_checks_passed": {
+          "type": "boolean"
+        },
+        "policy_version": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "previous_receipt_digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "receipt_digest": {
+          "$ref": "#/$defs/Digest"
+        },
+        "transitioned_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/AllowedOsTransitionPair"
+        },
+        {
+          "if": {
+            "properties": {
+              "from_state": {
+                "const": "RECOVERY"
+              }
+            },
+            "required": [
+              "from_state"
+            ]
+          },
+          "then": {
+            "required": [
+              "recovery_report_ref"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "from_state": {
+                "const": "RECOVERY"
+              },
+              "to_state": {
+                "const": "OPERATIONAL"
+              }
+            },
+            "required": [
+              "from_state",
+              "to_state"
+            ]
+          },
+          "then": {
+            "required": [
+              "recovery_report_ref"
+            ],
+            "properties": {
+              "mandatory_checks_passed": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ContractVersion": {
+      "description": "Versão normativa fixa do contrato AOS-RECOVERY-001.",
+      "type": "string",
+      "const": "0.1.0-rc1"
     },
     "DigestHex": {
       "description": "Digest criptográfico de 32 bytes codificado em hexadecimal minúsculo (64 caracteres).",
@@ -32,8 +1020,8 @@
       "type": "string",
       "pattern": "^[0-9a-f]{128}$"
     },
-    "IdempotencyMode": {
-      "description": "Domínio obrigatório de idempotência para DispatchRequest e EffectIntentRecord (REC-G0-03, AOS-I12, AOS-T10, AOS-FX-039).",
+    "WalIdempotencyMode": {
+      "description": "Domínio operacional de idempotência do runtime WAL para DispatchRequest e EffectIntentRecord (REC-G0-03, AOS-I12, AOS-T10, AOS-FX-039).",
       "type": "string",
       "enum": [
         "NON_IDEMPOTENT",
@@ -87,25 +1075,46 @@
         "critical"
       ],
       "properties": {
-        "contract_version": { "$ref": "#/$defs/ContractVersion" },
-        "effect_id": { "$ref": "#/$defs/NonEmptyString" },
-        "idempotency_mode": { "$ref": "#/$defs/IdempotencyMode" },
-        "idempotency_key": {
-          "type": ["string", "null"]
+        "contract_version": {
+          "$ref": "#/$defs/ContractVersion"
         },
-        "payload_digest": { "$ref": "#/$defs/DigestHex" },
-        "critical": { "type": "boolean" }
+        "effect_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "idempotency_mode": {
+          "$ref": "#/$defs/WalIdempotencyMode"
+        },
+        "idempotency_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "payload_digest": {
+          "$ref": "#/$defs/DigestHex"
+        },
+        "critical": {
+          "type": "boolean"
+        }
       },
       "if": {
         "properties": {
-          "idempotency_mode": { "const": "IDEMPOTENT_WITH_KEY" }
+          "idempotency_mode": {
+            "const": "IDEMPOTENT_WITH_KEY"
+          }
         },
-        "required": ["idempotency_mode"]
+        "required": [
+          "idempotency_mode"
+        ]
       },
       "then": {
-        "required": ["idempotency_key"],
+        "required": [
+          "idempotency_key"
+        ],
         "properties": {
-          "idempotency_key": { "$ref": "#/$defs/NonEmptyString" }
+          "idempotency_key": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
         }
       }
     },
@@ -121,16 +1130,32 @@
         "critical"
       ],
       "properties": {
-        "contract_version": { "$ref": "#/$defs/ContractVersion" },
-        "effect_id": { "$ref": "#/$defs/NonEmptyString" },
-        "idempotency_mode": { "$ref": "#/$defs/IdempotencyMode" },
-        "idempotency_key": {
-          "type": ["string", "null"]
+        "contract_version": {
+          "$ref": "#/$defs/ContractVersion"
         },
-        "status": { "$ref": "#/$defs/EffectStatus" },
-        "critical": { "type": "boolean" },
+        "effect_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "idempotency_mode": {
+          "$ref": "#/$defs/WalIdempotencyMode"
+        },
+        "idempotency_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/EffectStatus"
+        },
+        "critical": {
+          "type": "boolean"
+        },
         "dispatched_at_seq": {
-          "type": ["integer", "null"],
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 0
         }
       }
@@ -179,14 +1204,26 @@
             "reason"
           ],
           "properties": {
-            "event_type": { "const": "WalTailTruncated" },
-            "valid_offset": { "type": "integer", "minimum": 0 },
-            "discarded_bytes": { "type": "integer", "minimum": 1 },
+            "event_type": {
+              "const": "WalTailTruncated"
+            },
+            "valid_offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "discarded_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
             "marked_unconfirmed_effects": {
               "type": "array",
-              "items": { "$ref": "#/$defs/NonEmptyString" }
+              "items": {
+                "$ref": "#/$defs/NonEmptyString"
+              }
             },
-            "reason": { "$ref": "#/$defs/NonEmptyString" }
+            "reason": {
+              "$ref": "#/$defs/NonEmptyString"
+            }
           }
         },
         {
@@ -200,13 +1237,25 @@
             "target_state"
           ],
           "properties": {
-            "event_type": { "const": "HashChainBroken" },
-            "at_sequence": { "type": "integer", "minimum": 0 },
-            "expected_digest": { "$ref": "#/$defs/DigestHex" },
-            "observed_digest": { "$ref": "#/$defs/DigestHex" },
+            "event_type": {
+              "const": "HashChainBroken"
+            },
+            "at_sequence": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "expected_digest": {
+              "$ref": "#/$defs/DigestHex"
+            },
+            "observed_digest": {
+              "$ref": "#/$defs/DigestHex"
+            },
             "target_state": {
               "type": "string",
-              "enum": ["CONTAINMENT", "HALTED"]
+              "enum": [
+                "CONTAINMENT",
+                "HALTED"
+              ]
             }
           }
         },
@@ -220,241 +1269,21 @@
             "target_state"
           ],
           "properties": {
-            "event_type": { "const": "MonotonicAnchorDiverged" },
-            "expected_anchor_digest": { "$ref": "#/$defs/DigestHex" },
-            "ledger_head_digest": { "$ref": "#/$defs/DigestHex" },
+            "event_type": {
+              "const": "MonotonicAnchorDiverged"
+            },
+            "expected_anchor_digest": {
+              "$ref": "#/$defs/DigestHex"
+            },
+            "ledger_head_digest": {
+              "$ref": "#/$defs/DigestHex"
+            },
             "target_state": {
               "type": "string",
-              "enum": ["CONTAINMENT", "HALTED"]
-            }
-          }
-        }
-      ]
-    },
-    "RecoveryRequest": {
-      "description": "Payload formal de solicitação de recuperação do OS (§12, REC-G0-01).",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "contract_version",
-        "boot_id",
-        "ledger_head_digest",
-        "expected_anchor_digest",
-        "current_state",
-        "requested_at_seq",
-        "signature"
-      ],
-      "properties": {
-        "contract_version": { "$ref": "#/$defs/ContractVersion" },
-        "boot_id": { "$ref": "#/$defs/NonEmptyString" },
-        "ledger_head_digest": { "$ref": "#/$defs/DigestHex" },
-        "expected_anchor_digest": { "$ref": "#/$defs/DigestHex" },
-        "current_state": { "$ref": "#/$defs/OsSystemState" },
-        "requested_at_seq": { "type": "integer", "minimum": 0 },
-        "signature": { "$ref": "#/$defs/SignatureHex" }
-      }
-    },
-    "ReconciliationEntry": {
-      "description": "Entrada formal assinada de reconciliação de efeito pós-crash (§12, REC-G0-01, REC-G0-03).",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "contract_version",
-        "boot_id",
-        "effect_id",
-        "idempotency_mode",
-        "previous_status",
-        "reconciled_status",
-        "action",
-        "ledger_head_digest",
-        "expected_anchor_digest",
-        "requires_external_probe",
-        "signature"
-      ],
-      "properties": {
-        "contract_version": { "$ref": "#/$defs/ContractVersion" },
-        "boot_id": { "$ref": "#/$defs/NonEmptyString" },
-        "effect_id": { "$ref": "#/$defs/NonEmptyString" },
-        "idempotency_mode": { "$ref": "#/$defs/IdempotencyMode" },
-        "idempotency_key": {
-          "type": ["string", "null"]
-        },
-        "previous_status": { "$ref": "#/$defs/EffectStatus" },
-        "reconciled_status": { "$ref": "#/$defs/EffectStatus" },
-        "action": { "$ref": "#/$defs/ReconciliationAction" },
-        "ledger_head_digest": { "$ref": "#/$defs/DigestHex" },
-        "expected_anchor_digest": { "$ref": "#/$defs/DigestHex" },
-        "requires_external_probe": { "type": "boolean" },
-        "signature": { "$ref": "#/$defs/SignatureHex" }
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "idempotency_mode": { "const": "NON_IDEMPOTENT" },
-              "previous_status": { "const": "DISPATCHED" }
-            },
-            "required": ["idempotency_mode", "previous_status"]
-          },
-          "then": {
-            "properties": {
-              "reconciled_status": { "const": "UNCONFIRMED" },
-              "action": { "const": "MARK_UNCONFIRMED_AND_ESCALATE" },
-              "requires_external_probe": { "const": true }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "action": { "const": "RETRY_WITH_PRESERVED_KEY" }
-            },
-            "required": ["action"]
-          },
-          "then": {
-            "required": ["idempotency_key"],
-            "properties": {
-              "idempotency_mode": { "const": "IDEMPOTENT_WITH_KEY" },
-              "idempotency_key": { "$ref": "#/$defs/NonEmptyString" }
-            }
-          }
-        }
-      ]
-    },
-    "RecoveryReport": {
-      "description": "Relatório formal assinado de recuperação do WAL e reconciliação de efeitos (§12, REC-G0-01, REC-G0-04).",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "contract_version",
-        "boot_id",
-        "ledger_head_digest",
-        "expected_anchor_digest",
-        "resulting_state",
-        "valid_entries_count",
-        "valid_offset",
-        "audit_events",
-        "reconciliations",
-        "exit_checklist",
-        "signature"
-      ],
-      "properties": {
-        "contract_version": { "$ref": "#/$defs/ContractVersion" },
-        "boot_id": { "$ref": "#/$defs/NonEmptyString" },
-        "ledger_head_digest": { "$ref": "#/$defs/DigestHex" },
-        "expected_anchor_digest": { "$ref": "#/$defs/DigestHex" },
-        "resulting_state": { "$ref": "#/$defs/OsSystemState" },
-        "valid_entries_count": { "type": "integer", "minimum": 0 },
-        "valid_offset": { "type": "integer", "minimum": 0 },
-        "audit_events": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/RecoveryAuditEvent" }
-        },
-        "reconciliations": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/ReconciliationEntry" }
-        },
-        "exit_checklist": { "$ref": "#/$defs/RecoveryExitChecklist" },
-        "signature": { "$ref": "#/$defs/SignatureHex" }
-      }
-    },
-    "SystemTransitionReceipt": {
-      "description": "Recibo formal assinado de transição na matriz fechada de estados do OS (§12, §13.2, REC-G0-01, REC-G0-02).",
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "contract_version",
-        "boot_id",
-        "from_state",
-        "to_state",
-        "ledger_head_digest",
-        "expected_anchor_digest",
-        "signature"
-      ],
-      "properties": {
-        "contract_version": { "$ref": "#/$defs/ContractVersion" },
-        "boot_id": { "$ref": "#/$defs/NonEmptyString" },
-        "from_state": { "$ref": "#/$defs/OsSystemState" },
-        "to_state": { "$ref": "#/$defs/OsSystemState" },
-        "ledger_head_digest": { "$ref": "#/$defs/DigestHex" },
-        "expected_anchor_digest": { "$ref": "#/$defs/DigestHex" },
-        "evidence_digest": {
-          "anyOf": [
-            { "$ref": "#/$defs/DigestHex" },
-            { "type": "null" }
-          ]
-        },
-        "exit_checklist": {
-          "anyOf": [
-            { "$ref": "#/$defs/RecoveryExitChecklist" },
-            { "type": "null" }
-          ]
-        },
-        "signature": { "$ref": "#/$defs/SignatureHex" }
-      },
-      "allOf": [
-        {
-          "not": {
-            "properties": {
-              "from_state": { "const": "BOOT_BLOCKED" },
-              "to_state": { "const": "OPERATIONAL" }
-            },
-            "required": ["from_state", "to_state"]
-          }
-        },
-        {
-          "not": {
-            "properties": {
-              "from_state": { "const": "CONTAINMENT" },
-              "to_state": { "const": "OPERATIONAL" }
-            },
-            "required": ["from_state", "to_state"]
-          }
-        },
-        {
-          "not": {
-            "properties": {
-              "from_state": { "const": "HALTED" },
-              "to_state": { "const": "OPERATIONAL" }
-            },
-            "required": ["from_state", "to_state"]
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "from_state": { "const": "DEGRADED" },
-              "to_state": { "const": "OPERATIONAL" }
-            },
-            "required": ["from_state", "to_state"]
-          },
-          "then": {
-            "required": ["evidence_digest"],
-            "properties": {
-              "evidence_digest": { "$ref": "#/$defs/DigestHex" }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "from_state": { "const": "RECOVERY" },
-              "to_state": { "const": "OPERATIONAL" }
-            },
-            "required": ["from_state", "to_state"]
-          },
-          "then": {
-            "required": ["exit_checklist"],
-            "properties": {
-              "exit_checklist": {
-                "type": "object",
-                "properties": {
-                  "ledger_integrity_verified": { "const": true },
-                  "unclassified_critical_effects": { "const": 0 },
-                  "monotonic_anchor_valid": { "const": true },
-                  "kill_switch_inactive": { "const": true }
-                }
-              }
+              "enum": [
+                "CONTAINMENT",
+                "HALTED"
+              ]
             }
           }
         }

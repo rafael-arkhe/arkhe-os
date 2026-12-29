@@ -47,6 +47,16 @@ pub use crate::c11_registry::{
     find_c11_artifact_spec, verify_all_c11_bindings, verify_c11_binding_from_registry,
     C11ArtifactSpec, C11_ARTIFACT_REGISTRY,
 };
+pub use crate::canonical::{
+    compute_aos_effect_record_hash, sign_aos_cose_sign1, validate_aos_cddl_contract,
+    verify_aos_effect_hash_chain_link, AosCborValue, AosConformanceError, AosCoseProtectedHeader,
+    AosCoseSign1Envelope, AosCoseSign1Verifier, DeterministicCbor, AOS_CBOR_PROFILE,
+    AOS_CONFORMANCE_PACKAGE_VERSION, AOS_COSE_ALG_EDDSA, AOS_COSE_CONTENT_TYPE,
+    AOS_COSE_EXTERNAL_AAD, AOS_COSE_EXTERNAL_AAD_HEX, AOS_COSE_LEGACY_DRAFT_AAD,
+    AOS_DEFAULT_MAX_CBOR_BYTES, AOS_EFFECT_HASH_DOMAIN, AOS_EFFECT_HASH_PROFILE,
+    AOS_EPISTEMIC_STATUS_COMPUTATION, AOS_EPISTEMIC_STATUS_FREEZE, AOS_EPISTEMIC_STATUS_IMPL,
+    AOS_EPISTEMIC_STATUS_SPEC, AOS_EPISTEMIC_STATUS_VECTORS, AOS_MAX_CBOR_DEPTH,
+};
 pub use crate::contracts::{
     canonical_lab_family, evaluate_fhs_access_fail_closed, usf_p7_status_summary,
     usf_p7_status_summary_at, validate_evidence_verdict_fail_closed, UsfEvidenceValidationReport,
@@ -54,7 +64,8 @@ pub use crate::contracts::{
     USF_FREEZE_GATE_CODE, USF_FREEZE_GATE_LABEL, USF_POLICY_AUTHORITY_ID,
 };
 pub use crate::labs_f7::{
-    default_repo_root, verify_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,
+    default_repo_root, verify_c11_binding, verify_hog_cli_c11_binding,
+    verify_hog_perceptron_c11_binding, C11ArtifactBinding, C11SanitizerEvidence,
 };
 pub use usf_contracts::{
     canon as usf_canon, ComponentLifecycleState, ExecutionLifecycleState,

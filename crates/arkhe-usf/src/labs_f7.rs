@@ -1075,23 +1075,10 @@ impl Lab04HttpServerC11 {
     pub const C11_SOURCE_REL: &'static str = "c-systems-labs/src/http_server.c";
 
     /// Verifica a integridade dos arquivos-fonte C11 (`http_server.h` e `http_server.c`)
-    /// e retorna seu vínculo criptográfico `SHA-256`.
+    /// via catálogo único [`crate::c11_registry::C11_ARTIFACT_REGISTRY`] e retorna seu
+    /// vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        verify_c11_binding(
-            repo_root,
-            Self::C11_HEADER_REL,
-            Self::C11_SOURCE_REL,
-            &[
-                "http_parse_request",
-                "HTTP_ERR_SMUGGLING",
-                "HTTP_ERR_PATH_TRAVERSAL",
-            ],
-            vec![
-                "address".to_string(),
-                "undefined".to_string(),
-                "thread".to_string(),
-            ],
-        )
+        crate::c11_registry::verify_c11_binding_from_registry(repo_root, Self::C11_SOURCE_REL)
     }
 
     /// Analisa uma requisição HTTP/1.1 de forma estritamente *fail-closed* em paridade
@@ -1999,20 +1986,10 @@ impl Lab24MemoryAllocatorC11 {
     }
 
     /// Verifica a integridade dos arquivos-fonte C11 (`memory_allocator.h` e
-    /// `memory_allocator.c`) e retorna seu vínculo criptográfico `SHA-256`.
+    /// `memory_allocator.c`) via catálogo único [`crate::c11_registry::C11_ARTIFACT_REGISTRY`]
+    /// e retorna seu vínculo criptográfico `SHA-256`.
     pub fn verify_c11_binding(repo_root: &Path) -> Result<C11ArtifactBinding, UsfError> {
-        verify_c11_binding(
-            repo_root,
-            Self::C11_HEADER_REL,
-            Self::C11_SOURCE_REL,
-            &[
-                "ma_init",
-                "ma_calloc",
-                "MA_ERR_DOUBLE_FREE",
-                "MA_ERR_OVERFLOW",
-            ],
-            vec!["address".to_string(), "undefined".to_string()],
-        )
+        crate::c11_registry::verify_c11_binding_from_registry(repo_root, Self::C11_SOURCE_REL)
     }
 
     fn align_up(&self, size: usize) -> Result<usize, UsfError> {

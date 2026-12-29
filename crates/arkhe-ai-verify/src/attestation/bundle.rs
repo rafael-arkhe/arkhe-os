@@ -1,7 +1,8 @@
-// Parser de .sigstore.json
+// Parser estrito F0.1 de .sigstore.json
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct SigstoreBundle {
     #[serde(rename = "mediaType")]
     pub media_type: String,
@@ -12,6 +13,7 @@ pub struct SigstoreBundle {
 }
 
 #[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct VerificationMaterial {
     #[serde(rename = "publicKey")]
     pub public_key: Option<PublicKey>,
@@ -20,11 +22,13 @@ pub struct VerificationMaterial {
 }
 
 #[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct PublicKey {
     pub hint: String,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct TlogEntry {
     #[serde(rename = "logIndex")]
     pub log_index: String,
@@ -33,16 +37,19 @@ pub struct TlogEntry {
 }
 
 #[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct LogId {
     #[serde(rename = "keyId")]
     pub key_id: String,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct MessageSignature {
     pub signature: String,
 }
 
 pub fn parse_bundle(content: &str) -> Result<SigstoreBundle, serde_json::Error> {
-    serde_json::from_str(content)
+    arkhe_usf::canonical::parse_closed_json(content.as_bytes())
+        .map_err(<serde_json::Error as serde::de::Error>::custom)
 }

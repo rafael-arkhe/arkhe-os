@@ -33,7 +33,7 @@ O Arkhe OS é concebido sob um modelo de **segurança em camadas (Defense in Dep
 - **`arkhe-health`** *(dependência externa via `arkhe-chain`)*: Sondas de vivacidade e prontidão consumidas por `arkhe-os-core` e `arkhe-ai-mcp` a partir da fonte única em `rafael-arkhe/arkhe-chain`.
 
 ### Camada 1 — Sistema Operacional
-- **`arkhe-os-core`**: Ponto de entrada do serviço e orquestração do Kernel Arkhe.
+- **`arkhe-os-core`**: Ponto de entrada do serviço e orquestração do `ARKHE-OS / LINUX-KERNEL-SUBSTRATE`.
 - **`arkhe-os-verify`**: Mecanismo de verificação de invariantes e portas de integridade de 4 estágios.
 - **`arkhe-os-wormgraph`**: Grafo de proveniência de dados imutável para auditoria de operações.
 - **`arkhe-iso` / `arkhe-image-builder`**: Geradores de imagens ISO e artefatos de sistema.

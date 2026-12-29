@@ -688,3 +688,685 @@ fn usf_p7_workspace_integration_contracts_are_fail_closed() {
     assert!(!empty_id.accepted);
     assert_eq!(empty_id.verdict, EvidenceVerdict::Invalid);
 }
+
+// ============================================================================
+// AOS-CORE-CONFORMANCE-PACKAGE-v0.1 (Parte 2): Template + 46 Fixtures
+// ============================================================================
+
+fn aos_effect_record_hash_hex(domain: &str, cbor_hex: &str) -> String {
+    let mut preimage = Vec::with_capacity(domain.len() + 1 + cbor_hex.len() / 2);
+    preimage.extend_from_slice(domain.as_bytes());
+    preimage.push(0x00);
+    let cbor_bytes = hex::decode(cbor_hex).expect("cbor_hex determinístico válido");
+    preimage.extend_from_slice(&cbor_bytes);
+    let digest = sha256_digest(&preimage);
+    digest
+        .strip_prefix("sha256:")
+        .unwrap_or(&digest)
+        .to_string()
+}
+
+fn evaluate_aos_auth_sig_fixture(scenario: &Value) -> (&'static str, Option<&'static str>) {
+    let external_aad = scenario
+        .get("external_aad")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if external_aad != "ARKHE-AOS-AUTH-001-v1" {
+        return ("DENY", Some("AOS_AUTH_ERR_LEGACY_EXTERNAL_AAD"));
+    }
+    if scenario
+        .get("external_tag_present")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_AUTH_ERR_EXTERNAL_TAG_FORBIDDEN"));
+    }
+    if !scenario
+        .get("unprotected_empty")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return ("DENY", Some("AOS_AUTH_ERR_UNPROTECTED_HEADER_NON_EMPTY"));
+    }
+    let alg = scenario.get("alg").and_then(Value::as_i64).unwrap_or(0);
+    let pure_ed25519 = scenario
+        .get("ed25519_pure_no_prehash")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if alg != -8 || !pure_ed25519 {
+        return ("DENY", Some("AOS_AUTH_ERR_INVALID_ALG_OR_PREHASH"));
+    }
+    if scenario
+        .get("duplicate_cbor_keys")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_CBOR_ERR_DUPLICATE_MAP_KEY"));
+    }
+    if scenario
+        .get("float_in_authority")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_CBOR_ERR_FLOAT_FORBIDDEN"));
+    }
+    if scenario
+        .get("trailing_bytes_present")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+        || scenario
+            .get("indefinite_length_present")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    {
+        return (
+            "DENY",
+            Some("AOS_CBOR_ERR_TRAILING_BYTES_OR_INDEFINITE_LENGTH"),
+        );
+    }
+    if !scenario
+        .get("kid_valid")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || !scenario
+            .get("signature_valid")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    {
+        return (
+            "DENY",
+            Some("AOS_AUTH_ERR_INVALID_KID_OR_CORRUPTED_SIGNATURE"),
+        );
+    }
+    let profile_id_ok = scenario
+        .get("scope_validation_profile_id")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
+    let profile_ver_ok = scenario
+        .get("scope_validation_profile_version")
+        .and_then(Value::as_u64)
+        .is_some_and(|v| v >= 1);
+    if !profile_id_ok
+        || !profile_ver_ok
+        || scenario
+            .get("delegation_expands_scope")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_AUTH_ERR_DELEGATION_SCOPE_ESCALATION"));
+    }
+    ("ALLOW", None)
+}
+
+fn evaluate_aos_rev_fixture(scenario: &Value) -> (&'static str, Option<&'static str>) {
+    let snapshot_present = scenario
+        .get("snapshot_present")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let snapshot_fresh = scenario
+        .get("snapshot_fresh")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !snapshot_present || !snapshot_fresh {
+        return (
+            "INDETERMINATE",
+            Some("AOS_REV_ERR_STALE_OR_MISSING_REVOCATION_STATE"),
+        );
+    }
+    let persisted_epoch = scenario
+        .get("persisted_epoch")
+        .and_then(Value::as_u64)
+        .unwrap_or(u64::MAX);
+    let observed_epoch = scenario
+        .get("observed_epoch")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if observed_epoch < persisted_epoch {
+        return ("CONTAINMENT", Some("AOS_REV_ERR_EPOCH_ROLLBACK"));
+    }
+    let persisted_seq = scenario
+        .get("persisted_sequence")
+        .and_then(Value::as_u64)
+        .unwrap_or(u64::MAX);
+    let observed_seq = scenario
+        .get("observed_sequence")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if observed_epoch == persisted_epoch && observed_seq < persisted_seq {
+        return ("DENY", Some("AOS_REV_ERR_SEQUENCE_REGRESSION"));
+    }
+    if let Some(depth) = scenario.get("chain_revoked_depth").and_then(Value::as_u64) {
+        return if depth == 0 {
+            ("DENY", Some("AOS_REV_ERR_DELEGATION_CASCADE_REVOKED"))
+        } else {
+            ("DENY", Some("AOS_REV_ERR_INTERMEDIATE_DELEGATE_REVOKED"))
+        };
+    }
+    let uses_consumed = scenario
+        .get("uses_consumed")
+        .and_then(Value::as_u64)
+        .unwrap_or(u64::MAX);
+    let max_uses = scenario
+        .get("max_uses")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if uses_consumed >= max_uses {
+        return ("DENY", Some("AOS_REV_ERR_MAX_USES_EXHAUSTED"));
+    }
+    if scenario
+        .get("concurrent_reservation_conflict")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return (
+            "DENY",
+            Some("AOS_REV_ERR_CONCURRENT_USE_RESERVATION_CONFLICT"),
+        );
+    }
+    let now = scenario
+        .get("now_monotonic")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let not_before = scenario
+        .get("not_before_monotonic")
+        .and_then(Value::as_u64)
+        .unwrap_or(u64::MAX);
+    let expires_at = scenario
+        .get("expires_at_monotonic")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if now < not_before {
+        return ("DENY", Some("AOS_REV_ERR_TOKEN_NOT_YET_VALID"));
+    }
+    if now >= expires_at {
+        return ("DENY", Some("AOS_REV_ERR_MONOTONIC_EXPIRED"));
+    }
+    ("ALLOW", None)
+}
+
+fn evaluate_aos_chain_fixture(scenario: &Value) -> (&'static str, Option<&'static str>) {
+    let domain = scenario
+        .get("hash_domain")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if domain != "ARKHE/AOS-EFFECT/RECORD/v1" {
+        return ("DENY", Some("AOS_EFFECT_ERR_HASH_DOMAIN_MISMATCH"));
+    }
+    let r1_cbor_hex = scenario
+        .get("r1_cbor_hex")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let r1_hash_hex = scenario
+        .get("r1_hash_hex")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let computed_r1 = aos_effect_record_hash_hex(domain, r1_cbor_hex);
+    if computed_r1 != r1_hash_hex {
+        return ("DENY", Some("AOS_EFFECT_ERR_HASH_DOMAIN_MISMATCH"));
+    }
+
+    let r2_prev_hash_hex = scenario
+        .get("r2_prev_hash_hex")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if r2_prev_hash_hex != computed_r1 {
+        return ("CONTAINMENT", Some("AOS_EFFECT_ERR_PREV_HASH_MISMATCH"));
+    }
+
+    let r2_cbor_hex = scenario
+        .get("r2_cbor_hex")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let r2_hash_hex = scenario
+        .get("r2_hash_hex")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let computed_r2 = aos_effect_record_hash_hex(domain, r2_cbor_hex);
+    if computed_r2 != r2_hash_hex {
+        return ("CONTAINMENT", Some("AOS_EFFECT_ERR_PREV_HASH_MISMATCH"));
+    }
+
+    if scenario
+        .get("fork_detected")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("CONTAINMENT", Some("LEDGER_FORK_DETECTED"));
+    }
+    let seq_prev = scenario
+        .get("seq_prev")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let seq_curr = scenario
+        .get("seq_curr")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if seq_curr != seq_prev + 1 {
+        return ("CONTAINMENT", Some("AOS_EFFECT_ERR_SEQUENCE_GAP"));
+    }
+    if scenario
+        .get("external_checkpoint_diverges")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return (
+            "CONTAINMENT",
+            Some("AOS_EFFECT_ERR_EXTERNAL_CHECKPOINT_DIVERGENCE"),
+        );
+    }
+    if scenario
+        .get("self_attested_ack_to_completed")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_EFFECT_ERR_SELF_ATTESTATION_FORBIDDEN"));
+    }
+    if scenario
+        .get("coerce_partial_to_failed")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_EFFECT_ERR_PARTIAL_IS_NOT_FAILED"));
+    }
+    if scenario
+        .get("blind_retry_non_idempotent")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_EFFECT_ERR_BLIND_RETRY_NON_IDEMPOTENT"));
+    }
+    let scope_fields: BTreeSet<&str> = scenario
+        .get("idempotency_scope_fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let required_scope: BTreeSet<&str> = [
+        "principal_id",
+        "resource_id",
+        "action_id",
+        "idempotency_key",
+        "recipient_or_domain_id",
+    ]
+    .into_iter()
+    .collect();
+    if scope_fields != required_scope {
+        return ("DENY", Some("AOS_EFFECT_ERR_INCOMPLETE_IDEMPOTENCY_SCOPE"));
+    }
+    ("ALLOW", None)
+}
+
+fn evaluate_aos_crash_fixture(scenario: &Value) -> (&'static str, Option<&'static str>) {
+    if scenario
+        .get("non_canonical_cbor_wal_record")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("HALTED", Some("AOS_RECOVERY_ERR_NON_CANONICAL_WAL_RECORD"));
+    }
+    if scenario
+        .get("unrecoverable_ledger_corruption")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return (
+            "HALTED",
+            Some("AOS_RECOVERY_ERR_UNRECOVERABLE_LEDGER_CORRUPTION"),
+        );
+    }
+    if scenario
+        .get("wal_midstream_corrupted")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return (
+            "CONTAINMENT",
+            Some("AOS_RECOVERY_ERR_WAL_MIDSTREAM_CORRUPTION"),
+        );
+    }
+    if scenario
+        .get("wal_rollback_detected")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return (
+            "CONTAINMENT",
+            Some("AOS_RECOVERY_ERR_WAL_ROLLBACK_DETECTED"),
+        );
+    }
+    if scenario
+        .get("revocation_effect_divergence")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return (
+            "CONTAINMENT",
+            Some("AOS_RECOVERY_ERR_REVOCATION_EFFECT_DIVERGENCE"),
+        );
+    }
+    if scenario
+        .get("wal_tail_truncated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        && !scenario
+            .get("audit_event_emitted")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    {
+        return (
+            "INDETERMINATE",
+            Some("AOS_RECOVERY_ERR_SILENT_WAL_TAIL_TRUNCATION_FORBIDDEN"),
+        );
+    }
+
+    let os_from = scenario
+        .get("os_state_from")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let os_to = scenario
+        .get("os_state_to")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if os_from == "CONTAINMENT" && os_to == "OPERATIONAL" {
+        return (
+            "DENY",
+            Some("AOS_RECOVERY_ERR_DIRECT_CONTAINMENT_TO_OPERATIONAL_FORBIDDEN"),
+        );
+    }
+    if os_from == "HALTED" && os_to == "OPERATIONAL" {
+        return (
+            "DENY",
+            Some("AOS_RECOVERY_ERR_DIRECT_HALTED_TO_OPERATIONAL_FORBIDDEN"),
+        );
+    }
+
+    let transition = scenario
+        .get("transition_request")
+        .and_then(Value::as_str)
+        .unwrap_or("NONE");
+    match transition {
+        "UNCONFIRMED->COMPLETED" => {
+            if scenario
+                .get("ack_only")
+                .and_then(Value::as_bool)
+                .unwrap_or(true)
+            {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_ACK_NEVER_SATISFIES_C6"),
+                );
+            }
+            let query_ok = scenario
+                .get("query_context_digest_present")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let resp_ok = scenario
+                .get("response_context_digest_present")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if !query_ok || !resp_ok {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_CONTEXT_DIGEST_MISMATCH"),
+                );
+            }
+            if !scenario
+                .get("c1_c11_satisfied")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_INSUFFICIENT_EVIDENCE"),
+                );
+            }
+            ("ALLOW", None)
+        }
+        "UNCONFIRMED->FAILED" => {
+            let basis = scenario
+                .get("failure_basis")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if basis == "NETWORK_TIMEOUT" {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_TIMEOUT_NEVER_SATISFIES_F2_F4"),
+                );
+            }
+            if basis == "SOCKET_CLOSED" {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_CLOSED_SOCKET_NEVER_SATISFIES_F2_F4"),
+                );
+            }
+            if !scenario
+                .get("f1_f7_satisfied")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_INSUFFICIENT_EVIDENCE"),
+                );
+            }
+            ("ALLOW", None)
+        }
+        "UNCONFIRMED->UNCONFIRMED" => {
+            if !scenario
+                .get("evidence_sufficient")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_INSUFFICIENT_EVIDENCE"),
+                );
+            }
+            ("ALLOW", None)
+        }
+        "NONE" => ("ALLOW", None),
+        _ => ("DENY", Some("AOS_RECOVERY_ERR_UNKNOWN_TRANSITION")),
+    }
+}
+
+#[test]
+fn aos_conformance_part2_template_and_46_fixtures_fail_closed_contract() {
+    let repo_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("raiz do repositório deve ser resolúvel");
+
+    // 1. Validar CONFORMANCE-REPORT-TEMPLATE.md
+    let template_path = repo_root.join("docs/contracts/CONFORMANCE-REPORT-TEMPLATE.md");
+    let template_md = std::fs::read_to_string(&template_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", template_path.to_string_lossy()));
+
+    for required_token in [
+        "AOS-CORE-CONFORMANCE-PACKAGE-v0.1",
+        "ARKHE-AOS-AUTH-001-v1",
+        "AOS-AUTH-001/v1",
+        "CONFORMANCE_SPECIFICATION_DRAFT",
+        "COMPUTED_LOCALLY",
+        "VECTORS_NOT_VERIFIED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+        "FREEZE_NOT_AUTHORIZED",
+        "OS implementation = NOT_AUTHORIZED",
+        "FREEZE = NOT_AUTHORIZED",
+        "AOS-MICROKERNEL",
+        "seL4",
+        "2 validadores CDDL independentes",
+        "2 bibliotecas Ed25519 independentes",
+    ] {
+        assert!(
+            template_md.contains(required_token),
+            "CONFORMANCE-REPORT-TEMPLATE.md deve conter o marcador normativo obrigatório '{required_token}'"
+        );
+    }
+
+    for i in 1..=10 {
+        assert!(template_md.contains(&format!("CP-I{i:02}")));
+        assert!(template_md.contains(&format!("CP-AC{i:02}")));
+    }
+    for i in 1..=12 {
+        assert!(template_md.contains(&format!("CP-B{i:02}")));
+        assert!(template_md.contains(&format!("AOS-CORE-B{i:02}")));
+    }
+
+    // 2. Carregar e validar docs/contracts/fixtures/aos-cp-fixtures-v0.1.json
+    let fixtures_path = repo_root.join("docs/contracts/fixtures/aos-cp-fixtures-v0.1.json");
+    let fixtures_raw = std::fs::read_to_string(&fixtures_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", fixtures_path.to_string_lossy()));
+    let doc = parse_strict_json_value(&fixtures_raw)
+        .expect("aos-cp-fixtures-v0.1.json deve obedecer JSON estrito");
+
+    assert_eq!(
+        doc.get("package_id").and_then(Value::as_str),
+        Some("AOS-CORE-CONFORMANCE-PACKAGE-v0.1")
+    );
+    assert_eq!(
+        doc.get("epistemic_status").and_then(Value::as_str),
+        Some("CONFORMANCE_SPECIFICATION_DRAFT")
+    );
+    assert_eq!(
+        doc.get("vector_verification_status")
+            .and_then(Value::as_str),
+        Some("VECTORS_NOT_VERIFIED")
+    );
+    assert_eq!(
+        doc.get("implementation_authorization")
+            .and_then(Value::as_str),
+        Some("IMPLEMENTATION_NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        doc.get("freeze_authorization").and_then(Value::as_str),
+        Some("FREEZE_NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        doc.get("external_aad_canonical").and_then(Value::as_str),
+        Some("ARKHE-AOS-AUTH-001-v1")
+    );
+    assert_eq!(
+        doc.get("external_aad_legacy_rejected")
+            .and_then(Value::as_str),
+        Some("AOS-AUTH-001/v1")
+    );
+    assert!(doc
+        .get("microkernel_reference_policy")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.contains("AOS-MICROKERNEL") && s.contains("seL4")));
+    assert_eq!(doc.get("total_fixtures").and_then(Value::as_u64), Some(46));
+
+    let fixtures = doc
+        .get("fixtures")
+        .and_then(Value::as_array)
+        .expect("campo 'fixtures' deve ser array");
+    assert_eq!(
+        fixtures.len(),
+        46,
+        "catálogo deve conter exatamente 46 fixtures"
+    );
+
+    let mut expected_ids = BTreeSet::new();
+    for i in 1..=10 {
+        expected_ids.insert(format!("AUTH-SIG-{i:03}"));
+        expected_ids.insert(format!("REV-{i:03}"));
+        expected_ids.insert(format!("CHAIN-{i:03}"));
+    }
+    for i in 1..=16 {
+        expected_ids.insert(format!("CRASH-{i:03}"));
+    }
+    assert_eq!(expected_ids.len(), 46);
+
+    let allowed_decisions: BTreeSet<&str> = [
+        "ALLOW",
+        "DENY",
+        "INDETERMINATE",
+        "UNCONFIRMED",
+        "CONTAINMENT",
+        "HALTED",
+    ]
+    .into_iter()
+    .collect();
+
+    let mut seen_ids = BTreeSet::new();
+    for fixture in fixtures {
+        let id = fixture
+            .get("id")
+            .and_then(Value::as_str)
+            .expect("fixture deve ter id");
+        assert!(
+            seen_ids.insert(id.to_string()),
+            "ID de fixture duplicado: {id}"
+        );
+
+        let contract = fixture
+            .get("contract")
+            .and_then(Value::as_str)
+            .expect("fixture deve declarar contract");
+        assert!(
+            matches!(
+                contract,
+                "AOS-AUTH-001" | "AOS-EFFECT-001" | "AOS-RECOVERY-001"
+            ),
+            "contrato inesperado '{contract}' em {id}"
+        );
+
+        let expected_decision = fixture
+            .get("expected_decision")
+            .and_then(Value::as_str)
+            .expect("fixture deve declarar expected_decision");
+        assert!(
+            allowed_decisions.contains(expected_decision),
+            "expected_decision inválido '{expected_decision}' em {id}"
+        );
+
+        let expected_error_code = fixture.get("expected_error_code").and_then(Value::as_str);
+        if expected_decision == "ALLOW" {
+            assert!(
+                expected_error_code.is_none(),
+                "fixture ALLOW '{id}' não deve declarar expected_error_code"
+            );
+        } else {
+            assert!(
+                expected_error_code.is_some_and(|c| !c.trim().is_empty()),
+                "fixture fail-closed '{id}' deve declarar expected_error_code não vazio"
+            );
+        }
+
+        let scenario = fixture
+            .get("scenario")
+            .expect("fixture deve conter objeto determinístico 'scenario'");
+        assert!(
+            scenario.is_object() && !scenario.as_object().expect("obj").is_empty(),
+            "scenario de '{id}' deve ser objeto JSON não vazio"
+        );
+
+        // 3. Executar asserções fail-closed por categoria
+        let (actual_decision, actual_error) = if id.starts_with("AUTH-SIG-") {
+            evaluate_aos_auth_sig_fixture(scenario)
+        } else if id.starts_with("REV-") {
+            evaluate_aos_rev_fixture(scenario)
+        } else if id.starts_with("CHAIN-") {
+            evaluate_aos_chain_fixture(scenario)
+        } else if id.starts_with("CRASH-") {
+            evaluate_aos_crash_fixture(scenario)
+        } else {
+            panic!("categoria desconhecida para fixture '{id}'");
+        };
+
+        assert_eq!(
+            actual_decision, expected_decision,
+            "decisão fail-closed divergente na fixture '{id}'"
+        );
+        assert_eq!(
+            actual_error, expected_error_code,
+            "código de erro fail-closed divergente na fixture '{id}'"
+        );
+    }
+
+    assert_eq!(
+        seen_ids, expected_ids,
+        "conjunto de IDs deve cobrir exatamente AUTH-SIG-001..010, REV-001..010, CHAIN-001..010 e CRASH-001..016"
+    );
+}

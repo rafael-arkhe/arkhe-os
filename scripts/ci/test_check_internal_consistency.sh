@@ -89,17 +89,53 @@ jobs:
   trivy-scan:
     uses: rafael-arkhe/arkhe/.github/workflows/reusable-trivy-scan.yml@cdd19cf57bc7c770dda81ea7a15a5549f8133837 # reusable-trivy-scan
 EOF
+
+    cat <<'EOF' > "$fixture_dir/.github/workflows/release.yml"
+name: Release
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+permissions:
+  contents: read
+jobs:
+  publish-container:
+    steps:
+      - name: "Build local da imagem para varredura Trivy"
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          load: true
+          push: false
+          tags: ghcr.io/${{ github.repository_owner }}/arkhe-cli:trivy-scan-${{ github.sha }}
+      - name: "Varredura Trivy da imagem (fail-closed)"
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: ghcr.io/${{ github.repository_owner }}/arkhe-cli:trivy-scan-${{ github.sha }}
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          format: table
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build-cli
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+EOF
 }
 
-echo "[1/14] Validando execução positiva no repositório atual..."
+echo "[1/17] Validando execução positiva no repositório atual..."
 bash "$CHECK_SCRIPT"
 
-echo "[2/14] Validando execução positiva em fixture limpa..."
+echo "[2/17] Validando execução positiva em fixture limpa..."
 clean_fixture="$TMP_BASE/clean"
 create_valid_fixture "$clean_fixture"
 ARKHE_CONSISTENCY_REPO_ROOT="$clean_fixture" bash "$CHECK_SCRIPT"
 
-echo "[3/14] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
+echo "[3/17] Validando falha fail-closed com URL legada em docs/MOBILE_INSTALLATION.md..."
 docs_legacy_fixture="$TMP_BASE/docs-legacy"
 create_valid_fixture "$docs_legacy_fixture"
 cat <<'EOF' > "$docs_legacy_fixture/docs/MOBILE_INSTALLATION.md"
@@ -121,7 +157,7 @@ if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     exit 1
 fi
 
-echo "[4/14] Validando falha fail-closed com URL legada em README.md..."
+echo "[4/17] Validando falha fail-closed com URL legada em README.md..."
 readme_legacy_fixture="$TMP_BASE/readme-legacy"
 create_valid_fixture "$readme_legacy_fixture"
 printf '\ngit clone https://github.com/arkhe-os/arkhe.git\n' >> "$readme_legacy_fixture/README.md"
@@ -136,7 +172,7 @@ if ! grep -Fq "github.com/arkhe-os/arkhe.git" <<<"$output"; then
     exit 1
 fi
 
-echo "[5/14] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em packaging.yml..."
+echo "[5/17] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em packaging.yml..."
 pkg_no_trivy_fixture="$TMP_BASE/pkg-no-trivy"
 create_valid_fixture "$pkg_no_trivy_fixture"
 cat <<'EOF' > "$pkg_no_trivy_fixture/.github/workflows/packaging.yml"
@@ -161,7 +197,7 @@ if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
     exit 1
 fi
 
-echo "[6/14] Validando falha fail-closed sem exit-code: '1' em packaging.yml..."
+echo "[6/17] Validando falha fail-closed sem exit-code: '1' em packaging.yml..."
 pkg_no_exit_fixture="$TMP_BASE/pkg-no-exit"
 create_valid_fixture "$pkg_no_exit_fixture"
 grep -v "exit-code: '1'" "$pkg_no_exit_fixture/.github/workflows/packaging.yml" > "$pkg_no_exit_fixture/.github/workflows/packaging.yml.tmp"
@@ -177,7 +213,7 @@ if ! grep -Fq "exit-code: '1'" <<<"$output"; then
     exit 1
 fi
 
-echo "[7/14] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em security.yml..."
+echo "[7/17] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em security.yml..."
 sec_no_trivy_fixture="$TMP_BASE/sec-no-trivy"
 create_valid_fixture "$sec_no_trivy_fixture"
 cat <<'EOF' > "$sec_no_trivy_fixture/.github/workflows/security.yml"
@@ -200,7 +236,7 @@ if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
     exit 1
 fi
 
-echo "[8/14] Validando falha fail-closed sem exit-code: '1' em security.yml..."
+echo "[8/17] Validando falha fail-closed sem exit-code: '1' em security.yml..."
 sec_no_exit_fixture="$TMP_BASE/sec-no-exit"
 create_valid_fixture "$sec_no_exit_fixture"
 grep -v "exit-code: '1'" "$sec_no_exit_fixture/.github/workflows/security.yml" > "$sec_no_exit_fixture/.github/workflows/security.yml.tmp"
@@ -216,7 +252,7 @@ if ! grep -Fq "exit-code: '1'" <<<"$output"; then
     exit 1
 fi
 
-echo "[9/14] Validando falha fail-closed com reusable-trivy-scan.yml não pinado em SHA-40..."
+echo "[9/17] Validando falha fail-closed com reusable-trivy-scan.yml não pinado em SHA-40..."
 trivy_unpinned_fixture="$TMP_BASE/trivy-unpinned"
 create_valid_fixture "$trivy_unpinned_fixture"
 cat <<'EOF' > "$trivy_unpinned_fixture/.github/workflows/security.yml"
@@ -249,7 +285,7 @@ if ! grep -Fq "reusable-trivy-scan.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[10/14] Validando falha fail-closed quando reusable-trivy-scan.yml é removido de security.yml..."
+echo "[10/17] Validando falha fail-closed quando reusable-trivy-scan.yml é removido de security.yml..."
 trivy_missing_fixture="$TMP_BASE/trivy-missing"
 create_valid_fixture "$trivy_missing_fixture"
 cat <<'EOF' > "$trivy_missing_fixture/.github/workflows/security.yml"
@@ -280,7 +316,7 @@ if ! grep -Fq "reusable-trivy-scan.yml" <<<"$output"; then
     exit 1
 fi
 
-echo "[11/14] Validando falha fail-closed com Dockerfile multi-stage sem USER no estágio final..."
+echo "[11/17] Validando falha fail-closed com Dockerfile multi-stage sem USER no estágio final..."
 dockerfile_no_user_fixture="$TMP_BASE/dockerfile-no-user"
 create_valid_fixture "$dockerfile_no_user_fixture"
 cat <<'EOF' > "$dockerfile_no_user_fixture/Dockerfile.all"
@@ -300,7 +336,7 @@ if ! grep -Fq "Dockerfile.all" <<<"$output"; then
     exit 1
 fi
 
-echo "[12/14] Validando falha fail-closed com Dockerfile declarando USER root..."
+echo "[12/17] Validando falha fail-closed com Dockerfile declarando USER root..."
 dockerfile_root_fixture="$TMP_BASE/dockerfile-root"
 create_valid_fixture "$dockerfile_root_fixture"
 cat <<'EOF' > "$dockerfile_root_fixture/Dockerfile.root"
@@ -319,7 +355,7 @@ if ! grep -Fq "Dockerfile.root" <<<"$output"; then
     exit 1
 fi
 
-echo "[13/14] Validando falha fail-closed com Dockerfile.all usando debian-slim e bash/curl..."
+echo "[13/17] Validando falha fail-closed com Dockerfile.all usando debian-slim e bash/curl..."
 debian_all_fixture="$TMP_BASE/debian-all"
 create_valid_fixture "$debian_all_fixture"
 cat <<'EOF' > "$debian_all_fixture/Dockerfile.all"
@@ -345,7 +381,7 @@ if ! grep -Fq "Dockerfile.all" <<<"$output" || ! grep -Fq "gcr.io/distroless/cc-
     exit 1
 fi
 
-echo "[14/14] Validando falha fail-closed com Dockerfile.all distroless sem USER não-root..."
+echo "[14/17] Validando falha fail-closed com Dockerfile.all distroless sem USER não-root..."
 root_user_fixture="$TMP_BASE/root-user-all"
 create_valid_fixture "$root_user_fixture"
 cat <<'EOF' > "$root_user_fixture/Dockerfile.all"
@@ -366,6 +402,74 @@ if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$root_user_fixture" bash "$CHECK_SCRIP
 fi
 if ! grep -Fq "USER não-root" <<<"$output"; then
     echo "ERRO: falha inesperada para Dockerfile.all com USER root:" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[15/17] Validando falha fail-closed sem aquasecurity/trivy-action@<SHA40> em release.yml..."
+rel_no_trivy_fixture="$TMP_BASE/rel-no-trivy"
+create_valid_fixture "$rel_no_trivy_fixture"
+cat <<'EOF' > "$rel_no_trivy_fixture/.github/workflows/release.yml"
+name: Release
+jobs:
+  publish-container:
+    steps:
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          push: true
+EOF
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$rel_no_trivy_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar sem aquasecurity/trivy-action@<SHA40> em release.yml!" >&2
+    exit 1
+fi
+if ! grep -Fq "aquasecurity/trivy-action@<SHA40>" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou aquasecurity/trivy-action@<SHA40>):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[16/17] Validando falha fail-closed sem exit-code: '1' em release.yml..."
+rel_no_exit_fixture="$TMP_BASE/rel-no-exit"
+create_valid_fixture "$rel_no_exit_fixture"
+grep -v "exit-code: '1'" "$rel_no_exit_fixture/.github/workflows/release.yml" > "$rel_no_exit_fixture/.github/workflows/release.yml.tmp"
+mv "$rel_no_exit_fixture/.github/workflows/release.yml.tmp" "$rel_no_exit_fixture/.github/workflows/release.yml"
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$rel_no_exit_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar sem exit-code: '1' em release.yml!" >&2
+    exit 1
+fi
+if ! grep -Fq "exit-code: '1'" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou exit-code: '1'):" >&2
+    echo "$output" >&2
+    exit 1
+fi
+
+echo "[17/17] Validando falha fail-closed quando Trivy ocorre após push: true em release.yml..."
+rel_after_push_fixture="$TMP_BASE/rel-after-push"
+create_valid_fixture "$rel_after_push_fixture"
+cat <<'EOF' > "$rel_after_push_fixture/.github/workflows/release.yml"
+name: Release
+jobs:
+  publish-container:
+    steps:
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          push: true
+      - name: "Varredura Trivy tardia"
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+EOF
+
+if output="$(ARKHE_CONSISTENCY_REPO_ROOT="$rel_after_push_fixture" bash "$CHECK_SCRIPT" 2>&1)"; then
+    echo "ERRO: check-internal-consistency.sh deveria falhar quando Trivy ocorre após push: true em release.yml!" >&2
+    exit 1
+fi
+if ! grep -Fq "antes de 'push: true'" <<<"$output"; then
+    echo "ERRO: falha inesperada (não mencionou ordenação antes de 'push: true'):" >&2
     echo "$output" >&2
     exit 1
 fi

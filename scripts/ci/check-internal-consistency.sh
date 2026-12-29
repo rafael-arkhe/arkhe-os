@@ -101,8 +101,8 @@ if [ "$legacy_url_found" -ne 0 ]; then
     exit 1
 fi
 
-# 6. Confirmar varredura Trivy fail-closed pinada em SHA-40 nos workflows de packaging e security
-echo "6. Verificando passo Trivy fail-closed (SHA-40 + exit-code: '1') em packaging.yml e security.yml..."
+# 6. Confirmar varredura Trivy fail-closed pinada em SHA-40 nos workflows de packaging, security e release
+echo "6. Verificando passo Trivy fail-closed (SHA-40 + exit-code: '1') em packaging.yml, security.yml e release.yml..."
 trivy_missing=0
 
 check_trivy_workflow() {
@@ -123,8 +123,51 @@ check_trivy_workflow() {
     fi
 }
 
+check_trivy_before_push() {
+    local rel_wf="$1"
+    local job_name="$2"
+    local wf_file="$REPO_ROOT/$rel_wf"
+    [ -f "$wf_file" ] || return 0
+
+    if ! awk -v job="$job_name" '
+        BEGIN {
+            in_job = 0
+            found_job = 0
+            trivy_line = 0
+            push_line = 0
+            job_re = "^[[:space:]]{2}" job ":[[:space:]]*(#.*)?$"
+        }
+        $0 ~ job_re {
+            in_job = 1
+            found_job = 1
+            next
+        }
+        in_job && (/^[[:space:]]{2}[A-Za-z0-9_-]+:[[:space:]]*(#.*)?$/ || /^[^[:space:]#]/) {
+            in_job = 0
+        }
+        in_job {
+            if (trivy_line == 0 && $0 ~ /^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*aquasecurity\/trivy-action@[0-9a-f]{40}([[:space:]]|$|#)/) {
+                trivy_line = NR
+            }
+            if (push_line == 0 && $0 ~ /^[[:space:]]*push:[[:space:]]*true([[:space:]]*#.*)?$/) {
+                push_line = NR
+            }
+        }
+        END {
+            if (!found_job || trivy_line == 0 || push_line == 0 || trivy_line >= push_line) {
+                exit 1
+            }
+        }
+    ' "$wf_file"; then
+        echo "Erro: '$rel_wf' (job '$job_name') deve executar 'aquasecurity/trivy-action@<SHA40>' antes de 'push: true'!"
+        trivy_missing=1
+    fi
+}
+
 check_trivy_workflow ".github/workflows/packaging.yml"
 check_trivy_workflow ".github/workflows/security.yml"
+check_trivy_workflow ".github/workflows/release.yml"
+check_trivy_before_push ".github/workflows/release.yml" "publish-container"
 
 if [ "$trivy_missing" -ne 0 ]; then
     exit 1

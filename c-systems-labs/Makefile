@@ -9,7 +9,7 @@ BIN_PLAIN := $(BUILD_DIR)/plain
 BIN_ASAN  := $(BUILD_DIR)/asan
 BIN_TSAN  := $(BUILD_DIR)/tsan
 
-MODULES := calculator text_editor shell memory_allocator http_server arkhe_hog_perceptron
+MODULES := calculator text_editor shell memory_allocator http_server arkhe_hog_perceptron arkhe_hog_cli
 
 .PHONY: all clean test test-plain test-asan test-tsan test-valgrind check-headers
 
@@ -44,6 +44,13 @@ $(BIN_PLAIN)/test_http_server: src/http_server.c tests/test_http_server.c includ
 $(BIN_PLAIN)/test_arkhe_hog_perceptron: src/arkhe_hog_perceptron.c tests/test_arkhe_hog_perceptron.c include/arkhe_hog_perceptron.h tests/test_framework.h | $(BIN_PLAIN)
 	$(CC) $(CFLAGS_BASE) src/arkhe_hog_perceptron.c tests/test_arkhe_hog_perceptron.c -o $@
 
+# Driver CLI separado do núcleo puro (exit 0=nominal, 2=OFF_NOMINAL_DEFER, 1=erro fail-closed)
+$(BIN_PLAIN)/arkhe_hog_cli: src/arkhe_hog_perceptron.c src/arkhe_hog_cli.c include/arkhe_hog_perceptron.h | $(BIN_PLAIN)
+	$(CC) $(CFLAGS_BASE) src/arkhe_hog_perceptron.c src/arkhe_hog_cli.c -o $@
+
+$(BIN_PLAIN)/test_arkhe_hog_cli: tests/test_arkhe_hog_cli.c include/arkhe_hog_perceptron.h tests/test_framework.h $(BIN_PLAIN)/arkhe_hog_cli | $(BIN_PLAIN)
+	$(CC) $(CFLAGS_BASE) -DARKHE_HOG_CLI_BIN=\"./$(BIN_PLAIN)/arkhe_hog_cli\" tests/test_arkhe_hog_cli.c -o $@
+
 # Build com ASan + UBSan
 $(BIN_ASAN)/test_calculator: src/calculator.c tests/test_calculator.c include/calculator.h tests/test_framework.h | $(BIN_ASAN)
 	$(CC) $(CFLAGS_ASAN) src/calculator.c tests/test_calculator.c -o $@
@@ -63,9 +70,21 @@ $(BIN_ASAN)/test_http_server: src/http_server.c tests/test_http_server.c include
 $(BIN_ASAN)/test_arkhe_hog_perceptron: src/arkhe_hog_perceptron.c tests/test_arkhe_hog_perceptron.c include/arkhe_hog_perceptron.h tests/test_framework.h | $(BIN_ASAN)
 	$(CC) $(CFLAGS_ASAN) src/arkhe_hog_perceptron.c tests/test_arkhe_hog_perceptron.c -o $@
 
-# Build com TSan para servidor HTTP concorrente
+$(BIN_ASAN)/arkhe_hog_cli: src/arkhe_hog_perceptron.c src/arkhe_hog_cli.c include/arkhe_hog_perceptron.h | $(BIN_ASAN)
+	$(CC) $(CFLAGS_ASAN) src/arkhe_hog_perceptron.c src/arkhe_hog_cli.c -o $@
+
+$(BIN_ASAN)/test_arkhe_hog_cli: tests/test_arkhe_hog_cli.c include/arkhe_hog_perceptron.h tests/test_framework.h $(BIN_ASAN)/arkhe_hog_cli | $(BIN_ASAN)
+	$(CC) $(CFLAGS_ASAN) -DARKHE_HOG_CLI_BIN=\"./$(BIN_ASAN)/arkhe_hog_cli\" tests/test_arkhe_hog_cli.c -o $@
+
+# Build com TSan para servidor HTTP concorrente e driver CLI
 $(BIN_TSAN)/test_http_server: src/http_server.c tests/test_http_server.c include/http_server.h tests/test_framework.h | $(BIN_TSAN)
 	$(CC) $(CFLAGS_TSAN) src/http_server.c tests/test_http_server.c $(LDFLAGS_PTHREAD) -o $@
+
+$(BIN_TSAN)/arkhe_hog_cli: src/arkhe_hog_perceptron.c src/arkhe_hog_cli.c include/arkhe_hog_perceptron.h | $(BIN_TSAN)
+	$(CC) $(CFLAGS_TSAN) src/arkhe_hog_perceptron.c src/arkhe_hog_cli.c -o $@
+
+$(BIN_TSAN)/test_arkhe_hog_cli: tests/test_arkhe_hog_cli.c include/arkhe_hog_perceptron.h tests/test_framework.h $(BIN_TSAN)/arkhe_hog_cli | $(BIN_TSAN)
+	$(CC) $(CFLAGS_TSAN) -DARKHE_HOG_CLI_BIN=\"./$(BIN_TSAN)/arkhe_hog_cli\" tests/test_arkhe_hog_cli.c -o $@
 
 test-plain: $(addprefix $(BIN_PLAIN)/test_,$(MODULES))
 	@for m in $(MODULES); do \
@@ -79,14 +98,20 @@ test-asan: $(addprefix $(BIN_ASAN)/test_,$(MODULES))
 		./$(BIN_ASAN)/test_$$m || exit 1; \
 	done
 
-test-tsan: $(BIN_TSAN)/test_http_server
+test-tsan: $(BIN_TSAN)/test_http_server $(BIN_TSAN)/test_arkhe_hog_cli
 	@echo "=== [TSAN] test_http_server ==="
 	./$(BIN_TSAN)/test_http_server
+	@echo "=== [TSAN] test_arkhe_hog_cli ==="
+	./$(BIN_TSAN)/test_arkhe_hog_cli
 
 test-valgrind: $(addprefix $(BIN_PLAIN)/test_,$(MODULES))
 	@for m in $(MODULES); do \
 		echo "=== [VALGRIND] test_$$m ==="; \
-		valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=1 ./$(BIN_PLAIN)/test_$$m || exit 1; \
+		if [ "$$m" = "arkhe_hog_cli" ]; then \
+			valgrind --leak-check=full --show-leak-kinds=all --trace-children=yes --error-exitcode=99 ./$(BIN_PLAIN)/test_$$m || exit 1; \
+		else \
+			valgrind --leak-check=full --show-leak-kinds=all --error-exitcode=1 ./$(BIN_PLAIN)/test_$$m || exit 1; \
+		fi; \
 	done
 
 test: test-asan test-tsan

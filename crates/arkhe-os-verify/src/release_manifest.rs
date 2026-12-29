@@ -213,8 +213,12 @@ impl OsReleaseManifest {
 
     /// Desserializa e valida estritamente o manifesto a partir de bytes JSON.
     pub fn parse_json(raw: &[u8]) -> Result<Self, ReleaseManifestError> {
+        let raw_str = std::str::from_utf8(raw)
+            .map_err(|e| ReleaseManifestError::Json(format!("UTF-8 inválido: {e}")))?;
+        let value = usf_contracts::canon::parse_strict_json_value(raw_str)
+            .map_err(|e| ReleaseManifestError::Json(e.to_string()))?;
         let manifest: Self =
-            serde_json::from_slice(raw).map_err(|e| ReleaseManifestError::Json(e.to_string()))?;
+            serde_json::from_value(value).map_err(|e| ReleaseManifestError::Json(e.to_string()))?;
         manifest.validate()?;
         Ok(manifest)
     }
@@ -626,8 +630,13 @@ pub fn verify_release_manifest(
             let raw_prov = fs::read(&prov_file).map_err(|e| {
                 ReleaseManifestError::Io(format!("falha ao ler arkhe-node.provenance: {e}"))
             })?;
-            let prov: serde_json::Value = serde_json::from_slice(&raw_prov)
-                .map_err(|e| ReleaseManifestError::Json(format!("arkhe-node.provenance: {e}")))?;
+            let raw_prov_str = std::str::from_utf8(&raw_prov).map_err(|e| {
+                ReleaseManifestError::Json(format!("arkhe-node.provenance: UTF-8 inválido: {e}"))
+            })?;
+            let prov: serde_json::Value =
+                usf_contracts::canon::parse_strict_json_value(raw_prov_str).map_err(|e| {
+                    ReleaseManifestError::Json(format!("arkhe-node.provenance: {e}"))
+                })?;
             let subjects = prov
                 .get("subject")
                 .and_then(|v| v.as_array())

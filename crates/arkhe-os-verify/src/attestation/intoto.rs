@@ -19,8 +19,12 @@ pub struct Statement {
 
 impl Statement {
     pub fn parse_json(json_bytes: &[u8]) -> Result<Self, String> {
-        let stmt: Statement = serde_json::from_slice(json_bytes)
-            .map_err(|e| format!("Invalid in-toto statement: {}", e))?;
+        let json_str = std::str::from_utf8(json_bytes)
+            .map_err(|e| format!("Invalid in-toto statement: {e}"))?;
+        let value = usf_contracts::canon::parse_strict_json_value(json_str)
+            .map_err(|e| format!("Invalid in-toto statement: {e}"))?;
+        let stmt: Statement =
+            serde_json::from_value(value).map_err(|e| format!("Invalid in-toto statement: {e}"))?;
         if stmt.subject.is_empty() {
             return Err("in-toto statement has empty subject list".into());
         }

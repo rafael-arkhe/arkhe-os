@@ -36,10 +36,19 @@ impl JwtToken {
         let claims_bytes = base64_url_decode(parts[1])?;
         let signature = base64_url_decode(parts[2])?;
 
-        let header: JwtHeader = serde_json::from_slice(&header_bytes)
-            .map_err(|e| format!("Invalid JWT header: {}", e))?;
-        let claims: JwtClaims = serde_json::from_slice(&claims_bytes)
-            .map_err(|e| format!("Invalid JWT claims: {}", e))?;
+        let header_str =
+            std::str::from_utf8(&header_bytes).map_err(|e| format!("Invalid JWT header: {e}"))?;
+        let header_value = usf_contracts::canon::parse_strict_json_value(header_str)
+            .map_err(|e| format!("Invalid JWT header: {e}"))?;
+        let header: JwtHeader =
+            serde_json::from_value(header_value).map_err(|e| format!("Invalid JWT header: {e}"))?;
+
+        let claims_str =
+            std::str::from_utf8(&claims_bytes).map_err(|e| format!("Invalid JWT claims: {e}"))?;
+        let claims_value = usf_contracts::canon::parse_strict_json_value(claims_str)
+            .map_err(|e| format!("Invalid JWT claims: {e}"))?;
+        let claims: JwtClaims =
+            serde_json::from_value(claims_value).map_err(|e| format!("Invalid JWT claims: {e}"))?;
 
         let raw_header_claims = format!("{}.{}", parts[0], parts[1]);
 

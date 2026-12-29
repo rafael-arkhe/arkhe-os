@@ -16,8 +16,10 @@ pub struct DsseEnvelope {
 
 impl DsseEnvelope {
     pub fn parse_json(json_str: &str) -> Result<Self, String> {
+        let value = usf_contracts::canon::parse_strict_json_value(json_str)
+            .map_err(|e| format!("Invalid DSSE envelope: {e}"))?;
         let envelope: DsseEnvelope =
-            serde_json::from_str(json_str).map_err(|e| format!("Invalid DSSE envelope: {}", e))?;
+            serde_json::from_value(value).map_err(|e| format!("Invalid DSSE envelope: {e}"))?;
         if envelope.signatures.is_empty() {
             return Err("DSSE envelope contains no signatures".into());
         }

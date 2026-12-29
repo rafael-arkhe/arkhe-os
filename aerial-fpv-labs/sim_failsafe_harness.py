@@ -274,6 +274,8 @@ class MultirotorFailsafeHarness:
         self._stage: WatchdogStage = WatchdogStage.SUPERVISION
         self._arming_state: ArmingState = ArmingState.DISARMED
         self._rearm_locked: bool = False
+        self._lockout_stage: WatchdogStage | None = None
+        self._lockout_reason: FailsafeReason | None = None
         self._time_since_heartbeat_ms: int = 0
         self._rc_cutoff_elapsed_ms: int | None = None
         self._roll_deg: float = 0.0
@@ -295,6 +297,8 @@ class MultirotorFailsafeHarness:
         self._stage = WatchdogStage.SUPERVISION
         self._arming_state = ArmingState.DISARMED
         self._rearm_locked = False
+        self._lockout_stage = None
+        self._lockout_reason = None
         self._time_since_heartbeat_ms = 0
         self._rc_cutoff_elapsed_ms = None
         self._roll_deg = 0.0
@@ -364,6 +368,8 @@ class MultirotorFailsafeHarness:
             self._stage = WatchdogStage.CERTIFIED_DEENERGIZED
             self._arming_state = ArmingState.LOCKED_OUT
             self._rearm_locked = True
+            self._lockout_stage = WatchdogStage.CERTIFIED_DEENERGIZED
+            self._lockout_reason = FailsafeReason.RC_LOSS
             fail_closed = True
             reason = FailsafeReason.RC_LOSS
             effective_cell_v = step_input.cell_voltage_v
@@ -397,14 +403,16 @@ class MultirotorFailsafeHarness:
                 landing_alert=landing_alert,
             )
 
-        # 3. Bloqueio persistente de re-armamento (ex.: subtensão crítica LiPo <= 3.0 V/célula).
+        # 3. Bloqueio persistente de re-armamento (ex.: desenergização por RC_LOSS ou subtensão crítica LiPo).
         if self._rearm_locked:
             self._arming_state = ArmingState.LOCKED_OUT
-            self._stage = WatchdogStage.ACTIVE_CUTOFF
+            self._stage = self._lockout_stage or WatchdogStage.ACTIVE_CUTOFF
             fail_closed = True
-            reason = FailsafeReason.LIPO_REARM_LOCKOUT
+            reason = self._lockout_reason or FailsafeReason.LIPO_REARM_LOCKOUT
             effective_cell_v = step_input.cell_voltage_v
-            landing_alert = True
+            landing_alert = (reason == FailsafeReason.LIPO_REARM_LOCKOUT) or (
+                effective_cell_v <= policy.landing_alert_cell_v
+            )
             self._update_attitude(0.0, 0.0)
             return self._build_output(
                 step_input=step_input,
@@ -447,6 +455,8 @@ class MultirotorFailsafeHarness:
         if effective_cell_v <= policy.rearm_lockout_cell_v:
             self._arming_state = ArmingState.LOCKED_OUT
             self._rearm_locked = True
+            self._lockout_stage = WatchdogStage.ACTIVE_CUTOFF
+            self._lockout_reason = FailsafeReason.LIPO_REARM_LOCKOUT
             self._stage = WatchdogStage.ACTIVE_CUTOFF
             fail_closed = True
             landing_alert = True

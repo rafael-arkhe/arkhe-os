@@ -25,8 +25,14 @@ use crate::security_baseline_eval::evaluate_single_control;
 
 pub use crate::contracts::SCHEMA_POLICY_DECISION_V1;
 pub use crate::execution_broker::{
-    invoke_component_guarded, DeterministicClock, ExecutionBroker, ExecutionClock,
-    ExecutionOutcome, MonotonicSystemClock,
+    compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
+    invoke_component_guarded, sign_approval_reference, AosAuthContract, AosAuthDecision,
+    AosAuthVerdict, AosDispatchRequest, ApprovalReference, ArkheCapability, CapabilityLease,
+    DecisionSignature, DeterministicClock, ExecutionBroker, ExecutionClock, ExecutionOutcome,
+    IntentDurableReservation, MonotonicSystemClock, ProcessStartIdentity,
+    AOS_AUTH_001_APPROVAL_DOMAIN, AOS_AUTH_001_ARGS_DOMAIN, AOS_AUTH_001_CANONICALIZATION_PROFILE,
+    AOS_AUTH_001_DECISION_DOMAIN, AOS_AUTH_001_DELEGATION_DOMAIN, AOS_AUTH_001_EC_DOMAIN,
+    AOS_AUTH_001_EPISTEMIC_STATUS, AOS_AUTH_001_INTENT_TRANSITION, AOS_AUTH_001_VERSION,
 };
 
 fn deserialize_policy_decision_schema_version<'de, D>(deserializer: D) -> Result<String, D::Error>

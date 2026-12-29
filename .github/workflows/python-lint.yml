@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - '**/*.py'
+      - 'aerial-fpv-labs/**'
       - 'ops/verification/wsl/**'
       - 'tests/test_smoke_cuda.py'
       - 'justfile'
@@ -16,6 +17,7 @@ on:
   pull_request:
     paths:
       - '**/*.py'
+      - 'aerial-fpv-labs/**'
       - 'ops/verification/wsl/**'
       - 'tests/test_smoke_cuda.py'
       - 'justfile'
@@ -88,6 +90,12 @@ jobs:
       - name: Run LedgerV0616 consumer test suite
         run: uv run --frozen --no-sync --with pytest==9.2.0 --with cryptography==46.0.7 python -m pytest tests/test_ledger_v0616_consumer.py -v
 
+      - name: Run Aerial FPV Labs lint, format & gate tests
+        run: |
+          ruff check aerial-fpv-labs
+          ruff format --check aerial-fpv-labs
+          uv run --frozen --no-sync --with pytest==9.2.0 python -m pytest aerial-fpv-labs/tests/test_fpv_pipeline_gates.py -v
+
   stage2-cuda-regression:
     name: Stage 2 CUDA Regression (CPU)
     runs-on: ubuntu-latest
@@ -108,3 +116,24 @@ jobs:
 
       - name: Run Stage 2 CUDA WSL2 smoke regression suite (CPU)
         run: pytest tests/test_smoke_cuda.py -v
+
+  aerial-failsafe-sim:
+    name: Aerial FPV Failsafe Simulation Harness (CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned pytest
+        run: python -m pip install --no-cache-dir pytest==9.2.0
+
+      - name: Run Aerial FPV failsafe harness & 16-repo manifest suite (CPU)
+        run: pytest aerial-fpv-labs/tests/test_aerial_failsafe_sim.py -v

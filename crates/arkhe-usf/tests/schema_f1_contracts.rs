@@ -689,17 +689,862 @@ fn usf_p7_workspace_integration_contracts_are_fail_closed() {
     assert_eq!(empty_id.verdict, EvidenceVerdict::Invalid);
 }
 
+// ============================================================================
+// ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1 (Parte 2): Template + 46 Fixtures
+// ============================================================================
+
+const CANONICAL_CDDL_SHA256: &str =
+    "07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033";
+const CANONICAL_AUTH_PAYLOAD_SHA256: &str =
+    "538fbabac2cd29252d3f0e56a52139609d43c3ddb154e36661e6db041f21412c";
+const CANONICAL_AUTH_PROTECTED_SHA256: &str =
+    "f98562f7c9278504140530d1b87150b73ec872e80f25fcee6f830ea6d1187630";
+const CANONICAL_AUTH_SIG_STRUCTURE_SHA256: &str =
+    "df279b60ee3142e5af6f38b228f7a29600eed465992b1f6cfa7bf001ed11565b";
+const CANONICAL_AUTH_COSE_SIGN1_SHA256: &str =
+    "246e7880cae0a9ddc2afc84aee2511f771f3546faa83d7c14c9b38b0e508c265";
+const CANONICAL_EFFECT_RECORD_001_SHA256: &str =
+    "29a0ad27143513e5c8baace9f47a591a40d295cf60e773196f831da23ed992db";
+const CANONICAL_EFFECT_RECORD_002_SHA256: &str =
+    "768ea0ae104e679a196c26e41cb853eb2813747954342195e7198f622c2fcd13";
+
+fn sha256_hex_raw(bytes: &[u8]) -> String {
+    let digest = sha256_digest(bytes);
+    digest
+        .strip_prefix("sha256:")
+        .unwrap_or(&digest)
+        .to_string()
+}
+
+fn aos_effect_record_hash_hex(domain: &str, cbor_hex: &str) -> String {
+    let mut preimage = Vec::with_capacity(domain.len() + 1 + cbor_hex.len() / 2);
+    preimage.extend_from_slice(domain.as_bytes());
+    preimage.push(0x00);
+    let cbor_bytes = hex::decode(cbor_hex).expect("cbor_hex determinístico válido");
+    preimage.extend_from_slice(&cbor_bytes);
+    sha256_hex_raw(&preimage)
+}
+
+fn evaluate_aos_auth_fixture(scenario: &Value) -> (&'static str, Option<&'static str>) {
+    let external_aad = scenario
+        .get("external_aad")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if external_aad != "ARKHE-AOS-AUTH-001-v1" {
+        return ("DENY", Some("AOS_AUTH_ERR_LEGACY_EXTERNAL_AAD"));
+    }
+    if scenario
+        .get("external_tag_present")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_AUTH_ERR_EXTERNAL_TAG_FORBIDDEN"));
+    }
+    if !scenario
+        .get("unprotected_empty")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return ("DENY", Some("AOS_AUTH_ERR_UNPROTECTED_HEADER_NON_EMPTY"));
+    }
+    let alg = scenario.get("alg").and_then(Value::as_i64).unwrap_or(0);
+    let pure_ed25519 = scenario
+        .get("ed25519_pure_no_prehash")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if alg != -8 || !pure_ed25519 {
+        return ("DENY", Some("AOS_AUTH_ERR_INVALID_ALG_OR_PREHASH"));
+    }
+    if scenario
+        .get("duplicate_cbor_keys")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_CBOR_ERR_DUPLICATE_MAP_KEY"));
+    }
+    if scenario
+        .get("float_in_authority")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_CBOR_ERR_FLOAT_FORBIDDEN"));
+    }
+    if scenario
+        .get("trailing_bytes_present")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+        || scenario
+            .get("indefinite_length_present")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    {
+        return (
+            "DENY",
+            Some("AOS_CBOR_ERR_TRAILING_BYTES_OR_INDEFINITE_LENGTH"),
+        );
+    }
+    if !scenario
+        .get("kid_valid")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || !scenario
+            .get("signature_valid")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    {
+        return (
+            "DENY",
+            Some("AOS_AUTH_ERR_INVALID_KID_OR_CORRUPTED_SIGNATURE"),
+        );
+    }
+    let profile_id_ok = scenario
+        .get("scope_validation_profile_id")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
+    let profile_ver_ok = scenario
+        .get("scope_validation_profile_version")
+        .and_then(Value::as_u64)
+        .is_some_and(|v| v >= 1);
+    if !profile_id_ok || !profile_ver_ok {
+        return (
+            "DENY",
+            Some("AOS_AUTH_ERR_MISSING_SCOPE_VALIDATION_PROFILE"),
+        );
+    }
+    if scenario
+        .get("delegation_expands_scope")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_AUTH_ERR_DELEGATION_SCOPE_ESCALATION"));
+    }
+
+    let snapshot_present = scenario
+        .get("snapshot_present")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let snapshot_fresh = scenario
+        .get("snapshot_fresh")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !snapshot_present || !snapshot_fresh {
+        return (
+            "INDETERMINATE",
+            Some("AOS_REV_ERR_STALE_OR_MISSING_REVOCATION_STATE"),
+        );
+    }
+    let persisted_epoch = scenario
+        .get("persisted_epoch")
+        .and_then(Value::as_u64)
+        .unwrap_or(u64::MAX);
+    let observed_epoch = scenario
+        .get("observed_epoch")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if observed_epoch < persisted_epoch {
+        return ("CONTAINMENT", Some("AOS_REV_ERR_EPOCH_ROLLBACK"));
+    }
+    let persisted_seq = scenario
+        .get("persisted_sequence")
+        .and_then(Value::as_u64)
+        .unwrap_or(u64::MAX);
+    let observed_seq = scenario
+        .get("observed_sequence")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if observed_epoch == persisted_epoch && observed_seq < persisted_seq {
+        return ("DENY", Some("AOS_REV_ERR_SEQUENCE_REGRESSION"));
+    }
+    if scenario
+        .get("chain_revoked_depth")
+        .and_then(Value::as_u64)
+        .is_some()
+    {
+        return ("DENY", Some("AOS_REV_ERR_DELEGATION_CASCADE_REVOKED"));
+    }
+    let uses_consumed = scenario
+        .get("uses_consumed")
+        .and_then(Value::as_u64)
+        .unwrap_or(u64::MAX);
+    let max_uses = scenario
+        .get("max_uses")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if uses_consumed >= max_uses
+        || scenario
+            .get("concurrent_reservation_conflict")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_REV_ERR_MAX_USES_EXHAUSTED"));
+    }
+    let now = scenario
+        .get("now_monotonic")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let not_before = scenario
+        .get("not_before_monotonic")
+        .and_then(Value::as_u64)
+        .unwrap_or(u64::MAX);
+    let expires_at = scenario
+        .get("expires_at_monotonic")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if now < not_before {
+        return ("DENY", Some("AOS_REV_ERR_TOKEN_NOT_YET_VALID"));
+    }
+    if now >= expires_at {
+        return ("DENY", Some("AOS_REV_ERR_MONOTONIC_EXPIRED"));
+    }
+    ("ALLOW", None)
+}
+
+fn evaluate_aos_effect_fixture(scenario: &Value) -> (&'static str, Option<&'static str>) {
+    if !scenario
+        .get("record_digest_excluded_from_preimage")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return ("DENY", Some("AOS_EFFECT_ERR_RECORD_DIGEST_IN_PREIMAGE"));
+    }
+    let field_count = scenario
+        .get("effect_record_field_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if field_count != 28 {
+        return ("DENY", Some("AOS_EFFECT_ERR_INCOMPLETE_RECORD_FIELDS"));
+    }
+    let domain = scenario
+        .get("hash_domain")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if domain != "ARKHE/AOS-EFFECT/RECORD/v1" {
+        return ("DENY", Some("AOS_EFFECT_ERR_HASH_DOMAIN_MISMATCH"));
+    }
+    let r1_cbor_hex = scenario
+        .get("r1_cbor_hex")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let r1_hash_hex = scenario
+        .get("r1_hash_hex")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let computed_r1 = aos_effect_record_hash_hex(domain, r1_cbor_hex);
+    if computed_r1 != r1_hash_hex {
+        return ("DENY", Some("AOS_EFFECT_ERR_HASH_DOMAIN_MISMATCH"));
+    }
+
+    let r2_prev_hash_hex = scenario
+        .get("r2_prev_hash_hex")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if r2_prev_hash_hex != computed_r1 {
+        return ("CONTAINMENT", Some("AOS_EFFECT_ERR_PREV_HASH_MISMATCH"));
+    }
+
+    let r2_cbor_hex = scenario
+        .get("r2_cbor_hex")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let r2_hash_hex = scenario
+        .get("r2_hash_hex")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let computed_r2 = aos_effect_record_hash_hex(domain, r2_cbor_hex);
+    if computed_r2 != r2_hash_hex {
+        return ("CONTAINMENT", Some("AOS_EFFECT_ERR_PREV_HASH_MISMATCH"));
+    }
+
+    let ref_001 = scenario
+        .get("reference_effect_record_001_digest")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let ref_002 = scenario
+        .get("reference_effect_record_002_digest")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if ref_001 != CANONICAL_EFFECT_RECORD_001_SHA256
+        || ref_002 != CANONICAL_EFFECT_RECORD_002_SHA256
+    {
+        return (
+            "CONTAINMENT",
+            Some("AOS_EFFECT_ERR_REFERENCE_DIGEST_MISMATCH"),
+        );
+    }
+
+    if scenario
+        .get("fork_detected")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("CONTAINMENT", Some("LEDGER_FORK_DETECTED"));
+    }
+    let seq_prev = scenario
+        .get("seq_prev")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let seq_curr = scenario
+        .get("seq_curr")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if seq_curr != seq_prev + 1 {
+        return ("CONTAINMENT", Some("AOS_EFFECT_ERR_SEQUENCE_GAP"));
+    }
+    if scenario
+        .get("external_checkpoint_diverges")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return (
+            "CONTAINMENT",
+            Some("AOS_EFFECT_ERR_EXTERNAL_CHECKPOINT_DIVERGENCE"),
+        );
+    }
+    if scenario
+        .get("self_attested_ack_to_completed")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_EFFECT_ERR_SELF_ATTESTATION_FORBIDDEN"));
+    }
+    if scenario
+        .get("coerce_partial_to_failed")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_EFFECT_ERR_PARTIAL_IS_NOT_FAILED"));
+    }
+    if scenario
+        .get("blind_retry_non_idempotent")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("DENY", Some("AOS_EFFECT_ERR_BLIND_RETRY_NON_IDEMPOTENT"));
+    }
+    let scope_fields: BTreeSet<&str> = scenario
+        .get("idempotency_scope_fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let required_scope: BTreeSet<&str> = [
+        "principal_id",
+        "resource_id",
+        "action_id",
+        "idempotency_key",
+        "recipient_or_domain_id",
+    ]
+    .into_iter()
+    .collect();
+    if scope_fields != required_scope {
+        return ("DENY", Some("AOS_EFFECT_ERR_INCOMPLETE_IDEMPOTENCY_SCOPE"));
+    }
+    ("ALLOW", None)
+}
+
+fn evaluate_aos_rec_fixture(scenario: &Value) -> (&'static str, Option<&'static str>) {
+    if scenario
+        .get("non_canonical_cbor_wal_record")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return ("HALTED", Some("AOS_RECOVERY_ERR_NON_CANONICAL_WAL_RECORD"));
+    }
+    if scenario
+        .get("unrecoverable_ledger_corruption")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return (
+            "HALTED",
+            Some("AOS_RECOVERY_ERR_UNRECOVERABLE_LEDGER_CORRUPTION"),
+        );
+    }
+    if scenario
+        .get("wal_midstream_corrupted")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return (
+            "CONTAINMENT",
+            Some("AOS_RECOVERY_ERR_WAL_MIDSTREAM_CORRUPTION"),
+        );
+    }
+    if scenario
+        .get("wal_rollback_detected")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return (
+            "CONTAINMENT",
+            Some("AOS_RECOVERY_ERR_WAL_ROLLBACK_DETECTED"),
+        );
+    }
+    if scenario
+        .get("revocation_effect_divergence")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return (
+            "CONTAINMENT",
+            Some("AOS_RECOVERY_ERR_REVOCATION_EFFECT_DIVERGENCE"),
+        );
+    }
+    if scenario
+        .get("wal_tail_truncated")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        && !scenario
+            .get("audit_event_emitted")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    {
+        return (
+            "INDETERMINATE",
+            Some("AOS_RECOVERY_ERR_SILENT_WAL_TAIL_TRUNCATION_FORBIDDEN"),
+        );
+    }
+
+    let os_from = scenario
+        .get("os_state_from")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let os_to = scenario
+        .get("os_state_to")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if os_from == "CONTAINMENT" && os_to == "OPERATIONAL" {
+        return (
+            "DENY",
+            Some("AOS_RECOVERY_ERR_DIRECT_CONTAINMENT_TO_OPERATIONAL_FORBIDDEN"),
+        );
+    }
+    if os_from == "HALTED" && os_to == "OPERATIONAL" {
+        return (
+            "DENY",
+            Some("AOS_RECOVERY_ERR_DIRECT_HALTED_TO_OPERATIONAL_FORBIDDEN"),
+        );
+    }
+
+    let transition = scenario
+        .get("transition_request")
+        .and_then(Value::as_str)
+        .unwrap_or("NONE");
+    match transition {
+        "UNCONFIRMED->COMPLETED" => {
+            if scenario
+                .get("ack_only")
+                .and_then(Value::as_bool)
+                .unwrap_or(true)
+            {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_ACK_NEVER_SATISFIES_C6"),
+                );
+            }
+            let query_ok = scenario
+                .get("query_context_digest_present")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let resp_ok = scenario
+                .get("response_context_digest_present")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if !query_ok || !resp_ok {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_CONTEXT_DIGEST_MISMATCH"),
+                );
+            }
+            if !scenario
+                .get("c1_c11_satisfied")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_INSUFFICIENT_EVIDENCE"),
+                );
+            }
+            ("ALLOW", None)
+        }
+        "UNCONFIRMED->FAILED" => {
+            let basis = scenario
+                .get("failure_basis")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if basis == "NETWORK_TIMEOUT" {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_TIMEOUT_NEVER_SATISFIES_F2_F4"),
+                );
+            }
+            if basis == "SOCKET_CLOSED" {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_CLOSED_SOCKET_NEVER_SATISFIES_F2_F4"),
+                );
+            }
+            if !scenario
+                .get("f1_f7_satisfied")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_INSUFFICIENT_EVIDENCE"),
+                );
+            }
+            ("ALLOW", None)
+        }
+        "UNCONFIRMED->UNCONFIRMED" => {
+            if !scenario
+                .get("evidence_sufficient")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                return (
+                    "UNCONFIRMED",
+                    Some("AOS_RECOVERY_ERR_INSUFFICIENT_EVIDENCE"),
+                );
+            }
+            ("ALLOW", None)
+        }
+        "NONE" => ("ALLOW", None),
+        _ => ("DENY", Some("AOS_RECOVERY_ERR_UNKNOWN_TRANSITION")),
+    }
+}
+
+#[test]
+fn aos_conformance_part2_template_and_46_fixtures_fail_closed_contract() {
+    let repo_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("raiz do repositório deve ser resolúvel");
+
+    // 1. Validar CONFORMANCE-REPORT-TEMPLATE.md (estados epistêmicos + digests canônicos + faixas de IDs)
+    let template_path = repo_root.join("docs/contracts/CONFORMANCE-REPORT-TEMPLATE.md");
+    let template_md = std::fs::read_to_string(&template_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", template_path.to_string_lossy()));
+
+    for required_token in [
+        "ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1",
+        "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+        "SPECIFIED_DRAFT_NOT_COMPILED",
+        "NOT_AUTHORIZED",
+        "ARKHE-AOS-AUTH-001-v1",
+        "AOS-AUTH-001/v1",
+        "CONFORMANCE_SPECIFICATION_DRAFT",
+        "COMPUTED_LOCALLY",
+        "VECTORS_NOT_VERIFIED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+        "FREEZE_NOT_AUTHORIZED",
+        "AOS-MICROKERNEL",
+        "seL4",
+        "2 validadores CDDL independentes",
+        "2 bibliotecas Ed25519 independentes",
+        "fixture-envelope",
+        "AOS-AUTH-FX-001..016",
+        "AOS-EFFECT-FX-001..014",
+        "AOS-REC-FX-001..016",
+        CANONICAL_CDDL_SHA256,
+        CANONICAL_AUTH_PAYLOAD_SHA256,
+        CANONICAL_AUTH_PROTECTED_SHA256,
+        CANONICAL_AUTH_SIG_STRUCTURE_SHA256,
+        CANONICAL_AUTH_COSE_SIGN1_SHA256,
+        CANONICAL_EFFECT_RECORD_001_SHA256,
+        CANONICAL_EFFECT_RECORD_002_SHA256,
+    ] {
+        assert!(
+            template_md.contains(required_token),
+            "CONFORMANCE-REPORT-TEMPLATE.md deve conter o marcador normativo obrigatório '{required_token}'"
+        );
+    }
+
+    for i in 1..=10 {
+        assert!(template_md.contains(&format!("CP-I{i:02}")));
+        assert!(template_md.contains(&format!("CP-AC{i:02}")));
+    }
+    for i in 1..=12 {
+        assert!(template_md.contains(&format!("CP-B{i:02}")));
+        assert!(template_md.contains(&format!("AOS-CORE-B{i:02}")));
+    }
+
+    // 2. Carregar e validar docs/contracts/fixtures/aos-cp-fixtures-v0.1.json
+    let fixtures_path = repo_root.join("docs/contracts/fixtures/aos-cp-fixtures-v0.1.json");
+    let fixtures_raw = std::fs::read_to_string(&fixtures_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", fixtures_path.to_string_lossy()));
+    let doc = parse_strict_json_value(&fixtures_raw)
+        .expect("aos-cp-fixtures-v0.1.json deve obedecer JSON estrito");
+
+    assert_eq!(
+        doc.get("package_id").and_then(Value::as_str),
+        Some("ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1")
+    );
+    assert_eq!(
+        doc.get("status").and_then(Value::as_str),
+        Some("GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED")
+    );
+    assert_eq!(
+        doc.get("cddl").and_then(Value::as_str),
+        Some("SPECIFIED_DRAFT_NOT_COMPILED")
+    );
+    assert_eq!(
+        doc.get("implementation").and_then(Value::as_str),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        doc.get("freeze").and_then(Value::as_str),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        doc.get("external_aad_canonical").and_then(Value::as_str),
+        Some("ARKHE-AOS-AUTH-001-v1")
+    );
+    assert_eq!(
+        doc.get("external_aad_legacy_rejected")
+            .and_then(Value::as_str),
+        Some("AOS-AUTH-001/v1")
+    );
+    assert!(doc
+        .get("microkernel_reference_policy")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s.contains("AOS-MICROKERNEL") && s.contains("seL4")));
+    assert_eq!(doc.get("total_fixtures").and_then(Value::as_u64), Some(46));
+
+    // Validar digests canônicos obrigatórios do pacote
+    let digests = doc
+        .get("canonical_digests")
+        .and_then(Value::as_object)
+        .expect("manifesto deve declarar 'canonical_digests'");
+    assert_eq!(
+        digests.get("cddl_sha256").and_then(Value::as_str),
+        Some(CANONICAL_CDDL_SHA256)
+    );
+    for (artifact, expected_bytes, expected_sha) in [
+        (
+            "auth-capability-payload.cbor",
+            319_u64,
+            CANONICAL_AUTH_PAYLOAD_SHA256,
+        ),
+        (
+            "auth-protected-header.cbor",
+            47_u64,
+            CANONICAL_AUTH_PROTECTED_SHA256,
+        ),
+        (
+            "auth-sig-structure.cbor",
+            405_u64,
+            CANONICAL_AUTH_SIG_STRUCTURE_SHA256,
+        ),
+        (
+            "auth-cose-sign1.cbor",
+            439_u64,
+            CANONICAL_AUTH_COSE_SIGN1_SHA256,
+        ),
+    ] {
+        let entry = digests
+            .get(artifact)
+            .and_then(Value::as_object)
+            .unwrap_or_else(|| panic!("canonical_digests deve conter '{artifact}'"));
+        assert_eq!(
+            entry.get("bytes").and_then(Value::as_u64),
+            Some(expected_bytes),
+            "tamanho em bytes divergente para '{artifact}'"
+        );
+        assert_eq!(
+            entry.get("sha256").and_then(Value::as_str),
+            Some(expected_sha),
+            "SHA-256 divergente para '{artifact}'"
+        );
+    }
+    assert_eq!(
+        digests.get("effect-record-001").and_then(Value::as_str),
+        Some(CANONICAL_EFFECT_RECORD_001_SHA256)
+    );
+    assert_eq!(
+        digests.get("effect-record-002").and_then(Value::as_str),
+        Some(CANONICAL_EFFECT_RECORD_002_SHA256)
+    );
+
+    // Validar contrato fixture-envelope (chaves 1..6)
+    let env_schema = doc
+        .get("fixture_envelope_schema")
+        .and_then(Value::as_object)
+        .expect("manifesto deve declarar 'fixture_envelope_schema'");
+    for (k, v) in [
+        ("1", "fixture_id"),
+        ("2", "contract"),
+        ("3", "case"),
+        ("4", "expected_result"),
+        ("5", "subject_bytes"),
+        ("6", "subject_sha256"),
+    ] {
+        assert_eq!(
+            env_schema.get(k).and_then(Value::as_str),
+            Some(v),
+            "fixture_envelope_schema[{k}] deve mapear para '{v}'"
+        );
+    }
+
+    let fixtures = doc
+        .get("fixtures")
+        .and_then(Value::as_array)
+        .expect("campo 'fixtures' deve ser array");
+    assert_eq!(
+        fixtures.len(),
+        46,
+        "catálogo deve conter exatamente 46 fixtures"
+    );
+
+    let mut expected_ids = BTreeSet::new();
+    for i in 1..=16 {
+        expected_ids.insert(format!("AOS-AUTH-FX-{i:03}"));
+        expected_ids.insert(format!("AOS-REC-FX-{i:03}"));
+    }
+    for i in 1..=14 {
+        expected_ids.insert(format!("AOS-EFFECT-FX-{i:03}"));
+    }
+    assert_eq!(expected_ids.len(), 46);
+
+    let allowed_results: BTreeSet<&str> = [
+        "ALLOW",
+        "DENY",
+        "INDETERMINATE",
+        "UNCONFIRMED",
+        "CONTAINMENT",
+        "HALTED",
+    ]
+    .into_iter()
+    .collect();
+
+    let mut seen_ids = BTreeSet::new();
+    for fixture in fixtures {
+        let fixture_id = fixture
+            .get("fixture_id")
+            .and_then(Value::as_str)
+            .expect("fixture-envelope deve conter 1: fixture_id");
+        assert!(
+            seen_ids.insert(fixture_id.to_string()),
+            "ID de fixture duplicado: {fixture_id}"
+        );
+
+        let contract = fixture
+            .get("contract")
+            .and_then(Value::as_str)
+            .expect("fixture-envelope deve conter 2: contract");
+        assert!(
+            matches!(
+                contract,
+                "AOS-AUTH-001" | "AOS-EFFECT-001" | "AOS-RECOVERY-001"
+            ),
+            "contrato inesperado '{contract}' em {fixture_id}"
+        );
+
+        let case_name = fixture
+            .get("case")
+            .and_then(Value::as_str)
+            .expect("fixture-envelope deve conter 3: case");
+        assert!(
+            !case_name.trim().is_empty(),
+            "3: case não pode ser vazio em {fixture_id}"
+        );
+
+        let expected_result = fixture
+            .get("expected_result")
+            .and_then(Value::as_str)
+            .expect("fixture-envelope deve conter 4: expected_result");
+        assert!(
+            allowed_results.contains(expected_result),
+            "4: expected_result inválido '{expected_result}' em {fixture_id}"
+        );
+
+        let subject_bytes_hex = fixture
+            .get("subject_bytes")
+            .and_then(Value::as_str)
+            .expect("fixture-envelope deve conter 5: subject_bytes");
+        let subject_bytes = hex::decode(subject_bytes_hex).unwrap_or_else(|err| {
+            panic!("5: subject_bytes deve ser hex válido em {fixture_id}: {err}")
+        });
+        assert!(
+            !subject_bytes.is_empty(),
+            "5: subject_bytes não pode ser vazio em {fixture_id}"
+        );
+
+        let subject_sha256 = fixture
+            .get("subject_sha256")
+            .and_then(Value::as_str)
+            .expect("fixture-envelope deve conter 6: subject_sha256");
+        let computed_subject_sha256 = sha256_hex_raw(&subject_bytes);
+        assert_eq!(
+            subject_sha256, computed_subject_sha256,
+            "6: subject_sha256 divergente de SHA-256(subject_bytes) em {fixture_id}"
+        );
+
+        let expected_error_code = fixture.get("expected_error_code").and_then(Value::as_str);
+        if expected_result == "ALLOW" {
+            assert!(
+                expected_error_code.is_none(),
+                "fixture ALLOW '{fixture_id}' não deve declarar expected_error_code"
+            );
+        } else {
+            assert!(
+                expected_error_code.is_some_and(|c| !c.trim().is_empty()),
+                "fixture fail-closed '{fixture_id}' deve declarar expected_error_code não vazio"
+            );
+        }
+
+        let scenario = fixture
+            .get("scenario")
+            .expect("fixture deve conter objeto determinístico 'scenario'");
+        assert!(
+            scenario.is_object() && !scenario.as_object().expect("obj").is_empty(),
+            "scenario de '{fixture_id}' deve ser objeto JSON não vazio"
+        );
+
+        // 3. Executar asserções fail-closed por categoria canônica
+        let (actual_result, actual_error) = if fixture_id.starts_with("AOS-AUTH-FX-") {
+            assert_eq!(contract, "AOS-AUTH-001");
+            evaluate_aos_auth_fixture(scenario)
+        } else if fixture_id.starts_with("AOS-EFFECT-FX-") {
+            assert_eq!(contract, "AOS-EFFECT-001");
+            evaluate_aos_effect_fixture(scenario)
+        } else if fixture_id.starts_with("AOS-REC-FX-") {
+            assert_eq!(contract, "AOS-RECOVERY-001");
+            evaluate_aos_rec_fixture(scenario)
+        } else {
+            panic!("categoria desconhecida para fixture '{fixture_id}'");
+        };
+
+        assert_eq!(
+            actual_result, expected_result,
+            "decisão fail-closed divergente na fixture '{fixture_id}'"
+        );
+        assert_eq!(
+            actual_error, expected_error_code,
+            "código de erro fail-closed divergente na fixture '{fixture_id}'"
+        );
+    }
+
+    assert_eq!(
+        seen_ids, expected_ids,
+        "conjunto de IDs deve cobrir exatamente AOS-AUTH-FX-001..016, AOS-EFFECT-FX-001..014 e AOS-REC-FX-001..016"
+    );
+}
+
 #[test]
 fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
     use arkhe_usf::{
         compute_aos_effect_record_hash, sign_aos_cose_sign1, validate_aos_cddl_contract,
-        verify_aos_effect_hash_chain_link, AosCborValue, AosConformanceError, AosCoseSign1Envelope,
-        AosCoseSign1Verifier, DeterministicCbor, AOS_CBOR_PROFILE, AOS_CONFORMANCE_PACKAGE_VERSION,
+        validate_aos_reference_digests_manifest, verify_aos_effect_hash_chain_link, AosCborValue,
+        AosConformanceError, AosCoseSign1Envelope, AosCoseSign1Verifier, DeterministicCbor,
+        AOS_CBOR_PROFILE, AOS_CDDL_REFERENCE_SHA256, AOS_CONFORMANCE_PACKAGE_VERSION,
         AOS_COSE_ALG_EDDSA, AOS_COSE_CONTENT_TYPE, AOS_COSE_EXTERNAL_AAD,
         AOS_COSE_EXTERNAL_AAD_HEX, AOS_COSE_LEGACY_DRAFT_AAD, AOS_DEFAULT_MAX_CBOR_BYTES,
-        AOS_EFFECT_HASH_DOMAIN, AOS_EFFECT_HASH_PROFILE, AOS_EPISTEMIC_STATUS_COMPUTATION,
-        AOS_EPISTEMIC_STATUS_FREEZE, AOS_EPISTEMIC_STATUS_IMPL, AOS_EPISTEMIC_STATUS_SPEC,
-        AOS_EPISTEMIC_STATUS_VECTORS,
+        AOS_EFFECT_HASH_DOMAIN, AOS_EFFECT_HASH_PROFILE, AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE,
+        AOS_EFFECT_RECORD_KEY_RECORD_DIGEST, AOS_EPISTEMIC_CDDL, AOS_EPISTEMIC_FREEZE,
+        AOS_EPISTEMIC_IMPLEMENTATION, AOS_EPISTEMIC_STATUS,
     };
     use std::path::PathBuf;
 
@@ -714,19 +1559,34 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
     validate_aos_cddl_contract(&cddl)
         .expect("CDDL canônico v0.1 deve satisfazer todos os marcadores");
 
-    // Teste negativo: remover marcador obrigatório no CDDL falha fechado.
-    let corrupted_cddl = cddl.replace("ARKHE-AOS-AUTH-001-v1", "REMOVED");
-    assert!(matches!(
-        validate_aos_cddl_contract(&corrupted_cddl),
-        Err(AosConformanceError::CddlContractIncomplete { .. })
-    ));
+    // Testes negativos do CDDL: remover marcadores obrigatórios falha fechado.
+    for required in [
+        "ARKHE-AOS-AUTH-001-v1",
+        AOS_CDDL_REFERENCE_SHA256,
+        "8 => id128,",
+        "22 => idempotency-scope,",
+        "28 => digest256,",
+        "fixture-envelope =",
+    ] {
+        let corrupted_cddl = cddl.replace(required, "REMOVED");
+        assert!(
+            matches!(
+                validate_aos_cddl_contract(&corrupted_cddl),
+                Err(AosConformanceError::CddlContractIncomplete { .. })
+            ),
+            "remover marcador '{required}' do CDDL deve falhar fechado"
+        );
+    }
 
     let vectors_raw = std::fs::read_to_string(&vectors_path)
         .unwrap_or_else(|e| panic!("falha ao ler {}: {e}", vectors_path.display()));
     let vectors: Value =
         serde_json::from_str(&vectors_raw).expect("aos-cp-vectors-v0.1.json deve ser JSON válido");
 
-    // 1. Metadados normativos, estado epistêmico estrito e reconciliação de External AAD.
+    // 1. Validação estrita do manifesto de digests de referência e estados epistêmicos canônicos.
+    validate_aos_reference_digests_manifest(&vectors)
+        .expect("manifesto reference_digests e estados epistêmicos devem bater com o canônico");
+
     assert_eq!(
         vectors["package_id"].as_str(),
         Some(AOS_CONFORMANCE_PACKAGE_VERSION)
@@ -738,24 +1598,20 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
         Some(AOS_EFFECT_HASH_PROFILE)
     );
     assert_eq!(
-        vectors["epistemic_state"]["specification"].as_str(),
-        Some(AOS_EPISTEMIC_STATUS_SPEC)
+        vectors["epistemic_state"]["status"].as_str(),
+        Some(AOS_EPISTEMIC_STATUS)
     );
     assert_eq!(
-        vectors["epistemic_state"]["computation"].as_str(),
-        Some(AOS_EPISTEMIC_STATUS_COMPUTATION)
-    );
-    assert_eq!(
-        vectors["epistemic_state"]["vectors"].as_str(),
-        Some(AOS_EPISTEMIC_STATUS_VECTORS)
+        vectors["epistemic_state"]["cddl"].as_str(),
+        Some(AOS_EPISTEMIC_CDDL)
     );
     assert_eq!(
         vectors["epistemic_state"]["implementation"].as_str(),
-        Some(AOS_EPISTEMIC_STATUS_IMPL)
+        Some(AOS_EPISTEMIC_IMPLEMENTATION)
     );
     assert_eq!(
         vectors["epistemic_state"]["freeze"].as_str(),
-        Some(AOS_EPISTEMIC_STATUS_FREEZE)
+        Some(AOS_EPISTEMIC_FREEZE)
     );
     assert_eq!(
         vectors["external_aad_reconciliation"]["canonical_external_aad_ascii"].as_str(),
@@ -773,6 +1629,30 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
         vectors["external_aad_reconciliation"]["revoked_legacy_draft_aad_ascii"].as_str(),
         Some(AOS_COSE_LEGACY_DRAFT_AAD)
     );
+
+    // Negativos do manifesto de referência: promoção indevida ou adulteração de digest falha fechado.
+    let mut promoted_status = vectors.clone();
+    promoted_status["epistemic_state"]["status"] = Value::String("VERIFIED".to_string());
+    assert!(matches!(
+        validate_aos_reference_digests_manifest(&promoted_status),
+        Err(AosConformanceError::ReferenceManifestMismatch { .. })
+    ));
+
+    let mut tampered_auth_digest = vectors.clone();
+    tampered_auth_digest["reference_digests"]["auth-vector-manifest"]["auth-cose-sign1.cbor"]
+        ["sha256"] = Value::String("00".repeat(32));
+    assert!(matches!(
+        validate_aos_reference_digests_manifest(&tampered_auth_digest),
+        Err(AosConformanceError::ReferenceManifestMismatch { .. })
+    ));
+
+    let mut tampered_effect_digest = vectors.clone();
+    tampered_effect_digest["reference_digests"]["effect-hash-chain-manifest"]
+        ["effect-record-002"]["sha256"] = Value::String("ff".repeat(32));
+    assert!(matches!(
+        validate_aos_reference_digests_manifest(&tampered_effect_digest),
+        Err(AosConformanceError::ReferenceManifestMismatch { .. })
+    ));
 
     // 2. Primitivos CBOR determinísticos (`AOS-CBOR-C14N-1`).
     let primitives = vectors["cbor_primitives"]
@@ -846,23 +1726,29 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
         })
     ));
 
-    // 4. Vetores COSE_Sign1 (299B, 385B, 419B) com Ed25519 puro e External AAD canônico.
+    // 4. Vetores determinísticos locais COSE_Sign1 com Ed25519 puro, External AAD canônico
+    //    e `resource-scope` contendo `8: id128` (16B) e `9: uint`.
     let cose_vectors = vectors["cose_sign1_vectors"]
         .as_array()
         .expect("cose_sign1_vectors deve ser array");
     assert_eq!(cose_vectors.len(), 3);
-    let mut observed_sizes = Vec::new();
     for vec_entry in cose_vectors {
         let id = vec_entry["id"].as_str().expect("id COSE");
         assert_eq!(
             vec_entry["computation_status"].as_str(),
-            Some(AOS_EPISTEMIC_STATUS_COMPUTATION)
+            Some(AOS_EPISTEMIC_STATUS)
         );
         let expected_len = vec_entry["byte_length"].as_u64().expect("byte_length") as usize;
         let raw_env =
             hex::decode(vec_entry["cose_sign1_cbor_hex"].as_str().expect("cose hex")).unwrap();
         assert_eq!(raw_env.len(), expected_len, "tamanho exato em {id}");
-        observed_sizes.push(raw_env.len());
+        assert_eq!(
+            sha256_digest(&raw_env),
+            format!(
+                "sha256:{}",
+                vec_entry["cose_sign1_sha256_hex"].as_str().unwrap()
+            )
+        );
 
         let env = AosCoseSign1Envelope::decode_det_cbor(&raw_env, AOS_DEFAULT_MAX_CBOR_BYTES)
             .unwrap_or_else(|e| panic!("falha ao decodificar envelope COSE {id}: {e}"));
@@ -871,6 +1757,40 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
         assert_eq!(env.protected_header.content_type, AOS_COSE_CONTENT_TYPE);
         let expected_kid = hex::decode(vec_entry["kid_hex"].as_str().expect("kid_hex")).unwrap();
         assert_eq!(env.protected_header.kid, expected_kid);
+
+        // Valida `resource-scope` no payload: chave 8 deve ser `id128` (bstr 16B) e chave 9 `uint`.
+        let payload_val =
+            AosCborValue::decode_det_cbor(&env.payload_raw, AOS_DEFAULT_MAX_CBOR_BYTES)
+                .expect("payload DetCBOR válido");
+        let AosCborValue::Map(cap_entries) = payload_val else {
+            panic!("capability-payload deve ser mapa em {id}");
+        };
+        let scopes = cap_entries
+            .iter()
+            .find(|(k, _)| *k == 13)
+            .and_then(|(_, v)| match v {
+                AosCborValue::Array(arr) => Some(arr),
+                _ => None,
+            })
+            .expect("campo 13 (scopes) presente");
+        assert!(!scopes.is_empty());
+        for scope in scopes {
+            let AosCborValue::Map(scope_entries) = scope else {
+                panic!("resource-scope deve ser mapa em {id}");
+            };
+            assert!(
+                scope_entries
+                    .iter()
+                    .any(|(k, v)| *k == 8 && matches!(v, AosCborValue::Bytes(b) if b.len() == 16)),
+                "resource-scope em {id} deve conter 8 => id128 (bstr 16B)"
+            );
+            assert!(
+                scope_entries
+                    .iter()
+                    .any(|(k, v)| *k == 9 && matches!(v, AosCborValue::Int(n) if *n >= 0)),
+                "resource-scope em {id} deve conter 9 => uint"
+            );
+        }
 
         let expected_sig_struct = hex::decode(
             vec_entry["sig_structure_cbor_hex"]
@@ -922,13 +1842,12 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
             Err(AosConformanceError::InvalidSignature { .. })
         ));
     }
-    assert_eq!(observed_sizes, vec![299, 385, 419]);
 
     // 5. Vetor `revocation-snapshot`.
     let rev = &vectors["revocation_snapshot_vector"];
     assert_eq!(
         rev["computation_status"].as_str(),
-        Some(AOS_EPISTEMIC_STATUS_COMPUTATION)
+        Some(AOS_EPISTEMIC_STATUS)
     );
     let rev_raw = hex::decode(rev["cbor_hex"].as_str().unwrap()).unwrap();
     assert_eq!(rev_raw.len(), rev["byte_length"].as_u64().unwrap() as usize);
@@ -949,7 +1868,8 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
         format!("sha256:{}", rev["sha256_hex"].as_str().unwrap())
     );
 
-    // 6. Vetores do hash chain do Effect Ledger (`AOS-EFFECT-HASH-1`, registros 1 e 2).
+    // 6. Vetores locais do hash chain (`effect-record` 28 campos, chave 22 = idempotency-scope,
+    //    chave 28 = record_digest excluída do preimage).
     let chain = &vectors["effect_hash_chain_vectors"];
     assert_eq!(
         chain["domain_separator_ascii"].as_str().unwrap().as_bytes(),
@@ -962,7 +1882,7 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
     for (idx, rec) in records.iter().enumerate() {
         assert_eq!(
             rec["computation_status"].as_str(),
-            Some(AOS_EPISTEMIC_STATUS_COMPUTATION)
+            Some(AOS_EPISTEMIC_STATUS)
         );
         assert_eq!(rec["ledger_sequence"].as_u64(), Some((idx + 1) as u64));
         let prev_hex: [u8; 32] = hex::decode(rec["previous_record_hash_hex"].as_str().unwrap())
@@ -971,6 +1891,11 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
             .unwrap();
         assert_eq!(prev_hex, expected_prev);
 
+        let preimage_cbor = hex::decode(rec["preimage_det_cbor_hex"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            preimage_cbor.len(),
+            rec["preimage_byte_length"].as_u64().unwrap() as usize
+        );
         let rec_cbor = hex::decode(rec["record_det_cbor_hex"].as_str().unwrap()).unwrap();
         assert_eq!(
             rec_cbor.len(),
@@ -983,14 +1908,19 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
 
         let verified_hash =
             verify_aos_effect_hash_chain_link(&rec_cbor, &expected_prev, &expected_hash)
-                .expect("elo do hash chain deve verificar");
+                .expect("elo do hash chain effect-record deve verificar");
         assert_eq!(verified_hash, expected_hash);
+        // Exclusão da chave 28 (record_digest): hash sobre registro completo == hash sobre preimage.
+        assert_eq!(
+            compute_aos_effect_record_hash(&preimage_cbor).unwrap(),
+            expected_hash
+        );
         assert_eq!(
             compute_aos_effect_record_hash(&rec_cbor).unwrap(),
             expected_hash
         );
 
-        // Negativo: hash anterior adulterado DEVE falhar.
+        // Negativo 1: previous_record_digest adulterado DEVE falhar.
         let mut wrong_prev = expected_prev;
         wrong_prev[0] ^= 0xff;
         assert!(matches!(
@@ -998,6 +1928,90 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
             Err(AosConformanceError::HashChainMismatch { .. })
         ));
 
+        // Negativo 2: remover chave 22 (idempotency-scope) DEVE falhar.
+        if let AosCborValue::Map(entries) =
+            AosCborValue::decode_det_cbor(&rec_cbor, AOS_DEFAULT_MAX_CBOR_BYTES).unwrap()
+        {
+            let without_idemp: Vec<(i64, AosCborValue)> = entries
+                .iter()
+                .filter(|(k, _)| *k != AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE)
+                .cloned()
+                .collect();
+            let missing_idemp_bytes = AosCborValue::Map(without_idemp).encode_det_cbor().unwrap();
+            assert!(matches!(
+                verify_aos_effect_hash_chain_link(
+                    &missing_idemp_bytes,
+                    &expected_prev,
+                    &expected_hash
+                ),
+                Err(AosConformanceError::HashChainMismatch { .. })
+            ));
+
+            // Negativo 3: corromper chave 28 (record_digest) embutida DEVE falhar.
+            let tampered_digest_entries: Vec<(i64, AosCborValue)> = entries
+                .into_iter()
+                .map(|(k, v)| {
+                    if k == AOS_EFFECT_RECORD_KEY_RECORD_DIGEST {
+                        (k, AosCborValue::Bytes(vec![0xaa; 32]))
+                    } else {
+                        (k, v)
+                    }
+                })
+                .collect();
+            let tampered_digest_bytes = AosCborValue::Map(tampered_digest_entries)
+                .encode_det_cbor()
+                .unwrap();
+            assert!(matches!(
+                verify_aos_effect_hash_chain_link(
+                    &tampered_digest_bytes,
+                    &expected_prev,
+                    &expected_hash
+                ),
+                Err(AosConformanceError::HashChainMismatch { .. })
+            ));
+        }
+
         expected_prev = verified_hash;
     }
+
+    // 7. Vetor `fixture-envelope` (chaves 1..=6).
+    let fx = &vectors["fixture_envelope_vector"];
+    assert_eq!(
+        fx["computation_status"].as_str(),
+        Some(AOS_EPISTEMIC_STATUS)
+    );
+    let fx_raw = hex::decode(fx["cbor_hex"].as_str().unwrap()).unwrap();
+    assert_eq!(fx_raw.len(), fx["byte_length"].as_u64().unwrap() as usize);
+    let AosCborValue::Map(fx_entries) =
+        AosCborValue::decode_det_cbor(&fx_raw, AOS_DEFAULT_MAX_CBOR_BYTES)
+            .expect("fixture-envelope DetCBOR válido")
+    else {
+        panic!("fixture-envelope deve ser mapa");
+    };
+    let fx_keys: Vec<i64> = fx_entries.iter().map(|(k, _)| *k).collect();
+    assert_eq!(fx_keys, vec![1, 2, 3, 4, 5, 6]);
+    let subject_bytes = fx_entries
+        .iter()
+        .find(|(k, _)| *k == 5)
+        .and_then(|(_, v)| match v {
+            AosCborValue::Bytes(b) => Some(b.as_slice()),
+            _ => None,
+        })
+        .expect("chave 5 (subject_bytes)");
+    let subject_sha256 = fx_entries
+        .iter()
+        .find(|(k, _)| *k == 6)
+        .and_then(|(_, v)| match v {
+            AosCborValue::Bytes(b) => Some(b.as_slice()),
+            _ => None,
+        })
+        .expect("chave 6 (subject_sha256)");
+    assert_eq!(
+        sha256_digest(subject_bytes),
+        format!("sha256:{}", hex::encode(subject_sha256))
+    );
+    assert_eq!(
+        hex::encode(subject_sha256),
+        fx["subject_sha256_hex"].as_str().unwrap()
+    );
 }

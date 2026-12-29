@@ -3,7 +3,13 @@ pub mod recovery;
 pub mod rotation;
 
 pub use entry::WalEntry;
-pub use recovery::recover;
+pub use recovery::{
+    can_auto_replay_after_crash, compute_ledger_head_digest, reconcile_effect_after_crash, recover,
+    recover_with_context, DispatchRequest, EffectIntentRecord, EffectStatus, IdempotencyMode,
+    OsSystemState, ReconciliationAction, ReconciliationEntry, RecoveryAuditEvent, RecoveryContext,
+    RecoveryError, RecoveryExitChecklist, RecoveryReport, RecoveryRequest, SystemTransitionReceipt,
+    WalRecoveryOutcome, AOS_RECOVERY_CONTRACT_VERSION,
+};
 pub use rotation::WalConfig;
 
 use std::fmt;
@@ -17,9 +23,9 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBeha
 
 use crate::index::sqlite::{SqliteIndex, INDEX_SCHEMA_SQL};
 use crate::record::{
-    DurableIntentConfirmation, EffectChainSummary, EffectIntentRecord, EffectLedgerError,
-    EffectLedgerPort, EffectState, EffectTransitionRecord, IdempotencyMode,
-    IdempotencyRecordSnapshot, SignedOutcomeReport,
+    DurableIntentConfirmation, EffectChainSummary, EffectIntentRecord as LedgerEffectIntentRecord,
+    EffectLedgerError, EffectLedgerPort, EffectState, EffectTransitionRecord,
+    IdempotencyMode as LedgerIdempotencyMode, IdempotencyRecordSnapshot, SignedOutcomeReport,
 };
 
 /// Nome do banco SQLite embutido utilizado pelo `WriteAheadLog` e `SqliteIndex`.
@@ -237,7 +243,22 @@ impl WriteAheadLog {
                 )
             })?;
             let path = self.config.dir.join(format!("wal.{idx}"));
-            let segment_payloads = recovery::recover(&path)?;
+            let outcome = recovery::recover(&path)?;
+            if matches!(
+                outcome.report.resulting_state,
+                OsSystemState::Halted | OsSystemState::Containment
+            ) || !outcome.report.exit_checklist.ledger_integrity_verified
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "falha fail-closed na recuperação do segmento WAL legado wal.{idx}: estado {:?} (eventos={})",
+                        outcome.report.resulting_state,
+                        outcome.report.audit_events.len()
+                    ),
+                ));
+            }
+            let segment_payloads = outcome.payloads;
             let content_hash = compute_legacy_segment_hash(&segment_payloads);
             segments.push(RecoveredLegacySegment {
                 idx,
@@ -502,7 +523,7 @@ impl WormgraphEffectLedger {
     fn load_intent_in_conn(
         conn: &Connection,
         effect_id: &str,
-    ) -> Result<Option<EffectIntentRecord>, EffectLedgerError> {
+    ) -> Result<Option<LedgerEffectIntentRecord>, EffectLedgerError> {
         let row = conn
             .query_row(
                 "SELECT effect_id, message_id, idempotency_key, idempotency_mode, sequence_no,
@@ -563,11 +584,11 @@ impl WormgraphEffectLedger {
             })?;
         let record_digest = bytes_to_digest32(&digest_vec, &effect_id, sequence_no)?;
 
-        Ok(Some(EffectIntentRecord {
+        Ok(Some(LedgerEffectIntentRecord {
             effect_id,
             message_id,
             idempotency_key,
-            idempotency_mode: IdempotencyMode::from_canonical_str(&idempotency_mode_raw)?,
+            idempotency_mode: LedgerIdempotencyMode::from_canonical_str(&idempotency_mode_raw)?,
             sequence_no,
             state: EffectState::from_canonical_str(&state_raw)?,
             arguments_digest,
@@ -641,7 +662,7 @@ impl WormgraphEffectLedger {
     }
 
     fn verify_chain_slices(
-        intent: &EffectIntentRecord,
+        intent: &LedgerEffectIntentRecord,
         transitions: &[EffectTransitionRecord],
     ) -> Result<EffectChainSummary, EffectLedgerError> {
         intent.validate()?;
@@ -712,7 +733,7 @@ impl WormgraphEffectLedger {
 impl EffectLedgerPort for WormgraphEffectLedger {
     fn persist_intent_durable(
         &self,
-        intent: &EffectIntentRecord,
+        intent: &LedgerEffectIntentRecord,
     ) -> Result<DurableIntentConfirmation, EffectLedgerError> {
         intent.validate()?;
         let wal_payload =
@@ -1189,7 +1210,8 @@ impl EffectLedgerPort for WormgraphEffectLedger {
     fn get_effect_history(
         &self,
         effect_id: &str,
-    ) -> Result<Option<(EffectIntentRecord, Vec<EffectTransitionRecord>)>, EffectLedgerError> {
+    ) -> Result<Option<(LedgerEffectIntentRecord, Vec<EffectTransitionRecord>)>, EffectLedgerError>
+    {
         let conn = self
             .wal
             .conn
@@ -1210,7 +1232,7 @@ impl EffectLedgerPort for WormgraphEffectLedger {
 /// de `INTENT_DURABLE` (`fsync_confirmed == true`) e leitura verificada no ledger em disco.
 pub fn dispatch_after_durable_intent<L, F, T, E>(
     ledger: &L,
-    intent: &EffectIntentRecord,
+    intent: &LedgerEffectIntentRecord,
     executor: F,
 ) -> Result<(DurableIntentConfirmation, T), EffectLedgerError>
 where

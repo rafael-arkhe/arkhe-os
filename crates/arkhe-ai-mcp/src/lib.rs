@@ -8,6 +8,7 @@ mod rpc_types;
 pub mod server;
 pub mod session;
 pub mod stdio;
+pub mod strict_json;
 
 #[cfg(test)]
 mod tests {

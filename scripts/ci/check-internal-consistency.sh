@@ -255,14 +255,21 @@ if [ "$dockerfile_root_violation" -ne 0 ]; then
     exit 1
 fi
 
-# 9. Verificar endurecimento dos Dockerfiles de produção (distroless nonroot sem bash/curl)
-echo "9. Verificando endurecimento distroless não-root em Dockerfile, Dockerfile.mcp e Dockerfile.all..."
+# 9. Verificar endurecimento dos Dockerfiles de produção (distroless nonroot, HEALTHCHECK --probe-readyz, sem bash/curl)
+echo "9. Verificando endurecimento distroless não-root e HEALTHCHECK (--probe-readyz) em Dockerfile, Dockerfile.mcp e Dockerfile.all..."
 dockerfile_errors=0
 
 check_prod_dockerfile() {
     local df_name="$1"
+    local required="${2:-false}"
     local df_path="$REPO_ROOT/$df_name"
-    [ -f "$df_path" ] || return 0
+    if [ ! -f "$df_path" ]; then
+        if [ "$required" = "true" ]; then
+            echo "Erro: FAIL_CLOSED: '$df_name' obrigatório não encontrado!"
+            dockerfile_errors=1
+        fi
+        return 0
+    fi
 
     local final_stage
     final_stage="$(
@@ -328,8 +335,9 @@ check_prod_dockerfile() {
     if [ -z "$final_healthcheck" ] || printf '%s\n' "$final_healthcheck" | grep -Eiq '^HEALTHCHECK[[:space:]]+NONE([[:space:]]|$)'; then
         echo "Erro: FAIL_CLOSED: '$df_name' deve declarar HEALTHCHECK ativo com '--probe-readyz' no estágio final (encontrado: '${final_healthcheck:-<ausente>}')!"
         dockerfile_errors=1
-    elif ! printf '%s\n' "$final_healthcheck" | grep -Eiq '^HEALTHCHECK([[:space:]]+--[a-z-]+=[0-9a-zA-Z]+)*[[:space:]]+CMD[[:space:]]+\[.*"--probe-readyz".*\][[:space:]]*$'; then
-        echo "Erro: FAIL_CLOSED: '$df_name' deve declarar HEALTHCHECK em forma exec (CMD [...]) invocando '--probe-readyz' (encontrado: '$final_healthcheck')!"
+    elif ! printf '%s\n' "$final_healthcheck" | grep -Eiq '^HEALTHCHECK([[:space:]]+--[a-z-]+=[0-9a-zA-Z]+)*[[:space:]]+CMD[[:space:]]*\[[^]]*\]' \
+        || ! printf '%s\n' "$final_healthcheck" | grep -Eq '\[[^]]*"--probe-readyz"[^]]*\]'; then
+        echo "Erro: FAIL_CLOSED: '$df_name' deve declarar HEALTHCHECK em forma exec JSON (CMD [...]) invocando '--probe-readyz' (encontrado: '$final_healthcheck')!"
         dockerfile_errors=1
     else
         case "$df_name" in
@@ -349,9 +357,9 @@ check_prod_dockerfile() {
     fi
 }
 
-for prod_df in Dockerfile Dockerfile.mcp Dockerfile.all; do
-    check_prod_dockerfile "$prod_df"
-done
+check_prod_dockerfile "Dockerfile" "true"
+check_prod_dockerfile "Dockerfile.mcp" "true"
+check_prod_dockerfile "Dockerfile.all" "false"
 
 if [ "$dockerfile_errors" -ne 0 ]; then
     exit 1

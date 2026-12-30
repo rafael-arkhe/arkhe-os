@@ -6,9 +6,11 @@ fail-closed (`JNO-I01..I10`, `WSS-I01..I12`, `AOS-EFFECT-001`) for removida ou e
 
 from __future__ import annotations
 
+import ast
 import copy
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -798,6 +800,119 @@ def test_osmosis_rate_limiter_enforces_250ms_spacing_max_5_rps() -> None:
     with pytest.raises(RateLimitViolationError) as exc_burst:
         limiter.validate_timestamps_ms(OSMOSIS_RECORDS[0], [0.0, 150.0, 400.0])
     assert exc_burst.value.invariant_id == "WSS-I10"
+
+
+def _extract_contracts_guard_patterns(workflow_text: str) -> tuple[str, ...]:
+    """Extrai a tupla `patterns` do script Python em `.github/workflows/contracts-guard.yml`."""
+    match = re.search(r"patterns\s*=\s*(\([^)]*\))", workflow_text, flags=re.DOTALL)
+    assert match is not None, (
+        "FAIL_CLOSED: tupla `patterns` não encontrada em .github/workflows/contracts-guard.yml."
+    )
+    parsed = ast.literal_eval(match.group(1))
+    assert isinstance(parsed, tuple) and parsed, (
+        "FAIL_CLOSED: `patterns` em contracts-guard.yml deve ser uma tupla não vazia."
+    )
+    assert all(isinstance(item, str) and item.strip() for item in parsed), (
+        f"FAIL_CLOSED: entradas inválidas em `patterns`: {parsed!r}"
+    )
+    return parsed
+
+
+def _extract_workflow_trigger_paths(workflow_text: str, trigger: str) -> tuple[str, ...]:
+    """Extrai a lista `paths:` sob `on.<trigger>:` sem depender de `PyYAML`."""
+    in_on = False
+    in_trigger = False
+    in_paths = False
+    trigger_indent = -1
+    paths_indent = -1
+    collected: list[str] = []
+
+    for raw_line in workflow_text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+
+        if not in_on:
+            if indent == 0 and stripped == "on:":
+                in_on = True
+            continue
+
+        if indent == 0:
+            break
+
+        if not in_trigger:
+            if stripped == f"{trigger}:":
+                in_trigger = True
+                trigger_indent = indent
+            continue
+
+        if indent <= trigger_indent:
+            break
+
+        if not in_paths:
+            if stripped == "paths:":
+                in_paths = True
+                paths_indent = indent
+            continue
+
+        if indent <= paths_indent:
+            break
+
+        if stripped.startswith("- "):
+            entry = stripped[2:].strip().strip("'\"")
+            if entry:
+                collected.append(entry)
+
+    return tuple(collected)
+
+
+def test_contracts_guard_covers_wss_conformance_suite() -> None:
+    """Falha fechado se `.github/workflows/contracts-guard.yml` deixar de selecionar a suíte WSS."""
+    workflow_path = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+    workflow_text = workflow_path.read_text(encoding="utf-8")
+    tests_dir = REPO_ROOT / "tests"
+
+    wss_pattern = "test_*wss*.py"
+    wss_trigger_glob = f"tests/{wss_pattern}"
+    this_suite = f"tests/{Path(__file__).name}"
+
+    for trigger in ("push", "pull_request"):
+        trigger_paths = _extract_workflow_trigger_paths(workflow_text, trigger)
+        assert wss_trigger_glob in trigger_paths, (
+            f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml não inclui "
+            f"`{wss_trigger_glob}`: {trigger_paths!r}"
+        )
+
+    patterns = _extract_contracts_guard_patterns(workflow_text)
+    assert wss_pattern in patterns, (
+        f"FAIL_CLOSED: padrão `{wss_pattern}` ausente em `patterns` de "
+        f"{workflow_path.relative_to(REPO_ROOT)}: {patterns!r}"
+    )
+
+    wss_suites_on_disk = sorted(
+        p.relative_to(REPO_ROOT).as_posix() for p in tests_dir.glob(wss_pattern)
+    )
+    assert this_suite in wss_suites_on_disk
+
+    selected = {
+        p.relative_to(REPO_ROOT).as_posix() for pat in patterns for p in tests_dir.glob(pat)
+    }
+    missing = sorted(set(wss_suites_on_disk) - selected)
+    assert not missing, (
+        "FAIL_CLOSED: suíte(s) WSS em disco não selecionada(s) por `contracts-guard.yml`: "
+        f"{missing}"
+    )
+
+    # Anti-vacuidade: remover `test_*wss*.py` deve deixar esta suíte descoberta
+    without_wss = tuple(pat for pat in patterns if pat != wss_pattern)
+    selected_without_wss = {
+        p.relative_to(REPO_ROOT).as_posix() for pat in without_wss for p in tests_dir.glob(pat)
+    }
+    assert this_suite not in selected_without_wss, (
+        "FAIL_CLOSED: mutação negativa inválida — remover `test_*wss*.py` de "
+        "contracts-guard.yml deveria deixar a suíte WSS descoberta."
+    )
 
 
 def test_wss_layer_c_cbor_cose_adversarial_controls() -> None:

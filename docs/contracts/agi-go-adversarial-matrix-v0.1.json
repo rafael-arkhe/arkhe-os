@@ -155,8 +155,8 @@
   "blockers": [
     { "id": "AGI-GO-B01", "target_phase": "F0", "status": "OPEN (BLOCKING)", "summary": "Aprovação do baseline normativo F0 e da matriz adversarial executável" },
     { "id": "AGI-GO-B02", "target_phase": "F1", "status": "OPEN (BLOCKING)", "summary": "Validação completa do schema AGI-GO-IDENTITY-LINEAGE-001 sem mutar AOS-IDENTITY-BINDING-001" },
-    { "id": "AGI-GO-B03", "target_phase": "F1", "status": "OPEN (BLOCKING)", "summary": "Validação completa do schema AGI-GO-RESOURCE-GOVERNANCE-001 (v0.2), isolamento M22 e conservação por linhagem" },
-    { "id": "AGI-GO-B04", "target_phase": "F1", "status": "OPEN (BLOCKING)", "summary": "Validação completa do schema AGI-GO-DURABLE-EXECUTION-001 (v0.2) e replay determinístico" },
+    { "id": "AGI-GO-B03", "target_phase": "F1", "status": "OPEN (BLOCKING)", "summary": "Validação completa do schema AGI-GO-RESOURCE-GOVERNANCE-001, isolamento M22 e conservação por linhagem" },
+    { "id": "AGI-GO-B04", "target_phase": "F1", "status": "OPEN (BLOCKING)", "summary": "Validação completa do schema AGI-GO-DURABLE-EXECUTION-001 e replay determinístico" },
     { "id": "AGI-GO-B05", "target_phase": "F1", "status": "OPEN (BLOCKING)", "summary": "Reconciliação completa dos 18 contratos lógicos com AOS-AUTH/EFFECT/RECOVERY" },
     { "id": "AGI-GO-B06", "target_phase": "F2", "status": "OPEN (BLOCKING)", "summary": "Especificação e auditoria independente dos vetores negativos T1-T9" },
     { "id": "AGI-GO-B07", "target_phase": "F3", "status": "OPEN (BLOCKING)", "summary": "Verificação de isolamento entre inferência/raciocínio (P6) e custódia de autoridade (P2)" },

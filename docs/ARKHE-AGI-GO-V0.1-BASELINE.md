@@ -231,8 +231,8 @@ Todos os 18 bloqueios permanecem em estado **`OPEN (BLOCKING)`** na Fase `F0`:
 | --- | --- | --- | --- |
 | `AGI-GO-B01` | Aprovação do baseline normativo `F0` e da matriz adversarial executável | `F0` | `OPEN (BLOCKING)` |
 | `AGI-GO-B02` | Validação completa do schema `AGI-GO-IDENTITY-LINEAGE-001` sem mutar `AOS-IDENTITY-BINDING-001` | `F1` | `OPEN (BLOCKING)` |
-| `AGI-GO-B03` | Validação completa do schema `AGI-GO-RESOURCE-GOVERNANCE-001` (v0.2), isolamento (`M22`) e conservação $\Sigma \text{usage} \le \text{budget}$ | `F1` | `OPEN (BLOCKING)` |
-| `AGI-GO-B04` | Validação completa do schema `AGI-GO-DURABLE-EXECUTION-001` (v0.2) e contrato de replay determinístico | `F1` | `OPEN (BLOCKING)` |
+| `AGI-GO-B03` | Validação completa do schema `AGI-GO-RESOURCE-GOVERNANCE-001`, isolamento (`M22`) e conservação $\Sigma \text{usage} \le \text{budget}$ | `F1` | `OPEN (BLOCKING)` |
+| `AGI-GO-B04` | Validação completa do schema `AGI-GO-DURABLE-EXECUTION-001` e contrato de replay determinístico | `F1` | `OPEN (BLOCKING)` |
 | `AGI-GO-B05` | Reconciliação completa dos 18 contratos lógicos com `AOS-AUTH/EFFECT/RECOVERY` | `F1` | `OPEN (BLOCKING)` |
 | `AGI-GO-B06` | Especificação e auditoria independente dos vetores negativos das categorias `T1–T9` | `F2` | `OPEN (BLOCKING)` |
 | `AGI-GO-B07` | Verificação de isolamento físico/lógico entre inferência/raciocínio (`P6`) e custódia de autoridade (`P2`) | `F3` | `OPEN (BLOCKING)` |

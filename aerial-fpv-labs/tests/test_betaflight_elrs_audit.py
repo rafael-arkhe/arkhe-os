@@ -438,3 +438,17 @@ def test_betaflight_last_write_wins_and_malformed_lines_fail_closed() -> None:
     malformed_diff = VALID_5INCH_6S_DIFF_ALL + "\nserial 1 NAO_INT 115200 57600 0 115200\n"
     with pytest.raises(ValueError, match="BF_PARSE_ERROR"):
         parse_betaflight_diff(malformed_diff)
+
+
+def test_aux_slot_collision_overwrites_arm_with_angle() -> None:
+    """Colisão de slot aux 0 sobrescrevendo ARM com ANGLE deve reprovar BF_AUX_ARM_AUX1."""
+    colliding_diff = VALID_5INCH_6S_DIFF_ALL.replace(
+        "aux 1 1 1 1300 1700 0 0",
+        "aux 0 1 1 1300 1700 0 0",
+    )
+
+    result = audit_flight_config(colliding_diff, _valid_elrs_profile_dict())
+    assert result.passed is False
+    assert "BF_AUX_ARM_AUX1" in result.failed_rule_ids
+    assert result.betaflight_summary["arm_on_aux1"] is False
+    assert result.betaflight_summary["angle_mode_configured"] is True

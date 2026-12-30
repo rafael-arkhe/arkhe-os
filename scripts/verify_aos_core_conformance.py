@@ -1,0 +1,763 @@
+#!/usr/bin/env python3
+"""Verificador independente de conformidade Gate G0 (`CP-AC01..AC10`) para `arkhe-os`.
+
+Implementa em Python puro (sem compartilhamento de parser CDDL/CBOR com Rust):
+1. Verificação byte-a-byte de `sha256sum docs/contracts/aos-core-v0.1.cddl` contra
+   `crates/arkhe-usf/src/canonical.rs`, `docs/contracts/vectors/aos-cp-vectors-v0.1.json`,
+   `docs/contracts/fixtures/aos-cp-fixtures-v0.1.json` e `docs/contracts/CONFORMANCE-REPORT-TEMPLATE.md`.
+2. Validador CDDL Independente #2 (parser RFC 8610 de regras + validação estrutural
+   CBOR contra as 8 regras normativas de `aos-core-v0.1.cddl`).
+3. Decoder/Encoder CBOR determinístico independente RFC 8949 (`AOS-CBOR-C14N-1`):
+   rejeita floats, indefinite-length, inteiros não-mínimos, chaves duplicadas,
+   chaves fora de ordem, chaves não inteiras, tags CBOR, truncamento e trailing bytes.
+4. Verificação Ed25519 independente (`alg = -8`, AAD `ARKHE-AOS-AUTH-001-v1`, sem pré-hash):
+   - Biblioteca Ed25519 #2: `cryptography` (OpenSSL);
+   - Biblioteca Ed25519 #3 (obrigatória com `--require-pynacl` em CI): `pynacl` (libsodium).
+
+Observação de disciplina operacional: não utiliza `assert` (seguro sob `python3 -O`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+try:
+    from nacl.exceptions import BadSignatureError
+    from nacl.signing import VerifyKey as NaclVerifyKey
+
+    HAS_PYNACL = True
+except ImportError:
+    BadSignatureError = Exception  # type: ignore[assignment,misc]
+    NaclVerifyKey = None  # type: ignore[assignment]
+    HAS_PYNACL = False
+
+
+CANONICAL_AAD = b"ARKHE-AOS-AUTH-001-v1"
+CANONICAL_AAD_HEX = "41524b48452d414f532d415554482d3030312d7631"
+LEGACY_AAD = b"AOS-AUTH-001/v1"
+CONTENT_TYPE = "application/aos-capability+cbor"
+EFFECT_DOMAIN = b"ARKHE/AOS-EFFECT/RECORD/v1"
+MAX_CBOR_BYTES = 65_536
+MAX_CBOR_DEPTH = 32
+
+
+class ConformanceError(RuntimeError):
+    """Erro fail-closed de verificação independente de conformidade."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+
+
+def fail(code: str, message: str) -> None:
+    raise ConformanceError(code, message)
+
+
+def enc_cbor_uint(major: int, val: int) -> bytes:
+    prefix = major << 5
+    if val <= 23:
+        return bytes([prefix | val])
+    if val <= 0xFF:
+        return bytes([prefix | 24, val])
+    if val <= 0xFFFF:
+        return bytes([prefix | 25]) + val.to_bytes(2, "big")
+    if val <= 0xFFFFFFFF:
+        return bytes([prefix | 26]) + val.to_bytes(4, "big")
+    return bytes([prefix | 27]) + val.to_bytes(8, "big")
+
+
+def encode_det_cbor(value: Any, depth: int = 0) -> bytes:
+    if depth > MAX_CBOR_DEPTH:
+        fail("ERR_AOS_MAX_DEPTH_EXCEEDED", f"profundidade > {MAX_CBOR_DEPTH}")
+    if isinstance(value, bool):
+        return b"\xf5" if value else b"\xf4"
+    if value is None:
+        return b"\xf6"
+    if isinstance(value, int):
+        if value >= 0:
+            return enc_cbor_uint(0, value)
+        return enc_cbor_uint(1, -1 - value)
+    if isinstance(value, bytes):
+        return enc_cbor_uint(2, len(value)) + value
+    if isinstance(value, str):
+        raw = value.encode("utf-8")
+        return enc_cbor_uint(3, len(raw)) + raw
+    if isinstance(value, list):
+        return enc_cbor_uint(4, len(value)) + b"".join(
+            encode_det_cbor(item, depth + 1) for item in value
+        )
+    if isinstance(value, dict):
+        encoded_pairs: list[tuple[bytes, int, bytes]] = []
+        for k, v in value.items():
+            if not isinstance(k, int) or isinstance(k, bool):
+                fail("ERR_AOS_NON_INTEGER_MAP_KEY", f"chave não inteira: {k!r}")
+            encoded_pairs.append((encode_det_cbor(k, depth + 1), k, encode_det_cbor(v, depth + 1)))
+        encoded_pairs.sort(key=lambda item: item[0])
+        for idx in range(1, len(encoded_pairs)):
+            if encoded_pairs[idx - 1][0] == encoded_pairs[idx][0]:
+                fail("ERR_AOS_DUPLICATE_MAP_KEY", f"chave duplicada: {encoded_pairs[idx][1]}")
+        return enc_cbor_uint(5, len(encoded_pairs)) + b"".join(
+            k_bytes + v_bytes for k_bytes, _, v_bytes in encoded_pairs
+        )
+    fail("ERR_AOS_UNSUPPORTED_TYPE", f"tipo não suportado em DetCBOR: {type(value).__name__}")
+    raise AssertionError("unreachable")
+
+
+def _read_arg(buf: bytes, pos: int) -> tuple[int, int, int]:
+    if pos >= len(buf):
+        fail("ERR_AOS_TRUNCATED_INPUT", f"truncado em {pos}")
+    initial = buf[pos]
+    pos += 1
+    major = initial >> 5
+    ai = initial & 0x1F
+    if ai == 31:
+        fail("ERR_AOS_INDEFINITE_LENGTH", f"indefinite-length proibido em {pos - 1}")
+    if major == 7:
+        return major, ai, pos
+    if ai <= 23:
+        return major, ai, pos
+    if ai == 24:
+        if pos + 1 > len(buf):
+            fail("ERR_AOS_TRUNCATED_INPUT", f"truncado em {pos}")
+        val = buf[pos]
+        if val < 24:
+            fail("ERR_AOS_NON_CANONICAL_INT", f"inteiro não mínimo em {pos - 1}")
+        return major, val, pos + 1
+    if ai == 25:
+        if pos + 2 > len(buf):
+            fail("ERR_AOS_TRUNCATED_INPUT", f"truncado em {pos}")
+        val = int.from_bytes(buf[pos : pos + 2], "big")
+        if val <= 0xFF:
+            fail("ERR_AOS_NON_CANONICAL_INT", f"inteiro não mínimo em {pos - 1}")
+        return major, val, pos + 2
+    if ai == 26:
+        if pos + 4 > len(buf):
+            fail("ERR_AOS_TRUNCATED_INPUT", f"truncado em {pos}")
+        val = int.from_bytes(buf[pos : pos + 4], "big")
+        if val <= 0xFFFF:
+            fail("ERR_AOS_NON_CANONICAL_INT", f"inteiro não mínimo em {pos - 1}")
+        return major, val, pos + 4
+    if ai == 27:
+        if pos + 8 > len(buf):
+            fail("ERR_AOS_TRUNCATED_INPUT", f"truncado em {pos}")
+        val = int.from_bytes(buf[pos : pos + 8], "big")
+        if val <= 0xFFFFFFFF:
+            fail("ERR_AOS_NON_CANONICAL_INT", f"inteiro não mínimo em {pos - 1}")
+        return major, val, pos + 8
+    fail("ERR_AOS_NON_CANONICAL_INT", f"additional info inválido {ai} em {pos - 1}")
+    raise AssertionError("unreachable")
+
+
+def _decode_item(buf: bytes, pos: int, depth: int) -> tuple[Any, int]:
+    if depth > MAX_CBOR_DEPTH:
+        fail("ERR_AOS_MAX_DEPTH_EXCEEDED", f"profundidade > {MAX_CBOR_DEPTH}")
+    major, val, pos = _read_arg(buf, pos)
+    if major == 0:
+        return val, pos
+    if major == 1:
+        return -1 - val, pos
+    if major == 2:
+        if pos + val > len(buf):
+            fail("ERR_AOS_TRUNCATED_INPUT", f"bstr truncado em {pos}")
+        return buf[pos : pos + val], pos + val
+    if major == 3:
+        if pos + val > len(buf):
+            fail("ERR_AOS_TRUNCATED_INPUT", f"tstr truncado em {pos}")
+        try:
+            text = buf[pos : pos + val].decode("utf-8")
+        except UnicodeDecodeError as exc:
+            fail("ERR_AOS_INVALID_UTF8", str(exc))
+        return text, pos + val
+    if major == 4:
+        arr: list[Any] = []
+        for _ in range(val):
+            item, pos = _decode_item(buf, pos, depth + 1)
+            arr.append(item)
+        return arr, pos
+    if major == 5:
+        out: dict[int, Any] = {}
+        prev_key_bytes: bytes | None = None
+        for _ in range(val):
+            k_start = pos
+            key, pos = _decode_item(buf, pos, depth + 1)
+            k_bytes = buf[k_start:pos]
+            if not isinstance(key, int) or isinstance(key, bool):
+                fail("ERR_AOS_NON_INTEGER_MAP_KEY", f"chave não inteira: {key!r}")
+            if prev_key_bytes is not None:
+                if k_bytes == prev_key_bytes:
+                    fail("ERR_AOS_DUPLICATE_MAP_KEY", f"chave duplicada: {key}")
+                if k_bytes < prev_key_bytes:
+                    fail("ERR_AOS_UNSORTED_MAP_KEYS", f"chaves fora de ordem na chave {key}")
+            prev_key_bytes = k_bytes
+            v_item, pos = _decode_item(buf, pos, depth + 1)
+            out[key] = v_item
+        return out, pos
+    if major == 6:
+        fail("ERR_AOS_TAG_FORBIDDEN", f"tag CBOR {val} proibida")
+    if major == 7:
+        if val == 20:
+            return False, pos
+        if val == 21:
+            return True, pos
+        if val == 22:
+            return None, pos
+        if val in (25, 26, 27):
+            fail("ERR_AOS_FLOAT_FORBIDDEN", f"float CBOR proibido (ai={val})")
+        fail("ERR_AOS_UNSUPPORTED_SIMPLE", f"valor simples CBOR {val} não permitido")
+    fail("ERR_AOS_UNSUPPORTED_SIMPLE", f"major type inválido {major}")
+    raise AssertionError("unreachable")
+
+
+def decode_det_cbor(raw: bytes, max_bytes: int = MAX_CBOR_BYTES) -> Any:
+    if len(raw) > max_bytes:
+        fail("ERR_AOS_MAX_SIZE_EXCEEDED", f"{len(raw)} > {max_bytes}")
+    value, end = _decode_item(raw, 0, 0)
+    if end != len(raw):
+        fail("ERR_AOS_TRAILING_BYTES", f"{len(raw) - end} byte(s) excedente(s)")
+    if encode_det_cbor(value) != raw:
+        fail("ERR_AOS_ROUND_TRIP_MISMATCH", "reserialização determinística diverge")
+    return value
+
+
+def strip_cddl_comments(cddl_text: str) -> list[str]:
+    lines: list[str] = []
+    for raw in cddl_text.splitlines():
+        in_str = False
+        esc = False
+        cut = len(raw)
+        for idx, ch in enumerate(raw):
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+            elif ch == '"':
+                in_str = True
+            elif ch == ";":
+                cut = idx
+                break
+        cleaned = raw[:cut].strip()
+        if cleaned:
+            lines.append(cleaned)
+    return lines
+
+
+def parse_cddl_rules_independent(cddl_text: str) -> dict[str, str]:
+    """Parser RFC 8610 independente em Python para `docs/contracts/aos-core-v0.1.cddl`."""
+    rules: dict[str, str] = {}
+    name: str | None = None
+    body_parts: list[str] = []
+    brace = 0
+    bracket = 0
+
+    def flush() -> None:
+        nonlocal name, body_parts
+        if name is not None:
+            joined = "\n".join(body_parts).strip()
+            if not joined:
+                fail("ERR_CDDL_EMPTY_RULE", f"regra '{name}' vazia")
+            if name in rules:
+                fail("ERR_CDDL_DUPLICATE_RULE", f"regra duplicada '{name}'")
+            rules[name] = joined
+            name = None
+            body_parts = []
+
+    for line in strip_cddl_comments(cddl_text):
+        if brace == 0 and bracket == 0:
+            match = re.match(r"^([A-Za-z0-9_-]+)\s*=\s*(.*)$", line)
+            if match and not match.group(2).startswith(">"):
+                flush()
+                name = match.group(1)
+                rhs = match.group(2).strip()
+                body_parts = [rhs]
+                brace += rhs.count("{") - rhs.count("}")
+                bracket += rhs.count("[") - rhs.count("]")
+                if brace < 0 or bracket < 0:
+                    fail("ERR_CDDL_UNBALANCED", f"delimitadores desbalanceados em '{name}'")
+                if brace == 0 and bracket == 0:
+                    flush()
+                continue
+        if name is None:
+            fail("ERR_CDDL_STRAY_LINE", f"linha fora de regra CDDL: {line}")
+        body_parts.append(line)
+        brace += line.count("{") - line.count("}")
+        bracket += line.count("[") - line.count("]")
+        if brace < 0 or bracket < 0:
+            fail("ERR_CDDL_UNBALANCED", f"delimitadores desbalanceados em '{name}'")
+        if brace == 0 and bracket == 0:
+            flush()
+
+    if brace != 0 or bracket != 0 or name is not None:
+        fail("ERR_CDDL_UNCLOSED", "regra CDDL não fechada ao final do arquivo")
+    return rules
+
+
+def parse_cddl_map_spec(rule_name: str, body: str) -> dict[int, tuple[bool, str]]:
+    if not (body.startswith("{") and body.endswith("}")):
+        fail("ERR_CDDL_NOT_MAP", f"regra '{rule_name}' não é mapa CDDL")
+    inner = body[1:-1]
+    spec: dict[int, tuple[bool, str]] = {}
+    for raw_item in inner.splitlines():
+        item = raw_item.strip().rstrip(",").strip()
+        if not item:
+            continue
+        opt = item.startswith("?")
+        if opt:
+            item = item[1:].strip()
+        if "=>" not in item:
+            fail("ERR_CDDL_BAD_ENTRY", f"entrada inválida em '{rule_name}': {item}")
+        k_str, ty_str = item.split("=>", 1)
+        try:
+            k_int = int(k_str.strip())
+        except ValueError as exc:
+            fail("ERR_CDDL_NON_INT_KEY", f"chave não inteira em '{rule_name}': {exc}")
+        spec[k_int] = (opt, ty_str.strip())
+    return spec
+
+
+def validate_cddl_grammar_independent(cddl_text: str) -> dict[str, str]:
+    rules = parse_cddl_rules_independent(cddl_text)
+    required_rules = (
+        "id128",
+        "digest256",
+        "ed25519-sig",
+        "kid-bytes",
+        "aos-cose-protected-map",
+        "aos-cose-unprotected-map",
+        "aos-cose-sign1",
+        "aos-cose-sig-structure",
+        "resource-scope",
+        "capability-payload",
+        "revocation-entry",
+        "revocation-snapshot",
+        "idempotency-scope",
+        "effect-state-code",
+        "effect-record",
+        "effect-checkpoint",
+        "external-status-query",
+        "external-status-response",
+        "fixture-envelope",
+    )
+    for rname in required_rules:
+        if rname not in rules:
+            fail("ERR_CDDL_MISSING_RULE", f"regra obrigatória ausente: '{rname}'")
+
+    prot = parse_cddl_map_spec("aos-cose-protected-map", rules["aos-cose-protected-map"])
+    if (
+        prot.get(1) != (False, "-8")
+        or prot.get(3) != (False, f'"{CONTENT_TYPE}"')
+        or prot.get(4) != (False, "kid-bytes")
+    ):
+        fail("ERR_CDDL_PROTECTED_MAP", "aos-cose-protected-map divergente")
+
+    if f"h'{CANONICAL_AAD_HEX}'" not in rules["aos-cose-sig-structure"]:
+        fail("ERR_CDDL_SIG_STRUCT", "external_aad canônico ausente em aos-cose-sig-structure")
+
+    rs = parse_cddl_map_spec("resource-scope", rules["resource-scope"])
+    if rs.get(8) != (False, "id128") or rs.get(9) != (False, "uint"):
+        fail("ERR_CDDL_RESOURCE_SCOPE", "resource-scope exige 8 => id128 e 9 => uint")
+
+    er = parse_cddl_map_spec("effect-record", rules["effect-record"])
+    if (
+        len(er) != 28
+        or er.get(22) != (False, "idempotency-scope")
+        or er.get(28) != (False, "digest256")
+    ):
+        fail("ERR_CDDL_EFFECT_RECORD", "effect-record deve ter 28 campos com 22 e 28 obrigatórios")
+
+    esq = parse_cddl_map_spec("external-status-query", rules["external-status-query"])
+    if esq.get(10) != (False, "digest256"):
+        fail("ERR_CDDL_EXT_QUERY", "external-status-query exige 10 => digest256")
+
+    esr = parse_cddl_map_spec("external-status-response", rules["external-status-response"])
+    if esr.get(14) != (False, "digest256"):
+        fail("ERR_CDDL_EXT_RESP", "external-status-response exige 14 => digest256")
+
+    return rules
+
+
+def _check_uint(v: Any, ctx: str) -> int:
+    if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+        fail("ERR_CDDL_TYPE", f"{ctx}: esperado uint")
+    return v
+
+
+def _check_bstr(v: Any, min_len: int, max_len: int, ctx: str) -> bytes:
+    if not isinstance(v, bytes) or not (min_len <= len(v) <= max_len):
+        fail("ERR_CDDL_TYPE", f"{ctx}: esperado bstr({min_len}..{max_len})")
+    return v
+
+
+def _check_tstr(v: Any, min_len: int, max_len: int, ctx: str) -> str:
+    if not isinstance(v, str) or not (min_len <= len(v.encode("utf-8")) <= max_len):
+        fail("ERR_CDDL_TYPE", f"{ctx}: esperado tstr({min_len}..{max_len})")
+    return v
+
+
+def _check_map_keys(m: Any, allowed: set[int], required: set[int], ctx: str) -> dict[int, Any]:
+    if not isinstance(m, dict):
+        fail("ERR_CDDL_TYPE", f"{ctx}: esperado mapa")
+    unknown = set(m.keys()) - allowed
+    if unknown:
+        fail("ERR_AOS_UNKNOWN_FIELD", f"{ctx}: campos desconhecidos {sorted(unknown)}")
+    missing = required - set(m.keys())
+    if missing:
+        fail("ERR_CDDL_MISSING_FIELD", f"{ctx}: campos obrigatórios ausentes {sorted(missing)}")
+    return m
+
+
+def validate_cbor_against_rule(raw: bytes, rule_name: str) -> Any:
+    val = decode_det_cbor(raw)
+    if rule_name == "aos-cose-sign1":
+        if not isinstance(val, list) or len(val) != 4:
+            fail("ERR_COSE_ARRAY", "aos-cose-sign1 exige array de 4 elementos")
+        prot_raw, unprotected, payload_raw, sig = val
+        if not isinstance(prot_raw, bytes):
+            fail("ERR_COSE_PROTECTED", "protected deve ser bstr")
+        if unprotected != {}:
+            fail("ERR_COSE_UNPROTECTED", "unprotected deve ser {}")
+        if not isinstance(payload_raw, bytes):
+            fail("ERR_COSE_PAYLOAD", "payload deve ser bstr")
+        _check_bstr(sig, 64, 64, "aos-cose-sign1.signature")
+        prot = _check_map_keys(
+            decode_det_cbor(prot_raw), {1, 3, 4}, {1, 3, 4}, "aos-cose-protected-map"
+        )
+        if prot[1] != -8:
+            fail("ERR_COSE_ALG", f"alg deve ser -8, recebido {prot[1]!r}")
+        if prot[3] != CONTENT_TYPE:
+            fail("ERR_COSE_CT", f"content_type divergente: {prot[3]!r}")
+        _check_bstr(prot[4], 1, 64, "aos-cose-protected-map.4")
+        validate_cbor_against_rule(payload_raw, "capability-payload")
+        return val
+
+    if rule_name == "capability-payload":
+        m = _check_map_keys(
+            val,
+            set(range(1, 17)),
+            {1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14},
+            "capability-payload",
+        )
+        if _check_uint(m[1], "capability-payload.1") != 1:
+            fail("ERR_CDDL_CONST", "capability-payload.1 != 1")
+        for k in (2, 3, 4):
+            _check_bstr(m[k], 16, 16, f"capability-payload.{k}")
+        if 5 in m:
+            _check_bstr(m[5], 16, 16, "capability-payload.5")
+        for k in (6, 7, 8, 9, 10, 11):
+            _check_uint(m[k], f"capability-payload.{k}")
+        _check_bstr(m[12], 32, 32, "capability-payload.12")
+        if not isinstance(m[13], list) or not m[13]:
+            fail("ERR_CDDL_TYPE", "capability-payload.13 deve ser [+ resource-scope]")
+        for scope in m[13]:
+            sm = _check_map_keys(scope, set(range(1, 10)), {1, 2, 3, 4, 8, 9}, "resource-scope")
+            _check_tstr(sm[1], 1, 128, "resource-scope.1")
+            _check_tstr(sm[2], 1, 512, "resource-scope.2")
+            if not isinstance(sm[3], list) or not sm[3]:
+                fail("ERR_CDDL_TYPE", "resource-scope.3 deve ser [+ short-tstr]")
+            for act in sm[3]:
+                _check_tstr(act, 1, 128, "resource-scope.3[]")
+            if not isinstance(sm[4], bool):
+                fail("ERR_CDDL_TYPE", "resource-scope.4 deve ser bool")
+            _check_bstr(sm[8], 16, 16, "resource-scope.8")
+            _check_uint(sm[9], "resource-scope.9")
+        if not isinstance(m[14], bool):
+            fail("ERR_CDDL_TYPE", "capability-payload.14 deve ser bool")
+        return val
+
+    if rule_name == "revocation-snapshot":
+        m = _check_map_keys(val, set(range(1, 11)), set(range(1, 11)), "revocation-snapshot")
+        if _check_uint(m[1], "revocation-snapshot.1") != 1:
+            fail("ERR_CDDL_CONST", "revocation-snapshot.1 != 1")
+        _check_bstr(m[2], 16, 16, "revocation-snapshot.2")
+        _check_bstr(m[3], 16, 16, "revocation-snapshot.3")
+        for k in (4, 5, 6, 7):
+            _check_uint(m[k], f"revocation-snapshot.{k}")
+        _check_bstr(m[8], 32, 32, "revocation-snapshot.8")
+        if not isinstance(m[9], list):
+            fail("ERR_CDDL_TYPE", "revocation-snapshot.9 deve ser lista")
+        _check_bstr(m[10], 32, 32, "revocation-snapshot.10")
+        return val
+
+    if rule_name == "effect-record":
+        req = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 22, 24, 25, 26, 28}
+        m = _check_map_keys(val, set(range(1, 29)), req, "effect-record")
+        if _check_uint(m[1], "effect-record.1") != 1:
+            fail("ERR_CDDL_CONST", "effect-record.1 != 1")
+        if _check_uint(m[17], "effect-record.17") > 5:
+            fail("ERR_CDDL_RANGE", "effect-record.17 fora de 0..=5")
+        idemp = _check_map_keys(m[22], {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5}, "idempotency-scope")
+        _check_bstr(idemp[1], 16, 16, "idempotency-scope.1")
+        _check_tstr(idemp[2], 1, 128, "idempotency-scope.2")
+        _check_tstr(idemp[3], 1, 128, "idempotency-scope.3")
+        _check_bstr(idemp[4], 1, 64, "idempotency-scope.4")
+        _check_tstr(idemp[5], 1, 128, "idempotency-scope.5")
+        _check_bstr(m[25], 1, 64, "effect-record.25")
+        _check_bstr(m[26], 64, 64, "effect-record.26")
+        _check_bstr(m[28], 32, 32, "effect-record.28")
+        return val
+
+    if rule_name == "effect-checkpoint":
+        m = _check_map_keys(val, set(range(1, 12)), set(range(1, 12)), "effect-checkpoint")
+        if _check_uint(m[1], "effect-checkpoint.1") != 1:
+            fail("ERR_CDDL_CONST", "effect-checkpoint.1 != 1")
+        for k in (6, 7, 11):
+            _check_bstr(m[k], 32, 32, f"effect-checkpoint.{k}")
+        return val
+
+    if rule_name == "external-status-query":
+        m = _check_map_keys(val, set(range(1, 12)), set(range(1, 11)), "external-status-query")
+        if _check_uint(m[1], "external-status-query.1") != 1:
+            fail("ERR_CDDL_CONST", "external-status-query.1 != 1")
+        _check_map_keys(m[5], {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5}, "idempotency-scope")
+        _check_bstr(m[10], 32, 32, "external-status-query.10")
+        return val
+
+    if rule_name == "external-status-response":
+        req = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14}
+        m = _check_map_keys(val, set(range(1, 15)), req, "external-status-response")
+        if _check_uint(m[1], "external-status-response.1") != 1:
+            fail("ERR_CDDL_CONST", "external-status-response.1 != 1")
+        if _check_uint(m[6], "external-status-response.6") > 4:
+            fail("ERR_CDDL_RANGE", "external-status-response.6 fora de 0..=4")
+        for k in (11, 12, 14):
+            _check_bstr(m[k], 32, 32, f"external-status-response.{k}")
+        return val
+
+    if rule_name == "fixture-envelope":
+        m = _check_map_keys(val, {1, 2, 3, 4, 5, 6}, {1, 2, 3, 4, 5, 6}, "fixture-envelope")
+        for k in (1, 2, 3, 4):
+            _check_tstr(m[k], 1, 128, f"fixture-envelope.{k}")
+        if not isinstance(m[5], bytes):
+            fail("ERR_CDDL_TYPE", "fixture-envelope.5 deve ser bstr")
+        _check_bstr(m[6], 32, 32, "fixture-envelope.6")
+        return val
+
+    fail("ERR_CDDL_UNKNOWN_RULE", f"regra desconhecida: '{rule_name}'")
+    raise AssertionError("unreachable")
+
+
+def verify_ed25519_all_libs(
+    vk_bytes: bytes,
+    message: bytes,
+    signature: bytes,
+    require_pynacl: bool,
+) -> bool:
+    """Verifica Ed25519 puro em `cryptography` (OpenSSL) e, quando disponível, em `pynacl` (libsodium)."""
+    try:
+        Ed25519PublicKey.from_public_bytes(vk_bytes).verify(signature, message)
+        crypto_ok = True
+    except InvalidSignature:
+        crypto_ok = False
+
+    if require_pynacl and not HAS_PYNACL:
+        fail("ERR_PYNACL_MISSING", "--require-pynacl exigido, mas PyNaCl não está instalado")
+
+    if HAS_PYNACL and NaclVerifyKey is not None:
+        try:
+            NaclVerifyKey(vk_bytes).verify(message, signature)
+            nacl_ok = True
+        except BadSignatureError:
+            nacl_ok = False
+        if crypto_ok != nacl_ok:
+            fail(
+                "ERR_ED25519_LIB_DIVERGENCE",
+                f"divergência entre cryptography ({crypto_ok}) e PyNaCl ({nacl_ok})",
+            )
+
+    return crypto_ok
+
+
+def build_cose_sig_structure(cose_raw: bytes, aad: bytes) -> tuple[bytes, bytes]:
+    arr = decode_det_cbor(cose_raw)
+    if not isinstance(arr, list) or len(arr) != 4:
+        fail("ERR_COSE_ENVELOPE", "COSE_Sign1 deve ser array de 4 elementos")
+    prot_raw, _, payload_raw, sig = arr
+    sig_struct = encode_det_cbor(["Signature1", prot_raw, aad, payload_raw])
+    return sig_struct, sig
+
+
+def compute_effect_hash(rec_raw: bytes) -> bytes:
+    rec = decode_det_cbor(rec_raw)
+    if not isinstance(rec, dict):
+        fail("ERR_EFFECT_MAP", "effect-record deve ser mapa")
+    preimage_map = {k: v for k, v in rec.items() if k != 28}
+    preimage = encode_det_cbor(preimage_map)
+    return hashlib.sha256(EFFECT_DOMAIN + b"\x00" + preimage).digest()
+
+
+def verify_all(repo_root: Path, require_pynacl: bool) -> dict[str, Any]:
+    cddl_path = repo_root / "docs/contracts/aos-core-v0.1.cddl"
+    vectors_path = repo_root / "docs/contracts/vectors/aos-cp-vectors-v0.1.json"
+    fixtures_path = repo_root / "docs/contracts/fixtures/aos-cp-fixtures-v0.1.json"
+    template_path = repo_root / "docs/contracts/CONFORMANCE-REPORT-TEMPLATE.md"
+    canonical_rs_path = repo_root / "crates/arkhe-usf/src/canonical.rs"
+
+    # 1. Reconciliação exata de cddl_sha256
+    cddl_bytes = cddl_path.read_bytes()
+    actual_cddl_sha256 = hashlib.sha256(cddl_bytes).hexdigest()
+    cddl_text = cddl_bytes.decode("utf-8")
+    rules = validate_cddl_grammar_independent(cddl_text)
+
+    canonical_rs = canonical_rs_path.read_text(encoding="utf-8")
+    if actual_cddl_sha256 not in canonical_rs or "07a3dbbb" in canonical_rs:
+        fail("ERR_CDDL_SHA256_SYNC", "canonical.rs diverge do sha256sum de aos-core-v0.1.cddl")
+
+    template_md = template_path.read_text(encoding="utf-8")
+    if actual_cddl_sha256 not in template_md or "07a3dbbb" in template_md:
+        fail("ERR_CDDL_SHA256_SYNC", "CONFORMANCE-REPORT-TEMPLATE.md diverge de cddl_sha256")
+
+    vectors = json.loads(vectors_path.read_text(encoding="utf-8"))
+    if vectors["cddl_reference"]["cddl_sha256"] != actual_cddl_sha256:
+        fail("ERR_CDDL_SHA256_SYNC", "aos-cp-vectors-v0.1.json diverge de cddl_sha256")
+
+    fixtures_doc = json.loads(fixtures_path.read_text(encoding="utf-8"))
+    if fixtures_doc["canonical_digests"]["cddl_sha256"] != actual_cddl_sha256:
+        fail("ERR_CDDL_SHA256_SYNC", "aos-cp-fixtures-v0.1.json diverge de cddl_sha256")
+
+    # 2. Verificar vetores de referência (COSE_Sign1, negativos CBOR, hash chain)
+    for neg in vectors["cbor_negative_vectors"]:
+        raw = bytes.fromhex(neg["cbor_hex"])
+        try:
+            decode_det_cbor(raw)
+        except ConformanceError as exc:
+            if neg["expected_error"] not in str(exc):
+                fail(
+                    "ERR_NEG_VECTOR_CODE",
+                    f"{neg['id']}: esperado {neg['expected_error']}, obtido {exc}",
+                )
+        else:
+            fail("ERR_NEG_VECTOR_ACCEPTED", f"vetor negativo {neg['id']} foi aceito")
+
+    for vec in vectors["cose_sign1_vectors"]:
+        cose_raw = bytes.fromhex(vec["cose_sign1_cbor_hex"])
+        validate_cbor_against_rule(cose_raw, "aos-cose-sign1")
+        vk = bytes.fromhex(vec["verifying_key_hex"])
+        sig_struct, sig = build_cose_sig_structure(cose_raw, CANONICAL_AAD)
+        if not verify_ed25519_all_libs(vk, sig_struct, sig, require_pynacl):
+            fail("ERR_COSE_VECTOR_SIG", f"assinatura falhou no vetor {vec['id']}")
+        legacy_struct, _ = build_cose_sig_structure(cose_raw, LEGACY_AAD)
+        if verify_ed25519_all_libs(vk, legacy_struct, sig, require_pynacl):
+            fail("ERR_COSE_LEGACY_AAD", f"AAD legado aceito indevidamente em {vec['id']}")
+
+    # 3. Verificar todos os 46 fixtures binários CBOR/COSE
+    fixtures = fixtures_doc["fixtures"]
+    if len(fixtures) != 46:
+        fail("ERR_FIXTURE_COUNT", f"esperado 46 fixtures, obtido {len(fixtures)}")
+
+    cose_checked = 0
+    inner_neg_checked = 0
+    for fx in fixtures:
+        fid = fx["fixture_id"]
+        hex_str = fx["subject_bytes"]
+        if hex_str.startswith("7b22"):
+            fail("ERR_JSON_HEX_FORBIDDEN", f"fixture {fid} inicia com 7b22 (JSON-hex)")
+        raw = bytes.fromhex(hex_str)
+        if hashlib.sha256(raw).hexdigest() != fx["subject_sha256"]:
+            fail("ERR_SUBJECT_SHA256", f"subject_sha256 divergente em {fid}")
+
+        # 46/46 devem decodificar como DetCBOR RFC 8949
+        decoded = decode_det_cbor(raw)
+
+        rule_name = fx["cddl_rule"]
+        expected_cddl_ok = bool(fx["cddl_rule_expected_valid"])
+        try:
+            validate_cbor_against_rule(raw, rule_name)
+            actual_cddl_ok = True
+        except ConformanceError:
+            actual_cddl_ok = False
+        if actual_cddl_ok != expected_cddl_ok:
+            fail(
+                "ERR_CDDL_RULE_MISMATCH",
+                f"{fid} ({rule_name}): esperado valid={expected_cddl_ok}, obtido {actual_cddl_ok}",
+            )
+
+        if "expected_inner_cbor_error" in fx:
+            inner_bytes = decoded[5]
+            try:
+                decode_det_cbor(inner_bytes)
+            except ConformanceError as exc:
+                if fx["expected_inner_cbor_error"] not in str(exc):
+                    fail(
+                        "ERR_INNER_CBOR_CODE",
+                        f"{fid}: esperado {fx['expected_inner_cbor_error']}, obtido {exc}",
+                    )
+            else:
+                fail("ERR_INNER_CBOR_ACCEPTED", f"{fid}: bytes internos inválidos aceitos")
+            inner_neg_checked += 1
+
+        if "expected_ed25519_valid" in fx:
+            vk = bytes.fromhex(fx["verifying_key_hex"])
+            sig_struct, sig = build_cose_sig_structure(raw, CANONICAL_AAD)
+            actual_sig_ok = verify_ed25519_all_libs(vk, sig_struct, sig, require_pynacl)
+            if actual_sig_ok != bool(fx["expected_ed25519_valid"]):
+                fail(
+                    "ERR_FIXTURE_ED25519",
+                    f"{fid}: esperado Ed25519={fx['expected_ed25519_valid']}, obtido {actual_sig_ok}",
+                )
+            cose_checked += 1
+
+        if fid == "AOS-EFFECT-FX-001":
+            if compute_effect_hash(raw) != decoded[28]:
+                fail("ERR_EFFECT_HASH", "AOS-EFFECT-FX-001 digest diverge de AOS-EFFECT-HASH-1")
+        elif fid == "AOS-EFFECT-FX-002":
+            if compute_effect_hash(raw) == decoded[28]:
+                fail("ERR_EFFECT_HASH_NEG", "AOS-EFFECT-FX-002 deveria divergir de record_digest")
+
+    ed25519_libs = ["python-cryptography-openssl"]
+    if HAS_PYNACL:
+        ed25519_libs.append("python-pynacl-libsodium")
+
+    return {
+        "package_id": fixtures_doc["package_id"],
+        "cddl_sha256": actual_cddl_sha256,
+        "cddl_rules_parsed": len(rules),
+        "cddl_validator": "python-independent-rfc8610-cddl-v2",
+        "ed25519_libraries": ed25519_libs,
+        "fixtures_total": len(fixtures),
+        "json_hex_fixtures": 0,
+        "det_cbor_valid_fixtures": len(fixtures),
+        "cose_sign1_ed25519_checked": cose_checked,
+        "inner_negative_cbor_checked": inner_neg_checked,
+        "epistemic_status": fixtures_doc["status"],
+        "sel4_scope": "OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY",
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Verificação independente Gate G0 (CDDL + CBOR determinístico + Ed25519)."
+    )
+    parser.add_argument(
+        "--repo-root",
+        type=Path,
+        default=Path(__file__).resolve().parent.parent,
+        help="Raiz do repositório arkhe-os.",
+    )
+    parser.add_argument(
+        "--require-pynacl",
+        action="store_true",
+        help="Falha fechado caso PyNaCl (libsodium) não esteja instalado.",
+    )
+    args = parser.parse_args(argv)
+    try:
+        report = verify_all(args.repo_root.resolve(), require_pynacl=args.require_pynacl)
+    except ConformanceError as exc:
+        print(f"FAIL_CLOSED: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

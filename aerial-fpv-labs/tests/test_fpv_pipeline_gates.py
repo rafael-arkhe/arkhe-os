@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -760,10 +761,21 @@ def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def _rust_parity_required() -> bool:
+    raw = os.environ.get("ARKHE_FPV_REQUIRE_RUST_PARITY", "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
 def test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path: Path) -> None:
     suite = json.loads(DIFFERENTIAL_VECTORS_PATH.read_text(encoding="utf-8"))
     base_py = suite["base_python_manifest"]
     rust_bin = find_arkhe_fpv_gate_binary()
+    if _rust_parity_required() and rust_bin is None:
+        pytest.fail(
+            "FAIL_CLOSED: ARKHE_FPV_REQUIRE_RUST_PARITY ativo, mas o binário canônico "
+            "`arkhe-fpv-gate` não foi encontrado (defina ARKHE_FPV_GATE_BIN ou compile "
+            "`cargo build -p arkhe-fpv-gate`)."
+        )
 
     for vector in suite["vectors"]:
         vid = vector["id"]
@@ -797,3 +809,12 @@ def test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path: Path) 
                 f"Python rc={rc}, Rust rc={rust_rc}, verdict={rust_verdict}"
             )
             assert rust_verdict["decision"] == expected
+
+
+def test_rust_parity_required_fails_closed_when_binary_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ARKHE_FPV_REQUIRE_RUST_PARITY", "1")
+    monkeypatch.setattr(sys.modules[__name__], "find_arkhe_fpv_gate_binary", lambda: None)
+    with pytest.raises(pytest.fail.Exception, match="FAIL_CLOSED"):
+        test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path)

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use arkhe_ai_mcp::http::{mcp_route, McpProbeState};
 use arkhe_ai_mcp::rpc::{handle_rpc, RuntimeHttpClient};
+use arkhe_ai_mcp::server::McpServer;
 use arkhe_ai_mcp::stdio::run_stdio;
 use arkhe_health::{HealthRegistry, SyncHealthCheck};
 use arkhe_os_core::status::component_status;
@@ -80,6 +81,10 @@ async fn main() -> ExitCode {
     if std::env::args().skip(1).any(|arg| arg == "--stdio") {
         // Modo stdio: não inicializa arkhe_telemetry (que escreve NDJSON em stdout)
         // para garantir que apenas quadros JSON-RPC 2.0 válidos sejam emitidos em stdout.
+        if let Err(err) = McpServer::boot_from_env() {
+            eprintln!("arkhe-mcp: FAIL_CLOSED: manifesto AdapterManifest v0.2 inválido no boot (--stdio): {err}");
+            return ExitCode::FAILURE;
+        }
         let runtime = match RuntimeHttpClient::try_from_env() {
             Ok(client) => client,
             Err(err) => {
@@ -217,9 +222,16 @@ async fn bind_or_adopt_listener() -> Result<(tokio::net::TcpListener, bool), Str
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let validated_manifest = McpServer::boot_from_env()?;
     let telemetry_guard = arkhe_telemetry::init("arkhe-mcp", "info")
         .await
         .map_err(|e| format!("falha ao inicializar telemetria: {e}"))?;
+    tracing::info!(
+        service = "arkhe-ai-mcp",
+        manifest_id = %validated_manifest.manifest.manifest_id,
+        manifest_sha256 = %validated_manifest.canonical_sha256_hex,
+        "AdapterManifest v0.2 validado no boot em modo fail-closed"
+    );
 
     let state = McpProbeState::from_env();
     let app = build_app(default_health_registry(&state), state);

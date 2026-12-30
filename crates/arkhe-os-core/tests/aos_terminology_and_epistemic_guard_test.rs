@@ -1753,3 +1753,192 @@ fn test_aos_hw_001_and_boot_001_fail_closed_contracts() {
         "BOOT_BLOCKED exige ao menos um código em failure_codes (AOS-I18)"
     );
 }
+
+const REQUIRED_UCF_EPISTEMIC_FLAGS: &[&str] = &[
+    "FIXTURE_GENERATION_NOT_AUTHORIZED",
+    "IMPLEMENTATION_NOT_AUTHORIZED",
+    "FREEZE_NOT_AUTHORIZED",
+];
+
+const REQUIRED_UCF_STAGES: &[&str] = &["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9"];
+
+const REQUIRED_C14N_BLOCKERS: &[&str] = &[
+    "C14N-B01", "C14N-B02", "C14N-B03", "C14N-B04", "C14N-B05", "C14N-B06", "C14N-B07", "C14N-B08",
+    "C14N-B09", "C14N-B10", "C14N-B11", "C14N-B12",
+];
+
+fn validate_ucf_baseline_status_and_schema(
+    status: &serde_json::Value,
+    schema: &serde_json::Value,
+) -> Result<(), String> {
+    // Verifica que o schema v0.2 preserva os reparos da auditoria estática
+    if schema.get("$id").and_then(serde_json::Value::as_str)
+        != Some("https://arkhe.computer/schemas/aos/v0.2/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json")
+    {
+        return Err("UCF v0.2: $id canônico ausente ou placeholder detectado".to_string());
+    }
+    if schema
+        .pointer("/$vocabulary/https:~1~1json-schema.org~1draft~12020-12~1vocab~1format-assertion")
+        .and_then(serde_json::Value::as_bool)
+        != Some(true)
+    {
+        return Err(
+            "UCF v0.2: format-assertion obrigatório ausente no $vocabulary do schema".to_string(),
+        );
+    }
+    if schema
+        .pointer("/$defs/identityProfile/properties/evidence_refs/x-arkhe-array-semantics")
+        .and_then(serde_json::Value::as_str)
+        != Some("set")
+    {
+        return Err(
+            "UCF v0.2 (C14N-B02): identityProfile.evidence_refs deve permanecer classificado como set"
+                .to_string(),
+        );
+    }
+
+    let stages = status
+        .get("validation_stages")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: validation_stages ausente".to_string())?;
+    for stage in REQUIRED_UCF_STAGES {
+        if !stages.contains_key(*stage) {
+            return Err(format!(
+                "UCF baseline: estágio obrigatório '{stage}' ausente em validation_stages"
+            ));
+        }
+    }
+
+    let blockers = status
+        .get("c14n_blockers")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: c14n_blockers ausente".to_string())?;
+    let mut all_c14n_closed = true;
+    for blocker in REQUIRED_C14N_BLOCKERS {
+        let state = blockers
+            .get(*blocker)
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| format!("UCF baseline: bloqueio '{blocker}' ausente"))?;
+        if state != "CLOSED" {
+            all_c14n_closed = false;
+        }
+    }
+
+    let s0_s9_closed = status
+        .pointer("/closure/s0_s9_cross_implementation_closed")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let c14n_closed_flag = status
+        .pointer("/closure/c14n_b01_b12_closed")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+
+    if c14n_closed_flag && !all_c14n_closed {
+        return Err(
+            "UCF baseline: c14n_b01_b12_closed=true é inválido enquanto houver bloqueios C14N-B01..B12 abertos"
+                .to_string(),
+        );
+    }
+
+    let fully_closed = s0_s9_closed && c14n_closed_flag && all_c14n_closed;
+    if !fully_closed {
+        let gates = status
+            .get("gates")
+            .and_then(serde_json::Value::as_object)
+            .ok_or_else(|| "UCF baseline: objeto gates ausente".to_string())?;
+        if gates
+            .get("fixture_generation")
+            .and_then(serde_json::Value::as_str)
+            != Some("FIXTURE_GENERATION_NOT_AUTHORIZED")
+        {
+            return Err(
+                "violação epistêmica UCF: FIXTURE_GENERATION_NOT_AUTHORIZED não pode ser promovido antes do fechamento de S0–S9 e C14N-B01..B12"
+                    .to_string(),
+            );
+        }
+        if gates
+            .get("implementation")
+            .and_then(serde_json::Value::as_str)
+            != Some("IMPLEMENTATION_NOT_AUTHORIZED")
+        {
+            return Err(
+                "violação epistêmica UCF: IMPLEMENTATION_NOT_AUTHORIZED não pode ser promovido antes do fechamento de S0–S9 e C14N-B01..B12"
+                    .to_string(),
+            );
+        }
+        if gates.get("freeze").and_then(serde_json::Value::as_str) != Some("FREEZE_NOT_AUTHORIZED")
+        {
+            return Err(
+                "violação epistêmica UCF: FREEZE_NOT_AUTHORIZED não pode ser promovido antes do fechamento de S0–S9 e C14N-B01..B12"
+                    .to_string(),
+            );
+        }
+
+        let flags: Vec<&str> = status
+            .get("epistemic_flags")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| "UCF baseline: epistemic_flags ausente".to_string())?
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        for required_flag in REQUIRED_UCF_EPISTEMIC_FLAGS {
+            if !flags.contains(required_flag) {
+                return Err(format!(
+                    "violação epistêmica UCF: flag obrigatório '{required_flag}' ausente em epistemic_flags"
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
+    let root = repo_root();
+    let status_path = root.join("docs/contracts/AOS-UCF-BASELINE-STATUS.json");
+    let schema_path = root.join("docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json");
+
+    let status: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&status_path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", status_path.display())),
+    )
+    .expect("AOS-UCF-BASELINE-STATUS.json deve ser JSON válido");
+
+    let schema: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&schema_path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", schema_path.display())),
+    )
+    .expect("AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json deve ser JSON válido");
+
+    validate_ucf_baseline_status_and_schema(&status, &schema)
+        .expect("baseline UCF v0.2 deve manter portões epistêmicos fail-closed antes de S9/C14N");
+
+    // Negativo 1: promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar
+    let mut forged_impl = status.clone();
+    forged_impl["gates"]["implementation"] = serde_json::json!("IMPLEMENTATION_AUTHORIZED");
+    assert!(
+        validate_ucf_baseline_status_and_schema(&forged_impl, &schema).is_err(),
+        "promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar"
+    );
+
+    // Negativo 2: promoção indevida de FIXTURE_GENERATION_NOT_AUTHORIZED deve falhar
+    let mut forged_fixtures = status.clone();
+    forged_fixtures["gates"]["fixture_generation"] =
+        serde_json::json!("FIXTURE_GENERATION_AUTHORIZED");
+    assert!(
+        validate_ucf_baseline_status_and_schema(&forged_fixtures, &schema).is_err(),
+        "promoção indevida de FIXTURE_GENERATION_NOT_AUTHORIZED deve falhar"
+    );
+
+    // Negativo 3: remoção da classificação set de evidence_refs deve falhar
+    let mut broken_schema = schema;
+    broken_schema["$defs"]["identityProfile"]["properties"]["evidence_refs"]
+        .as_object_mut()
+        .unwrap()
+        .remove("x-arkhe-array-semantics");
+    assert!(
+        validate_ucf_baseline_status_and_schema(&status, &broken_schema).is_err(),
+        "remoção da classificação set de identityProfile.evidence_refs deve falhar"
+    );
+}

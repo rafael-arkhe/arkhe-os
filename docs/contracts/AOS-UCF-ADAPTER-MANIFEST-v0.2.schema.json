@@ -1,6 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v0.2/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
+  "$vocabulary": {
+    "https://json-schema.org/draft/2020-12/vocab/core": true,
+    "https://json-schema.org/draft/2020-12/vocab/applicator": true,
+    "https://json-schema.org/draft/2020-12/vocab/unevaluated": true,
+    "https://json-schema.org/draft/2020-12/vocab/validation": true,
+    "https://json-schema.org/draft/2020-12/vocab/meta-data": true,
+    "https://json-schema.org/draft/2020-12/vocab/format-assertion": true,
+    "https://json-schema.org/draft/2020-12/vocab/content": true
+  },
   "title": "AOS-UCF-ADAPTER-MANIFEST-v0.2 — Manifesto Estrutural de Adaptador UCF",
   "description": "Revisão normativa reconciliada (v0.2) do JSON Schema Draft 2020-12 para manifestos de adaptadores UCF do Arkhe-OS. Corrige $id canônico, classifica identityProfile.evidence_refs como conjunto (SET, C14N-B02) e exige format-assertion (META-008). Validade estrutural (S0–S2) não implica validade semântica, confiança, autorização ou efeito verificado.",
   "x-aos-contract": {
@@ -84,55 +93,82 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/protocolBinding"
-      }
+      },
+      "x-arkhe-array-semantics": "set",
+      "x-arkhe-set-key": "protocol_binding_id",
+      "x-arkhe-canonical-order": "utf16-jcs"
     },
     "transport_bindings": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/transportBinding"
-      }
+      },
+      "x-arkhe-array-semantics": "set",
+      "x-arkhe-set-key": "transport_binding_id",
+      "x-arkhe-canonical-order": "utf16-jcs"
     },
     "endpoint_profiles": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/endpointProfile"
-      }
+      },
+      "x-arkhe-array-semantics": "set",
+      "x-arkhe-set-key": "endpoint_profile_id",
+      "x-arkhe-canonical-order": "utf16-jcs"
     },
     "operation_catalog": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/operation"
-      }
+      },
+      "x-arkhe-array-semantics": "set",
+      "x-arkhe-set-key": "operation_id",
+      "x-arkhe-canonical-order": "utf16-jcs"
     },
     "resource_catalog": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/resource"
-      }
+      },
+      "x-arkhe-array-semantics": "set",
+      "x-arkhe-set-key": "resource_id",
+      "x-arkhe-canonical-order": "utf16-jcs"
     },
     "risk_profiles": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/riskProfile"
-      }
+      },
+      "x-arkhe-array-semantics": "set",
+      "x-arkhe-set-key": "risk_profile_id",
+      "x-arkhe-canonical-order": "utf16-jcs"
     },
     "identity_profiles": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/identityProfile"
-      }
+      },
+      "x-arkhe-array-semantics": "set",
+      "x-arkhe-set-key": "identity_profile_id",
+      "x-arkhe-canonical-order": "utf16-jcs"
     },
     "capability_requirements": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/capabilityRequirement"
-      }
+      },
+      "x-arkhe-array-semantics": "set",
+      "x-arkhe-set-key": "capability_profile_id",
+      "x-arkhe-canonical-order": "utf16-jcs"
     },
     "evidence_profiles": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/evidenceProfile"
-      }
+      },
+      "x-arkhe-array-semantics": "set",
+      "x-arkhe-set-key": "evidence_profile_id",
+      "x-arkhe-canonical-order": "utf16-jcs"
     },
     "resource_limits": {
       "$ref": "#/$defs/resourceLimits"
@@ -147,7 +183,10 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/declaredConstraint"
-      }
+      },
+      "x-arkhe-array-semantics": "set",
+      "x-arkhe-set-key": "constraint_id",
+      "x-arkhe-canonical-order": "utf16-jcs"
     },
     "extensions": {
       "type": "object",
@@ -185,27 +224,32 @@
       "pattern": "^[0-9a-f]{64}$"
     },
     "timestamp": {
+      "description": "Timestamp RFC 3339 obrigatório em UTC com sufixo Z; exige asserção de format (META-008).",
       "type": "string",
       "format": "date-time",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
-      "description": "Timestamp RFC 3339 obrigatório em UTC com sufixo Z; exige asserção de format (META-008)."
+      "x-arkhe-format-assertion": "required",
+      "x-arkhe-strict-calendar": true
     },
     "uri": {
+      "description": "URI absoluta RFC 3986 com esquema obrigatório; exige asserção de format (META-008).",
       "type": "string",
       "format": "uri",
       "minLength": 1,
       "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^`]+$",
-      "description": "URI absoluta RFC 3986 com esquema obrigatório; exige asserção de format (META-008)."
+      "x-arkhe-format-assertion": "required"
     },
     "stringSetMember": {
       "type": "string",
       "minLength": 1
     },
     "stringSequence": {
+      "description": "Sequência ordenada de strings cuja ordem original MUST ser preservada.",
       "type": "array",
       "items": {
         "type": "string"
-      }
+      },
+      "x-arkhe-array-semantics": "sequence"
     },
     "signatureProfile": {
       "type": "string",
@@ -259,7 +303,10 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/stringSetMember"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "lifecycle_state": {
           "enum": [
@@ -353,13 +400,19 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "transport_binding_ids": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "endpoint_kind": {
           "enum": [
@@ -436,13 +489,19 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "endpoint_profile_ids": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "input_schema_ref": {
           "$ref": "#/$defs/uri"
@@ -538,7 +597,10 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "sensitivity": {
           "enum": [
@@ -563,7 +625,10 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "resource_constraints": {
           "$ref": "#/$defs/stringSequence"
@@ -662,7 +727,10 @@
               "OUTCOME",
               "INDEPENDENT_VERIFICATION"
             ]
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         }
       }
     },
@@ -708,6 +776,7 @@
           "$ref": "#/$defs/uri"
         },
         "evidence_refs": {
+          "description": "Conjunto canônico de URIs de evidência de identidade (classificado como SET conforme C14N-B02; ordenado lexicograficamente segundo AOS-JSON-C14N-1).",
           "type": "array",
           "items": {
             "$ref": "#/$defs/uri"
@@ -715,7 +784,8 @@
           "uniqueItems": true,
           "x-aos-array-semantics": "SET",
           "x-aos-canonical-sort-key": "textual_uri",
-          "description": "Conjunto canônico de URIs de evidência de identidade (classificado como SET conforme C14N-B02; ordenado lexicograficamente segundo AOS-JSON-C14N-1)."
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         }
       }
     },
@@ -743,13 +813,19 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "resource_scope": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "subject_constraints": {
           "$ref": "#/$defs/stringSequence"
@@ -773,7 +849,10 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "revocation_domain": {
           "$ref": "#/$defs/identifier"
@@ -805,7 +884,10 @@
               "OUTCOME",
               "INDEPENDENT_VERIFICATION"
             ]
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "independent_verification_required": {
           "type": "boolean"
@@ -910,7 +992,10 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         }
       }
     },
@@ -927,7 +1012,10 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "required_evidence_types": {
           "type": "array",
@@ -940,13 +1028,19 @@
               "OUTCOME",
               "INDEPENDENT_VERIFICATION"
             ]
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         },
         "homologation_scope": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/identifier"
-          }
+          },
+          "uniqueItems": true,
+          "x-arkhe-array-semantics": "set",
+          "x-arkhe-canonical-order": "utf16-jcs"
         }
       }
     },
@@ -959,12 +1053,12 @@
         "mandatory"
       ],
       "properties": {
-        "constraint_id": {
-          "$ref": "#/$defs/identifier"
-        },
         "description": {
           "type": "string",
           "minLength": 1
+        },
+        "constraint_id": {
+          "$ref": "#/$defs/identifier"
         },
         "mandatory": {
           "type": "boolean"
@@ -987,8 +1081,10 @@
           "$ref": "#/$defs/digest256"
         },
         "data": {
+          "description": "Objeto de dados da extensão cuja validação contra o schema registrado pertence ao estágio S7 (Extension Registry; VALIDATION_NOT_EXECUTED neste escopo S0–S2).",
           "type": "object",
-          "description": "Objeto de dados da extensão cuja validação contra o schema registrado pertence ao estágio S7 (Extension Registry; VALIDATION_NOT_EXECUTED neste escopo S0–S2)."
+          "x-arkhe-extension-registry-required": true,
+          "x-arkhe-fail-closed-policy": "REJECT_WITHOUT_ACTIVE_REGISTRY"
         }
       }
     }

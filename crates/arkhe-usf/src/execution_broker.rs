@@ -27,10 +27,11 @@ use crate::canonical::{
     canonical_struct_digest, canonicalize_struct, sha256_bytes_hex, sha256_digest,
 };
 use crate::contracts::{
-    check_component_substitution, is_valid_sha256_digest, parse_utc_timestamp, EventEnvelope,
-    EvidenceContract, ExecutionContract, ExecutionIsolationProfile, ExecutionScope,
-    FhsAccessRequest, FhsMountPolicy, LifecycleRecord, LifecycleState, ResourceBudget,
-    SecurityBaselineVerdict, TrustZone, UniversalComponentContract, UsfError, SCHEMA_EC_V1,
+    check_component_substitution, is_valid_sha256_digest, parse_utc_timestamp,
+    CrossPlaneDispatchGuard, EventEnvelope, EvidenceContract, ExecutionContract,
+    ExecutionIsolationProfile, ExecutionScope, FhsAccessRequest, FhsMountPolicy, LifecycleRecord,
+    LifecycleState, ResourceBudget, SecurityBaselineVerdict, TrustZone, UniversalComponentContract,
+    UsfError, SCHEMA_EC_V1, USF_FREEZE_GATE_CODE,
 };
 use crate::governance::{check_zone_budget, PolicyDecision, PolicyEngine, SettingsIntent};
 use crate::security_baseline_eval::enforce_security_baseline_for_boot_policy;
@@ -949,6 +950,8 @@ struct AosAuthRuntimeState {
     intent_ledger: Vec<IntentDurableReservation>,
     hlc_watermarks: BTreeMap<(String, String), (u64, u64)>,
     intent_k_idem_registry: BTreeMap<String, String>,
+    last_hlc_by_domain: BTreeMap<String, (u64, u64)>,
+    fencing_generation_by_resource: BTreeMap<String, u64>,
 }
 
 /// Único ponto autorizado a emitir `EC` autenticado e iniciar execuções (`USF-I04`, `AOS-AUTH-001`).
@@ -1111,6 +1114,8 @@ impl ExecutionBroker {
                 intent_ledger: Vec::new(),
                 hlc_watermarks: BTreeMap::new(),
                 intent_k_idem_registry: BTreeMap::new(),
+                last_hlc_by_domain: BTreeMap::new(),
+                fencing_generation_by_resource: BTreeMap::new(),
             })),
         }
     }
@@ -1432,6 +1437,232 @@ impl ExecutionBroker {
                 detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
             })?;
         Ok(state.leases.get(capability_id).cloned())
+    }
+
+    /// Retorna o piso atual de *generation fencing* (P6) para `target_resource`.
+    pub fn current_fencing_generation(&self, target_resource: &str) -> Result<u64, UsfError> {
+        let state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+        Ok(state
+            .fencing_generation_by_resource
+            .get(target_resource)
+            .copied()
+            .unwrap_or(1))
+    }
+
+    /// Avança monotonicamente a época de *generation fencing* (P6) para `target_resource`,
+    /// invalidando intenções `AosIntentV04` de gerações obsoletas (*fail-closed*).
+    pub fn advance_fencing_generation(
+        &self,
+        target_resource: &str,
+        new_generation: u64,
+    ) -> Result<u64, UsfError> {
+        if target_resource.trim().is_empty() || new_generation == 0 {
+            return Err(UsfError::SchemaValidation {
+                detail: "target_resource não vazio e new_generation >= 1 são obrigatórios para generation fencing (P6)"
+                    .to_string(),
+            });
+        }
+        let mut state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+        let current = state
+            .fencing_generation_by_resource
+            .get(target_resource)
+            .copied()
+            .unwrap_or(1);
+        if new_generation < current {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "rollback de generation fencing rejeitado fail-closed para '{target_resource}' ({new_generation} < {current})"
+                ),
+            });
+        }
+        state
+            .fencing_generation_by_resource
+            .insert(target_resource.to_string(), new_generation);
+        Ok(new_generation)
+    }
+
+    /// Retorna a última tupla HLC `(hlc_physical_component, hlc_logical_component)` aceita
+    /// no domínio de consistência informado (P7/HLC).
+    pub fn last_causal_hlc(
+        &self,
+        consistency_domain: &str,
+    ) -> Result<Option<(u64, u64)>, UsfError> {
+        let state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+        Ok(state.last_hlc_by_domain.get(consistency_domain).copied())
+    }
+
+    /// Valida *fail-closed* a cadeia transversal `P9 → P8 → P7/HLC → P6` antes de qualquer
+    /// reserva de intenção ou despacho de efeito externo, preservando `FREEZE = NOT_AUTHORIZED`.
+    pub fn verify_cross_plane_dispatch_guard(
+        &self,
+        decision: &AosAuthDecision,
+        dispatch: &AosDispatchRequest,
+        guard: &CrossPlaneDispatchGuard,
+    ) -> Result<(), UsfError> {
+        // Trava normativa: FREEZE = NOT_AUTHORIZED.
+        if guard.freeze_gate != USF_FREEZE_GATE_CODE {
+            return Err(UsfError::EpistemicViolation {
+                detail: format!(
+                    "despacho bloqueado: FREEZE deve permanecer '{}' (recebido '{}')",
+                    USF_FREEZE_GATE_CODE, guard.freeze_gate
+                ),
+            });
+        }
+
+        // P9 (HumanBoundary): exige aprovação humana explícita e assinatura Ed25519 válida.
+        if !guard.require_human_boundary || !decision.requires_human_approval {
+            return Err(UsfError::PolicyDenied {
+                detail: "efeito externo rejeitado fail-closed: fronteira P9 (HumanBoundary) é obrigatória"
+                    .to_string(),
+            });
+        }
+        let Some(ref approval) = dispatch.approval_reference else {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "efeito externo rejeitado fail-closed: ApprovalReference (HumanBoundary/P9) ausente para request_id '{}'",
+                    dispatch.request_id
+                ),
+            });
+        };
+        if let Some(ref decision_approval) = decision.approval_reference {
+            if decision_approval != approval {
+                return Err(UsfError::PolicyDenied {
+                    detail: "ApprovalReference no despacho diverge da aprovação vinculada à AosAuthDecision (P9)"
+                        .to_string(),
+                });
+            }
+        }
+        verify_approval_signature(approval, &self.approver_keys)?;
+        let actual_arguments_digest = compute_arguments_digest(&dispatch.arguments)?;
+        if approval.request_id != dispatch.request_id
+            || approval.arguments_digest != actual_arguments_digest
+            || approval.target_resource != dispatch.target_resource
+            || approval.action != dispatch.action
+            || approval.monotonic_deadline_ns != decision.monotonic_deadline_ns
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "ApprovalReference (HumanBoundary/P9) desvinculada da tupla de despacho para request_id '{}'",
+                    dispatch.request_id
+                ),
+            });
+        }
+
+        // Snapshot consistente das barreiras P8 (revocation_epoch), P7/HLC e P6 (fencing).
+        let (current_epoch, last_hlc, min_generation) = {
+            let state = self
+                .auth_state
+                .lock()
+                .map_err(|_| UsfError::ExecutionFailed {
+                    detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)"
+                        .to_string(),
+                })?;
+            (
+                state.revocation_epoch,
+                state
+                    .last_hlc_by_domain
+                    .get(&guard.causal_proof.consistency_domain)
+                    .copied(),
+                state
+                    .fencing_generation_by_resource
+                    .get(&dispatch.target_resource)
+                    .copied()
+                    .unwrap_or(1),
+            )
+        };
+
+        // Cadeia P8 (IdentityBindingRecordV04) -> P7/HLC (CausalProofHlcV01) -> P6 (AosIntentV04).
+        guard.validate_chain(
+            &dispatch.target_resource,
+            &dispatch.action,
+            current_epoch,
+            last_hlc,
+            min_generation,
+        )
+    }
+
+    /// Ponto de despacho *fail-closed* para efeitos externos acoplando a cadeia completa
+    /// `P9 (HumanBoundary / ApprovalReference) → P8 (IdentityBindingRecordV04 VERIFIED_IN_SCOPE)
+    /// → P7/HLC (CausalProofHlcV01) → P6 (AosIntentV04 generation fencing)` antes da reserva
+    /// `AUTHORIZED → INTENT_DURABLE` e da invocação de `executor`.
+    pub fn dispatch_external_effect_guarded<F>(
+        &self,
+        decision: &AosAuthDecision,
+        dispatch: &AosDispatchRequest,
+        observed_process: &ProcessStartIdentity,
+        guard: Option<&CrossPlaneDispatchGuard>,
+        executor: F,
+    ) -> Result<(IntentDurableReservation, ExecutionOutcome), UsfError>
+    where
+        F: FnOnce() -> Result<Vec<u8>, UsfError>,
+    {
+        let Some(guard) = guard else {
+            return Err(UsfError::PolicyDenied {
+                detail: "efeito externo rejeitado fail-closed: CrossPlaneDispatchGuard (P9->P8->P7/HLC->P6) ausente"
+                    .to_string(),
+            });
+        };
+
+        self.verify_cross_plane_dispatch_guard(decision, dispatch, guard)?;
+        let reservation = self.verify_and_reserve_intent(decision, dispatch, observed_process)?;
+
+        {
+            let mut state = self
+                .auth_state
+                .lock()
+                .map_err(|_| UsfError::ExecutionFailed {
+                    detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)"
+                        .to_string(),
+                })?;
+            let last_hlc = state
+                .last_hlc_by_domain
+                .get(&guard.causal_proof.consistency_domain)
+                .copied();
+            guard.causal_proof.validate(last_hlc)?;
+            let min_gen = state
+                .fencing_generation_by_resource
+                .get(&dispatch.target_resource)
+                .copied()
+                .unwrap_or(1);
+            guard.intent.validate(min_gen)?;
+
+            state.last_hlc_by_domain.insert(
+                guard.causal_proof.consistency_domain.clone(),
+                guard.causal_proof.hlc_tuple(),
+            );
+            let next_gen = min_gen.max(guard.intent.generation_epoch);
+            state
+                .fencing_generation_by_resource
+                .insert(dispatch.target_resource.clone(), next_gen);
+        }
+
+        let bytes = executor()?;
+        let output_digest = sha256_digest(&bytes);
+        let outcome = ExecutionOutcome {
+            execution_id: format!(
+                "{}:use-{}",
+                reservation.decision_id, reservation.use_sequence_token
+            ),
+            output_digest,
+            output_bytes: bytes,
+            replayed_from_idempotency: false,
+        };
+        Ok((reservation, outcome))
     }
 
     /// Ponto de despacho `ATK-M06`: aplica todas as verificações fail-closed `AUTH-G0-01..04`,

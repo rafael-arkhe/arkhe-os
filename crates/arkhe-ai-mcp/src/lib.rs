@@ -10,6 +10,8 @@ pub mod session;
 pub mod stdio;
 pub mod strict_json;
 
+pub use crate::server::{AdapterManifestError, McpAdapterManifest, ValidatedAdapterManifest};
+
 #[cfg(test)]
 mod tests {
     use super::frame::*;

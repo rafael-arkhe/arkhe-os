@@ -471,3 +471,31 @@ def test_aux_slot_collision_overwrites_arm_with_angle() -> None:
     assert "BF_AUX_ARM_AUX1" in result.failed_rule_ids
     assert result.betaflight_summary["arm_on_aux1"] is False
     assert result.betaflight_summary["angle_mode_configured"] is True
+
+
+def test_invalid_env_binary_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """ARKHE_FPV_GATE_BIN apontando para caminho inexistente deve falhar fechado sem fallback."""
+    # Aquece uma chamada válida antes para garantir ausência de cache obsoleto.
+    valid_res = audit_flight_config(VALID_5INCH_6S_DIFF_ALL, _valid_elrs_profile_dict())
+    assert valid_res.passed is True
+
+    missing_bin = tmp_path / "nonexistent-arkhe-fpv-gate"
+    monkeypatch.setenv("ARKHE_FPV_GATE_BIN", str(missing_bin))
+
+    with pytest.raises(RuntimeError, match="FAIL_CLOSED"):
+        audit_flight_config(VALID_5INCH_6S_DIFF_ALL, _valid_elrs_profile_dict())
+
+    diff_path = tmp_path / "diff_all.txt"
+    radio_path = tmp_path / "elrs_profile.json"
+    diff_path.write_text(VALID_5INCH_6S_DIFF_ALL, encoding="utf-8")
+    radio_path.write_text(json.dumps(_valid_elrs_profile_dict()), encoding="utf-8")
+
+    exit_code = main(["--diff", str(diff_path), "--radio", str(radio_path), "--json"])
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert captured.out == ""
+    assert "FAIL_CLOSED" in captured.err

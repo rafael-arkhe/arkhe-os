@@ -958,3 +958,100 @@ def test_exposed_safety_and_stage_booleans_reject_when_unsafe(
     assert report is not None and report["passed"] is False
     codes = {v["code"] for v in report["violations"]}
     assert expected_code in codes
+
+
+def test_fail_closed_float_boundary_rounding(tmp_path: Path) -> None:
+    """Fronteiras fracionárias fora do envelope seguro nunca podem ser arredondadas para dentro."""
+    # 1. Massa 250.49 g (> 250 g) sem registro deve falhar na Trava L6 (math.ceil -> 251 g).
+    over_250g = _make_3in_4s_sub250_manifest()
+    over_250g["powertrain"]["all_up_weight_grams"] = 250.49
+    over_250g["flight_ops"]["aircraft_registered"] = False
+    rc, report, _ = _run_cli(tmp_path, over_250g, "weight_250_49.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(
+        v["code"] == "AIRCRAFT_REGISTRATION_REQUIRED_OVER_250G"
+        and v["lock_id"] == SafetyLockId.REGULATORY_AND_SPOTTER.value
+        for v in report["violations"]
+    )
+
+    # 2. Tensão mínima 2.9996 V (< 3.0 V) deve falhar na Trava L5 (math.floor -> 2999 mV).
+    low_min_v = _make_5in_6s_freestyle_manifest()
+    low_min_v["lipo_preflight"]["min_cell_voltage"] = 2.9996
+    rc, report, _ = _run_cli(tmp_path, low_min_v, "min_v_2_9996.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(
+        v["code"] == "LIPO_BELOW_ABSOLUTE_MIN"
+        and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+        for v in report["violations"]
+    )
+
+    # 3. Tensão mínima 4.2004 V (> 4.2 V) deve falhar na Trava L5 (math.ceil -> 4201 mV).
+    high_min_v = _make_5in_6s_freestyle_manifest()
+    high_min_v["lipo_preflight"]["min_cell_voltage"] = 4.2004
+    rc, report, _ = _run_cli(tmp_path, high_min_v, "min_v_4_2004.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(
+        v["code"] == "LIPO_ABOVE_ABSOLUTE_MAX"
+        and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+        for v in report["violations"]
+    )
+
+    # 4. Tensão de pouso 3.3996 V (< 3.4 V) e 3.7004 V (> 3.7 V) devem falhar na Trava L5.
+    for label, landing_v in (("landing_3_3996.json", 3.3996), ("landing_3_7004.json", 3.7004)):
+        bad_landing = _make_5in_6s_freestyle_manifest()
+        bad_landing["lipo_preflight"]["landing_cell_voltage"] = landing_v
+        rc, report, _ = _run_cli(tmp_path, bad_landing, label)
+        assert rc == 1
+        assert report is not None and report["passed"] is False
+        assert any(
+            v["code"] == "LIPO_LANDING_VOLTAGE_OUT_OF_RANGE"
+            and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+            for v in report["violations"]
+        )
+
+    # 5. Tensão de armazenamento 3.7496 V (< 3.75 V) e 3.8504 V (> 3.85 V) devem falhar na Trava L5.
+    for label, storage_v in (("storage_3_7496.json", 3.7496), ("storage_3_8504.json", 3.8504)):
+        bad_storage = _make_5in_6s_freestyle_manifest()
+        bad_storage["lipo_preflight"]["storage_cell_voltage"] = storage_v
+        rc, report, _ = _run_cli(tmp_path, bad_storage, label)
+        assert rc == 1
+        assert report is not None and report["passed"] is False
+        assert any(
+            v["code"] == "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"
+            and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+            for v in report["violations"]
+        )
+
+    # 6. Horas de simulador fracionárias < 1 h (0.5 h) não podem ser promovidas para 1 h.
+    sub_hour_sim = _make_5in_6s_freestyle_manifest()
+    sub_hour_sim["lipo_preflight"]["simulator_hours_completed"] = 0.5
+    rc, report, _ = _run_cli(tmp_path, sub_hour_sim, "sim_0_5h.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(v["code"] == "SIMULATOR_PREFLIGHT_REQUIRED" for v in report["violations"])
+
+    # 7. TWR 1.9996:1 (< 2.0:1) não pode ser arredondado para 2000m.
+    low_twr = _make_7in_6s_lr_manifest()
+    low_twr["powertrain"]["all_up_weight_grams"] = 1000.0
+    low_twr["powertrain"]["max_thrust_per_motor_grams"] = 499.9  # 1999.6 / 1000 = 1.9996:1
+    rc, report, _ = _run_cli(tmp_path, low_twr, "twr_1_9996.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(v["code"] == "THRUST_TO_WEIGHT_BELOW_MINIMUM" for v in report["violations"])
+
+
+def test_tiny_whoop_rejects_5inch_frame(tmp_path: Path) -> None:
+    """Classe tiny_whoop deve rejeitar frame_size_inches incoerente (ex.: 5.0 polegadas)."""
+    payload = _make_tiny_whoop_1s_manifest()
+    payload["bom"]["frame_size_inches"] = 5.0
+    rc, report, _ = _run_cli(tmp_path, payload, "tiny_whoop_5in.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(
+        v["stage"] == PipelineStage.STAGE_2_FRAME_AND_VIDEO.value
+        and v["code"] == "FRAME_SIZE_CLASS_MISMATCH"
+        for v in report["violations"]
+    )

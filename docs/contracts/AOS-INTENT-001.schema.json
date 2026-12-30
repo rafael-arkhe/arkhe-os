@@ -5,7 +5,7 @@
   "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) para o módulo UCF-M17. Formaliza a chave determinística de idempotência K_idem e o Transactional Outbox atômico antes do despacho, compondo com AOS-EFFECT-001 somente por referência imutável sem redefinir estados de efeito nem regras de autorização ou recuperação.",
   "x-aos-contract": {
     "contract_id": "AOS-INTENT-001",
-    "version": "0.1.0",
+    "version": "0.4.0",
     "ucf_modules": [
       "UCF-M17"
     ],
@@ -18,7 +18,7 @@
     ],
     "k_idem_formula": "K_idem = SHA256(domain_separator || 0x00 || canonical_json({intent_id, lineage_id, resource_id, action_id, destination_id}))",
     "k_idem_domain_separator": "ARKHE/AOS-INTENT/K_IDEM/v1",
-    "boundary_rule": "Compõe com AOS-EFFECT-001 por referência imutável; não redefine EffectState, OutcomeState, SignedOutcomeReport nem promove ACK para COMPLETED.",
+    "boundary_rule": "Compõe com AOS-EFFECT-001 por referência imutável; não redefine EffectState, OutcomeState, SignedOutcomeReport nem promove ACK para COMPLETED; v0.4 exige finalidade tipada por protocolo, generation fencing monotônico e contenção fail-closed sob partição.",
     "immutable_contract_refs": {
       "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
       "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
@@ -49,8 +49,11 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "aos.ucf.intent.v0.1",
-      "description": "Versão fechada do contrato de intenção e outbox AOS-INTENT-001."
+      "enum": [
+        "aos.ucf.intent.v0.1",
+        "aos.ucf.intent.v0.4"
+      ],
+      "description": "Versão fechada do contrato de intenção e outbox AOS-INTENT-001 (v0.1 legado ou v0.4 com finalidade tipada, generation fencing e guarda de partição)."
     },
     "contract_id": {
       "type": "string",
@@ -109,11 +112,44 @@
       "const": false,
       "description": "Invariante de composição estrita: AOS-INTENT-001 jamais redefine os estados de efeito de AOS-EFFECT-001."
     },
+    "finality_profile": {
+      "$ref": "#/$defs/ProtocolTypedFinalityProfile",
+      "description": "Perfil de finalidade estritamente tipado por protocolo obrigatório em v0.4 (T-30): finalidade não é um enum universal e ACK nunca implica conclusão."
+    },
+    "fencing_guard": {
+      "$ref": "#/$defs/GenerationFencingGuard",
+      "description": "Guarda monotônica de generation fencing obrigatória em v0.4 (T-31) contra despachos zumbis ou obsoletos."
+    },
+    "partition_containment": {
+      "$ref": "#/$defs/PartitionContainmentPolicy",
+      "description": "Política fail-closed de contenção sob partição de rede obrigatória em v0.4 (T-33)."
+    },
     "immutable_contract_refs": {
       "$ref": "#/$defs/ImmutableCoreContractRefs",
       "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "aos.ucf.intent.v0.4"
+          }
+        },
+        "required": [
+          "schema_version"
+        ]
+      },
+      "then": {
+        "required": [
+          "finality_profile",
+          "fencing_guard",
+          "partition_containment"
+        ]
+      }
+    }
+  ],
   "$defs": {
     "NonEmptyString": {
       "type": "string",
@@ -247,6 +283,380 @@
         "effect_intent_ref": {
           "$ref": "#/$defs/NonEmptyString",
           "description": "Referência opaca ao EffectIntentRecord gerenciado pelo ledger AOS-EFFECT-001."
+        }
+      }
+    },
+    "ProtocolTypedFinalityProfile": {
+      "description": "Observação de finalidade tipada por protocolo em v0.4 (T-30): rejeita enum universal e proíbe promoção de ACK para conclusão.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/WssFinalityProfile"
+        },
+        {
+          "$ref": "#/$defs/A2aFinalityProfile"
+        },
+        {
+          "$ref": "#/$defs/EthereumFinalityProfile"
+        },
+        {
+          "$ref": "#/$defs/CosmosIbcFinalityProfile"
+        },
+        {
+          "$ref": "#/$defs/GrpcFinalityProfile"
+        },
+        {
+          "$ref": "#/$defs/HttpWebhookFinalityProfile"
+        }
+      ]
+    },
+    "WssFinalityProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_family",
+        "finality_profile_id",
+        "observed_state",
+        "ack_implies_finality",
+        "reorg_safe",
+        "requires_independent_outcome_report"
+      ],
+      "properties": {
+        "protocol_family": {
+          "type": "string",
+          "const": "WSS"
+        },
+        "finality_profile_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "observed_state": {
+          "type": "string",
+          "enum": [
+            "RECEIVED",
+            "DELIVERED",
+            "APPLICATION_CONFIRMED"
+          ]
+        },
+        "ack_implies_finality": {
+          "type": "boolean",
+          "const": false
+        },
+        "reorg_safe": {
+          "type": "boolean",
+          "const": false
+        },
+        "requires_independent_outcome_report": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "A2aFinalityProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_family",
+        "finality_profile_id",
+        "observed_state",
+        "ack_implies_finality",
+        "reorg_safe",
+        "requires_independent_outcome_report"
+      ],
+      "properties": {
+        "protocol_family": {
+          "type": "string",
+          "const": "A2A"
+        },
+        "finality_profile_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "observed_state": {
+          "type": "string",
+          "enum": [
+            "SUBMITTED",
+            "WORKING",
+            "COMPLETED",
+            "FAILED",
+            "CANCELED"
+          ]
+        },
+        "ack_implies_finality": {
+          "type": "boolean",
+          "const": false
+        },
+        "reorg_safe": {
+          "type": "boolean",
+          "const": false
+        },
+        "requires_independent_outcome_report": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "EthereumFinalityProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_family",
+        "finality_profile_id",
+        "observed_state",
+        "ack_implies_finality",
+        "reorg_safe",
+        "requires_independent_outcome_report"
+      ],
+      "properties": {
+        "protocol_family": {
+          "type": "string",
+          "const": "ETHEREUM"
+        },
+        "finality_profile_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "observed_state": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "INCLUDED",
+            "SAFE",
+            "FINALIZED",
+            "REORGED"
+          ]
+        },
+        "ack_implies_finality": {
+          "type": "boolean",
+          "const": false
+        },
+        "reorg_safe": {
+          "type": "boolean"
+        },
+        "requires_independent_outcome_report": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "if": {
+        "properties": {
+          "observed_state": {
+            "enum": [
+              "PENDING",
+              "INCLUDED",
+              "SAFE",
+              "REORGED"
+            ]
+          }
+        },
+        "required": [
+          "observed_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reorg_safe": {
+            "const": false
+          }
+        }
+      }
+    },
+    "CosmosIbcFinalityProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_family",
+        "finality_profile_id",
+        "observed_state",
+        "ack_implies_finality",
+        "reorg_safe",
+        "requires_independent_outcome_report"
+      ],
+      "properties": {
+        "protocol_family": {
+          "type": "string",
+          "const": "COSMOS_IBC"
+        },
+        "finality_profile_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "observed_state": {
+          "type": "string",
+          "enum": [
+            "SUBMITTED",
+            "INCLUDED",
+            "COMMITTED",
+            "ACKNOWLEDGED",
+            "TIMED_OUT"
+          ]
+        },
+        "ack_implies_finality": {
+          "type": "boolean",
+          "const": false
+        },
+        "reorg_safe": {
+          "type": "boolean"
+        },
+        "requires_independent_outcome_report": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "if": {
+        "properties": {
+          "observed_state": {
+            "enum": [
+              "SUBMITTED",
+              "INCLUDED",
+              "TIMED_OUT"
+            ]
+          }
+        },
+        "required": [
+          "observed_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reorg_safe": {
+            "const": false
+          }
+        }
+      }
+    },
+    "GrpcFinalityProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_family",
+        "finality_profile_id",
+        "observed_state",
+        "ack_implies_finality",
+        "reorg_safe",
+        "requires_independent_outcome_report"
+      ],
+      "properties": {
+        "protocol_family": {
+          "type": "string",
+          "const": "GRPC"
+        },
+        "finality_profile_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "observed_state": {
+          "type": "string",
+          "enum": [
+            "SENT",
+            "ACKED",
+            "APPLICATION_CONFIRMED"
+          ]
+        },
+        "ack_implies_finality": {
+          "type": "boolean",
+          "const": false
+        },
+        "reorg_safe": {
+          "type": "boolean",
+          "const": false
+        },
+        "requires_independent_outcome_report": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "HttpWebhookFinalityProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol_family",
+        "finality_profile_id",
+        "observed_state",
+        "ack_implies_finality",
+        "reorg_safe",
+        "requires_independent_outcome_report"
+      ],
+      "properties": {
+        "protocol_family": {
+          "type": "string",
+          "const": "HTTP_WEBHOOK"
+        },
+        "finality_profile_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "observed_state": {
+          "type": "string",
+          "enum": [
+            "ACCEPTED",
+            "DELIVERED",
+            "APPLICATION_CONFIRMED"
+          ]
+        },
+        "ack_implies_finality": {
+          "type": "boolean",
+          "const": false
+        },
+        "reorg_safe": {
+          "type": "boolean",
+          "const": false
+        },
+        "requires_independent_outcome_report": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "GenerationFencingGuard": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Guarda monotônica de generation fencing em v0.4 (T-31) contra despachos obsoletos.",
+      "required": [
+        "generation_epoch",
+        "fencing_token_id",
+        "fencing_scope_resource_id",
+        "allow_stale_generation"
+      ],
+      "properties": {
+        "generation_epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Época monotônica de geração (>= 1) vinculada ao recurso alvo."
+        },
+        "fencing_token_id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identificador imutável do token de fencing correspondente à geração."
+        },
+        "fencing_scope_resource_id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Recurso alvo ao qual o token de fencing está vinculado (deve coincidir com k_idem.target_resource_id)."
+        },
+        "allow_stale_generation": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe aceitar geração obsoleta (< piso atual de fencing)."
+        }
+      }
+    },
+    "PartitionContainmentPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Política fail-closed de contenção de intenção sob partição de rede em v0.4 (T-33).",
+      "required": [
+        "on_partition_ambiguity",
+        "allow_blind_retry_on_partition",
+        "require_fencing_revalidation_after_heal"
+      ],
+      "properties": {
+        "on_partition_ambiguity": {
+          "type": "string",
+          "const": "HOLD_UNCONFIRMED",
+          "description": "Sob ambiguidade causada por partição de rede, o efeito permanece retido em UNCONFIRMED aguardando reconciliação."
+        },
+        "allow_blind_retry_on_partition": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe retry cego durante partição de rede."
+        },
+        "require_fencing_revalidation_after_heal": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige revalidação monotônica de generation_epoch após cicatrização da partição."
         }
       }
     },

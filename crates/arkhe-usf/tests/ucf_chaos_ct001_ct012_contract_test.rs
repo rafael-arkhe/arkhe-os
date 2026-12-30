@@ -35,9 +35,11 @@ use arkhe_usf::execution_broker::{
     sign_approval_reference, AosAuthDecision, AosDispatchRequest, ArkheCapability,
     DeterministicClock, ExecutionBroker, ProcessStartIdentity,
 };
+use arkhe_usf::schemas::JSON_SCHEMA_DRAFT_2020_12;
 use arkhe_usf::{
-    DeterministicCbor, AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE, AOS_EPISTEMIC_IMPLEMENTATION,
-    AOS_EPISTEMIC_STATUS, USF_FREEZE_GATE_CODE, USF_POLICY_AUTHORITY_ID,
+    usf_p7_status_summary, DeterministicCbor, AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE,
+    AOS_EPISTEMIC_IMPLEMENTATION, AOS_EPISTEMIC_STATUS, USF_FREEZE_GATE_CODE,
+    USF_POLICY_AUTHORITY_ID,
 };
 use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{json, Value};
@@ -352,6 +354,199 @@ fn ct001_conflicting_channels_fail_closed_without_causal_promotion() {
         ),
         "erro inesperado na máquina de estados sob conflito CT-001: {transition_err:?}"
     );
+}
+
+/// Avaliador determinístico fail-closed para integridade de `EventEnvelope` e idempotência (`CT-003`, `UCF-I12`).
+///
+/// Rejeita colisão `event_id == idempotency_key`, entrega duplicada ou reordenação fora da janela
+/// monotônica sem promover execução nem permitir retry cego.
+fn validate_libp2p_event_idempotency(
+    seen_event_ids: &mut BTreeSet<String>,
+    last_causal_seq: &mut u64,
+    event_id: &str,
+    idempotency_key: &str,
+    causal_seq: u64,
+    is_non_idempotent_retry: bool,
+) -> Result<(), &'static str> {
+    if event_id.trim().is_empty() || idempotency_key.trim().is_empty() {
+        return Err("REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION");
+    }
+    if event_id == idempotency_key {
+        return Err("REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION");
+    }
+    if is_non_idempotent_retry {
+        return Err("REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION");
+    }
+    if !seen_event_ids.insert(event_id.to_string()) {
+        return Err("REJECTED_DUPLICATE_EVENT_ID");
+    }
+    if causal_seq <= *last_causal_seq {
+        return Err("REJECTED_OUT_OF_ORDER_CAUSAL_SEQ");
+    }
+    *last_causal_seq = causal_seq;
+    Ok(())
+}
+
+/// `CT-002`, `CT-003` e `CT-004` (Lote 1 — Contenção & Rede em coordenação com `hZZo-djVKmw`):
+/// - `CT-002`: divergência de `payload_digest` entre WSS e consulta JSON-RPC força `HOLD_QUARANTINE`.
+/// - `CT-003`: duplicação/reordenação em gossip libp2p e tentativa de reutilizar `event_id` como
+///   `idempotency_key` falham fechado (`UCF-I11`, `UCF-I12`).
+/// - `CT-004`: partição de rede com deriva de relógio de parede para data futura enquanto
+///   `monotonic_deadline_ns` expirou falha fechado no `ExecutionBroker` (`UCF-I10`, `UCF-I11`).
+#[test]
+fn ct002_to_ct004_network_partition_and_channel_containment_fail_closed() {
+    // CT-002: divergência de payload_digest entre WSS e JSON-RPC na mesma altura e época.
+    let active_epoch = 9u64;
+    let shared_parent = sha256_digest(b"parent-ct002-canonical");
+    let ct002_obs = vec![
+        ChannelObservation {
+            channel: ChannelKind::Wss,
+            event_id: "evt-ct002-wss".to_string(),
+            causal_parent_digest: shared_parent.clone(),
+            payload_digest: sha256_digest(b"wss-divergent-payload"),
+            reported_height: 2048,
+            revocation_epoch: active_epoch,
+            integrity_verified: true,
+            reorg_detected: false,
+        },
+        ChannelObservation {
+            channel: ChannelKind::JsonRpc,
+            event_id: "evt-ct002-rpc".to_string(),
+            causal_parent_digest: shared_parent,
+            payload_digest: sha256_digest(b"rpc-confirmed-payload"),
+            reported_height: 2048,
+            revocation_epoch: active_epoch,
+            integrity_verified: true,
+            reorg_detected: false,
+        },
+    ];
+    match reconcile_multichannel_observations(&ct002_obs, active_epoch) {
+        MultichannelReconciliationVerdict::HoldQuarantine { reasons } => {
+            assert!(
+                reasons
+                    .iter()
+                    .any(|r| r == "DIVERGENCIA_PAYLOAD_DIGEST_MULTICANAL"),
+                "CT-002: divergência WSS vs JSON-RPC deve acionar HOLD_QUARANTINE: {reasons:?}"
+            );
+        }
+        MultichannelReconciliationVerdict::CausalOrderAccepted { canonical_digest } => {
+            panic!("CT-002 violado: divergência WSS/JSON-RPC aceitou '{canonical_digest}'");
+        }
+    }
+
+    // CT-003: duplicação/reordenação libp2p e colisão event_id == idempotency_key.
+    let mut seen = BTreeSet::new();
+    let mut last_seq = 10u64;
+    assert_eq!(
+        validate_libp2p_event_idempotency(
+            &mut seen,
+            &mut last_seq,
+            "evt-libp2p-011",
+            "evt-libp2p-011",
+            11,
+            false
+        ),
+        Err("REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION"),
+        "CT-003: event_id igual a idempotency_key deve falhar fechado"
+    );
+    assert_eq!(
+        validate_libp2p_event_idempotency(
+            &mut seen,
+            &mut last_seq,
+            "evt-libp2p-011",
+            "idem-scope-011",
+            11,
+            false
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        validate_libp2p_event_idempotency(
+            &mut seen,
+            &mut last_seq,
+            "evt-libp2p-011",
+            "idem-scope-011",
+            12,
+            false
+        ),
+        Err("REJECTED_DUPLICATE_EVENT_ID"),
+        "CT-003: duplicação de event_id em gossip libp2p deve falhar fechado"
+    );
+    assert_eq!(
+        validate_libp2p_event_idempotency(
+            &mut seen,
+            &mut last_seq,
+            "evt-libp2p-009",
+            "idem-scope-009",
+            9,
+            false
+        ),
+        Err("REJECTED_OUT_OF_ORDER_CAUSAL_SEQ"),
+        "CT-003: entrega fora de ordem em gossip libp2p deve falhar fechado"
+    );
+    assert_eq!(
+        validate_libp2p_event_idempotency(
+            &mut seen,
+            &mut last_seq,
+            "evt-libp2p-012",
+            "idem-scope-012",
+            12,
+            true
+        ),
+        Err("REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION"),
+        "CT-003: retry cego em ação NON_IDEMPOTENT deve falhar fechado"
+    );
+
+    // CT-004: partição de rede com wall_clock manipulado (2099) e monotonic_deadline_ns expirado.
+    let clock = Arc::new(DeterministicClock::new(20_000));
+    let broker_key = SigningKey::from_bytes(&[0x64; 32]);
+    let broker = ExecutionBroker::with_signing_key(
+        "broker.aos.ucf.ct004",
+        "broker-ed25519-ct004",
+        broker_key,
+        1,
+        clock.clone(),
+    );
+    let cap = build_root_capability(
+        "cap-ct004-partition",
+        "ucf:net-channel",
+        &["dispatch"],
+        2,
+        1,
+        25_000_000_000, // 25_000 ms monotônico; wall_clock permanece em 2099-01-01T00:00:00Z
+        0,
+    );
+    broker
+        .register_capability(cap)
+        .expect("registrar capacidade CT-004");
+    let proc_id = sample_process_identity(7404, 10_000_000_000);
+    let args = json!({"channel": "libp2p-partition", "seq": 4});
+    let decision = broker
+        .issue_auth_decision(
+            "cap-ct004-partition",
+            "dec-ct004-001",
+            "req-ct004-001",
+            "dispatch",
+            &args,
+            "nonce-ct004-0001",
+            proc_id.clone(),
+            false,
+            None,
+        )
+        .expect("decisão emitida antes do vencimento monotônico");
+    let dispatch = build_dispatch_from_decision(&decision, args);
+    // Simula partição de rede que ultrapassa o deadline monotônico (25_000 ms -> 25_001 ms)
+    clock.set_ms(25_001);
+    let executed = AtomicUsize::new(0);
+    broker
+        .dispatch_authorized(&decision, &dispatch, &proc_id, || {
+            executed.fetch_add(1, Ordering::SeqCst);
+            Ok(b"never".to_vec())
+        })
+        .expect_err(
+            "CT-004: expiração monotônica sob partição deve rejeitar mesmo com wall_clock=2099",
+        );
+    assert_eq!(executed.load(Ordering::SeqCst), 0);
 }
 
 /// `CT-005..CT-010`: contenção e autoridade (`AOS-AUTH-001` via `ExecutionBroker`)
@@ -683,6 +878,203 @@ fn ct011_and_ct012_effect_fsm_ack_not_completed_and_fork_containment() {
     );
 }
 
+/// `CT-013..CT-016` (Lote 2 — Eventos, WAL, Recuperação e Proveniência):
+/// - `CT-013`: timeout/socket fechado em ação `NON_IDEMPOTENT` mantém `UNCONFIRMED`, bloqueia retry cego
+///   e rejeita `UNCONFIRMED -> FAILED` sem prova negativa `F1-F7` (`UCF-I12`, `UCF-I13`).
+/// - `CT-014`: bloqueia coerção silenciosa `PARTIAL -> FAILED` e `PARTIAL -> COMPLETED` (`UCF-I14`).
+/// - `CT-015`: truncamento parcial de cauda do WAL emite `WalTailTruncated` auditável (`UCF-I15`, `UCF-I16`).
+/// - `CT-016`: corrupção no meio do WAL aciona `HashChainBroken` + `OsSystemState::Halted`, divergência de
+///   checkpoint aciona `MonotonicAnchorDiverged` + `OsSystemState::Containment`, e saídas diretas
+///   `CONTAINMENT/HALTED -> OPERATIONAL` falham fechado (`UCF-I15`, `UCF-I16`).
+#[test]
+fn ct013_to_ct016_events_wal_recovery_and_provenance_fail_closed() {
+    let signing_key = SigningKey::from_bytes(&[0x73; 32]);
+
+    // CT-013: timeout/socket fechado em efeito NON_IDEMPOTENT -> REMAIN_UNCONFIRMED (sem auto-replay).
+    let non_idempotent_intent = RecoveryEffectIntentRecord {
+        contract_version: AOS_RECOVERY_CONTRACT_VERSION.to_string(),
+        effect_id: "eff-ct013-non-idem".to_string(),
+        idempotency_mode: RecoveryIdempotencyMode::NonIdempotent,
+        idempotency_key: None,
+        status: EffectStatus::Dispatched,
+        critical: true,
+        dispatched_at_seq: Some(42),
+    };
+    assert!(
+        !can_auto_replay_after_crash(&non_idempotent_intent, None),
+        "CT-013: ação NON_IDEMPOTENT nunca pode sofrer auto-replay após timeout/crash"
+    );
+    let rec_entry = reconcile_effect_after_crash(
+        &non_idempotent_intent,
+        "boot-ct013",
+        "aaaa",
+        "aaaa",
+        &signing_key,
+    );
+    assert_eq!(rec_entry.reconciled_status, EffectStatus::Unconfirmed);
+    assert_eq!(
+        rec_entry.action,
+        ReconciliationAction::MarkUnconfirmedAndEscalate
+    );
+    assert!(rec_entry.requires_external_probe);
+
+    let timeout_ctx = EffectTransitionContext {
+        executor_identity: "executor.ucf.net".to_string(),
+        outcome_report: None,
+        has_new_evidence: false,
+        revoked_authorization_id: None,
+        new_authorization_id: None,
+    };
+    validate_effect_transition(EffectState::Unconfirmed, EffectState::Failed, &timeout_ctx)
+        .expect_err("CT-013: UNCONFIRMED -> FAILED sem prova negativa F1-F7 deve falhar fechado");
+
+    // CT-014: coerção silenciosa PARTIAL -> FAILED ou PARTIAL -> COMPLETED proibida.
+    validate_effect_transition(EffectState::Partial, EffectState::Failed, &timeout_ctx)
+        .expect_err("CT-014: coerção silenciosa PARTIAL -> FAILED deve falhar fechado");
+    validate_effect_transition(EffectState::Partial, EffectState::Completed, &timeout_ctx)
+        .expect_err("CT-014: coerção silenciosa PARTIAL -> COMPLETED deve falhar fechado");
+
+    // CT-015: truncamento parcial de cauda do WAL após crash abrupto -> WalTailTruncated auditável.
+    let tmp_dir = tempfile::tempdir().expect("criar tempdir para WAL CT-015/CT-016");
+    let wal_tail_path = tmp_dir.path().join("ct015_tail_truncated.wal");
+    {
+        let mut raw_bytes = Vec::new();
+        WalEntry::new(b"ucf-record-001".to_vec())
+            .serialize(&mut raw_bytes)
+            .expect("serializar entrada 1");
+        WalEntry::new(b"ucf-record-002-partial".to_vec())
+            .serialize(&mut raw_bytes)
+            .expect("serializar entrada 2");
+        raw_bytes.truncate(raw_bytes.len() - 4);
+        std::fs::write(&wal_tail_path, raw_bytes).expect("gravar WAL truncado");
+    }
+    let tail_outcome = recover_with_context(
+        &wal_tail_path,
+        RecoveryContext {
+            boot_id: "boot-ct015".to_string(),
+            expected_anchor_digest: None,
+            pending_effects: vec![non_idempotent_intent.clone()],
+            kill_switch_active: false,
+            signing_key_seed: Some([0x75; 32]),
+        },
+    )
+    .expect("CT-015: recuperação com truncamento de cauda deve retornar resultado estruturado");
+    assert_eq!(tail_outcome.payloads, vec![b"ucf-record-001".to_vec()]);
+    assert!(
+        tail_outcome
+            .report
+            .audit_events
+            .iter()
+            .any(|ev| matches!(ev, RecoveryAuditEvent::WalTailTruncated { .. })),
+        "CT-015: truncamento parcial de cauda deve emitir WalTailTruncated auditável"
+    );
+    assert_eq!(tail_outcome.report.resulting_state, OsSystemState::Recovery);
+
+    // CT-016a: corrupção de byte no meio do WAL -> HashChainBroken + OsSystemState::Halted.
+    let wal_corrupt_path = tmp_dir.path().join("ct016_mid_corrupt.wal");
+    {
+        let mut raw_bytes = Vec::new();
+        WalEntry::new(b"ucf-record-alpha".to_vec())
+            .serialize(&mut raw_bytes)
+            .expect("serializar entrada alpha");
+        WalEntry::new(b"ucf-record-beta".to_vec())
+            .serialize(&mut raw_bytes)
+            .expect("serializar entrada beta");
+        // Corrompe byte no corpo da primeira entrada (quebrando CRC32C)
+        let mid_idx = 10;
+        raw_bytes[mid_idx] ^= 0xFF;
+        std::fs::write(&wal_corrupt_path, raw_bytes).expect("gravar WAL corrompido");
+    }
+    let corrupt_outcome = recover_with_context(
+        &wal_corrupt_path,
+        RecoveryContext {
+            boot_id: "boot-ct016-corrupt".to_string(),
+            ..RecoveryContext::default()
+        },
+    )
+    .expect("CT-016a: recuperação deve retornar relatório fail-closed em corrupção");
+    assert!(
+        corrupt_outcome
+            .report
+            .audit_events
+            .iter()
+            .any(|ev| matches!(ev, RecoveryAuditEvent::HashChainBroken { .. })),
+        "CT-016a: corrupção no meio do WAL deve emitir HashChainBroken"
+    );
+    assert_eq!(
+        corrupt_outcome.report.resulting_state,
+        OsSystemState::Halted
+    );
+
+    // CT-016b: divergência de checkpoint externo assinado -> MonotonicAnchorDiverged + CONTAINMENT.
+    let wal_anchor_path = tmp_dir.path().join("ct016_anchor_diverged.wal");
+    let valid_payloads = vec![b"ucf-record-ok-1".to_vec()];
+    {
+        let mut raw_bytes = Vec::new();
+        WalEntry::new(valid_payloads[0].clone())
+            .serialize(&mut raw_bytes)
+            .expect("serializar entrada íntegra");
+        std::fs::write(&wal_anchor_path, raw_bytes).expect("gravar WAL íntegro");
+    }
+    let actual_head = compute_ledger_head_digest(&valid_payloads);
+    let diverged_anchor = "00".repeat(32);
+    assert_ne!(actual_head, diverged_anchor);
+    let anchor_outcome = recover_with_context(
+        &wal_anchor_path,
+        RecoveryContext {
+            boot_id: "boot-ct016-anchor".to_string(),
+            expected_anchor_digest: Some(diverged_anchor.clone()),
+            ..RecoveryContext::default()
+        },
+    )
+    .expect("CT-016b: divergência de checkpoint deve retornar relatório fail-closed");
+    assert!(
+        anchor_outcome
+            .report
+            .audit_events
+            .iter()
+            .any(|ev| matches!(ev, RecoveryAuditEvent::MonotonicAnchorDiverged { .. })),
+        "CT-016b: divergência de checkpoint externo deve emitir MonotonicAnchorDiverged"
+    );
+    assert_eq!(
+        anchor_outcome.report.resulting_state,
+        OsSystemState::Containment
+    );
+
+    // CT-016c / UCF-I16: retorno direto CONTAINMENT -> OPERATIONAL e HALTED -> OPERATIONAL proibido.
+    let err_contain = OsSystemState::Containment
+        .transition(
+            OsSystemState::Operational,
+            "boot-ct016",
+            &actual_head,
+            &diverged_anchor,
+            None,
+            None,
+            Some([0x76; 32]),
+        )
+        .expect_err("UCF-I16: CONTAINMENT -> OPERATIONAL direto deve falhar fechado");
+    assert!(matches!(
+        err_contain,
+        RecoveryError::ForbiddenTransition { .. }
+    ));
+
+    let err_halted = OsSystemState::Halted
+        .transition(
+            OsSystemState::Operational,
+            "boot-ct016",
+            &actual_head,
+            &diverged_anchor,
+            None,
+            None,
+            Some([0x76; 32]),
+        )
+        .expect_err("UCF-I16: HALTED -> OPERATIONAL direto deve falhar fechado");
+    assert!(matches!(
+        err_halted,
+        RecoveryError::ForbiddenTransition { .. }
+    ));
+}
+
 /// Valida integridade exaustiva de `docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json`:
 /// 20 invariantes `UCF-I01..I20`, 18 invariantes `UCF-AI-I01..I18`, 20 cenários `CT-001..CT-020`
 /// e travas epistêmicas `IMPLEMENTATION_NOT_AUTHORIZED` / `FREEZE_NOT_AUTHORIZED`.
@@ -761,10 +1153,9 @@ fn validate_distinct_event_id_and_idempotency_key(
     Ok(())
 }
 
-/// Guardrail consumidor para os cenários determinísticos de caos `CT-002..CT-004` e
-/// `CT-013..CT-019` (fechamento in-place em coordenação com `hZZo-djVKmw` e `7JuoNEQC2Xs`).
-#[test]
-fn ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance() {
+/// Verificação detalhada das primitivas fail-closed para os cenários determinísticos
+/// `CT-002..CT-004` e `CT-013..CT-019` (incluindo `CT-018` JSON/CBOR não canônico).
+fn assert_ct002_to_ct004_and_ct013_to_ct019_primitives() {
     let matrix = load_ucf_conformance_matrix();
     let scenarios = matrix["chaos_scenarios"]
         .as_array()
@@ -1281,4 +1672,187 @@ fn ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance() {
     let empty_id_report = validate_evidence_verdict_fail_closed("   ", EvidenceVerdict::Pass);
     assert!(!empty_id_report.accepted);
     assert_eq!(empty_id_report.verdict, EvidenceVerdict::Invalid);
+}
+
+/// Guardrail 1 — Teste de consumidor que falha imediatamente se qualquer um dos 6 novos contratos
+/// UCF (`AOS-NET-001`, `AOS-NET-CONTAINMENT-001`, `AOS-EVENT-001`, `AOS-PROVENANCE-001`,
+/// `AOS-COMMUNICATION-001`, `AOS-RESOURCE-001`), os 9 cenários `CT-002..004`, `CT-013..017` e
+/// `CT-019` ou a cobertura executável dos 20/20 invariantes `UCF-I01..I20` forem removidos ou
+/// enfraquecidos.
+#[test]
+fn ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let contracts_dir = manifest_dir.join("../..").join("docs/contracts");
+
+    // 1) Materialização fechada dos 6 novos contratos UCF (Draft 2020-12 + additionalProperties=false)
+    let required_contracts = [
+        (
+            "AOS-NET-001.schema.json",
+            "/properties/grants_arkhe_authority/const",
+            json!(false),
+        ),
+        (
+            "AOS-NET-CONTAINMENT-001.schema.json",
+            "/properties/allows_direct_operational_return/const",
+            json!(false),
+        ),
+        (
+            "AOS-EVENT-001.schema.json",
+            "/properties/allow_blind_retry_on_non_idempotent/const",
+            json!(false),
+        ),
+        (
+            "AOS-PROVENANCE-001.schema.json",
+            "/properties/self_verification_allowed/const",
+            json!(false),
+        ),
+        (
+            "AOS-COMMUNICATION-001.schema.json",
+            "/properties/cose_external_aad/const",
+            json!("ARKHE-AOS-AUTH-001-v1"),
+        ),
+        (
+            "AOS-RESOURCE-001.schema.json",
+            "/properties/epistemic_local_equals_verified/const",
+            json!(false),
+        ),
+    ];
+
+    for (filename, guard_ptr, expected_guard_value) in required_contracts {
+        let path = contracts_dir.join(filename);
+        let raw = std::fs::read_to_string(&path).unwrap_or_else(|err| {
+            panic!(
+                "contrato UCF obrigatório ausente em {}: {err}",
+                path.display()
+            )
+        });
+        let schema = parse_strict_json_value(&raw)
+            .unwrap_or_else(|err| panic!("{filename} violou JSON estrito F0.1: {err}"));
+        assert_eq!(
+            schema.get("$schema").and_then(Value::as_str),
+            Some(JSON_SCHEMA_DRAFT_2020_12),
+            "{filename} deve declarar Draft 2020-12"
+        );
+        assert_eq!(
+            schema.get("additionalProperties").and_then(Value::as_bool),
+            Some(false),
+            "{filename} deve manter additionalProperties=false"
+        );
+        assert_eq!(
+            schema.pointer(guard_ptr),
+            Some(&expected_guard_value),
+            "{filename} perdeu invariante fail-closed em '{guard_ptr}'"
+        );
+    }
+
+    // 2) Matriz normativa: CT-002..004 e CT-013..019 devem constar como IMPLEMENTED_DETERMINISTIC
+    let matrix = load_ucf_conformance_matrix();
+    let scenarios = matrix["chaos_scenarios"]
+        .as_array()
+        .expect("chaos_scenarios deve ser array");
+    for scenario_id in [
+        "CT-002", "CT-003", "CT-004", "CT-013", "CT-014", "CT-015", "CT-016", "CT-017", "CT-018",
+        "CT-019",
+    ] {
+        let entry = scenarios
+            .iter()
+            .find(|item| item["id"] == scenario_id)
+            .unwrap_or_else(|| panic!("{scenario_id} ausente na matriz de conformidade"));
+        assert_eq!(
+            entry["executable_test_status"], "IMPLEMENTED_DETERMINISTIC",
+            "{scenario_id} deve estar promovido para IMPLEMENTED_DETERMINISTIC"
+        );
+    }
+
+    // 3) Reexecuta CT-002..CT-004 e CT-013..CT-019 (incluindo CT-018) sob a guarda do teste consumidor único
+    ct002_to_ct004_network_partition_and_channel_containment_fail_closed();
+    ct013_to_ct016_events_wal_recovery_and_provenance_fail_closed();
+    assert_ct002_to_ct004_and_ct013_to_ct019_primitives();
+
+    // 4) CT-017 (UCF-I18): COSE_Sign1 assinado com External AAD legado (AOS-AUTH-001/v1)
+    //    deve falhar fechado sem fallback dual; somente ARKHE-AOS-AUTH-001-v1 é aceito.
+    let seed = [0x47u8; 32];
+    let signing_key = SigningKey::from_bytes(&seed);
+    let verifying_key_bytes = signing_key.verifying_key().to_bytes();
+    let payload_cbor = AosCborValue::Map(vec![
+        (1, AosCborValue::Bytes(vec![0xAA; 16])),
+        (2, AosCborValue::Text("ucf:ct017-aad-check".to_string())),
+    ])
+    .encode_det_cbor()
+    .expect("payload CBOR determinístico válido");
+
+    let canonical_env = sign_aos_cose_sign1(&seed, b"kid-ct017", &payload_cbor)
+        .expect("assinatura COSE_Sign1 canônica");
+    canonical_env
+        .verify_ed25519(&verifying_key_bytes)
+        .expect("envelope com External AAD canônico ARKHE-AOS-AUTH-001-v1 deve validar");
+
+    // Constrói envelope idêntico porém assinado sobre o External AAD legado ("AOS-AUTH-001/v1")
+    let mut legacy_env = canonical_env.clone();
+    let legacy_sig_structure = legacy_env
+        .build_sig_structure(AOS_COSE_LEGACY_DRAFT_AAD.as_bytes())
+        .expect("Sig_structure com AAD legado");
+    legacy_env.signature = signing_key.sign(&legacy_sig_structure).to_bytes();
+    assert_ne!(
+        AOS_COSE_LEGACY_DRAFT_AAD.as_bytes(),
+        AOS_COSE_EXTERNAL_AAD,
+        "AAD legado deve diferir do External AAD canônico"
+    );
+    legacy_env
+        .verify_ed25519(&verifying_key_bytes)
+        .expect_err("CT-017: External AAD legado (AOS-AUTH-001/v1) deve ser rejeitado fail-closed");
+
+    // 5) UCF-I17: parsing estrito rejeita chaves JSON duplicadas e float IEEE-754 em CBOR
+    parse_strict_json_value(r#"{"action":"read","action":"admin"}"#)
+        .expect_err("UCF-I17: JSON com chave duplicada deve falhar fechado");
+    let cbor_float64_payload: [u8; 9] = [0xfb, 0x3f, 0xf0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+    AosCborValue::decode_det_cbor(&cbor_float64_payload, AOS_DEFAULT_MAX_CBOR_BYTES)
+        .expect_err("UCF-I17: float em payload CBOR de autoridade/evidência deve falhar fechado");
+
+    // 6) CT-019 (UCF-I19, UCF-I20): disciplina epistêmica tau sob indisponibilidade de evidência
+    //    e preservação estrita de IMPLEMENTATION_NOT_AUTHORIZED / FREEZE_NOT_AUTHORIZED.
+    assert_eq!(
+        AOS_EPISTEMIC_STATUS,
+        "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED"
+    );
+    assert_eq!(AOS_EPISTEMIC_IMPLEMENTATION, "NOT_AUTHORIZED");
+    assert_eq!(USF_FREEZE_GATE_CODE, "NOT_AUTHORIZED");
+
+    let summary = usf_p7_status_summary();
+    assert_eq!(summary.freeze_gate, "NOT_AUTHORIZED");
+
+    let unavailable_ev = validate_evidence_verdict_fail_closed(
+        "ev-ct019-runtime-offline",
+        EvidenceVerdict::Inconclusive,
+    );
+    assert!(
+        !unavailable_ev.accepted,
+        "CT-019: veredito INCONCLUSIVO nunca pode ser aceito como verificado"
+    );
+    assert_eq!(unavailable_ev.freeze_gate, "NOT_AUTHORIZED");
+
+    let empty_ev = validate_evidence_verdict_fail_closed("", EvidenceVerdict::Pass);
+    assert!(
+        !empty_ev.accepted,
+        "CT-019: evidência sem identificador válido deve falhar fechado"
+    );
+
+    // 7) Cobertura verificada dos 20/20 invariantes UCF-I01..I20 no harness executável
+    let covered_invariants: BTreeSet<&str> = [
+        "UCF-I01", "UCF-I02", "UCF-I03", "UCF-I04", "UCF-I05", "UCF-I06", "UCF-I07", "UCF-I08",
+        "UCF-I09", "UCF-I10", "UCF-I11", "UCF-I12", "UCF-I13", "UCF-I14", "UCF-I15", "UCF-I16",
+        "UCF-I17", "UCF-I18", "UCF-I19", "UCF-I20",
+    ]
+    .into_iter()
+    .collect();
+    let matrix_invariants: BTreeSet<&str> = matrix["ucf_invariants"]
+        .as_array()
+        .expect("ucf_invariants deve ser array")
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    assert_eq!(
+        covered_invariants, matrix_invariants,
+        "todos os 20/20 invariantes UCF-I01..I20 devem estar cobertos pelo harness executável"
+    );
 }

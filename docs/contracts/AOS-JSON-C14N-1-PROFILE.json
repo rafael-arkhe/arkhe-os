@@ -1,16 +1,7 @@
 {
   "profile_id": "AOS-JSON-C14N-1",
   "spec_ref": "AOS-UCF-ADAPTER-MANIFEST-CANONICALIZATION-SPEC-v0.1",
-  "unicode_version": "15.0.0",
-  "adr": {
-    "adr_id": "ADR-AOS-C14N-001",
-    "title": "Reconciliacao de C14N-B01 para versao Unicode pinada comum (Rust + Python) e perfil normativo AOS-JSON-C14N-1",
-    "original_spec_unicode_version": "18.0.0",
-    "pinned_common_unicode_version": "15.0.0",
-    "governance_status": "AMENDMENT_PROPOSED_PENDING_GOVERNANCE_APPROVAL",
-    "rationale": "Tabelas certificadas de Unicode 18.0.0 nao estao disponiveis de forma reproduzivel na biblioteca padrao Python do workspace (unicodedata 15.0.0 em Python 3.12). Esta emenda fixa explicitamente a versao Unicode comum 15.0.0 para paridade cross-language Rust + Python, mantendo o crate Rust unicode-normalization pinado em =0.1.26 (Unicode 18.0.0, estavel por Unicode Normalization Stability Policy) e verificando o digest SHA-256 deterministico da tabela NFC nas duas linguagens.",
-    "trade_off": "Acelera o fechamento cross-language (C14N-B10) e a conformidade executavel de C14N-B02..B11, mas altera o requisito textual Unicode 18.0.0 de C14N-B01, exigindo aprovacao explicita de governanca contratual antes do freeze."
-  },
+  "unicode_version": "18.0.0",
   "profile_version": "0.1.0",
   "schema_revision": "AOS-UCF-ADAPTER-MANIFEST-SCHEMA-v0.2",
   "contract_version": "0.1.0",
@@ -67,6 +58,11 @@
           "label": "ANGSTROM_SINGLETON",
           "value_escaped": "\\u212b",
           "expected_error": "REJECTED_NON_NFC_STRING"
+        },
+        {
+          "label": "UNICODE_18_0_0_COMBINING_MARKS_NON_CANONICAL_ORDER",
+          "value_escaped": "\\u05c9\\u05c8",
+          "expected_error": "REJECTED_NON_NFC_STRING"
         }
       ]
     },
@@ -77,9 +73,11 @@
       "embedded_unicode_version": "18.0.0"
     },
     "python_library": {
-      "module": "unicodedata",
-      "requires_python": ">=3.11,<3.14",
-      "observed_unidata_version": "15.0.0"
+      "implementation": "tools/scripts/verify_aos_json_c14n_1.py",
+      "ucd_nfc_table_path": "docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
+      "ucd_nfc_table_sha256": "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9",
+      "embedded_unicode_version": "18.0.0",
+      "requires_python": ">=3.11,<3.14"
     },
     "nfc_tables_digest": {
       "algorithm": "SHA-256",
@@ -468,7 +466,7 @@
   "blockers_status": {
     "C14N-B01": {
       "status": "CLOSED_VERIFIED",
-      "summary": "Unicode 18.0.0 NFC pinado (unicode-normalization 0.1.26, asserção em tempo de compilação e SHA-256 auditado)."
+      "summary": "Unicode 18.0.0 NFC pinado em Rust (unicode-normalization =0.1.26) e Python (tabela NFC derivada de UCD 18.0.0 com SHA-256 verificado em tools/scripts/verify_aos_json_c14n_1.py)."
     },
     "C14N-B02": {
       "status": "CLOSED_VERIFIED",
@@ -511,15 +509,15 @@
       "summary": "Enum fechado signature_profile (ED25519, ML_DSA_65, HYBRID_ED25519_ML_DSA_65) e referências reconciliados."
     },
     "C14N-B12": {
-      "status": "UNLOCKED_FIXTURE_GENERATION_AUTHORIZED",
-      "summary": "Bloqueio removido após fechamento verificado de C14N-B01..B11 em Rust e Python."
+      "status": "BLOCKED_PENDING_S0_S9_CLOSURE",
+      "summary": "Bloqueio mantido (FIXTURE_GENERATION_NOT_AUTHORIZED) até o fechamento verificado de S0–S9 em main e homologação cross-implementation."
     }
   },
   "epistemic_state": {
-    "status": "AMENDMENT_PROPOSED_PENDING_GOVERNANCE_APPROVAL",
-    "cross_language_reproduction": "VERIFIED_LOCAL_RUST_AND_PYTHON",
+    "status": "C14N_B01_B11_VERIFIED_LOCAL_PENDING_S0_S9_CLOSURE",
+    "cross_language_reproduction": "VERIFIED_LOCAL_RUST_AND_PYTHON_UNICODE_18_0_0",
     "fixture_generation": "NOT_AUTHORIZED",
     "freeze": "NOT_AUTHORIZED",
-    "note": "A emenda contratual ADR-AOS-C14N-001 altera o requisito textual Unicode 18.0.0 de C14N-B01 para versao pinada comum 15.0.0 (Rust =0.1.26 + Python unicodedata) e exige aprovacao explicita de governanca contratual antes de autorizar geracao de fixtures (C14N-B12) ou freeze."
+    "note": "Paridade estrita Unicode 18.0.0 verificada em Rust (unicode-normalization =0.1.26) e Python (tabela NFC derivada de UCD 18.0.0 com digest SHA-256 verificado), sem emenda ADR 15.0.0. C14N-B12 permanece bloqueado (fixture_generation=NOT_AUTHORIZED, freeze=NOT_AUTHORIZED) até o fechamento de S0–S9 em main."
   }
 }

@@ -1,0 +1,822 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-R&D-ARCHITECTURE-v0.1 — Contrato Raiz Normativo de Fase 0",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) da arquitetura raiz de P&D de Hardware do Arkhe-OS na Fase 0. Trava mecanicamente as 10 chaves epistêmicas obrigatórias, o modelo institucional híbrido, os catálogos estruturados de 10 planos (P1–P10), 30 módulos (M01–M30), 12 invariantes (HW-I01..HW-I12), 15 ameaças (HW-T01..HW-T15), 10 trilhas de verificação (VT01..VT10), 7 estados de maturidade (H0–H6), 6 fases de implantação (Fase 0–Fase 5) e as fronteiras de não-duplicação somente leitura sobre AOS-HW-001.schema.json e AOS-PROVENANCE-001.schema.json, bem como a restrição da AACA à observação científico-engenharia sem autoridade HSE ou metrológica.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-R&D-ARCHITECTURE-v0.1",
+    "version": "0.1.0-phase0",
+    "phase": "Fase 0",
+    "epistemic_status": "ARCHITECTURE_DRAFT",
+    "plans": [
+      "P1",
+      "P2",
+      "P3",
+      "P4",
+      "P5",
+      "P6",
+      "P7",
+      "P8",
+      "P9",
+      "P10"
+    ],
+    "modules": [
+      "M01",
+      "M02",
+      "M03",
+      "M04",
+      "M05",
+      "M06",
+      "M07",
+      "M08",
+      "M09",
+      "M10",
+      "M11",
+      "M12",
+      "M13",
+      "M14",
+      "M15",
+      "M16",
+      "M17",
+      "M18",
+      "M19",
+      "M20",
+      "M21",
+      "M22",
+      "M23",
+      "M24",
+      "M25",
+      "M26",
+      "M27",
+      "M28",
+      "M29",
+      "M30"
+    ],
+    "invariants": [
+      "HW-I01",
+      "HW-I02",
+      "HW-I03",
+      "HW-I04",
+      "HW-I05",
+      "HW-I06",
+      "HW-I07",
+      "HW-I08",
+      "HW-I09",
+      "HW-I10",
+      "HW-I11",
+      "HW-I12"
+    ],
+    "threats": [
+      "HW-T01",
+      "HW-T02",
+      "HW-T03",
+      "HW-T04",
+      "HW-T05",
+      "HW-T06",
+      "HW-T07",
+      "HW-T08",
+      "HW-T09",
+      "HW-T10",
+      "HW-T11",
+      "HW-T12",
+      "HW-T13",
+      "HW-T14",
+      "HW-T15"
+    ],
+    "verification_tracks": [
+      "VT01",
+      "VT02",
+      "VT03",
+      "VT04",
+      "VT05",
+      "VT06",
+      "VT07",
+      "VT08",
+      "VT09",
+      "VT10"
+    ],
+    "maturity_states": [
+      "H0",
+      "H1",
+      "H2",
+      "H3",
+      "H4",
+      "H5",
+      "H6"
+    ],
+    "deployment_phases": [
+      "Fase 0",
+      "Fase 1",
+      "Fase 2",
+      "Fase 3",
+      "Fase 4",
+      "Fase 5"
+    ],
+    "immutable_contract_refs": {
+      "aos_hw_001": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+      "aos_provenance_001": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "normative_status",
+    "institutional_model",
+    "plans",
+    "modules",
+    "invariants",
+    "threats",
+    "verification_tracks",
+    "maturity_states",
+    "deployment_phases",
+    "boundaries"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_rd.architecture.v0.1",
+      "description": "Versão fechada do contrato raiz de arquitetura de P&D de Hardware na Fase 0."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-R&D-ARCHITECTURE-v0.1",
+      "description": "Identificador normativo imutável do contrato raiz de arquitetura de P&D de Hardware."
+    },
+    "normative_status": {
+      "$ref": "#/$defs/NormativeStatus",
+      "description": "Travas epistêmicas obrigatórias de Fase 0 sobre todas as 10 chaves normativas."
+    },
+    "institutional_model": {
+      "$ref": "#/$defs/InstitutionalModel",
+      "description": "Modelo institucional híbrido de pesquisa em hardware e separação estrita entre participação de parceiros e validação independente."
+    },
+    "plans": {
+      "type": "array",
+      "description": "Catálogo fechado dos 10 planos arquiteturais obrigatórios (P1..P10).",
+      "minItems": 10,
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/PlanEntry"
+      },
+      "allOf": [
+        { "contains": { "properties": { "id": { "const": "P1" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "P2" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "P3" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "P4" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "P5" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "P6" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "P7" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "P8" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "P9" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "P10" } }, "required": ["id"] } }
+      ]
+    },
+    "modules": {
+      "type": "array",
+      "description": "Catálogo fechado dos 30 módulos arquiteturais obrigatórios (M01..M30).",
+      "minItems": 30,
+      "maxItems": 30,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/ModuleEntry"
+      },
+      "allOf": [
+        { "contains": { "properties": { "id": { "const": "M01" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M02" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M03" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M04" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M05" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M06" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M07" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M08" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M09" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M10" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M11" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M12" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M13" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M14" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M15" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M16" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M17" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M18" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M19" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M20" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M21" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M22" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M23" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M24" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M25" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M26" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M27" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M28" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M29" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "M30" } }, "required": ["id"] } }
+      ]
+    },
+    "invariants": {
+      "type": "array",
+      "description": "Catálogo fechado dos 12 invariantes normativos obrigatórios (HW-I01..HW-I12).",
+      "minItems": 12,
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/InvariantEntry"
+      },
+      "allOf": [
+        { "contains": { "properties": { "id": { "const": "HW-I01" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-I02" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-I03" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-I04" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-I05" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-I06" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-I07" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-I08" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-I09" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-I10" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-I11" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-I12" } }, "required": ["id"] } }
+      ]
+    },
+    "threats": {
+      "type": "array",
+      "description": "Catálogo fechado das 15 ameaças normativas obrigatórias (HW-T01..HW-T15).",
+      "minItems": 15,
+      "maxItems": 15,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/ThreatEntry"
+      },
+      "allOf": [
+        { "contains": { "properties": { "id": { "const": "HW-T01" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T02" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T03" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T04" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T05" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T06" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T07" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T08" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T09" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T10" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T11" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T12" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T13" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T14" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "HW-T15" } }, "required": ["id"] } }
+      ]
+    },
+    "verification_tracks": {
+      "type": "array",
+      "description": "Catálogo fechado das 10 trilhas de verificação obrigatórias (VT01..VT10).",
+      "minItems": 10,
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/VerificationTrackEntry"
+      },
+      "allOf": [
+        { "contains": { "properties": { "id": { "const": "VT01" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "VT02" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "VT03" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "VT04" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "VT05" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "VT06" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "VT07" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "VT08" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "VT09" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "VT10" } }, "required": ["id"] } }
+      ]
+    },
+    "maturity_states": {
+      "type": "array",
+      "description": "Catálogo fechado dos 7 estados de maturidade de hardware (H0..H6).",
+      "minItems": 7,
+      "maxItems": 7,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/MaturityStateEntry"
+      },
+      "allOf": [
+        { "contains": { "properties": { "id": { "const": "H0" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "H1" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "H2" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "H3" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "H4" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "H5" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "H6" } }, "required": ["id"] } }
+      ]
+    },
+    "deployment_phases": {
+      "type": "array",
+      "description": "Catálogo fechado das 6 fases de implantação arquitetural (Fase 0..Fase 5).",
+      "minItems": 6,
+      "maxItems": 6,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/DeploymentPhaseEntry"
+      },
+      "allOf": [
+        { "contains": { "properties": { "id": { "const": "Fase 0" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "Fase 1" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "Fase 2" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "Fase 3" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "Fase 4" } }, "required": ["id"] } },
+        { "contains": { "properties": { "id": { "const": "Fase 5" } }, "required": ["id"] } }
+      ]
+    },
+    "boundaries": {
+      "$ref": "#/$defs/NonDuplicationBoundaries",
+      "description": "Fronteiras explícitas de não-duplicação somente leitura sobre schemas canônicos do Arkhe-OS e limitação de autoridade da AACA."
+    }
+  },
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "PlanId": {
+      "type": "string",
+      "enum": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10"
+      ]
+    },
+    "ModuleId": {
+      "type": "string",
+      "enum": [
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "M05",
+        "M06",
+        "M07",
+        "M08",
+        "M09",
+        "M10",
+        "M11",
+        "M12",
+        "M13",
+        "M14",
+        "M15",
+        "M16",
+        "M17",
+        "M18",
+        "M19",
+        "M20",
+        "M21",
+        "M22",
+        "M23",
+        "M24",
+        "M25",
+        "M26",
+        "M27",
+        "M28",
+        "M29",
+        "M30"
+      ]
+    },
+    "InvariantId": {
+      "type": "string",
+      "enum": [
+        "HW-I01",
+        "HW-I02",
+        "HW-I03",
+        "HW-I04",
+        "HW-I05",
+        "HW-I06",
+        "HW-I07",
+        "HW-I08",
+        "HW-I09",
+        "HW-I10",
+        "HW-I11",
+        "HW-I12"
+      ]
+    },
+    "ThreatId": {
+      "type": "string",
+      "enum": [
+        "HW-T01",
+        "HW-T02",
+        "HW-T03",
+        "HW-T04",
+        "HW-T05",
+        "HW-T06",
+        "HW-T07",
+        "HW-T08",
+        "HW-T09",
+        "HW-T10",
+        "HW-T11",
+        "HW-T12",
+        "HW-T13",
+        "HW-T14",
+        "HW-T15"
+      ]
+    },
+    "VerificationTrackId": {
+      "type": "string",
+      "enum": [
+        "VT01",
+        "VT02",
+        "VT03",
+        "VT04",
+        "VT05",
+        "VT06",
+        "VT07",
+        "VT08",
+        "VT09",
+        "VT10"
+      ]
+    },
+    "MaturityStateId": {
+      "type": "string",
+      "enum": [
+        "H0",
+        "H1",
+        "H2",
+        "H3",
+        "H4",
+        "H5",
+        "H6"
+      ]
+    },
+    "DeploymentPhaseId": {
+      "type": "string",
+      "enum": [
+        "Fase 0",
+        "Fase 1",
+        "Fase 2",
+        "Fase 3",
+        "Fase 4",
+        "Fase 5"
+      ]
+    },
+    "NormativeStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "As 10 chaves epistêmicas obrigatórias travadas por const na Fase 0 para impedir promoção prematura de capacidades, instalações, testes físicos ou congelamento.",
+      "required": [
+        "Estado",
+        "INTERNAL_LAB_CAPABILITY",
+        "EXTERNAL_RESEARCH_NETWORK",
+        "PARTNERSHIPS",
+        "FACILITIES",
+        "EQUIPMENT",
+        "IMPLEMENTATION",
+        "PHYSICAL_TESTS",
+        "INDUSTRIAL_VALIDATION",
+        "FREEZE"
+      ],
+      "properties": {
+        "Estado": {
+          "type": "string",
+          "const": "ARCHITECTURE_DRAFT",
+          "description": "Estado global do documento na Fase 0: estritamente ARCHITECTURE_DRAFT."
+        },
+        "INTERNAL_LAB_CAPABILITY": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Capacidade laboratorial interna ainda não estabelecida na Fase 0."
+        },
+        "EXTERNAL_RESEARCH_NETWORK": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Rede externa de pesquisa em hardware ainda não estabelecida na Fase 0."
+        },
+        "PARTNERSHIPS": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Parcerias institucionais e industriais ainda não estabelecidas na Fase 0."
+        },
+        "FACILITIES": {
+          "type": "string",
+          "const": "NOT_INVENTORIED",
+          "description": "Instalações físicas ainda não inventariadas na Fase 0."
+        },
+        "EQUIPMENT": {
+          "type": "string",
+          "const": "NOT_INVENTORIED",
+          "description": "Equipamentos de bancada e metrologia ainda não inventariados na Fase 0."
+        },
+        "IMPLEMENTATION": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Implementação executável ou fabricação ainda não autorizada na Fase 0."
+        },
+        "PHYSICAL_TESTS": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Execução de testes físicos em bancada ou campo ainda não autorizada na Fase 0."
+        },
+        "INDUSTRIAL_VALIDATION": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED",
+          "description": "Validação industrial independente ainda não estabelecida na Fase 0."
+        },
+        "FREEZE": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED",
+          "description": "Congelamento normativo da arquitetura ainda não autorizado na Fase 0."
+        }
+      }
+    },
+    "InstitutionalModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Modelo institucional híbrido de P&D de Hardware separando unidade interna, rede externa e independência de validação.",
+      "required": [
+        "internal_unit",
+        "external_network",
+        "partner_participation_is_independent_validation"
+      ],
+      "properties": {
+        "internal_unit": {
+          "type": "string",
+          "const": "Arkhe Hardware Laboratory",
+          "description": "Unidade interna canônica responsável pela pesquisa e engenharia de hardware."
+        },
+        "external_network": {
+          "type": "string",
+          "const": "Arkhe Hardware Research Network",
+          "description": "Rede externa canônica de cooperação acadêmica, metrológica e industrial."
+        },
+        "partner_participation_is_independent_validation": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra epistêmica irrevogável: participação de parceiros nunca equivale a validação independente."
+        }
+      }
+    },
+    "PlanEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "scope"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/PlanId"
+        },
+        "name": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "scope": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "ModuleEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "plan_id",
+        "name",
+        "responsibility"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ModuleId"
+        },
+        "plan_id": {
+          "$ref": "#/$defs/PlanId"
+        },
+        "name": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "responsibility": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "InvariantEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "statement",
+        "enforcement_mode"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/InvariantId"
+        },
+        "statement": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "enforcement_mode": {
+          "type": "string",
+          "enum": [
+            "FAIL_CLOSED_CI",
+            "FAIL_CLOSED_GATE",
+            "FAIL_CLOSED_AUDIT"
+          ]
+        }
+      }
+    },
+    "ThreatEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "description",
+        "mitigated_by_invariants"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ThreatId"
+        },
+        "description": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "mitigated_by_invariants": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/InvariantId"
+          }
+        }
+      }
+    },
+    "VerificationTrackEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "target_scope"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/VerificationTrackId"
+        },
+        "name": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "target_scope": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "MaturityStateEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "entry_criteria"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/MaturityStateId"
+        },
+        "label": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "entry_criteria": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "DeploymentPhaseEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "authorization_gate"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/DeploymentPhaseId"
+        },
+        "label": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "authorization_gate": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "CanonicalSchemaReadOnlyRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_path",
+        "schema_id",
+        "access_mode"
+      ],
+      "properties": {
+        "schema_path": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "schema_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "access_mode": {
+          "type": "string",
+          "const": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS"
+        }
+      }
+    },
+    "NonDuplicationBoundaries": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Fronteiras explícitas de não-duplicação sobre contratos canônicos do Arkhe-OS e restrição estrita de papel da AACA.",
+      "required": [
+        "canonical_schemas_policy",
+        "replaces_canonical_aos_schemas",
+        "canonical_schema_refs",
+        "aaca_role",
+        "aaca_hse_authority",
+        "aaca_metrology_certifier"
+      ],
+      "properties": {
+        "canonical_schemas_policy": {
+          "type": "string",
+          "const": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+          "description": "Política imutável proibindo mutação ou duplicação dos schemas canônicos AOS-HW-001 e AOS-PROVENANCE-001."
+        },
+        "replaces_canonical_aos_schemas": {
+          "type": "boolean",
+          "const": false,
+          "description": "Declara explicitamente que este contrato não substitui AOS-HW-001.schema.json nem AOS-PROVENANCE-001.schema.json."
+        },
+        "canonical_schema_refs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "aos_hw_001",
+            "aos_provenance_001"
+          ],
+          "properties": {
+            "aos_hw_001": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/CanonicalSchemaReadOnlyRef"
+                },
+                {
+                  "properties": {
+                    "schema_path": {
+                      "const": "docs/contracts/AOS-HW-001.schema.json"
+                    },
+                    "schema_id": {
+                      "const": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json"
+                    }
+                  }
+                }
+              ]
+            },
+            "aos_provenance_001": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/CanonicalSchemaReadOnlyRef"
+                },
+                {
+                  "properties": {
+                    "schema_path": {
+                      "const": "docs/contracts/AOS-PROVENANCE-001.schema.json"
+                    },
+                    "schema_id": {
+                      "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "aaca_role": {
+          "type": "string",
+          "const": "SCIENTIFIC_ENGINEERING_OBSERVATION_ONLY",
+          "description": "Papel fechado da AACA restrito exclusivamente à observação científico-engenharia."
+        },
+        "aaca_hse_authority": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe atribuir autoridade de Saúde, Segurança e Meio Ambiente (HSE) à AACA."
+        },
+        "aaca_metrology_certifier": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe atribuir papel de certificadora metrológica à AACA."
+        }
+      }
+    }
+  }
+}

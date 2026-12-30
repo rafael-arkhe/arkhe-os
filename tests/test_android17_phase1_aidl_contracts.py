@@ -1,0 +1,642 @@
+"""Suíte estática fail-closed para contratos Fase 1 Android 17 QPR2 + GKI e baseline AIDL.
+
+Valida estaticamente `AIDL-C001..C010` e exercita testes negativos sintéticos equivalentes a
+`AIDL-N001..N002` para o loop `dHi93Ie89Sc` em `rafael-arkhe/arkhe-os`:
+- `docs/contracts/ARKHE-ANDROID17-PHASE1-INTEGRATION-CONTRACTS-v0.1.md`
+- `docs/contracts/ARKHE-ANDROID17-AIDL-CONTRACT-COMPILATION-BASELINE-v0.1.md`
+- `device/arkhe/common/aidl/Android.bp`
+- `device/arkhe/common/aidl/aidl/com/arkhe/android/update/*.aidl` (9 arquivos)
+- `device/arkhe/common/aidl/tests/expected/contract_inventory.json`
+
+Nota normativa: `AIDL_COMPILATION_NOT_RUN` — esta suíte executa validação estática determinística
+no repositório e não alega compilação Soong em árvore AOSP.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+PHASE1_DOC_REL = Path("docs/contracts/ARKHE-ANDROID17-PHASE1-INTEGRATION-CONTRACTS-v0.1.md")
+BASELINE_DOC_REL = Path("docs/contracts/ARKHE-ANDROID17-AIDL-CONTRACT-COMPILATION-BASELINE-v0.1.md")
+AIDL_ROOT_REL = Path("device/arkhe/common/aidl")
+ANDROID_BP_REL = AIDL_ROOT_REL / "Android.bp"
+AIDL_PKG_DIR_REL = AIDL_ROOT_REL / "aidl/com/arkhe/android/update"
+INVENTORY_REL = AIDL_ROOT_REL / "tests/expected/contract_inventory.json"
+
+REQUIRED_LOCKS: tuple[str, ...] = (
+    "DEVICE_TARGET_NOT_SELECTED",
+    "SERVICE_IMPLEMENTATION_NOT_AUTHORIZED",
+    "GKI_MODIFICATION_NOT_AUTHORIZED",
+    "AIDL_COMPILATION_NOT_RUN",
+    "FREEZE_NOT_AUTHORIZED",
+)
+
+FORBIDDEN_SOC_OR_GKI_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("referência a kernel/", re.compile(r"\bkernel/", re.IGNORECASE)),
+    ("referência a system/update_engine/", re.compile(r"system/update_engine/", re.IGNORECASE)),
+    ("referência a Pixel", re.compile(r"\bpixel\b", re.IGNORECASE)),
+    ("referência a Tensor", re.compile(r"\btensor\b", re.IGNORECASE)),
+    ("referência a Snapdragon", re.compile(r"\bsnapdragon\b", re.IGNORECASE)),
+    ("referência a MediaTek", re.compile(r"\bmediatek\b", re.IGNORECASE)),
+)
+
+FORBIDDEN_MUTATION_METHOD_PREFIXES: tuple[str, ...] = (
+    "apply",
+    "cancel",
+    "commit",
+    "delete",
+    "erase",
+    "execute",
+    "flash",
+    "format",
+    "install",
+    "mark",
+    "mutate",
+    "reboot",
+    "reset",
+    "set",
+    "start",
+    "stop",
+    "switch",
+    "trigger",
+    "write",
+)
+
+FORBIDDEN_IMPL_EXTENSIONS: frozenset[str] = frozenset(
+    {".c", ".cc", ".cpp", ".h", ".hpp", ".rs", ".java", ".kt", ".te"}
+)
+
+
+def _strip_comments(text: str) -> str:
+    """Remove comentários de bloco /* ... */ e de linha // ... para parsing estático."""
+    no_block = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    return re.sub(r"//[^\n]*", "", no_block)
+
+
+def _extract_brace_body(code: str, header_pattern: str, context: str) -> str:
+    """Extrai o corpo entre chaves de uma declaração AIDL."""
+    match = re.search(header_pattern, code, flags=re.MULTILINE)
+    if not match:
+        raise ValueError(f"declaração esperada não encontrada em {context}")
+    start_brace = code.find("{", match.end() - 1)
+    if start_brace == -1:
+        raise ValueError(f"bloco '{{' não encontrado em {context}")
+    end_brace = code.find("}", start_brace + 1)
+    if end_brace == -1:
+        raise ValueError(f"bloco '}}' não encontrado em {context}")
+    return code[start_brace + 1 : end_brace]
+
+
+def _validate_enum_file(path: Path, spec: dict[str, object], errors: list[str]) -> None:
+    raw = path.read_text(encoding="utf-8")
+    code = _strip_comments(raw)
+    type_name = str(spec["type_name"])
+
+    if '@Backing(type="int")' not in code:
+        errors.append(f'{path.name}: anotação @Backing(type="int") obrigatória ausente')
+
+    try:
+        body = _extract_brace_body(code, rf"\benum\s+{re.escape(type_name)}\s*\{{", path.name)
+    except ValueError as exc:
+        errors.append(str(exc))
+        return
+
+    members: list[tuple[str, int]] = []
+    seen_names: set[str] = set()
+    seen_ids: dict[int, str] = {}
+
+    for raw_line in body.splitlines():
+        line = raw_line.strip().rstrip(",").strip()
+        if not line:
+            continue
+        match = re.fullmatch(r"([A-Z][A-Z0-9_]*)\s*=\s*(-?\d+)", line)
+        if not match:
+            errors.append(
+                f"{path.name}: membro de enum sem valor inteiro explícito ou inválido: {line!r}"
+            )
+            continue
+        name, val_str = match.group(1), match.group(2)
+        val = int(val_str)
+        if name in seen_names:
+            errors.append(f"{path.name}: nome de enum duplicado: {name}")
+        if val in seen_ids:
+            errors.append(
+                f"{path.name}: ID inteiro duplicado {val} em {name} (já usado por {seen_ids[val]})"
+            )
+        seen_names.add(name)
+        seen_ids[val] = name
+        members.append((name, val))
+
+    expected_count = int(spec["expected_member_count"])
+    if len(members) != expected_count:
+        errors.append(
+            f"{path.name}: esperados {expected_count} membros de enum, encontrados {len(members)}"
+        )
+
+    if members:
+        if "first_member" in spec and members[0][0] != spec["first_member"]:
+            errors.append(
+                f"{path.name}: primeiro membro esperado {spec['first_member']}, encontrado {members[0][0]}"
+            )
+        if "last_member" in spec and members[-1][0] != spec["last_member"]:
+            errors.append(
+                f"{path.name}: último membro esperado {spec['last_member']}, encontrado {members[-1][0]}"
+            )
+
+    for req_member in spec.get("required_members", []):
+        if str(req_member) not in seen_names:
+            errors.append(f"{path.name}: membro obrigatório ausente: {req_member}")
+
+    for forb_member in spec.get("forbidden_members", []):
+        if str(forb_member) in seen_names:
+            errors.append(f"{path.name}: membro proibido encontrado: {forb_member}")
+
+
+def _validate_parcelable_file(path: Path, spec: dict[str, object], errors: list[str]) -> None:
+    raw = path.read_text(encoding="utf-8")
+    code = _strip_comments(raw)
+    type_name = str(spec["type_name"])
+
+    try:
+        body = _extract_brace_body(code, rf"\bparcelable\s+{re.escape(type_name)}\s*\{{", path.name)
+    except ValueError as exc:
+        errors.append(str(exc))
+        return
+
+    fields: list[str] = []
+    for raw_line in body.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if not line.endswith(";"):
+            errors.append(f"{path.name}: declaração de campo inválida (sem ';'): {line!r}")
+            continue
+        stmt = line[:-1].strip()
+        match = re.fullmatch(
+            r"([A-Za-z_][A-Za-z0-9_<>\[\]\.]*)\s+([a-z][A-Za-z0-9_]*)\s*=\s*(.+)",
+            stmt,
+        )
+        if not match:
+            errors.append(f"{path.name}: campo de parcelable sem valor default explícito: {line!r}")
+            continue
+        field_name = match.group(2)
+        default_expr = match.group(3).strip()
+        if not default_expr:
+            errors.append(f"{path.name}: valor default vazio para campo {field_name}")
+            continue
+        fields.append(field_name)
+
+    expected_count = int(spec["expected_field_count"])
+    if len(fields) != expected_count:
+        errors.append(
+            f"{path.name}: esperados {expected_count} campos no parcelable, encontrados {len(fields)}"
+        )
+
+    for req_field in spec.get("required_fields", []):
+        if str(req_field) not in fields:
+            errors.append(f"{path.name}: campo obrigatório ausente: {req_field}")
+
+
+def _validate_interface_file(path: Path, spec: dict[str, object], errors: list[str]) -> None:
+    raw = path.read_text(encoding="utf-8")
+    code = _strip_comments(raw)
+    type_name = str(spec["type_name"])
+    expect_oneway = bool(spec.get("oneway", False))
+
+    if expect_oneway:
+        header_pattern = rf"\boneway\s+interface\s+{re.escape(type_name)}\s*\{{"
+    else:
+        if re.search(rf"\boneway\s+interface\s+{re.escape(type_name)}\b", code):
+            errors.append(f"{path.name}: interface {type_name} não deve ser oneway")
+        header_pattern = rf"\binterface\s+{re.escape(type_name)}\s*\{{"
+
+    try:
+        body = _extract_brace_body(code, header_pattern, path.name)
+    except ValueError as exc:
+        errors.append(str(exc))
+        return
+
+    methods: list[str] = []
+    for raw_line in body.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        match = re.fullmatch(
+            r"(?:oneway\s+)?([A-Za-z_][A-Za-z0-9_<>\[\]\.]*)\s+([a-z][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*;",
+            line,
+        )
+        if not match:
+            errors.append(f"{path.name}: assinatura de método inválida: {line!r}")
+            continue
+        method_name = match.group(2)
+        methods.append(method_name)
+        lower_name = method_name.lower()
+        for prefix in FORBIDDEN_MUTATION_METHOD_PREFIXES:
+            if lower_name.startswith(prefix):
+                errors.append(
+                    f"{path.name}: método de escrita/mutação de boot ou OTA proibido detectado: {method_name}"
+                )
+
+    expected_methods = [str(m) for m in spec.get("expected_methods", [])]
+    if len(methods) != int(spec["expected_method_count"]) or methods != expected_methods:
+        errors.append(
+            f"{path.name}: métodos divergentes do inventário; esperados {expected_methods}, encontrados {methods}"
+        )
+
+
+def _validate_android_bp(
+    bp_path: Path,
+    inventory: dict[str, object],
+    errors: list[str],
+) -> None:
+    if not bp_path.is_file():
+        errors.append(f"Android.bp ausente: {ANDROID_BP_REL.as_posix()}")
+        return
+
+    raw = bp_path.read_text(encoding="utf-8")
+    code = _strip_comments(raw)
+
+    for label, pattern in FORBIDDEN_SOC_OR_GKI_PATTERNS:
+        if pattern.search(raw):
+            errors.append(f"Android.bp: {label} proibida detectada")
+
+    bp_spec = inventory["android_bp"]
+    assert isinstance(bp_spec, dict)
+    expected_name = str(bp_spec["name"])
+
+    if not re.search(r"\baidl_interface\s*\{", code):
+        errors.append("Android.bp: módulo aidl_interface ausente")
+
+    if not re.search(rf'\bname\s*:\s*"{re.escape(expected_name)}"', code):
+        errors.append(f"Android.bp: name esperado {expected_name!r} ausente")
+
+    if not re.search(r"\bunstable\s*:\s*true\b", code):
+        errors.append("Android.bp: propriedade obrigatória 'unstable: true' ausente")
+
+    if re.search(r"\bunstable\s*:\s*false\b", code):
+        errors.append("Android.bp: 'unstable: false' proibido sob FREEZE_NOT_AUTHORIZED")
+
+    for forbidden_prop in bp_spec["forbidden_properties"]:
+        if re.search(rf"\b{re.escape(str(forbidden_prop))}\s*:", code):
+            errors.append(f"Android.bp: propriedade proibida detectada: {forbidden_prop}")
+
+    if not re.search(r"\bjava\s*:\s*\{\s*enabled\s*:\s*true\s*,?\s*\}", code, flags=re.DOTALL):
+        errors.append("Android.bp: backend java com enabled: true ausente")
+
+    if not re.search(r"\bndk\s*:\s*\{\s*enabled\s*:\s*true\s*,?\s*\}", code, flags=re.DOTALL):
+        errors.append("Android.bp: backend ndk com enabled: true ausente")
+
+    files_spec = inventory["files"]
+    assert isinstance(files_spec, list)
+    for item in files_spec:
+        assert isinstance(item, dict)
+        expected_src = f"aidl/com/arkhe/android/update/{item['filename']}"
+        if f'"{expected_src}"' not in code:
+            errors.append(f"Android.bp: arquivo .aidl ausente em srcs: {expected_src}")
+
+
+def _validate_docs(repo_root: Path, errors: list[str]) -> None:
+    phase1_path = repo_root / PHASE1_DOC_REL
+    baseline_path = repo_root / BASELINE_DOC_REL
+
+    if not phase1_path.is_file():
+        errors.append(f"documento normativo ausente: {PHASE1_DOC_REL.as_posix()}")
+    else:
+        p1 = phase1_path.read_text(encoding="utf-8")
+        for lock in REQUIRED_LOCKS:
+            if lock not in p1:
+                errors.append(f"{PHASE1_DOC_REL.name}: trava obrigatória ausente: {lock}")
+        for inv_idx in range(1, 11):
+            inv_id = f"A17-I{inv_idx:02d}"
+            if f"| `{inv_id}` |" not in p1:
+                errors.append(f"{PHASE1_DOC_REL.name}: invariante ausente: {inv_id}")
+        for blk_idx in range(1, 13):
+            blk_id = f"A17-B{blk_idx:02d}"
+            if not re.search(rf"\|\s*`{re.escape(blk_id)}`\s*\|[^\n]*\|\s*`BLOCKED`\s*\|", p1):
+                errors.append(
+                    f"{PHASE1_DOC_REL.name}: bloqueio {blk_id} ausente ou sem status BLOCKED"
+                )
+        for ev_idx in range(1, 6):
+            ev_id = f"E{ev_idx}"
+            if f"| `{ev_id}` |" not in p1:
+                errors.append(f"{PHASE1_DOC_REL.name}: item de verificação ausente: {ev_id}")
+
+        required_p1_tokens = (
+            "com.arkhe.android.update",
+            "ArkheError",
+            "UpdateEvent",
+            "IUpdateObserver",
+            "UpdateSnapshot",
+            "IUpdateManager",
+            "IArkheUpdateCallback",
+            "IDLE..QUARANTINED",
+            "rawUpdateEngineStatus",
+            "rawUpdateEngineErrorCode",
+            "PAYLOAD_APPLICATION_COMPLETE",
+            "RECEIVE_EVENT -> COMMIT -> ACKNOWLEDGE",
+            "arkhe_update",
+            "SELINUX_POLICY_CANDIDATE",
+            "system_ext",
+            "BootEvidence",
+            "IBootControl",
+            "KeyMint",
+            "RootOfTrust",
+            "challenge",
+            "BOOT_EVIDENCE_VALID",
+            "BOOT_EVIDENCE_DEGRADED",
+            "BOOT_EVIDENCE_STALE",
+            "BOOT_EVIDENCE_INVALID",
+            "BOOT_EVIDENCE_UNAVAILABLE",
+        )
+        for token in required_p1_tokens:
+            if token not in p1:
+                errors.append(f"{PHASE1_DOC_REL.name}: token normativo ausente: {token}")
+
+    if not baseline_path.is_file():
+        errors.append(f"documento normativo ausente: {BASELINE_DOC_REL.as_posix()}")
+    else:
+        b1 = baseline_path.read_text(encoding="utf-8")
+        for lock in REQUIRED_LOCKS:
+            if lock not in b1:
+                errors.append(f"{BASELINE_DOC_REL.name}: trava obrigatória ausente: {lock}")
+        for inv_idx in range(1, 8):
+            inv_id = f"AIDL-I{inv_idx:02d}"
+            if f"| `{inv_id}` |" not in b1:
+                errors.append(f"{BASELINE_DOC_REL.name}: invariante ausente: {inv_id}")
+        for c_idx in range(1, 19):
+            c_id = f"AIDL-C{c_idx:03d}"
+            if f"| `{c_id}` |" not in b1:
+                errors.append(f"{BASELINE_DOC_REL.name}: caso de teste ausente: {c_id}")
+        for c_idx in range(11, 19):
+            c_id = f"AIDL-C{c_idx:03d}"
+            if not re.search(rf"\|\s*`{re.escape(c_id)}`\s*\|[^\n]*`NOT_RUN`", b1):
+                errors.append(f"{BASELINE_DOC_REL.name}: {c_id} deve permanecer marcado NOT_RUN")
+        for n_idx in range(1, 7):
+            n_id = f"AIDL-N{n_idx:03d}"
+            if f"| `{n_id}` |" not in b1:
+                errors.append(f"{BASELINE_DOC_REL.name}: teste negativo ausente: {n_id}")
+        for n_idx in range(3, 7):
+            n_id = f"AIDL-N{n_idx:03d}"
+            if not re.search(rf"\|\s*`{re.escape(n_id)}`\s*\|[^\n]*`NOT_RUN`", b1):
+                errors.append(f"{BASELINE_DOC_REL.name}: {n_id} deve permanecer marcado NOT_RUN")
+
+        required_b1_tokens = (
+            "android17-qpr2-release",
+            "ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821",
+            "2026-12-01",
+            "c8e0a5f29d507a128fc51a16dba09ed9c6fa7bb3",
+            "repo manifest -r -o android17-qpr2-locked.xml",
+            "SHA-256",
+            "device/arkhe/common/aidl/",
+            "arkhe_android_update_aidl",
+            "unstable: true",
+            "ArkheError.aidl",
+            "ArkheUpdateState.aidl",
+            "ArkheUpdateEventType.aidl",
+            "ArkheServiceHealth.aidl",
+            "UpdateEvent.aidl",
+            "UpdateSnapshot.aidl",
+            "IUpdateObserver.aidl",
+            "IArkheUpdateCallback.aidl",
+            "IUpdateManager.aidl",
+        )
+        for token in required_b1_tokens:
+            if token not in b1:
+                errors.append(f"{BASELINE_DOC_REL.name}: token normativo ausente: {token}")
+
+
+def validate_android17_phase1_aidl_contracts(repo_root: Path) -> None:
+    """Executa validação estática completa AIDL-C001..C010 em modo fail-closed."""
+    errors: list[str] = []
+
+    inventory_path = repo_root / INVENTORY_REL
+    if not inventory_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: inventário AIDL ausente: {INVENTORY_REL.as_posix()}")
+
+    inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+    expected_pkg = str(inventory["package"])
+    expected_files = inventory["files"]
+    assert isinstance(expected_files, list)
+
+    if len(expected_files) != 9 or int(inventory["expected_file_count"]) != 9:
+        errors.append(
+            f"inventário deve declarar exatamente 9 arquivos .aidl (encontrado {len(expected_files)})"
+        )
+
+    pkg_dir = repo_root / AIDL_PKG_DIR_REL
+    if not pkg_dir.is_dir():
+        errors.append(f"diretório do pacote AIDL ausente: {AIDL_PKG_DIR_REL.as_posix()}")
+        actual_aidl_names: set[str] = set()
+    else:
+        actual_aidl_names = {p.name for p in pkg_dir.glob("*.aidl")}
+
+    expected_aidl_names = {str(item["filename"]) for item in expected_files}
+    missing_aidl = sorted(expected_aidl_names - actual_aidl_names)
+    extra_aidl = sorted(actual_aidl_names - expected_aidl_names)
+    if missing_aidl:
+        errors.append(f"arquivos .aidl ausentes: {missing_aidl}")
+    if extra_aidl:
+        errors.append(f"arquivos .aidl inesperados fora do inventário: {extra_aidl}")
+
+    for item in expected_files:
+        assert isinstance(item, dict)
+        aidl_path = repo_root / str(item["rel_path"])
+        if not aidl_path.is_file():
+            continue
+        raw = aidl_path.read_text(encoding="utf-8")
+        code = _strip_comments(raw)
+
+        if f"package {expected_pkg};" not in code:
+            errors.append(f"{aidl_path.name}: declaração 'package {expected_pkg};' ausente")
+
+        for label, pattern in FORBIDDEN_SOC_OR_GKI_PATTERNS:
+            if pattern.search(raw):
+                errors.append(f"{aidl_path.name}: {label} proibida detectada")
+
+        kind = str(item["kind"])
+        if kind == "enum":
+            _validate_enum_file(aidl_path, item, errors)
+        elif kind == "parcelable":
+            _validate_parcelable_file(aidl_path, item, errors)
+        elif kind == "interface":
+            _validate_interface_file(aidl_path, item, errors)
+        else:
+            errors.append(f"{aidl_path.name}: tipo de contrato desconhecido no inventário: {kind}")
+
+    _validate_android_bp(repo_root / ANDROID_BP_REL, inventory, errors)
+
+    # Verifica ausência de implementações de serviço ou diretórios aidl_api (freeze) sob device/arkhe/
+    device_arkhe_dir = repo_root / "device" / "arkhe"
+    if device_arkhe_dir.exists():
+        for path in device_arkhe_dir.rglob("*"):
+            if path.is_dir() and path.name == "aidl_api":
+                errors.append(
+                    f"diretório de freeze aidl_api não autorizado detectado: {path.relative_to(repo_root).as_posix()}"
+                )
+            if path.is_file() and path.suffix in FORBIDDEN_IMPL_EXTENSIONS:
+                errors.append(
+                    f"arquivo de implementação de serviço/política não autorizado: {path.relative_to(repo_root).as_posix()}"
+                )
+
+    _validate_docs(repo_root, errors)
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação dos contratos Fase 1 Android 17 / AIDL:\n - {joined}"
+        )
+
+
+def _clone_contract_workspace(tmp_path: Path) -> Path:
+    """Copia os artefatos de contrato para tmp_path para testes negativos isolados."""
+    for rel in (PHASE1_DOC_REL, BASELINE_DOC_REL):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / rel, dst)
+
+    shutil.copytree(REPO_ROOT / AIDL_ROOT_REL, tmp_path / AIDL_ROOT_REL)
+    return tmp_path
+
+
+def test_android17_phase1_aidl_contracts_fail_closed() -> None:
+    """Teste consumidor principal (AIDL-C001..C010): valida toda a árvore real do repositório."""
+    validate_android17_phase1_aidl_contracts(REPO_ROOT)
+
+
+def test_aidl_n001_fails_when_aidl_file_deleted(tmp_path: Path) -> None:
+    """AIDL-N001: remoção de qualquer arquivo .aidl deve falhar imediatamente."""
+    ws = _clone_contract_workspace(tmp_path)
+    (ws / AIDL_PKG_DIR_REL / "UpdateEvent.aidl").unlink()
+
+    with pytest.raises(ValueError, match="arquivos .aidl ausentes"):
+        validate_android17_phase1_aidl_contracts(ws)
+
+
+def test_aidl_n001_fails_on_duplicate_enum_id(tmp_path: Path) -> None:
+    """AIDL-N001: ID duplicado em enum deve falhar imediatamente."""
+    ws = _clone_contract_workspace(tmp_path)
+    state_file = ws / AIDL_PKG_DIR_REL / "ArkheUpdateState.aidl"
+    original = state_file.read_text(encoding="utf-8")
+    tampered = original.replace("DOWNLOADING = 3,", "DOWNLOADING = 2,", 1)
+    assert tampered != original
+    state_file.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="ID inteiro duplicado"):
+        validate_android17_phase1_aidl_contracts(ws)
+
+
+def test_aidl_n001_fails_on_parcelable_field_without_default(tmp_path: Path) -> None:
+    """AIDL-N001: campo de parcelable sem valor default explícito deve falhar imediatamente."""
+    ws = _clone_contract_workspace(tmp_path)
+    ev_file = ws / AIDL_PKG_DIR_REL / "UpdateEvent.aidl"
+    original = ev_file.read_text(encoding="utf-8")
+    tampered = original.replace("int rawUpdateEngineStatus = -1;", "int rawUpdateEngineStatus;", 1)
+    assert tampered != original
+    ev_file.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="sem valor default explícito"):
+        validate_android17_phase1_aidl_contracts(ws)
+
+
+def test_aidl_n002_fails_on_vintf_stability_in_android_bp(tmp_path: Path) -> None:
+    """AIDL-N002: inserção de stability: 'vintf' no Android.bp deve falhar imediatamente."""
+    ws = _clone_contract_workspace(tmp_path)
+    bp_file = ws / ANDROID_BP_REL
+    original = bp_file.read_text(encoding="utf-8")
+    tampered = original.replace("unstable: true,", 'unstable: true,\n    stability: "vintf",', 1)
+    bp_file.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="propriedade proibida detectada: stability"):
+        validate_android17_phase1_aidl_contracts(ws)
+
+
+def test_aidl_n002_fails_on_vendor_available_in_android_bp(tmp_path: Path) -> None:
+    """AIDL-N002: inserção de vendor_available no Android.bp deve falhar imediatamente."""
+    ws = _clone_contract_workspace(tmp_path)
+    bp_file = ws / ANDROID_BP_REL
+    original = bp_file.read_text(encoding="utf-8")
+    tampered = original.replace(
+        "unstable: true,", "unstable: true,\n    vendor_available: true,", 1
+    )
+    bp_file.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="propriedade proibida detectada: vendor_available"):
+        validate_android17_phase1_aidl_contracts(ws)
+
+
+def test_aidl_n002_fails_on_boot_ota_write_method_in_interface(tmp_path: Path) -> None:
+    """AIDL-N002: método de escrita/mutação de boot ou OTA em interface deve falhar imediatamente."""
+    ws = _clone_contract_workspace(tmp_path)
+    mgr_file = ws / AIDL_PKG_DIR_REL / "IUpdateManager.aidl"
+    original = mgr_file.read_text(encoding="utf-8")
+    tampered = original.replace(
+        "ArkheError unregisterCallback(in IArkheUpdateCallback callback);",
+        "ArkheError unregisterCallback(in IArkheUpdateCallback callback);\n"
+        "    ArkheError applyPayload(String url);",
+        1,
+    )
+    mgr_file.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="método de escrita/mutação de boot ou OTA proibido"):
+        validate_android17_phase1_aidl_contracts(ws)
+
+
+@pytest.mark.parametrize(
+    "forbidden_ref",
+    [
+        "Pixel",
+        "Tensor",
+        "Snapdragon",
+        "MediaTek",
+        "kernel/gki",
+        "system/update_engine/binder",
+    ],
+)
+def test_aidl_n002_fails_on_soc_device_or_gki_reference(
+    tmp_path: Path,
+    forbidden_ref: str,
+) -> None:
+    """AIDL-N002: qualquer referência a SoC/dispositivo ou GKI em .aidl/Android.bp deve falhar."""
+    ws = _clone_contract_workspace(tmp_path)
+    bp_file = ws / ANDROID_BP_REL
+    bp_file.write_text(
+        bp_file.read_text(encoding="utf-8") + f"\n// {forbidden_ref}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="proibida detectada"):
+        validate_android17_phase1_aidl_contracts(ws)
+
+
+def test_aidl_n002_fails_on_unauthorized_service_implementation_file(tmp_path: Path) -> None:
+    """SERVICE_IMPLEMENTATION_NOT_AUTHORIZED: arquivo .cpp/.rs/.java sob device/arkhe/ deve falhar."""
+    ws = _clone_contract_workspace(tmp_path)
+    rogue_service = ws / "device/arkhe/common/aidl/service.cpp"
+    rogue_service.write_text("// unauthorized binder daemon\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="implementação de serviço/política não autorizado"):
+        validate_android17_phase1_aidl_contracts(ws)
+
+
+@pytest.mark.parametrize("lock_token", REQUIRED_LOCKS)
+def test_docs_fail_closed_when_authorization_lock_removed(
+    tmp_path: Path,
+    lock_token: str,
+) -> None:
+    """Remoção de qualquer trava obrigatória nos contratos normativos deve falhar fechado."""
+    ws = _clone_contract_workspace(tmp_path)
+    doc = ws / PHASE1_DOC_REL
+    doc.write_text(
+        doc.read_text(encoding="utf-8").replace(lock_token, "LOCK_REMOVED"),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="trava obrigatória ausente"):
+        validate_android17_phase1_aidl_contracts(ws)

@@ -10168,3 +10168,479 @@ fn enforces_ucf_protocol_catalog_no_implicit_authority_and_epistemic_locks() {
         "remoção de FREEZE_NOT_AUTHORIZED deve falhar fechado"
     );
 }
+
+fn valid_proc_lifecycle_payload() -> Value {
+    json!({
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 987654321,
+            "boot_id": "boot-g3-g4-0001",
+            "uid": 1000,
+            "gid": 1000,
+            "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+            "lineage_id": "lin-root-0001/svc-worker-01",
+            "parent_pid": 1,
+            "trust_domain": "TD4",
+            "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+            "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CREATED",
+        "to_state": "AUTHENTICATING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+            "pid_namespace_isolated": true,
+            "mnt_namespace_isolated": true,
+            "net_namespace_isolated": true,
+            "user_namespace_isolated": true,
+            "fd_cloexec_enforced": true,
+            "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+    })
+}
+
+fn valid_mem_governance_payload() -> Value {
+    json!({
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 987654321,
+            "boot_id": "boot-g3-g4-0001",
+            "uid": 1000,
+            "gid": 1000,
+            "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+            "cgroup_version": "v2",
+            "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+            "memory_max_bytes": 268435456,
+            "memory_high_bytes": 201326592,
+            "memory_swap_max_bytes": 0,
+            "oom_group_enabled": true,
+            "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+            "wx_enforced": true,
+            "writable_and_executable_allowed": false,
+            "jit_carveout_allowed": false,
+            "nx_bit_enforced": true,
+            "aslr_enforced": true,
+            "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+            "zeroize_on_free": true,
+            "zeroize_on_exit": true,
+            "stale_page_zeroing_enforced": true,
+            "mlock_secrets": true,
+            "swap_forbidden_for_secrets": true,
+            "core_dump_disabled": true
+        },
+        "mapping_request": {
+            "region_kind": "CODE",
+            "readable": true,
+            "writable": false,
+            "executable": true,
+            "size_bytes": 65536,
+            "shared_across_domains": false
+        },
+        "verdict": "GRANTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+    })
+}
+
+/// Ondas 2–4 (Gates G3–G6): guarda consumidora fail-closed dos contratos de substrato
+/// e evidência. Onda 2 cobre `AOS-PROC-001` e `AOS-MEM-001` (Gates G3–G4) com fixtures
+/// positivas e negativas `AOS-FX-001..016` (níveis `T0–T2`), validação recursiva de
+/// `additionalProperties: false`, 13 estados de processo, paridade de `process_start_identity`,
+/// invariantes `AOS-MEM-I01..I08`, limites `cgroups v2`, `W^X` e limpeza de segredos.
+#[test]
+fn test_aos_substrate_and_evidence_contracts_fail_closed() {
+    let proc_schema = load_contract_schema("docs/contracts/AOS-PROC-001.schema.json");
+    let mem_schema = load_contract_schema("docs/contracts/AOS-MEM-001.schema.json");
+    let auth_schema = load_contract_schema("docs/contracts/AOS-AUTH-001.schema.json");
+
+    // 1. Invariantes estruturais, metadados epistêmicos e fechamento recursivo (Draft 2020-12).
+    for (name, schema) in [("AOS-PROC-001", &proc_schema), ("AOS-MEM-001", &mem_schema)] {
+        assert_eq!(
+            schema.get("$schema").and_then(Value::as_str),
+            Some(JSON_SCHEMA_DRAFT_2020_12),
+            "{name} deve declarar JSON Schema Draft 2020-12"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/contract_id")
+                .and_then(Value::as_str),
+            Some(name)
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/epistemic_status")
+                .and_then(Value::as_str),
+            Some("SPECIFIED_DRAFT"),
+            "{name} deve permanecer SPECIFIED_DRAFT (AOS-I20)"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/implementation_status")
+                .and_then(Value::as_str),
+            Some("NOT_AUTHORIZED"),
+            "{name} deve preservar IMPLEMENTATION = NOT_AUTHORIZED"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/freeze_status")
+                .and_then(Value::as_str),
+            Some("FREEZE_NOT_AUTHORIZED"),
+            "{name} deve preservar FREEZE = NOT_AUTHORIZED"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/substrate")
+                .and_then(Value::as_str),
+            Some("ARKHE-OS / LINUX-KERNEL-SUBSTRATE"),
+            "{name} deve declarar o substrato canônico §2.4"
+        );
+        let microkernel_note = schema
+            .pointer("/x-aos-contract/future_microkernel_research")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        assert!(
+            microkernel_note.contains("seL4") && microkernel_note.contains("AOS-MICROKERNEL"),
+            "{name} deve manter seL4 fora de escopo em AOS-MICROKERNEL"
+        );
+        assert_all_object_nodes_closed(schema, name);
+    }
+
+    // 2. Paridade de `process_start_identity` com `AOS-AUTH-001.schema.json` e cobertura dos 13 estados.
+    let auth_psi_required: BTreeSet<&str> = auth_schema
+        .pointer("/$defs/ProcessStartIdentity/required")
+        .and_then(Value::as_array)
+        .expect("AOS-AUTH-001 deve declarar $defs/ProcessStartIdentity/required")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for (name, schema) in [("AOS-PROC-001", &proc_schema), ("AOS-MEM-001", &mem_schema)] {
+        let psi_required: BTreeSet<&str> = schema
+            .pointer("/properties/process_start_identity/required")
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("{name} deve declarar process_start_identity.required"))
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            psi_required, auth_psi_required,
+            "{name}: process_start_identity.required deve ter paridade exata com AOS-AUTH-001"
+        );
+    }
+
+    let expected_proc_states: BTreeSet<&str> = [
+        "CREATED",
+        "AUTHENTICATING",
+        "READY",
+        "RUNNING",
+        "BLOCKED",
+        "SLEEPING",
+        "SUSPENDED",
+        "QUARANTINED",
+        "CONTAINED",
+        "STOPPING",
+        "ZOMBIE",
+        "TERMINATED",
+        "REAPED",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(expected_proc_states.len(), 13);
+    for pointer in [
+        "/properties/from_state/enum",
+        "/properties/to_state/enum",
+        "/x-aos-contract/process_states",
+    ] {
+        let actual: BTreeSet<&str> = proc_schema
+            .pointer(pointer)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("AOS-PROC-001 deve declarar array em {pointer}"))
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            actual, expected_proc_states,
+            "AOS-PROC-001 {pointer} deve enumerar exatamente os 13 estados canônicos"
+        );
+    }
+
+    let mem_invariants: BTreeSet<&str> = mem_schema
+        .pointer("/x-aos-contract/invariants")
+        .and_then(Value::as_array)
+        .expect("AOS-MEM-001 deve declarar x-aos-contract.invariants")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for inv in [
+        "AOS-MEM-I01",
+        "AOS-MEM-I02",
+        "AOS-MEM-I03",
+        "AOS-MEM-I04",
+        "AOS-MEM-I05",
+        "AOS-MEM-I06",
+        "AOS-MEM-I07",
+        "AOS-MEM-I08",
+    ] {
+        assert!(
+            mem_invariants.contains(inv),
+            "AOS-MEM-001 deve declarar o invariante obrigatório {inv}"
+        );
+    }
+
+    // 3. Fixtures positivas e negativas AOS-PROC-001: AOS-FX-001..008 (T0–T2).
+    // AOS-FX-001 (T0): transição canônica CREATED -> AUTHENTICATING aceita.
+    let fx001 = valid_proc_lifecycle_payload();
+    validate_against_schema(&proc_schema, &fx001, "AOS-FX-001:created_to_authenticating")
+        .expect("AOS-FX-001: transição CREATED -> AUTHENTICATING deve ser aceita");
+
+    // AOS-FX-002 (T0): transições canônicas AUTHENTICATING -> READY e READY -> RUNNING aceitas.
+    let mut fx002_ready = valid_proc_lifecycle_payload();
+    fx002_ready["from_state"] = json!("AUTHENTICATING");
+    fx002_ready["to_state"] = json!("READY");
+    validate_against_schema(&proc_schema, &fx002_ready, "AOS-FX-002:auth_to_ready")
+        .expect("AOS-FX-002: transição AUTHENTICATING -> READY deve ser aceita");
+
+    let mut fx002_running = valid_proc_lifecycle_payload();
+    fx002_running["from_state"] = json!("READY");
+    fx002_running["to_state"] = json!("RUNNING");
+    validate_against_schema(&proc_schema, &fx002_running, "AOS-FX-002:ready_to_running")
+        .expect("AOS-FX-002: transição READY -> RUNNING com isolamento ativo deve ser aceita");
+
+    // AOS-FX-003 (T1): campo desconhecido na raiz ou em subobjeto rejeitado (additionalProperties: false).
+    let mut fx003_root = valid_proc_lifecycle_payload();
+    fx003_root["campo_desconhecido"] = json!(true);
+    assert!(
+        validate_against_schema(&proc_schema, &fx003_root, "AOS-FX-003:extra_root").is_err(),
+        "AOS-FX-003: campo desconhecido na raiz de AOS-PROC-001 deve ser rejeitado"
+    );
+    let mut fx003_nested = valid_proc_lifecycle_payload();
+    fx003_nested["process_start_identity"]["extra_token"] = json!("forged");
+    assert!(
+        validate_against_schema(&proc_schema, &fx003_nested, "AOS-FX-003:extra_psi").is_err(),
+        "AOS-FX-003: campo desconhecido em process_start_identity deve ser rejeitado"
+    );
+
+    // AOS-FX-004 (T1): estado fora dos 13 estados canônicos rejeitado.
+    let mut fx004_bad_state = valid_proc_lifecycle_payload();
+    fx004_bad_state["to_state"] = json!("UNRESTRICTED_ROOT");
+    assert!(
+        validate_against_schema(&proc_schema, &fx004_bad_state, "AOS-FX-004:invalid_state")
+            .is_err(),
+        "AOS-FX-004: estado fora dos 13 estados canônicos deve ser rejeitado"
+    );
+
+    // AOS-FX-005 (T1): herança implícita em fork e salto CREATED -> RUNNING rejeitados.
+    let mut fx005_fork = valid_proc_lifecycle_payload();
+    fx005_fork["lineage"]["implicit_fork_inheritance_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(&proc_schema, &fx005_fork, "AOS-FX-005:implicit_fork").is_err(),
+        "AOS-FX-005: implicit_fork_inheritance_allowed == true deve ser rejeitado"
+    );
+    let mut fx005_bypass = valid_proc_lifecycle_payload();
+    fx005_bypass["from_state"] = json!("CREATED");
+    fx005_bypass["to_state"] = json!("RUNNING");
+    assert!(
+        validate_against_schema(&proc_schema, &fx005_bypass, "AOS-FX-005:created_to_running")
+            .is_err(),
+        "AOS-FX-005: salto CREATED -> RUNNING sem AUTHENTICATING deve ser rejeitado"
+    );
+
+    // AOS-FX-006 (T1): process_start_identity inválido (pid == 0 ou binary_hash inválido) rejeitado.
+    let mut fx006_pid0 = valid_proc_lifecycle_payload();
+    fx006_pid0["process_start_identity"]["pid"] = json!(0);
+    assert!(
+        validate_against_schema(&proc_schema, &fx006_pid0, "AOS-FX-006:pid_zero").is_err(),
+        "AOS-FX-006: pid == 0 em process_start_identity deve ser rejeitado"
+    );
+    let mut fx006_hash = valid_proc_lifecycle_payload();
+    fx006_hash["process_start_identity"]["binary_hash"] = json!("not-a-sha256");
+    assert!(
+        validate_against_schema(&proc_schema, &fx006_hash, "AOS-FX-006:bad_binary_hash").is_err(),
+        "AOS-FX-006: binary_hash fora do padrão sha256 deve ser rejeitado"
+    );
+
+    // AOS-FX-007 (T2): transições proibidas de contenção/término rejeitadas em ALLOWED e aceitas em DENIED com código.
+    for (label, from_st, to_st) in [
+        ("contained_to_running", "CONTAINED", "RUNNING"),
+        ("quarantined_to_ready", "QUARANTINED", "READY"),
+        ("terminated_to_running", "TERMINATED", "RUNNING"),
+        ("reaped_to_created", "REAPED", "CREATED"),
+    ] {
+        let mut forbidden = valid_proc_lifecycle_payload();
+        forbidden["from_state"] = json!(from_st);
+        forbidden["to_state"] = json!(to_st);
+        forbidden["transition_verdict"] = json!("ALLOWED");
+        assert!(
+            validate_against_schema(&proc_schema, &forbidden, &format!("AOS-FX-007:{label}"))
+                .is_err(),
+            "AOS-FX-007: transição proibida {from_st} -> {to_st} não pode ser ALLOWED"
+        );
+    }
+    let mut fx007_denied_ok = valid_proc_lifecycle_payload();
+    fx007_denied_ok["from_state"] = json!("CONTAINED");
+    fx007_denied_ok["to_state"] = json!("RUNNING");
+    fx007_denied_ok["transition_verdict"] = json!("DENIED");
+    fx007_denied_ok["denial_reason_codes"] = json!(["CONTAINMENT_EXIT_FORBIDDEN"]);
+    validate_against_schema(&proc_schema, &fx007_denied_ok, "AOS-FX-007:denied_explicit")
+        .expect("AOS-FX-007: negação explícita com denial_reason_codes deve ser aceita");
+
+    // AOS-FX-008 (T2): RUNNING sem FD CLOEXEC / seccomp+LSM ou substrato inválido rejeitados.
+    let mut fx008_no_cloexec = fx002_running.clone();
+    fx008_no_cloexec["isolation_controls"]["fd_cloexec_enforced"] = json!(false);
+    assert!(
+        validate_against_schema(&proc_schema, &fx008_no_cloexec, "AOS-FX-008:no_cloexec").is_err(),
+        "AOS-FX-008: transição ALLOWED -> RUNNING sem fd_cloexec_enforced deve ser rejeitada"
+    );
+    let mut fx008_no_seccomp = fx002_running;
+    fx008_no_seccomp["isolation_controls"]["seccomp_lsm_active"] = json!(false);
+    assert!(
+        validate_against_schema(&proc_schema, &fx008_no_seccomp, "AOS-FX-008:no_seccomp").is_err(),
+        "AOS-FX-008: transição ALLOWED -> RUNNING sem seccomp_lsm_active deve ser rejeitada"
+    );
+    let mut fx008_bad_substrate = valid_proc_lifecycle_payload();
+    fx008_bad_substrate["substrate"] = json!("Kernel Arkhe");
+    assert!(
+        validate_against_schema(
+            &proc_schema,
+            &fx008_bad_substrate,
+            "AOS-FX-008:bad_substrate"
+        )
+        .is_err(),
+        "AOS-FX-008: substrato fora da regra §2.4 deve ser rejeitado"
+    );
+
+    // 4. Fixtures positivas e negativas AOS-MEM-001: AOS-FX-009..016 (T0–T2).
+    // AOS-FX-009 (T0): mapeamento CODE (R+X, W=false) com cgroups v2, W^X e higiene de segredos aceito.
+    let fx009 = valid_mem_governance_payload();
+    validate_against_schema(&mem_schema, &fx009, "AOS-FX-009:code_rx_granted")
+        .expect("AOS-FX-009: mapeamento CODE R+X conforme deve ser aceito");
+
+    // AOS-FX-010 (T0): mapeamento SECRET_VAULT (R+W, X=false, swap=0, mlock=true) aceito.
+    let mut fx010_secret = valid_mem_governance_payload();
+    fx010_secret["mapping_request"]["region_kind"] = json!("SECRET_VAULT");
+    fx010_secret["mapping_request"]["writable"] = json!(true);
+    fx010_secret["mapping_request"]["executable"] = json!(false);
+    validate_against_schema(
+        &mem_schema,
+        &fx010_secret,
+        "AOS-FX-010:secret_vault_granted",
+    )
+    .expect("AOS-FX-010: mapeamento SECRET_VAULT com swap=0 e mlock=true deve ser aceito");
+
+    // AOS-FX-011 (T1): campo desconhecido na raiz ou em wx_policy rejeitado (additionalProperties: false).
+    let mut fx011_root = valid_mem_governance_payload();
+    fx011_root["bypass_memory_guard"] = json!(true);
+    assert!(
+        validate_against_schema(&mem_schema, &fx011_root, "AOS-FX-011:extra_root").is_err(),
+        "AOS-FX-011: campo desconhecido na raiz de AOS-MEM-001 deve ser rejeitado"
+    );
+    let mut fx011_nested = valid_mem_governance_payload();
+    fx011_nested["wx_policy"]["allow_rwx_debug"] = json!(true);
+    assert!(
+        validate_against_schema(&mem_schema, &fx011_nested, "AOS-FX-011:extra_wx").is_err(),
+        "AOS-FX-011: campo desconhecido em wx_policy deve ser rejeitado"
+    );
+
+    // AOS-FX-012 (T1): violação W^X (writable && executable) nunca pode ser GRANTED; DENIED com WX_VIOLATION aceito.
+    let mut fx012_wx_grant = valid_mem_governance_payload();
+    fx012_wx_grant["mapping_request"]["writable"] = json!(true);
+    fx012_wx_grant["mapping_request"]["executable"] = json!(true);
+    assert!(
+        validate_against_schema(&mem_schema, &fx012_wx_grant, "AOS-FX-012:wx_granted").is_err(),
+        "AOS-FX-012 (AOS-MEM-I02): mapeamento W+X não pode ser GRANTED"
+    );
+    let mut fx012_wx_denied = fx012_wx_grant;
+    fx012_wx_denied["verdict"] = json!("DENIED");
+    fx012_wx_denied["violation_codes"] = json!(["WX_VIOLATION"]);
+    validate_against_schema(&mem_schema, &fx012_wx_denied, "AOS-FX-012:wx_denied")
+        .expect("AOS-FX-012: negação explícita de violação W^X deve ser aceita");
+
+    // AOS-FX-013 (T1): cgroups v1 ou oom_group_enabled == false em GRANTED rejeitados (AOS-MEM-I03).
+    let mut fx013_v1 = valid_mem_governance_payload();
+    fx013_v1["cgroups_v2"]["cgroup_version"] = json!("v1");
+    assert!(
+        validate_against_schema(&mem_schema, &fx013_v1, "AOS-FX-013:cgroups_v1").is_err(),
+        "AOS-FX-013 (AOS-MEM-I03): cgroups v1 deve ser rejeitado"
+    );
+    let mut fx013_no_oom = valid_mem_governance_payload();
+    fx013_no_oom["cgroups_v2"]["oom_group_enabled"] = json!(false);
+    assert!(
+        validate_against_schema(&mem_schema, &fx013_no_oom, "AOS-FX-013:no_oom_group").is_err(),
+        "AOS-FX-013 (AOS-MEM-I03): GRANTED sem oom_group_enabled deve ser rejeitado"
+    );
+
+    // AOS-FX-014 (T2): desativação de zeroize_on_free, stale_page_zeroing ou core_dump_disabled rejeitada (AOS-MEM-I04/I05).
+    for field in [
+        "zeroize_on_free",
+        "stale_page_zeroing_enforced",
+        "core_dump_disabled",
+    ] {
+        let mut fx014 = valid_mem_governance_payload();
+        fx014["secret_memory_hygiene"][field] = json!(false);
+        assert!(
+            validate_against_schema(&mem_schema, &fx014, &format!("AOS-FX-014:{field}")).is_err(),
+            "AOS-FX-014 (AOS-MEM-I04/I05): GRANTED com {field} == false deve ser rejeitado"
+        );
+    }
+
+    // AOS-FX-015 (T2): SECRET_VAULT com swap > 0 ou mlock == false em GRANTED rejeitado (AOS-MEM-I05).
+    let mut fx015_swap = fx010_secret.clone();
+    fx015_swap["cgroups_v2"]["memory_swap_max_bytes"] = json!(4096);
+    assert!(
+        validate_against_schema(&mem_schema, &fx015_swap, "AOS-FX-015:secret_swap").is_err(),
+        "AOS-FX-015 (AOS-MEM-I05): SECRET_VAULT com memory_swap_max_bytes > 0 deve ser rejeitado"
+    );
+    let mut fx015_mlock = fx010_secret;
+    fx015_mlock["secret_memory_hygiene"]["mlock_secrets"] = json!(false);
+    assert!(
+        validate_against_schema(&mem_schema, &fx015_mlock, "AOS-FX-015:secret_no_mlock").is_err(),
+        "AOS-FX-015 (AOS-MEM-I05): SECRET_VAULT sem mlock_secrets deve ser rejeitado"
+    );
+
+    // AOS-FX-016 (T2): falha silenciosa (OOM_CONTAINED sem violation_codes) rejeitada; com código explícito aceita (AOS-MEM-I08).
+    let mut fx016_silent_oom = valid_mem_governance_payload();
+    fx016_silent_oom["verdict"] = json!("OOM_CONTAINED");
+    fx016_silent_oom["violation_codes"] = json!([]);
+    assert!(
+        validate_against_schema(&mem_schema, &fx016_silent_oom, "AOS-FX-016:silent_oom").is_err(),
+        "AOS-FX-016 (AOS-MEM-I08): OOM_CONTAINED sem violation_codes deve ser rejeitado"
+    );
+    let mut fx016_explicit_oom = fx016_silent_oom;
+    fx016_explicit_oom["violation_codes"] = json!(["CGROUP_LIMIT_EXCEEDED"]);
+    validate_against_schema(&mem_schema, &fx016_explicit_oom, "AOS-FX-016:explicit_oom")
+        .expect("AOS-FX-016: OOM_CONTAINED com violation_codes explícito deve ser aceito");
+
+    // 5. Sincronização com docs/ARKHE-OS-V0.1-BASELINE.md (Onda 2 fechada; Ondas 3–4 pendentes).
+    let baseline = fs::read_to_string(repo_root().join("docs/ARKHE-OS-V0.1-BASELINE.md"))
+        .expect("docs/ARKHE-OS-V0.1-BASELINE.md deve existir");
+    assert!(
+        baseline.contains("docs/contracts/AOS-PROC-001.schema.json"),
+        "baseline deve referenciar docs/contracts/AOS-PROC-001.schema.json"
+    );
+    assert!(
+        baseline.contains("docs/contracts/AOS-MEM-001.schema.json"),
+        "baseline deve referenciar docs/contracts/AOS-MEM-001.schema.json"
+    );
+    assert!(
+        !baseline.contains("Pendente (Onda 2)"),
+        "baseline não deve manter marcadores 'Pendente (Onda 2)' após publicação dos schemas"
+    );
+}

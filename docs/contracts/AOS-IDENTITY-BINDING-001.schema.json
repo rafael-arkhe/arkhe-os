@@ -19,7 +19,7 @@
       "UCF-I33",
       "UCF-I34"
     ],
-    "boundary_rule": "ProtocolIdentity != ArkheAuthority; vinculação de identidade jamais substitui autorização emitida por AOS-AUTH-001. Omissão de renovação/frescor falha fechado como DENY_BY_OMISSION e VERIFIED sem escopo é FORB.",
+    "boundary_rule": "ProtocolIdentity != ArkheAuthority; vinculação de identidade jamais substitui autorização emitida por AOS-AUTH-001. Em v0.4 exige escopo fechado (SCOPED ou BindingScopeDeclaration), contenção fail-closed sob partição de rede, DENY_BY_OMISSION em omissão de renovação/frescor e proibição (FORB) de VERIFIED sem escopo.",
     "immutable_contract_refs": {
       "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
       "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
@@ -53,7 +53,7 @@
         "aos.ucf.identity-binding.v0.1",
         "aos.ucf.identity-binding.v0.4"
       ],
-      "description": "Versão fechada do contrato de vinculação de identidade AOS-IDENTITY-BINDING-001 (v0.1 compatível e v0.4 com fechamento adversarial UCF-I29/I33/I34)."
+      "description": "Versão fechada do contrato de vinculação de identidade AOS-IDENTITY-BINDING-001 (v0.1 compatível e v0.4 com escopo fechado, guarda de partição e fechamento adversarial UCF-I29/I33/I34)."
     },
     "contract_id": {
       "type": "string",
@@ -149,16 +149,30 @@
       "description": "Janela de validade, TTL de SVID, rotação automática, época de rotação de chave, janela de frescor e política DENY_BY_OMISSION (UCF-I29)."
     },
     "binding_scope": {
-      "$ref": "#/$defs/BindingScopeDeclaration",
-      "description": "Escopo explícito de operações, recursos e declarações not_equivalent_to para impedir promoção indevida a ArkheAuthority (UCF-I34)."
+      "description": "Escopo fechado obrigatório em v0.4: aceita perfil Onda A (IdentityBindingScope com scope_kind=SCOPED sem curingas) ou perfil adversarial completo (BindingScopeDeclaration com operations, resources e not_equivalent_to) (UCF-I29/UCF-I34).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/IdentityBindingScope"
+        },
+        {
+          "$ref": "#/$defs/BindingScopeDeclaration"
+        }
+      ]
     },
     "verification_assertion": {
       "$ref": "#/$defs/ScopedVerificationAssertion",
       "description": "Asserção de verificação estritamente escopada (VERIFIED_IN_SCOPE com verified_claims e unverified_claims; VERIFIED sem escopo é FORB) (UCF-I34)."
     },
     "partition_policy": {
-      "$ref": "#/$defs/PartitionStalenessPolicy",
-      "description": "Política de partição por risco: ALLOW_BOUNDED_STALENESS com max_staleness para R0/R1, DENY_BY_OMISSION para R2+ e quórum obrigatório em R4 (UCF-I33)."
+      "description": "Política fail-closed obrigatória em v0.4 sob partição de rede (T-33 / UCF-I33): aceita perfil de frescor de revogação (PartitionRevocationPolicy) ou perfil de obsolescência por risco com quórum R4 (PartitionStalenessPolicy).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/PartitionRevocationPolicy"
+        },
+        {
+          "$ref": "#/$defs/PartitionStalenessPolicy"
+        }
+      ]
     },
     "immutable_contract_refs": {
       "$ref": "#/$defs/ImmutableCoreContractRefs",
@@ -201,6 +215,30 @@
       },
       "then": {
         "required": [
+          "binding_scope",
+          "partition_policy"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "aos.ucf.identity-binding.v0.4"
+          },
+          "binding_scope": {
+            "required": [
+              "operations"
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "binding_scope"
+        ]
+      },
+      "then": {
+        "required": [
           "validity_interval",
           "binding_scope",
           "verification_assertion",
@@ -231,10 +269,74 @@
         "OBSERVED",
         "AUTHENTICATED",
         "BOUND",
+        "VERIFIED_IN_SCOPE",
         "REVOKED",
         "UNKNOWN"
       ],
-      "description": "Ciclo de vida fechado de verificação da identidade (DECLARED..REVOKED + UNKNOWN fail-closed)."
+      "description": "Ciclo de vida fechado de verificação da identidade (DECLARED..VERIFIED_IN_SCOPE..REVOKED + UNKNOWN fail-closed)."
+    },
+    "ScopedIdentifier": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._:-]+$",
+      "description": "Identificador escopado fechado sem espaços ou curingas (*)."
+    },
+    "IdentityBindingScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Restrição de escopo fechada de v0.4 (T-29): proíbe vínculo universal (scope_kind=UNIVERSAL) e recursos curinga.",
+      "required": [
+        "scope_kind",
+        "scope_id",
+        "allowed_target_resources"
+      ],
+      "properties": {
+        "scope_kind": {
+          "type": "string",
+          "const": "SCOPED",
+          "description": "Apenas vínculos escopados (SCOPED) são aceitos; vínculos universais são rejeitados fail-closed."
+        },
+        "scope_id": {
+          "$ref": "#/$defs/ScopedIdentifier",
+          "description": "Identificador concreto do escopo autorizado, sem curingas."
+        },
+        "allowed_target_resources": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/ScopedIdentifier"
+          },
+          "description": "Conjunto não vazio e explícito de recursos alvo cobertos pela vinculação."
+        }
+      }
+    },
+    "PartitionRevocationPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Guarda fail-closed de revogação sob partição de rede em v0.4 (T-33).",
+      "required": [
+        "revocation_freshness_max_age_ms",
+        "on_revocation_unreachable",
+        "allow_stale_revocation_under_partition"
+      ],
+      "properties": {
+        "revocation_freshness_max_age_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Idade máxima aceitável (em ms) da última prova de frescor de revogação."
+        },
+        "on_revocation_unreachable": {
+          "type": "string",
+          "const": "FAIL_CLOSED_HOLD",
+          "description": "Comportamento obrigatório quando o canal de revogação fica inalcançável durante partição de rede."
+        },
+        "allow_stale_revocation_under_partition": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe aceitar estado de revogação defasado durante partição de rede."
+        }
+      }
     },
     "ProtocolIdentityType": {
       "type": "string",

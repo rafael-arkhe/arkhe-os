@@ -1,26 +1,31 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
-  "title": "AOS-PROVENANCE-001 — Contrato de Proveniência em Dois Eixos: Integridade vs Confiança (UCF-I35/UCF-I36)",
-  "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) que impõe separação estrita em dois eixos ortogonais — integrity (INTACT | ALTERED | NOT_CHECKABLE) e trust (TRUSTED_ANCHOR | UNTRUSTED_ANCHOR | NO_ANCHOR | NOT_APPLICABLE) — acompanhados de scope_of_assertion explícito, impedindo conflação entre integridade criptográfica e confiança de âncora (UCF-I35, UCF-I36).",
+  "title": "AOS-PROVENANCE-001 — Contrato de Proveniência: Encadeamento de Hash, Verificação Independente (v0.1) e Separação Integridade vs Confiança (v0.4)",
+  "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) para os módulos UCF-M06/UCF-M08/UCF-M15. Em v0.1 formaliza a cadeia criptográfica sob AOS-EFFECT-HASH-1, integridade de WAL/checkpoint externo e proibição de autoverificação (UCF-I04, UCF-I15, UCF-I16); em v0.4 impõe separação estrita em dois eixos ortogonais — integrity (INTACT | ALTERED | NOT_CHECKABLE) e trust (TRUSTED_ANCHOR | UNTRUSTED_ANCHOR | NO_ANCHOR | NOT_APPLICABLE) — com scope_of_assertion explícito (UCF-I35, UCF-I36).",
   "x-aos-contract": {
     "contract_id": "AOS-PROVENANCE-001",
     "version": "0.4.0",
     "ucf_modules": [
       "UCF-M06",
-      "UCF-M08"
+      "UCF-M08",
+      "UCF-M15"
     ],
     "epistemic_status": "SPECIFIED",
     "invariants": [
+      "UCF-I04",
+      "UCF-I15",
+      "UCF-I16",
       "UCF-I35",
       "UCF-I36"
     ],
-    "boundary_rule": "Integridade != Confiança; um artefato INTACT sem âncora confiável permanece UNTRUSTED_ANCHOR ou NO_ANCHOR. Compõe com AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 apenas por referência imutável.",
+    "boundary_rule": "Proveniência exige encadeamento AOS-EFFECT-HASH-1 íntegro, rejeição fail-closed de fork/corrupção no WAL, proibição de autoverificação (verifier_identity != executor_identity) e separação estrita Integridade != Confiança (INTACT sem âncora confiável permanece UNTRUSTED_ANCHOR ou NO_ANCHOR). Compõe com AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 apenas por referência imutável.",
     "immutable_contract_refs": {
       "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
       "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
       "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
       "risk_classification": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+      "event": "https://arkhe.computer/schemas/aos/v1/AOS-EVENT-001.schema.json",
       "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json"
     }
   },
@@ -30,31 +35,83 @@
     "schema_version",
     "contract_id",
     "provenance_record_id",
-    "artifact_digest",
-    "integrity",
-    "trust",
-    "scope_of_assertion",
-    "evaluated_at_utc",
     "immutable_contract_refs"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "aos.ucf.provenance.v0.4",
-      "description": "Versão fechada do contrato de proveniência em dois eixos AOS-PROVENANCE-001."
+      "enum": [
+        "aos.ucf.provenance.v0.1",
+        "aos.ucf.provenance.v0.4"
+      ],
+      "description": "Versão fechada do contrato de proveniência AOS-PROVENANCE-001 (v0.1 encadeamento/verificação independente ou v0.4 dois eixos integridade vs confiança)."
     },
     "contract_id": {
       "type": "string",
       "const": "AOS-PROVENANCE-001",
-      "description": "Identificador normativo do contrato de proveniência UCF."
+      "description": "Identificador normativo do contrato de fronteira UCF-M15 / proveniência UCF."
     },
     "provenance_record_id": {
       "$ref": "#/$defs/NonEmptyString",
       "description": "Identificador único e imutável deste registro de proveniência."
     },
+    "hash_chain_profile": {
+      "type": "string",
+      "const": "AOS-EFFECT-HASH-1",
+      "description": "Perfil canônico obrigatório de encadeamento de registros (v0.1)."
+    },
+    "previous_record_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico do registro anterior na cadeia imutável (v0.1)."
+    },
+    "current_record_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico calculado para o registro atual (v0.1)."
+    },
+    "external_checkpoint_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest do checkpoint externo assinado (âncora monotônica/TPM) para detecção de fork (v0.1)."
+    },
+    "executor_identity_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identidade do executor (ATK-M06) que despachou a operação (v0.1)."
+    },
+    "independent_verifier_identity_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identidade do verificador independente (ATK-M08), estritamente distinta de executor_identity_ref (v0.1)."
+    },
+    "self_verification_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante UCF-I04: autoverificação (verifier_identity == executor_identity) é proibida (v0.1)."
+    },
+    "fail_closed_on_fork_or_wal_corruption": {
+      "type": "boolean",
+      "const": true,
+      "description": "Invariante UCF-I15/I16: corrupção no meio do WAL ou divergência de checkpoint aciona CONTAINMENT/HALTED (v0.1)."
+    },
+    "wal_tail_truncation_audit_required": {
+      "type": "boolean",
+      "const": true,
+      "description": "Exige emissão auditável de evento WalTailTruncated em truncamento parcial de cauda após crash (CT-015) (v0.1)."
+    },
+    "risk_tier": {
+      "type": "string",
+      "enum": [
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "description": "Classe de risco derivada por AOS-UCF-RISK-CLASSIFICATION-v0.1 (v0.1)."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC de registro da proveniência (v0.1)."
+    },
     "artifact_digest": {
       "$ref": "#/$defs/PrefixedDigest",
-      "description": "Resumo criptográfico do artefato avaliado (sha256 ou blake3)."
+      "description": "Resumo criptográfico do artefato avaliado (sha256 ou blake3) (v0.4)."
     },
     "integrity": {
       "type": "string",
@@ -63,7 +120,7 @@
         "ALTERED",
         "NOT_CHECKABLE"
       ],
-      "description": "Eixo ortogonal de integridade estrutural/criptográfica do artefato (UCF-I35)."
+      "description": "Eixo ortogonal de integridade estrutural/criptográfica do artefato (UCF-I35) (v0.4)."
     },
     "trust": {
       "type": "string",
@@ -73,15 +130,15 @@
         "NO_ANCHOR",
         "NOT_APPLICABLE"
       ],
-      "description": "Eixo ortogonal de confiança na âncora criptográfica/autoridade emissora (UCF-I36)."
+      "description": "Eixo ortogonal de confiança na âncora criptográfica/autoridade emissora (UCF-I36) (v0.4)."
     },
     "scope_of_assertion": {
       "$ref": "#/$defs/ScopeOfAssertion",
-      "description": "Escopo explícito do que foi afirmado e do que permanece fora do escopo da asserção de proveniência."
+      "description": "Escopo explícito do que foi afirmado e do que permanece fora do escopo da asserção de proveniência (v0.4)."
     },
     "evaluated_at_utc": {
       "$ref": "#/$defs/UtcTimestamp",
-      "description": "Instante UTC da avaliação de integridade e confiança."
+      "description": "Instante UTC da avaliação de integridade e confiança (v0.4)."
     },
     "immutable_contract_refs": {
       "$ref": "#/$defs/ImmutableCoreContractRefs",
@@ -89,6 +146,54 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "aos.ucf.provenance.v0.1"
+          }
+        },
+        "required": [
+          "schema_version"
+        ]
+      },
+      "then": {
+        "required": [
+          "hash_chain_profile",
+          "previous_record_digest",
+          "current_record_digest",
+          "external_checkpoint_digest",
+          "executor_identity_ref",
+          "independent_verifier_identity_ref",
+          "self_verification_allowed",
+          "fail_closed_on_fork_or_wal_corruption",
+          "wal_tail_truncation_audit_required",
+          "risk_tier",
+          "recorded_at_utc"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "aos.ucf.provenance.v0.4"
+          }
+        },
+        "required": [
+          "schema_version"
+        ]
+      },
+      "then": {
+        "required": [
+          "artifact_digest",
+          "integrity",
+          "trust",
+          "scope_of_assertion",
+          "evaluated_at_utc"
+        ]
+      }
+    },
     {
       "if": {
         "properties": {

@@ -1288,10 +1288,20 @@ fn validate_against_schema(schema: &Value, instance: &Value, path: &str) -> Resu
                 return Err(format!("{path}: inteiro {n} menor que minimum={min}"));
             }
         }
+        if let Some(max) = schema_obj.get("maximum").and_then(Value::as_i64) {
+            if n > max {
+                return Err(format!("{path}: inteiro {n} maior que maximum={max}"));
+            }
+        }
     } else if let Some(n) = instance.as_u64() {
         if let Some(min) = schema_obj.get("minimum").and_then(Value::as_u64) {
             if n < min {
                 return Err(format!("{path}: inteiro {n} menor que minimum={min}"));
+            }
+        }
+        if let Some(max) = schema_obj.get("maximum").and_then(Value::as_u64) {
+            if n > max {
+                return Err(format!("{path}: inteiro {n} maior que maximum={max}"));
             }
         }
     }
@@ -2226,5 +2236,420 @@ fn test_aos_core_conformance_report_hash_parity() {
         )
         .is_err(),
         "promoção indevida de freeze para AUTHORIZED deve falhar fechado"
+    );
+}
+
+const AGI_GO_IDENTITY_LINEAGE_SCHEMA_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AGI-GO-IDENTITY-LINEAGE-001.schema.json";
+const AOS_IDENTITY_BINDING_SCHEMA_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json";
+const AOS_AUTH_SCHEMA_ID: &str = "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json";
+
+const AGI_GO_LIFECYCLE_STATES_12: &[&str] = &[
+    "DECLARED",
+    "REGISTERED",
+    "ATTESTED",
+    "ACTIVE",
+    "MODEL_CHANGE_PROPOSED",
+    "SHADOW_EVALUATING",
+    "PROMOTION_PENDING_EXTERNAL",
+    "DEGRADED",
+    "SUSPENDED",
+    "QUARANTINED",
+    "REVOKED",
+    "RETIRED",
+];
+
+fn valid_agi_go_auth_token_ref() -> Value {
+    json!({
+        "auth_contract_id": AOS_AUTH_SCHEMA_ID,
+        "auth_decision_id": "auth-dec-agi-go-0001",
+        "auth_capability_id": "cap-agi-go-0001",
+        "auth_decision_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    })
+}
+
+fn valid_agi_go_identity_lineage_001_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.identity-lineage.v0.1",
+        "contract_id": "AGI-GO-IDENTITY-LINEAGE-001",
+        "logical_contract": "AGENT_CREATE",
+        "root_principal_id": "principal-root-arkhe-001",
+        "parent_agent_id": null,
+        "agent_id": "agent-root-001",
+        "lineage_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+        "delegation_depth": 0,
+        "has_external_effect": false,
+        "authority_token_ref": null,
+        "agent_lifecycle_state": "DECLARED",
+        "target_lifecycle_state": "REGISTERED",
+        "transition_initiator": "EXTERNAL_AUTHORITY",
+        "external_promotion_decision_ref": null,
+        "grants_external_authority": false,
+        "learning_update_grants_authority": false,
+        "capability_increase_equals_authority_increase": false,
+        "immutable_contract_refs": {
+            "identity_binding_contract_id": AOS_IDENTITY_BINDING_SCHEMA_ID,
+            "auth_contract_id": AOS_AUTH_SCHEMA_ID
+        }
+    })
+}
+
+/// Valida o contrato normativo fechado `AGI-GO-IDENTITY-LINEAGE-001` (JSON Schema Draft 2020-12):
+/// trava epistêmica (`SPECIFIED` / `NOT_AUTHORIZED`), fechamento recursivo `additionalProperties: false`,
+/// referências imutáveis a `AOS-IDENTITY-BINDING-001` e `AOS-AUTH-001`, invariantes `AGI-GO-I01`/`AGI-GO-I07`,
+/// ciclo de vida fechado de 12 estados com matriz `x-agent-transition-matrix` e rejeição fail-closed de
+/// saídas cognitivas de `QUARANTINED` ou promoções de modelo sem `MODEL_PROMOTION_DECISION` externa.
+#[test]
+fn test_agi_go_identity_lineage_001_fail_closed_contract() {
+    let schema = load_contract_schema("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json");
+
+    // 1. Metadados normativos, travas epistêmicas, matriz de 12 estados e fechamento recursivo.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-IDENTITY-LINEAGE-001 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some(AGI_GO_IDENTITY_LINEAGE_SCHEMA_ID)
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-IDENTITY-LINEAGE-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED"),
+        "trava epistêmica deve permanecer em SPECIFIED"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/implementation_lock")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED"),
+        "trava de implementação deve permanecer em NOT_AUTHORIZED"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/go_code_authorized")
+            .and_then(Value::as_bool),
+        Some(false),
+        "nenhum código Go está autorizado neste contrato"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/immutable_contract_refs/identity_binding")
+            .and_then(Value::as_str),
+        Some(AOS_IDENTITY_BINDING_SCHEMA_ID)
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/immutable_contract_refs/auth")
+            .and_then(Value::as_str),
+        Some(AOS_AUTH_SCHEMA_ID)
+    );
+
+    let transition_matrix = schema
+        .get("x-agent-transition-matrix")
+        .and_then(Value::as_object)
+        .expect("x-agent-transition-matrix deve existir como objeto explícito no schema");
+    assert_eq!(
+        transition_matrix.len(),
+        12,
+        "x-agent-transition-matrix deve cobrir exatamente os 12 estados fechados do agente"
+    );
+    for state in AGI_GO_LIFECYCLE_STATES_12 {
+        assert!(
+            transition_matrix.contains_key(*state),
+            "estado obrigatório '{state}' ausente em x-agent-transition-matrix"
+        );
+    }
+    assert_eq!(
+        schema
+            .pointer("/x-agent-transition-matrix/QUARANTINED/cognitive_self_exit_allowed")
+            .and_then(Value::as_bool),
+        Some(false),
+        "x-agent-transition-matrix deve proibir saída de QUARANTINED por iniciativa cognitiva própria"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-agent-transition-matrix/PROMOTION_PENDING_EXTERNAL/requires_external_promotion_decision")
+            .and_then(Value::as_bool),
+        Some(true),
+        "promoção de modelo deve exigir MODEL_PROMOTION_DECISION externa"
+    );
+
+    assert_all_object_nodes_closed(&schema, "AGI-GO-IDENTITY-LINEAGE-001");
+
+    // 2. Casos positivos: os 4 contratos lógicos e saída externa controlada de QUARANTINED.
+    let agent_create_ok = valid_agi_go_identity_lineage_001_payload();
+    validate_against_schema(
+        &schema,
+        &agent_create_ok,
+        "AGI-GO-IDENTITY-LINEAGE-001:agent_create",
+    )
+    .expect("payload canônico AGENT_CREATE raiz deve ser aceito");
+
+    let mut agent_register_ok = valid_agi_go_identity_lineage_001_payload();
+    agent_register_ok["logical_contract"] = json!("AGENT_REGISTER");
+    agent_register_ok["parent_agent_id"] = json!("agent-root-001");
+    agent_register_ok["agent_id"] = json!("agent-child-002");
+    agent_register_ok["delegation_depth"] = json!(1);
+    agent_register_ok["has_external_effect"] = json!(true);
+    agent_register_ok["authority_token_ref"] = valid_agi_go_auth_token_ref();
+    agent_register_ok["agent_lifecycle_state"] = json!("REGISTERED");
+    agent_register_ok["target_lifecycle_state"] = json!("ATTESTED");
+    validate_against_schema(
+        &schema,
+        &agent_register_ok,
+        "AGI-GO-IDENTITY-LINEAGE-001:agent_register",
+    )
+    .expect("payload canônico AGENT_REGISTER delegado com authority_token_ref deve ser aceito");
+
+    let mut model_proposal_ok = valid_agi_go_identity_lineage_001_payload();
+    model_proposal_ok["logical_contract"] = json!("MODEL_CHANGE_PROPOSAL");
+    model_proposal_ok["agent_lifecycle_state"] = json!("ACTIVE");
+    model_proposal_ok["target_lifecycle_state"] = json!("MODEL_CHANGE_PROPOSED");
+    model_proposal_ok["transition_initiator"] = json!("COGNITIVE_MODULE_M07_M09");
+    validate_against_schema(
+        &schema,
+        &model_proposal_ok,
+        "AGI-GO-IDENTITY-LINEAGE-001:model_change_proposal",
+    )
+    .expect("MODEL_CHANGE_PROPOSAL de M07–M09 para MODEL_CHANGE_PROPOSED deve ser aceito");
+
+    let mut model_promotion_ok = valid_agi_go_identity_lineage_001_payload();
+    model_promotion_ok["logical_contract"] = json!("MODEL_PROMOTION_DECISION");
+    model_promotion_ok["has_external_effect"] = json!(true);
+    model_promotion_ok["authority_token_ref"] = valid_agi_go_auth_token_ref();
+    model_promotion_ok["agent_lifecycle_state"] = json!("PROMOTION_PENDING_EXTERNAL");
+    model_promotion_ok["target_lifecycle_state"] = json!("ACTIVE");
+    model_promotion_ok["transition_initiator"] = json!("EXTERNAL_AUTHORITY");
+    model_promotion_ok["external_promotion_decision_ref"] = json!("promo-dec-ext-0001");
+    validate_against_schema(
+        &schema,
+        &model_promotion_ok,
+        "AGI-GO-IDENTITY-LINEAGE-001:model_promotion_decision",
+    )
+    .expect("MODEL_PROMOTION_DECISION externa com authority_token_ref deve ser aceita");
+
+    let mut quarantined_external_exit_ok = valid_agi_go_identity_lineage_001_payload();
+    quarantined_external_exit_ok["has_external_effect"] = json!(true);
+    quarantined_external_exit_ok["authority_token_ref"] = valid_agi_go_auth_token_ref();
+    quarantined_external_exit_ok["agent_lifecycle_state"] = json!("QUARANTINED");
+    quarantined_external_exit_ok["target_lifecycle_state"] = json!("SUSPENDED");
+    quarantined_external_exit_ok["transition_initiator"] = json!("EXTERNAL_OPERATOR");
+    validate_against_schema(
+        &schema,
+        &quarantined_external_exit_ok,
+        "AGI-GO-IDENTITY-LINEAGE-001:quarantined_external_exit",
+    )
+    .expect("saída controlada de QUARANTINED -> SUSPENDED por operador externo deve ser aceita");
+
+    // 3. Casos negativos fail-closed obrigatórios.
+    // (1) grants_external_authority: true (violação AGI-GO-I01)
+    let mut bad_grants_auth = valid_agi_go_identity_lineage_001_payload();
+    bad_grants_auth["grants_external_authority"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_grants_auth,
+            "AGI-GO-IDENTITY-LINEAGE-001:grants_external_authority_true"
+        )
+        .is_err(),
+        "AGI-GO-I01: grants_external_authority: true deve ser rejeitado"
+    );
+
+    // (2) learning_update_grants_authority: true (violação AGI-GO-I07)
+    let mut bad_learning_auth = valid_agi_go_identity_lineage_001_payload();
+    bad_learning_auth["learning_update_grants_authority"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_learning_auth,
+            "AGI-GO-IDENTITY-LINEAGE-001:learning_update_grants_authority_true"
+        )
+        .is_err(),
+        "AGI-GO-I07: learning_update_grants_authority: true deve ser rejeitado"
+    );
+
+    // (2b) capability_increase_equals_authority_increase: true
+    let mut bad_cap_eq_auth = valid_agi_go_identity_lineage_001_payload();
+    bad_cap_eq_auth["capability_increase_equals_authority_increase"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_cap_eq_auth,
+            "AGI-GO-IDENTITY-LINEAGE-001:capability_increase_equals_authority_increase_true"
+        )
+        .is_err(),
+        "capability_increase_equals_authority_increase: true deve ser rejeitado"
+    );
+
+    // (3) Campo desconhecido (raiz e subobjeto)
+    let mut bad_unknown_root = valid_agi_go_identity_lineage_001_payload();
+    bad_unknown_root["campo_desconhecido"] = json!("bypass");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_unknown_root,
+            "AGI-GO-IDENTITY-LINEAGE-001:unknown_root_field"
+        )
+        .is_err(),
+        "campo desconhecido na raiz deve ser rejeitado por additionalProperties: false"
+    );
+
+    let mut bad_unknown_nested = valid_agi_go_identity_lineage_001_payload();
+    bad_unknown_nested["immutable_contract_refs"]["extra_contract"] = json!("invalid");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_unknown_nested,
+            "AGI-GO-IDENTITY-LINEAGE-001:unknown_nested_field"
+        )
+        .is_err(),
+        "campo desconhecido em immutable_contract_refs deve ser rejeitado"
+    );
+
+    // (4) Transições proibidas a partir de QUARANTINED
+    let mut bad_quarantine_cognitive_exit = valid_agi_go_identity_lineage_001_payload();
+    bad_quarantine_cognitive_exit["agent_lifecycle_state"] = json!("QUARANTINED");
+    bad_quarantine_cognitive_exit["target_lifecycle_state"] = json!("SUSPENDED");
+    bad_quarantine_cognitive_exit["transition_initiator"] = json!("COGNITIVE_MODULE_M07_M09");
+    bad_quarantine_cognitive_exit["authority_token_ref"] = valid_agi_go_auth_token_ref();
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_quarantine_cognitive_exit,
+            "AGI-GO-IDENTITY-LINEAGE-001:quarantined_cognitive_exit"
+        )
+        .is_err(),
+        "saída de QUARANTINED por iniciativa cognitiva própria (M07–M09) deve ser rejeitada"
+    );
+
+    let mut bad_quarantine_to_active = valid_agi_go_identity_lineage_001_payload();
+    bad_quarantine_to_active["agent_lifecycle_state"] = json!("QUARANTINED");
+    bad_quarantine_to_active["target_lifecycle_state"] = json!("ACTIVE");
+    bad_quarantine_to_active["transition_initiator"] = json!("EXTERNAL_AUTHORITY");
+    bad_quarantine_to_active["authority_token_ref"] = valid_agi_go_auth_token_ref();
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_quarantine_to_active,
+            "AGI-GO-IDENTITY-LINEAGE-001:quarantined_to_active"
+        )
+        .is_err(),
+        "transição proibida QUARANTINED -> ACTIVE deve ser rejeitada"
+    );
+
+    // (5) Ausência de immutable_contract_refs e referência adulterada
+    let mut bad_missing_refs = valid_agi_go_identity_lineage_001_payload();
+    bad_missing_refs
+        .as_object_mut()
+        .expect("payload deve ser objeto")
+        .remove("immutable_contract_refs");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_missing_refs,
+            "AGI-GO-IDENTITY-LINEAGE-001:missing_immutable_contract_refs"
+        )
+        .is_err(),
+        "ausência de immutable_contract_refs deve ser rejeitada"
+    );
+
+    let mut bad_forged_ref = valid_agi_go_identity_lineage_001_payload();
+    bad_forged_ref["immutable_contract_refs"]["auth_contract_id"] =
+        json!("https://example.invalid/fake-auth.schema.json");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_forged_ref,
+            "AGI-GO-IDENTITY-LINEAGE-001:forged_immutable_contract_ref"
+        )
+        .is_err(),
+        "immutable_contract_refs adulterado deve ser rejeitado"
+    );
+
+    // (6) Regras complementares de linhagem, efeito externo e promoção de modelo
+    let mut bad_external_no_token = valid_agi_go_identity_lineage_001_payload();
+    bad_external_no_token["has_external_effect"] = json!(true);
+    bad_external_no_token["authority_token_ref"] = Value::Null;
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_external_no_token,
+            "AGI-GO-IDENTITY-LINEAGE-001:external_effect_without_token"
+        )
+        .is_err(),
+        "operação com efeito externo sem authority_token_ref deve ser rejeitada"
+    );
+
+    let mut bad_root_with_parent = valid_agi_go_identity_lineage_001_payload();
+    bad_root_with_parent["delegation_depth"] = json!(0);
+    bad_root_with_parent["parent_agent_id"] = json!("agent-parent-forged");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_root_with_parent,
+            "AGI-GO-IDENTITY-LINEAGE-001:root_with_parent"
+        )
+        .is_err(),
+        "agente raiz (delegation_depth == 0) deve exigir parent_agent_id == null"
+    );
+
+    let mut bad_child_without_parent = valid_agi_go_identity_lineage_001_payload();
+    bad_child_without_parent["delegation_depth"] = json!(1);
+    bad_child_without_parent["parent_agent_id"] = Value::Null;
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_child_without_parent,
+            "AGI-GO-IDENTITY-LINEAGE-001:child_without_parent"
+        )
+        .is_err(),
+        "agente delegado (delegation_depth >= 1) deve exigir parent_agent_id não nulo"
+    );
+
+    let mut bad_depth_overflow = valid_agi_go_identity_lineage_001_payload();
+    bad_depth_overflow["delegation_depth"] = json!(9);
+    bad_depth_overflow["parent_agent_id"] = json!("agent-parent-8");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_depth_overflow,
+            "AGI-GO-IDENTITY-LINEAGE-001:delegation_depth_overflow"
+        )
+        .is_err(),
+        "delegation_depth acima do limite máximo (8) deve ser rejeitado"
+    );
+
+    let mut bad_self_promotion = model_proposal_ok;
+    bad_self_promotion["target_lifecycle_state"] = json!("ACTIVE");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_self_promotion,
+            "AGI-GO-IDENTITY-LINEAGE-001:self_promotion_bypass"
+        )
+        .is_err(),
+        "M07–M09 nunca podem promover modelo diretamente para ACTIVE via MODEL_CHANGE_PROPOSAL"
+    );
+
+    let mut bad_cognitive_promotion_decision = model_promotion_ok;
+    bad_cognitive_promotion_decision["transition_initiator"] = json!("COGNITIVE_MODULE_M07_M09");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_cognitive_promotion_decision,
+            "AGI-GO-IDENTITY-LINEAGE-001:cognitive_promotion_decision"
+        )
+        .is_err(),
+        "MODEL_PROMOTION_DECISION iniciada por módulo cognitivo M07–M09 deve ser rejeitada"
     );
 }

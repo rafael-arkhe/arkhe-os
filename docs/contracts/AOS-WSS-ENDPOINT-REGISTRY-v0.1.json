@@ -1,0 +1,210 @@
+{
+  "registry_id": "AOS-WSS-ENDPOINT-REGISTRY-v0.1",
+  "schema_version": "aos.wss.endpoint.registry.v0.1",
+  "contract_ref": "ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1-draft",
+  "conformance_ref": "AOS-JUNO-ENDPOINT-CONFORMANCE-v0.1-draft",
+  "title": "AOS-WSS-ENDPOINT-REGISTRY-v0.1 — Catálogo Fechado de Endpoints Web3 (Fora do Authority Plane)",
+  "description": "Catálogo fechado incremental de endpoints externos Web3 para Arkhe-OS. Define exclusivamente o schema de estados epistêmicos, a fronteira de não-autoridade e a taxonomia estrita de endereços (wss:// vs libp2p vs HTTP IPFS), sem substituir AOS-AUTH-001, AOS-EFFECT-001 ou AOS-RECOVERY-001.",
+  "closed_catalog": true,
+  "additional_properties_allowed": false,
+  "epistemic_gates": {
+    "implementation": "NOT_AUTHORIZED",
+    "freeze": "NOT_AUTHORIZED",
+    "live_probe_executed": false,
+    "default_identity_state": "NOT_OBSERVED",
+    "implicit_promotion_allowed": false
+  },
+  "authority_boundary": {
+    "authority_plane_member": false,
+    "transport_is_authority": false,
+    "replaces_contracts": [],
+    "non_substituted_contracts": [
+      "AOS-AUTH-001",
+      "AOS-EFFECT-001",
+      "AOS-RECOVERY-001"
+    ],
+    "invariants": {
+      "secure_connection_equals_authorization": false,
+      "reliable_delivery_equals_proven_execution": false,
+      "reconnection_equals_proven_recovery": false,
+      "ack_equals_completed": false,
+      "auto_https_to_wss_conversion_allowed": false,
+      "read_probe_authorizes_transaction": false
+    }
+  },
+  "state_schema": {
+    "discovery_states": [
+      "DOCUMENTED",
+      "DIRECTORY_LISTED",
+      "SCANNER_LISTED",
+      "UNVERIFIED"
+    ],
+    "identity_observation_states": [
+      "NOT_OBSERVED",
+      "OBSERVED_UNVERIFIED",
+      "VERIFIED_IN_SCOPE",
+      "MISMATCH_BLOCKED"
+    ],
+    "effect_confirmation_states": [
+      "ACKNOWLEDGED",
+      "UNCONFIRMED",
+      "COMPLETED"
+    ],
+    "effect_confirmation_strictly_distinct": true,
+    "allowed_initial_identity_state": "NOT_OBSERVED",
+    "forbidden_initial_discovery_states": [
+      "VERIFIED",
+      "AUTHORIZED",
+      "TRUSTED",
+      "PRODUCTION_APPROVED"
+    ]
+  },
+  "address_taxonomy": {
+    "wss_uri": {
+      "kind": "wss_uri",
+      "required_prefix": "wss://",
+      "required_segments": [],
+      "forbidden_prefixes": [
+        "ws://",
+        "http://",
+        "https://",
+        "/dnsaddr/",
+        "/dns4/",
+        "/ip4/"
+      ],
+      "interchangeable_with": [],
+      "auto_conversion_from_https_allowed": false,
+      "description": "URI WebSocket Secure explícita (wss://host/path); nunca derivada automaticamente de URL https://."
+    },
+    "libp2p_multiaddr": {
+      "kind": "libp2p_multiaddr",
+      "required_prefix": "/",
+      "required_segments": [
+        "/wss/",
+        "/p2p/"
+      ],
+      "forbidden_prefixes": [
+        "wss://",
+        "ws://",
+        "http://",
+        "https://"
+      ],
+      "interchangeable_with": [],
+      "auto_conversion_from_https_allowed": false,
+      "description": "Multiaddress libp2p com transporte WSS e PeerID (/dnsaddr/.../tcp/.../wss/p2p/...); estritamente separado de URI wss://."
+    },
+    "ipfs_http_gateway": {
+      "kind": "ipfs_http_gateway",
+      "required_prefix": "https://",
+      "required_segments": [],
+      "forbidden_prefixes": [
+        "wss://",
+        "ws://",
+        "http://",
+        "/dnsaddr/",
+        "/dns4/",
+        "/ip4/"
+      ],
+      "interchangeable_with": [],
+      "auto_conversion_from_https_allowed": false,
+      "description": "Gateway HTTP/HTTPS IPFS (ex.: ipfs.io, dweb.link, delegated-ipfs.dev); nunca convertido automaticamente para wss://."
+    }
+  },
+  "entry_schema": {
+    "additional_properties_allowed": false,
+    "required_fields": [
+      "entry_id",
+      "source_id",
+      "network",
+      "protocol_family",
+      "address_class",
+      "address",
+      "discovery_state",
+      "authority_plane_member",
+      "grants_authority",
+      "auto_https_to_wss_conversion",
+      "identities",
+      "scope_notes"
+    ],
+    "identity_required_fields": [
+      "tls_certificate_identity",
+      "provider_identity",
+      "protocol_peer_identity"
+    ]
+  },
+  "expected_source_count": 4,
+  "endpoints": [
+    {
+      "entry_id": "AOS-WSS-REG-001",
+      "source_id": "juno-publicnode-wss",
+      "network": "juno-1",
+      "protocol_family": "cosmos-cometbft-rpc-wss",
+      "address_class": "wss_uri",
+      "address": "wss://juno-rpc.publicnode.com/websocket",
+      "discovery_state": "DOCUMENTED",
+      "authority_plane_member": false,
+      "grants_authority": false,
+      "auto_https_to_wss_conversion": false,
+      "identities": {
+        "tls_certificate_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_peer_identity": "NOT_OBSERVED"
+      },
+      "scope_notes": "Fonte Web3 priorizada 1/4: endpoint WSS CometBFT da rede juno-1 (referência JNO-WSS-001). Somente leitura fora do Authority Plane; WSS ACK não equivale a transação COMPLETED."
+    },
+    {
+      "entry_id": "AOS-WSS-REG-002",
+      "source_id": "ethereum-publicnode-wss",
+      "network": "ethereum-mainnet",
+      "protocol_family": "evm-jsonrpc-wss",
+      "address_class": "wss_uri",
+      "address": "wss://ethereum-rpc.publicnode.com",
+      "discovery_state": "DIRECTORY_LISTED",
+      "authority_plane_member": false,
+      "grants_authority": false,
+      "auto_https_to_wss_conversion": false,
+      "identities": {
+        "tls_certificate_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_peer_identity": "NOT_OBSERVED"
+      },
+      "scope_notes": "Fonte Web3 priorizada 2/4: endpoint JSON-RPC WebSocket Secure EVM listado em diretório público. Conexão TLS/WSS não confere autoridade nem substitui AOS-AUTH-001/AOS-EFFECT-001."
+    },
+    {
+      "entry_id": "AOS-WSS-REG-003",
+      "source_id": "libp2p-ipfs-bootstrap-wss",
+      "network": "ipfs-libp2p-mainnet",
+      "protocol_family": "libp2p-wss-transport",
+      "address_class": "libp2p_multiaddr",
+      "address": "/dnsaddr/bootstrap.libp2p.io/tcp/443/wss/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+      "discovery_state": "DOCUMENTED",
+      "authority_plane_member": false,
+      "grants_authority": false,
+      "auto_https_to_wss_conversion": false,
+      "identities": {
+        "tls_certificate_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_peer_identity": "NOT_OBSERVED"
+      },
+      "scope_notes": "Fonte Web3 priorizada 3/4: multiaddress libp2p sobre transporte WSS com PeerID explícito. Estritamente separado da classe wss_uri e mantido com identidades NOT_OBSERVED até coleta reproduzível."
+    },
+    {
+      "entry_id": "AOS-WSS-REG-004",
+      "source_id": "ipfs-delegated-http-gateway",
+      "network": "ipfs-delegated-routing",
+      "protocol_family": "ipfs-http-gateway",
+      "address_class": "ipfs_http_gateway",
+      "address": "https://delegated-ipfs.dev",
+      "discovery_state": "DOCUMENTED",
+      "authority_plane_member": false,
+      "grants_authority": false,
+      "auto_https_to_wss_conversion": false,
+      "identities": {
+        "tls_certificate_identity": "NOT_OBSERVED",
+        "provider_identity": "NOT_OBSERVED",
+        "protocol_peer_identity": "NOT_OBSERVED"
+      },
+      "scope_notes": "Fonte Web3 priorizada 4/4: gateway HTTP/HTTPS IPFS (delegated-ipfs.dev). Proibida conversão automática de https:// para wss://; HTTP 200 não comprova execução nem autoridade."
+    }
+  ]
+}

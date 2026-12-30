@@ -173,6 +173,7 @@ impl RuntimeHttpClient {
         raw_args: &Value,
     ) -> Result<Value, String> {
         validate_submit_work_p9_tau(parsed, raw_args).map_err(|err| err.to_string())?;
+        parsed.validate_tau_discipline()?;
         let actor = self.sdk.default_actor();
         if let Some(proposed) = parsed.proposed_work.as_ref().filter(|v| v.is_object()) {
             return self
@@ -218,8 +219,17 @@ impl RuntimeHttpClient {
         if capability.trim().eq_ignore_ascii_case("text_generation") {
             work.intent.intent_type = WorkIntentType::DraftDocument;
         }
-        // Disciplina epistêmica τ / P10: nunca injetar telemetria sintética hardcoded.
-        work.telemetry = None;
+        // Disciplina epistêmica τ / P10: nunca fabricar telemetria sintética (sobrescreve o
+        // default de ProposedWork::from_prompt com None quando o chamador omitir telemetry).
+        work.telemetry = parsed.telemetry.clone();
+        if let Some(record) = work.worker_record.as_mut() {
+            record.confidence_bps = None;
+            record.uncertainty_note = Some(if work.telemetry.is_some() {
+                "tau=HIPÓTESE: telemetria declarada pelo chamador via arkhe-ai-mcp sem atestação criptográfica do host".to_string()
+            } else {
+                "tau=INCONCLUSIVO: telemetria de host ausente; proposta submetida via arkhe-ai-mcp sem síntese de métricas".to_string()
+            });
+        }
 
         let work_value = serde_json::to_value(&work)
             .map_err(|e| format!("falha ao serializar ProposedWork para POST /v1/work: {e}"))?;

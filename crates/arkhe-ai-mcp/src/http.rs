@@ -874,11 +874,21 @@ mod tests {
         let expected_digest = "d".repeat(64);
         let digest_clone = expected_digest.clone();
         let large_prompt = "x".repeat(128 * 1024);
+        let expected_params_digest = arkhe_runtime_client::Digest32::blake3(
+            b"AKG:CLIENT:PARAMS:v1\0",
+            large_prompt.as_bytes(),
+        );
+        let expected_params_json = serde_json::to_value(expected_params_digest).unwrap();
+        let expected_params_hex = expected_params_digest.to_hex();
+        let expected_params_json_clone = expected_params_json.clone();
+        let expected_params_hex_clone = expected_params_hex.clone();
 
         let runtime_app = Router::new().route(
             "/v1/work",
             post(move |headers: HeaderMap, Json(body): Json<Value>| {
                 let digest = digest_clone.clone();
+                let expected_params = expected_params_json_clone.clone();
+                let expected_hex = expected_params_hex_clone.clone();
                 async move {
                     if headers.get("authorization").and_then(|v| v.to_str().ok())
                         != Some("Bearer test-token")
@@ -887,18 +897,19 @@ mod tests {
                     }
                     assert!(
                         body.get("telemetry").is_none(),
-                        "arkhe-ai-mcp nunca deve injetar telemetria sintética em POST /v1/work: {body}"
+                        "arkhe_submit_work não pode fabricar telemetria sintética: {body}"
                     );
-                    assert!(
-                        body.pointer("/intent/parameters_digest").is_some(),
-                        "ProposedWork deve conter intent.parameters_digest: {body}"
-                    );
+                    let params_digest = body
+                        .pointer("/intent/parameters_digest")
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    assert_eq!(params_digest, expected_params);
                     (
                         StatusCode::OK,
                         Json(json!({
                             "record_hash": digest,
                             "formal_verdict": "OK",
-                            "has_intent": true,
+                            "parameters_digest": expected_hex,
                         })),
                     )
                 }
@@ -1051,7 +1062,7 @@ mod tests {
         let work_text = work_resp["result"]["content"][0]["text"].as_str().unwrap();
         let work_json: Value = serde_json::from_str(work_text).unwrap();
         assert_eq!(work_json["record_hash"], expected_digest);
-        assert_eq!(work_json["has_intent"], true);
+        assert_eq!(work_json["parameters_digest"], expected_params_hex);
 
         mcp_server.abort();
         rt_server.abort();

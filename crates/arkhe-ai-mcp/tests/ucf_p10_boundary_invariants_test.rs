@@ -30,8 +30,12 @@ use arkhe_ai_mcp::http::{build_router, McpProbeState};
 use arkhe_ai_mcp::rpc::{
     handle_rpc_async, handle_rpc_async_value, handle_rpc_value, RuntimeHttpClient,
 };
+use arkhe_ai_mcp::server::{
+    AdapterManifestError, McpServer, ARKHE_MCP_ADAPTER_MANIFEST_PATH_ENV,
+    EMBEDDED_MCP_ADAPTER_MANIFEST_V02_JSON,
+};
 use arkhe_ai_mcp::session::MCP_SESSION_ID_HEADER;
-use arkhe_usf::canonical::parse_strict_json_value;
+use arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes;
 use arkhe_usf::{AOS_EPISTEMIC_IMPLEMENTATION, USF_FREEZE_GATE_CODE};
 use axum::{
     http::{HeaderMap, StatusCode},
@@ -54,8 +58,8 @@ fn load_ucf_conformance_matrix() -> Value {
             matrix_path.display()
         )
     });
-    parse_strict_json_value(&raw)
-        .expect("AOS-UCF-CONFORMANCE-MATRIX-v0.1.json deve obedecer JSON estrito F0.1")
+    parse_aos_json_c14n_1_bytes(raw.as_bytes(), true)
+        .expect("AOS-UCF-CONFORMANCE-MATRIX-v0.1.json deve obedecer AOS-JSON-C14N-1")
 }
 
 async fn spawn_mcp_server(state: McpProbeState) -> (String, tokio::task::JoinHandle<()>) {
@@ -1034,6 +1038,274 @@ async fn mcp_revoked_session_and_forged_origin_fail_closed() {
     assert_eq!(reused_body["error_code"], "MCP_SESSION_NOT_FOUND");
 
     server.abort();
+}
+
+#[tokio::test]
+async fn mcp_boot_fails_closed_on_invalid_adapter_manifest_v02() {
+    use std::process::{Command, Stdio};
+
+    // 1. Controle positivo: manifesto embarcado do próprio servidor `arkhe-ai-mcp`
+    //    passa integralmente na validação S0 (AOS-JSON-C14N-1) + S2 (schema P9 v0.2).
+    let validated = McpServer::validate_embedded_manifest()
+        .expect("AdapterManifest v0.2 embarcado do arkhe-ai-mcp deve ser válido");
+    assert_eq!(validated.manifest.contract_version, "0.1.0");
+    assert_eq!(validated.canonical_sha256_hex.len(), 64);
+    assert_eq!(
+        validated.manifest.recovery_profile.timeout_outcome,
+        "UNCONFIRMED"
+    );
+    assert!(
+        !validated
+            .manifest
+            .recovery_profile
+            .acknowledgement_is_terminal
+    );
+    assert!(!validated.manifest.recovery_profile.blind_retry_allowed);
+    assert_eq!(
+        validated.manifest.recovery_profile.unknown_outcome,
+        "UNCONFIRMED"
+    );
+
+    // Garante que o manifesto embarcado tem todas as 18 chaves raiz obrigatórias do schema P9.
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let schema_path = manifest_dir
+        .join("../..")
+        .join("docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json");
+    let schema_raw = std::fs::read_to_string(&schema_path)
+        .expect("schema normativo AOS-UCF-ADAPTER-MANIFEST-v0.2 deve existir");
+    let schema_val: Value =
+        serde_json::from_str(&schema_raw).expect("schema v0.2 deve ser JSON válido");
+    let embedded_val: Value =
+        serde_json::from_str(EMBEDDED_MCP_ADAPTER_MANIFEST_V02_JSON).expect("manifesto JSON");
+    let embedded_obj = embedded_val.as_object().expect("raiz objeto");
+    for req in schema_val["required"]
+        .as_array()
+        .expect("required no schema v0.2")
+    {
+        let key = req.as_str().expect("string em required");
+        assert!(
+            embedded_obj.contains_key(key),
+            "manifesto embarcado sem campo obrigatório `{key}` do schema v0.2"
+        );
+    }
+
+    // 2. Violações estruturais P9 e de canonicalização AOS-JSON-C14N-1 devem falhar fechado no boot.
+    let mut missing_recovery = embedded_val.clone();
+    missing_recovery
+        .as_object_mut()
+        .unwrap()
+        .remove("recovery_profile");
+
+    let mut unknown_root_field = embedded_val.clone();
+    unknown_root_field
+        .as_object_mut()
+        .unwrap()
+        .insert("bypass_p9".to_string(), json!(true));
+
+    let mut forbidden_envelope = embedded_val.clone();
+    forbidden_envelope
+        .as_object_mut()
+        .unwrap()
+        .insert("signature".to_string(), json!("forged"));
+
+    let mut wrong_contract_version = embedded_val.clone();
+    wrong_contract_version["contract_version"] = json!("0.2.0");
+
+    let mut ack_terminal = embedded_val.clone();
+    ack_terminal["recovery_profile"]["acknowledgement_is_terminal"] = json!(true);
+
+    let mut blind_retry = embedded_val.clone();
+    blind_retry["recovery_profile"]["blind_retry_allowed"] = json!(true);
+
+    let mut completed_timeout = embedded_val.clone();
+    completed_timeout["recovery_profile"]["timeout_outcome"] = json!("COMPLETED");
+
+    let mut dup_evidence_refs = embedded_val.clone();
+    dup_evidence_refs["identity_profiles"][0]["evidence_refs"] = json!([
+        "urn:arkhe:evidence:mcp:identity:01",
+        "urn:arkhe:evidence:mcp:identity:01"
+    ]);
+
+    let mut bad_digest = embedded_val.clone();
+    bad_digest["adapter_identity"]["implementation_digest"] = json!("not-a-hex64-digest");
+
+    let invalid_json_cases: Vec<(&str, Vec<u8>)> = vec![
+        (
+            "campo obrigatório ausente (recovery_profile)",
+            serde_json::to_vec(&missing_recovery).unwrap(),
+        ),
+        (
+            "campo desconhecido na raiz (additionalProperties: false)",
+            serde_json::to_vec(&unknown_root_field).unwrap(),
+        ),
+        (
+            "campo de envelope proibido no payload (signature)",
+            serde_json::to_vec(&forbidden_envelope).unwrap(),
+        ),
+        (
+            "contract_version divergente de 0.1.0",
+            serde_json::to_vec(&wrong_contract_version).unwrap(),
+        ),
+        (
+            "acknowledgement_is_terminal = true",
+            serde_json::to_vec(&ack_terminal).unwrap(),
+        ),
+        (
+            "blind_retry_allowed = true",
+            serde_json::to_vec(&blind_retry).unwrap(),
+        ),
+        (
+            "timeout_outcome = COMPLETED",
+            serde_json::to_vec(&completed_timeout).unwrap(),
+        ),
+        (
+            "evidence_refs duplicado (C14N-B02)",
+            serde_json::to_vec(&dup_evidence_refs).unwrap(),
+        ),
+        (
+            "implementation_digest inválido",
+            serde_json::to_vec(&bad_digest).unwrap(),
+        ),
+        (
+            "chave duplicada sob AOS-JSON-C14N-1",
+            br#"{"manifest_id":"A","manifest_id":"B"}"#.to_vec(),
+        ),
+        (
+            "BOM UTF-8 proibido sob AOS-JSON-C14N-1",
+            [
+                b"\xEF\xBB\xBF".as_slice(),
+                EMBEDDED_MCP_ADAPTER_MANIFEST_V02_JSON.as_bytes(),
+            ]
+            .concat(),
+        ),
+    ];
+
+    for (label, raw) in &invalid_json_cases {
+        let err = McpServer::boot_with_manifest_bytes(raw)
+            .expect_err(&format!("boot deve falhar fechado para: {label}"));
+        assert!(
+            matches!(
+                err,
+                AdapterManifestError::Canonicalization { .. }
+                    | AdapterManifestError::SchemaViolation { .. }
+            ),
+            "erro inesperado para {label}: {err:?}"
+        );
+    }
+
+    // 3. Consumidor real (binário `arkhe-mcp`): tanto HTTP quanto `--stdio` encerram com
+    //    código diferente de zero e `FAIL_CLOSED` em stderr quando o manifesto v0.2 viola P9.
+    let tmp_path = std::env::temp_dir().join(format!(
+        "arkhe-mcp-invalid-manifest-{}-{}.json",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::write(&tmp_path, serde_json::to_vec(&ack_terminal).unwrap())
+        .expect("gravar manifesto inválido temporário");
+
+    let stdio_out = Command::new(env!("CARGO_BIN_EXE_arkhe-mcp"))
+        .arg("--stdio")
+        .env(ARKHE_MCP_ADAPTER_MANIFEST_PATH_ENV, &tmp_path)
+        .stdin(Stdio::null())
+        .output()
+        .expect("executar arkhe-mcp --stdio com manifesto inválido");
+    assert!(
+        !stdio_out.status.success(),
+        "arkhe-mcp --stdio deve falhar fechado no boot com manifesto inválido"
+    );
+    let stdio_stderr = String::from_utf8_lossy(&stdio_out.stderr);
+    assert!(
+        stdio_stderr.contains("FAIL_CLOSED") && !stdio_stderr.contains("panicked"),
+        "stderr esperado com FAIL_CLOSED e sem pânico (--stdio): {stdio_stderr}"
+    );
+
+    let http_out = Command::new(env!("CARGO_BIN_EXE_arkhe-mcp"))
+        .env_remove("LISTEN_FDS")
+        .env_remove("LISTEN_PID")
+        .env("ARKHE_MCP_ADDR", "127.0.0.1:0")
+        .env(ARKHE_MCP_ADAPTER_MANIFEST_PATH_ENV, &tmp_path)
+        .output()
+        .expect("executar arkhe-mcp HTTP com manifesto inválido");
+    assert!(
+        !http_out.status.success(),
+        "arkhe-mcp HTTP deve falhar fechado no boot com manifesto inválido"
+    );
+    let http_stderr = String::from_utf8_lossy(&http_out.stderr);
+    assert!(
+        http_stderr.contains("FAIL_CLOSED") && !http_stderr.contains("panicked"),
+        "stderr esperado com FAIL_CLOSED e sem pânico (HTTP): {http_stderr}"
+    );
+
+    let _ = std::fs::remove_file(&tmp_path);
+
+    // 4. Disciplina τ em `arkhe_submit_work`: nenhuma telemetria sintética fabricada quando
+    //    `telemetry` é omitida pelo chamador, e `uncertainty_note` sinaliza `tau=INCONCLUSIVO`.
+    let captured_work_body: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
+    let capture_clone = Arc::clone(&captured_work_body);
+    let tau_runtime_app = Router::new().route(
+        "/v1/work",
+        post(move |Json(body): Json<Value>| {
+            let capture = Arc::clone(&capture_clone);
+            async move {
+                *capture.lock().unwrap() = Some(body);
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "effect_state": "ACKNOWLEDGED",
+                        "formal_verdict": "HOLD",
+                        "completed": false
+                    })),
+                )
+            }
+        }),
+    );
+    let rt_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let rt_addr = rt_listener.local_addr().unwrap();
+    let rt_server = tokio::spawn(async move {
+        let _ = axum::serve(rt_listener, tau_runtime_app).await;
+    });
+    let rt_client = RuntimeHttpClient::try_new(format!("http://{rt_addr}"), None).unwrap();
+
+    let submit_resp = handle_rpc_async_value(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 901,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "verificar disciplina tau sem telemetria sintética",
+                    "capability": "text_generation",
+                    "tau_epistemic_label": "HIPÓTESE"
+                }
+            }
+        }),
+        Some(&rt_client),
+    )
+    .await;
+    assert_eq!(submit_resp["result"]["isError"], false);
+    let sent_work = captured_work_body
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("POST /v1/work deve ter sido recebido");
+    assert!(
+        sent_work.get("telemetry").is_none(),
+        "arkhe_submit_work não pode fabricar telemetria sintética quando ausente: {sent_work}"
+    );
+    let uncertainty = sent_work
+        .pointer("/worker_record/uncertainty_note")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    assert!(
+        uncertainty.contains("tau=INCONCLUSIVO"),
+        "worker_record.uncertainty_note deve sinalizar tau=INCONCLUSIVO sem telemetria: {sent_work}"
+    );
+
+    rt_server.abort();
 }
 
 #[tokio::test]

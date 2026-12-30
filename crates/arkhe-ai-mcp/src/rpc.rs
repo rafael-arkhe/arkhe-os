@@ -959,7 +959,7 @@ mod tests {
                         assert!(body.get("intent").is_some());
                         assert!(
                             body.get("telemetry").is_none(),
-                            "arkhe-ai-mcp nunca deve injetar telemetria sintética em POST /v1/work: {body}"
+                            "arkhe_submit_work não pode fabricar telemetria sintética sob disciplina τ: {body}"
                         );
                         (
                             StatusCode::OK,

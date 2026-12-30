@@ -70,9 +70,13 @@ pub use crate::canonical::{
 };
 pub use crate::contracts::{
     canonical_lab_family, evaluate_fhs_access_fail_closed, usf_p7_status_summary,
-    usf_p7_status_summary_at, validate_evidence_verdict_fail_closed, UsfEvidenceValidationReport,
-    UsfFhsEvaluationReport, UsfLabCatalogEntry, UsfP7StatusSummary, SCHEMA_USF_P7_STATUS_V1,
-    USF_FREEZE_GATE_CODE, USF_FREEZE_GATE_LABEL, USF_POLICY_AUTHORITY_ID,
+    usf_p7_status_summary_at, validate_evidence_verdict_fail_closed, AosIntentV04,
+    CausalFrontierRef, CausalOrderBasis, CausalProofHlcV01, CrossPlaneDispatchGuard,
+    CrossPlaneGuardStage, IdentityBindingRecordV04, IdentityBindingScopeKind,
+    IdentityBindingVerificationState, IntentOutboxStatus, UsfEvidenceValidationReport,
+    UsfFhsEvaluationReport, UsfLabCatalogEntry, UsfP7StatusSummary, SCHEMA_AOS_INTENT_V04,
+    SCHEMA_CAUSAL_PROOF_HLC_V01, SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1, SCHEMA_IDENTITY_BINDING_V04,
+    SCHEMA_USF_P7_STATUS_V1, USF_FREEZE_GATE_CODE, USF_FREEZE_GATE_LABEL, USF_POLICY_AUTHORITY_ID,
 };
 pub use crate::labs_f7::{
     default_repo_root, verify_c11_binding, verify_hog_cli_c11_binding,

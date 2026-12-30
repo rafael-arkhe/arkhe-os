@@ -340,7 +340,8 @@ impl CanonicalMcpToolCatalog {
                         "adapter_manifest_id": {
                             "type": "string",
                             "description": "Identificador opcional do manifesto de adaptador UCF validado sob P9 (AOS-JSON-C14N-1)."
-                        }
+                        },
+                        "telemetry": {"type": "object"}
                     }
                 }),
                 annotations: ToolAnnotations::mutating_open_world(),

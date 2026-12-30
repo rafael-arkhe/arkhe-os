@@ -846,14 +846,22 @@ fn audit_elrs(
 
     let tx_major = extract_major_version(profile.tx_version.as_deref());
     let rx_major = extract_major_version(profile.rx_version.as_deref());
-    let major_match = matches!((tx_major, rx_major), (Some(tx), Some(rx)) if tx == rx);
+    let min_major = u64::from(policy.min_major_version);
+    let major_match =
+        matches!((tx_major, rx_major), (Some(tx), Some(rx)) if tx == rx && tx >= min_major);
     if policy.require_matching_major_version && !major_match {
         findings.push(AuditFinding {
             rule_id: "ELRS_MAJOR_VERSION_MATCH".to_string(),
             scope: "elrs".to_string(),
             severity: AuditSeverity::Error,
-            message: "Versão major do ExpressLRS incompatível ou malformada entre TX e RX (exige mesma família major, ex.: 3.x <-> 3.x).".to_string(),
-            expected: "tx_major == rx_major (semver válido)".to_string(),
+            message: format!(
+                "Versão major do ExpressLRS incompatível, malformada ou abaixo do piso >= {}.x entre TX e RX (exige mesma família major >= {}.x).",
+                policy.min_major_version, policy.min_major_version
+            ),
+            expected: format!(
+                "tx_major == rx_major >= {} (semver válido)",
+                policy.min_major_version
+            ),
             observed: format!(
                 "tx={}, rx={}",
                 profile.tx_version.as_deref().unwrap_or("absent"),

@@ -15,8 +15,13 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLAN_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1.md")
+MANIFEST_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1.schema.json"
+)
 
 ALLOWED_STATUSES: frozenset[str] = frozenset(
     {"PASS", "FAIL", "BLOCKED", "NOT_RUN", "INDETERMINATE"}
@@ -802,6 +807,153 @@ class TestArkheLinuxDnsValidationPlan(unittest.TestCase):
         manifest["tests"][0]["evidence"][0]["command"] = "dig @127.0.0.53 secret.corp.example.com"
         with self.assertRaisesRegex(ValueError, "FQDN cru detectado"):
             validate_manifest_and_verdict(manifest)
+
+    def _load_manifest_schema(self) -> tuple[str, dict[str, Any]]:
+        schema_path = REPO_ROOT / MANIFEST_SCHEMA_REL_PATH
+        self.assertTrue(
+            schema_path.is_file(),
+            f"schema Draft 2020-12 obrigatório ausente: {MANIFEST_SCHEMA_REL_PATH}",
+        )
+        raw_text = schema_path.read_text(encoding="utf-8")
+        self.assertTrue(raw_text.strip(), "schema Draft 2020-12 vazio")
+
+        def _no_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError(f"chave JSON duplicada detectada no schema: {key!r}")
+                result[key] = value
+            return result
+
+        schema = json.loads(raw_text, object_pairs_hook=_no_dup_keys)
+        self.assertIsInstance(schema, dict)
+        return raw_text, schema
+
+    def _assert_recursive_closed_objects(self, node: Any, path: str = "$") -> None:
+        if isinstance(node, dict):
+            if node.get("type") == "object" and "properties" in node:
+                self.assertIs(
+                    node.get("additionalProperties"),
+                    False,
+                    f"objeto sem additionalProperties=false em {path}",
+                )
+            for key, value in node.items():
+                if key == "x-arkhe-contract":
+                    continue
+                self._assert_recursive_closed_objects(value, f"{path}.{key}")
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                self._assert_recursive_closed_objects(item, f"{path}[{idx}]")
+
+    def test_manifest_json_schema_draft_2020_12_is_valid_closed_and_hygienic(self) -> None:
+        raw_text, schema = self._load_manifest_schema()
+        self.assertEqual(schema.get("$schema"), "https://json-schema.org/draft/2020-12/schema")
+        self.assertEqual(
+            schema.get("$id"),
+            "urn:arkhe:os:linux:dns:validation-manifest:json-schema:0.1.0",
+        )
+        self.assertEqual(schema.get("title"), "ARKHE-LINUX-DNS-VALIDATION-MANIFEST-v0.1")
+        Draft202012Validator.check_schema(schema)
+        self._assert_recursive_closed_objects(schema)
+
+        fabricated_hashes = SHA256_HEX_RE.findall(raw_text)
+        self.assertEqual(
+            fabricated_hashes,
+            [],
+            f"digest SHA-256 fabricado proibido no schema: {fabricated_hashes}",
+        )
+        for label, pattern in FORBIDDEN_PT_PT_PATTERNS:
+            self.assertIsNone(
+                pattern.search(raw_text),
+                f"termo pt-PT proibido detectado no schema ({label})",
+            )
+
+        meta = schema.get("x-arkhe-contract")
+        self.assertIsInstance(meta, dict)
+        self.assertEqual(meta["contract_id"], "ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1")
+        self.assertEqual(meta["schema_id"], "ARKHE-LINUX-DNS-VALIDATION-MANIFEST")
+        self.assertEqual(meta["status_locks"]["IMPLEMENTATION"], "NOT_AUTHORIZED")
+        self.assertEqual(meta["status_locks"]["FREEZE"], "NOT_AUTHORIZED")
+        self.assertEqual(meta["status_locks"]["HOMOLOGATION"], "NOT_ESTABLISHED")
+
+    def test_manifest_json_schema_validates_markdown_template_and_passing_manifest(self) -> None:
+        _, schema = self._load_manifest_schema()
+        validator = Draft202012Validator(schema)
+
+        manifest_json_text = "\n".join(
+            _extract_code_lines(_extract_marked_block(self.plan_text, "DNS-V-MANIFEST-SCHEMA"))
+        )
+        template = json.loads(manifest_json_text)
+        template_errors = list(validator.iter_errors(template))
+        self.assertEqual(
+            template_errors,
+            [],
+            f"template Markdown DNS-V-MANIFEST-SCHEMA falhou no Draft202012Validator: {template_errors}",
+        )
+
+        passing_manifest = _build_valid_passing_manifest()
+        passing_errors = list(validator.iter_errors(passing_manifest))
+        self.assertEqual(
+            passing_errors,
+            [],
+            f"manifesto válido de aprovação falhou no Draft202012Validator: {passing_errors}",
+        )
+
+    def test_manifest_json_schema_rejects_adversarial_mutations(self) -> None:
+        _, schema = self._load_manifest_schema()
+        validator = Draft202012Validator(schema)
+
+        def _mut_extra_root(m: dict[str, Any]) -> None:
+            m["unexpected_field"] = True
+
+        def _mut_extra_env(m: dict[str, Any]) -> None:
+            m["environment"]["extra_flag"] = "bad"
+
+        def _mut_forbidden_target(m: dict[str, Any]) -> None:
+            m["execution_target"] = "PRODUCTION"
+
+        def _mut_unknown_status(m: dict[str, Any]) -> None:
+            m["tests"][0]["status"] = "SKIPPED"
+
+        def _mut_not_run_exit_code(m: dict[str, Any]) -> None:
+            m["verdict"] = "VALIDATION_INCOMPLETE"
+            m["tests"][0]["status"] = "NOT_RUN"
+            m["tests"][0]["exit_code"] = 0
+
+        def _mut_fail_without_reason(m: dict[str, Any]) -> None:
+            m["verdict"] = "VALIDATION_FAIL"
+            m["tests"][0]["status"] = "FAIL"
+            m["tests"][0]["reason"] = ""
+
+        def _mut_pass_without_evidence(m: dict[str, Any]) -> None:
+            m["tests"][0]["evidence"] = []
+
+        def _mut_redaction_false(m: dict[str, Any]) -> None:
+            m["tests"][0]["evidence"][0]["redaction_applied"] = False
+
+        def _mut_pass_verdict_without_provenance(m: dict[str, Any]) -> None:
+            m["provenance"]["IMAGE_IDENTITY_VERIFIED"] = False
+
+        cases = (
+            ("extra_root_field", _mut_extra_root),
+            ("extra_env_field", _mut_extra_env),
+            ("forbidden_execution_target", _mut_forbidden_target),
+            ("unknown_status", _mut_unknown_status),
+            ("not_run_with_exit_code", _mut_not_run_exit_code),
+            ("fail_without_reason", _mut_fail_without_reason),
+            ("pass_without_evidence", _mut_pass_without_evidence),
+            ("redaction_applied_false", _mut_redaction_false),
+            ("validation_pass_without_provenance_flag", _mut_pass_verdict_without_provenance),
+        )
+        for case_name, mutator in cases:
+            with self.subTest(case=case_name):
+                candidate = _build_valid_passing_manifest()
+                mutator(candidate)
+                errors = list(validator.iter_errors(candidate))
+                self.assertTrue(
+                    errors,
+                    f"Draft202012Validator deveria rejeitar mutação adversarial {case_name}",
+                )
 
 
 if __name__ == "__main__":

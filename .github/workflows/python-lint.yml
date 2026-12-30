@@ -96,6 +96,9 @@ jobs:
           ruff format --check aerial-fpv-labs
           uv run --frozen --no-sync --with pytest==9.2.0 python -m pytest aerial-fpv-labs/tests -v
 
+      - name: Run Juno & WSS read-only endpoint conformance suite
+        run: uv run --frozen --no-sync --with pytest==9.2.0 python -m pytest tests/test_juno_wss_endpoint_conformance.py -v
+
   stage2-cuda-regression:
     name: Stage 2 CUDA Regression (CPU)
     runs-on: ubuntu-latest

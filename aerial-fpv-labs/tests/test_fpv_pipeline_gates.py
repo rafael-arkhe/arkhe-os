@@ -31,6 +31,7 @@ from validator import (  # noqa: E402
     enforce_manifest,
     evaluate_with_arkhe_fpv_gate,
     find_arkhe_fpv_gate_binary,
+    is_rust_parity_required,
     parse_manifest,
     parse_manifest_json,
 )
@@ -772,6 +773,19 @@ def test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path: Path) 
     suite = json.loads(DIFFERENTIAL_VECTORS_PATH.read_text(encoding="utf-8"))
     base_py = suite["base_python_manifest"]
     rust_bin = find_arkhe_fpv_gate_binary()
+    if rust_bin is None:
+        if is_rust_parity_required():
+            pytest.fail(
+                "FAIL_CLOSED: binário canônico `arkhe-fpv-gate` ausente com "
+                "CI=true ou ARKHE_FPV_REQUIRE_RUST_PARITY=1; compile com "
+                "`cargo build -p arkhe-fpv-gate --bin arkhe-fpv-gate` ou configure "
+                "ARKHE_FPV_GATE_BIN."
+            )
+        pytest.skip(
+            "binário local `arkhe-fpv-gate` não compilado fora de CI; "
+            "execute `cargo build -p arkhe-fpv-gate --bin arkhe-fpv-gate` ou defina "
+            "ARKHE_FPV_REQUIRE_RUST_PARITY=1 para exigir paridade fail-closed."
+        )
 
     for vector in suite["vectors"]:
         vid = vector["id"]
@@ -805,12 +819,48 @@ def test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path: Path) 
             assert rc == 1, f"vetor `{vid}` deveria rejeitar em Python: report={report}"
             assert report is not None and report["passed"] is False
 
-        if rust_bin is not None:
-            manifest = parse_manifest(py_payload)
-            rust_rc, rust_verdict = evaluate_with_arkhe_fpv_gate(manifest, binary=rust_bin)
-            expected_rust_rc = 0 if expected == "approved" else 2
-            assert rust_rc == expected_rust_rc, (
-                f"split-brain detectado no vetor `{vid}`: "
-                f"Python rc={rc}, Rust rc={rust_rc}, verdict={rust_verdict}"
-            )
-            assert rust_verdict["decision"] == expected
+        manifest = parse_manifest(py_payload)
+        rust_rc, rust_verdict = evaluate_with_arkhe_fpv_gate(manifest, binary=rust_bin)
+        expected_rust_rc = 0 if expected == "approved" else 2
+        assert rust_rc == expected_rust_rc, (
+            f"split-brain detectado no vetor `{vid}`: "
+            f"Python rc={rc}, Rust rc={rust_rc}, verdict={rust_verdict}"
+        )
+        assert rust_verdict["decision"] == expected
+
+
+def test_differential_parity_fails_closed_when_binary_missing_in_ci(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    missing_bin = tmp_path / "missing-arkhe-fpv-gate"
+
+    # 1. Em CI (CI=true), binário ausente deve falhar fail-closed (nunca passar silenciosamente).
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.delenv("ARKHE_FPV_REQUIRE_RUST_PARITY", raising=False)
+    monkeypatch.setenv("ARKHE_FPV_GATE_BIN", str(missing_bin))
+    with pytest.raises(pytest.fail.Exception, match="FAIL_CLOSED"):
+        test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path)
+
+    # 2. Com ARKHE_FPV_REQUIRE_RUST_PARITY=1 fora de CI, binário ausente também deve falhar.
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.setenv("ARKHE_FPV_REQUIRE_RUST_PARITY", "1")
+    monkeypatch.setenv("ARKHE_FPV_GATE_BIN", str(missing_bin))
+    with pytest.raises(pytest.fail.Exception, match="FAIL_CLOSED"):
+        test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path)
+
+    # 3. Em ambiente local sem CI nem ARKHE_FPV_REQUIRE_RUST_PARITY, deve usar skip explícito.
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("ARKHE_FPV_REQUIRE_RUST_PARITY", raising=False)
+    monkeypatch.setenv("ARKHE_FPV_GATE_BIN", str(missing_bin))
+    with pytest.raises(pytest.skip.Exception):
+        test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path)
+
+    # 4. Em CI com binário corrompido/não executável, deve falhar imediatamente (fail-closed).
+    corrupted_bin = tmp_path / "corrupted-arkhe-fpv-gate"
+    corrupted_bin.write_bytes(b"not-a-valid-elf-binary")
+    corrupted_bin.chmod(0o755)
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setenv("ARKHE_FPV_GATE_BIN", str(corrupted_bin))
+    with pytest.raises(FpvSafetyError, match="FAIL_CLOSED"):
+        test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path)

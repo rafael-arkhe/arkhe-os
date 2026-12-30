@@ -1059,13 +1059,41 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
     }
 
 
+ARKHE_FPV_GATE_BIN_ENV = "ARKHE_FPV_GATE_BIN"
+ARKHE_FPV_REQUIRE_RUST_PARITY_ENV = "ARKHE_FPV_REQUIRE_RUST_PARITY"
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes"})
+
+
+def is_rust_parity_required(env: Mapping[str, str] | None = None) -> bool:
+    """Retorna True quando o ambiente exige paridade fail-closed com `arkhe-fpv-gate`.
+
+    Contrato de variáveis de ambiente:
+    - `CI`: quando definida como `1`, `true` ou `yes`, exige paridade Rust obrigatória.
+    - `ARKHE_FPV_REQUIRE_RUST_PARITY`: quando definida como `1`, `true` ou `yes`,
+      exige paridade Rust obrigatória mesmo fora de CI.
+    """
+    source = os.environ if env is None else env
+    ci_flag = source.get("CI", "").strip().lower() in _TRUTHY_ENV_VALUES
+    parity_flag = (
+        source.get(ARKHE_FPV_REQUIRE_RUST_PARITY_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
+    )
+    return ci_flag or parity_flag
+
+
 def find_arkhe_fpv_gate_binary() -> Path | None:
-    """Localiza o binário canônico `arkhe-fpv-gate` via env ou target local do workspace."""
-    env_bin = os.environ.get("ARKHE_FPV_GATE_BIN")
+    """Localiza o binário canônico `arkhe-fpv-gate` via env ou target local do workspace.
+
+    Contrato de variáveis de ambiente:
+    - `ARKHE_FPV_GATE_BIN`: caminho explícito para o executável `arkhe-fpv-gate`.
+      Quando definida (não vazia), desabilita o fallback implícito para `target/`
+      e retorna `None` se o arquivo não existir (comportamento fail-closed).
+    - `ARKHE_FPV_REQUIRE_RUST_PARITY`: controla a obrigatoriedade da paridade Rust
+      em conjunto com `CI` (ver `is_rust_parity_required`).
+    """
+    env_bin = os.environ.get(ARKHE_FPV_GATE_BIN_ENV, "").strip()
     if env_bin:
         candidate = Path(env_bin)
-        if candidate.is_file():
-            return candidate
+        return candidate if candidate.is_file() else None
     repo_root = _LABS_ROOT.parent
     for profile in ("debug", "release"):
         candidate = repo_root / "target" / profile / "arkhe-fpv-gate"
@@ -1098,6 +1126,10 @@ def evaluate_with_arkhe_fpv_gate(
             text=True,
             check=False,
         )
+    except OSError as exc:
+        raise FpvSafetyError(
+            f"FAIL_CLOSED: falha ao executar binário `arkhe-fpv-gate` em {gate_bin}: {exc}"
+        ) from exc
     finally:
         tmp_path.unlink(missing_ok=True)
     if proc.returncode == 1 or not proc.stdout.strip():

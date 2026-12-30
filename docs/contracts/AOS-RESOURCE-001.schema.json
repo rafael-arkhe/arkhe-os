@@ -1,0 +1,171 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
+  "title": "AOS-RESOURCE-001 — Contrato de Cotas, Orçamento de Recursos e Disciplina Epistêmica (UCF-M13/M16)",
+  "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) para os módulos UCF-M13 (Resource Quota & Budget Conservation) e UCF-M16 (Epistemic & Adapter Governance). Impõe limites determinísticos de consumo, separação epistêmica COMPUTED_LOCALLY != VERIFIED e travas IMPLEMENTATION_NOT_AUTHORIZED / FREEZE_NOT_AUTHORIZED (UCF-I08, UCF-I09, UCF-I19, UCF-I20), compondo por referência imutável com AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001.",
+  "x-aos-contract": {
+    "contract_id": "AOS-RESOURCE-001",
+    "version": "0.1.0",
+    "ucf_modules": [
+      "UCF-M13",
+      "UCF-M16"
+    ],
+    "epistemic_status": "SPECIFIED",
+    "invariants": [
+      "UCF-I08",
+      "UCF-I09",
+      "UCF-I19",
+      "UCF-I20"
+    ],
+    "boundary_rule": "Recursos respeitam cotas lineares sem ampliação em delegação; status computado localmente nunca equivale a VERIFIED e novos adaptadores permanecem bloqueados até S0-S9.",
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "risk_classification": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+      "intent": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "resource_policy_id",
+    "resource_class",
+    "quota_bounds",
+    "epistemic_local_equals_verified",
+    "degrade_to_inconclusivo_on_unavailable_evidence",
+    "implementation_lock",
+    "freeze_lock",
+    "risk_tier",
+    "intent_record_ref",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.ucf.resource.v0.1",
+      "description": "Versão fechada do contrato de governança de recursos AOS-RESOURCE-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-RESOURCE-001",
+      "description": "Identificador normativo do contrato de fronteira UCF-M13/M16."
+    },
+    "resource_policy_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador estável da política de cotas e orçamento de recursos."
+    },
+    "resource_class": {
+      "type": "string",
+      "enum": [
+        "PUBLIC_DATA",
+        "PRIVATE_DATA",
+        "STORAGE",
+        "COMPUTE",
+        "CRITICAL"
+      ],
+      "description": "Classe de recurso alinhada a AOS-UCF-RISK-CLASSIFICATION-v0.1."
+    },
+    "quota_bounds": {
+      "$ref": "#/$defs/ResourceQuotaBounds",
+      "description": "Limites determinísticos de uso, memória e orçamento sob contenção."
+    },
+    "epistemic_local_equals_verified": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante UCF-I19: COMPUTED_LOCALLY nunca equivale a VERIFIED."
+    },
+    "degrade_to_inconclusivo_on_unavailable_evidence": {
+      "type": "boolean",
+      "const": true,
+      "description": "Invariante UCF-I19 (CT-019): indisponibilidade de evidência degrada explicitamente para INCONCLUSIVO / INDETERMINADO."
+    },
+    "implementation_lock": {
+      "type": "string",
+      "const": "IMPLEMENTATION_NOT_AUTHORIZED",
+      "description": "Invariante UCF-I20: trava normativa de implementação até fechamento S0-S9."
+    },
+    "freeze_lock": {
+      "type": "string",
+      "const": "FREEZE_NOT_AUTHORIZED",
+      "description": "Invariante UCF-I20: trava normativa de congelamento de contrato."
+    },
+    "risk_tier": {
+      "type": "string",
+      "enum": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "description": "Classe de risco derivada por AOS-UCF-RISK-CLASSIFICATION-v0.1."
+    },
+    "intent_record_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência imutável ao registro AOS-INTENT-001 que requisitou o recurso."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableCoreContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+    }
+  },
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "ResourceQuotaBounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Limites fechados de uso e conservação de orçamento (UCF-I08, UCF-I09).",
+      "required": [
+        "max_concurrent_dispatches",
+        "max_memory_bytes",
+        "allow_delegation_budget_expansion"
+      ],
+      "properties": {
+        "max_concurrent_dispatches": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024
+        },
+        "max_memory_bytes": {
+          "type": "integer",
+          "minimum": 1024
+        },
+        "allow_delegation_budget_expansion": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "ImmutableCoreContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS.",
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

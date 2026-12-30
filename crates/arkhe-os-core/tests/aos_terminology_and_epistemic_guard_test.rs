@@ -4426,6 +4426,323 @@ fn test_agi_go_identity_lineage_001_fail_closed_contract() {
     );
 }
 
+const REQUIRED_AGI_GO_ENVELOPE_FIELDS: &[&str] = &[
+    "schema_version",
+    "contract_id",
+    "logical_contract_id",
+    "envelope_id",
+    "execution_id",
+    "task_id",
+    "lineage_id",
+    "idempotency_key",
+    "attempt",
+    "fencing_epoch",
+    "policy_version",
+    "auth_decision_ref",
+    "payload_digest",
+    "emitted_at_monotonic_ns",
+];
+
+const REQUIRED_AGI_GO_LOGICAL_CONTRACTS: &[&str] = &[
+    "AGI-GO-LC-01",
+    "AGI-GO-LC-02",
+    "AGI-GO-LC-03",
+    "AGI-GO-LC-04",
+    "AGI-GO-LC-05",
+    "AGI-GO-LC-06",
+    "AGI-GO-LC-07",
+    "AGI-GO-LC-08",
+    "AGI-GO-LC-09",
+    "AGI-GO-LC-10",
+    "AGI-GO-LC-11",
+    "AGI-GO-LC-12",
+    "AGI-GO-LC-13",
+    "AGI-GO-LC-14",
+    "AGI-GO-LC-15",
+    "AGI-GO-LC-16",
+    "AGI-GO-LC-17",
+    "AGI-GO-LC-18",
+];
+
+fn valid_agi_go_durable_execution_envelope_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.durable.execution.v0.1",
+        "contract_id": "AGI-GO-DURABLE-EXECUTION-001",
+        "logical_contract_id": "AGI-GO-LC-01",
+        "envelope_id": "env-go-durable-0001",
+        "execution_id": "exec-go-wf-0001",
+        "task_id": "task-go-act-0001",
+        "lineage_id": "lineage-agi-root-0001",
+        "idempotency_key": "idem-go-durable-exec-0001-key",
+        "attempt": 1,
+        "fencing_epoch": 1,
+        "policy_version": "policy-durable-v0.1.0",
+        "auth_decision_ref": "aos-auth-decision-0001",
+        "payload_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emitted_at_monotonic_ns": 1000000
+    })
+}
+
+/// Valida o contrato v0.1 `AGI-GO-DURABLE-EXECUTION-001`: Envelope Mínimo de 14 campos
+/// (fail-closed), catálogo fechado dos 18 contratos lógicos (`AGI-GO-LC-01`..`AGI-GO-LC-18`)
+/// e diferimento explícito do mapeamento de 13 estados externos para `AOS-EFFECT-001` e
+/// regras de reconciliação (`I10`) para a emenda v0.2.
+#[test]
+fn test_agi_go_durable_execution_001_envelope() {
+    let schema = load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
+
+    // 1. Metadados Draft 2020-12, disciplina epistêmica e fechamento recursivo fail-closed.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-DURABLE-EXECUTION-001 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-DURABLE-EXECUTION-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED_DRAFT"),
+        "AGI-GO-DURABLE-EXECUTION-001 não pode promover automaticamente de SPECIFIED_DRAFT (AOS-I20)"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/status")
+            .and_then(Value::as_str),
+        Some("DEFERRED_TO_V0_2")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/external_state_mapping_count")
+            .and_then(Value::as_u64),
+        Some(13),
+        "mapeamento dos 13 estados externos para AOS-EFFECT-001 deve estar explicitamente diferido para v0.2"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/target_effect_contract")
+            .and_then(Value::as_str),
+        Some("AOS-EFFECT-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/reconciliation_invariant")
+            .and_then(Value::as_str),
+        Some("I10")
+    );
+    assert_all_object_nodes_closed(&schema, "AGI-GO-DURABLE-EXECUTION-001");
+
+    // 2. Envelope Mínimo de exatamente 14 campos obrigatórios e fechados na raiz.
+    let required_fields: Vec<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .expect("required deve ser array na raiz")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        required_fields.len(),
+        14,
+        "Envelope Mínimo deve exigir exatamente 14 campos"
+    );
+    let props = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .expect("properties deve ser objeto na raiz");
+    assert_eq!(
+        props.len(),
+        14,
+        "Envelope Mínimo v0.1 deve declarar exatamente 14 propriedades na raiz"
+    );
+    let required_set: BTreeSet<&str> = required_fields.iter().copied().collect();
+    let expected_fields_set: BTreeSet<&str> =
+        REQUIRED_AGI_GO_ENVELOPE_FIELDS.iter().copied().collect();
+    assert_eq!(
+        required_set, expected_fields_set,
+        "conjunto dos 14 campos obrigatórios do Envelope Mínimo diverge do esperado"
+    );
+
+    // 3. Catálogo fechado dos 18 contratos lógicos em paridade 1-para-1 com logical_contract_id.enum.
+    let catalog = schema
+        .pointer("/x-aos-contract/logical_contracts_catalog")
+        .and_then(Value::as_array)
+        .expect("x-aos-contract.logical_contracts_catalog deve ser array");
+    assert_eq!(
+        catalog.len(),
+        18,
+        "catálogo lógico deve conter exatamente 18 contratos"
+    );
+
+    let mut catalog_ids = BTreeSet::new();
+    let mut catalog_slugs = BTreeSet::new();
+    for entry in catalog {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter id");
+        let slug = entry
+            .get("slug")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter slug");
+        let domain = entry
+            .get("domain")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter domain");
+        let summary = entry
+            .get("summary")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter summary");
+        assert!(!domain.trim().is_empty(), "domain vazio em {id}");
+        assert!(!summary.trim().is_empty(), "summary vazio em {id}");
+        assert!(catalog_ids.insert(id), "id duplicado no catálogo: {id}");
+        assert!(
+            catalog_slugs.insert(slug),
+            "slug duplicado no catálogo: {slug}"
+        );
+    }
+
+    let enum_ids: BTreeSet<&str> = schema
+        .pointer("/properties/logical_contract_id/enum")
+        .and_then(Value::as_array)
+        .expect("properties.logical_contract_id.enum deve ser array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let expected_lc_set: BTreeSet<&str> =
+        REQUIRED_AGI_GO_LOGICAL_CONTRACTS.iter().copied().collect();
+    assert_eq!(
+        catalog_ids, expected_lc_set,
+        "IDs do catálogo lógico devem cobrir exatamente AGI-GO-LC-01..AGI-GO-LC-18"
+    );
+    assert_eq!(
+        enum_ids, expected_lc_set,
+        "enum logical_contract_id deve estar em paridade 1-para-1 com o catálogo de 18 contratos"
+    );
+
+    // 4. Fixtures positivas: envelope mínimo de 14 campos aceito para todos os 18 contratos lógicos.
+    for lc_id in REQUIRED_AGI_GO_LOGICAL_CONTRACTS {
+        let mut payload = valid_agi_go_durable_execution_envelope_payload();
+        payload["logical_contract_id"] = json!(lc_id);
+        validate_against_schema(
+            &schema,
+            &payload,
+            &format!("AGI-GO-DURABLE-EXECUTION-001:{lc_id}"),
+        )
+        .unwrap_or_else(|err| panic!("envelope canônico para {lc_id} deveria passar: {err}"));
+    }
+
+    // 5. Fixtures negativas fail-closed.
+    // 5.1 Campo extra na raiz deve ser rejeitado (additionalProperties: false).
+    let mut extra_field = valid_agi_go_durable_execution_envelope_payload();
+    extra_field["external_state_mapping"] = json!("PREMATURE_V0_2_FIELD");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &extra_field,
+            "AGI-GO-DURABLE-EXECUTION-001:extra_field"
+        )
+        .is_err(),
+        "campo desconhecido na raiz deve ser rejeitado fail-closed"
+    );
+
+    // 5.2 Ausência de campo obrigatório deve ser rejeitada.
+    let mut missing_field = valid_agi_go_durable_execution_envelope_payload();
+    missing_field
+        .as_object_mut()
+        .unwrap()
+        .remove("idempotency_key");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &missing_field,
+            "AGI-GO-DURABLE-EXECUTION-001:missing_idempotency_key"
+        )
+        .is_err(),
+        "envelope sem idempotency_key deve ser rejeitado"
+    );
+
+    // 5.3 Contrato lógico fora do catálogo de 18 entradas deve ser rejeitado.
+    let mut unknown_lc = valid_agi_go_durable_execution_envelope_payload();
+    unknown_lc["logical_contract_id"] = json!("AGI-GO-LC-19");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &unknown_lc,
+            "AGI-GO-DURABLE-EXECUTION-001:unknown_lc"
+        )
+        .is_err(),
+        "logical_contract_id fora do catálogo de 18 contratos deve ser rejeitado"
+    );
+
+    // 5.4 payload_digest malformado deve ser rejeitado.
+    let mut bad_digest = valid_agi_go_durable_execution_envelope_payload();
+    bad_digest["payload_digest"] = json!("md5:1234");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_digest,
+            "AGI-GO-DURABLE-EXECUTION-001:bad_digest"
+        )
+        .is_err(),
+        "payload_digest fora do padrão sha256:<64 hex> deve ser rejeitado"
+    );
+
+    // 5.5 attempt == 0 e fencing_epoch == 0 devem ser rejeitados.
+    let mut zero_attempt = valid_agi_go_durable_execution_envelope_payload();
+    zero_attempt["attempt"] = json!(0);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &zero_attempt,
+            "AGI-GO-DURABLE-EXECUTION-001:zero_attempt"
+        )
+        .is_err(),
+        "attempt == 0 deve ser rejeitado (minimum: 1)"
+    );
+
+    let mut zero_epoch = valid_agi_go_durable_execution_envelope_payload();
+    zero_epoch["fencing_epoch"] = json!(0);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &zero_epoch,
+            "AGI-GO-DURABLE-EXECUTION-001:zero_epoch"
+        )
+        .is_err(),
+        "fencing_epoch == 0 deve ser rejeitado (minimum: 1)"
+    );
+
+    // 5.6 idempotency_key curta (< 16 chars) e schema_version divergente devem ser rejeitadas.
+    let mut short_idem = valid_agi_go_durable_execution_envelope_payload();
+    short_idem["idempotency_key"] = json!("short-key");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &short_idem,
+            "AGI-GO-DURABLE-EXECUTION-001:short_idempotency_key"
+        )
+        .is_err(),
+        "idempotency_key com menos de 16 caracteres deve ser rejeitada"
+    );
+
+    let mut wrong_version = valid_agi_go_durable_execution_envelope_payload();
+    wrong_version["schema_version"] = json!("agi.go.durable.execution.v0.2");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &wrong_version,
+            "AGI-GO-DURABLE-EXECUTION-001:wrong_version"
+        )
+        .is_err(),
+        "schema_version divergente de v0.1 deve ser rejeitada"
+    );
+}
+
 #[test]
 fn test_arkhe_polyglot_cbor_corpus_v0_1_integrity_and_governance() {
     use sha2::{Digest, Sha256};

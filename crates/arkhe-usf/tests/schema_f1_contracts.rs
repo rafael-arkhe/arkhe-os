@@ -2516,6 +2516,450 @@ fn test_aos_wss_endpoint_registry_schema_and_non_authority() {
     assert!(validate_aos_wss_endpoint_registry(&unknown_entry_field).is_err());
 }
 
+// ============================================================================
+// ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1 + AOS-WSS-ENDPOINT-REGISTRY-v0.1
+// ============================================================================
+
+const AOS_WSS_CLOSED_STATES: [&str; 12] = [
+    "DISCOVERED",
+    "DOCUMENTED",
+    "TRANSPORT_VERIFIED",
+    "PROTOCOL_VERIFIED",
+    "CHAIN_ID_VERIFIED",
+    "IDENTITY_VERIFIED",
+    "CONSISTENCY_VERIFIED",
+    "CONFORMANCE_VERIFIED",
+    "DEGRADED",
+    "UNAVAILABLE",
+    "REVOKED",
+    "QUARANTINED",
+];
+
+const AOS_WSS_ALLOWED_INITIAL_STATES: [&str; 4] = [
+    "DISCOVERED",
+    "DOCUMENTED",
+    "DIRECTORY_LISTED",
+    "SCANNER_LISTED",
+];
+
+const AOS_IPFS_HTTP_GATEWAY_HOSTS: [&str; 3] = ["ipfs.io", "dweb.link", "delegated-ipfs.dev"];
+
+fn validate_wss_address_slot_fail_closed(
+    slot: &str,
+    address: &str,
+    implicit_https_to_wss_converted: bool,
+) -> Result<(), &'static str> {
+    if implicit_https_to_wss_converted {
+        return Err("WSS_ERR_IMPLICIT_HTTPS_TO_WSS_CONVERSION_FORBIDDEN");
+    }
+    let addr = address.trim();
+    if addr.is_empty() {
+        return Err("WSS_ERR_EMPTY_ADDRESS");
+    }
+
+    match slot {
+        "wss_uri" => {
+            if addr.starts_with("https://") || addr.starts_with("http://") {
+                return Err("WSS_ERR_HTTPS_URL_IN_WSS_URI_SLOT");
+            }
+            if addr.starts_with("ws://") {
+                return Err("WSS_ERR_INSECURE_WS_SCHEME_FORBIDDEN");
+            }
+            if addr.starts_with('/')
+                || addr.contains("/dnsaddr/")
+                || addr.contains("/dns4/")
+                || addr.contains("/dns6/")
+                || addr.contains("/ip4/")
+                || addr.contains("/ip6/")
+                || addr.contains("/p2p/")
+            {
+                return Err("WSS_ERR_LIBP2P_MULTIADDR_IN_WSS_URI_SLOT");
+            }
+            let Some(rest) = addr.strip_prefix("wss://") else {
+                return Err("WSS_ERR_INVALID_WSS_URI_SCHEME");
+            };
+            let host_port = rest.split('/').next().unwrap_or_default();
+            let host = host_port.split(':').next().unwrap_or_default();
+            if host.is_empty() {
+                return Err("WSS_ERR_MISSING_WSS_HOST");
+            }
+            if AOS_IPFS_HTTP_GATEWAY_HOSTS
+                .iter()
+                .any(|gw| host.eq_ignore_ascii_case(gw) || host.ends_with(&format!(".{gw}")))
+            {
+                return Err("WSS_ERR_IPFS_HTTP_GATEWAY_IN_WSS_URI_SLOT");
+            }
+            Ok(())
+        }
+        "libp2p_multiaddr" => {
+            if addr.starts_with("wss://")
+                || addr.starts_with("ws://")
+                || addr.starts_with("https://")
+                || addr.starts_with("http://")
+            {
+                return Err("WSS_ERR_URI_IN_LIBP2P_MULTIADDR_SLOT");
+            }
+            if !addr.starts_with('/')
+                || !(addr.contains("/dnsaddr/")
+                    || addr.contains("/dns4/")
+                    || addr.contains("/dns6/")
+                    || addr.contains("/ip4/")
+                    || addr.contains("/ip6/"))
+                || !addr.contains("/p2p/")
+            {
+                return Err("WSS_ERR_INVALID_LIBP2P_MULTIADDR");
+            }
+            Ok(())
+        }
+        "ipfs_http_gateway" => {
+            let Some(rest) = addr.strip_prefix("https://") else {
+                return Err("WSS_ERR_INVALID_IPFS_GATEWAY_SCHEME");
+            };
+            let host_port = rest.split('/').next().unwrap_or_default();
+            let host = host_port.split(':').next().unwrap_or_default();
+            if !AOS_IPFS_HTTP_GATEWAY_HOSTS
+                .iter()
+                .any(|gw| host.eq_ignore_ascii_case(gw))
+            {
+                return Err("WSS_ERR_UNRECOGNIZED_IPFS_HTTP_GATEWAY");
+            }
+            Ok(())
+        }
+        _ => Err("WSS_ERR_UNKNOWN_ADDRESS_SLOT"),
+    }
+}
+
+fn validate_wss_endpoint_entry_fail_closed(
+    entry: &Value,
+    enforce_initial_ceiling: bool,
+) -> Result<(), &'static str> {
+    if entry
+        .get("authority_plane_member")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+    {
+        return Err("WSS_ERR_AUTHORITY_PLANE_MEMBERSHIP_FORBIDDEN");
+    }
+
+    let state = entry
+        .get("state")
+        .and_then(Value::as_str)
+        .ok_or("WSS_ERR_MISSING_STATE")?;
+    if !AOS_WSS_CLOSED_STATES.contains(&state) {
+        return Err("WSS_ERR_UNKNOWN_LIFECYCLE_STATE");
+    }
+
+    if enforce_initial_ceiling && !AOS_WSS_ALLOWED_INITIAL_STATES.contains(&state) {
+        return Err("WSS_ERR_INITIAL_STATE_EXCEEDS_CEILING");
+    }
+
+    let slot = entry
+        .get("address_slot")
+        .and_then(Value::as_str)
+        .ok_or("WSS_ERR_MISSING_ADDRESS_SLOT")?;
+    let address = entry
+        .get("address")
+        .and_then(Value::as_str)
+        .ok_or("WSS_ERR_MISSING_ADDRESS")?;
+    let implicit_converted = entry
+        .get("implicit_https_to_wss_converted")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    validate_wss_address_slot_fail_closed(slot, address, implicit_converted)?;
+
+    let evidence = entry
+        .get("conformance_evidence")
+        .and_then(Value::as_object)
+        .ok_or("WSS_ERR_MISSING_CONFORMANCE_EVIDENCE")?;
+    let layer_a = evidence
+        .get("layer_a_transport")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let layer_b = evidence
+        .get("layer_b_protocol")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let layer_c = evidence
+        .get("layer_c_arkhe_contracts")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+
+    if state == "CONFORMANCE_VERIFIED"
+        && (layer_a != "PASS" || layer_b != "PASS" || layer_c != "PASS")
+    {
+        return Err("WSS_ERR_CONFORMANCE_PROMOTION_MISSING_3_LAYERS");
+    }
+
+    Ok(())
+}
+
+fn validate_wss_effect_promotion_fail_closed(
+    transport_signal: &str,
+    from_state: &str,
+    to_state: &str,
+    c1_to_c11_verified: bool,
+) -> Result<(), &'static str> {
+    if to_state == "COMPLETED" {
+        if matches!(
+            transport_signal,
+            "WSS_ACK" | "HTTP_200" | "GRPC_OK" | "SOCKET_DELIVERED"
+        ) && !c1_to_c11_verified
+        {
+            return Err("WSS_ERR_ACK_CANNOT_PROMOTE_TO_COMPLETED");
+        }
+        if from_state == "ACKNOWLEDGED" && !c1_to_c11_verified {
+            return Err("WSS_ERR_ACKNOWLEDGED_TO_COMPLETED_FORBIDDEN");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn test_aos_wss_integration_contract_and_endpoint_registry_separation() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates/")
+        .parent()
+        .expect("repo root");
+
+    let registry_path = repo_root.join("docs/contracts/AOS-WSS-ENDPOINT-REGISTRY-v0.1.json");
+    let contract_path = repo_root.join("docs/contracts/ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md");
+
+    let registry_raw = std::fs::read_to_string(&registry_path).unwrap_or_else(|e| {
+        panic!(
+            "registro WSS obrigatório ausente em {}: {e}",
+            registry_path.display()
+        )
+    });
+    let contract_md = std::fs::read_to_string(&contract_path).unwrap_or_else(|e| {
+        panic!(
+            "contrato WSS obrigatório ausente em {}: {e}",
+            contract_path.display()
+        )
+    });
+
+    let registry: Value = serde_json::from_str(&registry_raw)
+        .expect("AOS-WSS-ENDPOINT-REGISTRY-v0.1.json deve ser JSON válido");
+
+    // 1. Governança epistêmica: fora do Authority Plane, IMPLEMENTATION e FREEZE NOT_AUTHORIZED.
+    assert_eq!(
+        registry["registry_id"].as_str(),
+        Some("AOS-WSS-ENDPOINT-REGISTRY-v0.1")
+    );
+    assert_eq!(
+        registry["epistemic_gates"]["implementation"].as_str(),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        registry["epistemic_gates"]["freeze"].as_str(),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        registry["authority_boundary"]["authority_plane_member"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(
+        registry["authority_boundary"]["transport_is_authority"].as_bool(),
+        Some(false)
+    );
+    assert_eq!(
+        registry["authority_boundary"]["invariants"]["auto_https_to_wss_conversion_allowed"]
+            .as_bool(),
+        Some(false)
+    );
+    assert_eq!(
+        registry["authority_boundary"]["invariants"]["ack_equals_completed"].as_bool(),
+        Some(false)
+    );
+
+    // 2. Cobertura explícita de WSS-I01..WSS-I12, WSS-INT-I01..WSS-INT-I08 e estados fechados no contrato.
+    let expected_wss_invariants: Vec<String> = (1..=12).map(|i| format!("WSS-I{i:02}")).collect();
+    let expected_wss_int_invariants: Vec<String> =
+        (1..=8).map(|i| format!("WSS-INT-I{i:02}")).collect();
+
+    for inv in expected_wss_invariants
+        .iter()
+        .chain(expected_wss_int_invariants.iter())
+    {
+        assert!(
+            contract_md.contains(inv),
+            "contrato ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md deve cobrir explicitamente {inv}"
+        );
+    }
+    for state in AOS_WSS_CLOSED_STATES {
+        assert!(
+            contract_md.contains(state),
+            "contrato ARKHE-OS-WSS-INTEGRATION-CONTRACT-v0.1.md deve declarar o estado fechado {state}"
+        );
+    }
+    for required_clause in [
+        "IMPLEMENTATION = NOT_AUTHORIZED",
+        "FREEZE = NOT_AUTHORIZED",
+        "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1",
+        "AOS-JUNO-ENDPOINT-CONFORMANCE-v0.1",
+        "quO1ufKo6Ls",
+        "QxJMbpE1lR0",
+        "WSS4J",
+        "CXF",
+        "SAML",
+        "UsernameToken",
+    ] {
+        assert!(
+            contract_md.contains(required_clause),
+            "contrato Markdown deve conter cláusula normativa '{required_clause}'"
+        );
+    }
+
+    // 3. Validação fail-closed das entradas do registro fechado contra as regras de separação de slots.
+    let endpoints = registry["endpoints"]
+        .as_array()
+        .expect("endpoints deve ser array");
+    assert_eq!(endpoints.len(), 4);
+
+    let mut seen_slots = BTreeSet::new();
+    let mut saw_juno_1 = false;
+
+    for entry in endpoints {
+        let id = entry["entry_id"].as_str().expect("entry_id");
+        let slot = entry["address_class"].as_str().expect("address_class");
+        let address = entry["address"].as_str().expect("address");
+        let implicit_converted = entry["auto_https_to_wss_conversion"]
+            .as_bool()
+            .expect("auto_https_to_wss_conversion");
+        let discovery_state = entry["discovery_state"].as_str().expect("discovery_state");
+
+        assert!(
+            AOS_WSS_ALLOWED_INITIAL_STATES.contains(&discovery_state),
+            "estado inicial {discovery_state} em {id} excede o teto epistêmico"
+        );
+        validate_wss_address_slot_fail_closed(slot, address, implicit_converted)
+            .unwrap_or_else(|err| panic!("entrada {id} falhou na validação fail-closed: {err}"));
+
+        // Identidades iniciais obrigatoriamente NOT_OBSERVED.
+        for key in [
+            "tls_certificate_identity",
+            "provider_identity",
+            "protocol_peer_identity",
+        ] {
+            assert_eq!(
+                entry["identities"][key].as_str(),
+                Some("NOT_OBSERVED"),
+                "identidade inicial {key} em {id} deve ser NOT_OBSERVED"
+            );
+        }
+
+        seen_slots.insert(slot);
+        if entry["network"].as_str() == Some("juno-1") {
+            saw_juno_1 = true;
+        }
+    }
+
+    for required_slot in ["wss_uri", "libp2p_multiaddr", "ipfs_http_gateway"] {
+        assert!(
+            seen_slots.contains(required_slot),
+            "slot de endereço obrigatório ausente no registro: {required_slot}"
+        );
+    }
+    assert!(saw_juno_1, "registro deve incluir endpoint RPC WSS juno-1");
+
+    // 4. Testes negativos fail-closed obrigatórios:
+    // (a) Conversão implícita de https:// para wss:// ou URL https:// em slot wss_uri.
+    assert_eq!(
+        validate_wss_address_slot_fail_closed("wss_uri", "https://juno-rpc.publicnode.com", false),
+        Err("WSS_ERR_HTTPS_URL_IN_WSS_URI_SLOT")
+    );
+    assert_eq!(
+        validate_wss_address_slot_fail_closed(
+            "wss_uri",
+            "wss://juno-rpc.publicnode.com/websocket",
+            true
+        ),
+        Err("WSS_ERR_IMPLICIT_HTTPS_TO_WSS_CONVERSION_FORBIDDEN")
+    );
+
+    // (b) Multiaddress libp2p ou gateway HTTP IPFS misturado em slot URI wss://.
+    assert_eq!(
+        validate_wss_address_slot_fail_closed(
+            "wss_uri",
+            "/dnsaddr/bootstrap.libp2p.io/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+            false
+        ),
+        Err("WSS_ERR_LIBP2P_MULTIADDR_IN_WSS_URI_SLOT")
+    );
+    assert_eq!(
+        validate_wss_address_slot_fail_closed("wss_uri", "wss://ipfs.io/ipfs/bafy", false),
+        Err("WSS_ERR_IPFS_HTTP_GATEWAY_IN_WSS_URI_SLOT")
+    );
+
+    // (c) Promoção de ACKNOWLEDGED (WSS ACK / HTTP 200) para COMPLETED deve falhar fechado.
+    assert_eq!(
+        validate_wss_effect_promotion_fail_closed("WSS_ACK", "ACKNOWLEDGED", "COMPLETED", false),
+        Err("WSS_ERR_ACK_CANNOT_PROMOTE_TO_COMPLETED")
+    );
+    assert_eq!(
+        validate_wss_effect_promotion_fail_closed("HTTP_200", "ACKNOWLEDGED", "COMPLETED", false),
+        Err("WSS_ERR_ACK_CANNOT_PROMOTE_TO_COMPLETED")
+    );
+    assert!(validate_wss_effect_promotion_fail_closed(
+        "WSS_ACK",
+        "ACKNOWLEDGED",
+        "UNCONFIRMED",
+        false
+    )
+    .is_ok());
+
+    // Fixture sintética de conformidade em 3 camadas para os testes negativos (d)-(f).
+    let base_conformance_entry = serde_json::json!({
+        "endpoint_id": "JNO-WSS-001",
+        "address_slot": "wss_uri",
+        "address": "wss://juno-rpc.publicnode.com/websocket",
+        "state": "DOCUMENTED",
+        "authority_plane_member": false,
+        "implicit_https_to_wss_converted": false,
+        "conformance_evidence": {
+            "layer_a_transport": "NOT_RUN",
+            "layer_b_protocol": "NOT_RUN",
+            "layer_c_arkhe_contracts": "NOT_RUN"
+        }
+    });
+    assert!(validate_wss_endpoint_entry_fail_closed(&base_conformance_entry, true).is_ok());
+
+    // (d) Qualquer entrada com authority_plane_member = true deve falhar fechado.
+    let mut authority_member = base_conformance_entry.clone();
+    authority_member["authority_plane_member"] = Value::Bool(true);
+    assert_eq!(
+        validate_wss_endpoint_entry_fail_closed(&authority_member, true),
+        Err("WSS_ERR_AUTHORITY_PLANE_MEMBERSHIP_FORBIDDEN")
+    );
+
+    // (e) Promoção para CONFORMANCE_VERIFIED sem evidência PASS das 3 camadas A+B+C falha fechado.
+    let mut partial_conformance = base_conformance_entry.clone();
+    partial_conformance["state"] = Value::String("CONFORMANCE_VERIFIED".to_string());
+    partial_conformance["conformance_evidence"]["layer_a_transport"] =
+        Value::String("PASS".to_string());
+    partial_conformance["conformance_evidence"]["layer_b_protocol"] =
+        Value::String("PASS".to_string());
+    partial_conformance["conformance_evidence"]["layer_c_arkhe_contracts"] =
+        Value::String("NOT_RUN".to_string());
+    assert_eq!(
+        validate_wss_endpoint_entry_fail_closed(&partial_conformance, false),
+        Err("WSS_ERR_CONFORMANCE_PROMOTION_MISSING_3_LAYERS")
+    );
+
+    // Apenas com A+B+C == PASS a promoção fora da carga inicial é aceita.
+    partial_conformance["conformance_evidence"]["layer_c_arkhe_contracts"] =
+        Value::String("PASS".to_string());
+    assert!(validate_wss_endpoint_entry_fail_closed(&partial_conformance, false).is_ok());
+
+    // (f) Estado inicial acima de DOCUMENTED/DIRECTORY_LISTED/SCANNER_LISTED falha fechado.
+    let mut elevated_initial = base_conformance_entry;
+    elevated_initial["state"] = Value::String("TRANSPORT_VERIFIED".to_string());
+    assert_eq!(
+        validate_wss_endpoint_entry_fail_closed(&elevated_initial, true),
+        Err("WSS_ERR_INITIAL_STATE_EXCEEDS_CEILING")
+    );
+}
+
 #[test]
 fn test_aos_cp_cddl_sha256_and_binary_cbor_cose_fixtures_conformance() {
     use arkhe_usf::{

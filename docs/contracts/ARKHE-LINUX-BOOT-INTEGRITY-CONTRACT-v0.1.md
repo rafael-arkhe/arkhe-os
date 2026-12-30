@@ -374,7 +374,7 @@ A seção de **Recovery** estabelece os requisitos de sobrevivência, isolamento
 | `LBI-I10` | **Fronteira honesta de `arkhe-boot-verify.service`** | O vínculo com `packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service` declara expressamente que a unidade é um gancho de userspace e mantém `BOOT_CHAIN=NOT_IMPLEMENTED`. |
 <!-- END: LBI-INVARIANTS -->
 
-### 6.3 Alinhamento com Invariantes `AL-I01..AL-I12` (`arkhe-linux-baseline-status-v0.1.json`)
+### 6.3 Alinhamento com Invariantes `AL-I01..AL-I12` (`ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md`)
 
 | ID | Invariante | Regra Verificável (*Fail-Closed*) |
 | --- | --- | --- |

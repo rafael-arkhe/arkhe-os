@@ -22,6 +22,25 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-PACKAGE-REPO-CONTRACT-v0.1.md")
+COMPANION_CONTRACT_REL_PATH = Path(
+    "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md"
+)
+ORPHAN_BASELINE_STATUS_REL_PATH = Path("docs/contracts/arkhe-linux-baseline-status-v0.1.json")
+
+EXPECTED_SCOPE_BOUNDARY_ROWS: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "docs/contracts/ARKHE-LINUX-PACKAGE-REPO-CONTRACT-v0.1.md",
+        "#566",
+        "Bloqueio #5",
+        "AL-I08",
+    ),
+    (
+        "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
+        "#562",
+        "Bloqueios #8–#10",
+        "AL-I09",
+    ),
+)
 
 GLOBAL_ACCEPT_CRITERION = (
     "ACCEPT_PACKAGE = RepoSignatureValid ∧ ValidUntilFresh ∧ HashChainMatched ∧ "
@@ -202,6 +221,24 @@ def validate_contract_content(content: str) -> None:
         if not re.search(pattern, content):
             raise ValueError(f"regra semântica obrigatória ausente: {description}")
 
+    # 0. Fronteira não-sobreposta explícita entre #566 e #562
+    boundary_rows = _extract_marked_table_rows(content, "AL-PKG-SCOPE-BOUNDARY")
+    boundary_tuples = [
+        (
+            _strip_code_ticks(row[0]),
+            _strip_code_ticks(row[1]),
+            _strip_code_ticks(row[2]),
+            _strip_code_ticks(row[3]),
+        )
+        for row in boundary_rows
+        if len(row) >= 4
+    ]
+    if boundary_tuples != list(EXPECTED_SCOPE_BOUNDARY_ROWS):
+        raise ValueError(
+            "tabela AL-PKG-SCOPE-BOUNDARY divergente: "
+            f"esperado {list(EXPECTED_SCOPE_BOUNDARY_ROWS)}, obtido {boundary_tuples}"
+        )
+
     # 1. Lacunas do empacotamento legado
     legacy_rows = _extract_marked_table_rows(content, "AL-PKG-LEGACY-GAPS")
     legacy_files_found = [_strip_code_ticks(row[0]) for row in legacy_rows]
@@ -288,9 +325,62 @@ def contract_text() -> str:
     return contract_path.read_text(encoding="utf-8")
 
 
+def validate_cross_contract_boundary_and_no_orphan_json(repo_root: Path) -> None:
+    """Valida referência cruzada #566/#562 no disco e ausência de JSON órfão F0."""
+    orphan_path = repo_root / ORPHAN_BASELINE_STATUS_REL_PATH
+    if orphan_path.exists():
+        raise ValueError(
+            f"artefato JSON órfão proibido detectado: {ORPHAN_BASELINE_STATUS_REL_PATH.as_posix()}"
+        )
+
+    companion_path = repo_root / COMPANION_CONTRACT_REL_PATH
+    if not companion_path.is_file():
+        raise ValueError(
+            f"contrato complementar #562 ausente: {COMPANION_CONTRACT_REL_PATH.as_posix()}"
+        )
+
+    companion_content = companion_path.read_text(encoding="utf-8")
+    boundary_rows = _extract_marked_table_rows(companion_content, "AL-PKG-SCOPE-BOUNDARY")
+    boundary_tuples = [
+        (
+            _strip_code_ticks(row[0]),
+            _strip_code_ticks(row[1]),
+            _strip_code_ticks(row[2]),
+            _strip_code_ticks(row[3]),
+        )
+        for row in boundary_rows
+        if len(row) >= 4
+    ]
+    if boundary_tuples != list(EXPECTED_SCOPE_BOUNDARY_ROWS):
+        raise ValueError(
+            "referência cruzada AL-PKG-SCOPE-BOUNDARY divergente em #562: "
+            f"esperado {list(EXPECTED_SCOPE_BOUNDARY_ROWS)}, obtido {boundary_tuples}"
+        )
+
+
 def test_contract_passes_fail_closed_validation(contract_text: str) -> None:
     """Valida integralmente o contrato normativo PR 1 publicado em docs/contracts/."""
     validate_contract_content(contract_text)
+
+
+def test_cross_contract_boundary_and_no_orphan_json_fail_closed() -> None:
+    """Valida fronteira explícita #566/#562 e ausência de arkhe-linux-baseline-status-v0.1.json."""
+    validate_cross_contract_boundary_and_no_orphan_json(REPO_ROOT)
+
+
+def test_fails_closed_when_orphan_baseline_json_exists(tmp_path: Path) -> None:
+    """Presença do JSON órfão arkhe-linux-baseline-status-v0.1.json deve falhar fechado."""
+    companion_dst = tmp_path / COMPANION_CONTRACT_REL_PATH
+    companion_dst.parent.mkdir(parents=True, exist_ok=True)
+    companion_dst.write_text(
+        (REPO_ROOT / COMPANION_CONTRACT_REL_PATH).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    orphan_dst = tmp_path / ORPHAN_BASELINE_STATUS_REL_PATH
+    orphan_dst.write_text("{}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="artefato JSON órfão proibido"):
+        validate_cross_contract_boundary_and_no_orphan_json(tmp_path)
 
 
 def test_legacy_packaging_files_exist_and_remain_unmigrated() -> None:
@@ -360,6 +450,11 @@ def test_legacy_packaging_files_exist_and_remain_unmigrated() -> None:
             "remover_bloqueio_al_pkg_b08",
             lambda s: s.replace("`AL-PKG-B08`", "`AL-PKG-B99`"),
             "tabela AL-PKG-BLOCKERS divergente",
+        ),
+        (
+            "remover_fronteira_566_562",
+            lambda s: s.replace("`#562`", "`#999`"),
+            "tabela AL-PKG-SCOPE-BOUNDARY divergente",
         ),
     ],
 )

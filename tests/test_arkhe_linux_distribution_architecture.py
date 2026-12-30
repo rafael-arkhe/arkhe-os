@@ -26,6 +26,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md")
+ORPHAN_BASELINE_STATUS_REL_PATH = Path("docs/contracts/arkhe-linux-baseline-status-v0.1.json")
 RFC_0001_REL_PATH = Path("docs/rfcs/RFC-0001-ArkheOS-Distro.md")
 PC_INSTALL_REL_PATH = Path("docs/PC_INSTALLATION.md")
 
@@ -78,6 +79,8 @@ REQUIRED_ANDROID_BOUNDARY_TOKENS: tuple[str, ...] = (
     "Android permanece como projeto de integração separado",
     "fora das 5 variantes desta distribuição",
 )
+
+REQUIRED_EDGE_IOT_CASES: tuple[str, ...] = tuple(f"AL-EDGE-{i:02d}" for i in range(1, 5))
 
 REQUIRED_PLANE_IDS: tuple[str, ...] = tuple(f"P{i}" for i in range(1, 11))
 
@@ -362,6 +365,32 @@ def validate_arkhe_linux_distribution_architecture_text(content: str) -> None:
         if token not in content:
             errors.append(f"fronteira explícita do projeto Android ausente: {token}")
 
+    # 4 casos de uso normativos Edge IoT (AL-EDGE-01..AL-EDGE-04)
+    try:
+        edge_rows = _extract_marked_table_rows(content, "AL-EDGE-IOT-CASES")
+    except ValueError as exc:
+        errors.append(str(exc))
+        edge_rows = []
+    edge_ids = [row[0].strip("`") for row in edge_rows]
+    if edge_ids != list(REQUIRED_EDGE_IOT_CASES):
+        errors.append(
+            f"casos Edge IoT esperados {list(REQUIRED_EDGE_IOT_CASES)}, encontrados {edge_ids}"
+        )
+    for row in edge_rows:
+        edge_id = row[0].strip("`")
+        status_cell = row[-1].strip("`")
+        if status_cell != "IMAGE_BUILD=NOT_AUTHORIZED":
+            errors.append(
+                f"caso Edge IoT {edge_id} deve manter status IMAGE_BUILD=NOT_AUTHORIZED "
+                f"(encontrado: {status_cell!r})"
+            )
+
+    if ORPHAN_BASELINE_STATUS_REL_PATH.name in content:
+        errors.append(
+            "referência proibida ao artefato JSON órfão detectada no contrato: "
+            f"{ORPHAN_BASELINE_STATUS_REL_PATH.name}"
+        )
+
     # 12 Invariantes (AL-I01..AL-I12)
     try:
         inv_rows = _extract_marked_table_rows(content, "AL-INVARIANTS")
@@ -462,6 +491,13 @@ def validate_arkhe_linux_distribution_architecture_contract(repo_root: Path) -> 
     # Proibição de arquivo .config na raiz do repositório
     if (repo_root / ".config").exists():
         errors.append("arquivo .config não autorizado detectado na raiz do repositório")
+
+    # Proibição do artefato JSON órfão e contraditório da fase F0
+    if (repo_root / ORPHAN_BASELINE_STATUS_REL_PATH).exists():
+        errors.append(
+            "artefato JSON órfão proibido detectado no repositório: "
+            f"{ORPHAN_BASELINE_STATUS_REL_PATH.as_posix()}"
+        )
 
     # Reconciliação 1: nota de superação no topo de docs/rfcs/RFC-0001-ArkheOS-Distro.md
     rfc_path = repo_root / RFC_0001_REL_PATH
@@ -734,3 +770,22 @@ def test_fails_closed_when_dot_config_present_at_repo_root(tmp_path: Path) -> No
 
     with pytest.raises(ValueError, match=r"\.config não autorizado"):
         validate_arkhe_linux_distribution_architecture_contract(tmp_path)
+
+
+def test_fails_closed_when_orphan_baseline_status_json_present(tmp_path: Path) -> None:
+    """Presença do artefato JSON órfão arkhe-linux-baseline-status-v0.1.json deve falhar fechado."""
+    _clone_workspace_docs_to_tmp(tmp_path)
+    orphan_path = tmp_path / ORPHAN_BASELINE_STATUS_REL_PATH
+    orphan_path.parent.mkdir(parents=True, exist_ok=True)
+    orphan_path.write_text('{"BASE_DISTRO_SELECTION": "NOT_SELECTED"}\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="artefato JSON órfão proibido"):
+        validate_arkhe_linux_distribution_architecture_contract(tmp_path)
+
+
+@pytest.mark.parametrize("edge_case_id", REQUIRED_EDGE_IOT_CASES)
+def test_fails_closed_when_any_edge_iot_case_is_removed(edge_case_id: str) -> None:
+    """Remover qualquer um dos 4 casos Edge IoT (AL-EDGE-01..AL-EDGE-04) deve falhar fechado."""
+    tampered = _read_contract_text().replace(edge_case_id, "REMOVED_EDGE_CASE")
+    with pytest.raises(ValueError, match=re.escape(edge_case_id)):
+        validate_arkhe_linux_distribution_architecture_text(tampered)

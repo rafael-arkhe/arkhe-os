@@ -16,7 +16,6 @@ import hashlib
 import json
 import re
 import sys
-import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +30,22 @@ PREIMAGE_MAGIC = b"AOS-SIG-PREIMAGE-V1\x00"
 MANIFEST_DOMAIN = b"ARKHE-OS:AOS-UCF-ADAPTER-MANIFEST"
 CONTRACT_VERSION = b"0.1.0"
 REF_PREIMAGE_103B_SHA256 = "cca18e5dc552277ff5770eccaa3a3d87229006c698d8ab76466fece4e1565d6e"
+PINNED_UNICODE_VERSION = "18.0.0"
+UCD_18_TABLE_REL_PATH = Path("docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json")
+UCD_18_TABLE_SHA256 = "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9"
+UCD_18_TABLES_RS_SHA256 = "950e75c9512eb70a42457bf854ac6a2a26645cc3e80572f21404d3a4427663f3"
+NFC_SCALAR_TABLE_DOMAIN = b"ARKHE/AOS-JSON-C14N-1/NFC-TABLE/v1\x00"
+NFC_SCALAR_NON_NFC_COUNT = 1120
+NFC_SCALAR_TABLE_SHA256 = "5760e05e245a7f8e776477895af94f3db2c668f1c74f2ddae9b070158debf558"
+HANGUL_S_BASE = 0xAC00
+HANGUL_L_BASE = 0x1100
+HANGUL_V_BASE = 0x1161
+HANGUL_T_BASE = 0x11A7
+HANGUL_L_COUNT = 19
+HANGUL_V_COUNT = 21
+HANGUL_T_COUNT = 28
+HANGUL_N_COUNT = HANGUL_V_COUNT * HANGUL_T_COUNT
+HANGUL_S_COUNT = HANGUL_L_COUNT * HANGUL_N_COUNT
 NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
 SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 ALLOWED_PROFILES = ("ED25519", "ML_DSA_65", "HYBRID_ED25519_ML_DSA_65")
@@ -52,25 +67,197 @@ class C14nRejectionError(ValueError):
         self.detail = detail
 
 
+class Ucd18NfcEngine:
+    """Motor UAX #15 NFC em Python puro derivado de UCD 18.0.0 com SHA-256 verificado."""
+
+    def __init__(
+        self,
+        *,
+        unicode_version: str,
+        table_sha256: str,
+        source_tables_rs_sha256: str,
+        ccc: dict[int, int],
+        decomp: dict[int, tuple[int, ...]],
+        comp: dict[tuple[int, int], int],
+    ) -> None:
+        self.unicode_version = unicode_version
+        self.table_sha256 = table_sha256
+        self.source_tables_rs_sha256 = source_tables_rs_sha256
+        self.ccc = ccc
+        self.decomp = decomp
+        self.comp = comp
+
+    @classmethod
+    def load_verified(
+        cls,
+        table_path: Path,
+        expected_sha256: str = UCD_18_TABLE_SHA256,
+    ) -> Ucd18NfcEngine:
+        """Carrega a tabela UCD 18.0.0 NFC e verifica seu digest SHA-256 de forma fail-closed."""
+        if not table_path.is_file():
+            raise RuntimeError(f"FALHA_FAIL_CLOSED: tabela UCD 18.0.0 ausente em '{table_path}'")
+        raw = table_path.read_bytes()
+        actual_sha256 = hashlib.sha256(raw).hexdigest()
+        if actual_sha256 != expected_sha256:
+            raise RuntimeError(
+                f"FALHA_DIGEST_UCD_18: esperado={expected_sha256}, obtido={actual_sha256}"
+            )
+        doc = json.loads(raw.decode("utf-8"))
+        if doc.get("unicode_version") != PINNED_UNICODE_VERSION:
+            raise RuntimeError(
+                f"FALHA_VERSAO_UCD: esperado={PINNED_UNICODE_VERSION}, "
+                f"obtido={doc.get('unicode_version')!r}"
+            )
+        if doc.get("source_tables_rs_sha256") != UCD_18_TABLES_RS_SHA256:
+            raise RuntimeError(
+                "FALHA_ORIGEM_UCD_18: source_tables_rs_sha256 divergente do crate pinado"
+            )
+        ccc = {int(k, 16): int(v) for k, v in doc["ccc"].items()}
+        decomp = {int(k, 16): tuple(int(c, 16) for c in v) for k, v in doc["decomp"].items()}
+        comp: dict[tuple[int, int], int] = {}
+        for pair_key, composed_hex in doc["comp"].items():
+            left_hex, right_hex = pair_key.split("+", 1)
+            comp[(int(left_hex, 16), int(right_hex, 16))] = int(composed_hex, 16)
+        return cls(
+            unicode_version=doc["unicode_version"],
+            table_sha256=actual_sha256,
+            source_tables_rs_sha256=doc["source_tables_rs_sha256"],
+            ccc=ccc,
+            decomp=decomp,
+            comp=comp,
+        )
+
+    def normalize_nfc(self, text: str) -> str:
+        """Executa normalização canônica NFC (UAX #15) estritamente sob UCD 18.0.0."""
+        if text.isascii():
+            return text
+
+        ccc_map = self.ccc
+        decomp_map = self.decomp
+        comp_map = self.comp
+
+        # 1. Decomposição canônica (NFD), incluindo Hangul algorítmico
+        decomposed: list[int] = []
+        for ch in text:
+            cp = ord(ch)
+            s_index = cp - HANGUL_S_BASE
+            if 0 <= s_index < HANGUL_S_COUNT:
+                l_cp = HANGUL_L_BASE + s_index // HANGUL_N_COUNT
+                v_cp = HANGUL_V_BASE + (s_index % HANGUL_N_COUNT) // HANGUL_T_COUNT
+                t_cp = HANGUL_T_BASE + s_index % HANGUL_T_COUNT
+                decomposed.append(l_cp)
+                decomposed.append(v_cp)
+                if t_cp != HANGUL_T_BASE:
+                    decomposed.append(t_cp)
+            elif cp in decomp_map:
+                decomposed.extend(decomp_map[cp])
+            else:
+                decomposed.append(cp)
+
+        # 2. Ordenação canônica por Canonical_Combining_Class (estável)
+        total = len(decomposed)
+        idx = 0
+        while idx < total:
+            if ccc_map.get(decomposed[idx], 0) == 0:
+                idx += 1
+                continue
+            end = idx + 1
+            while end < total and ccc_map.get(decomposed[end], 0) != 0:
+                end += 1
+            if end - idx > 1:
+                decomposed[idx:end] = sorted(decomposed[idx:end], key=lambda c: ccc_map.get(c, 0))
+            idx = end
+
+        # 3. Composição canônica (UAX #15 D117)
+        out: list[int] = []
+        starter_idx = -1
+        last_ccc = -1
+        for cp in decomposed:
+            ccc = ccc_map.get(cp, 0)
+            if starter_idx != -1 and (last_ccc < ccc or last_ccc == 0):
+                starter = out[starter_idx]
+                l_idx = starter - HANGUL_L_BASE
+                v_idx = cp - HANGUL_V_BASE
+                if 0 <= l_idx < HANGUL_L_COUNT and 0 <= v_idx < HANGUL_V_COUNT:
+                    out[starter_idx] = (
+                        HANGUL_S_BASE + (l_idx * HANGUL_V_COUNT + v_idx) * HANGUL_T_COUNT
+                    )
+                    continue
+                s_idx = starter - HANGUL_S_BASE
+                t_idx = cp - HANGUL_T_BASE
+                if (
+                    0 <= s_idx < HANGUL_S_COUNT
+                    and s_idx % HANGUL_T_COUNT == 0
+                    and 0 < t_idx < HANGUL_T_COUNT
+                ):
+                    out[starter_idx] = starter + t_idx
+                    continue
+                composed = comp_map.get((starter, cp))
+                if composed is not None:
+                    out[starter_idx] = composed
+                    continue
+            if ccc == 0:
+                starter_idx = len(out)
+            last_ccc = ccc
+            out.append(cp)
+
+        return "".join(chr(c) for c in out)
+
+    def is_nfc(self, text: str) -> bool:
+        """Retorna True se e somente se `text` já está em Unicode 18.0.0 NFC."""
+        return text.isascii() or self.normalize_nfc(text) == text
+
+    def compute_scalar_table_digest(self) -> tuple[int, str]:
+        """Computa o digest SHA-256 determinístico da tabela escalar NFC UCD 18.0.0."""
+        hasher = hashlib.sha256(NFC_SCALAR_TABLE_DOMAIN)
+        count = 0
+        for cp in range(0x110000):
+            if 0xD800 <= cp <= 0xDFFF:
+                continue
+            ch = chr(cp)
+            nfc = self.normalize_nfc(ch)
+            if nfc != ch:
+                count += 1
+                hasher.update(f"{cp:06X}:{nfc.encode('utf-8').hex()}\n".encode("ascii"))
+        return count, hasher.hexdigest()
+
+
+_DEFAULT_NFC_ENGINE: Ucd18NfcEngine | None = None
+
+
+def get_default_nfc_engine(repo_root: Path | None = None) -> Ucd18NfcEngine:
+    """Obtém o motor NFC Unicode 18.0.0 com verificação SHA-256 fail-closed."""
+    global _DEFAULT_NFC_ENGINE
+    if _DEFAULT_NFC_ENGINE is None or repo_root is not None:
+        root = repo_root if repo_root is not None else Path(__file__).resolve().parents[2]
+        engine = Ucd18NfcEngine.load_verified(root / UCD_18_TABLE_REL_PATH)
+        if repo_root is None:
+            _DEFAULT_NFC_ENGINE = engine
+        return engine
+    return _DEFAULT_NFC_ENGINE
+
+
 def utf16_code_unit_key(text: str) -> tuple[int, ...]:
     """Chave de ordenação RFC 8785 §3.2.3 por unidades UTF-16 unsigned (big-endian)."""
     raw = text.encode("utf-16-be")
     return tuple(int.from_bytes(raw[i : i + 2], "big") for i in range(0, len(raw), 2))
 
 
-def check_nfc(text: str, path: str) -> None:
-    """Rejeita fail-closed qualquer string fora de Unicode NFC (nunca auto-normaliza)."""
-    if not unicodedata.is_normalized("NFC", text):
+def check_nfc(text: str, path: str, nfc_engine: Ucd18NfcEngine | None = None) -> None:
+    """Rejeita fail-closed qualquer string fora de Unicode 18.0.0 NFC (nunca auto-normaliza)."""
+    engine = nfc_engine if nfc_engine is not None else get_default_nfc_engine()
+    if not engine.is_nfc(text):
         raise C14nRejectionError("REJECTED_NON_NFC_STRING", f"string fora de NFC em '{path}'")
 
 
 class StrictAosJsonParser:
     """Parser JSON lexical estrito fail-closed para `AOS-JSON-C14N-1`."""
 
-    def __init__(self, src: str) -> None:
+    def __init__(self, src: str, nfc_engine: Ucd18NfcEngine | None = None) -> None:
         self.src = src
         self.length = len(src)
         self.pos = 0
+        self.nfc_engine = nfc_engine
 
     def skip_ws(self) -> None:
         while self.pos < self.length and self.src[self.pos] in " \t\r\n":
@@ -179,7 +366,7 @@ class StrictAosJsonParser:
             if ch == '"':
                 self.pos += 1
                 result = "".join(chars)
-                check_nfc(result, path)
+                check_nfc(result, path, self.nfc_engine)
                 return result
             if ch == "\\":
                 self.pos += 1
@@ -378,6 +565,7 @@ def canonicalize_aos_json_c14n_1(
     reject_envelope_fields: bool = True,
     set_string_pointers: set[str] | None = None,
     set_catalog_pointers: dict[str, str] | None = None,
+    nfc_engine: Ucd18NfcEngine | None = None,
 ) -> tuple[bytes, str]:
     """Executa o pipeline completo `AOS-JSON-C14N-1` em Python independente."""
     try:
@@ -386,7 +574,9 @@ def canonicalize_aos_json_c14n_1(
         raise C14nRejectionError("REJECTED_INVALID_UTF8", str(err)) from err
     if text.startswith("\ufeff"):
         raise C14nRejectionError("REJECTED_UTF8_BOM", "BOM UTF-8 proibido")
-    parsed = StrictAosJsonParser(text).parse(require_root_object=require_root_object)
+    parsed = StrictAosJsonParser(text, nfc_engine=nfc_engine).parse(
+        require_root_object=require_root_object
+    )
     if reject_envelope_fields and isinstance(parsed, dict):
         for field in FORBIDDEN_ENVELOPE_FIELDS:
             if field in parsed:
@@ -470,7 +660,56 @@ def verify_all(repo_root: Path) -> None:
         registry_path.read_text(encoding="utf-8"), label=str(registry_path)
     )
 
-    # 1. Vetores C14N-V01..C14N-V08
+    # 0. Paridade estrita Unicode 18.0.0 (sem emenda ADR 15.0.0) e consistência epistêmica C14N-B12
+    require_equal("profile.unicode_version", profile["unicode_version"], PINNED_UNICODE_VERSION)
+    require_equal("profile.adr_absent", "adr" in profile, False)
+    unicode_policy = profile["unicode_policy"]
+    require_equal(
+        "unicode_policy.pinned_version", unicode_policy["pinned_version"], PINNED_UNICODE_VERSION
+    )
+    require_equal(
+        "unicode_policy.rust_library.embedded_unicode_version",
+        unicode_policy["rust_library"]["embedded_unicode_version"],
+        PINNED_UNICODE_VERSION,
+    )
+    py_lib = unicode_policy["python_library"]
+    require_equal(
+        "unicode_policy.python_library.embedded_unicode_version",
+        py_lib["embedded_unicode_version"],
+        PINNED_UNICODE_VERSION,
+    )
+    require_equal(
+        "unicode_policy.python_library.ucd_nfc_table_sha256",
+        py_lib["ucd_nfc_table_sha256"],
+        UCD_18_TABLE_SHA256,
+    )
+    nfc_engine = Ucd18NfcEngine.load_verified(
+        repo_root / py_lib["ucd_nfc_table_path"],
+        expected_sha256=py_lib["ucd_nfc_table_sha256"],
+    )
+    scalar_count, scalar_sha256 = nfc_engine.compute_scalar_table_digest()
+    require_equal(
+        "nfc_tables_digest.non_nfc_scalar_count",
+        scalar_count,
+        unicode_policy["nfc_tables_digest"]["non_nfc_scalar_count"],
+    )
+    require_equal(
+        "nfc_tables_digest.sha256",
+        scalar_sha256,
+        unicode_policy["nfc_tables_digest"]["sha256"],
+    )
+    require_equal("nfc_tables_digest.pinned_count", scalar_count, NFC_SCALAR_NON_NFC_COUNT)
+    require_equal("nfc_tables_digest.pinned_sha256", scalar_sha256, NFC_SCALAR_TABLE_SHA256)
+
+    b12_status = profile["blockers_status"]["C14N-B12"]["status"]
+    epistemic = profile["epistemic_state"]
+    require_equal("C14N-B12.status", b12_status, "BLOCKED_PENDING_S0_S9_CLOSURE")
+    require_equal(
+        "epistemic_state.fixture_generation", epistemic["fixture_generation"], "NOT_AUTHORIZED"
+    )
+    require_equal("epistemic_state.freeze", epistemic["freeze"], "NOT_AUTHORIZED")
+
+    # 1. Vetores C14N-V01..C14N-V08 + sonda positiva Unicode 18.0.0 (U+05C8 CCC=10, U+05C9 CCC=21)
     vectors = profile["reference_vectors"]
     for vid in (
         "C14N-V01",
@@ -495,13 +734,20 @@ def verify_all(repo_root: Path) -> None:
             require_root_object=require_obj,
             set_string_pointers=set_str,
             set_catalog_pointers=set_cat,
+            nfc_engine=nfc_engine,
         )
         require_equal(f"{vid}.utf8", canon_bytes.decode("utf-8"), entry["canonical_utf8"])
         require_equal(f"{vid}.sha256", sha, entry["sha256"])
 
-    # 2. Rejeição fail-closed de entradas não-NFC, duplicatas, floats, -0, inteiros > 2^53-1
+    u18_valid_raw = '{"s":"\u05c8\u05c9"}'.encode()
+    u18_valid_canon, _ = canonicalize_aos_json_c14n_1(u18_valid_raw, nfc_engine=nfc_engine)
+    require_equal("C14N-B01-u18-ccc-valid", u18_valid_canon, u18_valid_raw)
+
+    # 2. Rejeição fail-closed de entradas não-NFC (incl. UCD 18.0.0), duplicatas, floats, -0, inteiros > 2^53-1
     negative_cases = [
         ("C14N-V04-non-nfc", '{"s":"e\u0301"}'.encode(), "REJECTED_NON_NFC_STRING"),
+        ("C14N-V04-angstrom", '{"s":"\u212b"}'.encode(), "REJECTED_NON_NFC_STRING"),
+        ("C14N-B01-u18-ccc-order", '{"s":"\u05c9\u05c8"}'.encode(), "REJECTED_NON_NFC_STRING"),
         (
             "C14N-T03-dup-escape",
             rb'{"adapter_id":"A","\u0061dapter_id":"B"}',
@@ -522,7 +768,7 @@ def verify_all(repo_root: Path) -> None:
     ]
     for case_id, payload, expected_code in negative_cases:
         try:
-            canonicalize_aos_json_c14n_1(payload)
+            canonicalize_aos_json_c14n_1(payload, nfc_engine=nfc_engine)
         except C14nRejectionError as err:
             require_equal(f"{case_id}.code", err.code, expected_code)
         else:
@@ -596,8 +842,9 @@ def verify_all(repo_root: Path) -> None:
 
     print(
         "OK: verificação independente Python AOS-JSON-C14N-1 concluída "
-        "(C14N-V01..V08, 10 testes negativos, preimages 103B/105B/120B, "
-        "ED25519 RFC 8032, metadados ML-DSA-65/Híbrido e Extension Registry)."
+        "(Unicode 18.0.0 UCD NFC SHA-256 verificado, C14N-V01..V08, 12 testes negativos, "
+        "preimages 103B/105B/120B, ED25519 RFC 8032, metadados ML-DSA-65/Híbrido, "
+        "Extension Registry e consistência epistêmica C14N-B12)."
     )
 
 

@@ -1953,6 +1953,349 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     );
 }
 
+const AOS_CORE_GATE_G0_CDDL_SHA256: &str =
+    "256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a";
+
+const REQUIRED_AOS_CORE_BLOCKERS: &[&str] = &[
+    "AOS-CORE-B01",
+    "AOS-CORE-B02",
+    "AOS-CORE-B03",
+    "AOS-CORE-B04",
+    "AOS-CORE-B05",
+    "AOS-CORE-B06",
+    "AOS-CORE-B07",
+    "AOS-CORE-B08",
+    "AOS-CORE-B09",
+    "AOS-CORE-B10",
+    "AOS-CORE-B11",
+    "AOS-CORE-B12",
+];
+
+const REQUIRED_CP_BLOCKERS: &[&str] = &[
+    "CP-B01", "CP-B02", "CP-B03", "CP-B04", "CP-B05", "CP-B06", "CP-B07", "CP-B08", "CP-B09",
+    "CP-B10", "CP-B11", "CP-B12",
+];
+
+const REQUIRED_CP_ACCEPTANCE_CRITERIA: &[&str] = &[
+    "CP-AC01", "CP-AC02", "CP-AC03", "CP-AC04", "CP-AC05", "CP-AC06", "CP-AC07", "CP-AC08",
+    "CP-AC09", "CP-AC10",
+];
+
+fn validate_aos_core_gate_g0_closure(closure: &Value, report_md: &str) -> Result<(), String> {
+    if closure.get("schema_version").and_then(Value::as_str)
+        != Some("aos.core.blockers.closure.v0.1")
+    {
+        return Err(
+            "Gate G0: schema_version inválido em aos-core-blockers-closure-v0.1.json".into(),
+        );
+    }
+    if closure
+        .pointer("/cddl_reference/cddl_sha256")
+        .and_then(Value::as_str)
+        != Some(AOS_CORE_GATE_G0_CDDL_SHA256)
+    {
+        return Err(
+            "Gate G0: cddl_sha256 divergente em aos-core-blockers-closure-v0.1.json".into(),
+        );
+    }
+
+    // Disciplina epistêmica: FREEZE e M01–M10 permanecem estritamente NOT_AUTHORIZED.
+    if closure
+        .pointer("/epistemic_policy/freeze")
+        .and_then(Value::as_str)
+        != Some("NOT_AUTHORIZED")
+    {
+        return Err(
+            "violação epistêmica Gate G0: epistemic_policy.freeze deve permanecer NOT_AUTHORIZED"
+                .into(),
+        );
+    }
+    if closure
+        .pointer("/epistemic_policy/m01_m10_implementation")
+        .and_then(Value::as_str)
+        != Some("NOT_AUTHORIZED")
+    {
+        return Err(
+            "violação epistêmica Gate G0: epistemic_policy.m01_m10_implementation deve permanecer NOT_AUTHORIZED"
+                .into(),
+        );
+    }
+    if closure
+        .pointer("/epistemic_policy/sel4_scope")
+        .and_then(Value::as_str)
+        != Some("OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY")
+    {
+        return Err("Gate G0: sel4_scope deve permanecer OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY".into());
+    }
+
+    // B03/B04: catálogo fechado de scope_validation_profiles + âncora monotônica RevocationState.
+    let profiles = closure
+        .get("scope_validation_profiles")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Gate G0 (B03): scope_validation_profiles ausente".to_string())?;
+    if profiles.is_empty() {
+        return Err("Gate G0 (B03): scope_validation_profiles não pode ser vazio".into());
+    }
+    let anchor_tuple: Vec<&str> = closure
+        .pointer("/revocation_state_anchor/monotonic_tuple")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "Gate G0 (B04): revocation_state_anchor.monotonic_tuple ausente".to_string()
+        })?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if anchor_tuple != vec!["revocation_epoch", "sequence"] {
+        return Err(
+            "Gate G0 (B04): monotonic_tuple deve ser [\"revocation_epoch\", \"sequence\"]".into(),
+        );
+    }
+
+    // B05/B07: reserva atômica max_uses e contrato de checkpoint externo.
+    if closure
+        .pointer("/max_uses_atomic_reservation/transition")
+        .and_then(Value::as_str)
+        != Some("AUTHORIZED -> INTENT_DURABLE")
+    {
+        return Err(
+            "Gate G0 (B05): max_uses_atomic_reservation.transition deve ser AUTHORIZED -> INTENT_DURABLE"
+                .into(),
+        );
+    }
+    if closure
+        .pointer("/external_checkpoint_contract/fork_detection_code")
+        .and_then(Value::as_str)
+        != Some("LEDGER_FORK_DETECTED")
+    {
+        return Err(
+            "Gate G0 (B07): external_checkpoint_contract.fork_detection_code deve ser LEDGER_FORK_DETECTED"
+                .into(),
+        );
+    }
+
+    // B09: matriz de não-vacuidade C1–C11 (11 itens) e F1–F7 (7 itens).
+    let c_conds = closure
+        .get("completion_conditions_c1_c11")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Gate G0 (B09): completion_conditions_c1_c11 ausente".to_string())?;
+    if c_conds.len() != 11 {
+        return Err(format!(
+            "Gate G0 (B09): esperado 11 condições C1–C11, obtido {}",
+            c_conds.len()
+        ));
+    }
+    let f_conds = closure
+        .get("failure_conditions_f1_f7")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Gate G0 (B09): failure_conditions_f1_f7 ausente".to_string())?;
+    if f_conds.len() != 7 {
+        return Err(format!(
+            "Gate G0 (B09): esperado 7 condições F1–F7, obtido {}",
+            f_conds.len()
+        ));
+    }
+
+    // Todos os 12 bloqueios AOS-CORE-B01..B12 devem estar presentes e CLOSED.
+    let aos_blockers = closure
+        .get("aos_core_blockers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Gate G0: aos_core_blockers ausente".to_string())?;
+    let mut seen_aos = BTreeSet::new();
+    for entry in aos_blockers {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "Gate G0: bloqueio sem id".to_string())?;
+        let status = entry
+            .get("status")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("Gate G0: bloqueio {id} sem status"))?;
+        if status != "CLOSED" {
+            return Err(format!(
+                "Gate G0: bloqueio {id} não está CLOSED (status={status}); promoção bloqueada"
+            ));
+        }
+        seen_aos.insert(id);
+    }
+    for req in REQUIRED_AOS_CORE_BLOCKERS {
+        if !seen_aos.contains(*req) {
+            return Err(format!("Gate G0: bloqueio obrigatório {req} ausente"));
+        }
+    }
+
+    // Todos os 12 bloqueios CP-B01..B12 devem estar presentes e CLOSED.
+    let cp_blockers = closure
+        .get("cp_blockers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Gate G0: cp_blockers ausente".to_string())?;
+    let mut seen_cp = BTreeSet::new();
+    for entry in cp_blockers {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "Gate G0: cp_blocker sem id".to_string())?;
+        let status = entry
+            .get("status")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("Gate G0: {id} sem status"))?;
+        if status != "CLOSED" {
+            return Err(format!(
+                "Gate G0: bloqueio {id} não está CLOSED (status={status})"
+            ));
+        }
+        seen_cp.insert(id);
+    }
+    for req in REQUIRED_CP_BLOCKERS {
+        if !seen_cp.contains(*req) {
+            return Err(format!("Gate G0: bloqueio obrigatório {req} ausente"));
+        }
+    }
+
+    // Relatório populado não pode conter placeholders nem bloqueios OPEN (BLOCKING).
+    for forbidden in [
+        "<PENDENTE>",
+        "<PREENCHER_",
+        "NOT_EXECUTED",
+        "OPEN (BLOCKING)",
+    ] {
+        if report_md.contains(forbidden) {
+            return Err(format!(
+                "Gate G0: marcador proibido '{forbidden}' presente em AOS-CORE-CONFORMANCE-REPORT-v0.1.md"
+            ));
+        }
+    }
+
+    for required in [
+        AOS_CORE_GATE_G0_CDDL_SHA256,
+        "VERIFIED_IN_SCOPE",
+        "FREEZE = NOT_AUTHORIZED",
+        "M01–M10 = NOT_AUTHORIZED",
+    ] {
+        if !report_md.contains(required) {
+            return Err(format!(
+                "Gate G0: marcador obrigatório '{required}' ausente em AOS-CORE-CONFORMANCE-REPORT-v0.1.md"
+            ));
+        }
+    }
+
+    for ac in REQUIRED_CP_ACCEPTANCE_CRITERIA {
+        let has_pass = report_md
+            .lines()
+            .any(|line| line.contains(ac) && line.contains("| `PASS` |"));
+        if !has_pass {
+            return Err(format!(
+                "Gate G0: critério {ac} não registrado como PASS em AOS-CORE-CONFORMANCE-REPORT-v0.1.md"
+            ));
+        }
+    }
+
+    for blocker in REQUIRED_AOS_CORE_BLOCKERS
+        .iter()
+        .chain(REQUIRED_CP_BLOCKERS.iter())
+    {
+        let has_closed = report_md
+            .lines()
+            .any(|line| line.contains(blocker) && line.contains("| `CLOSED` |"));
+        if !has_closed {
+            return Err(format!(
+                "Gate G0: bloqueio {blocker} não registrado como CLOSED em AOS-CORE-CONFORMANCE-REPORT-v0.1.md"
+            ));
+        }
+    }
+
+    for (idx, line) in report_md.lines().enumerate() {
+        let lower = line.to_lowercase();
+        let forbidden_promo =
+            line.contains("FREEZE_AUTHORIZED") || line.contains("IMPLEMENTATION_AUTHORIZED");
+        if forbidden_promo
+            && !is_epistemic_prohibition_clause(&lower)
+            && !has_explicit_terminology_negation(&lower)
+        {
+            return Err(format!(
+                "violação epistêmica Gate G0 linha {}: promoção proibida sem negação explícita: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn test_aos_core_gate_g0_blockers_closure_and_epistemic_ceiling() {
+    let root = repo_root();
+    let closure_path = root.join("docs/contracts/aos-core-blockers-closure-v0.1.json");
+    let report_path = root.join("docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md");
+
+    let closure: Value =
+        serde_json::from_str(&fs::read_to_string(&closure_path).unwrap_or_else(|err| {
+            panic!(
+                "Guardrail 1: artefato normativo obrigatório ausente em {}: {err}",
+                closure_path.display()
+            )
+        }))
+        .expect("aos-core-blockers-closure-v0.1.json deve ser JSON válido");
+
+    let report_md = fs::read_to_string(&report_path).unwrap_or_else(|err| {
+        panic!(
+            "Guardrail 1: relatório populado de Gate G0 ausente em {}: {err}",
+            report_path.display()
+        )
+    });
+
+    validate_aos_core_gate_g0_closure(&closure, &report_md).unwrap_or_else(|err| {
+        panic!("fechamento do Gate G0 falhou validação fail-closed: {err}");
+    });
+
+    // Negativo 1: reabrir qualquer bloqueio AOS-CORE-B01..B12 deve falhar imediatamente.
+    let mut reopened = closure.clone();
+    reopened["aos_core_blockers"][2]["status"] = json!("OPEN");
+    assert!(
+        validate_aos_core_gate_g0_closure(&reopened, &report_md).is_err(),
+        "bloqueio AOS-CORE-B03 em OPEN deve bloquear o fechamento do Gate G0"
+    );
+
+    // Negativo 2: remover um bloqueio obrigatório (AOS-CORE-B09) deve falhar.
+    let mut missing_b09 = closure.clone();
+    missing_b09["aos_core_blockers"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|item| item.get("id").and_then(Value::as_str) != Some("AOS-CORE-B09"));
+    assert!(
+        validate_aos_core_gate_g0_closure(&missing_b09, &report_md).is_err(),
+        "ausência de AOS-CORE-B09 deve falhar validação"
+    );
+
+    // Negativo 3: reintroduzir <PENDENTE> ou OPEN (BLOCKING) no relatório deve falhar.
+    let forged_pending = format!("{report_md}\n| Extra | `<PENDENTE>` |\n");
+    assert!(
+        validate_aos_core_gate_g0_closure(&closure, &forged_pending).is_err(),
+        "reintrodução de <PENDENTE> em AOS-CORE-CONFORMANCE-REPORT-v0.1.md deve falhar"
+    );
+
+    let forged_open = format!("{report_md}\n| Extra | `OPEN (BLOCKING)` |\n");
+    assert!(
+        validate_aos_core_gate_g0_closure(&closure, &forged_open).is_err(),
+        "reintrodução de OPEN (BLOCKING) em AOS-CORE-CONFORMANCE-REPORT-v0.1.md deve falhar"
+    );
+
+    // Negativo 4: promoção indevida de FREEZE ou M01–M10 deve falhar fechado.
+    let mut forged_freeze = closure.clone();
+    forged_freeze["epistemic_policy"]["freeze"] = json!("AUTHORIZED");
+    assert!(
+        validate_aos_core_gate_g0_closure(&forged_freeze, &report_md).is_err(),
+        "promoção indevida de FREEZE deve ser rejeitada"
+    );
+
+    let mut forged_m01 = closure;
+    forged_m01["epistemic_policy"]["m01_m10_implementation"] = json!("AUTHORIZED");
+    assert!(
+        validate_aos_core_gate_g0_closure(&forged_m01, &report_md).is_err(),
+        "promoção indevida de M01–M10 deve ser rejeitada"
+    );
+}
+
 const AOS_CONFORMANCE_JSON_BEGIN: &str = "<!-- BEGIN: aos-core-conformance-evidence-json -->";
 const AOS_CONFORMANCE_JSON_END: &str = "<!-- END: aos-core-conformance-evidence-json -->";
 
@@ -1990,6 +2333,7 @@ fn validate_aos_core_conformance_report(
     expected_fixtures_sha256: &str,
     expected_vectors_sha256: &str,
     expected_fixtures_merkle_sha256: &str,
+    expected_blockers_closure_sha256: &str,
 ) -> Result<(), String> {
     if evidence.get("schema_version").and_then(Value::as_str)
         != Some("aos.core.conformance.report.v0.1")
@@ -2019,6 +2363,16 @@ fn validate_aos_core_conformance_report(
         != Some(expected_fixtures_merkle_sha256)
     {
         return Err("fixtures_merkle_sha256 divergente do manifesto das 46 fixtures".to_string());
+    }
+    if evidence
+        .get("blockers_closure_sha256")
+        .and_then(Value::as_str)
+        != Some(expected_blockers_closure_sha256)
+    {
+        return Err(
+            "blockers_closure_sha256 divergente do arquivo aos-core-blockers-closure-v0.1.json"
+                .to_string(),
+        );
     }
     if evidence.get("fixtures_total").and_then(Value::as_u64) != Some(46)
         || evidence.get("json_hex_fixtures").and_then(Value::as_u64) != Some(0)
@@ -2068,19 +2422,10 @@ fn validate_aos_core_conformance_report(
         .get("cp_ac_status")
         .and_then(Value::as_object)
         .ok_or_else(|| "cp_ac_status ausente".to_string())?;
-    for id in [
-        "CP-AC01", "CP-AC02", "CP-AC03", "CP-AC04", "CP-AC05", "CP-AC06",
-    ] {
-        if cp_ac.get(id).and_then(Value::as_str) != Some("PASS") {
+    for id in REQUIRED_CP_ACCEPTANCE_CRITERIA {
+        if cp_ac.get(*id).and_then(Value::as_str) != Some("PASS") {
             return Err(format!(
-                "critério criptográfico/CDDL {id} deve estar em PASS"
-            ));
-        }
-    }
-    for id in ["CP-AC07", "CP-AC08", "CP-AC09", "CP-AC10"] {
-        if cp_ac.get(id).and_then(Value::as_str) != Some("OPEN") {
-            return Err(format!(
-                "critério {id} deve permanecer OPEN até fechamento de CP-B07/CP-B09"
+                "critério {id} deve estar em PASS no Gate G0 fechado"
             ));
         }
     }
@@ -2089,19 +2434,26 @@ fn validate_aos_core_conformance_report(
         .get("open_blocking_items")
         .and_then(Value::as_object)
         .ok_or_else(|| "open_blocking_items ausente".to_string())?;
-    for blocker in ["CP-B07", "CP-B09", "CP-B12"] {
-        if blockers.get(blocker).and_then(Value::as_str) != Some("OPEN (BLOCKING)") {
-            return Err(format!(
-                "bloqueio obrigatório {blocker} deve permanecer explicitamente em OPEN (BLOCKING)"
-            ));
-        }
+    if !blockers.is_empty() {
+        return Err(format!(
+            "open_blocking_items deve estar vazio após fechamento do Gate G0 (obtido: {blockers:?})"
+        ));
     }
 
+    if evidence.get("epistemic_status").and_then(Value::as_str) != Some("VERIFIED_IN_SCOPE") {
+        return Err(
+            "epistemic_status deve ser VERIFIED_IN_SCOPE após fechamento do Gate G0".into(),
+        );
+    }
     if evidence.get("freeze").and_then(Value::as_str) != Some("NOT_AUTHORIZED")
         || evidence.get("implementation").and_then(Value::as_str) != Some("NOT_AUTHORIZED")
+        || evidence
+            .get("m01_m10_implementation")
+            .and_then(Value::as_str)
+            != Some("NOT_AUTHORIZED")
     {
         return Err(
-            "violação epistêmica Gate G0: freeze e implementation devem permanecer NOT_AUTHORIZED enquanto houver bloqueios abertos"
+            "violação epistêmica Gate G0: freeze, implementation e m01_m10_implementation devem permanecer NOT_AUTHORIZED"
                 .to_string(),
         );
     }
@@ -2135,7 +2487,7 @@ fn test_aos_core_conformance_report_hash_parity() {
     assert!(template_md.contains(AOS_CONFORMANCE_JSON_BEGIN));
     assert!(template_md.contains(AOS_CONFORMANCE_JSON_END));
 
-    // 2. Computar SHA-256 reais de CDDL, fixtures, vectors e manifesto das 46 fixtures
+    // 2. Computar SHA-256 reais de CDDL, fixtures, vectors, blockers closure e manifesto das 46 fixtures
     let cddl_bytes = fs::read(root.join("docs/contracts/aos-core-v0.1.cddl"))
         .expect("aos-core-v0.1.cddl deve existir");
     let actual_cddl_sha256 = sha256_hex_bytes(&cddl_bytes);
@@ -2147,6 +2499,10 @@ fn test_aos_core_conformance_report_hash_parity() {
     let vectors_bytes = fs::read(root.join("docs/contracts/vectors/aos-cp-vectors-v0.1.json"))
         .expect("aos-cp-vectors-v0.1.json deve existir");
     let actual_vectors_sha256 = sha256_hex_bytes(&vectors_bytes);
+
+    let closure_bytes = fs::read(root.join("docs/contracts/aos-core-blockers-closure-v0.1.json"))
+        .expect("aos-core-blockers-closure-v0.1.json deve existir");
+    let actual_blockers_closure_sha256 = sha256_hex_bytes(&closure_bytes);
 
     let fixtures_doc: Value = serde_json::from_slice(&fixtures_bytes)
         .expect("aos-cp-fixtures-v0.1.json deve ser JSON válido");
@@ -2191,6 +2547,7 @@ fn test_aos_core_conformance_report_hash_parity() {
         &actual_fixtures_sha256,
         &actual_vectors_sha256,
         &actual_fixtures_merkle_sha256,
+        &actual_blockers_closure_sha256,
     )
     .expect("paridade de hashes e disciplina epistêmica do relatório Gate G0 deve passar");
 
@@ -2205,23 +2562,25 @@ fn test_aos_core_conformance_report_hash_parity() {
             &actual_fixtures_sha256,
             &actual_vectors_sha256,
             &actual_fixtures_merkle_sha256,
+            &actual_blockers_closure_sha256,
         )
         .is_err(),
         "cddl_sha256 divergente deve falhar fechado"
     );
 
-    let mut closed_b07 = evidence.clone();
-    closed_b07["open_blocking_items"]["CP-B07"] = json!("CLOSED");
+    let mut reopened_b07 = evidence.clone();
+    reopened_b07["open_blocking_items"]["CP-B07"] = json!("OPEN (BLOCKING)");
     assert!(
         validate_aos_core_conformance_report(
-            &closed_b07,
+            &reopened_b07,
             &actual_cddl_sha256,
             &actual_fixtures_sha256,
             &actual_vectors_sha256,
             &actual_fixtures_merkle_sha256,
+            &actual_blockers_closure_sha256,
         )
         .is_err(),
-        "fechamento indevido de CP-B07 deve falhar fechado"
+        "reabertura de bloqueio CP-B07 em relatório fechado deve falhar fechado"
     );
 
     let mut forged_freeze = evidence;
@@ -2233,9 +2592,392 @@ fn test_aos_core_conformance_report_hash_parity() {
             &actual_fixtures_sha256,
             &actual_vectors_sha256,
             &actual_fixtures_merkle_sha256,
+            &actual_blockers_closure_sha256,
         )
         .is_err(),
         "promoção indevida de freeze para AUTHORIZED deve falhar fechado"
+    );
+}
+
+fn valid_agi_go_resource_governance_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.resource_governance.v0.1",
+        "contract_id": "AGI-GO-RESOURCE-GOVERNANCE-001",
+        "governance_policy_id": "agi-go-lineage-budget-policy-001",
+        "lineage_id": "lineage-root-001",
+        "root_agent_id": "agent-root-001",
+        "parent_agent_id": null,
+        "delegation_depth": 0,
+        "max_delegation_depth": 4,
+        "budget_conservation": {
+            "invariant_id": "AGI-GO-I05",
+            "formula": "B_descendentes <= B_linhagem",
+            "accounting_unit": "COMPUTE_UNITS",
+            "lineage_budget_ceiling": 1000,
+            "parent_reserved_budget": 250,
+            "descendants_allocated_budget": 600,
+            "remaining_budget": 150,
+            "allow_delegation_budget_expansion": false,
+            "allow_unaccounted_spawn": false,
+            "overflow_policy": "FAIL_CLOSED_DENY",
+            "verdict": "CONSERVED_ALLOW",
+            "denial_reasons": [],
+            "descendant_allocations": [
+                {
+                    "agent_id": "agent-child-001",
+                    "parent_agent_id": "agent-root-001",
+                    "lineage_id": "lineage-root-001",
+                    "delegation_depth": 1,
+                    "allocated_budget": 400,
+                    "sub_delegable": true
+                },
+                {
+                    "agent_id": "agent-child-002",
+                    "parent_agent_id": "agent-root-001",
+                    "lineage_id": "lineage-root-001",
+                    "delegation_depth": 1,
+                    "allocated_budget": 200,
+                    "sub_delegable": false
+                }
+            ]
+        },
+        "sandbox_isolation_amendment": "DEFERRED_TO_V0_2_AGI_GO_I03_M22",
+        "epistemic_local_equals_verified": false,
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+        "resource_policy_ref": "aos-resource-policy-001",
+        "intent_record_ref": "aos-intent-record-001",
+        "immutable_contract_refs": {
+            "resource_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        },
+        "evidence_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    })
+}
+
+fn validate_agi_go_lineage_budget_conservation(
+    schema: &Value,
+    instance: &Value,
+    label: &str,
+) -> Result<(), String> {
+    validate_against_schema(schema, instance, label)?;
+
+    let root_lineage = instance["lineage_id"]
+        .as_str()
+        .ok_or_else(|| format!("{label}: lineage_id ausente"))?;
+    let delegation_depth = instance["delegation_depth"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: delegation_depth inválido"))?;
+    let max_delegation_depth = instance["max_delegation_depth"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: max_delegation_depth inválido"))?;
+
+    let bc = &instance["budget_conservation"];
+    let ceiling = bc["lineage_budget_ceiling"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: lineage_budget_ceiling inválido"))?;
+    let parent_reserved = bc["parent_reserved_budget"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: parent_reserved_budget inválido"))?;
+    let descendants_allocated = bc["descendants_allocated_budget"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: descendants_allocated_budget inválido"))?;
+    let remaining = bc["remaining_budget"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: remaining_budget inválido"))?;
+    let verdict = bc["verdict"]
+        .as_str()
+        .ok_or_else(|| format!("{label}: verdict inválido"))?;
+    let descendants = bc["descendant_allocations"]
+        .as_array()
+        .ok_or_else(|| format!("{label}: descendant_allocations inválido"))?;
+
+    let mut descendants_sum = 0u64;
+    let mut depth_overflow = delegation_depth > max_delegation_depth;
+    for (idx, desc) in descendants.iter().enumerate() {
+        let desc_lineage = desc["lineage_id"]
+            .as_str()
+            .ok_or_else(|| format!("{label}: descendant_allocations[{idx}].lineage_id ausente"))?;
+        if desc_lineage != root_lineage {
+            return Err(format!(
+                "{label}: violação AGI-GO-I05 — descendente[{idx}] pertence à linhagem '{desc_lineage}' divergente de '{root_lineage}'"
+            ));
+        }
+        let desc_depth = desc["delegation_depth"].as_u64().ok_or_else(|| {
+            format!("{label}: descendant_allocations[{idx}].delegation_depth inválido")
+        })?;
+        if desc_depth <= delegation_depth {
+            return Err(format!(
+                "{label}: violação AGI-GO-I05 — descendente[{idx}] deve ter delegation_depth ({desc_depth}) > raiz ({delegation_depth})"
+            ));
+        }
+        if desc_depth > max_delegation_depth {
+            depth_overflow = true;
+        }
+        let alloc = desc["allocated_budget"].as_u64().ok_or_else(|| {
+            format!("{label}: descendant_allocations[{idx}].allocated_budget inválido")
+        })?;
+        descendants_sum = descendants_sum.checked_add(alloc).ok_or_else(|| {
+            format!("{label}: overflow aritmético ao somar descendant_allocations")
+        })?;
+    }
+
+    if descendants_sum != descendants_allocated {
+        return Err(format!(
+            "{label}: violação AGI-GO-I05 — soma das sub-alocações ({descendants_sum}) difere de descendants_allocated_budget ({descendants_allocated})"
+        ));
+    }
+
+    let total_committed = parent_reserved.checked_add(descendants_allocated);
+    let budget_overflow = descendants_allocated > ceiling
+        || total_committed.is_none_or(|committed| committed > ceiling);
+
+    match verdict {
+        "CONSERVED_ALLOW" => {
+            if depth_overflow {
+                return Err(format!(
+                    "{label}: violação AGI-GO-I05 — CONSERVED_ALLOW proibido quando delegation_depth excede max_delegation_depth ({max_delegation_depth})"
+                ));
+            }
+            if budget_overflow {
+                return Err(format!(
+                    "{label}: violação AGI-GO-I05 — B_descendentes ({descendants_allocated}) ou total comprometido excede B_linhagem ({ceiling})"
+                ));
+            }
+            let total_accounted = total_committed
+                .and_then(|c| c.checked_add(remaining))
+                .ok_or_else(|| {
+                    format!("{label}: overflow aritmético na conservação de orçamento")
+                })?;
+            if total_accounted != ceiling {
+                return Err(format!(
+                    "{label}: violação AGI-GO-I05 — conservação exata quebrada (parent_reserved + descendants_allocated + remaining = {total_accounted} != ceiling {ceiling})"
+                ));
+            }
+        }
+        "OVERFLOW_DENY" => {
+            if !budget_overflow && !depth_overflow {
+                return Err(format!(
+                    "{label}: OVERFLOW_DENY exige condição real de estouro de orçamento ou profundidade"
+                ));
+            }
+            if remaining != 0 {
+                return Err(format!(
+                    "{label}: OVERFLOW_DENY deve declarar remaining_budget == 0 (obtido {remaining})"
+                ));
+            }
+        }
+        "INDETERMINATE_DENY" => {}
+        other => {
+            return Err(format!("{label}: veredito desconhecido '{other}'"));
+        }
+    }
+
+    Ok(())
+}
+
+/// Valida o contrato fechado `AGI-GO-RESOURCE-GOVERNANCE-001` (v0.1.0), garantindo
+/// exclusivamente a conservação de orçamento por linhagem (`AGI-GO-I05`: `B_descendentes <= B_linhagem`)
+/// e mantendo os parâmetros de isolamento de sandbox (`AGI-GO-I03`/`M22`) diferidos para a emenda v0.2.
+#[test]
+fn test_agi_go_resource_governance_001_budget_conservation() {
+    let schema = load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json");
+
+    // 1. Invariantes estruturais, metadados normativos, diferimento v0.2 e fechamento recursivo.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-RESOURCE-GOVERNANCE-001 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json"),
+        "AGI-GO-RESOURCE-GOVERNANCE-001 deve declarar $id canônico"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-RESOURCE-GOVERNANCE-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/version")
+            .and_then(Value::as_str),
+        Some("0.1.0")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED_DRAFT"),
+        "AGI-GO-RESOURCE-GOVERNANCE-001 não pode ser promovido automaticamente de SPECIFIED_DRAFT"
+    );
+    let invariants: Vec<&str> = schema
+        .pointer("/x-aos-contract/invariants")
+        .and_then(Value::as_array)
+        .expect("x-aos-contract.invariants deve ser array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        invariants.contains(&"AGI-GO-I05"),
+        "schema deve declarar o invariante obrigatório AGI-GO-I05"
+    );
+    let deferred: Vec<&str> = schema
+        .pointer("/x-aos-contract/deferred_to_v0_2")
+        .and_then(Value::as_array)
+        .expect("x-aos-contract.deferred_to_v0_2 deve ser array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        deferred.contains(&"AGI-GO-I03") && deferred.contains(&"M22"),
+        "isolamento de sandbox (AGI-GO-I03/M22) deve permanecer explicitamente diferido para v0.2"
+    );
+    assert_all_object_nodes_closed(&schema, "AGI-GO-RESOURCE-GOVERNANCE-001");
+
+    // 2. Fixtures positivas: conservação válida (CONSERVED_ALLOW) e recusa fail-closed em estouro (OVERFLOW_DENY).
+    let valid_conserved = valid_agi_go_resource_governance_payload();
+    validate_agi_go_lineage_budget_conservation(
+        &schema,
+        &valid_conserved,
+        "AGI-GO-RESOURCE-GOVERNANCE-001:conserved_allow",
+    )
+    .expect("payload canônico com conservação de orçamento por linhagem deve ser aceito");
+
+    let mut valid_overflow_deny = valid_agi_go_resource_governance_payload();
+    valid_overflow_deny["budget_conservation"]["descendants_allocated_budget"] = json!(1100);
+    valid_overflow_deny["budget_conservation"]["remaining_budget"] = json!(0);
+    valid_overflow_deny["budget_conservation"]["verdict"] = json!("OVERFLOW_DENY");
+    valid_overflow_deny["budget_conservation"]["denial_reasons"] =
+        json!(["AGI-GO-I05: soma de descendentes (1100) excede B_linhagem (1000)"]);
+    valid_overflow_deny["budget_conservation"]["descendant_allocations"][0]["allocated_budget"] =
+        json!(900);
+    validate_agi_go_lineage_budget_conservation(
+        &schema,
+        &valid_overflow_deny,
+        "AGI-GO-RESOURCE-GOVERNANCE-001:overflow_deny",
+    )
+    .expect("estouro de orçamento recusado em modo fail-closed (OVERFLOW_DENY) deve ser aceito");
+
+    // 3. Fixtures negativas fail-closed (AGI-GO-I05 e escopo v0.1).
+    let mut allow_expansion = valid_agi_go_resource_governance_payload();
+    allow_expansion["budget_conservation"]["allow_delegation_budget_expansion"] = json!(true);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &allow_expansion,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:expansion_true",
+        )
+        .is_err(),
+        "AGI-GO-I05: allow_delegation_budget_expansion=true deve ser rejeitado"
+    );
+
+    let mut allow_unaccounted = valid_agi_go_resource_governance_payload();
+    allow_unaccounted["budget_conservation"]["allow_unaccounted_spawn"] = json!(true);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &allow_unaccounted,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:unaccounted_spawn",
+        )
+        .is_err(),
+        "AGI-GO-I05: allow_unaccounted_spawn=true deve ser rejeitado"
+    );
+
+    let mut overflow_allow_bypass = valid_agi_go_resource_governance_payload();
+    overflow_allow_bypass["budget_conservation"]["descendants_allocated_budget"] = json!(1050);
+    overflow_allow_bypass["budget_conservation"]["remaining_budget"] = json!(0);
+    overflow_allow_bypass["budget_conservation"]["descendant_allocations"][0]["allocated_budget"] =
+        json!(850);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &overflow_allow_bypass,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:overflow_allow_bypass",
+        )
+        .is_err(),
+        "AGI-GO-I05: B_descendentes > B_linhagem nunca pode receber CONSERVED_ALLOW"
+    );
+
+    let mut mismatched_sum = valid_agi_go_resource_governance_payload();
+    mismatched_sum["budget_conservation"]["descendant_allocations"][1]["allocated_budget"] =
+        json!(250);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &mismatched_sum,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:mismatched_sum",
+        )
+        .is_err(),
+        "AGI-GO-I05: divergência entre soma de descendentes e descendants_allocated_budget deve falhar fechado"
+    );
+
+    let mut cross_lineage = valid_agi_go_resource_governance_payload();
+    cross_lineage["budget_conservation"]["descendant_allocations"][0]["lineage_id"] =
+        json!("lineage-foreign-999");
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &cross_lineage,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:cross_lineage",
+        )
+        .is_err(),
+        "AGI-GO-I05: descendente de outra linhagem deve ser rejeitado"
+    );
+
+    let mut premature_sandbox_param = valid_agi_go_resource_governance_payload();
+    premature_sandbox_param["sandbox_isolation"] = json!({
+        "seccomp_profile": "strict",
+        "cgroups_v2_enforced": true
+    });
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &premature_sandbox_param,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:premature_sandbox_v0_1",
+        )
+        .is_err(),
+        "escopo v0.1 deve rejeitar parâmetros prematuros de isolamento de sandbox (AGI-GO-I03/M22 diferidos para v0.2)"
+    );
+
+    let mut altered_amendment_marker = valid_agi_go_resource_governance_payload();
+    altered_amendment_marker["sandbox_isolation_amendment"] = json!("INCLUDED_IN_V0_1");
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &altered_amendment_marker,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:bad_amendment_marker",
+        )
+        .is_err(),
+        "sandbox_isolation_amendment deve permanecer estritamente DEFERRED_TO_V0_2_AGI_GO_I03_M22 na v0.1"
+    );
+
+    let mut silent_overflow_deny = valid_overflow_deny;
+    silent_overflow_deny["budget_conservation"]["denial_reasons"] = json!([]);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &silent_overflow_deny,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:silent_overflow_deny",
+        )
+        .is_err(),
+        "OVERFLOW_DENY sem denial_reasons deve ser rejeitado em modo fail-closed"
+    );
+
+    let mut forged_epistemic = valid_agi_go_resource_governance_payload();
+    forged_epistemic["epistemic_local_equals_verified"] = json!(true);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &forged_epistemic,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:forged_epistemic",
+        )
+        .is_err(),
+        "disciplina epistêmica: epistemic_local_equals_verified=true deve ser rejeitado"
     );
 }
 

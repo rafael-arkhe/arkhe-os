@@ -1,0 +1,465 @@
+{
+  "schema_version": "aos.kernel.open.decisions.register.v0.1",
+  "document_id": "ARKHE-OS-KERNEL-OPEN-DECISIONS-REGISTER-v0.1",
+  "version": "0.1.0-draft",
+  "loop_id": "dHi93Ie89Sc",
+  "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+  "normative_state": "OPEN_DECISIONS_REGISTER_DRAFT",
+  "hardware_selection_status": "NOT_SELECTED",
+  "locks": {
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "PRODUCTION_CONFIG": "NOT_GENERATED",
+    "BUILD": "NOT_AUTHORIZED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "FREEZE": "NOT_AUTHORIZED"
+  },
+  "lock_tokens": [
+    "IMPLEMENTATION = NOT_AUTHORIZED",
+    "PRODUCTION_CONFIG = NOT_GENERATED",
+    "BUILD = NOT_AUTHORIZED",
+    "TESTS = NOT_RUN",
+    "HOMOLOGATION = NOT_ESTABLISHED",
+    "FREEZE = NOT_AUTHORIZED"
+  ],
+  "source_contracts": {
+    "threat_model": "docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md",
+    "security_baseline": "docs/contracts/kernel-security-baseline-v0.1.json",
+    "unified_source_tree": "docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md",
+    "boot_integrity_contract": "docs/contracts/ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1.md"
+  },
+  "decisions": [
+    {
+      "decision_id": "D01",
+      "adr_id": "ADR-KSB-001",
+      "blocker_id": "KSB-B01",
+      "platform_decision_id": "AK-PD-02",
+      "status": "PENDING",
+      "title": "Plataforma de hardware de referência mínima (AOS-HW-REF-001, arquiteturas de CPU, TPM 2.0 e IOMMU)",
+      "planes": ["P1", "P2"],
+      "alternatives": [
+        "Perfil primário x86_64 com Intel VT-d / AMD-Vi e TPM 2.0 discreto (dTPM) sob AOS-HW-REF-001",
+        "Perfil dual x86_64 + aarch64 (ARM SMMU + fTPM/dTPM) com requisitos mínimos de SMAP/SMEP/PAN/PAC",
+        "Perfil multi-arquitetura incluindo riscv64 após maturidade de IOMMU e raiz de confiança verificável"
+      ],
+      "residual_risk": "RR02/RR03 — Heterogeneidade de firmware e microarquitetura pode expor canais laterais ou lacunas de IOMMU fora do perfil homologado.",
+      "required_evidence": [
+        "KSB-EV-03",
+        "BIC-E01",
+        "KDOC-14 (Perfil de Hardware de Referência e Plataforma)"
+      ],
+      "approver": "Comitê de Arquitetura de Hardware e Trust Kernel (Arkhe-OS)",
+      "kdoc_refs": ["KDOC-02", "KDOC-04", "KDOC-05", "KDOC-14"]
+    },
+    {
+      "decision_id": "D02",
+      "adr_id": "ADR-KSB-002",
+      "blocker_id": "KSB-B02",
+      "platform_decision_id": "AK-PD-03",
+      "status": "PENDING",
+      "title": "Cadeia de boot confiável (UEFI Secure Boot, Measured Boot, UKI e política de lockdown do kernel)",
+      "planes": ["P2", "P3"],
+      "alternatives": [
+        "UEFI Secure Boot enforcing com Unified Kernel Image (UKI) assinada e medição completa de fases A–F",
+        "UEFI Secure Boot enforcing com bootloader verificado + kernel + initramfs assinados separadamente",
+        "Perfil embarcado com raiz de confiança verificada de silício sem dependência de UEFI comercial"
+      ],
+      "residual_risk": "RR03 — Comprometimento de firmware UEFI proprietário ou erro na cerimônia PK/KEK/db/dbx compromete a raiz inicial de medição.",
+      "required_evidence": [
+        "KSB-EV-04",
+        "KSB-EV-06",
+        "BIC-E02",
+        "BIC-E04"
+      ],
+      "approver": "Líder de Integridade de Boot e Segurança de Plataforma",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-06", "KDOC-14"]
+    },
+    {
+      "decision_id": "D03",
+      "adr_id": "ADR-KSB-003",
+      "blocker_id": "KSB-B03",
+      "platform_decision_id": "AK-PD-01",
+      "status": "PENDING",
+      "title": "Política da série Linux 6.18.y LTS, critério de congelamento de patchlevel e combinação MAC + Landlock + seccomp",
+      "planes": ["P3", "P8"],
+      "alternatives": [
+        "Acompanhamento contínuo da trilha Linux 6.18.y LTS com rebase automatizado de CVEs e congelamento apenas por release homologado",
+        "Congelamento de patchlevel por janela trimestral com backport seletivo auditado de correções críticas",
+        "Trilha LTS dual (estável + candidata) com validação diferencial obrigatória antes de promoção"
+      ],
+      "residual_risk": "RR01 — Atraso na absorção de correções LTS amplia janela de exposição a vulnerabilidades 0-day em ring 0.",
+      "required_evidence": [
+        "KSB-EV-01",
+        "KSB-EV-02",
+        "KDOC-15 (Especificação de Build Reproduzível e Toolchain)"
+      ],
+      "approver": "Comitê de Manutenção do Substrato Linux LTS e Segurança",
+      "kdoc_refs": ["KDOC-02", "KDOC-04", "KDOC-05", "KDOC-15"]
+    },
+    {
+      "decision_id": "D04",
+      "adr_id": "ADR-KSB-004",
+      "blocker_id": "KSB-B04",
+      "platform_decision_id": "AK-PD-07",
+      "status": "PENDING",
+      "title": "Governança do perfil kconfig pós-gate, modo Kernel Lockdown e restrição de io_uring / eBPF",
+      "planes": ["P3"],
+      "alternatives": [
+        "Lockdown em modo confidentiality com io_uring desabilitado globalmente e eBPF não privilegiado bloqueado",
+        "Lockdown em modo integrity com io_uring bloqueado via seccomp para workloads TD7 e eBPF restrito a telemetria assinada",
+        "Perfis kconfig distintos por classe de nó (estrito para produção, instrumentado isolado para laboratório)"
+      ],
+      "residual_risk": "RR01/RR09 — Superfície residual em syscalls complexas ou impacto de desempenho ao desabilitar subsistemas assíncronos.",
+      "required_evidence": [
+        "KSB-EV-02",
+        "KSB-EV-07",
+        "KDOC-13 (Perfil de Syscalls, Seccomp, Landlock e Recursos)"
+      ],
+      "approver": "Arquiteto de Hardening de Kernel e Revisão Adversarial",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-13"]
+    },
+    {
+      "decision_id": "D05",
+      "adr_id": "ADR-KSB-005",
+      "blocker_id": "KSB-B05",
+      "platform_decision_id": "AK-PD-08",
+      "status": "PENDING",
+      "title": "Seleção do motor MAC (SELinux vs. AppArmor), ordem de empilhamento LSM e propagação de ProcessStartIdentity",
+      "planes": ["P4", "P7"],
+      "alternatives": [
+        "SELinux em modo enforcing empilhado com arkhe/lsm/, Landlock, Lockdown e Yama",
+        "AppArmor em modo enforcing com perfis versionados empilhado com arkhe/lsm/ e Landlock",
+        "Empilhamento minimalista arkhe/lsm/ + Landlock + Lockdown sem LSM monolítico adicional (avaliar lacunas de rotulagem)"
+      ],
+      "residual_risk": "RR05 — Complexidade excessiva de política MAC pode induzir erros humanos de rotulagem ou exceções permissivas.",
+      "required_evidence": [
+        "KSB-EV-10",
+        "KDOC-09 (Especificação da Interface LSM e Hooks Arkhe)",
+        "KDOC-10 (Especificação da Ponte de Capability e Identidade)"
+      ],
+      "approver": "Líder de Confinamento LSM e Autoridade de Identidade",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-09", "KDOC-10"]
+    },
+    {
+      "decision_id": "D06",
+      "adr_id": "ADR-KSB-006",
+      "blocker_id": "KSB-B06",
+      "platform_decision_id": "AK-PD-10",
+      "status": "PENDING",
+      "title": "Piso de ABI Landlock, perfil de namespaces/cgroups v2 e reserva garantida para Effect Ledger e Containment Manager",
+      "planes": ["P4", "P5", "P9"],
+      "alternatives": [
+        "Hierarquia dedicada cgroups v2 com fatias isoladas e reserva mínima garantida de CPU/memória/disco para TD5 + Landlock ABI >= v5",
+        "Cotas estáticas por classe de agente com oom_score_adj protegido e partição física separada para WAL/ledger",
+        "Modelo híbrido de cgroups v2 + Landlock + seccomp-bpf com teto de linhagem B_descendentes <= B_linhagem"
+      ],
+      "residual_risk": "RR04/RR07 — Contenção extrema sob enxame de réplicas pode ainda gerar degradação de latência em recursos compartilhados.",
+      "required_evidence": [
+        "KSB-EV-11",
+        "KSB-EV-12",
+        "KDOC-13 (Perfil de Syscalls, Seccomp, Landlock e Recursos)"
+      ],
+      "approver": "Comitê de Isolamento de Recursos e Confiabilidade SRE",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-13"]
+    },
+    {
+      "decision_id": "D07",
+      "adr_id": "ADR-KSB-007",
+      "blocker_id": "KSB-B07",
+      "platform_decision_id": "AK-PD-04",
+      "status": "PENDING",
+      "title": "Isolamento de drivers críticos, política de dispositivos removíveis/USB e raiz de confiança de hardware (TPM / TEE)",
+      "planes": ["P5"],
+      "alternatives": [
+        "TPM 2.0 discreto (dTPM) obrigatório + bloqueio default-deny de dispositivos USB/Thunderbolt não autorizados",
+        "Suporte a dTPM ou fTPM homologado com lista branca criptográfica de drivers e barramento externo restrito",
+        "Execução com vTPM auditado apenas em ambiente de laboratório/CI (proibido para homologação de produção)"
+      ],
+      "residual_risk": "RR03/RR10 — Periféricos maliciosos ou firmware de controlador podem operar fora do perímetro mediado pelo kernel.",
+      "required_evidence": [
+        "KSB-EV-14",
+        "BIC-E01",
+        "KDOC-14 (Perfil de Hardware de Referência e Plataforma)"
+      ],
+      "approver": "Comitê de Segurança de Hardware e Drivers",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-06", "KDOC-14"]
+    },
+    {
+      "decision_id": "D08",
+      "adr_id": "ADR-KSB-008",
+      "blocker_id": "KSB-B08",
+      "platform_decision_id": "AK-PD-11",
+      "status": "PENDING",
+      "title": "Transporte autenticado da ABI Kernel ↔ Userspace (AOS-IPC-001), fronteira CAP_* vs. AOS-AUTH-001 e trava pós-boot de módulos",
+      "planes": ["P6"],
+      "alternatives": [
+        "Generic Netlink versionado + ring buffer dedicado com backpressure fail-closed e UDS autenticado (SO_PEERCRED + COSE_Sign1)",
+        "Dispositivo de caractere dedicado (/dev/arkhe*) com política LSM restrita e envelopes AOS-CBOR-C14N-1",
+        "Separação em dois canais: ring buffer somente leitura para auditoria/atestação e UDS autenticado para controle"
+      ],
+      "residual_risk": "RR09 — Sobrecarga de serialização e contrapressão fail-closed pode impactar vazão sob picos de auditoria.",
+      "required_evidence": [
+        "KSB-EV-08",
+        "KSB-EV-13",
+        "KDOC-10 (Especificação da Ponte de Capability e Identidade)",
+        "KDOC-12 (Especificação do Canal Kernel ↔ Userspace e Auditoria)"
+      ],
+      "approver": "Arquiteto de Protocolos IPC e Autoridade (AOS-AUTH-001)",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-10", "KDOC-12"]
+    },
+    {
+      "decision_id": "D09",
+      "adr_id": "ADR-KSB-009",
+      "blocker_id": "KSB-B09",
+      "platform_decision_id": "AK-PD-05",
+      "status": "PENDING",
+      "title": "Política de restrição BPF, enforcement de egresso default-deny e alocação normativa de PCRs e hash banks",
+      "planes": ["P6", "P8"],
+      "alternatives": [
+        "nftables em namespace dedicado + proxy autenticado para egresso default-deny, com BPF não privilegiado desabilitado e PCRs SHA-256/SHA-384 (atualmente NOT_SELECTED)",
+        "eBPF assinado restrito ao plano de controle de rede (sem CAP_BPF em workloads) + alocação padronizada TCG PC Client de PCRs",
+        "Composição nftables + LSM socket hooks em arkhe/ipc_guard/ com banco duplo de hashes após fechamento de KBI-ADR-004"
+      ],
+      "residual_risk": "RR04 — Canais ocultos de baixa largura de banda (temporização/DNS permitido) permanecem fora de eliminação absoluta.",
+      "required_evidence": [
+        "KSB-EV-09",
+        "BIC-E09",
+        "KDOC-12 (Especificação do Canal Kernel ↔ Userspace e Auditoria)"
+      ],
+      "approver": "Líder de Segurança de Rede, eBPF e Atestação",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-06", "KDOC-07", "KDOC-12"]
+    },
+    {
+      "decision_id": "D10",
+      "adr_id": "ADR-KSB-010",
+      "blocker_id": "KSB-B10",
+      "platform_decision_id": "AK-PD-06",
+      "status": "PENDING",
+      "title": "Custódia de chaves privadas (AOS-AUTH-001, assinatura de kernel/módulos, trust anchors, trilha PQC FIPS 204) e IOMMU estrito",
+      "planes": ["P1", "P7"],
+      "alternatives": [
+        "Custódia em HSM/KMS offline para chaves raiz + TPM 2.0 selado para chaves de sessão local + IOMMU strict sem passthrough",
+        "Processo isolado dedicado em TD3 apoiado por enclave/TPM com rotação periódica e assinatura híbrida Ed25519 + ML-DSA (FIPS 204)",
+        "Custódia distribuída com quórum multi-parte para trust anchors de release e revogação monotônica"
+      ],
+      "residual_risk": "RR08/RR11 — Colusão na governança de chaves ou coerção institucional sobre custodiantes externos (T-INST).",
+      "required_evidence": [
+        "KSB-EV-04",
+        "KSB-EV-14",
+        "BIC-E03"
+      ],
+      "approver": "Comitê de Criptografia, Custódia PKI/PQC e Segurança",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-06", "KDOC-07", "KDOC-14"]
+    },
+    {
+      "decision_id": "D11",
+      "adr_id": "ADR-KSB-011",
+      "blocker_id": "KSB-B11",
+      "platform_decision_id": "AK-PD-14",
+      "status": "PENDING",
+      "title": "Segregação de serviços privilegiados, fonte confiável de relógio monotônico e perfil de escalonamento/latência (PREEMPT)",
+      "planes": ["P3", "P7", "P10"],
+      "alternatives": [
+        "PREEMPT_VOLUNTARY com serviços segregados em usuários dedicados e CLOCK_BOOTTIME/TPM tick counter contra clock skew",
+        "PREEMPT completo para reduzir latência de acionamento do kill-switch e revogação de capacidades",
+        "PREEMPT_RT restrito a perfis de tempo real/robótica após validação de compatibilidade com hooks LSM"
+      ],
+      "residual_risk": "RR09 — Compromisso entre determinismo de latência do kill-switch e vazão de workloads intensivos.",
+      "required_evidence": [
+        "KSB-EV-15",
+        "KDOC-11 (Especificação de Contenção, Quarentena e Kill-Switch)",
+        "KDOC-14 (Perfil de Hardware de Referência e Plataforma)"
+      ],
+      "approver": "Arquiteto de Runtime de Sistema e Confiabilidade",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-11", "KDOC-14"]
+    },
+    {
+      "decision_id": "D12",
+      "adr_id": "ADR-KSB-012",
+      "blocker_id": "KSB-B12",
+      "platform_decision_id": "AK-PD-09",
+      "status": "PENDING",
+      "title": "Estratégia de initramfs, rootfs (dm-verity/fs-verity), armazenamento cifrado LUKS2 e acoplamento ActionGate ↔ ExecutionBroker",
+      "planes": ["P7", "P8"],
+      "alternatives": [
+        "rootfs somente leitura com dm-verity + partição de estado em LUKS2/dm-integrity selada por PCR + digest canônico de argumentos entre ActionGate e ExecutionBroker",
+        "composefs + fs-verity sobre partições A/B + LUKS2 AEAD com revalidação independente de capability no ExecutionBroker",
+        "initramfs mínimo verificado em UKI com montagem estritamente imutável e bloqueio de fallback em texto claro"
+      ],
+      "residual_risk": "RR06/RR09 — Custo síncrono de integridade/fsync e risco de estado UNCONFIRMED em falhas externas não idempotentes.",
+      "required_evidence": [
+        "KSB-EV-16",
+        "BIC-E07",
+        "BIC-E08",
+        "KDOC-10 (Especificação da Ponte de Capability e Identidade)"
+      ],
+      "approver": "Líder de Armazenamento Seguro e Mediação de Efeitos",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-06", "KDOC-10"]
+    },
+    {
+      "decision_id": "D13",
+      "adr_id": "ADR-KSB-013",
+      "blocker_id": "KSB-B13",
+      "platform_decision_id": "AK-PD-12",
+      "status": "PENDING",
+      "title": "Canal fora de banda para Global Kill Switch, recuperação fail-closed (AOS-RECOVERY-001) e política de crash dump/pstore",
+      "planes": ["P9"],
+      "alternatives": [
+        "Canal fora de banda dedicado (hardware watchdog + sinal autenticado para arkhe/killswitch/) com kexec/debugfs//dev/mem desabilitados em produção",
+        "Contenção atômica via cgroup.freeze + revogação de descritores em arkhe/containment/ com pstore cifrado e sanitizado",
+        "Combinação watchdog de hardware + contenção em kernel + reconciliação obrigatória R0–R8 antes de sair de CONTAINMENT/HALTED"
+      ],
+      "residual_risk": "RR07 — Indisponibilidade física ou falha simultânea de energia exige intervenção fora de banda e preserva modo fail-closed.",
+      "required_evidence": [
+        "KSB-EV-17",
+        "BIC-E14",
+        "KDOC-11 (Especificação de Contenção, Quarentena e Kill-Switch)"
+      ],
+      "approver": "Comitê de Contenção, Recuperação e Segurança Operacional",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-06", "KDOC-11"]
+    },
+    {
+      "decision_id": "D14",
+      "adr_id": "ADR-KSB-014",
+      "blocker_id": "KSB-B14",
+      "platform_decision_id": "AK-PD-13",
+      "status": "PENDING",
+      "title": "Toolchain e build reproduzível bit-a-bit, harness de testes KSB-TC-001..027 e protocolo de ancoragem externa do Effect Ledger",
+      "planes": ["P8", "P10"],
+      "alternatives": [
+        "Clang/LLVM fixado com CFI/ShadowCallStack/KASLR em container hermético (SOURCE_DATE_EPOCH) + ancoragem periódica de Merkle root do WormGraph",
+        "GCC fixado com plugins de hardening e verificação de build dupla independente + exportação SLSA/in-toto e SBOM SPDX",
+        "Pipeline dual Clang + verificação cruzada em QEMU/OVMF/swtpm antes de qualquer autorização de build operacional"
+      ],
+      "residual_risk": "RR08/RR10 — Comprometimento simultâneo da toolchain ou efeitos fora do perímetro mediado exigem reconciliação independente.",
+      "required_evidence": [
+        "KSB-EV-03",
+        "KSB-EV-05",
+        "KDOC-15 (Especificação de Build Reproduzível e Toolchain)",
+        "KDOC-16 (Plano de Verificação, Testes e Homologação do Substrato)"
+      ],
+      "approver": "Líder de Cadeia de Suprimentos, Build Reproduzível e Auditoria",
+      "kdoc_refs": ["KDOC-04", "KDOC-05", "KDOC-15", "KDOC-16"]
+    },
+    {
+      "decision_id": "D15",
+      "adr_id": "ADR-KSB-015",
+      "blocker_id": "KSB-B15",
+      "platform_decision_id": "AK-PD-15",
+      "status": "PENDING",
+      "title": "Critérios de homologação independente (KSB-EV-01..18), fronteira de virtualização/microVMs e critérios pós-v0.1 para AOS-MICROKERNEL (seL4)",
+      "planes": ["P3", "P10"],
+      "alternatives": [
+        "Manter execução bare-metal/VM de referência no v0.1, virtualização KVM/microVM como DEFERRED e seL4 estritamente como trilha de pesquisa pós-v0.1",
+        "Habilitar camada opcional de microVM (Firecracker/KVM) em fase pós-v0.1 sob novo threat model dedicado",
+        "Estabelecer gate formal de reemissão de modelo de ameaças antes de qualquer experimento de migração para AOS-MICROKERNEL"
+      ],
+      "residual_risk": "RR12 — Qualquer mudança futura de substrato (microVM ou seL4) altera fronteiras TB01–TB03 e invalida suposições do v0.1.",
+      "required_evidence": [
+        "KSB-EV-18",
+        "BIC-E15",
+        "KDOC-16 (Plano de Verificação, Testes e Homologação do Substrato)"
+      ],
+      "approver": "Conselho de Homologação Independente e Governança Arkhe-OS",
+      "kdoc_refs": ["KDOC-02", "KDOC-04", "KDOC-05", "KDOC-14", "KDOC-16"]
+    }
+  ],
+  "kdoc_track": [
+    {
+      "kdoc_id": "KDOC-09",
+      "title": "Especificação da Interface LSM e Hooks Arkhe",
+      "canonical_artifact": "ARKHE-OS-KERNEL-LSM-HOOK-INTERFACE-v0.1",
+      "status": "PRE_IMPLEMENTATION_PENDING",
+      "arkhe_modules": ["arkhe/lsm/", "arkhe/policy_hook/"],
+      "blocking_decisions": ["D03", "D05"],
+      "blocking_adrs": ["ADR-KSB-003", "ADR-KSB-005"],
+      "blocking_platform_decisions": ["AK-PD-08"],
+      "required_evidence": "Especificação formal de hooks empilhados sobre security/ com semântica fail-closed e testes negativos documentados.",
+      "approver": "Líder de Confinamento LSM e Autoridade de Identidade"
+    },
+    {
+      "kdoc_id": "KDOC-10",
+      "title": "Especificação da Ponte de Capability e Identidade",
+      "canonical_artifact": "ARKHE-OS-KERNEL-CAPABILITY-IDENTITY-BRIDGE-v0.1",
+      "status": "PRE_IMPLEMENTATION_PENDING",
+      "arkhe_modules": ["arkhe/capability/", "arkhe/identity/"],
+      "blocking_decisions": ["D05", "D08", "D12"],
+      "blocking_adrs": ["ADR-KSB-005", "ADR-KSB-008", "ADR-KSB-012"],
+      "blocking_platform_decisions": ["AK-PD-11"],
+      "required_evidence": "Contrato de propagação imutável de linhagem e separação estrita CAP_* vs. AOS-AUTH-001.",
+      "approver": "Arquiteto de Protocolos IPC e Autoridade (AOS-AUTH-001)"
+    },
+    {
+      "kdoc_id": "KDOC-11",
+      "title": "Especificação de Contenção, Quarentena e Kill-Switch",
+      "canonical_artifact": "ARKHE-OS-KERNEL-CONTAINMENT-KILLSWITCH-SPEC-v0.1",
+      "status": "PRE_IMPLEMENTATION_PENDING",
+      "arkhe_modules": ["arkhe/containment/", "arkhe/killswitch/"],
+      "blocking_decisions": ["D11", "D13"],
+      "blocking_adrs": ["ADR-KSB-011", "ADR-KSB-013"],
+      "blocking_platform_decisions": ["AK-PD-12", "AK-PD-14"],
+      "required_evidence": "Semântica atômica de congelamento, canal fora de banda do kill-switch e reconciliação R0–R8.",
+      "approver": "Comitê de Contenção, Recuperação e Segurança Operacional"
+    },
+    {
+      "kdoc_id": "KDOC-12",
+      "title": "Especificação do Canal Kernel ↔ Userspace e Auditoria",
+      "canonical_artifact": "ARKHE-OS-KERNEL-USERSPACE-ABI-AUDIT-v0.1",
+      "status": "PRE_IMPLEMENTATION_PENDING",
+      "arkhe_modules": ["arkhe/audit_ring/", "arkhe/ipc_guard/"],
+      "blocking_decisions": ["D08", "D09"],
+      "blocking_adrs": ["ADR-KSB-008", "ADR-KSB-009"],
+      "blocking_platform_decisions": ["AK-PD-11"],
+      "required_evidence": "Especificação de transporte versionado, limites anti-DoS e backpressure fail-closed.",
+      "approver": "Arquiteto de Protocolos IPC e Autoridade (AOS-AUTH-001)"
+    },
+    {
+      "kdoc_id": "KDOC-13",
+      "title": "Perfil de Syscalls, Seccomp, Landlock e Recursos",
+      "canonical_artifact": "ARKHE-OS-KERNEL-SYSCALL-RESOURCE-PROFILE-v0.1",
+      "status": "PRE_IMPLEMENTATION_PENDING",
+      "arkhe_modules": ["arkhe/resource_guard/"],
+      "blocking_decisions": ["D04", "D06"],
+      "blocking_adrs": ["ADR-KSB-004", "ADR-KSB-006"],
+      "blocking_platform_decisions": ["AK-PD-07", "AK-PD-10"],
+      "required_evidence": "Catálogo de filtros seccomp-bpf, piso Landlock e invariante B_descendentes <= B_linhagem.",
+      "approver": "Comitê de Isolamento de Recursos e Confiabilidade SRE"
+    },
+    {
+      "kdoc_id": "KDOC-14",
+      "title": "Perfil de Hardware de Referência e Plataforma",
+      "canonical_artifact": "ARKHE-OS-KERNEL-PLATFORM-REFERENCE-PROFILE-v0.1",
+      "status": "PRE_IMPLEMENTATION_PENDING",
+      "arkhe_modules": ["arkhe/core/", "arkhe/boot_measure/"],
+      "blocking_decisions": ["D01", "D02", "D07", "D10", "D15"],
+      "blocking_adrs": ["ADR-KSB-001", "ADR-KSB-002", "ADR-KSB-007", "ADR-KSB-010", "ADR-KSB-015"],
+      "blocking_platform_decisions": ["AK-PD-02", "AK-PD-03", "AK-PD-04", "AK-PD-05", "AK-PD-06", "AK-PD-15"],
+      "required_evidence": "Fechamento do perfil AOS-HW-REF-001 e requisitos de hardware, firmware, TPM e IOMMU.",
+      "approver": "Comitê de Arquitetura de Hardware e Trust Kernel (Arkhe-OS)"
+    },
+    {
+      "kdoc_id": "KDOC-15",
+      "title": "Especificação de Build Reproduzível e Toolchain",
+      "canonical_artifact": "ARKHE-OS-KERNEL-REPRODUCIBLE-BUILD-SPEC-v0.1",
+      "status": "PRE_IMPLEMENTATION_PENDING",
+      "arkhe_modules": ["arkhe/core/"],
+      "blocking_decisions": ["D03", "D14"],
+      "blocking_adrs": ["ADR-KSB-003", "ADR-KSB-014"],
+      "blocking_platform_decisions": ["AK-PD-01", "AK-PD-13"],
+      "required_evidence": "Definição de compilador fixado, ambiente hermético, verificação de assinaturas e SBOM SPDX.",
+      "approver": "Líder de Cadeia de Suprimentos, Build Reproduzível e Auditoria"
+    },
+    {
+      "kdoc_id": "KDOC-16",
+      "title": "Plano de Verificação, Testes e Homologação do Substrato",
+      "canonical_artifact": "ARKHE-OS-KERNEL-VERIFICATION-HOMOLOGATION-PLAN-v0.1",
+      "status": "PRE_IMPLEMENTATION_PENDING",
+      "arkhe_modules": ["arkhe/core/", "arkhe/attestation_bridge/"],
+      "blocking_decisions": ["D14", "D15"],
+      "blocking_adrs": ["ADR-KSB-014", "ADR-KSB-015"],
+      "blocking_platform_decisions": ["AK-PD-13", "AK-PD-15"],
+      "required_evidence": "Critérios reproduzíveis de KUnit, kselftest, testes adversariais e evidências para Gates G1–G12.",
+      "approver": "Conselho de Homologação Independente e Governança Arkhe-OS"
+    }
+  ]
+}

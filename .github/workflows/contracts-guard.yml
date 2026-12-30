@@ -16,6 +16,7 @@ on:
       - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
+      - 'tests/test_gm45k*.py'
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
@@ -34,6 +35,7 @@ on:
       - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
+      - 'tests/test_gm45k*.py'
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
@@ -84,6 +86,7 @@ jobs:
               "test_*wss*.py",
               "test_android*.py",
               "test_arkhe_linux*.py",
+              "test_gm45k*.py",
               "test_kernel*.py",
               "test_boot*.py",
               "test_windows11*.py",

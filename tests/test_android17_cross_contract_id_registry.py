@@ -1,0 +1,461 @@
+"""Guarda consumidor fail-closed do registro canônico de IDs dos contratos Android 17.
+
+Valida, diretamente contra os artefatos normativos em ``docs/contracts/``, que:
+1. Todos os namespaces de testes negativos (``AND-NT-*``, ``AND-DR-NT-*``,
+   ``AND-ID-N*``, ``BND-N*``, ``AIDL-N*``) são estritamente disjuntos entre
+   contratos, com ``AND-NT-001..AND-NT-028`` exclusivo da Matriz de
+   Rastreabilidade Arquitetural e ``AND-DR-NT-001..AND-DR-NT-020`` (com mapa
+   de referência legada ``AND-NT-001..AND-NT-020``) exclusivo do Contrato de
+   Delegação & Revogação Binder (Bloqueio B08).
+2. Todos os bloqueios (``AND-B01..AND-B16`` e namespaces disjuntos
+   ``AND-TR-B*``, ``AND-ID-B*``, ``B01..B12``, ``A17-B*``) e todos os 16
+   domínios de homologação (``AND-HD-01..AND-HD-16`` <-> ``DOM-01..DOM-16``)
+   estão reconciliados sem colisões silenciosas nem domínios órfãos.
+3. Os namespaces de invariantes, ameaças e testes positivos são disjuntos e
+   o registro preserva integralmente as travas epistêmicas e a disciplina
+   agnóstica de hardware.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+REGISTRY_PATH = (
+    REPO_ROOT / "docs" / "contracts" / "android17-id-registry-and-reconciliation-v0.1.json"
+)
+
+FORBIDDEN_HARDWARE_TOKENS = (
+    "pixel",
+    "tensor",
+    "snapdragon",
+    "mediatek",
+    "dimensity",
+    "exynos",
+    "kirin",
+    "qualcomm",
+    "samsung",
+    "xiaomi",
+    "oneplus",
+    "motorola",
+    "cuttlefish_selected",
+)
+
+FORBIDDEN_PREMATURE_CLAIM_TOKENS = (
+    "IMPLEMENTATION_AUTHORIZED",
+    "DEVICE_TARGET_SELECTED",
+    "FREEZE_AUTHORIZED",
+    "HOMOLOGATION_ESTABLISHED",
+    "REQUIRE_HUMAN_APPROVAL",
+    "GKI_MODIFICATION_AUTHORIZED",
+    "BOOT_INTEGRATION_AUTHORIZED",
+    "OTA_MODIFICATION_AUTHORIZED",
+)
+
+FORBIDDEN_PT_PT_TOKENS = (
+    "ficheiro",
+    "ficheiros",
+    "registo",
+    "registos",
+    "artefacto",
+    "artefactos",
+    "controlo",
+    "controlos",
+    "utilizador",
+    "utilizadores",
+)
+
+EXPECTED_EPISTEMIC_LOCKS = {
+    "device_target": "DEVICE_TARGET_NOT_SELECTED",
+    "implementation": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "gki_modification": "GKI_MODIFICATION_NOT_AUTHORIZED",
+    "boot_integration": "BOOT_INTEGRATION_NOT_AUTHORIZED",
+    "ota_modification": "OTA_MODIFICATION_NOT_AUTHORIZED",
+    "aidl_compilation": "AIDL_COMPILATION_NOT_RUN",
+    "homologation": "HOMOLOGATION_NOT_ESTABLISHED",
+    "freeze": "FREEZE_NOT_AUTHORIZED",
+}
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"Chave JSON duplicada detectada (fail-closed): {key!r}")
+        obj[key] = value
+    return obj
+
+
+def load_strict_json(raw_text: str) -> dict[str, Any]:
+    """Carrega JSON rejeitando chaves duplicadas em qualquer nível."""
+    data = json.loads(raw_text, object_pairs_hook=_reject_duplicate_keys)
+    if not isinstance(data, dict):
+        raise ValueError("Raiz do registro JSON deve ser um objeto.")
+    return data
+
+
+def load_registry(path: Path = REGISTRY_PATH) -> dict[str, Any]:
+    """Carrega o registro canônico de IDs Android 17 em modo fail-closed."""
+    if not path.is_file():
+        raise FileNotFoundError(f"Registro canônico de IDs ausente: {path}")
+    return load_strict_json(path.read_text(encoding="utf-8"))
+
+
+def extract_first_column_ids(markdown_text: str, id_pattern: str) -> list[str]:
+    """Extrai IDs declarados na primeira coluna de tabelas Markdown."""
+    rx = re.compile(rf"^\|\s*`?({id_pattern})`?\s*\|")
+    found: list[str] = []
+    for line in markdown_text.splitlines():
+        match = rx.match(line.strip())
+        if match:
+            found.append(match.group(1))
+    return found
+
+
+def extract_two_column_map(
+    markdown_text: str,
+    col0_pattern: str,
+    col1_pattern: str,
+) -> dict[str, str]:
+    """Extrai mapeamento col0 -> col1 de tabelas Markdown (ex.: ID canônico -> legado)."""
+    rx = re.compile(rf"^\|\s*`?({col0_pattern})`?\s*\|\s*`?({col1_pattern})`?\s*\|")
+    mapping: dict[str, str] = {}
+    for line in markdown_text.splitlines():
+        match = rx.match(line.strip())
+        if match:
+            key, val = match.group(1), match.group(2)
+            if key in mapping:
+                raise ValueError(f"ID duplicado na tabela Markdown: {key}")
+            mapping[key] = val
+    return mapping
+
+
+def _load_document_texts(
+    registry: dict[str, Any],
+    repo_root: Path = REPO_ROOT,
+) -> dict[str, str]:
+    texts: dict[str, str] = {}
+    for doc_key, meta in registry["documents"].items():
+        doc_path = repo_root / meta["path"]
+        if not doc_path.is_file():
+            raise FileNotFoundError(f"Documento referenciado no registro ausente: {doc_path}")
+        texts[doc_key] = doc_path.read_text(encoding="utf-8")
+    return texts
+
+
+def validate_negative_test_disjointness(
+    registry: dict[str, Any],
+    doc_texts: dict[str, str],
+) -> None:
+    """Valida disjunção estrita de todos os IDs de testes negativos entre contratos."""
+    namespaces = registry["negative_test_namespaces"]
+    seen_ids: dict[str, str] = {}
+
+    for ns in namespaces:
+        ns_id = ns["namespace_id"]
+        owner_doc = ns["owner_doc"]
+        expected_ids: list[str] = ns["ids"]
+        pattern = ns["pattern"].lstrip("^").rstrip("$")
+
+        if ns["count"] != len(expected_ids):
+            raise ValueError(
+                f"Contagem divergente no namespace {ns_id}: "
+                f"count={ns['count']} != len(ids)={len(expected_ids)}"
+            )
+        if len(set(expected_ids)) != len(expected_ids):
+            raise ValueError(f"IDs duplicados declarados no registro para {ns_id}")
+
+        # Verifica aderência 1:1 no documento proprietário
+        owner_found = extract_first_column_ids(doc_texts[owner_doc], pattern)
+        if owner_found != expected_ids:
+            raise ValueError(
+                f"Divergência entre registro ({ns_id}) e documento proprietário {owner_doc}: "
+                f"esperado={expected_ids!r}, encontrado={owner_found!r}"
+            )
+
+        # Verifica exclusividade: nenhum outro documento Markdown pode definir
+        # IDs desse padrão na primeira coluna de tabela.
+        for other_doc, other_text in doc_texts.items():
+            if other_doc == owner_doc or other_doc == "qpr2_lock_device_gate":
+                continue
+            leaked = extract_first_column_ids(other_text, pattern)
+            if leaked:
+                raise ValueError(
+                    f"Colisão cross-contract detectada: namespace {ns_id} (dono={owner_doc}) "
+                    f"definido em tabela de {other_doc}: {leaked}"
+                )
+
+        # Verifica unicidade global entre todos os namespaces de testes negativos
+        for item_id in expected_ids:
+            if item_id in seen_ids:
+                raise ValueError(
+                    f"Colisão global de ID de teste negativo {item_id} entre "
+                    f"{seen_ids[item_id]} e {ns_id}"
+                )
+            seen_ids[item_id] = ns_id
+
+        # Verifica mapa legado explícito para AND-DR-NT (Bloqueio B08)
+        if ns_id == "AND-DR-NT":
+            legacy_map: dict[str, str] = ns["legacy_alias_map"]
+            if list(legacy_map.keys()) != expected_ids:
+                raise ValueError(
+                    "Chaves de legacy_alias_map em AND-DR-NT divergem de AND-DR-NT-001..020"
+                )
+            expected_legacy_vals = [f"AND-NT-{i:03d}" for i in range(1, 21)]
+            if list(legacy_map.values()) != expected_legacy_vals:
+                raise ValueError(
+                    "Valores de legacy_alias_map em AND-DR-NT devem mapear 1:1 para AND-NT-001..020"
+                )
+            table_legacy = extract_two_column_map(
+                doc_texts[owner_doc],
+                r"AND-DR-NT-\d{3}",
+                r"AND-NT-\d{3}",
+            )
+            if table_legacy != legacy_map:
+                raise ValueError(
+                    "Coluna 'Referência Legada' na tabela do contrato de delegação "
+                    "diverge de legacy_alias_map no registro canônico."
+                )
+
+
+def validate_blockers_and_homologation_domains(
+    registry: dict[str, Any],
+    doc_texts: dict[str, str],
+) -> None:
+    """Valida reconciliação completa de bloqueios AND-B* e domínios AND-HD-* <-> DOM-*."""
+    # 1. Namespaces disjuntos de bloqueios
+    disjoint_blockers = registry["blocker_namespaces"]["disjoint_namespaces"]
+    seen_blocker_ids: dict[str, str] = {}
+
+    for ns in disjoint_blockers:
+        ns_id = ns["namespace_id"]
+        owner_doc = ns["owner_doc"]
+        prefix = ns.get("local_prefix", ns_id)
+        expected_ids: list[str] = ns["ids"]
+
+        if ns["count"] != len(expected_ids):
+            raise ValueError(f"Contagem divergente em bloqueios {ns_id}")
+
+        found_ids = extract_first_column_ids(doc_texts[owner_doc], rf"{re.escape(prefix)}\d{{2}}")
+        if found_ids != expected_ids:
+            raise ValueError(
+                f"Bloqueios de {owner_doc} ({ns_id}) divergem do registro: "
+                f"esperado={expected_ids!r}, encontrado={found_ids!r}"
+            )
+
+        for bid in expected_ids:
+            if bid in seen_blocker_ids:
+                raise ValueError(
+                    f"Colisão de bloqueio {bid} entre {seen_blocker_ids[bid]} e {ns_id}"
+                )
+            seen_blocker_ids[bid] = ns_id
+
+    # 2. Reconciliação de AND-B01..AND-B16 e seus reúsos com escopo
+    reconciliation = registry["blocker_namespaces"]["and_b_reconciliation"]
+    expected_and_b = [f"AND-B{i:02d}" for i in range(1, 17)]
+    recorded_and_b = [entry["id"] for entry in reconciliation]
+    if recorded_and_b != expected_and_b:
+        raise ValueError(
+            f"and_b_reconciliation deve cobrir exatamente AND-B01..AND-B16; "
+            f"encontrado={recorded_and_b!r}"
+        )
+
+    reused_by_doc: dict[str, set[str]] = {}
+    for entry in reconciliation:
+        for reuse in entry["scoped_reuses"]:
+            doc_key = reuse["doc"]
+            equiv = reuse["canonical_architecture_equivalent"]
+            if equiv not in expected_and_b:
+                raise ValueError(
+                    f"Equivalente arquitetural inválido {equiv!r} em scoped_reuses de {entry['id']}"
+                )
+            reused_by_doc.setdefault(doc_key, set()).add(entry["id"])
+
+    # Verifica que todo AND-B* declarado em tabela de homologation_protocol está reconciliado
+    hom_and_b = set(extract_first_column_ids(doc_texts["homologation_protocol"], r"AND-B\d{2}"))
+    if hom_and_b != reused_by_doc.get("homologation_protocol", set()):
+        raise ValueError(
+            "Reúsos de AND-B* em homologation_protocol não batem com and_b_reconciliation: "
+            f"doc={sorted(hom_and_b)!r}, registro={sorted(reused_by_doc.get('homologation_protocol', set()))!r}"
+        )
+
+    # Verifica que todo AND-B* referenciado em qpr2_lock_device_gate está reconciliado
+    qpr2_and_b = set(re.findall(r"AND-B\d{2}", doc_texts["qpr2_lock_device_gate"]))
+    if qpr2_and_b != reused_by_doc.get("qpr2_lock_device_gate", set()):
+        raise ValueError(
+            "Reúsos de AND-B* em qpr2_lock_device_gate não batem com and_b_reconciliation: "
+            f"doc={sorted(qpr2_and_b)!r}, registro={sorted(reused_by_doc.get('qpr2_lock_device_gate', set()))!r}"
+        )
+
+    # 3. Reconciliação bidirecional 100% entre AND-HD-01..16 e DOM-01..16
+    dom_recon = registry["homologation_domains_reconciliation"]
+    expected_and_hd = [f"AND-HD-{i:02d}" for i in range(1, 17)]
+    expected_dom = [f"DOM-{i:02d}" for i in range(1, 17)]
+
+    if dom_recon["architecture_namespace"]["ids"] != expected_and_hd:
+        raise ValueError("Registro architecture_namespace não lista AND-HD-01..AND-HD-16")
+    if dom_recon["homologation_protocol_namespace"]["ids"] != expected_dom:
+        raise ValueError("Registro homologation_protocol_namespace não lista DOM-01..DOM-16")
+
+    arch_hd_on_disk = extract_first_column_ids(doc_texts["architecture"], r"AND-HD-\d{2}")
+    if arch_hd_on_disk != expected_and_hd:
+        raise ValueError(
+            f"Tabela de domínios em architecture diverge de AND-HD-01..16: {arch_hd_on_disk!r}"
+        )
+
+    hom_dom_on_disk = extract_first_column_ids(doc_texts["homologation_protocol"], r"DOM-\d{2}")
+    if hom_dom_on_disk != expected_dom:
+        raise ValueError(
+            f"Tabela de domínios em homologation_protocol diverge de DOM-01..16: {hom_dom_on_disk!r}"
+        )
+
+    mappings = dom_recon["dom_to_and_hd"]
+    mapped_doms = [m["dom_id"] for m in mappings]
+    if mapped_doms != expected_dom:
+        raise ValueError(
+            f"dom_to_and_hd deve mapear exatamente DOM-01..DOM-16; encontrado={mapped_doms!r}"
+        )
+
+    covered_and_hd: set[str] = set()
+    for item in mappings:
+        targets = item["and_hd_ids"]
+        if not targets:
+            raise ValueError(f"Domínio {item['dom_id']} sem mapeamento para AND-HD-*")
+        for target in targets:
+            if target not in expected_and_hd:
+                raise ValueError(f"Alvo AND-HD inválido {target!r} em {item['dom_id']}")
+            covered_and_hd.add(target)
+
+    missing_and_hd = sorted(set(expected_and_hd) - covered_and_hd)
+    if missing_and_hd:
+        raise ValueError(
+            f"Domínios arquiteturais AND-HD-* órfãos sem cobertura em DOM-01..16: {missing_and_hd}"
+        )
+
+
+def validate_invariants_and_threats_disjointness(
+    registry: dict[str, Any],
+    doc_texts: dict[str, str],
+) -> None:
+    """Valida disjunção global de invariantes, ameaças e testes positivos."""
+    for section_key in ("invariant_namespaces", "threat_namespaces", "positive_test_namespaces"):
+        seen: dict[str, str] = {}
+        for ns in registry[section_key]:
+            ns_id = ns["namespace_id"]
+            owner_doc = ns["owner_doc"]
+            expected_ids: list[str] = ns["ids"]
+            if ns["count"] != len(expected_ids):
+                raise ValueError(f"Contagem divergente em {section_key}/{ns_id}")
+
+            if "pattern" in ns:
+                pattern = ns["pattern"].lstrip("^").rstrip("$")
+                found = extract_first_column_ids(doc_texts[owner_doc], pattern)
+                if found != expected_ids:
+                    raise ValueError(
+                        f"Divergência em {section_key}/{ns_id} ({owner_doc}): "
+                        f"esperado={expected_ids!r}, encontrado={found!r}"
+                    )
+
+            for item_id in expected_ids:
+                if item_id in seen:
+                    raise ValueError(
+                        f"Colisão em {section_key}: {item_id} entre {seen[item_id]} e {ns_id}"
+                    )
+                seen[item_id] = ns_id
+
+
+def test_android17_negative_test_ids_are_disjoint_across_contracts() -> None:
+    """Garante disjunção estrita de AND-NT-*, AND-DR-NT-*, AND-ID-N*, BND-N* e AIDL-N*."""
+    registry = load_registry()
+    doc_texts = _load_document_texts(registry)
+    validate_negative_test_disjointness(registry, doc_texts)
+
+
+def test_android17_blockers_and_homologation_domains_reconciled() -> None:
+    """Garante reconciliação 100% de AND-B01..16 e AND-HD-01..16 <-> DOM-01..16."""
+    registry = load_registry()
+    doc_texts = _load_document_texts(registry)
+    validate_blockers_and_homologation_domains(registry, doc_texts)
+
+
+def test_android17_invariants_threats_and_positive_tests_disjoint_across_contracts() -> None:
+    """Garante disjunção global de invariantes, ameaças e testes positivos Android 17."""
+    registry = load_registry()
+    doc_texts = _load_document_texts(registry)
+    validate_invariants_and_threats_disjointness(registry, doc_texts)
+
+
+def test_android17_id_registry_epistemic_locks_and_hygiene() -> None:
+    """Valida travas epistêmicas, fronteiras de mutação, neutralidade de hardware e pt-BR."""
+    raw_text = REGISTRY_PATH.read_text(encoding="utf-8")
+    registry = load_strict_json(raw_text)
+
+    assert registry["schema_version"] == "aos.android17.id-registry.reconciliation.v0.1"
+    assert registry["status"] == "SPECIFIED_DRAFT"
+    assert registry["epistemic_locks"] == EXPECTED_EPISTEMIC_LOCKS
+
+    untouched = registry["mutation_boundaries"]["untouched_paths"]
+    assert "device/arkhe/common/aidl/" in untouched
+    assert "docs/contracts/AOS-AUTH-001.schema.json" in untouched
+    assert "docs/contracts/AOS-EFFECT-001.schema.json" in untouched
+    assert "docs/contracts/AOS-RECOVERY-001.schema.json" in untouched
+    assert "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json" in untouched
+
+    lower_text = raw_text.lower()
+    for token in FORBIDDEN_HARDWARE_TOKENS:
+        assert token not in lower_text, f"Token de hardware proibido no registro: {token}"
+
+    for token in FORBIDDEN_PREMATURE_CLAIM_TOKENS:
+        assert token not in raw_text, f"Claim prematuro proibido no registro: {token}"
+
+    for token in FORBIDDEN_PT_PT_TOKENS:
+        assert not re.search(rf"\b{re.escape(token)}\b", lower_text), (
+            f"Vocabulário pt-PT proibido no registro (use pt-BR): {token}"
+        )
+
+
+def test_android17_cross_contract_guard_fails_closed_on_negative_test_collision() -> None:
+    """Teste negativo fail-closed: colisão de AND-NT-001 em outro contrato deve falhar."""
+    registry = load_registry()
+    doc_texts = _load_document_texts(registry)
+    tampered_texts = dict(doc_texts)
+    tampered_texts["binder_delegation_revocation"] = (
+        tampered_texts["binder_delegation_revocation"]
+        + "\n| `AND-NT-001` | Colisão injetada para teste fail-closed |\n"
+    )
+
+    with pytest.raises(ValueError, match="Colisão cross-contract detectada"):
+        validate_negative_test_disjointness(registry, tampered_texts)
+
+
+def test_android17_cross_contract_guard_fails_closed_on_unreconciled_blocker_or_orphan_domain() -> (
+    None
+):
+    """Teste negativo fail-closed: AND-B* não reconciliado ou AND-HD-* órfão devem falhar."""
+    registry = load_registry()
+    doc_texts = _load_document_texts(registry)
+
+    tampered_texts = dict(doc_texts)
+    tampered_texts["homologation_protocol"] = (
+        tampered_texts["homologation_protocol"] + "\n| `AND-B13` | Reúso silencioso não mapeado |\n"
+    )
+    with pytest.raises(ValueError, match="homologation_protocol não batem"):
+        validate_blockers_and_homologation_domains(registry, tampered_texts)
+
+    tampered_registry = json.loads(json.dumps(registry))
+    for item in tampered_registry["homologation_domains_reconciliation"]["dom_to_and_hd"]:
+        item["and_hd_ids"] = [x for x in item["and_hd_ids"] if x != "AND-HD-15"]
+
+    with pytest.raises(ValueError, match="AND-HD-15"):
+        validate_blockers_and_homologation_domains(tampered_registry, doc_texts)
+
+
+def test_android17_id_registry_rejects_duplicate_json_keys() -> None:
+    """Teste negativo fail-closed: chaves JSON duplicadas devem ser rejeitadas."""
+    with pytest.raises(ValueError, match="Chave JSON duplicada"):
+        load_strict_json('{"status": "SPECIFIED_DRAFT", "status": "TAMPERED"}')

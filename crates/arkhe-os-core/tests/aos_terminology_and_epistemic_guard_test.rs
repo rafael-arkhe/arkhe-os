@@ -2785,6 +2785,9 @@ const REQUIRED_AGI_GO_NON_DUPLICATION_LOOPS: &[&str] = &[
     "yCnepnbMC1c",
 ];
 
+const REQUIRED_AGI_GO_CANONICAL_PLANES: &[&str] =
+    &["P10", "P9", "P8", "P7", "P6", "P5", "P4", "P3", "P2", "P1"];
+
 const REQUIRED_AGI_GO_BASELINE_MARKERS: &[&str] = &[
     "ARKHE-AGI-GO-ARCHITECTURE-v0.1",
     "CAPABILITY_INCREASE != AUTHORITY_INCREASE",
@@ -2802,6 +2805,12 @@ const REQUIRED_AGI_GO_BASELINE_MARKERS: &[&str] = &[
     "NOT_RUN",
     "NOT_ESTABLISHED",
     "PENDING",
+    "a5wCKwJtJzo",
+    "canonical_taxonomy",
+    "legacy_aliases",
+    "P10..P1",
+    "#531",
+    "#527",
 ];
 
 const AGI_GO_FORBIDDEN_PROMOTIONS: &[&str] = &[
@@ -2835,6 +2844,46 @@ struct AgiGoAdversarialMatrix {
     roadmap_phases: Vec<AgiGoPhaseEntry>,
     invariants: Vec<AgiGoInvariantEntry>,
     threats: Vec<AgiGoThreatEntry>,
+    canonical_taxonomy: AgiGoCanonicalTaxonomy,
+    legacy_aliases: AgiGoLegacyAliases,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoCanonicalTaxonomy {
+    taxonomy_status: String,
+    loop_id: String,
+    plane_order: String,
+    planes: Vec<AgiGoPlaneEntry>,
+    modules: Vec<AgiGoModuleEntry>,
+    invariants: Vec<AgiGoCanonicalInvariantEntry>,
+    decisions: Vec<AgiGoSimpleEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoCanonicalInvariantEntry {
+    id: String,
+    name: String,
+    statement: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoLegacyAliases {
+    source_prs: Vec<String>,
+    deprecation_policy: String,
+    planes: Vec<AgiGoAliasMapping>,
+    modules: Vec<AgiGoAliasMapping>,
+    invariants: Vec<AgiGoAliasMapping>,
+    decisions: Vec<AgiGoAliasMapping>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoAliasMapping {
+    legacy_id: String,
+    canonical_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -3421,6 +3470,8 @@ fn validate_agi_go_v01_baseline_and_matrix(
         }
     }
 
+    validate_agi_go_canonical_taxonomy_and_legacy_aliases(matrix)?;
+
     let mut go_files = Vec::new();
     collect_go_files_recursive(scan_root, &mut go_files)?;
     if !go_files.is_empty() {
@@ -3428,6 +3479,256 @@ fn validate_agi_go_v01_baseline_and_matrix(
             "violação AGI-GO-I12 / D-008: código Go proibido detectado sob trava IMPLEMENTATION=NOT_AUTHORIZED: {:?}",
             go_files
         ));
+    }
+
+    Ok(())
+}
+
+fn validate_agi_go_alias_bijection<'a>(
+    kind: &str,
+    entries: &'a [AgiGoAliasMapping],
+    expected_legacy: &[&str],
+    expected_canonical: &[&str],
+) -> Result<std::collections::BTreeMap<&'a str, &'a str>, String> {
+    use std::collections::BTreeMap;
+
+    let mut legacy_to_canonical = BTreeMap::new();
+    let mut seen_canonical = BTreeSet::new();
+    for entry in entries {
+        if legacy_to_canonical
+            .insert(entry.legacy_id.as_str(), entry.canonical_id.as_str())
+            .is_some()
+        {
+            return Err(format!(
+                "violação de bijeção em legacy_aliases.{kind}: legacy_id duplicado `{}`",
+                entry.legacy_id
+            ));
+        }
+        if !seen_canonical.insert(entry.canonical_id.as_str()) {
+            return Err(format!(
+                "violação de bijeção em legacy_aliases.{kind}: canonical_id duplicado `{}`",
+                entry.canonical_id
+            ));
+        }
+    }
+
+    let expected_legacy_set: BTreeSet<&str> = expected_legacy.iter().copied().collect();
+    let actual_legacy_set: BTreeSet<&str> = legacy_to_canonical.keys().copied().collect();
+    if actual_legacy_set != expected_legacy_set {
+        return Err(format!(
+            "violação de bijeção em legacy_aliases.{kind}: domínio legado divergente (esperado {}, obtido {})",
+            expected_legacy_set.len(),
+            actual_legacy_set.len()
+        ));
+    }
+
+    let expected_canonical_set: BTreeSet<&str> = expected_canonical.iter().copied().collect();
+    if seen_canonical != expected_canonical_set {
+        return Err(format!(
+            "violação de bijeção em legacy_aliases.{kind}: contradomínio canônico divergente (esperado {}, obtido {})",
+            expected_canonical_set.len(),
+            seen_canonical.len()
+        ));
+    }
+
+    Ok(legacy_to_canonical)
+}
+
+fn validate_agi_go_canonical_taxonomy_and_legacy_aliases(
+    matrix: &AgiGoAdversarialMatrix,
+) -> Result<(), String> {
+    let canonical = &matrix.canonical_taxonomy;
+    if canonical.taxonomy_status != "PRIMARY_CANONICAL" {
+        return Err(format!(
+            "canonical_taxonomy.taxonomy_status inválido: `{}` (obrigatório PRIMARY_CANONICAL)",
+            canonical.taxonomy_status
+        ));
+    }
+    if canonical.loop_id != "a5wCKwJtJzo" {
+        return Err(format!(
+            "canonical_taxonomy.loop_id inválido: `{}` (obrigatório a5wCKwJtJzo)",
+            canonical.loop_id
+        ));
+    }
+    if canonical.plane_order != "P10..P1" {
+        return Err(format!(
+            "canonical_taxonomy.plane_order inválido: `{}` (obrigatório P10..P1)",
+            canonical.plane_order
+        ));
+    }
+
+    let canonical_plane_ids: Vec<&str> = canonical.planes.iter().map(|p| p.id.as_str()).collect();
+    if canonical_plane_ids != REQUIRED_AGI_GO_CANONICAL_PLANES {
+        return Err(format!(
+            "canonical_taxonomy.planes deve seguir estritamente a ordem canônica P10..P1 (obtido {:?})",
+            canonical_plane_ids
+        ));
+    }
+
+    let canonical_module_ids: Vec<&str> = canonical.modules.iter().map(|m| m.id.as_str()).collect();
+    validate_id_coverage(
+        "módulo canônico AGI.go",
+        REQUIRED_AGI_GO_MODULES,
+        &canonical_module_ids,
+    )?;
+
+    let mut plane_module_coverage = BTreeSet::new();
+    for plane in &canonical.planes {
+        if plane.name.trim().is_empty() || plane.modules.len() != 3 {
+            return Err(format!(
+                "plano canônico {} deve possuir nome não vazio e exatamente 3 módulos",
+                plane.id
+            ));
+        }
+        for mid in &plane.modules {
+            if !plane_module_coverage.insert(mid.as_str()) {
+                return Err(format!(
+                    "módulo canônico `{mid}` atribuído a mais de um plano em canonical_taxonomy"
+                ));
+            }
+        }
+    }
+    if plane_module_coverage.len() != REQUIRED_AGI_GO_MODULES.len() {
+        return Err("canonical_taxonomy.planes não cobre 100% dos módulos M01..M30".to_string());
+    }
+
+    let mut module_plane_map = std::collections::BTreeMap::new();
+    for module in &canonical.modules {
+        if module.status != "NOT_AUTHORIZED"
+            || module.name.trim().is_empty()
+            || !REQUIRED_AGI_GO_CANONICAL_PLANES.contains(&module.plane.as_str())
+        {
+            return Err(format!(
+                "módulo canônico {} inválido ou fora de NOT_AUTHORIZED em F0",
+                module.id
+            ));
+        }
+        module_plane_map.insert(module.id.as_str(), module.plane.as_str());
+    }
+    for (mid, expected_plane) in [
+        ("M07", "P8"),
+        ("M08", "P8"),
+        ("M09", "P8"),
+        ("M22", "P3"),
+        ("M23", "P3"),
+        ("M27", "P2"),
+    ] {
+        if module_plane_map.get(mid).copied() != Some(expected_plane) {
+            return Err(format!(
+                "ancoragem canônica quebrada: módulo `{mid}` deve pertencer ao plano `{expected_plane}`"
+            ));
+        }
+    }
+
+    let canonical_inv_ids: Vec<&str> = canonical.invariants.iter().map(|i| i.id.as_str()).collect();
+    validate_id_coverage(
+        "invariante canônico AGI.go",
+        REQUIRED_AGI_GO_INVARIANTS,
+        &canonical_inv_ids,
+    )?;
+    for inv in &canonical.invariants {
+        if inv.name.trim().is_empty() || inv.statement.trim().is_empty() {
+            return Err(format!("invariante canônico {} incompleto", inv.id));
+        }
+    }
+
+    let canonical_dec_ids: Vec<&str> = canonical.decisions.iter().map(|d| d.id.as_str()).collect();
+    validate_id_coverage(
+        "decisão canônica AGI.go",
+        REQUIRED_AGI_GO_DECISIONS,
+        &canonical_dec_ids,
+    )?;
+    for dec in &canonical.decisions {
+        if dec.title.trim().is_empty() {
+            return Err(format!("decisão canônica {} sem título", dec.id));
+        }
+    }
+
+    let aliases = &matrix.legacy_aliases;
+    if !aliases.source_prs.iter().any(|pr| pr == "#531")
+        || !aliases.source_prs.iter().any(|pr| pr == "#527")
+    {
+        return Err(
+            "legacy_aliases.source_prs deve referenciar explicitamente #531 e #527".to_string(),
+        );
+    }
+    if aliases.deprecation_policy != "TRANSITIONAL_READ_ONLY_COMPATIBILITY" {
+        return Err(format!(
+            "legacy_aliases.deprecation_policy inválido: `{}`",
+            aliases.deprecation_policy
+        ));
+    }
+
+    let legacy_plane_ids: Vec<&str> = matrix.planes.iter().map(|p| p.id.as_str()).collect();
+    let legacy_module_ids: Vec<&str> = matrix.modules.iter().map(|m| m.id.as_str()).collect();
+    let legacy_inv_ids: Vec<&str> = matrix.invariants.iter().map(|i| i.id.as_str()).collect();
+    let legacy_dec_ids: Vec<&str> = matrix.decisions.iter().map(|d| d.id.as_str()).collect();
+
+    let plane_bijection = validate_agi_go_alias_bijection(
+        "planes",
+        &aliases.planes,
+        &legacy_plane_ids,
+        &canonical_plane_ids,
+    )?;
+    let module_bijection = validate_agi_go_alias_bijection(
+        "modules",
+        &aliases.modules,
+        &legacy_module_ids,
+        &canonical_module_ids,
+    )?;
+    let inv_bijection = validate_agi_go_alias_bijection(
+        "invariants",
+        &aliases.invariants,
+        &legacy_inv_ids,
+        &canonical_inv_ids,
+    )?;
+    let dec_bijection = validate_agi_go_alias_bijection(
+        "decisions",
+        &aliases.decisions,
+        &legacy_dec_ids,
+        &canonical_dec_ids,
+    )?;
+
+    for (legacy, canonical_expected) in [("P1", "P10"), ("P6", "P8"), ("P10", "P1")] {
+        if plane_bijection.get(legacy).copied() != Some(canonical_expected) {
+            return Err(format!(
+                "bijeção legacy_aliases.planes divergente para `{legacy}` -> `{canonical_expected}`"
+            ));
+        }
+    }
+    for (legacy, canonical_expected) in [
+        ("M16", "M07"),
+        ("M17", "M08"),
+        ("M18", "M09"),
+        ("M07", "M22"),
+        ("M08", "M23"),
+        ("M27", "M27"),
+    ] {
+        if module_bijection.get(legacy).copied() != Some(canonical_expected) {
+            return Err(format!(
+                "bijeção legacy_aliases.modules divergente para `{legacy}` -> `{canonical_expected}`"
+            ));
+        }
+    }
+    for (legacy, canonical_expected) in [
+        ("AGI-GO-I08", "AGI-GO-I03"),
+        ("AGI-GO-I04", "AGI-GO-I05"),
+        ("AGI-GO-I11", "AGI-GO-I07"),
+        ("AGI-GO-I07", "AGI-GO-I10"),
+    ] {
+        if inv_bijection.get(legacy).copied() != Some(canonical_expected) {
+            return Err(format!(
+                "bijeção legacy_aliases.invariants divergente para `{legacy}` -> `{canonical_expected}`"
+            ));
+        }
+    }
+    for (legacy, canonical_expected) in [("D-001", "D-001"), ("D-003", "D-002"), ("D-002", "D-003")]
+    {
+        if dec_bijection.get(legacy).copied() != Some(canonical_expected) {
+            return Err(format!(
+                "bijeção legacy_aliases.decisions divergente para `{legacy}` -> `{canonical_expected}`"
+            ));
+        }
     }
 
     Ok(())
@@ -3685,6 +3986,38 @@ fn enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock() {
     let err_go = validate_agi_go_v01_baseline_and_matrix(&baseline_md, &matrix, temp.path())
         .expect_err("presença de arquivo .go sob trava F0 deve falhar fechado");
     assert!(err_go.contains("código Go proibido"));
+
+    // Casos negativos fail-closed: bijeção legacy_aliases <-> canonical_taxonomy e loop a5wCKwJtJzo
+    let mut dup_canonical_inv = matrix.clone();
+    dup_canonical_inv.legacy_aliases.invariants[0].canonical_id = "AGI-GO-I05".to_string();
+    let err_dup = validate_agi_go_v01_baseline_and_matrix(&baseline_md, &dup_canonical_inv, &root)
+        .expect_err("colisão de canonical_id em legacy_aliases.invariants deve quebrar bijeção");
+    assert!(err_dup.contains("violação de bijeção"));
+
+    let mut missing_plane_alias = matrix.clone();
+    missing_plane_alias.legacy_aliases.planes.pop();
+    let err_missing_alias =
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &missing_plane_alias, &root)
+            .expect_err("omissão de alias em legacy_aliases.planes deve quebrar bijeção");
+    assert!(err_missing_alias.contains("violação de bijeção"));
+
+    let mut wrong_loop = matrix.clone();
+    wrong_loop.canonical_taxonomy.loop_id = "invalid-loop".to_string();
+    let err_loop = validate_agi_go_v01_baseline_and_matrix(&baseline_md, &wrong_loop, &root)
+        .expect_err("loop_id divergente de a5wCKwJtJzo deve falhar fechado");
+    assert!(err_loop.contains("a5wCKwJtJzo"));
+
+    let mut inverted_planes = matrix.clone();
+    inverted_planes.canonical_taxonomy.planes.reverse();
+    let err_order = validate_agi_go_v01_baseline_and_matrix(&baseline_md, &inverted_planes, &root)
+        .expect_err("ordem invertida P1..P10 em canonical_taxonomy.planes deve falhar fechado");
+    assert!(err_order.contains("P10..P1"));
+
+    let missing_loop_doc = baseline_md.replace("a5wCKwJtJzo", "loop-invalido");
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&missing_loop_doc, &matrix, &root).is_err(),
+        "omissão do loop canônico a5wCKwJtJzo no baseline deve falhar fechado"
+    );
 }
 
 /// Valida o contrato fechado `AGI-GO-RESOURCE-GOVERNANCE-001` (v0.1.0), garantindo

@@ -1,0 +1,389 @@
+"""Suíte consumidora fail-closed para ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.
+
+Valida diretamente do disco o artefato normativo da Fase 0:
+- `docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md`
+
+Falha imediatamente em modo fail-closed (`INDETERMINATE`) diante de:
+- ausência ou remoção do contrato;
+- remoção, atenuação ou promoção prematura de qualquer trava epistêmica obrigatória
+  (`ARCHITECTURE_DRAFT`, `RESEARCH_QUESTIONS=SPECIFIED_DRAFT`,
+  `LITERATURE_REVIEW=TARGETED_INITIAL_REVIEW`,
+  `TARGETED_REVIEW_NOT_SYSTEMATIC_REVIEW`, `IMPLEMENTATION=NOT_AUTHORIZED`,
+  `EXPERIMENTS=NOT_AUTHORIZED`, `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`,
+  `QUANTUM_ADVANTAGE=NOT_DEMONSTRATED`, `FREEZE=NOT_AUTHORIZED`);
+- omissão ou quebra estrutural das 12 questões (`QGEN-SRQ-001..012`), do agrupamento
+  (`P0`, `P1` Otimização Quântica, `P1` Ciência Molecular, `P2` Integração) ou da ordem
+  de execução (`SRQ-001 -> SRQ-007 -> SRQ-004/009`);
+- omissão de qualquer um dos 7 estados válidos de encerramento negativo;
+- omissão de qualquer invariante (`QG-I01..I10`), critério (`QG-AT-001..012`), fase
+  (`Fase 0..Fase 6`) ou dos 7 estágios de maturidade do Observatório (`QG-6`).
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md")
+
+EPISTEMIC_STATE_BEGIN = "<!-- BEGIN: ARKHE-QGEN-EPISTEMIC-STATE -->"
+EPISTEMIC_STATE_END = "<!-- END: ARKHE-QGEN-EPISTEMIC-STATE -->"
+SRQ_CATALOG_BEGIN = "<!-- BEGIN: ARKHE-QGEN-SRQ-CATALOG -->"
+SRQ_CATALOG_END = "<!-- END: ARKHE-QGEN-SRQ-CATALOG -->"
+NEGATIVE_STATES_BEGIN = "<!-- BEGIN: ARKHE-QGEN-NEGATIVE-CLOSURE-STATES -->"
+NEGATIVE_STATES_END = "<!-- END: ARKHE-QGEN-NEGATIVE-CLOSURE-STATES -->"
+INVARIANTS_BEGIN = "<!-- BEGIN: ARKHE-QGEN-INVARIANTS -->"
+INVARIANTS_END = "<!-- END: ARKHE-QGEN-INVARIANTS -->"
+TRACEABILITY_BEGIN = "<!-- BEGIN: ARKHE-QGEN-TRACEABILITY-MATRIX -->"
+TRACEABILITY_END = "<!-- END: ARKHE-QGEN-TRACEABILITY-MATRIX -->"
+QG6_STAGES_BEGIN = "<!-- BEGIN: ARKHE-QGEN-QG6-MATURITY-STAGES -->"
+QG6_STAGES_END = "<!-- END: ARKHE-QGEN-QG6-MATURITY-STAGES -->"
+
+REQUIRED_EPISTEMIC_LOCKS: tuple[str, ...] = (
+    "ARCHITECTURE_DRAFT",
+    "RESEARCH_QUESTIONS=SPECIFIED_DRAFT",
+    "LITERATURE_REVIEW=TARGETED_INITIAL_REVIEW",
+    "TARGETED_REVIEW_NOT_SYSTEMATIC_REVIEW",
+    "IMPLEMENTATION=NOT_AUTHORIZED",
+    "EXPERIMENTS=NOT_AUTHORIZED",
+    "HUMAN_GENOMIC_DATA=NOT_AUTHORIZED",
+    "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
+    "FREEZE=NOT_AUTHORIZED",
+)
+
+FORBIDDEN_PROMOTIONS: tuple[str, ...] = (
+    "IMPLEMENTATION=AUTHORIZED",
+    "EXPERIMENTS=AUTHORIZED",
+    "HUMAN_GENOMIC_DATA=AUTHORIZED",
+    "QUANTUM_ADVANTAGE=DEMONSTRATED",
+    "QUANTUM_ADVANTAGE=PROVEN",
+    "FREEZE=AUTHORIZED",
+    "FREEZE_AUTHORIZED",
+    "RESEARCH_QUESTIONS=FROZEN",
+    "LITERATURE_REVIEW=SYSTEMATIC_REVIEW_COMPLETE",
+)
+
+EXPECTED_SRQ_GROUPS: dict[str, str] = {
+    "QGEN-SRQ-001": "`P0`",
+    "QGEN-SRQ-002": "`P0`",
+    "QGEN-SRQ-003": "`P1` Otimização Quântica",
+    "QGEN-SRQ-004": "`P1` Otimização Quântica",
+    "QGEN-SRQ-005": "`P1` Otimização Quântica",
+    "QGEN-SRQ-006": "`P1` Otimização Quântica",
+    "QGEN-SRQ-007": "`P1` Ciência Molecular",
+    "QGEN-SRQ-008": "`P1` Ciência Molecular",
+    "QGEN-SRQ-009": "`P1` Ciência Molecular",
+    "QGEN-SRQ-010": "`P2` Integração",
+    "QGEN-SRQ-011": "`P2` Integração",
+    "QGEN-SRQ-012": "`P2` Integração",
+}
+
+EXPECTED_SRQ_IDS: tuple[str, ...] = tuple(f"QGEN-SRQ-{i:03d}" for i in range(1, 13))
+REQUIRED_EXECUTION_ORDER = "SRQ-001 -> SRQ-007 -> SRQ-004/009"
+
+EXPECTED_NEGATIVE_CLOSURE_STATES: tuple[str, ...] = (
+    "NO_ADVANTAGE_DEMONSTRATED",
+    "CLASSICAL_METHOD_SUPERIOR",
+    "FORMULATION_INVALID",
+    "INSUFFICIENT_EVIDENCE",
+    "DATA_INSUFFICIENT",
+    "EXPERIMENT_NOT_REPRODUCIBLE",
+    "OUT_OF_SCOPE",
+)
+
+EXPECTED_INVARIANTS: tuple[str, ...] = tuple(f"QG-I{i:02d}" for i in range(1, 11))
+EXPECTED_ACCEPTANCE_CRITERIA: tuple[str, ...] = tuple(f"QG-AT-{i:03d}" for i in range(1, 13))
+EXPECTED_PHASES: tuple[str, ...] = tuple(f"Fase {i}" for i in range(0, 7))
+EXPECTED_QG6_STAGES: tuple[str, ...] = tuple(f"QG6-S{i}" for i in range(0, 7))
+
+
+class EpistemicGuardError(ValueError):
+    """Erro fail-closed com classificação explícita INDETERMINATE."""
+
+    verdict: str = "INDETERMINATE"
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"INDETERMINATE (FAIL_CLOSED): {reason}")
+
+
+def _extract_block(content: str, begin_marker: str, end_marker: str, label: str) -> str:
+    start = content.find(begin_marker)
+    end = content.find(end_marker)
+    if start == -1 or end == -1 or end <= start:
+        raise EpistemicGuardError(f"marcadores BEGIN/END ausentes ou inválidos para {label}")
+    return content[start + len(begin_marker) : end]
+
+
+def _parse_markdown_table_rows(block: str) -> list[list[str]]:
+    rows: list[list[str]] = []
+    header_skipped = False
+    for raw_line in block.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        if not cells:
+            continue
+        if set(cells[0]) <= {"-", ":"}:
+            continue
+        if not header_skipped:
+            header_skipped = True
+            continue
+        rows.append(cells)
+    return rows
+
+
+def validate_arkhe_qgen_contract(repo_root: Path = REPO_ROOT) -> None:
+    """Valida ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1 em modo fail-closed.
+
+    Lança `EpistemicGuardError` (veredito `INDETERMINATE`) diante de qualquer ausência,
+    adulteração de trava epistêmica ou quebra estrutural das matrizes normativas.
+    """
+    contract_path = repo_root / CONTRACT_REL_PATH
+    if not contract_path.is_file():
+        raise EpistemicGuardError(f"contrato normativo ausente: {CONTRACT_REL_PATH.as_posix()}")
+
+    content = contract_path.read_text(encoding="utf-8")
+
+    # 1. Bloco normativo de estado e travas epistêmicas obrigatórias
+    state_block = _extract_block(
+        content,
+        EPISTEMIC_STATE_BEGIN,
+        EPISTEMIC_STATE_END,
+        "ARKHE-QGEN-EPISTEMIC-STATE",
+    )
+    missing_locks = [lock for lock in REQUIRED_EPISTEMIC_LOCKS if f"`{lock}`" not in state_block]
+    if missing_locks:
+        raise EpistemicGuardError(
+            f"trava(s) epistêmica(s) obrigatória(s) ausente(s) no bloco de estado: {missing_locks}"
+        )
+
+    for forbidden in FORBIDDEN_PROMOTIONS:
+        if forbidden in content:
+            raise EpistemicGuardError(
+                f"promoção prematura proibida detectada sem evidência fechada: {forbidden!r}"
+            )
+
+    # 2. Catálogo das 12 questões (QGEN-SRQ-001..012), agrupamento e ordem de execução
+    if REQUIRED_EXECUTION_ORDER not in content:
+        raise EpistemicGuardError(
+            f"ordem canônica de execução ausente no contrato: {REQUIRED_EXECUTION_ORDER!r}"
+        )
+
+    srq_block = _extract_block(
+        content,
+        SRQ_CATALOG_BEGIN,
+        SRQ_CATALOG_END,
+        "ARKHE-QGEN-SRQ-CATALOG",
+    )
+    srq_rows = _parse_markdown_table_rows(srq_block)
+    srq_ids = tuple(row[0].strip("`") for row in srq_rows)
+    if srq_ids != EXPECTED_SRQ_IDS:
+        raise EpistemicGuardError(
+            f"catálogo QGEN-SRQ-001..012 divergente: obtido={srq_ids!r}, "
+            f"esperado={EXPECTED_SRQ_IDS!r}"
+        )
+
+    for row in srq_rows:
+        if len(row) < 4:
+            raise EpistemicGuardError(f"linha incompleta na tabela de questões: {row!r}")
+        srq_id = row[0].strip("`")
+        group = row[1]
+        expected_group = EXPECTED_SRQ_GROUPS[srq_id]
+        if group != expected_group:
+            raise EpistemicGuardError(
+                f"agrupamento divergente para {srq_id}: obtido={group!r}, "
+                f"esperado={expected_group!r}"
+            )
+
+    # 3. 7 estados válidos de encerramento negativo
+    neg_block = _extract_block(
+        content,
+        NEGATIVE_STATES_BEGIN,
+        NEGATIVE_STATES_END,
+        "ARKHE-QGEN-NEGATIVE-CLOSURE-STATES",
+    )
+    neg_rows = _parse_markdown_table_rows(neg_block)
+    neg_states = tuple(row[0].strip("`") for row in neg_rows)
+    if neg_states != EXPECTED_NEGATIVE_CLOSURE_STATES:
+        raise EpistemicGuardError(
+            f"estados de encerramento negativo divergentes: obtido={neg_states!r}, "
+            f"esperado={EXPECTED_NEGATIVE_CLOSURE_STATES!r}"
+        )
+
+    # 4. 10 invariantes (QG-I01..I10)
+    inv_block = _extract_block(
+        content,
+        INVARIANTS_BEGIN,
+        INVARIANTS_END,
+        "ARKHE-QGEN-INVARIANTS",
+    )
+    inv_rows = _parse_markdown_table_rows(inv_block)
+    inv_ids = tuple(row[0].strip("`") for row in inv_rows)
+    if inv_ids != EXPECTED_INVARIANTS:
+        raise EpistemicGuardError(
+            f"invariantes QG-I01..I10 divergentes: obtido={inv_ids!r}, "
+            f"esperado={EXPECTED_INVARIANTS!r}"
+        )
+
+    # 5. Matriz de rastreabilidade QG-I01..I10 -> QG-AT-001..012 -> Fases 0..6
+    trace_block = _extract_block(
+        content,
+        TRACEABILITY_BEGIN,
+        TRACEABILITY_END,
+        "ARKHE-QGEN-TRACEABILITY-MATRIX",
+    )
+    trace_rows = _parse_markdown_table_rows(trace_block)
+    at_ids = tuple(row[0].strip("`") for row in trace_rows)
+    if at_ids != EXPECTED_ACCEPTANCE_CRITERIA:
+        raise EpistemicGuardError(
+            f"critérios QG-AT-001..012 divergentes na matriz: obtido={at_ids!r}, "
+            f"esperado={EXPECTED_ACCEPTANCE_CRITERIA!r}"
+        )
+
+    covered_invariants: set[str] = set()
+    covered_phases: set[str] = set()
+    for row in trace_rows:
+        if len(row) < 5:
+            raise EpistemicGuardError(f"linha incompleta na matriz de rastreabilidade: {row!r}")
+        covered_invariants.update(re.findall(r"QG-I\d{2}", row[1]))
+        covered_phases.update(re.findall(r"Fase [0-6]", row[3]))
+
+    missing_invs = [inv for inv in EXPECTED_INVARIANTS if inv not in covered_invariants]
+    if missing_invs:
+        raise EpistemicGuardError(
+            f"invariantes sem cobertura na matriz de rastreabilidade: {missing_invs}"
+        )
+
+    missing_phases = [phase for phase in EXPECTED_PHASES if phase not in covered_phases]
+    if missing_phases:
+        raise EpistemicGuardError(
+            f"fases 0..6 sem cobertura na matriz de rastreabilidade: {missing_phases}"
+        )
+
+    # 6. 7 estágios de maturidade do Observatório (QG-6)
+    qg6_block = _extract_block(
+        content,
+        QG6_STAGES_BEGIN,
+        QG6_STAGES_END,
+        "ARKHE-QGEN-QG6-MATURITY-STAGES",
+    )
+    qg6_rows = _parse_markdown_table_rows(qg6_block)
+    qg6_ids = tuple(row[0].strip("`") for row in qg6_rows)
+    if qg6_ids != EXPECTED_QG6_STAGES:
+        raise EpistemicGuardError(
+            f"estágios de maturidade do Observatório QG-6 divergentes: obtido={qg6_ids!r}, "
+            f"esperado={EXPECTED_QG6_STAGES!r}"
+        )
+
+
+def _copy_contract_to_tmp(tmp_path: Path) -> Path:
+    dest = tmp_path / CONTRACT_REL_PATH
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text((REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8")
+    return dest
+
+
+def test_arkhe_qgen_contract_valid_on_disk() -> None:
+    """Contrato real em docs/contracts/ deve satisfazer integralmente a guarda fail-closed."""
+    validate_arkhe_qgen_contract(REPO_ROOT)
+
+
+def test_arkhe_qgen_epistemic_locks_fail_closed(tmp_path: Path) -> None:
+    """Deleção do contrato, remoção ou relaxamento de qualquer trava falha com INDETERMINATE."""
+    # 1. Teste de deleção: ausência do contrato falha imediatamente com INDETERMINATE
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    original = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+
+    # 2. Remoção individual de cada trava epistêmica obrigatória
+    for lock in REQUIRED_EPISTEMIC_LOCKS:
+        dest = _copy_contract_to_tmp(tmp_path)
+        dest.write_text(original.replace(f"`{lock}`", "`REMOVED_LOCK`"), encoding="utf-8")
+        with pytest.raises(EpistemicGuardError, match="INDETERMINATE") as exc_info:
+            validate_arkhe_qgen_contract(tmp_path)
+        assert exc_info.value.verdict == "INDETERMINATE"
+
+    # 3. Promoção prematura / relaxamento de travas sem evidência
+    relaxations: tuple[tuple[str, str], ...] = (
+        ("IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
+        ("EXPERIMENTS=NOT_AUTHORIZED", "EXPERIMENTS=AUTHORIZED"),
+        ("HUMAN_GENOMIC_DATA=NOT_AUTHORIZED", "HUMAN_GENOMIC_DATA=AUTHORIZED"),
+        ("QUANTUM_ADVANTAGE=NOT_DEMONSTRATED", "QUANTUM_ADVANTAGE=DEMONSTRATED"),
+        ("FREEZE=NOT_AUTHORIZED", "FREEZE=AUTHORIZED"),
+        ("RESEARCH_QUESTIONS=SPECIFIED_DRAFT", "RESEARCH_QUESTIONS=FROZEN"),
+    )
+    for old_lock, promoted_lock in relaxations:
+        dest = _copy_contract_to_tmp(tmp_path)
+        dest.write_text(original.replace(old_lock, promoted_lock), encoding="utf-8")
+        with pytest.raises(EpistemicGuardError, match="INDETERMINATE") as exc_info:
+            validate_arkhe_qgen_contract(tmp_path)
+        assert exc_info.value.verdict == "INDETERMINATE"
+
+
+def test_arkhe_qgen_srq_catalog_and_execution_order_fail_closed(tmp_path: Path) -> None:
+    """Remoção de questão QGEN-SRQ-*, troca de grupo ou quebra de ordem falha fechado."""
+    original = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+
+    # Quebra da ordem canônica de execução
+    dest = _copy_contract_to_tmp(tmp_path)
+    dest.write_text(
+        original.replace(REQUIRED_EXECUTION_ORDER, "SRQ-004 -> SRQ-001"),
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    # Remoção de uma questão do catálogo
+    dest.write_text(original.replace("| `QGEN-SRQ-012` |", "| `QGEN-SRQ-999` |"), encoding="utf-8")
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    # Troca de grupo de prioridade/domínio
+    dest.write_text(
+        original.replace(
+            "| `QGEN-SRQ-007` | `P1` Ciência Molecular |", "| `QGEN-SRQ-007` | `P0` |"
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+
+def test_arkhe_qgen_negative_closure_states_fail_closed(tmp_path: Path) -> None:
+    """Remoção de qualquer um dos 7 estados de encerramento negativo falha fechado."""
+    original = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    dest = _copy_contract_to_tmp(tmp_path)
+
+    for state in EXPECTED_NEGATIVE_CLOSURE_STATES:
+        dest.write_text(
+            original.replace(f"| `{state}` |", "| `UNKNOWN_STATE` |"),
+            encoding="utf-8",
+        )
+        with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+            validate_arkhe_qgen_contract(tmp_path)
+
+
+def test_arkhe_qgen_traceability_and_qg6_maturity_fail_closed(tmp_path: Path) -> None:
+    """Lacuna em QG-I01..I10, QG-AT-001..012, Fases 0..6 ou QG-6 falha fechado."""
+    original = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    dest = _copy_contract_to_tmp(tmp_path)
+
+    # Remoção de invariante
+    dest.write_text(original.replace("| `QG-I10` |", "| `QG-I99` |"), encoding="utf-8")
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    # Remoção de critério de aceitação
+    dest.write_text(original.replace("| `QG-AT-012` |", "| `QG-AT-999` |"), encoding="utf-8")
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)
+
+    # Remoção de estágio do Observatório QG-6
+    dest.write_text(original.replace("| `QG6-S6` |", "| `QG6-S9` |"), encoding="utf-8")
+    with pytest.raises(EpistemicGuardError, match="INDETERMINATE"):
+        validate_arkhe_qgen_contract(tmp_path)

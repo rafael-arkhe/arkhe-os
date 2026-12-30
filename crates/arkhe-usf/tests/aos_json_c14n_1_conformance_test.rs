@@ -1007,10 +1007,15 @@ print(json.dumps({{
 /// Guardrail mecânico obrigatório (`C14N-B01`, `C14N-B12`):
 /// garante consistência mútua entre `epistemic_state`, `blockers_status` em
 /// `docs/contracts/AOS-JSON-C14N-1-PROFILE.json` e o status de fechamento `S0–S9` em
-/// `docs/contracts/AOS-UCF-BASELINE-STATUS.json`, além de ausência da divergência 15.0.0/18.0.0.
+/// `docs/contracts/AOS-UCF-BASELINE-STATUS.json`, além de ausência da divergência 15.0.0/18.0.0
+/// e validação fail-closed em ambos os validadores (`canonical` e `aos_json_c14n_1`).
 #[test]
 fn epistemic_state_and_blockers_status_are_mutually_consistent() {
     let profile = load_profile_json();
+    let raw = serde_json::to_string(&profile).expect("serializar perfil");
+    validate_aos_json_c14n_1_profile_contract(&raw)
+        .expect("perfil canônico reconciliado deve passar na validação fail-closed");
+
     let baseline_path = repo_root().join("docs/contracts/AOS-UCF-BASELINE-STATUS.json");
     let baseline_raw = std::fs::read_to_string(&baseline_path)
         .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", baseline_path.display()));
@@ -1079,7 +1084,7 @@ fn epistemic_state_and_blockers_status_are_mutually_consistent() {
         assert_eq!(freeze, "NOT_AUTHORIZED");
     }
 
-    // 4. Testes negativos fail-closed: contradições entre C14N-B12/epistemic_state ou retorno à emenda 15.0.0 devem falhar.
+    // 4. Testes negativos fail-closed: contradições entre C14N-B12/epistemic_state ou retorno à emenda 15.0.0 devem falhar em ambos validadores.
     let mut contradictory_b12 = profile.clone();
     contradictory_b12["blockers_status"]["C14N-B12"]["status"] =
         serde_json::json!("UNLOCKED_FIXTURE_GENERATION_AUTHORIZED");
@@ -1089,6 +1094,15 @@ fn epistemic_state_and_blockers_status_are_mutually_consistent() {
             Err(CanonicalAosJsonC14nError::ProfileContractMismatch { .. })
         ),
         "contradição entre C14N-B12 desbloqueado e fixture_generation=NOT_AUTHORIZED deve falhar fail-closed"
+    );
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile_contract(
+                &serde_json::to_string(&contradictory_b12).unwrap()
+            ),
+            Err(AosJsonC14nError::ContractValidationFailure { .. })
+        ),
+        "validate_aos_json_c14n_1_profile_contract deve rejeitar C14N-B12 desbloqueado com fixture_generation=NOT_AUTHORIZED"
     );
 
     let mut legacy_adr = profile.clone();
@@ -1100,6 +1114,13 @@ fn epistemic_state_and_blockers_status_are_mutually_consistent() {
         ),
         "reintrodução do bloco legado /adr (15.0.0) deve falhar fail-closed"
     );
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile_contract(&serde_json::to_string(&legacy_adr).unwrap()),
+            Err(AosJsonC14nError::ContractValidationFailure { .. })
+        ),
+        "validate_aos_json_c14n_1_profile_contract deve rejeitar reintrodução do bloco legado /adr"
+    );
 
     let mut python_drift_15 = profile.clone();
     python_drift_15["unicode_policy"]["python_library"]["embedded_unicode_version"] =
@@ -1110,6 +1131,15 @@ fn epistemic_state_and_blockers_status_are_mutually_consistent() {
             Err(CanonicalAosJsonC14nError::ProfileContractMismatch { .. })
         ),
         "divergência da versão Unicode do verificador Python (15.0.0) deve falhar fail-closed"
+    );
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile_contract(
+                &serde_json::to_string(&python_drift_15).unwrap()
+            ),
+            Err(AosJsonC14nError::ContractValidationFailure { .. })
+        ),
+        "validate_aos_json_c14n_1_profile_contract deve rejeitar divergência Unicode em python_library"
     );
 }
 
@@ -1266,6 +1296,261 @@ except Exception as exc:
             !output.status.success(),
             "verificador Python deveria falhar fechado (rc != 0) no caso '{case_name}', mas retornou sucesso: stdout={}",
             String::from_utf8_lossy(&output.stdout)
+        );
+    }
+}
+
+fn inject_json_root_prefix(raw: &str, prefix: &str) -> String {
+    let idx = raw
+        .find('{')
+        .expect("documento JSON de contrato deve iniciar com '{'");
+    let mut out = String::with_capacity(raw.len() + prefix.len());
+    out.push_str(&raw[..=idx]);
+    out.push_str(prefix);
+    out.push_str(&raw[idx + 1..]);
+    out
+}
+
+/// Guardrail 1 — Testes consumidores negativos que falham sem o endurecimento de parsing JSON estrito:
+/// 1. `AosUcfExtensionRegistry::from_json_str` deve rejeitar chave duplicada (direta ou via escape) e `NaN`;
+/// 2. `validate_aos_json_c14n_1_profile_contract` deve rejeitar chave duplicada (direta ou via escape) e `NaN`;
+/// 3. `tools/scripts/verify_aos_json_c14n_1.py` deve rejeitar chave duplicada e `NaN` ao ler perfil e registry;
+/// 4. `scripts/verify_aos_core_conformance.py` deve passar sem regressão no repositório limpo e rejeitar
+///    chave duplicada e `NaN` ao ler vetores e fixtures.
+#[test]
+fn rejects_duplicate_keys_and_nan_in_contract_loaders_and_verifiers() {
+    let root = repo_root();
+    let profile_path = root.join("docs/contracts/AOS-JSON-C14N-1-PROFILE.json");
+    let registry_path = root.join("docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json");
+    let profile_raw =
+        std::fs::read_to_string(&profile_path).expect("ler AOS-JSON-C14N-1-PROFILE.json");
+    let registry_raw =
+        std::fs::read_to_string(&registry_path).expect("ler AOS-UCF-EXTENSION-REGISTRY.json");
+
+    // 1. Rust: AosUcfExtensionRegistry::from_json_str
+    let reg_dup = inject_json_root_prefix(&registry_raw, r#""_dup":1,"_dup":2,"#);
+    let err_reg_dup = AosUcfExtensionRegistry::from_json_str(&reg_dup)
+        .expect_err("AosUcfExtensionRegistry::from_json_str deve rejeitar chave duplicada");
+    assert!(
+        matches!(err_reg_dup, AosJsonC14nError::RejectedDuplicateKey { .. }),
+        "esperado RejectedDuplicateKey em AosUcfExtensionRegistry::from_json_str, obtido {err_reg_dup:?}"
+    );
+
+    let reg_dup_esc = inject_json_root_prefix(&registry_raw, r#""_dup":1,"\u005fdup":2,"#);
+    let err_reg_dup_esc = AosUcfExtensionRegistry::from_json_str(&reg_dup_esc)
+        .expect_err("AosUcfExtensionRegistry::from_json_str deve rejeitar duplicata após escape");
+    assert!(
+        matches!(
+            err_reg_dup_esc,
+            AosJsonC14nError::RejectedDuplicateKey { .. }
+        ),
+        "esperado RejectedDuplicateKey (escape) em AosUcfExtensionRegistry::from_json_str, obtido {err_reg_dup_esc:?}"
+    );
+
+    let reg_nan = inject_json_root_prefix(&registry_raw, r#""_nan_probe":NaN,"#);
+    let err_reg_nan = AosUcfExtensionRegistry::from_json_str(&reg_nan)
+        .expect_err("AosUcfExtensionRegistry::from_json_str deve rejeitar NaN");
+    assert!(
+        matches!(err_reg_nan, AosJsonC14nError::RejectedNonFiniteNumber { .. }),
+        "esperado RejectedNonFiniteNumber em AosUcfExtensionRegistry::from_json_str, obtido {err_reg_nan:?}"
+    );
+
+    // 2. Rust: validate_aos_json_c14n_1_profile_contract
+    let prof_dup = inject_json_root_prefix(&profile_raw, r#""_dup":1,"_dup":2,"#);
+    let err_prof_dup = validate_aos_json_c14n_1_profile_contract(&prof_dup)
+        .expect_err("validate_aos_json_c14n_1_profile_contract deve rejeitar chave duplicada");
+    assert!(
+        matches!(err_prof_dup, AosJsonC14nError::RejectedDuplicateKey { .. }),
+        "esperado RejectedDuplicateKey em validate_aos_json_c14n_1_profile_contract, obtido {err_prof_dup:?}"
+    );
+
+    let prof_dup_esc = inject_json_root_prefix(&profile_raw, r#""_dup":1,"\u005fdup":2,"#);
+    let err_prof_dup_esc = validate_aos_json_c14n_1_profile_contract(&prof_dup_esc).expect_err(
+        "validate_aos_json_c14n_1_profile_contract deve rejeitar duplicata após escape",
+    );
+    assert!(
+        matches!(
+            err_prof_dup_esc,
+            AosJsonC14nError::RejectedDuplicateKey { .. }
+        ),
+        "esperado RejectedDuplicateKey (escape) em validate_aos_json_c14n_1_profile_contract, obtido {err_prof_dup_esc:?}"
+    );
+
+    let prof_nan = inject_json_root_prefix(&profile_raw, r#""_nan_probe":NaN,"#);
+    let err_prof_nan = validate_aos_json_c14n_1_profile_contract(&prof_nan)
+        .expect_err("validate_aos_json_c14n_1_profile_contract deve rejeitar NaN");
+    assert!(
+        matches!(
+            err_prof_nan,
+            AosJsonC14nError::RejectedNonFiniteNumber { .. }
+        ),
+        "esperado RejectedNonFiniteNumber em validate_aos_json_c14n_1_profile_contract, obtido {err_prof_nan:?}"
+    );
+
+    // 3. Python: tools/scripts/verify_aos_json_c14n_1.py
+    let c14n_cases: [(&str, &str, &str, &str); 4] = [
+        (
+            "profile_dup",
+            "docs/contracts/AOS-JSON-C14N-1-PROFILE.json",
+            r#""_dup":1,"_dup":2,"#,
+            "REJECTED_DUPLICATE_KEY",
+        ),
+        (
+            "profile_nan",
+            "docs/contracts/AOS-JSON-C14N-1-PROFILE.json",
+            r#""_nan_probe":NaN,"#,
+            "REJECTED_NON_FINITE_NUMBER",
+        ),
+        (
+            "registry_dup",
+            "docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json",
+            r#""_dup":1,"_dup":2,"#,
+            "REJECTED_DUPLICATE_KEY",
+        ),
+        (
+            "registry_nan",
+            "docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json",
+            r#""_nan_probe":NaN,"#,
+            "REJECTED_NON_FINITE_NUMBER",
+        ),
+    ];
+
+    let c14n_runner = r#"
+import importlib.util, sys
+from pathlib import Path
+
+script_path = Path(sys.argv[1])
+tmp_root = Path(sys.argv[2])
+spec = importlib.util.spec_from_file_location("verify_aos_json_c14n_1", script_path)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+try:
+    mod.verify_all(tmp_root)
+except Exception as exc:
+    print(f"REJECTED: {exc}", file=sys.stderr)
+    raise SystemExit(1)
+"#;
+
+    let verify_c14n_script = root.join("tools/scripts/verify_aos_json_c14n_1.py");
+    for (label, target_rel, prefix, expected_code) in c14n_cases {
+        let tmp = tempfile::tempdir().expect("criar tempdir para verify_aos_json_c14n_1");
+        let contracts_dir = tmp.path().join("docs/contracts");
+        std::fs::create_dir_all(&contracts_dir).expect("criar docs/contracts temporário");
+        std::fs::write(
+            contracts_dir.join("AOS-JSON-C14N-1-PROFILE.json"),
+            &profile_raw,
+        )
+        .expect("gravar profile temporário");
+        std::fs::write(
+            contracts_dir.join("AOS-UCF-EXTENSION-REGISTRY.json"),
+            &registry_raw,
+        )
+        .expect("gravar registry temporário");
+
+        let target_path = tmp.path().join(target_rel);
+        let original = std::fs::read_to_string(&target_path).expect("ler alvo temporário");
+        std::fs::write(&target_path, inject_json_root_prefix(&original, prefix))
+            .expect("gravar alvo mutado");
+
+        let out = Command::new("python3")
+            .arg("-O")
+            .arg("-c")
+            .arg(c14n_runner)
+            .arg(&verify_c14n_script)
+            .arg(tmp.path())
+            .output()
+            .expect("executar verify_aos_json_c14n_1.py");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success(),
+            "verify_aos_json_c14n_1.py ({label}) aceitou entrada inválida (fail-open)"
+        );
+        assert!(
+            stderr.contains(expected_code),
+            "verify_aos_json_c14n_1.py ({label}) deveria reportar {expected_code}, stderr={stderr}"
+        );
+    }
+
+    // 4. Python: scripts/verify_aos_core_conformance.py (regressão + negativos)
+    let verify_core_script = root.join("scripts/verify_aos_core_conformance.py");
+    let clean_core = Command::new("python3")
+        .arg("-O")
+        .arg(&verify_core_script)
+        .arg("--repo-root")
+        .arg(&root)
+        .output()
+        .expect("executar verify_aos_core_conformance.py no repositório limpo");
+    assert!(
+        clean_core.status.success(),
+        "verify_aos_core_conformance.py falhou no repositório limpo: {}",
+        String::from_utf8_lossy(&clean_core.stderr)
+    );
+
+    let core_files = [
+        "docs/contracts/aos-core-v0.1.cddl",
+        "docs/contracts/vectors/aos-cp-vectors-v0.1.json",
+        "docs/contracts/fixtures/aos-cp-fixtures-v0.1.json",
+        "docs/contracts/CONFORMANCE-REPORT-TEMPLATE.md",
+        "docs/contracts/aos-core-blockers-closure-v0.1.json",
+        "crates/arkhe-usf/src/canonical.rs",
+    ];
+    let core_cases: [(&str, &str, &str, &str); 4] = [
+        (
+            "vectors_dup",
+            "docs/contracts/vectors/aos-cp-vectors-v0.1.json",
+            r#""_dup":1,"_dup":2,"#,
+            "REJECTED_DUPLICATE_KEY",
+        ),
+        (
+            "vectors_nan",
+            "docs/contracts/vectors/aos-cp-vectors-v0.1.json",
+            r#""_nan_probe":NaN,"#,
+            "REJECTED_NON_FINITE_NUMBER",
+        ),
+        (
+            "fixtures_dup",
+            "docs/contracts/fixtures/aos-cp-fixtures-v0.1.json",
+            r#""_dup":1,"_dup":2,"#,
+            "REJECTED_DUPLICATE_KEY",
+        ),
+        (
+            "fixtures_nan",
+            "docs/contracts/fixtures/aos-cp-fixtures-v0.1.json",
+            r#""_nan_probe":NaN,"#,
+            "REJECTED_NON_FINITE_NUMBER",
+        ),
+    ];
+
+    for (label, target_rel, prefix, expected_code) in core_cases {
+        let tmp = tempfile::tempdir().expect("criar tempdir para verify_aos_core_conformance");
+        for rel in core_files {
+            let dst = tmp.path().join(rel);
+            if let Some(parent) = dst.parent() {
+                std::fs::create_dir_all(parent).expect("criar diretórios temporários");
+            }
+            std::fs::copy(root.join(rel), &dst).expect("copiar artefato de conformidade");
+        }
+
+        let target_path = tmp.path().join(target_rel);
+        let original = std::fs::read_to_string(&target_path).expect("ler artefato temporário");
+        std::fs::write(&target_path, inject_json_root_prefix(&original, prefix))
+            .expect("gravar artefato mutado");
+
+        let out = Command::new("python3")
+            .arg("-O")
+            .arg(&verify_core_script)
+            .arg("--repo-root")
+            .arg(tmp.path())
+            .output()
+            .expect("executar verify_aos_core_conformance.py");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success(),
+            "verify_aos_core_conformance.py ({label}) aceitou entrada inválida (fail-open)"
+        );
+        assert!(
+            stderr.contains(expected_code),
+            "verify_aos_core_conformance.py ({label}) deveria reportar {expected_code}, stderr={stderr}"
         );
     }
 }

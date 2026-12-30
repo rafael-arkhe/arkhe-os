@@ -1,8 +1,19 @@
 use arkhe_os_core::types::GateResult;
 use arkhe_os_verify::verify::verify_4_gates;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::os::raw::c_char;
 use std::panic::{self, AssertUnwindSafe};
+
+unsafe fn bounded_cstr_bytes<'a>(ptr: *const c_char, max_len: usize) -> Option<&'a [u8]> {
+    let mut len = 0usize;
+    while len <= max_len {
+        if *ptr.add(len) == 0 {
+            return Some(std::slice::from_raw_parts(ptr.cast::<u8>(), len));
+        }
+        len += 1;
+    }
+    None
+}
 
 /// Versão maior canônica da ABI C do Arkhe FFI (espelha `ARKHE_FFI_ABI_MAJOR`).
 pub const ARKHE_FFI_ABI_MAJOR: u16 = 1;
@@ -151,12 +162,11 @@ pub unsafe extern "C" fn arkhe_ffi_execute_mcp(prompt_json: *const c_char) -> *m
             );
         }
 
-        let raw_bytes = CStr::from_ptr(prompt_json).to_bytes();
-        if raw_bytes.len() > ARKHE_FFI_MAX_PAYLOAD_BYTES {
+        let Some(raw_bytes) = bounded_cstr_bytes(prompt_json, ARKHE_FFI_MAX_PAYLOAD_BYTES) else {
             return cstring_into_raw(
                 r#"{"status":"error","code":-2,"error_code":"PAYLOAD_TOO_LARGE","message":"payload exceeds 16 MiB limit"}"#,
             );
-        }
+        };
 
         let prompt = match std::str::from_utf8(raw_bytes) {
             Ok(s) => s,
@@ -190,6 +200,7 @@ pub unsafe extern "C" fn arkhe_ffi_free_string(ptr: *mut c_char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::CStr;
 
     #[test]
     fn test_ffi_abi_version() {
@@ -242,6 +253,10 @@ mod tests {
 
             let code = arkhe_ffi_verify_module(sentinel.as_ptr(), oversized_len);
             assert_eq!(code, ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE);
+            assert_eq!(
+                arkhe_ffi_verify_module(sentinel.as_ptr(), usize::MAX),
+                ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE
+            );
 
             let json_ptr = arkhe_ffi_verify_module_json(sentinel.as_ptr(), oversized_len);
             assert!(!json_ptr.is_null());
@@ -312,6 +327,23 @@ mod tests {
             assert_eq!(parsed_utf8["code"], ARKHE_FFI_ERR_INVALID_INPUT);
             assert_eq!(parsed_utf8["message"], "invalid utf-8");
             arkhe_ffi_free_string(bad_utf8_ptr);
+
+            // Prompt acima do teto de 16 MiB (validado de forma limitada por bounded_cstr_bytes)
+            let mut oversized_prompt = vec![b'a'; ARKHE_FFI_MAX_PAYLOAD_BYTES + 1];
+            oversized_prompt.push(0);
+            let oversized_mcp_ptr =
+                arkhe_ffi_execute_mcp(oversized_prompt.as_ptr().cast::<c_char>());
+            assert!(!oversized_mcp_ptr.is_null());
+            let oversized_mcp_str = CStr::from_ptr(oversized_mcp_ptr).to_str().unwrap();
+            let parsed_oversized_mcp: serde_json::Value =
+                serde_json::from_str(oversized_mcp_str).unwrap();
+            assert_eq!(parsed_oversized_mcp["status"], "error");
+            assert_eq!(
+                parsed_oversized_mcp["code"],
+                ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE
+            );
+            assert_eq!(parsed_oversized_mcp["error_code"], "PAYLOAD_TOO_LARGE");
+            arkhe_ffi_free_string(oversized_mcp_ptr);
         }
     }
 

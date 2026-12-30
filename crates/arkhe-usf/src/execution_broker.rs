@@ -9,9 +9,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use arkhe_os_wormgraph::wal::WalConfig;
 use arkhe_os_wormgraph::{
@@ -20,12 +20,9 @@ use arkhe_os_wormgraph::{
 };
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as Sha2Digest, Sha256};
 use tempfile::TempDir;
 
-use crate::canonical::{
-    canonical_struct_digest, canonicalize_struct, sha256_bytes_hex, sha256_digest,
-};
+use crate::canonical::{canonicalize_struct, sha256_bytes_hex, sha256_digest};
 use crate::contracts::{
     check_component_substitution, is_universal_or_wildcard_scope, is_valid_sha256_digest,
     parse_utc_timestamp, EventEnvelope, EvidenceContract, ExecutionContract,
@@ -34,12 +31,12 @@ use crate::contracts::{
     UsfError, SCHEMA_EC_V1, USF_FREEZE_GATE_CODE,
 };
 pub use crate::contracts::{
-    AgiProtocolDispatchEnvelope, AgiProtocolVerifier, AosCausalityRecord, AosIdentityBindingRecord,
-    AosIntentRecord, AosRiskTier, AuthTokenReference, CausalFrontierRef, CausalOrderBasis,
-    EffectLedgerRef, GenerationFencingGuard, HybridLogicalClock, IdempotencyKeyDerivation,
-    IdentityBindingScope, IdentityBindingScopeKind, IdentityLifecycleState,
-    ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim, ProtocolIdentityType,
-    TraceCorrelation, TransactionalOutboxRecord, VerifiedAgiProtocolEnvelope,
+    compute_aos_intent_k_idem, AgiProtocolDispatchEnvelope, AgiProtocolVerifier,
+    AosCausalityRecord, AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference,
+    CausalFrontierRef, CausalOrderBasis, EffectLedgerRef, GenerationFencingGuard,
+    HybridLogicalClock, IdempotencyKeyDerivation, IdentityBindingScope, IdentityBindingScopeKind,
+    IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim,
+    ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord, VerifiedAgiProtocolEnvelope,
     AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID,
     AOS_CORE_EFFECT_CONTRACT_ID, AOS_CORE_RECOVERY_CONTRACT_ID, AOS_IDENTITY_BINDING_CONTRACT_ID,
     AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
@@ -592,7 +589,8 @@ pub struct ExecutionOutcome {
 }
 
 /// Relógio monotônico injetável utilizado pelo `ExecutionBroker` para enforçar
-/// `ec.timeout_ms` e `monotonic_deadline_ns` de modo determinístico e *fail-closed*.
+/// `ec.timeout_ms`, `monotonic_deadline_ns` e deriva física HLC (`max_physical_drift_ms`)
+/// de modo determinístico e *fail-closed*.
 pub trait ExecutionClock: fmt::Debug + Send + Sync {
     /// Retorna o instante atual em milissegundos em uma escala monotônica.
     fn now_ms(&self) -> u64;
@@ -600,6 +598,12 @@ pub trait ExecutionClock: fmt::Debug + Send + Sync {
     /// Retorna o instante atual em nanossegundos em uma escala monotônica.
     fn now_ns(&self) -> u64 {
         self.now_ms().saturating_mul(1_000_000)
+    }
+
+    /// Retorna o instante físico observado em milissegundos para validação de
+    /// deriva física HLC (`max_physical_drift_ms`) em `CausalProofHlcV01`.
+    fn physical_time_ms(&self) -> u64 {
+        self.now_ms()
     }
 }
 
@@ -631,36 +635,73 @@ impl ExecutionClock for MonotonicSystemClock {
     fn now_ns(&self) -> u64 {
         u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX)
     }
+
+    fn physical_time_ms(&self) -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+            .unwrap_or_else(|_| self.now_ms())
+    }
 }
 
 /// Relógio determinístico controlável em testes e simulações para validar
-/// enforcement *fail-closed* de `ec.timeout_ms` sem depender de `sleep`.
+/// enforcement *fail-closed* de `ec.timeout_ms` e deriva física HLC sem depender de `sleep`.
 #[derive(Debug, Clone)]
 pub struct DeterministicClock {
     now_ms: Arc<AtomicU64>,
+    physical_ms: Arc<AtomicU64>,
+    has_explicit_physical_ms: Arc<AtomicBool>,
 }
 
 impl DeterministicClock {
     pub fn new(initial_ms: u64) -> Self {
         Self {
             now_ms: Arc::new(AtomicU64::new(initial_ms)),
+            physical_ms: Arc::new(AtomicU64::new(initial_ms)),
+            has_explicit_physical_ms: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn with_physical_ms(initial_monotonic_ms: u64, initial_physical_ms: u64) -> Self {
+        Self {
+            now_ms: Arc::new(AtomicU64::new(initial_monotonic_ms)),
+            physical_ms: Arc::new(AtomicU64::new(initial_physical_ms)),
+            has_explicit_physical_ms: Arc::new(AtomicBool::new(true)),
         }
     }
 
     pub fn advance_ms(&self, delta_ms: u64) -> u64 {
-        self.now_ms
+        let next = self
+            .now_ms
             .fetch_add(delta_ms, Ordering::SeqCst)
-            .saturating_add(delta_ms)
+            .saturating_add(delta_ms);
+        if self.has_explicit_physical_ms.load(Ordering::SeqCst) {
+            self.physical_ms.fetch_add(delta_ms, Ordering::SeqCst);
+        }
+        next
     }
 
     pub fn set_ms(&self, value_ms: u64) {
         self.now_ms.store(value_ms, Ordering::SeqCst);
+    }
+
+    pub fn set_physical_ms(&self, value_ms: u64) {
+        self.physical_ms.store(value_ms, Ordering::SeqCst);
+        self.has_explicit_physical_ms.store(true, Ordering::SeqCst);
     }
 }
 
 impl ExecutionClock for DeterministicClock {
     fn now_ms(&self) -> u64 {
         self.now_ms.load(Ordering::SeqCst)
+    }
+
+    fn physical_time_ms(&self) -> u64 {
+        if self.has_explicit_physical_ms.load(Ordering::SeqCst) {
+            self.physical_ms.load(Ordering::SeqCst)
+        } else {
+            self.now_ms()
+        }
     }
 }
 
@@ -1287,7 +1328,7 @@ impl ExecutionBroker {
         {
             return Err(UsfError::PolicyDenied {
                 detail: format!(
-                    "ApprovalReference (HumanBoundary/P9) desvinculada da tupla de despacho para request_id '{}'",
+                    "ApprovalReference (HumanBoundary/P9 / AUTH-G0-04) desvinculada da tupla de despacho (arguments_digest/request_id/target/action/deadline) para request_id '{}'",
                     dispatch.request_id
                 ),
             });
@@ -1317,32 +1358,29 @@ impl ExecutionBroker {
             });
         }
 
-        // Cadeia canônica P8 -> P7-HLC -> P6 + FREEZE = NOT_AUTHORIZED via AgiProtocolVerifier.
+        // Pré-validação somente leitura P8 -> P7-HLC -> P6 + FREEZE = NOT_AUTHORIZED
+        // contra o relógio físico do broker antes de reservar intenção ou mutar watermarks.
+        let observed_physical_ms = self.clock.physical_time_ms();
+        self.validate_agi_protocol_envelope_readonly(
+            &envelope.identity_binding,
+            &envelope.causality,
+            &envelope.intent,
+            observed_physical_ms,
+            &envelope.freeze_gate,
+        )?;
+
+        // Linearização atômica AUTHORIZED -> INTENT_DURABLE (AUTH-G0-01..04).
+        let reservation = self.verify_and_reserve_intent(decision, dispatch, observed_process)?;
+
+        // Commit atômico da cadeia canônica P8 -> P7-HLC -> P6 + FREEZE = NOT_AUTHORIZED via AgiProtocolVerifier.
         self.verify_agi_protocol_envelope(
             &envelope.identity_binding,
             &envelope.causality,
             &envelope.intent,
-            envelope.observed_physical_ms,
+            observed_physical_ms,
             &envelope.freeze_gate,
         )?;
 
-        self.dispatch_authorized(decision, dispatch, observed_process, executor)
-    }
-
-    /// Ponto de despacho `ATK-M06`: aplica todas as verificações fail-closed `AUTH-G0-01..04`,
-    /// lineariza atomicamente `AUTHORIZED → INTENT_DURABLE` gravando `use_sequence_token`
-    /// no ledger antes do despacho, e somente então aciona `executor`.
-    pub fn dispatch_authorized<F>(
-        &self,
-        decision: &AosAuthDecision,
-        dispatch: &AosDispatchRequest,
-        observed_process: &ProcessStartIdentity,
-        executor: F,
-    ) -> Result<(IntentDurableReservation, ExecutionOutcome), UsfError>
-    where
-        F: FnOnce() -> Result<Vec<u8>, UsfError>,
-    {
-        let reservation = self.verify_and_reserve_intent(decision, dispatch, observed_process)?;
         let bytes = executor()?;
         let output_digest = sha256_digest(&bytes);
         let outcome = ExecutionOutcome {
@@ -2208,39 +2246,6 @@ impl AosAuthContract for ExecutionBroker {
     }
 }
 
-#[derive(Serialize)]
-struct KIdemCanonicalInput<'a> {
-    destination_id: &'a str,
-    intent_id: &'a str,
-    lineage_id: &'a str,
-    target_action_id: &'a str,
-    target_resource_id: &'a str,
-}
-
-/// Calcula o digest determinístico `K_idem` (`sha256:<64 hex>`) segundo `AOS-INTENT-001` (`UCF-M17`):
-/// `SHA256("ARKHE/AOS-INTENT/K_IDEM/v1" || 0x00 || canonical_json_digest(tupla))`.
-pub fn compute_aos_intent_k_idem(
-    intent_id: &str,
-    lineage_id: &str,
-    target_resource_id: &str,
-    target_action_id: &str,
-    destination_id: &str,
-) -> Result<String, UsfError> {
-    let payload = KIdemCanonicalInput {
-        destination_id,
-        intent_id,
-        lineage_id,
-        target_action_id,
-        target_resource_id,
-    };
-    let canonical_digest = canonical_struct_digest(&payload)?;
-    let mut hasher = Sha256::new();
-    hasher.update(AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.as_bytes());
-    hasher.update([0x00]);
-    hasher.update(canonical_digest.as_bytes());
-    Ok(format!("sha256:{}", hex::encode(hasher.finalize())))
-}
-
 fn require_non_empty_field(value: &str, field: &str, plane: &str) -> Result<(), UsfError> {
     if value.trim().is_empty() {
         return Err(UsfError::SchemaValidation {
@@ -3044,6 +3049,101 @@ impl AgiProtocolVerifier for ExecutionBroker {
             effect_intent_ref: intent.effect_ledger_ref.effect_intent_ref.clone(),
             freeze_gate: freeze_gate.to_string(),
         })
+    }
+}
+
+impl ExecutionBroker {
+    /// Pré-validação somente leitura da cadeia `P8 -> P7-HLC -> P6 + FREEZE = NOT_AUTHORIZED`
+    /// antes da linearização `AUTHORIZED -> INTENT_DURABLE`, garantindo que falhas de protocolo
+    /// não consumam cota de capacidade e falhas de autorização não poluam watermarks HLC/fencing.
+    fn validate_agi_protocol_envelope_readonly(
+        &self,
+        binding: &AosIdentityBindingRecord,
+        causality: &AosCausalityRecord,
+        intent: &AosIntentRecord,
+        observed_physical_ms: u64,
+        freeze_gate: &str,
+    ) -> Result<(), UsfError> {
+        if freeze_gate != USF_FREEZE_GATE_CODE {
+            return Err(UsfError::EpistemicViolation {
+                detail: format!(
+                    "violação da trava normativa: FREEZE deve permanecer '{USF_FREEZE_GATE_CODE}' (recebido '{freeze_gate}')"
+                ),
+            });
+        }
+
+        let state = self
+            .auth_state
+            .lock()
+            .map_err(|_| UsfError::ExecutionFailed {
+                detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
+            })?;
+
+        let auth_ref = validate_p8_identity_binding_pure(binding, state.revocation_epoch)?;
+        let Some(ref scope) = binding.binding_scope else {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P8/AOS-IDENTITY-BINDING-001: binding_scope ausente para binding_id '{}' (escopo fechado obrigatório)",
+                    binding.binding_id
+                ),
+            });
+        };
+        if !scope
+            .allowed_target_resources
+            .iter()
+            .any(|res| res == &intent.k_idem.target_resource_id)
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P8/AOS-IDENTITY-BINDING-001: binding '{}' fora do escopo autorizado para target_resource '{}'",
+                    binding.binding_id, intent.k_idem.target_resource_id
+                ),
+            });
+        }
+
+        let hlc_key = (
+            causality.consistency_domain.clone(),
+            causality.hlc.hlc_node_id.clone(),
+        );
+        let prev_hlc = state.hlc_watermarks.get(&hlc_key).copied();
+        validate_p7_hlc_causality_pure(causality, observed_physical_ms, prev_hlc)?;
+
+        let existing_intent = state
+            .intent_k_idem_registry
+            .get(&intent.k_idem.k_idem_digest)
+            .map(String::as_str);
+        let min_generation = state
+            .fencing_generation_by_resource
+            .get(&intent.k_idem.target_resource_id)
+            .copied()
+            .unwrap_or(1);
+        validate_p6_intent_and_outbox_pure(intent, existing_intent, min_generation)?;
+
+        if intent.identity_binding_ref != binding.binding_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P6/P8: intent.identity_binding_ref ('{}') diverge de binding.binding_id ('{}')",
+                    intent.identity_binding_ref, binding.binding_id
+                ),
+            });
+        }
+        if intent.causality_record_ref != causality.causality_record_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P6/P7-HLC: intent.causality_record_ref ('{}') diverge de causality.causality_record_id ('{}')",
+                    intent.causality_record_ref, causality.causality_record_id
+                ),
+            });
+        }
+        if intent.auth_decision_ref != auth_ref.auth_decision_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P6/P8: intent.auth_decision_ref ('{}') diverge de authority_token_ref.auth_decision_id ('{}')",
+                    intent.auth_decision_ref, auth_ref.auth_decision_id
+                ),
+            });
+        }
+        Ok(())
     }
 }
 

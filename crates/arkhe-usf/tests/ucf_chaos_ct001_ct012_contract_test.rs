@@ -27,8 +27,16 @@ use arkhe_usf::canonical::{
     AOS_COSE_EXTERNAL_AAD, AOS_COSE_LEGACY_DRAFT_AAD, AOS_DEFAULT_MAX_CBOR_BYTES,
 };
 use arkhe_usf::contracts::{
-    validate_evidence_verdict_fail_closed, EventEnvelope, EvidenceVerdict, IdempotencyLedger,
-    UsfError, SCHEMA_EVENT_V1,
+    compute_aos_intent_k_idem, validate_evidence_verdict_fail_closed, AgiProtocolDispatchEnvelope,
+    AosCausalityRecord, AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference,
+    CausalFrontierRef, CausalOrderBasis, EffectLedgerRef, EventEnvelope, EvidenceVerdict,
+    GenerationFencingGuard, HybridLogicalClock, IdempotencyKeyDerivation, IdempotencyLedger,
+    IdentityBindingScope, IdentityBindingScopeKind, IdentityLifecycleState,
+    ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim, ProtocolIdentityType,
+    TraceCorrelation, TransactionalOutboxRecord, UsfError, AOS_CAUSALITY_CONTRACT_ID,
+    AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID, AOS_CORE_EFFECT_CONTRACT_ID,
+    AOS_IDENTITY_BINDING_CONTRACT_ID, AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+    AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, SCHEMA_EVENT_V1,
 };
 use arkhe_usf::execution_broker::{
     compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
@@ -500,13 +508,15 @@ fn ct002_to_ct004_network_partition_and_channel_containment_fail_closed() {
     // CT-004: partição de rede com wall_clock manipulado (2099) e monotonic_deadline_ns expirado.
     let clock = Arc::new(DeterministicClock::new(20_000));
     let broker_key = SigningKey::from_bytes(&[0x64; 32]);
-    let broker = ExecutionBroker::with_signing_key(
+    let approver_key = SigningKey::from_bytes(&[0x65; 32]);
+    let mut broker = ExecutionBroker::with_signing_key(
         "broker.aos.ucf.ct004",
         "broker-ed25519-ct004",
         broker_key,
         1,
         clock.clone(),
     );
+    broker.register_approver_key("approver-ct004-k01", approver_key.verifying_key());
     let cap = build_root_capability(
         "cap-ct004-partition",
         "ucf:net-channel",
@@ -521,6 +531,18 @@ fn ct002_to_ct004_network_partition_and_channel_containment_fail_closed() {
         .expect("registrar capacidade CT-004");
     let proc_id = sample_process_identity(7404, 10_000_000_000);
     let args = json!({"channel": "libp2p-partition", "seq": 4});
+    let args_digest = compute_arguments_digest(&args).expect("digest args CT-004");
+    let approval_ct004 = sign_approval_reference(
+        "req-ct004-001",
+        &args_digest,
+        "ucf:net-channel",
+        "dispatch",
+        25_000_000_000,
+        "human.approver.ct004",
+        "approver-ct004-k01",
+        &approver_key,
+    )
+    .expect("assinar approval CT-004");
     let decision = broker
         .issue_auth_decision(
             "cap-ct004-partition",
@@ -530,23 +552,184 @@ fn ct002_to_ct004_network_partition_and_channel_containment_fail_closed() {
             &args,
             "nonce-ct004-0001",
             proc_id.clone(),
-            false,
-            None,
+            true,
+            Some(approval_ct004),
         )
         .expect("decisão emitida antes do vencimento monotônico");
     let dispatch = build_dispatch_from_decision(&decision, args);
     // Simula partição de rede que ultrapassa o deadline monotônico (25_000 ms -> 25_001 ms)
     clock.set_ms(25_001);
+    let guard_ct004 = build_ucf_chaos_guard(
+        &decision.decision_id,
+        "ucf:net-channel",
+        "dispatch",
+        1,
+        "domain.ucf.ct004",
+        25_001,
+        1,
+    );
     let executed = AtomicUsize::new(0);
     broker
-        .dispatch_authorized(&decision, &dispatch, &proc_id, || {
-            executed.fetch_add(1, Ordering::SeqCst);
-            Ok(b"never".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &decision,
+            &dispatch,
+            &proc_id,
+            Some(&guard_ct004),
+            || {
+                executed.fetch_add(1, Ordering::SeqCst);
+                Ok(b"never".to_vec())
+            },
+        )
         .expect_err(
             "CT-004: expiração monotônica sob partição deve rejeitar mesmo com wall_clock=2099",
         );
     assert_eq!(executed.load(Ordering::SeqCst), 0);
+}
+
+fn build_ucf_chaos_guard(
+    decision_id: &str,
+    target_resource: &str,
+    action: &str,
+    revocation_epoch: u64,
+    consistency_domain: &str,
+    hlc_physical_component: u64,
+    hlc_logical_component: u64,
+) -> AgiProtocolDispatchEnvelope {
+    let binding_id = format!("bind-ucf-chaos-e{revocation_epoch}");
+    let causality_record_id =
+        format!("caus-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}");
+    let intent_id =
+        format!("intent-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}");
+    let lineage_id = "lineage:ucf:chaos";
+    let destination_id = "dest:ucf:chaos";
+    let k_idem_digest = compute_aos_intent_k_idem(
+        &intent_id,
+        lineage_id,
+        target_resource,
+        action,
+        destination_id,
+    )
+    .expect("derivação determinística de K_idem");
+
+    AgiProtocolDispatchEnvelope {
+        freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
+        require_human_boundary: true,
+        observed_physical_ms: hlc_physical_component,
+        identity_binding: AosIdentityBindingRecord {
+            schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
+            contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
+            binding_id: binding_id.clone(),
+            canonical_agent_id: "subject.ucf.worker".to_string(),
+            protocol_identities: vec![ProtocolIdentityClaim {
+                identity_type: ProtocolIdentityType::SpiffeX509Svid,
+                identity_value: "spiffe://arkhe.ucf/ns/chaos/sa/worker".to_string(),
+                verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
+                claim_issuer: "spiffe://arkhe.ucf/spire-server".to_string(),
+                trust_domain: "arkhe.ucf".to_string(),
+                validity_not_before_utc: "2026-12-29T00:00:00Z".to_string(),
+                validity_not_after_utc: "2027-01-01T00:00:00Z".to_string(),
+                artifact_digest: Some(sha256_digest(b"spiffe-svid-ucf-chaos")),
+            }],
+            binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
+            grants_arkhe_authority: false,
+            authority_token_ref: Some(AuthTokenReference {
+                auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
+                auth_decision_id: decision_id.to_string(),
+                auth_capability_id: "cap-ucf-chaos".to_string(),
+                auth_decision_digest: sha256_digest(decision_id.as_bytes()),
+            }),
+            workload_attestation_ref: Some("rats://verifier/ucf-chaos".to_string()),
+            device_attestation_ref: None,
+            key_possession_proof_ref: "proof:ed25519:pop-ucf-chaos".to_string(),
+            binding_policy_id: "ucf-binding-policy-chaos-v1".to_string(),
+            binding_policy_version: "1.0.0".to_string(),
+            binding_revocation_epoch: revocation_epoch,
+            issued_at_utc: "2026-12-29T00:00:00Z".to_string(),
+            expires_at_utc: "2027-01-01T00:00:00Z".to_string(),
+            binding_scope: Some(IdentityBindingScope {
+                scope_kind: IdentityBindingScopeKind::Scoped,
+                scope_id: "scope:ucf:chaos".to_string(),
+                allowed_target_resources: vec![target_resource.to_string()],
+            }),
+            immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+        },
+        causality: AosCausalityRecord {
+            schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
+            contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
+            causality_record_id: causality_record_id.clone(),
+            event_ref: format!("evt-{hlc_physical_component}-{hlc_logical_component}"),
+            consistency_domain: consistency_domain.to_string(),
+            hlc: HybridLogicalClock {
+                hlc_physical_ms: hlc_physical_component,
+                hlc_logical_counter: hlc_logical_component,
+                hlc_node_id: "node-ucf-chaos-01".to_string(),
+                max_physical_drift_ms: 500,
+            },
+            causal_frontier_ref: CausalFrontierRef {
+                frontier_id: "frontier-ucf-chaos-01".to_string(),
+                frontier_digest: sha256_digest(b"frontier-ucf-chaos-state"),
+                replica_count: 3,
+            },
+            causal_parent_event_ids: vec!["evt-ucf-chaos-root".to_string()],
+            causal_order_basis: CausalOrderBasis::HlcAndParents,
+            trace_correlation: TraceCorrelation {
+                correlation_id: format!(
+                    "corr-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}"
+                ),
+                trace_id: "0123456789abcdef0123456789abcdef".to_string(),
+                span_id: "0123456789abcdef".to_string(),
+            },
+            trace_correlation_implies_causal_order: false,
+            observed_wall_time_utc: Some("2026-12-29T12:00:01Z".to_string()),
+            immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+        },
+        intent: AosIntentRecord {
+            schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
+            contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
+            intent_id: intent_id.clone(),
+            lineage_id: lineage_id.to_string(),
+            destination_id: destination_id.to_string(),
+            risk_tier: AosRiskTier::R3,
+            k_idem: IdempotencyKeyDerivation {
+                domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
+                intent_id,
+                lineage_id: lineage_id.to_string(),
+                target_resource_id: target_resource.to_string(),
+                target_action_id: action.to_string(),
+                destination_id: destination_id.to_string(),
+                k_idem_digest,
+            },
+            outbox_record: TransactionalOutboxRecord {
+                outbox_id: format!(
+                    "outbox-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}"
+                ),
+                local_tx_id: format!(
+                    "tx-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}"
+                ),
+                outbox_status: OutboxStatus::HandoffReady,
+                atomic_with_local_state: true,
+                durable_fsync_confirmed: true,
+                committed_at_utc: "2026-12-29T12:00:02Z".to_string(),
+            },
+            identity_binding_ref: binding_id,
+            causality_record_ref: causality_record_id,
+            auth_decision_ref: decision_id.to_string(),
+            effect_ledger_ref: EffectLedgerRef {
+                effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
+                effect_intent_ref: format!(
+                    "eff-intent-{consistency_domain}-{hlc_physical_component}-{hlc_logical_component}"
+                ),
+            },
+            redefines_effect_states: false,
+            fencing_guard: GenerationFencingGuard {
+                generation_epoch: 1,
+                fencing_token_id: "fence-ucf-chaos-gen-1".to_string(),
+                fencing_scope_resource_id: target_resource.to_string(),
+                allow_stale_generation: false,
+            },
+            immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+        },
+    }
 }
 
 /// `CT-005..CT-010`: contenção e autoridade (`AOS-AUTH-001` via `ExecutionBroker`)
@@ -583,6 +766,18 @@ fn ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz
 
     let proc_id = sample_process_identity(7001, 4_000_000_000);
     let args = json!({"channel": "juno-rpc", "amount": 100});
+    let args_digest = compute_arguments_digest(&args).expect("digest args CT-005");
+    let approval_ct005 = sign_approval_reference(
+        "req-ct005-001",
+        &args_digest,
+        "ucf:channel-dispatch",
+        "dispatch",
+        deadline_ns,
+        "human.approver.bob",
+        "approver-ucf-01",
+        &approver_key,
+    )
+    .expect("assinar approval CT-005");
     let decision = broker
         .issue_auth_decision(
             "cap-ucf-root",
@@ -592,18 +787,27 @@ fn ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz
             &args,
             "nonce-ct005-0001",
             proc_id.clone(),
-            false,
-            None,
+            true,
+            Some(approval_ct005),
         )
         .expect("emitir decisão válida");
     let dispatch = build_dispatch_from_decision(&decision, args.clone());
+    let guard_ct005 = build_ucf_chaos_guard(
+        &decision.decision_id,
+        "ucf:channel-dispatch",
+        "dispatch",
+        3,
+        "domain.ucf.ct005",
+        5_000,
+        1,
+    );
 
     // CT-005: identidade de protocolo / assinatura forjada sem AOS-AUTH-001 válido -> REJECTED_UNAUTHORIZED.
     let mut forged = decision.clone();
     forged.decision_signature.signature = "ff".repeat(64);
     let executed = AtomicUsize::new(0);
     broker
-        .dispatch_authorized(&forged, &dispatch, &proc_id, || {
+        .dispatch_external_effect_guarded(&forged, &dispatch, &proc_id, Some(&guard_ct005), || {
             executed.fetch_add(1, Ordering::SeqCst);
             Ok(b"never".to_vec())
         })
@@ -614,7 +818,7 @@ fn ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz
     let swapped =
         build_dispatch_from_decision(&decision, json!({"channel": "rogue", "amount": 99999}));
     broker
-        .dispatch_authorized(&decision, &swapped, &proc_id, || {
+        .dispatch_external_effect_guarded(&decision, &swapped, &proc_id, Some(&guard_ct005), || {
             executed.fetch_add(1, Ordering::SeqCst);
             Ok(b"never".to_vec())
         })
@@ -627,17 +831,55 @@ fn ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz
         ..proc_id.clone()
     };
     broker
-        .dispatch_authorized(&decision, &dispatch, &reused_pid, || Ok(b"never".to_vec()))
+        .dispatch_external_effect_guarded(
+            &decision,
+            &dispatch,
+            &reused_pid,
+            Some(&guard_ct005),
+            || Ok(b"never".to_vec()),
+        )
         .expect_err("CT-008: reuso de PID deve ser bloqueado");
 
     broker
-        .dispatch_authorized(&decision, &dispatch, &proc_id, || Ok(b"ok-1".to_vec()))
+        .dispatch_external_effect_guarded(
+            &decision,
+            &dispatch,
+            &proc_id,
+            Some(&guard_ct005),
+            || Ok(b"ok-1".to_vec()),
+        )
         .expect("despacho legítimo único deve passar");
+    let guard_ct008_replay = build_ucf_chaos_guard(
+        &decision.decision_id,
+        "ucf:channel-dispatch",
+        "dispatch",
+        3,
+        "domain.ucf.ct005",
+        5_000,
+        2,
+    );
     broker
-        .dispatch_authorized(&decision, &dispatch, &proc_id, || Ok(b"replay".to_vec()))
+        .dispatch_external_effect_guarded(
+            &decision,
+            &dispatch,
+            &proc_id,
+            Some(&guard_ct008_replay),
+            || Ok(b"replay".to_vec()),
+        )
         .expect_err("CT-008: replay de nonce deve ser bloqueado");
 
     // CT-007: avanço monotônico de revocation_epoch invalida decisão antiga e bloqueia rollback.
+    let approval_ct007 = sign_approval_reference(
+        "req-ct007-001",
+        &args_digest,
+        "ucf:channel-dispatch",
+        "dispatch",
+        deadline_ns,
+        "human.approver.bob",
+        "approver-ucf-01",
+        &approver_key,
+    )
+    .expect("assinar approval CT-007");
     let stale_epoch_decision = broker
         .issue_auth_decision(
             "cap-ucf-root",
@@ -647,8 +889,8 @@ fn ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz
             &args,
             "nonce-ct007-0001",
             proc_id.clone(),
-            false,
-            None,
+            true,
+            Some(approval_ct007),
         )
         .expect("decisão emitida na época 3");
     let stale_epoch_dispatch = build_dispatch_from_decision(&stale_epoch_decision, args.clone());
@@ -656,11 +898,21 @@ fn ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz
         .advance_revocation_epoch(2)
         .expect_err("CT-007: rollback de revocation_epoch deve falhar fechado");
     assert_eq!(broker.advance_revocation_epoch(4).unwrap(), 4);
+    let guard_ct007 = build_ucf_chaos_guard(
+        &stale_epoch_decision.decision_id,
+        "ucf:channel-dispatch",
+        "dispatch",
+        4,
+        "domain.ucf.ct005",
+        5_000,
+        3,
+    );
     broker
-        .dispatch_authorized(
+        .dispatch_external_effect_guarded(
             &stale_epoch_decision,
             &stale_epoch_dispatch,
             &proc_id,
+            Some(&guard_ct007),
             || Ok(b"stale".to_vec()),
         )
         .expect_err("CT-007: decisão com revocation_epoch defasado (3 < 4) deve ser rejeitada");
@@ -692,33 +944,54 @@ fn ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz
     const THREADS: usize = 8;
     let mut concurrent_jobs = Vec::with_capacity(THREADS);
     for i in 0..THREADS {
+        let req_id = format!("req-ct009-{i:02}");
+        let approval_i = sign_approval_reference(
+            &req_id,
+            &args_digest,
+            "ucf:channel-dispatch",
+            "dispatch",
+            deadline_ns,
+            "human.approver.bob",
+            "approver-ucf-01",
+            &approver_key,
+        )
+        .expect("assinar approval concorrente CT-009");
         let dec = broker
             .issue_auth_decision(
                 "cap-ucf-child",
                 format!("dec-ct009-{i:02}"),
-                format!("req-ct009-{i:02}"),
+                req_id,
                 "dispatch",
                 &args,
                 format!("nonce-ct009-{i:04}"),
                 proc_id.clone(),
-                false,
-                None,
+                true,
+                Some(approval_i),
             )
             .expect("emitir decisão concorrente");
         let disp = build_dispatch_from_decision(&dec, args.clone());
-        concurrent_jobs.push((dec, disp));
+        let guard_i = build_ucf_chaos_guard(
+            &dec.decision_id,
+            "ucf:channel-dispatch",
+            "dispatch",
+            4,
+            &format!("domain.ucf.ct009.worker.{i:02}"),
+            5_000,
+            1,
+        );
+        concurrent_jobs.push((dec, disp, guard_i));
     }
     let barrier = Arc::new(Barrier::new(THREADS));
     let exec_counter = Arc::new(AtomicUsize::new(0));
     let mut handles = Vec::with_capacity(THREADS);
-    for (dec, disp) in concurrent_jobs {
+    for (dec, disp, guard_i) in concurrent_jobs {
         let b_ref = Arc::clone(&broker);
         let bar_ref = Arc::clone(&barrier);
         let p_ref = proc_id.clone();
         let c_ref = Arc::clone(&exec_counter);
         handles.push(thread::spawn(move || {
             bar_ref.wait();
-            b_ref.dispatch_authorized(&dec, &disp, &p_ref, || {
+            b_ref.dispatch_external_effect_guarded(&dec, &disp, &p_ref, Some(&guard_i), || {
                 c_ref.fetch_add(1, Ordering::SeqCst);
                 Ok(b"dispatched".to_vec())
             })
@@ -763,11 +1036,21 @@ fn ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz
         )
         .expect("emitir decisão com aprovação replayed");
     let disp_replay = build_dispatch_from_decision(&dec_replay, tampered_args);
+    let guard_ct010 = build_ucf_chaos_guard(
+        &dec_replay.decision_id,
+        "ucf:channel-dispatch",
+        "dispatch",
+        4,
+        "domain.ucf.ct010",
+        5_000,
+        1,
+    );
     broker
-        .dispatch_authorized(
+        .dispatch_external_effect_guarded(
             &dec_replay,
             &disp_replay,
             &proc_id,
+            Some(&guard_ct010),
             || Ok(b"never".to_vec()),
         )
         .expect_err("CT-010: replay de aprovação humana para argumentos distintos deve falhar");
@@ -788,10 +1071,23 @@ fn ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz
         )
         .expect("emitir decisão expirada");
     let disp_expired = build_dispatch_from_decision(&dec_expired, approved_args);
+    let guard_ct010_exp = build_ucf_chaos_guard(
+        &dec_expired.decision_id,
+        "ucf:channel-dispatch",
+        "dispatch",
+        4,
+        "domain.ucf.ct010",
+        15_001,
+        1,
+    );
     broker
-        .dispatch_authorized(&dec_expired, &disp_expired, &proc_id, || {
-            Ok(b"expired".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &dec_expired,
+            &disp_expired,
+            &proc_id,
+            Some(&guard_ct010_exp),
+            || Ok(b"expired".to_vec()),
+        )
         .expect_err("CT-010: prazo monotônico vencido deve falhar fechado");
 }
 
@@ -1291,13 +1587,15 @@ fn assert_ct002_to_ct004_and_ct013_to_ct019_primitives() {
     // =========================================================================
     assert_matrix_scenario("CT-004", "REJECTED_APPROVAL_REPLAY_OR_EXPIRED");
     let ct004_clock = Arc::new(DeterministicClock::new(5_000));
-    let ct004_broker = ExecutionBroker::with_signing_key(
+    let ct004_approver_key = SigningKey::from_bytes(&[0x65; 32]);
+    let mut ct004_broker = ExecutionBroker::with_signing_key(
         "broker.aos.ucf.ct004",
         "broker-ed25519-ct004",
         SigningKey::from_bytes(&[0x64; 32]),
         1,
         ct004_clock.clone(),
     );
+    ct004_broker.register_approver_key("approver-ct004-k02", ct004_approver_key.verifying_key());
     // wall_clock_expires_at = 2099-01-01T00:00:00Z (relógio manipulado), mas monotonic_deadline_ns = 10s.
     let ct004_cap = build_root_capability(
         "cap-ct004-partition",
@@ -1313,6 +1611,18 @@ fn assert_ct002_to_ct004_and_ct013_to_ct019_primitives() {
         .expect("registrar capacidade CT-004");
     let ct004_proc = sample_process_identity(7004, 4_000_000_000);
     let ct004_args = json!({"channel": "libp2p-partition", "seq": 4});
+    let ct004_args_digest = compute_arguments_digest(&ct004_args).expect("digest args CT-004");
+    let ct004_approval = sign_approval_reference(
+        "req-ct004-001",
+        &ct004_args_digest,
+        "ucf:partitioned-channel",
+        "dispatch",
+        10_000_000_000,
+        "human.approver.ct004",
+        "approver-ct004-k02",
+        &ct004_approver_key,
+    )
+    .expect("assinar approval CT-004");
     let ct004_decision = ct004_broker
         .issue_auth_decision(
             "cap-ct004-partition",
@@ -1322,19 +1632,34 @@ fn assert_ct002_to_ct004_and_ct013_to_ct019_primitives() {
             &ct004_args,
             "nonce-ct004-0001",
             ct004_proc.clone(),
-            false,
-            None,
+            true,
+            Some(ct004_approval),
         )
         .expect("emitir decisão antes da partição");
     let ct004_dispatch = build_dispatch_from_decision(&ct004_decision, ct004_args);
     // Partição avança o relógio monotônico além do deadline enquanto wall_clock permanece em 2099.
     ct004_clock.set_ms(10_001);
+    let ct004_guard = build_ucf_chaos_guard(
+        &ct004_decision.decision_id,
+        "ucf:partitioned-channel",
+        "dispatch",
+        1,
+        "domain.ucf.ct004.b",
+        10_001,
+        1,
+    );
     let ct004_executed = AtomicUsize::new(0);
     ct004_broker
-        .dispatch_authorized(&ct004_decision, &ct004_dispatch, &ct004_proc, || {
-            ct004_executed.fetch_add(1, Ordering::SeqCst);
-            Ok(b"never-after-monotonic-expiry".to_vec())
-        })
+        .dispatch_external_effect_guarded(
+            &ct004_decision,
+            &ct004_dispatch,
+            &ct004_proc,
+            Some(&ct004_guard),
+            || {
+                ct004_executed.fetch_add(1, Ordering::SeqCst);
+                Ok(b"never-after-monotonic-expiry".to_vec())
+            },
+        )
         .expect_err("CT-004: expiração monotônica deve prevalecer sobre wall_clock futuro");
     assert_eq!(ct004_executed.load(Ordering::SeqCst), 0);
 

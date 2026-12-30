@@ -13,11 +13,13 @@ on:
       # falso-positivo 'nonexistent-watched-path' enquanto device/arkhe/ não existe na main.
       - '**/device/arkhe/**'
       - 'tests/test_*contract*.py'
+      - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'crates/arkhe-usf/**'
       - 'crates/arkhe-os-core/**'
@@ -29,11 +31,13 @@ on:
       - 'docs/contracts/**'
       - '**/device/arkhe/**'
       - 'tests/test_*contract*.py'
+      - 'tests/test_*wss*.py'
       - 'tests/test_android*.py'
       - 'tests/test_arkhe_linux*.py'
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'tools/juno_wss_conformance.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'crates/arkhe-usf/**'
       - 'crates/arkhe-os-core/**'
@@ -77,6 +81,7 @@ jobs:
 
           patterns = (
               "test_*contract*.py",
+              "test_*wss*.py",
               "test_android*.py",
               "test_arkhe_linux*.py",
               "test_kernel*.py",

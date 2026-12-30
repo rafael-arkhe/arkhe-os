@@ -9,20 +9,21 @@ use std::sync::Arc;
 
 use arkhe_usf::canonical::sha256_digest;
 use arkhe_usf::contracts::{
-    AgiProtocolDispatchEnvelope, AosCausalityRecord, AosIdentityBindingRecord, AosIntentRecord,
-    AosRiskTier, AuthTokenReference, CausalFrontierRef, CausalOrderBasis, EffectLedgerRef,
-    GenerationFencingGuard, HybridLogicalClock, IdempotencyKeyDerivation, IdentityBindingScope,
-    IdentityBindingScopeKind, IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus,
-    ProtocolIdentityClaim, ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord,
-    UsfError, AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID,
+    compute_aos_intent_k_idem, AgiProtocolDispatchEnvelope, AosCausalityRecord,
+    AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference, CausalFrontierRef,
+    CausalOrderBasis, EffectLedgerRef, GenerationFencingGuard, HybridLogicalClock,
+    IdempotencyKeyDerivation, IdentityBindingScope, IdentityBindingScopeKind,
+    IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim,
+    ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord, UsfError,
+    AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID,
     AOS_CORE_EFFECT_CONTRACT_ID, AOS_IDENTITY_BINDING_CONTRACT_ID,
     AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
     AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, USF_FREEZE_GATE_CODE,
 };
 use arkhe_usf::execution_broker::{
-    compute_aos_intent_k_idem, compute_arguments_digest, compute_capability_digest,
-    compute_delegation_chain_digest, sign_approval_reference, AosAuthDecision, AosDispatchRequest,
-    ApprovalReference, ArkheCapability, DeterministicClock, ExecutionBroker, ProcessStartIdentity,
+    compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
+    sign_approval_reference, AosAuthDecision, AosDispatchRequest, ApprovalReference,
+    ArkheCapability, DeterministicClock, ExecutionBroker, ProcessStartIdentity,
 };
 use ed25519_dalek::SigningKey;
 use serde_json::json;
@@ -42,8 +43,13 @@ fn sample_process_identity() -> ProcessStartIdentity {
     }
 }
 
-fn build_broker_with_capability() -> (ExecutionBroker, SigningKey, ArkheCapability) {
-    let clock = Arc::new(DeterministicClock::new(1_000));
+fn build_broker_with_capability_at(
+    observed_physical_ms: u64,
+) -> (ExecutionBroker, SigningKey, ArkheCapability) {
+    let clock = Arc::new(DeterministicClock::with_physical_ms(
+        1_000,
+        observed_physical_ms,
+    ));
     let broker_key = SigningKey::from_bytes(&[0x31; 32]);
     let approver_key = SigningKey::from_bytes(&[0x42; 32]);
 
@@ -81,6 +87,10 @@ fn build_broker_with_capability() -> (ExecutionBroker, SigningKey, ArkheCapabili
         .expect("registrar capacidade no broker");
 
     (broker, approver_key, cap)
+}
+
+fn build_broker_with_capability() -> (ExecutionBroker, SigningKey, ArkheCapability) {
+    build_broker_with_capability_at(1_798_500_000_000)
 }
 
 fn build_signed_decision_and_dispatch(
@@ -578,7 +588,7 @@ fn rejects_p8_universal_binding_and_non_verified_in_scope() {
 /// `causal_parent_event_ids` vazio e `causal_frontier_ref` inválido.
 #[test]
 fn rejects_p7_regressive_hlc_and_empty_causal_parent_event_ids() {
-    let (broker, approver_key, _cap) = build_broker_with_capability();
+    let (broker, approver_key, _cap) = build_broker_with_capability_at(1_798_500_001_000);
 
     // Avança o HLC de referência no domínio para (1_798_500_001_000, 5).
     let (d0, req0, p0) = build_signed_decision_and_dispatch(
@@ -654,7 +664,7 @@ fn rejects_p7_regressive_hlc_and_empty_causal_parent_event_ids() {
         "nonce-p7-empty-parents-1",
         true,
     );
-    let mut g4 = build_valid_protocol_envelope(&d4.decision_id, 1_798_500_002_000, 0, 1);
+    let mut g4 = build_valid_protocol_envelope(&d4.decision_id, 1_798_500_001_200, 0, 1);
     g4.causality.causal_parent_event_ids.clear();
     let err4 = broker
         .dispatch_external_effect_guarded(&d4, &req4, &p4, Some(&g4), || {
@@ -672,7 +682,7 @@ fn rejects_p7_regressive_hlc_and_empty_causal_parent_event_ids() {
         "nonce-p7-bad-frontier-01",
         true,
     );
-    let mut g5 = build_valid_protocol_envelope(&d5.decision_id, 1_798_500_002_001, 0, 1);
+    let mut g5 = build_valid_protocol_envelope(&d5.decision_id, 1_798_500_001_201, 0, 1);
     g5.causality.causal_frontier_ref.frontier_digest = "not-a-sha256".to_string();
     let err5 = broker
         .dispatch_external_effect_guarded(&d5, &req5, &p5, Some(&g5), || {
@@ -686,7 +696,7 @@ fn rejects_p7_regressive_hlc_and_empty_causal_parent_event_ids() {
 /// e outbox sem confirmação durável de `fsync`.
 #[test]
 fn rejects_p6_obsolete_generation_fencing_and_unconfirmed_outbox() {
-    let (broker, approver_key, _cap) = build_broker_with_capability();
+    let (broker, approver_key, _cap) = build_broker_with_capability_at(1_798_500_010_000);
 
     // Executa com geração 7, elevando o piso de fencing do recurso para 7.
     let (d0, req0, p0) = build_signed_decision_and_dispatch(
@@ -752,7 +762,7 @@ fn rejects_p6_obsolete_generation_fencing_and_unconfirmed_outbox() {
 /// tentativa de desabilitar `require_human_boundary`, e decisão sem `requires_human_approval`.
 #[test]
 fn rejects_missing_p9_human_boundary_or_disabled_flag() {
-    let (broker, approver_key, _cap) = build_broker_with_capability();
+    let (broker, approver_key, _cap) = build_broker_with_capability_at(1_798_500_020_000);
 
     // Tentativa de contornar HumanBoundary desabilitando envelope.require_human_boundary.
     let (d1, req1, p1) = build_signed_decision_and_dispatch(
@@ -819,7 +829,7 @@ fn rejects_missing_p9_human_boundary_or_disabled_flag() {
 /// (`#[serde(deny_unknown_fields)]`) dos 3 contratos canônicos e do envelope de despacho.
 #[test]
 fn preserves_freeze_not_authorized_and_rejects_unknown_contract_fields() {
-    let (broker, approver_key, _cap) = build_broker_with_capability();
+    let (broker, approver_key, _cap) = build_broker_with_capability_at(1_798_500_030_000);
     let (decision, dispatch, proc_id) = build_signed_decision_and_dispatch(
         &broker,
         &approver_key,
@@ -855,4 +865,242 @@ fn preserves_freeze_not_authorized_and_rejects_unknown_contract_fields() {
     let mut env_json = serde_json::to_value(&valid_env).unwrap();
     env_json["unexpected_field"] = json!("extra");
     assert!(serde_json::from_value::<AgiProtocolDispatchEnvelope>(env_json).is_err());
+}
+
+/// Teste consumidor obrigatório (Guardrail #1):
+/// valida que a fonte única da verdade em `contracts.rs` + `ExecutionBroker::dispatch_external_effect_guarded`
+/// rejeita *fail-closed* `k_idem_digest` não derivado deterministicamente e deriva física HLC
+/// acima de `max_physical_drift_ms`, falhando imediatamente caso a consolidação seja revertida.
+#[test]
+fn agi_protocols_single_source_of_truth_enforces_k_idem_and_hlc_drift_in_broker_dispatch() {
+    let observed_physical_ms = 1_798_500_040_000_u64;
+    let (broker, approver_key, _cap) = build_broker_with_capability_at(observed_physical_ms);
+    let invocations = Arc::new(AtomicUsize::new(0));
+
+    // 1. k_idem_digest sintaticamente válido (sha256:<64 hex>), mas NÃO derivado deterministicamente.
+    {
+        let (decision, dispatch, proc_id) = build_signed_decision_and_dispatch(
+            &broker,
+            &approver_key,
+            "req-ssot-forged-kidem",
+            "dec-ssot-forged-kidem",
+            "nonce-ssot-forged-kidem-01",
+            true,
+        );
+        let mut guard =
+            build_valid_protocol_envelope(&decision.decision_id, observed_physical_ms, 1, 1);
+        guard.intent.k_idem.k_idem_digest = sha256_digest(b"forged-non-deterministic-k-idem");
+        let inv = Arc::clone(&invocations);
+        let err = broker
+            .dispatch_external_effect_guarded(
+                &decision,
+                &dispatch,
+                &proc_id,
+                Some(&guard),
+                move || {
+                    inv.fetch_add(1, Ordering::SeqCst);
+                    Ok(b"must-never-run".to_vec())
+                },
+            )
+            .expect_err("k_idem_digest não derivado deterministicamente deve falhar fail-closed");
+        assert!(
+            matches!(err, UsfError::PolicyDenied { .. }),
+            "esperado PolicyDenied para k_idem_digest divergente, obtido {err:?}"
+        );
+    }
+
+    // 2. Deriva física HLC positiva acima de max_physical_drift_ms (+501ms > 500ms).
+    {
+        let (decision, dispatch, proc_id) = build_signed_decision_and_dispatch(
+            &broker,
+            &approver_key,
+            "req-ssot-hlc-drift-pos",
+            "dec-ssot-hlc-drift-pos",
+            "nonce-ssot-hlc-drift-pos-1",
+            true,
+        );
+        let guard =
+            build_valid_protocol_envelope(&decision.decision_id, observed_physical_ms + 501, 1, 1);
+        let inv = Arc::clone(&invocations);
+        let err = broker
+            .dispatch_external_effect_guarded(
+                &decision,
+                &dispatch,
+                &proc_id,
+                Some(&guard),
+                move || {
+                    inv.fetch_add(1, Ordering::SeqCst);
+                    Ok(b"must-never-run".to_vec())
+                },
+            )
+            .expect_err("deriva física HLC positiva acima de max_physical_drift_ms deve falhar");
+        assert!(
+            matches!(err, UsfError::PolicyDenied { .. }),
+            "esperado PolicyDenied para deriva física HLC positiva, obtido {err:?}"
+        );
+    }
+
+    // 3. Deriva física HLC negativa acima de max_physical_drift_ms (-501ms > 500ms).
+    {
+        let (decision, dispatch, proc_id) = build_signed_decision_and_dispatch(
+            &broker,
+            &approver_key,
+            "req-ssot-hlc-drift-neg",
+            "dec-ssot-hlc-drift-neg",
+            "nonce-ssot-hlc-drift-neg-1",
+            true,
+        );
+        let guard =
+            build_valid_protocol_envelope(&decision.decision_id, observed_physical_ms - 501, 1, 1);
+        let inv = Arc::clone(&invocations);
+        let err = broker
+            .dispatch_external_effect_guarded(
+                &decision,
+                &dispatch,
+                &proc_id,
+                Some(&guard),
+                move || {
+                    inv.fetch_add(1, Ordering::SeqCst);
+                    Ok(b"must-never-run".to_vec())
+                },
+            )
+            .expect_err("deriva física HLC negativa acima de max_physical_drift_ms deve falhar");
+        assert!(
+            matches!(err, UsfError::PolicyDenied { .. }),
+            "esperado PolicyDenied para deriva física HLC negativa, obtido {err:?}"
+        );
+    }
+
+    assert_eq!(
+        invocations.load(Ordering::SeqCst),
+        0,
+        "nenhum executor pode rodar quando K_idem ou deriva física HLC falham"
+    );
+
+    // 4. Fronteira exata (deriva == max_physical_drift_ms) + K_idem determinístico -> aceito.
+    {
+        let (decision, dispatch, proc_id) = build_signed_decision_and_dispatch(
+            &broker,
+            &approver_key,
+            "req-ssot-valid-boundary",
+            "dec-ssot-valid-boundary",
+            "nonce-ssot-valid-boundary",
+            true,
+        );
+        let guard =
+            build_valid_protocol_envelope(&decision.decision_id, observed_physical_ms + 500, 1, 1);
+        let inv = Arc::clone(&invocations);
+        let (_res, outcome) = broker
+            .dispatch_external_effect_guarded(
+                &decision,
+                &dispatch,
+                &proc_id,
+                Some(&guard),
+                move || {
+                    inv.fetch_add(1, Ordering::SeqCst);
+                    Ok(b"ssot-boundary-ok".to_vec())
+                },
+            )
+            .expect("K_idem determinístico e deriva HLC no limite exato devem passar");
+        assert_eq!(outcome.output_bytes, b"ssot-boundary-ok");
+        assert_eq!(invocations.load(Ordering::SeqCst), 1);
+    }
+}
+
+/// Teste consumidor obrigatório (Guardrail #1):
+/// garante que nenhum caminho público do `ExecutionBroker` dispara `executor` sem
+/// `CrossPlaneDispatchGuard` válido + `ApprovalReference` (`HumanBoundary / P9`).
+#[test]
+fn agi_protocols_rejects_external_effect_without_cross_plane_guard() {
+    let observed_physical_ms = 1_798_500_050_000_u64;
+    let (broker, approver_key, _cap) = build_broker_with_capability_at(observed_physical_ms);
+    let invocations = Arc::new(AtomicUsize::new(0));
+
+    // 1. Sem CrossPlaneDispatchGuard -> rejeitado fail-closed sem executar nem consumir cota.
+    {
+        let (decision, dispatch, proc_id) = build_signed_decision_and_dispatch(
+            &broker,
+            &approver_key,
+            "req-no-guard-01",
+            "dec-no-guard-01",
+            "nonce-no-guard-00000001",
+            true,
+        );
+        let inv = Arc::clone(&invocations);
+        let err = broker
+            .dispatch_external_effect_guarded(&decision, &dispatch, &proc_id, None, move || {
+                inv.fetch_add(1, Ordering::SeqCst);
+                Ok(b"must-never-run".to_vec())
+            })
+            .expect_err("despacho externo sem CrossPlaneDispatchGuard deve falhar fail-closed");
+        assert!(matches!(err, UsfError::PolicyDenied { .. }));
+    }
+
+    // 2. Com CrossPlaneDispatchGuard válido, mas sem ApprovalReference (P9) -> rejeitado fail-closed.
+    {
+        let (decision, dispatch, proc_id) = build_signed_decision_and_dispatch(
+            &broker,
+            &approver_key,
+            "req-no-approval-01",
+            "dec-no-approval-01",
+            "nonce-no-approval-00001",
+            false,
+        );
+        let guard =
+            build_valid_protocol_envelope(&decision.decision_id, observed_physical_ms, 1, 1);
+        let inv = Arc::clone(&invocations);
+        let err = broker
+            .dispatch_external_effect_guarded(
+                &decision,
+                &dispatch,
+                &proc_id,
+                Some(&guard),
+                move || {
+                    inv.fetch_add(1, Ordering::SeqCst);
+                    Ok(b"must-never-run".to_vec())
+                },
+            )
+            .expect_err("despacho externo sem ApprovalReference deve falhar fail-closed");
+        assert!(matches!(err, UsfError::PolicyDenied { .. }));
+    }
+
+    assert_eq!(invocations.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        broker
+            .capability_lease("cap-cross-plane-root")
+            .unwrap()
+            .unwrap()
+            .consumed_uses,
+        0
+    );
+
+    // 3. Somente com CrossPlaneDispatchGuard válido + ApprovalReference válida o executor roda.
+    {
+        let (decision, dispatch, proc_id) = build_signed_decision_and_dispatch(
+            &broker,
+            &approver_key,
+            "req-guarded-ok-01",
+            "dec-guarded-ok-01",
+            "nonce-guarded-ok-000001",
+            true,
+        );
+        let guard =
+            build_valid_protocol_envelope(&decision.decision_id, observed_physical_ms, 2, 1);
+        let inv = Arc::clone(&invocations);
+        let (reservation, outcome) = broker
+            .dispatch_external_effect_guarded(
+                &decision,
+                &dispatch,
+                &proc_id,
+                Some(&guard),
+                move || {
+                    inv.fetch_add(1, Ordering::SeqCst);
+                    Ok(b"guarded-dispatch-ok".to_vec())
+                },
+            )
+            .expect("despacho com CrossPlaneDispatchGuard + ApprovalReference deve suceder");
+        assert_eq!(reservation.use_sequence_token, 1);
+        assert_eq!(outcome.output_bytes, b"guarded-dispatch-ok");
+        assert_eq!(invocations.load(Ordering::SeqCst), 1);
+    }
 }

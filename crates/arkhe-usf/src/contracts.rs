@@ -9,7 +9,10 @@ use std::collections::BTreeMap;
 
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as Sha2Digest, Sha256};
 use thiserror::Error;
+
+use crate::canonical::canonical_struct_digest;
 
 pub const SCHEMA_UCC_V1: &str = "usf.contract.ucc.v1";
 pub const SCHEMA_PC_V1: &str = "usf.contract.pc.v1";
@@ -28,7 +31,6 @@ pub const SCHEMA_FS_OBJECT_DESCRIPTOR_V1: &str = "usf.contract.fs-object-descrip
 pub const SCHEMA_FS_CONTROLLED_EXCHANGE_V1: &str = "usf.contract.fs-controlled-exchange.v1";
 pub const SCHEMA_FS_TEMPORARY_OBJECT_V1: &str = "usf.contract.fs-temporary-object.v1";
 pub const SCHEMA_FS_CONFORMANCE_EVIDENCE_V1: &str = "usf.contract.fs-conformance-evidence.v1";
-
 /// Versão fechada do contrato `AOS-IDENTITY-BINDING-001` (`P8` / `UCF-M04`).
 pub const AOS_IDENTITY_BINDING_SCHEMA_VERSION: &str = "aos.ucf.identity-binding.v0.1";
 /// Identificador normativo do contrato de vinculação de identidade (`P8`).
@@ -41,7 +43,7 @@ pub const AOS_CAUSALITY_CONTRACT_ID: &str = "AOS-CAUSALITY-001";
 pub const AOS_INTENT_SCHEMA_VERSION: &str = "aos.ucf.intent.v0.1";
 /// Identificador normativo do contrato de intenção durável e outbox (`P6`).
 pub const AOS_INTENT_CONTRACT_ID: &str = "AOS-INTENT-001";
-/// Separador de domínio canônico para derivação determinística de `K_idem` (`UCF-M17`).
+/// Separador de domínio canônico para derivação determinística de `K_idem` (`AOS-INTENT-001` / `UCF-M17`).
 pub const AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR: &str = "ARKHE/AOS-INTENT/K_IDEM/v1";
 /// `$id` imutável do contrato central `AOS-AUTH-001`.
 pub const AOS_CORE_AUTH_CONTRACT_ID: &str =
@@ -3220,4 +3222,37 @@ pub(crate) fn is_universal_or_wildcard_scope(value: &str) -> bool {
         trimmed.to_ascii_lowercase().as_str(),
         "universal" | "global" | "any" | "all" | "wildcard"
     )
+}
+
+#[derive(Serialize)]
+struct KIdemCanonicalInput<'a> {
+    destination_id: &'a str,
+    intent_id: &'a str,
+    lineage_id: &'a str,
+    target_action_id: &'a str,
+    target_resource_id: &'a str,
+}
+
+/// Calcula o digest determinístico `K_idem` (`sha256:<64 hex>`) segundo `AOS-INTENT-001` (`UCF-M17`):
+/// `SHA256("ARKHE/AOS-INTENT/K_IDEM/v1" || 0x00 || canonical_json_digest(tupla))`.
+pub fn compute_aos_intent_k_idem(
+    intent_id: &str,
+    lineage_id: &str,
+    target_resource_id: &str,
+    target_action_id: &str,
+    destination_id: &str,
+) -> Result<String, UsfError> {
+    let payload = KIdemCanonicalInput {
+        destination_id,
+        intent_id,
+        lineage_id,
+        target_action_id,
+        target_resource_id,
+    };
+    let canonical_digest = canonical_struct_digest(&payload)?;
+    let mut hasher = Sha256::new();
+    hasher.update(AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.as_bytes());
+    hasher.update([0x00]);
+    hasher.update(canonical_digest.as_bytes());
+    Ok(format!("sha256:{}", hex::encode(hasher.finalize())))
 }

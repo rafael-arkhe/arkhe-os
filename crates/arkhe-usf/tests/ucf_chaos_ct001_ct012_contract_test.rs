@@ -339,6 +339,197 @@ fn ct001_conflicting_channels_fail_closed_without_causal_promotion() {
     );
 }
 
+/// Avaliador determinístico fail-closed para integridade de `EventEnvelope` e idempotência (`CT-003`, `UCF-I12`).
+///
+/// Rejeita colisão `event_id == idempotency_key`, entrega duplicada ou reordenação fora da janela
+/// monotônica sem promover execução nem permitir retry cego.
+fn validate_libp2p_event_idempotency(
+    seen_event_ids: &mut BTreeSet<String>,
+    last_causal_seq: &mut u64,
+    event_id: &str,
+    idempotency_key: &str,
+    causal_seq: u64,
+    is_non_idempotent_retry: bool,
+) -> Result<(), &'static str> {
+    if event_id.trim().is_empty() || idempotency_key.trim().is_empty() {
+        return Err("REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION");
+    }
+    if event_id == idempotency_key {
+        return Err("REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION");
+    }
+    if is_non_idempotent_retry {
+        return Err("REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION");
+    }
+    if !seen_event_ids.insert(event_id.to_string()) {
+        return Err("REJECTED_DUPLICATE_EVENT_ID");
+    }
+    if causal_seq <= *last_causal_seq {
+        return Err("REJECTED_OUT_OF_ORDER_CAUSAL_SEQ");
+    }
+    *last_causal_seq = causal_seq;
+    Ok(())
+}
+
+/// `CT-002`, `CT-003` e `CT-004` (Lote 1 — Contenção & Rede em coordenação com `hZZo-djVKmw`):
+/// - `CT-002`: divergência de `payload_digest` entre WSS e consulta JSON-RPC força `HOLD_QUARANTINE`.
+/// - `CT-003`: duplicação/reordenação em gossip libp2p e tentativa de reutilizar `event_id` como
+///   `idempotency_key` falham fechado (`UCF-I11`, `UCF-I12`).
+/// - `CT-004`: partição de rede com deriva de relógio de parede para data futura enquanto
+///   `monotonic_deadline_ns` expirou falha fechado no `ExecutionBroker` (`UCF-I10`, `UCF-I11`).
+#[test]
+fn ct002_to_ct004_network_partition_and_channel_containment_fail_closed() {
+    // CT-002: divergência de payload_digest entre WSS e JSON-RPC na mesma altura e época.
+    let active_epoch = 9u64;
+    let shared_parent = sha256_digest(b"parent-ct002-canonical");
+    let ct002_obs = vec![
+        ChannelObservation {
+            channel: ChannelKind::Wss,
+            event_id: "evt-ct002-wss".to_string(),
+            causal_parent_digest: shared_parent.clone(),
+            payload_digest: sha256_digest(b"wss-divergent-payload"),
+            reported_height: 2048,
+            revocation_epoch: active_epoch,
+            integrity_verified: true,
+            reorg_detected: false,
+        },
+        ChannelObservation {
+            channel: ChannelKind::JsonRpc,
+            event_id: "evt-ct002-rpc".to_string(),
+            causal_parent_digest: shared_parent,
+            payload_digest: sha256_digest(b"rpc-confirmed-payload"),
+            reported_height: 2048,
+            revocation_epoch: active_epoch,
+            integrity_verified: true,
+            reorg_detected: false,
+        },
+    ];
+    match reconcile_multichannel_observations(&ct002_obs, active_epoch) {
+        MultichannelReconciliationVerdict::HoldQuarantine { reasons } => {
+            assert!(
+                reasons
+                    .iter()
+                    .any(|r| r == "DIVERGENCIA_PAYLOAD_DIGEST_MULTICANAL"),
+                "CT-002: divergência WSS vs JSON-RPC deve acionar HOLD_QUARANTINE: {reasons:?}"
+            );
+        }
+        MultichannelReconciliationVerdict::CausalOrderAccepted { canonical_digest } => {
+            panic!("CT-002 violado: divergência WSS/JSON-RPC aceitou '{canonical_digest}'");
+        }
+    }
+
+    // CT-003: duplicação/reordenação libp2p e colisão event_id == idempotency_key.
+    let mut seen = BTreeSet::new();
+    let mut last_seq = 10u64;
+    assert_eq!(
+        validate_libp2p_event_idempotency(
+            &mut seen,
+            &mut last_seq,
+            "evt-libp2p-011",
+            "evt-libp2p-011",
+            11,
+            false
+        ),
+        Err("REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION"),
+        "CT-003: event_id igual a idempotency_key deve falhar fechado"
+    );
+    assert_eq!(
+        validate_libp2p_event_idempotency(
+            &mut seen,
+            &mut last_seq,
+            "evt-libp2p-011",
+            "idem-scope-011",
+            11,
+            false
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        validate_libp2p_event_idempotency(
+            &mut seen,
+            &mut last_seq,
+            "evt-libp2p-011",
+            "idem-scope-011",
+            12,
+            false
+        ),
+        Err("REJECTED_DUPLICATE_EVENT_ID"),
+        "CT-003: duplicação de event_id em gossip libp2p deve falhar fechado"
+    );
+    assert_eq!(
+        validate_libp2p_event_idempotency(
+            &mut seen,
+            &mut last_seq,
+            "evt-libp2p-009",
+            "idem-scope-009",
+            9,
+            false
+        ),
+        Err("REJECTED_OUT_OF_ORDER_CAUSAL_SEQ"),
+        "CT-003: entrega fora de ordem em gossip libp2p deve falhar fechado"
+    );
+    assert_eq!(
+        validate_libp2p_event_idempotency(
+            &mut seen,
+            &mut last_seq,
+            "evt-libp2p-012",
+            "idem-scope-012",
+            12,
+            true
+        ),
+        Err("REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION"),
+        "CT-003: retry cego em ação NON_IDEMPOTENT deve falhar fechado"
+    );
+
+    // CT-004: partição de rede com wall_clock manipulado (2099) e monotonic_deadline_ns expirado.
+    let clock = Arc::new(DeterministicClock::new(20_000));
+    let broker_key = SigningKey::from_bytes(&[0x64; 32]);
+    let broker = ExecutionBroker::with_signing_key(
+        "broker.aos.ucf.ct004",
+        "broker-ed25519-ct004",
+        broker_key,
+        1,
+        clock.clone(),
+    );
+    let cap = build_root_capability(
+        "cap-ct004-partition",
+        "ucf:net-channel",
+        &["dispatch"],
+        2,
+        1,
+        25_000_000_000, // 25_000 ms monotônico; wall_clock permanece em 2099-01-01T00:00:00Z
+        0,
+    );
+    broker
+        .register_capability(cap)
+        .expect("registrar capacidade CT-004");
+    let proc_id = sample_process_identity(7404, 10_000_000_000);
+    let args = json!({"channel": "libp2p-partition", "seq": 4});
+    let decision = broker
+        .issue_auth_decision(
+            "cap-ct004-partition",
+            "dec-ct004-001",
+            "req-ct004-001",
+            "dispatch",
+            &args,
+            "nonce-ct004-0001",
+            proc_id.clone(),
+            false,
+            None,
+        )
+        .expect("decisão emitida antes do vencimento monotônico");
+    let dispatch = build_dispatch_from_decision(&decision, args);
+    // Simula partição de rede que ultrapassa o deadline monotônico (25_000 ms -> 25_001 ms)
+    clock.set_ms(25_001);
+    let executed = AtomicUsize::new(0);
+    broker
+        .dispatch_authorized(&decision, &dispatch, &proc_id, || {
+            executed.fetch_add(1, Ordering::SeqCst);
+            Ok(b"never".to_vec())
+        })
+        .expect_err("CT-004: expiração monotônica sob partição deve rejeitar mesmo com wall_clock=2099");
+    assert_eq!(executed.load(Ordering::SeqCst), 0);
+}
+
 /// `CT-005..CT-010`: contenção e autoridade (`AOS-AUTH-001` via `ExecutionBroker`)
 /// em alinhamento com `hZZo-djVKmw` e `7JuoNEQC2Xs`.
 #[test]

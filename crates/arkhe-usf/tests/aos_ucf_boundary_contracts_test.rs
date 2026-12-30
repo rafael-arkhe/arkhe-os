@@ -22,6 +22,9 @@ const IDENTITY_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-IDENTITY-BINDIN
 const CAUSALITY_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-CAUSALITY-001.schema.json";
 const INTENT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-INTENT-001.schema.json";
 const EGRESS_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EGRESS-001.schema.json";
+const NET_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-NET-001.schema.json";
+const NET_CONTAINMENT_SCHEMA_REL_PATH: &str =
+    "../../docs/contracts/AOS-NET-CONTAINMENT-001.schema.json";
 
 const CORE_AUTH_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-AUTH-001.schema.json";
 const CORE_EFFECT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EFFECT-001.schema.json";
@@ -1230,6 +1233,81 @@ fn boundary_contracts_enforce_causality_intent_and_egress_invariants() {
         validate_against_schema(&egress_schema, &egress_schema, &leaky_telemetry, "$").is_err(),
         "AOS-EGRESS-001 (UCF-M14) deve rejeitar desativação de minimização de metadados"
     );
+
+    // 4) AOS-NET-001 (UCF-M09/M10): transporte autenticado, sem conceder autoridade Arkhe e sem override de wall clock
+    let net_schema = load_schema(NET_SCHEMA_REL_PATH);
+    let valid_net = json!({
+        "schema_version": "aos.ucf.net.v0.1",
+        "contract_id": "AOS-NET-001",
+        "network_profile_id": "net-ucf-m09-0001",
+        "channel_kind": "WSS",
+        "transport_protocol": "TLS_1_3",
+        "require_mutual_auth": true,
+        "grants_arkhe_authority": false,
+        "partition_detection": {
+            "enforce_monotonic_deadline": true,
+            "wall_clock_override_allowed": false,
+            "max_partition_window_ms": 5000,
+            "on_partition_action": "HOLD_QUARANTINE"
+        },
+        "channel_integrity_policy": {
+            "require_cross_channel_digest_match": true,
+            "on_digest_divergence": "HOLD_QUARANTINE",
+            "allow_unverified_reorg_promotion": false
+        },
+        "risk_tier": "R3",
+        "egress_policy_ref": "egress-policy-ucf-0001",
+        "identity_binding_ref": "bind-ucf-m04-0001",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(&net_schema, &net_schema, &valid_net, "$")
+        .expect("payload canônico AOS-NET-001 deve ser válido");
+
+    let mut net_grants_auth = valid_net.clone();
+    net_grants_auth["grants_arkhe_authority"] = json!(true);
+    assert!(
+        validate_against_schema(&net_schema, &net_schema, &net_grants_auth, "$").is_err(),
+        "AOS-NET-001 deve rejeitar grants_arkhe_authority=true"
+    );
+
+    // 5) AOS-NET-CONTAINMENT-001 (UCF-M12): contenção fail-closed e bloqueio de retorno operacional direto
+    let net_containment_schema = load_schema(NET_CONTAINMENT_SCHEMA_REL_PATH);
+    let valid_containment = json!({
+        "schema_version": "aos.ucf.net-containment.v0.1",
+        "contract_id": "AOS-NET-CONTAINMENT-001",
+        "containment_directive_id": "contain-ucf-m12-0001",
+        "containment_mode": "QUORUM_HOLD",
+        "trigger_reason": "MULTICHANNEL_DIGEST_DIVERGENCE",
+        "triggers_fail_closed_hold": true,
+        "allows_direct_operational_return": false,
+        "isolated_channel_ids": ["wss-peer-01", "rpc-node-02"],
+        "quarantine_evidence_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "risk_tier": "R4",
+        "network_profile_ref": "net-ucf-m09-0001",
+        "recovery_protocol_ref": "recovery-proto-aos-001",
+        "issued_at_utc": "2026-12-29T12:05:00Z",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(
+        &net_containment_schema,
+        &net_containment_schema,
+        &valid_containment,
+        "$",
+    )
+    .expect("payload canônico AOS-NET-CONTAINMENT-001 deve ser válido");
+
+    let mut direct_return = valid_containment;
+    direct_return["allows_direct_operational_return"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &net_containment_schema,
+            &net_containment_schema,
+            &direct_return,
+            "$",
+        )
+        .is_err(),
+        "AOS-NET-CONTAINMENT-001 deve rejeitar retorno direto para OPERATIONAL (UCF-I16)"
+    );
 }
 
 #[test]
@@ -1294,6 +1372,12 @@ fn ucf_boundary_contracts_reference_core_schemas_immutably_without_property_coll
         ("AOS-CAUSALITY-001", CAUSALITY_SCHEMA_REL_PATH, true),
         ("AOS-INTENT-001", INTENT_SCHEMA_REL_PATH, true),
         ("AOS-EGRESS-001", EGRESS_SCHEMA_REL_PATH, true),
+        ("AOS-NET-001", NET_SCHEMA_REL_PATH, true),
+        (
+            "AOS-NET-CONTAINMENT-001",
+            NET_CONTAINMENT_SCHEMA_REL_PATH,
+            true,
+        ),
     ];
 
     let risk_schema = load_schema(RISK_SCHEMA_REL_PATH);

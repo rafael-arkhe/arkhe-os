@@ -558,3 +558,251 @@ fn cli_enforces_stage7_failsafe_l4_and_lipo_l5_and_stage8_regulatory_l6() {
         "FPV_LOCK_L6_VISUAL_OBSERVER_REQUIRED",
     );
 }
+
+const VALID_5INCH_6S_DIFF_ALL: &str = "\
+# Betaflight / STM32F405 (S405) 4.5.1
+# board_name SPEEDYBEEF405V4
+# arkhe-audit: props_off_failsafe_verified=true
+batch start
+defaults nosave
+
+# feature
+feature -RX_PARALLEL_PWM
+feature RX_SERIAL
+feature TELEMETRY
+
+# serial
+serial 0 1 115200 57600 0 115200
+serial 1 64 115200 57600 0 115200
+serial 3 131073 115200 57600 0 115200
+
+# map
+map AETR1234
+
+# aux
+aux 0 0 0 1700 2100 0 0
+aux 1 1 1 1300 1700 0 0
+aux 2 13 2 1700 2100 0 0
+
+# master
+set serialrx_provider = CRSF
+set motor_pwm_protocol = DSHOT600
+set dshot_bidir = ON
+set motor_poles = 14
+set failsafe_procedure = DROP
+set vbat_min_cell_voltage = 350
+
+profile 0
+rateprofile 0
+batch end
+save
+";
+
+const VALID_ELRS_PROFILE_JSON: &str = r#"{
+  "internal_rf": "CRSF",
+  "channel_order": "AETR",
+  "tx_version": "3.4.3",
+  "rx_version": "3.3.2",
+  "binding_phrase_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "packet_rate_hz": 250,
+  "aux1_in_all_packets": true
+}"#;
+
+fn run_audit_flight_cli(diff_text: &str, radio_json: &str) -> (i32, String, String) {
+    let diff_file = NamedTempFile::new().expect("criar arquivo temporário de diff Betaflight");
+    let radio_file = NamedTempFile::new().expect("criar arquivo temporário de perfil ELRS");
+    std::fs::write(diff_file.path(), diff_text).expect("gravar diff Betaflight");
+    std::fs::write(radio_file.path(), radio_json).expect("gravar perfil ELRS");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-fpv-gate"))
+        .args([
+            "audit-flight",
+            "--diff",
+            diff_file.path().to_str().expect("caminho UTF-8 válido"),
+            "--radio",
+            radio_file.path().to_str().expect("caminho UTF-8 válido"),
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("executar binário arkhe-fpv-gate audit-flight");
+
+    let code = output.status.code().unwrap_or(-1);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (code, stdout, stderr)
+}
+
+#[test]
+fn stage5_betaflight_diff_last_write_wins_and_malformed_lines_fail_closed() {
+    // Baseline válido aprova com exit code 0.
+    let (code, stdout, stderr) =
+        run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(code, 0, "baseline válido deve passar; stderr={stderr}");
+    assert!(stderr.is_empty());
+    let ok_report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("stdout deve ser FlightConfigAuditResult JSON válido");
+    assert!(ok_report.passed);
+    assert_eq!(ok_report.error_count, 0);
+
+    // BF-BYPASS-01: last-write-wins por uart_id — redefinir serial 1 para function_mask=0
+    // deve revogar o bitmask 64 (Serial RX) configurado anteriormente.
+    let override_serial = format!("{VALID_5INCH_6S_DIFF_ALL}\nserial 1 0 115200 57600 0 115200\n");
+    let (code, stdout, stderr) = run_audit_flight_cli(&override_serial, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 2,
+        "revogação de serial RX deve reprovar; stderr={stderr}"
+    );
+    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(!report.passed);
+    assert!(
+        report
+            .failed_rule_ids
+            .iter()
+            .any(|id| id == "BF_SERIAL_RX_UART"),
+        "esperado BF_SERIAL_RX_UART; obtido {:?}",
+        report.failed_rule_ids
+    );
+
+    // BF-BYPASS-02: last-write-wins por slot_index — sobrescrever aux slot 0 com faixa
+    // desabilitada (900..900) deve invalidar ARM em AUX1.
+    let override_aux = format!("{VALID_5INCH_6S_DIFF_ALL}\naux 0 0 0 900 900 0 0\n");
+    let (code, stdout, stderr) = run_audit_flight_cli(&override_aux, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 2,
+        "sobrescrita de slot aux 0 deve reprovar; stderr={stderr}"
+    );
+    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(!report.passed);
+    assert!(
+        report
+            .failed_rule_ids
+            .iter()
+            .any(|id| id == "BF_AUX_ARM_AUX1"),
+        "esperado BF_AUX_ARM_AUX1; obtido {:?}",
+        report.failed_rule_ids
+    );
+
+    // BF-BYPASS-03: diretivas malformadas (serial/aux com inteiro inválido ou tokens ausentes,
+    // set sem '=', feature vazia) devem falhar fail-closed com AuditErrorCode::BfParseError.
+    let malformed_cases = [
+        (
+            "serial com inteiro inválido",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nserial 1 NAO_INT 115200 57600 0 115200\n"),
+        ),
+        (
+            "serial com tokens insuficientes",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nserial 1 64 115200\n"),
+        ),
+        (
+            "aux com inteiro inválido",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\naux 0 0 0 ABC 2100 0 0\n"),
+        ),
+        (
+            "aux com contagem de tokens inválida",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\naux 0 0 0 1700 2100 0\n"),
+        ),
+        (
+            "set sem atribuição",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nset failsafe_procedure\n"),
+        ),
+        ("BOM UTF-8", format!("\u{FEFF}{VALID_5INCH_6S_DIFF_ALL}")),
+    ];
+
+    for (label, bad_diff) in malformed_cases {
+        let (code, stdout, stderr) = run_audit_flight_cli(&bad_diff, VALID_ELRS_PROFILE_JSON);
+        assert_eq!(
+            code, 1,
+            "caso malformado `{label}` deve retornar exit code 1 (fail-closed)"
+        );
+        assert!(stdout.is_empty(), "stdout deve estar vazio para `{label}`");
+        assert!(
+            stderr.contains("BF_PARSE_ERROR"),
+            "stderr deve reportar BF_PARSE_ERROR para `{label}`; stderr={stderr}"
+        );
+    }
+}
+
+#[test]
+fn stage6_elrs_duplicate_and_case_colliding_keys_rejected() {
+    // ELRS-BYPASS-04 (a): chave JSON duplicada exata no mesmo objeto.
+    let duplicate_exact = r#"{
+        "internal_rf": "CRSF",
+        "channel_order": "AETR",
+        "tx_version": "4.0.0",
+        "tx_version": "3.4.3",
+        "rx_version": "3.3.2",
+        "binding_phrase_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "packet_rate_hz": 250,
+        "aux1_in_all_packets": true
+    }"#;
+    let (code, stdout, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, duplicate_exact);
+    assert_eq!(
+        code, 1,
+        "chave JSON duplicada exata deve falhar fail-closed"
+    );
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("ELRS_DUPLICATE_KEY"),
+        "esperado ELRS_DUPLICATE_KEY em stderr; obtido: {stderr}"
+    );
+
+    // ELRS-BYPASS-04 (b): colisão case-insensitive (ex.: `tx_version` + `TX_VERSION`).
+    let case_colliding = r#"{
+        "internal_rf": "CRSF",
+        "channel_order": "AETR",
+        "tx_version": "4.0.0",
+        "TX_VERSION": "3.4.3",
+        "rx_version": "3.3.2",
+        "binding_phrase_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "packet_rate_hz": 250,
+        "aux1_in_all_packets": true
+    }"#;
+    let (code, stdout, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, case_colliding);
+    assert_eq!(
+        code, 1,
+        "colisão case-insensitive de chaves JSON deve falhar fail-closed"
+    );
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("ELRS_DUPLICATE_KEY"),
+        "esperado ELRS_DUPLICATE_KEY em stderr; obtido: {stderr}"
+    );
+
+    // ELRS-BYPASS-04 (c): colisão de espaços + case-insensitive em segredo em texto claro
+    // deve rejeitar sem vazar o valor do segredo em stdout ou stderr.
+    let sentinel = "SUPER-SECRET-ELRS-PHRASE-NEVER-LEAK-777";
+    let secret_collision = format!(
+        r#"{{
+        "internal_rf": "CRSF",
+        "channel_order": "AETR",
+        "tx_version": "3.4.3",
+        "rx_version": "3.3.2",
+        "binding_phrase": "{sentinel}",
+        " BINDING_PHRASE ": "{sentinel}",
+        "packet_rate_hz": 250,
+        "aux1_in_all_packets": true
+    }}"#
+    );
+    let (code, stdout, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, &secret_collision);
+    assert_eq!(code, 1);
+    assert!(stdout.is_empty());
+    assert!(stderr.contains("ELRS_DUPLICATE_KEY"));
+    assert!(!stderr.contains(sentinel), "segredo vazou em stderr!");
+
+    // F0.1 estrito: ponto flutuante e campo desconhecido devem falhar fail-closed.
+    let float_rate = VALID_ELRS_PROFILE_JSON.replace("250", "250.5");
+    let (code, _, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, &float_rate);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("ELRS_STRICT_PARSE_ERROR"));
+
+    let unknown_field = VALID_ELRS_PROFILE_JSON.replace(
+        "\"aux1_in_all_packets\": true",
+        "\"aux1_in_all_packets\": true, \"bypass_flag\": true",
+    );
+    let (code, _, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, &unknown_field);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("ELRS_STRICT_PARSE_ERROR"));
+}

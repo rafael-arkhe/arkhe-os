@@ -5,6 +5,13 @@
 //! inteira determinística (mV, g, KV, razão empuxo-peso em milésimos), rejeitando
 //! campos desconhecidos, chaves JSON duplicadas, strings fora de NFC e ponto flutuante.
 
+pub mod betaflight_elrs;
+
+pub use betaflight_elrs::{
+    audit_flight_config, parse_betaflight_diff_strict, parse_bf_policy_strict_json,
+    parse_elrs_policy_strict_json, parse_elrs_profile_strict_json,
+};
+
 use std::collections::BTreeMap;
 use std::fmt;
 

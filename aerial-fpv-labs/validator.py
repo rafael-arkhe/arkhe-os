@@ -181,9 +181,9 @@ _FIRMWARE_FIELDS = frozenset(
 _RADIO_FIELDS = frozenset({"channel_order", "elrs_tx_version", "elrs_rx_version"})
 _LIPO_FIELDS = frozenset(
     {
-        "min_cell_voltage",
-        "landing_cell_voltage",
-        "storage_cell_voltage",
+        "min_cell_voltage_mv",
+        "landing_cell_voltage_mv",
+        "storage_cell_voltage_mv",
         "balanced_charge_in_lipo_bag",
         "simulator_hours_completed",
         "no_swelling_or_damage",
@@ -345,8 +345,8 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
         powertrain=PowertrainSpec(
             motor_kv=_require_int(power_raw, "motor_kv", "powertrain"),
             lipo_cells=_require_int(power_raw, "lipo_cells", "powertrain"),
-            all_up_weight_grams=_require_float(power_raw, "all_up_weight_grams", "powertrain"),
-            max_thrust_per_motor_grams=_require_float(
+            all_up_weight_grams=_require_int(power_raw, "all_up_weight_grams", "powertrain"),
+            max_thrust_per_motor_grams=_require_int(
                 power_raw, "max_thrust_per_motor_grams", "powertrain"
             ),
         ),
@@ -381,13 +381,17 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             elrs_rx_version=_require_str(radio_raw, "elrs_rx_version", "radio"),
         ),
         lipo_preflight=LipoAndPreflightSpec(
-            min_cell_voltage=_require_float(lipo_raw, "min_cell_voltage", "lipo_preflight"),
-            landing_cell_voltage=_require_float(lipo_raw, "landing_cell_voltage", "lipo_preflight"),
-            storage_cell_voltage=_require_float(lipo_raw, "storage_cell_voltage", "lipo_preflight"),
+            min_cell_voltage_mv=_require_int(lipo_raw, "min_cell_voltage_mv", "lipo_preflight"),
+            landing_cell_voltage_mv=_require_int(
+                lipo_raw, "landing_cell_voltage_mv", "lipo_preflight"
+            ),
+            storage_cell_voltage_mv=_require_int(
+                lipo_raw, "storage_cell_voltage_mv", "lipo_preflight"
+            ),
             balanced_charge_in_lipo_bag=_require_bool(
                 lipo_raw, "balanced_charge_in_lipo_bag", "lipo_preflight"
             ),
-            simulator_hours_completed=_require_float(
+            simulator_hours_completed=_require_int(
                 lipo_raw, "simulator_hours_completed", "lipo_preflight"
             ),
             no_swelling_or_damage=_require_bool(
@@ -449,13 +453,13 @@ def _parse_major_version(version: str) -> int | None:
     return major if major >= 1 else None
 
 
-def _compute_thrust_to_weight_ratio(manifest: FpvBuildManifest) -> float:
+def _compute_twr_milli(manifest: FpvBuildManifest) -> int:
     bom = manifest.bom
     pt = manifest.powertrain
     if pt.all_up_weight_grams <= 0 or pt.max_thrust_per_motor_grams <= 0 or bom.motor_count <= 0:
-        return 0.0
+        return 0
     total_thrust = bom.motor_count * pt.max_thrust_per_motor_grams
-    return round(total_thrust / pt.all_up_weight_grams, 3)
+    return (total_thrust * 1000) // pt.all_up_weight_grams
 
 
 def _validate_python_schema_extensions(manifest: FpvBuildManifest) -> list[SafetyViolation]:
@@ -540,7 +544,7 @@ def _validate_python_schema_extensions(manifest: FpvBuildManifest) -> list[Safet
 def _translate_rust_violation(
     item: Mapping[str, Any],
     manifest: FpvBuildManifest,
-    twr: float,
+    twr_milli: int,
 ) -> SafetyViolation:
     """Traduz uma violação canônica do `arkhe-fpv-gate` para `SafetyViolation` Python."""
     rust_code = str(item["code"])
@@ -551,7 +555,7 @@ def _translate_rust_violation(
     message = str(item["message"])
 
     if rust_code == "FPV_THRUST_TO_WEIGHT_TOO_LOW":
-        if twr < 2.0:
+        if twr_milli < 2000:
             code = "THRUST_TO_WEIGHT_BELOW_MINIMUM"
         elif manifest.bom.drone_class == DroneClass.RACING_5_INCH:
             code = "THRUST_TO_WEIGHT_BELOW_RACING"
@@ -568,7 +572,7 @@ def _translate_rust_violation(
     ):
         code = (
             "LIPO_ABOVE_ABSOLUTE_MAX"
-            if manifest.lipo_preflight.min_cell_voltage > 4.2
+            if manifest.lipo_preflight.min_cell_voltage_mv > 4200
             else "LIPO_BELOW_ABSOLUTE_MIN"
         )
     elif rust_code == "FPV_STAGE8_SIMULATOR_HOURS_REQUIRED":
@@ -582,7 +586,7 @@ def _translate_rust_violation(
 
 def validate_manifest(manifest: FpvBuildManifest) -> ValidationReport:
     """Delega a validação determinística das 8 etapas e 6 travas ao binário `arkhe-fpv-gate`."""
-    twr = _compute_thrust_to_weight_ratio(manifest)
+    twr_milli = _compute_twr_milli(manifest)
     _, verdict = evaluate_with_arkhe_fpv_gate(manifest)
 
     raw_violations = verdict.get("violations", [])
@@ -595,7 +599,7 @@ def validate_manifest(manifest: FpvBuildManifest) -> ValidationReport:
     for violation in _validate_python_schema_extensions(manifest):
         by_stage[violation.stage].append(violation)
     for item in raw_violations:
-        translated = _translate_rust_violation(item, manifest, twr)
+        translated = _translate_rust_violation(item, manifest, twr_milli)
         by_stage[translated.stage].append(translated)
 
     stages = tuple(
@@ -613,7 +617,7 @@ def validate_manifest(manifest: FpvBuildManifest) -> ValidationReport:
         passed=rust_approved and not all_violations,
         stages=stages,
         violations=all_violations,
-        thrust_to_weight_ratio=twr,
+        twr_milli=twr_milli,
     )
 
 
@@ -665,12 +669,7 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
     )
     mounts_material = "tpu" if bom.mount_material == MaterialType.TPU else "rigid_plastic"
 
-    total_thrust = bom.motor_count * pt.max_thrust_per_motor_grams
-    twr_milli = (
-        round((total_thrust / pt.all_up_weight_grams) * 1000)
-        if pt.all_up_weight_grams > 0 and total_thrust > 0
-        else 0
-    )
+    twr_milli = _compute_twr_milli(manifest)
 
     tx_major = _parse_major_version(radio.elrs_tx_version) or 0
     rx_major = _parse_major_version(radio.elrs_rx_version) or 0
@@ -683,21 +682,17 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
     if channel_order not in {"aetr", "taer", "reta"}:
         channel_order = "taer"
 
-    min_mv = round(lipo.min_cell_voltage * 1000)
-    landing_mv = round(lipo.landing_cell_voltage * 1000)
-    storage_mv = round(lipo.storage_cell_voltage * 1000)
+    min_mv = lipo.min_cell_voltage_mv
+    landing_mv = lipo.landing_cell_voltage_mv
+    storage_mv = lipo.storage_cell_voltage_mv
     current_mv = max(min_mv, 4180) if min_mv <= 4200 else min_mv
-
-    sim_hours_int = (
-        max(1, round(lipo.simulator_hours_completed)) if lipo.simulator_hours_completed > 0.0 else 0
-    )
 
     return {
         "schema_version": _CANONICAL_SCHEMA_VERSION,
         "build_id": manifest.build_name,
         "airframe_class": airframe_class,
         "flight_profile": flight_profile,
-        "all_up_weight_grams": max(0, round(pt.all_up_weight_grams)),
+        "all_up_weight_grams": pt.all_up_weight_grams,
         "battery_cells": pt.lipo_cells,
         "motor_kv": pt.motor_kv,
         "thrust_to_weight_milli": twr_milli,
@@ -753,7 +748,7 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
             "visual_observer_assigned": ops.visual_observer_present,
         },
         "preflight_ops": {
-            "simulator_hours_completed": sim_hours_int,
+            "simulator_hours_completed": lipo.simulator_hours_completed,
             "initial_flight_mode": ops.initial_flight_mode.value,
             "post_crash_sequence": list(ops.post_crash_sequence),
         },
@@ -806,8 +801,8 @@ def find_arkhe_fpv_gate_binary() -> Path | None:
     return None
 
 
-def _resolve_arkhe_fpv_gate_binary() -> Path:
-    """Localiza (ou compila sob demanda) o binário canônico `arkhe-fpv-gate`."""
+def resolve_arkhe_fpv_gate_binary() -> Path:
+    """Localiza (ou compila sob demanda) o binário canônico `arkhe-fpv-gate` em modo fail-closed."""
     existing = find_arkhe_fpv_gate_binary()
     if existing is not None:
         return existing
@@ -842,7 +837,7 @@ def evaluate_with_arkhe_fpv_gate(
     binary: Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Delega a avaliação de um manifesto ao binário canônico Rust `arkhe-fpv-gate`."""
-    gate_bin = binary or _resolve_arkhe_fpv_gate_binary()
+    gate_bin = binary or resolve_arkhe_fpv_gate_binary()
     canonical_payload = to_canonical_arkhe_fpv_gate_manifest(manifest)
     with tempfile.NamedTemporaryFile(
         mode="w", suffix=".json", encoding="utf-8", delete=False

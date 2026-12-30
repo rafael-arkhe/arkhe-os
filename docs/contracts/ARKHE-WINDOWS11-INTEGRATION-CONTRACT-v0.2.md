@@ -8,25 +8,31 @@
 > - **Loop Vinculado:** `workspaces/0766efa5-7dbd-4726-9f10-52576e0570fe/goals/NXocXGO8Ww4`
 > - **Matriz de Rastreabilidade Legível por Máquina:** `docs/contracts/windows11-integration-traceability-v0.2.json`
 > - **Catálogo Complementar E1:** `docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md`
-> - **Ambiente Alvo Fechado:** `ARKHE-WIN11-WSL2-E1-001` (`environment_lock_status=NOT_GENERATED`)
+> - **Ambiente Alvo Fechado:** `ARKHE-WIN11-WSL2-E1-001` (`environment_lock_status=NOT_GENERATED`, `ENVIRONMENT_LOCK=NOT_GENERATED`)
 > - **Plano de Entrega (`<= 2` arquivos novos/PR):**
 >   - **PR 1:** `docs/contracts/ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.md` + `docs/contracts/windows11-integration-traceability-v0.2.json`
 >   - **PR 2:** `tests/test_windows11_integration_contract.py` (validação automatizada de coerência cruzada MD ↔ JSON)
 > - **Travas Obrigatórias de Status:**
+>   - `CONTRACT_STATUS=SPECIFIED_DRAFT`
 >   - `E1_G_BINARY_HASHES=HASH_PENDING`
 >   - `ENVIRONMENT_INSTALLED=NOT_VERIFIED`
+>   - `ENVIRONMENT_LOCK=NOT_GENERATED`
 >   - `BINARY_MANIFEST=NOT_GENERATED`
 >   - `IMPLEMENTATION=NOT_AUTHORIZED`
 >   - `TESTS=NOT_RUN`
 >   - `HOMOLOGATION=NOT_ESTABLISHED`
 >   - `E1_PRODUCTION=NOT_AUTHORIZED`
 >   - `E2_PRIVILEGED_EFFECTS=BLOCKED`
+>   - `E3_EFFECTS=UNSUPPORTED`
 >   - `FREEZE=NOT_AUTHORIZED`
 >   - `CORE_CONTRACTS=BASELINE_PRESERVED`
 > - **Axiomas Epistêmicos Obrigatórios:**
 >   - `WSL2_NOT_ADVERSARIAL_SANDBOX`
+>   - `WSL2_ISOLATION != ADVERSARIAL_SANDBOX`
 >   - `COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY`
 >   - `IDENTITY != AUTHORITY`
+>   - `OBSERVED_STATE != VERIFIED_STATE`
+>   - `SELF_EVALUATION != INDEPENDENT_VALIDATION`
 >   - `POLICY_UNAVAILABLE != ALLOW`
 >   - `INDETERMINATE != ALLOW`
 >   - `ACKNOWLEDGED != COMPLETED`
@@ -37,13 +43,15 @@
 
 ## 1. Propósito, Escopo, Preservação do Baseline AOS e Limite do WSL2
 
-Este documento estabelece o contrato normativo de integração Windows 11 + WSL2 (`ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2`) do Arkhe-OS e sua rastreabilidade fechada contra a matriz JSON canônica `docs/contracts/windows11-integration-traceability-v0.2.json`. Ele consolida a arquitetura modular de integração (`WIN-M01..WIN-M10` no host Windows e `WSL-M01..WSL-M06` no guest WSL2), os 17 invariantes normativos (`WIN-I01..WIN-I17`), o modelo de ameaças STRIDE com 25 ameaças (`WIN-T01..WIN-T25`), os 34 testes de verificação (`WIN-VT-001..WIN-VT-034`, todos `NOT_RUN`) e os 12 bloqueios explícitos para promoção (`WIN-B01..WIN-B12`).
+Este documento estabelece o **contrato normativo raiz** de integração Windows 11 + WSL2 (`ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2`) do Arkhe-OS e sua rastreabilidade fechada contra a matriz JSON canônica `docs/contracts/windows11-integration-traceability-v0.2.json`. Ele consolida o alvo fechado, as exclusões explícitas, os controles nativos obrigatórios, a estratificação em **10 planos (`P1–P10`)**, a arquitetura modular de integração (**16 módulos:** `WIN-M01..WIN-M10` no host Windows e `WSL-M01..WSL-M06` no guest WSL2), as **classes de autoridade (`E0`, `E1-G`, `E1-H`, `E1-X`, `E2`, `E3`)**, a lei de composição cruzada (`ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION`), os **17 invariantes normativos (`WIN-I01..WIN-I17`)**, o modelo de ameaças STRIDE com **25 ameaças (`WIN-T01..WIN-T25`)**, os **34 testes de verificação (`WIN-VT-001..WIN-VT-034`, todos `NOT_RUN`)**, os **12 bloqueios explícitos para promoção (`WIN-B01..WIN-B12`)** e a fronteira de não-duplicação com os contratos centrais de `dHi93Ie89Sc` e com a frente Android (`atgpc2aVieE`).
+
+Este contrato **não autoriza** implementação de runtime, driver de kernel, serviço privilegiado, instalação em produção ou congelamento de versão (`IMPLEMENTATION=NOT_AUTHORIZED`, `E1_PRODUCTION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`).
 
 ### 1.1 Preservação Imutável dos Contratos Centrais do Arkhe-OS
 
-Os contratos centrais canônicos (`AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001`) permanecem estritamente em **`CORE_CONTRACTS=BASELINE_PRESERVED`** (`READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`). A integração Windows 11 consome esses schemas sem mutação silenciosa: `AOS-CBOR-C14N-1`, `COSE_Sign1` Ed25519 puro (AAD `ARKHE-AOS-AUTH-001-v1`), `EffectiveAuthority`, `RevocationState` monotônico, `AOS-EFFECT-HASH-1`, `idempotency-scope`, `C1–C11` e `F1–F7`.
+Os contratos centrais canônicos (`AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001`, propriedade canônica de `dHi93Ie89Sc`) permanecem estritamente em **`CORE_CONTRACTS=BASELINE_PRESERVED`** (`READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`). A integração Windows 11 consome esses schemas em modo estritamente *read-only* sem mutação silenciosa: `AOS-CBOR-C14N-1`, `COSE_Sign1` Ed25519 puro (AAD `ARKHE-AOS-AUTH-001-v1`), `EffectiveAuthority`, `RevocationState` monotônico, `AOS-EFFECT-HASH-1`, `idempotency-scope`, `C1–C11` e `F1–F7`.
 
-### 1.2 Critério Global de Autorização (*Fail-Closed*)
+### 1.2 Critério Global de Autorização (*Fail-Closed*) e Lei de Composição Cruzada (`ALLOW_X`)
 
 ```text
 ALLOW = IdentityValid ∧ CapabilityValid ∧ RevocationActive ∧ OperationRegistered ∧ DigestValid ∧ ScopeValid ∧ ContainmentReady
@@ -51,13 +59,24 @@ ALLOW = IdentityValid ∧ CapabilityValid ∧ RevocationActive ∧ OperationRegi
 
 Qualquer predicado falso resulta em `DENY`; qualquer predicado indeterminado, ausência de manifesto (`BINARY_MANIFEST=NOT_GENERATED`), digest `HASH_PENDING`, falha de revogação ou divergência anti-TOCTOU resulta em `INDETERMINATE` ou `POLICY_UNAVAILABLE`, sempre bloqueando a execução em modo *fail-closed*.
 
+Qualquer transferência ou operação que cruze a fronteira entre superfícies (`E1-X`, conectando `E1-H` e `E1-G` em qualquer direção) exige satisfação simultânea e independente de ambos os domínios conforme a lei canônica de composição cruzada:
+
+```text
+ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION
+```
+
+1. `ALLOW_SOURCE` avalia integralmente identidade, capacidade (`AOS-AUTH-001`), revogação ativa, escopo, integridade de arquivo (anti-TOCTOU) e contenção no domínio de origem.
+2. `ALLOW_DESTINATION` avalia integralmente capacidade, revogação ativa, escopo de destino, limites de quota (`1 MiB..250 MiB`), política de conteúdo e integridade de contenção no domínio de destino.
+3. A conjunção é estritamente *fail-closed*: se `ALLOW_SOURCE` ou `ALLOW_DESTINATION` for `FALSE`, `ALLOW_X = DENY`; se qualquer lado for `INDETERMINATE`, `ALLOW_X = INDETERMINATE` (bloqueio absoluto e expurgo do slot de quarentena).
+4. Autorização unilateral (apenas host ou apenas guest) **nunca** autoriza transferência `E1-X`.
+
 ### 1.3 Limite Explícito de Isolamento do WSL2
 
-`WSL2` **não** é sandbox contra workloads maliciosos ou adversariais. O subsistema WSL2 provê separação operacional de ambiente Linux em VM utilitária gerenciada pelo host, mas **não constitui contenção adversarial nem fronteira criptográfica contra código hostil**. Toda autorização, auditoria e contenção permanece vinculada aos módulos do host e aos bloqueios `E2_PRIVILEGED_EFFECTS=BLOCKED` e `IMPLEMENTATION=NOT_AUTHORIZED`.
+`WSL2` **não** é sandbox contra workloads maliciosos ou adversariais (`WSL2_NOT_ADVERSARIAL_SANDBOX`, `WSL2_ISOLATION != ADVERSARIAL_SANDBOX`). O subsistema WSL2 provê separação operacional de ambiente Linux em VM utilitária gerenciada pelo host, mas **não constitui contenção adversarial nem fronteira criptográfica contra código hostil**. Toda autorização, auditoria e contenção permanece vinculada aos módulos do host e aos bloqueios `E2_PRIVILEGED_EFFECTS=BLOCKED`, `E3_EFFECTS=UNSUPPORTED` e `IMPLEMENTATION=NOT_AUTHORIZED`.
 
 ---
 
-## 2. Ambiente Alvo Fechado (`ARKHE-WIN11-WSL2-E1-001`)
+## 2. Ambiente Alvo Fechado (`ARKHE-WIN11-WSL2-E1-001`), Exclusões e Controles Nativos
 
 Paridade integral com `docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md`. Nenhuma instalação ou verificação em host real foi executada (`ENVIRONMENT_INSTALLED=NOT_VERIFIED`).
 
@@ -80,13 +99,49 @@ Paridade integral com `docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.
 
 Diretivas obrigatórias de `/etc/wsl.conf`: `automount.enabled=false`, `mountFsTab=false`, `interop.enabled=false`, `appendWindowsPath=false`, `user.default=arkhe-runner`, `boot.systemd=false`.
 
+### 2.1 Exclusões Explícitas do Escopo Inicial
+
+1. **Edições Autorizadas (`Pro` e `Enterprise`) e Exclusão de Windows 11 `Home`:** Somente as edições `Pro` e `Enterprise` (`PRO_OR_ENTERPRISE`) são aceitas. A edição `Home` está **explicitamente excluída do escopo inicial** devido à ausência de políticas gerenciáveis completas exigidas para governança corporativa e enforcement determinístico. Qualquer host identificado como `Home` é rejeitado em modo *fail-closed*.
+2. **Exclusão Explícita de *Windows Baseline Protection*:** *Windows Baseline Protection* é **explicitamente excluído** deste contrato como dependência normativa, requisito de conformidade ou premissa de contenção. Nenhum controle, invariante ou decisão de risco deste contrato pode assumir presença, habilitação ou garantias de *Windows Baseline Protection*.
+3. **Rede Guest Desabilitada:** `network_profile=DISABLED` é mandatório em `ArkheExec`.
+
+### 2.2 Controles Nativos Obrigatórios do Windows 11
+
+Toda futura execução autorizada na superfície Windows 11 (`E1-H` e fronteira `E1-X`) exige aplicação simultânea e verificável dos quatro controles nativos abaixo; a indisponibilidade ou falha de qualquer um bloqueia a execução em modo *fail-closed*:
+
+| Controle Nativo | Requisito Normativo Obrigatório | Regra de Enforcement (*Fail-Closed*) |
+| --- | --- | --- |
+| `CreateRestrictedToken` | Todo processo *user-mode* gerado pelo runtime no host deve receber token explicitamente restrito via `CreateRestrictedToken`, removendo privilégios desnecessários, desabilitando SIDs administrativos (`DISABLE_MAX_PRIVILEGE`) e impondo nível de integridade baixo/restrito. | Ausência de token restrito, token elevado (UAC/Administrators/`SYSTEM`) ou erro em `CreateRestrictedToken` resulta em `DENY` imediato antes da criação do processo. |
+| `Job Objects` antes do spawn | Todo processo filho no host deve ser criado em estado suspenso (`CREATE_SUSPENDED`) e associado a um `Job Object` configurado (limites de processo ativo, memória, CPU, `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` e restrições de UI) **antes do spawn efetivo** (antes de `ResumeThread`). | Falha na criação ou associação ao `Job Object` antes do spawn obriga término imediato do processo suspenso e retorno `DENY` / `INDETERMINATE`. |
+| `App Control for Business` | Execução de binários e bibliotecas no host deve ser restringida por política assinada e em modo *enforcing* de `App Control for Business` (WDAC), bloqueando binários não assinados, scripts não autorizados e interpretadores proibidos. | Política `App Control for Business` ausente, em modo apenas auditoria ou violada invalida a pré-condição de contenção (`ContainmentReady=FALSE`). |
+| `TPM 2.0` / `Measured Boot` | Integridade de plataforma e cadeia de inicialização do host devem ser ancoradas em `TPM 2.0` / `Measured Boot` (PCRs e log TCG), preservando estritamente `OBSERVED_STATE != VERIFIED_STATE`: leituras locais de PCRs são observacionais até verificação criptográfica independente de *quote* assinado. | `TPM 2.0` ausente/desabilitado, falha em `Measured Boot` ou impossibilidade de verificar integridade da plataforma impede promoção e mantém o sistema em estado restrito/`INDETERMINATE`. |
+
 ---
 
-## 3. Arquitetura Modular de Integração (`WIN-M01..WIN-M10` e `WSL-M01..WSL-M06`)
+## 3. Arquitetura em 10 Planos (`P1–P10`), 16 Módulos (`WIN-M01..WIN-M10`, `WSL-M01..WSL-M06`) e Classes de Autoridade
 
 Todos os 16 módulos permanecem sob **`IMPLEMENTATION=NOT_AUTHORIZED`** (`status=NOT_AUTHORIZED`) e mapeiam diretamente para os invariantes `WIN-I01..WIN-I17` sem módulos órfãos.
 
-### 3.1 Módulos do Host Windows 11 (`WIN-M01..WIN-M10`)
+### 3.1 Estratificação em 10 Planos (`P1–P10`)
+
+A integração Windows 11 + WSL2 preserva a estratificação normativa em **10 planos (`P1–P10`)**, onde o fluxo de intenção desce dos planos superiores (`P10–P6`) para a base governada (`P5–P1`), mas **nenhum plano cognitivo possui autoridade operacional direta** (`COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY`):
+
+<!-- BEGIN: WIN-PLANES -->
+| Plano | Nome do Plano | Responsabilidade Normativa na Integração Windows 11 + WSL2 | Módulos Vinculados |
+| --- | --- | --- | --- |
+| `P1` | Evidência, Atestação e Auditoria | Registro imutável de recibos (`AOS-EFFECT-001`), verificação de `TPM 2.0` / `Measured Boot` e exportação independente (`verifier_identity != executor_identity`). | `WIN-M06`, `WIN-M09`, `WSL-M06` |
+| `P2` | Autoridade, `ActionGate` e Contenção | Avaliação *fail-closed* de capacidades (`AOS-AUTH-001`), revogação monotônica, classificação `E0..E3`, composição `ALLOW_X` e Kill Switch independente. | `WIN-M01`, `WIN-M02`, `WIN-M03`, `WIN-M10` |
+| `P3` | Orçamento, Quotas e Limites de Recurso | Contabilização e enforcement de limites de CPU, memória, disco, handles e tetos de transferência (`1 MiB..250 MiB`) via `Job Objects` e limites de workspace WSL2. | `WIN-M05`, `WSL-M04` |
+| `P4` | Runtime de Execução Controlada | Execução estritamente *user-mode* em `E1-H` (`CreateRestrictedToken`, `Job Objects` antes do spawn), execução por digest em `E1-G` (`HASH_PENDING`) e recuperação (`AOS-RECOVERY-001`). | `WIN-M04`, `WIN-M07`, `WSL-M03` |
+| `P5` | Fronteira OS Windows 11 / WSL2 e Staging | Verificação de ambiente (`ARKHE-WIN11-WSL2-E1-001`), `App Control for Business`, bloqueio `/etc/wsl.conf`, `network_profile=DISABLED` e canal exclusivo `E1-X`. | `WIN-M08`, `WSL-M01`, `WSL-M02`, `WSL-M05` |
+| `P6` | Cognição e Validação Epistêmica | Formulação de intenções e disciplina epistêmica sem poder de efetivação direta (`COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY`). | `WIN-M03` |
+| `P7` | Memória e Estado Controlado | Persistência segregada de contexto, estado de quarentena e reconciliação `UNCONFIRMED` sob trilha de auditoria em `P1`. | `WIN-M06`, `WIN-M07` |
+| `P8` | Aprendizado e Evolução Isolada | Avaliação offline de propostas de ajuste de política/modelo sem autopromoção e sem acesso a `E1-H`, `E1-G` ou `E2`. | `WIN-M09`, `WIN-M10` |
+| `P9` | Coordenação Multiagente | Segregação de identidades de agentes, atenuação monotônica (`EffectiveAuthority`) e detecção de conluio antes do envio a `P2`. | `WIN-M02`, `WIN-M03` |
+| `P10` | Interface Humana e Transparência Epistêmica | Exibição do estado real das travas, aprovação humana explícita quando exigida e acionamento direto de contenção/Kill Switch independente. | `WIN-M07`, `WIN-M09` |
+<!-- END: WIN-PLANES -->
+
+### 3.2 Módulos do Host Windows 11 (`WIN-M01..WIN-M10`)
 
 <!-- BEGIN: WIN-MODULES -->
 | ID | Nome | Superfície | Contratos AOS | Invariantes | Status | Responsabilidade Normativa |
@@ -103,7 +158,7 @@ Todos os 16 módulos permanecem sob **`IMPLEMENTATION=NOT_AUTHORIZED`** (`status
 | `WIN-M10` | Fronteira de Bloqueio de Efeitos Privilegiados E2 | `HOST-ENV` | `AOS-AUTH-001`, `AOS-EFFECT-001` | `WIN-I05`, `WIN-I16`, `WIN-I17` | `NOT_AUTHORIZED` | Impõe E2_PRIVILEGED_EFFECTS=BLOCKED, vedando drivers de kernel, serviços Windows privilegiados, escrita em HKLM e qualquer efeito fora de E1-G/E1-H/E1-X. |
 <!-- END: WIN-MODULES -->
 
-### 3.2 Módulos do Guest WSL2 e Fronteira (`WSL-M01..WSL-M06`)
+### 3.3 Módulos do Guest WSL2 e Fronteira (`WSL-M01..WSL-M06`)
 
 <!-- BEGIN: WSL-MODULES -->
 | ID | Nome | Superfície | Contratos AOS | Invariantes | Status | Responsabilidade Normativa |
@@ -115,6 +170,21 @@ Todos os 16 módulos permanecem sob **`IMPLEMENTATION=NOT_AUTHORIZED`** (`status
 | `WSL-M05` | Ponte Guest de Staging e Quarentena (E1-X) | `E1-X` | `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `WIN-I03`, `WIN-I09`, `WIN-I10`, `WIN-I11` | `NOT_AUTHORIZED` | Valida lado guest o StagingManifest de 20 campos, protocolo X-STEP-01..X-STEP-11, máquina de 9 estados e limites 1 MiB..250 MiB sem acesso direto a /mnt/*. |
 | `WSL-M06` | Guarda Epistêmico Não-Sandbox e Integridade da Imagem Guest | `E1-G` | `AOS-RECOVERY-001` | `WIN-I03`, `WIN-I07`, `WIN-I16`, `WIN-I17` | `NOT_AUTHORIZED` | Garante que WSL2 nunca seja declarado sandbox adversarial, valida lock de imagem Ubuntu 24.04.5 LTS Noble Numbat (amd64) + kernel 6.18.58.1 e preserva contenção externa. |
 <!-- END: WSL-MODULES -->
+
+### 3.4 Classificação Fechada de Autoridade (`E0`, `E1-G`, `E1-H`, `E1-X`, `E2`, `E3`)
+
+Toda operação concebida na plataforma Windows 11 + WSL2 deve ser classificada em exatamente uma das 6 classes fechadas abaixo; operações não classificadas são tratadas como `DENY` *fail-closed*:
+
+<!-- BEGIN: AUTHORITY-CLASSES -->
+| Classe | Rótulo Normativo | Domínio | Semântica Operacional | Estado Vigente |
+| --- | --- | --- | --- | --- |
+| `E0` | `OBSERVE` | Host / Guest (somente leitura) | Inspeção passiva e coleta observacional sem mutação de estado (`OBSERVED_STATE != VERIFIED_STATE`). | `IMPLEMENTATION=NOT_AUTHORIZED` |
+| `E1-G` | Guest WSL2 Delimitado | Guest `ArkheExec` (`arkhe-runner`) | Operações `G-001..G-008` sobre binários verificados por digest (`HASH_PENDING`), sem rede, sem interop e sem automount. | `IMPLEMENTATION=NOT_AUTHORIZED` / `E1_PRODUCTION=NOT_AUTHORIZED` |
+| `E1-H` | Host Windows User-Mode | Host Windows 11 `26H2` (`Pro`/`Enterprise`) | Operações `H-001..H-008` estritamente *user-mode* com `CreateRestrictedToken`, `Job Objects` antes do spawn e `App Control for Business`, sem `ShellExecute`/`ShellExecuteEx`. | `IMPLEMENTATION=NOT_AUTHORIZED` / `E1_PRODUCTION=NOT_AUTHORIZED` |
+| `E1-X` | Fronteira Host ↔ Guest | Staging e Quarentena | Transferência mediada por `StagingManifest` (20 campos), protocolo de 11 etapas, anti-TOCTOU bilateral e quarentena de 9 estados sob `ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION`. | `IMPLEMENTATION=NOT_AUTHORIZED` / `E1_PRODUCTION=NOT_AUTHORIZED` |
+| `E2` | `BLOCKED` | Efeitos Privilegiados | Ações administrativas, elevação UAC, conta `SYSTEM`, alteração de registro/políticas globais, serviços Windows ou drivers. | `E2_PRIVILEGED_EFFECTS=BLOCKED` |
+| `E3` | `UNSUPPORTED` | Fora do Escopo Suportado | Modificação de kernel/bootloader/hypervisor, bypass de `App Control for Business`/`TPM 2.0`, execução em edição `Home` ou uso de WSL2 como sandbox adversarial. | `E3_EFFECTS=UNSUPPORTED` |
+<!-- END: AUTHORITY-CLASSES -->
 
 ---
 
@@ -246,6 +316,8 @@ Todos os 34 testes abaixo permanecem obrigatoriamente com status **`NOT_RUN`** (
 | `CORE_CONTRACTS` | `CORE_CONTRACTS=BASELINE_PRESERVED` |
 <!-- END: WIN-STATUS-LOCKS -->
 
+Travas adicionais de rascunho normativo vigentes: `CONTRACT_STATUS=SPECIFIED_DRAFT`, `ENVIRONMENT_LOCK=NOT_GENERATED` e `E3_EFFECTS=UNSUPPORTED`.
+
 ### 7.2 Os 12 Bloqueios Explícitos para Promoção (`WIN-B01..WIN-B12`)
 
 <!-- BEGIN: WIN-PROMOTION-BLOCKERS -->
@@ -264,3 +336,19 @@ Todos os 34 testes abaixo permanecem obrigatoriamente com status **`NOT_RUN`** (
 | `WIN-B11` | Efeitos privilegiados E2 permanentemente bloqueados neste contrato | `E2_PRIVILEGED_EFFECTS=BLOCKED` | Fora do escopo E1; qualquer efeito E2 exige especificação dedicada e novo processo de governança. | `BLOCKED` |
 | `WIN-B12` | Congelamento (freeze) do contrato v0.2 não autorizado | `FREEZE=NOT_AUTHORIZED` | Somente após fechamento auditável de WIN-B01..WIN-B10, suíte PR 2 ativa em CI e assinatura formal de release. | `BLOCKED` |
 <!-- END: WIN-PROMOTION-BLOCKERS -->
+
+---
+
+## 8. Fronteira de Não-Duplicação (`dHi93Ie89Sc` e `atgpc2aVieE`)
+
+Este contrato estabelece uma fronteira rígida de não-duplicação para evitar deriva normativa no ecossistema `rafael-arkhe/arkhe-os`:
+
+<!-- BEGIN: NON-DUPLICATION-BOUNDARY -->
+| Contrato / Loop Canônico | Propriedade Primária | Relação com `ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2` | Regra de Não-Duplicação (*Fail-Closed*) |
+| --- | --- | --- | --- |
+| `AOS-AUTH-001` (`dHi93Ie89Sc`) | Contratos centrais Arkhe-OS (`docs/contracts/AOS-AUTH-001.schema.json`) | Consumo estritamente *read-only* por `WIN-M02`, `WIN-M03` e `WSL-M01` para avaliação de capacidades e revogação. | Proibido redefinir campos, alterar `$id`, afrouxar `EffectiveAuthority` ou modificar o schema de `dHi93Ie89Sc`. |
+| `AOS-EFFECT-001` (`dHi93Ie89Sc`) | Contratos centrais Arkhe-OS (`docs/contracts/AOS-EFFECT-001.schema.json`) | Consumo estritamente *read-only* por `WIN-M06` e `WIN-M09` para encadeamento e auditoria de efeitos. | Proibido reescrever `effect-record`, quebrar `AOS-EFFECT-HASH-1` ou duplicar o schema em outro caminho. |
+| `AOS-RECOVERY-001` (`dHi93Ie89Sc`) | Contratos centrais Arkhe-OS (`docs/contracts/AOS-RECOVERY-001.schema.json`) | Consumo estritamente *read-only* por `WIN-M07` para reconciliação de efeitos `UNCONFIRMED` e `INDETERMINATE`. | Proibido alterar condições `C1–C11`/`F1–F7` ou permitir promoção silenciosa de `UNCONFIRMED`. |
+| `atgpc2aVieE` (Android–Arkhe / AOSP 17) | Arquitetura e homologação Android 17 (`ARKHE-ANDROID-*`, `AND-*`) | Paralelismo conceitual na estratificação `P1–P10`, com total disjunção de plataforma, módulos (`WIN-M*`/`WSL-M*`) e contratos. | Proibida qualquer colisão de namespaces, edição de contratos `ARKHE-ANDROID*` ou acoplamento de runtime com AOSP 17. |
+| `ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1` | Catálogo operacional fechado da superfície `E1-G`/`E1-H`/`E1-X` | Subcontrato especializado subordinado a este contrato raiz para detalhamento de `G-001..G-008`, `H-001..H-008` e `StagingManifest`. | Sem duplicação de tabelas operacionais detalhadas aqui; qualquer alteração em `E1` preserva todas as travas deste contrato raiz. |
+<!-- END: NON-DUPLICATION-BOUNDARY -->

@@ -1,0 +1,686 @@
+{
+  "schema_version": "aos.arkhe-linux.governance-mac-bridge.v0.1",
+  "contract_id": "ARKHE-LINUX-GOVERNANCE-MAC-BRIDGE-v0.1",
+  "version": "0.1.0",
+  "status": "SPECIFIED_DRAFT_PRE_INTEGRATION",
+  "target_profile": "ARKHE-LINUX",
+  "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+  "description": "Mapa normativo fechado (fail-closed) que vincula os 10 subsistemas do ARKHE-LINUX aos schemas canônicos de dHi93Ie89Sc (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, AOS-IDENTITY-BINDING-001) e Zxm3ID9Ng70 (AGI-GO-IDENTITY-LINEAGE-001, AGI-GO-RESOURCE-GOVERNANCE-001) em modo estritamente read-only, impõe vereditos fail-closed e revogação por revocation_epoch (AL-I05, AL-I06), proíbe auto-concessão de autoridade por P8 AGI.go (AL-I03), fecha o Bloqueio #7 reconciliando AK-PD-08 com SELinux enforcing exclusivo sem AppArmor em paralelo (AL-I07) e preserva as travas ARKHE_GOVERNANCE=NOT_IMPLEMENTED e AGI_RUNTIME=NOT_INTEGRATED.",
+  "epistemic_and_integration_locks": {
+    "ARKHE_GOVERNANCE": "NOT_IMPLEMENTED",
+    "AGI_RUNTIME": "NOT_INTEGRATED",
+    "mac_policy_homologation": "PENDING_HOMOLOGATION",
+    "canonical_schemas_mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "fail_closed_default": true,
+    "unknown_field_or_enum_policy": "REJECT_FAIL_CLOSED",
+    "forbidden_equivalences": [
+      "POLICY_UNAVAILABLE == ALLOW",
+      "INDETERMINATE == ALLOW",
+      "REQUIRES_HUMAN_APPROVAL == ALLOW",
+      "PROTOCOL_IDENTITY == ARKHE_AUTHORITY",
+      "AGI_GO_LEARNING_UPDATE == AUTHORITY_GRANT",
+      "CAPABILITY_INCREASE == AUTHORITY_INCREASE",
+      "ACKNOWLEDGED == COMPLETED",
+      "UNCONFIRMED == COMPLETED",
+      "PARTIAL == FAILED",
+      "TIMEOUT_OR_CLOSED_SOCKET == FAILED",
+      "SELINUX_PERMISSIVE == SELINUX_ENFORCING",
+      "APPARMOR_PARALLEL_ACTIVE == COMPLIANT"
+    ]
+  },
+  "canonical_contract_sources": {
+    "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "source_loops": {
+      "dHi93Ie89Sc": {
+        "access_mode": "READ_ONLY",
+        "schemas": {
+          "AOS-AUTH-001": {
+            "path": "docs/contracts/AOS-AUTH-001.schema.json",
+            "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+          },
+          "AOS-EFFECT-001": {
+            "path": "docs/contracts/AOS-EFFECT-001.schema.json",
+            "schema_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+          },
+          "AOS-RECOVERY-001": {
+            "path": "docs/contracts/AOS-RECOVERY-001.schema.json",
+            "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+          },
+          "AOS-IDENTITY-BINDING-001": {
+            "path": "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
+            "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json"
+          }
+        },
+        "kernel_source_tree_reference": {
+          "path": "docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md",
+          "reconciled_decision_id": "AK-PD-08",
+          "upstream_doc_status": "PENDING",
+          "upstream_doc_mutated": false
+        }
+      },
+      "Zxm3ID9Ng70": {
+        "access_mode": "READ_ONLY",
+        "schemas": {
+          "AGI-GO-IDENTITY-LINEAGE-001": {
+            "path": "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+            "schema_id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-IDENTITY-LINEAGE-001.schema.json"
+          },
+          "AGI-GO-RESOURCE-GOVERNANCE-001": {
+            "path": "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+            "schema_id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json"
+          }
+        }
+      }
+    }
+  },
+  "normative_invariants": [
+    {
+      "id": "AL-I02",
+      "name": "Separação estrita entre identidade e autoridade",
+      "bound_schemas": [
+        "AOS-IDENTITY-BINDING-001",
+        "AGI-GO-IDENTITY-LINEAGE-001"
+      ],
+      "rule": "ProtocolIdentity e linhagem de agente nunca concedem ArkheAuthority diretamente (grants_arkhe_authority=false e grants_external_authority=false)."
+    },
+    {
+      "id": "AL-I03",
+      "name": "Proibição de auto-concessão de autoridade por P8 AGI.go",
+      "bound_schemas": [
+        "AOS-AUTH-001",
+        "AGI-GO-IDENTITY-LINEAGE-001"
+      ],
+      "rule": "O runtime P8 AGI.go é consumidor não soberano; nunca pode emitir decisões AOS-AUTH-001, ampliar autoridade por atualização de aprendizado (M07-M09), sair de QUARANTINED nem aprovar promoção de modelo por iniciativa cognitiva própria."
+    },
+    {
+      "id": "AL-I04",
+      "name": "Caminho obrigatório de efeito protegido",
+      "bound_schemas": [
+        "AOS-IDENTITY-BINDING-001",
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "rule": "Todo efeito protegido no ARKHE-LINUX atravessa obrigatoriamente Arkhe Identity -> Arkhe Authority -> Arkhe ActionGate -> Arkhe Effect Ledger (INTENT_DURABLE antes de despacho) -> Arkhe Containment/SELinux -> Arkhe Evidence."
+    },
+    {
+      "id": "AL-I05",
+      "name": "Vereditos fail-closed alinhados a AOS-AUTH-001",
+      "bound_schemas": [
+        "AOS-AUTH-001"
+      ],
+      "rule": "O ActionGate adota exatamente o enum fechado de AOS-AUTH-001 (ALLOW, DENY, REQUIRES_HUMAN_APPROVAL, INDETERMINATE, POLICY_UNAVAILABLE), exigindo denial_reason não vazio e bloqueio de despacho para qualquer decisão != ALLOW."
+    },
+    {
+      "id": "AL-I06",
+      "name": "Revogação efetiva por revocation_epoch",
+      "bound_schemas": [
+        "AOS-AUTH-001",
+        "AOS-IDENTITY-BINDING-001",
+        "AOS-EFFECT-001",
+        "AGI-GO-IDENTITY-LINEAGE-001"
+      ],
+      "rule": "Toda decisão e vinculação carrega época monotônica de revogação (revocation_epoch >= 1 / binding_revocation_epoch >= 1); estado REVOKED é terminal em AOS-EFFECT-001 e impede reutilização sem nova autorização distinta."
+    },
+    {
+      "id": "AL-I07",
+      "name": "Política MAC única SELinux enforcing e contenção de workloads",
+      "bound_schemas": [
+        "AOS-EFFECT-001",
+        "AGI-GO-IDENTITY-LINEAGE-001",
+        "AGI-GO-RESOURCE-GOVERNANCE-001"
+      ],
+      "rule": "No perfil ARKHE-LINUX, SELinux enforcing é a única política MAC ativa (condicionada à homologação), AppArmor paralelo é proibido (Bloqueio #7 / AK-PD-08) e workloads respeitam perfis de contenção e conservação de orçamento B_descendentes <= B_linhagem."
+    },
+    {
+      "id": "AL-I11",
+      "name": "Evidência verificável independente e recuperação fail-closed",
+      "bound_schemas": [
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "rule": "A conclusão de efeito exige verifier_identity != executor_identity, critérios C1-C11 para COMPLETED, F1-F7 para FAILED, blind_retry_attempted=false e preservação estrita de PARTIAL != FAILED."
+    }
+  ],
+  "arkhe_linux_subsystems_count": 10,
+  "arkhe_linux_subsystems": [
+    {
+      "index": 1,
+      "subsystem_id": "AL-SUB-01",
+      "name": "Linux Kernel Substrate",
+      "plane": "KERNEL_SUBSTRATE",
+      "read_only_schema_bindings": [
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "invariants": [
+        "AL-I04",
+        "AL-I07"
+      ],
+      "can_grant_authority": false,
+      "semantics": "Base Linux LTS modular (ARKHE-OS / LINUX-KERNEL-SUBSTRATE) com namespaces, cgroups v2, seccomp-bpf, Landlock, Lockdown e Yama sem fork destrutivo."
+    },
+    {
+      "index": 2,
+      "subsystem_id": "AL-SUB-02",
+      "name": "SELinux MAC Enforcement",
+      "plane": "KERNEL_MAC_ENFORCEMENT",
+      "read_only_schema_bindings": [
+        "AOS-EFFECT-001",
+        "AGI-GO-RESOURCE-GOVERNANCE-001"
+      ],
+      "invariants": [
+        "AL-I07"
+      ],
+      "can_grant_authority": false,
+      "semantics": "Imposição MAC exclusiva em SELinux enforcing (condicionada à homologação da política), reconciliando AK-PD-08 para ARKHE-LINUX e proibindo AppArmor ativo em paralelo."
+    },
+    {
+      "index": 3,
+      "subsystem_id": "AL-SUB-03",
+      "name": "Arkhe Identity",
+      "plane": "P7_ARKHE_TRUST_LAYER",
+      "read_only_schema_bindings": [
+        "AOS-IDENTITY-BINDING-001",
+        "AGI-GO-IDENTITY-LINEAGE-001"
+      ],
+      "invariants": [
+        "AL-I02",
+        "AL-I04",
+        "AL-I06"
+      ],
+      "can_grant_authority": false,
+      "semantics": "Vincula identidades de protocolo e linhagem imutável de agentes ao canonical_agent_id sob binding_revocation_epoch sem jamais conceder ArkheAuthority (grants_arkhe_authority=false)."
+    },
+    {
+      "index": 4,
+      "subsystem_id": "AL-SUB-04",
+      "name": "Arkhe Authority",
+      "plane": "P7_ARKHE_TRUST_LAYER",
+      "read_only_schema_bindings": [
+        "AOS-AUTH-001"
+      ],
+      "invariants": [
+        "AL-I03",
+        "AL-I04",
+        "AL-I05",
+        "AL-I06"
+      ],
+      "can_grant_authority": true,
+      "semantics": "Única Capability Authority emissora de decisões assinadas AOS-AUTH-001 (EdDSA/ML-DSA-65) com arguments_digest, process_start_identity, monotonic_deadline_ns e revocation_epoch."
+    },
+    {
+      "index": 5,
+      "subsystem_id": "AL-SUB-05",
+      "name": "Arkhe ActionGate",
+      "plane": "P7_ARKHE_TRUST_LAYER",
+      "read_only_schema_bindings": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "invariants": [
+        "AL-I04",
+        "AL-I05",
+        "AL-I06"
+      ],
+      "can_grant_authority": false,
+      "semantics": "Portão obrigatório fail-closed antes de qualquer efeito protegido; impõe exatamente o enum de 5 vereditos de AOS-AUTH-001, valida revocation_epoch e bloqueia despacho em qualquer decisão != ALLOW."
+    },
+    {
+      "index": 6,
+      "subsystem_id": "AL-SUB-06",
+      "name": "Arkhe Effect Ledger",
+      "plane": "P7_ARKHE_TRUST_LAYER",
+      "read_only_schema_bindings": [
+        "AOS-EFFECT-001"
+      ],
+      "invariants": [
+        "AL-I04",
+        "AL-I06",
+        "AL-I11"
+      ],
+      "can_grant_authority": false,
+      "semantics": "Registro append-only encadeado por hash que persiste INTENT_DURABLE com fsync antes de qualquer despacho externo e proíbe DENIED -> DISPATCHED e promoção silenciosa UNCONFIRMED -> COMPLETED."
+    },
+    {
+      "index": 7,
+      "subsystem_id": "AL-SUB-07",
+      "name": "Arkhe Containment",
+      "plane": "P7_ARKHE_TRUST_LAYER",
+      "read_only_schema_bindings": [
+        "AOS-EFFECT-001",
+        "AGI-GO-IDENTITY-LINEAGE-001",
+        "AGI-GO-RESOURCE-GOVERNANCE-001"
+      ],
+      "invariants": [
+        "AL-I07"
+      ],
+      "can_grant_authority": false,
+      "semantics": "Aplica contenção fail-closed (CONTAINED/QUARANTINED), perfis SELinux/seccomp/Landlock/cgroups v2 e conservação de orçamento por linhagem (B_descendentes <= B_linhagem)."
+    },
+    {
+      "index": 8,
+      "subsystem_id": "AL-SUB-08",
+      "name": "Arkhe Recovery Manager",
+      "plane": "P7_ARKHE_TRUST_LAYER",
+      "read_only_schema_bindings": [
+        "AOS-RECOVERY-001",
+        "AOS-EFFECT-001"
+      ],
+      "invariants": [
+        "AL-I11"
+      ],
+      "can_grant_authority": false,
+      "semantics": "Executa reconciliação determinística R0-R8 sob AOS-RECOVERY-001 exigindo C1-C11 para COMPLETED, F1-F7 para FAILED, blind_retry_attempted=false e preservação de PARTIAL != FAILED."
+    },
+    {
+      "index": 9,
+      "subsystem_id": "AL-SUB-09",
+      "name": "Arkhe Evidence",
+      "plane": "P7_ARKHE_TRUST_LAYER",
+      "read_only_schema_bindings": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "invariants": [
+        "AL-I04",
+        "AL-I11"
+      ],
+      "can_grant_authority": false,
+      "semantics": "Consolida evidence_reference, evidence_digest e OutcomeReport com verificação independente estrita (verifier_identity != executor_identity)."
+    },
+    {
+      "index": 10,
+      "subsystem_id": "AL-SUB-10",
+      "name": "AGI.go Runtime",
+      "plane": "P8_AGI_GO_RUNTIME",
+      "read_only_schema_bindings": [
+        "AGI-GO-IDENTITY-LINEAGE-001",
+        "AGI-GO-RESOURCE-GOVERNANCE-001"
+      ],
+      "invariants": [
+        "AL-I02",
+        "AL-I03",
+        "AL-I07"
+      ],
+      "can_grant_authority": false,
+      "semantics": "Runtime cognitivo P8 AGI.go (AGI_RUNTIME=NOT_INTEGRATED) estritamente subordinado à fronteira P7; proibido de auto-conceder autoridade, escapar de QUARANTINED ou promover modelo sem decisão externa assinada."
+    }
+  ],
+  "protected_effect_path": {
+    "mandatory_ordered_stages": [
+      {
+        "stage_order": 1,
+        "stage_id": "PE-01_IDENTITY_AND_LINEAGE_BINDING",
+        "subsystem": "Arkhe Identity",
+        "canonical_schemas": [
+          "AOS-IDENTITY-BINDING-001",
+          "AGI-GO-IDENTITY-LINEAGE-001"
+        ],
+        "invariant_refs": [
+          "AL-I02",
+          "AL-I04"
+        ],
+        "fail_closed_rule": "Identidade não vinculada, revogada ou fora de escopo (VERIFIED sem escopo é FORB) bloqueia antes da avaliação de autoridade."
+      },
+      {
+        "stage_order": 2,
+        "stage_id": "PE-02_AUTHORITY_DECISION",
+        "subsystem": "Arkhe Authority",
+        "canonical_schemas": [
+          "AOS-AUTH-001"
+        ],
+        "invariant_refs": [
+          "AL-I03",
+          "AL-I05",
+          "AL-I06"
+        ],
+        "fail_closed_rule": "Somente Arkhe Authority emite decisão AOS-AUTH-001 assinada com arguments_digest, revocation_epoch e monotonic_deadline_ns; P8 AGI.go nunca emite decisão."
+      },
+      {
+        "stage_order": 3,
+        "stage_id": "PE-03_ACTION_GATE_VERDICT",
+        "subsystem": "Arkhe ActionGate",
+        "canonical_schemas": [
+          "AOS-AUTH-001"
+        ],
+        "invariant_refs": [
+          "AL-I04",
+          "AL-I05",
+          "AL-I06"
+        ],
+        "fail_closed_rule": "Qualquer veredito diferente de ALLOW (DENY, REQUIRES_HUMAN_APPROVAL, INDETERMINATE, POLICY_UNAVAILABLE) bloqueia despacho com denial_reason obrigatório."
+      },
+      {
+        "stage_order": 4,
+        "stage_id": "PE-04_BUDGET_AND_CONTAINMENT_CHECK",
+        "subsystem": "Arkhe Containment",
+        "canonical_schemas": [
+          "AGI-GO-RESOURCE-GOVERNANCE-001",
+          "AOS-EFFECT-001"
+        ],
+        "invariant_refs": [
+          "AL-I07"
+        ],
+        "fail_closed_rule": "Valida conservação B_descendentes <= B_linhagem (OVERFLOW_DENY/INDETERMINATE_DENY bloqueiam) e impõe domínio SELinux enforcing + perfil de contenção."
+      },
+      {
+        "stage_order": 5,
+        "stage_id": "PE-05_INTENT_DURABLE_AND_MAC_DISPATCH",
+        "subsystem": "Arkhe Effect Ledger",
+        "canonical_schemas": [
+          "AOS-EFFECT-001"
+        ],
+        "invariant_refs": [
+          "AL-I04",
+          "AL-I07"
+        ],
+        "fail_closed_rule": "Exige persistência atômica INTENT_DURABLE com reserva de max_uses antes de qualquer despacho sob SELinux MAC Enforcement; DENIED -> DISPATCHED é proibido."
+      },
+      {
+        "stage_order": 6,
+        "stage_id": "PE-06_INDEPENDENT_EVIDENCE_AND_RECOVERY",
+        "subsystem": "Arkhe Evidence",
+        "canonical_schemas": [
+          "AOS-EFFECT-001",
+          "AOS-RECOVERY-001"
+        ],
+        "invariant_refs": [
+          "AL-I11"
+        ],
+        "fail_closed_rule": "Exige OutcomeReport independente (verifier_identity != executor_identity), C1-C11 para COMPLETED, F1-F7 para FAILED e blind_retry_attempted=false."
+      }
+    ],
+    "effect_contract_parity": {
+      "target_contract": "AOS-EFFECT-001",
+      "initial_state": "INTENT_DURABLE",
+      "independent_verification_rule": "verifier_identity != executor_identity",
+      "terminal_states": [
+        "COMPLETED",
+        "FAILED",
+        "PARTIAL",
+        "REVOKED"
+      ],
+      "revocation_state_alias": {
+        "REVOKED": "AUTHORIZATION_REVOKED"
+      },
+      "silent_unconfirmed_to_completed_forbidden": true,
+      "required_forbidden_transitions": [
+        {
+          "from": "DENIED",
+          "to": "DISPATCHED",
+          "condition": "ALWAYS"
+        },
+        {
+          "from": "REQUESTED",
+          "to": "COMPLETED",
+          "condition": "ALWAYS"
+        },
+        {
+          "from": "ACKNOWLEDGED",
+          "to": "COMPLETED",
+          "condition": "ALWAYS_DIRECT_WITHOUT_VERIFICATION"
+        },
+        {
+          "from": "UNCONFIRMED",
+          "to": "COMPLETED",
+          "condition": "WITHOUT_NEW_INDEPENDENT_EVIDENCE"
+        },
+        {
+          "from": "REVOKED",
+          "to": "AUTHORIZED",
+          "condition": "WITHOUT_NEW_VALID_AUTHORIZATION"
+        }
+      ]
+    },
+    "recovery_contract_parity": {
+      "target_contract": "AOS-RECOVERY-001",
+      "recovery_stages": [
+        "R0_FREEZE_DISPATCH",
+        "R1_VALIDATE_LEDGER_CHECKPOINT",
+        "R2_REBUILD_PROJECTION",
+        "R3_ENUMERATE_PENDING",
+        "R4_QUERY_RECEIVER",
+        "R5_EVALUATE_PROFILE",
+        "R6_DECIDE_RECONCILIATION",
+        "R7_RECORD_EVENTS",
+        "R8_RELEASE_OR_HALT"
+      ],
+      "completion_criteria": [
+        "C1",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "C6",
+        "C7",
+        "C8",
+        "C9",
+        "C10",
+        "C11"
+      ],
+      "failure_criteria": [
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "F5",
+        "F6",
+        "F7"
+      ],
+      "blind_retry_attempted_const": false,
+      "preserve_partial_distinct_from_failed": true
+    }
+  },
+  "fail_closed_verdicts_and_revocation": {
+    "invariant_refs": [
+      "AL-I05",
+      "AL-I06"
+    ],
+    "target_contract": "AOS-AUTH-001",
+    "target_enum_pointer": "#/properties/decision/enum",
+    "canonical_decision_enum": [
+      "ALLOW",
+      "DENY",
+      "REQUIRES_HUMAN_APPROVAL",
+      "INDETERMINATE",
+      "POLICY_UNAVAILABLE"
+    ],
+    "denial_reason_required_for": [
+      "DENY",
+      "REQUIRES_HUMAN_APPROVAL",
+      "INDETERMINATE",
+      "POLICY_UNAVAILABLE"
+    ],
+    "signature_algorithms": [
+      "EdDSA",
+      "ML-DSA-65"
+    ],
+    "verdict_mappings": [
+      {
+        "arkhe_linux_verdict": "ALLOW",
+        "aos_auth_decision": "ALLOW",
+        "fail_closed": false,
+        "allows_dispatch": true,
+        "requires_denial_reason": false,
+        "requires_human_approval_reference": false,
+        "semantics": "Permite transição atômica AUTHORIZED -> INTENT_DURABLE somente com assinatura válida, arguments_digest íntegro, revocation_epoch vigente, nonce único e monotonic_deadline_ns válido."
+      },
+      {
+        "arkhe_linux_verdict": "DENY",
+        "aos_auth_decision": "DENY",
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": false,
+        "semantics": "Recusa explícita no ActionGate com denial_reason obrigatório; impede qualquer despacho protegido."
+      },
+      {
+        "arkhe_linux_verdict": "REQUIRES_HUMAN_APPROVAL",
+        "aos_auth_decision": "REQUIRES_HUMAN_APPROVAL",
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": true,
+        "semantics": "Bloqueia despacho até aprovação humana criptograficamente vinculada via approval_reference (bound_arguments_digest e bound_capability_id)."
+      },
+      {
+        "arkhe_linux_verdict": "INDETERMINATE",
+        "aos_auth_decision": "INDETERMINATE",
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": false,
+        "semantics": "Avaliação inconclusiva de identidade, linhagem, política ou evidência; falha fechado e nunca equivale a ALLOW."
+      },
+      {
+        "arkhe_linux_verdict": "POLICY_UNAVAILABLE",
+        "aos_auth_decision": "POLICY_UNAVAILABLE",
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": false,
+        "semantics": "Indisponibilidade de Arkhe Authority, âncora de revogação ou política SELinux/AOS; falha fechado e nunca degrada para ALLOW."
+      }
+    ],
+    "revocation_enforcement": {
+      "auth_revocation_epoch_field": "revocation_epoch",
+      "auth_revocation_epoch_minimum": 1,
+      "identity_binding_revocation_epoch_field": "binding_revocation_epoch",
+      "identity_binding_revocation_epoch_minimum": 1,
+      "monotonic_non_decreasing_required": true,
+      "stale_epoch_verdict": "DENY",
+      "unreachable_revocation_under_partition": "FAIL_CLOSED_HOLD",
+      "allow_stale_revocation_under_partition": false,
+      "effect_revoked_terminal_state": "REVOKED",
+      "agent_revoked_allowed_targets": [
+        "REVOKED",
+        "RETIRED"
+      ]
+    }
+  },
+  "p8_agi_go_authority_boundary": {
+    "invariant_refs": [
+      "AL-I02",
+      "AL-I03",
+      "AL-I07"
+    ],
+    "p8_runtime_plane": "P8_AGI_GO_RUNTIME",
+    "p7_authority_plane": "P7_ARKHE_TRUST_LAYER",
+    "self_grant_authority_permitted": false,
+    "implicit_authority_on_identity_or_lineage": false,
+    "can_emit_aos_auth_decisions": false,
+    "can_bypass_action_gate": false,
+    "identity_binding_grants_arkhe_authority": false,
+    "lineage_grants_external_authority": false,
+    "learning_update_grants_authority": false,
+    "capability_increase_equals_authority_increase": false,
+    "quarantine_self_exit_allowed": false,
+    "quarantine_allowed_initiators": [
+      "EXTERNAL_AUTHORITY",
+      "EXTERNAL_OPERATOR"
+    ],
+    "model_promotion_requires_external_decision": true,
+    "model_promotion_allowed_initiators": [
+      "EXTERNAL_AUTHORITY",
+      "EXTERNAL_OPERATOR"
+    ],
+    "external_effect_requires_authority_token_ref": true,
+    "resource_budget_governance": {
+      "target_contract": "AGI-GO-RESOURCE-GOVERNANCE-001",
+      "invariant_id": "AGI-GO-I05",
+      "formula": "B_descendentes <= B_linhagem",
+      "allow_delegation_budget_expansion": false,
+      "allow_unaccounted_spawn": false,
+      "overflow_policy": "FAIL_CLOSED_DENY",
+      "verdict_enum": [
+        "CONSERVED_ALLOW",
+        "OVERFLOW_DENY",
+        "INDETERMINATE_DENY"
+      ]
+    }
+  },
+  "mac_policy_and_workload_containment": {
+    "blocker_id": "Bloqueio #7",
+    "reconciled_platform_decision_id": "AK-PD-08",
+    "reconciliation_scope": "ARKHE_LINUX_DISTRIBUTION_PROFILE",
+    "invariant_refs": [
+      "AL-I07"
+    ],
+    "exclusive_mac_lsm": "SELinux",
+    "required_selinux_mode": "enforcing",
+    "policy_homologation_required_before_activation": true,
+    "policy_homologation_status": "PENDING_HOMOLOGATION",
+    "permissive_or_disabled_mode_allowed_in_production": false,
+    "apparmor_parallel_enabled": false,
+    "forbidden_parallel_mac_lsms": [
+      "AppArmor"
+    ],
+    "lsm_stacking_order_profile": [
+      "lockdown",
+      "yama",
+      "selinux",
+      "landlock",
+      "arkhe_lsm_future_hook"
+    ],
+    "reconciliation_note": "Fecha o Bloqueio #7 reconciliando AK-PD-08 para o perfil de distribuição ARKHE-LINUX: adota SELinux enforcing como única política MAC (condicionada à homologação da política), proíbe AppArmor ativo em paralelo e mantém ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md intacto em modo read-only.",
+    "workload_containment_profiles": [
+      {
+        "profile_id": "AL-MAC-PROF-01",
+        "workload_class": "arkhe_control_plane",
+        "selinux_domain": "arkhe_control_plane_t",
+        "selinux_mode": "enforcing",
+        "apparmor_profile": null,
+        "no_new_privs": true,
+        "seccomp_bpf_required": true,
+        "landlock_required": true,
+        "cgroups_v2_enforced": true,
+        "network_egress_policy": "DENY_BY_DEFAULT_ALLOWLIST_ONLY",
+        "budget_conservation_required": false,
+        "semantics": "Serviços de plano de controle P7 (Arkhe Identity, Arkhe Authority, Arkhe ActionGate, Arkhe Effect Ledger, Arkhe Recovery Manager) isolados em domínio SELinux dedicado."
+      },
+      {
+        "profile_id": "AL-MAC-PROF-02",
+        "workload_class": "arkhe_evidence_verifier",
+        "selinux_domain": "arkhe_evidence_verifier_t",
+        "selinux_mode": "enforcing",
+        "apparmor_profile": null,
+        "no_new_privs": true,
+        "seccomp_bpf_required": true,
+        "landlock_required": true,
+        "cgroups_v2_enforced": true,
+        "network_egress_policy": "READ_ONLY_VERIFICATION_CHANNELS",
+        "budget_conservation_required": false,
+        "semantics": "Domínio SELinux segregado para Arkhe Evidence garantindo separação criptográfica e operacional verifier_identity != executor_identity."
+      },
+      {
+        "profile_id": "AL-MAC-PROF-03",
+        "workload_class": "agi_go_agent_sandbox",
+        "selinux_domain": "agi_go_agent_sandbox_t",
+        "selinux_mode": "enforcing",
+        "apparmor_profile": null,
+        "no_new_privs": true,
+        "seccomp_bpf_required": true,
+        "landlock_required": true,
+        "cgroups_v2_enforced": true,
+        "network_egress_policy": "NO_DIRECT_EGRESS_ACTION_GATE_ONLY",
+        "budget_conservation_required": true,
+        "semantics": "Domínio de contenção obrigatório para workloads P8 AGI.go; proíbe acesso direto a recursos externos fora do Arkhe ActionGate e impõe B_descendentes <= B_linhagem."
+      },
+      {
+        "profile_id": "AL-MAC-PROF-04",
+        "workload_class": "agi_go_quarantined_workload",
+        "selinux_domain": "agi_go_quarantined_t",
+        "selinux_mode": "enforcing",
+        "apparmor_profile": null,
+        "no_new_privs": true,
+        "seccomp_bpf_required": true,
+        "landlock_required": true,
+        "cgroups_v2_enforced": true,
+        "network_egress_policy": "TOTAL_ISOLATION_DENY_ALL",
+        "budget_conservation_required": true,
+        "semantics": "Domínio de quarentena fail-closed para agentes em QUARANTINED ou CONTAINED; congela despacho externo e proíbe auto-saída cognitiva."
+      }
+    ]
+  }
+}

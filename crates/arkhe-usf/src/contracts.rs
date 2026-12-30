@@ -9,7 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as Sha2Digest, Sha256};
 use thiserror::Error;
+
+use crate::canonical::canonical_struct_digest;
 
 pub const SCHEMA_UCC_V1: &str = "usf.contract.ucc.v1";
 pub const SCHEMA_PC_V1: &str = "usf.contract.pc.v1";
@@ -32,6 +35,8 @@ pub const SCHEMA_IDENTITY_BINDING_V04: &str = "aos.p8.identity-binding.v0.4";
 pub const SCHEMA_CAUSAL_PROOF_HLC_V01: &str = "aos.p7.causal-proof-hlc.v0.1";
 pub const SCHEMA_AOS_INTENT_V04: &str = "aos.p6.aos-intent.v0.4";
 pub const SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1: &str = "aos.cross-plane.dispatch-guard.v1";
+/// Separador de domínio canônico para derivação determinística de `K_idem` (`AOS-INTENT-001` / `UCF-M17`).
+pub const AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR: &str = "ARKHE/AOS-INTENT/K_IDEM/v1";
 
 pub use crate::security_contracts::{
     AttestorRole, BootMountMode, DevMountMode, EtcMountMode, FhsAccessOp, FhsAccessRequest,
@@ -3111,6 +3116,39 @@ impl IdentityBindingRecordV04 {
     }
 }
 
+#[derive(Serialize)]
+struct KIdemCanonicalInput<'a> {
+    destination_id: &'a str,
+    intent_id: &'a str,
+    lineage_id: &'a str,
+    target_action_id: &'a str,
+    target_resource_id: &'a str,
+}
+
+/// Calcula o digest determinístico `K_idem` (`sha256:<64 hex>`) segundo `AOS-INTENT-001` (`UCF-M17`):
+/// `SHA256("ARKHE/AOS-INTENT/K_IDEM/v1" || 0x00 || canonical_json_digest(tupla))`.
+pub fn compute_aos_intent_k_idem(
+    intent_id: &str,
+    lineage_id: &str,
+    target_resource_id: &str,
+    target_action_id: &str,
+    destination_id: &str,
+) -> Result<String, UsfError> {
+    let payload = KIdemCanonicalInput {
+        destination_id,
+        intent_id,
+        lineage_id,
+        target_action_id,
+        target_resource_id,
+    };
+    let canonical_digest = canonical_struct_digest(&payload)?;
+    let mut hasher = Sha256::new();
+    hasher.update(AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.as_bytes());
+    hasher.update([0x00]);
+    hasher.update(canonical_digest.as_bytes());
+    Ok(format!("sha256:{}", hex::encode(hasher.finalize())))
+}
+
 impl CausalProofHlcV01 {
     /// Retorna a tupla determinística `(hlc_physical_component, hlc_logical_component)`.
     #[must_use]
@@ -3119,8 +3157,13 @@ impl CausalProofHlcV01 {
     }
 
     /// Valida *fail-closed* a prova causal P7/HLC, rejeitando lista de pais vazia,
-    /// fronteira causal inválida e HLC regressivo ou estagnado frente a `last_hlc`.
-    pub fn validate(&self, last_hlc: Option<(u64, u64)>) -> Result<(), UsfError> {
+    /// fronteira causal inválida, deriva física acima de `max_physical_drift_ms`
+    /// frente a `observed_physical_ms` e HLC regressivo ou estagnado frente a `last_hlc`.
+    pub fn validate(
+        &self,
+        last_hlc: Option<(u64, u64)>,
+        observed_physical_ms: u64,
+    ) -> Result<(), UsfError> {
         if self.schema_version != SCHEMA_CAUSAL_PROOF_HLC_V01 {
             return Err(UsfError::SchemaValidation {
                 detail: format!(
@@ -3143,6 +3186,15 @@ impl CausalProofHlcV01 {
             return Err(UsfError::SchemaValidation {
                 detail: "CausalProofHlcV01 exige hlc_physical_component >= 1 e max_physical_drift_ms >= 1"
                     .to_string(),
+            });
+        }
+        let physical_drift_ms = self.hlc_physical_component.abs_diff(observed_physical_ms);
+        if physical_drift_ms > self.max_physical_drift_ms {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P7/HLC: deriva física do HLC ({physical_drift_ms}ms) excede max_physical_drift_ms ({}ms) em CausalProofHlcV01 '{}'",
+                    self.max_physical_drift_ms, self.proof_id
+                ),
             });
         }
         if self.causal_parent_event_ids.is_empty() {
@@ -3253,6 +3305,21 @@ impl AosIntentV04 {
                 ),
             });
         }
+        let expected_k_idem = compute_aos_intent_k_idem(
+            &self.intent_id,
+            &self.lineage_id,
+            &self.target_resource,
+            &self.action,
+            &self.destination_id,
+        )?;
+        if self.k_idem_digest != expected_k_idem {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P6/AOS-INTENT-001: k_idem_digest divergente da derivação determinística para '{}' (recebido '{}', esperado '{expected_k_idem}')",
+                    self.intent_id, self.k_idem_digest
+                ),
+            });
+        }
         if self.generation_epoch == 0 {
             return Err(UsfError::SchemaValidation {
                 detail: format!(
@@ -3302,6 +3369,7 @@ impl CrossPlaneDispatchGuard {
         expected_action: &str,
         min_revocation_epoch: u64,
         last_hlc: Option<(u64, u64)>,
+        observed_physical_ms: u64,
         min_generation_epoch: u64,
     ) -> Result<(), UsfError> {
         if self.schema_version != SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1 {
@@ -3332,10 +3400,10 @@ impl CrossPlaneDispatchGuard {
         self.identity_binding
             .validate_for_target(expected_target_resource, min_revocation_epoch)?;
 
-        // P7/HLC: CausalProofHlcV01 monotônico com pais causais e fronteira causal.
-        self.causal_proof.validate(last_hlc)?;
+        // P7/HLC: CausalProofHlcV01 monotônico com pais causais, fronteira causal e limite de deriva física.
+        self.causal_proof.validate(last_hlc, observed_physical_ms)?;
 
-        // P6: AosIntentV04 com generation fencing e consistência de costura.
+        // P6: AosIntentV04 com derivação determinística de K_idem, generation fencing e consistência de costura.
         self.intent.validate(min_generation_epoch)?;
 
         if self.intent.identity_binding_ref != self.identity_binding.binding_id {

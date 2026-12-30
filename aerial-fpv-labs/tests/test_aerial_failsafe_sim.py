@@ -226,6 +226,190 @@ def test_scenario_c_bench_arming_with_props_installed_is_fail_closed() -> None:
     assert bench_safe.thrust_output == pytest.approx(0.15)
 
 
+def test_watchdog_stage_precedence_and_monotonic_escalation() -> None:
+    """Valida ordenação numérica SUPERVISION < ACTIVE_CUTOFF < CERTIFIED_DEENERGIZED."""
+    sup = harness_mod.WatchdogStage.SUPERVISION
+    cut = harness_mod.WatchdogStage.ACTIVE_CUTOFF
+    deenerg = harness_mod.WatchdogStage.CERTIFIED_DEENERGIZED
+
+    precedence = harness_mod.WATCHDOG_STAGE_PRECEDENCE
+    assert precedence[sup] < precedence[cut] < precedence[deenerg]
+
+    for current in (sup, cut, deenerg):
+        for candidate in (sup, cut, deenerg):
+            escalated = harness_mod._escalate_stage(current, candidate)
+            assert precedence[escalated] == max(precedence[current], precedence[candidate])
+            assert precedence[escalated] >= precedence[current]
+
+
+def test_compound_rc_loss_certified_deenergized_then_heartbeat_return() -> None:
+    """Cenário composto (a): RC_LOSS -> CERTIFIED_DEENERGIZED -> retorno de heartbeat sem regressão."""
+    harness = harness_mod.MultirotorFailsafeHarness()
+
+    # 1. Voo nominal armado com bateria saudável
+    nominal = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.50,
+            cell_voltage_v=4.05,
+            heartbeat_ok=True,
+        )
+    )
+    assert nominal.stage == harness_mod.WatchdogStage.SUPERVISION
+    assert nominal.arming_state == harness_mod.ArmingState.ARMED
+
+    # 2. Perda de enlace RC por 2000 ms (200 passos de 10 ms) -> CERTIFIED_DEENERGIZED
+    loss_outputs = harness_mod.run_simulation(
+        harness,
+        [
+            harness_mod.StepInput(
+                arm_request=True,
+                throttle_cmd=0.50,
+                cell_voltage_v=4.05,
+                heartbeat_ok=False,
+            )
+            for _ in range(200)
+        ],
+    )
+    assert loss_outputs[-1].stage == harness_mod.WatchdogStage.CERTIFIED_DEENERGIZED
+    assert loss_outputs[-1].arming_state == harness_mod.ArmingState.LOCKED_OUT
+    assert loss_outputs[-1].rearm_locked is True
+    assert loss_outputs[-1].reason == harness_mod.FailsafeReason.RC_LOSS
+    assert loss_outputs[-1].landing_alert is False
+
+    # 3. Retorno de heartbeat com tensão saudável: não regride estágio nem sobrescreve causa raiz
+    after_return = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.45,
+            cell_voltage_v=4.05,
+            heartbeat_ok=True,
+        )
+    )
+    assert after_return.stage == harness_mod.WatchdogStage.CERTIFIED_DEENERGIZED
+    assert after_return.arming_state == harness_mod.ArmingState.LOCKED_OUT
+    assert after_return.rearm_locked is True
+    assert after_return.fail_closed is True
+    assert after_return.thrust_output == 0.0
+    assert after_return.reason == harness_mod.FailsafeReason.RC_LOSS
+    assert after_return.landing_alert is False
+
+    # 4. Telemetria transitória de tensão baixa reflete landing_alert sem alterar causa raiz latched
+    low_batt_while_locked = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.45,
+            cell_voltage_v=3.40,
+            heartbeat_ok=True,
+        )
+    )
+    assert low_batt_while_locked.stage == harness_mod.WatchdogStage.CERTIFIED_DEENERGIZED
+    assert low_batt_while_locked.reason == harness_mod.FailsafeReason.RC_LOSS
+    assert low_batt_while_locked.landing_alert is True
+
+    # 5. Somente reset() explícito restaura SUPERVISION e libera re-armamento
+    harness.reset()
+    recovered = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.30,
+            cell_voltage_v=4.10,
+            heartbeat_ok=True,
+        )
+    )
+    assert recovered.stage == harness_mod.WatchdogStage.SUPERVISION
+    assert recovered.arming_state == harness_mod.ArmingState.ARMED
+    assert recovered.fail_closed is False
+    assert recovered.reason == harness_mod.FailsafeReason.NONE
+    assert recovered.landing_alert is False
+
+
+def test_compound_lipo_rearm_lockout_then_rc_loss_escalates_to_certified_deenergized() -> None:
+    """Cenário composto (b): LIPO_REARM_LOCKOUT seguido de RC_LOSS >= 2000 ms escala sem regredir."""
+    harness = harness_mod.MultirotorFailsafeHarness()
+
+    # 1. Entra em LIPO_REARM_LOCKOUT por sag crítico (3.10 - 0.25*0.60 = 2.95 V <= 3.0 V)
+    lipo_lockout = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.60,
+            cell_voltage_v=3.10,
+            heartbeat_ok=True,
+        )
+    )
+    assert lipo_lockout.stage == harness_mod.WatchdogStage.ACTIVE_CUTOFF
+    assert lipo_lockout.arming_state == harness_mod.ArmingState.LOCKED_OUT
+    assert lipo_lockout.rearm_locked is True
+    assert lipo_lockout.reason == harness_mod.FailsafeReason.LIPO_REARM_LOCKOUT
+    assert lipo_lockout.landing_alert is True
+
+    # 2. Rebote de tensão acima de 3.5 V limpa landing_alert transitório mas mantém lockout latched
+    rebound = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.30,
+            cell_voltage_v=3.95,
+            heartbeat_ok=True,
+        )
+    )
+    assert rebound.stage == harness_mod.WatchdogStage.ACTIVE_CUTOFF
+    assert rebound.arming_state == harness_mod.ArmingState.LOCKED_OUT
+    assert rebound.rearm_locked is True
+    assert rebound.reason == harness_mod.FailsafeReason.LIPO_REARM_LOCKOUT
+    assert rebound.landing_alert is False
+
+    # 3. Perda de enlace RC por 2000 ms (200 passos): nunca regride LOCKED_OUT e escala a 2000 ms
+    rc_loss_outputs = harness_mod.run_simulation(
+        harness,
+        [
+            harness_mod.StepInput(
+                arm_request=True,
+                throttle_cmd=0.30,
+                cell_voltage_v=3.95,
+                heartbeat_ok=False,
+            )
+            for _ in range(200)
+        ],
+    )
+
+    # Aos 500 ms (passo 50): mantém ACTIVE_CUTOFF e LOCKED_OUT (sem regredir para DISARMED)
+    at_500ms = rc_loss_outputs[49]
+    assert at_500ms.time_since_heartbeat_ms == 500
+    assert at_500ms.stage == harness_mod.WatchdogStage.ACTIVE_CUTOFF
+    assert at_500ms.arming_state == harness_mod.ArmingState.LOCKED_OUT
+    assert at_500ms.rearm_locked is True
+    assert at_500ms.fail_closed is True
+    assert at_500ms.thrust_output == 0.0
+
+    # Aos 2000 ms (passo 200): escala para CERTIFIED_DEENERGIZED
+    at_2000ms = rc_loss_outputs[-1]
+    assert at_2000ms.time_since_heartbeat_ms == 2000
+    assert at_2000ms.stage == harness_mod.WatchdogStage.CERTIFIED_DEENERGIZED
+    assert at_2000ms.arming_state == harness_mod.ArmingState.LOCKED_OUT
+    assert at_2000ms.rearm_locked is True
+    assert at_2000ms.fail_closed is True
+    assert at_2000ms.thrust_output == 0.0
+    assert at_2000ms.reason == harness_mod.FailsafeReason.RC_LOSS
+    assert at_2000ms.landing_alert is False
+
+    # 4. Retorno posterior de heartbeat não regride de CERTIFIED_DEENERGIZED
+    after_heartbeat = harness.step(
+        harness_mod.StepInput(
+            arm_request=True,
+            throttle_cmd=0.30,
+            cell_voltage_v=4.05,
+            heartbeat_ok=True,
+        )
+    )
+    assert after_heartbeat.stage == harness_mod.WatchdogStage.CERTIFIED_DEENERGIZED
+    assert after_heartbeat.arming_state == harness_mod.ArmingState.LOCKED_OUT
+    assert after_heartbeat.rearm_locked is True
+    assert after_heartbeat.fail_closed is True
+    assert after_heartbeat.thrust_output == 0.0
+    assert after_heartbeat.reason == harness_mod.FailsafeReason.RC_LOSS
+    assert after_heartbeat.landing_alert is False
+
+
 def test_simulation_is_deterministic_and_fast_cpu_only() -> None:
     """Verifica reprodutibilidade bit a bit e orçamento temporal CPU-only (< 5 s)."""
     start = time.monotonic()

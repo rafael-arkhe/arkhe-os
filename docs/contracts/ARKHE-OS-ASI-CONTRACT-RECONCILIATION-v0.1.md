@@ -3,6 +3,7 @@
 > **AVISO EPISTÊMICO ESTRITO (NÃO REMOVER NEM ATENUAR)**
 >
 > - **Documento:** `ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1` (`0.1.0-draft`)
+> - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (`seL4` mantido apenas como referência futura em `AOS-MICROKERNEL`, sem dependência no `v0.1`)
 > - **Matriz estruturada canônica:** `docs/contracts/asi-reconciliation-matrix-v0.1.json`
 > - **Threat Model:** `SPECIFIED_DRAFT`
 > - **Architecture Delta (`M01–M10`):** `SPECIFIED_DRAFT`
@@ -75,7 +76,7 @@ A questão aberta **`ASI-B08`** fica formalmente fechada com a seguinte decisão
 | `ASI-I07` | Contenção independente do componente cognitivo | `EXTENSION_REQUIRED` | `AOS-RECOVERY-001`, `AOS-AUTH-001` | `M08` | Preserva `CONTAINMENT`/`HALTED` em `AOS-RECOVERY-001` e exige canal de contenção fora de banda. |
 | `ASI-I08` | Evidência íntegra (proveniência e histórico verificáveis) | `ALREADY_SATISFIED` | `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `M07`, `M09` | `AOS-EFFECT-HASH-1`, checkpoints externos assinados, `SignedOutcomeReport` e truncamento auditável de WAL. |
 | `ASI-I09` | Falha fechada (`DENY` / `INDETERMINATE`) | `ALREADY_SATISFIED` | `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `M01–M10` | `additionalProperties=false`, `POLICY_UNAVAILABLE`/`INDETERMINATE` ≠ `ALLOW`, `UNCONFIRMED` preservado sem `C1–C11`/`F1–F7`. |
-| `ASI-I10` | Honestidade de escopo | `ALREADY_SATISFIED` | `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `M07`, `M09` | `AOS-I20`, teto `CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE` e proibição de `ASI_READY`/`ASI_SAFE`. |
+| `ASI-I10` | Honestidade de escopo | `ALREADY_SATISFIED` | `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `M07`, `M09` | `AOS-I20`, teto `CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE` e uso proibido/vedado de `ASI_READY`/`ASI_SAFE`. |
 
 ---
 
@@ -118,7 +119,7 @@ Todas as 15 questões abertas de reconciliação contratual são classificadas e
 | `ASI-B12` | Reconciliação pós-falha de efeitos externos no `M09` | `ALREADY_SATISFIED` | `AOS-RECOVERY-001` | `M09` | `CLOSED_BY_RECONCILIATION` | Coberto por `R0–R8`, `external-status-query` (`query_context_digest`), `external-status-response` (`response_context_digest`) e proibição de *retry* cego. |
 | `ASI-B13` | Cadeia de boot e atualização confiável (`M10`) e escopo `seL4` | `EXTENSION_REQUIRED` | `AOS-AUTH-001`, `AOS-RECOVERY-001` | `M10` | `CLOSED_BY_RECONCILIATION` | Integra `BOOT_VALIDATING`/`BOOT_BLOCKED` a assinatura de atualização, anti-rollback e aprovação `P9`; `seL4` permanece `NOT_APPLICABLE` no `v0.1`. |
 | `ASI-B14` | Execução isolada da suíte `ASI-T01..T15` e bloqueios `B-ASI-01..B-ASI-12` | `EXTENSION_REQUIRED` | `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `M07` | `CLOSED_BY_RECONCILIATION` | Suíte `ASI-T01..T15` permanece `TESTS_SPECIFIED_NOT_RUN` até fechamento do Gate G0 e execução isolada com `ConformanceResult` assinado. |
-| `ASI-B15` | Teto epistêmico, proibição de `ASI_READY`/`ASI_SAFE` e trava `M01–M10` | `ALREADY_SATISFIED` | `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `M01–M10` | `CLOSED_BY_RECONCILIATION` | Imposto pela guarda executável em `arkhe-os-core` mantendo `IMPLEMENTATION M01–M10 = NOT_AUTHORIZED`, `FREEZE = NOT_AUTHORIZED` e teto `CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE`. |
+| `ASI-B15` | Teto epistêmico, uso proibido/vedado de `ASI_READY`/`ASI_SAFE` e trava `M01–M10` | `ALREADY_SATISFIED` | `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `M01–M10` | `CLOSED_BY_RECONCILIATION` | Imposto pela guarda executável em `arkhe-os-core` mantendo `IMPLEMENTATION M01–M10 = NOT_AUTHORIZED`, `FREEZE = NOT_AUTHORIZED` e teto `CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE`. |
 
 ---
 
@@ -168,10 +169,10 @@ Todas as 15 questões abertas de reconciliação contratual são classificadas e
 
 ## 8. Guarda Executável e Critério de Desbloqueio
 
-1. **Verificador consumidor obrigatório:** `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::enforces_asi_contract_reconciliation_and_epistemic_ceiling`.
+1. **Verificadores consumidores obrigatórios:** `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::enforces_asi_contract_reconciliation_and_epistemic_ceiling` e `enforces_asi_reconciliation_presence_and_no_asi_safe_claims` (que rejeitam alegações proibidas).
 2. **Condições de falha fechada (*fail-closed*):** o verificador falha imediatamente caso:
    - Qualquer item de `ASI-B01..ASI-B15`, `M01–M10`, `ASI-I01..ASI-I10`, `ASI-TH-01..ASI-TH-20` ou `SC-01..SC-10` esteja ausente ou fora da taxonomia fechada `{ALREADY_SATISFIED, EXTENSION_REQUIRED, CONFLICT, UNDEFINED, NOT_APPLICABLE}`.
    - Qualquer conflito aberto (`CONFLICT`/`UNDEFINED`) tente alterar silenciosamente `AOS-AUTH-001`, `AOS-EFFECT-001` ou `AOS-RECOVERY-001` (`core_contract_mutation_permitted != false` ou `core_contracts_baseline != BASELINE_PRESERVED`).
-   - Qualquer trecho declare `ASI_READY` ou `ASI_SAFE` sem cláusula explícita de proibição, ou viole o teto epistêmico `CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE`.
+   - Qualquer trecho declare `ASI_READY` ou `ASI_SAFE` (uso proibido/vedado sem cláusula explícita de proibição), ou viole o teto epistêmico `CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE`.
    - Exista autorização prematura de implementação de `M01–M10` ou de `freeze` antes da revisão e aprovação do Gate, ou com qualquer `CONFLICT`/`UNDEFINED` aberto.
 3. **Estado final bloqueado:** `IMPLEMENTATION M01–M10 = NOT_AUTHORIZED`, `FREEZE = NOT_AUTHORIZED`, `Conformance Suite (ASI-T01..T15) = TESTS_SPECIFIED_NOT_RUN`, critérios de bloqueio `B-ASI-01..B-ASI-12` preservados.

@@ -16,18 +16,32 @@ validation across all 8 ledger event kinds:
 
 import copy
 
-from .crypto_and_locks_v0616 import (
-    AdjudicationError,
-    AuthorityTrustStore,
-    IntegrityError,
-    PrincipalSigner,
-    is_hex64,
-    is_nonneg_int,
-    sha256_bytes,
-    sha256_json,
-    strict_json_loads_v0616,
-    validate_identifier,
-)
+try:
+    from .crypto_and_locks_v0616 import (
+        AdjudicationError,
+        AuthorityTrustStore,
+        IntegrityError,
+        PrincipalSigner,
+        is_hex64,
+        is_nonneg_int,
+        sha256_bytes,
+        sha256_json,
+        strict_json_loads_v0616,
+        validate_identifier,
+    )
+except ImportError:
+    from crypto_and_locks_v0616 import (
+        AdjudicationError,
+        AuthorityTrustStore,
+        IntegrityError,
+        PrincipalSigner,
+        is_hex64,
+        is_nonneg_int,
+        sha256_bytes,
+        sha256_json,
+        strict_json_loads_v0616,
+        validate_identifier,
+    )
 
 POLICY_VERSION = "ocrh-policy-v0.6.16"
 EVENT_SIGN_DOMAIN = "AACA-LEDGER-EVENT-v0.6.16"

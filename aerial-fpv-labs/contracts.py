@@ -190,6 +190,7 @@ class LipoAndPreflightSpec:
     balanced_charge_in_lipo_bag: bool
     simulator_hours_completed: float
     no_swelling_or_damage: bool = True
+    max_cell_delta_mv: int = 20
 
 
 @dataclass(frozen=True, slots=True)

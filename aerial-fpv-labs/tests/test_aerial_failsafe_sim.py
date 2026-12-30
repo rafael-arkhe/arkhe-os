@@ -124,6 +124,69 @@ def test_scenario_a_rc_loss_cuts_motors_within_500ms_and_deenergizes_in_2s(
     assert deenergized_output.fail_closed is True
 
 
+def test_certified_deenergized_rc_loss_persists_stage_and_reason_after_heartbeat_recovery() -> None:
+    """Após CERTIFIED_DEENERGIZED por RC_LOSS, retorno de heartbeat mantém estágio e causa até reset()."""
+    harness = harness_mod.MultirotorFailsafeHarness()
+
+    # 200 passos (2000 ms) sem heartbeat com bateria saudável (4.1 V)
+    rc_loss_steps = [
+        harness_mod.StepInput(
+            dt_ms=10,
+            arm_request=True,
+            throttle_cmd=0.5,
+            cell_voltage_v=4.1,
+            heartbeat_ok=False,
+        )
+        for _ in range(200)
+    ]
+    loss_outputs = harness_mod.run_simulation(harness, rc_loss_steps)
+    deenergized = loss_outputs[-1]
+    assert deenergized.stage == harness_mod.WatchdogStage.CERTIFIED_DEENERGIZED
+    assert deenergized.reason == harness_mod.FailsafeReason.RC_LOSS
+    assert deenergized.rearm_locked is True
+    assert deenergized.thrust_output == 0.0
+    assert deenergized.landing_alert is False
+
+    # Passos subsequentes com heartbeat restaurado e tentativa de armar devem preservar estágio e causa
+    recovery_steps = [
+        harness_mod.StepInput(
+            dt_ms=10,
+            arm_request=True,
+            throttle_cmd=0.5,
+            cell_voltage_v=4.1,
+            heartbeat_ok=True,
+        )
+        for _ in range(5)
+    ]
+    for out in harness_mod.run_simulation(harness, recovery_steps):
+        assert out.stage == harness_mod.WatchdogStage.CERTIFIED_DEENERGIZED
+        assert out.reason == harness_mod.FailsafeReason.RC_LOSS
+        assert out.arming_state == harness_mod.ArmingState.LOCKED_OUT
+        assert out.rearm_locked is True
+        assert out.fail_closed is True
+        assert out.thrust_output == 0.0
+        assert out.landing_alert is False
+
+    # Após reset() explícito, o harness limpa o bloqueio e permite armamento nominal
+    harness.reset()
+    post_reset = harness.step(
+        harness_mod.StepInput(
+            dt_ms=10,
+            arm_request=True,
+            throttle_cmd=0.4,
+            cell_voltage_v=4.1,
+            heartbeat_ok=True,
+        )
+    )
+    assert post_reset.stage == harness_mod.WatchdogStage.SUPERVISION
+    assert post_reset.arming_state == harness_mod.ArmingState.ARMED
+    assert post_reset.reason == harness_mod.FailsafeReason.NONE
+    assert post_reset.rearm_locked is False
+    assert post_reset.fail_closed is False
+    assert post_reset.thrust_output == pytest.approx(0.4)
+    assert post_reset.landing_alert is False
+
+
 def test_scenario_b_lipo_sag_landing_alert_and_rearm_lockout() -> None:
     """Cenário (b): <= 3.5 V/célula dispara alerta de pouso; <= 3.0 V/célula bloqueia re-armamento."""
     harness = harness_mod.MultirotorFailsafeHarness()

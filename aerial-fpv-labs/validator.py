@@ -453,6 +453,15 @@ def _parse_major_version(version: str) -> int | None:
     return major if major >= 1 else None
 
 
+_FRAME_SIZE_RANGE_BY_CLASS: dict[DroneClass, tuple[float, float]] = {
+    DroneClass.TINY_WHOOP: (0.5, 2.5),
+    DroneClass.MICRO_3_INCH: (2.5, 3.5),
+    DroneClass.FREESTYLE_5_INCH: (4.5, 5.5),
+    DroneClass.RACING_5_INCH: (4.5, 5.5),
+    DroneClass.LONG_RANGE_7_INCH: (6.5, 8.0),
+}
+
+
 def _compute_twr_milli(manifest: FpvBuildManifest) -> int:
     bom = manifest.bom
     pt = manifest.powertrain
@@ -478,6 +487,17 @@ def _validate_python_schema_extensions(manifest: FpvBuildManifest) -> list[Safet
                 f"Tamanho do frame inválido: {bom.frame_size_inches} polegadas.",
             )
         )
+    else:
+        min_size, max_size = _FRAME_SIZE_RANGE_BY_CLASS[bom.drone_class]
+        if not (min_size <= bom.frame_size_inches <= max_size):
+            violations.append(
+                SafetyViolation(
+                    PipelineStage.STAGE_2_FRAME_AND_VIDEO,
+                    "FRAME_SIZE_CLASS_MISMATCH",
+                    f'Tamanho do frame ({bom.frame_size_inches}") incompatível com a classe '
+                    f'{bom.drone_class.value} (esperado {min_size}"–{max_size}").',
+                )
+            )
     if bom.motor_count != 4:
         violations.append(
             SafetyViolation(

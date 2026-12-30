@@ -480,6 +480,10 @@ def test_invalid_env_binary_fails_closed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """ARKHE_FPV_GATE_BIN inválido deve falhar fail-closed sem fallback para target/."""
+    # Aquece uma chamada válida antes para garantir ausência de cache obsoleto.
+    valid_res = audit_flight_config(VALID_5INCH_6S_DIFF_ALL, _valid_elrs_profile_dict())
+    assert valid_res.passed is True
+
     missing_bin = tmp_path / "nonexistent-arkhe-fpv-gate"
     monkeypatch.setenv("ARKHE_FPV_GATE_BIN", str(missing_bin))
 
@@ -491,7 +495,6 @@ def test_invalid_env_binary_fails_closed(
 
     with pytest.raises(FpvSafetyError, match="FAIL_CLOSED"):
         parse_elrs_profile(_valid_elrs_profile_dict())
-
     diff_path = tmp_path / "diff_all.txt"
     radio_path = tmp_path / "elrs_profile.json"
     diff_path.write_text(VALID_5INCH_6S_DIFF_ALL, encoding="utf-8")

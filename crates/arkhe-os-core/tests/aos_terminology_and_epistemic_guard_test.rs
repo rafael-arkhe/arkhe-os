@@ -1942,3 +1942,346 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
         "remoção da classificação set de identityProfile.evidence_refs deve falhar"
     );
 }
+
+const AOS_CORE_GATE_G0_CDDL_SHA256: &str =
+    "256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a";
+
+const REQUIRED_AOS_CORE_BLOCKERS: &[&str] = &[
+    "AOS-CORE-B01",
+    "AOS-CORE-B02",
+    "AOS-CORE-B03",
+    "AOS-CORE-B04",
+    "AOS-CORE-B05",
+    "AOS-CORE-B06",
+    "AOS-CORE-B07",
+    "AOS-CORE-B08",
+    "AOS-CORE-B09",
+    "AOS-CORE-B10",
+    "AOS-CORE-B11",
+    "AOS-CORE-B12",
+];
+
+const REQUIRED_CP_BLOCKERS: &[&str] = &[
+    "CP-B01", "CP-B02", "CP-B03", "CP-B04", "CP-B05", "CP-B06", "CP-B07", "CP-B08", "CP-B09",
+    "CP-B10", "CP-B11", "CP-B12",
+];
+
+const REQUIRED_CP_ACCEPTANCE_CRITERIA: &[&str] = &[
+    "CP-AC01", "CP-AC02", "CP-AC03", "CP-AC04", "CP-AC05", "CP-AC06", "CP-AC07", "CP-AC08",
+    "CP-AC09", "CP-AC10",
+];
+
+fn validate_aos_core_gate_g0_closure(closure: &Value, report_md: &str) -> Result<(), String> {
+    if closure.get("schema_version").and_then(Value::as_str)
+        != Some("aos.core.blockers.closure.v0.1")
+    {
+        return Err(
+            "Gate G0: schema_version inválido em aos-core-blockers-closure-v0.1.json".into(),
+        );
+    }
+    if closure
+        .pointer("/cddl_reference/cddl_sha256")
+        .and_then(Value::as_str)
+        != Some(AOS_CORE_GATE_G0_CDDL_SHA256)
+    {
+        return Err(
+            "Gate G0: cddl_sha256 divergente em aos-core-blockers-closure-v0.1.json".into(),
+        );
+    }
+
+    // Disciplina epistêmica: FREEZE e M01–M10 permanecem estritamente NOT_AUTHORIZED.
+    if closure
+        .pointer("/epistemic_policy/freeze")
+        .and_then(Value::as_str)
+        != Some("NOT_AUTHORIZED")
+    {
+        return Err(
+            "violação epistêmica Gate G0: epistemic_policy.freeze deve permanecer NOT_AUTHORIZED"
+                .into(),
+        );
+    }
+    if closure
+        .pointer("/epistemic_policy/m01_m10_implementation")
+        .and_then(Value::as_str)
+        != Some("NOT_AUTHORIZED")
+    {
+        return Err(
+            "violação epistêmica Gate G0: epistemic_policy.m01_m10_implementation deve permanecer NOT_AUTHORIZED"
+                .into(),
+        );
+    }
+    if closure
+        .pointer("/epistemic_policy/sel4_scope")
+        .and_then(Value::as_str)
+        != Some("OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY")
+    {
+        return Err("Gate G0: sel4_scope deve permanecer OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY".into());
+    }
+
+    // B03/B04: catálogo fechado de scope_validation_profiles + âncora monotônica RevocationState.
+    let profiles = closure
+        .get("scope_validation_profiles")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Gate G0 (B03): scope_validation_profiles ausente".to_string())?;
+    if profiles.is_empty() {
+        return Err("Gate G0 (B03): scope_validation_profiles não pode ser vazio".into());
+    }
+    let anchor_tuple: Vec<&str> = closure
+        .pointer("/revocation_state_anchor/monotonic_tuple")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "Gate G0 (B04): revocation_state_anchor.monotonic_tuple ausente".to_string()
+        })?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if anchor_tuple != vec!["revocation_epoch", "sequence"] {
+        return Err(
+            "Gate G0 (B04): monotonic_tuple deve ser [\"revocation_epoch\", \"sequence\"]".into(),
+        );
+    }
+
+    // B05/B07: reserva atômica max_uses e contrato de checkpoint externo.
+    if closure
+        .pointer("/max_uses_atomic_reservation/transition")
+        .and_then(Value::as_str)
+        != Some("AUTHORIZED -> INTENT_DURABLE")
+    {
+        return Err(
+            "Gate G0 (B05): max_uses_atomic_reservation.transition deve ser AUTHORIZED -> INTENT_DURABLE"
+                .into(),
+        );
+    }
+    if closure
+        .pointer("/external_checkpoint_contract/fork_detection_code")
+        .and_then(Value::as_str)
+        != Some("LEDGER_FORK_DETECTED")
+    {
+        return Err(
+            "Gate G0 (B07): external_checkpoint_contract.fork_detection_code deve ser LEDGER_FORK_DETECTED"
+                .into(),
+        );
+    }
+
+    // B09: matriz de não-vacuidade C1–C11 (11 itens) e F1–F7 (7 itens).
+    let c_conds = closure
+        .get("completion_conditions_c1_c11")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Gate G0 (B09): completion_conditions_c1_c11 ausente".to_string())?;
+    if c_conds.len() != 11 {
+        return Err(format!(
+            "Gate G0 (B09): esperado 11 condições C1–C11, obtido {}",
+            c_conds.len()
+        ));
+    }
+    let f_conds = closure
+        .get("failure_conditions_f1_f7")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Gate G0 (B09): failure_conditions_f1_f7 ausente".to_string())?;
+    if f_conds.len() != 7 {
+        return Err(format!(
+            "Gate G0 (B09): esperado 7 condições F1–F7, obtido {}",
+            f_conds.len()
+        ));
+    }
+
+    // Todos os 12 bloqueios AOS-CORE-B01..B12 devem estar presentes e CLOSED.
+    let aos_blockers = closure
+        .get("aos_core_blockers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Gate G0: aos_core_blockers ausente".to_string())?;
+    let mut seen_aos = BTreeSet::new();
+    for entry in aos_blockers {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "Gate G0: bloqueio sem id".to_string())?;
+        let status = entry
+            .get("status")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("Gate G0: bloqueio {id} sem status"))?;
+        if status != "CLOSED" {
+            return Err(format!(
+                "Gate G0: bloqueio {id} não está CLOSED (status={status}); promoção bloqueada"
+            ));
+        }
+        seen_aos.insert(id);
+    }
+    for req in REQUIRED_AOS_CORE_BLOCKERS {
+        if !seen_aos.contains(*req) {
+            return Err(format!("Gate G0: bloqueio obrigatório {req} ausente"));
+        }
+    }
+
+    // Todos os 12 bloqueios CP-B01..B12 devem estar presentes e CLOSED.
+    let cp_blockers = closure
+        .get("cp_blockers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Gate G0: cp_blockers ausente".to_string())?;
+    let mut seen_cp = BTreeSet::new();
+    for entry in cp_blockers {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "Gate G0: cp_blocker sem id".to_string())?;
+        let status = entry
+            .get("status")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("Gate G0: {id} sem status"))?;
+        if status != "CLOSED" {
+            return Err(format!(
+                "Gate G0: bloqueio {id} não está CLOSED (status={status})"
+            ));
+        }
+        seen_cp.insert(id);
+    }
+    for req in REQUIRED_CP_BLOCKERS {
+        if !seen_cp.contains(*req) {
+            return Err(format!("Gate G0: bloqueio obrigatório {req} ausente"));
+        }
+    }
+
+    // Relatório populado não pode conter placeholders nem bloqueios OPEN (BLOCKING).
+    for forbidden in [
+        "<PENDENTE>",
+        "<PREENCHER_",
+        "NOT_EXECUTED",
+        "OPEN (BLOCKING)",
+    ] {
+        if report_md.contains(forbidden) {
+            return Err(format!(
+                "Gate G0: marcador proibido '{forbidden}' presente em AOS-CORE-CONFORMANCE-REPORT-v0.1.md"
+            ));
+        }
+    }
+
+    for required in [
+        AOS_CORE_GATE_G0_CDDL_SHA256,
+        "VERIFIED_IN_SCOPE",
+        "FREEZE = NOT_AUTHORIZED",
+        "M01–M10 = NOT_AUTHORIZED",
+    ] {
+        if !report_md.contains(required) {
+            return Err(format!(
+                "Gate G0: marcador obrigatório '{required}' ausente em AOS-CORE-CONFORMANCE-REPORT-v0.1.md"
+            ));
+        }
+    }
+
+    for ac in REQUIRED_CP_ACCEPTANCE_CRITERIA {
+        let has_pass = report_md
+            .lines()
+            .any(|line| line.contains(ac) && line.contains("| `PASS` |"));
+        if !has_pass {
+            return Err(format!(
+                "Gate G0: critério {ac} não registrado como PASS em AOS-CORE-CONFORMANCE-REPORT-v0.1.md"
+            ));
+        }
+    }
+
+    for blocker in REQUIRED_AOS_CORE_BLOCKERS
+        .iter()
+        .chain(REQUIRED_CP_BLOCKERS.iter())
+    {
+        let has_closed = report_md
+            .lines()
+            .any(|line| line.contains(blocker) && line.contains("| `CLOSED` |"));
+        if !has_closed {
+            return Err(format!(
+                "Gate G0: bloqueio {blocker} não registrado como CLOSED em AOS-CORE-CONFORMANCE-REPORT-v0.1.md"
+            ));
+        }
+    }
+
+    for (idx, line) in report_md.lines().enumerate() {
+        let lower = line.to_lowercase();
+        let forbidden_promo =
+            line.contains("FREEZE_AUTHORIZED") || line.contains("IMPLEMENTATION_AUTHORIZED");
+        if forbidden_promo
+            && !is_epistemic_prohibition_clause(&lower)
+            && !has_explicit_terminology_negation(&lower)
+        {
+            return Err(format!(
+                "violação epistêmica Gate G0 linha {}: promoção proibida sem negação explícita: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn test_aos_core_gate_g0_blockers_closure_and_epistemic_ceiling() {
+    let root = repo_root();
+    let closure_path = root.join("docs/contracts/aos-core-blockers-closure-v0.1.json");
+    let report_path = root.join("docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md");
+
+    let closure: Value =
+        serde_json::from_str(&fs::read_to_string(&closure_path).unwrap_or_else(|err| {
+            panic!(
+                "Guardrail 1: artefato normativo obrigatório ausente em {}: {err}",
+                closure_path.display()
+            )
+        }))
+        .expect("aos-core-blockers-closure-v0.1.json deve ser JSON válido");
+
+    let report_md = fs::read_to_string(&report_path).unwrap_or_else(|err| {
+        panic!(
+            "Guardrail 1: relatório populado de Gate G0 ausente em {}: {err}",
+            report_path.display()
+        )
+    });
+
+    validate_aos_core_gate_g0_closure(&closure, &report_md).unwrap_or_else(|err| {
+        panic!("fechamento do Gate G0 falhou validação fail-closed: {err}");
+    });
+
+    // Negativo 1: reabrir qualquer bloqueio AOS-CORE-B01..B12 deve falhar imediatamente.
+    let mut reopened = closure.clone();
+    reopened["aos_core_blockers"][2]["status"] = json!("OPEN");
+    assert!(
+        validate_aos_core_gate_g0_closure(&reopened, &report_md).is_err(),
+        "bloqueio AOS-CORE-B03 em OPEN deve bloquear o fechamento do Gate G0"
+    );
+
+    // Negativo 2: remover um bloqueio obrigatório (AOS-CORE-B09) deve falhar.
+    let mut missing_b09 = closure.clone();
+    missing_b09["aos_core_blockers"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|item| item.get("id").and_then(Value::as_str) != Some("AOS-CORE-B09"));
+    assert!(
+        validate_aos_core_gate_g0_closure(&missing_b09, &report_md).is_err(),
+        "ausência de AOS-CORE-B09 deve falhar validação"
+    );
+
+    // Negativo 3: reintroduzir <PENDENTE> ou OPEN (BLOCKING) no relatório deve falhar.
+    let forged_pending = format!("{report_md}\n| Extra | `<PENDENTE>` |\n");
+    assert!(
+        validate_aos_core_gate_g0_closure(&closure, &forged_pending).is_err(),
+        "reintrodução de <PENDENTE> em AOS-CORE-CONFORMANCE-REPORT-v0.1.md deve falhar"
+    );
+
+    let forged_open = format!("{report_md}\n| Extra | `OPEN (BLOCKING)` |\n");
+    assert!(
+        validate_aos_core_gate_g0_closure(&closure, &forged_open).is_err(),
+        "reintrodução de OPEN (BLOCKING) em AOS-CORE-CONFORMANCE-REPORT-v0.1.md deve falhar"
+    );
+
+    // Negativo 4: promoção indevida de FREEZE ou M01–M10 deve falhar fechado.
+    let mut forged_freeze = closure.clone();
+    forged_freeze["epistemic_policy"]["freeze"] = json!("AUTHORIZED");
+    assert!(
+        validate_aos_core_gate_g0_closure(&forged_freeze, &report_md).is_err(),
+        "promoção indevida de FREEZE deve ser rejeitada"
+    );
+
+    let mut forged_m01 = closure;
+    forged_m01["epistemic_policy"]["m01_m10_implementation"] = json!("AUTHORIZED");
+    assert!(
+        validate_aos_core_gate_g0_closure(&forged_m01, &report_md).is_err(),
+        "promoção indevida de M01–M10 deve ser rejeitada"
+    );
+}

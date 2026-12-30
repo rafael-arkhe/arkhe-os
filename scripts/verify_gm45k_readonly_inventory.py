@@ -1,0 +1,874 @@
+#!/usr/bin/env python3
+"""Validador CLI offline fail-closed do pacote de coleta somente leitura GM45K.
+
+Valida pacotes JSON contra o contrato estrutural fechado
+`docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json` e impõe em modo
+fail-closed as travas normativas de
+`docs/contracts/ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md`:
+
+1. Rejeita imediatamente qualquer comando proibido/mutativo (`fastboot flashing unlock`,
+   `flash`, `erase`, `set_active`, `--disable-verity`, `--disable-verification`,
+   encadeamento de shell ou comandos fora da lista somente leitura da Seção 6.1) e
+   qualquer pacote com `bootloader_state.unlocked != "no"` ou `secure != "yes"`
+   (`GM-I03`, `GM-I04`).
+2. Bloqueia promoção de `KMI_BRANCH` para `android17-6.12` quando `proc_version`
+   (ou `uname_a`) indicar `6.12.69` / `android16-6.12` sem manifesto e lista de
+   símbolos KMI (e commit) reconciliados, ou em contradição direta com
+   `android16-6.12` (`GM-I02`).
+3. Calcula deterministicamente o status de `GM-CLOSE-01..04` sem jamais alterar
+   `DEVICE_TARGET_NOT_SELECTED` nos contratos genéricos da Fase 1 (`GM-I05`).
+
+Observação operacional: não utiliza `assert` em lógica de validação (seguro sob `python3 -O`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT_DEFAULT = Path(__file__).resolve().parents[1]
+DEFAULT_SCHEMA_REL = Path("docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json")
+PHASE1_LOCK_CONTRACT_REL = Path("docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json")
+
+EXPECTED_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+EXPECTED_SCHEMA_VERSION = "gm45k.readonly-inventory-bundle.v0.1"
+EXPECTED_CONTRACT_ID = "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1"
+EXPECTED_COLLECTION_MODE = "READ_ONLY_ADB_FASTBOOT"
+EXPECTED_PHASE1_LOCK = "DEVICE_TARGET_NOT_SELECTED"
+EXPECTED_MODEL = "GM45K"
+EXPECTED_BOOTLOADER_UNLOCKED = "no"
+EXPECTED_BOOTLOADER_SECURE = "yes"
+
+UTC_TIMESTAMP_RE = re.compile(
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z$"
+)
+GIT_COMMIT_SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+ARTIFACT_KEY_RE = re.compile(r"^[A-Za-z0-9._/@-]+$")
+
+DEGENERATE_SHA256_VALUES: frozenset[str] = frozenset({"0" * 64, "f" * 64})
+DEGENERATE_SHA1_VALUES: frozenset[str] = frozenset({"0" * 40, "f" * 40})
+
+VALID_VERIFIED_BOOT_STATES: frozenset[str] = frozenset({"green", "yellow", "orange", "red"})
+VALID_SLOT_SUFFIXES: frozenset[str] = frozenset({"_a", "_b"})
+VALID_CURRENT_SLOTS: frozenset[str] = frozenset({"a", "b"})
+
+ROOT_REQUIRED_KEYS: frozenset[str] = frozenset(
+    {
+        "schema_version",
+        "contract_id",
+        "collected_at_utc",
+        "collection_mode",
+        "phase1_generic_contracts_lock",
+        "device_identity",
+        "bootloader_state",
+        "kernel_evidence",
+        "commands_executed",
+        "digests_sha256",
+    }
+)
+ROOT_ALLOWED_KEYS: frozenset[str] = ROOT_REQUIRED_KEYS | frozenset(
+    {"verification_evidence", "regulatory_evidence"}
+)
+
+DEVICE_IDENTITY_REQUIRED_KEYS: frozenset[str] = frozenset(
+    {
+        "ro.product.model",
+        "ro.product.device",
+        "ro.boot.hardware.revision",
+        "ro.build.fingerprint",
+    }
+)
+DEVICE_IDENTITY_ALLOWED_KEYS: frozenset[str] = DEVICE_IDENTITY_REQUIRED_KEYS | frozenset(
+    {
+        "ro.product.board",
+        "ro.hardware",
+        "ro.build.id",
+        "ro.build.version.release",
+        "ro.build.version.sdk",
+        "ro.boot.slot_suffix",
+    }
+)
+
+BOOTLOADER_STATE_REQUIRED_KEYS: frozenset[str] = frozenset(
+    {"unlocked", "secure", "ro.boot.verifiedbootstate"}
+)
+BOOTLOADER_STATE_ALLOWED_KEYS: frozenset[str] = BOOTLOADER_STATE_REQUIRED_KEYS | frozenset(
+    {
+        "ro.boot.vbmeta.digest",
+        "current-slot",
+        "version-bootloader",
+        "version-baseband",
+        "product",
+    }
+)
+
+KERNEL_EVIDENCE_REQUIRED_KEYS: frozenset[str] = frozenset(
+    {
+        "uname_a",
+        "proc_version",
+        "kmi_branch_observed",
+        "kernel_commit",
+        "kernel_manifest_sha256",
+        "kmi_symbol_list_sha256",
+    }
+)
+KERNEL_EVIDENCE_ALLOWED_KEYS: frozenset[str] = KERNEL_EVIDENCE_REQUIRED_KEYS | frozenset(
+    {
+        "kleaf_manifest_sha256",
+        "gki_boot_image_sha256",
+        "kmi_branch_reconciled",
+    }
+)
+
+VERIFICATION_EVIDENCE_KEYS: tuple[str, ...] = (
+    "dtb_dtbo_sha256",
+    "vendor_modules_inventory_sha256",
+    "avb_vbmeta_info_sha256",
+    "keymint_attestation_sha256",
+    "boot_control_state_sha256",
+)
+VERIFICATION_EVIDENCE_ALLOWED_KEYS: frozenset[str] = frozenset(VERIFICATION_EVIDENCE_KEYS)
+
+REGULATORY_EVIDENCE_REQUIRED_KEYS: frozenset[str] = frozenset(
+    {"jurisdiction", "anatel_certificate_id", "anatel_certificate_sha256"}
+)
+
+SHELL_CHAINING_RE = re.compile(r"(?:;|&&|\|\||\||`|\$\(|>|<|\n|\r)")
+
+FORBIDDEN_COMMAND_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "fastboot flashing unlock",
+        re.compile(r"\bfastboot\b.*\bflashing\s+unlock(?:_critical)?\b", re.IGNORECASE),
+    ),
+    (
+        "flashing/oem unlock",
+        re.compile(r"\b(?:flashing|oem)\s+unlock(?:_critical)?\b", re.IGNORECASE),
+    ),
+    ("flash", re.compile(r"\bflash(?:all)?\b", re.IGNORECASE)),
+    ("erase", re.compile(r"\berase\b", re.IGNORECASE)),
+    ("set_active", re.compile(r"(?:\bset_active\b|--set-active\b)", re.IGNORECASE)),
+    ("--disable-verity", re.compile(r"--disable-verity\b", re.IGNORECASE)),
+    ("--disable-verification", re.compile(r"--disable-verification\b", re.IGNORECASE)),
+    (
+        "adb mutativo",
+        re.compile(r"\badb\s+(?:sideload|push|root|remount|install|uninstall)\b", re.IGNORECASE),
+    ),
+)
+
+ALLOWED_READONLY_COMMAND_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"^adb\s+devices\s+-l$"),
+    re.compile(r"^adb\s+shell\s+getprop\s+[A-Za-z0-9._-]+$"),
+    re.compile(r"^adb\s+shell\s+uname\s+-a$"),
+    re.compile(r"^adb\s+shell\s+cat\s+/proc/(?:version|cmdline)$"),
+    re.compile(r"^adb\s+shell\s+lsmod$"),
+    re.compile(r"^fastboot\s+getvar\s+[A-Za-z0-9._-]+$"),
+)
+
+REQUIRED_GM_CLOSE_01_COMMANDS: tuple[str, ...] = (
+    "adb shell getprop ro.product.model",
+    "adb shell getprop ro.product.device",
+    "adb shell getprop ro.boot.hardware.revision",
+    "adb shell getprop ro.build.fingerprint",
+    "adb shell getprop ro.boot.verifiedbootstate",
+    "adb shell uname -a",
+    "adb shell cat /proc/version",
+    "fastboot getvar unlocked",
+    "fastboot getvar secure",
+)
+
+
+@dataclass(frozen=True)
+class ClosureCriterionStatus:
+    """Status determinístico de um critério de fechamento GM-CLOSE-01..04."""
+
+    criterion_id: str
+    status: str  # "SATISFIED" ou "BLOCKED"
+    missing_requirements: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "criterion_id": self.criterion_id,
+            "status": self.status,
+            "missing_requirements": list(self.missing_requirements),
+        }
+
+
+@dataclass(frozen=True)
+class InventoryValidationReport:
+    """Relatório determinístico fail-closed da validação do pacote GM45K."""
+
+    valid: bool
+    contract_id: str
+    schema_version: str
+    phase1_generic_contracts_lock: str
+    errors: tuple[str, ...]
+    gm_close_status: dict[str, ClosureCriterionStatus]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "valid": self.valid,
+            "contract_id": self.contract_id,
+            "schema_version": self.schema_version,
+            "phase1_generic_contracts_lock": self.phase1_generic_contracts_lock,
+            "errors": list(self.errors),
+            "gm_close_status": {
+                key: value.to_dict() for key, value in self.gm_close_status.items()
+            },
+            "gm_close_05_lock": "NOT_AUTHORIZED",
+        }
+
+
+def _normalize_command(command: str) -> str:
+    return " ".join(command.strip().split())
+
+
+def _is_non_empty_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _is_valid_sha256(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and bool(SHA256_HEX_RE.fullmatch(value))
+        and value not in DEGENERATE_SHA256_VALUES
+    )
+
+
+def _is_valid_sha1_commit(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and bool(GIT_COMMIT_SHA40_RE.fullmatch(value))
+        and value not in DEGENERATE_SHA1_VALUES
+    )
+
+
+def _check_closed_object(
+    obj: Any,
+    *,
+    path: str,
+    required_keys: frozenset[str],
+    allowed_keys: frozenset[str],
+    errors: list[str],
+) -> Mapping[str, Any] | None:
+    if not isinstance(obj, Mapping):
+        errors.append(f"FAIL_CLOSED: {path} deve ser um objeto JSON")
+        return None
+
+    keys = set(obj.keys())
+    missing = sorted(required_keys - keys)
+    extra = sorted(keys - allowed_keys)
+    if missing:
+        errors.append(f"FAIL_CLOSED: {path}: campos obrigatórios ausentes: {missing}")
+    if extra:
+        errors.append(
+            f"FAIL_CLOSED: {path}: propriedades extras proibidas (additionalProperties: false): {extra}"
+        )
+    return obj
+
+
+def _validate_schema_file(schema_path: Path, errors: list[str]) -> dict[str, Any] | None:
+    if not schema_path.is_file():
+        errors.append(f"FAIL_CLOSED: schema estrutural ausente em {schema_path}")
+        return None
+    try:
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        errors.append(f"FAIL_CLOSED: falha ao ler schema estrutural {schema_path}: {exc}")
+        return None
+
+    if not isinstance(schema, dict):
+        errors.append("FAIL_CLOSED: schema estrutural deve ser um objeto JSON")
+        return None
+    if schema.get("$schema") != EXPECTED_SCHEMA_DRAFT:
+        errors.append(f"FAIL_CLOSED: schema deve declarar Draft 2020-12 ({EXPECTED_SCHEMA_DRAFT})")
+    if schema.get("additionalProperties") is not False:
+        errors.append("FAIL_CLOSED: schema raiz deve declarar additionalProperties: false")
+    return schema
+
+
+def _run_optional_jsonschema_validation(
+    payload: Any,
+    schema: dict[str, Any],
+    errors: list[str],
+) -> None:
+    try:
+        import jsonschema  # type: ignore[import-not-found]
+    except ImportError:
+        return
+
+    validator = jsonschema.Draft202012Validator(schema)
+    for err in sorted(validator.iter_errors(payload), key=lambda e: list(e.absolute_path)):
+        location = ".".join(str(part) for part in err.absolute_path) or "<root>"
+        errors.append(f"FAIL_CLOSED: violação de JSON Schema em {location}: {err.message}")
+
+
+def _validate_commands_executed(commands: Any, errors: list[str]) -> tuple[str, ...]:
+    if not isinstance(commands, list) or not commands:
+        errors.append("FAIL_CLOSED: commands_executed deve ser uma lista não vazia de comandos")
+        return ()
+
+    normalized_commands: list[str] = []
+    for idx, raw_cmd in enumerate(commands):
+        if not _is_non_empty_str(raw_cmd):
+            errors.append(f"FAIL_CLOSED: commands_executed[{idx}] deve ser uma string não vazia")
+            continue
+
+        if SHELL_CHAINING_RE.search(raw_cmd):
+            errors.append(
+                f"FAIL_CLOSED: GM-I04: encadeamento ou redirecionamento de shell proibido em "
+                f"commands_executed[{idx}]: {raw_cmd!r}"
+            )
+            continue
+
+        norm_cmd = _normalize_command(raw_cmd)
+        forbidden_hit = False
+        for label, pattern in FORBIDDEN_COMMAND_PATTERNS:
+            if pattern.search(norm_cmd):
+                errors.append(
+                    f"FAIL_CLOSED: GM-I03/GM-I04: comando proibido ({label}) detectado em "
+                    f"commands_executed[{idx}]: {norm_cmd!r}"
+                )
+                forbidden_hit = True
+                break
+        if forbidden_hit:
+            continue
+
+        if not any(pattern.fullmatch(norm_cmd) for pattern in ALLOWED_READONLY_COMMAND_PATTERNS):
+            errors.append(
+                f"FAIL_CLOSED: GM-I04: comando fora da lista auditada somente leitura (Seção 6.1) "
+                f"em commands_executed[{idx}]: {norm_cmd!r}"
+            )
+            continue
+
+        normalized_commands.append(norm_cmd)
+
+    return tuple(normalized_commands)
+
+
+def _validate_kmi_non_deduction(kernel_evidence: Mapping[str, Any], errors: list[str]) -> None:
+    proc_version = str(kernel_evidence.get("proc_version") or "")
+    uname_a = str(kernel_evidence.get("uname_a") or "")
+    observed = str(kernel_evidence.get("kmi_branch_observed") or "").strip()
+    reconciled_raw = kernel_evidence.get("kmi_branch_reconciled")
+    reconciled = reconciled_raw.strip() if isinstance(reconciled_raw, str) else None
+
+    combined_kernel_text = f"{proc_version} {uname_a}".lower()
+    indicates_6_12_69 = "6.12.69" in combined_kernel_text
+    indicates_android16 = "android16-6.12" in combined_kernel_text
+
+    has_reconciled_commit = _is_valid_sha1_commit(kernel_evidence.get("kernel_commit"))
+    has_reconciled_manifest = _is_valid_sha256(kernel_evidence.get("kernel_manifest_sha256"))
+    has_reconciled_symbols = _is_valid_sha256(kernel_evidence.get("kmi_symbol_list_sha256"))
+    has_full_reconciliation = (
+        has_reconciled_commit and has_reconciled_manifest and has_reconciled_symbols
+    )
+
+    claimed_branches = [b for b in (observed, reconciled) if b]
+    if any(branch.lower() == "android17-6.12" for branch in claimed_branches):
+        if indicates_android16:
+            errors.append(
+                "FAIL_CLOSED: GM-I02: promoção de KMI_BRANCH para android17-6.12 bloqueada — "
+                "proc_version/uname_a indica explicitamente android16-6.12"
+            )
+        elif indicates_6_12_69 and not has_full_reconciliation:
+            errors.append(
+                "FAIL_CLOSED: GM-I02: promoção de KMI_BRANCH para android17-6.12 bloqueada — "
+                "proc_version indica 6.12.69 sem commit, manifesto e lista de símbolos KMI reconciliados"
+            )
+        elif not has_full_reconciliation:
+            errors.append(
+                "FAIL_CLOSED: GM-I02: promoção de KMI_BRANCH para android17-6.12 exige "
+                "kernel_commit, kernel_manifest_sha256 e kmi_symbol_list_sha256 reconciliados"
+            )
+
+
+def _validate_phase1_generic_lock(
+    payload: Mapping[str, Any],
+    repo_root: Path | None,
+    errors: list[str],
+) -> str:
+    bundle_lock = payload.get("phase1_generic_contracts_lock")
+    if bundle_lock != EXPECTED_PHASE1_LOCK:
+        errors.append(
+            f"FAIL_CLOSED: GM-I05: phase1_generic_contracts_lock deve permanecer "
+            f"{EXPECTED_PHASE1_LOCK!r}, encontrado {bundle_lock!r}"
+        )
+
+    if repo_root is not None:
+        phase1_path = repo_root / PHASE1_LOCK_CONTRACT_REL
+        if phase1_path.is_file():
+            try:
+                phase1_doc = json.loads(phase1_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                errors.append(
+                    f"FAIL_CLOSED: GM-I05: falha ao inspecionar contrato genérico da Fase 1 "
+                    f"({PHASE1_LOCK_CONTRACT_REL.as_posix()}): {exc}"
+                )
+            else:
+                epistemic_locks = phase1_doc.get("x-epistemic-locks", {})
+                if (
+                    not isinstance(epistemic_locks, Mapping)
+                    or epistemic_locks.get("device_target_state") != EXPECTED_PHASE1_LOCK
+                ):
+                    errors.append(
+                        "FAIL_CLOSED: GM-I05: contrato genérico da Fase 1 não preserva "
+                        f"{EXPECTED_PHASE1_LOCK}"
+                    )
+    return EXPECTED_PHASE1_LOCK
+
+
+def _compute_gm_close_status(
+    *,
+    payload: Mapping[str, Any],
+    normalized_commands: Sequence[str],
+    has_blocking_errors: bool,
+) -> dict[str, ClosureCriterionStatus]:
+    if has_blocking_errors:
+        return {
+            f"GM-CLOSE-0{idx}": ClosureCriterionStatus(
+                criterion_id=f"GM-CLOSE-0{idx}",
+                status="BLOCKED",
+                missing_requirements=("violação fail-closed no pacote de inventário",),
+            )
+            for idx in range(1, 5)
+        }
+
+    cmd_set = set(normalized_commands)
+    bootloader = payload.get("bootloader_state", {})
+    kernel = payload.get("kernel_evidence", {})
+    digests = payload.get("digests_sha256", {})
+    verification = payload.get("verification_evidence")
+    regulatory = payload.get("regulatory_evidence")
+
+    # GM-CLOSE-01: coleta somente leitura completa com bootloader bloqueado e digests SHA-256
+    c1_missing: list[str] = []
+    if bootloader.get("ro.boot.verifiedbootstate") != "green":
+        c1_missing.append("ro.boot.verifiedbootstate deve ser 'green'")
+    for req_cmd in REQUIRED_GM_CLOSE_01_COMMANDS:
+        if req_cmd not in cmd_set:
+            c1_missing.append(f"comando somente leitura obrigatório ausente: {req_cmd}")
+    if not isinstance(digests, Mapping) or not digests:
+        c1_missing.append("digests_sha256 vazio")
+    c1_status = "SATISFIED" if not c1_missing else "BLOCKED"
+
+    # GM-CLOSE-02: reconciliação verificada de /proc/version, commit, manifesto e lista KMI
+    c2_missing: list[str] = []
+    if c1_status != "SATISFIED":
+        c2_missing.append("depende de GM-CLOSE-01=SATISFIED")
+    if not _is_valid_sha1_commit(kernel.get("kernel_commit")):
+        c2_missing.append("kernel_commit reconciliado (40 hex) ausente")
+    if not _is_valid_sha256(kernel.get("kernel_manifest_sha256")):
+        c2_missing.append("kernel_manifest_sha256 reconciliado ausente")
+    if not _is_valid_sha256(kernel.get("kmi_symbol_list_sha256")):
+        c2_missing.append("kmi_symbol_list_sha256 reconciliado ausente")
+    observed_branch = str(kernel.get("kmi_branch_observed") or "").strip()
+    if not observed_branch or observed_branch == "INDICATED_NOT_RECONCILED":
+        c2_missing.append("kmi_branch_observed ainda em INDICATED_NOT_RECONCILED")
+    c2_status = "SATISFIED" if not c2_missing else "BLOCKED"
+
+    # GM-CLOSE-03: DTB/DTBO, módulos vendor, cadeia AVB, atestação KeyMint e boot_control
+    c3_missing: list[str] = []
+    if c1_status != "SATISFIED":
+        c3_missing.append("depende de GM-CLOSE-01=SATISFIED")
+    if not isinstance(verification, Mapping):
+        c3_missing.append("seção verification_evidence ausente")
+    else:
+        for field in VERIFICATION_EVIDENCE_KEYS:
+            if not _is_valid_sha256(verification.get(field)):
+                c3_missing.append(f"verification_evidence.{field} ausente ou não verificado")
+    c3_status = "SATISFIED" if not c3_missing else "BLOCKED"
+
+    # GM-CLOSE-04: certificado oficial ANATEL (REGULATORY_JURISDICTION=BR)
+    c4_missing: list[str] = []
+    if not isinstance(regulatory, Mapping):
+        c4_missing.append("seção regulatory_evidence ausente")
+    else:
+        if regulatory.get("jurisdiction") != "BR":
+            c4_missing.append("regulatory_evidence.jurisdiction deve ser 'BR'")
+        if not _is_non_empty_str(regulatory.get("anatel_certificate_id")):
+            c4_missing.append("regulatory_evidence.anatel_certificate_id ausente")
+        if not _is_valid_sha256(regulatory.get("anatel_certificate_sha256")):
+            c4_missing.append("regulatory_evidence.anatel_certificate_sha256 ausente")
+    c4_status = "SATISFIED" if not c4_missing else "BLOCKED"
+
+    return {
+        "GM-CLOSE-01": ClosureCriterionStatus("GM-CLOSE-01", c1_status, tuple(c1_missing)),
+        "GM-CLOSE-02": ClosureCriterionStatus("GM-CLOSE-02", c2_status, tuple(c2_missing)),
+        "GM-CLOSE-03": ClosureCriterionStatus("GM-CLOSE-03", c3_status, tuple(c3_missing)),
+        "GM-CLOSE-04": ClosureCriterionStatus("GM-CLOSE-04", c4_status, tuple(c4_missing)),
+    }
+
+
+def validate_gm45k_readonly_inventory_bundle(
+    payload: Any,
+    *,
+    schema_path: Path | None = None,
+    repo_root: Path | None = None,
+) -> InventoryValidationReport:
+    """Valida um envelope de coleta somente leitura GM45K em modo fail-closed."""
+    errors: list[str] = []
+    effective_repo_root = repo_root if repo_root is not None else REPO_ROOT_DEFAULT
+    effective_schema_path = (
+        schema_path if schema_path is not None else effective_repo_root / DEFAULT_SCHEMA_REL
+    )
+
+    schema = _validate_schema_file(effective_schema_path, errors)
+    root = _check_closed_object(
+        payload,
+        path="<root>",
+        required_keys=ROOT_REQUIRED_KEYS,
+        allowed_keys=ROOT_ALLOWED_KEYS,
+        errors=errors,
+    )
+    if root is None:
+        return InventoryValidationReport(
+            valid=False,
+            contract_id=EXPECTED_CONTRACT_ID,
+            schema_version=EXPECTED_SCHEMA_VERSION,
+            phase1_generic_contracts_lock=EXPECTED_PHASE1_LOCK,
+            errors=tuple(errors),
+            gm_close_status=_compute_gm_close_status(
+                payload={},
+                normalized_commands=(),
+                has_blocking_errors=True,
+            ),
+        )
+
+    if schema is not None:
+        _run_optional_jsonschema_validation(payload, schema, errors)
+
+    if root.get("schema_version") != EXPECTED_SCHEMA_VERSION:
+        errors.append(
+            f"FAIL_CLOSED: schema_version esperado {EXPECTED_SCHEMA_VERSION!r}, "
+            f"encontrado {root.get('schema_version')!r}"
+        )
+    if root.get("contract_id") != EXPECTED_CONTRACT_ID:
+        errors.append(
+            f"FAIL_CLOSED: contract_id esperado {EXPECTED_CONTRACT_ID!r}, "
+            f"encontrado {root.get('contract_id')!r}"
+        )
+    collected_at = root.get("collected_at_utc")
+    if not isinstance(collected_at, str) or not UTC_TIMESTAMP_RE.fullmatch(collected_at):
+        errors.append(
+            f"FAIL_CLOSED: collected_at_utc inválido (esperado ISO-8601 UTC terminado em Z): "
+            f"{collected_at!r}"
+        )
+    if root.get("collection_mode") != EXPECTED_COLLECTION_MODE:
+        errors.append(
+            f"FAIL_CLOSED: GM-I04: collection_mode esperado {EXPECTED_COLLECTION_MODE!r}, "
+            f"encontrado {root.get('collection_mode')!r}"
+        )
+
+    lock_value = _validate_phase1_generic_lock(root, effective_repo_root, errors)
+
+    # 1. device_identity
+    device_identity = _check_closed_object(
+        root.get("device_identity"),
+        path="device_identity",
+        required_keys=DEVICE_IDENTITY_REQUIRED_KEYS,
+        allowed_keys=DEVICE_IDENTITY_ALLOWED_KEYS,
+        errors=errors,
+    )
+    if device_identity is not None:
+        if device_identity.get("ro.product.model") != EXPECTED_MODEL:
+            errors.append(
+                f"FAIL_CLOSED: device_identity.ro.product.model deve ser {EXPECTED_MODEL!r}, "
+                f"encontrado {device_identity.get('ro.product.model')!r}"
+            )
+        for field in (
+            "ro.product.device",
+            "ro.boot.hardware.revision",
+            "ro.build.fingerprint",
+        ):
+            if not _is_non_empty_str(device_identity.get(field)):
+                errors.append(f"FAIL_CLOSED: device_identity.{field} deve ser string não vazia")
+        for opt_field in (
+            "ro.product.board",
+            "ro.hardware",
+            "ro.build.id",
+            "ro.build.version.release",
+            "ro.build.version.sdk",
+        ):
+            if opt_field in device_identity and not _is_non_empty_str(device_identity[opt_field]):
+                errors.append(f"FAIL_CLOSED: device_identity.{opt_field} deve ser string não vazia")
+        if "ro.boot.slot_suffix" in device_identity and (
+            device_identity["ro.boot.slot_suffix"] not in VALID_SLOT_SUFFIXES
+        ):
+            errors.append(
+                f"FAIL_CLOSED: device_identity.ro.boot.slot_suffix inválido: "
+                f"{device_identity['ro.boot.slot_suffix']!r}"
+            )
+
+    # 2. bootloader_state
+    bootloader = _check_closed_object(
+        root.get("bootloader_state"),
+        path="bootloader_state",
+        required_keys=BOOTLOADER_STATE_REQUIRED_KEYS,
+        allowed_keys=BOOTLOADER_STATE_ALLOWED_KEYS,
+        errors=errors,
+    )
+    if bootloader is not None:
+        if bootloader.get("unlocked") != EXPECTED_BOOTLOADER_UNLOCKED:
+            errors.append(
+                f"FAIL_CLOSED: GM-I03/GM-I04: bootloader_state.unlocked deve ser "
+                f"{EXPECTED_BOOTLOADER_UNLOCKED!r}, encontrado {bootloader.get('unlocked')!r}"
+            )
+        if bootloader.get("secure") != EXPECTED_BOOTLOADER_SECURE:
+            errors.append(
+                f"FAIL_CLOSED: GM-I03/GM-I04: bootloader_state.secure deve ser "
+                f"{EXPECTED_BOOTLOADER_SECURE!r}, encontrado {bootloader.get('secure')!r}"
+            )
+        if bootloader.get("ro.boot.verifiedbootstate") not in VALID_VERIFIED_BOOT_STATES:
+            errors.append(
+                f"FAIL_CLOSED: bootloader_state.ro.boot.verifiedbootstate inválido: "
+                f"{bootloader.get('ro.boot.verifiedbootstate')!r}"
+            )
+        if "ro.boot.vbmeta.digest" in bootloader:
+            vbmeta_digest = bootloader["ro.boot.vbmeta.digest"]
+            if vbmeta_digest is not None and not _is_valid_sha256(vbmeta_digest):
+                errors.append(
+                    f"FAIL_CLOSED: bootloader_state.ro.boot.vbmeta.digest inválido: {vbmeta_digest!r}"
+                )
+        if "current-slot" in bootloader and bootloader["current-slot"] not in VALID_CURRENT_SLOTS:
+            errors.append(
+                f"FAIL_CLOSED: bootloader_state.current-slot inválido: {bootloader['current-slot']!r}"
+            )
+        for opt_field in ("version-bootloader", "version-baseband", "product"):
+            if opt_field in bootloader and not _is_non_empty_str(bootloader[opt_field]):
+                errors.append(
+                    f"FAIL_CLOSED: bootloader_state.{opt_field} deve ser string não vazia"
+                )
+
+    # 3. kernel_evidence
+    kernel = _check_closed_object(
+        root.get("kernel_evidence"),
+        path="kernel_evidence",
+        required_keys=KERNEL_EVIDENCE_REQUIRED_KEYS,
+        allowed_keys=KERNEL_EVIDENCE_ALLOWED_KEYS,
+        errors=errors,
+    )
+    if kernel is not None:
+        for field in ("uname_a", "proc_version", "kmi_branch_observed"):
+            if not _is_non_empty_str(kernel.get(field)):
+                errors.append(f"FAIL_CLOSED: kernel_evidence.{field} deve ser string não vazia")
+
+        commit_val = kernel.get("kernel_commit")
+        if commit_val is not None and not _is_valid_sha1_commit(commit_val):
+            errors.append(
+                f"FAIL_CLOSED: kernel_evidence.kernel_commit deve ser SHA-1 40 hex válido ou null: "
+                f"{commit_val!r}"
+            )
+        for sha_field in (
+            "kernel_manifest_sha256",
+            "kmi_symbol_list_sha256",
+            "kleaf_manifest_sha256",
+            "gki_boot_image_sha256",
+        ):
+            if sha_field in kernel:
+                sha_val = kernel[sha_field]
+                if sha_val is not None and not _is_valid_sha256(sha_val):
+                    errors.append(
+                        f"FAIL_CLOSED: kernel_evidence.{sha_field} deve ser SHA-256 64 hex não nulo "
+                        f"ou null: {sha_val!r}"
+                    )
+        if "kmi_branch_reconciled" in kernel:
+            rec_val = kernel["kmi_branch_reconciled"]
+            if rec_val is not None and not _is_non_empty_str(rec_val):
+                errors.append(
+                    "FAIL_CLOSED: kernel_evidence.kmi_branch_reconciled deve ser string não vazia ou null"
+                )
+
+        _validate_kmi_non_deduction(kernel, errors)
+
+    # 4. commands_executed
+    normalized_commands = _validate_commands_executed(root.get("commands_executed"), errors)
+
+    # 5. digests_sha256
+    digests = root.get("digests_sha256")
+    if not isinstance(digests, Mapping) or not digests:
+        errors.append("FAIL_CLOSED: digests_sha256 deve ser um objeto JSON não vazio")
+    else:
+        for artifact_key, digest_val in digests.items():
+            if not isinstance(artifact_key, str) or not ARTIFACT_KEY_RE.fullmatch(artifact_key):
+                errors.append(f"FAIL_CLOSED: chave inválida em digests_sha256: {artifact_key!r}")
+            if not _is_valid_sha256(digest_val):
+                errors.append(
+                    f"FAIL_CLOSED: digest SHA-256 inválido ou placeholder em "
+                    f"digests_sha256[{artifact_key!r}]: {digest_val!r}"
+                )
+
+    # 6. verification_evidence (opcional)
+    if "verification_evidence" in root:
+        verification = _check_closed_object(
+            root["verification_evidence"],
+            path="verification_evidence",
+            required_keys=frozenset(),
+            allowed_keys=VERIFICATION_EVIDENCE_ALLOWED_KEYS,
+            errors=errors,
+        )
+        if verification is not None:
+            for field, value in verification.items():
+                if value is not None and not _is_valid_sha256(value):
+                    errors.append(
+                        f"FAIL_CLOSED: verification_evidence.{field} deve ser SHA-256 válido ou null: "
+                        f"{value!r}"
+                    )
+
+    # 7. regulatory_evidence (opcional)
+    if "regulatory_evidence" in root:
+        regulatory = _check_closed_object(
+            root["regulatory_evidence"],
+            path="regulatory_evidence",
+            required_keys=REGULATORY_EVIDENCE_REQUIRED_KEYS,
+            allowed_keys=REGULATORY_EVIDENCE_REQUIRED_KEYS,
+            errors=errors,
+        )
+        if regulatory is not None:
+            if regulatory.get("jurisdiction") != "BR":
+                errors.append(
+                    f"FAIL_CLOSED: regulatory_evidence.jurisdiction deve ser 'BR', "
+                    f"encontrado {regulatory.get('jurisdiction')!r}"
+                )
+            cert_id = regulatory.get("anatel_certificate_id")
+            if cert_id is not None and not _is_non_empty_str(cert_id):
+                errors.append(
+                    "FAIL_CLOSED: regulatory_evidence.anatel_certificate_id deve ser string não vazia ou null"
+                )
+            cert_sha = regulatory.get("anatel_certificate_sha256")
+            if cert_sha is not None and not _is_valid_sha256(cert_sha):
+                errors.append(
+                    f"FAIL_CLOSED: regulatory_evidence.anatel_certificate_sha256 deve ser SHA-256 "
+                    f"válido ou null: {cert_sha!r}"
+                )
+
+    deduped_errors = tuple(dict.fromkeys(errors))
+    has_errors = bool(deduped_errors)
+    gm_close = _compute_gm_close_status(
+        payload=root,
+        normalized_commands=normalized_commands,
+        has_blocking_errors=has_errors,
+    )
+
+    return InventoryValidationReport(
+        valid=not has_errors,
+        contract_id=EXPECTED_CONTRACT_ID,
+        schema_version=EXPECTED_SCHEMA_VERSION,
+        phase1_generic_contracts_lock=lock_value,
+        errors=deduped_errors,
+        gm_close_status=gm_close,
+    )
+
+
+def validate_gm45k_readonly_inventory_file(
+    bundle_path: Path,
+    *,
+    schema_path: Path | None = None,
+    repo_root: Path | None = None,
+) -> InventoryValidationReport:
+    """Lê e valida um arquivo JSON de pacote somente leitura GM45K em modo fail-closed."""
+    if not bundle_path.is_file():
+        return InventoryValidationReport(
+            valid=False,
+            contract_id=EXPECTED_CONTRACT_ID,
+            schema_version=EXPECTED_SCHEMA_VERSION,
+            phase1_generic_contracts_lock=EXPECTED_PHASE1_LOCK,
+            errors=(f"FAIL_CLOSED: arquivo de pacote não encontrado: {bundle_path}",),
+            gm_close_status=_compute_gm_close_status(
+                payload={},
+                normalized_commands=(),
+                has_blocking_errors=True,
+            ),
+        )
+
+    try:
+        payload = json.loads(bundle_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return InventoryValidationReport(
+            valid=False,
+            contract_id=EXPECTED_CONTRACT_ID,
+            schema_version=EXPECTED_SCHEMA_VERSION,
+            phase1_generic_contracts_lock=EXPECTED_PHASE1_LOCK,
+            errors=(f"FAIL_CLOSED: JSON malformado em {bundle_path}: {exc}",),
+            gm_close_status=_compute_gm_close_status(
+                payload={},
+                normalized_commands=(),
+                has_blocking_errors=True,
+            ),
+        )
+
+    return validate_gm45k_readonly_inventory_bundle(
+        payload,
+        schema_path=schema_path,
+        repo_root=repo_root,
+    )
+
+
+def _build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Validador CLI offline fail-closed para pacotes de coleta somente leitura "
+            "ADB/Fastboot de GM45K (ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1)."
+        )
+    )
+    parser.add_argument(
+        "bundle",
+        type=Path,
+        help="Caminho para o arquivo JSON do pacote de coleta somente leitura GM45K.",
+    )
+    parser.add_argument(
+        "--schema",
+        type=Path,
+        default=None,
+        help=(
+            "Caminho opcional para o JSON Schema Draft 2020-12 "
+            "(padrão: docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json)."
+        ),
+    )
+    parser.add_argument(
+        "--repo-root",
+        type=Path,
+        default=None,
+        help="Raiz opcional do repositório arkhe-os para auditoria somente leitura de GM-I05.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Emite o relatório estruturado em JSON determinístico na saída padrão.",
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _build_arg_parser().parse_args(argv)
+    report = validate_gm45k_readonly_inventory_file(
+        args.bundle,
+        schema_path=args.schema,
+        repo_root=args.repo_root,
+    )
+
+    if args.as_json:
+        print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2, sort_keys=True))
+    else:
+        status_label = "PASS" if report.valid else "FAIL_CLOSED"
+        print(
+            f"[{status_label}] {report.contract_id} "
+            f"(phase1_lock={report.phase1_generic_contracts_lock})"
+        )
+        for criterion_id, criterion in report.gm_close_status.items():
+            print(f"  - {criterion_id}: {criterion.status}")
+        for err in report.errors:
+            print(f"  ! {err}", file=sys.stderr)
+
+    return 0 if report.valid else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

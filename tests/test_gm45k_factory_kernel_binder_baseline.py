@@ -18,6 +18,8 @@ import copy
 import fnmatch
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +29,9 @@ from jsonschema import Draft202012Validator
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TESTS_DIR = REPO_ROOT / "tests"
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md")
-SCHEMA_REL_PATH = Path("docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json")
+BUNDLE_SCHEMA_REL_PATH = Path("docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json")
+VALIDATOR_SCRIPT_REL_PATH = Path("scripts/verify_gm45k_readonly_inventory.py")
+PHASE1_LOCK_CONTRACT_REL_PATH = Path("docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json")
 CONTRACTS_GUARD_WORKFLOW = REPO_ROOT / ".github/workflows/contracts-guard.yml"
 ANDROID_TEST_GLOB = "test_android*.py"
 GM45K_TEST_GLOB = "test_gm45k*.py"
@@ -442,37 +446,292 @@ def test_gm45k_baseline_fails_closed_on_premature_authorization_claim(
         validate_gm45k_factory_kernel_binder_baseline_contract(tmp_path)
 
 
-EXPECTED_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
-EXPECTED_SCHEMA_ID_URN = "urn:arkhe:os:gm45k:readonly-inventory-bundle:json-schema:0.1.0"
-EXPECTED_SCHEMA_TITLE = "ARKHE-GM45K-READONLY-INVENTORY-BUNDLE-v0.1"
-SHA256_HEX_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
+def _make_valid_gm45k_readonly_bundle(*, full_closure: bool = False) -> dict[str, Any]:
+    """Constrói payload sintético válido de coleta somente leitura GM45K para testes em tmp_path."""
+    bundle: dict[str, Any] = {
+        "schema_version": "gm45k.readonly-inventory-bundle.v0.1",
+        "contract_id": "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1",
+        "collected_at_utc": "2026-12-30T12:00:00Z",
+        "collection_mode": "READ_ONLY_ADB_FASTBOOT",
+        "phase1_generic_contracts_lock": "DEVICE_TARGET_NOT_SELECTED",
+        "device_identity": {
+            "ro.product.model": "GM45K",
+            "ro.product.device": "grizzly",
+            "ro.boot.hardware.revision": "MP1.0",
+            "ro.build.fingerprint": "google/grizzly/grizzly:17/BP1A.260305.001/12345678:user/release-keys",
+            "ro.build.version.release": "17",
+            "ro.build.version.sdk": "37",
+        },
+        "bootloader_state": {
+            "unlocked": "no",
+            "secure": "yes",
+            "ro.boot.verifiedbootstate": "green",
+            "current-slot": "a",
+        },
+        "kernel_evidence": {
+            "uname_a": "Linux localhost 6.12.69-android16-6.12-g111122223333 #1 SMP PREEMPT aarch64",
+            "proc_version": "Linux version 6.12.69-android16-6.12-g111122223333 (build-user@build-host)",
+            "kmi_branch_observed": "android16-6.12" if full_closure else "INDICATED_NOT_RECONCILED",
+            "kernel_commit": "a" * 40 if full_closure else None,
+            "kernel_manifest_sha256": "1" * 64 if full_closure else None,
+            "kmi_symbol_list_sha256": "2" * 64 if full_closure else None,
+        },
+        "commands_executed": [
+            "adb devices -l",
+            "adb shell getprop ro.product.model",
+            "adb shell getprop ro.product.device",
+            "adb shell getprop ro.boot.hardware.revision",
+            "adb shell getprop ro.build.fingerprint",
+            "adb shell getprop ro.boot.verifiedbootstate",
+            "adb shell uname -a",
+            "adb shell cat /proc/version",
+            "fastboot getvar unlocked",
+            "fastboot getvar secure",
+        ],
+        "digests_sha256": {
+            "adb_getprop_summary.txt": "3" * 64,
+            "proc_version.txt": "4" * 64,
+            "fastboot_getvar.txt": "5" * 64,
+        },
+    }
+    if full_closure:
+        bundle["verification_evidence"] = {
+            "dtb_dtbo_sha256": "6" * 64,
+            "vendor_modules_inventory_sha256": "7" * 64,
+            "avb_vbmeta_info_sha256": "8" * 64,
+            "keymint_attestation_sha256": "9" * 64,
+            "boot_control_state_sha256": "a" * 64,
+        }
+        bundle["regulatory_evidence"] = {
+            "jurisdiction": "BR",
+            "anatel_certificate_id": "ANATEL-GM45K-2026-0001",
+            "anatel_certificate_sha256": "b" * 64,
+        }
+    return bundle
 
-EXPECTED_READONLY_COMMANDS: tuple[str, ...] = (
-    "adb devices -l",
-    "adb shell getprop ro.product.model",
-    "adb shell getprop ro.product.device",
-    "adb shell getprop ro.product.board",
-    "adb shell getprop ro.hardware",
-    "adb shell getprop ro.boot.hardware.revision",
-    "adb shell getprop ro.build.fingerprint",
-    "adb shell getprop ro.build.id",
-    "adb shell getprop ro.build.version.release",
-    "adb shell getprop ro.build.version.sdk",
-    "adb shell getprop ro.boot.verifiedbootstate",
-    "adb shell getprop ro.boot.vbmeta.digest",
-    "adb shell getprop ro.boot.slot_suffix",
-    "adb shell uname -a",
-    "adb shell cat /proc/version",
-    "adb shell cat /proc/cmdline",
-    "adb shell lsmod",
-    "fastboot getvar all",
-    "fastboot getvar product",
-    "fastboot getvar current-slot",
-    "fastboot getvar unlocked",
-    "fastboot getvar secure",
-    "fastboot getvar version-bootloader",
-    "fastboot getvar version-baseband",
-)
+
+def _run_gm45k_validator_cli(
+    bundle_path: Path,
+    *,
+    repo_root: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Executa scripts/verify_gm45k_readonly_inventory.py sob python3 -O em modo JSON."""
+    cmd = [
+        sys.executable,
+        "-O",
+        str(REPO_ROOT / VALIDATOR_SCRIPT_REL_PATH),
+        str(bundle_path),
+        "--schema",
+        str(REPO_ROOT / BUNDLE_SCHEMA_REL_PATH),
+        "--json",
+    ]
+    if repo_root is not None:
+        cmd.extend(["--repo-root", str(repo_root)])
+    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+
+def test_gm45k_readonly_inventory_schema_is_closed_draft_2020_12() -> None:
+    """Valida que o JSON Schema Draft 2020-12 existe, é fechado e declara todos os blocos exigidos."""
+    schema_path = REPO_ROOT / BUNDLE_SCHEMA_REL_PATH
+    assert schema_path.is_file()
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+
+    assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
+    assert schema["additionalProperties"] is False
+    for required_field in (
+        "device_identity",
+        "bootloader_state",
+        "kernel_evidence",
+        "commands_executed",
+        "digests_sha256",
+        "phase1_generic_contracts_lock",
+    ):
+        assert required_field in schema["required"]
+        assert required_field in schema["properties"]
+
+    defs = schema["$defs"]
+    for def_name, def_schema in defs.items():
+        if def_schema.get("type") == "object":
+            assert def_schema.get("additionalProperties") is False, (
+                f"$defs.{def_name} deve manter additionalProperties: false"
+            )
+
+    assert defs["DeviceIdentity"]["properties"]["ro.product.model"]["const"] == "GM45K"
+    assert defs["BootloaderState"]["properties"]["unlocked"]["const"] == "no"
+    assert defs["BootloaderState"]["properties"]["secure"]["const"] == "yes"
+    assert schema["properties"]["phase1_generic_contracts_lock"]["const"] == (
+        "DEVICE_TARGET_NOT_SELECTED"
+    )
+
+
+def test_gm45k_readonly_validator_accepts_valid_gm_close_01_bundle_and_preserves_phase1_lock(
+    tmp_path: Path,
+) -> None:
+    """Pacote somente leitura válido fecha GM-CLOSE-01, mantém GM-CLOSE-02..04 BLOCKED e preserva GM-I05."""
+    phase1_before = (REPO_ROOT / PHASE1_LOCK_CONTRACT_REL_PATH).read_text(encoding="utf-8")
+
+    bundle_path = tmp_path / "gm45k_close01_bundle.json"
+    bundle_path.write_text(
+        json.dumps(_make_valid_gm45k_readonly_bundle(full_closure=False), indent=2),
+        encoding="utf-8",
+    )
+
+    proc = _run_gm45k_validator_cli(bundle_path, repo_root=REPO_ROOT)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    report = json.loads(proc.stdout)
+
+    assert report["valid"] is True
+    assert report["errors"] == []
+    assert report["phase1_generic_contracts_lock"] == "DEVICE_TARGET_NOT_SELECTED"
+    assert report["gm_close_status"]["GM-CLOSE-01"]["status"] == "SATISFIED"
+    assert report["gm_close_status"]["GM-CLOSE-02"]["status"] == "BLOCKED"
+    assert report["gm_close_status"]["GM-CLOSE-03"]["status"] == "BLOCKED"
+    assert report["gm_close_status"]["GM-CLOSE-04"]["status"] == "BLOCKED"
+    assert report["gm_close_05_lock"] == "NOT_AUTHORIZED"
+
+    phase1_after = (REPO_ROOT / PHASE1_LOCK_CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    assert phase1_after == phase1_before
+    assert "DEVICE_TARGET_NOT_SELECTED" in phase1_after
+
+
+def test_gm45k_readonly_validator_computes_all_gm_close_01_to_04_deterministically(
+    tmp_path: Path,
+) -> None:
+    """Pacote completo reconciliado satisfaz GM-CLOSE-01..04 deterministicamente sem alterar Fase 1."""
+    bundle_path = tmp_path / "gm45k_full_bundle.json"
+    bundle_path.write_text(
+        json.dumps(_make_valid_gm45k_readonly_bundle(full_closure=True), indent=2),
+        encoding="utf-8",
+    )
+
+    proc_first = _run_gm45k_validator_cli(bundle_path, repo_root=REPO_ROOT)
+    proc_second = _run_gm45k_validator_cli(bundle_path, repo_root=REPO_ROOT)
+    assert proc_first.returncode == 0, proc_first.stdout + proc_first.stderr
+    assert proc_first.stdout == proc_second.stdout
+
+    report = json.loads(proc_first.stdout)
+    assert report["valid"] is True
+    for criterion_id in ("GM-CLOSE-01", "GM-CLOSE-02", "GM-CLOSE-03", "GM-CLOSE-04"):
+        assert report["gm_close_status"][criterion_id]["status"] == "SATISFIED"
+        assert report["gm_close_status"][criterion_id]["missing_requirements"] == []
+    assert report["phase1_generic_contracts_lock"] == "DEVICE_TARGET_NOT_SELECTED"
+
+
+def test_gm45k_readonly_validator_rejects_mutative_commands_and_kmi_deduction(
+    tmp_path: Path,
+) -> None:
+    """Teste guardrail consumidor: rejeita comandos mutativos, bootloader desbloqueado e dedução KMI (GM-I02/I03/I04)."""
+    forbidden_commands = (
+        "fastboot flashing unlock",
+        "fastboot flash boot boot.img",
+        "fastboot erase userdata",
+        "fastboot set_active b",
+        "fastboot --disable-verity flash vbmeta vbmeta.img",
+        "fastboot --disable-verification flash vbmeta vbmeta.img",
+        "adb shell uname -a; fastboot erase misc",
+    )
+    for idx, forbidden_cmd in enumerate(forbidden_commands):
+        payload = _make_valid_gm45k_readonly_bundle(full_closure=False)
+        payload["commands_executed"].append(forbidden_cmd)
+        bundle_path = tmp_path / f"forbidden_cmd_{idx}.json"
+        bundle_path.write_text(json.dumps(payload), encoding="utf-8")
+
+        proc = _run_gm45k_validator_cli(bundle_path, repo_root=REPO_ROOT)
+        assert proc.returncode == 1, f"esperada rejeição fail-closed para {forbidden_cmd!r}"
+        report = json.loads(proc.stdout)
+        assert report["valid"] is False
+        assert any("GM-I03/GM-I04" in err or "GM-I04" in err for err in report["errors"])
+        assert all(
+            report["gm_close_status"][f"GM-CLOSE-0{i}"]["status"] == "BLOCKED" for i in range(1, 5)
+        )
+
+    # Bootloader desbloqueado (unlocked != "no") deve ser rejeitado imediatamente
+    unlocked_payload = _make_valid_gm45k_readonly_bundle(full_closure=False)
+    unlocked_payload["bootloader_state"]["unlocked"] = "yes"
+    unlocked_path = tmp_path / "unlocked_bootloader.json"
+    unlocked_path.write_text(json.dumps(unlocked_payload), encoding="utf-8")
+
+    proc_unlocked = _run_gm45k_validator_cli(unlocked_path, repo_root=REPO_ROOT)
+    assert proc_unlocked.returncode == 1
+    report_unlocked = json.loads(proc_unlocked.stdout)
+    assert report_unlocked["valid"] is False
+    assert any("unlocked" in err for err in report_unlocked["errors"])
+
+    # Dedução proibida de KMI_BRANCH=android17-6.12 a partir de 6.12.69 sem manifesto/símbolos (GM-I02)
+    kmi_deduced_payload = _make_valid_gm45k_readonly_bundle(full_closure=False)
+    kmi_deduced_payload["kernel_evidence"]["proc_version"] = (
+        "Linux version 6.12.69-g111122223333 (build-user@build-host)"
+    )
+    kmi_deduced_payload["kernel_evidence"]["kmi_branch_observed"] = "android17-6.12"
+    kmi_deduced_path = tmp_path / "kmi_deduced_without_manifest.json"
+    kmi_deduced_path.write_text(json.dumps(kmi_deduced_payload), encoding="utf-8")
+
+    proc_kmi = _run_gm45k_validator_cli(kmi_deduced_path, repo_root=REPO_ROOT)
+    assert proc_kmi.returncode == 1
+    report_kmi = json.loads(proc_kmi.stdout)
+    assert report_kmi["valid"] is False
+    assert any("GM-I02" in err and "android17-6.12" in err for err in report_kmi["errors"])
+
+    # Contradição direta: proc_version indica android16-6.12 mas tenta promover android17-6.12 (mesmo com hashes)
+    kmi_contradiction_payload = _make_valid_gm45k_readonly_bundle(full_closure=True)
+    kmi_contradiction_payload["kernel_evidence"]["kmi_branch_observed"] = "android17-6.12"
+    kmi_contradiction_path = tmp_path / "kmi_contradiction_android16.json"
+    kmi_contradiction_path.write_text(json.dumps(kmi_contradiction_payload), encoding="utf-8")
+
+    proc_contradiction = _run_gm45k_validator_cli(kmi_contradiction_path, repo_root=REPO_ROOT)
+    assert proc_contradiction.returncode == 1
+    report_contradiction = json.loads(proc_contradiction.stdout)
+    assert report_contradiction["valid"] is False
+    assert any(
+        "GM-I02" in err and "android16-6.12" in err for err in report_contradiction["errors"]
+    )
+
+
+def test_gm45k_readonly_validator_rejects_schema_tampering_and_phase1_lock_drift(
+    tmp_path: Path,
+) -> None:
+    """Rejeita propriedades extras, digests placeholder, modelo divergente e drift em GM-I05."""
+    base = _make_valid_gm45k_readonly_bundle(full_closure=False)
+
+    # Propriedade extra (additionalProperties: false)
+    extra_prop = copy.deepcopy(base)
+    extra_prop["unexpected_field"] = "forbidden"
+    extra_path = tmp_path / "extra_prop.json"
+    extra_path.write_text(json.dumps(extra_prop), encoding="utf-8")
+    proc_extra = _run_gm45k_validator_cli(extra_path, repo_root=REPO_ROOT)
+    assert proc_extra.returncode == 1
+    assert any("additionalProperties" in err for err in json.loads(proc_extra.stdout)["errors"])
+
+    # Digest SHA-256 placeholder (64 zeros)
+    zero_digest = copy.deepcopy(base)
+    zero_digest["digests_sha256"]["proc_version.txt"] = "0" * 64
+    zero_path = tmp_path / "zero_digest.json"
+    zero_path.write_text(json.dumps(zero_digest), encoding="utf-8")
+    proc_zero = _run_gm45k_validator_cli(zero_path, repo_root=REPO_ROOT)
+    assert proc_zero.returncode == 1
+    assert any("placeholder" in err for err in json.loads(proc_zero.stdout)["errors"])
+
+    # Modelo físico diferente de GM45K
+    wrong_model = copy.deepcopy(base)
+    wrong_model["device_identity"]["ro.product.model"] = "PIXEL_OTHER"
+    wrong_model_path = tmp_path / "wrong_model.json"
+    wrong_model_path.write_text(json.dumps(wrong_model), encoding="utf-8")
+    proc_model = _run_gm45k_validator_cli(wrong_model_path, repo_root=REPO_ROOT)
+    assert proc_model.returncode == 1
+    assert any("ro.product.model" in err for err in json.loads(proc_model.stdout)["errors"])
+
+    # Tentativa de alterar DEVICE_TARGET_NOT_SELECTED no pacote (GM-I05)
+    lock_drift = copy.deepcopy(base)
+    lock_drift["phase1_generic_contracts_lock"] = "GM45K_SELECTED"
+    lock_drift_path = tmp_path / "lock_drift.json"
+    lock_drift_path.write_text(json.dumps(lock_drift), encoding="utf-8")
+    proc_lock = _run_gm45k_validator_cli(lock_drift_path, repo_root=REPO_ROOT)
+    assert proc_lock.returncode == 1
+    assert any("GM-I05" in err for err in json.loads(proc_lock.stdout)["errors"])
+
+
+EXPECTED_SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+SHA256_LITERAL_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
 
 
 def _strict_no_duplicate_keys_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -504,15 +763,15 @@ def _collect_unclosed_object_paths(node: Any, path: str = "$") -> list[str]:
 
 def validate_gm45k_readonly_inventory_schema(repo_root: Path) -> dict[str, Any]:
     """Valida docs/contracts/gm45k-readonly-inventory-bundle-v0.1.schema.json em modo fail-closed."""
-    schema_path = repo_root / SCHEMA_REL_PATH
+    schema_path = repo_root / BUNDLE_SCHEMA_REL_PATH
     if not schema_path.is_file():
-        raise ValueError(f"FAIL_CLOSED: schema JSON ausente: {SCHEMA_REL_PATH.as_posix()}")
+        raise ValueError(f"FAIL_CLOSED: schema JSON ausente: {BUNDLE_SCHEMA_REL_PATH.as_posix()}")
 
     raw_text = schema_path.read_text(encoding="utf-8")
     if not raw_text.strip():
-        raise ValueError(f"FAIL_CLOSED: schema JSON vazio: {SCHEMA_REL_PATH.as_posix()}")
+        raise ValueError(f"FAIL_CLOSED: schema JSON vazio: {BUNDLE_SCHEMA_REL_PATH.as_posix()}")
 
-    if SHA256_HEX_RE.search(raw_text):
+    if SHA256_LITERAL_RE.search(raw_text):
         raise ValueError(
             "FAIL_CLOSED: hash SHA-256 literal/fabricado detectado no arquivo de schema"
         )
@@ -521,7 +780,7 @@ def validate_gm45k_readonly_inventory_schema(repo_root: Path) -> dict[str, Any]:
         schema = json.loads(raw_text, object_pairs_hook=_strict_no_duplicate_keys_hook)
     except json.JSONDecodeError as exc:
         raise ValueError(
-            f"FAIL_CLOSED: JSON inválido em {SCHEMA_REL_PATH.as_posix()}: {exc}"
+            f"FAIL_CLOSED: JSON inválido em {BUNDLE_SCHEMA_REL_PATH.as_posix()}: {exc}"
         ) from exc
 
     if not isinstance(schema, dict):
@@ -530,338 +789,138 @@ def validate_gm45k_readonly_inventory_schema(repo_root: Path) -> dict[str, Any]:
     errors: list[str] = []
     if schema.get("$schema") != EXPECTED_SCHEMA_DRAFT:
         errors.append(f"$schema inválido: esperado {EXPECTED_SCHEMA_DRAFT!r}")
-    if schema.get("$id") != EXPECTED_SCHEMA_ID_URN:
-        errors.append(f"$id inválido: esperado {EXPECTED_SCHEMA_ID_URN!r}")
-    if schema.get("title") != EXPECTED_SCHEMA_TITLE:
-        errors.append(f"title inválido: esperado {EXPECTED_SCHEMA_TITLE!r}")
 
     unclosed = _collect_unclosed_object_paths(schema)
     if unclosed:
         errors.append(f"objetos sem additionalProperties=false: {', '.join(unclosed)}")
 
-    allowed_cmds = schema.get("$defs", {}).get("allowedReadOnlyCommand", {}).get("enum", [])
-    if tuple(allowed_cmds) != EXPECTED_READONLY_COMMANDS:
-        errors.append(
-            "lista allowedReadOnlyCommand divergente dos 24 comandos somente leitura da Seção 6.1"
-        )
-
-    contract_path = repo_root / CONTRACT_REL_PATH
-    if contract_path.is_file():
-        contract_text = contract_path.read_text(encoding="utf-8")
-        for cmd in EXPECTED_READONLY_COMMANDS:
-            if f"`{cmd}`" not in contract_text:
-                errors.append(f"comando somente leitura ausente no documento normativo pai: {cmd}")
-
-    try:
-        Draft202012Validator.check_schema(schema)
-    except Exception as exc:  # pragma: no cover - proteção fail-closed de meta-schema
-        errors.append(f"meta-schema Draft 2020-12 inválido: {exc}")
-
     if errors:
-        joined = "\n - ".join(errors)
-        raise ValueError(f"FAIL_CLOSED: violação de {SCHEMA_REL_PATH.as_posix()}:\n - {joined}")
+        raise ValueError("FAIL_CLOSED: schema GM45K inválido:\n- " + "\n- ".join(errors))
 
+    Draft202012Validator.check_schema(schema)
     return schema
 
 
-def _valid_template_draft_payload() -> dict[str, Any]:
-    """Constrói payload positivo TEMPLATE_DRAFT sem digests SHA-256 fabricados."""
-    return {
-        "schema_id": "ARKHE-GM45K-READONLY-INVENTORY-BUNDLE-v0.1",
-        "schema_version": "0.1.0",
-        "contract_id": "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1",
-        "bundle_id": "gm45k-template-draft-001",
-        "collected_at_utc": "2026-12-30T12:00:00Z",
-        "collection_mode": "READ_ONLY",
-        "evidence_origin": "TEMPLATE_DRAFT",
-        "reference_device": {
-            "product": "GOOGLE_PIXEL_11_PRO",
-            "model": "GM45K",
-            "codename": "GRIZZLY",
-            "soc_platform": "MALIBU",
-            "android_version": "17",
-            "api_level": 37,
-            "regulatory_jurisdiction": "BR",
-        },
-        "adb_device_identity": {
-            "adb_devices_l": "REDACTED_SERIAL device product:grizzly model:GM45K device:grizzly",
-            "ro_product_model": "GM45K",
-            "ro_product_device": "grizzly",
-            "ro_product_board": "malibu",
-            "ro_hardware": "grizzly",
-            "ro_boot_hardware_revision": "PENDING_DIRECT_COLLECTION",
-            "ro_build_fingerprint": "PENDING_DIRECT_COLLECTION",
-            "ro_build_id": "PENDING_DIRECT_COLLECTION",
-            "ro_build_version_release": "17",
-            "ro_build_version_sdk": "37",
-            "ro_boot_verifiedbootstate": "green",
-            "ro_boot_vbmeta_digest": "PENDING_DIRECT_COLLECTION",
-            "ro_boot_slot_suffix": "_a",
-        },
-        "adb_kernel_gki": {
-            "uname_a": "PENDING_DIRECT_COLLECTION",
-            "proc_version": "PENDING_DIRECT_COLLECTION",
-            "proc_cmdline_sanitized": "PENDING_DIRECT_COLLECTION",
-            "cmdline_sanitization_applied": True,
-            "lsmod_accessible": False,
-            "lsmod": [],
-        },
-        "fastboot_vars": {
-            "getvar_all_sanitized": "PENDING_DIRECT_COLLECTION",
-            "product": "grizzly",
-            "current_slot": "a",
-            "unlocked": "no",
-            "secure": "yes",
-            "version_bootloader": "PENDING_DIRECT_COLLECTION",
-            "version_baseband": "PENDING_DIRECT_COLLECTION",
-        },
-        "executed_commands": [
-            "adb devices -l",
-            "adb shell getprop ro.product.model",
-            "fastboot getvar unlocked",
-        ],
-        "epistemic_locks": {
-            "kmi_branch_status": "INDICATED_NOT_RECONCILED",
-            "kmi_branch_deduced_from_android17": False,
-            "gki_modification": "NOT_AUTHORIZED",
-            "firmware_modification": "NOT_AUTHORIZED",
-            "aidl_implementation": "NOT_AUTHORIZED",
-            "phase1_generic_contracts": "DEVICE_TARGET_NOT_SELECTED",
-            "freeze": "NOT_AUTHORIZED",
-        },
-        "integrity": {
-            "hash_algorithm": "SHA-256",
-            "bundle_sha256": "PENDING_DIRECT_COLLECTION",
-            "artifacts": [
-                {
-                    "path": "adb/getprop_summary.txt",
-                    "sha256": "PENDING_DIRECT_COLLECTION",
-                }
-            ],
-            "redaction_applied": True,
-        },
-    }
-
-
-def _valid_direct_hardware_payload(*, lsmod_accessible: bool = True) -> dict[str, Any]:
-    """Constrói payload positivo DIRECT_HARDWARE_READONLY para teste estrutural do schema."""
-    sample_digest_a = "a" * 64
-    sample_digest_b = "b" * 64
-    sample_digest_c = "c" * 64
-    commands = list(EXPECTED_READONLY_COMMANDS)
-    if not lsmod_accessible:
-        commands.remove("adb shell lsmod")
-
-    payload = _valid_template_draft_payload()
-    payload["bundle_id"] = "gm45k-direct-readonly-001"
-    payload["evidence_origin"] = "DIRECT_HARDWARE_READONLY"
-    payload["adb_device_identity"]["ro_boot_hardware_revision"] = "MP1.0"
-    payload["adb_device_identity"]["ro_build_fingerprint"] = (
-        "google/grizzly/grizzly:17/BP3A.260805.001/12345678:user/release-keys"
-    )
-    payload["adb_device_identity"]["ro_build_id"] = "BP3A.260805.001"
-    payload["adb_device_identity"]["ro_boot_vbmeta_digest"] = sample_digest_a
-    payload["adb_kernel_gki"]["uname_a"] = (
-        "Linux localhost 6.12.69-android16-0-g000000000000 #1 SMP PREEMPT aarch64 Toybox"
-    )
-    payload["adb_kernel_gki"]["proc_version"] = (
-        "Linux version 6.12.69-android16-0-g000000000000 (build-user@build-host)"
-    )
-    payload["adb_kernel_gki"]["proc_cmdline_sanitized"] = (
-        "androidboot.verifiedbootstate=green androidboot.slot_suffix=_a serialno=REDACTED"
-    )
-    payload["adb_kernel_gki"]["lsmod_accessible"] = lsmod_accessible
-    payload["adb_kernel_gki"]["lsmod"] = (
-        ["vendor_mod_example 16384 0 - Live 0x0000000000000000"] if lsmod_accessible else []
-    )
-    payload["fastboot_vars"]["getvar_all_sanitized"] = (
-        "product: grizzly\ncurrent-slot: a\nunlocked: no\nsecure: yes\nserialno: REDACTED"
-    )
-    payload["fastboot_vars"]["version_bootloader"] = "grizzly-17.0-0000001"
-    payload["fastboot_vars"]["version_baseband"] = "g5400-00001-260805"
-    payload["executed_commands"] = commands
-    payload["integrity"]["bundle_sha256"] = sample_digest_b
-    payload["integrity"]["artifacts"] = [
-        {
-            "path": "adb/getprop_summary.txt",
-            "sha256": sample_digest_c,
-        }
-    ]
-    return payload
-
-
 def test_gm45k_readonly_inventory_schema_fail_closed() -> None:
-    """Teste consumidor obrigatório: valida o JSON Schema GM45K e payloads positivos via jsonschema."""
+    """Valida o meta-schema Draft 2020-12 fechado e aceita payloads válidos de GM-CLOSE-01..04."""
     schema = validate_gm45k_readonly_inventory_schema(REPO_ROOT)
     validator = Draft202012Validator(schema)
 
-    for label, payload in (
-        ("TEMPLATE_DRAFT", _valid_template_draft_payload()),
-        (
-            "DIRECT_HARDWARE_READONLY (lsmod=true)",
-            _valid_direct_hardware_payload(lsmod_accessible=True),
-        ),
-        (
-            "DIRECT_HARDWARE_READONLY (lsmod=false)",
-            _valid_direct_hardware_payload(lsmod_accessible=False),
-        ),
-    ):
-        errors = sorted(validator.iter_errors(payload), key=lambda err: list(err.path))
-        assert errors == [], f"payload positivo {label} rejeitado pelo schema: {errors}"
+    for full_closure in (False, True):
+        payload = _make_valid_gm45k_readonly_bundle(full_closure=full_closure)
+        errors = list(validator.iter_errors(payload))
+        assert not errors, (
+            f"payload válido (full_closure={full_closure}) falhou no schema: "
+            + "; ".join(err.message for err in errors)
+        )
 
 
 def test_gm45k_readonly_inventory_schema_fails_closed_when_removed(tmp_path: Path) -> None:
-    """Remoção do arquivo de schema JSON deve falhar imediatamente em modo fail-closed."""
-    with pytest.raises(ValueError, match="FAIL_CLOSED: schema JSON ausente"):
+    """A ausência do schema deve falhar fechado imediatamente."""
+    with pytest.raises(ValueError, match="schema JSON ausente"):
         validate_gm45k_readonly_inventory_schema(tmp_path)
 
 
-def test_gm45k_readonly_inventory_schema_fails_closed_when_object_unclosed(tmp_path: Path) -> None:
-    """Remover additionalProperties=false de qualquer objeto do schema deve falhar fechado."""
-    target = tmp_path / SCHEMA_REL_PATH
-    target.parent.mkdir(parents=True, exist_ok=True)
-    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
-    schema["$defs"]["fastbootVars"]["additionalProperties"] = True
-    target.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+def test_gm45k_readonly_inventory_schema_fails_closed_when_object_unclosed(
+    tmp_path: Path,
+) -> None:
+    """Qualquer objeto com additionalProperties diferente de false deve falhar fechado."""
+    schema = json.loads((REPO_ROOT / BUNDLE_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    schema["$defs"]["BootloaderState"]["additionalProperties"] = True
+
+    schema_copy = tmp_path / BUNDLE_SCHEMA_REL_PATH
+    schema_copy.parent.mkdir(parents=True, exist_ok=True)
+    schema_copy.write_text(json.dumps(schema, indent=2), encoding="utf-8")
 
     with pytest.raises(ValueError, match="additionalProperties=false"):
         validate_gm45k_readonly_inventory_schema(tmp_path)
 
 
-def _mutate_payload(
-    base_kind: str,
-    mutation: str,
-) -> dict[str, Any]:
-    """Aplica mutação negativa específica sobre um payload válido."""
-    payload = (
-        _valid_template_draft_payload()
-        if base_kind == "draft"
-        else _valid_direct_hardware_payload(lsmod_accessible=True)
-    )
-    mutated = copy.deepcopy(payload)
-
-    if mutation == "extra_root_field":
-        mutated["unexpected_field"] = "forbidden"
-    elif mutation == "extra_fastboot_field":
-        mutated["fastboot_vars"]["unexpected_var"] = "forbidden"
-    elif mutation == "extra_epistemic_field":
-        mutated["epistemic_locks"]["unexpected_lock"] = "forbidden"
-    elif mutation == "forbidden_cmd_unlock":
-        mutated["executed_commands"].append("fastboot flashing unlock")
-    elif mutation == "forbidden_cmd_flash":
-        mutated["executed_commands"].append("fastboot flash boot boot.img")
-    elif mutation == "forbidden_cmd_erase":
-        mutated["executed_commands"].append("fastboot erase userdata")
-    elif mutation == "forbidden_cmd_set_active":
-        mutated["executed_commands"].append("fastboot set_active b")
-    elif mutation == "forbidden_cmd_disable_verity":
-        mutated["executed_commands"].append("fastboot --disable-verity flash vbmeta vbmeta.img")
-    elif mutation == "bootloader_unlocked":
-        mutated["fastboot_vars"]["unlocked"] = "yes"
-    elif mutation == "fastboot_not_secure":
-        mutated["fastboot_vars"]["secure"] = "no"
-    elif mutation == "verifiedbootstate_orange":
-        mutated["adb_device_identity"]["ro_boot_verifiedbootstate"] = "orange"
-    elif mutation == "wrong_reference_model":
-        mutated["reference_device"]["model"] = "PIXEL_OTHER"
-    elif mutation == "wrong_adb_model":
-        mutated["adb_device_identity"]["ro_product_model"] = "PIXEL_OTHER"
-    elif mutation == "wrong_api_level":
-        mutated["reference_device"]["api_level"] = 36
-    elif mutation == "collection_mode_read_write":
-        mutated["collection_mode"] = "READ_WRITE"
-    elif mutation == "fabricated_sha256_in_draft":
-        mutated["integrity"]["bundle_sha256"] = "0" * 64
-    elif mutation == "fabricated_vbmeta_in_draft":
-        mutated["adb_device_identity"]["ro_boot_vbmeta_digest"] = "1" * 64
-    elif mutation == "pending_sha256_in_direct":
-        mutated["integrity"]["bundle_sha256"] = "PENDING_DIRECT_COLLECTION"
-    elif mutation == "pending_artifact_sha256_in_direct":
-        mutated["integrity"]["artifacts"][0]["sha256"] = "PENDING_DIRECT_COLLECTION"
-    elif mutation == "pending_vbmeta_in_direct":
-        mutated["adb_device_identity"]["ro_boot_vbmeta_digest"] = "PENDING_DIRECT_COLLECTION"
-    elif mutation == "incomplete_commands_direct_lsmod_true":
-        mutated["executed_commands"].remove("adb shell lsmod")
-    elif mutation == "lsmod_non_empty_when_inaccessible":
-        mutated["adb_kernel_gki"]["lsmod_accessible"] = False
-        mutated["adb_kernel_gki"]["lsmod"] = ["mod_a 1024 0 - Live 0x0"]
-    elif mutation == "cmdline_not_sanitized":
-        mutated["adb_kernel_gki"]["cmdline_sanitization_applied"] = False
-    elif mutation == "redaction_not_applied":
-        mutated["integrity"]["redaction_applied"] = False
-    elif mutation == "artifact_path_traversal":
-        mutated["integrity"]["artifacts"][0]["path"] = "../outside.txt"
-    elif mutation == "artifact_absolute_path":
-        mutated["integrity"]["artifacts"][0]["path"] = "/etc/passwd"
-    elif mutation == "kmi_deduced_from_android17":
-        mutated["epistemic_locks"]["kmi_branch_deduced_from_android17"] = True
-    elif mutation == "kmi_branch_android17_claim":
-        mutated["epistemic_locks"]["kmi_branch_status"] = "android17-6.12"
-    elif mutation == "gki_modification_authorized":
-        mutated["epistemic_locks"]["gki_modification"] = "AUTHORIZED"
-    elif mutation == "firmware_modification_authorized":
-        mutated["epistemic_locks"]["firmware_modification"] = "AUTHORIZED"
-    elif mutation == "aidl_implementation_authorized":
-        mutated["epistemic_locks"]["aidl_implementation"] = "AUTHORIZED"
-    elif mutation == "phase1_device_selected":
-        mutated["epistemic_locks"]["phase1_generic_contracts"] = "GM45K_SELECTED"
-    elif mutation == "freeze_authorized":
-        mutated["epistemic_locks"]["freeze"] = "AUTHORIZED"
-    else:  # pragma: no cover - guarda defensiva do parametrizador
-        raise ValueError(f"mutação desconhecida: {mutation}")
-
-    return mutated
-
-
 @pytest.mark.parametrize(
-    ("base_kind", "mutation"),
+    ("full_closure", "mutation"),
     [
-        ("draft", "extra_root_field"),
-        ("draft", "extra_fastboot_field"),
-        ("draft", "extra_epistemic_field"),
-        ("draft", "forbidden_cmd_unlock"),
-        ("draft", "forbidden_cmd_flash"),
-        ("draft", "forbidden_cmd_erase"),
-        ("draft", "forbidden_cmd_set_active"),
-        ("draft", "forbidden_cmd_disable_verity"),
-        ("draft", "bootloader_unlocked"),
-        ("draft", "fastboot_not_secure"),
-        ("draft", "verifiedbootstate_orange"),
-        ("draft", "wrong_reference_model"),
-        ("draft", "wrong_adb_model"),
-        ("draft", "wrong_api_level"),
-        ("draft", "collection_mode_read_write"),
-        ("draft", "fabricated_sha256_in_draft"),
-        ("draft", "fabricated_vbmeta_in_draft"),
-        ("direct", "pending_sha256_in_direct"),
-        ("direct", "pending_artifact_sha256_in_direct"),
-        ("direct", "pending_vbmeta_in_direct"),
-        ("direct", "incomplete_commands_direct_lsmod_true"),
-        ("direct", "lsmod_non_empty_when_inaccessible"),
-        ("draft", "cmdline_not_sanitized"),
-        ("draft", "redaction_not_applied"),
-        ("draft", "artifact_path_traversal"),
-        ("draft", "artifact_absolute_path"),
-        ("draft", "kmi_deduced_from_android17"),
-        ("draft", "kmi_branch_android17_claim"),
-        ("draft", "gki_modification_authorized"),
-        ("draft", "firmware_modification_authorized"),
-        ("draft", "aidl_implementation_authorized"),
-        ("draft", "phase1_device_selected"),
-        ("draft", "freeze_authorized"),
+        (False, "extra_root_property"),
+        (False, "extra_device_identity_property"),
+        (False, "extra_bootloader_property"),
+        (False, "extra_kernel_evidence_property"),
+        (True, "extra_verification_property"),
+        (True, "extra_regulatory_property"),
+        (False, "wrong_schema_version"),
+        (False, "wrong_contract_id"),
+        (False, "invalid_utc_timestamp"),
+        (False, "wrong_collection_mode"),
+        (False, "phase1_lock_drift"),
+        (False, "wrong_model"),
+        (False, "bootloader_unlocked"),
+        (False, "bootloader_insecure"),
+        (False, "invalid_verified_boot_state"),
+        (False, "invalid_current_slot"),
+        (False, "invalid_slot_suffix"),
+        (False, "empty_commands_executed"),
+        (False, "empty_digests_sha256"),
+        (True, "invalid_kernel_commit"),
+        (True, "invalid_manifest_sha256"),
+        (True, "wrong_regulatory_jurisdiction"),
     ],
 )
 def test_gm45k_readonly_inventory_schema_rejects_invalid_payloads(
-    base_kind: str,
+    full_closure: bool,
     mutation: str,
 ) -> None:
-    """Payloads inválidos ou violadores de GM-I01..GM-I05/GM-CLOSE-01 devem ser rejeitados."""
+    """Payloads inválidos ou violadores de fechamento estrutural devem ser rejeitados pelo schema."""
     schema = validate_gm45k_readonly_inventory_schema(REPO_ROOT)
     validator = Draft202012Validator(schema)
-    invalid_payload = _mutate_payload(base_kind, mutation)
+    payload = _make_valid_gm45k_readonly_bundle(full_closure=full_closure)
 
-    errors = list(validator.iter_errors(invalid_payload))
-    assert errors, f"payload inválido ({base_kind}/{mutation}) foi aceito indevidamente pelo schema"
+    if mutation == "extra_root_property":
+        payload["unexpected_root_field"] = "forbidden"
+    elif mutation == "extra_device_identity_property":
+        payload["device_identity"]["unexpected"] = "forbidden"
+    elif mutation == "extra_bootloader_property":
+        payload["bootloader_state"]["unexpected"] = "forbidden"
+    elif mutation == "extra_kernel_evidence_property":
+        payload["kernel_evidence"]["unexpected"] = "forbidden"
+    elif mutation == "extra_verification_property":
+        payload["verification_evidence"]["unexpected"] = "forbidden"
+    elif mutation == "extra_regulatory_property":
+        payload["regulatory_evidence"]["unexpected"] = "forbidden"
+    elif mutation == "wrong_schema_version":
+        payload["schema_version"] = "gm45k.readonly-inventory-bundle.v9.9"
+    elif mutation == "wrong_contract_id":
+        payload["contract_id"] = "UNKNOWN-CONTRACT"
+    elif mutation == "invalid_utc_timestamp":
+        payload["collected_at_utc"] = "2026-12-30 12:00:00"
+    elif mutation == "wrong_collection_mode":
+        payload["collection_mode"] = "READ_WRITE_FLASH"
+    elif mutation == "phase1_lock_drift":
+        payload["phase1_generic_contracts_lock"] = "GM45K_SELECTED"
+    elif mutation == "wrong_model":
+        payload["device_identity"]["ro.product.model"] = "PIXEL_OTHER"
+    elif mutation == "bootloader_unlocked":
+        payload["bootloader_state"]["unlocked"] = "yes"
+    elif mutation == "bootloader_insecure":
+        payload["bootloader_state"]["secure"] = "no"
+    elif mutation == "invalid_verified_boot_state":
+        payload["bootloader_state"]["ro.boot.verifiedbootstate"] = "purple"
+    elif mutation == "invalid_current_slot":
+        payload["bootloader_state"]["current-slot"] = "c"
+    elif mutation == "invalid_slot_suffix":
+        payload["device_identity"]["ro.boot.slot_suffix"] = "_c"
+    elif mutation == "empty_commands_executed":
+        payload["commands_executed"] = []
+    elif mutation == "empty_digests_sha256":
+        payload["digests_sha256"] = {}
+    elif mutation == "invalid_kernel_commit":
+        payload["kernel_evidence"]["kernel_commit"] = "not-a-sha1"
+    elif mutation == "invalid_manifest_sha256":
+        payload["kernel_evidence"]["kernel_manifest_sha256"] = "not-a-sha256"
+    elif mutation == "wrong_regulatory_jurisdiction":
+        payload["regulatory_evidence"]["jurisdiction"] = "US"
+    else:
+        raise AssertionError(f"mutação não mapeada: {mutation}")
+
+    errors = list(validator.iter_errors(payload))
+    assert errors, f"payload inválido ({mutation}) foi aceito indevidamente pelo schema"
 
 
 def _discover_suites_on_disk(glob_pattern: str) -> list[str]:

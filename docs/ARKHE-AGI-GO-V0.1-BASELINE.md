@@ -305,7 +305,7 @@ A bijeção estrita (`legacy_id -> canonical_id`) entre os identificadores de `#
 | --- | --- | --- |
 | `AGI-GO-I01` | `AGI-GO-I01` | Não-amplificação de autoridade e identidade sem autoridade implícita (`AGI-GO-IDENTITY-LINEAGE-001`) |
 | `AGI-GO-I02` | `AGI-GO-I02` | Separação estrita cognição/autoridade |
-| `AGI-GO-I08` | `AGI-GO-I03` | Isolamento estrito entre agentes, contexto e memória (`M22`, `AGI-GO-RESOURCE-GOVERNANCE-001` v0.2) |
+| `AGI-GO-I08` | `AGI-GO-I03` | Isolamento estrito entre agentes, contexto e memória (`M22`, `AGI-GO-RESOURCE-GOVERNANCE-001`) |
 | `AGI-GO-I03` | `AGI-GO-I04` | Genealogia e linhagem imutáveis (`AOS-IDENTITY-BINDING-001`) |
 | `AGI-GO-I04` | `AGI-GO-I05` | Conservação linear de orçamento por linhagem (`B_descendentes <= B_linhagem`, `AGI-GO-RESOURCE-GOVERNANCE-001`) |
 | `AGI-GO-I05` | `AGI-GO-I06` | Intenção durável pré-despacho (`INTENT_DURABLE`, `AOS-EFFECT-001`) |
@@ -316,5 +316,5 @@ A bijeção estrita (`legacy_id -> canonical_id`) entre os identificadores de `#
 | `AGI-GO-I10` | `AGI-GO-I11` | Contenção fora de banda (`M23`/`M27`) e revogação monotônica |
 | `AGI-GO-I12` | `AGI-GO-I12` | Honestidade epistêmica e trava `F0` (`IMPLEMENTATION = NOT_AUTHORIZED`) |
 
-Para decisões arquiteturais (`D-001..D-008`), o mapeamento bijetivo de transição preserva `D-001 -> D-001`, `D-004..D-008 -> D-004..D-008` e reconcilia a inversão entre desacoplamento cognitivo/inferência e composição imutável (`D-003 -> D-002` e `D-002 -> D-003`), alinhando `D-001`/`D-002` ao desacoplamento entre plano de controle Go e runtime de inferência em `AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json`.
+Para decisões arquiteturais (`D-001..D-008`), o mapeamento bijetivo de transição preserva `D-001 -> D-001`, `D-004..D-008 -> D-004..D-008` e reconcilia a inversão entre desacoplamento cognitivo/inferência e composição imutável (`D-003 -> D-002` e `D-002 -> D-003`), alinhando `D-001`/`D-002` ao desacoplamento entre plano de controle Go e runtime de inferência em `AGI-GO-RESOURCE-GOVERNANCE-001.schema.json`.
 

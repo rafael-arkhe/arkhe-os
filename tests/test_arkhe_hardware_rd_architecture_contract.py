@@ -1,0 +1,917 @@
+"""Suíte consumidora fail-closed para ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.
+
+Valida o contrato raiz JSON Schema Draft 2020-12
+`docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json` e seus `$defs`
+embutidos de segurança laboratorial (HSE), metrologia/calibração, ensaio
+independente e proveniência/PI usando apenas a biblioteca padrão do Python +
+`pytest` (com validação cruzada opcional via `jsonschema` quando instalado no CI),
+garantindo:
+- fechamento recursivo de objetos estruturais (`additionalProperties: false`);
+- presença e vinculação efetiva dos quatro `$defs` embutidos (`LaboratoryHseSafetySpec`,
+  `MetrologyCalibrationSpec`, `IndependentTestingSpec` e `ProvenanceIpSpec`);
+- composição somente leitura por `$ref` com `docs/contracts/AOS-PROVENANCE-001.schema.json`;
+- distinção explícita entre travas físicas HSE e e-stop em software
+  (`hardware_stop_sink_contract.rs`);
+- bloqueio fail-closed de autovalidação, autocalibração, autoatestação e de qualquer
+  autoridade de aprovação, dispensa ou mutação pelo AACA.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+try:
+    import jsonschema
+    from referencing import Registry, Resource
+except ImportError:  # pragma: no cover - ambiente local sem jsonschema usa avaliador stdlib
+    jsonschema = None  # type: ignore[assignment]
+    Registry = None  # type: ignore[assignment,misc]
+    Resource = None  # type: ignore[assignment,misc]
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json")
+PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
+
+EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+EXPECTED_SCHEMA_ID = (
+    "https://arkhe.computer/schemas/hardware-rd/v0.1/"
+    "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json"
+)
+EXPECTED_PROVENANCE_REF = "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+REQUIRED_EMBEDDED_DEFS: tuple[str, ...] = (
+    "AuthorityBoundary",
+    "LaboratoryHseSafetySpec",
+    "MetrologyCalibrationSpec",
+    "IndependentTestingSpec",
+    "ProvenanceIpSpec",
+)
+
+
+def _json_equal(left: Any, right: Any) -> bool:
+    """Compara valores JSON preservando distinção estrita entre bool e int/float."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return isinstance(left, bool) and isinstance(right, bool) and left is right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return left == right
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            _json_equal(a, b) for a, b in zip(left, right, strict=True)
+        )
+    if isinstance(left, dict):
+        if set(left.keys()) != set(right.keys()):
+            return False
+        return all(_json_equal(left[k], right[k]) for k in left)
+    return bool(left == right)
+
+
+def _matches_json_type(value: Any, expected_type: str) -> bool:
+    """Valida o tipo primitivo JSON Schema excluindo bool de integer/number."""
+    if expected_type == "null":
+        return value is None
+    if expected_type == "boolean":
+        return isinstance(value, bool)
+    if expected_type == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected_type == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if expected_type == "string":
+        return isinstance(value, str)
+    if expected_type == "array":
+        return isinstance(value, list)
+    if expected_type == "object":
+        return isinstance(value, dict)
+    return False
+
+
+def _resolve_json_pointer(root_schema: dict[str, Any], pointer: str) -> dict[str, Any]:
+    """Resolve ponteiro JSON local (`#/$defs/...`) em modo fail-closed."""
+    if not pointer.startswith("#/"):
+        raise ValueError(f"FAIL_CLOSED: ponteiro JSON não suportado: {pointer!r}")
+    current: Any = root_schema
+    for raw_part in pointer[2:].split("/"):
+        part = raw_part.replace("~1", "/").replace("~0", "~")
+        if not isinstance(current, dict) or part not in current:
+            raise ValueError(f"FAIL_CLOSED: referência local inexistente: {pointer!r}")
+        current = current[part]
+    if not isinstance(current, dict):
+        raise ValueError(f"FAIL_CLOSED: alvo de referência não é objeto de schema: {pointer!r}")
+    return current
+
+
+def _parse_strict_rfc3339_utc(value: str) -> datetime | None:
+    """Analisa timestamp RFC 3339 UTC estrito (ex.: rejeita 2026-02-30)."""
+    if not value.endswith("Z"):
+        return None
+    try:
+        return datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError:
+        return None
+
+
+def evaluate_schema(
+    instance: Any,
+    subschema: dict[str, Any],
+    *,
+    root_schema: dict[str, Any],
+    registry: dict[str, dict[str, Any]],
+    path: str = "$",
+) -> list[str]:
+    """Avaliador JSON Schema Draft 2020-12 em Python stdlib (fail-closed)."""
+    errors: list[str] = []
+
+    if "$ref" in subschema:
+        ref = subschema["$ref"]
+        if not isinstance(ref, str):
+            return [f"{path}: $ref inválido {ref!r}"]
+        if ref.startswith("#/"):
+            target = _resolve_json_pointer(root_schema, ref)
+            errors.extend(
+                evaluate_schema(
+                    instance,
+                    target,
+                    root_schema=root_schema,
+                    registry=registry,
+                    path=path,
+                )
+            )
+        elif ref in registry:
+            target_root = registry[ref]
+            errors.extend(
+                evaluate_schema(
+                    instance,
+                    target_root,
+                    root_schema=target_root,
+                    registry=registry,
+                    path=path,
+                )
+            )
+        else:
+            return [f"{path}: $ref externo não registrado em modo offline: {ref!r}"]
+
+    if "type" in subschema:
+        expected = subschema["type"]
+        allowed_types = [expected] if isinstance(expected, str) else list(expected)
+        if not any(_matches_json_type(instance, t) for t in allowed_types):
+            errors.append(
+                f"{path}: tipo inválido (esperado {expected!r}, obtido {type(instance).__name__})"
+            )
+            return errors
+
+    if "const" in subschema and not _json_equal(instance, subschema["const"]):
+        errors.append(
+            f"{path}: valor divergente de const {subschema['const']!r} (obtido {instance!r})"
+        )
+
+    if "enum" in subschema:
+        if not any(_json_equal(instance, candidate) for candidate in subschema["enum"]):
+            errors.append(
+                f"{path}: valor {instance!r} fora do enum permitido {subschema['enum']!r}"
+            )
+
+    if "not" in subschema:
+        not_errors = evaluate_schema(
+            instance,
+            subschema["not"],
+            root_schema=root_schema,
+            registry=registry,
+            path=path,
+        )
+        if not not_errors:
+            errors.append(f"{path}: valor {instance!r} proibido por restrição 'not'")
+
+    if isinstance(instance, str):
+        if "minLength" in subschema and len(instance) < subschema["minLength"]:
+            errors.append(f"{path}: comprimento menor que minLength={subschema['minLength']}")
+        if "maxLength" in subschema and len(instance) > subschema["maxLength"]:
+            errors.append(f"{path}: comprimento maior que maxLength={subschema['maxLength']}")
+        if "pattern" in subschema and re.search(subschema["pattern"], instance) is None:
+            errors.append(
+                f"{path}: string {instance!r} não satisfaz pattern {subschema['pattern']!r}"
+            )
+        if subschema.get("format") == "date-time" and _parse_strict_rfc3339_utc(instance) is None:
+            errors.append(f"{path}: timestamp RFC 3339 UTC inválido: {instance!r}")
+
+    if isinstance(instance, (int, float)) and not isinstance(instance, bool):
+        if "minimum" in subschema and instance < subschema["minimum"]:
+            errors.append(f"{path}: valor {instance!r} menor que minimum={subschema['minimum']}")
+        if "maximum" in subschema and instance > subschema["maximum"]:
+            errors.append(f"{path}: valor {instance!r} maior que maximum={subschema['maximum']}")
+        if "exclusiveMinimum" in subschema and instance <= subschema["exclusiveMinimum"]:
+            errors.append(
+                f"{path}: valor {instance!r} não satisfaz "
+                f"exclusiveMinimum={subschema['exclusiveMinimum']}"
+            )
+        if "exclusiveMaximum" in subschema and instance >= subschema["exclusiveMaximum"]:
+            errors.append(
+                f"{path}: valor {instance!r} não satisfaz "
+                f"exclusiveMaximum={subschema['exclusiveMaximum']}"
+            )
+
+    if isinstance(instance, list):
+        if "minItems" in subschema and len(instance) < subschema["minItems"]:
+            errors.append(f"{path}: lista com {len(instance)} itens (< {subschema['minItems']})")
+        if "maxItems" in subschema and len(instance) > subschema["maxItems"]:
+            errors.append(f"{path}: lista com {len(instance)} itens (> {subschema['maxItems']})")
+        if subschema.get("uniqueItems") is True:
+            for idx, item in enumerate(instance):
+                for prev in instance[:idx]:
+                    if _json_equal(item, prev):
+                        errors.append(f"{path}[{idx}]: item duplicado {item!r}")
+                        break
+        if "items" in subschema and isinstance(subschema["items"], dict):
+            for idx, item in enumerate(instance):
+                errors.extend(
+                    evaluate_schema(
+                        item,
+                        subschema["items"],
+                        root_schema=root_schema,
+                        registry=registry,
+                        path=f"{path}[{idx}]",
+                    )
+                )
+
+    if isinstance(instance, dict):
+        for req_key in subschema.get("required", ()):
+            if req_key not in instance:
+                errors.append(f"{path}: propriedade obrigatória ausente: {req_key!r}")
+        properties = subschema.get("properties", {})
+        for key, value in instance.items():
+            if key in properties:
+                errors.extend(
+                    evaluate_schema(
+                        value,
+                        properties[key],
+                        root_schema=root_schema,
+                        registry=registry,
+                        path=f"{path}.{key}",
+                    )
+                )
+            elif subschema.get("additionalProperties") is False:
+                errors.append(f"{path}: propriedade adicional proibida: {key!r}")
+
+    if "allOf" in subschema:
+        for idx, branch in enumerate(subschema["allOf"]):
+            errors.extend(
+                evaluate_schema(
+                    instance,
+                    branch,
+                    root_schema=root_schema,
+                    registry=registry,
+                    path=f"{path}<allOf[{idx}]>",
+                )
+            )
+
+    if "oneOf" in subschema:
+        matches = 0
+        for branch in subschema["oneOf"]:
+            branch_errors = evaluate_schema(
+                instance,
+                branch,
+                root_schema=root_schema,
+                registry=registry,
+                path=path,
+            )
+            if not branch_errors:
+                matches += 1
+        if matches != 1:
+            errors.append(f"{path}: esperado exatamente 1 casamento em oneOf, obtidos {matches}")
+
+    if "if" in subschema:
+        if_errors = evaluate_schema(
+            instance,
+            subschema["if"],
+            root_schema=root_schema,
+            registry=registry,
+            path=path,
+        )
+        if not if_errors and "then" in subschema:
+            errors.extend(
+                evaluate_schema(
+                    instance,
+                    subschema["then"],
+                    root_schema=root_schema,
+                    registry=registry,
+                    path=path,
+                )
+            )
+        elif if_errors and "else" in subschema:
+            errors.extend(
+                evaluate_schema(
+                    instance,
+                    subschema["else"],
+                    root_schema=root_schema,
+                    registry=registry,
+                    path=path,
+                )
+            )
+
+    return errors
+
+
+def _validate_with_jsonschema_if_available(
+    instance: dict[str, Any],
+    schema: dict[str, Any],
+    registry_map: dict[str, dict[str, Any]],
+) -> list[str] | None:
+    """Valida adicionalmente com jsonschema Draft202012Validator quando instalado."""
+    if jsonschema is None or Registry is None or Resource is None:
+        return None
+    resources = [(uri, Resource.from_contents(doc)) for uri, doc in registry_map.items()]
+    ref_registry = Registry().with_resources(resources)
+    format_checker = jsonschema.FormatChecker()
+
+    @format_checker.checks("date-time")
+    def _check_date_time(value: object) -> bool:
+        return isinstance(value, str) and _parse_strict_rfc3339_utc(value) is not None
+
+    validator = jsonschema.Draft202012Validator(
+        schema,
+        registry=ref_registry,
+        format_checker=format_checker,
+    )
+    return [err.message for err in validator.iter_errors(instance)]
+
+
+def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
+    """Garante recursivamente que todos os objetos estruturais declaram additionalProperties: false."""
+    if isinstance(node, dict):
+        if node.get("type") == "object" and node.get("additionalProperties") is not False:
+            errors.append(f"{path}: objeto estrutural sem additionalProperties: false")
+        for key, value in node.items():
+            if key in ("if", "then", "else", "x-arkhe-contract", "x-aos-contract"):
+                continue
+            _check_closed_objects(value, f"{path}.{key}", errors)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _check_closed_objects(item, f"{path}[{idx}]", errors)
+
+
+def validate_cross_field_invariants(record: dict[str, Any]) -> list[str]:
+    """Valida invariantes relacionais entre campos (independência de papéis e vigência de calibração)."""
+    errors: list[str] = []
+
+    hse = record.get("hse_safety", {})
+    if isinstance(hse, dict) and hse.get("safety_officer_identity_ref") == hse.get(
+        "operator_identity_ref"
+    ):
+        errors.append(
+            "hse_safety: safety_officer_identity_ref deve diferir de operator_identity_ref"
+        )
+
+    testing = record.get("independent_testing", {})
+    if isinstance(testing, dict) and testing.get("producer_team_identity_ref") == testing.get(
+        "independent_lab_identity_ref"
+    ):
+        errors.append(
+            "independent_testing: independent_lab_identity_ref deve diferir de "
+            "producer_team_identity_ref"
+        )
+
+    prov_ip = record.get("provenance_ip", {})
+    prov = prov_ip.get("provenance", {}) if isinstance(prov_ip, dict) else {}
+    if (
+        isinstance(prov, dict)
+        and prov.get("schema_version") == "aos.ucf.provenance.v0.1"
+        and prov.get("executor_identity_ref") == prov.get("independent_verifier_identity_ref")
+    ):
+        errors.append(
+            "provenance_ip.provenance: independent_verifier_identity_ref deve diferir de "
+            "executor_identity_ref"
+        )
+
+    metrology = record.get("metrology_calibration", {})
+    if isinstance(metrology, dict):
+        cal_at = metrology.get("calibrated_at_utc")
+        valid_until = metrology.get("calibration_valid_until_utc")
+        if isinstance(cal_at, str) and isinstance(valid_until, str):
+            dt_cal = _parse_strict_rfc3339_utc(cal_at)
+            dt_until = _parse_strict_rfc3339_utc(valid_until)
+            if dt_cal is not None and dt_until is not None and dt_until <= dt_cal:
+                errors.append(
+                    "metrology_calibration: calibration_valid_until_utc deve ser posterior a "
+                    "calibrated_at_utc"
+                )
+
+    return errors
+
+
+def _load_schema_and_registry(
+    schema_path: Path | None = None,
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """Carrega o contrato raiz e o registro offline contendo AOS-PROVENANCE-001."""
+    target_schema = schema_path or (REPO_ROOT / SCHEMA_REL_PATH)
+    provenance_path = REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH
+    if not target_schema.is_file():
+        raise FileNotFoundError(f"FAIL_CLOSED: schema ausente em {target_schema}")
+    if not provenance_path.is_file():
+        raise FileNotFoundError(f"FAIL_CLOSED: AOS-PROVENANCE-001 ausente em {provenance_path}")
+
+    schema = json.loads(target_schema.read_text(encoding="utf-8"))
+    provenance_schema = json.loads(provenance_path.read_text(encoding="utf-8"))
+    registry = {
+        schema["$id"]: schema,
+        provenance_schema["$id"]: provenance_schema,
+    }
+    return schema, registry
+
+
+def _valid_provenance_v01() -> dict[str, Any]:
+    """Retorna registro válido de AOS-PROVENANCE-001 v0.1 (AOS-EFFECT-HASH-1)."""
+    return {
+        "schema_version": "aos.ucf.provenance.v0.1",
+        "contract_id": "AOS-PROVENANCE-001",
+        "provenance_record_id": "prov-hwrd-0001",
+        "hash_chain_profile": "AOS-EFFECT-HASH-1",
+        "previous_record_digest": "sha256:" + "0" * 64,
+        "current_record_digest": "sha256:" + "1" * 64,
+        "external_checkpoint_digest": "sha256:" + "2" * 64,
+        "executor_identity_ref": "hwrd-lab-executor-01",
+        "independent_verifier_identity_ref": "hwrd-external-verifier-02",
+        "self_verification_allowed": False,
+        "fail_closed_on_fork_or_wal_corruption": True,
+        "wal_tail_truncation_audit_required": True,
+        "risk_tier": "R3",
+        "recorded_at_utc": "2026-12-30T10:05:00Z",
+        "immutable_contract_refs": {
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "recovery_contract_id": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+            ),
+        },
+    }
+
+
+def _valid_provenance_v04() -> dict[str, Any]:
+    """Retorna registro válido de AOS-PROVENANCE-001 v0.4 (integridade vs confiança)."""
+    return {
+        "schema_version": "aos.ucf.provenance.v0.4",
+        "contract_id": "AOS-PROVENANCE-001",
+        "provenance_record_id": "prov-hwrd-0002",
+        "artifact_digest": "blake3:" + "a" * 64,
+        "integrity": "INTACT",
+        "trust": "TRUSTED_ANCHOR",
+        "scope_of_assertion": {
+            "asserted_claims": ["BOM_DIGEST_INTACT", "LAB_REPORT_ANCHORED"],
+            "excluded_claims": ["FIELD_QUALIFICATION_NOT_ASSERTED"],
+            "trust_anchor_ref": "arkhe-hwrd-root-anchor-v1",
+            "integrity_implies_trust": False,
+        },
+        "evaluated_at_utc": "2026-12-30T10:15:00Z",
+        "immutable_contract_refs": {
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "recovery_contract_id": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+            ),
+        },
+    }
+
+
+def _valid_architecture_record(
+    *,
+    phase: str = "PHASE_0_SPECIFICATION",
+    reproducibility_status: str = "NOT_RUN",
+    provenance: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Monta registro válido completo de ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1."""
+    return {
+        "schema_version": "arkhe.hardware_rd.architecture.v0.1",
+        "contract_id": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+        "architecture_record_id": "hwrd-arch-2026-0001",
+        "phase": phase,
+        "freeze_gate_status": "NOT_AUTHORIZED",
+        "authority_boundary": {
+            "authority_eligible": False,
+            "approving_authority": "ActionGate",
+            "mutated_by": "hwrd-governance-steward-01",
+            "aaca_role": "READ_ONLY_OBSERVER",
+            "aaca_can_approve_or_mutate": False,
+            "self_validation_allowed": False,
+        },
+        "hse_safety": {
+            "plane_refs": ["P2", "P8"],
+            "hazard_classes": ["ELECTRICAL_HIGH_VOLTAGE", "OPTICAL_LASER"],
+            "physical_estop_interlock_required": True,
+            "software_estop_only_sufficient": False,
+            "software_estop_reference": "kernel/arkhe-gate/tests/hardware_stop_sink_contract.rs",
+            "fail_closed_deenergize_on_interlock_fault": True,
+            "safety_officer_signoff_required": True,
+            "safety_officer_identity_ref": "hse-officer-external-01",
+            "operator_identity_ref": "bench-operator-07",
+            "self_signoff_allowed": False,
+            "aaca_hse_override_allowed": False,
+            "sop_document_digest": "sha256:" + "3" * 64,
+            "incident_containment_mode": "FAIL_CLOSED_HALT",
+        },
+        "metrology_calibration": {
+            "plane_refs": ["P5"],
+            "traceability_standard": "ISO_IEC_17025_ACCREDITED",
+            "calibration_certificate_id": "cert-iso17025-2026-091",
+            "calibration_certificate_digest": "sha256:" + "4" * 64,
+            "calibration_lab_identity_ref": "inmetro-accredited-lab-04",
+            "calibrated_at_utc": "2026-06-01T12:00:00Z",
+            "calibration_valid_until_utc": "2027-06-01T12:00:00Z",
+            "expired_calibration_action": "FAIL_CLOSED_REJECT",
+            "uncertainty_budget_declared": True,
+            "coverage_factor_k": 2.0,
+            "expanded_uncertainty_spec": "+/- 0.05 mV (k=2, confiança aproximada de 95% conforme GUM)",
+            "self_calibration_for_qualification_allowed": False,
+            "aaca_can_waive_calibration": False,
+            "uncalibrated_measurement_authority_eligible": False,
+        },
+        "independent_testing": {
+            "plane_refs": ["P6"],
+            "test_protocol_id": "proto-hwrd-bench-v0.1",
+            "test_protocol_digest": "sha256:" + "5" * 64,
+            "producer_team_identity_ref": "hwrd-design-team-alpha",
+            "independent_lab_identity_ref": "external-metrology-test-lab-09",
+            "self_validation_allowed": False,
+            "organizational_independence_verified": True,
+            "blind_sample_or_artifact_digest": "blake3:" + "6" * 64,
+            "reproducibility_status": reproducibility_status,
+            "aaca_observation_mode": "READ_ONLY_OBSERVER",
+            "aaca_can_issue_pass_verdict": False,
+            "simulation_substitutes_physical_test": False,
+        },
+        "provenance_ip": {
+            "plane_refs": ["P1", "P9"],
+            "provenance": provenance if provenance is not None else _valid_provenance_v01(),
+            "provenance_composition_mode": "READ_ONLY_REF",
+            "ip_license_profile": "OPEN_HARDWARE_CERN_OHL_S_V2",
+            "clean_room_ip_attestation_digest": "sha256:" + "7" * 64,
+            "third_party_ip_encumbered": False,
+            "export_control_reviewed": True,
+            "self_attestation_ip_clearance_allowed": False,
+            "aaca_can_grant_ip_clearance": False,
+            "bom_manifest_digest": "blake3:" + "8" * 64,
+        },
+        "recorded_at_utc": "2026-12-30T10:30:00Z",
+        "immutable_contract_refs": {
+            "provenance_contract_id": EXPECTED_PROVENANCE_REF,
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "recovery_contract_id": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+            ),
+        },
+    }
+
+
+def _evaluate_both(
+    instance: dict[str, Any],
+    schema: dict[str, Any],
+    registry: dict[str, dict[str, Any]],
+) -> list[str]:
+    """Executa avaliador stdlib e cruza com jsonschema quando disponível."""
+    stdlib_errors = evaluate_schema(
+        instance,
+        schema,
+        root_schema=schema,
+        registry=registry,
+    )
+    js_errors = _validate_with_jsonschema_if_available(instance, schema, registry)
+    if js_errors is not None:
+        assert bool(stdlib_errors) == bool(js_errors), (
+            f"Divergência entre avaliador stdlib ({stdlib_errors}) e jsonschema ({js_errors})"
+        )
+    return stdlib_errors
+
+
+def test_hardware_rd_architecture_contract_structure_and_positive_records() -> None:
+    """Verifica estrutura fechada do contrato raiz, $defs embutidos e registros positivos."""
+    schema, registry = _load_schema_and_registry()
+
+    assert schema["$schema"] == EXPECTED_DRAFT
+    assert schema["$id"] == EXPECTED_SCHEMA_ID
+    assert schema["additionalProperties"] is False
+
+    meta = schema["x-arkhe-contract"]
+    assert meta["contract_id"] == "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1"
+    assert meta["freeze_gate"] == "NOT_AUTHORIZED"
+    assert meta["reference_boundaries"]["software_estop_substitutes_physical_hse"] is False
+    assert set(meta["planes_coupled"]) == {"P1", "P2", "P5", "P6", "P8", "P9"}
+
+    defs = schema.get("$defs", {})
+    for required_def in REQUIRED_EMBEDDED_DEFS:
+        assert required_def in defs, f"$defs obrigatório ausente: {required_def}"
+
+    # Confirma composição somente leitura com AOS-PROVENANCE-001 via $ref direto.
+    provenance_prop = defs["ProvenanceIpSpec"]["properties"]["provenance"]
+    assert provenance_prop["$ref"] == EXPECTED_PROVENANCE_REF
+
+    closed_errors: list[str] = []
+    _check_closed_objects(schema, "$", closed_errors)
+    assert closed_errors == [], f"Objetos abertos encontrados: {closed_errors}"
+
+    # Registro positivo Fase 0 + AOS-PROVENANCE-001 v0.1 (AOS-EFFECT-HASH-1).
+    rec_phase0 = _valid_architecture_record(
+        phase="PHASE_0_SPECIFICATION",
+        reproducibility_status="NOT_RUN",
+        provenance=_valid_provenance_v01(),
+    )
+    assert _evaluate_both(rec_phase0, schema, registry) == []
+    assert validate_cross_field_invariants(rec_phase0) == []
+
+    # Registro positivo Fase 1 + AOS-PROVENANCE-001 v0.4 (integridade vs confiança).
+    rec_phase1 = _valid_architecture_record(
+        phase="PHASE_1_BENCH_QUALIFICATION",
+        reproducibility_status="BENCH_PRELIMINARY",
+        provenance=_valid_provenance_v04(),
+    )
+    assert _evaluate_both(rec_phase1, schema, registry) == []
+    assert validate_cross_field_invariants(rec_phase1) == []
+
+
+def test_hse_metrology_defs_block_self_validation_and_aaca_authority() -> None:
+    """Teste consumidor fail-closed: bloqueia autovalidação, autoridade do AACA e bypass de HSE/metrologia."""
+    schema, registry = _load_schema_and_registry()
+
+    # Garante que os quatro $defs embutidos não podem ser removidos silenciosamente.
+    for required_def in (
+        "LaboratoryHseSafetySpec",
+        "MetrologyCalibrationSpec",
+        "IndependentTestingSpec",
+        "ProvenanceIpSpec",
+    ):
+        assert required_def in schema.get("$defs", {}), (
+            f"FAIL_CLOSED: $defs/{required_def} removido do contrato raiz"
+        )
+
+    def _mutate(
+        fn: Callable[[dict[str, Any]], None],
+        *,
+        base_provenance: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        record = _valid_architecture_record(provenance=base_provenance)
+        fn(record)
+        return record
+
+    negative_cases: list[tuple[str, dict[str, Any]]] = [
+        # 1. Bloqueio de autovalidação em todos os $defs e no $ref de AOS-PROVENANCE-001.
+        (
+            "authority_boundary.self_validation_allowed=True",
+            _mutate(lambda r: r["authority_boundary"].update({"self_validation_allowed": True})),
+        ),
+        (
+            "hse_safety.self_signoff_allowed=True",
+            _mutate(lambda r: r["hse_safety"].update({"self_signoff_allowed": True})),
+        ),
+        (
+            "metrology_calibration.self_calibration_for_qualification_allowed=True",
+            _mutate(
+                lambda r: r["metrology_calibration"].update(
+                    {"self_calibration_for_qualification_allowed": True}
+                )
+            ),
+        ),
+        (
+            "independent_testing.self_validation_allowed=True",
+            _mutate(lambda r: r["independent_testing"].update({"self_validation_allowed": True})),
+        ),
+        (
+            "independent_testing.organizational_independence_verified=False",
+            _mutate(
+                lambda r: r["independent_testing"].update(
+                    {"organizational_independence_verified": False}
+                )
+            ),
+        ),
+        (
+            "provenance_ip.self_attestation_ip_clearance_allowed=True",
+            _mutate(
+                lambda r: r["provenance_ip"].update({"self_attestation_ip_clearance_allowed": True})
+            ),
+        ),
+        (
+            "provenance_ip.provenance.self_verification_allowed=True (AOS-PROVENANCE-001)",
+            _mutate(
+                lambda r: r["provenance_ip"]["provenance"].update(
+                    {"self_verification_allowed": True}
+                ),
+                base_provenance=_valid_provenance_v01(),
+            ),
+        ),
+        # 2. Bloqueio de qualquer autoridade de aprovação, dispensa ou mutação pelo AACA.
+        (
+            "authority_boundary.authority_eligible=True",
+            _mutate(lambda r: r["authority_boundary"].update({"authority_eligible": True})),
+        ),
+        (
+            "authority_boundary.approving_authority=AACA",
+            _mutate(lambda r: r["authority_boundary"].update({"approving_authority": "AACA"})),
+        ),
+        (
+            "authority_boundary.mutated_by=AACA",
+            _mutate(lambda r: r["authority_boundary"].update({"mutated_by": "AACA"})),
+        ),
+        (
+            "authority_boundary.mutated_by=AGI.go",
+            _mutate(lambda r: r["authority_boundary"].update({"mutated_by": "AGI.go"})),
+        ),
+        (
+            "authority_boundary.aaca_role=APPROVER",
+            _mutate(lambda r: r["authority_boundary"].update({"aaca_role": "APPROVER"})),
+        ),
+        (
+            "authority_boundary.aaca_can_approve_or_mutate=True",
+            _mutate(lambda r: r["authority_boundary"].update({"aaca_can_approve_or_mutate": True})),
+        ),
+        (
+            "hse_safety.aaca_hse_override_allowed=True",
+            _mutate(lambda r: r["hse_safety"].update({"aaca_hse_override_allowed": True})),
+        ),
+        (
+            "hse_safety.safety_officer_identity_ref=AACA",
+            _mutate(lambda r: r["hse_safety"].update({"safety_officer_identity_ref": "AACA"})),
+        ),
+        (
+            "metrology_calibration.aaca_can_waive_calibration=True",
+            _mutate(
+                lambda r: r["metrology_calibration"].update({"aaca_can_waive_calibration": True})
+            ),
+        ),
+        (
+            "metrology_calibration.calibration_lab_identity_ref=AACA",
+            _mutate(
+                lambda r: r["metrology_calibration"].update(
+                    {"calibration_lab_identity_ref": "AACA"}
+                )
+            ),
+        ),
+        (
+            "independent_testing.aaca_observation_mode=VERDICT_AUTHORITY",
+            _mutate(
+                lambda r: r["independent_testing"].update(
+                    {"aaca_observation_mode": "VERDICT_AUTHORITY"}
+                )
+            ),
+        ),
+        (
+            "independent_testing.aaca_can_issue_pass_verdict=True",
+            _mutate(
+                lambda r: r["independent_testing"].update({"aaca_can_issue_pass_verdict": True})
+            ),
+        ),
+        (
+            "independent_testing.independent_lab_identity_ref=AACA",
+            _mutate(
+                lambda r: r["independent_testing"].update({"independent_lab_identity_ref": "AACA"})
+            ),
+        ),
+        (
+            "provenance_ip.aaca_can_grant_ip_clearance=True",
+            _mutate(lambda r: r["provenance_ip"].update({"aaca_can_grant_ip_clearance": True})),
+        ),
+        # 3. Travas HSE além do e-stop em software, metrologia fail-closed e disciplina de Fase 0.
+        (
+            "hse_safety.software_estop_only_sufficient=True",
+            _mutate(lambda r: r["hse_safety"].update({"software_estop_only_sufficient": True})),
+        ),
+        (
+            "hse_safety.physical_estop_interlock_required=False",
+            _mutate(lambda r: r["hse_safety"].update({"physical_estop_interlock_required": False})),
+        ),
+        (
+            "hse_safety.fail_closed_deenergize_on_interlock_fault=False",
+            _mutate(
+                lambda r: r["hse_safety"].update(
+                    {"fail_closed_deenergize_on_interlock_fault": False}
+                )
+            ),
+        ),
+        (
+            "metrology_calibration.expired_calibration_action=ALLOW_WITH_WARNING",
+            _mutate(
+                lambda r: r["metrology_calibration"].update(
+                    {"expired_calibration_action": "ALLOW_WITH_WARNING"}
+                )
+            ),
+        ),
+        (
+            "metrology_calibration.uncertainty_budget_declared=False",
+            _mutate(
+                lambda r: r["metrology_calibration"].update({"uncertainty_budget_declared": False})
+            ),
+        ),
+        (
+            "metrology_calibration.uncalibrated_measurement_authority_eligible=True",
+            _mutate(
+                lambda r: r["metrology_calibration"].update(
+                    {"uncalibrated_measurement_authority_eligible": True}
+                )
+            ),
+        ),
+        (
+            "independent_testing.simulation_substitutes_physical_test=True",
+            _mutate(
+                lambda r: r["independent_testing"].update(
+                    {"simulation_substitutes_physical_test": True}
+                )
+            ),
+        ),
+        (
+            "PHASE_0_SPECIFICATION com reproducibility_status=INDEPENDENTLY_REPRODUCED",
+            _mutate(
+                lambda r: r["independent_testing"].update(
+                    {"reproducibility_status": "INDEPENDENTLY_REPRODUCED"}
+                )
+            ),
+        ),
+        (
+            "freeze_gate_status=AUTHORIZED",
+            _mutate(lambda r: r.update({"freeze_gate_status": "AUTHORIZED"})),
+        ),
+        (
+            "provenance_ip.provenance_composition_mode=MUTABLE_COPY",
+            _mutate(
+                lambda r: r["provenance_ip"].update({"provenance_composition_mode": "MUTABLE_COPY"})
+            ),
+        ),
+        (
+            "provenance v0.4 integrity_implies_trust=True (AOS-PROVENANCE-001)",
+            _mutate(
+                lambda r: r["provenance_ip"]["provenance"]["scope_of_assertion"].update(
+                    {"integrity_implies_trust": True}
+                ),
+                base_provenance=_valid_provenance_v04(),
+            ),
+        ),
+        (
+            "propriedade adicional proibida em hse_safety",
+            _mutate(lambda r: r["hse_safety"].update({"unexpected_field": True})),
+        ),
+        (
+            "data calendárica inválida em metrology_calibration.calibrated_at_utc",
+            _mutate(
+                lambda r: r["metrology_calibration"].update(
+                    {"calibrated_at_utc": "2026-02-30T10:00:00Z"}
+                )
+            ),
+        ),
+    ]
+
+    for label, mutated_record in negative_cases:
+        errors = _evaluate_both(mutated_record, schema, registry)
+        assert errors, f"FAIL_CLOSED: caso negativo '{label}' foi aceito indevidamente"
+
+    # 4. Invariantes relacionais (identidades iguais ou calibração expirada antes da emissão).
+    same_hse = _mutate(
+        lambda r: r["hse_safety"].update({"safety_officer_identity_ref": "bench-operator-07"})
+    )
+    assert validate_cross_field_invariants(same_hse)
+
+    same_lab = _mutate(
+        lambda r: r["independent_testing"].update(
+            {"independent_lab_identity_ref": "hwrd-design-team-alpha"}
+        )
+    )
+    assert validate_cross_field_invariants(same_lab)
+
+    same_verifier = _mutate(
+        lambda r: r["provenance_ip"]["provenance"].update(
+            {"independent_verifier_identity_ref": "hwrd-lab-executor-01"}
+        ),
+        base_provenance=_valid_provenance_v01(),
+    )
+    assert validate_cross_field_invariants(same_verifier)
+
+    inverted_cal = _mutate(
+        lambda r: r["metrology_calibration"].update(
+            {
+                "calibrated_at_utc": "2026-12-30T12:00:00Z",
+                "calibration_valid_until_utc": "2026-12-29T12:00:00Z",
+            }
+        )
+    )
+    assert validate_cross_field_invariants(inverted_cal)
+
+
+def test_fails_closed_when_schema_or_provenance_ref_missing_or_tampered(tmp_path: Path) -> None:
+    """Garante falha fechada quando o schema não existe ou o $ref de proveniência é adulterado."""
+    with pytest.raises(FileNotFoundError, match="FAIL_CLOSED"):
+        _load_schema_and_registry(tmp_path / "nao_existe.schema.json")
+
+    schema, registry = _load_schema_and_registry()
+    tampered_schema = copy.deepcopy(schema)
+    tampered_schema["$defs"]["ProvenanceIpSpec"]["properties"]["provenance"]["$ref"] = (
+        "https://example.invalid/tampered/AOS-PROVENANCE-001.schema.json"
+    )
+    record = _valid_architecture_record()
+    errors = evaluate_schema(
+        record,
+        tampered_schema,
+        root_schema=tampered_schema,
+        registry=registry,
+    )
+    assert any("$ref externo não registrado" in err for err in errors)

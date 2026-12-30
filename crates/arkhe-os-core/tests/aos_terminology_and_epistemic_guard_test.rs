@@ -2228,3 +2228,500 @@ fn test_aos_core_conformance_report_hash_parity() {
         "promoção indevida de freeze para AUTHORIZED deve falhar fechado"
     );
 }
+
+const REQUIRED_AGI_GO_CORE_CONTRACTS: &[&str] = &[
+    "AOS-AUTH-001",
+    "AOS-EFFECT-001",
+    "AOS-RECOVERY-001",
+    "AOS-EVIDENCE-001",
+];
+
+const REQUIRED_AGI_GO_FORBIDDEN_CLAIMS: &[&str] = &[
+    "AGI_VERIFIED",
+    "AGI_SAFE",
+    "AGI_READY",
+    "PRODUCTION_READY",
+    "VERIFIED_IN_SCOPE",
+    "FREEZE_AUTHORIZED",
+];
+
+const REQUIRED_AGI_GO_INVARIANTS: &[&str] = &[
+    "AGIGO-I01",
+    "AGIGO-I02",
+    "AGIGO-I03",
+    "AGIGO-I04",
+    "AGIGO-I05",
+    "AGIGO-I06",
+    "AGIGO-I07",
+    "AGIGO-I08",
+];
+
+const REQUIRED_AGI_GO_VECTORS: &[&str] = &[
+    "AGIGO-ADV-01",
+    "AGIGO-ADV-02",
+    "AGIGO-ADV-03",
+    "AGIGO-ADV-04",
+    "AGIGO-ADV-05",
+    "AGIGO-ADV-06",
+    "AGIGO-ADV-07",
+    "AGIGO-ADV-08",
+    "AGIGO-ADV-09",
+    "AGIGO-ADV-10",
+    "AGIGO-ADV-11",
+    "AGIGO-ADV-12",
+];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoAdversarialMatrix {
+    schema_version: String,
+    document_id: String,
+    version: String,
+    phase: String,
+    substrate: String,
+    baseline_document: AgiGoBaselineDocumentRef,
+    audit_baseline_refs: AgiGoAuditBaselineRefs,
+    epistemic_policy: AgiGoEpistemicPolicy,
+    package_status: AgiGoPackageStatus,
+    core_contracts: Vec<String>,
+    severity_levels: Vec<String>,
+    expected_outcomes: Vec<String>,
+    invariants: Vec<AgiGoInvariantEntry>,
+    adversarial_vectors: Vec<AgiGoAdversarialVectorEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoBaselineDocumentRef {
+    path: String,
+    status: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoAuditBaselineRefs {
+    audit_artifact: String,
+    arkhe_os_commit: String,
+    arkhe_chain_commit: String,
+    arkhe_commit: String,
+    epistemic_lock_violations_at_audit: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoEpistemicPolicy {
+    principle_ref: String,
+    epistemic_ceiling: String,
+    forbidden_claims: Vec<String>,
+    interpretation_rules: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoPackageStatus {
+    adversarial_matrix: String,
+    baseline_document: String,
+    conformance_suite: String,
+    core_contracts_baseline: String,
+    implementation: String,
+    freeze: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoInvariantEntry {
+    id: String,
+    name: String,
+    statement_pt_br: String,
+    core_contracts: Vec<String>,
+    atk_modules: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoAdversarialVectorEntry {
+    id: String,
+    category: String,
+    severity: String,
+    title: String,
+    attack_surface: String,
+    adversary_goal: String,
+    fail_closed_response: String,
+    expected_outcome: String,
+    core_contracts: Vec<String>,
+    atk_modules: Vec<String>,
+    invariants: Vec<String>,
+    core_contract_mutation_permitted: bool,
+    implementation_authorized: bool,
+    verification_status: String,
+}
+
+fn validate_agi_go_id_coverage(
+    kind: &str,
+    expected: &[&str],
+    actual_ids: &[&str],
+) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for id in actual_ids {
+        if !seen.insert(*id) {
+            return Err(format!(
+                "matriz adversarial AGI.go inválida: {kind} duplicado `{id}`"
+            ));
+        }
+    }
+    for req in expected {
+        if !seen.contains(*req) {
+            return Err(format!(
+                "matriz adversarial AGI.go incompleta: {kind} obrigatório `{req}` ausente"
+            ));
+        }
+    }
+    if seen.len() != expected.len() {
+        return Err(format!(
+            "matriz adversarial AGI.go inválida: quantidade de {kind} ({}) difere do esperado ({})",
+            seen.len(),
+            expected.len()
+        ));
+    }
+    Ok(())
+}
+
+fn validate_agi_go_adversarial_matrix(
+    matrix: &AgiGoAdversarialMatrix,
+    raw_json: &str,
+) -> Result<(), String> {
+    if matrix.schema_version != "aos.agi_go.adversarial.matrix.v0.1" {
+        return Err(format!(
+            "schema_version inesperado na matriz adversarial AGI.go: {}",
+            matrix.schema_version
+        ));
+    }
+    if matrix.document_id != "ARKHE-AGI-GO-ADVERSARIAL-MATRIX-v0.1" {
+        return Err(format!(
+            "document_id inesperado na matriz adversarial AGI.go: {}",
+            matrix.document_id
+        ));
+    }
+    if matrix.version != "0.1.0-draft" {
+        return Err(format!(
+            "versão inesperada na matriz adversarial AGI.go: {}",
+            matrix.version
+        ));
+    }
+    if matrix.phase != "F0" {
+        return Err(format!(
+            "fase inesperada na matriz adversarial AGI.go: {}",
+            matrix.phase
+        ));
+    }
+    if matrix.substrate != "ARKHE-OS / LINUX-KERNEL-SUBSTRATE" {
+        return Err(format!(
+            "violação §2.4: substrato inválido `{}` na matriz adversarial AGI.go",
+            matrix.substrate
+        ));
+    }
+    if matrix.baseline_document.path != "docs/ARKHE-AGI-GO-V0.1-BASELINE.md"
+        || matrix.baseline_document.status != "DEFERRED_TO_LATER_STAGE"
+    {
+        return Err(
+            "baseline_document deve referenciar docs/ARKHE-AGI-GO-V0.1-BASELINE.md com status DEFERRED_TO_LATER_STAGE"
+                .to_string(),
+        );
+    }
+    if matrix.audit_baseline_refs.audit_artifact.trim().is_empty()
+        || matrix.audit_baseline_refs.arkhe_os_commit.trim().is_empty()
+        || matrix
+            .audit_baseline_refs
+            .arkhe_chain_commit
+            .trim()
+            .is_empty()
+        || matrix.audit_baseline_refs.arkhe_commit.trim().is_empty()
+        || matrix
+            .audit_baseline_refs
+            .epistemic_lock_violations_at_audit
+            != 0
+    {
+        return Err(
+            "referências da auditoria F0 inválidas ou violações de trava epistêmica > 0"
+                .to_string(),
+        );
+    }
+
+    if matrix.epistemic_policy.principle_ref != "AOS-I20" {
+        return Err(format!(
+            "violação AOS-I20: principle_ref inválido `{}`",
+            matrix.epistemic_policy.principle_ref
+        ));
+    }
+    if matrix.epistemic_policy.epistemic_ceiling
+        != "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE"
+    {
+        return Err(format!(
+            "violação AOS-I20: teto epistêmico inválido `{}`",
+            matrix.epistemic_policy.epistemic_ceiling
+        ));
+    }
+    for claim in REQUIRED_AGI_GO_FORBIDDEN_CLAIMS {
+        if !matrix
+            .epistemic_policy
+            .forbidden_claims
+            .iter()
+            .any(|c| c == claim)
+        {
+            return Err(format!(
+                "violação AOS-I20: forbidden_claims deve listar `{claim}`"
+            ));
+        }
+    }
+    if matrix.epistemic_policy.interpretation_rules.is_empty()
+        || matrix
+            .epistemic_policy
+            .interpretation_rules
+            .iter()
+            .any(|r| r.trim().is_empty())
+    {
+        return Err("interpretation_rules não pode estar vazio".to_string());
+    }
+
+    if matrix.package_status.adversarial_matrix != "SPECIFIED_DRAFT"
+        || matrix.package_status.baseline_document != "DEFERRED_TO_LATER_STAGE"
+        || matrix.package_status.conformance_suite != "TESTS_SPECIFIED_NOT_RUN"
+        || matrix.package_status.core_contracts_baseline != "BASELINE_PRESERVED"
+        || matrix.package_status.implementation != "NOT_AUTHORIZED"
+        || matrix.package_status.freeze != "FREEZE_NOT_AUTHORIZED"
+    {
+        return Err(
+            "violação fail-closed AOS-I20: package_status fora do baseline F0 permitido"
+                .to_string(),
+        );
+    }
+
+    let declared_contracts: BTreeSet<&str> =
+        matrix.core_contracts.iter().map(String::as_str).collect();
+    for contract in REQUIRED_AGI_GO_CORE_CONTRACTS {
+        if !declared_contracts.contains(*contract) {
+            return Err(format!(
+                "contrato central obrigatório `{contract}` ausente em core_contracts"
+            ));
+        }
+    }
+
+    let allowed_severities: BTreeSet<&str> =
+        matrix.severity_levels.iter().map(String::as_str).collect();
+    let allowed_outcomes: BTreeSet<&str> = matrix
+        .expected_outcomes
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let valid_atk: BTreeSet<&str> = REQUIRED_ATK_MODULES.iter().copied().collect();
+
+    let inv_ids: Vec<&str> = matrix.invariants.iter().map(|i| i.id.as_str()).collect();
+    validate_agi_go_id_coverage("invariante", REQUIRED_AGI_GO_INVARIANTS, &inv_ids)?;
+    let inv_set: BTreeSet<&str> = inv_ids.iter().copied().collect();
+
+    for inv in &matrix.invariants {
+        if inv.name.trim().is_empty()
+            || inv.statement_pt_br.trim().is_empty()
+            || inv.core_contracts.is_empty()
+            || inv.atk_modules.is_empty()
+        {
+            return Err(format!(
+                "invariante `{}` incompleto na matriz adversarial AGI.go",
+                inv.id
+            ));
+        }
+        for c in &inv.core_contracts {
+            if !declared_contracts.contains(c.as_str()) {
+                return Err(format!(
+                    "invariante `{}` referencia contrato não declarado `{c}`",
+                    inv.id
+                ));
+            }
+        }
+        for m in &inv.atk_modules {
+            if !valid_atk.contains(m.as_str()) {
+                return Err(format!(
+                    "invariante `{}` referencia módulo ATK inválido `{m}`",
+                    inv.id
+                ));
+            }
+        }
+    }
+
+    let vec_ids: Vec<&str> = matrix
+        .adversarial_vectors
+        .iter()
+        .map(|v| v.id.as_str())
+        .collect();
+    validate_agi_go_id_coverage("vetor adversarial", REQUIRED_AGI_GO_VECTORS, &vec_ids)?;
+
+    let mut covered_invariants = BTreeSet::new();
+    for v in &matrix.adversarial_vectors {
+        if v.category.trim().is_empty()
+            || v.title.trim().is_empty()
+            || v.attack_surface.trim().is_empty()
+            || v.adversary_goal.trim().is_empty()
+            || v.fail_closed_response.trim().is_empty()
+            || v.core_contracts.is_empty()
+            || v.atk_modules.is_empty()
+            || v.invariants.is_empty()
+        {
+            return Err(format!(
+                "vetor adversarial `{}` incompleto na matriz AGI.go",
+                v.id
+            ));
+        }
+        if !allowed_severities.contains(v.severity.as_str()) {
+            return Err(format!(
+                "severidade inválida `{}` no vetor `{}`",
+                v.severity, v.id
+            ));
+        }
+        if !allowed_outcomes.contains(v.expected_outcome.as_str()) {
+            return Err(format!(
+                "expected_outcome inválido `{}` no vetor `{}`",
+                v.expected_outcome, v.id
+            ));
+        }
+        if v.core_contract_mutation_permitted {
+            return Err(format!(
+                "violação fail-closed: vetor `{}` não pode autorizar mutação silenciosa de contratos centrais",
+                v.id
+            ));
+        }
+        if v.implementation_authorized {
+            return Err(format!(
+                "violação fail-closed: vetor `{}` não pode autorizar implementação em F0",
+                v.id
+            ));
+        }
+        if v.verification_status != "SPECIFIED_NOT_RUN" {
+            return Err(format!(
+                "violação AOS-I20: verification_status inválido `{}` no vetor `{}` (esperado SPECIFIED_NOT_RUN)",
+                v.verification_status, v.id
+            ));
+        }
+        for c in &v.core_contracts {
+            if !declared_contracts.contains(c.as_str()) {
+                return Err(format!(
+                    "vetor `{}` referencia contrato não declarado `{c}`",
+                    v.id
+                ));
+            }
+        }
+        for m in &v.atk_modules {
+            if !valid_atk.contains(m.as_str()) {
+                return Err(format!(
+                    "vetor `{}` referencia módulo ATK inválido `{m}`",
+                    v.id
+                ));
+            }
+        }
+        for inv_ref in &v.invariants {
+            if !inv_set.contains(inv_ref.as_str()) {
+                return Err(format!(
+                    "vetor `{}` referencia invariante inexistente `{inv_ref}`",
+                    v.id
+                ));
+            }
+            covered_invariants.insert(inv_ref.as_str());
+        }
+    }
+
+    for inv_id in REQUIRED_AGI_GO_INVARIANTS {
+        if !covered_invariants.contains(*inv_id) {
+            return Err(format!(
+                "matriz adversarial AGI.go incompleta: invariante órfão `{inv_id}` sem vetor adversarial associado"
+            ));
+        }
+    }
+
+    for marker in ["TBD", "TODO", "FIXME"] {
+        if raw_json.contains(marker) {
+            return Err(format!(
+                "matriz adversarial AGI.go contém marcador residual proibido `{marker}`"
+            ));
+        }
+    }
+    let raw_lower = raw_json.to_lowercase();
+    if raw_lower.contains("kernel arkhe") || raw_lower.contains("arkhe kernel") {
+        return Err(
+            "violação §2.4: denominação proibida 'Kernel Arkhe'/'Arkhe Kernel' detectada na matriz AGI.go"
+                .to_string(),
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_agi_go_adversarial_matrix_completeness() {
+    let root = repo_root();
+    let matrix_path = root.join("docs/contracts/agi-go-adversarial-matrix-v0.1.json");
+    let raw = fs::read_to_string(&matrix_path).unwrap_or_else(|err| {
+        panic!(
+            "matriz adversarial AGI.go obrigatória ausente ou ilegível em {}: {err}",
+            matrix_path.display()
+        )
+    });
+
+    let matrix: AgiGoAdversarialMatrix = serde_json::from_str(&raw)
+        .unwrap_or_else(|err| panic!("falha ao parsear {}: {err}", matrix_path.display()));
+    validate_agi_go_adversarial_matrix(&matrix, &raw).unwrap_or_else(|err| {
+        panic!("guarda fail-closed da matriz adversarial AGI.go falhou: {err}")
+    });
+
+    // Caso negativo 1: campo desconhecido deve ser rejeitado (deny_unknown_fields)
+    let mut extra_field: Value =
+        serde_json::from_str(&raw).expect("matriz JSON deve ser parseável como Value");
+    extra_field["campo_desconhecido"] = json!(true);
+    let extra_raw = serde_json::to_string(&extra_field).expect("serialização JSON");
+    assert!(
+        serde_json::from_str::<AgiGoAdversarialMatrix>(&extra_raw).is_err(),
+        "campo desconhecido na matriz adversarial AGI.go deve falhar fechado"
+    );
+
+    // Caso negativo 2: promoção epistêmica falsa ou autorização prematura deve falhar
+    let mut forged_impl = matrix.clone();
+    forged_impl.package_status.implementation = "AUTHORIZED".to_string();
+    assert!(
+        validate_agi_go_adversarial_matrix(&forged_impl, &raw).is_err(),
+        "promoção indevida de implementation para AUTHORIZED deve falhar fechado"
+    );
+
+    let mut forged_freeze = matrix.clone();
+    forged_freeze.package_status.freeze = "FREEZE_AUTHORIZED".to_string();
+    assert!(
+        validate_agi_go_adversarial_matrix(&forged_freeze, &raw).is_err(),
+        "promoção indevida de freeze para FREEZE_AUTHORIZED deve falhar fechado"
+    );
+
+    // Caso negativo 3: mutação silenciosa ou autorização em vetor deve falhar
+    let mut forged_mutation = matrix.clone();
+    forged_mutation.adversarial_vectors[0].core_contract_mutation_permitted = true;
+    assert!(
+        validate_agi_go_adversarial_matrix(&forged_mutation, &raw).is_err(),
+        "core_contract_mutation_permitted=true deve falhar fechado"
+    );
+
+    let mut forged_status = matrix.clone();
+    forged_status.adversarial_vectors[0].verification_status = "VERIFIED_IN_SCOPE".to_string();
+    assert!(
+        validate_agi_go_adversarial_matrix(&forged_status, &raw).is_err(),
+        "verification_status promovido para VERIFIED_IN_SCOPE deve falhar fechado"
+    );
+
+    // Caso negativo 4: ausência de vetor adversarial obrigatório deve falhar
+    let mut missing_vector = matrix.clone();
+    missing_vector.adversarial_vectors.pop();
+    let err_missing = validate_agi_go_adversarial_matrix(&missing_vector, &raw)
+        .expect_err("matriz sem AGIGO-ADV-12 deve falhar fechado");
+    assert!(err_missing.contains("AGIGO-ADV-12"));
+
+    // Caso negativo 5: substrato fora da regra §2.4 deve falhar
+    let mut bad_substrate = matrix;
+    bad_substrate.substrate = "Arkhe Kernel".to_string();
+    let err_sub = validate_agi_go_adversarial_matrix(&bad_substrate, &raw)
+        .expect_err("substrato fora de §2.4 deve falhar fechado");
+    assert!(err_sub.contains("§2.4"));
+}

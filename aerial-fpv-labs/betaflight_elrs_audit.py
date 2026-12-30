@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 BETAFLIGHT_SERIAL_RX_FUNCTION_BIT = 64
 BETAFLIGHT_MODE_ARM_ID = 0
@@ -23,6 +24,9 @@ BETAFLIGHT_MODE_ANGLE_ID = 1
 BETAFLIGHT_AUX1_CHANNEL_INDEX = 0
 BETAFLIGHT_AUX_MIN_US = 900
 BETAFLIGHT_AUX_MAX_US = 2100
+
+BF_PARSE_ERROR = "BF_PARSE_ERROR"
+ELRS_DUPLICATE_KEY = "ELRS_DUPLICATE_KEY"
 
 _SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _SEMVER_MAJOR_RE = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-+][0-9A-Za-z.-]+)?$")
@@ -40,6 +44,15 @@ _PLAINTEXT_SECRET_KEYS = frozenset(
         "elrs_binding_phrase",
     }
 )
+
+
+class DuplicateJsonKeyError(ValueError):
+    """Erro fail-closed lançado ao detectar chaves JSON duplicadas ou com colisão de caixa."""
+
+    def __init__(self, duplicate_keys: tuple[str, ...]) -> None:
+        self.duplicate_keys = duplicate_keys
+        joined = ", ".join(duplicate_keys)
+        super().__init__(f"Chaves JSON duplicadas ou com colisão case-insensitive: {joined}")
 
 
 class AuditSeverity(str, Enum):
@@ -146,6 +159,7 @@ class ParsedBetaflightDiff:
     aux_rules: tuple[AuxRule, ...] = ()
     settings: Mapping[str, str] = field(default_factory=dict)
     props_off_failsafe_marker: bool = False
+    parse_errors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -161,6 +175,7 @@ class ElrsRadioProfile:
     packet_rate_hz: int | None = None
     aux1_in_all_packets: bool | None = None
     plaintext_secret_detected: bool = False
+    duplicate_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -244,6 +259,11 @@ def _parse_strict_bool(value: object) -> bool | None:
     if isinstance(value, bool):
         return value
     return None
+
+
+def load_strict_json(raw: str) -> dict[str, Any]:
+    """Carrega um objeto JSON rejeitando chaves duplicadas ou com colisão case-insensitive."""
+    raise NotImplementedError("Contrato declarado; implementação no commit seguinte.")
 
 
 def parse_betaflight_diff(diff_text: str) -> ParsedBetaflightDiff:

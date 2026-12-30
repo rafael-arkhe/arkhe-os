@@ -1,0 +1,489 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+  "title": "AOS-UCF-RISK-CLASSIFICATION-v0.1 — Derivação Determinística de Risco R0–R4",
+  "description": "Contrato fechado (JSON Schema Draft 2020-12) da função determinística total que deriva o nível de risco R0–R4 a partir das 7 dimensões de riskProfile no Universal Communication Fabric (UCF). Aplica regra fail-closed monotônica: qualquer dimensão UNKNOWN promove no mínimo para R3 (reversibility UNKNOWN promove para R4), qualquer dimensão CRITICAL promove para R4, e nenhuma dimensão pode rebaixar o nível calculado.",
+  "x-aos-contract": {
+    "contract_id": "AOS-UCF-RISK-CLASSIFICATION-v0.1",
+    "version": "0.1.0",
+    "ucf_modules": [
+      "UCF-M01"
+    ],
+    "epistemic_status": "SPECIFIED",
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "x-risk-derivation": {
+    "formula": "risk_tier = TIER_BY_RANK[max(floor(operation_type), floor(resource_class), floor(exposure), floor(impact), floor(reversibility), floor(authority_required), max(floor(e) for e in evidence_requirement))]",
+    "aggregation": "MAX_FLOOR_MONOTONIC",
+    "fail_closed_rules": {
+      "unknown_minimum_rank": 3,
+      "unknown_reversibility_rank": 4,
+      "critical_rank": 4,
+      "empty_evidence_requirement_rank": 3,
+      "downgrade_allowed": false
+    },
+    "tier_by_rank": [
+      "R0",
+      "R1",
+      "R2",
+      "R3",
+      "R4"
+    ],
+    "tier_semantics": {
+      "R0": "Observação — leitura de dados, telemetria ou recepção de eventos sem mutação de estado.",
+      "R1": "Comunicação — envio de mensagens sem alteração relevante de estado externo.",
+      "R2": "Estado reversível — alterações com mecanismo comprovável de reversão ou compensação.",
+      "R3": "Efeito externo — publicação, transferência, execução ou alteração de sistemas externos.",
+      "R4": "Efeito crítico — controle industrial, movimentação financeira, infraestrutura física, identidade privilegiada ou ação sem reversão garantida."
+    },
+    "dimension_floors": {
+      "operation_type": {
+        "READ": 0,
+        "SUBSCRIBE": 0,
+        "PUBLISH": 1,
+        "WRITE": 2,
+        "DELETE": 3,
+        "EXECUTE": 3,
+        "TRANSFER": 3,
+        "CONTROL": 4,
+        "UNKNOWN": 3
+      },
+      "resource_class": {
+        "PUBLIC_DATA": 0,
+        "PRIVATE_DATA": 1,
+        "COMPUTE": 2,
+        "STORAGE": 2,
+        "IDENTITY": 4,
+        "FINANCIAL": 4,
+        "PHYSICAL": 4,
+        "CRITICAL": 4,
+        "UNKNOWN": 3
+      },
+      "exposure": {
+        "LOCAL": 0,
+        "PRIVATE_NETWORK": 1,
+        "FEDERATED": 2,
+        "PUBLIC": 2,
+        "CROSS_DOMAIN": 3,
+        "UNKNOWN": 3
+      },
+      "impact": {
+        "NONE": 0,
+        "LIMITED": 1,
+        "MATERIAL": 2,
+        "HIGH": 3,
+        "CRITICAL": 4,
+        "UNKNOWN": 3
+      },
+      "reversibility": {
+        "REVERSIBLE": 0,
+        "COMPENSATABLE": 2,
+        "PARTIALLY_REVERSIBLE": 3,
+        "IRREVERSIBLE": 4,
+        "UNKNOWN": 4
+      },
+      "authority_required": {
+        "NONE": 0,
+        "READ_CAPABILITY": 0,
+        "WRITE_CAPABILITY": 2,
+        "DELEGATED_CAPABILITY": 2,
+        "HUMAN_APPROVAL": 3,
+        "EXTERNAL_APPROVAL": 4,
+        "UNKNOWN": 3
+      },
+      "evidence_requirement": {
+        "TRANSPORT": 0,
+        "IDENTITY": 1,
+        "INTENT": 2,
+        "EXECUTION": 2,
+        "OUTCOME": 3,
+        "INDEPENDENT_VERIFICATION": 3,
+        "UNKNOWN": 3
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "risk_profile_id",
+    "risk_profile",
+    "derived_risk_tier",
+    "derived_risk_rank",
+    "dimension_ranks",
+    "fail_closed_promoted",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.ucf.risk-classification.v0.1",
+      "description": "Versão fechada do contrato de derivação determinística de risco R0–R4."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-UCF-RISK-CLASSIFICATION-v0.1",
+      "description": "Identificador normativo do contrato de classificação de risco UCF."
+    },
+    "risk_profile_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador estável do perfil de risco avaliado."
+    },
+    "risk_profile": {
+      "$ref": "#/$defs/RiskProfileInput",
+      "description": "Tupla fechada com as 7 dimensões canônicas de riskProfile."
+    },
+    "derived_risk_tier": {
+      "$ref": "#/$defs/RiskTier",
+      "description": "Nível de risco resultante da função determinística total sobre as 7 dimensões."
+    },
+    "derived_risk_rank": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4,
+      "description": "Posto numérico monotônico (0=R0 .. 4=R4) igual ao máximo das 7 dimensões."
+    },
+    "dimension_ranks": {
+      "$ref": "#/$defs/DimensionRanks",
+      "description": "Piso de risco individual calculado para cada uma das 7 dimensões."
+    },
+    "fail_closed_promoted": {
+      "type": "boolean",
+      "description": "Verdadeiro quando UNKNOWN ou CRITICAL determinou promoção obrigatória para R3 ou R4."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableCoreContractRefs",
+      "description": "Referências imutáveis aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "derived_risk_tier": {
+            "const": "R0"
+          }
+        },
+        "required": [
+          "derived_risk_tier"
+        ]
+      },
+      "then": {
+        "properties": {
+          "derived_risk_rank": {
+            "const": 0
+          },
+          "fail_closed_promoted": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "derived_risk_tier": {
+            "const": "R1"
+          }
+        },
+        "required": [
+          "derived_risk_tier"
+        ]
+      },
+      "then": {
+        "properties": {
+          "derived_risk_rank": {
+            "const": 1
+          },
+          "fail_closed_promoted": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "derived_risk_tier": {
+            "const": "R2"
+          }
+        },
+        "required": [
+          "derived_risk_tier"
+        ]
+      },
+      "then": {
+        "properties": {
+          "derived_risk_rank": {
+            "const": 2
+          },
+          "fail_closed_promoted": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "derived_risk_tier": {
+            "const": "R3"
+          }
+        },
+        "required": [
+          "derived_risk_tier"
+        ]
+      },
+      "then": {
+        "properties": {
+          "derived_risk_rank": {
+            "const": 3
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "derived_risk_tier": {
+            "const": "R4"
+          }
+        },
+        "required": [
+          "derived_risk_tier"
+        ]
+      },
+      "then": {
+        "properties": {
+          "derived_risk_rank": {
+            "const": 4
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Z][A-Z0-9._:-]*$"
+    },
+    "RiskTier": {
+      "type": "string",
+      "enum": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "description": "Escala fechada de risco de efeitos do Arkhe-OS UCF."
+    },
+    "OperationType": {
+      "type": "string",
+      "enum": [
+        "READ",
+        "SUBSCRIBE",
+        "PUBLISH",
+        "WRITE",
+        "DELETE",
+        "EXECUTE",
+        "TRANSFER",
+        "CONTROL",
+        "UNKNOWN"
+      ]
+    },
+    "ResourceClass": {
+      "type": "string",
+      "enum": [
+        "PUBLIC_DATA",
+        "PRIVATE_DATA",
+        "COMPUTE",
+        "STORAGE",
+        "IDENTITY",
+        "FINANCIAL",
+        "PHYSICAL",
+        "CRITICAL",
+        "UNKNOWN"
+      ]
+    },
+    "Exposure": {
+      "type": "string",
+      "enum": [
+        "LOCAL",
+        "PRIVATE_NETWORK",
+        "FEDERATED",
+        "PUBLIC",
+        "CROSS_DOMAIN",
+        "UNKNOWN"
+      ]
+    },
+    "Impact": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "LIMITED",
+        "MATERIAL",
+        "HIGH",
+        "CRITICAL",
+        "UNKNOWN"
+      ]
+    },
+    "Reversibility": {
+      "type": "string",
+      "enum": [
+        "REVERSIBLE",
+        "COMPENSATABLE",
+        "PARTIALLY_REVERSIBLE",
+        "IRREVERSIBLE",
+        "UNKNOWN"
+      ]
+    },
+    "AuthorityRequired": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "READ_CAPABILITY",
+        "WRITE_CAPABILITY",
+        "DELEGATED_CAPABILITY",
+        "HUMAN_APPROVAL",
+        "EXTERNAL_APPROVAL",
+        "UNKNOWN"
+      ]
+    },
+    "EvidenceRequirementItem": {
+      "type": "string",
+      "enum": [
+        "TRANSPORT",
+        "IDENTITY",
+        "INTENT",
+        "EXECUTION",
+        "OUTCOME",
+        "INDEPENDENT_VERIFICATION",
+        "UNKNOWN"
+      ]
+    },
+    "RiskProfileInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "As 7 dimensões normativas de entrada do perfil de risco UCF.",
+      "required": [
+        "operation_type",
+        "resource_class",
+        "exposure",
+        "impact",
+        "reversibility",
+        "authority_required",
+        "evidence_requirement"
+      ],
+      "properties": {
+        "operation_type": {
+          "$ref": "#/$defs/OperationType"
+        },
+        "resource_class": {
+          "$ref": "#/$defs/ResourceClass"
+        },
+        "exposure": {
+          "$ref": "#/$defs/Exposure"
+        },
+        "impact": {
+          "$ref": "#/$defs/Impact"
+        },
+        "reversibility": {
+          "$ref": "#/$defs/Reversibility"
+        },
+        "authority_required": {
+          "$ref": "#/$defs/AuthorityRequired"
+        },
+        "evidence_requirement": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/EvidenceRequirementItem"
+          }
+        }
+      }
+    },
+    "DimensionRanks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_type",
+        "resource_class",
+        "exposure",
+        "impact",
+        "reversibility",
+        "authority_required",
+        "evidence_requirement"
+      ],
+      "properties": {
+        "operation_type": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "resource_class": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "exposure": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "impact": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "reversibility": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "authority_required": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "evidence_requirement": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        }
+      }
+    },
+    "ImmutableCoreContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais existentes, sem duplicação de regras.",
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

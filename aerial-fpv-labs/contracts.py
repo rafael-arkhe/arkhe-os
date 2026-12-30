@@ -189,6 +189,7 @@ class LipoAndPreflightSpec:
     storage_cell_voltage: float
     balanced_charge_in_lipo_bag: bool
     simulator_hours_completed: float
+    no_swelling_or_damage: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +200,7 @@ class FlightAndPostCrashSpec:
     visual_observer_present: bool
     aircraft_registered: bool
     post_crash_sequence: tuple[str, ...]
+    fpv_goggles_used: bool = True
 
 
 @dataclass(frozen=True, slots=True)

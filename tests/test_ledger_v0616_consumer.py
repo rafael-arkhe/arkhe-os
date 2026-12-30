@@ -16,19 +16,25 @@ import pytest
 
 from verification.ledger_v0616 import (
     APPROVAL_OP_SCHEMA,
+    HEX64_RE,
+    HEX128_RE,
+    AdjudicationError,
     AnchorAuthorityProtocol,
     AnchorAuthorityService,
     AuthorityTrustStoreProtocol,
     IntegrityError,
     LedgerV0616,
     LedgerV0616Protocol,
+    PrincipalSigner,
     PrincipalSignerProtocol,
     approval_op_journal_path,
     approval_record_path,
     canonical_bytes,
     canonical_json,
+    is_hex64,
     quarantine_and_recover_segment,
     register_new_ledger,
+    strict_json_loads_v0616,
     write_append_fsync,
     write_atomic_replace,
 )
@@ -176,3 +182,131 @@ def test_full_homologation_suite_passes_in_isolated_dir(tmp_path: Path) -> None:
     assert report["all_passed"] is True
     assert report["passed"] == report["total"] == 45
     assert report["persisted_sample_audit"]["verified"] is True
+
+
+def test_is_hex64_rejects_trailing_newline() -> None:
+    """Validação hex estrita (F0.1): `is_hex64` e `HEX64_RE` devem rejeitar `\\n` final, espaços e maiúsculas."""
+    valid_hex64 = "a" * 64
+    assert is_hex64(valid_hex64) is True
+    assert HEX64_RE.fullmatch(valid_hex64) is not None
+    assert is_hex64(valid_hex64 + "\n") is False
+    assert HEX64_RE.fullmatch(valid_hex64 + "\n") is None
+    assert is_hex64(" " + valid_hex64) is False
+    assert is_hex64(valid_hex64.upper()) is False
+
+
+def test_verify_ledger_integrity_rejects_duplicate_keys_and_nan_in_anchor_and_jsonl(
+    tmp_path: Path,
+) -> None:
+    """JSON estrito (F0.1): `verify_ledger_integrity` rejeita chave duplicada em `anchor.json` e `NaN` em `.jsonl`."""
+    signers, trust_store = make_standard_pki()
+    root = str(tmp_path)
+    anchor_path = str(tmp_path / "anchor.json")
+    anchor = AnchorAuthorityService(
+        anchor_path,
+        trust_store,
+        authority_signer=signers["anchor"],
+        allowed_root=root,
+    )
+    anchor.initialize_empty_registry()
+
+    ledger_path = str(tmp_path / "ledger.jsonl")
+    register_new_ledger(ledger_path, anchor, ledger_id="led-strict-json")
+    ledger = LedgerV0616(ledger_path, anchor)
+    ledger.transition("ev-s1", "H-STRICT", "CREATE", "INIT", signer=signers["orchestrator"])
+    assert ledger.verify_ledger_integrity()["verified"] is True
+
+    # Contrato direto de `strict_json_loads_v0616`
+    with pytest.raises(IntegrityError):
+        strict_json_loads_v0616('{"a": 1, "a": 2}')
+    with pytest.raises(IntegrityError):
+        strict_json_loads_v0616('{"v": NaN}')
+
+    # 1) Injeta chave duplicada `authority_principal_id` em `anchor.json` (shadowing antes da chave legítima)
+    orig_anchor_text = Path(anchor_path).read_text(encoding="utf-8").strip()
+    assert orig_anchor_text.startswith("{")
+    poisoned_anchor = '{"authority_principal_id":"shadowed-forged",' + orig_anchor_text[1:]
+    write_atomic_replace(anchor_path, poisoned_anchor.encode("utf-8"))
+    with pytest.raises(IntegrityError, match="ANCHOR_CORRUPT_JSON"):
+        ledger.verify_ledger_integrity()
+
+    # Restaura `anchor.json` válido
+    write_atomic_replace(anchor_path, orig_anchor_text.encode("utf-8"))
+    assert ledger.verify_ledger_integrity()["verified"] is True
+
+    # 2) Injeta `NaN` na linha `.jsonl` do ledger e exige `IntegrityError` fail-closed
+    orig_jsonl_text = Path(ledger_path).read_text(encoding="utf-8")
+    first_line = orig_jsonl_text.splitlines()[0]
+    assert first_line.startswith("{")
+    poisoned_jsonl = '{"shadow_nan":NaN,' + first_line[1:] + "\n"
+    write_atomic_replace(ledger_path, poisoned_jsonl.encode("utf-8"))
+    with pytest.raises(IntegrityError, match="INVALID_JSON_ON_REPLAY"):
+        ledger.verify_ledger_integrity()
+
+
+def test_verify_signature_rejects_non_strict_hex_whitespace() -> None:
+    """Validação hex estrita (F0.1): assinatura e chave privada rejeitam whitespace, maiúsculas e `\\n`."""
+    signers, trust_store = make_standard_pki()
+    orch = signers["orchestrator"]
+    payload = {"action": "strict-hex-check", "ok": True}
+    valid_sig = orch.sign_obj("AACA-LEDGER-EVENT-v0.6.16", payload)
+    valid_priv = orch.private_key_hex()
+
+    assert HEX128_RE.fullmatch(valid_sig) is not None
+    assert HEX128_RE.fullmatch(valid_sig.upper()) is None
+    assert HEX128_RE.fullmatch(valid_sig + "\n") is None
+
+    # Controle positivo
+    trust_store.verify_action_signature(
+        operation="TRANSITION_HYPOTHESIS",
+        principal_id=orch.principal_id,
+        claimed_role=orch.role,
+        domain_tag="AACA-LEDGER-EVENT-v0.6.16",
+        signed_payload=payload,
+        signature_hex=valid_sig,
+    )
+
+    # Hex maiúsculo deve ser rejeitado em modo fail-closed
+    with pytest.raises(AdjudicationError, match="NON_HEX_ED25519_SIGNATURE"):
+        trust_store.verify_action_signature(
+            operation="TRANSITION_HYPOTHESIS",
+            principal_id=orch.principal_id,
+            claimed_role=orch.role,
+            domain_tag="AACA-LEDGER-EVENT-v0.6.16",
+            signed_payload=payload,
+            signature_hex=valid_sig.upper(),
+        )
+
+    # Whitespace dentro de assinatura de 128 caracteres deve ser rejeitado
+    ws_sig_128 = " " + valid_sig[1:-1] + " "
+    assert len(ws_sig_128) == 128
+    with pytest.raises(AdjudicationError, match="NON_HEX_ED25519_SIGNATURE"):
+        trust_store.verify_action_signature(
+            operation="TRANSITION_HYPOTHESIS",
+            principal_id=orch.principal_id,
+            claimed_role=orch.role,
+            domain_tag="AACA-LEDGER-EVENT-v0.6.16",
+            signed_payload=payload,
+            signature_hex=ws_sig_128,
+        )
+
+    # Newline final deve ser rejeitado
+    with pytest.raises(AdjudicationError, match="MALFORMED_ED25519_SIGNATURE_HEX"):
+        trust_store.verify_action_signature(
+            operation="TRANSITION_HYPOTHESIS",
+            principal_id=orch.principal_id,
+            claimed_role=orch.role,
+            domain_tag="AACA-LEDGER-EVENT-v0.6.16",
+            signed_payload=payload,
+            signature_hex=valid_sig + "\n",
+        )
+
+    # `from_private_hex` também rejeita whitespace, `\n` e maiúsculas antes de `bytes.fromhex`
+    for bad_priv in (
+        f" {valid_priv}",
+        f"{valid_priv}\n",
+        f"{valid_priv[:32]} {valid_priv[32:]}",
+        valid_priv.upper(),
+    ):
+        with pytest.raises(IntegrityError, match="INVALID_ED25519_PRIVKEY_HEX"):
+            PrincipalSigner.from_private_hex(orch.principal_id, orch.role, bad_priv)

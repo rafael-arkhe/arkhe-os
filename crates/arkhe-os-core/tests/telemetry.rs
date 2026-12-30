@@ -1,23 +1,22 @@
+use arkhe_observability::{apply_http_metrics_layer, axum_metrics::metrics_handler};
 use arkhe_os_core::telemetry::instrument;
 use axum::{routing::get, Router};
 
 #[tokio::test]
 async fn arkhe_os_telemetry_traceparent_and_metrics_avoid_secret_leaks() {
-    let base_router = Router::new()
-        .route(
-            "/status",
-            get(|| async {
-                tracing::info!(event = "status_checked", "ok");
-                "OK"
-            }),
-        )
-        .route(
-            "/metrics",
-            get(arkhe_observability::axum_metrics::metrics_handler),
-        );
-    let app = arkhe_observability::apply_http_metrics_layer(
-        instrument(base_router),
-        "arkhe-os-core-test",
+    let app = apply_http_metrics_layer(
+        instrument(
+            Router::new()
+                .route(
+                    "/status",
+                    get(|| async {
+                        tracing::info!(event = "status_checked", "ok");
+                        "OK"
+                    }),
+                )
+                .route("/metrics", get(metrics_handler)),
+        ),
+        "arkhe-os-core",
     );
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

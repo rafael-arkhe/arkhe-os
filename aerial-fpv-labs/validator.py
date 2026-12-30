@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,9 +50,68 @@ from contracts import (  # noqa: E402
 _EnumT = TypeVar("_EnumT", bound=Enum)
 
 _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?$")
-_EXPECTED_POST_CRASH_SEQUENCE: tuple[str, ...] = ("disarm", "disconnect_lipo", "inspect")
-_MIN_ELRS_MAJOR_VERSION = 3
 _CANONICAL_SCHEMA_VERSION = "arkhe.fpv.gate.v1"
+
+_VIDEO_SYSTEM_MAP: dict[VideoEcosystem, str] = {
+    VideoEcosystem.ANALOG: "analog",
+    VideoEcosystem.DJI_O4: "dji_o4",
+    VideoEcosystem.WALKSNAIL: "walksnail",
+    VideoEcosystem.HDZERO: "hd_zero",
+}
+
+_RUST_STAGE_MAP: dict[str, PipelineStage] = {
+    "stage_1_mission_and_bom": PipelineStage.STAGE_1_MISSION_AND_BOM,
+    "stage_2_frame_and_video": PipelineStage.STAGE_2_FRAME_AND_VIDEO,
+    "stage_3_powertrain_and_thrust": PipelineStage.STAGE_3_POWERTRAIN_AND_THRUST,
+    "stage_4_bench_safety": PipelineStage.STAGE_4_BENCH_SAFETY,
+    "stage_5_firmware_and_failsafe": PipelineStage.STAGE_5_FIRMWARE_AND_FAILSAFE,
+    "stage_6_radio_link": PipelineStage.STAGE_6_RADIO_LINK,
+    "stage_7_lipo_safety": PipelineStage.STAGE_7_LIPO_AND_PREFLIGHT,
+    "stage_8_preflight_and_post_crash": PipelineStage.STAGE_8_FLIGHT_AND_POST_CRASH,
+}
+
+_RUST_LOCK_MAP: dict[str, SafetyLockId] = {
+    "l1_props_last": SafetyLockId.PROPS_OFF_BENCH,
+    "l2_smoke_stopper_first_power": SafetyLockId.SMOKE_STOPPER_FIRST_POWER,
+    "l3_vtx_antenna_attached": SafetyLockId.VTX_ANTENNA_ATTACHED,
+    "l4_failsafe_verified": SafetyLockId.FAILSAFE_BENCH_VERIFIED,
+    "l5_lipo_safety": SafetyLockId.LIPO_SAFETY_ENVELOPE,
+    "l6_regulatory_compliance": SafetyLockId.REGULATORY_AND_SPOTTER,
+}
+
+_RUST_VIOLATION_CODE_MAP: dict[str, str] = {
+    "FPV_BUILD_ID_EMPTY": "EMPTY_BUILD_NAME",
+    "FPV_WEIGHT_OUT_OF_RANGE": "INVALID_MASS_OR_THRUST",
+    "FPV_VIDEO_SYSTEM_MISMATCH": "VIDEO_ECOSYSTEM_MISMATCH",
+    "FPV_RIGID_PLASTIC_5INCH_FRAME_FORBIDDEN": "FRAME_STRUCTURAL_MATERIAL_FORBIDDEN",
+    "FPV_FRAME_STRUCTURAL_MATERIAL_FORBIDDEN": "FRAME_CARBON_REQUIRED",
+    "FPV_MOUNTS_MATERIAL_MUST_BE_TPU": "MOUNT_MATERIAL_REQUIRES_TPU",
+    "FPV_BATTERY_CELLS_MISMATCH": "UNSUPPORTED_SIZE_CELL_COMBINATION",
+    "FPV_MOTOR_KV_OUT_OF_RANGE": "KV_LIPO_OUT_OF_RANGE",
+    "FPV_LOCK_L1_PROPS_ON_BENCH": "PROPS_INSTALLED_ON_BENCH",
+    "FPV_LOCK_L2_CONTINUITY_NOT_VERIFIED": "BENCH_CONTINUITY_FAILED",
+    "FPV_LOCK_L2_CONTINUOUS_SHORT_DETECTED": "BENCH_CONTINUITY_FAILED",
+    "FPV_LOCK_L2_SMOKE_STOPPER_MISSING": "SMOKE_STOPPER_REQUIRED",
+    "FPV_LOCK_L3_VTX_WITHOUT_ANTENNA": "VTX_ANTENNA_MISSING",
+    "FPV_LOCK_L4_AUX1_ARM_MISSING": "FIRMWARE_ARM_CHANNEL_INVALID",
+    "FPV_LOCK_L4_TX_POWER_OFF_NOT_TESTED": "FAILSAFE_NOT_VERIFIED",
+    "FPV_LOCK_L4_MOTORS_DID_NOT_STOP": "FAILSAFE_NOT_VERIFIED",
+    "FPV_STAGE6_RADIO_PROTOCOL_NOT_CRSF": "FIRMWARE_RX_PROTOCOL_INVALID",
+    "FPV_STAGE6_CHANNEL_ORDER_NOT_AETR": "RADIO_CHANNEL_ORDER_INVALID",
+    "FPV_STAGE6_ELRS_MAJOR_MISMATCH": "ELRS_MAJOR_MISMATCH",
+    "FPV_LOCK_L5_MIN_CELL_VOLTAGE_OUT_OF_RANGE": "LIPO_BELOW_ABSOLUTE_MIN",
+    "FPV_LOCK_L5_LANDING_VOLTAGE_OUT_OF_RANGE": "LIPO_LANDING_VOLTAGE_OUT_OF_RANGE",
+    "FPV_LOCK_L5_STORAGE_VOLTAGE_OUT_OF_RANGE": "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE",
+    "FPV_LOCK_L5_CELL_IMBALANCE_TOO_HIGH": "LIPO_CELL_IMBALANCE_TOO_HIGH",
+    "FPV_LOCK_L5_UNBALANCED_CHARGING": "LIPO_BALANCED_CHARGE_BAG_REQUIRED",
+    "FPV_LOCK_L5_NO_FIREPROOF_CONTAINMENT": "LIPO_BALANCED_CHARGE_BAG_REQUIRED",
+    "FPV_LOCK_L5_DAMAGED_BATTERY": "LIPO_DAMAGED_OR_SWOLLEN",
+    "FPV_STAGE8_SIMULATOR_HOURS_REQUIRED": "SIMULATOR_PREFLIGHT_REQUIRED",
+    "FPV_STAGE8_INITIAL_FLIGHT_MODE_NOT_ANGLE": "INITIAL_FLIGHT_MODE_NOT_ANGLE",
+    "FPV_LOCK_L6_VISUAL_OBSERVER_REQUIRED": "VISUAL_OBSERVER_REQUIRED_FOR_FPV_GOGGLES",
+    "FPV_LOCK_L6_REGISTRATION_REQUIRED": "AIRCRAFT_REGISTRATION_REQUIRED_OVER_250G",
+    "FPV_STAGE8_POST_CRASH_SEQUENCE_INVALID": "POST_CRASH_SEQUENCE_INVALID",
+}
 
 _ROOT_FIELDS = frozenset(
     {
@@ -84,6 +144,7 @@ _BOM_FIELDS = frozenset(
         "camera_ecosystem",
         "vtx_ecosystem",
         "goggles_ecosystem",
+        "mechanical_assembly_done",
     }
 )
 _POWERTRAIN_FIELDS = frozenset(
@@ -99,7 +160,10 @@ _BENCH_FIELDS = frozenset(
         "continuity_status",
         "low_esr_capacitor_voltage",
         "smoke_stopper_used",
+        "smoke_stopper_tripped",
+        "soldering_done",
         "props_installed",
+        "props_installed_only_at_field",
         "vtx_antenna_connected",
         "vtx_powered",
     }
@@ -133,6 +197,7 @@ _FLIGHT_FIELDS = frozenset(
         "aircraft_registered",
         "post_crash_sequence",
         "fpv_goggles_used",
+        "local_rules_verified",
     }
 )
 
@@ -275,6 +340,7 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             camera_ecosystem=_require_enum(bom_raw, "camera_ecosystem", VideoEcosystem, "bom"),
             vtx_ecosystem=_require_enum(bom_raw, "vtx_ecosystem", VideoEcosystem, "bom"),
             goggles_ecosystem=_require_enum(bom_raw, "goggles_ecosystem", VideoEcosystem, "bom"),
+            mechanical_assembly_done=_require_bool(bom_raw, "mechanical_assembly_done", "bom"),
         ),
         powertrain=PowertrainSpec(
             motor_kv=_require_int(power_raw, "motor_kv", "powertrain"),
@@ -291,6 +357,11 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             low_esr_capacitor_voltage=_require_int(bench_raw, "low_esr_capacitor_voltage", "bench"),
             smoke_stopper_used=_require_bool(bench_raw, "smoke_stopper_used", "bench"),
             props_installed=_require_bool(bench_raw, "props_installed", "bench"),
+            props_installed_only_at_field=_require_bool(
+                bench_raw, "props_installed_only_at_field", "bench"
+            ),
+            soldering_done=_require_bool(bench_raw, "soldering_done", "bench"),
+            smoke_stopper_tripped=_require_bool(bench_raw, "smoke_stopper_tripped", "bench"),
             vtx_antenna_connected=_require_bool(bench_raw, "vtx_antenna_connected", "bench"),
             vtx_powered=_require_bool(bench_raw, "vtx_powered", "bench"),
         ),
@@ -334,6 +405,7 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             aircraft_registered=_require_bool(flight_raw, "aircraft_registered", "flight_ops"),
             post_crash_sequence=_require_str_tuple(flight_raw, "post_crash_sequence", "flight_ops"),
             fpv_goggles_used=_require_bool(flight_raw, "fpv_goggles_used", "flight_ops"),
+            local_rules_verified=_require_bool(flight_raw, "local_rules_verified", "flight_ops"),
         ),
     )
 
@@ -369,19 +441,35 @@ def load_manifest(path: Path) -> FpvBuildManifest:
     return parse_manifest_json(raw_text, source_label=str(path))
 
 
-def _validate_stage_1(manifest: FpvBuildManifest) -> StageResult:
-    stage = PipelineStage.STAGE_1_MISSION_AND_BOM
+def _parse_major_version(version: str) -> int | None:
+    match = _SEMVER_RE.match(version.strip())
+    if not match:
+        return None
+    major = int(match.group(1))
+    return major if major >= 1 else None
+
+
+def _compute_thrust_to_weight_ratio(manifest: FpvBuildManifest) -> float:
     bom = manifest.bom
+    pt = manifest.powertrain
+    if pt.all_up_weight_grams <= 0 or pt.max_thrust_per_motor_grams <= 0 or bom.motor_count <= 0:
+        return 0.0
+    total_thrust = bom.motor_count * pt.max_thrust_per_motor_grams
+    return round(total_thrust / pt.all_up_weight_grams, 3)
+
+
+def _validate_python_schema_extensions(manifest: FpvBuildManifest) -> list[SafetyViolation]:
+    """Valida exclusivamente campos do contrato Python sem representação em `arkhe.fpv.gate.v1`."""
+    bom = manifest.bom
+    bench = manifest.bench
+    cells = manifest.powertrain.lipo_cells
     violations: list[SafetyViolation] = []
 
-    if not manifest.build_name.strip():
-        violations.append(
-            SafetyViolation(stage, "EMPTY_BUILD_NAME", "Nome do build não pode estar vazio.")
-        )
+    stage1 = PipelineStage.STAGE_1_MISSION_AND_BOM
     if bom.frame_size_inches <= 0:
         violations.append(
             SafetyViolation(
-                stage,
+                stage1,
                 "INVALID_FRAME_SIZE",
                 f"Tamanho do frame inválido: {bom.frame_size_inches} polegadas.",
             )
@@ -389,7 +477,7 @@ def _validate_stage_1(manifest: FpvBuildManifest) -> StageResult:
     if bom.motor_count != 4:
         violations.append(
             SafetyViolation(
-                stage,
+                stage1,
                 "BOM_MOTOR_COUNT_INVALID",
                 f"Quadricóptero FPV exige exatamente 4 motores; informado {bom.motor_count}.",
             )
@@ -397,7 +485,7 @@ def _validate_stage_1(manifest: FpvBuildManifest) -> StageResult:
     if bom.cw_prop_count != 2 or bom.ccw_prop_count != 2:
         violations.append(
             SafetyViolation(
-                stage,
+                stage1,
                 "BOM_PROP_BALANCE_INVALID",
                 "Lista de peças exige exatamente 2 hélices CW e 2 hélices CCW "
                 f"(informado CW={bom.cw_prop_count}, CCW={bom.ccw_prop_count}).",
@@ -422,191 +510,16 @@ def _validate_stage_1(manifest: FpvBuildManifest) -> StageResult:
     )
     for present, code, msg in required_parts:
         if not present:
-            violations.append(SafetyViolation(stage, code, msg))
+            violations.append(SafetyViolation(stage1, code, msg))
 
-    return StageResult(stage=stage, passed=not violations, violations=tuple(violations))
-
-
-def _validate_stage_2(manifest: FpvBuildManifest) -> StageResult:
-    stage = PipelineStage.STAGE_2_FRAME_AND_VIDEO
-    bom = manifest.bom
-    violations: list[SafetyViolation] = []
-
-    if bom.frame_size_inches >= 5.0:
-        if bom.frame_material != MaterialType.CARBON_FIBER:
-            violations.append(
-                SafetyViolation(
-                    stage,
-                    "FRAME_STRUCTURAL_MATERIAL_FORBIDDEN",
-                    f'Frame estrutural >= 5" ({bom.frame_size_inches}") proíbe '
-                    f"{bom.frame_material.value}; fibra de carbono é obrigatória.",
-                )
-            )
-        if bom.mount_material != MaterialType.TPU:
-            violations.append(
-                SafetyViolation(
-                    stage,
-                    "MOUNT_MATERIAL_REQUIRES_TPU",
-                    f'Suportes de câmera/antena para frame >= 5" exigem TPU '
-                    f"(informado {bom.mount_material.value}).",
-                )
-            )
-    elif bom.drone_class != DroneClass.TINY_WHOOP:
-        if bom.frame_material != MaterialType.CARBON_FIBER:
-            violations.append(
-                SafetyViolation(
-                    stage,
-                    "FRAME_CARBON_REQUIRED",
-                    f"Classe {bom.drone_class.value} exige frame em fibra de carbono "
-                    f"(informado {bom.frame_material.value}).",
-                )
-            )
-        if bom.mount_material != MaterialType.TPU:
-            violations.append(
-                SafetyViolation(
-                    stage,
-                    "MOUNT_MATERIAL_REQUIRES_TPU",
-                    f"Classe {bom.drone_class.value} exige suportes em TPU "
-                    f"(informado {bom.mount_material.value}).",
-                )
-            )
-
-    ecosystems = {bom.camera_ecosystem, bom.vtx_ecosystem, bom.goggles_ecosystem}
-    if len(ecosystems) != 1:
+    if bom.camera_ecosystem != bom.vtx_ecosystem and bom.vtx_ecosystem == bom.goggles_ecosystem:
         violations.append(
             SafetyViolation(
-                stage,
+                PipelineStage.STAGE_2_FRAME_AND_VIDEO,
                 "VIDEO_ECOSYSTEM_MISMATCH",
                 "Ecossistema de vídeo incompatível: câmera="
                 f"{bom.camera_ecosystem.value}, VTX={bom.vtx_ecosystem.value}, "
-                f"óculos={bom.goggles_ecosystem.value}. Todos devem pertencer ao mesmo ecossistema.",
-            )
-        )
-
-    return StageResult(stage=stage, passed=not violations, violations=tuple(violations))
-
-
-def _kv_range_for(frame_size_inches: float, lipo_cells: int) -> tuple[int, int] | None:
-    if 4.5 <= frame_size_inches < 6.0:
-        if lipo_cells == 6:
-            return (1600, 2100)
-        if lipo_cells == 4:
-            return (2300, 2800)
-        return None
-    if frame_size_inches >= 6.5:
-        if lipo_cells == 6:
-            return (1100, 1500)
-        return None
-    if 2.5 <= frame_size_inches < 4.5:
-        if lipo_cells == 4:
-            return (3000, 4500)
-        if lipo_cells == 3:
-            return (3600, 5500)
-        if lipo_cells == 6:
-            return (2400, 3200)
-        return None
-    if 0 < frame_size_inches < 2.5:
-        if lipo_cells == 1:
-            return (10000, 30000)
-        if lipo_cells == 2:
-            return (6000, 15000)
-        return None
-    return None
-
-
-def _validate_stage_3(manifest: FpvBuildManifest) -> tuple[StageResult, float]:
-    stage = PipelineStage.STAGE_3_POWERTRAIN_AND_THRUST
-    bom = manifest.bom
-    pt = manifest.powertrain
-    violations: list[SafetyViolation] = []
-
-    if pt.motor_kv <= 0:
-        violations.append(
-            SafetyViolation(stage, "INVALID_MOTOR_KV", f"KV do motor inválido: {pt.motor_kv}.")
-        )
-    if pt.lipo_cells <= 0:
-        violations.append(
-            SafetyViolation(
-                stage, "INVALID_LIPO_CELLS", f"Contagem de células LiPo inválida: {pt.lipo_cells}S."
-            )
-        )
-
-    kv_bounds = _kv_range_for(bom.frame_size_inches, pt.lipo_cells)
-    if kv_bounds is None:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "UNSUPPORTED_SIZE_CELL_COMBINATION",
-                f'Combinação frame {bom.frame_size_inches}" com LiPo {pt.lipo_cells}S '
-                "fora da matriz homologada.",
-            )
-        )
-    else:
-        kv_min, kv_max = kv_bounds
-        if not (kv_min <= pt.motor_kv <= kv_max):
-            violations.append(
-                SafetyViolation(
-                    stage,
-                    "KV_LIPO_OUT_OF_RANGE",
-                    f"KV {pt.motor_kv} fora da faixa segura [{kv_min}, {kv_max}] para "
-                    f'frame {bom.frame_size_inches}" em {pt.lipo_cells}S.',
-                )
-            )
-
-    twr = 0.0
-    if pt.all_up_weight_grams <= 0 or pt.max_thrust_per_motor_grams <= 0 or bom.motor_count <= 0:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "INVALID_MASS_OR_THRUST",
-                "Peso total (AUW) e empuxo máximo por motor devem ser estritamente positivos.",
-            )
-        )
-    else:
-        total_thrust = bom.motor_count * pt.max_thrust_per_motor_grams
-        twr = round(total_thrust / pt.all_up_weight_grams, 3)
-        if twr < 2.0:
-            violations.append(
-                SafetyViolation(
-                    stage,
-                    "THRUST_TO_WEIGHT_BELOW_MINIMUM",
-                    f"Razão empuxo-peso {twr:.2f}:1 abaixo do mínimo absoluto de 2.0:1.",
-                )
-            )
-        elif bom.drone_class == DroneClass.FREESTYLE_5_INCH and twr < 5.0:
-            violations.append(
-                SafetyViolation(
-                    stage,
-                    "THRUST_TO_WEIGHT_BELOW_FREESTYLE",
-                    f'Build freestyle 5" exige razão empuxo-peso >= 5.0:1 (obtido {twr:.2f}:1).',
-                )
-            )
-        elif bom.drone_class == DroneClass.RACING_5_INCH and twr < 10.0:
-            violations.append(
-                SafetyViolation(
-                    stage,
-                    "THRUST_TO_WEIGHT_BELOW_RACING",
-                    f'Build de corrida 5" exige razão empuxo-peso >= 10.0:1 (obtido {twr:.2f}:1).',
-                )
-            )
-
-    return StageResult(stage=stage, passed=not violations, violations=tuple(violations)), twr
-
-
-def _validate_stage_4(manifest: FpvBuildManifest) -> StageResult:
-    stage = PipelineStage.STAGE_4_BENCH_SAFETY
-    bench = manifest.bench
-    cells = manifest.powertrain.lipo_cells
-    violations: list[SafetyViolation] = []
-
-    if bench.continuity_status != ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "BENCH_CONTINUITY_FAILED",
-                "Teste de continuidade reprovado: esperado apenas bip curto do capacitor "
-                f"(status={bench.continuity_status.value}).",
-                lock_id=SafetyLockId.SMOKE_STOPPER_FIRST_POWER,
+                f"óculos={bom.goggles_ecosystem.value}.",
             )
         )
 
@@ -614,302 +527,90 @@ def _validate_stage_4(manifest: FpvBuildManifest) -> StageResult:
     if bench.low_esr_capacitor_voltage < min_cap_voltage:
         violations.append(
             SafetyViolation(
-                stage,
+                PipelineStage.STAGE_4_BENCH_SAFETY,
                 "LOW_ESR_CAPACITOR_UNDERRATED",
                 f"Capacitor low-ESR de {bench.low_esr_capacitor_voltage} V insuficiente para "
                 f"{cells}S (mínimo obrigatório: {min_cap_voltage} V).",
             )
         )
 
-    if not bench.smoke_stopper_used:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "SMOKE_STOPPER_REQUIRED",
-                "Trava 2 violada: primeira energização em bancada exige smoke stopper obrigatório.",
-                lock_id=SafetyLockId.SMOKE_STOPPER_FIRST_POWER,
-            )
-        )
-
-    if bench.props_installed:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "PROPS_INSTALLED_ON_BENCH",
-                "Trava 1 violada: hélices devem estar removidas durante testes de bancada.",
-                lock_id=SafetyLockId.PROPS_OFF_BENCH,
-            )
-        )
-
-    if not bench.vtx_antenna_connected:
-        detail = (
-            "VTX energizado sem antena (risco imediato de queima de RF)."
-            if bench.vtx_powered
-            else "Antena deve ser conectada no VTX antes de energizar."
-        )
-        violations.append(
-            SafetyViolation(
-                stage,
-                "VTX_ANTENNA_MISSING",
-                f"Trava 3 violada: {detail}",
-                lock_id=SafetyLockId.VTX_ANTENNA_ATTACHED,
-            )
-        )
-
-    return StageResult(stage=stage, passed=not violations, violations=tuple(violations))
+    return violations
 
 
-def _validate_stage_5(manifest: FpvBuildManifest) -> StageResult:
-    stage = PipelineStage.STAGE_5_FIRMWARE_AND_FAILSAFE
-    fw = manifest.firmware
-    violations: list[SafetyViolation] = []
+def _translate_rust_violation(
+    item: Mapping[str, Any],
+    manifest: FpvBuildManifest,
+    twr: float,
+) -> SafetyViolation:
+    """Traduz uma violação canônica do `arkhe-fpv-gate` para `SafetyViolation` Python."""
+    rust_code = str(item["code"])
+    rust_stage = str(item["stage"])
+    stage = _RUST_STAGE_MAP.get(rust_stage, PipelineStage.STAGE_8_FLIGHT_AND_POST_CRASH)
+    raw_lock = item.get("lock")
+    lock_id = _RUST_LOCK_MAP.get(str(raw_lock)) if raw_lock is not None else None
+    message = str(item["message"])
 
-    if fw.rx_protocol != "CRSF":
-        violations.append(
-            SafetyViolation(
-                stage,
-                "FIRMWARE_RX_PROTOCOL_INVALID",
-                f"Protocolo de receptor obrigatório é CRSF (informado {fw.rx_protocol!r}).",
-            )
-        )
-    if fw.arm_channel != "AUX1":
-        violations.append(
-            SafetyViolation(
-                stage,
-                "FIRMWARE_ARM_CHANNEL_INVALID",
-                f"Canal de ARM obrigatório é AUX1 (informado {fw.arm_channel!r}).",
-            )
-        )
-    if fw.esc_protocol != "DShot600":
-        violations.append(
-            SafetyViolation(
-                stage,
-                "FIRMWARE_ESC_PROTOCOL_INVALID",
-                f"Protocolo de ESC obrigatório é DShot600 (informado {fw.esc_protocol!r}).",
-            )
-        )
-    if not fw.failsafe_tested_props_off or not fw.failsafe_motors_stopped:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "FAILSAFE_NOT_VERIFIED",
-                "Trava 4 violada: failsafe deve ser testado em bancada sem hélices com parada "
-                "imediata de todos os motores.",
-                lock_id=SafetyLockId.FAILSAFE_BENCH_VERIFIED,
-            )
-        )
-    if not fw.diff_all_backup_saved:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "DIFF_ALL_BACKUP_MISSING",
-                "Backup obrigatório de configuração via `diff all` não foi salvo.",
-            )
-        )
-
-    return StageResult(stage=stage, passed=not violations, violations=tuple(violations))
-
-
-def _parse_major_version(version: str) -> int | None:
-    match = _SEMVER_RE.match(version.strip())
-    if not match:
-        return None
-    major = int(match.group(1))
-    return major if major >= 1 else None
-
-
-def _validate_stage_6(manifest: FpvBuildManifest) -> StageResult:
-    stage = PipelineStage.STAGE_6_RADIO_LINK
-    radio = manifest.radio
-    violations: list[SafetyViolation] = []
-
-    if radio.channel_order != "AETR":
-        violations.append(
-            SafetyViolation(
-                stage,
-                "RADIO_CHANNEL_ORDER_INVALID",
-                f"Ordem de canais obrigatória é AETR (informado {radio.channel_order!r}).",
-            )
-        )
-
-    tx_major = _parse_major_version(radio.elrs_tx_version)
-    rx_major = _parse_major_version(radio.elrs_rx_version)
-    if tx_major is None or rx_major is None:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "ELRS_VERSION_INVALID",
-                f"Versões ELRS inválidas (TX={radio.elrs_tx_version!r}, "
-                f"RX={radio.elrs_rx_version!r}); esperado formato X.Y ou X.Y.Z.",
-            )
-        )
-    elif (
-        tx_major < _MIN_ELRS_MAJOR_VERSION
-        or rx_major < _MIN_ELRS_MAJOR_VERSION
-        or tx_major != rx_major
+    if rust_code == "FPV_THRUST_TO_WEIGHT_TOO_LOW":
+        if twr < 2.0:
+            code = "THRUST_TO_WEIGHT_BELOW_MINIMUM"
+        elif manifest.bom.drone_class == DroneClass.RACING_5_INCH:
+            code = "THRUST_TO_WEIGHT_BELOW_RACING"
+        else:
+            code = "THRUST_TO_WEIGHT_BELOW_FREESTYLE"
+    elif rust_code == "FPV_STAGE5_FC_ESC_SETUP_INCOMPLETE":
+        if not manifest.firmware.diff_all_backup_saved:
+            code = "DIFF_ALL_BACKUP_MISSING"
+        else:
+            code = "FIRMWARE_ESC_PROTOCOL_INVALID"
+    elif rust_code in (
+        "FPV_LOCK_L5_MIN_CELL_VOLTAGE_OUT_OF_RANGE",
+        "FPV_LOCK_L5_CURRENT_CELL_VOLTAGE_OUT_OF_RANGE",
     ):
-        violations.append(
-            SafetyViolation(
-                stage,
-                "ELRS_MAJOR_MISMATCH",
-                f"Versão major ELRS incompatível entre TX ({radio.elrs_tx_version}) e "
-                f"RX ({radio.elrs_rx_version}); exigida paridade >= {_MIN_ELRS_MAJOR_VERSION}.x.",
-            )
+        code = (
+            "LIPO_ABOVE_ABSOLUTE_MAX"
+            if manifest.lipo_preflight.min_cell_voltage > 4.2
+            else "LIPO_BELOW_ABSOLUTE_MIN"
         )
+    elif rust_code == "FPV_STAGE8_SIMULATOR_HOURS_REQUIRED":
+        code = "SIMULATOR_PREFLIGHT_REQUIRED"
+        stage = PipelineStage.STAGE_7_LIPO_AND_PREFLIGHT
+    else:
+        code = _RUST_VIOLATION_CODE_MAP.get(rust_code, rust_code)
 
-    return StageResult(stage=stage, passed=not violations, violations=tuple(violations))
-
-
-def _validate_stage_7(manifest: FpvBuildManifest) -> StageResult:
-    stage = PipelineStage.STAGE_7_LIPO_AND_PREFLIGHT
-    lipo = manifest.lipo_preflight
-    violations: list[SafetyViolation] = []
-
-    if lipo.min_cell_voltage < 3.0:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "LIPO_BELOW_ABSOLUTE_MIN",
-                f"Trava 5 violada: tensão mínima LiPo {lipo.min_cell_voltage:.2f} V/célula "
-                "abaixo do limite absoluto de 3.00 V/célula.",
-                lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
-            )
-        )
-    if lipo.min_cell_voltage > 4.2:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "LIPO_ABOVE_ABSOLUTE_MAX",
-                f"Trava 5 violada: tensão mínima LiPo {lipo.min_cell_voltage:.2f} V/célula "
-                "acima do limite absoluto de 4.20 V/célula.",
-                lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
-            )
-        )
-    if not (3.4 <= lipo.landing_cell_voltage <= 3.7):
-        violations.append(
-            SafetyViolation(
-                stage,
-                "LIPO_LANDING_VOLTAGE_OUT_OF_RANGE",
-                f"Trava 5 violada: tensão de pouso {lipo.landing_cell_voltage:.2f} V/célula "
-                "fora da faixa segura ~3.5 V/célula (3.40–3.70 V).",
-                lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
-            )
-        )
-    if not (3.75 <= lipo.storage_cell_voltage <= 3.85):
-        violations.append(
-            SafetyViolation(
-                stage,
-                "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE",
-                f"Trava 5 violada: tensão de armazenamento {lipo.storage_cell_voltage:.2f} V/célula "
-                "fora da faixa segura de 3.75–3.85 V/célula.",
-                lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
-            )
-        )
-    if not (0 <= lipo.max_cell_delta_mv <= 100):
-        violations.append(
-            SafetyViolation(
-                stage,
-                "LIPO_CELL_IMBALANCE_TOO_HIGH",
-                f"Trava 5 violada: desbalanceamento entre células ({lipo.max_cell_delta_mv} mV) "
-                "fora do limite seguro de 0–100 mV.",
-                lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
-            )
-        )
-    if not lipo.balanced_charge_in_lipo_bag:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "LIPO_BALANCED_CHARGE_BAG_REQUIRED",
-                "Trava 5 violada: carga balanceada em LiPo bag antichama é obrigatória.",
-                lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
-            )
-        )
-    if not lipo.no_swelling_or_damage:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "LIPO_DAMAGED_OR_SWOLLEN",
-                "Trava 5 violada: bateria LiPo apresenta inchaço ou dano físico.",
-                lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
-            )
-        )
-    if lipo.simulator_hours_completed <= 0.0:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "SIMULATOR_PREFLIGHT_REQUIRED",
-                "Treino pré-voo em simulador é obrigatório antes do primeiro voo real.",
-            )
-        )
-
-    return StageResult(stage=stage, passed=not violations, violations=tuple(violations))
-
-
-def _validate_stage_8(manifest: FpvBuildManifest) -> StageResult:
-    stage = PipelineStage.STAGE_8_FLIGHT_AND_POST_CRASH
-    ops = manifest.flight_ops
-    auw = manifest.powertrain.all_up_weight_grams
-    violations: list[SafetyViolation] = []
-
-    if ops.initial_flight_mode != FlightMode.ANGLE:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "INITIAL_FLIGHT_MODE_NOT_ANGLE",
-                f"Primeiro voo exige modo inicial Angle (informado {ops.initial_flight_mode.value}).",
-            )
-        )
-
-    if ops.fpv_goggles_used and not ops.visual_observer_present:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "VISUAL_OBSERVER_REQUIRED_FOR_FPV_GOGGLES",
-                "Trava 6 violada: voo com óculos FPV exige observador visual "
-                "independentemente do peso (<= 250 g ou > 250 g).",
-                lock_id=SafetyLockId.REGULATORY_AND_SPOTTER,
-            )
-        )
-
-    if auw > 250.0 and not ops.aircraft_registered:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "AIRCRAFT_REGISTRATION_REQUIRED_OVER_250G",
-                f"Trava 6 violada: aeronave com {auw:.1f} g (> 250 g) exige registro regulatório.",
-                lock_id=SafetyLockId.REGULATORY_AND_SPOTTER,
-            )
-        )
-
-    if ops.post_crash_sequence != _EXPECTED_POST_CRASH_SEQUENCE:
-        violations.append(
-            SafetyViolation(
-                stage,
-                "POST_CRASH_SEQUENCE_INVALID",
-                "Sequência pós-queda obrigatória é ('disarm', 'disconnect_lipo', 'inspect'); "
-                f"informado {ops.post_crash_sequence!r}.",
-            )
-        )
-
-    return StageResult(stage=stage, passed=not violations, violations=tuple(violations))
+    return SafetyViolation(stage=stage, code=code, message=message, lock_id=lock_id)
 
 
 def validate_manifest(manifest: FpvBuildManifest) -> ValidationReport:
-    """Executa a validação determinística das 8 etapas e 6 travas obrigatórias."""
-    s1 = _validate_stage_1(manifest)
-    s2 = _validate_stage_2(manifest)
-    s3, twr = _validate_stage_3(manifest)
-    s4 = _validate_stage_4(manifest)
-    s5 = _validate_stage_5(manifest)
-    s6 = _validate_stage_6(manifest)
-    s7 = _validate_stage_7(manifest)
-    s8 = _validate_stage_8(manifest)
+    """Delega a validação determinística das 8 etapas e 6 travas ao binário `arkhe-fpv-gate`."""
+    twr = _compute_thrust_to_weight_ratio(manifest)
+    _, verdict = evaluate_with_arkhe_fpv_gate(manifest)
 
-    stages = (s1, s2, s3, s4, s5, s6, s7, s8)
+    raw_violations = verdict.get("violations", [])
+    if not isinstance(raw_violations, list):
+        raise FpvSafetyError(
+            "FAIL_CLOSED: campo `violations` inválido na saída JSON do `arkhe-fpv-gate`."
+        )
+
+    by_stage: dict[PipelineStage, list[SafetyViolation]] = {stage: [] for stage in PipelineStage}
+    for violation in _validate_python_schema_extensions(manifest):
+        by_stage[violation.stage].append(violation)
+    for item in raw_violations:
+        translated = _translate_rust_violation(item, manifest, twr)
+        by_stage[translated.stage].append(translated)
+
+    stages = tuple(
+        StageResult(
+            stage=stage,
+            passed=not by_stage[stage],
+            violations=tuple(by_stage[stage]),
+        )
+        for stage in PipelineStage
+    )
     all_violations = tuple(v for result in stages for v in result.violations)
+    rust_approved = verdict.get("decision") == "approved"
     return ValidationReport(
         build_name=manifest.build_name,
-        passed=not all_violations,
+        passed=rust_approved and not all_violations,
         stages=stages,
         violations=all_violations,
         thrust_to_weight_ratio=twr,
@@ -1000,8 +701,8 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
         "battery_cells": pt.lipo_cells,
         "motor_kv": pt.motor_kv,
         "thrust_to_weight_milli": twr_milli,
-        "vtx_system": bom.vtx_ecosystem.value,
-        "goggles_system": bom.goggles_ecosystem.value,
+        "vtx_system": _VIDEO_SYSTEM_MAP[bom.vtx_ecosystem],
+        "goggles_system": _VIDEO_SYSTEM_MAP[bom.goggles_ecosystem],
         "frame_material": frame_material,
         "mounts_material": mounts_material,
         "fc_firmware": "betaflight",
@@ -1013,13 +714,13 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
             "rx_major_version": rx_major,
         },
         "stages": {
-            "mechanical_assembly_done": True,
-            "soldering_done": True,
+            "mechanical_assembly_done": bom.mechanical_assembly_done,
+            "soldering_done": bench.soldering_done,
             "fc_and_esc_setup_done": fw.diff_all_backup_saved and fw.esc_protocol == "DShot600",
         },
         "bench_locks": {
             "props_removed_on_bench": not bench.props_installed,
-            "props_installed_only_at_field": True,
+            "props_installed_only_at_field": bench.props_installed_only_at_field,
             "continuity_short_beep_only": (
                 bench.continuity_status == ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY
             ),
@@ -1027,7 +728,7 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
                 bench.continuity_status == ContinuityStatus.CONTINUOUS_SHORT
             ),
             "smoke_stopper_used": bench.smoke_stopper_used,
-            "smoke_stopper_tripped": False,
+            "smoke_stopper_tripped": bench.smoke_stopper_tripped,
             "vtx_antenna_attached_before_power": bench.vtx_antenna_connected,
             "aux1_arm_configured": fw.arm_channel == "AUX1",
             "tx_power_off_tested": fw.failsafe_tested_props_off,
@@ -1045,7 +746,7 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
             "no_swelling_or_damage": lipo.no_swelling_or_damage,
         },
         "regulatory": {
-            "local_rules_verified": True,
+            "local_rules_verified": ops.local_rules_verified,
             "aircraft_registered": ops.aircraft_registered,
             "registration_id": "PR-ARKHE-CANON" if ops.aircraft_registered else None,
             "fpv_goggles_used": ops.fpv_goggles_used,
@@ -1081,11 +782,11 @@ def is_rust_parity_required(env: Mapping[str, str] | None = None) -> bool:
 
 
 def find_arkhe_fpv_gate_binary() -> Path | None:
-    """Localiza o binário canônico `arkhe-fpv-gate` via env ou target local do workspace.
+    """Localiza o binário canônico `arkhe-fpv-gate` via env, target local ou PATH.
 
     Contrato de variáveis de ambiente:
     - `ARKHE_FPV_GATE_BIN`: caminho explícito para o executável `arkhe-fpv-gate`.
-      Quando definida (não vazia), desabilita o fallback implícito para `target/`
+      Quando definida (não vazia), desabilita o fallback implícito para `target/` e `PATH`
       e retorna `None` se o arquivo não existir (comportamento fail-closed).
     - `ARKHE_FPV_REQUIRE_RUST_PARITY`: controla a obrigatoriedade da paridade Rust
       em conjunto com `CI` (ver `is_rust_parity_required`).
@@ -1099,7 +800,40 @@ def find_arkhe_fpv_gate_binary() -> Path | None:
         candidate = repo_root / "target" / profile / "arkhe-fpv-gate"
         if candidate.is_file():
             return candidate
+    which_bin = shutil.which("arkhe-fpv-gate")
+    if which_bin:
+        return Path(which_bin)
     return None
+
+
+def _resolve_arkhe_fpv_gate_binary() -> Path:
+    """Localiza (ou compila sob demanda) o binário canônico `arkhe-fpv-gate`."""
+    existing = find_arkhe_fpv_gate_binary()
+    if existing is not None:
+        return existing
+
+    env_bin = os.environ.get(ARKHE_FPV_GATE_BIN_ENV, "").strip()
+    if env_bin:
+        raise FpvSafetyError(
+            f"FAIL_CLOSED: binário canônico configurado em {ARKHE_FPV_GATE_BIN_ENV} não existe: "
+            f"{env_bin}"
+        )
+
+    repo_root = _LABS_ROOT.parent
+    build = subprocess.run(
+        ["cargo", "build", "-p", "arkhe-fpv-gate", "--bin", "arkhe-fpv-gate"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    built = repo_root / "target" / "debug" / "arkhe-fpv-gate"
+    if build.returncode == 0 and built.is_file():
+        return built
+    raise FpvSafetyError(
+        "FAIL_CLOSED: binário canônico `arkhe-fpv-gate` indisponível para delegação: "
+        f"{build.stderr.strip()}"
+    )
 
 
 def evaluate_with_arkhe_fpv_gate(
@@ -1108,22 +842,19 @@ def evaluate_with_arkhe_fpv_gate(
     binary: Path | None = None,
 ) -> tuple[int, dict[str, Any]]:
     """Delega a avaliação de um manifesto ao binário canônico Rust `arkhe-fpv-gate`."""
-    gate_bin = binary or find_arkhe_fpv_gate_binary()
-    if gate_bin is None:
-        raise FpvSafetyError(
-            "FAIL_CLOSED: binário canônico `arkhe-fpv-gate` não encontrado para delegação."
-        )
+    gate_bin = binary or _resolve_arkhe_fpv_gate_binary()
     canonical_payload = to_canonical_arkhe_fpv_gate_manifest(manifest)
     with tempfile.NamedTemporaryFile(
         mode="w", suffix=".json", encoding="utf-8", delete=False
     ) as tmp:
-        json.dump(canonical_payload, tmp)
+        json.dump(canonical_payload, tmp, ensure_ascii=False)
         tmp_path = Path(tmp.name)
     try:
         proc = subprocess.run(
             [str(gate_bin), "validate", "--manifest", str(tmp_path), "--format", "json"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=False,
         )
     except OSError as exc:
@@ -1164,11 +895,11 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         manifest = load_manifest(args.manifest)
+        report = validate_manifest(manifest)
     except FpvSafetyError as exc:
         print(f"ERRO FAIL-CLOSED: {exc}", file=sys.stderr)
         return 2
 
-    report = validate_manifest(manifest)
     print(json.dumps(asdict(report), indent=2, ensure_ascii=False, default=_json_default))
     return 0 if report.passed else 1
 

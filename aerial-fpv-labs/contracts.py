@@ -135,6 +135,7 @@ class BomSpec:
     camera_ecosystem: VideoEcosystem
     vtx_ecosystem: VideoEcosystem
     goggles_ecosystem: VideoEcosystem
+    mechanical_assembly_done: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +156,9 @@ class BenchSafetySpec:
     low_esr_capacitor_voltage: int
     smoke_stopper_used: bool
     props_installed: bool
+    props_installed_only_at_field: bool
+    soldering_done: bool
+    smoke_stopper_tripped: bool
     vtx_antenna_connected: bool
     vtx_powered: bool
 
@@ -189,8 +193,8 @@ class LipoAndPreflightSpec:
     storage_cell_voltage: float
     balanced_charge_in_lipo_bag: bool
     simulator_hours_completed: float
-    no_swelling_or_damage: bool = True
-    max_cell_delta_mv: int = 20
+    no_swelling_or_damage: bool
+    max_cell_delta_mv: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,7 +205,8 @@ class FlightAndPostCrashSpec:
     visual_observer_present: bool
     aircraft_registered: bool
     post_crash_sequence: tuple[str, ...]
-    fpv_goggles_used: bool = True
+    fpv_goggles_used: bool
+    local_rules_verified: bool
 
 
 @dataclass(frozen=True, slots=True)

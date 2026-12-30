@@ -1278,6 +1278,7 @@ fn stage6_elrs_duplicate_and_case_colliding_keys_rejected() {
     let legacy_report: arkhe_fpv_gate::FlightConfigAuditResult =
         serde_json::from_str(&stdout).expect("JSON válido");
     assert!(!legacy_report.passed);
+    assert!(!legacy_report.elrs_summary.major_version_match);
     assert!(
         legacy_report
             .failed_rule_ids

@@ -34,6 +34,7 @@ from validator import (  # noqa: E402
     is_rust_parity_required,
     parse_manifest,
     parse_manifest_json,
+    validate_manifest,
 )
 
 DIFFERENTIAL_VECTORS_PATH = LABS_ROOT / "fpv_differential_vectors.json"
@@ -60,6 +61,7 @@ def _make_5in_6s_freestyle_manifest() -> dict[str, Any]:
             "camera_ecosystem": VideoEcosystem.DJI_O4.value,
             "vtx_ecosystem": VideoEcosystem.DJI_O4.value,
             "goggles_ecosystem": VideoEcosystem.DJI_O4.value,
+            "mechanical_assembly_done": True,
         },
         "powertrain": {
             "motor_kv": 1950,
@@ -71,7 +73,10 @@ def _make_5in_6s_freestyle_manifest() -> dict[str, Any]:
             "continuity_status": ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY.value,
             "low_esr_capacitor_voltage": 35,
             "smoke_stopper_used": True,
+            "smoke_stopper_tripped": False,
+            "soldering_done": True,
             "props_installed": False,
+            "props_installed_only_at_field": True,
             "vtx_antenna_connected": True,
             "vtx_powered": True,
         },
@@ -102,6 +107,7 @@ def _make_5in_6s_freestyle_manifest() -> dict[str, Any]:
             "fpv_goggles_used": True,
             "visual_observer_present": True,
             "aircraft_registered": True,
+            "local_rules_verified": True,
             "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"],
         },
     }
@@ -128,6 +134,7 @@ def _make_3in_4s_sub250_manifest() -> dict[str, Any]:
             "camera_ecosystem": VideoEcosystem.WALKSNAIL.value,
             "vtx_ecosystem": VideoEcosystem.WALKSNAIL.value,
             "goggles_ecosystem": VideoEcosystem.WALKSNAIL.value,
+            "mechanical_assembly_done": True,
         },
         "powertrain": {
             "motor_kv": 3800,
@@ -139,7 +146,10 @@ def _make_3in_4s_sub250_manifest() -> dict[str, Any]:
             "continuity_status": ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY.value,
             "low_esr_capacitor_voltage": 25,
             "smoke_stopper_used": True,
+            "smoke_stopper_tripped": False,
+            "soldering_done": True,
             "props_installed": False,
+            "props_installed_only_at_field": True,
             "vtx_antenna_connected": True,
             "vtx_powered": True,
         },
@@ -170,6 +180,7 @@ def _make_3in_4s_sub250_manifest() -> dict[str, Any]:
             "fpv_goggles_used": False,
             "visual_observer_present": False,
             "aircraft_registered": False,
+            "local_rules_verified": True,
             "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"],
         },
     }
@@ -196,6 +207,7 @@ def _make_7in_6s_lr_manifest() -> dict[str, Any]:
             "camera_ecosystem": VideoEcosystem.ANALOG.value,
             "vtx_ecosystem": VideoEcosystem.ANALOG.value,
             "goggles_ecosystem": VideoEcosystem.ANALOG.value,
+            "mechanical_assembly_done": True,
         },
         "powertrain": {
             "motor_kv": 1300,
@@ -207,7 +219,10 @@ def _make_7in_6s_lr_manifest() -> dict[str, Any]:
             "continuity_status": ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY.value,
             "low_esr_capacitor_voltage": 50,
             "smoke_stopper_used": True,
+            "smoke_stopper_tripped": False,
+            "soldering_done": True,
             "props_installed": False,
+            "props_installed_only_at_field": True,
             "vtx_antenna_connected": True,
             "vtx_powered": True,
         },
@@ -238,6 +253,7 @@ def _make_7in_6s_lr_manifest() -> dict[str, Any]:
             "fpv_goggles_used": True,
             "visual_observer_present": True,
             "aircraft_registered": True,
+            "local_rules_verified": True,
             "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"],
         },
     }
@@ -856,11 +872,89 @@ def test_differential_parity_fails_closed_when_binary_missing_in_ci(
     with pytest.raises(pytest.skip.Exception):
         test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path)
 
-    # 4. Em CI com binário corrompido/não executável, deve falhar imediatamente (fail-closed).
+    # 4. Em CI com binário corrompido/não executável, deve falhar imediatamente (fail-closed)
+    # tanto na delegação Python (`validate_manifest` / CLI) quanto em `evaluate_with_arkhe_fpv_gate`.
     corrupted_bin = tmp_path / "corrupted-arkhe-fpv-gate"
     corrupted_bin.write_bytes(b"not-a-valid-elf-binary")
     corrupted_bin.chmod(0o755)
     monkeypatch.setenv("CI", "true")
     monkeypatch.setenv("ARKHE_FPV_GATE_BIN", str(corrupted_bin))
+    manifest = parse_manifest(_make_5in_6s_freestyle_manifest())
     with pytest.raises(FpvSafetyError, match="FAIL_CLOSED"):
-        test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path)
+        evaluate_with_arkhe_fpv_gate(manifest, binary=corrupted_bin)
+    with pytest.raises(FpvSafetyError, match="FAIL_CLOSED"):
+        validate_manifest(manifest)
+    rc, report, stderr = _run_cli(tmp_path, _make_5in_6s_freestyle_manifest(), "corrupted_bin.json")
+    assert rc == 2
+    assert report is None
+    assert "FAIL_CLOSED" in stderr
+
+
+@pytest.mark.parametrize(
+    ("section", "field_name"),
+    [
+        ("lipo_preflight", "no_swelling_or_damage"),
+        ("lipo_preflight", "max_cell_delta_mv"),
+        ("flight_ops", "fpv_goggles_used"),
+        ("bom", "mechanical_assembly_done"),
+        ("bench", "soldering_done"),
+        ("bench", "props_installed_only_at_field"),
+        ("bench", "smoke_stopper_tripped"),
+        ("flight_ops", "local_rules_verified"),
+    ],
+)
+def test_missing_safety_fields_fail_closed_without_defaults(
+    tmp_path: Path,
+    section: str,
+    field_name: str,
+) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    del payload[section][field_name]
+    rc, report, stderr = _run_cli(tmp_path, payload, f"missing_{field_name}.json")
+    assert rc == 2
+    assert report is None
+    assert "campos obrigatórios ausentes" in stderr
+
+
+def test_nfd_build_name_rejected_fail_closed_via_rust_delegation(tmp_path: Path) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["build_name"] = "arkhe\u0065\u0301-fpv-nfd"
+    rc, report, stderr = _run_cli(tmp_path, payload, "nfd_build_name.json")
+    assert rc == 2
+    assert report is None
+    assert "FAIL_CLOSED" in stderr
+
+
+def test_charged_min_cell_4_16v_with_3_50v_landing_matches_rust_parity(tmp_path: Path) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload["lipo_preflight"]["min_cell_voltage"] = 4.16
+    payload["lipo_preflight"]["landing_cell_voltage"] = 3.50
+    rc, report, stderr = _run_cli(tmp_path, payload, "charged_lipo_416.json")
+    assert rc == 0, f"Deveria aprovar em paridade com Rust; stderr={stderr}, report={report}"
+    assert report is not None and report["passed"] is True
+
+
+@pytest.mark.parametrize(
+    ("section", "field_name", "unsafe_value", "expected_code"),
+    [
+        ("bom", "mechanical_assembly_done", False, "FPV_STAGE2_MECHANICAL_INCOMPLETE"),
+        ("bench", "soldering_done", False, "FPV_STAGE4_SOLDERING_INCOMPLETE"),
+        ("bench", "props_installed_only_at_field", False, "FPV_LOCK_L1_PROPS_NOT_LAST"),
+        ("bench", "smoke_stopper_tripped", True, "FPV_LOCK_L2_SMOKE_STOPPER_TRIPPED"),
+        ("flight_ops", "local_rules_verified", False, "FPV_LOCK_L6_LOCAL_RULES_UNVERIFIED"),
+    ],
+)
+def test_exposed_safety_and_stage_booleans_reject_when_unsafe(
+    tmp_path: Path,
+    section: str,
+    field_name: str,
+    unsafe_value: bool,
+    expected_code: str,
+) -> None:
+    payload = _make_5in_6s_freestyle_manifest()
+    payload[section][field_name] = unsafe_value
+    rc, report, _ = _run_cli(tmp_path, payload, f"unsafe_{field_name}.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    codes = {v["code"] for v in report["violations"]}
+    assert expected_code in codes

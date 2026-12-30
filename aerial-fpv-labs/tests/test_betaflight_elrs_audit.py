@@ -240,13 +240,21 @@ def test_adversarial_missing_rx_serial_feature_and_uart_fails() -> None:
 
 
 def test_adversarial_elrs_major_version_mismatch_3x_vs_4x_fails() -> None:
-    """Falha em mismatch de versão major ExpressLRS (3.x vs 4.x) ou versão inválida."""
+    """Falha em mismatch de versão major ExpressLRS (3.x vs 4.x) ou abaixo do piso >= 3.x."""
     result_mismatch = audit_flight_config(
         VALID_5INCH_6S_DIFF_ALL,
         _valid_elrs_profile_dict(tx_version="3.4.3", rx_version="4.0.0"),
     )
     assert result_mismatch.passed is False
     assert "ELRS_MAJOR_VERSION_MATCH" in result_mismatch.failed_rule_ids
+
+    result_below_floor = audit_flight_config(
+        VALID_5INCH_6S_DIFF_ALL,
+        _valid_elrs_profile_dict(tx_version="2.5.1", rx_version="2.5.2"),
+    )
+    assert result_below_floor.passed is False
+    assert result_below_floor.elrs_summary["major_version_match"] is False
+    assert "ELRS_MAJOR_VERSION_MATCH" in result_below_floor.failed_rule_ids
 
     result_malformed = audit_flight_config(
         VALID_5INCH_6S_DIFF_ALL,

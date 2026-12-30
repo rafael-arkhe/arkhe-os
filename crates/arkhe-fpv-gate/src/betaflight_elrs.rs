@@ -844,9 +844,9 @@ fn audit_elrs(
         });
     }
 
+    let min_major = u64::from(policy.min_major_version);
     let tx_major = extract_major_version(profile.tx_version.as_deref());
     let rx_major = extract_major_version(profile.rx_version.as_deref());
-    let min_major = u64::from(policy.min_major_version);
     let major_match =
         matches!((tx_major, rx_major), (Some(tx), Some(rx)) if tx == rx && tx >= min_major);
     if policy.require_matching_major_version && !major_match {

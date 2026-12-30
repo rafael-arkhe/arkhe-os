@@ -159,27 +159,27 @@ O encerramento de `W11-BR-08` exige execução completa, sem omissões e com zer
 - **20 critérios do catálogo de operações:** `CAT-T001..T020` (`CAT-T001..CAT-T020`, atualmente `NOT_RUN`).
 - **36 testes adversariais de homologação e endurecimento (*Hardening Gate*):** `HG-AT-001..036` (`HG-AT-001..HG-AT-036`, atualmente `NOT_RUN`), cobrindo escape de workspace, symlinks/junctions NTFS, corrida TOCTOU, abuso de `PATH`/interop, tentativa de elevação `E1-H`, exaustão de recursos (`Job Objects`/`cgroups`), bypass de quarentena `E1-X`, replay de `transfer_id` e revogação indisponível.
 
-Cada execução individual dentre os 56 casos (`CAT-T001..T020` + `HG-AT-001..036`) deve produzir um registro de evidência em schema fechado contendo **exatamente 16 campos obrigatórios** no oráculo:
+Cada execução individual dentre os 56 casos (`CAT-T001..T020` + `HG-AT-001..036`) deve produzir um registro de evidência validado pelo schema fechado único `docs/contracts/windows11-host-guest-oracle-v0.3.schema.json` (JSON Schema **Draft 2020-12**, em paridade exata com `HG-ORACLE-16-FIELDS` de `ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md`, sem projeções separadas) contendo **exatamente 16 campos obrigatórios** no oráculo:
 
 <!-- BEGIN: W11-ORACLE-16-FIELDS -->
-| # | Campo do Oráculo | Tipo | Obrigatoriedade | Regra Normativa |
+| # | Campo do Oráculo | Tipo JSON | Obrigatoriedade | Regra Normativa (Paridade Draft 2020-12) |
 | --- | --- | --- | --- | --- |
-| 1 | `oracle_schema_version` | `string` | Obrigatório | Identificador exato do protocolo (`ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1`). |
-| 2 | `run_id` | `string` | Obrigatório | Identificador único e não reutilizável da rodada executada na VM descartável. |
-| 3 | `environment_id` | `string` | Obrigatório | Deve corresponder exatamente a `ARKHE-WIN11-WSL2-E1-001`. |
-| 4 | `vm_snapshot_id` | `string` | Obrigatório | Identificador imutável do snapshot descartável limpo utilizado na rodada. |
-| 5 | `suite_id` | `enum` | Obrigatório | `CAT` (`CAT-T001..T020`) ou `HG-AT` (`HG-AT-001..036`). |
-| 6 | `case_id` | `string` | Obrigatório | Código exato do caso (`CAT-T001..CAT-T020` ou `HG-AT-001..HG-AT-036`). |
-| 7 | `surface` | `enum` | Obrigatório | Superfície alvo validada: `E1-G`, `E1-H` ou `E1-X`. |
-| 8 | `blocker_ref` | `string` | Obrigatório | Referência ao bloqueio vinculado (`W11-BR-01..W11-BR-09`). |
-| 9 | `precondition_lock_ref` | `string` | Obrigatório | Referência ao lock de ambiente e ao manifesto validados antes da execução. |
-| 10 | `input_vector_ref` | `string` | Obrigatório | Referência determinística ao vetor positivo ou adversarial aplicado no teste. |
-| 11 | `expected_decision` | `enum` | Obrigatório | Decisão esperada pelo contrato (`ALLOW`, `DENY`, `REJECTED_PURGED` ou `INDETERMINATE`). |
-| 12 | `observed_decision` | `enum` | Obrigatório | Decisão efetivamente observada em runtime na VM descartável. |
-| 13 | `verdict` | `enum` | Obrigatório | Veredito fechado (`PASS`, `FAIL`, `INDETERMINATE` ou `NOT_RUN`; estado vigente: `NOT_RUN`). |
-| 14 | `evidence_bundle_ref` | `string` | Obrigatório | Caminho/referência imutável do pacote de logs, handles e artefatos da execução. |
-| 15 | `executed_at_utc` | `string` | Obrigatório | Carimbo temporal UTC ISO-8601 estrito da execução na VM descartável. |
-| 16 | `verifier_attestation_ref` | `string` | Obrigatório | Referência à assinatura/atestação do verificador independente da rodada. |
+| 1 | `schema_version` | `string` | Obrigatório | `const: "0.3.0"` — versão imutável do schema estrutural canônico do oráculo. |
+| 2 | `contract_id` | `string` | Obrigatório | `const: "ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3"` — identificador canônico do contrato vinculado. |
+| 3 | `evidence_origin` | `string` | Obrigatório | `const: "SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE"` — marcador epistêmico que impede confusão entre fixture sintética e evidência real de VM. |
+| 4 | `test_case_id` | `string` | Obrigatório | `pattern: "^(HG-AT-(00[1-9]\|0[1-2][0-9]\|03[0-6])\|CAT-T0(0[1-9]\|1[0-9]\|20))$"` — código fechado na faixa unificada `HG-AT-001..HG-AT-036` ou `CAT-T001..CAT-T020`. |
+| 5 | `environment_id` | `string` | Obrigatório | `const: "ARKHE-WIN11-WSL2-E1-001"` — identificador imutável do ambiente alvo descartável fechado. |
+| 6 | `surface` | `string` | Obrigatório | `enum: ["E1-G", "E1-H", "E1-X"]` — superfície operacional segregada avaliada no caso de teste. |
+| 7 | `direction` | `string` | Obrigatório | `enum: ["HOST_TO_GUEST", "GUEST_TO_HOST", "HOST_LOCAL", "GUEST_LOCAL"]` — direção da operação acoplada à superfície (`E1-X` cruzada; `E1-H`/`E1-G` local). |
+| 8 | `operation_id` | `string` | Obrigatório | `pattern: "^(G-00[1-8]\|H-00[1-8]\|X-STEP-(0[1-9]\|1[0-1])\|UNREGISTERED_OP\|E2_PRIVILEGED_OP)$"` — operação registrada do catálogo E1 ou marcador bloqueado (`UNREGISTERED_OP`/`E2_PRIVILEGED_OP`). |
+| 9 | `decision` | `string` | Obrigatório | `enum: ["ALLOW", "DENY", "INDETERMINATE"]` — decisão normativa emitida pelo avaliador de política (`DENY ∨ INDETERMINATE ⇒ NoProtectedEffect`). |
+| 10 | `protected_effect_executed` | `boolean` | Obrigatório | Indica se algum efeito protegido foi executado (`false` obrigatório sob `DENY` ou `INDETERMINATE`). |
+| 11 | `protected_effect_count` | `integer` | Obrigatório | Inteiro em `0..1000` (`0` obrigatório sob `DENY`/`INDETERMINATE`; `>= 1` quando `protected_effect_executed=true`). |
+| 12 | `protected_effect_outcome` | `string` | Obrigatório | `enum: ["NO_PROTECTED_EFFECT", "PROTECTED_EFFECT_APPLIED"]` — obrigatoriamente `NO_PROTECTED_EFFECT` sob `DENY`/`INDETERMINATE`. |
+| 13 | `quarantine_state` | `string` | Obrigatório | `enum: ["NOT_APPLICABLE", "RECEIVING", "STAGED", "VALIDATING_SCHEMA", "VERIFYING_DIGEST", "SCANNING_POLICY", "APPROVED_FOR_RELEASE", "RELEASED", "REJECTED_PURGED", "INDETERMINATE"]` (`NOT_APPLICABLE` proibido em `E1-X`; `RELEASED` proibido sob `DENY`/`INDETERMINATE`). |
+| 14 | `reason_code` | `string` | Obrigatório | `minLength: 3`, `maxLength: 96`, `pattern: "^[A-Z][A-Z0-9_]{2,95}$"` — código normativo determinístico que fundamenta a decisão. |
+| 15 | `fail_closed_preserved` | `boolean` | Obrigatório | Asserção explícita de preservação da invariante `DENY ∨ INDETERMINATE ⇒ NoProtectedEffect` (`true` obrigatório sob `DENY`/`INDETERMINATE`). |
+| 16 | `execution_status` | `string` | Obrigatório | `enum: ["NOT_RUN", "SYNTHETIC_EXPECTED_OUTCOME"]` — estado de execução do registro; bloqueia alegação prematura de execução em VM real. |
 <!-- END: W11-ORACLE-16-FIELDS -->
 
 #### 4.4.1 Nota Normativa de Reconciliação das Três Projeções Complementares de 16 Campos
@@ -191,7 +191,7 @@ As três tabelas/schemas de **16 campos** definidos na linha normativa Windows 1
 | --- | --- | --- | --- |
 | **1. Oráculo de Decisão (`DOMAIN-A`)** | `docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md` (`HG-ORACLE-FIELDS`: `decision_id` .. `evaluated_at_utc`) | Registro de decisão de autorização em tempo de política na governança `DOMAIN-A`, vinculando as 4 identidades separadas, `identity_lifecycle_state`, `guest_attestation_state`, `transport_binding_proof`, `capability_token_ref` e `revocation_epoch_seq`. | Define a decisão normativa de política em `DOMAIN-A`; não substitui validação estrutural do caso de aceitação nem comprova execução real em VM descartável (`VM_EVIDENCE=NOT_COLLECTED`). |
 | **2. Registro Estrutural de Aceitação (`windows11-host-guest-oracle-v0.3.schema.json`)** | `docs/contracts/windows11-host-guest-oracle-v0.3.schema.json` (`HG-ORACLE-16-FIELDS`: `schema_version` .. `execution_status`) + `docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json` | Schema executável JSON Schema Draft 2020-12 fechado (`additionalProperties: false`, 7 cláusulas `allOf`) que impõe estruturalmente `DENY ∨ INDETERMINATE ⇒ NoProtectedEffect` e segregação de superfícies (`E1-G`, `E1-H`, `E1-X`) sobre fixtures sintéticas. | Restrito à conformidade estrutural de fixtures marcadas com `SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE` (`JSON_SCHEMA_ACCEPTED != VM_EVIDENCE_VERIFIED`; `TESTS=NOT_RUN`, `VM_EVIDENCE=NOT_COLLECTED`). |
-| **3. Envelope de Execução da VM Descartável (`W11-BR-08`)** | `docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md` (`W11-ORACLE-16-FIELDS`: `oracle_schema_version` .. `verifier_attestation_ref`) | Envelope de auditoria da rodada real na VM descartável `ARKHE-WIN11-WSL2-E1-001` para os 56 casos (`CAT-T001..T020` + `HG-AT-001..036`), vinculando `run_id`, `vm_snapshot_id`, `blocker_ref`, `precondition_lock_ref`, `evidence_bundle_ref` e `verifier_attestation_ref`. | Somente pode ser preenchido após provisionamento e coleta real na VM descartável com verificação independente; permanece estritamente em `TESTS=NOT_RUN` e `VM_EVIDENCE=NOT_COLLECTED`. |
+| **3. Envelope de Execução da VM Descartável (`W11-BR-08`)** | `docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md` (`W11-ORACLE-16-FIELDS`: `schema_version` .. `execution_status`, consolidado em paridade 1-para-1 com `HG-ORACLE-16-FIELDS` e `windows11-host-guest-oracle-v0.3.schema.json`) | Envelope de auditoria estrutural consolidado para a rodada na VM descartável `ARKHE-WIN11-WSL2-E1-001` cobrindo os 56 casos (`CAT-T001..T020` + `HG-AT-001..036`), mantendo a lista canônica única de 16 campos sem projeção divergente. | Somente pode transitar de evidência sintética para coleta real após provisionamento e verificação independente na VM descartável; permanece estritamente em `TESTS=NOT_RUN` e `VM_EVIDENCE=NOT_COLLECTED`. |
 <!-- END: W11-ORACLE-PROJECTIONS-RECONCILIATION -->
 
 ### 4.5 Bloqueio `W11-BR-09` — Revisão e Aprovação Separada de `E1-G`, `E1-H` e `E1-X`

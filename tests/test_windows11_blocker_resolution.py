@@ -31,6 +31,26 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md")
 MANIFEST_REL_PATH = Path("docs/contracts/windows11-blockers-status-v0.1.json")
 CATALOG_REL_PATH = Path("docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md")
+ORACLE_SCHEMA_REL_PATH = Path("docs/contracts/windows11-host-guest-oracle-v0.3.schema.json")
+
+CANONICAL_ORACLE_16_FIELDS: tuple[str, ...] = (
+    "schema_version",
+    "contract_id",
+    "evidence_origin",
+    "test_case_id",
+    "environment_id",
+    "surface",
+    "direction",
+    "operation_id",
+    "decision",
+    "protected_effect_executed",
+    "protected_effect_count",
+    "protected_effect_outcome",
+    "quarantine_state",
+    "reason_code",
+    "fail_closed_preserved",
+    "execution_status",
+)
 
 # --- Constantes do protocolo normativo ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1 ---
 
@@ -302,7 +322,7 @@ def validate_windows11_blocker_resolution_contract(repo_root: Path) -> None:
             f"encontrados {state_names}"
         )
 
-    # Oráculo fechado de exatamente 16 campos para CAT-T001..T020 e HG-AT-001..036
+    # Oráculo fechado de exatamente 16 campos canônicos para CAT-T001..T020 e HG-AT-001..036
     try:
         oracle_rows = _extract_marked_table_rows(content, "W11-ORACLE-16-FIELDS")
     except ValueError as exc:
@@ -311,6 +331,12 @@ def validate_windows11_blocker_resolution_contract(repo_root: Path) -> None:
     if len(oracle_rows) != 16:
         errors.append(
             f"oráculo de execução deve ter exatamente 16 campos, encontrados {len(oracle_rows)}"
+        )
+    oracle_field_names = [row[1].strip("`") for row in oracle_rows if len(row) > 1]
+    if oracle_field_names != list(CANONICAL_ORACLE_16_FIELDS):
+        errors.append(
+            f"campos do oráculo esperados {list(CANONICAL_ORACLE_16_FIELDS)}, "
+            f"encontrados {oracle_field_names}"
         )
 
     # Aprovação separada e explícita de E1-G, E1-H e E1-X (todas NOT_APPROVED)
@@ -481,17 +507,27 @@ def test_fails_closed_when_blocker_marked_closed_prematurely(tmp_path: Path) -> 
 
 
 def test_fails_closed_when_oracle_field_removed(tmp_path: Path) -> None:
-    """Remover um dos 16 campos do oráculo de evidência deve falhar na checagem de contagem."""
+    """Remover um dos 16 campos canônicos do oráculo de evidência deve falhar fechado."""
     contract_copy = _clone_contract_to_tmp(tmp_path)
     original = contract_copy.read_text(encoding="utf-8")
-    tampered = "\n".join(
-        line for line in original.splitlines() if "`verifier_attestation_ref`" not in line
-    )
+    tampered = "\n".join(line for line in original.splitlines() if "`execution_status`" not in line)
     assert tampered != original
     contract_copy.write_text(tampered, encoding="utf-8")
 
     with pytest.raises(ValueError, match="exatamente 16 campos"):
         validate_windows11_blocker_resolution_contract(tmp_path)
+
+
+def test_cross_contract_parity_with_windows11_oracle_schema() -> None:
+    """Garante paridade 1-para-1 de W11-ORACLE-16-FIELDS com windows11-host-guest-oracle-v0.3.schema.json."""
+    content = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    oracle_rows = _extract_marked_table_rows(content, "W11-ORACLE-16-FIELDS")
+    doc_fields = [row[1].strip("`") for row in oracle_rows if len(row) > 1]
+
+    schema = json.loads((REPO_ROOT / ORACLE_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    assert doc_fields == list(CANONICAL_ORACLE_16_FIELDS)
+    assert schema["required"] == doc_fields
+    assert list(schema["properties"].keys()) == doc_fields
 
 
 def test_fails_closed_when_surface_approved_prematurely(tmp_path: Path) -> None:

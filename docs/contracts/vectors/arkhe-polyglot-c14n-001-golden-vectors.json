@@ -3,6 +3,14 @@
   "adr_id": "ADR-ARKHE-POLYGLOT-C14N-001",
   "adr_path": "docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md",
   "stage": "PR_1_REFERENCE_GOLDEN_VECTORS_ONLY",
+  "migration_status": {
+    "status": "LEGACY_52B_HEADER_PENDING_MIGRATION_TO_84B",
+    "target_contract": "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
+    "target_header_bytes": 84,
+    "target_domain_separator": "ARKHE:POLYGLOT:FRAME:V1\\x00",
+    "regeneration_deferred_to": "PR_2",
+    "note": "Catálogo legado da etapa inicial (cabeçalho de 52 bytes) preservado intacto sem regeneração binária no PR 1/2; a migração para o contrato ARKHEIPC de 84 bytes com separador ARKHE:POLYGLOT:FRAME:V1\\x00 e a suíte PL-NEG-001..016 estão diferidas para o PR 2."
+  },
   "epistemic_state": {
     "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
     "adr_status": "SPECIFIED_DRAFT",
@@ -34,12 +42,14 @@
   "deferred_to_pr_2": {
     "cbor_negative_vectors": "CBOR-N001..N011",
     "polyglot_negative_suite": "PL-NEG-001..016",
+    "binary_regeneration_84b": "DEFERRED_TO_PR_2",
     "status": "DEFERRED_TO_PR_2"
   },
   "golden_vectors": {
     "arkheipc_117b": {
       "vector_id": "GV-ARKHEIPC-117B-001",
       "profile": "ARKHEIPC",
+      "legacy_header_layout": "LEGACY_52B_PENDING_MIGRATION_TO_84B",
       "payload_profile": "ARKHE-CBOR-C14N-1",
       "description": "Frame binario deterministico ARKHEIPC de 117 bytes (cabecalho fixo de 52 bytes big-endian + payload DetCBOR de 65 bytes com sonda Unicode 18.0.0 NFC 'ação').",
       "magic_ascii": "ARKHEIPC",

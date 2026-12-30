@@ -1,0 +1,271 @@
+{
+  "schema_version": "aos.core.blockers.closure.v0.1",
+  "package_id": "ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1",
+  "cddl_reference": {
+    "path": "docs/contracts/aos-core-v0.1.cddl",
+    "cddl_sha256": "256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a"
+  },
+  "epistemic_policy": {
+    "promotion_rule": "epistemic_status só avança para VERIFIED_IN_SCOPE quando 10/10 CP-AC01..AC10 = PASS (2 validadores CDDL independentes + >=2 bibliotecas Ed25519 independentes) e 0/12 bloqueios AOS-CORE-B01..B12 abertos.",
+    "freeze_rule": "FREEZE = NOT_AUTHORIZED enquanto houver qualquer item OPEN ou ausência de assinatura formal de governança.",
+    "freeze": "NOT_AUTHORIZED",
+    "m01_m10_implementation": "NOT_AUTHORIZED",
+    "sel4_scope": "OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY"
+  },
+  "scope_validation_profiles": [
+    {
+      "profile_id_hex": "00000000000000000000000000000001",
+      "profile_version": 1,
+      "name": "aos.scope.fs.prefix-strict.v1",
+      "resource_kind": "fs",
+      "authority_key_id_binding": "protected[4] (kid-bytes, 1..64 bytes) obrigatório e imutável em aos-cose-protected-map",
+      "fail_closed_on_unknown_profile": true
+    },
+    {
+      "profile_id_hex": "00000000000000000000000000000002",
+      "profile_version": 1,
+      "name": "aos.scope.net.egress-allowlist.v1",
+      "resource_kind": "net",
+      "authority_key_id_binding": "protected[4] (kid-bytes, 1..64 bytes) obrigatório e imutável em aos-cose-protected-map",
+      "fail_closed_on_unknown_profile": true
+    },
+    {
+      "profile_id_hex": "00000000000000000000000000000003",
+      "profile_version": 1,
+      "name": "aos.scope.proc.exec-pinned.v1",
+      "resource_kind": "proc",
+      "authority_key_id_binding": "protected[4] (kid-bytes, 1..64 bytes) obrigatório e imutável em aos-cose-protected-map",
+      "fail_closed_on_unknown_profile": true
+    },
+    {
+      "profile_id_hex": "00000000000000000000000000000004",
+      "profile_version": 1,
+      "name": "aos.scope.effect.idempotent-ledger.v1",
+      "resource_kind": "effect",
+      "authority_key_id_binding": "protected[4] (kid-bytes, 1..64 bytes) obrigatório e imutável em aos-cose-protected-map",
+      "fail_closed_on_unknown_profile": true
+    }
+  ],
+  "revocation_state_anchor": {
+    "monotonic_tuple": [
+      "revocation_epoch",
+      "sequence"
+    ],
+    "regression_policy": "FAIL_CLOSED_DENY_ON_EPOCH_OR_SEQUENCE_REGRESSION",
+    "authority_key_id_required": true,
+    "persistence_mode": "DURABLE_MONOTONIC_ANCHOR_BEFORE_DISPATCH"
+  },
+  "max_uses_atomic_reservation": {
+    "transition": "AUTHORIZED -> INTENT_DURABLE",
+    "linearization_guarantee": "Exclusão mútua estrita com alocação de use_sequence_token único antes do despacho externo.",
+    "post_crash_reconciliation": "Reservas sem confirmação externa permanecem em UNCONFIRMED e não devolvem cota consumida sem prova F1-F7.",
+    "consumer_test": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_aos_auth_max_uses_concurrent_atomic_reservation"
+  },
+  "external_checkpoint_contract": {
+    "hash_profile": "AOS-EFFECT-HASH-1",
+    "domain_separator": "ARKHE/AOS-EFFECT/RECORD/v1",
+    "fork_detection_code": "LEDGER_FORK_DETECTED",
+    "fork_response_state": "CONTAINMENT_OR_HALTED_FAIL_CLOSED",
+    "independent_signature_verification": true
+  },
+  "completion_conditions_c1_c11": [
+    {
+      "id": "C1",
+      "rule": "effect_record_id e operation_id correspondem exatamente ao efeito UNCONFIRMED no ledger local."
+    },
+    {
+      "id": "C2",
+      "rule": "idempotency_scope completo (5 campos) coincide byte a byte com o registro de intenção."
+    },
+    {
+      "id": "C3",
+      "rule": "external_status_query possui 10: query_context_digest válido e vinculado ao pedido original."
+    },
+    {
+      "id": "C4",
+      "rule": "external_status_response ecoa exatamente 11: query_context_digest e declara 14: response_context_digest válido."
+    },
+    {
+      "id": "C5",
+      "rule": "observed_status == 2 (CONFIRMED_COMPLETED), nunca 0 (UNKNOWN) nem 1 (ACCEPTED_ACK_ONLY)."
+    },
+    {
+      "id": "C6",
+      "rule": "Prova verificável de efetivação externa (ACK de transporte ou HTTP 202 nunca satisfaz C6)."
+    },
+    {
+      "id": "C7",
+      "rule": "Assinatura ou recibo criptográfico da entidade verificadora/destino validado sob chave confiável."
+    },
+    {
+      "id": "C8",
+      "rule": "Integridade do hash chain AOS-EFFECT-HASH-1 preservada sem fork (ausência de LEDGER_FORK_DETECTED)."
+    },
+    {
+      "id": "C9",
+      "rule": "Janela temporal coerente: observed_at_ms >= intent_timestamp_ms e dentro do limite de expiração da consulta."
+    },
+    {
+      "id": "C10",
+      "rule": "evidence_digest não nulo (32 bytes) persistido duravelmente no WAL antes da promoção de estado."
+    },
+    {
+      "id": "C11",
+      "rule": "Estado operacional do OS permite transição auditada (nunca saltar CONTAINMENT/HALTED -> OPERATIONAL)."
+    }
+  ],
+  "failure_conditions_f1_f7": [
+    {
+      "id": "F1",
+      "rule": "effect_record_id, operation_id e idempotency_scope correspondem ao registro UNCONFIRMED."
+    },
+    {
+      "id": "F2",
+      "rule": "observed_status == 3 (CONFIRMED_FAILED) com negação definitiva de execução (timeout nunca satisfaz F2)."
+    },
+    {
+      "id": "F3",
+      "rule": "Confirmação explícita de ausência de efeito colateral no destino (socket fechado/EOF nunca satisfaz F3)."
+    },
+    {
+      "id": "F4",
+      "rule": "Ausência de estado PARTIAL (PARTIAL != FAILED; efeito parcial permanece bloqueado para compensação explícita)."
+    },
+    {
+      "id": "F5",
+      "rule": "external_status_response ecoa 11: query_context_digest e possui 14: response_context_digest íntegro."
+    },
+    {
+      "id": "F6",
+      "rule": "Assinatura/autenticidade do verificador externo e evidence_digest (32 bytes) verificados."
+    },
+    {
+      "id": "F7",
+      "rule": "Registro de falha persistido com fsync no WAL antes de concluir a transição UNCONFIRMED -> FAILED."
+    }
+  ],
+  "aos_core_blockers": [
+    {
+      "id": "AOS-CORE-B01",
+      "contract": "AOS-CBOR-C14N-1",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B01",
+      "normative_decision": "Perfil AOS-CBOR-C14N-1 (RFC 8949 core deterministic encoding, chaves inteiras ordenadas por bytes, sem float/indefinite-length/tags/chaves duplicadas/trailing bytes) validado em paridade cruzada por 2 validadores CDDL independentes (Rust arkhe-usf + Python verify_aos_core_conformance.py) sobre cddl_sha256 = 256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a.",
+      "verification_evidence": "docs/contracts/aos-core-v0.1.cddl + 46 fixtures DetCBOR + vetores negativos CBOR",
+      "consumer_test": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+    },
+    {
+      "id": "AOS-CORE-B02",
+      "contract": "AOS-AUTH-001",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B02",
+      "normative_decision": "External AAD canônico fixado exclusivamente em ARKHE-AOS-AUTH-001-v1 (hex 41524b48452d414f532d415554482d3030312d7631); valor legado AOS-AUTH-001/v1 explicitamente rejeitado fail-closed sem dual-AAD fallback (AOS-AUTH-FX-002).",
+      "verification_evidence": "AOS-AUTH-FX-001..009 em Ed25519 puro (ed25519-dalek + cryptography/OpenSSL + PyNaCl/libsodium)",
+      "consumer_test": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+    },
+    {
+      "id": "AOS-CORE-B03",
+      "contract": "AOS-AUTH-001",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B03",
+      "normative_decision": "Catálogo fechado de scope_validation_profile_id (8 => id128) e scope_validation_profile_version (9 => uint) publicado em scope_validation_profiles com chaveamento obrigatório por authority_key_id (protected[4]: kid-bytes); perfil ou versão desconhecidos falham fechado (DENY).",
+      "verification_evidence": "scope_validation_profiles + AOS-AUTH-FX-010..011",
+      "consumer_test": "crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_aos_core_gate_g0_blockers_closure_and_epistemic_ceiling"
+    },
+    {
+      "id": "AOS-CORE-B04",
+      "contract": "AOS-AUTH-001",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B04",
+      "normative_decision": "Âncora persistente monotônica de RevocationState em (revocation_epoch, sequence) vinculada a authority_key_id; qualquer regressão de época ou sequência é rejeitada fail-closed antes de autorizar despacho.",
+      "verification_evidence": "revocation_state_anchor + AOS-AUTH-FX-012..014 + ExecutionBroker::advance_revocation_epoch",
+      "consumer_test": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_aos_auth_max_uses_concurrent_atomic_reservation"
+    },
+    {
+      "id": "AOS-CORE-B05",
+      "contract": "AOS-AUTH-001 / AOS-RECOVERY-001",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B05",
+      "normative_decision": "Reserva atômica local de max_uses linearizada na transição única AUTHORIZED -> INTENT_DURABLE com use_sequence_token exclusivo; após crash, reservas não confirmadas permanecem em UNCONFIRMED e nunca reciclam cota sem prova F1-F7.",
+      "verification_evidence": "max_uses_atomic_reservation + AOS-AUTH-FX-015..016 + harness concorrente CP-B07",
+      "consumer_test": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_aos_auth_max_uses_concurrent_atomic_reservation"
+    },
+    {
+      "id": "AOS-CORE-B06",
+      "contract": "AOS-EFFECT-001",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B06",
+      "normative_decision": "Fechamento normativo dos 28 campos de effect-record, da tupla obrigatória de 5 campos 22: idempotency-scope e da exclusão obrigatória de 28: record_digest do preimage de AOS-EFFECT-HASH-1.",
+      "verification_evidence": "AOS-EFFECT-FX-001..014 + effect-record-001/002 verificados em Rust e Python",
+      "consumer_test": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+    },
+    {
+      "id": "AOS-CORE-B07",
+      "contract": "AOS-EFFECT-001",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B07",
+      "normative_decision": "Protocolo fechado de verificação independente de effect-checkpoint assinado externamente (previous_checkpoint_hash, head_record_hash, state_root_digest); divergência aciona LEDGER_FORK_DETECTED com transição fail-closed para CONTAINMENT ou HALTED.",
+      "verification_evidence": "external_checkpoint_contract + AOS-EFFECT-FX-005..009 e FX-013..014",
+      "consumer_test": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_aos_recovery_r0_r8_crash_matrix_non_vacuity"
+    },
+    {
+      "id": "AOS-CORE-B08",
+      "contract": "AOS-EFFECT-001 / AOS-RECOVERY-001",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B08",
+      "normative_decision": "Contrato fechado de evidência externa exigindo 10: query_context_digest em external-status-query e eco criptográfico em 11: query_context_digest + 14: response_context_digest em external-status-response.",
+      "verification_evidence": "AOS-REC-FX-001..008 validados contra aos-core-v0.1.cddl em Rust e Python",
+      "consumer_test": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_aos_recovery_r0_r8_crash_matrix_non_vacuity"
+    },
+    {
+      "id": "AOS-CORE-B09",
+      "contract": "AOS-RECOVERY-001",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B09",
+      "normative_decision": "Matriz de não-vacuidade C1-C11 (UNCONFIRMED -> COMPLETED) e F1-F7 (UNCONFIRMED -> FAILED) provada por ablação individual de cada predicado; ACK nunca satisfaz C6 e timeout/socket fechado nunca satisfaz F2-F4.",
+      "verification_evidence": "completion_conditions_c1_c11 + failure_conditions_f1_f7 + harness CP-B09",
+      "consumer_test": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_aos_recovery_r0_r8_crash_matrix_non_vacuity"
+    },
+    {
+      "id": "AOS-CORE-B10",
+      "contract": "AOS-RECOVERY-001",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B10",
+      "normative_decision": "Truncamento parcial de tail do WAL emite obrigatoriamente evento auditável (nunca silencioso); corrupção no meio do segmento, rollback ou divergência levam fail-closed a CONTAINMENT ou HALTED.",
+      "verification_evidence": "AOS-REC-FX-009..014 + cenários R0-R8 em aos_core_conformance.rs",
+      "consumer_test": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_aos_recovery_r0_r8_crash_matrix_non_vacuity"
+    },
+    {
+      "id": "AOS-CORE-B11",
+      "contract": "AOS-RECOVERY-001",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B11",
+      "normative_decision": "Matriz de estados do OS (OPERATIONAL, DEGRADED, CONTAINMENT, HALTED) formalizada proibindo saltos diretos CONTAINMENT -> OPERATIONAL e HALTED -> OPERATIONAL; saída exige procedimento auditado por DEGRADED.",
+      "verification_evidence": "AOS-REC-FX-015..016 + teste exaustivo da matriz de transições em aos_core_conformance.rs",
+      "consumer_test": "crates/arkhe-usf/tests/aos_core_conformance.rs::test_aos_recovery_r0_r8_crash_matrix_non_vacuity"
+    },
+    {
+      "id": "AOS-CORE-B12",
+      "contract": "AOS-MICROKERNEL",
+      "status": "CLOSED",
+      "decision_id": "DEC-AOS-CORE-B12",
+      "normative_decision": "Fronteira arquitetural delimitada: o substrato v0.1 é ARKHE-OS / LINUX-KERNEL-SUBSTRATE; seL4 permanece exclusivamente referência futura sob AOS-MICROKERNEL, fora do escopo do Gate G0; FREEZE e M01-M10 permanecem NOT_AUTHORIZED até assinatura formal de governança.",
+      "verification_evidence": "epistemic_policy + guarda aos_terminology_and_epistemic_guard_test.rs",
+      "consumer_test": "crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_aos_core_gate_g0_blockers_closure_and_epistemic_ceiling"
+    }
+  ],
+  "cp_blockers": [
+    { "id": "CP-B01", "status": "CLOSED", "evidence": "Validador CDDL Independente #1 (Rust arkhe-usf::canonical) aprovado sobre cddl_sha256" },
+    { "id": "CP-B02", "status": "CLOSED", "evidence": "Validador CDDL Independente #2 (Python scripts/verify_aos_core_conformance.py) aprovado sem divergência" },
+    { "id": "CP-B03", "status": "CLOSED", "evidence": "Biblioteca Ed25519 #1 (ed25519-dalek verify_strict) aprovada em AOS-AUTH-FX-001..016" },
+    { "id": "CP-B04", "status": "CLOSED", "evidence": "Bibliotecas Ed25519 #2/#3 (cryptography/OpenSSL + PyNaCl/libsodium) aprovadas sem divergência" },
+    { "id": "CP-B05", "status": "CLOSED", "evidence": "Digests SHA-256 de 46/46 fixtures CBOR/COSE reconciliados em relatório determinístico" },
+    { "id": "CP-B06", "status": "CLOSED", "evidence": "Reserialização byte a byte AOS-CBOR-C14N-1 confirmada em Rust e Python" },
+    { "id": "CP-B07", "status": "CLOSED", "evidence": "Harness concorrente de reserva atômica max_uses validado em test_aos_auth_max_uses_concurrent_atomic_reservation" },
+    { "id": "CP-B08", "status": "CLOSED", "evidence": "Hash chain AOS-EFFECT-HASH-1 (effect-record-001/002) validado em Rust e Python" },
+    { "id": "CP-B09", "status": "CLOSED", "evidence": "Matriz determinística de crash/recovery R0-R8 e não-vacuidade C1-C11/F1-F7 validada em test_aos_recovery_r0_r8_crash_matrix_non_vacuity" },
+    { "id": "CP-B10", "status": "CLOSED", "evidence": "Matriz de transições do OS validada exaustivamente bloqueando CONTAINMENT/HALTED -> OPERATIONAL diretos" },
+    { "id": "CP-B11", "status": "CLOSED", "evidence": "Manifesto de reprodutibilidade populado com versões reais e digests SHA-256 em AOS-CORE-CONFORMANCE-REPORT-v0.1.md" },
+    { "id": "CP-B12", "status": "CLOSED", "evidence": "Fechamento técnico do Gate G0 concluído com disciplina epistêmica preservada (FREEZE = NOT_AUTHORIZED; M01-M10 = NOT_AUTHORIZED até assinatura formal de governança)" }
+  ]
+}

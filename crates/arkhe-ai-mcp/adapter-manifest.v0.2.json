@@ -1,0 +1,400 @@
+{
+  "manifest_id": "AOS.UCF.ADAPTER:ARKHE-AI-MCP-01",
+  "manifest_version": "0.2.0",
+  "contract_version": "0.1.0",
+  "adapter_identity": {
+    "adapter_id": "ADAPTER.MCP:ARKHE-AI-MCP",
+    "adapter_version": "0.1.0",
+    "implementation_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "publisher_id": "PUBLISHER:ARKHE-OS",
+    "signing_key_id": "KEY:ED25519:ARKHE-AI-MCP-01",
+    "signature_profile": "ED25519",
+    "source_repository": "https://github.com/rafael-arkhe/arkhe-os",
+    "build_provenance": "https://arkhe.computer/provenance/arkhe-ai-mcp/v0.1.0",
+    "supported_platforms": [
+      "linux-aarch64",
+      "linux-x86_64"
+    ],
+    "lifecycle_state": "DECLARED"
+  },
+  "protocol_bindings": [
+    {
+      "protocol_binding_id": "PROTO:MCP-2025-03-26",
+      "protocol_family": "MCP",
+      "protocol_version": "2025-03-26",
+      "conformance_ref": "https://modelcontextprotocol.io/specification/2025-03-26",
+      "implementation_name": "arkhe-ai-mcp",
+      "implementation_version": "0.1.0"
+    }
+  ],
+  "transport_bindings": [
+    {
+      "transport_binding_id": "TRANS:STREAMABLE-HTTP-01",
+      "transport_name": "STREAMABLE_HTTP",
+      "transport_version": "1.1",
+      "security_profile": "SEC:BEARER-ORIGIN-ALLOWLIST"
+    },
+    {
+      "transport_binding_id": "TRANS:STDIO-NDJSON-01",
+      "transport_name": "STDIO",
+      "transport_version": "1.0",
+      "security_profile": "SEC:LOCAL-PROCESS-ISOLATION"
+    }
+  ],
+  "endpoint_profiles": [
+    {
+      "endpoint_profile_id": "EP:MCP-HTTP",
+      "protocol_binding_ids": [
+        "PROTO:MCP-2025-03-26"
+      ],
+      "transport_binding_ids": [
+        "TRANS:STREAMABLE-HTTP-01"
+      ],
+      "endpoint_kind": "SERVER",
+      "exposure": "LOCAL",
+      "endpoint_template": "http://127.0.0.1:8081/mcp"
+    },
+    {
+      "endpoint_profile_id": "EP:MCP-STDIO",
+      "protocol_binding_ids": [
+        "PROTO:MCP-2025-03-26"
+      ],
+      "transport_binding_ids": [
+        "TRANS:STDIO-NDJSON-01"
+      ],
+      "endpoint_kind": "SERVER",
+      "exposure": "LOCAL",
+      "endpoint_template": "stdio://arkhe-mcp"
+    }
+  ],
+  "operation_catalog": [
+    {
+      "operation_id": "OP:MCP.ARKHE.EVIDENCE.GET",
+      "operation_version": "0.1.0",
+      "operation_name": "arkhe_evidence_get",
+      "operation_type": "READ",
+      "resource_ids": [
+        "RES:ARKHE-RUNTIME-EVIDENCE"
+      ],
+      "endpoint_profile_ids": [
+        "EP:MCP-HTTP",
+        "EP:MCP-STDIO"
+      ],
+      "input_schema_ref": "https://arkhe.computer/schemas/mcp/arkhe_evidence_get.in.json",
+      "output_schema_ref": "https://arkhe.computer/schemas/mcp/arkhe_evidence_get.out.json",
+      "side_effects": [],
+      "preconditions": [
+        "valid_blake3_hex64_digest"
+      ],
+      "postconditions": [
+        "evidence_envelope_or_not_found_returned"
+      ],
+      "timeout_ms": 5000,
+      "idempotency_mode": "REMOTE_IDEMPOTENT",
+      "reversibility": "REVERSIBLE",
+      "risk_profile_id": "RISK:MCP-READ-ONLY",
+      "capability_profile_id": "CAP:MCP-READ-01",
+      "evidence_profile_id": "EV:MCP-READ-01"
+    },
+    {
+      "operation_id": "OP:MCP.ARKHE.STATUS",
+      "operation_version": "0.1.0",
+      "operation_name": "arkhe_status",
+      "operation_type": "READ",
+      "resource_ids": [
+        "RES:ARKHE-OS-STATUS"
+      ],
+      "endpoint_profile_ids": [
+        "EP:MCP-HTTP",
+        "EP:MCP-STDIO"
+      ],
+      "input_schema_ref": "https://arkhe.computer/schemas/mcp/arkhe_status.in.json",
+      "output_schema_ref": "https://arkhe.computer/schemas/mcp/arkhe_status.out.json",
+      "side_effects": [],
+      "preconditions": [],
+      "postconditions": [
+        "component_status_snapshot_returned"
+      ],
+      "timeout_ms": 2000,
+      "idempotency_mode": "REMOTE_IDEMPOTENT",
+      "reversibility": "REVERSIBLE",
+      "risk_profile_id": "RISK:MCP-READ-ONLY",
+      "capability_profile_id": "CAP:MCP-READ-01",
+      "evidence_profile_id": "EV:MCP-READ-01"
+    },
+    {
+      "operation_id": "OP:MCP.ARKHE.SUBMIT.WORK",
+      "operation_version": "0.1.0",
+      "operation_name": "arkhe_submit_work",
+      "operation_type": "EXECUTE",
+      "resource_ids": [
+        "RES:ARKHE-RUNTIME-WORK"
+      ],
+      "endpoint_profile_ids": [
+        "EP:MCP-HTTP",
+        "EP:MCP-STDIO"
+      ],
+      "input_schema_ref": "https://arkhe.computer/schemas/mcp/arkhe_submit_work.in.json",
+      "output_schema_ref": "https://arkhe.computer/schemas/mcp/arkhe_submit_work.out.json",
+      "side_effects": [
+        "submits_proposed_work_to_arkhe_runtime"
+      ],
+      "preconditions": [
+        "aos_json_c14n_1_strict_parse_passed",
+        "artifact_policy_validated",
+        "tau_discipline_enforced"
+      ],
+      "postconditions": [
+        "runtime_verdict_propagated_without_ack_promotion"
+      ],
+      "timeout_ms": 5000,
+      "idempotency_mode": "REMOTE_STATUS_QUERY",
+      "reversibility": "UNKNOWN",
+      "risk_profile_id": "RISK:MCP-WORK-EXECUTE",
+      "capability_profile_id": "CAP:MCP-WORK-SUBMIT-01",
+      "evidence_profile_id": "EV:MCP-WORK-01"
+    }
+  ],
+  "resource_catalog": [
+    {
+      "resource_id": "RES:ARKHE-OS-STATUS",
+      "resource_type": "os_component_status",
+      "resource_class": "PRIVATE_DATA",
+      "namespace": "arkhe.os.status",
+      "owner_identity": "OWNER:ARKHE-OS-RUNTIME",
+      "endpoint_profile_ids": [
+        "EP:MCP-HTTP",
+        "EP:MCP-STDIO"
+      ],
+      "sensitivity": "INTERNAL",
+      "criticality": "LOW",
+      "allowed_operations": [
+        "OP:MCP.ARKHE.STATUS"
+      ],
+      "resource_constraints": [
+        "read_only"
+      ],
+      "provenance": "https://arkhe.computer/resources/arkhe-os-status"
+    },
+    {
+      "resource_id": "RES:ARKHE-RUNTIME-EVIDENCE",
+      "resource_type": "runtime_evidence_envelope",
+      "resource_class": "PRIVATE_DATA",
+      "namespace": "arkhe.runtime.evidence",
+      "owner_identity": "OWNER:ARKHE-OS-RUNTIME",
+      "endpoint_profile_ids": [
+        "EP:MCP-HTTP",
+        "EP:MCP-STDIO"
+      ],
+      "sensitivity": "INTERNAL",
+      "criticality": "MEDIUM",
+      "allowed_operations": [
+        "OP:MCP.ARKHE.EVIDENCE.GET"
+      ],
+      "resource_constraints": [
+        "read_only",
+        "blake3_hex64_digest_required"
+      ],
+      "provenance": "https://arkhe.computer/resources/arkhe-runtime-evidence"
+    },
+    {
+      "resource_id": "RES:ARKHE-RUNTIME-WORK",
+      "resource_type": "governed_work_submission",
+      "resource_class": "COMPUTE",
+      "namespace": "arkhe.runtime.work",
+      "owner_identity": "OWNER:ARKHE-OS-RUNTIME",
+      "endpoint_profile_ids": [
+        "EP:MCP-HTTP",
+        "EP:MCP-STDIO"
+      ],
+      "sensitivity": "RESTRICTED",
+      "criticality": "HIGH",
+      "allowed_operations": [
+        "OP:MCP.ARKHE.SUBMIT.WORK"
+      ],
+      "resource_constraints": [
+        "no_synthetic_telemetry",
+        "ack_not_completed"
+      ],
+      "provenance": "https://arkhe.computer/resources/arkhe-runtime-work"
+    }
+  ],
+  "risk_profiles": [
+    {
+      "risk_profile_id": "RISK:MCP-READ-ONLY",
+      "operation_type": "READ",
+      "resource_class": "PRIVATE_DATA",
+      "exposure": "LOCAL",
+      "impact": "LIMITED",
+      "reversibility": "REVERSIBLE",
+      "authority_required": "READ_CAPABILITY",
+      "evidence_requirement": [
+        "IDENTITY",
+        "TRANSPORT"
+      ]
+    },
+    {
+      "risk_profile_id": "RISK:MCP-WORK-EXECUTE",
+      "operation_type": "EXECUTE",
+      "resource_class": "COMPUTE",
+      "exposure": "LOCAL",
+      "impact": "HIGH",
+      "reversibility": "UNKNOWN",
+      "authority_required": "DELEGATED_CAPABILITY",
+      "evidence_requirement": [
+        "EXECUTION",
+        "IDENTITY",
+        "INDEPENDENT_VERIFICATION",
+        "INTENT",
+        "OUTCOME",
+        "TRANSPORT"
+      ]
+    }
+  ],
+  "identity_profiles": [
+    {
+      "identity_profile_id": "ID:MCP-SERVICE-ACTOR",
+      "namespace": "arkhe.mcp.service",
+      "authentication_method": "BEARER_AND_HMAC_DELEGATION",
+      "verification_method": "CONSTANT_TIME_BLAKE3_AND_HMAC_SHA256",
+      "identity_state": "AUTHENTICATED",
+      "revocation_source": "https://arkhe.computer/revocation/arkhe-ai-mcp",
+      "evidence_refs": [
+        "https://arkhe.computer/evidence/arkhe-ai-mcp/identity-01",
+        "urn:arkhe:evidence:mcp:identity:01"
+      ]
+    }
+  ],
+  "capability_requirements": [
+    {
+      "capability_profile_id": "CAP:MCP-READ-01",
+      "required_actions": [
+        "ACT:MCP.READ"
+      ],
+      "resource_scope": [
+        "RES:ARKHE-OS-STATUS",
+        "RES:ARKHE-RUNTIME-EVIDENCE"
+      ],
+      "subject_constraints": [
+        "protocol_identity_not_arkhe_authority"
+      ],
+      "audience": "AUD:ARKHE-AI-MCP",
+      "delegation_allowed": false,
+      "max_delegation_depth": 0,
+      "usage_constraints": [
+        "read_only"
+      ],
+      "max_lifetime_seconds": 300,
+      "approval_requirements": [],
+      "revocation_domain": "REV:ARKHE-LOCAL"
+    },
+    {
+      "capability_profile_id": "CAP:MCP-WORK-SUBMIT-01",
+      "required_actions": [
+        "ACT:RUNTIME.WORK.SUBMIT"
+      ],
+      "resource_scope": [
+        "RES:ARKHE-RUNTIME-WORK"
+      ],
+      "subject_constraints": [
+        "configured_service_actor_only",
+        "no_requested_by_override"
+      ],
+      "audience": "AUD:ARKHE-RUNTIME",
+      "delegation_allowed": true,
+      "max_delegation_depth": 1,
+      "usage_constraints": [
+        "signed_hmac_delegation_required"
+      ],
+      "max_lifetime_seconds": 60,
+      "approval_requirements": [
+        "APPROVAL:AOS-AUTH"
+      ],
+      "revocation_domain": "REV:ARKHE-LOCAL"
+    }
+  ],
+  "evidence_profiles": [
+    {
+      "evidence_profile_id": "EV:MCP-READ-01",
+      "required_evidence_types": [
+        "IDENTITY",
+        "TRANSPORT"
+      ],
+      "independent_verification_required": false,
+      "retention_seconds": 86400,
+      "evidence_source_constraints": [
+        "local_runtime_read_only"
+      ]
+    },
+    {
+      "evidence_profile_id": "EV:MCP-WORK-01",
+      "required_evidence_types": [
+        "EXECUTION",
+        "IDENTITY",
+        "INDEPENDENT_VERIFICATION",
+        "INTENT",
+        "OUTCOME",
+        "TRANSPORT"
+      ],
+      "independent_verification_required": true,
+      "retention_seconds": 604800,
+      "evidence_source_constraints": [
+        "runtime_signed_receipt_required",
+        "no_synthetic_telemetry"
+      ]
+    }
+  ],
+  "resource_limits": {
+    "quota_scope": "ADAPTER",
+    "max_connections": 64,
+    "max_sessions": 256,
+    "max_requests": 10000,
+    "max_bytes": 1048576,
+    "max_memory_bytes": 134217728,
+    "max_cpu_millis": 1000,
+    "max_pending_operations": 64,
+    "max_execution_seconds": 30
+  },
+  "recovery_profile": {
+    "timeout_outcome": "UNCONFIRMED",
+    "acknowledgement_is_terminal": false,
+    "blind_retry_allowed": false,
+    "unknown_outcome": "UNCONFIRMED",
+    "reconciliation_required": true,
+    "status_query_operation_id": "OP:MCP.ARKHE.EVIDENCE.GET",
+    "compensation_operation_ids": []
+  },
+  "conformance_profile": {
+    "required_test_profile_ids": [
+      "TEST:P10-BOUNDARY-INVARIANTS",
+      "TEST:S0-S2"
+    ],
+    "required_evidence_types": [
+      "IDENTITY",
+      "INTENT",
+      "TRANSPORT"
+    ],
+    "homologation_scope": [
+      "SCOPE:P10-MCP-BOUNDARY",
+      "SCOPE:STRUCTURAL"
+    ]
+  },
+  "declared_constraints": [
+    {
+      "constraint_id": "CONST:ACK-NOT-COMPLETED",
+      "description": "ACK de transporte MCP ou HTTP 200 nunca equivale a efeito COMPLETED ou VERIFIED.",
+      "mandatory": true
+    },
+    {
+      "constraint_id": "CONST:NO-SYNTHETIC-TELEMETRY",
+      "description": "Disciplina epistêmica τ proíbe fabricação de telemetria sintética em arkhe_submit_work.",
+      "mandatory": true
+    },
+    {
+      "constraint_id": "CONST:PROTOCOL-IDENTITY-NOT-AUTHORITY",
+      "description": "Credenciais de transporte MCP e Mcp-Session-Id não concedem autoridade AOS-AUTH.",
+      "mandatory": true
+    }
+  ],
+  "extensions": {}
+}

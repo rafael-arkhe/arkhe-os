@@ -599,10 +599,11 @@ pub fn handle_rpc(body: &str) -> String {
 }
 
 pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
-    let request: Value = match arkhe_usf::canonical::parse_strict_json_value(body) {
-        Ok(value) => value,
-        Err(_) => return parse_error_value(locale).to_string(),
-    };
+    let request: Value =
+        match arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(body.as_bytes(), false) {
+            Ok(value) => value,
+            Err(_) => return parse_error_value(locale).to_string(),
+        };
     handle_rpc_value_for_locale(&request, locale).to_string()
 }
 
@@ -846,10 +847,11 @@ pub async fn handle_rpc_async_for_locale(
     locale: Locale,
     runtime: Option<&RuntimeHttpClient>,
 ) -> String {
-    let request: Value = match arkhe_usf::canonical::parse_strict_json_value(body) {
-        Ok(value) => value,
-        Err(_) => return parse_error_value(locale).to_string(),
-    };
+    let request: Value =
+        match arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(body.as_bytes(), false) {
+            Ok(value) => value,
+            Err(_) => return parse_error_value(locale).to_string(),
+        };
     handle_rpc_async_value_for_locale(&request, locale, runtime)
         .await
         .to_string()
@@ -941,7 +943,10 @@ mod tests {
                             );
                         }
                         assert!(body.get("intent").is_some());
-                        assert!(body.get("telemetry").is_some());
+                        assert!(
+                            body.get("telemetry").is_none(),
+                            "arkhe_submit_work não pode fabricar telemetria sintética sob disciplina τ: {body}"
+                        );
                         (
                             StatusCode::OK,
                             Json(json!({

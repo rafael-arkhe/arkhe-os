@@ -1,11 +1,14 @@
-//! Extractor Axum estrito (`StrictJsonF01`) respaldado por `arkhe_usf::canonical::parse_strict_json_value`.
+//! Extractor Axum estrito (`StrictJsonF01`) respaldado por
+//! `arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes` (`AOS-JSON-C14N-1`).
 //!
 //! Garante rejeição fail-closed na borda HTTP `POST /mcp` contra:
 //! - cabeçalho `Content-Type` ausente, duplicado ou distinto de `application/json` (UTF-8);
 //! - corpos acima do limite máximo [`MAX_STRICT_JSON_BODY_BYTES`];
-//! - bytes UTF-8 inválidos, sintaxe JSON malformada, chaves duplicadas ou violações `USF-CANON-1` (F0.1).
+//! - bytes UTF-8 inválidos, BOM UTF-8, sintaxe JSON malformada, chaves duplicadas,
+//!   strings fora de Unicode 18.0.0 NFC, números fora do domínio inteiro seguro `[0..2^53-1]`
+//!   (negativos, `-0`, decimais, expoentes, `NaN`/`Infinity`) e profundidade excessiva.
 
-use arkhe_usf::canonical::parse_strict_json_value;
+use arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes;
 use axum::{
     body::to_bytes,
     extract::{FromRequest, Request},
@@ -21,7 +24,7 @@ use crate::rpc::MCP_ERRORS_DOC_URL;
 pub const MAX_STRICT_JSON_BODY_BYTES: usize = 1024 * 1024;
 
 /// Extractor Axum que desserializa o corpo HTTP como [`serde_json::Value`] usando
-/// o parser estrito `USF-CANON-1` (F0.1) em vez do `axum::Json` permissivo.
+/// o parser estrito `AOS-JSON-C14N-1` em vez do `axum::Json` permissivo ou parser legado.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StrictJsonF01(pub Value);
 
@@ -84,11 +87,11 @@ impl StrictJsonRejection {
                 "id": null,
                 "error": {
                     "code": -32700,
-                    "message": format!("FAIL_CLOSED: payload JSON inválido sob F0.1 (USF-CANON-1): {detail}"),
+                    "message": format!("FAIL_CLOSED: payload JSON inválido sob AOS-JSON-C14N-1: {detail}"),
                     "data": {
                         "error_code": "MCP_PARSE_ERROR",
                         "detail": detail,
-                        "hint": "Envie JSON estrito em UTF-8 (RFC 8259 / USF-CANON-1) sem chaves duplicadas ou números não finitos.",
+                        "hint": "Envie JSON estrito em UTF-8 NFC (AOS-JSON-C14N-1) sem BOM, chaves duplicadas, decimais ou números negativos.",
                         "doc_url": MCP_ERRORS_DOC_URL,
                     }
                 }
@@ -192,15 +195,11 @@ where
                 }
             })?;
 
-        let raw_text =
-            std::str::from_utf8(&bytes).map_err(|err| StrictJsonRejection::ParseError {
-                detail: format!("UTF-8 inválido no corpo JSON: {err}"),
-            })?;
-
-        let value =
-            parse_strict_json_value(raw_text).map_err(|err| StrictJsonRejection::ParseError {
+        let value = parse_aos_json_c14n_1_bytes(&bytes, false).map_err(|err| {
+            StrictJsonRejection::ParseError {
                 detail: err.to_string(),
-            })?;
+            }
+        })?;
 
         Ok(Self(value))
     }
@@ -312,5 +311,44 @@ mod tests {
         let body = err.into_jsonrpc_value();
         assert_eq!(body["error"]["code"], -32600);
         assert_eq!(body["error"]["data"]["error_code"], "MCP_FRAME_TOO_LARGE");
+    }
+
+    #[tokio::test]
+    async fn rejects_non_nfc_floats_negatives_and_bom_under_aos_json_c14n_1() {
+        let bom_payload =
+            b"\xEF\xBB\xBF{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}".to_vec();
+        // "cafe\u{0301}" (NFD, não NFC)
+        let nfd_payload =
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\",\"params\":{\"label\":\"cafe\u{0301}\"}}"
+                .as_bytes()
+                .to_vec();
+        let float_payload =
+            br#"{"jsonrpc":"2.0","id":3,"method":"ping","params":{"v":1.5}}"#.to_vec();
+        let negative_payload =
+            br#"{"jsonrpc":"2.0","id":4,"method":"ping","params":{"v":-1}}"#.to_vec();
+        let neg_zero_payload =
+            br#"{"jsonrpc":"2.0","id":5,"method":"ping","params":{"v":-0}}"#.to_vec();
+
+        for (label, raw) in [
+            ("UTF-8 BOM", bom_payload),
+            ("string NFD fora de NFC", nfd_payload),
+            ("número decimal", float_payload),
+            ("número negativo", negative_payload),
+            ("zero negativo -0", neg_zero_payload),
+        ] {
+            let req = build_req(Some("application/json"), raw);
+            let err = StrictJsonF01::from_request(req, &())
+                .await
+                .expect_err(&format!(
+                    "AOS-JSON-C14N-1 deve rejeitar `{label}` em modo fail-closed"
+                ));
+            assert_eq!(err.status_code(), StatusCode::BAD_REQUEST, "{label}");
+            let body = err.into_jsonrpc_value();
+            assert_eq!(body["error"]["code"], -32700, "{label}");
+            assert_eq!(
+                body["error"]["data"]["error_code"], "MCP_PARSE_ERROR",
+                "{label}"
+            );
+        }
     }
 }

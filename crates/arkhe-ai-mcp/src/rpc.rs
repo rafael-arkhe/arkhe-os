@@ -600,10 +600,11 @@ pub fn handle_rpc(body: &str) -> String {
 }
 
 pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
-    let request: Value = match arkhe_usf::canonical::parse_strict_json_value(body) {
-        Ok(value) => value,
-        Err(_) => return parse_error_value(locale).to_string(),
-    };
+    let request: Value =
+        match arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(body.as_bytes(), false) {
+            Ok(value) => value,
+            Err(_) => return parse_error_value(locale).to_string(),
+        };
     handle_rpc_value_for_locale(&request, locale).to_string()
 }
 
@@ -759,6 +760,19 @@ pub async fn handle_rpc_async_value_for_locale(
                     }),
                     true,
                 )
+            } else if let Err(err) = validate_submit_work_p9_tau(&args, &raw_args) {
+                (
+                    json!({
+                        "configured": runtime.is_some(),
+                        "error_code": err.error_code(),
+                        "policy_code": err.policy_code(),
+                        "tau_status": "INCONCLUSIVO",
+                        "epistemic_state": "INDETERMINADO",
+                        "error": err.to_string(),
+                        "message": err.to_string(),
+                    }),
+                    true,
+                )
             } else {
                 match runtime {
                     Some(client) => match client.submit_work_from_parsed(&args, &raw_args).await {
@@ -847,10 +861,11 @@ pub async fn handle_rpc_async_for_locale(
     locale: Locale,
     runtime: Option<&RuntimeHttpClient>,
 ) -> String {
-    let request: Value = match arkhe_usf::canonical::parse_strict_json_value(body) {
-        Ok(value) => value,
-        Err(_) => return parse_error_value(locale).to_string(),
-    };
+    let request: Value =
+        match arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(body.as_bytes(), false) {
+            Ok(value) => value,
+            Err(_) => return parse_error_value(locale).to_string(),
+        };
     handle_rpc_async_value_for_locale(&request, locale, runtime)
         .await
         .to_string()
@@ -942,7 +957,10 @@ mod tests {
                             );
                         }
                         assert!(body.get("intent").is_some());
-                        assert!(body.get("telemetry").is_some());
+                        assert!(
+                            body.get("telemetry").is_none(),
+                            "arkhe-ai-mcp nunca deve injetar telemetria sintética em POST /v1/work: {body}"
+                        );
                         (
                             StatusCode::OK,
                             Json(json!({
@@ -1013,7 +1031,8 @@ mod tests {
                 "arguments": {
                     "prompt": "verify node posture",
                     "capability": "text_generation",
-                    "requested_by": "operator-mcp"
+                    "requested_by": "operator-mcp",
+                    "tau_epistemic_label": "HIPÓTESE"
                 }
             }
         })
@@ -1091,7 +1110,7 @@ mod tests {
             json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "arkhe_status"}}),
             json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "arkhe_runtime_health"}}),
             json!({"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "arkhe_evidence_get", "arguments": {"digest": valid_digest}}}),
-            json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test work"}}}),
+            json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test work", "tau_epistemic_label": "HIPÓTESE"}}}),
             json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "unknown_tool_xyz"}}),
             Value::Null,
             json!([]),
@@ -1450,7 +1469,8 @@ mod tests {
                 "arguments": {
                     "prompt": "inspecionar postura",
                     "capability": "text_generation",
-                    "requested_by": "admin"
+                    "requested_by": "admin",
+                    "tau_epistemic_label": "HIPÓTESE"
                 }
             }
         })
@@ -1464,6 +1484,7 @@ mod tests {
         // 2) Formato `proposed_work` com `intent.requested_by: "admin"`.
         let proposed_res = client
             .submit_work_from_args(&json!({
+                "tau_epistemic_label": "REPORTADO",
                 "proposed_work": {
                     "intent": { "requested_by": "admin" }
                 }
@@ -1475,6 +1496,7 @@ mod tests {
         // 3) Formato direto com `intent.requested_by: "admin"` na raiz.
         let intent_res = client
             .submit_work_from_args(&json!({
+                "tau_epistemic_label": "DERIVADO",
                 "intent": { "requested_by": "admin" }
             }))
             .await

@@ -1,11 +1,13 @@
-//! Extractor Axum estrito (`StrictJsonF01`) respaldado por `arkhe_usf::canonical::parse_strict_json_value`.
+//! Extractor Axum estrito (`StrictJsonF01`) respaldado pelo plano semântico P9
+//! (`arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes`).
 //!
 //! Garante rejeição fail-closed na borda HTTP `POST /mcp` contra:
 //! - cabeçalho `Content-Type` ausente, duplicado ou distinto de `application/json` (UTF-8);
 //! - corpos acima do limite máximo [`MAX_STRICT_JSON_BODY_BYTES`];
-//! - bytes UTF-8 inválidos, sintaxe JSON malformada, chaves duplicadas ou violações `USF-CANON-1` (F0.1).
+//! - bytes UTF-8 inválidos, BOM, sintaxe JSON malformada, chaves duplicadas, strings fora de
+//!   Unicode 18.0.0 NFC (`REJECTED_NON_NFC_STRING`) ou violações `AOS-JSON-C14N-1`.
 
-use arkhe_usf::canonical::parse_strict_json_value;
+use arkhe_usf::aos_json_c14n_1::{parse_aos_json_c14n_1_bytes, AOS_JSON_C14N_1_PROFILE_ID};
 use axum::{
     body::to_bytes,
     extract::{FromRequest, Request},
@@ -84,11 +86,14 @@ impl StrictJsonRejection {
                 "id": null,
                 "error": {
                     "code": -32700,
-                    "message": format!("FAIL_CLOSED: payload JSON inválido sob F0.1 (USF-CANON-1): {detail}"),
+                    "message": format!(
+                        "FAIL_CLOSED: payload JSON inválido sob P9 ({AOS_JSON_C14N_1_PROFILE_ID}): {detail}"
+                    ),
                     "data": {
                         "error_code": "MCP_PARSE_ERROR",
+                        "c14n_profile": AOS_JSON_C14N_1_PROFILE_ID,
                         "detail": detail,
-                        "hint": "Envie JSON estrito em UTF-8 (RFC 8259 / USF-CANON-1) sem chaves duplicadas ou números não finitos.",
+                        "hint": "Envie JSON estrito em UTF-8 Unicode 18.0.0 NFC (AOS-JSON-C14N-1) sem chaves duplicadas, BOM ou números fora de [0..2^53-1].",
                         "doc_url": MCP_ERRORS_DOC_URL,
                     }
                 }
@@ -192,15 +197,11 @@ where
                 }
             })?;
 
-        let raw_text =
-            std::str::from_utf8(&bytes).map_err(|err| StrictJsonRejection::ParseError {
-                detail: format!("UTF-8 inválido no corpo JSON: {err}"),
-            })?;
-
-        let value =
-            parse_strict_json_value(raw_text).map_err(|err| StrictJsonRejection::ParseError {
+        let value = parse_aos_json_c14n_1_bytes(&bytes, false).map_err(|err| {
+            StrictJsonRejection::ParseError {
                 detail: err.to_string(),
-            })?;
+            }
+        })?;
 
         Ok(Self(value))
     }

@@ -874,7 +874,6 @@ mod tests {
         let expected_digest = "d".repeat(64);
         let digest_clone = expected_digest.clone();
         let large_prompt = "x".repeat(128 * 1024);
-        let expected_prompt_len = large_prompt.len();
 
         let runtime_app = Router::new().route(
             "/v1/work",
@@ -886,17 +885,20 @@ mod tests {
                     {
                         return (StatusCode::UNAUTHORIZED, Json(json!({"error": "auth"})));
                     }
-                    let goal = body
-                        .pointer("/telemetry/external_goal")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    assert_eq!(goal.len(), expected_prompt_len);
+                    assert!(
+                        body.get("telemetry").is_none(),
+                        "arkhe-ai-mcp nunca deve injetar telemetria sintética em POST /v1/work: {body}"
+                    );
+                    assert!(
+                        body.pointer("/intent/parameters_digest").is_some(),
+                        "ProposedWork deve conter intent.parameters_digest: {body}"
+                    );
                     (
                         StatusCode::OK,
                         Json(json!({
                             "record_hash": digest,
                             "formal_verdict": "OK",
-                            "received_bytes": goal.len(),
+                            "has_intent": true,
                         })),
                     )
                 }
@@ -1033,7 +1035,8 @@ mod tests {
                     "arguments": {
                         "prompt": large_prompt,
                         "capability": "code_generation",
-                        "requested_by": "http-consumer-test"
+                        "requested_by": "http-consumer-test",
+                        "tau_epistemic_label": "HIPÓTESE"
                     }
                 }
             }))
@@ -1048,7 +1051,7 @@ mod tests {
         let work_text = work_resp["result"]["content"][0]["text"].as_str().unwrap();
         let work_json: Value = serde_json::from_str(work_text).unwrap();
         assert_eq!(work_json["record_hash"], expected_digest);
-        assert_eq!(work_json["received_bytes"], expected_prompt_len);
+        assert_eq!(work_json["has_intent"], true);
 
         mcp_server.abort();
         rt_server.abort();
@@ -1238,7 +1241,7 @@ mod tests {
         let tool_calls = vec![
             json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "arkhe_runtime_health"}}),
             json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "arkhe_evidence_get", "arguments": {"digest": "a".repeat(64)}}}),
-            json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test"}}}),
+            json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test", "tau_epistemic_label": "HIPÓTESE"}}}),
         ];
         for call in tool_calls {
             let tool_resp: Value = http

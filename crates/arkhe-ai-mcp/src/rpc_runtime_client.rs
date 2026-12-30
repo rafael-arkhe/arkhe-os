@@ -1,12 +1,11 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arkhe_runtime_client::{
-    ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
-    TelemetryInput, WorkIntentType,
+    ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider, WorkIntentType,
 };
 use serde_json::{json, Value};
 
-use crate::rpc::SubmitWorkArgs;
+use crate::rpc::{validate_submit_work_p9_tau, SubmitWorkArgs};
 
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
 pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
@@ -173,6 +172,7 @@ impl RuntimeHttpClient {
         parsed: &SubmitWorkArgs,
         raw_args: &Value,
     ) -> Result<Value, String> {
+        validate_submit_work_p9_tau(parsed, raw_args).map_err(|err| err.to_string())?;
         let actor = self.sdk.default_actor();
         if let Some(proposed) = parsed.proposed_work.as_ref().filter(|v| v.is_object()) {
             return self
@@ -182,9 +182,14 @@ impl RuntimeHttpClient {
                 .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
         if parsed.intent.is_some() {
+            let mut forwarded = raw_args.clone();
+            if let Some(obj) = forwarded.as_object_mut() {
+                obj.remove("tau_epistemic_label");
+                obj.remove("adapter_manifest_id");
+            }
             return self
                 .sdk
-                .submit_work_value_for_actor(actor, raw_args)
+                .submit_work_value_for_actor(actor, &forwarded)
                 .await
                 .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
@@ -213,18 +218,8 @@ impl RuntimeHttpClient {
         if capability.trim().eq_ignore_ascii_case("text_generation") {
             work.intent.intent_type = WorkIntentType::DraftDocument;
         }
-        work.telemetry = Some(TelemetryInput {
-            cpu_usage: 25.0,
-            network_latency: 15.0,
-            active_connections: 1.0,
-            memory_usage: 30.0,
-            external_goal: Some(prompt.to_string()),
-            scenario_id: Some(capability.to_string()),
-            scenario_metadata: Some(json!({
-                "source": "arkhe-ai-mcp",
-                "capability": capability,
-            })),
-        });
+        // Disciplina epistêmica τ / P10: nunca injetar telemetria sintética hardcoded.
+        work.telemetry = None;
 
         let work_value = serde_json::to_value(&work)
             .map_err(|e| format!("falha ao serializar ProposedWork para POST /v1/work: {e}"))?;

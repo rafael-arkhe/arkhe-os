@@ -282,6 +282,20 @@ pub enum DependencyKind {
     B,
 }
 
+/// Identifica digests SHA-256 placeholder triviais no formato `sha256:<64 hex lowercase>`
+/// compostos por 64 dígitos hexadecimais idênticos (ex.: `sha256:0000...`, `sha256:aaaa...`,
+/// `sha256:ffff...`).
+pub fn is_placeholder_sha256_digest(s: &str) -> bool {
+    let Some(hex_part) = s.strip_prefix("sha256:") else {
+        return false;
+    };
+    hex_part.len() == 64
+        && hex_part
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && hex_part.as_bytes().windows(2).all(|w| w[0] == w[1])
+}
+
 /// Valida digest no formato `sha256:<64 hex lowercase>`.
 pub fn is_valid_sha256_digest(s: &str) -> bool {
     let Some(hex_part) = s.strip_prefix("sha256:") else {

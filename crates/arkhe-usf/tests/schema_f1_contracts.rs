@@ -3513,7 +3513,7 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
 
     let mut p6_tampered_k_idem = intent.clone();
     p6_tampered_k_idem.k_idem.k_idem_digest =
-        "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string();
+        "sha256:1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef".to_string();
     assert!(matches!(
         broker.verify_p6_intent_and_outbox(&p6_tampered_k_idem),
         Err(UsfError::PolicyDenied { .. })
@@ -3572,4 +3572,57 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
         )
         .expect("envelope corrigido deve suceder sem poluição de watermark HLC por falha prévia");
     assert_eq!(verified_next.hlc_logical_counter, 2);
+}
+
+#[test]
+fn ac_matrix_telemetry_rejects_trivial_placeholder_sha256_digests() {
+    use arkhe_usf::ac_matrix_telemetry::{
+        emit_live_ac_matrix_telemetry, DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
+    };
+    use arkhe_usf::contracts::is_placeholder_sha256_digest;
+
+    let base_snapshot =
+        emit_live_ac_matrix_telemetry("2026-12-30T12:00:00Z", DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+            .expect("snapshot canônico vivo deve ser válido");
+    assert!(
+        !is_placeholder_sha256_digest(&base_snapshot.jcs_sha256),
+        "digest canônico real não pode ser classificado como placeholder"
+    );
+
+    let placeholders = [
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    ];
+
+    for placeholder in placeholders {
+        assert!(
+            is_placeholder_sha256_digest(placeholder),
+            "placeholder trivial '{placeholder}' deve ser detectado"
+        );
+
+        let mut bad_evidence = base_snapshot.clone();
+        bad_evidence.ac_gates[0].evidence_digest = placeholder.to_string();
+        assert!(
+            matches!(
+                bad_evidence.validate(),
+                Err(UsfError::SchemaValidation { .. })
+            ),
+            "ac_gates[0].evidence_digest placeholder '{placeholder}' deve falhar fechado"
+        );
+
+        let mut bad_probe = base_snapshot.clone();
+        bad_probe.labs[0].probe_digest = placeholder.to_string();
+        assert!(
+            matches!(bad_probe.validate(), Err(UsfError::SchemaValidation { .. })),
+            "labs[0].probe_digest placeholder '{placeholder}' deve falhar fechado"
+        );
+
+        let mut bad_jcs = base_snapshot.clone();
+        bad_jcs.jcs_sha256 = placeholder.to_string();
+        assert!(
+            matches!(bad_jcs.validate(), Err(UsfError::ArtifactIntegrity { .. })),
+            "jcs_sha256 placeholder '{placeholder}' deve falhar fechado"
+        );
+    }
 }

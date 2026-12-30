@@ -73,7 +73,7 @@ Todos os 15 invariantes abaixo são obrigatórios e verificáveis em modo *fail-
 | `AND-I03` | **Privilégio mínimo** | Todo componente Arkhe em `system_ext` executa com o menor conjunto de capabilities Linux, permissões AIDL e regras `SELinux enforcing` estritamente necessárias, sem privilégio `root` ou `system_server` implícito. |
 | `AND-I04` | **Autorização de efeito** | Todo efeito colateral físico, sistêmico, de rede ou de estado persistente exige decisão explícita `ALLOW` emitida por `P2` (`ActionGate`) vinculada a escopo, janela temporal e orçamento válido em `P3`. |
 | `AND-I05` | **Proveniência de evidência** | Toda decisão de autoridade, execução, contenção ou tentativa de promoção produz evidência estruturada, encadeada e atribuível em `P1`, distinguindo origem, escopo e limitações. |
-| `AND-I06` | **Autoridade *fail-closed*** | Indisponibilidade de política, erro de parsing, expiração de token, estado `INDETERMINATE`, falha de verificação ou ambiguidade de contexto bloqueiam automaticamente a execução de efeitos. |
+| `AND-I06` | **Autoridade *fail-closed*** | Indisponibilidade de política (`POLICY_UNAVAILABLE`), erro de parsing, expiração de token, estado `INDETERMINATE`, falha de verificação ou ambiguidade de contexto bloqueiam automaticamente a execução de efeitos. |
 | `AND-I07` | **Recuperação nativa Android preservada** | Nenhum mecanismo Arkhe — inclusive o Kill Switch independente em `P2` — pode bloquear, atrasar ou corromper os fluxos nativos de recuperação Android (Recovery, Rescue Party, rollback de slot A/B e factory reset). |
 | `AND-I08` | **Integridade de atualização (OTA/Virtual A/B)** | `update_engine`, `IBootControl` e `Virtual A/B` permanecem íntegros sob controle nativo do AOSP; Arkhe observa estado apenas via callback único em `P5` e leitura passiva, sem interferir em aplicação, merge ou rollback OTA. |
 | `AND-I09` | **Isolamento de aprendizado** | O plano `P8` (*Learning & Evolution*) executa isolado da autoridade operacional; artefatos aprendidos jamais se autopromovem a produção e obedecem estritamente ao ciclo `PROPOSED..PROMOTED` com gate independente. |
@@ -98,7 +98,7 @@ Interface de entrada/saída multimodal, apresentação de justificativas, consen
 | --- | --- | --- |
 | `C10.01` | Multimodal Interaction Gateway | Recebe intenções humanas (texto, voz, UI) e normaliza contexto de sessão sem conceder privilégio operacional. |
 | `C10.02` | Epistemic Transparency Renderer | Exibe estado epistêmico real (`OBSERVED`, `VERIFIED_WITHIN_SCOPE`, `UNKNOWN`, `INDETERMINATE`) sem mascarar incertezas. |
-| `C10.03` | Human Approval & Consent Surface | Apresenta solicitações `REQUIRE_HUMAN_APPROVAL` emitidas por `P2`, exibindo escopo, risco, efeitos e opção de recusa clara. |
+| `C10.03` | Human Approval & Consent Surface | Apresenta solicitações `REQUIRES_HUMAN_APPROVAL` emitidas por `P2`, exibindo escopo, risco, efeitos e opção de recusa clara. |
 | `C10.04` | Autonomy Posture Indicator | Sinaliza continuamente a classe de autonomia vigente (`A0..A7`), estado de contenção e eventuais restrições ativas. |
 | `C10.05` | Accessibility & Audit Export UI | Permite inspeção local, exportação de recibos de evidência (`P1`) e acionamento humano imediato do Kill Switch (`P2`). |
 
@@ -197,16 +197,16 @@ Isolamento de processos, controle de superfície de ataque e contabilidade rígi
 
 ### 3.9 Plano `P2` — Authority & Containment (`C02.01..C02.07`)
 
-Núcleo soberano de decisão de autoridade e contenção independente (`AND-I01`, `AND-I04`, `AND-I06`, `AND-I14`). Centraliza o **`ActionGate`** com exatamente quatro decisões normativas (**`ALLOW`**, **`DENY`**, **`REQUIRE_HUMAN_APPROVAL`**, **`INDETERMINATE`**) e mantém o **Kill Switch independente** sem nunca bloquear a recuperação nativa Android (`AND-I07`).
+Núcleo soberano de decisão de autoridade e contenção independente (`AND-I01`, `AND-I04`, `AND-I06`, `AND-I14`). Centraliza o **`ActionGate`** alinhado ao enum fechado de `AOS-AUTH-001` com exatamente cinco decisões normativas (**`ALLOW`**, **`DENY`**, **`REQUIRES_HUMAN_APPROVAL`**, **`INDETERMINATE`**, **`POLICY_UNAVAILABLE`**) e mantém o **Kill Switch independente** sem nunca bloquear a recuperação nativa Android (`AND-I07`).
 
 | Módulo | Nome | Responsabilidade Normativa |
 | --- | --- | --- |
-| `C02.01` | `ActionGate` Decision Engine | Avalia cada proposta de efeito emitindo estritamente `ALLOW`, `DENY`, `REQUIRE_HUMAN_APPROVAL` ou `INDETERMINATE` (tratado *fail-closed* como bloqueio). |
+| `C02.01` | `ActionGate` Decision Engine | Avalia cada proposta de efeito emitindo estritamente `ALLOW`, `DENY`, `REQUIRES_HUMAN_APPROVAL`, `INDETERMINATE` ou `POLICY_UNAVAILABLE` (conforme `AOS-AUTH-001`, tratando qualquer estado não-`ALLOW` em modo *fail-closed* como bloqueio). |
 | `C02.02` | Autonomy Class Policy Enforcer | Impõe os limites da classe de autonomia vigente (`A0..A7`), bloqueando qualquer ação fora da fronteira permitida. |
-| `C02.03` | Human Approval Token Verifier | Verifica aprovação humana autenticada, específica ao escopo e com validade limitada antes de converter `REQUIRE_HUMAN_APPROVAL` em `ALLOW`. |
+| `C02.03` | Human Approval Token Verifier | Verifica aprovação humana autenticada, específica ao escopo e com validade limitada antes de converter `REQUIRES_HUMAN_APPROVAL` em `ALLOW`. |
 | `C02.04` | Independent Kill Switch Authority | Executa interrupção imediata e contenção de `P4–P10` por caminho independente, preservando integralmente a recuperação nativa Android (`AND-I07`). |
 | `C02.05` | Containment & Quarantine Orchestrator | Transita componentes ou o sistema Arkhe para `DEGRADED_RESTRICTED`, `CONTAINED` ou `QUARANTINED` diante de violações de invariantes. |
-| `C02.06` | Policy Integrity & Fail-Closed Guard | Garante que ausência, corrupção ou ambiguidade de política resulte imediatamente em `DENY` ou `INDETERMINATE` bloqueante (`AND-I06`). |
+| `C02.06` | Policy Integrity & Fail-Closed Guard | Garante que ausência, indisponibilidade, corrupção ou ambiguidade de política resulte imediatamente em `POLICY_UNAVAILABLE`, `DENY` ou `INDETERMINATE` bloqueante (`AND-I06`). |
 | `C02.07` | Authority Boundary Audit Emitter | Emite registro obrigatório de toda decisão de autoridade e contenção para `P1`, falhando fechado se a trilha de auditoria estiver comprometida. |
 
 ### 3.10 Plano `P1` — Evidence & Assurance (`C01.01..C01.07`)
@@ -232,7 +232,7 @@ Toda execução de efeito governada pelo plano `P4` obedece à máquina de estad
 | Estado de Execução (`P4`) | Natureza | Semântica Normativa e Transições Permitidas |
 | --- | --- | --- |
 | `CREATED` | Inicial | Proposta recebida com referência de intenção; nenhum efeito iniciado. Transita para `PENDING_AUTHORIZATION` ou `REJECTED`. |
-| `PENDING_AUTHORIZATION` | Pré-execução | Aguardando decisão do `ActionGate` (`P2`). Transita para `AUTHORIZED` (`ALLOW`), `AWAITING_HUMAN` (`REQUIRE_HUMAN_APPROVAL`), `REJECTED` (`DENY`) ou `INDETERMINATE`. |
+| `PENDING_AUTHORIZATION` | Pré-execução | Aguardando decisão do `ActionGate` (`P2`). Transita para `AUTHORIZED` (`ALLOW`), `AWAITING_HUMAN` (`REQUIRES_HUMAN_APPROVAL`), `REJECTED` (`DENY` / `POLICY_UNAVAILABLE`) ou `INDETERMINATE`. |
 | `AWAITING_HUMAN` | Suspenso | Aguardando confirmação explícita via `C10.03`/`C02.03`. Transita para `AUTHORIZED`, `REJECTED` (recusa ou expiração) ou `INDETERMINATE`. |
 | `AUTHORIZED` | Liberado | Token válido de `P2` e orçamento reservado em `P3`. Transita para `EXECUTING`, `ABORTED` ou `QUARANTINED`. |
 | `EXECUTING` | Ativo | Efeito em execução sob monitoramento de `P3` e `P4`. Transita para `RECONCILING`, `FAILED`, `ABORTED`, `UNCONFIRMED`, `INDETERMINATE` ou `QUARANTINED`. |
@@ -255,7 +255,7 @@ A autonomia do sistema Android–Arkhe é estritamente escalonada em **8 classes
 | --- | --- | --- | --- | --- |
 | `A0` | **Observacional Somente-Leitura** | Apenas leitura e síntese informativa; `ActionGate` bloqueia todo efeito. | Humana total sobre qualquer ação. | Zero efeitos externos ou sistêmicos. |
 | `A1` | **Assistida por Sugestão** | Propõe planos e rascunhos em `P10` sem submeter efeitos automáticos. | Aprovação e execução manuais humanas. | Zero execução autônoma. |
-| `A2` | **Aprovação Humana por Ação** | Submete propostas a `P2`, exigindo `REQUIRE_HUMAN_APPROVAL` para cada efeito. | Confirmação explícita por ação individual. | Efeitos locais reversíveis após confirmação. |
+| `A2` | **Aprovação Humana por Ação** | Submete propostas a `P2`, exigindo `REQUIRES_HUMAN_APPROVAL` para cada efeito. | Confirmação explícita por ação individual. | Efeitos locais reversíveis após confirmação. |
 | `A3` | **Delegação Estreita Reversível** | Permite `ALLOW` em escopo estritamente delimitado, reversível e de baixo impacto. | Revisão periódica e revogação imediata. | Apenas ações locais reversíveis dentro de quota rígida. |
 | `A4` | **Autonomia Operacional Delimitada** | Orquestra sequências multi-etapa dentro de envelope validado e orçamento `P3`. | Supervisão contínua e Kill Switch ativo. | Efeitos reversíveis ou compensáveis em domínio aprovado. |
 | `A5` | **Autonomia Coordenada Multiagente** | Coordena agentes em `P9` com delegação limitada e papel crítico `C09.04`. | Governança por política e aprovação em fronteiras críticas. | Restrito a envelopes pré-homologados; proibido tocar boot/OTA/GKI. |
@@ -328,7 +328,7 @@ A homologação é **estritamente individual por dispositivo, variante e versão
 | `AND-HD-04` | Recuperação Nativa Android | Comprovação de funcionamento íntegro de Recovery, Rescue Party, rollback de slot e factory reset mesmo sob contenção Arkhe. |
 | `AND-HD-05` | Política `SELinux enforcing` e Confinamento `system_ext` | Auditoria de ausência de negações anômalas, ausência de regras `permissive` e confinamento estrito em `system_ext`. |
 | `AND-HD-06` | Contratos AIDL Internos (`com.arkhe.android.update`) | Validação de assinatura, versionamento, controle de chamadores e tratamento *fail-closed* de payloads inválidos. |
-| `AND-HD-07` | Autoridade `ActionGate` e Separação Cognitiva | Comprovação empírica de `COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY` e bloqueio *fail-closed* em `DENY`/`INDETERMINATE`. |
+| `AND-HD-07` | Autoridade `ActionGate` e Separação Cognitiva | Comprovação empírica de `COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY` e bloqueio *fail-closed* em `DENY`/`INDETERMINATE`/`POLICY_UNAVAILABLE`. |
 | `AND-HD-08` | Kill Switch Independente e Contenção | Latência, determinismo e independência do Kill Switch sem cooperação de `P6–P10` e sem bloquear recuperação Android. |
 | `AND-HD-09` | Máquina de Estados `P4` e Reconciliação | Validação de transições, idempotência e proibição de promoção silenciosa de `UNCONFIRMED`/`INDETERMINATE`. |
 | `AND-HD-10` | Isolamento e Governança de Recursos (`P3`) | Quotas de CPU, memória, bateria, temperatura, armazenamento e prioridade absoluta de serviços críticos Android. |
@@ -336,7 +336,7 @@ A homologação é **estritamente individual por dispositivo, variante e versão
 | `AND-HD-12` | Memória Epistêmica e Exclusão de Dados Pessoais (`P7`) | Rotulagem `OBSERVED..UNKNOWN`, isolamento de contexto e comprovação de exclusão efetiva de PII sobreponível à imutabilidade. |
 | `AND-HD-13` | Isolamento e Governança de Aprendizado (`P8`) | Cumprimento do ciclo `PROPOSED..PROMOTED`, bloqueio de autopromoção e reversão determinística. |
 | `AND-HD-14` | Coordenação Multiagente e Anti-Conluio (`P9`) | Limites de delegação, suborçamentos e detecção de conluio/loops recursivos. |
-| `AND-HD-15` | Interface Humana, Consentimento e Autonomia (`P10` / `A0..A7`) | Transparência epistêmica, clareza de consentimento `REQUIRE_HUMAN_APPROVAL` e bloqueio de escalação indevida de autonomia. |
+| `AND-HD-15` | Interface Humana, Consentimento e Autonomia (`P10` / `A0..A7`) | Transparência epistêmica, clareza de consentimento `REQUIRES_HUMAN_APPROVAL` e bloqueio de escalação indevida de autonomia. |
 | `AND-HD-16` | Evidência, Atestação e Validação Independente (`P1`) | Ciclo `COLLECTED..VERIFIED_WITHIN_SCOPE`, integridade de trilhas e verificação executada por entidade independente. |
 
 ---
@@ -372,7 +372,7 @@ Todas as 15 ADRs abaixo registram decisões estruturais da especificação `v0.1
 | `AND-ADR-005` | Observação Passiva de `Virtual A/B` | O estado de snapshots e merge `Virtual A/B` é observado passivamente para contexto de `P1`/`P2`, sem interferência operacional. | `PROPOSED_DRAFT` |
 | `AND-ADR-006` | `ro.boot.*` Apenas Observacional | Propriedades `ro.boot.*` são classificadas como `OBSERVED_STATE` e nunca usadas como substituto de atestação criptográfica verificada. | `PROPOSED_DRAFT` |
 | `AND-ADR-007` | `SELinux enforcing` Obrigatório | Toda política em `system/sepolicy/` opera exclusivamente em modo `enforcing`, com negação padrão e domínios mínimos. | `PROPOSED_DRAFT` |
-| `AND-ADR-008` | `ActionGate` Quaternário *Fail-Closed* | Toda decisão de efeito em `P2` é restrita a `{ALLOW, DENY, REQUIRE_HUMAN_APPROVAL, INDETERMINATE}`, com bloqueio em qualquer estado não-`ALLOW`. | `PROPOSED_DRAFT` |
+| `AND-ADR-008` | `ActionGate` Fechado *Fail-Closed* (`AOS-AUTH-001`) | Toda decisão de efeito em `P2` é restrita ao enum fechado de `AOS-AUTH-001` `{ALLOW, DENY, REQUIRES_HUMAN_APPROVAL, INDETERMINATE, POLICY_UNAVAILABLE}`, com bloqueio em qualquer estado não-`ALLOW`. | `PROPOSED_DRAFT` |
 | `AND-ADR-009` | Kill Switch Independente e Preservação de Recuperação | O Kill Switch opera em caminho desacoplado de `P6–P10` e nunca interfere em Recovery, Rescue Party ou rollback nativo Android. | `PROPOSED_DRAFT` |
 | `AND-ADR-010` | Exclusão de Dados Pessoais Sobreponível à Imutabilidade | `P7` e `P1` segregam payloads pessoais de trilhas estruturais para garantir retenção/exclusão efetiva sem comprometer integridade de auditoria. | `PROPOSED_DRAFT` |
 | `AND-ADR-011` | Preservação de `UNKNOWN`/`UNDECIDABLE` em Lean 4 / Z3 | `P6` preserva explicitamente indeterminação e indecidibilidade formal, proibindo fallback otimista para permissão. | `PROPOSED_DRAFT` |

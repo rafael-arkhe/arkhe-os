@@ -27,11 +27,23 @@ use crate::canonical::{
     canonical_struct_digest, canonicalize_struct, sha256_bytes_hex, sha256_digest,
 };
 use crate::contracts::{
-    check_component_substitution, is_valid_sha256_digest, parse_utc_timestamp,
-    CrossPlaneDispatchGuard, EventEnvelope, EvidenceContract, ExecutionContract,
+    check_component_substitution, is_universal_or_wildcard_scope, is_valid_sha256_digest,
+    parse_utc_timestamp, EventEnvelope, EvidenceContract, ExecutionContract,
     ExecutionIsolationProfile, ExecutionScope, FhsAccessRequest, FhsMountPolicy, LifecycleRecord,
     LifecycleState, ResourceBudget, SecurityBaselineVerdict, TrustZone, UniversalComponentContract,
     UsfError, SCHEMA_EC_V1, USF_FREEZE_GATE_CODE,
+};
+pub use crate::contracts::{
+    AgiProtocolDispatchEnvelope, AgiProtocolVerifier, AosCausalityRecord, AosIdentityBindingRecord,
+    AosIntentRecord, AosRiskTier, AuthTokenReference, CausalFrontierRef, CausalOrderBasis,
+    EffectLedgerRef, GenerationFencingGuard, HybridLogicalClock, IdempotencyKeyDerivation,
+    IdentityBindingScope, IdentityBindingScopeKind, IdentityLifecycleState,
+    ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim, ProtocolIdentityType,
+    TraceCorrelation, TransactionalOutboxRecord, VerifiedAgiProtocolEnvelope,
+    AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID,
+    AOS_CORE_EFFECT_CONTRACT_ID, AOS_CORE_RECOVERY_CONTRACT_ID, AOS_IDENTITY_BINDING_CONTRACT_ID,
+    AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+    AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION,
 };
 use crate::governance::{check_zone_budget, PolicyDecision, PolicyEngine, SettingsIntent};
 use crate::security_baseline_eval::enforce_security_baseline_for_boot_policy;
@@ -197,296 +209,6 @@ pub trait AosAuthContract: Send + Sync {
         dispatch: &AosDispatchRequest,
         observed_process: &ProcessStartIdentity,
     ) -> Result<IntentDurableReservation, UsfError>;
-}
-
-/// Versão fechada do contrato `AOS-IDENTITY-BINDING-001` (`P8` / `UCF-M04`).
-pub const AOS_IDENTITY_BINDING_SCHEMA_VERSION: &str = "aos.ucf.identity-binding.v0.1";
-/// Identificador normativo do contrato de vinculação de identidade (`P8`).
-pub const AOS_IDENTITY_BINDING_CONTRACT_ID: &str = "AOS-IDENTITY-BINDING-001";
-/// Versão fechada do contrato `AOS-CAUSALITY-001` (`P7-HLC` / `UCF-M07`).
-pub const AOS_CAUSALITY_SCHEMA_VERSION: &str = "aos.ucf.causality.v0.1";
-/// Identificador normativo do contrato de causalidade distribuída e HLC (`P7-HLC`).
-pub const AOS_CAUSALITY_CONTRACT_ID: &str = "AOS-CAUSALITY-001";
-/// Versão fechada do contrato `AOS-INTENT-001` (`P6` / `UCF-M17`).
-pub const AOS_INTENT_SCHEMA_VERSION: &str = "aos.ucf.intent.v0.1";
-/// Identificador normativo do contrato de intenção durável e outbox (`P6`).
-pub const AOS_INTENT_CONTRACT_ID: &str = "AOS-INTENT-001";
-/// Separador de domínio canônico para derivação determinística de `K_idem` (`UCF-M17`).
-pub const AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR: &str = "ARKHE/AOS-INTENT/K_IDEM/v1";
-/// `$id` imutável do contrato central `AOS-AUTH-001`.
-pub const AOS_CORE_AUTH_CONTRACT_ID: &str =
-    "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json";
-/// `$id` imutável do contrato central `AOS-EFFECT-001`.
-pub const AOS_CORE_EFFECT_CONTRACT_ID: &str =
-    "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json";
-/// `$id` imutável do contrato central `AOS-RECOVERY-001`.
-pub const AOS_CORE_RECOVERY_CONTRACT_ID: &str =
-    "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json";
-
-/// Referências imutáveis por `$id` aos contratos centrais do Arkhe-OS (`AUTH`/`EFFECT`/`RECOVERY`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ImmutableCoreContractRefs {
-    pub auth_contract_id: String,
-    pub effect_contract_id: String,
-    pub recovery_contract_id: String,
-}
-
-/// Ciclo de vida fechado de verificação de identidade federada (`P8` / `UCF-M04`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum IdentityLifecycleState {
-    Declared,
-    Observed,
-    Authenticated,
-    Bound,
-    Revoked,
-    Unknown,
-}
-
-/// Tipos suportados de identidade de protocolo em `AOS-IDENTITY-BINDING-001` (`P8`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ProtocolIdentityType {
-    SpiffeX509Svid,
-    Did,
-    Ucan,
-    Libp2pPeerId,
-    KeyThumbprint,
-}
-
-/// Declaração individual de identidade externa vinculada ao agente (`P8` / `UCF-M04`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProtocolIdentityClaim {
-    pub identity_type: ProtocolIdentityType,
-    pub identity_value: String,
-    pub verification_method: String,
-    pub claim_issuer: String,
-    pub trust_domain: String,
-    pub validity_not_before_utc: String,
-    pub validity_not_after_utc: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub artifact_digest: Option<String>,
-}
-
-/// Referência imutável a uma decisão/token emitido por `AOS-AUTH-001` (`UCF-I01`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AuthTokenReference {
-    pub auth_contract_id: String,
-    pub auth_decision_id: String,
-    pub auth_capability_id: String,
-    pub auth_decision_digest: String,
-}
-
-/// Registro normativo `AOS-IDENTITY-BINDING-001` (`P8` — Identity & Attestation Plane).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AosIdentityBindingRecord {
-    pub schema_version: String,
-    pub contract_id: String,
-    pub binding_id: String,
-    pub canonical_agent_id: String,
-    pub protocol_identities: Vec<ProtocolIdentityClaim>,
-    pub binding_lifecycle_state: IdentityLifecycleState,
-    pub grants_arkhe_authority: bool,
-    pub authority_token_ref: Option<AuthTokenReference>,
-    #[serde(default)]
-    pub workload_attestation_ref: Option<String>,
-    #[serde(default)]
-    pub device_attestation_ref: Option<String>,
-    pub key_possession_proof_ref: String,
-    pub binding_policy_id: String,
-    pub binding_policy_version: String,
-    pub binding_revocation_epoch: u64,
-    pub issued_at_utc: String,
-    pub expires_at_utc: String,
-    pub immutable_contract_refs: ImmutableCoreContractRefs,
-}
-
-/// Componentes determinísticos do Hybrid Logical Clock (`P7-HLC` / `UCF-M07`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HybridLogicalClock {
-    pub hlc_physical_ms: u64,
-    pub hlc_logical_counter: u64,
-    pub hlc_node_id: String,
-    pub max_physical_drift_ms: u64,
-}
-
-/// Referência imutável à fronteira causal do domínio de consistência (`P7-HLC`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CausalFrontierRef {
-    pub frontier_id: String,
-    pub frontier_digest: String,
-    pub replica_count: u64,
-}
-
-/// Base formal de ordenação causal admitida por `AOS-CAUSALITY-001` (`UCF-I13`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum CausalOrderBasis {
-    HlcAndParents,
-    CausalFrontier,
-    VectorClockDomain,
-}
-
-/// Correlação de observabilidade (W3C Trace Context), estritamente separada de causalidade (`P7-HLC`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TraceCorrelation {
-    pub correlation_id: String,
-    pub trace_id: String,
-    pub span_id: String,
-}
-
-/// Registro normativo `AOS-CAUSALITY-001` (`P7-HLC` — Causality & Evidence Plane).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AosCausalityRecord {
-    pub schema_version: String,
-    pub contract_id: String,
-    pub causality_record_id: String,
-    pub event_ref: String,
-    pub consistency_domain: String,
-    pub hlc: HybridLogicalClock,
-    pub causal_frontier_ref: CausalFrontierRef,
-    pub causal_parent_event_ids: Vec<String>,
-    pub causal_order_basis: CausalOrderBasis,
-    pub trace_correlation: TraceCorrelation,
-    pub trace_correlation_implies_causal_order: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub observed_wall_time_utc: Option<String>,
-    pub immutable_contract_refs: ImmutableCoreContractRefs,
-}
-
-/// Classificação de risco derivada de `AOS-UCF-RISK-CLASSIFICATION-v0.1` (`P6`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum AosRiskTier {
-    R0,
-    R1,
-    R2,
-    R3,
-    R4,
-}
-
-/// Tupla canônica de derivação da chave lógica de idempotência `K_idem` (`P6` / `UCF-M17`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct IdempotencyKeyDerivation {
-    pub domain_separator: String,
-    pub intent_id: String,
-    pub lineage_id: String,
-    pub target_resource_id: String,
-    pub target_action_id: String,
-    pub destination_id: String,
-    pub k_idem_digest: String,
-}
-
-/// Estado local do Transactional Outbox (nunca sobrepõe `EffectState` de `AOS-EFFECT-001`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum OutboxStatus {
-    PendingLocalTx,
-    CommittedToOutbox,
-    HandoffReady,
-    CancelledBeforeHandoff,
-}
-
-/// Registro local de Transactional Outbox persistido antes do handoff (`P6` / `UCF-M17`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TransactionalOutboxRecord {
-    pub outbox_id: String,
-    pub local_tx_id: String,
-    pub outbox_status: OutboxStatus,
-    pub atomic_with_local_state: bool,
-    pub durable_fsync_confirmed: bool,
-    pub committed_at_utc: String,
-}
-
-/// Referência imutável ao registro de efeito gerenciado por `AOS-EFFECT-001` (`P6`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EffectLedgerRef {
-    pub effect_contract_id: String,
-    pub effect_intent_ref: String,
-}
-
-/// Registro normativo `AOS-INTENT-001` (`P6` — Protocol Orchestration Plane).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AosIntentRecord {
-    pub schema_version: String,
-    pub contract_id: String,
-    pub intent_id: String,
-    pub lineage_id: String,
-    pub destination_id: String,
-    pub risk_tier: AosRiskTier,
-    pub k_idem: IdempotencyKeyDerivation,
-    pub outbox_record: TransactionalOutboxRecord,
-    pub identity_binding_ref: String,
-    pub causality_record_ref: String,
-    pub auth_decision_ref: String,
-    pub effect_ledger_ref: EffectLedgerRef,
-    pub redefines_effect_states: bool,
-    pub immutable_contract_refs: ImmutableCoreContractRefs,
-}
-
-/// Comprovante determinístico emitido pelo `ExecutionBroker` após verificação composta
-/// *fail-closed* dos planos `P8` (`AOS-IDENTITY-BINDING-001`), `P7-HLC` (`AOS-CAUSALITY-001`)
-/// e `P6` (`AOS-INTENT-001`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VerifiedAgiProtocolEnvelope {
-    pub binding_id: String,
-    pub canonical_agent_id: String,
-    pub auth_decision_id: String,
-    pub causality_record_id: String,
-    pub consistency_domain: String,
-    pub hlc_physical_ms: u64,
-    pub hlc_logical_counter: u64,
-    pub intent_id: String,
-    pub k_idem_digest: String,
-    pub outbox_id: String,
-    pub effect_intent_ref: String,
-}
-
-/// Interface contratual dos verificadores *fail-closed* `P8`, `P7-HLC` e `P6` no `ExecutionBroker`.
-pub trait AgiProtocolVerifier: Send + Sync {
-    /// Verifica o contrato `AOS-IDENTITY-BINDING-001` (`P8` / `UCF-M04`), garantindo
-    /// `ProtocolIdentity != ArkheAuthority` (`UCF-I01`), ciclo de vida `BOUND`, época de
-    /// revogação e token `AOS-AUTH-001` válido.
-    fn verify_p8_identity_binding(
-        &self,
-        binding: &AosIdentityBindingRecord,
-    ) -> Result<(), UsfError>;
-
-    /// Verifica o contrato `AOS-CAUSALITY-001` (`P7-HLC` / `UCF-M07`), garantindo
-    /// `Trace Correlation != Causal Order` (`UCF-I13`), deriva física limitada por
-    /// `max_physical_drift_ms` e monotonicidade estrita do HLC por `(consistency_domain, hlc_node_id)`.
-    fn verify_p7_hlc_causality(
-        &self,
-        causality: &AosCausalityRecord,
-        observed_physical_ms: u64,
-    ) -> Result<(), UsfError>;
-
-    /// Verifica o contrato `AOS-INTENT-001` (`P6` / `UCF-M17`), garantindo derivação
-    /// determinística de `K_idem`, persistência atômica com `fsync` no Transactional Outbox
-    /// e composição estrita sem redefinir estados de `AOS-EFFECT-001`.
-    fn verify_p6_intent_and_outbox(&self, intent: &AosIntentRecord) -> Result<(), UsfError>;
-
-    /// Executa a verificação composta e atômica `P8 -> P7-HLC -> P6` validando também a
-    /// vinculação cruzada entre `binding_id`, `causality_record_id` e `auth_decision_id`.
-    fn verify_agi_protocol_envelope(
-        &self,
-        binding: &AosIdentityBindingRecord,
-        causality: &AosCausalityRecord,
-        intent: &AosIntentRecord,
-        observed_physical_ms: u64,
-    ) -> Result<VerifiedAgiProtocolEnvelope, UsfError>;
 }
 
 /// Calcula `arguments_digest` (`sha256:<64 hex>`) sobre JCS/RFC 8785 com separador de
@@ -950,7 +672,6 @@ struct AosAuthRuntimeState {
     intent_ledger: Vec<IntentDurableReservation>,
     hlc_watermarks: BTreeMap<(String, String), (u64, u64)>,
     intent_k_idem_registry: BTreeMap<String, String>,
-    last_hlc_by_domain: BTreeMap<String, (u64, u64)>,
     fencing_generation_by_resource: BTreeMap<String, u64>,
 }
 
@@ -1114,7 +835,6 @@ impl ExecutionBroker {
                 intent_ledger: Vec::new(),
                 hlc_watermarks: BTreeMap::new(),
                 intent_k_idem_registry: BTreeMap::new(),
-                last_hlc_by_domain: BTreeMap::new(),
                 fencing_generation_by_resource: BTreeMap::new(),
             })),
         }
@@ -1491,8 +1211,8 @@ impl ExecutionBroker {
         Ok(new_generation)
     }
 
-    /// Retorna a última tupla HLC `(hlc_physical_component, hlc_logical_component)` aceita
-    /// no domínio de consistência informado (P7/HLC).
+    /// Retorna a última tupla HLC `(hlc_physical_ms, hlc_logical_counter)` aceita
+    /// no domínio de consistência informado (P7-HLC).
     pub fn last_causal_hlc(
         &self,
         consistency_domain: &str,
@@ -1503,29 +1223,39 @@ impl ExecutionBroker {
             .map_err(|_| UsfError::ExecutionFailed {
                 detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)".to_string(),
             })?;
-        Ok(state.last_hlc_by_domain.get(consistency_domain).copied())
+        Ok(state
+            .hlc_watermarks
+            .iter()
+            .filter(|((dom, _), _)| dom == consistency_domain)
+            .map(|(_, &hlc)| hlc)
+            .max())
     }
 
-    /// Valida *fail-closed* a cadeia transversal `P9 → P8 → P7/HLC → P6` antes de qualquer
-    /// reserva de intenção ou despacho de efeito externo, preservando `FREEZE = NOT_AUTHORIZED`.
-    pub fn verify_cross_plane_dispatch_guard(
+    /// Ponto único de despacho *fail-closed* para efeitos externos acoplando a cadeia completa
+    /// `P9 (HumanBoundary / ApprovalReference) → P8 (AosIdentityBindingRecord VERIFIED_IN_SCOPE)
+    /// → P7-HLC (AosCausalityRecord) → P6 (AosIntentRecord com generation fencing)` diretamente
+    /// via `AgiProtocolVerifier::verify_agi_protocol_envelope`, preservando `FREEZE = NOT_AUTHORIZED`,
+    /// antes da reserva `AUTHORIZED → INTENT_DURABLE` e da invocação de `executor`.
+    pub fn dispatch_external_effect_guarded<F>(
         &self,
         decision: &AosAuthDecision,
         dispatch: &AosDispatchRequest,
-        guard: &CrossPlaneDispatchGuard,
-    ) -> Result<(), UsfError> {
-        // Trava normativa: FREEZE = NOT_AUTHORIZED.
-        if guard.freeze_gate != USF_FREEZE_GATE_CODE {
-            return Err(UsfError::EpistemicViolation {
-                detail: format!(
-                    "despacho bloqueado: FREEZE deve permanecer '{}' (recebido '{}')",
-                    USF_FREEZE_GATE_CODE, guard.freeze_gate
-                ),
+        observed_process: &ProcessStartIdentity,
+        envelope: Option<&AgiProtocolDispatchEnvelope>,
+        executor: F,
+    ) -> Result<(IntentDurableReservation, ExecutionOutcome), UsfError>
+    where
+        F: FnOnce() -> Result<Vec<u8>, UsfError>,
+    {
+        let Some(envelope) = envelope else {
+            return Err(UsfError::PolicyDenied {
+                detail: "efeito externo rejeitado fail-closed: AgiProtocolDispatchEnvelope (P9->P8->P7-HLC->P6) ausente"
+                    .to_string(),
             });
-        }
+        };
 
         // P9 (HumanBoundary): exige aprovação humana explícita e assinatura Ed25519 válida.
-        if !guard.require_human_boundary || !decision.requires_human_approval {
+        if !envelope.require_human_boundary || !decision.requires_human_approval {
             return Err(UsfError::PolicyDenied {
                 detail: "efeito externo rejeitado fail-closed: fronteira P9 (HumanBoundary) é obrigatória"
                     .to_string(),
@@ -1563,106 +1293,40 @@ impl ExecutionBroker {
             });
         }
 
-        // Snapshot consistente das barreiras P8 (revocation_epoch), P7/HLC e P6 (fencing).
-        let (current_epoch, last_hlc, min_generation) = {
-            let state = self
-                .auth_state
-                .lock()
-                .map_err(|_| UsfError::ExecutionFailed {
-                    detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)"
-                        .to_string(),
-                })?;
-            (
-                state.revocation_epoch,
-                state
-                    .last_hlc_by_domain
-                    .get(&guard.causal_proof.consistency_domain)
-                    .copied(),
-                state
-                    .fencing_generation_by_resource
-                    .get(&dispatch.target_resource)
-                    .copied()
-                    .unwrap_or(1),
-            )
-        };
-
-        // Cadeia P8 (IdentityBindingRecordV04) -> P7/HLC (CausalProofHlcV01) -> P6 (AosIntentV04).
-        guard.validate_chain(
-            &dispatch.target_resource,
-            &dispatch.action,
-            current_epoch,
-            last_hlc,
-            min_generation,
-        )
-    }
-
-    /// Ponto de despacho *fail-closed* para efeitos externos acoplando a cadeia completa
-    /// `P9 (HumanBoundary / ApprovalReference) → P8 (IdentityBindingRecordV04 VERIFIED_IN_SCOPE)
-    /// → P7/HLC (CausalProofHlcV01) → P6 (AosIntentV04 generation fencing)` antes da reserva
-    /// `AUTHORIZED → INTENT_DURABLE` e da invocação de `executor`.
-    pub fn dispatch_external_effect_guarded<F>(
-        &self,
-        decision: &AosAuthDecision,
-        dispatch: &AosDispatchRequest,
-        observed_process: &ProcessStartIdentity,
-        guard: Option<&CrossPlaneDispatchGuard>,
-        executor: F,
-    ) -> Result<(IntentDurableReservation, ExecutionOutcome), UsfError>
-    where
-        F: FnOnce() -> Result<Vec<u8>, UsfError>,
-    {
-        let Some(guard) = guard else {
-            return Err(UsfError::PolicyDenied {
-                detail: "efeito externo rejeitado fail-closed: CrossPlaneDispatchGuard (P9->P8->P7/HLC->P6) ausente"
-                    .to_string(),
-            });
-        };
-
-        self.verify_cross_plane_dispatch_guard(decision, dispatch, guard)?;
-        let reservation = self.verify_and_reserve_intent(decision, dispatch, observed_process)?;
-
+        // Alinhamento estrito entre AosIntentRecord e a solicitação de despacho autorizada.
+        if envelope.intent.k_idem.target_resource_id != dispatch.target_resource
+            || envelope.intent.k_idem.target_action_id != dispatch.action
         {
-            let mut state = self
-                .auth_state
-                .lock()
-                .map_err(|_| UsfError::ExecutionFailed {
-                    detail: "estado de autorização AOS-AUTH-001 corrompido (lock poisoned)"
-                        .to_string(),
-                })?;
-            let last_hlc = state
-                .last_hlc_by_domain
-                .get(&guard.causal_proof.consistency_domain)
-                .copied();
-            guard.causal_proof.validate(last_hlc)?;
-            let min_gen = state
-                .fencing_generation_by_resource
-                .get(&dispatch.target_resource)
-                .copied()
-                .unwrap_or(1);
-            guard.intent.validate(min_gen)?;
-
-            state.last_hlc_by_domain.insert(
-                guard.causal_proof.consistency_domain.clone(),
-                guard.causal_proof.hlc_tuple(),
-            );
-            let next_gen = min_gen.max(guard.intent.generation_epoch);
-            state
-                .fencing_generation_by_resource
-                .insert(dispatch.target_resource.clone(), next_gen);
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "AosIntentRecord '{}' diverge do alvo/ação autorizado (esperado '{}'/'{}', recebido '{}'/'{}')",
+                    envelope.intent.intent_id,
+                    dispatch.target_resource,
+                    dispatch.action,
+                    envelope.intent.k_idem.target_resource_id,
+                    envelope.intent.k_idem.target_action_id,
+                ),
+            });
+        }
+        if envelope.intent.auth_decision_ref != decision.decision_id {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "AosIntentRecord '{}' possui auth_decision_ref '{}' divergente de decision_id '{}'",
+                    envelope.intent.intent_id, envelope.intent.auth_decision_ref, decision.decision_id
+                ),
+            });
         }
 
-        let bytes = executor()?;
-        let output_digest = sha256_digest(&bytes);
-        let outcome = ExecutionOutcome {
-            execution_id: format!(
-                "{}:use-{}",
-                reservation.decision_id, reservation.use_sequence_token
-            ),
-            output_digest,
-            output_bytes: bytes,
-            replayed_from_idempotency: false,
-        };
-        Ok((reservation, outcome))
+        // Cadeia canônica P8 -> P7-HLC -> P6 + FREEZE = NOT_AUTHORIZED via AgiProtocolVerifier.
+        self.verify_agi_protocol_envelope(
+            &envelope.identity_binding,
+            &envelope.causality,
+            &envelope.intent,
+            envelope.observed_physical_ms,
+            &envelope.freeze_gate,
+        )?;
+
+        self.dispatch_authorized(decision, dispatch, observed_process, executor)
     }
 
     /// Ponto de despacho `ATK-M06`: aplica todas as verificações fail-closed `AUTH-G0-01..04`,
@@ -2544,31 +2208,6 @@ impl AosAuthContract for ExecutionBroker {
     }
 }
 
-impl ImmutableCoreContractRefs {
-    /// Retorna as referências imutáveis canônicas aos contratos centrais `AUTH`, `EFFECT` e `RECOVERY`.
-    pub fn canonical() -> Self {
-        Self {
-            auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
-            effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
-            recovery_contract_id: AOS_CORE_RECOVERY_CONTRACT_ID.to_string(),
-        }
-    }
-
-    fn validate_fail_closed(&self, plane: &str) -> Result<(), UsfError> {
-        if self.auth_contract_id != AOS_CORE_AUTH_CONTRACT_ID
-            || self.effect_contract_id != AOS_CORE_EFFECT_CONTRACT_ID
-            || self.recovery_contract_id != AOS_CORE_RECOVERY_CONTRACT_ID
-        {
-            return Err(UsfError::SchemaValidation {
-                detail: format!(
-                    "{plane}: immutable_contract_refs diverge dos $id canônicos de AOS-AUTH/EFFECT/RECOVERY-001"
-                ),
-            });
-        }
-        Ok(())
-    }
-}
-
 #[derive(Serialize)]
 struct KIdemCanonicalInput<'a> {
     destination_id: &'a str,
@@ -2699,13 +2338,48 @@ fn validate_p8_identity_binding_pure(
         });
     }
 
-    if binding.binding_lifecycle_state != IdentityLifecycleState::Bound {
+    if !binding.is_verified_in_scope() {
         return Err(UsfError::PolicyDenied {
             detail: format!(
-                "{PLANE}: binding_lifecycle_state {:?} bloqueado para despacho (exige BOUND)",
+                "{PLANE}: binding_lifecycle_state {:?} bloqueado para despacho (exige VERIFIED_IN_SCOPE)",
                 binding.binding_lifecycle_state
             ),
         });
+    }
+
+    if let Some(ref scope) = binding.binding_scope {
+        if scope.scope_kind == IdentityBindingScopeKind::Universal {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "{PLANE}: vínculo universal proibido para binding_id '{}' (scope_kind=UNIVERSAL)",
+                    binding.binding_id
+                ),
+            });
+        }
+        if is_universal_or_wildcard_scope(&scope.scope_id) {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "{PLANE}: vínculo universal ou curinga proibido em binding_scope.scope_id '{}'",
+                    scope.scope_id
+                ),
+            });
+        }
+        if scope.allowed_target_resources.is_empty() {
+            return Err(UsfError::SchemaValidation {
+                detail: format!(
+                    "{PLANE}: binding_scope.allowed_target_resources não pode ser vazio"
+                ),
+            });
+        }
+        for resource in &scope.allowed_target_resources {
+            if is_universal_or_wildcard_scope(resource) {
+                return Err(UsfError::PolicyDenied {
+                    detail: format!(
+                        "{PLANE}: vínculo universal proibido em binding_scope: recurso alvo '{resource}' contém curinga ou escopo global"
+                    ),
+                });
+            }
+        }
     }
 
     if binding.binding_revocation_epoch < 1
@@ -2747,6 +2421,14 @@ fn validate_p8_identity_binding_pure(
         require_non_empty_field(&claim.verification_method, "verification_method", PLANE)?;
         require_non_empty_field(&claim.claim_issuer, "claim_issuer", PLANE)?;
         require_non_empty_field(&claim.trust_domain, "trust_domain", PLANE)?;
+        if is_universal_or_wildcard_scope(&claim.trust_domain) {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "{PLANE}: trust_domain universal ou curinga '{}' rejeitado fail-closed",
+                    claim.trust_domain
+                ),
+            });
+        }
         let not_before = parse_utc_timestamp(&claim.validity_not_before_utc).map_err(|_| {
             UsfError::SchemaValidation {
                 detail: format!("{PLANE}: validity_not_before_utc inválido"),
@@ -2911,12 +2593,29 @@ fn validate_p7_hlc_causality_pure(
         });
     }
 
+    if causality.causal_parent_event_ids.is_empty() {
+        return Err(UsfError::SchemaValidation {
+            detail: format!(
+                "{PLANE}: causal_parent_event_ids vazio rejeitado fail-closed para '{}'",
+                causality.causality_record_id
+            ),
+        });
+    }
     let mut seen_parents = BTreeSet::new();
     for parent in &causality.causal_parent_event_ids {
         require_non_empty_field(parent, "causal_parent_event_ids[]", PLANE)?;
-        if !seen_parents.insert(parent.as_str()) {
+        let trimmed = parent.trim();
+        if trimmed == causality.event_ref {
             return Err(UsfError::SchemaValidation {
-                detail: format!("{PLANE}: pai causal duplicado '{parent}'"),
+                detail: format!(
+                    "{PLANE}: autorreferência causal proibida em causal_parent_event_ids ('{}')",
+                    causality.event_ref
+                ),
+            });
+        }
+        if !seen_parents.insert(trimmed) {
+            return Err(UsfError::SchemaValidation {
+                detail: format!("{PLANE}: pai causal duplicado '{trimmed}'"),
             });
         }
     }
@@ -2955,6 +2654,7 @@ fn validate_p7_hlc_causality_pure(
 fn validate_p6_intent_and_outbox_pure(
     intent: &AosIntentRecord,
     existing_intent_for_k_idem: Option<&str>,
+    min_generation_epoch: u64,
 ) -> Result<(), UsfError> {
     const PLANE: &str = "P6/AOS-INTENT-001";
 
@@ -3067,6 +2767,46 @@ fn validate_p6_intent_and_outbox_pure(
         }
     }
 
+    // Validação de generation fencing monotônico (`P6` / `T-31`).
+    require_non_empty_field(
+        &intent.fencing_guard.fencing_token_id,
+        "fencing_guard.fencing_token_id",
+        PLANE,
+    )?;
+    require_non_empty_field(
+        &intent.fencing_guard.fencing_scope_resource_id,
+        "fencing_guard.fencing_scope_resource_id",
+        PLANE,
+    )?;
+    if intent.fencing_guard.fencing_scope_resource_id != intent.k_idem.target_resource_id {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: fencing_guard.fencing_scope_resource_id ('{}') diverge de k_idem.target_resource_id ('{}')",
+                intent.fencing_guard.fencing_scope_resource_id, intent.k_idem.target_resource_id
+            ),
+        });
+    }
+    if intent.fencing_guard.allow_stale_generation {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: fencing_guard.allow_stale_generation=true rejeitado fail-closed"
+            ),
+        });
+    }
+    if intent.fencing_guard.generation_epoch == 0 {
+        return Err(UsfError::SchemaValidation {
+            detail: format!("{PLANE}: fencing_guard.generation_epoch deve ser >= 1"),
+        });
+    }
+    if intent.fencing_guard.generation_epoch < min_generation_epoch {
+        return Err(UsfError::PolicyDenied {
+            detail: format!(
+                "{PLANE}: generation fencing violado para '{}': geração obsoleta ({} < {min_generation_epoch})",
+                intent.intent_id, intent.fencing_guard.generation_epoch
+            ),
+        });
+    }
+
     // Validação do Transactional Outbox com fsync obrigatório antes do handoff.
     require_non_empty_field(
         &intent.outbox_record.outbox_id,
@@ -3162,11 +2902,20 @@ impl AgiProtocolVerifier for ExecutionBroker {
             .intent_k_idem_registry
             .get(&intent.k_idem.k_idem_digest)
             .map(String::as_str);
-        validate_p6_intent_and_outbox_pure(intent, existing)?;
+        let min_generation = state
+            .fencing_generation_by_resource
+            .get(&intent.k_idem.target_resource_id)
+            .copied()
+            .unwrap_or(1);
+        validate_p6_intent_and_outbox_pure(intent, existing, min_generation)?;
         state
             .intent_k_idem_registry
             .entry(intent.k_idem.k_idem_digest.clone())
             .or_insert_with(|| intent.intent_id.clone());
+        let next_gen = min_generation.max(intent.generation_epoch());
+        state
+            .fencing_generation_by_resource
+            .insert(intent.k_idem.target_resource_id.clone(), next_gen);
         Ok(())
     }
 
@@ -3176,7 +2925,17 @@ impl AgiProtocolVerifier for ExecutionBroker {
         causality: &AosCausalityRecord,
         intent: &AosIntentRecord,
         observed_physical_ms: u64,
+        freeze_gate: &str,
     ) -> Result<VerifiedAgiProtocolEnvelope, UsfError> {
+        // 0. Trava normativa: FREEZE = NOT_AUTHORIZED.
+        if freeze_gate != USF_FREEZE_GATE_CODE {
+            return Err(UsfError::EpistemicViolation {
+                detail: format!(
+                    "violação da trava normativa: FREEZE deve permanecer '{USF_FREEZE_GATE_CODE}' (recebido '{freeze_gate}')"
+                ),
+            });
+        }
+
         let mut state = self
             .auth_state
             .lock()
@@ -3186,6 +2945,26 @@ impl AgiProtocolVerifier for ExecutionBroker {
 
         // 1. P8 (AOS-IDENTITY-BINDING-001)
         let auth_ref = validate_p8_identity_binding_pure(binding, state.revocation_epoch)?;
+        let Some(ref scope) = binding.binding_scope else {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P8/AOS-IDENTITY-BINDING-001: binding_scope ausente para binding_id '{}' (escopo fechado obrigatório)",
+                    binding.binding_id
+                ),
+            });
+        };
+        if !scope
+            .allowed_target_resources
+            .iter()
+            .any(|res| res == &intent.k_idem.target_resource_id)
+        {
+            return Err(UsfError::PolicyDenied {
+                detail: format!(
+                    "P8/AOS-IDENTITY-BINDING-001: binding '{}' fora do escopo autorizado para target_resource '{}'",
+                    binding.binding_id, intent.k_idem.target_resource_id
+                ),
+            });
+        }
 
         // 2. P7-HLC (AOS-CAUSALITY-001)
         let hlc_key = (
@@ -3195,12 +2974,17 @@ impl AgiProtocolVerifier for ExecutionBroker {
         let prev_hlc = state.hlc_watermarks.get(&hlc_key).copied();
         validate_p7_hlc_causality_pure(causality, observed_physical_ms, prev_hlc)?;
 
-        // 3. P6 (AOS-INTENT-001)
+        // 3. P6 (AOS-INTENT-001 com generation fencing)
         let existing_intent = state
             .intent_k_idem_registry
             .get(&intent.k_idem.k_idem_digest)
             .map(String::as_str);
-        validate_p6_intent_and_outbox_pure(intent, existing_intent)?;
+        let min_generation = state
+            .fencing_generation_by_resource
+            .get(&intent.k_idem.target_resource_id)
+            .copied()
+            .unwrap_or(1);
+        validate_p6_intent_and_outbox_pure(intent, existing_intent, min_generation)?;
 
         // 4. Vinculação cruzada P8 <-> P7-HLC <-> P6 (tudo-ou-nada antes de mutar estado).
         if intent.identity_binding_ref != binding.binding_id {
@@ -3228,7 +3012,7 @@ impl AgiProtocolVerifier for ExecutionBroker {
             });
         }
 
-        // 5. Commit atômico do watermark HLC e do registro K_idem somente após todas as validações.
+        // 5. Commit atômico do watermark HLC, piso de generation fencing e registro K_idem.
         state.hlc_watermarks.insert(
             hlc_key,
             (
@@ -3236,6 +3020,10 @@ impl AgiProtocolVerifier for ExecutionBroker {
                 causality.hlc.hlc_logical_counter,
             ),
         );
+        let next_gen = min_generation.max(intent.generation_epoch());
+        state
+            .fencing_generation_by_resource
+            .insert(intent.k_idem.target_resource_id.clone(), next_gen);
         state
             .intent_k_idem_registry
             .entry(intent.k_idem.k_idem_digest.clone())
@@ -3250,9 +3038,11 @@ impl AgiProtocolVerifier for ExecutionBroker {
             hlc_physical_ms: causality.hlc.hlc_physical_ms,
             hlc_logical_counter: causality.hlc.hlc_logical_counter,
             intent_id: intent.intent_id.clone(),
+            generation_epoch: intent.generation_epoch(),
             k_idem_digest: intent.k_idem.k_idem_digest.clone(),
             outbox_id: intent.outbox_record.outbox_id.clone(),
             effect_intent_ref: intent.effect_ledger_ref.effect_intent_ref.clone(),
+            freeze_gate: freeze_gate.to_string(),
         })
     }
 }

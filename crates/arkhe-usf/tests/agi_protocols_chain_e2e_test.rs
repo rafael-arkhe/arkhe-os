@@ -1,22 +1,28 @@
-//! Suíte E2E e de testes negativos de consumidor para a cadeia transversal
-//! `P9 (HumanBoundary / ApprovalReference) → P8 (IdentityBindingRecordV04)
-//! → P7/HLC (CausalProofHlcV01) → P6 (AosIntentV04 com generation fencing)`
-//! no `ExecutionBroker`, preservando `FREEZE = NOT_AUTHORIZED`.
+//! Suíte E2E e de testes negativos de consumidor para a cadeia transversal canônica
+//! `P9 (HumanBoundary / ApprovalReference) → P8 (AosIdentityBindingRecord VERIFIED_IN_SCOPE)
+//! → P7-HLC (AosCausalityRecord) → P6 (AosIntentRecord com generation fencing)`
+//! exigida via `AgiProtocolVerifier::verify_agi_protocol_envelope` no `ExecutionBroker`,
+//! preservando `FREEZE = NOT_AUTHORIZED`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use arkhe_usf::canonical::sha256_digest;
 use arkhe_usf::contracts::{
-    AosIntentV04, CausalFrontierRef, CausalOrderBasis, CausalProofHlcV01, CrossPlaneDispatchGuard,
-    IdentityBindingRecordV04, IdentityBindingScopeKind, IdentityBindingVerificationState,
-    IntentOutboxStatus, UsfError, SCHEMA_AOS_INTENT_V04, SCHEMA_CAUSAL_PROOF_HLC_V01,
-    SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1, SCHEMA_IDENTITY_BINDING_V04, USF_FREEZE_GATE_CODE,
+    AgiProtocolDispatchEnvelope, AosCausalityRecord, AosIdentityBindingRecord, AosIntentRecord,
+    AosRiskTier, AuthTokenReference, CausalFrontierRef, CausalOrderBasis, EffectLedgerRef,
+    GenerationFencingGuard, HybridLogicalClock, IdempotencyKeyDerivation, IdentityBindingScope,
+    IdentityBindingScopeKind, IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus,
+    ProtocolIdentityClaim, ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord,
+    UsfError, AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID,
+    AOS_CORE_EFFECT_CONTRACT_ID, AOS_IDENTITY_BINDING_CONTRACT_ID,
+    AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+    AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, USF_FREEZE_GATE_CODE,
 };
 use arkhe_usf::execution_broker::{
-    compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
-    sign_approval_reference, AosAuthDecision, AosDispatchRequest, ApprovalReference,
-    ArkheCapability, DeterministicClock, ExecutionBroker, ProcessStartIdentity,
+    compute_aos_intent_k_idem, compute_arguments_digest, compute_capability_digest,
+    compute_delegation_chain_digest, sign_approval_reference, AosAuthDecision, AosDispatchRequest,
+    ApprovalReference, ArkheCapability, DeterministicClock, ExecutionBroker, ProcessStartIdentity,
 };
 use ed25519_dalek::SigningKey;
 use serde_json::json;
@@ -143,81 +149,151 @@ fn build_signed_decision_and_dispatch(
     (decision, dispatch, proc_id)
 }
 
-fn build_valid_cross_plane_guard(
-    hlc_physical_component: u64,
-    hlc_logical_component: u64,
+fn build_valid_protocol_envelope(
+    decision_id: &str,
+    hlc_physical_ms: u64,
+    hlc_logical_counter: u64,
     generation_epoch: u64,
-) -> CrossPlaneDispatchGuard {
+) -> AgiProtocolDispatchEnvelope {
     let binding_id = "bind-p8-scoped-0001".to_string();
-    let proof_id = format!("proof-p7-hlc-{hlc_physical_component}-{hlc_logical_component}");
+    let causality_record_id = format!("caus-p7-hlc-{hlc_physical_ms}-{hlc_logical_counter}");
+    let intent_id =
+        format!("intent-p6-gen-{generation_epoch}-{hlc_physical_ms}-{hlc_logical_counter}");
+    let lineage_id = "lineage:arkhe:settlement:001".to_string();
+    let destination_id = "dest:bacen-settlement-bridge".to_string();
+    let k_idem_digest = compute_aos_intent_k_idem(
+        &intent_id,
+        &lineage_id,
+        TARGET_RESOURCE,
+        ACTION_NAME,
+        &destination_id,
+    )
+    .expect("calcular K_idem determinístico");
 
-    CrossPlaneDispatchGuard {
-        schema_version: SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1.to_string(),
+    AgiProtocolDispatchEnvelope {
         freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
         require_human_boundary: true,
-        identity_binding: IdentityBindingRecordV04 {
-            schema_version: SCHEMA_IDENTITY_BINDING_V04.to_string(),
+        observed_physical_ms: hlc_physical_ms,
+        identity_binding: AosIdentityBindingRecord {
+            schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
+            contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
             binding_id: binding_id.clone(),
             canonical_agent_id: "agent.settlement.executor".to_string(),
-            protocol_identity: "spiffe://arkhe.prod/ns/settlement/sa/executor".to_string(),
-            trust_domain: "arkhe.prod".to_string(),
-            scope_kind: IdentityBindingScopeKind::Scoped,
-            scope_id: "scope:settlement:br-east-1".to_string(),
-            allowed_target_resources: vec![TARGET_RESOURCE.to_string()],
-            verification_state: IdentityBindingVerificationState::VerifiedInScope,
+            protocol_identities: vec![ProtocolIdentityClaim {
+                identity_type: ProtocolIdentityType::SpiffeX509Svid,
+                identity_value: "spiffe://arkhe.prod/ns/settlement/sa/executor".to_string(),
+                verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
+                claim_issuer: "spiffe://arkhe.prod/spire-server".to_string(),
+                trust_domain: "arkhe.prod".to_string(),
+                validity_not_before_utc: "2026-12-29T00:00:00Z".to_string(),
+                validity_not_after_utc: "2027-01-01T00:00:00Z".to_string(),
+                artifact_digest: Some(sha256_digest(b"spiffe-svid-settlement-executor")),
+            }],
+            binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
             grants_arkhe_authority: false,
+            authority_token_ref: Some(AuthTokenReference {
+                auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
+                auth_decision_id: decision_id.to_string(),
+                auth_capability_id: "cap-cross-plane-root".to_string(),
+                auth_decision_digest: sha256_digest(decision_id.as_bytes()),
+            }),
+            workload_attestation_ref: Some("rats://verifier/settlement-01".to_string()),
+            device_attestation_ref: None,
             key_possession_proof_ref: "proof:ed25519:pop-0001".to_string(),
+            binding_policy_id: "ucf-binding-policy-settlement-v1".to_string(),
+            binding_policy_version: "1.0.0".to_string(),
             binding_revocation_epoch: 1,
             issued_at_utc: "2026-12-29T00:00:00Z".to_string(),
             expires_at_utc: "2027-01-01T00:00:00Z".to_string(),
+            binding_scope: Some(IdentityBindingScope {
+                scope_kind: IdentityBindingScopeKind::Scoped,
+                scope_id: "scope:settlement:br-east-1".to_string(),
+                allowed_target_resources: vec![TARGET_RESOURCE.to_string()],
+            }),
+            immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
         },
-        causal_proof: CausalProofHlcV01 {
-            schema_version: SCHEMA_CAUSAL_PROOF_HLC_V01.to_string(),
-            proof_id: proof_id.clone(),
-            event_ref: format!("evt-p7-{hlc_physical_component}-{hlc_logical_component}"),
+        causality: AosCausalityRecord {
+            schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
+            contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
+            causality_record_id: causality_record_id.clone(),
+            event_ref: format!("evt-p7-{hlc_physical_ms}-{hlc_logical_counter}"),
             consistency_domain: CONSISTENCY_DOMAIN.to_string(),
-            hlc_physical_component,
-            hlc_logical_component,
-            hlc_node_id: "node-p7-quorum-01".to_string(),
-            max_physical_drift_ms: 500,
-            causal_parent_event_ids: vec!["evt-p7-parent-root-001".to_string()],
+            hlc: HybridLogicalClock {
+                hlc_physical_ms,
+                hlc_logical_counter,
+                hlc_node_id: "node-p7-quorum-01".to_string(),
+                max_physical_drift_ms: 500,
+            },
             causal_frontier_ref: CausalFrontierRef {
                 frontier_id: "frontier-settlement-001".to_string(),
                 frontier_digest: sha256_digest(b"frontier-settlement-state-v1"),
                 replica_count: 3,
             },
+            causal_parent_event_ids: vec!["evt-p7-parent-root-001".to_string()],
             causal_order_basis: CausalOrderBasis::HlcAndParents,
+            trace_correlation: TraceCorrelation {
+                correlation_id: format!("corr-p7-{hlc_physical_ms}-{hlc_logical_counter}"),
+                trace_id: "0123456789abcdef0123456789abcdef".to_string(),
+                span_id: "0123456789abcdef".to_string(),
+            },
             trace_correlation_implies_causal_order: false,
+            observed_wall_time_utc: Some("2026-12-29T12:00:01Z".to_string()),
+            immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
         },
-        intent: AosIntentV04 {
-            schema_version: SCHEMA_AOS_INTENT_V04.to_string(),
-            intent_id: format!("intent-p6-gen-{generation_epoch}"),
-            lineage_id: "lineage:arkhe:settlement:001".to_string(),
-            target_resource: TARGET_RESOURCE.to_string(),
-            action: ACTION_NAME.to_string(),
-            destination_id: "dest:bacen-settlement-bridge".to_string(),
-            k_idem_digest: sha256_digest(b"ARKHE/AOS-INTENT/K_IDEM/v1:settlement-001"),
-            generation_epoch,
-            fencing_token_id: format!("fence-token-gen-{generation_epoch}"),
-            outbox_status: IntentOutboxStatus::HandoffReady,
-            durable_fsync_confirmed: true,
+        intent: AosIntentRecord {
+            schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
+            contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
+            intent_id: intent_id.clone(),
+            lineage_id: lineage_id.clone(),
+            destination_id: destination_id.clone(),
+            risk_tier: AosRiskTier::R3,
+            k_idem: IdempotencyKeyDerivation {
+                domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
+                intent_id,
+                lineage_id,
+                target_resource_id: TARGET_RESOURCE.to_string(),
+                target_action_id: ACTION_NAME.to_string(),
+                destination_id,
+                k_idem_digest,
+            },
+            outbox_record: TransactionalOutboxRecord {
+                outbox_id: format!("outbox-p6-{hlc_physical_ms}-{hlc_logical_counter}"),
+                local_tx_id: format!("tx-local-p6-{hlc_physical_ms}-{hlc_logical_counter}"),
+                outbox_status: OutboxStatus::HandoffReady,
+                atomic_with_local_state: true,
+                durable_fsync_confirmed: true,
+                committed_at_utc: "2026-12-29T12:00:02Z".to_string(),
+            },
             identity_binding_ref: binding_id,
-            causality_proof_ref: proof_id,
+            causality_record_ref: causality_record_id,
+            auth_decision_ref: decision_id.to_string(),
+            effect_ledger_ref: EffectLedgerRef {
+                effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
+                effect_intent_ref: format!("eff-intent-p6-gen-{generation_epoch}"),
+            },
             redefines_effect_states: false,
+            fencing_guard: GenerationFencingGuard {
+                generation_epoch,
+                fencing_token_id: format!("fence-token-gen-{generation_epoch}"),
+                fencing_scope_resource_id: TARGET_RESOURCE.to_string(),
+                allow_stale_generation: false,
+            },
+            immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
         },
     }
 }
 
 /// Teste consumidor/integração obrigatório (Guardrail Mecânico #1):
 /// falha imediatamente se qualquer uma das guardas P9 (`ApprovalReference` / `HumanBoundary`),
-/// P8 (`IdentityBindingRecordV04` `VERIFIED_IN_SCOPE` sem vínculo universal),
-/// P7/HLC (`CausalProofHlcV01`) ou P6 (`AosIntentV04` com *generation fencing*) for removida.
+/// P8 (`AosIdentityBindingRecord` `VERIFIED_IN_SCOPE` sem vínculo universal),
+/// P7-HLC (`AosCausalityRecord`) ou P6 (`AosIntentRecord` com *generation fencing*) for removida
+/// do despacho via `AgiProtocolVerifier::verify_agi_protocol_envelope`.
 #[test]
 fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_human_approval() {
     let (broker, approver_key, _cap) = build_broker_with_capability();
     let invocations = Arc::new(AtomicUsize::new(0));
 
-    // 1. Sem CrossPlaneDispatchGuard -> rejeitado fail-closed, executor nunca roda.
+    // 1. Sem AgiProtocolDispatchEnvelope -> rejeitado fail-closed, executor nunca roda.
     {
         let (decision, dispatch, proc_id) = build_signed_decision_and_dispatch(
             &broker,
@@ -233,7 +309,7 @@ fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_h
                 inv.fetch_add(1, Ordering::SeqCst);
                 Ok(b"must-not-run".to_vec())
             })
-            .expect_err("despacho sem CrossPlaneDispatchGuard deve falhar fail-closed");
+            .expect_err("despacho sem AgiProtocolDispatchEnvelope deve falhar fail-closed");
         assert!(matches!(err, UsfError::PolicyDenied { .. }));
     }
 
@@ -247,14 +323,14 @@ fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_h
             "nonce-e2e-no-human-0001",
             false,
         );
-        let guard = build_valid_cross_plane_guard(1_798_500_000_001, 1, 1);
+        let env = build_valid_protocol_envelope(&decision.decision_id, 1_798_500_000_001, 1, 1);
         let inv = Arc::clone(&invocations);
         let err = broker
             .dispatch_external_effect_guarded(
                 &decision,
                 &dispatch,
                 &proc_id,
-                Some(&guard),
+                Some(&env),
                 move || {
                     inv.fetch_add(1, Ordering::SeqCst);
                     Ok(b"must-not-run".to_vec())
@@ -274,15 +350,15 @@ fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_h
             "nonce-e2e-p8-unverified-0001",
             true,
         );
-        let mut guard = build_valid_cross_plane_guard(1_798_500_000_002, 1, 1);
-        guard.identity_binding.verification_state = IdentityBindingVerificationState::Authenticated;
+        let mut env = build_valid_protocol_envelope(&decision.decision_id, 1_798_500_000_002, 1, 1);
+        env.identity_binding.binding_lifecycle_state = IdentityLifecycleState::Authenticated;
         let inv = Arc::clone(&invocations);
         let err = broker
             .dispatch_external_effect_guarded(
                 &decision,
                 &dispatch,
                 &proc_id,
-                Some(&guard),
+                Some(&env),
                 move || {
                     inv.fetch_add(1, Ordering::SeqCst);
                     Ok(b"must-not-run".to_vec())
@@ -292,7 +368,7 @@ fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_h
         assert!(matches!(err, UsfError::PolicyDenied { .. }));
     }
 
-    // 4. P7/HLC com causal_parent_event_ids vazio -> rejeitado fail-closed.
+    // 4. P7-HLC com causal_parent_event_ids vazio -> rejeitado fail-closed.
     {
         let (decision, dispatch, proc_id) = build_signed_decision_and_dispatch(
             &broker,
@@ -302,15 +378,15 @@ fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_h
             "nonce-e2e-p7-empty-parents-01",
             true,
         );
-        let mut guard = build_valid_cross_plane_guard(1_798_500_000_003, 1, 1);
-        guard.causal_proof.causal_parent_event_ids.clear();
+        let mut env = build_valid_protocol_envelope(&decision.decision_id, 1_798_500_000_003, 1, 1);
+        env.causality.causal_parent_event_ids.clear();
         let inv = Arc::clone(&invocations);
         let err = broker
             .dispatch_external_effect_guarded(
                 &decision,
                 &dispatch,
                 &proc_id,
-                Some(&guard),
+                Some(&env),
                 move || {
                     inv.fetch_add(1, Ordering::SeqCst);
                     Ok(b"must-not-run".to_vec())
@@ -333,14 +409,14 @@ fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_h
             "nonce-e2e-p6-stale-gen-0001",
             true,
         );
-        let guard = build_valid_cross_plane_guard(1_798_500_000_004, 1, 4);
+        let env = build_valid_protocol_envelope(&decision.decision_id, 1_798_500_000_004, 1, 4);
         let inv = Arc::clone(&invocations);
         let err = broker
             .dispatch_external_effect_guarded(
                 &decision,
                 &dispatch,
                 &proc_id,
-                Some(&guard),
+                Some(&env),
                 move || {
                     inv.fetch_add(1, Ordering::SeqCst);
                     Ok(b"must-not-run".to_vec())
@@ -361,7 +437,7 @@ fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_h
         0
     );
 
-    // 6. Cadeia completa válida P9 -> P8 -> P7/HLC -> P6 -> sucesso e executor roda 1 vez.
+    // 6. Cadeia completa válida P9 -> P8 -> P7-HLC -> P6 -> sucesso e executor roda 1 vez.
     {
         let (decision, dispatch, proc_id) = build_signed_decision_and_dispatch(
             &broker,
@@ -371,8 +447,8 @@ fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_h
             "nonce-e2e-valid-000001",
             true,
         );
-        let guard = build_valid_cross_plane_guard(1_798_500_000_010, 2, 5);
-        assert_eq!(guard.freeze_gate, USF_FREEZE_GATE_CODE);
+        let env = build_valid_protocol_envelope(&decision.decision_id, 1_798_500_000_010, 2, 5);
+        assert_eq!(env.freeze_gate, USF_FREEZE_GATE_CODE);
 
         let inv = Arc::clone(&invocations);
         let (reservation, outcome) = broker
@@ -380,13 +456,13 @@ fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_h
                 &decision,
                 &dispatch,
                 &proc_id,
-                Some(&guard),
+                Some(&env),
                 move || {
                     inv.fetch_add(1, Ordering::SeqCst);
                     Ok(b"settlement-committed-ok".to_vec())
                 },
             )
-            .expect("cadeia P9->P8->P7/HLC->P6 completa deve autorizar despacho");
+            .expect("cadeia P9->P8->P7-HLC->P6 completa deve autorizar despacho");
 
         assert_eq!(reservation.use_sequence_token, 1);
         assert_eq!(outcome.output_bytes, b"settlement-committed-ok");
@@ -411,14 +487,14 @@ fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_h
             "nonce-e2e-regressive-hlc-01",
             true,
         );
-        let guard = build_valid_cross_plane_guard(1_798_500_000_010, 1, 5);
+        let env = build_valid_protocol_envelope(&decision.decision_id, 1_798_500_000_010, 1, 5);
         let inv = Arc::clone(&invocations);
         let err = broker
             .dispatch_external_effect_guarded(
                 &decision,
                 &dispatch,
                 &proc_id,
-                Some(&guard),
+                Some(&env),
                 move || {
                     inv.fetch_add(1, Ordering::SeqCst);
                     Ok(b"must-not-run".to_vec())
@@ -431,30 +507,41 @@ fn execution_broker_rejects_external_effect_without_p8_binding_p7_hlc_proof_or_h
 }
 
 /// Negativo P8: vínculo universal proibido (`scope_kind=UNIVERSAL`, `scope_id="*"`,
-/// `allowed_target_resources=["*"]`, ou `grants_arkhe_authority=true`).
+/// `allowed_target_resources=["ext:*"]`, `grants_arkhe_authority=true` ou estado != `VERIFIED_IN_SCOPE`).
 #[test]
 fn rejects_p8_universal_binding_and_non_verified_in_scope() {
     let (broker, approver_key, _cap) = build_broker_with_capability();
 
-    type GuardMutation = (&'static str, fn(&mut CrossPlaneDispatchGuard));
-    let mutations: [GuardMutation; 6] = [
-        ("scope_kind=UNIVERSAL", |g| {
-            g.identity_binding.scope_kind = IdentityBindingScopeKind::Universal;
+    type EnvelopeMutation = (&'static str, fn(&mut AgiProtocolDispatchEnvelope));
+    let mutations: [EnvelopeMutation; 7] = [
+        ("scope_kind=UNIVERSAL", |e| {
+            e.identity_binding
+                .binding_scope
+                .as_mut()
+                .unwrap()
+                .scope_kind = IdentityBindingScopeKind::Universal;
         }),
-        ("scope_id curinga '*'", |g| {
-            g.identity_binding.scope_id = "*".to_string();
+        ("scope_id curinga '*'", |e| {
+            e.identity_binding.binding_scope.as_mut().unwrap().scope_id = "*".to_string();
         }),
-        ("scope_id 'universal'", |g| {
-            g.identity_binding.scope_id = "universal".to_string();
+        ("scope_id 'universal'", |e| {
+            e.identity_binding.binding_scope.as_mut().unwrap().scope_id = "universal".to_string();
         }),
-        ("recurso curinga 'ext:*'", |g| {
-            g.identity_binding.allowed_target_resources = vec!["ext:*".to_string()];
+        ("recurso curinga 'ext:*'", |e| {
+            e.identity_binding
+                .binding_scope
+                .as_mut()
+                .unwrap()
+                .allowed_target_resources = vec!["ext:*".to_string()];
         }),
-        ("grants_arkhe_authority=true (UCF-I01)", |g| {
-            g.identity_binding.grants_arkhe_authority = true;
+        ("grants_arkhe_authority=true (UCF-I01)", |e| {
+            e.identity_binding.grants_arkhe_authority = true;
         }),
-        ("estado REVOKED em vez de VERIFIED_IN_SCOPE", |g| {
-            g.identity_binding.verification_state = IdentityBindingVerificationState::Revoked;
+        ("estado BOUND sem VERIFIED_IN_SCOPE", |e| {
+            e.identity_binding.binding_lifecycle_state = IdentityLifecycleState::Bound;
+        }),
+        ("estado REVOKED em vez de VERIFIED_IN_SCOPE", |e| {
+            e.identity_binding.binding_lifecycle_state = IdentityLifecycleState::Revoked;
         }),
     ];
 
@@ -467,11 +554,16 @@ fn rejects_p8_universal_binding_and_non_verified_in_scope() {
             &format!("nonce-p8-neg-000000{idx}"),
             true,
         );
-        let mut guard = build_valid_cross_plane_guard(1_798_500_000_100 + idx as u64, 0, 1);
-        mutate(&mut guard);
+        let mut env = build_valid_protocol_envelope(
+            &decision.decision_id,
+            1_798_500_000_100 + idx as u64,
+            0,
+            1,
+        );
+        mutate(&mut env);
 
         let err = broker
-            .dispatch_external_effect_guarded(&decision, &dispatch, &proc_id, Some(&guard), || {
+            .dispatch_external_effect_guarded(&decision, &dispatch, &proc_id, Some(&env), || {
                 panic!("executor não pode ser invocado para violação P8: {label}");
             })
             .expect_err(&format!("violação P8 ({label}) deveria ser rejeitada"));
@@ -482,7 +574,7 @@ fn rejects_p8_universal_binding_and_non_verified_in_scope() {
     }
 }
 
-/// Negativo P7/HLC: HLC regressivo (físico ou lógico), HLC estagnado,
+/// Negativo P7-HLC: HLC regressivo (físico ou lógico), HLC estagnado,
 /// `causal_parent_event_ids` vazio e `causal_frontier_ref` inválido.
 #[test]
 fn rejects_p7_regressive_hlc_and_empty_causal_parent_event_ids() {
@@ -497,10 +589,10 @@ fn rejects_p7_regressive_hlc_and_empty_causal_parent_event_ids() {
         "nonce-p7-seed-00000001",
         true,
     );
-    let g0 = build_valid_cross_plane_guard(1_798_500_001_000, 5, 1);
+    let g0 = build_valid_protocol_envelope(&d0.decision_id, 1_798_500_001_000, 5, 1);
     broker
         .dispatch_external_effect_guarded(&d0, &req0, &p0, Some(&g0), || Ok(b"seed-ok".to_vec()))
-        .expect("despacho inicial P7/HLC válido");
+        .expect("despacho inicial P7-HLC válido");
 
     // HLC físico regressivo (1_798_500_000_999, 99).
     let (d1, req1, p1) = build_signed_decision_and_dispatch(
@@ -511,7 +603,7 @@ fn rejects_p7_regressive_hlc_and_empty_causal_parent_event_ids() {
         "nonce-p7-phys-back-001",
         true,
     );
-    let g1 = build_valid_cross_plane_guard(1_798_500_000_999, 99, 1);
+    let g1 = build_valid_protocol_envelope(&d1.decision_id, 1_798_500_000_999, 99, 1);
     let err1 = broker
         .dispatch_external_effect_guarded(&d1, &req1, &p1, Some(&g1), || {
             panic!("HLC físico regressivo não pode executar");
@@ -528,7 +620,7 @@ fn rejects_p7_regressive_hlc_and_empty_causal_parent_event_ids() {
         "nonce-p7-log-back-0001",
         true,
     );
-    let g2 = build_valid_cross_plane_guard(1_798_500_001_000, 4, 1);
+    let g2 = build_valid_protocol_envelope(&d2.decision_id, 1_798_500_001_000, 4, 1);
     let err2 = broker
         .dispatch_external_effect_guarded(&d2, &req2, &p2, Some(&g2), || {
             panic!("HLC lógico regressivo não pode executar");
@@ -545,7 +637,7 @@ fn rejects_p7_regressive_hlc_and_empty_causal_parent_event_ids() {
         "nonce-p7-dup-000000001",
         true,
     );
-    let g3 = build_valid_cross_plane_guard(1_798_500_001_000, 5, 1);
+    let g3 = build_valid_protocol_envelope(&d3.decision_id, 1_798_500_001_000, 5, 1);
     let err3 = broker
         .dispatch_external_effect_guarded(&d3, &req3, &p3, Some(&g3), || {
             panic!("HLC estagnado não pode executar");
@@ -562,8 +654,8 @@ fn rejects_p7_regressive_hlc_and_empty_causal_parent_event_ids() {
         "nonce-p7-empty-parents-1",
         true,
     );
-    let mut g4 = build_valid_cross_plane_guard(1_798_500_002_000, 0, 1);
-    g4.causal_proof.causal_parent_event_ids.clear();
+    let mut g4 = build_valid_protocol_envelope(&d4.decision_id, 1_798_500_002_000, 0, 1);
+    g4.causality.causal_parent_event_ids.clear();
     let err4 = broker
         .dispatch_external_effect_guarded(&d4, &req4, &p4, Some(&g4), || {
             panic!("causal_parent_event_ids vazio não pode executar");
@@ -580,8 +672,8 @@ fn rejects_p7_regressive_hlc_and_empty_causal_parent_event_ids() {
         "nonce-p7-bad-frontier-01",
         true,
     );
-    let mut g5 = build_valid_cross_plane_guard(1_798_500_002_001, 0, 1);
-    g5.causal_proof.causal_frontier_ref.frontier_digest = "not-a-sha256".to_string();
+    let mut g5 = build_valid_protocol_envelope(&d5.decision_id, 1_798_500_002_001, 0, 1);
+    g5.causality.causal_frontier_ref.frontier_digest = "not-a-sha256".to_string();
     let err5 = broker
         .dispatch_external_effect_guarded(&d5, &req5, &p5, Some(&g5), || {
             panic!("causal_frontier_ref inválido não pode executar");
@@ -605,7 +697,7 @@ fn rejects_p6_obsolete_generation_fencing_and_unconfirmed_outbox() {
         "nonce-p6-gen7-00000001",
         true,
     );
-    let g0 = build_valid_cross_plane_guard(1_798_500_010_000, 1, 7);
+    let g0 = build_valid_protocol_envelope(&d0.decision_id, 1_798_500_010_000, 1, 7);
     broker
         .dispatch_external_effect_guarded(&d0, &req0, &p0, Some(&g0), || Ok(b"gen7-ok".to_vec()))
         .expect("geração 7 válida deve suceder");
@@ -629,7 +721,7 @@ fn rejects_p6_obsolete_generation_fencing_and_unconfirmed_outbox() {
         "nonce-p6-gen6-stale-001",
         true,
     );
-    let g1 = build_valid_cross_plane_guard(1_798_500_010_001, 1, 6);
+    let g1 = build_valid_protocol_envelope(&d1.decision_id, 1_798_500_010_001, 1, 6);
     let err1 = broker
         .dispatch_external_effect_guarded(&d1, &req1, &p1, Some(&g1), || {
             panic!("geração obsoleta não pode executar");
@@ -646,8 +738,8 @@ fn rejects_p6_obsolete_generation_fencing_and_unconfirmed_outbox() {
         "nonce-p6-no-fsync-0001",
         true,
     );
-    let mut g2 = build_valid_cross_plane_guard(1_798_500_010_002, 1, 7);
-    g2.intent.durable_fsync_confirmed = false;
+    let mut g2 = build_valid_protocol_envelope(&d2.decision_id, 1_798_500_010_002, 1, 7);
+    g2.intent.outbox_record.durable_fsync_confirmed = false;
     let err2 = broker
         .dispatch_external_effect_guarded(&d2, &req2, &p2, Some(&g2), || {
             panic!("outbox sem fsync não pode executar");
@@ -662,7 +754,7 @@ fn rejects_p6_obsolete_generation_fencing_and_unconfirmed_outbox() {
 fn rejects_missing_p9_human_boundary_or_disabled_flag() {
     let (broker, approver_key, _cap) = build_broker_with_capability();
 
-    // Tentativa de contornar HumanBoundary desabilitando guard.require_human_boundary.
+    // Tentativa de contornar HumanBoundary desabilitando envelope.require_human_boundary.
     let (d1, req1, p1) = build_signed_decision_and_dispatch(
         &broker,
         &approver_key,
@@ -671,7 +763,7 @@ fn rejects_missing_p9_human_boundary_or_disabled_flag() {
         "nonce-p9-disable-guard-1",
         true,
     );
-    let mut g1 = build_valid_cross_plane_guard(1_798_500_020_000, 1, 1);
+    let mut g1 = build_valid_protocol_envelope(&d1.decision_id, 1_798_500_020_000, 1, 1);
     g1.require_human_boundary = false;
     let err1 = broker
         .dispatch_external_effect_guarded(&d1, &req1, &p1, Some(&g1), || {
@@ -710,7 +802,7 @@ fn rejects_missing_p9_human_boundary_or_disabled_flag() {
         process_start_identity: proc_id.clone(),
         approval_reference: None,
     };
-    let g2 = build_valid_cross_plane_guard(1_798_500_020_001, 1, 1);
+    let g2 = build_valid_protocol_envelope(&decision_no_human.decision_id, 1_798_500_020_001, 1, 1);
     let err2 = broker
         .dispatch_external_effect_guarded(
             &decision_no_human,
@@ -724,7 +816,7 @@ fn rejects_missing_p9_human_boundary_or_disabled_flag() {
 }
 
 /// Preservação da trava normativa `FREEZE = NOT_AUTHORIZED` e fechamento estrito
-/// (`#[serde(deny_unknown_fields)]`) dos 3 contratos transversais e da guarda.
+/// (`#[serde(deny_unknown_fields)]`) dos 3 contratos canônicos e do envelope de despacho.
 #[test]
 fn preserves_freeze_not_authorized_and_rejects_unknown_contract_fields() {
     let (broker, approver_key, _cap) = build_broker_with_capability();
@@ -737,26 +829,30 @@ fn preserves_freeze_not_authorized_and_rejects_unknown_contract_fields() {
         true,
     );
 
-    let mut guard = build_valid_cross_plane_guard(1_798_500_030_000, 1, 1);
-    guard.freeze_gate = "AUTHORIZED".to_string();
+    let mut env = build_valid_protocol_envelope(&decision.decision_id, 1_798_500_030_000, 1, 1);
+    env.freeze_gate = "AUTHORIZED".to_string();
     let err = broker
-        .dispatch_external_effect_guarded(&decision, &dispatch, &proc_id, Some(&guard), || {
+        .dispatch_external_effect_guarded(&decision, &dispatch, &proc_id, Some(&env), || {
             panic!("FREEZE != NOT_AUTHORIZED não pode executar");
         })
         .expect_err("alteração de FREEZE = NOT_AUTHORIZED deve falhar fail-closed");
     assert!(matches!(err, UsfError::EpistemicViolation { .. }));
 
-    // Contratos fechados rejeitam campos extras na desserialização JSON.
-    let valid_guard = build_valid_cross_plane_guard(1_798_500_030_001, 1, 1);
-    let mut binding_json = serde_json::to_value(&valid_guard.identity_binding).unwrap();
+    // Contratos canônicos fechados rejeitam campos extras na desserialização JSON.
+    let valid_env = build_valid_protocol_envelope(&decision.decision_id, 1_798_500_030_001, 1, 1);
+    let mut binding_json = serde_json::to_value(&valid_env.identity_binding).unwrap();
     binding_json["unexpected_field"] = json!("forged");
-    assert!(serde_json::from_value::<IdentityBindingRecordV04>(binding_json).is_err());
+    assert!(serde_json::from_value::<AosIdentityBindingRecord>(binding_json).is_err());
 
-    let mut hlc_json = serde_json::to_value(&valid_guard.causal_proof).unwrap();
+    let mut hlc_json = serde_json::to_value(&valid_env.causality).unwrap();
     hlc_json["unexpected_field"] = json!(true);
-    assert!(serde_json::from_value::<CausalProofHlcV01>(hlc_json).is_err());
+    assert!(serde_json::from_value::<AosCausalityRecord>(hlc_json).is_err());
 
-    let mut intent_json = serde_json::to_value(&valid_guard.intent).unwrap();
+    let mut intent_json = serde_json::to_value(&valid_env.intent).unwrap();
     intent_json["unexpected_field"] = json!(42);
-    assert!(serde_json::from_value::<AosIntentV04>(intent_json).is_err());
+    assert!(serde_json::from_value::<AosIntentRecord>(intent_json).is_err());
+
+    let mut env_json = serde_json::to_value(&valid_env).unwrap();
+    env_json["unexpected_field"] = json!("extra");
+    assert!(serde_json::from_value::<AgiProtocolDispatchEnvelope>(env_json).is_err());
 }

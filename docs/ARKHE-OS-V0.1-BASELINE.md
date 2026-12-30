@@ -38,19 +38,19 @@ Este documento **não pode declarar** `VERIFIED_IN_SCOPE` nem `FREEZE_AUTHORIZED
 
 Os subsistemas do Arkhe-OS não compartilham estado privilegiado por convenção implícita. Toda fronteira exige contrato versionado, identidade explícita, modelo de erro *fail-closed* e regras de compatibilidade:
 
-| Contrato | Produtor | Consumidor | Responsabilidade | Estado v0.1 |
-| --- | --- | --- | --- | --- |
-| `AOS-HW-001` | Hardware Adapter | Kernel | Descoberta e recursos de hardware (`AOS-HW-REF-001`: `docs/contracts/AOS-HW-001.schema.json`) | `SPECIFIED_DRAFT` |
-| `AOS-BOOT-001` | Boot Verifier | System Manager | Resultado da validação do boot (`BOOT_BLOCKED` fail-closed: `docs/contracts/AOS-BOOT-001.schema.json`) | `SPECIFIED_DRAFT` |
-| `AOS-PROC-001` | Process Manager | Trust Layer | Identidade e ciclo de vida de processos | `SPECIFIED_DRAFT` |
-| `AOS-MEM-001` | Memory Manager | Process Manager | Mapeamento e limites de memória | `SPECIFIED_DRAFT` |
-| `AOS-IPC-001` | IPC Service | System Services | Comunicação autenticada | `SPECIFIED_DRAFT` |
-| `AOS-DEV-001` | Device Manager | Drivers e serviços | Ciclo de vida de dispositivos | `SPECIFIED_DRAFT` |
-| `AOS-FS-001` | Filesystem Service | Applications | Operações de armazenamento | `SPECIFIED_DRAFT` |
-| `AOS-AUTH-001` | Capability Authority | Authorized Executor | Decisão de autoridade | `SPECIFIED_DRAFT` |
-| `AOS-EFFECT-001` | Effect Ledger | Outcome Verifier | Registro de intenção e resultado | `SPECIFIED_DRAFT` |
-| `AOS-RECOVERY-001` | Recovery Manager | System Manager | Reconciliação após falha | `SPECIFIED_DRAFT` |
-| `AOS-EVIDENCE-001` | Evidence Engine | Auditor | Exportação de evidência verificável | `SPECIFIED_DRAFT` |
+| Contrato | Produtor | Consumidor | Responsabilidade | Schema Fechado | Estado v0.1 |
+| --- | --- | --- | --- | --- | --- |
+| `AOS-HW-001` | Hardware Adapter | Kernel | Descoberta e recursos de hardware | `docs/contracts/AOS-HW-001.schema.json` | `SPECIFIED_DRAFT` |
+| `AOS-BOOT-001` | Boot Verifier | System Manager | Resultado da validação do boot | `docs/contracts/AOS-BOOT-001.schema.json` | `SPECIFIED_DRAFT` |
+| `AOS-PROC-001` | Process Manager | Trust Layer | Identidade e ciclo de vida de processos | Pendente (Onda 2) | `SPECIFIED_DRAFT` |
+| `AOS-MEM-001` | Memory Manager | Process Manager | Mapeamento e limites de memória | Pendente (Onda 2) | `SPECIFIED_DRAFT` |
+| `AOS-IPC-001` | IPC Service | System Services | Comunicação autenticada | Pendente (Onda 3) | `SPECIFIED_DRAFT` |
+| `AOS-DEV-001` | Device Manager | Drivers e serviços | Ciclo de vida de dispositivos | Pendente (Onda 3) | `SPECIFIED_DRAFT` |
+| `AOS-FS-001` | Filesystem Service | Applications | Operações de armazenamento | Pendente (Onda 4) | `SPECIFIED_DRAFT` |
+| `AOS-AUTH-001` | Capability Authority | Authorized Executor | Decisão de autoridade | `docs/contracts/AOS-AUTH-001.schema.json` | `SPECIFIED_DRAFT` |
+| `AOS-EFFECT-001` | Effect Ledger | Outcome Verifier | Registro de intenção e resultado | `docs/contracts/AOS-EFFECT-001.schema.json` | `SPECIFIED_DRAFT` |
+| `AOS-RECOVERY-001` | Recovery Manager | System Manager | Reconciliação após falha | `docs/contracts/AOS-RECOVERY-001.schema.json` | `SPECIFIED_DRAFT` |
+| `AOS-EVIDENCE-001` | Evidence Engine | Auditor | Exportação de evidência verificável | Pendente (Onda 4) | `SPECIFIED_DRAFT` |
 
 ---
 

@@ -92,13 +92,12 @@ pub mod daemon {
 
     pub async fn run_daemon() -> Result<(), String> {
         run_health_check()?;
-        println!("arkhe-verify: daemon ativo aguardando sinal de encerramento");
-        shutdown_signal().await?;
-        println!("arkhe-verify: encerramento limpo concluído");
-        Ok(())
-    }
+        #[cfg(unix)]
+        let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .map_err(|e| format!("falha ao registrar manipulador SIGTERM: {e}"))?;
 
-    async fn shutdown_signal() -> Result<(), String> {
+        println!("arkhe-verify: daemon ativo aguardando sinal de encerramento");
+
         let ctrl_c = async {
             tokio::signal::ctrl_c()
                 .await
@@ -107,9 +106,6 @@ pub mod daemon {
 
         #[cfg(unix)]
         let terminate = async {
-            let mut sigterm =
-                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                    .map_err(|e| format!("falha ao registrar manipulador SIGTERM: {e}"))?;
             sigterm.recv().await;
             Ok::<(), String>(())
         };
@@ -118,9 +114,11 @@ pub mod daemon {
         let terminate = std::future::pending::<Result<(), String>>();
 
         tokio::select! {
-            res = ctrl_c => res,
-            res = terminate => res,
+            res = ctrl_c => res?,
+            res = terminate => res?,
         }
+        println!("arkhe-verify: encerramento limpo concluído");
+        Ok(())
     }
 }
 

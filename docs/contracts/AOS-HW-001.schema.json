@@ -1,21 +1,35 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
-  "title": "AOS-HW-001 — Contrato de Hardware de Referência e Descoberta de Recursos (Gates G1–G2)",
-  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-HW-001 entre Hardware Adapter e Kernel sobre o substrato oficial ARKHE-OS / LINUX-KERNEL-SUBSTRATE. Impõe de forma fail-closed o perfil de hardware de referência AOS-HW-REF-001 (x86-64, UEFI, Secure Boot, TPM 2.0, IOMMU VT-d e LUKS2), rejeitando campos desconhecidos e degradações silenciosas.",
+  "title": "AOS-HW-001 — Contrato de Descoberta e Recursos de Hardware (Perfil AOS-HW-REF-001)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-HW-001 entre Hardware Adapter e Kernel (ARKHE-OS-ARCHITECTURE-v0.1 §2.4, §3.1, §3.3, §3.5, §12.2, §13.3). Codifica o perfil de referência AOS-HW-REF-001 sobre o substrato ARKHE-OS / LINUX-KERNEL-SUBSTRATE, rejeita campos desconhecidos (fail-closed) e exige transição explícita para BOOT_BLOCKED ou DEGRADED com justificativa obrigatória em caso de não conformidade.",
   "x-aos-contract": {
     "contract_id": "AOS-HW-001",
     "version": "0.1.0-draft",
     "gate": "G1-G2",
     "producer": "Hardware Adapter",
     "consumer": "Kernel",
-    "reference_profile": "AOS-HW-REF-001",
     "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
+    "reference_hardware_profile": "AOS-HW-REF-001",
     "epistemic_status": "SPECIFIED_DRAFT",
+    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução das fixtures AOS-FX-025, AOS-FX-027 e AOS-FX-034 nos níveis T0-T7 (Gates G1-G2) e relatório de homologação válido (AOS-I20).",
     "invariants": [
-      "AOS-I01",
-      "AOS-I02",
+      "AOS-I13",
+      "AOS-I15",
+      "AOS-I18",
       "AOS-I20"
+    ],
+    "threats": [
+      "AOS-T12",
+      "AOS-T13",
+      "AOS-T21",
+      "AOS-T22"
+    ],
+    "fixtures": [
+      "AOS-FX-025",
+      "AOS-FX-027",
+      "AOS-FX-034"
     ]
   },
   "type": "object",
@@ -23,246 +37,486 @@
   "required": [
     "schema_version",
     "contract_id",
-    "hardware_profile",
     "substrate",
-    "hardware_inventory_id",
+    "hardware_profile_id",
+    "discovery_id",
+    "boot_id",
     "observed_at_monotonic_ns",
-    "architecture",
+    "cpu",
     "firmware",
     "tpm",
+    "memory",
+    "storage",
     "iommu",
-    "storage_encryption",
-    "resources",
-    "compliance_verdict",
-    "evidence_digest"
+    "recovery_media",
+    "compliance_status",
+    "blocking_reasons",
+    "inventory_digest"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
       "const": "aos.hw.inventory.v1",
-      "description": "Versão fechada do payload de inventário e conformidade de hardware AOS-HW-001."
+      "description": "Versão fechada do contrato de inventário e conformidade de hardware AOS-HW-001."
     },
     "contract_id": {
       "type": "string",
       "const": "AOS-HW-001",
       "description": "Identificador normativo do contrato entre Hardware Adapter e Kernel."
     },
-    "hardware_profile": {
-      "type": "string",
-      "const": "AOS-HW-REF-001",
-      "description": "Perfil obrigatório de hardware de referência para os Gates G1–G2."
-    },
     "substrate": {
       "type": "string",
       "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
-      "description": "Denominação canônica obrigatória do substrato (§2.4)."
+      "description": "Substrato oficial obrigatório do perfil v0.1 (§2.4); seL4 permanece apenas como pesquisa futura (AOS-MICROKERNEL)."
     },
-    "hardware_inventory_id": {
-      "$ref": "#/$defs/NonEmptyString",
-      "description": "Identificador único do inventário de hardware coletado na inicialização."
+    "hardware_profile_id": {
+      "type": "string",
+      "enum": [
+        "AOS-HW-REF-001"
+      ],
+      "description": "Identificador da plataforma de referência validada (§3.1)."
+    },
+    "discovery_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único da sessão de descoberta de hardware."
+    },
+    "boot_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único do ciclo de inicialização ao qual este inventário pertence."
     },
     "observed_at_monotonic_ns": {
       "type": "integer",
-      "minimum": 1,
-      "description": "Instante monotônico em nanossegundos em que o inventário de hardware foi observado."
+      "minimum": 0,
+      "description": "Instante monotônico em nanossegundos em que o inventário de hardware foi coletado."
     },
-    "architecture": {
-      "type": "string",
-      "const": "x86-64",
-      "description": "Arquitetura obrigatória do perfil AOS-HW-REF-001."
-    },
-    "firmware": {
-      "$ref": "#/$defs/UefiSecureBootSpec"
-    },
-    "tpm": {
-      "$ref": "#/$defs/Tpm20Spec"
-    },
-    "iommu": {
-      "$ref": "#/$defs/IommuVtdSpec"
-    },
-    "storage_encryption": {
-      "$ref": "#/$defs/Luks2StorageSpec"
-    },
-    "resources": {
-      "$ref": "#/$defs/HardwareResources"
-    },
-    "compliance_verdict": {
-      "type": "string",
-      "const": "COMPLIANT",
-      "description": "Veredito fechado de conformidade com AOS-HW-REF-001; qualquer ausência de requisito falha de modo fail-closed."
-    },
-    "evidence_digest": {
-      "$ref": "#/$defs/Sha256Digest",
-      "description": "Digest SHA-256 canônico da evidência de descoberta de hardware."
-    }
-  },
-  "$defs": {
-    "NonEmptyString": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": ".*\\S.*"
-    },
-    "Sha256Digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "UefiSecureBootSpec": {
+    "cpu": {
       "type": "object",
-      "description": "Requisitos obrigatórios de firmware UEFI e Secure Boot ativo para AOS-HW-REF-001.",
       "additionalProperties": false,
+      "description": "Capacidades obrigatórias de CPU do perfil AOS-HW-REF-001 (§3.1).",
       "required": [
-        "type",
-        "uefi_version",
-        "secure_boot_enabled",
-        "secure_boot_mode",
-        "pk_fingerprint"
+        "architecture",
+        "virtualization_extensions",
+        "nx_bit_enabled",
+        "logical_cores"
       ],
       "properties": {
-        "type": {
+        "architecture": {
           "type": "string",
-          "const": "UEFI"
+          "enum": [
+            "x86_64"
+          ],
+          "description": "Arquitetura de CPU do perfil de referência AOS-HW-REF-001."
         },
-        "uefi_version": {
-          "$ref": "#/$defs/NonEmptyString"
-        },
-        "secure_boot_enabled": {
+        "virtualization_extensions": {
           "type": "boolean",
-          "const": true
+          "description": "Indica suporte ativo a extensões de virtualização de hardware (VT-x/AMD-V)."
         },
-        "secure_boot_mode": {
-          "type": "string",
-          "const": "USER_MODE"
+        "nx_bit_enabled": {
+          "type": "boolean",
+          "description": "Indica proteção NX/XD habilitada na CPU para isolamento de memória."
         },
-        "pk_fingerprint": {
-          "$ref": "#/$defs/Sha256Digest"
+        "logical_cores": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Quantidade de núcleos lógicos disponíveis."
         }
       }
     },
-    "Tpm20Spec": {
+    "firmware": {
       "type": "object",
-      "description": "Requisitos obrigatórios de raiz de confiança TPM 2.0 com banco PCR SHA-256.",
       "additionalProperties": false,
+      "description": "Estado do firmware UEFI e do Secure Boot (§3.1 e §3.3).",
+      "required": [
+        "firmware_type",
+        "secure_boot_supported",
+        "secure_boot_mode",
+        "vendor",
+        "version"
+      ],
+      "properties": {
+        "firmware_type": {
+          "type": "string",
+          "enum": [
+            "UEFI"
+          ],
+          "description": "Tipo de firmware exigido pela plataforma de referência AOS-HW-REF-001."
+        },
+        "secure_boot_supported": {
+          "type": "boolean",
+          "description": "Indica se o firmware oferece suporte a UEFI Secure Boot."
+        },
+        "secure_boot_mode": {
+          "type": "string",
+          "enum": [
+            "ENFORCING",
+            "AUDIT_ONLY",
+            "DISABLED",
+            "UNAVAILABLE"
+          ],
+          "description": "Modo efetivo do Secure Boot observado no firmware."
+        },
+        "vendor": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Fabricante do firmware UEFI."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Versão do firmware UEFI."
+        }
+      }
+    },
+    "tpm": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Estado do dispositivo TPM 2.0 e política explícita em caso de ausência (§3.1, §13.3, AOS-FX-034).",
       "required": [
         "present",
         "spec_version",
-        "pcr_banks",
-        "ek_cert_digest"
+        "policy_on_absence",
+        "pcr_banks"
       ],
       "properties": {
         "present": {
           "type": "boolean",
-          "const": true
+          "description": "Indica se um dispositivo TPM foi detectado pelo Hardware Adapter."
         },
         "spec_version": {
+          "description": "Versão da especificação TPM detectada, ou null quando ausente.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "TPM_2_0"
+              ]
+            }
+          ]
+        },
+        "policy_on_absence": {
           "type": "string",
-          "const": "2.0"
+          "enum": [
+            "BLOCK_BOOT",
+            "EXPLICIT_DEGRADED"
+          ],
+          "description": "Política fail-closed aplicada quando o TPM está ausente (§13.3 e AOS-FX-034)."
         },
         "pcr_banks": {
           "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "contains": {
-            "const": "SHA-256"
-          },
           "items": {
             "type": "string",
             "enum": [
-              "SHA-256",
-              "SHA-384"
+              "SHA256",
+              "SHA384"
             ]
-          }
-        },
-        "ek_cert_digest": {
-          "$ref": "#/$defs/Sha256Digest"
+          },
+          "description": "Bancos de PCR ativos para measured boot."
         }
       }
     },
-    "IommuVtdSpec": {
+    "memory": {
       "type": "object",
-      "description": "Requisitos obrigatórios de isolamento DMA via IOMMU VT-d.",
       "additionalProperties": false,
+      "description": "Capacidade de memória física observada (§3.1: 8 GB mínimo, 16 GB recomendado).",
       "required": [
-        "enabled",
-        "technology",
-        "dma_remapping_active",
-        "interrupt_remapping_active"
+        "total_mib",
+        "recommended_mib"
       ],
       "properties": {
-        "enabled": {
+        "total_mib": {
+          "type": "integer",
+          "minimum": 8192,
+          "description": "Memória RAM física total disponível em MiB (mínimo de 8192 MiB em AOS-HW-REF-001)."
+        },
+        "recommended_mib": {
+          "type": "integer",
+          "minimum": 16384,
+          "description": "Referência recomendada de RAM em MiB (16384 MiB em AOS-HW-REF-001)."
+        }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Capacidades de armazenamento e criptografia em repouso (§3.1 e §3.5).",
+      "required": [
+        "device_kind",
+        "trim_supported",
+        "smart_supported",
+        "luks2_capable",
+        "recovery_key_off_volume"
+      ],
+      "properties": {
+        "device_kind": {
+          "type": "string",
+          "enum": [
+            "SSD",
+            "NVME"
+          ],
+          "description": "Tipo de dispositivo de armazenamento principal."
+        },
+        "trim_supported": {
           "type": "boolean",
-          "const": true
+          "description": "Indica suporte a TRIM/DISCARD no dispositivo de armazenamento."
+        },
+        "smart_supported": {
+          "type": "boolean",
+          "description": "Indica suporte a telemetria de saúde SMART."
+        },
+        "luks2_capable": {
+          "type": "boolean",
+          "description": "Indica suporte a LUKS2/dm-crypt para volumes de dados."
+        },
+        "recovery_key_off_volume": {
+          "type": "boolean",
+          "description": "Confirma que a chave de recuperação não reside no mesmo volume protegido (§3.5)."
+        }
+      }
+    },
+    "iommu": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Isolamento de DMA via IOMMU (VT-d ou AMD-Vi) para mitigar AOS-T13 e AOS-FX-025.",
+      "required": [
+        "present",
+        "technology",
+        "dma_remapping_enforced"
+      ],
+      "properties": {
+        "present": {
+          "type": "boolean",
+          "description": "Indica presença de unidade IOMMU ativa na plataforma."
         },
         "technology": {
           "type": "string",
-          "const": "VT-d"
+          "enum": [
+            "INTEL_VTD",
+            "AMD_VI",
+            "NONE"
+          ],
+          "description": "Implementação de IOMMU detectada."
         },
-        "dma_remapping_active": {
+        "dma_remapping_enforced": {
           "type": "boolean",
-          "const": true
-        },
-        "interrupt_remapping_active": {
-          "type": "boolean",
-          "const": true
+          "description": "Indica que o remapeamento restritivo de DMA está ativo em modo de enforcement."
         }
       }
     },
-    "Luks2StorageSpec": {
+    "recovery_media": {
       "type": "object",
-      "description": "Requisitos obrigatórios de criptografia de volume raiz em repouso via LUKS2 selado no TPM 2.0.",
       "additionalProperties": false,
+      "description": "Suporte a mídia externa de recuperação assinada (§3.1 e §14.4).",
       "required": [
-        "format",
-        "cipher",
-        "key_size_bits",
-        "pbkdf",
-        "tpm_sealed"
+        "external_signed_media_supported",
+        "signature_verified"
       ],
       "properties": {
-        "format": {
-          "type": "string",
-          "const": "LUKS2"
-        },
-        "cipher": {
-          "type": "string",
-          "const": "aes-xts-plain64"
-        },
-        "key_size_bits": {
-          "type": "integer",
-          "minimum": 512
-        },
-        "pbkdf": {
-          "type": "string",
-          "const": "argon2id"
-        },
-        "tpm_sealed": {
+        "external_signed_media_supported": {
           "type": "boolean",
-          "const": true
+          "description": "Indica capacidade de inicialização controlada por mídia externa de recuperação assinada."
+        },
+        "signature_verified": {
+          "type": "boolean",
+          "description": "Indica verificação criptográfica da mídia de recuperação quando presente."
         }
       }
     },
-    "HardwareResources": {
-      "type": "object",
-      "description": "Capacidade mínima de recursos de hardware para o perfil de referência AOS-HW-REF-001.",
-      "additionalProperties": false,
-      "required": [
-        "cpu_cores",
-        "memory_mib",
-        "storage_gib"
+    "compliance_status": {
+      "type": "string",
+      "enum": [
+        "CONFORMANT",
+        "DEGRADED",
+        "BOOT_BLOCKED"
       ],
-      "properties": {
-        "cpu_cores": {
-          "type": "integer",
-          "minimum": 2
+      "description": "Veredito fail-closed de conformidade da plataforma contra AOS-HW-REF-001."
+    },
+    "blocking_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": ".*\\S.*"
+      },
+      "description": "Motivos explícitos de bloqueio ou degradação; obrigatório e não vazio sempre que compliance_status != CONFORMANT (AOS-I18)."
+    },
+    "inventory_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico do inventário de hardware para proveniência auditável (AOS-I17)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "compliance_status": {
+            "const": "CONFORMANT"
+          }
         },
-        "memory_mib": {
-          "type": "integer",
-          "minimum": 4096
+        "required": [
+          "compliance_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "cpu": {
+            "properties": {
+              "virtualization_extensions": {
+                "const": true
+              },
+              "nx_bit_enabled": {
+                "const": true
+              }
+            }
+          },
+          "firmware": {
+            "properties": {
+              "secure_boot_supported": {
+                "const": true
+              },
+              "secure_boot_mode": {
+                "const": "ENFORCING"
+              }
+            }
+          },
+          "tpm": {
+            "properties": {
+              "present": {
+                "const": true
+              },
+              "spec_version": {
+                "const": "TPM_2_0"
+              }
+            }
+          },
+          "storage": {
+            "properties": {
+              "trim_supported": {
+                "const": true
+              },
+              "smart_supported": {
+                "const": true
+              },
+              "recovery_key_off_volume": {
+                "const": true
+              }
+            }
+          },
+          "iommu": {
+            "properties": {
+              "present": {
+                "const": true
+              },
+              "dma_remapping_enforced": {
+                "const": true
+              }
+            }
+          },
+          "blocking_reasons": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "compliance_status": {
+            "enum": [
+              "DEGRADED",
+              "BOOT_BLOCKED"
+            ]
+          }
         },
-        "storage_gib": {
-          "type": "integer",
-          "minimum": 32
+        "required": [
+          "compliance_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "blocking_reasons": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tpm": {
+            "properties": {
+              "present": {
+                "const": false
+              },
+              "policy_on_absence": {
+                "const": "BLOCK_BOOT"
+              }
+            },
+            "required": [
+              "present",
+              "policy_on_absence"
+            ]
+          }
+        },
+        "required": [
+          "tpm"
+        ]
+      },
+      "then": {
+        "properties": {
+          "compliance_status": {
+            "const": "BOOT_BLOCKED"
+          },
+          "blocking_reasons": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "tpm": {
+            "properties": {
+              "present": {
+                "const": false
+              },
+              "policy_on_absence": {
+                "const": "EXPLICIT_DEGRADED"
+              }
+            },
+            "required": [
+              "present",
+              "policy_on_absence"
+            ]
+          }
+        },
+        "required": [
+          "tpm"
+        ]
+      },
+      "then": {
+        "properties": {
+          "compliance_status": {
+            "enum": [
+              "DEGRADED",
+              "BOOT_BLOCKED"
+            ]
+          },
+          "blocking_reasons": {
+            "minItems": 1
+          }
         }
       }
     }
-  }
+  ]
 }

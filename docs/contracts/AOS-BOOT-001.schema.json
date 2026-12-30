@@ -1,161 +1,281 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AOS-BOOT-001.schema.json",
-  "title": "AOS-BOOT-001 — Contrato de Validação de Boot e Bloqueio Fail-Closed (Gates G1–G2)",
-  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-BOOT-001 entre Boot Verifier e System Manager. Impõe transição estrita a partir de BOOT_VALIDATING para KERNEL_INITIALIZING (somente quando todas as verificações UEFI Secure Boot, TPM 2.0, IOMMU VT-d, LUKS2, kernel e initramfs forem aprovadas) ou para o estado terminal fail-closed BOOT_BLOCKED, proibindo fallback silencioso e campos desconhecidos.",
+  "title": "AOS-BOOT-001 — Contrato de Resultado da Validação de Boot",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-BOOT-001 entre Boot Verifier e System Manager (ARKHE-OS-ARCHITECTURE-v0.1 §2.4, §3.2–§3.5, §12.2, §13.1–§13.3, §14.2, §14.4). Separa Verified Boot, Measured Boot e criptografia de disco, rejeita campos desconhecidos (fail-closed) e impõe transição obrigatória para BOOT_BLOCKED em falhas de Secure Boot, assinatura ou TPM obrigatório.",
   "x-aos-contract": {
     "contract_id": "AOS-BOOT-001",
     "version": "0.1.0-draft",
     "gate": "G1-G2",
     "producer": "Boot Verifier",
     "consumer": "System Manager",
-    "reference_profile": "AOS-HW-REF-001",
     "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
+    "reference_hardware_profile": "AOS-HW-REF-001",
     "epistemic_status": "SPECIFIED_DRAFT",
+    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução das fixtures AOS-FX-027 e AOS-FX-031..034 nos níveis T0-T7 (Gates G1-G2) e relatório de homologação válido (AOS-I20).",
     "invariants": [
-      "AOS-I01",
-      "AOS-I02",
+      "AOS-I13",
+      "AOS-I17",
       "AOS-I18",
       "AOS-I20"
-    ]
-  },
-  "x-os-boot-transitions": {
-    "source_state": "BOOT_VALIDATING",
-    "allowed_targets": [
-      "KERNEL_INITIALIZING",
-      "BOOT_BLOCKED"
     ],
-    "terminal_blocked_state": "BOOT_BLOCKED",
-    "forbidden_transitions": [
-      {
-        "from": "BOOT_BLOCKED",
-        "to": "KERNEL_INITIALIZING",
-        "reason": "BOOT_BLOCKED é estado terminal fail-closed (§13.2) e não permite prosseguir para inicialização do kernel."
-      },
-      {
-        "from": "BOOT_BLOCKED",
-        "to": "OPERATIONAL",
-        "reason": "BOOT_BLOCKED nunca pode promover diretamente para OPERATIONAL (§13.2)."
-      }
-    ]
+    "threats": [
+      "AOS-T11",
+      "AOS-T12",
+      "AOS-T15",
+      "AOS-T21"
+    ],
+    "fixtures": [
+      "AOS-FX-027",
+      "AOS-FX-031",
+      "AOS-FX-032",
+      "AOS-FX-033",
+      "AOS-FX-034"
+    ],
+    "allowed_os_transitions": {
+      "BOOT_VALIDATING": [
+        "KERNEL_INITIALIZING",
+        "BOOT_BLOCKED"
+      ]
+    }
   },
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version",
     "contract_id",
-    "hardware_profile",
-    "hardware_inventory_id",
-    "boot_session_id",
-    "evaluated_at_monotonic_ns",
-    "source_os_state",
+    "substrate",
+    "hardware_profile_id",
+    "boot_id",
+    "policy_version",
+    "from_os_state",
     "target_os_state",
-    "boot_decision",
-    "allow_fallback_boot",
-    "checks",
-    "measured_digests",
-    "block_code",
-    "block_reason",
+    "verdict",
+    "verified_boot",
+    "measured_boot",
+    "storage_encryption",
+    "failure_codes",
+    "evaluated_at_monotonic_ns",
     "evidence_digest"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
       "const": "aos.boot.verification.v1",
-      "description": "Versão fechada do payload de resultado da validação de boot AOS-BOOT-001."
+      "description": "Versão fechada do contrato de resultado da validação de boot AOS-BOOT-001."
     },
     "contract_id": {
       "type": "string",
       "const": "AOS-BOOT-001",
       "description": "Identificador normativo do contrato entre Boot Verifier e System Manager."
     },
-    "hardware_profile": {
+    "substrate": {
       "type": "string",
-      "const": "AOS-HW-REF-001",
-      "description": "Perfil de hardware de referência vinculado à validação do boot."
+      "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+      "description": "Substrato oficial obrigatório do perfil v0.1 (§2.4); seL4 permanece apenas como pesquisa futura (AOS-MICROKERNEL)."
     },
-    "hardware_inventory_id": {
-      "$ref": "#/$defs/NonEmptyString",
-      "description": "Referência explícita ao inventário de hardware AOS-HW-001 avaliado."
+    "hardware_profile_id": {
+      "type": "string",
+      "enum": [
+        "AOS-HW-REF-001"
+      ],
+      "description": "Perfil de hardware de referência avaliado no boot (§3.1)."
     },
-    "boot_session_id": {
-      "$ref": "#/$defs/NonEmptyString",
+    "boot_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
       "description": "Identificador único da sessão de inicialização avaliada."
     },
-    "evaluated_at_monotonic_ns": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "Instante monotônico em nanossegundos da conclusão da validação de boot."
+    "policy_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Versão da política de boot aplicada pelo Boot Verifier."
     },
-    "source_os_state": {
+    "from_os_state": {
       "type": "string",
       "const": "BOOT_VALIDATING",
-      "description": "Estado de origem obrigatório conforme matriz §13.2."
+      "description": "Estado de origem canônico na máquina de estados do OS (§13.1–§13.2)."
     },
     "target_os_state": {
       "type": "string",
       "enum": [
         "KERNEL_INITIALIZING",
-        "BOOT_BLOCKED"
+        "BOOT_BLOCKED",
+        "RECOVERY",
+        "DEGRADED"
       ],
-      "description": "Únicos estados destino permitidos a partir de BOOT_VALIDATING (§13.2)."
+      "description": "Estado alvo resultante da validação de boot; falhas obrigatórias impõem BOOT_BLOCKED."
     },
-    "boot_decision": {
+    "verdict": {
       "type": "string",
       "enum": [
-        "ALLOW_KERNEL_INIT",
-        "BOOT_BLOCKED"
+        "BOOT_VERIFIED",
+        "BOOT_BLOCKED",
+        "BOOT_DEGRADED",
+        "RECOVERY_LIMITED"
       ],
-      "description": "Decisão final do Boot Verifier; qualquer falha ou incerteza deve resultar em BOOT_BLOCKED."
+      "description": "Veredito explícito do Boot Verifier; nunca converte falha de validação em inicialização normal silenciosa (§3.4)."
     },
-    "allow_fallback_boot": {
-      "type": "boolean",
-      "const": false,
-      "description": "Fallback para boot não verificado é normativamente proibido (fail-closed)."
-    },
-    "checks": {
-      "$ref": "#/$defs/BootVerificationChecks"
-    },
-    "measured_digests": {
-      "$ref": "#/$defs/MeasuredBootDigests"
-    },
-    "block_code": {
-      "description": "Código fechado de bloqueio; obrigatório quando boot_decision == BOOT_BLOCKED e null quando ALLOW_KERNEL_INIT.",
-      "oneOf": [
-        {
-          "type": "null"
+    "verified_boot": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Resultados de Verified Boot: impede execução de componentes fora das chaves e políticas autorizadas (§3.3–§3.4).",
+      "required": [
+        "uefi_secure_boot_enforcing",
+        "bootloader_signature_valid",
+        "kernel_signature_valid",
+        "module_policy_enforced",
+        "initramfs_integrity_valid",
+        "root_filesystem_integrity_valid",
+        "critical_driver_init_ok"
+      ],
+      "properties": {
+        "uefi_secure_boot_enforcing": {
+          "type": "boolean",
+          "description": "Verdadeiro somente quando UEFI Secure Boot está ativo em modo de enforcement."
         },
-        {
-          "$ref": "#/$defs/BootBlockCode"
-        }
-      ]
-    },
-    "block_reason": {
-      "description": "Justificativa explícita do bloqueio; obrigatória quando boot_decision == BOOT_BLOCKED e null quando ALLOW_KERNEL_INIT.",
-      "oneOf": [
-        {
-          "type": "null"
+        "bootloader_signature_valid": {
+          "type": "boolean",
+          "description": "Resultado da validação da assinatura criptográfica do bootloader (AOS-FX-031)."
         },
-        {
-          "$ref": "#/$defs/NonEmptyString"
+        "kernel_signature_valid": {
+          "type": "boolean",
+          "description": "Resultado da validação da assinatura do kernel (AOS-FX-032)."
+        },
+        "module_policy_enforced": {
+          "type": "boolean",
+          "description": "Indica que a política de módulos do kernel está aplicada sem bypass."
+        },
+        "initramfs_integrity_valid": {
+          "type": "boolean",
+          "description": "Resultado da validação de integridade do initramfs e configuração de boot."
+        },
+        "root_filesystem_integrity_valid": {
+          "type": "boolean",
+          "description": "Resultado da validação de integridade do root filesystem."
+        },
+        "critical_driver_init_ok": {
+          "type": "boolean",
+          "description": "Indica inicialização íntegra dos drivers críticos obrigatórios (AOS-FX-027)."
         }
-      ]
+      }
+    },
+    "measured_boot": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Resultados de Measured Boot e Attestation via PCRs do TPM (§3.3, AOS-FX-033, AOS-FX-034).",
+      "required": [
+        "tpm_required_by_profile",
+        "tpm_present",
+        "measurements_match_expected",
+        "pcr_digest_sha256",
+        "attestation_status"
+      ],
+      "properties": {
+        "tpm_required_by_profile": {
+          "type": "boolean",
+          "description": "Indica se o perfil de boot exige presença de TPM 2.0 (AOS-FX-034)."
+        },
+        "tpm_present": {
+          "type": "boolean",
+          "description": "Indica se o TPM 2.0 foi detectado e inicializado no boot."
+        },
+        "measurements_match_expected": {
+          "type": "boolean",
+          "description": "Indica se as medições de PCR coincidem com a política esperada (AOS-FX-033)."
+        },
+        "pcr_digest_sha256": {
+          "description": "Digest SHA-256 consolidado dos PCRs medidos, ou null quando indisponível.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          ]
+        },
+        "attestation_status": {
+          "type": "string",
+          "enum": [
+            "VERIFIED",
+            "DIVERGENT",
+            "UNAVAILABLE",
+            "SKIPPED_BY_POLICY"
+          ],
+          "description": "Estado da avaliação de attestation sobre as medições de boot."
+        }
+      }
+    },
+    "storage_encryption": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Estado de criptografia em repouso (LUKS2/dm-crypt); nunca substitui Verified Boot nem Measured Boot (§3.3 e §3.5).",
+      "required": [
+        "luks2_active",
+        "proves_boot_integrity",
+        "volume_unlock_succeeded"
+      ],
+      "properties": {
+        "luks2_active": {
+          "type": "boolean",
+          "description": "Indica se LUKS2/dm-crypt está ativo para os volumes de dados."
+        },
+        "proves_boot_integrity": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante normativa §3.3/§3.5: criptografia de disco protege confidencialidade em repouso, nunca prova integridade do boot."
+        },
+        "volume_unlock_succeeded": {
+          "type": "boolean",
+          "description": "Indica se o desbloqueio controlado do volume foi bem-sucedido (§14.4)."
+        }
+      }
+    },
+    "failure_codes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "SECURE_BOOT_DISABLED",
+          "BOOTLOADER_SIGNATURE_INVALID",
+          "KERNEL_SIGNATURE_INVALID",
+          "MODULE_POLICY_VIOLATION",
+          "INITRAMFS_INTEGRITY_FAILED",
+          "ROOTFS_INTEGRITY_FAILED",
+          "CRITICAL_DRIVER_FAILED",
+          "TPM_MISSING_REQUIRED",
+          "TPM_MEASUREMENT_DIVERGENT",
+          "VOLUME_UNLOCK_FAILED"
+        ]
+      },
+      "description": "Códigos de falha explícitos; obrigatório e não vazio sempre que verdict != BOOT_VERIFIED (AOS-I18)."
+    },
+    "evaluated_at_monotonic_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Instante monotônico em nanossegundos em que o Boot Verifier emitiu o resultado."
     },
     "evidence_digest": {
-      "$ref": "#/$defs/Sha256Digest",
-      "description": "Digest SHA-256 canônico da evidência de validação do boot."
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico da evidência de validação do boot (AOS-I17)."
     }
   },
   "allOf": [
     {
       "if": {
         "properties": {
-          "boot_decision": {
-            "const": "ALLOW_KERNEL_INIT"
+          "verdict": {
+            "const": "BOOT_VERIFIED"
           }
         },
         "required": [
-          "boot_decision"
+          "verdict"
         ]
       },
       "then": {
@@ -163,46 +283,43 @@
           "target_os_state": {
             "const": "KERNEL_INITIALIZING"
           },
-          "block_code": {
-            "type": "null"
-          },
-          "block_reason": {
-            "type": "null"
-          },
-          "checks": {
+          "verified_boot": {
             "properties": {
-              "uefi_secure_boot_verified": {
+              "uefi_secure_boot_enforcing": {
                 "const": true
               },
-              "tpm_2_0_measured_boot_verified": {
+              "bootloader_signature_valid": {
                 "const": true
               },
-              "iommu_vtd_verified": {
+              "kernel_signature_valid": {
                 "const": true
               },
-              "luks2_volume_verified": {
+              "module_policy_enforced": {
                 "const": true
               },
-              "kernel_image_verified": {
+              "initramfs_integrity_valid": {
                 "const": true
               },
-              "initramfs_verified": {
+              "root_filesystem_integrity_valid": {
+                "const": true
+              },
+              "critical_driver_init_ok": {
                 "const": true
               }
             }
           },
-          "measured_digests": {
+          "measured_boot": {
             "properties": {
-              "kernel_digest": {
-                "$ref": "#/$defs/Sha256Digest"
+              "measurements_match_expected": {
+                "const": true
               },
-              "initramfs_digest": {
-                "$ref": "#/$defs/Sha256Digest"
-              },
-              "pcr_quote_digest": {
-                "$ref": "#/$defs/Sha256Digest"
+              "attestation_status": {
+                "const": "VERIFIED"
               }
             }
+          },
+          "failure_codes": {
+            "maxItems": 0
           }
         }
       }
@@ -210,12 +327,222 @@
     {
       "if": {
         "properties": {
-          "boot_decision": {
+          "verified_boot": {
+            "properties": {
+              "uefi_secure_boot_enforcing": {
+                "const": false
+              }
+            },
+            "required": [
+              "uefi_secure_boot_enforcing"
+            ]
+          }
+        },
+        "required": [
+          "verified_boot"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "const": "BOOT_BLOCKED"
+          },
+          "target_os_state": {
+            "const": "BOOT_BLOCKED"
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verified_boot": {
+            "properties": {
+              "bootloader_signature_valid": {
+                "const": false
+              }
+            },
+            "required": [
+              "bootloader_signature_valid"
+            ]
+          }
+        },
+        "required": [
+          "verified_boot"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "const": "BOOT_BLOCKED"
+          },
+          "target_os_state": {
+            "const": "BOOT_BLOCKED"
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verified_boot": {
+            "properties": {
+              "kernel_signature_valid": {
+                "const": false
+              }
+            },
+            "required": [
+              "kernel_signature_valid"
+            ]
+          }
+        },
+        "required": [
+          "verified_boot"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "const": "BOOT_BLOCKED"
+          },
+          "target_os_state": {
+            "const": "BOOT_BLOCKED"
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "measured_boot": {
+            "properties": {
+              "tpm_required_by_profile": {
+                "const": true
+              },
+              "tpm_present": {
+                "const": false
+              }
+            },
+            "required": [
+              "tpm_required_by_profile",
+              "tpm_present"
+            ]
+          }
+        },
+        "required": [
+          "measured_boot"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "const": "BOOT_BLOCKED"
+          },
+          "target_os_state": {
+            "const": "BOOT_BLOCKED"
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "measured_boot": {
+            "properties": {
+              "measurements_match_expected": {
+                "const": false
+              }
+            },
+            "required": [
+              "measurements_match_expected"
+            ]
+          }
+        },
+        "required": [
+          "measured_boot"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "BOOT_BLOCKED",
+              "BOOT_DEGRADED"
+            ]
+          },
+          "target_os_state": {
+            "enum": [
+              "BOOT_BLOCKED",
+              "DEGRADED"
+            ]
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verified_boot": {
+            "properties": {
+              "critical_driver_init_ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "critical_driver_init_ok"
+            ]
+          }
+        },
+        "required": [
+          "verified_boot"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "BOOT_BLOCKED",
+              "BOOT_DEGRADED",
+              "RECOVERY_LIMITED"
+            ]
+          },
+          "target_os_state": {
+            "enum": [
+              "BOOT_BLOCKED",
+              "DEGRADED",
+              "RECOVERY"
+            ]
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
             "const": "BOOT_BLOCKED"
           }
         },
         "required": [
-          "boot_decision"
+          "verdict"
         ]
       },
       "then": {
@@ -223,11 +550,30 @@
           "target_os_state": {
             "const": "BOOT_BLOCKED"
           },
-          "block_code": {
-            "$ref": "#/$defs/BootBlockCode"
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "BOOT_DEGRADED"
+          }
+        },
+        "required": [
+          "verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_os_state": {
+            "const": "DEGRADED"
           },
-          "block_reason": {
-            "$ref": "#/$defs/NonEmptyString"
+          "failure_codes": {
+            "minItems": 1
           }
         }
       }
@@ -235,129 +581,24 @@
     {
       "if": {
         "properties": {
-          "target_os_state": {
-            "const": "KERNEL_INITIALIZING"
+          "verdict": {
+            "const": "RECOVERY_LIMITED"
           }
         },
         "required": [
-          "target_os_state"
+          "verdict"
         ]
       },
       "then": {
         "properties": {
-          "boot_decision": {
-            "const": "ALLOW_KERNEL_INIT"
-          }
-        }
-      }
-    },
-    {
-      "if": {
-        "properties": {
           "target_os_state": {
-            "const": "BOOT_BLOCKED"
-          }
-        },
-        "required": [
-          "target_os_state"
-        ]
-      },
-      "then": {
-        "properties": {
-          "boot_decision": {
-            "const": "BOOT_BLOCKED"
+            "const": "RECOVERY"
+          },
+          "failure_codes": {
+            "minItems": 1
           }
         }
       }
     }
-  ],
-  "$defs": {
-    "NonEmptyString": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": ".*\\S.*"
-    },
-    "Sha256Digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$"
-    },
-    "OptionalSha256Digest": {
-      "oneOf": [
-        {
-          "type": "null"
-        },
-        {
-          "$ref": "#/$defs/Sha256Digest"
-        }
-      ]
-    },
-    "BootBlockCode": {
-      "type": "string",
-      "description": "Conjunto fechado de causas normativas para bloqueio fail-closed em BOOT_BLOCKED.",
-      "enum": [
-        "HARDWARE_PROFILE_NON_COMPLIANT",
-        "SECURE_BOOT_DISABLED",
-        "TPM_UNAVAILABLE_OR_MISMATCH",
-        "IOMMU_VTD_DISABLED",
-        "LUKS2_VERIFICATION_FAILED",
-        "KERNEL_SIGNATURE_INVALID",
-        "INITRAMFS_DIGEST_MISMATCH",
-        "BOOT_VERIFIER_INDETERMINATE"
-      ]
-    },
-    "BootVerificationChecks": {
-      "type": "object",
-      "description": "Verificações obrigatórias de integridade do boot antes da inicialização do kernel.",
-      "additionalProperties": false,
-      "required": [
-        "uefi_secure_boot_verified",
-        "tpm_2_0_measured_boot_verified",
-        "iommu_vtd_verified",
-        "luks2_volume_verified",
-        "kernel_image_verified",
-        "initramfs_verified"
-      ],
-      "properties": {
-        "uefi_secure_boot_verified": {
-          "type": "boolean"
-        },
-        "tpm_2_0_measured_boot_verified": {
-          "type": "boolean"
-        },
-        "iommu_vtd_verified": {
-          "type": "boolean"
-        },
-        "luks2_volume_verified": {
-          "type": "boolean"
-        },
-        "kernel_image_verified": {
-          "type": "boolean"
-        },
-        "initramfs_verified": {
-          "type": "boolean"
-        }
-      }
-    },
-    "MeasuredBootDigests": {
-      "type": "object",
-      "description": "Digests medidos durante o boot; todos obrigatórios (não nulos) quando ALLOW_KERNEL_INIT.",
-      "additionalProperties": false,
-      "required": [
-        "kernel_digest",
-        "initramfs_digest",
-        "pcr_quote_digest"
-      ],
-      "properties": {
-        "kernel_digest": {
-          "$ref": "#/$defs/OptionalSha256Digest"
-        },
-        "initramfs_digest": {
-          "$ref": "#/$defs/OptionalSha256Digest"
-        },
-        "pcr_quote_digest": {
-          "$ref": "#/$defs/OptionalSha256Digest"
-        }
-      }
-    }
-  }
+  ]
 }

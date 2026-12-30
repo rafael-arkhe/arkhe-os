@@ -253,7 +253,7 @@ fn cli_approves_valid_5inch_4s_7inch_6s_and_sub250g_profiles() {
 #[test]
 fn cli_rejects_f01_unknown_fields_in_root_and_nested_structs() {
     type Mutator = fn(&mut Value);
-    let cases: [(&str, Mutator); 5] = [
+    let cases: [(&str, Mutator); 6] = [
         ("raiz", |v| {
             v["campo_desconhecido"] = json!(true);
         }),
@@ -268,6 +268,9 @@ fn cli_rejects_f01_unknown_fields_in_root_and_nested_structs() {
         }),
         ("regulatory", |v| {
             v["regulatory"]["waiver_override"] = json!(true);
+        }),
+        ("flight_ops", |v| {
+            v["flight_ops"]["skip_simulator"] = json!(true);
         }),
     ];
 
@@ -781,4 +784,426 @@ fn differential_parity_between_arkhe_fpv_gate_and_python_validator() {
             other => panic!("valor inesperado em `expected`: {other}"),
         }
     }
+}
+
+#[test]
+fn cli_parity_7inch_6s_kv_boundaries_1100_to_1500() {
+    for (kv, should_approve) in [(1100, true), (1500, true), (1099, false), (1501, false)] {
+        let mut m7 = valid_manifest_value();
+        m7["airframe_class"] = json!("seven_inch6s");
+        m7["flight_profile"] = json!("cruise");
+        m7["battery_cells"] = json!(6);
+        m7["motor_kv"] = json!(kv);
+        m7["thrust_to_weight_milli"] = json!(2200);
+        let (code, verdict) = run_cli_json(&m7);
+        if should_approve {
+            assert_eq!(code, 0, "7\" 6S com {kv}KV deveria aprovar");
+            assert_eq!(verdict.decision, FpvGateDecision::Approved);
+        } else {
+            assert_eq!(code, 2, "7\" 6S com {kv}KV deveria rejeitar");
+            assert_stage_failed(
+                &verdict,
+                FpvStageId::Stage3PowertrainAndThrust,
+                "FPV_MOTOR_KV_OUT_OF_RANGE",
+            );
+        }
+    }
+}
+
+#[test]
+fn cli_parity_tiny_whoop_micro_3_inch_and_racing_5_inch() {
+    // tiny_whoop 1S aprovado (20000 KV) e rejeitado (9999 KV)
+    let mut whoop = valid_manifest_value();
+    whoop["airframe_class"] = json!("tiny_whoop");
+    whoop["flight_profile"] = json!("cruise");
+    whoop["all_up_weight_grams"] = json!(32);
+    whoop["battery_cells"] = json!(1);
+    whoop["motor_kv"] = json!(20_000);
+    whoop["thrust_to_weight_milli"] = json!(3125);
+    whoop["frame_material"] = json!("rigid_printed_plastic");
+    whoop["mounts_material"] = json!("none_printed");
+    whoop["lipo_telemetry"]["cell_count"] = json!(1);
+    whoop["regulatory"]["aircraft_registered"] = json!(false);
+    whoop["regulatory"]["registration_id"] = json!(null);
+    whoop["regulatory"]["fpv_goggles_used"] = json!(false);
+    whoop["regulatory"]["visual_observer_assigned"] = json!(false);
+    let (code, verdict) = run_cli_json(&whoop);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    whoop["motor_kv"] = json!(9999);
+    let (code, verdict) = run_cli_json(&whoop);
+    assert_eq!(code, 2);
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage3PowertrainAndThrust,
+        "FPV_MOTOR_KV_OUT_OF_RANGE",
+    );
+
+    // micro_3_inch 4S aprovado (3800 KV) e rejeitado (4501 KV)
+    let mut micro = valid_manifest_value();
+    micro["airframe_class"] = json!("micro_3_inch");
+    micro["flight_profile"] = json!("cruise");
+    micro["all_up_weight_grams"] = json!(235);
+    micro["battery_cells"] = json!(4);
+    micro["motor_kv"] = json!(3800);
+    micro["thrust_to_weight_milli"] = json!(5400);
+    micro["lipo_telemetry"]["cell_count"] = json!(4);
+    micro["regulatory"]["aircraft_registered"] = json!(false);
+    micro["regulatory"]["registration_id"] = json!(null);
+    micro["regulatory"]["fpv_goggles_used"] = json!(false);
+    micro["regulatory"]["visual_observer_assigned"] = json!(false);
+    let (code, verdict) = run_cli_json(&micro);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    micro["motor_kv"] = json!(4501);
+    let (code, verdict) = run_cli_json(&micro);
+    assert_eq!(code, 2);
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage3PowertrainAndThrust,
+        "FPV_MOTOR_KV_OUT_OF_RANGE",
+    );
+
+    // racing_5_inch exige >= 10:1 (10000m aprova; 9990m rejeita)
+    let mut racing = valid_manifest_value();
+    racing["airframe_class"] = json!("racing_5_inch");
+    racing["flight_profile"] = json!("racing");
+    racing["motor_kv"] = json!(1950);
+    racing["thrust_to_weight_milli"] = json!(10_000);
+    let (code, verdict) = run_cli_json(&racing);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    racing["thrust_to_weight_milli"] = json!(9990);
+    let (code, verdict) = run_cli_json(&racing);
+    assert_eq!(code, 2);
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage3PowertrainAndThrust,
+        "FPV_THRUST_TO_WEIGHT_TOO_LOW",
+    );
+}
+
+#[test]
+fn cli_parity_lipo_delta_damage_sub250_goggles_and_flight_ops() {
+    // LiPo max_cell_delta_mv: 100 mV aprova; 101 mV rejeita; bateria danificada rejeita
+    let mut delta_ok = valid_manifest_value();
+    delta_ok["lipo_telemetry"]["max_cell_delta_mv"] = json!(100);
+    let (code, verdict) = run_cli_json(&delta_ok);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    let mut delta_high = valid_manifest_value();
+    delta_high["lipo_telemetry"]["max_cell_delta_mv"] = json!(101);
+    let (code, verdict) = run_cli_json(&delta_high);
+    assert_eq!(code, 2);
+    assert_lock_failed(
+        &verdict,
+        SafetyLockId::L5LipoSafety,
+        "FPV_LOCK_L5_CELL_IMBALANCE_TOO_HIGH",
+    );
+
+    let mut damaged = valid_manifest_value();
+    damaged["lipo_telemetry"]["no_swelling_or_damage"] = json!(false);
+    let (code, verdict) = run_cli_json(&damaged);
+    assert_eq!(code, 2);
+    assert_lock_failed(
+        &verdict,
+        SafetyLockId::L5LipoSafety,
+        "FPV_LOCK_L5_DAMAGED_BATTERY",
+    );
+
+    // Sub-250g com óculos FPV exige observador visual
+    let mut sub250_goggles = valid_manifest_value();
+    sub250_goggles["all_up_weight_grams"] = json!(249);
+    sub250_goggles["regulatory"]["aircraft_registered"] = json!(false);
+    sub250_goggles["regulatory"]["registration_id"] = json!(null);
+    sub250_goggles["regulatory"]["fpv_goggles_used"] = json!(true);
+    sub250_goggles["regulatory"]["visual_observer_assigned"] = json!(false);
+    let (code, verdict) = run_cli_json(&sub250_goggles);
+    assert_eq!(code, 2);
+    assert_lock_failed(
+        &verdict,
+        SafetyLockId::L6RegulatoryCompliance,
+        "FPV_LOCK_L6_VISUAL_OBSERVER_REQUIRED",
+    );
+
+    sub250_goggles["regulatory"]["visual_observer_assigned"] = json!(true);
+    let (code, verdict) = run_cli_json(&sub250_goggles);
+    assert_eq!(code, 0);
+    assert_eq!(verdict.decision, FpvGateDecision::Approved);
+
+    // Etapa 8: simulador zerado, modo inicial != angle e sequência pós-queda inválida
+    let mut bad_ops = valid_manifest_value();
+    bad_ops["preflight_ops"]["simulator_hours_completed"] = json!(0);
+    bad_ops["preflight_ops"]["initial_flight_mode"] = json!("acro");
+    bad_ops["preflight_ops"]["post_crash_sequence"] =
+        json!(["inspect", "disarm", "disconnect_lipo"]);
+    let (code, verdict) = run_cli_json(&bad_ops);
+    assert_eq!(code, 2);
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage8PreflightAndPostCrash,
+        "FPV_STAGE8_SIMULATOR_HOURS_REQUIRED",
+    );
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage8PreflightAndPostCrash,
+        "FPV_STAGE8_INITIAL_FLIGHT_MODE_NOT_ANGLE",
+    );
+    assert_stage_failed(
+        &verdict,
+        FpvStageId::Stage8PreflightAndPostCrash,
+        "FPV_STAGE8_POST_CRASH_SEQUENCE_INVALID",
+    );
+}
+
+const VALID_5INCH_6S_DIFF_ALL: &str = "\
+# Betaflight / STM32F405 (S405) 4.5.1
+# board_name SPEEDYBEEF405V4
+# arkhe-audit: props_off_failsafe_verified=true
+batch start
+defaults nosave
+
+# feature
+feature -RX_PARALLEL_PWM
+feature RX_SERIAL
+feature TELEMETRY
+
+# serial
+serial 0 1 115200 57600 0 115200
+serial 1 64 115200 57600 0 115200
+serial 3 131073 115200 57600 0 115200
+
+# map
+map AETR1234
+
+# aux
+aux 0 0 0 1700 2100 0 0
+aux 1 1 1 1300 1700 0 0
+aux 2 13 2 1700 2100 0 0
+
+# master
+set serialrx_provider = CRSF
+set motor_pwm_protocol = DSHOT600
+set dshot_bidir = ON
+set motor_poles = 14
+set failsafe_procedure = DROP
+set vbat_min_cell_voltage = 350
+
+profile 0
+rateprofile 0
+batch end
+save
+";
+
+const VALID_ELRS_PROFILE_JSON: &str = r#"{
+  "internal_rf": "CRSF",
+  "channel_order": "AETR",
+  "tx_version": "3.4.3",
+  "rx_version": "3.3.2",
+  "binding_phrase_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "packet_rate_hz": 250,
+  "aux1_in_all_packets": true
+}"#;
+
+fn run_audit_flight_cli(diff_text: &str, radio_json: &str) -> (i32, String, String) {
+    let diff_file = NamedTempFile::new().expect("criar arquivo temporário de diff Betaflight");
+    let radio_file = NamedTempFile::new().expect("criar arquivo temporário de perfil ELRS");
+    std::fs::write(diff_file.path(), diff_text).expect("gravar diff Betaflight");
+    std::fs::write(radio_file.path(), radio_json).expect("gravar perfil ELRS");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_arkhe-fpv-gate"))
+        .args([
+            "audit-flight",
+            "--diff",
+            diff_file.path().to_str().expect("caminho UTF-8 válido"),
+            "--radio",
+            radio_file.path().to_str().expect("caminho UTF-8 válido"),
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("executar binário arkhe-fpv-gate audit-flight");
+
+    let code = output.status.code().unwrap_or(-1);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (code, stdout, stderr)
+}
+
+#[test]
+fn stage5_betaflight_diff_last_write_wins_and_malformed_lines_fail_closed() {
+    // Baseline válido aprova com exit code 0.
+    let (code, stdout, stderr) =
+        run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(code, 0, "baseline válido deve passar; stderr={stderr}");
+    assert!(stderr.is_empty());
+    let ok_report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("stdout deve ser FlightConfigAuditResult JSON válido");
+    assert!(ok_report.passed);
+    assert_eq!(ok_report.error_count, 0);
+
+    // BF-BYPASS-01: last-write-wins por uart_id — redefinir serial 1 para function_mask=0
+    // deve revogar o bitmask 64 (Serial RX) configurado anteriormente.
+    let override_serial = format!("{VALID_5INCH_6S_DIFF_ALL}\nserial 1 0 115200 57600 0 115200\n");
+    let (code, stdout, stderr) = run_audit_flight_cli(&override_serial, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 2,
+        "revogação de serial RX deve reprovar; stderr={stderr}"
+    );
+    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(!report.passed);
+    assert!(
+        report
+            .failed_rule_ids
+            .iter()
+            .any(|id| id == "BF_SERIAL_RX_UART"),
+        "esperado BF_SERIAL_RX_UART; obtido {:?}",
+        report.failed_rule_ids
+    );
+
+    // BF-BYPASS-02: last-write-wins por slot_index — sobrescrever aux slot 0 com faixa
+    // desabilitada (900..900) deve invalidar ARM em AUX1.
+    let override_aux = format!("{VALID_5INCH_6S_DIFF_ALL}\naux 0 0 0 900 900 0 0\n");
+    let (code, stdout, stderr) = run_audit_flight_cli(&override_aux, VALID_ELRS_PROFILE_JSON);
+    assert_eq!(
+        code, 2,
+        "sobrescrita de slot aux 0 deve reprovar; stderr={stderr}"
+    );
+    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(!report.passed);
+    assert!(
+        report
+            .failed_rule_ids
+            .iter()
+            .any(|id| id == "BF_AUX_ARM_AUX1"),
+        "esperado BF_AUX_ARM_AUX1; obtido {:?}",
+        report.failed_rule_ids
+    );
+
+    // BF-BYPASS-03: diretivas malformadas (serial/aux com inteiro inválido ou tokens ausentes,
+    // set sem '=', feature vazia) devem falhar fail-closed com AuditErrorCode::BfParseError.
+    let malformed_cases = [
+        (
+            "serial com inteiro inválido",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nserial 1 NAO_INT 115200 57600 0 115200\n"),
+        ),
+        (
+            "serial com tokens insuficientes",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nserial 1 64 115200\n"),
+        ),
+        (
+            "aux com inteiro inválido",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\naux 0 0 0 ABC 2100 0 0\n"),
+        ),
+        (
+            "aux com contagem de tokens inválida",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\naux 0 0 0 1700 2100 0\n"),
+        ),
+        (
+            "set sem atribuição",
+            format!("{VALID_5INCH_6S_DIFF_ALL}\nset failsafe_procedure\n"),
+        ),
+        ("BOM UTF-8", format!("\u{FEFF}{VALID_5INCH_6S_DIFF_ALL}")),
+    ];
+
+    for (label, bad_diff) in malformed_cases {
+        let (code, stdout, stderr) = run_audit_flight_cli(&bad_diff, VALID_ELRS_PROFILE_JSON);
+        assert_eq!(
+            code, 1,
+            "caso malformado `{label}` deve retornar exit code 1 (fail-closed)"
+        );
+        assert!(stdout.is_empty(), "stdout deve estar vazio para `{label}`");
+        assert!(
+            stderr.contains("BF_PARSE_ERROR"),
+            "stderr deve reportar BF_PARSE_ERROR para `{label}`; stderr={stderr}"
+        );
+    }
+}
+
+#[test]
+fn stage6_elrs_duplicate_and_case_colliding_keys_rejected() {
+    // ELRS-BYPASS-04 (a): chave JSON duplicada exata no mesmo objeto.
+    let duplicate_exact = r#"{
+        "internal_rf": "CRSF",
+        "channel_order": "AETR",
+        "tx_version": "4.0.0",
+        "tx_version": "3.4.3",
+        "rx_version": "3.3.2",
+        "binding_phrase_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "packet_rate_hz": 250,
+        "aux1_in_all_packets": true
+    }"#;
+    let (code, stdout, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, duplicate_exact);
+    assert_eq!(
+        code, 1,
+        "chave JSON duplicada exata deve falhar fail-closed"
+    );
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("ELRS_DUPLICATE_KEY"),
+        "esperado ELRS_DUPLICATE_KEY em stderr; obtido: {stderr}"
+    );
+
+    // ELRS-BYPASS-04 (b): colisão case-insensitive (ex.: `tx_version` + `TX_VERSION`).
+    let case_colliding = r#"{
+        "internal_rf": "CRSF",
+        "channel_order": "AETR",
+        "tx_version": "4.0.0",
+        "TX_VERSION": "3.4.3",
+        "rx_version": "3.3.2",
+        "binding_phrase_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "packet_rate_hz": 250,
+        "aux1_in_all_packets": true
+    }"#;
+    let (code, stdout, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, case_colliding);
+    assert_eq!(
+        code, 1,
+        "colisão case-insensitive de chaves JSON deve falhar fail-closed"
+    );
+    assert!(stdout.is_empty());
+    assert!(
+        stderr.contains("ELRS_DUPLICATE_KEY"),
+        "esperado ELRS_DUPLICATE_KEY em stderr; obtido: {stderr}"
+    );
+
+    // ELRS-BYPASS-04 (c): colisão de espaços + case-insensitive em segredo em texto claro
+    // deve rejeitar sem vazar o valor do segredo em stdout ou stderr.
+    let sentinel = "SUPER-SECRET-ELRS-PHRASE-NEVER-LEAK-777";
+    let secret_collision = format!(
+        r#"{{
+        "internal_rf": "CRSF",
+        "channel_order": "AETR",
+        "tx_version": "3.4.3",
+        "rx_version": "3.3.2",
+        "binding_phrase": "{sentinel}",
+        " BINDING_PHRASE ": "{sentinel}",
+        "packet_rate_hz": 250,
+        "aux1_in_all_packets": true
+    }}"#
+    );
+    let (code, stdout, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, &secret_collision);
+    assert_eq!(code, 1);
+    assert!(stdout.is_empty());
+    assert!(stderr.contains("ELRS_DUPLICATE_KEY"));
+    assert!(!stderr.contains(sentinel), "segredo vazou em stderr!");
+
+    // F0.1 estrito: ponto flutuante e campo desconhecido devem falhar fail-closed.
+    let float_rate = VALID_ELRS_PROFILE_JSON.replace("250", "250.5");
+    let (code, _, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, &float_rate);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("ELRS_STRICT_PARSE_ERROR"));
+
+    let unknown_field = VALID_ELRS_PROFILE_JSON.replace(
+        "\"aux1_in_all_packets\": true",
+        "\"aux1_in_all_packets\": true, \"bypass_flag\": true",
+    );
+    let (code, _, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, &unknown_field);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("ELRS_STRICT_PARSE_ERROR"));
 }

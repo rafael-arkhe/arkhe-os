@@ -693,8 +693,7 @@ fn usf_p7_workspace_integration_contracts_are_fail_closed() {
 // ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1 (Parte 2): Template + 46 Fixtures
 // ============================================================================
 
-const CANONICAL_CDDL_SHA256: &str =
-    "07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033";
+const CANONICAL_CDDL_SHA256: &str = arkhe_usf::AOS_CDDL_REFERENCE_SHA256;
 const CANONICAL_AUTH_PAYLOAD_SHA256: &str =
     "538fbabac2cd29252d3f0e56a52139609d43c3ddb154e36661e6db041f21412c";
 const CANONICAL_AUTH_PROTECTED_SHA256: &str =
@@ -1539,10 +1538,10 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
         compute_aos_effect_record_hash, sign_aos_cose_sign1, validate_aos_cddl_contract,
         validate_aos_reference_digests_manifest, verify_aos_effect_hash_chain_link, AosCborValue,
         AosConformanceError, AosCoseSign1Envelope, AosCoseSign1Verifier, DeterministicCbor,
-        AOS_CBOR_PROFILE, AOS_CDDL_REFERENCE_SHA256, AOS_CONFORMANCE_PACKAGE_VERSION,
-        AOS_COSE_ALG_EDDSA, AOS_COSE_CONTENT_TYPE, AOS_COSE_EXTERNAL_AAD,
-        AOS_COSE_EXTERNAL_AAD_HEX, AOS_COSE_LEGACY_DRAFT_AAD, AOS_DEFAULT_MAX_CBOR_BYTES,
-        AOS_EFFECT_HASH_DOMAIN, AOS_EFFECT_HASH_PROFILE, AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE,
+        AOS_CBOR_PROFILE, AOS_CONFORMANCE_PACKAGE_VERSION, AOS_COSE_ALG_EDDSA,
+        AOS_COSE_CONTENT_TYPE, AOS_COSE_EXTERNAL_AAD, AOS_COSE_EXTERNAL_AAD_HEX,
+        AOS_COSE_LEGACY_DRAFT_AAD, AOS_DEFAULT_MAX_CBOR_BYTES, AOS_EFFECT_HASH_DOMAIN,
+        AOS_EFFECT_HASH_PROFILE, AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE,
         AOS_EFFECT_RECORD_KEY_RECORD_DIGEST, AOS_EPISTEMIC_CDDL, AOS_EPISTEMIC_FREEZE,
         AOS_EPISTEMIC_IMPLEMENTATION, AOS_EPISTEMIC_STATUS,
     };
@@ -1556,16 +1555,26 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
 
     let cddl = std::fs::read_to_string(&cddl_path)
         .unwrap_or_else(|e| panic!("falha ao ler {}: {e}", cddl_path.display()));
+    arkhe_usf::verify_aos_cddl_sha256(cddl.as_bytes()).expect(
+        "SHA-256 de docs/contracts/aos-core-v0.1.cddl deve coincidir com AOS_CDDL_REFERENCE_SHA256",
+    );
     validate_aos_cddl_contract(&cddl)
-        .expect("CDDL canônico v0.1 deve satisfazer todos os marcadores");
+        .expect("CDDL canônico v0.1 deve satisfazer validação estrutural completa");
 
-    // Testes negativos do CDDL: remover marcadores obrigatórios falha fechado.
+    // Testes negativos do CDDL: adulterar bytes falha em verify_aos_cddl_sha256 e remover regras/campos falha fechado.
+    let mut tampered_cddl_bytes = cddl.as_bytes().to_vec();
+    tampered_cddl_bytes.push(b'\n');
+    assert!(matches!(
+        arkhe_usf::verify_aos_cddl_sha256(&tampered_cddl_bytes),
+        Err(AosConformanceError::ReferenceManifestMismatch { .. })
+    ));
+
     for required in [
         "ARKHE-AOS-AUTH-001-v1",
-        AOS_CDDL_REFERENCE_SHA256,
         "8 => id128,",
         "22 => idempotency-scope,",
         "28 => digest256,",
+        "14 => digest256,",
         "fixture-envelope =",
     ] {
         let corrupted_cddl = cddl.replace(required, "REMOVED");
@@ -1574,7 +1583,7 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
                 validate_aos_cddl_contract(&corrupted_cddl),
                 Err(AosConformanceError::CddlContractIncomplete { .. })
             ),
-            "remover marcador '{required}' do CDDL deve falhar fechado"
+            "remover estrutura '{required}' do CDDL deve falhar fechado"
         );
     }
 
@@ -2014,4 +2023,196 @@ fn aos_core_conformance_v0_1_cddl_and_vectors_verify_fail_closed() {
         hex::encode(subject_sha256),
         fx["subject_sha256_hex"].as_str().unwrap()
     );
+}
+
+#[test]
+fn test_aos_cp_cddl_sha256_and_binary_cbor_cose_fixtures_conformance() {
+    use arkhe_usf::{
+        compute_aos_effect_record_hash, verify_aos_cddl_sha256, verify_aos_effect_hash_chain_link,
+        AosCborValue, AosCddlRuleKind, AosCoseSign1Envelope, AosCoseSign1Verifier,
+        AosIndependentConformanceVerifier, DeterministicCbor, RustAosConformanceVerifier,
+        AOS_CDDL_REFERENCE_SHA256, AOS_COSE_ALG_EDDSA, AOS_COSE_EXTERNAL_AAD,
+        AOS_COSE_LEGACY_DRAFT_AAD, AOS_DEFAULT_MAX_CBOR_BYTES, AOS_EPISTEMIC_STATUS,
+    };
+    use std::path::PathBuf;
+
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("raiz do repositório deve ser resolúvel");
+    let verifier = RustAosConformanceVerifier;
+
+    // 1. Validar SHA-256 byte-a-byte do arquivo docs/contracts/aos-core-v0.1.cddl
+    let cddl_bytes = std::fs::read(repo_root.join("docs/contracts/aos-core-v0.1.cddl"))
+        .expect("leitura de docs/contracts/aos-core-v0.1.cddl");
+    let actual_cddl_sha256 = verifier
+        .verify_cddl_grammar(&cddl_bytes)
+        .expect("CDDL em disco deve coincidir byte-a-byte com AOS_CDDL_REFERENCE_SHA256 e passar validação estrutural");
+    assert_eq!(actual_cddl_sha256, AOS_CDDL_REFERENCE_SHA256);
+    assert_eq!(
+        verify_aos_cddl_sha256(&cddl_bytes).expect("verify_aos_cddl_sha256"),
+        AOS_CDDL_REFERENCE_SHA256
+    );
+
+    let vectors_doc: Value = serde_json::from_str(
+        &std::fs::read_to_string(repo_root.join("docs/contracts/vectors/aos-cp-vectors-v0.1.json"))
+            .expect("leitura de aos-cp-vectors-v0.1.json"),
+    )
+    .expect("JSON válido em aos-cp-vectors-v0.1.json");
+    assert_eq!(
+        vectors_doc["cddl_reference"]["cddl_sha256"].as_str(),
+        Some(actual_cddl_sha256.as_str())
+    );
+
+    let template_md =
+        std::fs::read_to_string(repo_root.join("docs/contracts/CONFORMANCE-REPORT-TEMPLATE.md"))
+            .expect("leitura de CONFORMANCE-REPORT-TEMPLATE.md");
+    assert!(template_md.contains(&actual_cddl_sha256));
+    assert!(!template_md.contains("07a3dbbb"));
+
+    // 2. Carregar 46 fixtures e rejeitar qualquer JSON-hex (`7b22...`)
+    let fixtures_doc: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            repo_root.join("docs/contracts/fixtures/aos-cp-fixtures-v0.1.json"),
+        )
+        .expect("leitura de aos-cp-fixtures-v0.1.json"),
+    )
+    .expect("JSON válido em aos-cp-fixtures-v0.1.json");
+    assert_eq!(
+        fixtures_doc["canonical_digests"]["cddl_sha256"].as_str(),
+        Some(actual_cddl_sha256.as_str())
+    );
+    assert_eq!(
+        fixtures_doc["status"].as_str(),
+        Some(AOS_EPISTEMIC_STATUS),
+        "disciplina epistêmica: não promover localmente antes da execução em CI"
+    );
+
+    let fixtures = fixtures_doc["fixtures"]
+        .as_array()
+        .expect("fixtures deve ser array");
+    assert_eq!(fixtures.len(), 46);
+
+    let mut cose_verified_count = 0usize;
+    let mut inner_negative_cbor_count = 0usize;
+
+    for fx in fixtures {
+        let fid = fx["fixture_id"].as_str().expect("fixture_id");
+        let subject_hex = fx["subject_bytes"].as_str().expect("subject_bytes");
+        assert!(
+            !subject_hex.starts_with("7b22"),
+            "fixture {fid} não pode usar JSON-hex (7b22...)"
+        );
+
+        let subject_bytes =
+            hex::decode(subject_hex).unwrap_or_else(|e| panic!("hex inválido em {fid}: {e}"));
+        assert_eq!(
+            sha256_hex_raw(&subject_bytes),
+            fx["subject_sha256"].as_str().expect("subject_sha256"),
+            "subject_sha256 divergente em {fid}"
+        );
+
+        // 46/46 devem decodificar como CBOR determinístico RFC 8949 (sem floats, chaves inteiras ordenadas)
+        let decoded = AosCborValue::decode_det_cbor(&subject_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)
+            .unwrap_or_else(|e| panic!("fixture {fid} deve ser DetCBOR RFC 8949 válido: {e}"));
+        assert_eq!(
+            decoded.encode_det_cbor().expect("re-encode DetCBOR"),
+            subject_bytes,
+            "round-trip DetCBOR divergente em {fid}"
+        );
+
+        // Validação estrutural contra a regra CDDL canônica
+        let rule_name = fx["cddl_rule"].as_str().expect("cddl_rule");
+        let rule = AosCddlRuleKind::from_rule_name(rule_name)
+            .unwrap_or_else(|e| panic!("regra CDDL inválida em {fid}: {e}"));
+        let expected_cddl_valid = fx["cddl_rule_expected_valid"]
+            .as_bool()
+            .expect("cddl_rule_expected_valid");
+        let cddl_check = verifier.verify_cbor_rule(&subject_bytes, rule);
+        assert_eq!(
+            cddl_check.is_ok(),
+            expected_cddl_valid,
+            "resultado da regra CDDL '{rule_name}' divergente em {fid}: {cddl_check:?}"
+        );
+
+        // Fixtures de fio CBOR negativo encapsuladas em fixture-envelope: bytes internos devem falhar fechado
+        if let Some(expected_inner_err) =
+            fx.get("expected_inner_cbor_error").and_then(Value::as_str)
+        {
+            let AosCborValue::Map(entries) = &decoded else {
+                panic!("{fid} deve decodificar como mapa fixture-envelope");
+            };
+            let inner_bytes = entries
+                .iter()
+                .find(|(k, _)| *k == 5)
+                .and_then(|(_, v)| match v {
+                    AosCborValue::Bytes(b) => Some(b.as_slice()),
+                    _ => None,
+                })
+                .expect("fixture-envelope chave 5 (subject_bytes)");
+            let inner_err = AosCborValue::decode_det_cbor(inner_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)
+                .expect_err(&format!(
+                    "bytes internos de {fid} devem falhar em decode_det_cbor"
+                ));
+            assert!(
+                inner_err.to_string().contains(expected_inner_err),
+                "erro interno divergente em {fid}: esperado '{expected_inner_err}', recebido '{inner_err}'"
+            );
+            inner_negative_cbor_count += 1;
+        }
+
+        // Verificação criptográfica COSE_Sign1 Ed25519 (alg=-8, AAD=ARKHE-AOS-AUTH-001-v1)
+        if let Some(expected_sig_ok) = fx.get("expected_ed25519_valid").and_then(Value::as_bool) {
+            let vk_bytes: [u8; 32] =
+                hex::decode(fx["verifying_key_hex"].as_str().expect("verifying_key_hex"))
+                    .expect("vk hex")
+                    .try_into()
+                    .expect("vk 32 bytes");
+            let env =
+                AosCoseSign1Envelope::decode_det_cbor(&subject_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)
+                    .unwrap_or_else(|e| panic!("envelope COSE_Sign1 inválido em {fid}: {e}"));
+            assert_eq!(env.protected_header.alg, AOS_COSE_ALG_EDDSA);
+
+            let verify_res = verifier.verify_cose_sign1_ed25519(&subject_bytes, &vk_bytes);
+            assert_eq!(
+                verify_res.is_ok(),
+                expected_sig_ok,
+                "verificação Ed25519 divergente em {fid}: {verify_res:?}"
+            );
+            if expected_sig_ok {
+                // Rejeição obrigatória do AAD legado AOS-AUTH-001/v1
+                assert!(env
+                    .verify_ed25519_with_aad(&vk_bytes, AOS_COSE_LEGACY_DRAFT_AAD.as_bytes())
+                    .is_err());
+                // Confirmação explícita com AAD canônico ARKHE-AOS-AUTH-001-v1
+                assert!(env
+                    .verify_ed25519_with_aad(&vk_bytes, AOS_COSE_EXTERNAL_AAD)
+                    .is_ok());
+            } else if fid == "AOS-AUTH-FX-002" {
+                // Assinado propositalmente com AAD legado: falha com canônico, bate apenas com legado
+                assert!(env
+                    .verify_ed25519_with_aad(&vk_bytes, AOS_COSE_LEGACY_DRAFT_AAD.as_bytes())
+                    .is_ok());
+            }
+            cose_verified_count += 1;
+        }
+
+        // Verificação do hash chain AOS-EFFECT-HASH-1 em AOS-EFFECT-FX-001 (positivo) e FX-002 (negativo)
+        if fid == "AOS-EFFECT-FX-001" {
+            let computed = compute_aos_effect_record_hash(&subject_bytes)
+                .expect("hash AOS-EFFECT-HASH-1 válido em FX-001");
+            verify_aos_effect_hash_chain_link(&subject_bytes, &[0u8; 32], &computed)
+                .expect("elo de hash chain válido em FX-001");
+        } else if fid == "AOS-EFFECT-FX-002" {
+            let computed =
+                compute_aos_effect_record_hash(&subject_bytes).expect("hash computado em FX-002");
+            assert!(
+                verify_aos_effect_hash_chain_link(&subject_bytes, &[0u8; 32], &computed).is_err(),
+                "FX-002 deve falhar por divergência do record_digest embutido na chave 28"
+            );
+        }
+    }
+
+    assert_eq!(cose_verified_count, 7);
+    assert_eq!(inner_negative_cbor_count, 5);
 }

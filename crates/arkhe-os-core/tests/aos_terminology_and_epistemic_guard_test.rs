@@ -1288,10 +1288,20 @@ fn validate_against_schema(schema: &Value, instance: &Value, path: &str) -> Resu
                 return Err(format!("{path}: inteiro {n} menor que minimum={min}"));
             }
         }
+        if let Some(max) = schema_obj.get("maximum").and_then(Value::as_i64) {
+            if n > max {
+                return Err(format!("{path}: inteiro {n} maior que maximum={max}"));
+            }
+        }
     } else if let Some(n) = instance.as_u64() {
         if let Some(min) = schema_obj.get("minimum").and_then(Value::as_u64) {
             if n < min {
                 return Err(format!("{path}: inteiro {n} menor que minimum={min}"));
+            }
+        }
+        if let Some(max) = schema_obj.get("maximum").and_then(Value::as_u64) {
+            if n > max {
+                return Err(format!("{path}: inteiro {n} maior que maximum={max}"));
             }
         }
     }
@@ -2226,5 +2236,244 @@ fn test_aos_core_conformance_report_hash_parity() {
         )
         .is_err(),
         "promoção indevida de freeze para AUTHORIZED deve falhar fechado"
+    );
+}
+
+fn valid_agi_go_identity_lineage_root_payload() -> Value {
+    json!({
+        "schema_version": "agi-go.identity-lineage.v0.1",
+        "contract_id": "AGI-GO-IDENTITY-LINEAGE-001",
+        "lineage_id": "lineage-root-001",
+        "root_lineage_id": "lineage-root-001",
+        "parent_lineage_id": null,
+        "lineage_depth": 0,
+        "canonical_agent_id": "agent:arkhe-os:agi-go:root-001",
+        "identity_binding_ref": "binding-ucf-m04-0001",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 1700000000000_u64,
+            "boot_id": "boot-agi-go-0001"
+        },
+        "lineage_budget_envelope": {
+            "allocated_units": 1000,
+            "parent_remaining_units": 1000,
+            "enforcement_mode": "FAIL_CLOSED_DENY_ON_OVERFLOW"
+        },
+        "grants_external_authority": false,
+        "authority_decision_ref": null,
+        "lineage_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "created_at_monotonic_ns": 1700000005000_u64,
+        "immutable_contract_refs": {
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "identity_binding_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json"
+        }
+    })
+}
+
+/// Valida os campos centrais v0.1 do contrato `AGI-GO-IDENTITY-LINEAGE-001.schema.json`:
+/// estrutura fechada de linhagem, invariante fail-closed `grants_external_authority: false`,
+/// referências imutáveis a `AOS-AUTH-001` e `AOS-IDENTITY-BINDING-001`, e adiamento
+/// explícito da matriz de 12 estados com `QUARANTINED` e `MODEL_PROMOTION_DECISION`
+/// (`I07`/`I08`) para a emenda v0.2.
+#[test]
+fn test_agi_go_identity_lineage_001_core_fields() {
+    let schema = load_contract_schema("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json");
+
+    // 1. Metadados normativos, disciplina epistêmica e fechamento recursivo (Draft 2020-12).
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-IDENTITY-LINEAGE-001 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AGI-GO-IDENTITY-LINEAGE-001.schema.json"),
+        "AGI-GO-IDENTITY-LINEAGE-001 deve declarar $id canônico"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-IDENTITY-LINEAGE-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED_DRAFT"),
+        "AGI-GO-IDENTITY-LINEAGE-001 v0.1 deve permanecer em SPECIFIED_DRAFT"
+    );
+    assert_eq!(
+        schema
+            .pointer("/properties/grants_external_authority/const")
+            .and_then(Value::as_bool),
+        Some(false),
+        "grants_external_authority deve declarar const: false"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/immutable_contract_refs/auth")
+            .and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/immutable_contract_refs/identity_binding")
+            .and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json")
+    );
+
+    let deferred_items: Vec<&str> = schema
+        .pointer("/x-aos-contract/deferred_to_v0_2")
+        .and_then(Value::as_array)
+        .expect("x-aos-contract.deferred_to_v0_2 deve registrar o escopo adiado para v0.2")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        deferred_items
+            .iter()
+            .any(|item| item.contains("QUARANTINED"))
+            && deferred_items
+                .iter()
+                .any(|item| item.contains("MODEL_PROMOTION_DECISION")),
+        "emenda v0.2 (QUARANTINED e MODEL_PROMOTION_DECISION) deve estar explicitamente adiada"
+    );
+
+    let props = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .expect("properties deve existir");
+    assert!(
+        !props.contains_key("lifecycle_state") && !props.contains_key("model_promotion_decision"),
+        "v0.1 não deve antecipar matriz de 12 estados nem MODEL_PROMOTION_DECISION"
+    );
+
+    assert_all_object_nodes_closed(&schema, "AGI-GO-IDENTITY-LINEAGE-001");
+
+    // 2. Fixtures positivas: linhagem raiz e linhagem descendente com authority_decision_ref.
+    let root_payload = valid_agi_go_identity_lineage_root_payload();
+    validate_against_schema(&schema, &root_payload, "AGI-GO-IDENTITY-LINEAGE-001:root")
+        .expect("payload canônico de linhagem raiz deve ser aceito");
+
+    let mut child_payload = valid_agi_go_identity_lineage_root_payload();
+    child_payload["lineage_id"] = json!("lineage-child-001");
+    child_payload["parent_lineage_id"] = json!("lineage-root-001");
+    child_payload["lineage_depth"] = json!(1);
+    child_payload["lineage_budget_envelope"]["allocated_units"] = json!(250);
+    child_payload["authority_decision_ref"] = json!({
+        "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+        "auth_decision_id": "auth-dec-0001",
+        "auth_decision_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+    });
+    validate_against_schema(&schema, &child_payload, "AGI-GO-IDENTITY-LINEAGE-001:child")
+        .expect("payload canônico de linhagem descendente deve ser aceito");
+
+    // 3. Fixtures negativas fail-closed.
+    // 3a. grants_external_authority: true deve ser rejeitado.
+    let mut grants_authority = valid_agi_go_identity_lineage_root_payload();
+    grants_authority["grants_external_authority"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &grants_authority,
+            "AGI-GO-IDENTITY-LINEAGE-001:grants_true"
+        )
+        .is_err(),
+        "grants_external_authority: true deve ser rejeitado fail-closed"
+    );
+
+    // 3b. Campos da emenda v0.2 (QUARANTINED / MODEL_PROMOTION_DECISION) devem ser rejeitados na raiz v0.1.
+    let mut premature_quarantine = valid_agi_go_identity_lineage_root_payload();
+    premature_quarantine["lifecycle_state"] = json!("QUARANTINED");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &premature_quarantine,
+            "AGI-GO-IDENTITY-LINEAGE-001:premature_quarantine"
+        )
+        .is_err(),
+        "campo lifecycle_state fora do escopo v0.1 deve ser rejeitado por additionalProperties: false"
+    );
+
+    let mut premature_promotion = valid_agi_go_identity_lineage_root_payload();
+    premature_promotion["model_promotion_decision"] = json!("MODEL_PROMOTION_DECISION");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &premature_promotion,
+            "AGI-GO-IDENTITY-LINEAGE-001:premature_promotion"
+        )
+        .is_err(),
+        "campo model_promotion_decision fora do escopo v0.1 deve ser rejeitado por additionalProperties: false"
+    );
+
+    // 3c. Inconsistência raiz (depth == 0 com parent_lineage_id não-nulo) deve ser rejeitada.
+    let mut root_with_parent = valid_agi_go_identity_lineage_root_payload();
+    root_with_parent["parent_lineage_id"] = json!("lineage-ghost-000");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &root_with_parent,
+            "AGI-GO-IDENTITY-LINEAGE-001:root_with_parent"
+        )
+        .is_err(),
+        "linhagem raiz (lineage_depth == 0) não pode declarar parent_lineage_id não-nulo"
+    );
+
+    // 3d. Inconsistência descendente (depth >= 1 com parent_lineage_id null) deve ser rejeitada.
+    let mut child_without_parent = child_payload.clone();
+    child_without_parent["parent_lineage_id"] = Value::Null;
+    assert!(
+        validate_against_schema(
+            &schema,
+            &child_without_parent,
+            "AGI-GO-IDENTITY-LINEAGE-001:child_without_parent"
+        )
+        .is_err(),
+        "linhagem descendente (lineage_depth >= 1) exige parent_lineage_id não-nulo"
+    );
+
+    // 3e. Profundidade acima do limite (maximum: 8) deve ser rejeitada.
+    let mut excessive_depth = child_payload.clone();
+    excessive_depth["lineage_depth"] = json!(9);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &excessive_depth,
+            "AGI-GO-IDENTITY-LINEAGE-001:excessive_depth"
+        )
+        .is_err(),
+        "lineage_depth > 8 deve ser rejeitado fail-closed"
+    );
+
+    // 3f. Ausência de campo obrigatório (lineage_id) deve ser rejeitada.
+    let mut missing_lineage_id = valid_agi_go_identity_lineage_root_payload();
+    missing_lineage_id
+        .as_object_mut()
+        .unwrap()
+        .remove("lineage_id");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &missing_lineage_id,
+            "AGI-GO-IDENTITY-LINEAGE-001:missing_lineage_id"
+        )
+        .is_err(),
+        "ausência de lineage_id deve ser rejeitada fail-closed"
+    );
+
+    // 3g. Referência imutável adulterada a AOS-AUTH-001 deve ser rejeitada.
+    let mut forged_contract_ref = valid_agi_go_identity_lineage_root_payload();
+    forged_contract_ref["immutable_contract_refs"]["auth_contract_id"] =
+        json!("https://example.invalid/auth.schema.json");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &forged_contract_ref,
+            "AGI-GO-IDENTITY-LINEAGE-001:forged_contract_ref"
+        )
+        .is_err(),
+        "referência adulterada a AOS-AUTH-001 deve ser rejeitada fail-closed"
     );
 }

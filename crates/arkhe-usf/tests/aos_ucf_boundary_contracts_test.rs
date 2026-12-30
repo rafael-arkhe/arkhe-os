@@ -2266,3 +2266,360 @@ fn v03_identity_finality_fencing_partition_guards() {
         8
     );
 }
+
+const UCF_ADAPTER_INTERFACE_CONTRACT_REL_PATH: &str =
+    "../../docs/contracts/ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json";
+const CONTRACTS_GUARD_WORKFLOW_REL_PATH: &str = "../../.github/workflows/contracts-guard.yml";
+
+fn validate_ucf_adapter_interface_contract(doc: &Value) -> Result<(), String> {
+    if doc.get("contract_id").and_then(Value::as_str)
+        != Some("ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft")
+    {
+        return Err("contract_id divergente do contrato normativo v0.1-draft".to_string());
+    }
+
+    // 1. Disciplina epistêmica e travas de governança
+    let epistemic = doc
+        .get("epistemic_discipline")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "epistemic_discipline ausente".to_string())?;
+    if epistemic.get("implementation_lock").and_then(Value::as_str)
+        != Some("IMPLEMENTATION_NOT_AUTHORIZED")
+    {
+        return Err("trava IMPLEMENTATION_NOT_AUTHORIZED ausente ou violada".to_string());
+    }
+    if epistemic.get("freeze_lock").and_then(Value::as_str) != Some("FREEZE_NOT_AUTHORIZED") {
+        return Err("trava FREEZE_NOT_AUTHORIZED ausente ou violada".to_string());
+    }
+    if epistemic
+        .get("computed_locally_equals_verified")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err("computed_locally_equals_verified deve ser false".to_string());
+    }
+
+    // 2. Fronteiras de não-duplicação (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, Warden/HumanBoundary)
+    let boundaries = doc
+        .get("non_duplication_boundaries")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "non_duplication_boundaries ausente".to_string())?;
+    for (key, expected_id) in [
+        ("AOS-AUTH-001", Some(CORE_AUTH_ID)),
+        ("AOS-EFFECT-001", Some(CORE_EFFECT_ID)),
+        ("AOS-RECOVERY-001", Some(CORE_RECOVERY_ID)),
+        ("Warden_HumanBoundary", None),
+    ] {
+        let entry = boundaries
+            .get(key)
+            .and_then(Value::as_object)
+            .ok_or_else(|| format!("fronteira de não-duplicação ausente: {key}"))?;
+        if entry.get("redefined").and_then(Value::as_bool) != Some(false) {
+            return Err(format!("fronteira {key} não pode ter redefined != false"));
+        }
+        if let Some(schema_id) = expected_id {
+            if entry.get("canonical_schema_id").and_then(Value::as_str) != Some(schema_id) {
+                return Err(format!(
+                    "fronteira {key} deve referenciar canonical_schema_id imutável '{schema_id}'"
+                ));
+            }
+        }
+    }
+
+    // 3. Cobertura integral e não-colapso dos 11 planos P0..P10
+    let expected_planes: BTreeSet<String> = (0..=10).map(|i| format!("P{i}")).collect();
+    let planes = doc
+        .get("planes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "planes ausente".to_string())?;
+    let mut seen_planes = BTreeSet::new();
+    let mut plane_to_modules: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+
+    for plane in planes {
+        let obj = plane
+            .as_object()
+            .ok_or_else(|| "entrada de planes deve ser objeto".to_string())?;
+        let pid = obj
+            .get("plane_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "plane_id ausente".to_string())?;
+        if !seen_planes.insert(pid.to_string()) {
+            return Err(format!("plano duplicado: {pid}"));
+        }
+        for flag in [
+            "collapses_identity_authority",
+            "collapses_causality_trace",
+            "collapses_ack_completed",
+            "redefines_core_contracts",
+        ] {
+            if obj.get(flag).and_then(Value::as_bool) != Some(false) {
+                return Err(format!("plano {pid} violou invariante {flag}=false"));
+            }
+        }
+        let mods = obj
+            .get("ucf_modules")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("ucf_modules ausente em {pid}"))?;
+        if mods.is_empty() {
+            return Err(format!("plano {pid} sem módulos UCF atribuídos"));
+        }
+        let mut mod_set = BTreeSet::new();
+        for m in mods {
+            let mid = m
+                .as_str()
+                .ok_or_else(|| format!("ucf_modules inválido em {pid}"))?;
+            mod_set.insert(mid.to_string());
+        }
+        plane_to_modules.insert(pid.to_string(), mod_set);
+    }
+    if seen_planes != expected_planes {
+        return Err(format!(
+            "planos P0–P10 incompletos: esperado={expected_planes:?}, obtido={seen_planes:?}"
+        ));
+    }
+
+    // 4. Cobertura integral e bijetiva dos 20 módulos UCF-M01..M20
+    let expected_modules: BTreeSet<String> = (1..=20).map(|i| format!("UCF-M{i:02}")).collect();
+    let modules = doc
+        .get("ucf_modules")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "ucf_modules ausente".to_string())?;
+    let mut seen_modules = BTreeSet::new();
+    let mut modules_in_planes = BTreeSet::new();
+
+    for module in modules {
+        let obj = module
+            .as_object()
+            .ok_or_else(|| "entrada de ucf_modules deve ser objeto".to_string())?;
+        let mid = obj
+            .get("module_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "module_id ausente".to_string())?;
+        let primary_plane = obj
+            .get("primary_plane")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("primary_plane ausente em {mid}"))?;
+        if !seen_modules.insert(mid.to_string()) {
+            return Err(format!("módulo duplicado: {mid}"));
+        }
+        if obj.get("redefines_core_contracts").and_then(Value::as_bool) != Some(false) {
+            return Err(format!(
+                "módulo {mid} violou redefines_core_contracts=false"
+            ));
+        }
+        let plane_mods = plane_to_modules.get(primary_plane).ok_or_else(|| {
+            format!("módulo {mid} referencia plano desconhecido '{primary_plane}'")
+        })?;
+        if !plane_mods.contains(mid) {
+            return Err(format!(
+                "divergência bidirecional: módulo {mid} declara primary_plane={primary_plane} mas está ausente em planes[].ucf_modules"
+            ));
+        }
+        modules_in_planes.insert(mid.to_string());
+    }
+    if seen_modules != expected_modules {
+        return Err(format!(
+            "módulos UCF-M01..M20 incompletos: esperado={expected_modules:?}, obtido={seen_modules:?}"
+        ));
+    }
+    let flattened_plane_mods: BTreeSet<String> = plane_to_modules
+        .values()
+        .flat_map(|s| s.iter().cloned())
+        .collect();
+    if flattened_plane_mods != expected_modules || modules_in_planes != expected_modules {
+        return Err(format!(
+            "mapeamento P0–P10 <-> UCF-M01..M20 não é bijetivo: {flattened_plane_mods:?}"
+        ));
+    }
+
+    // 5. Cobertura integral dos 15 requisitos UCF-REQ-001..015
+    let expected_reqs: BTreeSet<String> = (1..=15).map(|i| format!("UCF-REQ-{i:03}")).collect();
+    let reqs = doc
+        .get("ucf_requirements")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "ucf_requirements ausente".to_string())?;
+    let mut seen_reqs = BTreeSet::new();
+    for req in reqs {
+        let obj = req
+            .as_object()
+            .ok_or_else(|| "entrada de ucf_requirements deve ser objeto".to_string())?;
+        let rid = obj
+            .get("req_id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "req_id ausente".to_string())?;
+        if !seen_reqs.insert(rid.to_string()) {
+            return Err(format!("requisito duplicado: {rid}"));
+        }
+        let req_planes = obj
+            .get("planes")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("planes ausente em {rid}"))?;
+        if req_planes.is_empty() {
+            return Err(format!("requisito {rid} sem planos associados"));
+        }
+        for p in req_planes {
+            let pstr = p
+                .as_str()
+                .ok_or_else(|| format!("plano inválido em {rid}"))?;
+            if !expected_planes.contains(pstr) {
+                return Err(format!(
+                    "requisito {rid} referencia plano inválido '{pstr}'"
+                ));
+            }
+        }
+        let req_mods = obj
+            .get("modules")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("modules ausente em {rid}"))?;
+        if req_mods.is_empty() {
+            return Err(format!("requisito {rid} sem módulos associados"));
+        }
+        for m in req_mods {
+            let mstr = m
+                .as_str()
+                .ok_or_else(|| format!("módulo inválido em {rid}"))?;
+            if !expected_modules.contains(mstr) {
+                return Err(format!(
+                    "requisito {rid} referencia módulo inválido '{mstr}'"
+                ));
+            }
+        }
+    }
+    if seen_reqs != expected_reqs {
+        return Err(format!(
+            "requisitos UCF-REQ-001..015 incompletos: esperado={expected_reqs:?}, obtido={seen_reqs:?}"
+        ));
+    }
+
+    Ok(())
+}
+
+/// Guardrail 1 — Teste de consumidor que falha fechado se
+/// `docs/contracts/ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json` for deletado,
+/// omitir qualquer plano `P0–P10`, módulo `UCF-M01..M20` ou requisito `UCF-REQ-001..015`,
+/// colapsar identidade/autoridade/causalidade/efeito ou redefinir contratos centrais.
+#[test]
+fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_duplication() {
+    let full_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(UCF_ADAPTER_INTERFACE_CONTRACT_REL_PATH);
+    let raw = fs::read_to_string(&full_path).unwrap_or_else(|err| {
+        panic!(
+            "FAIL_CLOSED: contrato normativo obrigatório ausente em '{}': {err}",
+            full_path.display()
+        )
+    });
+
+    // O contrato publicado deve obedecer estritamente AOS-JSON-C14N-1.
+    let contract = arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes(raw.as_bytes(), true)
+        .expect(
+            "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json deve obedecer AOS-JSON-C14N-1",
+        );
+
+    validate_ucf_adapter_interface_contract(&contract)
+        .expect("contrato publicado deve satisfazer integralmente P0–P10, UCF-M01..M20, UCF-REQ-001..015 e não-duplicação");
+
+    // Negativo 1: remover qualquer plano P0..P10 deve falhar fechado.
+    let mut missing_plane = contract.clone();
+    missing_plane["planes"].as_array_mut().unwrap().pop();
+    assert!(
+        validate_ucf_adapter_interface_contract(&missing_plane).is_err(),
+        "ausência de plano em P0–P10 deve falhar fechado"
+    );
+
+    // Negativo 2: remover qualquer módulo UCF-M01..M20 deve falhar fechado.
+    let mut missing_module = contract.clone();
+    missing_module["ucf_modules"].as_array_mut().unwrap().pop();
+    assert!(
+        validate_ucf_adapter_interface_contract(&missing_module).is_err(),
+        "ausência de módulo em UCF-M01..M20 deve falhar fechado"
+    );
+
+    // Negativo 3: remover qualquer requisito UCF-REQ-001..015 deve falhar fechado.
+    let mut missing_req = contract.clone();
+    missing_req["ucf_requirements"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    assert!(
+        validate_ucf_adapter_interface_contract(&missing_req).is_err(),
+        "ausência de requisito em UCF-REQ-001..015 deve falhar fechado"
+    );
+
+    // Negativo 4: colapsar identidade/autoridade, causalidade/trace, ACK/COMPLETED ou redefinir núcleo deve falhar fechado.
+    for collapse_flag in [
+        "collapses_identity_authority",
+        "collapses_causality_trace",
+        "collapses_ack_completed",
+        "redefines_core_contracts",
+    ] {
+        let mut collapsed = contract.clone();
+        collapsed["planes"][0][collapse_flag] = json!(true);
+        assert!(
+            validate_ucf_adapter_interface_contract(&collapsed).is_err(),
+            "colapso via {collapse_flag}=true deve falhar fechado"
+        );
+    }
+
+    // Negativo 5: redefinir AOS-AUTH-001 / AOS-EFFECT-001 / AOS-RECOVERY-001 / Warden_HumanBoundary deve falhar fechado.
+    for boundary_key in [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001",
+        "Warden_HumanBoundary",
+    ] {
+        let mut redefined = contract.clone();
+        redefined["non_duplication_boundaries"][boundary_key]["redefined"] = json!(true);
+        assert!(
+            validate_ucf_adapter_interface_contract(&redefined).is_err(),
+            "redefinição da fronteira {boundary_key} deve falhar fechado"
+        );
+    }
+
+    // Negativo 6: remover travas IMPLEMENTATION_NOT_AUTHORIZED ou FREEZE_NOT_AUTHORIZED deve falhar fechado.
+    let mut unlocked_impl = contract.clone();
+    unlocked_impl["epistemic_discipline"]["implementation_lock"] = json!("AUTHORIZED");
+    assert!(
+        validate_ucf_adapter_interface_contract(&unlocked_impl).is_err(),
+        "promoção indevida de implementation_lock deve falhar fechado"
+    );
+
+    let mut unlocked_freeze = contract.clone();
+    unlocked_freeze["epistemic_discipline"]["freeze_lock"] = json!("FREEZE_AUTHORIZED");
+    assert!(
+        validate_ucf_adapter_interface_contract(&unlocked_freeze).is_err(),
+        "promoção indevida de freeze_lock deve falhar fechado"
+    );
+
+    // Paridade CI: `.github/workflows/contracts-guard.yml` deve conter o job `ucf-conformance`,
+    // os caminhos gatilho e todos os comandos normativos exigidos.
+    let workflow_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(CONTRACTS_GUARD_WORKFLOW_REL_PATH);
+    let workflow_raw = fs::read_to_string(&workflow_path)
+        .expect(".github/workflows/contracts-guard.yml deve existir");
+    assert!(
+        workflow_raw.contains("ucf-conformance:"),
+        "job ucf-conformance ausente em .github/workflows/contracts-guard.yml"
+    );
+    for required_path in [
+        "docs/contracts/**",
+        "tools/scripts/verify_aos_json_c14n_1.py",
+        "crates/arkhe-usf/**",
+        "crates/arkhe-ai-mcp/**",
+    ] {
+        assert!(
+            workflow_raw.contains(required_path),
+            "gatilho '{required_path}' ausente em .github/workflows/contracts-guard.yml"
+        );
+    }
+    for required_cmd in [
+        "python3 tools/scripts/verify_aos_json_c14n_1.py",
+        "cargo test -p arkhe-usf --test aos_ucf_adapter_manifest_s0_s9_test --test aos_ucf_adapter_manifest_s0_s2_test --test aos_json_c14n_1_conformance_test --test aos_ucf_boundary_contracts_test --test aos_ucf_risk_formula_test --test aos_ucf_v03_adversarial_invariants_test --test ucf_chaos_ct001_ct012_contract_test",
+        "cargo test -p arkhe-os-core --test aos_terminology_and_epistemic_guard_test",
+        "cargo test -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test",
+    ] {
+        assert!(
+            workflow_raw.contains(required_cmd),
+            "comando obrigatório ausente no job ucf-conformance: '{required_cmd}'"
+        );
+    }
+}

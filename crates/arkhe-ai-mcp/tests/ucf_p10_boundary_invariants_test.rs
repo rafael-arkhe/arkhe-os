@@ -1581,3 +1581,144 @@ async fn mcp_rejects_non_nfc_payload_via_aos_json_c14n_1_and_enforces_tau_non_se
     mcp_server.abort();
     rt_server.abort();
 }
+
+#[test]
+fn mcp_p10_adapter_adheres_to_ucf_adapter_interface_contract_v01() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let contract_path = manifest_dir
+        .join("../..")
+        .join("docs/contracts/ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json");
+    let raw = std::fs::read_to_string(&contract_path).unwrap_or_else(|err| {
+        panic!(
+            "FAIL_CLOSED: contrato de interface UCF obrigatório ausente em {}: {err}",
+            contract_path.display()
+        )
+    });
+    let contract = parse_aos_json_c14n_1_bytes(raw.as_bytes(), true).expect(
+        "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json deve obedecer AOS-JSON-C14N-1",
+    );
+
+    // 1. Trava epistêmica e de governança alinhada com arkhe-usf
+    assert_eq!(
+        contract["contract_id"],
+        "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft"
+    );
+    assert_eq!(
+        contract["epistemic_discipline"]["implementation"],
+        AOS_EPISTEMIC_IMPLEMENTATION
+    );
+    assert_eq!(
+        contract["epistemic_discipline"]["implementation_lock"],
+        "IMPLEMENTATION_NOT_AUTHORIZED"
+    );
+    assert_eq!(
+        contract["epistemic_discipline"]["freeze"],
+        USF_FREEZE_GATE_CODE
+    );
+    assert_eq!(
+        contract["epistemic_discipline"]["freeze_lock"],
+        "FREEZE_NOT_AUTHORIZED"
+    );
+
+    // 2. Fronteiras de não-duplicação preservadas (AOS-AUTH/EFFECT/RECOVERY + Warden/HumanBoundary)
+    for boundary in [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001",
+        "Warden_HumanBoundary",
+    ] {
+        assert_eq!(
+            contract["non_duplication_boundaries"][boundary]["redefined"], false,
+            "contrato UCF não pode redefinir {boundary}"
+        );
+    }
+
+    // 3. Paridade do plano P10 e módulo UCF-M20 no contrato
+    let p10 = contract["planes"]
+        .as_array()
+        .expect("planes deve ser array")
+        .iter()
+        .find(|p| p.get("plane_id").and_then(Value::as_str) == Some("P10"))
+        .expect("plano P10 obrigatório no contrato de interface UCF");
+    assert_eq!(p10["collapses_identity_authority"], false);
+    assert_eq!(p10["collapses_causality_trace"], false);
+    assert_eq!(p10["collapses_ack_completed"], false);
+    assert_eq!(p10["redefines_core_contracts"], false);
+    assert!(
+        p10["ucf_modules"]
+            .as_array()
+            .expect("P10.ucf_modules deve ser array")
+            .iter()
+            .any(|m| m.as_str() == Some("UCF-M20")),
+        "P10 deve mapear UCF-M20"
+    );
+
+    let m20 = contract["ucf_modules"]
+        .as_array()
+        .expect("ucf_modules deve ser array")
+        .iter()
+        .find(|m| m.get("module_id").and_then(Value::as_str) == Some("UCF-M20"))
+        .expect("módulo UCF-M20 obrigatório no contrato de interface UCF");
+    assert_eq!(m20["primary_plane"], "P10");
+    assert_eq!(m20["redefines_core_contracts"], false);
+
+    // 4. Paridade viva com `CanonicalMcpToolCatalog` (P10)
+    let p10_iface = &contract["p10_mcp_adapter_interface"];
+    assert_eq!(p10_iface["plane_id"], "P10");
+    assert_eq!(p10_iface["module_id"], "UCF-M20");
+    assert_eq!(p10_iface["crate_path"], "crates/arkhe-ai-mcp");
+    assert_eq!(p10_iface["catalog_ssot"], "CanonicalMcpToolCatalog");
+
+    let contract_tools: Vec<&str> = p10_iface["canonical_tools"]
+        .as_array()
+        .expect("p10_mcp_adapter_interface.canonical_tools deve ser array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let catalog = CanonicalMcpToolCatalog::canonical();
+    let list_resp = handle_rpc_value(&json!({
+        "jsonrpc": "2.0",
+        "id": 9001,
+        "method": "tools/list"
+    }));
+    let listed_tools: Vec<ToolDefinition> =
+        serde_json::from_value(list_resp["result"]["tools"].clone())
+            .expect("tools/list deve retornar ToolDefinition válidas");
+    assert!(catalog.validate_tools_list(&listed_tools).is_ok());
+    let runtime_tool_refs: Vec<&str> = listed_tools.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(
+        contract_tools, runtime_tool_refs,
+        "catálogo P10 em ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json deve coincidir com CanonicalMcpToolCatalog"
+    );
+
+    // 5. Paridade viva com o AdapterManifest v0.2 embarcado do servidor MCP
+    let embedded = McpServer::validate_embedded_manifest()
+        .expect("AdapterManifest v0.2 embarcado do arkhe-ai-mcp deve ser válido");
+    assert_eq!(
+        embedded.manifest.recovery_profile.timeout_outcome,
+        p10_iface["required_recovery_invariants"]["timeout_outcome"]
+            .as_str()
+            .expect("timeout_outcome")
+    );
+    assert_eq!(
+        embedded.manifest.recovery_profile.unknown_outcome,
+        p10_iface["required_recovery_invariants"]["unknown_outcome"]
+            .as_str()
+            .expect("unknown_outcome")
+    );
+    assert_eq!(
+        embedded
+            .manifest
+            .recovery_profile
+            .acknowledgement_is_terminal,
+        p10_iface["required_recovery_invariants"]["acknowledgement_is_terminal"]
+            .as_bool()
+            .expect("acknowledgement_is_terminal")
+    );
+    assert_eq!(
+        embedded.manifest.recovery_profile.blind_retry_allowed,
+        p10_iface["required_recovery_invariants"]["blind_retry_allowed"]
+            .as_bool()
+            .expect("blind_retry_allowed")
+    );
+}

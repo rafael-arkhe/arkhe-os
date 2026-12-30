@@ -1,0 +1,556 @@
+{
+  "schema_version": "aos.kernel.security.baseline.v0.1",
+  "document_id": "ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1",
+  "version": "0.1.0-draft",
+  "loop_id": "dHi93Ie89Sc",
+  "normative_document_path": "docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md",
+  "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+  "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
+  "kernel_candidate": "Linux 6.18.y LTS",
+  "parallel_non_conflict_ref": "ARKHE-OS-KERNEL-THREAT-MODEL-v0.1",
+  "next_normative_document": "ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1",
+  "normative_state": [
+    "SECURITY_BASELINE_DRAFT",
+    "INVARIANTS_PRESERVED",
+    "THREAT_MAPPING_SPECIFIED",
+    "IMPLEMENTATION_NOT_AUTHORIZED",
+    "TESTS_NOT_RUN",
+    "HOMOLOGATION_NOT_ESTABLISHED",
+    "FREEZE_NOT_AUTHORIZED"
+  ],
+  "prohibitions": {
+    "production_kconfig_generated": false,
+    "patchlevel_frozen": false,
+    "runtime_controls_implemented": false,
+    "invariants_renumbered_or_reduced": false,
+    "threats_renumbered_or_reduced": false
+  },
+  "epistemic_separation": {
+    "normative_baseline": {
+      "status": "SECURITY_BASELINE_DRAFT",
+      "invariants_status": "INVARIANTS_PRESERVED",
+      "threat_mapping_status": "THREAT_MAPPING_SPECIFIED",
+      "description": "Especificação normativa do substrato Linux 6.18.y LTS, 12 campos do manifesto de build, K-I01..K-I12, K-T01..K-T40, pilha de controles, KSB-TC-001..KSB-TC-027, KSB-B01..KSB-B15 e ADR-KSB-001..ADR-KSB-015."
+    },
+    "implementation_evidence": {
+      "status": "PENDING",
+      "authorization": "IMPLEMENTATION_NOT_AUTHORIZED",
+      "execution": "NOT_STARTED",
+      "description": "Nenhum .config de produção, hook de kernel, módulo ou código de enforcement de runtime está autorizado ou implementado."
+    },
+    "verified_conformance": {
+      "status": "PENDING",
+      "tests": "TESTS_NOT_RUN",
+      "homologation": "HOMOLOGATION_NOT_ESTABLISHED",
+      "freeze": "FREEZE_NOT_AUTHORIZED",
+      "forbidden_claims": [
+        "VERIFIED_IN_SCOPE",
+        "HOMOLOGATION_ESTABLISHED",
+        "IMPLEMENTATION_AUTHORIZED",
+        "FREEZE_AUTHORIZED"
+      ],
+      "description": "Conformidade verificada permanece não estabelecida até fechamento dos 15 bloqueios KSB-B01..KSB-B15, execução independente de KSB-TC-001..KSB-TC-027 e emissão de KSB-EV-01..KSB-EV-18."
+    }
+  },
+  "reconciled_documents": [
+    "docs/ARKHE-OS-V0.1-BASELINE.md",
+    "docs/SECURITY.md",
+    "docs/threat-model.md",
+    "docs/contracts/AOS-HW-001.schema.json",
+    "docs/contracts/AOS-BOOT-001.schema.json",
+    "docs/contracts/AOS-AUTH-001.schema.json",
+    "docs/contracts/AOS-EFFECT-001.schema.json",
+    "docs/contracts/AOS-RECOVERY-001.schema.json",
+    "docs/contracts/ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1.md"
+  ],
+  "build_identity_manifest": {
+    "kernel_candidate": "Linux 6.18.y LTS",
+    "patchlevel_frozen": false,
+    "production_kconfig_generated": false,
+    "required_field_count": 12,
+    "fields": [
+      {
+        "id": "KSB-BM-01",
+        "name": "kernel_candidate_series",
+        "value": "Linux 6.18.y LTS",
+        "status": "SPECIFIED_UNFROZEN",
+        "evidence_ref": "KSB-EV-01",
+        "adr_ref": "ADR-KSB-003"
+      },
+      {
+        "id": "KSB-BM-02",
+        "name": "patchlevel_freeze_policy",
+        "value": "UNFROZEN_CANDIDATE_TRACK",
+        "status": "SPECIFIED_UNFROZEN",
+        "evidence_ref": "KSB-EV-01",
+        "adr_ref": "ADR-KSB-003"
+      },
+      {
+        "id": "KSB-BM-03",
+        "name": "upstream_source_uri_and_mirror",
+        "value": null,
+        "status": "PENDING",
+        "evidence_ref": "KSB-EV-01",
+        "adr_ref": "ADR-KSB-003"
+      },
+      {
+        "id": "KSB-BM-04",
+        "name": "source_tree_digest_sha256",
+        "value": null,
+        "status": "PENDING",
+        "evidence_ref": "KSB-EV-01",
+        "adr_ref": "ADR-KSB-003"
+      },
+      {
+        "id": "KSB-BM-05",
+        "name": "patchset_manifest_and_signatures",
+        "value": null,
+        "status": "PENDING",
+        "evidence_ref": "KSB-EV-02",
+        "adr_ref": "ADR-KSB-003"
+      },
+      {
+        "id": "KSB-BM-06",
+        "name": "kconfig_baseline_profile_id",
+        "value": null,
+        "status": "PENDING",
+        "evidence_ref": "KSB-EV-02",
+        "adr_ref": "ADR-KSB-004"
+      },
+      {
+        "id": "KSB-BM-07",
+        "name": "toolchain_identity_and_digests",
+        "value": null,
+        "status": "PENDING",
+        "evidence_ref": "KSB-EV-03",
+        "adr_ref": "ADR-KSB-003"
+      },
+      {
+        "id": "KSB-BM-08",
+        "name": "target_architecture_and_abi",
+        "value": "AOS-HW-REF-001",
+        "status": "PENDING",
+        "evidence_ref": "KSB-EV-03",
+        "adr_ref": "ADR-KSB-001"
+      },
+      {
+        "id": "KSB-BM-09",
+        "name": "reproducible_build_epoch_and_env",
+        "value": null,
+        "status": "PENDING",
+        "evidence_ref": "KSB-EV-03",
+        "adr_ref": "ADR-KSB-014"
+      },
+      {
+        "id": "KSB-BM-10",
+        "name": "signing_key_and_trust_anchor_ref",
+        "value": null,
+        "status": "PENDING",
+        "evidence_ref": "KSB-EV-04",
+        "adr_ref": "ADR-KSB-002"
+      },
+      {
+        "id": "KSB-BM-11",
+        "name": "artifact_output_digests",
+        "value": null,
+        "status": "PENDING",
+        "evidence_ref": "KSB-EV-04",
+        "adr_ref": "ADR-KSB-004"
+      },
+      {
+        "id": "KSB-BM-12",
+        "name": "provenance_and_sbom_attestation_ref",
+        "value": null,
+        "status": "PENDING",
+        "evidence_ref": "KSB-EV-05",
+        "adr_ref": "ADR-KSB-015"
+      }
+    ]
+  },
+  "control_stack": [
+    {
+      "id": "KSB-CS-01",
+      "domain": "MAC_LANDLOCK_SECCOMP_NAMESPACES_CGROUPS",
+      "title": "MAC (SELinux/AppArmor) + Landlock + seccomp + namespaces + cgroups",
+      "components": [
+        "SELinux/AppArmor",
+        "Landlock",
+        "seccomp",
+        "namespaces",
+        "cgroups"
+      ],
+      "runtime_implemented": false,
+      "enforcement_status": "SPECIFIED_NOT_IMPLEMENTED",
+      "invariants": [
+        "K-I05",
+        "K-I06"
+      ],
+      "blockers": [
+        "KSB-B05",
+        "KSB-B06",
+        "KSB-B07"
+      ]
+    },
+    {
+      "id": "KSB-CS-02",
+      "domain": "LINUX_VS_ARKHE_CAPABILITIES_BOUNDARY",
+      "title": "Capabilities Linux explicitamente distintas de capabilities Arkhe (AOS-AUTH-001)",
+      "components": [
+        "Linux CAP_*",
+        "AOS-AUTH-001"
+      ],
+      "linux_capabilities_distinct_from_arkhe_auth": true,
+      "arkhe_auth_contract": "AOS-AUTH-001",
+      "runtime_implemented": false,
+      "enforcement_status": "SPECIFIED_NOT_IMPLEMENTED",
+      "invariants": [
+        "K-I07"
+      ],
+      "blockers": [
+        "KSB-B08"
+      ]
+    },
+    {
+      "id": "KSB-CS-03",
+      "domain": "SIGNED_MODULES_AND_POST_BOOT_LOCK",
+      "title": "Módulos assinados e MODULE_LOADING_DISABLED_AFTER_BOOT",
+      "components": [
+        "Signed Kernel Modules",
+        "MODULE_LOADING_DISABLED_AFTER_BOOT"
+      ],
+      "runtime_implemented": false,
+      "enforcement_status": "SPECIFIED_NOT_IMPLEMENTED",
+      "invariants": [
+        "K-I03"
+      ],
+      "blockers": [
+        "KSB-B08"
+      ]
+    },
+    {
+      "id": "KSB-CS-04",
+      "domain": "RESTRICTED_BPF",
+      "title": "BPF restrito",
+      "components": [
+        "unprivileged_bpf_disabled",
+        "bpf_jit_harden",
+        "CAP_BPF restricted"
+      ],
+      "runtime_implemented": false,
+      "enforcement_status": "SPECIFIED_NOT_IMPLEMENTED",
+      "invariants": [
+        "K-I04"
+      ],
+      "blockers": [
+        "KSB-B09"
+      ]
+    },
+    {
+      "id": "KSB-CS-05",
+      "domain": "SECURE_BOOT_MEASURED_BOOT_LOCKDOWN",
+      "title": "Secure Boot / Measured Boot / Lockdown",
+      "components": [
+        "Secure Boot",
+        "Measured Boot",
+        "Lockdown"
+      ],
+      "runtime_implemented": false,
+      "enforcement_status": "SPECIFIED_NOT_IMPLEMENTED",
+      "invariants": [
+        "K-I01",
+        "K-I02",
+        "K-I12"
+      ],
+      "blockers": [
+        "KSB-B02",
+        "KSB-B04"
+      ]
+    },
+    {
+      "id": "KSB-CS-06",
+      "domain": "IOMMU_DMA_PROTECTION",
+      "title": "IOMMU / proteção DMA",
+      "components": [
+        "IOMMU strict",
+        "DMA remapping"
+      ],
+      "runtime_implemented": false,
+      "enforcement_status": "SPECIFIED_NOT_IMPLEMENTED",
+      "invariants": [
+        "K-I08"
+      ],
+      "blockers": [
+        "KSB-B01",
+        "KSB-B10"
+      ]
+    },
+    {
+      "id": "KSB-CS-07",
+      "domain": "SEGREGATED_PRIVILEGED_SERVICES",
+      "title": "Serviços privilegiados segregados",
+      "components": [
+        "Least-privilege user-space services",
+        "Authenticated IPC"
+      ],
+      "runtime_implemented": false,
+      "enforcement_status": "SPECIFIED_NOT_IMPLEMENTED",
+      "invariants": [
+        "K-I09"
+      ],
+      "blockers": [
+        "KSB-B11"
+      ]
+    },
+    {
+      "id": "KSB-CS-08",
+      "domain": "LUKS_ENCRYPTED_STORAGE",
+      "title": "LUKS (armazenamento cifrado)",
+      "components": [
+        "LUKS2",
+        "dm-integrity/AEAD",
+        "TPM-bound key sealing"
+      ],
+      "runtime_implemented": false,
+      "enforcement_status": "SPECIFIED_NOT_IMPLEMENTED",
+      "invariants": [
+        "K-I10"
+      ],
+      "blockers": [
+        "KSB-B12"
+      ]
+    },
+    {
+      "id": "KSB-CS-09",
+      "domain": "FAIL_CLOSED_RECOVERY_AND_ANTI_REPLAY",
+      "title": "Recuperação fail-closed e anti-replay (alinhada a AOS-RECOVERY-001)",
+      "components": [
+        "Fail-closed BOOT_BLOCKED/RECOVERY/CONTAINMENT",
+        "Anti-replay/Anti-rollback",
+        "AOS-RECOVERY-001"
+      ],
+      "recovery_contract": "AOS-RECOVERY-001",
+      "runtime_implemented": false,
+      "enforcement_status": "SPECIFIED_NOT_IMPLEMENTED",
+      "invariants": [
+        "K-I11",
+        "K-I12"
+      ],
+      "blockers": [
+        "KSB-B13",
+        "KSB-B14",
+        "KSB-B15"
+      ]
+    }
+  ],
+  "invariants": [
+    {
+      "id": "K-I01",
+      "name": "Cadeia de Boot Verificada e Medida",
+      "controls": ["KSB-CS-05"],
+      "threats": ["K-T01", "K-T02", "K-T03", "K-T04"],
+      "tests": ["KSB-TC-001", "KSB-TC-002", "KSB-TC-003"]
+    },
+    {
+      "id": "K-I02",
+      "name": "Integridade e Confidencialidade de Kernel em Runtime (Lockdown)",
+      "controls": ["KSB-CS-05"],
+      "threats": ["K-T05", "K-T06", "K-T07"],
+      "tests": ["KSB-TC-004", "KSB-TC-005"]
+    },
+    {
+      "id": "K-I03",
+      "name": "Módulos Assinados e MODULE_LOADING_DISABLED_AFTER_BOOT",
+      "controls": ["KSB-CS-03"],
+      "threats": ["K-T08", "K-T09", "K-T10"],
+      "tests": ["KSB-TC-006", "KSB-TC-007"]
+    },
+    {
+      "id": "K-I04",
+      "name": "Restrição Estrita de BPF",
+      "controls": ["KSB-CS-04"],
+      "threats": ["K-T11", "K-T12", "K-T13"],
+      "tests": ["KSB-TC-008", "KSB-TC-009"]
+    },
+    {
+      "id": "K-I05",
+      "name": "Confinamento Obrigatório em Camadas (MAC + Landlock + seccomp)",
+      "controls": ["KSB-CS-01"],
+      "threats": ["K-T14", "K-T15", "K-T16", "K-T17"],
+      "tests": ["KSB-TC-010", "KSB-TC-011", "KSB-TC-012"]
+    },
+    {
+      "id": "K-I06",
+      "name": "Isolamento de namespaces e Contenção por cgroups",
+      "controls": ["KSB-CS-01"],
+      "threats": ["K-T18", "K-T19", "K-T20", "K-T21"],
+      "tests": ["KSB-TC-013", "KSB-TC-014"]
+    },
+    {
+      "id": "K-I07",
+      "name": "Separação Estrita entre Capabilities Linux e Capabilities Arkhe (AOS-AUTH-001)",
+      "controls": ["KSB-CS-02"],
+      "threats": ["K-T22", "K-T23", "K-T24"],
+      "tests": ["KSB-TC-015", "KSB-TC-016"]
+    },
+    {
+      "id": "K-I08",
+      "name": "Proteção de Memória e DMA por IOMMU",
+      "controls": ["KSB-CS-06"],
+      "threats": ["K-T25", "K-T26", "K-T27"],
+      "tests": ["KSB-TC-017", "KSB-TC-018"]
+    },
+    {
+      "id": "K-I09",
+      "name": "Segregação de Serviços Privilegiados",
+      "controls": ["KSB-CS-07"],
+      "threats": ["K-T28", "K-T29", "K-T30"],
+      "tests": ["KSB-TC-019", "KSB-TC-020"]
+    },
+    {
+      "id": "K-I10",
+      "name": "Armazenamento Persistente Cifrado e Autenticado (LUKS)",
+      "controls": ["KSB-CS-08"],
+      "threats": ["K-T31", "K-T32", "K-T33"],
+      "tests": ["KSB-TC-021", "KSB-TC-022"]
+    },
+    {
+      "id": "K-I11",
+      "name": "Recuperação Fail-Closed e Anti-Replay (AOS-RECOVERY-001)",
+      "controls": ["KSB-CS-09"],
+      "threats": ["K-T34", "K-T35", "K-T36", "K-T37"],
+      "tests": ["KSB-TC-023", "KSB-TC-024", "KSB-TC-025"]
+    },
+    {
+      "id": "K-I12",
+      "name": "Identidade de Build Auditável e Disciplina Epistêmica",
+      "controls": ["KSB-CS-05", "KSB-CS-09"],
+      "threats": ["K-T38", "K-T39", "K-T40"],
+      "tests": ["KSB-TC-026", "KSB-TC-027"]
+    }
+  ],
+  "threats": [
+    {"id": "K-T01", "domain": "Boot/Firmware", "invariants": ["K-I01"], "controls": ["KSB-CS-05"], "tests": ["KSB-TC-001"]},
+    {"id": "K-T02", "domain": "Boot/Firmware", "invariants": ["K-I01"], "controls": ["KSB-CS-05"], "tests": ["KSB-TC-001", "KSB-TC-002"]},
+    {"id": "K-T03", "domain": "Boot/Firmware", "invariants": ["K-I01"], "controls": ["KSB-CS-05"], "tests": ["KSB-TC-002", "KSB-TC-003"]},
+    {"id": "K-T04", "domain": "Boot/Firmware", "invariants": ["K-I01"], "controls": ["KSB-CS-05"], "tests": ["KSB-TC-003"]},
+    {"id": "K-T05", "domain": "Lockdown/Runtime", "invariants": ["K-I02"], "controls": ["KSB-CS-05"], "tests": ["KSB-TC-004"]},
+    {"id": "K-T06", "domain": "Lockdown/Runtime", "invariants": ["K-I02"], "controls": ["KSB-CS-05"], "tests": ["KSB-TC-004", "KSB-TC-005"]},
+    {"id": "K-T07", "domain": "Lockdown/Runtime", "invariants": ["K-I02"], "controls": ["KSB-CS-05"], "tests": ["KSB-TC-005"]},
+    {"id": "K-T08", "domain": "Módulos", "invariants": ["K-I03"], "controls": ["KSB-CS-03"], "tests": ["KSB-TC-006"]},
+    {"id": "K-T09", "domain": "Módulos", "invariants": ["K-I03"], "controls": ["KSB-CS-03"], "tests": ["KSB-TC-007"]},
+    {"id": "K-T10", "domain": "Módulos", "invariants": ["K-I03", "K-I11"], "controls": ["KSB-CS-03", "KSB-CS-09"], "tests": ["KSB-TC-006", "KSB-TC-024"]},
+    {"id": "K-T11", "domain": "BPF", "invariants": ["K-I04"], "controls": ["KSB-CS-04"], "tests": ["KSB-TC-008"]},
+    {"id": "K-T12", "domain": "BPF", "invariants": ["K-I04"], "controls": ["KSB-CS-04"], "tests": ["KSB-TC-008", "KSB-TC-009"]},
+    {"id": "K-T13", "domain": "BPF", "invariants": ["K-I04"], "controls": ["KSB-CS-04"], "tests": ["KSB-TC-009"]},
+    {"id": "K-T14", "domain": "Confinamento", "invariants": ["K-I05"], "controls": ["KSB-CS-01"], "tests": ["KSB-TC-010"]},
+    {"id": "K-T15", "domain": "Confinamento", "invariants": ["K-I05"], "controls": ["KSB-CS-01"], "tests": ["KSB-TC-011"]},
+    {"id": "K-T16", "domain": "Confinamento", "invariants": ["K-I05"], "controls": ["KSB-CS-01"], "tests": ["KSB-TC-012"]},
+    {"id": "K-T17", "domain": "Confinamento", "invariants": ["K-I05"], "controls": ["KSB-CS-01"], "tests": ["KSB-TC-012"]},
+    {"id": "K-T18", "domain": "Isolamento", "invariants": ["K-I06"], "controls": ["KSB-CS-01"], "tests": ["KSB-TC-013"]},
+    {"id": "K-T19", "domain": "Isolamento", "invariants": ["K-I06"], "controls": ["KSB-CS-01"], "tests": ["KSB-TC-013"]},
+    {"id": "K-T20", "domain": "Isolamento", "invariants": ["K-I06"], "controls": ["KSB-CS-01"], "tests": ["KSB-TC-014"]},
+    {"id": "K-T21", "domain": "Isolamento", "invariants": ["K-I06"], "controls": ["KSB-CS-01"], "tests": ["KSB-TC-014"]},
+    {"id": "K-T22", "domain": "Capabilities", "invariants": ["K-I07"], "controls": ["KSB-CS-02"], "tests": ["KSB-TC-015"]},
+    {"id": "K-T23", "domain": "Capabilities", "invariants": ["K-I07"], "controls": ["KSB-CS-02"], "tests": ["KSB-TC-016"]},
+    {"id": "K-T24", "domain": "Capabilities", "invariants": ["K-I07", "K-I09"], "controls": ["KSB-CS-02", "KSB-CS-07"], "tests": ["KSB-TC-015", "KSB-TC-019"]},
+    {"id": "K-T25", "domain": "IOMMU/DMA", "invariants": ["K-I08"], "controls": ["KSB-CS-06"], "tests": ["KSB-TC-017"]},
+    {"id": "K-T26", "domain": "IOMMU/DMA", "invariants": ["K-I08"], "controls": ["KSB-CS-06"], "tests": ["KSB-TC-018"]},
+    {"id": "K-T27", "domain": "IOMMU/DMA", "invariants": ["K-I08", "K-I01"], "controls": ["KSB-CS-06", "KSB-CS-05"], "tests": ["KSB-TC-017", "KSB-TC-018"]},
+    {"id": "K-T28", "domain": "Serviços", "invariants": ["K-I09"], "controls": ["KSB-CS-07"], "tests": ["KSB-TC-019"]},
+    {"id": "K-T29", "domain": "Serviços", "invariants": ["K-I09"], "controls": ["KSB-CS-07"], "tests": ["KSB-TC-020"]},
+    {"id": "K-T30", "domain": "Serviços", "invariants": ["K-I09", "K-I05"], "controls": ["KSB-CS-07", "KSB-CS-01"], "tests": ["KSB-TC-020"]},
+    {"id": "K-T31", "domain": "Armazenamento", "invariants": ["K-I10"], "controls": ["KSB-CS-08"], "tests": ["KSB-TC-021"]},
+    {"id": "K-T32", "domain": "Armazenamento", "invariants": ["K-I10"], "controls": ["KSB-CS-08"], "tests": ["KSB-TC-022"]},
+    {"id": "K-T33", "domain": "Armazenamento", "invariants": ["K-I10", "K-I01"], "controls": ["KSB-CS-08", "KSB-CS-05"], "tests": ["KSB-TC-021", "KSB-TC-022"]},
+    {"id": "K-T34", "domain": "Recuperação", "invariants": ["K-I11"], "controls": ["KSB-CS-09"], "tests": ["KSB-TC-023"]},
+    {"id": "K-T35", "domain": "Recuperação", "invariants": ["K-I11"], "controls": ["KSB-CS-09"], "tests": ["KSB-TC-024"]},
+    {"id": "K-T36", "domain": "Recuperação", "invariants": ["K-I11"], "controls": ["KSB-CS-09"], "tests": ["KSB-TC-024", "KSB-TC-025"]},
+    {"id": "K-T37", "domain": "Recuperação", "invariants": ["K-I11"], "controls": ["KSB-CS-09"], "tests": ["KSB-TC-025"]},
+    {"id": "K-T38", "domain": "Build/Supply Chain", "invariants": ["K-I12"], "controls": ["KSB-CS-05", "KSB-CS-09"], "tests": ["KSB-TC-026"]},
+    {"id": "K-T39", "domain": "Build/Supply Chain", "invariants": ["K-I12"], "controls": ["KSB-CS-05", "KSB-CS-09"], "tests": ["KSB-TC-026", "KSB-TC-027"]},
+    {"id": "K-T40", "domain": "Epistêmico", "invariants": ["K-I12"], "controls": ["KSB-CS-09"], "tests": ["KSB-TC-027"]}
+  ],
+  "test_suite": [
+    {"id": "KSB-TC-001", "status": "NOT_RUN", "invariants": ["K-I01"], "threats": ["K-T01", "K-T02"], "controls": ["KSB-CS-05"]},
+    {"id": "KSB-TC-002", "status": "NOT_RUN", "invariants": ["K-I01"], "threats": ["K-T02", "K-T03"], "controls": ["KSB-CS-05"]},
+    {"id": "KSB-TC-003", "status": "NOT_RUN", "invariants": ["K-I01"], "threats": ["K-T03", "K-T04"], "controls": ["KSB-CS-05"]},
+    {"id": "KSB-TC-004", "status": "NOT_RUN", "invariants": ["K-I02"], "threats": ["K-T05", "K-T06"], "controls": ["KSB-CS-05"]},
+    {"id": "KSB-TC-005", "status": "NOT_RUN", "invariants": ["K-I02"], "threats": ["K-T06", "K-T07"], "controls": ["KSB-CS-05"]},
+    {"id": "KSB-TC-006", "status": "NOT_RUN", "invariants": ["K-I03"], "threats": ["K-T08", "K-T10"], "controls": ["KSB-CS-03"]},
+    {"id": "KSB-TC-007", "status": "NOT_RUN", "invariants": ["K-I03"], "threats": ["K-T09"], "controls": ["KSB-CS-03"]},
+    {"id": "KSB-TC-008", "status": "NOT_RUN", "invariants": ["K-I04"], "threats": ["K-T11", "K-T12"], "controls": ["KSB-CS-04"]},
+    {"id": "KSB-TC-009", "status": "NOT_RUN", "invariants": ["K-I04"], "threats": ["K-T12", "K-T13"], "controls": ["KSB-CS-04"]},
+    {"id": "KSB-TC-010", "status": "NOT_RUN", "invariants": ["K-I05"], "threats": ["K-T14"], "controls": ["KSB-CS-01"]},
+    {"id": "KSB-TC-011", "status": "NOT_RUN", "invariants": ["K-I05"], "threats": ["K-T15"], "controls": ["KSB-CS-01"]},
+    {"id": "KSB-TC-012", "status": "NOT_RUN", "invariants": ["K-I05"], "threats": ["K-T16", "K-T17"], "controls": ["KSB-CS-01"]},
+    {"id": "KSB-TC-013", "status": "NOT_RUN", "invariants": ["K-I06"], "threats": ["K-T18", "K-T19"], "controls": ["KSB-CS-01"]},
+    {"id": "KSB-TC-014", "status": "NOT_RUN", "invariants": ["K-I06"], "threats": ["K-T20", "K-T21"], "controls": ["KSB-CS-01"]},
+    {"id": "KSB-TC-015", "status": "NOT_RUN", "invariants": ["K-I07"], "threats": ["K-T22", "K-T24"], "controls": ["KSB-CS-02"]},
+    {"id": "KSB-TC-016", "status": "NOT_RUN", "invariants": ["K-I07"], "threats": ["K-T23"], "controls": ["KSB-CS-02"]},
+    {"id": "KSB-TC-017", "status": "NOT_RUN", "invariants": ["K-I08"], "threats": ["K-T25", "K-T27"], "controls": ["KSB-CS-06"]},
+    {"id": "KSB-TC-018", "status": "NOT_RUN", "invariants": ["K-I08"], "threats": ["K-T26", "K-T27"], "controls": ["KSB-CS-06"]},
+    {"id": "KSB-TC-019", "status": "NOT_RUN", "invariants": ["K-I09"], "threats": ["K-T24", "K-T28"], "controls": ["KSB-CS-07"]},
+    {"id": "KSB-TC-020", "status": "NOT_RUN", "invariants": ["K-I09"], "threats": ["K-T29", "K-T30"], "controls": ["KSB-CS-07"]},
+    {"id": "KSB-TC-021", "status": "NOT_RUN", "invariants": ["K-I10"], "threats": ["K-T31", "K-T33"], "controls": ["KSB-CS-08"]},
+    {"id": "KSB-TC-022", "status": "NOT_RUN", "invariants": ["K-I10"], "threats": ["K-T32", "K-T33"], "controls": ["KSB-CS-08"]},
+    {"id": "KSB-TC-023", "status": "NOT_RUN", "invariants": ["K-I11"], "threats": ["K-T34"], "controls": ["KSB-CS-09"]},
+    {"id": "KSB-TC-024", "status": "NOT_RUN", "invariants": ["K-I11"], "threats": ["K-T10", "K-T35", "K-T36"], "controls": ["KSB-CS-09"]},
+    {"id": "KSB-TC-025", "status": "NOT_RUN", "invariants": ["K-I11"], "threats": ["K-T36", "K-T37"], "controls": ["KSB-CS-09"]},
+    {"id": "KSB-TC-026", "status": "NOT_RUN", "invariants": ["K-I12"], "threats": ["K-T38", "K-T39"], "controls": ["KSB-CS-05", "KSB-CS-09"]},
+    {"id": "KSB-TC-027", "status": "NOT_RUN", "invariants": ["K-I12"], "threats": ["K-T39", "K-T40"], "controls": ["KSB-CS-09"]}
+  ],
+  "blockers": [
+    {"id": "KSB-B01", "adr_ref": "ADR-KSB-001", "decision_ref": "D01", "status": "OPEN"},
+    {"id": "KSB-B02", "adr_ref": "ADR-KSB-002", "decision_ref": "D02", "status": "OPEN"},
+    {"id": "KSB-B03", "adr_ref": "ADR-KSB-003", "decision_ref": "D03", "status": "OPEN"},
+    {"id": "KSB-B04", "adr_ref": "ADR-KSB-004", "decision_ref": "D04", "status": "OPEN"},
+    {"id": "KSB-B05", "adr_ref": "ADR-KSB-005", "decision_ref": "D05", "status": "OPEN"},
+    {"id": "KSB-B06", "adr_ref": "ADR-KSB-006", "decision_ref": "D06", "status": "OPEN"},
+    {"id": "KSB-B07", "adr_ref": "ADR-KSB-007", "decision_ref": "D07", "status": "OPEN"},
+    {"id": "KSB-B08", "adr_ref": "ADR-KSB-008", "decision_ref": "D08", "status": "OPEN"},
+    {"id": "KSB-B09", "adr_ref": "ADR-KSB-009", "decision_ref": "D09", "status": "OPEN"},
+    {"id": "KSB-B10", "adr_ref": "ADR-KSB-010", "decision_ref": "D10", "status": "OPEN"},
+    {"id": "KSB-B11", "adr_ref": "ADR-KSB-011", "decision_ref": "D11", "status": "OPEN"},
+    {"id": "KSB-B12", "adr_ref": "ADR-KSB-012", "decision_ref": "D12", "status": "OPEN"},
+    {"id": "KSB-B13", "adr_ref": "ADR-KSB-013", "decision_ref": "D13", "status": "OPEN"},
+    {"id": "KSB-B14", "adr_ref": "ADR-KSB-014", "decision_ref": "D14", "status": "OPEN"},
+    {"id": "KSB-B15", "adr_ref": "ADR-KSB-015", "decision_ref": "D15", "status": "OPEN"}
+  ],
+  "pending_adrs": [
+    {"id": "ADR-KSB-001", "decision_ref": "D01", "blocker_ref": "KSB-B01", "status": "PENDING"},
+    {"id": "ADR-KSB-002", "decision_ref": "D02", "blocker_ref": "KSB-B02", "status": "PENDING"},
+    {"id": "ADR-KSB-003", "decision_ref": "D03", "blocker_ref": "KSB-B03", "status": "PENDING"},
+    {"id": "ADR-KSB-004", "decision_ref": "D04", "blocker_ref": "KSB-B04", "status": "PENDING"},
+    {"id": "ADR-KSB-005", "decision_ref": "D05", "blocker_ref": "KSB-B05", "status": "PENDING"},
+    {"id": "ADR-KSB-006", "decision_ref": "D06", "blocker_ref": "KSB-B06", "status": "PENDING"},
+    {"id": "ADR-KSB-007", "decision_ref": "D07", "blocker_ref": "KSB-B07", "status": "PENDING"},
+    {"id": "ADR-KSB-008", "decision_ref": "D08", "blocker_ref": "KSB-B08", "status": "PENDING"},
+    {"id": "ADR-KSB-009", "decision_ref": "D09", "blocker_ref": "KSB-B09", "status": "PENDING"},
+    {"id": "ADR-KSB-010", "decision_ref": "D10", "blocker_ref": "KSB-B10", "status": "PENDING"},
+    {"id": "ADR-KSB-011", "decision_ref": "D11", "blocker_ref": "KSB-B11", "status": "PENDING"},
+    {"id": "ADR-KSB-012", "decision_ref": "D12", "blocker_ref": "KSB-B12", "status": "PENDING"},
+    {"id": "ADR-KSB-013", "decision_ref": "D13", "blocker_ref": "KSB-B13", "status": "PENDING"},
+    {"id": "ADR-KSB-014", "decision_ref": "D14", "blocker_ref": "KSB-B14", "status": "PENDING"},
+    {"id": "ADR-KSB-015", "decision_ref": "D15", "blocker_ref": "KSB-B15", "status": "PENDING"}
+  ],
+  "evidence_artifacts": [
+    {"id": "KSB-EV-01", "epistemic_layer": "IMPLEMENTATION_EVIDENCE", "status": "PENDING"},
+    {"id": "KSB-EV-02", "epistemic_layer": "IMPLEMENTATION_EVIDENCE", "status": "PENDING"},
+    {"id": "KSB-EV-03", "epistemic_layer": "IMPLEMENTATION_EVIDENCE", "status": "PENDING"},
+    {"id": "KSB-EV-04", "epistemic_layer": "IMPLEMENTATION_EVIDENCE", "status": "PENDING"},
+    {"id": "KSB-EV-05", "epistemic_layer": "IMPLEMENTATION_EVIDENCE", "status": "PENDING"},
+    {"id": "KSB-EV-06", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-07", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-08", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-09", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-10", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-11", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-12", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-13", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-14", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-15", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-16", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-17", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"},
+    {"id": "KSB-EV-18", "epistemic_layer": "VERIFIED_CONFORMANCE", "status": "PENDING"}
+  ]
+}

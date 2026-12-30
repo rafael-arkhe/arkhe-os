@@ -602,6 +602,31 @@ def compute_effect_hash(rec_raw: bytes) -> bytes:
     return hashlib.sha256(EFFECT_DOMAIN + b"\x00" + preimage).digest()
 
 
+def _reject_non_finite_constant(token: str) -> Any:
+    fail(
+        "REJECTED_NON_FINITE_NUMBER",
+        f"constante numérica não finita proibida em JSON: '{token}'",
+    )
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            fail("REJECTED_DUPLICATE_KEY", f"chave duplicada em JSON: '{key}'")
+        out[key] = value
+    return out
+
+
+def _loads_strict_json(raw: str) -> Any:
+    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
+    return json.loads(
+        raw,
+        object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_non_finite_constant,
+    )
+
+
 def _detect_rustc_version(repo_root: Path) -> str:
     try:
         proc = subprocess.run(
@@ -721,7 +746,7 @@ def validate_blockers_closure(repo_root: Path, actual_cddl_sha256: str) -> dict[
     raw = closure_path.read_bytes()
     closure_sha256 = hashlib.sha256(raw).hexdigest()
     try:
-        doc = json.loads(raw.decode("utf-8"))
+        doc = _loads_strict_json(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         fail("ERR_BLOCKERS_CLOSURE_JSON", f"JSON inválido em {closure_path}: {exc}")
 
@@ -803,14 +828,14 @@ def verify_all(
     vectors_bytes = vectors_path.read_bytes()
     vectors_sha256 = hashlib.sha256(vectors_bytes).hexdigest()
     vectors_file_sha256 = vectors_sha256
-    vectors = json.loads(vectors_bytes.decode("utf-8"))
+    vectors = _loads_strict_json(vectors_bytes.decode("utf-8"))
     if vectors["cddl_reference"]["cddl_sha256"] != actual_cddl_sha256:
         fail("ERR_CDDL_SHA256_SYNC", "aos-cp-vectors-v0.1.json diverge de cddl_sha256")
 
     fixtures_bytes = fixtures_path.read_bytes()
     fixtures_sha256 = hashlib.sha256(fixtures_bytes).hexdigest()
     fixtures_file_sha256 = fixtures_sha256
-    fixtures_doc = json.loads(fixtures_bytes.decode("utf-8"))
+    fixtures_doc = _loads_strict_json(fixtures_bytes.decode("utf-8"))
     if fixtures_doc["canonical_digests"]["cddl_sha256"] != actual_cddl_sha256:
         fail("ERR_CDDL_SHA256_SYNC", "aos-cp-fixtures-v0.1.json diverge de cddl_sha256")
 

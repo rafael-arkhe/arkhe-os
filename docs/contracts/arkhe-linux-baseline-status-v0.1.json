@@ -1,0 +1,297 @@
+{
+  "contract_id": "ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1",
+  "schema_version": "aos.arkhe-linux.baseline-status.v0.1",
+  "contract_version": "0.1.0",
+  "phase": "F0",
+  "epistemic_status": "ARCHITECTURE_DRAFT_NOT_AUTHORIZED",
+  "repository": "rafael-arkhe/arkhe-os",
+  "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+  "document_path": "docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md",
+  "manifest_path": "docs/contracts/arkhe-linux-baseline-status-v0.1.json",
+  "audit_baseline_commit": "be35fb4",
+  "pr_stage": "PR1_ARCHITECTURE_AND_MANIFEST_ONLY",
+  "counts": {
+    "lock_states": 12,
+    "invariants": 12,
+    "blockers": 10,
+    "variants": 5
+  },
+  "lock_states": {
+    "PHASE_F0_STATUS": "SPECIFIED_DRAFT",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
+    "BUILD": "NOT_AUTHORIZED",
+    "ISO_GENERATION": "NOT_AUTHORIZED",
+    "BOOTABLE_IMAGE": "NOT_BUILT",
+    "BASE_DISTRO_SELECTION": "NOT_SELECTED",
+    "HARDWARE_TARGET": "NOT_SELECTED",
+    "PACKAGE_REPO": "NOT_GENERATED",
+    "SIGNING_KEYS": "NOT_GENERATED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED"
+  },
+  "invariants": [
+    {
+      "id": "AL-I01",
+      "title": "Honestidade epistêmica e travas de ciclo de vida",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B01",
+        "AL-B02",
+        "AL-B10"
+      ]
+    },
+    {
+      "id": "AL-I02",
+      "title": "Fidelidade da mídia ISO ao código real",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B02"
+      ]
+    },
+    {
+      "id": "AL-I03",
+      "title": "Neutralidade de distribuição base na Fase F0",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B01",
+        "AL-B03"
+      ]
+    },
+    {
+      "id": "AL-I04",
+      "title": "Preservação do substrato oficial Linux LTS",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B03",
+        "AL-B08",
+        "AL-B09"
+      ]
+    },
+    {
+      "id": "AL-I05",
+      "title": "Cadeia de boot verificada e falha fechada",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B05"
+      ]
+    },
+    {
+      "id": "AL-I06",
+      "title": "Rootfs imutável e rollback atômico A/B",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B06"
+      ]
+    },
+    {
+      "id": "AL-I07",
+      "title": "Reprodutibilidade bit-a-bit e proveniência verificável",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B04"
+      ]
+    },
+    {
+      "id": "AL-I08",
+      "title": "Cadeia de assinatura e confiança de pacotes",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B07"
+      ]
+    },
+    {
+      "id": "AL-I09",
+      "title": "Contenção mínima por processo e endurecimento systemd/LSM",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B08"
+      ]
+    },
+    {
+      "id": "AL-I10",
+      "title": "Fronteira de autoridade AOS em espaço de usuário",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B09"
+      ]
+    },
+    {
+      "id": "AL-I11",
+      "title": "Variantes regidas por políticas de segurança, não cosmética",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B08",
+        "AL-B09"
+      ]
+    },
+    {
+      "id": "AL-I12",
+      "title": "Paridade documento <-> manifesto JSON e verificação independente",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B01",
+        "AL-B10"
+      ]
+    }
+  ],
+  "variants": [
+    {
+      "id": "AL-VAR-01",
+      "slug": "arkhe-linux-core-minimal",
+      "status": "SPECIFIED_DRAFT_NOT_BUILT",
+      "rfc0001_mapping": "BASE_MINIMA_UNIFICADA",
+      "summary": "Base mínima headless para nós embarcados, VMs e substrato comum das demais variantes."
+    },
+    {
+      "id": "AL-VAR-02",
+      "slug": "arkhe-linux-server-node",
+      "status": "SPECIFIED_DRAFT_NOT_BUILT",
+      "rfc0001_mapping": "Writer",
+      "summary": "Nó servidor de produção para execução de serviços Arkhe-OS e registro encadeado no WormGraph."
+    },
+    {
+      "id": "AL-VAR-03",
+      "slug": "arkhe-linux-verifier-observer",
+      "status": "SPECIFIED_DRAFT_NOT_BUILT",
+      "rfc0001_mapping": "Observer",
+      "summary": "Estação ou mídia somente leitura dedicada a verificação offline, auditoria regulatória e conferência de provas."
+    },
+    {
+      "id": "AL-VAR-04",
+      "slug": "arkhe-linux-workstation-dev",
+      "status": "SPECIFIED_DRAFT_NOT_BUILT",
+      "rfc0001_mapping": "Validator",
+      "summary": "Ambiente controlado para desenvolvimento, validação de pacotes, testes de reprodutibilidade e CI/CD."
+    },
+    {
+      "id": "AL-VAR-05",
+      "slug": "arkhe-linux-custody-hardened",
+      "status": "SPECIFIED_DRAFT_NOT_BUILT",
+      "rfc0001_mapping": "Custody",
+      "summary": "Perfil endurecido de custódia de chaves e operações críticas com isolamento de hardware (HSM/TPM)."
+    }
+  ],
+  "blockers": [
+    {
+      "id": "AL-B01",
+      "title": "Reconciliação normativa com RFC-0001 e suíte de paridade (PR 2)",
+      "status": "OPEN",
+      "invariants": [
+        "AL-I01",
+        "AL-I03",
+        "AL-I12"
+      ]
+    },
+    {
+      "id": "AL-B02",
+      "title": "Correção de divergência de ISO bootável em PC_INSTALLATION.md",
+      "status": "OPEN",
+      "invariants": [
+        "AL-I01",
+        "AL-I02"
+      ]
+    },
+    {
+      "id": "AL-B03",
+      "title": "Decisão formal de distribuição base Linux upstream",
+      "status": "OPEN",
+      "invariants": [
+        "AL-I03",
+        "AL-I04"
+      ]
+    },
+    {
+      "id": "AL-B04",
+      "title": "Contrato de build reproduzível, SBOM e proveniência offline",
+      "status": "OPEN",
+      "invariants": [
+        "AL-I07"
+      ]
+    },
+    {
+      "id": "AL-B05",
+      "title": "Contrato de cadeia de boot verificada (UEFI/UKI/dm-verity/TPM)",
+      "status": "OPEN",
+      "invariants": [
+        "AL-I05"
+      ]
+    },
+    {
+      "id": "AL-B06",
+      "title": "Arquitetura de rootfs imutável e atualização atômica A/B com rollback",
+      "status": "OPEN",
+      "invariants": [
+        "AL-I06"
+      ]
+    },
+    {
+      "id": "AL-B07",
+      "title": "Arquitetura de assinatura, custódia de chaves e repositório de pacotes",
+      "status": "OPEN",
+      "invariants": [
+        "AL-I08"
+      ]
+    },
+    {
+      "id": "AL-B08",
+      "title": "Perfis de contenção Landlock, seccomp, LSM e unidades systemd",
+      "status": "OPEN",
+      "invariants": [
+        "AL-I04",
+        "AL-I09",
+        "AL-I11"
+      ]
+    },
+    {
+      "id": "AL-B09",
+      "title": "Integração da camada de confiança AOS-AUTH/EFFECT/RECOVERY em userspace",
+      "status": "OPEN",
+      "invariants": [
+        "AL-I04",
+        "AL-I10",
+        "AL-I11"
+      ]
+    },
+    {
+      "id": "AL-B10",
+      "title": "Portão de verificação independente e homologação da distribuição",
+      "status": "OPEN",
+      "invariants": [
+        "AL-I01",
+        "AL-I12"
+      ]
+    }
+  ],
+  "baseline_audit_conflicts": [
+    {
+      "id": "AL-AUDIT-01",
+      "commit": "be35fb4",
+      "target_path": "docs/rfcs/RFC-0001-ArkheOS-Distro.md",
+      "conflict_type": "PREMATURE_BASE_DISTRO_AND_TERMINOLOGY_DIVERGENCE",
+      "summary": "RFC-0001 declara Debian 13 (Trixie) como base aceita em ADR-0003 e adota nomenclatura divergente para o substrato de kernel, conflitando com BASE_DISTRO_SELECTION=NOT_SELECTED e ARKHE-OS / LINUX-KERNEL-SUBSTRATE.",
+      "remediation_pr": "PR2",
+      "status": "OPEN_DEFERRED_TO_PR2"
+    },
+    {
+      "id": "AL-AUDIT-02",
+      "commit": "be35fb4",
+      "target_path": "docs/PC_INSTALLATION.md",
+      "evidence_path": "crates/arkhe-iso/src/builder.rs",
+      "conflict_type": "NON_EXISTENT_BOOTABLE_ISO_CLAIM",
+      "summary": "docs/PC_INSTALLATION.md (§3) alega criação de ISO bootável bare-metal com Limine/Ventoy para USB/QEMU, mas crates/arkhe-iso/src/builder.rs gera apenas um volume ISO 9660 mínimo de 21 setores explicitamente não bootável.",
+      "remediation_pr": "PR2",
+      "status": "OPEN_DEFERRED_TO_PR2"
+    }
+  ],
+  "deferred_scope": {
+    "target_pr": "PR2",
+    "status": "DEFERRED_TO_PR2",
+    "consumer_test_path": "tests/test_arkhe_linux_distribution_architecture.py",
+    "superseding_notice_targets": [
+      "docs/rfcs/RFC-0001-ArkheOS-Distro.md",
+      "docs/PC_INSTALLATION.md"
+    ],
+    "rationale": "Respeita o guardrail mecânico de <= 2 arquivos novos por PR e a precedência de interface/contrato antes do teste consumidor."
+  }
+}

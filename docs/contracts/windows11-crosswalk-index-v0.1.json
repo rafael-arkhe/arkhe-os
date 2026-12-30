@@ -23,11 +23,11 @@
   "deferred_scope_reconciliation": {
     "source_artifact": "docs/contracts/windows11-blockers-status-v0.1.json",
     "preserved_field_path": "#/deferred_scope/status",
-    "preserved_target_pr": "PR2",
-    "preserved_value": "DEFERRED_TO_PR2",
+    "preserved_target_pr": "PR2 (#560)",
+    "preserved_value": "RESOLVED_IN_PR560",
     "fulfilled_by_artifact": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
-    "reconciliation_status": "FULFILLED_EXTERNALLY_SOURCE_PRESERVED_READ_ONLY",
-    "rationale": "Preserva windows11-blockers-status-v0.1.json e os testes existentes sem edição (mantendo deferred_scope.status=DEFERRED_TO_PR2 intacto no manifesto original), registrando externamente que o protocolo normativo detalhado de resolução em VM descartável já está publicado em ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md."
+    "reconciliation_status": "FULFILLED_AND_LINKED_IN_SOURCE_MANIFEST",
+    "rationale": "Alinha o índice externo de correspondência ao manifesto docs/contracts/windows11-blockers-status-v0.1.json (atualizado no PR #600 para referenciar diretamente docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md com deferred_scope.status=RESOLVED_IN_PR560 e resolution_blocker_refs), preservando todos os 9 bloqueios CAT-B01..CAT-B09 em OPEN_BLOCKING e as 9 travas epistêmicas intactas."
   },
   "epistemic_policy": {
     "fail_closed_default": true,

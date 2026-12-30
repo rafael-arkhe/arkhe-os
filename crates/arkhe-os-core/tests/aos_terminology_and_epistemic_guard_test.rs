@@ -267,6 +267,178 @@ fn rejects_false_epistemic_promotion_without_homologation_report() {
     assert!(err_freeze.contains("AOS-I20"));
 }
 
+const REQUIRED_ASI_RECONCILIATION_MARKERS: &[&str] = &[
+    "ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1",
+    "SPECIFIED_DRAFT",
+    "TESTS_SPECIFIED_NOT_RUN",
+    "BASELINE_PRESERVED",
+    "NOT_AUTHORIZED",
+    "FREEZE_NOT_AUTHORIZED",
+    "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE",
+];
+
+const REQUIRED_ASI_CORE_CONTRACTS: &[&str] =
+    &["AOS-AUTH-001", "AOS-EFFECT-001", "AOS-RECOVERY-001"];
+
+const REQUIRED_ASI_CLASSIFICATIONS: &[&str] = &[
+    "ALREADY_SATISFIED",
+    "EXTENSION_REQUIRED",
+    "CONFLICT",
+    "UNDEFINED",
+    "NOT_APPLICABLE",
+];
+
+const REQUIRED_ASI_MODULES: &[&str] = &[
+    "`M01`", "`M02`", "`M03`", "`M04`", "`M05`", "`M06`", "`M07`", "`M08`", "`M09`", "`M10`",
+];
+
+const REQUIRED_ASI_BLOCKERS: &[&str] = &[
+    "ASI-B01", "ASI-B02", "ASI-B03", "ASI-B04", "ASI-B05", "ASI-B06", "ASI-B07", "ASI-B08",
+    "ASI-B09", "ASI-B10", "ASI-B11", "ASI-B12", "ASI-B13", "ASI-B14", "ASI-B15",
+];
+
+const REQUIRED_ASI_INVARIANTS: &[&str] = &[
+    "ASI-I01", "ASI-I02", "ASI-I03", "ASI-I04", "ASI-I05", "ASI-I06", "ASI-I07", "ASI-I08",
+    "ASI-I09", "ASI-I10",
+];
+
+fn validate_asi_reconciliation_document(content: &str) -> Result<(), String> {
+    for marker in REQUIRED_ASI_RECONCILIATION_MARKERS {
+        if !content.contains(marker) {
+            return Err(format!(
+                "violação ASI-I10: docs/contracts/ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1.md deve declarar `{marker}`"
+            ));
+        }
+    }
+
+    for contract in REQUIRED_ASI_CORE_CONTRACTS {
+        if !content.contains(contract) {
+            return Err(format!(
+                "reconciliação ASI incompleta: contrato central `{contract}` ausente"
+            ));
+        }
+    }
+
+    for classification in REQUIRED_ASI_CLASSIFICATIONS {
+        if !content.contains(classification) {
+            return Err(format!(
+                "reconciliação ASI incompleta: classificação normativa `{classification}` ausente"
+            ));
+        }
+    }
+
+    for module in REQUIRED_ASI_MODULES {
+        if !content.contains(module) {
+            return Err(format!(
+                "reconciliação ASI incompleta: módulo de Architecture Delta {module} ausente"
+            ));
+        }
+    }
+
+    for blocker in REQUIRED_ASI_BLOCKERS {
+        if !content.contains(blocker) {
+            return Err(format!(
+                "reconciliação ASI incompleta: trava de avanço `{blocker}` ausente"
+            ));
+        }
+    }
+
+    for invariant in REQUIRED_ASI_INVARIANTS {
+        if !content.contains(invariant) {
+            return Err(format!(
+                "reconciliação ASI incompleta: invariante global `{invariant}` ausente"
+            ));
+        }
+    }
+
+    if content.contains("| `TBD` |") {
+        return Err(
+            "reconciliação ASI incompleta: marcador `TBD` residual não é permitido na tabela final"
+                .to_string(),
+        );
+    }
+
+    for (idx, line) in content.lines().enumerate() {
+        let lower = line.to_lowercase();
+        let claims_forbidden_asi_status = lower.contains("asi_safe")
+            || lower.contains("asi-safe")
+            || lower.contains("asi safe")
+            || lower.contains("asi_ready")
+            || line.contains("IMPLEMENTATION_AUTHORIZED")
+            || line.contains("FREEZE_AUTHORIZED");
+
+        if !claims_forbidden_asi_status {
+            continue;
+        }
+
+        if is_epistemic_prohibition_clause(&lower) || has_explicit_terminology_negation(&lower) {
+            continue;
+        }
+
+        return Err(format!(
+            "violação ASI-I10 na linha {}: alegação proibida de ASI_SAFE/ASI_READY ou autorização indevida sem negação explícita: {}",
+            idx + 1,
+            line.trim()
+        ));
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_asi_reconciliation_presence_and_no_asi_safe_claims() {
+    let root = repo_root();
+    let reconciliation_path =
+        root.join("docs/contracts/ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1.md");
+
+    let content = fs::read_to_string(&reconciliation_path).unwrap_or_else(|err| {
+        panic!(
+            "documento canônico obrigatório ausente ou ilegível em {}: {err}",
+            reconciliation_path.display()
+        )
+    });
+
+    validate_asi_reconciliation_document(&content).unwrap_or_else(|err| {
+        panic!(
+            "guarda epistêmica ASI-I10 falhou para {}: {err}",
+            reconciliation_path.display()
+        )
+    });
+}
+
+#[test]
+fn rejects_unnegated_asi_safe_or_asi_ready_claims() {
+    let root = repo_root();
+    let doc = fs::read_to_string(
+        root.join("docs/contracts/ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1.md"),
+    )
+    .expect("documento de reconciliação ASI deve existir");
+
+    let forged_asi_safe = format!("{doc}\n| Status Final | `ASI_SAFE` |\n");
+    let err_safe = validate_asi_reconciliation_document(&forged_asi_safe)
+        .expect_err("guarda ASI-I10 deve rejeitar alegação ASI_SAFE sem proibição explícita");
+    assert!(err_safe.contains("ASI-I10"));
+
+    let forged_asi_ready = format!("{doc}\n| Certificação | `ASI_READY` |\n");
+    let err_ready = validate_asi_reconciliation_document(&forged_asi_ready)
+        .expect_err("guarda ASI-I10 deve rejeitar alegação ASI_READY sem proibição explícita");
+    assert!(err_ready.contains("ASI-I10"));
+}
+
+#[test]
+fn rejects_incomplete_asi_reconciliation_document() {
+    let root = repo_root();
+    let doc = fs::read_to_string(
+        root.join("docs/contracts/ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1.md"),
+    )
+    .expect("documento de reconciliação ASI deve existir");
+
+    let missing_blocker = doc.replace("ASI-B15", "ASI-BXX");
+    let err = validate_asi_reconciliation_document(&missing_blocker)
+        .expect_err("guarda deve rejeitar reconciliação com bloqueio ASI-B15 ausente");
+    assert!(err.contains("ASI-B15"));
+}
+
 #[test]
 fn accepts_epistemic_promotion_only_with_existing_homologation_report() {
     let temp = tempfile::tempdir().expect("falha ao criar diretório temporário");

@@ -2783,6 +2783,29 @@ const REQUIRED_AGI_GO_NON_DUPLICATION_LOOPS: &[&str] = &[
     "eisL3Ou4bH4",
     "u9d5cRrs1Gw",
     "yCnepnbMC1c",
+    "a5wCKwJtJzo",
+];
+
+const CANONICAL_AGI_GO_EPISTEMIC_LADDER: &[&str] = &[
+    "HYPOTHESIS",
+    "SPECIFIED",
+    "IMPLEMENTED",
+    "EXPERIMENTALLY_VALIDATED",
+    "REPLICATED",
+    "INDEPENDENTLY_REPRODUCED",
+];
+
+const CANONICAL_AGI_GO_PLANE_MODULES: &[(&str, &[&str])] = &[
+    ("P10", &["M01", "M02", "M03"]),
+    ("P9", &["M04", "M05", "M06"]),
+    ("P8", &["M07", "M08", "M09"]),
+    ("P7", &["M10", "M11", "M12"]),
+    ("P6", &["M13", "M14", "M15"]),
+    ("P5", &["M16", "M17", "M18"]),
+    ("P4", &["M19", "M20", "M21"]),
+    ("P3", &["M22", "M23", "M24"]),
+    ("P2", &["M25", "M26", "M27"]),
+    ("P1", &["M28", "M29", "M30"]),
 ];
 
 const REQUIRED_AGI_GO_BASELINE_MARKERS: &[&str] = &[
@@ -3096,12 +3119,12 @@ fn validate_agi_go_v01_baseline_and_matrix(
                 .to_string(),
         );
     }
-    if matrix.epistemic_ladder.first().map(String::as_str) != Some("HYPOTHESIS")
-        || matrix.epistemic_ladder.last().map(String::as_str) != Some("INDEPENDENTLY_REPRODUCED")
-    {
-        return Err(
-            "epistemic_ladder deve cobrir HYPOTHESIS -> INDEPENDENTLY_REPRODUCED".to_string(),
-        );
+    let actual_ladder: Vec<&str> = matrix.epistemic_ladder.iter().map(String::as_str).collect();
+    if actual_ladder.as_slice() != CANONICAL_AGI_GO_EPISTEMIC_LADDER {
+        return Err(format!(
+            "epistemic_ladder deve seguir exatamente {:?} (obtido {:?})",
+            CANONICAL_AGI_GO_EPISTEMIC_LADDER, actual_ladder
+        ));
     }
 
     let locks = &matrix.epistemic_locks;
@@ -3125,6 +3148,15 @@ fn validate_agi_go_v01_baseline_and_matrix(
     validate_id_coverage("plano AGI.go", REQUIRED_AGI_GO_PLANES, &plane_ids)?;
     let valid_planes: BTreeSet<&str> = plane_ids.iter().copied().collect();
 
+    let canonical_plane_modules: std::collections::BTreeMap<&str, &[&str]> =
+        CANONICAL_AGI_GO_PLANE_MODULES.iter().copied().collect();
+    let mut canonical_module_plane = std::collections::BTreeMap::new();
+    for (plane_id, expected_modules) in CANONICAL_AGI_GO_PLANE_MODULES {
+        for module_id in *expected_modules {
+            canonical_module_plane.insert(*module_id, *plane_id);
+        }
+    }
+
     let module_ids: Vec<&str> = matrix.modules.iter().map(|m| m.id.as_str()).collect();
     validate_id_coverage("módulo AGI.go", REQUIRED_AGI_GO_MODULES, &module_ids)?;
     for module in &matrix.modules {
@@ -3135,6 +3167,13 @@ fn validate_agi_go_v01_baseline_and_matrix(
             return Err(format!(
                 "módulo {} deve pertencer a um plano válido (P1..P10) e permanecer NOT_AUTHORIZED na Fase F0",
                 module.id
+            ));
+        }
+        let expected_plane = canonical_module_plane.get(module.id.as_str()).copied();
+        if expected_plane != Some(module.plane.as_str()) {
+            return Err(format!(
+                "mapeamento canônico plano/módulo violado: módulo {} deve pertencer ao plano {:?} (obtido `{}`)",
+                module.id, expected_plane, module.plane
             ));
         }
     }
@@ -3419,6 +3458,17 @@ fn validate_agi_go_v01_baseline_and_matrix(
                 ));
             }
         }
+        let expected_modules = canonical_plane_modules
+            .get(plane.id.as_str())
+            .copied()
+            .ok_or_else(|| format!("plano desconhecido `{}`", plane.id))?;
+        let actual_modules: Vec<&str> = plane.modules.iter().map(String::as_str).collect();
+        if actual_modules.as_slice() != expected_modules {
+            return Err(format!(
+                "mapeamento canônico plano/módulo violado no plano {}: esperado {:?}, obtido {:?}",
+                plane.id, expected_modules, actual_modules
+            ));
+        }
     }
 
     let mut go_files = Vec::new();
@@ -3428,6 +3478,33 @@ fn validate_agi_go_v01_baseline_and_matrix(
             "violação AGI-GO-I12 / D-008: código Go proibido detectado sob trava IMPLEMENTATION=NOT_AUTHORIZED: {:?}",
             go_files
         ));
+    }
+
+    for contract in &matrix.logical_contracts {
+        if contract.schema_ref == "pending:F1" {
+            continue;
+        }
+        let rel = Path::new(&contract.schema_ref);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| matches!(c, Component::ParentDir | Component::RootDir))
+        {
+            return Err(format!(
+                "schema_ref inválido para contrato lógico `{}`: `{}`",
+                contract.id, contract.schema_ref
+            ));
+        }
+        let schema_path = scan_root.join(rel);
+        let exists_non_empty = fs::metadata(&schema_path)
+            .map(|meta| meta.is_file() && meta.len() > 0)
+            .unwrap_or(false);
+        if !exists_non_empty {
+            return Err(format!(
+                "schema_ref quebrado para contrato lógico `{}`: arquivo `{}` inexistente ou vazio em disco",
+                contract.id, contract.schema_ref
+            ));
+        }
     }
 
     Ok(())
@@ -3674,6 +3751,66 @@ fn enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock() {
         validate_agi_go_v01_baseline_and_matrix(&missing_inv_doc, &matrix, &root).is_err(),
         "omissão de AGI-GO-I12 no baseline deve falhar fechado"
     );
+
+    // Caso negativo fail-closed: inversão de plano/módulo em `planes` (P3 vs P8)
+    let mut inverted_plane_matrix = matrix.clone();
+    if let Some(p3) = inverted_plane_matrix
+        .planes
+        .iter_mut()
+        .find(|p| p.id == "P3")
+    {
+        p3.modules = vec!["M07".to_string(), "M08".to_string(), "M09".to_string()];
+    }
+    let err_plane_inv =
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &inverted_plane_matrix, &root)
+            .expect_err(
+                "inversão de plano/módulo em planes (P3 contendo M07-M09) deve falhar fechado",
+            );
+    assert!(err_plane_inv.contains("mapeamento canônico plano/módulo violado"));
+
+    // Caso negativo fail-closed: inversão de plano/módulo em `modules` (M22 atribuído a P8)
+    let mut inverted_module_matrix = matrix.clone();
+    if let Some(m22) = inverted_module_matrix
+        .modules
+        .iter_mut()
+        .find(|m| m.id == "M22")
+    {
+        m22.plane = "P8".to_string();
+    }
+    let err_mod_inv =
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &inverted_module_matrix, &root)
+            .expect_err("inversão de plano/módulo em modules (M22 em P8) deve falhar fechado");
+    assert!(err_mod_inv.contains("mapeamento canônico plano/módulo violado"));
+
+    // Caso negativo fail-closed: omissão de a5wCKwJtJzo em non_duplication_boundaries e no baseline
+    let mut missing_polyglot_boundary = matrix.clone();
+    missing_polyglot_boundary
+        .non_duplication_boundaries
+        .retain(|b| b.loop_id != "a5wCKwJtJzo");
+    let err_missing_polyglot_matrix =
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &missing_polyglot_boundary, &root)
+            .expect_err("omissão de a5wCKwJtJzo em non_duplication_boundaries deve falhar fechado");
+    assert!(err_missing_polyglot_matrix.contains("a5wCKwJtJzo"));
+
+    let missing_polyglot_doc = baseline_md.replace("a5wCKwJtJzo", "REDACTED_LOOP");
+    let err_missing_polyglot_doc =
+        validate_agi_go_v01_baseline_and_matrix(&missing_polyglot_doc, &matrix, &root)
+            .expect_err("omissão de a5wCKwJtJzo no baseline deve falhar fechado");
+    assert!(err_missing_polyglot_doc.contains("a5wCKwJtJzo"));
+
+    // Caso negativo fail-closed: schema_ref quebrado em logical_contracts
+    let mut broken_schema_ref_matrix = matrix.clone();
+    if let Some(contract) = broken_schema_ref_matrix
+        .logical_contracts
+        .iter_mut()
+        .find(|c| c.id == "AGI-GO-IDENTITY-LINEAGE-001")
+    {
+        contract.schema_ref = "docs/contracts/AGI-GO-INEXISTENTE-999.schema.json".to_string();
+    }
+    let err_broken_schema =
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &broken_schema_ref_matrix, &root)
+            .expect_err("schema_ref quebrado em logical_contracts deve falhar fechado");
+    assert!(err_broken_schema.contains("schema_ref quebrado"));
 
     // Caso negativo fail-closed: introdução de arquivo .go sob trava F0
     let temp = tempfile::tempdir().expect("falha ao criar diretório temporário");

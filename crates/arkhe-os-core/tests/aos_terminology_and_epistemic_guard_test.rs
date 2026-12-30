@@ -2228,3 +2228,435 @@ fn test_aos_core_conformance_report_hash_parity() {
         "promoção indevida de freeze para AUTHORIZED deve falhar fechado"
     );
 }
+
+fn valid_agi_go_durable_execution_001_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.durable_execution.v1",
+        "contract_id": "AGI-GO-DURABLE-EXECUTION-001",
+        "epistemic_status": "SPECIFIED",
+        "implementation_lock": "NOT_AUTHORIZED",
+        "immutable_contract_refs": {
+            "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "AOS-EFFECT-001": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "AOS-RECOVERY-001": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        },
+        "envelope": {
+            "message_id": "msg-durable-exec-0001",
+            "correlation_id": "corr-durable-exec-0001",
+            "causation_id": "cause-durable-exec-0000",
+            "idempotency_key": "idem-durable-exec-0001-key",
+            "logical_contract": "AGENT_CREATE",
+            "contract_version": "1.0.0",
+            "principal_id": "principal:arkhe-operator-01",
+            "agent_id": "agent:durable-worker-01",
+            "task_id": "task-durable-0001",
+            "capability_ref": "cap:aos-auth-001:exec-0001",
+            "policy_version": "policy-durable-v1.0.0",
+            "payload_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "issued_at_monotonic_ns": 1000000000,
+            "transport_independent": true
+        },
+        "failure_model": {
+            "state": "UNCONFIRMED_OUTCOME",
+            "timeout_is_terminal": false
+        },
+        "task_lifecycle": {
+            "state": "WAITING_EXTERNAL_OP",
+            "cancel_requested_stops_external_effect": false
+        },
+        "external_operation": {
+            "operation_id": "ext-op-0001",
+            "state": "OP_UNCONFIRMED",
+            "aos_effect_state": "UNCONFIRMED",
+            "acknowledged_equals_completed": false,
+            "unconfirmed_requires_reconciliation": true,
+            "blind_retry_allowed": false
+        }
+    })
+}
+
+/// Valida o contrato normativo fechado `AGI-GO-DURABLE-EXECUTION-001` (JSON Schema Draft 2020-12):
+/// trava epistêmica (`SPECIFIED` / `NOT_AUTHORIZED`), `additionalProperties: false` em todos os
+/// objetos, `immutable_contract_refs` (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`),
+/// envelope mínimo de 14 campos para os 18 contratos lógicos (`AGENT_CREATE`..`REPRODUCTION_PACKAGE`),
+/// 10 estados de falha, 10 estados de tarefa e alinhamento dos 13 estados de operação externa aos
+/// 16 `EffectState` de `AOS-EFFECT-001`.
+#[test]
+fn test_agi_go_durable_execution_001_fail_closed_contract() {
+    let schema = load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
+    let auth_schema = load_contract_schema("docs/contracts/AOS-AUTH-001.schema.json");
+    let effect_schema = load_contract_schema("docs/contracts/AOS-EFFECT-001.schema.json");
+    let recovery_schema = load_contract_schema("docs/contracts/AOS-RECOVERY-001.schema.json");
+
+    // 1. Metadados Draft 2020-12, trava epistêmica e fechamento recursivo de objetos.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-DURABLE-EXECUTION-001 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-DURABLE-EXECUTION-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED"),
+        "trava epistêmica SPECIFIED deve ser preservada"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/implementation_lock")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED"),
+        "trava implementation_lock=NOT_AUTHORIZED deve ser preservada"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/go_code_authorized")
+            .and_then(Value::as_bool),
+        Some(false),
+        "zero código Go autorizado enquanto implementation_lock == NOT_AUTHORIZED"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/transport_independent")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_all_object_nodes_closed(&schema, "AGI-GO-DURABLE-EXECUTION-001");
+
+    // 2. Paridade exata de immutable_contract_refs com os $id canônicos publicados.
+    let expected_auth_id = auth_schema["$id"]
+        .as_str()
+        .expect("AOS-AUTH-001 deve declarar $id");
+    let expected_effect_id = effect_schema["$id"]
+        .as_str()
+        .expect("AOS-EFFECT-001 deve declarar $id");
+    let expected_recovery_id = recovery_schema["$id"]
+        .as_str()
+        .expect("AOS-RECOVERY-001 deve declarar $id");
+
+    assert_eq!(
+        expected_effect_id,
+        "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+    );
+    assert_eq!(
+        expected_recovery_id,
+        "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    );
+
+    for (key, expected_uri) in [
+        ("AOS-AUTH-001", expected_auth_id),
+        ("AOS-EFFECT-001", expected_effect_id),
+        ("AOS-RECOVERY-001", expected_recovery_id),
+    ] {
+        assert_eq!(
+            schema
+                .pointer(&format!("/x-aos-contract/immutable_contract_refs/{key}"))
+                .and_then(Value::as_str),
+            Some(expected_uri),
+            "x-aos-contract.immutable_contract_refs.{key} deve apontar para o $id canônico"
+        );
+        assert_eq!(
+            schema
+                .pointer(&format!(
+                    "/properties/immutable_contract_refs/properties/{key}/const"
+                ))
+                .and_then(Value::as_str),
+            Some(expected_uri),
+            "const de immutable_contract_refs.{key} deve apontar para o $id canônico"
+        );
+    }
+
+    // 3. Cardinalidades normativas: 14 campos do envelope, 18 contratos, 10 falhas, 10 tarefas,
+    //    13 estados de operação externa e cobertura total dos 16 EffectState de AOS-EFFECT-001.
+    let envelope_required = schema
+        .pointer("/properties/envelope/required")
+        .and_then(Value::as_array)
+        .expect("envelope.required deve ser array");
+    assert_eq!(
+        envelope_required.len(),
+        14,
+        "envelope mínimo deve exigir exatamente 14 campos obrigatórios"
+    );
+
+    let logical_contracts: Vec<&str> = schema
+        .pointer("/properties/envelope/properties/logical_contract/enum")
+        .and_then(Value::as_array)
+        .expect("logical_contract.enum deve existir")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        logical_contracts.len(),
+        18,
+        "devem existir exatamente 18 contratos lógicos"
+    );
+    assert_eq!(logical_contracts.first().copied(), Some("AGENT_CREATE"));
+    assert_eq!(
+        logical_contracts.last().copied(),
+        Some("REPRODUCTION_PACKAGE")
+    );
+
+    let failure_states = schema
+        .pointer("/properties/failure_model/properties/state/enum")
+        .and_then(Value::as_array)
+        .expect("failure_model.state.enum deve existir");
+    assert_eq!(
+        failure_states.len(),
+        10,
+        "devem existir exatamente 10 estados de falha"
+    );
+
+    let task_states = schema
+        .pointer("/properties/task_lifecycle/properties/state/enum")
+        .and_then(Value::as_array)
+        .expect("task_lifecycle.state.enum deve existir");
+    assert_eq!(
+        task_states.len(),
+        10,
+        "devem existir exatamente 10 estados no ciclo de tarefa"
+    );
+
+    let ext_op_states: Vec<&str> = schema
+        .pointer("/properties/external_operation/properties/state/enum")
+        .and_then(Value::as_array)
+        .expect("external_operation.state.enum deve existir")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        ext_op_states.len(),
+        13,
+        "devem existir exatamente 13 estados de operação externa"
+    );
+
+    let canonical_effect_states: BTreeSet<&str> = effect_schema
+        .pointer("/$defs/EffectState/enum")
+        .and_then(Value::as_array)
+        .expect("AOS-EFFECT-001 deve definir 16 EffectState")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(canonical_effect_states.len(), 16);
+
+    let correspondence = schema
+        .pointer("/x-state-models/aos_effect_001_alignment/correspondence_table")
+        .and_then(Value::as_object)
+        .expect("tabela de correspondência com AOS-EFFECT-001 deve existir");
+    assert_eq!(
+        correspondence.len(),
+        13,
+        "tabela de correspondência deve cobrir todos os 13 estados de operação externa"
+    );
+
+    let mut covered_effect_states = BTreeSet::new();
+    for ext_state in &ext_op_states {
+        let mapped = correspondence
+            .get(*ext_state)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| {
+                panic!("estado externo '{ext_state}' ausente na tabela de correspondência")
+            });
+        assert!(
+            !mapped.is_empty(),
+            "estado externo '{ext_state}' deve mapear ao menos um EffectState"
+        );
+        for eff in mapped {
+            let eff_str = eff.as_str().expect("EffectState mapeado deve ser string");
+            assert!(
+                covered_effect_states.insert(eff_str),
+                "EffectState '{eff_str}' duplicado na tabela de correspondência"
+            );
+        }
+    }
+    assert_eq!(
+        covered_effect_states, canonical_effect_states,
+        "tabela de correspondência deve cobrir exatamente os 16 EffectState de AOS-EFFECT-001"
+    );
+
+    // 4. Fixtures positivas: envelope completo de 14 campos em todos os 18 contratos lógicos
+    //    e todos os 16 pares alinhados (estado de operação externa -> EffectState).
+    let base_payload = valid_agi_go_durable_execution_001_payload();
+    validate_against_schema(
+        &schema,
+        &base_payload,
+        "AGI-GO-DURABLE-EXECUTION-001:canonical",
+    )
+    .expect("payload canônico completo de 14 campos deve ser aceito");
+
+    for contract in &logical_contracts {
+        let mut p = valid_agi_go_durable_execution_001_payload();
+        p["envelope"]["logical_contract"] = json!(contract);
+        validate_against_schema(
+            &schema,
+            &p,
+            &format!("AGI-GO-DURABLE-EXECUTION-001:contract:{contract}"),
+        )
+        .unwrap_or_else(|err| panic!("contrato lógico '{contract}' deveria ser aceito: {err}"));
+    }
+
+    for (ext_state, mapped_effects) in correspondence {
+        for eff in mapped_effects.as_array().expect("array de EffectState") {
+            let mut p = valid_agi_go_durable_execution_001_payload();
+            p["external_operation"]["state"] = json!(ext_state);
+            p["external_operation"]["aos_effect_state"] = eff.clone();
+            validate_against_schema(
+                &schema,
+                &p,
+                &format!("AGI-GO-DURABLE-EXECUTION-001:pair:{ext_state}->{eff}"),
+            )
+            .unwrap_or_else(|err| {
+                panic!("par alinhado ({ext_state}, {eff}) deveria ser aceito: {err}")
+            });
+        }
+    }
+
+    // 5. Fixtures negativas fail-closed obrigatórias:
+    // (1) Envelope com < 14 campos.
+    let mut missing_env_field = valid_agi_go_durable_execution_001_payload();
+    missing_env_field["envelope"]
+        .as_object_mut()
+        .expect("envelope objeto")
+        .remove("idempotency_key");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &missing_env_field,
+            "AGI-GO-DURABLE-EXECUTION-001:envelope_lt_14"
+        )
+        .is_err(),
+        "envelope com menos de 14 campos deve ser rejeitado fail-closed"
+    );
+
+    // (2) timeout_is_terminal: true.
+    let mut bad_timeout = valid_agi_go_durable_execution_001_payload();
+    bad_timeout["failure_model"]["timeout_is_terminal"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_timeout,
+            "AGI-GO-DURABLE-EXECUTION-001:timeout_terminal"
+        )
+        .is_err(),
+        "timeout_is_terminal: true deve ser rejeitado fail-closed"
+    );
+
+    // (3) blind_retry_allowed: true.
+    let mut bad_blind_retry = valid_agi_go_durable_execution_001_payload();
+    bad_blind_retry["external_operation"]["blind_retry_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_blind_retry,
+            "AGI-GO-DURABLE-EXECUTION-001:blind_retry"
+        )
+        .is_err(),
+        "blind_retry_allowed: true deve ser rejeitado fail-closed"
+    );
+
+    // (4) acknowledged_equals_completed: true.
+    let mut bad_ack_completed = valid_agi_go_durable_execution_001_payload();
+    bad_ack_completed["external_operation"]["acknowledged_equals_completed"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_ack_completed,
+            "AGI-GO-DURABLE-EXECUTION-001:ack_equals_completed"
+        )
+        .is_err(),
+        "acknowledged_equals_completed: true deve ser rejeitado fail-closed"
+    );
+
+    // (5) Contrato lógico fora da lista de 18.
+    let mut unknown_contract = valid_agi_go_durable_execution_001_payload();
+    unknown_contract["envelope"]["logical_contract"] = json!("UNREGISTERED_EXEC_OP");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &unknown_contract,
+            "AGI-GO-DURABLE-EXECUTION-001:unknown_logical_contract"
+        )
+        .is_err(),
+        "contrato lógico fora da lista fechada de 18 deve ser rejeitado fail-closed"
+    );
+
+    // (6) Campo desconhecido (raiz e subobjeto envelope).
+    let mut extra_root_field = valid_agi_go_durable_execution_001_payload();
+    extra_root_field["campo_desconhecido"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &extra_root_field,
+            "AGI-GO-DURABLE-EXECUTION-001:extra_root_field"
+        )
+        .is_err(),
+        "campo desconhecido na raiz deve ser rejeitado por additionalProperties: false"
+    );
+
+    let mut extra_envelope_field = valid_agi_go_durable_execution_001_payload();
+    extra_envelope_field["envelope"]["grpc_transport_override"] = json!("bypass");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &extra_envelope_field,
+            "AGI-GO-DURABLE-EXECUTION-001:extra_envelope_field"
+        )
+        .is_err(),
+        "campo desconhecido em envelope deve ser rejeitado por additionalProperties: false"
+    );
+
+    // Invariantes adicionais fail-closed:
+    let mut bad_cancel_effect = valid_agi_go_durable_execution_001_payload();
+    bad_cancel_effect["task_lifecycle"]["cancel_requested_stops_external_effect"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_cancel_effect,
+            "AGI-GO-DURABLE-EXECUTION-001:cancel_stops_effect"
+        )
+        .is_err(),
+        "cancel_requested_stops_external_effect: true deve ser rejeitado fail-closed"
+    );
+
+    let mut bad_reconcile = valid_agi_go_durable_execution_001_payload();
+    bad_reconcile["external_operation"]["unconfirmed_requires_reconciliation"] = json!(false);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_reconcile,
+            "AGI-GO-DURABLE-EXECUTION-001:skip_reconciliation"
+        )
+        .is_err(),
+        "unconfirmed_requires_reconciliation: false deve ser rejeitado fail-closed"
+    );
+
+    let mut bad_alignment = valid_agi_go_durable_execution_001_payload();
+    bad_alignment["external_operation"]["state"] = json!("OP_ACKNOWLEDGED");
+    bad_alignment["external_operation"]["aos_effect_state"] = json!("COMPLETED");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_alignment,
+            "AGI-GO-DURABLE-EXECUTION-001:ack_to_completed_misalignment"
+        )
+        .is_err(),
+        "mapeamento incoerente OP_ACKNOWLEDGED -> COMPLETED deve ser rejeitado fail-closed"
+    );
+
+    let mut bad_lock = valid_agi_go_durable_execution_001_payload();
+    bad_lock["implementation_lock"] = json!("AUTHORIZED");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_lock,
+            "AGI-GO-DURABLE-EXECUTION-001:forged_implementation_lock"
+        )
+        .is_err(),
+        "promoção indevida de implementation_lock para AUTHORIZED deve ser rejeitada fail-closed"
+    );
+}

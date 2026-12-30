@@ -9305,3 +9305,161 @@ fn enforces_kernel_boot_integrity_contract_v0_1_fail_closed() {
         "promoção indevida de artefato BIC-E* fora de PENDENTE deve falhar em modo fail-closed"
     );
 }
+
+fn validate_agi_go_adversarial_matrix_completeness(
+    matrix: &AgiGoAdversarialMatrix,
+    raw_json: &str,
+) -> Result<(), String> {
+    use std::collections::BTreeMap;
+
+    for marker in ["TBD", "TODO", "FIXME"] {
+        if raw_json.contains(marker) {
+            return Err(format!(
+                "matriz adversarial AGI.go contém marcador residual proibido `{marker}`"
+            ));
+        }
+    }
+    let raw_lower = raw_json.to_lowercase();
+    if raw_lower.contains("kernel arkhe") || raw_lower.contains("arkhe kernel") {
+        return Err(
+            "violação §2.4: denominação proibida 'Kernel Arkhe'/'Arkhe Kernel' detectada na matriz AGI.go"
+                .to_string(),
+        );
+    }
+
+    let inv_to_threats: BTreeMap<&str, BTreeSet<&str>> = matrix
+        .invariants
+        .iter()
+        .map(|inv| {
+            (
+                inv.id.as_str(),
+                inv.threat_ids.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    let threat_to_invs: BTreeMap<&str, BTreeSet<&str>> = matrix
+        .threats
+        .iter()
+        .map(|t| {
+            (
+                t.id.as_str(),
+                t.invariant_ids.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+
+    for (inv_id, threats) in &inv_to_threats {
+        for threat_id in threats {
+            let backrefs = threat_to_invs.get(threat_id).ok_or_else(|| {
+                format!("invariante `{inv_id}` referencia ameaça inexistente `{threat_id}`")
+            })?;
+            if !backrefs.contains(inv_id) {
+                return Err(format!(
+                    "assimetria referencial: invariante `{inv_id}` referencia `{threat_id}`, mas `{threat_id}` não referencia `{inv_id}`"
+                ));
+            }
+        }
+    }
+
+    for (threat_id, invs) in &threat_to_invs {
+        for inv_id in invs {
+            let backrefs = inv_to_threats.get(inv_id).ok_or_else(|| {
+                format!("ameaça `{threat_id}` referencia invariante inexistente `{inv_id}`")
+            })?;
+            if !backrefs.contains(threat_id) {
+                return Err(format!(
+                    "assimetria referencial: ameaça `{threat_id}` referencia `{inv_id}`, mas `{inv_id}` não referencia `{threat_id}`"
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_agi_go_adversarial_matrix_completeness() {
+    let root = repo_root();
+    let baseline_path = root.join("docs/ARKHE-AGI-GO-V0.1-BASELINE.md");
+    let matrix_path = root.join("docs/contracts/agi-go-adversarial-matrix-v0.1.json");
+
+    let baseline_md = fs::read_to_string(&baseline_path).unwrap_or_else(|err| {
+        panic!(
+            "baseline normativo F0 do AGI.go ausente ou ilegível em {}: {err}",
+            baseline_path.display()
+        )
+    });
+    let raw = fs::read_to_string(&matrix_path).unwrap_or_else(|err| {
+        panic!(
+            "matriz adversarial AGI.go obrigatória ausente ou ilegível em {}: {err}",
+            matrix_path.display()
+        )
+    });
+
+    let matrix: AgiGoAdversarialMatrix = serde_json::from_str(&raw)
+        .unwrap_or_else(|err| panic!("falha ao parsear {}: {err}", matrix_path.display()));
+    validate_agi_go_v01_baseline_and_matrix(&baseline_md, &matrix, &root).unwrap_or_else(|err| {
+        panic!("guarda fail-closed do baseline e matriz adversarial AGI.go falhou: {err}")
+    });
+    validate_agi_go_adversarial_matrix_completeness(&matrix, &raw).unwrap_or_else(|err| {
+        panic!("guarda de completude e simetria da matriz adversarial AGI.go falhou: {err}")
+    });
+
+    // Caso negativo 1: campo desconhecido deve ser rejeitado (deny_unknown_fields)
+    let mut extra_field: Value =
+        serde_json::from_str(&raw).expect("matriz JSON deve ser parseável como Value");
+    extra_field["campo_desconhecido"] = json!(true);
+    let extra_raw = serde_json::to_string(&extra_field).expect("serialização JSON");
+    assert!(
+        serde_json::from_str::<AgiGoAdversarialMatrix>(&extra_raw).is_err(),
+        "campo desconhecido na matriz adversarial AGI.go deve falhar fechado"
+    );
+
+    // Caso negativo 2: promoção indevida de freeze ou permissão de arquivos Go deve falhar fechado
+    let mut forged_freeze = matrix.clone();
+    forged_freeze.epistemic_locks.freeze = "AUTHORIZED".to_string();
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &forged_freeze, &root).is_err(),
+        "promoção indevida de epistemic_locks.freeze para AUTHORIZED deve falhar fechado"
+    );
+
+    let mut forged_go_perm = matrix.clone();
+    forged_go_perm.epistemic_locks.go_runtime_files_permitted = true;
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &forged_go_perm, &root).is_err(),
+        "epistemic_locks.go_runtime_files_permitted=true deve falhar fechado em F0"
+    );
+
+    // Caso negativo 3: ausência de ameaça ou invariante obrigatório deve falhar fechado
+    let mut missing_threat = matrix.clone();
+    missing_threat.threats.pop();
+    let err_missing_threat =
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &missing_threat, &root)
+            .expect_err("matriz sem AGI-GO-T20 deve falhar fechado");
+    assert!(err_missing_threat.contains("AGI-GO-T20"));
+
+    let mut missing_invariant = matrix.clone();
+    missing_invariant.invariants.pop();
+    let err_missing_inv =
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &missing_invariant, &root)
+            .expect_err("matriz sem AGI-GO-I12 deve falhar fechado");
+    assert!(err_missing_inv.contains("AGI-GO-I12"));
+
+    // Caso negativo 4: assimetria referencial entre ameaça e invariante deve falhar fechado
+    let mut asymmetric = matrix.clone();
+    asymmetric.threats[0].invariant_ids.pop();
+    let err_asym = validate_agi_go_adversarial_matrix_completeness(&asymmetric, &raw)
+        .expect_err("assimetria entre invariants e threats deve falhar fechado");
+    assert!(err_asym.contains("assimetria referencial"));
+
+    // Caso negativo 5: marcador residual TBD e violação §2.4 devem falhar fechado
+    let raw_with_tbd = format!("{raw}\n// TBD");
+    let err_tbd = validate_agi_go_adversarial_matrix_completeness(&matrix, &raw_with_tbd)
+        .expect_err("marcador residual TBD deve falhar fechado");
+    assert!(err_tbd.contains("TBD"));
+
+    let raw_with_bad_term = format!("{raw}\n// Arkhe Kernel");
+    let err_term = validate_agi_go_adversarial_matrix_completeness(&matrix, &raw_with_bad_term)
+        .expect_err("denominação proibida §2.4 deve falhar fechado");
+    assert!(err_term.contains("§2.4"));
+}

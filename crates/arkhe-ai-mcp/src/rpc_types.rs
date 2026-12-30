@@ -180,6 +180,8 @@ pub enum SubmitWorkP9TauError {
     ForgedSelfAuthorizingTau { field: String, value: String },
     /// Identificador `adapter_manifest_id` inválido ou fora das regras lexicais P9.
     InvalidAdapterManifestId { detail: String },
+    /// Identificador `adapter_manifest_id` divergente do manifesto validado no boot.
+    AdapterManifestMismatch { expected: String, provided: String },
     /// Payload violou o perfil semântico canônico P9 (`AOS-JSON-C14N-1`).
     P9CanonicalViolation { detail: String },
 }
@@ -192,9 +194,9 @@ impl SubmitWorkP9TauError {
             Self::MissingTauEpistemicLabel | Self::ForgedSelfAuthorizingTau { .. } => {
                 "ARKHE_TAU_EPISTEMIC_VIOLATION"
             }
-            Self::InvalidAdapterManifestId { .. } | Self::P9CanonicalViolation { .. } => {
-                "ARKHE_P9_CONTRACT_VIOLATION"
-            }
+            Self::InvalidAdapterManifestId { .. }
+            | Self::AdapterManifestMismatch { .. }
+            | Self::P9CanonicalViolation { .. } => "ARKHE_P9_CONTRACT_VIOLATION",
         }
     }
 
@@ -205,6 +207,7 @@ impl SubmitWorkP9TauError {
             Self::MissingTauEpistemicLabel => "TAU_MISSING_LABEL",
             Self::ForgedSelfAuthorizingTau { .. } => "TAU_FORGED_SELF_AUTHORIZATION",
             Self::InvalidAdapterManifestId { .. } => "P9_INVALID_ADAPTER_MANIFEST_ID",
+            Self::AdapterManifestMismatch { .. } => "P9_ADAPTER_MANIFEST_MISMATCH",
             Self::P9CanonicalViolation { .. } => "P9_AOS_JSON_C14N_1_VIOLATION",
         }
     }
@@ -224,6 +227,10 @@ impl fmt::Display for SubmitWorkP9TauError {
             Self::InvalidAdapterManifestId { detail } => write!(
                 f,
                 "FAIL_CLOSED: `adapter_manifest_id` inválido sob contrato P9: {detail}."
+            ),
+            Self::AdapterManifestMismatch { expected, provided } => write!(
+                f,
+                "FAIL_CLOSED: `adapter_manifest_id` `{provided}` diverge do manifesto validado no boot `{expected}`."
             ),
             Self::P9CanonicalViolation { detail } => write!(
                 f,
@@ -390,19 +397,29 @@ impl McpErrorPayload {
     }
 }
 
-/// Valida fail-closed o contrato P9 (`AOS-JSON-C14N-1`) e a disciplina epistêmica `τ`
-/// (não auto-autorização) nos argumentos de `arkhe_submit_work`.
+/// Valida fail-closed o contrato P9 (`AOS-JSON-C14N-1`), a disciplina epistêmica `τ`
+/// (não auto-autorização) e a conformidade de `adapter_manifest_id` com o manifesto
+/// `ValidatedAdapterManifest` carregado no boot nos argumentos de `arkhe_submit_work`.
 pub fn validate_submit_work_p9_tau(
     args: &SubmitWorkArgs,
     raw_args: &Value,
+    active_manifest_id: &str,
 ) -> Result<TauEpistemicLabel, SubmitWorkP9TauError> {
     let label = args
         .tau_epistemic_label
         .ok_or(SubmitWorkP9TauError::MissingTauEpistemicLabel)?;
     debug_assert!(label.is_non_self_authorizing());
 
+    validate_adapter_manifest_id(active_manifest_id)?;
+
     if let Some(manifest_id) = args.adapter_manifest_id.as_deref() {
         validate_adapter_manifest_id(manifest_id)?;
+        if manifest_id != active_manifest_id {
+            return Err(SubmitWorkP9TauError::AdapterManifestMismatch {
+                expected: active_manifest_id.to_string(),
+                provided: manifest_id.to_string(),
+            });
+        }
     }
 
     // Validação P9 estrita (Unicode 18.0.0 NFC, inteiros seguros, sem chaves duplicadas)

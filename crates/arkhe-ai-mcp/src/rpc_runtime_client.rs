@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arkhe_runtime_client::{
@@ -6,6 +7,7 @@ use arkhe_runtime_client::{
 use serde_json::{json, Value};
 
 use crate::rpc::{validate_submit_work_p9_tau, SubmitWorkArgs};
+use crate::server::{McpServer, ValidatedAdapterManifest};
 
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
 pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
@@ -15,6 +17,7 @@ pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct RuntimeHttpClient {
     base_url: String,
     sdk: ArkheRuntimeClient,
+    adapter_manifest: Arc<ValidatedAdapterManifest>,
 }
 
 impl RuntimeHttpClient {
@@ -49,6 +52,7 @@ impl RuntimeHttpClient {
         Ok(Self {
             base_url: base,
             sdk,
+            adapter_manifest: McpServer::embedded_manifest_arc(),
         })
     }
 
@@ -69,6 +73,7 @@ impl RuntimeHttpClient {
         Ok(Self {
             base_url: base,
             sdk,
+            adapter_manifest: McpServer::embedded_manifest_arc(),
         })
     }
 
@@ -124,6 +129,33 @@ impl RuntimeHttpClient {
         &self.base_url
     }
 
+    /// Associa o `ValidatedAdapterManifest` carregado no boot a este cliente runtime.
+    #[must_use]
+    pub fn with_adapter_manifest(mut self, manifest: ValidatedAdapterManifest) -> Self {
+        self.adapter_manifest = Arc::new(manifest);
+        self
+    }
+
+    pub(crate) fn set_adapter_manifest_arc(&mut self, manifest: Arc<ValidatedAdapterManifest>) {
+        self.adapter_manifest = manifest;
+    }
+
+    pub(crate) fn adapter_manifest_arc(&self) -> Arc<ValidatedAdapterManifest> {
+        Arc::clone(&self.adapter_manifest)
+    }
+
+    /// Retorna o manifesto `AdapterManifest v0.2` validado no boot associado a este cliente.
+    #[must_use]
+    pub fn adapter_manifest(&self) -> &ValidatedAdapterManifest {
+        self.adapter_manifest.as_ref()
+    }
+
+    /// Retorna o `manifest_id` canônico do manifesto ativo no boot.
+    #[must_use]
+    pub fn active_manifest_id(&self) -> &str {
+        self.adapter_manifest.manifest_id()
+    }
+
     /// Consulta `GET /health` no `arkhe-runtime` via SDK canônico.
     pub async fn check_health(&self) -> Value {
         let url = format!("{}/health", self.base_url);
@@ -172,7 +204,8 @@ impl RuntimeHttpClient {
         parsed: &SubmitWorkArgs,
         raw_args: &Value,
     ) -> Result<Value, String> {
-        validate_submit_work_p9_tau(parsed, raw_args).map_err(|err| err.to_string())?;
+        validate_submit_work_p9_tau(parsed, raw_args, self.active_manifest_id())
+            .map_err(|err| err.to_string())?;
         parsed.validate_tau_discipline()?;
         let actor = self.sdk.default_actor();
         if let Some(proposed) = parsed.proposed_work.as_ref().filter(|v| v.is_object()) {

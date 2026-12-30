@@ -379,6 +379,89 @@
           "post_crash_sequence": ["inspect", "disarm", "disconnect_lipo"]
         }
       }
+    },
+    {
+      "id": "elrs_legacy_2x_rejected",
+      "description": "ExpressLRS 2.5.0/2.5.0 (abaixo do piso 3.x) deve ser rejeitado em Rust e Python",
+      "expected": "rejected",
+      "rust_patch": {
+        "radio": {
+          "tx_major_version": 2,
+          "rx_major_version": 2
+        }
+      },
+      "python_patch": {
+        "radio": {
+          "elrs_tx_version": "2.5.0",
+          "elrs_rx_version": "2.5.0"
+        }
+      }
+    },
+    {
+      "id": "non_nfc_build_name_rejected",
+      "description": "Identificador de build em forma NFD (fora de Unicode NFC) deve falhar fechado em parsing em Rust e Python",
+      "expected": "parse_error",
+      "rust_patch": {
+        "build_id": "diff-5in-6s-e\u0301"
+      },
+      "python_patch": {
+        "build_name": "diff-5in-6s-e\u0301"
+      }
+    },
+    {
+      "id": "missing_lipo_swelling_field_rejected",
+      "description": "Omissão de no_swelling_or_damage deve falhar fechado em parsing em Rust e Python",
+      "expected": "parse_error",
+      "rust_remove_paths": [["lipo_telemetry", "no_swelling_or_damage"]],
+      "python_remove_paths": [["lipo_preflight", "no_swelling_or_damage"]]
+    },
+    {
+      "id": "missing_lipo_cell_delta_field_rejected",
+      "description": "Omissão de max_cell_delta_mv deve falhar fechado em parsing em Rust e Python",
+      "expected": "parse_error",
+      "rust_remove_paths": [["lipo_telemetry", "max_cell_delta_mv"]],
+      "python_remove_paths": [["lipo_preflight", "max_cell_delta_mv"]]
+    },
+    {
+      "id": "missing_fpv_goggles_field_rejected",
+      "description": "Omissão de fpv_goggles_used deve falhar fechado em parsing em Rust e Python",
+      "expected": "parse_error",
+      "rust_remove_paths": [["regulatory", "fpv_goggles_used"]],
+      "python_remove_paths": [["flight_ops", "fpv_goggles_used"]]
+    },
+    {
+      "id": "charged_lipo_416v_landing_350v_approved",
+      "description": "Bateria carregada com min_cell_voltage=4.16 V e landing_cell_voltage=3.50 V deve ser aprovada em Rust e Python",
+      "expected": "approved",
+      "rust_patch": {
+        "lipo_telemetry": {
+          "current_cell_voltage_mv": 4180,
+          "min_cell_voltage_mv": 4160,
+          "landing_cell_voltage_mv": 3500
+        }
+      },
+      "python_patch": {
+        "lipo_preflight": {
+          "min_cell_voltage": 4.16,
+          "landing_cell_voltage": 3.5
+        }
+      }
+    },
+    {
+      "id": "lipo_overvoltage_425v_rejected",
+      "description": "Bateria com min_cell_voltage=4.25 V (> 4.20 V) deve ser rejeitada em Rust e Python",
+      "expected": "rejected",
+      "rust_patch": {
+        "lipo_telemetry": {
+          "current_cell_voltage_mv": 4250,
+          "min_cell_voltage_mv": 4250
+        }
+      },
+      "python_patch": {
+        "lipo_preflight": {
+          "min_cell_voltage": 4.25
+        }
+      }
     }
   ]
 }

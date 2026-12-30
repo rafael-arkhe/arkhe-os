@@ -667,6 +667,34 @@ fn deep_merge_json(base: &mut Value, patch: &Value) {
     }
 }
 
+fn remove_json_path(root: &mut Value, path: &[Value]) {
+    if path.is_empty() {
+        return;
+    }
+    let mut current = root;
+    for segment in &path[..path.len() - 1] {
+        let key = segment
+            .as_str()
+            .expect("segmento de caminho deve ser string");
+        current = current
+            .as_object_mut()
+            .expect("nó intermediário deve ser objeto JSON")
+            .get_mut(key)
+            .expect("chave intermediária deve existir");
+    }
+    let last_key = path[path.len() - 1]
+        .as_str()
+        .expect("último segmento de caminho deve ser string");
+    let removed = current
+        .as_object_mut()
+        .expect("nó pai deve ser objeto JSON")
+        .remove(last_key);
+    assert!(
+        removed.is_some(),
+        "chave `{last_key}` deveria existir antes da remoção"
+    );
+}
+
 fn run_python_validator_raw(raw_payload: &str) -> (i32, String, String) {
     let file = NamedTempFile::new().expect("criar arquivo temporário para validator.py");
     std::fs::write(file.path(), raw_payload).expect("gravar payload para validator.py");
@@ -710,19 +738,50 @@ fn differential_parity_between_arkhe_fpv_gate_and_python_validator() {
         let expected = vector["expected"].as_str().expect("expected do vetor");
 
         if expected == "parse_error" {
-            let needle = vector["duplicate_key_needle"]
-                .as_str()
-                .expect("duplicate_key_needle");
-            let replacement = vector["duplicate_key_replacement"]
-                .as_str()
-                .expect("duplicate_key_replacement");
-
-            let rust_raw = serde_json::to_string_pretty(base_rust)
-                .expect("serializar base_rust")
-                .replacen(needle, replacement, 1);
-            let py_raw = serde_json::to_string_pretty(base_python)
-                .expect("serializar base_python")
-                .replacen(needle, replacement, 1);
+            let (rust_raw, py_raw) = if let (Some(needle), Some(replacement)) = (
+                vector.get("duplicate_key_needle").and_then(Value::as_str),
+                vector
+                    .get("duplicate_key_replacement")
+                    .and_then(Value::as_str),
+            ) {
+                (
+                    serde_json::to_string_pretty(base_rust)
+                        .expect("serializar base_rust")
+                        .replacen(needle, replacement, 1),
+                    serde_json::to_string_pretty(base_python)
+                        .expect("serializar base_python")
+                        .replacen(needle, replacement, 1),
+                )
+            } else {
+                let mut rust_manifest = base_rust.clone();
+                if let Some(patch) = vector.get("rust_patch") {
+                    deep_merge_json(&mut rust_manifest, patch);
+                }
+                if let Some(paths) = vector.get("rust_remove_paths").and_then(Value::as_array) {
+                    for path in paths {
+                        remove_json_path(
+                            &mut rust_manifest,
+                            path.as_array().expect("caminho deve ser lista"),
+                        );
+                    }
+                }
+                let mut py_manifest = base_python.clone();
+                if let Some(patch) = vector.get("python_patch") {
+                    deep_merge_json(&mut py_manifest, patch);
+                }
+                if let Some(paths) = vector.get("python_remove_paths").and_then(Value::as_array) {
+                    for path in paths {
+                        remove_json_path(
+                            &mut py_manifest,
+                            path.as_array().expect("caminho deve ser lista"),
+                        );
+                    }
+                }
+                (
+                    serde_json::to_string(&rust_manifest).expect("serializar rust_manifest"),
+                    serde_json::to_string(&py_manifest).expect("serializar py_manifest"),
+                )
+            };
 
             let (rust_code, _, rust_stderr) = run_cli_raw(&rust_raw, "json");
             let (py_code, _, py_stderr) = run_python_validator_raw(&py_raw);
@@ -1207,22 +1266,25 @@ fn stage6_elrs_duplicate_and_case_colliding_keys_rejected() {
     assert_eq!(code, 1);
     assert!(stderr.contains("ELRS_STRICT_PARSE_ERROR"));
 
-    // Piso ELRS >= 3.x: 2.x <-> 2.x deve falhar mesmo com tx_major == rx_major.
-    let elrs_2x = VALID_ELRS_PROFILE_JSON
-        .replace("\"tx_version\": \"3.4.3\"", "\"tx_version\": \"2.5.1\"")
-        .replace("\"rx_version\": \"3.3.2\"", "\"rx_version\": \"2.5.2\"");
-    let (code, stdout, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, &elrs_2x);
-    assert_eq!(code, 2, "ELRS 2.x <-> 2.x deve reprovar; stderr={stderr}");
-    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+    // Piso ELRS >= 3.x: 2.5.0/2.5.0 deve reprovar ELRS_MAJOR_VERSION_MATCH mesmo com tx == rx.
+    let legacy_2x = VALID_ELRS_PROFILE_JSON
+        .replace("\"tx_version\": \"3.4.3\"", "\"tx_version\": \"2.5.0\"")
+        .replace("\"rx_version\": \"3.3.2\"", "\"rx_version\": \"2.5.0\"");
+    let (code, stdout, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, &legacy_2x);
+    assert_eq!(
+        code, 2,
+        "ELRS legado 2.5.0/2.5.0 deve reprovar sob piso >= 3.x; stderr={stderr}"
+    );
+    let legacy_report: arkhe_fpv_gate::FlightConfigAuditResult =
         serde_json::from_str(&stdout).expect("JSON válido");
-    assert!(!report.passed);
-    assert!(!report.elrs_summary.major_version_match);
+    assert!(!legacy_report.passed);
+    assert!(!legacy_report.elrs_summary.major_version_match);
     assert!(
-        report
+        legacy_report
             .failed_rule_ids
             .iter()
             .any(|id| id == "ELRS_MAJOR_VERSION_MATCH"),
-        "esperado ELRS_MAJOR_VERSION_MATCH para ELRS 2.x; obtido {:?}",
-        report.failed_rule_ids
+        "esperado ELRS_MAJOR_VERSION_MATCH; obtido {:?}",
+        legacy_report.failed_rule_ids
     );
 }

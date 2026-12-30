@@ -2,6 +2,7 @@ use arkhe_os_core::formats::{
     assert_not_pickle, inspect_artifact_bytes, is_forbidden_pickle_filename,
     validate_jinja_anti_ssti, ArtifactPolicyError,
 };
+use arkhe_runtime_client::TelemetryInput;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -65,6 +66,10 @@ pub struct EvidenceGetArgs {
 }
 
 /// Argumentos aceitos pela ferramenta MCP `arkhe_submit_work`.
+///
+/// Sob disciplina epistêmica `τ`, o servidor MCP nunca fabrica telemetria sintética:
+/// `telemetry` só é encaminhada quando explicitamente observada e informada pelo chamador,
+/// sendo validada em modo fail-closed (valores finitos e não negativos).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SubmitWorkArgs {
@@ -78,6 +83,30 @@ pub struct SubmitWorkArgs {
     pub proposed_work: Option<Value>,
     #[serde(default)]
     pub intent: Option<Value>,
+    #[serde(default)]
+    pub telemetry: Option<TelemetryInput>,
+}
+
+impl SubmitWorkArgs {
+    /// Valida a disciplina epistêmica `τ` sobre telemetria declarada pelo chamador,
+    /// rejeitando métricas não finitas ou negativas em modo fail-closed.
+    pub fn validate_tau_discipline(&self) -> Result<(), String> {
+        if let Some(t) = self.telemetry.as_ref() {
+            for (field, val) in [
+                ("telemetry.cpu_usage", t.cpu_usage),
+                ("telemetry.network_latency", t.network_latency),
+                ("telemetry.active_connections", t.active_connections),
+                ("telemetry.memory_usage", t.memory_usage),
+            ] {
+                if !val.is_finite() || val < 0.0 {
+                    return Err(format!(
+                        "FAIL_CLOSED (disciplina τ): campo `{field}` inválido ({val}); esperado número finito não negativo"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Descritor de recurso somente leitura anunciado em `resources/list` (MCP 2025-03-26).

@@ -325,7 +325,8 @@ impl CanonicalMcpToolCatalog {
                         "prompt": {"type": "string"},
                         "capability": {"type": "string"},
                         "requested_by": {"type": "string"},
-                        "proposed_work": {"type": "object"}
+                        "proposed_work": {"type": "object"},
+                        "telemetry": {"type": "object"}
                     }
                 }),
                 annotations: ToolAnnotations::mutating_open_world(),

@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import asdict
 from enum import Enum
@@ -289,6 +290,25 @@ def _require_str_tuple(mapping: Mapping[str, Any], key: str, schema_name: str) -
     return tuple(value)
 
 
+def _validate_nfc_recursive(value: Any, path: str = "$") -> None:
+    """Rejeita strings fora da forma normal Unicode NFC em chaves ou valores (paridade F0.1)."""
+    if isinstance(value, str):
+        if not unicodedata.is_normalized("NFC", value):
+            raise FpvSafetyError(
+                f"FAIL_CLOSED: string fora da forma normal Unicode NFC rejeitada em {path}."
+            )
+    elif isinstance(value, Mapping):
+        for key, item in value.items():
+            if isinstance(key, str) and not unicodedata.is_normalized("NFC", key):
+                raise FpvSafetyError(
+                    f"FAIL_CLOSED: chave JSON fora da forma normal Unicode NFC rejeitada em {path}."
+                )
+            _validate_nfc_recursive(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for idx, item in enumerate(value):
+            _validate_nfc_recursive(item, f"{path}[{idx}]")
+
+
 def parse_manifest(payload: Any) -> FpvBuildManifest:
     """Converte e valida estritamente um payload JSON para FpvBuildManifest."""
     root = _require_mapping(payload, _ROOT_FIELDS, "manifest")
@@ -391,17 +411,22 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
 
 
 def parse_manifest_json(raw_text: str, source_label: str = "<string>") -> FpvBuildManifest:
-    """Faz parsing estrito de texto JSON rejeitando BOM UTF-8, vazio e chaves duplicadas."""
+    """Faz parsing estrito de texto JSON rejeitando BOM UTF-8, vazio, não-NFC e chaves duplicadas."""
     if raw_text.startswith("\ufeff"):
         raise FpvSafetyError(
             f"FAIL_CLOSED: BOM UTF-8 rejeitado em {source_label} sob paridade F0.1."
         )
     if not raw_text.strip():
         raise FpvSafetyError(f"FAIL_CLOSED: entrada vazia rejeitada em {source_label}.")
+    if not unicodedata.is_normalized("NFC", raw_text):
+        raise FpvSafetyError(
+            f"FAIL_CLOSED: entrada fora da forma normal Unicode NFC rejeitada em {source_label}."
+        )
     try:
         payload = json.loads(raw_text, object_pairs_hook=_reject_duplicate_keys)
     except json.JSONDecodeError as exc:
         raise FpvSafetyError(f"JSON inválido em {source_label}: {exc}") from exc
+    _validate_nfc_recursive(payload)
     return parse_manifest(payload)
 
 
@@ -537,6 +562,15 @@ def _translate_rust_violation(
             code = "DIFF_ALL_BACKUP_MISSING"
         else:
             code = "FIRMWARE_ESC_PROTOCOL_INVALID"
+    elif rust_code in (
+        "FPV_LOCK_L5_MIN_CELL_VOLTAGE_OUT_OF_RANGE",
+        "FPV_LOCK_L5_CURRENT_CELL_VOLTAGE_OUT_OF_RANGE",
+    ):
+        code = (
+            "LIPO_ABOVE_ABSOLUTE_MAX"
+            if manifest.lipo_preflight.min_cell_voltage > 4.2
+            else "LIPO_BELOW_ABSOLUTE_MIN"
+        )
     elif rust_code == "FPV_STAGE8_SIMULATOR_HOURS_REQUIRED":
         code = "SIMULATOR_PREFLIGHT_REQUIRED"
         stage = PipelineStage.STAGE_7_LIPO_AND_PREFLIGHT
@@ -726,13 +760,41 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
     }
 
 
+ARKHE_FPV_GATE_BIN_ENV = "ARKHE_FPV_GATE_BIN"
+ARKHE_FPV_REQUIRE_RUST_PARITY_ENV = "ARKHE_FPV_REQUIRE_RUST_PARITY"
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes"})
+
+
+def is_rust_parity_required(env: Mapping[str, str] | None = None) -> bool:
+    """Retorna True quando o ambiente exige paridade fail-closed com `arkhe-fpv-gate`.
+
+    Contrato de variáveis de ambiente:
+    - `CI`: quando definida como `1`, `true` ou `yes`, exige paridade Rust obrigatória.
+    - `ARKHE_FPV_REQUIRE_RUST_PARITY`: quando definida como `1`, `true` ou `yes`,
+      exige paridade Rust obrigatória mesmo fora de CI.
+    """
+    source = os.environ if env is None else env
+    ci_flag = source.get("CI", "").strip().lower() in _TRUTHY_ENV_VALUES
+    parity_flag = (
+        source.get(ARKHE_FPV_REQUIRE_RUST_PARITY_ENV, "").strip().lower() in _TRUTHY_ENV_VALUES
+    )
+    return ci_flag or parity_flag
+
+
 def find_arkhe_fpv_gate_binary() -> Path | None:
-    """Localiza o binário canônico `arkhe-fpv-gate` via env, target local ou PATH."""
-    env_bin = os.environ.get("ARKHE_FPV_GATE_BIN")
+    """Localiza o binário canônico `arkhe-fpv-gate` via env, target local ou PATH.
+
+    Contrato de variáveis de ambiente:
+    - `ARKHE_FPV_GATE_BIN`: caminho explícito para o executável `arkhe-fpv-gate`.
+      Quando definida (não vazia), desabilita o fallback implícito para `target/` e `PATH`
+      e retorna `None` se o arquivo não existir (comportamento fail-closed).
+    - `ARKHE_FPV_REQUIRE_RUST_PARITY`: controla a obrigatoriedade da paridade Rust
+      em conjunto com `CI` (ver `is_rust_parity_required`).
+    """
+    env_bin = os.environ.get(ARKHE_FPV_GATE_BIN_ENV, "").strip()
     if env_bin:
         candidate = Path(env_bin)
-        if candidate.is_file():
-            return candidate
+        return candidate if candidate.is_file() else None
     repo_root = _LABS_ROOT.parent
     for profile in ("debug", "release"):
         candidate = repo_root / "target" / profile / "arkhe-fpv-gate"
@@ -749,6 +811,13 @@ def _resolve_arkhe_fpv_gate_binary() -> Path:
     existing = find_arkhe_fpv_gate_binary()
     if existing is not None:
         return existing
+
+    env_bin = os.environ.get(ARKHE_FPV_GATE_BIN_ENV, "").strip()
+    if env_bin:
+        raise FpvSafetyError(
+            f"FAIL_CLOSED: binário canônico configurado em {ARKHE_FPV_GATE_BIN_ENV} não existe: "
+            f"{env_bin}"
+        )
 
     repo_root = _LABS_ROOT.parent
     build = subprocess.run(
@@ -788,6 +857,10 @@ def evaluate_with_arkhe_fpv_gate(
             encoding="utf-8",
             check=False,
         )
+    except OSError as exc:
+        raise FpvSafetyError(
+            f"FAIL_CLOSED: falha ao executar binário `arkhe-fpv-gate` em {gate_bin}: {exc}"
+        ) from exc
     finally:
         tmp_path.unlink(missing_ok=True)
     if proc.returncode == 1 or not proc.stdout.strip():

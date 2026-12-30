@@ -1315,8 +1315,8 @@ pub struct ElrsRadioPolicy {
     pub expected_channel_order: String,
     #[serde(default = "default_true")]
     pub require_matching_major_version: bool,
-    #[serde(default = "default_min_elrs_major_version")]
-    pub min_major_version: u16,
+    #[serde(default = "default_min_major_version")]
+    pub min_major_version: u8,
     #[serde(default = "default_true")]
     pub require_binding_phrase: bool,
     #[serde(default = "default_min_packet_rate_hz")]
@@ -1335,8 +1335,8 @@ fn default_channel_order() -> String {
     "AETR".to_string()
 }
 
-const fn default_min_elrs_major_version() -> u16 {
-    MIN_ELRS_MAJOR_VERSION
+const fn default_min_major_version() -> u8 {
+    MIN_ELRS_MAJOR_VERSION as u8
 }
 
 const fn default_min_packet_rate_hz() -> i64 {
@@ -1353,7 +1353,7 @@ impl Default for ElrsRadioPolicy {
             expected_internal_rf: default_internal_rf(),
             expected_channel_order: default_channel_order(),
             require_matching_major_version: true,
-            min_major_version: default_min_elrs_major_version(),
+            min_major_version: default_min_major_version(),
             require_binding_phrase: true,
             min_packet_rate_hz: default_min_packet_rate_hz(),
             max_packet_rate_hz: default_max_packet_rate_hz(),

@@ -264,6 +264,17 @@ def test_adversarial_elrs_major_version_mismatch_3x_vs_4x_fails() -> None:
     assert "ELRS_MAJOR_VERSION_MATCH" in result_malformed.failed_rule_ids
 
 
+def test_adversarial_elrs_legacy_major_2x_fails() -> None:
+    """Falha quando TX e RX estão em ExpressLRS legado 2.x (< piso 3.x), mesmo com tx == rx."""
+    result = audit_flight_config(
+        VALID_5INCH_6S_DIFF_ALL,
+        _valid_elrs_profile_dict(tx_version="2.5.0", rx_version="2.5.0"),
+    )
+    assert result.passed is False
+    assert "ELRS_MAJOR_VERSION_MATCH" in result.failed_rule_ids
+    assert result.elrs_summary["major_version_match"] is False
+
+
 def test_adversarial_edgetx_rf_and_channel_order_fails() -> None:
     """Falha quando Internal RF != CRSF ou ordem de canais EdgeTX != AETR."""
     result = audit_flight_config(

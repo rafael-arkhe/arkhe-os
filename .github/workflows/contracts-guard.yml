@@ -1,6 +1,7 @@
 # Workflow dedicado de validação fail-closed para contratos normativos em docs/contracts/**,
-# artefatos de dispositivo em device/arkhe/**, suítes Python de contratos em tests/ e o
-# portão Rust+Python de conformidade AOS-JSON-C14N-1 e UCF (arkhe-usf, arkhe-os-core, arkhe-ai-mcp).
+# artefatos de dispositivo em device/arkhe/**, suítes Python de contratos em tests/, o
+# portão Rust+Python de conformidade AOS-JSON-C14N-1 e UCF (arkhe-usf, arkhe-os-core, arkhe-ai-mcp)
+# e o portão de smoke + testes adversariais da ponte FFI (arkhe-ffi e bindings/python/arkhe_ffi.py).
 name: Contracts Guard
 
 on:
@@ -23,8 +24,12 @@ on:
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'crates/arkhe-usf/**'
       - 'crates/arkhe-os-core/**'
+      - 'crates/arkhe-os-verify/**'
       - 'crates/arkhe-os-wormgraph/**'
       - 'crates/arkhe-ai-mcp/**'
+      - 'crates/arkhe-ffi/**'
+      - 'bindings/**'
+      - 'scripts/generate-bindings.sh'
       - '.github/workflows/contracts-guard.yml'
   pull_request:
     paths:
@@ -41,8 +46,12 @@ on:
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'crates/arkhe-usf/**'
       - 'crates/arkhe-os-core/**'
+      - 'crates/arkhe-os-verify/**'
       - 'crates/arkhe-os-wormgraph/**'
       - 'crates/arkhe-ai-mcp/**'
+      - 'crates/arkhe-ffi/**'
+      - 'bindings/**'
+      - 'scripts/generate-bindings.sh'
       - '.github/workflows/contracts-guard.yml'
   workflow_dispatch:
 
@@ -152,3 +161,39 @@ jobs:
 
       - name: Run Rust UCF P10 boundary invariants (arkhe-ai-mcp)
         run: cargo test --locked -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test
+
+  arkhe-ffi-guard:
+    name: Arkhe FFI Smoke & Adversarial Gate (Rust + Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: "-D warnings"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.96.0"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Run Rust FFI unit and adversarial tests (arkhe-ffi)
+        run: cargo test --locked -p arkhe-ffi
+
+      - name: Build arkhe-ffi cdylib (fail-closed)
+        run: cargo build --locked -p arkhe-ffi
+
+      - name: Run Python FFI smoke and adversarial self-tests (fail-closed)
+        run: python3 bindings/python/arkhe_ffi.py

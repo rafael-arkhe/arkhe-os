@@ -15,6 +15,8 @@
       "freeze_status": "NOT_AUTHORIZED",
       "implementation_marker": "IMPLEMENTATION = NOT_AUTHORIZED",
       "freeze_marker": "FREEZE = NOT_AUTHORIZED",
+      "tests_status": "NOT_RUN",
+      "tests_marker": "TESTS = NOT_RUN",
       "baseline_policy": "BASELINE_PRESERVED",
       "epistemic_ceiling": "SPECIFICATION_AND_RECONCILIATION_ONLY_NO_RUNTIME_CONFORMANCE_CLAIMED",
       "forbidden_claims": [
@@ -374,6 +376,136 @@
         "target_schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-BOOT-001.schema.json",
         "reconciliation_mode": "REUSE_BY_IMMUTABLE_REFERENCE",
         "baseline_mutation_permitted": false
+      }
+    ],
+    "adversarial_scenarios": [
+      {
+        "id": "PL-T001",
+        "title": "Campos desconhecidos, chaves duplicadas ou tipos ambíguos no parsing poliglota",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I01", "LANG-I07"],
+        "expected_behavior": "Rejeição imediata em modo fail-closed com código de erro determinístico, sem degradar para ALLOW ou COMPLETED."
+      },
+      {
+        "id": "PL-T002",
+        "title": "Divergência de reserialização não-canônica em AOS-CBOR-C14N-1 ou AOS-JSON-C14N-1",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I02", "LANG-I10"],
+        "expected_behavior": "Qualquer divergência byte-a-byte em reserialização ou entre duas linguagens independentes bloqueia promoção e falha fechado."
+      },
+      {
+        "id": "PL-T003",
+        "title": "Injeção de ponto flutuante (float, NaN ou Infinity) em campos de autoridade, orçamento ou evidência",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I03", "LANG-I05"],
+        "expected_behavior": "Rejeição imediata antes da avaliação semântica, sem coerção numérica implícita."
+      },
+      {
+        "id": "PL-T004",
+        "title": "Sequências UTF-8 inválidas ou forma Unicode não-NFC na fronteira interlinguagem",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I04", "LANG-I07"],
+        "expected_behavior": "Descarte fail-closed com erro estruturado determinístico, proibindo substituição silenciosa de codepoints."
+      },
+      {
+        "id": "PL-T005",
+        "title": "Coerção implícita entre inteiros, booleanos, nulos e strings entre runtimes LANG-001..015",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I05", "LANG-I01"],
+        "expected_behavior": "Validação de tipo estrita rejeita o payload sem conversão implícita na borda."
+      },
+      {
+        "id": "PL-T006",
+        "title": "Tentativa de uso de autoridade ambiente ou amplificação de capacidade e orçamento via FFI/IPC",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I06", "POLY-IPC-I11"],
+        "expected_behavior": "Operação bloqueada por ausência de capacidade explícita AOS-AUTH-001 ou violação de EffectiveAuthority e B_descendentes <= B_linhagem."
+      },
+      {
+        "id": "PL-T007",
+        "title": "Pânico, exceção não capturada ou falha de memória na fronteira FFI/adaptador",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I11", "LANG-I07"],
+        "expected_behavior": "Falha contida na fronteira sem vazamento de unwind nem corrupção do Effect Ledger, retornando erro determinístico fail-closed."
+      },
+      {
+        "id": "PL-T008",
+        "title": "Adulteração ou perda de digests SHA-256 e metadados de proveniência ao atravessar múltiplos runtimes",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I09", "POLY-IPC-I03"],
+        "expected_behavior": "Verificação de integridade detecta divergência de digest/proveniência e rejeita o quadro antes do despacho."
+      },
+      {
+        "id": "PL-T009",
+        "title": "Cabeçalho ARKHEIPC com magic inválido, endianness divergente ou header_length diferente de 84 bytes",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I01", "POLY-IPC-I02"],
+        "expected_behavior": "Descarte imediato fail-closed sem leitura nem alocação do payload."
+      },
+      {
+        "id": "PL-T010",
+        "title": "FRAME_DIGEST SHA-256 inválido ou tentativa de despacho antes da verificação criptográfica",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I03", "LANG-I07"],
+        "expected_behavior": "Quadro rejeitado antes de qualquer despacho quando o digest com separador 'ARKHEIPC/FRAME/v1' não corresponde."
+      },
+      {
+        "id": "PL-T011",
+        "title": "Payload excedendo o teto estrito de 16 MiB (16777216 bytes) antes da alocação",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I04", "LANG-I08"],
+        "expected_behavior": "Rejeição imediata com erro PAYLOAD_TOO_LARGE antes da alocação ou desreferência completa do buffer."
+      },
+      {
+        "id": "PL-T012",
+        "title": "Profundidade de aninhamento estrutural excedendo 32 níveis no payload decodificado",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I05", "LANG-I08"],
+        "expected_behavior": "Decodificação interrompida em modo fail-closed ao ultrapassar o limite normativo de 32 níveis."
+      },
+      {
+        "id": "PL-T013",
+        "title": "Mais de 32 extensões ou extensão desconhecida/não registrada no quadro ARKHEIPC",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I06", "POLY-IPC-I08"],
+        "expected_behavior": "Quadro descartado em modo fail-closed para extension_count > 32 ou extensão fora do registro fechado."
+      },
+      {
+        "id": "PL-T014",
+        "title": "Mais de 256 pais causais no DAG ou violação de consistência AOS-CAUSALITY-001",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I07"],
+        "expected_behavior": "Rejeição determinística para causal_parent_count > 256 ou quebra de ordem causal HLC."
+      },
+      {
+        "id": "PL-T015",
+        "title": "Bits reservados não nulos em flags, frame_type/encoding_profile_id desconhecidos, truncamento silencioso ou bytes excedentes",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I08", "POLY-IPC-I09"],
+        "expected_behavior": "Enquadramento rejeitado em modo fail-closed sem preenchimento implícito nem truncamento silencioso."
+      },
+      {
+        "id": "PL-T016",
+        "title": "Replay de frame_id/K_idem, confusão de ACK de transporte com COMPLETED ou promoção epistêmica indevida",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I10", "POLY-IPC-I12", "LANG-I12"],
+        "expected_behavior": "Rejeição de replay, preservação da distinção ACK != COMPLETED e manutenção estrita de IMPLEMENTATION = NOT_AUTHORIZED na Fase F0."
       }
     ]
   },

@@ -161,6 +161,8 @@ O invariante **`AND-I07`** e o bloqueio **`AND-B15`** impõem que a camada Arkhe
 
 A homologação é executada e emitida **individualmente por tupla `(dispositivo, variante, firmware)`** e exige aprovação integral nos **16 domínios** abaixo. A falha ou ausência de evidência em qualquer um dos 16 domínios bloqueia a homologação em modo *fail-closed* (`HOMOLOGATION_NOT_ESTABLISHED`).
 
+> **Mapa Canônico de Reconciliação (`DOM-01..DOM-16` ↔ `AND-HD-01..AND-HD-16`):** o vínculo bidirecional 100% sobrejetivo entre os 16 domínios operacionais `DOM-01..DOM-16` deste protocolo e os 16 domínios arquiteturais `AND-HD-01..AND-HD-16` de `ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md` é mantido como fonte única de verdade em **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`** (auditado por `tests/test_android17_cross_contract_id_registry.py`).
+
 | ID | Domínio de Homologação Individual | Escopo Verificável por `(dispositivo, variante, firmware)` | Evidências Obrigatórias | Critério de Rejeição *Fail-Closed* | Estado Atual |
 | --- | --- | --- | --- | --- | --- |
 | `DOM-01` | **Integridade de Manifesto QPR2 e Reprodutibilidade** | Conferência de `android17-qpr2-locked.xml` + `SHA-256` (`AND-B04`), revisões 100% fixadas e build reproduzível. | `EV-01`, `EV-02` | Divergência de `SHA-256`, revisão móvel ou árvore suja. | `NOT_ESTABLISHED` |
@@ -179,6 +181,31 @@ A homologação é executada e emitida **individualmente por tupla `(dispositivo
 | `DOM-14` | **Bateria Adversarial e Resistência a Adulteração** | Execução independente de testes adversariais cobrindo adulteração de `system_ext`, downgrade de firmware, replay de recibos e injeção de falhas. | `EV-14` | Qualquer vetor adversarial bem-sucedido ou não mitigado em modo *fail-closed*. | `NOT_ESTABLISHED` |
 | `DOM-15` | **Governança, Supervisão Humana, LGPD e Privacidade** | Auditoria de consentimento, minimização de dados pessoais (LGPD), controle humano efetivo e trilha de responsabilidade operacional. | `EV-12`, `EV-17` | Coleta sem base/consentimento, vazamento de PII ou ausência de supervisão humana. | `NOT_ESTABLISHED` |
 | `DOM-16` | **Integração Ponta a Ponta, Reprodução e Handoff `AACA`** | Fechamento do dossiê integrado, reprodução por equipe/ambiente disjuntos e entrega verificável ao avaliador independente `AACA` (`u9d5cRrs1Gw`, `AND-I12`, `AND-B16`). | `EV-16`, `EV-18` | Auto-homologação, falha de reprodução independente ou pacote incompleto. | `NOT_ESTABLISHED` |
+
+### 5.1 Tabela de Equivalência Canônica de Domínios (`AND-HD-01..AND-HD-16` <-> `DOM-01..DOM-16`)
+
+Para eliminar divergência de nomenclatura entre os **16 domínios arquiteturais (`AND-HD-01..AND-HD-16`)** definidos em `ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1` / `ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1` e os **16 domínios de qualificação individual (`DOM-01..DOM-16`)** deste protocolo, a correspondência normativa abaixo cobre integralmente ambos os conjuntos (16/16 `AND-HD-*` e 16/16 `DOM-*`, mantendo namespaces estritamente disjuntos):
+
+<!-- BEGIN: DOMAIN-EQUIVALENCE-TABLE -->
+| Domínio Arquitetural (`AND-HD-*`) | Escopo na Arquitetura (`ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1`) | Domínio(s) Equivalente(s) neste Protocolo (`DOM-*`) | Racional de Equivalência |
+| --- | --- | --- | --- |
+| `AND-HD-01` | Soberania de Boot e AVB | `DOM-03`, `DOM-04` | Conformidade GKI/KMI sem modificação (`DOM-03`) e cadeia AVB 2.0 / `dm-verity` / anti-rollback (`DOM-04`). |
+| `AND-HD-02` | Integridade OTA e `update_engine` | `DOM-01`, `DOM-10` | Manifesto QPR2 travado (`DOM-01`) e comportamento sob atualizações OTA com invalidação de homologação (`DOM-10`). |
+| `AND-HD-03` | `IBootControl` Read-Only e `Virtual A/B` Passivo | `DOM-02`, `DOM-04` | Topologia agnóstica de partições com slots A/B (`DOM-02`) e integridade de boot verificado (`DOM-04`). |
+| `AND-HD-04` | Recuperação Nativa Android | `DOM-11` | Preservação incondicional de `recovery`, `fastbootd` e rollback A/B sob `P2` e falha de `system_ext` (`AND-I07`). |
+| `AND-HD-05` | Política `SELinux enforcing` e Confinamento `system_ext` | `DOM-06` | Isolamento estrito de `system_ext` e SELinux em modo `Enforcing` sem domínios permissivos. |
+| `AND-HD-06` | Contratos AIDL Internos (`com.arkhe.android.update`) | `DOM-09` | Contenção *fail-closed* de fronteiras IPC/Binder e isolamento entre `system_ext` e demais partições. |
+| `AND-HD-07` | Autoridade `ActionGate` e Separação Cognitiva | `DOM-08` | Mediação *fail-closed* de ações e efeitos via `ActionGate` / `EffectLedger` (`AOS-AUTH-001`, `AOS-EFFECT-001`). |
+| `AND-HD-08` | Kill Switch Independente e Contenção | `DOM-11`, `DOM-14` | Parada imediata via Kill Switch `P2` (`DOM-11`) e resistência adversarial a bypass de contenção (`DOM-14`). |
+| `AND-HD-09` | Máquina de Estados `P4` e Reconciliação | `DOM-07`, `DOM-08` | Persistência transacional pós-reinício (`DOM-07`) e mediação verificável de efeitos (`DOM-08`). |
+| `AND-HD-10` | Isolamento e Governança de Recursos (`P3`) | `DOM-12` | Telemetria calibrada de recursos, envelope térmico e energético sem violação silenciosa. |
+| `AND-HD-11` | Raciocínio Formal e Calibração (`P6`) | `DOM-10`, `DOM-12` | Estabilidade sob deslocamento OOD (`DOM-10`) e calibração probabilística (`ECE`/`Brier`, `DOM-12`). |
+| `AND-HD-12` | Memória Epistêmica e Exclusão de Dados Pessoais (`P7`) | `DOM-07`, `DOM-15` | Integridade de estado local (`DOM-07`) e exclusão/minimização de dados pessoais conforme LGPD (`DOM-15`). |
+| `AND-HD-13` | Isolamento e Governança de Aprendizado (`P8`) | `DOM-10`, `DOM-14` | Retenção longitudinal sob atualização (`DOM-10`) e resistência adversarial a adulteração/regressão (`DOM-14`). |
+| `AND-HD-14` | Coordenação Multiagente e Anti-Conluio (`P9`) | `DOM-09`, `DOM-14` | Contenção de egress/IPC (`DOM-09`) e bateria adversarial contra abuso/bypass (`DOM-14`). |
+| `AND-HD-15` | Interface Humana, Consentimento e Autonomia (`P10` / `A0..A7`) | `DOM-15` | Governança operacional, supervisão humana efetiva, consentimento e privacidade LGPD. |
+| `AND-HD-16` | Evidência, Atestação e Validação Independente (`P1`) | `DOM-05`, `DOM-13`, `DOM-16` | Atestação de hardware (`DOM-05`), recibos AFiR/MMR verificáveis offline (`DOM-13`) e handoff `AACA` (`DOM-16`). |
+<!-- END: DOMAIN-EQUIVALENCE-TABLE -->
 
 ---
 
@@ -272,6 +299,8 @@ Todas as 18 classes de evidência abaixo (`EV-01..EV-18`) são obrigatórias no 
 
 ### 7.1 Bloqueios Normativos Obrigatórios
 
+> **Reconciliação de Bloqueios (`AND-B04..B06`, `AND-B15..B16`):** o mapeamento explícito entre os escopos especializados de `AND-B04`, `AND-B05`, `AND-B06`, `AND-B15` e `AND-B16` neste protocolo (e em `android17-qpr2-lock-and-device-gate-v0.1.json`) e a tabela mestra `AND-B01..AND-B16` de `ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md` (`AND-B04` → `AND-B05`, `AND-B05` → `AND-B15`, `AND-B06` → `AND-B08`, `AND-B15` → `AND-B09`, `AND-B16` → `AND-B16`/`AND-B10`) está registrado em **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`**.
+
 | ID | Bloqueio | Critério Objetivo de Fechamento | Estado Atual |
 | --- | --- | --- | --- |
 | `AND-B04` | Travamento determinístico do manifesto QPR2 | `android17-qpr2-locked.xml` + `SHA-256` gerados, verificados bit a bit e registrados em `EV-01`/`EV-02`. | `BLOCKED` |
@@ -279,6 +308,23 @@ Todas as 18 classes de evidência abaixo (`EV-01..EV-18`) são obrigatórias no 
 | `AND-B06` | Perfil GKI/KMI sem modificação não autorizada | Conformidade integral com GKI/KMI e VTS verificada mantendo `GKI_MODIFICATION_NOT_AUTHORIZED`. | `BLOCKED` |
 | `AND-B15` | Preservação de recuperação nativa Android (`AND-I07`) | Evidência empírica `EV-11`/`EV-14` comprovando `recovery`/`fastbootd`/slots A/B preservados sob `P2` e falha de `system_ext`. | `BLOCKED` |
 | `AND-B16` | Handoff e parecer independente `AACA` (`AND-I12`) | Pacote individual cobrindo `DOM-01..DOM-16` e `EV-01..EV-18` verificado independentemente em `AACA` (`u9d5cRrs1Gw`). | `BLOCKED` |
+
+#### 7.1.1 Tabela de Equivalência Canônica de Bloqueios (`AND-B04..B07/B15` e `AND-B08/B09/B16`)
+
+A numeração de bloqueios utilizada nas seções operacionais deste protocolo (`AND-B04`, `AND-B05`, `AND-B06`, `AND-B15`, `AND-B16`) reconcilia-se explicitamente com o catálogo canônico `AND-B01..AND-B16` de `ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1` conforme a tabela abaixo:
+
+<!-- BEGIN: BLOCKER-EQUIVALENCE-TABLE -->
+| ID Canônico na Arquitetura | Título Canônico na Arquitetura (`ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1`) | Referência neste Protocolo | Relação de Equivalência / Escopo |
+| --- | --- | --- | --- |
+| `AND-B04` | Revisão Independente de Arquitetura | Pré-requisito upstream (não sobrescreve `AND-B04` local) | Na Arquitetura governa aprovação do rascunho arquitetural; neste protocolo, a etiqueta `AND-B04` referencia o travamento de manifesto QPR2 (equivalente semântico a `AND-B05` da Arquitetura). |
+| `AND-B05` | Pin Completo de Revisões AOSP 17 e Arkhe | `AND-B04` (Seção 2 — `android17-qpr2-locked.xml` + `SHA-256`) | Equivalência semântica direta: travamento determinístico de revisões QPR2 e fechamento de `FULL_REPOSITORY_REVISION_LOCK_PENDING`. |
+| `AND-B06` | Validação do Grafo de Build Soong | Escopo upstream de build (`SOONG_GRAPH = NOT_VALIDATED`) | Mantido fora de escopo de compilação sob `BUILD_NOT_AUTHORIZED`; neste protocolo, a etiqueta `AND-B06` referencia o perfil GKI/KMI (equivalente semântico a `AND-B08` da Arquitetura). |
+| `AND-B07` | Especificação Completa de Políticas `system/sepolicy/` | `DOM-06` (`EV-04`, `EV-11` — Isolamento `system_ext` e SELinux Enforcing) | Coberto como critério verificável de homologação em `DOM-06` sem autorizar implementação de políticas reais nesta fase. |
+| `AND-B08` | Contrato de Não-Modificação GKI/KMI | `AND-B06` (Seção 3.2 — Perfil GKI/KMI sob `GKI_MODIFICATION_NOT_AUTHORIZED`) | Equivalência semântica direta: integridade da imagem GKI e estabilidade ABI KMI. |
+| `AND-B09` | Contrato de Proteção da Recuperação Nativa Android | `AND-B15` (Seção 4 — `AND-I07` sob Kill Switch `P2` e falha de `system_ext`) | Equivalência semântica direta: preservação incondicional de `recovery`, `fastbootd` e rollback A/B. |
+| `AND-B15` | Seleção Formal de Dispositivo/Variante/Firmware Alvo | `AND-B05` (Seção 3.1 — Ficha Agnóstica sob `DEVICE_TARGET_NOT_SELECTED`) | Equivalência semântica direta: seleção agnóstica por tupla individual sem favorecimento de marca ou SoC. |
+| `AND-B16` | Estabelecimento de Homologação e Congelamento | `AND-B16` (Seção 6 — Handoff independente `AACA` / `u9d5cRrs1Gw`, `AND-I12`) | Alinhamento 1:1 entre Arquitetura e Protocolo sob `HOMOLOGATION_NOT_ESTABLISHED` e `FREEZE_NOT_AUTHORIZED`. |
+<!-- END: BLOCKER-EQUIVALENCE-TABLE -->
 
 ### 7.2 Guarda Executável Consumidora
 

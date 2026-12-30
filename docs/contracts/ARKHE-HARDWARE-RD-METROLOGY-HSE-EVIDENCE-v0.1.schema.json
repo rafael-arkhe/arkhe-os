@@ -1,0 +1,591 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1 — Contrato Normativo Fail-Closed de HSE Laboratorial, Ensaio Independente, Metrologia/Calibração e PI de Hardware R&D",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para evidências de P&D de hardware no Arkhe-OS. Compõe em modo estritamente somente leitura com AOS-PROVENANCE-001.schema.json (v0.4.0) para encadeamento AOS-EFFECT-HASH-1, proibição de autoverificação (executor_entity_id != independent_verifier_entity_id) e separação ortogonal integrity vs trust; impõe autoridade HSE laboratorial humana/institucional acreditada, bloqueia AACA em OBSERVATION_ONLY (proibindo AACA como aprovador HSE ou certificador metrológico), distingue explicitamente autoridade HSE física de e-stop em software (HardwareStopSink), exige cadeia de calibração metrológica, custódia de amostra e registro prévio de PI/proveniência, e trava em Fase 0 PHYSICAL_TESTS='NOT_AUTHORIZED' e INDUSTRIAL_VALIDATION='NOT_ESTABLISHED'.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+    "version": "0.1.0",
+    "domain": "hardware-rd-metrology-hse-evidence",
+    "epistemic_status": "SPECIFIED",
+    "phase_0_locks": {
+      "PHYSICAL_TESTS": "NOT_AUTHORIZED",
+      "INDUSTRIAL_VALIDATION": "NOT_ESTABLISHED",
+      "authority_eligible": false
+    },
+    "invariants": [
+      "HWRD-I01-READONLY-AOS-PROVENANCE-COMPOSITION",
+      "HWRD-I02-NO-SELF-VERIFICATION-DISJOINT-ENTITIES",
+      "HWRD-I03-PARTNER-NOT-INDEPENDENT-VALIDATOR",
+      "HWRD-I04-ORTHOGONAL-INTEGRITY-VS-TRUST",
+      "HWRD-I05-ACCREDITED-HUMAN-HSE-AUTHORITY",
+      "HWRD-I06-AACA-OBSERVATION-ONLY-NO-HSE-OR-METROLOGY-CERT",
+      "HWRD-I07-SOFTWARE-ESTOP-NOT-PHYSICAL-HSE",
+      "HWRD-I08-METROLOGICAL-TRACEABILITY-CALIBRATION-CHAIN",
+      "HWRD-I09-CONTINUOUS-SAMPLE-CUSTODY-AND-PRE-TRANSFER-IP",
+      "HWRD-I10-PHASE-0-LOCKS-IMMUTABLE"
+    ],
+    "cross_field_invariants": [
+      "independent_verification.executor_entity_id != independent_verification.independent_verifier_entity_id",
+      "independent_verification.manufacturing_partner_entity_id != independent_verification.independent_verifier_entity_id",
+      "provenance_composition.effect_hash_chain_record.executor_identity_ref != provenance_composition.effect_hash_chain_record.independent_verifier_identity_ref",
+      "metrology_calibration_chain.calibration_valid_until_utc > metrology_calibration_chain.calibrated_at_utc"
+    ],
+    "software_estop_reference": {
+      "component": "HardwareStopSink",
+      "canonical_contract_path": "rafael-arkhe/arkhe-chain/kernel/arkhe-gate/tests/hardware_stop_sink_contract.rs",
+      "replaces_physical_hse_authority": false
+    },
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "evidence_record_id",
+    "PHYSICAL_TESTS",
+    "INDUSTRIAL_VALIDATION",
+    "authority_eligible",
+    "artifact_digest",
+    "summary",
+    "independent_verification",
+    "hse_and_metrology_authority",
+    "metrology_calibration_chain",
+    "sample_custody",
+    "ip_and_provenance_registration",
+    "provenance_composition",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_rd.metrology_hse_evidence.v0.1",
+      "description": "Versão fechada do contrato normativo de evidências de HSE, metrologia, ensaio independente e PI de hardware R&D."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-RD-METROLOGY-HSE-EVIDENCE-v0.1",
+      "description": "Identificador normativo imutável deste contrato."
+    },
+    "evidence_record_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável deste registro de evidência de hardware R&D."
+    },
+    "PHYSICAL_TESTS": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava normativa de Fase 0 (HWRD-I10): ensaios físicos permanecem estritamente NOT_AUTHORIZED."
+    },
+    "INDUSTRIAL_VALIDATION": {
+      "type": "string",
+      "const": "NOT_ESTABLISHED",
+      "description": "Trava normativa de Fase 0 (HWRD-I10): validação industrial permanece estritamente NOT_ESTABLISHED."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo: registros de evidência de hardware R&D não conferem autoridade executiva ou aprovação operacional."
+    },
+    "artifact_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável (sha256 ou blake3) do pacote de evidência."
+    },
+    "summary": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Resumo objetivo do escopo documental/metrológico avaliado e de suas limitações em Fase 0."
+    },
+    "independent_verification": {
+      "$ref": "#/$defs/IndependentVerification",
+      "description": "Regras de separação entre executor, parceiro fabricante e verificador independente."
+    },
+    "hse_and_metrology_authority": {
+      "$ref": "#/$defs/HseAndMetrologyAuthority",
+      "description": "Fronteira de autoridade HSE laboratorial, restrição AACA em OBSERVATION_ONLY e distinção frente a e-stop em software (HardwareStopSink)."
+    },
+    "metrology_calibration_chain": {
+      "$ref": "#/$defs/MetrologyCalibrationChain",
+      "description": "Cadeia obrigatória de rastreabilidade metrológica, incerteza expandida e validade de calibração."
+    },
+    "sample_custody": {
+      "$ref": "#/$defs/SampleCustody",
+      "description": "Registro contínuo de custódia física/lógica de amostra com lacre evidenciador de violação."
+    },
+    "ip_and_provenance_registration": {
+      "$ref": "#/$defs/IpAndProvenanceRegistration",
+      "description": "Registro obrigatório de PI e proveniência anterior a qualquer transferência externa."
+    },
+    "provenance_composition": {
+      "$ref": "#/$defs/ProvenanceComposition",
+      "description": "Composição estritamente somente leitura com AOS-PROVENANCE-001.schema.json (v0.1 AOS-EFFECT-HASH-1 e v0.4 integrity vs trust)."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito do registro da evidência."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS e AOS-PROVENANCE-001."
+    }
+  },
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonAacaEntityId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$",
+      "not": {
+        "pattern": "(^|[^A-Za-z0-9])[Aa][Aa][Cc][Aa]($|[^A-Za-z0-9])"
+      },
+      "description": "Identificador de entidade humana ou institucional que não pode referenciar AACA."
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "IndependentVerification": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Invariantes HWRD-I02 e HWRD-I03: proíbe autoverificação e impede que participação de parceiro fabricante conte como validação independente.",
+      "required": [
+        "executor_entity_id",
+        "independent_verifier_entity_id",
+        "manufacturing_partner_entity_id",
+        "self_verification_allowed",
+        "partner_participation_counts_as_independent_validation",
+        "verifier_is_manufacturing_partner",
+        "disjoint_entities_rule"
+      ],
+      "properties": {
+        "executor_entity_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador da entidade executora do experimento ou do pacote técnico."
+        },
+        "independent_verifier_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId",
+          "description": "Identificador do verificador independente, obrigatoriamente distinto de executor_entity_id e de manufacturing_partner_entity_id."
+        },
+        "manufacturing_partner_entity_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/Identifier"
+            }
+          ],
+          "description": "Identificador do parceiro fabricante ou foundry quando houver participação industrial; nunca pode coincidir com independent_verifier_entity_id."
+        },
+        "self_verification_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proibição normativa de autoverificação (executor_entity_id != independent_verifier_entity_id)."
+        },
+        "partner_participation_counts_as_independent_validation": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I03: participação de parceiro fabricante nunca conta como validação independente."
+        },
+        "verifier_is_manufacturing_partner": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I03: o verificador independente não pode ser o parceiro fabricante."
+        },
+        "disjoint_entities_rule": {
+          "type": "string",
+          "const": "executor_entity_id != independent_verifier_entity_id && manufacturing_partner_entity_id != independent_verifier_entity_id",
+          "description": "Regra normativa fechada de disjunção de entidades verificada pelo consumidor fail-closed."
+        }
+      }
+    },
+    "SoftwareEstopBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Invariante HWRD-I07: distingue explicitamente e-stop em software (HardwareStopSink) de autoridade HSE física acreditada.",
+      "required": [
+        "software_estop_component",
+        "software_estop_contract_ref",
+        "software_estop_scope",
+        "software_estop_replaces_physical_hse_authority"
+      ],
+      "properties": {
+        "software_estop_component": {
+          "type": "string",
+          "const": "HardwareStopSink",
+          "description": "Componente canônico de intertravamento/e-stop em software no arkhe-gate."
+        },
+        "software_estop_contract_ref": {
+          "type": "string",
+          "const": "rafael-arkhe/arkhe-chain/kernel/arkhe-gate/tests/hardware_stop_sink_contract.rs",
+          "description": "Referência imutável ao contrato de e-stop em software em arkhe-chain."
+        },
+        "software_estop_scope": {
+          "type": "string",
+          "const": "SOFTWARE_INTERLOCK_ONLY",
+          "description": "Escopo estritamente limitado a intertravamento em software, sem equivalência a liberação ou certificação HSE física."
+        },
+        "software_estop_replaces_physical_hse_authority": {
+          "type": "boolean",
+          "const": false,
+          "description": "E-stop em software (HardwareStopSink) nunca substitui autoridade laboratorial HSE humana/institucional acreditada."
+        }
+      }
+    },
+    "HseAndMetrologyAuthority": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Invariantes HWRD-I05, HWRD-I06 e HWRD-I07: define autoridade HSE laboratorial acreditada, fixa AACA em OBSERVATION_ONLY e separa HardwareStopSink.",
+      "required": [
+        "hse_authority_type",
+        "hse_authority_entity_id",
+        "aaca_role",
+        "aaca_may_approve_hse",
+        "aaca_may_certify_metrology",
+        "software_estop_boundary"
+      ],
+      "properties": {
+        "hse_authority_type": {
+          "type": "string",
+          "enum": [
+            "ACCREDITED_INSTITUTIONAL_HSE_OFFICER",
+            "HUMAN_LABORATORY_SAFETY_COMMITTEE",
+            "NATIONAL_ACCREDITED_HSE_AUTHORITY",
+            "NOT_APPLICABLE_PHASE_0_NON_PHYSICAL"
+          ],
+          "description": "Tipo fechado de autoridade HSE laboratorial humana/institucional acreditada (ou NOT_APPLICABLE_PHASE_0_NON_PHYSICAL em Fase 0 sem ensaio físico). Exclui AACA, agentes de software e autodeclaração de parceiro."
+        },
+        "hse_authority_entity_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/NonAacaEntityId"
+            }
+          ],
+          "description": "Identificador da autoridade HSE humana/institucional acreditada (null apenas quando hse_authority_type == NOT_APPLICABLE_PHASE_0_NON_PHYSICAL; nunca pode referenciar AACA)."
+        },
+        "aaca_role": {
+          "type": "string",
+          "const": "OBSERVATION_ONLY",
+          "description": "Invariante HWRD-I06: AACA opera estritamente em OBSERVATION_ONLY, sem autoridade HSE ou certificação metrológica."
+        },
+        "aaca_may_approve_hse": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I06: AACA é estritamente proibido de aprovar segurança laboratorial (HSE)."
+        },
+        "aaca_may_certify_metrology": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I06: AACA é estritamente proibido de atuar como certificador metrológico."
+        },
+        "software_estop_boundary": {
+          "$ref": "#/$defs/SoftwareEstopBoundary",
+          "description": "Distinção normativa explícita entre autoridade HSE física e e-stop em software (HardwareStopSink)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "hse_authority_type": {
+                "const": "NOT_APPLICABLE_PHASE_0_NON_PHYSICAL"
+              }
+            },
+            "required": [
+              "hse_authority_type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "hse_authority_entity_id": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "hse_authority_entity_id": {
+                "$ref": "#/$defs/NonAacaEntityId"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ExpandedUncertainty": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Incerteza expandida de medição segundo o GUM (JCGM 100).",
+      "required": [
+        "value",
+        "unit",
+        "coverage_factor_k",
+        "confidence_level_percent"
+      ],
+      "properties": {
+        "value": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Valor numérico estritamente positivo da incerteza expandida."
+        },
+        "unit": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Unidade SI ou relativa da incerteza expandida."
+        },
+        "coverage_factor_k": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Fator de abrangência k (ex.: k=2 para ~95% de confiança)."
+        },
+        "confidence_level_percent": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "description": "Nível de confiança percentual associado ao fator de abrangência."
+        }
+      }
+    },
+    "MetrologyCalibrationChain": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Invariante HWRD-I08: rastreabilidade metrológica obrigatória com padrão de referência, incerteza expandida e janela de validade de calibração.",
+      "required": [
+        "reference_standard_id",
+        "traceability_chain_ref",
+        "expanded_uncertainty",
+        "calibration_certificate_id",
+        "calibrated_at_utc",
+        "calibration_valid_until_utc",
+        "metrology_certifier_authority_type",
+        "metrology_certifier_entity_id"
+      ],
+      "properties": {
+        "reference_standard_id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identificador do padrão de referência rastreável ao SI utilizado na calibração."
+        },
+        "traceability_chain_ref": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Referência à cadeia ininterrupta de rastreabilidade metrológica (ex.: NMI / BIPM / ISO/IEC 17025)."
+        },
+        "expanded_uncertainty": {
+          "$ref": "#/$defs/ExpandedUncertainty",
+          "description": "Declaração quantitativa da incerteza expandida da medição."
+        },
+        "calibration_certificate_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador do certificado de calibração emitido por laboratório acreditado."
+        },
+        "calibrated_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC em RFC 3339 estrito da execução da calibração."
+        },
+        "calibration_valid_until_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC em RFC 3339 estrito de vencimento da calibração (deve ser estritamente posterior a calibrated_at_utc)."
+        },
+        "metrology_certifier_authority_type": {
+          "type": "string",
+          "enum": [
+            "ISO_IEC_17025_ACCREDITED_LAB",
+            "NATIONAL_METROLOGY_INSTITUTE",
+            "CIPM_MRA_SIGNATORY_LAB"
+          ],
+          "description": "Tipo fechado de autoridade metrológica acreditada. Bloqueia AACA, software e autodeclaração de parceiro."
+        },
+        "metrology_certifier_entity_id": {
+          "$ref": "#/$defs/NonAacaEntityId",
+          "description": "Identificador da entidade certificadora metrológica acreditada (nunca pode referenciar AACA)."
+        }
+      }
+    },
+    "SampleCustody": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Invariante HWRD-I09: cadeia contínua de custódia de amostra com lacre evidenciador de violação.",
+      "required": [
+        "sample_id",
+        "custody_chain_digest",
+        "custodian_entity_id",
+        "tamper_evident_seal_id",
+        "custody_log_continuous"
+      ],
+      "properties": {
+        "sample_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador único da amostra ou corpo de prova."
+        },
+        "custody_chain_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável do livro de custódia da amostra."
+        },
+        "custodian_entity_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador do custodiante responsável pela amostra."
+        },
+        "tamper_evident_seal_id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identificador do lacre físico/lógico evidenciador de violação."
+        },
+        "custody_log_continuous": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige continuidade sem lacunas no histórico de custódia."
+        }
+      }
+    },
+    "IpAndProvenanceRegistration": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Invariante HWRD-I09: registro obrigatório de PI e proveniência anterior a qualquer transferência externa.",
+      "required": [
+        "ip_disclosure_record_id",
+        "ip_manifest_digest",
+        "origin_entity_id",
+        "ip_registered_at_utc",
+        "registered_before_external_transfer",
+        "external_transfer_authorized"
+      ],
+      "properties": {
+        "ip_disclosure_record_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador único do registro de divulgação/proteção de propriedade intelectual."
+        },
+        "ip_manifest_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável do manifesto de PI registrado antes de qualquer transferência."
+        },
+        "origin_entity_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Entidade de origem titular/autora do registro de PI."
+        },
+        "ip_registered_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC em RFC 3339 estrito do registro de PI/proveniência."
+        },
+        "registered_before_external_transfer": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige registro prévio de PI e proveniência antes de qualquer transferência externa."
+        },
+        "external_transfer_authorized": {
+          "type": "boolean",
+          "const": false,
+          "description": "Trava Fase 0: transferência externa de hardware/amostras permanece bloqueada (false)."
+        }
+      }
+    },
+    "ProvenanceComposition": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Invariantes HWRD-I01 e HWRD-I04: compõe em modo somente leitura com AOS-PROVENANCE-001.schema.json (v0.1 AOS-EFFECT-HASH-1 e v0.4 separação ortogonal integrity vs trust).",
+      "required": [
+        "effect_hash_chain_record",
+        "integrity_trust_assessment"
+      ],
+      "properties": {
+        "effect_hash_chain_record": {
+          "description": "Registro AOS-PROVENANCE-001 v0.1 referenciado em modo somente leitura, exigindo encadeamento AOS-EFFECT-HASH-1 e self_verification_allowed: false.",
+          "allOf": [
+            {
+              "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+            },
+            {
+              "required": [
+                "schema_version",
+                "hash_chain_profile"
+              ],
+              "properties": {
+                "schema_version": {
+                  "const": "aos.ucf.provenance.v0.1"
+                },
+                "hash_chain_profile": {
+                  "const": "AOS-EFFECT-HASH-1"
+                }
+              }
+            }
+          ]
+        },
+        "integrity_trust_assessment": {
+          "description": "Registro AOS-PROVENANCE-001 v0.4 referenciado em modo somente leitura, impondo separação ortogonal integrity vs trust e integrity_implies_trust: false.",
+          "allOf": [
+            {
+              "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+            },
+            {
+              "required": [
+                "schema_version",
+                "integrity",
+                "trust",
+                "scope_of_assertion"
+              ],
+              "properties": {
+                "schema_version": {
+                  "const": "aos.ucf.provenance.v0.4"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS e AOS-PROVENANCE-001.",
+      "required": [
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

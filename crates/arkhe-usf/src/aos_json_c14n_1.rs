@@ -313,11 +313,7 @@ impl AosUcfExtensionRegistry {
     /// que todos os namespaces obedecem ao padrão reverso e que cada `schema_digest`
     /// coincide exatamente com o SHA-256 JCS do schema embutido.
     pub fn from_json_str(raw: &str) -> Result<Self, AosJsonC14nError> {
-        let root: Value = serde_json::from_str(raw).map_err(|err| {
-            AosJsonC14nError::ContractValidationFailure {
-                detail: format!("JSON inválido no Extension Registry: {err}"),
-            }
-        })?;
+        let root: Value = parse_aos_json_c14n_1_bytes(raw.as_bytes(), true)?;
         let extensions_obj = root
             .get("extensions")
             .and_then(Value::as_object)
@@ -862,10 +858,7 @@ pub fn verify_hybrid_preimage(
 
 /// Valida o arquivo de contrato `docs/contracts/AOS-JSON-C14N-1-PROFILE.json`.
 pub fn validate_aos_json_c14n_1_profile_contract(raw: &str) -> Result<Value, AosJsonC14nError> {
-    let doc: Value =
-        serde_json::from_str(raw).map_err(|err| AosJsonC14nError::ContractValidationFailure {
-            detail: format!("JSON inválido no contrato de perfil: {err}"),
-        })?;
+    let doc: Value = parse_aos_json_c14n_1_bytes(raw.as_bytes(), true)?;
     let check_str = |ptr: &str, expected: &str| -> Result<(), AosJsonC14nError> {
         let actual = doc.pointer(ptr).and_then(Value::as_str);
         if actual != Some(expected) {

@@ -2599,6 +2599,752 @@ fn test_aos_core_conformance_report_hash_parity() {
     );
 }
 
+const REQUIRED_AGI_GO_PLANES: &[&str] =
+    &["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10"];
+
+const REQUIRED_AGI_GO_MODULES: &[&str] = &[
+    "M01", "M02", "M03", "M04", "M05", "M06", "M07", "M08", "M09", "M10", "M11", "M12", "M13",
+    "M14", "M15", "M16", "M17", "M18", "M19", "M20", "M21", "M22", "M23", "M24", "M25", "M26",
+    "M27", "M28", "M29", "M30",
+];
+
+const REQUIRED_AGI_GO_KEY_CONTRACTS: &[&str] = &[
+    "AGI-GO-IDENTITY-LINEAGE-001",
+    "AGI-GO-RESOURCE-GOVERNANCE-001",
+    "AGI-GO-DURABLE-EXECUTION-001",
+    "AOS-AUTH-001",
+    "AOS-EFFECT-001",
+    "AOS-RECOVERY-001",
+    "AOS-IDENTITY-BINDING-001",
+    "AOS-RESOURCE-001",
+];
+
+const REQUIRED_AGI_GO_DECISIONS: &[&str] = &[
+    "D-001", "D-002", "D-003", "D-004", "D-005", "D-006", "D-007", "D-008",
+];
+
+const REQUIRED_AGI_GO_INVARIANTS: &[&str] = &[
+    "AGI-GO-I01",
+    "AGI-GO-I02",
+    "AGI-GO-I03",
+    "AGI-GO-I04",
+    "AGI-GO-I05",
+    "AGI-GO-I06",
+    "AGI-GO-I07",
+    "AGI-GO-I08",
+    "AGI-GO-I09",
+    "AGI-GO-I10",
+    "AGI-GO-I11",
+    "AGI-GO-I12",
+];
+
+const REQUIRED_AGI_GO_THREATS: &[&str] = &[
+    "AGI-GO-T01",
+    "AGI-GO-T02",
+    "AGI-GO-T03",
+    "AGI-GO-T04",
+    "AGI-GO-T05",
+    "AGI-GO-T06",
+    "AGI-GO-T07",
+    "AGI-GO-T08",
+    "AGI-GO-T09",
+    "AGI-GO-T10",
+    "AGI-GO-T11",
+    "AGI-GO-T12",
+    "AGI-GO-T13",
+    "AGI-GO-T14",
+    "AGI-GO-T15",
+    "AGI-GO-T16",
+    "AGI-GO-T17",
+    "AGI-GO-T18",
+    "AGI-GO-T19",
+    "AGI-GO-T20",
+];
+
+const REQUIRED_AGI_GO_TEST_CATEGORIES: &[&str] =
+    &["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9"];
+
+const REQUIRED_AGI_GO_BLOCKERS: &[&str] = &[
+    "AGI-GO-B01",
+    "AGI-GO-B02",
+    "AGI-GO-B03",
+    "AGI-GO-B04",
+    "AGI-GO-B05",
+    "AGI-GO-B06",
+    "AGI-GO-B07",
+    "AGI-GO-B08",
+    "AGI-GO-B09",
+    "AGI-GO-B10",
+    "AGI-GO-B11",
+    "AGI-GO-B12",
+    "AGI-GO-B13",
+    "AGI-GO-B14",
+    "AGI-GO-B15",
+    "AGI-GO-B16",
+    "AGI-GO-B17",
+    "AGI-GO-B18",
+];
+
+const REQUIRED_AGI_GO_PHASES: &[&str] =
+    &["F0", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"];
+
+const REQUIRED_AGI_GO_NON_DUPLICATION_LOOPS: &[&str] = &[
+    "7JuoNEQC2Xs",
+    "WKnG_ONlM1E",
+    "dHi93Ie89Sc",
+    "eisL3Ou4bH4",
+    "u9d5cRrs1Gw",
+    "yCnepnbMC1c",
+];
+
+const REQUIRED_AGI_GO_BASELINE_MARKERS: &[&str] = &[
+    "ARKHE-AGI-GO-ARCHITECTURE-v0.1",
+    "CAPABILITY_INCREASE != AUTHORITY_INCREASE",
+    "Arkhe-OS",
+    "AACA",
+    "Reality Compiler",
+    "UCF",
+    "HYPOTHESIS",
+    "INDEPENDENTLY_REPRODUCED",
+    "ARCHITECTURE_DRAFT",
+    "IMPLEMENTATION = NOT_AUTHORIZED",
+    "CODE_GEN = NOT_AUTHORIZED",
+    "FIXTURES = NOT_AUTHORIZED",
+    "FREEZE = NOT_AUTHORIZED",
+    "NOT_RUN",
+    "NOT_ESTABLISHED",
+    "PENDING",
+];
+
+const AGI_GO_FORBIDDEN_PROMOTIONS: &[&str] = &[
+    "HOMOLOGATION = ESTABLISHED",
+    "FREEZE = AUTHORIZED",
+    "IMPLEMENTATION = AUTHORIZED",
+    "CODE_GEN = AUTHORIZED",
+    "FIXTURES = AUTHORIZED",
+    "FREEZE_AUTHORIZED",
+    "IMPLEMENTATION_AUTHORIZED",
+];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoAdversarialMatrix {
+    schema_version: String,
+    document_id: String,
+    version: String,
+    normative_document_path: String,
+    founding_principle: String,
+    ecosystem_separation: AgiGoEcosystemSeparation,
+    epistemic_ladder: Vec<String>,
+    epistemic_locks: AgiGoEpistemicLocks,
+    non_duplication_boundaries: Vec<AgiGoBoundaryEntry>,
+    planes: Vec<AgiGoPlaneEntry>,
+    modules: Vec<AgiGoModuleEntry>,
+    logical_contracts: Vec<AgiGoContractEntry>,
+    decisions: Vec<AgiGoSimpleEntry>,
+    test_categories: Vec<AgiGoNamedEntry>,
+    blockers: Vec<AgiGoBlockerEntry>,
+    roadmap_phases: Vec<AgiGoPhaseEntry>,
+    invariants: Vec<AgiGoInvariantEntry>,
+    threats: Vec<AgiGoThreatEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoEcosystemSeparation {
+    agi_go: String,
+    arkhe_os: String,
+    aaca: String,
+    reality_compiler: String,
+    ucf: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoEpistemicLocks {
+    architecture: String,
+    implementation: String,
+    code_gen: String,
+    fixtures: String,
+    tests: String,
+    homologation: String,
+    independent_reproduction: String,
+    freeze: String,
+    go_runtime_files_permitted: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoBoundaryEntry {
+    loop_id: String,
+    scope: String,
+    rule: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoPlaneEntry {
+    id: String,
+    name: String,
+    modules: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoModuleEntry {
+    id: String,
+    plane: String,
+    name: String,
+    status: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoContractEntry {
+    id: String,
+    kind: String,
+    status: String,
+    schema_ref: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoSimpleEntry {
+    id: String,
+    title: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoNamedEntry {
+    id: String,
+    name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoBlockerEntry {
+    id: String,
+    target_phase: String,
+    status: String,
+    summary: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoPhaseEntry {
+    id: String,
+    name: String,
+    status: String,
+    blockers: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoInvariantEntry {
+    id: String,
+    name: String,
+    statement: String,
+    threat_ids: Vec<String>,
+    module_ids: Vec<String>,
+    contract_ids: Vec<String>,
+    test_categories: Vec<String>,
+    expected_evidence_artifact: String,
+    blocker_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoThreatEntry {
+    id: String,
+    plane: String,
+    title: String,
+    invariant_ids: Vec<String>,
+    module_ids: Vec<String>,
+    contract_ids: Vec<String>,
+    test_categories: Vec<String>,
+    blocker_ids: Vec<String>,
+    expected_evidence_artifact: String,
+}
+
+fn has_valid_independent_report(content: &str, root: &Path) -> bool {
+    for line in content.lines() {
+        let Some((_, rest)) = line.split_once("INDEPENDENT-REPORT:") else {
+            continue;
+        };
+        let raw_path = rest
+            .trim()
+            .trim_matches('`')
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_matches(|c: char| matches!(c, '`' | ')' | ']' | ',' | ';' | '.'));
+        if raw_path.is_empty() || raw_path.starts_with('<') {
+            continue;
+        }
+        let rel = Path::new(raw_path);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| matches!(c, Component::ParentDir | Component::RootDir))
+        {
+            continue;
+        }
+        let candidate = root.join(rel);
+        if let Ok(meta) = fs::metadata(&candidate) {
+            if meta.is_file() && meta.len() > 0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn collect_go_files_recursive(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = fs::read_dir(dir)
+        .map_err(|err| format!("falha ao listar diretório {}: {err}", dir.display()))?;
+    for entry in entries {
+        let entry =
+            entry.map_err(|err| format!("falha ao ler entrada em {}: {err}", dir.display()))?;
+        let path = entry.path();
+        if path.is_dir() {
+            let name = entry.file_name();
+            if name == ".git" || name == "target" {
+                continue;
+            }
+            collect_go_files_recursive(&path, found)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("go") {
+            found.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn validate_agi_go_v01_baseline_and_matrix(
+    baseline_md: &str,
+    matrix: &AgiGoAdversarialMatrix,
+    scan_root: &Path,
+) -> Result<(), String> {
+    for marker in REQUIRED_AGI_GO_BASELINE_MARKERS {
+        if !baseline_md.contains(marker) {
+            return Err(format!(
+                "violação AGI-GO-I12: marcador obrigatório `{marker}` ausente em docs/ARKHE-AGI-GO-V0.1-BASELINE.md"
+            ));
+        }
+    }
+
+    for (kind, ids) in [
+        ("plano", REQUIRED_AGI_GO_PLANES),
+        ("módulo", REQUIRED_AGI_GO_MODULES),
+        ("contrato obrigatório", REQUIRED_AGI_GO_KEY_CONTRACTS),
+        ("decisão", REQUIRED_AGI_GO_DECISIONS),
+        ("invariante", REQUIRED_AGI_GO_INVARIANTS),
+        ("ameaça", REQUIRED_AGI_GO_THREATS),
+        ("categoria de teste", REQUIRED_AGI_GO_TEST_CATEGORIES),
+        ("bloqueio", REQUIRED_AGI_GO_BLOCKERS),
+        ("fase do roadmap", REQUIRED_AGI_GO_PHASES),
+        (
+            "fronteira de não-duplicação",
+            REQUIRED_AGI_GO_NON_DUPLICATION_LOOPS,
+        ),
+    ] {
+        for id in ids {
+            if !baseline_md.contains(id) {
+                return Err(format!(
+                    "baseline AGI.go incompleto: {kind} `{id}` ausente em docs/ARKHE-AGI-GO-V0.1-BASELINE.md"
+                ));
+            }
+        }
+    }
+
+    let valid_independent_report = has_valid_independent_report(baseline_md, scan_root);
+    for (idx, line) in baseline_md.lines().enumerate() {
+        let matched = AGI_GO_FORBIDDEN_PROMOTIONS
+            .iter()
+            .find(|claim| line.contains(**claim));
+        let Some(claim) = matched else {
+            continue;
+        };
+        let lower = line.to_lowercase();
+        if is_epistemic_prohibition_clause(&lower) || has_explicit_terminology_negation(&lower) {
+            continue;
+        }
+        if !valid_independent_report {
+            return Err(format!(
+                "violação AGI-GO-I12 na linha {}: promoção proibida `{claim}` sem relatório independente verificável: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+    }
+
+    if matrix.schema_version != "agi-go.adversarial.matrix.v0.1" {
+        return Err(format!(
+            "schema_version inválido na matriz AGI.go: {}",
+            matrix.schema_version
+        ));
+    }
+    if matrix.document_id != "ARKHE-AGI-GO-ARCHITECTURE-v0.1"
+        || matrix.version != "0.1.0-draft"
+        || matrix.normative_document_path != "docs/ARKHE-AGI-GO-V0.1-BASELINE.md"
+        || matrix.founding_principle != "CAPABILITY_INCREASE != AUTHORITY_INCREASE"
+    {
+        return Err(
+            "metadados canônicos ou princípio fundador divergentes na matriz AGI.go".to_string(),
+        );
+    }
+    if matrix.ecosystem_separation.agi_go.trim().is_empty()
+        || matrix.ecosystem_separation.arkhe_os.trim().is_empty()
+        || matrix.ecosystem_separation.aaca.trim().is_empty()
+        || matrix
+            .ecosystem_separation
+            .reality_compiler
+            .trim()
+            .is_empty()
+        || matrix.ecosystem_separation.ucf.trim().is_empty()
+    {
+        return Err(
+            "ecosystem_separation deve descrever AGI.go, Arkhe-OS, AACA, Reality Compiler e UCF"
+                .to_string(),
+        );
+    }
+    if matrix.epistemic_ladder.first().map(String::as_str) != Some("HYPOTHESIS")
+        || matrix.epistemic_ladder.last().map(String::as_str) != Some("INDEPENDENTLY_REPRODUCED")
+    {
+        return Err(
+            "epistemic_ladder deve cobrir HYPOTHESIS -> INDEPENDENTLY_REPRODUCED".to_string(),
+        );
+    }
+
+    let locks = &matrix.epistemic_locks;
+    if locks.architecture != "ARCHITECTURE_DRAFT"
+        || locks.implementation != "NOT_AUTHORIZED"
+        || locks.code_gen != "NOT_AUTHORIZED"
+        || locks.fixtures != "NOT_AUTHORIZED"
+        || locks.tests != "NOT_RUN"
+        || locks.homologation != "NOT_ESTABLISHED"
+        || locks.independent_reproduction != "PENDING"
+        || locks.freeze != "NOT_AUTHORIZED"
+        || locks.go_runtime_files_permitted
+    {
+        return Err(
+            "violação AGI-GO-I12: epistemic_locks deve manter travas F0 fechadas (NOT_AUTHORIZED / NOT_RUN / NOT_ESTABLISHED / PENDING / go_runtime_files_permitted=false)"
+                .to_string(),
+        );
+    }
+
+    let plane_ids: Vec<&str> = matrix.planes.iter().map(|p| p.id.as_str()).collect();
+    validate_id_coverage("plano AGI.go", REQUIRED_AGI_GO_PLANES, &plane_ids)?;
+    let valid_planes: BTreeSet<&str> = plane_ids.iter().copied().collect();
+
+    let module_ids: Vec<&str> = matrix.modules.iter().map(|m| m.id.as_str()).collect();
+    validate_id_coverage("módulo AGI.go", REQUIRED_AGI_GO_MODULES, &module_ids)?;
+    for module in &matrix.modules {
+        if module.status != "NOT_AUTHORIZED"
+            || module.name.trim().is_empty()
+            || !valid_planes.contains(module.plane.as_str())
+        {
+            return Err(format!(
+                "módulo {} deve pertencer a um plano válido (P1..P10) e permanecer NOT_AUTHORIZED na Fase F0",
+                module.id
+            ));
+        }
+    }
+
+    if matrix.logical_contracts.len() != 18 {
+        return Err(format!(
+            "matriz AGI.go deve declarar exatamente 18 contratos lógicos (obtido {})",
+            matrix.logical_contracts.len()
+        ));
+    }
+    let contract_ids: BTreeSet<&str> = matrix
+        .logical_contracts
+        .iter()
+        .map(|c| c.id.as_str())
+        .collect();
+    if contract_ids.len() != 18 {
+        return Err("contratos lógicos duplicados na matriz AGI.go".to_string());
+    }
+    for req_contract in REQUIRED_AGI_GO_KEY_CONTRACTS {
+        if !contract_ids.contains(*req_contract) {
+            return Err(format!(
+                "contrato lógico obrigatório `{req_contract}` ausente na matriz AGI.go"
+            ));
+        }
+    }
+    for contract in &matrix.logical_contracts {
+        if contract.kind.trim().is_empty()
+            || contract.status.trim().is_empty()
+            || contract.schema_ref.trim().is_empty()
+        {
+            return Err(format!(
+                "contrato lógico {} possui campos obrigatórios vazios",
+                contract.id
+            ));
+        }
+    }
+
+    let decision_ids: Vec<&str> = matrix.decisions.iter().map(|d| d.id.as_str()).collect();
+    validate_id_coverage("decisão AGI.go", REQUIRED_AGI_GO_DECISIONS, &decision_ids)?;
+    for decision in &matrix.decisions {
+        if decision.title.trim().is_empty() {
+            return Err(format!("decisão {} sem título", decision.id));
+        }
+    }
+
+    let category_ids: Vec<&str> = matrix
+        .test_categories
+        .iter()
+        .map(|c| c.id.as_str())
+        .collect();
+    validate_id_coverage(
+        "categoria de teste AGI.go",
+        REQUIRED_AGI_GO_TEST_CATEGORIES,
+        &category_ids,
+    )?;
+    for category in &matrix.test_categories {
+        if category.name.trim().is_empty() {
+            return Err(format!("categoria de teste {} sem nome", category.id));
+        }
+    }
+
+    let blocker_ids: Vec<&str> = matrix.blockers.iter().map(|b| b.id.as_str()).collect();
+    validate_id_coverage("bloqueio AGI.go", REQUIRED_AGI_GO_BLOCKERS, &blocker_ids)?;
+    for blocker in &matrix.blockers {
+        if blocker.status != "OPEN (BLOCKING)"
+            || blocker.target_phase.trim().is_empty()
+            || blocker.summary.trim().is_empty()
+        {
+            return Err(format!(
+                "bloqueio {} deve permanecer em `OPEN (BLOCKING)` na Fase F0 (obtido `{}`)",
+                blocker.id, blocker.status
+            ));
+        }
+    }
+
+    let phase_ids: Vec<&str> = matrix
+        .roadmap_phases
+        .iter()
+        .map(|p| p.id.as_str())
+        .collect();
+    validate_id_coverage("fase roadmap AGI.go", REQUIRED_AGI_GO_PHASES, &phase_ids)?;
+    for phase in &matrix.roadmap_phases {
+        if phase.name.trim().is_empty()
+            || phase.status.trim().is_empty()
+            || phase.blockers.is_empty()
+        {
+            return Err(format!("fase {} incompleta na matriz AGI.go", phase.id));
+        }
+    }
+
+    let boundary_loops: Vec<&str> = matrix
+        .non_duplication_boundaries
+        .iter()
+        .map(|b| b.loop_id.as_str())
+        .collect();
+    validate_id_coverage(
+        "fronteira de não-duplicação AGI.go",
+        REQUIRED_AGI_GO_NON_DUPLICATION_LOOPS,
+        &boundary_loops,
+    )?;
+    for boundary in &matrix.non_duplication_boundaries {
+        if boundary.scope.trim().is_empty() || boundary.rule.trim().is_empty() {
+            return Err(format!(
+                "fronteira de não-duplicação {} incompleta",
+                boundary.loop_id
+            ));
+        }
+    }
+
+    let invariant_ids: Vec<&str> = matrix.invariants.iter().map(|i| i.id.as_str()).collect();
+    validate_id_coverage(
+        "invariante AGI.go",
+        REQUIRED_AGI_GO_INVARIANTS,
+        &invariant_ids,
+    )?;
+
+    let threat_ids: Vec<&str> = matrix.threats.iter().map(|t| t.id.as_str()).collect();
+    validate_id_coverage("ameaça AGI.go", REQUIRED_AGI_GO_THREATS, &threat_ids)?;
+
+    let valid_threats: BTreeSet<&str> = threat_ids.iter().copied().collect();
+    let valid_modules: BTreeSet<&str> = module_ids.iter().copied().collect();
+    let valid_categories: BTreeSet<&str> = category_ids.iter().copied().collect();
+    let valid_blockers: BTreeSet<&str> = blocker_ids.iter().copied().collect();
+    let valid_invariants: BTreeSet<&str> = invariant_ids.iter().copied().collect();
+
+    let mut covered_threats = BTreeSet::new();
+    let mut covered_modules = BTreeSet::new();
+    let mut covered_contracts = BTreeSet::new();
+    let mut covered_categories = BTreeSet::new();
+    let mut covered_blockers = BTreeSet::new();
+
+    for inv in &matrix.invariants {
+        if inv.name.trim().is_empty()
+            || inv.statement.trim().is_empty()
+            || inv.expected_evidence_artifact.trim().is_empty()
+            || inv.threat_ids.is_empty()
+            || inv.module_ids.is_empty()
+            || inv.contract_ids.is_empty()
+            || inv.test_categories.is_empty()
+            || inv.blocker_ids.is_empty()
+        {
+            return Err(format!(
+                "invariante {} possui campos obrigatórios vazios na matriz adversarial",
+                inv.id
+            ));
+        }
+        for tid in &inv.threat_ids {
+            if !valid_threats.contains(tid.as_str()) {
+                return Err(format!(
+                    "invariante {} referencia ameaça inválida `{tid}`",
+                    inv.id
+                ));
+            }
+            covered_threats.insert(tid.as_str());
+        }
+        for mid in &inv.module_ids {
+            if !valid_modules.contains(mid.as_str()) {
+                return Err(format!(
+                    "invariante {} referencia módulo inválido `{mid}`",
+                    inv.id
+                ));
+            }
+            covered_modules.insert(mid.as_str());
+        }
+        for cid in &inv.contract_ids {
+            if !contract_ids.contains(cid.as_str()) {
+                return Err(format!(
+                    "invariante {} referencia contrato inválido `{cid}`",
+                    inv.id
+                ));
+            }
+            covered_contracts.insert(cid.as_str());
+        }
+        for cat in &inv.test_categories {
+            if !valid_categories.contains(cat.as_str()) {
+                return Err(format!(
+                    "invariante {} referencia categoria inválida `{cat}`",
+                    inv.id
+                ));
+            }
+            covered_categories.insert(cat.as_str());
+        }
+        for bid in &inv.blocker_ids {
+            if !valid_blockers.contains(bid.as_str()) {
+                return Err(format!(
+                    "invariante {} referencia bloqueio inválido `{bid}`",
+                    inv.id
+                ));
+            }
+            covered_blockers.insert(bid.as_str());
+        }
+    }
+
+    if covered_threats.len() != REQUIRED_AGI_GO_THREATS.len() {
+        return Err("matriz adversarial não cobre 100% das ameaças AGI-GO-T01..T20 a partir de AGI-GO-I01..I12".to_string());
+    }
+    if covered_modules.len() != REQUIRED_AGI_GO_MODULES.len() {
+        return Err(
+            "matriz adversarial não cobre 100% dos módulos M01..M30 a partir de AGI-GO-I01..I12"
+                .to_string(),
+        );
+    }
+    if covered_contracts.len() != 18 {
+        return Err("matriz adversarial não cobre todos os 18 contratos lógicos a partir de AGI-GO-I01..I12".to_string());
+    }
+    if covered_categories.len() != REQUIRED_AGI_GO_TEST_CATEGORIES.len() {
+        return Err(
+            "matriz adversarial não cobre todas as 9 categorias T1..T9 a partir de AGI-GO-I01..I12"
+                .to_string(),
+        );
+    }
+    if covered_blockers.len() != REQUIRED_AGI_GO_BLOCKERS.len() {
+        return Err("matriz adversarial não cobre todos os 18 bloqueios AGI-GO-B01..B18 a partir de AGI-GO-I01..I12".to_string());
+    }
+
+    for threat in &matrix.threats {
+        if !valid_planes.contains(threat.plane.as_str())
+            || threat.title.trim().is_empty()
+            || threat.expected_evidence_artifact.trim().is_empty()
+            || threat.invariant_ids.is_empty()
+            || threat.module_ids.is_empty()
+            || threat.contract_ids.is_empty()
+            || threat.test_categories.is_empty()
+            || threat.blocker_ids.is_empty()
+        {
+            return Err(format!(
+                "ameaça {} incompleta na matriz adversarial",
+                threat.id
+            ));
+        }
+        for iid in &threat.invariant_ids {
+            if !valid_invariants.contains(iid.as_str()) {
+                return Err(format!(
+                    "ameaça {} referencia invariante inválido `{iid}`",
+                    threat.id
+                ));
+            }
+        }
+        for mid in &threat.module_ids {
+            if !valid_modules.contains(mid.as_str()) {
+                return Err(format!(
+                    "ameaça {} referencia módulo inválido `{mid}`",
+                    threat.id
+                ));
+            }
+        }
+        for cid in &threat.contract_ids {
+            if !contract_ids.contains(cid.as_str()) {
+                return Err(format!(
+                    "ameaça {} referencia contrato inválido `{cid}`",
+                    threat.id
+                ));
+            }
+        }
+        for cat in &threat.test_categories {
+            if !valid_categories.contains(cat.as_str()) {
+                return Err(format!(
+                    "ameaça {} referencia categoria inválida `{cat}`",
+                    threat.id
+                ));
+            }
+        }
+        for bid in &threat.blocker_ids {
+            if !valid_blockers.contains(bid.as_str()) {
+                return Err(format!(
+                    "ameaça {} referencia bloqueio inválido `{bid}`",
+                    threat.id
+                ));
+            }
+        }
+    }
+
+    for plane in &matrix.planes {
+        if plane.name.trim().is_empty() || plane.modules.is_empty() {
+            return Err(format!("plano {} incompleto", plane.id));
+        }
+        for mid in &plane.modules {
+            if !valid_modules.contains(mid.as_str()) {
+                return Err(format!(
+                    "plano {} referencia módulo inválido `{mid}`",
+                    plane.id
+                ));
+            }
+        }
+    }
+
+    let mut go_files = Vec::new();
+    collect_go_files_recursive(scan_root, &mut go_files)?;
+    if !go_files.is_empty() {
+        return Err(format!(
+            "violação AGI-GO-I12 / D-008: código Go proibido detectado sob trava IMPLEMENTATION=NOT_AUTHORIZED: {:?}",
+            go_files
+        ));
+    }
+
+    Ok(())
+}
+
 fn valid_agi_go_resource_governance_payload() -> Value {
     json!({
         "schema_version": "agi.go.resource_governance.v0.1",
@@ -2776,6 +3522,81 @@ fn validate_agi_go_lineage_budget_conservation(
     }
 
     Ok(())
+}
+
+#[test]
+fn enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock() {
+    let root = repo_root();
+    let baseline_path = root.join("docs/ARKHE-AGI-GO-V0.1-BASELINE.md");
+    let matrix_path = root.join("docs/contracts/agi-go-adversarial-matrix-v0.1.json");
+
+    let baseline_md = fs::read_to_string(&baseline_path).unwrap_or_else(|err| {
+        panic!(
+            "baseline normativo F0 do AGI.go ausente ou ilegível em {}: {err}",
+            baseline_path.display()
+        )
+    });
+    let matrix_raw = fs::read_to_string(&matrix_path).unwrap_or_else(|err| {
+        panic!(
+            "matriz adversarial executável do AGI.go ausente ou ilegível em {}: {err}",
+            matrix_path.display()
+        )
+    });
+    let matrix: AgiGoAdversarialMatrix = serde_json::from_str(&matrix_raw)
+        .expect("docs/contracts/agi-go-adversarial-matrix-v0.1.json deve aderir ao schema fechado");
+
+    validate_agi_go_v01_baseline_and_matrix(&baseline_md, &matrix, &root)
+        .unwrap_or_else(|err| panic!("guarda epistêmica F0 do AGI.go falhou: {err}"));
+
+    // Casos negativos fail-closed: promoções proibidas sem relatório independente
+    for forged_claim in [
+        "HOMOLOGATION = ESTABLISHED",
+        "FREEZE = AUTHORIZED",
+        "IMPLEMENTATION = AUTHORIZED",
+    ] {
+        let forged_doc = format!("{baseline_md}\n| Status Forjado | `{forged_claim}` |\n");
+        let err = validate_agi_go_v01_baseline_and_matrix(&forged_doc, &matrix, &root).expect_err(
+            &format!(
+                "promoção indevida `{forged_claim}` sem relatório independente deve falhar fechado"
+            ),
+        );
+        assert!(err.contains("AGI-GO-I12"));
+    }
+
+    // Caso negativo fail-closed: destravar implementação na matriz JSON
+    let mut forged_impl_matrix = matrix.clone();
+    forged_impl_matrix.epistemic_locks.implementation = "AUTHORIZED".to_string();
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &forged_impl_matrix, &root).is_err(),
+        "destravar implementation na matriz JSON deve falhar fechado"
+    );
+
+    // Caso negativo fail-closed: fechar bloqueio AGI-GO-B01 prematuramente na Fase F0
+    let mut closed_blocker_matrix = matrix.clone();
+    closed_blocker_matrix.blockers[0].status = "CLOSED".to_string();
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &closed_blocker_matrix, &root)
+            .is_err(),
+        "fechamento prematuro de AGI-GO-B01 na Fase F0 deve falhar fechado"
+    );
+
+    // Caso negativo fail-closed: omissão de invariante obrigatório no baseline
+    let missing_inv_doc = baseline_md.replace("AGI-GO-I12", "AGI-GO-IXX");
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&missing_inv_doc, &matrix, &root).is_err(),
+        "omissão de AGI-GO-I12 no baseline deve falhar fechado"
+    );
+
+    // Caso negativo fail-closed: introdução de arquivo .go sob trava F0
+    let temp = tempfile::tempdir().expect("falha ao criar diretório temporário");
+    let forbidden_go = temp.path().join("cmd/agi-go/main.go");
+    fs::create_dir_all(forbidden_go.parent().expect("diretório pai"))
+        .expect("falha ao criar diretório temporário para teste negativo .go");
+    fs::write(&forbidden_go, "package main\nfunc main() {}\n")
+        .expect("falha ao escrever arquivo .go temporário");
+    let err_go = validate_agi_go_v01_baseline_and_matrix(&baseline_md, &matrix, temp.path())
+        .expect_err("presença de arquivo .go sob trava F0 deve falhar fechado");
+    assert!(err_go.contains("código Go proibido"));
 }
 
 /// Valida o contrato fechado `AGI-GO-RESOURCE-GOVERNANCE-001` (v0.1.0), garantindo
@@ -3187,6 +4008,460 @@ fn test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard() {
         )
         .is_err(),
         "adulteração de 1 byte no golden vector 117B ARKHEIPC deve falhar fechado"
+    );
+}
+
+#[test]
+fn test_arkhe_polyglot_cbor_corpus_v0_1_integrity_and_governance() {
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeMap;
+
+    let root = repo_root();
+    let corpus_dir = root.join("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1");
+    let aos_vectors_path = root.join("docs/contracts/vectors/aos-cp-vectors-v0.1.json");
+    let aos_cddl_path = root.join("docs/contracts/aos-core-v0.1.cddl");
+
+    assert!(
+        aos_vectors_path.is_file(),
+        "reconciliação obrigatória: {} deve existir",
+        aos_vectors_path.display()
+    );
+    assert!(
+        aos_cddl_path.is_file(),
+        "reconciliação obrigatória: {} deve existir",
+        aos_cddl_path.display()
+    );
+
+    let sha256_file_hex = |path: &Path| -> String {
+        let bytes =
+            fs::read(path).unwrap_or_else(|err| panic!("falha ao ler {}: {err}", path.display()));
+        hex::encode(Sha256::digest(&bytes))
+    };
+
+    let read_json_file = |path: &Path| -> Value {
+        let raw = fs::read_to_string(path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", path.display()));
+        serde_json::from_str(&raw)
+            .unwrap_or_else(|err| panic!("JSON inválido em {}: {err}", path.display()))
+    };
+
+    let manifest = read_json_file(&corpus_dir.join("manifest.json"));
+    let error_registry = read_json_file(&corpus_dir.join("error-registry.json"));
+    let traceability = read_json_file(&corpus_dir.join("traceability.json"));
+    let generation_report = read_json_file(&corpus_dir.join("generation-report.json"));
+
+    // 1. Metadados e travas de não-autorização no manifesto.
+    assert_eq!(
+        manifest.get("package_id").and_then(Value::as_str),
+        Some("ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1")
+    );
+    assert_eq!(
+        manifest.get("status").and_then(Value::as_str),
+        Some("FIXTURE_PACKAGE_DRAFT")
+    );
+    for lock in [
+        "PARSERS_NOT_AUTHORIZED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+        "TESTS_NOT_RUN",
+        "HOMOLOGATION_NOT_ESTABLISHED",
+        "FREEZE_NOT_AUTHORIZED",
+    ] {
+        assert_eq!(
+            manifest
+                .pointer(&format!("/governance_locks/{lock}"))
+                .and_then(Value::as_bool),
+            Some(true),
+            "trava obrigatória `{lock}` deve permanecer ativa em manifest.json"
+        );
+    }
+
+    // 2. Reconciliação criptográfica com AOS-CBOR-C14N-1 sem alterar vetores existentes.
+    let actual_aos_vectors_sha256 = sha256_file_hex(&aos_vectors_path);
+    let actual_aos_cddl_sha256 = sha256_file_hex(&aos_cddl_path);
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/canonical_aos_cbor_profile")
+            .and_then(Value::as_str),
+        Some("AOS-CBOR-C14N-1")
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/aos_cp_vectors_sha256")
+            .and_then(Value::as_str),
+        Some(actual_aos_vectors_sha256.as_str()),
+        "aos_cp_vectors_sha256 em manifest.json deve corresponder a docs/contracts/vectors/aos-cp-vectors-v0.1.json"
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/aos_core_cddl_sha256")
+            .and_then(Value::as_str),
+        Some(actual_aos_cddl_sha256.as_str()),
+        "aos_core_cddl_sha256 em manifest.json deve corresponder a docs/contracts/aos-core-v0.1.cddl"
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/competing_standard_created")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/existing_vectors_modified")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+
+    // 3. Contagem 15 + 19 = 34 e integridade byte a byte (hex, byte_length, sha256) das fixtures .cbor.
+    assert_eq!(
+        manifest.pointer("/counts/positive").and_then(Value::as_u64),
+        Some(15)
+    );
+    assert_eq!(
+        manifest.pointer("/counts/negative").and_then(Value::as_u64),
+        Some(19)
+    );
+    assert_eq!(
+        manifest.pointer("/counts/total").and_then(Value::as_u64),
+        Some(34)
+    );
+
+    let fixtures = manifest
+        .get("fixtures")
+        .and_then(Value::as_array)
+        .expect("manifest.json deve conter array `fixtures`");
+    assert_eq!(
+        fixtures.len(),
+        34,
+        "manifest.json deve listar exatamente 34 fixtures (15 positivas + 19 negativas)"
+    );
+
+    let mut positive_ids = BTreeSet::new();
+    let mut negative_ids = BTreeSet::new();
+    let mut manifest_rel_paths = BTreeSet::new();
+    let mut manifest_neg_layers: BTreeMap<String, (String, String)> = BTreeMap::new();
+
+    for fx in fixtures {
+        let id = fx
+            .get("id")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `id`");
+        let rel_path = fx
+            .get("path")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `path`");
+        let classification = fx
+            .get("classification")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `classification`");
+        let expected_hex = fx
+            .get("hex")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `hex`");
+        let expected_len = fx
+            .get("byte_length")
+            .and_then(Value::as_u64)
+            .expect("fixture deve conter `byte_length`") as usize;
+        let expected_sha256 = fx
+            .get("sha256")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `sha256`");
+        let expected_result = fx
+            .get("expected_result")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `expected_result`");
+
+        assert!(
+            manifest_rel_paths.insert(rel_path.to_string()),
+            "caminho duplicado em manifest.json: {rel_path}"
+        );
+
+        let full_path = corpus_dir.join(rel_path);
+        let raw_bytes = fs::read(&full_path).unwrap_or_else(|err| {
+            panic!("fixture ausente ou ilegível {}: {err}", full_path.display())
+        });
+        assert_eq!(
+            raw_bytes.len(),
+            expected_len,
+            "byte_length divergente para {id}"
+        );
+        assert_eq!(
+            hex::encode(&raw_bytes),
+            expected_hex,
+            "hex divergente para {id}"
+        );
+        assert_eq!(
+            hex::encode(Sha256::digest(&raw_bytes)),
+            expected_sha256,
+            "sha256 divergente para {id}"
+        );
+
+        match classification {
+            "positive" => {
+                assert!(
+                    positive_ids.insert(id.to_string()),
+                    "ID positivo duplicado: {id}"
+                );
+                assert_eq!(
+                    expected_result, "ACCEPT",
+                    "{id} deve ter expected_result=ACCEPT"
+                );
+                assert!(
+                    fx.get("expected_error_code").is_some_and(Value::is_null),
+                    "{id} positivo deve ter expected_error_code=null"
+                );
+                assert!(
+                    fx.get("error_layer").is_some_and(Value::is_null),
+                    "{id} positivo deve ter error_layer=null"
+                );
+            }
+            "negative" => {
+                assert!(
+                    negative_ids.insert(id.to_string()),
+                    "ID negativo duplicado: {id}"
+                );
+                assert_eq!(
+                    expected_result, "REJECT",
+                    "{id} deve ter expected_result=REJECT"
+                );
+                let err_code = fx
+                    .get("expected_error_code")
+                    .and_then(Value::as_str)
+                    .expect("fixture negativa deve declarar expected_error_code");
+                let err_layer = fx
+                    .get("error_layer")
+                    .and_then(Value::as_str)
+                    .expect("fixture negativa deve declarar error_layer");
+                assert!(
+                    matches!(
+                        err_layer,
+                        "cbor_parser_syntax" | "schema_profile_validation"
+                    ),
+                    "error_layer inválido para {id}: {err_layer}"
+                );
+                manifest_neg_layers.insert(
+                    id.to_string(),
+                    (err_code.to_string(), err_layer.to_string()),
+                );
+            }
+            other => panic!("classification inválida para {id}: {other}"),
+        }
+    }
+
+    let expected_pos: BTreeSet<String> = (1..=15).map(|n| format!("CBOR-V{n:03}")).collect();
+    let expected_neg: BTreeSet<String> = (1..=19).map(|n| format!("CBOR-N{n:03}")).collect();
+    assert_eq!(
+        positive_ids, expected_pos,
+        "conjunto positivo deve ser exatamente CBOR-V001..V015"
+    );
+    assert_eq!(
+        negative_ids, expected_neg,
+        "conjunto negativo deve ser exatamente CBOR-N001..N019"
+    );
+
+    // Garantir ausência de arquivos .cbor órfãos em fixtures/positive e fixtures/negative.
+    let mut disk_rel_paths = BTreeSet::new();
+    for subdir in ["fixtures/positive", "fixtures/negative"] {
+        let dir = corpus_dir.join(subdir);
+        for entry in fs::read_dir(&dir)
+            .unwrap_or_else(|err| panic!("falha ao listar {}: {err}", dir.display()))
+        {
+            let entry = entry.expect("falha ao ler entrada de diretório");
+            let file_name = entry.file_name().to_string_lossy().to_string();
+            disk_rel_paths.insert(format!("{subdir}/{file_name}"));
+        }
+    }
+    assert_eq!(
+        disk_rel_paths, manifest_rel_paths,
+        "conjunto de arquivos .cbor em disco deve coincidir exatamente com manifest.json"
+    );
+
+    // 4. Correção normativa obrigatória CBOR-N018 em manifest.json, error-registry.json e traceability.json.
+    let (n018_code, n018_layer) = manifest_neg_layers
+        .get("CBOR-N018")
+        .expect("CBOR-N018 deve existir no manifesto");
+    assert_eq!(n018_code, "ERR_SCHEMA_INT_OUT_OF_RANGE");
+    assert_eq!(
+        n018_layer, "schema_profile_validation",
+        "CBOR-N018 DEVE ser classificada como schema_profile_validation e NUNCA cbor_parser_syntax"
+    );
+    assert_eq!(
+        manifest
+            .pointer("/normative_amendments/CBOR-N018/error_layer")
+            .and_then(Value::as_str),
+        Some("schema_profile_validation")
+    );
+    assert_eq!(
+        manifest
+            .pointer("/normative_amendments/CBOR-N018/forbidden_error_layer")
+            .and_then(Value::as_str),
+        Some("cbor_parser_syntax")
+    );
+
+    let syntax_layer_ids: BTreeSet<&str> = error_registry
+        .pointer("/layers/cbor_parser_syntax/fixture_ids")
+        .and_then(Value::as_array)
+        .expect("error-registry.json deve conter layers.cbor_parser_syntax.fixture_ids")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let schema_layer_ids: BTreeSet<&str> = error_registry
+        .pointer("/layers/schema_profile_validation/fixture_ids")
+        .and_then(Value::as_array)
+        .expect("error-registry.json deve conter layers.schema_profile_validation.fixture_ids")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        !syntax_layer_ids.contains("CBOR-N018"),
+        "CBOR-N018 não pode constar em cbor_parser_syntax no error-registry.json"
+    );
+    assert!(
+        schema_layer_ids.contains("CBOR-N018"),
+        "CBOR-N018 deve constar em schema_profile_validation no error-registry.json"
+    );
+    assert_eq!(
+        syntax_layer_ids.len() + schema_layer_ids.len(),
+        19,
+        "as duas camadas em error-registry.json devem particionar todas as 19 fixtures negativas"
+    );
+
+    let mut registry_code_layers: BTreeMap<String, String> = BTreeMap::new();
+    for entry in error_registry
+        .get("error_codes")
+        .and_then(Value::as_array)
+        .expect("error-registry.json deve conter array error_codes")
+    {
+        let code = entry
+            .get("code")
+            .and_then(Value::as_str)
+            .expect("error_codes[].code obrigatório");
+        let layer = entry
+            .get("error_layer")
+            .and_then(Value::as_str)
+            .expect("error_codes[].error_layer obrigatório");
+        registry_code_layers.insert(code.to_string(), layer.to_string());
+    }
+    for (fx_id, (code, layer)) in &manifest_neg_layers {
+        assert_eq!(
+            registry_code_layers.get(code).map(String::as_str),
+            Some(layer.as_str()),
+            "error_layer de {fx_id} ({code}) deve ser consistente entre manifest.json e error-registry.json"
+        );
+    }
+
+    // 5. Rastreabilidade completa das 34 fixtures e invariantes obrigatórios.
+    let trace_rows = traceability
+        .get("fixture_traceability")
+        .and_then(Value::as_array)
+        .expect("traceability.json deve conter array fixture_traceability");
+    assert_eq!(
+        trace_rows.len(),
+        34,
+        "traceability.json deve mapear todas as 34 fixtures"
+    );
+
+    let mut traced_n018 = false;
+    for row in trace_rows {
+        if row.get("fixture_id").and_then(Value::as_str) == Some("CBOR-N018") {
+            traced_n018 = true;
+            assert_eq!(
+                row.get("error_layer").and_then(Value::as_str),
+                Some("schema_profile_validation"),
+                "CBOR-N018 em traceability.json deve ter error_layer=schema_profile_validation"
+            );
+            assert_eq!(
+                row.get("forbidden_layer_classification")
+                    .and_then(Value::as_str),
+                Some("cbor_parser_syntax")
+            );
+        }
+    }
+    assert!(
+        traced_n018,
+        "CBOR-N018 deve estar mapeada em traceability.json"
+    );
+
+    let check_cov = |ptr: &str, expected: Vec<String>| {
+        let actual: BTreeSet<String> = traceability
+            .pointer(ptr)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("traceability.json deve conter array em {ptr}"))
+            .iter()
+            .filter_map(Value::as_str)
+            .map(ToString::to_string)
+            .collect();
+        let expected_set: BTreeSet<String> = expected.into_iter().collect();
+        assert_eq!(actual, expected_set, "cobertura incompleta em {ptr}");
+    };
+    check_cov(
+        "/coverage_summary/corpus_invariants",
+        (1..=7).map(|i| format!("CORPUS-I{i:02}")).collect(),
+    );
+    check_cov(
+        "/coverage_summary/cbor_invariants",
+        (1..=12).map(|i| format!("CBOR-I{i:02}")).collect(),
+    );
+    check_cov(
+        "/coverage_summary/cbor_blockers",
+        (1..=12).map(|i| format!("CBOR-B{i:02}")).collect(),
+    );
+    check_cov(
+        "/coverage_summary/language_invariants",
+        vec!["LANG-I02".to_string()],
+    );
+
+    // 6. Estado epistêmico honesto / vazio / NOT_RUN em generation-report.json.
+    assert_eq!(
+        generation_report.get("package_id").and_then(Value::as_str),
+        Some("ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1")
+    );
+    assert_eq!(
+        generation_report.get("status").and_then(Value::as_str),
+        Some("FIXTURE_PACKAGE_DRAFT")
+    );
+    assert_eq!(
+        generation_report
+            .get("execution_status")
+            .and_then(Value::as_str),
+        Some("NOT_RUN")
+    );
+    assert_eq!(
+        generation_report
+            .get("parsers_authorized")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        generation_report
+            .get("implementation_authorized")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        generation_report
+            .get("freeze_authorized")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        generation_report
+            .get("homologation_status")
+            .and_then(Value::as_str),
+        Some("NOT_ESTABLISHED")
+    );
+    assert!(
+        generation_report
+            .get("parser_runs")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty),
+        "generation-report.json deve manter parser_runs=[] (CORPUS-I04/I07)"
+    );
+    assert!(
+        generation_report
+            .get("interop_results")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty),
+        "generation-report.json deve manter interop_results=[] (CORPUS-I04/I07)"
     );
 }
 

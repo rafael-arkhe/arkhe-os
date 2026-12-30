@@ -1,96 +1,106 @@
-# ADR-ARKHE-POLYGLOT-C14N-001 — Decisão Única de Unicode NFC e Relação com `AOS-CBOR-C14N-1`
+# ADR-ARKHE-POLYGLOT-C14N-001: Reconciliação Única entre `ARKHE-CBOR-C14N-1`, `AOS-CBOR-C14N-1` e `AOS-JSON-C14N-1`
 
 > **DISCIPLINA EPISTÊMICA ESTRITA (`PROVAR, NÃO PROMETER`)**
 >
-> - **Status do ADR:** `SPECIFIED_DRAFT`
-> - **Status dos vetores de referência:** `GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED` (`GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED`)
+> - **Status do ADR:** Aceito (Gate de Conformidade Poliglota v0.1; rascunho normativo `SPECIFIED_DRAFT` em reconciliação contínua)
+> - **Status dos vetores de referência e do corpus:** `GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED` (`GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED`)
 > - **Implementação de runtime poliglota:** `IMPLEMENTATION_NOT_AUTHORIZED`
 > - **Congelamento normativo:** `FREEZE_NOT_AUTHORIZED`
-> - **Escopo desta entrega (PR #1):** apenas este ADR (`docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md`), o catálogo dos 2 golden vectors de referência (`117B ARKHEIPC` e `289B ARKHE-CBOR-C14N-1`) e a guarda executável de hashes SHA-256 em `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs`.
-> - **Escopo diferido (PR #2):** vetores negativos `CBOR-N001..N011` e suíte negativa poliglota `PL-NEG-001..016` (`DEFERRED_TO_PR_2`).
+> - **Data:** 2026-12-30
+> - **Escopo:** `rafael-arkhe/arkhe-os` (`docs/contracts/`, `crates/arkhe-os-core/`, `crates/arkhe-usf/`, `scripts/verify_aos_core_conformance.py`, `tools/scripts/verify_aos_json_c14n_1.py`)
+> - **Artefatos de Vetores Associados:**
+>   - `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json` (`ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1`)
+>   - `docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json` (2 golden vectors de referência da etapa inicial — `117B ARKHEIPC` e `289B ARKHE-CBOR-C14N-1`)
 
 ---
 
 ## 1. Contexto
 
-O ecossistema `rafael-arkhe/arkhe-os` opera com duas fronteiras canônicas de serialização já especificadas:
+O ecossistema `rafael-arkhe/arkhe-os` opera com três perfis de canonicalização determinística em fronteiras distintas:
 
-1. **`AOS-CBOR-C14N-1`** (`docs/contracts/aos-core-v0.1.cddl`, `cddl_sha256 = 256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a`), fechado no Gate G0 para os contratos centrais (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`), baseado em RFC 8949 §4.2.1 (*core deterministic encoding*) com chaves de mapa exclusivamente inteiras ordenadas por bytes codificados.
-2. **`AOS-JSON-C14N-1`** (`docs/contracts/AOS-JSON-C14N-1-PROFILE.json`), perfil JSON fail-closed (RFC 8785 + RFC 7493) para manifestos UCF, com Unicode `18.0.0` NFC pinado em Rust (`unicode-normalization =0.1.26`) e Python (`docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json`).
+1. **`AOS-CBOR-C14N-1`** (`docs/contracts/aos-core-v0.1.cddl`, `cddl_sha256 = 256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a`): perfil CBOR determinístico estrito (RFC 8949 §4.2.1) com chaves de mapa exclusivamente inteiras numéricas, fechado no Gate G0 para os contratos centrais (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`) e envelopes `COSE_Sign1`.
+2. **`ARKHE-CBOR-C14N-1`** (`ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1`): perfil CBOR determinístico poliglota utilizado em fronteiras interlinguagem e transporte binário `ARKHEIPC` entre serviços Rust, Python e consumidores externos.
+3. **`AOS-JSON-C14N-1`** (`docs/contracts/AOS-JSON-C14N-1-PROFILE.json`): perfil JSON determinístico fail-closed baseado em RFC 8785 (JCS) + RFC 7493 (I-JSON) + Unicode `18.0.0` NFC estrito (`REJECT_NON_NFC_NEVER_AUTO_NORMALIZE`) para manifestos de adaptadores UCF.
 
-Com a introdução de fronteiras poliglotas (`ARKHEIPC` e `ARKHE-CBOR-C14N-1`), é necessário fixar **uma decisão única e sem ambiguidade** sobre normalização Unicode NFC e sobre a relação hierárquica com `AOS-CBOR-C14N-1`, evitando:
+Sem uma decisão arquitetural única (ADR), duas ambiguidades ameaçavam criar *split-brain* entre implementações independentes:
 
-- proliferação de tabelas UCD duplicadas entre perfis JSON, CBOR e IPC;
-- divergência silenciosa de digests SHA-256 por auto-normalização implícita entre linguagens;
-- mutação indevida do baseline imutável `AOS-CBOR-C14N-1` do Gate G0.
+- **Ambiguidade de hierarquia CBOR:** a relação formal entre `ARKHE-CBOR-C14N-1` e `AOS-CBOR-C14N-1` precisava ser explicitada para garantir que payloads válidos de contratos centrais (`AOS-CBOR-C14N-1`) nunca divirjam quando encapsulados em envelopes poliglotas (`ARKHE-CBOR-C14N-1`), sem mutação indevida do baseline imutável do Gate G0.
+- **Divergência de versão Unicode NFC (`15.1.0` vs `18.0.0`):** rascunhos anteriores da especificação poliglota citavam Unicode `15.1.0` NFC, enquanto `AOS-JSON-C14N-1` já fixa e verifica criptograficamente Unicode `18.0.0` NFC em Rust (`unicode-normalization =0.1.26`) e Python (`docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json`). Manter duas versões Unicode distintas (ou duas tabelas UCD duplicadas) quebraria a paridade determinística entre fronteiras CBOR e JSON para caracteres combinantes introduzidos após Unicode 15.1.0 (como a sonda `U+05C8`/`U+05C9`).
 
 ---
 
-## 2. Decisão Única de Unicode NFC (Sem Nova Tabela UCD)
+## 2. Decisões Normativas
 
-1. **Versão Unicode única e pinada:** `18.0.0` (Unicode UAX #15), idêntica à já fixada em `docs/contracts/AOS-JSON-C14N-1-PROFILE.json`.
-2. **Política fail-closed obrigatória:** `REJECT_NON_NFC_NEVER_AUTO_NORMALIZE` (código de erro canônico `REJECTED_NON_NFC_STRING`).
-   - Qualquer string `UTF-8` em fronteiras poliglotas (`ARKHE-CBOR-C14N-1` `tstr`, metadados de frame `ARKHEIPC` e `AOS-JSON-C14N-1`) que não esteja previamente em forma **NFC** sob Unicode `18.0.0` DEVE ser **rejeitada fail-closed**, nunca auto-normalizada silenciosamente.
-   - Formas proibidas: `NFD`, `NFKC`, `NFKD`, além de BOM UTF-8 (`U+FEFF`), *lone surrogates* e sequências UTF-8 inválidas.
-3. **Reuso estrito do SSOT UCD existente (proibida nova tabela UCD):**
-   - **Tabela canônica compartilhada:** `docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json`
-   - **SHA-256 da tabela UCD:** `110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9`
-   - **Digest de domínio escalar NFC (`ARKHE/AOS-JSON-C14N-1/NFC-TABLE/v1`):** `5760e05e245a7f8e776477895af94f3db2c668f1c74f2ddae9b070158debf558`
-   - **Crate Rust pinado:** `unicode-normalization =0.1.26` (`UNICODE_VERSION == (18, 0, 0)`, `tables_rs_sha256 = 950e75c9512eb70a42457bf854ac6a2a26645cc3e80572f21404d3a4427663f3`).
+### Decisão 1 — Relação de Inclusão Estrita: `ARKHE-CBOR-C14N-1` ⊇ `AOS-CBOR-C14N-1`
+
+Estabelece-se formalmente que **`ARKHE-CBOR-C14N-1` é um superconjunto estrito de `AOS-CBOR-C14N-1`**, preservando integralmente o baseline Gate G0 (`BASELINE_PRESERVED`):
+
+| Regra Determinística | `AOS-CBOR-C14N-1` (Subconjunto Central — Gate G0 Imutável) | `ARKHE-CBOR-C14N-1` (Superconjunto Poliglota) |
+| :--- | :--- | :--- |
+| Codificação base | RFC 8949 *core deterministic encoding* (§4.2.1) | RFC 8949 *core deterministic encoding* (§4.2.1) |
+| Inteiros (`major 0 / 1`) | Forma mínima obrigatória (`0..23` inline, `24..255` 1B, etc.) | Forma mínima obrigatória (idêntico) |
+| `indefinite-length` (`ai = 31`) | Proibido (*fail-closed*) | Proibido (*fail-closed*) |
+| Ponto flutuante (`float16/32/64`, `NaN`, `±Inf`) | Proibido (*fail-closed*) | Proibido (*fail-closed*) |
+| Tags CBOR (`major 6`) | Proibidas (*fail-closed*) | Proibidas (*fail-closed*) |
+| Strings UTF-8 (`tstr`, `major 3`) | UTF-8 válido + **Unicode `18.0.0` NFC** (*fail-closed*, sem mutação retroativa do Gate G0) | UTF-8 válido + **Unicode `18.0.0` NFC** (*fail-closed*, `REJECT_NON_NFC_NEVER_AUTO_NORMALIZE`) |
+| Chaves de mapa (`major 5`) | Exclusivamente inteiros (`int`), nunca `bool` | Inteiros (`int`) **e/ou** strings `tstr` em UTF-8 NFC estrito, nunca `bool` |
+| Ordenação de chaves de mapa | Ordem lexicográfica unsigned dos **bytes CBOR codificados** | Ordem lexicográfica unsigned dos **bytes CBOR codificados** |
+| Chaves duplicadas / fora de ordem | Proibidas (*fail-closed*) | Proibidas (*fail-closed*) |
+| `bool` em campo inteiro | Proibido (*fail-closed*, incluindo rejeição explícita em Python onde `isinstance(True, int)` é `True`) | Proibido (*fail-closed*) |
+| Igualdade de reserialização | Obrigatória byte a byte (*round-trip*) | Obrigatória byte a byte (*round-trip*) |
+
+**Garantia de inclusão:** toda sequência de bytes aceita por `AOS-CBOR-C14N-1` é automaticamente aceita por `ARKHE-CBOR-C14N-1` e produz representação canônica idêntica byte a byte. Contratos centrais (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`) continuam impondo a restrição adicional de chaves exclusivamente inteiras.
+
+### Decisão 2 — Política Única de Versão Unicode NFC (`18.0.0`, revogando `15.1.0`) sem Duplicação de Tabela
+
+Resolve-se explicitamente o conflito **`15.1.0` vs `18.0.0`**:
+
+1. **Versão única pinada:** `ARKHE-CBOR-C14N-1`, `AOS-CBOR-C14N-1` e `AOS-JSON-C14N-1` compartilham obrigatoriamente **Unicode `18.0.0` NFC** (UAX #15).
+2. **Revogação de `15.1.0` e política fail-closed:** qualquer referência a Unicode `15.1.0` em rascunhos poliglotas fica revogada. Não é permitido auto-normalizar entradas; o modo obrigatório em todos os perfis é **`REJECT_NON_NFC_NEVER_AUTO_NORMALIZE`** (código de erro canônico `REJECTED_NON_NFC_STRING`), rejeitando `NFD`, `NFKC`, `NFKD`, BOM UTF-8 (`U+FEFF`), *lone surrogates* e sequências UTF-8 inválidas.
+3. **Fonte Única da Verdade (SSOT) — Proibição de Tabela Duplicada:**
+   - **Consumidores Rust (`arkhe-usf`):** utilizam `unicode-normalization =0.1.26` com asserção em tempo de compilação `unicode_normalization::UNICODE_VERSION == (18, 0, 0)` e `tables_rs_sha256 = 950e75c9512eb70a42457bf854ac6a2a26645cc3e80572f21404d3a4427663f3`.
+   - **Consumidores Python (`scripts/verify_aos_core_conformance.py` e `tools/scripts/verify_aos_json_c14n_1.py`):** reutilizam diretamente a tabela existente `docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json` (`SHA-256 = 110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9`, digest escalar `ARKHE/AOS-JSON-C14N-1/NFC-TABLE/v1` = `5760e05e245a7f8e776477895af94f3db2c668f1c74f2ddae9b070158debf558`) por meio de `Ucd18NfcEngine.load_verified(...)`. É **estritamente proibido** criar uma segunda tabela UCD para o perfil CBOR.
    - **Isolamento de legado preservado:** `USF-CANON-1` (`crates/arkhe-usf/src/canonical.rs`) permanece isolado e inalterado para consumidores legados que dependem de auto-normalização.
 
----
+### Decisão 3 — Enquadramento Binário `ARKHEIPC` e Domínio Criptográfico de Frame
 
-## 3. Relação Normativa entre `ARKHE-CBOR-C14N-1`, `ARKHEIPC` e `AOS-CBOR-C14N-1`
+O transporte poliglota `ARKHEIPC` v1 define o layout binário determinístico no corpus `arkhe-polyglot-cbor-corpus-v0.1.json`:
 
-| Dimensão | `AOS-CBOR-C14N-1` (Gate G0 — Imutável) | `ARKHE-CBOR-C14N-1` (Perfil Poliglota) | `ARKHEIPC` (Frame Binário IPC) |
-| --- | --- | --- | --- |
-| **Base normativa** | RFC 8949 §4.2.1 (`docs/contracts/aos-core-v0.1.cddl`) | Herda integralmente `AOS-CBOR-C14N-1` (RFC 8949 §4.2.1) | Cabeçalho fixo 52B big-endian + payload `ARKHE-CBOR-C14N-1` |
-| **Chaves de mapa** | Exclusivamente inteiras ordenadas por bytes codificados (`uint` antes de `nint`) | Idêntico a `AOS-CBOR-C14N-1` (sem chaves `tstr`, sem duplicatas) | Não aplicável ao cabeçalho; herdado no payload |
-| **Restrições determinísticas** | Sem `float`, sem *indefinite-length*, sem tags CBOR, sem inteiros não mínimos, sem *trailing bytes*, roundtrip byte a byte | Herda todas as restrições de `AOS-CBOR-C14N-1` sem relaxamento | Rejeita magic inválido, `payload_len` divergente, `payload_sha256` divergente e *trailing bytes* |
-| **Política Unicode em `tstr`** | `UTF-8` válido conforme CDDL v0.1 (sem mutação retroativa do Gate G0) | Exige Unicode `18.0.0` NFC (`REJECT_NON_NFC_NEVER_AUTO_NORMALIZE`) sobre todos os `tstr` usando o SSOT UCD existente | Bit 0 de `flags` (`0x00000001 = NFC_STRICT_18_0_0`) sinaliza imposição NFC estrita no payload |
-| **Compatibilidade** | Baseline preservado (`BASELINE_PRESERVED`) | Todo objeto `ARKHE-CBOR-C14N-1` válido é também `AOS-CBOR-C14N-1` válido | Envelopa deterministicamente payloads `ARKHE-CBOR-C14N-1` |
+- **Cabeçalho fixo (`header`, 48 bytes):**
+  - `[0..8]` (8B): magic ASCII exato `"ARKHEIPC"` (`41524b4845495043`)
+  - `[8..10]` (2B, `U16BE`): `protocol_version = 1`
+  - `[10..12]` (2B, `U16BE`): `flags = 0` (bits reservados devem ser zero)
+  - `[12..16]` (4B, `U32BE`): `payload_len` (tamanho exato em bytes do payload CBOR)
+  - `[16..24]` (8B, `U64BE`): `frame_seq` (sequência monotônica)
+  - `[24..40]` (16B): `correlation_id` (`id128` bruto)
+  - `[40..48]` (8B, `U64BE`): `timestamp_ms` (epoch Unix em milissegundos)
+- **Payload (`payload`, `payload_len` bytes):** documento válido em `ARKHE-CBOR-C14N-1` (no vetor dourado de 117 bytes do corpus, exatamente 37 bytes).
+- **Trailer de integridade (`frame_digest`, 32 bytes):**
+  ```text
+  frame_digest = SHA-256("ARKHE:POLYGLOT:FRAME:V1\x00" || header || payload)
+  ```
+  - Domínio ASCII exato com terminador nulo `0x00`: `41524b48453a504f4c59474c4f543a4652414d453a563100` (24 bytes).
+  - Tamanho total do vetor dourado `ARKHEIPC` no corpus: `48 + 37 + 32 = 117 bytes`.
 
-### 3.1 Layout Binário do Frame `ARKHEIPC` (Cabeçalho Fixo de 52 Bytes)
+### Decisão 4 — Golden Vectors de Referência e Disciplina Epistêmica do Corpus
 
-```text
-Offset  Tamanho  Tipo      Campo           Descrição
-------  -------  --------  --------------  ------------------------------------------------
-0..8    8B       ASCII     magic           Literal exato "ARKHEIPC" (41524b4845495043)
-8..10   2B       u16 BE    version         Versão do framing IPC (0x0001)
-10..12  2B       u16 BE    profile_code    0x0001 = ARKHE-CBOR-C14N-1
-12..16  4B       u32 BE    flags           0x00000001 = NFC_STRICT_18_0_0
-16..20  4B       u32 BE    payload_len     Comprimento exato em bytes do payload CBOR
-20..52  32B      [u8; 32]  payload_sha256  SHA-256 dos bytes brutos do payload
-52..N   len B    bytes     payload         Payload determinístico ARKHE-CBOR-C14N-1
-```
-
----
-
-## 4. Golden Vectors de Referência (Etapa Inicial — PR #1)
-
-Os 2 vetores de referência canônicos estão materializados em `docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json` e protegidos por asserção de hash SHA-256 em `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs`:
+1. **Golden vectors de referência da etapa inicial (`docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json`):** protegidos por asserção executável de hash SHA-256 em `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard`:
 
 | Vetor | Perfil | Tamanho Exato | SHA-256 dos Bytes Brutos | Detalhes de Integridade |
-| --- | --- | --- | --- | --- |
-| `arkheipc_117b` | `ARKHEIPC` | `117` bytes | `9a71b5b36c7747a71a2328acabfdc59018970531e67aff973e868cf2435adbdd` | Cabeçalho 52B (`ARKHEIPC`, v1, perfil 1, flags `0x00000001`, `payload_len = 65`) + payload DetCBOR 65B (`payload_sha256 = 01d36028e4e1668b49470b86ac91a6323527501c6e88c7ddddec2e53ea93ae4d`) contendo sonda NFC `"ação"` |
+| :--- | :--- | :--- | :--- | :--- |
+| `arkheipc_117b` | `ARKHEIPC` | `117` bytes | `9a71b5b36c7747a71a2328acabfdc59018970531e67aff973e868cf2435adbdd` | Cabeçalho fixo 52B (`ARKHEIPC`, v1, `profile_code = 1`, flags `0x00000001 = NFC_STRICT_18_0_0`, `payload_len = 65`) + payload DetCBOR 65B (`payload_sha256 = 01d36028e4e1668b49470b86ac91a6323527501c6e88c7ddddec2e53ea93ae4d`) contendo sonda NFC `"ação"` |
 | `arkhe_cbor_c14n_1_289b` | `ARKHE-CBOR-C14N-1` | `289` bytes | `644ca4e8f0b91efa53e2f14f89a414f4e327eef6707f6b775fb04526aea53015` | Mapa DetCBOR RFC 8949 §4.2.1 com 13 chaves inteiras ordenadas (`0..10`, `-1`, `-8`), sondas NFC `"café"`, `"ação"`, `"verificação"`, `id128`, `ucd_18_table_sha256`, `aos_core_cddl_sha256` e mapa aninhado |
 
----
-
-## 5. Escopo Explicitamente Diferido para o PR #2
-
-Para manter o raio de impacto mínimo e a revisão auditável nesta etapa inicial, os itens abaixo estão formalmente diferidos (`DEFERRED_TO_PR_2`) e **não** integram este PR:
-
-| Conjunto | Quantidade | Estado neste PR | Escopo do PR #2 |
-| --- | --- | --- | --- |
-| `CBOR-N001..N011` | 11 vetores | `DEFERRED_TO_PR_2` | Vetores negativos CBOR determinísticos poliglotas (floats, *indefinite-length*, inteiros não mínimos, chaves duplicadas, ordenação inválida, tags, *trailing bytes*, strings não-NFC em `tstr`) |
-| `PL-NEG-001..016` | 16 casos | `DEFERRED_TO_PR_2` | Matriz negativa de paridade poliglota (rejeição fail-closed cruzada de `ARKHEIPC` e `ARKHE-CBOR-C14N-1` entre implementações independentes) |
+2. **Diferimento da etapa inicial (`DEFERRED_TO_PR_2`) e corpus completo:** na etapa inicial (PR #1), os conjuntos `CBOR-N001..N011` e `PL-NEG-001..016` foram registrados como `DEFERRED_TO_PR_2` no catálogo `arkhe-polyglot-c14n-001-golden-vectors.json` e subsequentemente materializados no corpus completo `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json`.
+3. **Rótulo epistêmico obrigatório:** todos os vetores (`CBOR-V001..V012`, `CBOR-N001..N011`, vetores dourados `ARKHE-CBOR-C14N-1` de 289 bytes e `ARKHEIPC` de 117 bytes e negativos `PL-NEG-001..016`) permanecem explicitamente rotulados como **`GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED`** até confirmação cruzada em pelo menos **2 verificadores independentes** (Rust `arkhe-usf` + Python `scripts/verify_aos_core_conformance.py`) e encerramento formal de governança (`FREEZE_NOT_AUTHORIZED`).
 
 ---
 
-## 6. Consequências e Guardrails Mecânicos
+## 3. Consequências e Guardrails Mecânicos
 
-- **Zero nova tabela UCD:** qualquer implementação poliglota DEVE consumir `docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json` (`sha256 = 110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9`) ou `unicode-normalization =0.1.26` com asserção de versão `(18, 0, 0)`.
-- **Teste consumidor fail-closed:** `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard` valida a presença deste ADR, do arquivo de vetores, os tamanhos exatos (`117` e `289`), o cabeçalho `ARKHEIPC` e a igualdade exata dos hashes SHA-256.
+- **Positivas:** elimina divergência de normalização Unicode entre fronteiras JSON e CBOR; evita duplicação de tabelas UCD no repositório (`docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json`, `sha256 = 110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9`); garante que qualquer consumidor `ARKHE-CBOR-C14N-1` aceite nativamente payloads `AOS-CBOR-C14N-1` com paridade byte a byte.
+- **Restrições operacionais:** implementações em Python não podem depender de `unicodedata.normalize` da biblioteca padrão para validação NFC sem verificação contra `AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json`, pois a versão Unicode embutida no interpretador Python varia entre releases (por exemplo, Python 3.12 embute Unicode 15.1.0, divergindo do pin normativo `18.0.0`).
+- **Guardrails executáveis:**
+  - `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard` valida a presença deste ADR, do catálogo de golden vectors, os tamanhos exatos (`117` e `289`) e a igualdade exata dos hashes SHA-256.
+  - `crates/arkhe-usf/tests/aos_core_conformance.rs` e `scripts/verify_aos_core_conformance.py` validam este ADR e o corpus `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json`.
 - **Preservação do Gate G0:** nenhum arquivo de `AOS-CBOR-C14N-1` (`aos-core-v0.1.cddl`, `aos-cp-vectors-v0.1.json`, `aos-cp-fixtures-v0.1.json`) é alterado por este ADR.

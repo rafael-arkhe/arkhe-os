@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import asdict
 from enum import Enum
@@ -121,18 +122,19 @@ _LIPO_FIELDS = frozenset(
         "storage_cell_voltage",
         "balanced_charge_in_lipo_bag",
         "simulator_hours_completed",
+        "no_swelling_or_damage",
+        "max_cell_delta_mv",
     }
 )
-_LIPO_OPTIONAL_FIELDS = frozenset({"no_swelling_or_damage", "max_cell_delta_mv"})
 _FLIGHT_FIELDS = frozenset(
     {
         "initial_flight_mode",
         "visual_observer_present",
         "aircraft_registered",
         "post_crash_sequence",
+        "fpv_goggles_used",
     }
 )
-_FLIGHT_OPTIONAL_FIELDS = frozenset({"fpv_goggles_used"})
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -223,6 +225,25 @@ def _require_str_tuple(mapping: Mapping[str, Any], key: str, schema_name: str) -
     return tuple(value)
 
 
+def _validate_nfc_recursive(value: Any, path: str = "$") -> None:
+    """Rejeita strings fora da forma normal Unicode NFC em chaves ou valores (paridade F0.1)."""
+    if isinstance(value, str):
+        if not unicodedata.is_normalized("NFC", value):
+            raise FpvSafetyError(
+                f"FAIL_CLOSED: string fora da forma normal Unicode NFC rejeitada em {path}."
+            )
+    elif isinstance(value, Mapping):
+        for key, item in value.items():
+            if isinstance(key, str) and not unicodedata.is_normalized("NFC", key):
+                raise FpvSafetyError(
+                    f"FAIL_CLOSED: chave JSON fora da forma normal Unicode NFC rejeitada em {path}."
+                )
+            _validate_nfc_recursive(item, f"{path}.{key}")
+    elif isinstance(value, list):
+        for idx, item in enumerate(value):
+            _validate_nfc_recursive(item, f"{path}[{idx}]")
+
+
 def parse_manifest(payload: Any) -> FpvBuildManifest:
     """Converte e valida estritamente um payload JSON para FpvBuildManifest."""
     root = _require_mapping(payload, _ROOT_FIELDS, "manifest")
@@ -231,18 +252,8 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
     bench_raw = _require_mapping(root["bench"], _BENCH_FIELDS, "bench")
     fw_raw = _require_mapping(root["firmware"], _FIRMWARE_FIELDS, "firmware")
     radio_raw = _require_mapping(root["radio"], _RADIO_FIELDS, "radio")
-    lipo_raw = _require_mapping(
-        root["lipo_preflight"],
-        _LIPO_FIELDS,
-        "lipo_preflight",
-        optional_fields=_LIPO_OPTIONAL_FIELDS,
-    )
-    flight_raw = _require_mapping(
-        root["flight_ops"],
-        _FLIGHT_FIELDS,
-        "flight_ops",
-        optional_fields=_FLIGHT_OPTIONAL_FIELDS,
-    )
+    lipo_raw = _require_mapping(root["lipo_preflight"], _LIPO_FIELDS, "lipo_preflight")
+    flight_raw = _require_mapping(root["flight_ops"], _FLIGHT_FIELDS, "flight_ops")
 
     return FpvBuildManifest(
         build_name=_require_str(root, "build_name", "manifest"),
@@ -308,16 +319,10 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             simulator_hours_completed=_require_float(
                 lipo_raw, "simulator_hours_completed", "lipo_preflight"
             ),
-            no_swelling_or_damage=(
-                _require_bool(lipo_raw, "no_swelling_or_damage", "lipo_preflight")
-                if "no_swelling_or_damage" in lipo_raw
-                else True
+            no_swelling_or_damage=_require_bool(
+                lipo_raw, "no_swelling_or_damage", "lipo_preflight"
             ),
-            max_cell_delta_mv=(
-                _require_int(lipo_raw, "max_cell_delta_mv", "lipo_preflight")
-                if "max_cell_delta_mv" in lipo_raw
-                else 20
-            ),
+            max_cell_delta_mv=_require_int(lipo_raw, "max_cell_delta_mv", "lipo_preflight"),
         ),
         flight_ops=FlightAndPostCrashSpec(
             initial_flight_mode=_require_enum(
@@ -328,27 +333,28 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             ),
             aircraft_registered=_require_bool(flight_raw, "aircraft_registered", "flight_ops"),
             post_crash_sequence=_require_str_tuple(flight_raw, "post_crash_sequence", "flight_ops"),
-            fpv_goggles_used=(
-                _require_bool(flight_raw, "fpv_goggles_used", "flight_ops")
-                if "fpv_goggles_used" in flight_raw
-                else True
-            ),
+            fpv_goggles_used=_require_bool(flight_raw, "fpv_goggles_used", "flight_ops"),
         ),
     )
 
 
 def parse_manifest_json(raw_text: str, source_label: str = "<string>") -> FpvBuildManifest:
-    """Faz parsing estrito de texto JSON rejeitando BOM UTF-8, vazio e chaves duplicadas."""
+    """Faz parsing estrito de texto JSON rejeitando BOM UTF-8, vazio, não-NFC e chaves duplicadas."""
     if raw_text.startswith("\ufeff"):
         raise FpvSafetyError(
             f"FAIL_CLOSED: BOM UTF-8 rejeitado em {source_label} sob paridade F0.1."
         )
     if not raw_text.strip():
         raise FpvSafetyError(f"FAIL_CLOSED: entrada vazia rejeitada em {source_label}.")
+    if not unicodedata.is_normalized("NFC", raw_text):
+        raise FpvSafetyError(
+            f"FAIL_CLOSED: entrada fora da forma normal Unicode NFC rejeitada em {source_label}."
+        )
     try:
         payload = json.loads(raw_text, object_pairs_hook=_reject_duplicate_keys)
     except json.JSONDecodeError as exc:
         raise FpvSafetyError(f"JSON inválido em {source_label}: {exc}") from exc
+    _validate_nfc_recursive(payload)
     return parse_manifest(payload)
 
 
@@ -769,9 +775,17 @@ def _validate_stage_7(manifest: FpvBuildManifest) -> StageResult:
                 lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
             )
         )
-    if not (3.4 <= lipo.landing_cell_voltage <= 3.7) or (
-        lipo.landing_cell_voltage < lipo.min_cell_voltage
-    ):
+    if lipo.min_cell_voltage > 4.2:
+        violations.append(
+            SafetyViolation(
+                stage,
+                "LIPO_ABOVE_ABSOLUTE_MAX",
+                f"Trava 5 violada: tensão mínima LiPo {lipo.min_cell_voltage:.2f} V/célula "
+                "acima do limite absoluto de 4.20 V/célula.",
+                lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
+            )
+        )
+    if not (3.4 <= lipo.landing_cell_voltage <= 3.7):
         violations.append(
             SafetyViolation(
                 stage,

@@ -11,15 +11,16 @@
     "unstable": true,
     "enabled_backends": ["java", "ndk"],
     "disabled_backends": ["cpp", "rust"],
-    "forbidden_properties": ["stability", "vendor_available"]
+    "forbidden_properties": ["stability", "vendor_available", "ndk_platform"]
   },
   "aosp_baseline": {
     "branch": "android17-qpr2-release",
     "manifest_repo_commit": "ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821",
     "manifest_date": "2026-12-01",
     "manifest_tree": "c8e0a5f29d507a128fc51a16dba09ed9c6fa7bb3",
-    "locked_manifest_status": "LOCKED_MANIFEST_PENDING",
-    "locked_manifest_command": "repo manifest -r -o android17-qpr2-locked.xml"
+    "locked_manifest_status": "FULL_REPOSITORY_REVISION_LOCK_PENDING",
+    "locked_manifest_command": "repo manifest -r -o android17-qpr2-locked.xml",
+    "locked_manifest_checksum_command": "sha256sum android17-qpr2-locked.xml"
   },
   "authorization_locks": [
     "DEVICE_TARGET_NOT_SELECTED",

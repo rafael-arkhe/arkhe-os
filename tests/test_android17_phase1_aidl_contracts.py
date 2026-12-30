@@ -287,6 +287,11 @@ def _validate_android_bp(
         if re.search(rf"\b{re.escape(str(forbidden_prop))}\s*:", code):
             errors.append(f"Android.bp: propriedade proibida detectada: {forbidden_prop}")
 
+    if re.search(r"\bndk_platform\b", code):
+        errors.append(
+            "Android.bp: backend legado 'ndk_platform' proibido em Android 13+/17 (usar backend 'ndk')"
+        )
+
     if not re.search(r"\bjava\s*:\s*\{\s*enabled\s*:\s*true\s*,?\s*\}", code, flags=re.DOTALL):
         errors.append("Android.bp: backend java com enabled: true ausente")
 
@@ -393,7 +398,24 @@ def _validate_docs(repo_root: Path, errors: list[str]) -> None:
             "2026-12-01",
             "c8e0a5f29d507a128fc51a16dba09ed9c6fa7bb3",
             "repo manifest -r -o android17-qpr2-locked.xml",
+            "sha256sum android17-qpr2-locked.xml",
+            "FULL_REPOSITORY_REVISION_LOCK_PENDING",
+            "inicializar o Soong",
+            "m nothing",
+            "SOONG_GRAPH = NOT_VALIDATED",
+            "não comprova compilação dos backends",
+            "m arkhe_android_update_aidl-java",
+            "JAVA_BACKEND = NOT_COMPILED",
+            "m arkhe_android_update_aidl-ndk",
+            "NDK_BACKEND = NOT_COMPILED",
+            "ndk_platform",
+            "sem `-k` na primeira rodada",
+            "android17-qpr2-locked.xml",
             "SHA-256",
+            "exit code",
+            "Inventário dos módulos Soong gerados",
+            "Revisão Git de `Android.bp` e `.aidl`",
+            "Comparação de enums/parcelables com o contrato",
             "device/arkhe/common/aidl/",
             "arkhe_android_update_aidl",
             "unstable: true",
@@ -571,6 +593,24 @@ def test_aidl_n002_fails_on_vendor_available_in_android_bp(tmp_path: Path) -> No
         validate_android17_phase1_aidl_contracts(ws)
 
 
+def test_aidl_n002_fails_on_ndk_platform_in_android_bp(tmp_path: Path) -> None:
+    """AIDL-N002: inserção de backend legado ndk_platform no Android.bp deve falhar imediatamente."""
+    ws = _clone_contract_workspace(tmp_path)
+    bp_file = ws / ANDROID_BP_REL
+    original = bp_file.read_text(encoding="utf-8")
+    tampered = original.replace(
+        "        ndk: {\n            enabled: true,\n        },",
+        "        ndk: {\n            enabled: true,\n        },\n"
+        "        ndk_platform: {\n            enabled: true,\n        },",
+        1,
+    )
+    assert tampered != original
+    bp_file.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="ndk_platform"):
+        validate_android17_phase1_aidl_contracts(ws)
+
+
 def test_aidl_n002_fails_on_boot_ota_write_method_in_interface(tmp_path: Path) -> None:
     """AIDL-N002: método de escrita/mutação de boot ou OTA em interface deve falhar imediatamente."""
     ws = _clone_contract_workspace(tmp_path)
@@ -639,4 +679,35 @@ def test_docs_fail_closed_when_authorization_lock_removed(
     )
 
     with pytest.raises(ValueError, match="trava obrigatória ausente"):
+        validate_android17_phase1_aidl_contracts(ws)
+
+
+@pytest.mark.parametrize(
+    "baseline_token",
+    [
+        "SOONG_GRAPH = NOT_VALIDATED",
+        "JAVA_BACKEND = NOT_COMPILED",
+        "NDK_BACKEND = NOT_COMPILED",
+        "FULL_REPOSITORY_REVISION_LOCK_PENDING",
+        "sha256sum android17-qpr2-locked.xml",
+        "ndk_platform",
+        "m nothing",
+        "m arkhe_android_update_aidl-java",
+        "m arkhe_android_update_aidl-ndk",
+        "Inventário dos módulos Soong gerados",
+    ],
+)
+def test_baseline_doc_fails_closed_when_validation_state_or_audit_token_removed(
+    tmp_path: Path,
+    baseline_token: str,
+) -> None:
+    """Remoção de estado pendente, comando ou evidência obrigatória do baseline deve falhar fechado."""
+    ws = _clone_contract_workspace(tmp_path)
+    doc = ws / BASELINE_DOC_REL
+    original = doc.read_text(encoding="utf-8")
+    tampered = original.replace(baseline_token, "REMOVED_TOKEN")
+    assert tampered != original
+    doc.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="token normativo ausente"):
         validate_android17_phase1_aidl_contracts(ws)

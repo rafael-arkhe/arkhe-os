@@ -15,7 +15,7 @@ cargo build -p arkhe-ffi --release
 
 echo "==> Atualizando bindings C em ${BINDINGS_DIR}/c/arkhe_ffi.h..."
 if command -v cbindgen &> /dev/null; then
-    cbindgen --config "${ROOT_DIR}/crates/arkhe-ffi/cbindgen.toml" --crate arkhe-ffi --output "${BINDINGS_DIR}/c/arkhe_ffi.h" || true
+    cbindgen --config "${ROOT_DIR}/crates/arkhe-ffi/cbindgen.toml" --crate arkhe-ffi --output "${BINDINGS_DIR}/c/arkhe_ffi.h"
 else
     echo "cbindgen não instalado; utilizando cabeçalho C de referência pré-gerado."
 fi

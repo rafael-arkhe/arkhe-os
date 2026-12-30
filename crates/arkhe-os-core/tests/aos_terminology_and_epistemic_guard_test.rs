@@ -6773,14 +6773,24 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
     let contracts_guard_rel = ".github/workflows/contracts-guard.yml";
     let contracts_guard_yml = fs::read_to_string(root.join(contracts_guard_rel))
         .unwrap_or_else(|e| panic!("workflow obrigatório '{contracts_guard_rel}' ausente: {e}"));
+    let (_, arkhe_ffi_guard_section) = contracts_guard_yml
+        .split_once("\n  arkhe-ffi-guard:\n")
+        .unwrap_or_else(|| {
+            panic!("{contracts_guard_rel} deve preservar o job dedicado `arkhe-ffi-guard`")
+        });
     for required_ci_cmd in [
         "cargo test --locked -p arkhe-ffi",
         "cargo build --locked -p arkhe-ffi",
         "python3 bindings/python/arkhe_ffi.py",
     ] {
         assert!(
-            contracts_guard_yml.contains(required_ci_cmd),
-            "{contracts_guard_rel} deve conter o portão fail-closed `{required_ci_cmd}`"
+            arkhe_ffi_guard_section.contains(required_ci_cmd),
+            "{contracts_guard_rel} deve conter o portão fail-closed `{required_ci_cmd}` no job `arkhe-ffi-guard`"
+        );
+        assert_eq!(
+            contracts_guard_yml.matches(required_ci_cmd).count(),
+            1,
+            "{contracts_guard_rel} não deve duplicar o comando `{required_ci_cmd}` entre jobs"
         );
     }
 }

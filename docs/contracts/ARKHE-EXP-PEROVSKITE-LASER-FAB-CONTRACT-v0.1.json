@@ -1,0 +1,179 @@
+{
+  "contract_id": "ARKHE-EXP-PEROVSKITE-LASER-FAB-CONTRACT-v0.1",
+  "schema_version": "arkhe.exp.perovskite_laser_fab.v0.1",
+  "title": "ARKHE-EXP-PEROVSKITE-LASER-FAB-CONTRACT-v0.1 — Contrato Epistêmico de Revisão de Literatura em Fabricação a Laser de Perovskitas",
+  "description": "Contrato normativo fail-closed que cataloga processos de fabricação e processamento a laser de perovskitas de haleto reportados na revisão bibliográfica de Makarov et al. (Nanotechnol Russia, 2026), fixando explicitamente a separação epistêmica entre revisão de literatura e protocolo de fabricação homologado, além dos três limites físicos obrigatórios.",
+  "evidence_tier": "LITERATURE_REVIEW",
+  "protocol_homologation_status": "NOT_HOMOLOGATED",
+  "authority_eligible": false,
+  "source_reference": {
+    "citation": "Makarov et al., Nanotechnol Russia 2026",
+    "journal": "Nanotechnologies in Russia",
+    "year": 2026,
+    "doi": "10.1134/S2635167626604134",
+    "doi_uri": "doi:10.1134/S2635167626604134",
+    "publication_type": "LITERATURE_REVIEW"
+  },
+  "epistemic_gates": {
+    "allowed_homologation_status_for_literature_review": "NOT_HOMOLOGATED",
+    "forbidden_homologation_statuses_for_literature_review": [
+      "HOMOLOGATED",
+      "QUALIFIED",
+      "PRODUCTION_APPROVED",
+      "AUTHORITY_ELIGIBLE"
+    ],
+    "implicit_promotion_allowed": false,
+    "literature_review_is_homologated_protocol": false,
+    "local_experimental_reproduction_completed": false
+  },
+  "authority_boundary": {
+    "authority_plane_member": false,
+    "replaces_contracts": [],
+    "non_substituted_contracts": [
+      "AOS-AUTH-001",
+      "AOS-EFFECT-001",
+      "AOS-RECOVERY-001"
+    ]
+  },
+  "cataloged_processes": [
+    {
+      "process_id": "pbi2_sub20nm_nanopatterning",
+      "name": "Nanopadronização e conversão de filme fino de PbI2 (< 20 nm)",
+      "material_system": "PbI2",
+      "key_parameters": {
+        "feature_or_thickness_limit_nm": 20,
+        "relation": "< 20 nm"
+      },
+      "evidence_tier": "LITERATURE_REVIEW",
+      "homologated_for_arkhe_fab": false,
+      "summary": "Processamento a laser de camadas e nanoestruturas de PbI2 com escala característica abaixo de 20 nm."
+    },
+    {
+      "process_id": "fapbi3_laser_processing",
+      "name": "Processamento e cristalização a laser de FAPbI3",
+      "material_system": "FAPbI3",
+      "key_parameters": {
+        "target_phase": "alpha-FAPbI3"
+      },
+      "evidence_tier": "LITERATURE_REVIEW",
+      "homologated_for_arkhe_fab": false,
+      "summary": "Indução e estabilização por laser da fase fotoativa de perovskita FAPbI3."
+    },
+    {
+      "process_id": "fusion_0d_to_3d",
+      "name": "Fusão induzida por laser 0D -> 3D",
+      "material_system": "Halide perovskites (0D -> 3D)",
+      "key_parameters": {
+        "dimensional_transition": "0D -> 3D"
+      },
+      "evidence_tier": "LITERATURE_REVIEW",
+      "homologated_for_arkhe_fab": false,
+      "summary": "Conversão estrutural induzida por laser de perovskitas de baixa dimensionalidade (0D) para rede cristalina 3D."
+    },
+    {
+      "process_id": "halide_exchange_hcl_hbr",
+      "name": "Troca aniônica de haletos assistida por laser (HCl/HBr)",
+      "material_system": "Halide perovskites (HCl/HBr)",
+      "key_parameters": {
+        "reagents": [
+          "HCl",
+          "HBr"
+        ]
+      },
+      "evidence_tier": "LITERATURE_REVIEW",
+      "homologated_for_arkhe_fab": false,
+      "summary": "Modulação espacial do bandgap por troca de haletos com HCl/HBr assistida por irradiação laser."
+    },
+    {
+      "process_id": "laser_annealing_1840nm_vs_880nm",
+      "name": "Laser annealing em 1,84 um vs. 0,88 um (> 21%)",
+      "material_system": "Halide perovskite photovoltaic absorber",
+      "key_parameters": {
+        "wavelength_primary_um": 1.84,
+        "wavelength_comparison_um": 0.88,
+        "reported_pce_percent_min": 21.0
+      },
+      "evidence_tier": "LITERATURE_REVIEW",
+      "homologated_for_arkhe_fab": false,
+      "summary": "Recozimento a laser comparando comprimentos de onda de 1,84 um e 0,88 um com eficiência de conversão reportada acima de 21%."
+    },
+    {
+      "process_id": "direct_3d_laser_writing_480_700nm",
+      "name": "Escrita direta a laser 3D (480–700 nm)",
+      "material_system": "Perovskite nanocrystals in dielectric/glass matrix",
+      "key_parameters": {
+        "spectral_range_nm": [
+          480,
+          700
+        ]
+      },
+      "evidence_tier": "LITERATURE_REVIEW",
+      "homologated_for_arkhe_fab": false,
+      "summary": "Escrita tridimensional direta a laser com emissão sintonizável na faixa espectral de 480 a 700 nm."
+    },
+    {
+      "process_id": "femtosecond_ablation_75nm_lambda_over_7",
+      "name": "Ablação por femtossegundos subdifração (75 nm, lambda/7)",
+      "material_system": "Halide perovskite thin film",
+      "key_parameters": {
+        "pulse_regime": "femtosecond",
+        "feature_size_nm": 75,
+        "diffraction_ratio": "lambda/7"
+      },
+      "evidence_tier": "LITERATURE_REVIEW",
+      "homologated_for_arkhe_fab": false,
+      "summary": "Ablação direta por pulso de femtossegundos atingindo resolução subdifração de 75 nm (~lambda/7)."
+    },
+    {
+      "process_id": "lift_mie_resonant_nanoparticles",
+      "name": "LIFT de nanopartículas com ressonâncias de Mie",
+      "material_system": "Halide perovskite Mie-resonant nanoparticles",
+      "key_parameters": {
+        "technique": "LIFT",
+        "optical_resonance": "Mie"
+      },
+      "evidence_tier": "LITERATURE_REVIEW",
+      "homologated_for_arkhe_fab": false,
+      "summary": "Transferência direta induzida por laser (LIFT) para deposição de nanopartículas de perovskita com ressonâncias ópticas de Mie."
+    },
+    {
+      "process_id": "wgm_microcavities",
+      "name": "Microcavidades WGM (Whispering-Gallery Modes)",
+      "material_system": "Halide perovskite microcavities",
+      "key_parameters": {
+        "cavity_mode": "WGM"
+      },
+      "evidence_tier": "LITERATURE_REVIEW",
+      "homologated_for_arkhe_fab": false,
+      "summary": "Fabricação e sintonia a laser de microcavidades de perovskita operando em modos de galeria sussurrante (WGM)."
+    },
+    {
+      "process_id": "ag2s_1064nm_photonic_integration",
+      "name": "Integração fotônica com Ag2S em 1064 nm",
+      "material_system": "Ag2S",
+      "key_parameters": {
+        "wavelength_nm": 1064
+      },
+      "evidence_tier": "LITERATURE_REVIEW",
+      "homologated_for_arkhe_fab": false,
+      "summary": "Processamento e integração fotônica assistida por laser envolvendo Ag2S operando em 1064 nm no infravermelho próximo."
+    }
+  ],
+  "mandatory_physical_limits": {
+    "ghz_thermal_accumulation_low_kappa": {
+      "limit_id": "ghz_thermal_accumulation_low_kappa",
+      "blocking_for_homologation": true,
+      "description": "A baixa condutividade térmica (kappa) das perovskitas de haleto induz acumulação térmica severa sob trens de pulsos em taxas de repetição na faixa de GHz, causando degradação estrutural e perda de controle espacial."
+    },
+    "single_unit_lift_reproducibility": {
+      "limit_id": "single_unit_lift_reproducibility",
+      "blocking_for_homologation": true,
+      "description": "A transferência direta induzida por laser (LIFT) apresenta limitações de reprodutibilidade unidade-a-unidade em morfologia, posicionamento e resposta óptica ressonante para fabricação determinística."
+    },
+    "absence_of_high_quality_lipss": {
+      "limit_id": "absence_of_high_quality_lipss",
+      "blocking_for_homologation": true,
+      "description": "Ausência de estruturas periódicas superficiais induzidas por laser (LIPSS) de alta qualidade e regularidade em perovskitas de haleto, impedindo uso direto como processo padronizado de nanofabricação periódica."
+    }
+  }
+}

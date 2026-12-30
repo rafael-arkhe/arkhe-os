@@ -268,8 +268,9 @@ impl RuntimeHttpClient {
             ));
         }
 
-        let work_value = serde_json::to_value(&work)
+        let mut work_value = serde_json::to_value(&work)
             .map_err(|e| format!("falha ao serializar ProposedWork para POST /v1/work: {e}"))?;
+        attach_epistemic_metadata(&mut work_value, label, active_manifest_id);
         self.sdk
             .submit_work_value_for_actor(actor, &work_value)
             .await

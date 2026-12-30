@@ -126,8 +126,8 @@ Os 18 contratos lógicos compõem a superfície normativa do `AGI.go`, reutiliza
 | # | Contrato Lógico | Origem / Relação | Planos | Schema / Referência | Responsabilidade Principal | Estado `F0` |
 | --- | --- | --- | --- | --- | --- | --- |
 | `01` | `AGI-GO-IDENTITY-LINEAGE-001` | Próprio `AGI.go` | `P9`, `P8`, `P2` | `docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json` | Genealogia imutável de linhagem, ciclo de vida de 12 estados e governança de promoção de modelo | `ARCHITECTURE_DRAFT` |
-| `02` | `AGI-GO-RESOURCE-GOVERNANCE-001` | Próprio `AGI.go` | `P3`, `P2` | `docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json` | Conservação linear de orçamento por linhagem ($\Sigma \text{usage} \le \text{budget}$), desacoplamento Go/inferência e isolamento (`M22/M23/M27`) | `ARCHITECTURE_DRAFT` |
-| `03` | `AGI-GO-DURABLE-EXECUTION-001` | Próprio `AGI.go` | `P4`, `P2` | `docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json` | Envelope mínimo de 14 campos, 10 estados de falha/tarefa, 13 estados externos alinhados a `AOS-EFFECT-001` e reconciliação `I10` | `ARCHITECTURE_DRAFT` |
+| `02` | `AGI-GO-RESOURCE-GOVERNANCE-001` | Próprio `AGI.go` | `P3`, `P2` | `docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json` | Conservação linear de orçamento por linhagem ($\Sigma \text{usage} \le \text{budget}$), desacoplamento Go/inferência e isolamento (`M22/M23/M27`) | `ARCHITECTURE_DRAFT` |
+| `03` | `AGI-GO-DURABLE-EXECUTION-001` | Próprio `AGI.go` | `P4`, `P2` | `docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json` | Envelope mínimo de 14 campos, 10 estados de falha/tarefa, 13 estados externos alinhados a `AOS-EFFECT-001` e reconciliação `I10` | `ARCHITECTURE_DRAFT` |
 | `04` | `AOS-AUTH-001` | Consumido (`Arkhe-OS`) | `P2`, `P9` | `docs/contracts/AOS-AUTH-001.schema.json` | Emissão, atenuação, validação e revogação monotônica de capacidades (`COSE_Sign1` Ed25519) | `BASELINE_PRESERVED` |
 | `05` | `AOS-EFFECT-001` | Consumido (`Arkhe-OS`) | `P2`, `P1` | `docs/contracts/AOS-EFFECT-001.schema.json` | Registro `INTENT_DURABLE`, encadeamento `AOS-EFFECT-HASH-1` e verificação independente (`C1–C11`/`F1–F7`) | `BASELINE_PRESERVED` |
 | `06` | `AOS-RECOVERY-001` | Consumido (`Arkhe-OS`) | `P4`, `P2` | `docs/contracts/AOS-RECOVERY-001.schema.json` | Reconciliação pós-crash, preservação de `UNCONFIRMED` e contenção/interrupção *fail-closed* | `BASELINE_PRESERVED` |
@@ -308,7 +308,7 @@ A bijeção estrita (`legacy_id -> canonical_id`) entre os identificadores de `#
 | --- | --- | --- |
 | `AGI-GO-I01` | `AGI-GO-I01` | Não-amplificação de autoridade e identidade sem autoridade implícita (`AGI-GO-IDENTITY-LINEAGE-001`) |
 | `AGI-GO-I02` | `AGI-GO-I02` | Separação estrita cognição/autoridade |
-| `AGI-GO-I08` | `AGI-GO-I03` | Isolamento estrito entre agentes, contexto e memória (`M22`, `AGI-GO-RESOURCE-GOVERNANCE-001` v0.2) |
+| `AGI-GO-I08` | `AGI-GO-I03` | Isolamento estrito entre agentes, contexto e memória (`M22`, `AGI-GO-RESOURCE-GOVERNANCE-001`) |
 | `AGI-GO-I03` | `AGI-GO-I04` | Genealogia e linhagem imutáveis (`AOS-IDENTITY-BINDING-001`) |
 | `AGI-GO-I04` | `AGI-GO-I05` | Conservação linear de orçamento por linhagem (`B_descendentes <= B_linhagem`, `AGI-GO-RESOURCE-GOVERNANCE-001`) |
 | `AGI-GO-I05` | `AGI-GO-I06` | Intenção durável pré-despacho (`INTENT_DURABLE`, `AOS-EFFECT-001`) |
@@ -319,4 +319,4 @@ A bijeção estrita (`legacy_id -> canonical_id`) entre os identificadores de `#
 | `AGI-GO-I10` | `AGI-GO-I11` | Contenção fora de banda (`M23`/`M27`) e revogação monotônica |
 | `AGI-GO-I12` | `AGI-GO-I12` | Honestidade epistêmica e trava `F0` (`IMPLEMENTATION = NOT_AUTHORIZED`) |
 
-Para decisões arquiteturais (`D-001..D-008`), o mapeamento bijetivo de transição preserva `D-001 -> D-001`, `D-004..D-008 -> D-004..D-008` e reconcilia a inversão entre desacoplamento cognitivo/inferência e composição imutável (`D-003 -> D-002` e `D-002 -> D-003`), alinhando `D-001`/`D-002` ao desacoplamento entre plano de controle Go e runtime de inferência em `AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json`.
+Para decisões arquiteturais (`D-001..D-008`), o mapeamento bijetivo de transição preserva `D-001 -> D-001`, `D-004..D-008 -> D-004..D-008` e reconcilia a inversão entre desacoplamento cognitivo/inferência e composição imutável (`D-003 -> D-002` e `D-002 -> D-003`), alinhando `D-001`/`D-002` ao desacoplamento entre plano de controle Go e runtime de inferência em `AGI-GO-RESOURCE-GOVERNANCE-001.schema.json`.

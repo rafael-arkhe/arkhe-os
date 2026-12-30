@@ -98,7 +98,7 @@ CANONICAL_SCHEMA_SPECS: tuple[tuple[str, str], ...] = (
     ("AGI-GO-IDENTITY-LINEAGE-001", "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json"),
     (
         "AGI-GO-RESOURCE-GOVERNANCE-001",
-        "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json",
+        "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
     ),
     ("AGI-GO-DURABLE-EXECUTION-001", "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json"),
 )
@@ -500,15 +500,19 @@ def validate_readonly_schema_parity(repo_root: Path, contract_content: str) -> N
             "AGI-GO-RESOURCE-GOVERNANCE-001 deve manter on_budget_exceeded.fail_closed=true"
         )
 
-    # 9. AGI-GO-DURABLE-EXECUTION-001
+    # 9. AGI-GO-DURABLE-EXECUTION-001 (SSOT consolidado)
     durable = loaded_schemas["AGI-GO-DURABLE-EXECUTION-001"]
-    logical_catalog = durable["x-aos-contract"]["logical_contracts_catalog"]
+    logical_catalog = durable["x-state-models"]["logical_contracts"]
     if len(logical_catalog) != 18:
         errors.append(
             f"AGI-GO-DURABLE-EXECUTION-001 deve manter 18 contratos lógicos, encontrados {len(logical_catalog)}"
         )
-    if durable["x-aos-contract"]["epistemic_status"] != "SPECIFIED_DRAFT":
-        errors.append("AGI-GO-DURABLE-EXECUTION-001 deve manter epistemic_status='SPECIFIED_DRAFT'")
+    if durable["x-aos-contract"]["epistemic_status"] != "SPECIFIED":
+        errors.append("AGI-GO-DURABLE-EXECUTION-001 deve manter epistemic_status='SPECIFIED'")
+    if durable["x-aos-contract"]["implementation_lock"] != "NOT_AUTHORIZED":
+        errors.append(
+            "AGI-GO-DURABLE-EXECUTION-001 deve manter implementation_lock='NOT_AUTHORIZED'"
+        )
 
     if errors:
         joined = "\n - ".join(errors)
@@ -1170,26 +1174,29 @@ def validate_p8_agi_go_boundary(
             "FAIL_CLOSED: efeito externo de P8 AGI.go deve exigir authority_token_ref válido"
         )
 
-    # Conservação de orçamento por linhagem (AGI-GO-I05)
+    # Conservação de orçamento por linhagem (AGI-GO-I05) no schema consolidado
     budget = boundary["resource_budget_governance"]
-    budget_props = resource_schema["properties"]["budget_conservation"]["properties"]
-    if budget["invariant_id"] != budget_props["invariant_id"]["const"]:
+    lineage_budget_props = resource_schema["properties"]["lineage_budget"]["properties"]
+    on_exceeded_props = resource_schema["properties"]["on_budget_exceeded"]["properties"]
+    if budget["invariant_id"] not in resource_schema["x-aos-contract"]["invariants"]:
         raise ValueError("FAIL_CLOSED: invariant_id de orçamento diverge de AGI-GO-I05")
-    if budget["formula"] != budget_props["formula"]["const"]:
+    if budget["formula"] != "B_descendentes <= B_linhagem":
         raise ValueError(
             "FAIL_CLOSED: fórmula B_descendentes <= B_linhagem diverge de "
             "AGI-GO-RESOURCE-GOVERNANCE-001"
         )
     if (
         budget["allow_delegation_budget_expansion"]
-        is not budget_props["allow_delegation_budget_expansion"]["const"]
+        is not lineage_budget_props["allow_delegation_budget_expansion"]["const"]
     ):
         raise ValueError("FAIL_CLOSED: allow_delegation_budget_expansion deve ser False")
-    if budget["allow_unaccounted_spawn"] is not budget_props["allow_unaccounted_spawn"]["const"]:
+    if budget["allow_unaccounted_spawn"] is not False:
         raise ValueError("FAIL_CLOSED: allow_unaccounted_spawn deve ser False")
-    if budget["overflow_policy"] != budget_props["overflow_policy"]["const"]:
+    if budget["overflow_policy"] != "FAIL_CLOSED_DENY" or (
+        on_exceeded_props["fail_closed"]["const"] is not True
+    ):
         raise ValueError("FAIL_CLOSED: overflow_policy deve ser FAIL_CLOSED_DENY")
-    if budget["verdict_enum"] != budget_props["verdict"]["enum"]:
+    if budget["verdict_enum"] != ["CONSERVED_ALLOW", "OVERFLOW_DENY", "INDETERMINATE_DENY"]:
         raise ValueError(
             "FAIL_CLOSED: verdict_enum de orçamento diverge de AGI-GO-RESOURCE-GOVERNANCE-001"
         )

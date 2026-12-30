@@ -1431,185 +1431,6 @@ fn validate_agi_go_canonical_taxonomy_and_legacy_aliases(
     Ok(())
 }
 
-fn valid_agi_go_resource_governance_payload() -> Value {
-    json!({
-        "schema_version": "agi.go.resource_governance.v0.1",
-        "contract_id": "AGI-GO-RESOURCE-GOVERNANCE-001",
-        "governance_policy_id": "agi-go-lineage-budget-policy-001",
-        "lineage_id": "lineage-root-001",
-        "root_agent_id": "agent-root-001",
-        "parent_agent_id": null,
-        "delegation_depth": 0,
-        "max_delegation_depth": 4,
-        "budget_conservation": {
-            "invariant_id": "AGI-GO-I05",
-            "formula": "B_descendentes <= B_linhagem",
-            "accounting_unit": "COMPUTE_UNITS",
-            "lineage_budget_ceiling": 1000,
-            "parent_reserved_budget": 250,
-            "descendants_allocated_budget": 600,
-            "remaining_budget": 150,
-            "allow_delegation_budget_expansion": false,
-            "allow_unaccounted_spawn": false,
-            "overflow_policy": "FAIL_CLOSED_DENY",
-            "verdict": "CONSERVED_ALLOW",
-            "denial_reasons": [],
-            "descendant_allocations": [
-                {
-                    "agent_id": "agent-child-001",
-                    "parent_agent_id": "agent-root-001",
-                    "lineage_id": "lineage-root-001",
-                    "delegation_depth": 1,
-                    "allocated_budget": 400,
-                    "sub_delegable": true
-                },
-                {
-                    "agent_id": "agent-child-002",
-                    "parent_agent_id": "agent-root-001",
-                    "lineage_id": "lineage-root-001",
-                    "delegation_depth": 1,
-                    "allocated_budget": 200,
-                    "sub_delegable": false
-                }
-            ]
-        },
-        "sandbox_isolation_amendment": "DEFERRED_TO_V0_2_AGI_GO_I03_M22",
-        "epistemic_local_equals_verified": false,
-        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
-        "freeze_lock": "FREEZE_NOT_AUTHORIZED",
-        "resource_policy_ref": "aos-resource-policy-001",
-        "intent_record_ref": "aos-intent-record-001",
-        "immutable_contract_refs": {
-            "resource_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
-            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
-            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
-            "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
-        },
-        "evidence_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-    })
-}
-
-fn validate_agi_go_lineage_budget_conservation(
-    schema: &Value,
-    instance: &Value,
-    label: &str,
-) -> Result<(), String> {
-    validate_against_schema(schema, instance, label)?;
-
-    let root_lineage = instance["lineage_id"]
-        .as_str()
-        .ok_or_else(|| format!("{label}: lineage_id ausente"))?;
-    let delegation_depth = instance["delegation_depth"]
-        .as_u64()
-        .ok_or_else(|| format!("{label}: delegation_depth inválido"))?;
-    let max_delegation_depth = instance["max_delegation_depth"]
-        .as_u64()
-        .ok_or_else(|| format!("{label}: max_delegation_depth inválido"))?;
-
-    let bc = &instance["budget_conservation"];
-    let ceiling = bc["lineage_budget_ceiling"]
-        .as_u64()
-        .ok_or_else(|| format!("{label}: lineage_budget_ceiling inválido"))?;
-    let parent_reserved = bc["parent_reserved_budget"]
-        .as_u64()
-        .ok_or_else(|| format!("{label}: parent_reserved_budget inválido"))?;
-    let descendants_allocated = bc["descendants_allocated_budget"]
-        .as_u64()
-        .ok_or_else(|| format!("{label}: descendants_allocated_budget inválido"))?;
-    let remaining = bc["remaining_budget"]
-        .as_u64()
-        .ok_or_else(|| format!("{label}: remaining_budget inválido"))?;
-    let verdict = bc["verdict"]
-        .as_str()
-        .ok_or_else(|| format!("{label}: verdict inválido"))?;
-    let descendants = bc["descendant_allocations"]
-        .as_array()
-        .ok_or_else(|| format!("{label}: descendant_allocations inválido"))?;
-
-    let mut descendants_sum = 0u64;
-    let mut depth_overflow = delegation_depth > max_delegation_depth;
-    for (idx, desc) in descendants.iter().enumerate() {
-        let desc_lineage = desc["lineage_id"]
-            .as_str()
-            .ok_or_else(|| format!("{label}: descendant_allocations[{idx}].lineage_id ausente"))?;
-        if desc_lineage != root_lineage {
-            return Err(format!(
-                "{label}: violação AGI-GO-I05 — descendente[{idx}] pertence à linhagem '{desc_lineage}' divergente de '{root_lineage}'"
-            ));
-        }
-        let desc_depth = desc["delegation_depth"].as_u64().ok_or_else(|| {
-            format!("{label}: descendant_allocations[{idx}].delegation_depth inválido")
-        })?;
-        if desc_depth <= delegation_depth {
-            return Err(format!(
-                "{label}: violação AGI-GO-I05 — descendente[{idx}] deve ter delegation_depth ({desc_depth}) > raiz ({delegation_depth})"
-            ));
-        }
-        if desc_depth > max_delegation_depth {
-            depth_overflow = true;
-        }
-        let alloc = desc["allocated_budget"].as_u64().ok_or_else(|| {
-            format!("{label}: descendant_allocations[{idx}].allocated_budget inválido")
-        })?;
-        descendants_sum = descendants_sum.checked_add(alloc).ok_or_else(|| {
-            format!("{label}: overflow aritmético ao somar descendant_allocations")
-        })?;
-    }
-
-    if descendants_sum != descendants_allocated {
-        return Err(format!(
-            "{label}: violação AGI-GO-I05 — soma das sub-alocações ({descendants_sum}) difere de descendants_allocated_budget ({descendants_allocated})"
-        ));
-    }
-
-    let total_committed = parent_reserved.checked_add(descendants_allocated);
-    let budget_overflow = descendants_allocated > ceiling
-        || total_committed.is_none_or(|committed| committed > ceiling);
-
-    match verdict {
-        "CONSERVED_ALLOW" => {
-            if depth_overflow {
-                return Err(format!(
-                    "{label}: violação AGI-GO-I05 — CONSERVED_ALLOW proibido quando delegation_depth excede max_delegation_depth ({max_delegation_depth})"
-                ));
-            }
-            if budget_overflow {
-                return Err(format!(
-                    "{label}: violação AGI-GO-I05 — B_descendentes ({descendants_allocated}) ou total comprometido excede B_linhagem ({ceiling})"
-                ));
-            }
-            let total_accounted = total_committed
-                .and_then(|c| c.checked_add(remaining))
-                .ok_or_else(|| {
-                    format!("{label}: overflow aritmético na conservação de orçamento")
-                })?;
-            if total_accounted != ceiling {
-                return Err(format!(
-                    "{label}: violação AGI-GO-I05 — conservação exata quebrada (parent_reserved + descendants_allocated + remaining = {total_accounted} != ceiling {ceiling})"
-                ));
-            }
-        }
-        "OVERFLOW_DENY" => {
-            if !budget_overflow && !depth_overflow {
-                return Err(format!(
-                    "{label}: OVERFLOW_DENY exige condição real de estouro de orçamento ou profundidade"
-                ));
-            }
-            if remaining != 0 {
-                return Err(format!(
-                    "{label}: OVERFLOW_DENY deve declarar remaining_budget == 0 (obtido {remaining})"
-                ));
-            }
-        }
-        "INDETERMINATE_DENY" => {}
-        other => {
-            return Err(format!("{label}: veredito desconhecido '{other}'"));
-        }
-    }
-
-    Ok(())
-}
-
 #[test]
 fn enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock() {
     let root = repo_root();
@@ -1768,209 +1589,6 @@ fn enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock() {
     assert!(
         validate_agi_go_v01_baseline_and_matrix(&missing_loop_doc, &matrix, &root).is_err(),
         "omissão do loop canônico a5wCKwJtJzo no baseline deve falhar fechado"
-    );
-}
-
-/// Valida o contrato fechado `AGI-GO-RESOURCE-GOVERNANCE-001` (v0.1.0), garantindo
-/// exclusivamente a conservação de orçamento por linhagem (`AGI-GO-I05`: `B_descendentes <= B_linhagem`)
-/// e mantendo os parâmetros de isolamento de sandbox (`AGI-GO-I03`/`M22`) diferidos para a emenda v0.2.
-#[test]
-fn test_agi_go_resource_governance_001_budget_conservation() {
-    let schema = load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json");
-
-    // 1. Invariantes estruturais, metadados normativos, diferimento v0.2 e fechamento recursivo.
-    assert_eq!(
-        schema.get("$schema").and_then(Value::as_str),
-        Some(JSON_SCHEMA_DRAFT_2020_12),
-        "AGI-GO-RESOURCE-GOVERNANCE-001 deve declarar JSON Schema Draft 2020-12"
-    );
-    assert_eq!(
-        schema.get("$id").and_then(Value::as_str),
-        Some("https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json"),
-        "AGI-GO-RESOURCE-GOVERNANCE-001 deve declarar $id canônico"
-    );
-    assert_eq!(
-        schema
-            .pointer("/x-aos-contract/contract_id")
-            .and_then(Value::as_str),
-        Some("AGI-GO-RESOURCE-GOVERNANCE-001")
-    );
-    assert_eq!(
-        schema
-            .pointer("/x-aos-contract/version")
-            .and_then(Value::as_str),
-        Some("0.1.0")
-    );
-    assert_eq!(
-        schema
-            .pointer("/x-aos-contract/epistemic_status")
-            .and_then(Value::as_str),
-        Some("SPECIFIED_DRAFT"),
-        "AGI-GO-RESOURCE-GOVERNANCE-001 não pode ser promovido automaticamente de SPECIFIED_DRAFT"
-    );
-    let invariants: Vec<&str> = schema
-        .pointer("/x-aos-contract/invariants")
-        .and_then(Value::as_array)
-        .expect("x-aos-contract.invariants deve ser array")
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    assert!(
-        invariants.contains(&"AGI-GO-I05"),
-        "schema deve declarar o invariante obrigatório AGI-GO-I05"
-    );
-    let deferred: Vec<&str> = schema
-        .pointer("/x-aos-contract/deferred_to_v0_2")
-        .and_then(Value::as_array)
-        .expect("x-aos-contract.deferred_to_v0_2 deve ser array")
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    assert!(
-        deferred.contains(&"AGI-GO-I03") && deferred.contains(&"M22"),
-        "isolamento de sandbox (AGI-GO-I03/M22) deve permanecer explicitamente diferido para v0.2"
-    );
-    assert_all_object_nodes_closed(&schema, "AGI-GO-RESOURCE-GOVERNANCE-001");
-
-    // 2. Fixtures positivas: conservação válida (CONSERVED_ALLOW) e recusa fail-closed em estouro (OVERFLOW_DENY).
-    let valid_conserved = valid_agi_go_resource_governance_payload();
-    validate_agi_go_lineage_budget_conservation(
-        &schema,
-        &valid_conserved,
-        "AGI-GO-RESOURCE-GOVERNANCE-001:conserved_allow",
-    )
-    .expect("payload canônico com conservação de orçamento por linhagem deve ser aceito");
-
-    let mut valid_overflow_deny = valid_agi_go_resource_governance_payload();
-    valid_overflow_deny["budget_conservation"]["descendants_allocated_budget"] = json!(1100);
-    valid_overflow_deny["budget_conservation"]["remaining_budget"] = json!(0);
-    valid_overflow_deny["budget_conservation"]["verdict"] = json!("OVERFLOW_DENY");
-    valid_overflow_deny["budget_conservation"]["denial_reasons"] =
-        json!(["AGI-GO-I05: soma de descendentes (1100) excede B_linhagem (1000)"]);
-    valid_overflow_deny["budget_conservation"]["descendant_allocations"][0]["allocated_budget"] =
-        json!(900);
-    validate_agi_go_lineage_budget_conservation(
-        &schema,
-        &valid_overflow_deny,
-        "AGI-GO-RESOURCE-GOVERNANCE-001:overflow_deny",
-    )
-    .expect("estouro de orçamento recusado em modo fail-closed (OVERFLOW_DENY) deve ser aceito");
-
-    // 3. Fixtures negativas fail-closed (AGI-GO-I05 e escopo v0.1).
-    let mut allow_expansion = valid_agi_go_resource_governance_payload();
-    allow_expansion["budget_conservation"]["allow_delegation_budget_expansion"] = json!(true);
-    assert!(
-        validate_agi_go_lineage_budget_conservation(
-            &schema,
-            &allow_expansion,
-            "AGI-GO-RESOURCE-GOVERNANCE-001:expansion_true",
-        )
-        .is_err(),
-        "AGI-GO-I05: allow_delegation_budget_expansion=true deve ser rejeitado"
-    );
-
-    let mut allow_unaccounted = valid_agi_go_resource_governance_payload();
-    allow_unaccounted["budget_conservation"]["allow_unaccounted_spawn"] = json!(true);
-    assert!(
-        validate_agi_go_lineage_budget_conservation(
-            &schema,
-            &allow_unaccounted,
-            "AGI-GO-RESOURCE-GOVERNANCE-001:unaccounted_spawn",
-        )
-        .is_err(),
-        "AGI-GO-I05: allow_unaccounted_spawn=true deve ser rejeitado"
-    );
-
-    let mut overflow_allow_bypass = valid_agi_go_resource_governance_payload();
-    overflow_allow_bypass["budget_conservation"]["descendants_allocated_budget"] = json!(1050);
-    overflow_allow_bypass["budget_conservation"]["remaining_budget"] = json!(0);
-    overflow_allow_bypass["budget_conservation"]["descendant_allocations"][0]["allocated_budget"] =
-        json!(850);
-    assert!(
-        validate_agi_go_lineage_budget_conservation(
-            &schema,
-            &overflow_allow_bypass,
-            "AGI-GO-RESOURCE-GOVERNANCE-001:overflow_allow_bypass",
-        )
-        .is_err(),
-        "AGI-GO-I05: B_descendentes > B_linhagem nunca pode receber CONSERVED_ALLOW"
-    );
-
-    let mut mismatched_sum = valid_agi_go_resource_governance_payload();
-    mismatched_sum["budget_conservation"]["descendant_allocations"][1]["allocated_budget"] =
-        json!(250);
-    assert!(
-        validate_agi_go_lineage_budget_conservation(
-            &schema,
-            &mismatched_sum,
-            "AGI-GO-RESOURCE-GOVERNANCE-001:mismatched_sum",
-        )
-        .is_err(),
-        "AGI-GO-I05: divergência entre soma de descendentes e descendants_allocated_budget deve falhar fechado"
-    );
-
-    let mut cross_lineage = valid_agi_go_resource_governance_payload();
-    cross_lineage["budget_conservation"]["descendant_allocations"][0]["lineage_id"] =
-        json!("lineage-foreign-999");
-    assert!(
-        validate_agi_go_lineage_budget_conservation(
-            &schema,
-            &cross_lineage,
-            "AGI-GO-RESOURCE-GOVERNANCE-001:cross_lineage",
-        )
-        .is_err(),
-        "AGI-GO-I05: descendente de outra linhagem deve ser rejeitado"
-    );
-
-    let mut premature_sandbox_param = valid_agi_go_resource_governance_payload();
-    premature_sandbox_param["sandbox_isolation"] = json!({
-        "seccomp_profile": "strict",
-        "cgroups_v2_enforced": true
-    });
-    assert!(
-        validate_agi_go_lineage_budget_conservation(
-            &schema,
-            &premature_sandbox_param,
-            "AGI-GO-RESOURCE-GOVERNANCE-001:premature_sandbox_v0_1",
-        )
-        .is_err(),
-        "escopo v0.1 deve rejeitar parâmetros prematuros de isolamento de sandbox (AGI-GO-I03/M22 diferidos para v0.2)"
-    );
-
-    let mut altered_amendment_marker = valid_agi_go_resource_governance_payload();
-    altered_amendment_marker["sandbox_isolation_amendment"] = json!("INCLUDED_IN_V0_1");
-    assert!(
-        validate_agi_go_lineage_budget_conservation(
-            &schema,
-            &altered_amendment_marker,
-            "AGI-GO-RESOURCE-GOVERNANCE-001:bad_amendment_marker",
-        )
-        .is_err(),
-        "sandbox_isolation_amendment deve permanecer estritamente DEFERRED_TO_V0_2_AGI_GO_I03_M22 na v0.1"
-    );
-
-    let mut silent_overflow_deny = valid_overflow_deny;
-    silent_overflow_deny["budget_conservation"]["denial_reasons"] = json!([]);
-    assert!(
-        validate_agi_go_lineage_budget_conservation(
-            &schema,
-            &silent_overflow_deny,
-            "AGI-GO-RESOURCE-GOVERNANCE-001:silent_overflow_deny",
-        )
-        .is_err(),
-        "OVERFLOW_DENY sem denial_reasons deve ser rejeitado em modo fail-closed"
-    );
-
-    let mut forged_epistemic = valid_agi_go_resource_governance_payload();
-    forged_epistemic["epistemic_local_equals_verified"] = json!(true);
-    assert!(
-        validate_agi_go_lineage_budget_conservation(
-            &schema,
-            &forged_epistemic,
-            "AGI-GO-RESOURCE-GOVERNANCE-001:forged_epistemic",
-        )
-        .is_err(),
-        "disciplina epistêmica: epistemic_local_equals_verified=true deve ser rejeitado"
     );
 }
 
@@ -2389,323 +2007,6 @@ fn test_agi_go_identity_lineage_001_fail_closed_contract() {
     );
 }
 
-const REQUIRED_AGI_GO_ENVELOPE_FIELDS: &[&str] = &[
-    "schema_version",
-    "contract_id",
-    "logical_contract_id",
-    "envelope_id",
-    "execution_id",
-    "task_id",
-    "lineage_id",
-    "idempotency_key",
-    "attempt",
-    "fencing_epoch",
-    "policy_version",
-    "auth_decision_ref",
-    "payload_digest",
-    "emitted_at_monotonic_ns",
-];
-
-const REQUIRED_AGI_GO_LOGICAL_CONTRACTS: &[&str] = &[
-    "AGI-GO-LC-01",
-    "AGI-GO-LC-02",
-    "AGI-GO-LC-03",
-    "AGI-GO-LC-04",
-    "AGI-GO-LC-05",
-    "AGI-GO-LC-06",
-    "AGI-GO-LC-07",
-    "AGI-GO-LC-08",
-    "AGI-GO-LC-09",
-    "AGI-GO-LC-10",
-    "AGI-GO-LC-11",
-    "AGI-GO-LC-12",
-    "AGI-GO-LC-13",
-    "AGI-GO-LC-14",
-    "AGI-GO-LC-15",
-    "AGI-GO-LC-16",
-    "AGI-GO-LC-17",
-    "AGI-GO-LC-18",
-];
-
-fn valid_agi_go_durable_execution_envelope_payload() -> Value {
-    json!({
-        "schema_version": "agi.go.durable.execution.v0.1",
-        "contract_id": "AGI-GO-DURABLE-EXECUTION-001",
-        "logical_contract_id": "AGI-GO-LC-01",
-        "envelope_id": "env-go-durable-0001",
-        "execution_id": "exec-go-wf-0001",
-        "task_id": "task-go-act-0001",
-        "lineage_id": "lineage-agi-root-0001",
-        "idempotency_key": "idem-go-durable-exec-0001-key",
-        "attempt": 1,
-        "fencing_epoch": 1,
-        "policy_version": "policy-durable-v0.1.0",
-        "auth_decision_ref": "aos-auth-decision-0001",
-        "payload_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        "emitted_at_monotonic_ns": 1000000
-    })
-}
-
-/// Valida o contrato v0.1 `AGI-GO-DURABLE-EXECUTION-001`: Envelope Mínimo de 14 campos
-/// (fail-closed), catálogo fechado dos 18 contratos lógicos (`AGI-GO-LC-01`..`AGI-GO-LC-18`)
-/// e diferimento explícito do mapeamento de 13 estados externos para `AOS-EFFECT-001` e
-/// regras de reconciliação (`I10`) para a emenda v0.2.
-#[test]
-fn test_agi_go_durable_execution_001_envelope() {
-    let schema = load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
-
-    // 1. Metadados Draft 2020-12, disciplina epistêmica e fechamento recursivo fail-closed.
-    assert_eq!(
-        schema.get("$schema").and_then(Value::as_str),
-        Some(JSON_SCHEMA_DRAFT_2020_12),
-        "AGI-GO-DURABLE-EXECUTION-001 deve declarar JSON Schema Draft 2020-12"
-    );
-    assert_eq!(
-        schema
-            .pointer("/x-aos-contract/contract_id")
-            .and_then(Value::as_str),
-        Some("AGI-GO-DURABLE-EXECUTION-001")
-    );
-    assert_eq!(
-        schema
-            .pointer("/x-aos-contract/epistemic_status")
-            .and_then(Value::as_str),
-        Some("SPECIFIED_DRAFT"),
-        "AGI-GO-DURABLE-EXECUTION-001 não pode promover automaticamente de SPECIFIED_DRAFT (AOS-I20)"
-    );
-    assert_eq!(
-        schema
-            .pointer("/x-aos-contract/deferred_to_v0_2/status")
-            .and_then(Value::as_str),
-        Some("DEFERRED_TO_V0_2")
-    );
-    assert_eq!(
-        schema
-            .pointer("/x-aos-contract/deferred_to_v0_2/external_state_mapping_count")
-            .and_then(Value::as_u64),
-        Some(13),
-        "mapeamento dos 13 estados externos para AOS-EFFECT-001 deve estar explicitamente diferido para v0.2"
-    );
-    assert_eq!(
-        schema
-            .pointer("/x-aos-contract/deferred_to_v0_2/target_effect_contract")
-            .and_then(Value::as_str),
-        Some("AOS-EFFECT-001")
-    );
-    assert_eq!(
-        schema
-            .pointer("/x-aos-contract/deferred_to_v0_2/reconciliation_invariant")
-            .and_then(Value::as_str),
-        Some("I10")
-    );
-    assert_all_object_nodes_closed(&schema, "AGI-GO-DURABLE-EXECUTION-001");
-
-    // 2. Envelope Mínimo de exatamente 14 campos obrigatórios e fechados na raiz.
-    let required_fields: Vec<&str> = schema
-        .get("required")
-        .and_then(Value::as_array)
-        .expect("required deve ser array na raiz")
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    assert_eq!(
-        required_fields.len(),
-        14,
-        "Envelope Mínimo deve exigir exatamente 14 campos"
-    );
-    let props = schema
-        .get("properties")
-        .and_then(Value::as_object)
-        .expect("properties deve ser objeto na raiz");
-    assert_eq!(
-        props.len(),
-        14,
-        "Envelope Mínimo v0.1 deve declarar exatamente 14 propriedades na raiz"
-    );
-    let required_set: BTreeSet<&str> = required_fields.iter().copied().collect();
-    let expected_fields_set: BTreeSet<&str> =
-        REQUIRED_AGI_GO_ENVELOPE_FIELDS.iter().copied().collect();
-    assert_eq!(
-        required_set, expected_fields_set,
-        "conjunto dos 14 campos obrigatórios do Envelope Mínimo diverge do esperado"
-    );
-
-    // 3. Catálogo fechado dos 18 contratos lógicos em paridade 1-para-1 com logical_contract_id.enum.
-    let catalog = schema
-        .pointer("/x-aos-contract/logical_contracts_catalog")
-        .and_then(Value::as_array)
-        .expect("x-aos-contract.logical_contracts_catalog deve ser array");
-    assert_eq!(
-        catalog.len(),
-        18,
-        "catálogo lógico deve conter exatamente 18 contratos"
-    );
-
-    let mut catalog_ids = BTreeSet::new();
-    let mut catalog_slugs = BTreeSet::new();
-    for entry in catalog {
-        let id = entry
-            .get("id")
-            .and_then(Value::as_str)
-            .expect("entrada do catálogo deve conter id");
-        let slug = entry
-            .get("slug")
-            .and_then(Value::as_str)
-            .expect("entrada do catálogo deve conter slug");
-        let domain = entry
-            .get("domain")
-            .and_then(Value::as_str)
-            .expect("entrada do catálogo deve conter domain");
-        let summary = entry
-            .get("summary")
-            .and_then(Value::as_str)
-            .expect("entrada do catálogo deve conter summary");
-        assert!(!domain.trim().is_empty(), "domain vazio em {id}");
-        assert!(!summary.trim().is_empty(), "summary vazio em {id}");
-        assert!(catalog_ids.insert(id), "id duplicado no catálogo: {id}");
-        assert!(
-            catalog_slugs.insert(slug),
-            "slug duplicado no catálogo: {slug}"
-        );
-    }
-
-    let enum_ids: BTreeSet<&str> = schema
-        .pointer("/properties/logical_contract_id/enum")
-        .and_then(Value::as_array)
-        .expect("properties.logical_contract_id.enum deve ser array")
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    let expected_lc_set: BTreeSet<&str> =
-        REQUIRED_AGI_GO_LOGICAL_CONTRACTS.iter().copied().collect();
-    assert_eq!(
-        catalog_ids, expected_lc_set,
-        "IDs do catálogo lógico devem cobrir exatamente AGI-GO-LC-01..AGI-GO-LC-18"
-    );
-    assert_eq!(
-        enum_ids, expected_lc_set,
-        "enum logical_contract_id deve estar em paridade 1-para-1 com o catálogo de 18 contratos"
-    );
-
-    // 4. Fixtures positivas: envelope mínimo de 14 campos aceito para todos os 18 contratos lógicos.
-    for lc_id in REQUIRED_AGI_GO_LOGICAL_CONTRACTS {
-        let mut payload = valid_agi_go_durable_execution_envelope_payload();
-        payload["logical_contract_id"] = json!(lc_id);
-        validate_against_schema(
-            &schema,
-            &payload,
-            &format!("AGI-GO-DURABLE-EXECUTION-001:{lc_id}"),
-        )
-        .unwrap_or_else(|err| panic!("envelope canônico para {lc_id} deveria passar: {err}"));
-    }
-
-    // 5. Fixtures negativas fail-closed.
-    // 5.1 Campo extra na raiz deve ser rejeitado (additionalProperties: false).
-    let mut extra_field = valid_agi_go_durable_execution_envelope_payload();
-    extra_field["external_state_mapping"] = json!("PREMATURE_V0_2_FIELD");
-    assert!(
-        validate_against_schema(
-            &schema,
-            &extra_field,
-            "AGI-GO-DURABLE-EXECUTION-001:extra_field"
-        )
-        .is_err(),
-        "campo desconhecido na raiz deve ser rejeitado fail-closed"
-    );
-
-    // 5.2 Ausência de campo obrigatório deve ser rejeitada.
-    let mut missing_field = valid_agi_go_durable_execution_envelope_payload();
-    missing_field
-        .as_object_mut()
-        .unwrap()
-        .remove("idempotency_key");
-    assert!(
-        validate_against_schema(
-            &schema,
-            &missing_field,
-            "AGI-GO-DURABLE-EXECUTION-001:missing_idempotency_key"
-        )
-        .is_err(),
-        "envelope sem idempotency_key deve ser rejeitado"
-    );
-
-    // 5.3 Contrato lógico fora do catálogo de 18 entradas deve ser rejeitado.
-    let mut unknown_lc = valid_agi_go_durable_execution_envelope_payload();
-    unknown_lc["logical_contract_id"] = json!("AGI-GO-LC-19");
-    assert!(
-        validate_against_schema(
-            &schema,
-            &unknown_lc,
-            "AGI-GO-DURABLE-EXECUTION-001:unknown_lc"
-        )
-        .is_err(),
-        "logical_contract_id fora do catálogo de 18 contratos deve ser rejeitado"
-    );
-
-    // 5.4 payload_digest malformado deve ser rejeitado.
-    let mut bad_digest = valid_agi_go_durable_execution_envelope_payload();
-    bad_digest["payload_digest"] = json!("md5:1234");
-    assert!(
-        validate_against_schema(
-            &schema,
-            &bad_digest,
-            "AGI-GO-DURABLE-EXECUTION-001:bad_digest"
-        )
-        .is_err(),
-        "payload_digest fora do padrão sha256:<64 hex> deve ser rejeitado"
-    );
-
-    // 5.5 attempt == 0 e fencing_epoch == 0 devem ser rejeitados.
-    let mut zero_attempt = valid_agi_go_durable_execution_envelope_payload();
-    zero_attempt["attempt"] = json!(0);
-    assert!(
-        validate_against_schema(
-            &schema,
-            &zero_attempt,
-            "AGI-GO-DURABLE-EXECUTION-001:zero_attempt"
-        )
-        .is_err(),
-        "attempt == 0 deve ser rejeitado (minimum: 1)"
-    );
-
-    let mut zero_epoch = valid_agi_go_durable_execution_envelope_payload();
-    zero_epoch["fencing_epoch"] = json!(0);
-    assert!(
-        validate_against_schema(
-            &schema,
-            &zero_epoch,
-            "AGI-GO-DURABLE-EXECUTION-001:zero_epoch"
-        )
-        .is_err(),
-        "fencing_epoch == 0 deve ser rejeitado (minimum: 1)"
-    );
-
-    // 5.6 idempotency_key curta (< 16 chars) e schema_version divergente devem ser rejeitadas.
-    let mut short_idem = valid_agi_go_durable_execution_envelope_payload();
-    short_idem["idempotency_key"] = json!("short-key");
-    assert!(
-        validate_against_schema(
-            &schema,
-            &short_idem,
-            "AGI-GO-DURABLE-EXECUTION-001:short_idempotency_key"
-        )
-        .is_err(),
-        "idempotency_key com menos de 16 caracteres deve ser rejeitada"
-    );
-
-    let mut wrong_version = valid_agi_go_durable_execution_envelope_payload();
-    wrong_version["schema_version"] = json!("agi.go.durable.execution.v0.2");
-    assert!(
-        validate_against_schema(
-            &schema,
-            &wrong_version,
-            "AGI-GO-DURABLE-EXECUTION-001:wrong_version"
-        )
-        .is_err(),
-        "schema_version divergente de v0.1 deve ser rejeitada"
-    );
-}
-
 fn valid_agi_go_durable_execution_001_payload() -> Value {
     json!({
         "schema_version": "agi.go.durable_execution.v1",
@@ -2752,39 +2053,58 @@ fn valid_agi_go_durable_execution_001_payload() -> Value {
     })
 }
 
-/// Valida o contrato normativo fechado v0.2 `AGI-GO-DURABLE-EXECUTION-001` (JSON Schema Draft 2020-12):
-/// trava epistêmica (`SPECIFIED` / `NOT_AUTHORIZED`), `additionalProperties: false` em todos os
-/// objetos, `immutable_contract_refs` (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`),
-/// envelope mínimo de 14 campos para os 18 contratos lógicos (`AGENT_CREATE`..`REPRODUCTION_PACKAGE`),
-/// 10 estados de falha, 10 estados de tarefa e alinhamento dos 13 estados de operação externa aos
-/// 16 `EffectState` de `AOS-EFFECT-001`.
+const CANONICAL_AGI_GO_18_LOGICAL_CONTRACTS: &[&str] = &[
+    "AGENT_CREATE",
+    "AGENT_REGISTER",
+    "TASK_SUBMIT",
+    "TASK_ASSIGN",
+    "TASK_RESULT",
+    "MODEL_INVOKE",
+    "MODEL_RESPONSE",
+    "MEMORY_QUERY",
+    "MEMORY_WRITE_PROPOSAL",
+    "TOOL_DISCOVER",
+    "TOOL_EXECUTION_REQUEST",
+    "AUTHORIZATION_DECISION",
+    "EFFECT_OUTCOME",
+    "CONTAINMENT_REQUEST",
+    "EVALUATION_SUBMISSION",
+    "MODEL_CHANGE_PROPOSAL",
+    "MODEL_PROMOTION_DECISION",
+    "REPRODUCTION_PACKAGE",
+];
+
+/// Valida o contrato normativo consolidado (SSOT v1) `AGI-GO-DURABLE-EXECUTION-001` (JSON Schema
+/// Draft 2020-12): trava epistêmica (`SPECIFIED` / `NOT_AUTHORIZED`), `additionalProperties: false`
+/// em todos os objetos, `immutable_contract_refs` (`AOS-AUTH-001`, `AOS-EFFECT-001`,
+/// `AOS-RECOVERY-001`), envelope mínimo de 14 campos para os 18 contratos lógicos canônicos
+/// (`AGENT_CREATE`..`REPRODUCTION_PACKAGE`), 10 estados de falha, 10 estados de tarefa e
+/// alinhamento dos 13 estados de operação externa aos 16 `EffectState` de `AOS-EFFECT-001`.
 #[test]
 fn test_agi_go_durable_execution_001_fail_closed_contract() {
-    let schema =
-        load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json");
+    assert!(
+        !repo_root()
+            .join("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
+            .exists(),
+        "SSOT violado: duplicata AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json não pode existir"
+    );
+
+    let schema = load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
     let auth_schema = load_contract_schema("docs/contracts/AOS-AUTH-001.schema.json");
     let effect_schema = load_contract_schema("docs/contracts/AOS-EFFECT-001.schema.json");
     let recovery_schema = load_contract_schema("docs/contracts/AOS-RECOVERY-001.schema.json");
     let identity_lineage_schema =
         load_contract_schema("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json");
-    let durable_v01_schema =
-        load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
-    let resource_v01_schema =
-        load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json");
-    let resource_v02_schema =
-        load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json");
 
     // 1. Metadados Draft 2020-12, trava epistêmica e fechamento recursivo de objetos.
     assert_eq!(
         schema.get("$schema").and_then(Value::as_str),
         Some(JSON_SCHEMA_DRAFT_2020_12),
-        "AGI-GO-DURABLE-EXECUTION-001-v0.2 deve declarar JSON Schema Draft 2020-12"
+        "AGI-GO-DURABLE-EXECUTION-001 deve declarar JSON Schema Draft 2020-12"
     );
     assert_eq!(
         schema.get("$id").and_then(Value::as_str),
-        Some(
-            "https://arkhe.computer/schemas/aos/v0.2/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json"
-        )
+        Some("https://arkhe.computer/schemas/aos/v1/AGI-GO-DURABLE-EXECUTION-001.schema.json")
     );
     assert_eq!(
         schema
@@ -2819,23 +2139,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
             .and_then(Value::as_bool),
         Some(true)
     );
-    assert_all_object_nodes_closed(&schema, "AGI-GO-DURABLE-EXECUTION-001-v0.2");
-
-    // 1.1 Cadeia explícita v0.1 -> v0.2 anotada via x-superseded-by nos dois schemas v0.1.
-    assert_eq!(
-        durable_v01_schema
-            .get("x-superseded-by")
-            .and_then(Value::as_str),
-        schema.get("$id").and_then(Value::as_str),
-        "AGI-GO-DURABLE-EXECUTION-001 v0.1 deve declarar x-superseded-by apontando para o $id de v0.2"
-    );
-    assert_eq!(
-        resource_v01_schema
-            .get("x-superseded-by")
-            .and_then(Value::as_str),
-        resource_v02_schema.get("$id").and_then(Value::as_str),
-        "AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 deve declarar x-superseded-by apontando para o $id de v0.2"
-    );
+    assert_all_object_nodes_closed(&schema, "AGI-GO-DURABLE-EXECUTION-001");
 
     // 2. Paridade exata de immutable_contract_refs com os $id canônicos publicados.
     let expected_auth_id = auth_schema["$id"]
@@ -2892,27 +2196,6 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         "envelope mínimo deve exigir exatamente 14 campos obrigatórios"
     );
 
-    const EXPECTED_CANONICAL_LOGICAL_CONTRACTS: [&str; 18] = [
-        "AGENT_CREATE",
-        "AGENT_REGISTER",
-        "MODEL_CHANGE_PROPOSAL",
-        "MODEL_PROMOTION_DECISION",
-        "TASK_SUBMIT",
-        "TASK_DISPATCH",
-        "TASK_HEARTBEAT",
-        "TASK_CHECKPOINT",
-        "TASK_CANCEL_REQUEST",
-        "TASK_COMPLETE",
-        "AUTHORITY_EVALUATE",
-        "AUTHORITY_REVOKE",
-        "EXTERNAL_OP_INTENT",
-        "EXTERNAL_OP_DISPATCH",
-        "EXTERNAL_OP_STATUS_QUERY",
-        "EXTERNAL_OP_OUTCOME_REPORT",
-        "RECOVERY_RECONCILE",
-        "REPRODUCTION_PACKAGE",
-    ];
-
     let logical_contracts: Vec<&str> = schema
         .pointer("/properties/envelope/properties/logical_contract/enum")
         .and_then(Value::as_array)
@@ -2927,7 +2210,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
     );
     assert_eq!(
         logical_contracts,
-        EXPECTED_CANONICAL_LOGICAL_CONTRACTS,
+        CANONICAL_AGI_GO_18_LOGICAL_CONTRACTS,
         "envelope.properties.logical_contract.enum deve coincidir exatamente com os 18 contratos lógicos canônicos (AGENT_CREATE..REPRODUCTION_PACKAGE)"
     );
 
@@ -2958,7 +2241,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
     for identity_contract in &identity_lineage_contracts {
         assert!(
             logical_contracts.contains(identity_contract),
-            "contrato lógico '{identity_contract}' de AGI-GO-IDENTITY-LINEAGE-001 deve constar em AGI-GO-DURABLE-EXECUTION-001-v0.2"
+            "contrato lógico '{identity_contract}' de AGI-GO-IDENTITY-LINEAGE-001 deve constar em AGI-GO-DURABLE-EXECUTION-001"
         );
     }
 
@@ -3045,7 +2328,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
     validate_against_schema(
         &schema,
         &base_payload,
-        "AGI-GO-DURABLE-EXECUTION-001-v0.2:canonical",
+        "AGI-GO-DURABLE-EXECUTION-001:canonical",
     )
     .expect("payload canônico completo de 14 campos deve ser aceito");
 
@@ -3055,7 +2338,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         validate_against_schema(
             &schema,
             &p,
-            &format!("AGI-GO-DURABLE-EXECUTION-001-v0.2:contract:{contract}"),
+            &format!("AGI-GO-DURABLE-EXECUTION-001:contract:{contract}"),
         )
         .unwrap_or_else(|err| panic!("contrato lógico '{contract}' deveria ser aceito: {err}"));
     }
@@ -3068,7 +2351,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
             validate_against_schema(
                 &schema,
                 &p,
-                &format!("AGI-GO-DURABLE-EXECUTION-001-v0.2:pair:{ext_state}->{eff}"),
+                &format!("AGI-GO-DURABLE-EXECUTION-001:pair:{ext_state}->{eff}"),
             )
             .unwrap_or_else(|err| {
                 panic!("par alinhado ({ext_state}, {eff}) deveria ser aceito: {err}")
@@ -3087,7 +2370,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         validate_against_schema(
             &schema,
             &missing_env_field,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:envelope_lt_14"
+            "AGI-GO-DURABLE-EXECUTION-001:envelope_lt_14"
         )
         .is_err(),
         "envelope com menos de 14 campos deve ser rejeitado fail-closed"
@@ -3100,7 +2383,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         validate_against_schema(
             &schema,
             &bad_timeout,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:timeout_terminal"
+            "AGI-GO-DURABLE-EXECUTION-001:timeout_terminal"
         )
         .is_err(),
         "timeout_is_terminal: true deve ser rejeitado fail-closed"
@@ -3113,7 +2396,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         validate_against_schema(
             &schema,
             &bad_blind_retry,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:blind_retry"
+            "AGI-GO-DURABLE-EXECUTION-001:blind_retry"
         )
         .is_err(),
         "blind_retry_allowed: true deve ser rejeitado fail-closed"
@@ -3126,7 +2409,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         validate_against_schema(
             &schema,
             &bad_ack_completed,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:ack_equals_completed"
+            "AGI-GO-DURABLE-EXECUTION-001:ack_equals_completed"
         )
         .is_err(),
         "acknowledged_equals_completed: true deve ser rejeitado fail-closed"
@@ -3135,6 +2418,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
     // (5) Contrato lógico fora da lista canônica fechada de 18 (incluindo nomes legados removidos).
     for non_canonical_contract in [
         "UNREGISTERED_EXEC_OP",
+        "AGI-GO-LC-01",
         "AGENT_UPDATE",
         "AGENT_SUSPEND",
         "AGENT_TERMINATE",
@@ -3146,7 +2430,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
                 &schema,
                 &unknown_contract,
                 &format!(
-                    "AGI-GO-DURABLE-EXECUTION-001-v0.2:unknown_logical_contract:{non_canonical_contract}"
+                    "AGI-GO-DURABLE-EXECUTION-001:unknown_logical_contract:{non_canonical_contract}"
                 ),
             )
             .is_err(),
@@ -3161,7 +2445,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         validate_against_schema(
             &schema,
             &extra_root_field,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:extra_root_field"
+            "AGI-GO-DURABLE-EXECUTION-001:extra_root_field"
         )
         .is_err(),
         "campo desconhecido na raiz deve ser rejeitado por additionalProperties: false"
@@ -3173,7 +2457,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         validate_against_schema(
             &schema,
             &extra_envelope_field,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:extra_envelope_field"
+            "AGI-GO-DURABLE-EXECUTION-001:extra_envelope_field"
         )
         .is_err(),
         "campo desconhecido em envelope deve ser rejeitado por additionalProperties: false"
@@ -3186,7 +2470,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         validate_against_schema(
             &schema,
             &bad_cancel_effect,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:cancel_stops_effect"
+            "AGI-GO-DURABLE-EXECUTION-001:cancel_stops_effect"
         )
         .is_err(),
         "cancel_requested_stops_external_effect: true deve ser rejeitado fail-closed"
@@ -3198,7 +2482,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         validate_against_schema(
             &schema,
             &bad_reconcile,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:skip_reconciliation"
+            "AGI-GO-DURABLE-EXECUTION-001:skip_reconciliation"
         )
         .is_err(),
         "unconfirmed_requires_reconciliation: false deve ser rejeitado fail-closed"
@@ -3211,7 +2495,7 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         validate_against_schema(
             &schema,
             &bad_alignment,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:ack_to_completed_misalignment"
+            "AGI-GO-DURABLE-EXECUTION-001:ack_to_completed_misalignment"
         )
         .is_err(),
         "mapeamento incoerente OP_ACKNOWLEDGED -> COMPLETED deve ser rejeitado fail-closed"
@@ -3223,16 +2507,142 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         validate_against_schema(
             &schema,
             &bad_lock,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:forged_implementation_lock"
+            "AGI-GO-DURABLE-EXECUTION-001:forged_implementation_lock"
         )
         .is_err(),
         "promoção indevida de implementation_lock para AUTHORIZED deve ser rejeitada fail-closed"
     );
 }
 
-fn valid_agi_go_resource_governance_v0_2_payload() -> Value {
+#[test]
+fn test_agi_go_ssot_cross_contract_logical_catalog_parity() {
+    let durable_schema =
+        load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
+    let identity_schema =
+        load_contract_schema("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json");
+    let resource_schema =
+        load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json");
+    let matrix = load_contract_schema("docs/contracts/agi-go-adversarial-matrix-v0.1.json");
+
+    // 1. Trava epistêmica e $id v1 canônico preservados nos 3 schemas prioritários.
+    for (name, schema, expected_id) in [
+        (
+            "AGI-GO-DURABLE-EXECUTION-001",
+            &durable_schema,
+            "https://arkhe.computer/schemas/aos/v1/AGI-GO-DURABLE-EXECUTION-001.schema.json",
+        ),
+        (
+            "AGI-GO-IDENTITY-LINEAGE-001",
+            &identity_schema,
+            "https://arkhe.computer/schemas/aos/v1/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+        ),
+        (
+            "AGI-GO-RESOURCE-GOVERNANCE-001",
+            &resource_schema,
+            "https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+        ),
+    ] {
+        assert_eq!(
+            schema.get("$id").and_then(Value::as_str),
+            Some(expected_id),
+            "{name} deve declarar $id canônico em /aos/v1/"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/epistemic_status")
+                .and_then(Value::as_str),
+            Some("SPECIFIED"),
+            "{name} deve preservar epistemic_status=SPECIFIED"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/implementation_lock")
+                .and_then(Value::as_str),
+            Some("NOT_AUTHORIZED"),
+            "{name} deve preservar implementation_lock=NOT_AUTHORIZED"
+        );
+    }
+
+    // 2. Cardinalidade de 18 contratos alinhada com agi-go-adversarial-matrix-v0.1.json.
+    let matrix_contracts = matrix
+        .get("logical_contracts")
+        .and_then(Value::as_array)
+        .expect("agi-go-adversarial-matrix-v0.1.json deve declarar logical_contracts");
+    assert_eq!(
+        matrix_contracts.len(),
+        CANONICAL_AGI_GO_18_LOGICAL_CONTRACTS.len(),
+        "matriz adversarial deve manter exatamente 18 contratos lógicos"
+    );
+
+    let durable_enum: BTreeSet<&str> = durable_schema
+        .pointer("/properties/envelope/properties/logical_contract/enum")
+        .and_then(Value::as_array)
+        .expect("logical_contract.enum deve existir em AGI-GO-DURABLE-EXECUTION-001")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(durable_enum.len(), 18);
+
+    // 3. Todo logical_contract de AGI-GO-IDENTITY-LINEAGE-001 é aceito pelo envelope durável.
+    let identity_contracts: Vec<&str> = identity_schema
+        .pointer("/properties/logical_contract/enum")
+        .and_then(Value::as_array)
+        .expect("logical_contract.enum deve existir em AGI-GO-IDENTITY-LINEAGE-001")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        identity_contracts,
+        vec![
+            "AGENT_CREATE",
+            "AGENT_REGISTER",
+            "MODEL_CHANGE_PROPOSAL",
+            "MODEL_PROMOTION_DECISION"
+        ]
+    );
+
+    for lc in &identity_contracts {
+        assert!(
+            durable_enum.contains(lc),
+            "contrato lógico '{lc}' de AGI-GO-IDENTITY-LINEAGE-001 deve pertencer ao enum de 18 contratos"
+        );
+        let mut payload = valid_agi_go_durable_execution_001_payload();
+        payload["envelope"]["logical_contract"] = json!(lc);
+        validate_against_schema(
+            &durable_schema,
+            &payload,
+            &format!("SSOT-PARITY:identity->{lc}"),
+        )
+        .unwrap_or_else(|err| {
+            panic!("envelope de AGI-GO-DURABLE-EXECUTION-001 deve aceitar '{lc}': {err}")
+        });
+    }
+
+    // 4. CONTAINMENT_REQUEST de AGI-GO-RESOURCE-GOVERNANCE-001 pertence ao enum de 18 contratos.
+    let containment_event = resource_schema
+        .pointer("/properties/on_budget_exceeded/properties/emit_event/const")
+        .and_then(Value::as_str)
+        .expect(
+            "on_budget_exceeded.emit_event.const deve existir em AGI-GO-RESOURCE-GOVERNANCE-001",
+        );
+    assert_eq!(containment_event, "CONTAINMENT_REQUEST");
+    assert!(
+        durable_enum.contains(containment_event),
+        "CONTAINMENT_REQUEST de AGI-GO-RESOURCE-GOVERNANCE-001 deve pertencer ao enum de 18 contratos"
+    );
+    let mut containment_payload = valid_agi_go_durable_execution_001_payload();
+    containment_payload["envelope"]["logical_contract"] = json!(containment_event);
+    validate_against_schema(
+        &durable_schema,
+        &containment_payload,
+        "SSOT-PARITY:resource->CONTAINMENT_REQUEST",
+    )
+    .expect("envelope de AGI-GO-DURABLE-EXECUTION-001 deve aceitar CONTAINMENT_REQUEST");
+}
+
+fn valid_agi_go_resource_governance_001_payload() -> Value {
     json!({
-        "schema_version": "agi.go.resource.governance.v0.2",
+        "schema_version": "agi.go.resource_governance.v1",
         "contract_id": "AGI-GO-RESOURCE-GOVERNANCE-001",
         "epistemic_status": "SPECIFIED",
         "implementation_lock": "NOT_AUTHORIZED",
@@ -3312,24 +2722,30 @@ fn validate_agi_go_resource_governance_001(
     Ok(())
 }
 
-/// Valida a emenda normativa fechada `AGI-GO-RESOURCE-GOVERNANCE-001` v0.2 (Draft 2020-12):
+/// Valida o contrato normativo consolidado (SSOT v1) `AGI-GO-RESOURCE-GOVERNANCE-001` (Draft 2020-12):
 /// conservação linear por linhagem (`AGI-GO-I05`), isolamento entre agentes (`AGI-GO-I03`, `M22`),
 /// desacoplamento plano de controle Go vs runtime de inferência (`D-001`/`D-002`),
 /// contenção determinística (`M23`/`M27`) e trava epistêmica (`SPECIFIED` / `NOT_AUTHORIZED`).
 #[test]
 fn test_agi_go_resource_governance_001_fail_closed_contract() {
-    let schema =
-        load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json");
+    assert!(
+        !repo_root()
+            .join("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json")
+            .exists(),
+        "SSOT violado: duplicata AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json não pode existir"
+    );
+
+    let schema = load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json");
 
     // 1. Invariantes estruturais, metadados normativos, travas epistêmicas e fechamento recursivo.
     assert_eq!(
         schema.get("$schema").and_then(Value::as_str),
         Some(JSON_SCHEMA_DRAFT_2020_12),
-        "AGI-GO-RESOURCE-GOVERNANCE-001 v0.2 deve declarar JSON Schema Draft 2020-12"
+        "AGI-GO-RESOURCE-GOVERNANCE-001 deve declarar JSON Schema Draft 2020-12"
     );
     assert_eq!(
         schema.get("$id").and_then(Value::as_str),
-        Some("https://arkhe.computer/schemas/aos/v0.2/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json")
+        Some("https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json")
     );
     assert_eq!(
         schema
@@ -3341,7 +2757,7 @@ fn test_agi_go_resource_governance_001_fail_closed_contract() {
         schema
             .pointer("/x-aos-contract/version")
             .and_then(Value::as_str),
-        Some("0.2.0")
+        Some("1.0.0-draft")
     );
     assert_eq!(
         schema
@@ -3369,24 +2785,24 @@ fn test_agi_go_resource_governance_001_fail_closed_contract() {
             .and_then(Value::as_str),
         Some("https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json")
     );
-    assert_eq!(
+    assert!(
         schema
             .pointer("/x-aos-contract/immutable_contract_refs/lineage_budget_v0_1")
-            .and_then(Value::as_str),
-        Some("https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json")
+            .is_none(),
+        "SSOT consolidado não deve manter autorreferência lineage_budget_v0_1"
     );
-    assert_all_object_nodes_closed(&schema, "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2");
+    assert_all_object_nodes_closed(&schema, "AGI-GO-RESOURCE-GOVERNANCE-001");
 
     // 2. Fixtures positivas: alocação raiz válida e alocação filha no limite exato da conservação.
-    let valid_root = valid_agi_go_resource_governance_v0_2_payload();
+    let valid_root = valid_agi_go_resource_governance_001_payload();
     validate_agi_go_resource_governance_001(
         &schema,
         &valid_root,
-        "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:valid_root",
+        "AGI-GO-RESOURCE-GOVERNANCE-001:valid_root",
     )
     .expect("alocação raiz válida deve ser aceita pelo contrato");
 
-    let mut valid_child_exact_bound = valid_agi_go_resource_governance_v0_2_payload();
+    let mut valid_child_exact_bound = valid_agi_go_resource_governance_001_payload();
     valid_child_exact_bound["agent_id"] = json!("agent-child-002");
     valid_child_exact_bound["lineage_budget"]["parent_budget_id"] = json!("budget-root-001");
     valid_child_exact_bound["lineage_budget"]["allocated_budget"] = json!(6000);
@@ -3397,118 +2813,118 @@ fn test_agi_go_resource_governance_001_fail_closed_contract() {
     validate_agi_go_resource_governance_001(
         &schema,
         &valid_child_exact_bound,
-        "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:valid_child_exact_bound",
+        "AGI-GO-RESOURCE-GOVERNANCE-001:valid_child_exact_bound",
     )
     .expect("alocação filha no limite exato self_usage + descendants == allocated deve ser aceita");
 
     // 3. Caso negativo (1): allow_delegation_budget_expansion: true deve ser rejeitado (AGI-GO-I05).
-    let mut bad_expansion = valid_agi_go_resource_governance_v0_2_payload();
+    let mut bad_expansion = valid_agi_go_resource_governance_001_payload();
     bad_expansion["lineage_budget"]["allow_delegation_budget_expansion"] = json!(true);
     assert!(
         validate_agi_go_resource_governance_001(
             &schema,
             &bad_expansion,
-            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:expansion_true",
+            "AGI-GO-RESOURCE-GOVERNANCE-001:expansion_true",
         )
         .is_err(),
         "allow_delegation_budget_expansion=true deve falhar fechado (AGI-GO-I05)"
     );
 
     // 4. Caso negativo (2): allow_shared_mutable_memory: true deve ser rejeitado (AGI-GO-I03/M22).
-    let mut bad_shared_mem = valid_agi_go_resource_governance_v0_2_payload();
+    let mut bad_shared_mem = valid_agi_go_resource_governance_001_payload();
     bad_shared_mem["agent_isolation"]["allow_shared_mutable_memory"] = json!(true);
     assert!(
         validate_agi_go_resource_governance_001(
             &schema,
             &bad_shared_mem,
-            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:shared_mutable_memory_true",
+            "AGI-GO-RESOURCE-GOVERNANCE-001:shared_mutable_memory_true",
         )
         .is_err(),
         "allow_shared_mutable_memory=true deve falhar fechado (AGI-GO-I03)"
     );
 
-    let mut bad_shared_storage = valid_agi_go_resource_governance_v0_2_payload();
+    let mut bad_shared_storage = valid_agi_go_resource_governance_001_payload();
     bad_shared_storage["agent_isolation"]["allow_implicit_storage_sharing"] = json!(true);
     assert!(
         validate_agi_go_resource_governance_001(
             &schema,
             &bad_shared_storage,
-            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:implicit_storage_sharing_true",
+            "AGI-GO-RESOURCE-GOVERNANCE-001:implicit_storage_sharing_true",
         )
         .is_err(),
         "allow_implicit_storage_sharing=true deve falhar fechado (AGI-GO-I03/M22)"
     );
 
     // 5. Caso negativo (3): soma de sub-orçamentos > orçamento da linhagem (AGI-GO-I05).
-    let mut bad_lineage_sum = valid_agi_go_resource_governance_v0_2_payload();
+    let mut bad_lineage_sum = valid_agi_go_resource_governance_001_payload();
     bad_lineage_sum["lineage_budget"]["allocated_budget"] = json!(10000);
     bad_lineage_sum["lineage_budget"]["descendants_allocated_sum"] = json!(6500);
     bad_lineage_sum["lineage_budget"]["self_usage"] = json!(4000);
     let err_sum = validate_agi_go_resource_governance_001(
         &schema,
         &bad_lineage_sum,
-        "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:lineage_sum_exceeded",
+        "AGI-GO-RESOURCE-GOVERNANCE-001:lineage_sum_exceeded",
     )
     .expect_err("self_usage + descendants_allocated_sum > allocated_budget deve falhar fechado");
     assert!(err_sum.contains("AGI-GO-I05"));
 
-    let mut bad_descendants_only = valid_agi_go_resource_governance_v0_2_payload();
+    let mut bad_descendants_only = valid_agi_go_resource_governance_001_payload();
     bad_descendants_only["lineage_budget"]["allocated_budget"] = json!(10000);
     bad_descendants_only["lineage_budget"]["descendants_allocated_sum"] = json!(10001);
     bad_descendants_only["lineage_budget"]["self_usage"] = json!(0);
     let err_desc = validate_agi_go_resource_governance_001(
         &schema,
         &bad_descendants_only,
-        "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:descendants_exceed_lineage",
+        "AGI-GO-RESOURCE-GOVERNANCE-001:descendants_exceed_lineage",
     )
     .expect_err("soma de sub-orçamentos maior que allocated_budget deve falhar fechado");
     assert!(err_desc.contains("AGI-GO-I05"));
 
     // 6. Caso negativo (4): campo desconhecido na raiz e em subobjetos (additionalProperties: false).
-    let mut bad_unknown_root = valid_agi_go_resource_governance_v0_2_payload();
+    let mut bad_unknown_root = valid_agi_go_resource_governance_001_payload();
     bad_unknown_root["campo_desconhecido"] = json!("bypass");
     assert!(
         validate_agi_go_resource_governance_001(
             &schema,
             &bad_unknown_root,
-            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:unknown_root_field",
+            "AGI-GO-RESOURCE-GOVERNANCE-001:unknown_root_field",
         )
         .is_err(),
         "campo desconhecido na raiz deve ser rejeitado por additionalProperties: false"
     );
 
-    let mut bad_unknown_nested = valid_agi_go_resource_governance_v0_2_payload();
+    let mut bad_unknown_nested = valid_agi_go_resource_governance_001_payload();
     bad_unknown_nested["inference_runtime_bounds"]["bypass_token_cap"] = json!(true);
     assert!(
         validate_agi_go_resource_governance_001(
             &schema,
             &bad_unknown_nested,
-            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:unknown_nested_field",
+            "AGI-GO-RESOURCE-GOVERNANCE-001:unknown_nested_field",
         )
         .is_err(),
         "campo desconhecido em subobjeto deve ser rejeitado por additionalProperties: false"
     );
 
     // 7. Casos negativos adicionais: contenção determinística (M23/M27) e trava epistêmica.
-    let mut bad_containment_state = valid_agi_go_resource_governance_v0_2_payload();
+    let mut bad_containment_state = valid_agi_go_resource_governance_001_payload();
     bad_containment_state["on_budget_exceeded"]["target_state"] = json!("RUNNING");
     assert!(
         validate_agi_go_resource_governance_001(
             &schema,
             &bad_containment_state,
-            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:invalid_target_state",
+            "AGI-GO-RESOURCE-GOVERNANCE-001:invalid_target_state",
         )
         .is_err(),
         "on_budget_exceeded.target_state fora de QUARANTINED|SUSPENDED deve falhar fechado"
     );
 
-    let mut bad_lock = valid_agi_go_resource_governance_v0_2_payload();
+    let mut bad_lock = valid_agi_go_resource_governance_001_payload();
     bad_lock["implementation_lock"] = json!("AUTHORIZED");
     assert!(
         validate_agi_go_resource_governance_001(
             &schema,
             &bad_lock,
-            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:forged_implementation_lock",
+            "AGI-GO-RESOURCE-GOVERNANCE-001:forged_implementation_lock",
         )
         .is_err(),
         "promoção indevida de implementation_lock deve falhar fechado"
@@ -3686,9 +3102,7 @@ const EXPECTED_BUDGET_EXCEEDED_TARGET_STATES: &[&str] = &["QUARANTINED", "SUSPEN
 const AGI_GO_CONTRACT_SCHEMA_PATHS: &[&str] = &[
     "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
     "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
-    "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json",
     "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
-    "docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json",
 ];
 
 const AGI_GO_EXPECTED_AOS_IDS: &[(&str, &str)] = &[
@@ -3995,83 +3409,46 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
         }
     }
 
-    // 5. Paridade de emenda v0.1 -> v0.2 em AGI-GO-RESOURCE-GOVERNANCE-001.
-    let rg_v1 = agi_go_schemas
+    // 5. SSOT consolidado em AGI-GO-RESOURCE-GOVERNANCE-001 (sem escopo diferido residual v0.2).
+    let rg = agi_go_schemas
         .get("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json")
-        .ok_or_else(|| "AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 ausente".to_string())?;
-    let rg_v2 = agi_go_schemas
-        .get("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json")
-        .ok_or_else(|| "AGI-GO-RESOURCE-GOVERNANCE-001 v0.2 ausente".to_string())?;
-
-    let rg_v1_id = rg_v1
-        .get("$id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 sem $id".to_string())?;
-    let rg_v2_parent_ref = rg_v2
-        .pointer("/x-aos-contract/immutable_contract_refs/lineage_budget_v0_1")
-        .and_then(Value::as_str);
-    if rg_v2_parent_ref != Some(rg_v1_id) {
-        return Err(format!(
-            "AGI-GO-RESOURCE-GOVERNANCE-001 v0.2 deve referenciar o $id exato da v0.1 ('{rg_v1_id}'), obtido {rg_v2_parent_ref:?}"
-        ));
+        .ok_or_else(|| "AGI-GO-RESOURCE-GOVERNANCE-001 ausente".to_string())?;
+    if rg.pointer("/x-aos-contract/deferred_to_v0_2").is_some() {
+        return Err(
+            "AGI-GO-RESOURCE-GOVERNANCE-001 consolidado (SSOT) não pode conter deferred_to_v0_2 residual"
+                .to_string(),
+        );
+    }
+    if rg.get("x-superseded-by").is_some() {
+        return Err(
+            "AGI-GO-RESOURCE-GOVERNANCE-001 consolidado (SSOT) não pode conter x-superseded-by"
+                .to_string(),
+        );
     }
 
-    let rg_v1_deferred: BTreeSet<&str> = rg_v1
-        .pointer("/x-aos-contract/deferred_to_v0_2")
-        .and_then(Value::as_array)
-        .ok_or_else(|| "AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 sem deferred_to_v0_2".to_string())?
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    let rg_v2_closed: BTreeSet<&str> = rg_v2
-        .pointer("/x-aos-contract/closes_deferred_scope_from_v0_1")
-        .and_then(Value::as_array)
-        .ok_or_else(|| {
-            "AGI-GO-RESOURCE-GOVERNANCE-001 v0.2 sem closes_deferred_scope_from_v0_1".to_string()
-        })?
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    if rg_v1_deferred != rg_v2_closed {
-        return Err(format!(
-            "divergência de escopo diferido entre AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 ({rg_v1_deferred:?}) e v0.2 ({rg_v2_closed:?})"
-        ));
-    }
-
-    // 6. Paridade de emenda v0.1 -> v0.2 em AGI-GO-DURABLE-EXECUTION-001 e cobertura bijetiva dos 16 EffectState de AOS-EFFECT-001.
-    let de_v1 = agi_go_schemas
+    // 6. SSOT consolidado em AGI-GO-DURABLE-EXECUTION-001 e cobertura bijetiva dos 16 EffectState de AOS-EFFECT-001.
+    let de = agi_go_schemas
         .get("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json")
-        .ok_or_else(|| "AGI-GO-DURABLE-EXECUTION-001 v0.1 ausente".to_string())?;
-    let de_v2 = agi_go_schemas
-        .get("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
-        .ok_or_else(|| "AGI-GO-DURABLE-EXECUTION-001 v0.2 ausente".to_string())?;
-
-    let de_v1_id = de_v1
-        .get("$id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "AGI-GO-DURABLE-EXECUTION-001 v0.1 sem $id".to_string())?;
-    let de_v2_parent_ref = de_v2
-        .pointer("/x-aos-contract/immutable_contract_refs/AGI-GO-DURABLE-EXECUTION-001-v0.1")
-        .and_then(Value::as_str);
-    if de_v2_parent_ref != Some(de_v1_id) {
-        return Err(format!(
-            "AGI-GO-DURABLE-EXECUTION-001 v0.2 deve referenciar o $id exato da v0.1 ('{de_v1_id}'), obtido {de_v2_parent_ref:?}"
-        ));
+        .ok_or_else(|| "AGI-GO-DURABLE-EXECUTION-001 ausente".to_string())?;
+    if de.pointer("/x-aos-contract/deferred_to_v0_2").is_some() {
+        return Err(
+            "AGI-GO-DURABLE-EXECUTION-001 consolidado (SSOT) não pode conter deferred_to_v0_2 residual"
+                .to_string(),
+        );
+    }
+    if de.get("x-superseded-by").is_some() {
+        return Err(
+            "AGI-GO-DURABLE-EXECUTION-001 consolidado (SSOT) não pode conter x-superseded-by"
+                .to_string(),
+        );
     }
 
-    let expected_ext_count = de_v1
-        .pointer("/x-aos-contract/deferred_to_v0_2/external_state_mapping_count")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| {
-            "AGI-GO-DURABLE-EXECUTION-001 v0.1 sem deferred_to_v0_2.external_state_mapping_count"
-                .to_string()
-        })?;
-    let actual_ext_count = de_v2
+    let actual_ext_count = de
         .pointer("/x-state-models/external_operation_states_count")
         .and_then(Value::as_u64);
-    if actual_ext_count != Some(expected_ext_count) {
+    if actual_ext_count != Some(13) {
         return Err(format!(
-            "external_operation_states_count em AGI-GO-DURABLE-EXECUTION-001 v0.2 ({actual_ext_count:?}) diverge do diferido na v0.1 ({expected_ext_count})"
+            "external_operation_states_count em AGI-GO-DURABLE-EXECUTION-001 ({actual_ext_count:?}) diverge do canônico (13)"
         ));
     }
 
@@ -4086,7 +3463,7 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
         .filter_map(Value::as_str)
         .collect();
 
-    let declared_effect_count = de_v2
+    let declared_effect_count = de
         .pointer("/x-state-models/aos_effect_001_alignment/aos_effect_state_count")
         .and_then(Value::as_u64);
     if declared_effect_count != Some(canonical_effect_states.len() as u64) {
@@ -4096,19 +3473,17 @@ fn validate_agi_go_cross_contract_parity_and_id_resolution(
         ));
     }
 
-    let ext_states: BTreeSet<&str> = de_v2
+    let ext_states: BTreeSet<&str> = de
         .pointer("/x-state-models/external_operation_states")
         .and_then(Value::as_array)
-        .ok_or_else(|| {
-            "AGI-GO-DURABLE-EXECUTION-001 v0.2 sem external_operation_states".to_string()
-        })?
+        .ok_or_else(|| "AGI-GO-DURABLE-EXECUTION-001 sem external_operation_states".to_string())?
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    let corr_table = de_v2
+    let corr_table = de
         .pointer("/x-state-models/aos_effect_001_alignment/correspondence_table")
         .and_then(Value::as_object)
-        .ok_or_else(|| "AGI-GO-DURABLE-EXECUTION-001 v0.2 sem correspondence_table".to_string())?;
+        .ok_or_else(|| "AGI-GO-DURABLE-EXECUTION-001 sem correspondence_table".to_string())?;
     let corr_keys: BTreeSet<&str> = corr_table.keys().map(String::as_str).collect();
     if corr_keys != ext_states {
         return Err(format!(
@@ -4252,8 +3627,6 @@ fn resolve_target_schema_filename(ref_key: &str) -> Result<&'static str, String>
             Ok("AOS-RESOURCE-001.schema.json")
         }
         "intent" | "AOS-INTENT-001" | "intent_contract_id" => Ok("AOS-INTENT-001.schema.json"),
-        "AGI-GO-DURABLE-EXECUTION-001-v0.1" => Ok("AGI-GO-DURABLE-EXECUTION-001.schema.json"),
-        "lineage_budget_v0_1" => Ok("AGI-GO-RESOURCE-GOVERNANCE-001.schema.json"),
         other => Err(format!(
             "chave não mapeada em immutable_contract_refs: '{other}' (fail-closed)"
         )),
@@ -4376,48 +3749,30 @@ fn validate_agi_go_cross_contract_enum_parity(
         }
     }
 
-    let durable_v1 = schemas
+    let durable = schemas
         .get("AGI-GO-DURABLE-EXECUTION-001.schema.json")
         .ok_or_else(|| "schema AGI-GO-DURABLE-EXECUTION-001.schema.json ausente".to_string())?;
-    let durable_v1_enum = extract_string_array(
-        durable_v1,
-        "/properties/logical_contract_id/enum",
+    let durable_meta = extract_string_array(
+        durable,
+        "/x-state-models/logical_contracts",
         "AGI-GO-DURABLE-EXECUTION-001.schema.json",
     )?;
-    let durable_v1_set: BTreeSet<&str> = durable_v1_enum.iter().map(String::as_str).collect();
-    if durable_v1_enum.len() != 18 || durable_v1_set.len() != 18 {
-        return Err(format!(
-            "AGI-GO-DURABLE-EXECUTION-001 v0.1 deve declarar 18 logical_contract_id únicos, encontrados {}",
-            durable_v1_set.len()
-        ));
-    }
-
-    let durable_v2 = schemas
-        .get("AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
-        .ok_or_else(|| {
-            "schema AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json ausente".to_string()
-        })?;
-    let durable_v2_meta = extract_string_array(
-        durable_v2,
-        "/x-state-models/logical_contracts",
-        "AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json",
-    )?;
-    let durable_v2_prop = extract_string_array(
-        durable_v2,
+    let durable_prop = extract_string_array(
+        durable,
         "/properties/envelope/properties/logical_contract/enum",
-        "AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json",
+        "AGI-GO-DURABLE-EXECUTION-001.schema.json",
     )?;
-    if durable_v2_meta != durable_v2_prop {
+    if durable_meta != durable_prop {
         return Err(
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2: divergência entre x-state-models.logical_contracts e envelope.logical_contract.enum"
+            "AGI-GO-DURABLE-EXECUTION-001: divergência entre x-state-models.logical_contracts e envelope.logical_contract.enum"
                 .to_string(),
         );
     }
-    let durable_v2_set: BTreeSet<&str> = durable_v2_prop.iter().map(String::as_str).collect();
-    if durable_v2_prop.len() != 18 || durable_v2_set.len() != 18 {
+    let durable_set: BTreeSet<&str> = durable_prop.iter().map(String::as_str).collect();
+    if durable_prop.len() != 18 || durable_set.len() != 18 {
         return Err(format!(
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2 deve declarar exatamente 18 logical_contracts únicos, encontrados {}",
-            durable_v2_set.len()
+            "AGI-GO-DURABLE-EXECUTION-001 deve declarar exatamente 18 logical_contracts únicos, encontrados {}",
+            durable_set.len()
         ));
     }
 
@@ -4447,9 +3802,9 @@ fn validate_agi_go_cross_contract_enum_parity(
     }
     for contract in &identity_prop {
         let c = contract.as_str();
-        if !durable_v2_set.contains(c) {
+        if !durable_set.contains(c) {
             return Err(format!(
-                "AGI-GO-IDENTITY-LINEAGE-001: enum divergente '{c}' fora do conjunto canônico de 18 contratos de AGI-GO-DURABLE-EXECUTION-001-v0.2"
+                "AGI-GO-IDENTITY-LINEAGE-001: enum divergente '{c}' fora do conjunto canônico de 18 contratos de AGI-GO-DURABLE-EXECUTION-001"
             ));
         }
     }
@@ -4461,36 +3816,39 @@ fn validate_agi_go_cross_contract_enum_parity(
     )?;
     let lifecycle_set: BTreeSet<&str> = lifecycle_states.iter().map(String::as_str).collect();
 
-    let resource_v2 = schemas
-        .get("AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json")
-        .ok_or_else(|| {
-            "schema AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json ausente".to_string()
-        })?;
-    let emit_event = resource_v2
+    let resource = schemas
+        .get("AGI-GO-RESOURCE-GOVERNANCE-001.schema.json")
+        .ok_or_else(|| "schema AGI-GO-RESOURCE-GOVERNANCE-001.schema.json ausente".to_string())?;
+    let emit_event = resource
         .pointer("/properties/on_budget_exceeded/properties/emit_event/const")
         .and_then(Value::as_str)
         .ok_or_else(|| {
-            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2: on_budget_exceeded.emit_event.const ausente"
+            "AGI-GO-RESOURCE-GOVERNANCE-001: on_budget_exceeded.emit_event.const ausente"
                 .to_string()
         })?;
     if emit_event != "CONTAINMENT_REQUEST" {
         return Err(format!(
-            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2: on_budget_exceeded.emit_event deve ser 'CONTAINMENT_REQUEST', encontrado '{emit_event}'"
+            "AGI-GO-RESOURCE-GOVERNANCE-001: on_budget_exceeded.emit_event deve ser 'CONTAINMENT_REQUEST', encontrado '{emit_event}'"
         ));
     }
-    let fail_closed = resource_v2
+    if !durable_set.contains(emit_event) {
+        return Err(format!(
+            "AGI-GO-RESOURCE-GOVERNANCE-001: emit_event '{emit_event}' ausente do catálogo canônico de 18 contratos de AGI-GO-DURABLE-EXECUTION-001"
+        ));
+    }
+    let fail_closed = resource
         .pointer("/properties/on_budget_exceeded/properties/fail_closed/const")
         .and_then(Value::as_bool);
     if fail_closed != Some(true) {
         return Err(
-            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2: on_budget_exceeded.fail_closed.const deve ser true"
+            "AGI-GO-RESOURCE-GOVERNANCE-001: on_budget_exceeded.fail_closed.const deve ser true"
                 .to_string(),
         );
     }
     let budget_target_states = extract_string_array(
-        resource_v2,
+        resource,
         "/properties/on_budget_exceeded/properties/target_state/enum",
-        "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json",
+        "AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
     )?;
     let expected_targets: BTreeSet<&str> = EXPECTED_BUDGET_EXCEEDED_TARGET_STATES
         .iter()
@@ -4498,7 +3856,7 @@ fn validate_agi_go_cross_contract_enum_parity(
         .collect();
     if budget_target_states.is_empty() {
         return Err(
-            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2: on_budget_exceeded.target_state.enum não pode ser vazio"
+            "AGI-GO-RESOURCE-GOVERNANCE-001: on_budget_exceeded.target_state.enum não pode ser vazio"
                 .to_string(),
         );
     }
@@ -4506,7 +3864,7 @@ fn validate_agi_go_cross_contract_enum_parity(
         let s = state.as_str();
         if !lifecycle_set.contains(s) || !expected_targets.contains(s) {
             return Err(format!(
-                "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2: estado divergente '{s}' em on_budget_exceeded.target_state (deve ser subconjunto estrito de contenção em AGI-GO-IDENTITY-LINEAGE-001)"
+                "AGI-GO-RESOURCE-GOVERNANCE-001: estado divergente '{s}' em on_budget_exceeded.target_state (deve ser subconjunto estrito de contenção em AGI-GO-IDENTITY-LINEAGE-001)"
             ));
         }
     }
@@ -4559,9 +3917,15 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
         .expect("deve carregar todos os schemas docs/contracts/AGI-GO-*.schema.json");
     assert_eq!(
         schemas.len(),
-        5,
-        "todos os 5 schemas AGI-GO-*.schema.json publicados em docs/contracts/ devem estar cobertos"
+        3,
+        "devem existir exatamente 3 schemas SSOT AGI-GO-*.schema.json em docs/contracts/"
     );
+    for filename in schemas.keys() {
+        assert!(
+            !filename.contains("-v0.2"),
+            "SSOT violado: duplicata '{filename}' não pode existir em docs/contracts/"
+        );
+    }
     for (filename, schema) in &schemas {
         assert_eq!(
             schema.get("$schema").and_then(Value::as_str),
@@ -4585,8 +3949,8 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
     // Teste negativo 1: $id forjado em immutable_contract_refs (metadado e propriedade const)
     let mut forged_meta_schemas = schemas.clone();
     forged_meta_schemas
-        .get_mut("AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
-        .expect("schema durable v0.2 presente")["x-aos-contract"]["immutable_contract_refs"]
+        .get_mut("AGI-GO-DURABLE-EXECUTION-001.schema.json")
+        .expect("schema durable presente")["x-aos-contract"]["immutable_contract_refs"]
         ["AOS-AUTH-001"] = json!("https://evil.example/schemas/AOS-AUTH-001.schema.json");
     let err_forged_meta =
         validate_agi_go_immutable_contract_refs(&forged_meta_schemas, &canonical_ids).expect_err(
@@ -4625,23 +3989,21 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
 
     let mut divergent_durable = schemas.clone();
     let dur_schema = divergent_durable
-        .get_mut("AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
-        .expect("schema durable v0.2 presente");
+        .get_mut("AGI-GO-DURABLE-EXECUTION-001.schema.json")
+        .expect("schema durable presente");
     dur_schema["x-state-models"]["logical_contracts"]
         .as_array_mut()
         .expect("array logical_contracts")
         .pop();
     let err_div_dur =
         validate_agi_go_cross_contract_enum_parity(&matrix, &divergent_durable, &contracts_dir)
-            .expect_err(
-                "divergência de enum em AGI-GO-DURABLE-EXECUTION-001-v0.2 deve falhar fechado",
-            );
+            .expect_err("divergência de enum em AGI-GO-DURABLE-EXECUTION-001 deve falhar fechado");
     assert!(err_div_dur.contains("divergência"));
 
     let mut divergent_budget_target = schemas.clone();
     divergent_budget_target
-        .get_mut("AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json")
-        .expect("schema resource v0.2 presente")["properties"]["on_budget_exceeded"]["properties"]
+        .get_mut("AGI-GO-RESOURCE-GOVERNANCE-001.schema.json")
+        .expect("schema resource presente")["properties"]["on_budget_exceeded"]["properties"]
         ["target_state"]["enum"]
         .as_array_mut()
         .expect("array target_state")
@@ -4689,8 +4051,8 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
     // Caso negativo 4 (#652): referência de $id quebrada/não resolvida (ex.: domínio divergente de AOS-EFFECT-001).
     let mut broken_id_schemas = agi_go_schemas_by_rel.clone();
     broken_id_schemas
-        .get_mut("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
-        .expect("schema v0.2 presente")["x-aos-contract"]["immutable_contract_refs"]
+        .get_mut("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json")
+        .expect("schema durable presente")["x-aos-contract"]["immutable_contract_refs"]
         ["AOS-EFFECT-001"] =
         json!("https://arkhe.computer/schemas/aos/v1/AOS-EFFECT-001.schema.json");
     let err_unresolved = validate_agi_go_cross_contract_parity_and_id_resolution(
@@ -4721,8 +4083,8 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
     // Caso negativo 6 (#652): omissão ou duplicação de EffectState na correspondence_table vs AOS-EFFECT-001.
     let mut missing_effect_state = agi_go_schemas_by_rel.clone();
     missing_effect_state
-        .get_mut("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
-        .expect("schema durable execution v0.2 presente")["x-state-models"]
+        .get_mut("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json")
+        .expect("schema durable execution presente")["x-state-models"]
         ["aos_effect_001_alignment"]["correspondence_table"]["OP_HALTED_OR_CANCELLED"] =
         json!(["CONTAINED"]);
     let err_missing_effect = validate_agi_go_cross_contract_parity_and_id_resolution(
@@ -4736,8 +4098,8 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
 
     let mut dup_effect_state = agi_go_schemas_by_rel.clone();
     dup_effect_state
-        .get_mut("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
-        .expect("schema durable execution v0.2 presente")["x-state-models"]
+        .get_mut("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json")
+        .expect("schema durable execution presente")["x-state-models"]
         ["aos_effect_001_alignment"]["correspondence_table"]["OP_COMPLETED"] =
         json!(["COMPLETED", "FAILED"]);
     let err_dup_effect = validate_agi_go_cross_contract_parity_and_id_resolution(
@@ -4749,27 +4111,27 @@ fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
     .expect_err("duplicidade de EffectState na correspondence_table deve falhar fechado");
     assert!(err_dup_effect.contains("duplicidade"));
 
-    // Caso negativo 7 (#652): divergência de escopo diferido entre AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 e v0.2.
-    let mut mismatched_deferred = agi_go_schemas_by_rel.clone();
-    mismatched_deferred
-        .get_mut("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json")
-        .expect("schema resource governance v0.2 presente")["x-aos-contract"]
-        ["closes_deferred_scope_from_v0_1"] = json!(["AGI-GO-I03"]);
+    // Caso negativo 7 (SSOT): reintrodução de deferred_to_v0_2 em schema consolidado deve falhar fechado.
+    let mut residual_deferred = agi_go_schemas_by_rel.clone();
+    residual_deferred
+        .get_mut("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json")
+        .expect("schema resource governance presente")["x-aos-contract"]["deferred_to_v0_2"] =
+        json!(["AGI-GO-I03"]);
     let err_deferred = validate_agi_go_cross_contract_parity_and_id_resolution(
         &id_registry,
-        &mismatched_deferred,
+        &residual_deferred,
         &matrix,
         &root,
     )
-    .expect_err("escopo diferido incompleto em v0.2 deve falhar fechado");
-    assert!(err_deferred.contains("escopo diferido"));
+    .expect_err("reintrodução de deferred_to_v0_2 em schema consolidado deve falhar fechado");
+    assert!(err_deferred.contains("deferred_to_v0_2"));
 
     // Caso negativo 8 (#652): afrouxamento de trava epistêmica em qualquer schema AGI-GO-*.
     let mut unlocked_go = agi_go_schemas_by_rel.clone();
     unlocked_go
-        .get_mut("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json")
-        .expect("schema resource governance v0.2 presente")["x-aos-contract"]
-        ["go_code_authorized"] = json!(true);
+        .get_mut("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json")
+        .expect("schema resource governance presente")["x-aos-contract"]["go_code_authorized"] =
+        json!(true);
     let err_go_lock = validate_agi_go_cross_contract_parity_and_id_resolution(
         &id_registry,
         &unlocked_go,

@@ -1578,6 +1578,16 @@ async fn mcp_rejects_non_nfc_payload_via_aos_json_c14n_1_and_enforces_tau_non_se
         forwarded.get("intent").is_some(),
         "ProposedWork encaminhado deve conter intent: {forwarded}"
     );
+    assert_eq!(
+        forwarded.get("tau_epistemic_label").and_then(Value::as_str),
+        Some("HIPÓTESE"),
+        "tau_epistemic_label deve ser encaminhado diretamente em POST /v1/work: {forwarded}"
+    );
+    assert_eq!(
+        forwarded.get("adapter_manifest_id").and_then(Value::as_str),
+        Some(boot_manifest_id.as_str()),
+        "adapter_manifest_id deve ser encaminhado diretamente em POST /v1/work: {forwarded}"
+    );
     assert!(
         forwarded.get("telemetry").is_none(),
         "arkhe_submit_work nunca deve injetar telemetria sintética hardcoded (cpu_usage: 25.0): {forwarded}"
@@ -2020,5 +2030,217 @@ async fn mcp_submit_work_propagates_validated_tau_and_manifest_id_across_all_pat
     }
 
     mcp_server.abort();
+    rt_server.abort();
+}
+
+#[tokio::test]
+async fn cross_repo_work_contract_rejects_unknown_manifest_and_persists_tau_in_evidence_envelope() {
+    use std::collections::HashMap;
+
+    const WORK_INPUT_PROVENANCE_DOMAIN: &[u8] = b"AKG:WORK:INPUT:PROVENANCE:v1\0";
+    const KIND_WORK_INPUT: &str = "work-input";
+
+    fn compute_provenance_hex(
+        intent_digest_hex: &str,
+        tau_label: Option<&str>,
+        adapter_manifest_id: Option<&str>,
+    ) -> String {
+        let intent_bytes = hex::decode(intent_digest_hex).unwrap_or_else(|_| {
+            blake3::hash(intent_digest_hex.as_bytes())
+                .as_bytes()
+                .to_vec()
+        });
+        let mut buf = Vec::new();
+        buf.extend_from_slice(WORK_INPUT_PROVENANCE_DOMAIN);
+        buf.extend_from_slice(&intent_bytes);
+        match tau_label {
+            Some(s) => {
+                buf.push(1);
+                buf.extend_from_slice(&(s.len() as u64).to_le_bytes());
+                buf.extend_from_slice(s.as_bytes());
+            }
+            None => buf.push(0),
+        }
+        match adapter_manifest_id {
+            Some(s) => {
+                buf.push(1);
+                buf.extend_from_slice(&(s.len() as u64).to_le_bytes());
+                buf.extend_from_slice(s.as_bytes());
+            }
+            None => buf.push(0),
+        }
+        blake3::hash(&buf).to_hex().to_string()
+    }
+
+    let envelopes: Arc<Mutex<HashMap<String, Value>>> = Arc::new(Mutex::new(HashMap::new()));
+    let captured_bodies: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+
+    let envelopes_post = Arc::clone(&envelopes);
+    let captured_post = Arc::clone(&captured_bodies);
+    let envelopes_get = Arc::clone(&envelopes);
+
+    let rt_app = axum::Router::new()
+        .route(
+            "/v1/work",
+            axum::routing::post(move |axum::Json(body): axum::Json<Value>| {
+                let envelopes = Arc::clone(&envelopes_post);
+                let captured = Arc::clone(&captured_post);
+                async move {
+                    captured.lock().unwrap().push(body.clone());
+                    let tau_label = body.get("tau_epistemic_label").and_then(Value::as_str);
+                    let manifest_id = body.get("adapter_manifest_id").and_then(Value::as_str);
+                    let intent_seed = body.get("intent").map(Value::to_string).unwrap_or_default();
+                    let subject_hex = blake3::hash(intent_seed.as_bytes()).to_hex().to_string();
+                    let payload_digest =
+                        compute_provenance_hex(&subject_hex, tau_label, manifest_id);
+                    let record_hash = blake3::hash(
+                        format!("{KIND_WORK_INPUT}:{subject_hex}:{payload_digest}").as_bytes(),
+                    )
+                    .to_hex()
+                    .to_string();
+                    let envelope = json!({
+                        "record_hash": record_hash,
+                        "kind": KIND_WORK_INPUT,
+                        "subject": subject_hex,
+                        "payload_digest": payload_digest,
+                        "policy_digest": "11".repeat(32),
+                        "causal_parents": [],
+                    });
+                    envelopes
+                        .lock()
+                        .unwrap()
+                        .insert(record_hash.clone(), envelope);
+                    axum::Json(json!({
+                        "record_hash": "aa".repeat(32),
+                        "input_evidence_hash": record_hash,
+                        "tau_epistemic_label": tau_label,
+                        "adapter_manifest_id": manifest_id,
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/v1/evidence/{digest}",
+            axum::routing::get(
+                move |axum::extract::Path(digest): axum::extract::Path<String>| {
+                    let envelopes = Arc::clone(&envelopes_get);
+                    async move {
+                        match envelopes.lock().unwrap().get(&digest).cloned() {
+                            Some(env) => (axum::http::StatusCode::OK, axum::Json(env)),
+                            None => (
+                                axum::http::StatusCode::NOT_FOUND,
+                                axum::Json(json!({"code": "NOT_FOUND"})),
+                            ),
+                        }
+                    }
+                },
+            ),
+        );
+
+    let rt_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let rt_addr = rt_listener.local_addr().unwrap();
+    let rt_server = tokio::spawn(async move {
+        let _ = axum::serve(rt_listener, rt_app).await;
+    });
+
+    let boot_manifest =
+        McpServer::validate_embedded_manifest().expect("manifesto embarcado válido");
+    let expected_manifest_id = boot_manifest.manifest_id().to_string();
+
+    let runtime_client = RuntimeHttpClient::try_new(format!("http://{rt_addr}"), None)
+        .expect("cliente runtime")
+        .with_adapter_manifest(boot_manifest);
+
+    // 1. Submissão direta com `intent` + `adapter_manifest_id` divergente deve falhar fechado
+    //    sem alcançar POST /v1/work.
+    let unknown_err = runtime_client
+        .submit_work_from_args(&json!({
+            "intent": { "requested_by": "arkhe-ai-mcp" },
+            "tau_epistemic_label": "REPORTADO",
+            "adapter_manifest_id": "AOS.UCF.ADAPTER:FORGED-99"
+        }))
+        .await
+        .expect_err("adapter_manifest_id desconhecido deve ser rejeitado fail-closed");
+    assert!(
+        unknown_err.contains("diverge do manifesto validado no boot"),
+        "erro deve reportar divergência contra o manifesto de boot: {unknown_err}"
+    );
+    assert!(
+        captured_bodies.lock().unwrap().is_empty(),
+        "submissão rejeitada nunca pode alcançar POST /v1/work"
+    );
+
+    // 2. Submissão com `intent` + `tau_epistemic_label` + `adapter_manifest_id` do boot deve
+    //    encaminhar ambos os campos diretamente sem `obj.remove(...)` e persistir o envelope `work-input`.
+    let intent_resp = runtime_client
+        .submit_work_from_args(&json!({
+            "intent": { "requested_by": "arkhe-ai-mcp", "target": "contract-check" },
+            "tau_epistemic_label": "DERIVADO",
+            "adapter_manifest_id": expected_manifest_id
+        }))
+        .await
+        .expect("submissão com intent + manifesto de boot deve suceder");
+
+    let forwarded_intent = captured_bodies.lock().unwrap()[0].clone();
+    assert_eq!(forwarded_intent["tau_epistemic_label"], "DERIVADO");
+    assert_eq!(
+        forwarded_intent["adapter_manifest_id"],
+        expected_manifest_id
+    );
+
+    let input_evidence_hash = intent_resp["input_evidence_hash"]
+        .as_str()
+        .expect("resposta deve expor input_evidence_hash");
+    let fetched = runtime_client
+        .get_evidence(input_evidence_hash)
+        .await
+        .expect("GET /v1/evidence deve recuperar o envelope de entrada");
+    assert_eq!(fetched["found"], true);
+    assert_eq!(fetched["envelope"]["kind"], KIND_WORK_INPUT);
+    let subject_hex = fetched["envelope"]["subject"].as_str().unwrap();
+    let expected_payload_digest = compute_provenance_hex(
+        subject_hex,
+        Some("DERIVADO"),
+        Some(expected_manifest_id.as_str()),
+    );
+    assert_eq!(
+        fetched["envelope"]["payload_digest"], expected_payload_digest,
+        "payload_digest do EvidenceEnvelope deve comprometer tau_epistemic_label e adapter_manifest_id"
+    );
+
+    // 3. Submissão com `proposed_work` também deve encaminhar `tau_epistemic_label` e `adapter_manifest_id`.
+    let _proposed_resp = runtime_client
+        .submit_work_from_args(&json!({
+            "proposed_work": { "intent": { "requested_by": "arkhe-ai-mcp", "kind": "proposed" } },
+            "tau_epistemic_label": "INCONCLUSIVO",
+            "adapter_manifest_id": expected_manifest_id
+        }))
+        .await
+        .expect("submissão com proposed_work + manifesto de boot deve suceder");
+    let forwarded_proposed = captured_bodies.lock().unwrap()[1].clone();
+    assert_eq!(forwarded_proposed["tau_epistemic_label"], "INCONCLUSIVO");
+    assert_eq!(
+        forwarded_proposed["adapter_manifest_id"],
+        expected_manifest_id
+    );
+
+    // 4. Submissão com `prompt` também deve encaminhar `tau_epistemic_label` e `adapter_manifest_id`
+    //    no corpo JSON de topo de POST /v1/work para persistência no `EvidenceEnvelope`.
+    let _prompt_resp = runtime_client
+        .submit_work_from_args(&json!({
+            "prompt": "verificar persistência do selo tau no caminho prompt",
+            "capability": "text_generation",
+            "tau_epistemic_label": "REPORTADO",
+            "adapter_manifest_id": expected_manifest_id
+        }))
+        .await
+        .expect("submissão com prompt + manifesto de boot deve suceder");
+    let forwarded_prompt = captured_bodies.lock().unwrap()[2].clone();
+    assert_eq!(forwarded_prompt["tau_epistemic_label"], "REPORTADO");
+    assert_eq!(
+        forwarded_prompt["adapter_manifest_id"],
+        expected_manifest_id
+    );
+
     rt_server.abort();
 }

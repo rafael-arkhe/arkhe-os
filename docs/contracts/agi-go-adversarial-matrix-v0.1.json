@@ -113,8 +113,8 @@
   ],
   "logical_contracts": [
     { "id": "AGI-GO-IDENTITY-LINEAGE-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json" },
-    { "id": "AGI-GO-RESOURCE-GOVERNANCE-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json" },
-    { "id": "AGI-GO-DURABLE-EXECUTION-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json" },
+    { "id": "AGI-GO-RESOURCE-GOVERNANCE-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json" },
+    { "id": "AGI-GO-DURABLE-EXECUTION-001", "kind": "AGI_GO_LOGICAL", "status": "ARCHITECTURE_DRAFT", "schema_ref": "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json" },
     { "id": "AOS-AUTH-001", "kind": "AOS_CONSUMED", "status": "BASELINE_PRESERVED", "schema_ref": "docs/contracts/AOS-AUTH-001.schema.json" },
     { "id": "AOS-EFFECT-001", "kind": "AOS_CONSUMED", "status": "BASELINE_PRESERVED", "schema_ref": "docs/contracts/AOS-EFFECT-001.schema.json" },
     { "id": "AOS-RECOVERY-001", "kind": "AOS_CONSUMED", "status": "BASELINE_PRESERVED", "schema_ref": "docs/contracts/AOS-RECOVERY-001.schema.json" },

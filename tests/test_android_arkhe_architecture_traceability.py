@@ -6,12 +6,16 @@ Valida estruturalmente os dois documentos normativos em `docs/contracts/`:
 
 Vinculada ao loop canônico `atgpc2aVieE` (*Android–Arkhe — Integração AOSP 17, Planos P1–P10 &
 Homologação*), esta suíte falha imediatamente em modo fail-closed se qualquer documento, trava
-obrigatória de não-autorização, axioma epistêmico, invariante (`AND-I01..AND-I15`), ameaça
-(`AND-T01..AND-T28`), plano (`P1..P10`), módulo (`C10.01..C01.07`), classe de autonomia (`A0..A7`),
-nível de teste (`Nível 0..5`), domínio de homologação (`AND-HD-01..AND-HD-16`), fase do roadmap
-(`Fase 0..8`), ADR (`AND-ADR-001..AND-ADR-015`), bloqueio (`AND-B01..AND-B16`), superfície AOSP ou
-linha da matriz bidirecional for removido ou adulterado — ou se houver seleção indevida de
-hardware/SoC ou alegação falsa de compilação, implementação ou homologação.
+obrigatória de não-autorização, axioma epistêmico, dimensão de estado, estado de rastreabilidade,
+invariante (`AND-I01..AND-I15`), ameaça (`AND-T01..AND-T28`), teste negativo
+(`AND-NT-001..AND-NT-028`), plano (`P1..P10`), módulo (`C10.01..C01.07`), contrato AIDL
+(`com.arkhe.android.update`), restrição (`AIDL-R01..AIDL-R10`), ausência deliberada
+(`AIDL-ABS-01..AIDL-ABS-08`), superfície AOSP (`AOSP-S01..AOSP-S15`), classe de evidência
+(`EV-01..EV-18`), estado de recuperação (`UNINITIALIZED..QUARANTINED`), regra de cobertura
+(`COV-01..COV-12`), bloqueio (`AND-B01..AND-B16`, `AND-TR-B01..AND-TR-B15`), Gate (`Gate A..D`)
+ou próximo artefato recomendado (`ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`) for
+removido ou adulterado — ou se houver seleção indevida de hardware/SoC ou alegação falsa de
+compilação, implementação, autorização de Gate C/D ou homologação.
 """
 
 from __future__ import annotations
@@ -51,6 +55,49 @@ REQUIRED_EPISTEMIC_AXIOMS: tuple[str, ...] = (
     "AGI/ASI-GRADE_REQUIREMENTS != AGI/ASI_DEMONSTRATION",
 )
 
+REQUIRED_BINDER_TRUST_AXIOMS: tuple[str, ...] = (
+    "IDENTITY != AUTHORITY",
+    "TRANSPORT != AUTHORIZATION",
+)
+
+REQUIRED_NEXT_ARTIFACT = "ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1"
+REQUIRED_MATRIX_VERDICT = "TRACEABILITY_MATRIX_DRAFT_COMPLETE_FOR_REVIEW"
+
+REQUIRED_STATUS_DIMENSIONS: tuple[str, ...] = (
+    "Invariantes = 15/15_MAPPED",
+    "Ameaças = 28/28_MAPPED",
+    "Planos = 10/10_MAPPED",
+    "Módulos = MAPPED_TO_INVARIANTS",
+    "Contratos AIDL = PARTIALLY_MAPPED",
+    "Superfícies AOSP = 15_MAPPED",
+    "Enforcement = SPECIFIED_ONLY",
+    "Testes negativos = 28_DEFINED_NOT_RUN",
+    "Evidências = 18_CLASSES_SPECIFIED",
+    "Cobertura de código = NOT_APPLICABLE_NOT_IMPLEMENTED",
+    "Compilação = NOT_RUN",
+    "Homologação = NOT_ESTABLISHED",
+    "Freeze = NOT_AUTHORIZED",
+)
+
+REQUIRED_TRACEABILITY_STATES: tuple[str, ...] = (
+    "UNMAPPED",
+    "MAPPED",
+    "SPECIFIED",
+    "IMPLEMENTED",
+    "TESTED",
+    "VERIFIED_IN_SCOPE",
+    "BLOCKED",
+    "NOT_APPLICABLE",
+)
+
+REQUIRED_NEGATIVE_TEST_OUTCOMES: tuple[str, ...] = (
+    "PASS",
+    "FAIL",
+    "BLOCKED",
+    "INDETERMINATE",
+    "NOT_RUN",
+)
+
 REQUIRED_ARCH_HEADER_TOKENS: tuple[str, ...] = (
     "ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1",
     "0.1.0",
@@ -63,6 +110,7 @@ REQUIRED_ARCH_HEADER_TOKENS: tuple[str, ...] = (
 
 REQUIRED_INVARIANTS: tuple[str, ...] = tuple(f"AND-I{i:02d}" for i in range(1, 16))
 REQUIRED_THREATS: tuple[str, ...] = tuple(f"AND-T{i:02d}" for i in range(1, 29))
+REQUIRED_NEGATIVE_TESTS: tuple[str, ...] = tuple(f"AND-NT-{i:03d}" for i in range(1, 29))
 REQUIRED_PLANES: tuple[str, ...] = tuple(f"P{i}" for i in range(1, 11))
 REQUIRED_AUTONOMY_CLASSES: tuple[str, ...] = tuple(f"A{i}" for i in range(0, 8))
 REQUIRED_TEST_LEVELS: tuple[str, ...] = tuple(f"Nível {i}" for i in range(0, 6))
@@ -70,6 +118,54 @@ REQUIRED_HOMOLOGATION_DOMAINS: tuple[str, ...] = tuple(f"AND-HD-{i:02d}" for i i
 REQUIRED_ROADMAP_PHASES: tuple[str, ...] = tuple(f"Fase {i}" for i in range(0, 9))
 REQUIRED_ADRS: tuple[str, ...] = tuple(f"AND-ADR-{i:03d}" for i in range(1, 16))
 REQUIRED_BLOCKERS: tuple[str, ...] = tuple(f"AND-B{i:02d}" for i in range(1, 17))
+
+REQUIRED_AIDL_CONTRACTS: tuple[str, ...] = (
+    "IUpdateObserver",
+    "IUpdateManager",
+    "IArkheUpdateCallback",
+    "UpdateEvent",
+    "UpdateSnapshot",
+    "ArkheError",
+    "ArkheUpdateState",
+    "ArkheUpdateEventType",
+    "ArkheServiceHealth",
+)
+
+REQUIRED_AIDL_CONSTRAINTS: tuple[str, ...] = tuple(f"AIDL-R{i:02d}" for i in range(1, 11))
+
+REQUIRED_AIDL_DELIBERATE_ABSENCES: tuple[str, ...] = (
+    "markBootSuccessful",
+    "setActiveBootSlot",
+    "setSlotAsUnbootable",
+    "applyPayload",
+    "escrita direta de snapshot",
+    "alteração de rollback metadata",
+    "controle de firmware",
+    "modificação de GKI",
+)
+
+REQUIRED_AOSP_SURFACE_IDS: tuple[str, ...] = tuple(f"AOSP-S{i:02d}" for i in range(1, 16))
+REQUIRED_EVIDENCE_CLASSES: tuple[str, ...] = tuple(f"EV-{i:02d}" for i in range(1, 19))
+REQUIRED_COVERAGE_RULES: tuple[str, ...] = tuple(f"COV-{i:02d}" for i in range(1, 13))
+REQUIRED_TRACEABILITY_BLOCKERS: tuple[str, ...] = tuple(f"AND-TR-B{i:02d}" for i in range(1, 16))
+
+REQUIRED_RECOVERY_STATES: tuple[str, ...] = (
+    "UNINITIALIZED",
+    "BOOTSTRAPPING",
+    "HEALTHY_OBSERVING",
+    "UPDATE_DETECTED",
+    "SLOT_VERIFICATION_PENDING",
+    "RECONCILING",
+    "DEGRADED_RESTRICTED",
+    "FAIL_CLOSED_LOCKDOWN",
+    "KILL_SWITCH_ACTIVE",
+    "NATIVE_RECOVERY_DELEGATED",
+    "ROLLBACK_OBSERVED",
+    "RECOVERED_PENDING_AUDIT",
+    "QUARANTINED",
+)
+
+REQUIRED_GATES: tuple[str, ...] = ("Gate A", "Gate B", "Gate C", "Gate D")
 
 PLANE_MODULE_COUNTS: dict[str, int] = {
     "P10": 5,
@@ -165,6 +261,18 @@ REQUIRED_AOSP_SURFACES: tuple[str, ...] = (
     "system/sepolicy/",
 )
 
+REQUIRED_AOSP_EXTENDED_TOKENS: tuple[str, ...] = (
+    "system/update_engine/",
+    "hardware/interfaces/boot/aidl/",
+    "external/avb/",
+    "system/sepolicy/",
+    "system_ext",
+    "Binder",
+    "AIDL",
+    "Virtual A/B",
+    "ro.boot.*",
+)
+
 FORBIDDEN_HARDWARE_TARGET_PATTERN: re.Pattern[str] = re.compile(
     r"\b(?:Pixel|Tensor|Snapdragon|MediaTek)\b",
     re.IGNORECASE,
@@ -183,16 +291,42 @@ FORBIDDEN_FALSE_CLAIM_TOKENS: tuple[str, ...] = (
     "HOMOLOGATION_ESTABLISHED",
     "AGI/ASI_VALIDATION = ESTABLISHED",
     "SOONG_GRAPH = VALIDATED",
+    "GATE_C_AUTHORIZED",
+    "GATE_D_AUTHORIZED",
 )
 
 FORBIDDEN_LEGACY_VERDICT_TOKENS: tuple[str, ...] = ("REQUIRE_HUMAN_APPROVAL",)
 
+STATUS_DIM_BEGIN = "<!-- BEGIN: STATUS-DIMENSIONS-MATRIX -->"
+STATUS_DIM_END = "<!-- END: STATUS-DIMENSIONS-MATRIX -->"
+TR_STATES_BEGIN = "<!-- BEGIN: TRACEABILITY-STATES -->"
+TR_STATES_END = "<!-- END: TRACEABILITY-STATES -->"
 INV_MATRIX_BEGIN = "<!-- BEGIN: INVARIANTS-TRACEABILITY-MATRIX -->"
 INV_MATRIX_END = "<!-- END: INVARIANTS-TRACEABILITY-MATRIX -->"
 THR_MATRIX_BEGIN = "<!-- BEGIN: THREATS-TRACEABILITY-MATRIX -->"
 THR_MATRIX_END = "<!-- END: THREATS-TRACEABILITY-MATRIX -->"
+NEG_TESTS_BEGIN = "<!-- BEGIN: NEGATIVE-TESTS-CATALOG -->"
+NEG_TESTS_END = "<!-- END: NEGATIVE-TESTS-CATALOG -->"
 MOD_MATRIX_BEGIN = "<!-- BEGIN: PLANES-MODULES-TRACEABILITY-MATRIX -->"
 MOD_MATRIX_END = "<!-- END: PLANES-MODULES-TRACEABILITY-MATRIX -->"
+AIDL_CONTRACTS_BEGIN = "<!-- BEGIN: AIDL-CONTRACTS-MATRIX -->"
+AIDL_CONTRACTS_END = "<!-- END: AIDL-CONTRACTS-MATRIX -->"
+AIDL_CONSTRAINTS_BEGIN = "<!-- BEGIN: AIDL-CONTRACT-CONSTRAINTS -->"
+AIDL_CONSTRAINTS_END = "<!-- END: AIDL-CONTRACT-CONSTRAINTS -->"
+AIDL_ABSENCES_BEGIN = "<!-- BEGIN: AIDL-DELIBERATE-ABSENCES -->"
+AIDL_ABSENCES_END = "<!-- END: AIDL-DELIBERATE-ABSENCES -->"
+AOSP_SURFACES_BEGIN = "<!-- BEGIN: AOSP-SURFACES-MATRIX -->"
+AOSP_SURFACES_END = "<!-- END: AOSP-SURFACES-MATRIX -->"
+EVIDENCE_BEGIN = "<!-- BEGIN: EVIDENCE-CLASSES-MATRIX -->"
+EVIDENCE_END = "<!-- END: EVIDENCE-CLASSES-MATRIX -->"
+RECOVERY_BEGIN = "<!-- BEGIN: RECOVERY-STATES-MATRIX -->"
+RECOVERY_END = "<!-- END: RECOVERY-STATES-MATRIX -->"
+COVERAGE_BEGIN = "<!-- BEGIN: COVERAGE-RULES-MATRIX -->"
+COVERAGE_END = "<!-- END: COVERAGE-RULES-MATRIX -->"
+TR_BLOCKERS_BEGIN = "<!-- BEGIN: TRACEABILITY-BLOCKERS-MATRIX -->"
+TR_BLOCKERS_END = "<!-- END: TRACEABILITY-BLOCKERS-MATRIX -->"
+GATES_BEGIN = "<!-- BEGIN: TRACEABILITY-GATES-MATRIX -->"
+GATES_END = "<!-- END: TRACEABILITY-GATES-MATRIX -->"
 
 
 def _parse_markdown_table(
@@ -202,7 +336,7 @@ def _parse_markdown_table(
     expected_columns: int,
     label: str,
 ) -> list[list[str]]:
-    """Extrai linhas de uma tabela Markdown demarcada por comentários BEGIN/END."""
+    """Extrai linhas de dados de uma tabela Markdown demarcada por BEGIN/END."""
     begin_idx = content.find(begin_marker)
     end_idx = content.find(end_marker)
     if begin_idx == -1 or end_idx == -1 or end_idx <= begin_idx:
@@ -210,6 +344,7 @@ def _parse_markdown_table(
 
     block = content[begin_idx + len(begin_marker) : end_idx]
     rows: list[list[str]] = []
+    header_seen = False
     for raw_line in block.splitlines():
         line = raw_line.strip()
         if not line.startswith("|"):
@@ -217,8 +352,10 @@ def _parse_markdown_table(
         cells = [cell.strip() for cell in line.strip("|").split("|")]
         if len(cells) < expected_columns:
             continue
-        first_cell = cells[0].strip("`")
-        if first_cell in {"Invariante", "Ameaça", "Plano", "ID"} or set(first_cell) <= {"-", ":"}:
+        if not header_seen:
+            header_seen = True
+            continue
+        if all(set(cell) <= {"-", ":", " "} and cell for cell in cells):
             continue
         rows.append(cells)
     return rows
@@ -374,24 +511,75 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
                 f"arquitetura: referência obrigatória de não-duplicação ausente: {ref_token}"
             )
 
-    # 4. Cabeçalho, travas e axiomas na matriz de rastreabilidade
+    # 4. Cabeçalho, veredito, travas, axiomas e próximo artefato na matriz de rastreabilidade
     for token in (
-        ("ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1", "atgpc2aVieE")
+        (
+            "ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1",
+            "atgpc2aVieE",
+            REQUIRED_MATRIX_VERDICT,
+            REQUIRED_NEXT_ARTIFACT,
+        )
         + MANDATORY_NON_AUTH_LOCKS
         + COMPLEMENTARY_STATUS_TOKENS
         + REQUIRED_EPISTEMIC_AXIOMS
+        + REQUIRED_BINDER_TRUST_AXIOMS
     ):
         if token not in matrix_content:
-            errors.append(f"matriz: marcador/trava/axioma obrigatório ausente: {token}")
+            errors.append(f"matriz: marcador/veredito/trava/axioma obrigatório ausente: {token}")
 
-    # 5. Cobertura 100% de Invariantes na Matriz
+    # 4.1 Dimensões de estado explícitas (13/13)
+    try:
+        dim_rows = _parse_markdown_table(
+            matrix_content,
+            STATUS_DIM_BEGIN,
+            STATUS_DIM_END,
+            expected_columns=3,
+            label="STATUS-DIMENSIONS-MATRIX",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        dim_rows = []
+
+    dim_values_found = {row[1].strip("`") for row in dim_rows}
+    missing_dims = [dim for dim in REQUIRED_STATUS_DIMENSIONS if dim not in dim_values_found]
+    if missing_dims:
+        errors.append(f"matriz-dimensões: dimensões explícitas ausentes: {missing_dims}")
+
+    # 4.2 Os 8 estados de rastreabilidade e regra epistêmica de cobertura documental
+    try:
+        tr_state_rows = _parse_markdown_table(
+            matrix_content,
+            TR_STATES_BEGIN,
+            TR_STATES_END,
+            expected_columns=4,
+            label="TRACEABILITY-STATES",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        tr_state_rows = []
+
+    tr_states_found = [row[0].strip("`") for row in tr_state_rows]
+    missing_tr_states = sorted(set(REQUIRED_TRACEABILITY_STATES) - set(tr_states_found))
+    if missing_tr_states:
+        errors.append(f"matriz-estados: estados de rastreabilidade ausentes: {missing_tr_states}")
+    if len(tr_states_found) != len(set(tr_states_found)):
+        errors.append("matriz-estados: estados de rastreabilidade duplicados")
+    if (
+        "cobertura documental não implica cobertura de código nem garantia de segurança"
+        not in matrix_content.lower()
+    ):
+        errors.append(
+            "matriz-estados: aviso explícito de que cobertura documental não implica cobertura de código nem garantia de segurança ausente"
+        )
+
+    # 5. Cobertura 100% dos 15 Invariantes (12 colunas completas + SPECIFIED_ONLY)
     seen_aosp_surfaces: set[str] = set()
     try:
         inv_rows = _parse_markdown_table(
             matrix_content,
             INV_MATRIX_BEGIN,
             INV_MATRIX_END,
-            expected_columns=10,
+            expected_columns=12,
             label="INVARIANTS-TRACEABILITY-MATRIX",
         )
     except ValueError as exc:
@@ -401,35 +589,46 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
     inv_ids_found: list[str] = []
     for row in inv_rows:
         inv_id = row[0].strip("`")
-        inv_ids_found.append(inv_id)
-        threats_cell, planes_cell, aidl_cell, aosp_cell = row[1], row[2], row[3], row[4]
-        enforcement_cell, neg_test_cell, levels_cell, hd_cell, evidence_cell = (
-            row[5],
-            row[6],
-            row[7],
+        status_cell = row[1].strip("`")
+        planes_cell, modules_cell, threats_cell = row[2], row[3], row[4]
+        enforcement_cell, contract_cell, android_surface_cell = row[5], row[6], row[7]
+        neg_test_cell, expected_res_cell, evidence_cell, acceptance_cell = (
             row[8],
             row[9],
+            row[10],
+            row[11],
         )
+        inv_ids_found.append(inv_id)
+        if status_cell != "SPECIFIED_ONLY":
+            errors.append(
+                f"matriz-invariantes: {inv_id} com status inválido {status_cell!r} (esperado SPECIFIED_ONLY)"
+            )
+        if not re.search(r"P(?:10|[1-9])", planes_cell):
+            errors.append(f"matriz-invariantes: {inv_id} sem plano mapeado")
+        if not re.search(r"C\d{2}\.\d{2}", modules_cell):
+            errors.append(f"matriz-invariantes: {inv_id} sem módulo C01..C10 mapeado")
         if not re.search(r"AND-T\d{2}", threats_cell):
             errors.append(f"matriz-invariantes: {inv_id} sem ameaça AND-T* mapeada")
-        if not re.search(r"P(?:10|[1-9])", planes_cell) or not re.search(
-            r"C\d{2}\.\d{2}", planes_cell
-        ):
-            errors.append(f"matriz-invariantes: {inv_id} sem plano/módulo mapeado")
-        if "com.arkhe.android.update" not in aidl_cell:
+        if not enforcement_cell:
+            errors.append(f"matriz-invariantes: {inv_id} sem enforcement definido")
+        if "com.arkhe.android.update" not in contract_cell:
             errors.append(f"matriz-invariantes: {inv_id} sem contrato com.arkhe.android.update")
-        matched_surfaces = [s for s in REQUIRED_AOSP_SURFACES if s in aosp_cell]
+        if not re.search(r"AOSP-S\d{2}", android_surface_cell):
+            errors.append(f"matriz-invariantes: {inv_id} sem superfície AOSP-S* mapeada")
+        matched_surfaces = [s for s in REQUIRED_AOSP_SURFACES if s in android_surface_cell]
         if not matched_surfaces:
             errors.append(f"matriz-invariantes: {inv_id} sem superfície AOSP canônica mapeada")
         seen_aosp_surfaces.update(matched_surfaces)
-        if not enforcement_cell or not neg_test_cell or not evidence_cell:
+        if not re.search(r"AND-NT-\d{3}", neg_test_cell):
+            errors.append(f"matriz-invariantes: {inv_id} sem teste negativo AND-NT-* mapeado")
+        if not expected_res_cell:
+            errors.append(f"matriz-invariantes: {inv_id} sem resultado esperado definido")
+        if not re.search(r"EV-\d{2}", evidence_cell):
+            errors.append(f"matriz-invariantes: {inv_id} sem classe de evidência EV-* mapeada")
+        if "Nível" not in acceptance_cell or not re.search(r"AND-HD-\d{2}", acceptance_cell):
             errors.append(
-                f"matriz-invariantes: {inv_id} com controle, teste negativo ou evidência vazio"
+                f"matriz-invariantes: {inv_id} sem critério de aceitação com Nível e AND-HD-*"
             )
-        if "Nível" not in levels_cell:
-            errors.append(f"matriz-invariantes: {inv_id} sem nível de verificação mapeado")
-        if not re.search(r"AND-HD-\d{2}", hd_cell):
-            errors.append(f"matriz-invariantes: {inv_id} sem domínio de homologação mapeado")
 
     missing_invs = sorted(set(REQUIRED_INVARIANTS) - set(inv_ids_found))
     if missing_invs:
@@ -437,7 +636,7 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
     if len(inv_ids_found) != len(set(inv_ids_found)):
         errors.append("matriz-invariantes: identificadores de invariantes duplicados")
 
-    # 6. Cobertura 100% de Ameaças na Matriz
+    # 6. Cobertura 100% das 28 Ameaças ligadas a AND-NT-001..AND-NT-028
     try:
         thr_rows = _parse_markdown_table(
             matrix_content,
@@ -451,6 +650,7 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
         thr_rows = []
 
     thr_ids_found: list[str] = []
+    threat_linked_nt_ids: set[str] = set()
     for row in thr_rows:
         thr_id = row[0].strip("`")
         thr_ids_found.append(thr_id)
@@ -471,17 +671,21 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
         if "com.arkhe.android.update" not in aidl_cell:
             errors.append(f"matriz-ameaças: {thr_id} sem contrato com.arkhe.android.update")
         matched_surfaces = [s for s in REQUIRED_AOSP_SURFACES if s in aosp_cell]
-        if not matched_surfaces:
-            errors.append(f"matriz-ameaças: {thr_id} sem superfície AOSP canônica mapeada")
+        if not matched_surfaces or not re.search(r"AOSP-S\d{2}", aosp_cell):
+            errors.append(f"matriz-ameaças: {thr_id} sem superfície AOSP canônica/AOSP-S* mapeada")
         seen_aosp_surfaces.update(matched_surfaces)
-        if not enforcement_cell or not neg_test_cell or not evidence_cell:
-            errors.append(
-                f"matriz-ameaças: {thr_id} com controle, teste negativo ou evidência vazio"
-            )
+        if not enforcement_cell:
+            errors.append(f"matriz-ameaças: {thr_id} sem enforcement principal definido")
+        nt_matches = re.findall(r"AND-NT-\d{3}", neg_test_cell)
+        if not nt_matches:
+            errors.append(f"matriz-ameaças: {thr_id} sem teste negativo AND-NT-* vinculado")
+        threat_linked_nt_ids.update(nt_matches)
         if "Nível" not in levels_cell:
             errors.append(f"matriz-ameaças: {thr_id} sem nível de verificação mapeado")
         if not re.search(r"AND-HD-\d{2}", hd_cell):
             errors.append(f"matriz-ameaças: {thr_id} sem domínio de homologação mapeado")
+        if not re.search(r"EV-\d{2}", evidence_cell):
+            errors.append(f"matriz-ameaças: {thr_id} sem classe de evidência EV-* mapeada")
 
     missing_threats = sorted(set(REQUIRED_THREATS) - set(thr_ids_found))
     if missing_threats:
@@ -489,9 +693,69 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
     if len(thr_ids_found) != len(set(thr_ids_found)):
         errors.append("matriz-ameaças: identificadores de ameaças duplicados")
 
+    missing_linked_nt = sorted(set(REQUIRED_NEGATIVE_TESTS) - threat_linked_nt_ids)
+    if missing_linked_nt:
+        errors.append(
+            f"matriz-ameaças: testes negativos não vinculados na tabela de ameaças: {missing_linked_nt}"
+        )
+
     missing_surfaces = sorted(set(REQUIRED_AOSP_SURFACES) - seen_aosp_surfaces)
     if missing_surfaces:
         errors.append(f"matriz: superfícies AOSP obrigatórias sem cobertura: {missing_surfaces}")
+
+    # 6.1 Resultados permitidos e Catálogo completo dos 28 Testes Negativos (AND-NT-001..AND-NT-028)
+    for outcome in REQUIRED_NEGATIVE_TEST_OUTCOMES:
+        if f"`{outcome}`" not in matrix_content:
+            errors.append(f"matriz-testes-negativos: resultado permitido ausente: {outcome}")
+
+    try:
+        nt_rows = _parse_markdown_table(
+            matrix_content,
+            NEG_TESTS_BEGIN,
+            NEG_TESTS_END,
+            expected_columns=8,
+            label="NEGATIVE-TESTS-CATALOG",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        nt_rows = []
+
+    nt_ids_found: list[str] = []
+    nt_threats_covered: set[str] = set()
+    for row in nt_rows:
+        nt_id = row[0].strip("`")
+        nt_thr = row[1].strip("`")
+        nt_inv = row[2].strip("`")
+        precond, adv_input, expected_out, ev_cls = row[3], row[4], row[5], row[6]
+        cur_state = row[7].strip("`")
+        nt_ids_found.append(nt_id)
+        if not re.fullmatch(r"AND-T\d{2}", nt_thr):
+            errors.append(f"catálogo-testes-negativos: {nt_id} sem ameaça AND-T* válida")
+        else:
+            nt_threats_covered.add(nt_thr)
+        if not re.fullmatch(r"AND-I\d{2}", nt_inv):
+            errors.append(f"catálogo-testes-negativos: {nt_id} sem invariante AND-I* válido")
+        if not precond or not adv_input or not expected_out:
+            errors.append(
+                f"catálogo-testes-negativos: {nt_id} com pré-condição, entrada adversarial ou resultado esperado vazio"
+            )
+        if not re.search(r"EV-\d{2}", ev_cls):
+            errors.append(f"catálogo-testes-negativos: {nt_id} sem classe de evidência EV-*")
+        if cur_state != "NOT_RUN":
+            errors.append(
+                f"catálogo-testes-negativos: {nt_id} com estado atual inválido {cur_state!r} (esperado NOT_RUN)"
+            )
+
+    missing_nt = sorted(set(REQUIRED_NEGATIVE_TESTS) - set(nt_ids_found))
+    if missing_nt:
+        errors.append(f"catálogo-testes-negativos: testes negativos ausentes: {missing_nt}")
+    if len(nt_ids_found) != len(set(nt_ids_found)):
+        errors.append("catálogo-testes-negativos: identificadores AND-NT-* duplicados")
+    missing_nt_threats = sorted(set(REQUIRED_THREATS) - nt_threats_covered)
+    if missing_nt_threats:
+        errors.append(
+            f"catálogo-testes-negativos: ameaças sem cobertura no catálogo: {missing_nt_threats}"
+        )
 
     # 7. Cobertura 100% Bidirecional de Planos e 63 Módulos na Matriz Reversa
     try:
@@ -526,12 +790,230 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
     if len(mod_pairs_found) != len(set(mod_pairs_found)):
         errors.append("matriz-módulos: pares (plano, módulo) duplicados na matriz reversa")
 
-    # 8. Paridade direta com o enum fechado de vereditos em AOS-AUTH-001.schema.json
+    # 8. Contratos AIDL (9 contratos, 10 restrições, 8 ausências deliberadas)
+    try:
+        aidl_rows = _parse_markdown_table(
+            matrix_content,
+            AIDL_CONTRACTS_BEGIN,
+            AIDL_CONTRACTS_END,
+            expected_columns=7,
+            label="AIDL-CONTRACTS-MATRIX",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        aidl_rows = []
+
+    aidl_names_found = [row[0].strip("`") for row in aidl_rows]
+    missing_aidl = sorted(set(REQUIRED_AIDL_CONTRACTS) - set(aidl_names_found))
+    if missing_aidl:
+        errors.append(f"matriz-aidl: contratos AIDL obrigatórios ausentes: {missing_aidl}")
+    if len(aidl_names_found) != len(set(aidl_names_found)):
+        errors.append("matriz-aidl: contratos AIDL duplicados")
+    for row in aidl_rows:
+        if row[6].strip("`") != "SPECIFIED_ONLY":
+            errors.append(f"matriz-aidl: contrato {row[0]} sem status SPECIFIED_ONLY ({row[6]!r})")
+
+    try:
+        constraint_rows = _parse_markdown_table(
+            matrix_content,
+            AIDL_CONSTRAINTS_BEGIN,
+            AIDL_CONSTRAINTS_END,
+            expected_columns=3,
+            label="AIDL-CONTRACT-CONSTRAINTS",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        constraint_rows = []
+
+    constraint_ids = [row[0].strip("`") for row in constraint_rows]
+    missing_constraints = sorted(set(REQUIRED_AIDL_CONSTRAINTS) - set(constraint_ids))
+    if missing_constraints:
+        errors.append(f"matriz-aidl-restrições: restrições ausentes: {missing_constraints}")
+
+    try:
+        absence_rows = _parse_markdown_table(
+            matrix_content,
+            AIDL_ABSENCES_BEGIN,
+            AIDL_ABSENCES_END,
+            expected_columns=4,
+            label="AIDL-DELIBERATE-ABSENCES",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        absence_rows = []
+
+    absences_found = {row[1].strip("`") for row in absence_rows}
+    missing_absences = [
+        item for item in REQUIRED_AIDL_DELIBERATE_ABSENCES if item not in absences_found
+    ]
+    if missing_absences:
+        errors.append(f"matriz-aidl-ausências: ausências deliberadas ausentes: {missing_absences}")
+    if len(absence_rows) != 8:
+        errors.append(
+            f"matriz-aidl-ausências: esperado exatamente 8 ausências deliberadas, encontrado {len(absence_rows)}"
+        )
+
+    # 9. 15 Superfícies AOSP (AOSP-S01..AOSP-S15)
+    try:
+        aosp_rows = _parse_markdown_table(
+            matrix_content,
+            AOSP_SURFACES_BEGIN,
+            AOSP_SURFACES_END,
+            expected_columns=6,
+            label="AOSP-SURFACES-MATRIX",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        aosp_rows = []
+
+    aosp_ids_found = [row[0].strip("`") for row in aosp_rows]
+    missing_aosp_ids = sorted(set(REQUIRED_AOSP_SURFACE_IDS) - set(aosp_ids_found))
+    if missing_aosp_ids:
+        errors.append(f"matriz-aosp: superfícies AOSP-S* ausentes: {missing_aosp_ids}")
+    if len(aosp_ids_found) != len(set(aosp_ids_found)):
+        errors.append("matriz-aosp: superfícies AOSP-S* duplicadas")
+    aosp_block_text = "\n".join(" | ".join(row) for row in aosp_rows)
+    for token in REQUIRED_AOSP_EXTENDED_TOKENS:
+        if token not in aosp_block_text:
+            errors.append(f"matriz-aosp: superfície/conceito AOSP obrigatório ausente: {token}")
+
+    # 10. 18 Classes de Evidência (EV-01..EV-18) e critérios para VERIFIED_IN_SCOPE
+    try:
+        ev_rows = _parse_markdown_table(
+            matrix_content,
+            EVIDENCE_BEGIN,
+            EVIDENCE_END,
+            expected_columns=5,
+            label="EVIDENCE-CLASSES-MATRIX",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        ev_rows = []
+
+    ev_ids_found = [row[0].strip("`") for row in ev_rows]
+    missing_ev = sorted(set(REQUIRED_EVIDENCE_CLASSES) - set(ev_ids_found))
+    if missing_ev:
+        errors.append(f"matriz-evidências: classes EV-* ausentes: {missing_ev}")
+    if len(ev_ids_found) != len(set(ev_ids_found)):
+        errors.append("matriz-evidências: classes EV-* duplicadas")
+    if "Critérios Explícitos para Promoção a `VERIFIED_IN_SCOPE`" not in matrix_content:
+        errors.append(
+            "matriz-evidências: seção de critérios explícitos para promoção a VERIFIED_IN_SCOPE ausente"
+        )
+
+    # 11. 13 Estados de Recuperação (UNINITIALIZED..QUARANTINED)
+    try:
+        rec_rows = _parse_markdown_table(
+            matrix_content,
+            RECOVERY_BEGIN,
+            RECOVERY_END,
+            expected_columns=9,
+            label="RECOVERY-STATES-MATRIX",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        rec_rows = []
+
+    rec_states_found = [row[0].strip("`") for row in rec_rows]
+    missing_rec = sorted(set(REQUIRED_RECOVERY_STATES) - set(rec_states_found))
+    if missing_rec:
+        errors.append(f"matriz-recuperação: estados de recuperação ausentes: {missing_rec}")
+    if len(rec_states_found) != 13 or len(rec_states_found) != len(set(rec_states_found)):
+        errors.append(
+            f"matriz-recuperação: esperado exatamente 13 estados únicos, encontrado {len(rec_states_found)}"
+        )
+    for row in rec_rows:
+        st_name = row[0].strip("`")
+        if (
+            not re.search(r"AND-I\d{2}", row[2])
+            or not re.search(r"AND-T\d{2}", row[3])
+            or not re.search(r"C\d{2}\.\d{2}", row[4])
+            or not re.search(r"AOSP-S\d{2}", row[5])
+            or not re.search(r"AND-NT-\d{3}", row[6])
+            or not re.search(r"EV-\d{2}", row[7])
+        ):
+            errors.append(f"matriz-recuperação: estado {st_name} com rastreabilidade incompleta")
+
+    # 12. 12 Regras de Cobertura (COV-01..COV-12)
+    try:
+        cov_rows = _parse_markdown_table(
+            matrix_content,
+            COVERAGE_BEGIN,
+            COVERAGE_END,
+            expected_columns=3,
+            label="COVERAGE-RULES-MATRIX",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        cov_rows = []
+
+    cov_ids_found = [row[0].strip("`") for row in cov_rows]
+    missing_cov = sorted(set(REQUIRED_COVERAGE_RULES) - set(cov_ids_found))
+    if missing_cov:
+        errors.append(f"matriz-cobertura: regras COV-* ausentes: {missing_cov}")
+
+    # 13. 15 Bloqueios de Rastreabilidade (AND-TR-B01..AND-TR-B15)
+    try:
+        tr_blk_rows = _parse_markdown_table(
+            matrix_content,
+            TR_BLOCKERS_BEGIN,
+            TR_BLOCKERS_END,
+            expected_columns=4,
+            label="TRACEABILITY-BLOCKERS-MATRIX",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        tr_blk_rows = []
+
+    tr_blk_ids = [row[0].strip("`") for row in tr_blk_rows]
+    missing_tr_blk = sorted(set(REQUIRED_TRACEABILITY_BLOCKERS) - set(tr_blk_ids))
+    if missing_tr_blk:
+        errors.append(f"matriz-bloqueios: bloqueios AND-TR-B* ausentes: {missing_tr_blk}")
+    for row in tr_blk_rows:
+        if row[3].strip("`") != "OPEN_BLOCKER":
+            errors.append(
+                f"matriz-bloqueios: bloqueio {row[0]} sem status OPEN_BLOCKER ({row[3]!r})"
+            )
+
+    # 14. Gates A-D (Gate C e Gate D explicitamente NOT_AUTHORIZED)
+    try:
+        gate_rows = _parse_markdown_table(
+            matrix_content,
+            GATES_BEGIN,
+            GATES_END,
+            expected_columns=5,
+            label="TRACEABILITY-GATES-MATRIX",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        gate_rows = []
+
+    gate_states = {row[0].strip("`"): row[4].strip("`") for row in gate_rows}
+    missing_gates = [g for g in REQUIRED_GATES if g not in gate_states]
+    if missing_gates:
+        errors.append(f"matriz-gates: gates obrigatórios ausentes: {missing_gates}")
+    for blocked_gate in ("Gate C", "Gate D"):
+        if gate_states.get(blocked_gate) != "NOT_AUTHORIZED":
+            errors.append(
+                f"matriz-gates: {blocked_gate} deve permanecer NOT_AUTHORIZED (encontrado {gate_states.get(blocked_gate)!r})"
+            )
+
+    # 15. Seções obrigatórias de auditoria, limitações conhecidas, regras de mudança e próximo artefato
+    for section_heading in (
+        "### 8.1 Auditoria",
+        "### 8.2 Limitações Conhecidas",
+        "### 8.3 Regras de Mudança",
+        "### 8.4 Próximo Artefato Recomendado",
+    ):
+        if section_heading not in matrix_content:
+            errors.append(f"matriz-governança: seção obrigatória ausente: {section_heading}")
+
+    # 16. Paridade direta com o enum fechado de vereditos em AOS-AUTH-001.schema.json
     aos_auth_verdicts = _load_aos_auth_decision_enum(repo_root)
     _check_aos_auth_verdict_parity("arquitetura", arch_content, aos_auth_verdicts, errors)
     _check_aos_auth_verdict_parity("matriz", matrix_content, aos_auth_verdicts, errors)
 
-    # 9. Proibição de seleção indevida de hardware/SoC e alegações falsas em ambos os docs
+    # 17. Proibição de seleção indevida de hardware/SoC e alegações falsas em ambos os docs
     _check_forbidden_claims_and_hardware("arquitetura", arch_content, errors)
     _check_forbidden_claims_and_hardware("matriz", matrix_content, errors)
 
@@ -592,13 +1074,11 @@ def test_fails_closed_when_invariant_removed_from_architecture_or_matrix(
     """Remover um invariante (ex.: AND-I07) da arquitetura ou da matriz deve falhar fechado."""
     arch_copy, matrix_copy = _clone_docs_to_tmp(tmp_path)
 
-    # Mutação 1: remoção na arquitetura
     arch_original = arch_copy.read_text(encoding="utf-8")
     arch_copy.write_text(arch_original.replace(removed_invariant, "REMOVED_INV"), encoding="utf-8")
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_android_arkhe_architecture_and_traceability(tmp_path)
 
-    # Restaura arquitetura e remove linha na matriz
     arch_copy.write_text(arch_original, encoding="utf-8")
     matrix_lines = [
         line
@@ -618,13 +1098,11 @@ def test_fails_closed_when_threat_removed_from_architecture_or_matrix(
     """Remover uma ameaça (ex.: AND-T14) da arquitetura ou da matriz deve falhar fechado."""
     arch_copy, matrix_copy = _clone_docs_to_tmp(tmp_path)
 
-    # Mutação 1: remoção na arquitetura
     arch_original = arch_copy.read_text(encoding="utf-8")
     arch_copy.write_text(arch_original.replace(removed_threat, "REMOVED_THR"), encoding="utf-8")
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_android_arkhe_architecture_and_traceability(tmp_path)
 
-    # Restaura arquitetura e remove linha na matriz
     arch_copy.write_text(arch_original, encoding="utf-8")
     matrix_lines = [
         line
@@ -694,6 +1172,8 @@ def test_fails_closed_when_hardware_target_is_selected(
         "IMPLEMENTATION_AUTHORIZED",
         "HOMOLOGATION_ESTABLISHED",
         "FREEZE_AUTHORIZED",
+        "GATE_C_AUTHORIZED",
+        "GATE_D_AUTHORIZED",
     ],
 )
 def test_fails_closed_on_false_compilation_or_homologation_claim(
@@ -707,6 +1187,82 @@ def test_fails_closed_on_false_compilation_or_homologation_claim(
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="alegação falsa/proibida"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("token_to_remove", "expected_error"),
+    [
+        (REQUIRED_MATRIX_VERDICT, "marcador/veredito/trava/axioma"),
+        ("Testes negativos = 28_DEFINED_NOT_RUN", "dimensões explícitas ausentes"),
+        ("Cobertura de código = NOT_APPLICABLE_NOT_IMPLEMENTED", "dimensões explícitas ausentes"),
+        ("VERIFIED_IN_SCOPE", "estados de rastreabilidade ausentes"),
+        (REQUIRED_NEXT_ARTIFACT, "marcador/veredito/trava/axioma"),
+        ("IDENTITY != AUTHORITY", "marcador/veredito/trava/axioma"),
+        ("TRANSPORT != AUTHORIZATION", "marcador/veredito/trava/axioma"),
+        ("IArkheUpdateCallback", "contratos AIDL obrigatórios ausentes"),
+        ("applyPayload", "ausências deliberadas ausentes"),
+        ("modificação de GKI", "ausências deliberadas ausentes"),
+        ("AOSP-S07", "superfícies AOSP-S\\* ausentes"),
+        ("EV-18", "classes EV-\\* ausentes"),
+        ("QUARANTINED", "estados de recuperação ausentes"),
+        ("COV-12", "regras COV-\\* ausentes"),
+        ("AND-TR-B15", "bloqueios AND-TR-B\\* ausentes"),
+    ],
+)
+def test_fails_closed_when_addendum_normative_element_removed(
+    tmp_path: Path,
+    token_to_remove: str,
+    expected_error: str,
+) -> None:
+    """Remover qualquer elemento normativo do adendo deve falhar fechado imediatamente."""
+    _, matrix_copy = _clone_docs_to_tmp(tmp_path)
+    mutated = matrix_copy.read_text(encoding="utf-8").replace(token_to_remove, "REMOVED_TOKEN")
+    matrix_copy.write_text(mutated, encoding="utf-8")
+    with pytest.raises(ValueError, match=expected_error):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+
+def test_fails_closed_when_negative_test_removed_or_marked_passed(tmp_path: Path) -> None:
+    """Remover AND-NT-014 ou marcá-lo falsamente como PASS deve falhar fechado."""
+    _, matrix_copy = _clone_docs_to_tmp(tmp_path)
+    original = matrix_copy.read_text(encoding="utf-8")
+
+    # Mutação 1: remover linha do catálogo de testes negativos
+    lines_without_nt = [
+        line for line in original.splitlines() if not line.startswith("| `AND-NT-014` |")
+    ]
+    matrix_copy.write_text("\n".join(lines_without_nt) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="testes negativos ausentes"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+    # Mutação 2: adulterar estado atual de NOT_RUN para PASS
+    mutated_pass = original.replace(
+        "| `EV-05`, `EV-10` | `NOT_RUN` |",
+        "| `EV-05`, `EV-10` | `PASS` |",
+        1,
+    )
+    matrix_copy.write_text(mutated_pass, encoding="utf-8")
+    with pytest.raises(ValueError, match="estado atual inválido"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+
+@pytest.mark.parametrize("gate_name", ["Gate C", "Gate D"])
+def test_fails_closed_when_gate_c_or_d_is_authorized(
+    tmp_path: Path,
+    gate_name: str,
+) -> None:
+    """Alterar Gate C ou Gate D de NOT_AUTHORIZED para READY_FOR_REVIEW deve falhar fechado."""
+    _, matrix_copy = _clone_docs_to_tmp(tmp_path)
+    lines = matrix_copy.read_text(encoding="utf-8").splitlines()
+    mutated_lines = [
+        line.replace("| `NOT_AUTHORIZED` |", "| `READY_FOR_REVIEW` |")
+        if line.startswith(f"| `{gate_name}` |")
+        else line
+        for line in lines
+    ]
+    matrix_copy.write_text("\n".join(mutated_lines) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=f"{gate_name} deve permanecer NOT_AUTHORIZED"):
         validate_android_arkhe_architecture_and_traceability(tmp_path)
 
 

@@ -1,0 +1,261 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-DURABLE-EXECUTION-001.schema.json",
+  "title": "AGI-GO-DURABLE-EXECUTION-001 — Envelope Mínimo de 14 Campos e Catálogo dos 18 Contratos Lógicos (v0.1)",
+  "description": "Especificação normativa fechada v0.1 (JSON Schema Draft 2020-12) do contrato AGI-GO-DURABLE-EXECUTION-001 para execução durável em Go no ecossistema Arkhe-OS. Esta versão fecha exclusivamente o Envelope Mínimo de 14 campos (fail-closed) e o catálogo canônico dos 18 contratos lógicos (AGI-GO-LC-01 a AGI-GO-LC-18), mantendo o mapeamento dos 13 estados externos para AOS-EFFECT-001 e as regras de reconciliação (I10) com AOS-RECOVERY-001 explicitamente diferidos para a emenda v0.2.",
+  "x-aos-contract": {
+    "contract_id": "AGI-GO-DURABLE-EXECUTION-001",
+    "version": "0.1.0-draft",
+    "scope": "v0.1: Envelope Mínimo de 14 campos e catálogo dos 18 contratos lógicos; mapeamento dos 13 estados externos para AOS-EFFECT-001 e regras de reconciliação (I10) diferidos para emenda v0.2.",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "promotion_requirement": "Promoção acima de SPECIFIED_DRAFT proibida apenas por schema; exige fechamento da emenda v0.2, suíte de conformidade executável e relatório de homologação válido (AOS-I20).",
+    "invariants": [
+      "AOS-I06",
+      "AOS-I07",
+      "AOS-I10",
+      "AOS-I11",
+      "AOS-I12",
+      "AOS-I18",
+      "AOS-I20"
+    ],
+    "deferred_to_v0_2": {
+      "status": "DEFERRED_TO_V0_2",
+      "external_state_mapping_count": 13,
+      "target_effect_contract": "AOS-EFFECT-001",
+      "reconciliation_invariant": "I10",
+      "target_recovery_contract": "AOS-RECOVERY-001",
+      "rationale": "A emenda v0.1 fecha estritamente o envelope mínimo de 14 campos e o catálogo dos 18 contratos lógicos, sem redefinir EffectState de AOS-EFFECT-001 nem antecipar regras de reconciliação I10."
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    },
+    "logical_contracts_catalog": [
+      {
+        "id": "AGI-GO-LC-01",
+        "slug": "WORKFLOW_EXECUTION_LIFECYCLE",
+        "domain": "orchestration",
+        "summary": "Ciclo de vida determinístico de workflows duráveis com transições persistidas em log append-only."
+      },
+      {
+        "id": "AGI-GO-LC-02",
+        "slug": "ACTIVITY_DISPATCH_AND_ISOLATION",
+        "domain": "execution",
+        "summary": "Despacho isolado de atividades com contexto tipado, limites de recursos e fronteira explícita de efeitos."
+      },
+      {
+        "id": "AGI-GO-LC-03",
+        "slug": "DETERMINISTIC_REPLAY_JOURNAL",
+        "domain": "persistence",
+        "summary": "Diário de eventos determinístico para replay fiel após reinício sem duplicação de efeitos colaterais."
+      },
+      {
+        "id": "AGI-GO-LC-04",
+        "slug": "DURABLE_TIMER_AND_SLEEP",
+        "domain": "scheduling",
+        "summary": "Temporizadores duráveis monotônicos ancorados no journal, resilientes a falhas e reinícios de processo."
+      },
+      {
+        "id": "AGI-GO-LC-05",
+        "slug": "SIGNAL_AND_QUERY_CHANNEL",
+        "domain": "messaging",
+        "summary": "Sinais assíncronos duráveis e consultas somente leitura sem mutação do histórico de execução."
+      },
+      {
+        "id": "AGI-GO-LC-06",
+        "slug": "IDEMPOTENCY_KEY_AND_DEDUP",
+        "domain": "idempotency",
+        "summary": "Chave lógica de idempotência estritamente distinta de envelope_id, impedindo reexecução cega."
+      },
+      {
+        "id": "AGI-GO-LC-07",
+        "slug": "LEASE_AND_FENCING_TOKEN",
+        "domain": "concurrency",
+        "summary": "Concessão de lease com época monotônica de fencing para bloquear workers obsoletos ou zumbis."
+      },
+      {
+        "id": "AGI-GO-LC-08",
+        "slug": "CHECKPOINT_AND_SNAPSHOT",
+        "domain": "persistence",
+        "summary": "Persistência atômica de checkpoints e snapshots versionados com digest criptográfico SHA-256."
+      },
+      {
+        "id": "AGI-GO-LC-09",
+        "slug": "RETRY_AND_BACKOFF_POLICY",
+        "domain": "resilience",
+        "summary": "Política explícita de retentativas com backoff limitado, proibindo retry cego em ações não idempotentes."
+      },
+      {
+        "id": "AGI-GO-LC-10",
+        "slug": "DEADLINE_AND_CANCELLATION",
+        "domain": "orchestration",
+        "summary": "Propagação cooperativa e fail-closed de prazos (context.Context) e cancelamentos de execução."
+      },
+      {
+        "id": "AGI-GO-LC-11",
+        "slug": "CHILD_WORKFLOW_LINEAGE",
+        "domain": "governance",
+        "summary": "Composição hierárquica de subworkflows preservando lineage_id e conservação de orçamento."
+      },
+      {
+        "id": "AGI-GO-LC-12",
+        "slug": "SAGA_COMPENSATION_BOUNDARY",
+        "domain": "compensation",
+        "summary": "Fronteira explícita de compensação para efeitos parciais sem mascarar PARTIAL como FAILED."
+      },
+      {
+        "id": "AGI-GO-LC-13",
+        "slug": "OUTBOX_DURABLE_INTENT",
+        "domain": "effect_boundary",
+        "summary": "Persistência durável da intenção em outbox transacional antes de qualquer despacho externo (AOS-I06)."
+      },
+      {
+        "id": "AGI-GO-LC-14",
+        "slug": "CAPABILITY_AUTHORIZATION_GATE",
+        "domain": "authority",
+        "summary": "Validação obrigatória de referência de autorização (AOS-AUTH-001) antes de efeitos externos (AOS-I07)."
+      },
+      {
+        "id": "AGI-GO-LC-15",
+        "slug": "EFFECT_LEDGER_COMPOSITION",
+        "domain": "effect_boundary",
+        "summary": "Composição por referência imutável com AOS-EFFECT-001 sem redefinir seus 16 estados canônicos."
+      },
+      {
+        "id": "AGI-GO-LC-16",
+        "slug": "RECOVERY_HANDOFF_BOUNDARY",
+        "domain": "recovery",
+        "summary": "Fronteira de entrega para reconciliação pós-falha em AOS-RECOVERY-001 (regras I10 diferidas para v0.2)."
+      },
+      {
+        "id": "AGI-GO-LC-17",
+        "slug": "CONTAINMENT_AND_KILL_SWITCH",
+        "domain": "safety",
+        "summary": "Contenção imediata e fail-closed diante de violação de política, partição de rede ou revogação de autoridade."
+      },
+      {
+        "id": "AGI-GO-LC-18",
+        "slug": "EVIDENCE_AND_AUDIT_TRAIL",
+        "domain": "audit",
+        "summary": "Trilha de auditoria verificável com digests SHA-256 de payload e precedência causal imutável."
+      }
+    ]
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "logical_contract_id",
+    "envelope_id",
+    "execution_id",
+    "task_id",
+    "lineage_id",
+    "idempotency_key",
+    "attempt",
+    "fencing_epoch",
+    "policy_version",
+    "auth_decision_ref",
+    "payload_digest",
+    "emitted_at_monotonic_ns"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "agi.go.durable.execution.v0.1",
+      "description": "Versão fechada do envelope mínimo de execução durável em Go (v0.1)."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AGI-GO-DURABLE-EXECUTION-001",
+      "description": "Identificador normativo do contrato de execução durável em Go."
+    },
+    "logical_contract_id": {
+      "type": "string",
+      "enum": [
+        "AGI-GO-LC-01",
+        "AGI-GO-LC-02",
+        "AGI-GO-LC-03",
+        "AGI-GO-LC-04",
+        "AGI-GO-LC-05",
+        "AGI-GO-LC-06",
+        "AGI-GO-LC-07",
+        "AGI-GO-LC-08",
+        "AGI-GO-LC-09",
+        "AGI-GO-LC-10",
+        "AGI-GO-LC-11",
+        "AGI-GO-LC-12",
+        "AGI-GO-LC-13",
+        "AGI-GO-LC-14",
+        "AGI-GO-LC-15",
+        "AGI-GO-LC-16",
+        "AGI-GO-LC-17",
+        "AGI-GO-LC-18"
+      ],
+      "description": "Identificador fechado de um dos 18 contratos lógicos do catálogo AGI-GO-DURABLE-EXECUTION-001."
+    },
+    "envelope_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único desta emissão de envelope; normativamente distinto de idempotency_key."
+    },
+    "execution_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único da execução durável (workflow ou run) à qual o envelope pertence."
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único da tarefa ou atividade endereçada dentro da execução durável."
+    },
+    "lineage_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador de linhagem causal e orçamentária do agente AGI."
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 16,
+      "pattern": ".*\\S.*",
+      "description": "Chave lógica de idempotência estável entre retentativas e estritamente distinta de envelope_id."
+    },
+    "attempt": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Número monotônico da tentativa de execução da tarefa (>= 1)."
+    },
+    "fencing_epoch": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Época monotônica de fencing do lease de execução (>= 1) para barrar workers zumbis."
+    },
+    "policy_version": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Versão da política de governança sob a qual o envelope foi validado."
+    },
+    "auth_decision_ref": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Referência imutável à decisão de autorização emitida sob AOS-AUTH-001."
+    },
+    "payload_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Resumo criptográfico SHA-256 canônico do payload vinculado a este envelope."
+    },
+    "emitted_at_monotonic_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Instante monotônico em nanossegundos da emissão do envelope durável."
+    }
+  }
+}

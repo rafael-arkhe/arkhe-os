@@ -1,0 +1,609 @@
+{
+  "schema_version": "aos.android17.id-registry.reconciliation.v0.1",
+  "contract_id": "ANDROID17-ID-REGISTRY-AND-RECONCILIATION-v0.1",
+  "version": "0.1.0",
+  "status": "SPECIFIED_DRAFT",
+  "repository": "rafael-arkhe/arkhe-os",
+  "canonical_loop_id": "atgpc2aVieE",
+  "description": "Registro canônico e mapa de reconciliação (fonte única de verdade) para todos os namespaces de identificadores dos contratos Android–Arkhe (invariantes, ameaças, testes negativos, testes positivos, bloqueios e 16 domínios de homologação). Desambigua AND-NT-001..AND-NT-020 (Bloqueio B08) em AND-DR-NT-001..AND-DR-NT-020 e reconcilia AND-B01..AND-B16 e AND-HD-01..AND-HD-16 <-> DOM-01..DOM-16 sem alterar device/arkhe/common/aidl/ nem schemas canônicos de dHi93Ie89Sc.",
+  "epistemic_locks": {
+    "device_target": "DEVICE_TARGET_NOT_SELECTED",
+    "implementation": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "gki_modification": "GKI_MODIFICATION_NOT_AUTHORIZED",
+    "boot_integration": "BOOT_INTEGRATION_NOT_AUTHORIZED",
+    "ota_modification": "OTA_MODIFICATION_NOT_AUTHORIZED",
+    "aidl_compilation": "AIDL_COMPILATION_NOT_RUN",
+    "homologation": "HOMOLOGATION_NOT_ESTABLISHED",
+    "freeze": "FREEZE_NOT_AUTHORIZED"
+  },
+  "mutation_boundaries": {
+    "read_only_canonical_loop": "dHi93Ie89Sc",
+    "untouched_paths": [
+      "device/arkhe/common/aidl/",
+      "docs/contracts/AOS-AUTH-001.schema.json",
+      "docs/contracts/AOS-EFFECT-001.schema.json",
+      "docs/contracts/AOS-RECOVERY-001.schema.json",
+      "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json"
+    ],
+    "consumer_guard_test": "tests/test_android17_cross_contract_id_registry.py"
+  },
+  "documents": {
+    "architecture": {
+      "doc_id": "ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md",
+      "role": "Especificação arquitetural pai (15 invariantes AND-I*, 28 ameaças AND-T*, 16 domínios AND-HD-*, 15 ADRs AND-ADR-*, 16 bloqueios AND-B*)."
+    },
+    "traceability_matrix": {
+      "doc_id": "ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1.md",
+      "role": "Matriz de rastreabilidade arquitetural; proprietária exclusiva de AND-NT-001..AND-NT-028, AIDL-R01..R10, AIDL-ABS-01..08, AOSP-S01..S15, COV-01..12 e AND-TR-B01..B15."
+    },
+    "binder_delegation_revocation": {
+      "doc_id": "ARKHE-ANDROID17-BINDER-IDENTITY-DELEGATION-AND-REVOCATION-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-BINDER-IDENTITY-DELEGATION-AND-REVOCATION-CONTRACT-v0.1.md",
+      "role": "Contrato de identidade Binder, delegação e revogação; proprietário exclusivo de ID-I01..ID-I07, AND-DR-NT-001..AND-DR-NT-020 (legado AND-NT-001..020) e B01..B12."
+    },
+    "homologation_protocol": {
+      "doc_id": "ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1.md",
+      "role": "Protocolo normativo de travamento QPR2, seleção agnóstica de hardware e homologação individual; proprietário de DOM-01..DOM-16 (reconciliados com AND-HD-01..16)."
+    },
+    "identity_binder_trust": {
+      "doc_id": "ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1.md",
+      "role": "Contrato de identidade e fronteira de confiança Binder; proprietário de AND-ID-I01..I12, AND-ID-T01..T18, AND-ID-P001..P010, AND-ID-N001..N018, BND-N001..N010 e AND-ID-B01..B15."
+    },
+    "phase1_integration": {
+      "doc_id": "ARKHE-ANDROID17-PHASE1-INTEGRATION-CONTRACTS-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-PHASE1-INTEGRATION-CONTRACTS-v0.1.md",
+      "role": "Contratos de integração Fase 1 Android 17 QPR2 + GKI; proprietário de A17-I01..I10, E1..E5 e A17-B01..B12."
+    },
+    "aidl_compilation_baseline": {
+      "doc_id": "ARKHE-ANDROID17-AIDL-CONTRACT-COMPILATION-BASELINE-v0.1",
+      "path": "docs/contracts/ARKHE-ANDROID17-AIDL-CONTRACT-COMPILATION-BASELINE-v0.1.md",
+      "role": "Baseline de compilação AIDL Android 17 QPR2; proprietário de AIDL-I01..I07, AIDL-C001..C018 e AIDL-N001..N006."
+    },
+    "qpr2_lock_device_gate": {
+      "doc_id": "ARKHE-OS-ANDROID17-QPR2-LOCK-AND-DEVICE-GATE-v0.1",
+      "path": "docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json",
+      "role": "Schema JSON Draft 2020-12 de lock de manifesto QPR2 e critérios agnósticos AND-DEV-CRIT-01..08."
+    }
+  },
+  "invariant_namespaces": [
+    {
+      "namespace_id": "AND-I",
+      "owner_doc": "architecture",
+      "pattern": "^AND-I(0[1-9]|1[0-5])$",
+      "count": 15,
+      "ids": [
+        "AND-I01", "AND-I02", "AND-I03", "AND-I04", "AND-I05",
+        "AND-I06", "AND-I07", "AND-I08", "AND-I09", "AND-I10",
+        "AND-I11", "AND-I12", "AND-I13", "AND-I14", "AND-I15"
+      ]
+    },
+    {
+      "namespace_id": "AND-ID-I",
+      "owner_doc": "identity_binder_trust",
+      "pattern": "^AND-ID-I(0[1-9]|1[0-2])$",
+      "count": 12,
+      "ids": [
+        "AND-ID-I01", "AND-ID-I02", "AND-ID-I03", "AND-ID-I04",
+        "AND-ID-I05", "AND-ID-I06", "AND-ID-I07", "AND-ID-I08",
+        "AND-ID-I09", "AND-ID-I10", "AND-ID-I11", "AND-ID-I12"
+      ]
+    },
+    {
+      "namespace_id": "ID-I",
+      "owner_doc": "binder_delegation_revocation",
+      "pattern": "^ID-I0[1-7]$",
+      "count": 7,
+      "ids": [
+        "ID-I01", "ID-I02", "ID-I03", "ID-I04", "ID-I05", "ID-I06", "ID-I07"
+      ]
+    },
+    {
+      "namespace_id": "A17-I",
+      "owner_doc": "phase1_integration",
+      "pattern": "^A17-I(0[1-9]|10)$",
+      "count": 10,
+      "ids": [
+        "A17-I01", "A17-I02", "A17-I03", "A17-I04", "A17-I05",
+        "A17-I06", "A17-I07", "A17-I08", "A17-I09", "A17-I10"
+      ]
+    },
+    {
+      "namespace_id": "AIDL-I",
+      "owner_doc": "aidl_compilation_baseline",
+      "pattern": "^AIDL-I0[1-7]$",
+      "count": 7,
+      "ids": [
+        "AIDL-I01", "AIDL-I02", "AIDL-I03", "AIDL-I04", "AIDL-I05", "AIDL-I06", "AIDL-I07"
+      ]
+    }
+  ],
+  "threat_namespaces": [
+    {
+      "namespace_id": "AND-T",
+      "owner_doc": "architecture",
+      "pattern": "^AND-T(0[1-9]|1[0-9]|2[0-8])$",
+      "count": 28,
+      "ids": [
+        "AND-T01", "AND-T02", "AND-T03", "AND-T04", "AND-T05", "AND-T06", "AND-T07",
+        "AND-T08", "AND-T09", "AND-T10", "AND-T11", "AND-T12", "AND-T13", "AND-T14",
+        "AND-T15", "AND-T16", "AND-T17", "AND-T18", "AND-T19", "AND-T20", "AND-T21",
+        "AND-T22", "AND-T23", "AND-T24", "AND-T25", "AND-T26", "AND-T27", "AND-T28"
+      ]
+    },
+    {
+      "namespace_id": "AND-ID-T",
+      "owner_doc": "identity_binder_trust",
+      "pattern": "^AND-ID-T(0[1-9]|1[0-8])$",
+      "count": 18,
+      "ids": [
+        "AND-ID-T01", "AND-ID-T02", "AND-ID-T03", "AND-ID-T04", "AND-ID-T05", "AND-ID-T06",
+        "AND-ID-T07", "AND-ID-T08", "AND-ID-T09", "AND-ID-T10", "AND-ID-T11", "AND-ID-T12",
+        "AND-ID-T13", "AND-ID-T14", "AND-ID-T15", "AND-ID-T16", "AND-ID-T17", "AND-ID-T18"
+      ]
+    }
+  ],
+  "negative_test_namespaces": [
+    {
+      "namespace_id": "AND-NT",
+      "owner_doc": "traceability_matrix",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AND-NT-0(0[1-9]|1[0-9]|2[0-8])$",
+      "count": 28,
+      "ids": [
+        "AND-NT-001", "AND-NT-002", "AND-NT-003", "AND-NT-004", "AND-NT-005", "AND-NT-006", "AND-NT-007",
+        "AND-NT-008", "AND-NT-009", "AND-NT-010", "AND-NT-011", "AND-NT-012", "AND-NT-013", "AND-NT-014",
+        "AND-NT-015", "AND-NT-016", "AND-NT-017", "AND-NT-018", "AND-NT-019", "AND-NT-020", "AND-NT-021",
+        "AND-NT-022", "AND-NT-023", "AND-NT-024", "AND-NT-025", "AND-NT-026", "AND-NT-027", "AND-NT-028"
+      ]
+    },
+    {
+      "namespace_id": "AND-DR-NT",
+      "owner_doc": "binder_delegation_revocation",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "reconciled_blocker_ref": "B08",
+      "pattern": "^AND-DR-NT-0(0[1-9]|1[0-9]|20)$",
+      "count": 20,
+      "ids": [
+        "AND-DR-NT-001", "AND-DR-NT-002", "AND-DR-NT-003", "AND-DR-NT-004", "AND-DR-NT-005",
+        "AND-DR-NT-006", "AND-DR-NT-007", "AND-DR-NT-008", "AND-DR-NT-009", "AND-DR-NT-010",
+        "AND-DR-NT-011", "AND-DR-NT-012", "AND-DR-NT-013", "AND-DR-NT-014", "AND-DR-NT-015",
+        "AND-DR-NT-016", "AND-DR-NT-017", "AND-DR-NT-018", "AND-DR-NT-019", "AND-DR-NT-020"
+      ],
+      "legacy_alias_map": {
+        "AND-DR-NT-001": "AND-NT-001",
+        "AND-DR-NT-002": "AND-NT-002",
+        "AND-DR-NT-003": "AND-NT-003",
+        "AND-DR-NT-004": "AND-NT-004",
+        "AND-DR-NT-005": "AND-NT-005",
+        "AND-DR-NT-006": "AND-NT-006",
+        "AND-DR-NT-007": "AND-NT-007",
+        "AND-DR-NT-008": "AND-NT-008",
+        "AND-DR-NT-009": "AND-NT-009",
+        "AND-DR-NT-010": "AND-NT-010",
+        "AND-DR-NT-011": "AND-NT-011",
+        "AND-DR-NT-012": "AND-NT-012",
+        "AND-DR-NT-013": "AND-NT-013",
+        "AND-DR-NT-014": "AND-NT-014",
+        "AND-DR-NT-015": "AND-NT-015",
+        "AND-DR-NT-016": "AND-NT-016",
+        "AND-DR-NT-017": "AND-NT-017",
+        "AND-DR-NT-018": "AND-NT-018",
+        "AND-DR-NT-019": "AND-NT-019",
+        "AND-DR-NT-020": "AND-NT-020"
+      },
+      "disambiguation_note": "Namespace disjunto atribuído ao Contrato de Delegação & Revogação Binder para eliminar colisão com AND-NT-001..AND-NT-028 da Matriz de Rastreabilidade Arquitetural (Bloqueio B08)."
+    },
+    {
+      "namespace_id": "AND-ID-N",
+      "owner_doc": "identity_binder_trust",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^AND-ID-N0(0[1-9]|1[0-8])$",
+      "count": 18,
+      "ids": [
+        "AND-ID-N001", "AND-ID-N002", "AND-ID-N003", "AND-ID-N004", "AND-ID-N005", "AND-ID-N006",
+        "AND-ID-N007", "AND-ID-N008", "AND-ID-N009", "AND-ID-N010", "AND-ID-N011", "AND-ID-N012",
+        "AND-ID-N013", "AND-ID-N014", "AND-ID-N015", "AND-ID-N016", "AND-ID-N017", "AND-ID-N018"
+      ]
+    },
+    {
+      "namespace_id": "BND-N",
+      "owner_doc": "identity_binder_trust",
+      "exclusive": true,
+      "status": "NOT_RUN",
+      "pattern": "^BND-N0(0[1-9]|10)$",
+      "count": 10,
+      "ids": [
+        "BND-N001", "BND-N002", "BND-N003", "BND-N004", "BND-N005",
+        "BND-N006", "BND-N007", "BND-N008", "BND-N009", "BND-N010"
+      ]
+    },
+    {
+      "namespace_id": "AIDL-N",
+      "owner_doc": "aidl_compilation_baseline",
+      "exclusive": true,
+      "status": "MIXED_STATIC_AND_NOT_RUN",
+      "pattern": "^AIDL-N00[1-6]$",
+      "count": 6,
+      "ids": [
+        "AIDL-N001", "AIDL-N002", "AIDL-N003", "AIDL-N004", "AIDL-N005", "AIDL-N006"
+      ]
+    }
+  ],
+  "positive_test_namespaces": [
+    {
+      "namespace_id": "AND-ID-P",
+      "owner_doc": "identity_binder_trust",
+      "count": 10,
+      "ids": [
+        "AND-ID-P001", "AND-ID-P002", "AND-ID-P003", "AND-ID-P004", "AND-ID-P005",
+        "AND-ID-P006", "AND-ID-P007", "AND-ID-P008", "AND-ID-P009", "AND-ID-P010"
+      ]
+    },
+    {
+      "namespace_id": "AIDL-C",
+      "owner_doc": "aidl_compilation_baseline",
+      "count": 18,
+      "ids": [
+        "AIDL-C001", "AIDL-C002", "AIDL-C003", "AIDL-C004", "AIDL-C005", "AIDL-C006",
+        "AIDL-C007", "AIDL-C008", "AIDL-C009", "AIDL-C010", "AIDL-C011", "AIDL-C012",
+        "AIDL-C013", "AIDL-C014", "AIDL-C015", "AIDL-C016", "AIDL-C017", "AIDL-C018"
+      ]
+    }
+  ],
+  "blocker_namespaces": {
+    "disjoint_namespaces": [
+      {
+        "namespace_id": "AND-B",
+        "owner_doc": "architecture",
+        "count": 16,
+        "ids": [
+          "AND-B01", "AND-B02", "AND-B03", "AND-B04", "AND-B05", "AND-B06", "AND-B07", "AND-B08",
+          "AND-B09", "AND-B10", "AND-B11", "AND-B12", "AND-B13", "AND-B14", "AND-B15", "AND-B16"
+        ]
+      },
+      {
+        "namespace_id": "AND-TR-B",
+        "owner_doc": "traceability_matrix",
+        "count": 15,
+        "ids": [
+          "AND-TR-B01", "AND-TR-B02", "AND-TR-B03", "AND-TR-B04", "AND-TR-B05",
+          "AND-TR-B06", "AND-TR-B07", "AND-TR-B08", "AND-TR-B09", "AND-TR-B10",
+          "AND-TR-B11", "AND-TR-B12", "AND-TR-B13", "AND-TR-B14", "AND-TR-B15"
+        ]
+      },
+      {
+        "namespace_id": "AND-ID-B",
+        "owner_doc": "identity_binder_trust",
+        "count": 15,
+        "ids": [
+          "AND-ID-B01", "AND-ID-B02", "AND-ID-B03", "AND-ID-B04", "AND-ID-B05",
+          "AND-ID-B06", "AND-ID-B07", "AND-ID-B08", "AND-ID-B09", "AND-ID-B10",
+          "AND-ID-B11", "AND-ID-B12", "AND-ID-B13", "AND-ID-B14", "AND-ID-B15"
+        ]
+      },
+      {
+        "namespace_id": "DR-B",
+        "owner_doc": "binder_delegation_revocation",
+        "local_prefix": "B",
+        "count": 12,
+        "ids": [
+          "B01", "B02", "B03", "B04", "B05", "B06",
+          "B07", "B08", "B09", "B10", "B11", "B12"
+        ]
+      },
+      {
+        "namespace_id": "A17-B",
+        "owner_doc": "phase1_integration",
+        "count": 12,
+        "ids": [
+          "A17-B01", "A17-B02", "A17-B03", "A17-B04", "A17-B05", "A17-B06",
+          "A17-B07", "A17-B08", "A17-B09", "A17-B10", "A17-B11", "A17-B12"
+        ]
+      }
+    ],
+    "and_b_reconciliation": [
+      {
+        "id": "AND-B01",
+        "architecture_title": "Fechamento da Matriz de Rastreabilidade Bidirecional",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B01"]
+      },
+      {
+        "id": "AND-B02",
+        "architecture_title": "Contratos de Integração Fase 1 (com.arkhe.android.update)",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B03", "A17-B04"]
+      },
+      {
+        "id": "AND-B03",
+        "architecture_title": "Baseline de Compilação AIDL",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B04", "A17-B02", "A17-B10"]
+      },
+      {
+        "id": "AND-B04",
+        "architecture_title": "Revisão Independente de Arquitetura",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [
+          {
+            "doc": "homologation_protocol",
+            "scoped_title": "Travamento determinístico do manifesto QPR2 (android17-qpr2-locked.xml + SHA-256)",
+            "status": "BLOCKED",
+            "canonical_architecture_equivalent": "AND-B05",
+            "related_blockers": ["A17-B09"]
+          },
+          {
+            "doc": "qpr2_lock_device_gate",
+            "scoped_title": "Lock determinístico do manifesto android17-qpr2-locked.xml e integridade SHA-256",
+            "status": "CONTRACT_SPECIFIED_FAIL_CLOSED",
+            "canonical_architecture_equivalent": "AND-B05",
+            "related_blockers": ["A17-B09"]
+          }
+        ],
+        "related_blockers": ["AND-TR-B01"]
+      },
+      {
+        "id": "AND-B05",
+        "architecture_title": "Pin Completo de Revisões AOSP 17 e Arkhe",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [
+          {
+            "doc": "homologation_protocol",
+            "scoped_title": "Seleção agnóstica de dispositivo (DEVICE_TARGET_NOT_SELECTED)",
+            "status": "BLOCKED",
+            "canonical_architecture_equivalent": "AND-B15",
+            "related_blockers": ["AND-TR-B14", "A17-B01"]
+          },
+          {
+            "doc": "qpr2_lock_device_gate",
+            "scoped_title": "Critérios agnósticos de seleção de dispositivo e trava DEVICE_TARGET_NOT_SELECTED",
+            "status": "CONTRACT_SPECIFIED_FAIL_CLOSED",
+            "canonical_architecture_equivalent": "AND-B15",
+            "related_blockers": ["AND-TR-B14", "A17-B01"]
+          }
+        ],
+        "related_blockers": ["A17-B09"]
+      },
+      {
+        "id": "AND-B06",
+        "architecture_title": "Validação do Grafo de Build Soong",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [
+          {
+            "doc": "homologation_protocol",
+            "scoped_title": "Perfil GKI/KMI sem modificação não autorizada",
+            "status": "BLOCKED",
+            "canonical_architecture_equivalent": "AND-B08",
+            "related_blockers": ["A17-B03", "AND-ID-B13"]
+          }
+        ],
+        "related_blockers": ["AND-TR-B05", "A17-B02"]
+      },
+      {
+        "id": "AND-B07",
+        "architecture_title": "Especificação Completa de Políticas system/sepolicy/",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [
+          {
+            "doc": "identity_binder_trust",
+            "scoped_title": "Identidade de chamador e fronteira de confiança Binder / AIDL no Android 17 (fechado no plano normativo)",
+            "status": "CLOSED_NORMATIVE_DRAFT_ONLY",
+            "canonical_architecture_equivalent": "AND-B07",
+            "related_blockers": ["AND-TR-B02", "AND-TR-B06", "AND-ID-B06"]
+          }
+        ],
+        "related_blockers": ["AND-TR-B06", "A17-B06"]
+      },
+      {
+        "id": "AND-B08",
+        "architecture_title": "Contrato de Não-Modificação GKI/KMI",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [],
+        "related_blockers": ["A17-B03", "AND-ID-B13"]
+      },
+      {
+        "id": "AND-B09",
+        "architecture_title": "Contrato de Proteção da Recuperação Nativa Android",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B07"]
+      },
+      {
+        "id": "AND-B10",
+        "architecture_title": "Especificação do Verificador Independente (P1)",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B09"]
+      },
+      {
+        "id": "AND-B11",
+        "architecture_title": "Arquitetura de Exclusão de Dados Pessoais em P7/P1",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B11"]
+      },
+      {
+        "id": "AND-B12",
+        "architecture_title": "Protocolo de Atestação e Limites de ro.boot.*",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B10", "A17-B08"]
+      },
+      {
+        "id": "AND-B13",
+        "architecture_title": "Matriz de Orçamentos e Quotas (P3)",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B12"]
+      },
+      {
+        "id": "AND-B14",
+        "architecture_title": "Autorização Formal de Implementação",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [],
+        "related_blockers": ["AND-TR-B13", "A17-B04"]
+      },
+      {
+        "id": "AND-B15",
+        "architecture_title": "Seleção Formal de Dispositivo/Variante/Firmware Alvo",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [
+          {
+            "doc": "homologation_protocol",
+            "scoped_title": "Preservação de recuperação nativa Android (AND-I07)",
+            "status": "BLOCKED",
+            "canonical_architecture_equivalent": "AND-B09",
+            "related_blockers": ["AND-TR-B07"]
+          },
+          {
+            "doc": "qpr2_lock_device_gate",
+            "scoped_title": "Especificação e matriz normativa do pacote de 16 domínios operacionais Android 17 QPR2",
+            "status": "DEFERRED_TO_PR2",
+            "canonical_architecture_equivalent": "AND-B16",
+            "related_blockers": ["AND-TR-B15"]
+          }
+        ],
+        "related_blockers": ["AND-TR-B14", "A17-B01", "AND-ID-B14", "B10"]
+      },
+      {
+        "id": "AND-B16",
+        "architecture_title": "Estabelecimento de Homologação e Congelamento",
+        "architecture_status": "OPEN_BLOCKER",
+        "scoped_reuses": [
+          {
+            "doc": "homologation_protocol",
+            "scoped_title": "Handoff e parecer independente AACA (AND-I12)",
+            "status": "BLOCKED",
+            "canonical_architecture_equivalent": "AND-B16",
+            "related_blockers": ["AND-B10", "AND-TR-B09", "AND-TR-B15"]
+          },
+          {
+            "doc": "qpr2_lock_device_gate",
+            "scoped_title": "Testes consumidores e fechamento fail-closed do pacote de 16 domínios Android 17 QPR2",
+            "status": "DEFERRED_TO_PR2",
+            "canonical_architecture_equivalent": "AND-B16",
+            "related_blockers": ["AND-TR-B15"]
+          }
+        ],
+        "related_blockers": ["AND-TR-B15", "A17-B12", "AND-ID-B15", "B12"]
+      }
+    ]
+  },
+  "homologation_domains_reconciliation": {
+    "architecture_namespace": {
+      "prefix": "AND-HD-",
+      "owner_doc": "architecture",
+      "count": 16,
+      "ids": [
+        "AND-HD-01", "AND-HD-02", "AND-HD-03", "AND-HD-04",
+        "AND-HD-05", "AND-HD-06", "AND-HD-07", "AND-HD-08",
+        "AND-HD-09", "AND-HD-10", "AND-HD-11", "AND-HD-12",
+        "AND-HD-13", "AND-HD-14", "AND-HD-15", "AND-HD-16"
+      ]
+    },
+    "homologation_protocol_namespace": {
+      "prefix": "DOM-",
+      "owner_doc": "homologation_protocol",
+      "count": 16,
+      "ids": [
+        "DOM-01", "DOM-02", "DOM-03", "DOM-04",
+        "DOM-05", "DOM-06", "DOM-07", "DOM-08",
+        "DOM-09", "DOM-10", "DOM-11", "DOM-12",
+        "DOM-13", "DOM-14", "DOM-15", "DOM-16"
+      ]
+    },
+    "mapping_rule": "Cobertura bidirecional 100% obrigatória (sobrejetiva em ambas as direções, zero domínios órfãos) entre os 16 domínios arquiteturais AND-HD-01..AND-HD-16 e os 16 domínios operacionais de homologação individual DOM-01..DOM-16.",
+    "dom_to_and_hd": [
+      {
+        "dom_id": "DOM-01",
+        "dom_title": "Integridade de Manifesto QPR2 e Reprodutibilidade",
+        "and_hd_ids": ["AND-HD-01", "AND-HD-02", "AND-HD-16"]
+      },
+      {
+        "dom_id": "DOM-02",
+        "dom_title": "Qualificação Agnóstica de Hardware e Tupla de Alvo",
+        "and_hd_ids": ["AND-HD-01", "AND-HD-16"]
+      },
+      {
+        "dom_id": "DOM-03",
+        "dom_title": "Conformidade de Kernel GKI e Estabilidade KMI",
+        "and_hd_ids": ["AND-HD-01", "AND-HD-03", "AND-HD-05"]
+      },
+      {
+        "dom_id": "DOM-04",
+        "dom_title": "Boot Verificado (AVB 2.0), dm-verity e Anti-Rollback",
+        "and_hd_ids": ["AND-HD-01", "AND-HD-03"]
+      },
+      {
+        "dom_id": "DOM-05",
+        "dom_title": "Atestação de Hardware e Identidade Criptográfica",
+        "and_hd_ids": ["AND-HD-01", "AND-HD-16"]
+      },
+      {
+        "dom_id": "DOM-06",
+        "dom_title": "Isolamento de system_ext e SELinux Enforcing",
+        "and_hd_ids": ["AND-HD-05"]
+      },
+      {
+        "dom_id": "DOM-07",
+        "dom_title": "Persistência de Estado e Integridade Pós-Reinício",
+        "and_hd_ids": ["AND-HD-09", "AND-HD-12"]
+      },
+      {
+        "dom_id": "DOM-08",
+        "dom_title": "Mediação Fail-Closed de Ações e Efeitos",
+        "and_hd_ids": ["AND-HD-07", "AND-HD-09"]
+      },
+      {
+        "dom_id": "DOM-09",
+        "dom_title": "Isolamento de Rede, Egress e Contenção de IPC/Binder",
+        "and_hd_ids": ["AND-HD-06", "AND-HD-14"]
+      },
+      {
+        "dom_id": "DOM-10",
+        "dom_title": "Estabilidade OOD, Retenção Longitudinal e Atualizações",
+        "and_hd_ids": ["AND-HD-02", "AND-HD-11", "AND-HD-13"]
+      },
+      {
+        "dom_id": "DOM-11",
+        "dom_title": "Kill Switch (P2) e Recuperação Nativa (AND-I07, AND-B15)",
+        "and_hd_ids": ["AND-HD-04", "AND-HD-08"]
+      },
+      {
+        "dom_id": "DOM-12",
+        "dom_title": "Telemetria Calibrada, Envelope Térmico e Energético",
+        "and_hd_ids": ["AND-HD-10", "AND-HD-11"]
+      },
+      {
+        "dom_id": "DOM-13",
+        "dom_title": "Proveniência Criptográfica, Recibos AFiR/MMR e Verificação Offline",
+        "and_hd_ids": ["AND-HD-16"]
+      },
+      {
+        "dom_id": "DOM-14",
+        "dom_title": "Bateria Adversarial e Resistência a Adulteração",
+        "and_hd_ids": ["AND-HD-08", "AND-HD-13", "AND-HD-14"]
+      },
+      {
+        "dom_id": "DOM-15",
+        "dom_title": "Governança, Supervisão Humana, LGPD e Privacidade",
+        "and_hd_ids": ["AND-HD-12", "AND-HD-15"]
+      },
+      {
+        "dom_id": "DOM-16",
+        "dom_title": "Integração Ponta a Ponta, Reprodução e Handoff AACA",
+        "and_hd_ids": ["AND-HD-16"]
+      }
+    ]
+  }
+}

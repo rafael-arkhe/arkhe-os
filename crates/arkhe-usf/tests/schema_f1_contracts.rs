@@ -3154,25 +3154,21 @@ fn test_aos_cp_cddl_sha256_and_binary_cbor_cose_fixtures_conformance() {
 
 /// Guardrail 1 — Teste consumidor/integração E2E *fail-closed* para os schemas normativos
 /// Draft 2020-12 (`AOS-IDENTITY-BINDING-001`, `AOS-CAUSALITY-001`, `AOS-INTENT-001`) e
-/// contratos canônicos unificados `P8`, `P7-HLC` e `P6` (`CrossPlaneDispatchGuard`) no `ExecutionBroker`.
+/// verificadores Rust `P8`, `P7-HLC` e `P6` no `ExecutionBroker`.
 #[test]
 fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
-    use arkhe_usf::canonical::sha256_digest;
-    use arkhe_usf::contracts::{
-        compute_aos_intent_k_idem, AosIntentV04, CausalFrontierRef, CausalOrderBasis,
-        CausalProofHlcV01, CrossPlaneDispatchGuard, IdentityBindingRecordV04,
-        IdentityBindingScopeKind, IdentityBindingVerificationState, IntentOutboxStatus,
-        SCHEMA_AOS_INTENT_V04, SCHEMA_CAUSAL_PROOF_HLC_V01, SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1,
-        SCHEMA_IDENTITY_BINDING_V04, USF_FREEZE_GATE_CODE,
-    };
     use arkhe_usf::execution_broker::{
-        compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
-        sign_approval_reference, AosDispatchRequest, ArkheCapability, DeterministicClock,
-        ExecutionBroker, ProcessStartIdentity,
+        compute_aos_intent_k_idem, AgiProtocolVerifier, AosCausalityRecord,
+        AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference,
+        CausalFrontierRef, CausalOrderBasis, EffectLedgerRef, ExecutionBroker, HybridLogicalClock,
+        IdempotencyKeyDerivation, IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus,
+        ProtocolIdentityClaim, ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord,
+        AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID,
+        AOS_CORE_EFFECT_CONTRACT_ID, AOS_IDENTITY_BINDING_CONTRACT_ID,
+        AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+        AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION,
     };
-    use ed25519_dalek::SigningKey;
     use std::path::PathBuf;
-    use std::sync::Arc;
 
     let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -3237,319 +3233,401 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
         Some(&Value::Bool(true))
     );
 
-    // 2. Instâncias canônicas únicas (`IdentityBindingRecordV04`, `CausalProofHlcV01`, `AosIntentV04`).
-    let observed_physical_ms = 1_798_500_000_000_u64;
-    let target_resource = "res-ledger-transfer-01";
-    let action_name = "transfer.execute";
-    let destination_id = "dest-juno-rpc-01";
-
-    let binding = IdentityBindingRecordV04 {
-        schema_version: SCHEMA_IDENTITY_BINDING_V04.to_string(),
+    // 2. Instâncias canônicas Rust para P8, P7-HLC e P6 + paridade com os schemas Draft 2020-12.
+    let binding = AosIdentityBindingRecord {
+        schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
+        contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
         binding_id: "bind-p8-e2e-0001".to_string(),
         canonical_agent_id: "arkhe:agent:broker-e2e-01".to_string(),
-        protocol_identity: "spiffe://arkhe.local/ns/ucf/sa/agent-e2e-01".to_string(),
-        trust_domain: "arkhe.local".to_string(),
-        scope_kind: IdentityBindingScopeKind::Scoped,
-        scope_id: "scope:ucf:ledger-transfer".to_string(),
-        allowed_target_resources: vec![target_resource.to_string()],
-        verification_state: IdentityBindingVerificationState::VerifiedInScope,
+        protocol_identities: vec![ProtocolIdentityClaim {
+            identity_type: ProtocolIdentityType::SpiffeX509Svid,
+            identity_value: "spiffe://arkhe.local/ns/ucf/sa/agent-e2e-01".to_string(),
+            verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
+            claim_issuer: "spiffe://arkhe.local/spire-server".to_string(),
+            trust_domain: "arkhe.local".to_string(),
+            validity_not_before_utc: "2026-12-29T00:00:00Z".to_string(),
+            validity_not_after_utc: "2026-12-30T00:00:00Z".to_string(),
+            artifact_digest: Some(
+                "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    .to_string(),
+            ),
+        }],
+        binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
         grants_arkhe_authority: false,
+        authority_token_ref: Some(AuthTokenReference {
+            auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
+            auth_decision_id: "dec-aos-p8-0001".to_string(),
+            auth_capability_id: "cap-aos-p8-0001".to_string(),
+            auth_decision_digest:
+                "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    .to_string(),
+        }),
+        workload_attestation_ref: Some("rats://verifier/evidence-p8-0001".to_string()),
+        device_attestation_ref: None,
         key_possession_proof_ref: "proof://pop/ed25519-p8-0001".to_string(),
+        binding_policy_id: "ucf-binding-policy-v1".to_string(),
+        binding_policy_version: "1.0.0".to_string(),
         binding_revocation_epoch: 5,
         issued_at_utc: "2026-12-29T12:00:00Z".to_string(),
         expires_at_utc: "2026-12-29T23:59:59Z".to_string(),
+        binding_scope: Some(arkhe_usf::contracts::IdentityBindingScope {
+            scope_kind: arkhe_usf::contracts::IdentityBindingScopeKind::Scoped,
+            scope_id: "scope:ucf:ledger-transfer-01".to_string(),
+            allowed_target_resources: vec!["res-ledger-transfer-01".to_string()],
+        }),
+        immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
     };
 
-    let causality = CausalProofHlcV01 {
-        schema_version: SCHEMA_CAUSAL_PROOF_HLC_V01.to_string(),
-        proof_id: "caus-p7-e2e-0001".to_string(),
+    let observed_physical_ms = 1_798_500_000_000_u64;
+    let causality = AosCausalityRecord {
+        schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
+        contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
+        causality_record_id: "caus-p7-e2e-0001".to_string(),
         event_ref: "evt-p7-e2e-0001".to_string(),
         consistency_domain: "arkhe.ucf.domain.primary".to_string(),
-        hlc_physical_component: observed_physical_ms,
-        hlc_logical_component: 1,
-        hlc_node_id: "node-ucf-01".to_string(),
-        max_physical_drift_ms: 500,
-        causal_parent_event_ids: vec!["evt-p7-e2e-0000".to_string()],
+        hlc: HybridLogicalClock {
+            hlc_physical_ms: observed_physical_ms,
+            hlc_logical_counter: 1,
+            hlc_node_id: "node-ucf-01".to_string(),
+            max_physical_drift_ms: 500,
+        },
         causal_frontier_ref: CausalFrontierRef {
             frontier_id: "frontier-primary-0001".to_string(),
-            frontier_digest: sha256_digest(b"arkhe-ucf-frontier-primary-0001"),
+            frontier_digest:
+                "blake3:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    .to_string(),
             replica_count: 3,
         },
+        causal_parent_event_ids: vec!["evt-p7-e2e-0000".to_string()],
         causal_order_basis: CausalOrderBasis::HlcAndParents,
+        trace_correlation: TraceCorrelation {
+            correlation_id: "corr-p7-0001".to_string(),
+            trace_id: "0123456789abcdef0123456789abcdef".to_string(),
+            span_id: "0123456789abcdef".to_string(),
+        },
         trace_correlation_implies_causal_order: false,
+        observed_wall_time_utc: Some("2026-12-29T12:00:01Z".to_string()),
+        immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
     };
 
     let k_idem_digest = compute_aos_intent_k_idem(
         "intent-p6-e2e-0001",
         "lineage-root-001",
-        target_resource,
-        action_name,
-        destination_id,
+        "res-ledger-transfer-01",
+        "transfer.execute",
+        "dest-juno-rpc-01",
     )
     .expect("cálculo determinístico de K_idem deve suceder");
-
-    let intent = AosIntentV04 {
-        schema_version: SCHEMA_AOS_INTENT_V04.to_string(),
+    let intent = AosIntentRecord {
+        schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
+        contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
         intent_id: "intent-p6-e2e-0001".to_string(),
         lineage_id: "lineage-root-001".to_string(),
-        target_resource: target_resource.to_string(),
-        action: action_name.to_string(),
-        destination_id: destination_id.to_string(),
-        k_idem_digest: k_idem_digest.clone(),
-        generation_epoch: 1,
-        fencing_token_id: "fence-p6-e2e-0001".to_string(),
-        outbox_status: IntentOutboxStatus::CommittedToOutbox,
-        durable_fsync_confirmed: true,
-        identity_binding_ref: binding.binding_id.clone(),
-        causality_proof_ref: causality.proof_id.clone(),
+        destination_id: "dest-juno-rpc-01".to_string(),
+        risk_tier: AosRiskTier::R3,
+        k_idem: IdempotencyKeyDerivation {
+            domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
+            intent_id: "intent-p6-e2e-0001".to_string(),
+            lineage_id: "lineage-root-001".to_string(),
+            target_resource_id: "res-ledger-transfer-01".to_string(),
+            target_action_id: "transfer.execute".to_string(),
+            destination_id: "dest-juno-rpc-01".to_string(),
+            k_idem_digest: k_idem_digest.clone(),
+        },
+        outbox_record: TransactionalOutboxRecord {
+            outbox_id: "outbox-p6-0001".to_string(),
+            local_tx_id: "tx-local-p6-0001".to_string(),
+            outbox_status: OutboxStatus::CommittedToOutbox,
+            atomic_with_local_state: true,
+            durable_fsync_confirmed: true,
+            committed_at_utc: "2026-12-29T12:00:02Z".to_string(),
+        },
+        identity_binding_ref: "bind-p8-e2e-0001".to_string(),
+        causality_record_ref: "caus-p7-e2e-0001".to_string(),
+        auth_decision_ref: "dec-aos-p8-0001".to_string(),
+        effect_ledger_ref: EffectLedgerRef {
+            effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
+            effect_intent_ref: "eff-intent-p6-0001".to_string(),
+        },
         redefines_effect_states: false,
+        fencing_guard: arkhe_usf::contracts::GenerationFencingGuard {
+            generation_epoch: 1,
+            fencing_token_id: "fence-p6-e2e-0001".to_string(),
+            fencing_scope_resource_id: "res-ledger-transfer-01".to_string(),
+            allow_stale_generation: false,
+        },
+        immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
     };
 
-    let guard = CrossPlaneDispatchGuard {
-        schema_version: SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1.to_string(),
-        freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
-        require_human_boundary: true,
-        identity_binding: binding.clone(),
-        causal_proof: causality.clone(),
-        intent: intent.clone(),
-    };
+    // Paridade estrutural de chaves raiz entre structs Rust e os 3 schemas fechados.
+    for (label, schema, instance) in [
+        (
+            "P8/AOS-IDENTITY-BINDING-001",
+            &p8_schema,
+            serde_json::to_value(&binding).unwrap(),
+        ),
+        (
+            "P7-HLC/AOS-CAUSALITY-001",
+            &p7_schema,
+            serde_json::to_value(&causality).unwrap(),
+        ),
+        (
+            "P6/AOS-INTENT-001",
+            &p6_schema,
+            serde_json::to_value(&intent).unwrap(),
+        ),
+    ] {
+        let schema_props: BTreeSet<&str> = schema["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let required: BTreeSet<&str> = schema["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        let instance_keys: BTreeSet<&str> = instance
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert!(
+            required.is_subset(&instance_keys),
+            "{label}: faltam campos obrigatórios no struct Rust"
+        );
+        assert!(
+            instance_keys.is_subset(&schema_props),
+            "{label}: struct Rust emitiu propriedade fora do schema fechado"
+        );
+    }
 
-    // Contratos canônicos são fechados na desserialização (deny_unknown_fields).
-    let mut binding_json = serde_json::to_value(&binding).unwrap();
-    binding_json["unknown_field"] = serde_json::json!(true);
-    assert!(serde_json::from_value::<IdentityBindingRecordV04>(binding_json).is_err());
-
-    let mut causality_json = serde_json::to_value(&causality).unwrap();
-    causality_json["unknown_field"] = serde_json::json!(true);
-    assert!(serde_json::from_value::<CausalProofHlcV01>(causality_json).is_err());
-
-    let mut intent_json = serde_json::to_value(&intent).unwrap();
-    intent_json["unknown_field"] = serde_json::json!(true);
-    assert!(serde_json::from_value::<AosIntentV04>(intent_json).is_err());
-
-    // 3. Execução E2E positiva no ExecutionBroker via porta única `dispatch_external_effect_guarded`.
-    let clock = Arc::new(DeterministicClock::with_physical_ms(
-        1_000,
-        observed_physical_ms,
-    ));
-    let broker_key = SigningKey::from_bytes(&[0x51; 32]);
-    let approver_key = SigningKey::from_bytes(&[0x52; 32]);
-    let mut broker = ExecutionBroker::with_signing_key(
-        "broker-p8-p7-p6-e2e",
-        "broker-ed25519-k51",
-        broker_key,
-        5,
-        clock,
-    );
-    broker.register_approver_key("approver-p9-k52", approver_key.verifying_key());
-
-    let mut cap = ArkheCapability {
-        capability_id: "cap-p8-p7-p6-e2e".to_string(),
-        capability_digest: String::new(),
-        issuer_id: "issuer.arkhe-os.p9".to_string(),
-        subject_id: "arkhe:agent:broker-e2e-01".to_string(),
-        target_resource: target_resource.to_string(),
-        allowed_actions: vec![action_name.to_string()],
-        max_uses: 16,
-        revocation_epoch: 5,
-        monotonic_deadline_ns: 10_000_000_000,
-        wall_clock_expires_at: "2099-01-01T00:00:00Z".to_string(),
-        max_wall_clock_skew_ns: 5_000_000_000,
-        parent_capability_id: None,
-        delegation_depth: 0,
-        max_delegation_depth: 1,
-        delegation_chain_digest: String::new(),
-    };
-    let cap_digest = compute_capability_digest(&cap).expect("digest de capacidade");
-    cap.capability_digest = cap_digest.clone();
-    cap.delegation_chain_digest = compute_delegation_chain_digest(None, &cap_digest);
+    // 3. Execução E2E positiva no ExecutionBroker.
+    let broker = ExecutionBroker::new("broker-p8-p7-p6-e2e", "seed-p8-p7-p6-e2e");
     broker
-        .register_capability(cap)
-        .expect("registrar capacidade no broker");
+        .advance_revocation_epoch(5)
+        .expect("avanço monotônico de revocation_epoch deve suceder");
 
-    let proc_id = ProcessStartIdentity {
-        pid: 8801,
-        start_time_ns: 500_000_000,
-        boot_id: "boot-p8-p7-p6-e2e".to_string(),
-        uid: 1000,
-        gid: 1000,
-        binary_hash: sha256_digest(b"/opt/arkhe/bin/usf-broker"),
-    };
-    let args = serde_json::json!({"amount": 100, "dest": destination_id});
-    let args_digest = compute_arguments_digest(&args).expect("digest dos argumentos");
-
-    let build_req = |req_id: &str, dec_id: &str, nonce: &str| {
-        let approval = sign_approval_reference(
-            req_id,
-            &args_digest,
-            target_resource,
-            action_name,
-            10_000_000_000,
-            "human.approver.p9",
-            "approver-p9-k52",
-            &approver_key,
+    let verified = broker
+        .verify_agi_protocol_envelope(
+            &binding,
+            &causality,
+            &intent,
+            observed_physical_ms,
+            arkhe_usf::contracts::USF_FREEZE_GATE_CODE,
         )
-        .expect("assinar aprovação P9");
-        let decision = broker
-            .issue_auth_decision(
-                "cap-p8-p7-p6-e2e",
-                dec_id,
-                req_id,
-                action_name,
-                &args,
-                nonce,
-                proc_id.clone(),
-                true,
-                Some(approval.clone()),
-            )
-            .expect("emitir decisão");
-        let dispatch = AosDispatchRequest {
-            contract_version: decision.contract_version.clone(),
-            request_id: decision.request_id.clone(),
-            decision_id: decision.decision_id.clone(),
-            capability_id: decision.capability_id.clone(),
-            capability_digest: decision.capability_digest.clone(),
-            revocation_epoch: decision.revocation_epoch,
-            nonce: decision.nonce.clone(),
-            target_resource: decision.target_resource.clone(),
-            action: decision.action.clone(),
-            arguments: args.clone(),
-            process_start_identity: proc_id.clone(),
-            approval_reference: Some(approval),
-        };
-        (decision, dispatch)
-    };
-
-    let (dec0, disp0) = build_req("req-e2e-0001", "dec-e2e-0001", "nonce-e2e-00000001");
-    let (res0, out0) = broker
-        .dispatch_external_effect_guarded(&dec0, &disp0, &proc_id, Some(&guard), || {
-            Ok(b"p8-p7-p6-ok".to_vec())
-        })
-        .expect("envelope canônico P9+P8+P7-HLC+P6 deve ser aceito pelo ExecutionBroker");
-    assert_eq!(res0.use_sequence_token, 1);
-    assert_eq!(out0.output_bytes, b"p8-p7-p6-ok");
+        .expect("envelope P8+P7-HLC+P6 canônico deve ser aceito pelo ExecutionBroker");
+    assert_eq!(verified.binding_id, "bind-p8-e2e-0001");
+    assert_eq!(verified.causality_record_id, "caus-p7-e2e-0001");
+    assert_eq!(verified.intent_id, "intent-p6-e2e-0001");
+    assert_eq!(verified.generation_epoch, 1);
     assert_eq!(
-        broker.last_causal_hlc("arkhe.ucf.domain.primary").unwrap(),
-        Some((observed_physical_ms, 1))
+        verified.freeze_gate,
+        arkhe_usf::contracts::USF_FREEZE_GATE_CODE
     );
+    assert_eq!(verified.k_idem_digest, k_idem_digest);
 
-    // 4. Bateria E2E negativa fail-closed — P8 (`IdentityBindingRecordV04`).
+    // 4. Bateria E2E negativa fail-closed — P8 (AOS-IDENTITY-BINDING-001).
     let mut p8_grants_authority = binding.clone();
     p8_grants_authority.grants_arkhe_authority = true;
     assert!(matches!(
-        p8_grants_authority.validate_for_target(target_resource, 5),
+        broker.verify_p8_identity_binding(&p8_grants_authority),
         Err(UsfError::PolicyDenied { .. })
     ));
 
     let mut p8_revoked = binding.clone();
-    p8_revoked.verification_state = IdentityBindingVerificationState::Revoked;
+    p8_revoked.binding_lifecycle_state = IdentityLifecycleState::Revoked;
     assert!(matches!(
-        p8_revoked.validate_for_target(target_resource, 5),
+        broker.verify_p8_identity_binding(&p8_revoked),
         Err(UsfError::PolicyDenied { .. })
     ));
 
-    let mut p8_not_verified = binding.clone();
-    p8_not_verified.verification_state = IdentityBindingVerificationState::Authenticated;
+    let mut p8_not_bound = binding.clone();
+    p8_not_bound.binding_lifecycle_state = IdentityLifecycleState::Authenticated;
     assert!(matches!(
-        p8_not_verified.validate_for_target(target_resource, 5),
+        broker.verify_p8_identity_binding(&p8_not_bound),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p8_without_auth = binding.clone();
+    p8_without_auth.authority_token_ref = None;
+    assert!(matches!(
+        broker.verify_p8_identity_binding(&p8_without_auth),
         Err(UsfError::PolicyDenied { .. })
     ));
 
     let mut p8_stale_epoch = binding.clone();
     p8_stale_epoch.binding_revocation_epoch = 4;
     assert!(matches!(
-        p8_stale_epoch.validate_for_target(target_resource, 5),
+        broker.verify_p8_identity_binding(&p8_stale_epoch),
         Err(UsfError::PolicyDenied { .. })
     ));
 
-    let mut p8_empty_resources = binding.clone();
-    p8_empty_resources.allowed_target_resources.clear();
+    let mut p8_empty_identities = binding.clone();
+    p8_empty_identities.protocol_identities.clear();
     assert!(matches!(
-        p8_empty_resources.validate_for_target(target_resource, 5),
+        broker.verify_p8_identity_binding(&p8_empty_identities),
         Err(UsfError::SchemaValidation { .. })
     ));
 
-    // 5. Bateria E2E negativa fail-closed — P7-HLC (`CausalProofHlcV01`).
+    // 5. Bateria E2E negativa fail-closed — P7-HLC (AOS-CAUSALITY-001).
+    // Regressão/duplicidade do HLC já aceito (observed_physical_ms, 1) deve falhar fechado.
     assert!(matches!(
-        causality.validate(Some((observed_physical_ms, 1)), observed_physical_ms),
+        broker.verify_p7_hlc_causality(&causality, observed_physical_ms),
         Err(UsfError::NonMonotonicSequence { .. })
     ));
 
     let mut p7_trace_as_order = causality.clone();
-    p7_trace_as_order.hlc_logical_component = 2;
+    p7_trace_as_order.hlc.hlc_logical_counter = 2;
     p7_trace_as_order.trace_correlation_implies_causal_order = true;
     assert!(matches!(
-        p7_trace_as_order.validate(Some((observed_physical_ms, 1)), observed_physical_ms),
+        broker.verify_p7_hlc_causality(&p7_trace_as_order, observed_physical_ms),
         Err(UsfError::PolicyDenied { .. })
     ));
 
     let mut p7_excessive_drift = causality.clone();
-    p7_excessive_drift.hlc_physical_component = observed_physical_ms + 501;
+    p7_excessive_drift.hlc.hlc_physical_ms = observed_physical_ms + 501;
     assert!(matches!(
-        p7_excessive_drift.validate(Some((observed_physical_ms, 1)), observed_physical_ms),
+        broker.verify_p7_hlc_causality(&p7_excessive_drift, observed_physical_ms),
         Err(UsfError::PolicyDenied { .. })
     ));
 
-    // 6. Bateria E2E negativa fail-closed — P6 (`AosIntentV04`).
+    let mut p7_bad_trace_id = causality.clone();
+    p7_bad_trace_id.hlc.hlc_logical_counter = 2;
+    p7_bad_trace_id.trace_correlation.trace_id = "NOT-VALID-HEX".to_string();
+    assert!(matches!(
+        broker.verify_p7_hlc_causality(&p7_bad_trace_id, observed_physical_ms),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 6. Bateria E2E negativa fail-closed — P6 (AOS-INTENT-001).
     let mut p6_redefines_effect = intent.clone();
     p6_redefines_effect.redefines_effect_states = true;
     assert!(matches!(
-        p6_redefines_effect.validate(1),
+        broker.verify_p6_intent_and_outbox(&p6_redefines_effect),
         Err(UsfError::PolicyDenied { .. })
     ));
 
     let mut p6_tampered_k_idem = intent.clone();
-    p6_tampered_k_idem.k_idem_digest = sha256_digest(b"arkhe-ucf-p6-tampered-k-idem");
+    p6_tampered_k_idem.k_idem.k_idem_digest =
+        "sha256:1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef".to_string();
     assert!(matches!(
-        p6_tampered_k_idem.validate(1),
+        broker.verify_p6_intent_and_outbox(&p6_tampered_k_idem),
         Err(UsfError::PolicyDenied { .. })
     ));
 
     let mut p6_no_fsync = intent.clone();
-    p6_no_fsync.durable_fsync_confirmed = false;
+    p6_no_fsync.outbox_record.durable_fsync_confirmed = false;
     assert!(matches!(
-        p6_no_fsync.validate(1),
+        broker.verify_p6_intent_and_outbox(&p6_no_fsync),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p6_non_atomic = intent.clone();
+    p6_non_atomic.outbox_record.atomic_with_local_state = false;
+    assert!(matches!(
+        broker.verify_p6_intent_and_outbox(&p6_non_atomic),
         Err(UsfError::PolicyDenied { .. })
     ));
 
     let mut p6_pending_outbox = intent.clone();
-    p6_pending_outbox.outbox_status = IntentOutboxStatus::PendingLocalTx;
+    p6_pending_outbox.outbox_record.outbox_status = OutboxStatus::PendingLocalTx;
     assert!(matches!(
-        p6_pending_outbox.validate(1),
+        broker.verify_p6_intent_and_outbox(&p6_pending_outbox),
         Err(UsfError::PolicyDenied { .. })
     ));
 
     // 7. Vinculação cruzada entre planos + atomicidade (falha em P6/cross-plane não avança HLC).
-    let mut next_guard_bad = guard.clone();
-    next_guard_bad.causal_proof.proof_id = "caus-p7-e2e-0002".to_string();
-    next_guard_bad.causal_proof.hlc_logical_component = 2;
-    next_guard_bad.intent.causality_proof_ref = "caus-p7-e2e-9999".to_string();
+    let mut next_causality = causality.clone();
+    next_causality.causality_record_id = "caus-p7-e2e-0002".to_string();
+    next_causality.hlc.hlc_logical_counter = 2;
 
-    let (dec1, disp1) = build_req("req-e2e-0002", "dec-e2e-0002", "nonce-e2e-00000002");
+    let mut mismatched_intent = intent.clone();
+    mismatched_intent.causality_record_ref = "caus-p7-e2e-9999".to_string();
     assert!(matches!(
-        broker.dispatch_external_effect_guarded(
-            &dec1,
-            &disp1,
-            &proc_id,
-            Some(&next_guard_bad),
-            || panic!("não deve executar quando costura P6->P7 está quebrada"),
+        broker.verify_agi_protocol_envelope(
+            &binding,
+            &next_causality,
+            &mismatched_intent,
+            observed_physical_ms,
+            arkhe_usf::contracts::USF_FREEZE_GATE_CODE,
         ),
         Err(UsfError::PolicyDenied { .. })
     ));
 
-    // Como a chamada anterior falhou, o watermark HLC (logical=2) não foi consumido e
+    // Como a chamada anterior falhou, o watermark HLC (logical_counter=2) não foi consumido e
     // a chamada corrigida com o mesmo HLC deve suceder.
-    let mut next_guard_ok = next_guard_bad;
-    next_guard_ok.intent.causality_proof_ref = "caus-p7-e2e-0002".to_string();
-    broker
-        .dispatch_external_effect_guarded(&dec1, &disp1, &proc_id, Some(&next_guard_ok), || {
-            Ok(b"p8-p7-p6-ok-2".to_vec())
-        })
+    let mut aligned_intent = intent.clone();
+    aligned_intent.causality_record_ref = "caus-p7-e2e-0002".to_string();
+    let verified_next = broker
+        .verify_agi_protocol_envelope(
+            &binding,
+            &next_causality,
+            &aligned_intent,
+            observed_physical_ms,
+            arkhe_usf::contracts::USF_FREEZE_GATE_CODE,
+        )
         .expect("envelope corrigido deve suceder sem poluição de watermark HLC por falha prévia");
-    assert_eq!(
-        broker.last_causal_hlc("arkhe.ucf.domain.primary").unwrap(),
-        Some((observed_physical_ms, 2))
+    assert_eq!(verified_next.hlc_logical_counter, 2);
+}
+
+#[test]
+fn ac_matrix_telemetry_rejects_trivial_placeholder_sha256_digests() {
+    use arkhe_usf::ac_matrix_telemetry::{
+        emit_live_ac_matrix_telemetry, DEFAULT_TELEMETRY_MAX_AGE_SECONDS,
+    };
+    use arkhe_usf::contracts::is_placeholder_sha256_digest;
+
+    let base_snapshot =
+        emit_live_ac_matrix_telemetry("2026-12-30T12:00:00Z", DEFAULT_TELEMETRY_MAX_AGE_SECONDS)
+            .expect("snapshot canônico vivo deve ser válido");
+    assert!(
+        !is_placeholder_sha256_digest(&base_snapshot.jcs_sha256),
+        "digest canônico real não pode ser classificado como placeholder"
     );
+
+    let placeholders = [
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    ];
+
+    for placeholder in placeholders {
+        assert!(
+            is_placeholder_sha256_digest(placeholder),
+            "placeholder trivial '{placeholder}' deve ser detectado"
+        );
+
+        let mut bad_evidence = base_snapshot.clone();
+        bad_evidence.ac_gates[0].evidence_digest = placeholder.to_string();
+        assert!(
+            matches!(
+                bad_evidence.validate(),
+                Err(UsfError::EpistemicViolation { .. })
+            ),
+            "ac_gates[0].evidence_digest placeholder '{placeholder}' deve falhar fechado com EpistemicViolation"
+        );
+
+        let mut bad_probe = base_snapshot.clone();
+        bad_probe.labs[0].probe_digest = placeholder.to_string();
+        assert!(
+            matches!(
+                bad_probe.validate(),
+                Err(UsfError::EpistemicViolation { .. })
+            ),
+            "labs[0].probe_digest placeholder '{placeholder}' deve falhar fechado com EpistemicViolation"
+        );
+
+        let mut bad_jcs = base_snapshot.clone();
+        bad_jcs.jcs_sha256 = placeholder.to_string();
+        assert!(
+            matches!(bad_jcs.validate(), Err(UsfError::EpistemicViolation { .. })),
+            "jcs_sha256 placeholder '{placeholder}' deve falhar fechado com EpistemicViolation"
+        );
+    }
 }
 
 #[test]

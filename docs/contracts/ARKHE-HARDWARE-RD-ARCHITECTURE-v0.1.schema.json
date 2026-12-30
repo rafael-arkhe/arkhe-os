@@ -1,0 +1,641 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1 — Contrato Raiz de Arquitetura de P&D de Hardware com Definições Embutidas de HSE, Metrologia/Calibração, Ensaio Independente e Proveniência/PI",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para a governança institucional de Fase 0 de P&D de hardware no Arkhe-OS, embutindo como $defs as especificações de segurança laboratorial (HSE — planos P2/P8), metrologia e calibração rastreável (plano P5), ensaio independente e reprodutibilidade (plano P6) e proveniência/propriedade intelectual (planos P1/P9). Compõe em modo estritamente somente leitura por $ref com AOS-PROVENANCE-001.schema.json (v0.4.0, cadeia AOS-EFFECT-HASH-1, proibição de autoverificação e separação integridade vs confiança), diferencia explicitamente travas físicas HSE do e-stop apenas em software (hardware_stop_sink_contract.rs em arkhe-chain) e bloqueia autovalidação bem como qualquer autoridade de aprovação ou mutação pelo AACA.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+    "version": "0.1.0",
+    "domain": "hardware-rd-architecture",
+    "phase": "PHASE_0",
+    "epistemic_status": "SPECIFIED",
+    "freeze_gate": "NOT_AUTHORIZED",
+    "planes_coupled": [
+      "P1",
+      "P2",
+      "P5",
+      "P6",
+      "P8",
+      "P9"
+    ],
+    "invariants": [
+      "HWRD-I01-PHASE0-GOVERNANCE-FREEZE-NOT-AUTHORIZED",
+      "HWRD-I02-HSE-PHYSICAL-INTERLOCK-BEYOND-SOFTWARE-ESTOP",
+      "HWRD-I03-METROLOGY-TRACEABLE-CALIBRATION-FAIL-CLOSED",
+      "HWRD-I04-INDEPENDENT-TESTING-NO-SELF-VALIDATION",
+      "HWRD-I05-PROVENANCE-IP-READONLY-AOS-COMPOSITION",
+      "HWRD-I06-AACA-READONLY-NO-AUTHORITY"
+    ],
+    "embedded_defs": [
+      "LaboratoryHseSafetySpec",
+      "MetrologyCalibrationSpec",
+      "IndependentTestingSpec",
+      "ProvenanceIpSpec"
+    ],
+    "boundary_rule": "Governança institucional de Fase 0 mantém freeze_gate_status=NOT_AUTHORIZED e authority_eligible=false; travas físicas HSE nunca podem ser substituídas por e-stop somente em software (hardware_stop_sink_contract.rs); calibração expirada falha fechado (FAIL_CLOSED_REJECT); autovalidação é estritamente proibida em todos os planos; AACA atua exclusivamente como READ_ONLY_OBSERVER sem autoridade de aprovação, dispensa ou mutação; proveniência compõe em modo somente leitura com AOS-PROVENANCE-001.schema.json.",
+    "reference_boundaries": {
+      "software_estop_contract_ref": "rafael-arkhe/arkhe-chain@63ca9af6a:kernel/arkhe-gate/tests/hardware_stop_sink_contract.rs",
+      "software_estop_substitutes_physical_hse": false
+    },
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "architecture_record_id",
+    "phase",
+    "freeze_gate_status",
+    "authority_boundary",
+    "hse_safety",
+    "metrology_calibration",
+    "independent_testing",
+    "provenance_ip",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_rd.architecture.v0.1",
+      "description": "Versão fechada do contrato raiz de arquitetura de P&D de hardware."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-RD-ARCHITECTURE-v0.1",
+      "description": "Identificador normativo imutável do contrato raiz."
+    },
+    "architecture_record_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável deste registro de arquitetura de P&D de hardware."
+    },
+    "phase": {
+      "type": "string",
+      "enum": [
+        "PHASE_0_SPECIFICATION",
+        "PHASE_1_BENCH_QUALIFICATION",
+        "PHASE_2_PILOT_FABRICATION"
+      ],
+      "description": "Fase do programa de P&D de hardware sujeita às travas de governança institucional."
+    },
+    "freeze_gate_status": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Invariante HWRD-I01: portão de congelamento permanece bloqueado (NOT_AUTHORIZED) no contrato raiz v0.1."
+    },
+    "authority_boundary": {
+      "$ref": "#/$defs/AuthorityBoundary",
+      "description": "Fronteira normativa de autoridade que mantém ActionGate como única autoridade de aprovação, AACA somente leitura e proibição estrita de autovalidação."
+    },
+    "hse_safety": {
+      "$ref": "#/$defs/LaboratoryHseSafetySpec",
+      "description": "Definição embutida de segurança laboratorial (HSE — planos P2/P8), exigindo travas físicas além do e-stop em software."
+    },
+    "metrology_calibration": {
+      "$ref": "#/$defs/MetrologyCalibrationSpec",
+      "description": "Definição embutida de metrologia e calibração rastreável (plano P5) com rejeição fail-closed de calibração expirada."
+    },
+    "independent_testing": {
+      "$ref": "#/$defs/IndependentTestingSpec",
+      "description": "Definição embutida de ensaio independente e reprodutibilidade (plano P6), bloqueando autovalidação e veredito pelo AACA."
+    },
+    "provenance_ip": {
+      "$ref": "#/$defs/ProvenanceIpSpec",
+      "description": "Definição embutida de proveniência e propriedade intelectual (planos P1/P9), compondo em modo somente leitura com AOS-PROVENANCE-001.schema.json."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito do registro de arquitetura."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "phase": {
+            "const": "PHASE_0_SPECIFICATION"
+          }
+        },
+        "required": [
+          "phase"
+        ]
+      },
+      "then": {
+        "properties": {
+          "independent_testing": {
+            "properties": {
+              "reproducibility_status": {
+                "const": "NOT_RUN"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "AuthorityBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Fronteira de autoridade fail-closed (HWRD-I04, HWRD-I06): bloqueia autovalidação e restringe AACA ao papel de observador somente leitura.",
+      "required": [
+        "authority_eligible",
+        "approving_authority",
+        "mutated_by",
+        "aaca_role",
+        "aaca_can_approve_or_mutate",
+        "self_validation_allowed"
+      ],
+      "properties": {
+        "authority_eligible": {
+          "type": "boolean",
+          "const": false,
+          "description": "Registros de P&D de hardware não concedem autoridade autônoma de execução ou liberação."
+        },
+        "approving_authority": {
+          "type": "string",
+          "const": "ActionGate",
+          "description": "Autoridade exclusiva de aprovação institucional; AACA e AGI.go são proibidos."
+        },
+        "mutated_by": {
+          "$ref": "#/$defs/Identifier",
+          "not": {
+            "enum": [
+              "AACA",
+              "AGI.go",
+              "SELF_VALIDATOR"
+            ]
+          },
+          "description": "Agente humano/institucional responsável pela atualização do registro; AACA, AGI.go e SELF_VALIDATOR são bloqueados."
+        },
+        "aaca_role": {
+          "type": "string",
+          "const": "READ_ONLY_OBSERVER",
+          "description": "Invariante HWRD-I06: AACA opera exclusivamente como observador somente leitura."
+        },
+        "aaca_can_approve_or_mutate": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I06: AACA não pode aprovar portões, dispensar requisitos nem mutar políticas."
+        },
+        "self_validation_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I04: autovalidação pela equipe produtora é estritamente proibida."
+        }
+      }
+    },
+    "LaboratoryHseSafetySpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Especificação embutida de segurança laboratorial (HSE — planos P2/P8). Distingue explicitamente travas físicas de segurança do e-stop apenas em software (hardware_stop_sink_contract.rs).",
+      "required": [
+        "plane_refs",
+        "hazard_classes",
+        "physical_estop_interlock_required",
+        "software_estop_only_sufficient",
+        "software_estop_reference",
+        "fail_closed_deenergize_on_interlock_fault",
+        "safety_officer_signoff_required",
+        "safety_officer_identity_ref",
+        "operator_identity_ref",
+        "self_signoff_allowed",
+        "aaca_hse_override_allowed",
+        "sop_document_digest",
+        "incident_containment_mode"
+      ],
+      "properties": {
+        "plane_refs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "P2",
+              "P8"
+            ]
+          },
+          "description": "Planos institucionais de HSE acoplados (P2/P8)."
+        },
+        "hazard_classes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "ELECTRICAL_HIGH_VOLTAGE",
+              "THERMAL_CRYOGENIC",
+              "OPTICAL_LASER",
+              "CHEMICAL_CLEANROOM",
+              "MECHANICAL_PRESSURE",
+              "RADIATION_NON_IONIZING"
+            ]
+          },
+          "description": "Classes de risco físico e laboratorial cobertas pelo procedimento operacional padrão (SOP)."
+        },
+        "physical_estop_interlock_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante HWRD-I02: intertravamento físico de parada de emergência (hardwired) é obrigatório."
+        },
+        "software_estop_only_sufficient": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I02: o e-stop em software (hardware_stop_sink_contract.rs) nunca substitui travas físicas HSE."
+        },
+        "software_estop_reference": {
+          "type": "string",
+          "const": "kernel/arkhe-gate/tests/hardware_stop_sink_contract.rs",
+          "description": "Referência normativa ao contrato de e-stop em software em arkhe-chain, cuja cobertura é estritamente complementar."
+        },
+        "fail_closed_deenergize_on_interlock_fault": {
+          "type": "boolean",
+          "const": true,
+          "description": "Qualquer falha no circuito de intertravamento deve desenergizar o aparato em modo fail-closed."
+        },
+        "safety_officer_signoff_required": {
+          "type": "boolean",
+          "const": true,
+          "description": "Liberação HSE exige assinatura formal de responsável de segurança independente."
+        },
+        "safety_officer_identity_ref": {
+          "$ref": "#/$defs/Identifier",
+          "not": {
+            "enum": [
+              "AACA",
+              "AGI.go"
+            ]
+          },
+          "description": "Identidade do responsável de segurança (HSE) distinta do operador e proibida para AACA/AGI.go."
+        },
+        "operator_identity_ref": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identidade do operador do experimento em bancada."
+        },
+        "self_signoff_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe que o operador emita autoliberação de segurança laboratorial."
+        },
+        "aaca_hse_override_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I06: AACA não possui autoridade para dispensar ou sobrepor travas HSE."
+        },
+        "sop_document_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável do procedimento operacional padrão (SOP) de HSE aprovado."
+        },
+        "incident_containment_mode": {
+          "type": "string",
+          "const": "FAIL_CLOSED_HALT",
+          "description": "Modo obrigatório de contenção diante de incidente ou desvio HSE."
+        }
+      }
+    },
+    "MetrologyCalibrationSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Especificação embutida de metrologia e calibração rastreável (plano P5) com orçamento de incerteza explícito e rejeição fail-closed de instrumentos vencidos.",
+      "required": [
+        "plane_refs",
+        "traceability_standard",
+        "calibration_certificate_id",
+        "calibration_certificate_digest",
+        "calibration_lab_identity_ref",
+        "calibrated_at_utc",
+        "calibration_valid_until_utc",
+        "expired_calibration_action",
+        "uncertainty_budget_declared",
+        "coverage_factor_k",
+        "expanded_uncertainty_spec",
+        "self_calibration_for_qualification_allowed",
+        "aaca_can_waive_calibration",
+        "uncalibrated_measurement_authority_eligible"
+      ],
+      "properties": {
+        "plane_refs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "const": "P5"
+          },
+          "description": "Plano institucional de metrologia e calibração (P5)."
+        },
+        "traceability_standard": {
+          "type": "string",
+          "enum": [
+            "SI_NMI_TRACEABLE",
+            "ISO_IEC_17025_ACCREDITED",
+            "NIST_INMETRO_TRACEABLE"
+          ],
+          "description": "Padrão metrológico reconhecido para rastreabilidade da cadeia de calibração."
+        },
+        "calibration_certificate_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador único do certificado de calibração vigente."
+        },
+        "calibration_certificate_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável do certificado de calibração."
+        },
+        "calibration_lab_identity_ref": {
+          "$ref": "#/$defs/Identifier",
+          "not": {
+            "enum": [
+              "AACA",
+              "AGI.go"
+            ]
+          },
+          "description": "Identidade do laboratório acreditado de calibração; AACA e AGI.go não podem certificar calibração."
+        },
+        "calibrated_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC (RFC 3339 estrito) da realização da calibração."
+        },
+        "calibration_valid_until_utc": {
+          "$ref": "#/$defs/UtcTimestamp",
+          "description": "Instante UTC (RFC 3339 estrito) de expiração da validade da calibração."
+        },
+        "expired_calibration_action": {
+          "type": "string",
+          "const": "FAIL_CLOSED_REJECT",
+          "description": "Invariante HWRD-I03: qualquer medição com calibração vencida deve ser rejeitada em modo fail-closed."
+        },
+        "uncertainty_budget_declared": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige declaração explícita do orçamento de incerteza metrológica (GUM)."
+        },
+        "coverage_factor_k": {
+          "type": "number",
+          "minimum": 1.0,
+          "maximum": 5.0,
+          "description": "Fator de abrangência k aplicado à incerteza padrão combinada (ex.: k=2.0 para ~95%)."
+        },
+        "expanded_uncertainty_spec": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Descrição quantitativa da incerteza expandida e das unidades SI associadas."
+        },
+        "self_calibration_for_qualification_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I04: autocalibração interna não substitui calibração acreditada para qualificação."
+        },
+        "aaca_can_waive_calibration": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I06: AACA não pode dispensar nem estender prazo de calibração."
+        },
+        "uncalibrated_measurement_authority_eligible": {
+          "type": "boolean",
+          "const": false,
+          "description": "Medições sem calibração válida nunca são elegíveis para qualificação ou decisão de autoridade."
+        }
+      }
+    },
+    "IndependentTestingSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Especificação embutida de ensaio independente e reprodutibilidade (plano P6), bloqueando autovalidação, substituição por simulação e emissão de veredito pelo AACA.",
+      "required": [
+        "plane_refs",
+        "test_protocol_id",
+        "test_protocol_digest",
+        "producer_team_identity_ref",
+        "independent_lab_identity_ref",
+        "self_validation_allowed",
+        "organizational_independence_verified",
+        "blind_sample_or_artifact_digest",
+        "reproducibility_status",
+        "aaca_observation_mode",
+        "aaca_can_issue_pass_verdict",
+        "simulation_substitutes_physical_test"
+      ],
+      "properties": {
+        "plane_refs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "const": "P6"
+          },
+          "description": "Plano institucional de ensaio independente (P6)."
+        },
+        "test_protocol_id": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identificador único do protocolo de ensaio independente."
+        },
+        "test_protocol_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável do protocolo de ensaio aprovado."
+        },
+        "producer_team_identity_ref": {
+          "$ref": "#/$defs/Identifier",
+          "description": "Identidade da equipe produtora do protótipo ou artefato de hardware."
+        },
+        "independent_lab_identity_ref": {
+          "$ref": "#/$defs/Identifier",
+          "not": {
+            "enum": [
+              "AACA",
+              "AGI.go"
+            ]
+          },
+          "description": "Identidade do laboratório ou equipe de ensaio independente, estritamente distinta de producer_team_identity_ref e bloqueada para AACA/AGI.go."
+        },
+        "self_validation_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I04: autovalidação pela equipe produtora é proibida."
+        },
+        "organizational_independence_verified": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirma separação organizacional verificada entre produtor e avaliador independente."
+        },
+        "blind_sample_or_artifact_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico da amostra cega ou artefato físico submetido ao ensaio independente."
+        },
+        "reproducibility_status": {
+          "type": "string",
+          "enum": [
+            "NOT_RUN",
+            "BENCH_PRELIMINARY",
+            "INDEPENDENTLY_REPRODUCED",
+            "REFUTED",
+            "INCONCLUSIVE_HOLD"
+          ],
+          "description": "Estado epistêmico da reprodutibilidade do ensaio; obrigatoriamente NOT_RUN em PHASE_0_SPECIFICATION."
+        },
+        "aaca_observation_mode": {
+          "type": "string",
+          "const": "READ_ONLY_OBSERVER",
+          "description": "Invariante HWRD-I06: AACA apenas observa evidências de ensaio em modo somente leitura."
+        },
+        "aaca_can_issue_pass_verdict": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I06: AACA não pode emitir veredito de aprovação ou homologação de ensaio."
+        },
+        "simulation_substitutes_physical_test": {
+          "type": "boolean",
+          "const": false,
+          "description": "Simulação numérica nunca substitui ensaio físico independente de hardware."
+        }
+      }
+    },
+    "ProvenanceIpSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Especificação embutida de proveniência e propriedade intelectual (planos P1/P9), compondo em modo estritamente somente leitura com AOS-PROVENANCE-001.schema.json.",
+      "required": [
+        "plane_refs",
+        "provenance",
+        "provenance_composition_mode",
+        "ip_license_profile",
+        "clean_room_ip_attestation_digest",
+        "third_party_ip_encumbered",
+        "export_control_reviewed",
+        "self_attestation_ip_clearance_allowed",
+        "aaca_can_grant_ip_clearance",
+        "bom_manifest_digest"
+      ],
+      "properties": {
+        "plane_refs": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P9"
+            ]
+          },
+          "description": "Planos institucionais de proveniência e propriedade intelectual (P1/P9)."
+        },
+        "provenance": {
+          "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+          "description": "Invariante HWRD-I05: composição somente leitura por $ref direto com AOS-PROVENANCE-001.schema.json (cadeia AOS-EFFECT-HASH-1, proibição de autoverificação e separação integridade vs confiança)."
+        },
+        "provenance_composition_mode": {
+          "type": "string",
+          "const": "READ_ONLY_REF",
+          "description": "Garante composição somente leitura sem redefinição ou mutação de AOS-PROVENANCE-001."
+        },
+        "ip_license_profile": {
+          "type": "string",
+          "enum": [
+            "OPEN_HARDWARE_CERN_OHL_S_V2",
+            "OPEN_HARDWARE_CERN_OHL_P_V2",
+            "APACHE_2_0_OR_MIT",
+            "PROPRIETARY_ESCROW_RESTRICTED"
+          ],
+          "description": "Perfil fechado de licenciamento e propriedade intelectual aplicável ao projeto de hardware."
+        },
+        "clean_room_ip_attestation_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico da atestação de origem limpa (clean-room) e titularidade de PI."
+        },
+        "third_party_ip_encumbered": {
+          "type": "boolean",
+          "description": "Declaração explícita sobre existência de restrições ou licenciamentos de PI de terceiros."
+        },
+        "export_control_reviewed": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirma revisão obrigatória de conformidade de controle de exportação e cadeia de suprimentos."
+        },
+        "self_attestation_ip_clearance_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I04: autoatestação de liberação de PI sem revisão independente é proibida."
+        },
+        "aaca_can_grant_ip_clearance": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante HWRD-I06: AACA não possui autoridade jurídica ou institucional para conceder liberação de PI."
+        },
+        "bom_manifest_digest": {
+          "$ref": "#/$defs/PrefixedDigest",
+          "description": "Digest criptográfico imutável da lista de materiais (BOM) vinculada à cadeia de proveniência."
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS.",
+      "required": [
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

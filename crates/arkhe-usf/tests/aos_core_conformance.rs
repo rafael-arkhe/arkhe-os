@@ -18,11 +18,15 @@ use std::thread;
 
 use arkhe_usf::canonical::sha256_digest;
 use arkhe_usf::contracts::{
-    compute_aos_intent_k_idem, AosIntentV04, CausalFrontierRef, CausalOrderBasis,
-    CausalProofHlcV01, CrossPlaneDispatchGuard, IdentityBindingRecordV04, IdentityBindingScopeKind,
-    IdentityBindingVerificationState, IntentOutboxStatus, SCHEMA_AOS_INTENT_V04,
-    SCHEMA_CAUSAL_PROOF_HLC_V01, SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1, SCHEMA_IDENTITY_BINDING_V04,
-    USF_FREEZE_GATE_CODE,
+    compute_aos_intent_k_idem, AgiProtocolDispatchEnvelope, AosCausalityRecord,
+    AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference, CausalFrontierRef,
+    CausalOrderBasis, EffectLedgerRef, GenerationFencingGuard, HybridLogicalClock,
+    IdempotencyKeyDerivation, IdentityBindingScope, IdentityBindingScopeKind,
+    IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim,
+    ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord, AOS_CAUSALITY_CONTRACT_ID,
+    AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID, AOS_CORE_EFFECT_CONTRACT_ID,
+    AOS_IDENTITY_BINDING_CONTRACT_ID, AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+    AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, USF_FREEZE_GATE_CODE,
 };
 use arkhe_usf::execution_broker::{
     compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
@@ -258,59 +262,115 @@ impl MaxUsesReservationContract for BrokerMaxUsesHarness {
                 destination_id,
             )
             .expect("derivação determinística de K_idem CP-B07");
-            let guard = CrossPlaneDispatchGuard {
-                schema_version: SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1.to_string(),
+            let guard = AgiProtocolDispatchEnvelope {
                 freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
                 require_human_boundary: true,
-                identity_binding: IdentityBindingRecordV04 {
-                    schema_version: SCHEMA_IDENTITY_BINDING_V04.to_string(),
+                observed_physical_ms: 10_000,
+                identity_binding: AosIdentityBindingRecord {
+                    schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
+                    contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
                     binding_id: binding_id.clone(),
                     canonical_agent_id: "subject.worker.cp_b07".to_string(),
-                    protocol_identity: "spiffe://arkhe.g0/ns/conformance/sa/worker".to_string(),
-                    trust_domain: "arkhe.g0".to_string(),
-                    scope_kind: IdentityBindingScopeKind::Scoped,
-                    scope_id: "scope:aos:cp-b07".to_string(),
-                    allowed_target_resources: vec!["effect:ledger-write".to_string()],
-                    verification_state: IdentityBindingVerificationState::VerifiedInScope,
+                    protocol_identities: vec![ProtocolIdentityClaim {
+                        identity_type: ProtocolIdentityType::SpiffeX509Svid,
+                        identity_value: "spiffe://arkhe.g0/ns/conformance/sa/worker".to_string(),
+                        verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
+                        claim_issuer: "spiffe://arkhe.g0/spire-server".to_string(),
+                        trust_domain: "arkhe.g0".to_string(),
+                        validity_not_before_utc: "2026-12-29T00:00:00Z".to_string(),
+                        validity_not_after_utc: "2027-01-01T00:00:00Z".to_string(),
+                        artifact_digest: Some(sha256_digest(b"spiffe-svid-cp-b07")),
+                    }],
+                    binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
                     grants_arkhe_authority: false,
+                    authority_token_ref: Some(AuthTokenReference {
+                        auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
+                        auth_decision_id: decision.decision_id.clone(),
+                        auth_capability_id: decision.capability_id.clone(),
+                        auth_decision_digest: sha256_digest(decision.decision_id.as_bytes()),
+                    }),
+                    workload_attestation_ref: Some("rats://verifier/cp-b07".to_string()),
+                    device_attestation_ref: None,
                     key_possession_proof_ref: "proof:ed25519:pop-cp-b07".to_string(),
+                    binding_policy_id: "ucf-binding-policy-cp-b07-v1".to_string(),
+                    binding_policy_version: "1.0.0".to_string(),
                     binding_revocation_epoch: 5,
                     issued_at_utc: "2026-12-29T00:00:00Z".to_string(),
                     expires_at_utc: "2027-01-01T00:00:00Z".to_string(),
+                    binding_scope: Some(IdentityBindingScope {
+                        scope_kind: IdentityBindingScopeKind::Scoped,
+                        scope_id: "scope:aos:cp-b07".to_string(),
+                        allowed_target_resources: vec!["effect:ledger-write".to_string()],
+                    }),
+                    immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
                 },
-                causal_proof: CausalProofHlcV01 {
-                    schema_version: SCHEMA_CAUSAL_PROOF_HLC_V01.to_string(),
-                    proof_id: proof_id.clone(),
+                causality: AosCausalityRecord {
+                    schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
+                    contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
+                    causality_record_id: proof_id.clone(),
                     event_ref: format!("evt-cp-b07-{idx:03}"),
                     consistency_domain: format!("domain.cp-b07.worker.{idx:03}"),
-                    hlc_physical_component: 10_000,
-                    hlc_logical_component: 1,
-                    hlc_node_id: "node-cp-b07-01".to_string(),
-                    max_physical_drift_ms: 500,
-                    causal_parent_event_ids: vec!["evt-cp-b07-root".to_string()],
+                    hlc: HybridLogicalClock {
+                        hlc_physical_ms: 10_000,
+                        hlc_logical_counter: 1,
+                        hlc_node_id: "node-cp-b07-01".to_string(),
+                        max_physical_drift_ms: 500,
+                    },
                     causal_frontier_ref: CausalFrontierRef {
                         frontier_id: "frontier-cp-b07-01".to_string(),
                         frontier_digest: sha256_digest(b"frontier-cp-b07-state"),
                         replica_count: 3,
                     },
+                    causal_parent_event_ids: vec!["evt-cp-b07-root".to_string()],
                     causal_order_basis: CausalOrderBasis::HlcAndParents,
+                    trace_correlation: TraceCorrelation {
+                        correlation_id: format!("corr-cp-b07-{idx:03}"),
+                        trace_id: "0123456789abcdef0123456789abcdef".to_string(),
+                        span_id: "0123456789abcdef".to_string(),
+                    },
                     trace_correlation_implies_causal_order: false,
+                    observed_wall_time_utc: Some("2026-12-29T12:00:01Z".to_string()),
+                    immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
                 },
-                intent: AosIntentV04 {
-                    schema_version: SCHEMA_AOS_INTENT_V04.to_string(),
-                    intent_id,
+                intent: AosIntentRecord {
+                    schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
+                    contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
+                    intent_id: intent_id.clone(),
                     lineage_id: lineage_id.to_string(),
-                    target_resource: "effect:ledger-write".to_string(),
-                    action: "commit".to_string(),
                     destination_id: destination_id.to_string(),
-                    k_idem_digest,
-                    generation_epoch: 1,
-                    fencing_token_id: "fence-cp-b07-gen-1".to_string(),
-                    outbox_status: IntentOutboxStatus::HandoffReady,
-                    durable_fsync_confirmed: true,
+                    risk_tier: AosRiskTier::R3,
+                    k_idem: IdempotencyKeyDerivation {
+                        domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
+                        intent_id,
+                        lineage_id: lineage_id.to_string(),
+                        target_resource_id: "effect:ledger-write".to_string(),
+                        target_action_id: "commit".to_string(),
+                        destination_id: destination_id.to_string(),
+                        k_idem_digest,
+                    },
+                    outbox_record: TransactionalOutboxRecord {
+                        outbox_id: format!("outbox-cp-b07-{idx:03}"),
+                        local_tx_id: format!("tx-cp-b07-{idx:03}"),
+                        outbox_status: OutboxStatus::HandoffReady,
+                        atomic_with_local_state: true,
+                        durable_fsync_confirmed: true,
+                        committed_at_utc: "2026-12-29T12:00:02Z".to_string(),
+                    },
                     identity_binding_ref: binding_id,
-                    causality_proof_ref: proof_id,
+                    causality_record_ref: proof_id,
+                    auth_decision_ref: decision.decision_id.clone(),
+                    effect_ledger_ref: EffectLedgerRef {
+                        effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
+                        effect_intent_ref: format!("eff-intent-cp-b07-{idx:03}"),
+                    },
                     redefines_effect_states: false,
+                    fencing_guard: GenerationFencingGuard {
+                        generation_epoch: 1,
+                        fencing_token_id: "fence-cp-b07-gen-1".to_string(),
+                        fencing_scope_resource_id: "effect:ledger-write".to_string(),
+                        allow_stale_generation: false,
+                    },
+                    immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
                 },
             };
             jobs.push((decision, dispatch, guard));
@@ -1066,6 +1126,7 @@ fn verify_arkheipc_frame(frame: &[u8]) -> Result<(PolyglotCborValue, [u8; 32]), 
 fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
     use arkhe_usf::canonical::{AosCborValue, DeterministicCbor, AOS_DEFAULT_MAX_CBOR_BYTES};
     use serde_json::Value;
+    use std::collections::BTreeSet;
     use std::path::Path;
 
     let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1074,15 +1135,26 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         .expect("falha ao resolver raiz do repositório");
 
     let corpus_path = repo_root.join("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json");
+    let fixture_manifest_path =
+        repo_root.join("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1/manifest.json");
     let adr_path = repo_root.join("docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md");
 
     let corpus_raw = std::fs::read_to_string(&corpus_path)
         .unwrap_or_else(|e| panic!("corpus ausente em {}: {e}", corpus_path.display()));
     let corpus: Value = serde_json::from_str(&corpus_raw).expect("JSON do corpus inválido");
+    let fixture_manifest_raw =
+        std::fs::read_to_string(&fixture_manifest_path).unwrap_or_else(|e| {
+            panic!(
+                "manifesto do pacote de 34 fixtures ausente em {}: {e}",
+                fixture_manifest_path.display()
+            )
+        });
+    let fixture_manifest: Value =
+        serde_json::from_str(&fixture_manifest_raw).expect("manifest.json do corpus inválido");
     let adr_text = std::fs::read_to_string(&adr_path)
         .unwrap_or_else(|e| panic!("ADR ausente em {}: {e}", adr_path.display()));
 
-    // 1. Verificar ADR-ARKHE-POLYGLOT-C14N-001 e política única Unicode 18.0.0 NFC (sem tabela duplicada).
+    // 1. Verificar ADR-ARKHE-POLYGLOT-C14N-001, política única Unicode 18.0.0 NFC e separação de namespaces/subperfis.
     for required_marker in [
         "ARKHE-CBOR-C14N-1",
         "AOS-CBOR-C14N-1",
@@ -1091,6 +1163,12 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         "18.0.0",
         "AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
         "ARKHE:POLYGLOT:FRAME:V1",
+        "POLY-CBOR-V001..V012",
+        "POLY-CBOR-N001..N011",
+        "POLY-CBOR-V012",
+        "CBOR-N002",
+        "int_only",
+        "int_or_tstr",
         STATUS_GENERATED_LOCAL,
     ] {
         assert!(
@@ -1102,6 +1180,16 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
     assert_eq!(
         corpus["corpus_id"].as_str(),
         Some("ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1")
+    );
+    assert_eq!(
+        corpus["vector_id_namespace"].as_str(),
+        Some("POLY-CBOR-*"),
+        "JSON plano legado deve declarar namespace explícito POLY-CBOR-*"
+    );
+    assert_eq!(
+        corpus["map_key_policy"].as_str(),
+        Some("int_or_tstr"),
+        "JSON plano legado deve declarar map_key_policy = int_or_tstr"
     );
     assert_eq!(
         corpus["epistemic_state"]["status"].as_str(),
@@ -1136,18 +1224,24 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         )
     );
 
-    // 2. Vetores positivos CBOR-V001..CBOR-V012.
+    let mut flat_corpus_ids: BTreeSet<String> = BTreeSet::new();
+
+    // 2. Vetores positivos POLY-CBOR-V001..POLY-CBOR-V012 com separação explícita de subperfil.
     let pos_vectors = corpus["cbor_positive_vectors"]
         .as_array()
         .expect("cbor_positive_vectors ausente");
     assert_eq!(
         pos_vectors.len(),
         12,
-        "esperados 12 vetores CBOR-V001..V012"
+        "esperados 12 vetores POLY-CBOR-V001..V012"
     );
     for (idx, vec_item) in pos_vectors.iter().enumerate() {
-        let expected_id = format!("CBOR-V{:03}", idx + 1);
+        let expected_id = format!("POLY-CBOR-V{:03}", idx + 1);
         assert_eq!(vec_item["id"].as_str(), Some(expected_id.as_str()));
+        assert!(
+            flat_corpus_ids.insert(expected_id.clone()),
+            "ID duplicado no JSON plano: {expected_id}"
+        );
         assert_eq!(vec_item["status"].as_str(), Some(STATUS_GENERATED_LOCAL));
         let raw = hex::decode(vec_item["cbor_hex"].as_str().expect("cbor_hex")).expect("hex");
         assert_eq!(
@@ -1164,32 +1258,58 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         polyglot_encode_value(&decoded, &mut reencoded, 0).expect("reencode");
         assert_eq!(reencoded, raw, "{expected_id}: divergência de round-trip");
 
-        // Relação ARKHE-CBOR-C14N-1 >= AOS-CBOR-C14N-1: vetores marcados AOS-CBOR-C14N-1
-        // devem ser aceitos também pelo decoder estrito de arkhe-usf::canonical.
-        if vec_item["profile"].as_str() == Some("AOS-CBOR-C14N-1") {
-            let aos_decoded = AosCborValue::decode_det_cbor(&raw, AOS_DEFAULT_MAX_CBOR_BYTES)
-                .unwrap_or_else(|e| panic!("{expected_id} deve passar em AOS-CBOR-C14N-1: {e}"));
-            assert_eq!(aos_decoded.encode_det_cbor().expect("aos reencode"), raw);
+        // Separação explícita de subperfil:
+        // - AOS-CBOR-C14N-1 (int_only): passa também no decoder estrito de arkhe-usf::canonical.
+        // - ARKHE-CBOR-C14N-1 (int_or_tstr, ex.: POLY-CBOR-V012): deve ser rejeitado em AOS-CBOR-C14N-1.
+        match vec_item["profile"].as_str() {
+            Some("AOS-CBOR-C14N-1") => {
+                let aos_decoded = AosCborValue::decode_det_cbor(&raw, AOS_DEFAULT_MAX_CBOR_BYTES)
+                    .unwrap_or_else(|e| {
+                        panic!("{expected_id} deve passar em AOS-CBOR-C14N-1: {e}")
+                    });
+                assert_eq!(aos_decoded.encode_det_cbor().expect("aos reencode"), raw);
+            }
+            Some("ARKHE-CBOR-C14N-1") => {
+                let aos_err = AosCborValue::decode_det_cbor(&raw, AOS_DEFAULT_MAX_CBOR_BYTES)
+                    .expect_err(&format!(
+                        "{expected_id} (chaves tstr ARKHE-CBOR-C14N-1) deve ser rejeitado no subperfil estrito AOS-CBOR-C14N-1"
+                    ));
+                assert!(
+                    aos_err.to_string().contains("ERR_AOS_NON_INTEGER_MAP_KEY"),
+                    "{expected_id}: esperado ERR_AOS_NON_INTEGER_MAP_KEY em AOS-CBOR-C14N-1, obtido {aos_err}"
+                );
+            }
+            other => panic!("{expected_id}: perfil/subperfil explícito inválido: {other:?}"),
         }
     }
 
-    // 3. Vetores negativos CBOR-N001..CBOR-N011.
+    // 3. Vetores negativos POLY-CBOR-N001..POLY-CBOR-N011 no modo ARKHE-CBOR-C14N-1.
     let neg_vectors = corpus["cbor_negative_vectors"]
         .as_array()
         .expect("cbor_negative_vectors ausente");
     assert_eq!(
         neg_vectors.len(),
         11,
-        "esperados 11 vetores CBOR-N001..N011"
+        "esperados 11 vetores POLY-CBOR-N001..N011"
     );
     for (idx, vec_item) in neg_vectors.iter().enumerate() {
-        let expected_id = format!("CBOR-N{:03}", idx + 1);
+        let expected_id = format!("POLY-CBOR-N{:03}", idx + 1);
         assert_eq!(vec_item["id"].as_str(), Some(expected_id.as_str()));
+        assert_eq!(
+            vec_item["profile"].as_str(),
+            Some("ARKHE-CBOR-C14N-1"),
+            "{expected_id} deve declarar explicitamente profile = ARKHE-CBOR-C14N-1"
+        );
+        assert!(
+            flat_corpus_ids.insert(expected_id.clone()),
+            "ID duplicado no JSON plano: {expected_id}"
+        );
         assert_eq!(vec_item["status"].as_str(), Some(STATUS_GENERATED_LOCAL));
         let expected_err = vec_item["expected_error"].as_str().unwrap();
         let raw = hex::decode(vec_item["cbor_hex"].as_str().unwrap()).expect("hex");
         if vec_item["schema_check"].as_str() == Some("require_int_field_1") {
-            let val = decode_polyglot_cbor(&raw).expect("CBOR-N011 é CBOR válido antes do schema");
+            let val =
+                decode_polyglot_cbor(&raw).expect("POLY-CBOR-N011 é CBOR válido antes do schema");
             let field_res = match val {
                 PolyglotCborValue::Map(entries) => entries
                     .into_iter()
@@ -1217,6 +1337,68 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
             );
         }
     }
+
+    // 3b. Separação explícita de namespace e subperfil contra o pacote de 34 fixtures (CBOR-N002 vs POLY-CBOR-V012).
+    let fixture_entries = fixture_manifest["fixtures"]
+        .as_array()
+        .expect("fixtures ausente em manifest.json");
+    assert_eq!(
+        fixture_entries.len(),
+        34,
+        "manifest.json do pacote de fixtures deve listar 34 itens"
+    );
+    let mut fixture_pkg_ids: BTreeSet<String> = BTreeSet::new();
+    let mut cbor_n002_entry: Option<&Value> = None;
+    for fx in fixture_entries {
+        let fid = fx["id"].as_str().expect("fixture.id ausente");
+        assert!(
+            fixture_pkg_ids.insert(fid.to_string()),
+            "ID duplicado no pacote de 34 fixtures: {fid}"
+        );
+        if fid == "CBOR-N002" {
+            cbor_n002_entry = Some(fx);
+        }
+    }
+    let collisions: Vec<&String> = flat_corpus_ids.intersection(&fixture_pkg_ids).collect();
+    assert!(
+        collisions.is_empty(),
+        "colisão de namespace proibida entre JSON plano (POLY-CBOR-*) e pacote de 34 fixtures (CBOR-*): {collisions:?}"
+    );
+    let cbor_n002 = cbor_n002_entry.expect("CBOR-N002 ausente no pacote de 34 fixtures");
+    assert_eq!(
+        cbor_n002["subprofile"].as_str(),
+        Some("AOS-CBOR-C14N-1"),
+        "CBOR-N002 deve ser marcado explicitamente no subperfil AOS-CBOR-C14N-1"
+    );
+    assert_eq!(
+        cbor_n002["map_key_policy"].as_str(),
+        Some("int_only"),
+        "CBOR-N002 deve declarar map_key_policy = int_only"
+    );
+    assert_eq!(
+        fixture_manifest
+            .pointer("/normative_amendments/CBOR-N002/subprofile")
+            .and_then(Value::as_str),
+        Some("AOS-CBOR-C14N-1")
+    );
+    let cbor_n002_bytes =
+        hex::decode(cbor_n002["hex"].as_str().expect("CBOR-N002.hex")).expect("CBOR-N002 hex");
+    let cbor_n002_aos_err =
+        AosCborValue::decode_det_cbor(&cbor_n002_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)
+            .expect_err("CBOR-N002 deve ser rejeitado no subperfil AOS-CBOR-C14N-1");
+    assert!(
+        cbor_n002_aos_err
+            .to_string()
+            .contains("ERR_AOS_NON_INTEGER_MAP_KEY"),
+        "CBOR-N002 em AOS-CBOR-C14N-1 deve falhar com ERR_AOS_NON_INTEGER_MAP_KEY, obtido {cbor_n002_aos_err}"
+    );
+    let cbor_n002_poly = decode_polyglot_cbor(&cbor_n002_bytes).expect(
+        "CBOR-N002 ({'a': 1}) é CBOR válido no superconjunto ARKHE-CBOR-C14N-1 (chaves int | tstr)",
+    );
+    let mut cbor_n002_reencoded = Vec::new();
+    polyglot_encode_value(&cbor_n002_poly, &mut cbor_n002_reencoded, 0)
+        .expect("reencode CBOR-N002");
+    assert_eq!(cbor_n002_reencoded, cbor_n002_bytes);
 
     // 4. Golden vector ARKHE-CBOR-C14N-1 de exatamente 289 bytes.
     let g289 = &corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"];

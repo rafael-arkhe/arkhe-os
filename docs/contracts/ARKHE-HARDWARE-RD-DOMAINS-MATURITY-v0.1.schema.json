@@ -1,0 +1,1191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/hardware-rd/v0.1/ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1.schema.json",
+  "title": "ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1 — Matriz Normativa de Domínios Científico-Tecnológicos, Maturidade H0–H6 e Fases 0–5 de P&D de Hardware",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) formalizando os 5 domínios científico-tecnológicos de P&D de Hardware (H01–H05), os 7 estados de maturidade (H0 RESEARCH até H6 INDUSTRIALLY_VALIDATED), as 6 fases de implantação (Fase 0 até Fase 5) e as 10 trilhas de verificação por domínio no Arkhe-OS. Impõe separação fail-closed entre pesquisa computacional/simulada (disciplina VVUQ de arkhe-chain/python/reality_compiler/ir_contracts.py), ensaio físico e metrológico independente e validação industrial, além de fronteiras explícitas de não-duplicação frente aos loops irmãos.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1",
+    "version": "0.1.0",
+    "domain": "hardware-rd-domains-maturity",
+    "epistemic_status": "SPECIFIED",
+    "invariants": [
+      "HRD-I01-CLOSED-FIVE-DOMAINS-H01-H05",
+      "HRD-I02-CLOSED-SEVEN-MATURITY-STATES-H0-H6",
+      "HRD-I03-CLOSED-SIX-DEPLOYMENT-PHASES-0-5",
+      "HRD-I04-TEN-VERIFICATION-TRACKS-PER-DOMAIN",
+      "HRD-I05-COMPUTATIONAL-BOUNDARY-FAIL-CLOSED",
+      "HRD-I06-PHASE-0-BLOCKS-PHYSICAL-AND-INDUSTRIAL-GATES",
+      "HRD-I07-MONOTONIC-TRANSITION-NO-SILENT-SKIP",
+      "HRD-I08-INDEPENDENT-METROLOGY-AND-NO-SELF-VERIFICATION",
+      "HRD-I09-VVUQ-REALITY-IR-DISCIPLINE-ALIGNMENT",
+      "HRD-I10-SIBLING-LOOPS-BOUNDARY-NON-DUPLICATION"
+    ],
+    "domains": {
+      "H01": {
+        "code": "H01",
+        "name": "Computing Hardware",
+        "description": "Arquiteturas de computação, aceleradores, memória, interconexão elétrica/empacotamento avançado e sistemas computacionais físicos.",
+        "verification_tracks": [
+          "VT01_SPECIFICATION_AND_BOUNDARY_AUDIT",
+          "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY",
+          "VT03_NUMERICAL_VVUQ_CONVERGENCE",
+          "VT04_PROVENANCE_AND_REPRODUCIBILITY",
+          "VT05_BENCH_PROTOTYPE_CHARACTERIZATION",
+          "VT06_INDEPENDENT_ACCREDITED_METROLOGY",
+          "VT07_ENVIRONMENTAL_AND_RELIABILITY_STRESS",
+          "VT08_SAFETY_CONTAINMENT_AND_FAILURE_MODES",
+          "VT09_PILOT_LOT_YIELD_AND_PROCESS_CONTROL",
+          "VT10_INDUSTRIAL_STANDARDS_AND_SUPPLY_AUDIT"
+        ]
+      },
+      "H02": {
+        "code": "H02",
+        "name": "Battery & Energy Storage",
+        "description": "Células eletroquímicas, eletrólitos, gestão térmica, BMS, segurança contra fuga térmica e sistemas de armazenamento de energia.",
+        "verification_tracks": [
+          "VT01_SPECIFICATION_AND_BOUNDARY_AUDIT",
+          "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY",
+          "VT03_NUMERICAL_VVUQ_CONVERGENCE",
+          "VT04_PROVENANCE_AND_REPRODUCIBILITY",
+          "VT05_BENCH_PROTOTYPE_CHARACTERIZATION",
+          "VT06_INDEPENDENT_ACCREDITED_METROLOGY",
+          "VT07_ENVIRONMENTAL_AND_RELIABILITY_STRESS",
+          "VT08_SAFETY_CONTAINMENT_AND_FAILURE_MODES",
+          "VT09_PILOT_LOT_YIELD_AND_PROCESS_CONTROL",
+          "VT10_INDUSTRIAL_STANDARDS_AND_SUPPLY_AUDIT"
+        ]
+      },
+      "H03": {
+        "code": "H03",
+        "name": "Photovoltaics & Solar Energy",
+        "description": "Células fotovoltaicas, módulos solares, eficiência quântica externa, estabilidade foto-térmica e sistemas de conversão solar.",
+        "verification_tracks": [
+          "VT01_SPECIFICATION_AND_BOUNDARY_AUDIT",
+          "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY",
+          "VT03_NUMERICAL_VVUQ_CONVERGENCE",
+          "VT04_PROVENANCE_AND_REPRODUCIBILITY",
+          "VT05_BENCH_PROTOTYPE_CHARACTERIZATION",
+          "VT06_INDEPENDENT_ACCREDITED_METROLOGY",
+          "VT07_ENVIRONMENTAL_AND_RELIABILITY_STRESS",
+          "VT08_SAFETY_CONTAINMENT_AND_FAILURE_MODES",
+          "VT09_PILOT_LOT_YIELD_AND_PROCESS_CONTROL",
+          "VT10_INDUSTRIAL_STANDARDS_AND_SUPPLY_AUDIT"
+        ]
+      },
+      "H04": {
+        "code": "H04",
+        "name": "Electronic Systems",
+        "description": "Eletrônica de potência, circuitos analógicos/mistos, placas de alta confiabilidade, instrumentação embarcada e compatibilidade eletromagnética.",
+        "verification_tracks": [
+          "VT01_SPECIFICATION_AND_BOUNDARY_AUDIT",
+          "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY",
+          "VT03_NUMERICAL_VVUQ_CONVERGENCE",
+          "VT04_PROVENANCE_AND_REPRODUCIBILITY",
+          "VT05_BENCH_PROTOTYPE_CHARACTERIZATION",
+          "VT06_INDEPENDENT_ACCREDITED_METROLOGY",
+          "VT07_ENVIRONMENTAL_AND_RELIABILITY_STRESS",
+          "VT08_SAFETY_CONTAINMENT_AND_FAILURE_MODES",
+          "VT09_PILOT_LOT_YIELD_AND_PROCESS_CONTROL",
+          "VT10_INDUSTRIAL_STANDARDS_AND_SUPPLY_AUDIT"
+        ]
+      },
+      "H05": {
+        "code": "H05",
+        "name": "Advanced Materials & Manufacturing",
+        "description": "Materiais estruturais e funcionais avançados, síntese, manufatura aditiva/subtrativa de precisão e qualificação de processos produtivos.",
+        "verification_tracks": [
+          "VT01_SPECIFICATION_AND_BOUNDARY_AUDIT",
+          "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY",
+          "VT03_NUMERICAL_VVUQ_CONVERGENCE",
+          "VT04_PROVENANCE_AND_REPRODUCIBILITY",
+          "VT05_BENCH_PROTOTYPE_CHARACTERIZATION",
+          "VT06_INDEPENDENT_ACCREDITED_METROLOGY",
+          "VT07_ENVIRONMENTAL_AND_RELIABILITY_STRESS",
+          "VT08_SAFETY_CONTAINMENT_AND_FAILURE_MODES",
+          "VT09_PILOT_LOT_YIELD_AND_PROCESS_CONTROL",
+          "VT10_INDUSTRIAL_STANDARDS_AND_SUPPLY_AUDIT"
+        ]
+      }
+    },
+    "maturity_states": [
+      {
+        "code": "H0",
+        "label": "RESEARCH",
+        "state_id": "H0_RESEARCH",
+        "tier_class": "COMPUTATIONAL_ONLY",
+        "requires_physical_tests": false,
+        "requires_independent_metrology": false,
+        "requires_industrial_validation": false,
+        "min_phase": "FASE_0"
+      },
+      {
+        "code": "H1",
+        "label": "THEORETICAL_MODEL",
+        "state_id": "H1_THEORETICAL_MODEL",
+        "tier_class": "COMPUTATIONAL_ONLY",
+        "requires_physical_tests": false,
+        "requires_independent_metrology": false,
+        "requires_industrial_validation": false,
+        "min_phase": "FASE_0"
+      },
+      {
+        "code": "H2",
+        "label": "COMPUTATIONAL_SIMULATION",
+        "state_id": "H2_COMPUTATIONAL_SIMULATION",
+        "tier_class": "COMPUTATIONAL_BOUNDARY",
+        "requires_physical_tests": false,
+        "requires_independent_metrology": false,
+        "requires_industrial_validation": false,
+        "min_phase": "FASE_0"
+      },
+      {
+        "code": "H3",
+        "label": "LAB_PROTOTYPE",
+        "state_id": "H3_LAB_PROTOTYPE",
+        "tier_class": "PHYSICAL_BENCH",
+        "requires_physical_tests": true,
+        "requires_independent_metrology": false,
+        "requires_industrial_validation": false,
+        "min_phase": "FASE_1"
+      },
+      {
+        "code": "H4",
+        "label": "INDEPENDENT_METROLOGY",
+        "state_id": "H4_INDEPENDENT_METROLOGY",
+        "tier_class": "PHYSICAL_ACCREDITED",
+        "requires_physical_tests": true,
+        "requires_independent_metrology": true,
+        "requires_industrial_validation": false,
+        "min_phase": "FASE_2"
+      },
+      {
+        "code": "H5",
+        "label": "PILOT_QUALIFICATION",
+        "state_id": "H5_PILOT_QUALIFICATION",
+        "tier_class": "INDUSTRIAL_PILOT",
+        "requires_physical_tests": true,
+        "requires_independent_metrology": true,
+        "requires_industrial_validation": true,
+        "min_phase": "FASE_4"
+      },
+      {
+        "code": "H6",
+        "label": "INDUSTRIALLY_VALIDATED",
+        "state_id": "H6_INDUSTRIALLY_VALIDATED",
+        "tier_class": "INDUSTRIAL_PRODUCTION",
+        "requires_physical_tests": true,
+        "requires_independent_metrology": true,
+        "requires_industrial_validation": true,
+        "min_phase": "FASE_5"
+      }
+    ],
+    "deployment_phases": [
+      {
+        "phase_id": "FASE_0",
+        "label": "Fase 0",
+        "max_maturity_state": "H2_COMPUTATIONAL_SIMULATION",
+        "allowed_evidence_gates": [
+          "LITERATURE_REVIEW",
+          "DIMENSIONAL_CONSISTENCY",
+          "VVUQ_COMPUTATIONAL"
+        ],
+        "rejected_evidence_gates": [
+          "PHYSICAL_TESTS",
+          "INDUSTRIAL_VALIDATION"
+        ]
+      },
+      {
+        "phase_id": "FASE_1",
+        "label": "Fase 1",
+        "max_maturity_state": "H3_LAB_PROTOTYPE",
+        "allowed_evidence_gates": [
+          "LITERATURE_REVIEW",
+          "DIMENSIONAL_CONSISTENCY",
+          "VVUQ_COMPUTATIONAL",
+          "PHYSICAL_TESTS"
+        ],
+        "rejected_evidence_gates": [
+          "INDUSTRIAL_VALIDATION"
+        ]
+      },
+      {
+        "phase_id": "FASE_2",
+        "label": "Fase 2",
+        "max_maturity_state": "H4_INDEPENDENT_METROLOGY",
+        "allowed_evidence_gates": [
+          "LITERATURE_REVIEW",
+          "DIMENSIONAL_CONSISTENCY",
+          "VVUQ_COMPUTATIONAL",
+          "PHYSICAL_TESTS"
+        ],
+        "rejected_evidence_gates": [
+          "INDUSTRIAL_VALIDATION"
+        ]
+      },
+      {
+        "phase_id": "FASE_3",
+        "label": "Fase 3",
+        "max_maturity_state": "H4_INDEPENDENT_METROLOGY",
+        "allowed_evidence_gates": [
+          "LITERATURE_REVIEW",
+          "DIMENSIONAL_CONSISTENCY",
+          "VVUQ_COMPUTATIONAL",
+          "PHYSICAL_TESTS"
+        ],
+        "rejected_evidence_gates": [
+          "INDUSTRIAL_VALIDATION"
+        ]
+      },
+      {
+        "phase_id": "FASE_4",
+        "label": "Fase 4",
+        "max_maturity_state": "H5_PILOT_QUALIFICATION",
+        "allowed_evidence_gates": [
+          "LITERATURE_REVIEW",
+          "DIMENSIONAL_CONSISTENCY",
+          "VVUQ_COMPUTATIONAL",
+          "PHYSICAL_TESTS",
+          "INDUSTRIAL_VALIDATION"
+        ],
+        "rejected_evidence_gates": []
+      },
+      {
+        "phase_id": "FASE_5",
+        "label": "Fase 5",
+        "max_maturity_state": "H6_INDUSTRIALLY_VALIDATED",
+        "allowed_evidence_gates": [
+          "LITERATURE_REVIEW",
+          "DIMENSIONAL_CONSISTENCY",
+          "VVUQ_COMPUTATIONAL",
+          "PHYSICAL_TESTS",
+          "INDUSTRIAL_VALIDATION"
+        ],
+        "rejected_evidence_gates": []
+      }
+    ],
+    "verification_tracks_catalog": [
+      "VT01_SPECIFICATION_AND_BOUNDARY_AUDIT",
+      "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY",
+      "VT03_NUMERICAL_VVUQ_CONVERGENCE",
+      "VT04_PROVENANCE_AND_REPRODUCIBILITY",
+      "VT05_BENCH_PROTOTYPE_CHARACTERIZATION",
+      "VT06_INDEPENDENT_ACCREDITED_METROLOGY",
+      "VT07_ENVIRONMENTAL_AND_RELIABILITY_STRESS",
+      "VT08_SAFETY_CONTAINMENT_AND_FAILURE_MODES",
+      "VT09_PILOT_LOT_YIELD_AND_PROCESS_CONTROL",
+      "VT10_INDUSTRIAL_STANDARDS_AND_SUPPLY_AUDIT"
+    ],
+    "vvuq_discipline_ref": {
+      "specification": "REALITY-COMPILER-ARCHITECTURE-v0.1-draft",
+      "canonical_source": "rafael-arkhe/arkhe-chain/python/reality_compiler/ir_contracts.py",
+      "extension": "RealityIR.Physical",
+      "protected_empirical_categories": [
+        "OBSERVATION",
+        "EVIDENCE"
+      ],
+      "forbidden_promotion_sources": [
+        "UNKNOWN",
+        "HYPOTHESIS",
+        "INFERENCE",
+        "PREDICTION",
+        "MODEL",
+        "ASSUMPTION"
+      ],
+      "synthetic_origins": [
+        "simulation",
+        "synthetic"
+      ],
+      "empirical_origins": [
+        "sensor",
+        "experiment"
+      ]
+    },
+    "boundary_non_duplication": {
+      "experimental_physics_nanophotonics": {
+        "loop_id": "DSqVlhPf-uU",
+        "scope": "Física Experimental e Nanofotônica Quântica",
+        "replaces_loop": false
+      },
+      "emw_thz_materials": {
+        "loop_id": "jAXBUDt-oNI",
+        "scope": "Materiais EMW/THz e Absorvedores Multiescala",
+        "replaces_loop": false
+      },
+      "photonics_cpo_ietf": {
+        "loop_id": "3GLRNV1z9q4",
+        "scope": "Fotônica / Co-Packaged Optics (CPO) e Padronização IETF",
+        "replaces_loop": false
+      },
+      "reality_compiler": {
+        "loop_id": "yCnepnbMC1c",
+        "scope": "Reality Compiler (Reality IR, Proveniência e Disciplina Epistêmica)",
+        "replaces_loop": false
+      },
+      "robotics_primary": {
+        "loop_id": "hsLTY1YMqeM",
+        "scope": "Robótica (Loop Primário)",
+        "replaces_loop": false
+      },
+      "robotics_secondary": {
+        "loop_id": "m63xFJ767Fo",
+        "scope": "Robótica (Loop Complementar)",
+        "replaces_loop": false
+      }
+    },
+    "immutable_contract_refs": {
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "record_id",
+    "domain_id",
+    "deployment_phase",
+    "from_maturity_state",
+    "to_maturity_state",
+    "authority_eligible",
+    "self_verification_allowed",
+    "data_origin",
+    "epistemic_category",
+    "physical_evidence_accredited",
+    "independent_metrology_verified",
+    "industrial_validation_verified",
+    "evidence_gates_satisfied",
+    "verification_tracks",
+    "vvuq_discipline",
+    "boundary_non_duplication",
+    "artifact_digest",
+    "summary",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.hardware_rd.domains_maturity.v0.1",
+      "description": "Versão fechada do contrato de domínios e maturidade de P&D de Hardware."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-HARDWARE-RD-DOMAINS-MATURITY-v0.1",
+      "description": "Identificador normativo imutável do contrato."
+    },
+    "record_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único do registro de transição ou avaliação de maturidade."
+    },
+    "domain_id": {
+      "$ref": "#/$defs/HardwareRdDomainId",
+      "description": "Domínio científico-tecnológico fechado (H01–H05)."
+    },
+    "deployment_phase": {
+      "$ref": "#/$defs/DeploymentPhaseId",
+      "description": "Estágio de implantação fechado (FASE_0 até FASE_5)."
+    },
+    "from_maturity_state": {
+      "$ref": "#/$defs/MaturityStateId",
+      "description": "Estado de maturidade de origem na máquina de estados H0–H6."
+    },
+    "to_maturity_state": {
+      "$ref": "#/$defs/MaturityStateId",
+      "description": "Estado de maturidade alvo na máquina de estados H0–H6."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo: registros de P&D de hardware nunca concedem autoridade executiva ou de governança."
+    },
+    "self_verification_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante fail-closed: autoverificação é proibida em todos os domínios e estados."
+    },
+    "data_origin": {
+      "$ref": "#/$defs/DataOrigin",
+      "description": "Origem epistêmica dos dados alinhada a DataOrigin em reality_compiler/ir_contracts.py."
+    },
+    "epistemic_category": {
+      "$ref": "#/$defs/EpistemicCategory",
+      "description": "Categoria epistêmica alinhada a EpistemicCategory em reality_compiler/ir_contracts.py."
+    },
+    "physical_evidence_accredited": {
+      "type": "boolean",
+      "description": "Indica existência de evidência física acreditada; obrigatória para H3–H6 e proibida para origens puramente computacionais/sintéticas."
+    },
+    "independent_metrology_verified": {
+      "type": "boolean",
+      "description": "Indica validação por ensaio metrológico independente acreditado; obrigatória para H4–H6."
+    },
+    "industrial_validation_verified": {
+      "type": "boolean",
+      "description": "Indica validação industrial formal (piloto ou escala produtiva); obrigatória para H5–H6."
+    },
+    "evidence_gates_satisfied": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/EvidenceGateId"
+      },
+      "description": "Conjunto de portões de evidência efetivamente satisfeitos para a transição."
+    },
+    "verification_tracks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/VerificationTrackId"
+      },
+      "description": "Trilhas de verificação aplicáveis dentre o catálogo fechado de 10 trilhas por domínio (VT01–VT10)."
+    },
+    "vvuq_discipline": {
+      "$ref": "#/$defs/VvuqDisciplineReference",
+      "description": "Referência normativa à disciplina VVUQ de arkhe-chain/python/reality_compiler/ir_contracts.py."
+    },
+    "boundary_non_duplication": {
+      "$ref": "#/$defs/BoundaryNonDuplication",
+      "description": "Mapa explícito e imutável de não-duplicação frente aos loops irmãos."
+    },
+    "artifact_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável (sha256 ou blake3) do pacote de evidência."
+    },
+    "summary": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Resumo objetivo do artefato avaliado e suas limitações explícitas."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais do Arkhe-OS."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "data_origin": {
+            "enum": [
+              "simulation",
+              "synthetic",
+              "theoretical",
+              "derived",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "data_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION"
+            ]
+          },
+          "physical_evidence_accredited": {
+            "const": false
+          },
+          "independent_metrology_verified": {
+            "const": false
+          },
+          "industrial_validation_verified": {
+            "const": false
+          },
+          "evidence_gates_satisfied": {
+            "items": {
+              "enum": [
+                "LITERATURE_REVIEW",
+                "DIMENSIONAL_CONSISTENCY",
+                "VVUQ_COMPUTATIONAL"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "epistemic_category": {
+            "enum": [
+              "MODEL",
+              "HYPOTHESIS",
+              "ASSUMPTION",
+              "INFERENCE",
+              "PREDICTION",
+              "UNKNOWN"
+            ]
+          }
+        },
+        "required": [
+          "epistemic_category"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION"
+            ]
+          },
+          "physical_evidence_accredited": {
+            "const": false
+          },
+          "independent_metrology_verified": {
+            "const": false
+          },
+          "industrial_validation_verified": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H3_LAB_PROTOTYPE",
+              "H4_INDEPENDENT_METROLOGY",
+              "H5_PILOT_QUALIFICATION",
+              "H6_INDUSTRIALLY_VALIDATED"
+            ]
+          }
+        },
+        "required": [
+          "to_maturity_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "data_origin": {
+            "enum": [
+              "sensor",
+              "experiment"
+            ]
+          },
+          "epistemic_category": {
+            "enum": [
+              "OBSERVATION",
+              "EVIDENCE"
+            ]
+          },
+          "physical_evidence_accredited": {
+            "const": true
+          },
+          "evidence_gates_satisfied": {
+            "contains": {
+              "const": "PHYSICAL_TESTS"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H4_INDEPENDENT_METROLOGY",
+              "H5_PILOT_QUALIFICATION",
+              "H6_INDUSTRIALLY_VALIDATED"
+            ]
+          }
+        },
+        "required": [
+          "to_maturity_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "independent_metrology_verified": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H5_PILOT_QUALIFICATION",
+              "H6_INDUSTRIALLY_VALIDATED"
+            ]
+          }
+        },
+        "required": [
+          "to_maturity_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "industrial_validation_verified": {
+            "const": true
+          },
+          "evidence_gates_satisfied": {
+            "contains": {
+              "const": "INDUSTRIAL_VALIDATION"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "deployment_phase": {
+            "const": "FASE_0"
+          }
+        },
+        "required": [
+          "deployment_phase"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION"
+            ]
+          },
+          "physical_evidence_accredited": {
+            "const": false
+          },
+          "independent_metrology_verified": {
+            "const": false
+          },
+          "industrial_validation_verified": {
+            "const": false
+          },
+          "evidence_gates_satisfied": {
+            "items": {
+              "enum": [
+                "LITERATURE_REVIEW",
+                "DIMENSIONAL_CONSISTENCY",
+                "VVUQ_COMPUTATIONAL"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "deployment_phase": {
+            "const": "FASE_1"
+          }
+        },
+        "required": [
+          "deployment_phase"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION",
+              "H3_LAB_PROTOTYPE"
+            ]
+          },
+          "industrial_validation_verified": {
+            "const": false
+          },
+          "evidence_gates_satisfied": {
+            "items": {
+              "enum": [
+                "LITERATURE_REVIEW",
+                "DIMENSIONAL_CONSISTENCY",
+                "VVUQ_COMPUTATIONAL",
+                "PHYSICAL_TESTS"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "deployment_phase": {
+            "enum": [
+              "FASE_2",
+              "FASE_3"
+            ]
+          }
+        },
+        "required": [
+          "deployment_phase"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION",
+              "H3_LAB_PROTOTYPE",
+              "H4_INDEPENDENT_METROLOGY"
+            ]
+          },
+          "industrial_validation_verified": {
+            "const": false
+          },
+          "evidence_gates_satisfied": {
+            "items": {
+              "enum": [
+                "LITERATURE_REVIEW",
+                "DIMENSIONAL_CONSISTENCY",
+                "VVUQ_COMPUTATIONAL",
+                "PHYSICAL_TESTS"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "deployment_phase": {
+            "const": "FASE_4"
+          }
+        },
+        "required": [
+          "deployment_phase"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION",
+              "H3_LAB_PROTOTYPE",
+              "H4_INDEPENDENT_METROLOGY",
+              "H5_PILOT_QUALIFICATION"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_maturity_state": {
+            "const": "H0_RESEARCH"
+          }
+        },
+        "required": [
+          "from_maturity_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_maturity_state": {
+            "const": "H1_THEORETICAL_MODEL"
+          }
+        },
+        "required": [
+          "from_maturity_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_maturity_state": {
+            "const": "H2_COMPUTATIONAL_SIMULATION"
+          }
+        },
+        "required": [
+          "from_maturity_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION",
+              "H3_LAB_PROTOTYPE"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_maturity_state": {
+            "const": "H3_LAB_PROTOTYPE"
+          }
+        },
+        "required": [
+          "from_maturity_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION",
+              "H3_LAB_PROTOTYPE",
+              "H4_INDEPENDENT_METROLOGY"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_maturity_state": {
+            "const": "H4_INDEPENDENT_METROLOGY"
+          }
+        },
+        "required": [
+          "from_maturity_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION",
+              "H3_LAB_PROTOTYPE",
+              "H4_INDEPENDENT_METROLOGY",
+              "H5_PILOT_QUALIFICATION"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_maturity_state": {
+            "const": "H5_PILOT_QUALIFICATION"
+          }
+        },
+        "required": [
+          "from_maturity_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_maturity_state": {
+            "enum": [
+              "H0_RESEARCH",
+              "H1_THEORETICAL_MODEL",
+              "H2_COMPUTATIONAL_SIMULATION",
+              "H3_LAB_PROTOTYPE",
+              "H4_INDEPENDENT_METROLOGY",
+              "H5_PILOT_QUALIFICATION",
+              "H6_INDUSTRIALLY_VALIDATED"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "HardwareRdDomainId": {
+      "type": "string",
+      "enum": [
+        "H01",
+        "H02",
+        "H03",
+        "H04",
+        "H05"
+      ],
+      "description": "Catálogo fechado dos 5 domínios científico-tecnológicos de P&D de Hardware."
+    },
+    "MaturityStateId": {
+      "type": "string",
+      "enum": [
+        "H0_RESEARCH",
+        "H1_THEORETICAL_MODEL",
+        "H2_COMPUTATIONAL_SIMULATION",
+        "H3_LAB_PROTOTYPE",
+        "H4_INDEPENDENT_METROLOGY",
+        "H5_PILOT_QUALIFICATION",
+        "H6_INDUSTRIALLY_VALIDATED"
+      ],
+      "description": "Máquina de estados fechada de 7 níveis de maturidade (H0 RESEARCH até H6 INDUSTRIALLY_VALIDATED)."
+    },
+    "DeploymentPhaseId": {
+      "type": "string",
+      "enum": [
+        "FASE_0",
+        "FASE_1",
+        "FASE_2",
+        "FASE_3",
+        "FASE_4",
+        "FASE_5"
+      ],
+      "description": "Estágios fechados de implantação (Fase 0 até Fase 5)."
+    },
+    "EvidenceGateId": {
+      "type": "string",
+      "enum": [
+        "LITERATURE_REVIEW",
+        "DIMENSIONAL_CONSISTENCY",
+        "VVUQ_COMPUTATIONAL",
+        "PHYSICAL_TESTS",
+        "INDUSTRIAL_VALIDATION"
+      ],
+      "description": "Portões de evidência exigidos para progressão na matriz de maturidade."
+    },
+    "VerificationTrackId": {
+      "type": "string",
+      "enum": [
+        "VT01_SPECIFICATION_AND_BOUNDARY_AUDIT",
+        "VT02_DIMENSIONAL_AND_PHYSICAL_CONSISTENCY",
+        "VT03_NUMERICAL_VVUQ_CONVERGENCE",
+        "VT04_PROVENANCE_AND_REPRODUCIBILITY",
+        "VT05_BENCH_PROTOTYPE_CHARACTERIZATION",
+        "VT06_INDEPENDENT_ACCREDITED_METROLOGY",
+        "VT07_ENVIRONMENTAL_AND_RELIABILITY_STRESS",
+        "VT08_SAFETY_CONTAINMENT_AND_FAILURE_MODES",
+        "VT09_PILOT_LOT_YIELD_AND_PROCESS_CONTROL",
+        "VT10_INDUSTRIAL_STANDARDS_AND_SUPPLY_AUDIT"
+      ],
+      "description": "Catálogo fechado das 10 trilhas de verificação por domínio."
+    },
+    "DataOrigin": {
+      "type": "string",
+      "enum": [
+        "sensor",
+        "experiment",
+        "derived",
+        "simulation",
+        "synthetic",
+        "theoretical",
+        "unknown"
+      ],
+      "description": "Origem dos dados espelhada 1:1 com DataOrigin em arkhe-chain/python/reality_compiler/ir_contracts.py."
+    },
+    "EpistemicCategory": {
+      "type": "string",
+      "enum": [
+        "OBSERVATION",
+        "MODEL",
+        "HYPOTHESIS",
+        "ASSUMPTION",
+        "INFERENCE",
+        "PREDICTION",
+        "INTERVENTION",
+        "EVIDENCE",
+        "UNKNOWN"
+      ],
+      "description": "Categoria epistêmica espelhada 1:1 com EpistemicCategory em arkhe-chain/python/reality_compiler/ir_contracts.py."
+    },
+    "VvuqDisciplineReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência normativa à disciplina VVUQ de arkhe-chain/python/reality_compiler/ir_contracts.py.",
+      "required": [
+        "specification_id",
+        "canonical_contract_path",
+        "reality_ir_extension",
+        "uncertainty_quantified",
+        "approximations_declared"
+      ],
+      "properties": {
+        "specification_id": {
+          "type": "string",
+          "const": "REALITY-COMPILER-ARCHITECTURE-v0.1-draft"
+        },
+        "canonical_contract_path": {
+          "type": "string",
+          "const": "rafael-arkhe/arkhe-chain/python/reality_compiler/ir_contracts.py"
+        },
+        "reality_ir_extension": {
+          "type": "string",
+          "const": "RealityIR.Physical"
+        },
+        "uncertainty_quantified": {
+          "type": "boolean",
+          "const": true
+        },
+        "approximations_declared": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "BoundaryNonDuplication": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Declaração obrigatória de não-duplicação frente aos 6 loops irmãos do ecossistema Arkhe.",
+      "required": [
+        "experimental_physics_nanophotonics_loop_id",
+        "replaces_experimental_physics_nanophotonics",
+        "emw_thz_materials_loop_id",
+        "replaces_emw_thz_materials",
+        "photonics_cpo_ietf_loop_id",
+        "replaces_photonics_cpo_ietf",
+        "reality_compiler_loop_id",
+        "replaces_reality_compiler",
+        "robotics_primary_loop_id",
+        "replaces_robotics_primary",
+        "robotics_secondary_loop_id",
+        "replaces_robotics_secondary"
+      ],
+      "properties": {
+        "experimental_physics_nanophotonics_loop_id": {
+          "type": "string",
+          "const": "DSqVlhPf-uU"
+        },
+        "replaces_experimental_physics_nanophotonics": {
+          "type": "boolean",
+          "const": false
+        },
+        "emw_thz_materials_loop_id": {
+          "type": "string",
+          "const": "jAXBUDt-oNI"
+        },
+        "replaces_emw_thz_materials": {
+          "type": "boolean",
+          "const": false
+        },
+        "photonics_cpo_ietf_loop_id": {
+          "type": "string",
+          "const": "3GLRNV1z9q4"
+        },
+        "replaces_photonics_cpo_ietf": {
+          "type": "boolean",
+          "const": false
+        },
+        "reality_compiler_loop_id": {
+          "type": "string",
+          "const": "yCnepnbMC1c"
+        },
+        "replaces_reality_compiler": {
+          "type": "boolean",
+          "const": false
+        },
+        "robotics_primary_loop_id": {
+          "type": "string",
+          "const": "hsLTY1YMqeM"
+        },
+        "replaces_robotics_primary": {
+          "type": "boolean",
+          "const": false
+        },
+        "robotics_secondary_loop_id": {
+          "type": "string",
+          "const": "m63xFJ767Fo"
+        },
+        "replaces_robotics_secondary": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais do Arkhe-OS.",
+      "required": [
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

@@ -925,6 +925,7 @@ pub const CANONICAL_AGI_ITEMS: [AgiCatalogItem; 20] = [
 mod tests {
     use super::*;
     use arkhe_usf::canonical::sha256_digest;
+    use arkhe_usf::contracts::is_placeholder_sha256_digest;
 
     #[test]
     fn model_registry_rejects_trivial_placeholder_digests_with_specific_code() {
@@ -935,6 +936,11 @@ mod tests {
         ];
 
         for placeholder in &placeholders {
+            assert!(
+                is_placeholder_sha256_digest(placeholder),
+                "digest placeholder '{placeholder}' deve ser identificado como trivial"
+            );
+
             let decision = evaluate_model_registry_action(&ModelRegistryActionRequest {
                 operation: ModelRegistryOperation::Resolve,
                 model_id: "arkhe-agi-core-v1".to_string(),

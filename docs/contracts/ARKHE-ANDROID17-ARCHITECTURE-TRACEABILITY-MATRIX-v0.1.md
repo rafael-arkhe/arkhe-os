@@ -148,6 +148,8 @@ Todo teste negativo executado em fases futuras admite exclusivamente um dos **5 
 - `INDETERMINATE` — Execução inconclusiva, timeout ou sinal ambíguo (tratado *fail-closed* como não aprovado).
 - `NOT_RUN` — Teste especificado documentalmente e ainda não executado (`Testes negativos = 28_DEFINED_NOT_RUN`).
 
+> **Exclusividade de Namespace (`android17-id-registry-and-reconciliation-v0.1.json`):** `AND-NT-001..AND-NT-028` pertence exclusivamente a esta Matriz de Rastreabilidade Arquitetural. Conforme registrado em `docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`, o Contrato de Delegação & Revogação Binder (`ARKHE-ANDROID17-BINDER-IDENTITY-DELEGATION-AND-REVOCATION-CONTRACT-v0.1.md`) adota o namespace disjunto `AND-DR-NT-001..AND-DR-NT-020` (com coluna de referência legada `AND-NT-001..AND-NT-020`).
+
 <!-- BEGIN: NEGATIVE-TESTS-CATALOG -->
 | ID | Ameaça | Invariante | Pré-condição | Entrada / Injeção Adversarial | Resultado Esperado | Classe de Evidência | Estado Atual |
 | --- | --- | --- | --- | --- | --- | --- | --- |

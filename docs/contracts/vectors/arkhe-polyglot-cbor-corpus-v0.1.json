@@ -1,20 +1,17 @@
 {
   "corpus_id": "ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1",
   "version": "0.1.0",
-  "artifact_scope": "ARKHEIPC_TRANSPORT_VECTORS_ONLY",
   "adr_ref": "docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md",
-  "canonical_cbor_corpus_manifest": "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1/manifest.json",
-  "canonical_golden_vectors_path": "docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json",
   "cbor_profile": "ARKHE-CBOR-C14N-1",
   "aos_cbor_subset_profile": "AOS-CBOR-C14N-1",
   "json_c14n_profile": "AOS-JSON-C14N-1",
+  "vector_id_namespace": "POLY-CBOR-*",
+  "map_key_policy": "int_or_tstr",
   "epistemic_state": {
     "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-    "fixture_package_status": "FIXTURE_PACKAGE_DRAFT",
-    "parsers_not_authorized": true,
     "implementation": "NOT_AUTHORIZED",
     "freeze": "NOT_AUTHORIZED",
-    "note": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED. Os vetores CBOR-V001..V015 e CBOR-N001..N019 residem exclusivamente em docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1/manifest.json (FIXTURE_PACKAGE_DRAFT, PARSERS_NOT_AUTHORIZED=true, IMPLEMENTATION_NOT_AUTHORIZED=true). Este arquivo retem exclusivamente o contrato de enquadramento ARKHEIPC (arkheipc_117b e PL-NEG-001..016)."
+    "note": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED. Promocao para VERIFIED exige confirmacao cruzada em 2 verificadores independentes (Rust + Python) com relatorio reproduzivel."
   },
   "unicode_nfc_policy": {
     "pinned_version": "18.0.0",
@@ -36,7 +33,228 @@
     "domain_prefix_null_terminated_hex": "41524b48453a504f4c59474c4f543a4652414d453a563100",
     "formula": "SHA-256(\"ARKHE:POLYGLOT:FRAME:V1\\x00\" || header || payload)"
   },
+  "cbor_positive_vectors": [
+    {
+      "id": "POLY-CBOR-V001",
+      "profile": "AOS-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Inteiro unsigned mínimo 0",
+      "cbor_hex": "00",
+      "byte_length": 1,
+      "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+    },
+    {
+      "id": "POLY-CBOR-V002",
+      "profile": "AOS-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Inteiro unsigned limite inline 23",
+      "cbor_hex": "17",
+      "byte_length": 1,
+      "sha256": "8f11b05da785e43e713d03774c6bd3405d99cd3024af334ffd68db663aa37034"
+    },
+    {
+      "id": "POLY-CBOR-V003",
+      "profile": "AOS-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Inteiro unsigned mínimo 1 byte (24)",
+      "cbor_hex": "1818",
+      "byte_length": 2,
+      "sha256": "7c6348f7ea8a4e831aafe688a2557d7a3ab0be8549cdb190a029956ade971b15"
+    },
+    {
+      "id": "POLY-CBOR-V004",
+      "profile": "AOS-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Inteiro unsigned mínimo 2 bytes (256)",
+      "cbor_hex": "190100",
+      "byte_length": 3,
+      "sha256": "70aa0275e34b1dd6f23f2e97a23ffaffa642ad71a935484e5e878d33c89f1e21"
+    },
+    {
+      "id": "POLY-CBOR-V005",
+      "profile": "AOS-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Inteiro unsigned mínimo 4 bytes (65536)",
+      "cbor_hex": "1a00010000",
+      "byte_length": 5,
+      "sha256": "2928012187f03446d1e9ec37dae5cc9586656c20bd6e28ff4953181b933cb3f0"
+    },
+    {
+      "id": "POLY-CBOR-V006",
+      "profile": "AOS-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Inteiro negativo mínimo -1",
+      "cbor_hex": "20",
+      "byte_length": 1,
+      "sha256": "36a9e7f1c95b82ffb99743e0c5c4ce95d83c9a430aac59f84ef3cbfab6145068"
+    },
+    {
+      "id": "POLY-CBOR-V007",
+      "profile": "AOS-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Inteiro negativo mínimo 1 byte (-25)",
+      "cbor_hex": "3818",
+      "byte_length": 2,
+      "sha256": "dd7baa54409c052850ed2e03e586086bfed37a275ae4aee888711cd7c46bc91f"
+    },
+    {
+      "id": "POLY-CBOR-V008",
+      "profile": "AOS-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Byte string id128 (16 bytes)",
+      "cbor_hex": "500194b1a0000170008000000000000001",
+      "byte_length": 17,
+      "sha256": "05c41a50ba8ef7158cd015a85ecb7499a568ec522337e7c2e4a60638695747e4"
+    },
+    {
+      "id": "POLY-CBOR-V009",
+      "profile": "AOS-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "String UTF-8 NFC composta ('café', U+00E9)",
+      "cbor_hex": "65636166c3a9",
+      "byte_length": 6,
+      "sha256": "d969116be8b6651a9a0cc2fd6587420cab29c5283df323f5f70cce9bf8790993"
+    },
+    {
+      "id": "POLY-CBOR-V010",
+      "profile": "AOS-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Sonda Unicode 18.0.0 NFC ordem canônica (U+05C8 CCC=10, U+05C9 CCC=21)",
+      "cbor_hex": "64d788d789",
+      "byte_length": 5,
+      "sha256": "62548058ed4876729435da6cdc4037c6143db337140a71e981f19c74ec656650"
+    },
+    {
+      "id": "POLY-CBOR-V011",
+      "profile": "AOS-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Mapa com chaves inteiras ordenadas por bytes CBOR RFC 8949 (0, 1, 24, -1, -8)",
+      "cbor_hex": "a50001010218180320042705",
+      "byte_length": 12,
+      "sha256": "00f07f42e6f9156b7b48291f800dafeff018c001e95f1966553a002d4573fbcb"
+    },
+    {
+      "id": "POLY-CBOR-V012",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Mapa poliglota ARKHE-CBOR-C14N-1 com chaves tstr NFC ordenadas por bytes codificados ('a', 'b', 'aa', 'é')",
+      "cbor_hex": "a46161016162026261610362c3a904",
+      "byte_length": 15,
+      "sha256": "f87396ee46669717dd0abe891c1f116c2de494d80c05c7b0b28bb75133bf405f"
+    }
+  ],
+  "cbor_negative_vectors": [
+    {
+      "id": "POLY-CBOR-N001",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Array indefinite-length (0x9f ... 0xff)",
+      "expected_error": "ERR_CBOR_INDEFINITE_LENGTH",
+      "cbor_hex": "9f0102ff",
+      "byte_length": 4
+    },
+    {
+      "id": "POLY-CBOR-N002",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Mapa indefinite-length (0xbf ... 0xff)",
+      "expected_error": "ERR_CBOR_INDEFINITE_LENGTH",
+      "cbor_hex": "bf616101ff",
+      "byte_length": 5
+    },
+    {
+      "id": "POLY-CBOR-N003",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Inteiro unsigned não mínimo (0 codificado em 2 bytes 0x1800)",
+      "expected_error": "ERR_CBOR_NON_MINIMAL_INT",
+      "cbor_hex": "1800",
+      "byte_length": 2
+    },
+    {
+      "id": "POLY-CBOR-N004",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Inteiro negativo não mínimo (-1 codificado em 3 bytes 0x390000)",
+      "expected_error": "ERR_CBOR_NON_MINIMAL_INT",
+      "cbor_hex": "390000",
+      "byte_length": 3
+    },
+    {
+      "id": "POLY-CBOR-N005",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Número float64 finito (1.0)",
+      "expected_error": "ERR_CBOR_FLOAT_FORBIDDEN",
+      "cbor_hex": "fb3ff0000000000000",
+      "byte_length": 9
+    },
+    {
+      "id": "POLY-CBOR-N006",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Número float16 NaN (0xf97e00)",
+      "expected_error": "ERR_CBOR_FLOAT_FORBIDDEN",
+      "cbor_hex": "f97e00",
+      "byte_length": 3
+    },
+    {
+      "id": "POLY-CBOR-N007",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Número float16 +Infinity (0xf97c00)",
+      "expected_error": "ERR_CBOR_FLOAT_FORBIDDEN",
+      "cbor_hex": "f97c00",
+      "byte_length": 3
+    },
+    {
+      "id": "POLY-CBOR-N008",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "String UTF-8 fora de Unicode 18.0.0 NFC ('e\\u0301' decomposto)",
+      "expected_error": "ERR_CBOR_NON_NFC_UTF8",
+      "cbor_hex": "6365cc81",
+      "byte_length": 4
+    },
+    {
+      "id": "POLY-CBOR-N009",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Mapa CBOR com chaves duplicadas ({1: 1, 1: 2})",
+      "expected_error": "ERR_CBOR_DUPLICATE_MAP_KEY",
+      "cbor_hex": "a201010102",
+      "byte_length": 5
+    },
+    {
+      "id": "POLY-CBOR-N010",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Mapa CBOR com chaves fora de ordem RFC 8949 ({2: 1, 1: 2})",
+      "expected_error": "ERR_CBOR_UNSORTED_MAP_KEYS",
+      "cbor_hex": "a202010102",
+      "byte_length": 5
+    },
+    {
+      "id": "POLY-CBOR-N011",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Booleano (true) em campo tipado como inteiro ({1: true})",
+      "expected_error": "ERR_CBOR_BOOL_IN_INT_FIELD",
+      "cbor_hex": "a101f5",
+      "byte_length": 3,
+      "schema_check": "require_int_field_1"
+    }
+  ],
   "golden_vectors": {
+    "arkhe_cbor_c14n_1_289b": {
+      "id": "GOLDEN-ARKHE-CBOR-C14N-1-289B",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+      "description": "Vetor dourado canonico ARKHE-CBOR-C14N-1 de exatamente 289 bytes com chaves NFC, sonda Unicode 18.0.0, id128, digest256 e mapa interno com chaves inteiras.",
+      "byte_length": 289,
+      "cbor_hex": "aa63736571182a646d657461a3016861726b68652d6f73026d706f6c79676c6f742d76302e3103850017181819010020646e6f7465784761726b68652d706f6c79676c6f742d63626f722d6331346e2d312d676f6c64656e2d78787878787878787878787878787878787878787878787878787878787878787878787878656964313238500194b1a0000170008000000000000001667375627365746f414f532d43424f522d4331344e2d316770726f66696c657141524b48452d43424f522d4331344e2d3167756e69636f64656631382e302e30696469676573743235365820110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9696e65675f636865636b27696e66635f70726f62656a636166c3a92dd788d789",
+      "sha256": "01cb27e2171a5be1854115207f007889d608f2cdf5a1dd5cb63d623fe4a80aab"
+    },
     "arkheipc_117b": {
       "id": "GOLDEN-ARKHEIPC-117B",
       "profile": "ARKHEIPC-V1",

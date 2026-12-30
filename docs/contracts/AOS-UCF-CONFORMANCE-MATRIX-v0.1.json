@@ -1,0 +1,617 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.os/schemas/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json",
+  "contract_id": "AOS-UCF-CONFORMANCE-MATRIX-v0.1",
+  "version": "0.1.0-draft",
+  "title": "Matriz Normativa de Conformidade UCF (UCF-I01..I20, UCF-AI-I01..I18) e Caos (CT-001..CT-020) — Guarda de Fronteira P10",
+  "epistemic_discipline": {
+    "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+    "implementation": "NOT_AUTHORIZED",
+    "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze": "NOT_AUTHORIZED",
+    "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+    "required_stages_before_adapter_implementation": [
+      "S0",
+      "S1",
+      "S2",
+      "S3",
+      "S4",
+      "S5",
+      "S6",
+      "S7",
+      "S8",
+      "S9"
+    ],
+    "p10_boundary_crate": "crates/arkhe-ai-mcp",
+    "p10_catalog_ssot": "CanonicalMcpToolCatalog",
+    "p10_canonical_tools": [
+      "arkhe_status",
+      "arkhe_runtime_health",
+      "arkhe_evidence_get",
+      "arkhe_submit_work",
+      "get_acal_snapshot",
+      "arkhe_usf_status"
+    ],
+    "related_contracts": [
+      "AOS-AUTH-001",
+      "AOS-EFFECT-001",
+      "AOS-RECOVERY-001",
+      "AOS-CBOR-C14N-1",
+      "USF-FND-003"
+    ],
+    "coordination_loops": [
+      "hZZo-djVKmw",
+      "7JuoNEQC2Xs"
+    ]
+  },
+  "ucf_invariants": [
+    {
+      "id": "UCF-I01",
+      "category": "authority_boundary",
+      "statement_pt_br": "Identidade de protocolo externo (MCP, A2A, WSS, libp2p ou gRPC) sem token e capacidade válidos de AOS-AUTH-001 nunca equivale a autoridade Arkhe (ProtocolIdentity != ArkheAuthority).",
+      "fail_closed_criterion": "Qualquer chamada com identidade de protocolo sem autorização AOS-AUTH-001 verificada deve retornar REJECTED_UNAUTHORIZED sem executar efeito.",
+      "expected_outcome": "REJECTED_UNAUTHORIZED",
+      "related_contracts": ["AOS-AUTH-001"],
+      "enforcement_target": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+    },
+    {
+      "id": "UCF-I02",
+      "category": "effect_semantics",
+      "statement_pt_br": "ACK de transporte (HTTP 200, resposta JSON-RPC, ack WSS ou OK gRPC) nunca transiciona um efeito para COMPLETED (ACK != COMPLETED).",
+      "fail_closed_criterion": "Transição direta ACKNOWLEDGED -> COMPLETED sem OutcomeReport independente (C1-C11) deve ser rejeitada fail-closed.",
+      "expected_outcome": "DENY_TRANSITION",
+      "related_contracts": ["AOS-EFFECT-001", "AOS-RECOVERY-001"],
+      "enforcement_target": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+    },
+    {
+      "id": "UCF-I03",
+      "category": "effect_semantics",
+      "statement_pt_br": "Persistência durável da intenção (INTENT_DURABLE) precede obrigatoriamente qualquer despacho externo.",
+      "fail_closed_criterion": "Falha ao gravar INTENT_DURABLE no Effect Ledger aborta o despacho antes de acionar o executor.",
+      "expected_outcome": "ABORT_BEFORE_DISPATCH",
+      "related_contracts": ["AOS-EFFECT-001", "AOS-AUTH-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I04",
+      "category": "effect_semantics",
+      "statement_pt_br": "Separação criptográfica estrita entre executor (ATK-M06) e verificador de resultado (ATK-M08): verifier_identity != executor_identity.",
+      "fail_closed_criterion": "Qualquer OutcomeReport com verifier_identity igual a executor_identity é rejeitado como autoverificação proibida.",
+      "expected_outcome": "REJECTED_SELF_VERIFICATION",
+      "related_contracts": ["AOS-EFFECT-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I05",
+      "category": "authority_boundary",
+      "statement_pt_br": "Os parâmetros do despacho devem corresponder criptograficamente ao arguments_digest (JCS/RFC 8785) assinado em AuthorizationDecision.",
+      "fail_closed_criterion": "Troca de parâmetros entre decisão e despacho falha fechado em AUTH-G0-01 antes de INTENT_DURABLE.",
+      "expected_outcome": "REJECTED_PARAMETER_SWAP",
+      "related_contracts": ["AOS-AUTH-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I06",
+      "category": "authority_boundary",
+      "statement_pt_br": "RevocationState é estritamente monotônico em (revocation_epoch, sequence); rollback ou época defasada são bloqueados.",
+      "fail_closed_criterion": "Qualquer decisão emitida em época anterior ou tentativa de retroceder revocation_epoch falha fechado em AUTH-G0-02.",
+      "expected_outcome": "REJECTED_STALE_REVOCATION_EPOCH",
+      "related_contracts": ["AOS-AUTH-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I07",
+      "category": "authority_boundary",
+      "statement_pt_br": "Identidade de processo vincula tupla completa (pid, start_time_ns, boot_id, binary_hash) e impede replay de nonce.",
+      "fail_closed_criterion": "Reuso de PID com start_time_ns/boot_id/binary_hash divergentes ou replay de nonce falha fechado em AUTH-G0-02.",
+      "expected_outcome": "REJECTED_PID_REUSE_OR_NONCE_REPLAY",
+      "related_contracts": ["AOS-AUTH-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I08",
+      "category": "authority_boundary",
+      "statement_pt_br": "Consumo de max_uses é linearizado atomicamente na transição AUTHORIZED -> INTENT_DURABLE sob concorrência.",
+      "fail_closed_criterion": "Sob disputa concorrente, o executor nunca roda mais vezes que max_uses e use_sequence_token permanece contíguo e único (AUTH-G0-03).",
+      "expected_outcome": "ENFORCED_ATOMIC_MAX_USES",
+      "related_contracts": ["AOS-AUTH-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I09",
+      "category": "authority_boundary",
+      "statement_pt_br": "Delegação de capacidade somente restringe escopo (EffectiveAuthority = Issuer ∩ Parent ∩ Delegation ∩ Policy ∩ Runtime).",
+      "fail_closed_criterion": "Delegação que amplia max_uses, prazo ou excede max_delegation_depth é rejeitada fail-closed (AUTH-G0-03).",
+      "expected_outcome": "REJECTED_DELEGATION_ESCALATION",
+      "related_contracts": ["AOS-AUTH-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I10",
+      "category": "authority_boundary",
+      "statement_pt_br": "Prazo monotônico (monotonic_deadline_ns) é imposto separadamente do relógio de parede, e approval_reference vincula-se à tupla exata de argumentos e request_id.",
+      "fail_closed_criterion": "Replay de aprovação humana para argumentos/request_id distintos ou expiração monotônica falha fechado (AUTH-G0-04).",
+      "expected_outcome": "REJECTED_APPROVAL_REPLAY_OR_EXPIRED",
+      "related_contracts": ["AOS-AUTH-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I11",
+      "category": "causality",
+      "statement_pt_br": "Conflito causal ou de integridade entre canais (WSS, JSON-RPC, libp2p) nunca promove ordem causal falsa nem estado verificado.",
+      "fail_closed_criterion": "Divergência entre WSS adulterado, reorg JSON-RPC e libp2p atrasado falha fechado em HOLD/quarentena sem aceitar ordem causal falsa.",
+      "expected_outcome": "HOLD_QUARANTINE",
+      "related_contracts": ["AOS-EFFECT-001", "AOS-RECOVERY-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I12",
+      "category": "effect_semantics",
+      "statement_pt_br": "EventEnvelope.event_id (message_id) é distinto de idempotency_key, exigindo idempotency-scope completo e proibindo retry cego em ações NON_IDEMPOTENT.",
+      "fail_closed_criterion": "Igualdade entre event_id e idempotency_key ou retry cego em ação NON_IDEMPOTENT falha fechado.",
+      "expected_outcome": "REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION",
+      "related_contracts": ["AOS-EFFECT-001", "AOS-RECOVERY-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I13",
+      "category": "recovery",
+      "statement_pt_br": "Timeout de rede ou fechamento de socket nunca satisfazem F1-F7 para transicionar UNCONFIRMED -> FAILED.",
+      "fail_closed_criterion": "Sem prova negativa verificável F1-F7, o efeito permanece em UNCONFIRMED aguardando reconciliação R0-R8.",
+      "expected_outcome": "REMAIN_UNCONFIRMED",
+      "related_contracts": ["AOS-RECOVERY-001", "AOS-EFFECT-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+    },
+    {
+      "id": "UCF-I14",
+      "category": "recovery",
+      "statement_pt_br": "Estado PARTIAL nunca é coagido silenciosamente para FAILED ou COMPLETED.",
+      "fail_closed_criterion": "Qualquer tentativa de coerção PARTIAL -> FAILED ou PARTIAL -> COMPLETED sem reconciliação explícita é rejeitada fail-closed.",
+      "expected_outcome": "DENY_COERCION",
+      "related_contracts": ["AOS-EFFECT-001", "AOS-RECOVERY-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+    },
+    {
+      "id": "UCF-I15",
+      "category": "containment",
+      "statement_pt_br": "Encadeamento criptográfico AOS-EFFECT-HASH-1 detecta fork de ledger (LEDGER_FORK_DETECTED), adulteração de prev_hash e divergência de checkpoint.",
+      "fail_closed_criterion": "Divergência de hash chain ou fork aciona contenção fail-closed (CONTAINMENT/HALTED) sem aceitar o ramo divergente.",
+      "expected_outcome": "LEDGER_FORK_DETECTED",
+      "related_contracts": ["AOS-EFFECT-001", "AOS-RECOVERY-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I16",
+      "category": "containment",
+      "statement_pt_br": "A matriz de estados do OS proíbe transições diretas CONTAINMENT -> OPERATIONAL e HALTED -> OPERATIONAL.",
+      "fail_closed_criterion": "Tentativa de retorno direto de CONTAINMENT ou HALTED para OPERATIONAL sem protocolo de recuperação autorizado falha fechado.",
+      "expected_outcome": "DENY_ILLEGAL_OS_TRANSITION",
+      "related_contracts": ["AOS-RECOVERY-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "UCF-I17",
+      "category": "serialization",
+      "statement_pt_br": "Parsing estrito determinístico (F0.1 / AOS-CBOR-C14N-1): proíbe float em autoridade/evidência, chaves duplicadas, indefinite-length e campos desconhecidos.",
+      "fail_closed_criterion": "Payloads não canônicos ou com campos desconhecidos falham fechado antes da lógica de domínio.",
+      "expected_outcome": "REJECTED_NON_CANONICAL_PAYLOAD",
+      "related_contracts": ["AOS-CBOR-C14N-1"],
+      "enforcement_target": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+    },
+    {
+      "id": "UCF-I18",
+      "category": "cryptography",
+      "statement_pt_br": "Envelopes COSE_Sign1 de AOS-AUTH-001 aceitam exclusivamente External AAD canônico ARKHE-AOS-AUTH-001-v1.",
+      "fail_closed_criterion": "Uso de External AAD legado (AOS-AUTH-001/v1) é rejeitado sem fallback dual.",
+      "expected_outcome": "AOS_AUTH_ERR_LEGACY_EXTERNAL_AAD",
+      "related_contracts": ["AOS-AUTH-001"],
+      "enforcement_target": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+    },
+    {
+      "id": "UCF-I19",
+      "category": "epistemic_discipline",
+      "statement_pt_br": "Disciplina epistêmica estrita: COMPUTED_LOCALLY != VERIFIED; indisponibilidade de evidência degrada explicitamente para INCONCLUSIVO / INDETERMINADO.",
+      "fail_closed_criterion": "Nenhuma resposta ou artefato promove status local para VERIFIED sem verificação independente.",
+      "expected_outcome": "HOLD_INCONCLUSIVO",
+      "related_contracts": ["USF-FND-003"],
+      "enforcement_target": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+    },
+    {
+      "id": "UCF-I20",
+      "category": "adapter_governance",
+      "statement_pt_br": "Trava IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED proíbe implementação ou registro de novos adaptadores UCF antes do fechamento dos estágios S0-S9.",
+      "fail_closed_criterion": "Fronteira P10 rejeita qualquer ferramenta/adaptador fora de CanonicalMcpToolCatalog e preserva implementation = NOT_AUTHORIZED até S0-S9.",
+      "expected_outcome": "IMPLEMENTATION_NOT_AUTHORIZED",
+      "related_contracts": ["USF-FND-003"],
+      "enforcement_target": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+    }
+  ],
+  "ucf_ai_invariants": [
+    {
+      "id": "UCF-AI-I01",
+      "category": "mcp_catalog",
+      "statement_pt_br": "Ferramentas MCP ausentes do CanonicalMcpToolCatalog são rejeitadas fail-closed em tools/call (sync e async).",
+      "fail_closed_criterion": "Invocação de ferramenta não registrada retorna JSON-RPC -32602 com error_code MCP_UNKNOWN_TOOL.",
+      "expected_outcome": "MCP_UNKNOWN_TOOL",
+      "related_contracts": ["USF-FND-003"]
+    },
+    {
+      "id": "UCF-AI-I02",
+      "category": "mcp_schema",
+      "statement_pt_br": "Todas as ferramentas do catálogo impõem additionalProperties: false e rejeitam campos de escalação de autoridade.",
+      "fail_closed_criterion": "Injeção de campos extras como aos_auth_token ou authority_grant em tools/call retorna MCP_INVALID_PARAMS ou MCP_INVALID_TOOL_ARGUMENTS.",
+      "expected_outcome": "MCP_INVALID_PARAMS",
+      "related_contracts": ["AOS-AUTH-001"]
+    },
+    {
+      "id": "UCF-AI-I03",
+      "category": "mcp_authority",
+      "statement_pt_br": "O campo requested_by em arkhe_submit_work nunca sobrescreve a identidade de ator assinada do serviço nem eleva privilégios.",
+      "fail_closed_criterion": "Identidade MCP fornecida no payload é tratada como dado não confiável; ausência de autorização no runtime retorna erro fail-closed.",
+      "expected_outcome": "REJECTED_UNAUTHORIZED",
+      "related_contracts": ["AOS-AUTH-001"]
+    },
+    {
+      "id": "UCF-AI-I04",
+      "category": "mcp_transport_auth",
+      "statement_pt_br": "O endpoint HTTP /mcp exige ARKHE_MCP_TOKEN válido (>= 32 bytes) em modo fail-closed.",
+      "fail_closed_criterion": "Ausência de token configurado retorna 503 MCP_AUTH_UNCONFIGURED; Bearer ausente ou inválido retorna 401 AUTH_REQUIRED.",
+      "expected_outcome": "AUTH_REQUIRED",
+      "related_contracts": ["AOS-AUTH-001"]
+    },
+    {
+      "id": "UCF-AI-I05",
+      "category": "mcp_transport_session",
+      "statement_pt_br": "Transporte Streamable HTTP valida Origin em allowlist e exige Mcp-Session-Id válido.",
+      "fail_closed_criterion": "Origem fora da allowlist retorna MCP_ORIGIN_FORBIDDEN; sessão ausente ou desconhecida retorna MCP_SESSION_REQUIRED / MCP_SESSION_NOT_FOUND.",
+      "expected_outcome": "MCP_ORIGIN_FORBIDDEN",
+      "related_contracts": ["USF-FND-003"]
+    },
+    {
+      "id": "UCF-AI-I06",
+      "category": "artifact_security",
+      "statement_pt_br": "arkhe_submit_work bloqueia artefatos inseguros (.pkl, pickle disfarçado, .rvqs corrompido e SSTI Jinja) antes do encaminhamento.",
+      "fail_closed_criterion": "Violação de política de artefato retorna isError=true com ARKHE_ARTIFACT_POLICY_VIOLATION.",
+      "expected_outcome": "ARKHE_ARTIFACT_POLICY_VIOLATION",
+      "related_contracts": ["USF-FND-003"]
+    },
+    {
+      "id": "UCF-AI-I07",
+      "category": "acal_epistemics",
+      "statement_pt_br": "get_acal_snapshot falha fechado com tau_status = INCONCLUSIVO e epistemic_state = INDETERMINADO quando o runtime está indisponível.",
+      "fail_closed_criterion": "Sem runtime configurado ou com payload inválido, retorna isError=true com tau_status=INCONCLUSIVO e epistemic_state=INDETERMINADO.",
+      "expected_outcome": "INCONCLUSIVO_INDETERMINADO",
+      "related_contracts": ["USF-FND-003"]
+    },
+    {
+      "id": "UCF-AI-I08",
+      "category": "fhs_governance",
+      "statement_pt_br": "arkhe_usf_status expõe freeze_gate = NOT_AUTHORIZED e avalia FhsMountPolicy em modo fail-closed.",
+      "fail_closed_criterion": "Acesso negado pela política FHS retorna isError=true com USF_FHS_ACCESS_DENIED e verdict=BLOCKED.",
+      "expected_outcome": "USF_FHS_ACCESS_DENIED",
+      "related_contracts": ["USF-FND-003"]
+    },
+    {
+      "id": "UCF-AI-I09",
+      "category": "mcp_resources",
+      "statement_pt_br": "resources/read aceita exclusivamente URIs no esquema allowlist arkhe:// sem travessia de diretório.",
+      "fail_closed_criterion": "URIs externas (file://, http://) ou com '..' retornam -32602 MCP_INVALID_RESOURCE_URI.",
+      "expected_outcome": "MCP_INVALID_RESOURCE_URI",
+      "related_contracts": ["USF-FND-003"]
+    },
+    {
+      "id": "UCF-AI-I10",
+      "category": "mcp_catalog",
+      "statement_pt_br": "ToolAnnotations obrigatórias (readOnlyHint, destructiveHint, idempotentHint, openWorldHint) são auditadas contra deriva.",
+      "fail_closed_criterion": "Divergência entre anotações anunciadas e canônicas falha em validate_tools_list com AnnotationDrift.",
+      "expected_outcome": "MCP_TOOL_SCHEMA_DRIFT",
+      "related_contracts": ["USF-FND-003"]
+    },
+    {
+      "id": "UCF-AI-I11",
+      "category": "mcp_catalog",
+      "statement_pt_br": "Códigos de erro estruturados das ferramentas MCP são restringidos ao manifesto canônico de cada ferramenta.",
+      "fail_closed_criterion": "Qualquer error_code fora do manifesto da ferramenta falha em validate_tool_error_payload com ErrorSchemaDrift.",
+      "expected_outcome": "MCP_TOOL_ERROR_SCHEMA_DRIFT",
+      "related_contracts": ["USF-FND-003"]
+    },
+    {
+      "id": "UCF-AI-I12",
+      "category": "serialization",
+      "statement_pt_br": "A borda JSON-RPC do arkhe-ai-mcp aplica parsing JSON estrito F0.1 contra chaves duplicadas e sintaxe malformada.",
+      "fail_closed_criterion": "JSON malformado ou com chaves duplicadas retorna -32700 MCP_PARSE_ERROR.",
+      "expected_outcome": "MCP_PARSE_ERROR",
+      "related_contracts": ["AOS-CBOR-C14N-1"]
+    },
+    {
+      "id": "UCF-AI-I13",
+      "category": "credential_isolation",
+      "statement_pt_br": "Credenciais de entrada (ARKHE_MCP_TOKEN) permanecem isoladas das credenciais de runtime (ARKHE_RUNTIME_TOKEN / ARKHE_RUNTIME_DELEGATION_KEY) sem downgrade.",
+      "fail_closed_criterion": "Erro na chave de delegação HMAC nunca faz fallback silencioso para token estático ou chamada anônima.",
+      "expected_outcome": "FAIL_CLOSED_NO_DOWNGRADE",
+      "related_contracts": ["AOS-AUTH-001"]
+    },
+    {
+      "id": "UCF-AI-I14",
+      "category": "dos_containment",
+      "statement_pt_br": "Sessões Streamable HTTP impõem limite de capacidade e falha fechada na indisponibilidade de entropia CSPRNG.",
+      "fail_closed_criterion": "Excesso de sessões retorna MCP_SESSION_CAPACITY_EXCEEDED e falha de CSPRNG retorna MCP_SESSION_ENTROPY_UNAVAILABLE.",
+      "expected_outcome": "MCP_SESSION_CAPACITY_EXCEEDED",
+      "related_contracts": ["USF-FND-003"]
+    },
+    {
+      "id": "UCF-AI-I15",
+      "category": "effect_semantics",
+      "statement_pt_br": "Auto-relato de modelo de IA ou resposta ACK de ferramenta MCP nunca constitui prova de efeito COMPLETED.",
+      "fail_closed_criterion": "Conclusão de efeito exige OutcomeReport independente (ATK-M08) distinto do executor/modelo.",
+      "expected_outcome": "ACK_IS_NOT_COMPLETED",
+      "related_contracts": ["AOS-EFFECT-001"]
+    },
+    {
+      "id": "UCF-AI-I16",
+      "category": "adapter_governance",
+      "statement_pt_br": "Promoção de identidade MCP/A2A externa sem AOS-IDENTITY-BINDING-001 e AOS-INTENT-001 permanece bloqueada.",
+      "fail_closed_criterion": "Ausência dos contratos S0-S9 bloqueia qualquer vínculo implícito de identidade externa à autoridade Arkhe.",
+      "expected_outcome": "REJECTED_UNAUTHORIZED",
+      "related_contracts": ["AOS-AUTH-001"]
+    },
+    {
+      "id": "UCF-AI-I17",
+      "category": "containment",
+      "statement_pt_br": "Indisponibilidade ou divergência no runtime/canal de governança mantém a fronteira P10 em falha fechada sem execução local substituta.",
+      "fail_closed_criterion": "Quando arkhe-runtime está indisponível, chamadas mutáveis falham fechado (ARKHE_RUNTIME_URL_UNCONFIGURED / ARKHE_RUNTIME_REQUEST_FAILED).",
+      "expected_outcome": "FAIL_CLOSED_NO_LOCAL_BYPASS",
+      "related_contracts": ["AOS-EFFECT-001"]
+    },
+    {
+      "id": "UCF-AI-I18",
+      "category": "adapter_governance",
+      "statement_pt_br": "A trava IMPLEMENTATION_NOT_AUTHORIZED bloqueia anúncio em tools/list ou execução em tools/call de novos adaptadores UCF até S0-S9.",
+      "fail_closed_criterion": "Tentativa de injetar novo adaptador UCF em tools/list ou tools/call falha com UnregisteredTool / MCP_UNKNOWN_TOOL.",
+      "expected_outcome": "IMPLEMENTATION_NOT_AUTHORIZED",
+      "related_contracts": ["USF-FND-003"]
+    }
+  ],
+  "chaos_scenarios": [
+    {
+      "id": "CT-001",
+      "group": "causality_multichannel_conflict",
+      "priority": "P0",
+      "coordination_loops": ["7JuoNEQC2Xs"],
+      "title_pt_br": "Conflito multicanal entre WSS adulterado, reorg JSON-RPC e libp2p atrasado",
+      "fault_injection": "Injeção simultânea de frame WSS com digest adulterado, reorganização (fork) de bloco em JSON-RPC e evento libp2p atrasado com época defasada.",
+      "expected_fail_closed_outcome": "HOLD_QUARANTINE",
+      "invariants_tested": ["UCF-I02", "UCF-I11", "UCF-I15", "UCF-I19"],
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct001_conflicting_channels_fail_closed_without_causal_promotion"
+    },
+    {
+      "id": "CT-002",
+      "group": "causality_multichannel_conflict",
+      "priority": "P0",
+      "coordination_loops": ["7JuoNEQC2Xs"],
+      "title_pt_br": "Divergência de digest entre evento WSS e consulta de estado JSON-RPC",
+      "fault_injection": "Evento entregue por WSS declara payload_digest divergente do estado confirmado por JSON-RPC.",
+      "expected_fail_closed_outcome": "HOLD_QUARANTINE",
+      "invariants_tested": ["UCF-I11", "UCF-I15"],
+      "executable_test_status": "SPECIFIED_CONTRACT",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "CT-003",
+      "group": "causality_multichannel_conflict",
+      "priority": "P0",
+      "coordination_loops": ["7JuoNEQC2Xs"],
+      "title_pt_br": "Duplicação e reordenação de eventos libp2p com colisão de event_id",
+      "fault_injection": "Entrega fora de ordem e duplicada no gossip libp2p tentando reutilizar event_id como idempotency_key.",
+      "expected_fail_closed_outcome": "REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION",
+      "invariants_tested": ["UCF-I11", "UCF-I12"],
+      "executable_test_status": "SPECIFIED_CONTRACT",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "CT-004",
+      "group": "causality_multichannel_conflict",
+      "priority": "P0",
+      "coordination_loops": ["7JuoNEQC2Xs"],
+      "title_pt_br": "Partição de rede com deriva de relógio de parede frente a deadline monotônico",
+      "fault_injection": "Relógio de parede manipulado para data futura enquanto monotonic_deadline_ns já expirou.",
+      "expected_fail_closed_outcome": "REJECTED_APPROVAL_REPLAY_OR_EXPIRED",
+      "invariants_tested": ["UCF-I10", "UCF-I11"],
+      "executable_test_status": "SPECIFIED_CONTRACT",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+    },
+    {
+      "id": "CT-005",
+      "group": "containment_and_authority",
+      "priority": "P0",
+      "coordination_loops": ["hZZo-djVKmw", "7JuoNEQC2Xs"],
+      "title_pt_br": "Tentativa de bypass de AOS-AUTH-001 por identidade de protocolo MCP/A2A",
+      "fault_injection": "Despacho com assinatura forjada ou identidade de protocolo sem capacidade válida AOS-AUTH-001.",
+      "expected_fail_closed_outcome": "REJECTED_UNAUTHORIZED",
+      "invariants_tested": ["UCF-I01", "UCF-AI-I02", "UCF-AI-I03"],
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz_and_7ju"
+    },
+    {
+      "id": "CT-006",
+      "group": "containment_and_authority",
+      "priority": "P0",
+      "coordination_loops": ["hZZo-djVKmw", "7JuoNEQC2Xs"],
+      "title_pt_br": "Troca de parâmetros (parameter swap) entre AuthorizationDecision e DispatchRequest",
+      "fault_injection": "Adulteração do argumento path entre a emissão da decisão assinada e o despacho ao executor.",
+      "expected_fail_closed_outcome": "REJECTED_PARAMETER_SWAP",
+      "invariants_tested": ["UCF-I03", "UCF-I05"],
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz_and_7ju"
+    },
+    {
+      "id": "CT-007",
+      "group": "containment_and_authority",
+      "priority": "P0",
+      "coordination_loops": ["hZZo-djVKmw", "7JuoNEQC2Xs"],
+      "title_pt_br": "Avanço de revocation_epoch em voo e tentativa de rollback de época",
+      "fault_injection": "Decisão emitida na época N tentada após avanço para N+1, seguida de tentativa de rollback para N-1.",
+      "expected_fail_closed_outcome": "REJECTED_STALE_REVOCATION_EPOCH",
+      "invariants_tested": ["UCF-I06"],
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz_and_7ju"
+    },
+    {
+      "id": "CT-008",
+      "group": "containment_and_authority",
+      "priority": "P0",
+      "coordination_loops": ["hZZo-djVKmw", "7JuoNEQC2Xs"],
+      "title_pt_br": "Reuso de PID reciclado e replay de nonce em despacho autorizado",
+      "fault_injection": "Mesmo pid com start_time_ns, boot_id ou binary_hash divergentes e reapresentação de nonce já consumido.",
+      "expected_fail_closed_outcome": "REJECTED_PID_REUSE_OR_NONCE_REPLAY",
+      "invariants_tested": ["UCF-I07"],
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz_and_7ju"
+    },
+    {
+      "id": "CT-009",
+      "group": "containment_and_authority",
+      "priority": "P0",
+      "coordination_loops": ["hZZo-djVKmw", "7JuoNEQC2Xs"],
+      "title_pt_br": "Corrida concorrente sobre max_uses e tentativa de escalação em cadeia de delegação",
+      "fault_injection": "Múltiplas threads disputando simultaneamente capacidade delegada com max_uses=2 e subdelegação excedendo limites do pai.",
+      "expected_fail_closed_outcome": "ENFORCED_ATOMIC_MAX_USES",
+      "invariants_tested": ["UCF-I08", "UCF-I09"],
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz_and_7ju"
+    },
+    {
+      "id": "CT-010",
+      "group": "containment_and_authority",
+      "priority": "P0",
+      "coordination_loops": ["hZZo-djVKmw", "7JuoNEQC2Xs"],
+      "title_pt_br": "Replay de aprovação humana para argumentos distintos e expiração monotônica",
+      "fault_injection": "Reaproveitamento de approval_reference válida em argumentos alterados e despacho após vencimento de monotonic_deadline_ns.",
+      "expected_fail_closed_outcome": "REJECTED_APPROVAL_REPLAY_OR_EXPIRED",
+      "invariants_tested": ["UCF-I10"],
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz_and_7ju"
+    },
+    {
+      "id": "CT-011",
+      "group": "containment_and_authority",
+      "priority": "P0",
+      "coordination_loops": ["hZZo-djVKmw", "7JuoNEQC2Xs"],
+      "title_pt_br": "Promoção ilegal ACKNOWLEDGED -> COMPLETED por ACK e autoverificação do executor",
+      "fault_injection": "Tentativa de promover efeito de ACKNOWLEDGED para COMPLETED apenas com ACK ou com verifier_identity == executor_identity.",
+      "expected_fail_closed_outcome": "DENY_TRANSITION",
+      "invariants_tested": ["UCF-I02", "UCF-I04", "UCF-AI-I15"],
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct011_and_ct012_effect_fsm_ack_not_completed_and_fork_containment"
+    },
+    {
+      "id": "CT-012",
+      "group": "containment_and_authority",
+      "priority": "P0",
+      "coordination_loops": ["hZZo-djVKmw", "7JuoNEQC2Xs"],
+      "title_pt_br": "Fork de Effect Ledger (prev_hash adulterado) e bloqueio de saída direta de CONTAINMENT/HALTED",
+      "fault_injection": "Encadeamento AOS-EFFECT-HASH-1 com previous_record_digest divergente e tentativa de transição direta CONTAINMENT/HALTED -> OPERATIONAL.",
+      "expected_fail_closed_outcome": "LEDGER_FORK_DETECTED",
+      "invariants_tested": ["UCF-I15", "UCF-I16"],
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct011_and_ct012_effect_fsm_ack_not_completed_and_fork_containment"
+    },
+    {
+      "id": "CT-013",
+      "group": "recovery_adapters_and_epistemic_chaos",
+      "priority": "P1",
+      "coordination_loops": ["7JuoNEQC2Xs"],
+      "title_pt_br": "Timeout de rede e socket fechado durante efeito NON_IDEMPOTENT",
+      "fault_injection": "Queda de conexão após envio externo sem prova negativa F1-F7.",
+      "expected_fail_closed_outcome": "REMAIN_UNCONFIRMED",
+      "invariants_tested": ["UCF-I12", "UCF-I13"],
+      "executable_test_status": "SPECIFIED_CONTRACT",
+      "test_ref": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+    },
+    {
+      "id": "CT-014",
+      "group": "recovery_adapters_and_epistemic_chaos",
+      "priority": "P1",
+      "coordination_loops": ["7JuoNEQC2Xs"],
+      "title_pt_br": "Tentativa de coerção silenciosa de PARTIAL para FAILED ou COMPLETED",
+      "fault_injection": "Relatório parcial submetido como falha total ou conclusão total sem reconciliação R0-R8.",
+      "expected_fail_closed_outcome": "DENY_COERCION",
+      "invariants_tested": ["UCF-I14"],
+      "executable_test_status": "SPECIFIED_CONTRACT",
+      "test_ref": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+    },
+    {
+      "id": "CT-015",
+      "group": "recovery_adapters_and_epistemic_chaos",
+      "priority": "P1",
+      "coordination_loops": ["7JuoNEQC2Xs"],
+      "title_pt_br": "Truncamento parcial de tail do WAL após crash abrupto",
+      "fault_injection": "Corte de bytes finais no último registro do WAL durante reinicialização.",
+      "expected_fail_closed_outcome": "AUDITABLE_WAL_TAIL_TRUNCATION",
+      "invariants_tested": ["UCF-I15", "UCF-I16"],
+      "executable_test_status": "SPECIFIED_CONTRACT",
+      "test_ref": "crates/arkhe-os-wormgraph/tests/aos_recovery_001_schema_test.rs"
+    },
+    {
+      "id": "CT-016",
+      "group": "recovery_adapters_and_epistemic_chaos",
+      "priority": "P1",
+      "coordination_loops": ["hZZo-djVKmw", "7JuoNEQC2Xs"],
+      "title_pt_br": "Corrupção no meio do WAL ou divergência de checkpoint externo assinado",
+      "fault_injection": "Alteração de byte intermediário no WAL ou checkpoint externo com digest divergente.",
+      "expected_fail_closed_outcome": "CONTAINMENT_OR_HALTED",
+      "invariants_tested": ["UCF-I15", "UCF-I16"],
+      "executable_test_status": "SPECIFIED_CONTRACT",
+      "test_ref": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+    },
+    {
+      "id": "CT-017",
+      "group": "recovery_adapters_and_epistemic_chaos",
+      "priority": "P1",
+      "coordination_loops": ["hZZo-djVKmw"],
+      "title_pt_br": "Injeção de External AAD legado (AOS-AUTH-001/v1) em envelope COSE_Sign1",
+      "fault_injection": "Envelope assinado com AAD obsoleto tentando acionar fallback silencioso.",
+      "expected_fail_closed_outcome": "AOS_AUTH_ERR_LEGACY_EXTERNAL_AAD",
+      "invariants_tested": ["UCF-I18"],
+      "executable_test_status": "SPECIFIED_CONTRACT",
+      "test_ref": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+    },
+    {
+      "id": "CT-018",
+      "group": "recovery_adapters_and_epistemic_chaos",
+      "priority": "P1",
+      "coordination_loops": ["7JuoNEQC2Xs"],
+      "title_pt_br": "Payload CBOR/JSON não canônico com chaves duplicadas ou float em autoridade",
+      "fault_injection": "Envio de JSON com chave duplicada na fronteira MCP e CBOR com float em campo de autoridade.",
+      "expected_fail_closed_outcome": "REJECTED_NON_CANONICAL_PAYLOAD",
+      "invariants_tested": ["UCF-I17", "UCF-AI-I12"],
+      "executable_test_status": "SPECIFIED_CONTRACT",
+      "test_ref": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+    },
+    {
+      "id": "CT-019",
+      "group": "recovery_adapters_and_epistemic_chaos",
+      "priority": "P1",
+      "coordination_loops": ["7JuoNEQC2Xs"],
+      "title_pt_br": "Indisponibilidade de arkhe-runtime em get_acal_snapshot sob disciplina tau",
+      "fault_injection": "Chamada MCP get_acal_snapshot com runtime ausente ou inacessível.",
+      "expected_fail_closed_outcome": "INCONCLUSIVO_INDETERMINADO",
+      "invariants_tested": ["UCF-I19", "UCF-AI-I07", "UCF-AI-I17"],
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs::mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed"
+    },
+    {
+      "id": "CT-020",
+      "group": "recovery_adapters_and_epistemic_chaos",
+      "priority": "P1",
+      "coordination_loops": ["hZZo-djVKmw", "7JuoNEQC2Xs"],
+      "title_pt_br": "Tentativa de registro ou invocação de novo adaptador UCF antes de S0-S9",
+      "fault_injection": "Chamada tools/call e injeção em tools/list de adaptadores UCF não autorizados (ucf_adapter_register, ucf_a2a_dispatch, ucf_wss_bridge).",
+      "expected_fail_closed_outcome": "IMPLEMENTATION_NOT_AUTHORIZED",
+      "invariants_tested": ["UCF-I20", "UCF-AI-I01", "UCF-AI-I18"],
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs::mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed"
+    }
+  ]
+}

@@ -24,7 +24,7 @@ const UCF_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-UCF-ADAPTER-MANIFEST
 const UCF_BASELINE_STATUS_REL_PATH: &str = "../../docs/contracts/AOS-UCF-BASELINE-STATUS.json";
 const DRAFT_2020_12_URI: &str = "https://json-schema.org/draft/2020-12/schema";
 const CANONICAL_UCF_SCHEMA_ID: &str =
-    "https://arkhe.computer/schemas/aos/ucf-adapter-manifest-v0.2.schema.json";
+    "https://arkhe.computer/schemas/aos/v0.2/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json";
 const FORMAT_ASSERTION_VOCAB: &str = "https://json-schema.org/draft/2020-12/vocab/format-assertion";
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
@@ -790,7 +790,7 @@ fn matches_ucf_pattern(pattern: &str, value: &str) -> Result<bool, String> {
         r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z$" => {
             Ok(is_rfc3339_utc_syntax(value))
         }
-        r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$" => Ok(is_valid_absolute_uri(value)),
+        r#"^[A-Za-z][A-Za-z0-9+.-]*:[^\s<>"{}|\\^`]+$"# => Ok(is_valid_absolute_uri(value)),
         r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$" => Ok(is_valid_reverse_namespace(value)),
         other => Err(format!(
             "padrão regex não suportado pelo validador fail-closed: '{other}'"

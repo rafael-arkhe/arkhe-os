@@ -1,7 +1,7 @@
 {
   "contract_id": "AOS-UCF-ADAPTER-MANIFEST-SCHEMA-v0.2",
   "schema_path": "docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
-  "schema_id": "https://arkhe.computer/schemas/aos/ucf-adapter-manifest-v0.2.schema.json",
+  "schema_id": "https://arkhe.computer/schemas/aos/v0.2/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
   "canonicalization_profile": "AOS-JSON-C14N-1",
   "contract_version": "0.1.0",
   "status": "SCHEMA_RECONCILED_DRAFT",
@@ -25,7 +25,7 @@
   },
   "audit_fixes_applied": {
     "c14n_b02_identity_profile_evidence_refs": "CLASSIFIED_AS_SET_UTF16_JCS",
-    "canonical_schema_id": "https://arkhe.computer/schemas/aos/ucf-adapter-manifest-v0.2.schema.json",
+    "canonical_schema_id": "https://arkhe.computer/schemas/aos/v0.2/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
     "format_assertion_vocabulary": "REQUIRED_WITH_STRICT_CALENDAR",
     "extension_envelope_data_policy": "FAIL_CLOSED_WITHOUT_ACTIVE_EXTENSION_REGISTRY"
   },

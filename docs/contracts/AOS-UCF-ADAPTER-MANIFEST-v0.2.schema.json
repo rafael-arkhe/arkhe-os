@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://arkhe.computer/schemas/aos/ucf-adapter-manifest-v0.2.schema.json",
+  "$id": "https://arkhe.computer/schemas/aos/v0.2/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
   "$vocabulary": {
     "https://json-schema.org/draft/2020-12/vocab/core": true,
     "https://json-schema.org/draft/2020-12/vocab/applicator": true,
@@ -10,8 +10,50 @@
     "https://json-schema.org/draft/2020-12/vocab/format-assertion": true,
     "https://json-schema.org/draft/2020-12/vocab/content": true
   },
-  "title": "AOS UCF Adapter Manifest v0.2",
-  "description": "Schema normativo Draft 2020-12 do manifesto de adapter UCF (AOS-UCF-ADAPTER-MANIFEST-SCHEMA-v0.2) com format-assertion obrigatório, classificação integral de arrays (conjunto/sequência) e exigência fail-closed de Extension Registry.",
+  "title": "AOS-UCF-ADAPTER-MANIFEST-v0.2 — Manifesto Estrutural de Adaptador UCF",
+  "description": "Revisão normativa reconciliada (v0.2) do JSON Schema Draft 2020-12 para manifestos de adaptadores UCF do Arkhe-OS. Corrige $id canônico, classifica identityProfile.evidence_refs como conjunto (SET, C14N-B02) e exige format-assertion (META-008). Validade estrutural (S0–S2) não implica validade semântica, confiança, autorização ou efeito verificado.",
+  "x-aos-contract": {
+    "contract_id": "AOS-UCF-ADAPTER-MANIFEST",
+    "schema_revision": "v0.2",
+    "manifest_contract_version": "0.1.0",
+    "canonicalization_profile": "AOS-JSON-C14N-1",
+    "format_assertion_required": true,
+    "required_vocabularies": [
+      "https://json-schema.org/draft/2020-12/vocab/core",
+      "https://json-schema.org/draft/2020-12/vocab/applicator",
+      "https://json-schema.org/draft/2020-12/vocab/validation",
+      "https://json-schema.org/draft/2020-12/vocab/format-assertion"
+    ],
+    "validation_scope_executed": [
+      "S0",
+      "S1",
+      "S2"
+    ],
+    "validation_scope_deferred": [
+      "S3",
+      "S4",
+      "S5",
+      "S6",
+      "S7",
+      "S8",
+      "S9"
+    ],
+    "deferred_stages_status": "VALIDATION_NOT_EXECUTED",
+    "extension_registry_status": "REGISTRY_NOT_BOUND_S7_DEFERRED",
+    "array_semantics_reconciliation": {
+      "C14N-B02": {
+        "field": "identityProfile.evidence_refs",
+        "classification": "SET",
+        "canonical_sort_key": "textual_uri",
+        "unique_items": true
+      }
+    },
+    "governance_gates": [
+      "FIXTURE_GENERATION_NOT_AUTHORIZED",
+      "IMPLEMENTATION_NOT_AUTHORIZED",
+      "FREEZE_NOT_AUTHORIZED"
+    ]
+  },
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -35,79 +77,113 @@
     "extensions"
   ],
   "properties": {
-    "manifest_id": { "$ref": "#/$defs/identifier" },
-    "manifest_version": { "$ref": "#/$defs/semver" },
-    "contract_version": { "const": "0.1.0" },
-    "adapter_identity": { "$ref": "#/$defs/adapterIdentity" },
+    "manifest_id": {
+      "$ref": "#/$defs/identifier"
+    },
+    "manifest_version": {
+      "$ref": "#/$defs/semver"
+    },
+    "contract_version": {
+      "const": "0.1.0"
+    },
+    "adapter_identity": {
+      "$ref": "#/$defs/adapterIdentity"
+    },
     "protocol_bindings": {
       "type": "array",
-      "items": { "$ref": "#/$defs/protocolBinding" },
+      "items": {
+        "$ref": "#/$defs/protocolBinding"
+      },
       "x-arkhe-array-semantics": "set",
       "x-arkhe-set-key": "protocol_binding_id",
       "x-arkhe-canonical-order": "utf16-jcs"
     },
     "transport_bindings": {
       "type": "array",
-      "items": { "$ref": "#/$defs/transportBinding" },
+      "items": {
+        "$ref": "#/$defs/transportBinding"
+      },
       "x-arkhe-array-semantics": "set",
       "x-arkhe-set-key": "transport_binding_id",
       "x-arkhe-canonical-order": "utf16-jcs"
     },
     "endpoint_profiles": {
       "type": "array",
-      "items": { "$ref": "#/$defs/endpointProfile" },
+      "items": {
+        "$ref": "#/$defs/endpointProfile"
+      },
       "x-arkhe-array-semantics": "set",
       "x-arkhe-set-key": "endpoint_profile_id",
       "x-arkhe-canonical-order": "utf16-jcs"
     },
     "operation_catalog": {
       "type": "array",
-      "items": { "$ref": "#/$defs/operation" },
+      "items": {
+        "$ref": "#/$defs/operation"
+      },
       "x-arkhe-array-semantics": "set",
       "x-arkhe-set-key": "operation_id",
       "x-arkhe-canonical-order": "utf16-jcs"
     },
     "resource_catalog": {
       "type": "array",
-      "items": { "$ref": "#/$defs/resource" },
+      "items": {
+        "$ref": "#/$defs/resource"
+      },
       "x-arkhe-array-semantics": "set",
       "x-arkhe-set-key": "resource_id",
       "x-arkhe-canonical-order": "utf16-jcs"
     },
     "risk_profiles": {
       "type": "array",
-      "items": { "$ref": "#/$defs/riskProfile" },
+      "items": {
+        "$ref": "#/$defs/riskProfile"
+      },
       "x-arkhe-array-semantics": "set",
       "x-arkhe-set-key": "risk_profile_id",
       "x-arkhe-canonical-order": "utf16-jcs"
     },
     "identity_profiles": {
       "type": "array",
-      "items": { "$ref": "#/$defs/identityProfile" },
+      "items": {
+        "$ref": "#/$defs/identityProfile"
+      },
       "x-arkhe-array-semantics": "set",
       "x-arkhe-set-key": "identity_profile_id",
       "x-arkhe-canonical-order": "utf16-jcs"
     },
     "capability_requirements": {
       "type": "array",
-      "items": { "$ref": "#/$defs/capabilityRequirement" },
+      "items": {
+        "$ref": "#/$defs/capabilityRequirement"
+      },
       "x-arkhe-array-semantics": "set",
       "x-arkhe-set-key": "capability_profile_id",
       "x-arkhe-canonical-order": "utf16-jcs"
     },
     "evidence_profiles": {
       "type": "array",
-      "items": { "$ref": "#/$defs/evidenceProfile" },
+      "items": {
+        "$ref": "#/$defs/evidenceProfile"
+      },
       "x-arkhe-array-semantics": "set",
       "x-arkhe-set-key": "evidence_profile_id",
       "x-arkhe-canonical-order": "utf16-jcs"
     },
-    "resource_limits": { "$ref": "#/$defs/resourceLimits" },
-    "recovery_profile": { "$ref": "#/$defs/recoveryProfile" },
-    "conformance_profile": { "$ref": "#/$defs/conformanceProfile" },
+    "resource_limits": {
+      "$ref": "#/$defs/resourceLimits"
+    },
+    "recovery_profile": {
+      "$ref": "#/$defs/recoveryProfile"
+    },
+    "conformance_profile": {
+      "$ref": "#/$defs/conformanceProfile"
+    },
     "declared_constraints": {
       "type": "array",
-      "items": { "$ref": "#/$defs/declaredConstraint" },
+      "items": {
+        "$ref": "#/$defs/declaredConstraint"
+      },
       "x-arkhe-array-semantics": "set",
       "x-arkhe-set-key": "constraint_id",
       "x-arkhe-canonical-order": "utf16-jcs"
@@ -148,30 +224,32 @@
       "pattern": "^[0-9a-f]{64}$"
     },
     "timestamp": {
+      "description": "Timestamp RFC 3339 obrigatório em UTC com sufixo Z; exige asserção de format (META-008).",
       "type": "string",
       "format": "date-time",
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
       "x-arkhe-format-assertion": "required",
-      "x-arkhe-strict-calendar": true,
-      "description": "Timestamp RFC 3339 em UTC obrigatório com sufixo Z, format-assertion ativo e validação calendárica estrita rejeitando datas impossíveis (ex.: 2026-02-30T00:00:00Z)."
+      "x-arkhe-strict-calendar": true
     },
     "uri": {
+      "description": "URI absoluta RFC 3986 com esquema obrigatório; exige asserção de format (META-008).",
       "type": "string",
       "format": "uri",
       "minLength": 1,
-      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$",
-      "x-arkhe-format-assertion": "required",
-      "description": "URI absoluta RFC 3986 com esquema obrigatório e format-assertion ativo; URIs relativas ou malformadas devem ser rejeitadas."
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s<>\"{}|\\\\^`]+$",
+      "x-arkhe-format-assertion": "required"
     },
     "stringSetMember": {
       "type": "string",
       "minLength": 1
     },
     "stringSequence": {
+      "description": "Sequência ordenada de strings cuja ordem original MUST ser preservada.",
       "type": "array",
-      "items": { "type": "string" },
-      "x-arkhe-array-semantics": "sequence",
-      "description": "Sequência ordenada de strings cuja ordem original MUST ser preservada."
+      "items": {
+        "type": "string"
+      },
+      "x-arkhe-array-semantics": "sequence"
     },
     "signatureProfile": {
       "type": "string",
@@ -197,17 +275,35 @@
         "lifecycle_state"
       ],
       "properties": {
-        "adapter_id": { "$ref": "#/$defs/identifier" },
-        "adapter_version": { "$ref": "#/$defs/semver" },
-        "implementation_digest": { "$ref": "#/$defs/digest256" },
-        "publisher_id": { "$ref": "#/$defs/identifier" },
-        "signing_key_id": { "$ref": "#/$defs/identifier" },
-        "signature_profile": { "$ref": "#/$defs/signatureProfile" },
-        "source_repository": { "$ref": "#/$defs/uri" },
-        "build_provenance": { "$ref": "#/$defs/uri" },
+        "adapter_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "adapter_version": {
+          "$ref": "#/$defs/semver"
+        },
+        "implementation_digest": {
+          "$ref": "#/$defs/digest256"
+        },
+        "publisher_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "signing_key_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "signature_profile": {
+          "$ref": "#/$defs/signatureProfile"
+        },
+        "source_repository": {
+          "$ref": "#/$defs/uri"
+        },
+        "build_provenance": {
+          "$ref": "#/$defs/uri"
+        },
         "supported_platforms": {
           "type": "array",
-          "items": { "$ref": "#/$defs/stringSetMember" },
+          "items": {
+            "$ref": "#/$defs/stringSetMember"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
@@ -236,12 +332,27 @@
         "implementation_version"
       ],
       "properties": {
-        "protocol_binding_id": { "$ref": "#/$defs/identifier" },
-        "protocol_family": { "$ref": "#/$defs/identifier" },
-        "protocol_version": { "type": "string", "minLength": 1 },
-        "conformance_ref": { "$ref": "#/$defs/uri" },
-        "implementation_name": { "type": "string", "minLength": 1 },
-        "implementation_version": { "type": "string", "minLength": 1 }
+        "protocol_binding_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "protocol_family": {
+          "$ref": "#/$defs/identifier"
+        },
+        "protocol_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "conformance_ref": {
+          "$ref": "#/$defs/uri"
+        },
+        "implementation_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "implementation_version": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "transportBinding": {
@@ -254,10 +365,20 @@
         "security_profile"
       ],
       "properties": {
-        "transport_binding_id": { "$ref": "#/$defs/identifier" },
-        "transport_name": { "type": "string", "minLength": 1 },
-        "transport_version": { "type": "string", "minLength": 1 },
-        "security_profile": { "$ref": "#/$defs/identifier" }
+        "transport_binding_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "transport_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "transport_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "security_profile": {
+          "$ref": "#/$defs/identifier"
+        }
       }
     },
     "endpointProfile": {
@@ -272,17 +393,23 @@
         "endpoint_template"
       ],
       "properties": {
-        "endpoint_profile_id": { "$ref": "#/$defs/identifier" },
+        "endpoint_profile_id": {
+          "$ref": "#/$defs/identifier"
+        },
         "protocol_binding_ids": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
         },
         "transport_binding_ids": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
@@ -307,7 +434,10 @@
             "CROSS_DOMAIN"
           ]
         },
-        "endpoint_template": { "type": "string", "minLength": 1 }
+        "endpoint_template": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "operation": {
@@ -333,9 +463,16 @@
         "evidence_profile_id"
       ],
       "properties": {
-        "operation_id": { "$ref": "#/$defs/identifier" },
-        "operation_version": { "$ref": "#/$defs/semver" },
-        "operation_name": { "type": "string", "minLength": 1 },
+        "operation_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "operation_version": {
+          "$ref": "#/$defs/semver"
+        },
+        "operation_name": {
+          "type": "string",
+          "minLength": 1
+        },
         "operation_type": {
           "enum": [
             "READ",
@@ -350,24 +487,40 @@
         },
         "resource_ids": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
         },
         "endpoint_profile_ids": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
         },
-        "input_schema_ref": { "$ref": "#/$defs/uri" },
-        "output_schema_ref": { "$ref": "#/$defs/uri" },
-        "side_effects": { "$ref": "#/$defs/stringSequence" },
-        "preconditions": { "$ref": "#/$defs/stringSequence" },
-        "postconditions": { "$ref": "#/$defs/stringSequence" },
-        "timeout_ms": { "$ref": "#/$defs/positiveInteger" },
+        "input_schema_ref": {
+          "$ref": "#/$defs/uri"
+        },
+        "output_schema_ref": {
+          "$ref": "#/$defs/uri"
+        },
+        "side_effects": {
+          "$ref": "#/$defs/stringSequence"
+        },
+        "preconditions": {
+          "$ref": "#/$defs/stringSequence"
+        },
+        "postconditions": {
+          "$ref": "#/$defs/stringSequence"
+        },
+        "timeout_ms": {
+          "$ref": "#/$defs/positiveInteger"
+        },
         "idempotency_mode": {
           "enum": [
             "AT_MOST_ONCE",
@@ -386,9 +539,15 @@
             "UNKNOWN"
           ]
         },
-        "risk_profile_id": { "$ref": "#/$defs/identifier" },
-        "capability_profile_id": { "$ref": "#/$defs/identifier" },
-        "evidence_profile_id": { "$ref": "#/$defs/identifier" }
+        "risk_profile_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "capability_profile_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "evidence_profile_id": {
+          "$ref": "#/$defs/identifier"
+        }
       }
     },
     "resource": {
@@ -408,8 +567,13 @@
         "provenance"
       ],
       "properties": {
-        "resource_id": { "$ref": "#/$defs/identifier" },
-        "resource_type": { "type": "string", "minLength": 1 },
+        "resource_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "resource_type": {
+          "type": "string",
+          "minLength": 1
+        },
         "resource_class": {
           "enum": [
             "PUBLIC_DATA",
@@ -422,11 +586,18 @@
             "CRITICAL"
           ]
         },
-        "namespace": { "type": "string", "minLength": 1 },
-        "owner_identity": { "$ref": "#/$defs/identifier" },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "owner_identity": {
+          "$ref": "#/$defs/identifier"
+        },
         "endpoint_profile_ids": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
@@ -452,13 +623,19 @@
         },
         "allowed_operations": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
         },
-        "resource_constraints": { "$ref": "#/$defs/stringSequence" },
-        "provenance": { "$ref": "#/$defs/uri" }
+        "resource_constraints": {
+          "$ref": "#/$defs/stringSequence"
+        },
+        "provenance": {
+          "$ref": "#/$defs/uri"
+        }
       }
     },
     "riskProfile": {
@@ -475,7 +652,9 @@
         "evidence_requirement"
       ],
       "properties": {
-        "risk_profile_id": { "$ref": "#/$defs/identifier" },
+        "risk_profile_id": {
+          "$ref": "#/$defs/identifier"
+        },
         "operation_type": {
           "enum": [
             "READ",
@@ -568,10 +747,21 @@
         "evidence_refs"
       ],
       "properties": {
-        "identity_profile_id": { "$ref": "#/$defs/identifier" },
-        "namespace": { "type": "string", "minLength": 1 },
-        "authentication_method": { "type": "string", "minLength": 1 },
-        "verification_method": { "type": "string", "minLength": 1 },
+        "identity_profile_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        },
+        "authentication_method": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verification_method": {
+          "type": "string",
+          "minLength": 1
+        },
         "identity_state": {
           "enum": [
             "DECLARED",
@@ -582,14 +772,20 @@
             "UNKNOWN"
           ]
         },
-        "revocation_source": { "$ref": "#/$defs/uri" },
+        "revocation_source": {
+          "$ref": "#/$defs/uri"
+        },
         "evidence_refs": {
+          "description": "Conjunto canônico de URIs de evidência de identidade (classificado como SET conforme C14N-B02; ordenado lexicograficamente segundo AOS-JSON-C14N-1).",
           "type": "array",
-          "items": { "$ref": "#/$defs/uri" },
+          "items": {
+            "$ref": "#/$defs/uri"
+          },
           "uniqueItems": true,
+          "x-aos-array-semantics": "SET",
+          "x-aos-canonical-sort-key": "textual_uri",
           "x-arkhe-array-semantics": "set",
-          "x-arkhe-canonical-order": "utf16-jcs",
-          "description": "Conjunto de referências URI de evidência de identidade (sem duplicatas, ordenação canônica UTF-16/JCS; reconcilia C14N-B02)."
+          "x-arkhe-canonical-order": "utf16-jcs"
         }
       }
     },
@@ -610,35 +806,57 @@
         "revocation_domain"
       ],
       "properties": {
-        "capability_profile_id": { "$ref": "#/$defs/identifier" },
+        "capability_profile_id": {
+          "$ref": "#/$defs/identifier"
+        },
         "required_actions": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
         },
         "resource_scope": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
         },
-        "subject_constraints": { "$ref": "#/$defs/stringSequence" },
-        "audience": { "$ref": "#/$defs/identifier" },
-        "delegation_allowed": { "type": "boolean" },
-        "max_delegation_depth": { "$ref": "#/$defs/safeInteger" },
-        "usage_constraints": { "$ref": "#/$defs/stringSequence" },
-        "max_lifetime_seconds": { "$ref": "#/$defs/positiveInteger" },
+        "subject_constraints": {
+          "$ref": "#/$defs/stringSequence"
+        },
+        "audience": {
+          "$ref": "#/$defs/identifier"
+        },
+        "delegation_allowed": {
+          "type": "boolean"
+        },
+        "max_delegation_depth": {
+          "$ref": "#/$defs/safeInteger"
+        },
+        "usage_constraints": {
+          "$ref": "#/$defs/stringSequence"
+        },
+        "max_lifetime_seconds": {
+          "$ref": "#/$defs/positiveInteger"
+        },
         "approval_requirements": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
         },
-        "revocation_domain": { "$ref": "#/$defs/identifier" }
+        "revocation_domain": {
+          "$ref": "#/$defs/identifier"
+        }
       }
     },
     "evidenceProfile": {
@@ -652,7 +870,9 @@
         "evidence_source_constraints"
       ],
       "properties": {
-        "evidence_profile_id": { "$ref": "#/$defs/identifier" },
+        "evidence_profile_id": {
+          "$ref": "#/$defs/identifier"
+        },
         "required_evidence_types": {
           "type": "array",
           "items": {
@@ -669,9 +889,15 @@
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
         },
-        "independent_verification_required": { "type": "boolean" },
-        "retention_seconds": { "$ref": "#/$defs/safeInteger" },
-        "evidence_source_constraints": { "$ref": "#/$defs/stringSequence" }
+        "independent_verification_required": {
+          "type": "boolean"
+        },
+        "retention_seconds": {
+          "$ref": "#/$defs/safeInteger"
+        },
+        "evidence_source_constraints": {
+          "$ref": "#/$defs/stringSequence"
+        }
       }
     },
     "resourceLimits": {
@@ -698,14 +924,30 @@
             "GLOBAL"
           ]
         },
-        "max_connections": { "$ref": "#/$defs/safeInteger" },
-        "max_sessions": { "$ref": "#/$defs/safeInteger" },
-        "max_requests": { "$ref": "#/$defs/safeInteger" },
-        "max_bytes": { "$ref": "#/$defs/safeInteger" },
-        "max_memory_bytes": { "$ref": "#/$defs/safeInteger" },
-        "max_cpu_millis": { "$ref": "#/$defs/safeInteger" },
-        "max_pending_operations": { "$ref": "#/$defs/safeInteger" },
-        "max_execution_seconds": { "$ref": "#/$defs/safeInteger" }
+        "max_connections": {
+          "$ref": "#/$defs/safeInteger"
+        },
+        "max_sessions": {
+          "$ref": "#/$defs/safeInteger"
+        },
+        "max_requests": {
+          "$ref": "#/$defs/safeInteger"
+        },
+        "max_bytes": {
+          "$ref": "#/$defs/safeInteger"
+        },
+        "max_memory_bytes": {
+          "$ref": "#/$defs/safeInteger"
+        },
+        "max_cpu_millis": {
+          "$ref": "#/$defs/safeInteger"
+        },
+        "max_pending_operations": {
+          "$ref": "#/$defs/safeInteger"
+        },
+        "max_execution_seconds": {
+          "$ref": "#/$defs/safeInteger"
+        }
       }
     },
     "recoveryProfile": {
@@ -721,20 +963,36 @@
         "compensation_operation_ids"
       ],
       "properties": {
-        "timeout_outcome": { "const": "UNCONFIRMED" },
-        "acknowledgement_is_terminal": { "const": false },
-        "blind_retry_allowed": { "const": false },
-        "unknown_outcome": { "const": "UNCONFIRMED" },
-        "reconciliation_required": { "type": "boolean" },
+        "timeout_outcome": {
+          "const": "UNCONFIRMED"
+        },
+        "acknowledgement_is_terminal": {
+          "const": false
+        },
+        "blind_retry_allowed": {
+          "const": false
+        },
+        "unknown_outcome": {
+          "const": "UNCONFIRMED"
+        },
+        "reconciliation_required": {
+          "type": "boolean"
+        },
         "status_query_operation_id": {
           "oneOf": [
-            { "$ref": "#/$defs/identifier" },
-            { "type": "null" }
+            {
+              "$ref": "#/$defs/identifier"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "compensation_operation_ids": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
@@ -752,7 +1010,9 @@
       "properties": {
         "required_test_profile_ids": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
@@ -775,7 +1035,9 @@
         },
         "homologation_scope": {
           "type": "array",
-          "items": { "$ref": "#/$defs/identifier" },
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
           "uniqueItems": true,
           "x-arkhe-array-semantics": "set",
           "x-arkhe-canonical-order": "utf16-jcs"
@@ -791,9 +1053,16 @@
         "mandatory"
       ],
       "properties": {
-        "constraint_id": { "$ref": "#/$defs/identifier" },
-        "description": { "type": "string", "minLength": 1 },
-        "mandatory": { "type": "boolean" }
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "constraint_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "mandatory": {
+          "type": "boolean"
+        }
       }
     },
     "extensionEnvelope": {
@@ -805,13 +1074,17 @@
         "data"
       ],
       "properties": {
-        "extension_version": { "$ref": "#/$defs/semver" },
-        "schema_digest": { "$ref": "#/$defs/digest256" },
+        "extension_version": {
+          "$ref": "#/$defs/semver"
+        },
+        "schema_digest": {
+          "$ref": "#/$defs/digest256"
+        },
         "data": {
+          "description": "Objeto de dados da extensão cuja validação contra o schema registrado pertence ao estágio S7 (Extension Registry; VALIDATION_NOT_EXECUTED neste escopo S0–S2).",
           "type": "object",
           "x-arkhe-extension-registry-required": true,
-          "x-arkhe-fail-closed-policy": "REJECT_WITHOUT_ACTIVE_REGISTRY",
-          "description": "Conteúdo da extensão que requer resolução obrigatória no Extension Registry (namespace, extension_version e schema_digest exatos). Deve ser rejeitado em modo fail-closed enquanto o Extension Registry não estiver ativo."
+          "x-arkhe-fail-closed-policy": "REJECT_WITHOUT_ACTIVE_REGISTRY"
         }
       }
     }

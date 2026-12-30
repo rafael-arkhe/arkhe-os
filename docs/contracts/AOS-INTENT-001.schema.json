@@ -1,0 +1,278 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
+  "title": "AOS-INTENT-001 — Contrato de Intenção Durável, K_idem e Transactional Outbox (UCF-M17)",
+  "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) para o módulo UCF-M17. Formaliza a chave determinística de idempotência K_idem e o Transactional Outbox atômico antes do despacho, compondo com AOS-EFFECT-001 somente por referência imutável sem redefinir estados de efeito nem regras de autorização ou recuperação.",
+  "x-aos-contract": {
+    "contract_id": "AOS-INTENT-001",
+    "version": "0.1.0",
+    "ucf_modules": [
+      "UCF-M17"
+    ],
+    "epistemic_status": "SPECIFIED",
+    "invariants": [
+      "UCF-I06",
+      "UCF-I09",
+      "UCF-I10",
+      "UCF-I18"
+    ],
+    "k_idem_formula": "K_idem = SHA256(domain_separator || 0x00 || canonical_json({intent_id, lineage_id, resource_id, action_id, destination_id}))",
+    "k_idem_domain_separator": "ARKHE/AOS-INTENT/K_IDEM/v1",
+    "boundary_rule": "Compõe com AOS-EFFECT-001 por referência imutável; não redefine EffectState, OutcomeState, SignedOutcomeReport nem promove ACK para COMPLETED.",
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "risk_classification": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+      "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+      "causality": "https://arkhe.computer/schemas/aos/v1/AOS-CAUSALITY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "intent_id",
+    "lineage_id",
+    "destination_id",
+    "risk_tier",
+    "k_idem",
+    "outbox_record",
+    "identity_binding_ref",
+    "causality_record_ref",
+    "auth_decision_ref",
+    "effect_ledger_ref",
+    "redefines_effect_states",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.ucf.intent.v0.1",
+      "description": "Versão fechada do contrato de intenção e outbox AOS-INTENT-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-INTENT-001",
+      "description": "Identificador normativo do contrato de fronteira UCF-M17."
+    },
+    "intent_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador único da intenção formulada antes do despacho."
+    },
+    "lineage_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador de linhagem do agente para conservação de orçamento e auditoria."
+    },
+    "destination_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Destino concreto endereçado pela intenção."
+    },
+    "risk_tier": {
+      "type": "string",
+      "enum": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "description": "Classificação de risco derivada de AOS-UCF-RISK-CLASSIFICATION-v0.1."
+    },
+    "k_idem": {
+      "$ref": "#/$defs/IdempotencyKeyDerivation",
+      "description": "Derivação canônica da chave lógica de idempotência K_idem com domínio versionado."
+    },
+    "outbox_record": {
+      "$ref": "#/$defs/TransactionalOutboxRecord",
+      "description": "Registro atômico de Transactional Outbox persistido na mesma transação local antes do handoff ao adaptador."
+    },
+    "identity_binding_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência imutável ao registro AOS-IDENTITY-BINDING-001 do solicitante."
+    },
+    "causality_record_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência imutável ao registro AOS-CAUSALITY-001 que ancora a precedência causal da intenção."
+    },
+    "auth_decision_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência opaca à decisão de autorização emitida por AOS-AUTH-001 (não substituída por K_idem)."
+    },
+    "effect_ledger_ref": {
+      "$ref": "#/$defs/EffectLedgerRef",
+      "description": "Referência imutável ao registro de efeito gerenciado por AOS-EFFECT-001 sem duplicar sua máquina de estados."
+    },
+    "redefines_effect_states": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante de composição estrita: AOS-INTENT-001 jamais redefine os estados de efeito de AOS-EFFECT-001."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableCoreContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+    }
+  },
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "IdempotencyKeyDerivation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Tupla canônica de entrada e resumo criptográfico da chave K_idem.",
+      "required": [
+        "domain_separator",
+        "intent_id",
+        "lineage_id",
+        "target_resource_id",
+        "target_action_id",
+        "destination_id",
+        "k_idem_digest"
+      ],
+      "properties": {
+        "domain_separator": {
+          "type": "string",
+          "const": "ARKHE/AOS-INTENT/K_IDEM/v1"
+        },
+        "intent_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "lineage_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "target_resource_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "target_action_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "destination_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "k_idem_digest": {
+          "$ref": "#/$defs/Sha256Digest",
+          "description": "Digest SHA-256 determinístico estável durante retries da mesma intenção e distinto para intenções diferentes."
+        }
+      }
+    },
+    "TransactionalOutboxRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro local de Transactional Outbox gravado atomicamente antes de qualquer despacho externo.",
+      "required": [
+        "outbox_id",
+        "local_tx_id",
+        "outbox_status",
+        "atomic_with_local_state",
+        "durable_fsync_confirmed",
+        "committed_at_utc"
+      ],
+      "properties": {
+        "outbox_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "local_tx_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "outbox_status": {
+          "type": "string",
+          "enum": [
+            "PENDING_LOCAL_TX",
+            "COMMITTED_TO_OUTBOX",
+            "HANDOFF_READY",
+            "CANCELLED_BEFORE_HANDOFF"
+          ],
+          "description": "Estado estritamente local do outbox, sem sobrepor a máquina de estados de AOS-EFFECT-001."
+        },
+        "atomic_with_local_state": {
+          "type": "boolean",
+          "const": true,
+          "description": "Exige persistência atômica entre mutação de estado local e enfileiramento no outbox."
+        },
+        "durable_fsync_confirmed": {
+          "type": "boolean",
+          "description": "Verdadeiro somente após fsync local confirmado antes da entrega ao adaptador."
+        },
+        "committed_at_utc": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      },
+      "if": {
+        "properties": {
+          "outbox_status": {
+            "enum": [
+              "COMMITTED_TO_OUTBOX",
+              "HANDOFF_READY"
+            ]
+          }
+        },
+        "required": [
+          "outbox_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "durable_fsync_confirmed": {
+            "const": true
+          }
+        }
+      }
+    },
+    "EffectLedgerRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Vínculo imutável de composição com AOS-EFFECT-001 sem redefinir estados de efeito.",
+      "required": [
+        "effect_contract_id",
+        "effect_intent_ref"
+      ],
+      "properties": {
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "effect_intent_ref": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Referência opaca ao EffectIntentRecord gerenciado pelo ledger AOS-EFFECT-001."
+        }
+      }
+    },
+    "ImmutableCoreContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS.",
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

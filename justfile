@@ -86,7 +86,7 @@ test-c-labs:
 test-aerial-fpv-labs:
     ruff check aerial-fpv-labs
     ruff format --check aerial-fpv-labs
-    pytest aerial-fpv-labs/tests/test_fpv_pipeline_gates.py aerial-fpv-labs/tests/test_betaflight_elrs_audit.py -v
+    pytest aerial-fpv-labs/tests -v
 
 # Contrato de gate fail-closed (CPU-only, <30s) para a suíte de regressão Stage 2 CUDA WSL2
 stage2-cuda-regression:

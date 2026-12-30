@@ -296,7 +296,8 @@ pub fn is_placeholder_sha256_digest(s: &str) -> bool {
         && hex_part.as_bytes().windows(2).all(|w| w[0] == w[1])
 }
 
-/// Valida digest no formato `sha256:<64 hex lowercase>`.
+/// Valida digest no formato `sha256:<64 hex lowercase>`, rejeitando placeholders
+/// triviais compostos por 64 dígitos hexadecimais idênticos.
 pub fn is_valid_sha256_digest(s: &str) -> bool {
     let Some(hex_part) = s.strip_prefix("sha256:") else {
         return false;
@@ -305,6 +306,7 @@ pub fn is_valid_sha256_digest(s: &str) -> bool {
         && hex_part
             .bytes()
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && !is_placeholder_sha256_digest(s)
 }
 
 /// Valida `component_id` conforme `^[a-z0-9][a-z0-9._-]{2,127}$`.

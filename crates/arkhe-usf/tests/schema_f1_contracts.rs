@@ -3513,7 +3513,7 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
 
     let mut p6_tampered_k_idem = intent.clone();
     p6_tampered_k_idem.k_idem.k_idem_digest =
-        "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string();
+        "sha256:1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef".to_string();
     assert!(matches!(
         broker.verify_p6_intent_and_outbox(&p6_tampered_k_idem),
         Err(UsfError::PolicyDenied { .. })

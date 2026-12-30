@@ -1,8 +1,7 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arkhe_runtime_client::{
-    ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider,
-    TelemetryInput, WorkIntentType,
+    ArkheRuntimeClient, ProposedWork, RuntimeClientError, RuntimeCredentialProvider, WorkIntentType,
 };
 use serde_json::{json, Value};
 
@@ -173,6 +172,7 @@ impl RuntimeHttpClient {
         parsed: &SubmitWorkArgs,
         raw_args: &Value,
     ) -> Result<Value, String> {
+        parsed.validate_tau_discipline()?;
         let actor = self.sdk.default_actor();
         if let Some(proposed) = parsed.proposed_work.as_ref().filter(|v| v.is_object()) {
             return self
@@ -213,18 +213,17 @@ impl RuntimeHttpClient {
         if capability.trim().eq_ignore_ascii_case("text_generation") {
             work.intent.intent_type = WorkIntentType::DraftDocument;
         }
-        work.telemetry = Some(TelemetryInput {
-            cpu_usage: 25.0,
-            network_latency: 15.0,
-            active_connections: 1.0,
-            memory_usage: 30.0,
-            external_goal: Some(prompt.to_string()),
-            scenario_id: Some(capability.to_string()),
-            scenario_metadata: Some(json!({
-                "source": "arkhe-ai-mcp",
-                "capability": capability,
-            })),
-        });
+        // Disciplina epistêmica τ: nunca fabricar telemetria sintética (sobrescreve o
+        // default de ProposedWork::from_prompt com None quando o chamador omitir telemetry).
+        work.telemetry = parsed.telemetry.clone();
+        if let Some(record) = work.worker_record.as_mut() {
+            record.confidence_bps = None;
+            record.uncertainty_note = Some(if work.telemetry.is_some() {
+                "tau=HIPÓTESE: telemetria declarada pelo chamador via arkhe-ai-mcp sem atestação criptográfica do host".to_string()
+            } else {
+                "tau=INCONCLUSIVO: telemetria de host ausente; proposta submetida via arkhe-ai-mcp sem síntese de métricas".to_string()
+            });
+        }
 
         let work_value = serde_json::to_value(&work)
             .map_err(|e| format!("falha ao serializar ProposedWork para POST /v1/work: {e}"))?;

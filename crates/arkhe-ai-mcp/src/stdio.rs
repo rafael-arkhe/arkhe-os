@@ -8,7 +8,7 @@ use std::io;
 use std::pin::Pin;
 
 use arkhe_l10n::Locale;
-use arkhe_usf::canonical::parse_strict_json_value;
+use arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes;
 use serde_json::Value;
 use tokio::io::{
     AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
@@ -111,7 +111,7 @@ where
             continue;
         }
 
-        let response = match parse_strict_json_value(trimmed) {
+        let response = match parse_aos_json_c14n_1_bytes(trimmed.as_bytes(), false) {
             Ok(request) => {
                 if is_notification(&request) {
                     continue;

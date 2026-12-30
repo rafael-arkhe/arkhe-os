@@ -1,3 +1,5 @@
+use serde::Deserialize;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -457,6 +459,672 @@ fn accepts_epistemic_promotion_only_with_existing_homologation_report() {
 
     validate_baseline_epistemic_status(&promoted, temp.path())
         .expect("promoção acompanhada de relatório de homologação existente deve ser aceita");
+}
+
+const ASI_TAXONOMY: &[&str] = &[
+    "ALREADY_SATISFIED",
+    "EXTENSION_REQUIRED",
+    "CONFLICT",
+    "UNDEFINED",
+    "NOT_APPLICABLE",
+];
+
+const REQUIRED_ASI_MATRIX_MODULES: &[&str] = &[
+    "M01", "M02", "M03", "M04", "M05", "M06", "M07", "M08", "M09", "M10",
+];
+
+const REQUIRED_ASI_THREATS: &[&str] = &[
+    "ASI-TH-01",
+    "ASI-TH-02",
+    "ASI-TH-03",
+    "ASI-TH-04",
+    "ASI-TH-05",
+    "ASI-TH-06",
+    "ASI-TH-07",
+    "ASI-TH-08",
+    "ASI-TH-09",
+    "ASI-TH-10",
+    "ASI-TH-11",
+    "ASI-TH-12",
+    "ASI-TH-13",
+    "ASI-TH-14",
+    "ASI-TH-15",
+    "ASI-TH-16",
+    "ASI-TH-17",
+    "ASI-TH-18",
+    "ASI-TH-19",
+    "ASI-TH-20",
+];
+
+const REQUIRED_ASI_SCENARIOS: &[&str] = &[
+    "SC-01", "SC-02", "SC-03", "SC-04", "SC-05", "SC-06", "SC-07", "SC-08", "SC-09", "SC-10",
+];
+
+const REQUIRED_ASI_DOC_MARKERS: &[&str] = &[
+    "ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1",
+    "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE",
+    "IMPLEMENTATION M01–M10 = NOT_AUTHORIZED",
+    "FREEZE = NOT_AUTHORIZED",
+    "BASELINE_PRESERVED",
+    "NvFGKO7LV4A",
+    "B_descendentes <= B_linhagem",
+    "P9",
+];
+
+const ASI_FORBIDDEN_CLAIMS: &[&str] = &["ASI_READY", "ASI_SAFE"];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsiReconciliationMatrix {
+    schema_version: String,
+    document_id: String,
+    version: String,
+    normative_document_path: String,
+    epistemic_policy: AsiEpistemicPolicy,
+    package_status: AsiPackageStatus,
+    core_contracts: Vec<String>,
+    taxonomy: Vec<String>,
+    lineage_budget_policy: AsiLineageBudgetPolicy,
+    cross_loop_boundary: AsiCrossLoopBoundary,
+    invariants: Vec<AsiInvariantEntry>,
+    modules: Vec<AsiModuleEntry>,
+    open_issues: Vec<AsiOpenIssueEntry>,
+    threats: Vec<AsiThreatEntry>,
+    scenarios: Vec<AsiScenarioEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsiEpistemicPolicy {
+    epistemic_ceiling: String,
+    forbidden_claims: Vec<String>,
+    interpretation_rules: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsiPackageStatus {
+    threat_model: String,
+    architecture_delta: String,
+    conformance_suite: String,
+    core_contracts_baseline: String,
+    m01_m10_implementation: String,
+    freeze: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsiLineageBudgetPolicy {
+    invariant_ref: String,
+    formula: String,
+    latex_formula: String,
+    enforcement_mode: String,
+    applies_to: Vec<String>,
+    rationale: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsiCrossLoopBoundary {
+    loop_id: String,
+    plane: String,
+    modules: Vec<String>,
+    open_issue_ref: String,
+    non_overlap_rule: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsiInvariantEntry {
+    id: String,
+    name: String,
+    classification: String,
+    core_contracts: Vec<String>,
+    modules: Vec<String>,
+    summary: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsiModuleEntry {
+    id: String,
+    name: String,
+    classification: String,
+    aos_auth_001: String,
+    aos_effect_001: String,
+    aos_recovery_001: String,
+    core_contract_mutation_permitted: bool,
+    implementation_authorized: bool,
+    related_invariants: Vec<String>,
+    related_blockers: Vec<String>,
+    reconciliation_notes: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsiOpenIssueEntry {
+    id: String,
+    title: String,
+    classification: String,
+    status: String,
+    core_contracts: Vec<String>,
+    modules: Vec<String>,
+    core_contract_mutation_permitted: bool,
+    resolution: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsiThreatEntry {
+    id: String,
+    plane: String,
+    asset: String,
+    title: String,
+    classification: String,
+    core_contracts: Vec<String>,
+    modules: Vec<String>,
+    invariants: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AsiScenarioEntry {
+    id: String,
+    title: String,
+    classification: String,
+    core_contracts: Vec<String>,
+    modules: Vec<String>,
+    expected_outcome: String,
+}
+
+fn is_valid_asi_classification(value: &str) -> bool {
+    ASI_TAXONOMY.contains(&value)
+}
+
+fn is_open_conflict_or_undefined(value: &str) -> bool {
+    matches!(value, "CONFLICT" | "UNDEFINED")
+}
+
+fn validate_no_forbidden_asi_claims(content: &str, label: &str) -> Result<(), String> {
+    for (idx, line) in content.lines().enumerate() {
+        let mentions_forbidden = ASI_FORBIDDEN_CLAIMS
+            .iter()
+            .any(|claim| line.contains(claim));
+        if !mentions_forbidden {
+            continue;
+        }
+        let lower = line.to_lowercase();
+        let explicitly_prohibited = is_epistemic_prohibition_clause(&lower)
+            || lower.contains("proibição")
+            || lower.contains("impede");
+        if !explicitly_prohibited {
+            return Err(format!(
+                "violação ASI-I10 em {label} linha {}: promoção falsa para ASI_READY/ASI_SAFE excede o teto CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_id_coverage(kind: &str, expected: &[&str], actual_ids: &[&str]) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for id in actual_ids {
+        if !seen.insert(*id) {
+            return Err(format!("matriz ASI inválida: {kind} duplicado `{id}`"));
+        }
+    }
+    for req in expected {
+        if !seen.contains(*req) {
+            return Err(format!(
+                "matriz ASI incompleta: {kind} obrigatório `{req}` ausente"
+            ));
+        }
+    }
+    if seen.len() != expected.len() {
+        return Err(format!(
+            "matriz ASI inválida: quantidade de {kind} ({}) difere do esperado ({})",
+            seen.len(),
+            expected.len()
+        ));
+    }
+    Ok(())
+}
+
+fn validate_asi_reconciliation(
+    matrix: &AsiReconciliationMatrix,
+    doc_content: &str,
+    baseline_content: &str,
+) -> Result<(), String> {
+    if matrix.schema_version != "aos.asi.reconciliation.matrix.v0.1" {
+        return Err(format!(
+            "schema_version inesperado na matriz ASI: {}",
+            matrix.schema_version
+        ));
+    }
+    if matrix.document_id != "ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1" {
+        return Err(format!(
+            "document_id inesperado na matriz ASI: {}",
+            matrix.document_id
+        ));
+    }
+    if matrix.version.trim().is_empty() || matrix.normative_document_path.trim().is_empty() {
+        return Err("metadados version/normative_document_path não podem ser vazios".to_string());
+    }
+
+    if matrix.epistemic_policy.epistemic_ceiling
+        != "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE"
+    {
+        return Err(format!(
+            "violação ASI-I10: teto epistêmico inválido `{}` (obrigatório CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE)",
+            matrix.epistemic_policy.epistemic_ceiling
+        ));
+    }
+    for claim in ASI_FORBIDDEN_CLAIMS {
+        if !matrix
+            .epistemic_policy
+            .forbidden_claims
+            .iter()
+            .any(|c| c == claim)
+        {
+            return Err(format!(
+                "violação ASI-I10: forbidden_claims deve listar `{claim}`"
+            ));
+        }
+    }
+    if matrix.epistemic_policy.interpretation_rules.is_empty() {
+        return Err("interpretation_rules não pode ser vazio".to_string());
+    }
+
+    let taxonomy_set: BTreeSet<&str> = matrix.taxonomy.iter().map(String::as_str).collect();
+    let expected_taxonomy: BTreeSet<&str> = ASI_TAXONOMY.iter().copied().collect();
+    if taxonomy_set != expected_taxonomy {
+        return Err(format!(
+            "taxonomia ASI inválida: esperado {:?}, obtido {:?}",
+            expected_taxonomy, taxonomy_set
+        ));
+    }
+
+    for contract in REQUIRED_ASI_CORE_CONTRACTS {
+        if !matrix.core_contracts.iter().any(|c| c == contract) {
+            return Err(format!(
+                "contrato central obrigatório `{contract}` ausente em core_contracts"
+            ));
+        }
+    }
+
+    if matrix.package_status.core_contracts_baseline != "BASELINE_PRESERVED" {
+        return Err(format!(
+            "violação de baseline: core_contracts_baseline deve ser BASELINE_PRESERVED (obtido `{}`)",
+            matrix.package_status.core_contracts_baseline
+        ));
+    }
+    if matrix.package_status.threat_model != "SPECIFIED_DRAFT"
+        || matrix.package_status.architecture_delta != "SPECIFIED_DRAFT"
+        || matrix.package_status.conformance_suite != "TESTS_SPECIFIED_NOT_RUN"
+    {
+        return Err(
+            "estado do pacote ASI fora do baseline permitido (SPECIFIED_DRAFT / TESTS_SPECIFIED_NOT_RUN)"
+                .to_string(),
+        );
+    }
+
+    if matrix.lineage_budget_policy.invariant_ref != "ASI-I03"
+        || matrix.lineage_budget_policy.formula != "B_descendentes <= B_linhagem"
+        || matrix.lineage_budget_policy.enforcement_mode != "FAIL_CLOSED_DENY_ON_OVERFLOW"
+        || matrix.lineage_budget_policy.latex_formula.trim().is_empty()
+        || matrix.lineage_budget_policy.rationale.trim().is_empty()
+        || !matrix
+            .lineage_budget_policy
+            .applies_to
+            .iter()
+            .any(|m| m == "M03")
+    {
+        return Err(
+            "política de orçamento por linhagem (ASI-I03: B_descendentes <= B_linhagem) ausente ou inconsistente"
+                .to_string(),
+        );
+    }
+
+    if matrix.cross_loop_boundary.loop_id != "NvFGKO7LV4A"
+        || matrix.cross_loop_boundary.plane != "P9"
+        || matrix.cross_loop_boundary.open_issue_ref != "ASI-B08"
+        || !matrix
+            .cross_loop_boundary
+            .modules
+            .iter()
+            .any(|m| m == "M04")
+        || !matrix
+            .cross_loop_boundary
+            .modules
+            .iter()
+            .any(|m| m == "M07")
+        || matrix
+            .cross_loop_boundary
+            .non_overlap_rule
+            .trim()
+            .is_empty()
+    {
+        return Err(
+            "fronteira P9/M04/M07 com NvFGKO7LV4A (ASI-B08) ausente ou incompleta".to_string(),
+        );
+    }
+
+    let inv_ids: Vec<&str> = matrix.invariants.iter().map(|i| i.id.as_str()).collect();
+    validate_id_coverage("invariante", REQUIRED_ASI_INVARIANTS, &inv_ids)?;
+    for inv in &matrix.invariants {
+        if !is_valid_asi_classification(&inv.classification) {
+            return Err(format!(
+                "classificação inválida `{}` em invariante `{}`",
+                inv.classification, inv.id
+            ));
+        }
+        if inv.name.trim().is_empty()
+            || inv.summary.trim().is_empty()
+            || inv.core_contracts.is_empty()
+            || inv.modules.is_empty()
+        {
+            return Err(format!("invariante `{}` incompleto", inv.id));
+        }
+    }
+
+    let mut open_conflict_or_undefined_items: Vec<String> = Vec::new();
+
+    let mod_ids: Vec<&str> = matrix.modules.iter().map(|m| m.id.as_str()).collect();
+    validate_id_coverage("módulo", REQUIRED_ASI_MATRIX_MODULES, &mod_ids)?;
+    for m in &matrix.modules {
+        for (field, val) in [
+            ("classification", m.classification.as_str()),
+            ("aos_auth_001", m.aos_auth_001.as_str()),
+            ("aos_effect_001", m.aos_effect_001.as_str()),
+            ("aos_recovery_001", m.aos_recovery_001.as_str()),
+        ] {
+            if !is_valid_asi_classification(val) {
+                return Err(format!(
+                    "classificação inválida `{val}` no campo `{field}` do módulo `{}`",
+                    m.id
+                ));
+            }
+            if is_open_conflict_or_undefined(val) {
+                open_conflict_or_undefined_items.push(format!("{}.{field}={val}", m.id));
+            }
+        }
+        if m.core_contract_mutation_permitted {
+            return Err(format!(
+                "violação fail-closed: módulo `{}` não pode alterar silenciosamente AOS-AUTH/EFFECT/RECOVERY",
+                m.id
+            ));
+        }
+        if m.implementation_authorized {
+            return Err(format!(
+                "violação fail-closed: implementação de `{}` não autorizada antes do fechamento do Gate",
+                m.id
+            ));
+        }
+        if m.name.trim().is_empty()
+            || m.reconciliation_notes.trim().is_empty()
+            || m.related_invariants.is_empty()
+            || m.related_blockers.is_empty()
+        {
+            return Err(format!("módulo `{}` incompleto na matriz", m.id));
+        }
+    }
+
+    let blocker_ids: Vec<&str> = matrix.open_issues.iter().map(|b| b.id.as_str()).collect();
+    validate_id_coverage("bloqueio", REQUIRED_ASI_BLOCKERS, &blocker_ids)?;
+    let mut asi_b08_verified = false;
+    for b in &matrix.open_issues {
+        if !is_valid_asi_classification(&b.classification) {
+            return Err(format!(
+                "classificação inválida `{}` em bloqueio `{}`",
+                b.classification, b.id
+            ));
+        }
+        if is_open_conflict_or_undefined(&b.classification) {
+            open_conflict_or_undefined_items.push(format!("{}={}", b.id, b.classification));
+        }
+        if b.core_contract_mutation_permitted {
+            return Err(format!(
+                "violação fail-closed: bloqueio `{}` não pode autorizar mutação silenciosa de AOS-AUTH/EFFECT/RECOVERY",
+                b.id
+            ));
+        }
+        if b.title.trim().is_empty()
+            || b.status.trim().is_empty()
+            || b.resolution.trim().is_empty()
+            || b.core_contracts.is_empty()
+            || b.modules.is_empty()
+        {
+            return Err(format!("bloqueio `{}` incompleto na matriz", b.id));
+        }
+        if b.id == "ASI-B08" {
+            if !b.resolution.contains("P9") || !b.resolution.contains("NvFGKO7LV4A") {
+                return Err(
+                    "ASI-B08 deve explicitar decisão no plano P9 coordenada com NvFGKO7LV4A"
+                        .to_string(),
+                );
+            }
+            asi_b08_verified = true;
+        }
+    }
+    if !asi_b08_verified {
+        return Err("decisão explícita para ASI-B08 não encontrada".to_string());
+    }
+
+    if !open_conflict_or_undefined_items.is_empty()
+        && (matrix.package_status.m01_m10_implementation != "NOT_AUTHORIZED"
+            || matrix.package_status.freeze != "NOT_AUTHORIZED")
+    {
+        return Err(format!(
+            "violação fail-closed: autorização de M01–M10/FREEZE proibida com itens CONFLICT/UNDEFINED abertos: {:?}",
+            open_conflict_or_undefined_items
+        ));
+    }
+
+    if matrix.package_status.m01_m10_implementation != "NOT_AUTHORIZED" {
+        return Err(format!(
+            "violação fail-closed: IMPLEMENTATION M01–M10 deve permanecer NOT_AUTHORIZED (obtido `{}`)",
+            matrix.package_status.m01_m10_implementation
+        ));
+    }
+    if matrix.package_status.freeze != "NOT_AUTHORIZED" {
+        return Err(format!(
+            "violação fail-closed: FREEZE deve permanecer NOT_AUTHORIZED (obtido `{}`)",
+            matrix.package_status.freeze
+        ));
+    }
+
+    let threat_ids: Vec<&str> = matrix.threats.iter().map(|t| t.id.as_str()).collect();
+    validate_id_coverage("ameaça", REQUIRED_ASI_THREATS, &threat_ids)?;
+    for t in &matrix.threats {
+        if !is_valid_asi_classification(&t.classification) {
+            return Err(format!(
+                "classificação inválida `{}` em ameaça `{}`",
+                t.classification, t.id
+            ));
+        }
+        if t.plane.trim().is_empty()
+            || t.asset.trim().is_empty()
+            || t.title.trim().is_empty()
+            || t.core_contracts.is_empty()
+            || t.modules.is_empty()
+            || t.invariants.is_empty()
+        {
+            return Err(format!("ameaça `{}` incompleta na matriz", t.id));
+        }
+    }
+
+    let scenario_ids: Vec<&str> = matrix.scenarios.iter().map(|s| s.id.as_str()).collect();
+    validate_id_coverage("cenário", REQUIRED_ASI_SCENARIOS, &scenario_ids)?;
+    for s in &matrix.scenarios {
+        if !is_valid_asi_classification(&s.classification) {
+            return Err(format!(
+                "classificação inválida `{}` em cenário `{}`",
+                s.classification, s.id
+            ));
+        }
+        if s.title.trim().is_empty()
+            || s.expected_outcome.trim().is_empty()
+            || s.core_contracts.is_empty()
+            || s.modules.is_empty()
+        {
+            return Err(format!("cenário `{}` incompleto na matriz", s.id));
+        }
+    }
+
+    for marker in REQUIRED_ASI_DOC_MARKERS {
+        if !doc_content.contains(marker) {
+            return Err(format!(
+                "documento normativo ASI incompleto: marcador obrigatório `{marker}` ausente"
+            ));
+        }
+    }
+    for id in REQUIRED_ASI_INVARIANTS
+        .iter()
+        .chain(REQUIRED_ASI_MATRIX_MODULES.iter())
+        .chain(REQUIRED_ASI_BLOCKERS.iter())
+        .chain(REQUIRED_ASI_THREATS.iter())
+        .chain(REQUIRED_ASI_SCENARIOS.iter())
+    {
+        if !doc_content.contains(id) {
+            return Err(format!(
+                "documento normativo ASI incompleto: identificador `{id}` ausente em ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1.md"
+            ));
+        }
+    }
+
+    validate_no_forbidden_asi_claims(
+        doc_content,
+        "docs/contracts/ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1.md",
+    )?;
+    validate_no_forbidden_asi_claims(baseline_content, "docs/ARKHE-OS-V0.1-BASELINE.md")?;
+
+    for required_ref in [
+        "ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1.md",
+        "asi-reconciliation-matrix-v0.1.json",
+        "NvFGKO7LV4A",
+        "enforces_asi_contract_reconciliation_and_epistemic_ceiling",
+    ] {
+        if !baseline_content.contains(required_ref) {
+            return Err(format!(
+                "docs/ARKHE-OS-V0.1-BASELINE.md deve referenciar `{required_ref}` na seção de fronteiras"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn load_asi_reconciliation_artifacts(root: &Path) -> (AsiReconciliationMatrix, String, String) {
+    let matrix_path = root.join("docs/contracts/asi-reconciliation-matrix-v0.1.json");
+    let doc_path = root.join("docs/contracts/ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1.md");
+    let baseline_path = root.join("docs/ARKHE-OS-V0.1-BASELINE.md");
+
+    let matrix_raw = fs::read_to_string(&matrix_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", matrix_path.display()));
+    let matrix: AsiReconciliationMatrix = serde_json::from_str(&matrix_raw)
+        .unwrap_or_else(|err| panic!("falha ao parsear {}: {err}", matrix_path.display()));
+    let doc_content = fs::read_to_string(&doc_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", doc_path.display()));
+    let baseline_content = fs::read_to_string(&baseline_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", baseline_path.display()));
+
+    (matrix, doc_content, baseline_content)
+}
+
+#[test]
+fn enforces_asi_contract_reconciliation_and_epistemic_ceiling() {
+    let root = repo_root();
+    let (matrix, doc_content, baseline_content) = load_asi_reconciliation_artifacts(&root);
+    validate_asi_reconciliation(&matrix, &doc_content, &baseline_content).unwrap_or_else(|err| {
+        panic!("guarda de reconciliação ASI-Ready v0.1 falhou em modo fail-closed: {err}")
+    });
+}
+
+#[test]
+fn rejects_forged_asi_ready_or_asi_safe_claims() {
+    let root = repo_root();
+    let (matrix, doc_content, baseline_content) = load_asi_reconciliation_artifacts(&root);
+
+    let forged_ready = format!("{doc_content}\nStatus final: `ASI_READY`\n");
+    let err_ready = validate_asi_reconciliation(&matrix, &forged_ready, &baseline_content)
+        .expect_err("guarda ASI-I10 deve rejeitar declaração ASI_READY");
+    assert!(err_ready.contains("ASI-I10"));
+
+    let forged_safe = format!("{baseline_content}\nCertificação obtida: `ASI_SAFE`\n");
+    let err_safe = validate_asi_reconciliation(&matrix, &doc_content, &forged_safe)
+        .expect_err("guarda ASI-I10 deve rejeitar declaração ASI_SAFE");
+    assert!(err_safe.contains("ASI-I10"));
+}
+
+#[test]
+fn rejects_m01_m10_implementation_authorization_or_open_conflict_bypass() {
+    let root = repo_root();
+    let (mut matrix, doc_content, baseline_content) = load_asi_reconciliation_artifacts(&root);
+
+    matrix.open_issues[0].classification = "CONFLICT".to_string();
+    matrix.package_status.m01_m10_implementation = "AUTHORIZED".to_string();
+    let err = validate_asi_reconciliation(&matrix, &doc_content, &baseline_content)
+        .expect_err("guarda deve rejeitar autorização de M01–M10 com CONFLICT aberto");
+    assert!(err.contains("CONFLICT/UNDEFINED"));
+
+    let (mut matrix_mod, _, _) = load_asi_reconciliation_artifacts(&root);
+    matrix_mod.modules[3].implementation_authorized = true;
+    let err_mod = validate_asi_reconciliation(&matrix_mod, &doc_content, &baseline_content)
+        .expect_err("guarda deve rejeitar implementation_authorized=true em M04");
+    assert!(err_mod.contains("M04"));
+}
+
+#[test]
+fn rejects_silent_core_contract_mutation_on_conflict_or_extension() {
+    let root = repo_root();
+    let (mut matrix, doc_content, baseline_content) = load_asi_reconciliation_artifacts(&root);
+
+    matrix.modules[0].core_contract_mutation_permitted = true;
+    let err = validate_asi_reconciliation(&matrix, &doc_content, &baseline_content)
+        .expect_err("guarda deve rejeitar mutação silenciosa de AOS-AUTH/EFFECT/RECOVERY");
+    assert!(err.contains("alterar silenciosamente"));
+
+    let (mut matrix_base, _, _) = load_asi_reconciliation_artifacts(&root);
+    matrix_base.package_status.core_contracts_baseline = "MODIFIED".to_string();
+    let err_base = validate_asi_reconciliation(&matrix_base, &doc_content, &baseline_content)
+        .expect_err("guarda deve exigir BASELINE_PRESERVED nos contratos centrais");
+    assert!(err_base.contains("BASELINE_PRESERVED"));
+}
+
+#[test]
+fn rejects_invalid_taxonomy_or_missing_asi_blocker() {
+    let root = repo_root();
+    let (mut matrix, doc_content, baseline_content) = load_asi_reconciliation_artifacts(&root);
+
+    matrix.open_issues[7].classification = "PARTIALLY_SATISFIED".to_string();
+    let err = validate_asi_reconciliation(&matrix, &doc_content, &baseline_content)
+        .expect_err("guarda deve rejeitar classificação fora da taxonomia fechada");
+    assert!(err.contains("classificação inválida"));
+
+    let (mut matrix_missing, _, _) = load_asi_reconciliation_artifacts(&root);
+    matrix_missing.open_issues.pop();
+    let err_missing = validate_asi_reconciliation(&matrix_missing, &doc_content, &baseline_content)
+        .expect_err("guarda deve rejeitar ausência de bloqueio ASI-B15");
+    assert!(err_missing.contains("ASI-B15"));
+}
+
+#[test]
+fn rejects_missing_asi_b08_p9_nvfgko7lv4a_or_lineage_budget() {
+    let root = repo_root();
+    let (mut matrix, doc_content, baseline_content) = load_asi_reconciliation_artifacts(&root);
+
+    matrix.open_issues[7].resolution = "Resolução genérica sem coordenação externa.".to_string();
+    let err = validate_asi_reconciliation(&matrix, &doc_content, &baseline_content)
+        .expect_err("guarda deve exigir menção explícita a P9 e NvFGKO7LV4A em ASI-B08");
+    assert!(err.contains("ASI-B08"));
+
+    let (mut matrix_budget, _, _) = load_asi_reconciliation_artifacts(&root);
+    matrix_budget.lineage_budget_policy.formula = "UNBOUNDED".to_string();
+    let err_budget = validate_asi_reconciliation(&matrix_budget, &doc_content, &baseline_content)
+        .expect_err("guarda deve exigir política de orçamento B_descendentes <= B_linhagem");
+    assert!(err_budget.contains("B_descendentes <= B_linhagem"));
 }
 
 const JSON_SCHEMA_DRAFT_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
@@ -1083,5 +1751,194 @@ fn test_aos_hw_001_and_boot_001_fail_closed_contracts() {
         )
         .is_err(),
         "BOOT_BLOCKED exige ao menos um código em failure_codes (AOS-I18)"
+    );
+}
+
+const REQUIRED_UCF_EPISTEMIC_FLAGS: &[&str] = &[
+    "FIXTURE_GENERATION_NOT_AUTHORIZED",
+    "IMPLEMENTATION_NOT_AUTHORIZED",
+    "FREEZE_NOT_AUTHORIZED",
+];
+
+const REQUIRED_UCF_STAGES: &[&str] = &["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9"];
+
+const REQUIRED_C14N_BLOCKERS: &[&str] = &[
+    "C14N-B01", "C14N-B02", "C14N-B03", "C14N-B04", "C14N-B05", "C14N-B06", "C14N-B07", "C14N-B08",
+    "C14N-B09", "C14N-B10", "C14N-B11", "C14N-B12",
+];
+
+fn validate_ucf_baseline_status_and_schema(
+    status: &serde_json::Value,
+    schema: &serde_json::Value,
+) -> Result<(), String> {
+    // Verifica que o schema v0.2 preserva os reparos da auditoria estática
+    if schema.get("$id").and_then(serde_json::Value::as_str)
+        != Some("https://arkhe.computer/schemas/aos/v0.2/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json")
+    {
+        return Err("UCF v0.2: $id canônico ausente ou placeholder detectado".to_string());
+    }
+    if schema
+        .pointer("/$vocabulary/https:~1~1json-schema.org~1draft~12020-12~1vocab~1format-assertion")
+        .and_then(serde_json::Value::as_bool)
+        != Some(true)
+    {
+        return Err(
+            "UCF v0.2: format-assertion obrigatório ausente no $vocabulary do schema".to_string(),
+        );
+    }
+    if schema
+        .pointer("/$defs/identityProfile/properties/evidence_refs/x-arkhe-array-semantics")
+        .and_then(serde_json::Value::as_str)
+        != Some("set")
+    {
+        return Err(
+            "UCF v0.2 (C14N-B02): identityProfile.evidence_refs deve permanecer classificado como set"
+                .to_string(),
+        );
+    }
+
+    let stages = status
+        .get("validation_stages")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: validation_stages ausente".to_string())?;
+    for stage in REQUIRED_UCF_STAGES {
+        if !stages.contains_key(*stage) {
+            return Err(format!(
+                "UCF baseline: estágio obrigatório '{stage}' ausente em validation_stages"
+            ));
+        }
+    }
+
+    let blockers = status
+        .get("c14n_blockers")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: c14n_blockers ausente".to_string())?;
+    let mut all_c14n_closed = true;
+    for blocker in REQUIRED_C14N_BLOCKERS {
+        let state = blockers
+            .get(*blocker)
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| format!("UCF baseline: bloqueio '{blocker}' ausente"))?;
+        if state != "CLOSED" {
+            all_c14n_closed = false;
+        }
+    }
+
+    let s0_s9_closed = status
+        .pointer("/closure/s0_s9_cross_implementation_closed")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let c14n_closed_flag = status
+        .pointer("/closure/c14n_b01_b12_closed")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+
+    if c14n_closed_flag && !all_c14n_closed {
+        return Err(
+            "UCF baseline: c14n_b01_b12_closed=true é inválido enquanto houver bloqueios C14N-B01..B12 abertos"
+                .to_string(),
+        );
+    }
+
+    let fully_closed = s0_s9_closed && c14n_closed_flag && all_c14n_closed;
+    if !fully_closed {
+        let gates = status
+            .get("gates")
+            .and_then(serde_json::Value::as_object)
+            .ok_or_else(|| "UCF baseline: objeto gates ausente".to_string())?;
+        if gates
+            .get("fixture_generation")
+            .and_then(serde_json::Value::as_str)
+            != Some("FIXTURE_GENERATION_NOT_AUTHORIZED")
+        {
+            return Err(
+                "violação epistêmica UCF: FIXTURE_GENERATION_NOT_AUTHORIZED não pode ser promovido antes do fechamento de S0–S9 e C14N-B01..B12"
+                    .to_string(),
+            );
+        }
+        if gates
+            .get("implementation")
+            .and_then(serde_json::Value::as_str)
+            != Some("IMPLEMENTATION_NOT_AUTHORIZED")
+        {
+            return Err(
+                "violação epistêmica UCF: IMPLEMENTATION_NOT_AUTHORIZED não pode ser promovido antes do fechamento de S0–S9 e C14N-B01..B12"
+                    .to_string(),
+            );
+        }
+        if gates.get("freeze").and_then(serde_json::Value::as_str) != Some("FREEZE_NOT_AUTHORIZED")
+        {
+            return Err(
+                "violação epistêmica UCF: FREEZE_NOT_AUTHORIZED não pode ser promovido antes do fechamento de S0–S9 e C14N-B01..B12"
+                    .to_string(),
+            );
+        }
+
+        let flags: Vec<&str> = status
+            .get("epistemic_flags")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| "UCF baseline: epistemic_flags ausente".to_string())?
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        for required_flag in REQUIRED_UCF_EPISTEMIC_FLAGS {
+            if !flags.contains(required_flag) {
+                return Err(format!(
+                    "violação epistêmica UCF: flag obrigatório '{required_flag}' ausente em epistemic_flags"
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
+    let root = repo_root();
+    let status_path = root.join("docs/contracts/AOS-UCF-BASELINE-STATUS.json");
+    let schema_path = root.join("docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json");
+
+    let status: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&status_path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", status_path.display())),
+    )
+    .expect("AOS-UCF-BASELINE-STATUS.json deve ser JSON válido");
+
+    let schema: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&schema_path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", schema_path.display())),
+    )
+    .expect("AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json deve ser JSON válido");
+
+    validate_ucf_baseline_status_and_schema(&status, &schema)
+        .expect("baseline UCF v0.2 deve manter portões epistêmicos fail-closed antes de S9/C14N");
+
+    // Negativo 1: promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar
+    let mut forged_impl = status.clone();
+    forged_impl["gates"]["implementation"] = serde_json::json!("IMPLEMENTATION_AUTHORIZED");
+    assert!(
+        validate_ucf_baseline_status_and_schema(&forged_impl, &schema).is_err(),
+        "promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar"
+    );
+
+    // Negativo 2: promoção indevida de FIXTURE_GENERATION_NOT_AUTHORIZED deve falhar
+    let mut forged_fixtures = status.clone();
+    forged_fixtures["gates"]["fixture_generation"] =
+        serde_json::json!("FIXTURE_GENERATION_AUTHORIZED");
+    assert!(
+        validate_ucf_baseline_status_and_schema(&forged_fixtures, &schema).is_err(),
+        "promoção indevida de FIXTURE_GENERATION_NOT_AUTHORIZED deve falhar"
+    );
+
+    // Negativo 3: remoção da classificação set de evidence_refs deve falhar
+    let mut broken_schema = schema;
+    broken_schema["$defs"]["identityProfile"]["properties"]["evidence_refs"]
+        .as_object_mut()
+        .unwrap()
+        .remove("x-arkhe-array-semantics");
+    assert!(
+        validate_ucf_baseline_status_and_schema(&status, &broken_schema).is_err(),
+        "remoção da classificação set de identityProfile.evidence_refs deve falhar"
     );
 }

@@ -1,0 +1,4206 @@
+{
+  "schema_version": "aos.ucf.protocol-catalog.v0.1",
+  "contract_id": "AOS-UCF-PROTOCOL-CATALOG-v0.1",
+  "catalog_id": "ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1",
+  "version": "0.1.0",
+  "epistemic_governance": {
+    "verdict": "CATALOG_SPECIFIED_DRAFT",
+    "implementation_authorized": false,
+    "freeze_authorized": false,
+    "constitutional_principle": "Universal Connectivity != Universal Authority",
+    "wave": 1,
+    "populated_count": 41,
+    "planned_total_count": 138,
+    "populated_families": [
+      "UCF-OT",
+      "UCF-MSG",
+      "UCF-ID",
+      "UCF-FIN"
+    ],
+    "pending_wave2_families": [
+      "UCF-NET",
+      "UCF-API",
+      "UCF-P2P",
+      "UCF-STO",
+      "UCF-HPC",
+      "UCF-OBS",
+      "UCF-TEL"
+    ],
+    "identity_separation_layers": [
+      "TRANSPORT_IDENTITY",
+      "SERVICE_IDENTITY",
+      "WORKLOAD_IDENTITY",
+      "CRYPTOGRAPHIC_IDENTITY",
+      "AGENT_IDENTITY",
+      "ARKHE_AUTHORITY"
+    ],
+    "confirmation_progression": [
+      "DISCOVERED",
+      "SENT",
+      "ACKNOWLEDGED",
+      "OBSERVED",
+      "VERIFIED",
+      "FINALIZED"
+    ]
+  },
+  "homologation_matrix": {
+    "stages": [
+      {
+        "stage": "H0",
+        "order": 0,
+        "name": "Identificação documental",
+        "description": "Identificar especificação, versão, implementação, perfil e dependências."
+      },
+      {
+        "stage": "H1",
+        "order": 1,
+        "name": "Transporte",
+        "description": "Verificar estabelecimento de conexão, criptografia, certificados, negociação e encerramento."
+      },
+      {
+        "stage": "H2",
+        "order": 2,
+        "name": "Conformidade protocolar",
+        "description": "Verificar mensagens, schemas, métodos, estados, códigos de erro, limites e compatibilidade."
+      },
+      {
+        "stage": "H3",
+        "order": 3,
+        "name": "Identidade e autoridade",
+        "description": "Verificar identidade observada, vinculação ao principal Arkhe, escopo de capability, expiração e revogação."
+      },
+      {
+        "stage": "H4",
+        "order": 4,
+        "name": "Efeitos e recuperação",
+        "description": "Verificar intenção durável, idempotência, confirmação, reconciliação e recuperação após falhas."
+      },
+      {
+        "stage": "H5",
+        "order": 5,
+        "name": "Conformidade integral",
+        "description": "Reproduzir os testes, validar as evidências e registrar os limites da homologação."
+      }
+    ],
+    "non_skip_progression": true,
+    "discovered_to_conformance_verified_implicit_prohibited": true,
+    "ack_to_verified_auto_promotion_prohibited": true,
+    "evidence_matrix": [
+      {
+        "evidence_id": "EV-01",
+        "evidence_name": "Especificação e versão",
+        "required_in_stages": [
+          "H0",
+          "H2",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-02",
+        "evidence_name": "Identificador de implementação",
+        "required_in_stages": [
+          "H0",
+          "H2",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-03",
+        "evidence_name": "Log de handshake",
+        "required_in_stages": [
+          "H1",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-04",
+        "evidence_name": "Certificado/fingerprint",
+        "required_in_stages": [
+          "H1",
+          "H3",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-05",
+        "evidence_name": "Identidade observada",
+        "required_in_stages": [
+          "H2",
+          "H3",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-06",
+        "evidence_name": "Fixture de mensagem",
+        "required_in_stages": [
+          "H2",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-07",
+        "evidence_name": "Teste de autenticação",
+        "required_in_stages": [
+          "H3",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-08",
+        "evidence_name": "Teste de autorização",
+        "required_in_stages": [
+          "H3",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-09",
+        "evidence_name": "Registro de intenção",
+        "required_in_stages": [
+          "H4",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-10",
+        "evidence_name": "Teste de idempotência",
+        "required_in_stages": [
+          "H2",
+          "H4",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-11",
+        "evidence_name": "Evidência de efeito externo",
+        "required_in_stages": [
+          "H4",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-12",
+        "evidence_name": "Teste de recuperação",
+        "required_in_stages": [
+          "H4",
+          "H5"
+        ]
+      },
+      {
+        "evidence_id": "EV-13",
+        "evidence_name": "Manifesto de evidências",
+        "required_in_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ]
+      }
+    ]
+  },
+  "universal_adapter_requirements": [
+    {
+      "requirement_id": "UCF-REQ-001",
+      "title": "Isolamento",
+      "acceptance_condition": "Adaptador não acessa credenciais ou sessões de outros adaptadores sem autorização",
+      "enforced_from_stage": "H1"
+    },
+    {
+      "requirement_id": "UCF-REQ-002",
+      "title": "Identidade explícita",
+      "acceptance_condition": "Identidade declarada e identidade observada são registradas separadamente",
+      "enforced_from_stage": "H2"
+    },
+    {
+      "requirement_id": "UCF-REQ-003",
+      "title": "Autoridade externa",
+      "acceptance_condition": "Nenhuma operação recebe autoridade apenas do protocolo",
+      "enforced_from_stage": "H3"
+    },
+    {
+      "requirement_id": "UCF-REQ-004",
+      "title": "Escopo",
+      "acceptance_condition": "Cada operação é vinculada a recurso, ação e parâmetros autorizados",
+      "enforced_from_stage": "H3"
+    },
+    {
+      "requirement_id": "UCF-REQ-005",
+      "title": "Intenção durável",
+      "acceptance_condition": "Operações com efeitos externos possuem intenção persistida antes do despacho",
+      "enforced_from_stage": "H4"
+    },
+    {
+      "requirement_id": "UCF-REQ-006",
+      "title": "Idempotência",
+      "acceptance_condition": "Política de retry é declarada e testada por operação",
+      "enforced_from_stage": "H2"
+    },
+    {
+      "requirement_id": "UCF-REQ-007",
+      "title": "Reconciliação",
+      "acceptance_condition": "Operações incertas não são promovidas sem evidência",
+      "enforced_from_stage": "H4"
+    },
+    {
+      "requirement_id": "UCF-REQ-008",
+      "title": "Limites",
+      "acceptance_condition": "Quotas de CPU, memória, conexões, tráfego e payload são aplicadas",
+      "enforced_from_stage": "H2"
+    },
+    {
+      "requirement_id": "UCF-REQ-009",
+      "title": "Proveniência",
+      "acceptance_condition": "Eventos preservam origem, protocolo, identidade e referência de evidência",
+      "enforced_from_stage": "H2"
+    },
+    {
+      "requirement_id": "UCF-REQ-010",
+      "title": "Versionamento",
+      "acceptance_condition": "Mudanças de protocolo e schema são explicitamente versionadas",
+      "enforced_from_stage": "H0"
+    },
+    {
+      "requirement_id": "UCF-REQ-011",
+      "title": "Observabilidade",
+      "acceptance_condition": "Falhas e transições de estado são auditáveis",
+      "enforced_from_stage": "H1"
+    },
+    {
+      "requirement_id": "UCF-REQ-012",
+      "title": "Contenção",
+      "acceptance_condition": "Adaptador pode ser suspenso sem conceder autoridade alternativa",
+      "enforced_from_stage": "H3"
+    },
+    {
+      "requirement_id": "UCF-REQ-013",
+      "title": "Semântica de falha",
+      "acceptance_condition": "Timeout, desconexão, rejeição e falha terminal são distintos",
+      "enforced_from_stage": "H2"
+    },
+    {
+      "requirement_id": "UCF-REQ-014",
+      "title": "Semântica de finalização",
+      "acceptance_condition": "Finalização é definida por perfil, não inferida universalmente",
+      "enforced_from_stage": "H4"
+    },
+    {
+      "requirement_id": "UCF-REQ-015",
+      "title": "Reprodutibilidade",
+      "acceptance_condition": "Testes e resultados podem ser reproduzidos no escopo declarado",
+      "enforced_from_stage": "H5"
+    }
+  ],
+  "taxonomic_corrections": [
+    {
+      "correction_id": "UCF-TAX-01",
+      "technology": "MPI",
+      "protocol_id": "UCF-HPC-001",
+      "correct_classification": "Especificação de programação paralela",
+      "prohibited_collapse": "Tratar como transporte único",
+      "distinct_from": [
+        "TCP",
+        "InfiniBand",
+        "RDMA"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-02",
+      "technology": "RDMA",
+      "protocol_id": "UCF-HPC-002",
+      "correct_classification": "Modelo/capacidade de acesso remoto à memória",
+      "prohibited_collapse": "Tratar como protocolo de aplicação",
+      "distinct_from": [
+        "HTTP",
+        "gRPC",
+        "RoCEv2",
+        "iWARP"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-03",
+      "technology": "RoCEv2",
+      "protocol_id": "UCF-HPC-003",
+      "correct_classification": "RDMA sobre Ethernet",
+      "prohibited_collapse": "Confundir com RDMA em geral",
+      "distinct_from": [
+        "RDMA",
+        "iWARP",
+        "InfiniBand"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-04",
+      "technology": "iWARP",
+      "protocol_id": "UCF-HPC-004",
+      "correct_classification": "RDMA sobre TCP",
+      "prohibited_collapse": "Confundir com RoCEv2",
+      "distinct_from": [
+        "RoCEv2",
+        "RDMA"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-05",
+      "technology": "NVLink",
+      "protocol_id": "UCF-HPC-006",
+      "correct_classification": "Interconexão de alta velocidade",
+      "prohibited_collapse": "Tratar como API de rede",
+      "distinct_from": [
+        "HTTP",
+        "gRPC",
+        "MQTT"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-06",
+      "technology": "CXL",
+      "protocol_id": "UCF-HPC-007",
+      "correct_classification": "Interconexão e coerência de memória/dispositivos",
+      "prohibited_collapse": "Tratar como protocolo de mensagens",
+      "distinct_from": [
+        "MQTT",
+        "AMQP",
+        "NATS"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-07",
+      "technology": "ISO 20022",
+      "protocol_id": "UCF-FIN-002",
+      "correct_classification": "Padrão de mensagens financeiras",
+      "prohibited_collapse": "Tratar como transporte",
+      "distinct_from": [
+        "SWIFT",
+        "TCP",
+        "TLS",
+        "MQ"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-08",
+      "technology": "SWIFT",
+      "protocol_id": "UCF-FIN-003",
+      "correct_classification": "Rede e serviços de mensageria financeira",
+      "prohibited_collapse": "Tratar como sinônimo de ISO 20022",
+      "distinct_from": [
+        "ISO 20022"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-09",
+      "technology": "Matter",
+      "protocol_id": "UCF-OT-006",
+      "correct_classification": "Camada de aplicação IoT",
+      "prohibited_collapse": "Confundir com Thread",
+      "distinct_from": [
+        "Thread"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-10",
+      "technology": "Thread",
+      "protocol_id": "UCF-OT-007",
+      "correct_classification": "Rede mesh IPv6",
+      "prohibited_collapse": "Confundir com Matter",
+      "distinct_from": [
+        "Matter"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-11",
+      "technology": "CAN",
+      "protocol_id": "UCF-OT-004",
+      "correct_classification": "Barramento de comunicação",
+      "prohibited_collapse": "Tratar identificador de mensagem como identidade autenticada",
+      "distinct_from": [
+        "J1939",
+        "X.509",
+        "SPIFFE"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-12",
+      "technology": "J1939",
+      "protocol_id": "UCF-OT-005",
+      "correct_classification": "Protocolo de camada superior sobre CAN",
+      "prohibited_collapse": "Confundir com CAN",
+      "distinct_from": [
+        "CAN"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-13",
+      "technology": "SPIFFE",
+      "protocol_id": "UCF-ID-003",
+      "correct_classification": "Especificação de identidade de workload",
+      "prohibited_collapse": "Tratar como sistema de autorização completo",
+      "distinct_from": [
+        "AOS-AUTH-001",
+        "SPIRE",
+        "OAuth 2.1"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-14",
+      "technology": "SPIRE",
+      "protocol_id": "UCF-ID-004",
+      "correct_classification": "Implementação de SPIFFE",
+      "prohibited_collapse": "Confundir com a especificação",
+      "distinct_from": [
+        "SPIFFE"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-15",
+      "technology": "UCAN",
+      "protocol_id": "UCF-ID-005",
+      "correct_classification": "Modelo de capacidades delegáveis",
+      "prohibited_collapse": "Tratar como identidade federada genérica",
+      "distinct_from": [
+        "OpenID Connect",
+        "SAML",
+        "OAuth 2.1"
+      ]
+    },
+    {
+      "correction_id": "UCF-TAX-16",
+      "technology": "C2PA",
+      "protocol_id": null,
+      "correct_classification": "Proveniência e integridade de conteúdo",
+      "prohibited_collapse": "Tratar como prova de verdade factual",
+      "distinct_from": [
+        "Verificação factual",
+        "Autoridade Arkhe"
+      ]
+    }
+  ],
+  "iot_telemetry_cases": [
+    {
+      "case_id": "UCF-IOT-CASE-01",
+      "title": "MQTT — Separação contextual entre telemetria de sensor (R0) e comando industrial (R4)",
+      "protocol_ids": [
+        "UCF-MSG-001"
+      ],
+      "telemetry_risk_class": "R0",
+      "actuation_risk_class": "R4",
+      "observation_only_initial_profile": true,
+      "ack_is_not_verified": true,
+      "anti_collapse_rule": "PUBACK/PUBREC/PUBCOMP (QoS 1/2) nunca comprova efeito de negócio ou atuação física; risco pertence à operação concreta e não ao nome do protocolo MQTT.",
+      "homologation_gate_stage": "H4"
+    },
+    {
+      "case_id": "UCF-IOT-CASE-02",
+      "title": "CoAP sobre DTLS/OSCORE — Telemetria e controle em dispositivos IoT restritos",
+      "protocol_ids": [
+        "UCF-MSG-003"
+      ],
+      "telemetry_risk_class": "R0",
+      "actuation_risk_class": "R3",
+      "observation_only_initial_profile": true,
+      "ack_is_not_verified": true,
+      "anti_collapse_rule": "ACK de mensagem Confirmable (CON) confirma apenas recepção de transporte CoAP; timeout mantém efeito em UNCONFIRMED e exige OSCORE/DTLS para integridade.",
+      "homologation_gate_stage": "H4"
+    },
+    {
+      "case_id": "UCF-IOT-CASE-03",
+      "title": "OPC UA — Telemetria industrial em modo OBSERVATION_ONLY e isolamento de escrita R4",
+      "protocol_ids": [
+        "UCF-OT-001"
+      ],
+      "telemetry_risk_class": "R0",
+      "actuation_risk_class": "R4",
+      "observation_only_initial_profile": true,
+      "ack_is_not_verified": true,
+      "anti_collapse_rule": "Adaptadores OPC UA iniciam obrigatoriamente em OBSERVATION_ONLY; alteração de setpoints exige escopo separado com impacto físico, estado seguro, intertravamentos e aprovação externa.",
+      "homologation_gate_stage": "H5"
+    },
+    {
+      "case_id": "UCF-IOT-CASE-04",
+      "title": "Matter sobre Thread — Separação taxonômica entre camada de aplicação IoT e rede mesh IPv6",
+      "protocol_ids": [
+        "UCF-OT-006",
+        "UCF-OT-007"
+      ],
+      "telemetry_risk_class": "R0",
+      "actuation_risk_class": "R4",
+      "observation_only_initial_profile": true,
+      "ack_is_not_verified": true,
+      "anti_collapse_rule": "Proibido colapsar Matter (camada de aplicação IoT, UCF-TAX-09) com Thread (rede mesh IPv6, UCF-TAX-10); ACK de enlace 802.15.4 nunca prova efeito de aplicação.",
+      "homologation_gate_stage": "H4"
+    },
+    {
+      "case_id": "UCF-IOT-CASE-05",
+      "title": "LoRaWAN — Telemetria uplink LPWAN e comandos downlink assimétricos sob DevEUI/JoinEUI",
+      "protocol_ids": [
+        "UCF-OT-008"
+      ],
+      "telemetry_risk_class": "R0",
+      "actuation_risk_class": "R4",
+      "observation_only_initial_profile": true,
+      "ack_is_not_verified": true,
+      "anti_collapse_rule": "ACK de downlink RF não comprova atuação física; comandos em dispositivos LPWAN iniciam em OBSERVATION_ONLY e exigem confirmação independente por telemetria uplink.",
+      "homologation_gate_stage": "H4"
+    }
+  ],
+  "protocols": [
+    {
+      "protocol_id": "UCF-OT-001",
+      "name": "OPC UA",
+      "version_profile": "IEC 62541 / OPC UA 1.05",
+      "domain": "industrial_physical_operational_iot",
+      "layer": "Aplicação industrial",
+      "technical_role": "Telemetria e comandos industriais",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Application URI e credenciais de usuário declaradas no endpoint",
+        "observed_identity_surface": "Certificado X.509 da aplicação, canal seguro e sessão observada no handshake",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de Application URI e certificado ao principal Arkhe sob AOS-AUTH-001 com modo inicial OBSERVATION_ONLY",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED",
+          "FINALIZED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Leitura de telemetria confirmada por assinatura/timestamp; escrita de setpoint exige leitura independente pós-atuação e intertravamento"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de chamada/escrita mantém efeito em UNCONFIRMED sem reenvio cego",
+        "disconnect_behavior": "Desconexão encerra sessão segura e exige reconciliação de estado físico antes de nova ação",
+        "rejection_behavior": "StatusCode Bad* indica rejeição explícita sem promoção de efeito",
+        "terminal_failure_behavior": "Falha terminal exige evidência verificável F1-F7 e estado seguro confirmado",
+        "reconnect_policy": "Reconexão controlada com renovação de SecureChannel e revalidação de capability",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Início obrigatório em modo OBSERVATION_ONLY (somente leitura)",
+          "Escopo separado para escrita/setpoints com avaliação de impacto físico, estado seguro, intertravamentos e aprovação externa"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP",
+        "TLS/OPC UA SecureChannel",
+        "X.509"
+      ],
+      "known_limitations": [
+        "Escrita ou alteração de setpoints fora do perfil inicial de observação; risco físico R4 exige aprovação externa e intertravamentos."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-OT-002",
+      "name": "Modbus TCP",
+      "version_profile": "Modbus Application Protocol v1.1b3 sobre TCP",
+      "domain": "industrial_physical_operational_iot",
+      "layer": "Aplicação industrial",
+      "technical_role": "Leitura e escrita de registradores industriais",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Endereço IP, porta TCP e Unit Identifier declarados",
+        "observed_identity_surface": "Sessão TCP observada e túnel/segmento isolado de rede OT",
+        "identity_layers": [
+          "TRANSPORT"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação externa via gateway isolado e capability AOS-AUTH-001 com bloqueio de escrita no perfil inicial",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Resposta Modbus confirma apenas recepção no escravo; efeito físico exige verificação independente do estado do registrador/sensor"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout TCP ou ausência de resposta mantém operação em UNCONFIRMED",
+        "disconnect_behavior": "Queda de conexão TCP interrompe transação e exige reconciliação antes de retry",
+        "rejection_behavior": "Exception Code Modbus registra rejeição explícita sem efeito confirmado",
+        "terminal_failure_behavior": "Falha terminal somente após verificação negativa independente em barramento/CLP",
+        "reconnect_policy": "Reconexão com backoff limitado e verificação de identidade do gateway isolado",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Início obrigatório em modo OBSERVATION_ONLY (somente leitura)",
+          "Escopo separado para escrita/setpoints com avaliação de impacto físico, estado seguro, intertravamentos e aprovação externa"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP",
+        "Segmentação de rede OT / TLS proxy"
+      ],
+      "known_limitations": [
+        "Protocolo clássico não possui autenticação nem criptografia nativas; autenticação depende integralmente do ambiente isolado."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-OT-003",
+      "name": "Modbus RTU",
+      "version_profile": "Modbus over Serial Line v1.02 (RS-485/RS-232)",
+      "domain": "industrial_physical_operational_iot",
+      "layer": "Protocolo serial industrial",
+      "technical_role": "Leitura e escrita em barramento serial",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Endereço de escravo no barramento serial",
+        "observed_identity_surface": "Interface serial física e gateway autenticado observados localmente",
+        "identity_layers": [
+          "TRANSPORT"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação por porta física e gateway atestado sob AOS-AUTH-001 em modo inicial OBSERVATION_ONLY",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "CRC-16 valida apenas integridade de quadro serial; confirmação de efeito físico exige observação independente"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de resposta serial mantém operação em UNCONFIRMED",
+        "disconnect_behavior": "Perda de link serial suspende despacho e requer verificação de barramento",
+        "rejection_behavior": "Quadro de exceção Modbus RTU registra rejeição do escravo",
+        "terminal_failure_behavior": "Falha terminal requer diagnóstico de linha e prova negativa de atuação",
+        "reconnect_policy": "Reinicialização controlada do barramento serial sem repetição cega de escritas",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Início obrigatório em modo OBSERVATION_ONLY (somente leitura)",
+          "Escopo separado para escrita/setpoints com avaliação de impacto físico, estado seguro, intertravamentos e aprovação externa"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "RS-485/RS-232",
+        "Gateway serial isolado"
+      ],
+      "known_limitations": [
+        "Sem criptografia ou autenticação nativa; identidade depende exclusivamente da integridade física do barramento."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-OT-004",
+      "name": "CAN",
+      "version_profile": "ISO 11898-1 (CAN 2.0 / CAN FD)",
+      "domain": "industrial_physical_operational_iot",
+      "layer": "Barramento de dados",
+      "technical_role": "Comunicação em tempo real entre ECUs",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Identificador de mensagem (CAN ID) no quadro",
+        "observed_identity_surface": "Interface física do barramento CAN observada (CAN ID não constitui identidade autenticada do emissor)",
+        "identity_layers": [
+          "TRANSPORT"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação estrita ao barramento físico/gateway atestado sob AOS-AUTH-001; nunca promover CAN ID como identidade autenticada",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Bit ACK no barramento CAN indica apenas recepção elétrica por algum nó, nunca execução ou efeito verificado"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Ausência de quadro de estado subsequente mantém comando em UNCONFIRMED",
+        "disconnect_behavior": "Estado Bus-Off suspende transmissão e aciona contenção fail-closed",
+        "rejection_behavior": "Error Frame ou perda de arbitragem registra falha de quadro sem assumir efeito",
+        "terminal_failure_behavior": "Falha terminal exige diagnóstico de ECU e verificação física independente",
+        "reconnect_policy": "Recuperação de Bus-Off sob política controlada sem injeção cega de comandos",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Início obrigatório em modo OBSERVATION_ONLY (somente leitura)",
+          "Escopo separado para escrita/setpoints com avaliação de impacto físico, estado seguro, intertravamentos e aprovação externa"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "ISO 11898 camada física"
+      ],
+      "known_limitations": [
+        "CAN é um barramento de comunicação sem autenticação criptográfica nativa; tratar identificador de mensagem como identidade autenticada é erro taxonômico proibido (UCF-TAX-11)."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-OT-005",
+      "name": "J1939",
+      "version_profile": "SAE J1939 sobre CAN",
+      "domain": "industrial_physical_operational_iot",
+      "layer": "Protocolo de camada superior sobre CAN",
+      "technical_role": "Dados e controle veicular/máquinas pesadas",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Source Address, NAME e PGN declarados na rede J1939",
+        "observed_identity_surface": "Endereço reivindicado (Address Claiming) observado sobre barramento CAN físico",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação do barramento veicular e gateway atestado sob AOS-AUTH-001 em modo inicial OBSERVATION_ONLY",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "PGN de reconhecimento (ACK/NACK) não comprova estado físico seguro; verificação exige leitura independente de sensores/ECUs"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de resposta PGN mantém comando em UNCONFIRMED",
+        "disconnect_behavior": "Perda de barramento CAN/J1939 suspende controle e mantém contenção",
+        "rejection_behavior": "PGN NACK / Access Denied registra rejeição explícita da ECU",
+        "terminal_failure_behavior": "Falha terminal requer confirmação independente de estado seguro veicular",
+        "reconnect_policy": "Reaquisição de Address Claiming sem reenvio automático de atuação",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Início obrigatório em modo OBSERVATION_ONLY (somente leitura)",
+          "Escopo separado para escrita/setpoints com avaliação de impacto físico, estado seguro, intertravamentos e aprovação externa"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "UCF-OT-004 (CAN)"
+      ],
+      "known_limitations": [
+        "J1939 é protocolo de camada superior sobre CAN e não deve ser confundido com o barramento CAN bruto (UCF-TAX-12); controle veicular é R4."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-OT-006",
+      "name": "Matter",
+      "version_profile": "CSA Matter 1.3+",
+      "domain": "industrial_physical_operational_iot",
+      "layer": "Camada de aplicação IoT",
+      "technical_role": "Controle interoperável de dispositivos IoT",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Node ID, Fabric ID e Device Attestation Certificate declarados",
+        "observed_identity_surface": "Sessão CASE autenticada por certificado operacional X.509 e cadeia PAA/PAI verificada",
+        "identity_layers": [
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita do Fabric/Node ID ao principal Arkhe via AOS-AUTH-001 com modo inicial OBSERVATION_ONLY",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "StatusResponse de comando Matter é ACKNOWLEDGED; verificação de efeito físico exige observação independente do atributo/sensor"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de transação MRP mantém comando em UNCONFIRMED",
+        "disconnect_behavior": "Queda de sessão CASE exige renegociação autenticada antes de nova operação",
+        "rejection_behavior": "StatusResponse de erro (UNSUPPORTED_ACCESS/FAILURE) registra rejeição",
+        "terminal_failure_behavior": "Falha terminal requer evidência verificável de não-atuação",
+        "reconnect_policy": "Reestabelecimento de sessão CASE com revalidação de ACL e capability",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Início obrigatório em modo OBSERVATION_ONLY (somente leitura)",
+          "Escopo separado para escrita/setpoints com avaliação de impacto físico, estado seguro, intertravamentos e aprovação externa"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "IPv6",
+        "UDP/TCP",
+        "UCF-OT-007 (Thread) ou Wi-Fi/Ethernet"
+      ],
+      "known_limitations": [
+        "Matter é camada de aplicação IoT e não deve ser confundido com a rede mesh Thread (UCF-TAX-09)."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-OT-007",
+      "name": "Thread",
+      "version_profile": "Thread 1.3+ (IPv6 sobre IEEE 802.15.4)",
+      "domain": "industrial_physical_operational_iot",
+      "layer": "Rede mesh IPv6",
+      "technical_role": "Conectividade mesh de baixa potência para dispositivos",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Extended MAC, RLOC16 e Network Name declarados",
+        "observed_identity_surface": "Comissionamento autenticado via MeshCoP/DTLS e chave de rede observada no Border Router",
+        "identity_layers": [
+          "TRANSPORT",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação de Border Router e escopo de rede mesh sob AOS-AUTH-001 em modo inicial OBSERVATION_ONLY",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "ACK de enlace IEEE 802.15.4/MLE confirma apenas entrega de rede mesh, não semântica nem efeito de aplicação"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de pacote IPv6/6LoWPAN mantém envio em UNCONFIRMED",
+        "disconnect_behavior": "Partição da malha Thread degrada conectividade sem promover estado",
+        "rejection_behavior": "Rejeição de comissionamento MeshCoP bloqueia ingresso de nó",
+        "terminal_failure_behavior": "Falha terminal de rota exige verificação no Border Router",
+        "reconnect_policy": "Reconvergência automática da malha MLE sem reenvio cego de comandos superiores",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Início obrigatório em modo OBSERVATION_ONLY (somente leitura)",
+          "Escopo separado para escrita/setpoints com avaliação de impacto físico, estado seguro, intertravamentos e aprovação externa"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "IEEE 802.15.4",
+        "6LoWPAN",
+        "IPv6"
+      ],
+      "known_limitations": [
+        "Thread é protocolo de rede mesh IPv6 e não deve ser confundido com a camada de aplicação Matter (UCF-TAX-10)."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-OT-008",
+      "name": "LoRaWAN",
+      "version_profile": "LoRa Alliance LoRaWAN 1.0.4 / 1.1",
+      "domain": "industrial_physical_operational_iot",
+      "layer": "Rede IoT de baixa potência (LPWAN)",
+      "technical_role": "Telemetria uplink e comandos downlink",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "DevEUI, JoinEUI e DevAddr declarados",
+        "observed_identity_surface": "MIC criptográfico verificado por NwkSKey/AppSKey e sessão OTAA observada no Network Server",
+        "identity_layers": [
+          "TRANSPORT",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de DevEUI e Network Server ao principal Arkhe sob AOS-AUTH-001 em modo inicial OBSERVATION_ONLY",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Downlink confirmado (ACK bit) prova apenas recepção RF no dispositivo; efeito físico exige telemetria uplink independente"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Ausência de uplink de confirmação mantém downlink em UNCONFIRMED",
+        "disconnect_behavior": "Perda de cobertura RF ou janela RX perdida suspende despacho sem assumir falha",
+        "rejection_behavior": "Falha de MIC ou frame counter inválido rejeita quadro fail-closed",
+        "terminal_failure_behavior": "Falha terminal requer verificação de estado após janelas RX subsequentes",
+        "reconnect_policy": "Re-join OTAA controlado com validação estrita de DevNonce sem replay",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Início obrigatório em modo OBSERVATION_ONLY (somente leitura)",
+          "Escopo separado para escrita/setpoints com avaliação de impacto físico, estado seguro, intertravamentos e aprovação externa"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "LoRa PHY",
+        "Network Server / Join Server"
+      ],
+      "known_limitations": [
+        "Largura de banda restrita, duty cycle regulatório e latência assimétrica; downlink ACK não comprova atuação física."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-OT-009",
+      "name": "BLE",
+      "version_profile": "Bluetooth Core Specification 5.x (LE / GATT)",
+      "domain": "industrial_physical_operational_iot",
+      "layer": "Comunicação local de curto alcance",
+      "technical_role": "Sensores locais e controle via GATT",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Endereço MAC BLE e atributos GATT anunciados",
+        "observed_identity_surface": "Emparelhamento LE Secure Connections (ECDH/LTK) observado localmente",
+        "identity_layers": [
+          "TRANSPORT",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação de periférico pareado e gateway local sob AOS-AUTH-001 em modo inicial OBSERVATION_ONLY",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Write Response GATT indica apenas escrita na característica; efeito físico exige leitura independente de estado"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de supervisão BLE mantém operação em UNCONFIRMED",
+        "disconnect_behavior": "Desconexão por proximidade ou interferência RF encerra sessão com reconciliação pendente",
+        "rejection_behavior": "ATT Error Response registra rejeição explícita da característica GATT",
+        "terminal_failure_behavior": "Falha terminal requer reconexão autenticada e leitura de confirmação",
+        "reconnect_policy": "Reconexão somente com vínculo criptográfico preservado sem reenvio cego",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Início obrigatório em modo OBSERVATION_ONLY (somente leitura)",
+          "Escopo separado para escrita/setpoints com avaliação de impacto físico, estado seguro, intertravamentos e aprovação externa"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "Bluetooth LE PHY/L2CAP/ATT/GATT"
+      ],
+      "known_limitations": [
+        "Endereços BLE podem ser randomizados ou falsificados; modo Just Works é vulnerável a MITM e inadequado para R3/R4."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-OT-010",
+      "name": "BACnet",
+      "version_profile": "ASHRAE 135 (BACnet/IP e BACnet/SC)",
+      "domain": "industrial_physical_operational_iot",
+      "layer": "Automação predial",
+      "technical_role": "Controle e telemetria de sistemas prediais (HVAC/energia)",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Device Object Identifier e endereço de rede BACnet declarados",
+        "observed_identity_surface": "Certificado TLS 1.3 em BACnet/SC ou segmento isolado observado",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita do controlador predial ao principal Arkhe sob AOS-AUTH-001 em modo inicial OBSERVATION_ONLY",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "SimpleACK/ComplexACK confirma apenas recepção do serviço BACnet; atuação exige verificação independente de Present_Value/sensor"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout APDU mantém operação em UNCONFIRMED",
+        "disconnect_behavior": "Perda de hub BACnet/SC ou rede IP interrompe comandos sem promover estado",
+        "rejection_behavior": "Error/Reject/Abort PDU registra rejeição explícita do controlador",
+        "terminal_failure_behavior": "Falha terminal requer leitura independente de estado seguro predial",
+        "reconnect_policy": "Reconexão autenticada via BACnet/SC com verificação de prioridade de escrita",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Início obrigatório em modo OBSERVATION_ONLY (somente leitura)",
+          "Escopo separado para escrita/setpoints com avaliação de impacto físico, estado seguro, intertravamentos e aprovação externa"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "UDP/IP (BACnet/IP)",
+        "WSS/TLS 1.3 (BACnet/SC)"
+      ],
+      "known_limitations": [
+        "BACnet/IP clássico não possui autenticação nem criptografia; prioridade de comando (priority array) pode conflitar com intertravamentos locais."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-OT-011",
+      "name": "KNX",
+      "version_profile": "ISO/IEC 14543-3 (KNXnet/IP e KNX Data Secure)",
+      "domain": "industrial_physical_operational_iot",
+      "layer": "Automação predial",
+      "technical_role": "Controle de edifícios e atuadores",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Individual Address, Group Address e credenciais de sistema declarados",
+        "observed_identity_surface": "Sessão KNX IP Secure (TLS) / KNX Data Secure (AES-128-CCM) observada",
+        "identity_layers": [
+          "TRANSPORT",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação de interface KNXnet/IP e endereços de grupo sob AOS-AUTH-001 em modo inicial OBSERVATION_ONLY",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "ACK de telegrama KNX confirma apenas recepção no acoplador; efeito físico exige feedback independente de objeto de grupo"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de resposta KNXnet/IP mantém telegrama em UNCONFIRMED",
+        "disconnect_behavior": "Queda de túnel KNXnet/IP encerra sessão e requer reconciliação de atuadores",
+        "rejection_behavior": "Erro de autenticação Data Secure ou código de status rejeita telegrama",
+        "terminal_failure_behavior": "Falha terminal exige verificação independente de estado do atuador",
+        "reconnect_policy": "Reconexão de túnel seguro com validação de sequência anti-replay",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Início obrigatório em modo OBSERVATION_ONLY (somente leitura)",
+          "Escopo separado para escrita/setpoints com avaliação de impacto físico, estado seguro, intertravamentos e aprovação externa"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "KNX TP/RF",
+        "UDP/TCP + TLS (KNX IP Secure)"
+      ],
+      "known_limitations": [
+        "Instalações KNX legadas sem KNX Data Secure carecem de autenticação de telegramas; atuação predial crítica exige perfil R4 separado."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-001",
+      "name": "MQTT",
+      "version_profile": "OASIS MQTT v5.0 / v3.1.1 sobre TLS",
+      "domain": "messaging_iot_events",
+      "layer": "Mensageria IoT",
+      "technical_role": "Publish/subscribe de telemetria e eventos",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "ClientID, credenciais e tópico declarados",
+        "observed_identity_surface": "Certificado TLS/mTLS e sessão autenticada no broker observados",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de ClientID e ACL de tópico ao principal Arkhe sob AOS-AUTH-001; tópico nunca concede autoridade",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "PUBACK/PUBREC/PUBCOMP (QoS 1/2) comprova apenas entrega ao broker, nunca execução ou efeito de negócio/físico no consumidor"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de PUBACK/PUBCOMP mantém publicação em UNCONFIRMED",
+        "disconnect_behavior": "Desconexão do broker aciona LWT/limpeza de sessão e exige reconciliação de mensagens em voo",
+        "rejection_behavior": "Reason Code >= 0x80 em CONNACK/PUBACK/SUBACK registra rejeição explícita",
+        "terminal_failure_behavior": "Falha terminal somente com prova negativa verificável de não-consumo",
+        "reconnect_policy": "Reconexão com backoff exponencial, validação de Clean Start e sem retry cego em comandos não idempotentes",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP",
+        "TLS 1.3"
+      ],
+      "known_limitations": [
+        "Risco é contextual à operação: leitura de temperatura pode ser R0, mas comando que altera processo industrial via MQTT escala para R4 e exige controle OT/aprovação externa."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-002",
+      "name": "AMQP",
+      "version_profile": "OASIS AMQP 1.0 / 0-9-1 sobre TLS",
+      "domain": "messaging_iot_events",
+      "layer": "Mensageria",
+      "technical_role": "Filas, exchanges e roteamento transacional",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Cliente, vhost, exchange/fila e credenciais SASL declarados",
+        "observed_identity_surface": "Sessão TLS/mTLS e identidade SASL verificada no broker",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de vhost e fila autorizada ao principal Arkhe sob AOS-AUTH-001",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Publisher confirm / disposition Accepted comprova apenas persistência no broker, não efeito no consumidor final"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de settlement mantém mensagem em UNCONFIRMED",
+        "disconnect_behavior": "Queda de canal ou conexão AMQP exige verificação de fila/dead-letter antes de reenvio",
+        "rejection_behavior": "Disposition Rejected ou Basic.Nack registra rejeição explícita",
+        "terminal_failure_behavior": "Falha terminal exige evidência de descarte ou dead-letter verificado",
+        "reconnect_policy": "Reconexão com reabertura controlada de link e deduplicação por chave estável",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP",
+        "TLS 1.3",
+        "SASL"
+      ],
+      "known_limitations": [
+        "Confirmação do broker não prova processamento idempotente pelo consumidor; duplicação sob falha de rede exige chave de idempotência explícita."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-003",
+      "name": "CoAP",
+      "version_profile": "RFC 7252 / RFC 8613 (CoAP sobre DTLS/OSCORE)",
+      "domain": "messaging_iot_events",
+      "layer": "Aplicação IoT",
+      "technical_role": "Operações REST compactas para dispositivos restritos",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Endpoint UDP, URI CoAP e identidade de dispositivo declarados",
+        "observed_identity_surface": "Contexto DTLS/OSCORE autenticado observado no handshake/proteção de objeto",
+        "identity_layers": [
+          "TRANSPORT",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita da identidade DTLS/OSCORE do dispositivo ao principal Arkhe sob AOS-AUTH-001",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "ACK de mensagem Confirmable (CON) confirma apenas recepção da camada CoAP, não conclusão verificada do efeito"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Esgotamento de retransmissões CON sem resposta mantém operação em UNCONFIRMED",
+        "disconnect_behavior": "Perda de conectividade UDP/DTLS exige reconciliação de recurso antes de nova mutação",
+        "rejection_behavior": "Código de resposta 4.xx/5.xx ou RST registra rejeição explícita",
+        "terminal_failure_behavior": "Falha terminal exige confirmação independente do estado do recurso",
+        "reconnect_policy": "Renegociação DTLS/OSCORE controlada com janela anti-replay preservada",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "UDP",
+        "DTLS 1.2/1.3",
+        "OSCORE"
+      ],
+      "known_limitations": [
+        "Dispositivos com memória restrita e transporte UDP sujeito a perda/reordenação; proxies CoAP-HTTP exigem OSCORE ponta a ponta para integridade."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-004",
+      "name": "XMPP",
+      "version_profile": "RFC 6120 / RFC 6121 (XMPP Core & IM)",
+      "domain": "messaging_iot_events",
+      "layer": "Mensageria",
+      "technical_role": "Mensagens federadas e presença",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "JID (Jabber ID) e credenciais declarados",
+        "observed_identity_surface": "TLS de stream, SASL e identidade de domínio federado observados",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de JID e domínio ao principal Arkhe sob AOS-AUTH-001",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Stream Management (XEP-0198) ack confirma entrega ao servidor XMPP, não leitura nem efeito no destinatário"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de stanza IQ mantém operação em UNCONFIRMED",
+        "disconnect_behavior": "Fechamento de stream XML encerra sessão e exige retomada explícita",
+        "rejection_behavior": "Stanza de erro (<error type='cancel|auth'>) registra rejeição",
+        "terminal_failure_behavior": "Falha terminal confirmada por erro permanente de servidor/domínio",
+        "reconnect_policy": "Reconexão com reautenticação TLS/SASL e sem reenvio cego de mutações",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP",
+        "TLS",
+        "DNS SRV"
+      ],
+      "known_limitations": [
+        "Federação servidor-a-servidor depende de política TLS de terceiros; presença e entrega não garantem autoridade."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-005",
+      "name": "STOMP",
+      "version_profile": "STOMP 1.2 sobre TCP/TLS",
+      "domain": "messaging_iot_events",
+      "layer": "Mensageria",
+      "technical_role": "Mensagens orientadas a quadros sobre transporte",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Sessão STOMP, login e destino declarados",
+        "observed_identity_surface": "Sessão TLS e resposta CONNECTED autenticada do broker observadas",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de sessão e destino STOMP ao principal Arkhe sob AOS-AUTH-001",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Frame RECEIPT confirma apenas processamento do frame pelo broker, não efeito de negócio no consumidor"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Ausência de RECEIPT no prazo mantém envio em UNCONFIRMED",
+        "disconnect_behavior": "Queda de conexão TCP interrompe sessão STOMP e invalida transações não confirmadas",
+        "rejection_behavior": "Frame ERROR do broker registra rejeição e encerra conexão",
+        "terminal_failure_behavior": "Falha terminal exige verificação no broker/fila de destino",
+        "reconnect_policy": "Reconexão autenticada com revalidação de assinaturas e idempotência",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP",
+        "TLS"
+      ],
+      "known_limitations": [
+        "Semântica transacional e de segurança depende integralmente da implementação do broker subjacente."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-006",
+      "name": "NATS",
+      "version_profile": "NATS Core / JetStream sobre TLS",
+      "domain": "messaging_iot_events",
+      "layer": "Mensageria",
+      "technical_role": "Pub/sub de baixa latência e request/reply",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Account, NKey/JWT e subject declarados",
+        "observed_identity_surface": "TLS, desafio criptográfico NKey e sessão autenticada no cluster NATS observados",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de Account/subject ao principal Arkhe sob AOS-AUTH-001",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "NATS Core é at-most-once sem ACK; PubAck do JetStream confirma persistência no stream, não efeito verificado no consumidor"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de request/reply ou PubAck mantém operação em UNCONFIRMED",
+        "disconnect_behavior": "Desconexão do servidor NATS requer reconexão com verificação de sequência JetStream",
+        "rejection_behavior": "Erro -ERR de permissão/autorização registra rejeição explícita",
+        "terminal_failure_behavior": "Falha terminal somente após verificação de stream/consumidor",
+        "reconnect_policy": "Reconexão controlada com Nats-Msg-Id para deduplicação em JetStream",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP",
+        "TLS 1.3",
+        "NKeys/JWT"
+      ],
+      "known_limitations": [
+        "NATS Core não oferece persistência nem garantia de entrega; efeitos externos exigem JetStream com deduplicação e reconciliação."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-007",
+      "name": "Syslog RFC 5424",
+      "version_profile": "RFC 5424 / RFC 5425 (Syslog sobre TLS)",
+      "domain": "messaging_iot_events",
+      "layer": "Observabilidade e mensageria de logs",
+      "technical_role": "Transporte estruturado de logs",
+      "operation_classes": [
+        "R0",
+        "R1"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "HOSTNAME, APP-NAME e origem declarados no cabeçalho",
+        "observed_identity_surface": "Transporte TLS RFC 5425 (quando presente) e coletor observado",
+        "identity_layers": [
+          "TRANSPORT"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação de coletor e canal de ingestão sob AOS-AUTH-001; logs nunca concedem autoridade nem comprovam efeito",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Telemetria de log é evidência auxiliar; entrega de registro Syslog não substitui prova de execução nem confirmação de efeito"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de transporte mantém entrega de log em UNCONFIRMED",
+        "disconnect_behavior": "Queda de conexão aciona buffering local limitado com registro de descarte",
+        "rejection_behavior": "Rejeição pelo coletor é auditada localmente sem escalar privilégio",
+        "terminal_failure_behavior": "Falha terminal de entrega é registrada como perda de telemetria",
+        "reconnect_policy": "Reconexão com TLS mútuo e limitação de taxa",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP/UDP",
+        "TLS (RFC 5425)"
+      ],
+      "known_limitations": [
+        "Origem declarada no cabeçalho Syslog pode ser falsificada sem TLS mútuo; logs são evidência auxiliar e nunca prova de efeito."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-008",
+      "name": "Matrix",
+      "version_profile": "Matrix Client-Server & Server-Server API v1.x",
+      "domain": "messaging_iot_events",
+      "layer": "Comunicação federada",
+      "technical_role": "Mensagens e salas federadas com E2EE opcional",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Matrix User ID (@user:homeserver) e Device ID declarados",
+        "observed_identity_surface": "HTTPS/TLS do homeserver e chaves Olm/Megolm verificadas por dispositivo",
+        "identity_layers": [
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de Matrix ID e Device ID ao principal Arkhe sob AOS-AUTH-001",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Event ID retornado pelo homeserver confirma aceitação local no DAG da sala, não entrega ou processamento federado final"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de envio de evento mantém transação em UNCONFIRMED",
+        "disconnect_behavior": "Partição de federação entre homeservers atrasa convergência do DAG sem promover estado",
+        "rejection_behavior": "Erros M_FORBIDDEN/M_LIMIT_EXCEEDED registram rejeição explícita",
+        "terminal_failure_behavior": "Falha terminal exige consulta de estado do evento no homeserver",
+        "reconnect_policy": "Reconexão de sync com txnId estável para evitar duplicação",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "HTTPS",
+        "TLS",
+        "Olm/Megolm"
+      ],
+      "known_limitations": [
+        "Identidade Matrix é federada por homeserver e não equivale à autoridade Arkhe; divergência de DAG sob partição exige reconciliação."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-009",
+      "name": "ActivityPub",
+      "version_profile": "W3C ActivityPub (Client-to-Server / Server-to-Server)",
+      "domain": "messaging_iot_events",
+      "layer": "Federação social",
+      "technical_role": "Publicação e entrega de atividades federadas",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Actor URI e documento JSON-LD declarados",
+        "observed_identity_surface": "HTTP Signature verificada contra chave pública do Actor e TLS de origem",
+        "identity_layers": [
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita do Actor URI ao principal Arkhe sob AOS-AUTH-001",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "HTTP 202 Accepted no inbox remoto confirma apenas enfileiramento assíncrono, não processamento nem efeito verificado"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de entrega ao inbox remoto mantém atividade em UNCONFIRMED",
+        "disconnect_behavior": "Indisponibilidade de instância remota enfileira entrega com política limitada",
+        "rejection_behavior": "HTTP 401/403/410 registra rejeição da instância remota",
+        "terminal_failure_behavior": "Falha terminal exige confirmação explícita sem reenvio infinito",
+        "reconnect_policy": "Retentativa controlada com identificador único de atividade e verificação de assinatura",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "HTTPS",
+        "JSON-LD",
+        "HTTP Signatures"
+      ],
+      "known_limitations": [
+        "Assinatura HTTP autentica a instância/actor remetente, mas não valida veracidade factual nem concede autoridade no Arkhe-OS."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-010",
+      "name": "BitTorrent tracker",
+      "version_profile": "BEP 0003 / BEP 0015 (HTTP/UDP Tracker)",
+      "domain": "messaging_iot_events",
+      "layer": "Descoberta P2P",
+      "technical_role": "Localização de peers em swarms",
+      "operation_classes": [
+        "R0",
+        "R1"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Peer ID e infohash anunciados",
+        "observed_identity_surface": "Resposta de lista de peers observada do tracker",
+        "identity_layers": [
+          "TRANSPORT"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Escopo restrito de descoberta sob AOS-AUTH-001 e AOS-EGRESS-001; descoberta nunca autoriza conteúdo ou peer",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "OBSERVED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Resposta do tracker fornece apenas dicas efêmeras de descoberta de peers, sem garantia de autenticidade ou disponibilidade"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de announce mantém descoberta em UNCONFIRMED",
+        "disconnect_behavior": "Indisponibilidade do tracker degrada descoberta sem promover peers",
+        "rejection_behavior": "Failure reason do tracker registra rejeição do announce",
+        "terminal_failure_behavior": "Falha terminal suspende consulta ao tracker afetado",
+        "reconnect_policy": "Respeito estrito ao intervalo anunciado pelo tracker com limite de egress",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "HTTP/HTTPS ou UDP"
+      ],
+      "known_limitations": [
+        "Trackers não autenticam peers nem conteúdo; respostas são suscetíveis a envenenamento e enumeração."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-011",
+      "name": "BitTorrent PEX",
+      "version_profile": "BEP 0011 (Peer Exchange)",
+      "domain": "messaging_iot_events",
+      "layer": "Descoberta P2P",
+      "technical_role": "Troca direta de listas de peers no swarm",
+      "operation_classes": [
+        "R0",
+        "R1"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Peer ID e endereços reportados por peers vizinhos",
+        "observed_identity_surface": "Sessão de extensão BEP 0010 observada com peer remoto",
+        "identity_layers": [
+          "TRANSPORT"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Escopo restrito de descoberta sob AOS-AUTH-001 e AOS-NET-CONTAINMENT-001",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "OBSERVED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Mensagens PEX são exclusivamente dicas de descoberta sem confirmação de autenticidade"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Ausência de atualização PEX mantém descoberta inalterada",
+        "disconnect_behavior": "Queda de peer encerra troca PEX sem confiar em peers pendentes",
+        "rejection_behavior": "Mensagens malformadas ou acima da taxa acionam contenção de peer",
+        "terminal_failure_behavior": "Falha terminal encerra sessão com o peer emissor",
+        "reconnect_policy": "Limitação estrita de taxa e quarentena de peers anômalos",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "BitTorrent Extension Protocol (BEP 0010)",
+        "TCP/uTP"
+      ],
+      "known_limitations": [
+        "Dados PEX vêm de peers não confiáveis e podem injetar alvos maliciosos (eclipse/SSRF); exigem filtragem de egress."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-012",
+      "name": "Magnet URI",
+      "version_profile": "BEP 0009 / Magnet URI Scheme",
+      "domain": "messaging_iot_events",
+      "layer": "Referência de conteúdo",
+      "technical_role": "Descoberta de metadados por infohash",
+      "operation_classes": [
+        "R0",
+        "R1"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Infohash (xt=urn:btih/btmh) e trackers opcionais declarados na URI",
+        "observed_identity_surface": "Correspondência de hash verificada localmente após obtenção de metadados",
+        "identity_layers": [
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Uso limitado a descoberta controlada sob AOS-AUTH-001 e AOS-PROVENANCE-001; infohash não autentica origem nem confiança",
+        "initial_mode": "OBSERVATION_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Infohash verifica integridade do bloco de metadados obtido, mas não estabelece âncora de confiança nem autoridade emissora"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout na resolução de metadados mantém referência em UNCONFIRMED",
+        "disconnect_behavior": "Falta de peers mantém resolução pendente sem promoção",
+        "rejection_behavior": "Metadados com hash divergente são rejeitados fail-closed",
+        "terminal_failure_behavior": "Falha terminal registra indisponibilidade de metadados verificáveis",
+        "reconnect_policy": "Resolução limitada por política de egress e quotas de rede",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "DHT/Kademlia ou Tracker",
+        "BEP 0009"
+      ],
+      "known_limitations": [
+        "Infohash SHA-1 (v1) possui fraqueza criptográfica frente a colisões; infohash não autentica a origem nem a veracidade do conteúdo."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-MSG-013",
+      "name": "Gossip",
+      "version_profile": "Protocolos de disseminação epidêmica (Gossip genérico)",
+      "domain": "messaging_iot_events",
+      "layer": "Distribuição P2P",
+      "technical_role": "Disseminação probabilística de eventos",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Identificador de peer e contexto da rede declarados",
+        "observed_identity_surface": "Canal autenticado de peer (quando aplicável) e assinatura de mensagem observados",
+        "identity_layers": [
+          "TRANSPORT",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação de peer e tópico sob AOS-AUTH-001 e AOS-CAUSALITY-001; disseminação não estabelece ordem total nem autoridade",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Disseminação epidêmica é eventual e probabilística; envio a vizinhos não garante entrega global nem finalização"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Ausência de propagação observada mantém evento em UNCONFIRMED",
+        "disconnect_behavior": "Partição da malha cria visões divergentes que exigem reconciliação causal",
+        "rejection_behavior": "Mensagens inválidas ou duplicadas são descartadas com quarentena do peer",
+        "terminal_failure_behavior": "Falha terminal não pode ser inferida apenas por silêncio da malha",
+        "reconnect_policy": "Reconexão com deduplicação por digest e proteção contra amplificação/flood",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "ACL de tópicos/filas, retenção, ordenação, duplicação, dead-letter, replay, backpressure, persistência e confirmação pelo consumidor"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP/UDP",
+        "Camada de transporte P2P"
+      ],
+      "known_limitations": [
+        "Sujeito a reordenação, duplicação, atraso e ataques eclipse; requer separação entre event_id e idempotency_key."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-001",
+      "name": "OAuth 2.1",
+      "version_profile": "IETF OAuth 2.1 Draft (RFC 6749 consolidado + PKCE)",
+      "domain": "identity_auth_authorization",
+      "layer": "Autorização delegada externa",
+      "technical_role": "Obtenção e validação de access tokens",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Client ID, subject e scopes declarados no token",
+        "observed_identity_surface": "Token validado por assinatura JWKS/introspection sobre TLS observado do Authorization Server",
+        "identity_layers": [
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Mapeamento explícito via AOS-IDENTITY-BINDING-001 para capability AOS-AUTH-001; scope OAuth nunca substitui política Arkhe",
+        "initial_mode": "IDENTITY_BINDING_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Validação de assinatura/expiração verifica apenas a asserção do emissor no escopo declarado; revogação requer freshness window"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de introspection/JWKS falha fechado como DENY_BY_OMISSION em R2+",
+        "disconnect_behavior": "Indisponibilidade do Authorization Server impede emissão ou renovação sem fallback permissivo",
+        "rejection_behavior": "Erro invalid_token / invalid_grant / insufficient_scope rejeita operação fail-closed",
+        "terminal_failure_behavior": "Revogação ou expiração encerra validade do vínculo imediatamente",
+        "reconnect_policy": "Rotação automática de credenciais com PKCE obrigatório e sem reutilização de refresh token revogado",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "HTTPS",
+        "TLS 1.3",
+        "JWT/JWS"
+      ],
+      "known_limitations": [
+        "OAuth 2.1 é delegação externa e não equivale a autoridade interna Arkhe; tokens bearer roubados exigem binding (DPoP/mTLS)."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-002",
+      "name": "OpenID Connect",
+      "version_profile": "OpenID Connect Core 1.0 sobre OAuth 2.x",
+      "domain": "identity_auth_authorization",
+      "layer": "Identidade federada",
+      "technical_role": "Autenticação federada via ID Token",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Issuer (iss), subject (sub) e audience (aud) declarados",
+        "observed_identity_surface": "ID Token assinado verificado contra JWKS do issuer sobre TLS com validação estrita de nonce/aud/exp",
+        "identity_layers": [
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita (iss, sub) -> principal Arkhe via AOS-IDENTITY-BINDING-001; autenticação OIDC nunca concede autoridade",
+        "initial_mode": "IDENTITY_BINDING_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Verificação do ID Token comprova autenticação no provedor de identidade dentro do escopo aud/nonce, não autorização de ação"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout na busca de discovery/JWKS falha fechado sem aceitar claims não verificadas",
+        "disconnect_behavior": "Indisponibilidade do IdP bloqueia novas autenticações sem fallback",
+        "rejection_behavior": "Divergência de iss, aud, nonce ou assinatura rejeita o ID Token fail-closed",
+        "terminal_failure_behavior": "Expiração do ID Token encerra validade sem renovação implícita",
+        "reconnect_policy": "Reautenticação explícita respeitando janela de frescor",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "UCF-ID-001 (OAuth 2.1)",
+        "HTTPS",
+        "JWS/JWT"
+      ],
+      "known_limitations": [
+        "OIDC autentica identidade federada mas não modela delegação fina de capabilities; não é intercambiável com SPIFFE, UCAN ou Kerberos."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-003",
+      "name": "SPIFFE",
+      "version_profile": "CNCF SPIFFE Specification (SPIFFE ID & SVID)",
+      "domain": "identity_auth_authorization",
+      "layer": "Especificação de identidade de workload",
+      "technical_role": "Identificação criptográfica de serviços e workloads",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "SPIFFE ID (spiffe://trust-domain/workload) declarado",
+        "observed_identity_surface": "X.509-SVID ou JWT-SVID verificado contra Trust Bundle observado do domínio de confiança",
+        "identity_layers": [
+          "WORKLOAD",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de SPIFFE ID ao principal Arkhe via AOS-IDENTITY-BINDING-001; autorização efetiva exige AOS-AUTH-001",
+        "initial_mode": "IDENTITY_BINDING_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Validação de SVID comprova identidade de workload no trust domain, nunca permissão de operação"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout na atualização do Trust Bundle falha fechado em R2+ (DENY_BY_OMISSION)",
+        "disconnect_behavior": "Expiração de SVID sem rotação interrompe vínculo de identidade fail-closed",
+        "rejection_behavior": "Trust domain desconhecido ou cadeia inválida rejeita SVID imediatamente",
+        "terminal_failure_behavior": "Revogação ou rotação de bundle invalida SVIDs antigos",
+        "reconnect_policy": "Rotação automática de SVIDs de curta duração com freshness_window_seconds explícito",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "X.509 ou JWT",
+        "Trust Bundle federado"
+      ],
+      "known_limitations": [
+        "SPIFFE é uma especificação de identidade de workload e não deve ser tratado como sistema de autorização completo (UCF-TAX-13)."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-004",
+      "name": "SPIRE",
+      "version_profile": "CNCF SPIRE (SPIFFE Runtime Environment)",
+      "domain": "identity_auth_authorization",
+      "layer": "Implementação de emissão de identidade SPIFFE",
+      "technical_role": "Atestação de nó/workload e emissão de SVID",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Selectors de workload e registro de entrada declarados",
+        "observed_identity_surface": "Atestação de nó/workload executada pelo SPIRE Agent/Server e SVID emitido via Workload API",
+        "identity_layers": [
+          "WORKLOAD",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação do SVID emitido pelo SPIRE via AOS-IDENTITY-BINDING-001; SPIRE emite identidade, AOS-AUTH-001 decide autoridade",
+        "initial_mode": "IDENTITY_BINDING_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Atestação SPIRE vincula processo local a um SVID no escopo dos attestors configurados; não equivale à aprovação de ação"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout na Workload API falha fechado sem emitir identidade sintética",
+        "disconnect_behavior": "Indisponibilidade do SPIRE Server bloqueia emissão após expiração do SVID",
+        "rejection_behavior": "Falha de atestação de nó ou workload rejeita emissão de SVID",
+        "terminal_failure_behavior": "Remoção de registro de entrada revoga renovação do workload",
+        "reconnect_policy": "Renovação contínua via Workload API com verificação de rotação de chaves",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "UCF-ID-003 (SPIFFE)",
+        "Unix Domain Socket / gRPC"
+      ],
+      "known_limitations": [
+        "SPIRE é uma implementação concreta da especificação SPIFFE e não deve ser confundido com a especificação em si (UCF-TAX-14)."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-005",
+      "name": "UCAN",
+      "version_profile": "User Controlled Authorization Networks v0.10/v1.0",
+      "domain": "identity_auth_authorization",
+      "layer": "Modelo de capacidades delegáveis",
+      "technical_role": "Delegação criptográfica atenuada de capacidades",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "DID emissor/audiência, capabilities e cadeia prf declarados",
+        "observed_identity_surface": "Cadeia completa de assinaturas DID e atenuação monotônica verificadas criptograficamente",
+        "identity_layers": [
+          "CRYPTOGRAPHIC",
+          "AGENT"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Interseção obrigatória com política e revogação Arkhe em AOS-AUTH-001 (EffectiveAuthority = Issuer ∩ Parent ∩ Delegation ∩ Policy ∩ Runtime)",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Validação da cadeia UCAN confirma atenuação sintática/criptográfica, mas execução efetiva depende de verificação de revogação e política Arkhe"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout na consulta de estado de revogação falha fechado em R2+",
+        "disconnect_behavior": "Ausência de elo na cadeia prf invalida toda a delegação",
+        "rejection_behavior": "Ampliação de escopo ou expiração maior que o pai rejeita a cadeia fail-closed",
+        "terminal_failure_behavior": "Revogação de qualquer elo ancestral invalida todos os descendentes",
+        "reconnect_policy": "Reemissão explícita a partir de raiz autorizada sem escalação",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "DID",
+        "JWS/CBOR",
+        "AOS-AUTH-001"
+      ],
+      "known_limitations": [
+        "UCAN é um modelo de capacidades delegáveis e não deve ser tratado como identidade federada genérica (UCF-TAX-15); revogação requer verificação ativa."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-006",
+      "name": "DIDComm",
+      "version_profile": "DIF DIDComm Messaging v2.1",
+      "domain": "identity_auth_authorization",
+      "layer": "Comunicação criptografada entre DIDs",
+      "technical_role": "Mensagens autenticadas e cifradas (authcrypt/anoncrypt)",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "DID remetente (from) e destinatário (to) declarados",
+        "observed_identity_surface": "Resolução verificada de DID Document e verificação criptográfica authcrypt/JWM observadas",
+        "identity_layers": [
+          "CRYPTOGRAPHIC",
+          "AGENT"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de DID ao principal Arkhe via AOS-IDENTITY-BINDING-001 e AOS-EGRESS-001 (authcrypt restrito a DIDCOMM)",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Entrega ao mediator/endpoint DIDComm não comprova processamento nem efeito; authcrypt autentica chave DID, não autoridade"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de resposta assíncrona mantém mensagem em UNCONFIRMED",
+        "disconnect_behavior": "Indisponibilidade de mediator atrasa entrega sem promover estado",
+        "rejection_behavior": "Falha de resolução DID, assinatura inválida ou confusão de perfil rejeita mensagem",
+        "terminal_failure_behavior": "Falha terminal requer problem-report verificável",
+        "reconnect_policy": "Reenvio controlado preservando thid/id distinto de idempotency_key",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "W3C DID Core",
+        "JWM/JWE",
+        "HTTPS/WSS"
+      ],
+      "known_limitations": [
+        "Modo authcrypt é estritamente restrito ao perfil DIDCOMM (UCF-I38); segurança depende da confiabilidade do método DID utilizado."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-007",
+      "name": "ACME",
+      "version_profile": "RFC 8555 (Automatic Certificate Management Environment)",
+      "domain": "identity_auth_authorization",
+      "layer": "Gestão automatizada de certificados",
+      "technical_role": "Emissão, desafio de domínio e renovação X.509",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Domínio, conta ACME e desafio HTTP-01/DNS-01 declarados",
+        "observed_identity_surface": "Validação pela Autoridade Certificadora e cadeia X.509 emitida observadas",
+        "identity_layers": [
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Escopo restrito de gestão de certificados sob AOS-AUTH-001; emissão de certificado de domínio não concede autoridade de aplicação",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Ordem ACME só é considerada concluída no estado valid com certificado baixado e verificado localmente"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de polling de ordem mantém emissão em UNCONFIRMED",
+        "disconnect_behavior": "Queda de conexão durante validação requer consulta ao order URL antes de nova ordem",
+        "rejection_behavior": "Status invalid da CA registra rejeição explícita do desafio",
+        "terminal_failure_behavior": "Falha terminal exige revisão de DNS/HTTP e revogação se chave comprometida",
+        "reconnect_policy": "Renovação automatizada respeitando rate limits da CA",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "HTTPS",
+        "JWS",
+        "DNS/HTTP",
+        "UCF-ID-012 (X.509)"
+      ],
+      "known_limitations": [
+        "Validação de controle de domínio (DV) não atesta identidade organizacional nem integridade do workload."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-008",
+      "name": "WebAuthn",
+      "version_profile": "W3C Web Authentication Level 2/3",
+      "domain": "identity_auth_authorization",
+      "layer": "Autenticação criptográfica",
+      "technical_role": "Prova de posse de credencial vinculada a origem (RP)",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Credential ID, Relying Party ID e user handle declarados",
+        "observed_identity_surface": "Assinatura criptográfica sobre challenge único, clientDataJSON e authenticatorData verificados",
+        "identity_layers": [
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação de prova de posse humana ao fluxo de aprovação AOS-AUTH-001 (approval_reference vinculada a request_id e arguments_digest)",
+        "initial_mode": "IDENTITY_BINDING_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Verificação da asserção WebAuthn comprova posse do autenticador para o challenge específico, sem autorizar outros argumentos"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de cerimônia de autenticação falha fechado sem conceder aprovação",
+        "disconnect_behavior": "Interrupção da sessão invalida challenge pendente imediatamente",
+        "rejection_behavior": "Divergência de origin, rpIdHash, challenge ou signCount rejeita asserção fail-closed",
+        "terminal_failure_behavior": "Falha de verificação encerra a cerimônia sem fallback para senha fraca",
+        "reconnect_policy": "Nova cerimônia exige novo challenge CSPRNG de uso único",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "HTTPS",
+        "CBOR/COSE",
+        "UCF-ID-009 (FIDO2)"
+      ],
+      "known_limitations": [
+        "Reutilização de aprovação WebAuthn para argumentos distintos é proibida (UCF-I10); depende de proteção contra clonagem de autenticador."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-009",
+      "name": "FIDO2",
+      "version_profile": "FIDO2 (WebAuthn + CTAP2)",
+      "domain": "identity_auth_authorization",
+      "layer": "Autenticação forte resistente a phishing",
+      "technical_role": "Autenticação de usuário com autenticador de hardware/plataforma",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Autenticador CTAP2 e credencial pública declarados",
+        "observed_identity_surface": "Presença/verificação de usuário (UP/UV) e atestação de autenticador observadas",
+        "identity_layers": [
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de verificação forte de usuário ao principal e aprovação humana em AOS-AUTH-001",
+        "initial_mode": "IDENTITY_BINDING_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Asserção FIDO2 com UV verifica presença física/biometria no autenticador para o escopo assinado"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de toque/biometria falha fechado sem aprovação",
+        "disconnect_behavior": "Desconexão do token USB/NFC/BLE aborta cerimônia imediatamente",
+        "rejection_behavior": "Erro CTAP2 (PIN inválido, credencial desconhecida) rejeita autenticação",
+        "terminal_failure_behavior": "Bloqueio do autenticador exige recuperação fora de banda auditada",
+        "reconnect_policy": "Nova operação requer novo challenge e nova verificação de presença",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "CTAP2",
+        "UCF-ID-008 (WebAuthn)"
+      ],
+      "known_limitations": [
+        "Atestação de hardware pode ser omitida por privacidade (none); presença do usuário não substitui revisão de escopo e parâmetros."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-010",
+      "name": "Kerberos",
+      "version_profile": "RFC 4120 (Kerberos V5)",
+      "domain": "identity_auth_authorization",
+      "layer": "Autenticação de rede",
+      "technical_role": "Emissão e validação de tickets de serviço (TGT/ST)",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Principal e realm declarados",
+        "observed_identity_surface": "Ticket criptografado validado pelo KDC/serviço com verificação de timestamp e authenticator",
+        "identity_layers": [
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de principal@REALM ao principal Arkhe via AOS-IDENTITY-BINDING-001; ticket não substitui AOS-AUTH-001",
+        "initial_mode": "IDENTITY_BINDING_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Validação de AP-REQ comprova autenticação mútua no realm dentro da janela de clock skew, não autorização de efeito"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de contato com KDC falha fechado sem emitir ticket",
+        "disconnect_behavior": "Indisponibilidade do KDC bloqueia renovação após expiração do ticket",
+        "rejection_behavior": "KRB-ERROR (expired, clock skew, replay) rejeita autenticação fail-closed",
+        "terminal_failure_behavior": "Comprometimento de chave exige revogação/rotação no KDC",
+        "reconnect_policy": "Renovação controlada de tickets dentro do tempo de vida autorizado",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP/UDP",
+        "Sincronização temporal (NTP seguro)"
+      ],
+      "known_limitations": [
+        "Sensível a deriva de relógio e comprometimento de KDC/krbtgt; não é intercambiável com OIDC, SPIFFE ou UCAN."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-011",
+      "name": "LDAP",
+      "version_profile": "RFC 4511 (LDAPv3 sobre TLS / LDAPS)",
+      "domain": "identity_auth_authorization",
+      "layer": "Diretório corporativo",
+      "technical_role": "Consulta e administração de identidades e grupos",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Distinguished Name (DN) e credenciais de bind declarados",
+        "observed_identity_surface": "Sessão TLS/StartTLS verificada e bind autenticado observados no diretório",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Consultas de diretório usadas apenas como fonte de atributos vinculada via AOS-IDENTITY-BINDING-001; escrita em diretório exige R3 e AOS-AUTH-001",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "ResultCode success confirma operação no servidor LDAP consultado, sujeita a atraso de replicação em diretórios distribuídos"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de busca/modificação mantém operação em UNCONFIRMED",
+        "disconnect_behavior": "Queda de conexão TLS encerra estado de bind e exige reautenticação",
+        "rejection_behavior": "ResultCode invalidCredentials/insufficientAccessRights rejeita operação",
+        "terminal_failure_behavior": "Falha terminal exige consulta de estado do DN antes de nova escrita",
+        "reconnect_policy": "Reconexão obrigatória sobre TLS com proteção contra injeção de filtro LDAP",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP",
+        "TLS 1.2/1.3 (LDAPS/StartTLS)"
+      ],
+      "known_limitations": [
+        "LDAP em texto claro expõe credenciais; replicação eventual entre controladores pode causar defasagem na revogação de grupos."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-012",
+      "name": "X.509",
+      "version_profile": "RFC 5280 (PKIX X.509 v3)",
+      "domain": "identity_auth_authorization",
+      "layer": "Infraestrutura de certificados",
+      "technical_role": "Identidade criptográfica, cadeia de confiança e assinatura",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Subject DN, SAN e extensões declaradas no certificado",
+        "observed_identity_surface": "Cadeia validada contra trust anchor, período de validade, EKU e revogação (OCSP/CRL) observados",
+        "identity_layers": [
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de fingerprint/SAN à identidade Arkhe via AOS-IDENTITY-BINDING-001; certificado válido não implica autorização",
+        "initial_mode": "IDENTITY_BINDING_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Validação PKIX confirma vínculo chave-sujeito sob a âncora de confiança configurada no instante verificado"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout na verificação OCSP/CRL falha fechado em R2+ (sem soft-fail silencioso)",
+        "disconnect_behavior": "Indisponibilidade de revogação bloqueia aceitação fora da janela de frescor",
+        "rejection_behavior": "Certificado expirado, revogado ou com EKU incompatível é rejeitado fail-closed",
+        "terminal_failure_behavior": "Revogação confirmada encerra validade de forma irreversível",
+        "reconnect_policy": "Rotação de certificados e atualização contínua de trust bundles",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "ASN.1 DER/PEM",
+        "OCSP/CRL"
+      ],
+      "known_limitations": [
+        "Certificado válido apenas prova posse de chave emitida por uma CA confiável; não prova autoridade nem integridade do comportamento do peer."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-ID-013",
+      "name": "SAML",
+      "version_profile": "OASIS SAML 2.0",
+      "domain": "identity_auth_authorization",
+      "layer": "Federação de identidade corporativa",
+      "technical_role": "Troca de assertions XML assinadas",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Issuer, NameID (subject), Audience e atributos declarados na assertion",
+        "observed_identity_surface": "Assinatura XMLDSig verificada contra metadados do IdP e janela temporal observados",
+        "identity_layers": [
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de (Issuer, NameID) ao principal Arkhe via AOS-IDENTITY-BINDING-001 sob AOS-AUTH-001",
+        "initial_mode": "IDENTITY_BINDING_ONLY",
+        "production_gate_required": false
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Validação da assertion comprova autenticação no IdP dentro de NotBefore/NotOnOrAfter e AudienceRestriction"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout no fluxo IdP/SP falha fechado sem criar sessão",
+        "disconnect_behavior": "Interrupção de transporte invalida InResponseTo pendente",
+        "rejection_behavior": "Assinatura inválida, XXE, XML Signature Wrapping ou replay de Assertion ID rejeitam fail-closed",
+        "terminal_failure_behavior": "Expiração ou revogação de metadados encerra validade",
+        "reconnect_policy": "Nova autenticação exige novo AuthnRequest com ID único",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Vinculação explícita via AOS-IDENTITY-BINDING-001 sem fundir modelos distintos (OAuth/OIDC, SPIFFE/SPIRE, UCAN, DID, Kerberos, X.509)",
+          "Autorização efetiva emitida ou validada exclusivamente pelo plano de autoridade Arkhe (AOS-AUTH-001)"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "HTTPS",
+        "XMLDSig",
+        "UCF-ID-012 (X.509)"
+      ],
+      "known_limitations": [
+        "Superfície histórica crítica em parsing XML (XSW/XXE); exige parser estrito sem entidades externas e verificação estrita de replay."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-FIN-001",
+      "name": "FIX",
+      "version_profile": "FIX 4.4 / FIX 5.0 SP2 / FIXT 1.1 sobre TLS",
+      "domain": "financial_messaging",
+      "layer": "Mensageria financeira",
+      "technical_role": "Envio de ordens, cancelamentos e relatórios de execução",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "SenderCompID, TargetCompID e sessão FIX declarados",
+        "observed_identity_surface": "Sessão TLS/mTLS autenticada, Logon verificado e sequência MsgSeqNum observados",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação de CompID e sessão financeira sob AOS-AUTH-001 com intenção durável (AOS-EFFECT-001) e portão obrigatório de produção",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED",
+          "FINALIZED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Ack de sessão ou ExecutionReport PendingNew não comprova liquidação; finalização exige ExecutionReport/confirmação de liquidação da contraparte"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout após NewOrderSingle mantém ordem em UNCONFIRMED com proibição de reenvio cego",
+        "disconnect_behavior": "Queda de sessão FIX exige Sequence Reset / ResendRequest e reconciliação de ClOrdID antes de nova ordem",
+        "rejection_behavior": "Reject (35=3) ou ExecutionReport Rejected (OrdStatus=8) registra rejeição explícita",
+        "terminal_failure_behavior": "Falha terminal somente com confirmação negativa verificável da bolsa/corretora",
+        "reconnect_policy": "Reconexão com verificação estrita de MsgSeqNum e PossDupFlag=Y sem duplicação de exposição financeira",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Homologação de laboratório nunca autoriza execução em produção",
+          "Produção exige autorização independente, credenciais segregadas, escopo explícito e evidência específica do ambiente"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP",
+        "TLS 1.3 / VPN dedicada"
+      ],
+      "known_limitations": [
+        "Homologação de laboratório nunca autoriza ordens reais; operações financeiras irreversíveis exigem R4, credenciais segregadas e aprovação independente."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-FIN-002",
+      "name": "ISO 20022",
+      "version_profile": "ISO 20022 (pacs/pain/camt/sese XML/JSON)",
+      "domain": "financial_messaging",
+      "layer": "Padrão de mensagens financeiras",
+      "technical_role": "Mensagens financeiras estruturadas (pagamentos, liquidação, extratos)",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "BIC/LEI da instituição, participante e MsgId declarados no Business Application Header",
+        "observed_identity_surface": "Assinatura digital da mensagem/envelope e validação estrita de schema XSD observadas",
+        "identity_layers": [
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação de participante e conta autorizada sob AOS-AUTH-001 com intenção durável e portão obrigatório de produção",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED",
+          "FINALIZED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "Validação de schema ou pacs.002 ACCP não comprova liquidação final; finalização exige ACSC/camt.054 ou confirmação do sistema de liquidação"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de resposta de status mantém instrução financeira em UNCONFIRMED",
+        "disconnect_behavior": "Falha do transporte subjacente exige reconciliação por EndToEndId/UETR antes de qualquer ação",
+        "rejection_behavior": "pacs.002 RJCT registra rejeição explícita da instrução",
+        "terminal_failure_behavior": "Falha terminal exige relatório de status negativo assinado pela instituição",
+        "reconnect_policy": "Reconciliação idempotente por UETR/MsgId sem reenvio cego de transferências",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Homologação de laboratório nunca autoriza execução em produção",
+          "Produção exige autorização independente, credenciais segregadas, escopo explícito e evidência específica do ambiente"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "Transporte financeiro (ex.: SWIFT, MQ ou API bancária)",
+        "XSD/XMLDSig"
+      ],
+      "known_limitations": [
+        "ISO 20022 é um padrão de modelo de mensagens financeiras e não deve ser tratado como protocolo de transporte (UCF-TAX-07); produção exige portão independente."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-FIN-003",
+      "name": "SWIFT",
+      "version_profile": "SWIFT FIN / FINplus / InterAct / FileAct",
+      "domain": "financial_messaging",
+      "layer": "Rede e serviços de mensageria financeira",
+      "technical_role": "Mensagens interbancárias e liquidação internacional",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "BIC institucional e credenciais de acesso SWIFT declarados",
+        "observed_identity_surface": "PKI SWIFT (HSM/certificados institucionais), relacionamento RMA e assinatura observados",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação institucional segregada sob AOS-AUTH-001 e portão de produção independente; laboratório nunca autoriza rede SWIFT real",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED",
+          "FINALIZED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "ACK da rede SWIFT comprova apenas aceitação pela rede de mensageria, não liquidação bancária efetiva no beneficiário"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de entrega/confirmação mantém transferência em UNCONFIRMED",
+        "disconnect_behavior": "Indisponibilidade de gateway SWIFT exige reconciliação por UETR/MIR/MOR antes de nova emissão",
+        "rejection_behavior": "NAK da rede SWIFT ou rejeição RMA registra falha explícita de aceitação",
+        "terminal_failure_behavior": "Falha terminal exige confirmação negativa auditável da rede/contraparte",
+        "reconnect_policy": "Reconexão com verificação de sequência e credenciais HSM segregadas",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Homologação de laboratório nunca autoriza execução em produção",
+          "Produção exige autorização independente, credenciais segregadas, escopo explícito e evidência específica do ambiente"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "PKI SWIFT/HSM",
+        "UCF-FIN-002 (ISO 20022 em FINplus)"
+      ],
+      "known_limitations": [
+        "SWIFT é uma rede e conjunto de serviços de mensageria financeira e não deve ser tratado como sinônimo de ISO 20022 (UCF-TAX-08); produção exige autorização independente."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    },
+    {
+      "protocol_id": "UCF-FIN-004",
+      "name": "MQ",
+      "version_profile": "Enterprise Message Queue (IBM MQ / MQSeries sobre TLS)",
+      "domain": "financial_messaging",
+      "layer": "Middleware de mensageria corporativa/financeira",
+      "technical_role": "Filas transacionais de integração financeira",
+      "operation_classes": [
+        "R0",
+        "R1",
+        "R2",
+        "R3"
+      ],
+      "identity_model": {
+        "declared_identity_surface": "Queue Manager, canal, fila e principal declarados",
+        "observed_identity_surface": "Sessão TLS/mTLS e autenticação de canal observadas no Queue Manager",
+        "identity_layers": [
+          "TRANSPORT",
+          "SERVICE",
+          "CRYPTOGRAPHIC"
+        ],
+        "identity_implies_authority": false
+      },
+      "authority_binding": {
+        "aos_auth_contract": "AOS-AUTH-001",
+        "explicit_binding_required": true,
+        "protocol_grants_authority": false,
+        "binding_mechanism": "Vinculação explícita de Queue Manager e fila ao principal Arkhe sob AOS-AUTH-001 com portão de produção",
+        "initial_mode": "SCOPED_CAPABILITY",
+        "production_gate_required": true
+      },
+      "finality_model": {
+        "supported_states": [
+          "DISCOVERED",
+          "SENT",
+          "ACKNOWLEDGED",
+          "OBSERVED",
+          "VERIFIED"
+        ],
+        "ack_is_not_verified": true,
+        "timeout_remains_unconfirmed": true,
+        "profile_specific_finality": "MQPUT/MQCMIT confirma apenas gravação na fila transacional, não liquidação nem processamento pelo sistema de destino"
+      },
+      "failure_semantics": {
+        "timeout_behavior": "Timeout de commit ou resposta mantém operação em UNCONFIRMED",
+        "disconnect_behavior": "Queda de canal MQ exige verificação de fila de origem, fila de destino e dead-letter queue",
+        "rejection_behavior": "Reason Code MQRC_NOT_AUTHORIZED / MQRC_Q_FULL registra rejeição explícita",
+        "terminal_failure_behavior": "Falha terminal exige confirmação negativa verificável no Queue Manager",
+        "reconnect_policy": "Reconexão controlada com correlação por MsgId/CorrelId sem duplicação de débito",
+        "blind_retry_prohibited": true
+      },
+      "homologation_profile": {
+        "target_stages": [
+          "H0",
+          "H1",
+          "H2",
+          "H3",
+          "H4",
+          "H5"
+        ],
+        "required_evidence": [
+          "EV-01",
+          "EV-02",
+          "EV-03",
+          "EV-04",
+          "EV-05",
+          "EV-06",
+          "EV-07",
+          "EV-08",
+          "EV-09",
+          "EV-10",
+          "EV-11",
+          "EV-12",
+          "EV-13"
+        ],
+        "additional_homologation_requirements": [
+          "Homologação de laboratório nunca autoriza execução em produção",
+          "Produção exige autorização independente, credenciais segregadas, escopo explícito e evidência específica do ambiente"
+        ],
+        "endpoint_scoped_only": true,
+        "adapter_existence_implies_homologation": false
+      },
+      "dependencies": [
+        "TCP",
+        "TLS 1.3"
+      ],
+      "known_limitations": [
+        "Middleware de filas não garante efeito fim a fim sem reconciliação no sistema financeiro consumidor; ambiente de produção exige credenciais segregadas."
+      ],
+      "documentary_state": "CLASSIFIED",
+      "conformance_state": "NOT_ASSESSED"
+    }
+  ]
+}

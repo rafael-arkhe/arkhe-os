@@ -4778,6 +4778,46 @@ struct BjsSchemaViolation {
     detail: String,
 }
 
+fn bjs_is_strict_semver(value: &str) -> bool {
+    let (core_and_pre, build) = match value.split_once('+') {
+        Some((left, right)) => {
+            if right.is_empty()
+                || right.split('.').any(|part| {
+                    part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+            {
+                return false;
+            }
+            (left, Some(right))
+        }
+        None => (value, None),
+    };
+    let _ = build;
+    let (core, pre) = match core_and_pre.split_once('-') {
+        Some((left, right)) => {
+            if right.is_empty()
+                || right.split('.').any(|part| {
+                    part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+            {
+                return false;
+            }
+            (left, Some(right))
+        }
+        None => (core_and_pre, None),
+    };
+    let _ = pre;
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3 {
+        return false;
+    }
+    parts.into_iter().all(|num| {
+        !num.is_empty()
+            && num.bytes().all(|b| b.is_ascii_digit())
+            && (num.len() == 1 || !num.starts_with('0'))
+    })
+}
+
 fn bjs_matches_pattern(pattern: &str, value: &str) -> Result<bool, String> {
     match pattern {
         r"^[A-Za-z0-9._:-]+$" => Ok(!value.is_empty()
@@ -4788,6 +4828,9 @@ fn bjs_matches_pattern(pattern: &str, value: &str) -> Result<bool, String> {
             && value
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))),
+        r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$" => {
+            Ok(bjs_is_strict_semver(value))
+        }
         r"^[A-Za-z0-9+/=_-]+$" => Ok(!value.is_empty()
             && value.bytes().all(|b| {
                 b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'_' | b'-')
@@ -4813,6 +4856,11 @@ fn bjs_matches_pattern(pattern: &str, value: &str) -> Result<bool, String> {
                     .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
         })),
         r"^[0-9a-f]+$" => Ok(!value.is_empty()
+            && value
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
+        r"^([0-9a-f]{2})+$" => Ok(!value.is_empty()
+            && value.len().is_multiple_of(2)
             && value
                 .bytes()
                 .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
@@ -5046,6 +5094,18 @@ fn bjs_validate_structural(
                         arr.len()
                     ),
                 });
+            }
+        }
+        if schema_obj.get("uniqueItems").and_then(Value::as_bool) == Some(true) {
+            for i in 0..arr.len() {
+                for j in (i + 1)..arr.len() {
+                    if arr[i] == arr[j] {
+                        return Err(BjsSchemaViolation {
+                            classification: "SCHEMA_RESOURCE_LIMIT_ERROR",
+                            detail: format!("{path}: item duplicado viola uniqueItems=true"),
+                        });
+                    }
+                }
             }
         }
         if let Some(item_schema) = schema_obj.get("items") {
@@ -5627,4 +5687,221 @@ fn test_kernel_boot_attestation_json_schema_v0_1_contract() {
             "bypass de {field}={downgraded} deve acionar SCHEMA_CONDITIONAL_ERROR (BJS-I09)"
         );
     }
+}
+
+/// Auditoria normativa `ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1` (loop `dHi93Ie89Sc`):
+/// teste consumidor fail-closed que valida o relatório de auditoria, invariantes `BOOT-AUD-I01..I07`,
+/// matrizes `DEF-A01..A10`, `STR-A01..A15`, `FIX-A01..A10`, achados `AUD-F01..AUD-F09`, política
+/// explícita `format: date-time`, oracle de 5 classes, regressão SemVer `0.1.10` / `01.0.0` e
+/// proibições fail-closed (`JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED`, `FREEZE = NOT_AUTHORIZED`).
+#[test]
+fn test_kernel_boot_attestation_json_schema_audit_v0_1_contract() {
+    let root = repo_root();
+    let audit_report_path =
+        root.join("docs/contracts/ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1.md");
+    let report = std::fs::read_to_string(&audit_report_path).unwrap_or_else(|err| {
+        panic!(
+            "relatório obrigatório de auditoria ausente em {}: {err}",
+            audit_report_path.display()
+        )
+    });
+
+    for marker in [
+        "ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1",
+        "dHi93Ie89Sc",
+        "JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED",
+        "FREEZE = NOT_AUTHORIZED",
+        "RUNTIME_INTEGRITY",
+        "SYSTEM_SECURE",
+        "kernel-bjs-fixtures-verified-pct",
+        "17/17",
+        "format: date-time",
+        "FormatChecker",
+        "RFC 3339",
+        "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+        "POSITIVE_STRUCTURAL",
+        "NEGATIVE_SYNTAX",
+        "NEGATIVE_SCHEMA",
+        "NEGATIVE_SEMANTIC",
+        "OUT_OF_SCOPE_CRYPTOGRAPHIC",
+        "0.1.10",
+        "01.0.0",
+    ] {
+        assert!(
+            report.contains(marker),
+            "relatório de auditoria deve conter marcador normativo obrigatório '{marker}'"
+        );
+    }
+
+    for idx in 1..=7 {
+        let id = format!("BOOT-AUD-I{idx:02}");
+        assert!(report.contains(&id), "invariante obrigatório ausente: {id}");
+    }
+    for idx in 1..=10 {
+        let id = format!("DEF-A{idx:02}");
+        assert!(report.contains(&id), "item da matriz DEF ausente: {id}");
+    }
+    for idx in 1..=15 {
+        let id = format!("STR-A{idx:02}");
+        assert!(report.contains(&id), "item da matriz STR ausente: {id}");
+    }
+    for idx in 1..=10 {
+        let id = format!("FIX-A{idx:02}");
+        assert!(report.contains(&id), "item da matriz FIX ausente: {id}");
+    }
+    for idx in 1..=9 {
+        let id = format!("AUD-F{idx:02}");
+        assert!(report.contains(&id), "achado rastreável ausente: {id}");
+    }
+
+    let schema = load_contract_schema(BJS_SCHEMA_REL_PATH);
+    let fixtures = load_contract_schema(BJS_FIXTURES_REL_PATH);
+
+    // Política explícita de format: date-time e marcadores literais fail-closed no schema.
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/format_policy/date_time_policy")
+            .and_then(Value::as_str),
+        Some("STRICT_RFC3339_FORMAT_CHECKER_REQUIRED")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/format_policy/draft_2020_12_annotation_trap_mitigated")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/prohibitions/FREEZE")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/validation_boundary/json_schema_accepted_ne_cryptographically_verified")
+            .and_then(Value::as_str),
+        Some("JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED")
+    );
+
+    // Oracle de 5 classes nas fixtures.
+    let oracle_5: BTreeSet<&str> = fixtures
+        .pointer("/classification_oracle/audit_oracle_5_classes")
+        .and_then(Value::as_array)
+        .expect("audit_oracle_5_classes ausente nas fixtures")
+        .iter()
+        .filter_map(|entry| entry.get("class").and_then(Value::as_str))
+        .collect();
+    let expected_oracle_5: BTreeSet<&str> = [
+        "POSITIVE_STRUCTURAL",
+        "NEGATIVE_SYNTAX",
+        "NEGATIVE_SCHEMA",
+        "NEGATIVE_SEMANTIC",
+        "OUT_OF_SCOPE_CRYPTOGRAPHIC",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(
+        oracle_5, expected_oracle_5,
+        "audit_oracle_5_classes deve cobrir exatamente as 5 classes canônicas"
+    );
+
+    // Execução de todos os casos de regressão da auditoria (incluindo SemVer 0.1.10 / 01.0.0).
+    let reg_fixtures = fixtures
+        .get("audit_regression_fixtures")
+        .and_then(Value::as_array)
+        .expect("audit_regression_fixtures ausente nas fixtures");
+    assert!(
+        reg_fixtures.len() >= 8,
+        "devem existir ao menos 8 casos em audit_regression_fixtures"
+    );
+    let defs = schema
+        .get("$defs")
+        .and_then(Value::as_object)
+        .expect("$defs ausente");
+
+    let mut seen_semver_valid = false;
+    let mut seen_semver_zero_padded = false;
+    for fx in reg_fixtures {
+        let fid = fx
+            .get("fixture_id")
+            .and_then(Value::as_str)
+            .expect("regression fixture sem fixture_id");
+        let oracle_class = fx
+            .get("audit_oracle_class")
+            .and_then(Value::as_str)
+            .expect("regression fixture sem audit_oracle_class");
+        assert!(
+            expected_oracle_5.contains(oracle_class),
+            "{fid}: audit_oracle_class inválido '{oracle_class}'"
+        );
+
+        if oracle_class == "NEGATIVE_SYNTAX" {
+            let raw_json = fx
+                .get("raw_json")
+                .and_then(Value::as_str)
+                .expect("fixture NEGATIVE_SYNTAX deve declarar raw_json");
+            assert!(
+                serde_json::from_str::<Value>(raw_json).is_err(),
+                "{fid}: raw_json deveria falhar no parser JSON (NEGATIVE_SYNTAX)"
+            );
+            continue;
+        }
+
+        let payload = fx.get("payload").expect("regression fixture sem payload");
+        bjs_assert_no_forbidden_claims_in_payload(payload, fid);
+        let expected_valid = fx
+            .get("expected_valid")
+            .and_then(Value::as_bool)
+            .expect("regression fixture sem expected_valid");
+
+        if expected_valid {
+            bjs_validate_structural(&schema, &schema, payload, fid).unwrap_or_else(|err| {
+                panic!(
+                    "fixture de regressão {fid} ({oracle_class}) deveria passar estruturalmente, mas falhou: {} ({})",
+                    err.classification, err.detail
+                )
+            });
+            if fid == "REG-SEMVER-001" {
+                assert_eq!(
+                    payload.get("policy_version").and_then(Value::as_str),
+                    Some("0.1.10")
+                );
+                seen_semver_valid = true;
+            }
+        } else {
+            assert!(
+                bjs_validate_structural(&schema, &schema, payload, fid).is_err(),
+                "fixture de regressão negativa {fid} deveria falhar no schema raiz"
+            );
+            let target_def = fx
+                .get("target_definition")
+                .and_then(Value::as_str)
+                .expect("regression fixture sem target_definition");
+            let def_node = defs
+                .get(target_def)
+                .unwrap_or_else(|| panic!("{fid}: definição inválida '{target_def}'"));
+            let err = bjs_validate_structural(&schema, def_node, payload, fid)
+                .expect_err("fixture de regressão negativa deve falhar na definição alvo");
+            let expected_class = fx
+                .get("expected_classification")
+                .and_then(Value::as_str)
+                .expect("regression fixture sem expected_classification");
+            assert_eq!(
+                err.classification, expected_class,
+                "{fid}: classificação observada '{}' diverge do esperado '{}' ({})",
+                err.classification, expected_class, err.detail
+            );
+            if fid == "REG-SEMVER-002" {
+                assert_eq!(
+                    payload.get("policy_version").and_then(Value::as_str),
+                    Some("01.0.0")
+                );
+                seen_semver_zero_padded = true;
+            }
+        }
+    }
+    assert!(
+        seen_semver_valid && seen_semver_zero_padded,
+        "regressões SemVer REG-SEMVER-001 (0.1.10) e REG-SEMVER-002 (01.0.0) são obrigatórias"
+    );
 }

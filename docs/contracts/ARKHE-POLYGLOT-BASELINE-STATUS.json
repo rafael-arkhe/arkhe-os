@@ -1,0 +1,348 @@
+{
+  "schema_version": "arkhe.polyglot.baseline.status.v0.1",
+  "contract_id": "ARKHE-POLYGLOT-BASELINE-STATUS-v0.1",
+  "version": "0.1.0-draft",
+  "status": "SPECIFIED_DRAFT",
+  "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+  "epistemic_policy": {
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation": "NOT_AUTHORIZED",
+    "freeze": "NOT_AUTHORIZED",
+    "arkheipc_binary_contract": "DEFERRED_TO_SUBSEQUENT_PR",
+    "local_equals_verified": false,
+    "promotion_rule": "IMPLEMENTATION e FREEZE permanecem estritamente NOT_AUTHORIZED enquanto qualquer bloqueio APL-B01..B15 estiver OPEN ou enquanto não houver relatório independente de homologação cruzada.",
+    "forbidden_claims": [
+      "IMPLEMENTATION_AUTHORIZED",
+      "FREEZE_AUTHORIZED",
+      "VERIFIED_IN_SCOPE",
+      "ARKHEIPC_FROZEN"
+    ]
+  },
+  "gates": {
+    "implementation": "NOT_AUTHORIZED",
+    "freeze": "NOT_AUTHORIZED",
+    "arkheipc_binary_contract": "DEFERRED_TO_SUBSEQUENT_PR"
+  },
+  "deferred_scope": {
+    "arkheipc": {
+      "contract_id": "ARKHEIPC",
+      "status": "DEFERRED_TO_SUBSEQUENT_PR",
+      "rationale": "O contrato binário ARKHEIPC será especificado e validado em PR subsequente após estabilização deste manifesto de baseline poliglota."
+    }
+  },
+  "languages": [
+    {
+      "id": "LANG-001",
+      "language": "Rust",
+      "tier": "CORE",
+      "interop_boundary": "Núcleo canônico do Arkhe-OS e Arkhe Trust Kernel (arkhe-os-core, arkhe-usf, arkhe-os-wormgraph, arkhe-exec, arkhe-ffi)",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-002",
+      "language": "C",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Fronteira C-ABI e laboratórios de sistemas POSIX (bindings/c, c-systems-labs)",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-003",
+      "language": "C++",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Consumidor nativo via C-ABI/Diplomat para integração de alto desempenho",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-004",
+      "language": "Python",
+      "tier": "VERIFICATION",
+      "interop_boundary": "Validadores independentes (CDDL, Ed25519, AOS-JSON-C14N-1) e bindings SDK (bindings/python)",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-005",
+      "language": "Go",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Serviços de orquestração e governança de recursos consumindo a fronteira C-ABI/IPC",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-006",
+      "language": "TypeScript",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Clientes web, SDKs de borda e guardas automatizados de localização/i18n",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-007",
+      "language": "Zig",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Camada de sistemas de baixo nível e compilação cruzada via C-ABI",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-008",
+      "language": "WebAssembly",
+      "tier": "VERIFICATION",
+      "interop_boundary": "Kernels portáteis de verificação em sandbox WASM/WASI com proveniência assinada",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-009",
+      "language": "Solidity",
+      "tier": "ONCHAIN",
+      "interop_boundary": "Contratos on-chain de liquidação, verificação e ancoragem (fronteira AGIEVM/Chain)",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-010",
+      "language": "Lean 4",
+      "tier": "VERIFICATION",
+      "interop_boundary": "Provas formais mecanizadas de invariantes constitucionais e de segurança sem sorry/axiomas",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-011",
+      "language": "Java",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Consumidor JVM corporativo via Foreign Function & Memory API / C-ABI",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-012",
+      "language": "Kotlin",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Bindings móveis Android e JVM gerados sobre a ponte canônica C-ABI/Diplomat",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-013",
+      "language": "Swift",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Bindings para ecossistema Apple (iOS/macOS) via fronteira C-ABI",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-014",
+      "language": "C#",
+      "tier": "FFI_BINDING",
+      "interop_boundary": "Interoperabilidade .NET via P/Invoke sobre a ponte C-ABI sem reimplementação paralela",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    },
+    {
+      "id": "LANG-015",
+      "language": "Shell/POSIX",
+      "tier": "OPS",
+      "interop_boundary": "Scripts determinísticos de verificação, auditoria e portões operacionais (scripts/, arkhe-t0/)",
+      "baseline_status": "SPECIFIED_DRAFT",
+      "implementation_status": "NOT_AUTHORIZED"
+    }
+  ],
+  "contracts": [
+    {
+      "id": "APL-C01",
+      "contract_id": "AOS-AUTH-001",
+      "contract_ref": "docs/contracts/AOS-AUTH-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C02",
+      "contract_id": "AOS-EFFECT-001",
+      "contract_ref": "docs/contracts/AOS-EFFECT-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C03",
+      "contract_id": "AOS-RECOVERY-001",
+      "contract_ref": "docs/contracts/AOS-RECOVERY-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C04",
+      "contract_id": "AOS-HW-001",
+      "contract_ref": "docs/contracts/AOS-HW-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C05",
+      "contract_id": "AOS-BOOT-001",
+      "contract_ref": "docs/contracts/AOS-BOOT-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C06",
+      "contract_id": "AOS-IDENTITY-BINDING-001",
+      "contract_ref": "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C07",
+      "contract_id": "AOS-COMMUNICATION-001",
+      "contract_ref": "docs/contracts/AOS-COMMUNICATION-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C08",
+      "contract_id": "AOS-EVENT-001",
+      "contract_ref": "docs/contracts/AOS-EVENT-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C09",
+      "contract_id": "AOS-CAUSALITY-001",
+      "contract_ref": "docs/contracts/AOS-CAUSALITY-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C10",
+      "contract_id": "AOS-NET-001",
+      "contract_ref": "docs/contracts/AOS-NET-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C11",
+      "contract_id": "AOS-EGRESS-001",
+      "contract_ref": "docs/contracts/AOS-EGRESS-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C12",
+      "contract_id": "AOS-NET-CONTAINMENT-001",
+      "contract_ref": "docs/contracts/AOS-NET-CONTAINMENT-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C13",
+      "contract_id": "AOS-RESOURCE-001",
+      "contract_ref": "docs/contracts/AOS-RESOURCE-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C14",
+      "contract_id": "AOS-PROVENANCE-001",
+      "contract_ref": "docs/contracts/AOS-PROVENANCE-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C15",
+      "contract_id": "AOS-INTENT-001",
+      "contract_ref": "docs/contracts/AOS-INTENT-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C16",
+      "contract_id": "AOS-UCF-ADAPTER-MANIFEST-v0.2",
+      "contract_ref": "docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C17",
+      "contract_id": "AOS-UCF-RISK-CLASSIFICATION-v0.1",
+      "contract_ref": "docs/contracts/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    },
+    {
+      "id": "APL-C18",
+      "contract_id": "AGI-GO-RESOURCE-GOVERNANCE-001",
+      "contract_ref": "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+      "status": "SPECIFIED_DRAFT"
+    }
+  ],
+  "blockers": [
+    {
+      "id": "APL-B01",
+      "status": "OPEN",
+      "description": "Especificação, validação e congelamento do contrato binário ARKHEIPC (diferido para PR subsequente)."
+    },
+    {
+      "id": "APL-B02",
+      "status": "OPEN",
+      "description": "Paridade de canonicalização AOS-JSON-C14N-1 e normalização NFC UCD 18.0.0 entre LANG-001..015."
+    },
+    {
+      "id": "APL-B03",
+      "status": "OPEN",
+      "description": "Paridade determinística AOS-CBOR-C14N-1 e COSE_Sign1 Ed25519 entre implementações independentes."
+    },
+    {
+      "id": "APL-B04",
+      "status": "OPEN",
+      "description": "Estabilização da fronteira C-ABI em arkhe-ffi com verificação obrigatória de segurança de memória (ASan/UBSan/Miri)."
+    },
+    {
+      "id": "APL-B05",
+      "status": "OPEN",
+      "description": "Matriz unificada de vetores dourados cross-language cobrindo os 18 contratos APL-C01..C18."
+    },
+    {
+      "id": "APL-B06",
+      "status": "OPEN",
+      "description": "Aplicação fail-closed de AOS-AUTH-001 e âncora monotônica de revogação em todos os bindings."
+    },
+    {
+      "id": "APL-B07",
+      "status": "OPEN",
+      "description": "Semântica idempotente de AOS-EFFECT-001 e reconciliação AOS-RECOVERY-001 sem divergência entre runtimes."
+    },
+    {
+      "id": "APL-B08",
+      "status": "OPEN",
+      "description": "Conservação de orçamento por linhagem (AGI-GO-I05) garantida de forma homogênea nos consumidores poliglotas."
+    },
+    {
+      "id": "APL-B09",
+      "status": "OPEN",
+      "description": "Isolamento de sandbox e contenção de saída de rede (AOS-EGRESS-001 e AOS-NET-CONTAINMENT-001) por linguagem."
+    },
+    {
+      "id": "APL-B10",
+      "status": "OPEN",
+      "description": "Assinatura criptográfica e verificação de proveniência para artefatos WASM (LANG-008) e módulos nativos."
+    },
+    {
+      "id": "APL-B11",
+      "status": "OPEN",
+      "description": "Paridade verificada entre provas formais Lean 4 (LANG-010) e kernels executáveis Rust/WASM sem sorry ou axiomas."
+    },
+    {
+      "id": "APL-B12",
+      "status": "OPEN",
+      "description": "Reprodutibilidade determinística de toolchains e lockfiles em CI para todas as linguagens habilitadas."
+    },
+    {
+      "id": "APL-B13",
+      "status": "OPEN",
+      "description": "Propagação fail-closed de códigos de erro canônicos na fronteira FFI/IPC sem truncamento ou fallback permissivo."
+    },
+    {
+      "id": "APL-B14",
+      "status": "OPEN",
+      "description": "Conformidade de telemetria, proveniência (AOS-PROVENANCE-001) e disciplina epistêmica em todos os adaptadores."
+    },
+    {
+      "id": "APL-B15",
+      "status": "OPEN",
+      "description": "Relatório independente de homologação cruzada e assinatura formal de governança antes de autorizar IMPLEMENTATION ou FREEZE."
+    }
+  ],
+  "closure": {
+    "all_blockers_closed": false,
+    "open_blockers_count": 15,
+    "arkheipc_published": false,
+    "homologation_report_path": null
+  }
+}

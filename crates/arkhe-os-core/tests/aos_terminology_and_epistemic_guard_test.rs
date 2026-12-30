@@ -8534,6 +8534,205 @@ fn rejects_kernel_security_baseline_v0_1_prohibition_and_epistemic_violations() 
     );
 }
 
+fn validate_polyglot_baseline_status(manifest: &Value, root: &Path) -> Result<(), String> {
+    if manifest.get("schema_version").and_then(Value::as_str)
+        != Some("arkhe.polyglot.baseline.status.v0.1")
+    {
+        return Err(
+            "schema_version inválido em docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json".into(),
+        );
+    }
+    if manifest.get("contract_id").and_then(Value::as_str)
+        != Some("ARKHE-POLYGLOT-BASELINE-STATUS-v0.1")
+    {
+        return Err(
+            "contract_id inválido em docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json".into(),
+        );
+    }
+    if manifest.get("status").and_then(Value::as_str) != Some("SPECIFIED_DRAFT") {
+        return Err(
+            "status epistêmico do manifesto poliglota deve permanecer SPECIFIED_DRAFT".into(),
+        );
+    }
+    if manifest.get("substrate").and_then(Value::as_str)
+        != Some("ARKHE-OS / LINUX-KERNEL-SUBSTRATE")
+    {
+        return Err("substrato canônico divergente no manifesto poliglota".into());
+    }
+
+    // Travas epistêmicas obrigatórias: IMPLEMENTATION = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED.
+    for ptr in [
+        "/epistemic_policy/implementation",
+        "/epistemic_policy/freeze",
+        "/gates/implementation",
+        "/gates/freeze",
+    ] {
+        if manifest.pointer(ptr).and_then(Value::as_str) != Some("NOT_AUTHORIZED") {
+            return Err(format!(
+                "violação epistêmica poliglota: {ptr} deve permanecer estritamente NOT_AUTHORIZED"
+            ));
+        }
+    }
+    if manifest
+        .pointer("/epistemic_policy/local_equals_verified")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err(
+            "violação epistêmica poliglota: local_equals_verified deve permanecer false".into(),
+        );
+    }
+
+    // Diferimento explícito do contrato binário ARKHEIPC para PR subsequente.
+    if manifest
+        .pointer("/deferred_scope/arkheipc/contract_id")
+        .and_then(Value::as_str)
+        != Some("ARKHEIPC")
+        || manifest
+            .pointer("/deferred_scope/arkheipc/status")
+            .and_then(Value::as_str)
+            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+        || manifest
+            .pointer("/gates/arkheipc_binary_contract")
+            .and_then(Value::as_str)
+            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+        || manifest
+            .pointer("/epistemic_policy/arkheipc_binary_contract")
+            .and_then(Value::as_str)
+            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+        || manifest
+            .pointer("/closure/arkheipc_published")
+            .and_then(Value::as_bool)
+            != Some(false)
+    {
+        return Err(
+            "contrato binário ARKHEIPC deve permanecer explicitamente diferido (DEFERRED_TO_SUBSEQUENT_PR)"
+                .into(),
+        );
+    }
+
+    // Cobertura exata de LANG-001..LANG-015 com implementação bloqueada.
+    let languages = manifest
+        .get("languages")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "campo languages ausente no manifesto poliglota".to_string())?;
+    let mut lang_ids = Vec::with_capacity(languages.len());
+    for entry in languages {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "entrada em languages sem id".to_string())?;
+        if entry
+            .get("language")
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(format!("{id}: nome de linguagem ausente ou vazio"));
+        }
+        if entry.get("implementation_status").and_then(Value::as_str) != Some("NOT_AUTHORIZED") {
+            return Err(format!(
+                "violação epistêmica: {id} deve manter implementation_status = NOT_AUTHORIZED"
+            ));
+        }
+        lang_ids.push(id);
+    }
+    validate_id_coverage("linguagem", REQUIRED_POLYGLOT_LANGUAGES, &lang_ids)?;
+
+    // Cobertura exata de APL-C01..APL-C18 com referências válidas em docs/contracts/.
+    let contracts = manifest
+        .get("contracts")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "campo contracts ausente no manifesto poliglota".to_string())?;
+    let mut contract_ids = Vec::with_capacity(contracts.len());
+    for entry in contracts {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "entrada em contracts sem id".to_string())?;
+        let contract_ref = entry
+            .get("contract_ref")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("{id}: contract_ref ausente"))?;
+        if !contract_ref.starts_with("docs/contracts/") {
+            return Err(format!(
+                "{id}: contract_ref '{contract_ref}' deve apontar para docs/contracts/"
+            ));
+        }
+        let rel = Path::new(contract_ref);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| matches!(c, Component::ParentDir | Component::RootDir))
+        {
+            return Err(format!(
+                "{id}: contract_ref '{contract_ref}' contém componente de caminho inválido"
+            ));
+        }
+        let target = root.join(rel);
+        let meta = fs::metadata(&target).map_err(|err| {
+            format!(
+                "{id}: referência de contrato inexistente em {}: {err}",
+                target.display()
+            )
+        })?;
+        if !meta.is_file() || meta.len() == 0 {
+            return Err(format!(
+                "{id}: referência de contrato '{}' não é um arquivo regular não vazio",
+                contract_ref
+            ));
+        }
+        contract_ids.push(id);
+    }
+    validate_id_coverage("contrato", REQUIRED_POLYGLOT_APL_CONTRACTS, &contract_ids)?;
+
+    // Cobertura exata de APL-B01..APL-B15 todos em estado OPEN.
+    let blockers = manifest
+        .get("blockers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "campo blockers ausente no manifesto poliglota".to_string())?;
+    let mut blocker_ids = Vec::with_capacity(blockers.len());
+    for entry in blockers {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "entrada em blockers sem id".to_string())?;
+        if entry.get("status").and_then(Value::as_str) != Some("OPEN") {
+            return Err(format!(
+                "violação de trava poliglota: bloqueio {id} deve permanecer OPEN neste baseline"
+            ));
+        }
+        if entry
+            .get("description")
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(format!("{id}: descrição do bloqueio ausente ou vazia"));
+        }
+        blocker_ids.push(id);
+    }
+    validate_id_coverage("bloqueio", REQUIRED_POLYGLOT_APL_BLOCKERS, &blocker_ids)?;
+
+    if manifest
+        .pointer("/closure/all_blockers_closed")
+        .and_then(Value::as_bool)
+        != Some(false)
+        || manifest
+            .pointer("/closure/open_blockers_count")
+            .and_then(Value::as_u64)
+            != Some(15)
+        || manifest
+            .pointer("/closure/homologation_report_path")
+            .is_none_or(|v| !v.is_null())
+    {
+        return Err(
+            "seção closure do manifesto poliglota deve registrar 15 bloqueios abertos e homologation_report_path=null"
+                .into(),
+        );
+    }
+
+    Ok(())
+}
+
 const REQUIRED_KERNEL_TM_EPISTEMIC_MARKERS: &[&str] = &[
     "THREAT_MODEL_DRAFT_ACCEPTABLE_FOR_REVIEW",
     "IMPLEMENTATION_NOT_AUTHORIZED",
@@ -8649,6 +8848,75 @@ fn validate_kernel_threat_model_v0_1(kernel_tm: &str, artifact_tm: &str) -> Resu
     }
 
     Ok(())
+}
+
+#[test]
+fn test_polyglot_baseline_status_lock() {
+    let root = repo_root();
+    let manifest_path = root.join("docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json");
+    let raw = fs::read_to_string(&manifest_path).unwrap_or_else(|err| {
+        panic!(
+            "Guardrail 1: manifesto poliglota obrigatório ausente em {}: {err}",
+            manifest_path.display()
+        )
+    });
+    let manifest: Value = serde_json::from_str(&raw)
+        .expect("docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json deve ser JSON válido");
+
+    validate_polyglot_baseline_status(&manifest, &root).unwrap_or_else(|err| {
+        panic!("validação fail-closed do manifesto poliglota falhou: {err}");
+    });
+
+    // Negativo 1: promoção indevida de IMPLEMENTATION deve falhar fechado.
+    let mut forged_impl = manifest.clone();
+    forged_impl["gates"]["implementation"] = json!("AUTHORIZED");
+    assert!(
+        validate_polyglot_baseline_status(&forged_impl, &root).is_err(),
+        "promoção indevida de gates.implementation deve ser rejeitada"
+    );
+
+    // Negativo 2: promoção indevida de FREEZE deve falhar fechado.
+    let mut forged_freeze = manifest.clone();
+    forged_freeze["epistemic_policy"]["freeze"] = json!("AUTHORIZED");
+    assert!(
+        validate_polyglot_baseline_status(&forged_freeze, &root).is_err(),
+        "promoção indevida de epistemic_policy.freeze deve ser rejeitada"
+    );
+
+    // Negativo 3: remover LANG-015 deve falhar validação de cobertura.
+    let mut missing_lang = manifest.clone();
+    missing_lang["languages"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|item| item.get("id").and_then(Value::as_str) != Some("LANG-015"));
+    assert!(
+        validate_polyglot_baseline_status(&missing_lang, &root).is_err(),
+        "ausência de LANG-015 deve falhar validação"
+    );
+
+    // Negativo 4: referência de contrato inexistente em docs/contracts/ deve falhar.
+    let mut broken_ref = manifest.clone();
+    broken_ref["contracts"][0]["contract_ref"] = json!("docs/contracts/INEXISTENTE.schema.json");
+    assert!(
+        validate_polyglot_baseline_status(&broken_ref, &root).is_err(),
+        "referência de contrato inexistente deve falhar fechado"
+    );
+
+    // Negativo 5: fechar APL-B01 indevidamente no baseline inicial deve falhar.
+    let mut closed_blocker = manifest.clone();
+    closed_blocker["blockers"][0]["status"] = json!("CLOSED");
+    assert!(
+        validate_polyglot_baseline_status(&closed_blocker, &root).is_err(),
+        "fechamento prematuro de APL-B01 deve ser rejeitado"
+    );
+
+    // Negativo 6: alterar o diferimento do contrato binário ARKHEIPC deve falhar.
+    let mut forged_ipc = manifest;
+    forged_ipc["deferred_scope"]["arkheipc"]["status"] = json!("PUBLISHED");
+    assert!(
+        validate_polyglot_baseline_status(&forged_ipc, &root).is_err(),
+        "quebra do diferimento de ARKHEIPC para PR subsequente deve ser rejeitada"
+    );
 }
 
 #[test]

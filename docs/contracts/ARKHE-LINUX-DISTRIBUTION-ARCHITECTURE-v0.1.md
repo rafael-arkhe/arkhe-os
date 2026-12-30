@@ -7,6 +7,8 @@
 > - **Classificação Arquitetural:** `PROPOSED DISTRIBUTION ARCHITECTURE`
 > - **Estado Normativo Obrigatório:** `ARCHITECTURE_DRAFT`
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
+> - **Substrato Oficial de Kernel:** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (conforme `ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1`)
+> - **Manifesto Estruturado de Referência (Fase `F0`):** `docs/contracts/arkhe-linux-baseline-status-v0.1.json`
 > - **Loop Vinculado:** `DF6bLBQPcZw`
 > - **Próximo Documento Recomendado (após fechar arquitetura e matriz de hardware):** `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`
 > - **Travas Obrigatórias de Não-Autorização:**
@@ -29,7 +31,7 @@
 
 Este documento estabelece a especificação arquitetural proposta **`ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`**, classificada explicitamente como **`PROPOSED DISTRIBUTION ARCHITECTURE`** e em estado **`ARCHITECTURE_DRAFT`**, para a futura distribuição **Arkhe Linux** no ecossistema `rafael-arkhe/arkhe-os`.
 
-Seu escopo é estritamente documental e pré-implementação: consolidar a base tecnológica proposta, as 5 variantes oficiais, os 10 planos arquiteturais (`P1`..`P10`), os 10 subsistemas, o caminho obrigatório de autorização e efeito, os 12 invariantes normativos (`AL-I01`..`AL-I12`), o modelo de ameaças com 14 vetores (`AL-T01`..`AL-T14`), a política de construção reproduzível, as fases `F0–F6`, os 10 bloqueios explícitos (`AL-B01`..`AL-B10`) e as 12 travas de não-autorização. Nenhuma linha de código de sistema operacional, arquivo `.config`, imagem ISO, instalador, script de build ou kernel customizado é gerado ou autorizado por este documento.
+Seu escopo é estritamente documental e pré-implementação: consolidar a base tecnológica proposta, as 5 variantes oficiais, os 10 planos arquiteturais (`P1`..`P10`), os 10 subsistemas, o caminho obrigatório de autorização e efeito, os 12 invariantes normativos (`AL-I01`..`AL-I12`), o modelo de ameaças com 14 vetores (`AL-T01`..`AL-T14`), a política de construção reproduzível, as fases `F0–F6`, os 10 bloqueios explícitos (`AL-B01`..`AL-B10`), as 12 travas de não-autorização e a reconciliação da auditoria baseline em `rafael-arkhe/arkhe-os@be35fb4`. Nenhuma linha de código de sistema operacional, arquivo `.config`, imagem ISO, instalador, script de build ou kernel customizado é gerado ou autorizado por este documento.
 
 ### 1.1 Princípios Constitucionais Fundamentais
 
@@ -250,3 +252,16 @@ Todas as 12 travas abaixo permanecem ativas e literais neste documento (`ARCHITE
 | 10 | `SECURITY_HOMOLOGATION=NOT_ESTABLISHED` | Nenhuma homologação de segurança foi concluída ou emitida. |
 | 11 | `IMPLEMENTATION=NOT_AUTHORIZED` | Implementação operacional da distribuição permanece formalmente não autorizada. |
 | 12 | `FREEZE=NOT_AUTHORIZED` | Congelamento de especificação, base ou release permanece formalmente não autorizado. |
+
+---
+
+## 12. Auditoria Baseline (`rafael-arkhe/arkhe-os@be35fb4`) e Reconciliação com Artefatos Existentes
+
+A auditoria baseline registrada em `rafael-arkhe/arkhe-os@be35fb4` (e refletida no manifesto auxiliar `docs/contracts/arkhe-linux-baseline-status-v0.1.json`) documenta divergências legadas que devem ser reconciliadas explicitamente nas fases subsequentes sem flexibilizar nenhuma trava de não-autorização:
+
+1. **Divergência com `docs/rfcs/RFC-0001-ArkheOS-Distro.md`:**
+   - A `RFC-0001` (em rascunho) declarava `Debian 13 (Trixie)` em `ADR-0003` e nomenclatura divergente para o substrato de kernel, conflitando com o substrato oficial `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (`ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1`) e com o estado não congelado da base (`BASE_DISTRIBUTION=PROPOSED`, `KERNEL_BASELINE=NOT_FROZEN`).
+   - O perfil federado `Bridge` da `RFC-0001` (dependente de 7 operadores reais) permanece fora das 5 variantes oficiais desta especificação.
+2. **Divergência com `docs/PC_INSTALLATION.md` (§3) frente a `crates/arkhe-iso/src/builder.rs`:**
+   - `docs/PC_INSTALLATION.md` (§3) descrevia geração de mídia ISO bootável bare-metal (Limine/Ventoy/QEMU), mas `crates/arkhe-iso/src/builder.rs` produz apenas um volume ISO 9660 mínimo de 21 setores explicitamente não bootável (sem bootloader, kernel, initramfs ou rootfs).
+   - Nenhuma imagem ISO bootável foi gerada ou autorizada nesta fase (`BUILD_PIPELINE=NOT_IMPLEMENTED`, `BOOT_CHAIN=NOT_IMPLEMENTED`, `IMPLEMENTATION=NOT_AUTHORIZED`).

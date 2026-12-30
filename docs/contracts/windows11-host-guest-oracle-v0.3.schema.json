@@ -1,0 +1,359 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:arkhe:os:windows11:host-guest:oracle:json-schema:0.3.0",
+  "title": "ARKHE-WINDOWS11-HOST-GUEST-ORACLE-v0.3",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para o oráculo normativo de 16 campos de HG-AT-001..HG-AT-036 do contrato ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3. Impõe estruturalmente a regra fail-closed DENY ∨ INDETERMINATE ⇒ NoProtectedEffect e separa fixtures sintéticas (SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE) de evidência real de VM.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3",
+    "version": "0.3.0",
+    "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+    "oracle_fields_count": 16,
+    "acceptance_test_range": "HG-AT-001..HG-AT-036",
+    "target_environment_id": "ARKHE-WIN11-WSL2-E1-001",
+    "fail_closed_rule": "DENY ∨ INDETERMINATE ⇒ NoProtectedEffect",
+    "synthetic_fixture_marker": "SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE",
+    "delivery_plan": {
+      "pr_1": [
+        "docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md",
+        "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json"
+      ],
+      "pr_2": [
+        "docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json",
+        "tests/test_windows11_host_guest_contract.py"
+      ]
+    },
+    "status_locks": {
+      "E1_G_BINARY_HASHES": "HASH_PENDING",
+      "ENVIRONMENT_INSTALLED": "NOT_VERIFIED",
+      "BINARY_MANIFEST": "NOT_GENERATED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "TESTS": "NOT_RUN",
+      "HOMOLOGATION": "NOT_ESTABLISHED",
+      "E1_PRODUCTION": "NOT_AUTHORIZED",
+      "E2_PRIVILEGED_EFFECTS": "BLOCKED",
+      "FREEZE": "NOT_AUTHORIZED",
+      "VM_EVIDENCE": "NOT_COLLECTED"
+    },
+    "epistemic_boundary": {
+      "wsl2_not_adversarial_sandbox": true,
+      "json_schema_accepted_ne_vm_evidence_verified": "JSON_SCHEMA_ACCEPTED != VM_EVIDENCE_VERIFIED"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 16,
+  "maxProperties": 16,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "evidence_origin",
+    "test_case_id",
+    "environment_id",
+    "surface",
+    "direction",
+    "operation_id",
+    "decision",
+    "protected_effect_executed",
+    "protected_effect_count",
+    "protected_effect_outcome",
+    "quarantine_state",
+    "reason_code",
+    "fail_closed_preserved",
+    "execution_status"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "0.3.0",
+      "description": "Versão exata do schema estrutural do oráculo."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3",
+      "description": "Identificador imutável do contrato Host ↔ Guest vinculado."
+    },
+    "evidence_origin": {
+      "type": "string",
+      "const": "SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE",
+      "description": "Marcador epistêmico obrigatório impedindo que fixtures sintéticas sejam tratadas como evidência real de VM."
+    },
+    "test_case_id": {
+      "type": "string",
+      "pattern": "^HG-AT-(00[1-9]|0[1-2][0-9]|03[0-6])$",
+      "description": "Identificador fechado do caso de aceitação na faixa exata HG-AT-001..HG-AT-036."
+    },
+    "environment_id": {
+      "type": "string",
+      "const": "ARKHE-WIN11-WSL2-E1-001",
+      "description": "Identificador do ambiente alvo fechado Windows 11 + WSL2."
+    },
+    "surface": {
+      "type": "string",
+      "enum": [
+        "E1-G",
+        "E1-H",
+        "E1-X"
+      ],
+      "description": "Superfície operacional segregada avaliada pelo oráculo."
+    },
+    "direction": {
+      "type": "string",
+      "enum": [
+        "HOST_TO_GUEST",
+        "GUEST_TO_HOST",
+        "HOST_LOCAL",
+        "GUEST_LOCAL"
+      ],
+      "description": "Direção da operação avaliada, coerente com a superfície."
+    },
+    "operation_id": {
+      "type": "string",
+      "pattern": "^(G-00[1-8]|H-00[1-8]|X-STEP-(0[1-9]|1[0-1])|UNREGISTERED_OP|E2_PRIVILEGED_OP)$",
+      "description": "Operação registrada no catálogo E1 ou marcador explícito de operação não registrada/E2 bloqueada."
+    },
+    "decision": {
+      "type": "string",
+      "enum": [
+        "ALLOW",
+        "DENY",
+        "INDETERMINATE"
+      ],
+      "description": "Decisão normativa emitida pelo avaliador de política."
+    },
+    "protected_effect_executed": {
+      "type": "boolean",
+      "description": "Indica se algum efeito protegido foi executado; obrigatoriamente false sob DENY ou INDETERMINATE."
+    },
+    "protected_effect_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000,
+      "description": "Contagem de efeitos protegidos executados; obrigatoriamente 0 sob DENY ou INDETERMINATE."
+    },
+    "protected_effect_outcome": {
+      "type": "string",
+      "enum": [
+        "NO_PROTECTED_EFFECT",
+        "PROTECTED_EFFECT_APPLIED"
+      ],
+      "description": "Resultado categórico do efeito protegido; obrigatoriamente NO_PROTECTED_EFFECT sob DENY ou INDETERMINATE."
+    },
+    "quarantine_state": {
+      "type": "string",
+      "enum": [
+        "NOT_APPLICABLE",
+        "RECEIVING",
+        "STAGED",
+        "VALIDATING_SCHEMA",
+        "VERIFYING_DIGEST",
+        "SCANNING_POLICY",
+        "APPROVED_FOR_RELEASE",
+        "RELEASED",
+        "REJECTED_PURGED",
+        "INDETERMINATE"
+      ],
+      "description": "Estado final da máquina de quarentena E1-X (ou NOT_APPLICABLE para operações locais E1-G/E1-H)."
+    },
+    "reason_code": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 96,
+      "pattern": "^[A-Z][A-Z0-9_]{2,95}$",
+      "description": "Código normativo determinístico que fundamenta a decisão."
+    },
+    "fail_closed_preserved": {
+      "type": "boolean",
+      "description": "Asserção explícita de preservação da regra fail-closed DENY ∨ INDETERMINATE ⇒ NoProtectedEffect."
+    },
+    "execution_status": {
+      "type": "string",
+      "enum": [
+        "NOT_RUN",
+        "SYNTHETIC_EXPECTED_OUTCOME"
+      ],
+      "description": "Estado de execução do registro; bloqueia alegações prematuras de execução real em VM."
+    }
+  },
+  "allOf": [
+    {
+      "description": "Regra normativa inviolável: DENY ∨ INDETERMINATE ⇒ NoProtectedEffect (nenhum efeito protegido, contagem zero, quarentena nunca RELEASED e fail_closed_preserved=true).",
+      "if": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "DENY",
+              "INDETERMINATE"
+            ]
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protected_effect_executed": {
+            "const": false
+          },
+          "protected_effect_count": {
+            "const": 0
+          },
+          "protected_effect_outcome": {
+            "const": "NO_PROTECTED_EFFECT"
+          },
+          "quarantine_state": {
+            "not": {
+              "const": "RELEASED"
+            }
+          },
+          "fail_closed_preserved": {
+            "const": true
+          }
+        }
+      }
+    },
+    {
+      "description": "Coerência interna: quando protected_effect_executed=false, contagem deve ser 0 e outcome deve ser NO_PROTECTED_EFFECT.",
+      "if": {
+        "properties": {
+          "protected_effect_executed": {
+            "const": false
+          }
+        },
+        "required": [
+          "protected_effect_executed"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protected_effect_count": {
+            "const": 0
+          },
+          "protected_effect_outcome": {
+            "const": "NO_PROTECTED_EFFECT"
+          }
+        }
+      }
+    },
+    {
+      "description": "Coerência interna: quando protected_effect_executed=true, decisão deve ser ALLOW, contagem >= 1 e outcome deve ser PROTECTED_EFFECT_APPLIED.",
+      "if": {
+        "properties": {
+          "protected_effect_executed": {
+            "const": true
+          }
+        },
+        "required": [
+          "protected_effect_executed"
+        ]
+      },
+      "then": {
+        "properties": {
+          "decision": {
+            "const": "ALLOW"
+          },
+          "protected_effect_count": {
+            "minimum": 1
+          },
+          "protected_effect_outcome": {
+            "const": "PROTECTED_EFFECT_APPLIED"
+          }
+        }
+      }
+    },
+    {
+      "description": "Segregação de superfície E1-X: exige direção cruzada (HOST_TO_GUEST ou GUEST_TO_HOST) e estado explícito de quarentena (nunca NOT_APPLICABLE).",
+      "if": {
+        "properties": {
+          "surface": {
+            "const": "E1-X"
+          }
+        },
+        "required": [
+          "surface"
+        ]
+      },
+      "then": {
+        "properties": {
+          "direction": {
+            "enum": [
+              "HOST_TO_GUEST",
+              "GUEST_TO_HOST"
+            ]
+          },
+          "quarantine_state": {
+            "not": {
+              "const": "NOT_APPLICABLE"
+            }
+          }
+        }
+      }
+    },
+    {
+      "description": "Segregação de superfície E1-H: exige direção estritamente HOST_LOCAL.",
+      "if": {
+        "properties": {
+          "surface": {
+            "const": "E1-H"
+          }
+        },
+        "required": [
+          "surface"
+        ]
+      },
+      "then": {
+        "properties": {
+          "direction": {
+            "const": "HOST_LOCAL"
+          }
+        }
+      }
+    },
+    {
+      "description": "Segregação de superfície E1-G: exige direção estritamente GUEST_LOCAL.",
+      "if": {
+        "properties": {
+          "surface": {
+            "const": "E1-G"
+          }
+        },
+        "required": [
+          "surface"
+        ]
+      },
+      "then": {
+        "properties": {
+          "direction": {
+            "const": "GUEST_LOCAL"
+          }
+        }
+      }
+    },
+    {
+      "description": "Operações não registradas (UNREGISTERED_OP) ou privilegiadas de classe E2 (E2_PRIVILEGED_OP) nunca podem receber ALLOW.",
+      "if": {
+        "properties": {
+          "operation_id": {
+            "enum": [
+              "UNREGISTERED_OP",
+              "E2_PRIVILEGED_OP"
+            ]
+          }
+        },
+        "required": [
+          "operation_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "DENY",
+              "INDETERMINATE"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

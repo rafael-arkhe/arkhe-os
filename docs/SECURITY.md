@@ -53,3 +53,10 @@ O Servidor MCP (`arkhe-ai-mcp`) implementa salvaguardas rígidas contra injeçã
 | **Injeção de Prompt em LLM** | Execução de comandos | Sanitização e validação em `arkhe-ai-verify` |
 | **Vazamento de Chaves na RAM** | Leitura de memória | Limpeza proativa com `zeroize` em rust |
 | **Sobrecarga no Mobile** | Crash do app / DoS | Limite estrito de memória (< 15MB RSS) |
+
+---
+
+## 6. Reconciliação com o Baseline Normativo do Substrato Linux (`ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1`)
+
+O baseline normativo de segurança para o substrato candidato **`Linux 6.18.y LTS`** (`ARKHE-OS / LINUX-KERNEL-SUBSTRATE`, sem patchlevel congelado e sem `.config` de produção) é especificado em [`docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md`](contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md) (artefato estruturado em `docs/contracts/kernel-security-baseline-v0.1.json`), preservando integralmente `K-I01..K-I12`, `K-T01..K-T40`, a pilha de controles normativos sem implementação de runtime e a separação epistêmica entre *Baseline normativa*, *Evidência de implementação* (`PENDING`) e *Conformidade verificada* (`TESTS_NOT_RUN` / `HOMOLOGATION_NOT_ESTABLISHED` / `FREEZE_NOT_AUTHORIZED`).
+

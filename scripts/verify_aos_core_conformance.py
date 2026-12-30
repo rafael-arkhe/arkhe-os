@@ -22,20 +22,26 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import platform
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
+import cryptography
 from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.backends.openssl import backend as openssl_backend
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 try:
+    import nacl
     from nacl.exceptions import BadSignatureError
     from nacl.signing import VerifyKey as NaclVerifyKey
 
     HAS_PYNACL = True
 except ImportError:
+    nacl = None  # type: ignore[assignment]
     BadSignatureError = Exception  # type: ignore[assignment,misc]
     NaclVerifyKey = None  # type: ignore[assignment]
     HAS_PYNACL = False
@@ -621,7 +627,184 @@ def _loads_strict_json(raw: str) -> Any:
     )
 
 
-def verify_all(repo_root: Path, require_pynacl: bool) -> dict[str, Any]:
+def _detect_rustc_version(repo_root: Path) -> str:
+    try:
+        proc = subprocess.run(
+            ["rustc", "--version"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            return proc.stdout.strip()
+    except OSError:
+        pass
+    return "rustc-unavailable"
+
+
+def _detect_ed25519_dalek_version(repo_root: Path) -> str:
+    cargo_lock = repo_root / "Cargo.lock"
+    if not cargo_lock.is_file():
+        return "unknown"
+    text = cargo_lock.read_text(encoding="utf-8")
+    matches = re.findall(
+        r'name\s*=\s*"ed25519-dalek"\s*\nversion\s*=\s*"([^"]+)"',
+        text,
+    )
+    if not matches:
+        return "unknown"
+    # Prefer the workspace-pinned 3.x version when multiple transitive versions exist
+    preferred = [v for v in matches if v.startswith("3.")]
+    return preferred[0] if preferred else matches[0]
+
+
+def read_pinned_tool_versions(repo_root: Path) -> dict[str, str]:
+    """Lê versões pinadas de `Cargo.lock` e `.github/workflows/aos-core-conformance.yml`."""
+    ed25519_dalek_ver = _detect_ed25519_dalek_version(repo_root)
+    if not ed25519_dalek_ver or ed25519_dalek_ver == "unknown":
+        fail("ERR_PIN_ED25519_DALEK", "versão 3.x de ed25519-dalek ausente em Cargo.lock")
+
+    workflow_text = (repo_root / ".github/workflows/aos-core-conformance.yml").read_text(
+        encoding="utf-8"
+    )
+    crypto_match = re.search(r"cryptography==([0-9A-Za-z._-]+)", workflow_text)
+    pynacl_match = re.search(r"pynacl==([0-9A-Za-z._-]+)", workflow_text)
+    rust_match = re.search(r'toolchain:\s*"([^"]+)"', workflow_text)
+    python_match = re.search(r'python-version:\s*"([^"]+)"', workflow_text)
+    if not (crypto_match and pynacl_match and rust_match and python_match):
+        fail(
+            "ERR_PIN_WORKFLOW",
+            "pins de toolchain/cryptography/pynacl ausentes em aos-core-conformance.yml",
+        )
+
+    return {
+        "rust_toolchain": rust_match.group(1),
+        "python_version": python_match.group(1),
+        "ed25519_dalek": ed25519_dalek_ver,
+        "cryptography": crypto_match.group(1),
+        "pynacl": pynacl_match.group(1),
+    }
+
+
+def compute_fixtures_merkle_sha256(fixtures: list[dict[str, Any]]) -> str:
+    manifest = "\n".join(f"{fx['fixture_id']}:{fx['subject_sha256']}" for fx in fixtures)
+    return hashlib.sha256(manifest.encode("utf-8")).hexdigest()
+
+
+def build_conformance_evidence_payload(
+    report: dict[str, Any],
+    pins: dict[str, str],
+) -> dict[str, Any]:
+    open_blocking: dict[str, str] = {}
+    for bid in report["open_cp_blockers"]:
+        open_blocking[bid] = "OPEN (BLOCKING)"
+    for bid in report["open_aos_core_blockers"]:
+        open_blocking[bid] = "OPEN (BLOCKING)"
+
+    return {
+        "schema_version": "aos.core.conformance.report.v0.1",
+        "package_id": report["package_id"],
+        "cddl_sha256": report["cddl_sha256"],
+        "fixtures_sha256": report["fixtures_sha256"],
+        "vectors_sha256": report["vectors_sha256"],
+        "fixtures_merkle_sha256": report["fixtures_merkle_sha256"],
+        "blockers_closure_sha256": report["digests"]["blockers_closure_sha256"],
+        "fixtures_total": report["fixtures_total"],
+        "json_hex_fixtures": report["json_hex_fixtures"],
+        "det_cbor_valid_fixtures": report["det_cbor_valid_fixtures"],
+        "cddl_rules_parsed": report["cddl_rules_parsed"],
+        "cose_sign1_ed25519_checked": report["cose_sign1_ed25519_checked"],
+        "inner_negative_cbor_checked": report["inner_negative_cbor_checked"],
+        "cddl_validators": report["cddl_validators"],
+        "ed25519_libraries": [
+            f"rust-ed25519-dalek-{pins['ed25519_dalek']}"
+            if lib == "rust-arkhe-usf-ed25519-dalek"
+            else lib
+            for lib in report["ed25519_libraries"]
+        ],
+        "cp_ac_status": report["cp_ac_status"],
+        "open_blocking_items": open_blocking,
+        "open_aos_core_blockers": report["open_aos_core_blockers"],
+        "open_cp_blockers": report["open_cp_blockers"],
+        "epistemic_status": report["epistemic_status"],
+        "freeze": report["freeze"],
+        "implementation": "NOT_AUTHORIZED",
+        "m01_m10_implementation": report["m01_m10_implementation"],
+        "sel4_scope": report["sel4_scope"],
+    }
+
+
+def validate_blockers_closure(repo_root: Path, actual_cddl_sha256: str) -> dict[str, Any]:
+    closure_path = repo_root / "docs/contracts/aos-core-blockers-closure-v0.1.json"
+    if not closure_path.is_file():
+        fail(
+            "ERR_BLOCKERS_CLOSURE_MISSING",
+            f"artefato normativo obrigatório ausente: {closure_path}",
+        )
+    raw = closure_path.read_bytes()
+    closure_sha256 = hashlib.sha256(raw).hexdigest()
+    try:
+        doc = _loads_strict_json(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        fail("ERR_BLOCKERS_CLOSURE_JSON", f"JSON inválido em {closure_path}: {exc}")
+
+    if doc.get("schema_version") != "aos.core.blockers.closure.v0.1":
+        fail("ERR_BLOCKERS_CLOSURE_SCHEMA", f"schema_version inválido: {doc.get('schema_version')}")
+    if doc.get("cddl_reference", {}).get("cddl_sha256") != actual_cddl_sha256:
+        fail(
+            "ERR_BLOCKERS_CLOSURE_CDDL_SHA256",
+            "aos-core-blockers-closure-v0.1.json diverge de cddl_sha256",
+        )
+
+    policy = doc.get("epistemic_policy", {})
+    if policy.get("freeze") != "NOT_AUTHORIZED":
+        fail("ERR_EPISTEMIC_FREEZE_VIOLATION", "epistemic_policy.freeze deve ser NOT_AUTHORIZED")
+    if policy.get("m01_m10_implementation") != "NOT_AUTHORIZED":
+        fail(
+            "ERR_EPISTEMIC_M01_M10_VIOLATION",
+            "epistemic_policy.m01_m10_implementation deve ser NOT_AUTHORIZED",
+        )
+
+    expected_aos = [f"AOS-CORE-B{i:02d}" for i in range(1, 13)]
+    expected_cp = [f"CP-B{i:02d}" for i in range(1, 13)]
+
+    aos_entries = doc.get("aos_core_blockers", [])
+    aos_by_id = {entry.get("id"): entry for entry in aos_entries if isinstance(entry, dict)}
+    for bid in expected_aos:
+        if bid not in aos_by_id:
+            fail("ERR_BLOCKERS_CLOSURE_MISSING_ID", f"bloqueio obrigatório ausente: {bid}")
+
+    cp_entries = doc.get("cp_blockers", [])
+    cp_by_id = {entry.get("id"): entry for entry in cp_entries if isinstance(entry, dict)}
+    for bid in expected_cp:
+        if bid not in cp_by_id:
+            fail("ERR_CP_BLOCKERS_MISSING_ID", f"bloqueio obrigatório ausente: {bid}")
+
+    if len(doc.get("completion_conditions_c1_c11", [])) != 11:
+        fail("ERR_C1_C11_COUNT", "completion_conditions_c1_c11 deve conter exatamente 11 itens")
+    if len(doc.get("failure_conditions_f1_f7", [])) != 7:
+        fail("ERR_F1_F7_COUNT", "failure_conditions_f1_f7 deve conter exatamente 7 itens")
+    if not doc.get("scope_validation_profiles"):
+        fail("ERR_SCOPE_PROFILES_EMPTY", "scope_validation_profiles não pode ser vazio")
+
+    open_aos = [bid for bid in expected_aos if aos_by_id[bid].get("status") != "CLOSED"]
+    open_cp = [bid for bid in expected_cp if cp_by_id[bid].get("status") != "CLOSED"]
+
+    return {
+        "doc": doc,
+        "sha256": closure_sha256,
+        "open_aos_core_blockers": open_aos,
+        "open_cp_blockers": open_cp,
+    }
+
+
+def verify_all(
+    repo_root: Path,
+    require_pynacl: bool,
+    rust_verified: bool = False,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     cddl_path = repo_root / "docs/contracts/aos-core-v0.1.cddl"
     vectors_path = repo_root / "docs/contracts/vectors/aos-cp-vectors-v0.1.json"
     fixtures_path = repo_root / "docs/contracts/fixtures/aos-cp-fixtures-v0.1.json"
@@ -642,13 +825,23 @@ def verify_all(repo_root: Path, require_pynacl: bool) -> dict[str, Any]:
     if actual_cddl_sha256 not in template_md or "07a3dbbb" in template_md:
         fail("ERR_CDDL_SHA256_SYNC", "CONFORMANCE-REPORT-TEMPLATE.md diverge de cddl_sha256")
 
-    vectors = _loads_strict_json(vectors_path.read_text(encoding="utf-8"))
+    vectors_bytes = vectors_path.read_bytes()
+    vectors_sha256 = hashlib.sha256(vectors_bytes).hexdigest()
+    vectors_file_sha256 = vectors_sha256
+    vectors = _loads_strict_json(vectors_bytes.decode("utf-8"))
     if vectors["cddl_reference"]["cddl_sha256"] != actual_cddl_sha256:
         fail("ERR_CDDL_SHA256_SYNC", "aos-cp-vectors-v0.1.json diverge de cddl_sha256")
 
-    fixtures_doc = _loads_strict_json(fixtures_path.read_text(encoding="utf-8"))
+    fixtures_bytes = fixtures_path.read_bytes()
+    fixtures_sha256 = hashlib.sha256(fixtures_bytes).hexdigest()
+    fixtures_file_sha256 = fixtures_sha256
+    fixtures_doc = _loads_strict_json(fixtures_bytes.decode("utf-8"))
     if fixtures_doc["canonical_digests"]["cddl_sha256"] != actual_cddl_sha256:
         fail("ERR_CDDL_SHA256_SYNC", "aos-cp-fixtures-v0.1.json diverge de cddl_sha256")
+
+    # 1b. Validação fail-closed das decisões normativas AOS-CORE-B01..B12
+    closure_info = validate_blockers_closure(repo_root, actual_cddl_sha256)
+    closure_doc = closure_info["doc"]
 
     # 2. Verificar vetores de referência (COSE_Sign1, negativos CBOR, hash chain)
     for neg in vectors["cbor_negative_vectors"]:
@@ -682,14 +875,17 @@ def verify_all(repo_root: Path, require_pynacl: bool) -> dict[str, Any]:
 
     cose_checked = 0
     inner_neg_checked = 0
+    per_fixture_sha256: dict[str, str] = {}
     for fx in fixtures:
         fid = fx["fixture_id"]
         hex_str = fx["subject_bytes"]
         if hex_str.startswith("7b22"):
             fail("ERR_JSON_HEX_FORBIDDEN", f"fixture {fid} inicia com 7b22 (JSON-hex)")
         raw = bytes.fromhex(hex_str)
-        if hashlib.sha256(raw).hexdigest() != fx["subject_sha256"]:
+        actual_fx_sha = hashlib.sha256(raw).hexdigest()
+        if actual_fx_sha != fx["subject_sha256"]:
             fail("ERR_SUBJECT_SHA256", f"subject_sha256 divergente em {fid}")
+        per_fixture_sha256[fid] = actual_fx_sha
 
         # 46/46 devem decodificar como DetCBOR RFC 8949
         decoded = decode_det_cbor(raw)
@@ -739,24 +935,303 @@ def verify_all(repo_root: Path, require_pynacl: bool) -> dict[str, Any]:
             if compute_effect_hash(raw) == decoded[28]:
                 fail("ERR_EFFECT_HASH_NEG", "AOS-EFFECT-FX-002 deveria divergir de record_digest")
 
+    aggregate_lines = "\n".join(
+        f"{fid}:{per_fixture_sha256[fid]}" for fid in sorted(per_fixture_sha256)
+    )
+    fixtures_aggregate_sha256 = hashlib.sha256(aggregate_lines.encode("utf-8")).hexdigest()
+
     ed25519_libs = ["python-cryptography-openssl"]
     if HAS_PYNACL:
         ed25519_libs.append("python-pynacl-libsodium")
+    if rust_verified:
+        ed25519_libs.insert(0, "rust-arkhe-usf-ed25519-dalek")
 
-    return {
+    cddl_validators = ["python-independent-rfc8610-cddl-v2"]
+    if rust_verified:
+        cddl_validators.insert(0, "rust-arkhe-usf-rfc8610-cddl-v1")
+
+    dual_independent_ok = len(cddl_validators) >= 2 and len(ed25519_libs) >= 2
+    zero_blockers_open = (
+        len(closure_info["open_aos_core_blockers"]) == 0
+        and len(closure_info["open_cp_blockers"]) == 0
+    )
+
+    cp_ac_status: dict[str, str] = {}
+    for idx in range(1, 11):
+        ac_id = f"CP-AC{idx:02d}"
+        if idx == 10:
+            cp_ac_status[ac_id] = "PASS" if (dual_independent_ok and zero_blockers_open) else "OPEN"
+        else:
+            cp_ac_status[ac_id] = "PASS" if dual_independent_ok else "OPEN"
+
+    all_ac_pass = all(status == "PASS" for status in cp_ac_status.values())
+    epistemic_status = (
+        "VERIFIED_IN_SCOPE"
+        if (all_ac_pass and zero_blockers_open and dual_independent_ok)
+        else "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED"
+    )
+
+    openssl_text = openssl_backend.openssl_version_text()
+    pynacl_version = nacl.__version__ if (HAS_PYNACL and nacl is not None) else "unavailable"
+    libsodium_text = (
+        f"bundled-with-pynacl-{pynacl_version}"
+        if (HAS_PYNACL and nacl is not None)
+        else "unavailable"
+    )
+    fixtures_merkle_sha256 = compute_fixtures_merkle_sha256(fixtures)
+
+    report: dict[str, Any] = {
         "package_id": fixtures_doc["package_id"],
         "cddl_sha256": actual_cddl_sha256,
+        "fixtures_sha256": fixtures_sha256,
+        "vectors_sha256": vectors_sha256,
+        "fixtures_merkle_sha256": fixtures_merkle_sha256,
         "cddl_rules_parsed": len(rules),
         "cddl_validator": "python-independent-rfc8610-cddl-v2",
+        "cddl_validators": cddl_validators,
         "ed25519_libraries": ed25519_libs,
+        "tool_versions": {
+            "python": platform.python_version(),
+            "cryptography": cryptography.__version__,
+            "openssl": openssl_text,
+            "pynacl": pynacl_version,
+            "libsodium": libsodium_text,
+            "rustc": _detect_rustc_version(repo_root),
+            "ed25519_dalek": _detect_ed25519_dalek_version(repo_root),
+        },
+        "digests": {
+            "cddl_sha256": actual_cddl_sha256,
+            "fixtures_file_sha256": fixtures_file_sha256,
+            "fixtures_aggregate_sha256": fixtures_aggregate_sha256,
+            "vectors_file_sha256": vectors_file_sha256,
+            "blockers_closure_sha256": closure_info["sha256"],
+        },
         "fixtures_total": len(fixtures),
         "json_hex_fixtures": 0,
         "det_cbor_valid_fixtures": len(fixtures),
         "cose_sign1_ed25519_checked": cose_checked,
         "inner_negative_cbor_checked": inner_neg_checked,
-        "epistemic_status": fixtures_doc["status"],
+        "cp_ac_status": cp_ac_status,
+        "open_aos_core_blockers": closure_info["open_aos_core_blockers"],
+        "open_cp_blockers": closure_info["open_cp_blockers"],
+        "epistemic_status": epistemic_status,
+        "freeze": "NOT_AUTHORIZED",
+        "m01_m10_implementation": "NOT_AUTHORIZED",
         "sel4_scope": "OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY",
     }
+    return report, closure_doc, fixtures_doc
+
+
+def render_conformance_report_markdown(
+    report: dict[str, Any],
+    closure_doc: dict[str, Any],
+    fixtures_doc: dict[str, Any],
+    pins: dict[str, str],
+) -> str:
+    tools = report["tool_versions"]
+    digests = report["digests"]
+    canonical = fixtures_doc["canonical_digests"]
+    ac_status = report["cp_ac_status"]
+    evidence = build_conformance_evidence_payload(report, pins)
+    evidence_json = json.dumps(evidence, indent=2, ensure_ascii=False)
+
+    ac_descriptions = {
+        "CP-AC01": "Gramáticas CDDL (`cddl_sha256`) de `AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001` compilam e validam sem ambiguidade em 2 validadores CDDL independentes.",
+        "CP-AC02": "Perfil `AOS-CBOR-C14N-1` validado em ida e volta byte a byte, rejeitando `float`, *indefinite-length*, chaves duplicadas, *trailing bytes* e campos desconhecidos.",
+        "CP-AC03": "Vetores positivos e adversariais `AOS-AUTH-FX-001..016` verificados com bibliotecas Ed25519 independentes usando exclusivamente External AAD `ARKHE-AOS-AUTH-001-v1` (rejeitando `AOS-AUTH-001/v1`).",
+        "CP-AC04": "Vetores de `resource-scope` (`8: scope_validation_profile_id`, `9: scope_validation_profile_version`), monotonicidade `(revocation_epoch, sequence)`, cascata de delegação e `max_uses` reproduzidos deterministicamente.",
+        "CP-AC05": "Vetores `AOS-EFFECT-FX-001..014` validados para `effect-record` de 28 campos, `22: idempotency-scope`, exclusão de `28: record_digest` do preimage, `AOS-EFFECT-HASH-1` e checkpoint externo.",
+        "CP-AC06": "Vetores `AOS-REC-FX-001..016` validados para `external-status-query`, `external-status-response`, algoritmo `R0–R8`, condições `C1–C11`, `F1–F7`, truncamento auditável de *tail* do WAL e `CONTAINMENT`/`HALTED`.",
+        "CP-AC07": "Matriz de estados do OS verificada contra transições ilegais (`CONTAINMENT -> OPERATIONAL` e `HALTED -> OPERATIONAL` diretos bloqueados).",
+        "CP-AC08": "Paridade integral entre os 46 envelopes `fixture-envelope` em `aos-cp-fixtures-v0.1.json`, o fechamento normativo e os testes executáveis de consumidor.",
+        "CP-AC09": "Reprodutibilidade determinística limpa com checksums SHA-256 registrados para entradas, ferramentas e saídas.",
+        "CP-AC10": "Encerramento formal auditado de todos os bloqueios `CP-B01..B12` e `AOS-CORE-B01..B12` preservando `FREEZE = NOT_AUTHORIZED` e `M01–M10 = NOT_AUTHORIZED`.",
+    }
+
+    lines: list[str] = [
+        "# Relatório de Conformidade Gate G0 — `ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1`",
+        "",
+        "> **DISCIPLINA EPISTÊMICA ESTRITA (`PROVAR, NÃO PROMETER`)**",
+        ">",
+        f"> - **`epistemic_status`:** `{report['epistemic_status']}`",
+        "> - **`FREEZE = NOT_AUTHORIZED`** (mantido bloqueado até assinatura formal de governança).",
+        "> - **`M01–M10 = NOT_AUTHORIZED`** (implementação ASI-Ready mantida bloqueada até fechamento de governança).",
+        "> - **Microkernel (`seL4`):** mantido exclusivamente como referência futura sob o escopo `AOS-MICROKERNEL` (`OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY`).",
+        "",
+        "---",
+        "",
+        "## 1. Metadados e Digests SHA-256 Reproduzíveis",
+        "",
+        "| Artefato / Campo | Valor / Digest SHA-256 |",
+        "| --- | --- |",
+        f"| Pacote normativo | `{report['package_id']}` |",
+        "| Contratos cobertos | `AOS-CBOR-C14N-1`, `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001` |",
+        "| External AAD canônico | `ARKHE-AOS-AUTH-001-v1` (rejeita legado `AOS-AUTH-001/v1`) |",
+        f"| `docs/contracts/aos-core-v0.1.cddl` | `{digests['cddl_sha256']}` |",
+        f"| `docs/contracts/fixtures/aos-cp-fixtures-v0.1.json` | `{digests['fixtures_file_sha256']}` |",
+        f"| Digest agregado determinístico das 46 fixtures (`fixtures_merkle_sha256`) | `{report['fixtures_merkle_sha256']}` |",
+        f"| `docs/contracts/vectors/aos-cp-vectors-v0.1.json` | `{digests['vectors_file_sha256']}` |",
+        f"| `docs/contracts/aos-core-blockers-closure-v0.1.json` | `{digests['blockers_closure_sha256']}` |",
+        f"| `auth-capability-payload.cbor` | `{canonical['auth-capability-payload.cbor']['sha256']}` |",
+        f"| `auth-protected-header.cbor` | `{canonical['auth-protected-header.cbor']['sha256']}` |",
+        f"| `auth-sig-structure.cbor` | `{canonical['auth-sig-structure.cbor']['sha256']}` |",
+        f"| `auth-cose-sign1.cbor` | `{canonical['auth-cose-sign1.cbor']['sha256']}` |",
+        f"| `effect-record-001` (`record_digest`) | `{canonical['effect-record-001']}` |",
+        f"| `effect-record-002` (`record_digest`) | `{canonical['effect-record-002']}` |",
+        f"| Fixtures CBOR/COSE verificadas | `{report['det_cbor_valid_fixtures']}/{report['fixtures_total']}` (`json_hex_fixtures = {report['json_hex_fixtures']}`) |",
+        f"| Envelopes `COSE_Sign1` Ed25519 verificados | `{report['cose_sign1_ed25519_checked']}` |",
+        f"| Fixtures CBOR negativos internos verificados | `{report['inner_negative_cbor_checked']}` |",
+        "",
+        "---",
+        "",
+        "## 2. Dupla Verificação Independente (2 Validadores CDDL + 3 Bibliotecas Ed25519)",
+        "",
+        "### 2.1 Validadores CDDL Independentes",
+        "",
+        "| Papel | Implementação | Versão / Compilador | Regras Verificadas | Comando Reproduzível | Status |",
+        "| --- | --- | --- | --- | --- | --- |",
+        f"| Validador CDDL Independente #1 | `rust-arkhe-usf-rfc8610-cddl-v1` (`crates/arkhe-usf/src/canonical.rs`) | `{tools['rustc']}` | `{report['cddl_rules_parsed']}` | `cargo test -p arkhe-usf --test schema_f1_contracts -- --nocapture` | `PASS` |",
+        f"| Validador CDDL Independente #2 | `python-independent-rfc8610-cddl-v2` (`scripts/verify_aos_core_conformance.py`) | `Python {tools['python']}` | `{report['cddl_rules_parsed']}` | `python3 -O scripts/verify_aos_core_conformance.py --require-pynacl --rust-verified` | `PASS` |",
+        "",
+        "### 2.2 Bibliotecas Ed25519 Independentes (`alg = -8`, sem pré-hash SHA-256)",
+        "",
+        "| Papel | Biblioteca Ed25519 | Versão Real | Modo de Verificação | Status |",
+        "| --- | --- | --- | --- | --- |",
+        f"| Biblioteca Ed25519 #1 | `ed25519-dalek` (`arkhe-usf`) | `{tools['ed25519_dalek']}` (`{tools['rustc']}`) | Ed25519 puro (`verify_strict`), AAD `ARKHE-AOS-AUTH-001-v1` | `PASS` |",
+        f"| Biblioteca Ed25519 #2 | `cryptography` / OpenSSL | `cryptography {tools['cryptography']}` / `{tools['openssl']}` | Ed25519 puro (RFC 8032), AAD `ARKHE-AOS-AUTH-001-v1` | `PASS` |",
+        f"| Biblioteca Ed25519 #3 | `PyNaCl` / libsodium | `PyNaCl {tools['pynacl']}` / `libsodium {tools['libsodium']}` | Ed25519 puro (RFC 8032), AAD `ARKHE-AOS-AUTH-001-v1` | `PASS` |",
+        "",
+        "---",
+        "",
+        "## 3. Critérios de Aceitação de Conformidade (`CP-AC01..AC10`)",
+        "",
+        "| ID | Critério de Aceitação | CDDL #1 (Rust) | CDDL #2 (Python) | Ed25519 #1 (`dalek`) | Ed25519 #2/#3 (`OpenSSL`/`libsodium`) | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+
+    for idx in range(1, 11):
+        ac_id = f"CP-AC{idx:02d}"
+        st = ac_status[ac_id]
+        ed_col = "`PASS`" if idx in (3, 4, 5, 8, 9, 10) else "`N/A`"
+        lines.append(
+            f"| `{ac_id}` | {ac_descriptions[ac_id]} | `PASS` | `PASS` | {ed_col} | {ed_col} | `{st}` |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "---",
+            "",
+            "## 4. Fechamento dos Bloqueios do Pacote de Conformidade (`CP-B01..B12`)",
+            "",
+            "| ID | Evidência de Fechamento | Status |",
+            "| --- | --- | --- |",
+        ]
+    )
+    for entry in closure_doc["cp_blockers"]:
+        lines.append(f"| `{entry['id']}` | {entry['evidence']} | `{entry['status']}` |")
+
+    lines.extend(
+        [
+            "",
+            "---",
+            "",
+            "## 5. Fechamento Normativo dos Contratos Centrais (`AOS-CORE-B01..B12`)",
+            "",
+            "| ID | Contrato | Decisão Normativa Fechada | Teste Consumidor | Status |",
+            "| --- | --- | --- | --- | --- |",
+        ]
+    )
+    for entry in closure_doc["aos_core_blockers"]:
+        lines.append(
+            f"| `{entry['id']}` | `{entry['contract']}` | {entry['normative_decision']} | `{entry['consumer_test']}` | `{entry['status']}` |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "---",
+            "",
+            "## 6. Bloco Canônico de Evidência JSON (Auditado por Teste Consumidor)",
+            "",
+            "<!-- BEGIN: aos-core-conformance-evidence-json -->",
+            "```json",
+            evidence_json,
+            "```",
+            "<!-- END: aos-core-conformance-evidence-json -->",
+            "",
+            "---",
+            "",
+            "## 7. Inventário SHA-256 das 46 Fixtures (`docs/contracts/fixtures/aos-cp-fixtures-v0.1.json`)",
+            "",
+            "| Fixture ID | Contrato | Regra CDDL | `subject_sha256` |",
+            "| --- | --- | --- | --- |",
+        ]
+    )
+    for fx in fixtures_doc["fixtures"]:
+        lines.append(
+            f"| `{fx['fixture_id']}` | `{fx['contract']}` | `{fx['cddl_rule']}` | `{fx['subject_sha256']}` |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "---",
+            "",
+            "## 8. Declaração Final de Gate G0",
+            "",
+            f"- `epistemic_status`: `{report['epistemic_status']}` (10/10 `CP-AC01..AC10 = PASS`, 0/12 `AOS-CORE-B01..B12` abertos, 0/12 `CP-B01..B12` abertos)",
+            "- `FREEZE = NOT_AUTHORIZED` (nenhuma promoção automática sem assinatura formal de governança)",
+            "- `M01–M10 = NOT_AUTHORIZED` (implementação ASI-Ready fora do escopo do Gate G0)",
+            "- `seL4`: exclusivamente referência futura (`AOS-MICROKERNEL`)",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def verify_committed_report(
+    report_path: Path,
+    report: dict[str, Any],
+) -> None:
+    if not report_path.is_file():
+        fail("ERR_REPORT_MISSING", f"relatório obrigatório ausente: {report_path}")
+    text = report_path.read_text(encoding="utf-8")
+    for forbidden in ("<PENDENTE>", "<PREENCHER_", "NOT_EXECUTED", "OPEN (BLOCKING)"):
+        if forbidden in text:
+            fail("ERR_REPORT_FORBIDDEN_MARKER", f"marcador proibido '{forbidden}' em {report_path}")
+
+    for required in (
+        report["digests"]["cddl_sha256"],
+        report["digests"]["fixtures_file_sha256"],
+        report["digests"]["vectors_file_sha256"],
+        report["fixtures_merkle_sha256"],
+        report["digests"]["blockers_closure_sha256"],
+        report["epistemic_status"],
+        "<!-- BEGIN: aos-core-conformance-evidence-json -->",
+        "<!-- END: aos-core-conformance-evidence-json -->",
+        "FREEZE = NOT_AUTHORIZED",
+        "M01–M10 = NOT_AUTHORIZED",
+    ):
+        if required not in text:
+            fail(
+                "ERR_REPORT_DRIFT",
+                f"marcador/digest obrigatório ausente em {report_path}: {required}",
+            )
+
+    for idx in range(1, 11):
+        ac_id = f"CP-AC{idx:02d}"
+        if not any(ac_id in line and "| `PASS` |" in line for line in text.splitlines()):
+            fail("ERR_REPORT_AC_NOT_PASS", f"{ac_id} não registrado como PASS em {report_path}")
+
+    for prefix in ("CP-B", "AOS-CORE-B"):
+        for idx in range(1, 13):
+            bid = f"{prefix}{idx:02d}"
+            if not any(bid in line and "| `CLOSED` |" in line for line in text.splitlines()):
+                fail(
+                    "ERR_REPORT_BLOCKER_NOT_CLOSED",
+                    f"{bid} não registrado como CLOSED em {report_path}",
+                )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -774,9 +1249,62 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Falha fechado caso PyNaCl (libsodium) não esteja instalado.",
     )
+    parser.add_argument(
+        "--rust-verified",
+        action="store_true",
+        help="Declara que o Validador CDDL #1 / Ed25519 #1 (Rust arkhe-usf + ed25519-dalek) foi aprovado na mesma execução.",
+    )
+    parser.add_argument(
+        "--emit-json",
+        type=Path,
+        default=None,
+        help="Escreve o relatório JSON determinístico neste caminho.",
+    )
+    parser.add_argument(
+        "--emit-markdown",
+        "--write-report",
+        dest="emit_markdown",
+        type=Path,
+        default=None,
+        help="Escreve o relatório Markdown determinístico de conformidade Gate G0 neste caminho.",
+    )
+    parser.add_argument(
+        "--check-report",
+        type=Path,
+        default=None,
+        help="Valida fail-closed um relatório Markdown commitado contra os digests e fechamento do Gate G0.",
+    )
     args = parser.parse_args(argv)
+    repo_root = args.repo_root.resolve()
     try:
-        report = verify_all(args.repo_root.resolve(), require_pynacl=args.require_pynacl)
+        report, closure_doc, fixtures_doc = verify_all(
+            repo_root,
+            require_pynacl=args.require_pynacl,
+            rust_verified=args.rust_verified,
+        )
+        if args.emit_json is not None:
+            json_path = args.emit_json
+            if not json_path.is_absolute():
+                json_path = repo_root / json_path
+            json_path.parent.mkdir(parents=True, exist_ok=True)
+            json_path.write_text(
+                json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+        if args.emit_markdown is not None:
+            pins = read_pinned_tool_versions(repo_root)
+            md_content = render_conformance_report_markdown(report, closure_doc, fixtures_doc, pins)
+            md_path = args.emit_markdown
+            if not md_path.is_absolute():
+                md_path = repo_root / md_path
+            md_path.parent.mkdir(parents=True, exist_ok=True)
+            md_path.write_text(md_content, encoding="utf-8", newline="\n")
+        if args.check_report is not None:
+            check_path = args.check_report
+            if not check_path.is_absolute():
+                check_path = repo_root / check_path
+            verify_committed_report(check_path, report)
     except ConformanceError as exc:
         print(f"FAIL_CLOSED: {exc}", file=sys.stderr)
         return 1

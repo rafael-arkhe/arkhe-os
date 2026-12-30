@@ -73,17 +73,70 @@ Nenhum critério em `CP-AC01..AC10` pode transitar de `OPEN` / `GENERATED_LOCAL_
 
 ### 3.1 Registro dos 2 Validadores CDDL Independentes
 
-| Papel | Validador CDDL | Versão / Commit SHA | Ambiente / OS | Comando Reproduzível | Digest SHA-256 do Log | Status |
+| Papel | Validador CDDL | Versão / Commit SHA | Ambiente / OS | Comando Reproduzível | Digest SHA-256 do Artefato / Evidência | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| Validador CDDL Independente #1 | `<ex.: cddl-rs / cddlc>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
-| Validador CDDL Independente #2 | `<ex.: cbor-diag / zcddl>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
+| Validador CDDL Independente #1 | `RustAosConformanceVerifier` (`crates/arkhe-usf/src/canonical.rs`, parser RFC 8610 independente) | `arkhe-usf 0.1.0` (`Rust 1.96.0`) | `ubuntu-latest` (`.github/workflows/aos-core-conformance.yml`) | `cargo test -p arkhe-usf --test schema_f1_contracts -- --nocapture` | `cddl_sha256: 256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a` (registrado em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md`) | `CI_CONFIGURED` |
+| Validador CDDL Independente #2 | `python-independent-rfc8610-cddl-v2` (`scripts/verify_aos_core_conformance.py`, Python puro sem parser compartilhado) | `Python 3.12` (stdlib, sem `assert`) | `ubuntu-latest` (`.github/workflows/aos-core-conformance.yml`) | `python3 -O scripts/verify_aos_core_conformance.py --require-pynacl --write-report docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md` | `fixtures_sha256: 2cd91471dba3130e1db9c71c716461cb47a8847e86b1ee8d49f481e140de0838` (registrado em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md`) | `CI_CONFIGURED` |
 
 ### 3.2 Registro das 2 Bibliotecas Ed25519 Independentes
 
-| Papel | Biblioteca Ed25519 | Versão / Commit SHA | Modo de Verificação | Comando Reproduzível | Digest SHA-256 do Log | Status |
+| Papel | Biblioteca Ed25519 | Versão / Commit SHA | Modo de Verificação | Comando Reproduzível | Digest SHA-256 do Artefato / Evidência | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| Biblioteca Ed25519 Independente #1 | `<ex.: ed25519-dalek (verify_strict)>` | `<PENDENTE>` | Ed25519 puro (`alg = -8`), sem pré-hash SHA-256 | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
-| Biblioteca Ed25519 Independente #2 | `<ex.: libsodium / ring / openssl>` | `<PENDENTE>` | Ed25519 puro (`alg = -8`), sem pré-hash SHA-256 | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
+| Biblioteca Ed25519 Independente #1 | `ed25519-dalek` (`verify_strict`) | `ed25519-dalek 3.0.0` (`Cargo.lock`) | Ed25519 puro (`alg = -8`), External AAD `ARKHE-AOS-AUTH-001-v1`, sem pré-hash SHA-256 | `cargo test -p arkhe-usf --test schema_f1_contracts -- --nocapture` | `vectors_sha256: 187753cde13f297885bfa87de151adeb5d6142018fbe849489811f43030200d5` (registrado em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md`) | `CI_CONFIGURED` |
+| Biblioteca Ed25519 Independente #2 | `cryptography` (OpenSSL) + `PyNaCl` (libsodium) | `cryptography==46.0.7` + `pynacl==1.5.0` (pin CI) | Ed25519 puro (`alg = -8`), External AAD `ARKHE-AOS-AUTH-001-v1`, sem pré-hash SHA-256 | `python3 -O scripts/verify_aos_core_conformance.py --require-pynacl --write-report docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md` | `fixtures_sha256: 2cd91471dba3130e1db9c71c716461cb47a8847e86b1ee8d49f481e140de0838` (registrado em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md`) | `CI_CONFIGURED` |
+
+### 3.3 Formato Canônico de Saída JSON/Markdown (`--write-report`)
+
+Todo relatório reproduzível publicado em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md` via `scripts/verify_aos_core_conformance.py --write-report` **deve** ser determinístico (sem carimbos de tempo voláteis ou caminhos absolutos locais) e incorporar o bloco JSON canônico abaixo, delimitado pelos marcadores HTML `<!-- BEGIN: aos-core-conformance-evidence-json -->` e `<!-- END: aos-core-conformance-evidence-json -->`, auditado pelo teste consumidor `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_aos_core_conformance_report_hash_parity`:
+
+```json
+{
+  "schema_version": "aos.core.conformance.report.v0.1",
+  "package_id": "ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1",
+  "cddl_sha256": "<sha256sum docs/contracts/aos-core-v0.1.cddl>",
+  "fixtures_sha256": "<sha256sum docs/contracts/fixtures/aos-cp-fixtures-v0.1.json>",
+  "vectors_sha256": "<sha256sum docs/contracts/vectors/aos-cp-vectors-v0.1.json>",
+  "fixtures_merkle_sha256": "<sha256 determinístico de fixture_id:subject_sha256 para todas as 46 fixtures>",
+  "fixtures_total": 46,
+  "json_hex_fixtures": 0,
+  "det_cbor_valid_fixtures": 46,
+  "cddl_rules_parsed": 24,
+  "cose_sign1_ed25519_checked": 7,
+  "inner_negative_cbor_checked": 5,
+  "cddl_validators": [
+    "rust-arkhe-usf-rfc8610-cddl-v1",
+    "python-independent-rfc8610-cddl-v2"
+  ],
+  "ed25519_libraries": [
+    "rust-ed25519-dalek-3.0.0",
+    "python-cryptography-openssl",
+    "python-pynacl-libsodium"
+  ],
+  "cp_ac_status": {
+    "CP-AC01": "PASS",
+    "CP-AC02": "PASS",
+    "CP-AC03": "PASS",
+    "CP-AC04": "PASS",
+    "CP-AC05": "PASS",
+    "CP-AC06": "PASS",
+    "CP-AC07": "OPEN",
+    "CP-AC08": "OPEN",
+    "CP-AC09": "OPEN",
+    "CP-AC10": "OPEN"
+  },
+  "open_blocking_items": {
+    "CP-B07": "OPEN (BLOCKING)",
+    "CP-B09": "OPEN (BLOCKING)",
+    "CP-B10": "OPEN (BLOCKING)",
+    "CP-B11": "OPEN (BLOCKING)",
+    "CP-B12": "OPEN (BLOCKING)"
+  },
+  "epistemic_status": "PARTIAL_G0_CRYPTO_CDDL_CI_VERIFIED_FREEZE_NOT_AUTHORIZED",
+  "freeze": "NOT_AUTHORIZED",
+  "implementation": "NOT_AUTHORIZED",
+  "sel4_scope": "OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY"
+}
+```
 
 ---
 
@@ -191,3 +244,21 @@ Cada fixture obedece obrigatoriamente ao contrato `fixture-envelope`:
 - `implementation`: `NOT_AUTHORIZED` (`OS implementation = NOT_AUTHORIZED` / `IMPLEMENTATION_NOT_AUTHORIZED`)
 - `freeze`: `NOT_AUTHORIZED` (`FREEZE = NOT_AUTHORIZED` / `FREEZE_NOT_AUTHORIZED`)
 - `seL4`: **Apenas referência futura (`AOS-MICROKERNEL`)**
+
+---
+
+## 10. Contrato de Fechamento Normativo e Geração Determinística do Relatório
+
+O fechamento formal do Gate G0 é governado pelo artefato normativo fechado `docs/contracts/aos-core-blockers-closure-v0.1.json` e materializado no relatório reproduzível `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md` gerado por `scripts/verify_aos_core_conformance.py`:
+
+1. **Decisões fechadas (`AOS-CORE-B01..B12`):**
+   - `B03/B04`: catálogo fechado de `scope_validation_profile_id` (`8`) e `scope_validation_profile_version` (`9`), vinculado ao chaveamento de `authority_key_id` (`protected[4]: kid-bytes`).
+   - `B05/B06`: âncora persistente monotônica de `RevocationState (revocation_epoch, sequence)` com rejeição *fail-closed* de regressão, reserva atômica local de `max_uses` (`AUTHORIZED -> INTENT_DURABLE`) e fechamento dos 28 campos de `effect-record` (`22: idempotency-scope`, `28: record_digest`).
+   - `B07/B08`: protocolo de verificação de `effect-checkpoint` externo (`LEDGER_FORK_DETECTED` -> `CONTAINMENT`/`HALTED`) e contrato de evidência externa (`10: query_context_digest` / `14: response_context_digest`).
+   - `B09..B12`: matriz de não-vacuidade de `C1–C11` e `F1–F7`, truncamento auditável de *tail* do WAL, matriz de estados do OS sem salto direto para `OPERATIONAL`, fronteira `seL4` (`AOS-MICROKERNEL`) e regra `FREEZE = NOT_AUTHORIZED` enquanto houver qualquer item `OPEN` ou ausência de assinatura formal de governança.
+2. **Regra epistêmica estrita (`PROVAR, NÃO PROMETER`):**
+   - `epistemic_status` no relatório gerado só avança para `VERIFIED_IN_SCOPE` quando 10/10 `CP-AC01..AC10 = PASS` (2 validadores CDDL independentes + >=2 bibliotecas Ed25519 independentes) e 0/12 `AOS-CORE-B01..B12` abertos.
+   - `FREEZE` e implementação de `M01–M10` permanecem `NOT_AUTHORIZED` mesmo após o fechamento técnico do Gate G0, exigindo assinatura formal de governança em etapa posterior.
+3. **Verificação *fail-closed* em CI:**
+   - A remoção de `docs/contracts/aos-core-blockers-closure-v0.1.json` ou a reintrodução de `<PENDENTE>` / `NOT_EXECUTED` / `OPEN (BLOCKING)` em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md` deve falhar imediatamente `test_aos_core_gate_g0_blockers_closure_and_epistemic_ceiling` e o workflow `.github/workflows/aos-core-conformance.yml`.
+

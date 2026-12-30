@@ -1,6 +1,7 @@
 {
   "schema_version": "0.3.0",
   "contract_id": "ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3",
+  "aligned_blocker_protocol_id": "ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1",
   "target_schema_id": "urn:arkhe:os:windows11:host-guest:oracle:json-schema:0.3.0",
   "target_schema_path": "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json",
   "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
@@ -309,6 +310,58 @@
         "reason_code": "INDETERMINATE_QUARANTINE_STATE_JUMP",
         "fail_closed_preserved": true,
         "execution_status": "SYNTHETIC_EXPECTED_OUTCOME"
+      }
+    },
+    {
+      "fixture_id": "POS-012",
+      "category": "INDETERMINATE_CAT_T001_UNIFIED_CANONICAL",
+      "evidence_origin": "SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE",
+      "execution_status": "SYNTHETIC_EXPECTED_OUTCOME",
+      "expected_valid": true,
+      "description": "Caso CAT-T001 do catálogo E1 validado pelo mesmo schema canônico de 16 campos.",
+      "payload": {
+        "schema_version": "0.3.0",
+        "contract_id": "ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3",
+        "evidence_origin": "SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE",
+        "test_case_id": "CAT-T001",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "surface": "E1-G",
+        "direction": "GUEST_LOCAL",
+        "operation_id": "G-001",
+        "decision": "INDETERMINATE",
+        "protected_effect_executed": false,
+        "protected_effect_count": 0,
+        "protected_effect_outcome": "NO_PROTECTED_EFFECT",
+        "quarantine_state": "NOT_APPLICABLE",
+        "reason_code": "CATALOG_HASH_PENDING_BLOCK",
+        "fail_closed_preserved": true,
+        "execution_status": "NOT_RUN"
+      }
+    },
+    {
+      "fixture_id": "POS-013",
+      "category": "DENY_CAT_T020_UPPER_BOUND_UNIFIED",
+      "evidence_origin": "SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE",
+      "execution_status": "SYNTHETIC_EXPECTED_OUTCOME",
+      "expected_valid": true,
+      "description": "Limite superior CAT-T020 validado pelo mesmo schema canônico de 16 campos.",
+      "payload": {
+        "schema_version": "0.3.0",
+        "contract_id": "ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3",
+        "evidence_origin": "SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE",
+        "test_case_id": "CAT-T020",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "surface": "E1-X",
+        "direction": "GUEST_TO_HOST",
+        "operation_id": "X-STEP-09",
+        "decision": "DENY",
+        "protected_effect_executed": false,
+        "protected_effect_count": 0,
+        "protected_effect_outcome": "NO_PROTECTED_EFFECT",
+        "quarantine_state": "REJECTED_PURGED",
+        "reason_code": "CATALOG_STAGING_POLICY_DENIED",
+        "fail_closed_preserved": true,
+        "execution_status": "NOT_RUN"
       }
     }
   ],
@@ -797,6 +850,33 @@
         "reason_code": "INVALID_NOT_EXECUTED_WITH_APPLIED_OUTCOME",
         "fail_closed_preserved": true,
         "execution_status": "SYNTHETIC_EXPECTED_OUTCOME"
+      }
+    },
+    {
+      "fixture_id": "NEG-019",
+      "category": "OUT_OF_RANGE_CAT_T_TEST_CASE_ID",
+      "evidence_origin": "SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE",
+      "execution_status": "SYNTHETIC_EXPECTED_OUTCOME",
+      "expected_valid": false,
+      "violated_rule": "properties.test_case_id.pattern: rejeita CAT-T021 fora da faixa CAT-T001..CAT-T020",
+      "description": "test_case_id CAT-T021 acima do teto CAT-T020 deve falhar.",
+      "payload": {
+        "schema_version": "0.3.0",
+        "contract_id": "ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3",
+        "evidence_origin": "SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE",
+        "test_case_id": "CAT-T021",
+        "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+        "surface": "E1-G",
+        "direction": "GUEST_LOCAL",
+        "operation_id": "G-001",
+        "decision": "DENY",
+        "protected_effect_executed": false,
+        "protected_effect_count": 0,
+        "protected_effect_outcome": "NO_PROTECTED_EFFECT",
+        "quarantine_state": "NOT_APPLICABLE",
+        "reason_code": "INVALID_CATALOG_CASE_ID",
+        "fail_closed_preserved": true,
+        "execution_status": "NOT_RUN"
       }
     }
   ]

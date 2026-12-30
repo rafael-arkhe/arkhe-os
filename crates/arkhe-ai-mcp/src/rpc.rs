@@ -3,6 +3,8 @@ use arkhe_os_core::status::component_status;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::server::McpServer;
+
 /// URL base da seção de erros estruturados do servidor MCP em `docs/API_REFERENCE.md`.
 pub const MCP_ERRORS_DOC_URL: &str =
     "https://github.com/rafael-arkhe/arkhe-os/blob/main/docs/API_REFERENCE.md#erros-estruturados";
@@ -614,11 +616,43 @@ pub async fn handle_rpc_async_value(request: &Value, runtime: Option<&RuntimeHtt
     handle_rpc_async_value_for_locale(request, Locale::active(), runtime).await
 }
 
+/// Processa requisições JSON-RPC MCP já desserializadas de forma assíncrona no locale ativo,
+/// confrontando `adapter_manifest_id` com `active_manifest_id` em modo fail-closed.
+pub async fn handle_rpc_async_value_with_manifest(
+    request: &Value,
+    runtime: Option<&RuntimeHttpClient>,
+    active_manifest_id: &str,
+) -> Value {
+    handle_rpc_async_value_for_locale_with_manifest(
+        request,
+        Locale::active(),
+        runtime,
+        active_manifest_id,
+    )
+    .await
+}
+
 /// Processa requisições JSON-RPC MCP já desserializadas de forma assíncrona para um locale específico.
 pub async fn handle_rpc_async_value_for_locale(
     request: &Value,
     locale: Locale,
     runtime: Option<&RuntimeHttpClient>,
+) -> Value {
+    let embedded = McpServer::embedded_manifest_arc();
+    let active_manifest_id = runtime
+        .map(RuntimeHttpClient::active_manifest_id)
+        .unwrap_or_else(|| embedded.manifest_id());
+    handle_rpc_async_value_for_locale_with_manifest(request, locale, runtime, active_manifest_id)
+        .await
+}
+
+/// Processa requisições JSON-RPC MCP já desserializadas de forma assíncrona para um locale específico,
+/// confrontando `adapter_manifest_id` com `active_manifest_id` em modo fail-closed.
+pub async fn handle_rpc_async_value_for_locale_with_manifest(
+    request: &Value,
+    locale: Locale,
+    runtime: Option<&RuntimeHttpClient>,
+    active_manifest_id: &str,
 ) -> Value {
     if !request.is_object() {
         return method_not_found_value(Value::Null, locale);
@@ -760,7 +794,9 @@ pub async fn handle_rpc_async_value_for_locale(
                     }),
                     true,
                 )
-            } else if let Err(err) = validate_submit_work_p9_tau(&args, &raw_args) {
+            } else if let Err(err) =
+                validate_submit_work_p9_tau(&args, &raw_args, active_manifest_id)
+            {
                 (
                     json!({
                         "configured": runtime.is_some(),

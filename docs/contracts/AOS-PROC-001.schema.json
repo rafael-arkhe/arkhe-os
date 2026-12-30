@@ -1,0 +1,618 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-PROC-001.schema.json",
+  "title": "AOS-PROC-001 — Contrato de Identidade e Ciclo de Vida de Processos (Gates G3–G4)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-PROC-001 entre Process Manager e Trust Layer (ARKHE-OS-ARCHITECTURE-v0.1 §2.4, §5, §12.2, §13). Formaliza process_start_identity em paridade com AOS-AUTH-001, os 13 estados canônicos do ciclo de vida de processos, isolamento de namespaces/linhagem e transições proibidas em modo fail-closed sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE.",
+  "x-aos-contract": {
+    "contract_id": "AOS-PROC-001",
+    "version": "0.1.0-draft",
+    "wave": "Onda 2",
+    "gate": "G3-G4",
+    "producer": "Process Manager",
+    "consumer": "Trust Layer",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "implementation_status": "NOT_AUTHORIZED",
+    "freeze_status": "FREEZE_NOT_AUTHORIZED",
+    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução das fixtures AOS-FX-001..008 nos níveis T0-T2 (Gates G3-G4) e relatório de homologação válido (AOS-I20).",
+    "invariants": [
+      "AOS-I01",
+      "AOS-I02",
+      "AOS-I03",
+      "AOS-I04",
+      "AOS-I05",
+      "AOS-I17",
+      "AOS-I18",
+      "AOS-I20"
+    ],
+    "threats": [
+      "AOS-T07",
+      "AOS-T08",
+      "AOS-T09",
+      "K-T13",
+      "K-T14",
+      "K-T15",
+      "K-T16",
+      "K-T17"
+    ],
+    "fixtures": [
+      "AOS-FX-001",
+      "AOS-FX-002",
+      "AOS-FX-003",
+      "AOS-FX-004",
+      "AOS-FX-005",
+      "AOS-FX-006",
+      "AOS-FX-007",
+      "AOS-FX-008"
+    ],
+    "test_levels": [
+      "T0",
+      "T1",
+      "T2"
+    ],
+    "process_states": [
+      "CREATED",
+      "AUTHENTICATING",
+      "READY",
+      "RUNNING",
+      "BLOCKED",
+      "SLEEPING",
+      "SUSPENDED",
+      "QUARANTINED",
+      "CONTAINED",
+      "STOPPING",
+      "ZOMBIE",
+      "TERMINATED",
+      "REAPED"
+    ],
+    "forbidden_transitions": [
+      "CREATED->RUNNING",
+      "CREATED->READY",
+      "AUTHENTICATING->RUNNING",
+      "QUARANTINED->RUNNING",
+      "QUARANTINED->READY",
+      "CONTAINED->RUNNING",
+      "CONTAINED->READY",
+      "CONTAINED->AUTHENTICATING",
+      "STOPPING->RUNNING",
+      "STOPPING->READY",
+      "ZOMBIE->RUNNING",
+      "ZOMBIE->READY",
+      "TERMINATED->RUNNING",
+      "TERMINATED->READY",
+      "TERMINATED->CREATED",
+      "REAPED->*"
+    ]
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "substrate",
+    "event_id",
+    "process_start_identity",
+    "lineage",
+    "from_state",
+    "to_state",
+    "transition_verdict",
+    "isolation_controls",
+    "denial_reason_codes",
+    "observed_at_monotonic_ns",
+    "evidence_digest"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.proc.lifecycle.v1",
+      "description": "Versão fechada do contrato de identidade e ciclo de vida de processos AOS-PROC-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-PROC-001",
+      "description": "Identificador normativo do contrato entre Process Manager e Trust Layer."
+    },
+    "substrate": {
+      "type": "string",
+      "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+      "description": "Substrato oficial obrigatório do perfil v0.1 (§2.4); seL4 permanece apenas como pesquisa futura (AOS-MICROKERNEL)."
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único do evento de transição do ciclo de vida de processo."
+    },
+    "process_start_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Identidade imutável de início do processo em paridade com AOS-AUTH-001 (AUTH-G0-02, K-T13, AOS-FX-006) para impedir confusão por reutilização de PID.",
+      "required": [
+        "pid",
+        "start_time_ns",
+        "boot_id",
+        "uid",
+        "gid",
+        "binary_hash"
+      ],
+      "properties": {
+        "pid": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "description": "Identificador numérico de processo no namespace de PID de origem."
+        },
+        "start_time_ns": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Instante monotônico de criação do processo em nanossegundos desde o boot."
+        },
+        "boot_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único do ciclo de inicialização (boot_instance_id) vinculado ao processo."
+        },
+        "uid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "UID efetivo imutável no início do processo."
+        },
+        "gid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "GID efetivo imutável no início do processo."
+        },
+        "binary_hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Digest SHA-256 canônico do binário executável carregado no processo."
+        }
+      }
+    },
+    "lineage": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Linhagem hierárquica e domínio de confiança do processo (mitiga K-T15, K-T17 e AOS-FX-005).",
+      "required": [
+        "lineage_id",
+        "parent_pid",
+        "trust_domain",
+        "capability_inheritance_policy",
+        "implicit_fork_inheritance_allowed"
+      ],
+      "properties": {
+        "lineage_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador hierárquico de linhagem para contabilidade e cotas."
+        },
+        "parent_pid": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "PID do processo pai na árvore de linhagem (0 apenas para raiz de init)."
+        },
+        "trust_domain": {
+          "type": "string",
+          "enum": [
+            "TD0",
+            "TD1",
+            "TD2",
+            "TD3",
+            "TD4",
+            "TD5",
+            "TD6",
+            "TD7"
+          ],
+          "description": "Domínio de confiança atribuído ao processo na fronteira Trust Layer."
+        },
+        "capability_inheritance_policy": {
+          "type": "string",
+          "enum": [
+            "EXPLICIT_DELEGATION_ONLY",
+            "DENY_ALL"
+          ],
+          "description": "Política de herança de capacidades em fork/exec; herança implícita é proibida (AOS-FX-005)."
+        },
+        "implicit_fork_inheritance_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante normativa: herança implícita de capacidades em fork é sempre proibida."
+        }
+      }
+    },
+    "from_state": {
+      "type": "string",
+      "enum": [
+        "CREATED",
+        "AUTHENTICATING",
+        "READY",
+        "RUNNING",
+        "BLOCKED",
+        "SLEEPING",
+        "SUSPENDED",
+        "QUARANTINED",
+        "CONTAINED",
+        "STOPPING",
+        "ZOMBIE",
+        "TERMINATED",
+        "REAPED"
+      ],
+      "description": "Estado de origem entre os 13 estados canônicos do ciclo de vida de processos."
+    },
+    "to_state": {
+      "type": "string",
+      "enum": [
+        "CREATED",
+        "AUTHENTICATING",
+        "READY",
+        "RUNNING",
+        "BLOCKED",
+        "SLEEPING",
+        "SUSPENDED",
+        "QUARANTINED",
+        "CONTAINED",
+        "STOPPING",
+        "ZOMBIE",
+        "TERMINATED",
+        "REAPED"
+      ],
+      "description": "Estado de destino solicitado entre os 13 estados canônicos do ciclo de vida de processos."
+    },
+    "transition_verdict": {
+      "type": "string",
+      "enum": [
+        "ALLOWED",
+        "DENIED"
+      ],
+      "description": "Veredito fail-closed do Process Manager sobre a transição solicitada."
+    },
+    "isolation_controls": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles obrigatórios de isolamento Linux (namespaces, FD CLOEXEC, seccomp/LSM/Landlock — K-T10, K-T14, K-T15).",
+      "required": [
+        "pid_namespace_isolated",
+        "mnt_namespace_isolated",
+        "net_namespace_isolated",
+        "user_namespace_isolated",
+        "fd_cloexec_enforced",
+        "seccomp_lsm_active"
+      ],
+      "properties": {
+        "pid_namespace_isolated": {
+          "type": "boolean",
+          "description": "Indica isolamento ativo de namespace de PID."
+        },
+        "mnt_namespace_isolated": {
+          "type": "boolean",
+          "description": "Indica isolamento ativo de namespace de montagem."
+        },
+        "net_namespace_isolated": {
+          "type": "boolean",
+          "description": "Indica isolamento ativo de namespace de rede."
+        },
+        "user_namespace_isolated": {
+          "type": "boolean",
+          "description": "Indica isolamento ativo de namespace de usuário."
+        },
+        "fd_cloexec_enforced": {
+          "type": "boolean",
+          "description": "Garante fechamento de descritores privilegiados em execve (mitiga K-T15)."
+        },
+        "seccomp_lsm_active": {
+          "type": "boolean",
+          "description": "Confirma aplicação ativa de filtros seccomp, LSM e Landlock (mitiga K-T10)."
+        }
+      }
+    },
+    "denial_reason_codes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "FORBIDDEN_STATE_TRANSITION",
+          "PID_REUSE_DETECTED",
+          "IMPLICIT_CAPABILITY_INHERITANCE",
+          "NAMESPACE_ISOLATION_MISSING",
+          "FD_CLOEXEC_VIOLATION",
+          "SECCOMP_LSM_INACTIVE",
+          "LINEAGE_QUOTA_EXCEEDED",
+          "CONTAINMENT_EXIT_FORBIDDEN",
+          "TERMINAL_STATE_RESURRECTION"
+        ]
+      },
+      "description": "Códigos explícitos de negação; obrigatório e não vazio quando transition_verdict == DENIED (AOS-I18)."
+    },
+    "observed_at_monotonic_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Instante monotônico em nanossegundos em que a transição foi avaliada."
+    },
+    "evidence_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico da evidência de transição do processo (AOS-I17)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "transition_verdict": {
+            "const": "ALLOWED"
+          }
+        },
+        "required": [
+          "transition_verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "denial_reason_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "transition_verdict": {
+            "const": "DENIED"
+          }
+        },
+        "required": [
+          "transition_verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "denial_reason_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "transition_verdict": {
+            "const": "ALLOWED"
+          },
+          "from_state": {
+            "const": "CREATED"
+          }
+        },
+        "required": [
+          "transition_verdict",
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "AUTHENTICATING",
+              "TERMINATED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "transition_verdict": {
+            "const": "ALLOWED"
+          },
+          "from_state": {
+            "const": "AUTHENTICATING"
+          }
+        },
+        "required": [
+          "transition_verdict",
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "READY",
+              "QUARANTINED",
+              "TERMINATED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "transition_verdict": {
+            "const": "ALLOWED"
+          },
+          "from_state": {
+            "const": "QUARANTINED"
+          }
+        },
+        "required": [
+          "transition_verdict",
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "CONTAINED",
+              "STOPPING",
+              "TERMINATED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "transition_verdict": {
+            "const": "ALLOWED"
+          },
+          "from_state": {
+            "const": "CONTAINED"
+          }
+        },
+        "required": [
+          "transition_verdict",
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "STOPPING",
+              "TERMINATED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "transition_verdict": {
+            "const": "ALLOWED"
+          },
+          "from_state": {
+            "const": "STOPPING"
+          }
+        },
+        "required": [
+          "transition_verdict",
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "ZOMBIE",
+              "TERMINATED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "transition_verdict": {
+            "const": "ALLOWED"
+          },
+          "from_state": {
+            "const": "ZOMBIE"
+          }
+        },
+        "required": [
+          "transition_verdict",
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "TERMINATED",
+              "REAPED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "transition_verdict": {
+            "const": "ALLOWED"
+          },
+          "from_state": {
+            "const": "TERMINATED"
+          }
+        },
+        "required": [
+          "transition_verdict",
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "REAPED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "const": "REAPED"
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "transition_verdict": {
+            "const": "DENIED"
+          },
+          "denial_reason_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "transition_verdict": {
+            "const": "ALLOWED"
+          },
+          "to_state": {
+            "const": "RUNNING"
+          }
+        },
+        "required": [
+          "transition_verdict",
+          "to_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "isolation_controls": {
+            "properties": {
+              "fd_cloexec_enforced": {
+                "const": true
+              },
+              "seccomp_lsm_active": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

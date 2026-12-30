@@ -23,11 +23,11 @@
   "deferred_scope_reconciliation": {
     "source_artifact": "docs/contracts/windows11-blockers-status-v0.1.json",
     "preserved_field_path": "#/deferred_scope/status",
-    "preserved_target_pr": "PR2",
-    "preserved_value": "DEFERRED_TO_PR2",
+    "preserved_target_pr": "PR2 (#560)",
+    "preserved_value": "RESOLVED_IN_PR560",
     "fulfilled_by_artifact": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
-    "reconciliation_status": "FULFILLED_EXTERNALLY_SOURCE_PRESERVED_READ_ONLY",
-    "rationale": "Preserva windows11-blockers-status-v0.1.json e os testes existentes sem edição (mantendo deferred_scope.status=DEFERRED_TO_PR2 intacto no manifesto original), registrando externamente que o protocolo normativo detalhado de resolução em VM descartável já está publicado em ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md."
+    "reconciliation_status": "FULFILLED_AND_LINKED_IN_SOURCE_MANIFEST",
+    "rationale": "Alinha o índice externo de correspondência ao manifesto docs/contracts/windows11-blockers-status-v0.1.json (atualizado no PR #600 para referenciar diretamente docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md com deferred_scope.status=RESOLVED_IN_PR560 e resolution_blocker_refs), preservando todos os 9 bloqueios CAT-B01..CAT-B09 em OPEN_BLOCKING e as 9 travas epistêmicas intactas."
   },
   "epistemic_policy": {
     "fail_closed_default": true,
@@ -262,29 +262,29 @@
   ],
   "oracle_schemas_reconciliation": {
     "distinct_oracles_count": 2,
-    "rationale": "A trilha Windows 11 define dois oráculos fechados distintos de 16 campos com papéis complementares: W11-ORACLE-16-FIELDS registra a auditoria de execução real em VM descartável (CAT-T001..T020 e HG-AT-001..036), enquanto HG-ORACLE-16-FIELDS define o schema JSON Draft 2020-12 estrutural da fronteira Host <-> Guest para HG-AT-001..HG-AT-036.",
+    "rationale": "A trilha Windows 11 consolida W11-ORACLE-16-FIELDS e HG-ORACLE-16-FIELDS na mesma lista canônica única de 16 campos validada pelo schema JSON Draft 2020-12 windows11-host-guest-oracle-v0.3.schema.json (cobrindo os 56 casos CAT-T001..T020 e HG-AT-001..036), mantendo papéis normativos complementares entre protocolo de bloqueios (W11-BR-08) e fronteira Host <-> Guest.",
     "w11_vm_execution_oracle": {
       "block_marker": "W11-ORACLE-16-FIELDS",
       "source_artifact": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
       "role": "VM_EXECUTION_AUDIT_ORACLE",
       "field_count": 16,
       "fields": [
-        "oracle_schema_version",
-        "run_id",
+        "schema_version",
+        "contract_id",
+        "evidence_origin",
+        "test_case_id",
         "environment_id",
-        "vm_snapshot_id",
-        "suite_id",
-        "case_id",
         "surface",
-        "blocker_ref",
-        "precondition_lock_ref",
-        "input_vector_ref",
-        "expected_decision",
-        "observed_decision",
-        "verdict",
-        "evidence_bundle_ref",
-        "executed_at_utc",
-        "verifier_attestation_ref"
+        "direction",
+        "operation_id",
+        "decision",
+        "protected_effect_executed",
+        "protected_effect_count",
+        "protected_effect_outcome",
+        "quarantine_state",
+        "reason_code",
+        "fail_closed_preserved",
+        "execution_status"
       ]
     },
     "hg_structural_contract_oracle": {

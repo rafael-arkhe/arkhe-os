@@ -1780,6 +1780,7 @@ const REQUIRED_C14N_BLOCKERS: &[&str] = &[
 fn validate_ucf_baseline_status_and_schema(
     status: &serde_json::Value,
     schema: &serde_json::Value,
+    profile: &serde_json::Value,
 ) -> Result<(), String> {
     // Verifica que o schema v0.2 preserva os reparos da auditoria estática
     if schema.get("$id").and_then(serde_json::Value::as_str)
@@ -1819,19 +1820,82 @@ fn validate_ucf_baseline_status_and_schema(
         }
     }
 
+    // Reconciliação exata de C14N-B01..B12 entre AOS-UCF-BASELINE-STATUS.json e AOS-JSON-C14N-1-PROFILE.json
     let blockers = status
         .get("c14n_blockers")
         .and_then(serde_json::Value::as_object)
         .ok_or_else(|| "UCF baseline: c14n_blockers ausente".to_string())?;
+    let profile_blockers = profile
+        .get("blockers_status")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "AOS-JSON-C14N-1-PROFILE: blockers_status ausente".to_string())?;
     let mut all_c14n_closed = true;
     for blocker in REQUIRED_C14N_BLOCKERS {
         let state = blockers
             .get(*blocker)
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| format!("UCF baseline: bloqueio '{blocker}' ausente"))?;
-        if state != "CLOSED" {
+        let profile_state = profile_blockers
+            .get(*blocker)
+            .and_then(|entry| entry.get("status"))
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| {
+                format!("AOS-JSON-C14N-1-PROFILE: blockers_status.{blocker}.status ausente")
+            })?;
+        if state != profile_state {
+            return Err(format!(
+                "divergência de reconciliação em '{blocker}': AOS-UCF-BASELINE-STATUS='{state}' != AOS-JSON-C14N-1-PROFILE='{profile_state}'"
+            ));
+        }
+        if state != "CLOSED" && state != "CLOSED_VERIFIED" {
             all_c14n_closed = false;
         }
+    }
+
+    // Contrato de saída JSON determinística do verificador cross-implementation S0–S9
+    let verifier = status
+        .get("cross_implementation_verifier")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: cross_implementation_verifier ausente".to_string())?;
+    if verifier
+        .get("s0_s9_verifier_script")
+        .and_then(serde_json::Value::as_str)
+        != Some("tools/scripts/verify_aos_ucf_s0_s9.py")
+    {
+        return Err(
+            "UCF baseline: cross_implementation_verifier.s0_s9_verifier_script divergente"
+                .to_string(),
+        );
+    }
+    let output_contract = verifier
+        .get("deterministic_output_contract")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: deterministic_output_contract ausente".to_string())?;
+    let required_fields: Vec<&str> = output_contract
+        .get("required_fields")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| {
+            "UCF baseline: deterministic_output_contract.required_fields ausente".to_string()
+        })?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if required_fields != vec!["stage", "code", "decision", "canonical_sha256"] {
+        return Err(format!(
+            "UCF baseline: deterministic_output_contract.required_fields inválido: {required_fields:?}"
+        ));
+    }
+    let decisions: Vec<&str> = output_contract
+        .get("decisions")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "UCF baseline: deterministic_output_contract.decisions ausente".to_string())?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if decisions != vec!["ALLOW", "REJECT", "INDETERMINATE"] {
+        return Err(format!(
+            "UCF baseline: deterministic_output_contract.decisions inválido: {decisions:?}"
+        ));
     }
 
     let s0_s9_closed = status
@@ -1908,6 +1972,7 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     let root = repo_root();
     let status_path = root.join("docs/contracts/AOS-UCF-BASELINE-STATUS.json");
     let schema_path = root.join("docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json");
+    let profile_path = root.join("docs/contracts/AOS-JSON-C14N-1-PROFILE.json");
 
     let status: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(&status_path)
@@ -1921,14 +1986,21 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     )
     .expect("AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json deve ser JSON válido");
 
-    validate_ucf_baseline_status_and_schema(&status, &schema)
-        .expect("baseline UCF v0.2 deve manter portões epistêmicos fail-closed antes de S9/C14N");
+    let profile: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&profile_path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", profile_path.display())),
+    )
+    .expect("AOS-JSON-C14N-1-PROFILE.json deve ser JSON válido");
+
+    validate_ucf_baseline_status_and_schema(&status, &schema, &profile).expect(
+        "baseline UCF v0.2 deve reconciliar C14N-B01..B12 com o perfil e manter portões epistêmicos fail-closed antes de S9/C14N",
+    );
 
     // Negativo 1: promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar
     let mut forged_impl = status.clone();
     forged_impl["gates"]["implementation"] = serde_json::json!("IMPLEMENTATION_AUTHORIZED");
     assert!(
-        validate_ucf_baseline_status_and_schema(&forged_impl, &schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&forged_impl, &schema, &profile).is_err(),
         "promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar"
     );
 
@@ -1937,19 +2009,35 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     forged_fixtures["gates"]["fixture_generation"] =
         serde_json::json!("FIXTURE_GENERATION_AUTHORIZED");
     assert!(
-        validate_ucf_baseline_status_and_schema(&forged_fixtures, &schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&forged_fixtures, &schema, &profile).is_err(),
         "promoção indevida de FIXTURE_GENERATION_NOT_AUTHORIZED deve falhar"
     );
 
     // Negativo 3: remoção da classificação set de evidence_refs deve falhar
-    let mut broken_schema = schema;
+    let mut broken_schema = schema.clone();
     broken_schema["$defs"]["identityProfile"]["properties"]["evidence_refs"]
         .as_object_mut()
         .unwrap()
         .remove("x-arkhe-array-semantics");
     assert!(
-        validate_ucf_baseline_status_and_schema(&status, &broken_schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&status, &broken_schema, &profile).is_err(),
         "remoção da classificação set de identityProfile.evidence_refs deve falhar"
+    );
+
+    // Negativo 4: divergência em C14N-B01..B12 entre AOS-UCF-BASELINE-STATUS.json e AOS-JSON-C14N-1-PROFILE.json deve falhar
+    let mut drifted_blocker = status.clone();
+    drifted_blocker["c14n_blockers"]["C14N-B01"] = serde_json::json!("OPEN");
+    let err_drift = validate_ucf_baseline_status_and_schema(&drifted_blocker, &schema, &profile)
+        .expect_err("divergência em C14N-B01 entre baseline e perfil deve falhar fail-closed");
+    assert!(err_drift.contains("C14N-B01"));
+
+    // Negativo 5: remoção de campo obrigatório do contrato determinístico S0–S9 deve falhar
+    let mut broken_contract = status;
+    broken_contract["cross_implementation_verifier"]["deterministic_output_contract"]
+        ["required_fields"] = serde_json::json!(["stage", "code", "decision"]);
+    assert!(
+        validate_ucf_baseline_status_and_schema(&broken_contract, &schema, &profile).is_err(),
+        "contrato determinístico S0–S9 sem canonical_sha256 deve falhar fail-closed"
     );
 }
 
@@ -9922,4 +10010,637 @@ fn enforces_agi_go_adversarial_matrix_completeness() {
     let err_term = validate_agi_go_adversarial_matrix_completeness(&matrix, &raw_with_bad_term)
         .expect_err("denominação proibida §2.4 deve falhar fechado");
     assert!(err_term.contains("§2.4"));
+}
+
+fn validate_ucf_protocol_catalog_epistemic_and_authority_guard(
+    catalog: &Value,
+    raw_text: &str,
+) -> Result<(), String> {
+    if catalog["contract_id"].as_str() != Some("ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1") {
+        return Err("contract_id do catálogo UCF divergente".to_string());
+    }
+
+    let header = &catalog["epistemic_header"];
+    if header["verdict"].as_str() != Some("CATALOG_SPECIFIED_DRAFT") {
+        return Err(
+            "verdict epistêmico do catálogo UCF deve ser CATALOG_SPECIFIED_DRAFT".to_string(),
+        );
+    }
+    if header["implementation_lock"].as_str() != Some("IMPLEMENTATION_NOT_AUTHORIZED") {
+        return Err("trava IMPLEMENTATION_NOT_AUTHORIZED obrigatória ausente".to_string());
+    }
+    if header["freeze_lock"].as_str() != Some("FREEZE_NOT_AUTHORIZED") {
+        return Err("trava FREEZE_NOT_AUTHORIZED obrigatória ausente".to_string());
+    }
+    if header["universal_connectivity_implies_authority"].as_bool() != Some(false) {
+        return Err("universal_connectivity_implies_authority deve ser false".to_string());
+    }
+    if header["protocol_identity_implies_arkhe_authority"].as_bool() != Some(false) {
+        return Err("protocol_identity_implies_arkhe_authority deve ser false".to_string());
+    }
+
+    for required_core in ["AOS-AUTH-001", "AOS-EFFECT-001", "AOS-RECOVERY-001"] {
+        let Some(ref_uri) = catalog["immutable_contract_refs"][required_core].as_str() else {
+            return Err(format!(
+                "referência imutável obrigatória ausente para '{required_core}'"
+            ));
+        };
+        if !ref_uri.starts_with("https://") {
+            return Err(format!(
+                "referência imutável inválida para '{required_core}': '{ref_uri}'"
+            ));
+        }
+    }
+
+    let protocols = catalog["protocols"]
+        .as_array()
+        .ok_or_else(|| "protocols ausente no catálogo UCF".to_string())?;
+    if protocols.len() != 138 {
+        return Err(format!(
+            "catálogo UCF deve declarar 138 registros, obtido {}",
+            protocols.len()
+        ));
+    }
+
+    for (idx, rec) in protocols.iter().enumerate() {
+        let pid = rec["protocol_id"].as_str().unwrap_or("<desconhecido>");
+        if rec["authority_binding"]["grants_arkhe_authority"].as_bool() != Some(false) {
+            return Err(format!(
+                "violação UCF-I01 em protocols[{idx}] ('{pid}'): registro não pode conceder autoridade implícita"
+            ));
+        }
+        if rec["authority_binding"]["promotes_protocol_identity_to_arkhe_authority"].as_bool()
+            != Some(false)
+        {
+            return Err(format!(
+                "violação UCF-I01 em protocols[{idx}] ('{pid}'): ProtocolIdentity não pode ser promovida a ArkheAuthority"
+            ));
+        }
+        if rec["authority_binding"]["authority_contract_ref"].as_str() != Some("AOS-AUTH-001") {
+            return Err(format!(
+                "violação de fronteira em '{pid}': authority_contract_ref deve referenciar AOS-AUTH-001"
+            ));
+        }
+        if rec["documentary_state"].as_str() != Some("CLASSIFIED")
+            || rec["conformance_state"].as_str() != Some("NOT_ASSESSED")
+        {
+            return Err(format!(
+                "violação epistêmica em '{pid}': estado inicial deve permanecer CLASSIFIED / NOT_ASSESSED"
+            ));
+        }
+    }
+
+    for case in catalog["iot_telemetry_cases"]
+        .as_array()
+        .ok_or_else(|| "iot_telemetry_cases ausente".to_string())?
+    {
+        let cid = case["case_id"].as_str().unwrap_or("<desconhecido>");
+        if case["grants_arkhe_authority"].as_bool() != Some(false)
+            || case["collapses_identity_binding"].as_bool() != Some(false)
+            || case["collapses_causality"].as_bool() != Some(false)
+        {
+            return Err(format!(
+                "violação epistêmica/autoridade no caso IoT '{cid}'"
+            ));
+        }
+    }
+
+    for (idx, line) in raw_text.lines().enumerate() {
+        let lower = line.to_lowercase();
+        if (lower.contains("kernel arkhe") || lower.contains("arkhe kernel"))
+            && !has_explicit_terminology_negation(&lower)
+        {
+            return Err(format!(
+                "violação §2.4 na linha {} do catálogo UCF: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+        if line.contains("IMPLEMENTATION_AUTHORIZED") || line.contains("FREEZE_AUTHORIZED") {
+            return Err(format!(
+                "violação epistêmica na linha {} do catálogo UCF: trava revogada sem autorização",
+                idx + 1
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_ucf_protocol_catalog_no_implicit_authority_and_epistemic_locks() {
+    let root = repo_root();
+    let catalog_path = root.join("docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json");
+    let raw = fs::read_to_string(&catalog_path).unwrap_or_else(|err| {
+        panic!(
+            "catálogo normativo obrigatório ausente em {}: {err}",
+            catalog_path.display()
+        )
+    });
+    let catalog: Value = serde_json::from_str(&raw)
+        .unwrap_or_else(|err| panic!("falha ao parsear {}: {err}", catalog_path.display()));
+
+    validate_ucf_protocol_catalog_epistemic_and_authority_guard(&catalog, &raw)
+        .unwrap_or_else(|err| panic!("guarda epistêmico/autoridade do catálogo UCF falhou: {err}"));
+
+    // Caso negativo 1: registro promovendo ProtocolIdentity a ArkheAuthority deve falhar fechado
+    let mut forged_promotion = catalog.clone();
+    forged_promotion["protocols"][42]["authority_binding"]
+        ["promotes_protocol_identity_to_arkhe_authority"] = json!(true);
+    let err_promo =
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_promotion, &raw)
+            .expect_err("promoção de ProtocolIdentity para ArkheAuthority deve falhar fechado");
+    assert!(err_promo.contains("UCF-I01"));
+
+    // Caso negativo 2: registro concedendo autoridade implícita deve falhar fechado
+    let mut forged_grant = catalog.clone();
+    forged_grant["protocols"][10]["authority_binding"]["grants_arkhe_authority"] = json!(true);
+    let err_grant =
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_grant, &raw)
+            .expect_err("concessão implícita de autoridade deve falhar fechado");
+    assert!(err_grant.contains("UCF-I01"));
+
+    // Caso negativo 3: revogação indevida de FREEZE_NOT_AUTHORIZED deve falhar fechado
+    let mut forged_freeze = catalog.clone();
+    forged_freeze["epistemic_header"]["freeze_lock"] = json!("FREEZE_AUTHORIZED");
+    assert!(
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_freeze, &raw).is_err(),
+        "remoção de FREEZE_NOT_AUTHORIZED deve falhar fechado"
+    );
+}
+
+fn valid_proc_lifecycle_payload() -> Value {
+    json!({
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 987654321,
+            "boot_id": "boot-g3-g4-0001",
+            "uid": 1000,
+            "gid": 1000,
+            "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "lineage": {
+            "lineage_id": "lin-root-0001/svc-worker-01",
+            "parent_pid": 1,
+            "trust_domain": "TD4",
+            "capability_inheritance_policy": "EXPLICIT_DELEGATION_ONLY",
+            "implicit_fork_inheritance_allowed": false
+        },
+        "from_state": "CREATED",
+        "to_state": "AUTHENTICATING",
+        "transition_verdict": "ALLOWED",
+        "isolation_controls": {
+            "pid_namespace_isolated": true,
+            "mnt_namespace_isolated": true,
+            "net_namespace_isolated": true,
+            "user_namespace_isolated": true,
+            "fd_cloexec_enforced": true,
+            "seccomp_lsm_active": true
+        },
+        "denial_reason_codes": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+    })
+}
+
+fn valid_mem_governance_payload() -> Value {
+    json!({
+        "schema_version": "aos.mem.governance.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "allocation_id": "mem-alloc-g3-g4-0001",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 987654321,
+            "boot_id": "boot-g3-g4-0001",
+            "uid": 1000,
+            "gid": 1000,
+            "binary_hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        },
+        "cgroups_v2": {
+            "cgroup_version": "v2",
+            "cgroup_path": "/sys/fs/cgroup/arkhe.slice/td4-worker-01",
+            "memory_max_bytes": 268435456,
+            "memory_high_bytes": 201326592,
+            "memory_swap_max_bytes": 0,
+            "oom_group_enabled": true,
+            "containment_reserve_bytes": 16777216
+        },
+        "wx_policy": {
+            "wx_enforced": true,
+            "writable_and_executable_allowed": false,
+            "jit_carveout_allowed": false,
+            "nx_bit_enforced": true,
+            "aslr_enforced": true,
+            "guard_pages_enabled": true
+        },
+        "secret_memory_hygiene": {
+            "zeroize_on_free": true,
+            "zeroize_on_exit": true,
+            "stale_page_zeroing_enforced": true,
+            "mlock_secrets": true,
+            "swap_forbidden_for_secrets": true,
+            "core_dump_disabled": true
+        },
+        "mapping_request": {
+            "region_kind": "CODE",
+            "readable": true,
+            "writable": false,
+            "executable": true,
+            "size_bytes": 65536,
+            "shared_across_domains": false
+        },
+        "verdict": "GRANTED",
+        "violation_codes": [],
+        "evaluated_at_monotonic_ns": 1000500000,
+        "evidence_digest": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+    })
+}
+
+/// Ondas 2–4 (Gates G3–G6): guarda consumidora fail-closed dos contratos de substrato
+/// e evidência. Onda 2 cobre `AOS-PROC-001` e `AOS-MEM-001` (Gates G3–G4) com fixtures
+/// positivas e negativas `AOS-FX-001..016` (níveis `T0–T2`), validação recursiva de
+/// `additionalProperties: false`, 13 estados de processo, paridade de `process_start_identity`,
+/// invariantes `AOS-MEM-I01..I08`, limites `cgroups v2`, `W^X` e limpeza de segredos.
+#[test]
+fn test_aos_substrate_and_evidence_contracts_fail_closed() {
+    let proc_schema = load_contract_schema("docs/contracts/AOS-PROC-001.schema.json");
+    let mem_schema = load_contract_schema("docs/contracts/AOS-MEM-001.schema.json");
+    let auth_schema = load_contract_schema("docs/contracts/AOS-AUTH-001.schema.json");
+
+    // 1. Invariantes estruturais, metadados epistêmicos e fechamento recursivo (Draft 2020-12).
+    for (name, schema) in [("AOS-PROC-001", &proc_schema), ("AOS-MEM-001", &mem_schema)] {
+        assert_eq!(
+            schema.get("$schema").and_then(Value::as_str),
+            Some(JSON_SCHEMA_DRAFT_2020_12),
+            "{name} deve declarar JSON Schema Draft 2020-12"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/contract_id")
+                .and_then(Value::as_str),
+            Some(name)
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/epistemic_status")
+                .and_then(Value::as_str),
+            Some("SPECIFIED_DRAFT"),
+            "{name} deve permanecer SPECIFIED_DRAFT (AOS-I20)"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/implementation_status")
+                .and_then(Value::as_str),
+            Some("NOT_AUTHORIZED"),
+            "{name} deve preservar IMPLEMENTATION = NOT_AUTHORIZED"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/freeze_status")
+                .and_then(Value::as_str),
+            Some("FREEZE_NOT_AUTHORIZED"),
+            "{name} deve preservar FREEZE = NOT_AUTHORIZED"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/substrate")
+                .and_then(Value::as_str),
+            Some("ARKHE-OS / LINUX-KERNEL-SUBSTRATE"),
+            "{name} deve declarar o substrato canônico §2.4"
+        );
+        let microkernel_note = schema
+            .pointer("/x-aos-contract/future_microkernel_research")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        assert!(
+            microkernel_note.contains("seL4") && microkernel_note.contains("AOS-MICROKERNEL"),
+            "{name} deve manter seL4 fora de escopo em AOS-MICROKERNEL"
+        );
+        assert_all_object_nodes_closed(schema, name);
+    }
+
+    // 2. Paridade de `process_start_identity` com `AOS-AUTH-001.schema.json` e cobertura dos 13 estados.
+    let auth_psi_required: BTreeSet<&str> = auth_schema
+        .pointer("/$defs/ProcessStartIdentity/required")
+        .and_then(Value::as_array)
+        .expect("AOS-AUTH-001 deve declarar $defs/ProcessStartIdentity/required")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for (name, schema) in [("AOS-PROC-001", &proc_schema), ("AOS-MEM-001", &mem_schema)] {
+        let psi_required: BTreeSet<&str> = schema
+            .pointer("/properties/process_start_identity/required")
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("{name} deve declarar process_start_identity.required"))
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            psi_required, auth_psi_required,
+            "{name}: process_start_identity.required deve ter paridade exata com AOS-AUTH-001"
+        );
+    }
+
+    let expected_proc_states: BTreeSet<&str> = [
+        "CREATED",
+        "AUTHENTICATING",
+        "READY",
+        "RUNNING",
+        "BLOCKED",
+        "SLEEPING",
+        "SUSPENDED",
+        "QUARANTINED",
+        "CONTAINED",
+        "STOPPING",
+        "ZOMBIE",
+        "TERMINATED",
+        "REAPED",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(expected_proc_states.len(), 13);
+    for pointer in [
+        "/properties/from_state/enum",
+        "/properties/to_state/enum",
+        "/x-aos-contract/process_states",
+    ] {
+        let actual: BTreeSet<&str> = proc_schema
+            .pointer(pointer)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("AOS-PROC-001 deve declarar array em {pointer}"))
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            actual, expected_proc_states,
+            "AOS-PROC-001 {pointer} deve enumerar exatamente os 13 estados canônicos"
+        );
+    }
+
+    let mem_invariants: BTreeSet<&str> = mem_schema
+        .pointer("/x-aos-contract/invariants")
+        .and_then(Value::as_array)
+        .expect("AOS-MEM-001 deve declarar x-aos-contract.invariants")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for inv in [
+        "AOS-MEM-I01",
+        "AOS-MEM-I02",
+        "AOS-MEM-I03",
+        "AOS-MEM-I04",
+        "AOS-MEM-I05",
+        "AOS-MEM-I06",
+        "AOS-MEM-I07",
+        "AOS-MEM-I08",
+    ] {
+        assert!(
+            mem_invariants.contains(inv),
+            "AOS-MEM-001 deve declarar o invariante obrigatório {inv}"
+        );
+    }
+
+    // 3. Fixtures positivas e negativas AOS-PROC-001: AOS-FX-001..008 (T0–T2).
+    // AOS-FX-001 (T0): transição canônica CREATED -> AUTHENTICATING aceita.
+    let fx001 = valid_proc_lifecycle_payload();
+    validate_against_schema(&proc_schema, &fx001, "AOS-FX-001:created_to_authenticating")
+        .expect("AOS-FX-001: transição CREATED -> AUTHENTICATING deve ser aceita");
+
+    // AOS-FX-002 (T0): transições canônicas AUTHENTICATING -> READY e READY -> RUNNING aceitas.
+    let mut fx002_ready = valid_proc_lifecycle_payload();
+    fx002_ready["from_state"] = json!("AUTHENTICATING");
+    fx002_ready["to_state"] = json!("READY");
+    validate_against_schema(&proc_schema, &fx002_ready, "AOS-FX-002:auth_to_ready")
+        .expect("AOS-FX-002: transição AUTHENTICATING -> READY deve ser aceita");
+
+    let mut fx002_running = valid_proc_lifecycle_payload();
+    fx002_running["from_state"] = json!("READY");
+    fx002_running["to_state"] = json!("RUNNING");
+    validate_against_schema(&proc_schema, &fx002_running, "AOS-FX-002:ready_to_running")
+        .expect("AOS-FX-002: transição READY -> RUNNING com isolamento ativo deve ser aceita");
+
+    // AOS-FX-003 (T1): campo desconhecido na raiz ou em subobjeto rejeitado (additionalProperties: false).
+    let mut fx003_root = valid_proc_lifecycle_payload();
+    fx003_root["campo_desconhecido"] = json!(true);
+    assert!(
+        validate_against_schema(&proc_schema, &fx003_root, "AOS-FX-003:extra_root").is_err(),
+        "AOS-FX-003: campo desconhecido na raiz de AOS-PROC-001 deve ser rejeitado"
+    );
+    let mut fx003_nested = valid_proc_lifecycle_payload();
+    fx003_nested["process_start_identity"]["extra_token"] = json!("forged");
+    assert!(
+        validate_against_schema(&proc_schema, &fx003_nested, "AOS-FX-003:extra_psi").is_err(),
+        "AOS-FX-003: campo desconhecido em process_start_identity deve ser rejeitado"
+    );
+
+    // AOS-FX-004 (T1): estado fora dos 13 estados canônicos rejeitado.
+    let mut fx004_bad_state = valid_proc_lifecycle_payload();
+    fx004_bad_state["to_state"] = json!("UNRESTRICTED_ROOT");
+    assert!(
+        validate_against_schema(&proc_schema, &fx004_bad_state, "AOS-FX-004:invalid_state")
+            .is_err(),
+        "AOS-FX-004: estado fora dos 13 estados canônicos deve ser rejeitado"
+    );
+
+    // AOS-FX-005 (T1): herança implícita em fork e salto CREATED -> RUNNING rejeitados.
+    let mut fx005_fork = valid_proc_lifecycle_payload();
+    fx005_fork["lineage"]["implicit_fork_inheritance_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(&proc_schema, &fx005_fork, "AOS-FX-005:implicit_fork").is_err(),
+        "AOS-FX-005: implicit_fork_inheritance_allowed == true deve ser rejeitado"
+    );
+    let mut fx005_bypass = valid_proc_lifecycle_payload();
+    fx005_bypass["from_state"] = json!("CREATED");
+    fx005_bypass["to_state"] = json!("RUNNING");
+    assert!(
+        validate_against_schema(&proc_schema, &fx005_bypass, "AOS-FX-005:created_to_running")
+            .is_err(),
+        "AOS-FX-005: salto CREATED -> RUNNING sem AUTHENTICATING deve ser rejeitado"
+    );
+
+    // AOS-FX-006 (T1): process_start_identity inválido (pid == 0 ou binary_hash inválido) rejeitado.
+    let mut fx006_pid0 = valid_proc_lifecycle_payload();
+    fx006_pid0["process_start_identity"]["pid"] = json!(0);
+    assert!(
+        validate_against_schema(&proc_schema, &fx006_pid0, "AOS-FX-006:pid_zero").is_err(),
+        "AOS-FX-006: pid == 0 em process_start_identity deve ser rejeitado"
+    );
+    let mut fx006_hash = valid_proc_lifecycle_payload();
+    fx006_hash["process_start_identity"]["binary_hash"] = json!("not-a-sha256");
+    assert!(
+        validate_against_schema(&proc_schema, &fx006_hash, "AOS-FX-006:bad_binary_hash").is_err(),
+        "AOS-FX-006: binary_hash fora do padrão sha256 deve ser rejeitado"
+    );
+
+    // AOS-FX-007 (T2): transições proibidas de contenção/término rejeitadas em ALLOWED e aceitas em DENIED com código.
+    for (label, from_st, to_st) in [
+        ("contained_to_running", "CONTAINED", "RUNNING"),
+        ("quarantined_to_ready", "QUARANTINED", "READY"),
+        ("terminated_to_running", "TERMINATED", "RUNNING"),
+        ("reaped_to_created", "REAPED", "CREATED"),
+    ] {
+        let mut forbidden = valid_proc_lifecycle_payload();
+        forbidden["from_state"] = json!(from_st);
+        forbidden["to_state"] = json!(to_st);
+        forbidden["transition_verdict"] = json!("ALLOWED");
+        assert!(
+            validate_against_schema(&proc_schema, &forbidden, &format!("AOS-FX-007:{label}"))
+                .is_err(),
+            "AOS-FX-007: transição proibida {from_st} -> {to_st} não pode ser ALLOWED"
+        );
+    }
+    let mut fx007_denied_ok = valid_proc_lifecycle_payload();
+    fx007_denied_ok["from_state"] = json!("CONTAINED");
+    fx007_denied_ok["to_state"] = json!("RUNNING");
+    fx007_denied_ok["transition_verdict"] = json!("DENIED");
+    fx007_denied_ok["denial_reason_codes"] = json!(["CONTAINMENT_EXIT_FORBIDDEN"]);
+    validate_against_schema(&proc_schema, &fx007_denied_ok, "AOS-FX-007:denied_explicit")
+        .expect("AOS-FX-007: negação explícita com denial_reason_codes deve ser aceita");
+
+    // AOS-FX-008 (T2): RUNNING sem FD CLOEXEC / seccomp+LSM ou substrato inválido rejeitados.
+    let mut fx008_no_cloexec = fx002_running.clone();
+    fx008_no_cloexec["isolation_controls"]["fd_cloexec_enforced"] = json!(false);
+    assert!(
+        validate_against_schema(&proc_schema, &fx008_no_cloexec, "AOS-FX-008:no_cloexec").is_err(),
+        "AOS-FX-008: transição ALLOWED -> RUNNING sem fd_cloexec_enforced deve ser rejeitada"
+    );
+    let mut fx008_no_seccomp = fx002_running;
+    fx008_no_seccomp["isolation_controls"]["seccomp_lsm_active"] = json!(false);
+    assert!(
+        validate_against_schema(&proc_schema, &fx008_no_seccomp, "AOS-FX-008:no_seccomp").is_err(),
+        "AOS-FX-008: transição ALLOWED -> RUNNING sem seccomp_lsm_active deve ser rejeitada"
+    );
+    let mut fx008_bad_substrate = valid_proc_lifecycle_payload();
+    fx008_bad_substrate["substrate"] = json!("Kernel Arkhe");
+    assert!(
+        validate_against_schema(
+            &proc_schema,
+            &fx008_bad_substrate,
+            "AOS-FX-008:bad_substrate"
+        )
+        .is_err(),
+        "AOS-FX-008: substrato fora da regra §2.4 deve ser rejeitado"
+    );
+
+    // 4. Fixtures positivas e negativas AOS-MEM-001: AOS-FX-009..016 (T0–T2).
+    // AOS-FX-009 (T0): mapeamento CODE (R+X, W=false) com cgroups v2, W^X e higiene de segredos aceito.
+    let fx009 = valid_mem_governance_payload();
+    validate_against_schema(&mem_schema, &fx009, "AOS-FX-009:code_rx_granted")
+        .expect("AOS-FX-009: mapeamento CODE R+X conforme deve ser aceito");
+
+    // AOS-FX-010 (T0): mapeamento SECRET_VAULT (R+W, X=false, swap=0, mlock=true) aceito.
+    let mut fx010_secret = valid_mem_governance_payload();
+    fx010_secret["mapping_request"]["region_kind"] = json!("SECRET_VAULT");
+    fx010_secret["mapping_request"]["writable"] = json!(true);
+    fx010_secret["mapping_request"]["executable"] = json!(false);
+    validate_against_schema(
+        &mem_schema,
+        &fx010_secret,
+        "AOS-FX-010:secret_vault_granted",
+    )
+    .expect("AOS-FX-010: mapeamento SECRET_VAULT com swap=0 e mlock=true deve ser aceito");
+
+    // AOS-FX-011 (T1): campo desconhecido na raiz ou em wx_policy rejeitado (additionalProperties: false).
+    let mut fx011_root = valid_mem_governance_payload();
+    fx011_root["bypass_memory_guard"] = json!(true);
+    assert!(
+        validate_against_schema(&mem_schema, &fx011_root, "AOS-FX-011:extra_root").is_err(),
+        "AOS-FX-011: campo desconhecido na raiz de AOS-MEM-001 deve ser rejeitado"
+    );
+    let mut fx011_nested = valid_mem_governance_payload();
+    fx011_nested["wx_policy"]["allow_rwx_debug"] = json!(true);
+    assert!(
+        validate_against_schema(&mem_schema, &fx011_nested, "AOS-FX-011:extra_wx").is_err(),
+        "AOS-FX-011: campo desconhecido em wx_policy deve ser rejeitado"
+    );
+
+    // AOS-FX-012 (T1): violação W^X (writable && executable) nunca pode ser GRANTED; DENIED com WX_VIOLATION aceito.
+    let mut fx012_wx_grant = valid_mem_governance_payload();
+    fx012_wx_grant["mapping_request"]["writable"] = json!(true);
+    fx012_wx_grant["mapping_request"]["executable"] = json!(true);
+    assert!(
+        validate_against_schema(&mem_schema, &fx012_wx_grant, "AOS-FX-012:wx_granted").is_err(),
+        "AOS-FX-012 (AOS-MEM-I02): mapeamento W+X não pode ser GRANTED"
+    );
+    let mut fx012_wx_denied = fx012_wx_grant;
+    fx012_wx_denied["verdict"] = json!("DENIED");
+    fx012_wx_denied["violation_codes"] = json!(["WX_VIOLATION"]);
+    validate_against_schema(&mem_schema, &fx012_wx_denied, "AOS-FX-012:wx_denied")
+        .expect("AOS-FX-012: negação explícita de violação W^X deve ser aceita");
+
+    // AOS-FX-013 (T1): cgroups v1 ou oom_group_enabled == false em GRANTED rejeitados (AOS-MEM-I03).
+    let mut fx013_v1 = valid_mem_governance_payload();
+    fx013_v1["cgroups_v2"]["cgroup_version"] = json!("v1");
+    assert!(
+        validate_against_schema(&mem_schema, &fx013_v1, "AOS-FX-013:cgroups_v1").is_err(),
+        "AOS-FX-013 (AOS-MEM-I03): cgroups v1 deve ser rejeitado"
+    );
+    let mut fx013_no_oom = valid_mem_governance_payload();
+    fx013_no_oom["cgroups_v2"]["oom_group_enabled"] = json!(false);
+    assert!(
+        validate_against_schema(&mem_schema, &fx013_no_oom, "AOS-FX-013:no_oom_group").is_err(),
+        "AOS-FX-013 (AOS-MEM-I03): GRANTED sem oom_group_enabled deve ser rejeitado"
+    );
+
+    // AOS-FX-014 (T2): desativação de zeroize_on_free, stale_page_zeroing ou core_dump_disabled rejeitada (AOS-MEM-I04/I05).
+    for field in [
+        "zeroize_on_free",
+        "stale_page_zeroing_enforced",
+        "core_dump_disabled",
+    ] {
+        let mut fx014 = valid_mem_governance_payload();
+        fx014["secret_memory_hygiene"][field] = json!(false);
+        assert!(
+            validate_against_schema(&mem_schema, &fx014, &format!("AOS-FX-014:{field}")).is_err(),
+            "AOS-FX-014 (AOS-MEM-I04/I05): GRANTED com {field} == false deve ser rejeitado"
+        );
+    }
+
+    // AOS-FX-015 (T2): SECRET_VAULT com swap > 0 ou mlock == false em GRANTED rejeitado (AOS-MEM-I05).
+    let mut fx015_swap = fx010_secret.clone();
+    fx015_swap["cgroups_v2"]["memory_swap_max_bytes"] = json!(4096);
+    assert!(
+        validate_against_schema(&mem_schema, &fx015_swap, "AOS-FX-015:secret_swap").is_err(),
+        "AOS-FX-015 (AOS-MEM-I05): SECRET_VAULT com memory_swap_max_bytes > 0 deve ser rejeitado"
+    );
+    let mut fx015_mlock = fx010_secret;
+    fx015_mlock["secret_memory_hygiene"]["mlock_secrets"] = json!(false);
+    assert!(
+        validate_against_schema(&mem_schema, &fx015_mlock, "AOS-FX-015:secret_no_mlock").is_err(),
+        "AOS-FX-015 (AOS-MEM-I05): SECRET_VAULT sem mlock_secrets deve ser rejeitado"
+    );
+
+    // AOS-FX-016 (T2): falha silenciosa (OOM_CONTAINED sem violation_codes) rejeitada; com código explícito aceita (AOS-MEM-I08).
+    let mut fx016_silent_oom = valid_mem_governance_payload();
+    fx016_silent_oom["verdict"] = json!("OOM_CONTAINED");
+    fx016_silent_oom["violation_codes"] = json!([]);
+    assert!(
+        validate_against_schema(&mem_schema, &fx016_silent_oom, "AOS-FX-016:silent_oom").is_err(),
+        "AOS-FX-016 (AOS-MEM-I08): OOM_CONTAINED sem violation_codes deve ser rejeitado"
+    );
+    let mut fx016_explicit_oom = fx016_silent_oom;
+    fx016_explicit_oom["violation_codes"] = json!(["CGROUP_LIMIT_EXCEEDED"]);
+    validate_against_schema(&mem_schema, &fx016_explicit_oom, "AOS-FX-016:explicit_oom")
+        .expect("AOS-FX-016: OOM_CONTAINED com violation_codes explícito deve ser aceito");
+
+    // 5. Sincronização com docs/ARKHE-OS-V0.1-BASELINE.md (Onda 2 fechada; Ondas 3–4 pendentes).
+    let baseline = fs::read_to_string(repo_root().join("docs/ARKHE-OS-V0.1-BASELINE.md"))
+        .expect("docs/ARKHE-OS-V0.1-BASELINE.md deve existir");
+    assert!(
+        baseline.contains("docs/contracts/AOS-PROC-001.schema.json"),
+        "baseline deve referenciar docs/contracts/AOS-PROC-001.schema.json"
+    );
+    assert!(
+        baseline.contains("docs/contracts/AOS-MEM-001.schema.json"),
+        "baseline deve referenciar docs/contracts/AOS-MEM-001.schema.json"
+    );
+    assert!(
+        !baseline.contains("Pendente (Onda 2)"),
+        "baseline não deve manter marcadores 'Pendente (Onda 2)' após publicação dos schemas"
+    );
 }

@@ -1025,3 +1025,74 @@ def test_exposed_safety_and_stage_booleans_reject_when_unsafe(
     assert report is not None and report["passed"] is False
     codes = {v["code"] for v in report["violations"]}
     assert expected_code in codes
+
+
+def test_fail_closed_float_boundary_rounding(tmp_path: Path) -> None:
+    """Fronteiras superiores de LiPo em mV e piso de TWR inteiro nunca arredondam para dentro."""
+    # 1. Tensão mínima 4201 mV (> 4200 mV) deve falhar na Trava L5.
+    high_min_v = _make_5in_6s_freestyle_manifest()
+    high_min_v["lipo_preflight"]["min_cell_voltage_mv"] = 4201
+    rc, report, _ = _run_cli(tmp_path, high_min_v, "min_v_4201mv.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(
+        v["code"] == "LIPO_ABOVE_ABSOLUTE_MAX"
+        and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+        for v in report["violations"]
+    )
+
+    # 2. Tensão de pouso 3701 mV (> 3700 mV) deve falhar na Trava L5.
+    bad_landing = _make_5in_6s_freestyle_manifest()
+    bad_landing["lipo_preflight"]["landing_cell_voltage_mv"] = 3701
+    rc, report, _ = _run_cli(tmp_path, bad_landing, "landing_3701mv.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(
+        v["code"] == "LIPO_LANDING_VOLTAGE_OUT_OF_RANGE"
+        and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+        for v in report["violations"]
+    )
+
+    # 3. Tensão de armazenamento 3851 mV (> 3850 mV) deve falhar na Trava L5.
+    bad_storage = _make_5in_6s_freestyle_manifest()
+    bad_storage["lipo_preflight"]["storage_cell_voltage_mv"] = 3851
+    rc, report, _ = _run_cli(tmp_path, bad_storage, "storage_3851mv.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(
+        v["code"] == "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"
+        and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+        for v in report["violations"]
+    )
+
+    # 4. Horas de simulador 0 deve falhar na Etapa 8.
+    zero_sim = _make_5in_6s_freestyle_manifest()
+    zero_sim["lipo_preflight"]["simulator_hours_completed"] = 0
+    rc, report, _ = _run_cli(tmp_path, zero_sim, "sim_0h.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(v["code"] == "SIMULATOR_PREFLIGHT_REQUIRED" for v in report["violations"])
+
+    # 5. TWR 1999m (4 * 4999 / 10000 = 1.9996:1 < 2.0:1) nunca arredonda para 2000m.
+    low_twr = _make_7in_6s_lr_manifest()
+    low_twr["powertrain"]["all_up_weight_grams"] = 10000
+    low_twr["powertrain"]["max_thrust_per_motor_grams"] = 4999
+    rc, report, _ = _run_cli(tmp_path, low_twr, "twr_1999m.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert report["twr_milli"] == 1999
+    assert any(v["code"] == "THRUST_TO_WEIGHT_BELOW_MINIMUM" for v in report["violations"])
+
+
+def test_tiny_whoop_rejects_5inch_frame(tmp_path: Path) -> None:
+    """Classe tiny_whoop deve rejeitar frame_size_inches incoerente (ex.: 5.0 polegadas)."""
+    payload = _make_tiny_whoop_1s_manifest()
+    payload["bom"]["frame_size_inches"] = 5.0
+    rc, report, _ = _run_cli(tmp_path, payload, "tiny_whoop_5in.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(
+        v["stage"] == PipelineStage.STAGE_2_FRAME_AND_VIDEO.value
+        and v["code"] == "FRAME_SIZE_CLASS_MISMATCH"
+        for v in report["violations"]
+    )

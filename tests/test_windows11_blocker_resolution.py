@@ -31,6 +31,26 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md")
 MANIFEST_REL_PATH = Path("docs/contracts/windows11-blockers-status-v0.1.json")
 CATALOG_REL_PATH = Path("docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md")
+ORACLE_SCHEMA_REL_PATH = Path("docs/contracts/windows11-host-guest-oracle-v0.3.schema.json")
+
+CANONICAL_ORACLE_16_FIELDS: tuple[str, ...] = (
+    "schema_version",
+    "contract_id",
+    "evidence_origin",
+    "test_case_id",
+    "environment_id",
+    "surface",
+    "direction",
+    "operation_id",
+    "decision",
+    "protected_effect_executed",
+    "protected_effect_count",
+    "protected_effect_outcome",
+    "quarantine_state",
+    "reason_code",
+    "fail_closed_preserved",
+    "execution_status",
+)
 
 # --- Constantes do protocolo normativo ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1 ---
 
@@ -152,6 +172,7 @@ REQUIRED_BLOCKER_KEYS: frozenset[str] = frozenset(
     {
         "id",
         "status",
+        "resolution_blocker_refs",
         "summary",
         "associated_locks",
         "resolution_condition",
@@ -159,6 +180,18 @@ REQUIRED_BLOCKER_KEYS: frozenset[str] = frozenset(
         "evidence_ref",
     }
 )
+
+EXPECTED_BLOCKER_RESOLUTION_REFS: dict[str, tuple[str, ...]] = {
+    "CAT-B01": ("W11-BR-01", "W11-BR-02"),
+    "CAT-B02": ("W11-BR-02",),
+    "CAT-B03": ("W11-BR-03", "W11-BR-04"),
+    "CAT-B04": ("W11-BR-03", "W11-BR-04"),
+    "CAT-B05": ("W11-BR-05", "W11-BR-06", "W11-BR-07"),
+    "CAT-B06": ("W11-BR-08",),
+    "CAT-B07": ("W11-BR-05", "W11-BR-06", "W11-BR-07", "W11-BR-09"),
+    "CAT-B08": ("W11-BR-09",),
+    "CAT-B09": ("W11-BR-09",),
+}
 
 EXPECTED_EPISTEMIC_LOCKS: dict[str, str] = {
     "E1_G_BINARY_HASHES": "HASH_PENDING",
@@ -302,7 +335,7 @@ def validate_windows11_blocker_resolution_contract(repo_root: Path) -> None:
             f"encontrados {state_names}"
         )
 
-    # Oráculo fechado de exatamente 16 campos para CAT-T001..T020 e HG-AT-001..036
+    # Oráculo fechado de exatamente 16 campos canônicos para CAT-T001..T020 e HG-AT-001..036
     try:
         oracle_rows = _extract_marked_table_rows(content, "W11-ORACLE-16-FIELDS")
     except ValueError as exc:
@@ -311,6 +344,12 @@ def validate_windows11_blocker_resolution_contract(repo_root: Path) -> None:
     if len(oracle_rows) != 16:
         errors.append(
             f"oráculo de execução deve ter exatamente 16 campos, encontrados {len(oracle_rows)}"
+        )
+    oracle_field_names = [row[1].strip("`") for row in oracle_rows if len(row) > 1]
+    if oracle_field_names != list(CANONICAL_ORACLE_16_FIELDS):
+        errors.append(
+            f"campos do oráculo esperados {list(CANONICAL_ORACLE_16_FIELDS)}, "
+            f"encontrados {oracle_field_names}"
         )
 
     # Aprovação separada e explícita de E1-G, E1-H e E1-X (todas NOT_APPROVED)
@@ -481,17 +520,27 @@ def test_fails_closed_when_blocker_marked_closed_prematurely(tmp_path: Path) -> 
 
 
 def test_fails_closed_when_oracle_field_removed(tmp_path: Path) -> None:
-    """Remover um dos 16 campos do oráculo de evidência deve falhar na checagem de contagem."""
+    """Remover um dos 16 campos canônicos do oráculo de evidência deve falhar fechado."""
     contract_copy = _clone_contract_to_tmp(tmp_path)
     original = contract_copy.read_text(encoding="utf-8")
-    tampered = "\n".join(
-        line for line in original.splitlines() if "`verifier_attestation_ref`" not in line
-    )
+    tampered = "\n".join(line for line in original.splitlines() if "`execution_status`" not in line)
     assert tampered != original
     contract_copy.write_text(tampered, encoding="utf-8")
 
     with pytest.raises(ValueError, match="exatamente 16 campos"):
         validate_windows11_blocker_resolution_contract(tmp_path)
+
+
+def test_cross_contract_parity_with_windows11_oracle_schema() -> None:
+    """Garante paridade 1-para-1 de W11-ORACLE-16-FIELDS com windows11-host-guest-oracle-v0.3.schema.json."""
+    content = (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    oracle_rows = _extract_marked_table_rows(content, "W11-ORACLE-16-FIELDS")
+    doc_fields = [row[1].strip("`") for row in oracle_rows if len(row) > 1]
+
+    schema = json.loads((REPO_ROOT / ORACLE_SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    assert doc_fields == list(CANONICAL_ORACLE_16_FIELDS)
+    assert schema["required"] == doc_fields
+    assert list(schema["properties"].keys()) == doc_fields
 
 
 def test_fails_closed_when_surface_approved_prematurely(tmp_path: Path) -> None:
@@ -601,26 +650,36 @@ def validate_windows11_blockers_status_manifest(repo_root: Path) -> dict[str, An
             f"environment_lock_status deve ser 'NOT_GENERATED', obtido "
             f"{manifest.get('environment_lock_status')!r}"
         )
-    if manifest.get("stage") != "PR1_MINIMAL_BLOCKERS_STATUS_MANIFEST":
+    if manifest.get("stage") != "PR2_BLOCKER_RESOLUTION_LINKED":
         errors.append(f"stage divergente: {manifest.get('stage')!r}")
     if manifest.get("consumer_test") != "tests/test_windows11_blocker_resolution.py":
         errors.append(f"consumer_test divergente: {manifest.get('consumer_test')!r}")
 
-    # Escopo diferido explícito para PR2 (procedimentos em VM descartável)
+    # Referência fechada ao protocolo normativo publicado no PR #560 existente em disco
     deferred = manifest.get("deferred_scope")
     if not isinstance(deferred, dict):
         errors.append("seção obrigatória deferred_scope ausente ou inválida")
     else:
-        if deferred.get("target_pr") != "PR2":
+        if deferred.get("target_pr") != "PR2 (#560)":
             errors.append(
-                f"deferred_scope.target_pr deve ser 'PR2', obtido {deferred.get('target_pr')!r}"
+                f"deferred_scope.target_pr deve ser 'PR2 (#560)', "
+                f"obtido {deferred.get('target_pr')!r}"
             )
-        if deferred.get("status") != "DEFERRED_TO_PR2":
+        if deferred.get("status") != "RESOLVED_IN_PR560":
             errors.append(
-                f"deferred_scope.status deve ser 'DEFERRED_TO_PR2', obtido {deferred.get('status')!r}"
+                f"deferred_scope.status deve ser 'RESOLVED_IN_PR560', "
+                f"obtido {deferred.get('status')!r}"
             )
-        if not isinstance(deferred.get("artifact"), str) or not deferred["artifact"].strip():
-            errors.append("deferred_scope.artifact deve ser string não vazia")
+        artifact_ref = deferred.get("artifact")
+        if artifact_ref != CONTRACT_REL_PATH.as_posix():
+            errors.append(
+                f"deferred_scope.artifact deve referenciar exatamente "
+                f"{CONTRACT_REL_PATH.as_posix()!r}, obtido {artifact_ref!r}"
+            )
+        elif not (repo_root / artifact_ref).is_file():
+            errors.append(
+                f"documento referenciado em deferred_scope.artifact ausente em disco: {artifact_ref}"
+            )
         if not isinstance(deferred.get("rationale"), str) or not deferred["rationale"].strip():
             errors.append("deferred_scope.rationale deve ser string não vazia")
 
@@ -715,6 +774,15 @@ def validate_windows11_blockers_status_manifest(repo_root: Path) -> dict[str, An
                     f"obtido {actual_locks!r}"
                 )
 
+            expected_res_refs = EXPECTED_BLOCKER_RESOLUTION_REFS.get(str(blk_id))
+            actual_res_refs = item.get("resolution_blocker_refs")
+            if expected_res_refs is not None and actual_res_refs != list(expected_res_refs):
+                errors.append(
+                    f"bloqueio {blk_id!r} deve vincular "
+                    f"resolution_blocker_refs={list(expected_res_refs)!r}, "
+                    f"obtido {actual_res_refs!r}"
+                )
+
         computed_open_count = compute_win11_blockers_open_count(manifest)
 
     # Métrica automatizada win11-blockers-open-count
@@ -762,10 +830,11 @@ def validate_windows11_blockers_status_manifest(repo_root: Path) -> dict[str, An
 
 
 def _clone_manifest_to_tmp(tmp_path: Path) -> Path:
-    """Cria cópia isolada do manifesto em tmp_path para testes negativos de adulteração."""
+    """Cria cópia isolada do manifesto e do protocolo referenciado em tmp_path."""
     target = tmp_path / MANIFEST_REL_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text((REPO_ROOT / MANIFEST_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8")
+    _clone_contract_to_tmp(tmp_path)
     return target
 
 
@@ -916,11 +985,31 @@ def test_fails_closed_when_manifest_fabricated_sha256_injected(tmp_path: Path) -
 
 
 def test_fails_closed_when_deferred_scope_tampered(tmp_path: Path) -> None:
-    """Alterar o diferimento explícito dos procedimentos em VM descartável deve falhar fechado."""
+    """Alterar a referência fechada ao protocolo de resolução deve falhar fechado."""
     target = _clone_manifest_to_tmp(tmp_path)
     data = json.loads(target.read_text(encoding="utf-8"))
-    data["deferred_scope"]["status"] = "COMPLETED_IN_PR1"
+    data["deferred_scope"]["status"] = "DEFERRED_TO_PR2"
     _write_json(target, data)
 
-    with pytest.raises(ValueError, match="DEFERRED_TO_PR2"):
+    with pytest.raises(ValueError, match="RESOLVED_IN_PR560"):
+        validate_windows11_blockers_status_manifest(tmp_path)
+
+
+def test_fails_closed_when_deferred_scope_artifact_missing_on_disk(tmp_path: Path) -> None:
+    """Ausência em disco do documento referenciado em deferred_scope.artifact deve falhar fechado."""
+    _clone_manifest_to_tmp(tmp_path)
+    (tmp_path / CONTRACT_REL_PATH).unlink()
+
+    with pytest.raises(ValueError, match="ausente em disco"):
+        validate_windows11_blockers_status_manifest(tmp_path)
+
+
+def test_fails_closed_when_resolution_blocker_refs_tampered(tmp_path: Path) -> None:
+    """Adulterar o mapeamento CAT-B01..CAT-B09 -> W11-BR-01..W11-BR-09 deve falhar fechado."""
+    target = _clone_manifest_to_tmp(tmp_path)
+    data = json.loads(target.read_text(encoding="utf-8"))
+    data["blockers"][0]["resolution_blocker_refs"] = ["W11-BR-99"]
+    _write_json(target, data)
+
+    with pytest.raises(ValueError, match="resolution_blocker_refs"):
         validate_windows11_blockers_status_manifest(tmp_path)

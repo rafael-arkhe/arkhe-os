@@ -769,6 +769,7 @@ name = "arkhe-usf"
 version = "0.1.0"
 dependencies = [
  "arkhe-os-wormgraph",
+ "arkhe-pqc-core",
  "blake3",
  "ed25519-dalek 3.0.0",
  "hex",

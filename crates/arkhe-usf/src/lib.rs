@@ -11,6 +11,7 @@
 //! e `F9`: `LAB-05`, `LAB-08`, `LAB-16`, `LAB-17`, `LAB-19`).
 
 pub mod ac_matrix_telemetry;
+pub mod aos_json_c14n_1;
 pub mod c11_registry;
 pub mod canonical;
 pub mod contracts;

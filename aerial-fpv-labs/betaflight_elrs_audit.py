@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 BETAFLIGHT_SERIAL_RX_FUNCTION_BIT = 64
 BETAFLIGHT_MODE_ARM_ID = 0
@@ -23,6 +24,9 @@ BETAFLIGHT_MODE_ANGLE_ID = 1
 BETAFLIGHT_AUX1_CHANNEL_INDEX = 0
 BETAFLIGHT_AUX_MIN_US = 900
 BETAFLIGHT_AUX_MAX_US = 2100
+
+BF_PARSE_ERROR = "BF_PARSE_ERROR"
+ELRS_DUPLICATE_KEY = "ELRS_DUPLICATE_KEY"
 
 _SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _SEMVER_MAJOR_RE = re.compile(r"^v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-+][0-9A-Za-z.-]+)?$")
@@ -40,6 +44,15 @@ _PLAINTEXT_SECRET_KEYS = frozenset(
         "elrs_binding_phrase",
     }
 )
+
+
+class DuplicateJsonKeyError(ValueError):
+    """Erro fail-closed lançado ao detectar chaves JSON duplicadas ou com colisão de caixa."""
+
+    def __init__(self, duplicate_keys: tuple[str, ...]) -> None:
+        self.duplicate_keys = duplicate_keys
+        joined = ", ".join(duplicate_keys)
+        super().__init__(f"Chaves JSON duplicadas ou com colisão case-insensitive: {joined}")
 
 
 class AuditSeverity(str, Enum):
@@ -146,6 +159,7 @@ class ParsedBetaflightDiff:
     aux_rules: tuple[AuxRule, ...] = ()
     settings: Mapping[str, str] = field(default_factory=dict)
     props_off_failsafe_marker: bool = False
+    parse_errors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -161,6 +175,7 @@ class ElrsRadioProfile:
     packet_rate_hz: int | None = None
     aux1_in_all_packets: bool | None = None
     plaintext_secret_detected: bool = False
+    duplicate_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -246,17 +261,46 @@ def _parse_strict_bool(value: object) -> bool | None:
     return None
 
 
+def _strict_object_pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Constrói objeto JSON falhando fechado em chaves duplicadas ou colisão case-insensitive."""
+    result: dict[str, Any] = {}
+    seen_normalized: dict[str, str] = {}
+    duplicates: list[str] = []
+
+    for key, value in pairs:
+        normalized = key.strip().lower()
+        if normalized in seen_normalized:
+            if normalized not in duplicates:
+                duplicates.append(normalized)
+            continue
+        seen_normalized[normalized] = key
+        result[key] = value
+
+    if duplicates:
+        raise DuplicateJsonKeyError(tuple(sorted(duplicates)))
+    return result
+
+
+def load_strict_json(raw: str) -> dict[str, Any]:
+    """Carrega um objeto JSON rejeitando chaves duplicadas ou com colisão case-insensitive."""
+    parsed = json.loads(raw, object_pairs_hook=_strict_object_pairs_hook)
+    if not isinstance(parsed, dict):
+        raise ValueError("O arquivo de perfil de rádio deve conter um objeto JSON.")
+    return parsed
+
+
 def parse_betaflight_diff(diff_text: str) -> ParsedBetaflightDiff:
     """Faz o parsing determinístico de um backup textual ``Betaflight diff all``."""
     features_enabled: set[str] = set()
     features_disabled: set[str] = set()
-    serial_ports: list[SerialPortConfig] = []
+    serial_ports_by_uart: dict[int, SerialPortConfig] = {}
     channel_map: str | None = None
-    aux_rules: list[AuxRule] = []
+    aux_rules_by_slot: dict[int, AuxRule] = {}
     settings: dict[str, str] = {}
     props_off_marker = False
+    parse_errors: list[str] = []
 
-    for raw_line in diff_text.splitlines():
+    for line_no, raw_line in enumerate(diff_text.splitlines(), start=1):
         line = raw_line.strip()
         if not line:
             continue
@@ -277,61 +321,90 @@ def parse_betaflight_diff(diff_text: str) -> ParsedBetaflightDiff:
         tokens = line.split()
         directive = tokens[0].lower()
 
-        if directive == "feature" and len(tokens) >= 2:
+        if directive == "set":
+            parse_errors.append(f"linha {line_no}: diretiva 'set' malformada: {line}")
+            continue
+
+        if directive == "feature":
+            if len(tokens) < 2:
+                parse_errors.append(f"linha {line_no}: diretiva 'feature' incompleta: {line}")
+                continue
             raw_feature = tokens[1].strip().upper()
             if raw_feature.startswith("-"):
                 feat_name = raw_feature[1:]
-                if feat_name:
-                    features_enabled.discard(feat_name)
-                    features_disabled.add(feat_name)
+                if not feat_name:
+                    parse_errors.append(f"linha {line_no}: diretiva 'feature' malformada: {line}")
+                    continue
+                features_enabled.discard(feat_name)
+                features_disabled.add(feat_name)
             elif raw_feature:
                 features_disabled.discard(raw_feature)
                 features_enabled.add(raw_feature)
             continue
 
-        if directive == "serial" and len(tokens) >= 7:
+        if directive == "serial":
+            if len(tokens) < 7:
+                parse_errors.append(
+                    f"linha {line_no}: diretiva 'serial' incompleta (esperados >= 7 tokens): {line}"
+                )
+                continue
             try:
-                serial_ports.append(
-                    SerialPortConfig(
-                        uart_id=int(tokens[1]),
-                        function_mask=int(tokens[2]),
-                        msp_baud=int(tokens[3]),
-                        gps_baud=int(tokens[4]),
-                        telemetry_baud=int(tokens[5]),
-                        blackbox_baud=int(tokens[6]),
-                    )
+                serial_cfg = SerialPortConfig(
+                    uart_id=int(tokens[1]),
+                    function_mask=int(tokens[2]),
+                    msp_baud=int(tokens[3]),
+                    gps_baud=int(tokens[4]),
+                    telemetry_baud=int(tokens[5]),
+                    blackbox_baud=int(tokens[6]),
                 )
             except ValueError:
+                parse_errors.append(
+                    f"linha {line_no}: diretiva 'serial' com inteiros inválidos: {line}"
+                )
                 continue
+            serial_ports_by_uart[serial_cfg.uart_id] = serial_cfg
             continue
 
-        if directive == "map" and len(tokens) >= 2:
+        if directive == "map":
+            if len(tokens) < 2:
+                parse_errors.append(f"linha {line_no}: diretiva 'map' incompleta: {line}")
+                continue
             channel_map = tokens[1].strip().upper()
             continue
 
-        if directive == "aux" and len(tokens) >= 6:
+        if directive == "aux":
+            if len(tokens) < 6:
+                parse_errors.append(
+                    f"linha {line_no}: diretiva 'aux' incompleta (esperados >= 6 tokens): {line}"
+                )
+                continue
             try:
-                aux_rules.append(
-                    AuxRule(
-                        slot_index=int(tokens[1]),
-                        mode_id=int(tokens[2]),
-                        aux_channel=int(tokens[3]),
-                        range_start=int(tokens[4]),
-                        range_end=int(tokens[5]),
-                    )
+                aux_rule = AuxRule(
+                    slot_index=int(tokens[1]),
+                    mode_id=int(tokens[2]),
+                    aux_channel=int(tokens[3]),
+                    range_start=int(tokens[4]),
+                    range_end=int(tokens[5]),
                 )
             except ValueError:
+                parse_errors.append(
+                    f"linha {line_no}: diretiva 'aux' com inteiros inválidos: {line}"
+                )
                 continue
+            aux_rules_by_slot[aux_rule.slot_index] = aux_rule
             continue
 
     return ParsedBetaflightDiff(
         features_enabled=frozenset(features_enabled),
         features_disabled=frozenset(features_disabled),
-        serial_ports=tuple(serial_ports),
+        serial_ports=tuple(
+            serial_ports_by_uart[uart_id] for uart_id in sorted(serial_ports_by_uart)
+        ),
         channel_map=channel_map,
-        aux_rules=tuple(aux_rules),
+        aux_rules=tuple(aux_rules_by_slot[slot_idx] for slot_idx in sorted(aux_rules_by_slot)),
         settings=MappingProxyType(settings),
         props_off_failsafe_marker=props_off_marker,
+        parse_errors=tuple(parse_errors),
     )
 
 
@@ -340,15 +413,24 @@ def parse_elrs_profile(data: Mapping[str, object]) -> ElrsRadioProfile:
 
     Qualquer chave associada a segredo em texto claro (ex.: ``binding_phrase``) é
     sinalizada via ``plaintext_secret_detected=True`` sem jamais copiar ou registrar
-    o valor do segredo em memória ou logs.
+    o valor do segredo em memória ou logs. Colisões *case-insensitive* entre chaves
+    são registradas em ``duplicate_keys`` para bloqueio fail-closed.
     """
-    normalized_keys = {str(key).strip().lower() for key in data}
-    plaintext_detected = any(secret_key in normalized_keys for secret_key in _PLAINTEXT_SECRET_KEYS)
+    plaintext_detected = False
+    seen_keys: set[str] = set()
+    duplicate_keys: list[str] = []
 
     # Normaliza o acesso por chave sem reter valores de chaves de segredo em texto claro.
     lookup: dict[str, object] = {}
     for key, value in data.items():
         lower_key = str(key).strip().lower()
+        if lower_key in _PLAINTEXT_SECRET_KEYS:
+            plaintext_detected = True
+        if lower_key in seen_keys:
+            if lower_key not in duplicate_keys:
+                duplicate_keys.append(lower_key)
+            continue
+        seen_keys.add(lower_key)
         if lower_key in _PLAINTEXT_SECRET_KEYS:
             continue
         lookup[lower_key] = value
@@ -366,6 +448,7 @@ def parse_elrs_profile(data: Mapping[str, object]) -> ElrsRadioProfile:
         packet_rate_hz=_parse_strict_int(lookup.get("packet_rate_hz")),
         aux1_in_all_packets=_parse_strict_bool(lookup.get("aux1_in_all_packets")),
         plaintext_secret_detected=plaintext_detected,
+        duplicate_keys=tuple(sorted(duplicate_keys)),
     )
 
 
@@ -377,6 +460,21 @@ def _audit_betaflight(
 ) -> tuple[list[AuditFinding], dict[str, object]]:
     """Executa todas as verificações fail-closed da Etapa 5 (Betaflight)."""
     findings: list[AuditFinding] = []
+
+    if parsed.parse_errors:
+        findings.append(
+            AuditFinding(
+                rule_id=BF_PARSE_ERROR,
+                scope="betaflight",
+                severity=AuditSeverity.ERROR,
+                message=(
+                    "Foram detectadas diretivas malformadas no backup Betaflight diff all "
+                    "(modo fail-closed)."
+                ),
+                expected="todas as diretivas Betaflight bem formadas",
+                observed="; ".join(parsed.parse_errors),
+            )
+        )
 
     rx_serial_enabled = "RX_SERIAL" in parsed.features_enabled
     if policy.require_rx_serial_feature and not rx_serial_enabled:
@@ -546,6 +644,7 @@ def _audit_betaflight(
         "angle_mode_configured": has_angle_mode,
         "failsafe_procedure": failsafe_procedure,
         "props_off_failsafe_verified": bool(effective_props_off),
+        "parse_errors": list(parsed.parse_errors),
     }
     return findings, summary
 
@@ -556,6 +655,21 @@ def _audit_elrs(
 ) -> tuple[list[AuditFinding], dict[str, object]]:
     """Executa todas as verificações fail-closed da Etapa 6 (EdgeTX & ExpressLRS)."""
     findings: list[AuditFinding] = []
+
+    if profile.duplicate_keys:
+        findings.append(
+            AuditFinding(
+                rule_id=ELRS_DUPLICATE_KEY,
+                scope="elrs",
+                severity=AuditSeverity.ERROR,
+                message=(
+                    "Detectadas chaves JSON duplicadas ou com colisão case-insensitive "
+                    "no perfil EdgeTX/ExpressLRS."
+                ),
+                expected="chaves únicas (case-insensitive)",
+                observed=", ".join(profile.duplicate_keys),
+            )
+        )
 
     expected_rf = policy.expected_internal_rf.strip().upper()
     if profile.internal_rf != expected_rf:
@@ -691,6 +805,7 @@ def _audit_elrs(
         "plaintext_secret_detected": profile.plaintext_secret_detected,
         "packet_rate_hz": profile.packet_rate_hz,
         "aux1_in_all_packets": profile.aux1_in_all_packets,
+        "duplicate_keys": list(profile.duplicate_keys),
     }
     return findings, summary
 
@@ -799,19 +914,24 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         diff_text = args.diff.read_text(encoding="utf-8")
-        radio_raw = json.loads(args.radio.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        radio_text = args.radio.read_text(encoding="utf-8")
+    except OSError as exc:
         print(f"Erro ao carregar arquivos de entrada: {exc}", file=sys.stderr)
         return 2
 
-    if not isinstance(radio_raw, dict):
-        print("Erro: o arquivo de perfil de rádio deve conter um objeto JSON.", file=sys.stderr)
+    radio_input: ElrsRadioProfile | dict[str, Any]
+    try:
+        radio_input = load_strict_json(radio_text)
+    except DuplicateJsonKeyError as exc:
+        radio_input = ElrsRadioProfile(duplicate_keys=exc.duplicate_keys)
+    except (json.JSONDecodeError, ValueError) as exc:
+        print(f"Erro ao carregar arquivos de entrada: {exc}", file=sys.stderr)
         return 2
 
     bf_policy = BetaflightDiffPolicy(dshot_bidir_supported=not args.no_dshot_bidir_support)
     result = audit_flight_config(
         diff_text,
-        radio_raw,
+        radio_input,
         betaflight_policy=bf_policy,
         props_off_failsafe_verified=args.props_off_failsafe_verified,
     )

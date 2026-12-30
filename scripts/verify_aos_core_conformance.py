@@ -1321,8 +1321,9 @@ def main(argv: list[str] | None = None) -> int:
 
 POLYGLOT_FRAME_MAGIC = b"ARKHEIPC"
 POLYGLOT_FRAME_DOMAIN = b"ARKHE:POLYGLOT:FRAME:V1\x00"
-POLYGLOT_FRAME_HEADER_LEN = 48
+POLYGLOT_FRAME_HEADER_LEN = 84
 POLYGLOT_FRAME_DIGEST_LEN = 32
+POLYGLOT_MAX_PAYLOAD_LEN = 16_777_216
 POLYGLOT_STATUS_LOCAL = "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED"
 
 
@@ -1525,13 +1526,38 @@ def verify_arkheipc_frame(frame: bytes, nfc_engine: Any) -> tuple[Any, bytes]:
     if len(frame) < POLYGLOT_FRAME_HEADER_LEN:
         fail("ERR_FRAME_TRUNCATED", f"frame < {POLYGLOT_FRAME_HEADER_LEN} bytes")
     header = frame[:POLYGLOT_FRAME_HEADER_LEN]
-    magic, version, flags, payload_len, _seq, _corr, _ts = struct.unpack(">8sHHIQ16sQ", header)
+    (
+        magic,
+        protocol_major,
+        protocol_minor,
+        header_length,
+        flags,
+        payload_len,
+        _msg_type_id,
+        _contract_version,
+        _msg_id,
+        _corr_id,
+        _seq_num,
+    ) = struct.unpack(">8sHHIII16sI16s16sQ", header)
     if magic != POLYGLOT_FRAME_MAGIC:
         fail("ERR_FRAME_INVALID_MAGIC", f"magic inválido: {magic!r}")
-    if version != 1:
-        fail("ERR_FRAME_UNSUPPORTED_VERSION", f"versão não suportada: {version}")
+    if protocol_major != 1 or protocol_minor != 0:
+        fail(
+            "ERR_FRAME_UNSUPPORTED_VERSION",
+            f"versão não suportada: {protocol_major}.{protocol_minor}",
+        )
+    if header_length != POLYGLOT_FRAME_HEADER_LEN:
+        fail(
+            "ERR_FRAME_INVALID_HEADER_LENGTH",
+            f"header_length inválido: esperado={POLYGLOT_FRAME_HEADER_LEN}, obtido={header_length}",
+        )
     if flags != 0:
-        fail("ERR_FRAME_INVALID_FLAGS", f"flags reservadas não zero: {flags:#06x}")
+        fail("ERR_FRAME_INVALID_FLAGS", f"flags reservadas não zero: {flags:#010x}")
+    if payload_len > POLYGLOT_MAX_PAYLOAD_LEN:
+        fail(
+            "ERR_FRAME_PAYLOAD_TOO_LARGE",
+            f"payload_length={payload_len} excede o teto de {POLYGLOT_MAX_PAYLOAD_LEN} bytes",
+        )
     expected_total = POLYGLOT_FRAME_HEADER_LEN + payload_len + POLYGLOT_FRAME_DIGEST_LEN
     if len(frame) != expected_total:
         fail(
@@ -1764,18 +1790,27 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
     if encode_polyglot_cbor(g289_decoded, nfc_engine) != g289_raw:
         fail("ERR_POLYGLOT_GOLDEN_289", "divergência de round-trip no vetor dourado 289B")
 
-    gipc = corpus["golden_vectors"]["arkheipc_117b"]
-    if gipc.get("status") != POLYGLOT_STATUS_LOCAL or gipc.get("byte_length") != 117:
-        fail("ERR_POLYGLOT_GOLDEN_117", "metadados inválidos no vetor dourado ARKHEIPC 117B")
-    gipc_raw = bytes.fromhex(gipc["frame_hex"])
-    if len(gipc_raw) != 117 or hashlib.sha256(gipc_raw).hexdigest() != gipc["frame_sha256"]:
+    frame_spec = corpus.get("frame_digest_spec", {})
+    if frame_spec.get("header_bytes") != POLYGLOT_FRAME_HEADER_LEN:
         fail(
-            "ERR_POLYGLOT_GOLDEN_117",
-            "tamanho ou SHA-256 divergente no vetor dourado ARKHEIPC 117B",
+            "ERR_POLYGLOT_HEADER_BYTES",
+            f"header_bytes deve ser {POLYGLOT_FRAME_HEADER_LEN}, obtido {frame_spec.get('header_bytes')!r}",
+        )
+    if frame_spec.get("domain_separator") != "ARKHE:POLYGLOT:FRAME:V1\x00":
+        fail("ERR_POLYGLOT_DOMAIN_SEPARATOR", "domain_separator canônico divergente no corpus")
+
+    gipc = corpus["golden_vectors"]["arkheipc_153b"]
+    if gipc.get("status") != POLYGLOT_STATUS_LOCAL or gipc.get("byte_length") != 153:
+        fail("ERR_POLYGLOT_GOLDEN_153", "metadados inválidos no vetor dourado ARKHEIPC 153B")
+    gipc_raw = bytes.fromhex(gipc["frame_hex"])
+    if len(gipc_raw) != 153 or hashlib.sha256(gipc_raw).hexdigest() != gipc["frame_sha256"]:
+        fail(
+            "ERR_POLYGLOT_GOLDEN_153",
+            "tamanho ou SHA-256 divergente no vetor dourado ARKHEIPC 153B",
         )
     _, computed_digest = verify_arkheipc_frame(gipc_raw, nfc_engine)
     if computed_digest.hex() != gipc["frame_digest_sha256"]:
-        fail("ERR_POLYGLOT_GOLDEN_117", "frame_digest_sha256 divergente no vetor dourado ARKHEIPC")
+        fail("ERR_POLYGLOT_GOLDEN_153", "frame_digest_sha256 divergente no vetor dourado ARKHEIPC")
 
     pl_negs = corpus.get("polyglot_negative_vectors", [])
     if len(pl_negs) != 16:
@@ -1806,7 +1841,7 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
         "positive_verified": len(pos_vectors),
         "negative_verified": len(neg_vectors),
         "golden_289b_sha256": g289["sha256"],
-        "golden_arkheipc_117b_digest": computed_digest.hex(),
+        "golden_arkheipc_153b_digest": computed_digest.hex(),
         "polyglot_negative_verified": len(pl_negs),
         "epistemic_status": POLYGLOT_STATUS_LOCAL,
     }
@@ -1831,6 +1866,28 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
         with self.assertRaises(ConformanceError) as ctx:
             require_strict_int_field({1: True}, 1)
         self.assertEqual(ctx.exception.code, "ERR_CBOR_BOOL_IN_INT_FIELD")
+
+    def test_arkheipc_revoked_header_lengths_and_oversized_payload_rejected(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        nfc_engine = _load_ucd_18_nfc_engine(repo_root)
+        corpus = json.loads(
+            (repo_root / "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        base_frame = bytearray.fromhex(corpus["golden_vectors"]["arkheipc_153b"]["frame_hex"])
+        for revoked_len in (48, 52):
+            tampered = bytearray(base_frame)
+            tampered[12:16] = struct.pack(">I", revoked_len)
+            with self.assertRaises(ConformanceError) as ctx:
+                verify_arkheipc_frame(bytes(tampered), nfc_engine)
+            self.assertEqual(ctx.exception.code, "ERR_FRAME_INVALID_HEADER_LENGTH")
+
+        oversized = bytearray(base_frame)
+        oversized[20:24] = struct.pack(">I", POLYGLOT_MAX_PAYLOAD_LEN + 1)
+        with self.assertRaises(ConformanceError) as ctx:
+            verify_arkheipc_frame(bytes(oversized), nfc_engine)
+        self.assertEqual(ctx.exception.code, "ERR_FRAME_PAYLOAD_TOO_LARGE")
 
 
 if __name__ == "__main__":

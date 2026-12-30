@@ -7,12 +7,14 @@
   "epistemic_policy": {
     "epistemic_status": "SPECIFIED_DRAFT",
     "implementation": "NOT_AUTHORIZED",
+    "parsers": "NOT_AUTHORIZED",
     "freeze": "NOT_AUTHORIZED",
     "arkheipc_binary_contract": "PUBLISHED_SPECIFIED_DRAFT",
     "local_equals_verified": false,
-    "promotion_rule": "IMPLEMENTATION e FREEZE permanecem estritamente NOT_AUTHORIZED enquanto qualquer bloqueio APL-B01..B15 estiver OPEN ou enquanto não houver relatório independente de homologação cruzada.",
+    "promotion_rule": "IMPLEMENTATION, PARSERS e FREEZE permanecem estritamente NOT_AUTHORIZED enquanto qualquer bloqueio APL-B01..B15 estiver OPEN ou enquanto não houver relatório independente de homologação cruzada.",
     "forbidden_claims": [
       "IMPLEMENTATION_AUTHORIZED",
+      "PARSERS_AUTHORIZED",
       "FREEZE_AUTHORIZED",
       "VERIFIED_IN_SCOPE",
       "ARKHEIPC_FROZEN"
@@ -20,6 +22,7 @@
   },
   "gates": {
     "implementation": "NOT_AUTHORIZED",
+    "parsers": "NOT_AUTHORIZED",
     "freeze": "NOT_AUTHORIZED",
     "arkheipc_binary_contract": "PUBLISHED_SPECIFIED_DRAFT"
   },
@@ -28,8 +31,17 @@
       "contract_id": "ARKHEIPC",
       "contract_ref": "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
       "status": "PUBLISHED_SPECIFIED_DRAFT",
-      "rationale": "O contrato binário ARKHEIPC de 84 bytes com separador ARKHE:POLYGLOT:FRAME:V1\\x00 foi publicado em docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json (SPECIFIED_DRAFT; IMPLEMENTATION = NOT_AUTHORIZED, FREEZE = NOT_AUTHORIZED). A regeneração binária dos golden vectors legados (52B -> 84B) e a suíte PL-NEG-001..016 permanecem diferidas para o PR 2."
+      "rationale": "O contrato binário ARKHEIPC de 84 bytes + trailer FRAME_DIGEST SHA-256 de 32 bytes com separador ARKHE:POLYGLOT:FRAME:V1\\x00, o vetor dourado arkheipc_153b e a suíte PL-NEG-001..016 estão publicados e reconciliados em SPECIFIED_DRAFT; IMPLEMENTATION = NOT_AUTHORIZED, PARSERS = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED permanecem ativos."
     }
+  },
+  "arkheipc_contract": {
+    "contract_id": "ARKHEIPC",
+    "status": "PUBLISHED_SPECIFIED_DRAFT",
+    "contract_ref": "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
+    "header_bytes": 84,
+    "frame_digest_bytes": 32,
+    "domain_separator": "ARKHE:POLYGLOT:FRAME:V1\u0000",
+    "rationale": "Contrato binário ARKHEIPC consolidado como SSOT único da Fase F0 (cabeçalho fixo de 84 bytes + payload CBOR + trailer FRAME_DIGEST SHA-256 de 32 bytes sob separador ARKHE:POLYGLOT:FRAME:V1\\x00), mantendo IMPLEMENTATION = NOT_AUTHORIZED, PARSERS = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED."
   },
   "languages": [
     {
@@ -267,7 +279,7 @@
     {
       "id": "APL-B01",
       "status": "OPEN",
-      "description": "Validação, regeneração binária dos golden vectors de 84B (PL-NEG-001..016 diferidos para PR 2) e congelamento do contrato binário ARKHEIPC."
+      "description": "Validação diferencial independente e congelamento do contrato binário ARKHEIPC de 84 bytes + trailer 32 bytes publicado em docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json."
     },
     {
       "id": "APL-B02",
@@ -337,13 +349,14 @@
     {
       "id": "APL-B15",
       "status": "OPEN",
-      "description": "Relatório independente de homologação cruzada e assinatura formal de governança antes de autorizar IMPLEMENTATION ou FREEZE."
+      "description": "Relatório independente de homologação cruzada e assinatura formal de governança antes de autorizar IMPLEMENTATION, PARSERS ou FREEZE."
     }
   ],
   "closure": {
     "all_blockers_closed": false,
     "open_blockers_count": 15,
     "arkheipc_published": true,
+    "arkheipc_contract_path": "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
     "homologation_report_path": null
   }
 }

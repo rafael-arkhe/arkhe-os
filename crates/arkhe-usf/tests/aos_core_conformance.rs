@@ -18,11 +18,15 @@ use std::thread;
 
 use arkhe_usf::canonical::sha256_digest;
 use arkhe_usf::contracts::{
-    compute_aos_intent_k_idem, AosIntentV04, CausalFrontierRef, CausalOrderBasis,
-    CausalProofHlcV01, CrossPlaneDispatchGuard, IdentityBindingRecordV04, IdentityBindingScopeKind,
-    IdentityBindingVerificationState, IntentOutboxStatus, SCHEMA_AOS_INTENT_V04,
-    SCHEMA_CAUSAL_PROOF_HLC_V01, SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1, SCHEMA_IDENTITY_BINDING_V04,
-    USF_FREEZE_GATE_CODE,
+    compute_aos_intent_k_idem, AgiProtocolDispatchEnvelope, AosCausalityRecord,
+    AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference, CausalFrontierRef,
+    CausalOrderBasis, EffectLedgerRef, GenerationFencingGuard, HybridLogicalClock,
+    IdempotencyKeyDerivation, IdentityBindingScope, IdentityBindingScopeKind,
+    IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim,
+    ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord, AOS_CAUSALITY_CONTRACT_ID,
+    AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID, AOS_CORE_EFFECT_CONTRACT_ID,
+    AOS_IDENTITY_BINDING_CONTRACT_ID, AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+    AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, USF_FREEZE_GATE_CODE,
 };
 use arkhe_usf::execution_broker::{
     compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
@@ -258,59 +262,115 @@ impl MaxUsesReservationContract for BrokerMaxUsesHarness {
                 destination_id,
             )
             .expect("derivação determinística de K_idem CP-B07");
-            let guard = CrossPlaneDispatchGuard {
-                schema_version: SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1.to_string(),
+            let guard = AgiProtocolDispatchEnvelope {
                 freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
                 require_human_boundary: true,
-                identity_binding: IdentityBindingRecordV04 {
-                    schema_version: SCHEMA_IDENTITY_BINDING_V04.to_string(),
+                observed_physical_ms: 10_000,
+                identity_binding: AosIdentityBindingRecord {
+                    schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
+                    contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
                     binding_id: binding_id.clone(),
                     canonical_agent_id: "subject.worker.cp_b07".to_string(),
-                    protocol_identity: "spiffe://arkhe.g0/ns/conformance/sa/worker".to_string(),
-                    trust_domain: "arkhe.g0".to_string(),
-                    scope_kind: IdentityBindingScopeKind::Scoped,
-                    scope_id: "scope:aos:cp-b07".to_string(),
-                    allowed_target_resources: vec!["effect:ledger-write".to_string()],
-                    verification_state: IdentityBindingVerificationState::VerifiedInScope,
+                    protocol_identities: vec![ProtocolIdentityClaim {
+                        identity_type: ProtocolIdentityType::SpiffeX509Svid,
+                        identity_value: "spiffe://arkhe.g0/ns/conformance/sa/worker".to_string(),
+                        verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
+                        claim_issuer: "spiffe://arkhe.g0/spire-server".to_string(),
+                        trust_domain: "arkhe.g0".to_string(),
+                        validity_not_before_utc: "2026-12-29T00:00:00Z".to_string(),
+                        validity_not_after_utc: "2027-01-01T00:00:00Z".to_string(),
+                        artifact_digest: Some(sha256_digest(b"spiffe-svid-cp-b07")),
+                    }],
+                    binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
                     grants_arkhe_authority: false,
+                    authority_token_ref: Some(AuthTokenReference {
+                        auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
+                        auth_decision_id: decision.decision_id.clone(),
+                        auth_capability_id: decision.capability_id.clone(),
+                        auth_decision_digest: sha256_digest(decision.decision_id.as_bytes()),
+                    }),
+                    workload_attestation_ref: Some("rats://verifier/cp-b07".to_string()),
+                    device_attestation_ref: None,
                     key_possession_proof_ref: "proof:ed25519:pop-cp-b07".to_string(),
+                    binding_policy_id: "ucf-binding-policy-cp-b07-v1".to_string(),
+                    binding_policy_version: "1.0.0".to_string(),
                     binding_revocation_epoch: 5,
                     issued_at_utc: "2026-12-29T00:00:00Z".to_string(),
                     expires_at_utc: "2027-01-01T00:00:00Z".to_string(),
+                    binding_scope: Some(IdentityBindingScope {
+                        scope_kind: IdentityBindingScopeKind::Scoped,
+                        scope_id: "scope:aos:cp-b07".to_string(),
+                        allowed_target_resources: vec!["effect:ledger-write".to_string()],
+                    }),
+                    immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
                 },
-                causal_proof: CausalProofHlcV01 {
-                    schema_version: SCHEMA_CAUSAL_PROOF_HLC_V01.to_string(),
-                    proof_id: proof_id.clone(),
+                causality: AosCausalityRecord {
+                    schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
+                    contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
+                    causality_record_id: proof_id.clone(),
                     event_ref: format!("evt-cp-b07-{idx:03}"),
                     consistency_domain: format!("domain.cp-b07.worker.{idx:03}"),
-                    hlc_physical_component: 10_000,
-                    hlc_logical_component: 1,
-                    hlc_node_id: "node-cp-b07-01".to_string(),
-                    max_physical_drift_ms: 500,
-                    causal_parent_event_ids: vec!["evt-cp-b07-root".to_string()],
+                    hlc: HybridLogicalClock {
+                        hlc_physical_ms: 10_000,
+                        hlc_logical_counter: 1,
+                        hlc_node_id: "node-cp-b07-01".to_string(),
+                        max_physical_drift_ms: 500,
+                    },
                     causal_frontier_ref: CausalFrontierRef {
                         frontier_id: "frontier-cp-b07-01".to_string(),
                         frontier_digest: sha256_digest(b"frontier-cp-b07-state"),
                         replica_count: 3,
                     },
+                    causal_parent_event_ids: vec!["evt-cp-b07-root".to_string()],
                     causal_order_basis: CausalOrderBasis::HlcAndParents,
+                    trace_correlation: TraceCorrelation {
+                        correlation_id: format!("corr-cp-b07-{idx:03}"),
+                        trace_id: "0123456789abcdef0123456789abcdef".to_string(),
+                        span_id: "0123456789abcdef".to_string(),
+                    },
                     trace_correlation_implies_causal_order: false,
+                    observed_wall_time_utc: Some("2026-12-29T12:00:01Z".to_string()),
+                    immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
                 },
-                intent: AosIntentV04 {
-                    schema_version: SCHEMA_AOS_INTENT_V04.to_string(),
-                    intent_id,
+                intent: AosIntentRecord {
+                    schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
+                    contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
+                    intent_id: intent_id.clone(),
                     lineage_id: lineage_id.to_string(),
-                    target_resource: "effect:ledger-write".to_string(),
-                    action: "commit".to_string(),
                     destination_id: destination_id.to_string(),
-                    k_idem_digest,
-                    generation_epoch: 1,
-                    fencing_token_id: "fence-cp-b07-gen-1".to_string(),
-                    outbox_status: IntentOutboxStatus::HandoffReady,
-                    durable_fsync_confirmed: true,
+                    risk_tier: AosRiskTier::R3,
+                    k_idem: IdempotencyKeyDerivation {
+                        domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
+                        intent_id,
+                        lineage_id: lineage_id.to_string(),
+                        target_resource_id: "effect:ledger-write".to_string(),
+                        target_action_id: "commit".to_string(),
+                        destination_id: destination_id.to_string(),
+                        k_idem_digest,
+                    },
+                    outbox_record: TransactionalOutboxRecord {
+                        outbox_id: format!("outbox-cp-b07-{idx:03}"),
+                        local_tx_id: format!("tx-cp-b07-{idx:03}"),
+                        outbox_status: OutboxStatus::HandoffReady,
+                        atomic_with_local_state: true,
+                        durable_fsync_confirmed: true,
+                        committed_at_utc: "2026-12-29T12:00:02Z".to_string(),
+                    },
                     identity_binding_ref: binding_id,
-                    causality_proof_ref: proof_id,
+                    causality_record_ref: proof_id,
+                    auth_decision_ref: decision.decision_id.clone(),
+                    effect_ledger_ref: EffectLedgerRef {
+                        effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
+                        effect_intent_ref: format!("eff-intent-cp-b07-{idx:03}"),
+                    },
                     redefines_effect_states: false,
+                    fencing_guard: GenerationFencingGuard {
+                        generation_epoch: 1,
+                        fencing_token_id: "fence-cp-b07-gen-1".to_string(),
+                        fencing_scope_resource_id: "effect:ledger-write".to_string(),
+                        allow_stale_generation: false,
+                    },
+                    immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
                 },
             };
             jobs.push((decision, dispatch, guard));
@@ -721,8 +781,9 @@ fn test_aos_recovery_r0_r8_crash_matrix_non_vacuity() {
 
 const POLYGLOT_FRAME_MAGIC: &[u8; 8] = b"ARKHEIPC";
 const POLYGLOT_FRAME_DOMAIN: &[u8] = b"ARKHE:POLYGLOT:FRAME:V1\0";
-const POLYGLOT_FRAME_HEADER_LEN: usize = 48;
+const POLYGLOT_FRAME_HEADER_LEN: usize = 84;
 const POLYGLOT_FRAME_DIGEST_LEN: usize = 32;
+const POLYGLOT_MAX_PAYLOAD_LEN: usize = 16_777_216;
 const POLYGLOT_MAX_DEPTH: usize = 32;
 const STATUS_GENERATED_LOCAL: &str = "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED";
 
@@ -1036,15 +1097,24 @@ fn verify_arkheipc_frame(frame: &[u8]) -> Result<(PolyglotCborValue, [u8; 32]), 
     if &header[..8] != POLYGLOT_FRAME_MAGIC {
         return Err("ERR_FRAME_INVALID_MAGIC");
     }
-    let version = u16::from_be_bytes([header[8], header[9]]);
-    if version != 1 {
+    let protocol_major = u16::from_be_bytes([header[8], header[9]]);
+    let protocol_minor = u16::from_be_bytes([header[10], header[11]]);
+    if protocol_major != 1 || protocol_minor != 0 {
         return Err("ERR_FRAME_UNSUPPORTED_VERSION");
     }
-    let flags = u16::from_be_bytes([header[10], header[11]]);
+    let header_length =
+        u32::from_be_bytes([header[12], header[13], header[14], header[15]]) as usize;
+    if header_length != POLYGLOT_FRAME_HEADER_LEN {
+        return Err("ERR_FRAME_INVALID_HEADER_LENGTH");
+    }
+    let flags = u32::from_be_bytes([header[16], header[17], header[18], header[19]]);
     if flags != 0 {
         return Err("ERR_FRAME_INVALID_FLAGS");
     }
-    let payload_len = u32::from_be_bytes([header[12], header[13], header[14], header[15]]) as usize;
+    let payload_len = u32::from_be_bytes([header[20], header[21], header[22], header[23]]) as usize;
+    if payload_len > POLYGLOT_MAX_PAYLOAD_LEN {
+        return Err("ERR_FRAME_PAYLOAD_TOO_LARGE");
+    }
     let expected_total = POLYGLOT_FRAME_HEADER_LEN
         .checked_add(payload_len)
         .and_then(|n| n.checked_add(POLYGLOT_FRAME_DIGEST_LEN))
@@ -1355,14 +1425,19 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
     polyglot_encode_value(&g289_decoded, &mut g289_reencoded, 0).expect("g289 reencode");
     assert_eq!(g289_reencoded, g289_bytes);
 
-    // 5. Golden vector ARKHEIPC de exatamente 117 bytes + SHA-256("ARKHE:POLYGLOT:FRAME:V1\x00" || header || payload).
-    let gipc = &corpus["golden_vectors"]["arkheipc_117b"];
+    // 5. Golden vector ARKHEIPC de exatamente 153 bytes (84B header + 37B payload + 32B trailer)
+    //    + SHA-256("ARKHE:POLYGLOT:FRAME:V1\x00" || header[0..84] || payload).
+    assert_eq!(
+        corpus["frame_digest_spec"]["header_bytes"].as_u64(),
+        Some(84)
+    );
+    let gipc = &corpus["golden_vectors"]["arkheipc_153b"];
     assert_eq!(gipc["status"].as_str(), Some(STATUS_GENERATED_LOCAL));
-    assert_eq!(gipc["byte_length"].as_u64(), Some(117));
+    assert_eq!(gipc["byte_length"].as_u64(), Some(153));
     let gipc_bytes = hex::decode(gipc["frame_hex"].as_str().unwrap()).expect("gipc hex");
-    assert_eq!(gipc_bytes.len(), 117);
+    assert_eq!(gipc_bytes.len(), 153);
     let (_, computed_digest) =
-        verify_arkheipc_frame(&gipc_bytes).expect("golden ARKHEIPC 117B deve validar");
+        verify_arkheipc_frame(&gipc_bytes).expect("golden ARKHEIPC 153B deve validar");
     assert_eq!(
         hex::encode(computed_digest),
         gipc["frame_digest_sha256"].as_str().unwrap()
@@ -1370,6 +1445,24 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
     assert_eq!(
         sha256_digest(&gipc_bytes),
         format!("sha256:{}", gipc["frame_sha256"].as_str().unwrap())
+    );
+
+    // 5b. Casos negativos explícitos de header_length != 84 (48B/52B revogados) e payload > 16 MiB.
+    for revoked_header_len in [48u32, 52u32] {
+        let mut bad_hdr = gipc_bytes.clone();
+        bad_hdr[12..16].copy_from_slice(&revoked_header_len.to_be_bytes());
+        assert_eq!(
+            verify_arkheipc_frame(&bad_hdr),
+            Err("ERR_FRAME_INVALID_HEADER_LENGTH"),
+            "header_length={revoked_header_len} revogado deve falhar fechado"
+        );
+    }
+    let mut oversized_hdr = gipc_bytes.clone();
+    oversized_hdr[20..24].copy_from_slice(&((POLYGLOT_MAX_PAYLOAD_LEN + 1) as u32).to_be_bytes());
+    assert_eq!(
+        verify_arkheipc_frame(&oversized_hdr),
+        Err("ERR_FRAME_PAYLOAD_TOO_LARGE"),
+        "payload_length acima de 16 MiB deve falhar fechado"
     );
 
     // 6. Vetores negativos poliglotas PL-NEG-001..PL-NEG-016.

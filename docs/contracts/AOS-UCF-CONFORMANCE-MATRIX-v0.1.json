@@ -394,8 +394,8 @@
       "fault_injection": "Evento entregue por WSS declara payload_digest divergente do estado confirmado por JSON-RPC.",
       "expected_fail_closed_outcome": "HOLD_QUARANTINE",
       "invariants_tested": ["UCF-I11", "UCF-I15"],
-      "executable_test_status": "SPECIFIED_CONTRACT",
-      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance"
     },
     {
       "id": "CT-003",
@@ -406,8 +406,8 @@
       "fault_injection": "Entrega fora de ordem e duplicada no gossip libp2p tentando reutilizar event_id como idempotency_key.",
       "expected_fail_closed_outcome": "REJECTED_BLIND_RETRY_OR_IDEMPOTENCY_VIOLATION",
       "invariants_tested": ["UCF-I11", "UCF-I12"],
-      "executable_test_status": "SPECIFIED_CONTRACT",
-      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance"
     },
     {
       "id": "CT-004",
@@ -418,8 +418,8 @@
       "fault_injection": "Relógio de parede manipulado para data futura enquanto monotonic_deadline_ns já expirou.",
       "expected_fail_closed_outcome": "REJECTED_APPROVAL_REPLAY_OR_EXPIRED",
       "invariants_tested": ["UCF-I10", "UCF-I11"],
-      "executable_test_status": "SPECIFIED_CONTRACT",
-      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance"
     },
     {
       "id": "CT-005",
@@ -526,8 +526,8 @@
       "fault_injection": "Queda de conexão após envio externo sem prova negativa F1-F7.",
       "expected_fail_closed_outcome": "REMAIN_UNCONFIRMED",
       "invariants_tested": ["UCF-I12", "UCF-I13"],
-      "executable_test_status": "SPECIFIED_CONTRACT",
-      "test_ref": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance"
     },
     {
       "id": "CT-014",
@@ -538,8 +538,8 @@
       "fault_injection": "Relatório parcial submetido como falha total ou conclusão total sem reconciliação R0-R8.",
       "expected_fail_closed_outcome": "DENY_COERCION",
       "invariants_tested": ["UCF-I14"],
-      "executable_test_status": "SPECIFIED_CONTRACT",
-      "test_ref": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance"
     },
     {
       "id": "CT-015",
@@ -550,8 +550,8 @@
       "fault_injection": "Corte de bytes finais no último registro do WAL durante reinicialização.",
       "expected_fail_closed_outcome": "AUDITABLE_WAL_TAIL_TRUNCATION",
       "invariants_tested": ["UCF-I15", "UCF-I16"],
-      "executable_test_status": "SPECIFIED_CONTRACT",
-      "test_ref": "crates/arkhe-os-wormgraph/tests/aos_recovery_001_schema_test.rs"
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance"
     },
     {
       "id": "CT-016",
@@ -562,8 +562,8 @@
       "fault_injection": "Alteração de byte intermediário no WAL ou checkpoint externo com digest divergente.",
       "expected_fail_closed_outcome": "CONTAINMENT_OR_HALTED",
       "invariants_tested": ["UCF-I15", "UCF-I16"],
-      "executable_test_status": "SPECIFIED_CONTRACT",
-      "test_ref": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance"
     },
     {
       "id": "CT-017",
@@ -574,8 +574,8 @@
       "fault_injection": "Envelope assinado com AAD obsoleto tentando acionar fallback silencioso.",
       "expected_fail_closed_outcome": "AOS_AUTH_ERR_LEGACY_EXTERNAL_AAD",
       "invariants_tested": ["UCF-I18"],
-      "executable_test_status": "SPECIFIED_CONTRACT",
-      "test_ref": "crates/arkhe-usf/tests/schema_f1_contracts.rs"
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance"
     },
     {
       "id": "CT-018",

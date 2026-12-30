@@ -27,6 +27,9 @@ const NET_CONTAINMENT_SCHEMA_REL_PATH: &str =
     "../../docs/contracts/AOS-NET-CONTAINMENT-001.schema.json";
 const EVENT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EVENT-001.schema.json";
 const PROVENANCE_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-PROVENANCE-001.schema.json";
+const COMMUNICATION_SCHEMA_REL_PATH: &str =
+    "../../docs/contracts/AOS-COMMUNICATION-001.schema.json";
+const RESOURCE_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-RESOURCE-001.schema.json";
 
 const CORE_AUTH_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-AUTH-001.schema.json";
 const CORE_EFFECT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EFFECT-001.schema.json";
@@ -1358,15 +1361,81 @@ fn boundary_contracts_enforce_causality_intent_and_egress_invariants() {
         "recorded_at_utc": "2026-12-29T12:11:00Z",
         "immutable_contract_refs": core_refs_json()
     });
-    validate_against_schema(&provenance_schema, &provenance_schema, &valid_provenance, "$")
-        .expect("payload canônico AOS-PROVENANCE-001 deve ser válido");
+    validate_against_schema(
+        &provenance_schema,
+        &provenance_schema,
+        &valid_provenance,
+        "$",
+    )
+    .expect("payload canônico AOS-PROVENANCE-001 deve ser válido");
 
     let mut self_verify_prov = valid_provenance;
     self_verify_prov["self_verification_allowed"] = json!(true);
     assert!(
-        validate_against_schema(&provenance_schema, &provenance_schema, &self_verify_prov, "$")
-            .is_err(),
+        validate_against_schema(
+            &provenance_schema,
+            &provenance_schema,
+            &self_verify_prov,
+            "$"
+        )
+        .is_err(),
         "AOS-PROVENANCE-001 deve rejeitar self_verification_allowed=true (UCF-I04)"
+    );
+
+    // 8) AOS-COMMUNICATION-001 (UCF-M05/M08): ACK != COMPLETED, External AAD canônico e sem fallback legado
+    let comm_schema = load_schema(COMMUNICATION_SCHEMA_REL_PATH);
+    let valid_comm = json!({
+        "schema_version": "aos.ucf.communication.v0.1",
+        "contract_id": "AOS-COMMUNICATION-001",
+        "communication_channel_id": "comm-ucf-m05-0001",
+        "canonical_serialization_profile": "AOS-CBOR-C14N-1",
+        "strict_canonical_parsing_required": true,
+        "cose_external_aad": "ARKHE-AOS-AUTH-001-v1",
+        "forbid_legacy_aad_fallback": true,
+        "ack_implies_completed": false,
+        "forbid_float_in_authority_payload": true,
+        "risk_tier": "R3",
+        "network_profile_ref": "net-ucf-m09-0001",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(&comm_schema, &comm_schema, &valid_comm, "$")
+        .expect("payload canônico AOS-COMMUNICATION-001 deve ser válido");
+
+    let mut legacy_aad_comm = valid_comm;
+    legacy_aad_comm["cose_external_aad"] = json!("AOS-AUTH-001/v1");
+    assert!(
+        validate_against_schema(&comm_schema, &comm_schema, &legacy_aad_comm, "$").is_err(),
+        "AOS-COMMUNICATION-001 deve rejeitar External AAD legado AOS-AUTH-001/v1 (CT-017/UCF-I18)"
+    );
+
+    // 9) AOS-RESOURCE-001 (UCF-M13/M16): cotas lineares, disciplina epistêmica e travas S0-S9
+    let resource_schema = load_schema(RESOURCE_SCHEMA_REL_PATH);
+    let valid_resource = json!({
+        "schema_version": "aos.ucf.resource.v0.1",
+        "contract_id": "AOS-RESOURCE-001",
+        "resource_policy_id": "res-ucf-m13-0001",
+        "resource_class": "COMPUTE",
+        "quota_bounds": {
+            "max_concurrent_dispatches": 16,
+            "max_memory_bytes": 67_108_864,
+            "allow_delegation_budget_expansion": false
+        },
+        "epistemic_local_equals_verified": false,
+        "degrade_to_inconclusivo_on_unavailable_evidence": true,
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+        "risk_tier": "R3",
+        "intent_record_ref": "intent-ucf-m17-0001",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(&resource_schema, &resource_schema, &valid_resource, "$")
+        .expect("payload canônico AOS-RESOURCE-001 deve ser válido");
+
+    let mut forged_verified = valid_resource;
+    forged_verified["epistemic_local_equals_verified"] = json!(true);
+    assert!(
+        validate_against_schema(&resource_schema, &resource_schema, &forged_verified, "$").is_err(),
+        "AOS-RESOURCE-001 deve rejeitar epistemic_local_equals_verified=true (UCF-I19)"
     );
 }
 
@@ -1440,6 +1509,8 @@ fn ucf_boundary_contracts_reference_core_schemas_immutably_without_property_coll
         ),
         ("AOS-EVENT-001", EVENT_SCHEMA_REL_PATH, true),
         ("AOS-PROVENANCE-001", PROVENANCE_SCHEMA_REL_PATH, true),
+        ("AOS-COMMUNICATION-001", COMMUNICATION_SCHEMA_REL_PATH, true),
+        ("AOS-RESOURCE-001", RESOURCE_SCHEMA_REL_PATH, true),
     ];
 
     let risk_schema = load_schema(RISK_SCHEMA_REL_PATH);

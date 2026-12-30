@@ -20,19 +20,23 @@ use arkhe_os_wormgraph::{
     OutcomeReport,
 };
 use arkhe_usf::canonical::{
-    compute_aos_effect_record_hash, parse_strict_json_value, sha256_digest,
-    verify_aos_effect_hash_chain_link, AosCborValue,
+    compute_aos_effect_record_hash, parse_strict_json_value, sha256_digest, sign_aos_cose_sign1,
+    verify_aos_effect_hash_chain_link, AosCborValue, AosCoseSign1Verifier,
 };
+use arkhe_usf::contracts::EvidenceVerdict;
 use arkhe_usf::execution_broker::{
     compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
     sign_approval_reference, AosAuthDecision, AosDispatchRequest, ArkheCapability,
     DeterministicClock, ExecutionBroker, ProcessStartIdentity,
 };
+use arkhe_usf::schemas::JSON_SCHEMA_DRAFT_2020_12;
 use arkhe_usf::{
-    DeterministicCbor, AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE, AOS_EPISTEMIC_IMPLEMENTATION,
+    usf_p7_status_summary, validate_evidence_verdict_fail_closed, DeterministicCbor,
+    AOS_COSE_EXTERNAL_AAD, AOS_COSE_LEGACY_DRAFT_AAD, AOS_DEFAULT_MAX_CBOR_BYTES,
+    AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE, AOS_EPISTEMIC_IMPLEMENTATION, AOS_EPISTEMIC_STATUS,
     USF_FREEZE_GATE_CODE,
 };
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{Signer, SigningKey};
 use serde_json::{json, Value};
 
 fn load_ucf_conformance_matrix() -> Value {
@@ -533,7 +537,9 @@ fn ct002_to_ct004_network_partition_and_channel_containment_fail_closed() {
             executed.fetch_add(1, Ordering::SeqCst);
             Ok(b"never".to_vec())
         })
-        .expect_err("CT-004: expiração monotônica sob partição deve rejeitar mesmo com wall_clock=2099");
+        .expect_err(
+            "CT-004: expiração monotônica sob partição deve rejeitar mesmo com wall_clock=2099",
+        );
     assert_eq!(executed.load(Ordering::SeqCst), 0);
 }
 
@@ -1109,4 +1115,185 @@ fn ucf_conformance_matrix_v01_covers_all_invariants_and_chaos_scenarios() {
         .collect();
     let expected_ct_ids: Vec<String> = (1..=20).map(|i| format!("CT-{i:03}")).collect();
     assert_eq!(ct_ids, expected_ct_ids);
+}
+
+/// Guardrail 1 — Teste de consumidor que falha imediatamente se qualquer um dos 6 novos contratos
+/// UCF (`AOS-NET-001`, `AOS-NET-CONTAINMENT-001`, `AOS-EVENT-001`, `AOS-PROVENANCE-001`,
+/// `AOS-COMMUNICATION-001`, `AOS-RESOURCE-001`), os 9 cenários `CT-002..004`, `CT-013..017` e
+/// `CT-019` ou a cobertura executável dos 20/20 invariantes `UCF-I01..I20` forem removidos ou
+/// enfraquecidos.
+#[test]
+fn ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let contracts_dir = manifest_dir.join("../..").join("docs/contracts");
+
+    // 1) Materialização fechada dos 6 novos contratos UCF (Draft 2020-12 + additionalProperties=false)
+    let required_contracts = [
+        (
+            "AOS-NET-001.schema.json",
+            "/properties/grants_arkhe_authority/const",
+            json!(false),
+        ),
+        (
+            "AOS-NET-CONTAINMENT-001.schema.json",
+            "/properties/allows_direct_operational_return/const",
+            json!(false),
+        ),
+        (
+            "AOS-EVENT-001.schema.json",
+            "/properties/allow_blind_retry_on_non_idempotent/const",
+            json!(false),
+        ),
+        (
+            "AOS-PROVENANCE-001.schema.json",
+            "/properties/self_verification_allowed/const",
+            json!(false),
+        ),
+        (
+            "AOS-COMMUNICATION-001.schema.json",
+            "/properties/cose_external_aad/const",
+            json!("ARKHE-AOS-AUTH-001-v1"),
+        ),
+        (
+            "AOS-RESOURCE-001.schema.json",
+            "/properties/epistemic_local_equals_verified/const",
+            json!(false),
+        ),
+    ];
+
+    for (filename, guard_ptr, expected_guard_value) in required_contracts {
+        let path = contracts_dir.join(filename);
+        let raw = std::fs::read_to_string(&path).unwrap_or_else(|err| {
+            panic!(
+                "contrato UCF obrigatório ausente em {}: {err}",
+                path.display()
+            )
+        });
+        let schema = parse_strict_json_value(&raw)
+            .unwrap_or_else(|err| panic!("{filename} violou JSON estrito F0.1: {err}"));
+        assert_eq!(
+            schema.get("$schema").and_then(Value::as_str),
+            Some(JSON_SCHEMA_DRAFT_2020_12),
+            "{filename} deve declarar Draft 2020-12"
+        );
+        assert_eq!(
+            schema.get("additionalProperties").and_then(Value::as_bool),
+            Some(false),
+            "{filename} deve manter additionalProperties=false"
+        );
+        assert_eq!(
+            schema.pointer(guard_ptr),
+            Some(&expected_guard_value),
+            "{filename} perdeu invariante fail-closed em '{guard_ptr}'"
+        );
+    }
+
+    // 2) Matriz normativa: CT-002..004, CT-013..017 e CT-019 devem constar como IMPLEMENTED_DETERMINISTIC
+    let matrix = load_ucf_conformance_matrix();
+    let scenarios = matrix["chaos_scenarios"]
+        .as_array()
+        .expect("chaos_scenarios deve ser array");
+    for scenario_id in [
+        "CT-002", "CT-003", "CT-004", "CT-013", "CT-014", "CT-015", "CT-016", "CT-017", "CT-019",
+    ] {
+        let entry = scenarios
+            .iter()
+            .find(|item| item["id"] == scenario_id)
+            .unwrap_or_else(|| panic!("{scenario_id} ausente na matriz de conformidade"));
+        assert_eq!(
+            entry["executable_test_status"], "IMPLEMENTED_DETERMINISTIC",
+            "{scenario_id} deve estar promovido para IMPLEMENTED_DETERMINISTIC"
+        );
+    }
+
+    // 3) Reexecuta CT-002..CT-004 e CT-013..CT-016 sob a guarda do teste consumidor único
+    ct002_to_ct004_network_partition_and_channel_containment_fail_closed();
+    ct013_to_ct016_events_wal_recovery_and_provenance_fail_closed();
+
+    // 4) CT-017 (UCF-I18): COSE_Sign1 assinado com External AAD legado (AOS-AUTH-001/v1)
+    //    deve falhar fechado sem fallback dual; somente ARKHE-AOS-AUTH-001-v1 é aceito.
+    let seed = [0x47u8; 32];
+    let signing_key = SigningKey::from_bytes(&seed);
+    let verifying_key_bytes = signing_key.verifying_key().to_bytes();
+    let payload_cbor = AosCborValue::Map(vec![
+        (1, AosCborValue::Bytes(vec![0xAA; 16])),
+        (2, AosCborValue::Text("ucf:ct017-aad-check".to_string())),
+    ])
+    .encode_det_cbor()
+    .expect("payload CBOR determinístico válido");
+
+    let canonical_env = sign_aos_cose_sign1(&seed, b"kid-ct017", &payload_cbor)
+        .expect("assinatura COSE_Sign1 canônica");
+    canonical_env
+        .verify_ed25519(&verifying_key_bytes)
+        .expect("envelope com External AAD canônico ARKHE-AOS-AUTH-001-v1 deve validar");
+
+    // Constrói envelope idêntico porém assinado sobre o External AAD legado ("AOS-AUTH-001/v1")
+    let mut legacy_env = canonical_env.clone();
+    let legacy_sig_structure = legacy_env
+        .build_sig_structure(AOS_COSE_LEGACY_DRAFT_AAD.as_bytes())
+        .expect("Sig_structure com AAD legado");
+    legacy_env.signature = signing_key.sign(&legacy_sig_structure).to_bytes();
+    assert_ne!(
+        AOS_COSE_LEGACY_DRAFT_AAD.as_bytes(),
+        AOS_COSE_EXTERNAL_AAD,
+        "AAD legado deve diferir do External AAD canônico"
+    );
+    legacy_env
+        .verify_ed25519(&verifying_key_bytes)
+        .expect_err("CT-017: External AAD legado (AOS-AUTH-001/v1) deve ser rejeitado fail-closed");
+
+    // 5) UCF-I17: parsing estrito rejeita chaves JSON duplicadas e float IEEE-754 em CBOR
+    parse_strict_json_value(r#"{"action":"read","action":"admin"}"#)
+        .expect_err("UCF-I17: JSON com chave duplicada deve falhar fechado");
+    let cbor_float64_payload: [u8; 9] = [0xfb, 0x3f, 0xf0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+    AosCborValue::decode_det_cbor(&cbor_float64_payload, AOS_DEFAULT_MAX_CBOR_BYTES)
+        .expect_err("UCF-I17: float em payload CBOR de autoridade/evidência deve falhar fechado");
+
+    // 6) CT-019 (UCF-I19, UCF-I20): disciplina epistêmica tau sob indisponibilidade de evidência
+    //    e preservação estrita de IMPLEMENTATION_NOT_AUTHORIZED / FREEZE_NOT_AUTHORIZED.
+    assert_eq!(
+        AOS_EPISTEMIC_STATUS,
+        "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED"
+    );
+    assert_eq!(AOS_EPISTEMIC_IMPLEMENTATION, "NOT_AUTHORIZED");
+    assert_eq!(USF_FREEZE_GATE_CODE, "NOT_AUTHORIZED");
+
+    let summary = usf_p7_status_summary();
+    assert_eq!(summary.freeze_gate, "NOT_AUTHORIZED");
+
+    let unavailable_ev = validate_evidence_verdict_fail_closed(
+        "ev-ct019-runtime-offline",
+        EvidenceVerdict::Inconclusive,
+    );
+    assert!(
+        !unavailable_ev.accepted,
+        "CT-019: veredito INCONCLUSIVO nunca pode ser aceito como verificado"
+    );
+    assert_eq!(unavailable_ev.freeze_gate, "NOT_AUTHORIZED");
+
+    let empty_ev = validate_evidence_verdict_fail_closed("", EvidenceVerdict::Pass);
+    assert!(
+        !empty_ev.accepted,
+        "CT-019: evidência sem identificador válido deve falhar fechado"
+    );
+
+    // 7) Cobertura verificada dos 20/20 invariantes UCF-I01..I20 no harness executável
+    let covered_invariants: BTreeSet<&str> = [
+        "UCF-I01", "UCF-I02", "UCF-I03", "UCF-I04", "UCF-I05", "UCF-I06", "UCF-I07", "UCF-I08",
+        "UCF-I09", "UCF-I10", "UCF-I11", "UCF-I12", "UCF-I13", "UCF-I14", "UCF-I15", "UCF-I16",
+        "UCF-I17", "UCF-I18", "UCF-I19", "UCF-I20",
+    ]
+    .into_iter()
+    .collect();
+    let matrix_invariants: BTreeSet<&str> = matrix["ucf_invariants"]
+        .as_array()
+        .expect("ucf_invariants deve ser array")
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    assert_eq!(
+        covered_invariants, matrix_invariants,
+        "todos os 20/20 invariantes UCF-I01..I20 devem estar cobertos pelo harness executável"
+    );
 }

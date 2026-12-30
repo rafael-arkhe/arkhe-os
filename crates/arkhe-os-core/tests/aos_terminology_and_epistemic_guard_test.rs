@@ -6241,6 +6241,11 @@ const REQUIRED_POLYGLOT_APL_CONTRACTS: &[&str] = &[
     "APL-C17", "APL-C18",
 ];
 
+const REQUIRED_POLYGLOT_ADVERSARIAL_SCENARIOS: &[&str] = &[
+    "PL-T001", "PL-T002", "PL-T003", "PL-T004", "PL-T005", "PL-T006", "PL-T007", "PL-T008",
+    "PL-T009", "PL-T010", "PL-T011", "PL-T012", "PL-T013", "PL-T014", "PL-T015", "PL-T016",
+];
+
 const REQUIRED_POLYGLOT_RECONCILED_TARGETS: &[&str] = &[
     "AOS-AUTH-001",
     "AOS-EFFECT-001",
@@ -6385,6 +6390,16 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
         Some("FREEZE = NOT_AUTHORIZED")
     );
     assert_eq!(
+        manifest["governance_locks"]["tests_status"].as_str(),
+        Some("NOT_RUN"),
+        "Fase F0 deve manter tests_status = NOT_RUN para parsers não autorizados"
+    );
+    assert_eq!(
+        manifest["governance_locks"]["tests_marker"].as_str(),
+        Some("TESTS = NOT_RUN"),
+        "Fase F0 deve preservar TESTS = NOT_RUN para parsers não autorizados"
+    );
+    assert_eq!(
         manifest["governance_locks"]["baseline_policy"].as_str(),
         Some("BASELINE_PRESERVED")
     );
@@ -6437,6 +6452,64 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
         &extract_ids("ipc_blockers"),
     )
     .expect("IPC-B01..IPC-B15 devem estar completos e sem duplicatas");
+    validate_id_coverage(
+        "adversarial_scenarios",
+        REQUIRED_POLYGLOT_ADVERSARIAL_SCENARIOS,
+        &extract_ids("adversarial_scenarios"),
+    )
+    .expect("PL-T001..PL-T016 devem estar completos e sem duplicatas");
+
+    let mut covered_lang_invariants = BTreeSet::new();
+    let mut covered_ipc_invariants = BTreeSet::new();
+    for scenario in manifest["adversarial_scenarios"]
+        .as_array()
+        .expect("array adversarial_scenarios")
+    {
+        let scenario_id = scenario["id"].as_str().expect("id do cenário adversarial");
+        assert_eq!(
+            scenario["status"].as_str(),
+            Some("SPECIFIED_NOT_RUN"),
+            "cenário {scenario_id} deve permanecer SPECIFIED_NOT_RUN na Fase F0"
+        );
+        assert_eq!(
+            scenario["tests_marker"].as_str(),
+            Some("TESTS = NOT_RUN"),
+            "cenário {scenario_id} deve declarar TESTS = NOT_RUN na Fase F0"
+        );
+        let invariants = scenario["invariants"]
+            .as_array()
+            .unwrap_or_else(|| panic!("cenário {scenario_id} deve declarar array 'invariants'"));
+        assert!(
+            !invariants.is_empty(),
+            "cenário {scenario_id} deve mapear ao menos um invariante LANG-I* ou POLY-IPC-I*"
+        );
+        for inv_val in invariants {
+            let inv = inv_val
+                .as_str()
+                .unwrap_or_else(|| panic!("invariante não-textual em {scenario_id}"));
+            if REQUIRED_POLYGLOT_LANG_INVARIANTS.contains(&inv) {
+                covered_lang_invariants.insert(inv);
+            } else if REQUIRED_POLYGLOT_IPC_INVARIANTS.contains(&inv) {
+                covered_ipc_invariants.insert(inv);
+            } else {
+                panic!(
+                    "cenário {scenario_id} referencia invariante desconhecido '{inv}' fora de LANG-I01..I12 / POLY-IPC-I01..I12"
+                );
+            }
+        }
+    }
+    for required_lang_inv in REQUIRED_POLYGLOT_LANG_INVARIANTS {
+        assert!(
+            covered_lang_invariants.contains(required_lang_inv),
+            "invariante '{required_lang_inv}' deve estar mapeado no catálogo PL-T001..PL-T016"
+        );
+    }
+    for required_ipc_inv in REQUIRED_POLYGLOT_IPC_INVARIANTS {
+        assert!(
+            covered_ipc_invariants.contains(required_ipc_inv),
+            "invariante '{required_ipc_inv}' deve estar mapeado no catálogo PL-T001..PL-T016"
+        );
+    }
 
     for field in ["apl_blockers", "ipc_blockers"] {
         for blocker in manifest[field].as_array().expect("array de bloqueios") {
@@ -6679,6 +6752,37 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
         validate_polyglot_f0_reconciliation_doc(&forged_doc_freeze).is_err(),
         "documento F0 com FREEZE = AUTHORIZED sem negação deve falhar fechado"
     );
+
+    // 7. Guarda fail-closed de scripts/generate-bindings.sh e gate CI FFI em contracts-guard.yml.
+    let generate_bindings_rel = "scripts/generate-bindings.sh";
+    let generate_bindings_sh = fs::read_to_string(root.join(generate_bindings_rel))
+        .unwrap_or_else(|e| panic!("script obrigatório '{generate_bindings_rel}' ausente: {e}"));
+    assert!(
+        generate_bindings_sh.contains("set -euo pipefail"),
+        "{generate_bindings_rel} deve manter `set -euo pipefail` em modo fail-closed"
+    );
+    assert!(
+        generate_bindings_sh.contains(r#"python3 "${BINDINGS_DIR}/python/arkhe_ffi.py""#),
+        "{generate_bindings_rel} deve executar a validação fail-closed de bindings/python/arkhe_ffi.py"
+    );
+    assert!(
+        !generate_bindings_sh.contains("|| true"),
+        "{generate_bindings_rel} não pode mascarar falhas com `|| true`"
+    );
+
+    let contracts_guard_rel = ".github/workflows/contracts-guard.yml";
+    let contracts_guard_yml = fs::read_to_string(root.join(contracts_guard_rel))
+        .unwrap_or_else(|e| panic!("workflow obrigatório '{contracts_guard_rel}' ausente: {e}"));
+    for required_ci_cmd in [
+        "cargo test --locked -p arkhe-ffi",
+        "cargo build --locked -p arkhe-ffi",
+        "python3 bindings/python/arkhe_ffi.py",
+    ] {
+        assert!(
+            contracts_guard_yml.contains(required_ci_cmd),
+            "{contracts_guard_rel} deve conter o portão fail-closed `{required_ci_cmd}`"
+        );
+    }
 }
 
 fn valid_agi_go_resource_governance_v0_2_payload() -> Value {

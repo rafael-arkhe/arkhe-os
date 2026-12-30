@@ -81,7 +81,8 @@
       "has_lipo_battery": true,
       "camera_ecosystem": "dji_o4",
       "vtx_ecosystem": "dji_o4",
-      "goggles_ecosystem": "dji_o4"
+      "goggles_ecosystem": "dji_o4",
+      "mechanical_assembly_done": true
     },
     "powertrain": {
       "motor_kv": 1950,
@@ -93,7 +94,10 @@
       "continuity_status": "short_beep_capacitor_only",
       "low_esr_capacitor_voltage": 35,
       "smoke_stopper_used": true,
+      "smoke_stopper_tripped": false,
+      "soldering_done": true,
       "props_installed": false,
+      "props_installed_only_at_field": true,
       "vtx_antenna_connected": true,
       "vtx_powered": true
     },
@@ -116,13 +120,15 @@
       "storage_cell_voltage": 3.8,
       "balanced_charge_in_lipo_bag": true,
       "simulator_hours_completed": 12.0,
-      "no_swelling_or_damage": true
+      "no_swelling_or_damage": true,
+      "max_cell_delta_mv": 20
     },
     "flight_ops": {
       "initial_flight_mode": "angle",
       "visual_observer_present": true,
       "aircraft_registered": true,
       "fpv_goggles_used": true,
+      "local_rules_verified": true,
       "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"]
     }
   },

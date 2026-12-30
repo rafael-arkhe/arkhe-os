@@ -86,6 +86,7 @@ class ElrsRadioPolicy:
     expected_internal_rf: str = "CRSF"
     expected_channel_order: str = "AETR"
     require_matching_major_version: bool = True
+    min_major_version: int = 3
     require_binding_phrase: bool = True
     min_packet_rate_hz: int = 50
     max_packet_rate_hz: int = 1000

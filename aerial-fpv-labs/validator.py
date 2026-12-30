@@ -83,6 +83,7 @@ _BOM_FIELDS = frozenset(
         "camera_ecosystem",
         "vtx_ecosystem",
         "goggles_ecosystem",
+        "mechanical_assembly_done",
     }
 )
 _POWERTRAIN_FIELDS = frozenset(
@@ -98,7 +99,10 @@ _BENCH_FIELDS = frozenset(
         "continuity_status",
         "low_esr_capacitor_voltage",
         "smoke_stopper_used",
+        "smoke_stopper_tripped",
+        "soldering_done",
         "props_installed",
+        "props_installed_only_at_field",
         "vtx_antenna_connected",
         "vtx_powered",
     }
@@ -121,18 +125,20 @@ _LIPO_FIELDS = frozenset(
         "storage_cell_voltage",
         "balanced_charge_in_lipo_bag",
         "simulator_hours_completed",
+        "no_swelling_or_damage",
+        "max_cell_delta_mv",
     }
 )
-_LIPO_OPTIONAL_FIELDS = frozenset({"no_swelling_or_damage", "max_cell_delta_mv"})
 _FLIGHT_FIELDS = frozenset(
     {
         "initial_flight_mode",
         "visual_observer_present",
         "aircraft_registered",
         "post_crash_sequence",
+        "fpv_goggles_used",
+        "local_rules_verified",
     }
 )
-_FLIGHT_OPTIONAL_FIELDS = frozenset({"fpv_goggles_used"})
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -231,18 +237,8 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
     bench_raw = _require_mapping(root["bench"], _BENCH_FIELDS, "bench")
     fw_raw = _require_mapping(root["firmware"], _FIRMWARE_FIELDS, "firmware")
     radio_raw = _require_mapping(root["radio"], _RADIO_FIELDS, "radio")
-    lipo_raw = _require_mapping(
-        root["lipo_preflight"],
-        _LIPO_FIELDS,
-        "lipo_preflight",
-        optional_fields=_LIPO_OPTIONAL_FIELDS,
-    )
-    flight_raw = _require_mapping(
-        root["flight_ops"],
-        _FLIGHT_FIELDS,
-        "flight_ops",
-        optional_fields=_FLIGHT_OPTIONAL_FIELDS,
-    )
+    lipo_raw = _require_mapping(root["lipo_preflight"], _LIPO_FIELDS, "lipo_preflight")
+    flight_raw = _require_mapping(root["flight_ops"], _FLIGHT_FIELDS, "flight_ops")
 
     return FpvBuildManifest(
         build_name=_require_str(root, "build_name", "manifest"),
@@ -264,6 +260,7 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             camera_ecosystem=_require_enum(bom_raw, "camera_ecosystem", VideoEcosystem, "bom"),
             vtx_ecosystem=_require_enum(bom_raw, "vtx_ecosystem", VideoEcosystem, "bom"),
             goggles_ecosystem=_require_enum(bom_raw, "goggles_ecosystem", VideoEcosystem, "bom"),
+            mechanical_assembly_done=_require_bool(bom_raw, "mechanical_assembly_done", "bom"),
         ),
         powertrain=PowertrainSpec(
             motor_kv=_require_int(power_raw, "motor_kv", "powertrain"),
@@ -280,6 +277,11 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             low_esr_capacitor_voltage=_require_int(bench_raw, "low_esr_capacitor_voltage", "bench"),
             smoke_stopper_used=_require_bool(bench_raw, "smoke_stopper_used", "bench"),
             props_installed=_require_bool(bench_raw, "props_installed", "bench"),
+            props_installed_only_at_field=_require_bool(
+                bench_raw, "props_installed_only_at_field", "bench"
+            ),
+            soldering_done=_require_bool(bench_raw, "soldering_done", "bench"),
+            smoke_stopper_tripped=_require_bool(bench_raw, "smoke_stopper_tripped", "bench"),
             vtx_antenna_connected=_require_bool(bench_raw, "vtx_antenna_connected", "bench"),
             vtx_powered=_require_bool(bench_raw, "vtx_powered", "bench"),
         ),
@@ -308,16 +310,10 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             simulator_hours_completed=_require_float(
                 lipo_raw, "simulator_hours_completed", "lipo_preflight"
             ),
-            no_swelling_or_damage=(
-                _require_bool(lipo_raw, "no_swelling_or_damage", "lipo_preflight")
-                if "no_swelling_or_damage" in lipo_raw
-                else True
+            no_swelling_or_damage=_require_bool(
+                lipo_raw, "no_swelling_or_damage", "lipo_preflight"
             ),
-            max_cell_delta_mv=(
-                _require_int(lipo_raw, "max_cell_delta_mv", "lipo_preflight")
-                if "max_cell_delta_mv" in lipo_raw
-                else 20
-            ),
+            max_cell_delta_mv=_require_int(lipo_raw, "max_cell_delta_mv", "lipo_preflight"),
         ),
         flight_ops=FlightAndPostCrashSpec(
             initial_flight_mode=_require_enum(
@@ -328,11 +324,8 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             ),
             aircraft_registered=_require_bool(flight_raw, "aircraft_registered", "flight_ops"),
             post_crash_sequence=_require_str_tuple(flight_raw, "post_crash_sequence", "flight_ops"),
-            fpv_goggles_used=(
-                _require_bool(flight_raw, "fpv_goggles_used", "flight_ops")
-                if "fpv_goggles_used" in flight_raw
-                else True
-            ),
+            fpv_goggles_used=_require_bool(flight_raw, "fpv_goggles_used", "flight_ops"),
+            local_rules_verified=_require_bool(flight_raw, "local_rules_verified", "flight_ops"),
         ),
     )
 
@@ -999,13 +992,13 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
             "rx_major_version": rx_major,
         },
         "stages": {
-            "mechanical_assembly_done": True,
-            "soldering_done": True,
+            "mechanical_assembly_done": bom.mechanical_assembly_done,
+            "soldering_done": bench.soldering_done,
             "fc_and_esc_setup_done": fw.diff_all_backup_saved and fw.esc_protocol == "DShot600",
         },
         "bench_locks": {
             "props_removed_on_bench": not bench.props_installed,
-            "props_installed_only_at_field": True,
+            "props_installed_only_at_field": bench.props_installed_only_at_field,
             "continuity_short_beep_only": (
                 bench.continuity_status == ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY
             ),
@@ -1013,7 +1006,7 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
                 bench.continuity_status == ContinuityStatus.CONTINUOUS_SHORT
             ),
             "smoke_stopper_used": bench.smoke_stopper_used,
-            "smoke_stopper_tripped": False,
+            "smoke_stopper_tripped": bench.smoke_stopper_tripped,
             "vtx_antenna_attached_before_power": bench.vtx_antenna_connected,
             "aux1_arm_configured": fw.arm_channel == "AUX1",
             "tx_power_off_tested": fw.failsafe_tested_props_off,
@@ -1031,7 +1024,7 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
             "no_swelling_or_damage": lipo.no_swelling_or_damage,
         },
         "regulatory": {
-            "local_rules_verified": True,
+            "local_rules_verified": ops.local_rules_verified,
             "aircraft_registered": ops.aircraft_registered,
             "registration_id": "PR-ARKHE-CANON" if ops.aircraft_registered else None,
             "fpv_goggles_used": ops.fpv_goggles_used,

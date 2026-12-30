@@ -168,3 +168,10 @@ fail-closed e auditoria MMR — seria o próximo passo arquitectural.
 - draft-mih-scitt-checkpointed-local-log-00 (IETF, Agosto 2026)
 - Keylime v3.0 (push model, PoP)
 - Athene Center (modular attestation)
+
+## 8. Fronteira com o Modelo de Ameaças do Kernel (`ARKHE-OS-KERNEL-THREAT-MODEL-v0.1`)
+
+Este documento (`docs/threat-model.md`) permanece a fonte canônica para o modelo de ameaças de **verificação *fail-closed* de artefatos de IA** (`T-TECH`, `T-INST` e seus 4 subvetores, e invariantes `INV-OS-01..INV-OS-05`).
+
+O modelo de ameaças da camada de substrato operacional (`ARKHE-OS / LINUX-KERNEL-SUBSTRATE`), seus 10 planos (`P1–P10`), 12 invariantes de kernel (`K-I01..K-I12`), 40 ameaças (`K-T01..K-T40`), 3 bloqueios arquiteturais e reconciliação com os contratos `AOS-HW-001..AOS-EVIDENCE-001` (`AOS-T01..T24`) é mantido de forma complementar em [`docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md`](ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md), sem duplicação nem contradição entre os dois escopos.
+

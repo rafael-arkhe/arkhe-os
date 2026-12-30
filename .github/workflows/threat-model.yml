@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "docs/threat-model.md"
+      - "docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md"
       - "crates/arkhe-ai-verify/**"
       - "crates/arkhe-os-wormgraph/**"
       - "scripts/verify-threat-model-coverage.sh"
@@ -14,6 +15,7 @@ on:
     branches: [main]
     paths:
       - "docs/threat-model.md"
+      - "docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md"
       - "scripts/verify-threat-model-coverage.sh"
       - "scripts/verify-falsifier-references.sh"
       - "scripts/verify-meta-invariants.sh"

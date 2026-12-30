@@ -131,7 +131,7 @@ jobs:
   invariants:
     name: "falsificadores (INV-*)"
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,6 +139,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: "1.96.0"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - name: "escape hatch presente em todos os crates"
         run: bash scripts/verify-escape-hatch.sh
       - name: "todos os INV-* têm falsificador"
@@ -168,6 +174,29 @@ jobs:
         run: |
           python3 scripts/ci/check_compose_yaml.py
           docker compose config --quiet
+      - name: "suíte dedicada AGI-GO F0 e paridade cruzada (agi_go_f0_contract_parity_test)"
+        run: cargo test -p arkhe-os-core --test agi_go_f0_contract_parity_test --locked
+      - name: "validação meta-schema Draft 2020-12 em docs/contracts/AGI-GO-*.schema.json"
+        run: |
+          python -m pip install --no-cache-dir jsonschema==4.23.0
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from jsonschema import Draft202012Validator
+
+          schemas = sorted(Path("docs/contracts").glob("AGI-GO-*.schema.json"))
+          if not schemas:
+              raise SystemExit(
+                  "FAIL_CLOSED: nenhum schema docs/contracts/AGI-GO-*.schema.json encontrado."
+              )
+
+          for schema_path in schemas:
+              schema = json.loads(schema_path.read_text(encoding="utf-8"))
+              Draft202012Validator.check_schema(schema)
+              print(f"ok: Draft202012Validator.check_schema -> {schema_path.as_posix()}")
+
+          print(f"ok: {len(schemas)} schema(s) AGI-GO validado(s) contra Draft 2020-12.")
+          PY
 
   deny:
     name: "supply chain"

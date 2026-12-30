@@ -1,55 +1,8 @@
 use arkhe_os_core::types::GateResult;
 use arkhe_os_verify::verify::verify_4_gates;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::os::raw::c_char;
-use std::panic::{catch_unwind, AssertUnwindSafe};
-
-/// Teto máximo de tamanho (16 MiB) aceito para payloads recebidos pela fronteira FFI.
-pub const ARKHE_FFI_MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
-
-const PANIC_FALLBACK_JSON: &CStr = c"{\"status\":\"error\",\"message\":\"internal panic\"}";
-const SERIALIZE_FALLBACK_JSON: &CStr =
-    c"{\"status\":\"error\",\"message\":\"serialization error\"}";
-
-fn into_c_string_lossy(s: String) -> *mut c_char {
-    let sanitized = if s.as_bytes().contains(&0) {
-        s.replace('\0', "")
-    } else {
-        s
-    };
-
-    match CString::new(sanitized) {
-        Ok(c_str) => c_str.into_raw(),
-        Err(_) => CString::from(SERIALIZE_FALLBACK_JSON).into_raw(),
-    }
-}
-
-fn json_error_c_string(message: &str) -> *mut c_char {
-    match serde_json::to_string(&serde_json::json!({
-        "status": "error",
-        "message": message,
-    })) {
-        Ok(serialized) => into_c_string_lossy(serialized),
-        Err(_) => CString::from(SERIALIZE_FALLBACK_JSON).into_raw(),
-    }
-}
-
-fn ffi_catch_unwind_c_string<F>(f: F) -> *mut c_char
-where
-    F: FnOnce() -> *mut c_char,
-{
-    match catch_unwind(AssertUnwindSafe(f)) {
-        Ok(ptr) => ptr,
-        Err(_) => CString::from(PANIC_FALLBACK_JSON).into_raw(),
-    }
-}
-
-fn ffi_catch_unwind_i32<F>(f: F) -> i32
-where
-    F: FnOnce() -> i32,
-{
-    catch_unwind(AssertUnwindSafe(f)).unwrap_or(-1)
-}
+use std::panic::{self, AssertUnwindSafe};
 
 unsafe fn bounded_cstr_bytes<'a>(ptr: *const c_char, max_len: usize) -> Option<&'a [u8]> {
     let mut len = 0usize;
@@ -62,61 +15,128 @@ unsafe fn bounded_cstr_bytes<'a>(ptr: *const c_char, max_len: usize) -> Option<&
     None
 }
 
-/// Returns the Arkhe FFI bridge version.
+/// Versão maior canônica da ABI C do Arkhe FFI (espelha `ARKHE_FFI_ABI_MAJOR`).
+pub const ARKHE_FFI_ABI_MAJOR: u16 = 1;
+/// Versão menor canônica da ABI C do Arkhe FFI (espelha `ARKHE_FFI_ABI_MINOR`).
+pub const ARKHE_FFI_ABI_MINOR: u16 = 0;
+/// Versão empacotada da ABI C do Arkhe FFI: `(MAJOR << 16) | MINOR`.
+pub const ARKHE_FFI_ABI_VERSION: u32 =
+    ((ARKHE_FFI_ABI_MAJOR as u32) << 16) | (ARKHE_FFI_ABI_MINOR as u32);
+
+/// Limite máximo aceito para payloads na fronteira FFI (16 MiB).
+pub const ARKHE_FFI_MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
+
+/// Códigos de retorno explícitos em modo fail-closed (espelham `bindings/c/arkhe_ffi.h`).
+pub const ARKHE_FFI_OK: i32 = 0;
+pub const ARKHE_FFI_FAIL: i32 = 1;
+pub const ARKHE_FFI_ERR_INVALID_INPUT: i32 = -1;
+pub const ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE: i32 = -2;
+pub const ARKHE_FFI_ERR_UNSUPPORTED_VERSION: i32 = -3;
+pub const ARKHE_FFI_ERR_INTERNAL_PANIC_CONTAINED: i32 = -4;
+
+const PANIC_CONTAINED_JSON: &str = r#"{"status":"error","code":-4,"error_code":"INTERNAL_PANIC_CONTAINED","message":"internal panic contained"}"#;
+
+fn cstring_into_raw(text: &str) -> *mut c_char {
+    match CString::new(text) {
+        Ok(cstr) => cstr.into_raw(),
+        Err(_) => {
+            let sanitized = text.replace('\0', "");
+            CString::new(sanitized).unwrap_or_default().into_raw()
+        }
+    }
+}
+
+fn run_contained_i32<F>(f: F) -> i32
+where
+    F: FnOnce() -> i32 + panic::UnwindSafe,
+{
+    panic::catch_unwind(f).unwrap_or(ARKHE_FFI_ERR_INTERNAL_PANIC_CONTAINED)
+}
+
+fn run_contained_cstring<F>(f: F) -> *mut c_char
+where
+    F: FnOnce() -> *mut c_char + panic::UnwindSafe,
+{
+    panic::catch_unwind(f).unwrap_or_else(|_| cstring_into_raw(PANIC_CONTAINED_JSON))
+}
+
+/// Retorna a versão empacotada da ABI C do Arkhe FFI: `(MAJOR << 16) | MINOR`.
+#[no_mangle]
+pub extern "C" fn arkhe_ffi_abi_version() -> u32 {
+    panic::catch_unwind(|| ARKHE_FFI_ABI_VERSION).unwrap_or(0)
+}
+
+/// Retorna a versão textual da ponte Arkhe FFI.
 ///
 /// # Safety
-/// The returned pointer must be freed with `arkhe_ffi_free_string`.
+/// O ponteiro retornado deve ser liberado com `arkhe_ffi_free_string`.
 #[no_mangle]
 pub unsafe extern "C" fn arkhe_ffi_version() -> *mut c_char {
-    ffi_catch_unwind_c_string(|| {
-        let ver = env!("CARGO_PKG_VERSION");
-        into_c_string_lossy(ver.to_string())
-    })
+    run_contained_cstring(|| cstring_into_raw(env!("CARGO_PKG_VERSION")))
 }
 
-/// Verifies a binary payload through Arkhe's 4-gate verification pipeline.
+/// Verifica um payload binário no pipeline de 4 portões do Arkhe.
 ///
-/// Returns:
-///  0 = Pass (GateResult::Pass)
-///  1 = Fail (GateResult::Fail)
-/// -1 = Invalid input / Null pointer / Payload exceeds `ARKHE_FFI_MAX_PAYLOAD_BYTES` / Internal panic
+/// Retorna:
+///   0 = Aprovado (`GateResult::Pass`)
+///   1 = Reprovado (`GateResult::Fail`)
+///  -1 = Entrada inválida / ponteiro nulo (`ARKHE_FFI_ERR_INVALID_INPUT`)
+///  -2 = Payload excede 16 MiB (`ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE`)
+///  -4 = Pânico interno contido (`ARKHE_FFI_ERR_INTERNAL_PANIC_CONTAINED`)
 ///
 /// # Safety
-/// `data_ptr` must point to `data_len` valid bytes or be null.
+/// `data_ptr` deve apontar para `data_len` bytes válidos (quando `data_len > 0` e dentro do limite) ou ser nulo.
 #[no_mangle]
 pub unsafe extern "C" fn arkhe_ffi_verify_module(data_ptr: *const u8, data_len: usize) -> i32 {
-    ffi_catch_unwind_i32(|| {
-        if data_ptr.is_null() || data_len > ARKHE_FFI_MAX_PAYLOAD_BYTES {
-            return -1;
+    run_contained_i32(AssertUnwindSafe(|| {
+        if data_ptr.is_null() {
+            return ARKHE_FFI_ERR_INVALID_INPUT;
+        }
+        if data_len > ARKHE_FFI_MAX_PAYLOAD_BYTES {
+            return ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE;
         }
 
-        let data_slice = std::slice::from_raw_parts(data_ptr, data_len);
+        let data_slice: &[u8] = if data_len == 0 {
+            &[]
+        } else {
+            std::slice::from_raw_parts(data_ptr, data_len)
+        };
+
         match verify_4_gates(data_slice) {
-            GateResult::Pass => 0,
-            GateResult::Fail(_) => 1,
+            GateResult::Pass => ARKHE_FFI_OK,
+            GateResult::Fail(_) => ARKHE_FFI_FAIL,
         }
-    })
+    }))
 }
 
-/// Verifies a payload through Arkhe's 4-gate verification pipeline and returns a JSON summary.
+/// Verifica um payload no pipeline de 4 portões do Arkhe e retorna um resumo JSON.
 ///
 /// # Safety
-/// `data_ptr` must point to `data_len` valid bytes.
-/// The returned string pointer must be freed with `arkhe_ffi_free_string`.
+/// `data_ptr` deve apontar para `data_len` bytes válidos (quando `data_len > 0` e dentro do limite) ou ser nulo.
+/// O ponteiro de string retornado deve ser liberado com `arkhe_ffi_free_string`.
 #[no_mangle]
 pub unsafe extern "C" fn arkhe_ffi_verify_module_json(
     data_ptr: *const u8,
     data_len: usize,
 ) -> *mut c_char {
-    ffi_catch_unwind_c_string(|| {
+    run_contained_cstring(AssertUnwindSafe(|| {
         if data_ptr.is_null() {
-            return json_error_c_string("null pointer");
+            return cstring_into_raw(
+                r#"{"status":"error","code":-1,"error_code":"INVALID_INPUT","message":"null pointer"}"#,
+            );
         }
         if data_len > ARKHE_FFI_MAX_PAYLOAD_BYTES {
-            return json_error_c_string("payload exceeds maximum allowed size");
+            return cstring_into_raw(
+                r#"{"status":"error","code":-2,"error_code":"PAYLOAD_TOO_LARGE","message":"payload exceeds 16 MiB limit"}"#,
+            );
         }
 
-        let data_slice = std::slice::from_raw_parts(data_ptr, data_len);
+        let data_slice: &[u8] = if data_len == 0 {
+            &[]
+        } else {
+            std::slice::from_raw_parts(data_ptr, data_len)
+        };
+
         let response = match verify_4_gates(data_slice) {
             GateResult::Pass => r#"{"status":"pass","gate_count":4}"#.to_string(),
             GateResult::Fail(err) => {
@@ -124,46 +144,53 @@ pub unsafe extern "C" fn arkhe_ffi_verify_module_json(
             }
         };
 
-        into_c_string_lossy(response)
-    })
+        cstring_into_raw(&response)
+    }))
 }
 
-/// Executes an MCP request through FFI bridge.
+/// Executa uma requisição MCP através da ponte FFI.
 ///
 /// # Safety
-/// `prompt_json` must be a valid null-terminated UTF-8 C string.
-/// The returned pointer must be freed with `arkhe_ffi_free_string`.
+/// `prompt_json` deve ser uma C-string UTF-8 válida terminada em nulo ou ponteiro nulo.
+/// O ponteiro retornado deve ser liberado com `arkhe_ffi_free_string`.
 #[no_mangle]
 pub unsafe extern "C" fn arkhe_ffi_execute_mcp(prompt_json: *const c_char) -> *mut c_char {
-    ffi_catch_unwind_c_string(|| {
+    run_contained_cstring(AssertUnwindSafe(|| {
         if prompt_json.is_null() {
-            return json_error_c_string("null prompt");
+            return cstring_into_raw(
+                r#"{"status":"error","code":-1,"error_code":"INVALID_INPUT","message":"null prompt"}"#,
+            );
         }
 
-        let Some(prompt_bytes) = bounded_cstr_bytes(prompt_json, ARKHE_FFI_MAX_PAYLOAD_BYTES)
-        else {
-            return json_error_c_string("payload exceeds maximum allowed size");
+        let Some(raw_bytes) = bounded_cstr_bytes(prompt_json, ARKHE_FFI_MAX_PAYLOAD_BYTES) else {
+            return cstring_into_raw(
+                r#"{"status":"error","code":-2,"error_code":"PAYLOAD_TOO_LARGE","message":"payload exceeds 16 MiB limit"}"#,
+            );
         };
 
-        let prompt = match std::str::from_utf8(prompt_bytes) {
+        let prompt = match std::str::from_utf8(raw_bytes) {
             Ok(s) => s,
-            Err(_) => return json_error_c_string("invalid utf-8"),
+            Err(_) => {
+                return cstring_into_raw(
+                    r#"{"status":"error","code":-1,"error_code":"INVALID_INPUT","message":"invalid utf-8"}"#,
+                );
+            }
         };
 
         let _ = prompt;
         let response = r#"{"status":"unavailable","fail_closed":true,"detail":"MCP execution is not bound to a verified model"}"#;
 
-        into_c_string_lossy(response.to_string())
-    })
+        cstring_into_raw(response)
+    }))
 }
 
-/// Frees C-strings allocated by Arkhe FFI bridge functions.
+/// Libera C-strings alocadas pelas funções da ponte Arkhe FFI.
 ///
 /// # Safety
-/// `ptr` must be a pointer returned by an Arkhe FFI function or null.
+/// `ptr` deve ser um ponteiro retornado por uma função do Arkhe FFI ou nulo.
 #[no_mangle]
 pub unsafe extern "C" fn arkhe_ffi_free_string(ptr: *mut c_char) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
         if !ptr.is_null() {
             let _ = CString::from_raw(ptr);
         }
@@ -173,6 +200,16 @@ pub unsafe extern "C" fn arkhe_ffi_free_string(ptr: *mut c_char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::CStr;
+
+    #[test]
+    fn test_ffi_abi_version() {
+        let abi = arkhe_ffi_abi_version();
+        assert_eq!(abi, ARKHE_FFI_ABI_VERSION);
+        assert_eq!((abi >> 16) as u16, ARKHE_FFI_ABI_MAJOR);
+        assert_eq!((abi & 0xFFFF) as u16, ARKHE_FFI_ABI_MINOR);
+        assert_ne!(abi, 0);
+    }
 
     #[test]
     fn test_ffi_version() {
@@ -190,14 +227,45 @@ mod tests {
         unsafe {
             let valid_payload = b"12345678";
             let res = arkhe_ffi_verify_module(valid_payload.as_ptr(), valid_payload.len());
-            assert_eq!(res, 1);
+            assert_eq!(res, ARKHE_FFI_FAIL);
 
             let invalid_payload = b"123";
             let res_inv = arkhe_ffi_verify_module(invalid_payload.as_ptr(), invalid_payload.len());
-            assert_eq!(res_inv, 1); // Fail
+            assert_eq!(res_inv, ARKHE_FFI_FAIL);
 
             let res_null = arkhe_ffi_verify_module(std::ptr::null(), 0);
-            assert_eq!(res_null, -1); // Null
+            assert_eq!(res_null, ARKHE_FFI_ERR_INVALID_INPUT);
+
+            let res_null_nonzero = arkhe_ffi_verify_module(std::ptr::null(), 64);
+            assert_eq!(res_null_nonzero, ARKHE_FFI_ERR_INVALID_INPUT);
+
+            let empty_non_null = [0u8; 1];
+            let res_empty = arkhe_ffi_verify_module(empty_non_null.as_ptr(), 0);
+            assert_eq!(res_empty, ARKHE_FFI_FAIL);
+        }
+    }
+
+    #[test]
+    fn test_ffi_verify_module_rejects_payload_over_16_mib_without_deref() {
+        unsafe {
+            let sentinel = [0u8; 1];
+            let oversized_len = ARKHE_FFI_MAX_PAYLOAD_BYTES + 1;
+
+            let code = arkhe_ffi_verify_module(sentinel.as_ptr(), oversized_len);
+            assert_eq!(code, ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE);
+            assert_eq!(
+                arkhe_ffi_verify_module(sentinel.as_ptr(), usize::MAX),
+                ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE
+            );
+
+            let json_ptr = arkhe_ffi_verify_module_json(sentinel.as_ptr(), oversized_len);
+            assert!(!json_ptr.is_null());
+            let json_str = CStr::from_ptr(json_ptr).to_str().unwrap();
+            let parsed: serde_json::Value = serde_json::from_str(json_str).unwrap();
+            assert_eq!(parsed["status"], "error");
+            assert_eq!(parsed["code"], ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE);
+            assert_eq!(parsed["error_code"], "PAYLOAD_TOO_LARGE");
+            arkhe_ffi_free_string(json_ptr);
         }
     }
 
@@ -210,11 +278,30 @@ mod tests {
             let json_str = CStr::from_ptr(json_ptr).to_str().unwrap();
             assert!(json_str.contains(r#""status":"fail""#));
             arkhe_ffi_free_string(json_ptr);
+
+            let null_ptr = arkhe_ffi_verify_module_json(std::ptr::null(), 0);
+            let null_str = CStr::from_ptr(null_ptr).to_str().unwrap();
+            let parsed_null: serde_json::Value = serde_json::from_str(null_str).unwrap();
+            assert_eq!(parsed_null["status"], "error");
+            assert_eq!(parsed_null["code"], ARKHE_FFI_ERR_INVALID_INPUT);
+            assert_eq!(parsed_null["error_code"], "INVALID_INPUT");
+            arkhe_ffi_free_string(null_ptr);
+
+            let empty_non_null = [0u8; 1];
+            let empty_ptr = arkhe_ffi_verify_module_json(empty_non_null.as_ptr(), 0);
+            let empty_str = CStr::from_ptr(empty_ptr).to_str().unwrap();
+            let parsed_empty: serde_json::Value = serde_json::from_str(empty_str).unwrap();
+            assert_eq!(parsed_empty["status"], "fail");
+            assert!(parsed_empty["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Entrada vazia"));
+            arkhe_ffi_free_string(empty_ptr);
         }
     }
 
     #[test]
-    fn test_ffi_execute_mcp() {
+    fn test_ffi_execute_mcp_and_adversarial_inputs() {
         unsafe {
             let prompt_c = CString::new("test prompt").unwrap();
             let res_ptr = arkhe_ffi_execute_mcp(prompt_c.as_ptr());
@@ -222,58 +309,61 @@ mod tests {
             assert!(res_str.contains("unavailable"));
             assert!(res_str.contains("fail_closed"));
             arkhe_ffi_free_string(res_ptr);
+
+            // Ponteiro nulo
+            let null_ptr = arkhe_ffi_execute_mcp(std::ptr::null());
+            let null_str = CStr::from_ptr(null_ptr).to_str().unwrap();
+            let parsed_null: serde_json::Value = serde_json::from_str(null_str).unwrap();
+            assert_eq!(parsed_null["status"], "error");
+            assert_eq!(parsed_null["code"], ARKHE_FFI_ERR_INVALID_INPUT);
+            arkhe_ffi_free_string(null_ptr);
+
+            // Sequência UTF-8 inválida terminada em NUL
+            let invalid_utf8: [u8; 4] = [0xFF, 0xFE, 0xFD, 0x00];
+            let bad_utf8_ptr = arkhe_ffi_execute_mcp(invalid_utf8.as_ptr() as *const c_char);
+            let bad_utf8_str = CStr::from_ptr(bad_utf8_ptr).to_str().unwrap();
+            let parsed_utf8: serde_json::Value = serde_json::from_str(bad_utf8_str).unwrap();
+            assert_eq!(parsed_utf8["status"], "error");
+            assert_eq!(parsed_utf8["code"], ARKHE_FFI_ERR_INVALID_INPUT);
+            assert_eq!(parsed_utf8["message"], "invalid utf-8");
+            arkhe_ffi_free_string(bad_utf8_ptr);
+
+            // Prompt acima do teto de 16 MiB (validado de forma limitada por bounded_cstr_bytes)
+            let mut oversized_prompt = vec![b'a'; ARKHE_FFI_MAX_PAYLOAD_BYTES + 1];
+            oversized_prompt.push(0);
+            let oversized_mcp_ptr =
+                arkhe_ffi_execute_mcp(oversized_prompt.as_ptr().cast::<c_char>());
+            assert!(!oversized_mcp_ptr.is_null());
+            let oversized_mcp_str = CStr::from_ptr(oversized_mcp_ptr).to_str().unwrap();
+            let parsed_oversized_mcp: serde_json::Value =
+                serde_json::from_str(oversized_mcp_str).unwrap();
+            assert_eq!(parsed_oversized_mcp["status"], "error");
+            assert_eq!(
+                parsed_oversized_mcp["code"],
+                ARKHE_FFI_ERR_PAYLOAD_TOO_LARGE
+            );
+            assert_eq!(parsed_oversized_mcp["error_code"], "PAYLOAD_TOO_LARGE");
+            arkhe_ffi_free_string(oversized_mcp_ptr);
         }
     }
 
     #[test]
-    fn test_ffi_rejects_oversized_payload_and_contains_panic() {
-        assert_eq!(ARKHE_FFI_MAX_PAYLOAD_BYTES, 16 * 1024 * 1024);
+    fn test_ffi_panic_containment() {
+        let code = run_contained_i32(|| panic!("pânico simulado na fronteira FFI"));
+        assert_eq!(code, ARKHE_FFI_ERR_INTERNAL_PANIC_CONTAINED);
 
         unsafe {
-            let sample = [0x41u8; 8];
-            let oversized_len = ARKHE_FFI_MAX_PAYLOAD_BYTES + 1;
-
-            // Rejeição de payload acima do teto em arkhe_ffi_verify_module (antes de from_raw_parts)
-            assert_eq!(arkhe_ffi_verify_module(sample.as_ptr(), oversized_len), -1);
-            assert_eq!(arkhe_ffi_verify_module(sample.as_ptr(), usize::MAX), -1);
-
-            // Rejeição de payload acima do teto em arkhe_ffi_verify_module_json
-            let json_ptr = arkhe_ffi_verify_module_json(sample.as_ptr(), oversized_len);
+            let json_ptr = run_contained_cstring(|| panic!("pânico JSON simulado"));
             assert!(!json_ptr.is_null());
             let json_str = CStr::from_ptr(json_ptr).to_str().unwrap();
-            let parsed: serde_json::Value =
-                serde_json::from_str(json_str).expect("oversized response must be valid JSON");
+            let parsed: serde_json::Value = serde_json::from_str(json_str).unwrap();
             assert_eq!(parsed["status"], "error");
-            assert_eq!(parsed["message"], "payload exceeds maximum allowed size");
+            assert_eq!(parsed["code"], ARKHE_FFI_ERR_INTERNAL_PANIC_CONTAINED);
+            assert_eq!(parsed["error_code"], "INTERNAL_PANIC_CONTAINED");
             arkhe_ffi_free_string(json_ptr);
 
-            // Rejeição de prompt acima do teto em arkhe_ffi_execute_mcp
-            let mut oversized_prompt = vec![b'a'; oversized_len];
-            oversized_prompt.push(0);
-            let mcp_ptr = arkhe_ffi_execute_mcp(oversized_prompt.as_ptr().cast::<c_char>());
-            assert!(!mcp_ptr.is_null());
-            let mcp_str = CStr::from_ptr(mcp_ptr).to_str().unwrap();
-            let parsed_mcp: serde_json::Value =
-                serde_json::from_str(mcp_str).expect("oversized mcp response must be valid JSON");
-            assert_eq!(parsed_mcp["status"], "error");
-            assert_eq!(
-                parsed_mcp["message"],
-                "payload exceeds maximum allowed size"
-            );
-            arkhe_ffi_free_string(mcp_ptr);
-
-            // Contenção de panic via std::panic::catch_unwind sem atravessar fronteira FFI
-            let panic_ptr = ffi_catch_unwind_c_string(|| panic!("simulated ffi panic"));
-            assert!(!panic_ptr.is_null());
-            let panic_str = CStr::from_ptr(panic_ptr).to_str().unwrap();
-            let parsed_panic: serde_json::Value =
-                serde_json::from_str(panic_str).expect("panic fallback must be valid JSON");
-            assert_eq!(parsed_panic["status"], "error");
-            assert_eq!(parsed_panic["message"], "internal panic");
-            arkhe_ffi_free_string(panic_ptr);
-
-            let panic_code = ffi_catch_unwind_i32(|| panic!("simulated ffi panic"));
-            assert_eq!(panic_code, -1);
+            // Liberar ponteiro nulo deve permanecer no-op seguro
+            arkhe_ffi_free_string(std::ptr::null_mut());
         }
     }
 }

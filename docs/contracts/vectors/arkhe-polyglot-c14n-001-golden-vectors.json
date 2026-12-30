@@ -4,19 +4,20 @@
   "adr_path": "docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md",
   "stage": "PR_1_REFERENCE_GOLDEN_VECTORS_ONLY",
   "migration_status": {
-    "status": "LEGACY_52B_HEADER_PENDING_MIGRATION_TO_84B",
+    "status": "MIGRATED_TO_84B_HEADER_WITH_32B_TRAILER",
     "target_contract": "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
     "target_header_bytes": 84,
+    "target_trailer_digest_bytes": 32,
     "target_domain_separator": "ARKHE:POLYGLOT:FRAME:V1\\x00",
-    "regeneration_deferred_to": "PR_2",
-    "note": "Catálogo legado da etapa inicial (cabeçalho de 52 bytes) preservado intacto sem regeneração binária no PR 1/2; a migração para o contrato ARKHEIPC de 84 bytes com separador ARKHE:POLYGLOT:FRAME:V1\\x00 e a suíte PL-NEG-001..016 estão diferidas para o PR 2."
+    "note": "Golden vector ARKHEIPC migrado para o layout canônico único de 84 bytes + payload ARKHE-CBOR-C14N-1 + trailer FRAME_DIGEST SHA-256 de 32 bytes (arkheipc_153b) sob domínio ARKHE:POLYGLOT:FRAME:V1\\x00; suíte PL-NEG-001..016 regenerada em arkhe-polyglot-cbor-corpus-v0.1.json."
   },
   "epistemic_state": {
     "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
     "adr_status": "SPECIFIED_DRAFT",
     "implementation": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "parsers": "PARSERS_NOT_AUTHORIZED",
     "freeze": "FREEZE_NOT_AUTHORIZED",
-    "note": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED. Etapa inicial limitada aos 2 golden vectors de referencia (117B ARKHEIPC e 289B ARKHE-CBOR-C14N-1); CBOR-N001..N011 e PL-NEG-001..016 estao diferidos para o PR #2."
+    "note": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED. Catálogo dos 2 golden vectors de referência reconciliados no SSOT F0 (153B ARKHEIPC [84B header + 37B payload + 32B trailer] e 289B ARKHE-CBOR-C14N-1); POLY-CBOR-N001..N011 e PL-NEG-001..016 estão materializados em arkhe-polyglot-cbor-corpus-v0.1.json."
   },
   "unicode_nfc_ssot": {
     "unicode_version": "18.0.0",
@@ -42,28 +43,33 @@
   "deferred_to_pr_2": {
     "cbor_negative_vectors": "CBOR-N001..N011",
     "polyglot_negative_suite": "PL-NEG-001..016",
-    "binary_regeneration_84b": "DEFERRED_TO_PR_2",
-    "status": "DEFERRED_TO_PR_2"
+    "binary_regeneration_84b": "COMPLETED_IN_SSOT_84B",
+    "status": "MATERIALIZED_IN_CORPUS_NOT_INDEPENDENTLY_VERIFIED"
   },
   "golden_vectors": {
-    "arkheipc_117b": {
-      "vector_id": "GV-ARKHEIPC-117B-001",
+    "arkheipc_153b": {
+      "vector_id": "GV-ARKHEIPC-153B-001",
       "profile": "ARKHEIPC",
-      "legacy_header_layout": "LEGACY_52B_PENDING_MIGRATION_TO_84B",
       "payload_profile": "ARKHE-CBOR-C14N-1",
-      "description": "Frame binario deterministico ARKHEIPC de 117 bytes (cabecalho fixo de 52 bytes big-endian + payload DetCBOR de 65 bytes com sonda Unicode 18.0.0 NFC 'ação').",
+      "description": "Frame binário determinístico ARKHEIPC de 153 bytes (cabeçalho fixo de 84 bytes big-endian + payload ARKHE-CBOR-C14N-1 de 37 bytes com sonda Unicode 18.0.0 NFC 'café' + trailer FRAME_DIGEST SHA-256 de 32 bytes sob domínio ARKHE:POLYGLOT:FRAME:V1\\x00).",
       "magic_ascii": "ARKHEIPC",
       "magic_hex": "41524b4845495043",
-      "version": 1,
-      "profile_code": 1,
-      "flags": 1,
-      "header_byte_length": 52,
-      "payload_byte_length": 65,
-      "payload_sha256": "01d36028e4e1668b49470b86ac91a6323527501c6e88c7ddddec2e53ea93ae4d",
-      "payload_hex": "a50101027141524b48452d43424f522d4331344e2d31036661c3a7c3a36f04500194b1a0000170008000000000000001056f414f532d43424f522d4331344e2d31",
-      "byte_length": 117,
-      "raw_hex": "41524b484549504300010001000000010000004101d36028e4e1668b49470b86ac91a6323527501c6e88c7ddddec2e53ea93ae4da50101027141524b48452d43424f522d4331344e2d31036661c3a7c3a36f04500194b1a0000170008000000000000001056f414f532d43424f522d4331344e2d31",
-      "sha256": "9a71b5b36c7747a71a2328acabfdc59018970531e67aff973e868cf2435adbdd"
+      "protocol_major": 1,
+      "protocol_minor": 0,
+      "header_bytes": 84,
+      "flags": 0,
+      "payload_byte_length": 37,
+      "trailer_digest_bytes": 32,
+      "contract_version": 1,
+      "domain_separator": "ARKHE:POLYGLOT:FRAME:V1\u0000",
+      "domain_separator_hex": "41524b48453a504f4c59474c4f543a4652414d453a563100",
+      "header_hex": "41524b4845495043000100000000005400000000000000250194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001",
+      "payload_hex": "a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeff",
+      "payload_sha256": "1bd27890e29c795a25e98b47b29f4981ed630e2dbfe42f30b0862fe72df70b68",
+      "frame_digest_sha256": "c92514043186bf5629da2b5a47aa7688afe5b2768772eefbde81bf68276471ea",
+      "byte_length": 153,
+      "raw_hex": "41524b4845495043000100000000005400000000000000250194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeffc92514043186bf5629da2b5a47aa7688afe5b2768772eefbde81bf68276471ea",
+      "sha256": "5c937afd22227f75a39dcb9b112626e526e2a203eb1faa303f62e48b120754c2"
     },
     "arkhe_cbor_c14n_1_289b": {
       "vector_id": "GV-ARKHE-CBOR-C14N-1-289B-001",

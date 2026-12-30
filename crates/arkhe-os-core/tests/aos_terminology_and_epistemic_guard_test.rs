@@ -10011,3 +10011,160 @@ fn enforces_agi_go_adversarial_matrix_completeness() {
         .expect_err("denominação proibida §2.4 deve falhar fechado");
     assert!(err_term.contains("§2.4"));
 }
+
+fn validate_ucf_protocol_catalog_epistemic_and_authority_guard(
+    catalog: &Value,
+    raw_text: &str,
+) -> Result<(), String> {
+    if catalog["contract_id"].as_str() != Some("ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1") {
+        return Err("contract_id do catálogo UCF divergente".to_string());
+    }
+
+    let header = &catalog["epistemic_header"];
+    if header["verdict"].as_str() != Some("CATALOG_SPECIFIED_DRAFT") {
+        return Err(
+            "verdict epistêmico do catálogo UCF deve ser CATALOG_SPECIFIED_DRAFT".to_string(),
+        );
+    }
+    if header["implementation_lock"].as_str() != Some("IMPLEMENTATION_NOT_AUTHORIZED") {
+        return Err("trava IMPLEMENTATION_NOT_AUTHORIZED obrigatória ausente".to_string());
+    }
+    if header["freeze_lock"].as_str() != Some("FREEZE_NOT_AUTHORIZED") {
+        return Err("trava FREEZE_NOT_AUTHORIZED obrigatória ausente".to_string());
+    }
+    if header["universal_connectivity_implies_authority"].as_bool() != Some(false) {
+        return Err("universal_connectivity_implies_authority deve ser false".to_string());
+    }
+    if header["protocol_identity_implies_arkhe_authority"].as_bool() != Some(false) {
+        return Err("protocol_identity_implies_arkhe_authority deve ser false".to_string());
+    }
+
+    for required_core in ["AOS-AUTH-001", "AOS-EFFECT-001", "AOS-RECOVERY-001"] {
+        let Some(ref_uri) = catalog["immutable_contract_refs"][required_core].as_str() else {
+            return Err(format!(
+                "referência imutável obrigatória ausente para '{required_core}'"
+            ));
+        };
+        if !ref_uri.starts_with("https://") {
+            return Err(format!(
+                "referência imutável inválida para '{required_core}': '{ref_uri}'"
+            ));
+        }
+    }
+
+    let protocols = catalog["protocols"]
+        .as_array()
+        .ok_or_else(|| "protocols ausente no catálogo UCF".to_string())?;
+    if protocols.len() != 138 {
+        return Err(format!(
+            "catálogo UCF deve declarar 138 registros, obtido {}",
+            protocols.len()
+        ));
+    }
+
+    for (idx, rec) in protocols.iter().enumerate() {
+        let pid = rec["protocol_id"].as_str().unwrap_or("<desconhecido>");
+        if rec["authority_binding"]["grants_arkhe_authority"].as_bool() != Some(false) {
+            return Err(format!(
+                "violação UCF-I01 em protocols[{idx}] ('{pid}'): registro não pode conceder autoridade implícita"
+            ));
+        }
+        if rec["authority_binding"]["promotes_protocol_identity_to_arkhe_authority"].as_bool()
+            != Some(false)
+        {
+            return Err(format!(
+                "violação UCF-I01 em protocols[{idx}] ('{pid}'): ProtocolIdentity não pode ser promovida a ArkheAuthority"
+            ));
+        }
+        if rec["authority_binding"]["authority_contract_ref"].as_str() != Some("AOS-AUTH-001") {
+            return Err(format!(
+                "violação de fronteira em '{pid}': authority_contract_ref deve referenciar AOS-AUTH-001"
+            ));
+        }
+        if rec["documentary_state"].as_str() != Some("CLASSIFIED")
+            || rec["conformance_state"].as_str() != Some("NOT_ASSESSED")
+        {
+            return Err(format!(
+                "violação epistêmica em '{pid}': estado inicial deve permanecer CLASSIFIED / NOT_ASSESSED"
+            ));
+        }
+    }
+
+    for case in catalog["iot_telemetry_cases"]
+        .as_array()
+        .ok_or_else(|| "iot_telemetry_cases ausente".to_string())?
+    {
+        let cid = case["case_id"].as_str().unwrap_or("<desconhecido>");
+        if case["grants_arkhe_authority"].as_bool() != Some(false)
+            || case["collapses_identity_binding"].as_bool() != Some(false)
+            || case["collapses_causality"].as_bool() != Some(false)
+        {
+            return Err(format!(
+                "violação epistêmica/autoridade no caso IoT '{cid}'"
+            ));
+        }
+    }
+
+    for (idx, line) in raw_text.lines().enumerate() {
+        let lower = line.to_lowercase();
+        if (lower.contains("kernel arkhe") || lower.contains("arkhe kernel"))
+            && !has_explicit_terminology_negation(&lower)
+        {
+            return Err(format!(
+                "violação §2.4 na linha {} do catálogo UCF: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+        if line.contains("IMPLEMENTATION_AUTHORIZED") || line.contains("FREEZE_AUTHORIZED") {
+            return Err(format!(
+                "violação epistêmica na linha {} do catálogo UCF: trava revogada sem autorização",
+                idx + 1
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_ucf_protocol_catalog_no_implicit_authority_and_epistemic_locks() {
+    let root = repo_root();
+    let catalog_path = root.join("docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json");
+    let raw = fs::read_to_string(&catalog_path).unwrap_or_else(|err| {
+        panic!(
+            "catálogo normativo obrigatório ausente em {}: {err}",
+            catalog_path.display()
+        )
+    });
+    let catalog: Value = serde_json::from_str(&raw)
+        .unwrap_or_else(|err| panic!("falha ao parsear {}: {err}", catalog_path.display()));
+
+    validate_ucf_protocol_catalog_epistemic_and_authority_guard(&catalog, &raw)
+        .unwrap_or_else(|err| panic!("guarda epistêmico/autoridade do catálogo UCF falhou: {err}"));
+
+    // Caso negativo 1: registro promovendo ProtocolIdentity a ArkheAuthority deve falhar fechado
+    let mut forged_promotion = catalog.clone();
+    forged_promotion["protocols"][42]["authority_binding"]
+        ["promotes_protocol_identity_to_arkhe_authority"] = json!(true);
+    let err_promo =
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_promotion, &raw)
+            .expect_err("promoção de ProtocolIdentity para ArkheAuthority deve falhar fechado");
+    assert!(err_promo.contains("UCF-I01"));
+
+    // Caso negativo 2: registro concedendo autoridade implícita deve falhar fechado
+    let mut forged_grant = catalog.clone();
+    forged_grant["protocols"][10]["authority_binding"]["grants_arkhe_authority"] = json!(true);
+    let err_grant =
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_grant, &raw)
+            .expect_err("concessão implícita de autoridade deve falhar fechado");
+    assert!(err_grant.contains("UCF-I01"));
+
+    // Caso negativo 3: revogação indevida de FREEZE_NOT_AUTHORIZED deve falhar fechado
+    let mut forged_freeze = catalog.clone();
+    forged_freeze["epistemic_header"]["freeze_lock"] = json!("FREEZE_AUTHORIZED");
+    assert!(
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_freeze, &raw).is_err(),
+        "remoção de FREEZE_NOT_AUTHORIZED deve falhar fechado"
+    );
+}

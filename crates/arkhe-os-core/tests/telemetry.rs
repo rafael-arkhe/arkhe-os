@@ -1,9 +1,10 @@
+use arkhe_observability::{apply_http_metrics_layer, axum_metrics::metrics_handler};
 use arkhe_os_core::telemetry::instrument;
 use axum::{routing::get, Router};
 
 #[tokio::test]
 async fn arkhe_os_telemetry_traceparent_and_metrics_avoid_secret_leaks() {
-    let app = arkhe_observability::apply_http_metrics_layer(
+    let app = apply_http_metrics_layer(
         instrument(
             Router::new()
                 .route(
@@ -13,7 +14,7 @@ async fn arkhe_os_telemetry_traceparent_and_metrics_avoid_secret_leaks() {
                         "OK"
                     }),
                 )
-                .route("/metrics", get(arkhe_observability::metrics_handler)),
+                .route("/metrics", get(metrics_handler)),
         ),
         "arkhe-os-core",
     );

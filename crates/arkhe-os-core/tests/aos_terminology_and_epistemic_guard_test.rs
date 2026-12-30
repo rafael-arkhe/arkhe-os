@@ -8534,6 +8534,180 @@ fn rejects_kernel_security_baseline_v0_1_prohibition_and_epistemic_violations() 
     );
 }
 
+const REQUIRED_KERNEL_TM_EPISTEMIC_MARKERS: &[&str] = &[
+    "THREAT_MODEL_DRAFT_ACCEPTABLE_FOR_REVIEW",
+    "IMPLEMENTATION_NOT_AUTHORIZED",
+    "TESTS_NOT_RUN",
+    "HOMOLOGATION_NOT_ESTABLISHED",
+    "FREEZE_NOT_AUTHORIZED",
+];
+
+const REQUIRED_KERNEL_TM_CLAUSES: &[&str] = &[
+    "Comprometimento do kernel invalida serviços que dependem apenas dele",
+    "`ActionGate` não é barreira única",
+    "Integridade do ledger não prova completude de captura",
+    "Formulações Públicas Permitidas vs. Proibidas",
+    "ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1",
+    "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "docs/threat-model.md",
+    "AOS-T01..T24",
+];
+
+fn validate_kernel_threat_model_series(
+    content: &str,
+    label: &str,
+    prefix: &str,
+    start: usize,
+    end: usize,
+    width: usize,
+) -> Result<(), String> {
+    for idx in start..=end {
+        let id = if width > 0 {
+            format!("{prefix}{idx:0width$}")
+        } else {
+            format!("{prefix}{idx}")
+        };
+        let row_prefix = format!("| `{id}` |");
+        if !content.lines().any(|line| line.starts_with(&row_prefix)) {
+            return Err(format!(
+                "matriz {label} incompleta em docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md: linha `{id}` ausente"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_kernel_threat_model_v0_1(kernel_tm: &str, artifact_tm: &str) -> Result<(), String> {
+    for marker in REQUIRED_KERNEL_TM_EPISTEMIC_MARKERS {
+        if !kernel_tm.contains(marker) {
+            return Err(format!(
+                "disciplina epistêmica violada: marcador obrigatório `{marker}` ausente em docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md"
+            ));
+        }
+    }
+
+    for (idx, line) in kernel_tm.lines().enumerate() {
+        let lower = line.to_lowercase();
+        let mentions_forbidden_promotion = line.contains("IMPLEMENTATION_AUTHORIZED")
+            || line.contains("HOMOLOGATION_ESTABLISHED")
+            || line.contains("FREEZE_AUTHORIZED");
+        if mentions_forbidden_promotion
+            && !is_epistemic_prohibition_clause(&lower)
+            && !has_explicit_terminology_negation(&lower)
+            && !lower.contains("nenhuma transição")
+        {
+            return Err(format!(
+                "promoção epistêmica prematura na linha {} de docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+    }
+
+    validate_kernel_threat_model_series(kernel_tm, "P1..P10", "P", 1, 10, 0)?;
+    validate_kernel_threat_model_series(kernel_tm, "K-I01..K-I12", "K-I", 1, 12, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "A01..A18", "A", 1, 18, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "TD0..TD8", "TD", 0, 8, 0)?;
+    validate_kernel_threat_model_series(kernel_tm, "TB01..TB06", "TB", 1, 6, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "ADV-01..ADV-08", "ADV-", 1, 8, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "AC01..AC15", "AC", 1, 15, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "SA01..SA12", "SA", 1, 12, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "K-T01..K-T40", "K-T", 1, 40, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "SC-01..SC-10", "SC-", 1, 10, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "RR01..RR12", "RR", 1, 12, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "KT-001..KT-016", "KT-", 1, 16, 3)?;
+    validate_kernel_threat_model_series(kernel_tm, "KB01..KB10", "KB", 1, 10, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "D01..D15", "D", 1, 15, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "H0..H6", "H", 0, 6, 0)?;
+
+    for clause in REQUIRED_KERNEL_TM_CLAUSES {
+        if !kernel_tm.contains(clause) {
+            return Err(format!(
+                "cláusula normativa obrigatória ausente em docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md: {clause}"
+            ));
+        }
+    }
+
+    for contract in REQUIRED_CONTRACTS {
+        if !kernel_tm.contains(contract) {
+            return Err(format!(
+                "contrato obrigatório `{contract}` ausente na reconciliação de docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md"
+            ));
+        }
+    }
+
+    for pointer in [
+        "ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md",
+        "K-T01..K-T40",
+        "K-I01..K-I12",
+    ] {
+        if !artifact_tm.contains(pointer) {
+            return Err(format!(
+                "reconciliação bidirecional ausente em docs/threat-model.md: `{pointer}`"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_kernel_threat_model_v0_1_coverage_and_epistemic_discipline() {
+    let root = repo_root();
+    let kernel_tm_path = root.join("docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md");
+    let artifact_tm_path = root.join("docs/threat-model.md");
+
+    let kernel_tm = fs::read_to_string(&kernel_tm_path).unwrap_or_else(|err| {
+        panic!(
+            "documento normativo obrigatório ausente ou ilegível em {}: {err}",
+            kernel_tm_path.display()
+        )
+    });
+    let artifact_tm = fs::read_to_string(&artifact_tm_path).unwrap_or_else(|err| {
+        panic!(
+            "modelo de ameaça de artefatos ausente ou ilegível em {}: {err}",
+            artifact_tm_path.display()
+        )
+    });
+
+    validate_kernel_threat_model_v0_1(&kernel_tm, &artifact_tm).unwrap_or_else(|err| {
+        panic!("guarda fail-closed ARKHE-OS-KERNEL-THREAT-MODEL-v0.1 falhou: {err}")
+    });
+}
+
+#[test]
+fn rejects_corrupted_kernel_threat_model_v0_1_fail_closed() {
+    let root = repo_root();
+    let kernel_tm = fs::read_to_string(root.join("docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md"))
+        .expect("docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md deve existir");
+    let artifact_tm = fs::read_to_string(root.join("docs/threat-model.md"))
+        .expect("docs/threat-model.md deve existir");
+
+    let missing_kt40 = kernel_tm.replace("| `K-T40` |", "| `K-TXX` |");
+    assert!(
+        validate_kernel_threat_model_v0_1(&missing_kt40, &artifact_tm).is_err(),
+        "remoção de K-T40 deve falhar em modo fail-closed"
+    );
+
+    let missing_epistemic = kernel_tm.replace("FREEZE_NOT_AUTHORIZED", "REMOVED");
+    assert!(
+        validate_kernel_threat_model_v0_1(&missing_epistemic, &artifact_tm).is_err(),
+        "remoção de FREEZE_NOT_AUTHORIZED deve falhar em modo fail-closed"
+    );
+
+    let forged_promotion = format!("{kernel_tm}\n| Status | `IMPLEMENTATION_AUTHORIZED` |\n");
+    assert!(
+        validate_kernel_threat_model_v0_1(&forged_promotion, &artifact_tm).is_err(),
+        "promoção falsa para IMPLEMENTATION_AUTHORIZED deve ser rejeitada"
+    );
+
+    let missing_pointer = artifact_tm.replace("ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md", "NONE");
+    assert!(
+        validate_kernel_threat_model_v0_1(&kernel_tm, &missing_pointer).is_err(),
+        "remoção do ponteiro de reconciliação em docs/threat-model.md deve falhar"
+    );
+}
+
 const KERNEL_BOOT_CONTRACT_PATH: &str =
     "docs/contracts/ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1.md";
 

@@ -12,6 +12,7 @@ garantindo execução fail-closed mesmo sob `python3 -O`.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -623,6 +624,59 @@ def require_equal(label: str, actual: Any, expected: Any) -> None:
         raise RuntimeError(f"FALHA_PARIDADE [{label}]: esperado={expected!r}, obtido={actual!r}")
 
 
+def verify_profile_epistemic_and_blockers_consistency(profile: dict[str, Any]) -> None:
+    """Falha fechado se `blockers_status`, `unicode_policy` (18.0.0) e `epistemic_state` divergirem."""
+    require_equal("profile.unicode_version", profile.get("unicode_version"), PINNED_UNICODE_VERSION)
+    require_equal("profile.adr_absent", "adr" in profile, False)
+    unicode_policy = profile.get("unicode_policy", {})
+    require_equal(
+        "unicode_policy.pinned_version",
+        unicode_policy.get("pinned_version"),
+        PINNED_UNICODE_VERSION,
+    )
+    require_equal(
+        "unicode_policy.rust_library.embedded_unicode_version",
+        unicode_policy.get("rust_library", {}).get("embedded_unicode_version"),
+        PINNED_UNICODE_VERSION,
+    )
+    py_lib = unicode_policy.get("python_library", {})
+    require_equal(
+        "unicode_policy.python_library.embedded_unicode_version",
+        py_lib.get("embedded_unicode_version"),
+        PINNED_UNICODE_VERSION,
+    )
+    require_equal(
+        "unicode_policy.python_library.ucd_nfc_table_sha256",
+        py_lib.get("ucd_nfc_table_sha256"),
+        UCD_18_TABLE_SHA256,
+    )
+
+    blockers = profile.get("blockers_status", {})
+    b01_status = blockers.get("C14N-B01", {}).get("status")
+    b12_status = blockers.get("C14N-B12", {}).get("status")
+    epistemic = profile.get("epistemic_state", {})
+    fixture_generation = epistemic.get("fixture_generation")
+    freeze_state = epistemic.get("freeze")
+
+    require_equal("C14N-B01.status", b01_status, "CLOSED_VERIFIED")
+    if not isinstance(b12_status, str) or not isinstance(fixture_generation, str):
+        raise RuntimeError(
+            "FALHA_CONSISTENCIA: blockers_status.C14N-B12.status e epistemic_state.fixture_generation obrigatórios"
+        )
+    if fixture_generation == "NOT_AUTHORIZED" and (
+        "UNLOCKED" in b12_status
+        or "AUTHORIZED" in b12_status
+        or not b12_status.startswith("BLOCKED_")
+    ):
+        raise RuntimeError(
+            f"FALHA_CONSISTENCIA [C14N-B12]: status={b12_status!r} diverge de "
+            f"epistemic_state.fixture_generation={fixture_generation!r}"
+        )
+    require_equal("C14N-B12.status", b12_status, "BLOCKED_PENDING_S0_S9_CLOSURE")
+    require_equal("epistemic_state.fixture_generation", fixture_generation, "NOT_AUTHORIZED")
+    require_equal("epistemic_state.freeze", freeze_state, "NOT_AUTHORIZED")
+
+
 def _loads_strict_json(raw: str, *, label: str) -> Any:
     """Carrega JSON estrito rejeitando chaves duplicadas e constantes não finitas (NaN/Infinity)."""
 
@@ -661,28 +715,40 @@ def verify_all(repo_root: Path) -> None:
     )
 
     # 0. Paridade estrita Unicode 18.0.0 (sem emenda ADR 15.0.0) e consistência epistêmica C14N-B12
-    require_equal("profile.unicode_version", profile["unicode_version"], PINNED_UNICODE_VERSION)
-    require_equal("profile.adr_absent", "adr" in profile, False)
+    verify_profile_epistemic_and_blockers_consistency(profile)
+
+    # Autoverificação negativa fail-closed (sem `assert`) contra regressões de contradição
+    for neg_label, mutator in (
+        (
+            "C14N-B12-unlocked-with-not-authorized",
+            lambda p: p["blockers_status"]["C14N-B12"].__setitem__(
+                "status", "UNLOCKED_FIXTURE_GENERATION_AUTHORIZED"
+            ),
+        ),
+        (
+            "legacy-adr-15-reintroduced",
+            lambda p: p.__setitem__("adr", {"adr_id": "ADR-AOS-C14N-001"}),
+        ),
+        (
+            "unicode-python-drift-15",
+            lambda p: p["unicode_policy"]["python_library"].__setitem__(
+                "embedded_unicode_version", "15.0.0"
+            ),
+        ),
+    ):
+        mutated = copy.deepcopy(profile)
+        mutator(mutated)
+        try:
+            verify_profile_epistemic_and_blockers_consistency(mutated)
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError(
+                f"FALHA_FAIL_CLOSED [{neg_label}]: contradição no perfil foi aceita indevidamente"
+            )
+
     unicode_policy = profile["unicode_policy"]
-    require_equal(
-        "unicode_policy.pinned_version", unicode_policy["pinned_version"], PINNED_UNICODE_VERSION
-    )
-    require_equal(
-        "unicode_policy.rust_library.embedded_unicode_version",
-        unicode_policy["rust_library"]["embedded_unicode_version"],
-        PINNED_UNICODE_VERSION,
-    )
     py_lib = unicode_policy["python_library"]
-    require_equal(
-        "unicode_policy.python_library.embedded_unicode_version",
-        py_lib["embedded_unicode_version"],
-        PINNED_UNICODE_VERSION,
-    )
-    require_equal(
-        "unicode_policy.python_library.ucd_nfc_table_sha256",
-        py_lib["ucd_nfc_table_sha256"],
-        UCD_18_TABLE_SHA256,
-    )
     nfc_engine = Ucd18NfcEngine.load_verified(
         repo_root / py_lib["ucd_nfc_table_path"],
         expected_sha256=py_lib["ucd_nfc_table_sha256"],
@@ -700,14 +766,6 @@ def verify_all(repo_root: Path) -> None:
     )
     require_equal("nfc_tables_digest.pinned_count", scalar_count, NFC_SCALAR_NON_NFC_COUNT)
     require_equal("nfc_tables_digest.pinned_sha256", scalar_sha256, NFC_SCALAR_TABLE_SHA256)
-
-    b12_status = profile["blockers_status"]["C14N-B12"]["status"]
-    epistemic = profile["epistemic_state"]
-    require_equal("C14N-B12.status", b12_status, "BLOCKED_PENDING_S0_S9_CLOSURE")
-    require_equal(
-        "epistemic_state.fixture_generation", epistemic["fixture_generation"], "NOT_AUTHORIZED"
-    )
-    require_equal("epistemic_state.freeze", epistemic["freeze"], "NOT_AUTHORIZED")
 
     # 1. Vetores C14N-V01..C14N-V08 + sonda positiva Unicode 18.0.0 (U+05C8 CCC=10, U+05C9 CCC=21)
     vectors = profile["reference_vectors"]

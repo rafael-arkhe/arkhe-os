@@ -1188,6 +1188,10 @@ fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String>
     match pattern {
         r".*\S.*" => Ok(value.chars().any(|ch| !ch.is_whitespace())),
         r"^sha256:[0-9a-f]{64}$" => Ok(is_sha256_prefixed_hex(value)),
+        r"^[0-9a-f]{32}$" => Ok(value.len() == 32
+            && value
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
         other => Err(format!(
             "padrão regex não suportado pelo validador fail-closed: '{other}'"
         )),
@@ -3890,13 +3894,17 @@ fn test_agi_go_resource_governance_001_budget_conservation() {
     );
 }
 
-const EXPECTED_ARKHEIPC_117B_LEN: usize = 117;
-const EXPECTED_ARKHEIPC_117B_HEADER_LEN: usize = 52;
-const EXPECTED_ARKHEIPC_117B_PAYLOAD_LEN: usize = 65;
-const EXPECTED_ARKHEIPC_117B_SHA256: &str =
-    "9a71b5b36c7747a71a2328acabfdc59018970531e67aff973e868cf2435adbdd";
-const EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256: &str =
-    "01d36028e4e1668b49470b86ac91a6323527501c6e88c7ddddec2e53ea93ae4d";
+const EXPECTED_ARKHEIPC_153B_LEN: usize = 153;
+const EXPECTED_ARKHEIPC_153B_HEADER_LEN: usize = 84;
+const EXPECTED_ARKHEIPC_153B_PAYLOAD_LEN: usize = 37;
+const EXPECTED_ARKHEIPC_153B_TRAILER_LEN: usize = 32;
+const EXPECTED_ARKHEIPC_153B_SHA256: &str =
+    "5c937afd22227f75a39dcb9b112626e526e2a203eb1faa303f62e48b120754c2";
+const EXPECTED_ARKHEIPC_153B_PAYLOAD_SHA256: &str =
+    "1bd27890e29c795a25e98b47b29f4981ed630e2dbfe42f30b0862fe72df70b68";
+const EXPECTED_ARKHEIPC_153B_FRAME_DIGEST_SHA256: &str =
+    "c92514043186bf5629da2b5a47aa7688afe5b2768772eefbde81bf68276471ea";
+const EXPECTED_ARKHEIPC_DOMAIN_SEPARATOR: &[u8] = b"ARKHE:POLYGLOT:FRAME:V1\0";
 
 const EXPECTED_ARKHE_CBOR_C14N_1_289B_LEN: usize = 289;
 const EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256: &str =
@@ -3944,11 +3952,11 @@ fn verify_polyglot_golden_vector_entry(
     Ok(raw)
 }
 
-/// Guarda fail-closed da etapa inicial de `ADR-ARKHE-POLYGLOT-C14N-001`:
+/// Guarda fail-closed de `ADR-ARKHE-POLYGLOT-C14N-001`:
 /// impõe a presença do ADR, o reuso sem duplicação da tabela UCD 18.0.0 existente,
-/// o diferimento explícito de `CBOR-N001..N011` e `PL-NEG-001..016` para o PR #2,
-/// e a integridade SHA-256 dos 2 golden vectors de referência (`117B ARKHEIPC` e
-/// `289B ARKHE-CBOR-C14N-1`).
+/// o layout canônico único `ARKHEIPC` (cabeçalho fixo de 84 bytes + payload + trailer
+/// `FRAME_DIGEST` de 32 bytes sob `ARKHE:POLYGLOT:FRAME:V1\x00`), e a integridade
+/// SHA-256 dos 2 golden vectors de referência (`153B ARKHEIPC` e `289B ARKHE-CBOR-C14N-1`).
 #[test]
 fn test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard() {
     let root = repo_root();
@@ -3974,7 +3982,8 @@ fn test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard() {
         "PL-NEG-001..016",
         "DEFERRED_TO_PR_2",
         "FREEZE_NOT_AUTHORIZED",
-        EXPECTED_ARKHEIPC_117B_SHA256,
+        "ARKHE:POLYGLOT:FRAME:V1",
+        EXPECTED_ARKHEIPC_153B_SHA256,
         EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256,
     ] {
         assert!(
@@ -4033,44 +4042,67 @@ fn test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard() {
     assert_eq!(
         golden_map.len(),
         2,
-        "etapa inicial deve conter exatamente os 2 golden vectors de referência (117B ARKHEIPC e 289B ARKHE-CBOR-C14N-1)"
+        "catálogo deve conter exatamente os 2 golden vectors de referência (153B ARKHEIPC e 289B ARKHE-CBOR-C14N-1)"
     );
 
-    // 4. Validar golden vector #1: 117B ARKHEIPC (tamanho, SHA-256 total e integridade do cabeçalho/payload).
-    let ipc_entry = &vectors_doc["golden_vectors"]["arkheipc_117b"];
+    // 4. Validar golden vector #1: 153B ARKHEIPC (84B header + 37B payload + 32B FRAME_DIGEST trailer).
+    let ipc_entry = &vectors_doc["golden_vectors"]["arkheipc_153b"];
     let ipc_raw = verify_polyglot_golden_vector_entry(
         ipc_entry,
-        EXPECTED_ARKHEIPC_117B_LEN,
-        EXPECTED_ARKHEIPC_117B_SHA256,
-        "arkheipc_117b",
+        EXPECTED_ARKHEIPC_153B_LEN,
+        EXPECTED_ARKHEIPC_153B_SHA256,
+        "arkheipc_153b",
     )
-    .expect("golden vector 117B ARKHEIPC deve validar integralmente");
+    .expect("golden vector 153B ARKHEIPC deve validar integralmente");
 
     assert_eq!(&ipc_raw[0..8], b"ARKHEIPC", "magic ARKHEIPC inválido");
     assert_eq!(
         u16::from_be_bytes([ipc_raw[8], ipc_raw[9]]),
         1,
-        "versão ARKHEIPC deve ser 1"
+        "protocol_major ARKHEIPC deve ser 1"
     );
     assert_eq!(
         u16::from_be_bytes([ipc_raw[10], ipc_raw[11]]),
-        1,
-        "profile_code ARKHEIPC deve ser 1 (ARKHE-CBOR-C14N-1)"
+        0,
+        "protocol_minor ARKHEIPC deve ser 0"
     );
     assert_eq!(
         u32::from_be_bytes([ipc_raw[12], ipc_raw[13], ipc_raw[14], ipc_raw[15]]),
-        1,
-        "flags ARKHEIPC deve ativar NFC_STRICT_18_0_0 (0x00000001)"
+        EXPECTED_ARKHEIPC_153B_HEADER_LEN as u32,
+        "header_length ARKHEIPC deve ser estritamente 84 bytes"
+    );
+    assert_eq!(
+        u32::from_be_bytes([ipc_raw[16], ipc_raw[17], ipc_raw[18], ipc_raw[19]]),
+        0,
+        "flags ARKHEIPC deve ser 0 na v1.0"
     );
     let declared_payload_len =
-        u32::from_be_bytes([ipc_raw[16], ipc_raw[17], ipc_raw[18], ipc_raw[19]]) as usize;
-    assert_eq!(declared_payload_len, EXPECTED_ARKHEIPC_117B_PAYLOAD_LEN);
-    let payload_slice = &ipc_raw[EXPECTED_ARKHEIPC_117B_HEADER_LEN..];
-    assert_eq!(payload_slice.len(), declared_payload_len);
-    let header_payload_sha256 = hex::encode(&ipc_raw[20..52]);
-    let actual_payload_sha256 = sha256_hex_bytes(payload_slice);
-    assert_eq!(header_payload_sha256, EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256);
-    assert_eq!(actual_payload_sha256, EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256);
+        u32::from_be_bytes([ipc_raw[20], ipc_raw[21], ipc_raw[22], ipc_raw[23]]) as usize;
+    assert_eq!(declared_payload_len, EXPECTED_ARKHEIPC_153B_PAYLOAD_LEN);
+    let header_slice = &ipc_raw[0..EXPECTED_ARKHEIPC_153B_HEADER_LEN];
+    let payload_end = EXPECTED_ARKHEIPC_153B_HEADER_LEN + declared_payload_len;
+    let payload_slice = &ipc_raw[EXPECTED_ARKHEIPC_153B_HEADER_LEN..payload_end];
+    let trailer_slice = &ipc_raw[payload_end..];
+    assert_eq!(trailer_slice.len(), EXPECTED_ARKHEIPC_153B_TRAILER_LEN);
+    assert_eq!(
+        sha256_hex_bytes(payload_slice),
+        EXPECTED_ARKHEIPC_153B_PAYLOAD_SHA256
+    );
+    let mut digest_input = Vec::with_capacity(
+        EXPECTED_ARKHEIPC_DOMAIN_SEPARATOR.len() + header_slice.len() + payload_slice.len(),
+    );
+    digest_input.extend_from_slice(EXPECTED_ARKHEIPC_DOMAIN_SEPARATOR);
+    digest_input.extend_from_slice(header_slice);
+    digest_input.extend_from_slice(payload_slice);
+    let actual_frame_digest = sha256_hex_bytes(&digest_input);
+    assert_eq!(
+        hex::encode(trailer_slice),
+        EXPECTED_ARKHEIPC_153B_FRAME_DIGEST_SHA256
+    );
+    assert_eq!(
+        actual_frame_digest,
+        EXPECTED_ARKHEIPC_153B_FRAME_DIGEST_SHA256
+    );
 
     // 5. Validar golden vector #2: 289B ARKHE-CBOR-C14N-1 (tamanho e SHA-256 exato).
     let cbor_entry = &vectors_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
@@ -4085,17 +4117,17 @@ fn test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard() {
     // 6. Caso negativo fail-closed: adulteração de 1 byte deve falhar imediatamente.
     let mut tampered_ipc = ipc_entry.clone();
     let mut tampered_bytes = ipc_raw;
-    tampered_bytes[EXPECTED_ARKHEIPC_117B_LEN - 1] ^= 0x01;
+    tampered_bytes[EXPECTED_ARKHEIPC_153B_LEN - 1] ^= 0x01;
     tampered_ipc["raw_hex"] = json!(hex::encode(&tampered_bytes));
     assert!(
         verify_polyglot_golden_vector_entry(
             &tampered_ipc,
-            EXPECTED_ARKHEIPC_117B_LEN,
-            EXPECTED_ARKHEIPC_117B_SHA256,
-            "arkheipc_117b:tampered",
+            EXPECTED_ARKHEIPC_153B_LEN,
+            EXPECTED_ARKHEIPC_153B_SHA256,
+            "arkheipc_153b:tampered",
         )
         .is_err(),
-        "adulteração de 1 byte no golden vector 117B ARKHEIPC deve falhar fechado"
+        "adulteração de 1 byte no golden vector 153B ARKHEIPC deve falhar fechado"
     );
 }
 
@@ -5785,9 +5817,11 @@ fn validate_polyglot_f0_reconciliation_doc(content: &str) -> Result<(), String> 
         "SPECIFIED_DRAFT",
         "BASELINE_PRESERVED",
         "IMPLEMENTATION = NOT_AUTHORIZED",
+        "PARSERS = NOT_AUTHORIZED",
         "FREEZE = NOT_AUTHORIZED",
         "ARKHEIPC",
         "FRAME_DIGEST",
+        "ARKHE:POLYGLOT:FRAME:V1",
         "SHA-256",
         "84 bytes",
     ] {
@@ -5829,15 +5863,22 @@ fn valid_polyglot_f0_frame_payload() -> Value {
         "apl_contract_id": "APL-C06",
         "arkheipc_header": {
             "magic": "ARKHEIPC",
-            "protocol_version": 1,
+            "protocol_major": 1,
+            "protocol_minor": 0,
             "header_bytes": 84,
+            "flags": 0,
             "payload_length": 4096,
-            "extension_count": 2,
-            "causal_parent_count": 4,
-            "encoding_profile": "AOS-CBOR-C14N-1"
+            "message_type_id": "0102030405060708090a0b0c0d0e0f10",
+            "contract_version": 1,
+            "message_id": "1112131415161718191a1b1c1d1e1f20",
+            "correlation_id": "2122232425262728292a2b2c2d2e2f30",
+            "sequence_number": 1,
+            "encoding_profile": "ARKHE-CBOR-C14N-1"
         },
         "limits": {
             "nesting_depth": 8,
+            "extension_count": 2,
+            "causal_parent_count": 4,
             "max_frame_payload_bytes": 16_777_216,
             "max_nesting_depth": 32,
             "max_extensions": 32,
@@ -5896,6 +5937,11 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
         "Fase F0 deve preservar IMPLEMENTATION = NOT_AUTHORIZED"
     );
     assert_eq!(
+        manifest["governance_locks"]["parsers_status"].as_str(),
+        Some("NOT_AUTHORIZED"),
+        "Fase F0 deve preservar PARSERS = NOT_AUTHORIZED"
+    );
+    assert_eq!(
         manifest["governance_locks"]["freeze_status"].as_str(),
         Some("NOT_AUTHORIZED"),
         "Fase F0 deve preservar FREEZE = NOT_AUTHORIZED"
@@ -5903,6 +5949,10 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
     assert_eq!(
         manifest["governance_locks"]["implementation_marker"].as_str(),
         Some("IMPLEMENTATION = NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        manifest["governance_locks"]["parsers_marker"].as_str(),
+        Some("PARSERS = NOT_AUTHORIZED")
     );
     assert_eq!(
         manifest["governance_locks"]["freeze_marker"].as_str(),
@@ -6012,6 +6062,14 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
     assert_eq!(ipc["frame_digest"]["name"].as_str(), Some("FRAME_DIGEST"));
     assert_eq!(ipc["frame_digest"]["algorithm"].as_str(), Some("SHA-256"));
     assert_eq!(ipc["frame_digest"]["digest_bytes"].as_u64(), Some(32));
+    assert_eq!(
+        ipc["frame_digest"]["placement"].as_str(),
+        Some("TRAILER_32B")
+    );
+    assert_eq!(
+        ipc["frame_digest"]["domain_separator"].as_str(),
+        Some("ARKHE:POLYGLOT:FRAME:V1\0")
+    );
     assert_eq!(
         ipc["frame_digest"]["verified_before_dispatch"].as_bool(),
         Some(true)
@@ -6137,7 +6195,7 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
     );
 
     let mut excessive_extensions = valid_polyglot_f0_frame_payload();
-    excessive_extensions["arkheipc_header"]["extension_count"] = json!(33);
+    excessive_extensions["limits"]["extension_count"] = json!(33);
     assert!(
         validate_against_schema(&schema, &excessive_extensions, "ARKHE-POLYGLOT-F0:ext_33")
             .is_err(),
@@ -6145,7 +6203,7 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
     );
 
     let mut excessive_parents = valid_polyglot_f0_frame_payload();
-    excessive_parents["arkheipc_header"]["causal_parent_count"] = json!(257);
+    excessive_parents["limits"]["causal_parent_count"] = json!(257);
     assert!(
         validate_against_schema(&schema, &excessive_parents, "ARKHE-POLYGLOT-F0:parents_257")
             .is_err(),
@@ -8648,11 +8706,13 @@ fn validate_polyglot_baseline_status(manifest: &Value, root: &Path) -> Result<()
         return Err("substrato canônico divergente no manifesto poliglota".into());
     }
 
-    // Travas epistêmicas obrigatórias: IMPLEMENTATION = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED.
+    // Travas epistêmicas obrigatórias: IMPLEMENTATION = NOT_AUTHORIZED, PARSERS = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED.
     for ptr in [
         "/epistemic_policy/implementation",
+        "/epistemic_policy/parsers",
         "/epistemic_policy/freeze",
         "/gates/implementation",
+        "/gates/parsers",
         "/gates/freeze",
     ] {
         if manifest.pointer(ptr).and_then(Value::as_str) != Some("NOT_AUTHORIZED") {
@@ -8671,30 +8731,50 @@ fn validate_polyglot_baseline_status(manifest: &Value, root: &Path) -> Result<()
         );
     }
 
-    // Diferimento explícito do contrato binário ARKHEIPC para PR subsequente.
+    // Contrato binário ARKHEIPC publicado e reconciliado no SSOT único Fase F0 (84B + trailer 32B).
     if manifest
-        .pointer("/deferred_scope/arkheipc/contract_id")
+        .pointer("/arkheipc_contract/contract_id")
         .and_then(Value::as_str)
         != Some("ARKHEIPC")
         || manifest
-            .pointer("/deferred_scope/arkheipc/status")
+            .pointer("/arkheipc_contract/status")
             .and_then(Value::as_str)
-            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+            != Some("PUBLISHED_SPECIFIED_DRAFT")
+        || manifest
+            .pointer("/arkheipc_contract/contract_ref")
+            .and_then(Value::as_str)
+            != Some("docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json")
+        || manifest
+            .pointer("/arkheipc_contract/header_bytes")
+            .and_then(Value::as_u64)
+            != Some(84)
+        || manifest
+            .pointer("/arkheipc_contract/frame_digest_bytes")
+            .and_then(Value::as_u64)
+            != Some(32)
+        || manifest
+            .pointer("/arkheipc_contract/domain_separator")
+            .and_then(Value::as_str)
+            != Some("ARKHE:POLYGLOT:FRAME:V1\0")
         || manifest
             .pointer("/gates/arkheipc_binary_contract")
             .and_then(Value::as_str)
-            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+            != Some("PUBLISHED_SPECIFIED_DRAFT")
         || manifest
             .pointer("/epistemic_policy/arkheipc_binary_contract")
             .and_then(Value::as_str)
-            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+            != Some("PUBLISHED_SPECIFIED_DRAFT")
         || manifest
             .pointer("/closure/arkheipc_published")
             .and_then(Value::as_bool)
-            != Some(false)
+            != Some(true)
+        || manifest
+            .pointer("/closure/arkheipc_contract_path")
+            .and_then(Value::as_str)
+            != Some("docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json")
     {
         return Err(
-            "contrato binário ARKHEIPC deve permanecer explicitamente diferido (DEFERRED_TO_SUBSEQUENT_PR)"
+            "contrato binário ARKHEIPC deve estar publicado e reconciliado no SSOT Fase F0 (84B + trailer 32B + ARKHE:POLYGLOT:FRAME:V1\\0)"
                 .into(),
         );
     }
@@ -8998,12 +9078,281 @@ fn test_polyglot_baseline_status_lock() {
         "fechamento prematuro de APL-B01 deve ser rejeitado"
     );
 
-    // Negativo 6: alterar o diferimento do contrato binário ARKHEIPC deve falhar.
-    let mut forged_ipc = manifest;
-    forged_ipc["deferred_scope"]["arkheipc"]["status"] = json!("PUBLISHED");
+    // Negativo 6: adulterar o contrato ARKHEIPC publicado no SSOT (header_bytes ou domain_separator) deve falhar.
+    let mut forged_ipc = manifest.clone();
+    forged_ipc["arkheipc_contract"]["header_bytes"] = json!(48);
     assert!(
         validate_polyglot_baseline_status(&forged_ipc, &root).is_err(),
-        "quebra do diferimento de ARKHEIPC para PR subsequente deve ser rejeitada"
+        "adulteração de arkheipc_contract.header_bytes != 84 deve ser rejeitada"
+    );
+
+    // Negativo 7: promoção indevida de PARSERS deve falhar fechado.
+    let mut forged_parsers = manifest;
+    forged_parsers["gates"]["parsers"] = json!("AUTHORIZED");
+    assert!(
+        validate_polyglot_baseline_status(&forged_parsers, &root).is_err(),
+        "promoção indevida de gates.parsers deve ser rejeitada"
+    );
+}
+
+const CANONICAL_POLYGLOT_LANGUAGES_V0_1: &[(&str, &str, &str)] = &[
+    ("LANG-001", "Go", "A"),
+    ("LANG-002", "Rust", "A"),
+    ("LANG-003", "Python", "A"),
+    ("LANG-004", "Lean 4", "A"),
+    ("LANG-005", "C", "B"),
+    ("LANG-006", "C++", "B"),
+    ("LANG-007", "TypeScript", "B"),
+    ("LANG-008", "SQL", "B"),
+    ("LANG-009", "SystemVerilog", "C"),
+    ("LANG-010", "Solidity", "C"),
+    ("LANG-011", "Assembly", "C"),
+    ("LANG-012", "Nix", "D"),
+    ("LANG-013", "HCL", "D"),
+    ("LANG-014", "Bash", "D"),
+    ("LANG-015", "CUDA C++", "D"),
+];
+
+fn validate_polyglot_f0_ssot_cross_artifact_parity(
+    interop_contract: &Value,
+    baseline_status: &Value,
+    golden_vectors: &Value,
+    cbor_corpus: &Value,
+    reconciliation_md: &str,
+    adr_md: &str,
+) -> Result<(), String> {
+    let interop_manifest = interop_contract
+        .get("x-aos-contract")
+        .ok_or_else(|| "x-aos-contract ausente em INTEROPERABILITY-CONTRACT".to_string())?;
+
+    // 1. Paridade exata de LANG-001..LANG-015 (id, language, class) com o inventário oficial v0.1.
+    let interop_langs = interop_manifest["language_profiles"]
+        .as_array()
+        .ok_or_else(|| "language_profiles ausente em INTEROPERABILITY-CONTRACT".to_string())?;
+    let baseline_langs = baseline_status["languages"]
+        .as_array()
+        .ok_or_else(|| "languages ausente em BASELINE-STATUS".to_string())?;
+    if interop_langs.len() != CANONICAL_POLYGLOT_LANGUAGES_V0_1.len()
+        || baseline_langs.len() != CANONICAL_POLYGLOT_LANGUAGES_V0_1.len()
+    {
+        return Err(format!(
+            "contagem divergente de linguagens: interop={}, baseline={}, esperado={}",
+            interop_langs.len(),
+            baseline_langs.len(),
+            CANONICAL_POLYGLOT_LANGUAGES_V0_1.len()
+        ));
+    }
+
+    for (idx, (exp_id, exp_lang, exp_class)) in CANONICAL_POLYGLOT_LANGUAGES_V0_1.iter().enumerate()
+    {
+        let i_entry = &interop_langs[idx];
+        let b_entry = &baseline_langs[idx];
+        let i_tuple = (
+            i_entry["id"].as_str(),
+            i_entry["language"].as_str(),
+            i_entry["class"].as_str(),
+        );
+        let b_tuple = (
+            b_entry["id"].as_str(),
+            b_entry["language"].as_str(),
+            b_entry["class"].as_str(),
+        );
+        let exp_tuple = (Some(*exp_id), Some(*exp_lang), Some(*exp_class));
+        if i_tuple != exp_tuple {
+            return Err(format!(
+                "INTEROP-CONTRACT {exp_id}: divergência de inventário oficial (esperado {exp_tuple:?}, obtido {i_tuple:?})"
+            ));
+        }
+        if b_tuple != exp_tuple {
+            return Err(format!(
+                "BASELINE-STATUS {exp_id}: divergência de inventário oficial (esperado {exp_tuple:?}, obtido {b_tuple:?})"
+            ));
+        }
+    }
+
+    // 2. Paridade 1-para-1 de APL-C01..APL-C18 entre INTEROP-CONTRACT e BASELINE-STATUS.
+    let interop_matrix = interop_manifest["reconciliation_matrix"]
+        .as_array()
+        .ok_or_else(|| "reconciliation_matrix ausente em INTEROPERABILITY-CONTRACT".to_string())?;
+    let baseline_contracts = baseline_status["contracts"]
+        .as_array()
+        .ok_or_else(|| "contracts ausente em BASELINE-STATUS".to_string())?;
+    if interop_matrix.len() != 18 || baseline_contracts.len() != 18 {
+        return Err(format!(
+            "contagem divergente de APL-C01..C18: interop={}, baseline={}",
+            interop_matrix.len(),
+            baseline_contracts.len()
+        ));
+    }
+
+    for idx in 0..18 {
+        let i_entry = &interop_matrix[idx];
+        let b_entry = &baseline_contracts[idx];
+        let i_id = i_entry["apl_contract_id"].as_str();
+        let b_id = b_entry["id"].as_str();
+        let i_target = i_entry["target_contract_id"].as_str();
+        let b_target = b_entry["contract_id"].as_str();
+        let i_path = i_entry["target_schema_path"].as_str();
+        let b_path = b_entry["contract_ref"].as_str();
+        if i_id != b_id || i_target != b_target || i_path != b_path {
+            return Err(format!(
+                "divergência APL no índice {idx}: interop=({i_id:?}, {i_target:?}, {i_path:?}) vs baseline=({b_id:?}, {b_target:?}, {b_path:?})"
+            ));
+        }
+    }
+
+    // 3. Paridade do layout ARKHEIPC (header_bytes == 84, trailer 32B) e domain separator único.
+    let expected_domain = "ARKHE:POLYGLOT:FRAME:V1\0";
+    let interop_header_bytes = interop_manifest["arkheipc_binary_spec"]["header_bytes"].as_u64();
+    let baseline_header_bytes = baseline_status["arkheipc_contract"]["header_bytes"].as_u64();
+    let corpus_header_bytes = cbor_corpus["frame_digest_spec"]["header_bytes"].as_u64();
+    let golden_header_bytes =
+        golden_vectors["golden_vectors"]["arkheipc_153b"]["header_bytes"].as_u64();
+    if interop_header_bytes != Some(84)
+        || baseline_header_bytes != Some(84)
+        || corpus_header_bytes != Some(84)
+        || golden_header_bytes != Some(84)
+    {
+        return Err(format!(
+            "split-brain de header_bytes ARKHEIPC detectado: interop={interop_header_bytes:?}, baseline={baseline_header_bytes:?}, corpus={corpus_header_bytes:?}, golden={golden_header_bytes:?}"
+        ));
+    }
+
+    let interop_domain =
+        interop_manifest["arkheipc_binary_spec"]["frame_digest"]["domain_separator"].as_str();
+    let baseline_domain = baseline_status["arkheipc_contract"]["domain_separator"].as_str();
+    let corpus_domain = cbor_corpus["frame_digest_spec"]["domain_separator"].as_str();
+    let golden_domain =
+        golden_vectors["golden_vectors"]["arkheipc_153b"]["domain_separator"].as_str();
+    if interop_domain != Some(expected_domain)
+        || baseline_domain != Some(expected_domain)
+        || corpus_domain != Some(expected_domain)
+        || golden_domain != Some(expected_domain)
+    {
+        return Err(format!(
+            "split-brain de domain_separator detectado: interop={interop_domain:?}, baseline={baseline_domain:?}, corpus={corpus_domain:?}, golden={golden_domain:?}"
+        ));
+    }
+
+    // 4. Sincronismo exato dos golden vectors ARKHEIPC (153B) entre catálogo ADR e corpus CBOR.
+    let g_hex = golden_vectors["golden_vectors"]["arkheipc_153b"]["raw_hex"].as_str();
+    let c_hex = cbor_corpus["golden_vectors"]["arkheipc_153b"]["frame_hex"].as_str();
+    if g_hex.is_none() || g_hex != c_hex {
+        return Err("golden vector arkheipc_153b diverge entre catálogo ADR e corpus CBOR".into());
+    }
+
+    // 5. Proibição fail-closed do separador de domínio revogado `ARKHEIPC/FRAME/v1` em todos os artefatos.
+    let serialized_artifacts = [
+        ("INTEROP-CONTRACT", interop_contract.to_string()),
+        ("BASELINE-STATUS", baseline_status.to_string()),
+        ("GOLDEN-VECTORS", golden_vectors.to_string()),
+        ("CBOR-CORPUS", cbor_corpus.to_string()),
+        ("RECONCILIATION-MD", reconciliation_md.to_string()),
+        ("ADR-MD", adr_md.to_string()),
+    ];
+    for (name, text) in &serialized_artifacts {
+        if text.contains("ARKHEIPC/FRAME/v1") {
+            return Err(format!(
+                "separador de domínio revogado 'ARKHEIPC/FRAME/v1' encontrado em {name}"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+/// Guarda consumidora fail-closed do SSOT único Fase F0:
+/// garante paridade 100% de `LANG-001..015`, `APL-C01..C18`, `ARKHEIPC` 84B + trailer 32B
+/// e `ARKHE:POLYGLOT:FRAME:V1\x00` entre todos os artefatos normativos, com testes negativos
+/// explícitos para detectar qualquer reintrodução de split-brain.
+#[test]
+fn test_polyglot_f0_ssot_cross_artifact_reconciliation_guard() {
+    let root = repo_root();
+    let interop_contract =
+        load_contract_schema("docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json");
+    let baseline_status =
+        load_contract_schema("docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json");
+    let golden_vectors =
+        load_contract_schema("docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json");
+    let cbor_corpus =
+        load_contract_schema("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json");
+    let reconciliation_md =
+        fs::read_to_string(root.join("docs/contracts/ARKHE-POLYGLOT-RECONCILIATION-v0.1.md"))
+            .expect("ARKHE-POLYGLOT-RECONCILIATION-v0.1.md obrigatório");
+    let adr_md = fs::read_to_string(root.join("docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md"))
+        .expect("ADR-ARKHE-POLYGLOT-C14N-001.md obrigatório");
+
+    validate_polyglot_f0_ssot_cross_artifact_parity(
+        &interop_contract,
+        &baseline_status,
+        &golden_vectors,
+        &cbor_corpus,
+        &reconciliation_md,
+        &adr_md,
+    )
+    .expect("paridade SSOT Fase F0 entre artefatos deve passar sem desvios");
+
+    // Negativo 1: reintrodução de linguagem fora do baseline (ex.: Java em LANG-007) deve falhar.
+    let mut bad_lang = baseline_status.clone();
+    bad_lang["languages"][6]["language"] = json!("Java");
+    assert!(
+        validate_polyglot_f0_ssot_cross_artifact_parity(
+            &interop_contract,
+            &bad_lang,
+            &golden_vectors,
+            &cbor_corpus,
+            &reconciliation_md,
+            &adr_md,
+        )
+        .is_err(),
+        "divergência de LANG-007 entre BASELINE-STATUS e inventário oficial deve falhar fechado"
+    );
+
+    // Negativo 2: divergência de APL-C04..C18 entre INTEROP-CONTRACT e BASELINE-STATUS deve falhar.
+    let mut bad_apl = baseline_status.clone();
+    bad_apl["contracts"][3]["contract_id"] = json!("AOS-DRIFT-999");
+    assert!(
+        validate_polyglot_f0_ssot_cross_artifact_parity(
+            &interop_contract,
+            &bad_apl,
+            &golden_vectors,
+            &cbor_corpus,
+            &reconciliation_md,
+            &adr_md,
+        )
+        .is_err(),
+        "divergência de APL-C04 entre manifestos deve falhar fechado"
+    );
+
+    // Negativo 3: reintrodução de cabeçalho de 48B no corpus deve falhar.
+    let mut bad_header = cbor_corpus.clone();
+    bad_header["frame_digest_spec"]["header_bytes"] = json!(48);
+    assert!(
+        validate_polyglot_f0_ssot_cross_artifact_parity(
+            &interop_contract,
+            &baseline_status,
+            &golden_vectors,
+            &bad_header,
+            &reconciliation_md,
+            &adr_md,
+        )
+        .is_err(),
+        "split-brain de header_bytes = 48 deve falhar fechado"
+    );
+
+    // Negativo 4: reintrodução do separador revogado `ARKHEIPC/FRAME/v1` em documento deve falhar.
+    let bad_md = format!("{reconciliation_md}\nARKHEIPC/FRAME/v1\n");
+    assert!(
+        validate_polyglot_f0_ssot_cross_artifact_parity(
+            &interop_contract,
+            &baseline_status,
+            &golden_vectors,
+            &cbor_corpus,
+            &bad_md,
+            &adr_md,
+        )
+        .is_err(),
+        "reintrodução do separador revogado ARKHEIPC/FRAME/v1 deve falhar fechado"
     );
 }
 

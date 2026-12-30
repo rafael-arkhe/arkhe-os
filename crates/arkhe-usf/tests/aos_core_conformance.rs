@@ -721,8 +721,9 @@ fn test_aos_recovery_r0_r8_crash_matrix_non_vacuity() {
 
 const POLYGLOT_FRAME_MAGIC: &[u8; 8] = b"ARKHEIPC";
 const POLYGLOT_FRAME_DOMAIN: &[u8] = b"ARKHE:POLYGLOT:FRAME:V1\0";
-const POLYGLOT_FRAME_HEADER_LEN: usize = 48;
+const POLYGLOT_FRAME_HEADER_LEN: usize = 84;
 const POLYGLOT_FRAME_DIGEST_LEN: usize = 32;
+const POLYGLOT_MAX_PAYLOAD_LEN: usize = 16_777_216;
 const POLYGLOT_MAX_DEPTH: usize = 32;
 const STATUS_GENERATED_LOCAL: &str = "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED";
 
@@ -1036,15 +1037,24 @@ fn verify_arkheipc_frame(frame: &[u8]) -> Result<(PolyglotCborValue, [u8; 32]), 
     if &header[..8] != POLYGLOT_FRAME_MAGIC {
         return Err("ERR_FRAME_INVALID_MAGIC");
     }
-    let version = u16::from_be_bytes([header[8], header[9]]);
-    if version != 1 {
+    let protocol_major = u16::from_be_bytes([header[8], header[9]]);
+    let protocol_minor = u16::from_be_bytes([header[10], header[11]]);
+    if protocol_major != 1 || protocol_minor != 0 {
         return Err("ERR_FRAME_UNSUPPORTED_VERSION");
     }
-    let flags = u16::from_be_bytes([header[10], header[11]]);
+    let header_length =
+        u32::from_be_bytes([header[12], header[13], header[14], header[15]]) as usize;
+    if header_length != POLYGLOT_FRAME_HEADER_LEN {
+        return Err("ERR_FRAME_INVALID_HEADER_LENGTH");
+    }
+    let flags = u32::from_be_bytes([header[16], header[17], header[18], header[19]]);
     if flags != 0 {
         return Err("ERR_FRAME_INVALID_FLAGS");
     }
-    let payload_len = u32::from_be_bytes([header[12], header[13], header[14], header[15]]) as usize;
+    let payload_len = u32::from_be_bytes([header[20], header[21], header[22], header[23]]) as usize;
+    if payload_len > POLYGLOT_MAX_PAYLOAD_LEN {
+        return Err("ERR_FRAME_PAYLOAD_TOO_LARGE");
+    }
     let expected_total = POLYGLOT_FRAME_HEADER_LEN
         .checked_add(payload_len)
         .and_then(|n| n.checked_add(POLYGLOT_FRAME_DIGEST_LEN))
@@ -1233,14 +1243,19 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
     polyglot_encode_value(&g289_decoded, &mut g289_reencoded, 0).expect("g289 reencode");
     assert_eq!(g289_reencoded, g289_bytes);
 
-    // 5. Golden vector ARKHEIPC de exatamente 117 bytes + SHA-256("ARKHE:POLYGLOT:FRAME:V1\x00" || header || payload).
-    let gipc = &corpus["golden_vectors"]["arkheipc_117b"];
+    // 5. Golden vector ARKHEIPC de exatamente 153 bytes (84B header + 37B payload + 32B trailer)
+    //    + SHA-256("ARKHE:POLYGLOT:FRAME:V1\x00" || header[0..84] || payload).
+    assert_eq!(
+        corpus["frame_digest_spec"]["header_bytes"].as_u64(),
+        Some(84)
+    );
+    let gipc = &corpus["golden_vectors"]["arkheipc_153b"];
     assert_eq!(gipc["status"].as_str(), Some(STATUS_GENERATED_LOCAL));
-    assert_eq!(gipc["byte_length"].as_u64(), Some(117));
+    assert_eq!(gipc["byte_length"].as_u64(), Some(153));
     let gipc_bytes = hex::decode(gipc["frame_hex"].as_str().unwrap()).expect("gipc hex");
-    assert_eq!(gipc_bytes.len(), 117);
+    assert_eq!(gipc_bytes.len(), 153);
     let (_, computed_digest) =
-        verify_arkheipc_frame(&gipc_bytes).expect("golden ARKHEIPC 117B deve validar");
+        verify_arkheipc_frame(&gipc_bytes).expect("golden ARKHEIPC 153B deve validar");
     assert_eq!(
         hex::encode(computed_digest),
         gipc["frame_digest_sha256"].as_str().unwrap()
@@ -1248,6 +1263,24 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
     assert_eq!(
         sha256_digest(&gipc_bytes),
         format!("sha256:{}", gipc["frame_sha256"].as_str().unwrap())
+    );
+
+    // 5b. Casos negativos explícitos de header_length != 84 (48B/52B revogados) e payload > 16 MiB.
+    for revoked_header_len in [48u32, 52u32] {
+        let mut bad_hdr = gipc_bytes.clone();
+        bad_hdr[12..16].copy_from_slice(&revoked_header_len.to_be_bytes());
+        assert_eq!(
+            verify_arkheipc_frame(&bad_hdr),
+            Err("ERR_FRAME_INVALID_HEADER_LENGTH"),
+            "header_length={revoked_header_len} revogado deve falhar fechado"
+        );
+    }
+    let mut oversized_hdr = gipc_bytes.clone();
+    oversized_hdr[20..24].copy_from_slice(&((POLYGLOT_MAX_PAYLOAD_LEN + 1) as u32).to_be_bytes());
+    assert_eq!(
+        verify_arkheipc_frame(&oversized_hdr),
+        Err("ERR_FRAME_PAYLOAD_TOO_LARGE"),
+        "payload_length acima de 16 MiB deve falhar fechado"
     );
 
     // 6. Vetores negativos poliglotas PL-NEG-001..PL-NEG-016.

@@ -3802,6 +3802,215 @@ fn test_agi_go_resource_governance_001_budget_conservation() {
     );
 }
 
+const EXPECTED_ARKHEIPC_117B_LEN: usize = 117;
+const EXPECTED_ARKHEIPC_117B_HEADER_LEN: usize = 52;
+const EXPECTED_ARKHEIPC_117B_PAYLOAD_LEN: usize = 65;
+const EXPECTED_ARKHEIPC_117B_SHA256: &str =
+    "9a71b5b36c7747a71a2328acabfdc59018970531e67aff973e868cf2435adbdd";
+const EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256: &str =
+    "01d36028e4e1668b49470b86ac91a6323527501c6e88c7ddddec2e53ea93ae4d";
+
+const EXPECTED_ARKHE_CBOR_C14N_1_289B_LEN: usize = 289;
+const EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256: &str =
+    "644ca4e8f0b91efa53e2f14f89a414f4e327eef6707f6b775fb04526aea53015";
+
+const EXPECTED_EXISTING_UCD_18_TABLE_SHA256: &str =
+    "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9";
+
+fn verify_polyglot_golden_vector_entry(
+    entry: &Value,
+    expected_len: usize,
+    expected_sha256: &str,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    let declared_len = entry["byte_length"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: byte_length ausente ou inválido"))?;
+    if declared_len != expected_len as u64 {
+        return Err(format!(
+            "{label}: byte_length divergente (esperado {expected_len}, declarado {declared_len})"
+        ));
+    }
+
+    let raw_hex = entry["raw_hex"]
+        .as_str()
+        .ok_or_else(|| format!("{label}: raw_hex ausente"))?;
+    let raw = hex::decode(raw_hex).map_err(|err| format!("{label}: raw_hex inválido: {err}"))?;
+    if raw.len() != expected_len {
+        return Err(format!(
+            "{label}: tamanho real de raw_hex ({}) difere do esperado ({expected_len})",
+            raw.len()
+        ));
+    }
+
+    let declared_sha256 = entry["sha256"]
+        .as_str()
+        .ok_or_else(|| format!("{label}: sha256 ausente"))?;
+    let actual_sha256 = sha256_hex_bytes(&raw);
+    if declared_sha256 != expected_sha256 || actual_sha256 != expected_sha256 {
+        return Err(format!(
+            "{label}: digest SHA-256 divergente (esperado={expected_sha256}, declarado={declared_sha256}, computado={actual_sha256})"
+        ));
+    }
+
+    Ok(raw)
+}
+
+/// Guarda fail-closed da etapa inicial de `ADR-ARKHE-POLYGLOT-C14N-001`:
+/// impõe a presença do ADR, o reuso sem duplicação da tabela UCD 18.0.0 existente,
+/// o diferimento explícito de `CBOR-N001..N011` e `PL-NEG-001..016` para o PR #2,
+/// e a integridade SHA-256 dos 2 golden vectors de referência (`117B ARKHEIPC` e
+/// `289B ARKHE-CBOR-C14N-1`).
+#[test]
+fn test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard() {
+    let root = repo_root();
+
+    // 1. Verificar presença e marcadores normativos do ADR.
+    let adr_path = root.join("docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md");
+    let adr_content = fs::read_to_string(&adr_path).unwrap_or_else(|err| {
+        panic!(
+            "ADR obrigatório ausente ou ilegível em {}: {err}",
+            adr_path.display()
+        )
+    });
+    for required_marker in [
+        "ADR-ARKHE-POLYGLOT-C14N-001",
+        "AOS-CBOR-C14N-1",
+        "ARKHE-CBOR-C14N-1",
+        "ARKHEIPC",
+        "18.0.0",
+        "REJECT_NON_NFC_NEVER_AUTO_NORMALIZE",
+        "docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
+        EXPECTED_EXISTING_UCD_18_TABLE_SHA256,
+        "CBOR-N001..N011",
+        "PL-NEG-001..016",
+        "DEFERRED_TO_PR_2",
+        "FREEZE_NOT_AUTHORIZED",
+        EXPECTED_ARKHEIPC_117B_SHA256,
+        EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256,
+    ] {
+        assert!(
+            adr_content.contains(required_marker),
+            "ADR-ARKHE-POLYGLOT-C14N-001.md deve declarar `{required_marker}`"
+        );
+    }
+
+    // 2. Verificar que nenhuma nova tabela UCD foi introduzida e que o SSOT existente permanece intacto.
+    let ucd_table_bytes =
+        fs::read(root.join("docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json"))
+            .expect("tabela UCD 18.0.0 existente deve permanecer presente");
+    assert_eq!(
+        sha256_hex_bytes(&ucd_table_bytes),
+        EXPECTED_EXISTING_UCD_18_TABLE_SHA256,
+        "digest SHA-256 da tabela UCD 18.0.0 existente não pode divergir"
+    );
+
+    // 3. Ler catálogo dos 2 golden vectors de referência e validar metadados.
+    let vectors_path =
+        root.join("docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json");
+    let vectors_doc: Value =
+        serde_json::from_slice(&fs::read(&vectors_path).unwrap_or_else(|err| {
+            panic!(
+                "catálogo de golden vectors ausente em {}: {err}",
+                vectors_path.display()
+            )
+        }))
+        .expect("arkhe-polyglot-c14n-001-golden-vectors.json deve ser JSON válido");
+
+    assert_eq!(
+        vectors_doc["adr_id"].as_str(),
+        Some("ADR-ARKHE-POLYGLOT-C14N-001")
+    );
+    assert_eq!(
+        vectors_doc["unicode_nfc_ssot"]["new_ucd_table_introduced"].as_bool(),
+        Some(false),
+        "etapa inicial não pode introduzir nova tabela UCD"
+    );
+    assert_eq!(
+        vectors_doc["unicode_nfc_ssot"]["ucd_table_sha256"].as_str(),
+        Some(EXPECTED_EXISTING_UCD_18_TABLE_SHA256)
+    );
+    assert_eq!(
+        vectors_doc["deferred_to_pr_2"]["cbor_negative_vectors"].as_str(),
+        Some("CBOR-N001..N011")
+    );
+    assert_eq!(
+        vectors_doc["deferred_to_pr_2"]["polyglot_negative_suite"].as_str(),
+        Some("PL-NEG-001..016")
+    );
+
+    let golden_map = vectors_doc["golden_vectors"]
+        .as_object()
+        .expect("golden_vectors deve ser objeto");
+    assert_eq!(
+        golden_map.len(),
+        2,
+        "etapa inicial deve conter exatamente os 2 golden vectors de referência (117B ARKHEIPC e 289B ARKHE-CBOR-C14N-1)"
+    );
+
+    // 4. Validar golden vector #1: 117B ARKHEIPC (tamanho, SHA-256 total e integridade do cabeçalho/payload).
+    let ipc_entry = &vectors_doc["golden_vectors"]["arkheipc_117b"];
+    let ipc_raw = verify_polyglot_golden_vector_entry(
+        ipc_entry,
+        EXPECTED_ARKHEIPC_117B_LEN,
+        EXPECTED_ARKHEIPC_117B_SHA256,
+        "arkheipc_117b",
+    )
+    .expect("golden vector 117B ARKHEIPC deve validar integralmente");
+
+    assert_eq!(&ipc_raw[0..8], b"ARKHEIPC", "magic ARKHEIPC inválido");
+    assert_eq!(
+        u16::from_be_bytes([ipc_raw[8], ipc_raw[9]]),
+        1,
+        "versão ARKHEIPC deve ser 1"
+    );
+    assert_eq!(
+        u16::from_be_bytes([ipc_raw[10], ipc_raw[11]]),
+        1,
+        "profile_code ARKHEIPC deve ser 1 (ARKHE-CBOR-C14N-1)"
+    );
+    assert_eq!(
+        u32::from_be_bytes([ipc_raw[12], ipc_raw[13], ipc_raw[14], ipc_raw[15]]),
+        1,
+        "flags ARKHEIPC deve ativar NFC_STRICT_18_0_0 (0x00000001)"
+    );
+    let declared_payload_len =
+        u32::from_be_bytes([ipc_raw[16], ipc_raw[17], ipc_raw[18], ipc_raw[19]]) as usize;
+    assert_eq!(declared_payload_len, EXPECTED_ARKHEIPC_117B_PAYLOAD_LEN);
+    let payload_slice = &ipc_raw[EXPECTED_ARKHEIPC_117B_HEADER_LEN..];
+    assert_eq!(payload_slice.len(), declared_payload_len);
+    let header_payload_sha256 = hex::encode(&ipc_raw[20..52]);
+    let actual_payload_sha256 = sha256_hex_bytes(payload_slice);
+    assert_eq!(header_payload_sha256, EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256);
+    assert_eq!(actual_payload_sha256, EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256);
+
+    // 5. Validar golden vector #2: 289B ARKHE-CBOR-C14N-1 (tamanho e SHA-256 exato).
+    let cbor_entry = &vectors_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
+    let _cbor_raw = verify_polyglot_golden_vector_entry(
+        cbor_entry,
+        EXPECTED_ARKHE_CBOR_C14N_1_289B_LEN,
+        EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256,
+        "arkhe_cbor_c14n_1_289b",
+    )
+    .expect("golden vector 289B ARKHE-CBOR-C14N-1 deve validar integralmente");
+
+    // 6. Caso negativo fail-closed: adulteração de 1 byte deve falhar imediatamente.
+    let mut tampered_ipc = ipc_entry.clone();
+    let mut tampered_bytes = ipc_raw;
+    tampered_bytes[EXPECTED_ARKHEIPC_117B_LEN - 1] ^= 0x01;
+    tampered_ipc["raw_hex"] = json!(hex::encode(&tampered_bytes));
+    assert!(
+        verify_polyglot_golden_vector_entry(
+            &tampered_ipc,
+            EXPECTED_ARKHEIPC_117B_LEN,
+            EXPECTED_ARKHEIPC_117B_SHA256,
+            "arkheipc_117b:tampered",
+        )
+        .is_err(),
+        "adulteração de 1 byte no golden vector 117B ARKHEIPC deve falhar fechado"
+    );
+}
+
 const AGI_GO_IDENTITY_LINEAGE_SCHEMA_ID: &str =
     "https://arkhe.computer/schemas/aos/v1/AGI-GO-IDENTITY-LINEAGE-001.schema.json";
 const AOS_IDENTITY_BINDING_SCHEMA_ID: &str =
@@ -4214,6 +4423,762 @@ fn test_agi_go_identity_lineage_001_fail_closed_contract() {
         )
         .is_err(),
         "MODEL_PROMOTION_DECISION iniciada por módulo cognitivo M07–M09 deve ser rejeitada"
+    );
+}
+
+const REQUIRED_AGI_GO_ENVELOPE_FIELDS: &[&str] = &[
+    "schema_version",
+    "contract_id",
+    "logical_contract_id",
+    "envelope_id",
+    "execution_id",
+    "task_id",
+    "lineage_id",
+    "idempotency_key",
+    "attempt",
+    "fencing_epoch",
+    "policy_version",
+    "auth_decision_ref",
+    "payload_digest",
+    "emitted_at_monotonic_ns",
+];
+
+const REQUIRED_AGI_GO_LOGICAL_CONTRACTS: &[&str] = &[
+    "AGI-GO-LC-01",
+    "AGI-GO-LC-02",
+    "AGI-GO-LC-03",
+    "AGI-GO-LC-04",
+    "AGI-GO-LC-05",
+    "AGI-GO-LC-06",
+    "AGI-GO-LC-07",
+    "AGI-GO-LC-08",
+    "AGI-GO-LC-09",
+    "AGI-GO-LC-10",
+    "AGI-GO-LC-11",
+    "AGI-GO-LC-12",
+    "AGI-GO-LC-13",
+    "AGI-GO-LC-14",
+    "AGI-GO-LC-15",
+    "AGI-GO-LC-16",
+    "AGI-GO-LC-17",
+    "AGI-GO-LC-18",
+];
+
+fn valid_agi_go_durable_execution_envelope_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.durable.execution.v0.1",
+        "contract_id": "AGI-GO-DURABLE-EXECUTION-001",
+        "logical_contract_id": "AGI-GO-LC-01",
+        "envelope_id": "env-go-durable-0001",
+        "execution_id": "exec-go-wf-0001",
+        "task_id": "task-go-act-0001",
+        "lineage_id": "lineage-agi-root-0001",
+        "idempotency_key": "idem-go-durable-exec-0001-key",
+        "attempt": 1,
+        "fencing_epoch": 1,
+        "policy_version": "policy-durable-v0.1.0",
+        "auth_decision_ref": "aos-auth-decision-0001",
+        "payload_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emitted_at_monotonic_ns": 1000000
+    })
+}
+
+/// Valida o contrato v0.1 `AGI-GO-DURABLE-EXECUTION-001`: Envelope Mínimo de 14 campos
+/// (fail-closed), catálogo fechado dos 18 contratos lógicos (`AGI-GO-LC-01`..`AGI-GO-LC-18`)
+/// e diferimento explícito do mapeamento de 13 estados externos para `AOS-EFFECT-001` e
+/// regras de reconciliação (`I10`) para a emenda v0.2.
+#[test]
+fn test_agi_go_durable_execution_001_envelope() {
+    let schema = load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
+
+    // 1. Metadados Draft 2020-12, disciplina epistêmica e fechamento recursivo fail-closed.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-DURABLE-EXECUTION-001 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-DURABLE-EXECUTION-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED_DRAFT"),
+        "AGI-GO-DURABLE-EXECUTION-001 não pode promover automaticamente de SPECIFIED_DRAFT (AOS-I20)"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/status")
+            .and_then(Value::as_str),
+        Some("DEFERRED_TO_V0_2")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/external_state_mapping_count")
+            .and_then(Value::as_u64),
+        Some(13),
+        "mapeamento dos 13 estados externos para AOS-EFFECT-001 deve estar explicitamente diferido para v0.2"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/target_effect_contract")
+            .and_then(Value::as_str),
+        Some("AOS-EFFECT-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/reconciliation_invariant")
+            .and_then(Value::as_str),
+        Some("I10")
+    );
+    assert_all_object_nodes_closed(&schema, "AGI-GO-DURABLE-EXECUTION-001");
+
+    // 2. Envelope Mínimo de exatamente 14 campos obrigatórios e fechados na raiz.
+    let required_fields: Vec<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .expect("required deve ser array na raiz")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        required_fields.len(),
+        14,
+        "Envelope Mínimo deve exigir exatamente 14 campos"
+    );
+    let props = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .expect("properties deve ser objeto na raiz");
+    assert_eq!(
+        props.len(),
+        14,
+        "Envelope Mínimo v0.1 deve declarar exatamente 14 propriedades na raiz"
+    );
+    let required_set: BTreeSet<&str> = required_fields.iter().copied().collect();
+    let expected_fields_set: BTreeSet<&str> =
+        REQUIRED_AGI_GO_ENVELOPE_FIELDS.iter().copied().collect();
+    assert_eq!(
+        required_set, expected_fields_set,
+        "conjunto dos 14 campos obrigatórios do Envelope Mínimo diverge do esperado"
+    );
+
+    // 3. Catálogo fechado dos 18 contratos lógicos em paridade 1-para-1 com logical_contract_id.enum.
+    let catalog = schema
+        .pointer("/x-aos-contract/logical_contracts_catalog")
+        .and_then(Value::as_array)
+        .expect("x-aos-contract.logical_contracts_catalog deve ser array");
+    assert_eq!(
+        catalog.len(),
+        18,
+        "catálogo lógico deve conter exatamente 18 contratos"
+    );
+
+    let mut catalog_ids = BTreeSet::new();
+    let mut catalog_slugs = BTreeSet::new();
+    for entry in catalog {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter id");
+        let slug = entry
+            .get("slug")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter slug");
+        let domain = entry
+            .get("domain")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter domain");
+        let summary = entry
+            .get("summary")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter summary");
+        assert!(!domain.trim().is_empty(), "domain vazio em {id}");
+        assert!(!summary.trim().is_empty(), "summary vazio em {id}");
+        assert!(catalog_ids.insert(id), "id duplicado no catálogo: {id}");
+        assert!(
+            catalog_slugs.insert(slug),
+            "slug duplicado no catálogo: {slug}"
+        );
+    }
+
+    let enum_ids: BTreeSet<&str> = schema
+        .pointer("/properties/logical_contract_id/enum")
+        .and_then(Value::as_array)
+        .expect("properties.logical_contract_id.enum deve ser array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let expected_lc_set: BTreeSet<&str> =
+        REQUIRED_AGI_GO_LOGICAL_CONTRACTS.iter().copied().collect();
+    assert_eq!(
+        catalog_ids, expected_lc_set,
+        "IDs do catálogo lógico devem cobrir exatamente AGI-GO-LC-01..AGI-GO-LC-18"
+    );
+    assert_eq!(
+        enum_ids, expected_lc_set,
+        "enum logical_contract_id deve estar em paridade 1-para-1 com o catálogo de 18 contratos"
+    );
+
+    // 4. Fixtures positivas: envelope mínimo de 14 campos aceito para todos os 18 contratos lógicos.
+    for lc_id in REQUIRED_AGI_GO_LOGICAL_CONTRACTS {
+        let mut payload = valid_agi_go_durable_execution_envelope_payload();
+        payload["logical_contract_id"] = json!(lc_id);
+        validate_against_schema(
+            &schema,
+            &payload,
+            &format!("AGI-GO-DURABLE-EXECUTION-001:{lc_id}"),
+        )
+        .unwrap_or_else(|err| panic!("envelope canônico para {lc_id} deveria passar: {err}"));
+    }
+
+    // 5. Fixtures negativas fail-closed.
+    // 5.1 Campo extra na raiz deve ser rejeitado (additionalProperties: false).
+    let mut extra_field = valid_agi_go_durable_execution_envelope_payload();
+    extra_field["external_state_mapping"] = json!("PREMATURE_V0_2_FIELD");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &extra_field,
+            "AGI-GO-DURABLE-EXECUTION-001:extra_field"
+        )
+        .is_err(),
+        "campo desconhecido na raiz deve ser rejeitado fail-closed"
+    );
+
+    // 5.2 Ausência de campo obrigatório deve ser rejeitada.
+    let mut missing_field = valid_agi_go_durable_execution_envelope_payload();
+    missing_field
+        .as_object_mut()
+        .unwrap()
+        .remove("idempotency_key");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &missing_field,
+            "AGI-GO-DURABLE-EXECUTION-001:missing_idempotency_key"
+        )
+        .is_err(),
+        "envelope sem idempotency_key deve ser rejeitado"
+    );
+
+    // 5.3 Contrato lógico fora do catálogo de 18 entradas deve ser rejeitado.
+    let mut unknown_lc = valid_agi_go_durable_execution_envelope_payload();
+    unknown_lc["logical_contract_id"] = json!("AGI-GO-LC-19");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &unknown_lc,
+            "AGI-GO-DURABLE-EXECUTION-001:unknown_lc"
+        )
+        .is_err(),
+        "logical_contract_id fora do catálogo de 18 contratos deve ser rejeitado"
+    );
+
+    // 5.4 payload_digest malformado deve ser rejeitado.
+    let mut bad_digest = valid_agi_go_durable_execution_envelope_payload();
+    bad_digest["payload_digest"] = json!("md5:1234");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_digest,
+            "AGI-GO-DURABLE-EXECUTION-001:bad_digest"
+        )
+        .is_err(),
+        "payload_digest fora do padrão sha256:<64 hex> deve ser rejeitado"
+    );
+
+    // 5.5 attempt == 0 e fencing_epoch == 0 devem ser rejeitados.
+    let mut zero_attempt = valid_agi_go_durable_execution_envelope_payload();
+    zero_attempt["attempt"] = json!(0);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &zero_attempt,
+            "AGI-GO-DURABLE-EXECUTION-001:zero_attempt"
+        )
+        .is_err(),
+        "attempt == 0 deve ser rejeitado (minimum: 1)"
+    );
+
+    let mut zero_epoch = valid_agi_go_durable_execution_envelope_payload();
+    zero_epoch["fencing_epoch"] = json!(0);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &zero_epoch,
+            "AGI-GO-DURABLE-EXECUTION-001:zero_epoch"
+        )
+        .is_err(),
+        "fencing_epoch == 0 deve ser rejeitado (minimum: 1)"
+    );
+
+    // 5.6 idempotency_key curta (< 16 chars) e schema_version divergente devem ser rejeitadas.
+    let mut short_idem = valid_agi_go_durable_execution_envelope_payload();
+    short_idem["idempotency_key"] = json!("short-key");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &short_idem,
+            "AGI-GO-DURABLE-EXECUTION-001:short_idempotency_key"
+        )
+        .is_err(),
+        "idempotency_key com menos de 16 caracteres deve ser rejeitada"
+    );
+
+    let mut wrong_version = valid_agi_go_durable_execution_envelope_payload();
+    wrong_version["schema_version"] = json!("agi.go.durable.execution.v0.2");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &wrong_version,
+            "AGI-GO-DURABLE-EXECUTION-001:wrong_version"
+        )
+        .is_err(),
+        "schema_version divergente de v0.1 deve ser rejeitada"
+    );
+}
+
+fn valid_agi_go_durable_execution_001_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.durable_execution.v1",
+        "contract_id": "AGI-GO-DURABLE-EXECUTION-001",
+        "epistemic_status": "SPECIFIED",
+        "implementation_lock": "NOT_AUTHORIZED",
+        "immutable_contract_refs": {
+            "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "AOS-EFFECT-001": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "AOS-RECOVERY-001": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        },
+        "envelope": {
+            "message_id": "msg-durable-exec-0001",
+            "correlation_id": "corr-durable-exec-0001",
+            "causation_id": "cause-durable-exec-0000",
+            "idempotency_key": "idem-durable-exec-0001-key",
+            "logical_contract": "AGENT_CREATE",
+            "contract_version": "1.0.0",
+            "principal_id": "principal:arkhe-operator-01",
+            "agent_id": "agent:durable-worker-01",
+            "task_id": "task-durable-0001",
+            "capability_ref": "cap:aos-auth-001:exec-0001",
+            "policy_version": "policy-durable-v1.0.0",
+            "payload_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "issued_at_monotonic_ns": 1000000000,
+            "transport_independent": true
+        },
+        "failure_model": {
+            "state": "UNCONFIRMED_OUTCOME",
+            "timeout_is_terminal": false
+        },
+        "task_lifecycle": {
+            "state": "WAITING_EXTERNAL_OP",
+            "cancel_requested_stops_external_effect": false
+        },
+        "external_operation": {
+            "operation_id": "ext-op-0001",
+            "state": "OP_UNCONFIRMED",
+            "aos_effect_state": "UNCONFIRMED",
+            "acknowledged_equals_completed": false,
+            "unconfirmed_requires_reconciliation": true,
+            "blind_retry_allowed": false
+        }
+    })
+}
+
+/// Valida o contrato normativo fechado v0.2 `AGI-GO-DURABLE-EXECUTION-001` (JSON Schema Draft 2020-12):
+/// trava epistêmica (`SPECIFIED` / `NOT_AUTHORIZED`), `additionalProperties: false` em todos os
+/// objetos, `immutable_contract_refs` (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`),
+/// envelope mínimo de 14 campos para os 18 contratos lógicos (`AGENT_CREATE`..`REPRODUCTION_PACKAGE`),
+/// 10 estados de falha, 10 estados de tarefa e alinhamento dos 13 estados de operação externa aos
+/// 16 `EffectState` de `AOS-EFFECT-001`.
+#[test]
+fn test_agi_go_durable_execution_001_fail_closed_contract() {
+    let schema =
+        load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json");
+    let auth_schema = load_contract_schema("docs/contracts/AOS-AUTH-001.schema.json");
+    let effect_schema = load_contract_schema("docs/contracts/AOS-EFFECT-001.schema.json");
+    let recovery_schema = load_contract_schema("docs/contracts/AOS-RECOVERY-001.schema.json");
+
+    // 1. Metadados Draft 2020-12, trava epistêmica e fechamento recursivo de objetos.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-DURABLE-EXECUTION-001-v0.2 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some(
+            "https://arkhe.computer/schemas/aos/v0.2/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json"
+        )
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-DURABLE-EXECUTION-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED"),
+        "trava epistêmica SPECIFIED deve ser preservada"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/implementation_lock")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED"),
+        "trava implementation_lock=NOT_AUTHORIZED deve ser preservada"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/go_code_authorized")
+            .and_then(Value::as_bool),
+        Some(false),
+        "zero código Go autorizado enquanto implementation_lock == NOT_AUTHORIZED"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/transport_independent")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_all_object_nodes_closed(&schema, "AGI-GO-DURABLE-EXECUTION-001-v0.2");
+
+    // 2. Paridade exata de immutable_contract_refs com os $id canônicos publicados.
+    let expected_auth_id = auth_schema["$id"]
+        .as_str()
+        .expect("AOS-AUTH-001 deve declarar $id");
+    let expected_effect_id = effect_schema["$id"]
+        .as_str()
+        .expect("AOS-EFFECT-001 deve declarar $id");
+    let expected_recovery_id = recovery_schema["$id"]
+        .as_str()
+        .expect("AOS-RECOVERY-001 deve declarar $id");
+
+    assert_eq!(
+        expected_effect_id,
+        "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+    );
+    assert_eq!(
+        expected_recovery_id,
+        "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    );
+
+    for (key, expected_uri) in [
+        ("AOS-AUTH-001", expected_auth_id),
+        ("AOS-EFFECT-001", expected_effect_id),
+        ("AOS-RECOVERY-001", expected_recovery_id),
+    ] {
+        assert_eq!(
+            schema
+                .pointer(&format!("/x-aos-contract/immutable_contract_refs/{key}"))
+                .and_then(Value::as_str),
+            Some(expected_uri),
+            "x-aos-contract.immutable_contract_refs.{key} deve apontar para o $id canônico"
+        );
+        assert_eq!(
+            schema
+                .pointer(&format!(
+                    "/properties/immutable_contract_refs/properties/{key}/const"
+                ))
+                .and_then(Value::as_str),
+            Some(expected_uri),
+            "const de immutable_contract_refs.{key} deve apontar para o $id canônico"
+        );
+    }
+
+    // 3. Cardinalidades normativas: 14 campos do envelope, 18 contratos, 10 falhas, 10 tarefas,
+    //    13 estados de operação externa e cobertura total dos 16 EffectState de AOS-EFFECT-001.
+    let envelope_required = schema
+        .pointer("/properties/envelope/required")
+        .and_then(Value::as_array)
+        .expect("envelope.required deve ser array");
+    assert_eq!(
+        envelope_required.len(),
+        14,
+        "envelope mínimo deve exigir exatamente 14 campos obrigatórios"
+    );
+
+    let logical_contracts: Vec<&str> = schema
+        .pointer("/properties/envelope/properties/logical_contract/enum")
+        .and_then(Value::as_array)
+        .expect("logical_contract.enum deve existir")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        logical_contracts.len(),
+        18,
+        "devem existir exatamente 18 contratos lógicos"
+    );
+    assert_eq!(logical_contracts.first().copied(), Some("AGENT_CREATE"));
+    assert_eq!(
+        logical_contracts.last().copied(),
+        Some("REPRODUCTION_PACKAGE")
+    );
+
+    let failure_states = schema
+        .pointer("/properties/failure_model/properties/state/enum")
+        .and_then(Value::as_array)
+        .expect("failure_model.state.enum deve existir");
+    assert_eq!(
+        failure_states.len(),
+        10,
+        "devem existir exatamente 10 estados de falha"
+    );
+
+    let task_states = schema
+        .pointer("/properties/task_lifecycle/properties/state/enum")
+        .and_then(Value::as_array)
+        .expect("task_lifecycle.state.enum deve existir");
+    assert_eq!(
+        task_states.len(),
+        10,
+        "devem existir exatamente 10 estados no ciclo de tarefa"
+    );
+
+    let ext_op_states: Vec<&str> = schema
+        .pointer("/properties/external_operation/properties/state/enum")
+        .and_then(Value::as_array)
+        .expect("external_operation.state.enum deve existir")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        ext_op_states.len(),
+        13,
+        "devem existir exatamente 13 estados de operação externa"
+    );
+
+    let canonical_effect_states: BTreeSet<&str> = effect_schema
+        .pointer("/$defs/EffectState/enum")
+        .and_then(Value::as_array)
+        .expect("AOS-EFFECT-001 deve definir 16 EffectState")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(canonical_effect_states.len(), 16);
+
+    let correspondence = schema
+        .pointer("/x-state-models/aos_effect_001_alignment/correspondence_table")
+        .and_then(Value::as_object)
+        .expect("tabela de correspondência com AOS-EFFECT-001 deve existir");
+    assert_eq!(
+        correspondence.len(),
+        13,
+        "tabela de correspondência deve cobrir todos os 13 estados de operação externa"
+    );
+
+    let mut covered_effect_states = BTreeSet::new();
+    for ext_state in &ext_op_states {
+        let mapped = correspondence
+            .get(*ext_state)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| {
+                panic!("estado externo '{ext_state}' ausente na tabela de correspondência")
+            });
+        assert!(
+            !mapped.is_empty(),
+            "estado externo '{ext_state}' deve mapear ao menos um EffectState"
+        );
+        for eff in mapped {
+            let eff_str = eff.as_str().expect("EffectState mapeado deve ser string");
+            assert!(
+                covered_effect_states.insert(eff_str),
+                "EffectState '{eff_str}' duplicado na tabela de correspondência"
+            );
+        }
+    }
+    assert_eq!(
+        covered_effect_states, canonical_effect_states,
+        "tabela de correspondência deve cobrir exatamente os 16 EffectState de AOS-EFFECT-001"
+    );
+
+    // 4. Fixtures positivas: envelope completo de 14 campos em todos os 18 contratos lógicos
+    //    e todos os 16 pares alinhados (estado de operação externa -> EffectState).
+    let base_payload = valid_agi_go_durable_execution_001_payload();
+    validate_against_schema(
+        &schema,
+        &base_payload,
+        "AGI-GO-DURABLE-EXECUTION-001-v0.2:canonical",
+    )
+    .expect("payload canônico completo de 14 campos deve ser aceito");
+
+    for contract in &logical_contracts {
+        let mut p = valid_agi_go_durable_execution_001_payload();
+        p["envelope"]["logical_contract"] = json!(contract);
+        validate_against_schema(
+            &schema,
+            &p,
+            &format!("AGI-GO-DURABLE-EXECUTION-001-v0.2:contract:{contract}"),
+        )
+        .unwrap_or_else(|err| panic!("contrato lógico '{contract}' deveria ser aceito: {err}"));
+    }
+
+    for (ext_state, mapped_effects) in correspondence {
+        for eff in mapped_effects.as_array().expect("array de EffectState") {
+            let mut p = valid_agi_go_durable_execution_001_payload();
+            p["external_operation"]["state"] = json!(ext_state);
+            p["external_operation"]["aos_effect_state"] = eff.clone();
+            validate_against_schema(
+                &schema,
+                &p,
+                &format!("AGI-GO-DURABLE-EXECUTION-001-v0.2:pair:{ext_state}->{eff}"),
+            )
+            .unwrap_or_else(|err| {
+                panic!("par alinhado ({ext_state}, {eff}) deveria ser aceito: {err}")
+            });
+        }
+    }
+
+    // 5. Fixtures negativas fail-closed obrigatórias:
+    // (1) Envelope com < 14 campos.
+    let mut missing_env_field = valid_agi_go_durable_execution_001_payload();
+    missing_env_field["envelope"]
+        .as_object_mut()
+        .expect("envelope objeto")
+        .remove("idempotency_key");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &missing_env_field,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:envelope_lt_14"
+        )
+        .is_err(),
+        "envelope com menos de 14 campos deve ser rejeitado fail-closed"
+    );
+
+    // (2) timeout_is_terminal: true.
+    let mut bad_timeout = valid_agi_go_durable_execution_001_payload();
+    bad_timeout["failure_model"]["timeout_is_terminal"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_timeout,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:timeout_terminal"
+        )
+        .is_err(),
+        "timeout_is_terminal: true deve ser rejeitado fail-closed"
+    );
+
+    // (3) blind_retry_allowed: true.
+    let mut bad_blind_retry = valid_agi_go_durable_execution_001_payload();
+    bad_blind_retry["external_operation"]["blind_retry_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_blind_retry,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:blind_retry"
+        )
+        .is_err(),
+        "blind_retry_allowed: true deve ser rejeitado fail-closed"
+    );
+
+    // (4) acknowledged_equals_completed: true.
+    let mut bad_ack_completed = valid_agi_go_durable_execution_001_payload();
+    bad_ack_completed["external_operation"]["acknowledged_equals_completed"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_ack_completed,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:ack_equals_completed"
+        )
+        .is_err(),
+        "acknowledged_equals_completed: true deve ser rejeitado fail-closed"
+    );
+
+    // (5) Contrato lógico fora da lista de 18.
+    let mut unknown_contract = valid_agi_go_durable_execution_001_payload();
+    unknown_contract["envelope"]["logical_contract"] = json!("UNREGISTERED_EXEC_OP");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &unknown_contract,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:unknown_logical_contract"
+        )
+        .is_err(),
+        "contrato lógico fora da lista fechada de 18 deve ser rejeitado fail-closed"
+    );
+
+    // (6) Campo desconhecido (raiz e subobjeto envelope).
+    let mut extra_root_field = valid_agi_go_durable_execution_001_payload();
+    extra_root_field["campo_desconhecido"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &extra_root_field,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:extra_root_field"
+        )
+        .is_err(),
+        "campo desconhecido na raiz deve ser rejeitado por additionalProperties: false"
+    );
+
+    let mut extra_envelope_field = valid_agi_go_durable_execution_001_payload();
+    extra_envelope_field["envelope"]["grpc_transport_override"] = json!("bypass");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &extra_envelope_field,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:extra_envelope_field"
+        )
+        .is_err(),
+        "campo desconhecido em envelope deve ser rejeitado por additionalProperties: false"
+    );
+
+    // Invariantes adicionais fail-closed:
+    let mut bad_cancel_effect = valid_agi_go_durable_execution_001_payload();
+    bad_cancel_effect["task_lifecycle"]["cancel_requested_stops_external_effect"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_cancel_effect,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:cancel_stops_effect"
+        )
+        .is_err(),
+        "cancel_requested_stops_external_effect: true deve ser rejeitado fail-closed"
+    );
+
+    let mut bad_reconcile = valid_agi_go_durable_execution_001_payload();
+    bad_reconcile["external_operation"]["unconfirmed_requires_reconciliation"] = json!(false);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_reconcile,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:skip_reconciliation"
+        )
+        .is_err(),
+        "unconfirmed_requires_reconciliation: false deve ser rejeitado fail-closed"
+    );
+
+    let mut bad_alignment = valid_agi_go_durable_execution_001_payload();
+    bad_alignment["external_operation"]["state"] = json!("OP_ACKNOWLEDGED");
+    bad_alignment["external_operation"]["aos_effect_state"] = json!("COMPLETED");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_alignment,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:ack_to_completed_misalignment"
+        )
+        .is_err(),
+        "mapeamento incoerente OP_ACKNOWLEDGED -> COMPLETED deve ser rejeitado fail-closed"
+    );
+
+    let mut bad_lock = valid_agi_go_durable_execution_001_payload();
+    bad_lock["implementation_lock"] = json!("AUTHORIZED");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_lock,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:forged_implementation_lock"
+        )
+        .is_err(),
+        "promoção indevida de implementation_lock para AUTHORIZED deve ser rejeitada fail-closed"
     );
 }
 
@@ -5422,5 +6387,2149 @@ fn test_agi_go_resource_governance_001_fail_closed_contract() {
         )
         .is_err(),
         "promoção indevida de implementation_lock deve falhar fechado"
+    );
+}
+
+// ============================================================================
+// ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-v0.1 (loop dHi93Ie89Sc)
+// ============================================================================
+
+const BJS_SCHEMA_REL_PATH: &str = "docs/contracts/arkhe-os-kernel-boot-attestation.schema.json";
+const BJS_FIXTURES_REL_PATH: &str =
+    "docs/contracts/fixtures/arkhe-os-kernel-boot-attestation-fixtures-v0.1.json";
+const BJS_CANONICAL_SCHEMA_ID: &str = "urn:arkhe:os:kernel:boot-attestation:json-schema:0.1.0";
+
+const BJS_REQUIRED_STATE_BOOLS: &[&str] = &[
+    "JSON_SCHEMA_DRAFT_SPECIFIED",
+    "DRAFT_2020_12_DECLARED",
+    "STRUCTURAL_VALIDATION_RULES_SPECIFIED",
+    "CLOSED_OBJECTS_SPECIFIED",
+    "RESOURCE_LIMITS_SPECIFIED",
+    "POSITIVE_FIXTURES_SPECIFIED",
+    "NEGATIVE_FIXTURES_SPECIFIED",
+];
+
+const BJS_REQUIRED_PROHIBITION_BOOLS: &[&str] = &[
+    "CRYPTOGRAPHIC_VALIDATION_NOT_INCLUDED",
+    "SEMANTIC_VALIDATION_NOT_IMPLEMENTED",
+    "HARDWARE_NOT_SELECTED",
+    "PCR_SELECTION_NOT_AUTHORIZED",
+    "PRODUCTION_CONFIG_NOT_AUTHORIZED",
+    "OPERATIONAL_BUILD_NOT_AUTHORIZED",
+    "IMPLEMENTATION_NOT_AUTHORIZED",
+    "FREEZE_NOT_AUTHORIZED",
+];
+
+const BJS_FORBIDDEN_CLAIMS: &[&str] = &["RUNTIME_INTEGRITY", "SYSTEM_SECURE"];
+
+const BJS_ORACLE_STRUCTURAL_CATEGORIES: &[&str] = &[
+    "SCHEMA_PASS",
+    "SCHEMA_REQUIRED_FIELD_MISSING",
+    "SCHEMA_ADDITIONAL_PROPERTY_ERROR",
+    "SCHEMA_TYPE_ERROR",
+    "SCHEMA_ENUM_CONST_ERROR",
+    "SCHEMA_RESOURCE_LIMIT_ERROR",
+    "SCHEMA_FORMAT_PATTERN_ERROR",
+    "SCHEMA_ONEOF_DISCRIMINATION_ERROR",
+    "SCHEMA_CONDITIONAL_ERROR",
+];
+
+const BJS_ORACLE_EXTERNAL_CATEGORIES: &[&str] =
+    &["SEMANTIC_ERROR", "CRYPTOGRAPHIC_ERROR", "POLICY_ERROR"];
+
+#[derive(Debug, Clone)]
+struct BjsSchemaViolation {
+    classification: &'static str,
+    detail: String,
+}
+
+fn bjs_is_strict_semver(value: &str) -> bool {
+    let (core_and_pre, build) = match value.split_once('+') {
+        Some((left, right)) => {
+            if right.is_empty()
+                || right.split('.').any(|part| {
+                    part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+            {
+                return false;
+            }
+            (left, Some(right))
+        }
+        None => (value, None),
+    };
+    let _ = build;
+    let (core, pre) = match core_and_pre.split_once('-') {
+        Some((left, right)) => {
+            if right.is_empty()
+                || right.split('.').any(|part| {
+                    part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+            {
+                return false;
+            }
+            (left, Some(right))
+        }
+        None => (core_and_pre, None),
+    };
+    let _ = pre;
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3 {
+        return false;
+    }
+    parts.into_iter().all(|num| {
+        !num.is_empty()
+            && num.bytes().all(|b| b.is_ascii_digit())
+            && (num.len() == 1 || !num.starts_with('0'))
+    })
+}
+
+fn bjs_matches_pattern(pattern: &str, value: &str) -> Result<bool, String> {
+    match pattern {
+        r"^[A-Za-z0-9._:-]+$" => Ok(!value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))),
+        r"^[A-Za-z0-9._-]+$" => Ok(!value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))),
+        r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$" => {
+            Ok(bjs_is_strict_semver(value))
+        }
+        r"^[A-Za-z0-9+/=_-]+$" => Ok(!value.is_empty()
+            && value.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'_' | b'-')
+            })),
+        r"^ABSTRACT_SLOT_[A-Z0-9_]+$" => {
+            Ok(value.strip_prefix("ABSTRACT_SLOT_").is_some_and(|rest| {
+                !rest.is_empty()
+                    && rest
+                        .bytes()
+                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            }))
+        }
+        r"^ALG_REF_[A-Z0-9_]+$" => Ok(value.strip_prefix("ALG_REF_").is_some_and(|rest| {
+            !rest.is_empty()
+                && rest
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        })),
+        r"^QUOTE_FMT_[A-Z0-9_]+$" => Ok(value.strip_prefix("QUOTE_FMT_").is_some_and(|rest| {
+            !rest.is_empty()
+                && rest
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+        })),
+        r"^[0-9a-f]+$" => Ok(!value.is_empty()
+            && value
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
+        r"^([0-9a-f]{2})+$" => Ok(!value.is_empty()
+            && value.len().is_multiple_of(2)
+            && value
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
+        r"^[A-Z0-9_]+$" => Ok(!value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')),
+        r"^[A-Z0-9_-]+$" => Ok(!value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))),
+        other => Err(format!(
+            "padrão regex não suportado pelo validador BJS fail-closed: '{other}'"
+        )),
+    }
+}
+
+fn bjs_resolve_local_ref<'a>(root_schema: &'a Value, ref_str: &str) -> Result<&'a Value, String> {
+    let def_name = ref_str
+        .strip_prefix("#/$defs/")
+        .ok_or_else(|| format!("$ref fora de #/$defs/ não autorizado: '{ref_str}'"))?;
+    root_schema
+        .get("$defs")
+        .and_then(Value::as_object)
+        .and_then(|defs| defs.get(def_name))
+        .ok_or_else(|| format!("$ref não resolvido em $defs: '{ref_str}'"))
+}
+
+fn bjs_validate_structural(
+    root_schema: &Value,
+    node: &Value,
+    instance: &Value,
+    path: &str,
+) -> Result<(), BjsSchemaViolation> {
+    let schema_obj = node.as_object().ok_or_else(|| BjsSchemaViolation {
+        classification: "SCHEMA_TYPE_ERROR",
+        detail: format!("{path}: nó de schema deve ser objeto JSON"),
+    })?;
+
+    if let Some(ref_str) = schema_obj.get("$ref").and_then(Value::as_str) {
+        let target =
+            bjs_resolve_local_ref(root_schema, ref_str).map_err(|detail| BjsSchemaViolation {
+                classification: "SCHEMA_ONEOF_DISCRIMINATION_ERROR",
+                detail,
+            })?;
+        bjs_validate_structural(root_schema, target, instance, path)?;
+    }
+
+    if let Some(one_of) = schema_obj.get("oneOf").and_then(Value::as_array) {
+        let mut matches = 0usize;
+        let mut details = Vec::new();
+        for branch in one_of {
+            match bjs_validate_structural(root_schema, branch, instance, path) {
+                Ok(()) => matches += 1,
+                Err(err) => details.push(err.detail),
+            }
+        }
+        if matches != 1 {
+            return Err(BjsSchemaViolation {
+                classification: "SCHEMA_ONEOF_DISCRIMINATION_ERROR",
+                detail: format!(
+                    "{path}: oneOf violado (correspondências={matches}; erros={})",
+                    details.join(" | ")
+                ),
+            });
+        }
+    }
+
+    if let Some(all_of) = schema_obj.get("allOf").and_then(Value::as_array) {
+        for (idx, branch) in all_of.iter().enumerate() {
+            bjs_validate_structural(
+                root_schema,
+                branch,
+                instance,
+                &format!("{path}.allOf[{idx}]"),
+            )?;
+        }
+    }
+
+    if let Some(if_schema) = schema_obj.get("if") {
+        if bjs_validate_structural(root_schema, if_schema, instance, &format!("{path}.if")).is_ok()
+        {
+            if let Some(then_schema) = schema_obj.get("then") {
+                bjs_validate_structural(
+                    root_schema,
+                    then_schema,
+                    instance,
+                    &format!("{path}.then"),
+                )
+                .map_err(|err| BjsSchemaViolation {
+                    classification: "SCHEMA_CONDITIONAL_ERROR",
+                    detail: format!("{path}.then violado: {}", err.detail),
+                })?;
+            }
+        } else if let Some(else_schema) = schema_obj.get("else") {
+            bjs_validate_structural(root_schema, else_schema, instance, &format!("{path}.else"))
+                .map_err(|err| BjsSchemaViolation {
+                    classification: "SCHEMA_CONDITIONAL_ERROR",
+                    detail: format!("{path}.else violado: {}", err.detail),
+                })?;
+        }
+    }
+
+    if let Some(expected_const) = schema_obj.get("const") {
+        if instance != expected_const {
+            return Err(BjsSchemaViolation {
+                classification: "SCHEMA_ENUM_CONST_ERROR",
+                detail: format!("{path}: esperado const={expected_const}, recebido={instance}"),
+            });
+        }
+    }
+
+    if let Some(enum_values) = schema_obj.get("enum").and_then(Value::as_array) {
+        if !enum_values.iter().any(|v| v == instance) {
+            return Err(BjsSchemaViolation {
+                classification: "SCHEMA_ENUM_CONST_ERROR",
+                detail: format!("{path}: valor {instance} fora do enum permitido"),
+            });
+        }
+    }
+
+    if let Some(expected_type) = schema_obj.get("type").and_then(Value::as_str) {
+        let type_ok = match expected_type {
+            "object" => instance.is_object(),
+            "array" => instance.is_array(),
+            "string" => instance.is_string(),
+            "boolean" => instance.is_boolean(),
+            "null" => instance.is_null(),
+            "integer" => instance.as_i64().is_some() || instance.as_u64().is_some(),
+            other => {
+                return Err(BjsSchemaViolation {
+                    classification: "SCHEMA_TYPE_ERROR",
+                    detail: format!("{path}: tipo de schema não suportado '{other}'"),
+                });
+            }
+        };
+        if !type_ok {
+            return Err(BjsSchemaViolation {
+                classification: "SCHEMA_TYPE_ERROR",
+                detail: format!("{path}: esperado tipo '{expected_type}', recebido {instance}"),
+            });
+        }
+    }
+
+    if let Some(s) = instance.as_str() {
+        let char_len = s.chars().count() as u64;
+        if let Some(min_len) = schema_obj.get("minLength").and_then(Value::as_u64) {
+            if char_len < min_len {
+                return Err(BjsSchemaViolation {
+                    classification: "SCHEMA_RESOURCE_LIMIT_ERROR",
+                    detail: format!("{path}: comprimento {char_len} menor que minLength={min_len}"),
+                });
+            }
+        }
+        if let Some(max_len) = schema_obj.get("maxLength").and_then(Value::as_u64) {
+            if char_len > max_len {
+                return Err(BjsSchemaViolation {
+                    classification: "SCHEMA_RESOURCE_LIMIT_ERROR",
+                    detail: format!("{path}: comprimento {char_len} maior que maxLength={max_len}"),
+                });
+            }
+        }
+        if let Some(pattern) = schema_obj.get("pattern").and_then(Value::as_str) {
+            let matched = bjs_matches_pattern(pattern, s).map_err(|detail| BjsSchemaViolation {
+                classification: "SCHEMA_FORMAT_PATTERN_ERROR",
+                detail,
+            })?;
+            if !matched {
+                return Err(BjsSchemaViolation {
+                    classification: "SCHEMA_FORMAT_PATTERN_ERROR",
+                    detail: format!("{path}: string '{s}' não casa com pattern '{pattern}'"),
+                });
+            }
+        }
+    }
+
+    if let Some(n) = instance.as_i64() {
+        if let Some(min) = schema_obj.get("minimum").and_then(Value::as_i64) {
+            if n < min {
+                return Err(BjsSchemaViolation {
+                    classification: "SCHEMA_RESOURCE_LIMIT_ERROR",
+                    detail: format!("{path}: inteiro {n} menor que minimum={min}"),
+                });
+            }
+        }
+        if let Some(max) = schema_obj.get("maximum").and_then(Value::as_i64) {
+            if n > max {
+                return Err(BjsSchemaViolation {
+                    classification: "SCHEMA_RESOURCE_LIMIT_ERROR",
+                    detail: format!("{path}: inteiro {n} maior que maximum={max}"),
+                });
+            }
+        }
+    } else if let Some(n) = instance.as_u64() {
+        if let Some(min) = schema_obj.get("minimum").and_then(Value::as_u64) {
+            if n < min {
+                return Err(BjsSchemaViolation {
+                    classification: "SCHEMA_RESOURCE_LIMIT_ERROR",
+                    detail: format!("{path}: inteiro {n} menor que minimum={min}"),
+                });
+            }
+        }
+        if let Some(max) = schema_obj.get("maximum").and_then(Value::as_u64) {
+            if n > max {
+                return Err(BjsSchemaViolation {
+                    classification: "SCHEMA_RESOURCE_LIMIT_ERROR",
+                    detail: format!("{path}: inteiro {n} maior que maximum={max}"),
+                });
+            }
+        }
+    }
+
+    if let Some(arr) = instance.as_array() {
+        if let Some(min_items) = schema_obj.get("minItems").and_then(Value::as_u64) {
+            if (arr.len() as u64) < min_items {
+                return Err(BjsSchemaViolation {
+                    classification: "SCHEMA_RESOURCE_LIMIT_ERROR",
+                    detail: format!(
+                        "{path}: array com {} itens menor que minItems={min_items}",
+                        arr.len()
+                    ),
+                });
+            }
+        }
+        if let Some(max_items) = schema_obj.get("maxItems").and_then(Value::as_u64) {
+            if (arr.len() as u64) > max_items {
+                return Err(BjsSchemaViolation {
+                    classification: "SCHEMA_RESOURCE_LIMIT_ERROR",
+                    detail: format!(
+                        "{path}: array com {} itens maior que maxItems={max_items}",
+                        arr.len()
+                    ),
+                });
+            }
+        }
+        if schema_obj.get("uniqueItems").and_then(Value::as_bool) == Some(true) {
+            for i in 0..arr.len() {
+                for j in (i + 1)..arr.len() {
+                    if arr[i] == arr[j] {
+                        return Err(BjsSchemaViolation {
+                            classification: "SCHEMA_RESOURCE_LIMIT_ERROR",
+                            detail: format!("{path}: item duplicado viola uniqueItems=true"),
+                        });
+                    }
+                }
+            }
+        }
+        if let Some(item_schema) = schema_obj.get("items") {
+            for (idx, item) in arr.iter().enumerate() {
+                bjs_validate_structural(root_schema, item_schema, item, &format!("{path}[{idx}]"))?;
+            }
+        }
+    }
+
+    if let Some(obj) = instance.as_object() {
+        if let Some(required) = schema_obj.get("required").and_then(Value::as_array) {
+            for req in required {
+                let req_key = req.as_str().ok_or_else(|| BjsSchemaViolation {
+                    classification: "SCHEMA_REQUIRED_FIELD_MISSING",
+                    detail: format!("{path}: entrada inválida em required"),
+                })?;
+                if !obj.contains_key(req_key) {
+                    return Err(BjsSchemaViolation {
+                        classification: "SCHEMA_REQUIRED_FIELD_MISSING",
+                        detail: format!("{path}: campo obrigatório ausente '{req_key}'"),
+                    });
+                }
+            }
+        }
+        let props = schema_obj.get("properties").and_then(Value::as_object);
+        if schema_obj
+            .get("additionalProperties")
+            .and_then(Value::as_bool)
+            == Some(false)
+        {
+            for key in obj.keys() {
+                let allowed = props.is_some_and(|p| p.contains_key(key));
+                if !allowed {
+                    return Err(BjsSchemaViolation {
+                        classification: "SCHEMA_ADDITIONAL_PROPERTY_ERROR",
+                        detail: format!(
+                            "{path}: propriedade adicional '{key}' rejeitada por additionalProperties: false"
+                        ),
+                    });
+                }
+            }
+        }
+        if let Some(props) = props {
+            for (key, prop_schema) in props {
+                if let Some(val) = obj.get(key) {
+                    bjs_validate_structural(
+                        root_schema,
+                        prop_schema,
+                        val,
+                        &format!("{path}.{key}"),
+                    )?;
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn bjs_assert_no_forbidden_claims_in_allowed_values(node: &Value, path: &str) {
+    match node {
+        Value::Object(map) => {
+            if let Some(c) = map.get("const").and_then(Value::as_str) {
+                assert!(
+                    !BJS_FORBIDDEN_CLAIMS.contains(&c),
+                    "{path}: claim proibido '{c}' encontrado em const permitido (BJS-I08)"
+                );
+            }
+            if let Some(arr) = map.get("enum").and_then(Value::as_array) {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        assert!(
+                            !BJS_FORBIDDEN_CLAIMS.contains(&s),
+                            "{path}: claim proibido '{s}' encontrado em enum permitido (BJS-I08)"
+                        );
+                    }
+                }
+            }
+            for (k, v) in map {
+                bjs_assert_no_forbidden_claims_in_allowed_values(v, &format!("{path}.{k}"));
+            }
+        }
+        Value::Array(arr) => {
+            for (idx, item) in arr.iter().enumerate() {
+                bjs_assert_no_forbidden_claims_in_allowed_values(item, &format!("{path}[{idx}]"));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn bjs_assert_no_forbidden_claims_in_payload(node: &Value, path: &str) {
+    match node {
+        Value::String(s) => {
+            assert!(
+                !BJS_FORBIDDEN_CLAIMS.contains(&s.as_str()),
+                "{path}: claim proibido '{s}' não pode aparecer em payload de fixture (BJS-I08)"
+            );
+        }
+        Value::Array(arr) => {
+            for (idx, item) in arr.iter().enumerate() {
+                bjs_assert_no_forbidden_claims_in_payload(item, &format!("{path}[{idx}]"));
+            }
+        }
+        Value::Object(map) => {
+            for (k, v) in map {
+                bjs_assert_no_forbidden_claims_in_payload(v, &format!("{path}.{k}"));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Contrato normativo `ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-v0.1` (`v0.1.0`, loop `dHi93Ie89Sc`):
+/// teste consumidor fail-closed que valida Draft 2020-12, `$id` URN canônico, exatamente 7 `$defs`
+/// acopladas 1-para-1 ao `oneOf` da raiz, fechamento recursivo `additionalProperties: false`,
+/// invariantes `BJS-I01..BJS-I10`, limites de recursos, estados normativos, proibições explícitas,
+/// bloqueio de `RUNTIME_INTEGRITY`/`SYSTEM_SECURE`, 7 fixtures positivas, 10 fixtures negativas
+/// (`NEG-001..NEG-010`), oracle de classificação, 15 verificações semânticas externas
+/// (`BJS-SEM-001..BJS-SEM-015`) e regra normativa fail-closed para `BOOT_INTEGRITY_VERIFIED`.
+#[test]
+fn test_kernel_boot_attestation_json_schema_v0_1_contract() {
+    let schema = load_contract_schema(BJS_SCHEMA_REL_PATH);
+    let fixtures = load_contract_schema(BJS_FIXTURES_REL_PATH);
+
+    // 1. $schema Draft 2020-12 e $id URN canônico (BJS-I01).
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "schema deve declarar JSON Schema Draft 2020-12 (BJS-I01)"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some(BJS_CANONICAL_SCHEMA_ID),
+        "schema deve declarar $id canônico '{BJS_CANONICAL_SCHEMA_ID}' (BJS-I01)"
+    );
+    assert_eq!(
+        fixtures.get("target_schema_id").and_then(Value::as_str),
+        Some(BJS_CANONICAL_SCHEMA_ID)
+    );
+    assert_eq!(
+        fixtures.get("json_schema_draft").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12)
+    );
+
+    // 2. Exatamente 7 definições principais em $defs e oneOf 1-para-1 na raiz (BJS-I02).
+    let defs = schema
+        .get("$defs")
+        .and_then(Value::as_object)
+        .expect("$defs deve ser um objeto JSON no schema");
+    assert_eq!(
+        defs.len(),
+        7,
+        "PRIMARY_DEFINITIONS_COUNT deve ser exatamente 7 em $defs (BJS-I02)"
+    );
+
+    let root_one_of = schema
+        .get("oneOf")
+        .and_then(Value::as_array)
+        .expect("oneOf deve estar presente na raiz do schema (BJS-I02)");
+    assert_eq!(
+        root_one_of.len(),
+        7,
+        "oneOf na raiz deve referenciar exatamente as 7 definições principais (BJS-I02)"
+    );
+
+    let def_names: BTreeSet<&str> = defs.keys().map(String::as_str).collect();
+    let mut one_of_targets: BTreeSet<&str> = BTreeSet::new();
+    for (idx, branch) in root_one_of.iter().enumerate() {
+        let ref_str = branch
+            .get("$ref")
+            .and_then(Value::as_str)
+            .unwrap_or_else(|| panic!("oneOf[{idx}] deve conter $ref para #/$defs/<Def>"));
+        let target = ref_str
+            .strip_prefix("#/$defs/")
+            .unwrap_or_else(|| panic!("oneOf[{idx}].$ref inválido: '{ref_str}'"));
+        assert!(
+            defs.contains_key(target),
+            "oneOf[{idx}].$ref aponta para definição inexistente '{target}'"
+        );
+        assert!(
+            one_of_targets.insert(target),
+            "oneOf na raiz contém referência duplicada para '{target}'"
+        );
+    }
+    assert_eq!(
+        def_names, one_of_targets,
+        "oneOf na raiz deve cobrir bijetivamente todas as 7 definições de $defs"
+    );
+
+    // 3. Fechamento recursivo additionalProperties: false em todas as definições (BJS-I03).
+    for (def_name, def_schema) in defs {
+        assert_all_object_nodes_closed(def_schema, &format!("$defs.{def_name}"));
+    }
+
+    // 4. Invariantes BJS-I01..BJS-I10 e limites de recursos (BJS-I04).
+    let invariants = schema
+        .pointer("/x-arkhe-contract/invariants")
+        .and_then(Value::as_object)
+        .expect("x-arkhe-contract.invariants deve existir");
+    assert_eq!(
+        invariants.len(),
+        10,
+        "devem existir exatamente 10 invariantes BJS-I01..BJS-I10"
+    );
+    for idx in 1..=10 {
+        let key = format!("BJS-I{idx:02}");
+        let desc = invariants
+            .get(&key)
+            .and_then(Value::as_str)
+            .unwrap_or_else(|| panic!("invariante obrigatório ausente: {key}"));
+        assert!(
+            !desc.trim().is_empty(),
+            "invariante {key} não pode estar vazio"
+        );
+    }
+
+    let limits = schema
+        .pointer("/x-arkhe-contract/resource_limits")
+        .and_then(Value::as_object)
+        .expect("x-arkhe-contract.resource_limits deve existir (BJS-I04)");
+    assert!(
+        limits.len() >= 8,
+        "resource_limits deve declarar limites explícitos de comprimento, contagem e faixa"
+    );
+    for (k, v) in limits {
+        assert!(
+            v.as_u64().is_some_and(|n| n > 0),
+            "limite de recurso '{k}' deve ser inteiro positivo"
+        );
+    }
+
+    // 5. Estado normativo obrigatório e proibições explícitas no schema e nas fixtures.
+    for (label, state_ptr, prohib_ptr, doc) in [
+        (
+            "schema",
+            "/x-arkhe-contract/normative_state",
+            "/x-arkhe-contract/prohibitions",
+            &schema,
+        ),
+        (
+            "fixtures",
+            "/normative_state",
+            "/explicit_prohibitions",
+            &fixtures,
+        ),
+    ] {
+        let state = doc
+            .pointer(state_ptr)
+            .and_then(Value::as_object)
+            .unwrap_or_else(|| panic!("{label}: objeto de estado normativo ausente ({state_ptr})"));
+        assert_eq!(
+            state
+                .get("PRIMARY_DEFINITIONS_COUNT")
+                .and_then(Value::as_u64),
+            Some(7),
+            "{label}: PRIMARY_DEFINITIONS_COUNT deve ser 7"
+        );
+        for flag in BJS_REQUIRED_STATE_BOOLS {
+            assert_eq!(
+                state.get(*flag).and_then(Value::as_bool),
+                Some(true),
+                "{label}: marcador normativo obrigatório '{flag}' deve ser true"
+            );
+        }
+
+        let prohib = doc
+            .pointer(prohib_ptr)
+            .and_then(Value::as_object)
+            .unwrap_or_else(|| panic!("{label}: objeto de proibições ausente ({prohib_ptr})"));
+        assert_eq!(
+            prohib.get("CDDL_PROTOBUF").and_then(Value::as_str),
+            Some("NOT_GENERATED"),
+            "{label}: CDDL_PROTOBUF deve ser NOT_GENERATED"
+        );
+        for flag in BJS_REQUIRED_PROHIBITION_BOOLS {
+            assert_eq!(
+                prohib.get(*flag).and_then(Value::as_bool),
+                Some(true),
+                "{label}: proibição fail-closed '{flag}' deve ser true"
+            );
+        }
+        let forbidden: BTreeSet<&str> = prohib
+            .get("forbidden_claims")
+            .and_then(Value::as_array)
+            .expect("forbidden_claims deve existir")
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        for claim in BJS_FORBIDDEN_CLAIMS {
+            assert!(
+                forbidden.contains(claim),
+                "{label}: forbidden_claims deve listar '{claim}' (BJS-I08)"
+            );
+        }
+    }
+
+    // 6. Proibição de RUNTIME_INTEGRITY e SYSTEM_SECURE como claims/estados permitidos (BJS-I08).
+    bjs_assert_no_forbidden_claims_in_allowed_values(&schema["$defs"], "$defs");
+
+    // 7. Oracle de classificação (categorias estruturais + externas reservadas).
+    let structural_cats: Vec<&str> = fixtures
+        .pointer("/classification_oracle/structural_categories")
+        .and_then(Value::as_array)
+        .expect("classification_oracle.structural_categories ausente")
+        .iter()
+        .map(|entry| {
+            entry
+                .get("code")
+                .and_then(Value::as_str)
+                .expect("categoria estrutural sem campo code")
+        })
+        .collect();
+    assert_eq!(
+        structural_cats,
+        BJS_ORACLE_STRUCTURAL_CATEGORIES,
+        "classification_oracle.structural_categories deve cobrir SCHEMA_PASS..SCHEMA_CONDITIONAL_ERROR"
+    );
+
+    let external_cats_arr = fixtures
+        .pointer("/classification_oracle/external_reserved_categories")
+        .and_then(Value::as_array)
+        .expect("classification_oracle.external_reserved_categories ausente");
+    let external_cats: BTreeSet<&str> = external_cats_arr
+        .iter()
+        .map(|entry| {
+            assert_eq!(
+                entry
+                    .get("implemented_in_json_schema")
+                    .and_then(Value::as_bool),
+                Some(false),
+                "categoria externa reservada nunca pode ser marcada como implementada no JSON Schema"
+            );
+            entry
+                .get("code")
+                .and_then(Value::as_str)
+                .expect("categoria externa sem campo code")
+        })
+        .collect();
+    let expected_external_cats: BTreeSet<&str> =
+        BJS_ORACLE_EXTERNAL_CATEGORIES.iter().copied().collect();
+    assert_eq!(
+        external_cats, expected_external_cats,
+        "classification_oracle deve reservar SEMANTIC_ERROR, CRYPTOGRAPHIC_ERROR e POLICY_ERROR"
+    );
+
+    // 8. Regra normativa para BOOT_INTEGRITY_VERIFIED (BJS-I09).
+    let biv_rule = fixtures
+        .get("boot_integrity_verified_rule")
+        .and_then(Value::as_object)
+        .expect("boot_integrity_verified_rule ausente nas fixtures");
+    assert_eq!(
+        biv_rule.get("target_state").and_then(Value::as_str),
+        Some("BOOT_INTEGRITY_VERIFIED")
+    );
+    assert_eq!(
+        biv_rule
+            .get("schema_pass_alone_authorizes")
+            .and_then(Value::as_bool),
+        Some(false),
+        "SCHEMA_PASS isoladamente nunca pode autorizar BOOT_INTEGRITY_VERIFIED (BJS-I09)"
+    );
+    let biv_stmt = biv_rule
+        .get("normative_statement")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    assert!(
+        biv_stmt.contains("SCHEMA_PASS")
+            && biv_stmt.contains("BOOT_INTEGRITY_VERIFIED")
+            && biv_stmt.contains("BJS-SEM-001..BJS-SEM-015"),
+        "normative_statement de BOOT_INTEGRITY_VERIFIED deve explicitar SCHEMA_PASS e BJS-SEM-001..BJS-SEM-015"
+    );
+
+    // 9. Mapeamento das 15 verificações semânticas externas (BJS-SEM-001..BJS-SEM-015).
+    let sem_checks = fixtures
+        .get("external_semantic_checks")
+        .and_then(Value::as_array)
+        .expect("external_semantic_checks ausente nas fixtures");
+    assert_eq!(
+        sem_checks.len(),
+        15,
+        "devem existir exatamente 15 verificações semânticas externas (BJS-SEM-001..BJS-SEM-015)"
+    );
+    for (idx, check) in sem_checks.iter().enumerate() {
+        let expected_id = format!("BJS-SEM-{:03}", idx + 1);
+        assert_eq!(
+            check.get("id").and_then(Value::as_str),
+            Some(expected_id.as_str()),
+            "verificação semântica fora de ordem ou ausente: esperado {expected_id}"
+        );
+        assert_eq!(
+            check
+                .get("implemented_in_json_schema")
+                .and_then(Value::as_bool),
+            Some(false),
+            "{expected_id} deve declarar implemented_in_json_schema: false (BJS-I06)"
+        );
+        let ext_cat = check
+            .get("external_category")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        assert!(
+            expected_external_cats.contains(ext_cat),
+            "{expected_id} deve mapear para SEMANTIC_ERROR, CRYPTOGRAPHIC_ERROR ou POLICY_ERROR"
+        );
+    }
+
+    // 10. Validação estrutural das 7 fixtures positivas (POS-001..POS-007), cobrindo 1-para-1 as 7 $defs.
+    let pos_fixtures = fixtures
+        .get("positive_fixtures")
+        .and_then(Value::as_array)
+        .expect("positive_fixtures ausente");
+    assert_eq!(
+        pos_fixtures.len(),
+        7,
+        "devem existir exatamente 7 fixtures positivas ilustrativas"
+    );
+    let mut covered_defs: BTreeSet<&str> = BTreeSet::new();
+    for (idx, fx) in pos_fixtures.iter().enumerate() {
+        let expected_id = format!("POS-{:03}", idx + 1);
+        assert_eq!(
+            fx.get("fixture_id").and_then(Value::as_str),
+            Some(expected_id.as_str())
+        );
+        assert_eq!(
+            fx.get("expected_valid").and_then(Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            fx.get("expected_classification").and_then(Value::as_str),
+            Some("SCHEMA_PASS")
+        );
+        let target_def = fx
+            .get("target_definition")
+            .and_then(Value::as_str)
+            .expect("positive fixture sem target_definition");
+        assert!(
+            defs.contains_key(target_def),
+            "{expected_id} referencia definição inexistente '{target_def}'"
+        );
+        assert!(
+            covered_defs.insert(target_def),
+            "definição '{target_def}' duplicada nas fixtures positivas"
+        );
+        let payload = fx.get("payload").expect("positive fixture sem payload");
+        bjs_assert_no_forbidden_claims_in_payload(payload, &expected_id);
+        bjs_validate_structural(&schema, &schema, payload, &expected_id).unwrap_or_else(|err| {
+            panic!(
+                "fixture positiva {expected_id} ({target_def}) deveria passar (SCHEMA_PASS), mas falhou: {} ({})",
+                err.classification, err.detail
+            )
+        });
+    }
+    assert_eq!(
+        covered_defs, def_names,
+        "as 7 fixtures positivas devem cobrir todas as 7 definições principais em $defs"
+    );
+
+    // 11. Validação estrutural das 10 fixtures negativas (NEG-001..NEG-010) conforme oracle.
+    let neg_fixtures = fixtures
+        .get("negative_fixtures")
+        .and_then(Value::as_array)
+        .expect("negative_fixtures ausente");
+    assert_eq!(
+        neg_fixtures.len(),
+        10,
+        "devem existir exatamente 10 fixtures negativas (NEG-001..NEG-010)"
+    );
+    let structural_cat_set: BTreeSet<&str> =
+        BJS_ORACLE_STRUCTURAL_CATEGORIES.iter().copied().collect();
+    for (idx, fx) in neg_fixtures.iter().enumerate() {
+        let expected_id = format!("NEG-{:03}", idx + 1);
+        assert_eq!(
+            fx.get("fixture_id").and_then(Value::as_str),
+            Some(expected_id.as_str())
+        );
+        assert_eq!(
+            fx.get("expected_valid").and_then(Value::as_bool),
+            Some(false)
+        );
+        let expected_class = fx
+            .get("expected_classification")
+            .and_then(Value::as_str)
+            .expect("negative fixture sem expected_classification");
+        assert!(
+            structural_cat_set.contains(expected_class) && expected_class != "SCHEMA_PASS",
+            "{expected_id}: expected_classification '{expected_class}' deve ser erro estrutural do oracle"
+        );
+        let payload = fx.get("payload").expect("negative fixture sem payload");
+        bjs_assert_no_forbidden_claims_in_payload(payload, &expected_id);
+
+        // Deve falhar na raiz (oneOf).
+        assert!(
+            bjs_validate_structural(&schema, &schema, payload, &expected_id).is_err(),
+            "fixture negativa {expected_id} deveria falhar no schema raiz"
+        );
+
+        // Quando há target_definition específico, validar diretamente contra a definição
+        // e confirmar que a classificação estrutural corresponde exatamente ao oracle.
+        let target_def = fx
+            .get("target_definition")
+            .and_then(Value::as_str)
+            .expect("negative fixture sem target_definition");
+        let violation = if target_def == "ROOT_ONEOF" {
+            bjs_validate_structural(&schema, &schema, payload, &expected_id)
+                .expect_err("ROOT_ONEOF deve falhar")
+        } else {
+            let def_node = defs.get(target_def).unwrap_or_else(|| {
+                panic!("{expected_id} aponta para definição inválida '{target_def}'")
+            });
+            bjs_validate_structural(&schema, def_node, payload, &expected_id).unwrap_err()
+        };
+        assert_eq!(
+            violation.classification, expected_class,
+            "{expected_id}: classificação observada '{}' diverge do oracle '{}' ({})",
+            violation.classification, expected_class, violation.detail
+        );
+    }
+
+    // 12. Provas diretas fail-closed: rejeição de RUNTIME_INTEGRITY/SYSTEM_SECURE e regra BOOT_INTEGRITY_VERIFIED.
+    let decision_def = defs
+        .get("AttestationVerificationDecision")
+        .expect("AttestationVerificationDecision ausente");
+    let policy_def = defs
+        .get("AttestationPolicyReference")
+        .expect("AttestationPolicyReference ausente");
+
+    for forbidden_claim in BJS_FORBIDDEN_CLAIMS {
+        let mut forged_decision = pos_fixtures[6]["payload"].clone();
+        forged_decision["final_verdict"] = json!(forbidden_claim);
+        assert!(
+            bjs_validate_structural(&schema, decision_def, &forged_decision, "forged_decision")
+                .is_err(),
+            "claim proibido '{forbidden_claim}' deve ser rejeitado em final_verdict (BJS-I08)"
+        );
+
+        let mut forged_policy = pos_fixtures[4]["payload"].clone();
+        forged_policy["allowed_verdict_states"] = json!([forbidden_claim]);
+        assert!(
+            bjs_validate_structural(&schema, policy_def, &forged_policy, "forged_policy").is_err(),
+            "claim proibido '{forbidden_claim}' deve ser rejeitado em allowed_verdict_states (BJS-I08)"
+        );
+    }
+
+    // BOOT_INTEGRITY_VERIFIED só passa estruturalmente quando TODAS as camadas externas aprovam.
+    let fully_approved_decision = json!({
+        "record_type": "ATTESTATION_VERIFICATION_DECISION",
+        "schema_version": "0.1.0",
+        "decision_id": "dec-approved-0001",
+        "request_id": "req-verify-0001",
+        "boot_session_id": "boot-sess-0001",
+        "structural_status": "SCHEMA_PASS",
+        "cryptographic_status": "EXTERNAL_CRYPTO_VERIFIED",
+        "semantic_status": "EXTERNAL_SEMANTIC_VERIFIED",
+        "policy_status": "EXTERNAL_POLICY_APPROVED",
+        "final_verdict": "BOOT_INTEGRITY_VERIFIED",
+        "reason_codes": [],
+        "boot_integrity_verified_authorized": true
+    });
+    bjs_validate_structural(
+        &schema,
+        &schema,
+        &fully_approved_decision,
+        "BJS:fully_approved",
+    )
+    .expect("BOOT_INTEGRITY_VERIFIED com todas as camadas externas aprovadas deve ser estruturalmente aceito");
+
+    for (field, downgraded) in [
+        ("cryptographic_status", "NOT_EVALUATED"),
+        ("semantic_status", "SEMANTIC_ERROR"),
+        ("policy_status", "POLICY_ERROR"),
+    ] {
+        let mut bypassed = fully_approved_decision.clone();
+        bypassed[field] = json!(downgraded);
+        let err = bjs_validate_structural(&schema, decision_def, &bypassed, "BJS:bypass")
+            .expect_err("BOOT_INTEGRITY_VERIFIED sem aprovação externa completa deve falhar");
+        assert_eq!(
+            err.classification, "SCHEMA_CONDITIONAL_ERROR",
+            "bypass de {field}={downgraded} deve acionar SCHEMA_CONDITIONAL_ERROR (BJS-I09)"
+        );
+    }
+}
+
+/// Auditoria normativa `ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1` (loop `dHi93Ie89Sc`):
+/// teste consumidor fail-closed que valida o relatório de auditoria, invariantes `BOOT-AUD-I01..I07`,
+/// matrizes `DEF-A01..A10`, `STR-A01..A15`, `FIX-A01..A10`, achados `AUD-F01..AUD-F09`, política
+/// explícita `format: date-time`, oracle de 5 classes, regressão SemVer `0.1.10` / `01.0.0` e
+/// proibições fail-closed (`JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED`, `FREEZE = NOT_AUTHORIZED`).
+#[test]
+fn test_kernel_boot_attestation_json_schema_audit_v0_1_contract() {
+    let root = repo_root();
+    let audit_report_path =
+        root.join("docs/contracts/ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1.md");
+    let report = std::fs::read_to_string(&audit_report_path).unwrap_or_else(|err| {
+        panic!(
+            "relatório obrigatório de auditoria ausente em {}: {err}",
+            audit_report_path.display()
+        )
+    });
+
+    for marker in [
+        "ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1",
+        "dHi93Ie89Sc",
+        "JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED",
+        "FREEZE = NOT_AUTHORIZED",
+        "RUNTIME_INTEGRITY",
+        "SYSTEM_SECURE",
+        "kernel-bjs-fixtures-verified-pct",
+        "17/17",
+        "format: date-time",
+        "FormatChecker",
+        "RFC 3339",
+        "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+        "POSITIVE_STRUCTURAL",
+        "NEGATIVE_SYNTAX",
+        "NEGATIVE_SCHEMA",
+        "NEGATIVE_SEMANTIC",
+        "OUT_OF_SCOPE_CRYPTOGRAPHIC",
+        "0.1.10",
+        "01.0.0",
+    ] {
+        assert!(
+            report.contains(marker),
+            "relatório de auditoria deve conter marcador normativo obrigatório '{marker}'"
+        );
+    }
+
+    for idx in 1..=7 {
+        let id = format!("BOOT-AUD-I{idx:02}");
+        assert!(report.contains(&id), "invariante obrigatório ausente: {id}");
+    }
+    for idx in 1..=10 {
+        let id = format!("DEF-A{idx:02}");
+        assert!(report.contains(&id), "item da matriz DEF ausente: {id}");
+    }
+    for idx in 1..=15 {
+        let id = format!("STR-A{idx:02}");
+        assert!(report.contains(&id), "item da matriz STR ausente: {id}");
+    }
+    for idx in 1..=10 {
+        let id = format!("FIX-A{idx:02}");
+        assert!(report.contains(&id), "item da matriz FIX ausente: {id}");
+    }
+    for idx in 1..=9 {
+        let id = format!("AUD-F{idx:02}");
+        assert!(report.contains(&id), "achado rastreável ausente: {id}");
+    }
+
+    let schema = load_contract_schema(BJS_SCHEMA_REL_PATH);
+    let fixtures = load_contract_schema(BJS_FIXTURES_REL_PATH);
+
+    // Política explícita de format: date-time e marcadores literais fail-closed no schema.
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/format_policy/date_time_policy")
+            .and_then(Value::as_str),
+        Some("STRICT_RFC3339_FORMAT_CHECKER_REQUIRED")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/format_policy/draft_2020_12_annotation_trap_mitigated")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/prohibitions/FREEZE")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/validation_boundary/json_schema_accepted_ne_cryptographically_verified")
+            .and_then(Value::as_str),
+        Some("JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED")
+    );
+
+    // Oracle de 5 classes nas fixtures.
+    let oracle_5: BTreeSet<&str> = fixtures
+        .pointer("/classification_oracle/audit_oracle_5_classes")
+        .and_then(Value::as_array)
+        .expect("audit_oracle_5_classes ausente nas fixtures")
+        .iter()
+        .filter_map(|entry| entry.get("class").and_then(Value::as_str))
+        .collect();
+    let expected_oracle_5: BTreeSet<&str> = [
+        "POSITIVE_STRUCTURAL",
+        "NEGATIVE_SYNTAX",
+        "NEGATIVE_SCHEMA",
+        "NEGATIVE_SEMANTIC",
+        "OUT_OF_SCOPE_CRYPTOGRAPHIC",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(
+        oracle_5, expected_oracle_5,
+        "audit_oracle_5_classes deve cobrir exatamente as 5 classes canônicas"
+    );
+
+    // Execução de todos os casos de regressão da auditoria (incluindo SemVer 0.1.10 / 01.0.0).
+    let reg_fixtures = fixtures
+        .get("audit_regression_fixtures")
+        .and_then(Value::as_array)
+        .expect("audit_regression_fixtures ausente nas fixtures");
+    assert!(
+        reg_fixtures.len() >= 8,
+        "devem existir ao menos 8 casos em audit_regression_fixtures"
+    );
+    let defs = schema
+        .get("$defs")
+        .and_then(Value::as_object)
+        .expect("$defs ausente");
+
+    let mut seen_semver_valid = false;
+    let mut seen_semver_zero_padded = false;
+    for fx in reg_fixtures {
+        let fid = fx
+            .get("fixture_id")
+            .and_then(Value::as_str)
+            .expect("regression fixture sem fixture_id");
+        let oracle_class = fx
+            .get("audit_oracle_class")
+            .and_then(Value::as_str)
+            .expect("regression fixture sem audit_oracle_class");
+        assert!(
+            expected_oracle_5.contains(oracle_class),
+            "{fid}: audit_oracle_class inválido '{oracle_class}'"
+        );
+
+        if oracle_class == "NEGATIVE_SYNTAX" {
+            let raw_json = fx
+                .get("raw_json")
+                .and_then(Value::as_str)
+                .expect("fixture NEGATIVE_SYNTAX deve declarar raw_json");
+            assert!(
+                serde_json::from_str::<Value>(raw_json).is_err(),
+                "{fid}: raw_json deveria falhar no parser JSON (NEGATIVE_SYNTAX)"
+            );
+            continue;
+        }
+
+        let payload = fx.get("payload").expect("regression fixture sem payload");
+        bjs_assert_no_forbidden_claims_in_payload(payload, fid);
+        let expected_valid = fx
+            .get("expected_valid")
+            .and_then(Value::as_bool)
+            .expect("regression fixture sem expected_valid");
+
+        if expected_valid {
+            bjs_validate_structural(&schema, &schema, payload, fid).unwrap_or_else(|err| {
+                panic!(
+                    "fixture de regressão {fid} ({oracle_class}) deveria passar estruturalmente, mas falhou: {} ({})",
+                    err.classification, err.detail
+                )
+            });
+            if fid == "REG-SEMVER-001" {
+                assert_eq!(
+                    payload.get("policy_version").and_then(Value::as_str),
+                    Some("0.1.10")
+                );
+                seen_semver_valid = true;
+            }
+        } else {
+            assert!(
+                bjs_validate_structural(&schema, &schema, payload, fid).is_err(),
+                "fixture de regressão negativa {fid} deveria falhar no schema raiz"
+            );
+            let target_def = fx
+                .get("target_definition")
+                .and_then(Value::as_str)
+                .expect("regression fixture sem target_definition");
+            let def_node = defs
+                .get(target_def)
+                .unwrap_or_else(|| panic!("{fid}: definição inválida '{target_def}'"));
+            let err = bjs_validate_structural(&schema, def_node, payload, fid)
+                .expect_err("fixture de regressão negativa deve falhar na definição alvo");
+            let expected_class = fx
+                .get("expected_classification")
+                .and_then(Value::as_str)
+                .expect("regression fixture sem expected_classification");
+            assert_eq!(
+                err.classification, expected_class,
+                "{fid}: classificação observada '{}' diverge do esperado '{}' ({})",
+                err.classification, expected_class, err.detail
+            );
+            if fid == "REG-SEMVER-002" {
+                assert_eq!(
+                    payload.get("policy_version").and_then(Value::as_str),
+                    Some("01.0.0")
+                );
+                seen_semver_zero_padded = true;
+            }
+        }
+    }
+    assert!(
+        seen_semver_valid && seen_semver_zero_padded,
+        "regressões SemVer REG-SEMVER-001 (0.1.10) e REG-SEMVER-002 (01.0.0) são obrigatórias"
+    );
+}
+
+// ============================================================================
+// ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1 — Verificação Consumidora Fail-Closed
+// ============================================================================
+
+const KSB_REQUIRED_NORMATIVE_STATES: &[&str] = &[
+    "SECURITY_BASELINE_DRAFT",
+    "INVARIANTS_PRESERVED",
+    "THREAT_MAPPING_SPECIFIED",
+    "IMPLEMENTATION_NOT_AUTHORIZED",
+    "TESTS_NOT_RUN",
+    "HOMOLOGATION_NOT_ESTABLISHED",
+    "FREEZE_NOT_AUTHORIZED",
+];
+
+const KSB_FORBIDDEN_PROMOTION_MARKERS: &[&str] = &[
+    "VERIFIED_IN_SCOPE",
+    "HOMOLOGATION_ESTABLISHED",
+    "IMPLEMENTATION_AUTHORIZED",
+    "FREEZE_AUTHORIZED",
+];
+
+const KSB_REQUIRED_CONTROL_DOMAINS: &[&str] = &[
+    "MAC_LANDLOCK_SECCOMP_NAMESPACES_CGROUPS",
+    "LINUX_VS_ARKHE_CAPABILITIES_BOUNDARY",
+    "SIGNED_MODULES_AND_POST_BOOT_LOCK",
+    "RESTRICTED_BPF",
+    "SECURE_BOOT_MEASURED_BOOT_LOCKDOWN",
+    "IOMMU_DMA_PROTECTION",
+    "SEGREGATED_PRIVILEGED_SERVICES",
+    "LUKS_ENCRYPTED_STORAGE",
+    "FAIL_CLOSED_RECOVERY_AND_ANTI_REPLAY",
+];
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbContractDocument {
+    schema_version: String,
+    document_id: String,
+    version: String,
+    loop_id: String,
+    normative_document_path: String,
+    substrate: String,
+    future_microkernel_research: String,
+    kernel_candidate: String,
+    parallel_non_conflict_ref: String,
+    next_normative_document: String,
+    normative_state: Vec<String>,
+    prohibitions: KsbProhibitions,
+    epistemic_separation: KsbEpistemicSeparation,
+    reconciled_documents: Vec<String>,
+    build_identity_manifest: KsbBuildIdentityManifest,
+    control_stack: Vec<KsbControlStackItem>,
+    invariants: Vec<KsbInvariantItem>,
+    threats: Vec<KsbThreatItem>,
+    test_suite: Vec<KsbTestCaseItem>,
+    blockers: Vec<KsbBlockerItem>,
+    pending_adrs: Vec<KsbAdrItem>,
+    evidence_artifacts: Vec<KsbEvidenceItem>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbProhibitions {
+    production_kconfig_generated: bool,
+    patchlevel_frozen: bool,
+    runtime_controls_implemented: bool,
+    invariants_renumbered_or_reduced: bool,
+    threats_renumbered_or_reduced: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbEpistemicSeparation {
+    normative_baseline: KsbNormativeBaselineLayer,
+    implementation_evidence: KsbImplementationEvidenceLayer,
+    verified_conformance: KsbVerifiedConformanceLayer,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbNormativeBaselineLayer {
+    status: String,
+    invariants_status: String,
+    threat_mapping_status: String,
+    description: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbImplementationEvidenceLayer {
+    status: String,
+    authorization: String,
+    execution: String,
+    description: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbVerifiedConformanceLayer {
+    status: String,
+    tests: String,
+    homologation: String,
+    freeze: String,
+    forbidden_claims: Vec<String>,
+    description: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbBuildIdentityManifest {
+    kernel_candidate: String,
+    patchlevel_frozen: bool,
+    production_kconfig_generated: bool,
+    required_field_count: usize,
+    fields: Vec<KsbBuildManifestField>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbBuildManifestField {
+    id: String,
+    name: String,
+    #[allow(dead_code)]
+    value: Option<String>,
+    status: String,
+    evidence_ref: String,
+    adr_ref: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbControlStackItem {
+    id: String,
+    domain: String,
+    title: String,
+    components: Vec<String>,
+    linux_capabilities_distinct_from_arkhe_auth: Option<bool>,
+    arkhe_auth_contract: Option<String>,
+    recovery_contract: Option<String>,
+    runtime_implemented: bool,
+    enforcement_status: String,
+    invariants: Vec<String>,
+    blockers: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbInvariantItem {
+    id: String,
+    name: String,
+    controls: Vec<String>,
+    threats: Vec<String>,
+    tests: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbThreatItem {
+    id: String,
+    domain: String,
+    invariants: Vec<String>,
+    controls: Vec<String>,
+    tests: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbTestCaseItem {
+    id: String,
+    status: String,
+    invariants: Vec<String>,
+    threats: Vec<String>,
+    controls: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbBlockerItem {
+    id: String,
+    adr_ref: String,
+    decision_ref: String,
+    status: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbAdrItem {
+    id: String,
+    decision_ref: String,
+    blocker_ref: String,
+    status: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbEvidenceItem {
+    id: String,
+    epistemic_layer: String,
+    status: String,
+}
+
+fn contains_frozen_linux_6_18_patchlevel(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let needle = b"6.18.";
+    let mut i = 0;
+    while i + needle.len() < bytes.len() {
+        if &bytes[i..i + needle.len()] == needle && bytes[i + needle.len()].is_ascii_digit() {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn contains_production_kconfig_assignment(line: &str) -> bool {
+    let trimmed = line.trim();
+    if !trimmed.starts_with("CONFIG_") {
+        return false;
+    }
+    trimmed.contains("=y") || trimmed.contains("=m")
+}
+
+fn validate_exact_sequential_ids(
+    label: &str,
+    prefix: &str,
+    width: usize,
+    start: usize,
+    end: usize,
+    actual: &[&str],
+) -> Result<(), String> {
+    let expected: Vec<String> = (start..=end)
+        .map(|n| format!("{prefix}{n:0width$}"))
+        .collect();
+    if actual.len() != expected.len() {
+        return Err(format!(
+            "{label}: esperado {} itens ({}..{}), obtido {}",
+            expected.len(),
+            expected.first().map(String::as_str).unwrap_or(""),
+            expected.last().map(String::as_str).unwrap_or(""),
+            actual.len()
+        ));
+    }
+    let expected_set: BTreeSet<&str> = expected.iter().map(String::as_str).collect();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    for id in actual {
+        if !seen.insert(*id) {
+            return Err(format!("{label}: identificador duplicado `{id}`"));
+        }
+        if !expected_set.contains(*id) {
+            return Err(format!(
+                "{label}: identificador inesperado ou renumerado `{id}`"
+            ));
+        }
+    }
+    for exp in &expected {
+        if !seen.contains(exp.as_str()) {
+            return Err(format!(
+                "{label}: identificador obrigatório ausente `{exp}`"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_kernel_security_baseline_v0_1(
+    md_content: &str,
+    json_content: &str,
+    root: &Path,
+) -> Result<(), String> {
+    let doc: KsbContractDocument = serde_json::from_str(json_content)
+        .map_err(|err| format!("JSON inválido em kernel-security-baseline-v0.1.json: {err}"))?;
+
+    if doc.schema_version != "aos.kernel.security.baseline.v0.1" {
+        return Err(format!(
+            "schema_version inesperado: `{}`",
+            doc.schema_version
+        ));
+    }
+    if doc.document_id != "ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1" {
+        return Err(format!("document_id inesperado: `{}`", doc.document_id));
+    }
+    if doc.version != "0.1.0-draft" {
+        return Err(format!("version inesperada: `{}`", doc.version));
+    }
+    if doc.loop_id != "dHi93Ie89Sc" {
+        return Err(format!("loop_id inesperado: `{}`", doc.loop_id));
+    }
+    if doc.normative_document_path != "docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md" {
+        return Err(format!(
+            "normative_document_path inesperado: `{}`",
+            doc.normative_document_path
+        ));
+    }
+    if doc.substrate != "ARKHE-OS / LINUX-KERNEL-SUBSTRATE" {
+        return Err(format!("substrato inválido (§2.4): `{}`", doc.substrate));
+    }
+    if !doc.future_microkernel_research.contains("seL4") {
+        return Err(
+            "future_microkernel_research deve preservar seL4 apenas como pesquisa futura"
+                .to_string(),
+        );
+    }
+    if doc.kernel_candidate != "Linux 6.18.y LTS" {
+        return Err(format!(
+            "candidato de kernel deve ser exatamente `Linux 6.18.y LTS` (sem congelar patchlevel), obtido `{}`",
+            doc.kernel_candidate
+        ));
+    }
+    if doc.parallel_non_conflict_ref != "ARKHE-OS-KERNEL-THREAT-MODEL-v0.1" {
+        return Err(format!(
+            "referência paralela sem conflito inválida: `{}`",
+            doc.parallel_non_conflict_ref
+        ));
+    }
+    if doc.next_normative_document != "ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1" {
+        return Err(format!(
+            "próximo documento normativo deve ser `ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1`, obtido `{}`",
+            doc.next_normative_document
+        ));
+    }
+
+    // 1. Estado normativo imutável no JSON e no Markdown.
+    let state_refs: Vec<&str> = doc.normative_state.iter().map(String::as_str).collect();
+    if state_refs != KSB_REQUIRED_NORMATIVE_STATES {
+        return Err(format!(
+            "normative_state divergente: esperado {:?}, obtido {:?}",
+            KSB_REQUIRED_NORMATIVE_STATES, state_refs
+        ));
+    }
+    for token in KSB_REQUIRED_NORMATIVE_STATES {
+        if !md_content.contains(token) {
+            return Err(format!(
+                "estado normativo obrigatório `{token}` ausente em ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md"
+            ));
+        }
+    }
+
+    // 2. Proibições estritas: sem .config de produção, sem congelamento de patchlevel, sem runtime, sem renumeração.
+    if doc.prohibitions.production_kconfig_generated
+        || doc.build_identity_manifest.production_kconfig_generated
+    {
+        return Err(
+            "violação fail-closed: geração de .config de produção do kernel é proibida".to_string(),
+        );
+    }
+    if doc.prohibitions.patchlevel_frozen || doc.build_identity_manifest.patchlevel_frozen {
+        return Err(
+            "violação fail-closed: congelamento de patchlevel do kernel é proibido".to_string(),
+        );
+    }
+    if doc.prohibitions.runtime_controls_implemented {
+        return Err(
+            "violação fail-closed: implementação de controles de runtime/hooks/módulos é proibida"
+                .to_string(),
+        );
+    }
+    if doc.prohibitions.invariants_renumbered_or_reduced
+        || doc.prohibitions.threats_renumbered_or_reduced
+    {
+        return Err(
+            "violação fail-closed: renumeração ou redução de K-I01..K-I12 / K-T01..K-T40 é proibida"
+                .to_string(),
+        );
+    }
+    if contains_frozen_linux_6_18_patchlevel(json_content) {
+        return Err(
+            "violação fail-closed: patchlevel concreto 6.18.<N> detectado no JSON do baseline"
+                .to_string(),
+        );
+    }
+    for (idx, line) in md_content.lines().enumerate() {
+        let lower = line.to_lowercase();
+        if (lower.contains("kernel arkhe") || lower.contains("arkhe kernel"))
+            && !has_explicit_terminology_negation(&lower)
+        {
+            return Err(format!(
+                "violação §2.4 na linha {}: denominação proibida sem negação explícita",
+                idx + 1
+            ));
+        }
+        if contains_frozen_linux_6_18_patchlevel(line) && !is_epistemic_prohibition_clause(&lower) {
+            return Err(format!(
+                "violação fail-closed na linha {}: patchlevel concreto 6.18.<N> proibido",
+                idx + 1
+            ));
+        }
+        if contains_production_kconfig_assignment(line) {
+            return Err(format!(
+                "violação fail-closed na linha {}: atribuição de .config de produção proibida: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+        for forbidden in KSB_FORBIDDEN_PROMOTION_MARKERS {
+            if line.contains(forbidden) && !is_epistemic_prohibition_clause(&lower) {
+                return Err(format!(
+                    "violação epistêmica na linha {}: promoção proibida `{forbidden}` sem cláusula de proibição",
+                    idx + 1
+                ));
+            }
+        }
+    }
+
+    // 3. Distinção epistêmica obrigatória (3 camadas separadas).
+    let ep = &doc.epistemic_separation;
+    if ep.normative_baseline.status != "SECURITY_BASELINE_DRAFT"
+        || ep.normative_baseline.invariants_status != "INVARIANTS_PRESERVED"
+        || ep.normative_baseline.threat_mapping_status != "THREAT_MAPPING_SPECIFIED"
+        || ep.normative_baseline.description.trim().is_empty()
+    {
+        return Err("camada epistêmica `normative_baseline` inválida ou incompleta".to_string());
+    }
+    if ep.implementation_evidence.status != "PENDING"
+        || ep.implementation_evidence.authorization != "IMPLEMENTATION_NOT_AUTHORIZED"
+        || ep.implementation_evidence.execution != "NOT_STARTED"
+        || ep.implementation_evidence.description.trim().is_empty()
+    {
+        return Err(
+            "camada epistêmica `implementation_evidence` deve permanecer PENDING / IMPLEMENTATION_NOT_AUTHORIZED / NOT_STARTED"
+                .to_string(),
+        );
+    }
+    if ep.verified_conformance.status != "PENDING"
+        || ep.verified_conformance.tests != "TESTS_NOT_RUN"
+        || ep.verified_conformance.homologation != "HOMOLOGATION_NOT_ESTABLISHED"
+        || ep.verified_conformance.freeze != "FREEZE_NOT_AUTHORIZED"
+        || ep.verified_conformance.description.trim().is_empty()
+    {
+        return Err(
+            "camada epistêmica `verified_conformance` deve permanecer PENDING / TESTS_NOT_RUN / HOMOLOGATION_NOT_ESTABLISHED / FREEZE_NOT_AUTHORIZED"
+                .to_string(),
+        );
+    }
+    for claim in KSB_FORBIDDEN_PROMOTION_MARKERS {
+        if !ep
+            .verified_conformance
+            .forbidden_claims
+            .iter()
+            .any(|c| c == claim)
+        {
+            return Err(format!(
+                "alegação proibida `{claim}` ausente em epistemic_separation.verified_conformance.forbidden_claims"
+            ));
+        }
+    }
+    for layer_title in [
+        "Baseline normativa",
+        "Evidência de implementação",
+        "Conformidade verificada",
+    ] {
+        if !md_content.contains(layer_title) {
+            return Err(format!(
+                "distinção epistêmica obrigatória `{layer_title}` ausente no Markdown"
+            ));
+        }
+    }
+
+    // 4. Reconciliação documental e fronteiras obrigatórias.
+    if doc.reconciled_documents.is_empty() {
+        return Err("reconciled_documents não pode ser vazio".to_string());
+    }
+    for rel in &doc.reconciled_documents {
+        let p = root.join(rel);
+        if !p.is_file() {
+            return Err(format!(
+                "documento reconciliado ausente no repositório: `{rel}`"
+            ));
+        }
+    }
+    for required_ref in [
+        "ARKHE-OS-KERNEL-THREAT-MODEL-v0.1",
+        "ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1",
+        "Linux 6.18.y LTS",
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001",
+        "AOS-BOOT-001",
+    ] {
+        if !md_content.contains(required_ref) {
+            return Err(format!(
+                "referência obrigatória `{required_ref}` ausente no Markdown"
+            ));
+        }
+    }
+
+    // 5. Identidade e Manifesto de Build (12 campos obrigatórios).
+    let bm = &doc.build_identity_manifest;
+    if bm.kernel_candidate != "Linux 6.18.y LTS" {
+        return Err(format!(
+            "build_identity_manifest.kernel_candidate inválido: `{}`",
+            bm.kernel_candidate
+        ));
+    }
+    if bm.required_field_count != 12 || bm.fields.len() != 12 {
+        return Err(format!(
+            "manifesto de build deve conter exatamente 12 campos (required_field_count={}, len={})",
+            bm.required_field_count,
+            bm.fields.len()
+        ));
+    }
+    let bm_ids: Vec<&str> = bm.fields.iter().map(|f| f.id.as_str()).collect();
+    validate_exact_sequential_ids("manifesto de build", "KSB-BM-", 2, 1, 12, &bm_ids)?;
+    let mut bm_names: BTreeSet<&str> = BTreeSet::new();
+    for f in &bm.fields {
+        if f.name.trim().is_empty()
+            || f.status.trim().is_empty()
+            || f.evidence_ref.trim().is_empty()
+            || f.adr_ref.trim().is_empty()
+        {
+            return Err(format!("campo de manifesto `{}` incompleto", f.id));
+        }
+        if !bm_names.insert(f.name.as_str()) {
+            return Err(format!(
+                "nome de campo duplicado no manifesto: `{}`",
+                f.name
+            ));
+        }
+        if !md_content.contains(&f.id) || !md_content.contains(&f.name) {
+            return Err(format!(
+                "campo de manifesto `{}` (`{}`) ausente no Markdown",
+                f.id, f.name
+            ));
+        }
+    }
+
+    // 6. Pilha de Controles (9 domínios normativos, todos sem implementação de runtime).
+    let cs_ids: Vec<&str> = doc.control_stack.iter().map(|c| c.id.as_str()).collect();
+    validate_exact_sequential_ids("pilha de controles", "KSB-CS-", 2, 1, 9, &cs_ids)?;
+    let mut cs_domains: BTreeSet<&str> = BTreeSet::new();
+    let mut found_cap_boundary = false;
+    let mut found_mod_lock = false;
+    let mut found_recovery_align = false;
+    for c in &doc.control_stack {
+        if c.runtime_implemented {
+            return Err(format!(
+                "violação fail-closed: controle `{}` não pode marcar runtime_implemented=true",
+                c.id
+            ));
+        }
+        if c.enforcement_status != "SPECIFIED_NOT_IMPLEMENTED" {
+            return Err(format!(
+                "controle `{}` deve manter enforcement_status=SPECIFIED_NOT_IMPLEMENTED (obtido `{}`)",
+                c.id, c.enforcement_status
+            ));
+        }
+        if c.title.trim().is_empty()
+            || c.components.is_empty()
+            || c.invariants.is_empty()
+            || c.blockers.is_empty()
+        {
+            return Err(format!("controle `{}` incompleto", c.id));
+        }
+        if !md_content.contains(&c.id) {
+            return Err(format!("controle `{}` ausente no Markdown", c.id));
+        }
+        cs_domains.insert(c.domain.as_str());
+        if c.domain == "LINUX_VS_ARKHE_CAPABILITIES_BOUNDARY" {
+            if c.linux_capabilities_distinct_from_arkhe_auth != Some(true)
+                || c.arkhe_auth_contract.as_deref() != Some("AOS-AUTH-001")
+            {
+                return Err(
+                    "violação fail-closed: capabilities Linux devem ser explicitamente distintas de AOS-AUTH-001"
+                        .to_string(),
+                );
+            }
+            found_cap_boundary = true;
+        }
+        if c.domain == "SIGNED_MODULES_AND_POST_BOOT_LOCK"
+            && c.components
+                .iter()
+                .any(|comp| comp == "MODULE_LOADING_DISABLED_AFTER_BOOT")
+        {
+            found_mod_lock = true;
+        }
+        if c.domain == "FAIL_CLOSED_RECOVERY_AND_ANTI_REPLAY"
+            && c.recovery_contract.as_deref() == Some("AOS-RECOVERY-001")
+        {
+            found_recovery_align = true;
+        }
+    }
+    for req_domain in KSB_REQUIRED_CONTROL_DOMAINS {
+        if !cs_domains.contains(req_domain) {
+            return Err(format!(
+                "domínio obrigatório ausente na pilha de controles: `{req_domain}`"
+            ));
+        }
+    }
+    if !found_cap_boundary || !found_mod_lock || !found_recovery_align {
+        return Err(
+            "pilha de controles incompleta para fronteira CAP_*/AOS-AUTH-001, MODULE_LOADING_DISABLED_AFTER_BOOT ou AOS-RECOVERY-001"
+                .to_string(),
+        );
+    }
+    for required_md_control in [
+        "SELinux",
+        "AppArmor",
+        "Landlock",
+        "seccomp",
+        "namespaces",
+        "cgroups",
+        "MODULE_LOADING_DISABLED_AFTER_BOOT",
+        "BPF",
+        "Secure Boot",
+        "Measured Boot",
+        "Lockdown",
+        "IOMMU",
+        "DMA",
+        "LUKS",
+    ] {
+        if !md_content.contains(required_md_control) {
+            return Err(format!(
+                "controle normativo obrigatório `{required_md_control}` ausente no Markdown"
+            ));
+        }
+    }
+
+    // 7. Invariantes K-I01..K-I12 (sem renumeração nem redução).
+    let inv_ids: Vec<&str> = doc.invariants.iter().map(|i| i.id.as_str()).collect();
+    validate_exact_sequential_ids("invariantes", "K-I", 2, 1, 12, &inv_ids)?;
+    let inv_set: BTreeSet<&str> = inv_ids.iter().copied().collect();
+    for inv in &doc.invariants {
+        if inv.name.trim().is_empty()
+            || inv.controls.is_empty()
+            || inv.threats.is_empty()
+            || inv.tests.is_empty()
+        {
+            return Err(format!("invariante `{}` incompleto", inv.id));
+        }
+        if !md_content.contains(&inv.id) {
+            return Err(format!("invariante `{}` ausente no Markdown", inv.id));
+        }
+    }
+
+    // 8. Ameaças K-T01..K-T40 (sem renumeração nem redução).
+    let threat_ids: Vec<&str> = doc.threats.iter().map(|t| t.id.as_str()).collect();
+    validate_exact_sequential_ids("ameaças", "K-T", 2, 1, 40, &threat_ids)?;
+    let cs_set: BTreeSet<&str> = cs_ids.iter().copied().collect();
+    for t in &doc.threats {
+        if t.domain.trim().is_empty()
+            || t.invariants.is_empty()
+            || t.controls.is_empty()
+            || t.tests.is_empty()
+        {
+            return Err(format!("ameaça `{}` incompleta", t.id));
+        }
+        for inv_ref in &t.invariants {
+            if !inv_set.contains(inv_ref.as_str()) {
+                return Err(format!(
+                    "ameaça `{}` referencia invariante inválido `{inv_ref}`",
+                    t.id
+                ));
+            }
+        }
+        for cs_ref in &t.controls {
+            if !cs_set.contains(cs_ref.as_str()) {
+                return Err(format!(
+                    "ameaça `{}` referencia controle inválido `{cs_ref}`",
+                    t.id
+                ));
+            }
+        }
+        if !md_content.contains(&t.id) {
+            return Err(format!("ameaça `{}` ausente no Markdown", t.id));
+        }
+    }
+
+    // 9. Suíte de testes normativos KSB-TC-001..KSB-TC-027 (todos NOT_RUN).
+    let tc_ids: Vec<&str> = doc.test_suite.iter().map(|tc| tc.id.as_str()).collect();
+    validate_exact_sequential_ids("casos de teste", "KSB-TC-", 3, 1, 27, &tc_ids)?;
+    for tc in &doc.test_suite {
+        if tc.status != "NOT_RUN" {
+            return Err(format!(
+                "violação fail-closed: caso de teste `{}` deve permanecer NOT_RUN (obtido `{}`)",
+                tc.id, tc.status
+            ));
+        }
+        if tc.invariants.is_empty() || tc.threats.is_empty() || tc.controls.is_empty() {
+            return Err(format!(
+                "caso de teste `{}` sem rastreabilidade completa",
+                tc.id
+            ));
+        }
+        if !md_content.contains(&tc.id) {
+            return Err(format!("caso de teste `{}` ausente no Markdown", tc.id));
+        }
+    }
+
+    // 10. 15 bloqueios abertos KSB-B01..KSB-B15.
+    let blocker_ids: Vec<&str> = doc.blockers.iter().map(|b| b.id.as_str()).collect();
+    validate_exact_sequential_ids("bloqueios", "KSB-B", 2, 1, 15, &blocker_ids)?;
+    for (idx, b) in doc.blockers.iter().enumerate() {
+        let expected_adr = format!("ADR-KSB-{:03}", idx + 1);
+        let expected_dec = format!("D{:02}", idx + 1);
+        if b.status != "OPEN" {
+            return Err(format!(
+                "violação fail-closed: bloqueio `{}` deve permanecer OPEN (obtido `{}`)",
+                b.id, b.status
+            ));
+        }
+        if b.adr_ref != expected_adr || b.decision_ref != expected_dec {
+            return Err(format!(
+                "bloqueio `{}` desalinhado: esperado `{expected_adr}`/`{expected_dec}`, obtido `{}`/`{}`",
+                b.id, b.adr_ref, b.decision_ref
+            ));
+        }
+        if !md_content.contains(&b.id) {
+            return Err(format!("bloqueio `{}` ausente no Markdown", b.id));
+        }
+    }
+
+    // 11. 15 ADRs pendentes ADR-KSB-001..ADR-KSB-015 alinhadas a D01..D15.
+    let adr_ids: Vec<&str> = doc.pending_adrs.iter().map(|a| a.id.as_str()).collect();
+    validate_exact_sequential_ids("ADRs pendentes", "ADR-KSB-", 3, 1, 15, &adr_ids)?;
+    for (idx, a) in doc.pending_adrs.iter().enumerate() {
+        let expected_dec = format!("D{:02}", idx + 1);
+        let expected_blocker = format!("KSB-B{:02}", idx + 1);
+        if a.status != "PENDING" {
+            return Err(format!(
+                "violação fail-closed: ADR `{}` deve permanecer PENDING (obtido `{}`)",
+                a.id, a.status
+            ));
+        }
+        if a.decision_ref != expected_dec || a.blocker_ref != expected_blocker {
+            return Err(format!(
+                "ADR `{}` desalinhada: esperado `{expected_dec}`/`{expected_blocker}`, obtido `{}`/`{}`",
+                a.id, a.decision_ref, a.blocker_ref
+            ));
+        }
+        if !md_content.contains(&a.id) || !md_content.contains(&a.decision_ref) {
+            return Err(format!(
+                "ADR `{}` (`{}`) ausente no Markdown",
+                a.id, a.decision_ref
+            ));
+        }
+    }
+
+    // 12. 18 artefatos de evidência em estado PENDING.
+    let ev_ids: Vec<&str> = doc
+        .evidence_artifacts
+        .iter()
+        .map(|e| e.id.as_str())
+        .collect();
+    validate_exact_sequential_ids("artefatos de evidência", "KSB-EV-", 2, 1, 18, &ev_ids)?;
+    for ev in &doc.evidence_artifacts {
+        if ev.status != "PENDING" {
+            return Err(format!(
+                "violação fail-closed: evidência `{}` deve permanecer PENDING (obtido `{}`)",
+                ev.id, ev.status
+            ));
+        }
+        if ev.epistemic_layer != "IMPLEMENTATION_EVIDENCE"
+            && ev.epistemic_layer != "VERIFIED_CONFORMANCE"
+        {
+            return Err(format!(
+                "camada epistêmica inválida `{}` em evidência `{}`",
+                ev.epistemic_layer, ev.id
+            ));
+        }
+        if !md_content.contains(&ev.id) {
+            return Err(format!("evidência `{}` ausente no Markdown", ev.id));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_kernel_security_baseline_v0_1_contract_and_epistemic_guards() {
+    let root = repo_root();
+    let md_path = root.join("docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md");
+    let json_path = root.join("docs/contracts/kernel-security-baseline-v0.1.json");
+
+    let md_content = fs::read_to_string(&md_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", md_path.display()));
+    let json_content = fs::read_to_string(&json_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", json_path.display()));
+
+    validate_kernel_security_baseline_v0_1(&md_content, &json_content, &root).unwrap_or_else(
+        |err| panic!("guarda fail-closed de ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1 falhou: {err}"),
+    );
+
+    // Reconciliação documental em docs/ARKHE-OS-V0.1-BASELINE.md e docs/SECURITY.md.
+    for reconciled_doc in ["docs/ARKHE-OS-V0.1-BASELINE.md", "docs/SECURITY.md"] {
+        let content = fs::read_to_string(root.join(reconciled_doc))
+            .unwrap_or_else(|err| panic!("falha ao ler {reconciled_doc}: {err}"));
+        assert!(
+            content.contains("ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1"),
+            "{reconciled_doc} deve referenciar ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1"
+        );
+    }
+}
+
+#[test]
+fn rejects_kernel_security_baseline_v0_1_prohibition_and_epistemic_violations() {
+    let root = repo_root();
+    let md_path = root.join("docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md");
+    let json_path = root.join("docs/contracts/kernel-security-baseline-v0.1.json");
+    let md_content = fs::read_to_string(&md_path).expect("falha ao ler baseline MD");
+    let json_content = fs::read_to_string(&json_path).expect("falha ao ler baseline JSON");
+    let base_json: Value = serde_json::from_str(&json_content).expect("JSON canônico válido");
+
+    // 1. Congelamento indevido de patchlevel (flag e string concreta 6.18.4).
+    let mut frozen_flag = base_json.clone();
+    frozen_flag["prohibitions"]["patchlevel_frozen"] = json!(true);
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&frozen_flag).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "patchlevel_frozen=true deve falhar fechado"
+    );
+
+    let bad_md_patchlevel = md_content.replace("Linux 6.18.y LTS", "Linux 6.18.4 LTS");
+    assert!(
+        validate_kernel_security_baseline_v0_1(&bad_md_patchlevel, &json_content, &root).is_err(),
+        "patchlevel concreto 6.18.4 no Markdown deve falhar fechado"
+    );
+
+    // 2. Geração indevida de .config de produção.
+    let mut prod_kconfig = base_json.clone();
+    prod_kconfig["prohibitions"]["production_kconfig_generated"] = json!(true);
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&prod_kconfig).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "production_kconfig_generated=true deve falhar fechado"
+    );
+
+    let bad_md_kconfig = format!("{md_content}\nCONFIG_SECURITY_LOCKDOWN_LSM=y\n");
+    assert!(
+        validate_kernel_security_baseline_v0_1(&bad_md_kconfig, &json_content, &root).is_err(),
+        "despejo CONFIG_*=y no Markdown deve falhar fechado"
+    );
+
+    // 3. Implementação de runtime não autorizada.
+    let mut runtime_impl = base_json.clone();
+    runtime_impl["control_stack"][0]["runtime_implemented"] = json!(true);
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&runtime_impl).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "runtime_implemented=true em controle da pilha deve falhar fechado"
+    );
+
+    // 4. Redução de escopo de K-I01..K-I12 e K-T01..K-T40.
+    let mut missing_inv = base_json.clone();
+    missing_inv["invariants"].as_array_mut().unwrap().pop();
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&missing_inv).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "remoção de K-I12 deve falhar fechado"
+    );
+
+    let mut missing_threat = base_json.clone();
+    missing_threat["threats"].as_array_mut().unwrap().pop();
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&missing_threat).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "remoção de K-T40 deve falhar fechado"
+    );
+
+    // 5. Manifesto de build com menos de 12 campos.
+    let mut missing_bm = base_json.clone();
+    missing_bm["build_identity_manifest"]["fields"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&missing_bm).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "manifesto de build com menos de 12 campos deve falhar fechado"
+    );
+
+    // 6. Confusão entre capabilities Linux e capabilities Arkhe (AOS-AUTH-001).
+    let mut conflated_caps = base_json.clone();
+    conflated_caps["control_stack"][1]["linux_capabilities_distinct_from_arkhe_auth"] =
+        json!(false);
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&conflated_caps).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "confusão entre CAP_* Linux e AOS-AUTH-001 deve falhar fechado"
+    );
+
+    // 7. Promoção falsa de teste (NOT_RUN -> PASS), evidência (PENDING -> VERIFIED), bloqueio ou ADR.
+    let mut promoted_tc = base_json.clone();
+    promoted_tc["test_suite"][0]["status"] = json!("PASS");
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&promoted_tc).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "KSB-TC-001 fora de NOT_RUN deve falhar fechado"
+    );
+
+    let mut promoted_ev = base_json.clone();
+    promoted_ev["evidence_artifacts"][0]["status"] = json!("VERIFIED");
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&promoted_ev).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "KSB-EV-01 fora de PENDING deve falhar fechado"
+    );
+
+    let mut closed_blocker = base_json.clone();
+    closed_blocker["blockers"][0]["status"] = json!("CLOSED");
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&closed_blocker).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "KSB-B01 fora de OPEN deve falhar fechado"
+    );
+
+    let mut accepted_adr = base_json.clone();
+    accepted_adr["pending_adrs"][0]["status"] = json!("ACCEPTED");
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&accepted_adr).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "ADR-KSB-001 fora de PENDING deve falhar fechado"
+    );
+
+    // 8. Promoção falsa de estado normativo no Markdown.
+    let bad_md_promotion = format!("{md_content}\nStatus atualizado: FREEZE_AUTHORIZED.\n");
+    assert!(
+        validate_kernel_security_baseline_v0_1(&bad_md_promotion, &json_content, &root).is_err(),
+        "promoção falsa FREEZE_AUTHORIZED no Markdown deve falhar fechado"
     );
 }

@@ -106,6 +106,7 @@ FORBIDDEN_CLAIM_TOKENS: tuple[str, ...] = (
 
 FORBIDDEN_BINDER_BUILD_FILENAMES: frozenset[str] = frozenset({"Android.bp", "Android.mk"})
 FORBIDDEN_BINDER_EXTENSIONS: frozenset[str] = frozenset({".aidl"})
+ALLOWED_DECLARATIVE_PHASE1_AIDL_PREFIX = "device/arkhe/common/aidl/"
 FORBIDDEN_IMPL_SOURCE_EXTENSIONS: frozenset[str] = frozenset(
     {".rs", ".c", ".h", ".cc", ".cpp", ".hpp", ".java", ".kt", ".go"}
 )
@@ -116,6 +117,13 @@ FORBIDDEN_BINDER_IMPL_PATH_PATTERN: re.Pattern[str] = re.compile(
 SKIP_SCAN_DIRS: frozenset[str] = frozenset(
     {".git", "target", "node_modules", ".venv", "__pycache__", ".pytest_cache"}
 )
+
+
+def _is_declarative_phase1_aidl_baseline(rel_posix: str, path: Path) -> bool:
+    """Permite apenas a linha de base declarativa AIDL da Fase 1 em device/arkhe/common/aidl/."""
+    if not rel_posix.startswith(ALLOWED_DECLARATIVE_PHASE1_AIDL_PREFIX):
+        return False
+    return path.name == "Android.bp" or path.suffix == ".aidl"
 
 
 def _find_unauthorized_binder_artifacts(repo_root: Path) -> list[str]:
@@ -142,6 +150,8 @@ def _find_unauthorized_binder_artifacts(repo_root: Path) -> list[str]:
             path.name in FORBIDDEN_BINDER_BUILD_FILENAMES
             or path.suffix in FORBIDDEN_BINDER_EXTENSIONS
         ):
+            if _is_declarative_phase1_aidl_baseline(rel_posix, path):
+                continue
             found.append(rel_posix)
             continue
 

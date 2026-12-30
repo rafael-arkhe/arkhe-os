@@ -1,0 +1,592 @@
+"""Suíte consumidora fail-closed de paridade contratual Android 17 <-> Arkhe-OS.
+
+Carrega diretamente do disco:
+- `docs/contracts/AOS-AUTH-001.schema.json`
+- `docs/contracts/AOS-EFFECT-001.schema.json`
+- `docs/contracts/AOS-RECOVERY-001.schema.json`
+- `docs/contracts/android17-aos-bridge-mapping-v0.1.json`
+
+Verifica paridade estrita de todos os enums fechados, invariantes (`verifier_identity !=
+executor_identity`, `AND-I07`, `C1–C11`, `F1–F7`) e transições proibidas sem alterar os
+schemas canônicos de `dHi93Ie89Sc`.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+MAPPING_REL_PATH = Path("docs/contracts/android17-aos-bridge-mapping-v0.1.json")
+AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
+EFFECT_SCHEMA_REL_PATH = Path("docs/contracts/AOS-EFFECT-001.schema.json")
+RECOVERY_SCHEMA_REL_PATH = Path("docs/contracts/AOS-RECOVERY-001.schema.json")
+
+REQUIRED_P4_RUNTIME_STATES: tuple[str, ...] = (
+    "CREATED",
+    "VALIDATING",
+    "DENIED",
+    "AUTHORIZED",
+    "REVOKED",
+    "INTENT_DURABLE",
+    "DISPATCHING",
+    "DISPATCHED",
+    "ACKNOWLEDGED",
+    "OUTCOME_PENDING",
+    "COMPLETED",
+    "FAILED",
+    "PARTIAL",
+    "CANCELLED_BEFORE_DISPATCH",
+    "UNCONFIRMED",
+    "INDETERMINATE",
+    "QUARANTINED",
+)
+
+EXPECTED_RECOVERY_STATE_COUNT = 13
+
+
+def _load_json(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise FileNotFoundError(f"FAIL_CLOSED: arquivo contratual ausente: {path}")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_canonical_schemas(
+    repo_root: Path = REPO_ROOT,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Carrega os 3 schemas canônicos de dHi93Ie89Sc diretamente do disco."""
+    auth_schema = _load_json(repo_root / AUTH_SCHEMA_REL_PATH)
+    effect_schema = _load_json(repo_root / EFFECT_SCHEMA_REL_PATH)
+    recovery_schema = _load_json(repo_root / RECOVERY_SCHEMA_REL_PATH)
+    return auth_schema, effect_schema, recovery_schema
+
+
+def load_bridge_mapping(repo_root: Path = REPO_ROOT) -> dict[str, Any]:
+    """Carrega o mapeamento Android 17 <-> Arkhe-OS diretamente do disco."""
+    return _load_json(repo_root / MAPPING_REL_PATH)
+
+
+def _extract_auth_denial_reason_enum(auth_schema: dict[str, Any]) -> list[str]:
+    for clause in auth_schema.get("allOf", []):
+        if_decision = clause.get("if", {}).get("properties", {}).get("decision", {})
+        if "enum" in if_decision:
+            return list(if_decision["enum"])
+    raise ValueError("FAIL_CLOSED: regra allOf de denial_reason não encontrada em AOS-AUTH-001")
+
+
+def validate_auth_parity(mapping: dict[str, Any], auth_schema: dict[str, Any]) -> None:
+    """Valida paridade estrita entre ActionGate P2 e AOS-AUTH-001.schema.json."""
+    auth_section = mapping["p2_action_gate_to_aos_auth"]
+    schema_decision_enum: list[str] = auth_schema["properties"]["decision"]["enum"]
+    schema_denial_reason_enum = _extract_auth_denial_reason_enum(auth_schema)
+
+    if auth_section["canonical_decision_enum"] != schema_decision_enum:
+        raise ValueError(
+            "FAIL_CLOSED: canonical_decision_enum diverge de AOS-AUTH-001.schema.json: "
+            f"mapeamento={auth_section['canonical_decision_enum']!r}, "
+            f"schema={schema_decision_enum!r}"
+        )
+
+    if auth_section["denial_reason_required_for"] != schema_denial_reason_enum:
+        raise ValueError(
+            "FAIL_CLOSED: denial_reason_required_for diverge de AOS-AUTH-001.schema.json: "
+            f"mapeamento={auth_section['denial_reason_required_for']!r}, "
+            f"schema={schema_denial_reason_enum!r}"
+        )
+
+    verdict_mappings = auth_section["verdict_mappings"]
+    mapped_decisions = [item["aos_auth_decision"] for item in verdict_mappings]
+    mapped_p2_verdicts = [item["android_p2_verdict"] for item in verdict_mappings]
+
+    if mapped_decisions != schema_decision_enum:
+        raise ValueError(
+            "FAIL_CLOSED: verdict_mappings.aos_auth_decision não bate 1:1 com AOS-AUTH-001: "
+            f"{mapped_decisions!r} != {schema_decision_enum!r}"
+        )
+
+    if mapped_p2_verdicts != schema_decision_enum:
+        raise ValueError(
+            "FAIL_CLOSED: android_p2_verdict deve adotar exatamente o enum fechado de "
+            f"AOS-AUTH-001 (sem REQUIRE_HUMAN_APPROVAL): {mapped_p2_verdicts!r}"
+        )
+
+    if (
+        "REQUIRE_HUMAN_APPROVAL" in mapped_p2_verdicts
+        or "REQUIRE_HUMAN_APPROVAL" in mapped_decisions
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: alias legado REQUIRE_HUMAN_APPROVAL não pode aparecer como veredito canônico"
+        )
+
+    by_decision = {item["aos_auth_decision"]: item for item in verdict_mappings}
+
+    rha = by_decision["REQUIRES_HUMAN_APPROVAL"]
+    if rha.get("legacy_drifted_alias") != "REQUIRE_HUMAN_APPROVAL":
+        raise ValueError(
+            "FAIL_CLOSED: REQUIRES_HUMAN_APPROVAL deve registrar correção explícita de REQUIRE_HUMAN_APPROVAL"
+        )
+    if (
+        not rha["fail_closed"]
+        or rha["allows_dispatch"]
+        or not rha["requires_human_approval_reference"]
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: REQUIRES_HUMAN_APPROVAL deve bloquear despacho até approval_reference"
+        )
+
+    policy_unavail = by_decision["POLICY_UNAVAILABLE"]
+    if not policy_unavail["fail_closed"] or policy_unavail["allows_dispatch"]:
+        raise ValueError(
+            "FAIL_CLOSED: POLICY_UNAVAILABLE deve ser fail-closed obrigatório (allows_dispatch=False)"
+        )
+
+    indeterminate = by_decision["INDETERMINATE"]
+    if not indeterminate["fail_closed"] or indeterminate["allows_dispatch"]:
+        raise ValueError(
+            "FAIL_CLOSED: INDETERMINATE deve ser fail-closed obrigatório (allows_dispatch=False)"
+        )
+
+    for decision in schema_denial_reason_enum:
+        entry = by_decision[decision]
+        if not entry["requires_denial_reason"] or entry["allows_dispatch"]:
+            raise ValueError(
+                f"FAIL_CLOSED: decisão {decision} deve exigir denial_reason e proibir despacho"
+            )
+
+    allow_entry = by_decision["ALLOW"]
+    if allow_entry["requires_denial_reason"] or not allow_entry["allows_dispatch"]:
+        raise ValueError("FAIL_CLOSED: ALLOW deve permitir despacho sem exigir denial_reason")
+
+
+def validate_effect_parity(mapping: dict[str, Any], effect_schema: dict[str, Any]) -> None:
+    """Valida paridade estrita entre Execution Runtime P4 e AOS-EFFECT-001.schema.json."""
+    effect_section = mapping["p4_execution_runtime_to_aos_effect"]
+
+    schema_effect_states: set[str] = set(effect_schema["$defs"]["EffectState"]["enum"])
+    schema_outcome_states: list[str] = effect_schema["$defs"]["OutcomeState"]["enum"]
+    schema_signed_states: list[str] = effect_schema["$defs"]["SignedOutcomeReport"]["properties"][
+        "reported_state"
+    ]["enum"]
+    schema_terminal_states: list[str] = effect_schema["x-state-machine"]["terminal_states"]
+    schema_revocation_alias: dict[str, str] = effect_schema["x-state-machine"][
+        "revocation_state_alias"
+    ]
+    schema_verifier_rule: str = effect_schema["x-aos-contract"]["independent_verification_rule"]
+
+    if effect_section["independent_verification_rule"] != schema_verifier_rule:
+        raise ValueError(
+            "FAIL_CLOSED: regra verifier_identity != executor_identity divergente de AOS-EFFECT-001"
+        )
+
+    if effect_section["terminal_states"] != schema_terminal_states:
+        raise ValueError("FAIL_CLOSED: terminal_states diverge de AOS-EFFECT-001")
+
+    if effect_section["outcome_states"] != schema_outcome_states:
+        raise ValueError("FAIL_CLOSED: outcome_states diverge de AOS-EFFECT-001")
+
+    if effect_section["signed_outcome_reported_states"] != schema_signed_states:
+        raise ValueError("FAIL_CLOSED: signed_outcome_reported_states diverge de AOS-EFFECT-001")
+
+    if effect_section["revocation_state_alias"] != schema_revocation_alias:
+        raise ValueError("FAIL_CLOSED: revocation_state_alias diverge de AOS-EFFECT-001")
+
+    if effect_section.get("silent_unconfirmed_to_completed_forbidden") is not True:
+        raise ValueError(
+            "FAIL_CLOSED: proibição de promoção silenciosa UNCONFIRMED -> COMPLETED deve ser True"
+        )
+
+    state_mappings = effect_section["state_mappings"]
+    p4_states = [item["p4_runtime_state"] for item in state_mappings]
+    if len(p4_states) != len(set(p4_states)):
+        raise ValueError("FAIL_CLOSED: estados P4 duplicados em state_mappings")
+
+    missing_p4 = set(REQUIRED_P4_RUNTIME_STATES) - set(p4_states)
+    if missing_p4:
+        raise ValueError(f"FAIL_CLOSED: estados P4 obrigatórios ausentes: {sorted(missing_p4)}")
+
+    mapped_targets = {item["aos_effect_state"] for item in state_mappings}
+    invalid_targets = mapped_targets - schema_effect_states
+    if invalid_targets:
+        raise ValueError(
+            f"FAIL_CLOSED: estados destino fora de AOS-EFFECT-001#/$defs/EffectState: {sorted(invalid_targets)}"
+        )
+
+    uncovered_canonical = schema_effect_states - mapped_targets
+    if uncovered_canonical:
+        raise ValueError(
+            f"FAIL_CLOSED: estados canônicos de AOS-EFFECT-001 sem cobertura P4: {sorted(uncovered_canonical)}"
+        )
+
+    by_p4 = {item["p4_runtime_state"]: item for item in state_mappings}
+    if by_p4["CREATED"]["aos_effect_state"] != "REQUESTED":
+        raise ValueError("FAIL_CLOSED: CREATED deve mapear para REQUESTED")
+    if by_p4["INDETERMINATE"]["aos_effect_state"] != "UNCONFIRMED":
+        raise ValueError(
+            "FAIL_CLOSED: INDETERMINATE em P4 deve mapear fail-closed para UNCONFIRMED"
+        )
+    if by_p4["QUARANTINED"]["aos_effect_state"] != "CONTAINED":
+        raise ValueError("FAIL_CLOSED: QUARANTINED em P4 deve mapear fail-closed para CONTAINED")
+    if not by_p4["COMPLETED"]["requires_independent_verifier"]:
+        raise ValueError("FAIL_CLOSED: COMPLETED deve exigir verificador independente")
+
+    # Paridade estrita de x-aos-contract.forbidden_transitions
+    schema_contract_forbidden = {
+        (t["from"], t["to"], t["condition"])
+        for t in effect_schema["x-aos-contract"]["forbidden_transitions"]
+    }
+    mapped_contract_forbidden = {
+        (t["from"], t["to"], t["condition"])
+        for t in effect_section["contract_forbidden_transitions"]
+    }
+    if mapped_contract_forbidden != schema_contract_forbidden:
+        raise ValueError(
+            "FAIL_CLOSED: contract_forbidden_transitions diverge de AOS-EFFECT-001: "
+            f"faltando={sorted(schema_contract_forbidden - mapped_contract_forbidden)}, "
+            f"extras={sorted(mapped_contract_forbidden - schema_contract_forbidden)}"
+        )
+
+    if (
+        "UNCONFIRMED",
+        "COMPLETED",
+        "WITHOUT_NEW_INDEPENDENT_EVIDENCE",
+    ) not in mapped_contract_forbidden:
+        raise ValueError("FAIL_CLOSED: proibição UNCONFIRMED -> COMPLETED ausente")
+
+    # Paridade estrita de x-state-machine.forbidden_transitions
+    schema_sm_forbidden = {
+        (t["from"], t["to"]) for t in effect_schema["x-state-machine"]["forbidden_transitions"]
+    }
+    mapped_sm_forbidden = {
+        (t["from"], t["to"]) for t in effect_section["state_machine_forbidden_transitions"]
+    }
+    if mapped_sm_forbidden != schema_sm_forbidden:
+        raise ValueError(
+            "FAIL_CLOSED: state_machine_forbidden_transitions diverge de AOS-EFFECT-001: "
+            f"faltando={sorted(schema_sm_forbidden - mapped_sm_forbidden)}, "
+            f"extras={sorted(mapped_sm_forbidden - schema_sm_forbidden)}"
+        )
+
+
+def validate_recovery_parity(mapping: dict[str, Any], recovery_schema: dict[str, Any]) -> None:
+    """Valida paridade estrita dos 13 estados de recuperação Android-Arkhe contra AOS-RECOVERY-001."""
+    rec_section = mapping["android_arkhe_recovery_to_aos_recovery"]
+
+    schema_c_criteria: list[str] = recovery_schema["$defs"]["CompletionCriterion"]["enum"]
+    schema_f_criteria: list[str] = recovery_schema["$defs"]["FailureCriterion"]["enum"]
+    schema_stages: list[str] = recovery_schema["$defs"]["RecoveryStage"]["enum"]
+    schema_os_states: set[str] = set(recovery_schema["$defs"]["OsState"]["enum"])
+    schema_decisions: set[str] = set(recovery_schema["$defs"]["ReconciliationDecision"]["enum"])
+    schema_allowed_os: dict[str, list[str]] = recovery_schema["x-os-transition-matrix"][
+        "allowed_transitions"
+    ]
+    schema_blind_retry_const: bool = recovery_schema["$defs"]["ReconciliationEntry"]["properties"][
+        "blind_retry_attempted"
+    ]["const"]
+
+    # Validação AND-I07 (não-interferência na recuperação nativa Android)
+    and_i07 = rec_section["android_native_recovery_non_interference"]
+    if and_i07.get("invariant_id") != "AND-I07":
+        raise ValueError(
+            "FAIL_CLOSED: invariante AND-I07 ausente em android_native_recovery_non_interference"
+        )
+    if and_i07.get("interference_permitted") is not False:
+        raise ValueError(
+            "FAIL_CLOSED: AND-I07 proíbe qualquer interferência na recuperação nativa Android"
+        )
+    if not and_i07.get("protected_android_native_mechanisms"):
+        raise ValueError(
+            "FAIL_CLOSED: mecanismos nativos Android protegidos por AND-I07 devem ser listados"
+        )
+
+    if rec_section["completion_criteria"] != schema_c_criteria:
+        raise ValueError("FAIL_CLOSED: completion_criteria diverge de C1–C11 em AOS-RECOVERY-001")
+    if rec_section["failure_criteria"] != schema_f_criteria:
+        raise ValueError("FAIL_CLOSED: failure_criteria diverge de F1–F7 em AOS-RECOVERY-001")
+    if rec_section["recovery_stages"] != schema_stages:
+        raise ValueError("FAIL_CLOSED: recovery_stages diverge de R0–R8 em AOS-RECOVERY-001")
+    if rec_section["blind_retry_attempted_const"] is not schema_blind_retry_const:
+        raise ValueError(
+            "FAIL_CLOSED: blind_retry_attempted_const deve ser False conforme AOS-RECOVERY-001"
+        )
+    if rec_section.get("preserve_partial_distinct_from_failed") is not True:
+        raise ValueError("FAIL_CLOSED: PARTIAL deve permanecer estritamente distinto de FAILED")
+
+    # Regras C1–C11 e F1–F7
+    comp_req = rec_section["completion_promotion_requirements"]
+    if comp_req["required_criteria"] != schema_c_criteria:
+        raise ValueError("FAIL_CLOSED: promoção COMPLETED exige todos os critérios C1–C11")
+    if (
+        comp_req["receiver_ack_only_must_be"] is not False
+        or not comp_req["evidence_digest_required"]
+    ):
+        raise ValueError(
+            "FAIL_CLOSED: promoção COMPLETED proíbe ACK isolado e exige evidence_digest"
+        )
+
+    fail_req = rec_section["failure_declaration_requirements"]
+    if fail_req["required_criteria"] != schema_f_criteria:
+        raise ValueError("FAIL_CLOSED: declaração FAILED exige todos os critérios F1–F7")
+    if (
+        fail_req["timeout_or_closed_socket_satisfies_f2_f3"] is not False
+        or not fail_req["evidence_digest_required"]
+    ):
+        raise ValueError("FAIL_CLOSED: timeout/socket fechado nunca satisfaz F2–F3")
+
+    # Verificação dos 13 estados de recuperação Android-Arkhe
+    states = rec_section["recovery_states"]
+    if rec_section.get("recovery_states_count") != EXPECTED_RECOVERY_STATE_COUNT:
+        raise ValueError(
+            f"FAIL_CLOSED: recovery_states_count deve ser {EXPECTED_RECOVERY_STATE_COUNT}"
+        )
+    if len(states) != EXPECTED_RECOVERY_STATE_COUNT:
+        raise ValueError(
+            f"FAIL_CLOSED: esperados exatamente {EXPECTED_RECOVERY_STATE_COUNT} estados de recuperação, "
+            f"obtidos {len(states)}"
+        )
+
+    indices = [s["index"] for s in states]
+    if indices != list(range(1, EXPECTED_RECOVERY_STATE_COUNT + 1)):
+        raise ValueError(f"FAIL_CLOSED: índices de estados de recuperação inválidos: {indices!r}")
+
+    names = [s["android_arkhe_state"] for s in states]
+    if len(names) != len(set(names)):
+        raise ValueError("FAIL_CLOSED: nomes de estados de recuperação duplicados")
+
+    bound_c: set[str] = set()
+    bound_f: set[str] = set()
+    bound_stages: set[str] = set()
+    bound_decisions: set[str] = set()
+
+    for state in states:
+        state_name = state["android_arkhe_state"]
+        if state.get("android_native_recovery_interference") is not False:
+            raise ValueError(
+                f"FAIL_CLOSED: estado {state_name} viola AND-I07 (android_native_recovery_interference != False)"
+            )
+
+        invalid_os = set(state["aos_os_states"]) - schema_os_states
+        if invalid_os or not state["aos_os_states"]:
+            raise ValueError(
+                f"FAIL_CLOSED: estado {state_name} possui aos_os_states inválidos: {sorted(invalid_os)}"
+            )
+
+        invalid_stages = set(state["aos_recovery_stages"]) - set(schema_stages)
+        if invalid_stages:
+            raise ValueError(
+                f"FAIL_CLOSED: estado {state_name} possui estágios inválidos: {sorted(invalid_stages)}"
+            )
+
+        invalid_decisions = set(state["allowed_reconciliation_decisions"]) - schema_decisions
+        if invalid_decisions:
+            raise ValueError(
+                f"FAIL_CLOSED: estado {state_name} possui decisões inválidas: {sorted(invalid_decisions)}"
+            )
+
+        invalid_c = set(state["completion_criteria_bound"]) - set(schema_c_criteria)
+        if invalid_c:
+            raise ValueError(
+                f"FAIL_CLOSED: estado {state_name} possui critérios C inválidos: {sorted(invalid_c)}"
+            )
+
+        invalid_f = set(state["failure_criteria_bound"]) - set(schema_f_criteria)
+        if invalid_f:
+            raise ValueError(
+                f"FAIL_CLOSED: estado {state_name} possui critérios F inválidos: {sorted(invalid_f)}"
+            )
+
+        bound_c.update(state["completion_criteria_bound"])
+        bound_f.update(state["failure_criteria_bound"])
+        bound_stages.update(state["aos_recovery_stages"])
+        bound_decisions.update(state["allowed_reconciliation_decisions"])
+
+    if bound_c != set(schema_c_criteria):
+        raise ValueError(
+            f"FAIL_CLOSED: critérios C1–C11 sem vínculo nos 13 estados: {sorted(set(schema_c_criteria) - bound_c)}"
+        )
+    if bound_f != set(schema_f_criteria):
+        raise ValueError(
+            f"FAIL_CLOSED: critérios F1–F7 sem vínculo nos 13 estados: {sorted(set(schema_f_criteria) - bound_f)}"
+        )
+    if bound_stages != set(schema_stages):
+        raise ValueError(
+            f"FAIL_CLOSED: estágios R0–R8 sem vínculo nos 13 estados: {sorted(set(schema_stages) - bound_stages)}"
+        )
+    if bound_decisions != schema_decisions:
+        raise ValueError(
+            f"FAIL_CLOSED: decisões de reconciliação sem vínculo: {sorted(schema_decisions - bound_decisions)}"
+        )
+
+    # Verifica que todas as transições proibidas do OS declaradas realmente são proibidas em §13.2
+    forbidden_os = rec_section["forbidden_os_transitions"]
+    if not forbidden_os:
+        raise ValueError("FAIL_CLOSED: forbidden_os_transitions não pode estar vazio")
+
+    for edge in forbidden_os:
+        src = edge["from_state"]
+        dst = edge["to_state"]
+        if src not in schema_os_states or dst not in schema_os_states:
+            raise ValueError(
+                f"FAIL_CLOSED: transição proibida referencia estado OS inválido: {src} -> {dst}"
+            )
+        if dst in schema_allowed_os.get(src, []):
+            raise ValueError(
+                f"FAIL_CLOSED: transição {src} -> {dst} declarada proibida é permitida em AOS-RECOVERY-001"
+            )
+
+
+def validate_bridge_mapping(
+    mapping: dict[str, Any],
+    auth_schema: dict[str, Any],
+    effect_schema: dict[str, Any],
+    recovery_schema: dict[str, Any],
+) -> None:
+    """Valida a paridade completa de android17-aos-bridge-mapping-v0.1.json contra os 3 schemas."""
+    if mapping.get("canonical_contract_sources", {}).get("source_loop_id") != "dHi93Ie89Sc":
+        raise ValueError("FAIL_CLOSED: referência ao loop canônico dHi93Ie89Sc ausente")
+    if (
+        mapping.get("canonical_contract_sources", {}).get("mutation_policy")
+        != "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS"
+    ):
+        raise ValueError("FAIL_CLOSED: política de imutabilidade dos schemas canônicos ausente")
+
+    validate_auth_parity(mapping, auth_schema)
+    validate_effect_parity(mapping, effect_schema)
+    validate_recovery_parity(mapping, recovery_schema)
+
+
+# ---------------------------------------------------------------------------
+# Testes positivos (paridade real com os arquivos no disco)
+# ---------------------------------------------------------------------------
+
+
+def test_canonical_schemas_and_bridge_mapping_exist_on_disk() -> None:
+    assert (REPO_ROOT / AUTH_SCHEMA_REL_PATH).is_file()
+    assert (REPO_ROOT / EFFECT_SCHEMA_REL_PATH).is_file()
+    assert (REPO_ROOT / RECOVERY_SCHEMA_REL_PATH).is_file()
+    assert (REPO_ROOT / MAPPING_REL_PATH).is_file()
+
+
+def test_full_android17_aos_bridge_parity_against_disk_schemas() -> None:
+    auth_schema, effect_schema, recovery_schema = load_canonical_schemas()
+    mapping = load_bridge_mapping()
+    validate_bridge_mapping(mapping, auth_schema, effect_schema, recovery_schema)
+
+
+# ---------------------------------------------------------------------------
+# Testes negativos / consumidores fail-closed (provam que qualquer deriva falha)
+# ---------------------------------------------------------------------------
+
+
+def test_missing_mapping_file_fails_closed(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="FAIL_CLOSED"):
+        load_bridge_mapping(repo_root=tmp_path)
+
+
+def test_drifted_require_human_approval_fails_closed() -> None:
+    auth_schema, effect_schema, recovery_schema = load_canonical_schemas()
+    mutated = copy.deepcopy(load_bridge_mapping())
+    for item in mutated["p2_action_gate_to_aos_auth"]["verdict_mappings"]:
+        if item["android_p2_verdict"] == "REQUIRES_HUMAN_APPROVAL":
+            item["android_p2_verdict"] = "REQUIRE_HUMAN_APPROVAL"
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_mapping(mutated, auth_schema, effect_schema, recovery_schema)
+
+
+def test_omitting_policy_unavailable_fails_closed() -> None:
+    auth_schema, effect_schema, recovery_schema = load_canonical_schemas()
+    mutated = copy.deepcopy(load_bridge_mapping())
+    mutated["p2_action_gate_to_aos_auth"]["verdict_mappings"] = [
+        item
+        for item in mutated["p2_action_gate_to_aos_auth"]["verdict_mappings"]
+        if item["aos_auth_decision"] != "POLICY_UNAVAILABLE"
+    ]
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_mapping(mutated, auth_schema, effect_schema, recovery_schema)
+
+
+def test_policy_unavailable_allowing_dispatch_fails_closed() -> None:
+    auth_schema, effect_schema, recovery_schema = load_canonical_schemas()
+    mutated = copy.deepcopy(load_bridge_mapping())
+    for item in mutated["p2_action_gate_to_aos_auth"]["verdict_mappings"]:
+        if item["aos_auth_decision"] == "POLICY_UNAVAILABLE":
+            item["allows_dispatch"] = True
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_mapping(mutated, auth_schema, effect_schema, recovery_schema)
+
+
+def test_weakening_verifier_identity_rule_fails_closed() -> None:
+    auth_schema, effect_schema, recovery_schema = load_canonical_schemas()
+    mutated = copy.deepcopy(load_bridge_mapping())
+    mutated["p4_execution_runtime_to_aos_effect"]["independent_verification_rule"] = (
+        "verifier_identity == executor_identity"
+    )
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_mapping(mutated, auth_schema, effect_schema, recovery_schema)
+
+
+def test_removing_unconfirmed_to_completed_prohibition_fails_closed() -> None:
+    auth_schema, effect_schema, recovery_schema = load_canonical_schemas()
+    mutated = copy.deepcopy(load_bridge_mapping())
+    mutated["p4_execution_runtime_to_aos_effect"]["contract_forbidden_transitions"] = [
+        t
+        for t in mutated["p4_execution_runtime_to_aos_effect"]["contract_forbidden_transitions"]
+        if not (t["from"] == "UNCONFIRMED" and t["to"] == "COMPLETED")
+    ]
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_mapping(mutated, auth_schema, effect_schema, recovery_schema)
+
+
+def test_unknown_p4_target_effect_state_fails_closed() -> None:
+    auth_schema, effect_schema, recovery_schema = load_canonical_schemas()
+    mutated = copy.deepcopy(load_bridge_mapping())
+    for item in mutated["p4_execution_runtime_to_aos_effect"]["state_mappings"]:
+        if item["p4_runtime_state"] == "QUARANTINED":
+            item["aos_effect_state"] = "QUARANTINED"
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_mapping(mutated, auth_schema, effect_schema, recovery_schema)
+
+
+def test_missing_recovery_state_or_and_i07_violation_fails_closed() -> None:
+    auth_schema, effect_schema, recovery_schema = load_canonical_schemas()
+
+    # Menos de 13 estados falha
+    mutated_count = copy.deepcopy(load_bridge_mapping())
+    mutated_count["android_arkhe_recovery_to_aos_recovery"]["recovery_states"].pop()
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_mapping(mutated_count, auth_schema, effect_schema, recovery_schema)
+
+    # Violação de AND-I07 em qualquer estado falha
+    mutated_and_i07 = copy.deepcopy(load_bridge_mapping())
+    mutated_and_i07["android_arkhe_recovery_to_aos_recovery"]["recovery_states"][0][
+        "android_native_recovery_interference"
+    ] = True
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_mapping(mutated_and_i07, auth_schema, effect_schema, recovery_schema)
+
+
+def test_missing_c1_c11_or_f1_f7_criterion_fails_closed() -> None:
+    auth_schema, effect_schema, recovery_schema = load_canonical_schemas()
+
+    mutated_c = copy.deepcopy(load_bridge_mapping())
+    mutated_c["android_arkhe_recovery_to_aos_recovery"]["completion_promotion_requirements"][
+        "required_criteria"
+    ].remove("C6")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_mapping(mutated_c, auth_schema, effect_schema, recovery_schema)
+
+    mutated_f = copy.deepcopy(load_bridge_mapping())
+    mutated_f["android_arkhe_recovery_to_aos_recovery"]["failure_declaration_requirements"][
+        "required_criteria"
+    ].remove("F4")
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_bridge_mapping(mutated_f, auth_schema, effect_schema, recovery_schema)

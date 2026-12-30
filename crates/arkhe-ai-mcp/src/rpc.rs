@@ -35,9 +35,10 @@ pub use crate::catalog::{
 };
 pub use crate::rpc_runtime_client::{RuntimeHttpClient, DEFAULT_RUNTIME_TIMEOUT};
 pub use crate::rpc_types::{
-    validate_submit_work_artifacts, EmptyParams, EvidenceGetArgs, InitializeParams, JsonRpcRequest,
-    McpErrorPayload, ResourceContent, ResourceDescriptor, ResourceReadParams, ResourcesCapability,
-    ServerCapabilities, SubmitWorkArgs, ToolCallParams, ToolsCapability,
+    validate_submit_work_artifacts, validate_submit_work_p9_tau, EmptyParams, EvidenceGetArgs,
+    InitializeParams, JsonRpcRequest, McpErrorPayload, ResourceContent, ResourceDescriptor,
+    ResourceReadParams, ResourcesCapability, ServerCapabilities, SubmitWorkArgs,
+    SubmitWorkP9TauError, TauEpistemicLabel, ToolCallParams, ToolsCapability,
 };
 
 /// Retorna o catálogo tipado de ferramentas MCP derivado de [`CanonicalMcpToolCatalog`].
@@ -759,6 +760,19 @@ pub async fn handle_rpc_async_value_for_locale(
                     }),
                     true,
                 )
+            } else if let Err(err) = validate_submit_work_p9_tau(&args, &raw_args) {
+                (
+                    json!({
+                        "configured": runtime.is_some(),
+                        "error_code": err.error_code(),
+                        "policy_code": err.policy_code(),
+                        "tau_status": "INCONCLUSIVO",
+                        "epistemic_state": "INDETERMINADO",
+                        "error": err.to_string(),
+                        "message": err.to_string(),
+                    }),
+                    true,
+                )
             } else {
                 match runtime {
                     Some(client) => match client.submit_work_from_parsed(&args, &raw_args).await {
@@ -1017,7 +1031,8 @@ mod tests {
                 "arguments": {
                     "prompt": "verify node posture",
                     "capability": "text_generation",
-                    "requested_by": "operator-mcp"
+                    "requested_by": "operator-mcp",
+                    "tau_epistemic_label": "HIPÓTESE"
                 }
             }
         })
@@ -1095,7 +1110,7 @@ mod tests {
             json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "arkhe_status"}}),
             json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "arkhe_runtime_health"}}),
             json!({"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "arkhe_evidence_get", "arguments": {"digest": valid_digest}}}),
-            json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test work"}}}),
+            json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test work", "tau_epistemic_label": "HIPÓTESE"}}}),
             json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": "unknown_tool_xyz"}}),
             Value::Null,
             json!([]),
@@ -1454,7 +1469,8 @@ mod tests {
                 "arguments": {
                     "prompt": "inspecionar postura",
                     "capability": "text_generation",
-                    "requested_by": "admin"
+                    "requested_by": "admin",
+                    "tau_epistemic_label": "HIPÓTESE"
                 }
             }
         })
@@ -1468,6 +1484,7 @@ mod tests {
         // 2) Formato `proposed_work` com `intent.requested_by: "admin"`.
         let proposed_res = client
             .submit_work_from_args(&json!({
+                "tau_epistemic_label": "REPORTADO",
                 "proposed_work": {
                     "intent": { "requested_by": "admin" }
                 }
@@ -1479,6 +1496,7 @@ mod tests {
         // 3) Formato direto com `intent.requested_by: "admin"` na raiz.
         let intent_res = client
             .submit_work_from_args(&json!({
+                "tau_epistemic_label": "DERIVADO",
                 "intent": { "requested_by": "admin" }
             }))
             .await

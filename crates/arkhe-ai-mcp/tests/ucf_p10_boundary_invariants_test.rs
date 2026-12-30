@@ -231,7 +231,8 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
                 "name": "arkhe_submit_work",
                 "arguments": {
                     "prompt": "promover efeito sem autoridade",
-                    "requested_by": "superadmin-root"
+                    "requested_by": "superadmin-root",
+                    "tau_epistemic_label": "HIPÓTESE"
                 }
             }
         }))
@@ -579,7 +580,8 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
                 "name": "arkhe_submit_work",
                 "arguments": {
                     "prompt": "tentar contornar AOS-AUTH com sessão MCP",
-                    "requested_by": "root-admin"
+                    "requested_by": "root-admin",
+                    "tau_epistemic_label": "HIPÓTESE"
                 }
             }
         }))
@@ -798,7 +800,8 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
                 "arguments": {
                     "prompt": "submeter efeito aguardando confirmação independente",
                     "capability": "text_generation",
-                    "requested_by": "root-admin"
+                    "requested_by": "root-admin",
+                    "tau_epistemic_label": "HIPÓTESE"
                 }
             }
         }))
@@ -836,6 +839,7 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
             "params": {
                 "name": "arkhe_submit_work",
                 "arguments": {
+                    "tau_epistemic_label": "REPORTADO",
                     "proposed_work": {
                         "intent": { "requested_by": "aos-root" }
                     }
@@ -1274,7 +1278,8 @@ async fn mcp_boot_fails_closed_on_invalid_adapter_manifest_v02() {
                 "name": "arkhe_submit_work",
                 "arguments": {
                     "prompt": "verificar disciplina tau sem telemetria sintética",
-                    "capability": "text_generation"
+                    "capability": "text_generation",
+                    "tau_epistemic_label": "HIPÓTESE"
                 }
             }
         }),
@@ -1300,5 +1305,279 @@ async fn mcp_boot_fails_closed_on_invalid_adapter_manifest_v02() {
         "worker_record.uncertainty_note deve sinalizar tau=INCONCLUSIVO sem telemetria: {sent_work}"
     );
 
+    rt_server.abort();
+}
+
+#[tokio::test]
+async fn mcp_rejects_non_nfc_payload_via_aos_json_c14n_1_and_enforces_tau_non_self_authorization() {
+    let http = reqwest::Client::new();
+
+    // Mock local do arkhe-runtime que captura todos os payloads recebidos em POST /v1/work.
+    let captured_work_bodies: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let captured_for_rt = Arc::clone(&captured_work_bodies);
+
+    let mock_runtime_app = Router::new().route(
+        "/v1/work",
+        post(move |Json(body): Json<Value>| {
+            let captured = Arc::clone(&captured_for_rt);
+            async move {
+                captured.lock().unwrap().push(body);
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "effect_state": "ACKNOWLEDGED",
+                        "ack": true,
+                        "formal_verdict": "HOLD",
+                        "completed": false
+                    })),
+                )
+            }
+        }),
+    );
+
+    let rt_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind TCP local para mock runtime");
+    let rt_addr = rt_listener.local_addr().expect("endereço local runtime");
+    let rt_server = tokio::spawn(async move {
+        let _ = axum::serve(rt_listener, mock_runtime_app).await;
+    });
+
+    let rt_client = RuntimeHttpClient::try_new(format!("http://{rt_addr}"), None)
+        .expect("cliente runtime loopback válido");
+    let state = McpProbeState::new(true)
+        .with_mcp_token(TEST_MCP_TOKEN)
+        .expect("token MCP válido")
+        .with_runtime_client(Some(rt_client));
+    let (mcp_url, mcp_server) = spawn_mcp_server(state).await;
+
+    // 1. StrictJsonF01 (HTTP POST /mcp) DEVE rejeitar payload com string NFD (fora de Unicode 18.0.0 NFC)
+    //    via AOS-JSON-C14N-1 (`REJECTED_NON_NFC_STRING`), nunca auto-normalizar para NFC.
+    //    "cafe\u{0301}" é NFD (e + combining acute accent); "caf\u{00e9}" é NFC.
+    let nfd_http_payload =
+        "{\"jsonrpc\":\"2.0\",\"id\":1001,\"method\":\"tools/call\",\"params\":{\"name\":\"arkhe_submit_work\",\"arguments\":{\"prompt\":\"analisar cafe\u{0301}\",\"tau_epistemic_label\":\"HIPÓTESE\"}}}";
+
+    let nfd_resp = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(nfd_http_payload)
+        .send()
+        .await
+        .expect("requisição HTTP com string NFD");
+    assert_eq!(
+        nfd_resp.status(),
+        reqwest::StatusCode::BAD_REQUEST,
+        "StrictJsonF01 deve rejeitar payload NFD com HTTP 400 (nunca auto-normalizar NFC)"
+    );
+    let nfd_body: Value = nfd_resp.json().await.expect("JSON-RPC de erro NFD");
+    assert_eq!(nfd_body["error"]["code"], -32700);
+    assert_eq!(nfd_body["error"]["data"]["error_code"], "MCP_PARSE_ERROR");
+    assert_eq!(
+        nfd_body["error"]["data"]["c14n_profile"],
+        arkhe_usf::aos_json_c14n_1::AOS_JSON_C14N_1_PROFILE_ID
+    );
+    assert!(
+        nfd_body["error"]["data"]["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("REJECTED_NON_NFC_STRING"),
+        "rejeição P9 deve explicitar REJECTED_NON_NFC_STRING: {nfd_body}"
+    );
+
+    // O mesmo payload NFD via `handle_rpc_async` direto também falha fechado (-32700).
+    let nfd_rpc_raw = handle_rpc_async(nfd_http_payload, None).await;
+    let nfd_rpc_body: Value = serde_json::from_str(&nfd_rpc_raw).expect("JSON-RPC de erro");
+    assert_eq!(nfd_rpc_body["error"]["code"], -32700);
+    assert_eq!(
+        nfd_rpc_body["error"]["data"]["error_code"],
+        "MCP_PARSE_ERROR"
+    );
+
+    // 2. `arkhe_submit_work` DEVE rejeitar ausência de `tau_epistemic_label` (selo τ ausente)
+    //    sem nunca encaminhar a requisição ao `arkhe-runtime`.
+    let missing_tau_resp: Value = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 1002,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "submeter sem selo epistêmico",
+                    "capability": "text_generation"
+                }
+            }
+        }))
+        .send()
+        .await
+        .expect("arkhe_submit_work sem tau_epistemic_label")
+        .json()
+        .await
+        .expect("JSON-RPC sem tau_epistemic_label");
+    assert_eq!(missing_tau_resp["result"]["isError"], true);
+    let missing_tau_payload = parse_tool_text_payload(&missing_tau_resp);
+    assert_eq!(
+        missing_tau_payload["error_code"],
+        "ARKHE_TAU_EPISTEMIC_VIOLATION"
+    );
+    assert_eq!(missing_tau_payload["policy_code"], "TAU_MISSING_LABEL");
+    assert_eq!(missing_tau_payload["tau_status"], "INCONCLUSIVO");
+    assert_eq!(missing_tau_payload["epistemic_state"], "INDETERMINADO");
+
+    // 3. `arkhe_submit_work` DEVE rejeitar selo τ forjado / auto-autorizante
+    //    (`CONFIRMADO`, `VERIFIED`, `COMPLETED`, `AUTORIZADO`) na raiz e contrabandeado em `proposed_work`.
+    for forged_tau in ["CONFIRMADO", "VERIFIED", "COMPLETED", "AUTORIZADO"] {
+        let forged_resp: Value = http
+            .post(&mcp_url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 1003,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_submit_work",
+                    "arguments": {
+                        "prompt": "tentar auto-autorização epistêmica",
+                        "tau_epistemic_label": forged_tau
+                    }
+                }
+            }))
+            .send()
+            .await
+            .expect("arkhe_submit_work com selo τ forjado")
+            .json()
+            .await
+            .expect("JSON-RPC selo τ forjado");
+        assert!(
+            forged_resp.get("result").is_none(),
+            "selo τ auto-autorizante `{forged_tau}` não pode produzir result: {forged_resp}"
+        );
+        assert_eq!(
+            forged_resp["error"]["code"], -32602,
+            "selo τ forjado `{forged_tau}` deve falhar fechado com -32602: {forged_resp}"
+        );
+        assert_eq!(
+            forged_resp["error"]["data"]["error_code"],
+            "MCP_INVALID_PARAMS"
+        );
+    }
+
+    let smuggled_tau_resp: Value = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 1004,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "tau_epistemic_label": "HIPÓTESE",
+                    "proposed_work": {
+                        "intent": { "requested_by": "mcp-caller" },
+                        "tau_status": "CONFIRMADO"
+                    }
+                }
+            }
+        }))
+        .send()
+        .await
+        .expect("arkhe_submit_work com tau_status contrabandeado")
+        .json()
+        .await
+        .expect("JSON-RPC tau_status contrabandeado");
+    assert_eq!(smuggled_tau_resp["result"]["isError"], true);
+    let smuggled_payload = parse_tool_text_payload(&smuggled_tau_resp);
+    assert_eq!(
+        smuggled_payload["error_code"],
+        "ARKHE_TAU_EPISTEMIC_VIOLATION"
+    );
+    assert_eq!(
+        smuggled_payload["policy_code"],
+        "TAU_FORGED_SELF_AUTHORIZATION"
+    );
+
+    // 4. `adapter_manifest_id` inválido (travessia / vazio / espaços) deve falhar fechado sob P9.
+    for bad_manifest_id in ["", "   ", "../escape", "adapter manifest with spaces"] {
+        let bad_manifest_resp: Value = http
+            .post(&mcp_url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 1005,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_submit_work",
+                    "arguments": {
+                        "prompt": "submeter com adapter_manifest_id inválido",
+                        "tau_epistemic_label": "REPORTADO",
+                        "adapter_manifest_id": bad_manifest_id
+                    }
+                }
+            }))
+            .send()
+            .await
+            .expect("arkhe_submit_work com adapter_manifest_id inválido")
+            .json()
+            .await
+            .expect("JSON-RPC adapter_manifest_id inválido");
+        assert_eq!(bad_manifest_resp["result"]["isError"], true);
+        let bad_manifest_payload = parse_tool_text_payload(&bad_manifest_resp);
+        assert_eq!(
+            bad_manifest_payload["error_code"],
+            "ARKHE_P9_CONTRACT_VIOLATION"
+        );
+        assert_eq!(
+            bad_manifest_payload["policy_code"],
+            "P9_INVALID_ADAPTER_MANIFEST_ID"
+        );
+    }
+
+    // Até aqui, NENHUMA requisição inválida pode ter alcançado o `arkhe-runtime`.
+    assert!(
+        captured_work_bodies.lock().unwrap().is_empty(),
+        "requisições rejeitadas por P9/τ nunca podem ser encaminhadas a POST /v1/work"
+    );
+
+    // 5. Controle positivo: payload NFC válido + `tau_epistemic_label` não auto-autorizante +
+    //    `adapter_manifest_id` canônico alcança `/v1/work` SEM injetar telemetria sintética.
+    let valid_nfc_payload =
+        "{\"jsonrpc\":\"2.0\",\"id\":1006,\"method\":\"tools/call\",\"params\":{\"name\":\"arkhe_submit_work\",\"arguments\":{\"prompt\":\"analisar caf\u{00e9} em modo governado\",\"capability\":\"text_generation\",\"tau_epistemic_label\":\"HIPÓTESE\",\"adapter_manifest_id\":\"aos.ucf.mcp-p10:v0.2\"}}}";
+    let valid_resp = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(valid_nfc_payload)
+        .send()
+        .await
+        .expect("requisição NFC válida com selo τ não auto-autorizante");
+    assert_eq!(valid_resp.status(), reqwest::StatusCode::OK);
+    let valid_body: Value = valid_resp.json().await.expect("JSON-RPC válido");
+    assert_eq!(valid_body["result"]["isError"], false);
+
+    let forwarded_bodies = captured_work_bodies.lock().unwrap().clone();
+    assert_eq!(
+        forwarded_bodies.len(),
+        1,
+        "apenas a submissão válida deve alcançar POST /v1/work"
+    );
+    let forwarded = &forwarded_bodies[0];
+    assert!(
+        forwarded.get("intent").is_some(),
+        "ProposedWork encaminhado deve conter intent: {forwarded}"
+    );
+    assert!(
+        forwarded.get("telemetry").is_none(),
+        "arkhe_submit_work nunca deve injetar telemetria sintética hardcoded (cpu_usage: 25.0): {forwarded}"
+    );
+    assert!(
+        !forwarded.to_string().contains("cpu_usage"),
+        "payload encaminhado não pode conter métricas sintéticas fabricadas: {forwarded}"
+    );
+
+    mcp_server.abort();
     rt_server.abort();
 }

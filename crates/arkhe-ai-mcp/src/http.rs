@@ -1046,7 +1046,8 @@ mod tests {
                     "arguments": {
                         "prompt": large_prompt,
                         "capability": "code_generation",
-                        "requested_by": "http-consumer-test"
+                        "requested_by": "http-consumer-test",
+                        "tau_epistemic_label": "HIPÓTESE"
                     }
                 }
             }))
@@ -1251,7 +1252,7 @@ mod tests {
         let tool_calls = vec![
             json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "arkhe_runtime_health"}}),
             json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "arkhe_evidence_get", "arguments": {"digest": "a".repeat(64)}}}),
-            json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test"}}}),
+            json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "arkhe_submit_work", "arguments": {"prompt": "test", "tau_epistemic_label": "HIPÓTESE"}}}),
         ];
         for call in tool_calls {
             let tool_resp: Value = http

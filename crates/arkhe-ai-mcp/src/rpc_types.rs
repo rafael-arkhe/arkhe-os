@@ -1,8 +1,11 @@
+use std::fmt;
+
 use arkhe_os_core::formats::{
     assert_not_pickle, inspect_artifact_bytes, is_forbidden_pickle_filename,
     validate_jinja_anti_ssti, ArtifactPolicyError,
 };
 use arkhe_runtime_client::TelemetryInput;
+use arkhe_usf::aos_json_c14n_1::{parse_aos_json_c14n_1_bytes, AosJsonC14nError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -65,6 +68,60 @@ pub struct EvidenceGetArgs {
     pub digest: String,
 }
 
+/// Rótulo epistêmico fechado (`τ`) permitido na fronteira de submissão P10 (`arkhe_submit_work`).
+///
+/// Impõe a disciplina epistêmica `τ` do núcleo `G/V/P`: rótulos auto-autorizantes como
+/// `CONFIRMADO`, `VERIFIED`, `COMPLETED`, `AUTORIZADO` ou `APROVADO` são estruturalmente
+/// inexistentes neste enum e falham fechado na desserialização estrita.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TauEpistemicLabel {
+    #[serde(rename = "REPORTADO")]
+    Reportado,
+    #[serde(rename = "DERIVADO")]
+    Derivado,
+    #[serde(rename = "HIPÓTESE")]
+    Hipotese,
+    #[serde(rename = "INCONCLUSIVO")]
+    Inconclusivo,
+    #[serde(rename = "NÃO ENCONTRADO")]
+    NaoEncontrado,
+}
+
+impl TauEpistemicLabel {
+    /// Lista fechada dos rótulos canônicos aceitos na submissão MCP P10.
+    pub const ALLOWED_SUBMISSION_LABELS: [&'static str; 5] = [
+        "REPORTADO",
+        "DERIVADO",
+        "HIPÓTESE",
+        "INCONCLUSIVO",
+        "NÃO ENCONTRADO",
+    ];
+
+    /// Retorna a representação textual canônica em NFC do rótulo `τ`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Reportado => "REPORTADO",
+            Self::Derivado => "DERIVADO",
+            Self::Hipotese => "HIPÓTESE",
+            Self::Inconclusivo => "INCONCLUSIVO",
+            Self::NaoEncontrado => "NÃO ENCONTRADO",
+        }
+    }
+
+    /// Confirma que o rótulo nunca concede auto-autorização nem atesta verificação independente.
+    #[must_use]
+    pub const fn is_non_self_authorizing(self) -> bool {
+        true
+    }
+}
+
+impl fmt::Display for TauEpistemicLabel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Argumentos aceitos pela ferramenta MCP `arkhe_submit_work`.
 ///
 /// Sob disciplina epistêmica `τ`, o servidor MCP nunca fabrica telemetria sintética:
@@ -83,6 +140,10 @@ pub struct SubmitWorkArgs {
     pub proposed_work: Option<Value>,
     #[serde(default)]
     pub intent: Option<Value>,
+    #[serde(default)]
+    pub tau_epistemic_label: Option<TauEpistemicLabel>,
+    #[serde(default)]
+    pub adapter_manifest_id: Option<String>,
     #[serde(default)]
     pub telemetry: Option<TelemetryInput>,
 }
@@ -106,6 +167,79 @@ impl SubmitWorkArgs {
             }
         }
         Ok(())
+    }
+}
+
+/// Erros fail-closed do contrato de validação P9 (`AOS-JSON-C14N-1`) e disciplina epistêmica `τ`
+/// na borda de submissão `arkhe_submit_work`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubmitWorkP9TauError {
+    /// Selo `tau_epistemic_label` ausente na submissão.
+    MissingTauEpistemicLabel,
+    /// Tentativa de contrabandear rótulo auto-autorizante (ex.: `CONFIRMADO` / `VERIFIED`) no payload.
+    ForgedSelfAuthorizingTau { field: String, value: String },
+    /// Identificador `adapter_manifest_id` inválido ou fora das regras lexicais P9.
+    InvalidAdapterManifestId { detail: String },
+    /// Payload violou o perfil semântico canônico P9 (`AOS-JSON-C14N-1`).
+    P9CanonicalViolation { detail: String },
+}
+
+impl SubmitWorkP9TauError {
+    /// Código de erro estruturado publicado no catálogo canônico MCP.
+    #[must_use]
+    pub const fn error_code(&self) -> &'static str {
+        match self {
+            Self::MissingTauEpistemicLabel | Self::ForgedSelfAuthorizingTau { .. } => {
+                "ARKHE_TAU_EPISTEMIC_VIOLATION"
+            }
+            Self::InvalidAdapterManifestId { .. } | Self::P9CanonicalViolation { .. } => {
+                "ARKHE_P9_CONTRACT_VIOLATION"
+            }
+        }
+    }
+
+    /// Código granular de política fail-closed para auditoria.
+    #[must_use]
+    pub const fn policy_code(&self) -> &'static str {
+        match self {
+            Self::MissingTauEpistemicLabel => "TAU_MISSING_LABEL",
+            Self::ForgedSelfAuthorizingTau { .. } => "TAU_FORGED_SELF_AUTHORIZATION",
+            Self::InvalidAdapterManifestId { .. } => "P9_INVALID_ADAPTER_MANIFEST_ID",
+            Self::P9CanonicalViolation { .. } => "P9_AOS_JSON_C14N_1_VIOLATION",
+        }
+    }
+}
+
+impl fmt::Display for SubmitWorkP9TauError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingTauEpistemicLabel => write!(
+                f,
+                "FAIL_CLOSED: campo obrigatório `tau_epistemic_label` ausente em `arkhe_submit_work` (disciplina epistêmica τ exige selo não auto-autorizante)."
+            ),
+            Self::ForgedSelfAuthorizingTau { field, value } => write!(
+                f,
+                "FAIL_CLOSED: rótulo epistêmico τ auto-autorizante proibido `{value}` detectado em `{field}`."
+            ),
+            Self::InvalidAdapterManifestId { detail } => write!(
+                f,
+                "FAIL_CLOSED: `adapter_manifest_id` inválido sob contrato P9: {detail}."
+            ),
+            Self::P9CanonicalViolation { detail } => write!(
+                f,
+                "FAIL_CLOSED: payload rejeitado pelo plano semântico P9 (AOS-JSON-C14N-1): {detail}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for SubmitWorkP9TauError {}
+
+impl From<AosJsonC14nError> for SubmitWorkP9TauError {
+    fn from(err: AosJsonC14nError) -> Self {
+        Self::P9CanonicalViolation {
+            detail: err.to_string(),
+        }
     }
 }
 
@@ -253,6 +387,117 @@ impl McpErrorPayload {
             "Verifique a disponibilidade do gerador de entropia do sistema operacional e tente novamente.",
             MCP_HTTP_DOC_URL,
         )
+    }
+}
+
+/// Valida fail-closed o contrato P9 (`AOS-JSON-C14N-1`) e a disciplina epistêmica `τ`
+/// (não auto-autorização) nos argumentos de `arkhe_submit_work`.
+pub fn validate_submit_work_p9_tau(
+    args: &SubmitWorkArgs,
+    raw_args: &Value,
+) -> Result<TauEpistemicLabel, SubmitWorkP9TauError> {
+    let label = args
+        .tau_epistemic_label
+        .ok_or(SubmitWorkP9TauError::MissingTauEpistemicLabel)?;
+    debug_assert!(label.is_non_self_authorizing());
+
+    if let Some(manifest_id) = args.adapter_manifest_id.as_deref() {
+        validate_adapter_manifest_id(manifest_id)?;
+    }
+
+    // Validação P9 estrita (Unicode 18.0.0 NFC, inteiros seguros, sem chaves duplicadas)
+    // também para caminhos diretos que não passaram pelo extractor HTTP `StrictJsonF01`.
+    let raw_bytes =
+        serde_json::to_vec(raw_args).map_err(|err| SubmitWorkP9TauError::P9CanonicalViolation {
+            detail: format!("falha ao serializar argumentos para validação P9: {err}"),
+        })?;
+    parse_aos_json_c14n_1_bytes(&raw_bytes, true)?;
+
+    if let Some(proposed) = args.proposed_work.as_ref() {
+        reject_forged_tau_in_value("proposed_work", proposed)?;
+    }
+    if let Some(intent) = args.intent.as_ref() {
+        reject_forged_tau_in_value("intent", intent)?;
+    }
+
+    Ok(label)
+}
+
+fn validate_adapter_manifest_id(manifest_id: &str) -> Result<(), SubmitWorkP9TauError> {
+    if manifest_id.is_empty()
+        || manifest_id.trim() != manifest_id
+        || manifest_id.len() > 128
+        || manifest_id.contains("..")
+        || manifest_id
+            .bytes()
+            .any(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')))
+    {
+        return Err(SubmitWorkP9TauError::InvalidAdapterManifestId {
+            detail: format!(
+                "esperado identificador ASCII canônico sem espaços ou travessia (1..=128 bytes): `{manifest_id}`"
+            ),
+        });
+    }
+    Ok(())
+}
+
+fn is_forbidden_self_authorizing_tau_value(raw: &str) -> bool {
+    let normalized = raw.trim().to_ascii_uppercase();
+    matches!(
+        normalized.as_str(),
+        "CONFIRMADO"
+            | "CONFIRMED"
+            | "VERIFIED"
+            | "VERIFICADO"
+            | "COMPLETED"
+            | "CONCLUÍDO"
+            | "CONCLUIDO"
+            | "AUTORIZADO"
+            | "AUTHORIZED"
+            | "APROVADO"
+            | "APPROVED"
+    )
+}
+
+fn reject_forged_tau_in_value(path: &str, value: &Value) -> Result<(), SubmitWorkP9TauError> {
+    match value {
+        Value::Object(map) => {
+            for (key, val) in map {
+                let child_path = format!("{path}.{key}");
+                let lower_key = key.to_ascii_lowercase();
+                if matches!(
+                    lower_key.as_str(),
+                    "tau_epistemic_label"
+                        | "tau_status"
+                        | "last_tau_label"
+                        | "epistemic_label"
+                        | "epistemic_status"
+                ) {
+                    if let Some(s) = val.as_str() {
+                        if is_forbidden_self_authorizing_tau_value(s) {
+                            return Err(SubmitWorkP9TauError::ForgedSelfAuthorizingTau {
+                                field: child_path,
+                                value: s.to_string(),
+                            });
+                        }
+                    } else {
+                        return Err(SubmitWorkP9TauError::ForgedSelfAuthorizingTau {
+                            field: child_path,
+                            value: val.to_string(),
+                        });
+                    }
+                }
+                reject_forged_tau_in_value(&child_path, val)?;
+            }
+            Ok(())
+        }
+        Value::Array(items) => {
+            for (idx, item) in items.iter().enumerate() {
+                reject_forged_tau_in_value(&format!("{path}[{idx}]"), item)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
     }
 }
 

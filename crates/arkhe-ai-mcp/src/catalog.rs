@@ -326,6 +326,21 @@ impl CanonicalMcpToolCatalog {
                         "capability": {"type": "string"},
                         "requested_by": {"type": "string"},
                         "proposed_work": {"type": "object"},
+                        "tau_epistemic_label": {
+                            "type": "string",
+                            "enum": [
+                                "REPORTADO",
+                                "DERIVADO",
+                                "HIPÓTESE",
+                                "INCONCLUSIVO",
+                                "NÃO ENCONTRADO"
+                            ],
+                            "description": "Selo epistêmico τ fechado e não auto-autorizante obrigatório sob disciplina G/V/P."
+                        },
+                        "adapter_manifest_id": {
+                            "type": "string",
+                            "description": "Identificador opcional do manifesto de adaptador UCF validado sob P9 (AOS-JSON-C14N-1)."
+                        },
                         "telemetry": {"type": "object"}
                     }
                 }),
@@ -334,6 +349,8 @@ impl CanonicalMcpToolCatalog {
                     "ARKHE_RUNTIME_URL_UNCONFIGURED".to_string(),
                     "ARKHE_RUNTIME_REQUEST_FAILED".to_string(),
                     "ARKHE_ARTIFACT_POLICY_VIOLATION".to_string(),
+                    "ARKHE_TAU_EPISTEMIC_VIOLATION".to_string(),
+                    "ARKHE_P9_CONTRACT_VIOLATION".to_string(),
                 ],
                 available_in_sync_rpc: false,
             },
@@ -562,6 +579,16 @@ fn validate_arguments_against_schema(
                         return Err(CatalogValidationError::InvalidToolArguments {
                             name: tool_name.to_string(),
                             detail: format!("campo `{key}` deve ser do tipo `{expected_type}`"),
+                        });
+                    }
+                }
+                if let Some(allowed_values) = prop_schema.get("enum").and_then(Value::as_array) {
+                    if !allowed_values.contains(value) {
+                        return Err(CatalogValidationError::InvalidToolArguments {
+                            name: tool_name.to_string(),
+                            detail: format!(
+                                "valor não permitido pelo enum fechado do campo `{key}`"
+                            ),
                         });
                     }
                 }

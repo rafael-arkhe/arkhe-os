@@ -5,7 +5,7 @@ use arkhe_runtime_client::{
 };
 use serde_json::{json, Value};
 
-use crate::rpc::SubmitWorkArgs;
+use crate::rpc::{validate_submit_work_p9_tau, SubmitWorkArgs};
 
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
 pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
@@ -172,6 +172,7 @@ impl RuntimeHttpClient {
         parsed: &SubmitWorkArgs,
         raw_args: &Value,
     ) -> Result<Value, String> {
+        validate_submit_work_p9_tau(parsed, raw_args).map_err(|err| err.to_string())?;
         parsed.validate_tau_discipline()?;
         let actor = self.sdk.default_actor();
         if let Some(proposed) = parsed.proposed_work.as_ref().filter(|v| v.is_object()) {
@@ -182,9 +183,14 @@ impl RuntimeHttpClient {
                 .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
         if parsed.intent.is_some() {
+            let mut forwarded = raw_args.clone();
+            if let Some(obj) = forwarded.as_object_mut() {
+                obj.remove("tau_epistemic_label");
+                obj.remove("adapter_manifest_id");
+            }
             return self
                 .sdk
-                .submit_work_value_for_actor(actor, raw_args)
+                .submit_work_value_for_actor(actor, &forwarded)
                 .await
                 .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
@@ -213,7 +219,7 @@ impl RuntimeHttpClient {
         if capability.trim().eq_ignore_ascii_case("text_generation") {
             work.intent.intent_type = WorkIntentType::DraftDocument;
         }
-        // Disciplina epistêmica τ: nunca fabricar telemetria sintética (sobrescreve o
+        // Disciplina epistêmica τ / P10: nunca fabricar telemetria sintética (sobrescreve o
         // default de ProposedWork::from_prompt com None quando o chamador omitir telemetry).
         work.telemetry = parsed.telemetry.clone();
         if let Some(record) = work.worker_record.as_mut() {

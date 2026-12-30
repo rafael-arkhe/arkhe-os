@@ -1,14 +1,15 @@
-//! Extractor Axum estrito (`StrictJsonF01`) respaldado por
-//! `arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes` (`AOS-JSON-C14N-1`).
+//! Extractor Axum estrito (`StrictJsonF01`) respaldado pelo plano semântico P9
+//! (`arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes`, perfil `AOS-JSON-C14N-1`).
 //!
 //! Garante rejeição fail-closed na borda HTTP `POST /mcp` contra:
 //! - cabeçalho `Content-Type` ausente, duplicado ou distinto de `application/json` (UTF-8);
 //! - corpos acima do limite máximo [`MAX_STRICT_JSON_BODY_BYTES`];
 //! - bytes UTF-8 inválidos, BOM UTF-8, sintaxe JSON malformada, chaves duplicadas,
-//!   strings fora de Unicode 18.0.0 NFC, números fora do domínio inteiro seguro `[0..2^53-1]`
-//!   (negativos, `-0`, decimais, expoentes, `NaN`/`Infinity`) e profundidade excessiva.
+//!   strings fora de Unicode 18.0.0 NFC (`REJECTED_NON_NFC_STRING`), números fora do domínio
+//!   inteiro seguro `[0..2^53-1]` (negativos, `-0`, decimais, expoentes, `NaN`/`Infinity`) e
+//!   profundidade excessiva.
 
-use arkhe_usf::aos_json_c14n_1::parse_aos_json_c14n_1_bytes;
+use arkhe_usf::aos_json_c14n_1::{parse_aos_json_c14n_1_bytes, AOS_JSON_C14N_1_PROFILE_ID};
 use axum::{
     body::to_bytes,
     extract::{FromRequest, Request},
@@ -87,11 +88,14 @@ impl StrictJsonRejection {
                 "id": null,
                 "error": {
                     "code": -32700,
-                    "message": format!("FAIL_CLOSED: payload JSON inválido sob AOS-JSON-C14N-1: {detail}"),
+                    "message": format!(
+                        "FAIL_CLOSED: payload JSON inválido sob P9 ({AOS_JSON_C14N_1_PROFILE_ID}): {detail}"
+                    ),
                     "data": {
                         "error_code": "MCP_PARSE_ERROR",
+                        "c14n_profile": AOS_JSON_C14N_1_PROFILE_ID,
                         "detail": detail,
-                        "hint": "Envie JSON estrito em UTF-8 NFC (AOS-JSON-C14N-1) sem BOM, chaves duplicadas, decimais ou números negativos.",
+                        "hint": "Envie JSON estrito em UTF-8 Unicode 18.0.0 NFC (AOS-JSON-C14N-1) sem BOM, chaves duplicadas, decimais ou números fora de [0..2^53-1].",
                         "doc_url": MCP_ERRORS_DOC_URL,
                     }
                 }

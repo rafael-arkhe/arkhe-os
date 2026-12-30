@@ -11522,3 +11522,634 @@ fn test_aos_substrate_and_evidence_contracts_fail_closed() {
         "baseline não deve manter marcadores 'Pendente (Onda 2)' após publicação dos schemas"
     );
 }
+
+const AGI_GO_CONTRACT_SCHEMA_PATHS: &[&str] = &[
+    "docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+    "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+    "docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json",
+    "docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json",
+    "docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json",
+];
+
+const AGI_GO_EXPECTED_AOS_IDS: &[(&str, &str)] = &[
+    (
+        "AOS-AUTH-001",
+        "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+    ),
+    (
+        "AOS-EFFECT-001",
+        "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+    ),
+    (
+        "AOS-RECOVERY-001",
+        "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+    ),
+    (
+        "AOS-IDENTITY-BINDING-001",
+        "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+    ),
+    (
+        "AOS-RESOURCE-001",
+        "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
+    ),
+    (
+        "AOS-INTENT-001",
+        "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json",
+    ),
+];
+
+fn collect_arkhe_schema_uri_refs(node: &Value, path: &str, out: &mut Vec<(String, String)>) {
+    match node {
+        Value::Object(map) => {
+            for (k, v) in map {
+                if path.is_empty() && k == "$id" {
+                    continue;
+                }
+                let child = if path.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{path}.{k}")
+                };
+                collect_arkhe_schema_uri_refs(v, &child, out);
+            }
+        }
+        Value::Array(items) => {
+            for (idx, item) in items.iter().enumerate() {
+                let child = format!("{path}[{idx}]");
+                collect_arkhe_schema_uri_refs(item, &child, out);
+            }
+        }
+        Value::String(s) if s.starts_with("https://arkhe.") || s.starts_with("urn:arkhe:") => {
+            out.push((path.to_string(), s.clone()));
+        }
+        _ => {}
+    }
+}
+
+fn load_docs_contracts_id_registry(
+    contracts_dir: &Path,
+) -> Result<BTreeMap<String, (String, Value)>, String> {
+    let entries = fs::read_dir(contracts_dir).map_err(|err| {
+        format!(
+            "falha ao ler diretório de contratos {}: {err}",
+            contracts_dir.display()
+        )
+    })?;
+
+    let mut schema_files: Vec<PathBuf> = Vec::new();
+    for entry in entries {
+        let entry =
+            entry.map_err(|err| format!("falha ao iterar diretório de contratos: {err}"))?;
+        let path = entry.path();
+        if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".schema.json"))
+        {
+            schema_files.push(path);
+        }
+    }
+    schema_files.sort();
+
+    let mut registry: BTreeMap<String, (String, Value)> = BTreeMap::new();
+    for path in schema_files {
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("<desconhecido>")
+            .to_string();
+        let raw = fs::read_to_string(&path)
+            .map_err(|err| format!("falha ao ler schema {}: {err}", path.display()))?;
+        let schema: Value = serde_json::from_str(&raw)
+            .map_err(|err| format!("JSON inválido em {}: {err}", path.display()))?;
+        let Some(schema_id) = schema.get("$id").and_then(Value::as_str) else {
+            return Err(format!("schema {file_name} não declara $id obrigatório"));
+        };
+        if schema_id.trim().is_empty() {
+            return Err(format!("schema {file_name} declara $id vazio"));
+        }
+        if let Some((existing_file, _)) = registry.get(schema_id) {
+            return Err(format!(
+                "colisão de $id duplicado '{schema_id}' entre '{existing_file}' e '{file_name}'"
+            ));
+        }
+        registry.insert(schema_id.to_string(), (file_name, schema));
+    }
+
+    Ok(registry)
+}
+
+fn validate_agi_go_cross_contract_parity_and_id_resolution(
+    id_registry: &BTreeMap<String, (String, Value)>,
+    agi_go_schemas: &BTreeMap<String, Value>,
+    matrix: &AgiGoAdversarialMatrix,
+    root: &Path,
+) -> Result<(), String> {
+    // 1. Verificar que os 6 contratos base AOS-* referenciados preservam seus $id canônicos.
+    for (contract_name, expected_id) in AGI_GO_EXPECTED_AOS_IDS {
+        if !id_registry.contains_key(*expected_id) {
+            return Err(format!(
+                "contrato base consumido {contract_name} ausente no registro local com $id '{expected_id}'"
+            ));
+        }
+    }
+
+    // 2. Verificar que os contratos AOS_CONSUMED da matriz apontam para arquivos existentes e $id registrados.
+    let logical_contract_ids: BTreeSet<&str> = matrix
+        .logical_contracts
+        .iter()
+        .filter(|c| c.kind == "AGI_GO_LOGICAL")
+        .map(|c| c.id.as_str())
+        .collect();
+
+    for entry in matrix
+        .logical_contracts
+        .iter()
+        .filter(|c| c.kind == "AOS_CONSUMED")
+    {
+        let full_path = root.join(&entry.schema_ref);
+        if !full_path.is_file() {
+            return Err(format!(
+                "schema_ref '{}' do contrato consumido '{}' não existe em disco",
+                entry.schema_ref, entry.id
+            ));
+        }
+        let raw = fs::read_to_string(&full_path)
+            .map_err(|err| format!("falha ao ler {}: {err}", full_path.display()))?;
+        let parsed: Value = serde_json::from_str(&raw)
+            .map_err(|err| format!("JSON inválido em {}: {err}", full_path.display()))?;
+        let Some(actual_id) = parsed.get("$id").and_then(Value::as_str) else {
+            return Err(format!(
+                "contrato consumido '{}' em '{}' não declara $id",
+                entry.id, entry.schema_ref
+            ));
+        };
+        if !id_registry.contains_key(actual_id) {
+            return Err(format!(
+                "$id '{actual_id}' de '{}' não consta no registro local de schemas",
+                entry.id
+            ));
+        }
+    }
+
+    // 3. Verificar travas epistêmicas globais na matriz adversarial.
+    if matrix.epistemic_locks.implementation != "NOT_AUTHORIZED"
+        || matrix.epistemic_locks.freeze != "NOT_AUTHORIZED"
+        || matrix.epistemic_locks.go_runtime_files_permitted
+    {
+        return Err(
+            "violação AGI-GO-I12: epistemic_locks na matriz adversarial deve manter implementation=NOT_AUTHORIZED, freeze=NOT_AUTHORIZED e go_runtime_files_permitted=false"
+                .to_string(),
+        );
+    }
+
+    // 4. Validar cada um dos 5 schemas AGI-GO-*: Draft 2020-12, $id, resolução de URIs, paridade interna e travas epistêmicas.
+    for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
+        let Some(schema) = agi_go_schemas.get(*rel_path) else {
+            return Err(format!("schema AGI-GO obrigatório ausente: {rel_path}"));
+        };
+
+        if schema.get("$schema").and_then(Value::as_str)
+            != Some("https://json-schema.org/draft/2020-12/schema")
+        {
+            return Err(format!(
+                "{rel_path}: deve declarar $schema JSON Schema Draft 2020-12"
+            ));
+        }
+
+        let Some(schema_id) = schema.get("$id").and_then(Value::as_str) else {
+            return Err(format!("{rel_path}: $id obrigatório ausente"));
+        };
+        if !id_registry.contains_key(schema_id) {
+            return Err(format!(
+                "{rel_path}: próprio $id '{schema_id}' não resolvido no registro local"
+            ));
+        }
+
+        assert_all_object_nodes_closed(schema, rel_path);
+
+        let x_aos = schema
+            .get("x-aos-contract")
+            .and_then(Value::as_object)
+            .ok_or_else(|| format!("{rel_path}: seção x-aos-contract ausente"))?;
+
+        let Some(contract_id) = x_aos.get("contract_id").and_then(Value::as_str) else {
+            return Err(format!(
+                "{rel_path}: x-aos-contract.contract_id obrigatório ausente"
+            ));
+        };
+        if !logical_contract_ids.contains(contract_id) {
+            return Err(format!(
+                "{rel_path}: contract_id '{contract_id}' ausente em matrix.logical_contracts (AGI_GO_LOGICAL)"
+            ));
+        }
+
+        // Trava epistêmica uniforme em x-aos-contract e properties.
+        let epistemic_status = x_aos
+            .get("epistemic_status")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if !matches!(epistemic_status, "SPECIFIED" | "SPECIFIED_DRAFT") {
+            return Err(format!(
+                "{rel_path}: x-aos-contract.epistemic_status inválido '{epistemic_status}' (esperado SPECIFIED ou SPECIFIED_DRAFT)"
+            ));
+        }
+        if let Some(lock_val) = x_aos.get("implementation_lock") {
+            if lock_val.as_str() != Some("NOT_AUTHORIZED") {
+                return Err(format!(
+                    "{rel_path}: x-aos-contract.implementation_lock deve permanecer NOT_AUTHORIZED"
+                ));
+            }
+        }
+        if let Some(go_auth) = x_aos.get("go_code_authorized") {
+            if go_auth.as_bool() != Some(false) {
+                return Err(format!(
+                    "{rel_path}: x-aos-contract.go_code_authorized deve permanecer false"
+                ));
+            }
+        }
+        if let Some(prop_lock) = schema
+            .pointer("/properties/implementation_lock/const")
+            .and_then(Value::as_str)
+        {
+            if !matches!(
+                prop_lock,
+                "NOT_AUTHORIZED" | "IMPLEMENTATION_NOT_AUTHORIZED"
+            ) {
+                return Err(format!(
+                    "{rel_path}: properties.implementation_lock.const inválido '{prop_lock}'"
+                ));
+            }
+        }
+        if let Some(prop_freeze) = schema
+            .pointer("/properties/freeze_lock/const")
+            .and_then(Value::as_str)
+        {
+            if !matches!(prop_freeze, "FREEZE_NOT_AUTHORIZED" | "NOT_AUTHORIZED") {
+                return Err(format!(
+                    "{rel_path}: properties.freeze_lock.const inválido '{prop_freeze}'"
+                ));
+            }
+        }
+
+        // Resolução fail-closed de TODAS as referências de URI Arkhe no schema.
+        let mut uri_refs = Vec::new();
+        collect_arkhe_schema_uri_refs(schema, "", &mut uri_refs);
+        if uri_refs.is_empty() {
+            return Err(format!(
+                "{rel_path}: nenhuma referência imutável de contrato encontrada"
+            ));
+        }
+        for (loc, uri) in &uri_refs {
+            if !id_registry.contains_key(uri) {
+                return Err(format!(
+                    "{rel_path} ({loc}): referência de $id não resolvida '{uri}'"
+                ));
+            }
+        }
+
+        // Paridade interna: todo const em properties.immutable_contract_refs deve estar em x-aos-contract.immutable_contract_refs.
+        let x_refs: BTreeSet<&str> = x_aos
+            .get("immutable_contract_refs")
+            .and_then(Value::as_object)
+            .ok_or_else(|| format!("{rel_path}: x-aos-contract.immutable_contract_refs ausente"))?
+            .values()
+            .filter_map(Value::as_str)
+            .collect();
+        if let Some(prop_refs) = schema
+            .pointer("/properties/immutable_contract_refs/properties")
+            .and_then(Value::as_object)
+        {
+            for (prop_key, prop_schema) in prop_refs {
+                let Some(const_uri) = prop_schema.get("const").and_then(Value::as_str) else {
+                    return Err(format!(
+                        "{rel_path}: properties.immutable_contract_refs.properties.{prop_key} deve declarar const"
+                    ));
+                };
+                if !x_refs.contains(const_uri) {
+                    return Err(format!(
+                        "{rel_path}: divergência interna de immutable_contract_refs — '{prop_key}' aponta para '{const_uri}', ausente em x-aos-contract.immutable_contract_refs"
+                    ));
+                }
+            }
+        }
+    }
+
+    // 5. Paridade de emenda v0.1 -> v0.2 em AGI-GO-RESOURCE-GOVERNANCE-001.
+    let rg_v1 = agi_go_schemas
+        .get("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json")
+        .ok_or_else(|| "AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 ausente".to_string())?;
+    let rg_v2 = agi_go_schemas
+        .get("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json")
+        .ok_or_else(|| "AGI-GO-RESOURCE-GOVERNANCE-001 v0.2 ausente".to_string())?;
+
+    let rg_v1_id = rg_v1
+        .get("$id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 sem $id".to_string())?;
+    let rg_v2_parent_ref = rg_v2
+        .pointer("/x-aos-contract/immutable_contract_refs/lineage_budget_v0_1")
+        .and_then(Value::as_str);
+    if rg_v2_parent_ref != Some(rg_v1_id) {
+        return Err(format!(
+            "AGI-GO-RESOURCE-GOVERNANCE-001 v0.2 deve referenciar o $id exato da v0.1 ('{rg_v1_id}'), obtido {rg_v2_parent_ref:?}"
+        ));
+    }
+
+    let rg_v1_deferred: BTreeSet<&str> = rg_v1
+        .pointer("/x-aos-contract/deferred_to_v0_2")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 sem deferred_to_v0_2".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let rg_v2_closed: BTreeSet<&str> = rg_v2
+        .pointer("/x-aos-contract/closes_deferred_scope_from_v0_1")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "AGI-GO-RESOURCE-GOVERNANCE-001 v0.2 sem closes_deferred_scope_from_v0_1".to_string()
+        })?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if rg_v1_deferred != rg_v2_closed {
+        return Err(format!(
+            "divergência de escopo diferido entre AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 ({rg_v1_deferred:?}) e v0.2 ({rg_v2_closed:?})"
+        ));
+    }
+
+    // 6. Paridade de emenda v0.1 -> v0.2 em AGI-GO-DURABLE-EXECUTION-001 e cobertura bijetiva dos 16 EffectState de AOS-EFFECT-001.
+    let de_v1 = agi_go_schemas
+        .get("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json")
+        .ok_or_else(|| "AGI-GO-DURABLE-EXECUTION-001 v0.1 ausente".to_string())?;
+    let de_v2 = agi_go_schemas
+        .get("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
+        .ok_or_else(|| "AGI-GO-DURABLE-EXECUTION-001 v0.2 ausente".to_string())?;
+
+    let de_v1_id = de_v1
+        .get("$id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "AGI-GO-DURABLE-EXECUTION-001 v0.1 sem $id".to_string())?;
+    let de_v2_parent_ref = de_v2
+        .pointer("/x-aos-contract/immutable_contract_refs/AGI-GO-DURABLE-EXECUTION-001-v0.1")
+        .and_then(Value::as_str);
+    if de_v2_parent_ref != Some(de_v1_id) {
+        return Err(format!(
+            "AGI-GO-DURABLE-EXECUTION-001 v0.2 deve referenciar o $id exato da v0.1 ('{de_v1_id}'), obtido {de_v2_parent_ref:?}"
+        ));
+    }
+
+    let expected_ext_count = de_v1
+        .pointer("/x-aos-contract/deferred_to_v0_2/external_state_mapping_count")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| {
+            "AGI-GO-DURABLE-EXECUTION-001 v0.1 sem deferred_to_v0_2.external_state_mapping_count"
+                .to_string()
+        })?;
+    let actual_ext_count = de_v2
+        .pointer("/x-state-models/external_operation_states_count")
+        .and_then(Value::as_u64);
+    if actual_ext_count != Some(expected_ext_count) {
+        return Err(format!(
+            "external_operation_states_count em AGI-GO-DURABLE-EXECUTION-001 v0.2 ({actual_ext_count:?}) diverge do diferido na v0.1 ({expected_ext_count})"
+        ));
+    }
+
+    let (_, aos_effect_schema) = id_registry
+        .get("https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json")
+        .ok_or_else(|| "AOS-EFFECT-001 ausente no registro local".to_string())?;
+    let canonical_effect_states: BTreeSet<&str> = aos_effect_schema
+        .pointer("/$defs/EffectState/enum")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "AOS-EFFECT-001 sem $defs.EffectState.enum".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+
+    let declared_effect_count = de_v2
+        .pointer("/x-state-models/aos_effect_001_alignment/aos_effect_state_count")
+        .and_then(Value::as_u64);
+    if declared_effect_count != Some(canonical_effect_states.len() as u64) {
+        return Err(format!(
+            "aos_effect_state_count ({declared_effect_count:?}) diverge da contagem canônica de AOS-EFFECT-001 ({})",
+            canonical_effect_states.len()
+        ));
+    }
+
+    let ext_states: BTreeSet<&str> = de_v2
+        .pointer("/x-state-models/external_operation_states")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "AGI-GO-DURABLE-EXECUTION-001 v0.2 sem external_operation_states".to_string()
+        })?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let corr_table = de_v2
+        .pointer("/x-state-models/aos_effect_001_alignment/correspondence_table")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "AGI-GO-DURABLE-EXECUTION-001 v0.2 sem correspondence_table".to_string())?;
+    let corr_keys: BTreeSet<&str> = corr_table.keys().map(String::as_str).collect();
+    if corr_keys != ext_states {
+        return Err(format!(
+            "chaves de correspondence_table ({corr_keys:?}) divergem de external_operation_states ({ext_states:?})"
+        ));
+    }
+
+    let mut seen_effect_states: BTreeSet<&str> = BTreeSet::new();
+    for (ext_state, mapped_arr) in corr_table {
+        let Some(items) = mapped_arr.as_array() else {
+            return Err(format!(
+                "correspondence_table[{ext_state}] deve ser uma lista de EffectState"
+            ));
+        };
+        if items.is_empty() {
+            return Err(format!(
+                "correspondence_table[{ext_state}] não pode estar vazia"
+            ));
+        }
+        for item in items {
+            let Some(eff_state) = item.as_str() else {
+                return Err(format!(
+                    "correspondence_table[{ext_state}] contém entrada não textual"
+                ));
+            };
+            if !canonical_effect_states.contains(eff_state) {
+                return Err(format!(
+                    "correspondence_table[{ext_state}] referencia EffectState desconhecido '{eff_state}' fora de AOS-EFFECT-001"
+                ));
+            }
+            if !seen_effect_states.insert(eff_state) {
+                return Err(format!(
+                    "EffectState '{eff_state}' mapeado em duplicidade na correspondence_table"
+                ));
+            }
+        }
+    }
+
+    if seen_effect_states != canonical_effect_states {
+        let missing: Vec<&str> = canonical_effect_states
+            .difference(&seen_effect_states)
+            .copied()
+            .collect();
+        return Err(format!(
+            "correspondence_table não cobre todos os 16 EffectState de AOS-EFFECT-001; ausentes: {missing:?}"
+        ));
+    }
+
+    Ok(())
+}
+
+/// Valida em modo fail-closed a paridade cruzada e a resolução integral de `$id` entre os
+/// 5 schemas `AGI-GO-*`, os contratos base `AOS-*` consumidos por referência imutável e a
+/// matriz adversarial `docs/contracts/agi-go-adversarial-matrix-v0.1.json`.
+#[test]
+fn enforces_agi_go_cross_contract_parity_and_id_resolution() {
+    let root = repo_root();
+    let contracts_dir = root.join("docs/contracts");
+    let id_registry = load_docs_contracts_id_registry(&contracts_dir).unwrap_or_else(|err| {
+        panic!("falha ao construir registro de $id em docs/contracts: {err}")
+    });
+
+    let mut agi_go_schemas: BTreeMap<String, Value> = BTreeMap::new();
+    for rel_path in AGI_GO_CONTRACT_SCHEMA_PATHS {
+        agi_go_schemas.insert((*rel_path).to_string(), load_contract_schema(rel_path));
+    }
+
+    let matrix_path = root.join("docs/contracts/agi-go-adversarial-matrix-v0.1.json");
+    let matrix_raw = fs::read_to_string(&matrix_path).unwrap_or_else(|err| {
+        panic!(
+            "matriz adversarial AGI.go ausente ou ilegível em {}: {err}",
+            matrix_path.display()
+        )
+    });
+    let matrix: AgiGoAdversarialMatrix = serde_json::from_str(&matrix_raw)
+        .unwrap_or_else(|err| panic!("falha ao parsear {}: {err}", matrix_path.display()));
+
+    // Caso positivo: paridade cruzada e resolução integral de $id no repositório real.
+    validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &agi_go_schemas,
+        &matrix,
+        &root,
+    )
+    .unwrap_or_else(|err| {
+        panic!("paridade cruzada e resolução de $id dos contratos AGI-GO falhou: {err}")
+    });
+
+    // Caso negativo 1: referência de $id quebrada/não resolvida (ex.: domínio divergente de AOS-EFFECT-001).
+    let mut broken_id_schemas = agi_go_schemas.clone();
+    broken_id_schemas
+        .get_mut("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
+        .expect("schema v0.2 presente")["x-aos-contract"]["immutable_contract_refs"]
+        ["AOS-EFFECT-001"] =
+        json!("https://arkhe.computer/schemas/aos/v1/AOS-EFFECT-001.schema.json");
+    let err_unresolved = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &broken_id_schemas,
+        &matrix,
+        &root,
+    )
+    .expect_err("referência de $id não resolvida deve falhar fechado");
+    assert!(err_unresolved.contains("não resolvida"));
+
+    // Caso negativo 2: divergência interna entre x-aos-contract.immutable_contract_refs e properties.immutable_contract_refs.
+    let mut drifted_internal_refs = agi_go_schemas.clone();
+    drifted_internal_refs
+        .get_mut("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json")
+        .expect("schema identity lineage presente")["properties"]["immutable_contract_refs"]
+        ["properties"]["auth_contract_id"]["const"] =
+        json!("https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json");
+    let err_drift = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &drifted_internal_refs,
+        &matrix,
+        &root,
+    )
+    .expect_err("divergência interna de immutable_contract_refs deve falhar fechado");
+    assert!(err_drift.contains("divergência interna"));
+
+    // Caso negativo 3: omissão ou duplicação de EffectState na correspondence_table vs AOS-EFFECT-001.
+    let mut missing_effect_state = agi_go_schemas.clone();
+    missing_effect_state
+        .get_mut("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
+        .expect("schema durable execution v0.2 presente")["x-state-models"]
+        ["aos_effect_001_alignment"]["correspondence_table"]["OP_HALTED_OR_CANCELLED"] =
+        json!(["CONTAINED"]);
+    let err_missing_effect = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &missing_effect_state,
+        &matrix,
+        &root,
+    )
+    .expect_err("omissão de CANCELLED_BEFORE_DISPATCH na correspondence_table deve falhar fechado");
+    assert!(err_missing_effect.contains("CANCELLED_BEFORE_DISPATCH"));
+
+    let mut dup_effect_state = agi_go_schemas.clone();
+    dup_effect_state
+        .get_mut("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json")
+        .expect("schema durable execution v0.2 presente")["x-state-models"]
+        ["aos_effect_001_alignment"]["correspondence_table"]["OP_COMPLETED"] =
+        json!(["COMPLETED", "FAILED"]);
+    let err_dup_effect = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &dup_effect_state,
+        &matrix,
+        &root,
+    )
+    .expect_err("duplicidade de EffectState na correspondence_table deve falhar fechado");
+    assert!(err_dup_effect.contains("duplicidade"));
+
+    // Caso negativo 4: divergência de escopo diferido entre AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 e v0.2.
+    let mut mismatched_deferred = agi_go_schemas.clone();
+    mismatched_deferred
+        .get_mut("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json")
+        .expect("schema resource governance v0.2 presente")["x-aos-contract"]
+        ["closes_deferred_scope_from_v0_1"] = json!(["AGI-GO-I03"]);
+    let err_deferred = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &mismatched_deferred,
+        &matrix,
+        &root,
+    )
+    .expect_err("escopo diferido incompleto em v0.2 deve falhar fechado");
+    assert!(err_deferred.contains("escopo diferido"));
+
+    // Caso negativo 5: afrouxamento de trava epistêmica em qualquer schema AGI-GO-*.
+    let mut unlocked_go = agi_go_schemas.clone();
+    unlocked_go
+        .get_mut("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json")
+        .expect("schema resource governance v0.2 presente")["x-aos-contract"]
+        ["go_code_authorized"] = json!(true);
+    let err_go_lock = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &unlocked_go,
+        &matrix,
+        &root,
+    )
+    .expect_err("go_code_authorized=true deve falhar fechado");
+    assert!(err_go_lock.contains("go_code_authorized"));
+
+    let mut promoted_status = agi_go_schemas.clone();
+    promoted_status
+        .get_mut("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json")
+        .expect("schema identity lineage presente")["x-aos-contract"]["epistemic_status"] =
+        json!("VERIFIED");
+    let err_epistemic = validate_agi_go_cross_contract_parity_and_id_resolution(
+        &id_registry,
+        &promoted_status,
+        &matrix,
+        &root,
+    )
+    .expect_err("promoção epistêmica indevida para VERIFIED deve falhar fechado");
+    assert!(err_epistemic.contains("epistemic_status"));
+
+    // Caso negativo 6: colisão de $id duplicado no registro de schemas.
+    let temp = tempfile::tempdir().expect("falha ao criar diretório temporário");
+    let dup_schema = r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"https://arkhe.computer/schemas/aos/v1/DUP-TEST.schema.json","type":"object","additionalProperties":false}"#;
+    fs::write(temp.path().join("A.schema.json"), dup_schema).expect("escrever A.schema.json");
+    fs::write(temp.path().join("B.schema.json"), dup_schema).expect("escrever B.schema.json");
+    let err_collision = load_docs_contracts_id_registry(temp.path())
+        .expect_err("colisão de $id duplicado deve falhar fechado");
+    assert!(err_collision.contains("colisão de $id duplicado"));
+}

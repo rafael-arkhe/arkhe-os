@@ -6,13 +6,13 @@
   "repository": "rafael-arkhe/arkhe-os",
   "environment_id": "ARKHE-WIN11-WSL2-E1-001",
   "environment_lock_status": "NOT_GENERATED",
-  "stage": "PR1_MINIMAL_BLOCKERS_STATUS_MANIFEST",
+  "stage": "PR2_BLOCKER_RESOLUTION_LINKED",
   "consumer_test": "tests/test_windows11_blocker_resolution.py",
   "deferred_scope": {
-    "target_pr": "PR2",
-    "status": "DEFERRED_TO_PR2",
-    "artifact": "Documento normativo detalhado de procedimentos de coleta de evidência e resolução de bloqueios em VM descartável Windows 11 + WSL2",
-    "rationale": "Publicação mínima em PR 1 para habilitar automação imediata da contagem de win11-blockers-open-count no repositório, diferindo os procedimentos completos de coleta de evidência em VM descartável para PR subsequente."
+    "target_pr": "PR2 (#560)",
+    "status": "RESOLVED_IN_PR560",
+    "artifact": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
+    "rationale": "Protocolo normativo detalhado de procedimentos de coleta de evidência e resolução de bloqueios em VM descartável Windows 11 + WSL2 publicado em docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md (PR #560); todos os 9 bloqueios CAT-B01..CAT-B09 permanecem OPEN_BLOCKING até evidência real auditada em VM descartável."
   },
   "metrics": {
     "metric_id": "win11-blockers-open-count",
@@ -45,6 +45,10 @@
     {
       "id": "CAT-B01",
       "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-01",
+        "W11-BR-02"
+      ],
       "summary": "Ambiente alvo ARKHE-WIN11-WSL2-E1-001 não instalado nem auditado.",
       "associated_locks": [
         "ENVIRONMENT_INSTALLED=NOT_VERIFIED"
@@ -56,6 +60,9 @@
     {
       "id": "CAT-B02",
       "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-02"
+      ],
       "summary": "Configuração /etc/wsl.conf e network_profile=DISABLED não verificados em runtime.",
       "associated_locks": [
         "ENVIRONMENT_INSTALLED=NOT_VERIFIED"
@@ -67,6 +74,10 @@
     {
       "id": "CAT-B03",
       "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-03",
+        "W11-BR-04"
+      ],
       "summary": "Digests SHA-256 dos binários G-001..G-008 pendentes.",
       "associated_locks": [
         "E1_G_BINARY_HASHES=HASH_PENDING"
@@ -78,6 +89,10 @@
     {
       "id": "CAT-B04",
       "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-03",
+        "W11-BR-04"
+      ],
       "summary": "Manifesto de binários E1-G (13 campos) não gerado nem assinado.",
       "associated_locks": [
         "BINARY_MANIFEST=NOT_GENERATED"
@@ -89,6 +104,11 @@
     {
       "id": "CAT-B05",
       "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-05",
+        "W11-BR-06",
+        "W11-BR-07"
+      ],
       "summary": "Implementação de runtime/controladores E1-G, E1-H e E1-X não autorizada.",
       "associated_locks": [
         "IMPLEMENTATION=NOT_AUTHORIZED"
@@ -100,6 +120,9 @@
     {
       "id": "CAT-B06",
       "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-08"
+      ],
       "summary": "Suíte de verificação CAT-T001..CAT-T020 não executada.",
       "associated_locks": [
         "TESTS=NOT_RUN"
@@ -111,6 +134,12 @@
     {
       "id": "CAT-B07",
       "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-05",
+        "W11-BR-06",
+        "W11-BR-07",
+        "W11-BR-09"
+      ],
       "summary": "Homologação de segurança, anti-TOCTOU e revisão independente não estabelecidas.",
       "associated_locks": [
         "HOMOLOGATION=NOT_ESTABLISHED"
@@ -122,6 +151,9 @@
     {
       "id": "CAT-B08",
       "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-09"
+      ],
       "summary": "Promoção para produção E1 e efeitos privilegiados E2 bloqueados.",
       "associated_locks": [
         "E1_PRODUCTION=NOT_AUTHORIZED",
@@ -134,6 +166,9 @@
     {
       "id": "CAT-B09",
       "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-09"
+      ],
       "summary": "Congelamento (freeze) do catálogo não autorizado.",
       "associated_locks": [
         "FREEZE=NOT_AUTHORIZED"

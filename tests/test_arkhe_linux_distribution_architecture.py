@@ -19,6 +19,7 @@ modelo de ameaças (`AL-T01..AL-T14`), política de construção reproduzível, 
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -26,9 +27,10 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md")
-ORPHAN_BASELINE_STATUS_REL_PATH = Path("docs/contracts/arkhe-linux-baseline-status-v0.1.json")
+BASELINE_STATUS_REL_PATH = Path("docs/contracts/arkhe-linux-baseline-status-v0.1.json")
 RFC_0001_REL_PATH = Path("docs/rfcs/RFC-0001-ArkheOS-Distro.md")
 PC_INSTALL_REL_PATH = Path("docs/PC_INSTALLATION.md")
+HARDWARE_BOOT_MATRIX_JSON_NAME = "arkhe-linux-hardware-boot-matrix-v0.1.json"
 
 REQUIRED_CLASSIFICATION_AND_PRINCIPLES: tuple[str, ...] = (
     "ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1",
@@ -80,7 +82,56 @@ REQUIRED_ANDROID_BOUNDARY_TOKENS: tuple[str, ...] = (
     "fora das 5 variantes desta distribuição",
 )
 
-REQUIRED_EDGE_IOT_CASES: tuple[str, ...] = tuple(f"AL-EDGE-{i:02d}" for i in range(1, 5))
+REQUIRED_EDGE_USE_CASE_IDS: tuple[str, ...] = (
+    "AL-EDGE-UC01",
+    "AL-EDGE-UC02",
+    "AL-EDGE-UC03",
+    "AL-EDGE-UC04",
+)
+
+REQUIRED_EDGE_USE_CASES: tuple[str, ...] = (
+    "Wi-Fi home automation",
+    "IoT weather station",
+    "Smart energy monitoring",
+    "Real-time industrial monitoring",
+)
+
+REQUIRED_EDGE_TELEMETRY_AXIOM = "telemetria ≠ autoridade"
+
+REQUIRED_CHILD_CONTRACTS: tuple[tuple[str, str], ...] = (
+    (
+        "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
+        "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1",
+        "docs/contracts/ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1",
+        "docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1",
+        "docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1",
+        "docs/contracts/ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1",
+        "docs/contracts/ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1",
+        "docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md",
+    ),
+    (
+        "ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1",
+        "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
+    ),
+)
 
 REQUIRED_PLANE_IDS: tuple[str, ...] = tuple(f"P{i}" for i in range(1, 11))
 
@@ -365,30 +416,41 @@ def validate_arkhe_linux_distribution_architecture_text(content: str) -> None:
         if token not in content:
             errors.append(f"fronteira explícita do projeto Android ausente: {token}")
 
-    # 4 casos de uso normativos Edge IoT (AL-EDGE-01..AL-EDGE-04)
+    # 4 Casos de uso IoT/Edge (ARKHE-LINUX EDGE) e regra telemetria != autoridade
     try:
-        edge_rows = _extract_marked_table_rows(content, "AL-EDGE-IOT-CASES")
+        edge_rows = _extract_marked_table_rows(content, "AL-EDGE-USE-CASES")
     except ValueError as exc:
         errors.append(str(exc))
         edge_rows = []
     edge_ids = [row[0].strip("`") for row in edge_rows]
-    if edge_ids != list(REQUIRED_EDGE_IOT_CASES):
+    if edge_ids != list(REQUIRED_EDGE_USE_CASE_IDS):
         errors.append(
-            f"casos Edge IoT esperados {list(REQUIRED_EDGE_IOT_CASES)}, encontrados {edge_ids}"
+            f"casos de uso IoT/Edge esperados {list(REQUIRED_EDGE_USE_CASE_IDS)}, "
+            f"encontrados {edge_ids}"
         )
-    for row in edge_rows:
-        edge_id = row[0].strip("`")
-        status_cell = row[-1].strip("`")
-        if status_cell != "IMAGE_BUILD=NOT_AUTHORIZED":
+    edge_table_text = "\n".join(" | ".join(row) for row in edge_rows)
+    for use_case in REQUIRED_EDGE_USE_CASES:
+        if use_case not in edge_table_text:
             errors.append(
-                f"caso Edge IoT {edge_id} deve manter status IMAGE_BUILD=NOT_AUTHORIZED "
-                f"(encontrado: {status_cell!r})"
+                f"caso de uso IoT/Edge obrigatório ausente em AL-EDGE-USE-CASES: {use_case}"
             )
-
-    if ORPHAN_BASELINE_STATUS_REL_PATH.name in content:
+    if REQUIRED_EDGE_TELEMETRY_AXIOM not in edge_table_text:
         errors.append(
-            "referência proibida ao artefato JSON órfão detectada no contrato: "
-            f"{ORPHAN_BASELINE_STATUS_REL_PATH.name}"
+            f"regra constitucional obrigatória ausente em AL-EDGE-USE-CASES: "
+            f"{REQUIRED_EDGE_TELEMETRY_AXIOM}"
+        )
+
+    # Índice normativo dos contratos filhos (Boot + 5 DNS + Governança/MAC + Empacotamento)
+    try:
+        child_rows = _extract_marked_table_rows(content, "AL-CHILD-CONTRACTS")
+    except ValueError as exc:
+        errors.append(str(exc))
+        child_rows = []
+    child_pairs = [(row[1].strip("`"), row[2].strip("`")) for row in child_rows if len(row) >= 3]
+    if child_pairs != list(REQUIRED_CHILD_CONTRACTS):
+        errors.append(
+            f"índice de contratos filhos esperado {list(REQUIRED_CHILD_CONTRACTS)}, "
+            f"encontrado {child_pairs}"
         )
 
     # 12 Invariantes (AL-I01..AL-I12)
@@ -492,13 +554,6 @@ def validate_arkhe_linux_distribution_architecture_contract(repo_root: Path) -> 
     if (repo_root / ".config").exists():
         errors.append("arquivo .config não autorizado detectado na raiz do repositório")
 
-    # Proibição do artefato JSON órfão e contraditório da fase F0
-    if (repo_root / ORPHAN_BASELINE_STATUS_REL_PATH).exists():
-        errors.append(
-            "artefato JSON órfão proibido detectado no repositório: "
-            f"{ORPHAN_BASELINE_STATUS_REL_PATH.as_posix()}"
-        )
-
     # Reconciliação 1: nota de superação no topo de docs/rfcs/RFC-0001-ArkheOS-Distro.md
     rfc_path = repo_root / RFC_0001_REL_PATH
     if not rfc_path.is_file():
@@ -545,6 +600,198 @@ def validate_arkhe_linux_distribution_architecture_contract(repo_root: Path) -> 
         )
 
 
+def validate_arkhe_linux_baseline_status_manifest(repo_root: Path) -> None:
+    """Valida em modo fail-closed o manifesto docs/contracts/arkhe-linux-baseline-status-v0.1.json."""
+    manifest_path = repo_root / BASELINE_STATUS_REL_PATH
+    if not manifest_path.is_file():
+        raise ValueError(
+            f"FAIL_CLOSED: manifesto baseline-status ausente: {BASELINE_STATUS_REL_PATH.as_posix()}"
+        )
+
+    raw_text = manifest_path.read_text(encoding="utf-8")
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"FAIL_CLOSED: JSON inválido em {BASELINE_STATUS_REL_PATH.as_posix()}: {exc}"
+        ) from exc
+
+    errors: list[str] = []
+
+    if data.get("contract_id") != "ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1":
+        errors.append(f"contract_id divergente no manifesto: {data.get('contract_id')!r}")
+
+    base_distro = data.get("base_distribution")
+    if not isinstance(base_distro, dict):
+        errors.append("bloco base_distribution ausente ou inválido no manifesto")
+    else:
+        if base_distro.get("proposed") != "Ubuntu 26.04 LTS":
+            errors.append(
+                f"base_distribution.proposed deve ser 'Ubuntu 26.04 LTS', "
+                f"encontrado {base_distro.get('proposed')!r}"
+            )
+        if base_distro.get("status") != "PROPOSED":
+            errors.append(
+                f"base_distribution.status deve ser 'PROPOSED', "
+                f"encontrado {base_distro.get('status')!r}"
+            )
+
+    lock_states = data.get("lock_states")
+    if not isinstance(lock_states, dict):
+        errors.append("bloco lock_states ausente ou inválido no manifesto")
+    else:
+        if "BASE_DISTRO_SELECTION" in lock_states:
+            errors.append("chave obsoleta BASE_DISTRO_SELECTION não pode permanecer em lock_states")
+        required_locks = {
+            "BASE_DISTRIBUTION": "PROPOSED",
+            "IMPLEMENTATION": "NOT_AUTHORIZED",
+            "FREEZE": "NOT_AUTHORIZED",
+            "BUILD_PIPELINE": "NOT_IMPLEMENTED",
+            "BOOTABLE_ISO": "NOT_IMPLEMENTED",
+            "IMAGE_BUILD": "NOT_AUTHORIZED",
+        }
+        for key, expected in required_locks.items():
+            if lock_states.get(key) != expected:
+                errors.append(
+                    f"lock_states[{key!r}] deve ser {expected!r}, encontrado {lock_states.get(key)!r}"
+                )
+
+    variants = data.get("variants")
+    if not isinstance(variants, list):
+        errors.append("lista variants ausente ou inválida no manifesto")
+    else:
+        codes = [item.get("code") for item in variants if isinstance(item, dict)]
+        names = [item.get("name") for item in variants if isinstance(item, dict)]
+        if tuple(codes) != REQUIRED_VARIANT_CODES:
+            errors.append(
+                f"variantes no manifesto devem ter códigos {list(REQUIRED_VARIANT_CODES)}, "
+                f"encontrados {codes}"
+            )
+        if tuple(names) != REQUIRED_VARIANTS:
+            errors.append(
+                f"variantes no manifesto devem ter nomes {list(REQUIRED_VARIANTS)}, "
+                f"encontrados {names}"
+            )
+        if any(
+            isinstance(item, dict) and str(item.get("id", "")).startswith("AL-VAR-")
+            for item in variants
+        ):
+            errors.append("variantes obsoletas AL-VAR-01..05 não podem permanecer no manifesto")
+
+    inv_ids = [item.get("id") for item in data.get("invariants", []) if isinstance(item, dict)]
+    if tuple(inv_ids) != REQUIRED_INVARIANTS:
+        errors.append(
+            f"invariantes no manifesto esperados {list(REQUIRED_INVARIANTS)}, encontrados {inv_ids}"
+        )
+
+    blockers = data.get("blockers", [])
+    blocker_ids = [item.get("id") for item in blockers if isinstance(item, dict)]
+    if tuple(blocker_ids) != REQUIRED_BLOCKERS:
+        errors.append(
+            f"bloqueios no manifesto esperados {list(REQUIRED_BLOCKERS)}, encontrados {blocker_ids}"
+        )
+    for item in blockers:
+        if isinstance(item, dict) and item.get("status") != "BLOCKED":
+            errors.append(
+                f"bloqueio {item.get('id')} no manifesto deve permanecer BLOCKED, "
+                f"encontrado {item.get('status')!r}"
+            )
+
+    conflicts = data.get("baseline_audit_conflicts")
+    if not isinstance(conflicts, list):
+        errors.append("baseline_audit_conflicts ausente ou inválido no manifesto")
+    else:
+        conflict_map = {
+            item.get("id"): item.get("status") for item in conflicts if isinstance(item, dict)
+        }
+        for audit_id in ("AL-AUDIT-01", "AL-AUDIT-02"):
+            if conflict_map.get(audit_id) != "RECONCILED":
+                errors.append(
+                    f"{audit_id} deve estar RECONCILED no manifesto, "
+                    f"encontrado {conflict_map.get(audit_id)!r}"
+                )
+
+    if "OPEN_DEFERRED_TO_PR2" in raw_text:
+        errors.append("marcador obsoleto OPEN_DEFERRED_TO_PR2 ainda presente no manifesto")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação de {BASELINE_STATUS_REL_PATH.as_posix()}:\n - {joined}"
+        )
+
+
+def validate_all_arkhe_linux_json_manifests_fail_closed(repo_root: Path) -> None:
+    """Garante que nenhum docs/contracts/arkhe-linux-*.json fique órfão ou divirja das 5 variantes."""
+    contracts_dir = repo_root / "docs/contracts"
+    tests_dir = repo_root / "tests"
+    json_files = sorted(contracts_dir.glob("arkhe-linux-*.json"))
+    if not json_files:
+        raise ValueError(
+            "FAIL_CLOSED: nenhum manifesto docs/contracts/arkhe-linux-*.json encontrado"
+        )
+
+    test_files = sorted(tests_dir.glob("test_arkhe_linux_*.py"))
+    test_corpus = {
+        path.name: path.read_text(encoding="utf-8") for path in test_files if path.is_file()
+    }
+
+    errors: list[str] = []
+    for json_path in json_files:
+        filename = json_path.name
+        referenced = any(filename in body for body in test_corpus.values())
+        if not referenced:
+            errors.append(
+                f"JSON órfão sem teste consumidor em tests/test_arkhe_linux_*.py: "
+                f"docs/contracts/{filename}"
+            )
+
+        try:
+            payload = json.loads(json_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            errors.append(f"JSON inválido em docs/contracts/{filename}: {exc}")
+            continue
+
+        if isinstance(payload, dict) and isinstance(payload.get("variants"), list):
+            if filename == HARDWARE_BOOT_MATRIX_JSON_NAME:
+                # Matriz de perfis de hardware validada por test_arkhe_linux_boot_integrity_contract.py;
+                # exige preservação do modo de recuperação oficial ARKHE-RECOVERY.
+                recovery_mode = payload.get("arkhe_recovery_contract", {})
+                if recovery_mode.get("mode_id") != "ARKHE-RECOVERY":
+                    errors.append(
+                        f"{filename} deve preservar arkhe_recovery_contract.mode_id='ARKHE-RECOVERY'"
+                    )
+            else:
+                extracted_codes = [
+                    item.get("code") or item.get("variant_id") or item.get("id")
+                    for item in payload["variants"]
+                    if isinstance(item, dict)
+                ]
+                if tuple(extracted_codes) != REQUIRED_VARIANT_CODES:
+                    errors.append(
+                        f"docs/contracts/{filename} diverge das 5 variantes oficiais "
+                        f"{list(REQUIRED_VARIANT_CODES)}: encontrado {extracted_codes}"
+                    )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação de integridade em docs/contracts/arkhe-linux-*.json:\n - {joined}"
+        )
+
+
+def validate_arkhe_linux_child_contracts_exist(repo_root: Path) -> None:
+    """Confirma que todos os contratos filhos indexados em AL-CHILD-CONTRACTS existem no disco."""
+    missing = [
+        rel_path for _, rel_path in REQUIRED_CHILD_CONTRACTS if not (repo_root / rel_path).is_file()
+    ]
+    if missing:
+        joined = "\n - ".join(missing)
+        raise ValueError(
+            f"FAIL_CLOSED: contratos filhos indexados ausentes no repositório:\n - {joined}"
+        )
+
+
 def _read_contract_text() -> str:
     return (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8")
 
@@ -561,8 +808,11 @@ def _clone_workspace_docs_to_tmp(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 
 def test_arkhe_linux_distribution_architecture_contract_fail_closed() -> None:
-    """Teste consumidor principal: falha imediatamente se o contrato ou reconciliações faltarem."""
+    """Teste consumidor principal: falha se o contrato, reconciliações, filhos ou JSONs falharem."""
     validate_arkhe_linux_distribution_architecture_contract(REPO_ROOT)
+    validate_arkhe_linux_baseline_status_manifest(REPO_ROOT)
+    validate_all_arkhe_linux_json_manifests_fail_closed(REPO_ROOT)
+    validate_arkhe_linux_child_contracts_exist(REPO_ROOT)
 
 
 def test_fails_closed_when_contract_document_is_missing(tmp_path: Path) -> None:
@@ -772,20 +1022,92 @@ def test_fails_closed_when_dot_config_present_at_repo_root(tmp_path: Path) -> No
         validate_arkhe_linux_distribution_architecture_contract(tmp_path)
 
 
-def test_fails_closed_when_orphan_baseline_status_json_present(tmp_path: Path) -> None:
-    """Presença do artefato JSON órfão arkhe-linux-baseline-status-v0.1.json deve falhar fechado."""
-    _clone_workspace_docs_to_tmp(tmp_path)
-    orphan_path = tmp_path / ORPHAN_BASELINE_STATUS_REL_PATH
-    orphan_path.parent.mkdir(parents=True, exist_ok=True)
-    orphan_path.write_text('{"BASE_DISTRO_SELECTION": "NOT_SELECTED"}\n', encoding="utf-8")
-
-    with pytest.raises(ValueError, match="artefato JSON órfão proibido"):
-        validate_arkhe_linux_distribution_architecture_contract(tmp_path)
-
-
-@pytest.mark.parametrize("edge_case_id", REQUIRED_EDGE_IOT_CASES)
-def test_fails_closed_when_any_edge_iot_case_is_removed(edge_case_id: str) -> None:
-    """Remover qualquer um dos 4 casos Edge IoT (AL-EDGE-01..AL-EDGE-04) deve falhar fechado."""
-    tampered = _read_contract_text().replace(edge_case_id, "REMOVED_EDGE_CASE")
-    with pytest.raises(ValueError, match=re.escape(edge_case_id)):
+@pytest.mark.parametrize(
+    "edge_token",
+    [
+        *REQUIRED_EDGE_USE_CASES,
+        REQUIRED_EDGE_TELEMETRY_AXIOM,
+    ],
+)
+def test_fails_closed_when_edge_use_case_or_telemetry_axiom_removed(edge_token: str) -> None:
+    """Remover qualquer um dos 4 casos de uso IoT/Edge ou telemetria != autoridade deve falhar."""
+    tampered = _read_contract_text().replace(edge_token, "REMOVED_EDGE_ITEM")
+    with pytest.raises(ValueError, match="AL-EDGE-USE-CASES"):
         validate_arkhe_linux_distribution_architecture_text(tampered)
+
+
+@pytest.mark.parametrize(("contract_id", "_rel_path"), REQUIRED_CHILD_CONTRACTS)
+def test_fails_closed_when_child_contract_removed_from_index(
+    contract_id: str,
+    _rel_path: str,
+) -> None:
+    """Remover qualquer contrato filho (Boot + 5 DNS + Governança/MAC + Empacotamento) deve falhar."""
+    tampered = _read_contract_text().replace(contract_id, "REMOVED_CHILD_CONTRACT")
+    with pytest.raises(ValueError, match="AL-CHILD-CONTRACTS|FAIL_CLOSED"):
+        validate_arkhe_linux_distribution_architecture_text(tampered)
+
+
+def test_fails_closed_when_baseline_status_json_diverges_from_official_variants(
+    tmp_path: Path,
+) -> None:
+    """Divergência nas 5 variantes oficiais em arkhe-linux-baseline-status-v0.1.json deve falhar."""
+    target = tmp_path / BASELINE_STATUS_REL_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = json.loads((REPO_ROOT / BASELINE_STATUS_REL_PATH).read_text(encoding="utf-8"))
+    data["variants"][0]["code"] = "AL-VAR-01"
+    target.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="variantes no manifesto devem ter códigos"):
+        validate_arkhe_linux_baseline_status_manifest(tmp_path)
+
+
+def test_fails_closed_when_baseline_status_json_reverts_distro_or_audit_status(
+    tmp_path: Path,
+) -> None:
+    """Reverter BASE_DISTRIBUTION ou AL-AUDIT-01 em baseline-status JSON deve falhar fechado."""
+    target = tmp_path / BASELINE_STATUS_REL_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    data = json.loads((REPO_ROOT / BASELINE_STATUS_REL_PATH).read_text(encoding="utf-8"))
+    data["lock_states"]["BASE_DISTRO_SELECTION"] = "NOT_SELECTED"
+    data["baseline_audit_conflicts"][0]["status"] = "OPEN_DEFERRED_TO_PR2"
+    target.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="BASE_DISTRO_SELECTION"):
+        validate_arkhe_linux_baseline_status_manifest(tmp_path)
+
+
+def test_fails_closed_when_any_arkhe_linux_json_is_orphaned(tmp_path: Path) -> None:
+    """Qualquer JSON em docs/contracts/arkhe-linux-*.json sem teste consumidor deve falhar."""
+    contracts_dir = tmp_path / "docs/contracts"
+    tests_dir = tmp_path / "tests"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    tests_dir.mkdir(parents=True, exist_ok=True)
+
+    (contracts_dir / "arkhe-linux-orphan-v0.1.json").write_text("{}", encoding="utf-8")
+    (tests_dir / "test_arkhe_linux_dummy.py").write_text("# sem referência\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="JSON órfão"):
+        validate_all_arkhe_linux_json_manifests_fail_closed(tmp_path)
+
+
+def test_fails_closed_when_arkhe_linux_json_diverges_from_official_variants(
+    tmp_path: Path,
+) -> None:
+    """Qualquer docs/contracts/arkhe-linux-*.json com variantes fora das 5 oficiais deve falhar."""
+    contracts_dir = tmp_path / "docs/contracts"
+    tests_dir = tmp_path / "tests"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    tests_dir.mkdir(parents=True, exist_ok=True)
+
+    divergent_name = "arkhe-linux-divergent-v0.1.json"
+    (contracts_dir / divergent_name).write_text(
+        json.dumps({"variants": [{"code": "CORE"}, {"code": "AIRGAP"}]}),
+        encoding="utf-8",
+    )
+    (tests_dir / "test_arkhe_linux_dummy.py").write_text(
+        f"# referencia {divergent_name}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="diverge das 5 variantes oficiais"):
+        validate_all_arkhe_linux_json_manifests_fail_closed(tmp_path)

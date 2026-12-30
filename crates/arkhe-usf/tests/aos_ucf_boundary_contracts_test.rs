@@ -2590,20 +2590,22 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
         "promoção indevida de freeze_lock deve falhar fechado"
     );
 
-    // Paridade CI: `.github/workflows/contracts-guard.yml` deve conter o job `ucf-conformance`,
+    // Paridade CI: `.github/workflows/contracts-guard.yml` deve conter o job `aos-json-c14n-ucf-guard`,
     // os caminhos gatilho e todos os comandos normativos exigidos.
     let workflow_path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join(CONTRACTS_GUARD_WORKFLOW_REL_PATH);
     let workflow_raw = fs::read_to_string(&workflow_path)
         .expect(".github/workflows/contracts-guard.yml deve existir");
     assert!(
-        workflow_raw.contains("ucf-conformance:"),
-        "job ucf-conformance ausente em .github/workflows/contracts-guard.yml"
+        workflow_raw.contains("aos-json-c14n-ucf-guard:"),
+        "job aos-json-c14n-ucf-guard ausente em .github/workflows/contracts-guard.yml"
     );
     for required_path in [
         "docs/contracts/**",
         "tools/scripts/verify_aos_json_c14n_1.py",
         "crates/arkhe-usf/**",
+        "crates/arkhe-os-core/**",
+        "crates/arkhe-os-wormgraph/**",
         "crates/arkhe-ai-mcp/**",
     ] {
         assert!(
@@ -2612,14 +2614,21 @@ fn ucf_adapter_interface_contract_enforces_p0_p10_m01_m20_req001_015_and_non_dup
         );
     }
     for required_cmd in [
-        "python3 tools/scripts/verify_aos_json_c14n_1.py",
-        "cargo test -p arkhe-usf --test aos_ucf_adapter_manifest_s0_s9_test --test aos_ucf_adapter_manifest_s0_s2_test --test aos_json_c14n_1_conformance_test --test aos_ucf_boundary_contracts_test --test aos_ucf_risk_formula_test --test aos_ucf_v03_adversarial_invariants_test --test ucf_chaos_ct001_ct012_contract_test",
-        "cargo test -p arkhe-os-core --test aos_terminology_and_epistemic_guard_test",
-        "cargo test -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test",
+        "python3 -O tools/scripts/verify_aos_json_c14n_1.py",
+        "cargo test --locked -p arkhe-usf",
+        "--test aos_json_c14n_1_conformance_test",
+        "--test aos_ucf_adapter_manifest_s0_s2_test",
+        "--test aos_ucf_adapter_manifest_s0_s9_test",
+        "--test aos_ucf_boundary_contracts_test",
+        "--test aos_ucf_risk_formula_test",
+        "--test aos_ucf_v03_adversarial_invariants_test",
+        "--test ucf_chaos_ct001_ct012_contract_test",
+        "cargo test --locked -p arkhe-os-core --test aos_terminology_and_epistemic_guard_test",
+        "cargo test --locked -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test",
     ] {
         assert!(
             workflow_raw.contains(required_cmd),
-            "comando obrigatório ausente no job ucf-conformance: '{required_cmd}'"
+            "comando obrigatório ausente no job aos-json-c14n-ucf-guard: '{required_cmd}'"
         );
     }
 }

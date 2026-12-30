@@ -1780,6 +1780,7 @@ const REQUIRED_C14N_BLOCKERS: &[&str] = &[
 fn validate_ucf_baseline_status_and_schema(
     status: &serde_json::Value,
     schema: &serde_json::Value,
+    profile: &serde_json::Value,
 ) -> Result<(), String> {
     // Verifica que o schema v0.2 preserva os reparos da auditoria estática
     if schema.get("$id").and_then(serde_json::Value::as_str)
@@ -1819,19 +1820,82 @@ fn validate_ucf_baseline_status_and_schema(
         }
     }
 
+    // Reconciliação exata de C14N-B01..B12 entre AOS-UCF-BASELINE-STATUS.json e AOS-JSON-C14N-1-PROFILE.json
     let blockers = status
         .get("c14n_blockers")
         .and_then(serde_json::Value::as_object)
         .ok_or_else(|| "UCF baseline: c14n_blockers ausente".to_string())?;
+    let profile_blockers = profile
+        .get("blockers_status")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "AOS-JSON-C14N-1-PROFILE: blockers_status ausente".to_string())?;
     let mut all_c14n_closed = true;
     for blocker in REQUIRED_C14N_BLOCKERS {
         let state = blockers
             .get(*blocker)
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| format!("UCF baseline: bloqueio '{blocker}' ausente"))?;
-        if state != "CLOSED" {
+        let profile_state = profile_blockers
+            .get(*blocker)
+            .and_then(|entry| entry.get("status"))
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| {
+                format!("AOS-JSON-C14N-1-PROFILE: blockers_status.{blocker}.status ausente")
+            })?;
+        if state != profile_state {
+            return Err(format!(
+                "divergência de reconciliação em '{blocker}': AOS-UCF-BASELINE-STATUS='{state}' != AOS-JSON-C14N-1-PROFILE='{profile_state}'"
+            ));
+        }
+        if state != "CLOSED" && state != "CLOSED_VERIFIED" {
             all_c14n_closed = false;
         }
+    }
+
+    // Contrato de saída JSON determinística do verificador cross-implementation S0–S9
+    let verifier = status
+        .get("cross_implementation_verifier")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: cross_implementation_verifier ausente".to_string())?;
+    if verifier
+        .get("s0_s9_verifier_script")
+        .and_then(serde_json::Value::as_str)
+        != Some("tools/scripts/verify_aos_ucf_s0_s9.py")
+    {
+        return Err(
+            "UCF baseline: cross_implementation_verifier.s0_s9_verifier_script divergente"
+                .to_string(),
+        );
+    }
+    let output_contract = verifier
+        .get("deterministic_output_contract")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: deterministic_output_contract ausente".to_string())?;
+    let required_fields: Vec<&str> = output_contract
+        .get("required_fields")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| {
+            "UCF baseline: deterministic_output_contract.required_fields ausente".to_string()
+        })?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if required_fields != vec!["stage", "code", "decision", "canonical_sha256"] {
+        return Err(format!(
+            "UCF baseline: deterministic_output_contract.required_fields inválido: {required_fields:?}"
+        ));
+    }
+    let decisions: Vec<&str> = output_contract
+        .get("decisions")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "UCF baseline: deterministic_output_contract.decisions ausente".to_string())?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if decisions != vec!["ALLOW", "REJECT", "INDETERMINATE"] {
+        return Err(format!(
+            "UCF baseline: deterministic_output_contract.decisions inválido: {decisions:?}"
+        ));
     }
 
     let s0_s9_closed = status
@@ -1908,6 +1972,7 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     let root = repo_root();
     let status_path = root.join("docs/contracts/AOS-UCF-BASELINE-STATUS.json");
     let schema_path = root.join("docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json");
+    let profile_path = root.join("docs/contracts/AOS-JSON-C14N-1-PROFILE.json");
 
     let status: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(&status_path)
@@ -1921,14 +1986,21 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     )
     .expect("AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json deve ser JSON válido");
 
-    validate_ucf_baseline_status_and_schema(&status, &schema)
-        .expect("baseline UCF v0.2 deve manter portões epistêmicos fail-closed antes de S9/C14N");
+    let profile: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&profile_path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", profile_path.display())),
+    )
+    .expect("AOS-JSON-C14N-1-PROFILE.json deve ser JSON válido");
+
+    validate_ucf_baseline_status_and_schema(&status, &schema, &profile).expect(
+        "baseline UCF v0.2 deve reconciliar C14N-B01..B12 com o perfil e manter portões epistêmicos fail-closed antes de S9/C14N",
+    );
 
     // Negativo 1: promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar
     let mut forged_impl = status.clone();
     forged_impl["gates"]["implementation"] = serde_json::json!("IMPLEMENTATION_AUTHORIZED");
     assert!(
-        validate_ucf_baseline_status_and_schema(&forged_impl, &schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&forged_impl, &schema, &profile).is_err(),
         "promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar"
     );
 
@@ -1937,19 +2009,35 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     forged_fixtures["gates"]["fixture_generation"] =
         serde_json::json!("FIXTURE_GENERATION_AUTHORIZED");
     assert!(
-        validate_ucf_baseline_status_and_schema(&forged_fixtures, &schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&forged_fixtures, &schema, &profile).is_err(),
         "promoção indevida de FIXTURE_GENERATION_NOT_AUTHORIZED deve falhar"
     );
 
     // Negativo 3: remoção da classificação set de evidence_refs deve falhar
-    let mut broken_schema = schema;
+    let mut broken_schema = schema.clone();
     broken_schema["$defs"]["identityProfile"]["properties"]["evidence_refs"]
         .as_object_mut()
         .unwrap()
         .remove("x-arkhe-array-semantics");
     assert!(
-        validate_ucf_baseline_status_and_schema(&status, &broken_schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&status, &broken_schema, &profile).is_err(),
         "remoção da classificação set de identityProfile.evidence_refs deve falhar"
+    );
+
+    // Negativo 4: divergência em C14N-B01..B12 entre AOS-UCF-BASELINE-STATUS.json e AOS-JSON-C14N-1-PROFILE.json deve falhar
+    let mut drifted_blocker = status.clone();
+    drifted_blocker["c14n_blockers"]["C14N-B01"] = serde_json::json!("OPEN");
+    let err_drift = validate_ucf_baseline_status_and_schema(&drifted_blocker, &schema, &profile)
+        .expect_err("divergência em C14N-B01 entre baseline e perfil deve falhar fail-closed");
+    assert!(err_drift.contains("C14N-B01"));
+
+    // Negativo 5: remoção de campo obrigatório do contrato determinístico S0–S9 deve falhar
+    let mut broken_contract = status;
+    broken_contract["cross_implementation_verifier"]["deterministic_output_contract"]
+        ["required_fields"] = serde_json::json!(["stage", "code", "decision"]);
+    assert!(
+        validate_ucf_baseline_status_and_schema(&broken_contract, &schema, &profile).is_err(),
+        "contrato determinístico S0–S9 sem canonical_sha256 deve falhar fail-closed"
     );
 }
 
@@ -9922,4 +10010,161 @@ fn enforces_agi_go_adversarial_matrix_completeness() {
     let err_term = validate_agi_go_adversarial_matrix_completeness(&matrix, &raw_with_bad_term)
         .expect_err("denominação proibida §2.4 deve falhar fechado");
     assert!(err_term.contains("§2.4"));
+}
+
+fn validate_ucf_protocol_catalog_epistemic_and_authority_guard(
+    catalog: &Value,
+    raw_text: &str,
+) -> Result<(), String> {
+    if catalog["contract_id"].as_str() != Some("ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1") {
+        return Err("contract_id do catálogo UCF divergente".to_string());
+    }
+
+    let header = &catalog["epistemic_header"];
+    if header["verdict"].as_str() != Some("CATALOG_SPECIFIED_DRAFT") {
+        return Err(
+            "verdict epistêmico do catálogo UCF deve ser CATALOG_SPECIFIED_DRAFT".to_string(),
+        );
+    }
+    if header["implementation_lock"].as_str() != Some("IMPLEMENTATION_NOT_AUTHORIZED") {
+        return Err("trava IMPLEMENTATION_NOT_AUTHORIZED obrigatória ausente".to_string());
+    }
+    if header["freeze_lock"].as_str() != Some("FREEZE_NOT_AUTHORIZED") {
+        return Err("trava FREEZE_NOT_AUTHORIZED obrigatória ausente".to_string());
+    }
+    if header["universal_connectivity_implies_authority"].as_bool() != Some(false) {
+        return Err("universal_connectivity_implies_authority deve ser false".to_string());
+    }
+    if header["protocol_identity_implies_arkhe_authority"].as_bool() != Some(false) {
+        return Err("protocol_identity_implies_arkhe_authority deve ser false".to_string());
+    }
+
+    for required_core in ["AOS-AUTH-001", "AOS-EFFECT-001", "AOS-RECOVERY-001"] {
+        let Some(ref_uri) = catalog["immutable_contract_refs"][required_core].as_str() else {
+            return Err(format!(
+                "referência imutável obrigatória ausente para '{required_core}'"
+            ));
+        };
+        if !ref_uri.starts_with("https://") {
+            return Err(format!(
+                "referência imutável inválida para '{required_core}': '{ref_uri}'"
+            ));
+        }
+    }
+
+    let protocols = catalog["protocols"]
+        .as_array()
+        .ok_or_else(|| "protocols ausente no catálogo UCF".to_string())?;
+    if protocols.len() != 138 {
+        return Err(format!(
+            "catálogo UCF deve declarar 138 registros, obtido {}",
+            protocols.len()
+        ));
+    }
+
+    for (idx, rec) in protocols.iter().enumerate() {
+        let pid = rec["protocol_id"].as_str().unwrap_or("<desconhecido>");
+        if rec["authority_binding"]["grants_arkhe_authority"].as_bool() != Some(false) {
+            return Err(format!(
+                "violação UCF-I01 em protocols[{idx}] ('{pid}'): registro não pode conceder autoridade implícita"
+            ));
+        }
+        if rec["authority_binding"]["promotes_protocol_identity_to_arkhe_authority"].as_bool()
+            != Some(false)
+        {
+            return Err(format!(
+                "violação UCF-I01 em protocols[{idx}] ('{pid}'): ProtocolIdentity não pode ser promovida a ArkheAuthority"
+            ));
+        }
+        if rec["authority_binding"]["authority_contract_ref"].as_str() != Some("AOS-AUTH-001") {
+            return Err(format!(
+                "violação de fronteira em '{pid}': authority_contract_ref deve referenciar AOS-AUTH-001"
+            ));
+        }
+        if rec["documentary_state"].as_str() != Some("CLASSIFIED")
+            || rec["conformance_state"].as_str() != Some("NOT_ASSESSED")
+        {
+            return Err(format!(
+                "violação epistêmica em '{pid}': estado inicial deve permanecer CLASSIFIED / NOT_ASSESSED"
+            ));
+        }
+    }
+
+    for case in catalog["iot_telemetry_cases"]
+        .as_array()
+        .ok_or_else(|| "iot_telemetry_cases ausente".to_string())?
+    {
+        let cid = case["case_id"].as_str().unwrap_or("<desconhecido>");
+        if case["grants_arkhe_authority"].as_bool() != Some(false)
+            || case["collapses_identity_binding"].as_bool() != Some(false)
+            || case["collapses_causality"].as_bool() != Some(false)
+        {
+            return Err(format!(
+                "violação epistêmica/autoridade no caso IoT '{cid}'"
+            ));
+        }
+    }
+
+    for (idx, line) in raw_text.lines().enumerate() {
+        let lower = line.to_lowercase();
+        if (lower.contains("kernel arkhe") || lower.contains("arkhe kernel"))
+            && !has_explicit_terminology_negation(&lower)
+        {
+            return Err(format!(
+                "violação §2.4 na linha {} do catálogo UCF: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+        if line.contains("IMPLEMENTATION_AUTHORIZED") || line.contains("FREEZE_AUTHORIZED") {
+            return Err(format!(
+                "violação epistêmica na linha {} do catálogo UCF: trava revogada sem autorização",
+                idx + 1
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_ucf_protocol_catalog_no_implicit_authority_and_epistemic_locks() {
+    let root = repo_root();
+    let catalog_path = root.join("docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json");
+    let raw = fs::read_to_string(&catalog_path).unwrap_or_else(|err| {
+        panic!(
+            "catálogo normativo obrigatório ausente em {}: {err}",
+            catalog_path.display()
+        )
+    });
+    let catalog: Value = serde_json::from_str(&raw)
+        .unwrap_or_else(|err| panic!("falha ao parsear {}: {err}", catalog_path.display()));
+
+    validate_ucf_protocol_catalog_epistemic_and_authority_guard(&catalog, &raw)
+        .unwrap_or_else(|err| panic!("guarda epistêmico/autoridade do catálogo UCF falhou: {err}"));
+
+    // Caso negativo 1: registro promovendo ProtocolIdentity a ArkheAuthority deve falhar fechado
+    let mut forged_promotion = catalog.clone();
+    forged_promotion["protocols"][42]["authority_binding"]
+        ["promotes_protocol_identity_to_arkhe_authority"] = json!(true);
+    let err_promo =
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_promotion, &raw)
+            .expect_err("promoção de ProtocolIdentity para ArkheAuthority deve falhar fechado");
+    assert!(err_promo.contains("UCF-I01"));
+
+    // Caso negativo 2: registro concedendo autoridade implícita deve falhar fechado
+    let mut forged_grant = catalog.clone();
+    forged_grant["protocols"][10]["authority_binding"]["grants_arkhe_authority"] = json!(true);
+    let err_grant =
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_grant, &raw)
+            .expect_err("concessão implícita de autoridade deve falhar fechado");
+    assert!(err_grant.contains("UCF-I01"));
+
+    // Caso negativo 3: revogação indevida de FREEZE_NOT_AUTHORIZED deve falhar fechado
+    let mut forged_freeze = catalog.clone();
+    forged_freeze["epistemic_header"]["freeze_lock"] = json!("FREEZE_AUTHORIZED");
+    assert!(
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_freeze, &raw).is_err(),
+        "remoção de FREEZE_NOT_AUTHORIZED deve falhar fechado"
+    );
 }

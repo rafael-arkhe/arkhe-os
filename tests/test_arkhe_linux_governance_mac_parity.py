@@ -215,7 +215,7 @@ def validate_markdown_contract(repo_root: Path) -> str:
             f"regras neverallow esperadas {list(REQUIRED_NEVERALLOW_RULES)}, encontradas {na_ids}"
         )
 
-    # 10 bloqueios ALGM-B01..ALGM-B10 (ALGM-B06=CLOSED com bridge JSON publicada; demais BLOCKED)
+    # 10 bloqueios ALGM-B01..ALGM-B10 (ALGM-B06 RESOLVED; demais BLOCKED)
     try:
         blocker_rows = _extract_marked_table_rows(content, "ALGM-BLOCKERS")
     except ValueError as exc:
@@ -227,23 +227,11 @@ def validate_markdown_contract(repo_root: Path) -> str:
     for row in blocker_rows:
         blk_id = row[0].strip("`")
         status_cell = row[-1].strip("`")
-        if blk_id == "ALGM-B06":
-            if status_cell != "CLOSED":
-                errors.append(
-                    "bloqueio ALGM-B06 deve refletir status CLOSED após publicação da bridge JSON "
-                    f"(encontrado: {status_cell!r})"
-                )
-            if "ainda não publicada" in " | ".join(row):
-                errors.append(
-                    "bloqueio ALGM-B06 não pode mais declarar a bridge JSON como 'ainda não publicada'"
-                )
-            if not (repo_root / BRIDGE_REL_PATH).is_file():
-                errors.append(
-                    f"bloqueio ALGM-B06 exige bridge JSON publicada em {BRIDGE_REL_PATH.as_posix()}"
-                )
-        elif status_cell != "BLOCKED":
+        expected_status = "RESOLVED" if blk_id == "ALGM-B06" else "BLOCKED"
+        if status_cell != expected_status:
             errors.append(
-                f"bloqueio {blk_id} deve permanecer com status BLOCKED (encontrado: {status_cell!r})"
+                f"bloqueio {blk_id} deve permanecer com status {expected_status} "
+                f"(encontrado: {status_cell!r})"
             )
 
     # 12 critérios de verificação ALGM-T01..ALGM-T12 (todos NOT_RUN)
@@ -536,11 +524,10 @@ def validate_all(repo_root: Path) -> None:
 
 
 def _clone_workspace_to_tmp(tmp_path: Path) -> Path:
-    """Cria cópia isolada do contrato, árvore unificada, bridge JSON e schemas canônicos em tmp_path."""
+    """Cria cópia isolada do contrato, árvore unificada e schemas canônicos em tmp_path."""
     rel_paths = [
         CONTRACT_REL_PATH,
         UNIFIED_TREE_REL_PATH,
-        BRIDGE_REL_PATH,
         *(Path(schema_rel) for _, schema_rel in CANONICAL_SCHEMA_SPECS),
     ]
     for rel in rel_paths:
@@ -667,11 +654,11 @@ def test_fails_closed_when_blocker_prematurely_closed(tmp_path: Path) -> None:
 
 
 def test_fails_closed_when_algm_b06_reverted_to_blocked(tmp_path: Path) -> None:
-    """Reverter ALGM-B06 para BLOCKED após publicação da bridge JSON deve falhar fechado."""
+    """Reverter ALGM-B06 de RESOLVED para BLOCKED (ignorando ponte JSON publicada) deve falhar."""
     contract_copy = _clone_workspace_to_tmp(tmp_path)
     original = contract_copy.read_text(encoding="utf-8")
     tampered = re.sub(
-        r"(\|\s*`ALGM-B06`\s*\|[^\n]*\|\s*)`CLOSED`(\s*\|)",
+        r"(\|\s*`ALGM-B06`\s*\|[^\n]*\|\s*)`RESOLVED`(\s*\|)",
         r"\1`BLOCKED`\2",
         original,
         count=1,

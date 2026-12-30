@@ -5,6 +5,7 @@
 > - **Identificador do Documento:** `ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1`
 > - **Versão:** `v0.1.0 · Normative Draft`
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
+> - **Consolidação F0 (SSOT):** Contrato canônico único de empacotamento, repositório APT e cadeia de suprimentos; absorve o escopo de repositório `.deb` do antigo `ARKHE-LINUX-PACKAGE-REPO-CONTRACT-v0.1.md` (`#566`, removido para eliminar sobreposição e divergência de variantes).
 > - **Escopo de Plataforma:** Distribuição Linux `.deb` (`APT/DPKG`) sobre `Ubuntu 26.04 LTS` (`x86_64`) e fronteiras normativas das 5 variantes oficiais
 > - **Travas Obrigatórias de Status:**
 >   - `BUILD_PIPELINE=NOT_IMPLEMENTED`
@@ -14,19 +15,6 @@
 >   - `TESTS=NOT_RUN`
 >   - `IMPLEMENTATION=NOT_AUTHORIZED`
 >   - `FREEZE=NOT_AUTHORIZED`
-
----
-
-## 0. Fronteira Normativa Não-Sobreposta (`#566` vs `#562`)
-
-Para eliminar qualquer ambiguidade ou sobreposição de autoridade normativa entre os contratos de empacotamento Linux em `docs/contracts/`, vigora a partição disjunta abaixo:
-
-<!-- BEGIN: AL-PKG-SCOPE-BOUNDARY -->
-| Contrato Normativo | PR de Origem | Bloqueios Governados | Invariante Primário | Escopo Autoritativo Exclusivo (Sem Sobreposição) |
-| --- | --- | --- | --- | --- |
-| `docs/contracts/ARKHE-LINUX-PACKAGE-REPO-CONTRACT-v0.1.md` | `#566` | `Bloqueio #5` | `AL-I08` | Contrato autoritativo de empacotamento `.deb` (`APT/DPKG`), decomposição modular, configuração `DEB822` (`Signed-By:`), chaves de assinatura, `Valid-Until` e repositório APT `packages.arkhe.computer`. |
-| `docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md` | `#562` | `Bloqueios #8–#10` | `AL-I09` | Contrato autoritativo de cadeia de suprimentos: SBOM obrigatório (`SPDX`/`CycloneDX`), proveniência assinada, build reproduzível bit-a-bit, matriz de fronteiras das 5 variantes e protocolo de homologação independente de segurança. |
-<!-- END: AL-PKG-SCOPE-BOUNDARY -->
 
 ---
 
@@ -92,7 +80,9 @@ Regras normativas de avaliação:
 
 ### 3.1 Formato de Pacote e Plataforma Base
 
-- **Formato Normativo Inicial:** pacotes binários `.deb` gerenciados por `APT/DPKG` (padrão Debian Policy / `debhelper-compat`), com metadados explícitos de dependência, licença (`AGPL-3.0-only`), mantenedor canônico e verificação pós-instalação determinística.
+- **Formato Normativo Inicial:** pacotes binários `.deb` gerenciados por `APT/DPKG` (padrão Debian Policy / `debhelper-compat (= 13)`, formato fonte `3.0 (quilt)`, `lintian --fail-on error`), com metadados explícitos de dependência, licença (`AGPL-3.0-only`), mantenedor canônico e verificação pós-instalação determinística.
+- **Decomposição Modular do Baseline Legado:** ao migrar o pacote monolítico `arkhe-os` (`packaging/debian/control` / `packaging/debian/rules`, preservados sem mutação enquanto `IMPLEMENTATION=NOT_AUTHORIZED`), os binários e unidades `systemd` são particionados em pacotes atômicos (`arkhe-os-core`, `arkhe-os-verify`, `arkhe-os-wormgraph`, `arkhe-os-mcp`, `arkhe-os-tui`, `arkhe-archive-keyring`) compostos estritamente sob as **5 variantes oficiais** (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`).
+- **Higiene de Scripts de Mantenedor e Imutabilidade de Pool:** scripts `preinst`, `postinst`, `prerm` e `postrm` devem ser idempotentes, determinísticos e estritamente proibidos de efetuar downloads de rede ou alterar fontes APT/chaveiros; é vedada reutilização de versão `.deb` com conteúdo distinto (*version clobbering*) no `pool/`.
 - **Distribuição Base Alvo:** `Ubuntu 26.04 LTS` (alinhada ao ciclo LTS de suporte estendido para `DESKTOP`, `SERVER` e trilha Linux nativa).
 - **Arquitetura Inicial:** `x86_64` (identificada como `amd64` na taxonomia `APT/DPKG`). Outras arquiteturas (`arm64`, `riscv64`) permanecem fora do escopo inicial e exigem revisão normativa dedicada antes de habilitação.
 
@@ -100,14 +90,25 @@ Regras normativas de avaliação:
 
 O repositório oficial proposto é `packages.arkhe.computer` (atualmente **não provisionado**; `BUILD_PIPELINE=NOT_IMPLEMENTED`, `IMPLEMENTATION=NOT_AUTHORIZED`):
 
-1. **Transporte e Autenticação:** exclusivamente `HTTPS` (TLS 1.3 preferencial, TLS 1.2 mínimo sem cifras fracas), com configuração em formato Deb822 (`/etc/apt/sources.list.d/arkhe.sources`) referenciando chaveiro dedicado em `/usr/share/keyrings/arkhe-archive-keyring.gpg` via diretiva `Signed-By`.
-2. **Assinatura Criptográfica de Índices:** os arquivos de metadados `InRelease` (clearsigned) e `Release` + `Release.gpg` (assinatura destacada) devem ser assinados por chave de repositório sob custódia isolada (HSM/KMS offline para chave raiz e subchave de assinatura com rotação planejada e expiração explícita).
-3. **Integridade e Assinatura de Pacotes:** cada pacote `.deb` publicado deve ter seu digest `SHA-256` (e `SHA-512` quando suportado) registrado no índice `Packages` coberto pelo `InRelease` assinado, acompanhado de assinatura destacada/atestação de pacote vinculada ao manifesto da release.
-4. **Proibições Absolutas de Configuração:** é estritamente proibido o uso de `apt-key`, `[trusted=yes]`, `Acquire::AllowInsecureRepositories`, `--allow-unauthenticated` ou fontes HTTP sem TLS.
+1. **Transporte e Autenticação:** exclusivamente `HTTPS` (TLS 1.3 preferencial, TLS 1.2 mínimo sem cifras fracas), com configuração em formato `DEB822` (`/etc/apt/sources.list.d/arkhe.sources`) referenciando chaveiro dedicado em `/usr/share/keyrings/arkhe-archive-keyring.gpg` via diretiva `Signed-By`:
+
+```text
+Types: deb
+URIs: https://packages.arkhe.computer/apt
+Suites: stable stable-security
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/arkhe-archive-keyring.gpg
+```
+
+2. **Topologia Canônica e Isolamento de Canais:** o repositório organiza-se em `keyrings/`, `dists/{stable,stable-security,testing,unstable}/` (`InRelease`, `Release`, `Release.gpg`, `main/binary-amd64/Packages*`) e `pool/main/`, com isolamento estrito de suites e `APT::Pin-Priority` sem promoção silenciosa entre canais.
+3. **Hierarquia de Chaves, Rotação e Revogação:** hierarquia em duas camadas com chave raiz estritamente offline (HSM/KMS air-gapped) certificando subchaves de assinatura de repositório com validade limitada (máximo 12 meses), janela de sobreposição mínima de 30 dias na rotação e certificados de revogação pré-gerados sob custódia segura; nenhum fingerprint ou digest SHA-256 fabricado pode constar neste contrato antes da cerimônia auditável de chaves.
+4. **Integridade e Assinatura de Pacotes:** cada pacote `.deb` publicado deve ter seu digest `SHA-256` (e `SHA-512` quando suportado) registrado no índice `Packages` coberto pelo `InRelease` assinado, acompanhado de assinatura destacada/atestação de pacote vinculada ao manifesto da release.
+5. **Proibições Absolutas de Configuração:** é estritamente proibido o uso de `apt-key`, `[trusted=yes]`, `Acquire::AllowInsecureRepositories`, `--allow-unauthenticated` ou fontes HTTP sem TLS.
 
 ### 3.3 Política de Atualização Autenticada e Bloqueio de Downgrade Vulnerável (`AL-I12`)
 
-1. **Validade Temporal (`Valid-Until`):** todo índice `InRelease` deve declarar cabeçalho `Date` e `Valid-Until` com janela limitada para impedir ataques de *freeze* e *replay* de metadados antigos.
+1. **Validade Temporal (`Valid-Until`):** todo índice `InRelease` deve declarar cabeçalho `Date` e `Valid-Until` com janela máxima fechada (`<= 14 dias` para `stable` e `<= 7 dias` para `stable-security`, `testing` e `unstable`) para impedir ataques de *freeze* e *replay* de metadados antigos.
 2. **Monotonicidade de Versão e Bloqueio de Downgrade:** o cliente e a política de atualização devem recusar em modo *fail-closed* qualquer transição de versão `v_nova < v_instalada` (incluindo manipulação de *epoch* ou retenção silenciosa de versão vulnerável).
 3. **Exceção Controlada de Rollback:** um retorno a versão anterior só pode ocorrer fora do fluxo automático de atualização, mediante artefato de recuperação explicitamente autenticado, justificativa registrada em trilha de auditoria e verificação de que a versão alvo não possui bloqueio ativo de segurança (CVE crítica/revogada).
 4. **Revogação de Chaves:** qualquer chave de assinatura comprometida ou expirada deve ser removida por pacote de transição autenticado ou intervenção fora de banda verificada; clientes com chaveiro expirado entram em modo *fail-closed* (recusam atualizações até renovação autenticada).

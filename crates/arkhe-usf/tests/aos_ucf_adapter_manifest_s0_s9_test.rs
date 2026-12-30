@@ -2937,3 +2937,962 @@ fn epistemic_separation_epi_001_to_007_and_determinism_det_001_to_010() {
     };
     assert_eq!(conformance_status, "CONFORMANCE_NOT_ESTABLISHED", "DET-010");
 }
+
+// =============================================================================
+// Paridade Cross-Implementation Rust vs. Python (S0–S9)
+// =============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DeterministicVerdict {
+    stage: String,
+    code: String,
+    decision: String,
+    canonical_sha256: Option<String>,
+}
+
+fn classify_s0_error(err: &str) -> (&'static str, &'static str) {
+    if err.contains("BOM UTF-8") {
+        ("S0", "S0-BOM")
+    } else if err.contains("UTF-8 inválida") {
+        ("S0", "S0-UTF8")
+    } else if err.contains("chave duplicada") {
+        ("S0", "S0-DUPLICATE-KEY")
+    } else if err.contains("Unicode NFC") {
+        ("S0", "S0-NON-NFC")
+    } else if err.contains("surrogate") {
+        ("S0", "S0-LONE-SURROGATE")
+    } else if err.contains("negativo ou -0") {
+        ("S0", "S0-NEGATIVE-OR-NEG-ZERO")
+    } else if err.contains("decimal ou notação exponencial") {
+        ("S0", "S0-FLOAT-OR-EXPONENT")
+    } else if err.contains("zero à esquerda") {
+        ("S0", "S0-LEADING-ZERO")
+    } else if err.contains("excede o máximo seguro") || err.contains("fora do intervalo u64") {
+        ("S0", "S0-INTEGER-OUT-OF-RANGE")
+    } else if err.contains("não finito") {
+        ("S0", "S0-NON-FINITE")
+    } else {
+        ("S0", "S0-SYNTAX")
+    }
+}
+
+fn classify_s1_error(err: &str) -> (&'static str, String) {
+    let code = err
+        .split(':')
+        .next()
+        .unwrap_or("META-003")
+        .trim()
+        .to_string();
+    ("S1", code)
+}
+
+fn classify_s2_error(err: &str) -> (&'static str, &'static str) {
+    if err.contains("campo obrigatório ausente") {
+        ("S2", "STR-REQUIRED")
+    } else if err.contains("additionalProperties: false") {
+        ("S2", "STR-ADDITIONAL-PROPERTY")
+    } else if err.contains("valor deve ser const") {
+        ("S2", "STR-CONST")
+    } else if err.contains("fora do enum permitido") {
+        ("S2", "STR-ENUM")
+    } else if err.contains("minLength") || err.contains("maxLength") {
+        ("S2", "STR-LENGTH")
+    } else if err.contains("timestamp")
+        || err.contains("data calendárica impossível")
+        || err.contains("mês inválido")
+        || err.contains("horário inválido")
+        || err.contains("T[0-9]{2}:[0-9]{2}:[0-9]{2}")
+    {
+        ("S2", "STR-FORMAT-DATETIME")
+    } else if err.contains("URI inválida") || err.contains("^[A-Za-z][A-Za-z0-9+.-]*:") {
+        ("S2", "STR-FORMAT-URI")
+    } else if err.contains("não corresponde ao padrão") {
+        ("S2", "STR-PATTERN")
+    } else if err.contains("< minimum") || err.contains("> maximum") {
+        ("S2", "STR-RANGE")
+    } else if err.contains("uniqueItems") {
+        ("S2", "STR-UNIQUE-ITEMS")
+    } else {
+        ("S2", "STR-TYPE")
+    }
+}
+
+fn classify_s3_s5_error(err: &str) -> (&'static str, &'static str) {
+    if err.starts_with("S3:") {
+        if err.contains("'operation_catalog'") {
+            ("S3", "SEM-002")
+        } else if err.contains("'resource_catalog'") {
+            ("S3", "SEM-003")
+        } else if err.contains("'endpoint_profiles'") {
+            ("S3", "SEM-004")
+        } else {
+            ("S3", "S3-DUPLICATE-ID")
+        }
+    } else if err.contains("SEM-016") {
+        ("S4", "SEM-016")
+    } else if err.contains("SEM-017") {
+        ("S4", "SEM-017")
+    } else if err.contains("SEM-015") {
+        ("S4", "SEM-015")
+    } else if err.contains("SEM-007") {
+        ("S4", "SEM-007")
+    } else if err.contains("SEM-010") {
+        ("S4", "SEM-010")
+    } else if err.contains("SEM-011") {
+        ("S4", "SEM-011")
+    } else if err.contains("SEM-013") {
+        ("S4", "SEM-013")
+    } else if err.contains("SEM-014") {
+        ("S4", "SEM-014")
+    } else if err.contains("SEM-019") {
+        ("S4", "SEM-019")
+    } else if err.contains("SEM-018") {
+        ("S4", "SEM-018")
+    } else if err.starts_with("S4:") {
+        ("S4", "S4-RESOURCE-ENDPOINT")
+    } else if err.contains("SEM-012") {
+        ("S5", "SEM-012")
+    } else if err.contains("SEM-020") {
+        ("S5", "SEM-020")
+    } else if err.contains("SEM-022") {
+        ("S5", "SEM-022")
+    } else if err.contains("SEM-023") {
+        ("S5", "SEM-023")
+    } else if err.contains("SEM-024") {
+        ("S5", "SEM-024")
+    } else if err.contains("SEM-026") {
+        ("S5", "SEM-026")
+    } else {
+        ("S5", "SEM-027")
+    }
+}
+
+fn classify_s6_error(err: &str) -> (&'static str, &'static str) {
+    if err.contains("ARR-003") {
+        ("S6", "ARR-003")
+    } else {
+        ("S6", "ARR-002")
+    }
+}
+
+fn classify_s7_outcome(outcome: &ValidationOutcome) -> Option<DeterministicVerdict> {
+    match outcome {
+        ValidationOutcome::Accepted => None,
+        ValidationOutcome::Indeterminate(_) => Some(DeterministicVerdict {
+            stage: "S7".to_string(),
+            code: "EXT-010".to_string(),
+            decision: "INDETERMINATE".to_string(),
+            canonical_sha256: None,
+        }),
+        ValidationOutcome::Rejected(err) => {
+            let code = if err.contains("inativo") {
+                "EXT-INACTIVE"
+            } else if err.contains("EXT-012") {
+                "EXT-012"
+            } else if err.contains("EXT-002") {
+                "EXT-002"
+            } else if err.contains("EXT-003") {
+                "EXT-003"
+            } else if err.contains("EXT-006") {
+                "EXT-006"
+            } else if err.contains("EXT-005") {
+                "EXT-005"
+            } else if err.contains("ARR-015") {
+                "ARR-015"
+            } else if err.contains("duplicata") {
+                "ARR-014"
+            } else {
+                "EXT-007"
+            };
+            Some(DeterministicVerdict {
+                stage: "S7".to_string(),
+                code: code.to_string(),
+                decision: "REJECT".to_string(),
+                canonical_sha256: None,
+            })
+        }
+    }
+}
+
+fn classify_s8_error(err: &str) -> (&'static str, &'static str) {
+    if err.contains("CRY-009") {
+        ("S8", "CRY-009")
+    } else if err.contains("CRY-010") {
+        ("S8", "CRY-010")
+    } else if err.contains("CRY-011") {
+        ("S8", "CRY-011")
+    } else if err.contains("CRY-012") {
+        ("S8", "CRY-012")
+    } else if err.contains("CRY-007") {
+        ("S8", "CRY-007")
+    } else if err.contains("não autorizado") {
+        ("S8", "CRY-004")
+    } else {
+        ("S8", "CRY-SIG-INVALID")
+    }
+}
+
+fn evaluate_manifest_s0_s9_rust(
+    raw_bytes: &[u8],
+    compiled: &CompiledDraft202012Schema,
+    registry: Option<&ExtensionRegistry>,
+    require_canonical_order: bool,
+) -> DeterministicVerdict {
+    let manifest = match StrictJsonParser::parse_root_object(raw_bytes) {
+        Ok(val) => val,
+        Err(err) => {
+            let (stage, code) = classify_s0_error(&err);
+            return DeterministicVerdict {
+                stage: stage.to_string(),
+                code: code.to_string(),
+                decision: "REJECT".to_string(),
+                canonical_sha256: None,
+            };
+        }
+    };
+    if let Err(err) = compiled.validate_instance(&manifest) {
+        let (stage, code) = classify_s2_error(&err);
+        return DeterministicVerdict {
+            stage: stage.to_string(),
+            code: code.to_string(),
+            decision: "REJECT".to_string(),
+            canonical_sha256: None,
+        };
+    }
+    if let Err(err) = validate_semantics_s3_s5(&manifest) {
+        let (stage, code) = classify_s3_s5_error(&err);
+        return DeterministicVerdict {
+            stage: stage.to_string(),
+            code: code.to_string(),
+            decision: "REJECT".to_string(),
+            canonical_sha256: None,
+        };
+    }
+    if let Err(err) = validate_arrays_s6(&manifest, require_canonical_order) {
+        let (stage, code) = classify_s6_error(&err);
+        return DeterministicVerdict {
+            stage: stage.to_string(),
+            code: code.to_string(),
+            decision: "REJECT".to_string(),
+            canonical_sha256: None,
+        };
+    }
+    if let Some(reg) = registry {
+        if let Some(verdict) = classify_s7_outcome(&reg.validate_extensions(&manifest)) {
+            return verdict;
+        }
+    } else if !manifest["extensions"].as_object().unwrap().is_empty() {
+        return DeterministicVerdict {
+            stage: "S7".to_string(),
+            code: "EXT-INACTIVE".to_string(),
+            decision: "REJECT".to_string(),
+            canonical_sha256: None,
+        };
+    }
+    let sig_profile = manifest["adapter_identity"]["signature_profile"]
+        .as_str()
+        .unwrap_or("");
+    if let Err(err) = CryptoProfile::parse_strict(sig_profile) {
+        let (stage, code) = classify_s8_error(&err);
+        return DeterministicVerdict {
+            stage: stage.to_string(),
+            code: code.to_string(),
+            decision: "REJECT".to_string(),
+            canonical_sha256: None,
+        };
+    }
+
+    let normalized = normalize_manifest_sets_preserving_sequences(&manifest);
+    let canon_str = arkhe_usf::canonical::canonical_jcs_string(&normalized)
+        .expect("canonicalização JCS em Rust deve suceder em manifesto válido");
+    let sha = hex::encode(Sha256::digest(canon_str.as_bytes()));
+    DeterministicVerdict {
+        stage: "S9".to_string(),
+        code: "OK_S0_S9_CANONICAL_ELIGIBLE".to_string(),
+        decision: "ALLOW".to_string(),
+        canonical_sha256: Some(sha),
+    }
+}
+
+fn parse_py_verdict(val: &Value) -> DeterministicVerdict {
+    DeterministicVerdict {
+        stage: val["stage"].as_str().expect("stage").to_string(),
+        code: val["code"].as_str().expect("code").to_string(),
+        decision: val["decision"].as_str().expect("decision").to_string(),
+        canonical_sha256: val["canonical_sha256"].as_str().map(str::to_string),
+    }
+}
+
+fn run_python_s0_s9(args: &[&str], stdin_bytes: &[u8]) -> std::process::Output {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("resolver raiz do repositório");
+    let script = root.join("tools/scripts/verify_aos_ucf_s0_s9.py");
+    assert!(
+        script.is_file(),
+        "verificador Python obrigatório ausente em {}",
+        script.display()
+    );
+
+    let mut child = Command::new("python3")
+        .arg("-O")
+        .arg(&script)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("executar python3 -O tools/scripts/verify_aos_ucf_s0_s9.py");
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(stdin_bytes)
+            .expect("escrever entrada stdin para verificador Python");
+    }
+    child
+        .wait_with_output()
+        .expect("aguardar término do verificador Python")
+}
+
+#[test]
+fn cross_implementation_rust_python_s0_s9_parity() {
+    let raw_schema = load_ucf_schema_raw();
+    let compiled = CompiledDraft202012Schema::compile(&raw_schema).unwrap();
+    let valid = in_memory_valid_manifest();
+    let valid_bytes = serde_json::to_vec(&valid).unwrap();
+    let rust_valid_verdict = evaluate_manifest_s0_s9_rust(&valid_bytes, &compiled, None, true);
+    assert_eq!(rust_valid_verdict.decision, "ALLOW");
+
+    // 1. Execução standalone (`python3 -O tools/scripts/verify_aos_ucf_s0_s9.py`) retorna exit code 0 e mesmo canonical_sha256
+    let self_out = run_python_s0_s9(&[], b"");
+    assert_eq!(
+        self_out.status.code(),
+        Some(0),
+        "verify_aos_ucf_s0_s9.py falhou:\nstdout={}\nstderr={}",
+        String::from_utf8_lossy(&self_out.stdout),
+        String::from_utf8_lossy(&self_out.stderr)
+    );
+    let self_json: Value =
+        serde_json::from_slice(&self_out.stdout).expect("saída JSON determinística");
+    assert_eq!(
+        parse_py_verdict(&self_json),
+        rust_valid_verdict,
+        "paridade standalone S0–S9 divergente entre Rust e Python"
+    );
+
+    // 2. Execução direta `--mode eval-manifest` para vetor válido (exit 0) e vetores negativos (exit 1)
+    let eval_ok = run_python_s0_s9(
+        &["--mode", "eval-manifest", "--require-canonical-order"],
+        &valid_bytes,
+    );
+    assert_eq!(eval_ok.status.code(), Some(0));
+    let eval_ok_json: Value = serde_json::from_slice(&eval_ok.stdout).unwrap();
+    assert_eq!(parse_py_verdict(&eval_ok_json), rust_valid_verdict);
+
+    let mut sem024 = valid.clone();
+    sem024["capability_requirements"][1]["delegation_allowed"] = json!(false);
+    sem024["capability_requirements"][1]["max_delegation_depth"] = json!(2);
+    let sem024_bytes = serde_json::to_vec(&sem024).unwrap();
+    let eval_sem024 = run_python_s0_s9(&["--mode", "eval-manifest"], &sem024_bytes);
+    assert_eq!(
+        eval_sem024.status.code(),
+        Some(1),
+        "SEM-024 deve retornar código de saída 1 (REJECT)"
+    );
+    let eval_sem024_json: Value = serde_json::from_slice(&eval_sem024.stdout).unwrap();
+    assert_eq!(
+        parse_py_verdict(&eval_sem024_json),
+        evaluate_manifest_s0_s9_rust(&sem024_bytes, &compiled, None, false)
+    );
+
+    // 3. Lote abrangente S0–S9 comparando Rust vs. Python em todos os vetores positivos e negativos
+    let digest_v1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let digest_v2 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let digest_bad = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+
+    let mut rust_entries = BTreeMap::new();
+    let mut tags_sem = BTreeMap::new();
+    tags_sem.insert("tags".to_string(), ArraySemantics::Set);
+    rust_entries.insert(
+        ("com.arkhe.telemetry".to_string(), "1.0.0".to_string()),
+        RegisteredExtensionSchema {
+            schema_valid: true,
+            schema_digest: digest_v1.to_string(),
+            allow_additional_properties: false,
+            allowed_fields: ["events", "tags"].into_iter().map(str::to_string).collect(),
+            array_semantics: tags_sem,
+        },
+    );
+    rust_entries.insert(
+        ("com.arkhe.telemetry".to_string(), "2.0.0".to_string()),
+        RegisteredExtensionSchema {
+            schema_valid: true,
+            schema_digest: digest_v2.to_string(),
+            allow_additional_properties: true,
+            allowed_fields: ["events"].into_iter().map(str::to_string).collect(),
+            array_semantics: BTreeMap::new(),
+        },
+    );
+    rust_entries.insert(
+        ("com.arkhe.broken".to_string(), "1.0.0".to_string()),
+        RegisteredExtensionSchema {
+            schema_valid: false,
+            schema_digest: digest_bad.to_string(),
+            allow_additional_properties: false,
+            allowed_fields: BTreeSet::new(),
+            array_semantics: BTreeMap::new(),
+        },
+    );
+    let rust_registry = ExtensionRegistry {
+        version: "2026.12.1".to_string(),
+        registry_digest: "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            .to_string(),
+        active: true,
+        available: true,
+        entries: rust_entries,
+    };
+    let py_registry = json!({
+        "active": true,
+        "available": true,
+        "entries": [
+            {
+                "namespace": "com.arkhe.telemetry",
+                "version": "1.0.0",
+                "schema_valid": true,
+                "schema_digest": digest_v1,
+                "allow_additional_properties": false,
+                "allowed_fields": ["events", "tags"],
+                "array_semantics": { "tags": "set" }
+            },
+            {
+                "namespace": "com.arkhe.telemetry",
+                "version": "2.0.0",
+                "schema_valid": true,
+                "schema_digest": digest_v2,
+                "allow_additional_properties": true,
+                "allowed_fields": ["events"],
+                "array_semantics": {}
+            },
+            {
+                "namespace": "com.arkhe.broken",
+                "version": "1.0.0",
+                "schema_valid": false,
+                "schema_digest": digest_bad,
+                "allow_additional_properties": false,
+                "allowed_fields": [],
+                "array_semantics": {}
+            }
+        ]
+    });
+
+    let mut batch_cases: Vec<Value> = Vec::new();
+    let mut expected_by_id: BTreeMap<String, DeterministicVerdict> = BTreeMap::new();
+
+    // Helper para casos de manifesto (bytes brutos)
+    let mut push_raw_manifest = |id: &str, raw: &[u8]| {
+        let expected = evaluate_manifest_s0_s9_rust(raw, &compiled, None, false);
+        expected_by_id.insert(id.to_string(), expected);
+        batch_cases.push(json!({
+            "id": id,
+            "kind": "manifest",
+            "raw_hex": hex::encode(raw),
+            "require_canonical_order": false
+        }));
+    };
+
+    // S0 negativos
+    push_raw_manifest("S0-BOM", b"\xEF\xBB\xBF{}");
+    push_raw_manifest("S0-UTF8", b"{\xFF}");
+    push_raw_manifest("S0-DUP-KEY", br#"{"a": 1, "a": 2}"#);
+    push_raw_manifest("S0-NON-NFC", "{\"k\": \"e\u{0301}\"}".as_bytes());
+    push_raw_manifest("S0-FLOAT", br#"{"a": 1.5}"#);
+    push_raw_manifest("S0-EXP", br#"{"a": 1e3}"#);
+    push_raw_manifest("S0-NEG0", br#"{"a": -0}"#);
+    push_raw_manifest("S0-NAN", br#"{"a": NaN}"#);
+    push_raw_manifest("S0-INF", br#"{"a": Infinity}"#);
+    push_raw_manifest("S0-LEAD0", br#"{"a": 01}"#);
+    push_raw_manifest("S0-UNSAFE-INT", br#"{"a": 9007199254740992}"#);
+    push_raw_manifest("DET-005-SYNTAX", b"{broken");
+
+    // S1 (META-001..012)
+    let mut push_schema_case = |id: &str, schema_str: String| {
+        let expected = match CompiledDraft202012Schema::compile(&schema_str) {
+            Ok(_) => DeterministicVerdict {
+                stage: "S1".to_string(),
+                code: "OK_SCHEMA_VALID".to_string(),
+                decision: "ALLOW".to_string(),
+                canonical_sha256: None,
+            },
+            Err(err) => {
+                let (stage, code) = classify_s1_error(&err);
+                DeterministicVerdict {
+                    stage: stage.to_string(),
+                    code,
+                    decision: "REJECT".to_string(),
+                    canonical_sha256: None,
+                }
+            }
+        };
+        expected_by_id.insert(id.to_string(), expected);
+        batch_cases.push(json!({
+            "id": id,
+            "kind": "schema",
+            "raw_schema": schema_str
+        }));
+    };
+    push_schema_case("META-VALID", raw_schema.clone());
+    push_schema_case("META-003", "{invalid".to_string());
+    let mut s_meta1: Value = serde_json::from_str(&raw_schema).unwrap();
+    s_meta1["$schema"] = json!("http://json-schema.org/draft-07/schema#");
+    push_schema_case("META-001", serde_json::to_string(&s_meta1).unwrap());
+    let mut s_meta8: Value = serde_json::from_str(&raw_schema).unwrap();
+    s_meta8["$vocabulary"][FORMAT_ASSERTION_VOCAB] = json!(false);
+    push_schema_case("META-008", serde_json::to_string(&s_meta8).unwrap());
+    let mut s_meta6: Value = serde_json::from_str(&raw_schema).unwrap();
+    s_meta6["$defs"]["signatureProfile"]["enum"] = json!(["ED25519"]);
+    push_schema_case("META-006", serde_json::to_string(&s_meta6).unwrap());
+    let mut s_meta9: Value = serde_json::from_str(&raw_schema).unwrap();
+    s_meta9["properties"]["contract_version"]["const"] = json!("0.2.0");
+    push_schema_case("META-009", serde_json::to_string(&s_meta9).unwrap());
+
+    // S2 (STR-011..028 defs)
+    let mut push_def_case = |id: &str, def_name: &str, val: Value| {
+        let expected = match compiled.validate_def(def_name, &val) {
+            Ok(()) => DeterministicVerdict {
+                stage: "S2".to_string(),
+                code: "OK_DEF_VALID".to_string(),
+                decision: "ALLOW".to_string(),
+                canonical_sha256: None,
+            },
+            Err(err) => {
+                let (stage, code) = classify_s2_error(&err);
+                DeterministicVerdict {
+                    stage: stage.to_string(),
+                    code: code.to_string(),
+                    decision: "REJECT".to_string(),
+                    canonical_sha256: None,
+                }
+            }
+        };
+        expected_by_id.insert(id.to_string(), expected);
+        batch_cases.push(json!({
+            "id": id,
+            "kind": "def",
+            "def_name": def_name,
+            "value": val
+        }));
+    };
+    push_def_case("STR-011", "identifier", json!("A_VALID.ID:01-X"));
+    push_def_case("STR-012", "identifier", json!(""));
+    push_def_case("STR-013", "identifier", json!("BAD ID"));
+    push_def_case(
+        "STR-014",
+        "identifier",
+        json!(format!("A{}", "X".repeat(128))),
+    );
+    push_def_case("STR-015", "safeInteger", json!(0));
+    push_def_case("STR-016", "safeInteger", json!(MAX_SAFE_INTEGER));
+    push_def_case("STR-017", "safeInteger", json!(MAX_SAFE_INTEGER + 1));
+    push_def_case("STR-018", "safeInteger", json!(-1));
+    push_def_case("STR-023", "timestamp", json!("2026-12-29T17:56:41Z"));
+    push_def_case(
+        "STR-023-LEAP",
+        "timestamp",
+        json!("2024-02-29T23:59:59.123Z"),
+    );
+    push_def_case("STR-024", "timestamp", json!("2026-12-29T17:56:41+00:00"));
+    push_def_case("STR-025-FEB30", "timestamp", json!("2026-02-30T00:00:00Z"));
+    push_def_case(
+        "STR-025-NONLEAP",
+        "timestamp",
+        json!("2026-02-29T00:00:00Z"),
+    );
+    push_def_case(
+        "STR-026",
+        "uri",
+        json!("https://arkhe.computer/schemas/ucf"),
+    );
+    push_def_case("STR-027", "uri", json!("/relative/path/schema.json"));
+    push_def_case("STR-028-SPACE", "uri", json!("https://bad host/path"));
+    push_def_case("STR-028-EMPTY", "uri", json!("https://"));
+
+    // Helper para casos de manifesto estruturado (S2–S9)
+    let mut push_manifest_case =
+        |id: &str, m: Value, reg: Option<(&ExtensionRegistry, &Value)>, req_order: bool| {
+            let bytes = serde_json::to_vec(&m).unwrap();
+            let expected =
+                evaluate_manifest_s0_s9_rust(&bytes, &compiled, reg.map(|(r, _)| r), req_order);
+            expected_by_id.insert(id.to_string(), expected);
+            batch_cases.push(json!({
+                "id": id,
+                "kind": "manifest",
+                "manifest": m,
+                "extension_registry": reg.map(|(_, pj)| pj.clone()),
+                "require_canonical_order": req_order
+            }));
+        };
+
+    // S2 estruturais + S3–S5 semânticos + S6 arrays + S9 determinismo
+    push_manifest_case("STR-001-VALID", valid.clone(), None, true);
+
+    let mut m = valid.clone();
+    m.as_object_mut().unwrap().remove("manifest_id");
+    push_manifest_case("STR-002", m, None, false);
+
+    let mut m = valid.clone();
+    m["unexpected_root_field"] = json!(true);
+    push_manifest_case("STR-004", m, None, false);
+
+    let mut m = valid.clone();
+    m["resource_limits"]["max_connections"] = json!("16");
+    push_manifest_case("STR-009", m, None, false);
+
+    let mut m = valid.clone();
+    m["contract_version"] = json!("0.2.0");
+    push_manifest_case("STR-010", m, None, false);
+
+    let mut m = valid.clone();
+    let dup_op = m["operation_catalog"][0].clone();
+    m["operation_catalog"].as_array_mut().unwrap().push(dup_op);
+    push_manifest_case("SEM-002", m, None, false);
+
+    let mut m = valid.clone();
+    let dup_res = m["resource_catalog"][0].clone();
+    m["resource_catalog"].as_array_mut().unwrap().push(dup_res);
+    push_manifest_case("SEM-003", m, None, false);
+
+    let mut m = valid.clone();
+    let dup_ep = m["endpoint_profiles"][0].clone();
+    m["endpoint_profiles"].as_array_mut().unwrap().push(dup_ep);
+    push_manifest_case("SEM-004", m, None, false);
+
+    let mut m = valid.clone();
+    m["declared_constraints"][0]["constraint_id"] = json!("RES.ITEMS");
+    push_manifest_case("SEM-005-ALLOWED", m, None, false);
+
+    let mut m = valid.clone();
+    m["operation_catalog"][0]["resource_ids"] = json!(["RES.MISSING"]);
+    push_manifest_case("SEM-007", m, None, false);
+
+    let mut m = valid.clone();
+    m["operation_catalog"][0]["risk_profile_id"] = json!("RISK.WRITE.MATERIAL");
+    push_manifest_case("SEM-012", m, None, false);
+
+    let mut m = valid.clone();
+    m["endpoint_profiles"][0]["protocol_binding_ids"] = json!(["PROTO.MISSING"]);
+    push_manifest_case("SEM-016", m, None, false);
+
+    let mut m = valid.clone();
+    m["recovery_profile"]["status_query_operation_id"] = json!("OP.ITEM.WRITE");
+    push_manifest_case("SEM-020", m, None, false);
+
+    let mut m = valid.clone();
+    m["capability_requirements"][0]["required_actions"] = json!(["DELETE"]);
+    push_manifest_case("SEM-022", m, None, false);
+
+    let mut m = valid.clone();
+    m["capability_requirements"][0]["resource_scope"] = json!(["RES.OTHER"]);
+    push_manifest_case("SEM-023", m, None, false);
+
+    push_manifest_case("SEM-024", sem024, None, false);
+
+    let mut m = valid.clone();
+    m["operation_catalog"][0]["timeout_ms"] = json!(120_000);
+    push_manifest_case("SEM-026", m, None, false);
+
+    let mut m = valid.clone();
+    m["capability_requirements"][1]["approval_requirements"] = json!([]);
+    push_manifest_case("SEM-027", m, None, false);
+
+    let mut m = valid.clone();
+    m["recovery_profile"]["timeout_outcome"] = json!("FAILED");
+    push_manifest_case("SEM-029", m, None, false);
+
+    let mut m = valid.clone();
+    m["recovery_profile"]["reconciliation_required"] = json!(false);
+    push_manifest_case("SEM-034-ALLOWED", m, None, false);
+
+    let mut m = valid.clone();
+    m["identity_profiles"][0]["evidence_refs"] = json!([
+        "https://arkhe.computer/evidence/id-01",
+        "https://arkhe.computer/evidence/id-01"
+    ]);
+    push_manifest_case("ARR-002-DUP", m, None, false);
+
+    let mut m = valid.clone();
+    m["adapter_identity"]["supported_platforms"] = json!(["linux-x86_64", "linux-aarch64"]);
+    push_manifest_case("ARR-003-UNSORTED", m, None, true);
+
+    let mut m = valid.clone();
+    m["operation_catalog"].as_array_mut().unwrap().reverse();
+    m["identity_profiles"][0]["evidence_refs"] = json!([
+        "https://arkhe.computer/evidence/id-02",
+        "https://arkhe.computer/evidence/id-01"
+    ]);
+    push_manifest_case("ARR-004-REORDERED-SET", m, None, false);
+
+    let mut m = valid.clone();
+    m["operation_catalog"][1]["side_effects"] = json!(["audit.write.logged", "state.mutated"]);
+    push_manifest_case("ARR-010-SEQ-REVERSED", m, None, true);
+
+    // S7 (EXT-001..012, ARR-013..016)
+    let mut ext_ok = valid.clone();
+    ext_ok["extensions"]["com.arkhe.telemetry"] = json!({
+        "extension_version": "1.0.0",
+        "schema_digest": digest_v1,
+        "data": { "events": ["z", "a", "z"], "tags": ["t1", "t2"] }
+    });
+    push_manifest_case(
+        "EXT-001-VALID",
+        ext_ok.clone(),
+        Some((&rust_registry, &py_registry)),
+        false,
+    );
+    push_manifest_case("EXT-INACTIVE", ext_ok.clone(), None, false);
+
+    let mut ext_unreg = valid.clone();
+    ext_unreg["extensions"]["org.unregistered.ext"] = json!({
+        "extension_version": "1.0.0",
+        "schema_digest": digest_v1,
+        "data": {}
+    });
+    push_manifest_case(
+        "EXT-002",
+        ext_unreg,
+        Some((&rust_registry, &py_registry)),
+        false,
+    );
+
+    let mut ext_ver = ext_ok.clone();
+    ext_ver["extensions"]["com.arkhe.telemetry"]["extension_version"] = json!("9.9.9");
+    push_manifest_case(
+        "EXT-003",
+        ext_ver,
+        Some((&rust_registry, &py_registry)),
+        false,
+    );
+
+    let mut ext_dig = ext_ok.clone();
+    ext_dig["extensions"]["com.arkhe.telemetry"]["schema_digest"] = json!(digest_v2);
+    push_manifest_case(
+        "EXT-005",
+        ext_dig,
+        Some((&rust_registry, &py_registry)),
+        false,
+    );
+
+    let mut ext_broken = valid.clone();
+    ext_broken["extensions"]["com.arkhe.broken"] = json!({
+        "extension_version": "1.0.0",
+        "schema_digest": digest_bad,
+        "data": {}
+    });
+    push_manifest_case(
+        "EXT-006",
+        ext_broken,
+        Some((&rust_registry, &py_registry)),
+        false,
+    );
+
+    let mut ext_extra = ext_ok.clone();
+    ext_extra["extensions"]["com.arkhe.telemetry"]["data"]["extra"] = json!(1);
+    push_manifest_case(
+        "EXT-007",
+        ext_extra,
+        Some((&rust_registry, &py_registry)),
+        false,
+    );
+
+    let mut ext_v2 = valid.clone();
+    ext_v2["extensions"]["com.arkhe.telemetry"] = json!({
+        "extension_version": "2.0.0",
+        "schema_digest": digest_v2,
+        "data": { "events": ["a"], "extra": 1 }
+    });
+    push_manifest_case(
+        "EXT-008-V2-VALID",
+        ext_v2,
+        Some((&rust_registry, &py_registry)),
+        false,
+    );
+
+    let mut offline_rust = rust_registry.clone();
+    offline_rust.available = false;
+    let mut offline_py = py_registry.clone();
+    offline_py["available"] = json!(false);
+    push_manifest_case(
+        "EXT-010-INDETERMINATE",
+        ext_ok.clone(),
+        Some((&offline_rust, &offline_py)),
+        false,
+    );
+
+    let mut ext_set_dup = ext_ok.clone();
+    ext_set_dup["extensions"]["com.arkhe.telemetry"]["data"]["tags"] = json!(["t1", "t1"]);
+    push_manifest_case(
+        "ARR-014-EXT-SET-DUP",
+        ext_set_dup,
+        Some((&rust_registry, &py_registry)),
+        false,
+    );
+
+    let mut ext_override = ext_ok;
+    ext_override["extensions"]["com.arkhe.telemetry"]["data"]["$array_semantics_override"] =
+        json!({"tags": "sequence"});
+    push_manifest_case(
+        "ARR-015-EXT-OVERRIDE",
+        ext_override,
+        Some((&rust_registry, &py_registry)),
+        false,
+    );
+
+    // S8 (CRY-001..012)
+    let hybrid_key = SigningKeyRecord {
+        profile: CryptoProfile::HybridEd25519MlDsa65,
+        revoked: false,
+        valid_from_epoch_s: 1_700_000_000,
+        valid_until_epoch_s: 1_900_000_000,
+        purpose_manifest_signing: true,
+    };
+    let mut push_crypto_case =
+        |id: &str, profile: &str, key: &SigningKeyRecord, now: u64, ed_ok: bool, ml_ok: bool| {
+            let expected = match validate_crypto_key_s8(profile, key, now, ed_ok, ml_ok) {
+                Ok(_) => DeterministicVerdict {
+                    stage: "S8".to_string(),
+                    code: "OK_CRYPTO_VALID".to_string(),
+                    decision: "ALLOW".to_string(),
+                    canonical_sha256: None,
+                },
+                Err(err) => {
+                    let (stage, code) = classify_s8_error(&err);
+                    DeterministicVerdict {
+                        stage: stage.to_string(),
+                        code: code.to_string(),
+                        decision: "REJECT".to_string(),
+                        canonical_sha256: None,
+                    }
+                }
+            };
+            expected_by_id.insert(id.to_string(), expected);
+            batch_cases.push(json!({
+                "id": id,
+                "kind": "crypto",
+                "profile": profile,
+                "key": {
+                    "profile": key.profile.as_str(),
+                    "revoked": key.revoked,
+                    "valid_from_epoch_s": key.valid_from_epoch_s,
+                    "valid_until_epoch_s": key.valid_until_epoch_s,
+                    "purpose_manifest_signing": key.purpose_manifest_signing
+                },
+                "now_epoch_s": now,
+                "ed25519_sig_valid": ed_ok,
+                "ml_dsa_65_sig_valid": ml_ok
+            }));
+        };
+    push_crypto_case(
+        "CRY-008-HYBRID-OK",
+        "HYBRID_ED25519_ML_DSA_65",
+        &hybrid_key,
+        1_800_000_000,
+        true,
+        true,
+    );
+    push_crypto_case(
+        "CRY-004-ALIAS",
+        "EdDSA",
+        &hybrid_key,
+        1_800_000_000,
+        true,
+        true,
+    );
+    push_crypto_case(
+        "CRY-007-MISSING-ML",
+        "HYBRID_ED25519_ML_DSA_65",
+        &hybrid_key,
+        1_800_000_000,
+        true,
+        false,
+    );
+    push_crypto_case(
+        "CRY-009-MISMATCH",
+        "ED25519",
+        &hybrid_key,
+        1_800_000_000,
+        true,
+        true,
+    );
+    let mut revoked_key = hybrid_key.clone();
+    revoked_key.revoked = true;
+    push_crypto_case(
+        "CRY-010-REVOKED",
+        "HYBRID_ED25519_ML_DSA_65",
+        &revoked_key,
+        1_800_000_000,
+        true,
+        true,
+    );
+    push_crypto_case(
+        "CRY-011-EXPIRED",
+        "HYBRID_ED25519_ML_DSA_65",
+        &hybrid_key,
+        1_950_000_000,
+        true,
+        true,
+    );
+    let mut wrong_purpose = hybrid_key;
+    wrong_purpose.purpose_manifest_signing = false;
+    push_crypto_case(
+        "CRY-012-PURPOSE",
+        "HYBRID_ED25519_ML_DSA_65",
+        &wrong_purpose,
+        1_800_000_000,
+        true,
+        true,
+    );
+
+    let batch_bytes = serde_json::to_vec(&batch_cases).unwrap();
+    let batch_out = run_python_s0_s9(&["--mode", "eval-batch"], &batch_bytes);
+    assert_eq!(
+        batch_out.status.code(),
+        Some(0),
+        "eval-batch falhou:\nstdout={}\nstderr={}",
+        String::from_utf8_lossy(&batch_out.stdout),
+        String::from_utf8_lossy(&batch_out.stderr)
+    );
+    let py_results: Vec<Value> =
+        serde_json::from_slice(&batch_out.stdout).expect("saída JSON do lote S0–S9 deve ser array");
+    assert_eq!(
+        py_results.len(),
+        expected_by_id.len(),
+        "quantidade de vereditos Python deve igualar lote Rust"
+    );
+
+    for py_item in &py_results {
+        let id = py_item["id"].as_str().expect("id");
+        let py_verdict = parse_py_verdict(py_item);
+        let rust_verdict = expected_by_id
+            .get(id)
+            .unwrap_or_else(|| panic!("id inesperado '{id}' na resposta Python"));
+        assert_eq!(
+            &py_verdict, rust_verdict,
+            "divergência Rust vs. Python no caso '{id}'"
+        );
+    }
+
+    // Confirma que ARR-004 (conjuntos reordenados) gera exatamente o mesmo canonical_sha256 do válido em ambos motores
+    assert_eq!(
+        expected_by_id["ARR-004-REORDERED-SET"].canonical_sha256,
+        expected_by_id["STR-001-VALID"].canonical_sha256,
+        "ARR-004: conjuntos reordenados devem produzir mesmo canonical_sha256"
+    );
+    // Confirma que ARR-010 (sequência invertida) gera canonical_sha256 distinto em ambos motores
+    assert_ne!(
+        expected_by_id["ARR-010-SEQ-REVERSED"].canonical_sha256,
+        expected_by_id["STR-001-VALID"].canonical_sha256,
+        "ARR-010: sequência invertida deve produzir canonical_sha256 distinto"
+    );
+}

@@ -1,0 +1,378 @@
+"""Suíte consumidora fail-closed para docs/contracts/kernel-open-decisions-register-v0.1.json.
+
+Verifica paridade 1:1 entre o registro consolidado de decisões abertas de kernel
+(`D01–D15`, `ADR-KSB-001..015`, `AK-PD-01..15` e trilha `KDOC-09..16`) e os três contratos
+fontes:
+- `docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md`
+- `docs/contracts/kernel-security-baseline-v0.1.json`
+- `docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md`
+
+Coberto automaticamente por `.github/workflows/contracts-guard.yml` via glob `test_kernel*.py`.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+REGISTER_REL_PATH = Path("docs/contracts/kernel-open-decisions-register-v0.1.json")
+THREAT_MODEL_REL_PATH = Path("docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md")
+SECURITY_BASELINE_REL_PATH = Path("docs/contracts/kernel-security-baseline-v0.1.json")
+UNIFIED_TREE_REL_PATH = Path("docs/contracts/ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md")
+
+EXPECTED_DECISION_IDS: tuple[str, ...] = tuple(f"D{i:02d}" for i in range(1, 16))
+EXPECTED_ADR_IDS: tuple[str, ...] = tuple(f"ADR-KSB-{i:03d}" for i in range(1, 16))
+EXPECTED_BLOCKER_IDS: tuple[str, ...] = tuple(f"KSB-B{i:02d}" for i in range(1, 16))
+EXPECTED_AK_PD_IDS: tuple[str, ...] = tuple(f"AK-PD-{i:02d}" for i in range(1, 16))
+EXPECTED_KDOC_TRACK_IDS: tuple[str, ...] = tuple(f"KDOC-{i:02d}" for i in range(9, 17))
+
+REQUIRED_LOCKS: dict[str, str] = {
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "PRODUCTION_CONFIG": "NOT_GENERATED",
+    "BUILD": "NOT_AUTHORIZED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "FREEZE": "NOT_AUTHORIZED",
+}
+
+REQUIRED_LOCK_TOKENS: tuple[str, ...] = (
+    "IMPLEMENTATION = NOT_AUTHORIZED",
+    "PRODUCTION_CONFIG = NOT_GENERATED",
+    "BUILD = NOT_AUTHORIZED",
+    "TESTS = NOT_RUN",
+    "HOMOLOGATION = NOT_ESTABLISHED",
+    "FREEZE = NOT_AUTHORIZED",
+)
+
+FORBIDDEN_TEXT_TOKENS: tuple[str, ...] = (
+    "IMPLEMENTATION = AUTHORIZED",
+    "PRODUCTION_CONFIG = GENERATED",
+    "BUILD = AUTHORIZED",
+    "FREEZE = AUTHORIZED",
+    "Kernel Arkhe",
+    "Arkhe Kernel",
+)
+
+
+def _extract_threat_model_decisions(content: str) -> set[str]:
+    """Extrai os identificadores D01..D15 da tabela de decisões abertas do Threat Model."""
+    return set(re.findall(r"^\|\s*`(D\d{2})`\s*\|", content, flags=re.MULTILINE))
+
+
+def _extract_unified_tree_platform_decisions(content: str) -> set[str]:
+    """Extrai os identificadores AK-PD-01..15 em estado PENDING da árvore unificada."""
+    return set(
+        re.findall(
+            r"^\|\s*`(AK-PD-\d{2})`\s*\|[^\n]*\|\s*`PENDING`\s*\|",
+            content,
+            flags=re.MULTILINE,
+        )
+    )
+
+
+def _extract_unified_tree_kdoc_track(content: str) -> dict[str, str]:
+    """Extrai o mapeamento KDOC-09..16 -> artefato canônico da árvore unificada."""
+    matches = re.findall(
+        r"^\|\s*`(KDOC-(?:09|1[0-6]))`\s*\|\s*[^|]+\|\s*`([^`]+)`\s*\|",
+        content,
+        flags=re.MULTILINE,
+    )
+    return dict(matches)
+
+
+def validate_kernel_open_decisions_register(repo_root: Path) -> None:
+    """Valida em modo fail-closed o registro consolidado de decisões abertas de kernel."""
+    register_path = repo_root / REGISTER_REL_PATH
+    threat_model_path = repo_root / THREAT_MODEL_REL_PATH
+    baseline_path = repo_root / SECURITY_BASELINE_REL_PATH
+    unified_tree_path = repo_root / UNIFIED_TREE_REL_PATH
+
+    for label, path in (
+        ("registro de decisões abertas", register_path),
+        ("threat model do kernel", threat_model_path),
+        ("security baseline JSON", baseline_path),
+        ("árvore unificada de fontes", unified_tree_path),
+    ):
+        if not path.is_file():
+            raise ValueError(
+                f"FAIL_CLOSED: artefato obrigatório ausente ({label}): "
+                f"{path.relative_to(repo_root).as_posix()}"
+            )
+
+    raw_register = register_path.read_text(encoding="utf-8")
+    register: dict[str, Any] = json.loads(raw_register)
+    threat_model_text = threat_model_path.read_text(encoding="utf-8")
+    baseline: dict[str, Any] = json.loads(baseline_path.read_text(encoding="utf-8"))
+    unified_tree_text = unified_tree_path.read_text(encoding="utf-8")
+
+    errors: list[str] = []
+
+    for dot_config in (repo_root / ".config", repo_root / "docs" / "contracts" / ".config"):
+        if dot_config.exists():
+            errors.append(
+                f"arquivo .config de produção proibido detectado: "
+                f"{dot_config.relative_to(repo_root).as_posix()}"
+            )
+
+    for forbidden in FORBIDDEN_TEXT_TOKENS:
+        if forbidden in raw_register:
+            errors.append(f"alegação ou termo proibido detectado no registro: {forbidden}")
+
+    if register.get("schema_version") != "aos.kernel.open.decisions.register.v0.1":
+        errors.append(f"schema_version inválido: {register.get('schema_version')!r}")
+    if register.get("substrate") != "ARKHE-OS / LINUX-KERNEL-SUBSTRATE":
+        errors.append(f"substrate inválido: {register.get('substrate')!r}")
+    if register.get("hardware_selection_status") != "NOT_SELECTED":
+        errors.append("hardware_selection_status deve permanecer NOT_SELECTED")
+
+    locks = register.get("locks")
+    if not isinstance(locks, dict):
+        errors.append("objeto obrigatório 'locks' ausente")
+    else:
+        for key, expected_val in REQUIRED_LOCKS.items():
+            if locks.get(key) != expected_val:
+                errors.append(
+                    f"trava obrigatória violada em locks.{key}: "
+                    f"esperado {expected_val!r}, obtido {locks.get(key)!r}"
+                )
+
+    lock_tokens = register.get("lock_tokens")
+    if not isinstance(lock_tokens, list):
+        errors.append("lista obrigatória 'lock_tokens' ausente")
+    else:
+        for token in REQUIRED_LOCK_TOKENS:
+            if token not in lock_tokens:
+                errors.append(f"token de trava obrigatório ausente em lock_tokens: {token}")
+
+    decisions = register.get("decisions")
+    if not isinstance(decisions, list) or len(decisions) != 15:
+        errors.append("exatamente 15 decisões abertas (D01–D15) são obrigatórias")
+        decisions = []
+
+    seen_decisions: list[str] = []
+    seen_adrs: list[str] = []
+    seen_blockers: list[str] = []
+    seen_ak_pds: list[str] = []
+
+    baseline_adrs = {
+        entry["id"]: (entry["decision_ref"], entry["blocker_ref"], entry["status"])
+        for entry in baseline.get("pending_adrs", [])
+        if isinstance(entry, dict)
+    }
+
+    for entry in decisions:
+        if not isinstance(entry, dict):
+            errors.append("entrada inválida em 'decisions': esperado objeto JSON")
+            continue
+        dec_id = entry.get("decision_id")
+        adr_id = entry.get("adr_id")
+        blk_id = entry.get("blocker_id")
+        pd_id = entry.get("platform_decision_id")
+
+        if isinstance(dec_id, str):
+            seen_decisions.append(dec_id)
+        if isinstance(adr_id, str):
+            seen_adrs.append(adr_id)
+        if isinstance(blk_id, str):
+            seen_blockers.append(blk_id)
+        if isinstance(pd_id, str):
+            seen_ak_pds.append(pd_id)
+
+        if entry.get("status") != "PENDING":
+            errors.append(f"decisão {dec_id} deve permanecer com status PENDING")
+
+        alternatives = entry.get("alternatives")
+        if (
+            not isinstance(alternatives, list)
+            or len(alternatives) < 2
+            or not all(isinstance(a, str) and a.strip() for a in alternatives)
+        ):
+            errors.append(f"decisão {dec_id} deve declarar ao menos 2 alternativas não vazias")
+
+        residual_risk = entry.get("residual_risk")
+        if not isinstance(residual_risk, str) or not residual_risk.strip():
+            errors.append(f"decisão {dec_id} deve declarar residual_risk não vazio")
+
+        required_evidence = entry.get("required_evidence")
+        if (
+            not isinstance(required_evidence, list)
+            or len(required_evidence) == 0
+            or not all(isinstance(ev, str) and ev.strip() for ev in required_evidence)
+        ):
+            errors.append(f"decisão {dec_id} deve declarar required_evidence não vazia")
+
+        approver = entry.get("approver")
+        if not isinstance(approver, str) or not approver.strip():
+            errors.append(f"decisão {dec_id} deve declarar approver não vazio")
+
+        # Paridade 1:1 com kernel-security-baseline-v0.1.json (ADR-KSB-* <-> D* <-> KSB-B*).
+        if isinstance(adr_id, str) and adr_id in baseline_adrs:
+            base_dec, base_blk, base_status = baseline_adrs[adr_id]
+            if dec_id != base_dec or blk_id != base_blk or base_status != "PENDING":
+                errors.append(
+                    f"divergência de paridade com kernel-security-baseline-v0.1.json para {adr_id}: "
+                    f"esperado ({base_dec}, {base_blk}, PENDING), obtido ({dec_id}, {blk_id}, {entry.get('status')})"
+                )
+
+    # Paridade 1:1 de conjuntos (sem duplicatas nem omissões) contra todos os 3 contratos fontes.
+    if sorted(seen_decisions) != list(EXPECTED_DECISION_IDS):
+        errors.append(f"cobertura D01–D15 inválida no registro: {seen_decisions}")
+    if sorted(seen_adrs) != list(EXPECTED_ADR_IDS):
+        errors.append(f"cobertura ADR-KSB-001..015 inválida no registro: {seen_adrs}")
+    if sorted(seen_blockers) != list(EXPECTED_BLOCKER_IDS):
+        errors.append(f"cobertura KSB-B01..B15 inválida no registro: {seen_blockers}")
+    if sorted(seen_ak_pds) != list(EXPECTED_AK_PD_IDS):
+        errors.append(f"cobertura AK-PD-01..15 inválida no registro: {seen_ak_pds}")
+
+    tm_decisions = _extract_threat_model_decisions(threat_model_text)
+    if tm_decisions != set(EXPECTED_DECISION_IDS):
+        errors.append(
+            f"paridade D01–D15 quebrada com {THREAT_MODEL_REL_PATH.as_posix()}: {sorted(tm_decisions)}"
+        )
+
+    if set(baseline_adrs.keys()) != set(EXPECTED_ADR_IDS):
+        errors.append(
+            f"paridade ADR-KSB-001..015 quebrada com {SECURITY_BASELINE_REL_PATH.as_posix()}"
+        )
+
+    ut_pds = _extract_unified_tree_platform_decisions(unified_tree_text)
+    if ut_pds != set(EXPECTED_AK_PD_IDS):
+        errors.append(
+            f"paridade AK-PD-01..15 quebrada com {UNIFIED_TREE_REL_PATH.as_posix()}: {sorted(ut_pds)}"
+        )
+
+    # Paridade 1:1 da trilha KDOC-09..16 com ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1.md.
+    kdoc_track = register.get("kdoc_track")
+    if not isinstance(kdoc_track, list) or len(kdoc_track) != 8:
+        errors.append("trilha kdoc_track deve conter exatamente 8 entradas (KDOC-09..KDOC-16)")
+        kdoc_track = []
+
+    ut_kdocs = _extract_unified_tree_kdoc_track(unified_tree_text)
+    seen_kdocs: list[str] = []
+    for item in kdoc_track:
+        if not isinstance(item, dict):
+            errors.append("entrada inválida em 'kdoc_track': esperado objeto JSON")
+            continue
+        kdoc_id = item.get("kdoc_id")
+        if isinstance(kdoc_id, str):
+            seen_kdocs.append(kdoc_id)
+        if item.get("status") != "PRE_IMPLEMENTATION_PENDING":
+            errors.append(f"{kdoc_id} deve permanecer com status PRE_IMPLEMENTATION_PENDING")
+        expected_artifact = ut_kdocs.get(str(kdoc_id))
+        if expected_artifact is None or item.get("canonical_artifact") != expected_artifact:
+            errors.append(
+                f"paridade de artefato quebrada para {kdoc_id}: "
+                f"esperado {expected_artifact!r}, obtido {item.get('canonical_artifact')!r}"
+            )
+        for ref_list_key, valid_set in (
+            ("blocking_decisions", set(EXPECTED_DECISION_IDS)),
+            ("blocking_adrs", set(EXPECTED_ADR_IDS)),
+            ("blocking_platform_decisions", set(EXPECTED_AK_PD_IDS)),
+        ):
+            refs = item.get(ref_list_key)
+            if not isinstance(refs, list) or not refs or not set(refs).issubset(valid_set):
+                errors.append(f"{kdoc_id} possui {ref_list_key} ausente ou inválido: {refs!r}")
+        for text_key in ("required_evidence", "approver"):
+            val = item.get(text_key)
+            if not isinstance(val, str) or not val.strip():
+                errors.append(f"{kdoc_id} deve declarar {text_key} não vazio")
+
+    if sorted(seen_kdocs) != list(EXPECTED_KDOC_TRACK_IDS):
+        errors.append(f"cobertura KDOC-09..16 inválida em kdoc_track: {seen_kdocs}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: violação de paridade em kernel-open-decisions-register-v0.1.json:\n - {joined}"
+        )
+
+
+def _clone_bundle_to_tmp(tmp_path: Path) -> Path:
+    """Copia o registro e os 3 contratos fontes para tmp_path para testes negativos."""
+    for rel in (
+        REGISTER_REL_PATH,
+        THREAT_MODEL_REL_PATH,
+        SECURITY_BASELINE_REL_PATH,
+        UNIFIED_TREE_REL_PATH,
+    ):
+        dst = tmp_path / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text((REPO_ROOT / rel).read_text(encoding="utf-8"), encoding="utf-8")
+    return tmp_path / REGISTER_REL_PATH
+
+
+def test_kernel_open_decisions_parity_fail_closed() -> None:
+    """Teste consumidor principal: valida paridade 1:1 D01-D15 / ADR-KSB-001..015 / AK-PD-01..15 / KDOC-09..16."""
+    validate_kernel_open_decisions_register(REPO_ROOT)
+
+
+def test_kernel_open_decisions_fails_closed_when_register_removed(tmp_path: Path) -> None:
+    """Remoção do registro consolidado deve falhar imediatamente em modo fail-closed."""
+    with pytest.raises(ValueError, match="artefato obrigatório ausente"):
+        validate_kernel_open_decisions_register(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("lock_key", "bad_value"),
+    [
+        ("IMPLEMENTATION", "AUTHORIZED"),
+        ("PRODUCTION_CONFIG", "GENERATED"),
+        ("BUILD", "AUTHORIZED"),
+        ("FREEZE", "AUTHORIZED"),
+    ],
+)
+def test_kernel_open_decisions_fails_closed_when_lock_promoted(
+    tmp_path: Path,
+    lock_key: str,
+    bad_value: str,
+) -> None:
+    """Promover qualquer trava de não-autorização deve falhar fechado imediatamente."""
+    reg_copy = _clone_bundle_to_tmp(tmp_path)
+    data = json.loads(reg_copy.read_text(encoding="utf-8"))
+    data["locks"][lock_key] = bad_value
+    reg_copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_kernel_open_decisions_register(tmp_path)
+
+
+def test_kernel_open_decisions_fails_closed_when_decision_prematurely_decided(
+    tmp_path: Path,
+) -> None:
+    """Marcar qualquer decisão D01-D15 fora de PENDING deve falhar fechado."""
+    reg_copy = _clone_bundle_to_tmp(tmp_path)
+    data = json.loads(reg_copy.read_text(encoding="utf-8"))
+    data["decisions"][0]["status"] = "DECIDED"
+    reg_copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="deve permanecer com status PENDING"):
+        validate_kernel_open_decisions_register(tmp_path)
+
+
+def test_kernel_open_decisions_fails_closed_when_decision_or_kdoc_dropped(
+    tmp_path: Path,
+) -> None:
+    """Remover qualquer decisão ou entrada KDOC-09..16 deve quebrar a paridade 1:1."""
+    reg_copy = _clone_bundle_to_tmp(tmp_path)
+    data = json.loads(reg_copy.read_text(encoding="utf-8"))
+    data["decisions"].pop()
+    data["kdoc_track"].pop()
+    reg_copy.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_kernel_open_decisions_register(tmp_path)
+
+
+def test_kernel_open_decisions_fails_closed_when_dot_config_exists(tmp_path: Path) -> None:
+    """Existência de arquivo .config de produção no repositório deve falhar fechado."""
+    _clone_bundle_to_tmp(tmp_path)
+    (tmp_path / ".config").write_text("CONFIG_SECURITY=y\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="arquivo .config de produção proibido"):
+        validate_kernel_open_decisions_register(tmp_path)

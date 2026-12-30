@@ -1,0 +1,969 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.os/schemas/contracts/ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft.json",
+  "contract_id": "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft",
+  "version": "0.1.0-draft",
+  "title": "Contrato Normativo de Interface de Adaptadores UCF do Arkhe-OS (P0–P10, UCF-M01..M20, UCF-REQ-001..015)",
+  "description": "Formaliza o mapeamento bijetivo entre os planos arquiteturais P0–P10 e os módulos UCF-M01..M20, os 15 requisitos normativos de interface UCF-REQ-001..015 e as fronteiras estritas de não-duplicação frente a AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001 e Warden/HumanBoundary.",
+  "canonicalization_profile": "AOS-JSON-C14N-1",
+  "epistemic_discipline": {
+    "status": "SPECIFIED_DRAFT",
+    "implementation": "NOT_AUTHORIZED",
+    "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze": "NOT_AUTHORIZED",
+    "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+    "fixture_generation": "NOT_AUTHORIZED",
+    "fixture_generation_lock": "FIXTURE_GENERATION_NOT_AUTHORIZED",
+    "computed_locally_equals_verified": false,
+    "required_stages_before_adapter_implementation": [
+      "S0",
+      "S1",
+      "S2",
+      "S3",
+      "S4",
+      "S5",
+      "S6",
+      "S7",
+      "S8",
+      "S9"
+    ],
+    "c14n_blockers_ref": "docs/contracts/AOS-UCF-BASELINE-STATUS.json",
+    "conformance_matrix_ref": "docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json"
+  },
+  "non_duplication_boundaries": {
+    "AOS-AUTH-001": {
+      "redefined": false,
+      "consumption_mode": "IMMUTABLE_REFERENCE_ONLY",
+      "canonical_schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "canonical_path": "docs/contracts/AOS-AUTH-001.schema.json",
+      "prohibits_redefining": [
+        "capability_envelope",
+        "delegation_intersection",
+        "revocation_epoch_monotonicity",
+        "cose_external_aad"
+      ],
+      "rationale_pt_br": "Adaptadores UCF nunca emitem, ampliam ou redefinem capacidades AOS-AUTH-001; toda autoridade exige decisão verificada por referência imutável."
+    },
+    "AOS-EFFECT-001": {
+      "redefined": false,
+      "consumption_mode": "IMMUTABLE_REFERENCE_ONLY",
+      "canonical_schema_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "canonical_path": "docs/contracts/AOS-EFFECT-001.schema.json",
+      "prohibits_redefining": [
+        "effect_state_machine",
+        "idempotency_scope_tuple",
+        "aos_effect_hash_1",
+        "outcome_report_c1_c11"
+      ],
+      "rationale_pt_br": "Adaptadores UCF nunca redefinem estados de efeito nem promovem ACK de transporte para COMPLETED sem OutcomeReport independente."
+    },
+    "AOS-RECOVERY-001": {
+      "redefined": false,
+      "consumption_mode": "IMMUTABLE_REFERENCE_ONLY",
+      "canonical_schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "canonical_path": "docs/contracts/AOS-RECOVERY-001.schema.json",
+      "prohibits_redefining": [
+        "unconfirmed_to_failed_f1_f7",
+        "os_containment_state_machine",
+        "post_crash_reconciliation_r0_r8"
+      ],
+      "rationale_pt_br": "Adaptadores UCF preservam UNCONFIRMED sob timeout/falha de socket e não redefinem a matriz de contenção nem os protocolos de reconciliação."
+    },
+    "Warden_HumanBoundary": {
+      "redefined": false,
+      "consumption_mode": "EXTERNAL_BOUNDARY_REFERENCE_ONLY",
+      "plane": "P9",
+      "warden_canonical_owner": "rafael-arkhe/arkhe-chain (SafetyPlane / Warden Triumvirate 2-de-3)",
+      "human_boundary_canonical_owner": "crates/arkhe-usf (CrossPlaneDispatchGuard / P9HumanBoundary / ApprovalReference)",
+      "prohibits_redefining": [
+        "warden_triumvirate_quorum",
+        "human_approval_reference_signature",
+        "out_of_band_containment_authority"
+      ],
+      "rationale_pt_br": "Adaptadores UCF nunca contornam, forjam ou reimplementam localmente a aprovação humana (HumanBoundary) nem o quórum externo do Warden."
+    }
+  },
+  "planes": [
+    {
+      "plane_id": "P0",
+      "name": "Hardware, Firmware & Verified Boot Substrate",
+      "responsibility_pt_br": "Âncora de hardware, medição de boot e validação estrutural/canônica inicial de manifestos sem conceder autoridade operacional.",
+      "ucf_modules": [
+        "UCF-M01",
+        "UCF-M03"
+      ],
+      "immutable_contract_refs": [
+        "AOS-HW-001",
+        "AOS-BOOT-001",
+        "AOS-UCF-ADAPTER-MANIFEST-v0.2",
+        "AOS-JSON-C14N-1"
+      ],
+      "collapses_identity_authority": false,
+      "collapses_causality_trace": false,
+      "collapses_ack_completed": false,
+      "redefines_core_contracts": false
+    },
+    {
+      "plane_id": "P1",
+      "name": "Linux Substrate, Process Isolation & Transport Security",
+      "responsibility_pt_br": "Fronteira de processo no substrato Linux LTS e proteção criptográfica de transporte autenticado (TLS 1.3, QUIC, Noise IK, WireGuard).",
+      "ucf_modules": [
+        "UCF-M02",
+        "UCF-M09"
+      ],
+      "immutable_contract_refs": [
+        "AOS-PROC-001",
+        "AOS-NET-001",
+        "AOS-AUTH-001"
+      ],
+      "collapses_identity_authority": false,
+      "collapses_causality_trace": false,
+      "collapses_ack_completed": false,
+      "redefines_core_contracts": false
+    },
+    {
+      "plane_id": "P2",
+      "name": "Network Partition, Channel Integrity & Multipath Routing",
+      "responsibility_pt_br": "Detecção de partição de rede, verificação de digest multicanal e roteamento multipath sob política DENY_BY_DEFAULT.",
+      "ucf_modules": [
+        "UCF-M10",
+        "UCF-M11"
+      ],
+      "immutable_contract_refs": [
+        "AOS-NET-001",
+        "AOS-EGRESS-001",
+        "AOS-RECOVERY-001"
+      ],
+      "collapses_identity_authority": false,
+      "collapses_causality_trace": false,
+      "collapses_ack_completed": false,
+      "redefines_core_contracts": false
+    },
+    {
+      "plane_id": "P3",
+      "name": "Cryptographic Envelopes, COSE External AAD & Network Privacy",
+      "responsibility_pt_br": "Validação de External AAD canônico ARKHE-AOS-AUTH-001-v1 sem fallback legado e minimização de metadados identificadores em egresso.",
+      "ucf_modules": [
+        "UCF-M08",
+        "UCF-M14"
+      ],
+      "immutable_contract_refs": [
+        "AOS-COMMUNICATION-001",
+        "AOS-EGRESS-001",
+        "AOS-AUTH-001"
+      ],
+      "collapses_identity_authority": false,
+      "collapses_causality_trace": false,
+      "collapses_ack_completed": false,
+      "redefines_core_contracts": false
+    },
+    {
+      "plane_id": "P4",
+      "name": "Canonical Channel Parsing & Resource Quota Conservation",
+      "responsibility_pt_br": "Parsing canônico estrito (F0.1 / AOS-CBOR-C14N-1 / AOS-JSON-C14N-1) e conservação linear de cotas e orçamentos sem ampliação em delegação.",
+      "ucf_modules": [
+        "UCF-M05",
+        "UCF-M13"
+      ],
+      "immutable_contract_refs": [
+        "AOS-COMMUNICATION-001",
+        "AOS-RESOURCE-001",
+        "AOS-AUTH-001"
+      ],
+      "collapses_identity_authority": false,
+      "collapses_causality_trace": false,
+      "collapses_ack_completed": false,
+      "redefines_core_contracts": false
+    },
+    {
+      "plane_id": "P5",
+      "name": "Event Envelope, Strict Idempotency & Risk Classification",
+      "responsibility_pt_br": "Separação event_id != idempotency_key, proibição de retry cego e derivação determinística monotônica de risco R0–R4.",
+      "ucf_modules": [
+        "UCF-M06",
+        "UCF-M18"
+      ],
+      "immutable_contract_refs": [
+        "AOS-EVENT-001",
+        "AOS-UCF-RISK-CLASSIFICATION-v0.1",
+        "AOS-EFFECT-001"
+      ],
+      "collapses_identity_authority": false,
+      "collapses_causality_trace": false,
+      "collapses_ack_completed": false,
+      "redefines_core_contracts": false
+    },
+    {
+      "plane_id": "P6",
+      "name": "Durable Intent, K_idem & Transactional Outbox",
+      "responsibility_pt_br": "Persistência atômica de intenção durável (INTENT_DURABLE), derivação K_idem e fencing monotônico antes de qualquer despacho externo.",
+      "ucf_modules": [
+        "UCF-M17"
+      ],
+      "immutable_contract_refs": [
+        "AOS-INTENT-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "collapses_identity_authority": false,
+      "collapses_causality_trace": false,
+      "collapses_ack_completed": false,
+      "redefines_core_contracts": false
+    },
+    {
+      "plane_id": "P7",
+      "name": "Distributed Causality (HLC) & Effect Provenance",
+      "responsibility_pt_br": "Ordenação causal por HLC e fronteira causal separada de trace correlation, além de proveniência AOS-EFFECT-HASH-1 sem autoverificação.",
+      "ucf_modules": [
+        "UCF-M07",
+        "UCF-M15"
+      ],
+      "immutable_contract_refs": [
+        "AOS-CAUSALITY-001",
+        "AOS-PROVENANCE-001",
+        "AOS-EFFECT-001"
+      ],
+      "collapses_identity_authority": false,
+      "collapses_causality_trace": false,
+      "collapses_ack_completed": false,
+      "redefines_core_contracts": false
+    },
+    {
+      "plane_id": "P8",
+      "name": "Federated Identity Binding & Network Containment",
+      "responsibility_pt_br": "Vinculação federada de identidades de protocolo sem conceder ArkheAuthority e isolamento fail-closed de canais/pares em contenção.",
+      "ucf_modules": [
+        "UCF-M04",
+        "UCF-M12"
+      ],
+      "immutable_contract_refs": [
+        "AOS-IDENTITY-BINDING-001",
+        "AOS-NET-CONTAINMENT-001",
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001"
+      ],
+      "collapses_identity_authority": false,
+      "collapses_causality_trace": false,
+      "collapses_ack_completed": false,
+      "redefines_core_contracts": false
+    },
+    {
+      "plane_id": "P9",
+      "name": "HumanBoundary, Warden External Approval, Recovery & Epistemic Governance",
+      "responsibility_pt_br": "Fronteira de aprovação externa (Warden/HumanBoundary), disciplina epistêmica, travas de governança S0–S9 e reconciliação pós-falha.",
+      "ucf_modules": [
+        "UCF-M16",
+        "UCF-M19"
+      ],
+      "immutable_contract_refs": [
+        "AOS-RESOURCE-001",
+        "AOS-RECOVERY-001",
+        "AOS-AUTH-001",
+        "Warden_HumanBoundary"
+      ],
+      "collapses_identity_authority": false,
+      "collapses_causality_trace": false,
+      "collapses_ack_completed": false,
+      "redefines_core_contracts": false
+    },
+    {
+      "plane_id": "P10",
+      "name": "AI / MCP External Tool Boundary & Conformance Gate",
+      "responsibility_pt_br": "Fronteira executável MCP/IA em crates/arkhe-ai-mcp sob CanonicalMcpToolCatalog, isolamento de credenciais, selo tau e trava IMPLEMENTATION_NOT_AUTHORIZED.",
+      "ucf_modules": [
+        "UCF-M20"
+      ],
+      "immutable_contract_refs": [
+        "AOS-UCF-CONFORMANCE-MATRIX-v0.1",
+        "AOS-UCF-ADAPTER-MANIFEST-v0.2",
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "collapses_identity_authority": false,
+      "collapses_causality_trace": false,
+      "collapses_ack_completed": false,
+      "redefines_core_contracts": false
+    }
+  ],
+  "ucf_modules": [
+    {
+      "module_id": "UCF-M01",
+      "name": "Hardware & Substrate Attestation Adapter",
+      "primary_plane": "P0",
+      "boundary_contract_id": "AOS-BOOT-001",
+      "boundary_contract_path": "docs/contracts/AOS-BOOT-001.schema.json",
+      "responsibility_pt_br": "Consome evidências de hardware e boot verificado em P0 sem elevar atestação local para autoridade operacional.",
+      "non_collapse_invariants": [
+        "ProtocolIdentity != ArkheAuthority",
+        "COMPUTED_LOCALLY != VERIFIED"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M02",
+      "name": "Kernel & Process Boundary Adapter",
+      "primary_plane": "P1",
+      "boundary_contract_id": "AOS-AUTH-001",
+      "boundary_contract_path": "docs/contracts/AOS-AUTH-001.schema.json",
+      "responsibility_pt_br": "Vincula identidade de processo (pid, start_time_ns, boot_id, binary_hash) ao contexto de isolamento no substrato Linux LTS.",
+      "non_collapse_invariants": [
+        "ProtocolIdentity != ArkheAuthority"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M03",
+      "name": "Adapter Manifest & Canonicalization Gate",
+      "primary_plane": "P0",
+      "boundary_contract_id": "AOS-UCF-ADAPTER-MANIFEST-v0.2",
+      "boundary_contract_path": "docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
+      "responsibility_pt_br": "Impõe parsing estrito AOS-JSON-C14N-1 (Unicode 18.0.0 NFC, RFC 8785 JCS) e validação estrutural/semântica S0–S9 de manifestos de adaptadores.",
+      "non_collapse_invariants": [
+        "COMPUTED_LOCALLY != VERIFIED",
+        "IMPLEMENTATION_NOT_AUTHORIZED"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M04",
+      "name": "Federated Identity Binding Adapter",
+      "primary_plane": "P8",
+      "boundary_contract_id": "AOS-IDENTITY-BINDING-001",
+      "boundary_contract_path": "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
+      "responsibility_pt_br": "Vincula SPIFFE X.509-SVID, DID, UCAN, peer e chave a canonical_agent_id sob grants_arkhe_authority=false.",
+      "non_collapse_invariants": [
+        "ProtocolIdentity != ArkheAuthority"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M05",
+      "name": "Channel Envelope & Canonical Parsing",
+      "primary_plane": "P4",
+      "boundary_contract_id": "AOS-COMMUNICATION-001",
+      "boundary_contract_path": "docs/contracts/AOS-COMMUNICATION-001.schema.json",
+      "responsibility_pt_br": "Aplica parsing canônico determinístico F0.1 / AOS-CBOR-C14N-1 rejeitando chaves duplicadas, floats e campos desconhecidos.",
+      "non_collapse_invariants": [
+        "ACK != COMPLETED"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M06",
+      "name": "Event Envelope & Strict Idempotency",
+      "primary_plane": "P5",
+      "boundary_contract_id": "AOS-EVENT-001",
+      "boundary_contract_path": "docs/contracts/AOS-EVENT-001.schema.json",
+      "responsibility_pt_br": "Separa event_id de idempotency_key, proíbe retry cego em NON_IDEMPOTENT e impede coerção silenciosa de PARTIAL/UNCONFIRMED.",
+      "non_collapse_invariants": [
+        "event_id != idempotency_key",
+        "ACK != COMPLETED"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M07",
+      "name": "Distributed Causality & HLC",
+      "primary_plane": "P7",
+      "boundary_contract_id": "AOS-CAUSALITY-001",
+      "boundary_contract_path": "docs/contracts/AOS-CAUSALITY-001.schema.json",
+      "responsibility_pt_br": "Formaliza HLC, pais causais e fronteira causal garantindo TraceCorrelation != CausalOrder.",
+      "non_collapse_invariants": [
+        "TraceCorrelation != CausalOrder"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M08",
+      "name": "COSE_Sign1 External AAD & Transport Semantics",
+      "primary_plane": "P3",
+      "boundary_contract_id": "AOS-COMMUNICATION-001",
+      "boundary_contract_path": "docs/contracts/AOS-COMMUNICATION-001.schema.json",
+      "responsibility_pt_br": "Exige External AAD canônico ARKHE-AOS-AUTH-001-v1 sem fallback legado e impede promoção de ACK para COMPLETED.",
+      "non_collapse_invariants": [
+        "ACK != COMPLETED",
+        "ProtocolIdentity != ArkheAuthority"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M09",
+      "name": "Transport Security Plane",
+      "primary_plane": "P1",
+      "boundary_contract_id": "AOS-NET-001",
+      "boundary_contract_path": "docs/contracts/AOS-NET-001.schema.json",
+      "responsibility_pt_br": "Impõe transporte autenticado mútuo (TLS 1.3, QUIC, Noise IK, WireGuard) sem conceder autoridade Arkhe pelo canal.",
+      "non_collapse_invariants": [
+        "ProtocolIdentity != ArkheAuthority"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M10",
+      "name": "Network Partition & Channel Integrity",
+      "primary_plane": "P2",
+      "boundary_contract_id": "AOS-NET-001",
+      "boundary_contract_path": "docs/contracts/AOS-NET-001.schema.json",
+      "responsibility_pt_br": "Detecta partições por prazo monotônico e divergências de digest multicanal, retendo em HOLD_QUARANTINE.",
+      "non_collapse_invariants": [
+        "TraceCorrelation != CausalOrder",
+        "ACK != COMPLETED"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M11",
+      "name": "Routing & Multipath Engine",
+      "primary_plane": "P2",
+      "boundary_contract_id": "AOS-EGRESS-001",
+      "boundary_contract_path": "docs/contracts/AOS-EGRESS-001.schema.json",
+      "responsibility_pt_br": "Aplica egress DENY_BY_DEFAULT com allowlist explícita e proibição de failover para rotas não listadas.",
+      "non_collapse_invariants": [
+        "ProtocolIdentity != ArkheAuthority"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M12",
+      "name": "Network Containment & Fail-Closed Isolation",
+      "primary_plane": "P8",
+      "boundary_contract_id": "AOS-NET-CONTAINMENT-001",
+      "boundary_contract_path": "docs/contracts/AOS-NET-CONTAINMENT-001.schema.json",
+      "responsibility_pt_br": "Aciona quarentena fail-closed e bloqueia retorno direto CONTAINMENT/HALTED -> OPERATIONAL.",
+      "non_collapse_invariants": [
+        "ACK != COMPLETED"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M13",
+      "name": "Resource Quota & Budget Conservation",
+      "primary_plane": "P4",
+      "boundary_contract_id": "AOS-RESOURCE-001",
+      "boundary_contract_path": "docs/contracts/AOS-RESOURCE-001.schema.json",
+      "responsibility_pt_br": "Impõe limites determinísticos de despacho concorrente e memória sem ampliação de orçamento em delegação.",
+      "non_collapse_invariants": [
+        "ProtocolIdentity != ArkheAuthority"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M14",
+      "name": "Network Privacy Manager",
+      "primary_plane": "P3",
+      "boundary_contract_id": "AOS-EGRESS-001",
+      "boundary_contract_path": "docs/contracts/AOS-EGRESS-001.schema.json",
+      "responsibility_pt_br": "Minimiza metadados identificadores em telemetria/tracing e proíbe segredos em cabeçalhos de transporte.",
+      "non_collapse_invariants": [
+        "TraceCorrelation != CausalOrder"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M15",
+      "name": "Provenance & Effect Hash Chain",
+      "primary_plane": "P7",
+      "boundary_contract_id": "AOS-PROVENANCE-001",
+      "boundary_contract_path": "docs/contracts/AOS-PROVENANCE-001.schema.json",
+      "responsibility_pt_br": "Preserva encadeamento AOS-EFFECT-HASH-1, integridade/confiança ortogonais e proibição de autoverificação.",
+      "non_collapse_invariants": [
+        "verifier_identity != executor_identity",
+        "COMPUTED_LOCALLY != VERIFIED"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M16",
+      "name": "Epistemic & Adapter Governance",
+      "primary_plane": "P9",
+      "boundary_contract_id": "AOS-RESOURCE-001",
+      "boundary_contract_path": "docs/contracts/AOS-RESOURCE-001.schema.json",
+      "responsibility_pt_br": "Impõe disciplina epistêmica COMPUTED_LOCALLY != VERIFIED, degradação para INCONCLUSIVO e travas IMPLEMENTATION_NOT_AUTHORIZED/FREEZE_NOT_AUTHORIZED.",
+      "non_collapse_invariants": [
+        "COMPUTED_LOCALLY != VERIFIED",
+        "IMPLEMENTATION_NOT_AUTHORIZED"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M17",
+      "name": "Durable Intent, K_idem & Transactional Outbox",
+      "primary_plane": "P6",
+      "boundary_contract_id": "AOS-INTENT-001",
+      "boundary_contract_path": "docs/contracts/AOS-INTENT-001.schema.json",
+      "responsibility_pt_br": "Deriva K_idem determinístico, grava Transactional Outbox com fsync e aplica fencing monotônico antes do despacho.",
+      "non_collapse_invariants": [
+        "ACK != COMPLETED",
+        "INTENT_DURABLE_BEFORE_DISPATCH"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M18",
+      "name": "Risk Classification & Escalation Engine",
+      "primary_plane": "P5",
+      "boundary_contract_id": "AOS-UCF-RISK-CLASSIFICATION-v0.1",
+      "boundary_contract_path": "docs/contracts/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+      "responsibility_pt_br": "Executa a fórmula total e monotônica R0–R4 (MAX_LATTICE_JOIN), promovendo UNKNOWN/CRITICAL para R4 em modo fail-closed.",
+      "non_collapse_invariants": [
+        "FAIL_CLOSED_ON_UNKNOWN"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M19",
+      "name": "Recovery, Reconciliation & HumanBoundary/Warden Bridge",
+      "primary_plane": "P9",
+      "boundary_contract_id": "AOS-RECOVERY-001",
+      "boundary_contract_path": "docs/contracts/AOS-RECOVERY-001.schema.json",
+      "responsibility_pt_br": "Consome AOS-RECOVERY-001 e a fronteira externa Warden/HumanBoundary por referência imutável sem redefinir quórum ou estados do OS.",
+      "non_collapse_invariants": [
+        "ACK != COMPLETED",
+        "ProtocolIdentity != ArkheAuthority"
+      ],
+      "redefines_core_contracts": false
+    },
+    {
+      "module_id": "UCF-M20",
+      "name": "P10 AI/MCP External Tool Boundary Adapter",
+      "primary_plane": "P10",
+      "boundary_contract_id": "AOS-UCF-CONFORMANCE-MATRIX-v0.1",
+      "boundary_contract_path": "docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json",
+      "responsibility_pt_br": "Guarda a fronteira MCP em crates/arkhe-ai-mcp exigindo CanonicalMcpToolCatalog, isolamento de credenciais, selo tau não auto-autorizante e AdapterManifest v0.2.",
+      "non_collapse_invariants": [
+        "ProtocolIdentity != ArkheAuthority",
+        "ACK != COMPLETED",
+        "COMPUTED_LOCALLY != VERIFIED",
+        "IMPLEMENTATION_NOT_AUTHORIZED"
+      ],
+      "redefines_core_contracts": false
+    }
+  ],
+  "ucf_requirements": [
+    {
+      "req_id": "UCF-REQ-001",
+      "planes": [
+        "P0",
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10"
+      ],
+      "modules": [
+        "UCF-M01",
+        "UCF-M02",
+        "UCF-M03",
+        "UCF-M04",
+        "UCF-M05",
+        "UCF-M06",
+        "UCF-M07",
+        "UCF-M08",
+        "UCF-M09",
+        "UCF-M10",
+        "UCF-M11",
+        "UCF-M12",
+        "UCF-M13",
+        "UCF-M14",
+        "UCF-M15",
+        "UCF-M16",
+        "UCF-M17",
+        "UCF-M18",
+        "UCF-M19",
+        "UCF-M20"
+      ],
+      "statement_pt_br": "Todo adaptador UCF deve declarar cobertura explícita e bijetiva dentro do mapeamento P0–P10 <-> UCF-M01..M20, sem módulos órfãos nem planos omitidos.",
+      "fail_closed_criterion": "Ausência de qualquer plano P0–P10 ou módulo UCF-M01..M20 invalida o contrato em modo fail-closed.",
+      "related_contracts": [
+        "ARKHE-OS-UCF-ADAPTER-INTERFACE-CONTRACT-v0.1-draft"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-002",
+      "planes": [
+        "P1",
+        "P8",
+        "P10"
+      ],
+      "modules": [
+        "UCF-M02",
+        "UCF-M04",
+        "UCF-M09",
+        "UCF-M20"
+      ],
+      "statement_pt_br": "Identidade de protocolo externo (MCP, A2A, SPIFFE, DID, UCAN, TLS/WSS) nunca concede ArkheAuthority sem decisão verificada de AOS-AUTH-001 (ProtocolIdentity != ArkheAuthority).",
+      "fail_closed_criterion": "Qualquer tentativa de marcar grants_arkhe_authority=true ou injetar campos de autoridade em payload externo é rejeitada fail-closed.",
+      "related_contracts": [
+        "AOS-IDENTITY-BINDING-001",
+        "AOS-AUTH-001"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs",
+        "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-003",
+      "planes": [
+        "P3",
+        "P4",
+        "P6",
+        "P10"
+      ],
+      "modules": [
+        "UCF-M05",
+        "UCF-M08",
+        "UCF-M17",
+        "UCF-M20"
+      ],
+      "statement_pt_br": "ACK de transporte ou protocolo nunca equivale a conclusão de efeito (ACK != COMPLETED); promoção para COMPLETED exige OutcomeReport independente (C1–C11).",
+      "fail_closed_criterion": "Qualquer adaptador ou manifesto com ack_implies_completed=true ou acknowledgement_is_terminal=true falha fechado.",
+      "related_contracts": [
+        "AOS-COMMUNICATION-001",
+        "AOS-EFFECT-001",
+        "AOS-UCF-ADAPTER-MANIFEST-v0.2"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs",
+        "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-004",
+      "planes": [
+        "P2",
+        "P3",
+        "P7"
+      ],
+      "modules": [
+        "UCF-M07",
+        "UCF-M10",
+        "UCF-M14"
+      ],
+      "statement_pt_br": "Correlação de rastreamento (trace_id/span_id) nunca estabelece ordem causal (TraceCorrelation != CausalOrder); ordem exige HLC e pais causais explícitos.",
+      "fail_closed_criterion": "Qualquer payload com trace_correlation_implies_causal_order=true ou conflito multicanal sem prova causal falha fechado em HOLD_QUARANTINE.",
+      "related_contracts": [
+        "AOS-CAUSALITY-001",
+        "AOS-NET-001"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs",
+        "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-005",
+      "planes": [
+        "P5",
+        "P6"
+      ],
+      "modules": [
+        "UCF-M06",
+        "UCF-M17"
+      ],
+      "statement_pt_br": "Persistência durável da intenção (INTENT_DURABLE), derivação determinística de K_idem, fencing monotônico e separação event_id != idempotency_key precedem qualquer despacho externo.",
+      "fail_closed_criterion": "Ausência de fsync no outbox, geração obsoleta ou retry cego em ação NON_IDEMPOTENT aborta o despacho antes da execução.",
+      "related_contracts": [
+        "AOS-INTENT-001",
+        "AOS-EVENT-001",
+        "AOS-EFFECT-001"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs",
+        "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-006",
+      "planes": [
+        "P7"
+      ],
+      "modules": [
+        "UCF-M15"
+      ],
+      "statement_pt_br": "Executor e verificador de resultado são criptograficamente separados (verifier_identity != executor_identity), com integridade e confiança ortogonais sob AOS-EFFECT-HASH-1.",
+      "fail_closed_criterion": "Qualquer autoverificação (self_verification_allowed=true ou verifier_identity == executor_identity) ou fork de hash chain é rejeitada fail-closed.",
+      "related_contracts": [
+        "AOS-PROVENANCE-001",
+        "AOS-EFFECT-001"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs",
+        "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-007",
+      "planes": [
+        "P0",
+        "P4",
+        "P10"
+      ],
+      "modules": [
+        "UCF-M03",
+        "UCF-M05",
+        "UCF-M20"
+      ],
+      "statement_pt_br": "Toda serialização e parsing de manifesto e payload obedece estritamente AOS-JSON-C14N-1 (Unicode 18.0.0 NFC, RFC 8785 JCS) e AOS-CBOR-C14N-1 sem auto-normalização.",
+      "fail_closed_criterion": "Strings NFD, chaves duplicadas, BOM UTF-8, floats ou campos de envelope no payload são rejeitados fail-closed com paridade diferencial Rust+Python.",
+      "related_contracts": [
+        "AOS-JSON-C14N-1",
+        "AOS-CBOR-C14N-1",
+        "AOS-UCF-ADAPTER-MANIFEST-v0.2"
+      ],
+      "enforcement_targets": [
+        "tools/scripts/verify_aos_json_c14n_1.py",
+        "crates/arkhe-usf/tests/aos_json_c14n_1_conformance_test.rs",
+        "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-008",
+      "planes": [
+        "P3"
+      ],
+      "modules": [
+        "UCF-M08"
+      ],
+      "statement_pt_br": "Envelopes COSE_Sign1 em fronteiras UCF aceitam exclusivamente External AAD canônico ARKHE-AOS-AUTH-001-v1 sem fallback para AAD legado.",
+      "fail_closed_criterion": "Qualquer envelope com External AAD legado (AOS-AUTH-001/v1) ou fallback habilitado falha fechado.",
+      "related_contracts": [
+        "AOS-COMMUNICATION-001",
+        "AOS-AUTH-001"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-009",
+      "planes": [
+        "P5"
+      ],
+      "modules": [
+        "UCF-M18"
+      ],
+      "statement_pt_br": "A classificação operacional de risco R0–R4 é derivada de forma total, determinística e monotônica por MAX_LATTICE_JOIN sobre as 7 dimensões de riskProfile.",
+      "fail_closed_criterion": "Valores UNKNOWN ou CRITICAL promovem obrigatoriamente para R4; omissões, valores fora do enum ou rebaixamentos falham fechado.",
+      "related_contracts": [
+        "AOS-UCF-RISK-CLASSIFICATION-v0.1"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_risk_formula_test.rs",
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-010",
+      "planes": [
+        "P1",
+        "P2",
+        "P3",
+        "P8"
+      ],
+      "modules": [
+        "UCF-M09",
+        "UCF-M10",
+        "UCF-M11",
+        "UCF-M12",
+        "UCF-M14"
+      ],
+      "statement_pt_br": "Egresso de rede opera em DENY_BY_DEFAULT com allowlist explícita, minimização de metadados e contenção fail-closed sem retorno direto CONTAINMENT/HALTED -> OPERATIONAL.",
+      "fail_closed_criterion": "Política ALLOW_BY_DEFAULT, failover não listado, desativação de privacidade ou retorno operacional direto são rejeitados fail-closed.",
+      "related_contracts": [
+        "AOS-EGRESS-001",
+        "AOS-NET-001",
+        "AOS-NET-CONTAINMENT-001"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-011",
+      "planes": [
+        "P0",
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10"
+      ],
+      "modules": [
+        "UCF-M01",
+        "UCF-M02",
+        "UCF-M03",
+        "UCF-M04",
+        "UCF-M05",
+        "UCF-M06",
+        "UCF-M07",
+        "UCF-M08",
+        "UCF-M09",
+        "UCF-M10",
+        "UCF-M11",
+        "UCF-M12",
+        "UCF-M13",
+        "UCF-M14",
+        "UCF-M15",
+        "UCF-M16",
+        "UCF-M17",
+        "UCF-M18",
+        "UCF-M19",
+        "UCF-M20"
+      ],
+      "statement_pt_br": "AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 são consumidos exclusivamente por referência imutável, proibida qualquer redefinição ou colisão de propriedades nos contratos UCF.",
+      "fail_closed_criterion": "Qualquer tentativa de redefinir estados de efeito, regras de autorização ou recuperação (redefines_core_contracts=true ou redefined=true) falha fechado.",
+      "related_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-012",
+      "planes": [
+        "P9"
+      ],
+      "modules": [
+        "UCF-M19"
+      ],
+      "statement_pt_br": "A fronteira externa Warden e HumanBoundary (ApprovalReference em P9) não pode ser duplicada, contornada ou auto-aprovada por adaptadores UCF.",
+      "fail_closed_criterion": "Ausência de ApprovalReference válida ou tentativa de redefinir o quórum Warden/HumanBoundary resulta em rejeição fail-closed.",
+      "related_contracts": [
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs",
+        "crates/arkhe-usf/tests/agi_protocols_chain_e2e_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-013",
+      "planes": [
+        "P5",
+        "P6",
+        "P9"
+      ],
+      "modules": [
+        "UCF-M06",
+        "UCF-M17",
+        "UCF-M19"
+      ],
+      "statement_pt_br": "Timeout de rede ou fechamento de socket mantém o efeito em UNCONFIRMED até prova negativa F1–F7 ou reconciliação R0–R8, proibida coerção silenciosa de PARTIAL.",
+      "fail_closed_criterion": "Qualquer perfil de recuperação com timeout_outcome diferente de UNCONFIRMED ou coerção silenciosa de PARTIAL falha fechado.",
+      "related_contracts": [
+        "AOS-RECOVERY-001",
+        "AOS-EVENT-001",
+        "AOS-UCF-ADAPTER-MANIFEST-v0.2"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs",
+        "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-014",
+      "planes": [
+        "P10"
+      ],
+      "modules": [
+        "UCF-M20"
+      ],
+      "statement_pt_br": "O adaptador P10/MCP (crates/arkhe-ai-mcp) impõe CanonicalMcpToolCatalog fechado, additionalProperties=false, isolamento de credenciais, validação de AdapterManifest v0.2 no boot e selo tau não auto-autorizante.",
+      "fail_closed_criterion": "Ferramentas fora do catálogo, campos extras, token MCP vazado ao runtime, payload NFD ou selo tau forjado falham fechado.",
+      "related_contracts": [
+        "AOS-UCF-CONFORMANCE-MATRIX-v0.1",
+        "AOS-UCF-ADAPTER-MANIFEST-v0.2"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+      ]
+    },
+    {
+      "req_id": "UCF-REQ-015",
+      "planes": [
+        "P0",
+        "P9",
+        "P10"
+      ],
+      "modules": [
+        "UCF-M03",
+        "UCF-M16",
+        "UCF-M20"
+      ],
+      "statement_pt_br": "Disciplina epistêmica estrita: COMPUTED_LOCALLY != VERIFIED; implementação de novos adaptadores e freeze permanecem bloqueados sob IMPLEMENTATION_NOT_AUTHORIZED e FREEZE_NOT_AUTHORIZED até o fechamento de S0–S9.",
+      "fail_closed_criterion": "Qualquer promoção prematura de implementação ou freeze sem fechamento cruzado de S0–S9 e C14N-B01..B12 falha fechado no gate CI.",
+      "related_contracts": [
+        "AOS-RESOURCE-001",
+        "AOS-UCF-BASELINE-STATUS",
+        "AOS-UCF-CONFORMANCE-MATRIX-v0.1"
+      ],
+      "enforcement_targets": [
+        "crates/arkhe-usf/tests/aos_ucf_boundary_contracts_test.rs",
+        "crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs",
+        "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+      ]
+    }
+  ],
+  "p10_mcp_adapter_interface": {
+    "plane_id": "P10",
+    "module_id": "UCF-M20",
+    "crate_path": "crates/arkhe-ai-mcp",
+    "catalog_ssot": "CanonicalMcpToolCatalog",
+    "canonical_tools": [
+      "arkhe_status",
+      "arkhe_runtime_health",
+      "arkhe_evidence_get",
+      "arkhe_submit_work",
+      "get_acal_snapshot",
+      "arkhe_usf_status"
+    ],
+    "adapter_manifest_schema_ref": "docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
+    "conformance_matrix_ref": "docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json",
+    "required_recovery_invariants": {
+      "timeout_outcome": "UNCONFIRMED",
+      "unknown_outcome": "UNCONFIRMED",
+      "acknowledgement_is_terminal": false,
+      "blind_retry_allowed": false
+    },
+    "required_epistemic_locks": [
+      "IMPLEMENTATION_NOT_AUTHORIZED",
+      "FREEZE_NOT_AUTHORIZED"
+    ]
+  },
+  "ci_conformance_gate": {
+    "workflow_path": ".github/workflows/contracts-guard.yml",
+    "job_id": "aos-json-c14n-ucf-guard",
+    "required_trigger_paths": [
+      "docs/contracts/**",
+      "tools/scripts/verify_aos_json_c14n_1.py",
+      "crates/arkhe-usf/**",
+      "crates/arkhe-os-core/**",
+      "crates/arkhe-os-wormgraph/**",
+      "crates/arkhe-ai-mcp/**"
+    ],
+    "required_checks": [
+      "python3 -O tools/scripts/verify_aos_json_c14n_1.py",
+      "cargo test --locked -p arkhe-usf --test aos_json_c14n_1_conformance_test --test aos_ucf_adapter_manifest_s0_s2_test --test aos_ucf_adapter_manifest_s0_s9_test --test aos_ucf_boundary_contracts_test --test aos_ucf_risk_formula_test --test aos_ucf_v03_adversarial_invariants_test --test ucf_chaos_ct001_ct012_contract_test",
+      "cargo test --locked -p arkhe-os-core --test aos_terminology_and_epistemic_guard_test",
+      "cargo test --locked -p arkhe-ai-mcp --test ucf_p10_boundary_invariants_test"
+    ]
+  }
+}

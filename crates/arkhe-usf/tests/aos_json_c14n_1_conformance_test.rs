@@ -1007,10 +1007,15 @@ print(json.dumps({{
 /// Guardrail mecânico obrigatório (`C14N-B01`, `C14N-B12`):
 /// garante consistência mútua entre `epistemic_state`, `blockers_status` em
 /// `docs/contracts/AOS-JSON-C14N-1-PROFILE.json` e o status de fechamento `S0–S9` em
-/// `docs/contracts/AOS-UCF-BASELINE-STATUS.json`, além de ausência da divergência 15.0.0/18.0.0.
+/// `docs/contracts/AOS-UCF-BASELINE-STATUS.json`, além de ausência da divergência 15.0.0/18.0.0
+/// e validação fail-closed em ambos os validadores (`canonical` e `aos_json_c14n_1`).
 #[test]
 fn epistemic_state_and_blockers_status_are_mutually_consistent() {
     let profile = load_profile_json();
+    let raw = serde_json::to_string(&profile).expect("serializar perfil");
+    validate_aos_json_c14n_1_profile_contract(&raw)
+        .expect("perfil canônico reconciliado deve passar na validação fail-closed");
+
     let baseline_path = repo_root().join("docs/contracts/AOS-UCF-BASELINE-STATUS.json");
     let baseline_raw = std::fs::read_to_string(&baseline_path)
         .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", baseline_path.display()));
@@ -1079,7 +1084,7 @@ fn epistemic_state_and_blockers_status_are_mutually_consistent() {
         assert_eq!(freeze, "NOT_AUTHORIZED");
     }
 
-    // 4. Testes negativos fail-closed: contradições entre C14N-B12/epistemic_state ou retorno à emenda 15.0.0 devem falhar.
+    // 4. Testes negativos fail-closed: contradições entre C14N-B12/epistemic_state ou retorno à emenda 15.0.0 devem falhar em ambos validadores.
     let mut contradictory_b12 = profile.clone();
     contradictory_b12["blockers_status"]["C14N-B12"]["status"] =
         serde_json::json!("UNLOCKED_FIXTURE_GENERATION_AUTHORIZED");
@@ -1089,6 +1094,15 @@ fn epistemic_state_and_blockers_status_are_mutually_consistent() {
             Err(CanonicalAosJsonC14nError::ProfileContractMismatch { .. })
         ),
         "contradição entre C14N-B12 desbloqueado e fixture_generation=NOT_AUTHORIZED deve falhar fail-closed"
+    );
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile_contract(
+                &serde_json::to_string(&contradictory_b12).unwrap()
+            ),
+            Err(AosJsonC14nError::ContractValidationFailure { .. })
+        ),
+        "validate_aos_json_c14n_1_profile_contract deve rejeitar C14N-B12 desbloqueado com fixture_generation=NOT_AUTHORIZED"
     );
 
     let mut legacy_adr = profile.clone();
@@ -1100,6 +1114,13 @@ fn epistemic_state_and_blockers_status_are_mutually_consistent() {
         ),
         "reintrodução do bloco legado /adr (15.0.0) deve falhar fail-closed"
     );
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile_contract(&serde_json::to_string(&legacy_adr).unwrap()),
+            Err(AosJsonC14nError::ContractValidationFailure { .. })
+        ),
+        "validate_aos_json_c14n_1_profile_contract deve rejeitar reintrodução do bloco legado /adr"
+    );
 
     let mut python_drift_15 = profile.clone();
     python_drift_15["unicode_policy"]["python_library"]["embedded_unicode_version"] =
@@ -1110,6 +1131,15 @@ fn epistemic_state_and_blockers_status_are_mutually_consistent() {
             Err(CanonicalAosJsonC14nError::ProfileContractMismatch { .. })
         ),
         "divergência da versão Unicode do verificador Python (15.0.0) deve falhar fail-closed"
+    );
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile_contract(
+                &serde_json::to_string(&python_drift_15).unwrap()
+            ),
+            Err(AosJsonC14nError::ContractValidationFailure { .. })
+        ),
+        "validate_aos_json_c14n_1_profile_contract deve rejeitar divergência Unicode em python_library"
     );
 }
 

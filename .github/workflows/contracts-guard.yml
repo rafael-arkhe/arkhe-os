@@ -18,6 +18,7 @@ on:
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'tests/test_*wss*.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'crates/arkhe-usf/**'
       - 'crates/arkhe-os-core/**'
@@ -34,6 +35,7 @@ on:
       - 'tests/test_kernel*.py'
       - 'tests/test_boot*.py'
       - 'tests/test_windows11*.py'
+      - 'tests/test_*wss*.py'
       - 'tools/scripts/verify_aos_json_c14n_1.py'
       - 'crates/arkhe-usf/**'
       - 'crates/arkhe-os-core/**'
@@ -82,6 +84,7 @@ jobs:
               "test_kernel*.py",
               "test_boot*.py",
               "test_windows11*.py",
+              "test_*wss*.py",
           )
           tests_dir = Path("tests")
           selected = sorted({p.as_posix() for pat in patterns for p in tests_dir.glob(pat)})

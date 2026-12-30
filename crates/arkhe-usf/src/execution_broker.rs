@@ -195,6 +195,296 @@ pub trait AosAuthContract: Send + Sync {
     ) -> Result<IntentDurableReservation, UsfError>;
 }
 
+/// Versão fechada do contrato `AOS-IDENTITY-BINDING-001` (`P8` / `UCF-M04`).
+pub const AOS_IDENTITY_BINDING_SCHEMA_VERSION: &str = "aos.ucf.identity-binding.v0.1";
+/// Identificador normativo do contrato de vinculação de identidade (`P8`).
+pub const AOS_IDENTITY_BINDING_CONTRACT_ID: &str = "AOS-IDENTITY-BINDING-001";
+/// Versão fechada do contrato `AOS-CAUSALITY-001` (`P7-HLC` / `UCF-M07`).
+pub const AOS_CAUSALITY_SCHEMA_VERSION: &str = "aos.ucf.causality.v0.1";
+/// Identificador normativo do contrato de causalidade distribuída e HLC (`P7-HLC`).
+pub const AOS_CAUSALITY_CONTRACT_ID: &str = "AOS-CAUSALITY-001";
+/// Versão fechada do contrato `AOS-INTENT-001` (`P6` / `UCF-M17`).
+pub const AOS_INTENT_SCHEMA_VERSION: &str = "aos.ucf.intent.v0.1";
+/// Identificador normativo do contrato de intenção durável e outbox (`P6`).
+pub const AOS_INTENT_CONTRACT_ID: &str = "AOS-INTENT-001";
+/// Separador de domínio canônico para derivação determinística de `K_idem` (`UCF-M17`).
+pub const AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR: &str = "ARKHE/AOS-INTENT/K_IDEM/v1";
+/// `$id` imutável do contrato central `AOS-AUTH-001`.
+pub const AOS_CORE_AUTH_CONTRACT_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json";
+/// `$id` imutável do contrato central `AOS-EFFECT-001`.
+pub const AOS_CORE_EFFECT_CONTRACT_ID: &str =
+    "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json";
+/// `$id` imutável do contrato central `AOS-RECOVERY-001`.
+pub const AOS_CORE_RECOVERY_CONTRACT_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json";
+
+/// Referências imutáveis por `$id` aos contratos centrais do Arkhe-OS (`AUTH`/`EFFECT`/`RECOVERY`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImmutableCoreContractRefs {
+    pub auth_contract_id: String,
+    pub effect_contract_id: String,
+    pub recovery_contract_id: String,
+}
+
+/// Ciclo de vida fechado de verificação de identidade federada (`P8` / `UCF-M04`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum IdentityLifecycleState {
+    Declared,
+    Observed,
+    Authenticated,
+    Bound,
+    Revoked,
+    Unknown,
+}
+
+/// Tipos suportados de identidade de protocolo em `AOS-IDENTITY-BINDING-001` (`P8`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ProtocolIdentityType {
+    SpiffeX509Svid,
+    Did,
+    Ucan,
+    Libp2pPeerId,
+    KeyThumbprint,
+}
+
+/// Declaração individual de identidade externa vinculada ao agente (`P8` / `UCF-M04`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProtocolIdentityClaim {
+    pub identity_type: ProtocolIdentityType,
+    pub identity_value: String,
+    pub verification_method: String,
+    pub claim_issuer: String,
+    pub trust_domain: String,
+    pub validity_not_before_utc: String,
+    pub validity_not_after_utc: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_digest: Option<String>,
+}
+
+/// Referência imutável a uma decisão/token emitido por `AOS-AUTH-001` (`UCF-I01`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthTokenReference {
+    pub auth_contract_id: String,
+    pub auth_decision_id: String,
+    pub auth_capability_id: String,
+    pub auth_decision_digest: String,
+}
+
+/// Registro normativo `AOS-IDENTITY-BINDING-001` (`P8` — Identity & Attestation Plane).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AosIdentityBindingRecord {
+    pub schema_version: String,
+    pub contract_id: String,
+    pub binding_id: String,
+    pub canonical_agent_id: String,
+    pub protocol_identities: Vec<ProtocolIdentityClaim>,
+    pub binding_lifecycle_state: IdentityLifecycleState,
+    pub grants_arkhe_authority: bool,
+    pub authority_token_ref: Option<AuthTokenReference>,
+    #[serde(default)]
+    pub workload_attestation_ref: Option<String>,
+    #[serde(default)]
+    pub device_attestation_ref: Option<String>,
+    pub key_possession_proof_ref: String,
+    pub binding_policy_id: String,
+    pub binding_policy_version: String,
+    pub binding_revocation_epoch: u64,
+    pub issued_at_utc: String,
+    pub expires_at_utc: String,
+    pub immutable_contract_refs: ImmutableCoreContractRefs,
+}
+
+/// Componentes determinísticos do Hybrid Logical Clock (`P7-HLC` / `UCF-M07`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HybridLogicalClock {
+    pub hlc_physical_ms: u64,
+    pub hlc_logical_counter: u64,
+    pub hlc_node_id: String,
+    pub max_physical_drift_ms: u64,
+}
+
+/// Referência imutável à fronteira causal do domínio de consistência (`P7-HLC`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CausalFrontierRef {
+    pub frontier_id: String,
+    pub frontier_digest: String,
+    pub replica_count: u64,
+}
+
+/// Base formal de ordenação causal admitida por `AOS-CAUSALITY-001` (`UCF-I13`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CausalOrderBasis {
+    HlcAndParents,
+    CausalFrontier,
+    VectorClockDomain,
+}
+
+/// Correlação de observabilidade (W3C Trace Context), estritamente separada de causalidade (`P7-HLC`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TraceCorrelation {
+    pub correlation_id: String,
+    pub trace_id: String,
+    pub span_id: String,
+}
+
+/// Registro normativo `AOS-CAUSALITY-001` (`P7-HLC` — Causality & Evidence Plane).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AosCausalityRecord {
+    pub schema_version: String,
+    pub contract_id: String,
+    pub causality_record_id: String,
+    pub event_ref: String,
+    pub consistency_domain: String,
+    pub hlc: HybridLogicalClock,
+    pub causal_frontier_ref: CausalFrontierRef,
+    pub causal_parent_event_ids: Vec<String>,
+    pub causal_order_basis: CausalOrderBasis,
+    pub trace_correlation: TraceCorrelation,
+    pub trace_correlation_implies_causal_order: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_wall_time_utc: Option<String>,
+    pub immutable_contract_refs: ImmutableCoreContractRefs,
+}
+
+/// Classificação de risco derivada de `AOS-UCF-RISK-CLASSIFICATION-v0.1` (`P6`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AosRiskTier {
+    R0,
+    R1,
+    R2,
+    R3,
+    R4,
+}
+
+/// Tupla canônica de derivação da chave lógica de idempotência `K_idem` (`P6` / `UCF-M17`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IdempotencyKeyDerivation {
+    pub domain_separator: String,
+    pub intent_id: String,
+    pub lineage_id: String,
+    pub target_resource_id: String,
+    pub target_action_id: String,
+    pub destination_id: String,
+    pub k_idem_digest: String,
+}
+
+/// Estado local do Transactional Outbox (nunca sobrepõe `EffectState` de `AOS-EFFECT-001`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum OutboxStatus {
+    PendingLocalTx,
+    CommittedToOutbox,
+    HandoffReady,
+    CancelledBeforeHandoff,
+}
+
+/// Registro local de Transactional Outbox persistido antes do handoff (`P6` / `UCF-M17`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TransactionalOutboxRecord {
+    pub outbox_id: String,
+    pub local_tx_id: String,
+    pub outbox_status: OutboxStatus,
+    pub atomic_with_local_state: bool,
+    pub durable_fsync_confirmed: bool,
+    pub committed_at_utc: String,
+}
+
+/// Referência imutável ao registro de efeito gerenciado por `AOS-EFFECT-001` (`P6`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectLedgerRef {
+    pub effect_contract_id: String,
+    pub effect_intent_ref: String,
+}
+
+/// Registro normativo `AOS-INTENT-001` (`P6` — Protocol Orchestration Plane).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AosIntentRecord {
+    pub schema_version: String,
+    pub contract_id: String,
+    pub intent_id: String,
+    pub lineage_id: String,
+    pub destination_id: String,
+    pub risk_tier: AosRiskTier,
+    pub k_idem: IdempotencyKeyDerivation,
+    pub outbox_record: TransactionalOutboxRecord,
+    pub identity_binding_ref: String,
+    pub causality_record_ref: String,
+    pub auth_decision_ref: String,
+    pub effect_ledger_ref: EffectLedgerRef,
+    pub redefines_effect_states: bool,
+    pub immutable_contract_refs: ImmutableCoreContractRefs,
+}
+
+/// Comprovante determinístico emitido pelo `ExecutionBroker` após verificação composta
+/// *fail-closed* dos planos `P8` (`AOS-IDENTITY-BINDING-001`), `P7-HLC` (`AOS-CAUSALITY-001`)
+/// e `P6` (`AOS-INTENT-001`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifiedAgiProtocolEnvelope {
+    pub binding_id: String,
+    pub canonical_agent_id: String,
+    pub auth_decision_id: String,
+    pub causality_record_id: String,
+    pub consistency_domain: String,
+    pub hlc_physical_ms: u64,
+    pub hlc_logical_counter: u64,
+    pub intent_id: String,
+    pub k_idem_digest: String,
+    pub outbox_id: String,
+    pub effect_intent_ref: String,
+}
+
+/// Interface contratual dos verificadores *fail-closed* `P8`, `P7-HLC` e `P6` no `ExecutionBroker`.
+pub trait AgiProtocolVerifier: Send + Sync {
+    /// Verifica o contrato `AOS-IDENTITY-BINDING-001` (`P8` / `UCF-M04`), garantindo
+    /// `ProtocolIdentity != ArkheAuthority` (`UCF-I01`), ciclo de vida `BOUND`, época de
+    /// revogação e token `AOS-AUTH-001` válido.
+    fn verify_p8_identity_binding(
+        &self,
+        binding: &AosIdentityBindingRecord,
+    ) -> Result<(), UsfError>;
+
+    /// Verifica o contrato `AOS-CAUSALITY-001` (`P7-HLC` / `UCF-M07`), garantindo
+    /// `Trace Correlation != Causal Order` (`UCF-I13`), deriva física limitada por
+    /// `max_physical_drift_ms` e monotonicidade estrita do HLC por `(consistency_domain, hlc_node_id)`.
+    fn verify_p7_hlc_causality(
+        &self,
+        causality: &AosCausalityRecord,
+        observed_physical_ms: u64,
+    ) -> Result<(), UsfError>;
+
+    /// Verifica o contrato `AOS-INTENT-001` (`P6` / `UCF-M17`), garantindo derivação
+    /// determinística de `K_idem`, persistência atômica com `fsync` no Transactional Outbox
+    /// e composição estrita sem redefinir estados de `AOS-EFFECT-001`.
+    fn verify_p6_intent_and_outbox(&self, intent: &AosIntentRecord) -> Result<(), UsfError>;
+
+    /// Executa a verificação composta e atômica `P8 -> P7-HLC -> P6` validando também a
+    /// vinculação cruzada entre `binding_id`, `causality_record_id` e `auth_decision_id`.
+    fn verify_agi_protocol_envelope(
+        &self,
+        binding: &AosIdentityBindingRecord,
+        causality: &AosCausalityRecord,
+        intent: &AosIntentRecord,
+        observed_physical_ms: u64,
+    ) -> Result<VerifiedAgiProtocolEnvelope, UsfError>;
+}
+
 /// Calcula `arguments_digest` (`sha256:<64 hex>`) sobre JCS/RFC 8785 com separador de
 /// domínio `AOS-AUTH-001:ARGS:v1` (`AUTH-G0-01`).
 pub fn compute_arguments_digest(arguments: &serde_json::Value) -> Result<String, UsfError> {

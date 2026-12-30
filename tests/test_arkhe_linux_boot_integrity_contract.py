@@ -59,15 +59,27 @@ REQUIRED_VARIANTS: tuple[str, ...] = (
 )
 
 EXPECTED_MANDATORY_LOCKS: dict[str, str] = {
+    "CONTRACT": "SPECIFIED_DRAFT",
     "KERNEL_BASELINE": "NOT_FROZEN",
     "BOOT_CHAIN": "NOT_IMPLEMENTED",
-    "IMPLEMENTATION": "NOT_AUTHORIZED",
-    "FREEZE": "NOT_AUTHORIZED",
-    "PRODUCTION_CONFIG": "NOT_GENERATED",
-    "TESTS": "NOT_RUN",
-    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "UKI_PROFILE": "PROPOSED",
+    "KEY_HIERARCHY": "SPECIFIED_DRAFT",
     "KEY_CEREMONY": "NOT_EXECUTED",
     "TRUST_ANCHORS": "NOT_SELECTED",
+    "TPM_PROFILE": "NOT_FROZEN",
+    "PCR_PROFILE": "NOT_SPECIFIED",
+    "ATTESTATION": "NOT_IMPLEMENTED",
+    "ANTI_ROLLBACK": "PLATFORM_DEPENDENT",
+    "RECOVERY": "NOT_IMPLEMENTED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "KERNEL_CONFIG": "NOT_GENERATED",
+    "PRODUCTION_CONFIG": "NOT_GENERATED",
+    "ISO": "NOT_GENERATED",
+    "INSTALLER": "NOT_GENERATED",
+    "KERNEL_CUSTOMIZATION": "NOT_AUTHORIZED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED",
 }
 
 REQUIRED_LOCKS: tuple[str, ...] = (
@@ -679,14 +691,77 @@ def validate_matrix_structure_and_locks(matrix: dict[str, Any]) -> None:
             raise ValueError(f"FAIL_CLOSED: recovery_profile inválido na variante {vid}")
 
     key_hierarchy = matrix.get("key_hierarchy", {})
+    if key_hierarchy.get("key_hierarchy_status") != "SPECIFIED_DRAFT":
+        raise ValueError("FAIL_CLOSED: key_hierarchy_status deve permanecer SPECIFIED_DRAFT")
     if key_hierarchy.get("key_ceremony_status") != "NOT_EXECUTED":
         raise ValueError("FAIL_CLOSED: key_ceremony_status deve permanecer NOT_EXECUTED")
     if key_hierarchy.get("trust_anchor_status") != "NOT_SELECTED":
         raise ValueError("FAIL_CLOSED: trust_anchor_status deve permanecer NOT_SELECTED")
+    logical_keys = tuple(item.get("key_id") for item in key_hierarchy.get("logical_keys", []))
+    if logical_keys != REQUIRED_FIVE_KEYS:
+        raise ValueError(
+            f"FAIL_CLOSED: 5 chaves nomeadas na matriz divergem: {logical_keys!r} != {REQUIRED_FIVE_KEYS!r}"
+        )
     roles = tuple(item.get("key_role") for item in key_hierarchy.get("roles", []))
     if roles != REQUIRED_KEY_ROLES:
         raise ValueError(
             f"FAIL_CLOSED: hierarquia de chaves diverge: {roles!r} != {REQUIRED_KEY_ROLES!r}"
+        )
+
+    x86_mb = archs["x86_64"].get("measured_boot", {})
+    if x86_mb.get("pcr_profile_ref") != "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1":
+        raise ValueError(
+            "FAIL_CLOSED: x86_64.measured_boot.pcr_profile_ref deve referenciar "
+            "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1"
+        )
+    if x86_mb.get("pcr_profile_status") != "NOT_SPECIFIED":
+        raise ValueError(
+            "FAIL_CLOSED: x86_64.measured_boot.pcr_profile_status deve permanecer NOT_SPECIFIED"
+        )
+
+    state_machine = matrix.get("boot_integrity_state_machine", {})
+    matrix_states = tuple(state_machine.get("states", []))
+    if matrix_states != REQUIRED_STATE_MACHINE_STATES:
+        raise ValueError(
+            f"FAIL_CLOSED: 9 estados normativos na matriz divergem: "
+            f"{matrix_states!r} != {REQUIRED_STATE_MACHINE_STATES!r}"
+        )
+
+    matrix_invariants = tuple(matrix.get("boot_integrity_invariants", []))
+    if matrix_invariants != REQUIRED_INVARIANTS:
+        raise ValueError(
+            f"FAIL_CLOSED: invariantes AL-BOOT-I01..I12 na matriz divergem: "
+            f"{matrix_invariants!r} != {REQUIRED_INVARIANTS!r}"
+        )
+
+    criteria = matrix.get("acceptance_criteria", [])
+    if not isinstance(criteria, list) or len(criteria) != len(REQUIRED_ACCEPTANCE_CRITERIA):
+        raise ValueError(
+            f"FAIL_CLOSED: acceptance_criteria na matriz deve conter exatamente "
+            f"{len(REQUIRED_ACCEPTANCE_CRITERIA)} itens"
+        )
+    criteria_ids = tuple(item.get("id") for item in criteria)
+    if criteria_ids != REQUIRED_ACCEPTANCE_CRITERIA:
+        raise ValueError(
+            f"FAIL_CLOSED: IDs de acceptance_criteria na matriz divergem: "
+            f"{criteria_ids!r} != {REQUIRED_ACCEPTANCE_CRITERIA!r}"
+        )
+    for item in criteria:
+        if item.get("status") != "NOT_RUN":
+            raise ValueError(
+                f"FAIL_CLOSED: critério {item.get('id')!r} na matriz deve permanecer NOT_RUN "
+                f"(obtido {item.get('status')!r})"
+            )
+
+    rim = matrix.get("reference_integrity_manifest", {})
+    if rim.get("document_id") != "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1":
+        raise ValueError(
+            "FAIL_CLOSED: reference_integrity_manifest.document_id deve referenciar "
+            "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1"
+        )
+    if rim.get("pcr_profile_status") != "NOT_SPECIFIED":
+        raise ValueError(
+            "FAIL_CLOSED: reference_integrity_manifest.pcr_profile_status deve ser NOT_SPECIFIED"
         )
 
 
@@ -1191,6 +1266,8 @@ def test_fails_closed_when_contract_files_removed(tmp_path: Path) -> None:
     [
         ("KERNEL_BASELINE", "FROZEN"),
         ("BOOT_CHAIN", "IMPLEMENTED"),
+        ("PCR_PROFILE", "FROZEN"),
+        ("TPM_PROFILE", "FROZEN"),
         ("IMPLEMENTATION", "AUTHORIZED"),
         ("FREEZE", "AUTHORIZED"),
     ],
@@ -1204,6 +1281,31 @@ def test_fails_closed_when_mandatory_lock_weakened_in_matrix(
     mutated["mandatory_locks"][lock_key] = tampered_value
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_matrix_structure_and_locks(mutated)
+
+
+def test_fails_closed_when_matrix_states_keys_invariants_or_criteria_tampered() -> None:
+    """Adulteração nos 9 estados, 5 chaves nomeadas, AL-BOOT-I* ou BOOT-AT-* na matriz falha."""
+    _, matrix, _, _, _, _ = load_artifacts(REPO_ROOT)
+
+    missing_key = copy.deepcopy(matrix)
+    missing_key["key_hierarchy"]["logical_keys"].pop()
+    with pytest.raises(ValueError, match="5 chaves nomeadas"):
+        validate_matrix_structure_and_locks(missing_key)
+
+    missing_state = copy.deepcopy(matrix)
+    missing_state["boot_integrity_state_machine"]["states"].pop()
+    with pytest.raises(ValueError, match="9 estados normativos"):
+        validate_matrix_structure_and_locks(missing_state)
+
+    missing_inv = copy.deepcopy(matrix)
+    missing_inv["boot_integrity_invariants"].pop()
+    with pytest.raises(ValueError, match="AL-BOOT-I01..I12"):
+        validate_matrix_structure_and_locks(missing_inv)
+
+    fake_pass = copy.deepcopy(matrix)
+    fake_pass["acceptance_criteria"][0]["status"] = "PASS"
+    with pytest.raises(ValueError, match="NOT_RUN"):
+        validate_matrix_structure_and_locks(fake_pass)
 
 
 @pytest.mark.parametrize(

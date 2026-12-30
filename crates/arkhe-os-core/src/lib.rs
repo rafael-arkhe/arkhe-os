@@ -6,6 +6,8 @@ mod formats_pickle_zip;
 pub mod http;
 pub mod status;
 pub mod telemetry;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 pub mod types;
 
 #[cfg(test)]

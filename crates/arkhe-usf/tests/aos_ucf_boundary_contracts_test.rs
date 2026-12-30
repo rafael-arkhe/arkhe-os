@@ -30,6 +30,8 @@ const CORE_RECOVERY_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-RECOVERY-0
 const CORE_AUTH_ID: &str = "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json";
 const CORE_EFFECT_ID: &str = "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json";
 const CORE_RECOVERY_ID: &str = "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json";
+const RISK_CLASSIFICATION_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json";
 
 const RISK_TIERS: [&str; 5] = ["R0", "R1", "R2", "R3", "R4"];
 
@@ -88,10 +90,17 @@ fn is_ucf_identifier(s: &str) -> bool {
         })
 }
 
+fn is_general_identifier(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b':' | b'-'))
+}
+
 fn matches_supported_pattern(pattern: &str, value: &str) -> Result<bool, String> {
     match pattern {
         r".*\S.*" => Ok(value.chars().any(|ch| !ch.is_whitespace())),
         r"^[A-Z][A-Z0-9._:-]*$" => Ok(is_ucf_identifier(value)),
+        r"^[A-Za-z0-9._:-]+$" => Ok(is_general_identifier(value)),
         r"^sha256:[0-9a-f]{64}$" => Ok(is_prefixed_digest(value, false)),
         r"^(sha256|blake3):[0-9a-f]{64}$" => Ok(is_prefixed_digest(value, true)),
         r"^[0-9a-f]{32}$" => Ok(is_lower_hex_exact(value, 32)),
@@ -299,13 +308,20 @@ fn validate_against_schema(
     Ok(())
 }
 
-/// Tabela determinística carregada diretamente de `x-risk-derivation` no schema normativo.
+/// Tabela determinística carregada diretamente de `x-risk-formula` no schema normativo
+/// `AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json`.
+#[derive(Debug, Clone)]
+struct EscalationRule {
+    rule_id: String,
+    min_dimension_values: BTreeMap<String, String>,
+    floor_rank: u8,
+}
+
 #[derive(Debug, Clone)]
 struct RiskDerivationTable {
+    dimension_ranks: BTreeMap<String, BTreeMap<String, usize>>,
     floors: BTreeMap<String, BTreeMap<String, u8>>,
-    unknown_min_rank: u8,
-    critical_rank: u8,
-    empty_evidence_rank: u8,
+    escalation_rules: Vec<EscalationRule>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -319,29 +335,47 @@ struct RiskProfileTuple<'a> {
     evidence_requirement: &'a [&'a str],
 }
 
+fn parse_risk_rank_str(raw: &str) -> u8 {
+    match raw {
+        "R0" => 0,
+        "R1" => 1,
+        "R2" => 2,
+        "R3" => 3,
+        "R4" => 4,
+        other => panic!("classe de risco desconhecida '{other}' no schema normativo"),
+    }
+}
+
 impl RiskDerivationTable {
     fn from_schema(schema: &Value) -> Self {
-        let deriv = schema
-            .get("x-risk-derivation")
-            .expect("schema de risco deve declarar x-risk-derivation");
-        let fail_closed = deriv
-            .get("fail_closed_rules")
-            .expect("x-risk-derivation deve declarar fail_closed_rules");
-        let unknown_min_rank = fail_closed["unknown_minimum_rank"]
-            .as_u64()
-            .expect("unknown_minimum_rank deve ser inteiro") as u8;
-        let critical_rank = fail_closed["critical_rank"]
-            .as_u64()
-            .expect("critical_rank deve ser inteiro") as u8;
-        let empty_evidence_rank = fail_closed["empty_evidence_requirement_rank"]
-            .as_u64()
-            .expect("empty_evidence_requirement_rank deve ser inteiro")
-            as u8;
-
-        let dim_floors = deriv
+        let formula = schema
+            .get("x-risk-formula")
+            .expect("schema de risco deve declarar x-risk-formula");
+        let orders_obj = formula
+            .get("dimension_orders")
+            .and_then(Value::as_object)
+            .expect("dimension_orders deve ser um objeto JSON");
+        let dim_floors = formula
             .get("dimension_floors")
             .and_then(Value::as_object)
             .expect("dimension_floors deve ser um objeto JSON");
+
+        let mut dimension_ranks = BTreeMap::new();
+        for (dim_name, arr_val) in orders_obj {
+            let mut rank_map = BTreeMap::new();
+            for (idx, item) in arr_val
+                .as_array()
+                .expect("cada dimensão em dimension_orders deve ser um array")
+                .iter()
+                .enumerate()
+            {
+                let key = item
+                    .as_str()
+                    .expect("valor de dimension_orders deve ser string");
+                rank_map.insert(key.to_string(), idx);
+            }
+            dimension_ranks.insert(dim_name.clone(), rank_map);
+        }
 
         let mut floors = BTreeMap::new();
         for (dim_name, map_val) in dim_floors {
@@ -350,51 +384,123 @@ impl RiskDerivationTable {
                 .as_object()
                 .expect("cada dimensão em dimension_floors deve ser um mapa")
             {
-                let rank = v.as_u64().expect("posto de risco deve ser inteiro 0..=4") as u8;
-                assert!(rank <= 4, "posto inválido {rank} em {dim_name}.{k}");
+                let rank = parse_risk_rank_str(
+                    v.as_str()
+                        .expect("piso de risco em dimension_floors deve ser string R0..R4"),
+                );
                 inner.insert(k.clone(), rank);
             }
             floors.insert(dim_name.clone(), inner);
         }
 
+        let rules_arr = formula
+            .get("escalation_rules")
+            .and_then(Value::as_array)
+            .expect("x-risk-formula deve declarar escalation_rules");
+        let mut escalation_rules = Vec::with_capacity(rules_arr.len());
+        for rule_val in rules_arr {
+            let rule_obj = rule_val
+                .as_object()
+                .expect("regra de escalonamento deve ser objeto");
+            let rule_id = rule_obj["rule_id"]
+                .as_str()
+                .expect("escalation_rules[].rule_id deve ser string")
+                .to_string();
+            let floor_rank = parse_risk_rank_str(
+                rule_obj["floor_class"]
+                    .as_str()
+                    .expect("escalation_rules[].floor_class deve ser string R0..R4"),
+            );
+            let mut min_dimension_values = BTreeMap::new();
+            for (dim, val) in rule_obj["min_dimension_values"]
+                .as_object()
+                .expect("min_dimension_values deve ser objeto")
+            {
+                min_dimension_values.insert(
+                    dim.clone(),
+                    val.as_str()
+                        .expect("valor mínimo em min_dimension_values deve ser string")
+                        .to_string(),
+                );
+            }
+            escalation_rules.push(EscalationRule {
+                rule_id,
+                min_dimension_values,
+                floor_rank,
+            });
+        }
+
         Self {
+            dimension_ranks,
             floors,
-            unknown_min_rank,
-            critical_rank,
-            empty_evidence_rank,
+            escalation_rules,
         }
     }
 
-    fn floor_for(&self, dimension: &str, value: &str) -> u8 {
+    fn floor_for(&self, dimension: &str, value: &str) -> Result<u8, String> {
         self.floors
             .get(dimension)
             .and_then(|m| m.get(value))
             .copied()
-            // Fail-closed: qualquer valor desconhecido ou fora da tabela promove no mínimo a R3.
-            .unwrap_or(self.unknown_min_rank)
+            .ok_or_else(|| {
+                format!("valor desconhecido '{value}' em '{dimension}' rejeitado (fail-closed)")
+            })
     }
 
-    fn derive(&self, profile: &RiskProfileTuple<'_>) -> (u8, &'static str, [u8; 7]) {
-        let r_op = self.floor_for("operation_type", profile.operation_type);
-        let r_res = self.floor_for("resource_class", profile.resource_class);
-        let r_exp = self.floor_for("exposure", profile.exposure);
-        let r_imp = self.floor_for("impact", profile.impact);
-        let r_rev = self.floor_for("reversibility", profile.reversibility);
-        let r_auth = self.floor_for("authority_required", profile.authority_required);
-        let r_evid = if profile.evidence_requirement.is_empty() {
-            self.empty_evidence_rank
-        } else {
-            profile
-                .evidence_requirement
-                .iter()
-                .map(|e| self.floor_for("evidence_requirement", e))
-                .max()
-                .unwrap_or(self.empty_evidence_rank)
-        };
+    fn derive(
+        &self,
+        profile: &RiskProfileTuple<'_>,
+    ) -> Result<(u8, &'static str, Vec<String>), String> {
+        if profile.evidence_requirement.is_empty() {
+            return Err("evidence_requirement vazio rejeitado (fail-closed)".to_string());
+        }
 
-        let ranks = [r_op, r_res, r_exp, r_imp, r_rev, r_auth, r_evid];
-        let max_rank = ranks.into_iter().max().unwrap_or(self.unknown_min_rank);
-        (max_rank, RISK_TIERS[max_rank as usize], ranks)
+        let r_op = self.floor_for("operation_type", profile.operation_type)?;
+        let r_res = self.floor_for("resource_class", profile.resource_class)?;
+        let r_exp = self.floor_for("exposure", profile.exposure)?;
+        let r_imp = self.floor_for("impact", profile.impact)?;
+        let r_rev = self.floor_for("reversibility", profile.reversibility)?;
+        let r_auth = self.floor_for("authority_required", profile.authority_required)?;
+        let mut r_evid = 0u8;
+        for ev in profile.evidence_requirement {
+            r_evid = r_evid.max(self.floor_for("evidence_requirement", ev)?);
+        }
+
+        let mut max_rank = [r_op, r_res, r_exp, r_imp, r_rev, r_auth, r_evid]
+            .into_iter()
+            .max()
+            .unwrap_or(4);
+
+        let scalars = [
+            ("operation_type", profile.operation_type),
+            ("resource_class", profile.resource_class),
+            ("exposure", profile.exposure),
+            ("impact", profile.impact),
+            ("reversibility", profile.reversibility),
+            ("authority_required", profile.authority_required),
+        ];
+
+        let mut triggered_rules = Vec::new();
+        for rule in &self.escalation_rules {
+            let mut satisfied = true;
+            for (dim, min_val) in &rule.min_dimension_values {
+                let actual = scalars
+                    .iter()
+                    .find_map(|(k, v)| (*k == dim.as_str()).then_some(*v))
+                    .ok_or_else(|| format!("dimensão '{dim}' ausente"))?;
+                let ranks = &self.dimension_ranks[dim];
+                if ranks[actual] < ranks[min_val] {
+                    satisfied = false;
+                    break;
+                }
+            }
+            if satisfied {
+                max_rank = max_rank.max(rule.floor_rank);
+                triggered_rules.push(rule.rule_id.clone());
+            }
+        }
+
+        Ok((max_rank, RISK_TIERS[max_rank as usize], triggered_rules))
     }
 }
 
@@ -617,22 +723,40 @@ fn risk_formula_is_total_monotonic_and_identity_never_grants_authority() {
     );
     assert_eq!(
         risk_schema
-            .pointer("/x-risk-derivation/fail_closed_rules/downgrade_allowed")
-            .and_then(Value::as_bool),
-        Some(false)
+            .pointer("/x-risk-formula/aggregation")
+            .and_then(Value::as_str),
+        Some("MAX_LATTICE_JOIN")
+    );
+    assert_eq!(
+        risk_schema
+            .pointer("/x-risk-formula/unknown_behavior")
+            .and_then(Value::as_str),
+        Some("FAIL_CLOSED_REJECT")
     );
 
     // 1) Cobertura total de cada dimensão declarada nos enums do schema
     let dim_enum_defs = [
-        ("operation_type", "/$defs/OperationType/enum"),
-        ("resource_class", "/$defs/ResourceClass/enum"),
-        ("exposure", "/$defs/Exposure/enum"),
-        ("impact", "/$defs/Impact/enum"),
-        ("reversibility", "/$defs/Reversibility/enum"),
-        ("authority_required", "/$defs/AuthorityRequired/enum"),
+        (
+            "operation_type",
+            "/$defs/riskProfile/properties/operation_type/enum",
+        ),
+        (
+            "resource_class",
+            "/$defs/riskProfile/properties/resource_class/enum",
+        ),
+        ("exposure", "/$defs/riskProfile/properties/exposure/enum"),
+        ("impact", "/$defs/riskProfile/properties/impact/enum"),
+        (
+            "reversibility",
+            "/$defs/riskProfile/properties/reversibility/enum",
+        ),
+        (
+            "authority_required",
+            "/$defs/riskProfile/properties/authority_required/enum",
+        ),
         (
             "evidence_requirement",
-            "/$defs/EvidenceRequirementItem/enum",
+            "/$defs/riskProfile/properties/evidence_requirement/items/enum",
         ),
     ];
 
@@ -654,14 +778,14 @@ fn risk_formula_is_total_monotonic_and_identity_never_grants_authority() {
                     )
                 });
             if val == "UNKNOWN" {
-                assert!(
-                    rank >= table.unknown_min_rank && rank >= 3,
-                    "regra fail-closed violada: {dim_name}=UNKNOWN teve posto {rank} (< R3)"
+                assert_eq!(
+                    rank, 4,
+                    "regra fail-closed violada: {dim_name}=UNKNOWN deve promover para R4"
                 );
             }
             if val == "CRITICAL" {
                 assert_eq!(
-                    rank, table.critical_rank,
+                    rank, 4,
                     "regra fail-closed violada: {dim_name}=CRITICAL deve promover para R4"
                 );
             }
@@ -671,7 +795,7 @@ fn risk_formula_is_total_monotonic_and_identity_never_grants_authority() {
     // 2) Alcance determinístico de todos os 5 níveis R0..R4 e validação contra o JSON Schema
     let canonical_tier_cases = [
         (
-            "RP-R0-OBSERVATION",
+            "rp-r0-observation",
             "READ",
             "PUBLIC_DATA",
             "LOCAL",
@@ -681,10 +805,9 @@ fn risk_formula_is_total_monotonic_and_identity_never_grants_authority() {
             vec!["TRANSPORT"],
             0u8,
             "R0",
-            false,
         ),
         (
-            "RP-R1-COMMUNICATION",
+            "rp-r1-communication",
             "PUBLISH",
             "PRIVATE_DATA",
             "PRIVATE_NETWORK",
@@ -694,36 +817,33 @@ fn risk_formula_is_total_monotonic_and_identity_never_grants_authority() {
             vec!["TRANSPORT", "IDENTITY"],
             1u8,
             "R1",
-            false,
         ),
         (
-            "RP-R2-REVERSIBLE-STATE",
+            "rp-r2-reversible-state",
             "WRITE",
             "STORAGE",
-            "FEDERATED",
+            "LOCAL",
             "MATERIAL",
             "COMPENSATABLE",
             "WRITE_CAPABILITY",
-            vec!["INTENT", "EXECUTION"],
+            vec!["TRANSPORT", "IDENTITY", "INTENT"],
             2u8,
             "R2",
-            false,
         ),
         (
-            "RP-R3-EXTERNAL-EFFECT",
+            "rp-r3-external-effect",
             "TRANSFER",
             "COMPUTE",
-            "CROSS_DOMAIN",
+            "FEDERATED",
             "HIGH",
             "PARTIALLY_REVERSIBLE",
             "HUMAN_APPROVAL",
-            vec!["OUTCOME", "INDEPENDENT_VERIFICATION"],
+            vec!["TRANSPORT", "IDENTITY", "INTENT", "EXECUTION", "OUTCOME"],
             3u8,
             "R3",
-            false,
         ),
         (
-            "RP-R4-CRITICAL-EFFECT",
+            "rp-r4-critical-effect",
             "CONTROL",
             "CRITICAL",
             "CROSS_DOMAIN",
@@ -733,11 +853,10 @@ fn risk_formula_is_total_monotonic_and_identity_never_grants_authority() {
             vec!["INDEPENDENT_VERIFICATION"],
             4u8,
             "R4",
-            true,
         ),
     ];
 
-    for (id, op, res, exp, imp, rev, auth, evid, expected_rank, expected_tier, promoted) in
+    for (id, op, res, exp, imp, rev, auth, evid, expected_rank, expected_tier) in
         canonical_tier_cases
     {
         let tuple = RiskProfileTuple {
@@ -749,17 +868,22 @@ fn risk_formula_is_total_monotonic_and_identity_never_grants_authority() {
             authority_required: auth,
             evidence_requirement: &evid,
         };
-        let (rank_a, tier_a, dim_ranks_a) = table.derive(&tuple);
-        let (rank_b, tier_b, dim_ranks_b) = table.derive(&tuple);
-        assert_eq!((rank_a, tier_a, dim_ranks_a), (rank_b, tier_b, dim_ranks_b));
+        let (rank_a, tier_a, rules_a) = table
+            .derive(&tuple)
+            .unwrap_or_else(|err| panic!("derivação falhou para {id}: {err}"));
+        let (rank_b, tier_b, rules_b) = table
+            .derive(&tuple)
+            .unwrap_or_else(|err| panic!("segunda derivação falhou para {id}: {err}"));
+        assert_eq!((rank_a, tier_a, &rules_a), (rank_b, tier_b, &rules_b));
         assert_eq!(rank_a, expected_rank, "posto divergente para {id}");
         assert_eq!(tier_a, expected_tier, "nível divergente para {id}");
 
         let record = json!({
             "schema_version": "aos.ucf.risk-classification.v0.1",
             "contract_id": "AOS-UCF-RISK-CLASSIFICATION-v0.1",
-            "risk_profile_id": id,
+            "formula_id": "AOS-UCF-RISK-FORMULA-v0.1",
             "risk_profile": {
+                "risk_profile_id": id,
                 "operation_type": op,
                 "resource_class": res,
                 "exposure": exp,
@@ -768,19 +892,8 @@ fn risk_formula_is_total_monotonic_and_identity_never_grants_authority() {
                 "authority_required": auth,
                 "evidence_requirement": evid
             },
-            "derived_risk_tier": tier_a,
-            "derived_risk_rank": rank_a,
-            "dimension_ranks": {
-                "operation_type": dim_ranks_a[0],
-                "resource_class": dim_ranks_a[1],
-                "exposure": dim_ranks_a[2],
-                "impact": dim_ranks_a[3],
-                "reversibility": dim_ranks_a[4],
-                "authority_required": dim_ranks_a[5],
-                "evidence_requirement": dim_ranks_a[6]
-            },
-            "fail_closed_promoted": promoted,
-            "immutable_contract_refs": core_refs_json()
+            "derived_risk_class": tier_a,
+            "triggered_rules": rules_a
         });
         validate_against_schema(&risk_schema, &risk_schema, &record, "$")
             .unwrap_or_else(|err| panic!("registro canônico {id} deveria ser válido: {err}"));
@@ -806,6 +919,7 @@ fn risk_formula_is_total_monotonic_and_identity_never_grants_authority() {
         "COMPENSATABLE",
         "PARTIALLY_REVERSIBLE",
         "IRREVERSIBLE",
+        "UNKNOWN",
     ];
     let auth_chain = [
         "NONE",
@@ -821,161 +935,191 @@ fn risk_formula_is_total_monotonic_and_identity_never_grants_authority() {
     ];
 
     for pair in op_chain.windows(2) {
-        let (r0, _, _) = table.derive(&RiskProfileTuple {
-            operation_type: pair[0],
-            ..base
-        });
-        let (r1, _, _) = table.derive(&RiskProfileTuple {
-            operation_type: pair[1],
-            ..base
-        });
+        let (r0, _, _) = table
+            .derive(&RiskProfileTuple {
+                operation_type: pair[0],
+                ..base
+            })
+            .expect("derivação válida");
+        let (r1, _, _) = table
+            .derive(&RiskProfileTuple {
+                operation_type: pair[1],
+                ..base
+            })
+            .expect("derivação válida");
         assert!(
             r1 >= r0,
             "monotonicidade violada em operation_type: {pair:?}"
         );
     }
     for pair in res_chain.windows(2) {
-        let (r0, _, _) = table.derive(&RiskProfileTuple {
-            resource_class: pair[0],
-            ..base
-        });
-        let (r1, _, _) = table.derive(&RiskProfileTuple {
-            resource_class: pair[1],
-            ..base
-        });
+        let (r0, _, _) = table
+            .derive(&RiskProfileTuple {
+                resource_class: pair[0],
+                ..base
+            })
+            .expect("derivação válida");
+        let (r1, _, _) = table
+            .derive(&RiskProfileTuple {
+                resource_class: pair[1],
+                ..base
+            })
+            .expect("derivação válida");
         assert!(
             r1 >= r0,
             "monotonicidade violada em resource_class: {pair:?}"
         );
     }
     for pair in exp_chain.windows(2) {
-        let (r0, _, _) = table.derive(&RiskProfileTuple {
-            exposure: pair[0],
-            ..base
-        });
-        let (r1, _, _) = table.derive(&RiskProfileTuple {
-            exposure: pair[1],
-            ..base
-        });
+        let (r0, _, _) = table
+            .derive(&RiskProfileTuple {
+                exposure: pair[0],
+                ..base
+            })
+            .expect("derivação válida");
+        let (r1, _, _) = table
+            .derive(&RiskProfileTuple {
+                exposure: pair[1],
+                ..base
+            })
+            .expect("derivação válida");
         assert!(r1 >= r0, "monotonicidade violada em exposure: {pair:?}");
     }
     for pair in imp_chain.windows(2) {
-        let (r0, _, _) = table.derive(&RiskProfileTuple {
-            impact: pair[0],
-            ..base
-        });
-        let (r1, _, _) = table.derive(&RiskProfileTuple {
-            impact: pair[1],
-            ..base
-        });
+        let (r0, _, _) = table
+            .derive(&RiskProfileTuple {
+                impact: pair[0],
+                ..base
+            })
+            .expect("derivação válida");
+        let (r1, _, _) = table
+            .derive(&RiskProfileTuple {
+                impact: pair[1],
+                ..base
+            })
+            .expect("derivação válida");
         assert!(r1 >= r0, "monotonicidade violada em impact: {pair:?}");
     }
     for pair in rev_chain.windows(2) {
-        let (r0, _, _) = table.derive(&RiskProfileTuple {
-            reversibility: pair[0],
-            ..base
-        });
-        let (r1, _, _) = table.derive(&RiskProfileTuple {
-            reversibility: pair[1],
-            ..base
-        });
+        let (r0, _, _) = table
+            .derive(&RiskProfileTuple {
+                reversibility: pair[0],
+                ..base
+            })
+            .expect("derivação válida");
+        let (r1, _, _) = table
+            .derive(&RiskProfileTuple {
+                reversibility: pair[1],
+                ..base
+            })
+            .expect("derivação válida");
         assert!(
             r1 >= r0,
             "monotonicidade violada em reversibility: {pair:?}"
         );
     }
     for pair in auth_chain.windows(2) {
-        let (r0, _, _) = table.derive(&RiskProfileTuple {
-            authority_required: pair[0],
-            ..base
-        });
-        let (r1, _, _) = table.derive(&RiskProfileTuple {
-            authority_required: pair[1],
-            ..base
-        });
+        let (r0, _, _) = table
+            .derive(&RiskProfileTuple {
+                authority_required: pair[0],
+                ..base
+            })
+            .expect("derivação válida");
+        let (r1, _, _) = table
+            .derive(&RiskProfileTuple {
+                authority_required: pair[1],
+                ..base
+            })
+            .expect("derivação válida");
         assert!(
             r1 >= r0,
             "monotonicidade violada em authority_required: {pair:?}"
         );
     }
     for pair in evid_chain.windows(2) {
-        let (r0, _, _) = table.derive(&RiskProfileTuple {
-            evidence_requirement: pair[0],
-            ..base
-        });
-        let (r1, _, _) = table.derive(&RiskProfileTuple {
-            evidence_requirement: pair[1],
-            ..base
-        });
+        let (r0, _, _) = table
+            .derive(&RiskProfileTuple {
+                evidence_requirement: pair[0],
+                ..base
+            })
+            .expect("derivação válida");
+        let (r1, _, _) = table
+            .derive(&RiskProfileTuple {
+                evidence_requirement: pair[1],
+                ..base
+            })
+            .expect("derivação válida");
         assert!(
             r1 >= r0,
             "monotonicidade violada em evidence_requirement: {pair:?}"
         );
     }
 
-    // 4) Fail-closed: UNKNOWN em qualquer dimensão promove >= R3; CRITICAL promove a R4;
-    //    nenhuma combinação com valores baixos nas demais dimensões pode rebaixar.
-    let unknown_probes = [
-        table.derive(&RiskProfileTuple {
+    // 4) Fail-closed: reversibility=UNKNOWN e CRITICAL promovem a R4; valores fora do enum e
+    //    evidence_requirement vazio são rejeitados fail-closed.
+    let rejected_unknown_probes = [
+        RiskProfileTuple {
             operation_type: "UNKNOWN",
             ..base
-        }),
-        table.derive(&RiskProfileTuple {
+        },
+        RiskProfileTuple {
             resource_class: "UNKNOWN",
             ..base
-        }),
-        table.derive(&RiskProfileTuple {
+        },
+        RiskProfileTuple {
             exposure: "UNKNOWN",
             ..base
-        }),
-        table.derive(&RiskProfileTuple {
+        },
+        RiskProfileTuple {
             impact: "UNKNOWN",
             ..base
-        }),
-        table.derive(&RiskProfileTuple {
-            reversibility: "UNKNOWN",
-            ..base
-        }),
-        table.derive(&RiskProfileTuple {
+        },
+        RiskProfileTuple {
             authority_required: "UNKNOWN",
             ..base
-        }),
-        table.derive(&RiskProfileTuple {
+        },
+        RiskProfileTuple {
             evidence_requirement: &["UNKNOWN"],
             ..base
-        }),
-        table.derive(&RiskProfileTuple {
+        },
+        RiskProfileTuple {
             evidence_requirement: &[],
             ..base
-        }),
+        },
     ];
-    for (idx, (rank, tier, _)) in unknown_probes.into_iter().enumerate() {
+    for (idx, probe) in rejected_unknown_probes.into_iter().enumerate() {
         assert!(
-            rank >= 3,
-            "probe UNKNOWN #{idx} deveria promover no mínimo para R3, recebeu {tier}"
+            table.derive(&probe).is_err(),
+            "probe fora do enum / vazio #{idx} deveria ser rejeitado fail-closed"
         );
     }
 
-    let (rev_unk_rank, rev_unk_tier, _) = table.derive(&RiskProfileTuple {
-        reversibility: "UNKNOWN",
-        ..base
-    });
+    let (rev_unk_rank, rev_unk_tier, _) = table
+        .derive(&RiskProfileTuple {
+            reversibility: "UNKNOWN",
+            ..base
+        })
+        .expect("reversibility=UNKNOWN pertence ao enum e deve derivar R4");
     assert_eq!(
         (rev_unk_rank, rev_unk_tier),
         (4, "R4"),
         "reversibility=UNKNOWN deve promover para R4"
     );
 
-    let (crit_res_rank, crit_res_tier, _) = table.derive(&RiskProfileTuple {
-        resource_class: "CRITICAL",
-        ..base
-    });
+    let (crit_res_rank, crit_res_tier, _) = table
+        .derive(&RiskProfileTuple {
+            resource_class: "CRITICAL",
+            ..base
+        })
+        .expect("resource_class=CRITICAL deve derivar R4");
     assert_eq!((crit_res_rank, crit_res_tier), (4, "R4"));
 
-    let (crit_imp_rank, crit_imp_tier, _) = table.derive(&RiskProfileTuple {
-        impact: "CRITICAL",
-        ..base
-    });
+    let (crit_imp_rank, crit_imp_tier, _) = table
+        .derive(&RiskProfileTuple {
+            impact: "CRITICAL",
+            ..base
+        })
+        .expect("impact=CRITICAL deve derivar R4");
     assert_eq!((crit_imp_rank, crit_imp_tier), (4, "R4"));
 
     // 5) ProtocolIdentity != ArkheAuthority em AOS-IDENTITY-BINDING-001 (UCF-M04)
@@ -1141,14 +1285,25 @@ fn ucf_boundary_contracts_reference_core_schemas_immutably_without_property_coll
     .collect();
 
     let ucf_contracts = [
-        ("AOS-UCF-RISK-CLASSIFICATION-v0.1", RISK_SCHEMA_REL_PATH),
-        ("AOS-IDENTITY-BINDING-001", IDENTITY_SCHEMA_REL_PATH),
-        ("AOS-CAUSALITY-001", CAUSALITY_SCHEMA_REL_PATH),
-        ("AOS-INTENT-001", INTENT_SCHEMA_REL_PATH),
-        ("AOS-EGRESS-001", EGRESS_SCHEMA_REL_PATH),
+        (
+            "AOS-UCF-RISK-CLASSIFICATION-v0.1",
+            RISK_SCHEMA_REL_PATH,
+            false,
+        ),
+        ("AOS-IDENTITY-BINDING-001", IDENTITY_SCHEMA_REL_PATH, true),
+        ("AOS-CAUSALITY-001", CAUSALITY_SCHEMA_REL_PATH, true),
+        ("AOS-INTENT-001", INTENT_SCHEMA_REL_PATH, true),
+        ("AOS-EGRESS-001", EGRESS_SCHEMA_REL_PATH, true),
     ];
 
-    for (name, rel_path) in ucf_contracts {
+    let risk_schema = load_schema(RISK_SCHEMA_REL_PATH);
+    assert_eq!(
+        risk_schema.get("$id").and_then(Value::as_str),
+        Some(RISK_CLASSIFICATION_ID),
+        "AOS-UCF-RISK-CLASSIFICATION-v0.1 deve preservar $id canônico"
+    );
+
+    for (name, rel_path, requires_core_refs) in ucf_contracts {
         let schema = load_schema(rel_path);
 
         assert_eq!(
@@ -1162,28 +1317,39 @@ fn ucf_boundary_contracts_reference_core_schemas_immutably_without_property_coll
             "{name} deve ser fechado na raiz"
         );
 
-        // Referência imutável exata aos 3 contratos centrais
-        assert_eq!(
-            schema
-                .pointer("/$defs/ImmutableCoreContractRefs/properties/auth_contract_id/const")
-                .and_then(Value::as_str),
-            Some(CORE_AUTH_ID),
-            "{name} deve referenciar AOS-AUTH-001 por $id imutável"
-        );
-        assert_eq!(
-            schema
-                .pointer("/$defs/ImmutableCoreContractRefs/properties/effect_contract_id/const")
-                .and_then(Value::as_str),
-            Some(CORE_EFFECT_ID),
-            "{name} deve referenciar AOS-EFFECT-001 por $id imutável"
-        );
-        assert_eq!(
-            schema
-                .pointer("/$defs/ImmutableCoreContractRefs/properties/recovery_contract_id/const")
-                .and_then(Value::as_str),
-            Some(CORE_RECOVERY_ID),
-            "{name} deve referenciar AOS-RECOVERY-001 por $id imutável"
-        );
+        if requires_core_refs {
+            // Referência imutável exata aos 3 contratos centrais e à tabela de risco canônica
+            assert_eq!(
+                schema
+                    .pointer("/$defs/ImmutableCoreContractRefs/properties/auth_contract_id/const")
+                    .and_then(Value::as_str),
+                Some(CORE_AUTH_ID),
+                "{name} deve referenciar AOS-AUTH-001 por $id imutável"
+            );
+            assert_eq!(
+                schema
+                    .pointer("/$defs/ImmutableCoreContractRefs/properties/effect_contract_id/const")
+                    .and_then(Value::as_str),
+                Some(CORE_EFFECT_ID),
+                "{name} deve referenciar AOS-EFFECT-001 por $id imutável"
+            );
+            assert_eq!(
+                schema
+                    .pointer(
+                        "/$defs/ImmutableCoreContractRefs/properties/recovery_contract_id/const"
+                    )
+                    .and_then(Value::as_str),
+                Some(CORE_RECOVERY_ID),
+                "{name} deve referenciar AOS-RECOVERY-001 por $id imutável"
+            );
+            assert_eq!(
+                schema
+                    .pointer("/x-aos-contract/immutable_contract_refs/risk_classification")
+                    .and_then(Value::as_str),
+                Some(RISK_CLASSIFICATION_ID),
+                "{name} deve referenciar AOS-UCF-RISK-CLASSIFICATION-v0.1 por $id imutável"
+            );
+        }
 
         // Zero colisão de propriedades de domínio com AOS-AUTH-001
         let root_props: BTreeSet<&str> = schema

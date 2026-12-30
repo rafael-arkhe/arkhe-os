@@ -38,7 +38,7 @@ Todos os digests abaixo são referências geradas localmente (`GENERATED_LOCAL_N
 
 | Artefato Canônico | Tamanho (bytes) | SHA-256 Canônico | Estado Epistêmico |
 | --- | --- | --- | --- |
-| `cddl_sha256` | `N/A` (gramática CDDL) | `07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033` | `SPECIFIED_DRAFT_NOT_COMPILED` |
+| `cddl_sha256` | `N/A` (gramática CDDL) | `256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a` | `SPECIFIED_DRAFT_NOT_COMPILED` |
 | `auth-capability-payload.cbor` | `319` | `538fbabac2cd29252d3f0e56a52139609d43c3ddb154e36661e6db041f21412c` | `GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED` |
 | `auth-protected-header.cbor` | `47` | `f98562f7c9278504140530d1b87150b73ec872e80f25fcee6f830ea6d1187630` | `GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED` |
 | `auth-sig-structure.cbor` | `405` | `df279b60ee3142e5af6f38b228f7a29600eed465992b1f6cfa7bf001ed11565b` | `GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED` |
@@ -68,7 +68,7 @@ Regras de reconciliação:
 
 Nenhum critério em `CP-AC01..AC10` pode transitar de `OPEN` / `GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED` para `VERIFIED` com base em execução única ou cálculo local (`COMPUTED_LOCALLY` ≠ `VERIFIED`). O fechamento exige simultaneamente:
 
-1. **2 validadores CDDL independentes** (implementações distintas, sem compartilhamento de parser CDDL/CBOR, executados sobre a gramática `cddl_sha256 = 07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033` e produzindo resultado idêntico em 100% dos casos positivos e negativos).
+1. **2 validadores CDDL independentes** (implementações distintas, sem compartilhamento de parser CDDL/CBOR, executados sobre a gramática `cddl_sha256 = 256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a` e produzindo resultado idêntico em 100% dos casos positivos e negativos).
 2. **2 bibliotecas Ed25519 independentes** (implementações criptográficas distintas conforme RFC 8032 com verificação estrita, executadas sobre a mesma `Sig_structure` com External AAD `ARKHE-AOS-AUTH-001-v1` e sem pré-hash SHA-256 adicional).
 
 ### 3.1 Registro dos 2 Validadores CDDL Independentes
@@ -110,7 +110,7 @@ Todos os critérios iniciam em `OPEN (GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED
 
 | ID | Critério de Aceitação | Validador CDDL #1 | Validador CDDL #2 | Lib Ed25519 #1 | Lib Ed25519 #2 | Evidência / Digest | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `CP-AC01` | Gramáticas CDDL (`cddl_sha256 = 07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033`) de `AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001` compilam e validam sem ambiguidade em 2 validadores CDDL independentes (`SPECIFIED_DRAFT_NOT_COMPILED` -> compilado). | `PENDING` | `PENDING` | `N/A` | `N/A` | `<PENDENTE>` | `OPEN` |
+| `CP-AC01` | Gramáticas CDDL (`cddl_sha256 = 256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a`) de `AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001` compilam e validam sem ambiguidade em 2 validadores CDDL independentes (`SPECIFIED_DRAFT_NOT_COMPILED` -> compilado). | `PENDING` | `PENDING` | `N/A` | `N/A` | `<PENDENTE>` | `OPEN` |
 | `CP-AC02` | Perfil `AOS-CBOR-C14N-1` validado em ida e volta byte a byte, rejeitando `float`, *indefinite-length*, chaves duplicadas, *trailing bytes* e campos desconhecidos. | `PENDING` | `PENDING` | `N/A` | `N/A` | `<PENDENTE>` | `OPEN` |
 | `CP-AC03` | Vetores positivos e adversariais `AOS-AUTH-FX-001..016` (e artefatos `auth-capability-payload.cbor`, `auth-protected-header.cbor`, `auth-sig-structure.cbor`, `auth-cose-sign1.cbor`) verificados com 2 bibliotecas Ed25519 independentes usando exclusivamente External AAD `ARKHE-AOS-AUTH-001-v1` (rejeitando `AOS-AUTH-001/v1`). | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `<PENDENTE>` | `OPEN` |
 | `CP-AC04` | Vetores de `resource-scope` (`8: scope_validation_profile_id`, `9: scope_validation_profile_version`), monotonicidade `(revocation_epoch, sequence)`, cascata de delegação e `max_uses` em `AOS-AUTH-FX-010..016` reproduzidos com decisão determinística idêntica. | `PENDING` | `PENDING` | `PENDING` | `PENDING` | `<PENDENTE>` | `OPEN` |

@@ -1,0 +1,755 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:arkhe:os:kernel:boot-attestation:json-schema:0.1.0",
+  "title": "ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-v0.1",
+  "description": "Contrato normativo estrutural em JSON Schema Draft 2020-12 para artefatos de atestação de boot do kernel no Arkhe-OS (v0.1.0). Define exatamente 7 definições principais fechadas em $defs referenciadas por oneOf na raiz, limites de recursos e invariantes BJS-I01..BJS-I10. Mantém separação estrita entre validação estrutural (escopo deste schema) e validação criptográfica, semântica (BJS-SEM-001..015) ou de política externa.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-v0.1",
+    "version": "0.1.0",
+    "loop_id": "dHi93Ie89Sc",
+    "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+    "normative_state": {
+      "JSON_SCHEMA_DRAFT_SPECIFIED": true,
+      "DRAFT_2020_12_DECLARED": true,
+      "PRIMARY_DEFINITIONS_COUNT": 7,
+      "STRUCTURAL_VALIDATION_RULES_SPECIFIED": true,
+      "CLOSED_OBJECTS_SPECIFIED": true,
+      "RESOURCE_LIMITS_SPECIFIED": true,
+      "POSITIVE_FIXTURES_SPECIFIED": true,
+      "NEGATIVE_FIXTURES_SPECIFIED": true
+    },
+    "prohibitions": {
+      "CRYPTOGRAPHIC_VALIDATION_NOT_INCLUDED": true,
+      "SEMANTIC_VALIDATION_NOT_IMPLEMENTED": true,
+      "CDDL_PROTOBUF": "NOT_GENERATED",
+      "HARDWARE_NOT_SELECTED": true,
+      "PCR_SELECTION_NOT_AUTHORIZED": true,
+      "PRODUCTION_CONFIG_NOT_AUTHORIZED": true,
+      "OPERATIONAL_BUILD_NOT_AUTHORIZED": true,
+      "IMPLEMENTATION_NOT_AUTHORIZED": true,
+      "FREEZE_NOT_AUTHORIZED": true,
+      "forbidden_claims": [
+        "RUNTIME_INTEGRITY",
+        "SYSTEM_SECURE"
+      ]
+    },
+    "validation_boundary": {
+      "in_scope": "Validação puramente estrutural JSON Schema Draft 2020-12 (tipos, campos obrigatórios, objetos fechados, enums/consts, padrões sintáticos, limites de recursos, discriminação oneOf e coerência condicional local).",
+      "out_of_scope_external": [
+        "CRYPTOGRAPHIC_VALIDATION (assinaturas digitais, hashes criptográficos, cadeias X.509, TPM quotes e provas criptográficas)",
+        "SEMANTIC_VALIDATION (verificações relacionais, temporais e anti-replay BJS-SEM-001..BJS-SEM-015)",
+        "POLICY_VALIDATION (resolução de políticas externas, valores de referência aprovados e revogação)"
+      ],
+      "boot_integrity_verified_rule": "SCHEMA_PASS nunca autoriza BOOT_INTEGRITY_VERIFIED isoladamente; exige validação estrutural (SCHEMA_PASS), validação criptográfica externa, validação semântica externa (BJS-SEM-001..BJS-SEM-015) e decisão de política externa."
+    },
+    "resource_limits": {
+      "max_id_length": 128,
+      "max_label_length": 64,
+      "max_opaque_blob_length": 4096,
+      "max_digest_placeholder_length": 128,
+      "max_chain_entries": 64,
+      "max_required_stages": 16,
+      "max_requested_checks": 16,
+      "max_reason_codes": 16,
+      "max_stage_order": 64,
+      "max_selected_slots_count": 64
+    },
+    "invariants": {
+      "BJS-I01": "O artefato declara obrigatoriamente JSON Schema Draft 2020-12 ($schema) e o identificador URN canônico ($id = urn:arkhe:os:kernel:boot-attestation:json-schema:0.1.0).",
+      "BJS-I02": "Exatamente 7 definições principais em $defs são acopladas 1-para-1 ao oneOf da raiz com discriminador record_type mutuamente exclusivo.",
+      "BJS-I03": "Todos os objetos estruturais do schema declaram additionalProperties: false (fechamento recursivo fail-closed).",
+      "BJS-I04": "Todos os campos de texto, blobs opacos, listas e contadores impõem limites explícitos de recursos (minLength/maxLength, minItems/maxItems, minimum/maximum).",
+      "BJS-I05": "Validação criptográfica não é incluída nem simulada neste schema (CRYPTOGRAPHIC_VALIDATION_NOT_INCLUDED).",
+      "BJS-I06": "Validação semântica não é implementada neste schema (SEMANTIC_VALIDATION_NOT_IMPLEMENTED), sendo mapeada declarativamente em BJS-SEM-001..BJS-SEM-015.",
+      "BJS-I07": "Nenhuma seleção de hardware, modelo de TPM, índice de PCR ou banco de hash real é autorizada (HARDWARE_NOT_SELECTED, PCR_SELECTION_NOT_AUTHORIZED).",
+      "BJS-I08": "Os claims/estados RUNTIME_INTEGRITY e SYSTEM_SECURE são explicitamente proibidos no schema e nas fixtures.",
+      "BJS-I09": "SCHEMA_PASS nunca autoriza BOOT_INTEGRITY_VERIFIED isoladamente; a decisão exige aprovação simultânea das camadas estrutural, criptográfica, semântica e de política externas.",
+      "BJS-I10": "Artefatos CDDL/Protobuf não são gerados e promoção para produção/build operacional/implementação/freeze permanece não autorizada."
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/BootAttestationEnvelope"
+    },
+    {
+      "$ref": "#/$defs/BootMeasurementClaim"
+    },
+    {
+      "$ref": "#/$defs/AttestationQuotePlaceholder"
+    },
+    {
+      "$ref": "#/$defs/AttestationEvidenceChain"
+    },
+    {
+      "$ref": "#/$defs/AttestationPolicyReference"
+    },
+    {
+      "$ref": "#/$defs/AttestationVerificationRequest"
+    },
+    {
+      "$ref": "#/$defs/AttestationVerificationDecision"
+    }
+  ],
+  "$defs": {
+    "BootAttestationEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Envelope estrutural da evidência de atestação de boot; transporta blobs opacos sem executar validação criptográfica.",
+      "required": [
+        "record_type",
+        "schema_version",
+        "attestation_id",
+        "boot_session_id",
+        "evidence_profile_ref",
+        "payload_format",
+        "payload_encoding",
+        "opaque_payload_blob",
+        "opaque_signature_blob",
+        "external_validation_required",
+        "created_at_monotonic_ms"
+      ],
+      "properties": {
+        "record_type": {
+          "type": "string",
+          "const": "BOOT_ATTESTATION_ENVELOPE"
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "0.1.0"
+        },
+        "attestation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "boot_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "evidence_profile_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "payload_format": {
+          "type": "string",
+          "enum": [
+            "OPAQUE_BOOT_EVIDENCE_V0_1",
+            "STRUCTURED_MEASUREMENT_BUNDLE_V0_1"
+          ]
+        },
+        "payload_encoding": {
+          "type": "string",
+          "enum": [
+            "BASE64_OPAQUE",
+            "HEX_OPAQUE",
+            "JSON_CANONICAL_PLACEHOLDER"
+          ]
+        },
+        "opaque_payload_blob": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^[A-Za-z0-9+/=_-]+$"
+        },
+        "opaque_signature_blob": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^[A-Za-z0-9+/=_-]+$"
+        },
+        "external_validation_required": {
+          "type": "boolean",
+          "const": true
+        },
+        "created_at_monotonic_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "BootMeasurementClaim": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro estrutural agnóstico de hardware para uma medição de componente de boot, sem seleção de TPM, índice de PCR ou banco de hash real.",
+      "required": [
+        "record_type",
+        "schema_version",
+        "measurement_id",
+        "boot_session_id",
+        "component_role",
+        "stage_order",
+        "slot_reference_label",
+        "digest_algorithm_ref",
+        "digest_hex_placeholder",
+        "measurement_source_class",
+        "verified_cryptographically"
+      ],
+      "properties": {
+        "record_type": {
+          "type": "string",
+          "const": "BOOT_MEASUREMENT_CLAIM"
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "0.1.0"
+        },
+        "measurement_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "boot_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "component_role": {
+          "type": "string",
+          "enum": [
+            "FIRMWARE_STAGE",
+            "BOOTLOADER_STAGE",
+            "KERNEL_IMAGE",
+            "INITRAMFS_IMAGE",
+            "BOOT_CONFIGURATION",
+            "ROOTFS_DESCRIPTOR"
+          ]
+        },
+        "stage_order": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "slot_reference_label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^ABSTRACT_SLOT_[A-Z0-9_]+$"
+        },
+        "digest_algorithm_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^ALG_REF_[A-Z0-9_]+$"
+        },
+        "digest_hex_placeholder": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[0-9a-f]+$"
+        },
+        "measurement_source_class": {
+          "type": "string",
+          "enum": [
+            "ABSTRACT_MEASUREMENT_ROOT",
+            "ABSTRACT_STAGE_COLLECTOR",
+            "UNSELECTED_HARDWARE_PLACEHOLDER"
+          ]
+        },
+        "verified_cryptographically": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "AttestationQuotePlaceholder": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Estrutura opaca de cotação (quote) de atestação sem seleção de hardware, TPM específico ou seleção autorizada de PCR.",
+      "required": [
+        "record_type",
+        "schema_version",
+        "quote_id",
+        "boot_session_id",
+        "quote_format_ref",
+        "nonce_binding_ref",
+        "selected_slots_count",
+        "opaque_quote_bytes_b64",
+        "opaque_signature_bytes_b64",
+        "hardware_selected",
+        "pcr_selection_authorized"
+      ],
+      "properties": {
+        "record_type": {
+          "type": "string",
+          "const": "ATTESTATION_QUOTE_PLACEHOLDER"
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "0.1.0"
+        },
+        "quote_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "boot_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "quote_format_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^QUOTE_FMT_[A-Z0-9_]+$"
+        },
+        "nonce_binding_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "selected_slots_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "opaque_quote_bytes_b64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^[A-Za-z0-9+/=_-]+$"
+        },
+        "opaque_signature_bytes_b64": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "^[A-Za-z0-9+/=_-]+$"
+        },
+        "hardware_selected": {
+          "type": "boolean",
+          "const": false
+        },
+        "pcr_selection_authorized": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "AttestationEvidenceChain": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Encadeamento estrutural limitado de referências de medição de boot da sessão, com verificação criptográfica delegada externamente.",
+      "required": [
+        "record_type",
+        "schema_version",
+        "chain_id",
+        "boot_session_id",
+        "chain_length",
+        "entries",
+        "cryptographic_chain_verified"
+      ],
+      "properties": {
+        "record_type": {
+          "type": "string",
+          "const": "ATTESTATION_EVIDENCE_CHAIN"
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "0.1.0"
+        },
+        "chain_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "boot_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "chain_length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "entry_index",
+              "measurement_id",
+              "previous_entry_ref",
+              "stage_label"
+            ],
+            "properties": {
+              "entry_index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 63
+              },
+              "measurement_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "previous_entry_ref": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  }
+                ]
+              },
+              "stage_label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Z0-9_]+$"
+              }
+            }
+          }
+        },
+        "cryptographic_chain_verified": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "AttestationPolicyReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência estrutural à política externa de avaliação de atestação de boot, proibindo downgrade silencioso e claims fora de escopo.",
+      "required": [
+        "record_type",
+        "schema_version",
+        "policy_ref_id",
+        "policy_version",
+        "policy_scope",
+        "required_stages",
+        "allowed_verdict_states",
+        "allow_silent_downgrade",
+        "external_policy_engine_required"
+      ],
+      "properties": {
+        "record_type": {
+          "type": "string",
+          "const": "ATTESTATION_POLICY_REFERENCE"
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "0.1.0"
+        },
+        "policy_ref_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "policy_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9._-]+$"
+        },
+        "policy_scope": {
+          "type": "string",
+          "enum": [
+            "BOOT_ATTESTATION_ONLY"
+          ]
+        },
+        "required_stages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "enum": [
+              "FIRMWARE_STAGE",
+              "BOOTLOADER_STAGE",
+              "KERNEL_IMAGE",
+              "INITRAMFS_IMAGE",
+              "BOOT_CONFIGURATION",
+              "ROOTFS_DESCRIPTOR"
+            ]
+          }
+        },
+        "allowed_verdict_states": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "enum": [
+              "BOOT_INTEGRITY_VERIFIED",
+              "BOOT_ATTESTATION_REJECTED",
+              "BOOT_ATTESTATION_INDETERMINATE",
+              "BOOT_ATTESTATION_HOLD"
+            ]
+          }
+        },
+        "allow_silent_downgrade": {
+          "type": "boolean",
+          "const": false
+        },
+        "external_policy_engine_required": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "AttestationVerificationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Requisição estrutural encaminhada após pré-validação de schema para os avaliadores externos criptográfico, semântico e de política.",
+      "required": [
+        "record_type",
+        "schema_version",
+        "request_id",
+        "boot_session_id",
+        "envelope_ref",
+        "policy_ref",
+        "nonce_ref",
+        "requested_checks",
+        "structural_precheck_status",
+        "requests_external_crypto_verification",
+        "requests_external_semantic_verification"
+      ],
+      "properties": {
+        "record_type": {
+          "type": "string",
+          "const": "ATTESTATION_VERIFICATION_REQUEST"
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "0.1.0"
+        },
+        "request_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "boot_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "envelope_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "policy_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "nonce_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "requested_checks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "enum": [
+              "EXTERNAL_CRYPTO_SIGNATURE",
+              "EXTERNAL_QUOTE_VERIFICATION",
+              "EXTERNAL_NONCE_FRESHNESS",
+              "EXTERNAL_CHAIN_CONTINUITY",
+              "EXTERNAL_POLICY_COMPLIANCE"
+            ]
+          }
+        },
+        "structural_precheck_status": {
+          "type": "string",
+          "enum": [
+            "SCHEMA_PASS"
+          ]
+        },
+        "requests_external_crypto_verification": {
+          "type": "boolean",
+          "const": true
+        },
+        "requests_external_semantic_verification": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "AttestationVerificationDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Decisão estrutural consolidada de verificação de atestação de boot. Impõe condicionalmente que BOOT_INTEGRITY_VERIFIED nunca é autorizado apenas por SCHEMA_PASS.",
+      "required": [
+        "record_type",
+        "schema_version",
+        "decision_id",
+        "request_id",
+        "boot_session_id",
+        "structural_status",
+        "cryptographic_status",
+        "semantic_status",
+        "policy_status",
+        "final_verdict",
+        "reason_codes",
+        "boot_integrity_verified_authorized"
+      ],
+      "properties": {
+        "record_type": {
+          "type": "string",
+          "const": "ATTESTATION_VERIFICATION_DECISION"
+        },
+        "schema_version": {
+          "type": "string",
+          "const": "0.1.0"
+        },
+        "decision_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "request_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "boot_session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9._:-]+$"
+        },
+        "structural_status": {
+          "type": "string",
+          "enum": [
+            "SCHEMA_PASS",
+            "SCHEMA_REQUIRED_FIELD_MISSING",
+            "SCHEMA_ADDITIONAL_PROPERTY_ERROR",
+            "SCHEMA_TYPE_ERROR",
+            "SCHEMA_ENUM_CONST_ERROR",
+            "SCHEMA_RESOURCE_LIMIT_ERROR",
+            "SCHEMA_FORMAT_PATTERN_ERROR",
+            "SCHEMA_ONEOF_DISCRIMINATION_ERROR",
+            "SCHEMA_CONDITIONAL_ERROR"
+          ]
+        },
+        "cryptographic_status": {
+          "type": "string",
+          "enum": [
+            "EXTERNAL_CRYPTO_VERIFIED",
+            "CRYPTOGRAPHIC_ERROR",
+            "NOT_EVALUATED"
+          ]
+        },
+        "semantic_status": {
+          "type": "string",
+          "enum": [
+            "EXTERNAL_SEMANTIC_VERIFIED",
+            "SEMANTIC_ERROR",
+            "NOT_EVALUATED"
+          ]
+        },
+        "policy_status": {
+          "type": "string",
+          "enum": [
+            "EXTERNAL_POLICY_APPROVED",
+            "POLICY_ERROR",
+            "NOT_EVALUATED"
+          ]
+        },
+        "final_verdict": {
+          "type": "string",
+          "enum": [
+            "BOOT_INTEGRITY_VERIFIED",
+            "BOOT_ATTESTATION_REJECTED",
+            "BOOT_ATTESTATION_INDETERMINATE",
+            "BOOT_ATTESTATION_HOLD"
+          ]
+        },
+        "reason_codes": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Z0-9_-]+$"
+          }
+        },
+        "boot_integrity_verified_authorized": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "final_verdict": {
+                "const": "BOOT_INTEGRITY_VERIFIED"
+              }
+            },
+            "required": [
+              "final_verdict"
+            ]
+          },
+          "then": {
+            "properties": {
+              "structural_status": {
+                "const": "SCHEMA_PASS"
+              },
+              "cryptographic_status": {
+                "const": "EXTERNAL_CRYPTO_VERIFIED"
+              },
+              "semantic_status": {
+                "const": "EXTERNAL_SEMANTIC_VERIFIED"
+              },
+              "policy_status": {
+                "const": "EXTERNAL_POLICY_APPROVED"
+              },
+              "boot_integrity_verified_authorized": {
+                "const": true
+              },
+              "reason_codes": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "boot_integrity_verified_authorized": {
+                "const": false
+              },
+              "reason_codes": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

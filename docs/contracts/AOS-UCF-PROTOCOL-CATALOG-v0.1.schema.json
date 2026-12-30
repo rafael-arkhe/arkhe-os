@@ -1,0 +1,866 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-PROTOCOL-CATALOG-v0.1.schema.json",
+  "title": "AOS-UCF-PROTOCOL-CATALOG-v0.1 — Schema Canônico de 16 Campos do Catálogo de Protocolos UCF e Matriz H0–H5",
+  "description": "Schema JSON Draft 2020-12 fechado (additionalProperties: false) para o catálogo normativo ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1 do Universal Communication Fabric (UCF). Formaliza o modelo de registro de 16 campos, as 16 correções taxonômicas anti-colapso, os 5 casos operacionais IoT & Telemetria, a matriz de homologação H0–H5 (13 evidências) e os 15 requisitos universais de adaptadores (UCF-REQ-001..015). Princípio constitucional: Universal Connectivity != Universal Authority.",
+  "x-aos-contract": {
+    "contract_id": "AOS-UCF-PROTOCOL-CATALOG-v0.1",
+    "catalog_document_id": "ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1",
+    "version": "0.1.0",
+    "epistemic_status": "CATALOG_SPECIFIED_DRAFT",
+    "implementation_authorized": false,
+    "freeze_authorized": false,
+    "governance_gates": [
+      "IMPLEMENTATION_NOT_AUTHORIZED",
+      "FREEZE_NOT_AUTHORIZED"
+    ],
+    "constitutional_principle": "Universal Connectivity != Universal Authority",
+    "total_planned_protocols": 138,
+    "wave_plan": {
+      "wave_1": {
+        "families": {
+          "UCF-OT": 11,
+          "UCF-MSG": 13,
+          "UCF-ID": 13,
+          "UCF-FIN": 4
+        },
+        "expected_count": 41
+      },
+      "wave_2": {
+        "families": {
+          "UCF-NET": 25,
+          "UCF-API": 16,
+          "UCF-P2P": 27,
+          "UCF-STO": 13,
+          "UCF-HPC": 7,
+          "UCF-OBS": 7,
+          "UCF-TEL": 2
+        },
+        "expected_count": 97
+      }
+    },
+    "protocol_record_fields_16": [
+      "protocol_id",
+      "name",
+      "version_profile",
+      "domain",
+      "layer",
+      "technical_role",
+      "operation_classes",
+      "identity_model",
+      "authority_binding",
+      "finality_model",
+      "failure_semantics",
+      "homologation_profile",
+      "dependencies",
+      "known_limitations",
+      "documentary_state",
+      "conformance_state"
+    ],
+    "related_contracts": [
+      "AOS-AUTH-001",
+      "AOS-EFFECT-001",
+      "AOS-RECOVERY-001",
+      "AOS-RESOURCE-001",
+      "AOS-EGRESS-001",
+      "AOS-IDENTITY-BINDING-001",
+      "AOS-EVENT-001",
+      "AOS-CAUSALITY-001",
+      "AOS-PROVENANCE-001",
+      "AOS-NET-CONTAINMENT-001",
+      "AOS-UCF-RISK-CLASSIFICATION-v0.1"
+    ]
+  },
+  "x-homologation-matrix": {
+    "stages": [
+      {
+        "stage": "H0",
+        "order": 0,
+        "name": "Identificação documental",
+        "description": "Identificar especificação, versão, implementação, perfil e dependências."
+      },
+      {
+        "stage": "H1",
+        "order": 1,
+        "name": "Transporte",
+        "description": "Verificar estabelecimento de conexão, criptografia, certificados, negociação e encerramento."
+      },
+      {
+        "stage": "H2",
+        "order": 2,
+        "name": "Conformidade protocolar",
+        "description": "Verificar mensagens, schemas, métodos, estados, códigos de erro, limites e compatibilidade."
+      },
+      {
+        "stage": "H3",
+        "order": 3,
+        "name": "Identidade e autoridade",
+        "description": "Verificar identidade observada, vinculação ao principal Arkhe, escopo de capability, expiração e revogação."
+      },
+      {
+        "stage": "H4",
+        "order": 4,
+        "name": "Efeitos e recuperação",
+        "description": "Verificar intenção durável, idempotência, confirmação, reconciliação e recuperação após falhas."
+      },
+      {
+        "stage": "H5",
+        "order": 5,
+        "name": "Conformidade integral",
+        "description": "Reproduzir os testes, validar as evidências e registrar os limites da homologação."
+      }
+    ],
+    "progression_rules": {
+      "monotonic_non_skip": true,
+      "discovered_to_conformance_verified_implicit_prohibited": true,
+      "ack_to_verified_auto_promotion_prohibited": true,
+      "adapter_existence_implies_homologation": false,
+      "endpoint_homologation_generalizes_to_protocol": false
+    },
+    "confirmation_progression": [
+      "DISCOVERED",
+      "SENT",
+      "ACKNOWLEDGED",
+      "OBSERVED",
+      "VERIFIED",
+      "FINALIZED"
+    ],
+    "evidence_matrix": [
+      {
+        "evidence_id": "EV-01",
+        "evidence_name": "Especificação e versão",
+        "required_in_stages": ["H0", "H2", "H5"]
+      },
+      {
+        "evidence_id": "EV-02",
+        "evidence_name": "Identificador de implementação",
+        "required_in_stages": ["H0", "H2", "H5"]
+      },
+      {
+        "evidence_id": "EV-03",
+        "evidence_name": "Log de handshake",
+        "required_in_stages": ["H1", "H5"]
+      },
+      {
+        "evidence_id": "EV-04",
+        "evidence_name": "Certificado/fingerprint",
+        "required_in_stages": ["H1", "H3", "H5"]
+      },
+      {
+        "evidence_id": "EV-05",
+        "evidence_name": "Identidade observada",
+        "required_in_stages": ["H2", "H3", "H5"]
+      },
+      {
+        "evidence_id": "EV-06",
+        "evidence_name": "Fixture de mensagem",
+        "required_in_stages": ["H2", "H5"]
+      },
+      {
+        "evidence_id": "EV-07",
+        "evidence_name": "Teste de autenticação",
+        "required_in_stages": ["H3", "H5"]
+      },
+      {
+        "evidence_id": "EV-08",
+        "evidence_name": "Teste de autorização",
+        "required_in_stages": ["H3", "H5"]
+      },
+      {
+        "evidence_id": "EV-09",
+        "evidence_name": "Registro de intenção",
+        "required_in_stages": ["H4", "H5"]
+      },
+      {
+        "evidence_id": "EV-10",
+        "evidence_name": "Teste de idempotência",
+        "required_in_stages": ["H2", "H4", "H5"]
+      },
+      {
+        "evidence_id": "EV-11",
+        "evidence_name": "Evidência de efeito externo",
+        "required_in_stages": ["H4", "H5"]
+      },
+      {
+        "evidence_id": "EV-12",
+        "evidence_name": "Teste de recuperação",
+        "required_in_stages": ["H4", "H5"]
+      },
+      {
+        "evidence_id": "EV-13",
+        "evidence_name": "Manifesto de evidências",
+        "required_in_stages": ["H0", "H1", "H2", "H3", "H4", "H5"]
+      }
+    ]
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "catalog_id",
+    "version",
+    "epistemic_governance",
+    "homologation_matrix",
+    "universal_adapter_requirements",
+    "taxonomic_corrections",
+    "iot_telemetry_cases",
+    "protocols"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.ucf.protocol-catalog.v0.1",
+      "description": "Versão fechada do payload do catálogo de protocolos UCF."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-UCF-PROTOCOL-CATALOG-v0.1",
+      "description": "Identificador do contrato normativo de schema."
+    },
+    "catalog_id": {
+      "type": "string",
+      "const": "ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1",
+      "description": "Identificador do catálogo normativo de protocolos."
+    },
+    "version": {
+      "type": "string",
+      "const": "0.1.0",
+      "description": "Versão semântica do catálogo."
+    },
+    "epistemic_governance": {
+      "$ref": "#/$defs/epistemicGovernance"
+    },
+    "homologation_matrix": {
+      "$ref": "#/$defs/homologationMatrix"
+    },
+    "universal_adapter_requirements": {
+      "type": "array",
+      "minItems": 15,
+      "maxItems": 15,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/adapterRequirement"
+      },
+      "description": "Os 15 requisitos universais obrigatórios dos adaptadores UCF (UCF-REQ-001..015)."
+    },
+    "taxonomic_corrections": {
+      "type": "array",
+      "minItems": 16,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/taxonomicCorrection"
+      },
+      "description": "As 16 correções taxonômicas obrigatórias anti-colapso da Seção 6."
+    },
+    "iot_telemetry_cases": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/iotTelemetryCase"
+      },
+      "description": "Os 5 casos normativos IoT & Telemetria da Onda 1."
+    },
+    "protocols": {
+      "type": "array",
+      "minItems": 41,
+      "maxItems": 138,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/protocolRecord"
+      },
+      "description": "Inventário de registros de protocolos de 16 campos (Onda 1: 41 IDs; Onda 2: 138 IDs)."
+    }
+  },
+  "$defs": {
+    "riskClass": {
+      "type": "string",
+      "enum": ["R0", "R1", "R2", "R3", "R4"]
+    },
+    "homologationStage": {
+      "type": "string",
+      "enum": ["H0", "H1", "H2", "H3", "H4", "H5"]
+    },
+    "documentaryState": {
+      "type": "string",
+      "enum": [
+        "IDENTIFIED",
+        "CLASSIFIED",
+        "PROFILE_SPECIFIED",
+        "ADAPTER_SPECIFIED",
+        "IMPLEMENTED",
+        "TESTED",
+        "VERIFIED_IN_SCOPE",
+        "RETIRED"
+      ]
+    },
+    "conformanceState": {
+      "type": "string",
+      "enum": [
+        "NOT_ASSESSED",
+        "DISCOVERED",
+        "TRANSPORT_VERIFIED",
+        "PROTOCOL_VERIFIED",
+        "IDENTITY_VERIFIED",
+        "AUTHORITY_BOUND",
+        "EFFECT_RECONCILED",
+        "CONFORMANCE_VERIFIED",
+        "DEGRADED",
+        "QUARANTINED",
+        "UNAVAILABLE"
+      ]
+    },
+    "confirmationState": {
+      "type": "string",
+      "enum": [
+        "DISCOVERED",
+        "SENT",
+        "ACKNOWLEDGED",
+        "OBSERVED",
+        "VERIFIED",
+        "FINALIZED"
+      ]
+    },
+    "identityLayer": {
+      "type": "string",
+      "enum": [
+        "TRANSPORT",
+        "SERVICE",
+        "WORKLOAD",
+        "CRYPTOGRAPHIC",
+        "AGENT"
+      ]
+    },
+    "protocolFamily": {
+      "type": "string",
+      "enum": [
+        "UCF-NET",
+        "UCF-API",
+        "UCF-MSG",
+        "UCF-P2P",
+        "UCF-ID",
+        "UCF-STO",
+        "UCF-OT",
+        "UCF-HPC",
+        "UCF-OBS",
+        "UCF-FIN",
+        "UCF-TEL"
+      ]
+    },
+    "domainName": {
+      "type": "string",
+      "enum": [
+        "internet_transport_realtime",
+        "apis_rpc_services",
+        "messaging_iot_events",
+        "p2p_web3_distributed_storage",
+        "identity_auth_authorization",
+        "files_storage_remote_access",
+        "industrial_physical_operational_iot",
+        "hpc_clusters_interconnects",
+        "observability_fleet_management",
+        "financial_messaging",
+        "telecommunications"
+      ]
+    },
+    "epistemicGovernance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "implementation_authorized",
+        "freeze_authorized",
+        "constitutional_principle",
+        "wave",
+        "populated_count",
+        "planned_total_count",
+        "populated_families",
+        "pending_wave2_families",
+        "identity_separation_layers",
+        "confirmation_progression"
+      ],
+      "properties": {
+        "verdict": {
+          "type": "string",
+          "const": "CATALOG_SPECIFIED_DRAFT"
+        },
+        "implementation_authorized": {
+          "type": "boolean",
+          "const": false
+        },
+        "freeze_authorized": {
+          "type": "boolean",
+          "const": false
+        },
+        "constitutional_principle": {
+          "type": "string",
+          "const": "Universal Connectivity != Universal Authority"
+        },
+        "wave": {
+          "type": "integer",
+          "enum": [1, 2]
+        },
+        "populated_count": {
+          "type": "integer",
+          "minimum": 41,
+          "maximum": 138
+        },
+        "planned_total_count": {
+          "type": "integer",
+          "const": 138
+        },
+        "populated_families": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 11,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/protocolFamily"
+          }
+        },
+        "pending_wave2_families": {
+          "type": "array",
+          "maxItems": 7,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/protocolFamily"
+          }
+        },
+        "identity_separation_layers": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "TRANSPORT_IDENTITY",
+              "SERVICE_IDENTITY",
+              "WORKLOAD_IDENTITY",
+              "CRYPTOGRAPHIC_IDENTITY",
+              "AGENT_IDENTITY",
+              "ARKHE_AUTHORITY"
+            ]
+          }
+        },
+        "confirmation_progression": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/confirmationState"
+          }
+        }
+      }
+    },
+    "homologationStageDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stage", "order", "name", "description"],
+      "properties": {
+        "stage": { "$ref": "#/$defs/homologationStage" },
+        "order": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "name": { "type": "string", "minLength": 3 },
+        "description": { "type": "string", "minLength": 10 }
+      }
+    },
+    "evidenceMatrixRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "evidence_name", "required_in_stages"],
+      "properties": {
+        "evidence_id": {
+          "type": "string",
+          "pattern": "^EV-(0[1-9]|1[0-3])$"
+        },
+        "evidence_name": { "type": "string", "minLength": 3 },
+        "required_in_stages": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/homologationStage" }
+        }
+      }
+    },
+    "homologationMatrix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stages",
+        "non_skip_progression",
+        "discovered_to_conformance_verified_implicit_prohibited",
+        "ack_to_verified_auto_promotion_prohibited",
+        "evidence_matrix"
+      ],
+      "properties": {
+        "stages": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/homologationStageDefinition" }
+        },
+        "non_skip_progression": {
+          "type": "boolean",
+          "const": true
+        },
+        "discovered_to_conformance_verified_implicit_prohibited": {
+          "type": "boolean",
+          "const": true
+        },
+        "ack_to_verified_auto_promotion_prohibited": {
+          "type": "boolean",
+          "const": true
+        },
+        "evidence_matrix": {
+          "type": "array",
+          "minItems": 13,
+          "maxItems": 13,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/evidenceMatrixRow" }
+        }
+      }
+    },
+    "adapterRequirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requirement_id", "title", "acceptance_condition", "enforced_from_stage"],
+      "properties": {
+        "requirement_id": {
+          "type": "string",
+          "pattern": "^UCF-REQ-(00[1-9]|01[0-5])$"
+        },
+        "title": { "type": "string", "minLength": 3 },
+        "acceptance_condition": { "type": "string", "minLength": 10 },
+        "enforced_from_stage": { "$ref": "#/$defs/homologationStage" }
+      }
+    },
+    "taxonomicCorrection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "correction_id",
+        "technology",
+        "protocol_id",
+        "correct_classification",
+        "prohibited_collapse",
+        "distinct_from"
+      ],
+      "properties": {
+        "correction_id": {
+          "type": "string",
+          "pattern": "^UCF-TAX-(0[1-9]|1[0-6])$"
+        },
+        "technology": { "type": "string", "minLength": 2 },
+        "protocol_id": {
+          "type": ["string", "null"],
+          "pattern": "^UCF-(NET|API|MSG|P2P|ID|STO|OT|HPC|OBS|FIN|TEL)-[0-9]{3}$"
+        },
+        "correct_classification": { "type": "string", "minLength": 5 },
+        "prohibited_collapse": { "type": "string", "minLength": 5 },
+        "distinct_from": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 2 }
+        }
+      }
+    },
+    "iotTelemetryCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "case_id",
+        "title",
+        "protocol_ids",
+        "telemetry_risk_class",
+        "actuation_risk_class",
+        "observation_only_initial_profile",
+        "ack_is_not_verified",
+        "anti_collapse_rule",
+        "homologation_gate_stage"
+      ],
+      "properties": {
+        "case_id": {
+          "type": "string",
+          "pattern": "^UCF-IOT-CASE-0[1-5]$"
+        },
+        "title": { "type": "string", "minLength": 5 },
+        "protocol_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^UCF-(MSG|OT)-[0-9]{3}$"
+          }
+        },
+        "telemetry_risk_class": { "$ref": "#/$defs/riskClass" },
+        "actuation_risk_class": { "$ref": "#/$defs/riskClass" },
+        "observation_only_initial_profile": { "type": "boolean" },
+        "ack_is_not_verified": {
+          "type": "boolean",
+          "const": true
+        },
+        "anti_collapse_rule": { "type": "string", "minLength": 10 },
+        "homologation_gate_stage": { "$ref": "#/$defs/homologationStage" }
+      }
+    },
+    "identityModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "declared_identity_surface",
+        "observed_identity_surface",
+        "identity_layers",
+        "identity_implies_authority"
+      ],
+      "properties": {
+        "declared_identity_surface": { "type": "string", "minLength": 3 },
+        "observed_identity_surface": { "type": "string", "minLength": 3 },
+        "identity_layers": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/identityLayer" }
+        },
+        "identity_implies_authority": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "authorityBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "aos_auth_contract",
+        "explicit_binding_required",
+        "protocol_grants_authority",
+        "binding_mechanism",
+        "initial_mode",
+        "production_gate_required"
+      ],
+      "properties": {
+        "aos_auth_contract": {
+          "type": "string",
+          "const": "AOS-AUTH-001"
+        },
+        "explicit_binding_required": {
+          "type": "boolean",
+          "const": true
+        },
+        "protocol_grants_authority": {
+          "type": "boolean",
+          "const": false
+        },
+        "binding_mechanism": { "type": "string", "minLength": 5 },
+        "initial_mode": {
+          "type": "string",
+          "enum": ["OBSERVATION_ONLY", "SCOPED_CAPABILITY", "IDENTITY_BINDING_ONLY"]
+        },
+        "production_gate_required": { "type": "boolean" }
+      }
+    },
+    "finalityModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "supported_states",
+        "ack_is_not_verified",
+        "timeout_remains_unconfirmed",
+        "profile_specific_finality"
+      ],
+      "properties": {
+        "supported_states": {
+          "type": "array",
+          "minItems": 2,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/confirmationState" }
+        },
+        "ack_is_not_verified": {
+          "type": "boolean",
+          "const": true
+        },
+        "timeout_remains_unconfirmed": {
+          "type": "boolean",
+          "const": true
+        },
+        "profile_specific_finality": { "type": "string", "minLength": 5 }
+      }
+    },
+    "failureSemantics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "timeout_behavior",
+        "disconnect_behavior",
+        "rejection_behavior",
+        "terminal_failure_behavior",
+        "reconnect_policy",
+        "blind_retry_prohibited"
+      ],
+      "properties": {
+        "timeout_behavior": { "type": "string", "minLength": 5 },
+        "disconnect_behavior": { "type": "string", "minLength": 5 },
+        "rejection_behavior": { "type": "string", "minLength": 5 },
+        "terminal_failure_behavior": { "type": "string", "minLength": 5 },
+        "reconnect_policy": { "type": "string", "minLength": 5 },
+        "blind_retry_prohibited": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "homologationProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_stages",
+        "required_evidence",
+        "additional_homologation_requirements",
+        "endpoint_scoped_only",
+        "adapter_existence_implies_homologation"
+      ],
+      "properties": {
+        "target_stages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/homologationStage" }
+        },
+        "required_evidence": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^EV-(0[1-9]|1[0-3])$"
+          }
+        },
+        "additional_homologation_requirements": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 3 }
+        },
+        "endpoint_scoped_only": {
+          "type": "boolean",
+          "const": true
+        },
+        "adapter_existence_implies_homologation": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "protocolRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Modelo canônico de registro de protocolo com exatamente 16 campos (15 obrigatórios + 1 recomendado: dependencies).",
+      "required": [
+        "protocol_id",
+        "name",
+        "version_profile",
+        "domain",
+        "layer",
+        "technical_role",
+        "operation_classes",
+        "identity_model",
+        "authority_binding",
+        "finality_model",
+        "failure_semantics",
+        "homologation_profile",
+        "known_limitations",
+        "documentary_state",
+        "conformance_state"
+      ],
+      "properties": {
+        "protocol_id": {
+          "type": "string",
+          "pattern": "^UCF-(NET|API|MSG|P2P|ID|STO|OT|HPC|OBS|FIN|TEL)-[0-9]{3}$",
+          "description": "Campo 1 (Obrigatório): Identificador estável do protocolo."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Campo 2 (Obrigatório): Nome convencional da tecnologia ou protocolo."
+        },
+        "version_profile": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Campo 3 (Obrigatório): Versão ou perfil normativo de referência."
+        },
+        "domain": {
+          "$ref": "#/$defs/domainName",
+          "description": "Campo 4 (Obrigatório): Domínio operacional canônico."
+        },
+        "layer": {
+          "type": "string",
+          "minLength": 3,
+          "description": "Campo 5 (Obrigatório): Camada arquitetural."
+        },
+        "technical_role": {
+          "type": "string",
+          "minLength": 3,
+          "description": "Campo 6 (Obrigatório): Função técnica (transporte, aplicação, identidade, mensagem, barramento etc.)."
+        },
+        "operation_classes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/riskClass" },
+          "description": "Campo 7 (Obrigatório): Classes de risco operacional R0–R4 aplicáveis."
+        },
+        "identity_model": {
+          "$ref": "#/$defs/identityModel",
+          "description": "Campo 8 (Obrigatório): Identidade utilizada pelo protocolo (separada de autoridade)."
+        },
+        "authority_binding": {
+          "$ref": "#/$defs/authorityBinding",
+          "description": "Campo 9 (Obrigatório): Como será vinculada a autoridade Arkhe via AOS-AUTH-001."
+        },
+        "finality_model": {
+          "$ref": "#/$defs/finalityModel",
+          "description": "Campo 10 (Obrigatório): Semântica de confirmação e finalização."
+        },
+        "failure_semantics": {
+          "$ref": "#/$defs/failureSemantics",
+          "description": "Campo 11 (Obrigatório): Comportamento em falha, timeout e reconexão."
+        },
+        "homologation_profile": {
+          "$ref": "#/$defs/homologationProfile",
+          "description": "Campo 12 (Obrigatório): Testes e evidências exigidos (H0–H5)."
+        },
+        "dependencies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 2 },
+          "description": "Campo 13 (Recomendado): Dependências técnicas explícitas."
+        },
+        "known_limitations": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 5 },
+          "description": "Campo 14 (Obrigatório): Limitações conhecidas e fronteiras de risco."
+        },
+        "documentary_state": {
+          "$ref": "#/$defs/documentaryState",
+          "description": "Campo 15 (Obrigatório): Estado documental separado do estado de homologação."
+        },
+        "conformance_state": {
+          "$ref": "#/$defs/conformanceState",
+          "description": "Campo 16 (Obrigatório): Estado de homologação."
+        }
+      }
+    }
+  }
+}

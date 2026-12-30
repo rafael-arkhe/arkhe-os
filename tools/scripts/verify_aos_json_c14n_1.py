@@ -12,6 +12,7 @@ garantindo execução fail-closed mesmo sob `python3 -O`.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -433,6 +434,89 @@ def require_equal(label: str, actual: Any, expected: Any) -> None:
         raise RuntimeError(f"FALHA_PARIDADE [{label}]: esperado={expected!r}, obtido={actual!r}")
 
 
+def verify_profile_epistemic_and_blockers_consistency(profile: dict[str, Any]) -> None:
+    """Falha fechado se `blockers_status`, `unicode_policy`, `adr` e `epistemic_state` divergirem."""
+    pinned = profile.get("unicode_policy", {}).get("pinned_version")
+    if not isinstance(pinned, dict):
+        raise RuntimeError(
+            "FALHA_CONSISTENCIA: unicode_policy.pinned_version deve ser objeto reconciliado "
+            "(rust_embedded + common_cross_language)"
+        )
+
+    rust_embedded = pinned.get("rust_embedded")
+    common_cross_lang = pinned.get("common_cross_language")
+    pinned_gov_status = pinned.get("governance_status")
+    top_unicode_ver = profile.get("unicode_version")
+    rust_lib_embedded = (
+        profile.get("unicode_policy", {}).get("rust_library", {}).get("embedded_unicode_version")
+    )
+    adr = profile.get("adr", {})
+    adr_common_ver = adr.get("pinned_common_unicode_version")
+    adr_orig_spec = adr.get("original_spec_unicode_version")
+    adr_gov_status = adr.get("governance_status")
+
+    require_equal("unicode_policy.pinned_version.rust_embedded", rust_embedded, "18.0.0")
+    require_equal(
+        "unicode_policy.pinned_version.common_cross_language", common_cross_lang, "15.0.0"
+    )
+    require_equal("unicode_version vs common_cross_language", top_unicode_ver, common_cross_lang)
+    require_equal(
+        "adr.pinned_common_unicode_version vs common_cross_language",
+        adr_common_ver,
+        common_cross_lang,
+    )
+    require_equal(
+        "rust_library.embedded_unicode_version vs rust_embedded", rust_lib_embedded, rust_embedded
+    )
+    require_equal(
+        "adr.original_spec_unicode_version vs rust_embedded", adr_orig_spec, rust_embedded
+    )
+    require_equal(
+        "unicode_policy.pinned_version.governance_status vs adr.governance_status",
+        pinned_gov_status,
+        adr_gov_status,
+    )
+
+    blockers = profile.get("blockers_status", {})
+    b01_status = blockers.get("C14N-B01", {}).get("status")
+    b12_status = blockers.get("C14N-B12", {}).get("status")
+    epistemic = profile.get("epistemic_state", {})
+    fixture_generation = epistemic.get("fixture_generation")
+    freeze_state = epistemic.get("freeze")
+
+    if not isinstance(b01_status, str) or not isinstance(b12_status, str):
+        raise RuntimeError(
+            "FALHA_CONSISTENCIA: blockers_status.C14N-B01/B12.status deve ser string"
+        )
+    if not isinstance(adr_gov_status, str) or not isinstance(fixture_generation, str):
+        raise RuntimeError(
+            "FALHA_CONSISTENCIA: adr.governance_status e epistemic_state.fixture_generation obrigatórios"
+        )
+
+    if fixture_generation == "NOT_AUTHORIZED" and (
+        "UNLOCKED" in b12_status
+        or "AUTHORIZED" in b12_status
+        or not b12_status.startswith("BLOCKED_")
+    ):
+        raise RuntimeError(
+            f"FALHA_CONSISTENCIA [C14N-B12]: status={b12_status!r} diverge de "
+            f"epistemic_state.fixture_generation={fixture_generation!r}"
+        )
+
+    if "PENDING" in adr_gov_status:
+        if b01_status == "CLOSED_VERIFIED" or "PENDING" not in b01_status:
+            raise RuntimeError(
+                f"FALHA_CONSISTENCIA [C14N-B01]: status={b01_status!r} não pode constar como "
+                f"fechado enquanto adr.governance_status={adr_gov_status!r}"
+            )
+        if fixture_generation != "NOT_AUTHORIZED" or freeze_state != "NOT_AUTHORIZED":
+            raise RuntimeError(
+                f"FALHA_CONSISTENCIA [epistemic_state]: fixture_generation={fixture_generation!r} "
+                f"e freeze={freeze_state!r} devem permanecer 'NOT_AUTHORIZED' enquanto "
+                f"adr.governance_status={adr_gov_status!r}"
+            )
+
+
 def verify_all(repo_root: Path) -> None:
     """Executa a suíte completa de verificação independente e paridade diferencial."""
     profile_path = repo_root / "docs/contracts/AOS-JSON-C14N-1-PROFILE.json"
@@ -440,6 +524,39 @@ def verify_all(repo_root: Path) -> None:
 
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
     registry = json.loads(registry_path.read_text(encoding="utf-8"))
+
+    # 0. Consistência mútua fail-closed entre blockers_status, unicode_policy, adr e epistemic_state
+    verify_profile_epistemic_and_blockers_consistency(profile)
+
+    # Autoverificação negativa fail-closed (sem `assert`) contra regressões de contradição
+    for neg_label, mutator in (
+        (
+            "C14N-B12-unlocked-with-not-authorized",
+            lambda p: p["blockers_status"]["C14N-B12"].__setitem__(
+                "status", "UNLOCKED_FIXTURE_GENERATION_AUTHORIZED"
+            ),
+        ),
+        (
+            "C14N-B01-closed-with-pending-adr",
+            lambda p: p["blockers_status"]["C14N-B01"].__setitem__("status", "CLOSED_VERIFIED"),
+        ),
+        (
+            "unicode-pinned-version-drift",
+            lambda p: p["unicode_policy"]["pinned_version"].__setitem__(
+                "common_cross_language", "18.0.0"
+            ),
+        ),
+    ):
+        mutated = copy.deepcopy(profile)
+        mutator(mutated)
+        try:
+            verify_profile_epistemic_and_blockers_consistency(mutated)
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError(
+                f"FALHA_FAIL_CLOSED [{neg_label}]: contradição no perfil foi aceita indevidamente"
+            )
 
     # 1. Vetores C14N-V01..C14N-V08
     vectors = profile["reference_vectors"]

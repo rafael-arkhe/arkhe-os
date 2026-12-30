@@ -1016,3 +1016,125 @@ print(json.dumps({
         Some("cca18e5dc552277ff5770eccaa3a3d87229006c698d8ab76466fece4e1565d6e")
     );
 }
+
+/// Guardrail 1 — Teste consumidor fail-closed de consistência mútua entre
+/// `blockers_status` (`C14N-B01`, `C14N-B12`), `unicode_policy.pinned_version`,
+/// `unicode_version`, `adr` e `epistemic_state` em `docs/contracts/AOS-JSON-C14N-1-PROFILE.json`.
+#[test]
+fn epistemic_state_and_blockers_status_are_mutually_consistent() {
+    let profile = load_profile_json();
+
+    let raw = serde_json::to_string(&profile).expect("serializar perfil");
+    validate_aos_json_c14n_1_profile_contract(&raw)
+        .expect("perfil canônico reconciliado deve passar na validação fail-closed");
+
+    let b01_status = profile
+        .pointer("/blockers_status/C14N-B01/status")
+        .and_then(serde_json::Value::as_str)
+        .expect("blockers_status.C14N-B01.status");
+    let b12_status = profile
+        .pointer("/blockers_status/C14N-B12/status")
+        .and_then(serde_json::Value::as_str)
+        .expect("blockers_status.C14N-B12.status");
+    let adr_gov_status = profile
+        .pointer("/adr/governance_status")
+        .and_then(serde_json::Value::as_str)
+        .expect("adr.governance_status");
+    let fixture_generation = profile
+        .pointer("/epistemic_state/fixture_generation")
+        .and_then(serde_json::Value::as_str)
+        .expect("epistemic_state.fixture_generation");
+    let freeze_state = profile
+        .pointer("/epistemic_state/freeze")
+        .and_then(serde_json::Value::as_str)
+        .expect("epistemic_state.freeze");
+
+    // 1. C14N-B12 nunca pode constar como UNLOCKED enquanto fixture_generation == NOT_AUTHORIZED.
+    assert_eq!(fixture_generation, "NOT_AUTHORIZED");
+    assert_eq!(freeze_state, "NOT_AUTHORIZED");
+    assert_eq!(b12_status, "BLOCKED_PENDING_GOVERNANCE_AND_S9");
+    assert!(
+        !b12_status.contains("UNLOCKED") && !b12_status.contains("AUTHORIZED"),
+        "C14N-B12 não pode constar como UNLOCKED/AUTHORIZED enquanto fixture_generation=NOT_AUTHORIZED"
+    );
+
+    // 2. C14N-B01 nunca pode constar como CLOSED_VERIFIED enquanto adr.governance_status estiver pendente.
+    assert_eq!(
+        adr_gov_status,
+        "AMENDMENT_PROPOSED_PENDING_GOVERNANCE_APPROVAL"
+    );
+    assert_eq!(b01_status, "PENDING_GOVERNANCE_APPROVAL_ADR_AOS_C14N_001");
+    assert_ne!(b01_status, "CLOSED_VERIFIED");
+
+    // 3. Única fonte de verdade reconciliada entre unicode_policy.pinned_version, unicode_version e adr.
+    assert_eq!(
+        profile
+            .pointer("/unicode_policy/pinned_version/rust_embedded")
+            .and_then(serde_json::Value::as_str),
+        Some("18.0.0")
+    );
+    assert_eq!(
+        profile
+            .pointer("/unicode_policy/pinned_version/common_cross_language")
+            .and_then(serde_json::Value::as_str),
+        Some("15.0.0")
+    );
+    assert_eq!(
+        profile
+            .pointer("/unicode_version")
+            .and_then(serde_json::Value::as_str),
+        profile
+            .pointer("/unicode_policy/pinned_version/common_cross_language")
+            .and_then(serde_json::Value::as_str),
+    );
+    assert_eq!(
+        profile
+            .pointer("/unicode_policy/rust_library/embedded_unicode_version")
+            .and_then(serde_json::Value::as_str),
+        profile
+            .pointer("/unicode_policy/pinned_version/rust_embedded")
+            .and_then(serde_json::Value::as_str),
+    );
+    assert_eq!(
+        profile
+            .pointer("/unicode_policy/pinned_version/governance_status")
+            .and_then(serde_json::Value::as_str),
+        Some(adr_gov_status)
+    );
+
+    // 4. Negativos fail-closed: qualquer regressão para contradição deve ser rejeitada.
+    let mut b12_contradiction = profile.clone();
+    b12_contradiction["blockers_status"]["C14N-B12"]["status"] =
+        serde_json::json!("UNLOCKED_FIXTURE_GENERATION_AUTHORIZED");
+    let err_b12 = validate_aos_json_c14n_1_profile_contract(
+        &serde_json::to_string(&b12_contradiction).unwrap(),
+    )
+    .expect_err("C14N-B12 UNLOCKED com fixture_generation=NOT_AUTHORIZED deve falhar fechado");
+    assert!(matches!(
+        err_b12,
+        AosJsonC14nError::ContractValidationFailure { .. }
+    ));
+
+    let mut b01_contradiction = profile.clone();
+    b01_contradiction["blockers_status"]["C14N-B01"]["status"] =
+        serde_json::json!("CLOSED_VERIFIED");
+    let err_b01 = validate_aos_json_c14n_1_profile_contract(
+        &serde_json::to_string(&b01_contradiction).unwrap(),
+    )
+    .expect_err("C14N-B01 CLOSED_VERIFIED com adr.governance_status pendente deve falhar fechado");
+    assert!(matches!(
+        err_b01,
+        AosJsonC14nError::ContractValidationFailure { .. }
+    ));
+
+    let mut unicode_drift = profile.clone();
+    unicode_drift["unicode_policy"]["pinned_version"]["common_cross_language"] =
+        serde_json::json!("18.0.0");
+    let err_unicode =
+        validate_aos_json_c14n_1_profile_contract(&serde_json::to_string(&unicode_drift).unwrap())
+            .expect_err("divergência em unicode_policy.pinned_version deve falhar fechado");
+    assert!(matches!(
+        err_unicode,
+        AosJsonC14nError::ContractValidationFailure { .. }
+    ));
+}

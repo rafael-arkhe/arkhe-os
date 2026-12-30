@@ -37,7 +37,12 @@
       "AOS-EFFECT-001",
       "AOS-RECOVERY-001",
       "AOS-CBOR-C14N-1",
-      "USF-FND-003"
+      "USF-FND-003",
+      "AOS-IDENTITY-BINDING-001",
+      "AOS-INTENT-001",
+      "AOS-CAUSALITY-001",
+      "AOS-EGRESS-001",
+      "AOS-PROVENANCE-001"
     ],
     "coordination_loops": [
       "hZZo-djVKmw",
@@ -612,6 +617,108 @@
       "invariants_tested": ["UCF-I20", "UCF-AI-I01", "UCF-AI-I18"],
       "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
       "test_ref": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs::mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed"
+    }
+  ],
+  "ucf_v03_adversarial_invariants": [
+    {
+      "id": "UCF-I29",
+      "category": "identity_freshness",
+      "statement_pt_br": "Vinculação de identidade exige validity_interval explícito (svid_ttl_seconds, auto_rotation, key_rotation_epoch, freshness_window_seconds); omissão de renovação ou frescor vencido falha fechado como DENY_BY_OMISSION.",
+      "fail_closed_criterion": "Ausência de renovação ou credencial fora de freshness_window_seconds é rejeitada como DENY_BY_OMISSION sem fallback permissivo.",
+      "expected_outcome": "DENY_BY_OMISSION",
+      "related_contracts": ["AOS-IDENTITY-BINDING-001"],
+      "test_ids": ["T-29"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
+    },
+    {
+      "id": "UCF-I30",
+      "category": "protocol_finality",
+      "statement_pt_br": "AOS-INTENT-001 impõe finality_profile por protocolo (LATEST/SAFE/FINALIZED/REORGED, incluindo OP-Stack unsafe/safe/finalized e safe_level_available), proibindo operações R3/R4 abaixo de FINALIZED.",
+      "fail_closed_criterion": "Qualquer intenção R3/R4 em nível LATEST, SAFE, REORGED ou OP-Stack unsafe/safe, ou uso de SAFE quando safe_level_available == false, falha fechado.",
+      "expected_outcome": "REJECTED_INSUFFICIENT_FINALITY",
+      "related_contracts": ["AOS-INTENT-001"],
+      "test_ids": ["T-30"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
+    },
+    {
+      "id": "UCF-I31",
+      "category": "generation_fencing",
+      "statement_pt_br": "Despacho concorrente exige fencing de geração atômica (generation, last_generation_seen); qualquer straggler com generation <= last_generation_seen falha como REJECT_STALE_GENERATION.",
+      "fail_closed_criterion": "Mensagem ou tentativa com geração igual ou inferior a last_generation_seen é descartada atomicamente como REJECT_STALE_GENERATION.",
+      "expected_outcome": "REJECT_STALE_GENERATION",
+      "related_contracts": ["AOS-INTENT-001"],
+      "test_ids": ["T-31"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
+    },
+    {
+      "id": "UCF-I32",
+      "category": "idempotency_source_stability",
+      "statement_pt_br": "A chave de idempotência K_idem deriva de coordenadas estáveis da fonte; quando dedup_supported == false, é obrigatório NO_BLIND_RETRY e estado OUTCOME_UNCONFIRMED.",
+      "fail_closed_criterion": "Quando dedup_supported == false, qualquer política ALLOW_IDEMPOTENT_RETRY ou promoção fora de OUTCOME_UNCONFIRMED falha fechado.",
+      "expected_outcome": "NO_BLIND_RETRY_OUTCOME_UNCONFIRMED",
+      "related_contracts": ["AOS-INTENT-001"],
+      "test_ids": ["T-31"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
+    },
+    {
+      "id": "UCF-I33",
+      "category": "partition_policy",
+      "statement_pt_br": "Sob partição de rede, R0/R1 permitem ALLOW_BOUNDED_STALENESS com max_staleness limitado; R2+ exigem DENY_BY_OMISSION (max_staleness = 0) e R4 exige quórum explícito.",
+      "fail_closed_criterion": "Qualquer uso de ALLOW_BOUNDED_STALENESS em R2/R3/R4 ou ausência de quórum em R4 falha fechado.",
+      "expected_outcome": "DENY_BY_OMISSION",
+      "related_contracts": ["AOS-IDENTITY-BINDING-001"],
+      "test_ids": ["T-33"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
+    },
+    {
+      "id": "UCF-I34",
+      "category": "scoped_verification",
+      "statement_pt_br": "Verificação de identidade declara escopo explícito (operations, resources, not_equivalent_to) e usa VERIFIED_IN_SCOPE com verified_claims e unverified_claims; VERIFIED sem escopo é proibido (FORB).",
+      "fail_closed_criterion": "Qualquer asserção com status VERIFIED sem escopo ou VERIFIED_IN_SCOPE sem verified_claims falha fechado com FORB.",
+      "expected_outcome": "FORB",
+      "related_contracts": ["AOS-IDENTITY-BINDING-001"],
+      "test_ids": ["T-29"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
+    },
+    {
+      "id": "UCF-I35",
+      "category": "provenance_integrity_axis",
+      "statement_pt_br": "AOS-PROVENANCE-001 separa estritamente o eixo integrity (INTACT | ALTERED | NOT_CHECKABLE) sem implicar confiança na âncora emissora.",
+      "fail_closed_criterion": "Qualquer tentativa de definir integrity_implies_trust = true ou fundir integridade em um rótulo único falha fechado.",
+      "expected_outcome": "SEPARATED_INTEGRITY_AXIS",
+      "related_contracts": ["AOS-PROVENANCE-001"],
+      "test_ids": ["T-35"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
+    },
+    {
+      "id": "UCF-I36",
+      "category": "provenance_trust_axis",
+      "statement_pt_br": "AOS-PROVENANCE-001 separa estritamente o eixo trust (TRUSTED_ANCHOR | UNTRUSTED_ANCHOR | NO_ANCHOR | NOT_APPLICABLE) acompanhado de scope_of_assertion explícito.",
+      "fail_closed_criterion": "TRUSTED_ANCHOR sem trust_anchor_ref ou NO_ANCHOR/NOT_APPLICABLE com âncora forjada falha fechado.",
+      "expected_outcome": "SEPARATED_TRUST_AXIS",
+      "related_contracts": ["AOS-PROVENANCE-001"],
+      "test_ids": ["T-35"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
+    },
+    {
+      "id": "UCF-I37",
+      "category": "causality_root_guard",
+      "statement_pt_br": "Em AOS-CAUSALITY-001, causal_parent_event_ids vazio só é permitido mediante causality_root explícito ({is_root: true, root_reason}); caso contrário falha como INVALID_CAUSALITY.",
+      "fail_closed_criterion": "Evento com causal_parent_event_ids = [] sem causality_root válido (is_root: true) é rejeitado como INVALID_CAUSALITY.",
+      "expected_outcome": "INVALID_CAUSALITY",
+      "related_contracts": ["AOS-CAUSALITY-001"],
+      "test_ids": ["T-37"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
+    },
+    {
+      "id": "UCF-I38",
+      "category": "egress_profile_confusion",
+      "statement_pt_br": "Em AOS-EGRESS-001, authcrypt é restrito estritamente ao perfil DIDCOMM; generalização para HTTP, gRPC, WSS, MQTT ou libp2p é rejeitada como PROFILE_CONFUSION.",
+      "fail_closed_criterion": "Uso de encryption_mode = authcrypt com protocol_profile diferente de DIDCOMM falha fechado como PROFILE_CONFUSION.",
+      "expected_outcome": "PROFILE_CONFUSION",
+      "related_contracts": ["AOS-EGRESS-001"],
+      "test_ids": ["T-38"],
+      "enforcement_target": "crates/arkhe-usf/tests/aos_ucf_v03_adversarial_invariants_test.rs::t29_to_t38_fail_closed_adversarial_guards"
     }
   ]
 }

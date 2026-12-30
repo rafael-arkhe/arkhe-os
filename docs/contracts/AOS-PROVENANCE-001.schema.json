@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+  "title": "AOS-PROVENANCE-001 — Contrato de Proveniência em Dois Eixos: Integridade vs Confiança (UCF-I35/UCF-I36)",
+  "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) que impõe separação estrita em dois eixos ortogonais — integrity (INTACT | ALTERED | NOT_CHECKABLE) e trust (TRUSTED_ANCHOR | UNTRUSTED_ANCHOR | NO_ANCHOR | NOT_APPLICABLE) — acompanhados de scope_of_assertion explícito, impedindo conflação entre integridade criptográfica e confiança de âncora (UCF-I35, UCF-I36).",
+  "x-aos-contract": {
+    "contract_id": "AOS-PROVENANCE-001",
+    "version": "0.4.0",
+    "ucf_modules": [
+      "UCF-M06",
+      "UCF-M08"
+    ],
+    "epistemic_status": "SPECIFIED",
+    "invariants": [
+      "UCF-I35",
+      "UCF-I36"
+    ],
+    "boundary_rule": "Integridade != Confiança; um artefato INTACT sem âncora confiável permanece UNTRUSTED_ANCHOR ou NO_ANCHOR. Compõe com AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 apenas por referência imutável.",
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "risk_classification": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+      "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "provenance_record_id",
+    "artifact_digest",
+    "integrity",
+    "trust",
+    "scope_of_assertion",
+    "evaluated_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.ucf.provenance.v0.4",
+      "description": "Versão fechada do contrato de proveniência em dois eixos AOS-PROVENANCE-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-PROVENANCE-001",
+      "description": "Identificador normativo do contrato de proveniência UCF."
+    },
+    "provenance_record_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador único e imutável deste registro de proveniência."
+    },
+    "artifact_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Resumo criptográfico do artefato avaliado (sha256 ou blake3)."
+    },
+    "integrity": {
+      "type": "string",
+      "enum": [
+        "INTACT",
+        "ALTERED",
+        "NOT_CHECKABLE"
+      ],
+      "description": "Eixo ortogonal de integridade estrutural/criptográfica do artefato (UCF-I35)."
+    },
+    "trust": {
+      "type": "string",
+      "enum": [
+        "TRUSTED_ANCHOR",
+        "UNTRUSTED_ANCHOR",
+        "NO_ANCHOR",
+        "NOT_APPLICABLE"
+      ],
+      "description": "Eixo ortogonal de confiança na âncora criptográfica/autoridade emissora (UCF-I36)."
+    },
+    "scope_of_assertion": {
+      "$ref": "#/$defs/ScopeOfAssertion",
+      "description": "Escopo explícito do que foi afirmado e do que permanece fora do escopo da asserção de proveniência."
+    },
+    "evaluated_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC da avaliação de integridade e confiança."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableCoreContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "trust": {
+            "const": "TRUSTED_ANCHOR"
+          }
+        },
+        "required": [
+          "trust"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope_of_assertion": {
+            "properties": {
+              "trust_anchor_ref": {
+                "$ref": "#/$defs/NonEmptyString"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "trust": {
+            "enum": [
+              "NO_ANCHOR",
+              "NOT_APPLICABLE"
+            ]
+          }
+        },
+        "required": [
+          "trust"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scope_of_assertion": {
+            "properties": {
+              "trust_anchor_ref": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "ScopeOfAssertion": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Delimita explicitamente as declarações cobertas e excluídas pela asserção de proveniência, proibindo inferir confiança a partir de integridade.",
+      "required": [
+        "asserted_claims",
+        "excluded_claims",
+        "trust_anchor_ref",
+        "integrity_implies_trust"
+      ],
+      "properties": {
+        "asserted_claims": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        },
+        "excluded_claims": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        },
+        "trust_anchor_ref": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/NonEmptyString"
+            }
+          ],
+          "description": "Referência imutável à âncora de confiança quando trust == TRUSTED_ANCHOR ou UNTRUSTED_ANCHOR; null quando NO_ANCHOR ou NOT_APPLICABLE."
+        },
+        "integrity_implies_trust": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante normativo UCF-I35/UCF-I36: integridade INTACT nunca implica TRUSTED_ANCHOR."
+        }
+      }
+    },
+    "ImmutableCoreContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS.",
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

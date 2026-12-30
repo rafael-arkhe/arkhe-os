@@ -123,7 +123,7 @@ _LIPO_FIELDS = frozenset(
         "simulator_hours_completed",
     }
 )
-_LIPO_OPTIONAL_FIELDS = frozenset({"no_swelling_or_damage"})
+_LIPO_OPTIONAL_FIELDS = frozenset({"no_swelling_or_damage", "max_cell_delta_mv"})
 _FLIGHT_FIELDS = frozenset(
     {
         "initial_flight_mode",
@@ -312,6 +312,11 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
                 _require_bool(lipo_raw, "no_swelling_or_damage", "lipo_preflight")
                 if "no_swelling_or_damage" in lipo_raw
                 else True
+            ),
+            max_cell_delta_mv=(
+                _require_int(lipo_raw, "max_cell_delta_mv", "lipo_preflight")
+                if "max_cell_delta_mv" in lipo_raw
+                else 20
             ),
         ),
         flight_ops=FlightAndPostCrashSpec(
@@ -786,6 +791,16 @@ def _validate_stage_7(manifest: FpvBuildManifest) -> StageResult:
                 lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
             )
         )
+    if not (0 <= lipo.max_cell_delta_mv <= 100):
+        violations.append(
+            SafetyViolation(
+                stage,
+                "LIPO_CELL_IMBALANCE_TOO_HIGH",
+                f"Trava 5 violada: desbalanceamento entre células ({lipo.max_cell_delta_mv} mV) "
+                "fora do limite seguro de 0–100 mV.",
+                lock_id=SafetyLockId.LIPO_SAFETY_ENVELOPE,
+            )
+        )
     if not lipo.balanced_charge_in_lipo_bag:
         violations.append(
             SafetyViolation(
@@ -1010,7 +1025,7 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
             "min_cell_voltage_mv": min_mv,
             "landing_cell_voltage_mv": landing_mv,
             "storage_cell_voltage_mv": storage_mv,
-            "max_cell_delta_mv": 20,
+            "max_cell_delta_mv": lipo.max_cell_delta_mv,
             "balanced_charging_verified": lipo.balanced_charge_in_lipo_bag,
             "fireproof_bag_or_surface_used": lipo.balanced_charge_in_lipo_bag,
             "no_swelling_or_damage": lipo.no_swelling_or_damage,

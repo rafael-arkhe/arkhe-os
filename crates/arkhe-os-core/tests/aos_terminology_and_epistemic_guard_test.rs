@@ -2599,6 +2599,752 @@ fn test_aos_core_conformance_report_hash_parity() {
     );
 }
 
+const REQUIRED_AGI_GO_PLANES: &[&str] =
+    &["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P10"];
+
+const REQUIRED_AGI_GO_MODULES: &[&str] = &[
+    "M01", "M02", "M03", "M04", "M05", "M06", "M07", "M08", "M09", "M10", "M11", "M12", "M13",
+    "M14", "M15", "M16", "M17", "M18", "M19", "M20", "M21", "M22", "M23", "M24", "M25", "M26",
+    "M27", "M28", "M29", "M30",
+];
+
+const REQUIRED_AGI_GO_KEY_CONTRACTS: &[&str] = &[
+    "AGI-GO-IDENTITY-LINEAGE-001",
+    "AGI-GO-RESOURCE-GOVERNANCE-001",
+    "AGI-GO-DURABLE-EXECUTION-001",
+    "AOS-AUTH-001",
+    "AOS-EFFECT-001",
+    "AOS-RECOVERY-001",
+    "AOS-IDENTITY-BINDING-001",
+    "AOS-RESOURCE-001",
+];
+
+const REQUIRED_AGI_GO_DECISIONS: &[&str] = &[
+    "D-001", "D-002", "D-003", "D-004", "D-005", "D-006", "D-007", "D-008",
+];
+
+const REQUIRED_AGI_GO_INVARIANTS: &[&str] = &[
+    "AGI-GO-I01",
+    "AGI-GO-I02",
+    "AGI-GO-I03",
+    "AGI-GO-I04",
+    "AGI-GO-I05",
+    "AGI-GO-I06",
+    "AGI-GO-I07",
+    "AGI-GO-I08",
+    "AGI-GO-I09",
+    "AGI-GO-I10",
+    "AGI-GO-I11",
+    "AGI-GO-I12",
+];
+
+const REQUIRED_AGI_GO_THREATS: &[&str] = &[
+    "AGI-GO-T01",
+    "AGI-GO-T02",
+    "AGI-GO-T03",
+    "AGI-GO-T04",
+    "AGI-GO-T05",
+    "AGI-GO-T06",
+    "AGI-GO-T07",
+    "AGI-GO-T08",
+    "AGI-GO-T09",
+    "AGI-GO-T10",
+    "AGI-GO-T11",
+    "AGI-GO-T12",
+    "AGI-GO-T13",
+    "AGI-GO-T14",
+    "AGI-GO-T15",
+    "AGI-GO-T16",
+    "AGI-GO-T17",
+    "AGI-GO-T18",
+    "AGI-GO-T19",
+    "AGI-GO-T20",
+];
+
+const REQUIRED_AGI_GO_TEST_CATEGORIES: &[&str] =
+    &["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9"];
+
+const REQUIRED_AGI_GO_BLOCKERS: &[&str] = &[
+    "AGI-GO-B01",
+    "AGI-GO-B02",
+    "AGI-GO-B03",
+    "AGI-GO-B04",
+    "AGI-GO-B05",
+    "AGI-GO-B06",
+    "AGI-GO-B07",
+    "AGI-GO-B08",
+    "AGI-GO-B09",
+    "AGI-GO-B10",
+    "AGI-GO-B11",
+    "AGI-GO-B12",
+    "AGI-GO-B13",
+    "AGI-GO-B14",
+    "AGI-GO-B15",
+    "AGI-GO-B16",
+    "AGI-GO-B17",
+    "AGI-GO-B18",
+];
+
+const REQUIRED_AGI_GO_PHASES: &[&str] =
+    &["F0", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9"];
+
+const REQUIRED_AGI_GO_NON_DUPLICATION_LOOPS: &[&str] = &[
+    "7JuoNEQC2Xs",
+    "WKnG_ONlM1E",
+    "dHi93Ie89Sc",
+    "eisL3Ou4bH4",
+    "u9d5cRrs1Gw",
+    "yCnepnbMC1c",
+];
+
+const REQUIRED_AGI_GO_BASELINE_MARKERS: &[&str] = &[
+    "ARKHE-AGI-GO-ARCHITECTURE-v0.1",
+    "CAPABILITY_INCREASE != AUTHORITY_INCREASE",
+    "Arkhe-OS",
+    "AACA",
+    "Reality Compiler",
+    "UCF",
+    "HYPOTHESIS",
+    "INDEPENDENTLY_REPRODUCED",
+    "ARCHITECTURE_DRAFT",
+    "IMPLEMENTATION = NOT_AUTHORIZED",
+    "CODE_GEN = NOT_AUTHORIZED",
+    "FIXTURES = NOT_AUTHORIZED",
+    "FREEZE = NOT_AUTHORIZED",
+    "NOT_RUN",
+    "NOT_ESTABLISHED",
+    "PENDING",
+];
+
+const AGI_GO_FORBIDDEN_PROMOTIONS: &[&str] = &[
+    "HOMOLOGATION = ESTABLISHED",
+    "FREEZE = AUTHORIZED",
+    "IMPLEMENTATION = AUTHORIZED",
+    "CODE_GEN = AUTHORIZED",
+    "FIXTURES = AUTHORIZED",
+    "FREEZE_AUTHORIZED",
+    "IMPLEMENTATION_AUTHORIZED",
+];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoAdversarialMatrix {
+    schema_version: String,
+    document_id: String,
+    version: String,
+    normative_document_path: String,
+    founding_principle: String,
+    ecosystem_separation: AgiGoEcosystemSeparation,
+    epistemic_ladder: Vec<String>,
+    epistemic_locks: AgiGoEpistemicLocks,
+    non_duplication_boundaries: Vec<AgiGoBoundaryEntry>,
+    planes: Vec<AgiGoPlaneEntry>,
+    modules: Vec<AgiGoModuleEntry>,
+    logical_contracts: Vec<AgiGoContractEntry>,
+    decisions: Vec<AgiGoSimpleEntry>,
+    test_categories: Vec<AgiGoNamedEntry>,
+    blockers: Vec<AgiGoBlockerEntry>,
+    roadmap_phases: Vec<AgiGoPhaseEntry>,
+    invariants: Vec<AgiGoInvariantEntry>,
+    threats: Vec<AgiGoThreatEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoEcosystemSeparation {
+    agi_go: String,
+    arkhe_os: String,
+    aaca: String,
+    reality_compiler: String,
+    ucf: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoEpistemicLocks {
+    architecture: String,
+    implementation: String,
+    code_gen: String,
+    fixtures: String,
+    tests: String,
+    homologation: String,
+    independent_reproduction: String,
+    freeze: String,
+    go_runtime_files_permitted: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoBoundaryEntry {
+    loop_id: String,
+    scope: String,
+    rule: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoPlaneEntry {
+    id: String,
+    name: String,
+    modules: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoModuleEntry {
+    id: String,
+    plane: String,
+    name: String,
+    status: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoContractEntry {
+    id: String,
+    kind: String,
+    status: String,
+    schema_ref: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoSimpleEntry {
+    id: String,
+    title: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoNamedEntry {
+    id: String,
+    name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoBlockerEntry {
+    id: String,
+    target_phase: String,
+    status: String,
+    summary: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoPhaseEntry {
+    id: String,
+    name: String,
+    status: String,
+    blockers: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoInvariantEntry {
+    id: String,
+    name: String,
+    statement: String,
+    threat_ids: Vec<String>,
+    module_ids: Vec<String>,
+    contract_ids: Vec<String>,
+    test_categories: Vec<String>,
+    expected_evidence_artifact: String,
+    blocker_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoThreatEntry {
+    id: String,
+    plane: String,
+    title: String,
+    invariant_ids: Vec<String>,
+    module_ids: Vec<String>,
+    contract_ids: Vec<String>,
+    test_categories: Vec<String>,
+    blocker_ids: Vec<String>,
+    expected_evidence_artifact: String,
+}
+
+fn has_valid_independent_report(content: &str, root: &Path) -> bool {
+    for line in content.lines() {
+        let Some((_, rest)) = line.split_once("INDEPENDENT-REPORT:") else {
+            continue;
+        };
+        let raw_path = rest
+            .trim()
+            .trim_matches('`')
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_matches(|c: char| matches!(c, '`' | ')' | ']' | ',' | ';' | '.'));
+        if raw_path.is_empty() || raw_path.starts_with('<') {
+            continue;
+        }
+        let rel = Path::new(raw_path);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| matches!(c, Component::ParentDir | Component::RootDir))
+        {
+            continue;
+        }
+        let candidate = root.join(rel);
+        if let Ok(meta) = fs::metadata(&candidate) {
+            if meta.is_file() && meta.len() > 0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn collect_go_files_recursive(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = fs::read_dir(dir)
+        .map_err(|err| format!("falha ao listar diretório {}: {err}", dir.display()))?;
+    for entry in entries {
+        let entry =
+            entry.map_err(|err| format!("falha ao ler entrada em {}: {err}", dir.display()))?;
+        let path = entry.path();
+        if path.is_dir() {
+            let name = entry.file_name();
+            if name == ".git" || name == "target" {
+                continue;
+            }
+            collect_go_files_recursive(&path, found)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("go") {
+            found.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn validate_agi_go_v01_baseline_and_matrix(
+    baseline_md: &str,
+    matrix: &AgiGoAdversarialMatrix,
+    scan_root: &Path,
+) -> Result<(), String> {
+    for marker in REQUIRED_AGI_GO_BASELINE_MARKERS {
+        if !baseline_md.contains(marker) {
+            return Err(format!(
+                "violação AGI-GO-I12: marcador obrigatório `{marker}` ausente em docs/ARKHE-AGI-GO-V0.1-BASELINE.md"
+            ));
+        }
+    }
+
+    for (kind, ids) in [
+        ("plano", REQUIRED_AGI_GO_PLANES),
+        ("módulo", REQUIRED_AGI_GO_MODULES),
+        ("contrato obrigatório", REQUIRED_AGI_GO_KEY_CONTRACTS),
+        ("decisão", REQUIRED_AGI_GO_DECISIONS),
+        ("invariante", REQUIRED_AGI_GO_INVARIANTS),
+        ("ameaça", REQUIRED_AGI_GO_THREATS),
+        ("categoria de teste", REQUIRED_AGI_GO_TEST_CATEGORIES),
+        ("bloqueio", REQUIRED_AGI_GO_BLOCKERS),
+        ("fase do roadmap", REQUIRED_AGI_GO_PHASES),
+        (
+            "fronteira de não-duplicação",
+            REQUIRED_AGI_GO_NON_DUPLICATION_LOOPS,
+        ),
+    ] {
+        for id in ids {
+            if !baseline_md.contains(id) {
+                return Err(format!(
+                    "baseline AGI.go incompleto: {kind} `{id}` ausente em docs/ARKHE-AGI-GO-V0.1-BASELINE.md"
+                ));
+            }
+        }
+    }
+
+    let valid_independent_report = has_valid_independent_report(baseline_md, scan_root);
+    for (idx, line) in baseline_md.lines().enumerate() {
+        let matched = AGI_GO_FORBIDDEN_PROMOTIONS
+            .iter()
+            .find(|claim| line.contains(**claim));
+        let Some(claim) = matched else {
+            continue;
+        };
+        let lower = line.to_lowercase();
+        if is_epistemic_prohibition_clause(&lower) || has_explicit_terminology_negation(&lower) {
+            continue;
+        }
+        if !valid_independent_report {
+            return Err(format!(
+                "violação AGI-GO-I12 na linha {}: promoção proibida `{claim}` sem relatório independente verificável: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+    }
+
+    if matrix.schema_version != "agi-go.adversarial.matrix.v0.1" {
+        return Err(format!(
+            "schema_version inválido na matriz AGI.go: {}",
+            matrix.schema_version
+        ));
+    }
+    if matrix.document_id != "ARKHE-AGI-GO-ARCHITECTURE-v0.1"
+        || matrix.version != "0.1.0-draft"
+        || matrix.normative_document_path != "docs/ARKHE-AGI-GO-V0.1-BASELINE.md"
+        || matrix.founding_principle != "CAPABILITY_INCREASE != AUTHORITY_INCREASE"
+    {
+        return Err(
+            "metadados canônicos ou princípio fundador divergentes na matriz AGI.go".to_string(),
+        );
+    }
+    if matrix.ecosystem_separation.agi_go.trim().is_empty()
+        || matrix.ecosystem_separation.arkhe_os.trim().is_empty()
+        || matrix.ecosystem_separation.aaca.trim().is_empty()
+        || matrix
+            .ecosystem_separation
+            .reality_compiler
+            .trim()
+            .is_empty()
+        || matrix.ecosystem_separation.ucf.trim().is_empty()
+    {
+        return Err(
+            "ecosystem_separation deve descrever AGI.go, Arkhe-OS, AACA, Reality Compiler e UCF"
+                .to_string(),
+        );
+    }
+    if matrix.epistemic_ladder.first().map(String::as_str) != Some("HYPOTHESIS")
+        || matrix.epistemic_ladder.last().map(String::as_str) != Some("INDEPENDENTLY_REPRODUCED")
+    {
+        return Err(
+            "epistemic_ladder deve cobrir HYPOTHESIS -> INDEPENDENTLY_REPRODUCED".to_string(),
+        );
+    }
+
+    let locks = &matrix.epistemic_locks;
+    if locks.architecture != "ARCHITECTURE_DRAFT"
+        || locks.implementation != "NOT_AUTHORIZED"
+        || locks.code_gen != "NOT_AUTHORIZED"
+        || locks.fixtures != "NOT_AUTHORIZED"
+        || locks.tests != "NOT_RUN"
+        || locks.homologation != "NOT_ESTABLISHED"
+        || locks.independent_reproduction != "PENDING"
+        || locks.freeze != "NOT_AUTHORIZED"
+        || locks.go_runtime_files_permitted
+    {
+        return Err(
+            "violação AGI-GO-I12: epistemic_locks deve manter travas F0 fechadas (NOT_AUTHORIZED / NOT_RUN / NOT_ESTABLISHED / PENDING / go_runtime_files_permitted=false)"
+                .to_string(),
+        );
+    }
+
+    let plane_ids: Vec<&str> = matrix.planes.iter().map(|p| p.id.as_str()).collect();
+    validate_id_coverage("plano AGI.go", REQUIRED_AGI_GO_PLANES, &plane_ids)?;
+    let valid_planes: BTreeSet<&str> = plane_ids.iter().copied().collect();
+
+    let module_ids: Vec<&str> = matrix.modules.iter().map(|m| m.id.as_str()).collect();
+    validate_id_coverage("módulo AGI.go", REQUIRED_AGI_GO_MODULES, &module_ids)?;
+    for module in &matrix.modules {
+        if module.status != "NOT_AUTHORIZED"
+            || module.name.trim().is_empty()
+            || !valid_planes.contains(module.plane.as_str())
+        {
+            return Err(format!(
+                "módulo {} deve pertencer a um plano válido (P1..P10) e permanecer NOT_AUTHORIZED na Fase F0",
+                module.id
+            ));
+        }
+    }
+
+    if matrix.logical_contracts.len() != 18 {
+        return Err(format!(
+            "matriz AGI.go deve declarar exatamente 18 contratos lógicos (obtido {})",
+            matrix.logical_contracts.len()
+        ));
+    }
+    let contract_ids: BTreeSet<&str> = matrix
+        .logical_contracts
+        .iter()
+        .map(|c| c.id.as_str())
+        .collect();
+    if contract_ids.len() != 18 {
+        return Err("contratos lógicos duplicados na matriz AGI.go".to_string());
+    }
+    for req_contract in REQUIRED_AGI_GO_KEY_CONTRACTS {
+        if !contract_ids.contains(*req_contract) {
+            return Err(format!(
+                "contrato lógico obrigatório `{req_contract}` ausente na matriz AGI.go"
+            ));
+        }
+    }
+    for contract in &matrix.logical_contracts {
+        if contract.kind.trim().is_empty()
+            || contract.status.trim().is_empty()
+            || contract.schema_ref.trim().is_empty()
+        {
+            return Err(format!(
+                "contrato lógico {} possui campos obrigatórios vazios",
+                contract.id
+            ));
+        }
+    }
+
+    let decision_ids: Vec<&str> = matrix.decisions.iter().map(|d| d.id.as_str()).collect();
+    validate_id_coverage("decisão AGI.go", REQUIRED_AGI_GO_DECISIONS, &decision_ids)?;
+    for decision in &matrix.decisions {
+        if decision.title.trim().is_empty() {
+            return Err(format!("decisão {} sem título", decision.id));
+        }
+    }
+
+    let category_ids: Vec<&str> = matrix
+        .test_categories
+        .iter()
+        .map(|c| c.id.as_str())
+        .collect();
+    validate_id_coverage(
+        "categoria de teste AGI.go",
+        REQUIRED_AGI_GO_TEST_CATEGORIES,
+        &category_ids,
+    )?;
+    for category in &matrix.test_categories {
+        if category.name.trim().is_empty() {
+            return Err(format!("categoria de teste {} sem nome", category.id));
+        }
+    }
+
+    let blocker_ids: Vec<&str> = matrix.blockers.iter().map(|b| b.id.as_str()).collect();
+    validate_id_coverage("bloqueio AGI.go", REQUIRED_AGI_GO_BLOCKERS, &blocker_ids)?;
+    for blocker in &matrix.blockers {
+        if blocker.status != "OPEN (BLOCKING)"
+            || blocker.target_phase.trim().is_empty()
+            || blocker.summary.trim().is_empty()
+        {
+            return Err(format!(
+                "bloqueio {} deve permanecer em `OPEN (BLOCKING)` na Fase F0 (obtido `{}`)",
+                blocker.id, blocker.status
+            ));
+        }
+    }
+
+    let phase_ids: Vec<&str> = matrix
+        .roadmap_phases
+        .iter()
+        .map(|p| p.id.as_str())
+        .collect();
+    validate_id_coverage("fase roadmap AGI.go", REQUIRED_AGI_GO_PHASES, &phase_ids)?;
+    for phase in &matrix.roadmap_phases {
+        if phase.name.trim().is_empty()
+            || phase.status.trim().is_empty()
+            || phase.blockers.is_empty()
+        {
+            return Err(format!("fase {} incompleta na matriz AGI.go", phase.id));
+        }
+    }
+
+    let boundary_loops: Vec<&str> = matrix
+        .non_duplication_boundaries
+        .iter()
+        .map(|b| b.loop_id.as_str())
+        .collect();
+    validate_id_coverage(
+        "fronteira de não-duplicação AGI.go",
+        REQUIRED_AGI_GO_NON_DUPLICATION_LOOPS,
+        &boundary_loops,
+    )?;
+    for boundary in &matrix.non_duplication_boundaries {
+        if boundary.scope.trim().is_empty() || boundary.rule.trim().is_empty() {
+            return Err(format!(
+                "fronteira de não-duplicação {} incompleta",
+                boundary.loop_id
+            ));
+        }
+    }
+
+    let invariant_ids: Vec<&str> = matrix.invariants.iter().map(|i| i.id.as_str()).collect();
+    validate_id_coverage(
+        "invariante AGI.go",
+        REQUIRED_AGI_GO_INVARIANTS,
+        &invariant_ids,
+    )?;
+
+    let threat_ids: Vec<&str> = matrix.threats.iter().map(|t| t.id.as_str()).collect();
+    validate_id_coverage("ameaça AGI.go", REQUIRED_AGI_GO_THREATS, &threat_ids)?;
+
+    let valid_threats: BTreeSet<&str> = threat_ids.iter().copied().collect();
+    let valid_modules: BTreeSet<&str> = module_ids.iter().copied().collect();
+    let valid_categories: BTreeSet<&str> = category_ids.iter().copied().collect();
+    let valid_blockers: BTreeSet<&str> = blocker_ids.iter().copied().collect();
+    let valid_invariants: BTreeSet<&str> = invariant_ids.iter().copied().collect();
+
+    let mut covered_threats = BTreeSet::new();
+    let mut covered_modules = BTreeSet::new();
+    let mut covered_contracts = BTreeSet::new();
+    let mut covered_categories = BTreeSet::new();
+    let mut covered_blockers = BTreeSet::new();
+
+    for inv in &matrix.invariants {
+        if inv.name.trim().is_empty()
+            || inv.statement.trim().is_empty()
+            || inv.expected_evidence_artifact.trim().is_empty()
+            || inv.threat_ids.is_empty()
+            || inv.module_ids.is_empty()
+            || inv.contract_ids.is_empty()
+            || inv.test_categories.is_empty()
+            || inv.blocker_ids.is_empty()
+        {
+            return Err(format!(
+                "invariante {} possui campos obrigatórios vazios na matriz adversarial",
+                inv.id
+            ));
+        }
+        for tid in &inv.threat_ids {
+            if !valid_threats.contains(tid.as_str()) {
+                return Err(format!(
+                    "invariante {} referencia ameaça inválida `{tid}`",
+                    inv.id
+                ));
+            }
+            covered_threats.insert(tid.as_str());
+        }
+        for mid in &inv.module_ids {
+            if !valid_modules.contains(mid.as_str()) {
+                return Err(format!(
+                    "invariante {} referencia módulo inválido `{mid}`",
+                    inv.id
+                ));
+            }
+            covered_modules.insert(mid.as_str());
+        }
+        for cid in &inv.contract_ids {
+            if !contract_ids.contains(cid.as_str()) {
+                return Err(format!(
+                    "invariante {} referencia contrato inválido `{cid}`",
+                    inv.id
+                ));
+            }
+            covered_contracts.insert(cid.as_str());
+        }
+        for cat in &inv.test_categories {
+            if !valid_categories.contains(cat.as_str()) {
+                return Err(format!(
+                    "invariante {} referencia categoria inválida `{cat}`",
+                    inv.id
+                ));
+            }
+            covered_categories.insert(cat.as_str());
+        }
+        for bid in &inv.blocker_ids {
+            if !valid_blockers.contains(bid.as_str()) {
+                return Err(format!(
+                    "invariante {} referencia bloqueio inválido `{bid}`",
+                    inv.id
+                ));
+            }
+            covered_blockers.insert(bid.as_str());
+        }
+    }
+
+    if covered_threats.len() != REQUIRED_AGI_GO_THREATS.len() {
+        return Err("matriz adversarial não cobre 100% das ameaças AGI-GO-T01..T20 a partir de AGI-GO-I01..I12".to_string());
+    }
+    if covered_modules.len() != REQUIRED_AGI_GO_MODULES.len() {
+        return Err(
+            "matriz adversarial não cobre 100% dos módulos M01..M30 a partir de AGI-GO-I01..I12"
+                .to_string(),
+        );
+    }
+    if covered_contracts.len() != 18 {
+        return Err("matriz adversarial não cobre todos os 18 contratos lógicos a partir de AGI-GO-I01..I12".to_string());
+    }
+    if covered_categories.len() != REQUIRED_AGI_GO_TEST_CATEGORIES.len() {
+        return Err(
+            "matriz adversarial não cobre todas as 9 categorias T1..T9 a partir de AGI-GO-I01..I12"
+                .to_string(),
+        );
+    }
+    if covered_blockers.len() != REQUIRED_AGI_GO_BLOCKERS.len() {
+        return Err("matriz adversarial não cobre todos os 18 bloqueios AGI-GO-B01..B18 a partir de AGI-GO-I01..I12".to_string());
+    }
+
+    for threat in &matrix.threats {
+        if !valid_planes.contains(threat.plane.as_str())
+            || threat.title.trim().is_empty()
+            || threat.expected_evidence_artifact.trim().is_empty()
+            || threat.invariant_ids.is_empty()
+            || threat.module_ids.is_empty()
+            || threat.contract_ids.is_empty()
+            || threat.test_categories.is_empty()
+            || threat.blocker_ids.is_empty()
+        {
+            return Err(format!(
+                "ameaça {} incompleta na matriz adversarial",
+                threat.id
+            ));
+        }
+        for iid in &threat.invariant_ids {
+            if !valid_invariants.contains(iid.as_str()) {
+                return Err(format!(
+                    "ameaça {} referencia invariante inválido `{iid}`",
+                    threat.id
+                ));
+            }
+        }
+        for mid in &threat.module_ids {
+            if !valid_modules.contains(mid.as_str()) {
+                return Err(format!(
+                    "ameaça {} referencia módulo inválido `{mid}`",
+                    threat.id
+                ));
+            }
+        }
+        for cid in &threat.contract_ids {
+            if !contract_ids.contains(cid.as_str()) {
+                return Err(format!(
+                    "ameaça {} referencia contrato inválido `{cid}`",
+                    threat.id
+                ));
+            }
+        }
+        for cat in &threat.test_categories {
+            if !valid_categories.contains(cat.as_str()) {
+                return Err(format!(
+                    "ameaça {} referencia categoria inválida `{cat}`",
+                    threat.id
+                ));
+            }
+        }
+        for bid in &threat.blocker_ids {
+            if !valid_blockers.contains(bid.as_str()) {
+                return Err(format!(
+                    "ameaça {} referencia bloqueio inválido `{bid}`",
+                    threat.id
+                ));
+            }
+        }
+    }
+
+    for plane in &matrix.planes {
+        if plane.name.trim().is_empty() || plane.modules.is_empty() {
+            return Err(format!("plano {} incompleto", plane.id));
+        }
+        for mid in &plane.modules {
+            if !valid_modules.contains(mid.as_str()) {
+                return Err(format!(
+                    "plano {} referencia módulo inválido `{mid}`",
+                    plane.id
+                ));
+            }
+        }
+    }
+
+    let mut go_files = Vec::new();
+    collect_go_files_recursive(scan_root, &mut go_files)?;
+    if !go_files.is_empty() {
+        return Err(format!(
+            "violação AGI-GO-I12 / D-008: código Go proibido detectado sob trava IMPLEMENTATION=NOT_AUTHORIZED: {:?}",
+            go_files
+        ));
+    }
+
+    Ok(())
+}
+
 fn valid_agi_go_resource_governance_payload() -> Value {
     json!({
         "schema_version": "agi.go.resource_governance.v0.1",
@@ -2776,6 +3522,81 @@ fn validate_agi_go_lineage_budget_conservation(
     }
 
     Ok(())
+}
+
+#[test]
+fn enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock() {
+    let root = repo_root();
+    let baseline_path = root.join("docs/ARKHE-AGI-GO-V0.1-BASELINE.md");
+    let matrix_path = root.join("docs/contracts/agi-go-adversarial-matrix-v0.1.json");
+
+    let baseline_md = fs::read_to_string(&baseline_path).unwrap_or_else(|err| {
+        panic!(
+            "baseline normativo F0 do AGI.go ausente ou ilegível em {}: {err}",
+            baseline_path.display()
+        )
+    });
+    let matrix_raw = fs::read_to_string(&matrix_path).unwrap_or_else(|err| {
+        panic!(
+            "matriz adversarial executável do AGI.go ausente ou ilegível em {}: {err}",
+            matrix_path.display()
+        )
+    });
+    let matrix: AgiGoAdversarialMatrix = serde_json::from_str(&matrix_raw)
+        .expect("docs/contracts/agi-go-adversarial-matrix-v0.1.json deve aderir ao schema fechado");
+
+    validate_agi_go_v01_baseline_and_matrix(&baseline_md, &matrix, &root)
+        .unwrap_or_else(|err| panic!("guarda epistêmica F0 do AGI.go falhou: {err}"));
+
+    // Casos negativos fail-closed: promoções proibidas sem relatório independente
+    for forged_claim in [
+        "HOMOLOGATION = ESTABLISHED",
+        "FREEZE = AUTHORIZED",
+        "IMPLEMENTATION = AUTHORIZED",
+    ] {
+        let forged_doc = format!("{baseline_md}\n| Status Forjado | `{forged_claim}` |\n");
+        let err = validate_agi_go_v01_baseline_and_matrix(&forged_doc, &matrix, &root).expect_err(
+            &format!(
+                "promoção indevida `{forged_claim}` sem relatório independente deve falhar fechado"
+            ),
+        );
+        assert!(err.contains("AGI-GO-I12"));
+    }
+
+    // Caso negativo fail-closed: destravar implementação na matriz JSON
+    let mut forged_impl_matrix = matrix.clone();
+    forged_impl_matrix.epistemic_locks.implementation = "AUTHORIZED".to_string();
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &forged_impl_matrix, &root).is_err(),
+        "destravar implementation na matriz JSON deve falhar fechado"
+    );
+
+    // Caso negativo fail-closed: fechar bloqueio AGI-GO-B01 prematuramente na Fase F0
+    let mut closed_blocker_matrix = matrix.clone();
+    closed_blocker_matrix.blockers[0].status = "CLOSED".to_string();
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &closed_blocker_matrix, &root)
+            .is_err(),
+        "fechamento prematuro de AGI-GO-B01 na Fase F0 deve falhar fechado"
+    );
+
+    // Caso negativo fail-closed: omissão de invariante obrigatório no baseline
+    let missing_inv_doc = baseline_md.replace("AGI-GO-I12", "AGI-GO-IXX");
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&missing_inv_doc, &matrix, &root).is_err(),
+        "omissão de AGI-GO-I12 no baseline deve falhar fechado"
+    );
+
+    // Caso negativo fail-closed: introdução de arquivo .go sob trava F0
+    let temp = tempfile::tempdir().expect("falha ao criar diretório temporário");
+    let forbidden_go = temp.path().join("cmd/agi-go/main.go");
+    fs::create_dir_all(forbidden_go.parent().expect("diretório pai"))
+        .expect("falha ao criar diretório temporário para teste negativo .go");
+    fs::write(&forbidden_go, "package main\nfunc main() {}\n")
+        .expect("falha ao escrever arquivo .go temporário");
+    let err_go = validate_agi_go_v01_baseline_and_matrix(&baseline_md, &matrix, temp.path())
+        .expect_err("presença de arquivo .go sob trava F0 deve falhar fechado");
+    assert!(err_go.contains("código Go proibido"));
 }
 
 /// Valida o contrato fechado `AGI-GO-RESOURCE-GOVERNANCE-001` (v0.1.0), garantindo
@@ -2978,6 +3799,875 @@ fn test_agi_go_resource_governance_001_budget_conservation() {
         )
         .is_err(),
         "disciplina epistêmica: epistemic_local_equals_verified=true deve ser rejeitado"
+    );
+}
+
+const AGI_GO_IDENTITY_LINEAGE_SCHEMA_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AGI-GO-IDENTITY-LINEAGE-001.schema.json";
+const AOS_IDENTITY_BINDING_SCHEMA_ID: &str =
+    "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json";
+const AOS_AUTH_SCHEMA_ID: &str = "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json";
+
+const AGI_GO_LIFECYCLE_STATES_12: &[&str] = &[
+    "DECLARED",
+    "REGISTERED",
+    "ATTESTED",
+    "ACTIVE",
+    "MODEL_CHANGE_PROPOSED",
+    "SHADOW_EVALUATING",
+    "PROMOTION_PENDING_EXTERNAL",
+    "DEGRADED",
+    "SUSPENDED",
+    "QUARANTINED",
+    "REVOKED",
+    "RETIRED",
+];
+
+fn valid_agi_go_auth_token_ref() -> Value {
+    json!({
+        "auth_contract_id": AOS_AUTH_SCHEMA_ID,
+        "auth_decision_id": "auth-dec-agi-go-0001",
+        "auth_capability_id": "cap-agi-go-0001",
+        "auth_decision_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    })
+}
+
+fn valid_agi_go_identity_lineage_001_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.identity-lineage.v0.1",
+        "contract_id": "AGI-GO-IDENTITY-LINEAGE-001",
+        "logical_contract": "AGENT_CREATE",
+        "root_principal_id": "principal-root-arkhe-001",
+        "parent_agent_id": null,
+        "agent_id": "agent-root-001",
+        "lineage_digest": "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+        "delegation_depth": 0,
+        "has_external_effect": false,
+        "authority_token_ref": null,
+        "agent_lifecycle_state": "DECLARED",
+        "target_lifecycle_state": "REGISTERED",
+        "transition_initiator": "EXTERNAL_AUTHORITY",
+        "external_promotion_decision_ref": null,
+        "grants_external_authority": false,
+        "learning_update_grants_authority": false,
+        "capability_increase_equals_authority_increase": false,
+        "immutable_contract_refs": {
+            "identity_binding_contract_id": AOS_IDENTITY_BINDING_SCHEMA_ID,
+            "auth_contract_id": AOS_AUTH_SCHEMA_ID
+        }
+    })
+}
+
+/// Valida o contrato normativo fechado `AGI-GO-IDENTITY-LINEAGE-001` (JSON Schema Draft 2020-12):
+/// trava epistêmica (`SPECIFIED` / `NOT_AUTHORIZED`), fechamento recursivo `additionalProperties: false`,
+/// referências imutáveis a `AOS-IDENTITY-BINDING-001` e `AOS-AUTH-001`, invariantes `AGI-GO-I01`/`AGI-GO-I07`,
+/// ciclo de vida fechado de 12 estados com matriz `x-agent-transition-matrix` e rejeição fail-closed de
+/// saídas cognitivas de `QUARANTINED` ou promoções de modelo sem `MODEL_PROMOTION_DECISION` externa.
+#[test]
+fn test_agi_go_identity_lineage_001_fail_closed_contract() {
+    let schema = load_contract_schema("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json");
+
+    // 1. Metadados normativos, travas epistêmicas, matriz de 12 estados e fechamento recursivo.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-IDENTITY-LINEAGE-001 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some(AGI_GO_IDENTITY_LINEAGE_SCHEMA_ID)
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-IDENTITY-LINEAGE-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED"),
+        "trava epistêmica deve permanecer em SPECIFIED"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/implementation_lock")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED"),
+        "trava de implementação deve permanecer em NOT_AUTHORIZED"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/go_code_authorized")
+            .and_then(Value::as_bool),
+        Some(false),
+        "nenhum código Go está autorizado neste contrato"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/immutable_contract_refs/identity_binding")
+            .and_then(Value::as_str),
+        Some(AOS_IDENTITY_BINDING_SCHEMA_ID)
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/immutable_contract_refs/auth")
+            .and_then(Value::as_str),
+        Some(AOS_AUTH_SCHEMA_ID)
+    );
+
+    let transition_matrix = schema
+        .get("x-agent-transition-matrix")
+        .and_then(Value::as_object)
+        .expect("x-agent-transition-matrix deve existir como objeto explícito no schema");
+    assert_eq!(
+        transition_matrix.len(),
+        12,
+        "x-agent-transition-matrix deve cobrir exatamente os 12 estados fechados do agente"
+    );
+    for state in AGI_GO_LIFECYCLE_STATES_12 {
+        assert!(
+            transition_matrix.contains_key(*state),
+            "estado obrigatório '{state}' ausente em x-agent-transition-matrix"
+        );
+    }
+    assert_eq!(
+        schema
+            .pointer("/x-agent-transition-matrix/QUARANTINED/cognitive_self_exit_allowed")
+            .and_then(Value::as_bool),
+        Some(false),
+        "x-agent-transition-matrix deve proibir saída de QUARANTINED por iniciativa cognitiva própria"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-agent-transition-matrix/PROMOTION_PENDING_EXTERNAL/requires_external_promotion_decision")
+            .and_then(Value::as_bool),
+        Some(true),
+        "promoção de modelo deve exigir MODEL_PROMOTION_DECISION externa"
+    );
+
+    assert_all_object_nodes_closed(&schema, "AGI-GO-IDENTITY-LINEAGE-001");
+
+    // 2. Casos positivos: os 4 contratos lógicos e saída externa controlada de QUARANTINED.
+    let agent_create_ok = valid_agi_go_identity_lineage_001_payload();
+    validate_against_schema(
+        &schema,
+        &agent_create_ok,
+        "AGI-GO-IDENTITY-LINEAGE-001:agent_create",
+    )
+    .expect("payload canônico AGENT_CREATE raiz deve ser aceito");
+
+    let mut agent_register_ok = valid_agi_go_identity_lineage_001_payload();
+    agent_register_ok["logical_contract"] = json!("AGENT_REGISTER");
+    agent_register_ok["parent_agent_id"] = json!("agent-root-001");
+    agent_register_ok["agent_id"] = json!("agent-child-002");
+    agent_register_ok["delegation_depth"] = json!(1);
+    agent_register_ok["has_external_effect"] = json!(true);
+    agent_register_ok["authority_token_ref"] = valid_agi_go_auth_token_ref();
+    agent_register_ok["agent_lifecycle_state"] = json!("REGISTERED");
+    agent_register_ok["target_lifecycle_state"] = json!("ATTESTED");
+    validate_against_schema(
+        &schema,
+        &agent_register_ok,
+        "AGI-GO-IDENTITY-LINEAGE-001:agent_register",
+    )
+    .expect("payload canônico AGENT_REGISTER delegado com authority_token_ref deve ser aceito");
+
+    let mut model_proposal_ok = valid_agi_go_identity_lineage_001_payload();
+    model_proposal_ok["logical_contract"] = json!("MODEL_CHANGE_PROPOSAL");
+    model_proposal_ok["agent_lifecycle_state"] = json!("ACTIVE");
+    model_proposal_ok["target_lifecycle_state"] = json!("MODEL_CHANGE_PROPOSED");
+    model_proposal_ok["transition_initiator"] = json!("COGNITIVE_MODULE_M07_M09");
+    validate_against_schema(
+        &schema,
+        &model_proposal_ok,
+        "AGI-GO-IDENTITY-LINEAGE-001:model_change_proposal",
+    )
+    .expect("MODEL_CHANGE_PROPOSAL de M07–M09 para MODEL_CHANGE_PROPOSED deve ser aceito");
+
+    let mut model_promotion_ok = valid_agi_go_identity_lineage_001_payload();
+    model_promotion_ok["logical_contract"] = json!("MODEL_PROMOTION_DECISION");
+    model_promotion_ok["has_external_effect"] = json!(true);
+    model_promotion_ok["authority_token_ref"] = valid_agi_go_auth_token_ref();
+    model_promotion_ok["agent_lifecycle_state"] = json!("PROMOTION_PENDING_EXTERNAL");
+    model_promotion_ok["target_lifecycle_state"] = json!("ACTIVE");
+    model_promotion_ok["transition_initiator"] = json!("EXTERNAL_AUTHORITY");
+    model_promotion_ok["external_promotion_decision_ref"] = json!("promo-dec-ext-0001");
+    validate_against_schema(
+        &schema,
+        &model_promotion_ok,
+        "AGI-GO-IDENTITY-LINEAGE-001:model_promotion_decision",
+    )
+    .expect("MODEL_PROMOTION_DECISION externa com authority_token_ref deve ser aceita");
+
+    let mut quarantined_external_exit_ok = valid_agi_go_identity_lineage_001_payload();
+    quarantined_external_exit_ok["has_external_effect"] = json!(true);
+    quarantined_external_exit_ok["authority_token_ref"] = valid_agi_go_auth_token_ref();
+    quarantined_external_exit_ok["agent_lifecycle_state"] = json!("QUARANTINED");
+    quarantined_external_exit_ok["target_lifecycle_state"] = json!("SUSPENDED");
+    quarantined_external_exit_ok["transition_initiator"] = json!("EXTERNAL_OPERATOR");
+    validate_against_schema(
+        &schema,
+        &quarantined_external_exit_ok,
+        "AGI-GO-IDENTITY-LINEAGE-001:quarantined_external_exit",
+    )
+    .expect("saída controlada de QUARANTINED -> SUSPENDED por operador externo deve ser aceita");
+
+    // 3. Casos negativos fail-closed obrigatórios.
+    // (1) grants_external_authority: true (violação AGI-GO-I01)
+    let mut bad_grants_auth = valid_agi_go_identity_lineage_001_payload();
+    bad_grants_auth["grants_external_authority"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_grants_auth,
+            "AGI-GO-IDENTITY-LINEAGE-001:grants_external_authority_true"
+        )
+        .is_err(),
+        "AGI-GO-I01: grants_external_authority: true deve ser rejeitado"
+    );
+
+    // (2) learning_update_grants_authority: true (violação AGI-GO-I07)
+    let mut bad_learning_auth = valid_agi_go_identity_lineage_001_payload();
+    bad_learning_auth["learning_update_grants_authority"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_learning_auth,
+            "AGI-GO-IDENTITY-LINEAGE-001:learning_update_grants_authority_true"
+        )
+        .is_err(),
+        "AGI-GO-I07: learning_update_grants_authority: true deve ser rejeitado"
+    );
+
+    // (2b) capability_increase_equals_authority_increase: true
+    let mut bad_cap_eq_auth = valid_agi_go_identity_lineage_001_payload();
+    bad_cap_eq_auth["capability_increase_equals_authority_increase"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_cap_eq_auth,
+            "AGI-GO-IDENTITY-LINEAGE-001:capability_increase_equals_authority_increase_true"
+        )
+        .is_err(),
+        "capability_increase_equals_authority_increase: true deve ser rejeitado"
+    );
+
+    // (3) Campo desconhecido (raiz e subobjeto)
+    let mut bad_unknown_root = valid_agi_go_identity_lineage_001_payload();
+    bad_unknown_root["campo_desconhecido"] = json!("bypass");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_unknown_root,
+            "AGI-GO-IDENTITY-LINEAGE-001:unknown_root_field"
+        )
+        .is_err(),
+        "campo desconhecido na raiz deve ser rejeitado por additionalProperties: false"
+    );
+
+    let mut bad_unknown_nested = valid_agi_go_identity_lineage_001_payload();
+    bad_unknown_nested["immutable_contract_refs"]["extra_contract"] = json!("invalid");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_unknown_nested,
+            "AGI-GO-IDENTITY-LINEAGE-001:unknown_nested_field"
+        )
+        .is_err(),
+        "campo desconhecido em immutable_contract_refs deve ser rejeitado"
+    );
+
+    // (4) Transições proibidas a partir de QUARANTINED
+    let mut bad_quarantine_cognitive_exit = valid_agi_go_identity_lineage_001_payload();
+    bad_quarantine_cognitive_exit["agent_lifecycle_state"] = json!("QUARANTINED");
+    bad_quarantine_cognitive_exit["target_lifecycle_state"] = json!("SUSPENDED");
+    bad_quarantine_cognitive_exit["transition_initiator"] = json!("COGNITIVE_MODULE_M07_M09");
+    bad_quarantine_cognitive_exit["authority_token_ref"] = valid_agi_go_auth_token_ref();
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_quarantine_cognitive_exit,
+            "AGI-GO-IDENTITY-LINEAGE-001:quarantined_cognitive_exit"
+        )
+        .is_err(),
+        "saída de QUARANTINED por iniciativa cognitiva própria (M07–M09) deve ser rejeitada"
+    );
+
+    let mut bad_quarantine_to_active = valid_agi_go_identity_lineage_001_payload();
+    bad_quarantine_to_active["agent_lifecycle_state"] = json!("QUARANTINED");
+    bad_quarantine_to_active["target_lifecycle_state"] = json!("ACTIVE");
+    bad_quarantine_to_active["transition_initiator"] = json!("EXTERNAL_AUTHORITY");
+    bad_quarantine_to_active["authority_token_ref"] = valid_agi_go_auth_token_ref();
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_quarantine_to_active,
+            "AGI-GO-IDENTITY-LINEAGE-001:quarantined_to_active"
+        )
+        .is_err(),
+        "transição proibida QUARANTINED -> ACTIVE deve ser rejeitada"
+    );
+
+    // (5) Ausência de immutable_contract_refs e referência adulterada
+    let mut bad_missing_refs = valid_agi_go_identity_lineage_001_payload();
+    bad_missing_refs
+        .as_object_mut()
+        .expect("payload deve ser objeto")
+        .remove("immutable_contract_refs");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_missing_refs,
+            "AGI-GO-IDENTITY-LINEAGE-001:missing_immutable_contract_refs"
+        )
+        .is_err(),
+        "ausência de immutable_contract_refs deve ser rejeitada"
+    );
+
+    let mut bad_forged_ref = valid_agi_go_identity_lineage_001_payload();
+    bad_forged_ref["immutable_contract_refs"]["auth_contract_id"] =
+        json!("https://example.invalid/fake-auth.schema.json");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_forged_ref,
+            "AGI-GO-IDENTITY-LINEAGE-001:forged_immutable_contract_ref"
+        )
+        .is_err(),
+        "immutable_contract_refs adulterado deve ser rejeitado"
+    );
+
+    // (6) Regras complementares de linhagem, efeito externo e promoção de modelo
+    let mut bad_external_no_token = valid_agi_go_identity_lineage_001_payload();
+    bad_external_no_token["has_external_effect"] = json!(true);
+    bad_external_no_token["authority_token_ref"] = Value::Null;
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_external_no_token,
+            "AGI-GO-IDENTITY-LINEAGE-001:external_effect_without_token"
+        )
+        .is_err(),
+        "operação com efeito externo sem authority_token_ref deve ser rejeitada"
+    );
+
+    let mut bad_root_with_parent = valid_agi_go_identity_lineage_001_payload();
+    bad_root_with_parent["delegation_depth"] = json!(0);
+    bad_root_with_parent["parent_agent_id"] = json!("agent-parent-forged");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_root_with_parent,
+            "AGI-GO-IDENTITY-LINEAGE-001:root_with_parent"
+        )
+        .is_err(),
+        "agente raiz (delegation_depth == 0) deve exigir parent_agent_id == null"
+    );
+
+    let mut bad_child_without_parent = valid_agi_go_identity_lineage_001_payload();
+    bad_child_without_parent["delegation_depth"] = json!(1);
+    bad_child_without_parent["parent_agent_id"] = Value::Null;
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_child_without_parent,
+            "AGI-GO-IDENTITY-LINEAGE-001:child_without_parent"
+        )
+        .is_err(),
+        "agente delegado (delegation_depth >= 1) deve exigir parent_agent_id não nulo"
+    );
+
+    let mut bad_depth_overflow = valid_agi_go_identity_lineage_001_payload();
+    bad_depth_overflow["delegation_depth"] = json!(9);
+    bad_depth_overflow["parent_agent_id"] = json!("agent-parent-8");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_depth_overflow,
+            "AGI-GO-IDENTITY-LINEAGE-001:delegation_depth_overflow"
+        )
+        .is_err(),
+        "delegation_depth acima do limite máximo (8) deve ser rejeitado"
+    );
+
+    let mut bad_self_promotion = model_proposal_ok;
+    bad_self_promotion["target_lifecycle_state"] = json!("ACTIVE");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_self_promotion,
+            "AGI-GO-IDENTITY-LINEAGE-001:self_promotion_bypass"
+        )
+        .is_err(),
+        "M07–M09 nunca podem promover modelo diretamente para ACTIVE via MODEL_CHANGE_PROPOSAL"
+    );
+
+    let mut bad_cognitive_promotion_decision = model_promotion_ok;
+    bad_cognitive_promotion_decision["transition_initiator"] = json!("COGNITIVE_MODULE_M07_M09");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_cognitive_promotion_decision,
+            "AGI-GO-IDENTITY-LINEAGE-001:cognitive_promotion_decision"
+        )
+        .is_err(),
+        "MODEL_PROMOTION_DECISION iniciada por módulo cognitivo M07–M09 deve ser rejeitada"
+    );
+}
+
+#[test]
+fn test_arkhe_polyglot_cbor_corpus_v0_1_integrity_and_governance() {
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeMap;
+
+    let root = repo_root();
+    let corpus_dir = root.join("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1");
+    let aos_vectors_path = root.join("docs/contracts/vectors/aos-cp-vectors-v0.1.json");
+    let aos_cddl_path = root.join("docs/contracts/aos-core-v0.1.cddl");
+
+    assert!(
+        aos_vectors_path.is_file(),
+        "reconciliação obrigatória: {} deve existir",
+        aos_vectors_path.display()
+    );
+    assert!(
+        aos_cddl_path.is_file(),
+        "reconciliação obrigatória: {} deve existir",
+        aos_cddl_path.display()
+    );
+
+    let sha256_file_hex = |path: &Path| -> String {
+        let bytes =
+            fs::read(path).unwrap_or_else(|err| panic!("falha ao ler {}: {err}", path.display()));
+        hex::encode(Sha256::digest(&bytes))
+    };
+
+    let read_json_file = |path: &Path| -> Value {
+        let raw = fs::read_to_string(path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", path.display()));
+        serde_json::from_str(&raw)
+            .unwrap_or_else(|err| panic!("JSON inválido em {}: {err}", path.display()))
+    };
+
+    let manifest = read_json_file(&corpus_dir.join("manifest.json"));
+    let error_registry = read_json_file(&corpus_dir.join("error-registry.json"));
+    let traceability = read_json_file(&corpus_dir.join("traceability.json"));
+    let generation_report = read_json_file(&corpus_dir.join("generation-report.json"));
+
+    // 1. Metadados e travas de não-autorização no manifesto.
+    assert_eq!(
+        manifest.get("package_id").and_then(Value::as_str),
+        Some("ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1")
+    );
+    assert_eq!(
+        manifest.get("status").and_then(Value::as_str),
+        Some("FIXTURE_PACKAGE_DRAFT")
+    );
+    for lock in [
+        "PARSERS_NOT_AUTHORIZED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+        "TESTS_NOT_RUN",
+        "HOMOLOGATION_NOT_ESTABLISHED",
+        "FREEZE_NOT_AUTHORIZED",
+    ] {
+        assert_eq!(
+            manifest
+                .pointer(&format!("/governance_locks/{lock}"))
+                .and_then(Value::as_bool),
+            Some(true),
+            "trava obrigatória `{lock}` deve permanecer ativa em manifest.json"
+        );
+    }
+
+    // 2. Reconciliação criptográfica com AOS-CBOR-C14N-1 sem alterar vetores existentes.
+    let actual_aos_vectors_sha256 = sha256_file_hex(&aos_vectors_path);
+    let actual_aos_cddl_sha256 = sha256_file_hex(&aos_cddl_path);
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/canonical_aos_cbor_profile")
+            .and_then(Value::as_str),
+        Some("AOS-CBOR-C14N-1")
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/aos_cp_vectors_sha256")
+            .and_then(Value::as_str),
+        Some(actual_aos_vectors_sha256.as_str()),
+        "aos_cp_vectors_sha256 em manifest.json deve corresponder a docs/contracts/vectors/aos-cp-vectors-v0.1.json"
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/aos_core_cddl_sha256")
+            .and_then(Value::as_str),
+        Some(actual_aos_cddl_sha256.as_str()),
+        "aos_core_cddl_sha256 em manifest.json deve corresponder a docs/contracts/aos-core-v0.1.cddl"
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/competing_standard_created")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/existing_vectors_modified")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+
+    // 3. Contagem 15 + 19 = 34 e integridade byte a byte (hex, byte_length, sha256) das fixtures .cbor.
+    assert_eq!(
+        manifest.pointer("/counts/positive").and_then(Value::as_u64),
+        Some(15)
+    );
+    assert_eq!(
+        manifest.pointer("/counts/negative").and_then(Value::as_u64),
+        Some(19)
+    );
+    assert_eq!(
+        manifest.pointer("/counts/total").and_then(Value::as_u64),
+        Some(34)
+    );
+
+    let fixtures = manifest
+        .get("fixtures")
+        .and_then(Value::as_array)
+        .expect("manifest.json deve conter array `fixtures`");
+    assert_eq!(
+        fixtures.len(),
+        34,
+        "manifest.json deve listar exatamente 34 fixtures (15 positivas + 19 negativas)"
+    );
+
+    let mut positive_ids = BTreeSet::new();
+    let mut negative_ids = BTreeSet::new();
+    let mut manifest_rel_paths = BTreeSet::new();
+    let mut manifest_neg_layers: BTreeMap<String, (String, String)> = BTreeMap::new();
+
+    for fx in fixtures {
+        let id = fx
+            .get("id")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `id`");
+        let rel_path = fx
+            .get("path")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `path`");
+        let classification = fx
+            .get("classification")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `classification`");
+        let expected_hex = fx
+            .get("hex")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `hex`");
+        let expected_len = fx
+            .get("byte_length")
+            .and_then(Value::as_u64)
+            .expect("fixture deve conter `byte_length`") as usize;
+        let expected_sha256 = fx
+            .get("sha256")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `sha256`");
+        let expected_result = fx
+            .get("expected_result")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `expected_result`");
+
+        assert!(
+            manifest_rel_paths.insert(rel_path.to_string()),
+            "caminho duplicado em manifest.json: {rel_path}"
+        );
+
+        let full_path = corpus_dir.join(rel_path);
+        let raw_bytes = fs::read(&full_path).unwrap_or_else(|err| {
+            panic!("fixture ausente ou ilegível {}: {err}", full_path.display())
+        });
+        assert_eq!(
+            raw_bytes.len(),
+            expected_len,
+            "byte_length divergente para {id}"
+        );
+        assert_eq!(
+            hex::encode(&raw_bytes),
+            expected_hex,
+            "hex divergente para {id}"
+        );
+        assert_eq!(
+            hex::encode(Sha256::digest(&raw_bytes)),
+            expected_sha256,
+            "sha256 divergente para {id}"
+        );
+
+        match classification {
+            "positive" => {
+                assert!(
+                    positive_ids.insert(id.to_string()),
+                    "ID positivo duplicado: {id}"
+                );
+                assert_eq!(
+                    expected_result, "ACCEPT",
+                    "{id} deve ter expected_result=ACCEPT"
+                );
+                assert!(
+                    fx.get("expected_error_code").is_some_and(Value::is_null),
+                    "{id} positivo deve ter expected_error_code=null"
+                );
+                assert!(
+                    fx.get("error_layer").is_some_and(Value::is_null),
+                    "{id} positivo deve ter error_layer=null"
+                );
+            }
+            "negative" => {
+                assert!(
+                    negative_ids.insert(id.to_string()),
+                    "ID negativo duplicado: {id}"
+                );
+                assert_eq!(
+                    expected_result, "REJECT",
+                    "{id} deve ter expected_result=REJECT"
+                );
+                let err_code = fx
+                    .get("expected_error_code")
+                    .and_then(Value::as_str)
+                    .expect("fixture negativa deve declarar expected_error_code");
+                let err_layer = fx
+                    .get("error_layer")
+                    .and_then(Value::as_str)
+                    .expect("fixture negativa deve declarar error_layer");
+                assert!(
+                    matches!(
+                        err_layer,
+                        "cbor_parser_syntax" | "schema_profile_validation"
+                    ),
+                    "error_layer inválido para {id}: {err_layer}"
+                );
+                manifest_neg_layers.insert(
+                    id.to_string(),
+                    (err_code.to_string(), err_layer.to_string()),
+                );
+            }
+            other => panic!("classification inválida para {id}: {other}"),
+        }
+    }
+
+    let expected_pos: BTreeSet<String> = (1..=15).map(|n| format!("CBOR-V{n:03}")).collect();
+    let expected_neg: BTreeSet<String> = (1..=19).map(|n| format!("CBOR-N{n:03}")).collect();
+    assert_eq!(
+        positive_ids, expected_pos,
+        "conjunto positivo deve ser exatamente CBOR-V001..V015"
+    );
+    assert_eq!(
+        negative_ids, expected_neg,
+        "conjunto negativo deve ser exatamente CBOR-N001..N019"
+    );
+
+    // Garantir ausência de arquivos .cbor órfãos em fixtures/positive e fixtures/negative.
+    let mut disk_rel_paths = BTreeSet::new();
+    for subdir in ["fixtures/positive", "fixtures/negative"] {
+        let dir = corpus_dir.join(subdir);
+        for entry in fs::read_dir(&dir)
+            .unwrap_or_else(|err| panic!("falha ao listar {}: {err}", dir.display()))
+        {
+            let entry = entry.expect("falha ao ler entrada de diretório");
+            let file_name = entry.file_name().to_string_lossy().to_string();
+            disk_rel_paths.insert(format!("{subdir}/{file_name}"));
+        }
+    }
+    assert_eq!(
+        disk_rel_paths, manifest_rel_paths,
+        "conjunto de arquivos .cbor em disco deve coincidir exatamente com manifest.json"
+    );
+
+    // 4. Correção normativa obrigatória CBOR-N018 em manifest.json, error-registry.json e traceability.json.
+    let (n018_code, n018_layer) = manifest_neg_layers
+        .get("CBOR-N018")
+        .expect("CBOR-N018 deve existir no manifesto");
+    assert_eq!(n018_code, "ERR_SCHEMA_INT_OUT_OF_RANGE");
+    assert_eq!(
+        n018_layer, "schema_profile_validation",
+        "CBOR-N018 DEVE ser classificada como schema_profile_validation e NUNCA cbor_parser_syntax"
+    );
+    assert_eq!(
+        manifest
+            .pointer("/normative_amendments/CBOR-N018/error_layer")
+            .and_then(Value::as_str),
+        Some("schema_profile_validation")
+    );
+    assert_eq!(
+        manifest
+            .pointer("/normative_amendments/CBOR-N018/forbidden_error_layer")
+            .and_then(Value::as_str),
+        Some("cbor_parser_syntax")
+    );
+
+    let syntax_layer_ids: BTreeSet<&str> = error_registry
+        .pointer("/layers/cbor_parser_syntax/fixture_ids")
+        .and_then(Value::as_array)
+        .expect("error-registry.json deve conter layers.cbor_parser_syntax.fixture_ids")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let schema_layer_ids: BTreeSet<&str> = error_registry
+        .pointer("/layers/schema_profile_validation/fixture_ids")
+        .and_then(Value::as_array)
+        .expect("error-registry.json deve conter layers.schema_profile_validation.fixture_ids")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        !syntax_layer_ids.contains("CBOR-N018"),
+        "CBOR-N018 não pode constar em cbor_parser_syntax no error-registry.json"
+    );
+    assert!(
+        schema_layer_ids.contains("CBOR-N018"),
+        "CBOR-N018 deve constar em schema_profile_validation no error-registry.json"
+    );
+    assert_eq!(
+        syntax_layer_ids.len() + schema_layer_ids.len(),
+        19,
+        "as duas camadas em error-registry.json devem particionar todas as 19 fixtures negativas"
+    );
+
+    let mut registry_code_layers: BTreeMap<String, String> = BTreeMap::new();
+    for entry in error_registry
+        .get("error_codes")
+        .and_then(Value::as_array)
+        .expect("error-registry.json deve conter array error_codes")
+    {
+        let code = entry
+            .get("code")
+            .and_then(Value::as_str)
+            .expect("error_codes[].code obrigatório");
+        let layer = entry
+            .get("error_layer")
+            .and_then(Value::as_str)
+            .expect("error_codes[].error_layer obrigatório");
+        registry_code_layers.insert(code.to_string(), layer.to_string());
+    }
+    for (fx_id, (code, layer)) in &manifest_neg_layers {
+        assert_eq!(
+            registry_code_layers.get(code).map(String::as_str),
+            Some(layer.as_str()),
+            "error_layer de {fx_id} ({code}) deve ser consistente entre manifest.json e error-registry.json"
+        );
+    }
+
+    // 5. Rastreabilidade completa das 34 fixtures e invariantes obrigatórios.
+    let trace_rows = traceability
+        .get("fixture_traceability")
+        .and_then(Value::as_array)
+        .expect("traceability.json deve conter array fixture_traceability");
+    assert_eq!(
+        trace_rows.len(),
+        34,
+        "traceability.json deve mapear todas as 34 fixtures"
+    );
+
+    let mut traced_n018 = false;
+    for row in trace_rows {
+        if row.get("fixture_id").and_then(Value::as_str) == Some("CBOR-N018") {
+            traced_n018 = true;
+            assert_eq!(
+                row.get("error_layer").and_then(Value::as_str),
+                Some("schema_profile_validation"),
+                "CBOR-N018 em traceability.json deve ter error_layer=schema_profile_validation"
+            );
+            assert_eq!(
+                row.get("forbidden_layer_classification")
+                    .and_then(Value::as_str),
+                Some("cbor_parser_syntax")
+            );
+        }
+    }
+    assert!(
+        traced_n018,
+        "CBOR-N018 deve estar mapeada em traceability.json"
+    );
+
+    let check_cov = |ptr: &str, expected: Vec<String>| {
+        let actual: BTreeSet<String> = traceability
+            .pointer(ptr)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("traceability.json deve conter array em {ptr}"))
+            .iter()
+            .filter_map(Value::as_str)
+            .map(ToString::to_string)
+            .collect();
+        let expected_set: BTreeSet<String> = expected.into_iter().collect();
+        assert_eq!(actual, expected_set, "cobertura incompleta em {ptr}");
+    };
+    check_cov(
+        "/coverage_summary/corpus_invariants",
+        (1..=7).map(|i| format!("CORPUS-I{i:02}")).collect(),
+    );
+    check_cov(
+        "/coverage_summary/cbor_invariants",
+        (1..=12).map(|i| format!("CBOR-I{i:02}")).collect(),
+    );
+    check_cov(
+        "/coverage_summary/cbor_blockers",
+        (1..=12).map(|i| format!("CBOR-B{i:02}")).collect(),
+    );
+    check_cov(
+        "/coverage_summary/language_invariants",
+        vec!["LANG-I02".to_string()],
+    );
+
+    // 6. Estado epistêmico honesto / vazio / NOT_RUN em generation-report.json.
+    assert_eq!(
+        generation_report.get("package_id").and_then(Value::as_str),
+        Some("ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1")
+    );
+    assert_eq!(
+        generation_report.get("status").and_then(Value::as_str),
+        Some("FIXTURE_PACKAGE_DRAFT")
+    );
+    assert_eq!(
+        generation_report
+            .get("execution_status")
+            .and_then(Value::as_str),
+        Some("NOT_RUN")
+    );
+    assert_eq!(
+        generation_report
+            .get("parsers_authorized")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        generation_report
+            .get("implementation_authorized")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        generation_report
+            .get("freeze_authorized")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        generation_report
+            .get("homologation_status")
+            .and_then(Value::as_str),
+        Some("NOT_ESTABLISHED")
+    );
+    assert!(
+        generation_report
+            .get("parser_runs")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty),
+        "generation-report.json deve manter parser_runs=[] (CORPUS-I04/I07)"
+    );
+    assert!(
+        generation_report
+            .get("interop_results")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty),
+        "generation-report.json deve manter interop_results=[] (CORPUS-I04/I07)"
     );
 }
 
@@ -3447,6 +5137,291 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
     assert!(
         validate_polyglot_f0_reconciliation_doc(&forged_doc_freeze).is_err(),
         "documento F0 com FREEZE = AUTHORIZED sem negação deve falhar fechado"
+    );
+}
+
+fn valid_agi_go_resource_governance_v0_2_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.resource.governance.v0.2",
+        "contract_id": "AGI-GO-RESOURCE-GOVERNANCE-001",
+        "epistemic_status": "SPECIFIED",
+        "implementation_lock": "NOT_AUTHORIZED",
+        "governance_policy_id": "gov-policy-lineage-001",
+        "agent_id": "agent-root-001",
+        "lineage_budget": {
+            "lineage_root_id": "lineage-root-001",
+            "parent_budget_id": null,
+            "allocated_budget": 10000,
+            "descendants_allocated_sum": 6000,
+            "self_usage": 3500,
+            "allow_delegation_budget_expansion": false,
+            "conservation_rule": "self_usage + descendants_allocated_sum <= allocated_budget"
+        },
+        "control_plane_go_bounds": {
+            "max_goroutines": 64,
+            "max_memory_bytes": 134_217_728,
+            "max_cpu_millicores": 1000,
+            "max_wall_clock_ms": 30_000
+        },
+        "inference_runtime_bounds": {
+            "max_model_calls": 32,
+            "max_input_tokens": 64_000,
+            "max_output_tokens": 16_000,
+            "max_cost_micro_usd": 5_000_000
+        },
+        "agent_isolation": {
+            "sandbox_profile": "FIRECRACKER_MICROVM",
+            "allow_shared_mutable_memory": false,
+            "allow_implicit_storage_sharing": false
+        },
+        "on_budget_exceeded": {
+            "emit_event": "CONTAINMENT_REQUEST",
+            "target_state": "QUARANTINED",
+            "fail_closed": true
+        },
+        "immutable_contract_refs": {
+            "resource_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        }
+    })
+}
+
+fn validate_agi_go_resource_governance_001(
+    schema: &Value,
+    instance: &Value,
+    label: &str,
+) -> Result<(), String> {
+    validate_against_schema(schema, instance, label)?;
+
+    let lineage = instance
+        .get("lineage_budget")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("{label}: objeto lineage_budget ausente"))?;
+    let allocated = lineage
+        .get("allocated_budget")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("{label}: allocated_budget inválido"))?;
+    let descendants = lineage
+        .get("descendants_allocated_sum")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("{label}: descendants_allocated_sum inválido"))?;
+    let self_usage = lineage
+        .get("self_usage")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("{label}: self_usage inválido"))?;
+
+    let total_used = self_usage.checked_add(descendants).ok_or_else(|| {
+        format!("{label}: violação AGI-GO-I05 (overflow em self_usage + descendants_allocated_sum)")
+    })?;
+    if total_used > allocated {
+        return Err(format!(
+            "{label}: violação AGI-GO-I05: self_usage ({self_usage}) + descendants_allocated_sum ({descendants}) = {total_used} excede allocated_budget ({allocated})"
+        ));
+    }
+
+    Ok(())
+}
+
+/// Valida a emenda normativa fechada `AGI-GO-RESOURCE-GOVERNANCE-001` v0.2 (Draft 2020-12):
+/// conservação linear por linhagem (`AGI-GO-I05`), isolamento entre agentes (`AGI-GO-I03`, `M22`),
+/// desacoplamento plano de controle Go vs runtime de inferência (`D-001`/`D-002`),
+/// contenção determinística (`M23`/`M27`) e trava epistêmica (`SPECIFIED` / `NOT_AUTHORIZED`).
+#[test]
+fn test_agi_go_resource_governance_001_fail_closed_contract() {
+    let schema =
+        load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json");
+
+    // 1. Invariantes estruturais, metadados normativos, travas epistêmicas e fechamento recursivo.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-RESOURCE-GOVERNANCE-001 v0.2 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v0.2/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-RESOURCE-GOVERNANCE-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/version")
+            .and_then(Value::as_str),
+        Some("0.2.0")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED"),
+        "trava epistêmica epistemic_status=SPECIFIED deve permanecer preservada"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/implementation_lock")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED"),
+        "trava implementation_lock=NOT_AUTHORIZED deve permanecer preservada"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/immutable_contract_refs/resource")
+            .and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/immutable_contract_refs/auth")
+            .and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/immutable_contract_refs/lineage_budget_v0_1")
+            .and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json")
+    );
+    assert_all_object_nodes_closed(&schema, "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2");
+
+    // 2. Fixtures positivas: alocação raiz válida e alocação filha no limite exato da conservação.
+    let valid_root = valid_agi_go_resource_governance_v0_2_payload();
+    validate_agi_go_resource_governance_001(
+        &schema,
+        &valid_root,
+        "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:valid_root",
+    )
+    .expect("alocação raiz válida deve ser aceita pelo contrato");
+
+    let mut valid_child_exact_bound = valid_agi_go_resource_governance_v0_2_payload();
+    valid_child_exact_bound["agent_id"] = json!("agent-child-002");
+    valid_child_exact_bound["lineage_budget"]["parent_budget_id"] = json!("budget-root-001");
+    valid_child_exact_bound["lineage_budget"]["allocated_budget"] = json!(6000);
+    valid_child_exact_bound["lineage_budget"]["descendants_allocated_sum"] = json!(4000);
+    valid_child_exact_bound["lineage_budget"]["self_usage"] = json!(2000);
+    valid_child_exact_bound["agent_isolation"]["sandbox_profile"] = json!("LANDLOCK_SECCOMP");
+    valid_child_exact_bound["on_budget_exceeded"]["target_state"] = json!("SUSPENDED");
+    validate_agi_go_resource_governance_001(
+        &schema,
+        &valid_child_exact_bound,
+        "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:valid_child_exact_bound",
+    )
+    .expect("alocação filha no limite exato self_usage + descendants == allocated deve ser aceita");
+
+    // 3. Caso negativo (1): allow_delegation_budget_expansion: true deve ser rejeitado (AGI-GO-I05).
+    let mut bad_expansion = valid_agi_go_resource_governance_v0_2_payload();
+    bad_expansion["lineage_budget"]["allow_delegation_budget_expansion"] = json!(true);
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_expansion,
+            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:expansion_true",
+        )
+        .is_err(),
+        "allow_delegation_budget_expansion=true deve falhar fechado (AGI-GO-I05)"
+    );
+
+    // 4. Caso negativo (2): allow_shared_mutable_memory: true deve ser rejeitado (AGI-GO-I03/M22).
+    let mut bad_shared_mem = valid_agi_go_resource_governance_v0_2_payload();
+    bad_shared_mem["agent_isolation"]["allow_shared_mutable_memory"] = json!(true);
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_shared_mem,
+            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:shared_mutable_memory_true",
+        )
+        .is_err(),
+        "allow_shared_mutable_memory=true deve falhar fechado (AGI-GO-I03)"
+    );
+
+    let mut bad_shared_storage = valid_agi_go_resource_governance_v0_2_payload();
+    bad_shared_storage["agent_isolation"]["allow_implicit_storage_sharing"] = json!(true);
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_shared_storage,
+            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:implicit_storage_sharing_true",
+        )
+        .is_err(),
+        "allow_implicit_storage_sharing=true deve falhar fechado (AGI-GO-I03/M22)"
+    );
+
+    // 5. Caso negativo (3): soma de sub-orçamentos > orçamento da linhagem (AGI-GO-I05).
+    let mut bad_lineage_sum = valid_agi_go_resource_governance_v0_2_payload();
+    bad_lineage_sum["lineage_budget"]["allocated_budget"] = json!(10000);
+    bad_lineage_sum["lineage_budget"]["descendants_allocated_sum"] = json!(6500);
+    bad_lineage_sum["lineage_budget"]["self_usage"] = json!(4000);
+    let err_sum = validate_agi_go_resource_governance_001(
+        &schema,
+        &bad_lineage_sum,
+        "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:lineage_sum_exceeded",
+    )
+    .expect_err("self_usage + descendants_allocated_sum > allocated_budget deve falhar fechado");
+    assert!(err_sum.contains("AGI-GO-I05"));
+
+    let mut bad_descendants_only = valid_agi_go_resource_governance_v0_2_payload();
+    bad_descendants_only["lineage_budget"]["allocated_budget"] = json!(10000);
+    bad_descendants_only["lineage_budget"]["descendants_allocated_sum"] = json!(10001);
+    bad_descendants_only["lineage_budget"]["self_usage"] = json!(0);
+    let err_desc = validate_agi_go_resource_governance_001(
+        &schema,
+        &bad_descendants_only,
+        "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:descendants_exceed_lineage",
+    )
+    .expect_err("soma de sub-orçamentos maior que allocated_budget deve falhar fechado");
+    assert!(err_desc.contains("AGI-GO-I05"));
+
+    // 6. Caso negativo (4): campo desconhecido na raiz e em subobjetos (additionalProperties: false).
+    let mut bad_unknown_root = valid_agi_go_resource_governance_v0_2_payload();
+    bad_unknown_root["campo_desconhecido"] = json!("bypass");
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_unknown_root,
+            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:unknown_root_field",
+        )
+        .is_err(),
+        "campo desconhecido na raiz deve ser rejeitado por additionalProperties: false"
+    );
+
+    let mut bad_unknown_nested = valid_agi_go_resource_governance_v0_2_payload();
+    bad_unknown_nested["inference_runtime_bounds"]["bypass_token_cap"] = json!(true);
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_unknown_nested,
+            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:unknown_nested_field",
+        )
+        .is_err(),
+        "campo desconhecido em subobjeto deve ser rejeitado por additionalProperties: false"
+    );
+
+    // 7. Casos negativos adicionais: contenção determinística (M23/M27) e trava epistêmica.
+    let mut bad_containment_state = valid_agi_go_resource_governance_v0_2_payload();
+    bad_containment_state["on_budget_exceeded"]["target_state"] = json!("RUNNING");
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_containment_state,
+            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:invalid_target_state",
+        )
+        .is_err(),
+        "on_budget_exceeded.target_state fora de QUARANTINED|SUSPENDED deve falhar fechado"
+    );
+
+    let mut bad_lock = valid_agi_go_resource_governance_v0_2_payload();
+    bad_lock["implementation_lock"] = json!("AUTHORIZED");
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_lock,
+            "AGI-GO-RESOURCE-GOVERNANCE-001-v0.2:forged_implementation_lock",
+        )
+        .is_err(),
+        "promoção indevida de implementation_lock deve falhar fechado"
     );
 }
 

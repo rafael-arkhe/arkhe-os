@@ -66,8 +66,8 @@ def _make_5in_6s_freestyle_manifest() -> dict[str, Any]:
         "powertrain": {
             "motor_kv": 1950,
             "lipo_cells": 6,
-            "all_up_weight_grams": 680.0,
-            "max_thrust_per_motor_grams": 1150.0,
+            "all_up_weight_grams": 680,
+            "max_thrust_per_motor_grams": 1150,
         },
         "bench": {
             "continuity_status": ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY.value,
@@ -94,13 +94,13 @@ def _make_5in_6s_freestyle_manifest() -> dict[str, Any]:
             "elrs_rx_version": "3.5.0",
         },
         "lipo_preflight": {
-            "min_cell_voltage": 3.2,
-            "landing_cell_voltage": 3.5,
-            "storage_cell_voltage": 3.8,
+            "min_cell_voltage_mv": 3200,
+            "landing_cell_voltage_mv": 3500,
+            "storage_cell_voltage_mv": 3800,
             "max_cell_delta_mv": 20,
             "balanced_charge_in_lipo_bag": True,
             "no_swelling_or_damage": True,
-            "simulator_hours_completed": 12.5,
+            "simulator_hours_completed": 12,
         },
         "flight_ops": {
             "initial_flight_mode": FlightMode.ANGLE.value,
@@ -139,8 +139,8 @@ def _make_3in_4s_sub250_manifest() -> dict[str, Any]:
         "powertrain": {
             "motor_kv": 3800,
             "lipo_cells": 4,
-            "all_up_weight_grams": 235.0,
-            "max_thrust_per_motor_grams": 320.0,
+            "all_up_weight_grams": 235,
+            "max_thrust_per_motor_grams": 320,
         },
         "bench": {
             "continuity_status": ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY.value,
@@ -167,13 +167,13 @@ def _make_3in_4s_sub250_manifest() -> dict[str, Any]:
             "elrs_rx_version": "3.5.0",
         },
         "lipo_preflight": {
-            "min_cell_voltage": 3.1,
-            "landing_cell_voltage": 3.5,
-            "storage_cell_voltage": 3.82,
+            "min_cell_voltage_mv": 3100,
+            "landing_cell_voltage_mv": 3500,
+            "storage_cell_voltage_mv": 3820,
             "max_cell_delta_mv": 25,
             "balanced_charge_in_lipo_bag": True,
             "no_swelling_or_damage": True,
-            "simulator_hours_completed": 6.0,
+            "simulator_hours_completed": 6,
         },
         "flight_ops": {
             "initial_flight_mode": FlightMode.ANGLE.value,
@@ -212,8 +212,8 @@ def _make_7in_6s_lr_manifest() -> dict[str, Any]:
         "powertrain": {
             "motor_kv": 1300,
             "lipo_cells": 6,
-            "all_up_weight_grams": 1150.0,
-            "max_thrust_per_motor_grams": 1400.0,
+            "all_up_weight_grams": 1150,
+            "max_thrust_per_motor_grams": 1400,
         },
         "bench": {
             "continuity_status": ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY.value,
@@ -240,13 +240,13 @@ def _make_7in_6s_lr_manifest() -> dict[str, Any]:
             "elrs_rx_version": "3.3.2",
         },
         "lipo_preflight": {
-            "min_cell_voltage": 3.05,
-            "landing_cell_voltage": 3.45,
-            "storage_cell_voltage": 3.78,
+            "min_cell_voltage_mv": 3050,
+            "landing_cell_voltage_mv": 3450,
+            "storage_cell_voltage_mv": 3780,
             "max_cell_delta_mv": 30,
             "balanced_charge_in_lipo_bag": True,
             "no_swelling_or_damage": True,
-            "simulator_hours_completed": 20.0,
+            "simulator_hours_completed": 20,
         },
         "flight_ops": {
             "initial_flight_mode": FlightMode.ANGLE.value,
@@ -275,17 +275,17 @@ def _run_cli(
 
 
 @pytest.mark.parametrize(
-    ("builder", "expected_min_twr"),
+    ("builder", "expected_min_twr_milli"),
     [
-        (_make_5in_6s_freestyle_manifest, 5.0),
-        (_make_3in_4s_sub250_manifest, 2.0),
-        (_make_7in_6s_lr_manifest, 2.0),
+        (_make_5in_6s_freestyle_manifest, 5000),
+        (_make_3in_4s_sub250_manifest, 2000),
+        (_make_7in_6s_lr_manifest, 2000),
     ],
 )
 def test_cli_approves_valid_fpv_manifests(
     tmp_path: Path,
     builder: Any,
-    expected_min_twr: float,
+    expected_min_twr_milli: int,
 ) -> None:
     rc, report, stderr = _run_cli(tmp_path, builder())
     assert rc == 0, f"CLI falhou inesperadamente: stderr={stderr}, report={report}"
@@ -294,7 +294,7 @@ def test_cli_approves_valid_fpv_manifests(
     assert report["violations"] == []
     assert len(report["stages"]) == 8
     assert all(stage["passed"] for stage in report["stages"])
-    assert report["thrust_to_weight_ratio"] >= expected_min_twr
+    assert report["twr_milli"] >= expected_min_twr_milli
 
 
 def test_cli_approves_5in_racing_build_with_10_to_1_twr(tmp_path: Path) -> None:
@@ -305,14 +305,14 @@ def test_cli_approves_5in_racing_build_with_10_to_1_twr(tmp_path: Path) -> None:
     payload["bom"]["camera_ecosystem"] = VideoEcosystem.HDZERO.value
     payload["bom"]["vtx_ecosystem"] = VideoEcosystem.HDZERO.value
     payload["bom"]["goggles_ecosystem"] = VideoEcosystem.HDZERO.value
-    payload["powertrain"]["all_up_weight_grams"] = 520.0
-    payload["powertrain"]["max_thrust_per_motor_grams"] = 1400.0
+    payload["powertrain"]["all_up_weight_grams"] = 520
+    payload["powertrain"]["max_thrust_per_motor_grams"] = 1400
 
     rc, report, _ = _run_cli(tmp_path, payload)
     assert rc == 0
     assert report is not None
     assert report["passed"] is True
-    assert report["thrust_to_weight_ratio"] >= 10.0
+    assert report["twr_milli"] >= 10000
 
 
 def test_stage_1_rejects_incomplete_bom_and_unbalanced_props(tmp_path: Path) -> None:
@@ -373,8 +373,8 @@ def test_stage_3_rejects_out_of_range_kv_for_6s(tmp_path: Path) -> None:
 
 def test_stage_3_rejects_thrust_to_weight_below_2_to_1(tmp_path: Path) -> None:
     payload = _make_7in_6s_lr_manifest()
-    payload["powertrain"]["all_up_weight_grams"] = 2000.0
-    payload["powertrain"]["max_thrust_per_motor_grams"] = 900.0  # 1.8:1
+    payload["powertrain"]["all_up_weight_grams"] = 2000
+    payload["powertrain"]["max_thrust_per_motor_grams"] = 900  # 1.8:1
 
     rc, report, _ = _run_cli(tmp_path, payload)
     assert rc == 1
@@ -385,8 +385,8 @@ def test_stage_3_rejects_thrust_to_weight_below_2_to_1(tmp_path: Path) -> None:
 def test_stage_3_rejects_racing_below_10_to_1(tmp_path: Path) -> None:
     payload = _make_5in_6s_freestyle_manifest()
     payload["bom"]["drone_class"] = DroneClass.RACING_5_INCH.value
-    payload["powertrain"]["all_up_weight_grams"] = 680.0
-    payload["powertrain"]["max_thrust_per_motor_grams"] = 1150.0  # 6.76:1 (< 10:1)
+    payload["powertrain"]["all_up_weight_grams"] = 680
+    payload["powertrain"]["max_thrust_per_motor_grams"] = 1150  # 6.76:1 (< 10:1)
 
     rc, report, _ = _run_cli(tmp_path, payload)
     assert rc == 1
@@ -480,12 +480,12 @@ def test_stage_6_rejects_elrs_major_mismatch_and_wrong_channel_order(tmp_path: P
 @pytest.mark.parametrize(
     ("field_name", "bad_value", "expected_code"),
     [
-        ("min_cell_voltage", 2.95, "LIPO_BELOW_ABSOLUTE_MIN"),
-        ("min_cell_voltage", 4.25, "LIPO_ABOVE_ABSOLUTE_MAX"),
-        ("storage_cell_voltage", 3.60, "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"),
-        ("storage_cell_voltage", 4.10, "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"),
+        ("min_cell_voltage_mv", 2950, "LIPO_BELOW_ABSOLUTE_MIN"),
+        ("min_cell_voltage_mv", 4250, "LIPO_ABOVE_ABSOLUTE_MAX"),
+        ("storage_cell_voltage_mv", 3600, "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"),
+        ("storage_cell_voltage_mv", 4100, "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"),
         ("balanced_charge_in_lipo_bag", False, "LIPO_BALANCED_CHARGE_BAG_REQUIRED"),
-        ("simulator_hours_completed", 0.0, "SIMULATOR_PREFLIGHT_REQUIRED"),
+        ("simulator_hours_completed", 0, "SIMULATOR_PREFLIGHT_REQUIRED"),
     ],
 )
 def test_stage_7_lipo_and_preflight_limits(
@@ -557,8 +557,8 @@ def _make_tiny_whoop_1s_manifest() -> dict[str, Any]:
     payload["bom"]["goggles_ecosystem"] = VideoEcosystem.ANALOG.value
     payload["powertrain"]["motor_kv"] = 20000
     payload["powertrain"]["lipo_cells"] = 1
-    payload["powertrain"]["all_up_weight_grams"] = 32.0
-    payload["powertrain"]["max_thrust_per_motor_grams"] = 25.0  # 3.125:1
+    payload["powertrain"]["all_up_weight_grams"] = 32
+    payload["powertrain"]["max_thrust_per_motor_grams"] = 25  # 3.125:1
     payload["bench"]["low_esr_capacitor_voltage"] = 16
     return payload
 
@@ -709,7 +709,7 @@ def test_parity_lipo_max_cell_delta_and_swelling_integrity(tmp_path: Path) -> No
 def test_parity_sub250g_fpv_goggles_requires_visual_observer(tmp_path: Path) -> None:
     # Sub-250g com óculos FPV e sem observador visual -> REJEITADO (Trava 6)
     no_spotter = _make_3in_4s_sub250_manifest()
-    no_spotter["powertrain"]["all_up_weight_grams"] = 249.0
+    no_spotter["powertrain"]["all_up_weight_grams"] = 249
     no_spotter["flight_ops"]["fpv_goggles_used"] = True
     no_spotter["flight_ops"]["visual_observer_present"] = False
     rc, report, _ = _run_cli(tmp_path, no_spotter, "sub250_goggles_no_spotter.json")
@@ -723,7 +723,7 @@ def test_parity_sub250g_fpv_goggles_requires_visual_observer(tmp_path: Path) -> 
 
     # Sub-250g com óculos FPV e com observador visual -> APROVADO (sem exigir registro)
     with_spotter = _make_3in_4s_sub250_manifest()
-    with_spotter["powertrain"]["all_up_weight_grams"] = 249.0
+    with_spotter["powertrain"]["all_up_weight_grams"] = 249
     with_spotter["flight_ops"]["fpv_goggles_used"] = True
     with_spotter["flight_ops"]["visual_observer_present"] = True
     with_spotter["flight_ops"]["aircraft_registered"] = False
@@ -754,15 +754,15 @@ def test_parity_tiny_whoop_micro_3in_and_racing_5in_boundaries(tmp_path: Path) -
     # Racing 5" exatamente 10.0:1 aprova; 9.99:1 rejeita
     racing_exact = _make_5in_6s_freestyle_manifest()
     racing_exact["bom"]["drone_class"] = DroneClass.RACING_5_INCH.value
-    racing_exact["powertrain"]["all_up_weight_grams"] = 500.0
-    racing_exact["powertrain"]["max_thrust_per_motor_grams"] = 1250.0  # 10.0:1
+    racing_exact["powertrain"]["all_up_weight_grams"] = 500
+    racing_exact["powertrain"]["max_thrust_per_motor_grams"] = 1250  # 10.0:1
     rc, report, _ = _run_cli(tmp_path, racing_exact, "racing_exact.json")
     assert rc == 0 and report is not None and report["passed"] is True
 
     racing_low = _make_5in_6s_freestyle_manifest()
     racing_low["bom"]["drone_class"] = DroneClass.RACING_5_INCH.value
-    racing_low["powertrain"]["all_up_weight_grams"] = 500.0
-    racing_low["powertrain"]["max_thrust_per_motor_grams"] = 1248.0  # 9.984:1
+    racing_low["powertrain"]["all_up_weight_grams"] = 500
+    racing_low["powertrain"]["max_thrust_per_motor_grams"] = 1248  # 9.984:1
     rc, report, _ = _run_cli(tmp_path, racing_low, "racing_low.json")
     assert rc == 1 and report is not None
     assert any(v["code"] == "THRUST_TO_WEIGHT_BELOW_RACING" for v in report["violations"])
@@ -927,11 +927,78 @@ def test_nfd_build_name_rejected_fail_closed_via_rust_delegation(tmp_path: Path)
 
 def test_charged_min_cell_4_16v_with_3_50v_landing_matches_rust_parity(tmp_path: Path) -> None:
     payload = _make_5in_6s_freestyle_manifest()
-    payload["lipo_preflight"]["min_cell_voltage"] = 4.16
-    payload["lipo_preflight"]["landing_cell_voltage"] = 3.50
+    payload["lipo_preflight"]["min_cell_voltage_mv"] = 4160
+    payload["lipo_preflight"]["landing_cell_voltage_mv"] = 3500
     rc, report, stderr = _run_cli(tmp_path, payload, "charged_lipo_416.json")
     assert rc == 0, f"Deveria aprovar em paridade com Rust; stderr={stderr}, report={report}"
     assert report is not None and report["passed"] is True
+
+
+def test_canonical_integer_contract_rejects_boundary_breach(tmp_path: Path) -> None:
+    """Contrato inteiro canônico rejeita floats de arredondamento e violações exatas de borda."""
+    # 1. Floats de bypass de round() devem ser rejeitados fail-closed no parsing (exit 2).
+    float_bypass_cases = [
+        ("powertrain", "all_up_weight_grams", 250.49),
+        ("powertrain", "max_thrust_per_motor_grams", 1150.5),
+        ("lipo_preflight", "min_cell_voltage_mv", 2999.6),
+        ("lipo_preflight", "landing_cell_voltage_mv", 3399.6),
+        ("lipo_preflight", "storage_cell_voltage_mv", 3749.6),
+        ("lipo_preflight", "simulator_hours_completed", 0.6),
+    ]
+    for section, field_name, float_value in float_bypass_cases:
+        payload = _make_5in_6s_freestyle_manifest()
+        payload[section][field_name] = float_value
+        with pytest.raises(FpvSafetyError, match="esperado inteiro"):
+            parse_manifest(payload)
+        rc, report, stderr = _run_cli(tmp_path, payload, f"float_{field_name}.json")
+        assert rc == 2
+        assert report is None
+        assert "esperado inteiro" in stderr
+
+    # 2. Violações inteiras exatas na fronteira devem ser rejeitadas (sem arredondamento).
+    boundary_breach_cases = [
+        (
+            "weight_251g_unregistered",
+            _make_3in_4s_sub250_manifest(),
+            ("powertrain", "all_up_weight_grams", 251),
+            "AIRCRAFT_REGISTRATION_REQUIRED_OVER_250G",
+        ),
+        (
+            "min_cell_2999mv",
+            _make_5in_6s_freestyle_manifest(),
+            ("lipo_preflight", "min_cell_voltage_mv", 2999),
+            "LIPO_BELOW_ABSOLUTE_MIN",
+        ),
+        (
+            "landing_cell_3399mv",
+            _make_5in_6s_freestyle_manifest(),
+            ("lipo_preflight", "landing_cell_voltage_mv", 3399),
+            "LIPO_LANDING_VOLTAGE_OUT_OF_RANGE",
+        ),
+        (
+            "storage_cell_3749mv",
+            _make_5in_6s_freestyle_manifest(),
+            ("lipo_preflight", "storage_cell_voltage_mv", 3749),
+            "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE",
+        ),
+    ]
+    for label, payload, (section, field_name, bad_int), expected_code in boundary_breach_cases:
+        payload[section][field_name] = bad_int
+        rc, report, _ = _run_cli(tmp_path, payload, f"breach_{label}.json")
+        assert rc == 1
+        assert report is not None and report["passed"] is False
+        assert any(v["code"] == expected_code for v in report["violations"])
+
+    # 3. TWR racing 9999 milli (9.999:1) nunca arredonda para 10000 milli (10.0:1).
+    racing_sub_10 = _make_5in_6s_freestyle_manifest()
+    racing_sub_10["bom"]["drone_class"] = DroneClass.RACING_5_INCH.value
+    racing_sub_10["powertrain"]["all_up_weight_grams"] = 10000
+    racing_sub_10["powertrain"]["max_thrust_per_motor_grams"] = 24999
+    rc, report, _ = _run_cli(tmp_path, racing_sub_10, "racing_twr_9999.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert report["twr_milli"] == 9999
+    assert any(v["code"] == "THRUST_TO_WEIGHT_BELOW_RACING" for v in report["violations"])
 
 
 @pytest.mark.parametrize(
@@ -961,36 +1028,11 @@ def test_exposed_safety_and_stage_booleans_reject_when_unsafe(
 
 
 def test_fail_closed_float_boundary_rounding(tmp_path: Path) -> None:
-    """Fronteiras fracionárias fora do envelope seguro nunca podem ser arredondadas para dentro."""
-    # 1. Massa 250.49 g (> 250 g) sem registro deve falhar na Trava L6 (math.ceil -> 251 g).
-    over_250g = _make_3in_4s_sub250_manifest()
-    over_250g["powertrain"]["all_up_weight_grams"] = 250.49
-    over_250g["flight_ops"]["aircraft_registered"] = False
-    rc, report, _ = _run_cli(tmp_path, over_250g, "weight_250_49.json")
-    assert rc == 1
-    assert report is not None and report["passed"] is False
-    assert any(
-        v["code"] == "AIRCRAFT_REGISTRATION_REQUIRED_OVER_250G"
-        and v["lock_id"] == SafetyLockId.REGULATORY_AND_SPOTTER.value
-        for v in report["violations"]
-    )
-
-    # 2. Tensão mínima 2.9996 V (< 3.0 V) deve falhar na Trava L5 (math.floor -> 2999 mV).
-    low_min_v = _make_5in_6s_freestyle_manifest()
-    low_min_v["lipo_preflight"]["min_cell_voltage"] = 2.9996
-    rc, report, _ = _run_cli(tmp_path, low_min_v, "min_v_2_9996.json")
-    assert rc == 1
-    assert report is not None and report["passed"] is False
-    assert any(
-        v["code"] == "LIPO_BELOW_ABSOLUTE_MIN"
-        and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
-        for v in report["violations"]
-    )
-
-    # 3. Tensão mínima 4.2004 V (> 4.2 V) deve falhar na Trava L5 (math.ceil -> 4201 mV).
+    """Fronteiras superiores de LiPo em mV e piso de TWR inteiro nunca arredondam para dentro."""
+    # 1. Tensão mínima 4201 mV (> 4200 mV) deve falhar na Trava L5.
     high_min_v = _make_5in_6s_freestyle_manifest()
-    high_min_v["lipo_preflight"]["min_cell_voltage"] = 4.2004
-    rc, report, _ = _run_cli(tmp_path, high_min_v, "min_v_4_2004.json")
+    high_min_v["lipo_preflight"]["min_cell_voltage_mv"] = 4201
+    rc, report, _ = _run_cli(tmp_path, high_min_v, "min_v_4201mv.json")
     assert rc == 1
     assert report is not None and report["passed"] is False
     assert any(
@@ -999,47 +1041,46 @@ def test_fail_closed_float_boundary_rounding(tmp_path: Path) -> None:
         for v in report["violations"]
     )
 
-    # 4. Tensão de pouso 3.3996 V (< 3.4 V) e 3.7004 V (> 3.7 V) devem falhar na Trava L5.
-    for label, landing_v in (("landing_3_3996.json", 3.3996), ("landing_3_7004.json", 3.7004)):
-        bad_landing = _make_5in_6s_freestyle_manifest()
-        bad_landing["lipo_preflight"]["landing_cell_voltage"] = landing_v
-        rc, report, _ = _run_cli(tmp_path, bad_landing, label)
-        assert rc == 1
-        assert report is not None and report["passed"] is False
-        assert any(
-            v["code"] == "LIPO_LANDING_VOLTAGE_OUT_OF_RANGE"
-            and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
-            for v in report["violations"]
-        )
+    # 2. Tensão de pouso 3701 mV (> 3700 mV) deve falhar na Trava L5.
+    bad_landing = _make_5in_6s_freestyle_manifest()
+    bad_landing["lipo_preflight"]["landing_cell_voltage_mv"] = 3701
+    rc, report, _ = _run_cli(tmp_path, bad_landing, "landing_3701mv.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(
+        v["code"] == "LIPO_LANDING_VOLTAGE_OUT_OF_RANGE"
+        and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+        for v in report["violations"]
+    )
 
-    # 5. Tensão de armazenamento 3.7496 V (< 3.75 V) e 3.8504 V (> 3.85 V) devem falhar na Trava L5.
-    for label, storage_v in (("storage_3_7496.json", 3.7496), ("storage_3_8504.json", 3.8504)):
-        bad_storage = _make_5in_6s_freestyle_manifest()
-        bad_storage["lipo_preflight"]["storage_cell_voltage"] = storage_v
-        rc, report, _ = _run_cli(tmp_path, bad_storage, label)
-        assert rc == 1
-        assert report is not None and report["passed"] is False
-        assert any(
-            v["code"] == "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"
-            and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
-            for v in report["violations"]
-        )
+    # 3. Tensão de armazenamento 3851 mV (> 3850 mV) deve falhar na Trava L5.
+    bad_storage = _make_5in_6s_freestyle_manifest()
+    bad_storage["lipo_preflight"]["storage_cell_voltage_mv"] = 3851
+    rc, report, _ = _run_cli(tmp_path, bad_storage, "storage_3851mv.json")
+    assert rc == 1
+    assert report is not None and report["passed"] is False
+    assert any(
+        v["code"] == "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"
+        and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+        for v in report["violations"]
+    )
 
-    # 6. Horas de simulador fracionárias < 1 h (0.5 h) não podem ser promovidas para 1 h.
-    sub_hour_sim = _make_5in_6s_freestyle_manifest()
-    sub_hour_sim["lipo_preflight"]["simulator_hours_completed"] = 0.5
-    rc, report, _ = _run_cli(tmp_path, sub_hour_sim, "sim_0_5h.json")
+    # 4. Horas de simulador 0 deve falhar na Etapa 8.
+    zero_sim = _make_5in_6s_freestyle_manifest()
+    zero_sim["lipo_preflight"]["simulator_hours_completed"] = 0
+    rc, report, _ = _run_cli(tmp_path, zero_sim, "sim_0h.json")
     assert rc == 1
     assert report is not None and report["passed"] is False
     assert any(v["code"] == "SIMULATOR_PREFLIGHT_REQUIRED" for v in report["violations"])
 
-    # 7. TWR 1.9996:1 (< 2.0:1) não pode ser arredondado para 2000m.
+    # 5. TWR 1999m (4 * 4999 / 10000 = 1.9996:1 < 2.0:1) nunca arredonda para 2000m.
     low_twr = _make_7in_6s_lr_manifest()
-    low_twr["powertrain"]["all_up_weight_grams"] = 1000.0
-    low_twr["powertrain"]["max_thrust_per_motor_grams"] = 499.9  # 1999.6 / 1000 = 1.9996:1
-    rc, report, _ = _run_cli(tmp_path, low_twr, "twr_1_9996.json")
+    low_twr["powertrain"]["all_up_weight_grams"] = 10000
+    low_twr["powertrain"]["max_thrust_per_motor_grams"] = 4999
+    rc, report, _ = _run_cli(tmp_path, low_twr, "twr_1999m.json")
     assert rc == 1
     assert report is not None and report["passed"] is False
+    assert report["twr_milli"] == 1999
     assert any(v["code"] == "THRUST_TO_WEIGHT_BELOW_MINIMUM" for v in report["violations"])
 
 

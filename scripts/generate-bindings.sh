@@ -20,7 +20,7 @@ else
     echo "cbindgen não instalado; utilizando cabeçalho C de referência pré-gerado."
 fi
 
-echo "==> Validando bindings Python (modo fail-closed)..."
+echo "==> Validando bindings Python..."
 python3 "${BINDINGS_DIR}/python/arkhe_ffi.py"
 
 echo "==> Bindings atualizados com sucesso!"

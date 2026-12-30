@@ -449,13 +449,30 @@ def _parse_major_version(version: str) -> int | None:
     return major if major >= 1 else None
 
 
+_FRAME_SIZE_RANGE_BY_CLASS: dict[DroneClass, tuple[float, float]] = {
+    DroneClass.TINY_WHOOP: (0.5, 2.5),
+    DroneClass.MICRO_3_INCH: (2.5, 3.5),
+    DroneClass.FREESTYLE_5_INCH: (4.5, 5.5),
+    DroneClass.RACING_5_INCH: (4.5, 5.5),
+    DroneClass.LONG_RANGE_7_INCH: (6.5, 8.0),
+}
+
+
+def _voltage_to_mv_fail_closed(volts: float, *, max_volts: float) -> int:
+    """Converte tensão (V) para milivolts (mV) de forma conservadora fail-closed."""
+    scaled = volts * 1000.0
+    if volts > max_volts:
+        return math.ceil(scaled)
+    return math.floor(scaled)
+
+
 def _compute_thrust_to_weight_ratio(manifest: FpvBuildManifest) -> float:
     bom = manifest.bom
     pt = manifest.powertrain
     if pt.all_up_weight_grams <= 0 or pt.max_thrust_per_motor_grams <= 0 or bom.motor_count <= 0:
         return 0.0
     total_thrust = bom.motor_count * pt.max_thrust_per_motor_grams
-    return round(total_thrust / pt.all_up_weight_grams, 3)
+    return math.floor((total_thrust / pt.all_up_weight_grams) * 1000) / 1000.0
 
 
 def _validate_python_schema_extensions(manifest: FpvBuildManifest) -> list[SafetyViolation]:
@@ -474,6 +491,17 @@ def _validate_python_schema_extensions(manifest: FpvBuildManifest) -> list[Safet
                 f"Tamanho do frame inválido: {bom.frame_size_inches} polegadas.",
             )
         )
+    else:
+        min_size, max_size = _FRAME_SIZE_RANGE_BY_CLASS[bom.drone_class]
+        if not (min_size <= bom.frame_size_inches <= max_size):
+            violations.append(
+                SafetyViolation(
+                    PipelineStage.STAGE_2_FRAME_AND_VIDEO,
+                    "FRAME_SIZE_CLASS_MISMATCH",
+                    f'Tamanho do frame ({bom.frame_size_inches}") incompatível com a classe '
+                    f'{bom.drone_class.value} (esperado {min_size}"–{max_size}").',
+                )
+            )
     if bom.motor_count != 4:
         violations.append(
             SafetyViolation(
@@ -667,7 +695,7 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
 
     total_thrust = bom.motor_count * pt.max_thrust_per_motor_grams
     twr_milli = (
-        round((total_thrust / pt.all_up_weight_grams) * 1000)
+        math.floor((total_thrust / pt.all_up_weight_grams) * 1000)
         if pt.all_up_weight_grams > 0 and total_thrust > 0
         else 0
     )
@@ -683,21 +711,19 @@ def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str
     if channel_order not in {"aetr", "taer", "reta"}:
         channel_order = "taer"
 
-    min_mv = round(lipo.min_cell_voltage * 1000)
-    landing_mv = round(lipo.landing_cell_voltage * 1000)
-    storage_mv = round(lipo.storage_cell_voltage * 1000)
+    min_mv = _voltage_to_mv_fail_closed(lipo.min_cell_voltage, max_volts=4.2)
+    landing_mv = _voltage_to_mv_fail_closed(lipo.landing_cell_voltage, max_volts=3.7)
+    storage_mv = _voltage_to_mv_fail_closed(lipo.storage_cell_voltage, max_volts=3.85)
     current_mv = max(min_mv, 4180) if min_mv <= 4200 else min_mv
 
-    sim_hours_int = (
-        max(1, round(lipo.simulator_hours_completed)) if lipo.simulator_hours_completed > 0.0 else 0
-    )
+    sim_hours_int = max(0, math.floor(lipo.simulator_hours_completed))
 
     return {
         "schema_version": _CANONICAL_SCHEMA_VERSION,
         "build_id": manifest.build_name,
         "airframe_class": airframe_class,
         "flight_profile": flight_profile,
-        "all_up_weight_grams": max(0, round(pt.all_up_weight_grams)),
+        "all_up_weight_grams": max(0, math.ceil(pt.all_up_weight_grams)),
         "battery_cells": pt.lipo_cells,
         "motor_kv": pt.motor_kv,
         "thrust_to_weight_milli": twr_milli,

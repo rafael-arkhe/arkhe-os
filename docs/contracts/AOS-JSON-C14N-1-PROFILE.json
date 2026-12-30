@@ -1,0 +1,193 @@
+{
+  "profile_id": "AOS-JSON-C14N-1",
+  "spec_ref": "AOS-UCF-ADAPTER-MANIFEST-CANONICALIZATION-SPEC-v0.1",
+  "unicode_version": "15.0.0",
+  "adr": {
+    "adr_id": "ADR-AOS-C14N-001",
+    "title": "Reconciliacao de C14N-B01 para versao Unicode pinada comum (Rust + Python) e perfil normativo AOS-JSON-C14N-1",
+    "original_spec_unicode_version": "18.0.0",
+    "pinned_common_unicode_version": "15.0.0",
+    "governance_status": "AMENDMENT_PROPOSED_PENDING_GOVERNANCE_APPROVAL",
+    "rationale": "Tabelas certificadas de Unicode 18.0.0 nao estao disponiveis de forma reproduzivel na biblioteca padrao Python do workspace (unicodedata 15.0.0 em Python 3.12). Esta emenda fixa explicitamente a versao Unicode comum 15.0.0 para paridade cross-language Rust + Python, mantendo o crate Rust unicode-normalization pinado em =0.1.26 (Unicode 18.0.0, estavel por Unicode Normalization Stability Policy) e verificando o digest SHA-256 deterministico da tabela NFC nas duas linguagens.",
+    "trade_off": "Acelera o fechamento cross-language (C14N-B10) e a conformidade executavel de C14N-B02..B11, mas altera o requisito textual Unicode 18.0.0 de C14N-B01, exigindo aprovacao explicita de governanca contratual antes do freeze."
+  },
+  "unicode_policy": {
+    "normalization_form": "NFC",
+    "mutation_policy": "REJECT_NON_NFC_DO_NOT_AUTO_NORMALIZE",
+    "rejection_code": "REJECTED_NON_NFC_STRING",
+    "forbid_nfkc_nfkd": true,
+    "forbid_utf8_bom": true,
+    "forbid_isolated_surrogates": true,
+    "rust_library": {
+      "crate": "unicode-normalization",
+      "pinned_version": "=0.1.26",
+      "embedded_unicode_version": "18.0.0"
+    },
+    "python_library": {
+      "module": "unicodedata",
+      "requires_python": ">=3.11,<3.14",
+      "observed_unidata_version": "15.0.0"
+    },
+    "nfc_tables_digest": {
+      "algorithm": "SHA-256",
+      "domain": "ARKHE/AOS-JSON-C14N-1/NFC-TABLE/v1",
+      "scope": "all_unicode_scalar_values_0000_to_10FFFF_excluding_surrogates",
+      "non_nfc_scalar_count": 1120,
+      "sha256": "5760e05e245a7f8e776477895af94f3db2c668f1c74f2ddae9b070158debf558"
+    }
+  },
+  "numeric_domain": {
+    "integers_only": true,
+    "non_negative_only": true,
+    "lexical_grammar": "0 | [1-9][0-9]*",
+    "min_value": 0,
+    "max_value": 9007199254740991,
+    "forbid_floats": true,
+    "forbid_negative_zero": true,
+    "forbid_leading_zeros": true,
+    "forbid_exponent_notation": true,
+    "forbid_nan_infinity": true
+  },
+  "object_rules": {
+    "forbid_duplicate_keys_after_unescape": true,
+    "key_sort_order": "RFC8785_UTF16_CODE_UNITS_UNSIGNED_ASC",
+    "recursive_sort": true,
+    "no_whitespace": true,
+    "no_trailing_newline": true
+  },
+  "array_semantics": {
+    "extension_default_policy": "PRESERVE",
+    "duplicate_set_member_error": "REJECTED_DUPLICATE_SET_MEMBER",
+    "set_arrays": [
+      { "pointer": "/adapter_identity/supported_platforms", "sort_key": null },
+      { "pointer": "/protocol_bindings", "sort_key": "protocol_binding_id" },
+      { "pointer": "/transport_bindings", "sort_key": "transport_binding_id" },
+      { "pointer": "/endpoint_profiles", "sort_key": "endpoint_profile_id" },
+      { "pointer": "/operation_catalog", "sort_key": "operation_id" },
+      { "pointer": "/resource_catalog", "sort_key": "resource_id" },
+      { "pointer": "/risk_profiles", "sort_key": "risk_profile_id" },
+      { "pointer": "/identity_profiles", "sort_key": "identity_profile_id" },
+      { "pointer": "/capability_requirements", "sort_key": "capability_profile_id" },
+      { "pointer": "/evidence_profiles", "sort_key": "evidence_profile_id" },
+      { "pointer": "/declared_constraints", "sort_key": "constraint_id" },
+      { "pointer": "/endpoint_profiles/*/protocol_binding_ids", "sort_key": null },
+      { "pointer": "/endpoint_profiles/*/transport_binding_ids", "sort_key": null },
+      { "pointer": "/operation_catalog/*/resource_ids", "sort_key": null },
+      { "pointer": "/operation_catalog/*/endpoint_profile_ids", "sort_key": null },
+      { "pointer": "/resource_catalog/*/endpoint_profile_ids", "sort_key": null },
+      { "pointer": "/resource_catalog/*/allowed_operations", "sort_key": null },
+      { "pointer": "/risk_profiles/*/evidence_requirement", "sort_key": null },
+      { "pointer": "/identity_profiles/*/evidence_profile_ids", "sort_key": null },
+      { "pointer": "/capability_requirements/*/required_actions", "sort_key": null },
+      { "pointer": "/capability_requirements/*/resource_scope", "sort_key": null },
+      { "pointer": "/capability_requirements/*/approval_requirements", "sort_key": null },
+      { "pointer": "/evidence_profiles/*/required_evidence_types", "sort_key": null },
+      { "pointer": "/conformance_profile/required_test_profile_ids", "sort_key": null },
+      { "pointer": "/conformance_profile/required_evidence_types", "sort_key": null },
+      { "pointer": "/conformance_profile/homologation_scope", "sort_key": null },
+      { "pointer": "/recovery_profile/compensation_operation_ids", "sort_key": null }
+    ],
+    "sequence_arrays": [
+      "/operation_catalog/*/side_effects",
+      "/operation_catalog/*/preconditions",
+      "/operation_catalog/*/postconditions",
+      "/resource_catalog/*/resource_constraints",
+      "/capability_requirements/*/subject_constraints",
+      "/capability_requirements/*/usage_constraints",
+      "/evidence_profiles/*/evidence_source_constraints"
+    ]
+  },
+  "signature_preimage": {
+    "magic_ascii": "AOS-SIG-PREIMAGE-V1",
+    "magic_nul_terminated": true,
+    "domain_ascii": "ARKHE-OS:AOS-UCF-ADAPTER-MANIFEST",
+    "contract_version_ascii": "0.1.0",
+    "supported_profiles": [
+      "ED25519",
+      "ML_DSA_65",
+      "HYBRID_ED25519_ML_DSA_65"
+    ],
+    "v01_ed25519_preimage_byte_length": 103,
+    "v01_ed25519_preimage_hex": "414f532d5349472d505245494d4147452d563100002141524b48452d4f533a414f532d5543462d414441505445522d4d414e49464553540007454432353531390005302e312e3044136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "v01_ed25519_preimage_sha256": "cca18e5dc552277ff5770eccaa3a3d87229006c698d8ab76466fece4e1565d6e"
+  },
+  "reference_vectors": [
+    {
+      "id": "C14N-V01",
+      "description": "Objeto vazio",
+      "input": "{}",
+      "expected_canonical": "{}",
+      "expected_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "id": "C14N-V02",
+      "description": "Ordenacao de propriedades",
+      "input": "{\"b\":2,\"a\":1}",
+      "expected_canonical": "{\"a\":1,\"b\":2}",
+      "expected_sha256": "43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777"
+    },
+    {
+      "id": "C14N-V03",
+      "description": "Escape de newline",
+      "input": "{\"s\":\"a\\nb\"}",
+      "expected_canonical": "{\"s\":\"a\\nb\"}",
+      "expected_sha256": "539d05783bcaa18932974451c64e9489fa08792d632859fd746379bbec1d8db7"
+    },
+    {
+      "id": "C14N-V04",
+      "description": "NFC valido (U+00E9) e rejeicao de NFD (U+0065 U+0301)",
+      "input": "{\"s\":\"é\"}",
+      "expected_canonical": "{\"s\":\"é\"}",
+      "expected_sha256": "86028b41ba792eaf82aa26a45b218f6734f7f1096a86f1746c8296e088a0ccb4"
+    },
+    {
+      "id": "C14N-V05",
+      "description": "Array conjunto de strings",
+      "input": "{\"ids\":[\"B\",\"A\"]}",
+      "expected_canonical": "{\"ids\":[\"A\",\"B\"]}",
+      "expected_sha256": "c35364d227c1f3e1f976fa5077dce6d38fc3ab5f2be293485aab529f950dba9c"
+    },
+    {
+      "id": "C14N-V06",
+      "description": "Array ordenado (sequencia preserva ordem)",
+      "input": "{\"sequence\":[2,1]}",
+      "expected_canonical": "{\"sequence\":[2,1]}",
+      "expected_sha256": null
+    },
+    {
+      "id": "C14N-V07",
+      "description": "Objeto aninhado",
+      "input": "{\"b\":0,\"a\":{\"y\":2,\"x\":1}}",
+      "expected_canonical": "{\"a\":{\"x\":1,\"y\":2},\"b\":0}",
+      "expected_sha256": "8811ec24d6d0715c5bad6ffd6ca6522c435b9f6ac891fcc5ebed5590b317e96b"
+    },
+    {
+      "id": "C14N-V08",
+      "description": "Ordenacao de catalogo por chave id",
+      "input": "[{\"id\":\"B\"},{\"id\":\"A\"}]",
+      "expected_canonical": "[{\"id\":\"A\"},{\"id\":\"B\"}]",
+      "expected_sha256": "fea5c32c5f947bb4150f3ea467494291862a5f204e9f06d1efb3fe23645cefee"
+    }
+  ],
+  "blockers_status": {
+    "C14N-B01": "RECONCILED_VIA_ADR_PENDING_GOVERNANCE_APPROVAL",
+    "C14N-B02": "CLOSED_POINTER_MAP_DECLARED_AND_TESTED",
+    "C14N-B03": "CLOSED_EXTENSION_DEFAULT_PRESERVE_ENFORCED",
+    "C14N-B04": "CLOSED_STRICT_UINT_SAFE_RANGE_ENFORCED",
+    "C14N-B05": "CLOSED_RFC8785_CONFORMANCE_TESTED",
+    "C14N-B06": "CLOSED_103B_PREIMAGE_FRAMING_VERIFIED",
+    "C14N-B07": "CLOSED_ED25519_PREIMAGE_VECTOR_TESTED",
+    "C14N-B08": "PROFILE_DECLARED_ML_DSA_65_PREIMAGE_FRAMING_TESTED",
+    "C14N-B09": "PROFILE_DECLARED_HYBRID_DUAL_VERIFICATION_POLICY",
+    "C14N-B10": "CLOSED_RUST_PYTHON_CROSS_LANGUAGE_PARITY_VERIFIED",
+    "C14N-B11": "RECONCILED_SIGNATURE_PROFILES_ENUM_IN_PROFILE",
+    "C14N-B12": "GATED_FIXTURE_GENERATION_NOT_AUTHORIZED_UNTIL_GOVERNANCE_APPROVAL"
+  },
+  "epistemic_state": {
+    "status": "AMENDMENT_PROPOSED_PENDING_GOVERNANCE_APPROVAL",
+    "cross_language_reproduction": "VERIFIED_LOCAL_RUST_AND_PYTHON",
+    "fixture_generation": "NOT_AUTHORIZED",
+    "freeze": "NOT_AUTHORIZED",
+    "note": "A emenda contratual ADR-AOS-C14N-001 altera o requisito textual Unicode 18.0.0 de C14N-B01 para versao pinada comum 15.0.0 (Rust =0.1.26 + Python unicodedata) e exige aprovacao explicita de governanca contratual antes de autorizar geracao de fixtures (C14N-B12) ou freeze."
+  }
+}

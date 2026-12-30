@@ -22,6 +22,14 @@ const IDENTITY_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-IDENTITY-BINDIN
 const CAUSALITY_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-CAUSALITY-001.schema.json";
 const INTENT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-INTENT-001.schema.json";
 const EGRESS_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EGRESS-001.schema.json";
+const NET_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-NET-001.schema.json";
+const NET_CONTAINMENT_SCHEMA_REL_PATH: &str =
+    "../../docs/contracts/AOS-NET-CONTAINMENT-001.schema.json";
+const EVENT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EVENT-001.schema.json";
+const PROVENANCE_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-PROVENANCE-001.schema.json";
+const COMMUNICATION_SCHEMA_REL_PATH: &str =
+    "../../docs/contracts/AOS-COMMUNICATION-001.schema.json";
+const RESOURCE_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-RESOURCE-001.schema.json";
 
 const CORE_AUTH_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-AUTH-001.schema.json";
 const CORE_EFFECT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EFFECT-001.schema.json";
@@ -1230,6 +1238,205 @@ fn boundary_contracts_enforce_causality_intent_and_egress_invariants() {
         validate_against_schema(&egress_schema, &egress_schema, &leaky_telemetry, "$").is_err(),
         "AOS-EGRESS-001 (UCF-M14) deve rejeitar desativação de minimização de metadados"
     );
+
+    // 4) AOS-NET-001 (UCF-M09/M10): transporte autenticado, sem conceder autoridade Arkhe e sem override de wall clock
+    let net_schema = load_schema(NET_SCHEMA_REL_PATH);
+    let valid_net = json!({
+        "schema_version": "aos.ucf.net.v0.1",
+        "contract_id": "AOS-NET-001",
+        "network_profile_id": "net-ucf-m09-0001",
+        "channel_kind": "WSS",
+        "transport_protocol": "TLS_1_3",
+        "require_mutual_auth": true,
+        "grants_arkhe_authority": false,
+        "partition_detection": {
+            "enforce_monotonic_deadline": true,
+            "wall_clock_override_allowed": false,
+            "max_partition_window_ms": 5000,
+            "on_partition_action": "HOLD_QUARANTINE"
+        },
+        "channel_integrity_policy": {
+            "require_cross_channel_digest_match": true,
+            "on_digest_divergence": "HOLD_QUARANTINE",
+            "allow_unverified_reorg_promotion": false
+        },
+        "risk_tier": "R3",
+        "egress_policy_ref": "egress-policy-ucf-0001",
+        "identity_binding_ref": "bind-ucf-m04-0001",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(&net_schema, &net_schema, &valid_net, "$")
+        .expect("payload canônico AOS-NET-001 deve ser válido");
+
+    let mut net_grants_auth = valid_net.clone();
+    net_grants_auth["grants_arkhe_authority"] = json!(true);
+    assert!(
+        validate_against_schema(&net_schema, &net_schema, &net_grants_auth, "$").is_err(),
+        "AOS-NET-001 deve rejeitar grants_arkhe_authority=true"
+    );
+
+    // 5) AOS-NET-CONTAINMENT-001 (UCF-M12): contenção fail-closed e bloqueio de retorno operacional direto
+    let net_containment_schema = load_schema(NET_CONTAINMENT_SCHEMA_REL_PATH);
+    let valid_containment = json!({
+        "schema_version": "aos.ucf.net-containment.v0.1",
+        "contract_id": "AOS-NET-CONTAINMENT-001",
+        "containment_directive_id": "contain-ucf-m12-0001",
+        "containment_mode": "QUORUM_HOLD",
+        "trigger_reason": "MULTICHANNEL_DIGEST_DIVERGENCE",
+        "triggers_fail_closed_hold": true,
+        "allows_direct_operational_return": false,
+        "isolated_channel_ids": ["wss-peer-01", "rpc-node-02"],
+        "quarantine_evidence_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "risk_tier": "R4",
+        "network_profile_ref": "net-ucf-m09-0001",
+        "recovery_protocol_ref": "recovery-proto-aos-001",
+        "issued_at_utc": "2026-12-29T12:05:00Z",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(
+        &net_containment_schema,
+        &net_containment_schema,
+        &valid_containment,
+        "$",
+    )
+    .expect("payload canônico AOS-NET-CONTAINMENT-001 deve ser válido");
+
+    let mut direct_return = valid_containment;
+    direct_return["allows_direct_operational_return"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &net_containment_schema,
+            &net_containment_schema,
+            &direct_return,
+            "$",
+        )
+        .is_err(),
+        "AOS-NET-CONTAINMENT-001 deve rejeitar retorno direto para OPERATIONAL (UCF-I16)"
+    );
+
+    // 6) AOS-EVENT-001 (UCF-M06): separação event_id != idempotency_key e proibição de retry cego
+    let event_schema = load_schema(EVENT_SCHEMA_REL_PATH);
+    let valid_event = json!({
+        "schema_version": "aos.ucf.event.v0.1",
+        "contract_id": "AOS-EVENT-001",
+        "event_id": "evt-ucf-m06-0001",
+        "event_type": "INTENT_DISPATCHED",
+        "idempotency_mode": "NON_IDEMPOTENT",
+        "idempotency_key": "idem-scope-ucf-m06-0001",
+        "event_id_distinct_from_idempotency_key": true,
+        "allow_blind_retry_on_non_idempotent": false,
+        "allow_silent_partial_coercion": false,
+        "payload_digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "causality_record_ref": "caus-ucf-m07-0001",
+        "risk_tier": "R3",
+        "emitted_at_utc": "2026-12-29T12:10:00Z",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(&event_schema, &event_schema, &valid_event, "$")
+        .expect("payload canônico AOS-EVENT-001 deve ser válido");
+
+    let mut blind_retry_event = valid_event;
+    blind_retry_event["allow_blind_retry_on_non_idempotent"] = json!(true);
+    assert!(
+        validate_against_schema(&event_schema, &event_schema, &blind_retry_event, "$").is_err(),
+        "AOS-EVENT-001 deve rejeitar allow_blind_retry_on_non_idempotent=true (UCF-I12/I13)"
+    );
+
+    // 7) AOS-PROVENANCE-001 (UCF-M15): encadeamento AOS-EFFECT-HASH-1 e proibição de autoverificação
+    let provenance_schema = load_schema(PROVENANCE_SCHEMA_REL_PATH);
+    let valid_provenance = json!({
+        "schema_version": "aos.ucf.provenance.v0.1",
+        "contract_id": "AOS-PROVENANCE-001",
+        "provenance_record_id": "prov-ucf-m15-0001",
+        "hash_chain_profile": "AOS-EFFECT-HASH-1",
+        "previous_record_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "current_record_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "external_checkpoint_digest": "blake3:3333333333333333333333333333333333333333333333333333333333333333",
+        "executor_identity_ref": "atk-m06.executor.01",
+        "independent_verifier_identity_ref": "atk-m08.verifier.01",
+        "self_verification_allowed": false,
+        "fail_closed_on_fork_or_wal_corruption": true,
+        "wal_tail_truncation_audit_required": true,
+        "risk_tier": "R4",
+        "recorded_at_utc": "2026-12-29T12:11:00Z",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(
+        &provenance_schema,
+        &provenance_schema,
+        &valid_provenance,
+        "$",
+    )
+    .expect("payload canônico AOS-PROVENANCE-001 deve ser válido");
+
+    let mut self_verify_prov = valid_provenance;
+    self_verify_prov["self_verification_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &provenance_schema,
+            &provenance_schema,
+            &self_verify_prov,
+            "$"
+        )
+        .is_err(),
+        "AOS-PROVENANCE-001 deve rejeitar self_verification_allowed=true (UCF-I04)"
+    );
+
+    // 8) AOS-COMMUNICATION-001 (UCF-M05/M08): ACK != COMPLETED, External AAD canônico e sem fallback legado
+    let comm_schema = load_schema(COMMUNICATION_SCHEMA_REL_PATH);
+    let valid_comm = json!({
+        "schema_version": "aos.ucf.communication.v0.1",
+        "contract_id": "AOS-COMMUNICATION-001",
+        "communication_channel_id": "comm-ucf-m05-0001",
+        "canonical_serialization_profile": "AOS-CBOR-C14N-1",
+        "strict_canonical_parsing_required": true,
+        "cose_external_aad": "ARKHE-AOS-AUTH-001-v1",
+        "forbid_legacy_aad_fallback": true,
+        "ack_implies_completed": false,
+        "forbid_float_in_authority_payload": true,
+        "risk_tier": "R3",
+        "network_profile_ref": "net-ucf-m09-0001",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(&comm_schema, &comm_schema, &valid_comm, "$")
+        .expect("payload canônico AOS-COMMUNICATION-001 deve ser válido");
+
+    let mut legacy_aad_comm = valid_comm;
+    legacy_aad_comm["cose_external_aad"] = json!("AOS-AUTH-001/v1");
+    assert!(
+        validate_against_schema(&comm_schema, &comm_schema, &legacy_aad_comm, "$").is_err(),
+        "AOS-COMMUNICATION-001 deve rejeitar External AAD legado AOS-AUTH-001/v1 (CT-017/UCF-I18)"
+    );
+
+    // 9) AOS-RESOURCE-001 (UCF-M13/M16): cotas lineares, disciplina epistêmica e travas S0-S9
+    let resource_schema = load_schema(RESOURCE_SCHEMA_REL_PATH);
+    let valid_resource = json!({
+        "schema_version": "aos.ucf.resource.v0.1",
+        "contract_id": "AOS-RESOURCE-001",
+        "resource_policy_id": "res-ucf-m13-0001",
+        "resource_class": "COMPUTE",
+        "quota_bounds": {
+            "max_concurrent_dispatches": 16,
+            "max_memory_bytes": 67_108_864,
+            "allow_delegation_budget_expansion": false
+        },
+        "epistemic_local_equals_verified": false,
+        "degrade_to_inconclusivo_on_unavailable_evidence": true,
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+        "risk_tier": "R3",
+        "intent_record_ref": "intent-ucf-m17-0001",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(&resource_schema, &resource_schema, &valid_resource, "$")
+        .expect("payload canônico AOS-RESOURCE-001 deve ser válido");
+
+    let mut forged_verified = valid_resource;
+    forged_verified["epistemic_local_equals_verified"] = json!(true);
+    assert!(
+        validate_against_schema(&resource_schema, &resource_schema, &forged_verified, "$").is_err(),
+        "AOS-RESOURCE-001 deve rejeitar epistemic_local_equals_verified=true (UCF-I19)"
+    );
 }
 
 #[test]
@@ -1294,6 +1501,16 @@ fn ucf_boundary_contracts_reference_core_schemas_immutably_without_property_coll
         ("AOS-CAUSALITY-001", CAUSALITY_SCHEMA_REL_PATH, true),
         ("AOS-INTENT-001", INTENT_SCHEMA_REL_PATH, true),
         ("AOS-EGRESS-001", EGRESS_SCHEMA_REL_PATH, true),
+        ("AOS-NET-001", NET_SCHEMA_REL_PATH, true),
+        (
+            "AOS-NET-CONTAINMENT-001",
+            NET_CONTAINMENT_SCHEMA_REL_PATH,
+            true,
+        ),
+        ("AOS-EVENT-001", EVENT_SCHEMA_REL_PATH, true),
+        ("AOS-PROVENANCE-001", PROVENANCE_SCHEMA_REL_PATH, true),
+        ("AOS-COMMUNICATION-001", COMMUNICATION_SCHEMA_REL_PATH, true),
+        ("AOS-RESOURCE-001", RESOURCE_SCHEMA_REL_PATH, true),
     ];
 
     let risk_schema = load_schema(RISK_SCHEMA_REL_PATH);

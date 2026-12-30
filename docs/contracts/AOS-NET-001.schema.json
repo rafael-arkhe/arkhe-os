@@ -1,0 +1,210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-NET-001.schema.json",
+  "title": "AOS-NET-001 — Contrato de Transporte, Sessão e Integridade de Rede (UCF-M09/M10)",
+  "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) para os módulos UCF-M09 (Transport Security Plane) e UCF-M10 (Network Partition & Channel Integrity). Impõe transporte autenticado (TLS 1.3, QUIC, Noise IK ou WireGuard), verificação estrita de digest multicanal e proibição de concessão implícita de autoridade Arkhe por canal de rede (UCF-I01, UCF-I10, UCF-I11), compondo por referência imutável com AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001.",
+  "x-aos-contract": {
+    "contract_id": "AOS-NET-001",
+    "version": "0.1.0",
+    "ucf_modules": [
+      "UCF-M09",
+      "UCF-M10"
+    ],
+    "epistemic_status": "SPECIFIED",
+    "invariants": [
+      "UCF-I01",
+      "UCF-I10",
+      "UCF-I11"
+    ],
+    "boundary_rule": "Conectividade ou sessão de rede autenticada nunca equivale a autoridade Arkhe (grants_arkhe_authority=false); divergência de digest ou partição de rede força quarentena fail-closed.",
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "risk_classification": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+      "egress": "https://arkhe.computer/schemas/aos/v1/AOS-EGRESS-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "network_profile_id",
+    "channel_kind",
+    "transport_protocol",
+    "require_mutual_auth",
+    "grants_arkhe_authority",
+    "partition_detection",
+    "channel_integrity_policy",
+    "risk_tier",
+    "egress_policy_ref",
+    "identity_binding_ref",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.ucf.net.v0.1",
+      "description": "Versão fechada do contrato de transporte e integridade de rede AOS-NET-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-NET-001",
+      "description": "Identificador normativo do contrato de fronteira UCF-M09/M10."
+    },
+    "network_profile_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador estável do perfil de transporte e sessão de rede."
+    },
+    "channel_kind": {
+      "type": "string",
+      "enum": [
+        "WSS",
+        "JSON_RPC",
+        "LIBP2P",
+        "GRPC_MTLS"
+      ],
+      "description": "Canal lógico de transporte governado pelo perfil de rede."
+    },
+    "transport_protocol": {
+      "type": "string",
+      "enum": [
+        "TLS_1_3",
+        "QUIC_TLS_1_3",
+        "NOISE_IK",
+        "WIREGUARD"
+      ],
+      "description": "Protocolo criptográfico de transporte obrigatório (sem plaintext)."
+    },
+    "require_mutual_auth": {
+      "type": "boolean",
+      "const": true,
+      "description": "Exige autenticação mútua ou fixação criptográfica de par antes da troca de envelopes."
+    },
+    "grants_arkhe_authority": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante UCF-I01: sessão de rede autenticada nunca concede autoridade Arkhe."
+    },
+    "partition_detection": {
+      "$ref": "#/$defs/NetworkPartitionPolicy",
+      "description": "Política determinística para detecção de partição e relógio monotônico sob deriva."
+    },
+    "channel_integrity_policy": {
+      "$ref": "#/$defs/ChannelIntegrityPolicy",
+      "description": "Regras fail-closed de reconciliação de digest entre canais (CT-001, CT-002)."
+    },
+    "risk_tier": {
+      "type": "string",
+      "enum": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "description": "Classe de risco derivada por AOS-UCF-RISK-CLASSIFICATION-v0.1."
+    },
+    "egress_policy_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência imutável à política AOS-EGRESS-001 que restringe destinos de saída."
+    },
+    "identity_binding_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência imutável ao registro AOS-IDENTITY-BINDING-001 do par de rede."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableCoreContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+    }
+  },
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "NetworkPartitionPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Política fail-closed para detecção de partição de rede e deriva de relógio físico (CT-004, UCF-I10).",
+      "required": [
+        "enforce_monotonic_deadline",
+        "wall_clock_override_allowed",
+        "max_partition_window_ms",
+        "on_partition_action"
+      ],
+      "properties": {
+        "enforce_monotonic_deadline": {
+          "type": "boolean",
+          "const": true
+        },
+        "wall_clock_override_allowed": {
+          "type": "boolean",
+          "const": false
+        },
+        "max_partition_window_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "on_partition_action": {
+          "type": "string",
+          "enum": [
+            "HOLD_QUARANTINE",
+            "FAIL_CLOSED_REJECT"
+          ]
+        }
+      }
+    },
+    "ChannelIntegrityPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Regras de reconciliação de digest entre canais WSS, JSON-RPC e libp2p (UCF-I11).",
+      "required": [
+        "require_cross_channel_digest_match",
+        "on_digest_divergence",
+        "allow_unverified_reorg_promotion"
+      ],
+      "properties": {
+        "require_cross_channel_digest_match": {
+          "type": "boolean",
+          "const": true
+        },
+        "on_digest_divergence": {
+          "type": "string",
+          "const": "HOLD_QUARANTINE"
+        },
+        "allow_unverified_reorg_promotion": {
+          "type": "boolean",
+          "const": false
+        }
+      }
+    },
+    "ImmutableCoreContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS.",
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

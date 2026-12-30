@@ -27,7 +27,15 @@ from contracts import (  # noqa: E402
     SafetyLockId,
     VideoEcosystem,
 )
-from validator import enforce_manifest, parse_manifest  # noqa: E402
+from validator import (  # noqa: E402
+    enforce_manifest,
+    evaluate_with_arkhe_fpv_gate,
+    find_arkhe_fpv_gate_binary,
+    parse_manifest,
+    parse_manifest_json,
+)
+
+DIFFERENTIAL_VECTORS_PATH = LABS_ROOT / "fpv_differential_vectors.json"
 
 
 def _make_5in_6s_freestyle_manifest() -> dict[str, Any]:
@@ -494,7 +502,7 @@ def test_stage_8_rejects_acro_initial_mode_missing_spotter_and_bad_post_crash(
     assert report is not None
     codes = {v["code"] for v in report["violations"]}
     assert "INITIAL_FLIGHT_MODE_NOT_ANGLE" in codes
-    assert "VISUAL_OBSERVER_REQUIRED_OVER_250G" in codes
+    assert "VISUAL_OBSERVER_REQUIRED_FOR_FPV_GOGGLES" in codes
     assert "AIRCRAFT_REGISTRATION_REQUIRED_OVER_250G" in codes
     assert "POST_CRASH_SEQUENCE_INVALID" in codes
 
@@ -552,6 +560,52 @@ def _run_cli_raw(
     return proc.returncode, parsed, proc.stderr
 
 
+def test_python_rejects_duplicate_keys_swollen_lipo_and_sub250g_goggles_without_spotter(
+    tmp_path: Path,
+) -> None:
+    # 1. Chave JSON duplicada rejeitada via object_pairs_hook (paridade F0.1)
+    raw = json.dumps(_make_5in_6s_freestyle_manifest())
+    dup_raw = raw.replace('"motor_kv": 1950', '"motor_kv": 1950, "motor_kv": 1950', 1)
+    with pytest.raises(FpvSafetyError, match="duplicada"):
+        parse_manifest_json(dup_raw)
+
+    dup_file = tmp_path / "dup.json"
+    dup_file.write_text(dup_raw, encoding="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(VALIDATOR_CLI), str(dup_file)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 2
+    assert "duplicada" in proc.stderr
+
+    # 2. Bateria inchada/danificada (no_swelling_or_damage=false) rejeitada na Trava 5
+    damaged = _make_5in_6s_freestyle_manifest()
+    damaged["lipo_preflight"]["no_swelling_or_damage"] = False
+    rc, report, _ = _run_cli(tmp_path, damaged, "damaged.json")
+    assert rc == 1
+    assert report is not None
+    assert any(
+        v["code"] == "LIPO_DAMAGED_OR_SWOLLEN"
+        and v["lock_id"] == SafetyLockId.LIPO_SAFETY_ENVELOPE.value
+        for v in report["violations"]
+    )
+
+    # 3. Sub-250g com óculos FPV sem observador visual rejeitado na Trava 6
+    sub250_goggles = _make_3in_4s_sub250_manifest()
+    sub250_goggles["flight_ops"]["fpv_goggles_used"] = True
+    sub250_goggles["flight_ops"]["visual_observer_present"] = False
+    rc, report, _ = _run_cli(tmp_path, sub250_goggles, "sub250_goggles.json")
+    assert rc == 1
+    assert report is not None
+    assert any(
+        v["code"] == "VISUAL_OBSERVER_REQUIRED_FOR_FPV_GOGGLES"
+        and v["lock_id"] == SafetyLockId.REGULATORY_AND_SPOTTER.value
+        for v in report["violations"]
+    )
+
+
 @pytest.mark.parametrize(
     ("motor_kv", "expected_rc"),
     [
@@ -588,7 +642,7 @@ def test_parity_f01_rejects_duplicate_json_keys_root_and_nested(tmp_path: Path) 
     rc, report, stderr = _run_cli_raw(tmp_path, dup_root, "dup_root.json")
     assert rc == 2
     assert report is None
-    assert "Chave JSON duplicada" in stderr
+    assert "chave JSON duplicada" in stderr
 
     dup_nested = base.replace(
         '"motor_kv": 1950',
@@ -598,7 +652,7 @@ def test_parity_f01_rejects_duplicate_json_keys_root_and_nested(tmp_path: Path) 
     rc, report, stderr = _run_cli_raw(tmp_path, dup_nested, "dup_nested.json")
     assert rc == 2
     assert report is None
-    assert "Chave JSON duplicada" in stderr
+    assert "chave JSON duplicada" in stderr
 
 
 def test_parity_lipo_max_cell_delta_and_swelling_integrity(tmp_path: Path) -> None:
@@ -694,3 +748,52 @@ def test_parity_tiny_whoop_micro_3in_and_racing_5in_boundaries(tmp_path: Path) -
     rc, report, _ = _run_cli(tmp_path, racing_low, "racing_low.json")
     assert rc == 1 and report is not None
     assert any(v["code"] == "THRUST_TO_WEIGHT_BELOW_RACING" for v in report["violations"])
+
+
+def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    merged = copy.deepcopy(base)
+    for key, value in patch.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = copy.deepcopy(value)
+    return merged
+
+
+def test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path: Path) -> None:
+    suite = json.loads(DIFFERENTIAL_VECTORS_PATH.read_text(encoding="utf-8"))
+    base_py = suite["base_python_manifest"]
+    rust_bin = find_arkhe_fpv_gate_binary()
+
+    for vector in suite["vectors"]:
+        vid = vector["id"]
+        expected = vector["expected"]
+
+        if expected == "parse_error":
+            raw_py = json.dumps(base_py).replace(
+                vector["duplicate_key_needle"],
+                vector["duplicate_key_replacement"],
+                1,
+            )
+            with pytest.raises(FpvSafetyError):
+                parse_manifest_json(raw_py)
+            continue
+
+        py_payload = _deep_merge(base_py, vector.get("python_patch", {}))
+        rc, report, stderr = _run_cli(tmp_path, py_payload, f"{vid}.json")
+        if expected == "approved":
+            assert rc == 0, f"vetor `{vid}` deveria aprovar em Python: stderr={stderr}"
+            assert report is not None and report["passed"] is True
+        else:
+            assert rc == 1, f"vetor `{vid}` deveria rejeitar em Python: report={report}"
+            assert report is not None and report["passed"] is False
+
+        if rust_bin is not None:
+            manifest = parse_manifest(py_payload)
+            rust_rc, rust_verdict = evaluate_with_arkhe_fpv_gate(manifest, binary=rust_bin)
+            expected_rust_rc = 0 if expected == "approved" else 2
+            assert rust_rc == expected_rust_rc, (
+                f"split-brain detectado no vetor `{vid}`: "
+                f"Python rc={rc}, Rust rc={rust_rc}, verdict={rust_verdict}"
+            )
+            assert rust_verdict["decision"] == expected

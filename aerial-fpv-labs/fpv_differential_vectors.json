@@ -1,0 +1,378 @@
+{
+  "schema_version": "arkhe.fpv.differential.v1",
+  "base_rust_manifest": {
+    "schema_version": "arkhe.fpv.gate.v1",
+    "build_id": "diff-5in-6s-freestyle",
+    "airframe_class": "five_inch6s",
+    "flight_profile": "freestyle",
+    "all_up_weight_grams": 680,
+    "battery_cells": 6,
+    "motor_kv": 1950,
+    "thrust_to_weight_milli": 6765,
+    "vtx_system": "dji_o4",
+    "goggles_system": "dji_o4",
+    "frame_material": "carbon_fiber",
+    "mounts_material": "tpu",
+    "fc_firmware": "betaflight",
+    "esc_firmware": "bluejay",
+    "radio": {
+      "protocol": "crsf",
+      "channel_order": "aetr",
+      "tx_major_version": 3,
+      "rx_major_version": 3
+    },
+    "stages": {
+      "mechanical_assembly_done": true,
+      "soldering_done": true,
+      "fc_and_esc_setup_done": true
+    },
+    "bench_locks": {
+      "props_removed_on_bench": true,
+      "props_installed_only_at_field": true,
+      "continuity_short_beep_only": true,
+      "continuous_short_detected": false,
+      "smoke_stopper_used": true,
+      "smoke_stopper_tripped": false,
+      "vtx_antenna_attached_before_power": true,
+      "aux1_arm_configured": true,
+      "tx_power_off_tested": true,
+      "all_motors_stopped_on_failsafe": true
+    },
+    "lipo_telemetry": {
+      "cell_count": 6,
+      "current_cell_voltage_mv": 4180,
+      "min_cell_voltage_mv": 3200,
+      "landing_cell_voltage_mv": 3500,
+      "storage_cell_voltage_mv": 3800,
+      "max_cell_delta_mv": 20,
+      "balanced_charging_verified": true,
+      "fireproof_bag_or_surface_used": true,
+      "no_swelling_or_damage": true
+    },
+    "regulatory": {
+      "local_rules_verified": true,
+      "aircraft_registered": true,
+      "registration_id": "PR-ARKHE-DIFF",
+      "fpv_goggles_used": true,
+      "visual_observer_assigned": true
+    },
+    "preflight_ops": {
+      "simulator_hours_completed": 12,
+      "initial_flight_mode": "angle",
+      "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"]
+    }
+  },
+  "base_python_manifest": {
+    "build_name": "diff-5in-6s-freestyle",
+    "bom": {
+      "drone_class": "freestyle_5_inch",
+      "frame_size_inches": 5.0,
+      "frame_geometry": "squished_x",
+      "frame_material": "carbon_fiber",
+      "mount_material": "tpu",
+      "motor_count": 4,
+      "cw_prop_count": 2,
+      "ccw_prop_count": 2,
+      "has_esc_4in1": true,
+      "has_flight_controller": true,
+      "has_camera": true,
+      "has_vtx": true,
+      "has_elrs_receiver": true,
+      "has_lipo_battery": true,
+      "camera_ecosystem": "dji_o4",
+      "vtx_ecosystem": "dji_o4",
+      "goggles_ecosystem": "dji_o4"
+    },
+    "powertrain": {
+      "motor_kv": 1950,
+      "lipo_cells": 6,
+      "all_up_weight_grams": 680.0,
+      "max_thrust_per_motor_grams": 1150.0
+    },
+    "bench": {
+      "continuity_status": "short_beep_capacitor_only",
+      "low_esr_capacitor_voltage": 35,
+      "smoke_stopper_used": true,
+      "props_installed": false,
+      "vtx_antenna_connected": true,
+      "vtx_powered": true
+    },
+    "firmware": {
+      "rx_protocol": "CRSF",
+      "arm_channel": "AUX1",
+      "esc_protocol": "DShot600",
+      "failsafe_tested_props_off": true,
+      "failsafe_motors_stopped": true,
+      "diff_all_backup_saved": true
+    },
+    "radio": {
+      "channel_order": "AETR",
+      "elrs_tx_version": "3.5.1",
+      "elrs_rx_version": "3.5.0"
+    },
+    "lipo_preflight": {
+      "min_cell_voltage": 3.2,
+      "landing_cell_voltage": 3.5,
+      "storage_cell_voltage": 3.8,
+      "balanced_charge_in_lipo_bag": true,
+      "simulator_hours_completed": 12.0,
+      "no_swelling_or_damage": true
+    },
+    "flight_ops": {
+      "initial_flight_mode": "angle",
+      "visual_observer_present": true,
+      "aircraft_registered": true,
+      "fpv_goggles_used": true,
+      "post_crash_sequence": ["disarm", "disconnect_lipo", "inspect"]
+    }
+  },
+  "vectors": [
+    {
+      "id": "lr_7in_6s_1150kv_approved",
+      "description": "7\" 6S com 1150 KV deve ser aprovado em Rust e Python (faixa padronizada 1100-1500 KV)",
+      "expected": "approved",
+      "rust_patch": {
+        "build_id": "diff-7in-6s-1150kv",
+        "airframe_class": "seven_inch6s",
+        "flight_profile": "cruise",
+        "all_up_weight_grams": 1150,
+        "motor_kv": 1150,
+        "thrust_to_weight_milli": 4870
+      },
+      "python_patch": {
+        "build_name": "diff-7in-6s-1150kv",
+        "bom": {
+          "drone_class": "long_range_7_inch",
+          "frame_size_inches": 7.0,
+          "frame_geometry": "deadcat"
+        },
+        "powertrain": {
+          "motor_kv": 1150,
+          "all_up_weight_grams": 1150.0,
+          "max_thrust_per_motor_grams": 1400.0
+        }
+      }
+    },
+    {
+      "id": "sub250_fpv_goggles_no_spotter_rejected",
+      "description": "Drone <= 250g voando com óculos FPV sem observador visual deve ser rejeitado em Rust e Python",
+      "expected": "rejected",
+      "rust_patch": {
+        "build_id": "diff-sub250-goggles-no-spotter",
+        "all_up_weight_grams": 240,
+        "regulatory": {
+          "aircraft_registered": false,
+          "registration_id": null,
+          "fpv_goggles_used": true,
+          "visual_observer_assigned": false
+        }
+      },
+      "python_patch": {
+        "build_name": "diff-sub250-goggles-no-spotter",
+        "powertrain": {
+          "all_up_weight_grams": 240.0
+        },
+        "flight_ops": {
+          "aircraft_registered": false,
+          "fpv_goggles_used": true,
+          "visual_observer_present": false
+        }
+      }
+    },
+    {
+      "id": "duplicate_json_key_rejected",
+      "description": "JSON com chave duplicada deve falhar fechado em parsing em Rust e Python",
+      "expected": "parse_error",
+      "duplicate_key_needle": "\"motor_kv\": 1950",
+      "duplicate_key_replacement": "\"motor_kv\": 1950, \"motor_kv\": 1950"
+    },
+    {
+      "id": "lipo_swollen_damaged_rejected",
+      "description": "Bateria LiPo inchada ou danificada (no_swelling_or_damage=false) deve ser rejeitada em Rust e Python",
+      "expected": "rejected",
+      "rust_patch": {
+        "lipo_telemetry": {
+          "no_swelling_or_damage": false
+        }
+      },
+      "python_patch": {
+        "lipo_preflight": {
+          "no_swelling_or_damage": false
+        }
+      }
+    },
+    {
+      "id": "tiny_whoop_1s_approved",
+      "description": "Tiny Whoop 1S ductado deve ser aprovado em Rust e Python",
+      "expected": "approved",
+      "rust_patch": {
+        "build_id": "diff-tiny-whoop-1s",
+        "airframe_class": "tiny_whoop",
+        "flight_profile": "cruise",
+        "all_up_weight_grams": 32,
+        "battery_cells": 1,
+        "motor_kv": 22000,
+        "thrust_to_weight_milli": 2600,
+        "frame_material": "rigid_printed_plastic",
+        "mounts_material": "rigid_plastic",
+        "lipo_telemetry": {
+          "cell_count": 1
+        },
+        "regulatory": {
+          "aircraft_registered": false,
+          "registration_id": null
+        }
+      },
+      "python_patch": {
+        "build_name": "diff-tiny-whoop-1s",
+        "bom": {
+          "drone_class": "tiny_whoop",
+          "frame_size_inches": 1.6,
+          "frame_geometry": "whoop_ducted",
+          "frame_material": "polycarbonate",
+          "mount_material": "polycarbonate"
+        },
+        "powertrain": {
+          "motor_kv": 22000,
+          "lipo_cells": 1,
+          "all_up_weight_grams": 32.0,
+          "max_thrust_per_motor_grams": 21.0
+        },
+        "bench": {
+          "low_esr_capacitor_voltage": 16
+        },
+        "flight_ops": {
+          "aircraft_registered": false
+        }
+      }
+    },
+    {
+      "id": "micro_3in_4s_sub250_los_approved",
+      "description": "Micro 3\" 4S <= 250g em voo LOS sem óculos FPV deve ser aprovado em Rust e Python",
+      "expected": "approved",
+      "rust_patch": {
+        "build_id": "diff-micro-3in-4s-los",
+        "airframe_class": "micro_3_inch",
+        "flight_profile": "cruise",
+        "all_up_weight_grams": 235,
+        "battery_cells": 4,
+        "motor_kv": 3800,
+        "thrust_to_weight_milli": 5447,
+        "lipo_telemetry": {
+          "cell_count": 4
+        },
+        "regulatory": {
+          "aircraft_registered": false,
+          "registration_id": null,
+          "fpv_goggles_used": false,
+          "visual_observer_assigned": false
+        }
+      },
+      "python_patch": {
+        "build_name": "diff-micro-3in-4s-los",
+        "bom": {
+          "drone_class": "micro_3_inch",
+          "frame_size_inches": 3.0,
+          "frame_geometry": "true_x"
+        },
+        "powertrain": {
+          "motor_kv": 3800,
+          "lipo_cells": 4,
+          "all_up_weight_grams": 235.0,
+          "max_thrust_per_motor_grams": 320.0
+        },
+        "bench": {
+          "low_esr_capacitor_voltage": 25
+        },
+        "flight_ops": {
+          "aircraft_registered": false,
+          "fpv_goggles_used": false,
+          "visual_observer_present": false
+        }
+      }
+    },
+    {
+      "id": "racing_5in_6s_twr_10_approved",
+      "description": "Racing 5\" 6S com TWR >= 10:1 deve ser aprovado em Rust e Python",
+      "expected": "approved",
+      "rust_patch": {
+        "build_id": "diff-racing-5in-6s",
+        "airframe_class": "racing_5_inch",
+        "flight_profile": "racing",
+        "all_up_weight_grams": 520,
+        "thrust_to_weight_milli": 10769
+      },
+      "python_patch": {
+        "build_name": "diff-racing-5in-6s",
+        "bom": {
+          "drone_class": "racing_5_inch",
+          "frame_geometry": "true_x"
+        },
+        "powertrain": {
+          "all_up_weight_grams": 520.0,
+          "max_thrust_per_motor_grams": 1400.0
+        }
+      }
+    },
+    {
+      "id": "racing_5in_6s_twr_below_10_rejected",
+      "description": "Racing 5\" 6S com TWR < 10:1 deve ser rejeitado em Rust e Python",
+      "expected": "rejected",
+      "rust_patch": {
+        "airframe_class": "racing_5_inch",
+        "flight_profile": "racing",
+        "thrust_to_weight_milli": 6765
+      },
+      "python_patch": {
+        "bom": {
+          "drone_class": "racing_5_inch"
+        }
+      }
+    },
+    {
+      "id": "preflight_zero_sim_hours_rejected",
+      "description": "Horas de simulador zeradas devem ser rejeitadas em Rust e Python",
+      "expected": "rejected",
+      "rust_patch": {
+        "preflight_ops": {
+          "simulator_hours_completed": 0
+        }
+      },
+      "python_patch": {
+        "lipo_preflight": {
+          "simulator_hours_completed": 0.0
+        }
+      }
+    },
+    {
+      "id": "preflight_acro_mode_rejected",
+      "description": "Modo inicial acro deve ser rejeitado em Rust e Python",
+      "expected": "rejected",
+      "rust_patch": {
+        "preflight_ops": {
+          "initial_flight_mode": "acro"
+        }
+      },
+      "python_patch": {
+        "flight_ops": {
+          "initial_flight_mode": "acro"
+        }
+      }
+    },
+    {
+      "id": "preflight_bad_post_crash_rejected",
+      "description": "Sequência pós-queda fora da ordem canônica deve ser rejeitada em Rust e Python",
+      "expected": "rejected",
+      "rust_patch": {
+        "preflight_ops": {
+          "post_crash_sequence": ["inspect", "disarm", "disconnect_lipo"]
+        }
+      },
+      "python_patch": {
+        "flight_ops": {
+          "post_crash_sequence": ["inspect", "disarm", "disconnect_lipo"]
+        }
+      }
+    }
+  ]
+}

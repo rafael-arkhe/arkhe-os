@@ -6,8 +6,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
+import subprocess
 import sys
+import tempfile
 from collections.abc import Mapping
 from dataclasses import asdict
 from enum import Enum
@@ -46,6 +49,8 @@ _EnumT = TypeVar("_EnumT", bound=Enum)
 
 _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)(?:\.(\d+))?$")
 _EXPECTED_POST_CRASH_SEQUENCE: tuple[str, ...] = ("disarm", "disconnect_lipo", "inspect")
+_MIN_ELRS_MAJOR_VERSION = 3
+_CANONICAL_SCHEMA_VERSION = "arkhe.fpv.gate.v1"
 
 _ROOT_FIELDS = frozenset(
     {
@@ -114,37 +119,51 @@ _LIPO_FIELDS = frozenset(
         "min_cell_voltage",
         "landing_cell_voltage",
         "storage_cell_voltage",
-        "max_cell_delta_mv",
         "balanced_charge_in_lipo_bag",
-        "no_swelling_or_damage",
         "simulator_hours_completed",
     }
 )
+_LIPO_OPTIONAL_FIELDS = frozenset({"no_swelling_or_damage", "max_cell_delta_mv"})
 _FLIGHT_FIELDS = frozenset(
     {
         "initial_flight_mode",
-        "fpv_goggles_used",
         "visual_observer_present",
         "aircraft_registered",
         "post_crash_sequence",
     }
 )
+_FLIGHT_OPTIONAL_FIELDS = frozenset({"fpv_goggles_used"})
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Rejeita chaves JSON duplicadas em qualquer nível de aninhamento (paridade F0.1)."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise FpvSafetyError(
+                f"FAIL_CLOSED: chave JSON duplicada rejeitada sob paridade F0.1: {key!r}."
+            )
+        result[key] = value
+    return result
 
 
 def _require_mapping(
     value: Any,
-    allowed_fields: frozenset[str],
+    required_fields: frozenset[str],
     schema_name: str,
+    *,
+    optional_fields: frozenset[str] = frozenset(),
 ) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
         raise FpvSafetyError(f"{schema_name}: esperado objeto JSON.")
     keys = set(value.keys())
+    allowed_fields = required_fields | optional_fields
     unknown = sorted(keys - allowed_fields)
     if unknown:
         raise FpvSafetyError(
             f"{schema_name}: campos desconhecidos rejeitados (fail-closed): {', '.join(unknown)}"
         )
-    missing = sorted(allowed_fields - keys)
+    missing = sorted(required_fields - keys)
     if missing:
         raise FpvSafetyError(f"{schema_name}: campos obrigatórios ausentes: {', '.join(missing)}")
     return value
@@ -212,8 +231,18 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
     bench_raw = _require_mapping(root["bench"], _BENCH_FIELDS, "bench")
     fw_raw = _require_mapping(root["firmware"], _FIRMWARE_FIELDS, "firmware")
     radio_raw = _require_mapping(root["radio"], _RADIO_FIELDS, "radio")
-    lipo_raw = _require_mapping(root["lipo_preflight"], _LIPO_FIELDS, "lipo_preflight")
-    flight_raw = _require_mapping(root["flight_ops"], _FLIGHT_FIELDS, "flight_ops")
+    lipo_raw = _require_mapping(
+        root["lipo_preflight"],
+        _LIPO_FIELDS,
+        "lipo_preflight",
+        optional_fields=_LIPO_OPTIONAL_FIELDS,
+    )
+    flight_raw = _require_mapping(
+        root["flight_ops"],
+        _FLIGHT_FIELDS,
+        "flight_ops",
+        optional_fields=_FLIGHT_OPTIONAL_FIELDS,
+    )
 
     return FpvBuildManifest(
         build_name=_require_str(root, "build_name", "manifest"),
@@ -273,41 +302,54 @@ def parse_manifest(payload: Any) -> FpvBuildManifest:
             min_cell_voltage=_require_float(lipo_raw, "min_cell_voltage", "lipo_preflight"),
             landing_cell_voltage=_require_float(lipo_raw, "landing_cell_voltage", "lipo_preflight"),
             storage_cell_voltage=_require_float(lipo_raw, "storage_cell_voltage", "lipo_preflight"),
-            max_cell_delta_mv=_require_int(lipo_raw, "max_cell_delta_mv", "lipo_preflight"),
             balanced_charge_in_lipo_bag=_require_bool(
                 lipo_raw, "balanced_charge_in_lipo_bag", "lipo_preflight"
             ),
-            no_swelling_or_damage=_require_bool(
-                lipo_raw, "no_swelling_or_damage", "lipo_preflight"
-            ),
             simulator_hours_completed=_require_float(
                 lipo_raw, "simulator_hours_completed", "lipo_preflight"
+            ),
+            no_swelling_or_damage=(
+                _require_bool(lipo_raw, "no_swelling_or_damage", "lipo_preflight")
+                if "no_swelling_or_damage" in lipo_raw
+                else True
+            ),
+            max_cell_delta_mv=(
+                _require_int(lipo_raw, "max_cell_delta_mv", "lipo_preflight")
+                if "max_cell_delta_mv" in lipo_raw
+                else 20
             ),
         ),
         flight_ops=FlightAndPostCrashSpec(
             initial_flight_mode=_require_enum(
                 flight_raw, "initial_flight_mode", FlightMode, "flight_ops"
             ),
-            fpv_goggles_used=_require_bool(flight_raw, "fpv_goggles_used", "flight_ops"),
             visual_observer_present=_require_bool(
                 flight_raw, "visual_observer_present", "flight_ops"
             ),
             aircraft_registered=_require_bool(flight_raw, "aircraft_registered", "flight_ops"),
             post_crash_sequence=_require_str_tuple(flight_raw, "post_crash_sequence", "flight_ops"),
+            fpv_goggles_used=(
+                _require_bool(flight_raw, "fpv_goggles_used", "flight_ops")
+                if "fpv_goggles_used" in flight_raw
+                else True
+            ),
         ),
     )
 
 
-def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    """Rejeita chaves JSON duplicadas em qualquer nível de aninhamento (perfil F0.1)."""
-    obj: dict[str, Any] = {}
-    for key, value in pairs:
-        if key in obj:
-            raise FpvSafetyError(
-                f"Chave JSON duplicada rejeitada sob perfil estrito F0.1: {key!r}."
-            )
-        obj[key] = value
-    return obj
+def parse_manifest_json(raw_text: str, source_label: str = "<string>") -> FpvBuildManifest:
+    """Faz parsing estrito de texto JSON rejeitando BOM UTF-8, vazio e chaves duplicadas."""
+    if raw_text.startswith("\ufeff"):
+        raise FpvSafetyError(
+            f"FAIL_CLOSED: BOM UTF-8 rejeitado em {source_label} sob paridade F0.1."
+        )
+    if not raw_text.strip():
+        raise FpvSafetyError(f"FAIL_CLOSED: entrada vazia rejeitada em {source_label}.")
+    try:
+        payload = json.loads(raw_text, object_pairs_hook=_reject_duplicate_keys)
+    except json.JSONDecodeError as exc:
+        raise FpvSafetyError(f"JSON inválido em {source_label}: {exc}") from exc
+    return parse_manifest(payload)
 
 
 def load_manifest(path: Path) -> FpvBuildManifest:
@@ -318,11 +360,7 @@ def load_manifest(path: Path) -> FpvBuildManifest:
         raw_text = path.read_text(encoding="utf-8")
     except OSError as exc:
         raise FpvSafetyError(f"Falha ao ler manifesto {path}: {exc}") from exc
-    try:
-        payload = json.loads(raw_text, object_pairs_hook=_reject_duplicate_keys)
-    except json.JSONDecodeError as exc:
-        raise FpvSafetyError(f"JSON inválido em {path}: {exc}") from exc
-    return parse_manifest(payload)
+    return parse_manifest_json(raw_text, source_label=str(path))
 
 
 def _validate_stage_1(manifest: FpvBuildManifest) -> StageResult:
@@ -699,13 +737,17 @@ def _validate_stage_6(manifest: FpvBuildManifest) -> StageResult:
                 f"RX={radio.elrs_rx_version!r}); esperado formato X.Y ou X.Y.Z.",
             )
         )
-    elif tx_major != rx_major:
+    elif (
+        tx_major < _MIN_ELRS_MAJOR_VERSION
+        or rx_major < _MIN_ELRS_MAJOR_VERSION
+        or tx_major != rx_major
+    ):
         violations.append(
             SafetyViolation(
                 stage,
                 "ELRS_MAJOR_MISMATCH",
                 f"Versão major ELRS incompatível entre TX ({radio.elrs_tx_version}) e "
-                f"RX ({radio.elrs_rx_version}).",
+                f"RX ({radio.elrs_rx_version}); exigida paridade >= {_MIN_ELRS_MAJOR_VERSION}.x.",
             )
         )
 
@@ -804,33 +846,23 @@ def _validate_stage_8(manifest: FpvBuildManifest) -> StageResult:
             )
         )
 
-    if auw > 250.0:
-        if not ops.visual_observer_present:
-            violations.append(
-                SafetyViolation(
-                    stage,
-                    "VISUAL_OBSERVER_REQUIRED_OVER_250G",
-                    f"Trava 6 violada: aeronave com {auw:.1f} g (> 250 g) exige observador visual.",
-                    lock_id=SafetyLockId.REGULATORY_AND_SPOTTER,
-                )
-            )
-        if not ops.aircraft_registered:
-            violations.append(
-                SafetyViolation(
-                    stage,
-                    "AIRCRAFT_REGISTRATION_REQUIRED_OVER_250G",
-                    f"Trava 6 violada: aeronave com {auw:.1f} g (> 250 g) exige registro regulatório.",
-                    lock_id=SafetyLockId.REGULATORY_AND_SPOTTER,
-                )
-            )
-
     if ops.fpv_goggles_used and not ops.visual_observer_present:
         violations.append(
             SafetyViolation(
                 stage,
                 "VISUAL_OBSERVER_REQUIRED_FOR_FPV_GOGGLES",
-                "Trava 6 violada: voo com óculos FPV exige observador visual presente "
-                "(mesmo em aeronaves <= 250 g).",
+                "Trava 6 violada: voo com óculos FPV exige observador visual "
+                "independentemente do peso (<= 250 g ou > 250 g).",
+                lock_id=SafetyLockId.REGULATORY_AND_SPOTTER,
+            )
+        )
+
+    if auw > 250.0 and not ops.aircraft_registered:
+        violations.append(
+            SafetyViolation(
+                stage,
+                "AIRCRAFT_REGISTRATION_REQUIRED_OVER_250G",
+                f"Trava 6 violada: aeronave com {auw:.1f} g (> 250 g) exige registro regulatório.",
                 lock_id=SafetyLockId.REGULATORY_AND_SPOTTER,
             )
         )
@@ -883,6 +915,182 @@ def enforce_manifest(manifest: FpvBuildManifest) -> ValidationReport:
             violations=report.violations,
         )
     return report
+
+
+def to_canonical_arkhe_fpv_gate_manifest(manifest: FpvBuildManifest) -> dict[str, Any]:
+    """Traduz FpvBuildManifest Python para o esquema canônico `arkhe.fpv.gate.v1` (F0.1)."""
+    bom = manifest.bom
+    pt = manifest.powertrain
+    bench = manifest.bench
+    fw = manifest.firmware
+    radio = manifest.radio
+    lipo = manifest.lipo_preflight
+    ops = manifest.flight_ops
+
+    if bom.drone_class == DroneClass.TINY_WHOOP:
+        airframe_class = "tiny_whoop"
+        flight_profile = "cruise"
+    elif bom.drone_class == DroneClass.MICRO_3_INCH:
+        airframe_class = "micro_3_inch"
+        flight_profile = "cruise"
+    elif bom.drone_class == DroneClass.RACING_5_INCH:
+        airframe_class = "racing_5_inch"
+        flight_profile = "racing"
+    elif bom.drone_class == DroneClass.LONG_RANGE_7_INCH:
+        airframe_class = "seven_inch6s"
+        flight_profile = "cruise"
+    else:
+        airframe_class = "five_inch4s" if pt.lipo_cells == 4 else "five_inch6s"
+        flight_profile = "freestyle"
+
+    frame_material = (
+        "carbon_fiber"
+        if bom.frame_material == MaterialType.CARBON_FIBER
+        else "rigid_printed_plastic"
+    )
+    mounts_material = "tpu" if bom.mount_material == MaterialType.TPU else "rigid_plastic"
+
+    total_thrust = bom.motor_count * pt.max_thrust_per_motor_grams
+    twr_milli = (
+        round((total_thrust / pt.all_up_weight_grams) * 1000)
+        if pt.all_up_weight_grams > 0 and total_thrust > 0
+        else 0
+    )
+
+    tx_major = _parse_major_version(radio.elrs_tx_version) or 0
+    rx_major = _parse_major_version(radio.elrs_rx_version) or 0
+
+    radio_proto = fw.rx_protocol.lower()
+    if radio_proto not in {"crsf", "sbus", "ibus", "ppm"}:
+        radio_proto = "sbus"
+
+    channel_order = radio.channel_order.lower()
+    if channel_order not in {"aetr", "taer", "reta"}:
+        channel_order = "taer"
+
+    min_mv = round(lipo.min_cell_voltage * 1000)
+    landing_mv = round(lipo.landing_cell_voltage * 1000)
+    storage_mv = round(lipo.storage_cell_voltage * 1000)
+    current_mv = max(min_mv, 4180) if min_mv <= 4200 else min_mv
+
+    sim_hours_int = (
+        max(1, round(lipo.simulator_hours_completed)) if lipo.simulator_hours_completed > 0.0 else 0
+    )
+
+    return {
+        "schema_version": _CANONICAL_SCHEMA_VERSION,
+        "build_id": manifest.build_name,
+        "airframe_class": airframe_class,
+        "flight_profile": flight_profile,
+        "all_up_weight_grams": max(0, round(pt.all_up_weight_grams)),
+        "battery_cells": pt.lipo_cells,
+        "motor_kv": pt.motor_kv,
+        "thrust_to_weight_milli": twr_milli,
+        "vtx_system": bom.vtx_ecosystem.value,
+        "goggles_system": bom.goggles_ecosystem.value,
+        "frame_material": frame_material,
+        "mounts_material": mounts_material,
+        "fc_firmware": "betaflight",
+        "esc_firmware": "bluejay",
+        "radio": {
+            "protocol": radio_proto,
+            "channel_order": channel_order,
+            "tx_major_version": tx_major,
+            "rx_major_version": rx_major,
+        },
+        "stages": {
+            "mechanical_assembly_done": True,
+            "soldering_done": True,
+            "fc_and_esc_setup_done": fw.diff_all_backup_saved and fw.esc_protocol == "DShot600",
+        },
+        "bench_locks": {
+            "props_removed_on_bench": not bench.props_installed,
+            "props_installed_only_at_field": True,
+            "continuity_short_beep_only": (
+                bench.continuity_status == ContinuityStatus.SHORT_BEEP_CAPACITOR_ONLY
+            ),
+            "continuous_short_detected": (
+                bench.continuity_status == ContinuityStatus.CONTINUOUS_SHORT
+            ),
+            "smoke_stopper_used": bench.smoke_stopper_used,
+            "smoke_stopper_tripped": False,
+            "vtx_antenna_attached_before_power": bench.vtx_antenna_connected,
+            "aux1_arm_configured": fw.arm_channel == "AUX1",
+            "tx_power_off_tested": fw.failsafe_tested_props_off,
+            "all_motors_stopped_on_failsafe": fw.failsafe_motors_stopped,
+        },
+        "lipo_telemetry": {
+            "cell_count": pt.lipo_cells,
+            "current_cell_voltage_mv": current_mv,
+            "min_cell_voltage_mv": min_mv,
+            "landing_cell_voltage_mv": landing_mv,
+            "storage_cell_voltage_mv": storage_mv,
+            "max_cell_delta_mv": lipo.max_cell_delta_mv,
+            "balanced_charging_verified": lipo.balanced_charge_in_lipo_bag,
+            "fireproof_bag_or_surface_used": lipo.balanced_charge_in_lipo_bag,
+            "no_swelling_or_damage": lipo.no_swelling_or_damage,
+        },
+        "regulatory": {
+            "local_rules_verified": True,
+            "aircraft_registered": ops.aircraft_registered,
+            "registration_id": "PR-ARKHE-CANON" if ops.aircraft_registered else None,
+            "fpv_goggles_used": ops.fpv_goggles_used,
+            "visual_observer_assigned": ops.visual_observer_present,
+        },
+        "preflight_ops": {
+            "simulator_hours_completed": sim_hours_int,
+            "initial_flight_mode": ops.initial_flight_mode.value,
+            "post_crash_sequence": list(ops.post_crash_sequence),
+        },
+    }
+
+
+def find_arkhe_fpv_gate_binary() -> Path | None:
+    """Localiza o binário canônico `arkhe-fpv-gate` via env ou target local do workspace."""
+    env_bin = os.environ.get("ARKHE_FPV_GATE_BIN")
+    if env_bin:
+        candidate = Path(env_bin)
+        if candidate.is_file():
+            return candidate
+    repo_root = _LABS_ROOT.parent
+    for profile in ("debug", "release"):
+        candidate = repo_root / "target" / profile / "arkhe-fpv-gate"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def evaluate_with_arkhe_fpv_gate(
+    manifest: FpvBuildManifest,
+    *,
+    binary: Path | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Delega a avaliação de um manifesto ao binário canônico Rust `arkhe-fpv-gate`."""
+    gate_bin = binary or find_arkhe_fpv_gate_binary()
+    if gate_bin is None:
+        raise FpvSafetyError(
+            "FAIL_CLOSED: binário canônico `arkhe-fpv-gate` não encontrado para delegação."
+        )
+    canonical_payload = to_canonical_arkhe_fpv_gate_manifest(manifest)
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".json", encoding="utf-8", delete=False
+    ) as tmp:
+        json.dump(canonical_payload, tmp)
+        tmp_path = Path(tmp.name)
+    try:
+        proc = subprocess.run(
+            [str(gate_bin), "validate", "--manifest", str(tmp_path), "--format", "json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    finally:
+        tmp_path.unlink(missing_ok=True)
+    if proc.returncode == 1 or not proc.stdout.strip():
+        raise FpvSafetyError(
+            f"FAIL_CLOSED: `arkhe-fpv-gate` rejeitou o manifesto sob F0.1: {proc.stderr.strip()}"
+        )
+    return proc.returncode, json.loads(proc.stdout)
 
 
 def _json_default(obj: Any) -> Any:

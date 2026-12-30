@@ -15,17 +15,16 @@ pub const FPV_GATE_SCHEMA_VERSION: &str = "arkhe.fpv.gate.v1";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FpvAirframeClass {
-    /// Micro quadricóptero com dutos (*tiny whoop*, `< 2.5"`, 1S `10000–30000KV` ou 2S `6000–15000KV`).
-    #[serde(rename = "tiny_whoop")]
+    /// Micro-drone ductado 1S/2S para treino indoor/quintal (`10000–30000KV` 1S, `6000–15000KV` 2S).
     TinyWhoop,
-    /// Micro quadricóptero 3 polegadas (3S `3600–5500KV`, 4S `3000–4500KV` ou 6S `2400–3200KV`).
+    /// Micro-drone 3 polegadas em fibra de carbono (`3S/4S/6S`).
     #[serde(rename = "micro_3_inch")]
     Micro3Inch,
     /// Quadricóptero 5 polegadas alimentado em 6S (`1600–2100KV`).
     FiveInch6s,
     /// Quadricóptero 5 polegadas alimentado em 4S (`2300–2800KV`).
     FiveInch4s,
-    /// Quadricóptero de corrida 5 polegadas (6S `1600–2100KV` ou 4S `2300–2800KV`, empuxo-peso `>= 10:1`).
+    /// Quadricóptero 5 polegadas de corrida (`empuxo-peso >= 10:1`).
     #[serde(rename = "racing_5_inch")]
     Racing5Inch,
     /// Quadricóptero 7 polegadas longo alcance em 6S (`1100–1500KV`, referência `~1300KV`).
@@ -40,11 +39,11 @@ pub enum FpvFlightProfile {
     Cruise,
     /// Voo acrobático/freestyle (`empuxo-peso >= 5:1`).
     Freestyle,
-    /// Voo de corrida (*racing*, `empuxo-peso >= 10:1`).
+    /// Voo de corrida competitiva (`empuxo-peso >= 10:1`).
     Racing,
 }
 
-/// Modo de voo inicial configurado na controladora de voo.
+/// Modo de voo inicial configurado na controladora para o primeiro voo real.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InitialFlightMode {
@@ -216,15 +215,15 @@ pub struct RegulatoryCompliance {
     pub visual_observer_assigned: bool,
 }
 
-/// Evidências de operação de voo, treino em simulador e procedimento pós-queda.
+/// Evidências de pré-voo em simulador, modo de voo inicial e procedimento pós-queda (Etapa 8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct FlightOpsEvidence {
-    /// Tempo acumulado de treino pré-voo em simulador (em minutos, obrigatório `> 0`).
-    pub simulator_minutes_completed: u32,
-    /// Modo de voo inicial configurado para o primeiro voo (obrigatório `angle`).
+pub struct PreflightAndPostCrash {
+    /// Horas inteiras concluídas em simulador FPV antes do primeiro voo real (`> 0`).
+    pub simulator_hours_completed: u32,
+    /// Modo de voo inicial configurado na controladora (obrigatório `angle`).
     pub initial_flight_mode: InitialFlightMode,
-    /// Sequência pós-queda obrigatória (`["disarm", "disconnect_lipo", "inspect"]`).
+    /// Sequência obrigatória pós-queda (`["disarm", "disconnect_lipo", "inspect"]`).
     pub post_crash_sequence: Vec<String>,
 }
 
@@ -242,7 +241,7 @@ pub struct FpvBuildManifest {
     pub flight_profile: FpvFlightProfile,
     /// Peso total pronto para voo (*All-Up Weight*) em gramas (`> 0`).
     pub all_up_weight_grams: u32,
-    /// Contagem de células em série (`S`) especificada para o conjunto.
+    /// Contagem de células em série (`S`) especificada para o conjunto (`1`, `2`, `3`, `4` ou `6`).
     pub battery_cells: u8,
     /// Constante de velocidade do motor em `KV`.
     pub motor_kv: u32,
@@ -270,22 +269,37 @@ pub struct FpvBuildManifest {
     pub lipo_telemetry: LipoTelemetry,
     /// Evidências de conformidade regulatória.
     pub regulatory: RegulatoryCompliance,
-    /// Evidências de treino em simulador, modo inicial `Angle` e procedimento pós-queda.
-    pub flight_ops: FlightOpsEvidence,
+    /// Evidências de simulador, modo inicial e sequência pós-queda (Etapa 8).
+    pub preflight_ops: PreflightAndPostCrash,
 }
 
-/// Identificador canônico de cada uma das 8 etapas do portão FPV.
+/// Identificador canônico de cada uma das 8 etapas do portão FPV (alinhado ao loop `hsLTY1YMqeM`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum FpvStageId {
-    Stage1ArchitectureCompatibility,
-    Stage2MechanicalAssembly,
-    Stage3SolderingAndContinuity,
-    Stage4FirstPowerSmokeStopper,
-    Stage5FirmwareAndEscSetup,
-    Stage6RadioLinkAndChannelOrder,
-    Stage7FailsafeAndLipoVerification,
-    Stage8PreflightAndRegulatoryGate,
+    /// Etapa 1: Missão e Lista de Peças (BOM).
+    #[serde(rename = "stage_1_mission_and_bom")]
+    Stage1MissionAndBom,
+    /// Etapa 2: Classe, Frame, Suportes e Ecossistema de Vídeo.
+    #[serde(rename = "stage_2_frame_and_video")]
+    Stage2FrameAndVideo,
+    /// Etapa 3: Powertrain, KV × LiPo e Razão Empuxo-Peso (TWR).
+    #[serde(rename = "stage_3_powertrain_and_thrust")]
+    Stage3PowertrainAndThrust,
+    /// Etapa 4: Fiação, Soldagem, Bancada, Continuidade e Smoke Stopper.
+    #[serde(rename = "stage_4_bench_safety")]
+    Stage4BenchSafety,
+    /// Etapa 5: Betaflight/FC, ESC e Teste de Failsafe.
+    #[serde(rename = "stage_5_firmware_and_failsafe")]
+    Stage5FirmwareAndFailsafe,
+    /// Etapa 6: EdgeTX, ExpressLRS (CRSF/AETR/paridade major).
+    #[serde(rename = "stage_6_radio_link")]
+    Stage6RadioLink,
+    /// Etapa 7: Segurança e Telemetria LiPo.
+    #[serde(rename = "stage_7_lipo_safety")]
+    Stage7LipoSafety,
+    /// Etapa 8: Pré-voo, Simulador, Regulatório e Sequência Pós-Queda.
+    #[serde(rename = "stage_8_preflight_and_post_crash")]
+    Stage8PreflightAndPostCrash,
 }
 
 /// Identificador canônico de cada uma das 6 travas obrigatórias de segurança FPV.
@@ -379,18 +393,18 @@ pub const MIN_THRUST_TO_WEIGHT_RACING_MILLI: u32 = 10_000;
 pub const REGULATORY_REGISTRATION_THRESHOLD_GRAMS: u32 = 250;
 pub const MIN_ELRS_MAJOR_VERSION: u16 = 3;
 
-/// Sequência pós-queda canônica obrigatória.
+/// Sequência canônica obrigatória pós-queda (Etapa 8).
 pub const EXPECTED_POST_CRASH_SEQUENCE: [&str; 3] = ["disarm", "disconnect_lipo", "inspect"];
 
 const ALL_STAGES: [FpvStageId; 8] = [
-    FpvStageId::Stage1ArchitectureCompatibility,
-    FpvStageId::Stage2MechanicalAssembly,
-    FpvStageId::Stage3SolderingAndContinuity,
-    FpvStageId::Stage4FirstPowerSmokeStopper,
-    FpvStageId::Stage5FirmwareAndEscSetup,
-    FpvStageId::Stage6RadioLinkAndChannelOrder,
-    FpvStageId::Stage7FailsafeAndLipoVerification,
-    FpvStageId::Stage8PreflightAndRegulatoryGate,
+    FpvStageId::Stage1MissionAndBom,
+    FpvStageId::Stage2FrameAndVideo,
+    FpvStageId::Stage3PowertrainAndThrust,
+    FpvStageId::Stage4BenchSafety,
+    FpvStageId::Stage5FirmwareAndFailsafe,
+    FpvStageId::Stage6RadioLink,
+    FpvStageId::Stage7LipoSafety,
+    FpvStageId::Stage8PreflightAndPostCrash,
 ];
 
 const ALL_LOCKS: [SafetyLockId; 6] = [
@@ -403,7 +417,7 @@ const ALL_LOCKS: [SafetyLockId; 6] = [
 ];
 
 impl FpvAirframeClass {
-    /// Retorna a contagem principal de células em série (`S`) esperada para a classe da aeronave.
+    /// Retorna a contagem de células em série (`S`) esperada por padrão para a classe.
     pub const fn expected_battery_cells(self) -> u8 {
         match self {
             Self::TinyWhoop => 1,
@@ -412,42 +426,33 @@ impl FpvAirframeClass {
         }
     }
 
-    /// Retorna todas as contagens de células em série (`S`) homologadas para a classe.
-    pub const fn supported_battery_cells(self) -> &'static [u8] {
-        match self {
-            Self::TinyWhoop => &[1, 2],
-            Self::Micro3Inch => &[3, 4, 6],
-            Self::FiveInch6s | Self::SevenInch6s => &[6],
-            Self::FiveInch4s => &[4],
-            Self::Racing5Inch => &[4, 6],
-        }
+    /// Indica se a contagem de células (`S`) é compatível com a classe da aeronave.
+    pub const fn supports_battery_cells(self, cells: u8) -> bool {
+        self.kv_range_for_cells(cells).is_some()
     }
 
-    /// Retorna a faixa normativa `(min_kv, max_kv)` de motor para a classe e contagem de células.
-    pub const fn kv_range_for_cells(self, battery_cells: u8) -> Option<(u32, u32)> {
-        match (self, battery_cells) {
+    /// Retorna a faixa normativa `(min_kv, max_kv)` para o par `(classe, células S)`.
+    pub const fn kv_range_for_cells(self, cells: u8) -> Option<(u32, u32)> {
+        match (self, cells) {
             (Self::TinyWhoop, 1) => Some((10_000, 30_000)),
             (Self::TinyWhoop, 2) => Some((6_000, 15_000)),
             (Self::Micro3Inch, 3) => Some((3_600, 5_500)),
             (Self::Micro3Inch, 4) => Some((3_000, 4_500)),
             (Self::Micro3Inch, 6) => Some((2_400, 3_200)),
-            (Self::FiveInch6s, 6) => Some((1_600, 2_100)),
             (Self::FiveInch4s, 4) => Some((2_300, 2_800)),
-            (Self::Racing5Inch, 6) => Some((1_600, 2_100)),
+            (Self::FiveInch6s, 6) => Some((1_600, 2_100)),
             (Self::Racing5Inch, 4) => Some((2_300, 2_800)),
+            (Self::Racing5Inch, 6) => Some((1_600, 2_100)),
             (Self::SevenInch6s, 6) => Some((1_100, 1_500)),
             _ => None,
         }
     }
 
-    /// Retorna a faixa normativa principal `(min_kv, max_kv)` de motor para a classe da aeronave.
+    /// Retorna a faixa normativa `(min_kv, max_kv)` para a contagem de células padrão da classe.
     pub const fn kv_range(self) -> (u32, u32) {
-        match self {
-            Self::TinyWhoop => (10_000, 30_000),
-            Self::Micro3Inch => (3_000, 4_500),
-            Self::FiveInch6s | Self::Racing5Inch => (1_600, 2_100),
-            Self::FiveInch4s => (2_300, 2_800),
-            Self::SevenInch6s => (1_100, 1_500),
+        match self.kv_range_for_cells(self.expected_battery_cells()) {
+            Some(range) => range,
+            None => (0, 0),
         }
     }
 
@@ -459,12 +464,9 @@ impl FpvAirframeClass {
         )
     }
 
-    /// Indica se a classe proíbe frame estrutural em plástico rígido impresso em 3D (`>= 5"`).
-    pub const fn forbids_rigid_printed_frame(self) -> bool {
-        matches!(
-            self,
-            Self::FiveInch6s | Self::FiveInch4s | Self::Racing5Inch | Self::SevenInch6s
-        )
+    /// Indica se a classe exige frame rígido estrutural (não-ductado) e suportes em TPU.
+    pub const fn requires_structural_frame_and_tpu(self) -> bool {
+        !matches!(self, Self::TinyWhoop)
     }
 }
 
@@ -572,7 +574,7 @@ fn push_violation(
 }
 
 fn evaluate_stage_1(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolation>) {
-    let stage = FpvStageId::Stage1ArchitectureCompatibility;
+    let stage = FpvStageId::Stage1MissionAndBom;
 
     if manifest.schema_version != FPV_GATE_SCHEMA_VERSION {
         push_violation(
@@ -606,6 +608,74 @@ fn evaluate_stage_1(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             "Peso total `all_up_weight_grams` deve ser maior que zero.",
         );
     }
+}
+
+fn evaluate_stage_2(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolation>) {
+    let stage = FpvStageId::Stage2FrameAndVideo;
+
+    if manifest.vtx_system != manifest.goggles_system {
+        push_violation(
+            violations,
+            "FPV_VIDEO_SYSTEM_MISMATCH",
+            stage,
+            None,
+            format!(
+                "Sistema de vídeo incompatível: VTX `{:?}` e óculos `{:?}` não são intercambiáveis.",
+                manifest.vtx_system, manifest.goggles_system
+            ),
+        );
+    }
+
+    if manifest.airframe_class.is_five_inch()
+        && manifest.frame_material == FrameMaterial::RigidPrintedPlastic
+    {
+        push_violation(
+            violations,
+            "FPV_RIGID_PLASTIC_5INCH_FRAME_FORBIDDEN",
+            stage,
+            None,
+            "Frame estrutural de 5 polegadas não pode ser impresso em plástico rígido (risco de ressonância mecânica).",
+        );
+    } else if manifest.airframe_class.requires_structural_frame_and_tpu()
+        && manifest.frame_material == FrameMaterial::RigidPrintedPlastic
+    {
+        push_violation(
+            violations,
+            "FPV_FRAME_STRUCTURAL_MATERIAL_FORBIDDEN",
+            stage,
+            None,
+            format!(
+                "Classe `{:?}` não admite frame estrutural em plástico rígido impresso.",
+                manifest.airframe_class
+            ),
+        );
+    }
+
+    if manifest.airframe_class.requires_structural_frame_and_tpu()
+        && manifest.mounts_material == MountMaterial::RigidPlastic
+    {
+        push_violation(
+            violations,
+            "FPV_MOUNTS_MATERIAL_MUST_BE_TPU",
+            stage,
+            None,
+            "Suportes impressos em 3D (câmera/antena) devem utilizar TPU, nunca plástico rígido.",
+        );
+    }
+
+    if !manifest.stages.mechanical_assembly_done {
+        push_violation(
+            violations,
+            "FPV_STAGE2_MECHANICAL_INCOMPLETE",
+            stage,
+            None,
+            "Etapa 2 (classe, frame, vídeo e montagem mecânica) não foi concluída.",
+        );
+    }
+}
+
+fn evaluate_stage_3(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolation>) {
+    let stage = FpvStageId::Stage3PowertrainAndThrust;
 
     match manifest
         .airframe_class
@@ -618,10 +688,8 @@ fn evaluate_stage_1(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
                 stage,
                 None,
                 format!(
-                    "Contagem de células `{}`S incompatível com a classe `{:?}` (suportado: `{:?}`S).",
-                    manifest.battery_cells,
-                    manifest.airframe_class,
-                    manifest.airframe_class.supported_battery_cells()
+                    "Contagem de células `{}`S incompatível com a classe `{:?}`.",
+                    manifest.battery_cells, manifest.airframe_class
                 ),
             );
         }
@@ -659,58 +727,23 @@ fn evaluate_stage_1(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             stage,
             None,
             format!(
-                "Razão empuxo-peso `{}m` abaixo do mínimo `{min_tw}m` para classe `{:?}` e perfil `{:?}`.",
+                "Razão empuxo-peso `{}m` abaixo do mínimo `{min_tw}m` para classe `{:?}` / perfil `{:?}`.",
                 manifest.thrust_to_weight_milli, manifest.airframe_class, manifest.flight_profile
             ),
         );
     }
-
-    if manifest.vtx_system != manifest.goggles_system {
-        push_violation(
-            violations,
-            "FPV_VIDEO_SYSTEM_MISMATCH",
-            stage,
-            None,
-            format!(
-                "Sistema de vídeo incompatível: VTX `{:?}` e óculos `{:?}` não são intercambiáveis.",
-                manifest.vtx_system, manifest.goggles_system
-            ),
-        );
-    }
-
-    if manifest.airframe_class.forbids_rigid_printed_frame()
-        && manifest.frame_material == FrameMaterial::RigidPrintedPlastic
-    {
-        push_violation(
-            violations,
-            "FPV_RIGID_PLASTIC_5INCH_FRAME_FORBIDDEN",
-            stage,
-            None,
-            "Frame estrutural >= 5 polegadas não pode ser impresso em plástico rígido (risco de ressonância mecânica).",
-        );
-    }
-
-    if manifest.mounts_material == MountMaterial::RigidPlastic {
-        push_violation(
-            violations,
-            "FPV_MOUNTS_MATERIAL_MUST_BE_TPU",
-            stage,
-            None,
-            "Suportes impressos em 3D (câmera/antena) devem utilizar TPU, nunca plástico rígido.",
-        );
-    }
 }
 
-fn evaluate_stage_2(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolation>) {
-    let stage = FpvStageId::Stage2MechanicalAssembly;
+fn evaluate_stage_4(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolation>) {
+    let stage = FpvStageId::Stage4BenchSafety;
 
-    if !manifest.stages.mechanical_assembly_done {
+    if !manifest.stages.soldering_done {
         push_violation(
             violations,
-            "FPV_STAGE2_MECHANICAL_INCOMPLETE",
+            "FPV_STAGE4_SOLDERING_INCOMPLETE",
             stage,
             None,
-            "Etapa 2 (montagem mecânica e isolamento estrutural) não foi concluída.",
+            "Etapa 4 (fiação, soldagem e inspeção visual) não foi concluída.",
         );
     }
 
@@ -721,20 +754,6 @@ fn evaluate_stage_2(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             stage,
             Some(SafetyLockId::L1PropsLast),
             "Trava L1 violada: hélices devem permanecer removidas durante toda a montagem e bancada.",
-        );
-    }
-}
-
-fn evaluate_stage_3(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolation>) {
-    let stage = FpvStageId::Stage3SolderingAndContinuity;
-
-    if !manifest.stages.soldering_done {
-        push_violation(
-            violations,
-            "FPV_STAGE3_SOLDERING_INCOMPLETE",
-            stage,
-            None,
-            "Etapa 3 (soldagem e inspeção visual) não foi concluída.",
         );
     }
 
@@ -757,20 +776,6 @@ fn evaluate_stage_3(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             "Trava L2 violada: curto-circuito contínuo detectado nos pads da bateria.",
         );
     }
-}
-
-fn evaluate_stage_4(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolation>) {
-    let stage = FpvStageId::Stage4FirstPowerSmokeStopper;
-
-    if !manifest.bench_locks.vtx_antenna_attached_before_power {
-        push_violation(
-            violations,
-            "FPV_LOCK_L3_VTX_WITHOUT_ANTENNA",
-            stage,
-            Some(SafetyLockId::L3VtxAntennaAttached),
-            "Trava L3 violada: nunca energizar o VTX sem antena conectada (risco de queima imediata de RF).",
-        );
-    }
 
     if !manifest.bench_locks.smoke_stopper_used {
         push_violation(
@@ -791,10 +796,20 @@ fn evaluate_stage_4(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             "Trava L2 violada: o smoke stopper desarmou durante a primeira energização.",
         );
     }
+
+    if !manifest.bench_locks.vtx_antenna_attached_before_power {
+        push_violation(
+            violations,
+            "FPV_LOCK_L3_VTX_WITHOUT_ANTENNA",
+            stage,
+            Some(SafetyLockId::L3VtxAntennaAttached),
+            "Trava L3 violada: nunca energizar o VTX sem antena conectada (risco de queima imediata de RF).",
+        );
+    }
 }
 
 fn evaluate_stage_5(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolation>) {
-    let stage = FpvStageId::Stage5FirmwareAndEscSetup;
+    let stage = FpvStageId::Stage5FirmwareAndFailsafe;
 
     if !manifest.stages.fc_and_esc_setup_done {
         push_violation(
@@ -815,10 +830,51 @@ fn evaluate_stage_5(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             "Trava L1 violada: nunca testar motores ou configurar ESC/Betaflight com hélices instaladas.",
         );
     }
+
+    // Trava L4 — Teste de Failsafe obrigatório
+    if !manifest.bench_locks.aux1_arm_configured {
+        push_violation(
+            violations,
+            "FPV_LOCK_L4_AUX1_ARM_MISSING",
+            stage,
+            Some(SafetyLockId::L4FailsafeVerified),
+            "Trava L4 violada: chave `AUX1` para armar/desarmar não foi configurada.",
+        );
+    }
+
+    if !manifest.bench_locks.props_removed_on_bench {
+        push_violation(
+            violations,
+            "FPV_LOCK_L4_FAILSAFE_WITH_PROPS",
+            stage,
+            Some(SafetyLockId::L4FailsafeVerified),
+            "Trava L4 violada: o teste de failsafe exige hélices removidas em bancada.",
+        );
+    }
+
+    if !manifest.bench_locks.tx_power_off_tested {
+        push_violation(
+            violations,
+            "FPV_LOCK_L4_TX_POWER_OFF_NOT_TESTED",
+            stage,
+            Some(SafetyLockId::L4FailsafeVerified),
+            "Trava L4 violada: teste de desligamento do rádio (failsafe) não foi executado.",
+        );
+    }
+
+    if !manifest.bench_locks.all_motors_stopped_on_failsafe {
+        push_violation(
+            violations,
+            "FPV_LOCK_L4_MOTORS_DID_NOT_STOP",
+            stage,
+            Some(SafetyLockId::L4FailsafeVerified),
+            "Trava L4 violada: nem todos os motores pararam imediatamente ao acionar o failsafe.",
+        );
+    }
 }
 
 fn evaluate_stage_6(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolation>) {
-    let stage = FpvStageId::Stage6RadioLinkAndChannelOrder;
+    let stage = FpvStageId::Stage6RadioLink;
 
     if manifest.radio.protocol != RadioProtocol::Crsf {
         push_violation(
@@ -861,51 +917,10 @@ fn evaluate_stage_6(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             ),
         );
     }
-
-    if !manifest.bench_locks.aux1_arm_configured {
-        push_violation(
-            violations,
-            "FPV_LOCK_L4_AUX1_ARM_MISSING",
-            stage,
-            Some(SafetyLockId::L4FailsafeVerified),
-            "Trava L4 violada: chave `AUX1` para armar/desarmar não foi configurada.",
-        );
-    }
 }
 
 fn evaluate_stage_7(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolation>) {
-    let stage = FpvStageId::Stage7FailsafeAndLipoVerification;
-
-    // Trava L4 — Teste de Failsafe obrigatório
-    if !manifest.bench_locks.props_removed_on_bench {
-        push_violation(
-            violations,
-            "FPV_LOCK_L4_FAILSAFE_WITH_PROPS",
-            stage,
-            Some(SafetyLockId::L4FailsafeVerified),
-            "Trava L4 violada: o teste de failsafe exige hélices removidas em bancada.",
-        );
-    }
-
-    if !manifest.bench_locks.tx_power_off_tested {
-        push_violation(
-            violations,
-            "FPV_LOCK_L4_TX_POWER_OFF_NOT_TESTED",
-            stage,
-            Some(SafetyLockId::L4FailsafeVerified),
-            "Trava L4 violada: teste de desligamento do rádio (failsafe) não foi executado.",
-        );
-    }
-
-    if !manifest.bench_locks.all_motors_stopped_on_failsafe {
-        push_violation(
-            violations,
-            "FPV_LOCK_L4_MOTORS_DID_NOT_STOP",
-            stage,
-            Some(SafetyLockId::L4FailsafeVerified),
-            "Trava L4 violada: nem todos os motores pararam imediatamente ao acionar o failsafe.",
-        );
-    }
+    let stage = FpvStageId::Stage7LipoSafety;
 
     // Trava L5 — Segurança e faixas de telemetria LiPo
     let lipo = &manifest.lipo_telemetry;
@@ -1022,7 +1037,7 @@ fn evaluate_stage_7(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
 }
 
 fn evaluate_stage_8(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolation>) {
-    let stage = FpvStageId::Stage8PreflightAndRegulatoryGate;
+    let stage = FpvStageId::Stage8PreflightAndPostCrash;
     let had_prior_violation = !violations.is_empty();
 
     if !manifest.bench_locks.props_installed_only_at_field {
@@ -1071,50 +1086,50 @@ fn evaluate_stage_8(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             "FPV_LOCK_L6_VISUAL_OBSERVER_REQUIRED",
             stage,
             Some(SafetyLockId::L6RegulatoryCompliance),
-            "Trava L6 violada: voo com óculos FPV exige observador visual designado.",
+            "Trava L6 violada: voo com óculos FPV exige observador visual designado independentemente do peso.",
         );
     }
 
-    if manifest.flight_ops.simulator_minutes_completed == 0 {
+    if manifest.preflight_ops.simulator_hours_completed == 0 {
         push_violation(
             violations,
-            "FPV_STAGE8_SIMULATOR_PREFLIGHT_REQUIRED",
+            "FPV_STAGE8_SIMULATOR_HOURS_REQUIRED",
             stage,
             None,
-            "Etapa 8 reprovada: treino pré-voo em simulador (> 0 min) é obrigatório antes do primeiro voo real.",
+            "Etapa 8 violada: treino pré-voo em simulador (`simulator_hours_completed > 0`) é obrigatório.",
         );
     }
 
-    if manifest.flight_ops.initial_flight_mode != InitialFlightMode::Angle {
+    if manifest.preflight_ops.initial_flight_mode != InitialFlightMode::Angle {
         push_violation(
             violations,
             "FPV_STAGE8_INITIAL_FLIGHT_MODE_NOT_ANGLE",
             stage,
             None,
             format!(
-                "Etapa 8 reprovada: primeiro voo exige modo inicial `angle` (informado `{:?}`).",
-                manifest.flight_ops.initial_flight_mode
+                "Etapa 8 violada: primeiro voo exige modo inicial `angle` (informado `{:?}`).",
+                manifest.preflight_ops.initial_flight_mode
             ),
         );
     }
 
-    let post_crash_matches = manifest.flight_ops.post_crash_sequence.len()
+    let post_crash_valid = manifest.preflight_ops.post_crash_sequence.len()
         == EXPECTED_POST_CRASH_SEQUENCE.len()
         && manifest
-            .flight_ops
+            .preflight_ops
             .post_crash_sequence
             .iter()
             .zip(EXPECTED_POST_CRASH_SEQUENCE.iter())
             .all(|(actual, expected)| actual == expected);
-    if !post_crash_matches {
+    if !post_crash_valid {
         push_violation(
             violations,
             "FPV_STAGE8_POST_CRASH_SEQUENCE_INVALID",
             stage,
             None,
             format!(
-                "Etapa 8 reprovada: sequência pós-queda obrigatória é `{EXPECTED_POST_CRASH_SEQUENCE:?}` (informado `{:?}`).",
-                manifest.flight_ops.post_crash_sequence
+                "Etapa 8 violada: sequência pós-queda obrigatória é `[\"disarm\", \"disconnect_lipo\", \"inspect\"]` (informado `{:?}`).",
+                manifest.preflight_ops.post_crash_sequence
             ),
         );
     }

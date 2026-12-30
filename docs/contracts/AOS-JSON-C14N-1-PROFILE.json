@@ -22,7 +22,13 @@
     "rationale": "USF-CANON-1 auto-normaliza NFC para consumidores legados; AOS-JSON-C14N-1 rejeita fail-closed qualquer string não-NFC (REJECTED_NON_NFC_STRING) em módulo dedicado."
   },
   "unicode_policy": {
-    "pinned_version": "18.0.0",
+    "pinned_version": {
+      "rust_embedded": "18.0.0",
+      "common_cross_language": "15.0.0",
+      "original_spec": "18.0.0",
+      "adr_ref": "ADR-AOS-C14N-001",
+      "governance_status": "AMENDMENT_PROPOSED_PENDING_GOVERNANCE_APPROVAL"
+    },
     "normalization_form": "NFC",
     "enforcement_mode": "REJECT_NON_NFC_NEVER_AUTO_NORMALIZE",
     "rejection_code": "REJECTED_NON_NFC_STRING",
@@ -467,8 +473,8 @@
   },
   "blockers_status": {
     "C14N-B01": {
-      "status": "CLOSED_VERIFIED",
-      "summary": "Unicode 18.0.0 NFC pinado (unicode-normalization 0.1.26, asserção em tempo de compilação e SHA-256 auditado)."
+      "status": "PENDING_GOVERNANCE_APPROVAL_ADR_AOS_C14N_001",
+      "summary": "Rust pinado em Unicode 18.0.0 (unicode-normalization =0.1.26) e versão comum cross-language 15.0.0 sob emenda ADR-AOS-C14N-001; fechamento pendente de aprovação explícita de governança contratual."
     },
     "C14N-B02": {
       "status": "CLOSED_VERIFIED",
@@ -511,8 +517,8 @@
       "summary": "Enum fechado signature_profile (ED25519, ML_DSA_65, HYBRID_ED25519_ML_DSA_65) e referências reconciliados."
     },
     "C14N-B12": {
-      "status": "UNLOCKED_FIXTURE_GENERATION_AUTHORIZED",
-      "summary": "Bloqueio removido após fechamento verificado de C14N-B01..B11 em Rust e Python."
+      "status": "BLOCKED_PENDING_GOVERNANCE_AND_S9",
+      "summary": "Bloqueado (epistemic_state.fixture_generation = NOT_AUTHORIZED) até aprovação de governança da ADR-AOS-C14N-001 (C14N-B01) e liberação do Gate S9."
     }
   },
   "epistemic_state": {

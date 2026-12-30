@@ -878,9 +878,87 @@ pub fn validate_aos_json_c14n_1_profile_contract(raw: &str) -> Result<Value, Aos
         Ok(())
     };
     check_str("/profile_id", AOS_JSON_C14N_1_PROFILE_ID)?;
-    check_str("/unicode_policy/pinned_version", "18.0.0")?;
+    check_str("/unicode_policy/pinned_version/rust_embedded", "18.0.0")?;
+    check_str(
+        "/unicode_policy/pinned_version/common_cross_language",
+        "15.0.0",
+    )?;
+    check_str("/unicode_policy/pinned_version/original_spec", "18.0.0")?;
+    check_str("/unicode_policy/pinned_version/adr_ref", "ADR-AOS-C14N-001")?;
     check_str("/unicode_policy/normalization_form", "NFC")?;
     check_str("/unicode_policy/rejection_code", "REJECTED_NON_NFC_STRING")?;
+
+    let req_str = |ptr: &str| -> Result<&str, AosJsonC14nError> {
+        doc.pointer(ptr).and_then(Value::as_str).ok_or_else(|| {
+            AosJsonC14nError::ContractValidationFailure {
+                detail: format!("campo obrigatório '{ptr}' ausente ou não string"),
+            }
+        })
+    };
+
+    let common_ver = req_str("/unicode_policy/pinned_version/common_cross_language")?;
+    let rust_embedded_ver = req_str("/unicode_policy/pinned_version/rust_embedded")?;
+    let pinned_gov_status = req_str("/unicode_policy/pinned_version/governance_status")?;
+    let top_unicode_ver = req_str("/unicode_version")?;
+    let rust_lib_embedded = req_str("/unicode_policy/rust_library/embedded_unicode_version")?;
+    let adr_common_ver = req_str("/adr/pinned_common_unicode_version")?;
+    let adr_gov_status = req_str("/adr/governance_status")?;
+
+    if top_unicode_ver != common_ver || adr_common_ver != common_ver {
+        return Err(AosJsonC14nError::ContractValidationFailure {
+            detail: format!(
+                "divergência de versão Unicode comum: unicode_version='{top_unicode_ver}', adr.pinned_common_unicode_version='{adr_common_ver}', unicode_policy.pinned_version.common_cross_language='{common_ver}'"
+            ),
+        });
+    }
+    if rust_lib_embedded != rust_embedded_ver {
+        return Err(AosJsonC14nError::ContractValidationFailure {
+            detail: format!(
+                "divergência de versão Unicode Rust embutida: rust_library.embedded_unicode_version='{rust_lib_embedded}', unicode_policy.pinned_version.rust_embedded='{rust_embedded_ver}'"
+            ),
+        });
+    }
+    if pinned_gov_status != adr_gov_status {
+        return Err(AosJsonC14nError::ContractValidationFailure {
+            detail: format!(
+                "divergência de governance_status: unicode_policy.pinned_version.governance_status='{pinned_gov_status}', adr.governance_status='{adr_gov_status}'"
+            ),
+        });
+    }
+
+    let b01_status = req_str("/blockers_status/C14N-B01/status")?;
+    let b12_status = req_str("/blockers_status/C14N-B12/status")?;
+    let fixture_generation = req_str("/epistemic_state/fixture_generation")?;
+    let freeze_state = req_str("/epistemic_state/freeze")?;
+
+    if fixture_generation == "NOT_AUTHORIZED"
+        && (b12_status.contains("UNLOCKED")
+            || b12_status.contains("AUTHORIZED")
+            || !b12_status.starts_with("BLOCKED_"))
+    {
+        return Err(AosJsonC14nError::ContractValidationFailure {
+            detail: format!(
+                "contradição fail-closed: blockers_status.C14N-B12.status='{b12_status}' diverge de epistemic_state.fixture_generation='{fixture_generation}'"
+            ),
+        });
+    }
+
+    if adr_gov_status.contains("PENDING") {
+        if b01_status == "CLOSED_VERIFIED" || !b01_status.contains("PENDING") {
+            return Err(AosJsonC14nError::ContractValidationFailure {
+                detail: format!(
+                    "contradição fail-closed: blockers_status.C14N-B01.status='{b01_status}' não pode constar como fechado enquanto adr.governance_status='{adr_gov_status}'"
+                ),
+            });
+        }
+        if fixture_generation != "NOT_AUTHORIZED" || freeze_state != "NOT_AUTHORIZED" {
+            return Err(AosJsonC14nError::ContractValidationFailure {
+                detail: format!(
+                    "contradição fail-closed: fixture_generation='{fixture_generation}' e freeze='{freeze_state}' devem permanecer NOT_AUTHORIZED enquanto adr.governance_status='{adr_gov_status}'"
+                ),
+            });
+        }
+    }
     check_str(
         "/signature_preimage_framing/domain_ascii",
         AOS_UCF_ADAPTER_MANIFEST_DOMAIN,

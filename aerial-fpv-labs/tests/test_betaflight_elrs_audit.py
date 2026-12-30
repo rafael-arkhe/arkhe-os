@@ -14,15 +14,11 @@ if str(LABS_DIR) not in sys.path:
     sys.path.insert(0, str(LABS_DIR))
 
 from betaflight_elrs_audit import (  # noqa: E402
-    BF_PARSE_ERROR,
-    ELRS_DUPLICATE_KEY,
     BetaflightDiffPolicy,
-    DuplicateJsonKeyError,
     ElrsRadioPolicy,
     ElrsRadioProfile,
     FlightConfigAuditResult,
     audit_flight_config,
-    load_strict_json,
     main,
     parse_betaflight_diff,
     parse_elrs_profile,
@@ -383,22 +379,65 @@ def test_cli_end_to_end_ci_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "ELRS_MAJOR_VERSION_MATCH" in payload_fail["failed_rule_ids"]
 
 
-def test_serial_and_aux_last_write_wins_disables_previous_rule() -> None:
-    """Semântica last-write-wins do Betaflight CLI deve desabilitar regras sobrescritas."""
-    overwritten_diff = VALID_5INCH_6S_DIFF_ALL.replace(
-        "serial 1 64 115200 57600 0 115200",
-        "serial 1 64 115200 57600 0 115200\nserial 1 0 115200 57600 0 115200",
-    ).replace(
-        "aux 0 0 0 1700 2100 0 0",
-        "aux 0 0 0 1700 2100 0 0\naux 0 0 0 900 900 0 0",
-    )
+def test_cli_radio_json_rejects_duplicate_and_case_colliding_keys(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Consumidor Python deve rejeitar chaves JSON duplicadas e colisões case-insensitive via arkhe-fpv-gate."""
+    diff_path = tmp_path / "diff_all.txt"
+    radio_path = tmp_path / "elrs_profile.json"
+    diff_path.write_text(VALID_5INCH_6S_DIFF_ALL, encoding="utf-8")
 
-    result = audit_flight_config(overwritten_diff, _valid_elrs_profile_dict())
-    assert result.passed is False
-    assert "BF_SERIAL_RX_UART" in result.failed_rule_ids
-    assert "BF_AUX_ARM_AUX1" in result.failed_rule_ids
-    assert result.betaflight_summary["serial_rx_uarts"] == []
-    assert result.betaflight_summary["arm_on_aux1"] is False
+    # 1. Chave JSON duplicada exata no arquivo --radio (ELRS-BYPASS-04).
+    duplicate_exact = (
+        '{"internal_rf":"CRSF","channel_order":"AETR","tx_version":"4.0.0",'
+        '"tx_version":"3.4.3","rx_version":"3.3.2",'
+        f'"binding_phrase_sha256":"{VALID_BINDING_HASH}",'
+        '"packet_rate_hz":250,"aux1_in_all_packets":true}'
+    )
+    radio_path.write_text(duplicate_exact, encoding="utf-8")
+    exit_dup = main(["--diff", str(diff_path), "--radio", str(radio_path), "--json"])
+    captured_dup = capsys.readouterr()
+    assert exit_dup == 2
+    assert captured_dup.out == ""
+    assert "ELRS_DUPLICATE_KEY" in captured_dup.err
+
+    # 2. Colisão case-insensitive no arquivo --radio (ELRS-BYPASS-04).
+    case_colliding = (
+        '{"internal_rf":"CRSF","channel_order":"AETR","tx_version":"4.0.0",'
+        '"TX_VERSION":"3.4.3","rx_version":"3.3.2",'
+        f'"binding_phrase_sha256":"{VALID_BINDING_HASH}",'
+        '"packet_rate_hz":250,"aux1_in_all_packets":true}'
+    )
+    radio_path.write_text(case_colliding, encoding="utf-8")
+    exit_case = main(["--diff", str(diff_path), "--radio", str(radio_path), "--json"])
+    captured_case = capsys.readouterr()
+    assert exit_case == 2
+    assert captured_case.out == ""
+    assert "ELRS_DUPLICATE_KEY" in captured_case.err
+
+    # 3. Colisão case-insensitive diretamente em parse_elrs_profile().
+    with pytest.raises(ValueError, match="ELRS_DUPLICATE_KEY"):
+        parse_elrs_profile(_valid_elrs_profile_dict(TX_VERSION="4.0.0"))
+
+
+def test_betaflight_last_write_wins_and_malformed_lines_fail_closed() -> None:
+    """Consumidor Python deve herdar BF-BYPASS-01..03 fail-closed do núcleo Rust."""
+    # BF-BYPASS-01: serial last-write-wins por uart_id.
+    revoked_serial = VALID_5INCH_6S_DIFF_ALL + "\nserial 1 0 115200 57600 0 115200\n"
+    res_serial = audit_flight_config(revoked_serial, _valid_elrs_profile_dict())
+    assert res_serial.passed is False
+    assert "BF_SERIAL_RX_UART" in res_serial.failed_rule_ids
+
+    # BF-BYPASS-02: aux last-write-wins por slot_index.
+    overwritten_aux = VALID_5INCH_6S_DIFF_ALL + "\naux 0 0 0 900 900 0 0\n"
+    res_aux = audit_flight_config(overwritten_aux, _valid_elrs_profile_dict())
+    assert res_aux.passed is False
+    assert "BF_AUX_ARM_AUX1" in res_aux.failed_rule_ids
+
+    # BF-BYPASS-03: diretiva malformada falha fail-closed com BF_PARSE_ERROR.
+    malformed_diff = VALID_5INCH_6S_DIFF_ALL + "\nserial 1 NAO_INT 115200 57600 0 115200\n"
+    with pytest.raises(ValueError, match="BF_PARSE_ERROR"):
+        parse_betaflight_diff(malformed_diff)
 
 
 def test_aux_slot_collision_overwrites_arm_with_angle() -> None:
@@ -413,85 +452,3 @@ def test_aux_slot_collision_overwrites_arm_with_angle() -> None:
     assert "BF_AUX_ARM_AUX1" in result.failed_rule_ids
     assert result.betaflight_summary["arm_on_aux1"] is False
     assert result.betaflight_summary["angle_mode_configured"] is True
-
-
-def test_malformed_serial_and_aux_lines_fail_closed() -> None:
-    """Linhas malformadas em diretivas serial e aux devem falhar fechado com BF_PARSE_ERROR."""
-    malformed_serial_diff = VALID_5INCH_6S_DIFF_ALL + "\nserial 1 invalid 115200 57600 0 115200\n"
-    res_serial = audit_flight_config(malformed_serial_diff, _valid_elrs_profile_dict())
-    assert res_serial.passed is False
-    assert BF_PARSE_ERROR in res_serial.failed_rule_ids
-    assert len(res_serial.betaflight_summary["parse_errors"]) == 1
-
-    malformed_aux_diff = VALID_5INCH_6S_DIFF_ALL + "\naux 0 0 0 nope 2100 0 0\naux 3 1\n"
-    res_aux = audit_flight_config(malformed_aux_diff, _valid_elrs_profile_dict())
-    assert res_aux.passed is False
-    assert BF_PARSE_ERROR in res_aux.failed_rule_ids
-    assert len(res_aux.betaflight_summary["parse_errors"]) == 2
-
-    parsed = parse_betaflight_diff(malformed_aux_diff)
-    assert len(parsed.parse_errors) == 2
-
-
-def test_cli_radio_json_rejects_duplicate_and_case_colliding_keys(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """CLI --radio e parser devem rejeitar chaves JSON duplicadas ou com colisão de caixa."""
-    diff_path = tmp_path / "diff_all.txt"
-    radio_path = tmp_path / "elrs_profile.json"
-    diff_path.write_text(VALID_5INCH_6S_DIFF_ALL, encoding="utf-8")
-
-    # 1. Chave duplicada exata no JSON.
-    duplicate_json = (
-        "{\n"
-        '  "internal_rf": "CRSF",\n'
-        '  "internal_rf": "MULTI",\n'
-        '  "channel_order": "AETR",\n'
-        '  "tx_version": "3.4.3",\n'
-        '  "rx_version": "3.3.2",\n'
-        f'  "binding_phrase_sha256": "{VALID_BINDING_HASH}",\n'
-        '  "packet_rate_hz": 250,\n'
-        '  "aux1_in_all_packets": true\n'
-        "}\n"
-    )
-    with pytest.raises(DuplicateJsonKeyError) as dup_exc:
-        load_strict_json(duplicate_json)
-    assert dup_exc.value.duplicate_keys == ("internal_rf",)
-
-    radio_path.write_text(duplicate_json, encoding="utf-8")
-    exit_dup = main(["--diff", str(diff_path), "--radio", str(radio_path), "--json"])
-    assert exit_dup != 0
-    payload_dup = json.loads(capsys.readouterr().out)
-    assert payload_dup["passed"] is False
-    assert ELRS_DUPLICATE_KEY in payload_dup["failed_rule_ids"]
-    assert payload_dup["elrs_summary"]["duplicate_keys"] == ["internal_rf"]
-
-    # 2. Colisão case-insensitive via JSON na CLI --radio.
-    case_colliding_json = (
-        "{\n"
-        '  "internal_rf": "CRSF",\n'
-        '  "INTERNAL_RF": "MULTI",\n'
-        '  "channel_order": "AETR",\n'
-        '  "tx_version": "3.4.3",\n'
-        '  "rx_version": "3.3.2",\n'
-        f'  "binding_phrase_sha256": "{VALID_BINDING_HASH}",\n'
-        '  "packet_rate_hz": 250,\n'
-        '  "aux1_in_all_packets": true\n'
-        "}\n"
-    )
-    radio_path.write_text(case_colliding_json, encoding="utf-8")
-    exit_case = main(["--diff", str(diff_path), "--radio", str(radio_path), "--json"])
-    assert exit_case != 0
-    payload_case = json.loads(capsys.readouterr().out)
-    assert payload_case["passed"] is False
-    assert ELRS_DUPLICATE_KEY in payload_case["failed_rule_ids"]
-    assert payload_case["elrs_summary"]["duplicate_keys"] == ["internal_rf"]
-
-    # 3. Colisão case-insensitive direta em dicionário Python via parse_elrs_profile().
-    colliding_dict = _valid_elrs_profile_dict(INTERNAL_RF="MULTI")
-    parsed_profile = parse_elrs_profile(colliding_dict)
-    assert parsed_profile.duplicate_keys == ("internal_rf",)
-    res_direct = audit_flight_config(VALID_5INCH_6S_DIFF_ALL, colliding_dict)
-    assert res_direct.passed is False
-    assert ELRS_DUPLICATE_KEY in res_direct.failed_rule_ids

@@ -891,128 +891,224 @@ fn enforces_adversarial_c14n_invariants() {
     );
 }
 
-/// Paridade cross-language Rust + Python (`C14N-B10`):
-/// executa verificação independente em Python (`unicodedata` + `hashlib` + `json`)
-/// e exige igualdade byte-a-byte no digest da tabela NFC, nos vetores `C14N-V01..V08`,
-/// na rejeição de NFD e no preimage de 103 bytes.
+/// Paridade cross-language Rust + Python (`C14N-B01`, `C14N-B10`):
+/// executa o verificador independente `tools/scripts/verify_aos_json_c14n_1.py` (com tabela
+/// NFC derivada de UCD 18.0.0 e digest SHA-256 verificado, sem dependência de `unicodedata` 15.0.0)
+/// e exige igualdade byte-a-byte no digest da tabela NFC, na rejeição de marcas combinantes
+/// introduzidas em Unicode 18.0.0 (`U+05C9` + `U+05C8`), nos vetores `C14N-V01..V08`
+/// e no preimage de 103 bytes.
 #[test]
 fn verifies_cross_language_rust_python_c14n_parity() {
-    let py_script = r#"
-import hashlib, json, sys, unicodedata
+    let root = repo_root();
+    let script_path = root.join("tools/scripts/verify_aos_json_c14n_1.py");
 
-h = hashlib.sha256(b"ARKHE/AOS-JSON-C14N-1/NFC-TABLE/v1\x00")
-count = 0
-for cp in range(0x110000):
-    if 0xD800 <= cp <= 0xDFFF:
-        continue
-    ch = chr(cp)
-    nfc = unicodedata.normalize("NFC", ch)
-    if nfc != ch:
-        count += 1
-        h.update(f"{cp:06X}:{nfc.encode('utf-8').hex()}\n".encode("ascii"))
+    // 1. Execução completa do verificador independente em modo otimizado (-O, sem `assert`).
+    let verify_output = Command::new("python3")
+        .arg("-O")
+        .arg(&script_path)
+        .output()
+        .expect("executar tools/scripts/verify_aos_json_c14n_1.py");
+    assert!(
+        verify_output.status.success(),
+        "verify_aos_json_c14n_1.py falhou:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&verify_output.stdout),
+        String::from_utf8_lossy(&verify_output.stderr)
+    );
 
-nfd_sample = "e\u0301"
-assert not unicodedata.is_normalized("NFC", nfd_sample)
-assert unicodedata.is_normalized("NFC", "\u00e9")
+    // 2. Paridade diferencial direta em sonda Unicode 18.0.0 (U+05C9 CCC=21 antes de U+05C8 CCC=10):
+    //    Unicode 15.0.0 aceitaria incorretamente como NFC; Rust e Python UCD 18.0.0 devem rejeitar.
+    let u18_non_nfc = "{\"s\":\"\u{05C9}\u{05C8}\"}";
+    let u18_valid_nfc = "{\"s\":\"\u{05C8}\u{05C9}\"}";
 
-def sha256_hex(b: bytes) -> str:
-    return hashlib.sha256(b).hexdigest()
+    let rust_err = canonical_aos_json_c14n_1(u18_non_nfc.as_bytes())
+        .expect_err("Rust (Unicode 18.0.0) deve rejeitar U+05C9+U+05C8 fora de NFC");
+    assert!(matches!(
+        rust_err,
+        CanonicalAosJsonC14nError::RejectedNonNfcString { .. }
+    ));
+    let rust_valid = canonical_aos_json_c14n_1(u18_valid_nfc.as_bytes())
+        .expect("Rust (Unicode 18.0.0) deve aceitar U+05C8+U+05C9 em NFC");
+    let rust_valid_sha256 = sha256_aos_json_c14n_1_hex(&rust_valid);
 
-v01 = b"{}"
-v02 = b'{"a":1,"b":2}'
-v03 = b'{"s":"a\\nb"}'
-v04 = '{"s":"\u00e9"}'.encode("utf-8")
-v05 = b'{"ids":["A","B"]}'
-v07 = b'{"a":{"x":1,"y":2},"b":0}'
-v08 = b'[{"id":"A"},{"id":"B"}]'
+    let py_probe = format!(
+        r#"
+import json, sys
+from pathlib import Path
 
-domain = b"ARKHE-OS:AOS-UCF-ADAPTER-MANIFEST"
-sig_prof = b"ED25519"
-contract_ver = b"0.1.0"
-v01_digest = hashlib.sha256(v01).digest()
-preimage = (
-    b"AOS-SIG-PREIMAGE-V1\x00"
-    + len(domain).to_bytes(2, "big") + domain
-    + len(sig_prof).to_bytes(2, "big") + sig_prof
-    + len(contract_ver).to_bytes(2, "big") + contract_ver
-    + v01_digest
-)
+sys.path.insert(0, str(Path({scripts_dir:?})))
+import verify_aos_json_c14n_1 as v
 
-print(json.dumps({
-    "python_unidata_version": unicodedata.unidata_version,
+root = Path({repo_root:?})
+engine = v.get_default_nfc_engine(root)
+count, digest = engine.compute_scalar_table_digest()
+
+try:
+    v.canonicalize_aos_json_c14n_1('{{"s":"\u05c9\u05c8"}}'.encode("utf-8"), nfc_engine=engine)
+    non_nfc_code = "ACCEPTED_UNEXPECTEDLY"
+except v.C14nRejectionError as err:
+    non_nfc_code = err.code
+
+_, valid_sha256 = v.canonicalize_aos_json_c14n_1('{{"s":"\u05c8\u05c9"}}'.encode("utf-8"), nfc_engine=engine)
+
+print(json.dumps({{
+    "unicode_version": engine.unicode_version,
     "nfc_count": count,
-    "nfc_sha256": h.hexdigest(),
-    "v01": sha256_hex(v01),
-    "v02": sha256_hex(v02),
-    "v03": sha256_hex(v03),
-    "v04": sha256_hex(v04),
-    "v05": sha256_hex(v05),
-    "v07": sha256_hex(v07),
-    "v08": sha256_hex(v08),
-    "preimage_len": len(preimage),
-    "preimage_sha256": sha256_hex(preimage),
-}))
-"#;
+    "nfc_sha256": digest,
+    "u18_non_nfc_code": non_nfc_code,
+    "u18_valid_sha256": valid_sha256,
+}}))
+"#,
+        scripts_dir = root.join("tools/scripts").to_string_lossy(),
+        repo_root = root.to_string_lossy(),
+    );
 
     let output = Command::new("python3")
         .arg("-c")
-        .arg(py_script)
+        .arg(py_probe)
         .output()
-        .expect("executar python3 para verificação cross-language C14N-B10");
+        .expect("executar sonda diferencial Python UCD 18.0.0");
     assert!(
         output.status.success(),
-        "python3 falhou: {}",
+        "sonda Python UCD 18.0.0 falhou: {}",
         String::from_utf8_lossy(&output.stderr)
     );
 
     let py: serde_json::Value =
-        serde_json::from_slice(&output.stdout).expect("saída JSON do verificador Python");
+        serde_json::from_slice(&output.stdout).expect("saída JSON da sonda Python UCD 18.0.0");
 
     let (rust_count, rust_nfc_sha256) = compute_aos_json_c14n_1_nfc_table_digest();
     assert_eq!(
+        py["unicode_version"].as_str(),
+        Some(format_unicode_version(aos_json_c14n_1_runtime_unicode_version()).as_str()),
+        "versão Unicode deve ser estritamente 18.0.0 em Rust e Python"
+    );
+    assert_eq!(
         py["nfc_count"].as_u64(),
         Some(rust_count as u64),
-        "contagem NFC deve coincidir entre Rust ({}) e Python ({})",
-        format_unicode_version(aos_json_c14n_1_runtime_unicode_version()),
-        py["python_unidata_version"]
+        "contagem NFC deve coincidir entre Rust e Python UCD 18.0.0"
     );
     assert_eq!(
         py["nfc_sha256"].as_str(),
         Some(rust_nfc_sha256.as_str()),
-        "digest SHA-256 da tabela NFC deve ser idêntico entre Rust e Python"
+        "digest SHA-256 da tabela NFC deve ser idêntico entre Rust e Python UCD 18.0.0"
+    );
+    assert_eq!(
+        py["u18_non_nfc_code"].as_str(),
+        Some("REJECTED_NON_NFC_STRING"),
+        "Python UCD 18.0.0 deve rejeitar U+05C9+U+05C8 com REJECTED_NON_NFC_STRING"
+    );
+    assert_eq!(
+        py["u18_valid_sha256"].as_str(),
+        Some(rust_valid_sha256.as_str()),
+        "digest SHA-256 de U+05C8+U+05C9 em NFC deve coincidir entre Rust e Python"
+    );
+}
+
+/// Guardrail mecânico obrigatório (`C14N-B01`, `C14N-B12`):
+/// garante consistência mútua entre `epistemic_state`, `blockers_status` em
+/// `docs/contracts/AOS-JSON-C14N-1-PROFILE.json` e o status de fechamento `S0–S9` em
+/// `docs/contracts/AOS-UCF-BASELINE-STATUS.json`, além de ausência da divergência 15.0.0/18.0.0.
+#[test]
+fn epistemic_state_and_blockers_status_are_mutually_consistent() {
+    let profile = load_profile_json();
+    let baseline_path = repo_root().join("docs/contracts/AOS-UCF-BASELINE-STATUS.json");
+    let baseline_raw = std::fs::read_to_string(&baseline_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", baseline_path.display()));
+    let baseline: serde_json::Value =
+        serde_json::from_str(&baseline_raw).expect("AOS-UCF-BASELINE-STATUS.json válido");
+
+    // 1. Sem divergência 15.0.0/18.0.0 nem bloco legado ADR 15.0.0.
+    assert!(
+        profile.get("adr").is_none(),
+        "AOS-JSON-C14N-1-PROFILE.json não deve manter o bloco legado ADR-AOS-C14N-001 (15.0.0)"
+    );
+    assert_eq!(
+        profile.pointer("/unicode_version"),
+        Some(&serde_json::json!("18.0.0"))
+    );
+    assert_eq!(
+        profile.pointer("/unicode_policy/pinned_version"),
+        Some(&serde_json::json!("18.0.0"))
+    );
+    assert_eq!(
+        profile.pointer("/unicode_policy/rust_library/embedded_unicode_version"),
+        Some(&serde_json::json!("18.0.0"))
+    );
+    assert_eq!(
+        profile.pointer("/unicode_policy/python_library/embedded_unicode_version"),
+        Some(&serde_json::json!("18.0.0"))
     );
 
-    assert_eq!(
-        py["v01"].as_str(),
-        Some("44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a")
+    // 2. C14N-B01..B11 fechados e verificados localmente em Rust + Python Unicode 18.0.0.
+    for blocker in [
+        "C14N-B01", "C14N-B02", "C14N-B03", "C14N-B04", "C14N-B05", "C14N-B06", "C14N-B07",
+        "C14N-B08", "C14N-B09", "C14N-B10", "C14N-B11",
+    ] {
+        let ptr = format!("/blockers_status/{blocker}/status");
+        assert_eq!(
+            profile.pointer(&ptr).and_then(serde_json::Value::as_str),
+            Some("CLOSED_VERIFIED"),
+            "{blocker} deve permanecer CLOSED_VERIFIED"
+        );
+    }
+
+    // 3. Enquanto S0–S9 não fecharem em main, C14N-B12 e epistemic_state devem permanecer bloqueados.
+    let s0_s9_closed = baseline
+        .pointer("/closure/s0_s9_cross_implementation_closed")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let b12_status = profile
+        .pointer("/blockers_status/C14N-B12/status")
+        .and_then(serde_json::Value::as_str)
+        .expect("blockers_status.C14N-B12.status");
+    let fixture_gen = profile
+        .pointer("/epistemic_state/fixture_generation")
+        .and_then(serde_json::Value::as_str)
+        .expect("epistemic_state.fixture_generation");
+    let freeze = profile
+        .pointer("/epistemic_state/freeze")
+        .and_then(serde_json::Value::as_str)
+        .expect("epistemic_state.freeze");
+
+    if !s0_s9_closed {
+        assert_eq!(
+            b12_status, "BLOCKED_PENDING_S0_S9_CLOSURE",
+            "C14N-B12 deve permanecer bloqueado enquanto S0–S9 não fecharem em main"
+        );
+        assert_eq!(fixture_gen, "NOT_AUTHORIZED");
+        assert_eq!(freeze, "NOT_AUTHORIZED");
+    }
+
+    // 4. Testes negativos fail-closed: contradições entre C14N-B12/epistemic_state ou retorno à emenda 15.0.0 devem falhar.
+    let mut contradictory_b12 = profile.clone();
+    contradictory_b12["blockers_status"]["C14N-B12"]["status"] =
+        serde_json::json!("UNLOCKED_FIXTURE_GENERATION_AUTHORIZED");
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile(&contradictory_b12),
+            Err(CanonicalAosJsonC14nError::ProfileContractMismatch { .. })
+        ),
+        "contradição entre C14N-B12 desbloqueado e fixture_generation=NOT_AUTHORIZED deve falhar fail-closed"
     );
-    assert_eq!(
-        py["v02"].as_str(),
-        Some("43258cff783fe7036d8a43033f830adfc60ec037382473548ac742b888292777")
+
+    let mut legacy_adr = profile.clone();
+    legacy_adr["adr"] = serde_json::json!({"adr_id": "ADR-AOS-C14N-001"});
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile(&legacy_adr),
+            Err(CanonicalAosJsonC14nError::ProfileContractMismatch { .. })
+        ),
+        "reintrodução do bloco legado /adr (15.0.0) deve falhar fail-closed"
     );
-    assert_eq!(
-        py["v03"].as_str(),
-        Some("539d05783bcaa18932974451c64e9489fa08792d632859fd746379bbec1d8db7")
-    );
-    assert_eq!(
-        py["v04"].as_str(),
-        Some("86028b41ba792eaf82aa26a45b218f6734f7f1096a86f1746c8296e088a0ccb4")
-    );
-    assert_eq!(
-        py["v05"].as_str(),
-        Some("c35364d227c1f3e1f976fa5077dce6d38fc3ab5f2be293485aab529f950dba9c")
-    );
-    assert_eq!(
-        py["v07"].as_str(),
-        Some("8811ec24d6d0715c5bad6ffd6ca6522c435b9f6ac891fcc5ebed5590b317e96b")
-    );
-    assert_eq!(
-        py["v08"].as_str(),
-        Some("fea5c32c5f947bb4150f3ea467494291862a5f204e9f06d1efb3fe23645cefee")
-    );
-    assert_eq!(py["preimage_len"].as_u64(), Some(103));
-    assert_eq!(
-        py["preimage_sha256"].as_str(),
-        Some("cca18e5dc552277ff5770eccaa3a3d87229006c698d8ab76466fece4e1565d6e")
+
+    let mut python_drift_15 = profile.clone();
+    python_drift_15["unicode_policy"]["python_library"]["embedded_unicode_version"] =
+        serde_json::json!("15.0.0");
+    assert!(
+        matches!(
+            validate_aos_json_c14n_1_profile(&python_drift_15),
+            Err(CanonicalAosJsonC14nError::ProfileContractMismatch { .. })
+        ),
+        "divergência da versão Unicode do verificador Python (15.0.0) deve falhar fail-closed"
     );
 }

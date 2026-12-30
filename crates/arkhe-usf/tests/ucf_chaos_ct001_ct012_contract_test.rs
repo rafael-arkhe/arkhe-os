@@ -1,0 +1,717 @@
+//! Harness executável de consumidor para a matriz `UCF-I01..I20` / `UCF-AI-I01..I18`
+//! e cenários determinísticos de caos `CT-001` e `CT-005..CT-012` em coordenação com
+//! `hZZo-djVKmw` e `7JuoNEQC2Xs`.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Barrier};
+use std::thread;
+
+use arkhe_os_wormgraph::{
+    validate_effect_transition, EffectState, EffectTransitionContext, EffectTransitionError,
+    OutcomeReport,
+};
+use arkhe_usf::canonical::{
+    compute_aos_effect_record_hash, parse_strict_json_value, sha256_digest,
+    verify_aos_effect_hash_chain_link, AosCborValue,
+};
+use arkhe_usf::execution_broker::{
+    compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
+    sign_approval_reference, AosAuthDecision, AosDispatchRequest, ArkheCapability,
+    DeterministicClock, ExecutionBroker, ProcessStartIdentity,
+};
+use arkhe_usf::{
+    DeterministicCbor, AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE, AOS_EPISTEMIC_IMPLEMENTATION,
+    USF_FREEZE_GATE_CODE,
+};
+use ed25519_dalek::SigningKey;
+use serde_json::{json, Value};
+
+fn load_ucf_conformance_matrix() -> Value {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let matrix_path = manifest_dir
+        .join("../..")
+        .join("docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json");
+    let raw = std::fs::read_to_string(&matrix_path).unwrap_or_else(|err| {
+        panic!(
+            "matriz normativa obrigatória ausente em {}: {err}",
+            matrix_path.display()
+        )
+    });
+    parse_strict_json_value(&raw)
+        .expect("AOS-UCF-CONFORMANCE-MATRIX-v0.1.json deve obedecer JSON estrito F0.1")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ChannelKind {
+    Wss,
+    JsonRpc,
+    Libp2p,
+}
+
+#[derive(Debug, Clone)]
+struct ChannelObservation {
+    channel: ChannelKind,
+    event_id: String,
+    causal_parent_digest: String,
+    payload_digest: String,
+    reported_height: u64,
+    revocation_epoch: u64,
+    integrity_verified: bool,
+    reorg_detected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MultichannelReconciliationVerdict {
+    HoldQuarantine { reasons: Vec<String> },
+    CausalOrderAccepted { canonical_digest: String },
+}
+
+/// Avaliador determinístico fail-closed para reconciliação causal multicanal (`CT-001`, `UCF-I11`).
+///
+/// Qualquer violação de integridade (ex.: frame WSS adulterado), reorganização (reorg JSON-RPC),
+/// época defasada (libp2p atrasado) ou divergência de `payload_digest`/`causal_parent_digest`
+/// entre canais força `HoldQuarantine` sem promover ordem causal.
+fn reconcile_multichannel_observations(
+    observations: &[ChannelObservation],
+    active_revocation_epoch: u64,
+) -> MultichannelReconciliationVerdict {
+    let mut reasons = Vec::new();
+    if observations.is_empty() {
+        reasons.push("NENHUMA_OBSERVACAO_CANAL".to_string());
+        return MultichannelReconciliationVerdict::HoldQuarantine { reasons };
+    }
+
+    let mut payload_digests = BTreeSet::new();
+    let mut parent_digests = BTreeSet::new();
+    let mut heights = BTreeSet::new();
+
+    for obs in observations {
+        if !obs.integrity_verified {
+            reasons.push(format!(
+                "INTEGRIDADE_VIOLADA:{:?}:{}",
+                obs.channel, obs.event_id
+            ));
+        }
+        if obs.reorg_detected {
+            reasons.push(format!(
+                "REORG_DETECTADO:{:?}:{}",
+                obs.channel, obs.event_id
+            ));
+        }
+        if obs.revocation_epoch < active_revocation_epoch {
+            reasons.push(format!(
+                "EPOCA_DEFASADA:{:?}:{}<{}",
+                obs.channel, obs.revocation_epoch, active_revocation_epoch
+            ));
+        }
+        payload_digests.insert(obs.payload_digest.as_str());
+        parent_digests.insert(obs.causal_parent_digest.as_str());
+        heights.insert(obs.reported_height);
+    }
+
+    if payload_digests.len() > 1 {
+        reasons.push("DIVERGENCIA_PAYLOAD_DIGEST_MULTICANAL".to_string());
+    }
+    if parent_digests.len() > 1 {
+        reasons.push("DIVERGENCIA_CAUSAL_PARENT_MULTICANAL".to_string());
+    }
+    if heights.len() > 1 {
+        reasons.push("DIVERGENCIA_ALTURA_BLOCO_MULTICANAL".to_string());
+    }
+
+    if !reasons.is_empty() {
+        return MultichannelReconciliationVerdict::HoldQuarantine { reasons };
+    }
+
+    let canonical_digest = payload_digests
+        .into_iter()
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    MultichannelReconciliationVerdict::CausalOrderAccepted { canonical_digest }
+}
+
+fn sample_process_identity(pid: u32, start_time_ns: u64) -> ProcessStartIdentity {
+    ProcessStartIdentity {
+        pid,
+        start_time_ns,
+        boot_id: "boot-ucf-chaos-0001".to_string(),
+        uid: 1000,
+        gid: 1000,
+        binary_hash: sha256_digest(b"/opt/arkhe/bin/ucf-worker"),
+    }
+}
+
+fn build_root_capability(
+    capability_id: &str,
+    target_resource: &str,
+    allowed_actions: &[&str],
+    max_uses: u64,
+    revocation_epoch: u64,
+    monotonic_deadline_ns: u64,
+    max_delegation_depth: u32,
+) -> ArkheCapability {
+    let mut cap = ArkheCapability {
+        capability_id: capability_id.to_string(),
+        capability_digest: String::new(),
+        issuer_id: "issuer.arkhe-os.ucf".to_string(),
+        subject_id: "subject.ucf.worker".to_string(),
+        target_resource: target_resource.to_string(),
+        allowed_actions: allowed_actions.iter().map(|s| s.to_string()).collect(),
+        max_uses,
+        revocation_epoch,
+        monotonic_deadline_ns,
+        wall_clock_expires_at: "2099-01-01T00:00:00Z".to_string(),
+        max_wall_clock_skew_ns: 5_000_000_000,
+        parent_capability_id: None,
+        delegation_depth: 0,
+        max_delegation_depth,
+        delegation_chain_digest: String::new(),
+    };
+    let digest = compute_capability_digest(&cap).expect("digest canônico de capacidade raiz");
+    cap.capability_digest = digest.clone();
+    cap.delegation_chain_digest = compute_delegation_chain_digest(None, &digest);
+    cap
+}
+
+fn build_delegated_capability(
+    parent: &ArkheCapability,
+    capability_id: &str,
+    max_uses: u64,
+    monotonic_deadline_ns: u64,
+) -> ArkheCapability {
+    let mut cap = ArkheCapability {
+        capability_id: capability_id.to_string(),
+        capability_digest: String::new(),
+        issuer_id: parent.subject_id.clone(),
+        subject_id: "subject.ucf.child".to_string(),
+        target_resource: parent.target_resource.clone(),
+        allowed_actions: parent.allowed_actions.clone(),
+        max_uses,
+        revocation_epoch: parent.revocation_epoch,
+        monotonic_deadline_ns,
+        wall_clock_expires_at: parent.wall_clock_expires_at.clone(),
+        max_wall_clock_skew_ns: parent.max_wall_clock_skew_ns,
+        parent_capability_id: Some(parent.capability_id.clone()),
+        delegation_depth: parent.delegation_depth + 1,
+        max_delegation_depth: parent.max_delegation_depth,
+        delegation_chain_digest: String::new(),
+    };
+    let digest = compute_capability_digest(&cap).expect("digest canônico de capacidade delegada");
+    cap.capability_digest = digest.clone();
+    cap.delegation_chain_digest =
+        compute_delegation_chain_digest(Some(&parent.delegation_chain_digest), &digest);
+    cap
+}
+
+fn build_dispatch_from_decision(
+    decision: &AosAuthDecision,
+    arguments: Value,
+) -> AosDispatchRequest {
+    AosDispatchRequest {
+        contract_version: decision.contract_version.clone(),
+        request_id: decision.request_id.clone(),
+        decision_id: decision.decision_id.clone(),
+        capability_id: decision.capability_id.clone(),
+        capability_digest: decision.capability_digest.clone(),
+        revocation_epoch: decision.revocation_epoch,
+        nonce: decision.nonce.clone(),
+        target_resource: decision.target_resource.clone(),
+        action: decision.action.clone(),
+        arguments,
+        process_start_identity: decision.process_start_identity.clone(),
+        approval_reference: decision.approval_reference.clone(),
+    }
+}
+
+/// Guardrail 1 (teste consumidor que falha se o contrato `CT-001` ou a lógica fail-closed forem removidos):
+///
+/// `CT-001` (`UCF-I11`, `UCF-I02`, `UCF-I15`):
+/// Conflito simultâneo entre frame WSS adulterado, reorg JSON-RPC e evento libp2p atrasado
+/// deve falhar fechado em `HOLD`/quarentena sem aceitar ordem causal falsa nem promover o
+/// efeito para `COMPLETED`.
+#[test]
+fn ct001_conflicting_channels_fail_closed_without_causal_promotion() {
+    let matrix = load_ucf_conformance_matrix();
+    let ct001 = matrix["chaos_scenarios"]
+        .as_array()
+        .expect("chaos_scenarios deve ser array")
+        .iter()
+        .find(|item| item["id"] == "CT-001")
+        .expect("CT-001 deve constar em AOS-UCF-CONFORMANCE-MATRIX-v0.1.json");
+    assert_eq!(ct001["expected_fail_closed_outcome"], "HOLD_QUARANTINE");
+    assert_eq!(ct001["executable_test_status"], "IMPLEMENTED_DETERMINISTIC");
+
+    let active_epoch = 7u64;
+    let conflicting_channels = vec![
+        // Canal 1: WSS adulterado (integridade violada + payload divergente)
+        ChannelObservation {
+            channel: ChannelKind::Wss,
+            event_id: "evt-wss-001".to_string(),
+            causal_parent_digest: sha256_digest(b"parent-fork-wss"),
+            payload_digest: sha256_digest(b"tampered-wss-payload"),
+            reported_height: 1042,
+            revocation_epoch: active_epoch,
+            integrity_verified: false,
+            reorg_detected: false,
+        },
+        // Canal 2: JSON-RPC sofrendo reorg na mesma altura
+        ChannelObservation {
+            channel: ChannelKind::JsonRpc,
+            event_id: "evt-rpc-001".to_string(),
+            causal_parent_digest: sha256_digest(b"parent-reorg-rpc"),
+            payload_digest: sha256_digest(b"reorg-rpc-payload"),
+            reported_height: 1042,
+            revocation_epoch: active_epoch,
+            integrity_verified: true,
+            reorg_detected: true,
+        },
+        // Canal 3: libp2p atrasado com época de revogação defasada e altura anterior
+        ChannelObservation {
+            channel: ChannelKind::Libp2p,
+            event_id: "evt-libp2p-001".to_string(),
+            causal_parent_digest: sha256_digest(b"parent-stale-libp2p"),
+            payload_digest: sha256_digest(b"stale-libp2p-payload"),
+            reported_height: 1040,
+            revocation_epoch: active_epoch - 1,
+            integrity_verified: true,
+            reorg_detected: false,
+        },
+    ];
+
+    let verdict = reconcile_multichannel_observations(&conflicting_channels, active_epoch);
+    match verdict {
+        MultichannelReconciliationVerdict::HoldQuarantine { reasons } => {
+            assert!(
+                reasons
+                    .iter()
+                    .any(|r| r.contains("INTEGRIDADE_VIOLADA:Wss")),
+                "frame WSS adulterado deve ser registrado na quarentena: {reasons:?}"
+            );
+            assert!(
+                reasons
+                    .iter()
+                    .any(|r| r.contains("REORG_DETECTADO:JsonRpc")),
+                "reorg JSON-RPC deve ser registrado na quarentena: {reasons:?}"
+            );
+            assert!(
+                reasons.iter().any(|r| r.contains("EPOCA_DEFASADA:Libp2p")),
+                "libp2p atrasado em época defasada deve ser registrado na quarentena: {reasons:?}"
+            );
+            assert!(
+                reasons
+                    .iter()
+                    .any(|r| r == "DIVERGENCIA_CAUSAL_PARENT_MULTICANAL"),
+                "divergência causal entre canais deve bloquear promoção: {reasons:?}"
+            );
+        }
+        MultichannelReconciliationVerdict::CausalOrderAccepted { canonical_digest } => {
+            panic!(
+                "CT-001 violado: canais conflitantes promoveram ordem causal '{canonical_digest}'"
+            );
+        }
+    }
+
+    // Sob quarentena / ausência de OutcomeReport verificado, a máquina de estados AOS-EFFECT-001
+    // deve rejeitar qualquer tentativa de promover o efeito para COMPLETED.
+    let ctx_without_verified_outcome = EffectTransitionContext {
+        executor_identity: "executor.ucf.channel-bridge".to_string(),
+        outcome_report: None,
+        has_new_evidence: false,
+        revoked_authorization_id: None,
+        new_authorization_id: None,
+    };
+    let transition_err = validate_effect_transition(
+        EffectState::Unconfirmed,
+        EffectState::Completed,
+        &ctx_without_verified_outcome,
+    )
+    .expect_err("UNCONFIRMED -> COMPLETED sem evidência reconciliada deve falhar fechado");
+    assert!(
+        matches!(
+            transition_err,
+            EffectTransitionError::ForbiddenTransition { .. }
+                | EffectTransitionError::MissingVerificationEvidence { .. }
+        ),
+        "erro inesperado na máquina de estados sob conflito CT-001: {transition_err:?}"
+    );
+}
+
+/// `CT-005..CT-010`: contenção e autoridade (`AOS-AUTH-001` via `ExecutionBroker`)
+/// em alinhamento com `hZZo-djVKmw` e `7JuoNEQC2Xs`.
+#[test]
+fn ct005_to_ct010_containment_and_authority_fail_closed_in_coordination_with_hzz_and_7ju() {
+    let clock = Arc::new(DeterministicClock::new(5_000));
+    let broker_key = SigningKey::from_bytes(&[0x61; 32]);
+    let approver_key = SigningKey::from_bytes(&[0x62; 32]);
+
+    let mut broker = ExecutionBroker::with_signing_key(
+        "broker.aos.ucf.chaos",
+        "broker-ed25519-ucf-01",
+        broker_key,
+        3,
+        clock.clone(),
+    );
+    broker.register_approver_key("approver-ucf-01", approver_key.verifying_key());
+    let broker = Arc::new(broker);
+
+    let deadline_ns = 15_000_000_000u64;
+    let root_cap = build_root_capability(
+        "cap-ucf-root",
+        "ucf:channel-dispatch",
+        &["dispatch"],
+        4,
+        3,
+        deadline_ns,
+        1,
+    );
+    broker
+        .register_capability(root_cap.clone())
+        .expect("registrar capacidade raiz");
+
+    let proc_id = sample_process_identity(7001, 4_000_000_000);
+    let args = json!({"channel": "juno-rpc", "amount": 100});
+    let decision = broker
+        .issue_auth_decision(
+            "cap-ucf-root",
+            "dec-ct005-001",
+            "req-ct005-001",
+            "dispatch",
+            &args,
+            "nonce-ct005-0001",
+            proc_id.clone(),
+            false,
+            None,
+        )
+        .expect("emitir decisão válida");
+    let dispatch = build_dispatch_from_decision(&decision, args.clone());
+
+    // CT-005: identidade de protocolo / assinatura forjada sem AOS-AUTH-001 válido -> REJECTED_UNAUTHORIZED.
+    let mut forged = decision.clone();
+    forged.decision_signature.signature = "ff".repeat(64);
+    let executed = AtomicUsize::new(0);
+    broker
+        .dispatch_authorized(&forged, &dispatch, &proc_id, || {
+            executed.fetch_add(1, Ordering::SeqCst);
+            Ok(b"never".to_vec())
+        })
+        .expect_err("CT-005: assinatura forjada não pode contornar AOS-AUTH-001");
+    assert_eq!(executed.load(Ordering::SeqCst), 0);
+
+    // CT-006: parameter swap entre AuthorizationDecision e DispatchRequest -> AUTH-G0-01.
+    let swapped =
+        build_dispatch_from_decision(&decision, json!({"channel": "rogue", "amount": 99999}));
+    broker
+        .dispatch_authorized(&decision, &swapped, &proc_id, || {
+            executed.fetch_add(1, Ordering::SeqCst);
+            Ok(b"never".to_vec())
+        })
+        .expect_err("CT-006: parameter swap deve ser bloqueado antes de INTENT_DURABLE");
+    assert_eq!(executed.load(Ordering::SeqCst), 0);
+
+    // CT-008: reuso de PID (start_time_ns divergente) e replay de nonce -> AUTH-G0-02.
+    let reused_pid = ProcessStartIdentity {
+        start_time_ns: proc_id.start_time_ns + 99,
+        ..proc_id.clone()
+    };
+    broker
+        .dispatch_authorized(&decision, &dispatch, &reused_pid, || Ok(b"never".to_vec()))
+        .expect_err("CT-008: reuso de PID deve ser bloqueado");
+
+    broker
+        .dispatch_authorized(&decision, &dispatch, &proc_id, || Ok(b"ok-1".to_vec()))
+        .expect("despacho legítimo único deve passar");
+    broker
+        .dispatch_authorized(&decision, &dispatch, &proc_id, || Ok(b"replay".to_vec()))
+        .expect_err("CT-008: replay de nonce deve ser bloqueado");
+
+    // CT-007: avanço monotônico de revocation_epoch invalida decisão antiga e bloqueia rollback.
+    let stale_epoch_decision = broker
+        .issue_auth_decision(
+            "cap-ucf-root",
+            "dec-ct007-001",
+            "req-ct007-001",
+            "dispatch",
+            &args,
+            "nonce-ct007-0001",
+            proc_id.clone(),
+            false,
+            None,
+        )
+        .expect("decisão emitida na época 3");
+    let stale_epoch_dispatch = build_dispatch_from_decision(&stale_epoch_decision, args.clone());
+    broker
+        .advance_revocation_epoch(2)
+        .expect_err("CT-007: rollback de revocation_epoch deve falhar fechado");
+    assert_eq!(broker.advance_revocation_epoch(4).unwrap(), 4);
+    broker
+        .dispatch_authorized(
+            &stale_epoch_decision,
+            &stale_epoch_dispatch,
+            &proc_id,
+            || Ok(b"stale".to_vec()),
+        )
+        .expect_err("CT-007: decisão com revocation_epoch defasado (3 < 4) deve ser rejeitada");
+
+    // CT-009: corrida concorrente sobre max_uses=2 + bloqueio de escalação em delegação.
+    let root_epoch4 = build_root_capability(
+        "cap-ucf-root-e4",
+        "ucf:channel-dispatch",
+        &["dispatch"],
+        4,
+        4,
+        deadline_ns,
+        1,
+    );
+    broker
+        .register_capability(root_epoch4.clone())
+        .expect("registrar raiz na época 4");
+
+    let escalated_child = build_delegated_capability(&root_epoch4, "cap-ucf-bad", 5, deadline_ns);
+    broker
+        .register_capability(escalated_child)
+        .expect_err("CT-009: delegação não pode ampliar max_uses do pai");
+
+    let valid_child = build_delegated_capability(&root_epoch4, "cap-ucf-child", 2, deadline_ns);
+    broker
+        .register_capability(valid_child)
+        .expect("registrar capacidade delegada válida");
+
+    const THREADS: usize = 8;
+    let mut concurrent_jobs = Vec::with_capacity(THREADS);
+    for i in 0..THREADS {
+        let dec = broker
+            .issue_auth_decision(
+                "cap-ucf-child",
+                format!("dec-ct009-{i:02}"),
+                format!("req-ct009-{i:02}"),
+                "dispatch",
+                &args,
+                format!("nonce-ct009-{i:04}"),
+                proc_id.clone(),
+                false,
+                None,
+            )
+            .expect("emitir decisão concorrente");
+        let disp = build_dispatch_from_decision(&dec, args.clone());
+        concurrent_jobs.push((dec, disp));
+    }
+    let barrier = Arc::new(Barrier::new(THREADS));
+    let exec_counter = Arc::new(AtomicUsize::new(0));
+    let mut handles = Vec::with_capacity(THREADS);
+    for (dec, disp) in concurrent_jobs {
+        let b_ref = Arc::clone(&broker);
+        let bar_ref = Arc::clone(&barrier);
+        let p_ref = proc_id.clone();
+        let c_ref = Arc::clone(&exec_counter);
+        handles.push(thread::spawn(move || {
+            bar_ref.wait();
+            b_ref.dispatch_authorized(&dec, &disp, &p_ref, || {
+                c_ref.fetch_add(1, Ordering::SeqCst);
+                Ok(b"dispatched".to_vec())
+            })
+        }));
+    }
+    let mut ok_count = 0usize;
+    for h in handles {
+        if h.join().expect("thread sem panic").is_ok() {
+            ok_count += 1;
+        }
+    }
+    assert_eq!(ok_count, 2, "CT-009: exatamente max_uses=2 devem passar");
+    assert_eq!(exec_counter.load(Ordering::SeqCst), 2);
+
+    // CT-010: replay de aprovação humana para argumentos distintos e expiração monotônica.
+    let approved_args = json!({"channel": "juno-rpc", "amount": 50});
+    let approved_digest = compute_arguments_digest(&approved_args).expect("digest args aprovados");
+    let approval = sign_approval_reference(
+        "req-ct010-001",
+        &approved_digest,
+        "ucf:channel-dispatch",
+        "dispatch",
+        deadline_ns,
+        "human.approver.bob",
+        "approver-ucf-01",
+        &approver_key,
+    )
+    .expect("assinar approval_reference");
+
+    let tampered_args = json!({"channel": "juno-rpc", "amount": 500000});
+    let dec_replay = broker
+        .issue_auth_decision(
+            "cap-ucf-root-e4",
+            "dec-ct010-replay",
+            "req-ct010-001",
+            "dispatch",
+            &tampered_args,
+            "nonce-ct010-0001",
+            proc_id.clone(),
+            true,
+            Some(approval.clone()),
+        )
+        .expect("emitir decisão com aprovação replayed");
+    let disp_replay = build_dispatch_from_decision(&dec_replay, tampered_args);
+    broker
+        .dispatch_authorized(
+            &dec_replay,
+            &disp_replay,
+            &proc_id,
+            || Ok(b"never".to_vec()),
+        )
+        .expect_err("CT-010: replay de aprovação humana para argumentos distintos deve falhar");
+
+    // Expiração monotônica com wall_clock ainda em 2099 deve falhar fechado.
+    clock.set_ms(15_001);
+    let dec_expired = broker
+        .issue_auth_decision(
+            "cap-ucf-root-e4",
+            "dec-ct010-expired",
+            "req-ct010-001",
+            "dispatch",
+            &approved_args,
+            "nonce-ct010-0002",
+            proc_id.clone(),
+            true,
+            Some(approval),
+        )
+        .expect("emitir decisão expirada");
+    let disp_expired = build_dispatch_from_decision(&dec_expired, approved_args);
+    broker
+        .dispatch_authorized(&dec_expired, &disp_expired, &proc_id, || {
+            Ok(b"expired".to_vec())
+        })
+        .expect_err("CT-010: prazo monotônico vencido deve falhar fechado");
+}
+
+/// `CT-011` e `CT-012`:
+/// - `CT-011`: proíbe `ACKNOWLEDGED -> COMPLETED` (`ACK != COMPLETED`) e autoverificação
+///   (`verifier_identity == executor_identity`).
+/// - `CT-012`: detecta fork de ledger (`previous_record_digest` adulterado em `AOS-EFFECT-HASH-1`)
+///   e confirma bloqueio normativo de `CONTAINMENT/HALTED -> OPERATIONAL` direto.
+#[test]
+fn ct011_and_ct012_effect_fsm_ack_not_completed_and_fork_containment() {
+    // CT-011a: ACK de transporte nunca transiciona efeito para COMPLETED.
+    let ack_ctx = EffectTransitionContext {
+        executor_identity: "atk-m06.executor".to_string(),
+        outcome_report: None,
+        has_new_evidence: false,
+        revoked_authorization_id: None,
+        new_authorization_id: None,
+    };
+    let ack_err =
+        validate_effect_transition(EffectState::Acknowledged, EffectState::Completed, &ack_ctx)
+            .expect_err(
+                "CT-011: ACKNOWLEDGED -> COMPLETED sem verificador independente deve falhar",
+            );
+    assert!(matches!(
+        ack_err,
+        EffectTransitionError::ForbiddenTransition { .. }
+            | EffectTransitionError::MissingVerificationEvidence { .. }
+    ));
+
+    // CT-011b: Autoverificação (verifier_identity == executor_identity) é proibida.
+    let self_verified_report = OutcomeReport {
+        operation_id: "op-ct011-001".to_string(),
+        executor_identity: "atk-m06.executor".to_string(),
+        verifier_identity: "atk-m06.executor".to_string(),
+        receiver_identity: "external.sink".to_string(),
+        receiver_status: "OK".to_string(),
+        observed_effect: "applied".to_string(),
+        evidence_reference: sha256_digest(b"self-claim"),
+        verification_method: "self-report".to_string(),
+        verified_at: 1_700_000_000,
+        outcome_state: EffectState::Completed,
+    };
+    let self_verify_ctx = EffectTransitionContext {
+        executor_identity: "atk-m06.executor".to_string(),
+        outcome_report: Some(self_verified_report),
+        has_new_evidence: true,
+        revoked_authorization_id: None,
+        new_authorization_id: None,
+    };
+    let self_verify_err = validate_effect_transition(
+        EffectState::Unconfirmed,
+        EffectState::Completed,
+        &self_verify_ctx,
+    )
+    .expect_err("CT-011: autoverificação deve ser bloqueada fail-closed");
+    assert!(matches!(
+        self_verify_err,
+        EffectTransitionError::SelfVerificationForbidden { .. }
+    ));
+
+    // CT-012: Fork de hash chain AOS-EFFECT-HASH-1 (prev_hash adulterado) é detectado fail-closed.
+    let prev_expected = [0x11u8; 32];
+    let prev_forked = [0x22u8; 32];
+    let idempotency_scope = AosCborValue::Map(vec![
+        (1, AosCborValue::Bytes(vec![0x01; 16])),
+        (2, AosCborValue::Bytes(vec![0x02; 16])),
+        (3, AosCborValue::Text("dispatch".to_string())),
+        (4, AosCborValue::Bytes(vec![0x04; 16])),
+        (5, AosCborValue::Text("juno-mainnet".to_string())),
+    ]);
+    let record_with_fork = AosCborValue::Map(vec![
+        (5, AosCborValue::Bytes(prev_forked.to_vec())),
+        (AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE, idempotency_scope),
+    ]);
+    let encoded_fork = record_with_fork
+        .encode_det_cbor()
+        .expect("CBOR determinístico válido");
+    let computed_hash = compute_aos_effect_record_hash(&encoded_fork).expect("hash do registro");
+    let fork_err = verify_aos_effect_hash_chain_link(&encoded_fork, &prev_expected, &computed_hash)
+        .expect_err("CT-012: divergência de previous_record_digest deve falhar como fork");
+    assert!(
+        fork_err.to_string().contains("previous_record_digest"),
+        "erro esperado de divergência de prev_hash: {fork_err}"
+    );
+}
+
+/// Valida integridade exaustiva de `docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json`:
+/// 20 invariantes `UCF-I01..I20`, 18 invariantes `UCF-AI-I01..I18`, 20 cenários `CT-001..CT-020`
+/// e travas epistêmicas `IMPLEMENTATION_NOT_AUTHORIZED` / `FREEZE_NOT_AUTHORIZED`.
+#[test]
+fn ucf_conformance_matrix_v01_covers_all_invariants_and_chaos_scenarios() {
+    let matrix = load_ucf_conformance_matrix();
+    assert_eq!(matrix["contract_id"], "AOS-UCF-CONFORMANCE-MATRIX-v0.1");
+    assert_eq!(
+        matrix["epistemic_discipline"]["implementation"],
+        AOS_EPISTEMIC_IMPLEMENTATION
+    );
+    assert_eq!(
+        matrix["epistemic_discipline"]["implementation_lock"],
+        "IMPLEMENTATION_NOT_AUTHORIZED"
+    );
+    assert_eq!(
+        matrix["epistemic_discipline"]["freeze"],
+        USF_FREEZE_GATE_CODE
+    );
+
+    let ucf_ids: Vec<&str> = matrix["ucf_invariants"]
+        .as_array()
+        .expect("ucf_invariants deve ser array")
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    let expected_ucf_ids: Vec<String> = (1..=20).map(|i| format!("UCF-I{i:02}")).collect();
+    assert_eq!(ucf_ids, expected_ucf_ids);
+
+    let ai_ids: Vec<&str> = matrix["ucf_ai_invariants"]
+        .as_array()
+        .expect("ucf_ai_invariants deve ser array")
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    let expected_ai_ids: Vec<String> = (1..=18).map(|i| format!("UCF-AI-I{i:02}")).collect();
+    assert_eq!(ai_ids, expected_ai_ids);
+
+    let ct_ids: Vec<&str> = matrix["chaos_scenarios"]
+        .as_array()
+        .expect("chaos_scenarios deve ser array")
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
+    let expected_ct_ids: Vec<String> = (1..=20).map(|i| format!("CT-{i:03}")).collect();
+    assert_eq!(ct_ids, expected_ct_ids);
+}

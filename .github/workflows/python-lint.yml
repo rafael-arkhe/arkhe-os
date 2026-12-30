@@ -94,7 +94,7 @@ jobs:
         run: |
           ruff check aerial-fpv-labs
           ruff format --check aerial-fpv-labs
-          uv run --frozen --no-sync --with pytest==9.2.0 python -m pytest aerial-fpv-labs/tests/test_fpv_pipeline_gates.py -v
+          uv run --frozen --no-sync --with pytest==9.2.0 python -m pytest aerial-fpv-labs/tests -v
 
   stage2-cuda-regression:
     name: Stage 2 CUDA Regression (CPU)

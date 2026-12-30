@@ -73,17 +73,70 @@ Nenhum critério em `CP-AC01..AC10` pode transitar de `OPEN` / `GENERATED_LOCAL_
 
 ### 3.1 Registro dos 2 Validadores CDDL Independentes
 
-| Papel | Validador CDDL | Versão / Commit SHA | Ambiente / OS | Comando Reproduzível | Digest SHA-256 do Log | Status |
+| Papel | Validador CDDL | Versão / Commit SHA | Ambiente / OS | Comando Reproduzível | Digest SHA-256 do Artefato / Evidência | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| Validador CDDL Independente #1 | `<ex.: cddl-rs / cddlc>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
-| Validador CDDL Independente #2 | `<ex.: cbor-diag / zcddl>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
+| Validador CDDL Independente #1 | `RustAosConformanceVerifier` (`crates/arkhe-usf/src/canonical.rs`, parser RFC 8610 independente) | `arkhe-usf 0.1.0` (`Rust 1.96.0`) | `ubuntu-latest` (`.github/workflows/aos-core-conformance.yml`) | `cargo test -p arkhe-usf --test schema_f1_contracts -- --nocapture` | `cddl_sha256: 256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a` (registrado em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md`) | `CI_CONFIGURED` |
+| Validador CDDL Independente #2 | `python-independent-rfc8610-cddl-v2` (`scripts/verify_aos_core_conformance.py`, Python puro sem parser compartilhado) | `Python 3.12` (stdlib, sem `assert`) | `ubuntu-latest` (`.github/workflows/aos-core-conformance.yml`) | `python3 -O scripts/verify_aos_core_conformance.py --require-pynacl --write-report docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md` | `fixtures_sha256: 2cd91471dba3130e1db9c71c716461cb47a8847e86b1ee8d49f481e140de0838` (registrado em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md`) | `CI_CONFIGURED` |
 
 ### 3.2 Registro das 2 Bibliotecas Ed25519 Independentes
 
-| Papel | Biblioteca Ed25519 | Versão / Commit SHA | Modo de Verificação | Comando Reproduzível | Digest SHA-256 do Log | Status |
+| Papel | Biblioteca Ed25519 | Versão / Commit SHA | Modo de Verificação | Comando Reproduzível | Digest SHA-256 do Artefato / Evidência | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| Biblioteca Ed25519 Independente #1 | `<ex.: ed25519-dalek (verify_strict)>` | `<PENDENTE>` | Ed25519 puro (`alg = -8`), sem pré-hash SHA-256 | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
-| Biblioteca Ed25519 Independente #2 | `<ex.: libsodium / ring / openssl>` | `<PENDENTE>` | Ed25519 puro (`alg = -8`), sem pré-hash SHA-256 | `<PENDENTE>` | `<PENDENTE>` | `NOT_EXECUTED` |
+| Biblioteca Ed25519 Independente #1 | `ed25519-dalek` (`verify_strict`) | `ed25519-dalek 3.0.0` (`Cargo.lock`) | Ed25519 puro (`alg = -8`), External AAD `ARKHE-AOS-AUTH-001-v1`, sem pré-hash SHA-256 | `cargo test -p arkhe-usf --test schema_f1_contracts -- --nocapture` | `vectors_sha256: 187753cde13f297885bfa87de151adeb5d6142018fbe849489811f43030200d5` (registrado em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md`) | `CI_CONFIGURED` |
+| Biblioteca Ed25519 Independente #2 | `cryptography` (OpenSSL) + `PyNaCl` (libsodium) | `cryptography==46.0.7` + `pynacl==1.5.0` (pin CI) | Ed25519 puro (`alg = -8`), External AAD `ARKHE-AOS-AUTH-001-v1`, sem pré-hash SHA-256 | `python3 -O scripts/verify_aos_core_conformance.py --require-pynacl --write-report docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md` | `fixtures_sha256: 2cd91471dba3130e1db9c71c716461cb47a8847e86b1ee8d49f481e140de0838` (registrado em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md`) | `CI_CONFIGURED` |
+
+### 3.3 Formato Canônico de Saída JSON/Markdown (`--write-report`)
+
+Todo relatório reproduzível publicado em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md` via `scripts/verify_aos_core_conformance.py --write-report` **deve** ser determinístico (sem carimbos de tempo voláteis ou caminhos absolutos locais) e incorporar o bloco JSON canônico abaixo, delimitado pelos marcadores HTML `<!-- BEGIN: aos-core-conformance-evidence-json -->` e `<!-- END: aos-core-conformance-evidence-json -->`, auditado pelo teste consumidor `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_aos_core_conformance_report_hash_parity`:
+
+```json
+{
+  "schema_version": "aos.core.conformance.report.v0.1",
+  "package_id": "ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1",
+  "cddl_sha256": "<sha256sum docs/contracts/aos-core-v0.1.cddl>",
+  "fixtures_sha256": "<sha256sum docs/contracts/fixtures/aos-cp-fixtures-v0.1.json>",
+  "vectors_sha256": "<sha256sum docs/contracts/vectors/aos-cp-vectors-v0.1.json>",
+  "fixtures_merkle_sha256": "<sha256 determinístico de fixture_id:subject_sha256 para todas as 46 fixtures>",
+  "fixtures_total": 46,
+  "json_hex_fixtures": 0,
+  "det_cbor_valid_fixtures": 46,
+  "cddl_rules_parsed": 24,
+  "cose_sign1_ed25519_checked": 7,
+  "inner_negative_cbor_checked": 5,
+  "cddl_validators": [
+    "rust-arkhe-usf-rfc8610-cddl-v1",
+    "python-independent-rfc8610-cddl-v2"
+  ],
+  "ed25519_libraries": [
+    "rust-ed25519-dalek-3.0.0",
+    "python-cryptography-openssl",
+    "python-pynacl-libsodium"
+  ],
+  "cp_ac_status": {
+    "CP-AC01": "PASS",
+    "CP-AC02": "PASS",
+    "CP-AC03": "PASS",
+    "CP-AC04": "PASS",
+    "CP-AC05": "PASS",
+    "CP-AC06": "PASS",
+    "CP-AC07": "OPEN",
+    "CP-AC08": "OPEN",
+    "CP-AC09": "OPEN",
+    "CP-AC10": "OPEN"
+  },
+  "open_blocking_items": {
+    "CP-B07": "OPEN (BLOCKING)",
+    "CP-B09": "OPEN (BLOCKING)",
+    "CP-B10": "OPEN (BLOCKING)",
+    "CP-B11": "OPEN (BLOCKING)",
+    "CP-B12": "OPEN (BLOCKING)"
+  },
+  "epistemic_status": "PARTIAL_G0_CRYPTO_CDDL_CI_VERIFIED_FREEZE_NOT_AUTHORIZED",
+  "freeze": "NOT_AUTHORIZED",
+  "implementation": "NOT_AUTHORIZED",
+  "sel4_scope": "OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY"
+}
+```
 
 ---
 

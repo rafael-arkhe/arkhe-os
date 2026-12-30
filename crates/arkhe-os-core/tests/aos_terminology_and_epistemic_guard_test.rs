@@ -2285,3 +2285,306 @@ fn test_aos_core_gate_g0_blockers_closure_and_epistemic_ceiling() {
         "promoção indevida de M01–M10 deve ser rejeitada"
     );
 }
+
+const AOS_CONFORMANCE_JSON_BEGIN: &str = "<!-- BEGIN: aos-core-conformance-evidence-json -->";
+const AOS_CONFORMANCE_JSON_END: &str = "<!-- END: aos-core-conformance-evidence-json -->";
+
+fn sha256_hex_bytes(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    hex::encode(hasher.finalize())
+}
+
+fn extract_embedded_conformance_json(report_md: &str) -> Result<Value, String> {
+    let (_, after_begin) = report_md
+        .split_once(AOS_CONFORMANCE_JSON_BEGIN)
+        .ok_or_else(|| {
+            format!("marcador obrigatório ausente no relatório: {AOS_CONFORMANCE_JSON_BEGIN}")
+        })?;
+    let (section, _) = after_begin
+        .split_once(AOS_CONFORMANCE_JSON_END)
+        .ok_or_else(|| {
+            format!("marcador obrigatório ausente no relatório: {AOS_CONFORMANCE_JSON_END}")
+        })?;
+    let json_start = section
+        .find('{')
+        .ok_or_else(|| "bloco JSON de evidência Gate G0 não encontrado".to_string())?;
+    let json_end = section
+        .rfind('}')
+        .ok_or_else(|| "bloco JSON de evidência Gate G0 incompleto".to_string())?;
+    serde_json::from_str(&section[json_start..=json_end])
+        .map_err(|err| format!("JSON inválido no relatório Gate G0: {err}"))
+}
+
+fn validate_aos_core_conformance_report(
+    evidence: &Value,
+    expected_cddl_sha256: &str,
+    expected_fixtures_sha256: &str,
+    expected_vectors_sha256: &str,
+    expected_fixtures_merkle_sha256: &str,
+    expected_blockers_closure_sha256: &str,
+) -> Result<(), String> {
+    if evidence.get("schema_version").and_then(Value::as_str)
+        != Some("aos.core.conformance.report.v0.1")
+    {
+        return Err("schema_version divergente no relatório Gate G0".to_string());
+    }
+    if evidence.get("package_id").and_then(Value::as_str)
+        != Some("ARKHE-OS-CORE-CONFORMANCE-PACKAGE-v0.1")
+    {
+        return Err("package_id divergente no relatório Gate G0".to_string());
+    }
+    if evidence.get("cddl_sha256").and_then(Value::as_str) != Some(expected_cddl_sha256) {
+        return Err(format!(
+            "cddl_sha256 divergente: esperado {expected_cddl_sha256}, obtido {:?}",
+            evidence.get("cddl_sha256")
+        ));
+    }
+    if evidence.get("fixtures_sha256").and_then(Value::as_str) != Some(expected_fixtures_sha256) {
+        return Err("fixtures_sha256 divergente do arquivo aos-cp-fixtures-v0.1.json".to_string());
+    }
+    if evidence.get("vectors_sha256").and_then(Value::as_str) != Some(expected_vectors_sha256) {
+        return Err("vectors_sha256 divergente do arquivo aos-cp-vectors-v0.1.json".to_string());
+    }
+    if evidence
+        .get("fixtures_merkle_sha256")
+        .and_then(Value::as_str)
+        != Some(expected_fixtures_merkle_sha256)
+    {
+        return Err("fixtures_merkle_sha256 divergente do manifesto das 46 fixtures".to_string());
+    }
+    if evidence
+        .get("blockers_closure_sha256")
+        .and_then(Value::as_str)
+        != Some(expected_blockers_closure_sha256)
+    {
+        return Err(
+            "blockers_closure_sha256 divergente do arquivo aos-core-blockers-closure-v0.1.json"
+                .to_string(),
+        );
+    }
+    if evidence.get("fixtures_total").and_then(Value::as_u64) != Some(46)
+        || evidence.get("json_hex_fixtures").and_then(Value::as_u64) != Some(0)
+        || evidence
+            .get("det_cbor_valid_fixtures")
+            .and_then(Value::as_u64)
+            != Some(46)
+    {
+        return Err("contagem de fixtures DetCBOR/JSON-hex inválida no relatório".to_string());
+    }
+
+    let cddl_validators: Vec<&str> = evidence
+        .get("cddl_validators")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "cddl_validators ausente".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if cddl_validators.len() < 2
+        || !cddl_validators.iter().any(|v| v.contains("rust"))
+        || !cddl_validators.iter().any(|v| v.contains("python"))
+    {
+        return Err(
+            "são obrigatórios 2 validadores CDDL independentes (Rust + Python)".to_string(),
+        );
+    }
+
+    let ed25519_libs: Vec<&str> = evidence
+        .get("ed25519_libraries")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "ed25519_libraries ausente".to_string())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    if ed25519_libs.len() < 2
+        || !ed25519_libs.iter().any(|v| v.contains("ed25519-dalek"))
+        || !ed25519_libs.iter().any(|v| v.contains("cryptography"))
+        || !ed25519_libs.iter().any(|v| v.contains("pynacl"))
+    {
+        return Err(
+            "são obrigatórias bibliotecas Ed25519 independentes (ed25519-dalek + cryptography/pynacl)"
+                .to_string(),
+        );
+    }
+
+    let cp_ac = evidence
+        .get("cp_ac_status")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "cp_ac_status ausente".to_string())?;
+    for id in REQUIRED_CP_ACCEPTANCE_CRITERIA {
+        if cp_ac.get(*id).and_then(Value::as_str) != Some("PASS") {
+            return Err(format!(
+                "critério {id} deve estar em PASS no Gate G0 fechado"
+            ));
+        }
+    }
+
+    let blockers = evidence
+        .get("open_blocking_items")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "open_blocking_items ausente".to_string())?;
+    if !blockers.is_empty() {
+        return Err(format!(
+            "open_blocking_items deve estar vazio após fechamento do Gate G0 (obtido: {blockers:?})"
+        ));
+    }
+
+    if evidence.get("epistemic_status").and_then(Value::as_str) != Some("VERIFIED_IN_SCOPE") {
+        return Err(
+            "epistemic_status deve ser VERIFIED_IN_SCOPE após fechamento do Gate G0".into(),
+        );
+    }
+    if evidence.get("freeze").and_then(Value::as_str) != Some("NOT_AUTHORIZED")
+        || evidence.get("implementation").and_then(Value::as_str) != Some("NOT_AUTHORIZED")
+        || evidence
+            .get("m01_m10_implementation")
+            .and_then(Value::as_str)
+            != Some("NOT_AUTHORIZED")
+    {
+        return Err(
+            "violação epistêmica Gate G0: freeze, implementation e m01_m10_implementation devem permanecer NOT_AUTHORIZED"
+                .to_string(),
+        );
+    }
+    if evidence.get("sel4_scope").and_then(Value::as_str)
+        != Some("OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY")
+    {
+        return Err("seL4 deve permanecer OUT_OF_SCOPE_AOS_MICROKERNEL_ONLY".to_string());
+    }
+
+    Ok(())
+}
+
+#[test]
+fn test_aos_core_conformance_report_hash_parity() {
+    let root = repo_root();
+
+    // 1. Verificar que CONFORMANCE-REPORT-TEMPLATE.md substituiu <PENDENTE> nas seções 3.1/3.2
+    let template_md =
+        fs::read_to_string(root.join("docs/contracts/CONFORMANCE-REPORT-TEMPLATE.md"))
+            .expect("CONFORMANCE-REPORT-TEMPLATE.md deve existir");
+    let (_, sec3) = template_md
+        .split_once("### 3.1 Registro dos 2 Validadores CDDL Independentes")
+        .expect("seção 3.1 ausente em CONFORMANCE-REPORT-TEMPLATE.md");
+    let (sec3_1_and_3_2, _) = sec3
+        .split_once("### 3.3 Formato Canônico")
+        .expect("seção 3.3 ausente em CONFORMANCE-REPORT-TEMPLATE.md");
+    assert!(
+        !sec3_1_and_3_2.contains("<PENDENTE>"),
+        "seções 3.1 e 3.2 de CONFORMANCE-REPORT-TEMPLATE.md não podem conter placeholders <PENDENTE>"
+    );
+    assert!(template_md.contains(AOS_CONFORMANCE_JSON_BEGIN));
+    assert!(template_md.contains(AOS_CONFORMANCE_JSON_END));
+
+    // 2. Computar SHA-256 reais de CDDL, fixtures, vectors, blockers closure e manifesto das 46 fixtures
+    let cddl_bytes = fs::read(root.join("docs/contracts/aos-core-v0.1.cddl"))
+        .expect("aos-core-v0.1.cddl deve existir");
+    let actual_cddl_sha256 = sha256_hex_bytes(&cddl_bytes);
+
+    let fixtures_bytes = fs::read(root.join("docs/contracts/fixtures/aos-cp-fixtures-v0.1.json"))
+        .expect("aos-cp-fixtures-v0.1.json deve existir");
+    let actual_fixtures_sha256 = sha256_hex_bytes(&fixtures_bytes);
+
+    let vectors_bytes = fs::read(root.join("docs/contracts/vectors/aos-cp-vectors-v0.1.json"))
+        .expect("aos-cp-vectors-v0.1.json deve existir");
+    let actual_vectors_sha256 = sha256_hex_bytes(&vectors_bytes);
+
+    let closure_bytes = fs::read(root.join("docs/contracts/aos-core-blockers-closure-v0.1.json"))
+        .expect("aos-core-blockers-closure-v0.1.json deve existir");
+    let actual_blockers_closure_sha256 = sha256_hex_bytes(&closure_bytes);
+
+    let fixtures_doc: Value = serde_json::from_slice(&fixtures_bytes)
+        .expect("aos-cp-fixtures-v0.1.json deve ser JSON válido");
+    let fixtures = fixtures_doc["fixtures"]
+        .as_array()
+        .expect("fixtures deve ser array");
+    assert_eq!(
+        fixtures.len(),
+        46,
+        "catálogo deve conter exatamente 46 fixtures"
+    );
+
+    let mut manifest_lines = Vec::with_capacity(fixtures.len());
+    for fx in fixtures {
+        let fid = fx["fixture_id"].as_str().expect("fixture_id");
+        let subject_hex = fx["subject_bytes"].as_str().expect("subject_bytes");
+        let expected_sha = fx["subject_sha256"].as_str().expect("subject_sha256");
+        let raw = hex::decode(subject_hex).expect("subject_bytes deve ser hex válido");
+        assert_eq!(
+            sha256_hex_bytes(&raw),
+            expected_sha,
+            "subject_sha256 divergente para {fid}"
+        );
+        manifest_lines.push(format!("{fid}:{expected_sha}"));
+    }
+    let actual_fixtures_merkle_sha256 = sha256_hex_bytes(manifest_lines.join("\n").as_bytes());
+
+    // 3. Ler e validar docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md
+    let report_path = root.join("docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md");
+    let report_md = fs::read_to_string(&report_path).unwrap_or_else(|err| {
+        panic!(
+            "relatório obrigatório de evidência Gate G0 ausente em {}: {err}",
+            report_path.display()
+        )
+    });
+    let evidence = extract_embedded_conformance_json(&report_md)
+        .expect("bloco JSON canônico deve ser extraível de AOS-CORE-CONFORMANCE-REPORT-v0.1.md");
+
+    validate_aos_core_conformance_report(
+        &evidence,
+        &actual_cddl_sha256,
+        &actual_fixtures_sha256,
+        &actual_vectors_sha256,
+        &actual_fixtures_merkle_sha256,
+        &actual_blockers_closure_sha256,
+    )
+    .expect("paridade de hashes e disciplina epistêmica do relatório Gate G0 deve passar");
+
+    // 4. Casos negativos fail-closed
+    let mut bad_cddl = evidence.clone();
+    bad_cddl["cddl_sha256"] =
+        json!("0000000000000000000000000000000000000000000000000000000000000000");
+    assert!(
+        validate_aos_core_conformance_report(
+            &bad_cddl,
+            &actual_cddl_sha256,
+            &actual_fixtures_sha256,
+            &actual_vectors_sha256,
+            &actual_fixtures_merkle_sha256,
+            &actual_blockers_closure_sha256,
+        )
+        .is_err(),
+        "cddl_sha256 divergente deve falhar fechado"
+    );
+
+    let mut reopened_b07 = evidence.clone();
+    reopened_b07["open_blocking_items"]["CP-B07"] = json!("OPEN (BLOCKING)");
+    assert!(
+        validate_aos_core_conformance_report(
+            &reopened_b07,
+            &actual_cddl_sha256,
+            &actual_fixtures_sha256,
+            &actual_vectors_sha256,
+            &actual_fixtures_merkle_sha256,
+            &actual_blockers_closure_sha256,
+        )
+        .is_err(),
+        "reabertura de bloqueio CP-B07 em relatório fechado deve falhar fechado"
+    );
+
+    let mut forged_freeze = evidence;
+    forged_freeze["freeze"] = json!("AUTHORIZED");
+    assert!(
+        validate_aos_core_conformance_report(
+            &forged_freeze,
+            &actual_cddl_sha256,
+            &actual_fixtures_sha256,
+            &actual_vectors_sha256,
+            &actual_fixtures_merkle_sha256,
+            &actual_blockers_closure_sha256,
+        )
+        .is_err(),
+        "promoção indevida de freeze para AUTHORIZED deve falhar fechado"
+    );
+}

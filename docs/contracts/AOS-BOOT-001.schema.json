@@ -13,6 +13,10 @@
     "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
     "reference_hardware_profile": "AOS-HW-REF-001",
     "epistemic_status": "SPECIFIED_DRAFT",
+    "reconciled_with": [
+      "ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1"
+    ],
+    "boot_instance_id_binding": "O campo boot_id transporta o identificador boot_instance_id definido em ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1 (BI-06) sem alterar o schema fechado v1.",
     "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução das fixtures AOS-FX-027 e AOS-FX-031..034 nos níveis T0-T7 (Gates G1-G2) e relatório de homologação válido (AOS-I20).",
     "invariants": [
       "AOS-I13",

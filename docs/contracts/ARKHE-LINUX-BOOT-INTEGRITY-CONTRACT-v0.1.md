@@ -10,9 +10,10 @@
 > - **Versão:** `v0.1.0 · Normative Draft`
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (`seL4` permanece apenas referência de pesquisa futura em `AOS-MICROKERNEL`, fora do escopo `v0.1`)
-> - **Estado Normativo Obrigatório:** `SPECIFIED_DRAFT` (`CONTRACT=SPECIFIED_DRAFT`)
+> - **Estado Normativo Obrigatório:** `SPECIFIED_DRAFT` (`CONTRACT=SPECIFIED_DRAFT`, `NORMATIVE_DRAFT`)
 > - **Separação Arquitetural Obrigatória:** `Boot verification ≠ Measured boot ≠ Remote attestation`
-> - **Política de Consumo de Schemas Canônicos:** `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS` (`AOS-HW-001`, `AOS-BOOT-001`, `AOS-RECOVERY-001`)
+> - **Política de Consumo de Schemas Canônicos:** `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS` (`docs/contracts/AOS-HW-001.schema.json`, `docs/contracts/AOS-BOOT-001.schema.json`, `docs/contracts/AOS-RECOVERY-001.schema.json`)
+> - **Referência de Unidade *Systemd* (*Read-Only*):** `packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service` (`/usr/bin/arkhe-verify --boot-check`)
 > - **Escopo desta Versão:** Especificação estritamente documental e contratual em modo *fail-closed*. Não gera `.config` de kernel, imagem ISO, instalador, scripts de build nem customização de kernel, e não autoriza implementação operacional, homologação ou congelamento (*freeze*).
 
 ---
@@ -21,11 +22,11 @@
 
 Este documento estabelece o **contrato normativo de segurança** (`Normative Security Contract`) **`ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`** do sistema **`ARKHE-LINUX`** no domínio **`Boot Integrity, Verified Boot, Measured Boot and Recovery`**, executado sobre o substrato oficial **`ARKHE-OS / LINUX-KERNEL-SUBSTRATE`**. Seu escopo unificado cobre:
 
-1. A matriz estruturada das **5 variantes de distribuição e implantação** (`ARKHE-LINUX-CORE`, `ARKHE-LINUX-WORKSTATION`, `ARKHE-LINUX-SERVER`, `ARKHE-LINUX-EDGE` e `ARKHE-LINUX-CLOUD`) em `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`.
-2. Os requisitos normativos de arquitetura de hardware e firmware para **`x86_64`** (vinculado diretamente ao perfil `AOS-HW-REF-001` em `AOS-HW-001.schema.json`) e **`ARM64`** (`aarch64`, demarcado como `EXTENSION_PENDING_SCHEMA_V0_2` sem mutação de `AOS-HW-001.schema.json`).
-3. A separação estrita entre **Boot verification / Verified Boot**, **Measured boot**, **Remote attestation** e **criptografia de disco (`LUKS2`/`dm-crypt`)**, preservando a invariante `storage_encryption.proves_boot_integrity = false`.
-4. A cadeia lógica de inicialização baseada em *Unified Kernel Image* (UKI), o tratamento não-destrutivo de variáveis UEFI (`PK`, `KEK`, `db`, `dbx`, `BootOrder`, `Boot####`), a hierarquia de chaves (tanto os papéis UEFI/assinatura da matriz quanto a hierarquia de 5 chaves lógicas `ARKHE-*`), a integridade de UKI e kernel, o modelo de medição TPM (`SHA-256`), o protocolo de atestação remota (`nonce` + `Quote` assinado por `AK`), a disciplina de anti-rollback monotônico (`SVN` / `NOT_ENFORCED`), o modo de recuperação isolado **`ARKHE-RECOVERY`** em paridade fechada com `AOS-RECOVERY-001.schema.json` e o vínculo somente leitura com `packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service`.
-5. Os invariantes normativos (`AL-BOOT-I01..AL-BOOT-I12` e `LBI-I01..LBI-I10`), o modelo de ameaças STRIDE (`LBI-TM-01..LBI-TM-08`), a máquina de estados de 9 estados, os 18 critérios de aceitação (`BOOT-AT-001..BOOT-AT-018` em `NOT_RUN`), o modelo de evidência de 19 campos, as 9 limitações explícitas (`AL-BOOT-L01..AL-BOOT-L09`) e os bloqueios pendentes (`AL-BOOT-B01..AL-BOOT-B12` e `LBI-B01..LBI-B08`).
+1. A matriz estruturada das **5 variantes de distribuição e implantação** (`ARKHE-LINUX-CORE`, `ARKHE-LINUX-WORKSTATION`, `ARKHE-LINUX-SERVER`, `ARKHE-LINUX-EDGE` e `ARKHE-LINUX-CLOUD`) em `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`, bem como a matriz operacional das **5 variantes de boot** (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`).
+2. Os requisitos normativos de arquitetura de hardware e firmware para **`x86_64`** (inicial, vinculado diretamente ao perfil `AOS-HW-REF-001` em `AOS-HW-001.schema.json`), **`ARM64`** (`aarch64`, futuro / `EXTENSION_PENDING_SCHEMA_V0_2` sem mutação de `AOS-HW-001.schema.json`) e **`RISC-V`** (pesquisa), sobre a base inicial **`Ubuntu 26.04 LTS`** com kernel suportado pela base (sem *fork* inicial).
+3. A separação estrita entre **Boot verification / Verified Boot**, **Measured boot**, **Remote attestation** e **criptografia de disco (`LUKS2`/`dm-crypt`)**, preservando a invariante `storage_encryption.proves_boot_integrity = false` (`proves_boot_integrity = false`).
+4. A cadeia lógica de inicialização baseada em *Unified Kernel Image* (UKI), o tratamento não-destrutivo de variáveis UEFI (`PK`, `KEK`, `db`, `dbx`, `BootOrder`, `Boot####`), a hierarquia de chaves (tanto os papéis UEFI/assinatura da matriz quanto a hierarquia de 5 chaves lógicas `ARKHE-*`), a integridade de UKI e kernel, o modelo de medição TPM (`SHA-256`), o protocolo de atestação remota (`nonce` + `Quote` assinado por `AK`), a disciplina de anti-rollback monotônico (`SVN` / `NOT_ENFORCED`, `AL-I12`), o modo de recuperação isolado **`ARKHE-RECOVERY`** estritamente independente de **`P8 AGI.go`** (`AL-I10`) em paridade fechada com `AOS-RECOVERY-001.schema.json` e o vínculo somente leitura com `packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service`.
+5. Os invariantes normativos (`AL-BOOT-I01..AL-BOOT-I12`, `LBI-I01..LBI-I10` e `AL-I01..AL-I12`), o modelo de ameaças STRIDE (`LBI-TM-01..LBI-TM-08`), a máquina de estados de 9 estados, os 18 critérios de aceitação (`BOOT-AT-001..BOOT-AT-018` em `NOT_RUN`), o modelo de evidência de 19 campos, as 9 limitações explícitas (`AL-BOOT-L01..AL-BOOT-L09`) e os bloqueios pendentes (`AL-BOOT-B01..AL-BOOT-B12`, `Bloqueio #1`–`Bloqueio #4` e `LBI-B01..LBI-B08`).
 
 ### 1.1 Separação Arquitetural Estrita
 
@@ -38,7 +39,7 @@ Boot verification ≠ Measured boot ≠ Remote attestation
 1. **Verificação de Boot (*Boot verification* / *Verified Boot*):** controle local preventivo baseado em assinatura criptográfica (UEFI Secure Boot, cadeia de carregamento e assinatura da UKI/kernel) que decide se um artefato é autorizado a executar na máquina local (`UEFI/Firmware -> Bootloader -> Kernel -> Módulos -> Initramfs -> RootFS`). Qualquer falha em `uefi_secure_boot_enforcing`, `bootloader_signature_valid` (`AOS-FX-031`) ou `kernel_signature_valid` (`AOS-FX-032`) impõe obrigatoriamente `verdict = BOOT_BLOCKED` e `target_os_state = BOOT_BLOCKED`. Verificar assinatura de boot **não** substitui medição TPM nem prova estado a terceiros remotos.
 2. **Medição de Boot (*Measured boot*):** registro criptográfico extensível em registradores PCR do TPM (`SHA-256`, e `SHA384` quando suportado pela matriz `AOS-HW-001`) acompanhado de `Event Log` reproduzível, produzindo `pcr_digest_sha256` e `attestation_status` (`VERIFIED`, `DIVERGENT`, `UNAVAILABLE`, `SKIPPED_BY_POLICY`). Ausência de TPM quando `tpm_required_by_profile = true` (`AOS-FX-034`) impõe `BOOT_BLOCKED`; divergência de medições (`AOS-FX-033`) impõe `BOOT_BLOCKED` ou `BOOT_DEGRADED` com `failure_codes` não vazio. Medir componentes durante o boot **não** bloqueia sozinho código não confiável nem equivale a uma verificação remota concluída.
 3. **Atestação Remota (*Remote attestation*):** protocolo criptográfico com desafio fresco (`nonce`) anti-replay e `Quote` assinado por `AK` verificável por parte remota independente contra valores de referência. Atestar remotamente **não** substitui o bloqueio local de boot nem confere autoridade operacional fora do escopo verificado.
-4. **Criptografia de Armazenamento (*Storage Encryption* — `LUKS2`/`dm-crypt`):** protege confidencialidade de dados em repouso. Em paridade estrita com `AOS-BOOT-001.schema.json`, **`storage_encryption.proves_boot_integrity` é sempre `false`**; criptografia de disco **nunca** prova integridade do boot nem substitui Verified Boot, Measured Boot ou Remote Attestation.
+4. **Criptografia de Armazenamento (*Storage Encryption* — `LUKS2`/`dm-crypt`):** protege confidencialidade de dados em repouso. Em paridade estrita com `AOS-BOOT-001.schema.json`, **`storage_encryption.proves_boot_integrity = false`** (`proves_boot_integrity = false`); criptografia de disco **nunca** prova integridade do boot nem substitui Verified Boot, Measured Boot ou Remote Attestation.
 
 ### 1.2 Semântica *Fail-Closed* e Regra Terminológica (`§2.4` e `AOS-I20`)
 
@@ -50,9 +51,9 @@ Boot verification ≠ Measured boot ≠ Remote attestation
 
 ---
 
-## 2. Travas de Status Obrigatórias (`FAIL-CLOSED`)
+## 2. Travas de Status Obrigatórias e Proibições Absolutas (`FAIL-CLOSED`)
 
-Enquanto o documento permanecer no estágio `CONTRACT=SPECIFIED_DRAFT` e os bloqueios (`AL-BOOT-B01..AL-BOOT-B12` e `LBI-B01..LBI-B08`) não forem encerrados com evidência reproduzível (Gates `G0–G2`, `G11–G12` e `AOS-I20`), todas as travas de status abaixo vigoram de forma absoluta e não podem ser removidas, atenuadas ou promovidas:
+Enquanto o documento permanecer no estágio `CONTRACT=SPECIFIED_DRAFT` e os bloqueios (`AL-BOOT-B01..AL-BOOT-B12`, `Bloqueio #1`–`Bloqueio #4` e `LBI-B01..LBI-B08`) não forem encerrados com evidência reproduzível (Gates `G0–G2`, `G11–G12` e `AOS-I20`), todas as travas de status abaixo vigoram de forma absoluta e não podem ser removidas, atenuadas ou promovidas:
 
 | # | Trava de Status Obrigatória | Significado Normativo *Fail-Closed* |
 | --- | --- | --- |
@@ -78,11 +79,17 @@ Enquanto o documento permanecer no estágio `CONTRACT=SPECIFIED_DRAFT` e os bloq
 | 20 | `IMPLEMENTATION=NOT_AUTHORIZED` | Nenhuma implementação operacional de bootloaders, módulos de kernel, scripts de build ou serviços está autorizada por este documento. |
 | 21 | `FREEZE=NOT_AUTHORIZED` | Nenhum congelamento (*freeze*) do contrato, perfil TPM/PCR ou cadeia de boot está autorizado (`AOS-I20`). |
 
+Proibições literais adicionais:
+- **Sem `.config`** de kernel na raiz do repositório ou em `docs/contracts/`.
+- **Sem ISO** (nenhuma imagem `.iso` ou gerador de imagem de produção autorizado).
+- **Sem instalador** (nenhum instalador de sistema ou particionador autorizado nesta etapa).
+- **Sem kernel customizado** (nenhum *fork* inicial ou patch de kernel fora da base oficial `Ubuntu 26.04 LTS`).
+
 ---
 
-## 3. As 5 Variantes do `ARKHE-LINUX` e Requisitos `x86_64` / `ARM64`
+## 3. Variantes do `ARKHE-LINUX`, Matriz de Hardware e Base Linux (`Bloqueios #1–#4`)
 
-### 3.1 Matriz das 5 Variantes e Vínculos `AOS-HW-001` / `AOS-BOOT-001`
+### 3.1 As 5 Variantes de Implantação (`arkhe-linux-hardware-boot-matrix-v0.1.json`) e Vínculos `AOS-HW-001` / `AOS-BOOT-001`
 
 As 5 variantes canônicas abaixo compartilham o mesmo núcleo normativo de verificação de boot (*fail-closed*), diferenciando-se por arquitetura primária, perfil de hardware mínimo, política de TPM, requisitos de IOMMU/SMMU e perfil operacional de recuperação. A representação legível por máquina reside em `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`.
 
@@ -98,7 +105,34 @@ As 5 variantes canônicas abaixo compartilham o mesmo núcleo normativo de verif
 
 > **Regra de Consistência com `AOS-HW-001.schema.json`:** todas as 5 variantes respeitam ou superam o piso normativo de memória física (`total_mib >= 8192`, `recommended_mib >= 16384`), exigem `recovery_key_off_volume = true`, `trim_supported = true`, `smart_supported = true` (ou equivalente paravirtualizado auditado em `ARKHE-LINUX-CLOUD`) e jamais permitem `compliance_status = CONFORMANT` com `blocking_reasons` não vazio ou com Secure Boot fora de `ENFORCING`.
 
-### 3.2 Arquitetura `x86_64` (Perfil de Referência `AOS-HW-REF-001`)
+### 3.2 Requisitos de Verificação de Boot por Variante Operacional (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`)
+
+<!-- BEGIN: ARKHE-LINUX-VARIANT-BOOT-MATRIX -->
+| Variante | Perfil de Hardware / Ambiente | Verified Boot & Assinaturas | Measured Boot & TPM 2.0 | Chaves & Anti-Rollback (`AL-I12`) | Vereditos `AOS-BOOT-001` Permitidos |
+| --- | --- | --- | --- | --- | --- |
+| `DESKTOP` | `x86_64` (`AOS-HW-REF-001`, UEFI — `ARKHE-LINUX-WORKSTATION`) | UEFI Secure Boot `ENFORCING`, bootloader, kernel, política de módulos, initramfs e rootfs verificados; falha impõe `BOOT_BLOCKED`. | `TPM_2_0` obrigatório por padrão (`SHA256`/`SHA384`); divergência de PCR gera `BOOT_BLOCKED` ou `BOOT_DEGRADED` explícito conforme política. | Chaves PK/KEK/db/dbx + SBAT e contador anti-rollback monotônico (`SVN`); downgrade bloqueado (`BOOT_BLOCKED`). | `BOOT_VERIFIED`, `BOOT_BLOCKED`, `BOOT_DEGRADED`, `RECOVERY_LIMITED` |
+| `SERVER` | `x86_64` (`AOS-HW-REF-001`, UEFI + IOMMU estrito — `ARKHE-LINUX-SERVER` / `ARKHE-LINUX-CORE` / `ARKHE-LINUX-CLOUD`) | UEFI Secure Boot `ENFORCING` obrigatório, validação estrita de bootloader, kernel, módulos, initramfs, rootfs e drivers críticos sem bypass. | `TPM_2_0` obrigatório (`BLOCK_BOOT` na ausência); `attestation_status = VERIFIED` exigido para `BOOT_VERIFIED`. | Rotação dupla (staging/ativa) com revogação imediata via `dbx`/SBAT e política anti-rollback estrita sem exceção. | `BOOT_VERIFIED`, `BOOT_BLOCKED`, `RECOVERY_LIMITED` |
+| `WSL` | Subsistema `x86_64` hospedado em Windows/WSL2 (sem controle direto de UEFI/TPM bare-metal) | Kernel e camadas de inicialização delegados ao host WSL2; verificação de integridade de userspace/contrato explícita sem alegar Secure Boot bare-metal. | `TPM_2_0` bare-metal indisponível (`UNAVAILABLE` ou `SKIPPED_BY_POLICY` explícito); nunca promove silenciosamente para `BOOT_VERIFIED` bare-metal. | Validação de versões mínimas de política e artefatos assinados em userspace; downgrade de política bloqueado (`BOOT_BLOCKED`). | `BOOT_BLOCKED`, `BOOT_DEGRADED`, `RECOVERY_LIMITED` |
+| `EDGE` | `x86_64` embarcado/borda (`AOS-HW-REF-001`; `ARM64` futuro — `ARKHE-LINUX-EDGE`) | UEFI Secure Boot `ENFORCING`, rootfs somente-leitura íntegro, initramfs e política de módulos estritos; sem console interativo não autenticado. | `TPM_2_0` obrigatório com medição de PCRs e `BLOCK_BOOT` em caso de ausência ou violação de integridade. | Atualização atômica A/B com contador anti-rollback monotônico em TPM NV e revogação offline via `dbx`/SBAT. | `BOOT_VERIFIED`, `BOOT_BLOCKED`, `RECOVERY_LIMITED` |
+| `ARKHE-RECOVERY` | Ambiente mínimo de recuperação (mídia externa assinada ou partição isolada, `AL-I10`) | Mídia/imagem de recuperação obrigatoriamente assinada (`signature_verified`); falha de assinatura impõe `BOOT_BLOCKED`; zero dependência de `P8 AGI.go`. | Medição em `TPM_2_0` quando presente; ausência de TPM em emergência exige marcação explícita `UNAVAILABLE` e veredito `RECOVERY_LIMITED` (nunca `BOOT_VERIFIED`). | Chave de recuperação isolada (`recovery_key_off_volume = true`), sujeita a revogação e piso mínimo anti-rollback; proibido aceitar mídia revogada. | `BOOT_BLOCKED`, `RECOVERY_LIMITED` |
+<!-- END: ARKHE-LINUX-VARIANT-BOOT-MATRIX -->
+
+### 3.3 Matriz de Arquiteturas de Hardware e Base Linux Inicial (`Ubuntu 26.04 LTS`)
+
+<!-- BEGIN: ARKHE-LINUX-HARDWARE-MATRIX -->
+| Arquitetura | Estágio no Escopo | Perfil `AOS-HW-001` | Requisitos Normativos |
+| --- | --- | --- | --- |
+| `x86_64` | **Inicial (v0.1)** | `AOS-HW-REF-001` (`DIRECT_SCHEMA_MATCH`) | CPU `x86_64` com `virtualization_extensions` (VT-x/AMD-V), `nx_bit_enabled`, `logical_cores >= 1`; firmware `UEFI` com Secure Boot (`ENFORCING`, `AUDIT_ONLY`, `DISABLED`, `UNAVAILABLE`); `TPM_2_0` com bancos `SHA256`/`SHA384` e `policy_on_absence` em `{BLOCK_BOOT, EXPLICIT_DEGRADED}`; memória mínima `8192` MiB (8 GiB) e recomendada `16384` MiB (16 GiB); armazenamento `SSD` ou `NVME` com `trim_supported`, `smart_supported`, `luks2_capable` e `recovery_key_off_volume`; IOMMU (`INTEL_VTD`, `AMD_VI`, `NONE`) com `dma_remapping_enforced`; mídia externa de recuperação assinada (`external_signed_media_supported`, `signature_verified`). |
+| `ARM64` | **Futuro (`EXTENSION_PENDING_SCHEMA_V0_2`)** | `NOT_FROZEN` (fora de `AOS-HW-REF-001` v0.1) | Suporte planejado após homologação de `x86_64` e extensão formal de `AOS-HW-001` v0.2 com UEFI sobre EBBR / `TF-A`, `EL2`, `PXN`/`UXN`, `PAN`/`PAC`/`BTI` e `ARM SMMU` (`SMMUv3`). |
+| `RISC-V` | **Pesquisa** | `RESEARCH_ONLY` | Linha estritamente exploratória; sem promessa de suporte operacional ou homologação na série v0.1. |
+<!-- END: ARKHE-LINUX-HARDWARE-MATRIX -->
+
+Vereditos fechados de conformidade de hardware consumidos de `AOS-HW-001.schema.json` (`compliance_status`): `CONFORMANT`, `DEGRADED`, `BOOT_BLOCKED`.
+
+- **Distribuição base inicial:** `Ubuntu 26.04 LTS`.
+- **Política de kernel:** utilizar exclusivamente o **kernel suportado pela base** `Ubuntu 26.04 LTS` (sem *fork* inicial, sem kernel customizado e sem `.config` próprio), mantendo `KERNEL_BASELINE=NOT_FROZEN`.
+
+### 3.4 Arquitetura `x86_64` (Perfil de Referência `AOS-HW-REF-001`)
 
 A arquitetura `x86_64` possui vínculo direto com o schema canônico `docs/contracts/AOS-HW-001.schema.json` (`hardware_profile_id = "AOS-HW-REF-001"`, `cpu.architecture = "x86_64"`):
 
@@ -108,7 +142,7 @@ A arquitetura `x86_64` possui vínculo direto com o schema canônico `docs/contr
 - **Raiz de Medição:** TPM 2.0 (`spec_version = "TPM_2_0"`) com bancos de PCR `SHA256` e/ou `SHA384` (índices de PCR exatos permanecem `NOT_SELECTED` / `NOT_SPECIFIED` até fechamento de `AK-PD-05` e `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1`).
 - **Armazenamento:** `SSD` ou `NVME` com `luks2_capable = true` e `recovery_key_off_volume = true`.
 
-### 3.3 Arquitetura `ARM64` (`aarch64` — `EXTENSION_PENDING_SCHEMA_V0_2`)
+### 3.5 Arquitetura `ARM64` (`aarch64` — `EXTENSION_PENDING_SCHEMA_V0_2`)
 
 O schema canônico `AOS-HW-001.schema.json` (`v0.1.0-draft`) fecha `cpu.architecture` em `["x86_64"]` e `iommu.technology` em `["INTEL_VTD", "AMD_VI", "NONE"]`. Para preservar o consumo *read-only* sem deriva silenciosa, os requisitos `ARM64` são especificados normativamente neste contrato com status **`EXTENSION_PENDING_SCHEMA_V0_2`**:
 
@@ -150,20 +184,23 @@ UEFI Firmware
 
 > **Declaração Explícita de Não-Homologação da Cadeia de Boot:** a combinação **`shim + segundo estágio`** ainda **não foi compilada nem homologada** (`BOOT_CHAIN=NOT_IMPLEMENTED`, `HOMOLOGATION=NOT_ESTABLISHED`). Nenhum binário de `shim`, bootloader de segundo estágio ou UKI compilada existe ou está autorizado sob esta versão do contrato.
 
-### 4.2 Códigos de Falha Canônicos (`AOS-BOOT-001`)
+### 4.2 Vereditos, Estados e Códigos de Falha Canônicos (`AOS-BOOT-001.schema.json`)
 
-Todo veredito diferente de `BOOT_VERIFIED` em `AOS-BOOT-001` exige ao menos um código do conjunto fechado de `docs/contracts/AOS-BOOT-001.schema.json`:
-
-- `SECURE_BOOT_DISABLED`
-- `BOOTLOADER_SIGNATURE_INVALID`
-- `KERNEL_SIGNATURE_INVALID`
-- `MODULE_POLICY_VIOLATION`
-- `INITRAMFS_INTEGRITY_FAILED`
-- `ROOTFS_INTEGRITY_FAILED`
-- `CRITICAL_DRIVER_FAILED`
-- `TPM_MISSING_REQUIRED`
-- `TPM_MEASUREMENT_DIVERGENT`
-- `VOLUME_UNLOCK_FAILED`
+- **Estado de origem (`from_os_state`):** `BOOT_VALIDATING`.
+- **Vereditos (`verdict`):** `BOOT_VERIFIED` (`target_os_state = KERNEL_INITIALIZING`), `BOOT_BLOCKED` (`target_os_state = BOOT_BLOCKED`), `BOOT_DEGRADED` (`target_os_state = DEGRADED`), `RECOVERY_LIMITED` (`target_os_state = RECOVERY`).
+- **Estados alvo (`target_os_state`):** `KERNEL_INITIALIZING`, `BOOT_BLOCKED`, `RECOVERY`, `DEGRADED`.
+- **Estados de atestação (`measured_boot.attestation_status`):** `VERIFIED`, `DIVERGENT`, `UNAVAILABLE`, `SKIPPED_BY_POLICY`.
+- **Códigos de falha fechados (`failure_codes`):** todo veredito diferente de `BOOT_VERIFIED` exige ao menos um código do conjunto fechado de `docs/contracts/AOS-BOOT-001.schema.json`:
+  - `SECURE_BOOT_DISABLED`
+  - `BOOTLOADER_SIGNATURE_INVALID`
+  - `KERNEL_SIGNATURE_INVALID`
+  - `MODULE_POLICY_VIOLATION`
+  - `INITRAMFS_INTEGRITY_FAILED`
+  - `ROOTFS_INTEGRITY_FAILED`
+  - `CRITICAL_DRIVER_FAILED`
+  - `TPM_MISSING_REQUIRED`
+  - `TPM_MEASUREMENT_DIVERGENT`
+  - `VOLUME_UNLOCK_FAILED`
 
 ### 4.3 Vínculo *Read-Only* com `arkhe-boot-verify.service`
 
@@ -264,7 +301,7 @@ A proteção **Anti-Rollback** contra regressão para imagens antigas ou vulner�
 
 1. **Versão de Segurança Monotônica (`SVN`):** cada artefato crítico (bootloader, kernel, `initramfs`, `rootfs` `dm-verity` e imagem `ARKHE-RECOVERY`) carrega um inteiro monotônico não decrescente `security_version_number` (`SVN >= 1`) coberto pela assinatura criptográfica.
 2. **Armazenamento Monotônico Protegido:**
-   - Em `x86_64`: índice NV monotônico do TPM 2.0 (com política de escrita autenticada) e/ou variáveis UEFI autenticadas protegidas por `KEK`/`dbx`.
+   - Em `x86_64`: índice NV monotônico do TPM 2.0 (com política de escrita autenticada) e/ou variáveis UEFI autenticadas protegidas por `KEK`/`dbx` e metadados SBAT.
    - Em `ARM64`: índice NV do TPM 2.0 / fTPM ou contadores monotônicos protegidos por hardware (`OTP fuses` / RPMB autenticado pela RoT).
 3. **Regra de Promoção Segura (Anti-Brick):** o piso monotônico armazenado em hardware só pode ser avançado **após** a confirmação de boot saudável (`BOOT_VERIFIED` e alcance estável do estado `OPERATIONAL`).
 4. **Regra *Fail-Closed* em Downgrade ou Falha de Leitura:** se `artifact.SVN < stored_min_svn` ou se o contador monotônico exigido pela variante estiver ausente/corrompido/ilegível, o boot transita obrigatoriamente para `BOOT_BLOCKED` com código de falha explícito (`BOOTLOADER_SIGNATURE_INVALID`, `KERNEL_SIGNATURE_INVALID`, `INITRAMFS_INTEGRITY_FAILED` ou `ROOTFS_INTEGRITY_FAILED`).
@@ -283,6 +320,21 @@ A seção de **Recovery** estabelece os requisitos de sobrevivência, isolamento
   - **Estágios Determinísticos (`R0–R8`):** `R0_FREEZE_DISPATCH`, `R1_VALIDATE_LEDGER_CHECKPOINT`, `R2_REBUILD_PROJECTION`, `R3_ENUMERATE_PENDING`, `R4_QUERY_RECEIVER`, `R5_EVALUATE_PROFILE`, `R6_DECIDE_RECONCILIATION`, `R7_RECORD_EVENTS`, `R8_RELEASE_OR_HALT`.
   - **Critérios de Promoção e Falha:** `UNCONFIRMED -> COMPLETED` exige `C1–C11`; marcação de `FAILED` exige `F1–F7`; `PARTIAL` permanece distinto de `FAILED`.
   - **Política de Idempotência (`IdempotencyMode`):** `IDEMPOTENT_NATIVE`, `IDEMPOTENT_KEYED`, `NON_IDEMPOTENT`, `UNKNOWN_FAIL_CLOSED`.
+
+---
+
+<!-- BEGIN: ARKHE-RECOVERY-INDEPENDENCE -->
+#### 5.8.1 Independência Absoluta de `P8 AGI.go` (`AL-I10`)
+
+`ARKHE-RECOVERY` é o ambiente mínimo de recuperação do Arkhe-Linux projetado para operar de forma **estritamente independente de `P8 AGI.go`** (`AGI.go`):
+
+1. **Zero Dependência de Runtime de `P8 AGI.go`:** `ARKHE-RECOVERY` **não depende** de `P8 AGI.go`, de binários, bibliotecas, daemons, agentes cognitivos, APIs de inferência ou decisões produzidas por `AGI.go` para inicializar, verificar mídia assinada, inspecionar WAL/ledger ou conduzir a reconciliação.
+2. **Isolamento de Falha e Quarentena:** mesmo que `P8 AGI.go` esteja corrompido, indisponível, revogado ou em estado `CONTAINMENT`, `ARKHE-RECOVERY` deve permanecer inicializável e funcional em modo determinístico local.
+3. **Superfície Mínima Verificável:** `ARKHE-RECOVERY` exige mídia/imagem externa assinada (`external_signed_media_supported = true`, `signature_verified = true` com `RECOVERY_SIGNING_KEY`), chave de recuperação fora do volume (`recovery_key_off_volume = true`) e o fluxo determinístico `AOS-RECOVERY-001`.
+4. **Proibição de Decisão Autônoma Não Auditada e Bypass:** nenhuma ação em `ARKHE-RECOVERY` pode delegar autoridade a `P8 AGI.go`, executar *retry* cego (`blind_retry_attempted = false`) nem saltar diretamente de `BOOT_BLOCKED` para `OPERATIONAL` ou de `BOOT_VALIDATING` para `OPERATIONAL` pulando validação de kernel/initramfs/root/trust.
+<!-- END: ARKHE-RECOVERY-INDEPENDENCE -->
+
+- **Transições de Entrada em `RECOVERY`:** permitidas somente a partir de `ROOT_VALIDATING`, `DEGRADED` ou `CONTAINMENT` (`RecoveryRequest.source_os_state` em `{ROOT_VALIDATING, DEGRADED, CONTAINMENT, RECOVERY}`); saídas de `RECOVERY` permitidas somente para `OPERATIONAL` (após reconciliação verificada) ou `HALTED` (`RecoveryReport.recommended_os_state`). `BOOT_BLOCKED` e `HALTED` permanecem estados terminais (`[]`).
 
 ---
 
@@ -321,6 +373,14 @@ A seção de **Recovery** estabelece os requisitos de sobrevivência, isolamento
 | `LBI-I09` | **Integridade de `ARKHE-RECOVERY` e terminalidade de `BOOT_BLOCKED`** | `ARKHE-RECOVERY` exige mídia/imagem assinada (`signature_verified = true`), `recovery_key_off_volume = true`, estágios `R0–R8`, critérios `C1–C11`/`F1–F7` e preserva `BOOT_BLOCKED` como estado terminal (`[]`). |
 | `LBI-I10` | **Fronteira honesta de `arkhe-boot-verify.service`** | O vínculo com `packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service` declara expressamente que a unidade é um gancho de userspace e mantém `BOOT_CHAIN=NOT_IMPLEMENTED`. |
 <!-- END: LBI-INVARIANTS -->
+
+### 6.3 Alinhamento com Invariantes `AL-I01..AL-I12` (`arkhe-linux-baseline-status-v0.1.json`)
+
+| ID | Invariante | Regra Verificável (*Fail-Closed*) |
+| --- | --- | --- |
+| `AL-I01` | **Cadeia de boot verificada e *fail-closed*** | Toda inicialização sob `AOS-BOOT-001` parte de `BOOT_VALIDATING` e nunca converte falha de UEFI Secure Boot, assinatura de bootloader/kernel, integridade de initramfs/rootfs ou TPM obrigatório em inicialização normal silenciosa; falhas obrigatórias impõem `BOOT_BLOCKED`. |
+| `AL-I10` | **Recuperação independente de `P8 AGI.go`** | `ARKHE-RECOVERY` é definido como ambiente mínimo estritamente independente de `P8 AGI.go` (`AGI.go`); a indisponibilidade, falha ou quarentena de `P8 AGI.go` jamais impede o boot, a autenticação ou a execução determinística de `ARKHE-RECOVERY`. |
+| `AL-I12` | **Anti-rollback monotônico e governança de chaves** | Toda rotação de chaves e atualização de componentes de boot exige âncora monotônica anti-rollback (`dbx`/SBAT/contador TPM NV) e revogação auditável; qualquer tentativa de downgrade ou chave revogada resulta em `BOOT_BLOCKED`. |
 
 ---
 
@@ -408,7 +468,7 @@ Toda avaliação, auditoria ou veredito de integridade de boot do `ARKHE-LINUX` 
 | `LBI-TM-03` | Elevation of Privilege | Ataque de DMA por dispositivo PCIe/USB malicioso (`AOS-T13`, `AOS-FX-025`) | Exigência de IOMMU (`INTEL_VTD` / `AMD_VI`) em `x86_64` e `ARM SMMU` em `ARM64` com `dma_remapping_enforced = true`. |
 | `LBI-TM-04` | Repudiation / Spoofing | Desabilitação silenciosa de TPM ou divergência de PCR mascarada (`AOS-T12`, `AOS-FX-033/034`) | `TPM_MISSING_REQUIRED` impõe `BOOT_BLOCKED`; `TPM_MEASUREMENT_DIVERGENT` exige `BOOT_BLOCKED` ou `BOOT_DEGRADED` explícito. |
 | `LBI-TM-05` | Information Disclosure | Exposição de dados em disco roubado ou co-localização da chave de recuperação | `LUKS2`/`dm-crypt` obrigatório com `recovery_key_off_volume = true` e `proves_boot_integrity = false`. |
-| `LBI-TM-06` | Elevation of Privilege | Boot por mídia de recuperação não assinada para burlar políticas do OS | `ARKHE-RECOVERY` exige assinatura verificada com `RECOVERY_SIGNING_KEY` (`signature_verified = true`). |
+| `LBI-TM-06` | Elevation of Privilege | Boot por mídia de recuperação não assinada para burlar políticas do OS | `ARKHE-RECOVERY` exige assinatura verificada com `RECOVERY_SIGNING_KEY` (`signature_verified = true`) e independência de `P8 AGI.go`. |
 | `LBI-TM-07` | Denial of Service | Atualização defeituosa avançando `SVN` prematuramente e inutilizando o dispositivo | Piso monotônico de `SVN` só é promovido após `BOOT_VERIFIED` e alcance de `OPERATIONAL`. |
 | `LBI-TM-08` | Tampering / Repudiation | Deriva silenciosa entre especificação `ARKHE-LINUX` e schemas `AOS-HW-001`/`AOS-BOOT-001`/`AOS-RECOVERY-001` | Matriz JSON fechada (`arkhe-linux-hardware-boot-matrix-v0.1.json`) guardada por teste consumidor *fail-closed* (`tests/test_arkhe_linux_boot_integrity_contract.py`). |
 
@@ -428,7 +488,7 @@ Toda avaliação, auditoria ou veredito de integridade de boot do `ARKHE-LINUX` 
 
 ---
 
-## 11. Bloqueios Pendentes da Fase de Boot
+## 11. Bloqueios Pendentes da Fase de Boot (`AL-BOOT-B01..AL-BOOT-B12`, `Bloqueio #1–#4` e `LBI-B01..LBI-B08`)
 
 ### 11.1 Bloqueios da Fase de Boot UKI / Atestação (`AL-BOOT-B01..AL-BOOT-B12`)
 
@@ -449,6 +509,13 @@ Toda avaliação, auditoria ou veredito de integridade de boot do `ARKHE-LINUX` 
 
 ### 11.2 Bloqueios de Integração de Hardware / `AOS-HW/BOOT/RECOVERY` (`LBI-B01..LBI-B08`)
 
+| Bloqueio | Escopo | Estado | Condição de Fechamento |
+| --- | --- | --- | --- |
+| `Bloqueio #1` | **Matriz de hardware e perfil `AOS-HW-REF-001`** | `BLOCKED` | Validação empírica das fixtures `AOS-FX-025`, `AOS-FX-027` e `AOS-FX-034` em hardware `x86_64` antes de qualquer expansão para `ARM64` (futuro) ou `RISC-V` (pesquisa). |
+| `Bloqueio #2` | **Base Linux `Ubuntu 26.04 LTS` e política de kernel** | `BLOCKED` | Manter kernel suportado pela base sem *fork* inicial enquanto `KERNEL_BASELINE=NOT_FROZEN`; proibido gerar `.config`, ISO ou instalador. |
+| `Bloqueio #3` | **Congelamento de baseline e homologação de plataforma** | `BLOCKED` | `FREEZE=NOT_AUTHORIZED` e `IMPLEMENTATION=NOT_AUTHORIZED` até evidência reproduzível e fechamento dos gates `G1–G2`. |
+| `Bloqueio #4` | **Cadeia de boot, chaves e política anti-rollback** | `BLOCKED` | `BOOT_CHAIN=NOT_IMPLEMENTED` até cerimônia de chaves, verificação ponta a ponta das variantes, testes de rollback e conformidade com `AOS-BOOT-001.schema.json`. |
+
 | ID | Bloqueio | Dependência Normativa | Estado |
 | --- | --- | --- | --- |
 | `LBI-B01` | Congelamento da série Linux LTS e baseline de kernel | `AK-PD-01`, `AK-PD-07`, Gate `G2` | `BLOCKED` |
@@ -464,10 +531,10 @@ Toda avaliação, auditoria ou veredito de integridade de boot do `ARKHE-LINUX` 
 
 ## 12. Próximo Documento Recomendado e Veredito Final
 
-- **Próximo Documento Recomendado:** **`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`** — formalizará os manifestos de integridade de referência, valores esperados verificáveis e vinculação ao futuro perfil `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1`, preservando todas as travas de não-autorização até o encerramento formal dos bloqueios `AL-BOOT-B01..AL-BOOT-B12` e `LBI-B01..LBI-B08`.
+- **Próximo Documento Recomendado:** **`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`** — formalizará os manifestos de integridade de referência, valores esperados verificáveis e vinculação ao futuro perfil `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1`, preservando todas as travas de não-autorização até o encerramento formal dos bloqueios `AL-BOOT-B01..AL-BOOT-B12`, `Bloqueio #1`–`Bloqueio #4` e `LBI-B01..LBI-B08`.
 - **Documento:** `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` (`Normative Security Contract`)
 - **Sistema / Domínio:** `ARKHE-LINUX` — `Boot Integrity, Verified Boot, Measured Boot and Recovery`
 - **Travas de Status Vigentes:** `CONTRACT=SPECIFIED_DRAFT`, `KERNEL_BASELINE=NOT_FROZEN`, `BOOT_CHAIN=NOT_IMPLEMENTED`, `UKI_PROFILE=PROPOSED`, `KEY_HIERARCHY=SPECIFIED_DRAFT`, `KEY_CEREMONY=NOT_EXECUTED`, `TRUST_ANCHORS=NOT_SELECTED`, `TPM_PROFILE=NOT_FROZEN`, `PCR_PROFILE=NOT_SPECIFIED`, `ATTESTATION=NOT_IMPLEMENTED`, `ANTI_ROLLBACK=PLATFORM_DEPENDENT`, `RECOVERY=NOT_IMPLEMENTED`, `TESTS=NOT_RUN`, `HOMOLOGATION=NOT_ESTABLISHED`, `KERNEL_CONFIG=NOT_GENERATED`, `PRODUCTION_CONFIG=NOT_GENERATED`, `ISO=NOT_GENERATED`, `INSTALLER=NOT_GENERATED`, `KERNEL_CUSTOMIZATION=NOT_AUTHORIZED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`.
 - **Critérios de Aceitação:** `BOOT-AT-001..BOOT-AT-018` (`NOT_RUN`).
-- **Bloqueios da Fase de Boot:** `AL-BOOT-B01..AL-BOOT-B12` (`BLOCKED`) e `LBI-B01..LBI-B08` (`BLOCKED`).
-- **Guarda Consumidora (*Fail-Closed*):** qualquer remoção, truncamento, quebra de trava epistêmica ou deriva de paridade entre este documento, `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`, `docs/contracts/AOS-HW-001.schema.json`, `docs/contracts/AOS-BOOT-001.schema.json`, `docs/contracts/AOS-RECOVERY-001.schema.json` e `packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service` falha imediatamente em `tests/test_arkhe_linux_boot_integrity_contract.py`.
+- **Bloqueios da Fase de Boot:** `AL-BOOT-B01..AL-BOOT-B12` (`BLOCKED`), `Bloqueio #1`–`Bloqueio #4` (`BLOCKED`) e `LBI-B01..LBI-B08` (`BLOCKED`).
+- **Guarda Consumidora (*Fail-Closed*):** qualquer remoção, truncamento, quebra de trava epistêmica, introdução de dependência de `P8 AGI.go` em `ARKHE-RECOVERY`, artefato proibido (`.config`, `.iso`, instalador) ou deriva de paridade entre este documento, `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`, `docs/contracts/AOS-HW-001.schema.json`, `docs/contracts/AOS-BOOT-001.schema.json`, `docs/contracts/AOS-RECOVERY-001.schema.json` e `packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service` falha imediatamente em `tests/test_arkhe_linux_boot_integrity_contract.py`.

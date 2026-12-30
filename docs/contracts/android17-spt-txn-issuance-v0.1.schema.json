@@ -1,0 +1,554 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/android17/v0.1/android17-spt-txn-issuance-v0.1.schema.json",
+  "title": "ARKHE-ANDROID17-SPT-TXN-ISSUANCE-v0.1 — Schema Fechado de Emissão de Autoridade e Capacidade Android 17",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para envelopes de emissão de SPT-Txn no Android 17, acompanhando ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1. Referencia os enums canônicos de docs/contracts/AOS-AUTH-001.schema.json sem alterá-lo e impõe estruturalmente limites estritos de escopo, TTL monotônico, max_uses, delegation_depth e vinculação obrigatória de revogação síncrona autoritativa (fail-closed).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "loop_id": "atgpc2aVieE",
+    "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+    "canonical_auth_schema_policy": "READ_ONLY_NO_MUTATION",
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json"
+    },
+    "referenced_aos_auth_enums": {
+      "decision": "docs/contracts/AOS-AUTH-001.schema.json#/properties/decision/enum",
+      "signature_algorithm": "docs/contracts/AOS-AUTH-001.schema.json#/properties/signature/properties/algorithm/enum"
+    },
+    "delivery_plan": {
+      "pr_1": [
+        "docs/contracts/ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1.md",
+        "docs/contracts/android17-spt-txn-issuance-v0.1.schema.json"
+      ],
+      "pr_2": [
+        "tests/test_android17_authority_capability_issuance_contract.py"
+      ]
+    },
+    "status_locks": {
+      "AUTHORITY_ISSUANCE_CONTRACT": "SPECIFIED_DRAFT",
+      "SPT_TXN_BINDING": "PROPOSED",
+      "MAX_DELEGATION_DEPTH": "SPECIFIED_AS_POLICY_PARAMETER",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "AIDL_COMPILATION": "NOT_RUN",
+      "SECURITY_TESTS": "NOT_RUN",
+      "HOMOLOGATION": "NOT_ESTABLISHED",
+      "DEVICE_TARGET": "NOT_SELECTED",
+      "GKI_MODIFICATION": "NOT_AUTHORIZED",
+      "BOOT_INTEGRATION": "NOT_AUTHORIZED",
+      "OTA_MODIFICATION": "NOT_AUTHORIZED",
+      "FREEZE": "NOT_AUTHORIZED"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "immutable_contract_refs",
+    "spt_txn_id",
+    "representation_mode",
+    "decision",
+    "denial_reason",
+    "bound_principal_id",
+    "capability_id",
+    "issuer_id",
+    "policy_version",
+    "authority_scope",
+    "arguments_digest",
+    "nonce",
+    "process_start_identity",
+    "issued_at_monotonic_ns",
+    "monotonic_deadline_ns",
+    "ttl_ns",
+    "max_uses",
+    "atomic_reservation_required",
+    "delegable",
+    "parent_capability_id",
+    "delegation_depth",
+    "max_delegation_depth",
+    "revocation_binding",
+    "approval_reference",
+    "opaque_handle_ref",
+    "binding_proof"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.android17.spt-txn.issuance.v0.1",
+      "description": "Versão fechada do schema de emissão SPT-Txn no Android 17."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1",
+      "description": "Identificador imutável do contrato normativo de emissão de autoridade."
+    },
+    "immutable_contract_refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis somente-leitura aos contratos canônicos Arkhe-OS.",
+      "required": [
+        "auth"
+      ],
+      "properties": {
+        "auth": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "description": "URI canônica imutável de AOS-AUTH-001.schema.json."
+        }
+      }
+    },
+    "spt_txn_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador único e imutável da transação autorizada SPT-Txn."
+    },
+    "representation_mode": {
+      "type": "string",
+      "enum": [
+        "SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION",
+        "OPAQUE_AUTHORITY_HANDLE"
+      ],
+      "description": "Modo arquitetural candidato do Bloqueio B03 (mantido sob SPT_TXN_BINDING=PROPOSED até congelamento formal)."
+    },
+    "decision": {
+      "$ref": "#/$defs/AosAuthDecision",
+      "description": "Veredito canônico fechado referenciando docs/contracts/AOS-AUTH-001.schema.json#/properties/decision/enum."
+    },
+    "denial_reason": {
+      "description": "Motivo explícito de bloqueio ou recusa; obrigatório como string não vazia sempre que decision != ALLOW.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      ]
+    },
+    "bound_principal_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador do ArkhePrincipal resolvido via Binder.getCallingUid() + ArkheIdentityResolver (ArkhePrincipal != Authority)."
+    },
+    "capability_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador único da capacidade autorizada vinculada ao SPT-Txn."
+    },
+    "issuer_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identidade da Capability Authority emissora em P2."
+    },
+    "policy_version": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Versão imutável da política avaliada na emissão."
+    },
+    "authority_scope": {
+      "$ref": "#/$defs/BoundedAuthorityScope",
+      "description": "Escopo estritamente limitado de recursos e ações permitidas (rejeita curingas irrestritos)."
+    },
+    "arguments_digest": {
+      "$ref": "#/$defs/Sha256Digest",
+      "description": "Digest SHA-256 canônico dos argumentos vinculados à autorização (anti-TOCTOU)."
+    },
+    "nonce": {
+      "type": "string",
+      "minLength": 32,
+      "maxLength": 128,
+      "pattern": "^[0-9a-f]{32,128}$",
+      "description": "Nonce hexadecimal anti-replay de uso único (alinhado a AOS-AUTH-001)."
+    },
+    "process_start_identity": {
+      "$ref": "#/$defs/ProcessStartIdentity",
+      "description": "Identidade estável de início do processo chamador para mitigar confusão por reutilização de PID."
+    },
+    "issued_at_monotonic_ns": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Marca temporal monotônica em nanossegundos do instante de emissão."
+    },
+    "monotonic_deadline_ns": {
+      "type": "integer",
+      "minimum": 2,
+      "description": "Prazo monotônico absoluto em nanossegundos para expiração resistente a manipulação de relógio."
+    },
+    "ttl_ns": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400000000000,
+      "description": "Janela de validade estritamente limitada em nanossegundos (1 ns até o teto normativo máximo de 24h; proibido TTL infinito ou zero)."
+    },
+    "max_uses": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1024,
+      "description": "Orçamento finito de usos com reserva atômica antes de INTENT_DURABLE (1..1024; proibido uso ilimitado)."
+    },
+    "atomic_reservation_required": {
+      "type": "boolean",
+      "const": true,
+      "description": "Exige reserva atômica de max_uses antes do despacho externo (AOS-I06 / AUT-I05)."
+    },
+    "delegable": {
+      "type": "boolean",
+      "description": "Indica se a capacidade pode ser delegada sob atenuação estrita; falso bloqueia herança."
+    },
+    "parent_capability_id": {
+      "description": "Identificador da capacidade pai quando delegation_depth >= 1, ou null para emissão raiz.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      ]
+    },
+    "delegation_depth": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8,
+      "description": "Profundidade atual da cadeia de delegação (0 para raiz; teto canônico 8 alinhado a AOS-AUTH-001)."
+    },
+    "max_delegation_depth": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8,
+      "description": "Parâmetro de política que limita a profundidade máxima da cadeia de delegação (0..8)."
+    },
+    "revocation_binding": {
+      "$ref": "#/$defs/SynchronousRevocationBinding",
+      "description": "Vínculo obrigatório de revogação síncrona autoritativa sem override por cache local (AUT-I07)."
+    },
+    "approval_reference": {
+      "description": "Referência criptograficamente vinculada à aprovação humana ou null quando não exigida pela política.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/ApprovalReference"
+        }
+      ]
+    },
+    "opaque_handle_ref": {
+      "description": "Identificador opaco obrigatório quando representation_mode == OPAQUE_AUTHORITY_HANDLE; null no modo autocontido.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "pattern": "^spt-opaque:[0-9a-f]{32,128}$"
+        }
+      ]
+    },
+    "binding_proof": {
+      "description": "Prova criptográfica assinada obrigatória quando representation_mode == SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION; opcional ou null no modo opaco.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/BindingProof"
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "delegation_depth": {
+            "const": 0
+          }
+        },
+        "required": [
+          "delegation_depth"
+        ]
+      },
+      "then": {
+        "properties": {
+          "parent_capability_id": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "delegation_depth": {
+            "minimum": 1
+          }
+        },
+        "required": [
+          "delegation_depth"
+        ]
+      },
+      "then": {
+        "properties": {
+          "parent_capability_id": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "DENY",
+              "REQUIRES_HUMAN_APPROVAL",
+              "INDETERMINATE",
+              "POLICY_UNAVAILABLE"
+            ]
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "then": {
+        "properties": {
+          "denial_reason": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "representation_mode": {
+            "const": "SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION"
+          }
+        },
+        "required": [
+          "representation_mode"
+        ]
+      },
+      "then": {
+        "properties": {
+          "binding_proof": {
+            "$ref": "#/$defs/BindingProof"
+          },
+          "opaque_handle_ref": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "representation_mode": {
+            "const": "OPAQUE_AUTHORITY_HANDLE"
+          }
+        },
+        "required": [
+          "representation_mode"
+        ]
+      },
+      "then": {
+        "properties": {
+          "opaque_handle_ref": {
+            "type": "string",
+            "pattern": "^spt-opaque:[0-9a-f]{32,128}$"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "BoundedScopeToken": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^(?!\\s*$)(?!.*\\*)(?!(?:[Aa][Ll][Ll]|[Aa][Nn][Yy])$).*\\S.*$",
+      "description": "Identificador concreto e limitado de recurso ou ação; rejeita strings vazias, curingas '*' e tokens irrestritos 'all'/'any'."
+    },
+    "Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "AosAuthDecision": {
+      "type": "string",
+      "x-aos-auth-enum-ref": "docs/contracts/AOS-AUTH-001.schema.json#/properties/decision/enum",
+      "enum": [
+        "ALLOW",
+        "DENY",
+        "REQUIRES_HUMAN_APPROVAL",
+        "INDETERMINATE",
+        "POLICY_UNAVAILABLE"
+      ],
+      "description": "Enum fechado de decisão de autoridade referenciado de AOS-AUTH-001.schema.json sem mutação."
+    },
+    "AosAuthSignatureAlgorithm": {
+      "type": "string",
+      "x-aos-auth-enum-ref": "docs/contracts/AOS-AUTH-001.schema.json#/properties/signature/properties/algorithm/enum",
+      "enum": [
+        "EdDSA",
+        "ML-DSA-65"
+      ],
+      "description": "Enum fechado de algoritmos de assinatura referenciado de AOS-AUTH-001.schema.json sem mutação."
+    },
+    "BoundedAuthorityScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Escopo estritamente limitado de autoridade emitida (AUT-I03); proíbe curingas e exige perfil explícito de validação de escopo.",
+      "required": [
+        "resource_scope",
+        "permitted_actions",
+        "scope_validation_profile_id",
+        "scope_validation_profile_version"
+      ],
+      "properties": {
+        "resource_scope": {
+          "$ref": "#/$defs/BoundedScopeToken"
+        },
+        "permitted_actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/BoundedScopeToken"
+          }
+        },
+        "scope_validation_profile_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "scope_validation_profile_version": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "ProcessStartIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Identidade estável de início do processo (alinhada a AOS-AUTH-001.schema.json#/properties/process_start_identity).",
+      "required": [
+        "pid",
+        "start_time_ns",
+        "boot_id"
+      ],
+      "properties": {
+        "pid": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "start_time_ns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "boot_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "SynchronousRevocationBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Vínculo obrigatório de revogação síncrona autoritativa (AUT-I07 / ID-I06); proíbe override por cache local.",
+      "required": [
+        "revocation_handle",
+        "revocation_epoch",
+        "revocation_check_mode",
+        "cache_override_permitted",
+        "fail_closed_result_code"
+      ],
+      "properties": {
+        "revocation_handle": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Referência determinística utilizada na consulta autoritativa síncrona de revogação."
+        },
+        "revocation_epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Época monotônica de revogação (minimum: 1, alinhada a AOS-AUTH-001)."
+        },
+        "revocation_check_mode": {
+          "type": "string",
+          "const": "SYNCHRONOUS_AUTHORITATIVE",
+          "description": "Modo fechado exigindo consulta autoritativa síncrona na próxima chamada protegida."
+        },
+        "cache_override_permitted": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe que caches locais sobreponham, adiem ou silenciem uma revogação ativa."
+        },
+        "fail_closed_result_code": {
+          "type": "string",
+          "enum": [
+            "AUTHORIZATION_INDETERMINATE",
+            "POLICY_UNAVAILABLE"
+          ],
+          "description": "Código fail-closed obrigatório quando a autoridade de revogação estiver indisponível, expirada ou inconclusiva."
+        }
+      }
+    },
+    "ApprovalReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência criptograficamente vinculada à aprovação humana (alinhada a AOS-AUTH-001.schema.json#/properties/approval_reference).",
+      "required": [
+        "approval_id",
+        "approver_principal_id",
+        "bound_arguments_digest",
+        "bound_capability_id",
+        "approved_at_ns",
+        "signature"
+      ],
+      "properties": {
+        "approval_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "approver_principal_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "bound_arguments_digest": {
+          "$ref": "#/$defs/Sha256Digest"
+        },
+        "bound_capability_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "approved_at_ns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "signature": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "BindingProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Envelope de prova criptográfica da emissão SPT-Txn utilizando exclusivamente algoritmos fechados de AOS-AUTH-001.",
+      "required": [
+        "algorithm",
+        "key_id",
+        "value"
+      ],
+      "properties": {
+        "algorithm": {
+          "$ref": "#/$defs/AosAuthSignatureAlgorithm"
+        },
+        "key_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "value": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    }
+  }
+}

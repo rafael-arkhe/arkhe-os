@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -2785,6 +2785,9 @@ const REQUIRED_AGI_GO_NON_DUPLICATION_LOOPS: &[&str] = &[
     "yCnepnbMC1c",
 ];
 
+const REQUIRED_AGI_GO_CANONICAL_PLANES: &[&str] =
+    &["P10", "P9", "P8", "P7", "P6", "P5", "P4", "P3", "P2", "P1"];
+
 const REQUIRED_AGI_GO_BASELINE_MARKERS: &[&str] = &[
     "ARKHE-AGI-GO-ARCHITECTURE-v0.1",
     "CAPABILITY_INCREASE != AUTHORITY_INCREASE",
@@ -2802,6 +2805,12 @@ const REQUIRED_AGI_GO_BASELINE_MARKERS: &[&str] = &[
     "NOT_RUN",
     "NOT_ESTABLISHED",
     "PENDING",
+    "a5wCKwJtJzo",
+    "canonical_taxonomy",
+    "legacy_aliases",
+    "P10..P1",
+    "#531",
+    "#527",
 ];
 
 const AGI_GO_FORBIDDEN_PROMOTIONS: &[&str] = &[
@@ -2835,6 +2844,46 @@ struct AgiGoAdversarialMatrix {
     roadmap_phases: Vec<AgiGoPhaseEntry>,
     invariants: Vec<AgiGoInvariantEntry>,
     threats: Vec<AgiGoThreatEntry>,
+    canonical_taxonomy: AgiGoCanonicalTaxonomy,
+    legacy_aliases: AgiGoLegacyAliases,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoCanonicalTaxonomy {
+    taxonomy_status: String,
+    loop_id: String,
+    plane_order: String,
+    planes: Vec<AgiGoPlaneEntry>,
+    modules: Vec<AgiGoModuleEntry>,
+    invariants: Vec<AgiGoCanonicalInvariantEntry>,
+    decisions: Vec<AgiGoSimpleEntry>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoCanonicalInvariantEntry {
+    id: String,
+    name: String,
+    statement: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoLegacyAliases {
+    source_prs: Vec<String>,
+    deprecation_policy: String,
+    planes: Vec<AgiGoAliasMapping>,
+    modules: Vec<AgiGoAliasMapping>,
+    invariants: Vec<AgiGoAliasMapping>,
+    decisions: Vec<AgiGoAliasMapping>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgiGoAliasMapping {
+    legacy_id: String,
+    canonical_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -3421,6 +3470,8 @@ fn validate_agi_go_v01_baseline_and_matrix(
         }
     }
 
+    validate_agi_go_canonical_taxonomy_and_legacy_aliases(matrix)?;
+
     let mut go_files = Vec::new();
     collect_go_files_recursive(scan_root, &mut go_files)?;
     if !go_files.is_empty() {
@@ -3428,6 +3479,256 @@ fn validate_agi_go_v01_baseline_and_matrix(
             "violação AGI-GO-I12 / D-008: código Go proibido detectado sob trava IMPLEMENTATION=NOT_AUTHORIZED: {:?}",
             go_files
         ));
+    }
+
+    Ok(())
+}
+
+fn validate_agi_go_alias_bijection<'a>(
+    kind: &str,
+    entries: &'a [AgiGoAliasMapping],
+    expected_legacy: &[&str],
+    expected_canonical: &[&str],
+) -> Result<std::collections::BTreeMap<&'a str, &'a str>, String> {
+    use std::collections::BTreeMap;
+
+    let mut legacy_to_canonical = BTreeMap::new();
+    let mut seen_canonical = BTreeSet::new();
+    for entry in entries {
+        if legacy_to_canonical
+            .insert(entry.legacy_id.as_str(), entry.canonical_id.as_str())
+            .is_some()
+        {
+            return Err(format!(
+                "violação de bijeção em legacy_aliases.{kind}: legacy_id duplicado `{}`",
+                entry.legacy_id
+            ));
+        }
+        if !seen_canonical.insert(entry.canonical_id.as_str()) {
+            return Err(format!(
+                "violação de bijeção em legacy_aliases.{kind}: canonical_id duplicado `{}`",
+                entry.canonical_id
+            ));
+        }
+    }
+
+    let expected_legacy_set: BTreeSet<&str> = expected_legacy.iter().copied().collect();
+    let actual_legacy_set: BTreeSet<&str> = legacy_to_canonical.keys().copied().collect();
+    if actual_legacy_set != expected_legacy_set {
+        return Err(format!(
+            "violação de bijeção em legacy_aliases.{kind}: domínio legado divergente (esperado {}, obtido {})",
+            expected_legacy_set.len(),
+            actual_legacy_set.len()
+        ));
+    }
+
+    let expected_canonical_set: BTreeSet<&str> = expected_canonical.iter().copied().collect();
+    if seen_canonical != expected_canonical_set {
+        return Err(format!(
+            "violação de bijeção em legacy_aliases.{kind}: contradomínio canônico divergente (esperado {}, obtido {})",
+            expected_canonical_set.len(),
+            seen_canonical.len()
+        ));
+    }
+
+    Ok(legacy_to_canonical)
+}
+
+fn validate_agi_go_canonical_taxonomy_and_legacy_aliases(
+    matrix: &AgiGoAdversarialMatrix,
+) -> Result<(), String> {
+    let canonical = &matrix.canonical_taxonomy;
+    if canonical.taxonomy_status != "PRIMARY_CANONICAL" {
+        return Err(format!(
+            "canonical_taxonomy.taxonomy_status inválido: `{}` (obrigatório PRIMARY_CANONICAL)",
+            canonical.taxonomy_status
+        ));
+    }
+    if canonical.loop_id != "a5wCKwJtJzo" {
+        return Err(format!(
+            "canonical_taxonomy.loop_id inválido: `{}` (obrigatório a5wCKwJtJzo)",
+            canonical.loop_id
+        ));
+    }
+    if canonical.plane_order != "P10..P1" {
+        return Err(format!(
+            "canonical_taxonomy.plane_order inválido: `{}` (obrigatório P10..P1)",
+            canonical.plane_order
+        ));
+    }
+
+    let canonical_plane_ids: Vec<&str> = canonical.planes.iter().map(|p| p.id.as_str()).collect();
+    if canonical_plane_ids != REQUIRED_AGI_GO_CANONICAL_PLANES {
+        return Err(format!(
+            "canonical_taxonomy.planes deve seguir estritamente a ordem canônica P10..P1 (obtido {:?})",
+            canonical_plane_ids
+        ));
+    }
+
+    let canonical_module_ids: Vec<&str> = canonical.modules.iter().map(|m| m.id.as_str()).collect();
+    validate_id_coverage(
+        "módulo canônico AGI.go",
+        REQUIRED_AGI_GO_MODULES,
+        &canonical_module_ids,
+    )?;
+
+    let mut plane_module_coverage = BTreeSet::new();
+    for plane in &canonical.planes {
+        if plane.name.trim().is_empty() || plane.modules.len() != 3 {
+            return Err(format!(
+                "plano canônico {} deve possuir nome não vazio e exatamente 3 módulos",
+                plane.id
+            ));
+        }
+        for mid in &plane.modules {
+            if !plane_module_coverage.insert(mid.as_str()) {
+                return Err(format!(
+                    "módulo canônico `{mid}` atribuído a mais de um plano em canonical_taxonomy"
+                ));
+            }
+        }
+    }
+    if plane_module_coverage.len() != REQUIRED_AGI_GO_MODULES.len() {
+        return Err("canonical_taxonomy.planes não cobre 100% dos módulos M01..M30".to_string());
+    }
+
+    let mut module_plane_map = std::collections::BTreeMap::new();
+    for module in &canonical.modules {
+        if module.status != "NOT_AUTHORIZED"
+            || module.name.trim().is_empty()
+            || !REQUIRED_AGI_GO_CANONICAL_PLANES.contains(&module.plane.as_str())
+        {
+            return Err(format!(
+                "módulo canônico {} inválido ou fora de NOT_AUTHORIZED em F0",
+                module.id
+            ));
+        }
+        module_plane_map.insert(module.id.as_str(), module.plane.as_str());
+    }
+    for (mid, expected_plane) in [
+        ("M07", "P8"),
+        ("M08", "P8"),
+        ("M09", "P8"),
+        ("M22", "P3"),
+        ("M23", "P3"),
+        ("M27", "P2"),
+    ] {
+        if module_plane_map.get(mid).copied() != Some(expected_plane) {
+            return Err(format!(
+                "ancoragem canônica quebrada: módulo `{mid}` deve pertencer ao plano `{expected_plane}`"
+            ));
+        }
+    }
+
+    let canonical_inv_ids: Vec<&str> = canonical.invariants.iter().map(|i| i.id.as_str()).collect();
+    validate_id_coverage(
+        "invariante canônico AGI.go",
+        REQUIRED_AGI_GO_INVARIANTS,
+        &canonical_inv_ids,
+    )?;
+    for inv in &canonical.invariants {
+        if inv.name.trim().is_empty() || inv.statement.trim().is_empty() {
+            return Err(format!("invariante canônico {} incompleto", inv.id));
+        }
+    }
+
+    let canonical_dec_ids: Vec<&str> = canonical.decisions.iter().map(|d| d.id.as_str()).collect();
+    validate_id_coverage(
+        "decisão canônica AGI.go",
+        REQUIRED_AGI_GO_DECISIONS,
+        &canonical_dec_ids,
+    )?;
+    for dec in &canonical.decisions {
+        if dec.title.trim().is_empty() {
+            return Err(format!("decisão canônica {} sem título", dec.id));
+        }
+    }
+
+    let aliases = &matrix.legacy_aliases;
+    if !aliases.source_prs.iter().any(|pr| pr == "#531")
+        || !aliases.source_prs.iter().any(|pr| pr == "#527")
+    {
+        return Err(
+            "legacy_aliases.source_prs deve referenciar explicitamente #531 e #527".to_string(),
+        );
+    }
+    if aliases.deprecation_policy != "TRANSITIONAL_READ_ONLY_COMPATIBILITY" {
+        return Err(format!(
+            "legacy_aliases.deprecation_policy inválido: `{}`",
+            aliases.deprecation_policy
+        ));
+    }
+
+    let legacy_plane_ids: Vec<&str> = matrix.planes.iter().map(|p| p.id.as_str()).collect();
+    let legacy_module_ids: Vec<&str> = matrix.modules.iter().map(|m| m.id.as_str()).collect();
+    let legacy_inv_ids: Vec<&str> = matrix.invariants.iter().map(|i| i.id.as_str()).collect();
+    let legacy_dec_ids: Vec<&str> = matrix.decisions.iter().map(|d| d.id.as_str()).collect();
+
+    let plane_bijection = validate_agi_go_alias_bijection(
+        "planes",
+        &aliases.planes,
+        &legacy_plane_ids,
+        &canonical_plane_ids,
+    )?;
+    let module_bijection = validate_agi_go_alias_bijection(
+        "modules",
+        &aliases.modules,
+        &legacy_module_ids,
+        &canonical_module_ids,
+    )?;
+    let inv_bijection = validate_agi_go_alias_bijection(
+        "invariants",
+        &aliases.invariants,
+        &legacy_inv_ids,
+        &canonical_inv_ids,
+    )?;
+    let dec_bijection = validate_agi_go_alias_bijection(
+        "decisions",
+        &aliases.decisions,
+        &legacy_dec_ids,
+        &canonical_dec_ids,
+    )?;
+
+    for (legacy, canonical_expected) in [("P1", "P10"), ("P6", "P8"), ("P10", "P1")] {
+        if plane_bijection.get(legacy).copied() != Some(canonical_expected) {
+            return Err(format!(
+                "bijeção legacy_aliases.planes divergente para `{legacy}` -> `{canonical_expected}`"
+            ));
+        }
+    }
+    for (legacy, canonical_expected) in [
+        ("M16", "M07"),
+        ("M17", "M08"),
+        ("M18", "M09"),
+        ("M07", "M22"),
+        ("M08", "M23"),
+        ("M27", "M27"),
+    ] {
+        if module_bijection.get(legacy).copied() != Some(canonical_expected) {
+            return Err(format!(
+                "bijeção legacy_aliases.modules divergente para `{legacy}` -> `{canonical_expected}`"
+            ));
+        }
+    }
+    for (legacy, canonical_expected) in [
+        ("AGI-GO-I08", "AGI-GO-I03"),
+        ("AGI-GO-I04", "AGI-GO-I05"),
+        ("AGI-GO-I11", "AGI-GO-I07"),
+        ("AGI-GO-I07", "AGI-GO-I10"),
+    ] {
+        if inv_bijection.get(legacy).copied() != Some(canonical_expected) {
+            return Err(format!(
+                "bijeção legacy_aliases.invariants divergente para `{legacy}` -> `{canonical_expected}`"
+            ));
+        }
+    }
+    for (legacy, canonical_expected) in [("D-001", "D-001"), ("D-003", "D-002"), ("D-002", "D-003")]
+    {
+        if dec_bijection.get(legacy).copied() != Some(canonical_expected) {
+            return Err(format!(
+                "bijeção legacy_aliases.decisions divergente para `{legacy}` -> `{canonical_expected}`"
+            ));
+        }
     }
 
     Ok(())
@@ -3685,6 +3986,38 @@ fn enforces_agi_go_v01_baseline_adversarial_matrix_and_epistemic_lock() {
     let err_go = validate_agi_go_v01_baseline_and_matrix(&baseline_md, &matrix, temp.path())
         .expect_err("presença de arquivo .go sob trava F0 deve falhar fechado");
     assert!(err_go.contains("código Go proibido"));
+
+    // Casos negativos fail-closed: bijeção legacy_aliases <-> canonical_taxonomy e loop a5wCKwJtJzo
+    let mut dup_canonical_inv = matrix.clone();
+    dup_canonical_inv.legacy_aliases.invariants[0].canonical_id = "AGI-GO-I05".to_string();
+    let err_dup = validate_agi_go_v01_baseline_and_matrix(&baseline_md, &dup_canonical_inv, &root)
+        .expect_err("colisão de canonical_id em legacy_aliases.invariants deve quebrar bijeção");
+    assert!(err_dup.contains("violação de bijeção"));
+
+    let mut missing_plane_alias = matrix.clone();
+    missing_plane_alias.legacy_aliases.planes.pop();
+    let err_missing_alias =
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &missing_plane_alias, &root)
+            .expect_err("omissão de alias em legacy_aliases.planes deve quebrar bijeção");
+    assert!(err_missing_alias.contains("violação de bijeção"));
+
+    let mut wrong_loop = matrix.clone();
+    wrong_loop.canonical_taxonomy.loop_id = "invalid-loop".to_string();
+    let err_loop = validate_agi_go_v01_baseline_and_matrix(&baseline_md, &wrong_loop, &root)
+        .expect_err("loop_id divergente de a5wCKwJtJzo deve falhar fechado");
+    assert!(err_loop.contains("a5wCKwJtJzo"));
+
+    let mut inverted_planes = matrix.clone();
+    inverted_planes.canonical_taxonomy.planes.reverse();
+    let err_order = validate_agi_go_v01_baseline_and_matrix(&baseline_md, &inverted_planes, &root)
+        .expect_err("ordem invertida P1..P10 em canonical_taxonomy.planes deve falhar fechado");
+    assert!(err_order.contains("P10..P1"));
+
+    let missing_loop_doc = baseline_md.replace("a5wCKwJtJzo", "loop-invalido");
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&missing_loop_doc, &matrix, &root).is_err(),
+        "omissão do loop canônico a5wCKwJtJzo no baseline deve falhar fechado"
+    );
 }
 
 /// Valida o contrato fechado `AGI-GO-RESOURCE-GOVERNANCE-001` (v0.1.0), garantindo
@@ -4890,6 +5223,14 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
     let auth_schema = load_contract_schema("docs/contracts/AOS-AUTH-001.schema.json");
     let effect_schema = load_contract_schema("docs/contracts/AOS-EFFECT-001.schema.json");
     let recovery_schema = load_contract_schema("docs/contracts/AOS-RECOVERY-001.schema.json");
+    let identity_lineage_schema =
+        load_contract_schema("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json");
+    let durable_v01_schema =
+        load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
+    let resource_v01_schema =
+        load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json");
+    let resource_v02_schema =
+        load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json");
 
     // 1. Metadados Draft 2020-12, trava epistêmica e fechamento recursivo de objetos.
     assert_eq!(
@@ -4937,6 +5278,22 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         Some(true)
     );
     assert_all_object_nodes_closed(&schema, "AGI-GO-DURABLE-EXECUTION-001-v0.2");
+
+    // 1.1 Cadeia explícita v0.1 -> v0.2 anotada via x-superseded-by nos dois schemas v0.1.
+    assert_eq!(
+        durable_v01_schema
+            .get("x-superseded-by")
+            .and_then(Value::as_str),
+        schema.get("$id").and_then(Value::as_str),
+        "AGI-GO-DURABLE-EXECUTION-001 v0.1 deve declarar x-superseded-by apontando para o $id de v0.2"
+    );
+    assert_eq!(
+        resource_v01_schema
+            .get("x-superseded-by")
+            .and_then(Value::as_str),
+        resource_v02_schema.get("$id").and_then(Value::as_str),
+        "AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 deve declarar x-superseded-by apontando para o $id de v0.2"
+    );
 
     // 2. Paridade exata de immutable_contract_refs com os $id canônicos publicados.
     let expected_auth_id = auth_schema["$id"]
@@ -4993,6 +5350,27 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         "envelope mínimo deve exigir exatamente 14 campos obrigatórios"
     );
 
+    const EXPECTED_CANONICAL_LOGICAL_CONTRACTS: [&str; 18] = [
+        "AGENT_CREATE",
+        "AGENT_REGISTER",
+        "MODEL_CHANGE_PROPOSAL",
+        "MODEL_PROMOTION_DECISION",
+        "TASK_SUBMIT",
+        "TASK_DISPATCH",
+        "TASK_HEARTBEAT",
+        "TASK_CHECKPOINT",
+        "TASK_CANCEL_REQUEST",
+        "TASK_COMPLETE",
+        "AUTHORITY_EVALUATE",
+        "AUTHORITY_REVOKE",
+        "EXTERNAL_OP_INTENT",
+        "EXTERNAL_OP_DISPATCH",
+        "EXTERNAL_OP_STATUS_QUERY",
+        "EXTERNAL_OP_OUTCOME_REPORT",
+        "RECOVERY_RECONCILE",
+        "REPRODUCTION_PACKAGE",
+    ];
+
     let logical_contracts: Vec<&str> = schema
         .pointer("/properties/envelope/properties/logical_contract/enum")
         .and_then(Value::as_array)
@@ -5005,11 +5383,42 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         18,
         "devem existir exatamente 18 contratos lógicos"
     );
-    assert_eq!(logical_contracts.first().copied(), Some("AGENT_CREATE"));
     assert_eq!(
-        logical_contracts.last().copied(),
-        Some("REPRODUCTION_PACKAGE")
+        logical_contracts,
+        EXPECTED_CANONICAL_LOGICAL_CONTRACTS,
+        "envelope.properties.logical_contract.enum deve coincidir exatamente com os 18 contratos lógicos canônicos (AGENT_CREATE..REPRODUCTION_PACKAGE)"
     );
+
+    let state_model_logical_contracts: Vec<&str> = schema
+        .pointer("/x-state-models/logical_contracts")
+        .and_then(Value::as_array)
+        .expect("x-state-models.logical_contracts deve existir")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        state_model_logical_contracts,
+        logical_contracts,
+        "x-state-models.logical_contracts deve estar em paridade 1-para-1 com envelope.properties.logical_contract.enum"
+    );
+
+    let identity_lineage_contracts: Vec<&str> = identity_lineage_schema
+        .pointer("/properties/logical_contract/enum")
+        .and_then(Value::as_array)
+        .expect("AGI-GO-IDENTITY-LINEAGE-001 deve declarar properties.logical_contract.enum")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        !identity_lineage_contracts.is_empty(),
+        "AGI-GO-IDENTITY-LINEAGE-001 deve declarar contratos lógicos não vazios"
+    );
+    for identity_contract in &identity_lineage_contracts {
+        assert!(
+            logical_contracts.contains(identity_contract),
+            "contrato lógico '{identity_contract}' de AGI-GO-IDENTITY-LINEAGE-001 deve constar em AGI-GO-DURABLE-EXECUTION-001-v0.2"
+        );
+    }
 
     let failure_states = schema
         .pointer("/properties/failure_model/properties/state/enum")
@@ -5181,18 +5590,27 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         "acknowledged_equals_completed: true deve ser rejeitado fail-closed"
     );
 
-    // (5) Contrato lógico fora da lista de 18.
-    let mut unknown_contract = valid_agi_go_durable_execution_001_payload();
-    unknown_contract["envelope"]["logical_contract"] = json!("UNREGISTERED_EXEC_OP");
-    assert!(
-        validate_against_schema(
-            &schema,
-            &unknown_contract,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:unknown_logical_contract"
-        )
-        .is_err(),
-        "contrato lógico fora da lista fechada de 18 deve ser rejeitado fail-closed"
-    );
+    // (5) Contrato lógico fora da lista canônica fechada de 18 (incluindo nomes legados removidos).
+    for non_canonical_contract in [
+        "UNREGISTERED_EXEC_OP",
+        "AGENT_UPDATE",
+        "AGENT_SUSPEND",
+        "AGENT_TERMINATE",
+    ] {
+        let mut unknown_contract = valid_agi_go_durable_execution_001_payload();
+        unknown_contract["envelope"]["logical_contract"] = json!(non_canonical_contract);
+        assert!(
+            validate_against_schema(
+                &schema,
+                &unknown_contract,
+                &format!(
+                    "AGI-GO-DURABLE-EXECUTION-001-v0.2:unknown_logical_contract:{non_canonical_contract}"
+                ),
+            )
+            .is_err(),
+            "contrato lógico fora da lista canônica fechada de 18 ('{non_canonical_contract}') deve ser rejeitado fail-closed"
+        );
+    }
 
     // (6) Campo desconhecido (raiz e subobjeto envelope).
     let mut extra_root_field = valid_agi_go_durable_execution_001_payload();
@@ -6012,6 +6430,18 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
     assert_eq!(ipc["frame_digest"]["name"].as_str(), Some("FRAME_DIGEST"));
     assert_eq!(ipc["frame_digest"]["algorithm"].as_str(), Some("SHA-256"));
     assert_eq!(ipc["frame_digest"]["digest_bytes"].as_u64(), Some(32));
+    assert_eq!(
+        ipc["frame_digest"]["domain_separator_ascii"].as_str(),
+        Some("ARKHE:POLYGLOT:FRAME:V1")
+    );
+    assert_eq!(
+        ipc["frame_digest"]["domain_separator_null_terminated"].as_str(),
+        Some("ARKHE:POLYGLOT:FRAME:V1\\x00")
+    );
+    assert_eq!(
+        ipc["frame_digest"]["domain_separator_null_terminated_hex"].as_str(),
+        Some("41524b48453a504f4c59474c4f543a4652414d453a563100")
+    );
     assert_eq!(
         ipc["frame_digest"]["verified_before_dispatch"].as_bool(),
         Some(true)
@@ -8671,30 +9101,37 @@ fn validate_polyglot_baseline_status(manifest: &Value, root: &Path) -> Result<()
         );
     }
 
-    // Diferimento explícito do contrato binário ARKHEIPC para PR subsequente.
+    // Contrato binário ARKHEIPC de 84B publicado em SPECIFIED_DRAFT (IMPLEMENTATION/FREEZE permanecem NOT_AUTHORIZED).
+    let expected_ipc_contract_ref =
+        "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json";
     if manifest
         .pointer("/deferred_scope/arkheipc/contract_id")
         .and_then(Value::as_str)
         != Some("ARKHEIPC")
         || manifest
+            .pointer("/deferred_scope/arkheipc/contract_ref")
+            .and_then(Value::as_str)
+            != Some(expected_ipc_contract_ref)
+        || manifest
             .pointer("/deferred_scope/arkheipc/status")
             .and_then(Value::as_str)
-            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+            != Some("PUBLISHED_SPECIFIED_DRAFT")
         || manifest
             .pointer("/gates/arkheipc_binary_contract")
             .and_then(Value::as_str)
-            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+            != Some("PUBLISHED_SPECIFIED_DRAFT")
         || manifest
             .pointer("/epistemic_policy/arkheipc_binary_contract")
             .and_then(Value::as_str)
-            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+            != Some("PUBLISHED_SPECIFIED_DRAFT")
         || manifest
             .pointer("/closure/arkheipc_published")
             .and_then(Value::as_bool)
-            != Some(false)
+            != Some(true)
+        || !root.join(expected_ipc_contract_ref).is_file()
     {
         return Err(
-            "contrato binário ARKHEIPC deve permanecer explicitamente diferido (DEFERRED_TO_SUBSEQUENT_PR)"
+            "contrato binário ARKHEIPC deve estar publicado em SPECIFIED_DRAFT com arkheipc_published=true e referência válida"
                 .into(),
         );
     }
@@ -8998,12 +9435,395 @@ fn test_polyglot_baseline_status_lock() {
         "fechamento prematuro de APL-B01 deve ser rejeitado"
     );
 
-    // Negativo 6: alterar o diferimento do contrato binário ARKHEIPC deve falhar.
-    let mut forged_ipc = manifest;
-    forged_ipc["deferred_scope"]["arkheipc"]["status"] = json!("PUBLISHED");
+    // Negativo 6: adulterar o status publicado do contrato binário ARKHEIPC deve falhar.
+    let mut forged_ipc = manifest.clone();
+    forged_ipc["deferred_scope"]["arkheipc"]["status"] = json!("FROZEN");
     assert!(
         validate_polyglot_baseline_status(&forged_ipc, &root).is_err(),
-        "quebra do diferimento de ARKHEIPC para PR subsequente deve ser rejeitada"
+        "promoção indevida de ARKHEIPC para FROZEN deve ser rejeitada"
+    );
+
+    let mut forged_unpublished = manifest;
+    forged_unpublished["closure"]["arkheipc_published"] = json!(false);
+    assert!(
+        validate_polyglot_baseline_status(&forged_unpublished, &root).is_err(),
+        "divergência closure.arkheipc_published=false deve ser rejeitada"
+    );
+}
+
+const EXCLUDED_POLYGLOT_LANGUAGES: &[&str] =
+    &["Java", "Kotlin", "Haskell", "Elixir", "Zig", "Swift", "C#"];
+
+fn validate_polyglot_baseline_and_contract_parity(
+    baseline: &Value,
+    interop_contract: &Value,
+    reconciliation_md: &str,
+    golden_vectors: &Value,
+) -> Result<(), String> {
+    let manifest = interop_contract.get("x-aos-contract").ok_or_else(|| {
+        "x-aos-contract ausente em ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json".to_string()
+    })?;
+
+    // 1. Paridade 1-para-1 de LANG-001..LANG-015 entre baseline, contrato e documento de reconciliação,
+    //    com bloqueio explícito das linguagens excluídas (Java/Kotlin/Haskell/Elixir/Zig/Swift/C#).
+    let baseline_langs = baseline
+        .get("languages")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "campo languages ausente em ARKHE-POLYGLOT-BASELINE-STATUS.json".to_string()
+        })?;
+    let contract_langs = manifest
+        .get("language_profiles")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "campo language_profiles ausente em ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json"
+                .to_string()
+        })?;
+
+    if baseline_langs.len() != REQUIRED_POLYGLOT_LANGUAGES.len()
+        || contract_langs.len() != REQUIRED_POLYGLOT_LANGUAGES.len()
+    {
+        return Err(format!(
+            "contagem divergente de linguagens: baseline={} contrato={} esperado={}",
+            baseline_langs.len(),
+            contract_langs.len(),
+            REQUIRED_POLYGLOT_LANGUAGES.len()
+        ));
+    }
+
+    let mut baseline_lang_map = BTreeMap::new();
+    for entry in baseline_langs {
+        let id = entry["id"]
+            .as_str()
+            .ok_or_else(|| "id ausente em baseline.languages".to_string())?;
+        let lang = entry["language"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: language ausente em baseline.languages"))?;
+        if EXCLUDED_POLYGLOT_LANGUAGES
+            .iter()
+            .any(|excluded| excluded.eq_ignore_ascii_case(lang))
+        {
+            return Err(format!(
+                "linguagem excluída '{lang}' não permitida em baseline.languages ({id})"
+            ));
+        }
+        if baseline_lang_map.insert(id, lang).is_some() {
+            return Err(format!("id duplicado '{id}' em baseline.languages"));
+        }
+    }
+
+    let mut contract_lang_map = BTreeMap::new();
+    for entry in contract_langs {
+        let id = entry["id"]
+            .as_str()
+            .ok_or_else(|| "id ausente em contract.language_profiles".to_string())?;
+        let lang = entry["language"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: language ausente em contract.language_profiles"))?;
+        if EXCLUDED_POLYGLOT_LANGUAGES
+            .iter()
+            .any(|excluded| excluded.eq_ignore_ascii_case(lang))
+        {
+            return Err(format!(
+                "linguagem excluída '{lang}' não permitida em contract.language_profiles ({id})"
+            ));
+        }
+        if contract_lang_map.insert(id, lang).is_some() {
+            return Err(format!("id duplicado '{id}' em contract.language_profiles"));
+        }
+    }
+
+    for required_id in REQUIRED_POLYGLOT_LANGUAGES {
+        let b_lang = baseline_lang_map
+            .get(required_id)
+            .ok_or_else(|| format!("{required_id} ausente em baseline.languages"))?;
+        let c_lang = contract_lang_map
+            .get(required_id)
+            .ok_or_else(|| format!("{required_id} ausente em contract.language_profiles"))?;
+        if b_lang != c_lang {
+            return Err(format!(
+                "divergência de paridade em {required_id}: baseline='{b_lang}' != contrato='{c_lang}'"
+            ));
+        }
+        let expected_md_token = format!("`{required_id}` ({b_lang})");
+        if !reconciliation_md.contains(&expected_md_token) {
+            return Err(format!(
+                "ARKHE-POLYGLOT-RECONCILIATION-v0.1.md ausente do mapeamento canônico '{expected_md_token}'"
+            ));
+        }
+    }
+
+    // 2. Paridade 1-para-1 de APL-C01..APL-C18 (id, contract_id, contract_ref) entre os dois JSONs e o Markdown.
+    let baseline_contracts = baseline
+        .get("contracts")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "campo contracts ausente em ARKHE-POLYGLOT-BASELINE-STATUS.json".to_string()
+        })?;
+    let contract_matrix = manifest
+        .get("reconciliation_matrix")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "campo reconciliation_matrix ausente em ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json".to_string())?;
+
+    let mut baseline_apl_map = BTreeMap::new();
+    for entry in baseline_contracts {
+        let id = entry["id"]
+            .as_str()
+            .ok_or_else(|| "id ausente em baseline.contracts".to_string())?;
+        let target_id = entry["contract_id"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: contract_id ausente em baseline.contracts"))?;
+        let target_ref = entry["contract_ref"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: contract_ref ausente em baseline.contracts"))?;
+        if baseline_apl_map
+            .insert(id, (target_id, target_ref))
+            .is_some()
+        {
+            return Err(format!("id duplicado '{id}' em baseline.contracts"));
+        }
+    }
+
+    let mut contract_apl_map = BTreeMap::new();
+    for entry in contract_matrix {
+        let id = entry["apl_contract_id"]
+            .as_str()
+            .ok_or_else(|| "apl_contract_id ausente em reconciliation_matrix".to_string())?;
+        let target_id = entry["target_contract_id"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: target_contract_id ausente em reconciliation_matrix"))?;
+        let target_ref = entry["target_schema_path"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: target_schema_path ausente em reconciliation_matrix"))?;
+        if contract_apl_map
+            .insert(id, (target_id, target_ref))
+            .is_some()
+        {
+            return Err(format!("id duplicado '{id}' em reconciliation_matrix"));
+        }
+    }
+
+    for apl_id in REQUIRED_POLYGLOT_APL_CONTRACTS {
+        let b_pair = baseline_apl_map
+            .get(apl_id)
+            .ok_or_else(|| format!("{apl_id} ausente em baseline.contracts"))?;
+        let c_pair = contract_apl_map
+            .get(apl_id)
+            .ok_or_else(|| format!("{apl_id} ausente em reconciliation_matrix"))?;
+        if b_pair != c_pair {
+            return Err(format!(
+                "divergência de paridade em {apl_id}: baseline={b_pair:?} != contrato={c_pair:?}"
+            ));
+        }
+        let expected_row_prefix = format!("| `{apl_id}` |");
+        let matching_row = reconciliation_md
+            .lines()
+            .find(|line| line.starts_with(&expected_row_prefix))
+            .ok_or_else(|| {
+                format!("linha '{expected_row_prefix}' ausente em ARKHE-POLYGLOT-RECONCILIATION-v0.1.md")
+            })?;
+        if !matching_row.contains(b_pair.0) || !matching_row.contains(b_pair.1) {
+            return Err(format!(
+                "linha {apl_id} em ARKHE-POLYGLOT-RECONCILIATION-v0.1.md diverge de ({}, {})",
+                b_pair.0, b_pair.1
+            ));
+        }
+    }
+
+    // 3. Paridade do separador de domínio ARKHE:POLYGLOT:FRAME:V1\x00 e contrato ARKHEIPC de 84B.
+    let frame_digest = &manifest["arkheipc_binary_spec"]["frame_digest"];
+    if frame_digest["domain_separator_ascii"].as_str() != Some("ARKHE:POLYGLOT:FRAME:V1")
+        || frame_digest["domain_separator_null_terminated"].as_str()
+            != Some("ARKHE:POLYGLOT:FRAME:V1\\x00")
+        || frame_digest["domain_separator_null_terminated_hex"].as_str()
+            != Some("41524b48453a504f4c59474c4f543a4652414d453a563100")
+        || !frame_digest["formula"].as_str().is_some_and(|f| {
+            f.contains("ARKHE:POLYGLOT:FRAME:V1\\x00") && !f.contains("ARKHEIPC/FRAME/v1")
+        })
+    {
+        return Err(
+            "separador de domínio em ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json deve ser ARKHE:POLYGLOT:FRAME:V1\\x00"
+                .into(),
+        );
+    }
+    if !reconciliation_md.contains("ARKHE:POLYGLOT:FRAME:V1\\x00")
+        || reconciliation_md.contains("ARKHEIPC/FRAME/v1")
+    {
+        return Err(
+            "ARKHE-POLYGLOT-RECONCILIATION-v0.1.md deve usar ARKHE:POLYGLOT:FRAME:V1\\x00 sem resíduo de ARKHEIPC/FRAME/v1"
+                .into(),
+        );
+    }
+
+    // 4. Paridade de publicação ARKHEIPC (arkheipc_published=true) e travas epistêmicas NOT_AUTHORIZED.
+    if baseline
+        .pointer("/closure/arkheipc_published")
+        .and_then(Value::as_bool)
+        != Some(true)
+        || manifest["arkheipc_binary_spec"]["header_bytes"].as_u64() != Some(84)
+        || baseline
+            .pointer("/gates/implementation")
+            .and_then(Value::as_str)
+            != Some("NOT_AUTHORIZED")
+        || baseline.pointer("/gates/freeze").and_then(Value::as_str) != Some("NOT_AUTHORIZED")
+        || manifest["governance_locks"]["implementation_status"].as_str() != Some("NOT_AUTHORIZED")
+        || manifest["governance_locks"]["freeze_status"].as_str() != Some("NOT_AUTHORIZED")
+    {
+        return Err(
+            "paridade de arkheipc_published=true, header_bytes=84 e travas NOT_AUTHORIZED violada"
+                .into(),
+        );
+    }
+
+    // 5. Marcação explícita dos golden vectors de 52B como legado pendente de migração para 84B no PR 2.
+    if golden_vectors
+        .pointer("/migration_status/status")
+        .and_then(Value::as_str)
+        != Some("LEGACY_52B_HEADER_PENDING_MIGRATION_TO_84B")
+        || golden_vectors
+            .pointer("/migration_status/target_header_bytes")
+            .and_then(Value::as_u64)
+            != Some(84)
+        || golden_vectors
+            .pointer("/migration_status/target_domain_separator")
+            .and_then(Value::as_str)
+            != Some("ARKHE:POLYGLOT:FRAME:V1\\x00")
+        || golden_vectors
+            .pointer("/migration_status/regeneration_deferred_to")
+            .and_then(Value::as_str)
+            != Some("PR_2")
+    {
+        return Err(
+            "arkhe-polyglot-c14n-001-golden-vectors.json deve estar marcado como LEGACY_52B_HEADER_PENDING_MIGRATION_TO_84B diferido para PR_2"
+                .into(),
+        );
+    }
+
+    Ok(())
+}
+
+/// Guarda de paridade cruzada fail-closed entre `ARKHE-POLYGLOT-BASELINE-STATUS.json`,
+/// `ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json`, `ARKHE-POLYGLOT-RECONCILIATION-v0.1.md`
+/// e `arkhe-polyglot-c14n-001-golden-vectors.json` (LANG-001..015, APL-C01..C18,
+/// separador `ARKHE:POLYGLOT:FRAME:V1\x00`, `arkheipc_published: true` e marcação legada 52B->84B).
+#[test]
+fn test_polyglot_baseline_and_interop_contract_cross_parity() {
+    let root = repo_root();
+    let baseline: Value = serde_json::from_str(
+        &fs::read_to_string(root.join("docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json"))
+            .expect("ARKHE-POLYGLOT-BASELINE-STATUS.json deve existir"),
+    )
+    .expect("ARKHE-POLYGLOT-BASELINE-STATUS.json deve ser JSON válido");
+    let interop_contract =
+        load_contract_schema("docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json");
+    let reconciliation_md =
+        fs::read_to_string(root.join("docs/contracts/ARKHE-POLYGLOT-RECONCILIATION-v0.1.md"))
+            .expect("ARKHE-POLYGLOT-RECONCILIATION-v0.1.md deve existir");
+    let golden_vectors: Value = serde_json::from_str(
+        &fs::read_to_string(
+            root.join("docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json"),
+        )
+        .expect("arkhe-polyglot-c14n-001-golden-vectors.json deve existir"),
+    )
+    .expect("arkhe-polyglot-c14n-001-golden-vectors.json deve ser JSON válido");
+
+    validate_polyglot_baseline_and_contract_parity(
+        &baseline,
+        &interop_contract,
+        &reconciliation_md,
+        &golden_vectors,
+    )
+    .unwrap_or_else(|err| panic!("paridade cruzada poliglota falhou: {err}"));
+
+    // Negativo 1: divergência em LANG-007 entre baseline e contrato deve falhar fechado.
+    let mut drifted_lang = baseline.clone();
+    drifted_lang["languages"][6]["language"] = json!("Lua");
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &drifted_lang,
+            &interop_contract,
+            &reconciliation_md,
+            &golden_vectors,
+        )
+        .is_err(),
+        "divergência de nome em LANG-007 entre os dois JSONs deve falhar fechado"
+    );
+
+    // Negativo 2: reinserção de linguagem excluída (Java) em ambos os JSONs deve falhar fechado.
+    let mut excluded_baseline = baseline.clone();
+    let mut excluded_contract = interop_contract.clone();
+    excluded_baseline["languages"][6]["language"] = json!("Java");
+    excluded_contract["x-aos-contract"]["language_profiles"][6]["language"] = json!("Java");
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &excluded_baseline,
+            &excluded_contract,
+            &reconciliation_md,
+            &golden_vectors,
+        )
+        .is_err(),
+        "reinserção de linguagem excluída (Java) deve falhar fechado"
+    );
+
+    // Negativo 3: troca de mapeamento em APL-C04 no baseline deve falhar fechado.
+    let mut swapped_apl = baseline.clone();
+    swapped_apl["contracts"][3]["contract_id"] = json!("AOS-HW-001");
+    swapped_apl["contracts"][3]["contract_ref"] = json!("docs/contracts/AOS-HW-001.schema.json");
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &swapped_apl,
+            &interop_contract,
+            &reconciliation_md,
+            &golden_vectors,
+        )
+        .is_err(),
+        "divergência de mapeamento em APL-C04 entre os dois JSONs deve falhar fechado"
+    );
+
+    // Negativo 4: regressão do separador de domínio para ARKHEIPC/FRAME/v1 deve falhar fechado.
+    let mut old_sep_contract = interop_contract.clone();
+    old_sep_contract["x-aos-contract"]["arkheipc_binary_spec"]["frame_digest"]
+        ["domain_separator_ascii"] = json!("ARKHEIPC/FRAME/v1");
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &baseline,
+            &old_sep_contract,
+            &reconciliation_md,
+            &golden_vectors,
+        )
+        .is_err(),
+        "regressão do separador de domínio para ARKHEIPC/FRAME/v1 deve falhar fechado"
+    );
+
+    // Negativo 5: reversão de closure.arkheipc_published para false deve falhar fechado.
+    let mut unpublished = baseline.clone();
+    unpublished["closure"]["arkheipc_published"] = json!(false);
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &unpublished,
+            &interop_contract,
+            &reconciliation_md,
+            &golden_vectors,
+        )
+        .is_err(),
+        "reversão de closure.arkheipc_published para false deve falhar fechado"
+    );
+
+    // Negativo 6: remoção da marcação legada nos golden vectors deve falhar fechado.
+    let mut unflagged_vectors = golden_vectors;
+    unflagged_vectors
+        .as_object_mut()
+        .unwrap()
+        .remove("migration_status");
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &baseline,
+            &interop_contract,
+            &reconciliation_md,
+            &unflagged_vectors,
+        )
+        .is_err(),
+        "remoção de migration_status nos golden vectors legados deve falhar fechado"
     );
 }
 

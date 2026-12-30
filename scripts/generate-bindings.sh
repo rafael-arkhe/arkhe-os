@@ -21,6 +21,6 @@ else
 fi
 
 echo "==> Validando bindings Python..."
-python3 "${BINDINGS_DIR}/python/arkhe_ffi.py" || true
+python3 "${BINDINGS_DIR}/python/arkhe_ffi.py"
 
 echo "==> Bindings atualizados com sucesso!"

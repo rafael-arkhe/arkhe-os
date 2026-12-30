@@ -3,22 +3,26 @@
 > **AVISO EPISTÊMICO E ESTADO NORMATIVO ESTRITO (*FAIL-CLOSED* — NÃO REMOVER NEM ATENUAR)**
 >
 > - **Identificador do Documento:** `ARKHE-ANDROID17-AUTHORITY-AND-CAPABILITY-ISSUANCE-CONTRACT-v0.1`
-> - **Status / Classificação:** `Normative Contract Draft`
+> - **Status / Classificação:** `SPECIFIED_DRAFT` (`Normative Contract Draft`)
 > - **Versão:** `v0.1.0`
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
-> - **Loop Vinculado:** `atgpc2aVieE`
-> - **Modo de Integração de Schemas Canônicos (*Read-Only*, sem duplicação):**
+> - **Loop Vinculado:** `atgpc2aVieE` (*Android 17 — Identidade, Autoridade, Emissão de Capacidades e Revogação Fail-Closed*)
+> - **Schema Estrutural Acompanhante (Draft 2020-12):** `docs/contracts/android17-spt-txn-issuance-v0.1.schema.json`
+> - **Modo de Integração de Schemas Canônicos (*Read-Only*, sem duplicação ou mutação):**
 >   - `docs/contracts/AOS-AUTH-001.schema.json` (`https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json`)
 >   - `docs/contracts/AOS-IDENTITY-BINDING-001.schema.json` (`https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json`)
-> - **Decisão Arquitetural Formal (`B03`):** `SPT_TXN_ARCHITECTURE_DECISION=SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION` (*Token assinado autocontido com consulta autoritativa síncrona de revogação*)
-> - **Escopo Normativo Fechado no Plano Documental:** Decisão formal `SPT-Txn` (`B03`), catálogo determinístico `ArkheIdentityResolver` (`B02`), perfil canônico de `request_digest` (`AND-ID-B03`), assinatura salto a salto de `DelegationEntry` e envelope de delegação atenuada (`B05`, `AND-ID-B04`), tabela normativa de `max_delegation_depth` (`B04`) e autoridade de revogação síncrona com preservação de `AND-I07` (`B06`).
-> - **Fronteira Estrita:** Este contrato **não** autoriza implementação de serviços, políticas SELinux reais, compilação AIDL, execução de testes de segurança, seleção de dispositivo alvo, modificação de GKI, homologação nem congelamento normativo.
+>   - `docs/contracts/ARKHE-ANDROID17-BINDER-IDENTITY-DELEGATION-AND-REVOCATION-CONTRACT-v0.1.md` (Seções 4.2–4.3, Bloqueio `B03`)
+>   - `docs/contracts/ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1.md`
+>   - `docs/contracts/android17-aos-bridge-mapping-v0.1.json`
+> - **Decisão Arquitetural Formal em Rascunho (`B03`):** `SPT_TXN_ARCHITECTURE_DECISION=SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION` (*Token assinado autocontido com consulta autoritativa síncrona de revogação*; mantendo `SPT_TXN_BINDING=PROPOSED` no schema acompanhante até congelamento formal de governança)
+> - **Escopo Normativo Fechado no Plano Documental:** Decisão formal `SPT-Txn` (`B03`), invariantes de emissão `AUT-I01..AUT-I10`, catálogo determinístico `ArkheIdentityResolver` (`B02`), perfil canônico de `request_digest` (`AND-ID-B03`), assinatura salto a salto de `DelegationEntry` e envelope de delegação atenuada (`B05`, `AND-ID-B04`), tabela normativa de `max_delegation_depth` (`B04`), autoridade de revogação síncrona com preservação de `AND-I07` (`B06`) e alinhamento estrutural fechado ao JSON Schema Draft 2020-12 `docs/contracts/android17-spt-txn-issuance-v0.1.schema.json`.
+> - **Fronteira Estrita:** Este contrato **não** autoriza implementação de serviços, políticas SELinux reais, compilação AIDL, execução de testes de segurança, seleção de dispositivo alvo, alterações em `update_engine`, Boot HAL ou GKI, homologação nem congelamento normativo.
 
 ---
 
 ## 1. Propósito, Travas Obrigatórias (*Fail-Closed*) e Alinhamento *Read-Only*
 
-Este contrato fecha no plano documental normativo a decisão arquitetural pendente sobre **`SPT-Txn` (`B03`)** (originada em `ARKHE-ANDROID17-BINDER-IDENTITY-DELEGATION-AND-REVOCATION-CONTRACT-v0.1`) e especifica integralmente os critérios normativos de **`B02`**, **`B03`**, **`B04`**, **`B05`**, **`B06`**, **`AND-ID-B03`** e **`AND-ID-B04`**, operando em modo estritamente *read-only* sobre `docs/contracts/AOS-AUTH-001.schema.json` e `docs/contracts/AOS-IDENTITY-BINDING-001.schema.json` sem duplicar ou alterar seus schemas JSON.
+Este contrato especifica, no plano documental normativo (`SPECIFIED_DRAFT`), a emissão de autoridade e capacidades vinculadas a transações **`SPT-Txn`** (*Scoped Principal Transaction Token / Handle*) na fronteira Android 17 ↔ Arkhe-OS (`P2 ActionGate / Capability Authority` -> `P4 Execution Runtime`). Ele fecha no plano de rascunho normativo a decisão arquitetural **`SPT-Txn` (`B03`)** (originada em `ARKHE-ANDROID17-BINDER-IDENTITY-DELEGATION-AND-REVOCATION-CONTRACT-v0.1`), formaliza sua estrutura acompanhante em `docs/contracts/android17-spt-txn-issuance-v0.1.schema.json` e especifica integralmente os critérios normativos de **`B02`**, **`B03`**, **`B04`**, **`B05`**, **`B06`**, **`AND-ID-B03`** e **`AND-ID-B04`**, operando em modo estritamente *read-only* sobre `docs/contracts/AOS-AUTH-001.schema.json` e `docs/contracts/AOS-IDENTITY-BINDING-001.schema.json` sem duplicar ou alterar seus schemas JSON.
 
 ### 1.1 Matriz de Travas Obrigatórias Preservadas Literalmente
 
@@ -37,9 +41,28 @@ Todas as 8 travas normativas abaixo permanecem estritamente ativas e devem ser p
 | `08` | `FREEZE_NOT_AUTHORIZED` | Nenhum congelamento (*freeze*) de contrato, schema, assinatura AIDL ou promoção para linha de base imutável está autorizado. |
 <!-- END: MANDATORY-LOCKS-TABLE -->
 
-### 1.2 Alinhamento *Read-Only* com `AOS-AUTH-001` e `AOS-IDENTITY-BINDING-001`
+Complementarmente, todas as 12 declarações de estado e travas sincronizadas com `docs/contracts/android17-spt-txn-issuance-v0.1.schema.json` permanecem preservadas literalmente enquanto os bloqueios `AUT-B01..AUT-B08` (e `B01..B12` upstream) não forem encerrados:
 
-Este contrato consome exclusivamente por referência os contratos centrais de `rafael-arkhe/arkhe-os` sem duplicação:
+<!-- BEGIN: MANDATORY-STATE-LOCKS -->
+| Dimensão / Trava | Estado Literal Obrigatório | Regra *Fail-Closed* |
+| --- | --- | --- |
+| Contrato de emissão de autoridade | `AUTHORITY_ISSUANCE_CONTRACT=SPECIFIED_DRAFT` | Especificação normativa e schema Draft 2020-12 em estágio de rascunho fechado, sem autorização de implementação. |
+| Vinculação de `SPT-Txn` | `SPT_TXN_BINDING=PROPOSED` | Ambas as representações candidatas do Bloqueio `B03` permanecem modeladas no schema sem congelamento prematuro, com escolha recomendada em rascunho para `SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION`. |
+| Profundidade máxima de delegação | `MAX_DELEGATION_DEPTH=SPECIFIED_AS_POLICY_PARAMETER` | `max_delegation_depth` definido por política ativa dentro do teto canônico `0..8` de `AOS-AUTH-001`. |
+| Autorização de implementação | `IMPLEMENTATION_NOT_AUTHORIZED` | **NÃO** implementar serviços emissores, daemons `system_ext`, adaptadores Binder ou políticas SELinux a partir deste rascunho. |
+| Compilação AIDL | `AIDL_COMPILATION_NOT_RUN` | Nenhuma compilação AIDL foi executada; `device/arkhe/common/aidl/` permanece intocado. |
+| Testes de segurança | `SECURITY_TESTS_NOT_RUN` | Todos os cenários negativos (`AND-ISS-N001..AND-ISS-N006` e `AUT-NT-001..AUT-NT-012`) permanecem estritamente em estado `NOT_RUN`. |
+| Homologação | `HOMOLOGATION_NOT_ESTABLISHED` | Nenhuma homologação de segurança, dispositivo ou conformidade operacional foi estabelecida. |
+| Seleção de dispositivo alvo | `DEVICE_TARGET_NOT_SELECTED` | Nenhum dispositivo Android 17, SoC ou build AOSP/GKI de referência foi selecionado. |
+| Modificação de GKI | `GKI_MODIFICATION_NOT_AUTHORIZED` | Nenhuma modificação no *Generic Kernel Image* (GKI) ou no driver Binder está autorizada. |
+| Integração de boot | `BOOT_INTEGRATION_NOT_AUTHORIZED` | Nenhuma alteração em cadeia de boot, AVB ou Boot HAL está autorizada. |
+| Modificação de OTA | `OTA_MODIFICATION_NOT_AUTHORIZED` | Nenhuma modificação em `update_engine` ou pipeline OTA nativo está autorizada. |
+| Congelamento do contrato | `FREEZE_NOT_AUTHORIZED` | Congelamento normativo e promoção de versão permanecem estritamente bloqueados. |
+<!-- END: MANDATORY-STATE-LOCKS -->
+
+### 1.2 Alinhamento *Read-Only* com `AOS-AUTH-001`, `AOS-IDENTITY-BINDING-001` e `android17-spt-txn-issuance-v0.1.schema.json`
+
+Este contrato é estritamente aditivo e consome exclusivamente por referência os contratos centrais de `rafael-arkhe/arkhe-os` sem duplicação ou mutação:
 
 - **`AOS-AUTH-001` (`docs/contracts/AOS-AUTH-001.schema.json`):**
   - `$id`: `https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json`
@@ -54,6 +77,37 @@ Este contrato consome exclusivamente por referência os contratos centrais de `r
   - **Ciclo de vida fechado (`IdentityLifecycleState`):** `DECLARED`, `OBSERVED`, `AUTHENTICATED`, `BOUND`, `VERIFIED_IN_SCOPE`, `REVOKED`, `UNKNOWN`.
   - **Política anti-alegação sem escopo:** status `VERIFIED` sem escopo é proibido (`unscoped_verified_policy = FORB`).
   - **Política *fail-closed* sob partição e omissão:** `on_revocation_unreachable = FAIL_CLOSED_HOLD`, `allow_stale_revocation_under_partition = false`, `omission_policy = DENY_BY_OMISSION`.
+- **Paridade Estrutural com `docs/contracts/android17-spt-txn-issuance-v0.1.schema.json`:**
+  - `decision` (`$defs/AosAuthDecision`) -> paridade 1:1 com `AOS-AUTH-001.schema.json#/properties/decision/enum`;
+  - `binding_proof.algorithm` (`$defs/AosAuthSignatureAlgorithm`) -> paridade 1:1 com `AOS-AUTH-001.schema.json#/properties/signature/properties/algorithm/enum` (`EdDSA`, `ML-DSA-65`);
+  - `ttl_ns` limitado a `1..86400000000000` ns (máximo 24h), `max_uses` limitado a `1..1024` com `atomic_reservation_required = true`, `revocation_binding.revocation_check_mode = "SYNCHRONOUS_AUTHORITATIVE"`, `cache_override_permitted = false` e `additionalProperties: false` em todos os objetos.
+
+### 1.3 Princípios Formais e 10 Invariantes de Emissão (`AUT-I01..AUT-I10`)
+
+A emissão de qualquer capacidade ou `SPT-Txn` no Android 17 obedece aos axiomas epistêmicos invioláveis:
+
+```text
+ArkhePrincipal != Authority
+IDENTITY != AUTHORITY
+TRANSPORT != AUTHORIZATION
+EffectiveAuthority = Issuer ∩ Parent ∩ Delegation ∩ Policy ∩ Runtime
+DENY ∨ REQUIRES_HUMAN_APPROVAL ∨ INDETERMINATE ∨ POLICY_UNAVAILABLE ⇒ NoProtectedEffect
+```
+
+<!-- BEGIN: INVARIANTS-TABLE -->
+| ID | Nome do Invariante | Regra Normativa (*Fail-Closed*) |
+| --- | --- | --- |
+| `AUT-I01` | Separação Estrita Principal vs. Autoridade | Um `ArkhePrincipal` resolvido via `Binder.getCallingUid()` + `ArkheIdentityResolver` jamais concede autoridade operacional por si só (`ArkhePrincipal != Authority`); toda ação protegida exige emissão explícita e válida de `SPT-Txn` vinculado a `AOS-AUTH-001`. |
+| `AUT-I02` | Veredito Canônico Fechado (`AOS-AUTH-001`) | O campo `decision` utiliza exclusivamente o enum fechado de `AOS-AUTH-001.schema.json` (`ALLOW`, `DENY`, `REQUIRES_HUMAN_APPROVAL`, `INDETERMINATE`, `POLICY_UNAVAILABLE`). Qualquer alias legado fora desse enum (como variante singular sem o `S` em `REQUIRES_HUMAN_APPROVAL` ou `PERMIT`) é rejeitado; `POLICY_UNAVAILABLE` e `INDETERMINATE` nunca equivalem a `ALLOW`; toda decisão `!= ALLOW` exige `denial_reason` não vazio. |
+| `AUT-I03` | Escopo Estritamente Limitado (*Bounded Authority Scope*) | Todo `SPT-Txn` exige `authority_scope` fechado com `resource_scope` concreto (proibidos curingas `*`, `**`, `all`, `any` ou strings vazias), lista não vazia e finita de `permitted_actions` sem curingas, além de `scope_validation_profile_id` e `scope_validation_profile_version` obrigatórios. |
+| `AUT-I04` | Janela Temporal Monotônica Limitada (*Bounded Monotonic TTL*) | Toda emissão exige relógio monotônico explícito (`issued_at_monotonic_ns`, `monotonic_deadline_ns`, `ttl_ns`) com teto superior finito (`1 <= ttl_ns <= 86400000000000` ns, equivalente a no máximo 24h por política); tokens sem expiração, com TTL zero/negativo ou TTL ilimitado são rejeitados em modo *fail-closed*. |
+| `AUT-I05` | Orçamento de Uso Limitado e Reserva Atômica (*Bounded Uses*) | Toda emissão exige `max_uses` inteiro estritamente limitado (`1 <= max_uses <= 1024`) e `atomic_reservation_required = true`, garantindo reserva atômica antes da transição `AUTHORIZED -> INTENT_DURABLE`. |
+| `AUT-I06` | Profundidade de Delegação Limitada e Atenuação Monotônica | `delegation_depth` é restrito ao intervalo `0..8` (alinhado a `AOS-AUTH-001`), `max_delegation_depth` é fornecido como parâmetro de política (`0..8`), `parent_capability_id` deve ser `null` quando `delegation_depth == 0` e não vazio quando `delegation_depth >= 1`, e nenhum salto pode ampliar autoridade (`EffectiveAuthority = Issuer ∩ Parent ∩ Delegation ∩ Policy ∩ Runtime`). |
+| `AUT-I07` | Vinculação Obrigatória de Revogação Síncrona Autoritativa | Todo `SPT-Txn` exige `revocation_binding` com `revocation_handle` não vazio, `revocation_epoch >= 1`, `revocation_check_mode = "SYNCHRONOUS_AUTHORITATIVE"` e `cache_override_permitted = false`. Indisponibilidade, timeout ou inconclusividade da autoridade de revogação falha fechado com `AUTHORIZATION_INDETERMINATE` ou `POLICY_UNAVAILABLE`. |
+| `AUT-I08` | Vinculação Criptográfica Anti-Replay e Anti-PID-Reuse | Toda emissão vincula criptograficamente `bound_principal_id`, `process_start_identity` (`pid`, `start_time_ns`, `boot_id`), `arguments_digest` (`^sha256:[0-9a-f]{64}$`), `nonce` (`^[0-9a-f]{32,128}$`) e, no modo autocontido, `binding_proof` com `algorithm` restrito ao enum fechado de `AOS-AUTH-001` (`EdDSA`, `ML-DSA-65`). |
+| `AUT-I09` | Aprovação Humana Vinculada quando Exigida | Quando a política exige aprovação humana (`REQUIRES_HUMAN_APPROVAL`), nenhum `ALLOW` pode ser emitido sem `approval_reference` criptograficamente vinculada a `bound_arguments_digest` e `bound_capability_id`. |
+| `AUT-I10` | Esquema Fechado e Não-Interferência Nativa Android (`AND-I07`) | O schema `android17-spt-txn-issuance-v0.1.schema.json` impõe `additionalProperties: false` em todos os objetos (rejeitando qualquer campo desconhecido). Emissão, contenção ou revogação Arkhe operam estritamente em *userspace* e jamais interferem em AVB, `update_engine`, Rescue Party ou recuperação nativa Android (`AND-I07`). |
+<!-- END: INVARIANTS-TABLE -->
 
 ---
 
@@ -61,10 +115,10 @@ Este contrato consome exclusivamente por referência os contratos centrais de `r
 
 ### 2.1 Matriz Comparativa Objetiva
 
-A tabela abaixo consolida a avaliação objetiva entre as duas alternativas arquiteturais registradas no bloqueio `B03`:
+A tabela abaixo consolida a avaliação objetiva entre as duas alternativas arquiteturais registradas no bloqueio `B03` (ambas modeladas estruturalmente sob `representation_mode` em `android17-spt-txn-issuance-v0.1.schema.json` enquanto `SPT_TXN_BINDING=PROPOSED` e `FREEZE_NOT_AUTHORIZED` permanecerem ativos):
 
 <!-- BEGIN: SPT-TXN-DECISION-MATRIX -->
-| Critério Arquitetural | Opção A: Token assinado autocontido com consulta autoritativa síncrona de revogação | Opção B: Identificador opaco |
+| Critério Arquitetural | Opção A: Token assinado autocontido com consulta autoritativa síncrona de revogação (`SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION`) | Opção B: Identificador opaco (`OPAQUE_AUTHORITY_HANDLE`) |
 | --- | --- | --- |
 | **Validação estrutural e criptográfica local (anti-DoS)** | O serviço receptor verifica localmente assinatura (`COSE_Sign1` / Ed25519 ou `ML-DSA-65`), vínculo com `ArkhePrincipal`, `request_digest`, expiração monotônica e `DelegationChain` antes de acionar a autoridade de revogação, descartando requisições inválidas sem amplificação de carga. | Exige consulta remota/IPC centralizada mesmo para tokens malformados, expirados ou pertencentes a outro principal, ampliando superfície de exaustão (DoS) na autoridade central. |
 | **Verificação independente em cada receptor (`ID-I05`)** | Cada serviço receptor valida de forma independente o escopo, o `binding_proof` e a cadeia de delegação sem confiar transitivamente em intermediários ou no canal de lookup interno. | Desloca a interpretação de escopo e delegação para um ponto central opaco; serviços receptores não conseguem auditar criptograficamente o objeto recebido de forma autônoma. |
@@ -76,8 +130,9 @@ A tabela abaixo consolida a avaliação objetiva entre as duas alternativas arqu
 
 ### 2.2 Escolha Normativa Definitiva (`SPT_TXN_ARCHITECTURE_DECISION`)
 
-- **Decisão Normativa Formal (`B03`):** **`SPT_TXN_ARCHITECTURE_DECISION=SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION`** — **Opção A: Token assinado autocontido com consulta autoritativa síncrona de revogação**.
-- **Justificativa *Steelman* da Alternativa Descartada (Opção B — Identificador opaco):** A Opção B oferece menor exposição de metadados no `Parcel` Binder e revogação natural por eliminação do registro central. Contudo, ela é formalmente descartada porque: (1) concentra toda a carga de validação estrutural e de delegação em um ponto único vulnerável a amplificação de DoS; (2) impede a verificação criptográfica independente por cada serviço receptor exigida por `ID-I05`; e (3) rompe a paridade direta com decisões autocontidas assinadas de `AOS-AUTH-001` (`COSE_Sign1` Ed25519 / `ML-DSA-65`).
+- **Decisão Normativa Formal em Rascunho (`B03`):** **`SPT_TXN_ARCHITECTURE_DECISION=SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION`** — **Opção A: Token assinado autocontido com consulta autoritativa síncrona de revogação**.
+- **Justificativa *Steelman* da Alternativa Descartada (Opção B — Identificador opaco / `OPAQUE_AUTHORITY_HANDLE`):** A Opção B oferece menor exposição de metadados no `Parcel` Binder e revogação natural por eliminação do registro central. Contudo, ela é formalmente descartada como modo canônico porque: (1) concentra toda a carga de validação estrutural e de delegação em um ponto único vulnerável a amplificação de DoS; (2) impede a verificação criptográfica independente por cada serviço receptor exigida por `ID-I05`; e (3) rompe a paridade direta com decisões autocontidas assinadas de `AOS-AUTH-001` (`COSE_Sign1` Ed25519 / `ML-DSA-65`).
+- **Coerência com `android17-spt-txn-issuance-v0.1.schema.json`:** enquanto `FREEZE_NOT_AUTHORIZED` e `SPT_TXN_BINDING=PROPOSED` permanecerem ativos até a assinatura de governança, o schema acompanhante mantém regras condicionais fechadas para ambos os modos de `representation_mode` (exigindo `binding_proof` não nulo e `opaque_handle_ref: null` em `SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION`, e `opaque_handle_ref` fechado em `OPAQUE_AUTHORITY_HANDLE`), sem abrir brechas de escopo, TTL, usos ou revogação.
 
 ### 2.3 Critérios Normativos de Emissão e Rejeição *Fail-Closed* do `SPT-Txn`
 
@@ -200,7 +255,7 @@ Em estrita conformidade com o invariante **`AND-I07`**:
 
 ---
 
-## 6. Matriz de Fechamento Normativo (`B02..B06`, `AND-ID-B03..B04`) e Critérios de Verificação (`NOT_RUN`)
+## 6. Matriz de Fechamento Normativo (`B02..B06`, `AND-ID-B03..B04`), Cenários Negativos (`NOT_RUN`) e Catálogo de Bloqueios (`AUT-B01..AUT-B08`)
 
 ### 6.1 Rastreabilidade de Fechamento Documental (Sem Autorizar Implementação ou Congelamento)
 
@@ -230,3 +285,39 @@ Todos os cenários abaixo permanecem estritamente em estado **`NOT_RUN`** enquan
 | `AND-ISS-N005` | `B04` | Cadeia excede `max_delegation_depth` do domínio, tenta configurar profundidade `> 8` ou omite parâmetro de política. | `DELEGATION_DEPTH_EXCEEDED` ou `POLICY_PARAMETER_UNCONFIGURED`. | `NOT_RUN` |
 | `AND-ISS-N006` | `B06` | Autoridade de revogação retorna `(revocation_epoch, sequence)` regressivo ou prova acima de `revocation_freshness_max_age_ms` sob partição, ou falha tenta bloquear recuperação nativa Android (`AND-I07`). | `AUTHORIZATION_INDETERMINATE` (`FAIL_CLOSED_HOLD`) para operações Arkhe e preservação integral de `AND-I07`. | `NOT_RUN` |
 <!-- END: NEGATIVE-VERIFICATION-TABLE -->
+
+### 6.3 Matriz de 12 Casos Negativos de Rejeição Estrutural do Schema (`AUT-NT-001..AUT-NT-012`, `NOT_RUN`)
+
+<!-- BEGIN: NEGATIVE-TESTS-TABLE -->
+| ID do Teste | Cenário Negativo (*Unbounded* / *Unrevoked* / *Drift*) | Invariante Protegido | Resultado Esperado no Schema | Status |
+| --- | --- | --- | --- | --- |
+| `AUT-NT-001` | `authority_scope.resource_scope` ou `permitted_actions` com curinga irrestrito (`*`, `**`, `all`, `any`) ou lista vazia | `AUT-I03` | Rejeição estrutural (*fail-closed*) pelo padrão fechado de escopo | `NOT_RUN` |
+| `AUT-NT-002` | Emissão sem expiração (`ttl_ns` ou `monotonic_deadline_ns` ausente), `ttl_ns <= 0` ou `ttl_ns > 86400000000000` | `AUT-I04` | Rejeição estrutural (*fail-closed*) de janela temporal ilimitada | `NOT_RUN` |
+| `AUT-NT-003` | Orçamento de uso ilimitado (`max_uses` ausente, `<= 0` ou `> 1024`) ou `atomic_reservation_required: false` | `AUT-I05` | Rejeição estrutural (*fail-closed*) de uso sem limite ou sem reserva atômica | `NOT_RUN` |
+| `AUT-NT-004` | `delegation_depth > 8`, `max_delegation_depth > 8` ou `delegation_depth >= 1` com `parent_capability_id: null` | `AUT-I06` | Rejeição estrutural (*fail-closed*) de delegação ilimitada ou órfã | `NOT_RUN` |
+| `AUT-NT-005` | `revocation_binding` ausente, `revocation_handle` vazio/ausente, `revocation_epoch < 1` ou `revocation_check_mode != "SYNCHRONOUS_AUTHORITATIVE"` | `AUT-I07` | Rejeição estrutural (*fail-closed*) de capacidade sem revogação síncrona | `NOT_RUN` |
+| `AUT-NT-006` | Tentativa de habilitar sobreposição por cache local (`revocation_binding.cache_override_permitted: true`) | `AUT-I07` | Rejeição estrutural (*fail-closed*) pela constante `cache_override_permitted: false` | `NOT_RUN` |
+| `AUT-NT-007` | Valor de `decision` fora do enum canônico de `AOS-AUTH-001` (ex.: alias legado singular sem o `S` ou `PERMIT`) | `AUT-I02` | Rejeição estrutural (*fail-closed*) contra deriva de enum | `NOT_RUN` |
+| `AUT-NT-008` | Decisão `DENY`, `REQUIRES_HUMAN_APPROVAL`, `INDETERMINATE` ou `POLICY_UNAVAILABLE` com `denial_reason: null` ou vazio | `AUT-I02` | Rejeição estrutural (*fail-closed*) exigindo `denial_reason` não vazio | `NOT_RUN` |
+| `AUT-NT-009` | `binding_proof.algorithm` fora do enum fechado de `AOS-AUTH-001` (`EdDSA`, `ML-DSA-65`) | `AUT-I08` | Rejeição estrutural (*fail-closed*) de algoritmo não autorizado | `NOT_RUN` |
+| `AUT-NT-010` | Injeção de propriedade desconhecida na raiz ou em qualquer subobjeto do payload | `AUT-I10` | Rejeição estrutural (*fail-closed*) por `additionalProperties: false` | `NOT_RUN` |
+| `AUT-NT-011` | Ausência de `process_start_identity`, `arguments_digest` malformado ou `nonce` fora do padrão hexadecimal anti-replay | `AUT-I08` | Rejeição estrutural (*fail-closed*) contra PID-reuse, TOCTOU e replay | `NOT_RUN` |
+| `AUT-NT-012` | Modo `SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION` com `binding_proof: null` ou modo `OPAQUE_AUTHORITY_HANDLE` com `opaque_handle_ref: null` | `AUT-I08` | Rejeição estrutural (*fail-closed*) da regra condicional do modo `B03` | `NOT_RUN` |
+<!-- END: NEGATIVE-TESTS-TABLE -->
+
+### 6.4 Catálogo de 8 Bloqueios de Governança (`AUT-B01..AUT-B08`)
+
+Os 8 bloqueios abaixo mantêm todas as travas de não-autorização (`IMPLEMENTATION_NOT_AUTHORIZED`, `AIDL_COMPILATION_NOT_RUN`, `SELINUX_POLICY_NOT_IMPLEMENTED`, `SECURITY_TESTS_NOT_RUN`, `HOMOLOGATION_NOT_ESTABLISHED`, `DEVICE_TARGET_NOT_SELECTED`, `FREEZE_NOT_AUTHORIZED`):
+
+<!-- BEGIN: BLOCKERS-TABLE -->
+| ID | Bloqueio | Vínculo Upstream | Impacto / Trava Mantida | Status |
+| --- | --- | --- | --- | --- |
+| `AUT-B01` | Congelamento de governança da decisão `SPT-Txn` (`SIGNED_SELF_CONTAINED_WITH_SYNC_REVOCATION` vs. `OPAQUE_AUTHORITY_HANDLE`) pendente | `B03` | Mantém `SPT_TXN_BINDING=PROPOSED`, `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED` | `BLOCKED` |
+| `AUT-B02` | Assinatura operacional de política por domínio para valores concretos de `max_delegation_depth`, teto de `ttl_ns` e teto de `max_uses` pendente | `B04` | Mantém `MAX_DELEGATION_DEPTH=SPECIFIED_AS_POLICY_PARAMETER` e `IMPLEMENTATION_NOT_AUTHORIZED` | `BLOCKED` |
+| `AUT-B03` | Homologação de custódia de chaves (`kid`, rotação) sobre `AOS-CBOR-C14N-1` / `COSE_Sign1` / `RFC8785-JCS` para `binding_proof` pendente | `B05` | Mantém `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED` | `BLOCKED` |
+| `AUT-B04` | Congelamento operacional de protocolo, SLA de latência e failover da autoridade de revogação síncrona (`revocation_handle` / `revocation_epoch`) pendente | `B06` | Mantém `IMPLEMENTATION_NOT_AUTHORIZED` e `HOMOLOGATION_NOT_ESTABLISHED` | `BLOCKED` |
+| `AUT-B05` | Expansão da suíte consumidora Python em `tests/test_android17_authority_capability_issuance_contract.py` para validação de payloads inline do schema Draft 2020-12 | `PR 2` | Mantém validação de contrato acompanhada sem autorizar implementação | `BLOCKED` |
+| `AUT-B06` | Interfaces AIDL em `device/arkhe/common/aidl/` fora de escopo nesta fase; transporte IPC concreto não compilado | `B07` | Mantém `AIDL_COMPILATION_NOT_RUN` e `IMPLEMENTATION_NOT_AUTHORIZED` | `BLOCKED` |
+| `AUT-B07` | Seleção de dispositivo alvo Android 17, build AOSP/GKI de referência e políticas SELinux correspondentes pendentes | `B10` | Mantém `DEVICE_TARGET_NOT_SELECTED`, `GKI_MODIFICATION_NOT_AUTHORIZED`, `SELINUX_POLICY_NOT_IMPLEMENTED` e `IMPLEMENTATION_NOT_AUTHORIZED` | `BLOCKED` |
+| `AUT-B08` | Revisão cruzada de segurança, execução em harness real para `AND-ISS-N001..AND-ISS-N006` / `AUT-NT-001..AUT-NT-012` e assinatura de governança para congelamento pendentes | `B11`, `B12` | Mantém `SECURITY_TESTS_NOT_RUN`, `HOMOLOGATION_NOT_ESTABLISHED` e `FREEZE_NOT_AUTHORIZED` | `BLOCKED` |
+<!-- END: BLOCKERS-TABLE -->

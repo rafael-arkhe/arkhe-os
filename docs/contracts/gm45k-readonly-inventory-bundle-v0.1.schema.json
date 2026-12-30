@@ -1,0 +1,373 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v0.1/gm45k-readonly-inventory-bundle-v0.1.schema.json",
+  "title": "GM45K — Envelope de Evidência de Coleta Somente Leitura ADB/Fastboot (v0.1)",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para o pacote de evidências de inventário estritamente somente leitura via ADB/Fastboot do dispositivo de referência GM45K (PRODUCT=GOOGLE_PIXEL_11_PRO, CODENAME=GRIZZLY, SOC_PLATFORM=MALIBU, ANDROID=17, API_LEVEL=37, REGULATORY_JURISDICTION=BR), conforme ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md (Seções 2, 4, 6 e 8.3). Preserva integralmente DEVICE_TARGET_NOT_SELECTED nos contratos genéricos da Fase 1 (GM-I05).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1",
+    "schema_id": "GM45K-READONLY-INVENTORY-BUNDLE-SCHEMA",
+    "schema_version": "gm45k.readonly-inventory-bundle.v0.1",
+    "repository": "rafael-arkhe/arkhe-os",
+    "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "reference_device": {
+      "product": "GOOGLE_PIXEL_11_PRO",
+      "model": "GM45K",
+      "codename": "GRIZZLY",
+      "soc_platform": "MALIBU",
+      "android": "17",
+      "api_level": 37,
+      "regulatory_jurisdiction": "BR"
+    },
+    "validator_script": "scripts/verify_gm45k_readonly_inventory.py",
+    "consumer_test": "tests/test_gm45k_factory_kernel_binder_baseline.py"
+  },
+  "x-epistemic-locks": {
+    "phase1_generic_contracts": "DEVICE_TARGET_NOT_SELECTED",
+    "AIDL_IMPLEMENTATION": "NOT_AUTHORIZED",
+    "GKI_MODIFICATION": "NOT_AUTHORIZED",
+    "FIRMWARE_MODIFICATION": "NOT_AUTHORIZED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "FREEZE": "NOT_AUTHORIZED",
+    "kmi_non_deduction_rule": "É estritamente proibido deduzir android17-6.12 quando /proc/version indicar 6.12.69 ou android16-6.12 sem commit, manifesto e lista de símbolos KMI reconciliados (GM-I02)."
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "collected_at_utc",
+    "collection_mode",
+    "phase1_generic_contracts_lock",
+    "device_identity",
+    "bootloader_state",
+    "kernel_evidence",
+    "commands_executed",
+    "digests_sha256"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "gm45k.readonly-inventory-bundle.v0.1",
+      "description": "Versão canônica do envelope de coleta somente leitura GM45K."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1",
+      "description": "Identificador normativo do contrato baseline GM45K."
+    },
+    "collected_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Carimbo temporal UTC ISO-8601 da coleta somente leitura."
+    },
+    "collection_mode": {
+      "type": "string",
+      "const": "READ_ONLY_ADB_FASTBOOT",
+      "description": "Modo de coleta obrigatório estritamente somente leitura via ADB/Fastboot (GM-I04)."
+    },
+    "phase1_generic_contracts_lock": {
+      "type": "string",
+      "const": "DEVICE_TARGET_NOT_SELECTED",
+      "description": "Declaração obrigatória de preservação da trava DEVICE_TARGET_NOT_SELECTED nos contratos genéricos da Fase 1 (GM-I05)."
+    },
+    "device_identity": {
+      "$ref": "#/$defs/DeviceIdentity"
+    },
+    "bootloader_state": {
+      "$ref": "#/$defs/BootloaderState"
+    },
+    "kernel_evidence": {
+      "$ref": "#/$defs/KernelEvidence"
+    },
+    "commands_executed": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/NonEmptyString"
+      },
+      "description": "Lista auditada e ordenada dos comandos somente leitura ADB/Fastboot executados na coleta (Seção 6.1)."
+    },
+    "digests_sha256": {
+      "$ref": "#/$defs/DigestsSha256Map"
+    },
+    "verification_evidence": {
+      "$ref": "#/$defs/VerificationEvidence"
+    },
+    "regulatory_evidence": {
+      "$ref": "#/$defs/RegulatoryEvidence"
+    }
+  },
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?Z$",
+      "description": "Carimbo temporal UTC em formato ISO-8601 terminado em Z."
+    },
+    "GitCommitSha40": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "Hash SHA-1 completo de commit Git com 40 dígitos hexadecimais minúsculos."
+    },
+    "Sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Digest SHA-256 em 64 dígitos hexadecimais minúsculos (placeholders nulos são rejeitados pelo validador fail-closed)."
+    },
+    "NullableGitCommitSha40": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GitCommitSha40"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "NullableSha256Hex": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Sha256Hex"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "NullableNonEmptyString": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "DeviceIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Identidade do dispositivo físico coletada via adb shell getprop (Seção 6.1).",
+      "required": [
+        "ro.product.model",
+        "ro.product.device",
+        "ro.boot.hardware.revision",
+        "ro.build.fingerprint"
+      ],
+      "properties": {
+        "ro.product.model": {
+          "type": "string",
+          "const": "GM45K",
+          "description": "Modelo físico obrigatório do dispositivo de referência (GM45K)."
+        },
+        "ro.product.device": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Codinome observado via ro.product.device."
+        },
+        "ro.boot.hardware.revision": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Revisão de hardware observada diretamente em ro.boot.hardware.revision."
+        },
+        "ro.build.fingerprint": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Fingerprint completo do build de fábrica coletado via ro.build.fingerprint."
+        },
+        "ro.product.board": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identificador opcional da placa coletado via ro.product.board."
+        },
+        "ro.hardware": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identificador opcional de hardware coletado via ro.hardware."
+        },
+        "ro.build.id": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identificador opcional do build coletado via ro.build.id."
+        },
+        "ro.build.version.release": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Versão opcional do Android coletada via ro.build.version.release."
+        },
+        "ro.build.version.sdk": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Nível de API opcional coletado via ro.build.version.sdk."
+        },
+        "ro.boot.slot_suffix": {
+          "type": "string",
+          "enum": [
+            "_a",
+            "_b"
+          ],
+          "description": "Sufixo de slot A/B ativo coletado via ro.boot.slot_suffix."
+        }
+      }
+    },
+    "BootloaderState": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Estado de bootloader e boot verificado coletado via Fastboot e ADB somente leitura (GM-I03, GM-I04).",
+      "required": [
+        "unlocked",
+        "secure",
+        "ro.boot.verifiedbootstate"
+      ],
+      "properties": {
+        "unlocked": {
+          "type": "string",
+          "const": "no",
+          "description": "Trava obrigatória: bootloader deve permanecer bloqueado (unlocked=no)."
+        },
+        "secure": {
+          "type": "string",
+          "const": "yes",
+          "description": "Trava obrigatória: modo seguro do bootloader deve permanecer ativo (secure=yes)."
+        },
+        "ro.boot.verifiedbootstate": {
+          "type": "string",
+          "enum": [
+            "green",
+            "yellow",
+            "orange",
+            "red"
+          ],
+          "description": "Estado AVB reportado por ro.boot.verifiedbootstate (green exigido para GM-CLOSE-01)."
+        },
+        "ro.boot.vbmeta.digest": {
+          "$ref": "#/$defs/NullableSha256Hex",
+          "description": "Digest SHA-256 opcional de vbmeta coletado via ro.boot.vbmeta.digest."
+        },
+        "current-slot": {
+          "type": "string",
+          "enum": [
+            "a",
+            "b"
+          ],
+          "description": "Slot A/B ativo observado via fastboot getvar current-slot."
+        },
+        "version-bootloader": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Versão do bootloader observada via fastboot getvar version-bootloader."
+        },
+        "version-baseband": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Versão da baseband observada via fastboot getvar version-baseband."
+        },
+        "product": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Identificador de produto observado via fastboot getvar product."
+        }
+      }
+    },
+    "KernelEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Evidências de kernel, GKI e KMI coletadas diretamente em modo somente leitura (GM-I02, GM-CLOSE-02).",
+      "required": [
+        "uname_a",
+        "proc_version",
+        "kmi_branch_observed",
+        "kernel_commit",
+        "kernel_manifest_sha256",
+        "kmi_symbol_list_sha256"
+      ],
+      "properties": {
+        "uname_a": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Saída completa de adb shell uname -a."
+        },
+        "proc_version": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Saída completa de adb shell cat /proc/version."
+        },
+        "kmi_branch_observed": {
+          "$ref": "#/$defs/NonEmptyString",
+          "description": "Branch KMI observada ou marcador INDICATED_NOT_RECONCILED; proibido deduzir android17-6.12 sem reconciliação (GM-I02)."
+        },
+        "kernel_commit": {
+          "$ref": "#/$defs/NullableGitCommitSha40",
+          "description": "Hash SHA-1 completo (40 hex) do commit do kernel reconciliado ou null enquanto NOT_VERIFIED."
+        },
+        "kernel_manifest_sha256": {
+          "$ref": "#/$defs/NullableSha256Hex",
+          "description": "Digest SHA-256 do manifesto oficial do kernel reconciliado ou null enquanto NOT_VERIFIED."
+        },
+        "kmi_symbol_list_sha256": {
+          "$ref": "#/$defs/NullableSha256Hex",
+          "description": "Digest SHA-256 da lista oficial de símbolos KMI (abi_gki_aarch64_*) ou null enquanto NOT_VERIFIED."
+        },
+        "kleaf_manifest_sha256": {
+          "$ref": "#/$defs/NullableSha256Hex",
+          "description": "Digest SHA-256 opcional do manifesto Bazel/Kleaf reconciliado."
+        },
+        "gki_boot_image_sha256": {
+          "$ref": "#/$defs/NullableSha256Hex",
+          "description": "Digest SHA-256 opcional da imagem GKI boot.img/init_boot.img oficial."
+        },
+        "kmi_branch_reconciled": {
+          "$ref": "#/$defs/NullableNonEmptyString",
+          "description": "Branch KMI formalmente reconciliada após verificação de commit, manifesto e símbolos KMI."
+        }
+      }
+    },
+    "DigestsSha256Map": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[A-Za-z0-9._/@-]+$": {
+          "$ref": "#/$defs/Sha256Hex"
+        }
+      },
+      "description": "Mapa fechado de identificadores de artefatos coletados para seus respectivos digests SHA-256."
+    },
+    "VerificationEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Evidências opcionais de inspeção offline de DTB/DTBO, módulos vendor, AVB, KeyMint e boot_control (GM-CLOSE-03).",
+      "properties": {
+        "dtb_dtbo_sha256": {
+          "$ref": "#/$defs/NullableSha256Hex"
+        },
+        "vendor_modules_inventory_sha256": {
+          "$ref": "#/$defs/NullableSha256Hex"
+        },
+        "avb_vbmeta_info_sha256": {
+          "$ref": "#/$defs/NullableSha256Hex"
+        },
+        "keymint_attestation_sha256": {
+          "$ref": "#/$defs/NullableSha256Hex"
+        },
+        "boot_control_state_sha256": {
+          "$ref": "#/$defs/NullableSha256Hex"
+        }
+      }
+    },
+    "RegulatoryEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Evidência opcional de homologação regulatória ANATEL em REGULATORY_JURISDICTION=BR (GM-CLOSE-04).",
+      "required": [
+        "jurisdiction",
+        "anatel_certificate_id",
+        "anatel_certificate_sha256"
+      ],
+      "properties": {
+        "jurisdiction": {
+          "type": "string",
+          "const": "BR"
+        },
+        "anatel_certificate_id": {
+          "$ref": "#/$defs/NullableNonEmptyString"
+        },
+        "anatel_certificate_sha256": {
+          "$ref": "#/$defs/NullableSha256Hex"
+        }
+      }
+    }
+  }
+}

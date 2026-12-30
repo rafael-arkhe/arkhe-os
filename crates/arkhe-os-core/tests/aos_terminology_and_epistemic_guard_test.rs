@@ -1764,6 +1764,485 @@ fn test_aos_hw_001_and_boot_001_fail_closed_contracts() {
     );
 }
 
+fn valid_proc_running_payload() -> Value {
+    json!({
+        "schema_version": "aos.proc.lifecycle.v1",
+        "contract_id": "AOS-PROC-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "event_id": "proc-evt-g3-g4-0001",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 987654321,
+            "boot_id": "boot-g3-g4-0001"
+        },
+        "principal_id": "usf://execution/PROCESS/arkhe-worker-01",
+        "lineage": {
+            "lineage_id": "lineage-root-0001",
+            "parent_process_start_identity": {
+                "pid": 1001,
+                "start_time_ns": 123456789,
+                "boot_id": "boot-g3-g4-0001"
+            },
+            "lineage_depth": 1,
+            "lineage_budget_conserved": true,
+            "delegation_inherited": false,
+            "non_delegable_capabilities_stripped": true
+        },
+        "isolation_profile": {
+            "namespaces_isolated": ["PID", "MOUNT", "NET", "IPC", "UTS", "USER", "CGROUP"],
+            "cgroup_v2_enforced": true,
+            "seccomp_mode": "ENFORCING",
+            "lsm_enforced": true,
+            "landlock_enforced": true,
+            "cloexec_enforced": true,
+            "no_new_privs": true
+        },
+        "resource_limits": {
+            "cpu_millicores_max": 500,
+            "memory_max_bytes": 268435456,
+            "pids_max": 64,
+            "io_weight": 100
+        },
+        "from_state": "READY",
+        "to_state": "RUNNING",
+        "containment_verdict": "ALLOW",
+        "blocking_reasons": [],
+        "observed_at_monotonic_ns": 1000000000,
+        "evidence_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    })
+}
+
+fn valid_mem_allowed_payload() -> Value {
+    json!({
+        "schema_version": "aos.mem.policy.v1",
+        "contract_id": "AOS-MEM-001",
+        "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "mapping_event_id": "mem-evt-g3-g4-0001",
+        "process_start_identity": {
+            "pid": 4242,
+            "start_time_ns": 987654321,
+            "boot_id": "boot-g3-g4-0001"
+        },
+        "lineage_id": "lineage-root-0001",
+        "address_space_isolation": {
+            "mmu_isolated": true,
+            "kernel_user_separated": true,
+            "kpti_smep_smap_enforced": true,
+            "implicit_shared_memory_allowed": false
+        },
+        "page_protection": {
+            "wx_enforced": true,
+            "nx_bit_enforced": true,
+            "writable_and_executable_pages": 0,
+            "aslr_enabled": true,
+            "stack_guard_pages_enforced": true,
+            "authority_metadata_readonly": true
+        },
+        "sanitization": {
+            "zero_on_free_enforced": true,
+            "zero_on_alloc_enforced": true,
+            "cross_domain_page_reuse_without_zeroing": false
+        },
+        "quota_enforcement": {
+            "cgroup_v2_memory_max_bytes": 268435456,
+            "lineage_memory_ceiling_bytes": 536870912,
+            "allocated_bytes": 67108864,
+            "lineage_budget_conserved": true,
+            "silent_overcommit_allowed": false,
+            "containment_reserve_protected": true
+        },
+        "dma_protection": {
+            "dma_capable_mapping": false,
+            "iommu_isolation_enforced": true
+        },
+        "invariants_evaluated": [
+            "AOS-MEM-I01",
+            "AOS-MEM-I02",
+            "AOS-MEM-I03",
+            "AOS-MEM-I04",
+            "AOS-MEM-I05",
+            "AOS-MEM-I06",
+            "AOS-MEM-I07",
+            "AOS-MEM-I08"
+        ],
+        "verdict": "MAPPED_ALLOWED",
+        "failure_codes": [],
+        "evaluated_at_monotonic_ns": 1000005000,
+        "evidence_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    })
+}
+
+/// Onda 2 (Gates G3–G4): valida os contratos fechados `AOS-PROC-001` e `AOS-MEM-001`,
+/// os 13 estados fechados de processo, os 8 invariantes `AOS-MEM-I01..I08`, a disciplina
+/// epistêmica (`SPECIFIED_DRAFT`), a terminologia `ARKHE-OS / LINUX-KERNEL-SUBSTRATE`
+/// e a rejeição *fail-closed* de transições ilegais, bypass de isolamento e violações de memória.
+#[test]
+fn test_aos_proc_001_and_mem_001_fail_closed_contracts() {
+    let proc_schema = load_contract_schema("docs/contracts/AOS-PROC-001.schema.json");
+    let mem_schema = load_contract_schema("docs/contracts/AOS-MEM-001.schema.json");
+
+    // 1. Invariantes estruturais, metadados epistêmicos e fechamento recursivo (Draft 2020-12).
+    for (name, schema) in [("AOS-PROC-001", &proc_schema), ("AOS-MEM-001", &mem_schema)] {
+        assert_eq!(
+            schema.get("$schema").and_then(Value::as_str),
+            Some(JSON_SCHEMA_DRAFT_2020_12),
+            "{name} deve declarar JSON Schema Draft 2020-12"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/contract_id")
+                .and_then(Value::as_str),
+            Some(name)
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/gate")
+                .and_then(Value::as_str),
+            Some("G3-G4"),
+            "{name} deve pertencer aos Gates G3-G4 (Onda 2)"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/epistemic_status")
+                .and_then(Value::as_str),
+            Some("SPECIFIED_DRAFT"),
+            "{name} não pode ser promovido automaticamente de SPECIFIED_DRAFT (AOS-I20)"
+        );
+        assert_eq!(
+            schema
+                .pointer("/x-aos-contract/substrate")
+                .and_then(Value::as_str),
+            Some("ARKHE-OS / LINUX-KERNEL-SUBSTRATE"),
+            "{name} deve declarar o substrato canônico §2.4"
+        );
+        let microkernel_note = schema
+            .pointer("/x-aos-contract/future_microkernel_research")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        assert!(
+            microkernel_note.contains("seL4") && microkernel_note.contains("AOS-MICROKERNEL"),
+            "{name} deve manter seL4 explicitamente como pesquisa futura AOS-MICROKERNEL"
+        );
+        assert_all_object_nodes_closed(schema, name);
+    }
+
+    // 2. Verificação fechada dos 13 estados de processo em AOS-PROC-001.
+    let expected_proc_states: Vec<&str> = vec![
+        "CREATED",
+        "IDENTITY_BOUND",
+        "ISOLATED",
+        "READY",
+        "RUNNING",
+        "BLOCKED",
+        "SUSPENDED",
+        "FROZEN",
+        "CONTAINED",
+        "QUARANTINED",
+        "TERMINATING",
+        "EXITED",
+        "KILLED",
+    ];
+    assert_eq!(expected_proc_states.len(), 13);
+
+    let meta_states: Vec<&str> = proc_schema
+        .pointer("/x-aos-contract/process_lifecycle_states")
+        .and_then(Value::as_array)
+        .expect("x-aos-contract.process_lifecycle_states deve existir")
+        .iter()
+        .map(|v| v.as_str().expect("estado de processo deve ser string"))
+        .collect();
+    assert_eq!(
+        meta_states, expected_proc_states,
+        "AOS-PROC-001 deve declarar exatamente os 13 estados de processo"
+    );
+
+    let enum_states: Vec<&str> = proc_schema
+        .pointer("/properties/to_state/enum")
+        .and_then(Value::as_array)
+        .expect("properties.to_state.enum deve existir")
+        .iter()
+        .map(|v| v.as_str().expect("estado enum deve ser string"))
+        .collect();
+    assert_eq!(
+        enum_states, expected_proc_states,
+        "to_state.enum de AOS-PROC-001 deve coincidir exatamente com os 13 estados fechados"
+    );
+
+    // 3. Verificação fechada dos 8 invariantes AOS-MEM-I01..I08 em AOS-MEM-001.
+    let expected_mem_invariants: Vec<&str> = vec![
+        "AOS-MEM-I01",
+        "AOS-MEM-I02",
+        "AOS-MEM-I03",
+        "AOS-MEM-I04",
+        "AOS-MEM-I05",
+        "AOS-MEM-I06",
+        "AOS-MEM-I07",
+        "AOS-MEM-I08",
+    ];
+    let mem_catalog = mem_schema
+        .pointer("/x-aos-contract/memory_invariants_catalog")
+        .and_then(Value::as_object)
+        .expect("x-aos-contract.memory_invariants_catalog deve existir");
+    assert_eq!(
+        mem_catalog.len(),
+        8,
+        "AOS-MEM-001 deve catalogar exatamente 8 invariantes AOS-MEM-I01..I08"
+    );
+    let mem_enum_invariants: Vec<&str> = mem_schema
+        .pointer("/properties/invariants_evaluated/items/enum")
+        .and_then(Value::as_array)
+        .expect("properties.invariants_evaluated.items.enum deve existir")
+        .iter()
+        .map(|v| v.as_str().expect("invariante de memória deve ser string"))
+        .collect();
+    assert_eq!(mem_enum_invariants, expected_mem_invariants);
+    for inv in &expected_mem_invariants {
+        assert!(
+            mem_catalog
+                .get(*inv)
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty()),
+            "invariante obrigatório {inv} ausente ou vazio em memory_invariants_catalog"
+        );
+    }
+
+    // 4. Fixtures positivas AOS-PROC-001.
+    let proc_ok = valid_proc_running_payload();
+    validate_against_schema(&proc_schema, &proc_ok, "AOS-PROC-001:running")
+        .expect("transição canônica READY -> RUNNING com isolamento completo deve ser aceita");
+
+    let mut proc_created = valid_proc_running_payload();
+    proc_created["from_state"] = json!("CREATED");
+    proc_created["to_state"] = json!("IDENTITY_BOUND");
+    validate_against_schema(&proc_schema, &proc_created, "AOS-PROC-001:created_to_bound")
+        .expect("transição CREATED -> IDENTITY_BOUND deve ser aceita");
+
+    let mut proc_quarantined = valid_proc_running_payload();
+    proc_quarantined["from_state"] = json!("RUNNING");
+    proc_quarantined["to_state"] = json!("QUARANTINED");
+    proc_quarantined["containment_verdict"] = json!("QUARANTINED");
+    proc_quarantined["blocking_reasons"] =
+        json!(["violação de política de isolamento seccomp detectada"]);
+    validate_against_schema(&proc_schema, &proc_quarantined, "AOS-PROC-001:quarantined")
+        .expect("transição RUNNING -> QUARANTINED com motivo explícito deve ser aceita");
+
+    // 5. Fixtures negativas fail-closed AOS-PROC-001.
+    let mut proc_extra_root = valid_proc_running_payload();
+    proc_extra_root["campo_nao_declarado"] = json!(true);
+    assert!(
+        validate_against_schema(&proc_schema, &proc_extra_root, "AOS-PROC-001:extra_root").is_err(),
+        "campo desconhecido na raiz de AOS-PROC-001 deve ser rejeitado"
+    );
+
+    let mut proc_extra_nested = valid_proc_running_payload();
+    proc_extra_nested["process_start_identity"]["reused_pid_override"] = json!(true);
+    assert!(
+        validate_against_schema(&proc_schema, &proc_extra_nested, "AOS-PROC-001:extra_pid")
+            .is_err(),
+        "campo desconhecido em process_start_identity deve ser rejeitado"
+    );
+
+    let mut proc_bad_substrate = valid_proc_running_payload();
+    proc_bad_substrate["substrate"] = json!("Arkhe Kernel");
+    assert!(
+        validate_against_schema(&proc_schema, &proc_bad_substrate, "AOS-PROC-001:bad_sub").is_err(),
+        "substrato fora da regra §2.4 deve ser rejeitado em AOS-PROC-001"
+    );
+
+    let mut proc_skip_isolation = valid_proc_running_payload();
+    proc_skip_isolation["from_state"] = json!("CREATED");
+    proc_skip_isolation["to_state"] = json!("RUNNING");
+    assert!(
+        validate_against_schema(&proc_schema, &proc_skip_isolation, "AOS-PROC-001:skip_iso")
+            .is_err(),
+        "salto direto CREATED -> RUNNING sem IDENTITY_BOUND/ISOLATED deve ser rejeitado"
+    );
+
+    let mut proc_quarantine_escape = valid_proc_running_payload();
+    proc_quarantine_escape["from_state"] = json!("QUARANTINED");
+    proc_quarantine_escape["to_state"] = json!("RUNNING");
+    assert!(
+        validate_against_schema(
+            &proc_schema,
+            &proc_quarantine_escape,
+            "AOS-PROC-001:quarantine_escape"
+        )
+        .is_err(),
+        "salto direto QUARANTINED -> RUNNING deve ser bloqueado em modo fail-closed"
+    );
+
+    let mut proc_exited_resurrect = valid_proc_running_payload();
+    proc_exited_resurrect["from_state"] = json!("EXITED");
+    proc_exited_resurrect["to_state"] = json!("RUNNING");
+    assert!(
+        validate_against_schema(
+            &proc_schema,
+            &proc_exited_resurrect,
+            "AOS-PROC-001:exited_resurrect"
+        )
+        .is_err(),
+        "estado terminal EXITED não pode transitar para RUNNING"
+    );
+
+    let mut proc_no_seccomp = valid_proc_running_payload();
+    proc_no_seccomp["isolation_profile"]["seccomp_mode"] = json!("DISABLED");
+    assert!(
+        validate_against_schema(&proc_schema, &proc_no_seccomp, "AOS-PROC-001:no_seccomp").is_err(),
+        "processo com seccomp DISABLED não pode entrar em RUNNING/ALLOW"
+    );
+
+    let mut proc_cap_leak = valid_proc_running_payload();
+    proc_cap_leak["lineage"]["non_delegable_capabilities_stripped"] = json!(false);
+    assert!(
+        validate_against_schema(&proc_schema, &proc_cap_leak, "AOS-PROC-001:fx005_cap_leak")
+            .is_err(),
+        "AOS-FX-005: herança de capacidades não delegáveis em fork deve ser rejeitada"
+    );
+
+    let mut proc_budget_overflow = valid_proc_running_payload();
+    proc_budget_overflow["lineage"]["lineage_budget_conserved"] = json!(false);
+    assert!(
+        validate_against_schema(
+            &proc_schema,
+            &proc_budget_overflow,
+            "AOS-PROC-001:budget_overflow"
+        )
+        .is_err(),
+        "violação de conservação de orçamento por linhagem (B_descendentes <= B_linhagem) deve ser rejeitada"
+    );
+
+    let mut proc_silent_contain = proc_quarantined;
+    proc_silent_contain["blocking_reasons"] = json!([]);
+    assert!(
+        validate_against_schema(
+            &proc_schema,
+            &proc_silent_contain,
+            "AOS-PROC-001:silent_contain"
+        )
+        .is_err(),
+        "AOS-I18: QUARANTINED/CONTAINED sem blocking_reasons deve falhar fechado"
+    );
+
+    // 6. Fixtures positivas AOS-MEM-001.
+    let mem_ok = valid_mem_allowed_payload();
+    validate_against_schema(&mem_schema, &mem_ok, "AOS-MEM-001:allowed")
+        .expect("payload canônico MAPPED_ALLOWED com AOS-MEM-I01..I08 deve ser aceito");
+
+    let mut mem_wx_denied = valid_mem_allowed_payload();
+    mem_wx_denied["page_protection"]["wx_enforced"] = json!(false);
+    mem_wx_denied["page_protection"]["writable_and_executable_pages"] = json!(1);
+    mem_wx_denied["verdict"] = json!("DENIED");
+    mem_wx_denied["failure_codes"] = json!(["WX_VIOLATION"]);
+    validate_against_schema(&mem_schema, &mem_wx_denied, "AOS-MEM-001:wx_denied")
+        .expect("violação W^X negada com WX_VIOLATION deve ser aceita pelo schema");
+
+    let mut mem_oom_killed = valid_mem_allowed_payload();
+    mem_oom_killed["quota_enforcement"]["lineage_budget_conserved"] = json!(false);
+    mem_oom_killed["verdict"] = json!("OOM_KILLED");
+    mem_oom_killed["failure_codes"] = json!(["LINEAGE_BUDGET_OVERFLOW"]);
+    validate_against_schema(&mem_schema, &mem_oom_killed, "AOS-MEM-001:oom_killed")
+        .expect("estouro de orçamento de linhagem encerrado com OOM_KILLED deve ser aceito");
+
+    // 7. Fixtures negativas fail-closed AOS-MEM-001 (AOS-MEM-I01..I08).
+    let mut mem_extra_root = valid_mem_allowed_payload();
+    mem_extra_root["allow_raw_kernel_mem"] = json!(true);
+    assert!(
+        validate_against_schema(&mem_schema, &mem_extra_root, "AOS-MEM-001:extra_root").is_err(),
+        "campo desconhecido na raiz de AOS-MEM-001 deve ser rejeitado"
+    );
+
+    let mut mem_extra_nested = valid_mem_allowed_payload();
+    mem_extra_nested["page_protection"]["bypass_wx"] = json!(true);
+    assert!(
+        validate_against_schema(&mem_schema, &mem_extra_nested, "AOS-MEM-001:extra_page").is_err(),
+        "campo desconhecido em page_protection deve ser rejeitado"
+    );
+
+    let mut mem_i01_shared = valid_mem_allowed_payload();
+    mem_i01_shared["address_space_isolation"]["implicit_shared_memory_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(&mem_schema, &mem_i01_shared, "AOS-MEM-001:i01_shared").is_err(),
+        "AOS-MEM-I01: compartilhamento implícito de memória deve ser rejeitado"
+    );
+
+    let mut mem_i02_ring0 = valid_mem_allowed_payload();
+    mem_i02_ring0["address_space_isolation"]["kernel_user_separated"] = json!(false);
+    assert!(
+        validate_against_schema(&mem_schema, &mem_i02_ring0, "AOS-MEM-001:i02_ring0").is_err(),
+        "AOS-MEM-I02: violação de separação kernel/usuário não pode resultar em MAPPED_ALLOWED"
+    );
+
+    let mut mem_i03_wx_bypass = valid_mem_allowed_payload();
+    mem_i03_wx_bypass["page_protection"]["writable_and_executable_pages"] = json!(1);
+    assert!(
+        validate_against_schema(&mem_schema, &mem_i03_wx_bypass, "AOS-MEM-001:i03_wx").is_err(),
+        "AOS-MEM-I03: página W+X não pode resultar em MAPPED_ALLOWED"
+    );
+
+    let mut mem_i04_no_zero = valid_mem_allowed_payload();
+    mem_i04_no_zero["sanitization"]["zero_on_free_enforced"] = json!(false);
+    assert!(
+        validate_against_schema(&mem_schema, &mem_i04_no_zero, "AOS-MEM-001:i04_zero").is_err(),
+        "AOS-MEM-I04: ausência de zeroização em liberação não pode resultar em MAPPED_ALLOWED"
+    );
+
+    let mut mem_i05_overcommit = valid_mem_allowed_payload();
+    mem_i05_overcommit["quota_enforcement"]["silent_overcommit_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &mem_schema,
+            &mem_i05_overcommit,
+            "AOS-MEM-001:i05_overcommit"
+        )
+        .is_err(),
+        "AOS-MEM-I05: silent_overcommit_allowed=true deve ser rejeitado"
+    );
+
+    let mut mem_i06_dma = valid_mem_allowed_payload();
+    mem_i06_dma["dma_protection"]["dma_capable_mapping"] = json!(true);
+    mem_i06_dma["dma_protection"]["iommu_isolation_enforced"] = json!(false);
+    assert!(
+        validate_against_schema(&mem_schema, &mem_i06_dma, "AOS-MEM-001:i06_dma").is_err(),
+        "AOS-MEM-I06: mapeamento DMA sem enforcement de IOMMU não pode resultar em MAPPED_ALLOWED"
+    );
+
+    let mut mem_i07_no_aslr = valid_mem_allowed_payload();
+    mem_i07_no_aslr["page_protection"]["aslr_enabled"] = json!(false);
+    assert!(
+        validate_against_schema(&mem_schema, &mem_i07_no_aslr, "AOS-MEM-001:i07_aslr").is_err(),
+        "AOS-MEM-I07: ASLR desabilitado não pode resultar em MAPPED_ALLOWED"
+    );
+
+    let mut mem_i08_reserve = valid_mem_allowed_payload();
+    mem_i08_reserve["quota_enforcement"]["containment_reserve_protected"] = json!(false);
+    assert!(
+        validate_against_schema(&mem_schema, &mem_i08_reserve, "AOS-MEM-001:i08_reserve").is_err(),
+        "AOS-MEM-I08: violação da reserva de contenção não pode resultar em MAPPED_ALLOWED"
+    );
+
+    let mut mem_i08_silent_deny = mem_wx_denied;
+    mem_i08_silent_deny["failure_codes"] = json!([]);
+    assert!(
+        validate_against_schema(
+            &mem_schema,
+            &mem_i08_silent_deny,
+            "AOS-MEM-001:i08_silent_deny"
+        )
+        .is_err(),
+        "AOS-MEM-I08 / AOS-I18: DENIED sem failure_codes deve falhar fechado"
+    );
+
+    // 8. Paridade com o baseline normativo (docs/ARKHE-OS-V0.1-BASELINE.md).
+    let baseline = fs::read_to_string(repo_root().join("docs/ARKHE-OS-V0.1-BASELINE.md"))
+        .expect("docs/ARKHE-OS-V0.1-BASELINE.md deve existir");
+    assert!(
+        baseline.contains("docs/contracts/AOS-PROC-001.schema.json")
+            && baseline.contains("docs/contracts/AOS-MEM-001.schema.json")
+            && baseline.contains("test_aos_proc_001_and_mem_001_fail_closed_contracts"),
+        "docs/ARKHE-OS-V0.1-BASELINE.md deve registrar os schemas fechados e o teste consumidor da Onda 2 (AOS-PROC-001 e AOS-MEM-001)"
+    );
+}
+
 const REQUIRED_UCF_EPISTEMIC_FLAGS: &[&str] = &[
     "FIXTURE_GENERATION_NOT_AUTHORIZED",
     "IMPLEMENTATION_NOT_AUTHORIZED",

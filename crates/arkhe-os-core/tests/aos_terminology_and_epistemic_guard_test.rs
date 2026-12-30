@@ -7131,3 +7131,966 @@ fn test_kernel_boot_attestation_json_schema_audit_v0_1_contract() {
         "regressões SemVer REG-SEMVER-001 (0.1.10) e REG-SEMVER-002 (01.0.0) são obrigatórias"
     );
 }
+
+// ============================================================================
+// ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1 — Verificação Consumidora Fail-Closed
+// ============================================================================
+
+const KSB_REQUIRED_NORMATIVE_STATES: &[&str] = &[
+    "SECURITY_BASELINE_DRAFT",
+    "INVARIANTS_PRESERVED",
+    "THREAT_MAPPING_SPECIFIED",
+    "IMPLEMENTATION_NOT_AUTHORIZED",
+    "TESTS_NOT_RUN",
+    "HOMOLOGATION_NOT_ESTABLISHED",
+    "FREEZE_NOT_AUTHORIZED",
+];
+
+const KSB_FORBIDDEN_PROMOTION_MARKERS: &[&str] = &[
+    "VERIFIED_IN_SCOPE",
+    "HOMOLOGATION_ESTABLISHED",
+    "IMPLEMENTATION_AUTHORIZED",
+    "FREEZE_AUTHORIZED",
+];
+
+const KSB_REQUIRED_CONTROL_DOMAINS: &[&str] = &[
+    "MAC_LANDLOCK_SECCOMP_NAMESPACES_CGROUPS",
+    "LINUX_VS_ARKHE_CAPABILITIES_BOUNDARY",
+    "SIGNED_MODULES_AND_POST_BOOT_LOCK",
+    "RESTRICTED_BPF",
+    "SECURE_BOOT_MEASURED_BOOT_LOCKDOWN",
+    "IOMMU_DMA_PROTECTION",
+    "SEGREGATED_PRIVILEGED_SERVICES",
+    "LUKS_ENCRYPTED_STORAGE",
+    "FAIL_CLOSED_RECOVERY_AND_ANTI_REPLAY",
+];
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbContractDocument {
+    schema_version: String,
+    document_id: String,
+    version: String,
+    loop_id: String,
+    normative_document_path: String,
+    substrate: String,
+    future_microkernel_research: String,
+    kernel_candidate: String,
+    parallel_non_conflict_ref: String,
+    next_normative_document: String,
+    normative_state: Vec<String>,
+    prohibitions: KsbProhibitions,
+    epistemic_separation: KsbEpistemicSeparation,
+    reconciled_documents: Vec<String>,
+    build_identity_manifest: KsbBuildIdentityManifest,
+    control_stack: Vec<KsbControlStackItem>,
+    invariants: Vec<KsbInvariantItem>,
+    threats: Vec<KsbThreatItem>,
+    test_suite: Vec<KsbTestCaseItem>,
+    blockers: Vec<KsbBlockerItem>,
+    pending_adrs: Vec<KsbAdrItem>,
+    evidence_artifacts: Vec<KsbEvidenceItem>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbProhibitions {
+    production_kconfig_generated: bool,
+    patchlevel_frozen: bool,
+    runtime_controls_implemented: bool,
+    invariants_renumbered_or_reduced: bool,
+    threats_renumbered_or_reduced: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbEpistemicSeparation {
+    normative_baseline: KsbNormativeBaselineLayer,
+    implementation_evidence: KsbImplementationEvidenceLayer,
+    verified_conformance: KsbVerifiedConformanceLayer,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbNormativeBaselineLayer {
+    status: String,
+    invariants_status: String,
+    threat_mapping_status: String,
+    description: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbImplementationEvidenceLayer {
+    status: String,
+    authorization: String,
+    execution: String,
+    description: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbVerifiedConformanceLayer {
+    status: String,
+    tests: String,
+    homologation: String,
+    freeze: String,
+    forbidden_claims: Vec<String>,
+    description: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbBuildIdentityManifest {
+    kernel_candidate: String,
+    patchlevel_frozen: bool,
+    production_kconfig_generated: bool,
+    required_field_count: usize,
+    fields: Vec<KsbBuildManifestField>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbBuildManifestField {
+    id: String,
+    name: String,
+    #[allow(dead_code)]
+    value: Option<String>,
+    status: String,
+    evidence_ref: String,
+    adr_ref: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbControlStackItem {
+    id: String,
+    domain: String,
+    title: String,
+    components: Vec<String>,
+    linux_capabilities_distinct_from_arkhe_auth: Option<bool>,
+    arkhe_auth_contract: Option<String>,
+    recovery_contract: Option<String>,
+    runtime_implemented: bool,
+    enforcement_status: String,
+    invariants: Vec<String>,
+    blockers: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbInvariantItem {
+    id: String,
+    name: String,
+    controls: Vec<String>,
+    threats: Vec<String>,
+    tests: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbThreatItem {
+    id: String,
+    domain: String,
+    invariants: Vec<String>,
+    controls: Vec<String>,
+    tests: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbTestCaseItem {
+    id: String,
+    status: String,
+    invariants: Vec<String>,
+    threats: Vec<String>,
+    controls: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbBlockerItem {
+    id: String,
+    adr_ref: String,
+    decision_ref: String,
+    status: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbAdrItem {
+    id: String,
+    decision_ref: String,
+    blocker_ref: String,
+    status: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KsbEvidenceItem {
+    id: String,
+    epistemic_layer: String,
+    status: String,
+}
+
+fn contains_frozen_linux_6_18_patchlevel(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let needle = b"6.18.";
+    let mut i = 0;
+    while i + needle.len() < bytes.len() {
+        if &bytes[i..i + needle.len()] == needle && bytes[i + needle.len()].is_ascii_digit() {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn contains_production_kconfig_assignment(line: &str) -> bool {
+    let trimmed = line.trim();
+    if !trimmed.starts_with("CONFIG_") {
+        return false;
+    }
+    trimmed.contains("=y") || trimmed.contains("=m")
+}
+
+fn validate_exact_sequential_ids(
+    label: &str,
+    prefix: &str,
+    width: usize,
+    start: usize,
+    end: usize,
+    actual: &[&str],
+) -> Result<(), String> {
+    let expected: Vec<String> = (start..=end)
+        .map(|n| format!("{prefix}{n:0width$}"))
+        .collect();
+    if actual.len() != expected.len() {
+        return Err(format!(
+            "{label}: esperado {} itens ({}..{}), obtido {}",
+            expected.len(),
+            expected.first().map(String::as_str).unwrap_or(""),
+            expected.last().map(String::as_str).unwrap_or(""),
+            actual.len()
+        ));
+    }
+    let expected_set: BTreeSet<&str> = expected.iter().map(String::as_str).collect();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    for id in actual {
+        if !seen.insert(*id) {
+            return Err(format!("{label}: identificador duplicado `{id}`"));
+        }
+        if !expected_set.contains(*id) {
+            return Err(format!(
+                "{label}: identificador inesperado ou renumerado `{id}`"
+            ));
+        }
+    }
+    for exp in &expected {
+        if !seen.contains(exp.as_str()) {
+            return Err(format!(
+                "{label}: identificador obrigatório ausente `{exp}`"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_kernel_security_baseline_v0_1(
+    md_content: &str,
+    json_content: &str,
+    root: &Path,
+) -> Result<(), String> {
+    let doc: KsbContractDocument = serde_json::from_str(json_content)
+        .map_err(|err| format!("JSON inválido em kernel-security-baseline-v0.1.json: {err}"))?;
+
+    if doc.schema_version != "aos.kernel.security.baseline.v0.1" {
+        return Err(format!(
+            "schema_version inesperado: `{}`",
+            doc.schema_version
+        ));
+    }
+    if doc.document_id != "ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1" {
+        return Err(format!("document_id inesperado: `{}`", doc.document_id));
+    }
+    if doc.version != "0.1.0-draft" {
+        return Err(format!("version inesperada: `{}`", doc.version));
+    }
+    if doc.loop_id != "dHi93Ie89Sc" {
+        return Err(format!("loop_id inesperado: `{}`", doc.loop_id));
+    }
+    if doc.normative_document_path != "docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md" {
+        return Err(format!(
+            "normative_document_path inesperado: `{}`",
+            doc.normative_document_path
+        ));
+    }
+    if doc.substrate != "ARKHE-OS / LINUX-KERNEL-SUBSTRATE" {
+        return Err(format!("substrato inválido (§2.4): `{}`", doc.substrate));
+    }
+    if !doc.future_microkernel_research.contains("seL4") {
+        return Err(
+            "future_microkernel_research deve preservar seL4 apenas como pesquisa futura"
+                .to_string(),
+        );
+    }
+    if doc.kernel_candidate != "Linux 6.18.y LTS" {
+        return Err(format!(
+            "candidato de kernel deve ser exatamente `Linux 6.18.y LTS` (sem congelar patchlevel), obtido `{}`",
+            doc.kernel_candidate
+        ));
+    }
+    if doc.parallel_non_conflict_ref != "ARKHE-OS-KERNEL-THREAT-MODEL-v0.1" {
+        return Err(format!(
+            "referência paralela sem conflito inválida: `{}`",
+            doc.parallel_non_conflict_ref
+        ));
+    }
+    if doc.next_normative_document != "ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1" {
+        return Err(format!(
+            "próximo documento normativo deve ser `ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1`, obtido `{}`",
+            doc.next_normative_document
+        ));
+    }
+
+    // 1. Estado normativo imutável no JSON e no Markdown.
+    let state_refs: Vec<&str> = doc.normative_state.iter().map(String::as_str).collect();
+    if state_refs != KSB_REQUIRED_NORMATIVE_STATES {
+        return Err(format!(
+            "normative_state divergente: esperado {:?}, obtido {:?}",
+            KSB_REQUIRED_NORMATIVE_STATES, state_refs
+        ));
+    }
+    for token in KSB_REQUIRED_NORMATIVE_STATES {
+        if !md_content.contains(token) {
+            return Err(format!(
+                "estado normativo obrigatório `{token}` ausente em ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md"
+            ));
+        }
+    }
+
+    // 2. Proibições estritas: sem .config de produção, sem congelamento de patchlevel, sem runtime, sem renumeração.
+    if doc.prohibitions.production_kconfig_generated
+        || doc.build_identity_manifest.production_kconfig_generated
+    {
+        return Err(
+            "violação fail-closed: geração de .config de produção do kernel é proibida".to_string(),
+        );
+    }
+    if doc.prohibitions.patchlevel_frozen || doc.build_identity_manifest.patchlevel_frozen {
+        return Err(
+            "violação fail-closed: congelamento de patchlevel do kernel é proibido".to_string(),
+        );
+    }
+    if doc.prohibitions.runtime_controls_implemented {
+        return Err(
+            "violação fail-closed: implementação de controles de runtime/hooks/módulos é proibida"
+                .to_string(),
+        );
+    }
+    if doc.prohibitions.invariants_renumbered_or_reduced
+        || doc.prohibitions.threats_renumbered_or_reduced
+    {
+        return Err(
+            "violação fail-closed: renumeração ou redução de K-I01..K-I12 / K-T01..K-T40 é proibida"
+                .to_string(),
+        );
+    }
+    if contains_frozen_linux_6_18_patchlevel(json_content) {
+        return Err(
+            "violação fail-closed: patchlevel concreto 6.18.<N> detectado no JSON do baseline"
+                .to_string(),
+        );
+    }
+    for (idx, line) in md_content.lines().enumerate() {
+        let lower = line.to_lowercase();
+        if (lower.contains("kernel arkhe") || lower.contains("arkhe kernel"))
+            && !has_explicit_terminology_negation(&lower)
+        {
+            return Err(format!(
+                "violação §2.4 na linha {}: denominação proibida sem negação explícita",
+                idx + 1
+            ));
+        }
+        if contains_frozen_linux_6_18_patchlevel(line) && !is_epistemic_prohibition_clause(&lower) {
+            return Err(format!(
+                "violação fail-closed na linha {}: patchlevel concreto 6.18.<N> proibido",
+                idx + 1
+            ));
+        }
+        if contains_production_kconfig_assignment(line) {
+            return Err(format!(
+                "violação fail-closed na linha {}: atribuição de .config de produção proibida: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+        for forbidden in KSB_FORBIDDEN_PROMOTION_MARKERS {
+            if line.contains(forbidden) && !is_epistemic_prohibition_clause(&lower) {
+                return Err(format!(
+                    "violação epistêmica na linha {}: promoção proibida `{forbidden}` sem cláusula de proibição",
+                    idx + 1
+                ));
+            }
+        }
+    }
+
+    // 3. Distinção epistêmica obrigatória (3 camadas separadas).
+    let ep = &doc.epistemic_separation;
+    if ep.normative_baseline.status != "SECURITY_BASELINE_DRAFT"
+        || ep.normative_baseline.invariants_status != "INVARIANTS_PRESERVED"
+        || ep.normative_baseline.threat_mapping_status != "THREAT_MAPPING_SPECIFIED"
+        || ep.normative_baseline.description.trim().is_empty()
+    {
+        return Err("camada epistêmica `normative_baseline` inválida ou incompleta".to_string());
+    }
+    if ep.implementation_evidence.status != "PENDING"
+        || ep.implementation_evidence.authorization != "IMPLEMENTATION_NOT_AUTHORIZED"
+        || ep.implementation_evidence.execution != "NOT_STARTED"
+        || ep.implementation_evidence.description.trim().is_empty()
+    {
+        return Err(
+            "camada epistêmica `implementation_evidence` deve permanecer PENDING / IMPLEMENTATION_NOT_AUTHORIZED / NOT_STARTED"
+                .to_string(),
+        );
+    }
+    if ep.verified_conformance.status != "PENDING"
+        || ep.verified_conformance.tests != "TESTS_NOT_RUN"
+        || ep.verified_conformance.homologation != "HOMOLOGATION_NOT_ESTABLISHED"
+        || ep.verified_conformance.freeze != "FREEZE_NOT_AUTHORIZED"
+        || ep.verified_conformance.description.trim().is_empty()
+    {
+        return Err(
+            "camada epistêmica `verified_conformance` deve permanecer PENDING / TESTS_NOT_RUN / HOMOLOGATION_NOT_ESTABLISHED / FREEZE_NOT_AUTHORIZED"
+                .to_string(),
+        );
+    }
+    for claim in KSB_FORBIDDEN_PROMOTION_MARKERS {
+        if !ep
+            .verified_conformance
+            .forbidden_claims
+            .iter()
+            .any(|c| c == claim)
+        {
+            return Err(format!(
+                "alegação proibida `{claim}` ausente em epistemic_separation.verified_conformance.forbidden_claims"
+            ));
+        }
+    }
+    for layer_title in [
+        "Baseline normativa",
+        "Evidência de implementação",
+        "Conformidade verificada",
+    ] {
+        if !md_content.contains(layer_title) {
+            return Err(format!(
+                "distinção epistêmica obrigatória `{layer_title}` ausente no Markdown"
+            ));
+        }
+    }
+
+    // 4. Reconciliação documental e fronteiras obrigatórias.
+    if doc.reconciled_documents.is_empty() {
+        return Err("reconciled_documents não pode ser vazio".to_string());
+    }
+    for rel in &doc.reconciled_documents {
+        let p = root.join(rel);
+        if !p.is_file() {
+            return Err(format!(
+                "documento reconciliado ausente no repositório: `{rel}`"
+            ));
+        }
+    }
+    for required_ref in [
+        "ARKHE-OS-KERNEL-THREAT-MODEL-v0.1",
+        "ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1",
+        "Linux 6.18.y LTS",
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001",
+        "AOS-BOOT-001",
+    ] {
+        if !md_content.contains(required_ref) {
+            return Err(format!(
+                "referência obrigatória `{required_ref}` ausente no Markdown"
+            ));
+        }
+    }
+
+    // 5. Identidade e Manifesto de Build (12 campos obrigatórios).
+    let bm = &doc.build_identity_manifest;
+    if bm.kernel_candidate != "Linux 6.18.y LTS" {
+        return Err(format!(
+            "build_identity_manifest.kernel_candidate inválido: `{}`",
+            bm.kernel_candidate
+        ));
+    }
+    if bm.required_field_count != 12 || bm.fields.len() != 12 {
+        return Err(format!(
+            "manifesto de build deve conter exatamente 12 campos (required_field_count={}, len={})",
+            bm.required_field_count,
+            bm.fields.len()
+        ));
+    }
+    let bm_ids: Vec<&str> = bm.fields.iter().map(|f| f.id.as_str()).collect();
+    validate_exact_sequential_ids("manifesto de build", "KSB-BM-", 2, 1, 12, &bm_ids)?;
+    let mut bm_names: BTreeSet<&str> = BTreeSet::new();
+    for f in &bm.fields {
+        if f.name.trim().is_empty()
+            || f.status.trim().is_empty()
+            || f.evidence_ref.trim().is_empty()
+            || f.adr_ref.trim().is_empty()
+        {
+            return Err(format!("campo de manifesto `{}` incompleto", f.id));
+        }
+        if !bm_names.insert(f.name.as_str()) {
+            return Err(format!(
+                "nome de campo duplicado no manifesto: `{}`",
+                f.name
+            ));
+        }
+        if !md_content.contains(&f.id) || !md_content.contains(&f.name) {
+            return Err(format!(
+                "campo de manifesto `{}` (`{}`) ausente no Markdown",
+                f.id, f.name
+            ));
+        }
+    }
+
+    // 6. Pilha de Controles (9 domínios normativos, todos sem implementação de runtime).
+    let cs_ids: Vec<&str> = doc.control_stack.iter().map(|c| c.id.as_str()).collect();
+    validate_exact_sequential_ids("pilha de controles", "KSB-CS-", 2, 1, 9, &cs_ids)?;
+    let mut cs_domains: BTreeSet<&str> = BTreeSet::new();
+    let mut found_cap_boundary = false;
+    let mut found_mod_lock = false;
+    let mut found_recovery_align = false;
+    for c in &doc.control_stack {
+        if c.runtime_implemented {
+            return Err(format!(
+                "violação fail-closed: controle `{}` não pode marcar runtime_implemented=true",
+                c.id
+            ));
+        }
+        if c.enforcement_status != "SPECIFIED_NOT_IMPLEMENTED" {
+            return Err(format!(
+                "controle `{}` deve manter enforcement_status=SPECIFIED_NOT_IMPLEMENTED (obtido `{}`)",
+                c.id, c.enforcement_status
+            ));
+        }
+        if c.title.trim().is_empty()
+            || c.components.is_empty()
+            || c.invariants.is_empty()
+            || c.blockers.is_empty()
+        {
+            return Err(format!("controle `{}` incompleto", c.id));
+        }
+        if !md_content.contains(&c.id) {
+            return Err(format!("controle `{}` ausente no Markdown", c.id));
+        }
+        cs_domains.insert(c.domain.as_str());
+        if c.domain == "LINUX_VS_ARKHE_CAPABILITIES_BOUNDARY" {
+            if c.linux_capabilities_distinct_from_arkhe_auth != Some(true)
+                || c.arkhe_auth_contract.as_deref() != Some("AOS-AUTH-001")
+            {
+                return Err(
+                    "violação fail-closed: capabilities Linux devem ser explicitamente distintas de AOS-AUTH-001"
+                        .to_string(),
+                );
+            }
+            found_cap_boundary = true;
+        }
+        if c.domain == "SIGNED_MODULES_AND_POST_BOOT_LOCK"
+            && c.components
+                .iter()
+                .any(|comp| comp == "MODULE_LOADING_DISABLED_AFTER_BOOT")
+        {
+            found_mod_lock = true;
+        }
+        if c.domain == "FAIL_CLOSED_RECOVERY_AND_ANTI_REPLAY"
+            && c.recovery_contract.as_deref() == Some("AOS-RECOVERY-001")
+        {
+            found_recovery_align = true;
+        }
+    }
+    for req_domain in KSB_REQUIRED_CONTROL_DOMAINS {
+        if !cs_domains.contains(req_domain) {
+            return Err(format!(
+                "domínio obrigatório ausente na pilha de controles: `{req_domain}`"
+            ));
+        }
+    }
+    if !found_cap_boundary || !found_mod_lock || !found_recovery_align {
+        return Err(
+            "pilha de controles incompleta para fronteira CAP_*/AOS-AUTH-001, MODULE_LOADING_DISABLED_AFTER_BOOT ou AOS-RECOVERY-001"
+                .to_string(),
+        );
+    }
+    for required_md_control in [
+        "SELinux",
+        "AppArmor",
+        "Landlock",
+        "seccomp",
+        "namespaces",
+        "cgroups",
+        "MODULE_LOADING_DISABLED_AFTER_BOOT",
+        "BPF",
+        "Secure Boot",
+        "Measured Boot",
+        "Lockdown",
+        "IOMMU",
+        "DMA",
+        "LUKS",
+    ] {
+        if !md_content.contains(required_md_control) {
+            return Err(format!(
+                "controle normativo obrigatório `{required_md_control}` ausente no Markdown"
+            ));
+        }
+    }
+
+    // 7. Invariantes K-I01..K-I12 (sem renumeração nem redução).
+    let inv_ids: Vec<&str> = doc.invariants.iter().map(|i| i.id.as_str()).collect();
+    validate_exact_sequential_ids("invariantes", "K-I", 2, 1, 12, &inv_ids)?;
+    let inv_set: BTreeSet<&str> = inv_ids.iter().copied().collect();
+    for inv in &doc.invariants {
+        if inv.name.trim().is_empty()
+            || inv.controls.is_empty()
+            || inv.threats.is_empty()
+            || inv.tests.is_empty()
+        {
+            return Err(format!("invariante `{}` incompleto", inv.id));
+        }
+        if !md_content.contains(&inv.id) {
+            return Err(format!("invariante `{}` ausente no Markdown", inv.id));
+        }
+    }
+
+    // 8. Ameaças K-T01..K-T40 (sem renumeração nem redução).
+    let threat_ids: Vec<&str> = doc.threats.iter().map(|t| t.id.as_str()).collect();
+    validate_exact_sequential_ids("ameaças", "K-T", 2, 1, 40, &threat_ids)?;
+    let cs_set: BTreeSet<&str> = cs_ids.iter().copied().collect();
+    for t in &doc.threats {
+        if t.domain.trim().is_empty()
+            || t.invariants.is_empty()
+            || t.controls.is_empty()
+            || t.tests.is_empty()
+        {
+            return Err(format!("ameaça `{}` incompleta", t.id));
+        }
+        for inv_ref in &t.invariants {
+            if !inv_set.contains(inv_ref.as_str()) {
+                return Err(format!(
+                    "ameaça `{}` referencia invariante inválido `{inv_ref}`",
+                    t.id
+                ));
+            }
+        }
+        for cs_ref in &t.controls {
+            if !cs_set.contains(cs_ref.as_str()) {
+                return Err(format!(
+                    "ameaça `{}` referencia controle inválido `{cs_ref}`",
+                    t.id
+                ));
+            }
+        }
+        if !md_content.contains(&t.id) {
+            return Err(format!("ameaça `{}` ausente no Markdown", t.id));
+        }
+    }
+
+    // 9. Suíte de testes normativos KSB-TC-001..KSB-TC-027 (todos NOT_RUN).
+    let tc_ids: Vec<&str> = doc.test_suite.iter().map(|tc| tc.id.as_str()).collect();
+    validate_exact_sequential_ids("casos de teste", "KSB-TC-", 3, 1, 27, &tc_ids)?;
+    for tc in &doc.test_suite {
+        if tc.status != "NOT_RUN" {
+            return Err(format!(
+                "violação fail-closed: caso de teste `{}` deve permanecer NOT_RUN (obtido `{}`)",
+                tc.id, tc.status
+            ));
+        }
+        if tc.invariants.is_empty() || tc.threats.is_empty() || tc.controls.is_empty() {
+            return Err(format!(
+                "caso de teste `{}` sem rastreabilidade completa",
+                tc.id
+            ));
+        }
+        if !md_content.contains(&tc.id) {
+            return Err(format!("caso de teste `{}` ausente no Markdown", tc.id));
+        }
+    }
+
+    // 10. 15 bloqueios abertos KSB-B01..KSB-B15.
+    let blocker_ids: Vec<&str> = doc.blockers.iter().map(|b| b.id.as_str()).collect();
+    validate_exact_sequential_ids("bloqueios", "KSB-B", 2, 1, 15, &blocker_ids)?;
+    for (idx, b) in doc.blockers.iter().enumerate() {
+        let expected_adr = format!("ADR-KSB-{:03}", idx + 1);
+        let expected_dec = format!("D{:02}", idx + 1);
+        if b.status != "OPEN" {
+            return Err(format!(
+                "violação fail-closed: bloqueio `{}` deve permanecer OPEN (obtido `{}`)",
+                b.id, b.status
+            ));
+        }
+        if b.adr_ref != expected_adr || b.decision_ref != expected_dec {
+            return Err(format!(
+                "bloqueio `{}` desalinhado: esperado `{expected_adr}`/`{expected_dec}`, obtido `{}`/`{}`",
+                b.id, b.adr_ref, b.decision_ref
+            ));
+        }
+        if !md_content.contains(&b.id) {
+            return Err(format!("bloqueio `{}` ausente no Markdown", b.id));
+        }
+    }
+
+    // 11. 15 ADRs pendentes ADR-KSB-001..ADR-KSB-015 alinhadas a D01..D15.
+    let adr_ids: Vec<&str> = doc.pending_adrs.iter().map(|a| a.id.as_str()).collect();
+    validate_exact_sequential_ids("ADRs pendentes", "ADR-KSB-", 3, 1, 15, &adr_ids)?;
+    for (idx, a) in doc.pending_adrs.iter().enumerate() {
+        let expected_dec = format!("D{:02}", idx + 1);
+        let expected_blocker = format!("KSB-B{:02}", idx + 1);
+        if a.status != "PENDING" {
+            return Err(format!(
+                "violação fail-closed: ADR `{}` deve permanecer PENDING (obtido `{}`)",
+                a.id, a.status
+            ));
+        }
+        if a.decision_ref != expected_dec || a.blocker_ref != expected_blocker {
+            return Err(format!(
+                "ADR `{}` desalinhada: esperado `{expected_dec}`/`{expected_blocker}`, obtido `{}`/`{}`",
+                a.id, a.decision_ref, a.blocker_ref
+            ));
+        }
+        if !md_content.contains(&a.id) || !md_content.contains(&a.decision_ref) {
+            return Err(format!(
+                "ADR `{}` (`{}`) ausente no Markdown",
+                a.id, a.decision_ref
+            ));
+        }
+    }
+
+    // 12. 18 artefatos de evidência em estado PENDING.
+    let ev_ids: Vec<&str> = doc
+        .evidence_artifacts
+        .iter()
+        .map(|e| e.id.as_str())
+        .collect();
+    validate_exact_sequential_ids("artefatos de evidência", "KSB-EV-", 2, 1, 18, &ev_ids)?;
+    for ev in &doc.evidence_artifacts {
+        if ev.status != "PENDING" {
+            return Err(format!(
+                "violação fail-closed: evidência `{}` deve permanecer PENDING (obtido `{}`)",
+                ev.id, ev.status
+            ));
+        }
+        if ev.epistemic_layer != "IMPLEMENTATION_EVIDENCE"
+            && ev.epistemic_layer != "VERIFIED_CONFORMANCE"
+        {
+            return Err(format!(
+                "camada epistêmica inválida `{}` em evidência `{}`",
+                ev.epistemic_layer, ev.id
+            ));
+        }
+        if !md_content.contains(&ev.id) {
+            return Err(format!("evidência `{}` ausente no Markdown", ev.id));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_kernel_security_baseline_v0_1_contract_and_epistemic_guards() {
+    let root = repo_root();
+    let md_path = root.join("docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md");
+    let json_path = root.join("docs/contracts/kernel-security-baseline-v0.1.json");
+
+    let md_content = fs::read_to_string(&md_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", md_path.display()));
+    let json_content = fs::read_to_string(&json_path)
+        .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", json_path.display()));
+
+    validate_kernel_security_baseline_v0_1(&md_content, &json_content, &root).unwrap_or_else(
+        |err| panic!("guarda fail-closed de ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1 falhou: {err}"),
+    );
+
+    // Reconciliação documental em docs/ARKHE-OS-V0.1-BASELINE.md e docs/SECURITY.md.
+    for reconciled_doc in ["docs/ARKHE-OS-V0.1-BASELINE.md", "docs/SECURITY.md"] {
+        let content = fs::read_to_string(root.join(reconciled_doc))
+            .unwrap_or_else(|err| panic!("falha ao ler {reconciled_doc}: {err}"));
+        assert!(
+            content.contains("ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1"),
+            "{reconciled_doc} deve referenciar ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1"
+        );
+    }
+}
+
+#[test]
+fn rejects_kernel_security_baseline_v0_1_prohibition_and_epistemic_violations() {
+    let root = repo_root();
+    let md_path = root.join("docs/contracts/ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1.md");
+    let json_path = root.join("docs/contracts/kernel-security-baseline-v0.1.json");
+    let md_content = fs::read_to_string(&md_path).expect("falha ao ler baseline MD");
+    let json_content = fs::read_to_string(&json_path).expect("falha ao ler baseline JSON");
+    let base_json: Value = serde_json::from_str(&json_content).expect("JSON canônico válido");
+
+    // 1. Congelamento indevido de patchlevel (flag e string concreta 6.18.4).
+    let mut frozen_flag = base_json.clone();
+    frozen_flag["prohibitions"]["patchlevel_frozen"] = json!(true);
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&frozen_flag).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "patchlevel_frozen=true deve falhar fechado"
+    );
+
+    let bad_md_patchlevel = md_content.replace("Linux 6.18.y LTS", "Linux 6.18.4 LTS");
+    assert!(
+        validate_kernel_security_baseline_v0_1(&bad_md_patchlevel, &json_content, &root).is_err(),
+        "patchlevel concreto 6.18.4 no Markdown deve falhar fechado"
+    );
+
+    // 2. Geração indevida de .config de produção.
+    let mut prod_kconfig = base_json.clone();
+    prod_kconfig["prohibitions"]["production_kconfig_generated"] = json!(true);
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&prod_kconfig).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "production_kconfig_generated=true deve falhar fechado"
+    );
+
+    let bad_md_kconfig = format!("{md_content}\nCONFIG_SECURITY_LOCKDOWN_LSM=y\n");
+    assert!(
+        validate_kernel_security_baseline_v0_1(&bad_md_kconfig, &json_content, &root).is_err(),
+        "despejo CONFIG_*=y no Markdown deve falhar fechado"
+    );
+
+    // 3. Implementação de runtime não autorizada.
+    let mut runtime_impl = base_json.clone();
+    runtime_impl["control_stack"][0]["runtime_implemented"] = json!(true);
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&runtime_impl).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "runtime_implemented=true em controle da pilha deve falhar fechado"
+    );
+
+    // 4. Redução de escopo de K-I01..K-I12 e K-T01..K-T40.
+    let mut missing_inv = base_json.clone();
+    missing_inv["invariants"].as_array_mut().unwrap().pop();
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&missing_inv).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "remoção de K-I12 deve falhar fechado"
+    );
+
+    let mut missing_threat = base_json.clone();
+    missing_threat["threats"].as_array_mut().unwrap().pop();
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&missing_threat).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "remoção de K-T40 deve falhar fechado"
+    );
+
+    // 5. Manifesto de build com menos de 12 campos.
+    let mut missing_bm = base_json.clone();
+    missing_bm["build_identity_manifest"]["fields"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&missing_bm).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "manifesto de build com menos de 12 campos deve falhar fechado"
+    );
+
+    // 6. Confusão entre capabilities Linux e capabilities Arkhe (AOS-AUTH-001).
+    let mut conflated_caps = base_json.clone();
+    conflated_caps["control_stack"][1]["linux_capabilities_distinct_from_arkhe_auth"] =
+        json!(false);
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&conflated_caps).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "confusão entre CAP_* Linux e AOS-AUTH-001 deve falhar fechado"
+    );
+
+    // 7. Promoção falsa de teste (NOT_RUN -> PASS), evidência (PENDING -> VERIFIED), bloqueio ou ADR.
+    let mut promoted_tc = base_json.clone();
+    promoted_tc["test_suite"][0]["status"] = json!("PASS");
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&promoted_tc).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "KSB-TC-001 fora de NOT_RUN deve falhar fechado"
+    );
+
+    let mut promoted_ev = base_json.clone();
+    promoted_ev["evidence_artifacts"][0]["status"] = json!("VERIFIED");
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&promoted_ev).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "KSB-EV-01 fora de PENDING deve falhar fechado"
+    );
+
+    let mut closed_blocker = base_json.clone();
+    closed_blocker["blockers"][0]["status"] = json!("CLOSED");
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&closed_blocker).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "KSB-B01 fora de OPEN deve falhar fechado"
+    );
+
+    let mut accepted_adr = base_json.clone();
+    accepted_adr["pending_adrs"][0]["status"] = json!("ACCEPTED");
+    assert!(
+        validate_kernel_security_baseline_v0_1(
+            &md_content,
+            &serde_json::to_string(&accepted_adr).unwrap(),
+            &root,
+        )
+        .is_err(),
+        "ADR-KSB-001 fora de PENDING deve falhar fechado"
+    );
+
+    // 8. Promoção falsa de estado normativo no Markdown.
+    let bad_md_promotion = format!("{md_content}\nStatus atualizado: FREEZE_AUTHORIZED.\n");
+    assert!(
+        validate_kernel_security_baseline_v0_1(&bad_md_promotion, &json_content, &root).is_err(),
+        "promoção falsa FREEZE_AUTHORIZED no Markdown deve falhar fechado"
+    );
+}

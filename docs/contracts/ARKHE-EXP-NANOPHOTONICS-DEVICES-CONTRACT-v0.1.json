@@ -1,0 +1,186 @@
+{
+  "contract_id": "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1",
+  "schema_version": "arkhe.exp.nanophotonics.devices.v0.1",
+  "version": "0.1.0",
+  "status": "SPECIFIED_DRAFT",
+  "title": "ARKHE-EXP-NANOPHOTONICS-DEVICES-CONTRACT-v0.1 — Contrato Unificado de Dispositivos de Nanofotônica Experimental (Frentes 2, 4 e 5)",
+  "description": "Contrato normativo fail-closed que registra e separa epistemicamente as Frentes 2 (Diamante NV — FEM), 4 (Roteadores de Cor DL TiO2/HfO2 em CIS — substrato de quartzo vs. Sony IMX214 integrado) e 5 (Laje PhC a-Si SP-BIC + Mie/Q-BIC — dispositivo 1D fabricado vs. variante circular 2D FEM), impedindo promoção implícita de nível de evidência ou conflação de métricas entre regimes.",
+  "source_artifact": "artifacts/7d5b2382-977a-4842-aa24-d0942a41c5bc/experimental-quantum-nanophotonics-baseline-audit.md",
+  "evidence_tier_taxonomy": {
+    "NUMERICAL_FEM": {
+      "rank": 1,
+      "device_fabricated_allowed": false,
+      "experimental_measurement_claimed": false,
+      "description": "Resultado exclusivamente numérico por elementos finitos (FEM), sem fabricação física nem caracterização experimental de dispositivo."
+    },
+    "TEST_SUBSTRATE_OPTICAL": {
+      "rank": 2,
+      "device_fabricated_allowed": false,
+      "experimental_measurement_claimed": false,
+      "description": "Caracterização óptica isolada em substrato de teste (ex.: quartzo), sem medição de fotorresposta elétrica integrada em sensor CMOS/CIS."
+    },
+    "FABRICATED_DEVICE_MEASURED": {
+      "rank": 3,
+      "device_fabricated_allowed": true,
+      "experimental_measurement_claimed": true,
+      "description": "Dispositivo físico fabricado e medido experimentalmente no regime e arquitetura explicitamente declarados."
+    }
+  },
+  "epistemic_locks": {
+    "strict_tier_separation_required": true,
+    "implicit_tier_promotion_allowed": false,
+    "fem_to_fabricated_conflation_forbidden": true,
+    "quartz_to_cis_photoresponse_conflation_forbidden": true,
+    "phc_2d_variant_to_fabricated_conflation_forbidden": true,
+    "forbidden_claims": [
+      "NV_DIAMOND_DEVICE_FABRICATED",
+      "NV_DIAMOND_EXPERIMENTAL_SNR_MEASURED",
+      "QUARTZ_OPTICAL_EFFICIENCY_AS_CIS_PHOTORESPONSE",
+      "PHC_2D_CIRCULAR_VARIANT_FABRICATED"
+    ]
+  },
+  "fronts": {
+    "front_2_diamond_nv": {
+      "front_id": "FRONT-2",
+      "name": "Diamante NV — Micro-guia + e-SIL + Filtro Dicróico de 8 Camadas SiO2/Ta2O5",
+      "citation": {
+        "authors": "Roy, Hu & Momeen",
+        "reference": "Roy, Hu & Momeen"
+      },
+      "evidence_tier": "NUMERICAL_FEM",
+      "device_fabricated": false,
+      "experimental_snr_measured": false,
+      "optical_architecture": {
+        "emitter": "centro NV em diamante",
+        "collection_structures": [
+          "micro_waveguide",
+          "e_sil"
+        ],
+        "micro_waveguide": true,
+        "e_sil": true,
+        "dielectric_filter": {
+          "layer_count": 8,
+          "material_stack": [
+            "SiO2",
+            "Ta2O5"
+          ],
+          "emission_wavelength_nm": 637.0,
+          "excitation_wavelength_nm": 532.0
+        }
+      },
+      "epistemic_boundary": "Registro estritamente NUMERICAL_FEM: não há dispositivo fabricado nem SNR experimental medido."
+    },
+    "front_4_dl_cis_color_routers": {
+      "front_id": "FRONT-4",
+      "name": "Roteadores de Cor por Deep Learning TiO2/HfO2 em CIS",
+      "citation": {
+        "authors": "Zhou et al.",
+        "year": 2026,
+        "doi": "10.29026/oei.2026.260007"
+      },
+      "material_system": [
+        "TiO2",
+        "HfO2"
+      ],
+      "design_method": "deep_learning_inverse_design",
+      "strict_block_separation_required": true,
+      "quartz_test_substrate": {
+        "evidence_tier": "TEST_SUBSTRATE_OPTICAL",
+        "substrate": "quartz",
+        "pixel_pitch_um": 0.7,
+        "optical_efficiency_pct": {
+          "R": 58.0,
+          "G": 62.0,
+          "B": 70.0
+        },
+        "chip_electrical_photoresponse_measured": false,
+        "epistemic_boundary": "Eficiências ópticas em substrato de teste de quartzo (0,7 um: 58% R, 62% G, 70% B) não representam fotorresposta elétrica integrada em chip CIS."
+      },
+      "cis_imx214_integrated": {
+        "evidence_tier": "FABRICATED_DEVICE_MEASURED",
+        "device_fabricated": true,
+        "sensor_model": "Sony IMX214",
+        "pixel_pitch_um": 1.12,
+        "aspect_ratio_max": 3.0,
+        "aspect_ratio_notation": "<= 3:1",
+        "vernier_alignment_error_nm_max": 40.0,
+        "photoresponse_gains_pct": {
+          "R": {
+            "gain_pct": 64.0,
+            "wavelength_nm": 670.0
+          },
+          "G": {
+            "gain_pct": 43.0,
+            "wavelength_nm": 570.0
+          },
+          "B": {
+            "gain_pct": 52.0,
+            "wavelength_nm": 440.0
+          }
+        },
+        "crosstalk_pct_max": 1.0,
+        "crosstalk_snr_condition_db_max": 20.0,
+        "coupling_factors": [
+          "tungsten_grid",
+          "su8_spacer",
+          "acceptance_angle"
+        ],
+        "epistemic_boundary": "Ganhos medidos de fotorresposta (+64% R @ 670 nm, +43% G @ 570 nm, +52% B @ 440 nm) aplicam-se exclusivamente ao sensor Sony IMX214 integrado (1,12 um) sob os fatores de acoplamento declarados."
+      }
+    },
+    "front_5_asi_phc_sp_bic_mie_qbic": {
+      "front_id": "FRONT-5",
+      "name": "Laje PhC de a-Si com SP-BIC e Mie/Q-BIC",
+      "citation": {
+        "authors": "Hu et al.",
+        "year": 2026,
+        "doi": "10.1002/nap2.70427"
+      },
+      "strict_block_separation_required": true,
+      "fabricated_1d_vortex_device": {
+        "evidence_tier": "FABRICATED_DEVICE_MEASURED",
+        "device_fabricated": true,
+        "slab_material": "a-Si",
+        "substrate_material": "SiO2",
+        "slab_thickness_nm": 400.0,
+        "footprint_um": {
+          "width_um": 650.0,
+          "height_um": 650.0
+        },
+        "fabrication_process": [
+          "EBL",
+          "RIE"
+        ],
+        "sp_bic_gamma": {
+          "wavelength_nm": 1364.6,
+          "topological_charge_q": -1,
+          "vortex_orders": [
+            -2,
+            2
+          ],
+          "efficiency_pct": 7.12,
+          "ssim_range": {
+            "min": 0.932,
+            "max": 0.936
+          }
+        },
+        "edge_detection_1d": {
+          "spatial_resolution_um": 6.2,
+          "wavelength_range_nm": {
+            "min": 1431.0,
+            "max": 1501.0
+          },
+          "numerical_aperture": 0.64
+        },
+        "epistemic_boundary": "Medições experimentais aplicam-se exclusivamente ao dispositivo 1D/vórtice fabricado em a-Si (400 nm) sobre SiO2 via EBL+RIE."
+      },
+      "broken_symmetry_2d_circular_variant": {
+        "evidence_tier": "NUMERICAL_FEM",
+        "device_fabricated": false,
+        "spatial_resolution_um_max": 5.0,
+        "wavelength_nm": 1453.0,
+        "epistemic_boundary": "Variante circular 2D com quebra de simetria (< 5 um em 1453 nm) é estritamente NUMERICAL_FEM e não foi fabricada."
+      }
+    }
+  }
+}

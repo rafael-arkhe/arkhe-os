@@ -1,0 +1,354 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-DATA-GOVERNANCE-001.schema.json",
+  "title": "ARKHE-QGEN-DATA-GOVERNANCE-001 — Contrato de Governança de Dados Genômicos (QG-5 / NIH GDS & LGPD Art. 11)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para governança de dados genômicos no portão QG-5 do Arkhe-OS. Enforça o invariante QG-I06, o bloqueio fail-closed HUMAN_GENOMIC_DATA=NOT_AUTHORIZED, a conformidade com a Política NIH Genomic Data Sharing (NIH GDS) e a proteção de dados pessoais sensíveis genéticos nos termos da LGPD Art. 11 (Lei nº 13.709/2018).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-QGEN-DATA-GOVERNANCE-001",
+    "gate": "QG-5",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED",
+    "invariants": [
+      "QG-I06"
+    ],
+    "regulatory_frameworks": [
+      "NIH_GDS_POLICY",
+      "LGPD_ART_11"
+    ],
+    "prohibitions": {
+      "HUMAN_GENOMIC_DATA": "NOT_AUTHORIZED",
+      "CLINICAL_DIAGNOSIS": "NOT_AUTHORIZED",
+      "REIDENTIFICATION_ATTEMPT": "PROHIBITED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "boundary_rule": "Invariante QG-I06: dados genômicos humanos permanecem estritamente bloqueados (HUMAN_GENOMIC_DATA=NOT_AUTHORIZED) sob regime fail-closed. Somente conjuntos sintéticos in silico ou referências públicas não humanas são aceitos neste estágio; qualquer ingestão futura de dados genômicos humanos exige revisão prévia de DPO (LGPD Art. 11) e aprovação formal de IRB/CEP e acesso controlado (NIH GDS).",
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "record_id",
+    "dataset_id",
+    "dataset_digest",
+    "data_origin",
+    "species_scope",
+    "human_genomic_data_status",
+    "contains_human_genomic_data",
+    "contains_pii_or_phi",
+    "reidentification_risk_assessment",
+    "regulatory_compliance",
+    "governance_invariants",
+    "retention_policy",
+    "evaluated_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.qgen.data_governance.v0.1",
+      "description": "Versão fechada do contrato de governança de dados genômicos QG-5."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-QGEN-DATA-GOVERNANCE-001",
+      "description": "Identificador normativo do contrato de governança de dados QGEN."
+    },
+    "record_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável deste registro de governança de dados."
+    },
+    "dataset_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador lógico do conjunto de dados avaliado."
+    },
+    "dataset_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Resumo criptográfico (sha256 ou blake3) do snapshot imutável do conjunto de dados."
+    },
+    "data_origin": {
+      "type": "string",
+      "enum": [
+        "SYNTHETIC_IN_SILICO",
+        "PUBLIC_NON_HUMAN_REFERENCE",
+        "BENCHMARK_MOCK_SEQUENCE"
+      ],
+      "description": "Origem autorizada do conjunto de dados no estágio atual (exclui coortes e amostras clínicas humanas)."
+    },
+    "species_scope": {
+      "type": "string",
+      "enum": [
+        "NON_HUMAN",
+        "SYNTHETIC_ONLY"
+      ],
+      "description": "Escopo taxonômico fechado; qualquer valor humano (ex.: HUMAN) é rejeitado em modo fail-closed."
+    },
+    "human_genomic_data_status": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava normativa obrigatória HUMAN_GENOMIC_DATA=NOT_AUTHORIZED (QG-I06)."
+    },
+    "contains_human_genomic_data": {
+      "type": "boolean",
+      "const": false,
+      "description": "Deve ser estritamente false enquanto HUMAN_GENOMIC_DATA=NOT_AUTHORIZED estiver ativo."
+    },
+    "contains_pii_or_phi": {
+      "type": "boolean",
+      "const": false,
+      "description": "Proíbe presença de dados pessoais identificáveis (PII) ou informações protegidas de saúde (PHI)."
+    },
+    "reidentification_risk_assessment": {
+      "$ref": "#/$defs/ReidentificationRiskAssessment",
+      "description": "Avaliação formal de risco de reidentificação e proibição de tentativas de reidentificação."
+    },
+    "regulatory_compliance": {
+      "$ref": "#/$defs/RegulatoryCompliance",
+      "description": "Conformidade fechada com LGPD Art. 11 e Política NIH Genomic Data Sharing (NIH GDS)."
+    },
+    "governance_invariants": {
+      "$ref": "#/$defs/GovernanceInvariants",
+      "description": "Atestação explícita do invariante QG-I06 e bloqueios fail-closed de governança."
+    },
+    "retention_policy": {
+      "$ref": "#/$defs/RetentionPolicy",
+      "description": "Política fechada de retenção e descarte verificável do conjunto de dados."
+    },
+    "evaluated_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC (RFC 3339 estrito) da avaliação de governança."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableCoreContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais do Arkhe-OS."
+    }
+  },
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "ReidentificationRiskAssessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "assessed",
+        "reidentification_prohibited",
+        "residual_risk_level",
+        "assessment_method"
+      ],
+      "properties": {
+        "assessed": {
+          "type": "boolean",
+          "const": true
+        },
+        "reidentification_prohibited": {
+          "type": "boolean",
+          "const": true
+        },
+        "residual_risk_level": {
+          "type": "string",
+          "enum": [
+            "NONE_SYNTHETIC",
+            "NONE_NON_HUMAN"
+          ]
+        },
+        "assessment_method": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "LgpdArt11Compliance": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles de conformidade com o Art. 11 da Lei nº 13.709/2018 (LGPD — dados pessoais sensíveis, inclusive dados genéticos).",
+      "required": [
+        "applicable_statute",
+        "sensitive_genetic_data_processing_authorized",
+        "legal_basis",
+        "dpo_review_required_before_human_scope",
+        "anonymization_irreversibility_verified"
+      ],
+      "properties": {
+        "applicable_statute": {
+          "type": "string",
+          "const": "LEI_13709_2018_ART_11"
+        },
+        "sensitive_genetic_data_processing_authorized": {
+          "type": "boolean",
+          "const": false,
+          "description": "Bloqueia processamento de dados genéticos sensíveis humanos sob LGPD Art. 11 neste estágio."
+        },
+        "legal_basis": {
+          "type": "string",
+          "const": "NOT_APPLICABLE_NON_HUMAN_OR_SYNTHETIC"
+        },
+        "dpo_review_required_before_human_scope": {
+          "type": "boolean",
+          "const": true
+        },
+        "anonymization_irreversibility_verified": {
+          "type": "boolean",
+          "description": "Indica verificação de ausência de reversibilidade de anonimização quando aplicável."
+        }
+      }
+    },
+    "NihGdsCompliance": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles alinhados à Política NIH Genomic Data Sharing (NIH GDS) com bloqueio de acesso controlado humano.",
+      "required": [
+        "policy_ref",
+        "access_tier",
+        "controlled_access_human_data_permitted",
+        "irb_or_cep_approval_required_before_human_scope",
+        "data_use_limitations"
+      ],
+      "properties": {
+        "policy_ref": {
+          "type": "string",
+          "const": "NIH_GDS_POLICY"
+        },
+        "access_tier": {
+          "type": "string",
+          "enum": [
+            "OPEN_SYNTHETIC",
+            "OPEN_NON_HUMAN_PUBLIC"
+          ]
+        },
+        "controlled_access_human_data_permitted": {
+          "type": "boolean",
+          "const": false,
+          "description": "Proíbe ingestão de dados humanos de acesso controlado (ex.: dbGaP) enquanto HUMAN_GENOMIC_DATA=NOT_AUTHORIZED."
+        },
+        "irb_or_cep_approval_required_before_human_scope": {
+          "type": "boolean",
+          "const": true
+        },
+        "data_use_limitations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        }
+      }
+    },
+    "RegulatoryCompliance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lgpd_art_11",
+        "nih_gds"
+      ],
+      "properties": {
+        "lgpd_art_11": {
+          "$ref": "#/$defs/LgpdArt11Compliance"
+        },
+        "nih_gds": {
+          "$ref": "#/$defs/NihGdsCompliance"
+        }
+      }
+    },
+    "GovernanceInvariants": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "qg_i06_enforced",
+        "fail_closed_on_human_data_detection",
+        "unauthorized_export_blocked"
+      ],
+      "properties": {
+        "qg_i06_enforced": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirma aplicação ativa do invariante normativo QG-I06."
+        },
+        "fail_closed_on_human_data_detection": {
+          "type": "boolean",
+          "const": true
+        },
+        "unauthorized_export_blocked": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "RetentionPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_retention_days",
+        "deletion_verification_required"
+      ],
+      "properties": {
+        "max_retention_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3650
+        },
+        "deletion_verification_required": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "ImmutableCoreContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id",
+        "provenance_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        },
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        }
+      }
+    }
+  }
+}

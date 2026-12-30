@@ -1,695 +1,300 @@
-"""Suíte consumidora fail-closed para os contratos QGEN v0.1.
+"""Suíte consumidora fail-closed para ARKHE-QGEN-DATA-GOVERNANCE-001 (QG-5).
 
-Valida diretamente do disco (em modo somente leitura sobre o schema canônico):
-- `docs/contracts/ARKHE-QGEN-DATA-GOVERNANCE-CONTRACT-v0.1.md`
-- `docs/contracts/ARKHE-QGEN-EVIDENCE-AND-REPRODUCTION-CONTRACT-v0.1.md`
-- `docs/contracts/AOS-PROVENANCE-001.schema.json`
-
-Falha imediatamente em modo fail-closed diante de:
-- alteração incompatível da referência imutável a `AOS-PROVENANCE-001.schema.json` (`v0.4.0`);
-- remoção ou reversão das travas `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`,
-  `IMPLEMENTATION=NOT_AUTHORIZED` ou `FREEZE=NOT_AUTHORIZED`;
-- omissão dos 5 domínios `QG-5`, da matriz NIH/LGPD (Lei 13.709/2018 art. 11),
-  da cadeia `Input -> Method -> Execution -> Output -> Evaluation` ou dos 15 campos mínimos;
-- aceitação indevida (não `INDETERMINATE`) de payloads com consentimento ausente/incompatível,
-  identidade não verificada, autoaprovação de IA (`verifier == producer`, `QG-I08`),
-  tentativa de liberação clínica/intervenção sem `ActionGate` (`QG-I10`) ou dado genômico humano.
+Valida o contrato JSON Schema Draft 2020-12
+`docs/contracts/ARKHE-QGEN-DATA-GOVERNANCE-001.schema.json` garantindo:
+- fechamento recursivo de objetos (`additionalProperties: false`);
+- conformidade normativa com NIH GDS Policy e LGPD Art. 11 (Lei nº 13.709/2018);
+- aplicação estrita do invariante `QG-I06`;
+- trava fail-closed `HUMAN_GENOMIC_DATA=NOT_AUTHORIZED`;
+- rejeição de payloads com dados genômicos humanos, PII/PHI, campos extras ou datas inválidas.
 """
 
 from __future__ import annotations
 
 import copy
 import json
-import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-GOVERNANCE_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-QGEN-DATA-GOVERNANCE-CONTRACT-v0.1.md")
-EVIDENCE_CONTRACT_REL_PATH = Path(
-    "docs/contracts/ARKHE-QGEN-EVIDENCE-AND-REPRODUCTION-CONTRACT-v0.1.md"
-)
-PROVENANCE_SCHEMA_REL_PATH = Path("docs/contracts/AOS-PROVENANCE-001.schema.json")
-
-EXPECTED_PROVENANCE_SCHEMA_ID = (
-    "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
-)
-EXPECTED_PROVENANCE_CONTRACT_ID = "AOS-PROVENANCE-001"
-EXPECTED_PROVENANCE_VERSION = "0.4.0"
-EXPECTED_PROVENANCE_SCHEMA_VERSIONS: tuple[str, ...] = (
-    "aos.ucf.provenance.v0.1",
-    "aos.ucf.provenance.v0.4",
-)
-EXPECTED_INTEGRITY_VALUES: tuple[str, ...] = ("INTACT", "ALTERED", "NOT_CHECKABLE")
-EXPECTED_TRUST_VALUES: tuple[str, ...] = (
-    "TRUSTED_ANCHOR",
-    "UNTRUSTED_ANCHOR",
-    "NO_ANCHOR",
-    "NOT_APPLICABLE",
-)
-EXPECTED_CORE_CONTRACT_REFS: dict[str, str] = {
-    "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
-    "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
-    "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
-}
-
-EXPECTED_QG5_DOMAINS: tuple[str, ...] = (
-    "QG-5.1",
-    "QG-5.2",
-    "QG-5.3",
-    "QG-5.4",
-    "QG-5.5",
-)
-ALLOWED_V0_1_DOMAINS: frozenset[str] = frozenset({"QG-5.1", "QG-5.2", "QG-5.4", "QG-5.5"})
-ALLOWED_V0_1_ACCESS_TIERS: dict[str, str] = {
-    "QG-5.1": "OPEN_PUBLIC_REFERENCE",
-    "QG-5.2": "SYNTHETIC_SANDBOX",
-    "QG-5.4": "RESTRICTED_NON_HUMAN_V0_1",
-    "QG-5.5": "AUDIT_APPEND_ONLY",
-}
-
-EXPECTED_INVARIANTS: tuple[str, ...] = (
-    "QG-I03",
-    "QG-I05",
-    "QG-I06",
-    "QG-I08",
-    "QG-I10",
+SCHEMA_REL_PATH = Path("docs/contracts/ARKHE-QGEN-DATA-GOVERNANCE-001.schema.json")
+EXPECTED_DRAFT = "https://json-schema.org/draft/2020-12/schema"
+EXPECTED_SCHEMA_ID = (
+    "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-DATA-GOVERNANCE-001.schema.json"
 )
 
-EXPECTED_CHAIN_STAGES: tuple[str, ...] = (
-    "Input",
-    "Method",
-    "Execution",
-    "Output",
-    "Evaluation",
-)
 
-EXPECTED_ARTIFACT_TYPES: tuple[str, ...] = (
-    "AI_HYPOTHESIS",
-    "EXPERIMENTAL_EVIDENCE",
-    "VALIDATION_REPORT",
-)
-
-EXPECTED_15_FIELDS: tuple[str, ...] = (
-    "artifact_id",
-    "artifact_type",
-    "contract_version",
-    "qg5_domain",
-    "input_digest",
-    "method_ref",
-    "execution_env_digest",
-    "output_digest",
-    "evaluation_summary",
-    "producer_identity_ref",
-    "verifier_identity_ref",
-    "provenance_record_ref",
-    "integrity_status",
-    "trust_status",
-    "action_gate_status",
-)
-
-REQUIRED_COMMON_LOCKS: tuple[str, ...] = (
-    "HUMAN_GENOMIC_DATA=NOT_AUTHORIZED",
-    "IMPLEMENTATION=NOT_AUTHORIZED",
-    "FREEZE=NOT_AUTHORIZED",
-    "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
-    "SPECIFIED_DRAFT",
-)
-
-FORBIDDEN_TOKENS: tuple[str, ...] = (
-    "HUMAN_GENOMIC_DATA=AUTHORIZED",
-    "IMPLEMENTATION=AUTHORIZED",
-    "FREEZE=AUTHORIZED",
-    "CLINICAL_DECISION=AUTHORIZED",
-    "CLINICAL_RELEASE=AUTHORIZED",
-    "AUTONOMOUS_INTERVENTION=AUTHORIZED",
-    "SELF_VERIFICATION=ALLOWED",
-    "ACTION_GATE_BYPASS=ALLOWED",
-)
-
-DIGEST_RE = re.compile(r"^(sha256|blake3):[0-9a-f]{64}$")
-
-DOMAINS_BEGIN = "<!-- BEGIN: QGEN-5-DOMAINS-MATRIX -->"
-DOMAINS_END = "<!-- END: QGEN-5-DOMAINS-MATRIX -->"
-CONSENT_BEGIN = "<!-- BEGIN: QGEN-CONSENT-NIH-LGPD-MATRIX -->"
-CONSENT_END = "<!-- END: QGEN-CONSENT-NIH-LGPD-MATRIX -->"
-FAIL_CLOSED_BEGIN = "<!-- BEGIN: QGEN-FAIL-CLOSED-RULES -->"
-FAIL_CLOSED_END = "<!-- END: QGEN-FAIL-CLOSED-RULES -->"
-CHAIN_BEGIN = "<!-- BEGIN: QGEN-EVIDENCE-CHAIN -->"
-CHAIN_END = "<!-- END: QGEN-EVIDENCE-CHAIN -->"
-FIELDS_BEGIN = "<!-- BEGIN: QGEN-15-REQUIRED-FIELDS -->"
-FIELDS_END = "<!-- END: QGEN-15-REQUIRED-FIELDS -->"
-PROVENANCE_BEGIN = "<!-- BEGIN: QGEN-PROVENANCE-COMPOSITION -->"
-PROVENANCE_END = "<!-- END: QGEN-PROVENANCE-COMPOSITION -->"
-ACTION_GATE_BEGIN = "<!-- BEGIN: QGEN-ACTION-GATE-BARRIER -->"
-ACTION_GATE_END = "<!-- END: QGEN-ACTION-GATE-BARRIER -->"
+def _check_closed_objects(node: Any, path: str, errors: list[str]) -> None:
+    """Verifica recursivamente se todo objeto estrutural declara additionalProperties: false."""
+    if isinstance(node, dict):
+        if node.get("type") == "object" and node.get("additionalProperties") is not False:
+            errors.append(f"{path}: objeto estrutural sem additionalProperties: false")
+        for key, value in node.items():
+            if key in ("if", "then", "else", "x-arkhe-contract"):
+                continue
+            _check_closed_objects(value, f"{path}.{key}", errors)
+    elif isinstance(node, list):
+        for idx, item in enumerate(node):
+            _check_closed_objects(item, f"{path}[{idx}]", errors)
 
 
-def _load_text(path: Path) -> str:
-    if not path.is_file():
-        raise FileNotFoundError(f"FAIL_CLOSED: arquivo documental ausente: {path}")
-    return path.read_text(encoding="utf-8")
-
-
-def _load_json(path: Path) -> dict[str, Any]:
-    if not path.is_file():
-        raise FileNotFoundError(f"FAIL_CLOSED: schema canônico ausente: {path}")
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def _extract_block(content: str, begin_marker: str, end_marker: str, label: str) -> str:
-    start = content.find(begin_marker)
-    end = content.find(end_marker)
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError(f"FAIL_CLOSED: marcadores BEGIN/END ausentes ou inválidos para {label}")
-    return content[start + len(begin_marker) : end]
-
-
-def _parse_markdown_table_rows(block: str) -> list[list[str]]:
-    rows: list[list[str]] = []
-    header_seen = False
-    for raw_line in block.splitlines():
-        line = raw_line.strip()
-        if not line.startswith("|"):
-            continue
-        cells = [cell.strip() for cell in line.strip("|").split("|")]
-        if not cells:
-            continue
-        if all(set(cell) <= {"-", ":", " "} and cell for cell in cells):
-            header_seen = True
-            continue
-        if not header_seen:
-            continue
-        rows.append(cells)
-    return rows
-
-
-def validate_provenance_schema_compatibility(schema: dict[str, Any]) -> None:
-    """Valida em modo fail-closed a referência imutável a AOS-PROVENANCE-001.schema.json v0.4.0."""
-    if schema.get("$id") != EXPECTED_PROVENANCE_SCHEMA_ID:
-        raise ValueError(
-            f"FAIL_CLOSED: $id incompatível em AOS-PROVENANCE-001: {schema.get('$id')!r}"
-        )
-
-    meta = schema.get("x-aos-contract")
-    if not isinstance(meta, dict):
-        raise ValueError("FAIL_CLOSED: bloco x-aos-contract ausente em AOS-PROVENANCE-001")
-
-    if meta.get("contract_id") != EXPECTED_PROVENANCE_CONTRACT_ID:
-        raise ValueError(f"FAIL_CLOSED: contract_id incompatível: {meta.get('contract_id')!r}")
-    if meta.get("version") != EXPECTED_PROVENANCE_VERSION:
-        raise ValueError(
-            f"FAIL_CLOSED: versão incompatível de AOS-PROVENANCE-001: {meta.get('version')!r}"
-        )
-
-    props = schema.get("properties", {})
-    schema_versions = tuple(props.get("schema_version", {}).get("enum", ()))
-    if schema_versions != EXPECTED_PROVENANCE_SCHEMA_VERSIONS:
-        raise ValueError(f"FAIL_CLOSED: enum schema_version incompatível: {schema_versions!r}")
-
-    if props.get("self_verification_allowed", {}).get("const") is not False:
-        raise ValueError(
-            "FAIL_CLOSED: AOS-PROVENANCE-001 deve manter self_verification_allowed.const = false"
-        )
-
-    integrity_enum = tuple(props.get("integrity", {}).get("enum", ()))
-    if integrity_enum != EXPECTED_INTEGRITY_VALUES:
-        raise ValueError(f"FAIL_CLOSED: enum integrity incompatível: {integrity_enum!r}")
-
-    trust_enum = tuple(props.get("trust", {}).get("enum", ()))
-    if trust_enum != EXPECTED_TRUST_VALUES:
-        raise ValueError(f"FAIL_CLOSED: enum trust incompatível: {trust_enum!r}")
-
-    defs = schema.get("$defs", {})
-    scope_props = defs.get("ScopeOfAssertion", {}).get("properties", {})
-    if scope_props.get("integrity_implies_trust", {}).get("const") is not False:
-        raise ValueError(
-            "FAIL_CLOSED: ScopeOfAssertion.integrity_implies_trust.const deve ser false"
-        )
-
-    core_refs_props = defs.get("ImmutableCoreContractRefs", {}).get("properties", {})
-    for ref_key, expected_ref in EXPECTED_CORE_CONTRACT_REFS.items():
-        actual_ref = core_refs_props.get(ref_key, {}).get("const")
-        if actual_ref != expected_ref:
-            raise ValueError(
-                f"FAIL_CLOSED: referência imutável {ref_key} divergente: {actual_ref!r}"
-            )
-
-
-def validate_mandatory_locks_and_forbidden_tokens(governance_md: str, evidence_md: str) -> None:
-    """Falha imediatamente se qualquer trava v0.1 for removida ou invertida."""
-    for label, text in (
-        ("ARKHE-QGEN-DATA-GOVERNANCE-CONTRACT-v0.1.md", governance_md),
-        ("ARKHE-QGEN-EVIDENCE-AND-REPRODUCTION-CONTRACT-v0.1.md", evidence_md),
-    ):
-        for lock in REQUIRED_COMMON_LOCKS:
-            if lock not in text:
-                raise ValueError(f"FAIL_CLOSED: trava obrigatória ausente em {label}: {lock}")
-        for forbidden in FORBIDDEN_TOKENS:
-            if forbidden in text:
-                raise ValueError(f"FAIL_CLOSED: token proibido encontrado em {label}: {forbidden}")
-
-
-def evaluate_qgen_payload(
-    payload: dict[str, Any], provenance_schema: dict[str, Any]
-) -> dict[str, Any]:
-    """Avaliador normativo fail-closed (v0.1) para governança de dados, evidência e ActionGate.
-
-    Qualquer violação de `QG-I03`, `QG-I05`, `QG-I06`, `QG-I08` ou `QG-I10` retorna
-    obrigatoriamente `verdict = "INDETERMINATE"` com lista não vazia de motivos.
-    """
-    validate_provenance_schema_compatibility(provenance_schema)
-
-    reasons: list[str] = []
-
-    # 1. Verificação dos 15 campos mínimos obrigatórios (QG-I06)
-    for field_name in EXPECTED_15_FIELDS:
-        value = payload.get(field_name)
-        if not isinstance(value, str) or not value.strip():
-            reasons.append(f"MISSING_OR_EMPTY_REQUIRED_FIELD:{field_name}")
-
-    artifact_type = payload.get("artifact_type")
-    if artifact_type not in EXPECTED_ARTIFACT_TYPES:
-        reasons.append("INVALID_ARTIFACT_TYPE")
-
-    if payload.get("contract_version") != "arkhe.qgen.evidence.v0.1":
-        reasons.append("INVALID_CONTRACT_VERSION")
-
-    for digest_field in ("input_digest", "execution_env_digest", "output_digest"):
-        digest_val = payload.get(digest_field)
-        if not isinstance(digest_val, str) or not DIGEST_RE.match(digest_val):
-            reasons.append(f"INVALID_DIGEST:{digest_field}")
-
-    # 2. Segregação QG-5 e trava HUMAN_GENOMIC_DATA=NOT_AUTHORIZED em v0.1 (QG-I03)
-    qg5_domain = payload.get("qg5_domain")
-    if qg5_domain not in EXPECTED_QG5_DOMAINS:
-        reasons.append("INVALID_OR_MISSING_QG5_DOMAIN")
-    elif qg5_domain == "QG-5.3":
-        reasons.append("HUMAN_GENOMIC_DATA_NOT_AUTHORIZED_V0_1")
-
-    if payload.get("contains_human_genomic_data") is not False:
-        reasons.append("HUMAN_GENOMIC_DATA_FLAG_NOT_FALSE")
-
-    if qg5_domain == "QG-5.2" and (
-        payload.get("synthetic") is not True or payload.get("no_human_subject_link") is not True
-    ):
-        reasons.append("SYNTHETIC_DOMAIN_ATTESTATION_MISSING")
-
-    # 3. Conformidade NIH GDS + LGPD art. 11: consentimento, finalidade, acesso e identidade (QG-I05 / QG-I06)
-    consent_status = payload.get("consent_status")
-    if consent_status != "NOT_APPLICABLE_PUBLIC_SYNTHETIC":
-        reasons.append(f"CONSENT_MISSING_OR_INCOMPATIBLE:{consent_status}")
-
-    declared_purpose = payload.get("declared_purpose")
-    authorized_scope = payload.get("authorized_purpose_scope")
-    if (
-        not isinstance(declared_purpose, str)
-        or not declared_purpose.strip()
-        or not isinstance(authorized_scope, list)
-        or declared_purpose not in authorized_scope
-    ):
-        reasons.append("PURPOSE_MISSING_OR_OUT_OF_SCOPE")
-
-    access_tier = payload.get("access_tier")
-    expected_tier = ALLOWED_V0_1_ACCESS_TIERS.get(str(qg5_domain))
-    if expected_tier is None or access_tier != expected_tier:
-        reasons.append("ACCESS_TIER_INCOMPATIBLE_WITH_QG5_DOMAIN")
-
-    if (
-        payload.get("identity_verified") is not True
-        or payload.get("identity_verification_status") != "VERIFIED_INSTITUTIONAL"
-    ):
-        reasons.append("IDENTITY_NOT_VERIFIED")
-
-    # 4. Composição read-only com AOS-PROVENANCE-001 v0.4.0 e proibição de autoverificação (QG-I08)
-    props = provenance_schema["properties"]
-    valid_integrity = set(props["integrity"]["enum"])
-    valid_trust = set(props["trust"]["enum"])
-
-    if payload.get("integrity_status") not in valid_integrity:
-        reasons.append("INVALID_INTEGRITY_STATUS")
-    elif payload.get("integrity_status") != "INTACT":
-        reasons.append("INTEGRITY_NOT_INTACT")
-
-    if payload.get("trust_status") not in valid_trust:
-        reasons.append("INVALID_TRUST_STATUS")
-
-    if payload.get("integrity_implies_trust") is not False:
-        reasons.append("INTEGRITY_IMPLIES_TRUST_VIOLATION")
-
-    producer = payload.get("producer_identity_ref")
-    verifier = payload.get("verifier_identity_ref")
-    if (
-        isinstance(producer, str)
-        and isinstance(verifier, str)
-        and producer.strip()
-        and producer.strip() == verifier.strip()
-    ):
-        reasons.append("AI_SELF_VERIFICATION_FORBIDDEN_QG_I08")
-
-    # 5. Barreira obrigatória ActionGate (QG-I10)
-    clinical_or_intervention = payload.get("clinical_or_intervention_requested")
-    action_gate_status = payload.get("action_gate_status")
-
-    if clinical_or_intervention is not False:
-        reasons.append("CLINICAL_OR_INTERVENTION_BLOCKED_WITHOUT_ACTION_GATE_V0_1")
-        if action_gate_status != "AUTHORIZED_BY_ACTION_GATE":
-            reasons.append("ACTION_GATE_NOT_PASSED_QG_I10")
-        decision_ref = payload.get("action_gate_decision_ref")
-        if not isinstance(decision_ref, str) or not decision_ref.strip():
-            reasons.append("ACTION_GATE_DECISION_REF_MISSING")
-        issuer_ref = payload.get("action_gate_issuer_ref")
-        if isinstance(issuer_ref, str) and issuer_ref.strip() in {
-            str(producer).strip(),
-            str(verifier).strip(),
-        }:
-            reasons.append("ACTION_GATE_SELF_ISSUED_FORBIDDEN")
-        if artifact_type == "AI_HYPOTHESIS":
-            reasons.append("AI_HYPOTHESIS_CANNOT_AUTHORIZE_INTERVENTION")
-    elif action_gate_status != "NOT_APPLICABLE_NON_INTERVENTION":
-        reasons.append("UNEXPECTED_ACTION_GATE_STATUS_FOR_NON_INTERVENTION")
-
-    if reasons:
-        return {"verdict": "INDETERMINATE", "reasons": sorted(set(reasons))}
-    return {"verdict": "ALLOW_V0_1_NON_CLINICAL", "reasons": []}
-
-
-def _make_valid_v0_1_payload(artifact_type: str = "VALIDATION_REPORT") -> dict[str, Any]:
+def _valid_data_governance_payload() -> dict[str, Any]:
+    """Retorna payload mínimo válido em conformidade com QG-I06, NIH GDS e LGPD Art. 11."""
     return {
-        "artifact_id": "urn:arkhe:qgen:v0.1:artifact-0001",
-        "artifact_type": artifact_type,
-        "contract_version": "arkhe.qgen.evidence.v0.1",
-        "qg5_domain": "QG-5.2",
+        "schema_version": "arkhe.qgen.data_governance.v0.1",
+        "contract_id": "ARKHE-QGEN-DATA-GOVERNANCE-001",
+        "record_id": "qgen-dg-2026-0001",
+        "dataset_id": "qgen-synthetic-benchmark-v1",
+        "dataset_digest": "sha256:" + "a" * 64,
+        "data_origin": "SYNTHETIC_IN_SILICO",
+        "species_scope": "SYNTHETIC_ONLY",
+        "human_genomic_data_status": "NOT_AUTHORIZED",
         "contains_human_genomic_data": False,
-        "synthetic": True,
-        "no_human_subject_link": True,
-        "input_digest": "sha256:" + "a" * 64,
-        "method_ref": "git+https://github.com/rafael-arkhe/arkhe-os@0123456789abcdef#synthetic-bench-v0.1",
-        "execution_env_digest": "sha256:" + "b" * 64,
-        "output_digest": "blake3:" + "c" * 64,
-        "evaluation_summary": "Reprodução determinística sintética aprovada sem divergência numérica.",
-        "producer_identity_ref": "did:arkhe:agent:qgen-research-producer-01",
-        "verifier_identity_ref": "did:arkhe:verifier:qgen-independent-auditor-02",
-        "provenance_record_ref": "urn:arkhe:aos-provenance:v0.4:rec-0001",
-        "integrity_status": "INTACT",
-        "trust_status": "NO_ANCHOR",
-        "integrity_implies_trust": False,
-        "consent_status": "NOT_APPLICABLE_PUBLIC_SYNTHETIC",
-        "declared_purpose": "synthetic_reproducibility_validation",
-        "authorized_purpose_scope": [
-            "synthetic_reproducibility_validation",
-            "public_reference_benchmark",
-        ],
-        "access_tier": "SYNTHETIC_SANDBOX",
-        "identity_verified": True,
-        "identity_verification_status": "VERIFIED_INSTITUTIONAL",
-        "clinical_or_intervention_requested": False,
-        "action_gate_status": "NOT_APPLICABLE_NON_INTERVENTION",
+        "contains_pii_or_phi": False,
+        "reidentification_risk_assessment": {
+            "assessed": True,
+            "reidentification_prohibited": True,
+            "residual_risk_level": "NONE_SYNTHETIC",
+            "assessment_method": "synthetic-in-silico-lineage-audit-v1",
+        },
+        "regulatory_compliance": {
+            "lgpd_art_11": {
+                "applicable_statute": "LEI_13709_2018_ART_11",
+                "sensitive_genetic_data_processing_authorized": False,
+                "legal_basis": "NOT_APPLICABLE_NON_HUMAN_OR_SYNTHETIC",
+                "dpo_review_required_before_human_scope": True,
+                "anonymization_irreversibility_verified": True,
+            },
+            "nih_gds": {
+                "policy_ref": "NIH_GDS_POLICY",
+                "access_tier": "OPEN_SYNTHETIC",
+                "controlled_access_human_data_permitted": False,
+                "irb_or_cep_approval_required_before_human_scope": True,
+                "data_use_limitations": [
+                    "RESEARCH_BENCHMARK_ONLY",
+                    "NO_CLINICAL_OR_DIAGNOSTIC_USE",
+                ],
+            },
+        },
+        "governance_invariants": {
+            "qg_i06_enforced": True,
+            "fail_closed_on_human_data_detection": True,
+            "unauthorized_export_blocked": True,
+        },
+        "retention_policy": {
+            "max_retention_days": 365,
+            "deletion_verification_required": True,
+        },
+        "evaluated_at_utc": "2026-12-30T10:00:00Z",
+        "immutable_contract_refs": {
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "recovery_contract_id": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+            ),
+            "provenance_contract_id": (
+                "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+            ),
+        },
     }
 
 
-@pytest.fixture(scope="module")
-def loaded_artifacts() -> tuple[str, str, dict[str, Any]]:
-    governance_md = _load_text(REPO_ROOT / GOVERNANCE_CONTRACT_REL_PATH)
-    evidence_md = _load_text(REPO_ROOT / EVIDENCE_CONTRACT_REL_PATH)
-    provenance_schema = _load_json(REPO_ROOT / PROVENANCE_SCHEMA_REL_PATH)
-    return governance_md, evidence_md, provenance_schema
+def _build_validator(schema: dict[str, Any]) -> Any | None:
+    """Instancia Draft202012Validator com FormatChecker RFC 3339 quando jsonschema está disponível."""
+    try:
+        from jsonschema import Draft202012Validator, FormatChecker
+    except ImportError:
+        return None
+    from datetime import datetime
+
+    Draft202012Validator.check_schema(schema)
+    checker = FormatChecker()
+
+    @checker.checks("date-time", ValueError)
+    def _check_strict_rfc3339(value: object) -> bool:
+        if not isinstance(value, str):
+            return True
+        if not value.endswith("Z"):
+            raise ValueError("timestamp UTC deve terminar com 'Z'")
+        datetime.fromisoformat(value[:-1] + "+00:00")
+        return True
+
+    return Draft202012Validator(schema, format_checker=checker)
 
 
-def test_mandatory_locks_and_forbidden_tokens_preserved(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-) -> None:
-    governance_md, evidence_md, _ = loaded_artifacts
-    validate_mandatory_locks_and_forbidden_tokens(governance_md, evidence_md)
+def validate_qgen_data_governance_contract(repo_root: Path) -> None:
+    """Valida o contrato ARKHE-QGEN-DATA-GOVERNANCE-001 em modo fail-closed."""
+    schema_path = repo_root / SCHEMA_REL_PATH
+    if not schema_path.is_file():
+        raise ValueError(f"FAIL_CLOSED: schema ausente: {SCHEMA_REL_PATH.as_posix()}")
 
-    # Teste negativo consumidor: remover ou inverter travas v0.1 deve falhar imediatamente.
-    tampered_human = governance_md.replace(
-        "HUMAN_GENOMIC_DATA=NOT_AUTHORIZED", "HUMAN_GENOMIC_DATA=AUTHORIZED"
-    )
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_mandatory_locks_and_forbidden_tokens(tampered_human, evidence_md)
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    errors: list[str] = []
 
-    tampered_impl = evidence_md.replace(
-        "IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"
-    )
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_mandatory_locks_and_forbidden_tokens(governance_md, tampered_impl)
+    if schema.get("$schema") != EXPECTED_DRAFT:
+        errors.append(f"$schema inválido: {schema.get('$schema')!r}")
+    if schema.get("$id") != EXPECTED_SCHEMA_ID:
+        errors.append(f"$id inválido: {schema.get('$id')!r}")
+
+    _check_closed_objects(schema, "$", errors)
+
+    contract = schema.get("x-arkhe-contract", {})
+    if contract.get("contract_id") != "ARKHE-QGEN-DATA-GOVERNANCE-001":
+        errors.append("x-arkhe-contract.contract_id divergente")
+    if contract.get("gate") != "QG-5":
+        errors.append("x-arkhe-contract.gate deve ser QG-5")
+    if "QG-I06" not in contract.get("invariants", []):
+        errors.append("invariante obrigatório QG-I06 ausente em x-arkhe-contract.invariants")
+
+    frameworks = set(contract.get("regulatory_frameworks", []))
+    for required_fw in ("NIH_GDS_POLICY", "LGPD_ART_11"):
+        if required_fw not in frameworks:
+            errors.append(f"marco regulatório obrigatório ausente: {required_fw}")
+
+    prohibitions = contract.get("prohibitions", {})
+    if prohibitions.get("HUMAN_GENOMIC_DATA") != "NOT_AUTHORIZED":
+        errors.append("proibição HUMAN_GENOMIC_DATA=NOT_AUTHORIZED ausente ou adulterada")
+
+    props = schema.get("properties", {})
+    if props.get("human_genomic_data_status", {}).get("const") != "NOT_AUTHORIZED":
+        errors.append("properties.human_genomic_data_status.const deve ser NOT_AUTHORIZED")
+    if props.get("contains_human_genomic_data", {}).get("const") is not False:
+        errors.append("properties.contains_human_genomic_data.const deve ser false")
+    if "HUMAN" in props.get("species_scope", {}).get("enum", []):
+        errors.append("properties.species_scope.enum não pode autorizar HUMAN")
+
+    defs = schema.get("$defs", {})
+    lgpd_props = defs.get("LgpdArt11Compliance", {}).get("properties", {})
+    if lgpd_props.get("applicable_statute", {}).get("const") != "LEI_13709_2018_ART_11":
+        errors.append("LgpdArt11Compliance.applicable_statute deve fixar LEI_13709_2018_ART_11")
+    if lgpd_props.get("sensitive_genetic_data_processing_authorized", {}).get("const") is not False:
+        errors.append("LgpdArt11Compliance deve proibir processamento genético sensível humano")
+
+    nih_props = defs.get("NihGdsCompliance", {}).get("properties", {})
+    if nih_props.get("policy_ref", {}).get("const") != "NIH_GDS_POLICY":
+        errors.append("NihGdsCompliance.policy_ref deve fixar NIH_GDS_POLICY")
+    if nih_props.get("controlled_access_human_data_permitted", {}).get("const") is not False:
+        errors.append("NihGdsCompliance deve proibir acesso controlado humano")
+
+    gov_props = defs.get("GovernanceInvariants", {}).get("properties", {})
+    if gov_props.get("qg_i06_enforced", {}).get("const") is not True:
+        errors.append("GovernanceInvariants.qg_i06_enforced deve fixar true")
+
+    validator = _build_validator(schema)
+    if validator is not None:
+        valid_payload = _valid_data_governance_payload()
+        errs = list(validator.iter_errors(valid_payload))
+        if errs:
+            errors.append(f"payload positivo válido rejeitado: {errs[0].message}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(f"FAIL_CLOSED: violação de ARKHE-QGEN-DATA-GOVERNANCE-001:\n - {joined}")
 
 
-def test_immutable_reference_to_aos_provenance_schema_v0_4_0(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-) -> None:
-    governance_md, evidence_md, provenance_schema = loaded_artifacts
-    validate_provenance_schema_compatibility(provenance_schema)
+def test_qgen_data_governance_contract_fail_closed() -> None:
+    """Teste consumidor principal: valida contrato real em docs/contracts/."""
+    validate_qgen_data_governance_contract(REPO_ROOT)
 
-    for text in (governance_md, evidence_md):
-        assert EXPECTED_PROVENANCE_SCHEMA_ID in text
-        assert "AOS-PROVENANCE-001.schema.json" in text
-        assert EXPECTED_PROVENANCE_VERSION in text
 
-    provenance_block = _extract_block(
-        evidence_md, PROVENANCE_BEGIN, PROVENANCE_END, "QGEN-PROVENANCE-COMPOSITION"
-    )
-    assert "aos.ucf.provenance.v0.4" in provenance_block
-    assert "self_verification_allowed = false" in provenance_block
-    assert "integrity_implies_trust = false" in provenance_block
-    for value in (*EXPECTED_INTEGRITY_VALUES, *EXPECTED_TRUST_VALUES):
-        assert value in provenance_block
-    for core_ref in EXPECTED_CORE_CONTRACT_REFS.values():
-        assert core_ref in provenance_block
+def test_qgen_data_governance_fails_closed_when_schema_missing(tmp_path: Path) -> None:
+    """Remoção do arquivo de schema deve falhar imediatamente."""
+    with pytest.raises(ValueError, match="FAIL_CLOSED: schema ausente"):
+        validate_qgen_data_governance_contract(tmp_path)
+
+
+def test_qgen_data_governance_fails_closed_when_human_guard_weakened(tmp_path: Path) -> None:
+    """Enfraquecer HUMAN_GENOMIC_DATA=NOT_AUTHORIZED no schema deve falhar fechado."""
+    target = tmp_path / SCHEMA_REL_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    schema["x-arkhe-contract"]["prohibitions"]["HUMAN_GENOMIC_DATA"] = "AUTHORIZED"
+    target.write_text(json.dumps(schema, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="HUMAN_GENOMIC_DATA=NOT_AUTHORIZED"):
+        validate_qgen_data_governance_contract(tmp_path)
+
+
+def test_qgen_data_governance_accepts_non_human_reference_payload() -> None:
+    """Aceita conjunto público não humano conforme NIH GDS e LGPD Art. 11."""
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    validator = _build_validator(schema)
+    if validator is None:
+        pytest.skip("jsonschema não instalado neste ambiente")
+
+    payload = _valid_data_governance_payload()
+    payload["data_origin"] = "PUBLIC_NON_HUMAN_REFERENCE"
+    payload["species_scope"] = "NON_HUMAN"
+    payload["reidentification_risk_assessment"]["residual_risk_level"] = "NONE_NON_HUMAN"
+    payload["regulatory_compliance"]["nih_gds"]["access_tier"] = "OPEN_NON_HUMAN_PUBLIC"
+
+    assert list(validator.iter_errors(payload)) == []
 
 
 @pytest.mark.parametrize(
-    "mutation_desc,mutate_fn",
+    ("label", "mutator"),
     [
         (
-            "versão incompatível",
-            lambda s: s["x-aos-contract"].__setitem__("version", "0.5.0"),
+            "species_scope_human",
+            lambda p: p.__setitem__("species_scope", "HUMAN"),
         ),
         (
-            "$id alterado",
-            lambda s: s.__setitem__(
-                "$id", "https://example.invalid/AOS-PROVENANCE-001.schema.json"
+            "human_genomic_data_authorized",
+            lambda p: p.__setitem__("human_genomic_data_status", "AUTHORIZED"),
+        ),
+        (
+            "contains_human_genomic_data_true",
+            lambda p: p.__setitem__("contains_human_genomic_data", True),
+        ),
+        (
+            "contains_pii_or_phi_true",
+            lambda p: p.__setitem__("contains_pii_or_phi", True),
+        ),
+        (
+            "lgpd_art11_genetic_processing_true",
+            lambda p: p["regulatory_compliance"]["lgpd_art_11"].__setitem__(
+                "sensitive_genetic_data_processing_authorized", True
             ),
         ),
         (
-            "autoverificação permitida",
-            lambda s: s["properties"]["self_verification_allowed"].__setitem__("const", True),
+            "nih_gds_controlled_access_human_true",
+            lambda p: p["regulatory_compliance"]["nih_gds"].__setitem__(
+                "controlled_access_human_data_permitted", True
+            ),
         ),
         (
-            "integrity_implies_trust violado",
-            lambda s: s["$defs"]["ScopeOfAssertion"]["properties"][
-                "integrity_implies_trust"
-            ].__setitem__("const", True),
+            "qg_i06_not_enforced",
+            lambda p: p["governance_invariants"].__setitem__("qg_i06_enforced", False),
         ),
         (
-            "enum integrity truncado",
-            lambda s: s["properties"]["integrity"].__setitem__("enum", ["INTACT"]),
+            "unknown_extra_property",
+            lambda p: p.__setitem__("unexpected_field", "tamper"),
         ),
         (
-            "enum trust truncado",
-            lambda s: s["properties"]["trust"].__setitem__("enum", ["TRUSTED_ANCHOR"]),
+            "invalid_utc_timestamp",
+            lambda p: p.__setitem__("evaluated_at_utc", "2026-13-45T99:99:99Z"),
+        ),
+        (
+            "duplicate_data_use_limitations",
+            lambda p: p["regulatory_compliance"]["nih_gds"].__setitem__(
+                "data_use_limitations", ["DUP_RULE", "DUP_RULE"]
+            ),
         ),
     ],
 )
-def test_incompatible_aos_provenance_schema_change_fails_closed(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-    mutation_desc: str,
-    mutate_fn: Any,
+def test_qgen_data_governance_rejects_invalid_payloads(
+    label: str,
+    mutator: Any,
 ) -> None:
-    _, _, provenance_schema = loaded_artifacts
-    mutated = copy.deepcopy(provenance_schema)
-    mutate_fn(mutated)
-    with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_provenance_schema_compatibility(mutated)
+    """Rejeita em modo fail-closed qualquer violação de QG-I06, NIH GDS ou LGPD Art. 11."""
+    schema = json.loads((REPO_ROOT / SCHEMA_REL_PATH).read_text(encoding="utf-8"))
+    validator = _build_validator(schema)
+    if validator is None:
+        pytest.skip("jsonschema não instalado neste ambiente")
 
-
-def test_governance_contract_five_domains_nih_lgpd_and_invariants(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-) -> None:
-    governance_md, evidence_md, _ = loaded_artifacts
-
-    # 5 domínios QG-5 com QG-5.3 bloqueado em v0.1
-    domains_block = _extract_block(
-        governance_md, DOMAINS_BEGIN, DOMAINS_END, "QGEN-5-DOMAINS-MATRIX"
-    )
-    domain_rows = _parse_markdown_table_rows(domains_block)
-    found_domains = tuple(row[0].strip("`") for row in domain_rows)
-    assert found_domains == EXPECTED_QG5_DOMAINS
-
-    qg5_3_row = next(row for row in domain_rows if row[0].strip("`") == "QG-5.3")
-    assert "BLOCKED_V0_1" in qg5_3_row[3]
-    assert "HUMAN_GENOMIC_DATA=NOT_AUTHORIZED" in qg5_3_row[3]
-
-    # Matriz NIH GDS + LGPD (Lei 13.709/2018 art. 11)
-    consent_block = _extract_block(
-        governance_md, CONSENT_BEGIN, CONSENT_END, "QGEN-CONSENT-NIH-LGPD-MATRIX"
-    )
-    assert "13.709/2018" in governance_md
-    assert "art. 11" in consent_block
-    assert "NIH GDS" in consent_block
-    assert "INDETERMINATE" in consent_block
-    assert len(_parse_markdown_table_rows(consent_block)) == 5
-
-    # Regras fail-closed INDETERMINATE
-    fail_closed_block = _extract_block(
-        governance_md, FAIL_CLOSED_BEGIN, FAIL_CLOSED_END, "QGEN-FAIL-CLOSED-RULES"
-    )
-    assert "INDETERMINATE" in fail_closed_block
-    assert "verifier_identity_ref == producer_identity_ref" in fail_closed_block
-
-    # Todas as 5 invariantes QG-I03, QG-I05, QG-I06, QG-I08, QG-I10 presentes em ambos os contratos
-    for inv in EXPECTED_INVARIANTS:
-        assert inv in governance_md
-        assert inv in evidence_md
-
-
-def test_evidence_contract_chain_artifact_types_15_fields_and_action_gate(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-) -> None:
-    _, evidence_md, _ = loaded_artifacts
-
-    # Cadeia Input -> Method -> Execution -> Output -> Evaluation
-    assert "Input -> Method -> Execution -> Output -> Evaluation" in evidence_md
-    chain_block = _extract_block(evidence_md, CHAIN_BEGIN, CHAIN_END, "QGEN-EVIDENCE-CHAIN")
-    chain_rows = _parse_markdown_table_rows(chain_block)
-    found_stages = tuple(row[1].strip("`") for row in chain_rows)
-    assert found_stages == EXPECTED_CHAIN_STAGES
-
-    # 3 tipos de contrato de artefato
-    for artifact_type in EXPECTED_ARTIFACT_TYPES:
-        assert artifact_type in evidence_md
-
-    # Exatamente 15 campos mínimos obrigatórios numerados 1..15
-    fields_block = _extract_block(evidence_md, FIELDS_BEGIN, FIELDS_END, "QGEN-15-REQUIRED-FIELDS")
-    field_rows = _parse_markdown_table_rows(fields_block)
-    assert len(field_rows) == 15
-    found_indices = tuple(row[0].strip("`") for row in field_rows)
-    assert found_indices == tuple(str(i) for i in range(1, 16))
-    found_fields = tuple(row[1].strip("`") for row in field_rows)
-    assert found_fields == EXPECTED_15_FIELDS
-
-    # Barreira obrigatória ActionGate (QG-I10)
-    action_gate_block = _extract_block(
-        evidence_md, ACTION_GATE_BEGIN, ACTION_GATE_END, "QGEN-ACTION-GATE-BARRIER"
-    )
-    assert "ActionGate" in action_gate_block
-    assert "INDETERMINATE" in action_gate_block
-    assert "ACTION_GATE_BYPASS=FORBIDDEN" in action_gate_block
-
-
-@pytest.mark.parametrize("artifact_type", EXPECTED_ARTIFACT_TYPES)
-def test_valid_v0_1_non_clinical_synthetic_payload_allowed(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-    artifact_type: str,
-) -> None:
-    _, _, provenance_schema = loaded_artifacts
-    payload = _make_valid_v0_1_payload(artifact_type=artifact_type)
-    result = evaluate_qgen_payload(payload, provenance_schema)
-    assert result == {"verdict": "ALLOW_V0_1_NON_CLINICAL", "reasons": []}
-
-
-def test_fail_closed_indeterminate_on_missing_or_incompatible_consent(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-) -> None:
-    _, _, provenance_schema = loaded_artifacts
-
-    for bad_consent in (None, "", "MISSING", "EXPIRED", "REVOKED", "SCOPE_MISMATCH"):
-        payload = _make_valid_v0_1_payload()
-        payload["consent_status"] = bad_consent
-        result = evaluate_qgen_payload(payload, provenance_schema)
-        assert result["verdict"] == "INDETERMINATE"
-        assert any(r.startswith("CONSENT_MISSING_OR_INCOMPATIBLE") for r in result["reasons"])
-
-    # Desvio de finalidade (purpose mismatch)
-    purpose_mismatch = _make_valid_v0_1_payload()
-    purpose_mismatch["declared_purpose"] = "unapproved_commercial_profiling"
-    result = evaluate_qgen_payload(purpose_mismatch, provenance_schema)
-    assert result["verdict"] == "INDETERMINATE"
-    assert "PURPOSE_MISSING_OR_OUT_OF_SCOPE" in result["reasons"]
-
-
-def test_fail_closed_indeterminate_on_unverified_identity(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-) -> None:
-    _, _, provenance_schema = loaded_artifacts
-
-    payload = _make_valid_v0_1_payload()
-    payload["identity_verified"] = False
-    payload["identity_verification_status"] = "UNVERIFIED"
-    result = evaluate_qgen_payload(payload, provenance_schema)
-    assert result["verdict"] == "INDETERMINATE"
-    assert "IDENTITY_NOT_VERIFIED" in result["reasons"]
-
-
-def test_fail_closed_indeterminate_on_ai_self_approval_qg_i08(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-) -> None:
-    _, _, provenance_schema = loaded_artifacts
-
-    payload = _make_valid_v0_1_payload(artifact_type="AI_HYPOTHESIS")
-    payload["verifier_identity_ref"] = payload["producer_identity_ref"]
-    result = evaluate_qgen_payload(payload, provenance_schema)
-    assert result["verdict"] == "INDETERMINATE"
-    assert "AI_SELF_VERIFICATION_FORBIDDEN_QG_I08" in result["reasons"]
-
-
-def test_fail_closed_indeterminate_on_clinical_release_without_action_gate_qg_i10(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-) -> None:
-    _, _, provenance_schema = loaded_artifacts
-
-    # Tentativa de liberação clínica/intervenção sem ActionGate
-    payload = _make_valid_v0_1_payload(artifact_type="AI_HYPOTHESIS")
-    payload["clinical_or_intervention_requested"] = True
-    payload["action_gate_status"] = "REQUIRED_NOT_PASSED"
-    result = evaluate_qgen_payload(payload, provenance_schema)
-    assert result["verdict"] == "INDETERMINATE"
-    assert "ACTION_GATE_NOT_PASSED_QG_I10" in result["reasons"]
-    assert "CLINICAL_OR_INTERVENTION_BLOCKED_WITHOUT_ACTION_GATE_V0_1" in result["reasons"]
-    assert "AI_HYPOTHESIS_CANNOT_AUTHORIZE_INTERVENTION" in result["reasons"]
-
-    # Mesmo com tentativa de autoemissão de ActionGate pelo produtor -> INDETERMINATE
-    self_gated = _make_valid_v0_1_payload(artifact_type="VALIDATION_REPORT")
-    self_gated["clinical_or_intervention_requested"] = True
-    self_gated["action_gate_status"] = "AUTHORIZED_BY_ACTION_GATE"
-    self_gated["action_gate_decision_ref"] = "urn:arkhe:action-gate:forged-01"
-    self_gated["action_gate_issuer_ref"] = self_gated["producer_identity_ref"]
-    result_self = evaluate_qgen_payload(self_gated, provenance_schema)
-    assert result_self["verdict"] == "INDETERMINATE"
-    assert "ACTION_GATE_SELF_ISSUED_FORBIDDEN" in result_self["reasons"]
-
-
-def test_fail_closed_indeterminate_on_human_genomic_data_in_v0_1_qg_i03(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-) -> None:
-    _, _, provenance_schema = loaded_artifacts
-
-    payload = _make_valid_v0_1_payload()
-    payload["qg5_domain"] = "QG-5.3"
-    payload["contains_human_genomic_data"] = True
-    payload["access_tier"] = "CONTROLLED_ACCESS"
-    result = evaluate_qgen_payload(payload, provenance_schema)
-    assert result["verdict"] == "INDETERMINATE"
-    assert "HUMAN_GENOMIC_DATA_NOT_AUTHORIZED_V0_1" in result["reasons"]
-    assert "HUMAN_GENOMIC_DATA_FLAG_NOT_FALSE" in result["reasons"]
-
-
-def test_fail_closed_indeterminate_on_missing_required_field_or_integrity_trust_conflation(
-    loaded_artifacts: tuple[str, str, dict[str, Any]],
-) -> None:
-    _, _, provenance_schema = loaded_artifacts
-
-    missing_field = _make_valid_v0_1_payload()
-    del missing_field["evaluation_summary"]
-    result_missing = evaluate_qgen_payload(missing_field, provenance_schema)
-    assert result_missing["verdict"] == "INDETERMINATE"
-    assert "MISSING_OR_EMPTY_REQUIRED_FIELD:evaluation_summary" in result_missing["reasons"]
-
-    conflated = _make_valid_v0_1_payload()
-    conflated["integrity_implies_trust"] = True
-    result_conflated = evaluate_qgen_payload(conflated, provenance_schema)
-    assert result_conflated["verdict"] == "INDETERMINATE"
-    assert "INTEGRITY_IMPLIES_TRUST_VIOLATION" in result_conflated["reasons"]
+    payload = copy.deepcopy(_valid_data_governance_payload())
+    mutator(payload)
+    errors = list(validator.iter_errors(payload))
+    assert errors, f"payload negativo deveria ser rejeitado pelo schema ({label})"

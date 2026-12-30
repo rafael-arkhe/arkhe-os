@@ -1192,3 +1192,943 @@ fn decode_cbor_value(
         }),
     }
 }
+
+// =============================================================================
+// AOS-JSON-C14N-1 — Perfil Canônico JSON Estrito, Unicode Pinado e Preimage
+// (`AOS-UCF-ADAPTER-MANIFEST-CANONICALIZATION-SPEC-v0.1` + `ADR-AOS-C14N-001`)
+// =============================================================================
+
+/// Identificador normativo do perfil JSON canônico (`AOS-JSON-C14N-1`).
+pub const AOS_JSON_C14N_1_PROFILE_ID: &str = "AOS-JSON-C14N-1";
+/// Identificador do ADR que reconcilia `C14N-B01` para versão Unicode pinada comum.
+pub const AOS_JSON_C14N_1_ADR_ID: &str = "ADR-AOS-C14N-001";
+/// Versão Unicode embutida e pinada no crate Rust `unicode-normalization = "=0.1.26"`.
+pub const AOS_JSON_C14N_1_RUST_UNICODE_VERSION: (u8, u8, u8) = (18, 0, 0);
+/// Versão Unicode comum pinada via `ADR-AOS-C14N-001` para paridade Rust + Python (`unicodedata`).
+pub const AOS_JSON_C14N_1_COMMON_UNICODE_VERSION: &str = "15.0.0";
+/// Versão textual original da especificação `C14N-B01` antes da emenda contratual.
+pub const AOS_JSON_C14N_1_SPEC_UNICODE_VERSION: &str = "18.0.0";
+/// Domínio criptográfico do digest determinístico da tabela Unicode NFC.
+pub const AOS_JSON_C14N_1_NFC_TABLE_DOMAIN: &[u8] = b"ARKHE/AOS-JSON-C14N-1/NFC-TABLE/v1";
+/// Contagem esperada de escalares Unicode cujo mapeamento NFC difere do próprio code point.
+pub const AOS_JSON_C14N_1_NFC_TABLE_SCALAR_COUNT: usize = 1120;
+/// Digest SHA-256 esperado da tabela NFC pinada (verificado em Rust e Python).
+pub const AOS_JSON_C14N_1_NFC_TABLE_SHA256: &str =
+    "5760e05e245a7f8e776477895af94f3db2c668f1c74f2ddae9b070158debf558";
+/// Maior inteiro não negativo interoperável em `AOS-JSON-C14N-1` (`2^53 - 1`).
+pub const AOS_JSON_C14N_1_SAFE_UINT_MAX: u64 = 9_007_199_254_740_991;
+/// Profundidade máxima de aninhamento JSON em `AOS-JSON-C14N-1`.
+pub const AOS_JSON_C14N_1_MAX_DEPTH: usize = 64;
+/// Prefixo mágico binário do preimage de assinatura (`ASCII("AOS-SIG-PREIMAGE-V1") || 0x00`).
+pub const AOS_JSON_C14N_1_SIG_PREIMAGE_MAGIC: &[u8] = b"AOS-SIG-PREIMAGE-V1\0";
+/// Domínio ASCII canônico do preimage de assinatura de `AdapterManifest`.
+pub const AOS_JSON_C14N_1_SIG_DOMAIN: &[u8] = b"ARKHE-OS:AOS-UCF-ADAPTER-MANIFEST";
+/// Versão contratual ASCII canônica do preimage de assinatura.
+pub const AOS_JSON_C14N_1_CONTRACT_VERSION: &[u8] = b"0.1.0";
+
+/// Erros *fail-closed* do perfil `AOS-JSON-C14N-1`.
+#[derive(Debug, thiserror::Error, Clone, PartialEq, Eq)]
+pub enum AosJsonC14nError {
+    #[error("ERR_C14N_INVALID_UTF8: entrada não é UTF-8 válido: {detail}")]
+    InvalidUtf8 { detail: String },
+
+    #[error("ERR_C14N_UTF8_BOM_FORBIDDEN: BOM UTF-8 (0xEF 0xBB 0xBF) é proibido")]
+    Utf8BomForbidden,
+
+    #[error("ERR_C14N_MAX_DEPTH_EXCEEDED: profundidade JSON excede o limite de {max}")]
+    MaxDepthExceeded { max: usize },
+
+    #[error("ERR_C14N_MALFORMED_JSON: JSON malformado na posição {offset}: {detail}")]
+    MalformedJson { offset: usize, detail: String },
+
+    #[error(
+        "ERR_C14N_TRAILING_BYTES: bytes excedentes após o valor JSON raiz na posição {offset}"
+    )]
+    TrailingBytes { offset: usize },
+
+    #[error("ERR_C14N_INVALID_UNICODE: escape ou code point Unicode inválido na posição {offset}: {detail}")]
+    InvalidUnicode { offset: usize, detail: String },
+
+    #[error("REJECTED_NON_NFC_STRING: string fora da forma normal Unicode NFC em '{path}'")]
+    RejectedNonNfcString { path: String },
+
+    #[error(
+        "ERR_C14N_DUPLICATE_KEY: chave de objeto duplicada após decodificação em '{path}': '{key}'"
+    )]
+    DuplicateKey { path: String, key: String },
+
+    #[error("ERR_C14N_INVALID_NUMBER: token numérico inválido em '{path}' ('{token}'): {detail}")]
+    InvalidNumericToken {
+        path: String,
+        token: String,
+        detail: String,
+    },
+
+    #[error(
+        "REJECTED_DUPLICATE_SET_MEMBER: elemento duplicado em array conjunto '{path}': '{member}'"
+    )]
+    RejectedDuplicateSetMember { path: String, member: String },
+
+    #[error("ERR_C14N_INVALID_SET_ELEMENT: elemento incompatível com política de array conjunto em '{path}': {detail}")]
+    InvalidSetElement { path: String, detail: String },
+
+    #[error("ERR_C14N_UNICODE_VERSION_MISMATCH: versão Unicode divergente: esperado '{expected}', obtido '{actual}'")]
+    UnicodeVersionMismatch { expected: String, actual: String },
+
+    #[error("ERR_C14N_NFC_TABLE_DIGEST_MISMATCH: digest da tabela NFC divergente: esperado '{expected}', obtido '{actual}'")]
+    NfcTableDigestMismatch { expected: String, actual: String },
+
+    #[error("ERR_C14N_PROFILE_CONTRACT_MISMATCH: contrato AOS-JSON-C14N-1-PROFILE.json inválido: {detail}")]
+    ProfileContractMismatch { detail: String },
+
+    #[error("ERR_C14N_INVALID_PREIMAGE_FIELD: campo inválido no preimage de assinatura: {detail}")]
+    InvalidPreimageField { detail: String },
+}
+
+/// Política semântica de ordenação para arrays em `AOS-JSON-C14N-1` (§6).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AosJsonArrayPolicy {
+    /// Preserva integralmente a ordem original dos elementos (padrão para sequências e extensões).
+    Preserve,
+    /// Array conjunto de strings: rejeita duplicatas e ordena por unidades UTF-16 unsigned.
+    SetOfStrings,
+    /// Array conjunto de objetos catalogados: rejeita IDs duplicados e ordena pela chave string informada.
+    SetOfObjectsByKey(String),
+}
+
+/// Retorna a versão Unicode `(major, minor, patch)` embutida no crate pinado `unicode-normalization`.
+pub fn aos_json_c14n_1_runtime_unicode_version() -> (u8, u8, u8) {
+    unicode_normalization::UNICODE_VERSION
+}
+
+/// Formata uma tupla `(major, minor, patch)` no formato semântico `"X.Y.Z"`.
+pub fn format_unicode_version(version: (u8, u8, u8)) -> String {
+    format!("{}.{}.{}", version.0, version.1, version.2)
+}
+
+/// Computa o digest SHA-256 determinístico da tabela Unicode NFC ativa no runtime,
+/// varrendo todos os escalares Unicode (`U+0000..=U+10FFFF`, excluindo surrogates).
+///
+/// Retorna `(contagem_nao_nfc, sha256_hex_lowercase)`.
+pub fn compute_aos_json_c14n_1_nfc_table_digest() -> (usize, String) {
+    use sha2::{Digest, Sha256};
+
+    let mut hasher = Sha256::new();
+    hasher.update(AOS_JSON_C14N_1_NFC_TABLE_DOMAIN);
+    hasher.update([0x00u8]);
+
+    let mut count = 0usize;
+    let mut single_buf = [0u8; 4];
+    for cp in 0u32..=0x10_FFFF {
+        let Some(ch) = char::from_u32(cp) else {
+            continue;
+        };
+        let original: &str = ch.encode_utf8(&mut single_buf);
+        let nfc: String = original.nfc().collect();
+        if nfc != original {
+            count += 1;
+            let entry = format!("{cp:06X}:{}\n", hex::encode(nfc.as_bytes()));
+            hasher.update(entry.as_bytes());
+        }
+    }
+
+    (count, hex::encode(hasher.finalize()))
+}
+
+/// Valida o artefato contratual `docs/contracts/AOS-JSON-C14N-1-PROFILE.json` contra
+/// a versão Unicode pinada e o digest da tabela NFC computado em tempo de execução.
+pub fn validate_aos_json_c14n_1_profile(
+    profile: &serde_json::Value,
+) -> Result<(), AosJsonC14nError> {
+    let check_str = |ptr: &str, expected: &str| -> Result<(), AosJsonC14nError> {
+        let actual = profile.pointer(ptr).and_then(serde_json::Value::as_str);
+        if actual != Some(expected) {
+            return Err(AosJsonC14nError::ProfileContractMismatch {
+                detail: format!(
+                    "campo '{ptr}' divergente: esperado '{expected}', obtido {actual:?}"
+                ),
+            });
+        }
+        Ok(())
+    };
+
+    check_str("/profile_id", AOS_JSON_C14N_1_PROFILE_ID)?;
+    check_str("/adr/adr_id", AOS_JSON_C14N_1_ADR_ID)?;
+    check_str(
+        "/adr/original_spec_unicode_version",
+        AOS_JSON_C14N_1_SPEC_UNICODE_VERSION,
+    )?;
+    check_str("/unicode_policy/normalization_form", "NFC")?;
+    check_str(
+        "/unicode_policy/mutation_policy",
+        "REJECT_NON_NFC_DO_NOT_AUTO_NORMALIZE",
+    )?;
+    check_str(
+        "/unicode_policy/rust_library/crate",
+        "unicode-normalization",
+    )?;
+    check_str("/unicode_policy/rust_library/pinned_version", "=0.1.26")?;
+
+    let declared_common = profile
+        .pointer("/unicode_version")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AosJsonC14nError::ProfileContractMismatch {
+            detail: "campo obrigatório '/unicode_version' ausente".to_string(),
+        })?;
+    if declared_common != AOS_JSON_C14N_1_COMMON_UNICODE_VERSION {
+        return Err(AosJsonC14nError::UnicodeVersionMismatch {
+            expected: AOS_JSON_C14N_1_COMMON_UNICODE_VERSION.to_string(),
+            actual: declared_common.to_string(),
+        });
+    }
+
+    let runtime_ver = format_unicode_version(aos_json_c14n_1_runtime_unicode_version());
+    let declared_rust_ver = profile
+        .pointer("/unicode_policy/rust_library/embedded_unicode_version")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AosJsonC14nError::ProfileContractMismatch {
+            detail: "campo '/unicode_policy/rust_library/embedded_unicode_version' ausente"
+                .to_string(),
+        })?;
+    let expected_rust_ver = format_unicode_version(AOS_JSON_C14N_1_RUST_UNICODE_VERSION);
+    if runtime_ver != expected_rust_ver || declared_rust_ver != runtime_ver {
+        return Err(AosJsonC14nError::UnicodeVersionMismatch {
+            expected: format!("{expected_rust_ver} (runtime={runtime_ver})"),
+            actual: declared_rust_ver.to_string(),
+        });
+    }
+
+    let declared_digest = profile
+        .pointer("/unicode_policy/nfc_tables_digest/sha256")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AosJsonC14nError::ProfileContractMismatch {
+            detail: "campo '/unicode_policy/nfc_tables_digest/sha256' ausente".to_string(),
+        })?;
+    let (computed_count, computed_digest) = compute_aos_json_c14n_1_nfc_table_digest();
+    if declared_digest != computed_digest || computed_digest != AOS_JSON_C14N_1_NFC_TABLE_SHA256 {
+        return Err(AosJsonC14nError::NfcTableDigestMismatch {
+            expected: computed_digest,
+            actual: declared_digest.to_string(),
+        });
+    }
+
+    let declared_count = profile
+        .pointer("/unicode_policy/nfc_tables_digest/non_nfc_scalar_count")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| AosJsonC14nError::ProfileContractMismatch {
+            detail: "campo '/unicode_policy/nfc_tables_digest/non_nfc_scalar_count' ausente"
+                .to_string(),
+        })?;
+    if declared_count != computed_count as u64 {
+        return Err(AosJsonC14nError::ProfileContractMismatch {
+            detail: format!(
+                "non_nfc_scalar_count divergente: esperado {computed_count}, obtido {declared_count}"
+            ),
+        });
+    }
+
+    Ok(())
+}
+
+/// Canonicaliza bytes UTF-8 JSON segundo o perfil estrito `AOS-JSON-C14N-1`
+/// (sem políticas adicionais de array conjunto — arrays preservam ordem).
+pub fn canonicalize_aos_json_c14n_1(raw_bytes: &[u8]) -> Result<Vec<u8>, AosJsonC14nError> {
+    let empty_policies = std::collections::BTreeMap::new();
+    canonicalize_aos_json_c14n_1_with_array_policies(raw_bytes, &empty_policies)
+}
+
+/// Canonicaliza bytes UTF-8 JSON segundo o perfil estrito `AOS-JSON-C14N-1`,
+/// aplicando políticas explícitas de array (conjunto vs sequência) por JSON Pointer.
+pub fn canonicalize_aos_json_c14n_1_with_array_policies(
+    raw_bytes: &[u8],
+    array_policies: &std::collections::BTreeMap<String, AosJsonArrayPolicy>,
+) -> Result<Vec<u8>, AosJsonC14nError> {
+    if raw_bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        return Err(AosJsonC14nError::Utf8BomForbidden);
+    }
+    let src = std::str::from_utf8(raw_bytes).map_err(|err| AosJsonC14nError::InvalidUtf8 {
+        detail: err.to_string(),
+    })?;
+
+    let mut parser = StrictJsonC14nParser::new(src);
+    parser.skip_ws();
+    let mut value = parser.parse_value("", 0)?;
+    parser.skip_ws();
+    if !parser.is_eof() {
+        return Err(AosJsonC14nError::TrailingBytes { offset: parser.pos });
+    }
+
+    apply_array_policies(&mut value, "", array_policies)?;
+
+    let mut out = Vec::with_capacity(raw_bytes.len());
+    serialize_c14n_value(&value, &mut out);
+    Ok(out)
+}
+
+/// Calcula o digest SHA-256 em hexadecimal minúsculo (64 caracteres, sem prefixo `0x`)
+/// sobre os bytes canônicos produzidos por `AOS-JSON-C14N-1` (§9).
+pub fn sha256_aos_json_c14n_1_hex(canonical_bytes: &[u8]) -> String {
+    sha256_bytes_hex(canonical_bytes)
+}
+
+/// Constrói o preimage binário de assinatura com enquadramento de domínio de `AOS-JSON-C14N-1` (§10):
+///
+/// `MAGIC || U16BE(len(DOMAIN)) || DOMAIN || U16BE(len(SIGNATURE_PROFILE)) || SIGNATURE_PROFILE || U16BE(len(CONTRACT_VERSION)) || CONTRACT_VERSION || PAYLOAD_DIGEST_32_BYTES`.
+pub fn build_aos_ucf_signature_preimage(
+    signature_profile: &str,
+    payload_digest: &[u8; 32],
+) -> Result<Vec<u8>, AosJsonC14nError> {
+    build_aos_ucf_signature_preimage_custom(
+        AOS_JSON_C14N_1_SIG_DOMAIN,
+        signature_profile,
+        AOS_JSON_C14N_1_CONTRACT_VERSION,
+        payload_digest,
+    )
+}
+
+/// Constrói o preimage binário de assinatura permitindo informar `domain` e `contract_version`
+/// explicitamente (útil para testes negativos `C14N-T18` e `C14N-T19`).
+pub fn build_aos_ucf_signature_preimage_custom(
+    domain: &[u8],
+    signature_profile: &str,
+    contract_version: &[u8],
+    payload_digest: &[u8; 32],
+) -> Result<Vec<u8>, AosJsonC14nError> {
+    if domain.is_empty() || !domain.is_ascii() {
+        return Err(AosJsonC14nError::InvalidPreimageField {
+            detail: "domain deve ser ASCII não vazio".to_string(),
+        });
+    }
+    if signature_profile.is_empty() || !signature_profile.is_ascii() {
+        return Err(AosJsonC14nError::InvalidPreimageField {
+            detail: "signature_profile deve ser ASCII não vazio".to_string(),
+        });
+    }
+    if contract_version.is_empty() || !contract_version.is_ascii() {
+        return Err(AosJsonC14nError::InvalidPreimageField {
+            detail: "contract_version deve ser ASCII não vazio".to_string(),
+        });
+    }
+    let domain_len =
+        u16::try_from(domain.len()).map_err(|_| AosJsonC14nError::InvalidPreimageField {
+            detail: "domain excede limite U16BE".to_string(),
+        })?;
+    let profile_len = u16::try_from(signature_profile.len()).map_err(|_| {
+        AosJsonC14nError::InvalidPreimageField {
+            detail: "signature_profile excede limite U16BE".to_string(),
+        }
+    })?;
+    let version_len = u16::try_from(contract_version.len()).map_err(|_| {
+        AosJsonC14nError::InvalidPreimageField {
+            detail: "contract_version excede limite U16BE".to_string(),
+        }
+    })?;
+
+    let total_len = AOS_JSON_C14N_1_SIG_PREIMAGE_MAGIC.len()
+        + 2
+        + domain.len()
+        + 2
+        + signature_profile.len()
+        + 2
+        + contract_version.len()
+        + 32;
+    let mut out = Vec::with_capacity(total_len);
+    out.extend_from_slice(AOS_JSON_C14N_1_SIG_PREIMAGE_MAGIC);
+    out.extend_from_slice(&domain_len.to_be_bytes());
+    out.extend_from_slice(domain);
+    out.extend_from_slice(&profile_len.to_be_bytes());
+    out.extend_from_slice(signature_profile.as_bytes());
+    out.extend_from_slice(&version_len.to_be_bytes());
+    out.extend_from_slice(contract_version);
+    out.extend_from_slice(payload_digest);
+    Ok(out)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum C14nJsonValue {
+    Null,
+    Bool(bool),
+    UInt(u64),
+    String(String),
+    Array(Vec<C14nJsonValue>),
+    Object(Vec<(String, C14nJsonValue)>),
+}
+
+struct StrictJsonC14nParser<'a> {
+    src: &'a str,
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> StrictJsonC14nParser<'a> {
+    fn new(src: &'a str) -> Self {
+        Self {
+            src,
+            bytes: src.as_bytes(),
+            pos: 0,
+        }
+    }
+
+    fn is_eof(&self) -> bool {
+        self.pos >= self.bytes.len()
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn skip_ws(&mut self) {
+        while let Some(b) = self.peek() {
+            if matches!(b, b' ' | b'\t' | b'\r' | b'\n') {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn parse_value(&mut self, path: &str, depth: usize) -> Result<C14nJsonValue, AosJsonC14nError> {
+        if depth > AOS_JSON_C14N_1_MAX_DEPTH {
+            return Err(AosJsonC14nError::MaxDepthExceeded {
+                max: AOS_JSON_C14N_1_MAX_DEPTH,
+            });
+        }
+        self.skip_ws();
+        let Some(b) = self.peek() else {
+            return Err(AosJsonC14nError::MalformedJson {
+                offset: self.pos,
+                detail: "fim inesperado da entrada JSON".to_string(),
+            });
+        };
+        match b {
+            b'{' => self.parse_object(path, depth + 1),
+            b'[' => self.parse_array(path, depth + 1),
+            b'"' => Ok(C14nJsonValue::String(self.parse_string(path)?)),
+            b't' => {
+                self.expect_literal(b"true")?;
+                Ok(C14nJsonValue::Bool(true))
+            }
+            b'f' => {
+                self.expect_literal(b"false")?;
+                Ok(C14nJsonValue::Bool(false))
+            }
+            b'n' => {
+                self.expect_literal(b"null")?;
+                Ok(C14nJsonValue::Null)
+            }
+            b'-' | b'0'..=b'9' => self.parse_strict_uint(path),
+            _ => {
+                if self.src[self.pos..].starts_with("NaN")
+                    || self.src[self.pos..].starts_with("Infinity")
+                {
+                    let token_end = self.scan_number_like_end();
+                    let token = self.src[self.pos..token_end].to_string();
+                    return Err(AosJsonC14nError::InvalidNumericToken {
+                        path: display_pointer(path),
+                        token,
+                        detail: "NaN e Infinity são proibidos em AOS-JSON-C14N-1".to_string(),
+                    });
+                }
+                Err(AosJsonC14nError::MalformedJson {
+                    offset: self.pos,
+                    detail: format!("caractere inesperado 0x{b:02x}"),
+                })
+            }
+        }
+    }
+
+    fn expect_literal(&mut self, expected: &[u8]) -> Result<(), AosJsonC14nError> {
+        if self.bytes[self.pos..].starts_with(expected) {
+            self.pos += expected.len();
+            Ok(())
+        } else {
+            Err(AosJsonC14nError::MalformedJson {
+                offset: self.pos,
+                detail: format!(
+                    "literal esperado '{}'",
+                    std::str::from_utf8(expected).unwrap_or("?")
+                ),
+            })
+        }
+    }
+
+    fn parse_object(
+        &mut self,
+        path: &str,
+        depth: usize,
+    ) -> Result<C14nJsonValue, AosJsonC14nError> {
+        self.pos += 1; // '{'
+        self.skip_ws();
+        let mut entries = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+
+        if self.peek() == Some(b'}') {
+            self.pos += 1;
+            return Ok(C14nJsonValue::Object(entries));
+        }
+
+        loop {
+            self.skip_ws();
+            if self.peek() != Some(b'"') {
+                return Err(AosJsonC14nError::MalformedJson {
+                    offset: self.pos,
+                    detail: "nome de propriedade deve ser string JSON".to_string(),
+                });
+            }
+            let key = self.parse_string(path)?;
+            let child_path = format!("{path}/{}", escape_json_pointer_token(&key));
+            if !seen.insert(key.clone()) {
+                return Err(AosJsonC14nError::DuplicateKey {
+                    path: display_pointer(path),
+                    key,
+                });
+            }
+            self.skip_ws();
+            if self.peek() != Some(b':') {
+                return Err(AosJsonC14nError::MalformedJson {
+                    offset: self.pos,
+                    detail: "esperado ':' após nome de propriedade".to_string(),
+                });
+            }
+            self.pos += 1;
+            let val = self.parse_value(&child_path, depth)?;
+            entries.push((key, val));
+            self.skip_ws();
+            match self.peek() {
+                Some(b',') => {
+                    self.pos += 1;
+                }
+                Some(b'}') => {
+                    self.pos += 1;
+                    break;
+                }
+                _ => {
+                    return Err(AosJsonC14nError::MalformedJson {
+                        offset: self.pos,
+                        detail: "esperado ',' ou '}' no objeto JSON".to_string(),
+                    });
+                }
+            }
+        }
+        Ok(C14nJsonValue::Object(entries))
+    }
+
+    fn parse_array(&mut self, path: &str, depth: usize) -> Result<C14nJsonValue, AosJsonC14nError> {
+        self.pos += 1; // '['
+        self.skip_ws();
+        let mut items = Vec::new();
+        if self.peek() == Some(b']') {
+            self.pos += 1;
+            return Ok(C14nJsonValue::Array(items));
+        }
+
+        let mut idx = 0usize;
+        loop {
+            let child_path = format!("{path}/{idx}");
+            let val = self.parse_value(&child_path, depth)?;
+            items.push(val);
+            idx += 1;
+            self.skip_ws();
+            match self.peek() {
+                Some(b',') => {
+                    self.pos += 1;
+                }
+                Some(b']') => {
+                    self.pos += 1;
+                    break;
+                }
+                _ => {
+                    return Err(AosJsonC14nError::MalformedJson {
+                        offset: self.pos,
+                        detail: "esperado ',' ou ']' no array JSON".to_string(),
+                    });
+                }
+            }
+        }
+        Ok(C14nJsonValue::Array(items))
+    }
+
+    fn parse_string(&mut self, path: &str) -> Result<String, AosJsonC14nError> {
+        self.pos += 1; // '"'
+        let mut out = String::new();
+        while !self.is_eof() {
+            let b = self.bytes[self.pos];
+            match b {
+                b'"' => {
+                    self.pos += 1;
+                    if !unicode_normalization::is_nfc(&out) {
+                        return Err(AosJsonC14nError::RejectedNonNfcString {
+                            path: display_pointer(path),
+                        });
+                    }
+                    return Ok(out);
+                }
+                b'\\' => {
+                    self.pos += 1;
+                    let esc_pos = self.pos;
+                    let Some(esc) = self.peek() else {
+                        return Err(AosJsonC14nError::MalformedJson {
+                            offset: esc_pos,
+                            detail: "escape JSON truncado".to_string(),
+                        });
+                    };
+                    self.pos += 1;
+                    match esc {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{0008}'),
+                        b'f' => out.push('\u{000C}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let code_unit = self.parse_hex4()?;
+                            if (0xD800..=0xDBFF).contains(&code_unit) {
+                                // High surrogate: exige par low surrogate imediato \uXXXX.
+                                if !self.bytes[self.pos..].starts_with(b"\\u") {
+                                    return Err(AosJsonC14nError::InvalidUnicode {
+                                        offset: esc_pos,
+                                        detail: "surrogate alto isolado proibido".to_string(),
+                                    });
+                                }
+                                self.pos += 2;
+                                let low = self.parse_hex4()?;
+                                if !(0xDC00..=0xDFFF).contains(&low) {
+                                    return Err(AosJsonC14nError::InvalidUnicode {
+                                        offset: esc_pos,
+                                        detail: "par de surrogates inválido".to_string(),
+                                    });
+                                }
+                                let scalar = 0x1_0000u32
+                                    + ((u32::from(code_unit) - 0xD800) << 10)
+                                    + (u32::from(low) - 0xDC00);
+                                let ch = char::from_u32(scalar).ok_or_else(|| {
+                                    AosJsonC14nError::InvalidUnicode {
+                                        offset: esc_pos,
+                                        detail: "code point fora do intervalo escalar Unicode"
+                                            .to_string(),
+                                    }
+                                })?;
+                                out.push(ch);
+                            } else if (0xDC00..=0xDFFF).contains(&code_unit) {
+                                return Err(AosJsonC14nError::InvalidUnicode {
+                                    offset: esc_pos,
+                                    detail: "surrogate baixo isolado proibido".to_string(),
+                                });
+                            } else {
+                                let ch = char::from_u32(u32::from(code_unit)).ok_or_else(|| {
+                                    AosJsonC14nError::InvalidUnicode {
+                                        offset: esc_pos,
+                                        detail: "code point BMP inválido".to_string(),
+                                    }
+                                })?;
+                                out.push(ch);
+                            }
+                        }
+                        other => {
+                            return Err(AosJsonC14nError::MalformedJson {
+                                offset: esc_pos,
+                                detail: format!(
+                                    "sequência de escape inválida '\\{}'",
+                                    other as char
+                                ),
+                            });
+                        }
+                    }
+                }
+                0x00..=0x1F => {
+                    return Err(AosJsonC14nError::MalformedJson {
+                        offset: self.pos,
+                        detail: format!(
+                            "caractere de controle não escapado 0x{b:02x} proibido em string JSON"
+                        ),
+                    });
+                }
+                _ => {
+                    let ch = self.src[self.pos..].chars().next().ok_or_else(|| {
+                        AosJsonC14nError::MalformedJson {
+                            offset: self.pos,
+                            detail: "string JSON truncada".to_string(),
+                        }
+                    })?;
+                    out.push(ch);
+                    self.pos += ch.len_utf8();
+                }
+            }
+        }
+        Err(AosJsonC14nError::MalformedJson {
+            offset: self.pos,
+            detail: "string JSON sem aspas de fechamento".to_string(),
+        })
+    }
+
+    fn parse_hex4(&mut self) -> Result<u16, AosJsonC14nError> {
+        let start = self.pos;
+        let Some(slice) = self.src.get(start..start + 4) else {
+            return Err(AosJsonC14nError::InvalidUnicode {
+                offset: start,
+                detail: "escape \\uXXXX truncado".to_string(),
+            });
+        };
+        let val = u16::from_str_radix(slice, 16).map_err(|_| AosJsonC14nError::InvalidUnicode {
+            offset: start,
+            detail: format!("escape hexadecimal inválido '\\u{slice}'"),
+        })?;
+        self.pos += 4;
+        Ok(val)
+    }
+
+    fn scan_number_like_end(&self) -> usize {
+        let mut end = self.pos;
+        while end < self.bytes.len() {
+            let b = self.bytes[end];
+            if matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b',' | b']' | b'}') {
+                break;
+            }
+            end += 1;
+        }
+        end
+    }
+
+    fn parse_strict_uint(&mut self, path: &str) -> Result<C14nJsonValue, AosJsonC14nError> {
+        let start = self.pos;
+        let end = self.scan_number_like_end();
+        let token = &self.src[start..end];
+        self.pos = end;
+
+        if token.starts_with('-') {
+            return Err(AosJsonC14nError::InvalidNumericToken {
+                path: display_pointer(path),
+                token: token.to_string(),
+                detail: "inteiros negativos e -0 são proibidos em AOS-JSON-C14N-1".to_string(),
+            });
+        }
+        if token.contains('.') || token.contains('e') || token.contains('E') {
+            return Err(AosJsonC14nError::InvalidNumericToken {
+                path: display_pointer(path),
+                token: token.to_string(),
+                detail: "floats e notação exponencial são proibidos em AOS-JSON-C14N-1".to_string(),
+            });
+        }
+        if token.is_empty() || !token.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AosJsonC14nError::InvalidNumericToken {
+                path: display_pointer(path),
+                token: token.to_string(),
+                detail: "token numérico não conforme com '0 | [1-9][0-9]*'".to_string(),
+            });
+        }
+        if token.len() > 1 && token.starts_with('0') {
+            return Err(AosJsonC14nError::InvalidNumericToken {
+                path: display_pointer(path),
+                token: token.to_string(),
+                detail: "zeros à esquerda são proibidos em AOS-JSON-C14N-1".to_string(),
+            });
+        }
+        let val = token
+            .parse::<u64>()
+            .map_err(|_| AosJsonC14nError::InvalidNumericToken {
+                path: display_pointer(path),
+                token: token.to_string(),
+                detail: "overflow de inteiro".to_string(),
+            })?;
+        if val > AOS_JSON_C14N_1_SAFE_UINT_MAX {
+            return Err(AosJsonC14nError::InvalidNumericToken {
+                path: display_pointer(path),
+                token: token.to_string(),
+                detail: format!("inteiro excede o limite seguro {AOS_JSON_C14N_1_SAFE_UINT_MAX}"),
+            });
+        }
+        Ok(C14nJsonValue::UInt(val))
+    }
+}
+
+fn display_pointer(path: &str) -> String {
+    if path.is_empty() {
+        "/".to_string()
+    } else {
+        path.to_string()
+    }
+}
+
+fn escape_json_pointer_token(token: &str) -> String {
+    token.replace('~', "~0").replace('/', "~1")
+}
+
+fn cmp_utf16_unsigned(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+fn lookup_array_policy<'a>(
+    path: &str,
+    policies: &'a std::collections::BTreeMap<String, AosJsonArrayPolicy>,
+) -> Option<&'a AosJsonArrayPolicy> {
+    if let Some(exact) = policies.get(path) {
+        return Some(exact);
+    }
+    let path_segs: Vec<&str> = path.split('/').collect();
+    for (pattern, policy) in policies {
+        if !pattern.contains('*') {
+            continue;
+        }
+        let pat_segs: Vec<&str> = pattern.split('/').collect();
+        if pat_segs.len() != path_segs.len() {
+            continue;
+        }
+        let matches = pat_segs
+            .iter()
+            .zip(path_segs.iter())
+            .all(|(p, s)| *p == "*" || p == s);
+        if matches {
+            return Some(policy);
+        }
+    }
+    None
+}
+
+fn apply_array_policies(
+    value: &mut C14nJsonValue,
+    path: &str,
+    policies: &std::collections::BTreeMap<String, AosJsonArrayPolicy>,
+) -> Result<(), AosJsonC14nError> {
+    match value {
+        C14nJsonValue::Object(entries) => {
+            for (k, v) in entries.iter_mut() {
+                let child_path = format!("{path}/{}", escape_json_pointer_token(k));
+                apply_array_policies(v, &child_path, policies)?;
+            }
+        }
+        C14nJsonValue::Array(items) => {
+            for (idx, item) in items.iter_mut().enumerate() {
+                let child_path = format!("{path}/{idx}");
+                apply_array_policies(item, &child_path, policies)?;
+            }
+            if let Some(policy) = lookup_array_policy(path, policies) {
+                match policy {
+                    AosJsonArrayPolicy::Preserve => {}
+                    AosJsonArrayPolicy::SetOfStrings => {
+                        let mut seen = std::collections::HashSet::with_capacity(items.len());
+                        let mut keyed: Vec<(String, C14nJsonValue)> =
+                            Vec::with_capacity(items.len());
+                        for item in items.drain(..) {
+                            let C14nJsonValue::String(ref s) = item else {
+                                return Err(AosJsonC14nError::InvalidSetElement {
+                                    path: display_pointer(path),
+                                    detail: "esperado elemento string em conjunto de strings"
+                                        .to_string(),
+                                });
+                            };
+                            if !seen.insert(s.clone()) {
+                                return Err(AosJsonC14nError::RejectedDuplicateSetMember {
+                                    path: display_pointer(path),
+                                    member: s.clone(),
+                                });
+                            }
+                            keyed.push((s.clone(), item));
+                        }
+                        keyed.sort_by(|a, b| cmp_utf16_unsigned(&a.0, &b.0));
+                        *items = keyed.into_iter().map(|(_, v)| v).collect();
+                    }
+                    AosJsonArrayPolicy::SetOfObjectsByKey(sort_key) => {
+                        let mut seen = std::collections::HashSet::with_capacity(items.len());
+                        let mut keyed: Vec<(String, C14nJsonValue)> =
+                            Vec::with_capacity(items.len());
+                        for item in items.drain(..) {
+                            let C14nJsonValue::Object(ref fields) = item else {
+                                return Err(AosJsonC14nError::InvalidSetElement {
+                                    path: display_pointer(path),
+                                    detail: format!(
+                                        "esperado objeto com chave '{sort_key}' em catálogo"
+                                    ),
+                                });
+                            };
+                            let id_str = fields
+                                .iter()
+                                .find(|(k, _)| k == sort_key)
+                                .and_then(|(_, v)| match v {
+                                    C14nJsonValue::String(s) => Some(s.clone()),
+                                    _ => None,
+                                })
+                                .ok_or_else(|| AosJsonC14nError::InvalidSetElement {
+                                    path: display_pointer(path),
+                                    detail: format!(
+                                        "chave de ordenação '{sort_key}' ausente ou não string"
+                                    ),
+                                })?;
+                            if !seen.insert(id_str.clone()) {
+                                return Err(AosJsonC14nError::RejectedDuplicateSetMember {
+                                    path: display_pointer(path),
+                                    member: id_str,
+                                });
+                            }
+                            keyed.push((id_str, item));
+                        }
+                        keyed.sort_by(|a, b| cmp_utf16_unsigned(&a.0, &b.0));
+                        *items = keyed.into_iter().map(|(_, v)| v).collect();
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn serialize_c14n_string(s: &str, out: &mut Vec<u8>) {
+    out.push(b'"');
+    for ch in s.chars() {
+        match ch {
+            '"' => out.extend_from_slice(b"\\\""),
+            '\\' => out.extend_from_slice(b"\\\\"),
+            '\u{0008}' => out.extend_from_slice(b"\\b"),
+            '\t' => out.extend_from_slice(b"\\t"),
+            '\n' => out.extend_from_slice(b"\\n"),
+            '\u{000C}' => out.extend_from_slice(b"\\f"),
+            '\r' => out.extend_from_slice(b"\\r"),
+            c if (c as u32) < 0x20 => {
+                let escaped = format!("\\u{:04x}", c as u32);
+                out.extend_from_slice(escaped.as_bytes());
+            }
+            c => {
+                let mut buf = [0u8; 4];
+                out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            }
+        }
+    }
+    out.push(b'"');
+}
+
+fn serialize_c14n_value(value: &C14nJsonValue, out: &mut Vec<u8>) {
+    match value {
+        C14nJsonValue::Null => out.extend_from_slice(b"null"),
+        C14nJsonValue::Bool(true) => out.extend_from_slice(b"true"),
+        C14nJsonValue::Bool(false) => out.extend_from_slice(b"false"),
+        C14nJsonValue::UInt(n) => out.extend_from_slice(n.to_string().as_bytes()),
+        C14nJsonValue::String(s) => serialize_c14n_string(s, out),
+        C14nJsonValue::Array(items) => {
+            out.push(b'[');
+            for (idx, item) in items.iter().enumerate() {
+                if idx > 0 {
+                    out.push(b',');
+                }
+                serialize_c14n_value(item, out);
+            }
+            out.push(b']');
+        }
+        C14nJsonValue::Object(entries) => {
+            let mut sorted: Vec<(&str, &C14nJsonValue)> =
+                entries.iter().map(|(k, v)| (k.as_str(), v)).collect();
+            sorted.sort_by(|a, b| cmp_utf16_unsigned(a.0, b.0));
+            out.push(b'{');
+            for (idx, (k, v)) in sorted.into_iter().enumerate() {
+                if idx > 0 {
+                    out.push(b',');
+                }
+                serialize_c14n_string(k, out);
+                out.push(b':');
+                serialize_c14n_value(v, out);
+            }
+            out.push(b'}');
+        }
+    }
+}

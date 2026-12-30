@@ -442,6 +442,14 @@ fn verifies_ed25519_ml_dsa_65_and_hybrid_profiles_fail_closed() {
     .unwrap();
     assert_eq!(preimage_ed.len(), 103);
     let (ed_pk, ed_sig) = sign_ed25519_preimage(&ed_seed, &preimage_ed);
+    assert_eq!(
+        hex::encode(ed_pk),
+        "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+    );
+    assert_eq!(
+        hex::encode(ed_sig),
+        "71dadcae102b88165559c9365788d8b62676281d646f6b7e4045a6adfe6f8872c5da5fa3051ec18e241a3b00fe0d0d9de9d6e6fcfefda45047f4b943e1c4a20a"
+    );
     verify_ed25519_preimage(&ed_pk, &preimage_ed, &ed_sig).expect("ED25519 válido");
 
     // C14N-T18: assinatura verificada sob outro domínio -> rejeição
@@ -475,6 +483,14 @@ fn verifies_ed25519_ml_dsa_65_and_hybrid_profiles_fail_closed() {
     assert_eq!(preimage_mldsa.len(), 105);
     let (mldsa_pk, mldsa_sig) =
         sign_ml_dsa_65_preimage(&mldsa_seed, &preimage_mldsa).expect("assinar ML-DSA-65");
+    assert_eq!(
+        sha256_bytes_hex(&mldsa_pk),
+        "c1f4a9647ca87f13ac5d2fb8cfaa4d3c40f89793171e13cd2130c1c44efbc19f"
+    );
+    assert_eq!(
+        sha256_bytes_hex(&mldsa_sig),
+        "fd81d5c654ed04c3dc4e7cdff4e893e10f8c6e69d1c154a7c02f75d04a86edfa"
+    );
     verify_ml_dsa_65_preimage(&mldsa_pk, &preimage_mldsa, &mldsa_sig).expect("ML-DSA-65 válido");
 
     // 3. HYBRID_ED25519_ML_DSA_65 sobre seu preimage (120 bytes)
@@ -487,8 +503,16 @@ fn verifies_ed25519_ml_dsa_65_and_hybrid_profiles_fail_closed() {
     .unwrap();
     assert_eq!(preimage_hybrid.len(), 120);
     let (hyb_ed_pk, hyb_ed_sig) = sign_ed25519_preimage(&ed_seed, &preimage_hybrid);
+    assert_eq!(
+        hex::encode(hyb_ed_sig),
+        "f3e3ebf086d8cce2a48040d7aab40e1465ff9db888fb40bc4b43ecda86fada3c9eecec5a7fcbe6f689c06ddd6e38f1c0c4e4d087f334e8ac52a547dba0c2de00"
+    );
     let (hyb_mldsa_pk, hyb_mldsa_sig) =
         sign_ml_dsa_65_preimage(&mldsa_seed, &preimage_hybrid).expect("assinar híbrido ML-DSA-65");
+    assert_eq!(
+        sha256_bytes_hex(&hyb_mldsa_sig),
+        "e678a27a01d9299240413b543f239ce2c7fa87b1c9465d3b032db390e788aeb1"
+    );
 
     // CRY-008: ambas as assinaturas válidas -> aceito
     verify_hybrid_preimage(

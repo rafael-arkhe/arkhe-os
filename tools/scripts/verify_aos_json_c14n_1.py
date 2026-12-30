@@ -1,0 +1,586 @@
+#!/usr/bin/env python3
+"""Verificador independente em Python do perfil normativo `AOS-JSON-C14N-1`.
+
+Implementação independente (stdlib + `cryptography` para Ed25519) para validação
+diferencial bit-a-bit contra o módulo Rust `crates/arkhe-usf/src/aos_json_c14n_1.rs`
+e os contratos `docs/contracts/AOS-JSON-C14N-1-PROFILE.json` e
+`docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json`.
+
+Nota de segurança: nenhuma instrução `assert` é utilizada em código de verificação,
+garantindo execução fail-closed mesmo sob `python3 -O`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sys
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+SAFE_UINT_MAX = 9_007_199_254_740_991
+PREIMAGE_MAGIC = b"AOS-SIG-PREIMAGE-V1\x00"
+MANIFEST_DOMAIN = b"ARKHE-OS:AOS-UCF-ADAPTER-MANIFEST"
+CONTRACT_VERSION = b"0.1.0"
+REF_PREIMAGE_103B_SHA256 = "cca18e5dc552277ff5770eccaa3a3d87229006c698d8ab76466fece4e1565d6e"
+NAMESPACE_RE = re.compile(r"^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$")
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+ALLOWED_PROFILES = ("ED25519", "ML_DSA_65", "HYBRID_ED25519_ML_DSA_65")
+FORBIDDEN_ENVELOPE_FIELDS = (
+    "integrity",
+    "signature",
+    "payload_digest",
+    "homologation_state",
+    "registry_internal_state",
+)
+
+
+class C14nRejectionError(ValueError):
+    """Erro fail-closed explícito com código normativo de rejeição."""
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(f"{code}: {detail}")
+        self.code = code
+        self.detail = detail
+
+
+def utf16_code_unit_key(text: str) -> tuple[int, ...]:
+    """Chave de ordenação RFC 8785 §3.2.3 por unidades UTF-16 unsigned (big-endian)."""
+    raw = text.encode("utf-16-be")
+    return tuple(int.from_bytes(raw[i : i + 2], "big") for i in range(0, len(raw), 2))
+
+
+def check_nfc(text: str, path: str) -> None:
+    """Rejeita fail-closed qualquer string fora de Unicode NFC (nunca auto-normaliza)."""
+    if not unicodedata.is_normalized("NFC", text):
+        raise C14nRejectionError("REJECTED_NON_NFC_STRING", f"string fora de NFC em '{path}'")
+
+
+class StrictAosJsonParser:
+    """Parser JSON lexical estrito fail-closed para `AOS-JSON-C14N-1`."""
+
+    def __init__(self, src: str) -> None:
+        self.src = src
+        self.length = len(src)
+        self.pos = 0
+
+    def skip_ws(self) -> None:
+        while self.pos < self.length and self.src[self.pos] in " \t\r\n":
+            self.pos += 1
+
+    def parse(self, require_root_object: bool = True) -> Any:
+        self.skip_ws()
+        if self.pos >= self.length:
+            raise C14nRejectionError("REJECTED_EMPTY_INPUT", "entrada JSON vazia")
+        val = self._parse_value("$", 0)
+        self.skip_ws()
+        if self.pos < self.length:
+            raise C14nRejectionError(
+                "REJECTED_TRAILING_DATA", f"dados excedentes na posição {self.pos}"
+            )
+        if require_root_object and not isinstance(val, dict):
+            raise C14nRejectionError("REJECTED_ROOT_MUST_BE_OBJECT", "raiz deve ser objeto JSON")
+        return val
+
+    def _parse_value(self, path: str, depth: int) -> Any:
+        if depth > 64:
+            raise C14nRejectionError("REJECTED_MAX_DEPTH_EXCEEDED", "profundidade > 64")
+        self.skip_ws()
+        if self.pos >= self.length:
+            raise C14nRejectionError("REJECTED_JSON_SYNTAX", "fim inesperado da entrada")
+        ch = self.src[self.pos]
+        if ch == "{":
+            return self._parse_object(path, depth + 1)
+        if ch == "[":
+            return self._parse_array(path, depth + 1)
+        if ch == '"':
+            return self._parse_string(path)
+        if self.src.startswith("true", self.pos):
+            self.pos += 4
+            return True
+        if self.src.startswith("false", self.pos):
+            self.pos += 5
+            return False
+        if self.src.startswith("null", self.pos):
+            self.pos += 4
+            return None
+        if self.src.startswith("NaN", self.pos) or self.src.startswith("Infinity", self.pos):
+            raise C14nRejectionError("REJECTED_NON_FINITE_NUMBER", f"literal não finito em {path}")
+        if ch == "-" or ("0" <= ch <= "9"):
+            return self._parse_number(path)
+        raise C14nRejectionError("REJECTED_JSON_SYNTAX", f"caractere inesperado '{ch}'")
+
+    def _parse_object(self, path: str, depth: int) -> dict[str, Any]:
+        self.pos += 1
+        self.skip_ws()
+        out: dict[str, Any] = {}
+        if self.pos < self.length and self.src[self.pos] == "}":
+            self.pos += 1
+            return out
+        while True:
+            self.skip_ws()
+            if self.pos >= self.length or self.src[self.pos] != '"':
+                raise C14nRejectionError("REJECTED_JSON_SYNTAX", "esperada chave string")
+            key = self._parse_string(path)
+            if key in out:
+                raise C14nRejectionError("REJECTED_DUPLICATE_KEY", f"chave duplicada '{key}'")
+            self.skip_ws()
+            if self.pos >= self.length or self.src[self.pos] != ":":
+                raise C14nRejectionError("REJECTED_JSON_SYNTAX", "esperado ':'")
+            self.pos += 1
+            child_path = f"$.{key}" if path == "$" else f"{path}.{key}"
+            out[key] = self._parse_value(child_path, depth)
+            self.skip_ws()
+            if self.pos >= self.length:
+                raise C14nRejectionError("REJECTED_JSON_SYNTAX", "objeto não terminado")
+            if self.src[self.pos] == ",":
+                self.pos += 1
+                continue
+            if self.src[self.pos] == "}":
+                self.pos += 1
+                return out
+            raise C14nRejectionError("REJECTED_JSON_SYNTAX", "esperado ',' ou '}'")
+
+    def _parse_array(self, path: str, depth: int) -> list[Any]:
+        self.pos += 1
+        self.skip_ws()
+        out: list[Any] = []
+        if self.pos < self.length and self.src[self.pos] == "]":
+            self.pos += 1
+            return out
+        idx = 0
+        while True:
+            out.append(self._parse_value(f"{path}[{idx}]", depth))
+            idx += 1
+            self.skip_ws()
+            if self.pos >= self.length:
+                raise C14nRejectionError("REJECTED_JSON_SYNTAX", "array não terminado")
+            if self.src[self.pos] == ",":
+                self.pos += 1
+                continue
+            if self.src[self.pos] == "]":
+                self.pos += 1
+                return out
+            raise C14nRejectionError("REJECTED_JSON_SYNTAX", "esperado ',' ou ']'")
+
+    def _parse_string(self, path: str) -> str:
+        self.pos += 1
+        chars: list[str] = []
+        while self.pos < self.length:
+            ch = self.src[self.pos]
+            if ch == '"':
+                self.pos += 1
+                result = "".join(chars)
+                check_nfc(result, path)
+                return result
+            if ch == "\\":
+                self.pos += 1
+                if self.pos >= self.length:
+                    raise C14nRejectionError("REJECTED_JSON_SYNTAX", "escape truncado")
+                esc = self.src[self.pos]
+                self.pos += 1
+                simple = {
+                    '"': '"',
+                    "\\": "\\",
+                    "/": "/",
+                    "b": "\b",
+                    "f": "\f",
+                    "n": "\n",
+                    "r": "\r",
+                    "t": "\t",
+                }
+                if esc in simple:
+                    chars.append(simple[esc])
+                elif esc == "u":
+                    unit = self._parse_hex4()
+                    if 0xD800 <= unit <= 0xDBFF:
+                        if not self.src.startswith("\\u", self.pos):
+                            raise C14nRejectionError(
+                                "REJECTED_LONE_SURROGATE", f"high surrogate isolado U+{unit:04X}"
+                            )
+                        self.pos += 2
+                        low = self._parse_hex4()
+                        if not (0xDC00 <= low <= 0xDFFF):
+                            raise C14nRejectionError(
+                                "REJECTED_LONE_SURROGATE", f"low surrogate inválido U+{low:04X}"
+                            )
+                        scalar = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)
+                        chars.append(chr(scalar))
+                    elif 0xDC00 <= unit <= 0xDFFF:
+                        raise C14nRejectionError(
+                            "REJECTED_LONE_SURROGATE", f"low surrogate isolado U+{unit:04X}"
+                        )
+                    else:
+                        chars.append(chr(unit))
+                else:
+                    raise C14nRejectionError("REJECTED_JSON_SYNTAX", f"escape inválido '\\{esc}'")
+            elif ord(ch) <= 0x1F:
+                raise C14nRejectionError("REJECTED_JSON_SYNTAX", "caractere de controle sem escape")
+            else:
+                chars.append(ch)
+                self.pos += 1
+        raise C14nRejectionError("REJECTED_JSON_SYNTAX", "string não terminada")
+
+    def _parse_hex4(self) -> int:
+        if self.pos + 4 > self.length:
+            raise C14nRejectionError("REJECTED_JSON_SYNTAX", "escape \\uXXXX truncado")
+        chunk = self.src[self.pos : self.pos + 4]
+        try:
+            val = int(chunk, 16)
+        except ValueError as err:
+            raise C14nRejectionError("REJECTED_JSON_SYNTAX", f"hex inválido '{chunk}'") from err
+        self.pos += 4
+        return val
+
+    def _parse_number(self, path: str) -> int:
+        start = self.pos
+        if self.src.startswith("-NaN", start) or self.src.startswith("-Infinity", start):
+            raise C14nRejectionError("REJECTED_NON_FINITE_NUMBER", f"literal não finito em {path}")
+        while self.pos < self.length and self.src[self.pos] in "-+0123456789.eE":
+            self.pos += 1
+        token = self.src[start : self.pos]
+        if token.startswith("-"):
+            raise C14nRejectionError(
+                "REJECTED_NEGATIVE_OR_NEG_ZERO", f"negativo/-0 proibido em {path}: {token}"
+            )
+        if "." in token or "e" in token or "E" in token:
+            raise C14nRejectionError(
+                "REJECTED_FLOAT_OR_EXPONENT", f"decimal/expoente proibido em {path}: {token}"
+            )
+        if len(token) > 1 and token.startswith("0"):
+            raise C14nRejectionError(
+                "REJECTED_LEADING_ZERO_NUMBER", f"zero à esquerda proibido em {path}: {token}"
+            )
+        if not token.isdigit():
+            raise C14nRejectionError("REJECTED_JSON_SYNTAX", f"token numérico inválido '{token}'")
+        val = int(token)
+        if val > SAFE_UINT_MAX:
+            raise C14nRejectionError(
+                "REJECTED_INTEGER_OUT_OF_SAFE_RANGE", f"inteiro > 2^53-1 em {path}: {token}"
+            )
+        return val
+
+
+def serialize_jcs_string(value: str) -> str:
+    """Serializa uma string JSON conforme RFC 8785 §3.2.2.2."""
+    out = ['"']
+    for ch in value:
+        code = ord(ch)
+        if ch == '"':
+            out.append('\\"')
+        elif ch == "\\":
+            out.append("\\\\")
+        elif code == 0x08:
+            out.append("\\b")
+        elif code == 0x09:
+            out.append("\\t")
+        elif code == 0x0A:
+            out.append("\\n")
+        elif code == 0x0C:
+            out.append("\\f")
+        elif code == 0x0D:
+            out.append("\\r")
+        elif code < 0x20:
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def serialize_jcs(value: Any) -> str:
+    """Serializa recursivamente para RFC 8785 JCS no domínio permitido por `AOS-JSON-C14N-1`."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return serialize_jcs_string(value)
+    if isinstance(value, list):
+        return "[" + ",".join(serialize_jcs(item) for item in value) + "]"
+    if isinstance(value, dict):
+        sorted_keys = sorted(value.keys(), key=utf16_code_unit_key)
+        parts = [f"{serialize_jcs_string(k)}:{serialize_jcs(value[k])}" for k in sorted_keys]
+        return "{" + ",".join(parts) + "}"
+    raise C14nRejectionError(
+        "REJECTED_CANONICALIZATION_FAILURE", f"tipo não suportado: {type(value)}"
+    )
+
+
+def project_arrays(
+    value: Any,
+    segments: list[str],
+    set_string_pointers: set[str],
+    set_catalog_pointers: dict[str, str],
+) -> Any:
+    """Aplica projeção canônica de arrays (conjuntos vs. sequências) com rejeição de duplicatas."""
+    if isinstance(value, dict):
+        return {
+            k: project_arrays(v, [*segments, k], set_string_pointers, set_catalog_pointers)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        projected = [
+            project_arrays(item, [*segments, str(i)], set_string_pointers, set_catalog_pointers)
+            for i, item in enumerate(value)
+        ]
+        pointer = "" if not segments else "/" + "/".join(segments)
+        wildcard = (
+            "" if not segments else "/" + "/".join("*" if s.isdigit() else s for s in segments)
+        )
+        if pointer in set_string_pointers or wildcard in set_string_pointers:
+            seen: set[str] = set()
+            for item in projected:
+                if not isinstance(item, str):
+                    raise C14nRejectionError(
+                        "REJECTED_INVALID_SET_ELEMENT", f"elemento não string em {pointer}"
+                    )
+                if item in seen:
+                    raise C14nRejectionError(
+                        "REJECTED_DUPLICATE_SET_MEMBER", f"duplicata '{item}' em {pointer}"
+                    )
+                seen.add(item)
+            projected.sort(key=utf16_code_unit_key)
+        elif pointer in set_catalog_pointers or wildcard in set_catalog_pointers:
+            key_field = set_catalog_pointers.get(pointer) or set_catalog_pointers[wildcard]
+            seen_keys: set[str] = set()
+            for item in projected:
+                if not isinstance(item, dict) or not isinstance(item.get(key_field), str):
+                    raise C14nRejectionError(
+                        "REJECTED_INVALID_SET_ELEMENT",
+                        f"elemento de catálogo inválido em {pointer} (chave '{key_field}')",
+                    )
+                kval = item[key_field]
+                if kval in seen_keys:
+                    raise C14nRejectionError(
+                        "REJECTED_DUPLICATE_SET_MEMBER", f"chave duplicada '{kval}' em {pointer}"
+                    )
+                seen_keys.add(kval)
+            projected.sort(key=lambda item: utf16_code_unit_key(item[key_field]))
+        return projected
+    return value
+
+
+def canonicalize_aos_json_c14n_1(
+    raw_bytes: bytes,
+    *,
+    require_root_object: bool = True,
+    reject_envelope_fields: bool = True,
+    set_string_pointers: set[str] | None = None,
+    set_catalog_pointers: dict[str, str] | None = None,
+) -> tuple[bytes, str]:
+    """Executa o pipeline completo `AOS-JSON-C14N-1` em Python independente."""
+    try:
+        text = raw_bytes.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as err:
+        raise C14nRejectionError("REJECTED_INVALID_UTF8", str(err)) from err
+    if text.startswith("\ufeff"):
+        raise C14nRejectionError("REJECTED_UTF8_BOM", "BOM UTF-8 proibido")
+    parsed = StrictAosJsonParser(text).parse(require_root_object=require_root_object)
+    if reject_envelope_fields and isinstance(parsed, dict):
+        for field in FORBIDDEN_ENVELOPE_FIELDS:
+            if field in parsed:
+                raise C14nRejectionError(
+                    "REJECTED_ENVELOPE_FIELD_IN_PAYLOAD", f"campo '{field}' proibido no payload"
+                )
+    projected = project_arrays(
+        parsed,
+        [],
+        set_string_pointers or set(),
+        set_catalog_pointers or {},
+    )
+    canon_bytes = serialize_jcs(projected).encode("utf-8")
+    digest_hex = hashlib.sha256(canon_bytes).hexdigest()
+    return canon_bytes, digest_hex
+
+
+def build_signature_preimage(
+    domain: bytes, profile: str, contract_version: bytes, payload_digest: bytes
+) -> bytes:
+    """Constrói o preimage binário normativo de assinatura sob `AOS-JSON-C14N-1`."""
+    if profile not in ALLOWED_PROFILES:
+        raise C14nRejectionError(
+            "REJECTED_UNKNOWN_SIGNATURE_PROFILE", f"perfil desconhecido '{profile}'"
+        )
+    if len(payload_digest) != 32:
+        raise C14nRejectionError("REJECTED_INVALID_PREIMAGE_FIELD", "digest deve ter 32 bytes")
+    profile_bytes = profile.encode("ascii")
+    return (
+        PREIMAGE_MAGIC
+        + len(domain).to_bytes(2, "big")
+        + domain
+        + len(profile_bytes).to_bytes(2, "big")
+        + profile_bytes
+        + len(contract_version).to_bytes(2, "big")
+        + contract_version
+        + payload_digest
+    )
+
+
+def require_equal(label: str, actual: Any, expected: Any) -> None:
+    """Compara dois valores de forma fail-closed (sem uso de `assert`)."""
+    if actual != expected:
+        raise RuntimeError(f"FALHA_PARIDADE [{label}]: esperado={expected!r}, obtido={actual!r}")
+
+
+def verify_all(repo_root: Path) -> None:
+    """Executa a suíte completa de verificação independente e paridade diferencial."""
+    profile_path = repo_root / "docs/contracts/AOS-JSON-C14N-1-PROFILE.json"
+    registry_path = repo_root / "docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json"
+
+    profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+
+    # 1. Vetores C14N-V01..C14N-V08
+    vectors = profile["reference_vectors"]
+    for vid in (
+        "C14N-V01",
+        "C14N-V02",
+        "C14N-V03",
+        "C14N-V04",
+        "C14N-V05",
+        "C14N-V06",
+        "C14N-V07",
+        "C14N-V08",
+    ):
+        entry = vectors[vid]
+        set_str = {entry["set_pointer"]} if "set_pointer" in entry else set()
+        set_cat = (
+            {entry["catalog_pointer"]: entry["catalog_sort_key"]}
+            if "catalog_pointer" in entry
+            else {}
+        )
+        require_obj = vid != "C14N-V08"
+        canon_bytes, sha = canonicalize_aos_json_c14n_1(
+            entry["input_json"].encode("utf-8"),
+            require_root_object=require_obj,
+            set_string_pointers=set_str,
+            set_catalog_pointers=set_cat,
+        )
+        require_equal(f"{vid}.utf8", canon_bytes.decode("utf-8"), entry["canonical_utf8"])
+        require_equal(f"{vid}.sha256", sha, entry["sha256"])
+
+    # 2. Rejeição fail-closed de entradas não-NFC, duplicatas, floats, -0, inteiros > 2^53-1
+    negative_cases = [
+        ("C14N-V04-non-nfc", '{"s":"e\u0301"}'.encode(), "REJECTED_NON_NFC_STRING"),
+        (
+            "C14N-T03-dup-escape",
+            rb'{"adapter_id":"A","\u0061dapter_id":"B"}',
+            "REJECTED_DUPLICATE_KEY",
+        ),
+        ("C14N-T05-utf8", b"{\xff}", "REJECTED_INVALID_UTF8"),
+        ("C14N-T05-bom", "\ufeff{}".encode(), "REJECTED_UTF8_BOM"),
+        ("C14N-T06-surrogate", rb'{"s":"\uD800"}', "REJECTED_LONE_SURROGATE"),
+        ("C14N-T07-unsafe-int", rb'{"n":9007199254740992}', "REJECTED_INTEGER_OUT_OF_SAFE_RANGE"),
+        ("C14N-T08-float", rb'{"n":1.0}', "REJECTED_FLOAT_OR_EXPONENT"),
+        ("C14N-T09-exp", rb'{"n":1e3}', "REJECTED_FLOAT_OR_EXPONENT"),
+        ("C14N-T10-neg0", rb'{"n":-0}', "REJECTED_NEGATIVE_OR_NEG_ZERO"),
+        (
+            "C14N-T21-envelope",
+            rb'{"integrity":{"signature":"x"}}',
+            "REJECTED_ENVELOPE_FIELD_IN_PAYLOAD",
+        ),
+    ]
+    for case_id, payload, expected_code in negative_cases:
+        try:
+            canonicalize_aos_json_c14n_1(payload)
+        except C14nRejectionError as err:
+            require_equal(f"{case_id}.code", err.code, expected_code)
+        else:
+            raise RuntimeError(f"FALHA_FAIL_CLOSED [{case_id}]: entrada inválida foi aceita")
+
+    # 3. Preimage de 103 bytes + vetores criptográficos ED25519 / ML_DSA_65 / HYBRID
+    v01_digest = bytes.fromhex(vectors["C14N-V01"]["sha256"])
+    preimage_103 = build_signature_preimage(
+        MANIFEST_DOMAIN, "ED25519", CONTRACT_VERSION, v01_digest
+    )
+    require_equal("preimage_103.len", len(preimage_103), 103)
+    require_equal(
+        "preimage_103.hex",
+        preimage_103.hex(),
+        profile["preimage_103b_reference_vector"]["preimage_hex"],
+    )
+    require_equal(
+        "preimage_103.sha256",
+        hashlib.sha256(preimage_103).hexdigest(),
+        REF_PREIMAGE_103B_SHA256,
+    )
+
+    crypto_vecs = profile["cryptographic_vectors"]
+    # ED25519 (verificação independente de assinatura RFC 8032 via cryptography)
+    ed_vec = crypto_vecs["ED25519"]
+    ed_sk = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(ed_vec["ed25519_seed_hex"]))
+    ed_pk = ed_sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    ed_sig = ed_sk.sign(preimage_103)
+    require_equal("ED25519.pk", ed_pk.hex(), ed_vec["ed25519_public_key_hex"])
+    require_equal("ED25519.sig", ed_sig.hex(), ed_vec["ed25519_signature_hex"])
+    Ed25519PublicKey.from_public_bytes(ed_pk).verify(ed_sig, preimage_103)
+
+    # ML_DSA_65 (paridade de framing 105B e metadados de tamanho FIPS 204)
+    mldsa_vec = crypto_vecs["ML_DSA_65"]
+    preimage_105 = build_signature_preimage(
+        MANIFEST_DOMAIN, "ML_DSA_65", CONTRACT_VERSION, v01_digest
+    )
+    require_equal("ML_DSA_65.len", len(preimage_105), 105)
+    require_equal("ML_DSA_65.hex", preimage_105.hex(), mldsa_vec["preimage_hex"])
+    require_equal(
+        "ML_DSA_65.sha256", hashlib.sha256(preimage_105).hexdigest(), mldsa_vec["preimage_sha256"]
+    )
+    require_equal("ML_DSA_65.pk_len", mldsa_vec["ml_dsa_65_public_key_bytes"], 1952)
+    require_equal("ML_DSA_65.sig_len", mldsa_vec["ml_dsa_65_signature_bytes"], 3309)
+
+    # HYBRID_ED25519_ML_DSA_65 (framing 120B + assinatura Ed25519 independente)
+    hyb_vec = crypto_vecs["HYBRID_ED25519_ML_DSA_65"]
+    preimage_120 = build_signature_preimage(
+        MANIFEST_DOMAIN, "HYBRID_ED25519_ML_DSA_65", CONTRACT_VERSION, v01_digest
+    )
+    require_equal("HYBRID.len", len(preimage_120), 120)
+    require_equal("HYBRID.hex", preimage_120.hex(), hyb_vec["preimage_hex"])
+    require_equal(
+        "HYBRID.sha256", hashlib.sha256(preimage_120).hexdigest(), hyb_vec["preimage_sha256"]
+    )
+    hyb_ed_sig = ed_sk.sign(preimage_120)
+    require_equal("HYBRID.ed25519_sig", hyb_ed_sig.hex(), hyb_vec["ed25519_signature_hex"])
+    Ed25519PublicKey.from_public_bytes(ed_pk).verify(hyb_ed_sig, preimage_120)
+
+    # 4. Extension Registry: valida namespace reverso e schema_digest JCS exato
+    for ns, ns_entry in registry["extensions"].items():
+        if not NAMESPACE_RE.match(ns):
+            raise RuntimeError(f"Namespace inválido no Extension Registry: '{ns}'")
+        for ver, ver_entry in ns_entry["versions"].items():
+            declared = ver_entry["schema_digest"]
+            if not SHA256_HEX_RE.match(declared):
+                raise RuntimeError(f"schema_digest inválido em {ns}@{ver}: '{declared}'")
+            schema_jcs = serialize_jcs(ver_entry["schema"]).encode("utf-8")
+            computed = hashlib.sha256(schema_jcs).hexdigest()
+            require_equal(f"registry.{ns}@{ver}.schema_digest", computed, declared)
+
+    print(
+        "OK: verificação independente Python AOS-JSON-C14N-1 concluída "
+        "(C14N-V01..V08, 10 testes negativos, preimages 103B/105B/120B, "
+        "ED25519 RFC 8032, metadados ML-DSA-65/Híbrido e Extension Registry)."
+    )
+
+
+def main() -> int:
+    repo_root = Path(__file__).resolve().parents[2]
+    try:
+        verify_all(repo_root)
+    except Exception as exc:
+        print(f"ERRO_FAIL_CLOSED: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

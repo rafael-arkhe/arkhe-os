@@ -240,18 +240,72 @@
     "preimage_hex": "414f532d5349472d505245494d4147452d563100002141524b48452d4f533a414f532d5543462d414441505445522d4d414e49464553540007454432353531390005302e312e3044136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
     "preimage_sha256_aux_checksum": "cca18e5dc552277ff5770eccaa3a3d87229006c698d8ab76466fece4e1565d6e"
   },
+  "cryptographic_vectors": {
+    "deterministic_test_seeds_note": "Sementes determinísticas exclusivas para vetores de conformidade reproduzíveis (nunca usar em produção).",
+    "ED25519": {
+      "signature_profile": "ED25519",
+      "payload_vector_ref": "C14N-V01",
+      "preimage_byte_length": 103,
+      "preimage_hex": "414f532d5349472d505245494d4147452d563100002141524b48452d4f533a414f532d5543462d414441505445522d4d414e49464553540007454432353531390005302e312e3044136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "preimage_sha256": "cca18e5dc552277ff5770eccaa3a3d87229006c698d8ab76466fece4e1565d6e",
+      "ed25519_seed_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+      "ed25519_public_key_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+      "ed25519_signature_hex": "71dadcae102b88165559c9365788d8b62676281d646f6b7e4045a6adfe6f8872c5da5fa3051ec18e241a3b00fe0d0d9de9d6e6fcfefda45047f4b943e1c4a20a",
+      "verified_implementations": [
+        "rust:ed25519-dalek@3.0.0",
+        "python:cryptography.hazmat.primitives.asymmetric.ed25519"
+      ]
+    },
+    "ML_DSA_65": {
+      "signature_profile": "ML_DSA_65",
+      "payload_vector_ref": "C14N-V01",
+      "fips204_context_ascii": "ARKHE-OS:AOS-UCF-ADAPTER-MANIFEST:v0.1.0",
+      "preimage_byte_length": 105,
+      "preimage_hex": "414f532d5349472d505245494d4147452d563100002141524b48452d4f533a414f532d5543462d414441505445522d4d414e494645535400094d4c5f4453415f36350005302e312e3044136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "preimage_sha256": "df2231e04856db85808446ce2da351bae9d9b74d0c1f7da2bd5ce8d5ff80508e",
+      "ml_dsa_65_seed_hex": "2222222222222222222222222222222222222222222222222222222222222222",
+      "ml_dsa_65_public_key_bytes": 1952,
+      "ml_dsa_65_public_key_sha256": "c1f4a9647ca87f13ac5d2fb8cfaa4d3c40f89793171e13cd2130c1c44efbc19f",
+      "ml_dsa_65_signature_bytes": 3309,
+      "ml_dsa_65_signature_sha256": "fd81d5c654ed04c3dc4e7cdff4e893e10f8c6e69d1c154a7c02f75d04a86edfa",
+      "verified_implementations": [
+        "rust:arkhe-pqc-core@0.2.0(fips204@0.4.6)"
+      ]
+    },
+    "HYBRID_ED25519_ML_DSA_65": {
+      "signature_profile": "HYBRID_ED25519_ML_DSA_65",
+      "payload_vector_ref": "C14N-V01",
+      "fips204_context_ascii": "ARKHE-OS:AOS-UCF-ADAPTER-MANIFEST:v0.1.0",
+      "acceptance_policy": "BOTH_SIGNATURES_REQUIRED_FAIL_CLOSED",
+      "preimage_byte_length": 120,
+      "preimage_hex": "414f532d5349472d505245494d4147452d563100002141524b48452d4f533a414f532d5543462d414441505445522d4d414e494645535400184859425249445f454432353531395f4d4c5f4453415f36350005302e312e3044136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "preimage_sha256": "0721a8d035ed4f2ed0e3ac0f1358330e2135dfd0e4da01dcee18f08b46aa1018",
+      "ed25519_seed_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+      "ed25519_public_key_hex": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+      "ed25519_signature_hex": "f3e3ebf086d8cce2a48040d7aab40e1465ff9db888fb40bc4b43ecda86fada3c9eecec5a7fcbe6f689c06ddd6e38f1c0c4e4d087f334e8ac52a547dba0c2de00",
+      "ml_dsa_65_seed_hex": "2222222222222222222222222222222222222222222222222222222222222222",
+      "ml_dsa_65_public_key_bytes": 1952,
+      "ml_dsa_65_public_key_sha256": "c1f4a9647ca87f13ac5d2fb8cfaa4d3c40f89793171e13cd2130c1c44efbc19f",
+      "ml_dsa_65_signature_bytes": 3309,
+      "ml_dsa_65_signature_sha256": "e678a27a01d9299240413b543f239ce2c7fa87b1c9465d3b032db390e788aeb1",
+      "verified_implementations": [
+        "rust:ed25519-dalek@3.0.0+arkhe-pqc-core@0.2.0",
+        "python:cryptography(ed25519)+framing-digest-parity"
+      ]
+    }
+  },
   "blockers_status": {
-    "C14N-B01": {"status": "SPECIFIED_PINNED", "summary": "Unicode 18.0.0 NFC pinado (unicode-normalization 0.1.26, SHA-256 auditado)."},
-    "C14N-B02": {"status": "RECONCILED", "summary": "Lista completa de JSON Pointers de arrays (incluindo /identity_profiles/*/evidence_refs)."},
-    "C14N-B03": {"status": "SPECIFIED", "summary": "Extension Registry formalizado em docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json."},
-    "C14N-B04": {"status": "SPECIFIED", "summary": "Domínio numérico inteiro seguro [0..2^53-1] com gramática lexical estrita."},
-    "C14N-B05": {"status": "PENDING_IMPLEMENTATION", "summary": "Aguardando módulo Rust fail-closed e suíte de conformidade RFC 8785."},
-    "C14N-B06": {"status": "PENDING_IMPLEMENTATION", "summary": "Aguardando implementação e verificação independente do preimage de 103 bytes."},
-    "C14N-B07": {"status": "PENDING_VECTORS", "summary": "Aguardando vetor determinístico Ed25519 sobre o preimage de 103 bytes."},
-    "C14N-B08": {"status": "PENDING_VECTORS", "summary": "Aguardando vetor determinístico ML-DSA-65 (FIPS 204) sobre o preimage."},
-    "C14N-B09": {"status": "PENDING_VECTORS", "summary": "Aguardando vetor e política fail-closed do perfil híbrido ED25519 + ML-DSA-65."},
-    "C14N-B10": {"status": "PENDING_CROSS_LANGUAGE", "summary": "Aguardando paridade diferencial bit-a-bit Rust vs Python."},
-    "C14N-B11": {"status": "RECONCILED", "summary": "Enum signature_profile fechado (ED25519, ML_DSA_65, HYBRID_ED25519_ML_DSA_65) e referências externas reconciliadas."},
-    "C14N-B12": {"status": "BLOCKED_UNTIL_B01_B11_CLOSED", "summary": "Geração de fixtures permanece bloqueada até o fechamento verificado de C14N-B01..B11."}
+    "C14N-B01": {"status": "CLOSED_VERIFIED", "summary": "Unicode 18.0.0 NFC pinado (unicode-normalization 0.1.26, asserção em tempo de compilação e SHA-256 auditado)."},
+    "C14N-B02": {"status": "CLOSED_VERIFIED", "summary": "Lista completa de JSON Pointers de arrays reconciliada (incluindo /identity_profiles/*/evidence_refs) e testada."},
+    "C14N-B03": {"status": "CLOSED_VERIFIED", "summary": "Extension Registry formalizado em docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json e validado fail-closed."},
+    "C14N-B04": {"status": "CLOSED_VERIFIED", "summary": "Domínio numérico inteiro seguro [0..2^53-1] com gramática lexical estrita verificado em Rust e Python."},
+    "C14N-B05": {"status": "CLOSED_VERIFIED", "summary": "Conformidade RFC 8785 (JCS) no domínio permitido validada via aos_json_c14n_1.rs e C14N-V01..V08."},
+    "C14N-B06": {"status": "CLOSED_VERIFIED", "summary": "Framing binário de 103 bytes verificado independentemente em Rust e Python (SHA-256 cca18e5d...)."},
+    "C14N-B07": {"status": "CLOSED_VERIFIED", "summary": "Vetor determinístico Ed25519 sobre o preimage de 103 bytes reproduzido bit-a-bit em Rust e Python."},
+    "C14N-B08": {"status": "CLOSED_VERIFIED", "summary": "Vetor determinístico ML-DSA-65 (FIPS 204) sobre preimage de 105 bytes verificado em Rust (arkhe-pqc-core)."},
+    "C14N-B09": {"status": "CLOSED_VERIFIED", "summary": "Vetor e política fail-closed do perfil híbrido ED25519 + ML-DSA-65 (120 bytes) verificados (C14N-T20)."},
+    "C14N-B10": {"status": "CLOSED_VERIFIED", "summary": "Paridade diferencial bit-a-bit Rust vs Python verificada via tools/scripts/verify_aos_json_c14n_1.py."},
+    "C14N-B11": {"status": "CLOSED_VERIFIED", "summary": "Enum fechado signature_profile (ED25519, ML_DSA_65, HYBRID_ED25519_ML_DSA_65) e referências reconciliados."},
+    "C14N-B12": {"status": "UNLOCKED_FIXTURE_GENERATION_AUTHORIZED", "summary": "Bloqueio removido após fechamento verificado de C14N-B01..B11 em Rust e Python."}
   }
 }

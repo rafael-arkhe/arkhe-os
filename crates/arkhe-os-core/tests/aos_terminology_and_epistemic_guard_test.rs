@@ -5952,7 +5952,65 @@ fn test_arkhe_polyglot_cbor_corpus_v0_1_integrity_and_governance() {
         "conjunto de arquivos .cbor em disco deve coincidir exatamente com manifest.json"
     );
 
-    // 4. Correção normativa obrigatória CBOR-N018 em manifest.json, error-registry.json e traceability.json.
+    // 4. Correções normativas obrigatórias CBOR-N002 (subperfil AOS-CBOR-C14N-1) e CBOR-N018 em manifest.json, error-registry.json e traceability.json.
+    assert_eq!(
+        manifest
+            .pointer("/normative_amendments/CBOR-N002/subprofile")
+            .and_then(Value::as_str),
+        Some("AOS-CBOR-C14N-1"),
+        "CBOR-N002 deve ser marcado explicitamente no subperfil AOS-CBOR-C14N-1"
+    );
+    assert_eq!(
+        manifest
+            .pointer("/normative_amendments/CBOR-N002/map_key_policy")
+            .and_then(Value::as_str),
+        Some("int_only")
+    );
+    let cbor_n002_fx = fixtures
+        .iter()
+        .find(|fx| fx.get("id").and_then(Value::as_str) == Some("CBOR-N002"))
+        .expect("CBOR-N002 deve existir no manifesto");
+    assert_eq!(
+        cbor_n002_fx.get("subprofile").and_then(Value::as_str),
+        Some("AOS-CBOR-C14N-1")
+    );
+    assert_eq!(
+        cbor_n002_fx.get("map_key_policy").and_then(Value::as_str),
+        Some("int_only")
+    );
+
+    let flat_corpus_path = root.join("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json");
+    let flat_corpus = read_json_file(&flat_corpus_path);
+    assert_eq!(
+        flat_corpus
+            .get("vector_id_namespace")
+            .and_then(Value::as_str),
+        Some("POLY-CBOR-*"),
+        "JSON plano legado deve usar namespace POLY-CBOR-*"
+    );
+    let mut flat_ids = BTreeSet::new();
+    for key in ["cbor_positive_vectors", "cbor_negative_vectors"] {
+        for item in flat_corpus
+            .get(key)
+            .and_then(Value::as_array)
+            .expect("array de vetores no JSON plano legado")
+        {
+            let vid = item
+                .get("id")
+                .and_then(Value::as_str)
+                .expect("id obrigatório no JSON plano legado");
+            assert!(
+                vid.starts_with("POLY-CBOR-"),
+                "vetor do JSON plano legado deve usar prefixo POLY-CBOR-*: {vid}"
+            );
+            flat_ids.insert(vid.to_string());
+        }
+    }
+    assert!(
+        positive_ids.is_disjoint(&flat_ids) && negative_ids.is_disjoint(&flat_ids),
+        "namespaces de IDs entre pacote de 34 fixtures e JSON plano legado devem ser disjuntos"
+    );
+
     let (n018_code, n018_layer) = manifest_neg_layers
         .get("CBOR-N018")
         .expect("CBOR-N018 deve existir no manifesto");

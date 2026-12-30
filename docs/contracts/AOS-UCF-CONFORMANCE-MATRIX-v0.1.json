@@ -586,8 +586,8 @@
       "fault_injection": "Envio de JSON com chave duplicada na fronteira MCP e CBOR com float em campo de autoridade.",
       "expected_fail_closed_outcome": "REJECTED_NON_CANONICAL_PAYLOAD",
       "invariants_tested": ["UCF-I17", "UCF-AI-I12"],
-      "executable_test_status": "SPECIFIED_CONTRACT",
-      "test_ref": "crates/arkhe-ai-mcp/tests/ucf_p10_boundary_invariants_test.rs"
+      "executable_test_status": "IMPLEMENTED_DETERMINISTIC",
+      "test_ref": "crates/arkhe-usf/tests/ucf_chaos_ct001_ct012_contract_test.rs::ct002_to_ct004_and_ct013_to_ct019_fail_closed_conformance"
     },
     {
       "id": "CT-019",

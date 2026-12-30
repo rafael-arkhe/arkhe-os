@@ -1,31 +1,33 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
-  "title": "AGI-GO-RESOURCE-GOVERNANCE-001 — Contrato Normativo de Governança de Recursos por Linhagem e Isolamento",
-  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) para governança de recursos de agentes sob plano de controle Go desacoplado de inferência (D-001/D-002), impondo conservação linear de orçamento por linhagem (AGI-GO-I05), isolamento estrito entre agentes (AGI-GO-I03, M22) e contenção determinística fail-closed (M23/M27). Composição por referência imutável com AOS-RESOURCE-001 e AOS-AUTH-001. Trava normativa preservada: epistemic_status=SPECIFIED, implementation_lock=NOT_AUTHORIZED, zero código Go autorizado.",
+  "title": "AGI-GO-RESOURCE-GOVERNANCE-001 — Contrato de Conservação de Orçamento por Linhagem (AGI-GO-I05)",
+  "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12, v0.1.0) que fecha exclusivamente a conservação de orçamento por linhagem (AGI-GO-I05 / B_descendentes <= B_linhagem), compondo por referência imutável com AOS-RESOURCE-001, AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 sem mutar o baseline. Parâmetros de isolamento de sandbox de agentes (AGI-GO-I03/M22) permanecem explicitamente diferidos para a emenda v0.2.",
   "x-aos-contract": {
     "contract_id": "AGI-GO-RESOURCE-GOVERNANCE-001",
     "version": "0.1.0",
-    "epistemic_status": "SPECIFIED",
-    "implementation_lock": "NOT_AUTHORIZED",
-    "go_code_authorized": false,
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
     "invariants": [
+      "AGI-GO-I05",
+      "ASI-I03",
+      "UCF-I08",
+      "UCF-I09"
+    ],
+    "deferred_to_v0_2": [
       "AGI-GO-I03",
-      "AGI-GO-I05"
+      "M22"
     ],
-    "decisions": [
-      "D-001",
-      "D-002"
-    ],
-    "modules": [
-      "M22",
-      "M23",
-      "M27"
-    ],
-    "lineage_conservation_rule": "self_usage + descendants_allocated_sum <= allocated_budget",
+    "deferred_scope_note": "Parâmetros de isolamento de sandbox de agentes (AGI-GO-I03/M22) ficam explicitamente fora da v0.1.0 e diferidos para a emenda v0.2; campos prematuros de sandbox são rejeitados em modo fail-closed por additionalProperties: false.",
+    "budget_conservation_formula": "B_descendentes <= B_linhagem",
+    "enforcement_mode": "FAIL_CLOSED_DENY_ON_OVERFLOW",
+    "boundary_rule": "A v0.1.0 fecha estritamente a conservação de orçamento por linhagem (AGI-GO-I05) sem amplificação por delegação nem criação de agentes fora da contabilidade da linhagem; não muta AOS-RESOURCE-001, AOS-AUTH-001, AOS-EFFECT-001 nem AOS-RECOVERY-001.",
     "immutable_contract_refs": {
       "resource": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
-      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "intent": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json"
     }
   },
   "type": "object",
@@ -33,258 +35,361 @@
   "required": [
     "schema_version",
     "contract_id",
-    "epistemic_status",
-    "implementation_lock",
     "governance_policy_id",
-    "agent_id",
-    "lineage_budget",
-    "control_plane_go_bounds",
-    "inference_runtime_bounds",
-    "agent_isolation",
-    "on_budget_exceeded",
-    "immutable_contract_refs"
+    "lineage_id",
+    "root_agent_id",
+    "parent_agent_id",
+    "delegation_depth",
+    "max_delegation_depth",
+    "budget_conservation",
+    "sandbox_isolation_amendment",
+    "epistemic_local_equals_verified",
+    "implementation_lock",
+    "freeze_lock",
+    "resource_policy_ref",
+    "intent_record_ref",
+    "immutable_contract_refs",
+    "evidence_digest"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "agi.go.resource.governance.v1",
-      "description": "Versão fechada do contrato AGI-GO-RESOURCE-GOVERNANCE-001."
+      "const": "agi.go.resource_governance.v0.1",
+      "description": "Versão fechada v0.1 do contrato AGI-GO-RESOURCE-GOVERNANCE-001 (escopo exclusivo de conservação de orçamento por linhagem AGI-GO-I05)."
     },
     "contract_id": {
       "type": "string",
       "const": "AGI-GO-RESOURCE-GOVERNANCE-001",
-      "description": "Identificador normativo do contrato de governança de recursos por linhagem e isolamento."
-    },
-    "epistemic_status": {
-      "type": "string",
-      "const": "SPECIFIED",
-      "description": "Trava epistêmica normativa preservada até validação completa de portões de implementação."
-    },
-    "implementation_lock": {
-      "type": "string",
-      "const": "NOT_AUTHORIZED",
-      "description": "Trava de implementação preservada; nenhum código Go de produção está autorizado por este contrato."
+      "description": "Identificador normativo do contrato de governança de recursos por linhagem."
     },
     "governance_policy_id": {
       "type": "string",
       "minLength": 1,
       "pattern": ".*\\S.*",
-      "description": "Identificador único da política de governança de recursos aplicada à instância."
+      "description": "Identificador estável da política de conservação de orçamento por linhagem."
     },
-    "agent_id": {
+    "lineage_id": {
       "type": "string",
       "minLength": 1,
       "pattern": ".*\\S.*",
-      "description": "Identificador único do agente governado por esta alocação."
+      "description": "Identificador canônico da linhagem raiz à qual todo o orçamento agregado pertence."
     },
-    "lineage_budget": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Conservação linear de orçamento por linhagem (AGI-GO-I05): self_usage + descendants_allocated_sum <= allocated_budget, sem ampliação em delegação.",
-      "required": [
-        "lineage_root_id",
-        "parent_budget_id",
-        "allocated_budget",
-        "descendants_allocated_sum",
-        "self_usage",
-        "allow_delegation_budget_expansion",
-        "conservation_rule"
-      ],
-      "properties": {
-        "lineage_root_id": {
+    "root_agent_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador do agente raiz detentor do teto de orçamento B_linhagem."
+    },
+    "parent_agent_id": {
+      "oneOf": [
+        {
           "type": "string",
           "minLength": 1,
-          "pattern": ".*\\S.*",
-          "description": "Identificador estável da raiz da linhagem de delegação."
+          "pattern": ".*\\S.*"
         },
-        "parent_budget_id": {
-          "description": "Identificador do orçamento pai na linhagem, ou null quando o agente é a raiz da linhagem.",
-          "oneOf": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "string",
-              "minLength": 1,
-              "pattern": ".*\\S.*"
-            }
-          ]
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Identificador do agente pai na cadeia de delegação (null apenas na profundidade 0)."
+    },
+    "delegation_depth": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 64,
+      "description": "Profundidade atual da cadeia de delegação de orçamento na linhagem."
+    },
+    "max_delegation_depth": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 64,
+      "description": "Profundidade máxima autorizada para delegação de orçamento na linhagem."
+    },
+    "budget_conservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Registro determinístico da conservação de orçamento por linhagem (AGI-GO-I05: B_descendentes <= B_linhagem).",
+      "required": [
+        "invariant_id",
+        "formula",
+        "accounting_unit",
+        "lineage_budget_ceiling",
+        "parent_reserved_budget",
+        "descendants_allocated_budget",
+        "remaining_budget",
+        "allow_delegation_budget_expansion",
+        "allow_unaccounted_spawn",
+        "overflow_policy",
+        "verdict",
+        "denial_reasons",
+        "descendant_allocations"
+      ],
+      "properties": {
+        "invariant_id": {
+          "type": "string",
+          "const": "AGI-GO-I05",
+          "description": "Identificador do invariante normativo de conservação de orçamento por linhagem."
         },
-        "allocated_budget": {
+        "formula": {
+          "type": "string",
+          "const": "B_descendentes <= B_linhagem",
+          "description": "Fórmula canônica de conservação de orçamento por linhagem alinhada a ASI-I03."
+        },
+        "accounting_unit": {
+          "type": "string",
+          "enum": [
+            "COMPUTE_UNITS",
+            "TOKENS",
+            "CPU_MS",
+            "MEMORY_BYTES",
+            "WALL_CLOCK_MS"
+          ],
+          "description": "Unidade inteira determinística utilizada na contabilidade de orçamento da linhagem."
+        },
+        "lineage_budget_ceiling": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Teto total imutável de orçamento alocado à linhagem raiz (B_linhagem)."
+        },
+        "parent_reserved_budget": {
           "type": "integer",
           "minimum": 0,
-          "description": "Orçamento total alocado para este nó da linhagem em unidades canônicas de recurso."
+          "description": "Parcela do orçamento reservada ao agente pai no momento da avaliação."
         },
-        "descendants_allocated_sum": {
+        "descendants_allocated_budget": {
           "type": "integer",
           "minimum": 0,
-          "description": "Soma dos sub-orçamentos delegados a todos os descendentes diretos e indiretos."
+          "description": "Soma agregada do orçamento alocado ou requisitado pelos descendentes da linhagem (B_descendentes)."
         },
-        "self_usage": {
+        "remaining_budget": {
           "type": "integer",
           "minimum": 0,
-          "description": "Consumo próprio acumulado pelo agente atual dentro de sua alocação."
+          "description": "Saldo remanescente da linhagem após reserva do pai e alocações dos descendentes."
         },
         "allow_delegation_budget_expansion": {
           "type": "boolean",
           "const": false,
-          "description": "Invariante AGI-GO-I05: ampliação de orçamento durante delegação é estritamente proibida."
+          "description": "Invariante AGI-GO-I05 / UCF-I08: delegação nunca pode ampliar o orçamento total da linhagem."
         },
-        "conservation_rule": {
-          "type": "string",
-          "const": "self_usage + descendants_allocated_sum <= allocated_budget",
-          "description": "Regra formal de conservação linear por linhagem (AGI-GO-I05) verificada de forma fail-closed."
-        }
-      }
-    },
-    "control_plane_go_bounds": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Limites exclusivos da classe de recursos do plano de controle Go (D-001/D-002), desacoplados do runtime de inferência.",
-      "required": [
-        "max_goroutines",
-        "max_memory_bytes",
-        "max_cpu_millicores",
-        "max_wall_clock_ms"
-      ],
-      "properties": {
-        "max_goroutines": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Número máximo de goroutines simultâneas permitidas no plano de controle."
-        },
-        "max_memory_bytes": {
-          "type": "integer",
-          "minimum": 1024,
-          "description": "Limite máximo de memória residente em bytes para o plano de controle."
-        },
-        "max_cpu_millicores": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Teto de CPU em millicores alocado ao plano de controle."
-        },
-        "max_wall_clock_ms": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "Tempo máximo de execução em relógio de parede (milissegundos) por ciclo controlado."
-        }
-      }
-    },
-    "inference_runtime_bounds": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Limites exclusivos da classe de recursos do runtime de inferência (D-001/D-002), desacoplados do plano de controle Go.",
-      "required": [
-        "max_model_calls",
-        "max_input_tokens",
-        "max_output_tokens",
-        "max_cost_micro_usd"
-      ],
-      "properties": {
-        "max_model_calls": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Número máximo de chamadas a modelos de inferência autorizadas na alocação."
-        },
-        "max_input_tokens": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Limite máximo de tokens de entrada submetidos ao runtime de inferência."
-        },
-        "max_output_tokens": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Limite máximo de tokens de saída gerados pelo runtime de inferência."
-        },
-        "max_cost_micro_usd": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "Teto determinístico de custo financeiro de inferência em microdólares (10^-6 USD)."
-        }
-      }
-    },
-    "agent_isolation": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Política de isolamento estrito entre agentes (AGI-GO-I03, M22), vedando memória mutável compartilhada e compartilhamento implícito de armazenamento.",
-      "required": [
-        "sandbox_profile",
-        "allow_shared_mutable_memory",
-        "allow_implicit_storage_sharing"
-      ],
-      "properties": {
-        "sandbox_profile": {
-          "type": "string",
-          "enum": [
-            "FIRECRACKER_MICROVM",
-            "LANDLOCK_SECCOMP",
-            "GVISOR_SANDBOX",
-            "STRICT_PROCESS_NAMESPACE"
-          ],
-          "description": "Perfil de sandbox estrito obrigatório para isolamento de execução entre agentes (M22)."
-        },
-        "allow_shared_mutable_memory": {
+        "allow_unaccounted_spawn": {
           "type": "boolean",
           "const": false,
-          "description": "Invariante AGI-GO-I03: memória mutável compartilhada entre agentes é estritamente proibida."
+          "description": "Invariante AGI-GO-I05: nenhum agente descendente pode ser instanciado fora da contabilidade da linhagem."
         },
-        "allow_implicit_storage_sharing": {
-          "type": "boolean",
-          "const": false,
-          "description": "Invariante AGI-GO-I03 (M22): compartilhamento implícito de armazenamento entre agentes é estritamente proibido."
-        }
-      }
-    },
-    "on_budget_exceeded": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Contenção determinística fail-closed (M23/M27) acionada quando qualquer cota ou regra de conservação é excedida.",
-      "required": [
-        "emit_event",
-        "target_state",
-        "fail_closed"
-      ],
-      "properties": {
-        "emit_event": {
+        "overflow_policy": {
           "type": "string",
-          "const": "CONTAINMENT_REQUEST",
-          "description": "Evento obrigatório emitido no estouro de orçamento ou violação de conservação (M23/M27)."
+          "const": "FAIL_CLOSED_DENY",
+          "description": "Política obrigatória em caso de estouro de orçamento ou indeterminação contábil."
         },
-        "target_state": {
+        "verdict": {
           "type": "string",
           "enum": [
-            "QUARANTINED",
-            "SUSPENDED"
+            "CONSERVED_ALLOW",
+            "OVERFLOW_DENY",
+            "INDETERMINATE_DENY"
           ],
-          "description": "Estado determinístico de contenção obrigatório após emissão de CONTAINMENT_REQUEST."
+          "description": "Veredito da verificação de conservação de orçamento por linhagem."
         },
-        "fail_closed": {
-          "type": "boolean",
-          "const": true,
-          "description": "Confirmação explícita de bloqueio fail-closed sem continuidade permissiva."
+        "denial_reasons": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": ".*\\S.*"
+          },
+          "description": "Motivos explícitos de recusa em modo fail-closed (vazio apenas em CONSERVED_ALLOW)."
+        },
+        "descendant_allocations": {
+          "type": "array",
+          "description": "Lista fechada de sub-alocações por agente descendente contabilizadas na linhagem.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "agent_id",
+              "parent_agent_id",
+              "lineage_id",
+              "delegation_depth",
+              "allocated_budget",
+              "sub_delegable"
+            ],
+            "properties": {
+              "agent_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*",
+                "description": "Identificador único do agente descendente."
+              },
+              "parent_agent_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*",
+                "description": "Identificador do agente pai imediato na linhagem."
+              },
+              "lineage_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*",
+                "description": "Identificador da linhagem herdada; deve coincidir exatamente com lineage_id raiz."
+              },
+              "delegation_depth": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64,
+                "description": "Profundidade do descendente na árvore de delegação."
+              },
+              "allocated_budget": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Parcela inteira de orçamento delegada ao descendente."
+              },
+              "sub_delegable": {
+                "type": "boolean",
+                "description": "Indica se o descendente pode sub-delegar parte de sua própria parcela sem exceder seu teto."
+              }
+            }
+          }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "verdict": {
+                "const": "CONSERVED_ALLOW"
+              }
+            },
+            "required": [
+              "verdict"
+            ]
+          },
+          "then": {
+            "properties": {
+              "denial_reasons": {
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "OVERFLOW_DENY",
+                  "INDETERMINATE_DENY"
+                ]
+              }
+            },
+            "required": [
+              "verdict"
+            ]
+          },
+          "then": {
+            "properties": {
+              "denial_reasons": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "sandbox_isolation_amendment": {
+      "type": "string",
+      "const": "DEFERRED_TO_V0_2_AGI_GO_I03_M22",
+      "description": "Marcador explícito indicando que os parâmetros de isolamento de sandbox de agentes (AGI-GO-I03/M22) são diferidos para a emenda v0.2."
+    },
+    "epistemic_local_equals_verified": {
+      "type": "boolean",
+      "const": false,
+      "description": "Disciplina epistêmica (UCF-I19 / AOS-I20): cômputo local nunca equivale a VERIFIED."
+    },
+    "implementation_lock": {
+      "type": "string",
+      "const": "IMPLEMENTATION_NOT_AUTHORIZED",
+      "description": "Trava normativa de implementação até fechamento completo dos portões aplicáveis."
+    },
+    "freeze_lock": {
+      "type": "string",
+      "const": "FREEZE_NOT_AUTHORIZED",
+      "description": "Trava normativa de congelamento de contrato até homologação independente."
+    },
+    "resource_policy_ref": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Referência imutável à política AOS-RESOURCE-001 (UCF-M13/M16) composta por este contrato."
+    },
+    "intent_record_ref": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Referência imutável ao registro AOS-INTENT-001 vinculado à operação."
     },
     "immutable_contract_refs": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Referências imutáveis por $id aos contratos AOS-RESOURCE-001 e AOS-AUTH-001.",
+      "description": "Referências imutáveis por $id aos contratos base compostos sem mutação.",
       "required": [
         "resource_contract_id",
-        "auth_contract_id"
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
       ],
       "properties": {
         "resource_contract_id": {
           "type": "string",
-          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
-          "description": "Referência imutável ao contrato AOS-RESOURCE-001."
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json"
         },
         "auth_contract_id": {
           "type": "string",
-          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
-          "description": "Referência imutável ao contrato AOS-AUTH-001."
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    },
+    "evidence_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Resumo SHA-256 da evidência contábil de conservação de orçamento da linhagem."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "delegation_depth": {
+            "const": 0
+          }
+        },
+        "required": [
+          "delegation_depth"
+        ]
+      },
+      "then": {
+        "properties": {
+          "parent_agent_id": {
+            "type": "null"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "parent_agent_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": ".*\\S.*"
+          }
         }
       }
     }
-  }
+  ]
 }

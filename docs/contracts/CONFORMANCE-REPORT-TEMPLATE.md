@@ -244,3 +244,21 @@ Cada fixture obedece obrigatoriamente ao contrato `fixture-envelope`:
 - `implementation`: `NOT_AUTHORIZED` (`OS implementation = NOT_AUTHORIZED` / `IMPLEMENTATION_NOT_AUTHORIZED`)
 - `freeze`: `NOT_AUTHORIZED` (`FREEZE = NOT_AUTHORIZED` / `FREEZE_NOT_AUTHORIZED`)
 - `seL4`: **Apenas referência futura (`AOS-MICROKERNEL`)**
+
+---
+
+## 10. Contrato de Fechamento Normativo e Geração Determinística do Relatório
+
+O fechamento formal do Gate G0 é governado pelo artefato normativo fechado `docs/contracts/aos-core-blockers-closure-v0.1.json` e materializado no relatório reproduzível `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md` gerado por `scripts/verify_aos_core_conformance.py`:
+
+1. **Decisões fechadas (`AOS-CORE-B01..B12`):**
+   - `B03/B04`: catálogo fechado de `scope_validation_profile_id` (`8`) e `scope_validation_profile_version` (`9`), vinculado ao chaveamento de `authority_key_id` (`protected[4]: kid-bytes`).
+   - `B05/B06`: âncora persistente monotônica de `RevocationState (revocation_epoch, sequence)` com rejeição *fail-closed* de regressão, reserva atômica local de `max_uses` (`AUTHORIZED -> INTENT_DURABLE`) e fechamento dos 28 campos de `effect-record` (`22: idempotency-scope`, `28: record_digest`).
+   - `B07/B08`: protocolo de verificação de `effect-checkpoint` externo (`LEDGER_FORK_DETECTED` -> `CONTAINMENT`/`HALTED`) e contrato de evidência externa (`10: query_context_digest` / `14: response_context_digest`).
+   - `B09..B12`: matriz de não-vacuidade de `C1–C11` e `F1–F7`, truncamento auditável de *tail* do WAL, matriz de estados do OS sem salto direto para `OPERATIONAL`, fronteira `seL4` (`AOS-MICROKERNEL`) e regra `FREEZE = NOT_AUTHORIZED` enquanto houver qualquer item `OPEN` ou ausência de assinatura formal de governança.
+2. **Regra epistêmica estrita (`PROVAR, NÃO PROMETER`):**
+   - `epistemic_status` no relatório gerado só avança para `VERIFIED_IN_SCOPE` quando 10/10 `CP-AC01..AC10 = PASS` (2 validadores CDDL independentes + >=2 bibliotecas Ed25519 independentes) e 0/12 `AOS-CORE-B01..B12` abertos.
+   - `FREEZE` e implementação de `M01–M10` permanecem `NOT_AUTHORIZED` mesmo após o fechamento técnico do Gate G0, exigindo assinatura formal de governança em etapa posterior.
+3. **Verificação *fail-closed* em CI:**
+   - A remoção de `docs/contracts/aos-core-blockers-closure-v0.1.json` ou a reintrodução de `<PENDENTE>` / `NOT_EXECUTED` / `OPEN (BLOCKING)` em `docs/contracts/AOS-CORE-CONFORMANCE-REPORT-v0.1.md` deve falhar imediatamente `test_aos_core_gate_g0_blockers_closure_and_epistemic_ceiling` e o workflow `.github/workflows/aos-core-conformance.yml`.
+

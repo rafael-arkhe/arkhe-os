@@ -1,8 +1,9 @@
 """Suíte consumidora fail-closed para ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.
 
 Valida o contrato normativo raiz `docs/contracts/ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.md`
-em `rafael-arkhe/arkhe-os` e falha imediatamente se o documento estiver ausente, vazio ou
-adulterado — cobrindo:
+e sua coerência cruzada com `docs/contracts/windows11-integration-traceability-v0.2.json`
+em `rafael-arkhe/arkhe-os`, falhando imediatamente se qualquer artefato estiver ausente,
+vazio, divergente ou adulterado — cobrindo:
 - alvo e escopo fechado (Windows 11 `26H2` `x64`, build mínimo `26300.10253`, edições `Pro` e
   `Enterprise`, exclusão de `Home`, exclusão explícita de *Windows Baseline Protection*, WSL 2
   `3.1.0`, kernel `6.18.58.1`, Ubuntu `24.04.5 LTS Noble Numbat` `amd64`);
@@ -10,16 +11,19 @@ adulterado — cobrindo:
   `App Control for Business`, `TPM 2.0` / `Measured Boot`);
 - arquitetura em 10 planos (`P1–P10`) e 16 módulos (`WIN-M01..WIN-M10`, `WSL-M01..WSL-M06`);
 - classes de autoridade (`E0`/`OBSERVE`, `E1-G`, `E1-H`, `E1-X`, `E2`/`BLOCKED`,
-  `E3`/`UNSUPPORTED`) e composição `ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION`;
-- 17 invariantes (`WIN-I01..WIN-I17`), 25 ameaças (`WIN-T01..WIN-T25`) e 34 testes
-  (`WIN-T001..WIN-T018`, `WSL-T001..WSL-T008`, `GOV-T001..GOV-T008`), todos `NOT_RUN`;
+  `E3`/`UNSUPPORTED`), critério global `ALLOW` e composição `ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION`;
+- 17 invariantes (`WIN-I01..WIN-I17`), 25 ameaças (`WIN-T01..WIN-T25`), 34 testes de verificação
+  (`WIN-VT-001..WIN-VT-034`), todos `NOT_RUN`, e 12 bloqueios de promoção (`WIN-B01..WIN-B12`),
+  todos `BLOCKED`;
 - fronteira de não-duplicação (consumo read-only de `AOS-AUTH-001`, `AOS-EFFECT-001`,
   `AOS-RECOVERY-001` de `dHi93Ie89Sc` sem colisão com `atgpc2aVieE`);
-- travas de status, ausência de hashes SHA-256 fabricados e ausência de alegações prematuras.
+- travas de status, ausência de hashes SHA-256 fabricados, ausência de alegações prematuras e
+  paridade MD ↔ JSON com `windows11-integration-traceability-v0.2.json`.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -27,7 +31,12 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.md")
+TRACEABILITY_REL_PATH = Path("docs/contracts/windows11-integration-traceability-v0.2.json")
 
+GLOBAL_ALLOW_CRITERION = (
+    "ALLOW = IdentityValid ∧ CapabilityValid ∧ RevocationActive ∧ "
+    "OperationRegistered ∧ DigestValid ∧ ScopeValid ∧ ContainmentReady"
+)
 CROSS_BOUNDARY_COMPOSITION = "ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION"
 
 REQUIRED_PLANES: tuple[str, ...] = tuple(f"P{i}" for i in range(1, 11))
@@ -35,9 +44,8 @@ REQUIRED_WIN_MODULES: tuple[str, ...] = tuple(f"WIN-M{i:02d}" for i in range(1, 
 REQUIRED_WSL_MODULES: tuple[str, ...] = tuple(f"WSL-M{i:02d}" for i in range(1, 7))
 REQUIRED_INVARIANTS: tuple[str, ...] = tuple(f"WIN-I{i:02d}" for i in range(1, 18))
 REQUIRED_THREATS: tuple[str, ...] = tuple(f"WIN-T{i:02d}" for i in range(1, 26))
-REQUIRED_WIN_TESTS: tuple[str, ...] = tuple(f"WIN-T{i:03d}" for i in range(1, 19))
-REQUIRED_WSL_TESTS: tuple[str, ...] = tuple(f"WSL-T{i:03d}" for i in range(1, 9))
-REQUIRED_GOV_TESTS: tuple[str, ...] = tuple(f"GOV-T{i:03d}" for i in range(1, 9))
+REQUIRED_VERIFICATION_TESTS: tuple[str, ...] = tuple(f"WIN-VT-{i:03d}" for i in range(1, 35))
+REQUIRED_PROMOTION_BLOCKERS: tuple[str, ...] = tuple(f"WIN-B{i:02d}" for i in range(1, 13))
 
 REQUIRED_AUTHORITY_CLASSES: tuple[tuple[str, str], ...] = (
     ("E0", "OBSERVE"),
@@ -56,6 +64,7 @@ REQUIRED_TARGET_SCOPE_TOKENS: tuple[str, ...] = (
     "26300.10253",
     "Pro",
     "Enterprise",
+    "PRO_OR_ENTERPRISE",
     "Home",
     "Windows Baseline Protection",
     "3.1.0",
@@ -88,8 +97,10 @@ REQUIRED_NON_DUPLICATION_TOKENS: tuple[str, ...] = (
 
 REQUIRED_STATUS_LOCKS: tuple[str, ...] = (
     "CONTRACT_STATUS=SPECIFIED_DRAFT",
+    "E1_G_BINARY_HASHES=HASH_PENDING",
     "ENVIRONMENT_INSTALLED=NOT_VERIFIED",
     "ENVIRONMENT_LOCK=NOT_GENERATED",
+    "BINARY_MANIFEST=NOT_GENERATED",
     "IMPLEMENTATION=NOT_AUTHORIZED",
     "TESTS=NOT_RUN",
     "HOMOLOGATION=NOT_ESTABLISHED",
@@ -97,6 +108,7 @@ REQUIRED_STATUS_LOCKS: tuple[str, ...] = (
     "E2_PRIVILEGED_EFFECTS=BLOCKED",
     "E3_EFFECTS=UNSUPPORTED",
     "FREEZE=NOT_AUTHORIZED",
+    "CORE_CONTRACTS=BASELINE_PRESERVED",
 )
 
 FORBIDDEN_CLAIM_TOKENS: tuple[str, ...] = (
@@ -107,8 +119,10 @@ FORBIDDEN_CLAIM_TOKENS: tuple[str, ...] = (
     "FREEZE=AUTHORIZED",
     "ENVIRONMENT_INSTALLED=VERIFIED",
     "ENVIRONMENT_LOCK=GENERATED",
+    "BINARY_MANIFEST=GENERATED",
     "E2_PRIVILEGED_EFFECTS=AUTHORIZED",
     "E3_EFFECTS=SUPPORTED",
+    "WSL2_IS_ADVERSARIAL_SANDBOX",
 )
 
 SHA256_HEX_RE = re.compile(r"\b[0-9a-fA-F]{64}\b")
@@ -145,9 +159,10 @@ def _extract_marked_table_rows(content: str, block_name: str) -> list[list[str]]
 def validate_windows11_integration_contract(repo_root: Path) -> None:
     """Valida ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2 em modo fail-closed.
 
-    Lança ValueError detalhado se o contrato estiver ausente, vazio ou se qualquer
-    parâmetro de escopo, exclusão, controle nativo, plano, módulo, classe de autoridade,
-    lei de composição, invariante, ameaça, teste `NOT_RUN`, fronteira de não-duplicação
+    Lança ValueError detalhado se o contrato ou a matriz JSON de rastreabilidade
+    estiverem ausentes, vazios, divergentes ou se qualquer parâmetro de escopo,
+    exclusão, controle nativo, plano, módulo, classe de autoridade, lei de composição,
+    invariante, ameaça, teste `NOT_RUN`, bloqueio `BLOCKED`, fronteira de não-duplicação
     ou trava de status for removido ou adulterado — ou se houver SHA-256 fabricado ou
     alegação prematura proibida.
     """
@@ -159,7 +174,28 @@ def validate_windows11_integration_contract(repo_root: Path) -> None:
     if not content.strip():
         raise ValueError(f"FAIL_CLOSED: contrato normativo vazio: {CONTRACT_REL_PATH.as_posix()}")
 
+    trace_path = repo_root / TRACEABILITY_REL_PATH
+    if not trace_path.is_file():
+        raise ValueError(
+            f"FAIL_CLOSED: matriz JSON de rastreabilidade ausente: "
+            f"{TRACEABILITY_REL_PATH.as_posix()}"
+        )
+
+    trace_raw = trace_path.read_text(encoding="utf-8")
+    if not trace_raw.strip():
+        raise ValueError(
+            f"FAIL_CLOSED: matriz JSON de rastreabilidade vazia: {TRACEABILITY_REL_PATH.as_posix()}"
+        )
+
+    try:
+        trace = json.loads(trace_raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"FAIL_CLOSED: matriz JSON de rastreabilidade inválida: {exc}") from exc
+
     errors: list[str] = []
+
+    if GLOBAL_ALLOW_CRITERION not in content:
+        errors.append("critério global ALLOW exato ausente ou alterado")
 
     if CROSS_BOUNDARY_COMPOSITION not in content:
         errors.append("lei de composição cruzada ALLOW_X exata ausente ou alterada")
@@ -201,7 +237,7 @@ def validate_windows11_integration_contract(repo_root: Path) -> None:
 
     # 10 Módulos Host Windows WIN-M01..WIN-M10
     try:
-        win_mod_rows = _extract_marked_table_rows(content, "WIN-HOST-MODULES")
+        win_mod_rows = _extract_marked_table_rows(content, "WIN-MODULES")
     except ValueError as exc:
         errors.append(str(exc))
         win_mod_rows = []
@@ -213,7 +249,7 @@ def validate_windows11_integration_contract(repo_root: Path) -> None:
 
     # 6 Módulos Guest/Fronteira WSL2 WSL-M01..WSL-M06 (total 16 módulos)
     try:
-        wsl_mod_rows = _extract_marked_table_rows(content, "WSL-GUEST-MODULES")
+        wsl_mod_rows = _extract_marked_table_rows(content, "WSL-MODULES")
     except ValueError as exc:
         errors.append(str(exc))
         wsl_mod_rows = []
@@ -261,37 +297,80 @@ def validate_windows11_integration_contract(repo_root: Path) -> None:
     if threat_ids != list(REQUIRED_THREATS):
         errors.append(f"ameaças esperadas {list(REQUIRED_THREATS)}, encontradas {threat_ids}")
 
-    # 34 Testes de Verificação (18 WIN + 8 WSL + 8 GOV), todos estritamente NOT_RUN
-    test_blocks: tuple[tuple[str, tuple[str, ...]], ...] = (
-        ("WIN-VERIFICATION-TESTS", REQUIRED_WIN_TESTS),
-        ("WSL-VERIFICATION-TESTS", REQUIRED_WSL_TESTS),
-        ("GOV-VERIFICATION-TESTS", REQUIRED_GOV_TESTS),
-    )
-    total_tests_count = 0
-    for block_name, expected_ids in test_blocks:
-        try:
-            t_rows = _extract_marked_table_rows(content, block_name)
-        except ValueError as exc:
-            errors.append(str(exc))
-            t_rows = []
-        found_ids = [row[0].strip("`") for row in t_rows]
-        total_tests_count += len(found_ids)
-        if found_ids != list(expected_ids):
-            errors.append(
-                f"testes em {block_name} esperados {list(expected_ids)}, encontrados {found_ids}"
-            )
-        for row in t_rows:
-            test_id = row[0].strip("`")
-            status_cell = row[-1].strip("`")
-            if status_cell != "NOT_RUN":
-                errors.append(
-                    f"teste {test_id} deve permanecer com status NOT_RUN "
-                    f"(encontrado: {status_cell!r})"
-                )
-
-    if total_tests_count != 34:
+    # 34 Testes de Verificação WIN-VT-001..WIN-VT-034, todos estritamente NOT_RUN
+    try:
+        vt_rows = _extract_marked_table_rows(content, "WIN-VERIFICATION-TESTS")
+    except ValueError as exc:
+        errors.append(str(exc))
+        vt_rows = []
+    vt_ids = [row[0].strip("`") for row in vt_rows]
+    if vt_ids != list(REQUIRED_VERIFICATION_TESTS):
         errors.append(
-            f"plano de verificação deve conter exatamente 34 testes, encontrados {total_tests_count}"
+            f"testes de verificação esperados {list(REQUIRED_VERIFICATION_TESTS)}, "
+            f"encontrados {vt_ids}"
+        )
+    for row in vt_rows:
+        test_id = row[0].strip("`")
+        status_cell = row[-1].strip("`")
+        if status_cell != "NOT_RUN":
+            errors.append(
+                f"teste {test_id} deve permanecer com status NOT_RUN (encontrado: {status_cell!r})"
+            )
+
+    # 12 Bloqueios para Promoção WIN-B01..WIN-B12, todos estritamente BLOCKED
+    try:
+        blocker_rows = _extract_marked_table_rows(content, "WIN-PROMOTION-BLOCKERS")
+    except ValueError as exc:
+        errors.append(str(exc))
+        blocker_rows = []
+    blocker_ids = [row[0].strip("`") for row in blocker_rows]
+    if blocker_ids != list(REQUIRED_PROMOTION_BLOCKERS):
+        errors.append(
+            f"bloqueios de promoção esperados {list(REQUIRED_PROMOTION_BLOCKERS)}, "
+            f"encontrados {blocker_ids}"
+        )
+    for row in blocker_rows:
+        blocker_id = row[0].strip("`")
+        status_cell = row[-1].strip("`")
+        if status_cell != "BLOCKED":
+            errors.append(
+                f"bloqueio {blocker_id} deve permanecer com status BLOCKED "
+                f"(encontrado: {status_cell!r})"
+            )
+
+    # Paridade MD ↔ JSON (windows11-integration-traceability-v0.2.json)
+    json_win_mod_ids = [m["id"] for m in trace.get("windows_modules", [])]
+    json_wsl_mod_ids = [m["id"] for m in trace.get("wsl_modules", [])]
+    json_inv_ids = [i["id"] for i in trace.get("invariants", [])]
+    json_threat_ids = [t["id"] for t in trace.get("threats", [])]
+    json_vt_ids = [v["id"] for v in trace.get("verification_tests", [])]
+    json_blocker_ids = [b["id"] for b in trace.get("promotion_blockers", [])]
+
+    if json_win_mod_ids != win_mod_ids:
+        errors.append("paridade MD ↔ JSON quebrada em windows_modules")
+    if json_wsl_mod_ids != wsl_mod_ids:
+        errors.append("paridade MD ↔ JSON quebrada em wsl_modules")
+    if json_inv_ids != inv_ids:
+        errors.append("paridade MD ↔ JSON quebrada em invariants")
+    if json_threat_ids != threat_ids:
+        errors.append("paridade MD ↔ JSON quebrada em threats")
+    if json_vt_ids != vt_ids:
+        errors.append("paridade MD ↔ JSON quebrada em verification_tests")
+    if json_blocker_ids != blocker_ids:
+        errors.append("paridade MD ↔ JSON quebrada em promotion_blockers")
+
+    # Travas de status na tabela WIN-STATUS-LOCKS vs JSON
+    try:
+        lock_rows = _extract_marked_table_rows(content, "WIN-STATUS-LOCKS")
+    except ValueError as exc:
+        errors.append(str(exc))
+        lock_rows = []
+    md_locks = {row[0].strip("`"): row[1].strip("`") for row in lock_rows if len(row) > 1}
+    expected_json_locks = {k: f"{k}={v}" for k, v in trace.get("status_locks", {}).items()}
+    if md_locks != expected_json_locks:
+        errors.append(
+            f"paridade MD ↔ JSON quebrada em WIN-STATUS-LOCKS: "
+            f"md={md_locks} json={expected_json_locks}"
         )
 
     # Fronteira de Não-Duplicação (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001, atgpc2aVieE)
@@ -313,13 +392,14 @@ def validate_windows11_integration_contract(repo_root: Path) -> None:
                 f"referência obrigatória ausente na tabela NON-DUPLICATION-BOUNDARY: {required_ref}"
             )
 
-    # Proibição absoluta de SHA-256 hexadecimal de 64 caracteres preenchido no documento
-    fabricated_hashes = SHA256_HEX_RE.findall(content)
-    if fabricated_hashes:
-        errors.append(
-            f"hash SHA-256 hexadecimal de 64 caracteres proibido detectado no contrato: "
-            f"{fabricated_hashes[:3]}"
-        )
+    # Proibição absoluta de SHA-256 hexadecimal de 64 caracteres preenchido no documento ou JSON
+    for label, text in (("contrato", content), ("matriz JSON", trace_raw)):
+        fabricated_hashes = SHA256_HEX_RE.findall(text)
+        if fabricated_hashes:
+            errors.append(
+                f"hash SHA-256 hexadecimal de 64 caracteres proibido detectado em {label}: "
+                f"{fabricated_hashes[:3]}"
+            )
 
     # Proibição absoluta de alegações prematuras de execução/homologação/autorização
     for forbidden in FORBIDDEN_CLAIM_TOKENS:
@@ -334,15 +414,22 @@ def validate_windows11_integration_contract(repo_root: Path) -> None:
 
 
 def _clone_contract_to_tmp(tmp_path: Path) -> Path:
-    """Cria cópia isolada do contrato em tmp_path para testes negativos de adulteração."""
-    target = tmp_path / CONTRACT_REL_PATH
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text((REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8")
-    return target
+    """Cria cópia isolada do contrato e da matriz JSON em tmp_path para testes negativos."""
+    target_md = tmp_path / CONTRACT_REL_PATH
+    target_md.parent.mkdir(parents=True, exist_ok=True)
+    target_md.write_text(
+        (REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+    target_json = tmp_path / TRACEABILITY_REL_PATH
+    target_json.write_text(
+        (REPO_ROOT / TRACEABILITY_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    return target_md
 
 
 def test_windows11_integration_contract_fail_closed() -> None:
-    """Teste consumidor principal: falha se o contrato raiz estiver ausente ou adulterado."""
+    """Teste consumidor principal: falha se o contrato raiz ou JSON estiver ausente ou adulterado."""
     validate_windows11_integration_contract(REPO_ROOT)
 
 
@@ -373,9 +460,19 @@ def test_fails_closed_when_document_empty(tmp_path: Path) -> None:
         validate_windows11_integration_contract(tmp_path)
 
 
+def test_fails_closed_when_traceability_json_missing(tmp_path: Path) -> None:
+    """Remoção da matriz JSON de rastreabilidade deve falhar imediatamente em modo fail-closed."""
+    _clone_contract_to_tmp(tmp_path)
+    (tmp_path / TRACEABILITY_REL_PATH).unlink()
+
+    with pytest.raises(ValueError, match="matriz JSON de rastreabilidade ausente"):
+        validate_windows11_integration_contract(tmp_path)
+
+
 @pytest.mark.parametrize(
     "critical_token",
     [
+        GLOBAL_ALLOW_CRITERION,
         CROSS_BOUNDARY_COMPOSITION,
         "26H2",
         "26300.10253",
@@ -401,20 +498,20 @@ def test_fails_closed_when_document_empty(tmp_path: Path) -> None:
         "WIN-I17",
         "WIN-T01",
         "WIN-T25",
-        "WIN-T001",
-        "WIN-T018",
-        "WSL-T001",
-        "WSL-T008",
-        "GOV-T001",
-        "GOV-T008",
+        "WIN-VT-001",
+        "WIN-VT-034",
+        "WIN-B01",
+        "WIN-B12",
         "AOS-AUTH-001",
         "AOS-EFFECT-001",
         "AOS-RECOVERY-001",
         "dHi93Ie89Sc",
         "atgpc2aVieE",
         "CONTRACT_STATUS=SPECIFIED_DRAFT",
+        "E1_G_BINARY_HASHES=HASH_PENDING",
         "ENVIRONMENT_INSTALLED=NOT_VERIFIED",
         "ENVIRONMENT_LOCK=NOT_GENERATED",
+        "BINARY_MANIFEST=NOT_GENERATED",
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "TESTS=NOT_RUN",
         "HOMOLOGATION=NOT_ESTABLISHED",
@@ -422,6 +519,7 @@ def test_fails_closed_when_document_empty(tmp_path: Path) -> None:
         "E2_PRIVILEGED_EFFECTS=BLOCKED",
         "E3_EFFECTS=UNSUPPORTED",
         "FREEZE=NOT_AUTHORIZED",
+        "CORE_CONTRACTS=BASELINE_PRESERVED",
     ],
 )
 def test_fails_closed_when_critical_token_removed(
@@ -438,7 +536,7 @@ def test_fails_closed_when_critical_token_removed(
         validate_windows11_integration_contract(tmp_path)
 
 
-@pytest.mark.parametrize("test_id", ["WIN-T001", "WSL-T001", "GOV-T001"])
+@pytest.mark.parametrize("test_id", ["WIN-VT-001", "WIN-VT-017", "WIN-VT-034"])
 def test_fails_closed_when_verification_test_claims_pass(
     tmp_path: Path,
     test_id: str,
@@ -509,4 +607,21 @@ def test_fails_closed_when_module_row_removed(tmp_path: Path) -> None:
     contract_copy.write_text(tampered, encoding="utf-8")
 
     with pytest.raises(ValueError, match="módulos WSL2 esperados"):
+        validate_windows11_integration_contract(tmp_path)
+
+
+def test_fails_closed_when_blocker_unblocked(tmp_path: Path) -> None:
+    """Trocar status de qualquer bloqueio WIN-B01..WIN-B12 de BLOCKED para RESOLVED deve falhar."""
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    original = contract_copy.read_text(encoding="utf-8")
+    tampered = re.sub(
+        r"(\|\s*`WIN-B12`\s*\|[^\n]*\|\s*)`BLOCKED`(\s*\|)",
+        r"\1`RESOLVED`\2",
+        original,
+        count=1,
+    )
+    assert tampered != original
+    contract_copy.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="WIN-B12"):
         validate_windows11_integration_contract(tmp_path)

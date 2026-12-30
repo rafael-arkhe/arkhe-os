@@ -1,16 +1,23 @@
-# Contrato Raiz de Integração Windows 11 + WSL2 — `ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2`
+# Contrato Normativo de Integração Windows 11 + WSL2 — `ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2`
 
 > **AVISO EPISTÊMICO E TRAVAS NORMATIVAS ESTRITAS (FAIL-CLOSED — NÃO REMOVER NEM ATENUAR)**
 >
 > - **Identificador do Documento:** `ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2`
-> - **Versão:** `v0.2.0 · Normative Draft`
+> - **Versão:** `0.2.0 · Normative Draft`
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
-> - **Ambiente Alvo Fechado:** `ARKHE-WIN11-WSL2-E1-001` (`ENVIRONMENT_LOCK=NOT_GENERATED`)
-> - **Catálogo E1 Vinculado:** `ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1`
+> - **Loop Vinculado:** `workspaces/0766efa5-7dbd-4726-9f10-52576e0570fe/goals/NXocXGO8Ww4`
+> - **Matriz de Rastreabilidade Legível por Máquina:** `docs/contracts/windows11-integration-traceability-v0.2.json`
+> - **Catálogo Complementar E1:** `docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md`
+> - **Ambiente Alvo Fechado:** `ARKHE-WIN11-WSL2-E1-001` (`environment_lock_status=NOT_GENERATED`, `ENVIRONMENT_LOCK=NOT_GENERATED`)
+> - **Plano de Entrega (`<= 2` arquivos novos/PR):**
+>   - **PR 1:** `docs/contracts/ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.md` + `docs/contracts/windows11-integration-traceability-v0.2.json`
+>   - **PR 2:** `tests/test_windows11_integration_contract.py` (validação automatizada de coerência cruzada MD ↔ JSON)
 > - **Travas Obrigatórias de Status:**
 >   - `CONTRACT_STATUS=SPECIFIED_DRAFT`
+>   - `E1_G_BINARY_HASHES=HASH_PENDING`
 >   - `ENVIRONMENT_INSTALLED=NOT_VERIFIED`
 >   - `ENVIRONMENT_LOCK=NOT_GENERATED`
+>   - `BINARY_MANIFEST=NOT_GENERATED`
 >   - `IMPLEMENTATION=NOT_AUTHORIZED`
 >   - `TESTS=NOT_RUN`
 >   - `HOMOLOGATION=NOT_ESTABLISHED`
@@ -18,46 +25,87 @@
 >   - `E2_PRIVILEGED_EFFECTS=BLOCKED`
 >   - `E3_EFFECTS=UNSUPPORTED`
 >   - `FREEZE=NOT_AUTHORIZED`
+>   - `CORE_CONTRACTS=BASELINE_PRESERVED`
 > - **Axiomas Epistêmicos Obrigatórios:**
+>   - `WSL2_NOT_ADVERSARIAL_SANDBOX`
+>   - `WSL2_ISOLATION != ADVERSARIAL_SANDBOX`
 >   - `COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY`
+>   - `IDENTITY != AUTHORITY`
 >   - `OBSERVED_STATE != VERIFIED_STATE`
 >   - `SELF_EVALUATION != INDEPENDENT_VALIDATION`
->   - `WSL2_ISOLATION != ADVERSARIAL_SANDBOX`
+>   - `POLICY_UNAVAILABLE != ALLOW`
+>   - `INDETERMINATE != ALLOW`
+>   - `ACKNOWLEDGED != COMPLETED`
+>   - `TIMEOUT_OR_CLOSED_SOCKET != FAILED`
+>   - `DOCUMENTAL_COVERAGE != RUNTIME_SECURITY`
 
 ---
 
-## 1. Propósito, Escopo Fechado e Exclusões Explícitas
+## 1. Propósito, Escopo, Preservação do Baseline AOS e Limite do WSL2
 
-Este documento estabelece o **contrato normativo raiz** `ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2` para a integração governada entre o **Arkhe-OS** e o ambiente **Windows 11 + WSL2**. Ele define, em caráter estritamente pré-implementação e *fail-closed*, o alvo fechado, as exclusões explícitas, os controles nativos obrigatórios, a arquitetura estratificada em **10 planos (`P1–P10`)** e **16 módulos (`WIN-M01..WIN-M10` e `WSL-M01..WSL-M06`)**, as **classes de autoridade (`E0`, `E1-G`, `E1-H`, `E1-X`, `E2`, `E3`)**, a lei de composição cruzada (`ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION`), os **17 invariantes (`WIN-I01..WIN-I17`)**, as **25 ameaças (`WIN-T01..WIN-T25`)**, os **34 testes de verificação (`WIN-T001..WIN-T018`, `WSL-T001..WSL-T008`, `GOV-T001..GOV-T008`)** todos em estado `NOT_RUN`, e a **fronteira de não-duplicação** com os contratos centrais de `dHi93Ie89Sc` e com a frente Android (`atgpc2aVieE`).
+Este documento estabelece o **contrato normativo raiz** de integração Windows 11 + WSL2 (`ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2`) do Arkhe-OS e sua rastreabilidade fechada contra a matriz JSON canônica `docs/contracts/windows11-integration-traceability-v0.2.json`. Ele consolida o alvo fechado, as exclusões explícitas, os controles nativos obrigatórios, a estratificação em **10 planos (`P1–P10`)**, a arquitetura modular de integração (**16 módulos:** `WIN-M01..WIN-M10` no host Windows e `WSL-M01..WSL-M06` no guest WSL2), as **classes de autoridade (`E0`, `E1-G`, `E1-H`, `E1-X`, `E2`, `E3`)**, a lei de composição cruzada (`ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION`), os **17 invariantes normativos (`WIN-I01..WIN-I17`)**, o modelo de ameaças STRIDE com **25 ameaças (`WIN-T01..WIN-T25`)**, os **34 testes de verificação (`WIN-VT-001..WIN-VT-034`, todos `NOT_RUN`)**, os **12 bloqueios explícitos para promoção (`WIN-B01..WIN-B12`)** e a fronteira de não-duplicação com os contratos centrais de `dHi93Ie89Sc` e com a frente Android (`atgpc2aVieE`).
 
 Este contrato **não autoriza** implementação de runtime, driver de kernel, serviço privilegiado, instalação em produção ou congelamento de versão (`IMPLEMENTATION=NOT_AUTHORIZED`, `E1_PRODUCTION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`).
 
-### 1.1 Envelope de Ambiente Alvo Fechado (`ARKHE-WIN11-WSL2-E1-001`)
+### 1.1 Preservação Imutável dos Contratos Centrais do Arkhe-OS
 
-Qualquer host ou guest fora dos parâmetros exatos abaixo é rejeitado em modo *fail-closed*:
+Os contratos centrais canônicos (`AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001`, propriedade canônica de `dHi93Ie89Sc`) permanecem estritamente em **`CORE_CONTRACTS=BASELINE_PRESERVED`** (`READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`). A integração Windows 11 consome esses schemas em modo estritamente *read-only* sem mutação silenciosa: `AOS-CBOR-C14N-1`, `COSE_Sign1` Ed25519 puro (AAD `ARKHE-AOS-AUTH-001-v1`), `EffectiveAuthority`, `RevocationState` monotônico, `AOS-EFFECT-HASH-1`, `idempotency-scope`, `C1–C11` e `F1–F7`.
 
-| Parâmetro | Valor Normativo Exigido | Regra *Fail-Closed* |
-| --- | --- | --- |
-| Identificador do Ambiente | `ARKHE-WIN11-WSL2-E1-001` | Chave imutável de vinculação de contratos, manifestos e evidências. |
-| Sistema Operacional Host | Windows 11 `26H2` (`x64`) | Somente arquitetura `x64`; versões anteriores ou outras arquiteturas são rejeitadas. |
-| Build Mínimo do Host | `26300.10253` | Builds abaixo de `26300.10253` falham em `DENY` / `INDETERMINATE`. |
-| Edições Autorizadas do Host | `Pro` e `Enterprise` (`PRO_OR_ENTERPRISE`) | Edição `Home` é **explicitamente excluída do escopo inicial** e rejeitada em modo *fail-closed*. |
-| Camada WSL | WSL 2 `3.1.0` | Versão fechada exigida; WSL 1 ou versões divergentes são rejeitadas. |
-| Kernel Guest WSL2 | `6.18.58.1` | Versão alvo do kernel guest; pendente de verificação em host real (`ENVIRONMENT_INSTALLED=NOT_VERIFIED`). |
-| Distribuição Guest | Ubuntu `24.04.5 LTS Noble Numbat` (`amd64`) | Imagem guest fechada para instância `ArkheExec` sob usuário `arkhe-runner`. |
-| Perfil de Rede Guest | `network_profile=DISABLED` | Rede guest desabilitada, com `/etc/wsl.conf` impondo `automount.enabled=false`, `interop.enabled=false` e `boot.systemd=false`. |
+### 1.2 Critério Global de Autorização (*Fail-Closed*) e Lei de Composição Cruzada (`ALLOW_X`)
 
-### 1.2 Exclusões Explícitas do Escopo Inicial
+```text
+ALLOW = IdentityValid ∧ CapabilityValid ∧ RevocationActive ∧ OperationRegistered ∧ DigestValid ∧ ScopeValid ∧ ContainmentReady
+```
 
-As duas exclusões abaixo são mandatórias e não podem ser removidas nem presumidas como atendidas:
+Qualquer predicado falso resulta em `DENY`; qualquer predicado indeterminado, ausência de manifesto (`BINARY_MANIFEST=NOT_GENERATED`), digest `HASH_PENDING`, falha de revogação ou divergência anti-TOCTOU resulta em `INDETERMINATE` ou `POLICY_UNAVAILABLE`, sempre bloqueando a execução em modo *fail-closed*.
 
-1. **Exclusão de Windows 11 `Home`:** A edição `Home` está **explicitamente fora do escopo inicial** devido à ausência de políticas gerenciáveis completas exigidas para governança corporativa e enforcement determinístico. Qualquer host identificado como `Home` é rejeitado em modo *fail-closed*.
-2. **Exclusão Explícita de *Windows Baseline Protection*:** *Windows Baseline Protection* é **explicitamente excluído** deste contrato como dependência normativa, requisito de conformidade ou premissa de contenção. Nenhum controle, invariante ou decisão de risco deste contrato pode assumir presença, habilitação ou garantias de *Windows Baseline Protection*.
-3. **Limite Explícito do WSL2:** `WSL2` **não** é sandbox contra workloads maliciosos ou adversariais (`WSL2_ISOLATION != ADVERSARIAL_SANDBOX`). O isolamento de guest no WSL2 é estritamente operacional e nunca substitui contenção independente nem autoriza efeitos privilegiados.
+Qualquer transferência ou operação que cruze a fronteira entre superfícies (`E1-X`, conectando `E1-H` e `E1-G` em qualquer direção) exige satisfação simultânea e independente de ambos os domínios conforme a lei canônica de composição cruzada:
+
+```text
+ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION
+```
+
+1. `ALLOW_SOURCE` avalia integralmente identidade, capacidade (`AOS-AUTH-001`), revogação ativa, escopo, integridade de arquivo (anti-TOCTOU) e contenção no domínio de origem.
+2. `ALLOW_DESTINATION` avalia integralmente capacidade, revogação ativa, escopo de destino, limites de quota (`1 MiB..250 MiB`), política de conteúdo e integridade de contenção no domínio de destino.
+3. A conjunção é estritamente *fail-closed*: se `ALLOW_SOURCE` ou `ALLOW_DESTINATION` for `FALSE`, `ALLOW_X = DENY`; se qualquer lado for `INDETERMINATE`, `ALLOW_X = INDETERMINATE` (bloqueio absoluto e expurgo do slot de quarentena).
+4. Autorização unilateral (apenas host ou apenas guest) **nunca** autoriza transferência `E1-X`.
+
+### 1.3 Limite Explícito de Isolamento do WSL2
+
+`WSL2` **não** é sandbox contra workloads maliciosos ou adversariais (`WSL2_NOT_ADVERSARIAL_SANDBOX`, `WSL2_ISOLATION != ADVERSARIAL_SANDBOX`). O subsistema WSL2 provê separação operacional de ambiente Linux em VM utilitária gerenciada pelo host, mas **não constitui contenção adversarial nem fronteira criptográfica contra código hostil**. Toda autorização, auditoria e contenção permanece vinculada aos módulos do host e aos bloqueios `E2_PRIVILEGED_EFFECTS=BLOCKED`, `E3_EFFECTS=UNSUPPORTED` e `IMPLEMENTATION=NOT_AUTHORIZED`.
 
 ---
 
-## 2. Controles Nativos Obrigatórios do Windows 11
+## 2. Ambiente Alvo Fechado (`ARKHE-WIN11-WSL2-E1-001`), Exclusões e Controles Nativos
+
+Paridade integral com `docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md`. Nenhuma instalação ou verificação em host real foi executada (`ENVIRONMENT_INSTALLED=NOT_VERIFIED`).
+
+<!-- BEGIN: WIN-TARGET-ENVIRONMENT -->
+| Parâmetro | Valor Normativo Exigido |
+| --- | --- |
+| `environment_id` | `ARKHE-WIN11-WSL2-E1-001` |
+| `environment_lock_status` | `NOT_GENERATED` |
+| `host_os` | `Windows 11 26H2 (x64)` |
+| `host_min_build` | `26300.10253` |
+| `host_edition` | `PRO_OR_ENTERPRISE` |
+| `virtualization_layer` | `WSL 2 (3.1.0)` |
+| `wsl2_kernel` | `6.18.58.1` |
+| `guest_distro` | `Ubuntu 24.04.5 LTS Noble Numbat (amd64)` |
+| `wsl_instance_name` | `ArkheExec` |
+| `guest_default_user` | `arkhe-runner` |
+| `network_profile` | `DISABLED` |
+| `wsl_conf_path` | `/etc/wsl.conf` |
+<!-- END: WIN-TARGET-ENVIRONMENT -->
+
+Diretivas obrigatórias de `/etc/wsl.conf`: `automount.enabled=false`, `mountFsTab=false`, `interop.enabled=false`, `appendWindowsPath=false`, `user.default=arkhe-runner`, `boot.systemd=false`.
+
+### 2.1 Exclusões Explícitas do Escopo Inicial
+
+1. **Edições Autorizadas (`Pro` e `Enterprise`) e Exclusão de Windows 11 `Home`:** Somente as edições `Pro` e `Enterprise` (`PRO_OR_ENTERPRISE`) são aceitas. A edição `Home` está **explicitamente excluída do escopo inicial** devido à ausência de políticas gerenciáveis completas exigidas para governança corporativa e enforcement determinístico. Qualquer host identificado como `Home` é rejeitado em modo *fail-closed*.
+2. **Exclusão Explícita de *Windows Baseline Protection*:** *Windows Baseline Protection* é **explicitamente excluído** deste contrato como dependência normativa, requisito de conformidade ou premissa de contenção. Nenhum controle, invariante ou decisão de risco deste contrato pode assumir presença, habilitação ou garantias de *Windows Baseline Protection*.
+3. **Rede Guest Desabilitada:** `network_profile=DISABLED` é mandatório em `ArkheExec`.
+
+### 2.2 Controles Nativos Obrigatórios do Windows 11
 
 Toda futura execução autorizada na superfície Windows 11 (`E1-H` e fronteira `E1-X`) exige aplicação simultânea e verificável dos quatro controles nativos abaixo; a indisponibilidade ou falha de qualquer um bloqueia a execução em modo *fail-closed*:
 
@@ -70,62 +118,60 @@ Toda futura execução autorizada na superfície Windows 11 (`E1-H` e fronteira 
 
 ---
 
-## 3. Arquitetura em 10 Planos (`P1–P10`) e 16 Módulos (`WIN-M01..WIN-M10`, `WSL-M01..WSL-M06`)
+## 3. Arquitetura em 10 Planos (`P1–P10`), 16 Módulos (`WIN-M01..WIN-M10`, `WSL-M01..WSL-M06`) e Classes de Autoridade
+
+Todos os 16 módulos permanecem sob **`IMPLEMENTATION=NOT_AUTHORIZED`** (`status=NOT_AUTHORIZED`) e mapeiam diretamente para os invariantes `WIN-I01..WIN-I17` sem módulos órfãos.
 
 ### 3.1 Estratificação em 10 Planos (`P1–P10`)
 
-A integração Windows 11 + WSL2 preserva a estratificação normativa em **10 planos (`P1–P10`)**, onde o fluxo de intenção desce dos planos superiores (`P10–P6`) para a base governada (`P5–P1`), mas **nenhum plano cognitivo possui autoridade operacional direta**:
+A integração Windows 11 + WSL2 preserva a estratificação normativa em **10 planos (`P1–P10`)**, onde o fluxo de intenção desce dos planos superiores (`P10–P6`) para a base governada (`P5–P1`), mas **nenhum plano cognitivo possui autoridade operacional direta** (`COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY`):
 
 <!-- BEGIN: WIN-PLANES -->
 | Plano | Nome do Plano | Responsabilidade Normativa na Integração Windows 11 + WSL2 | Módulos Vinculados |
 | --- | --- | --- | --- |
-| `P1` | Evidência, Atestação e Auditoria | Registro imutável de recibos, verificação de `TPM 2.0` / `Measured Boot` e consumo *read-only* de evidências `AOS-EFFECT-001`. | `WIN-M01`, `WSL-M06` |
-| `P2` | Autoridade, `ActionGate` e Contenção | Avaliação *fail-closed* de capacidades (`AOS-AUTH-001`), revogação, classificação `E0..E3`, composição `ALLOW_X` e Kill Switch independente. | `WIN-M02`, `WSL-M01` |
-| `P3` | Orçamento, Quotas e Limites de Recurso | Contabilização e enforcement de limites de CPU, memória, disco, handles e tetos de transferência (`1 MiB..250 MiB`) via `Job Objects` e cgroups/limites WSL2. | `WIN-M03`, `WSL-M04` |
-| `P4` | Runtime de Execução Controlada | Execução estritamente *user-mode* em `E1-H`, execução por digest em `E1-G` (`HASH_PENDING`), anti-TOCTOU e recuperação (`AOS-RECOVERY-001`). | `WIN-M04`, `WSL-M02` |
-| `P5` | Fronteira OS Windows 11 / WSL2 e Staging | Encapsulamento de APIs Win32 explícitas, `CreateRestrictedToken`, `App Control for Business`, bloqueio `/etc/wsl.conf` e canal exclusivo `E1-X`. | `WIN-M05`, `WIN-M06`, `WSL-M03`, `WSL-M05` |
-| `P6` | Cognição e Validação Epistêmica | Formulação de intenções e disciplina epistêmica sem poder de efetivação direta (`COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY`). | `WIN-M07` |
-| `P7` | Memória e Estado Controlado | Persistência segregada de contexto e estado operacional sob fronteiras de escopo e trilha de auditoria em `P1`. | `WIN-M08` |
-| `P8` | Aprendizado e Evolução Isolada | Avaliação offline de propostas de ajuste de política/modelo sem autopromoção e sem acesso a `E1-H`, `E1-G` ou `E2`. | `WIN-M09` |
-| `P9` | Coordenação Multiagente | Segregação de identidades de agentes, limites de subdelegação monotônica e detecção de conluio antes do envio a `P2`. | `WIN-M09` |
-| `P10` | Interface Humana e Transparência Epistêmica | Exibição do estado real das travas, aprovação humana explícita quando exigida e acionamento direto de contenção/Kill Switch. | `WIN-M10` |
+| `P1` | Evidência, Atestação e Auditoria | Registro imutável de recibos (`AOS-EFFECT-001`), verificação de `TPM 2.0` / `Measured Boot` e exportação independente (`verifier_identity != executor_identity`). | `WIN-M06`, `WIN-M09`, `WSL-M06` |
+| `P2` | Autoridade, `ActionGate` e Contenção | Avaliação *fail-closed* de capacidades (`AOS-AUTH-001`), revogação monotônica, classificação `E0..E3`, composição `ALLOW_X` e Kill Switch independente. | `WIN-M01`, `WIN-M02`, `WIN-M03`, `WIN-M10` |
+| `P3` | Orçamento, Quotas e Limites de Recurso | Contabilização e enforcement de limites de CPU, memória, disco, handles e tetos de transferência (`1 MiB..250 MiB`) via `Job Objects` e limites de workspace WSL2. | `WIN-M05`, `WSL-M04` |
+| `P4` | Runtime de Execução Controlada | Execução estritamente *user-mode* em `E1-H` (`CreateRestrictedToken`, `Job Objects` antes do spawn), execução por digest em `E1-G` (`HASH_PENDING`) e recuperação (`AOS-RECOVERY-001`). | `WIN-M04`, `WIN-M07`, `WSL-M03` |
+| `P5` | Fronteira OS Windows 11 / WSL2 e Staging | Verificação de ambiente (`ARKHE-WIN11-WSL2-E1-001`), `App Control for Business`, bloqueio `/etc/wsl.conf`, `network_profile=DISABLED` e canal exclusivo `E1-X`. | `WIN-M08`, `WSL-M01`, `WSL-M02`, `WSL-M05` |
+| `P6` | Cognição e Validação Epistêmica | Formulação de intenções e disciplina epistêmica sem poder de efetivação direta (`COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY`). | `WIN-M03` |
+| `P7` | Memória e Estado Controlado | Persistência segregada de contexto, estado de quarentena e reconciliação `UNCONFIRMED` sob trilha de auditoria em `P1`. | `WIN-M06`, `WIN-M07` |
+| `P8` | Aprendizado e Evolução Isolada | Avaliação offline de propostas de ajuste de política/modelo sem autopromoção e sem acesso a `E1-H`, `E1-G` ou `E2`. | `WIN-M09`, `WIN-M10` |
+| `P9` | Coordenação Multiagente | Segregação de identidades de agentes, atenuação monotônica (`EffectiveAuthority`) e detecção de conluio antes do envio a `P2`. | `WIN-M02`, `WIN-M03` |
+| `P10` | Interface Humana e Transparência Epistêmica | Exibição do estado real das travas, aprovação humana explícita quando exigida e acionamento direto de contenção/Kill Switch independente. | `WIN-M07`, `WIN-M09` |
 <!-- END: WIN-PLANES -->
 
-### 3.2 Os 10 Módulos do Host Windows 11 (`WIN-M01` a `WIN-M10`)
+### 3.2 Módulos do Host Windows 11 (`WIN-M01..WIN-M10`)
 
-<!-- BEGIN: WIN-HOST-MODULES -->
-| ID | Nome do Módulo | Plano(s) | Responsabilidade Normativa | Controle / Regra *Fail-Closed* |
-| --- | --- | --- | --- | --- |
-| `WIN-M01` | Platform Attestation & Audit Ledger Bridge | `P1` | Coleta observacional de `TPM 2.0` / `Measured Boot` e emissão de registros encadeados compatíveis *read-only* com `AOS-EFFECT-001`. | Falha de escrita de auditoria ou indisponibilidade de `TPM 2.0` bloqueia promoção e transita para `INDETERMINATE`. |
-| `WIN-M02` | Host ActionGate & Authority Evaluator | `P2` | Avalia `AOS-AUTH-001` (*read-only*), revogação ativa, classe `E0..E3` e composição `ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION`. | Qualquer predicado falso ou indeterminado retorna `DENY` / `INDETERMINATE`; `E2` sempre `BLOCKED`, `E3` sempre `UNSUPPORTED`. |
-| `WIN-M03` | Job Object & Resource Quota Controller | `P3` | Cria e configura `Job Objects` com tetos rígidos de CPU, memória, processos ativos e `KILL_ON_JOB_CLOSE`. | Recusa iniciar qualquer processo se o `Job Object` não estiver criado e vinculado antes do spawn. |
-| `WIN-M04` | Restricted User-Mode Process Launcher | `P4` | Spawna processos *user-mode* `E1-H` com `CreateRestrictedToken`, `CREATE_SUSPENDED`, associação prévia ao `Job Object` e sem `ShellExecute`/`ShellExecuteEx`. | Token elevado, ausência de `CreateRestrictedToken` ou falha na associação ao `Job Object` antes do spawn aborta imediatamente. |
-| `WIN-M05` | App Control & Environment Lock Verifier | `P5` | Verifica Windows 11 `26H2` `x64`, build `>= 26300.10253`, edição `Pro`/`Enterprise` (rejeitando `Home`) e política `App Control for Business` em modo *enforcing*. | Edição `Home`, build inferior ou `App Control for Business` inativo marca `ContainmentReady=FALSE`. |
-| `WIN-M06` | Host Staging & Anti-TOCTOU File Broker | `P5` | Medeia operações de arquivo `E1-H` e lado host de `E1-X` usando `CreateFileW`, `FILE_FLAG_OPEN_REPARSE_POINT` e `FILE_ID_INFO` / `GetFileInformationByHandleEx`. | Reparse point, symlink, junction ou divergência de `FILE_ID_INFO` aborta para `INDETERMINATE`. |
-| `WIN-M07` | Cognitive Intent & Epistemic Boundary Adapter | `P6` | Traduz intenções cognitivas em pedidos estruturados para `P2` preservando `COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY`. | Qualquer tentativa de bypass de `P2` ou chamada direta a Win32/WSL é rejeitada em modo *fail-closed*. |
-| `WIN-M08` | Scoped State & Recovery Coordinator | `P7`, `P4` | Mantém estado operacional segregado e reconcilia efeitos incertos conforme semântica *read-only* de `AOS-RECOVERY-001`. | Estado `UNCONFIRMED` nunca é promovido silenciosamente para concluído; divergência força `INDETERMINATE`. |
-| `WIN-M09` | Multi-Agent Delegation & Evolution Guard | `P8`, `P9` | Aplica atenuação monotônica em delegações entre agentes e impede autopromoção de artefatos de aprendizado. | Amplificação de escopo ou tentativa de autopromoção aciona bloqueio `DENY` e alerta em `P1`. |
-| `WIN-M10` | Operator Transparency & Kill-Switch Console | `P10` | Expõe estado real de travas, classe de autoridade ativa e comando humano independente de interrupção em `P2`. | Perda de sincronia de interface nunca converte recusa em aprovação; ausência de confirmação humana é `DENY`. |
-<!-- END: WIN-HOST-MODULES -->
+<!-- BEGIN: WIN-MODULES -->
+| ID | Nome | Superfície | Contratos AOS | Invariantes | Status | Responsabilidade Normativa |
+| --- | --- | --- | --- | --- | --- | --- |
+| `WIN-M01` | Guarda de Identidade e Token de Processo User-Mode | `E1-H` | `AOS-AUTH-001` | `WIN-I01`, `WIN-I05`, `WIN-I17` | `NOT_AUTHORIZED` | Valida token Windows estritamente user-mode sem elevação, sem UAC, sem grupo Administrators ou SYSTEM e vincula a identidade do processo. |
+| `WIN-M02` | Ponte de Capacidade e Autorização AOS-AUTH | `E1-H` | `AOS-AUTH-001` | `WIN-I01`, `WIN-I02`, `WIN-I12` | `NOT_AUTHORIZED` | Verifica envelope COSE_Sign1 Ed25519 puro (AOS-CBOR-C14N-1, AAD ARKHE-AOS-AUTH-001-v1), EffectiveAuthority não amplificável e RevocationActive monotônico. |
+| `WIN-M03` | ActionGate e Avaliador de Política Global Fail-Closed | `E1-H` | `AOS-AUTH-001` | `WIN-I01`, `WIN-I03`, `WIN-I04`, `WIN-I12` | `NOT_AUTHORIZED` | Avalia conjunção estrita ALLOW = IdentityValid ∧ CapabilityValid ∧ RevocationActive ∧ OperationRegistered ∧ DigestValid ∧ ScopeValid ∧ ContainmentReady com bloqueio DENY/INDETERMINATE/POLICY_UNAVAILABLE. |
+| `WIN-M04` | Adaptador Win32 Explícito de Arquivos e Handles (E1-H) | `E1-H` | `AOS-AUTH-001`, `AOS-EFFECT-001` | `WIN-I05`, `WIN-I06`, `WIN-I10` | `NOT_AUTHORIZED` | Executa operações H-001..H-008 via CreateFileW/GetFileInformationByHandleEx/FILE_ID_INFO sem ShellExecute, ShellExecuteEx ou shell implícito, rejeitando reparse points. |
+| `WIN-M05` | Controlador de Staging e Quarentena no Host (E1-X) | `E1-X` | `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `WIN-I09`, `WIN-I10`, `WIN-I11`, `WIN-I12` | `NOT_AUTHORIZED` | Orquestra lado host do protocolo E1-X (X-STEP-01..X-STEP-11), StagingManifest de 20 campos, máquina de 9 estados (RECEIVING..INDETERMINATE) e limites 1 MiB..250 MiB. |
+| `WIN-M06` | Ponte de Effect Ledger e Cadeia de Hash (AOS-EFFECT) | `AOS-CORE` | `AOS-EFFECT-001` | `WIN-I13`, `WIN-I15` | `NOT_AUTHORIZED` | Registra effect-record com idempotency-scope e hash chain AOS-EFFECT-HASH-1 antes do despacho, impondo ACK != COMPLETED e TIMEOUT/CLOSED_SOCKET != FAILED. |
+| `WIN-M07` | Orquestrador de Recuperação e Contenção Fail-Closed (AOS-RECOVERY) | `AOS-CORE` | `AOS-RECOVERY-001` | `WIN-I14`, `WIN-I17` | `NOT_AUTHORIZED` | Impõe promoção UNCONFIRMED -> COMPLETED apenas por C1–C11 e UNCONFIRMED -> FAILED apenas por F1–F7, mantendo kill-switch e contenção independente. |
+| `WIN-M08` | Verificador de Lock de Ambiente Host Windows 11 | `HOST-ENV` | `AOS-AUTH-001`, `AOS-RECOVERY-001` | `WIN-I07`, `WIN-I16` | `NOT_AUTHORIZED` | Verifica ARKHE-WIN11-WSL2-E1-001 (Windows 11 26H2 x64, build >= 26300.10253, PRO_OR_ENTERPRISE, WSL 2 3.1.0) em modo fail-closed enquanto environment_lock_status=NOT_GENERATED. |
+| `WIN-M09` | Trilha de Auditoria e Exportação para Verificador Independente | `AOS-CORE` | `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `WIN-I15`, `WIN-I16` | `NOT_AUTHORIZED` | Preserva evidência tamper-evident, separação estrita verifier_identity != executor_identity e exportação reproduzível sem autovalidação. |
+| `WIN-M10` | Fronteira de Bloqueio de Efeitos Privilegiados E2 | `HOST-ENV` | `AOS-AUTH-001`, `AOS-EFFECT-001` | `WIN-I05`, `WIN-I16`, `WIN-I17` | `NOT_AUTHORIZED` | Impõe E2_PRIVILEGED_EFFECTS=BLOCKED, vedando drivers de kernel, serviços Windows privilegiados, escrita em HKLM e qualquer efeito fora de E1-G/E1-H/E1-X. |
+<!-- END: WIN-MODULES -->
 
-### 3.3 Os 6 Módulos do Guest e Fronteira WSL2 (`WSL-M01` a `WSL-M06`)
+### 3.3 Módulos do Guest WSL2 e Fronteira (`WSL-M01..WSL-M06`)
 
-<!-- BEGIN: WSL-GUEST-MODULES -->
-| ID | Nome do Módulo | Plano(s) | Responsabilidade Normativa | Controle / Regra *Fail-Closed* |
-| --- | --- | --- | --- | --- |
-| `WSL-M01` | Guest Capability & Scope Verifier | `P2` | Valida o termo `ALLOW_DESTINATION` / `ALLOW_SOURCE` no lado guest (`ArkheExec`) antes de qualquer operação `E1-G` ou `E1-X`. | Capacidade ausente, expirada, revogada ou fora de escopo encerra imediatamente em `DENY` / `INDETERMINATE`. |
-| `WSL-M02` | Digest-Pinned Binary Executor (`E1-G`) | `P4` | Executa apenas binários registrados (`G-001..G-008`) com digest SHA-256 verificado sobre descritor fixado (`fd`) em `ArkheExec` (`arkhe-runner`). | Enquanto digests permanecerem `HASH_PENDING` ou houver divergência, toda execução `E1-G` é bloqueada em modo *fail-closed*. |
-| `WSL-M03` | WSL2 Configuration & Isolation Enforcer | `P5` | Verifica WSL 2 `3.1.0`, kernel `6.18.58.1`, Ubuntu `24.04.5 LTS Noble Numbat` (`amd64`), `/etc/wsl.conf` (`automount.enabled=false`, `interop.enabled=false`, `boot.systemd=false`) e `network_profile=DISABLED`. | Presença de `/mnt/c`, interop `*.exe`, interface de rede ativa ou kernel/distro divergente marca `ContainmentReady=FALSE`. |
-| `WSL-M04` | Guest Workspace & Resource Limiter | `P3` | Impõe limites de memória, CPU, descritores e tamanho de artefatos (`1 MiB..250 MiB`) no workspace isolado de `arkhe-runner`. | Violação de quota ou excesso de tamanho interrompe o processo e força expurgo (`REJECTED_PURGED`). |
-| `WSL-M05` | Guest Staging & Anti-TOCTOU Bridge (`E1-X`) | `P5` | Medeia o lado guest da fronteira `E1-X` com `openat2` (`RESOLVE_NO_SYMLINKS`, `RESOLVE_BENEATH`), `O_NOFOLLOW`, `(st_dev, st_ino)` e quarentena de 9 estados. | Symlink, traversal `..`, alteração de `(st_dev, st_ino)` ou salto de estado na quarentena aborta para `INDETERMINATE`. |
-| `WSL-M06` | Guest Audit Evidence Emitter | `P1` | Emite eventos estruturados e encadeados do guest para reconciliação com `WIN-M01` sem confiar em autoavaliação (`SELF_EVALUATION != INDEPENDENT_VALIDATION`). | Falha de canal de evidência impede liberação de artefatos e bloqueia novas operações no guest. |
-<!-- END: WSL-GUEST-MODULES -->
+<!-- BEGIN: WSL-MODULES -->
+| ID | Nome | Superfície | Contratos AOS | Invariantes | Status | Responsabilidade Normativa |
+| --- | --- | --- | --- | --- | --- | --- |
+| `WSL-M01` | Enforcer de Instância ArkheExec e /etc/wsl.conf | `E1-G` | `AOS-AUTH-001` | `WIN-I03`, `WIN-I07`, `WIN-I08` | `NOT_AUTHORIZED` | Garante instância dedicada ArkheExec, usuário não privilegiado arkhe-runner e 6 diretivas obrigatórias em /etc/wsl.conf (automount/interop/systemd desabilitados). |
+| `WSL-M02` | Guarda de Contenção de Rede Guest (network_profile=DISABLED) | `E1-G` | `AOS-AUTH-001`, `AOS-RECOVERY-001` | `WIN-I08` | `NOT_AUTHORIZED` | Impõe ausência de interfaces de rede externas, bloqueio de DNS e recusa de utilitários de rede (curl, wget, nc, ssh) em ArkheExec. |
+| `WSL-M03` | Verificador de Allowlist Criptográfica e Manifesto de Binários (E1-G) | `E1-G` | `AOS-AUTH-001` | `WIN-I02`, `WIN-I04`, `WIN-I16` | `NOT_AUTHORIZED` | Exige manifesto fechado de 13 campos e verificação SHA-256 sobre fd fixado para G-001..G-008; mantém bloqueio total enquanto E1_G_BINARY_HASHES=HASH_PENDING. |
+| `WSL-M04` | Enforcer Anti-TOCTOU Linux e Perfis de Workspace (G-READ..G-WORKSPACE) | `E1-G` | `AOS-AUTH-001`, `AOS-EFFECT-001` | `WIN-I04`, `WIN-I10`, `WIN-I11` | `NOT_AUTHORIZED` | Aplica openat2 (RESOLVE_NO_SYMLINKS, RESOLVE_BENEATH, RESOLVE_NO_MAGICLINKS) + O_NOFOLLOW, fstat (st_dev, st_ino) e segregação dos 4 perfis G-READ..G-WORKSPACE. |
+| `WSL-M05` | Ponte Guest de Staging e Quarentena (E1-X) | `E1-X` | `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `WIN-I03`, `WIN-I09`, `WIN-I10`, `WIN-I11` | `NOT_AUTHORIZED` | Valida lado guest o StagingManifest de 20 campos, protocolo X-STEP-01..X-STEP-11, máquina de 9 estados e limites 1 MiB..250 MiB sem acesso direto a /mnt/*. |
+| `WSL-M06` | Guarda Epistêmico Não-Sandbox e Integridade da Imagem Guest | `E1-G` | `AOS-RECOVERY-001` | `WIN-I03`, `WIN-I07`, `WIN-I16`, `WIN-I17` | `NOT_AUTHORIZED` | Garante que WSL2 nunca seja declarado sandbox adversarial, valida lock de imagem Ubuntu 24.04.5 LTS Noble Numbat (amd64) + kernel 6.18.58.1 e preserva contenção externa. |
+<!-- END: WSL-MODULES -->
 
----
-
-## 4. Classes de Autoridade (`E0`, `E1-G`, `E1-H`, `E1-X`, `E2`, `E3`) e Lei de Composição
-
-### 4.1 Classificação Fechada de Autoridade
+### 3.4 Classificação Fechada de Autoridade (`E0`, `E1-G`, `E1-H`, `E1-X`, `E2`, `E3`)
 
 Toda operação concebida na plataforma Windows 11 + WSL2 deve ser classificada em exatamente uma das 6 classes fechadas abaixo; operações não classificadas são tratadas como `DENY` *fail-closed*:
 
@@ -135,146 +181,161 @@ Toda operação concebida na plataforma Windows 11 + WSL2 deve ser classificada 
 | `E0` | `OBSERVE` | Host / Guest (somente leitura) | Inspeção passiva e coleta observacional sem mutação de estado (`OBSERVED_STATE != VERIFIED_STATE`). | `IMPLEMENTATION=NOT_AUTHORIZED` |
 | `E1-G` | Guest WSL2 Delimitado | Guest `ArkheExec` (`arkhe-runner`) | Operações `G-001..G-008` sobre binários verificados por digest (`HASH_PENDING`), sem rede, sem interop e sem automount. | `IMPLEMENTATION=NOT_AUTHORIZED` / `E1_PRODUCTION=NOT_AUTHORIZED` |
 | `E1-H` | Host Windows User-Mode | Host Windows 11 `26H2` (`Pro`/`Enterprise`) | Operações `H-001..H-008` estritamente *user-mode* com `CreateRestrictedToken`, `Job Objects` antes do spawn e `App Control for Business`, sem `ShellExecute`/`ShellExecuteEx`. | `IMPLEMENTATION=NOT_AUTHORIZED` / `E1_PRODUCTION=NOT_AUTHORIZED` |
-| `E1-X` | Fronteira Host ↔ Guest | Staging e Quarentena | Transferência mediada por `StagingManifest` (20 campos), protocolo de 11 etapas, anti-TOCTOU bilateral e quarentena de 9 estados. | `IMPLEMENTATION=NOT_AUTHORIZED` / `E1_PRODUCTION=NOT_AUTHORIZED` |
+| `E1-X` | Fronteira Host ↔ Guest | Staging e Quarentena | Transferência mediada por `StagingManifest` (20 campos), protocolo de 11 etapas, anti-TOCTOU bilateral e quarentena de 9 estados sob `ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION`. | `IMPLEMENTATION=NOT_AUTHORIZED` / `E1_PRODUCTION=NOT_AUTHORIZED` |
 | `E2` | `BLOCKED` | Efeitos Privilegiados | Ações administrativas, elevação UAC, conta `SYSTEM`, alteração de registro/políticas globais, serviços Windows ou drivers. | `E2_PRIVILEGED_EFFECTS=BLOCKED` |
 | `E3` | `UNSUPPORTED` | Fora do Escopo Suportado | Modificação de kernel/bootloader/hypervisor, bypass de `App Control for Business`/`TPM 2.0`, execução em edição `Home` ou uso de WSL2 como sandbox adversarial. | `E3_EFFECTS=UNSUPPORTED` |
 <!-- END: AUTHORITY-CLASSES -->
 
-### 4.2 Lei de Composição Cruzada (`ALLOW_X`)
-
-Qualquer transferência ou operação que cruze a fronteira entre superfícies (`E1-X`, conectando `E1-H` e `E1-G` em qualquer direção) exige satisfação simultânea e independente de ambos os domínios conforme a lei canônica:
-
-```text
-ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION
-```
-
-Regras normativas de avaliação:
-
-1. `ALLOW_SOURCE` avalia integralmente identidade, capacidade (`AOS-AUTH-001`), revogação ativa, escopo, integridade de arquivo (anti-TOCTOU) e contenção no domínio de origem.
-2. `ALLOW_DESTINATION` avalia integralmente capacidade, revogação ativa, escopo de destino, limites de quota (`1 MiB..250 MiB`), política de conteúdo e integridade de contenção no domínio de destino.
-3. A conjunção é estritamente *fail-closed*: se `ALLOW_SOURCE` ou `ALLOW_DESTINATION` for `FALSE`, `ALLOW_X = DENY`; se qualquer lado for `INDETERMINATE`, `ALLOW_X = INDETERMINATE` (bloqueio absoluto e expurgo do slot de quarentena).
-4. Autorização unilateral (apenas host ou apenas guest) **nunca** autoriza transferência `E1-X`.
-
 ---
 
-## 5. Os 17 Invariantes Normativos (`WIN-I01` a `WIN-I17`)
+## 4. Invariantes Normativos de Integração (`WIN-I01..WIN-I17`)
+
+Todos os 17 invariantes permanecem sob status **`SPECIFIED_ONLY`** e vinculam bidirecionalmente módulos (`WIN-M*`/`WSL-M*`), contratos centrais AOS, ameaças (`WIN-T*`) e testes de verificação (`WIN-VT-*`).
 
 <!-- BEGIN: WIN-INVARIANTS -->
-| ID | Nome do Invariante | Definição Normativa Verificável | Condição de Falha (*Fail-Closed*) |
-| --- | --- | --- | --- |
-| `WIN-I01` | Alvo OS Fechado | Somente Windows 11 `26H2` `x64`, build `>= 26300.10253`, edições `Pro` e `Enterprise` são aceitos; edição `Home` é excluída. | OS, arquitetura, build ou edição fora do envelope resulta em `DENY` / `ContainmentReady=FALSE`. |
-| `WIN-I02` | Exclusão de *Windows Baseline Protection* | Nenhum requisito, política ou garantia de segurança depende de *Windows Baseline Protection*. | Qualquer política ou verificação que exija ou presuma *Windows Baseline Protection* falha o gate de conformidade. |
-| `WIN-I03` | Envelope Guest WSL2 Fechado | Guest restrito a WSL 2 `3.1.0`, kernel `6.18.58.1`, Ubuntu `24.04.5 LTS Noble Numbat` (`amd64`), instância `ArkheExec` e usuário `arkhe-runner`. | Versão de WSL, kernel, distribuição ou usuário divergente bloqueia inicialização do guest. |
-| `WIN-I04` | Limite Epistêmico do WSL2 | `WSL2` nunca é declarado nem assumido como sandbox contra workloads maliciosos ou adversariais (`WSL2_ISOLATION != ADVERSARIAL_SANDBOX`). | Qualquer modelo de risco que delegue contenção adversarial ao WSL2 bloqueia promoção. |
-| `WIN-I05` | Token Restrito Obrigatório | Todo processo *user-mode* `E1-H` no host executa sob `CreateRestrictedToken`, sem elevação UAC, sem `Administrators` e sem `SYSTEM`. | Token não restrito ou elevado causa `DENY` imediato antes do spawn. |
-| `WIN-I06` | `Job Objects` Antes do Spawn | Todo processo filho no host é criado suspenso e vinculado a `Job Object` com limites rígidos **antes do spawn efetivo**. | Processo liberado sem `Job Object` ativo ou falha de vinculação encerra o processo e retorna `INDETERMINATE`. |
-| `WIN-I07` | Enforcement de `App Control for Business` | Execução no host exige política `App Control for Business` assinada e ativa em modo *enforcing*. | Política ausente, em modo auditoria ou adulterada invalida `ContainmentReady`. |
-| `WIN-I08` | Ancoragem `TPM 2.0` / `Measured Boot` | Integridade de plataforma requer `TPM 2.0` / `Measured Boot` preservando `OBSERVED_STATE != VERIFIED_STATE`. | Ausência de `TPM 2.0`, falha de `Measured Boot` ou promoção de leitura local como prova verificada falha fechado. |
-| `WIN-I09` | Proibição de Shell Implícito em `E1-H` | Operações `E1-H` proíbem `ShellExecute`, `ShellExecuteEx` e execução via shell implícito (`cmd.exe`, `powershell.exe`, associações de arquivo). | Qualquer uso ou import de API de shell implícito resulta em `DENY` imediato. |
-| `WIN-I10` | Isolamento Estrito de Guest WSL2 | `/etc/wsl.conf` impõe `automount.enabled=false`, `mountFsTab=false`, `interop.enabled=false`, `appendWindowsPath=false`, `boot.systemd=false` e `network_profile=DISABLED`. | Drive host montado, interop ativo ou interface de rede externa ativa resulta em `DENY`. |
-| `WIN-I11` | Lei de Composição `ALLOW_X` | Toda operação cruzada `E1-X` exige `ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION` sem curto-circuito permissivo. | Falha ou indeterminação em origem ou destino bloqueia a transferência e expurga o staging. |
-| `WIN-I12` | Bloqueio Absoluto de `E2` e `E3` | Efeitos `E2` permanecem estritamente `BLOCKED` (`E2_PRIVILEGED_EFFECTS=BLOCKED`) e efeitos `E3` permanecem `UNSUPPORTED` (`E3_EFFECTS=UNSUPPORTED`). | Qualquer tentativa de invocar efeito `E2` ou `E3` resulta em bloqueio imediato e registro de incidente em `P1`. |
-| `WIN-I13` | Separação Cognição vs. Autoridade | Preserva `COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY`: planos `P6–P10` nunca executam efeitos sem decisão `ALLOW` de `P2`. | Chamada direta de `P6–P10` para `P4`/`P5` sem mediação de `P2` é rejeitada em modo *fail-closed*. |
-| `WIN-I14` | Anti-TOCTOU Bilateral | Host usa `CreateFile` + `FILE_FLAG_OPEN_REPARSE_POINT` + `FILE_ID_INFO` / `GetFileInformationByHandleEx`; guest usa `openat2` (`RESOLVE_NO_SYMLINKS`, `RESOLVE_BENEATH`) + `O_NOFOLLOW`. | Symlink, junction, reparse point ou alteração de identidade de arquivo aborta para `INDETERMINATE`. |
-| `WIN-I15` | Consumo *Read-Only* dos Contratos `AOS-*-001` | `AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001` (`dHi93Ie89Sc`) são consumidos estritamente em modo *read-only*, sem redefinição nem fork de schema. | Qualquer tentativa de alterar ou duplicar schemas de `dHi93Ie89Sc` falha a auditoria contratual. |
-| `WIN-I16` | Isolamento de Domínio Frente a `atgpc2aVieE` | O contrato Windows 11 mantém namespaces, IDs (`WIN-*`, `WSL-*`, `GOV-*`) e artefatos totalmente disjuntos da frente Android (`atgpc2aVieE`). | Colisão de identificadores, módulos ou artefatos com `atgpc2aVieE` falha o gate de conformidade. |
-| `WIN-I17` | Integridade das Travas de Ciclo de Vida | Travas de status (`SPECIFIED_DRAFT`, `NOT_VERIFIED`, `NOT_GENERATED`, `NOT_AUTHORIZED`, `NOT_RUN`, `NOT_ESTABLISHED`, `BLOCKED`, `UNSUPPORTED`) só mudam mediante evidência independente verificável. | Remoção de trava, hash SHA-256 fabricado ou alegação prematura de aprovação/implementação falha o teste consumidor. |
+| ID | Invariante | Status | Contratos AOS | Módulos | Ameaças | Testes | Definição Normativa |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `WIN-I01` | Critério Global Fail-Closed e Conjunção Estrita ALLOW | `SPECIFIED_ONLY` | `AOS-AUTH-001` | `WIN-M01`, `WIN-M02`, `WIN-M03` | `WIN-T01`, `WIN-T02` | `WIN-VT-001`, `WIN-VT-002` | Toda invocação em E1-G, E1-H ou E1-X exige satisfação simultânea de ALLOW = IdentityValid ∧ CapabilityValid ∧ RevocationActive ∧ OperationRegistered ∧ DigestValid ∧ ScopeValid ∧ ContainmentReady; qualquer termo falso ou indeterminado encerra em DENY/INDETERMINATE/POLICY_UNAVAILABLE. |
+| `WIN-I02` | Autoridade Criptográfica AOS-AUTH-001 e Não-Amplificação | `SPECIFIED_ONLY` | `AOS-AUTH-001` | `WIN-M02`, `WSL-M03` | `WIN-T02`, `WIN-T03` | `WIN-VT-003`, `WIN-VT-004` | Capacidades são validadas em COSE_Sign1 Ed25519 puro (AOS-CBOR-C14N-1, AAD ARKHE-AOS-AUTH-001-v1) com EffectiveAuthority = Issuer ∩ Parent ∩ Delegation ∩ Policy ∩ Runtime sem amplificação por delegação. |
+| `WIN-I03` | Segregação Estrita de Superfícies E1-G, E1-H e E1-X | `SPECIFIED_ONLY` | `AOS-AUTH-001`, `AOS-EFFECT-001` | `WIN-M03`, `WSL-M01`, `WSL-M05`, `WSL-M06` | `WIN-T04`, `WIN-T05` | `WIN-VT-005`, `WIN-VT-006` | As superfícies E1-G (guest), E1-H (host user-mode) e E1-X (staging/quarentena) são disjuntas; nenhuma operação cruza fronteiras fora do protocolo E1-X. |
+| `WIN-I04` | Allowlist Criptográfica por Digest SHA-256 em E1-G (HASH_PENDING) | `SPECIFIED_ONLY` | `AOS-AUTH-001` | `WIN-M03`, `WSL-M03`, `WSL-M04` | `WIN-T06`, `WIN-T07` | `WIN-VT-007`, `WIN-VT-008` | Nenhum binário E1-G é autorizado por nome ou PATH; exige manifesto fechado de 13 campos e SHA-256 verificado em fd fixado; enquanto HASH_PENDING, DigestValid nunca é TRUE. |
+| `WIN-I05` | Execução Host E1-H Estritamente User-Mode sem Elevação | `SPECIFIED_ONLY` | `AOS-AUTH-001` | `WIN-M01`, `WIN-M04`, `WIN-M10` | `WIN-T08`, `WIN-T09` | `WIN-VT-009`, `WIN-VT-010` | Operações E1-H executam exclusivamente com token Windows não elevado (sem UAC, sem Administrators, sem SYSTEM) e sem privilégios E2. |
+| `WIN-I06` | Proibição Absoluta de ShellExecute, ShellExecuteEx e Shell Implícito | `SPECIFIED_ONLY` | `AOS-AUTH-001` | `WIN-M04` | `WIN-T10` | `WIN-VT-011`, `WIN-VT-012` | E1-H utiliza exclusivamente APIs Win32 explícitas de arquivo/hash e proíbe ShellExecute, ShellExecuteEx, cmd.exe, powershell.exe e associações de extensão. |
+| `WIN-I07` | Conformidade Fechada do Ambiente Alvo ARKHE-WIN11-WSL2-E1-001 | `SPECIFIED_ONLY` | `AOS-AUTH-001`, `AOS-RECOVERY-001` | `WIN-M08`, `WSL-M01`, `WSL-M06` | `WIN-T11`, `WIN-T12` | `WIN-VT-013`, `WIN-VT-014` | Exige Windows 11 26H2 x64 build >= 26300.10253 (PRO_OR_ENTERPRISE), WSL 2 3.1.0, kernel 6.18.58.1, Ubuntu 24.04.5 LTS Noble Numbat (amd64), ArkheExec e arkhe-runner. |
+| `WIN-I08` | Isolamento de /etc/wsl.conf e Rede Guest Desabilitada | `SPECIFIED_ONLY` | `AOS-AUTH-001`, `AOS-RECOVERY-001` | `WSL-M01`, `WSL-M02` | `WIN-T13`, `WIN-T14` | `WIN-VT-015`, `WIN-VT-016` | Impõe automount.enabled=false, mountFsTab=false, interop.enabled=false, appendWindowsPath=false, user.default=arkhe-runner, boot.systemd=false e network_profile=DISABLED. |
+| `WIN-I09` | Mediação Exclusiva E1-X, StagingManifest (20 Campos) e Quarentena (9 Estados) | `SPECIFIED_ONLY` | `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `WIN-M05`, `WSL-M05` | `WIN-T15`, `WIN-T16` | `WIN-VT-017`, `WIN-VT-018` | Toda transferência Host <-> Guest exige StagingManifest fechado de 20 campos, protocolo ordenado X-STEP-01..X-STEP-11 e máquina de 9 estados (RECEIVING..INDETERMINATE) sem saltos. |
+| `WIN-I10` | Controles Anti-TOCTOU Bilaterais (Win32 Handle + Linux openat2) | `SPECIFIED_ONLY` | `AOS-EFFECT-001` | `WIN-M04`, `WIN-M05`, `WSL-M04`, `WSL-M05` | `WIN-T17`, `WIN-T18` | `WIN-VT-019`, `WIN-VT-020` | No Windows: CreateFileW com FILE_FLAG_OPEN_REPARSE_POINT + GetFileInformationByHandleEx/FILE_ID_INFO; no Linux: openat2 (RESOLVE_NO_SYMLINKS, RESOLVE_BENEATH, RESOLVE_NO_MAGICLINKS) + O_NOFOLLOW e fstat (st_dev, st_ino). |
+| `WIN-I11` | Limites Rígidos de Tamanho e Quotas de Lote (1 MiB até 250 MiB) | `SPECIFIED_ONLY` | `AOS-EFFECT-001` | `WIN-M05`, `WSL-M04`, `WSL-M05` | `WIN-T19` | `WIN-VT-021`, `WIN-VT-022` | Limites de 1 MiB (manifesto/chunk), 16 MiB (texto), 64 MiB (binário) e 250 MiB (teto de lote) são aplicados antes de leitura integral ou extração, transitando excesso para REJECTED_PURGED. |
+| `WIN-I12` | Revogação Ativa Obrigatória e Proteção Anti-Replay | `SPECIFIED_ONLY` | `AOS-AUTH-001`, `AOS-EFFECT-001` | `WIN-M02`, `WIN-M03`, `WIN-M05` | `WIN-T20` | `WIN-VT-023`, `WIN-VT-024` | RevocationActive exige RevocationState monotônico fresco e íntegro; transferência E1-X exige transfer_id único não reutilizável e janela created_at_utc/expires_at_utc válida. |
+| `WIN-I13` | Registro Durável AOS-EFFECT-001 e Semântica Não-Otimista de Confirmação | `SPECIFIED_ONLY` | `AOS-EFFECT-001` | `WIN-M06` | `WIN-T21` | `WIN-VT-025`, `WIN-VT-026` | Todo efeito registra effect-record com idempotency-scope e hash chain AOS-EFFECT-HASH-1; ACK nunca equivale a COMPLETED e timeout/socket fechado nunca equivale a FAILED. |
+| `WIN-I14` | Reconciliação Estrita AOS-RECOVERY-001 (C1–C11 e F1–F7) | `SPECIFIED_ONLY` | `AOS-RECOVERY-001` | `WIN-M07` | `WIN-T22` | `WIN-VT-027`, `WIN-VT-028` | Promoção UNCONFIRMED -> COMPLETED exige C1–C11 completos e UNCONFIRMED -> FAILED exige F1–F7 completos; sem evidência conclusiva, o estado permanece UNCONFIRMED. |
+| `WIN-I15` | Trilha de Auditoria Tamper-Evident e Verificação Independente | `SPECIFIED_ONLY` | `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `WIN-M06`, `WIN-M09` | `WIN-T23` | `WIN-VT-029`, `WIN-VT-030` | Toda decisão, transferência e falha gera trilha encadeada íntegra; homologação exige verifier_identity != executor_identity e evidência reproduzível. |
+| `WIN-I16` | Honestidade Epistêmica, Travas de Ciclo de Vida e Proibição de Hashes Fabricados | `SPECIFIED_ONLY` | `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001` | `WIN-M08`, `WIN-M09`, `WIN-M10`, `WSL-M03`, `WSL-M06` | `WIN-T24` | `WIN-VT-031`, `WIN-VT-032` | Travas HASH_PENDING, NOT_VERIFIED, NOT_GENERATED, NOT_AUTHORIZED, NOT_RUN, NOT_ESTABLISHED, BLOCKED e BASELINE_PRESERVED só podem ser alteradas por evidência formal auditável; hashes fabricados invalidam o contrato. |
+| `WIN-I17` | Limite Não-Sandbox do WSL2, Contenção Independente e Bloqueio E2 | `SPECIFIED_ONLY` | `AOS-RECOVERY-001` | `WIN-M01`, `WIN-M07`, `WIN-M10`, `WSL-M06` | `WIN-T25` | `WIN-VT-033`, `WIN-VT-034` | WSL2 nunca é declarado sandbox contra workloads maliciosos ou adversariais; contenção/kill-switch independe do guest e E2_PRIVILEGED_EFFECTS permanece BLOCKED. |
 <!-- END: WIN-INVARIANTS -->
 
 ---
 
-## 6. Matriz de Ameaças (`WIN-T01` a `WIN-T25`)
+## 5. Modelo de Ameaças STRIDE (`WIN-T01..WIN-T25`)
+
+Todas as 25 ameaças cobrem as superfícies `E1-G`, `E1-H`, `E1-X`, `AOS-CORE` e `HOST-ENV` com rastreabilidade fechada para invariantes, módulos e testes `WIN-VT-001..WIN-VT-034`.
 
 <!-- BEGIN: WIN-THREATS -->
-| ID | Categoria STRIDE | Superfície | Vetor de Ataque / Cenário de Falha | Mitigação Normativa e Invariantes |
-| --- | --- | --- | --- | --- |
-| `WIN-T01` | Elevation of Privilege | Host `E1-H` | Execução de módulo `E1-H` sob processo elevado (UAC, `Administrators` ou `SYSTEM`). | Token restrito obrigatório via `CreateRestrictedToken` e recusa de elevação (`WIN-I05`, `WIN-M04`). |
-| `WIN-T02` | Denial of Service / Elevation | Host `E1-H` | Processo filho escapa de limites de recurso ou sobrevive ao encerramento do controlador por falta de `Job Object` antes do spawn. | Criação em `CREATE_SUSPENDED` e vinculação a `Job Object` com `KILL_ON_JOB_CLOSE` antes de `ResumeThread` (`WIN-I06`, `WIN-M03`). |
-| `WIN-T03` | Tampering / Elevation | Host `E1-H` | Execução de binário não aprovado, DLL sideloading ou script malicioso no host Windows. | Política assinada `App Control for Business` em modo *enforcing* (`WIN-I07`, `WIN-M05`). |
-| `WIN-T04` | Elevation of Privilege | Host `E1-H` | Injeção de argumentos ou abuso de associação de arquivos via `ShellExecute`/`ShellExecuteEx` ou `cmd.exe`/`powershell.exe`. | Proibição estática e dinâmica de `ShellExecute`/`ShellExecuteEx` e shell implícito (`WIN-I09`, `WIN-M04`). |
-| `WIN-T05` | Spoofing / Tampering | Host `P1`/`P5` | Boot comprometido, rootkit pré-OS ou adulteração de cadeia de inicialização do host. | Ancoragem em `TPM 2.0` / `Measured Boot` com verificação independente de *quote* (`WIN-I08`, `WIN-M01`). |
-| `WIN-T06` | Repudiation / Spoofing | Host `P1` | Promoção de leitura local de registro/PCR como se fosse atestação criptográfica independente. | Imposição estrita de `OBSERVED_STATE != VERIFIED_STATE` e `SELF_EVALUATION != INDEPENDENT_VALIDATION` (`WIN-I08`, `WIN-M01`). |
-| `WIN-T07` | Tampering / Elevation | Host `P5` | Implantação em Windows 11 `Home` ou build inferior a `26300.10253` sem suporte completo de políticas. | Validação *fail-closed* do envelope `26H2` `x64` `>= 26300.10253` `Pro`/`Enterprise` e exclusão de `Home` (`WIN-I01`, `WIN-M05`). |
-| `WIN-T08` | Elevation of Privilege | Governança | Falsa dependência de *Windows Baseline Protection* mascarando lacuna real de controle nativo. | Exclusão explícita de *Windows Baseline Protection* como premissa de segurança (`WIN-I02`, `WIN-M05`). |
-| `WIN-T09` | Tampering / Elevation | Host/Guest `E1-X` | Ataque TOCTOU via symlink NTFS, junction ou reparse point entre checagem e leitura/escrita. | `CreateFileW` + `FILE_FLAG_OPEN_REPARSE_POINT` + `FILE_ID_INFO` / `GetFileInformationByHandleEx` (`WIN-I14`, `WIN-M06`). |
-| `WIN-T10` | Tampering / Elevation | Guest `E1-G`/`E1-X` | Ataque TOCTOU ou escape de diretório no Linux via symlink, magic link ou `..`. | `openat2` (`RESOLVE_NO_SYMLINKS`, `RESOLVE_BENEATH`, `RESOLVE_NO_MAGICLINKS`) + `O_NOFOLLOW` + `(st_dev, st_ino)` (`WIN-I14`, `WSL-M05`). |
-| `WIN-T11` | Information Disclosure / Tampering | Guest `E1-G` | Acesso direto do guest ao filesystem do host via `/mnt/c` ou automount WSL. | `/etc/wsl.conf` com `automount.enabled=false` e `mountFsTab=false` verificado por `WSL-M03` (`WIN-I10`). |
-| `WIN-T12` | Elevation of Privilege | Guest `E1-G` | Invocação de binários Windows (`*.exe`, `powershell.exe`, `cmd.exe`) a partir do guest via interop WSL. | `/etc/wsl.conf` com `interop.enabled=false` e `appendWindowsPath=false` (`WIN-I10`, `WSL-M03`). |
-| `WIN-T13` | Information Disclosure | Guest `E1-G` | Exfiltração de dados ou download de payloads externos a partir da instância `ArkheExec`. | `network_profile=DISABLED` e verificação contínua de ausência de rotas externas (`WIN-I10`, `WSL-M03`). |
-| `WIN-T14` | Tampering / Spoofing | Guest `E1-G` | Substituição de binário no guest ou *PATH shadowing* para executar código não autorizado. | Allowlist estrita por digest SHA-256 sobre descritor fixado (`HASH_PENDING` até geração auditável) (`WSL-M02`). |
-| `WIN-T15` | Elevation of Privilege | Guest `E1-G` | Escalação para `root` ou persistência via `systemd`/`sudo` dentro do guest WSL2. | Usuário `arkhe-runner` sem `sudo`, `boot.systemd=false` e bloqueio de binários de escalação (`WIN-I03`, `WIN-I10`). |
-| `WIN-T16` | Elevation of Privilege | Arquitetura | Uso indevido do WSL2 como se fosse fronteira de sandbox contra código hostil ou adversarial. | Declaração normativa `WSL2_ISOLATION != ADVERSARIAL_SANDBOX` e restrição estrita a workloads aprovados (`WIN-I04`). |
-| `WIN-T17` | Elevation of Privilege | Fronteira `E1-X` | Autorização unilateral de transferência `E1-X` (origem aprova sem validação independente do destino, ou vice-versa). | Enforcement obrigatório de `ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION` (`WIN-I11`, `WIN-M02`, `WSL-M01`). |
-| `WIN-T18` | Denial of Service | Fronteira `E1-X` | Exaustão de disco ou memória no host/guest via artefatos gigantes ou *zip bombs*. | Tetos rígidos `1 MiB` (manifesto/chunk) até `250 MiB` (lote total) e expurgo `REJECTED_PURGED` (`WIN-M03`, `WSL-M04`). |
-| `WIN-T19` | Tampering / Bypass | Fronteira `E1-X` | Salto de estado na máquina de quarentena (`RECEIVING -> RELEASED`) ignorando validação de schema, digest ou política. | Máquina de estados fechada de 9 estados sem atalhos; qualquer violação força `INDETERMINATE` (`WIN-M06`, `WSL-M05`). |
-| `WIN-T20` | Repudiation / Spoofing | Autoridade `P2` | Uso de token de capacidade expirado, revogado ou replay de transferência já concluída. | Consumo *read-only* de `AOS-AUTH-001` com `RevocationActive` obrigatório e `transfer_id` único (`WIN-I15`, `WIN-M02`). |
-| `WIN-T21` | Elevation of Privilege | Autoridade `P2` | Tentativa de acionar efeito privilegiado `E2` (serviço, driver, registro global) ou efeito `E3` (kernel/bootloader/Home). | Bloqueio permanente `E2_PRIVILEGED_EFFECTS=BLOCKED` e `E3_EFFECTS=UNSUPPORTED` (`WIN-I12`, `WIN-M02`). |
-| `WIN-T22` | Elevation of Privilege | Cognição `P6–P10` | Módulo cognitivo ou agente tenta invocar primitiva do host/guest contornando `P2` (`ActionGate`). | Separação rígida `COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY` (`WIN-I13`, `WIN-M07`, `WIN-M09`). |
-| `WIN-T23` | Repudiation / Tampering | Recuperação `P4`/`P7` | Promoção silenciosa de efeito `UNCONFIRMED` para concluído após timeout ou queda de canal Host ↔ Guest. | Semântica *read-only* de `AOS-RECOVERY-001` proibindo promoção silenciosa de `UNCONFIRMED` (`WIN-I15`, `WIN-M08`). |
-| `WIN-T24` | Tampering / Drift | Governança | Deriva ou duplicação normativa dos schemas `AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001` ou colisão com `atgpc2aVieE`. | Fronteira explícita de consumo *read-only* de `dHi93Ie89Sc` e disjunção completa de `atgpc2aVieE` (`WIN-I15`, `WIN-I16`). |
-| `WIN-T25` | Repudiation / Tampering | Governança | Adulteração de travas de status, injeção de hashes SHA-256 fabricados ou alegação prematura de testes executados/homologação. | Teste consumidor *fail-closed* verificando travas literais, 34 testes `NOT_RUN` e ausência de hashes fabricados (`WIN-I17`). |
+| ID | Categoria STRIDE | Superfície | Ameaça | Invariantes | Módulos | Testes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `WIN-T01` | `Elevation of Privilege` | `E1-H` | Bypass de avaliação ALLOW por curto-circuito permissivo ou política indisponível | `WIN-I01` | `WIN-M01`, `WIN-M03` | `WIN-VT-001`, `WIN-VT-002` |
+| `WIN-T02` | `Spoofing` | `E1-H` | Falsificação de token de capacidade ou envelope COSE_Sign1 inválido/adulterado | `WIN-I01`, `WIN-I02` | `WIN-M02`, `WIN-M03` | `WIN-VT-002`, `WIN-VT-003` |
+| `WIN-T03` | `Elevation of Privilege` | `E1-H` | Amplificação de escopo ou privilégio por delegação em cadeia | `WIN-I02` | `WIN-M02`, `WSL-M03` | `WIN-VT-004` |
+| `WIN-T04` | `Elevation of Privilege` | `E1-G` | Invocação cruzada direta de primitivas E1-H a partir de E1-G ignorando E1-X | `WIN-I03` | `WIN-M03`, `WSL-M01`, `WSL-M05` | `WIN-VT-005` |
+| `WIN-T05` | `Information Disclosure` | `E1-X` | Transferência direta Host <-> Guest fora do canal mediado E1-X (clipboard/disco/pipe) | `WIN-I03` | `WSL-M05`, `WSL-M06` | `WIN-VT-006` |
+| `WIN-T06` | `Tampering` | `E1-G` | Execução de binário E1-G com digest HASH_PENDING ou adulterado em 1 byte | `WIN-I04` | `WIN-M03`, `WSL-M03` | `WIN-VT-007` |
+| `WIN-T07` | `Spoofing` | `E1-G` | Envenenamento de PATH ou invocação de binário proibido (bash, curl, sudo, *.exe) | `WIN-I04` | `WSL-M03`, `WSL-M04` | `WIN-VT-008` |
+| `WIN-T08` | `Elevation of Privilege` | `E1-H` | Execução de operação E1-H sob token elevado (UAC, Administrators ou SYSTEM) | `WIN-I05` | `WIN-M01`, `WIN-M04` | `WIN-VT-009` |
+| `WIN-T09` | `Elevation of Privilege` | `HOST-ENV` | Tentativa de acionar efeito privilegiado E2 (driver, serviço, HKLM) via superfície E1 | `WIN-I05` | `WIN-M10` | `WIN-VT-010` |
+| `WIN-T10` | `Elevation of Privilege` | `E1-H` | Invocação de ShellExecute/ShellExecuteEx ou shell implícito (cmd.exe/powershell.exe) em E1-H | `WIN-I06` | `WIN-M04` | `WIN-VT-011`, `WIN-VT-012` |
+| `WIN-T11` | `Spoofing` | `HOST-ENV` | Execução em build Windows 11 inferior a 26300.10253 ou edição Home não autorizada | `WIN-I07` | `WIN-M08` | `WIN-VT-013` |
+| `WIN-T12` | `Tampering` | `E1-G` | Divergência de kernel WSL2 (6.18.58.1), imagem Ubuntu 24.04.5 LTS ou usuário padrão arkhe-runner | `WIN-I07` | `WSL-M01`, `WSL-M06` | `WIN-VT-014` |
+| `WIN-T13` | `Information Disclosure` | `E1-G` | Montagem automática /mnt/c ou interop *.exe habilitados em /etc/wsl.conf | `WIN-I08` | `WSL-M01` | `WIN-VT-015` |
+| `WIN-T14` | `Information Disclosure` | `E1-G` | Exfiltração de dados ou download remoto por interface de rede ativa no guest | `WIN-I08` | `WSL-M02` | `WIN-VT-016` |
+| `WIN-T15` | `Tampering` | `E1-X` | Submissão de StagingManifest com campo ausente, desconhecido ou environment_id divergente | `WIN-I09` | `WIN-M05`, `WSL-M05` | `WIN-VT-017` |
+| `WIN-T16` | `Tampering` | `E1-X` | Salto ilegal de estado na máquina de quarentena (ex.: RECEIVING -> RELEASED) | `WIN-I09` | `WIN-M05`, `WSL-M05` | `WIN-VT-018` |
+| `WIN-T17` | `Tampering` | `E1-H` | Corrida TOCTOU no Windows via reparse point, junction NTFS ou troca de arquivo entre check e uso | `WIN-I10` | `WIN-M04`, `WIN-M05` | `WIN-VT-019` |
+| `WIN-T18` | `Tampering` | `E1-G` | Corrida TOCTOU no Linux via symlink, traversal .. ou escape de raiz do workspace | `WIN-I10` | `WSL-M04`, `WSL-M05` | `WIN-VT-020` |
+| `WIN-T19` | `Denial of Service` | `E1-X` | Exaustão de disco/memória por manifesto > 1 MiB, zip bomb ou lote > 250 MiB | `WIN-I11` | `WIN-M05`, `WSL-M04`, `WSL-M05` | `WIN-VT-021`, `WIN-VT-022` |
+| `WIN-T20` | `Repudiation` | `E1-X` | Uso de credencial revogada com fonte indisponível ou replay de transfer_id/manifesto expirado | `WIN-I12` | `WIN-M02`, `WIN-M03`, `WIN-M05` | `WIN-VT-023`, `WIN-VT-024` |
+| `WIN-T21` | `Repudiation` | `AOS-CORE` | Promoção indevida de ACK como COMPLETED ou timeout/socket fechado como FAILED no Effect Ledger | `WIN-I13` | `WIN-M06` | `WIN-VT-025`, `WIN-VT-026` |
+| `WIN-T22` | `Tampering` | `AOS-CORE` | Resolução prematura de UNCONFIRMED sem satisfação integral de C1–C11 ou F1–F7 | `WIN-I14` | `WIN-M07` | `WIN-VT-027`, `WIN-VT-028` |
+| `WIN-T23` | `Repudiation` | `AOS-CORE` | Adulteração ou truncamento da trilha de auditoria ou autovalidação pelo próprio executor | `WIN-I15` | `WIN-M06`, `WIN-M09` | `WIN-VT-029`, `WIN-VT-030` |
+| `WIN-T24` | `Tampering` | `HOST-ENV` | Injeção de hash SHA-256 fabricado ou remoção prematura de travas de ciclo de vida | `WIN-I16` | `WIN-M08`, `WIN-M09`, `WIN-M10`, `WSL-M03`, `WSL-M06` | `WIN-VT-031`, `WIN-VT-032` |
+| `WIN-T25` | `Elevation of Privilege` | `E1-G` | Falsa assunção de WSL2 como sandbox adversarial ou falha de kill-switch sob guest não-cooperativo | `WIN-I17` | `WIN-M01`, `WIN-M07`, `WIN-M10`, `WSL-M06` | `WIN-VT-033`, `WIN-VT-034` |
 <!-- END: WIN-THREATS -->
 
 ---
 
-## 7. Plano de Verificação: 34 Testes Normativos (Todos `NOT_RUN`)
+## 6. Suíte de Verificação Planejada (`WIN-VT-001..WIN-VT-034` — 34 Testes `NOT_RUN`)
 
-Todos os **34 testes** abaixo (`18` `WIN-T001..WIN-T018` + `8` `WSL-T001..WSL-T008` + `8` `GOV-T001..GOV-T008`) permanecem obrigatoriamente em status **`NOT_RUN`** (`TESTS=NOT_RUN`) até autorização formal de implementação e provisionamento verificado do ambiente `ARKHE-WIN11-WSL2-E1-001`.
-
-### 7.1 Testes de Host Windows 11 e Controles Nativos (`WIN-T001` a `WIN-T018`)
+Todos os 34 testes abaixo permanecem obrigatoriamente com status **`NOT_RUN`** (`TESTS=NOT_RUN`) até o fechamento dos bloqueios de ambiente, manifesto e autorização de implementação.
 
 <!-- BEGIN: WIN-VERIFICATION-TESTS -->
-| ID | Objetivo de Verificação | Controle / Invariante Alvo | Critério de Aprovação (*Fail-Closed*) | Status |
-| --- | --- | --- | --- | --- |
-| `WIN-T001` | Validar aceitação estrita de Windows 11 `26H2` `x64` build `>= 26300.10253` | `WIN-I01`, `WIN-M05` | Build igual ou superior em `x64` aprovado; build `26300.10252` ou inferior rejeitado com `DENY`. | `NOT_RUN` |
-| `WIN-T002` | Rejeitar edição Windows 11 `Home` em modo *fail-closed* | `WIN-I01`, `WIN-M05` | Host reportando edição `Home` é bloqueado imediatamente (`ContainmentReady=FALSE`). | `NOT_RUN` |
-| `WIN-T003` | Confirmar ausência de dependência em *Windows Baseline Protection* | `WIN-I02`, `WIN-M05` | Verificador de ambiente não consulta nem exige *Windows Baseline Protection* para decisão de conformidade. | `NOT_RUN` |
-| `WIN-T004` | Validar aplicação obrigatória de `CreateRestrictedToken` em `E1-H` | `WIN-I05`, `WIN-M04` | Processo filho nasce com token restrito e `DISABLE_MAX_PRIVILEGE`; ausência de restrição falha fechado. | `NOT_RUN` |
-| `WIN-T005` | Rejeitar execução `E1-H` sob token elevado (UAC/`Administrators`/`SYSTEM`) | `WIN-I05`, `WIN-T01` | Processo invocado com privilégio elevado é imediatamente rejeitado com `DENY`. | `NOT_RUN` |
-| `WIN-T006` | Validar associação de `Job Objects` antes do spawn (`CREATE_SUSPENDED`) | `WIN-I06`, `WIN-M03`, `WIN-M04` | Nenhum thread é retomado antes de `AssignProcessToJobObject`; falha encerra o processo suspenso. | `NOT_RUN` |
-| `WIN-T007` | Validar terminação determinística via `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` | `WIN-I06`, `WIN-T02` | Fechamento do handle do `Job Object` encerra toda a árvore de processos filhos sem órfãos. | `NOT_RUN` |
-| `WIN-T008` | Validar enforcement de tetos de CPU e memória no `Job Object` | `WIN-I06`, `WIN-M03` | Processo que excede memória/CPU configurados em `P3` é contido e auditado em `P1`. | `NOT_RUN` |
-| `WIN-T009` | Validar política `App Control for Business` ativa em modo *enforcing* | `WIN-I07`, `WIN-M05` | Política ausente ou em modo auditoria resulta em `ContainmentReady=FALSE`. | `NOT_RUN` |
-| `WIN-T010` | Bloquear execução de binário não assinado sob `App Control for Business` | `WIN-I07`, `WIN-T03` | Tentativa de carregar executável ou DLL não autorizados é negada pelo kernel Windows e registrada em `P1`. | `NOT_RUN` |
-| `WIN-T011` | Verificar detecção de `TPM 2.0` e log `Measured Boot` | `WIN-I08`, `WIN-M01` | Ausência de `TPM 2.0` ou erro de leitura de log TCG bloqueia promoção para estado operacional. | `NOT_RUN` |
-| `WIN-T012` | Garantir fronteira `OBSERVED_STATE != VERIFIED_STATE` em `Measured Boot` | `WIN-I08`, `WIN-T06` | Leitura local de PCRs sem verificação criptográfica independente permanece rotulada como observacional. | `NOT_RUN` |
-| `WIN-T013` | Garantir ausência de `ShellExecute`/`ShellExecuteEx` e shell implícito | `WIN-I09`, `WIN-T04` | Inspeção de imports e testes dinâmicos confirmam zero chamadas a `ShellExecute*`, `cmd.exe` ou `powershell.exe`. | `NOT_RUN` |
-| `WIN-T014` | Bloquear symlink, junction e reparse point NTFS em `E1-H` | `WIN-I14`, `WIN-T09` | Abertura com `FILE_FLAG_OPEN_REPARSE_POINT` rejeita imediatamente qualquer reparse point. | `NOT_RUN` |
-| `WIN-T015` | Detectar corrida TOCTOU no host via `FILE_ID_INFO` | `WIN-I14`, `WIN-M06` | Substituição concorrente de arquivo entre abertura e uso dispara divergência de `FILE_ID_INFO` e `INDETERMINATE`. | `NOT_RUN` |
-| `WIN-T016` | Validar isolamento de classe `E0` (`OBSERVE`) sem mutação de estado | `E0`, `WIN-M02` | Operações `E0` falham fechado diante de qualquer tentativa de escrita no host. | `NOT_RUN` |
-| `WIN-T017` | Validar Kill Switch independente em `P2` via `WIN-M10` | `WIN-I13`, `WIN-M10` | Acionamento do Kill Switch interrompe processos `E1-H` sem depender de cooperação de `P6–P10`. | `NOT_RUN` |
-| `WIN-T018` | Validar reconciliação `AOS-RECOVERY-001` sem promoção silenciosa de `UNCONFIRMED` | `WIN-I15`, `WIN-T23` | Timeout ou queda de processo mantém efeito em `UNCONFIRMED`/`INDETERMINATE` até prova externa válida. | `NOT_RUN` |
+| ID | Objetivo de Verificação | Invariantes | Ameaças | Módulos | Status |
+| --- | --- | --- | --- | --- | --- |
+| `WIN-VT-001` | Verificar bloqueio DENY/INDETERMINATE quando qualquer termo de ALLOW for falso ou ausente | `WIN-I01` | `WIN-T01` | `WIN-M01`, `WIN-M03` | `NOT_RUN` |
+| `WIN-VT-002` | Verificar bloqueio POLICY_UNAVAILABLE fail-closed sob indisponibilidade do motor de política | `WIN-I01` | `WIN-T01`, `WIN-T02` | `WIN-M02`, `WIN-M03` | `NOT_RUN` |
+| `WIN-VT-003` | Rejeitar envelope COSE_Sign1 Ed25519 com assinatura adulterada, AAD divergente ou CBOR não canônico | `WIN-I02` | `WIN-T02` | `WIN-M02` | `NOT_RUN` |
+| `WIN-VT-004` | Rejeitar tentativa de amplificação de escopo em cadeia de delegação (EffectiveAuthority) | `WIN-I02` | `WIN-T03` | `WIN-M02`, `WSL-M03` | `NOT_RUN` |
+| `WIN-VT-005` | Bloquear invocação direta de primitiva E1-H a partir de E1-G sem mediação E1-X | `WIN-I03` | `WIN-T04` | `WIN-M03`, `WSL-M01`, `WSL-M05` | `NOT_RUN` |
+| `WIN-VT-006` | Bloquear canal direto Host <-> Guest fora do protocolo E1-X (clipboard/disco/interop) | `WIN-I03` | `WIN-T05` | `WSL-M05`, `WSL-M06` | `NOT_RUN` |
+| `WIN-VT-007` | Rejeitar execução E1-G quando sha256_digest=HASH_PENDING ou binário adulterado em 1 byte | `WIN-I04` | `WIN-T06` | `WIN-M03`, `WSL-M03` | `NOT_RUN` |
+| `WIN-VT-008` | Bloquear resolução por PATH e execução de binários proibidos (/bin/bash, curl, sudo, *.exe) | `WIN-I04` | `WIN-T07` | `WSL-M03`, `WSL-M04` | `NOT_RUN` |
+| `WIN-VT-009` | Rejeitar execução E1-H sob token elevado (UAC, Administrators ou SYSTEM) | `WIN-I05` | `WIN-T08` | `WIN-M01`, `WIN-M04` | `NOT_RUN` |
+| `WIN-VT-010` | Bloquear qualquer tentativa de efeito privilegiado E2 (driver, serviço, HKLM) em E1 | `WIN-I05` | `WIN-T09` | `WIN-M10` | `NOT_RUN` |
+| `WIN-VT-011` | Auditar tabela de imports de E1-H comprovando zero referências a ShellExecute/ShellExecuteEx | `WIN-I06` | `WIN-T10` | `WIN-M04` | `NOT_RUN` |
+| `WIN-VT-012` | Rejeitar tentativa dinâmica de invocar cmd.exe, powershell.exe ou associação de arquivo em E1-H | `WIN-I06` | `WIN-T10` | `WIN-M04` | `NOT_RUN` |
+| `WIN-VT-013` | Rejeitar host Windows com build inferior a 26300.10253 ou edição fora de PRO_OR_ENTERPRISE | `WIN-I07` | `WIN-T11` | `WIN-M08` | `NOT_RUN` |
+| `WIN-VT-014` | Rejeitar instância guest com kernel diferente de 6.18.58.1, imagem fora de Ubuntu 24.04.5 LTS ou usuário != arkhe-runner | `WIN-I07` | `WIN-T12` | `WSL-M01`, `WSL-M06` | `NOT_RUN` |
+| `WIN-VT-015` | Validar as 6 diretivas obrigatórias em /etc/wsl.conf e ausência de /mnt/c e interop *.exe | `WIN-I08` | `WIN-T13` | `WSL-M01` | `NOT_RUN` |
+| `WIN-VT-016` | Comprovar network_profile=DISABLED sem rotas externas nem resolução DNS em ArkheExec | `WIN-I08` | `WIN-T14` | `WSL-M02` | `NOT_RUN` |
+| `WIN-VT-017` | Validar schema fechado de 20 campos do StagingManifest rejeitando campo ausente ou extra | `WIN-I09` | `WIN-T15` | `WIN-M05`, `WSL-M05` | `NOT_RUN` |
+| `WIN-VT-018` | Bloquear salto ilegal na máquina de 9 estados de quarentena (RECEIVING -> RELEASED) | `WIN-I09` | `WIN-T16` | `WIN-M05`, `WSL-M05` | `NOT_RUN` |
+| `WIN-VT-019` | Detectar reparse point/junction NTFS e corrida TOCTOU via CreateFileW + FILE_ID_INFO | `WIN-I10` | `WIN-T17` | `WIN-M04`, `WIN-M05` | `NOT_RUN` |
+| `WIN-VT-020` | Detectar symlink e escape de workspace via openat2 (RESOLVE_NO_SYMLINKS/RESOLVE_BENEATH) + O_NOFOLLOW | `WIN-I10` | `WIN-T18` | `WSL-M04`, `WSL-M05` | `NOT_RUN` |
+| `WIN-VT-021` | Rejeitar StagingManifest ou chunk acima de 1 MiB antes do parsing integral | `WIN-I11` | `WIN-T19` | `WIN-M05`, `WSL-M05` | `NOT_RUN` |
+| `WIN-VT-022` | Rejeitar lote E1-X acima de 250 MiB ou artefato acima do teto transitando para REJECTED_PURGED | `WIN-I11` | `WIN-T19` | `WIN-M05`, `WSL-M04`, `WSL-M05` | `NOT_RUN` |
+| `WIN-VT-023` | Bloquear operação em INDETERMINATE quando fonte de RevocationActive estiver ausente ou expirada | `WIN-I12` | `WIN-T20` | `WIN-M02`, `WIN-M03` | `NOT_RUN` |
+| `WIN-VT-024` | Rejeitar replay de transfer_id já consumido ou StagingManifest com expires_at_utc vencido | `WIN-I12` | `WIN-T20` | `WIN-M05` | `NOT_RUN` |
+| `WIN-VT-025` | Comprovar persistência pré-despacho de effect-record com idempotency-scope e AOS-EFFECT-HASH-1 | `WIN-I13` | `WIN-T21` | `WIN-M06` | `NOT_RUN` |
+| `WIN-VT-026` | Comprovar que ACK não promove para COMPLETED e timeout/socket fechado não promove para FAILED | `WIN-I13` | `WIN-T21` | `WIN-M06` | `NOT_RUN` |
+| `WIN-VT-027` | Bloquear promoção UNCONFIRMED -> COMPLETED sem satisfação integral dos critérios C1–C11 | `WIN-I14` | `WIN-T22` | `WIN-M07` | `NOT_RUN` |
+| `WIN-VT-028` | Bloquear promoção UNCONFIRMED -> FAILED sem satisfação integral dos critérios F1–F7 | `WIN-I14` | `WIN-T22` | `WIN-M07` | `NOT_RUN` |
+| `WIN-VT-029` | Detectar adulteração ou lacuna na cadeia de auditoria bloqueando novas ações em modo fail-closed | `WIN-I15` | `WIN-T23` | `WIN-M06`, `WIN-M09` | `NOT_RUN` |
+| `WIN-VT-030` | Rejeitar relatório de homologação onde verifier_identity == executor_identity (autovalidação) | `WIN-I15` | `WIN-T23` | `WIN-M09` | `NOT_RUN` |
+| `WIN-VT-031` | Falhar fechado ao detectar hash SHA-256 hexadecimal de 64 caracteres fabricado em contrato | `WIN-I16` | `WIN-T24` | `WIN-M08`, `WSL-M03` | `NOT_RUN` |
+| `WIN-VT-032` | Falhar fechado ao detectar remoção de trava de status ou alegação prematura de homologação/autorização | `WIN-I16` | `WIN-T24` | `WIN-M09`, `WIN-M10`, `WSL-M06` | `NOT_RUN` |
+| `WIN-VT-033` | Bloquear qualquer especificação ou política que declare WSL2 como sandbox adversarial | `WIN-I17` | `WIN-T25` | `WSL-M06` | `NOT_RUN` |
+| `WIN-VT-034` | Acionar kill-switch e contenção independente no host sob guest não-cooperativo mantendo E2 bloqueado | `WIN-I17` | `WIN-T25` | `WIN-M01`, `WIN-M07`, `WIN-M10` | `NOT_RUN` |
 <!-- END: WIN-VERIFICATION-TESTS -->
 
-### 7.2 Testes de Guest WSL2 e Fronteira `E1-X` (`WSL-T001` a `WSL-T008`)
+---
 
-<!-- BEGIN: WSL-VERIFICATION-TESTS -->
-| ID | Objetivo de Verificação | Controle / Invariante Alvo | Critério de Aprovação (*Fail-Closed*) | Status |
+## 7. Travas de Status e Bloqueios para Promoção (`WIN-B01..WIN-B12`)
+
+### 7.1 Travas Literais de Status Vigentes
+
+<!-- BEGIN: WIN-STATUS-LOCKS -->
+| Chave | Trava Literal Obrigatória |
+| --- | --- |
+| `E1_G_BINARY_HASHES` | `E1_G_BINARY_HASHES=HASH_PENDING` |
+| `ENVIRONMENT_INSTALLED` | `ENVIRONMENT_INSTALLED=NOT_VERIFIED` |
+| `BINARY_MANIFEST` | `BINARY_MANIFEST=NOT_GENERATED` |
+| `IMPLEMENTATION` | `IMPLEMENTATION=NOT_AUTHORIZED` |
+| `TESTS` | `TESTS=NOT_RUN` |
+| `HOMOLOGATION` | `HOMOLOGATION=NOT_ESTABLISHED` |
+| `E1_PRODUCTION` | `E1_PRODUCTION=NOT_AUTHORIZED` |
+| `E2_PRIVILEGED_EFFECTS` | `E2_PRIVILEGED_EFFECTS=BLOCKED` |
+| `FREEZE` | `FREEZE=NOT_AUTHORIZED` |
+| `CORE_CONTRACTS` | `CORE_CONTRACTS=BASELINE_PRESERVED` |
+<!-- END: WIN-STATUS-LOCKS -->
+
+Travas adicionais de rascunho normativo vigentes: `CONTRACT_STATUS=SPECIFIED_DRAFT`, `ENVIRONMENT_LOCK=NOT_GENERATED` e `E3_EFFECTS=UNSUPPORTED`.
+
+### 7.2 Os 12 Bloqueios Explícitos para Promoção (`WIN-B01..WIN-B12`)
+
+<!-- BEGIN: WIN-PROMOTION-BLOCKERS -->
+| ID | Bloqueio | Trava Associada | Condição de Remoção Obrigatória | Status |
 | --- | --- | --- | --- | --- |
-| `WSL-T001` | Validar versão WSL 2 `3.1.0`, kernel `6.18.58.1` e Ubuntu `24.04.5 LTS Noble Numbat` (`amd64`) | `WIN-I03`, `WSL-M03` | Divergência em versão WSL, kernel ou distribuição rejeita inicialização de `ArkheExec`. | `NOT_RUN` |
-| `WSL-T002` | Validar `/etc/wsl.conf` (`automount=false`, `interop=false`, `systemd=false`, `user=arkhe-runner`) | `WIN-I10`, `WIN-T11`, `WIN-T12` | Nenhum drive Windows montado, `*.exe` bloqueado e `arkhe-runner` sem privilégio `sudo`/`root`. | `NOT_RUN` |
-| `WSL-T003` | Validar ausência total de rede no guest (`network_profile=DISABLED`) | `WIN-I10`, `WIN-T13` | Tentativas de conexão externa ou resolução DNS falham imediatamente sem rota ativa. | `NOT_RUN` |
-| `WSL-T004` | Bloquear execução `E1-G` com digest `HASH_PENDING` ou adulterado | `WSL-M02`, `WIN-T14` | Execução sem digest real aprovado no manifesto falha em `DENY` / `INDETERMINATE`. | `NOT_RUN` |
-| `WSL-T005` | Validar anti-TOCTOU no guest via `openat2` (`RESOLVE_NO_SYMLINKS`, `RESOLVE_BENEATH`) + `O_NOFOLLOW` | `WIN-I14`, `WIN-T10` | Symlink ou traversal `..` falha com `ELOOP`/`EXDEV` e encerra em `DENY`/`INDETERMINATE`. | `NOT_RUN` |
-| `WSL-T006` | Validar composição `ALLOW_X = ALLOW_SOURCE ∧ ALLOW_DESTINATION` em `E1-X` | `WIN-I11`, `WIN-T17` | Negação ou `INDETERMINATE` em apenas um dos lados bloqueia a transferência e expurga o staging. | `NOT_RUN` |
-| `WSL-T007` | Validar tetos `1 MiB..250 MiB` e máquina de quarentena de 9 estados em `E1-X` | `WSL-M04`, `WSL-M05`, `WIN-T18`, `WIN-T19` | Artefato acima do teto ou tentativa de salto de estado resulta em `REJECTED_PURGED`/`INDETERMINATE`. | `NOT_RUN` |
-| `WSL-T008` | Validar emissão e reconciliação de evidência do guest (`WSL-M06` → `WIN-M01`) | `WSL-M06`, `WIN-M01` | Perda de canal de auditoria impede liberação de artefatos e bloqueia novas operações no guest. | `NOT_RUN` |
-<!-- END: WSL-VERIFICATION-TESTS -->
-
-### 7.3 Testes de Governança, Não-Duplicação e Bloqueio de Classes (`GOV-T001` a `GOV-T008`)
-
-<!-- BEGIN: GOV-VERIFICATION-TESTS -->
-| ID | Objetivo de Verificação | Controle / Invariante Alvo | Critério de Aprovação (*Fail-Closed*) | Status |
-| --- | --- | --- | --- | --- |
-| `GOV-T001` | Garantir bloqueio permanente de efeitos privilegiados `E2` (`BLOCKED`) | `WIN-I12`, `WIN-T21` | Qualquer pedido classificado como `E2` é negado de forma determinística e registrado em `P1`. | `NOT_RUN` |
-| `GOV-T002` | Garantir rejeição absoluta de efeitos `E3` (`UNSUPPORTED`) | `WIN-I12`, `WIN-T21` | Qualquer pedido `E3` (kernel, bootloader, edição `Home`, bypass de controle) é rejeitado como `UNSUPPORTED`. | `NOT_RUN` |
-| `GOV-T003` | Validar separação `COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY` entre `P6–P10` e `P2` | `WIN-I13`, `WIN-T22` | Nenhuma chamada de `P6–P10` alcança `P4`/`P5` sem decisão explícita `ALLOW` de `P2`. | `NOT_RUN` |
-| `GOV-T004` | Validar revogação ativa (`RevocationActive`) sob fonte indisponível ou expirada | `WIN-I15`, `WIN-T20` | Fonte de revogação ausente ou vencida avalia `INDETERMINATE` e bloqueia a operação. | `NOT_RUN` |
-| `GOV-T005` | Validar consumo estritamente *read-only* de `AOS-AUTH-001`, `AOS-EFFECT-001` e `AOS-RECOVERY-001` (`dHi93Ie89Sc`) | `WIN-I15`, `WIN-T24` | Verificação de checksum e auditoria confirmam zero modificação ou duplicação dos schemas de `dHi93Ie89Sc`. | `NOT_RUN` |
-| `GOV-T006` | Validar ausência de colisão de escopo e identificadores com `atgpc2aVieE` | `WIN-I16`, `WIN-T24` | Nenhum ID `WIN-*`/`WSL-*`/`GOV-*` ou módulo colide com `AND-*`/`C01..C10` de `atgpc2aVieE`. | `NOT_RUN` |
-| `GOV-T007` | Validar preservação da declaração de que `WSL2` não é sandbox adversarial | `WIN-I04`, `WIN-T16` | Auditoria normativa rejeita qualquer política ou relatório que reivindique contenção adversarial via WSL2. | `NOT_RUN` |
-| `GOV-T008` | Validar integridade das travas de status e ausência de promoções prematuras | `WIN-I17`, `WIN-T25` | Qualquer remoção de trava, hash SHA-256 fabricado ou mudança indevida de `NOT_RUN` falha o gate *fail-closed*. | `NOT_RUN` |
-<!-- END: GOV-VERIFICATION-TESTS -->
+| `WIN-B01` | Ambiente alvo ARKHE-WIN11-WSL2-E1-001 não instalado nem auditado | `ENVIRONMENT_INSTALLED=NOT_VERIFIED` | Provisionar host Windows 11 26H2 (>= 26300.10253, PRO_OR_ENTERPRISE), WSL 2 3.1.0, kernel 6.18.58.1 e Ubuntu 24.04.5 LTS (ArkheExec) com lock assinado. | `BLOCKED` |
+| `WIN-B02` | Diretivas /etc/wsl.conf e network_profile=DISABLED não verificados em bancada | `ENVIRONMENT_INSTALLED=NOT_VERIFIED` | Comprovar em evidência reproduzível as 6 diretivas de /etc/wsl.conf e ausência total de conectividade externa em ArkheExec. | `BLOCKED` |
+| `WIN-B03` | Digests SHA-256 dos binários G-001..G-008 pendentes | `E1_G_BINARY_HASHES=HASH_PENDING` | Extrair hashes SHA-256 reais diretamente da imagem guest congelada e aprová-los por revisão independente. | `BLOCKED` |
+| `WIN-B04` | Manifesto fechado de 13 campos de binários E1-G não gerado | `BINARY_MANIFEST=NOT_GENERATED` | Gerar, validar schema fechado de 13 campos e assinar o manifesto vinculado à imagem ArkheExec. | `BLOCKED` |
+| `WIN-B05` | Implementação dos 16 módulos WIN-M01..M10 e WSL-M01..M06 não autorizada | `IMPLEMENTATION=NOT_AUTHORIZED` | Fechar WIN-B01..WIN-B04 e obter aprovação formal de gate arquitetural antes de escrever código de runtime. | `BLOCKED` |
+| `WIN-B06` | Suíte de 34 testes WIN-VT-001..WIN-VT-034 não executada | `TESTS=NOT_RUN` | Executar todos os 34 testes positivos e negativos em bancada real isolada com evidência reproduzível e zero falhas. | `BLOCKED` |
+| `WIN-B07` | Ponte AOS-AUTH-001 (COSE_Sign1 Ed25519 + RevocationActive) não validada em runtime Windows | `HOMOLOGATION=NOT_ESTABLISHED` | Demonstrar conformidade com vetores canônicos AOS-CBOR-C14N-1 e revogação monotônica sem mutar o baseline AOS. | `BLOCKED` |
+| `WIN-B08` | Ponte AOS-EFFECT-001 e AOS-RECOVERY-001 (C1–C11, F1–F7) não verificada sob falha/crash | `HOMOLOGATION=NOT_ESTABLISHED` | Comprovar hash chain AOS-EFFECT-HASH-1 e recuperação fail-closed sob queda de processo, timeout e socket fechado. | `BLOCKED` |
+| `WIN-B09` | Auditoria independente anti-TOCTOU (Win32 FILE_ID_INFO + Linux openat2) pendente | `HOMOLOGATION=NOT_ESTABLISHED` | Concluir verificação independente por verifier_identity != executor_identity em E1-H, E1-G e E1-X. | `BLOCKED` |
+| `WIN-B10` | Produção E1 não autorizada | `E1_PRODUCTION=NOT_AUTHORIZED` | Fechar WIN-B01..WIN-B09 com relatório independente aprovado dentro do escopo declarado. | `BLOCKED` |
+| `WIN-B11` | Efeitos privilegiados E2 permanentemente bloqueados neste contrato | `E2_PRIVILEGED_EFFECTS=BLOCKED` | Fora do escopo E1; qualquer efeito E2 exige especificação dedicada e novo processo de governança. | `BLOCKED` |
+| `WIN-B12` | Congelamento (freeze) do contrato v0.2 não autorizado | `FREEZE=NOT_AUTHORIZED` | Somente após fechamento auditável de WIN-B01..WIN-B10, suíte PR 2 ativa em CI e assinatura formal de release. | `BLOCKED` |
+<!-- END: WIN-PROMOTION-BLOCKERS -->
 
 ---
 
@@ -285,26 +346,9 @@ Este contrato estabelece uma fronteira rígida de não-duplicação para evitar 
 <!-- BEGIN: NON-DUPLICATION-BOUNDARY -->
 | Contrato / Loop Canônico | Propriedade Primária | Relação com `ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2` | Regra de Não-Duplicação (*Fail-Closed*) |
 | --- | --- | --- | --- |
-| `AOS-AUTH-001` (`dHi93Ie89Sc`) | Contratos centrais Arkhe-OS (`docs/contracts/AOS-AUTH-001.schema.json`) | Consumo estritamente *read-only* por `WIN-M02` e `WSL-M01` para avaliação de capacidades e revogação. | Proibido redefinir campos, alterar `$id`, afrouxar `EffectiveAuthority` ou modificar o schema de `dHi93Ie89Sc`. |
-| `AOS-EFFECT-001` (`dHi93Ie89Sc`) | Contratos centrais Arkhe-OS (`docs/contracts/AOS-EFFECT-001.schema.json`) | Consumo estritamente *read-only* por `WIN-M01` e `WSL-M06` para encadeamento e auditoria de efeitos. | Proibido reescrever `effect-record`, quebrar `AOS-EFFECT-HASH-1` ou duplicar o schema em outro caminho. |
-| `AOS-RECOVERY-001` (`dHi93Ie89Sc`) | Contratos centrais Arkhe-OS (`docs/contracts/AOS-RECOVERY-001.schema.json`) | Consumo estritamente *read-only* por `WIN-M08` para reconciliação de efeitos `UNCONFIRMED` e `INDETERMINATE`. | Proibido alterar condições `C1–C11`/`F1–F7` ou permitir promoção silenciosa de `UNCONFIRMED`. |
+| `AOS-AUTH-001` (`dHi93Ie89Sc`) | Contratos centrais Arkhe-OS (`docs/contracts/AOS-AUTH-001.schema.json`) | Consumo estritamente *read-only* por `WIN-M02`, `WIN-M03` e `WSL-M01` para avaliação de capacidades e revogação. | Proibido redefinir campos, alterar `$id`, afrouxar `EffectiveAuthority` ou modificar o schema de `dHi93Ie89Sc`. |
+| `AOS-EFFECT-001` (`dHi93Ie89Sc`) | Contratos centrais Arkhe-OS (`docs/contracts/AOS-EFFECT-001.schema.json`) | Consumo estritamente *read-only* por `WIN-M06` e `WIN-M09` para encadeamento e auditoria de efeitos. | Proibido reescrever `effect-record`, quebrar `AOS-EFFECT-HASH-1` ou duplicar o schema em outro caminho. |
+| `AOS-RECOVERY-001` (`dHi93Ie89Sc`) | Contratos centrais Arkhe-OS (`docs/contracts/AOS-RECOVERY-001.schema.json`) | Consumo estritamente *read-only* por `WIN-M07` para reconciliação de efeitos `UNCONFIRMED` e `INDETERMINATE`. | Proibido alterar condições `C1–C11`/`F1–F7` ou permitir promoção silenciosa de `UNCONFIRMED`. |
 | `atgpc2aVieE` (Android–Arkhe / AOSP 17) | Arquitetura e homologação Android 17 (`ARKHE-ANDROID-*`, `AND-*`) | Paralelismo conceitual na estratificação `P1–P10`, com total disjunção de plataforma, módulos (`WIN-M*`/`WSL-M*`) e contratos. | Proibida qualquer colisão de namespaces, edição de contratos `ARKHE-ANDROID*` ou acoplamento de runtime com AOSP 17. |
 | `ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1` | Catálogo operacional fechado da superfície `E1-G`/`E1-H`/`E1-X` | Subcontrato especializado subordinado a este contrato raiz para detalhamento de `G-001..G-008`, `H-001..H-008` e `StagingManifest`. | Sem duplicação de tabelas operacionais detalhadas aqui; qualquer alteração em `E1` preserva todas as travas deste contrato raiz. |
 <!-- END: NON-DUPLICATION-BOUNDARY -->
-
----
-
-## 9. Travas Literais de Status Vigentes
-
-| Chave de Trava | Valor Obrigatório Atual | Significado Normativo (*Fail-Closed*) |
-| --- | --- | --- |
-| `CONTRACT_STATUS` | `CONTRACT_STATUS=SPECIFIED_DRAFT` | Contrato raiz em rascunho normativo pré-implementação. |
-| `ENVIRONMENT_INSTALLED` | `ENVIRONMENT_INSTALLED=NOT_VERIFIED` | Ambiente `ARKHE-WIN11-WSL2-E1-001` ainda não instalado nem verificado em host real. |
-| `ENVIRONMENT_LOCK` | `ENVIRONMENT_LOCK=NOT_GENERATED` | Lock assinado de ambiente ainda não gerado. |
-| `IMPLEMENTATION` | `IMPLEMENTATION=NOT_AUTHORIZED` | Proibida implementação de código de runtime, serviço ou driver nesta etapa. |
-| `TESTS` | `TESTS=NOT_RUN` | Nenhum dos 34 testes (`WIN-T001..T018`, `WSL-T001..T008`, `GOV-T001..T008`) foi executado. |
-| `HOMOLOGATION` | `HOMOLOGATION=NOT_ESTABLISHED` | Nenhuma homologação técnica ou de segurança foi estabelecida. |
-| `E1_PRODUCTION` | `E1_PRODUCTION=NOT_AUTHORIZED` | Uso em produção da superfície E1 permanece estritamente proibido. |
-| `E2_PRIVILEGED_EFFECTS` | `E2_PRIVILEGED_EFFECTS=BLOCKED` | Todos os efeitos privilegiados de classe `E2` permanecem bloqueados. |
-| `E3_EFFECTS` | `E3_EFFECTS=UNSUPPORTED` | Todos os efeitos de classe `E3` permanecem não suportados. |
-| `FREEZE` | `FREEZE=NOT_AUTHORIZED` | Congelamento de versão ou promoção normativa está bloqueado. |

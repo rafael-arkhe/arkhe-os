@@ -2707,3 +2707,401 @@ fn test_aos_cp_cddl_sha256_and_binary_cbor_cose_fixtures_conformance() {
     assert_eq!(cose_verified_count, 7);
     assert_eq!(inner_negative_cbor_count, 5);
 }
+
+/// Guardrail 1 — Teste consumidor/integração E2E *fail-closed* para os schemas normativos
+/// Draft 2020-12 (`AOS-IDENTITY-BINDING-001`, `AOS-CAUSALITY-001`, `AOS-INTENT-001`) e
+/// verificadores Rust `P8`, `P7-HLC` e `P6` no `ExecutionBroker`.
+#[test]
+fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
+    use arkhe_usf::execution_broker::{
+        compute_aos_intent_k_idem, AgiProtocolVerifier, AosCausalityRecord,
+        AosIdentityBindingRecord, AosIntentRecord, AosRiskTier, AuthTokenReference,
+        CausalFrontierRef, CausalOrderBasis, EffectLedgerRef, ExecutionBroker, HybridLogicalClock,
+        IdempotencyKeyDerivation, IdentityLifecycleState, ImmutableCoreContractRefs, OutboxStatus,
+        ProtocolIdentityClaim, ProtocolIdentityType, TraceCorrelation, TransactionalOutboxRecord,
+        AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID,
+        AOS_CORE_EFFECT_CONTRACT_ID, AOS_IDENTITY_BINDING_CONTRACT_ID,
+        AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+        AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION,
+    };
+    use std::path::PathBuf;
+
+    let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("raiz do repositório arkhe-os");
+
+    let load_contract_schema = |filename: &str| -> Value {
+        let path = repo_root.join("docs/contracts").join(filename);
+        let raw = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("falha ao ler schema '{}': {e}", path.display()));
+        serde_json::from_str(&raw)
+            .unwrap_or_else(|e| panic!("JSON inválido em '{}': {e}", path.display()))
+    };
+
+    let p8_schema = load_contract_schema("AOS-IDENTITY-BINDING-001.schema.json");
+    let p7_schema = load_contract_schema("AOS-CAUSALITY-001.schema.json");
+    let p6_schema = load_contract_schema("AOS-INTENT-001.schema.json");
+
+    // 1. Validação Draft 2020-12 fechada (additionalProperties: false) e constantes normativas.
+    for (name, schema) in [
+        ("AOS-IDENTITY-BINDING-001.schema.json", &p8_schema),
+        ("AOS-CAUSALITY-001.schema.json", &p7_schema),
+        ("AOS-INTENT-001.schema.json", &p6_schema),
+    ] {
+        assert_eq!(
+            schema.get("$schema").and_then(Value::as_str),
+            Some(JSON_SCHEMA_DRAFT_2020_12),
+            "{name} deve declarar Draft 2020-12"
+        );
+        assert_eq!(
+            schema.get("additionalProperties").and_then(Value::as_bool),
+            Some(false),
+            "{name} deve ser fechado na raiz (additionalProperties: false)"
+        );
+    }
+
+    assert_eq!(
+        p8_schema.pointer("/properties/grants_arkhe_authority/const"),
+        Some(&Value::Bool(false))
+    );
+    assert_eq!(
+        p8_schema.pointer("/allOf/0/then/properties/authority_token_ref/type"),
+        Some(&Value::String("null".to_string()))
+    );
+    assert_eq!(
+        p7_schema.pointer("/properties/trace_correlation_implies_causal_order/const"),
+        Some(&Value::Bool(false))
+    );
+    assert_eq!(
+        p6_schema.pointer("/properties/redefines_effect_states/const"),
+        Some(&Value::Bool(false))
+    );
+    assert_eq!(
+        p6_schema
+            .pointer("/$defs/TransactionalOutboxRecord/properties/atomic_with_local_state/const"),
+        Some(&Value::Bool(true))
+    );
+    assert_eq!(
+        p6_schema.pointer(
+            "/$defs/TransactionalOutboxRecord/then/properties/durable_fsync_confirmed/const"
+        ),
+        Some(&Value::Bool(true))
+    );
+
+    // 2. Instâncias canônicas Rust para P8, P7-HLC e P6 + paridade com os schemas Draft 2020-12.
+    let binding = AosIdentityBindingRecord {
+        schema_version: AOS_IDENTITY_BINDING_SCHEMA_VERSION.to_string(),
+        contract_id: AOS_IDENTITY_BINDING_CONTRACT_ID.to_string(),
+        binding_id: "bind-p8-e2e-0001".to_string(),
+        canonical_agent_id: "arkhe:agent:broker-e2e-01".to_string(),
+        protocol_identities: vec![ProtocolIdentityClaim {
+            identity_type: ProtocolIdentityType::SpiffeX509Svid,
+            identity_value: "spiffe://arkhe.local/ns/ucf/sa/agent-e2e-01".to_string(),
+            verification_method: "SPIRE_X509_BUNDLE_VERIFY".to_string(),
+            claim_issuer: "spiffe://arkhe.local/spire-server".to_string(),
+            trust_domain: "arkhe.local".to_string(),
+            validity_not_before_utc: "2026-12-29T00:00:00Z".to_string(),
+            validity_not_after_utc: "2026-12-30T00:00:00Z".to_string(),
+            artifact_digest: Some(
+                "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                    .to_string(),
+            ),
+        }],
+        binding_lifecycle_state: IdentityLifecycleState::Bound,
+        grants_arkhe_authority: false,
+        authority_token_ref: Some(AuthTokenReference {
+            auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
+            auth_decision_id: "dec-aos-p8-0001".to_string(),
+            auth_capability_id: "cap-aos-p8-0001".to_string(),
+            auth_decision_digest:
+                "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                    .to_string(),
+        }),
+        workload_attestation_ref: Some("rats://verifier/evidence-p8-0001".to_string()),
+        device_attestation_ref: None,
+        key_possession_proof_ref: "proof://pop/ed25519-p8-0001".to_string(),
+        binding_policy_id: "ucf-binding-policy-v1".to_string(),
+        binding_policy_version: "1.0.0".to_string(),
+        binding_revocation_epoch: 5,
+        issued_at_utc: "2026-12-29T12:00:00Z".to_string(),
+        expires_at_utc: "2026-12-29T23:59:59Z".to_string(),
+        immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+    };
+
+    let observed_physical_ms = 1_798_500_000_000_u64;
+    let causality = AosCausalityRecord {
+        schema_version: AOS_CAUSALITY_SCHEMA_VERSION.to_string(),
+        contract_id: AOS_CAUSALITY_CONTRACT_ID.to_string(),
+        causality_record_id: "caus-p7-e2e-0001".to_string(),
+        event_ref: "evt-p7-e2e-0001".to_string(),
+        consistency_domain: "arkhe.ucf.domain.primary".to_string(),
+        hlc: HybridLogicalClock {
+            hlc_physical_ms: observed_physical_ms,
+            hlc_logical_counter: 1,
+            hlc_node_id: "node-ucf-01".to_string(),
+            max_physical_drift_ms: 500,
+        },
+        causal_frontier_ref: CausalFrontierRef {
+            frontier_id: "frontier-primary-0001".to_string(),
+            frontier_digest:
+                "blake3:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                    .to_string(),
+            replica_count: 3,
+        },
+        causal_parent_event_ids: vec!["evt-p7-e2e-0000".to_string()],
+        causal_order_basis: CausalOrderBasis::HlcAndParents,
+        trace_correlation: TraceCorrelation {
+            correlation_id: "corr-p7-0001".to_string(),
+            trace_id: "0123456789abcdef0123456789abcdef".to_string(),
+            span_id: "0123456789abcdef".to_string(),
+        },
+        trace_correlation_implies_causal_order: false,
+        observed_wall_time_utc: Some("2026-12-29T12:00:01Z".to_string()),
+        immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+    };
+
+    let k_idem_digest = compute_aos_intent_k_idem(
+        "intent-p6-e2e-0001",
+        "lineage-root-001",
+        "res-ledger-transfer-01",
+        "transfer.execute",
+        "dest-juno-rpc-01",
+    )
+    .expect("cálculo determinístico de K_idem deve suceder");
+    let intent = AosIntentRecord {
+        schema_version: AOS_INTENT_SCHEMA_VERSION.to_string(),
+        contract_id: AOS_INTENT_CONTRACT_ID.to_string(),
+        intent_id: "intent-p6-e2e-0001".to_string(),
+        lineage_id: "lineage-root-001".to_string(),
+        destination_id: "dest-juno-rpc-01".to_string(),
+        risk_tier: AosRiskTier::R3,
+        k_idem: IdempotencyKeyDerivation {
+            domain_separator: AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR.to_string(),
+            intent_id: "intent-p6-e2e-0001".to_string(),
+            lineage_id: "lineage-root-001".to_string(),
+            target_resource_id: "res-ledger-transfer-01".to_string(),
+            target_action_id: "transfer.execute".to_string(),
+            destination_id: "dest-juno-rpc-01".to_string(),
+            k_idem_digest: k_idem_digest.clone(),
+        },
+        outbox_record: TransactionalOutboxRecord {
+            outbox_id: "outbox-p6-0001".to_string(),
+            local_tx_id: "tx-local-p6-0001".to_string(),
+            outbox_status: OutboxStatus::CommittedToOutbox,
+            atomic_with_local_state: true,
+            durable_fsync_confirmed: true,
+            committed_at_utc: "2026-12-29T12:00:02Z".to_string(),
+        },
+        identity_binding_ref: "bind-p8-e2e-0001".to_string(),
+        causality_record_ref: "caus-p7-e2e-0001".to_string(),
+        auth_decision_ref: "dec-aos-p8-0001".to_string(),
+        effect_ledger_ref: EffectLedgerRef {
+            effect_contract_id: AOS_CORE_EFFECT_CONTRACT_ID.to_string(),
+            effect_intent_ref: "eff-intent-p6-0001".to_string(),
+        },
+        redefines_effect_states: false,
+        immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
+    };
+
+    // Paridade estrutural de chaves raiz entre structs Rust e os 3 schemas fechados.
+    for (label, schema, instance) in [
+        (
+            "P8/AOS-IDENTITY-BINDING-001",
+            &p8_schema,
+            serde_json::to_value(&binding).unwrap(),
+        ),
+        (
+            "P7-HLC/AOS-CAUSALITY-001",
+            &p7_schema,
+            serde_json::to_value(&causality).unwrap(),
+        ),
+        (
+            "P6/AOS-INTENT-001",
+            &p6_schema,
+            serde_json::to_value(&intent).unwrap(),
+        ),
+    ] {
+        let schema_props: BTreeSet<&str> = schema["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let required: BTreeSet<&str> = schema["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        let instance_keys: BTreeSet<&str> = instance
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert!(
+            required.is_subset(&instance_keys),
+            "{label}: faltam campos obrigatórios no struct Rust"
+        );
+        assert!(
+            instance_keys.is_subset(&schema_props),
+            "{label}: struct Rust emitiu propriedade fora do schema fechado"
+        );
+    }
+
+    // 3. Execução E2E positiva no ExecutionBroker.
+    let broker = ExecutionBroker::new("broker-p8-p7-p6-e2e", "seed-p8-p7-p6-e2e");
+    broker
+        .advance_revocation_epoch(5)
+        .expect("avanço monotônico de revocation_epoch deve suceder");
+
+    let verified = broker
+        .verify_agi_protocol_envelope(&binding, &causality, &intent, observed_physical_ms)
+        .expect("envelope P8+P7-HLC+P6 canônico deve ser aceito pelo ExecutionBroker");
+    assert_eq!(verified.binding_id, "bind-p8-e2e-0001");
+    assert_eq!(verified.causality_record_id, "caus-p7-e2e-0001");
+    assert_eq!(verified.intent_id, "intent-p6-e2e-0001");
+    assert_eq!(verified.k_idem_digest, k_idem_digest);
+
+    // 4. Bateria E2E negativa fail-closed — P8 (AOS-IDENTITY-BINDING-001).
+    let mut p8_grants_authority = binding.clone();
+    p8_grants_authority.grants_arkhe_authority = true;
+    assert!(matches!(
+        broker.verify_p8_identity_binding(&p8_grants_authority),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p8_revoked = binding.clone();
+    p8_revoked.binding_lifecycle_state = IdentityLifecycleState::Revoked;
+    assert!(matches!(
+        broker.verify_p8_identity_binding(&p8_revoked),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p8_not_bound = binding.clone();
+    p8_not_bound.binding_lifecycle_state = IdentityLifecycleState::Authenticated;
+    assert!(matches!(
+        broker.verify_p8_identity_binding(&p8_not_bound),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p8_without_auth = binding.clone();
+    p8_without_auth.authority_token_ref = None;
+    assert!(matches!(
+        broker.verify_p8_identity_binding(&p8_without_auth),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p8_stale_epoch = binding.clone();
+    p8_stale_epoch.binding_revocation_epoch = 4;
+    assert!(matches!(
+        broker.verify_p8_identity_binding(&p8_stale_epoch),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p8_empty_identities = binding.clone();
+    p8_empty_identities.protocol_identities.clear();
+    assert!(matches!(
+        broker.verify_p8_identity_binding(&p8_empty_identities),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 5. Bateria E2E negativa fail-closed — P7-HLC (AOS-CAUSALITY-001).
+    // Regressão/duplicidade do HLC já aceito (observed_physical_ms, 1) deve falhar fechado.
+    assert!(matches!(
+        broker.verify_p7_hlc_causality(&causality, observed_physical_ms),
+        Err(UsfError::NonMonotonicSequence { .. })
+    ));
+
+    let mut p7_trace_as_order = causality.clone();
+    p7_trace_as_order.hlc.hlc_logical_counter = 2;
+    p7_trace_as_order.trace_correlation_implies_causal_order = true;
+    assert!(matches!(
+        broker.verify_p7_hlc_causality(&p7_trace_as_order, observed_physical_ms),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p7_excessive_drift = causality.clone();
+    p7_excessive_drift.hlc.hlc_physical_ms = observed_physical_ms + 501;
+    assert!(matches!(
+        broker.verify_p7_hlc_causality(&p7_excessive_drift, observed_physical_ms),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p7_bad_trace_id = causality.clone();
+    p7_bad_trace_id.hlc.hlc_logical_counter = 2;
+    p7_bad_trace_id.trace_correlation.trace_id = "NOT-VALID-HEX".to_string();
+    assert!(matches!(
+        broker.verify_p7_hlc_causality(&p7_bad_trace_id, observed_physical_ms),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    // 6. Bateria E2E negativa fail-closed — P6 (AOS-INTENT-001).
+    let mut p6_redefines_effect = intent.clone();
+    p6_redefines_effect.redefines_effect_states = true;
+    assert!(matches!(
+        broker.verify_p6_intent_and_outbox(&p6_redefines_effect),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p6_tampered_k_idem = intent.clone();
+    p6_tampered_k_idem.k_idem.k_idem_digest =
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string();
+    assert!(matches!(
+        broker.verify_p6_intent_and_outbox(&p6_tampered_k_idem),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p6_no_fsync = intent.clone();
+    p6_no_fsync.outbox_record.durable_fsync_confirmed = false;
+    assert!(matches!(
+        broker.verify_p6_intent_and_outbox(&p6_no_fsync),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p6_non_atomic = intent.clone();
+    p6_non_atomic.outbox_record.atomic_with_local_state = false;
+    assert!(matches!(
+        broker.verify_p6_intent_and_outbox(&p6_non_atomic),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    let mut p6_pending_outbox = intent.clone();
+    p6_pending_outbox.outbox_record.outbox_status = OutboxStatus::PendingLocalTx;
+    assert!(matches!(
+        broker.verify_p6_intent_and_outbox(&p6_pending_outbox),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    // 7. Vinculação cruzada entre planos + atomicidade (falha em P6/cross-plane não avança HLC).
+    let mut next_causality = causality.clone();
+    next_causality.causality_record_id = "caus-p7-e2e-0002".to_string();
+    next_causality.hlc.hlc_logical_counter = 2;
+
+    let mut mismatched_intent = intent.clone();
+    mismatched_intent.causality_record_ref = "caus-p7-e2e-9999".to_string();
+    assert!(matches!(
+        broker.verify_agi_protocol_envelope(
+            &binding,
+            &next_causality,
+            &mismatched_intent,
+            observed_physical_ms
+        ),
+        Err(UsfError::PolicyDenied { .. })
+    ));
+
+    // Como a chamada anterior falhou, o watermark HLC (logical_counter=2) não foi consumido e
+    // a chamada corrigida com o mesmo HLC deve suceder.
+    let mut aligned_intent = intent.clone();
+    aligned_intent.causality_record_ref = "caus-p7-e2e-0002".to_string();
+    let verified_next = broker
+        .verify_agi_protocol_envelope(
+            &binding,
+            &next_causality,
+            &aligned_intent,
+            observed_physical_ms,
+        )
+        .expect("envelope corrigido deve suceder sem poluição de watermark HLC por falha prévia");
+    assert_eq!(verified_next.hlc_logical_counter, 2);
+}

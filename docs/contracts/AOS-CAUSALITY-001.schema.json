@@ -5,16 +5,18 @@
   "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) para o módulo UCF-M07. Formaliza relógio lógico híbrido (HLC), referências explícitas de pais causais e fronteira causal (causal_frontier_ref), separando estritamente correlação de rastreamento de ordem causal (Trace Correlation != Causal Order; UCF-I13).",
   "x-aos-contract": {
     "contract_id": "AOS-CAUSALITY-001",
-    "version": "0.1.0",
+    "version": "0.4.0",
     "ucf_modules": [
       "UCF-M07"
     ],
     "epistemic_status": "SPECIFIED",
     "invariants": [
       "UCF-I13",
-      "UCF-I14"
+      "UCF-I14",
+      "UCF-I37"
     ],
-    "boundary_rule": "Trace Correlation != Causal Order; trace_id ou relógio físico isolado jamais provam precedência causal.",
+    "empty_parents_error_code": "INVALID_CAUSALITY",
+    "boundary_rule": "Trace Correlation != Causal Order; trace_id ou relógio físico isolado jamais provam precedência causal. causal_parent_event_ids vazio só é admitido com causality_root explícito (is_root: true, root_reason); caso contrário INVALID_CAUSALITY.",
     "immutable_contract_refs": {
       "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
       "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
@@ -41,8 +43,11 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "aos.ucf.causality.v0.1",
-      "description": "Versão fechada do contrato de causalidade distribuída AOS-CAUSALITY-001."
+      "enum": [
+        "aos.ucf.causality.v0.1",
+        "aos.ucf.causality.v0.4"
+      ],
+      "description": "Versão fechada do contrato de causalidade distribuída AOS-CAUSALITY-001 (v0.1 compatível e v0.4 com UCF-I37)."
     },
     "contract_id": {
       "type": "string",
@@ -75,7 +80,11 @@
       "items": {
         "$ref": "#/$defs/NonEmptyString"
       },
-      "description": "Lista explícita de eventos pais dos quais este evento depende causalmente (vazia apenas para evento raiz)."
+      "description": "Lista explícita de eventos pais dos quais este evento depende causalmente; lista vazia só é permitida com causality_root (UCF-I37), caso contrário INVALID_CAUSALITY."
+    },
+    "causality_root": {
+      "$ref": "#/$defs/CausalityRoot",
+      "description": "Declaração explícita de raiz causal (is_root: true, root_reason), obrigatória quando causal_parent_event_ids está vazio (UCF-I37)."
     },
     "causal_order_basis": {
       "type": "string",
@@ -104,6 +113,30 @@
       "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "causal_parent_event_ids": {
+            "const": []
+          }
+        },
+        "required": [
+          "causal_parent_event_ids"
+        ]
+      },
+      "then": {
+        "required": [
+          "causality_root"
+        ],
+        "properties": {
+          "causality_root": {
+            "$ref": "#/$defs/CausalityRoot"
+          }
+        }
+      }
+    }
+  ],
   "$defs": {
     "NonEmptyString": {
       "type": "string",
@@ -195,6 +228,32 @@
           "type": "string",
           "pattern": "^[0-9a-f]{16}$",
           "description": "Identificador W3C span-id (8 bytes em hex minúsculo)."
+        }
+      }
+    },
+    "CausalityRoot": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Declaração normativa de raiz causal obrigatória quando causal_parent_event_ids é vazio (UCF-I37; ausência implica INVALID_CAUSALITY).",
+      "required": [
+        "is_root",
+        "root_reason"
+      ],
+      "properties": {
+        "is_root": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confirma explicitamente que o evento é uma raiz causal legítima."
+        },
+        "root_reason": {
+          "type": "string",
+          "enum": [
+            "GENESIS_BOOT",
+            "EXTERNAL_INGRESS_BOUNDARY",
+            "HUMAN_ORIGINATED_COMMAND",
+            "RECOVERY_EPOCH_ANCHOR"
+          ],
+          "description": "Justificativa fechada para ausência de eventos pais causais."
         }
       }
     },

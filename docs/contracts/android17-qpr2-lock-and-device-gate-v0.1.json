@@ -1,0 +1,417 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v0.1/android17-qpr2-lock-and-device-gate-v0.1.json",
+  "title": "Android 17 QPR2 — Contrato de Lock de Manifesto e Portão Agnóstico de Seleção de Dispositivo (v0.1)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) da Etapa 1 (PR 1): define o schema de metadados do manifesto travado `android17-qpr2-locked.xml`, integridade criptográfica SHA-256, fixação imutável de revisões Git (AND-B04) e critérios agnósticos de hardware/fabricante para seleção de dispositivo alvo com trava fail-closed `DEVICE_TARGET_NOT_SELECTED` (AND-B05). O pacote de 16 domínios (AND-B15/AND-B16) permanece explicitamente diferido para o PR 2.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-OS-ANDROID17-QPR2-LOCK-AND-DEVICE-GATE-v0.1",
+    "schema_version": "aos.android17.qpr2.lock-device-gate.v0.1",
+    "stage": "PR1_LOCK_AND_DEVICE_GATE_ONLY",
+    "repository": "rafael-arkhe/arkhe-os",
+    "substrate": "ARKHE-OS / ANDROID17-QPR2-AOSP-LOCK-SUBSTRATE",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "in_scope_blockers": [
+      "AND-B04",
+      "AND-B05"
+    ],
+    "deferred_blockers": [
+      "AND-B15",
+      "AND-B16"
+    ],
+    "consumer_test": "tests/test_android17_qpr2_lock_gate.py"
+  },
+  "x-epistemic-locks": {
+    "device_target_state": "DEVICE_TARGET_NOT_SELECTED",
+    "hardware_agnostic_enforced": true,
+    "forbid_hardcoded_soc_or_device": true,
+    "freeze": "NOT_AUTHORIZED",
+    "build": "NOT_AUTHORIZED",
+    "implementation": "NOT_AUTHORIZED",
+    "homologation": "NOT_ESTABLISHED",
+    "promotion_rule": "A promoção de DEVICE_TARGET_NOT_SELECTED para um alvo selecionado exige decisão formal de governança auditável após fechamento integral de AND-B04, AND-B05 e do pacote diferido de 16 domínios (AND-B15/AND-B16)."
+  },
+  "x-blockers": [
+    {
+      "id": "AND-B04",
+      "title": "Lock determinístico do manifesto android17-qpr2-locked.xml e integridade SHA-256",
+      "stage": "PR1",
+      "status": "CONTRACT_SPECIFIED_FAIL_CLOSED",
+      "requirements": [
+        "Nome canônico obrigatório do manifesto travado: android17-qpr2-locked.xml.",
+        "Digest SHA-256 obrigatório em 64 dígitos hexadecimais minúsculos, proibindo hashes nulos ou placeholders.",
+        "Fixação estrita de revisões por commit SHA Git imutável de 40 caracteres hexadecimais, vedando branches ou tags flutuantes.",
+        "Canonicalização XML determinística (C14N-1.1) e verificação de integridade fail-closed antes de qualquer sincronização."
+      ],
+      "consumer_test": "tests/test_android17_qpr2_lock_gate.py"
+    },
+    {
+      "id": "AND-B05",
+      "title": "Critérios agnósticos de seleção de dispositivo e trava DEVICE_TARGET_NOT_SELECTED",
+      "stage": "PR1",
+      "status": "CONTRACT_SPECIFIED_FAIL_CLOSED",
+      "requirements": [
+        "Estado inicial e obrigatório na Etapa 1 fixado em DEVICE_TARGET_NOT_SELECTED (fail-closed).",
+        "Proibição estrita de hardcode de SoC, fabricante OEM ou codinome de dispositivo no contrato, no schema ou nas regras do portão.",
+        "Avaliação de futuros candidatos baseada exclusivamente em critérios técnicos agnósticos e verificáveis (AND-DEV-CRIT-01..08)."
+      ],
+      "consumer_test": "tests/test_android17_qpr2_lock_gate.py"
+    }
+  ],
+  "x-deferred-scope": {
+    "target_pr": "PR2",
+    "status": "DEFERRED_TO_PR2",
+    "domain_package_count": 16,
+    "deferred_blockers": [
+      {
+        "id": "AND-B15",
+        "scope": "Especificação e matriz normativa do pacote de 16 domínios operacionais Android 17 QPR2",
+        "status": "DEFERRED_TO_PR2",
+        "not_in_scope_pr1": true
+      },
+      {
+        "id": "AND-B16",
+        "scope": "Testes consumidores e fechamento fail-closed do pacote de 16 domínios Android 17 QPR2",
+        "status": "DEFERRED_TO_PR2",
+        "not_in_scope_pr1": true
+      }
+    ],
+    "rationale": "Separação explícita em 2 etapas para manter o raio de impacto mínimo no PR 1 (somente lock QPR2 e critérios agnósticos de seleção) e diferir o pacote de 16 domínios para o PR 2 sem misturar fronteiras."
+  },
+  "x-device-selection-criteria": [
+    {
+      "criterion_id": "AND-DEV-CRIT-01",
+      "category": "gki_kmi_and_isa_portability",
+      "mandatory": true,
+      "hardware_agnostic": true,
+      "description": "Compatibilidade verificável com GKI/KMI do Android 17 QPR2 e arquitetura de conjunto de instruções documentada sem acoplamento proprietário a um único SoC."
+    },
+    {
+      "criterion_id": "AND-DEV-CRIT-02",
+      "category": "verified_boot_and_rollback_protection",
+      "mandatory": true,
+      "hardware_agnostic": true,
+      "description": "Suporte nativo a Android Verified Boot (AVB 2.0), cadeia de confiança com chaves próprias (custom AVB key) e proteção monotônica anti-rollback."
+    },
+    {
+      "criterion_id": "AND-DEV-CRIT-03",
+      "category": "hardware_keystore_and_attestation",
+      "mandatory": true,
+      "hardware_agnostic": true,
+      "description": "Isolamento de chaves por hardware (KeyMint/TEE ou elemento seguro equivalente) com cadeia de atestação verificável em modo fail-closed."
+    },
+    {
+      "criterion_id": "AND-DEV-CRIT-04",
+      "category": "treble_aidl_hal_isolation",
+      "mandatory": true,
+      "hardware_agnostic": true,
+      "description": "Separação limpa entre partição de sistema e interface de fabricante via Project Treble e HALs AIDL versionados, sem patches invasivos no framework."
+    },
+    {
+      "criterion_id": "AND-DEV-CRIT-05",
+      "category": "ab_seamless_updates_and_recovery",
+      "mandatory": true,
+      "hardware_agnostic": true,
+      "description": "Particionamento A/B com fallback determinístico em caso de falha de inicialização e integridade auditável de recuperação."
+    },
+    {
+      "criterion_id": "AND-DEV-CRIT-06",
+      "category": "unlockable_and_relockable_bootloader",
+      "mandatory": true,
+      "hardware_agnostic": true,
+      "description": "Bootloader desbloqueável para instalação de imagem auditada e retravável com chave verificada do operador sem dependência de servidor proprietário."
+    },
+    {
+      "criterion_id": "AND-DEV-CRIT-07",
+      "category": "reproducible_build_and_security_patch_window",
+      "mandatory": true,
+      "hardware_agnostic": true,
+      "description": "Capacidade de compilação reproduzível a partir de android17-qpr2-locked.xml e janela documentada de atualizações de segurança e kernel."
+    },
+    {
+      "criterion_id": "AND-DEV-CRIT-08",
+      "category": "firmware_redistribution_and_telemetry_isolation",
+      "mandatory": true,
+      "hardware_agnostic": true,
+      "description": "Licenciamento compatível para blobs estritamente necessários, ausência de telemetria obrigatória de fabricante e suporte a política de rede fail-closed."
+    }
+  ],
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "manifest_lock",
+    "device_selection_gate",
+    "deferred_scope_ack",
+    "epistemic_locks"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.android17.qpr2.lock-device-gate.v0.1",
+      "description": "Versão canônica do payload de lock Android 17 QPR2 e portão de seleção de dispositivo."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-OS-ANDROID17-QPR2-LOCK-AND-DEVICE-GATE-v0.1",
+      "description": "Identificador normativo do contrato."
+    },
+    "manifest_lock": {
+      "$ref": "#/$defs/ManifestLockMetadata"
+    },
+    "device_selection_gate": {
+      "$ref": "#/$defs/DeviceSelectionGate"
+    },
+    "deferred_scope_ack": {
+      "$ref": "#/$defs/DeferredScopeAck"
+    },
+    "epistemic_locks": {
+      "$ref": "#/$defs/EpistemicLocks"
+    }
+  },
+  "$defs": {
+    "Sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Digest SHA-256 em 64 caracteres hexadecimais minúsculos (digests nulos são rejeitados pelo validador fail-closed)."
+    },
+    "GitCommitSha40": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "Hash SHA-1 imutável de commit Git com exatamente 40 caracteres hexadecimais minúsculos."
+    },
+    "ManifestLockMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Metadados verificáveis de travamento do manifesto android17-qpr2-locked.xml (AND-B04).",
+      "required": [
+        "manifest_filename",
+        "manifest_sha256",
+        "android_version",
+        "qpr_milestone",
+        "aosp_release_line",
+        "xml_canonicalization",
+        "revision_pinning_mode",
+        "forbid_floating_refs",
+        "upstream_manifest_commit_sha",
+        "project_count",
+        "pinned_projects_sample",
+        "generated_at_utc",
+        "integrity_policy"
+      ],
+      "properties": {
+        "manifest_filename": {
+          "type": "string",
+          "const": "android17-qpr2-locked.xml",
+          "description": "Nome canônico obrigatório do arquivo de manifesto travado."
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/Sha256Hex",
+          "description": "Digest SHA-256 íntegro do arquivo android17-qpr2-locked.xml canonicalizado."
+        },
+        "android_version": {
+          "type": "string",
+          "const": "17",
+          "description": "Versão principal do Android alvo deste lock."
+        },
+        "qpr_milestone": {
+          "type": "string",
+          "const": "QPR2",
+          "description": "Marco trimestral de plataforma (Quarterly Platform Release) travado."
+        },
+        "aosp_release_line": {
+          "type": "string",
+          "pattern": "^android-17\\.0\\.0_r[0-9]+$",
+          "description": "Linha de release AOSP correspondente ao marco Android 17 QPR2."
+        },
+        "xml_canonicalization": {
+          "type": "string",
+          "const": "C14N-1.1",
+          "description": "Perfil de canonicalização XML exigido antes do cálculo de SHA-256."
+        },
+        "revision_pinning_mode": {
+          "type": "string",
+          "const": "IMMUTABLE_40HEX_COMMIT_SHA_ONLY",
+          "description": "Política de fixação exigindo exclusivamente commits SHA de 40 caracteres hexadecimais."
+        },
+        "forbid_floating_refs": {
+          "type": "boolean",
+          "const": true,
+          "description": "Proíbe referências mutáveis (branches, tags não imutáveis ou HEAD) no manifesto travado."
+        },
+        "upstream_manifest_commit_sha": {
+          "$ref": "#/$defs/GitCommitSha40",
+          "description": "Commit SHA imutável do repositório de manifesto upstream que originou o lock."
+        },
+        "project_count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Quantidade total de projetos AOSP fixados em android17-qpr2-locked.xml."
+        },
+        "pinned_projects_sample": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/PinnedProjectEntry"
+          },
+          "description": "Amostra ou lista verificável de entradas de projeto fixadas por commit SHA imutável."
+        },
+        "generated_at_utc": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "Carimbo temporal UTC em formato ISO-8601 (YYYY-MM-DDTHH:MM:SSZ)."
+        },
+        "integrity_policy": {
+          "type": "string",
+          "const": "FAIL_CLOSED_ON_SHA256_MISMATCH_OR_FLOATING_REF",
+          "description": "Política fail-closed para qualquer divergência de SHA-256 ou referência flutuante."
+        }
+      }
+    },
+    "PinnedProjectEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "path",
+        "revision"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Nome lógico do projeto no manifesto AOSP."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Caminho relativo do projeto na árvore de trabalho."
+        },
+        "revision": {
+          "$ref": "#/$defs/GitCommitSha40",
+          "description": "Commit SHA de 40 dígitos hexadecimais minúsculos fixado para o projeto."
+        }
+      }
+    },
+    "DeviceSelectionGate": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Portão agnóstico de seleção de dispositivo alvo (AND-B05), mantido em DEVICE_TARGET_NOT_SELECTED no PR 1.",
+      "required": [
+        "selection_state",
+        "target_device_id",
+        "hardware_agnostic_enforced",
+        "forbid_hardcoded_soc_or_device",
+        "required_criteria_ids",
+        "selection_policy"
+      ],
+      "properties": {
+        "selection_state": {
+          "type": "string",
+          "const": "DEVICE_TARGET_NOT_SELECTED",
+          "default": "DEVICE_TARGET_NOT_SELECTED",
+          "description": "Estado normativo obrigatório no PR 1: nenhum dispositivo físico ou SoC está selecionado."
+        },
+        "target_device_id": {
+          "type": "null",
+          "description": "Deve permanecer nulo enquanto selection_state for DEVICE_TARGET_NOT_SELECTED."
+        },
+        "hardware_agnostic_enforced": {
+          "type": "boolean",
+          "const": true,
+          "description": "Impõe critérios puramente técnicos e independentes de fabricante/SoC."
+        },
+        "forbid_hardcoded_soc_or_device": {
+          "type": "boolean",
+          "const": true,
+          "description": "Bloqueia qualquer menção hardcoded de SoC, OEM ou codinome de aparelho."
+        },
+        "required_criteria_ids": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "AND-DEV-CRIT-01",
+              "AND-DEV-CRIT-02",
+              "AND-DEV-CRIT-03",
+              "AND-DEV-CRIT-04",
+              "AND-DEV-CRIT-05",
+              "AND-DEV-CRIT-06",
+              "AND-DEV-CRIT-07",
+              "AND-DEV-CRIT-08"
+            ]
+          },
+          "description": "Conjunto completo e fechado dos 8 critérios agnósticos obrigatórios."
+        },
+        "selection_policy": {
+          "type": "string",
+          "const": "FAIL_CLOSED_UNTIL_GOVERNANCE_SELECTION_AND_PR2_DOMAINS",
+          "description": "Qualquer tentativa de seleção unilateral ou hardcoded falha fechado."
+        }
+      }
+    },
+    "DeferredScopeAck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deferred_blockers",
+        "domain_package_count",
+        "status"
+      ],
+      "properties": {
+        "deferred_blockers": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "AND-B15",
+              "AND-B16"
+            ]
+          }
+        },
+        "domain_package_count": {
+          "type": "integer",
+          "const": 16
+        },
+        "status": {
+          "type": "string",
+          "const": "DEFERRED_TO_PR2"
+        }
+      }
+    },
+    "EpistemicLocks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "freeze",
+        "build",
+        "implementation",
+        "homologation"
+      ],
+      "properties": {
+        "freeze": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
+        },
+        "build": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
+        },
+        "implementation": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
+        },
+        "homologation": {
+          "type": "string",
+          "const": "NOT_ESTABLISHED"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,705 @@
+"""Suíte consumidora fail-closed para o contrato Android 17 QPR2 (PR 1 — AND-B04/AND-B05).
+
+Valida o schema normativo `docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json`
+e o avaliador fail-closed de instâncias de metadados de `android17-qpr2-locked.xml`:
+- falha imediatamente se o arquivo de contrato for removido, truncado, inválido ou contiver
+  chaves JSON duplicadas;
+- exige trava explícita `DEVICE_TARGET_NOT_SELECTED`, integridade SHA-256 (64 hex minúsculos,
+  proibindo digests zerados) e fixação de revisões Git por commit SHA de 40 caracteres sem
+  referências flutuantes (`AND-B04`/`AND-B05`);
+- verifica o diferimento explícito do pacote de 16 domínios (`AND-B15`/`AND-B16`) para o PR 2;
+- bloqueia qualquer SoC, fabricante OEM ou codinome de dispositivo hardcoded tanto no schema
+  quanto em payloads submetidos ao portão.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CONTRACT_REL_PATH = Path("docs/contracts/android17-qpr2-lock-and-device-gate-v0.1.json")
+
+EXPECTED_DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
+EXPECTED_SCHEMA_VERSION = "aos.android17.qpr2.lock-device-gate.v0.1"
+EXPECTED_CONTRACT_ID = "ARKHE-OS-ANDROID17-QPR2-LOCK-AND-DEVICE-GATE-v0.1"
+EXPECTED_MANIFEST_FILENAME = "android17-qpr2-locked.xml"
+EXPECTED_DEVICE_STATE = "DEVICE_TARGET_NOT_SELECTED"
+
+REQUIRED_CRITERIA_IDS: tuple[str, ...] = tuple(f"AND-DEV-CRIT-{i:02d}" for i in range(1, 9))
+REQUIRED_IN_SCOPE_BLOCKERS: tuple[str, ...] = ("AND-B04", "AND-B05")
+REQUIRED_DEFERRED_BLOCKERS: tuple[str, ...] = ("AND-B15", "AND-B16")
+
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+GIT_SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
+AOSP_RELEASE_LINE_RE = re.compile(r"^android-17\.0\.0_r[0-9]+$")
+UTC_ISO8601_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+
+# Padrões bloqueados de SoCs, fabricantes OEM e codinomes de dispositivos hardcoded.
+# Mantidos exclusivamente no teste consumidor para impedir acoplamento de hardware no contrato.
+FORBIDDEN_HARDCODED_HARDWARE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "qualcomm/snapdragon",
+        re.compile(r"\b(qualcomm|snapdragon|qcom|sm8\d{3}|sdm\d{3}|qcm\d{4})\b", re.IGNORECASE),
+    ),
+    (
+        "mediatek/dimensity",
+        re.compile(r"\b(mediatek|dimensity|helio|mt6\d{3}|mt8\d{3})\b", re.IGNORECASE),
+    ),
+    ("exynos/samsung", re.compile(r"\b(exynos|samsung|galaxy)\b", re.IGNORECASE)),
+    (
+        "google/tensor/pixel",
+        re.compile(
+            r"\b(tensor|gs101|gs201|zuma|pixel|shiba|husky|tokay|caiman|komodo|akita|panther|cheetah|oriole|raven|bluejay|lynx)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "hisilicon/kirin/unisoc",
+        re.compile(r"\b(hisilicon|kirin|unisoc|spreadtrum)\b", re.IGNORECASE),
+    ),
+    (
+        "oem_devices",
+        re.compile(
+            r"\b(xiaomi|redmi|poco|oneplus|oppo|vivo|realme|motorola|fairphone|nothing\s+phone|sony\s+xperia|asus\s+rog)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "sbc_socs",
+        re.compile(
+            r"\b(raspberry\s*pi|bcm2711|bcm2712|rk3588|rockchip|allwinner|amlogic)\b", re.IGNORECASE
+        ),
+    ),
+)
+
+
+def _strict_no_duplicate_keys_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Parser JSON estrito que falha fechado em caso de chaves duplicadas no mesmo objeto."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"FAIL_CLOSED: chave JSON duplicada detectada: {key!r}")
+        result[key] = value
+    return result
+
+
+def _load_strict_json(path: Path) -> dict[str, Any]:
+    """Lê e valida um arquivo JSON sem aceitar chaves duplicadas ou raiz não-objeto."""
+    try:
+        raw_text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"FAIL_CLOSED: erro ao ler arquivo JSON {path.as_posix()}: {exc}") from exc
+
+    try:
+        parsed = json.loads(raw_text, object_pairs_hook=_strict_no_duplicate_keys_hook)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"FAIL_CLOSED: JSON inválido em {path.as_posix()}: {exc}") from exc
+
+    if not isinstance(parsed, dict):
+        raise ValueError(
+            f"FAIL_CLOSED: raiz do contrato deve ser um objeto JSON em {path.as_posix()}"
+        )
+    return parsed
+
+
+def _scan_hardcoded_hardware(text: str) -> list[str]:
+    """Retorna lista de violações de SoCs, OEMs ou dispositivos hardcoded encontrados em texto."""
+    hits: list[str] = []
+    for label, pattern in FORBIDDEN_HARDCODED_HARDWARE_PATTERNS:
+        matches = sorted({m.group(0) for m in pattern.finditer(text)})
+        if matches:
+            hits.append(f"{label}: {matches}")
+    return hits
+
+
+def validate_android17_qpr2_lock_and_device_gate_contract(repo_root: Path) -> dict[str, Any]:
+    """Valida o contrato `android17-qpr2-lock-and-device-gate-v0.1.json` em modo fail-closed.
+
+    Lança ValueError detalhado em qualquer remoção do schema, chave duplicada, violação de
+    `DEVICE_TARGET_NOT_SELECTED`, ausência de critérios agnósticos ou presença de SoCs/dispositivos
+    hardcoded.
+    """
+    contract_path = repo_root / CONTRACT_REL_PATH
+    if not contract_path.is_file():
+        raise ValueError(
+            f"FAIL_CLOSED: contrato/schema normativo ausente: {CONTRACT_REL_PATH.as_posix()}"
+        )
+
+    raw_text = contract_path.read_text(encoding="utf-8")
+    schema = _load_strict_json(contract_path)
+    errors: list[str] = []
+
+    if schema.get("$schema") != EXPECTED_DRAFT_2020_12:
+        errors.append(
+            f"$schema deve ser {EXPECTED_DRAFT_2020_12!r}, obtido {schema.get('$schema')!r}"
+        )
+    if (
+        not isinstance(schema.get("$id"), str)
+        or "android17-qpr2-lock-and-device-gate-v0.1.json" not in schema["$id"]
+    ):
+        errors.append("$id inválido ou ausente para android17-qpr2-lock-and-device-gate-v0.1.json")
+    if schema.get("type") != "object":
+        errors.append("type raiz do schema deve ser 'object'")
+    if schema.get("additionalProperties") is not False:
+        errors.append("additionalProperties raiz deve ser false (fail-closed)")
+
+    meta = schema.get("x-arkhe-contract")
+    if not isinstance(meta, dict):
+        errors.append("seção obrigatória x-arkhe-contract ausente ou inválida")
+    else:
+        if meta.get("contract_id") != EXPECTED_CONTRACT_ID:
+            errors.append(f"x-arkhe-contract.contract_id divergente: {meta.get('contract_id')!r}")
+        if meta.get("schema_version") != EXPECTED_SCHEMA_VERSION:
+            errors.append(
+                f"x-arkhe-contract.schema_version divergente: {meta.get('schema_version')!r}"
+            )
+        if meta.get("stage") != "PR1_LOCK_AND_DEVICE_GATE_ONLY":
+            errors.append(
+                f"x-arkhe-contract.stage deve fixar PR1_LOCK_AND_DEVICE_GATE_ONLY, obtido {meta.get('stage')!r}"
+            )
+        if tuple(meta.get("in_scope_blockers", ())) != REQUIRED_IN_SCOPE_BLOCKERS:
+            errors.append(f"in_scope_blockers deve ser {REQUIRED_IN_SCOPE_BLOCKERS!r}")
+        if tuple(meta.get("deferred_blockers", ())) != REQUIRED_DEFERRED_BLOCKERS:
+            errors.append(f"deferred_blockers deve ser {REQUIRED_DEFERRED_BLOCKERS!r}")
+
+    epistemic = schema.get("x-epistemic-locks")
+    if not isinstance(epistemic, dict):
+        errors.append("seção obrigatória x-epistemic-locks ausente ou inválida")
+    else:
+        if epistemic.get("device_target_state") != EXPECTED_DEVICE_STATE:
+            errors.append(
+                f"violação de {EXPECTED_DEVICE_STATE} em x-epistemic-locks.device_target_state: "
+                f"{epistemic.get('device_target_state')!r}"
+            )
+        if epistemic.get("hardware_agnostic_enforced") is not True:
+            errors.append("x-epistemic-locks.hardware_agnostic_enforced deve ser true")
+        if epistemic.get("forbid_hardcoded_soc_or_device") is not True:
+            errors.append("x-epistemic-locks.forbid_hardcoded_soc_or_device deve ser true")
+        for lock_key, expected_val in (
+            ("freeze", "NOT_AUTHORIZED"),
+            ("build", "NOT_AUTHORIZED"),
+            ("implementation", "NOT_AUTHORIZED"),
+            ("homologation", "NOT_ESTABLISHED"),
+        ):
+            if epistemic.get(lock_key) != expected_val:
+                errors.append(f"trava epistêmica {lock_key} deve ser {expected_val!r}")
+
+    blockers = schema.get("x-blockers")
+    if not isinstance(blockers, list):
+        errors.append("seção obrigatória x-blockers ausente ou inválida")
+    else:
+        blocker_ids = tuple(item.get("id") for item in blockers if isinstance(item, dict))
+        if blocker_ids != REQUIRED_IN_SCOPE_BLOCKERS:
+            errors.append(
+                f"x-blockers deve conter exatamente {REQUIRED_IN_SCOPE_BLOCKERS!r} no PR 1, obtido {blocker_ids!r}"
+            )
+
+    deferred = schema.get("x-deferred-scope")
+    if not isinstance(deferred, dict):
+        errors.append("seção obrigatória x-deferred-scope ausente ou inválida")
+    else:
+        if deferred.get("status") != "DEFERRED_TO_PR2":
+            errors.append("x-deferred-scope.status deve ser 'DEFERRED_TO_PR2'")
+        if deferred.get("domain_package_count") != 16:
+            errors.append("x-deferred-scope.domain_package_count deve ser 16")
+        def_items = deferred.get("deferred_blockers", [])
+        def_ids = tuple(item.get("id") for item in def_items if isinstance(item, dict))
+        if def_ids != REQUIRED_DEFERRED_BLOCKERS:
+            errors.append(
+                f"x-deferred-scope.deferred_blockers deve conter {REQUIRED_DEFERRED_BLOCKERS!r}"
+            )
+        for item in def_items:
+            if (
+                not isinstance(item, dict)
+                or item.get("status") != "DEFERRED_TO_PR2"
+                or item.get("not_in_scope_pr1") is not True
+            ):
+                errors.append(f"item diferido inválido em x-deferred-scope: {item!r}")
+
+    criteria = schema.get("x-device-selection-criteria")
+    if not isinstance(criteria, list):
+        errors.append("seção obrigatória x-device-selection-criteria ausente ou inválida")
+    else:
+        crit_ids = tuple(item.get("criterion_id") for item in criteria if isinstance(item, dict))
+        if crit_ids != REQUIRED_CRITERIA_IDS:
+            errors.append(
+                f"critérios agnósticos devem cobrir exatamente {REQUIRED_CRITERIA_IDS!r}, obtido {crit_ids!r}"
+            )
+        for item in criteria:
+            if (
+                not isinstance(item, dict)
+                or item.get("mandatory") is not True
+                or item.get("hardware_agnostic") is not True
+            ):
+                errors.append(f"critério de seleção inválido ou não-agnóstico: {item!r}")
+
+    defs = schema.get("$defs")
+    if not isinstance(defs, dict):
+        errors.append("seção obrigatória $defs ausente ou inválida")
+    else:
+        sha_def = defs.get("Sha256Hex", {})
+        if sha_def.get("pattern") != r"^[0-9a-f]{64}$":
+            errors.append("$defs.Sha256Hex deve impor regex ^[0-9a-f]{64}$")
+
+        git_def = defs.get("GitCommitSha40", {})
+        if git_def.get("pattern") != r"^[0-9a-f]{40}$":
+            errors.append("$defs.GitCommitSha40 deve impor regex ^[0-9a-f]{40}$")
+
+        manifest_def = defs.get("ManifestLockMetadata", {})
+        if manifest_def.get("additionalProperties") is not False:
+            errors.append("$defs.ManifestLockMetadata.additionalProperties deve ser false")
+        m_props = manifest_def.get("properties", {})
+        if m_props.get("manifest_filename", {}).get("const") != EXPECTED_MANIFEST_FILENAME:
+            errors.append(
+                f"$defs.ManifestLockMetadata.manifest_filename deve fixar {EXPECTED_MANIFEST_FILENAME!r}"
+            )
+        if m_props.get("android_version", {}).get("const") != "17":
+            errors.append("$defs.ManifestLockMetadata.android_version deve fixar '17'")
+        if m_props.get("qpr_milestone", {}).get("const") != "QPR2":
+            errors.append("$defs.ManifestLockMetadata.qpr_milestone deve fixar 'QPR2'")
+        if m_props.get("forbid_floating_refs", {}).get("const") is not True:
+            errors.append("$defs.ManifestLockMetadata.forbid_floating_refs deve fixar true")
+
+        gate_def = defs.get("DeviceSelectionGate", {})
+        if gate_def.get("additionalProperties") is not False:
+            errors.append("$defs.DeviceSelectionGate.additionalProperties deve ser false")
+        g_props = gate_def.get("properties", {})
+        if g_props.get("selection_state", {}).get("const") != EXPECTED_DEVICE_STATE:
+            errors.append(
+                f"violação de {EXPECTED_DEVICE_STATE}: $defs.DeviceSelectionGate.properties.selection_state.const "
+                f"deve ser {EXPECTED_DEVICE_STATE!r}"
+            )
+        if g_props.get("target_device_id", {}).get("type") != "null":
+            errors.append(
+                "$defs.DeviceSelectionGate.properties.target_device_id deve exigir type='null'"
+            )
+        if g_props.get("hardware_agnostic_enforced", {}).get("const") is not True:
+            errors.append(
+                "$defs.DeviceSelectionGate.properties.hardware_agnostic_enforced deve fixar true"
+            )
+        if g_props.get("forbid_hardcoded_soc_or_device", {}).get("const") is not True:
+            errors.append(
+                "$defs.DeviceSelectionGate.properties.forbid_hardcoded_soc_or_device deve fixar true"
+            )
+
+    hardware_hits = _scan_hardcoded_hardware(raw_text)
+    if hardware_hits:
+        errors.append(f"SoC/OEM/dispositivo hardcoded detectado no contrato: {hardware_hits}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(f"FAIL_CLOSED: violação de {EXPECTED_CONTRACT_ID}:\n - {joined}")
+
+    return schema
+
+
+def validate_manifest_lock_and_device_gate_payload(
+    payload: dict[str, Any],
+    schema: dict[str, Any],
+) -> None:
+    """Valida um payload concreto contra o contrato Android 17 QPR2 em modo fail-closed."""
+    if not isinstance(payload, dict):
+        raise ValueError("FAIL_CLOSED: payload deve ser um objeto JSON")
+
+    errors: list[str] = []
+
+    required_top = set(schema.get("required", []))
+    allowed_top = set(schema.get("properties", {}).keys())
+    unknown_top = sorted(set(payload.keys()) - allowed_top)
+    missing_top = sorted(required_top - set(payload.keys()))
+    if unknown_top:
+        errors.append(f"campos desconhecidos na raiz (additionalProperties=false): {unknown_top}")
+    if missing_top:
+        errors.append(f"campos obrigatórios ausentes na raiz: {missing_top}")
+
+    if payload.get("schema_version") != EXPECTED_SCHEMA_VERSION:
+        errors.append(f"schema_version inválido: {payload.get('schema_version')!r}")
+    if payload.get("contract_id") != EXPECTED_CONTRACT_ID:
+        errors.append(f"contract_id inválido: {payload.get('contract_id')!r}")
+
+    manifest = payload.get("manifest_lock")
+    if not isinstance(manifest, dict):
+        errors.append("manifest_lock ausente ou inválido")
+    else:
+        manifest_def = schema["$defs"]["ManifestLockMetadata"]
+        allowed_m = set(manifest_def["properties"].keys())
+        required_m = set(manifest_def["required"])
+        unknown_m = sorted(set(manifest.keys()) - allowed_m)
+        missing_m = sorted(required_m - set(manifest.keys()))
+        if unknown_m:
+            errors.append(f"campos desconhecidos em manifest_lock: {unknown_m}")
+        if missing_m:
+            errors.append(f"campos obrigatórios ausentes em manifest_lock: {missing_m}")
+
+        if manifest.get("manifest_filename") != EXPECTED_MANIFEST_FILENAME:
+            errors.append(
+                f"manifest_filename deve ser {EXPECTED_MANIFEST_FILENAME!r}, obtido {manifest.get('manifest_filename')!r}"
+            )
+        digest = manifest.get("manifest_sha256")
+        if not isinstance(digest, str) or not SHA256_RE.match(digest) or digest == "0" * 64:
+            errors.append(f"manifest_sha256 inválido ou digest nulo proibido: {digest!r}")
+        if manifest.get("android_version") != "17":
+            errors.append(f"android_version inválido: {manifest.get('android_version')!r}")
+        if manifest.get("qpr_milestone") != "QPR2":
+            errors.append(f"qpr_milestone inválido: {manifest.get('qpr_milestone')!r}")
+        release_line = manifest.get("aosp_release_line")
+        if not isinstance(release_line, str) or not AOSP_RELEASE_LINE_RE.match(release_line):
+            errors.append(f"aosp_release_line inválido: {release_line!r}")
+        if manifest.get("xml_canonicalization") != "C14N-1.1":
+            errors.append(
+                f"xml_canonicalization inválido: {manifest.get('xml_canonicalization')!r}"
+            )
+        if manifest.get("revision_pinning_mode") != "IMMUTABLE_40HEX_COMMIT_SHA_ONLY":
+            errors.append(
+                f"revision_pinning_mode inválido: {manifest.get('revision_pinning_mode')!r}"
+            )
+        if manifest.get("forbid_floating_refs") is not True:
+            errors.append("forbid_floating_refs deve ser true")
+        upstream_sha = manifest.get("upstream_manifest_commit_sha")
+        if (
+            not isinstance(upstream_sha, str)
+            or not GIT_SHA40_RE.match(upstream_sha)
+            or upstream_sha == "0" * 40
+        ):
+            errors.append(f"upstream_manifest_commit_sha inválido ou flutuante: {upstream_sha!r}")
+        proj_count = manifest.get("project_count")
+        if not isinstance(proj_count, int) or isinstance(proj_count, bool) or proj_count < 1:
+            errors.append(f"project_count inválido: {proj_count!r}")
+        gen_at = manifest.get("generated_at_utc")
+        if not isinstance(gen_at, str) or not UTC_ISO8601_RE.match(gen_at):
+            errors.append(f"generated_at_utc inválido: {gen_at!r}")
+        if manifest.get("integrity_policy") != "FAIL_CLOSED_ON_SHA256_MISMATCH_OR_FLOATING_REF":
+            errors.append(f"integrity_policy inválido: {manifest.get('integrity_policy')!r}")
+
+        projects = manifest.get("pinned_projects_sample")
+        if not isinstance(projects, list) or len(projects) < 1:
+            errors.append("pinned_projects_sample deve conter ao menos 1 projeto fixado")
+        else:
+            for idx, entry in enumerate(projects):
+                if not isinstance(entry, dict):
+                    errors.append(f"pinned_projects_sample[{idx}] deve ser objeto")
+                    continue
+                extra_p = sorted(set(entry.keys()) - {"name", "path", "revision"})
+                if extra_p:
+                    errors.append(
+                        f"campos desconhecidos em pinned_projects_sample[{idx}]: {extra_p}"
+                    )
+                rev = entry.get("revision")
+                if not isinstance(rev, str) or not GIT_SHA40_RE.match(rev) or rev == "0" * 40:
+                    errors.append(
+                        f"revisão flutuante ou inválida em pinned_projects_sample[{idx}]: {rev!r}"
+                    )
+
+    gate = payload.get("device_selection_gate")
+    if not isinstance(gate, dict):
+        errors.append("device_selection_gate ausente ou inválido")
+    else:
+        gate_def = schema["$defs"]["DeviceSelectionGate"]
+        allowed_g = set(gate_def["properties"].keys())
+        required_g = set(gate_def["required"])
+        unknown_g = sorted(set(gate.keys()) - allowed_g)
+        missing_g = sorted(required_g - set(gate.keys()))
+        if unknown_g:
+            errors.append(f"campos desconhecidos em device_selection_gate: {unknown_g}")
+        if missing_g:
+            errors.append(f"campos obrigatórios ausentes em device_selection_gate: {missing_g}")
+
+        if gate.get("selection_state") != EXPECTED_DEVICE_STATE:
+            errors.append(
+                f"violação de {EXPECTED_DEVICE_STATE}: selection_state={gate.get('selection_state')!r}"
+            )
+        if gate.get("target_device_id") is not None:
+            errors.append(
+                f"violação de {EXPECTED_DEVICE_STATE}: target_device_id deve ser null, obtido {gate.get('target_device_id')!r}"
+            )
+        if gate.get("hardware_agnostic_enforced") is not True:
+            errors.append("hardware_agnostic_enforced deve ser true")
+        if gate.get("forbid_hardcoded_soc_or_device") is not True:
+            errors.append("forbid_hardcoded_soc_or_device deve ser true")
+        crit = gate.get("required_criteria_ids")
+        if (
+            not isinstance(crit, list)
+            or sorted(crit) != sorted(REQUIRED_CRITERIA_IDS)
+            or len(crit) != len(set(crit))
+        ):
+            errors.append(f"required_criteria_ids incompleto ou inválido: {crit!r}")
+        if gate.get("selection_policy") != "FAIL_CLOSED_UNTIL_GOVERNANCE_SELECTION_AND_PR2_DOMAINS":
+            errors.append(f"selection_policy inválido: {gate.get('selection_policy')!r}")
+
+    deferred = payload.get("deferred_scope_ack")
+    if not isinstance(deferred, dict):
+        errors.append("deferred_scope_ack ausente ou inválido")
+    else:
+        if sorted(deferred.get("deferred_blockers", [])) != sorted(REQUIRED_DEFERRED_BLOCKERS):
+            errors.append(
+                f"deferred_scope_ack.deferred_blockers inválido: {deferred.get('deferred_blockers')!r}"
+            )
+        if deferred.get("domain_package_count") != 16:
+            errors.append("deferred_scope_ack.domain_package_count deve ser 16")
+        if deferred.get("status") != "DEFERRED_TO_PR2":
+            errors.append("deferred_scope_ack.status deve ser 'DEFERRED_TO_PR2'")
+
+    epistemic = payload.get("epistemic_locks")
+    if not isinstance(epistemic, dict):
+        errors.append("epistemic_locks ausente ou inválido")
+    else:
+        for k, expected in (
+            ("freeze", "NOT_AUTHORIZED"),
+            ("build", "NOT_AUTHORIZED"),
+            ("implementation", "NOT_AUTHORIZED"),
+            ("homologation", "NOT_ESTABLISHED"),
+        ):
+            if epistemic.get(k) != expected:
+                errors.append(f"epistemic_locks.{k} deve ser {expected!r}")
+
+    serialized = json.dumps(payload, ensure_ascii=False)
+    hw_hits = _scan_hardcoded_hardware(serialized)
+    if hw_hits:
+        errors.append(f"SoC/OEM/dispositivo hardcoded bloqueado no payload: {hw_hits}")
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            f"FAIL_CLOSED: payload rejeitado pelo portão Android 17 QPR2:\n - {joined}"
+        )
+
+
+def _canonical_valid_payload() -> dict[str, Any]:
+    """Constrói uma instância canônica agnóstica válida para testes positivos e mutações."""
+    return {
+        "schema_version": EXPECTED_SCHEMA_VERSION,
+        "contract_id": EXPECTED_CONTRACT_ID,
+        "manifest_lock": {
+            "manifest_filename": EXPECTED_MANIFEST_FILENAME,
+            "manifest_sha256": "a3f5c8e1d9b204765123456789abcdef0123456789abcdef0123456789abcdef",
+            "android_version": "17",
+            "qpr_milestone": "QPR2",
+            "aosp_release_line": "android-17.0.0_r12",
+            "xml_canonicalization": "C14N-1.1",
+            "revision_pinning_mode": "IMMUTABLE_40HEX_COMMIT_SHA_ONLY",
+            "forbid_floating_refs": True,
+            "upstream_manifest_commit_sha": "1234567890abcdef1234567890abcdef12345678",
+            "project_count": 1248,
+            "pinned_projects_sample": [
+                {
+                    "name": "platform/build",
+                    "path": "build/make",
+                    "revision": "abcdef1234567890abcdef1234567890abcdef12",
+                },
+                {
+                    "name": "platform/system/core",
+                    "path": "system/core",
+                    "revision": "9876543210fedcba9876543210fedcba98765432",
+                },
+            ],
+            "generated_at_utc": "2026-12-30T00:00:00Z",
+            "integrity_policy": "FAIL_CLOSED_ON_SHA256_MISMATCH_OR_FLOATING_REF",
+        },
+        "device_selection_gate": {
+            "selection_state": EXPECTED_DEVICE_STATE,
+            "target_device_id": None,
+            "hardware_agnostic_enforced": True,
+            "forbid_hardcoded_soc_or_device": True,
+            "required_criteria_ids": list(REQUIRED_CRITERIA_IDS),
+            "selection_policy": "FAIL_CLOSED_UNTIL_GOVERNANCE_SELECTION_AND_PR2_DOMAINS",
+        },
+        "deferred_scope_ack": {
+            "deferred_blockers": list(REQUIRED_DEFERRED_BLOCKERS),
+            "domain_package_count": 16,
+            "status": "DEFERRED_TO_PR2",
+        },
+        "epistemic_locks": {
+            "freeze": "NOT_AUTHORIZED",
+            "build": "NOT_AUTHORIZED",
+            "implementation": "NOT_AUTHORIZED",
+            "homologation": "NOT_ESTABLISHED",
+        },
+    }
+
+
+def _clone_contract_to_tmp(tmp_path: Path) -> Path:
+    """Copia o contrato real para tmp_path para testes negativos isolados de adulteração."""
+    target = tmp_path / CONTRACT_REL_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text((REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8")
+    return target
+
+
+def test_android17_qpr2_lock_gate_contract_valid_fail_closed() -> None:
+    """Teste consumidor principal: valida o contrato real no repositório em modo fail-closed."""
+    schema = validate_android17_qpr2_lock_and_device_gate_contract(REPO_ROOT)
+    validate_manifest_lock_and_device_gate_payload(_canonical_valid_payload(), schema)
+
+
+def test_fails_closed_when_schema_removed(tmp_path: Path) -> None:
+    """Se o schema JSON for deletado, o teste consumidor deve falhar imediatamente."""
+    with pytest.raises(ValueError, match="contrato/schema normativo ausente"):
+        validate_android17_qpr2_lock_and_device_gate_contract(tmp_path)
+
+
+def test_fails_closed_on_duplicate_json_keys(tmp_path: Path) -> None:
+    """Parser estrito deve rejeitar chaves duplicadas no arquivo de contrato."""
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    contract_copy.write_text('{"a": 1, "a": 2}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="chave JSON duplicada"):
+        validate_android17_qpr2_lock_and_device_gate_contract(tmp_path)
+
+
+def test_fails_closed_when_device_target_not_selected_violated_in_contract(tmp_path: Path) -> None:
+    """Qualquer alteração ou remoção de DEVICE_TARGET_NOT_SELECTED no contrato deve falhar fechado."""
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    original = contract_copy.read_text(encoding="utf-8")
+    tampered = original.replace("DEVICE_TARGET_NOT_SELECTED", "DEVICE_TARGET_SELECTED")
+    assert tampered != original
+    contract_copy.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="DEVICE_TARGET_NOT_SELECTED"):
+        validate_android17_qpr2_lock_and_device_gate_contract(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "critical_token",
+    [
+        "android17-qpr2-locked.xml",
+        "AND-B04",
+        "AND-B05",
+        "AND-B15",
+        "AND-B16",
+        "DEFERRED_TO_PR2",
+        "AND-DEV-CRIT-01",
+        "AND-DEV-CRIT-08",
+        "NOT_AUTHORIZED",
+    ],
+)
+def test_fails_closed_when_critical_contract_clause_tampered(
+    tmp_path: Path,
+    critical_token: str,
+) -> None:
+    """Remoção ou adulteração de qualquer cláusula crítica do PR 1 deve falhar fechado."""
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    original = contract_copy.read_text(encoding="utf-8")
+    tampered = original.replace(critical_token, "TAMPERED_TOKEN")
+    assert tampered != original
+    contract_copy.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_android17_qpr2_lock_and_device_gate_contract(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "hardcoded_target",
+    [
+        "Snapdragon",
+        "Qualcomm",
+        "SM8650",
+        "MediaTek",
+        "Dimensity",
+        "Exynos",
+        "Tensor",
+        "GS201",
+        "Pixel",
+        "shiba",
+        "Galaxy",
+        "Xiaomi",
+        "OnePlus",
+        "Fairphone",
+        "qcom",
+        "rk3588",
+    ],
+)
+def test_fails_closed_when_hardcoded_soc_or_device_injected_into_contract(
+    tmp_path: Path,
+    hardcoded_target: str,
+) -> None:
+    """Injeção de qualquer SoC, OEM ou codinome de dispositivo no contrato deve falhar fechado."""
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    data = json.loads(contract_copy.read_text(encoding="utf-8"))
+    data["description"] = f"{data['description']} Alvo indevido: {hardcoded_target}."
+    contract_copy.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="SoC/OEM/dispositivo hardcoded detectado"):
+        validate_android17_qpr2_lock_and_device_gate_contract(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "bad_value"),
+    [
+        ("manifest_filename", "default.xml"),
+        ("manifest_filename", "android17-qpr1-locked.xml"),
+        ("manifest_sha256", "0" * 64),
+        ("manifest_sha256", "A" * 64),
+        ("manifest_sha256", "abc123"),
+        ("manifest_sha256", "z" * 64),
+        ("upstream_manifest_commit_sha", "android17-qpr2-release"),
+        ("upstream_manifest_commit_sha", "refs/heads/main"),
+        ("upstream_manifest_commit_sha", "0" * 40),
+        ("forbid_floating_refs", False),
+    ],
+)
+def test_payload_validator_rejects_invalid_manifest_lock_fields(
+    field_name: str,
+    bad_value: Any,
+) -> None:
+    """Validador de payload deve rejeitar nome incorreto, SHA-256 inválido ou ref flutuante."""
+    schema = validate_android17_qpr2_lock_and_device_gate_contract(REPO_ROOT)
+    payload = _canonical_valid_payload()
+    payload["manifest_lock"][field_name] = bad_value
+
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_manifest_lock_and_device_gate_payload(payload, schema)
+
+
+def test_payload_validator_rejects_floating_project_revision() -> None:
+    """Revisão flutuante em entrada de projeto do manifesto deve falhar fechado."""
+    schema = validate_android17_qpr2_lock_and_device_gate_contract(REPO_ROOT)
+    payload = _canonical_valid_payload()
+    payload["manifest_lock"]["pinned_projects_sample"][0]["revision"] = (
+        "refs/tags/android-17.0.0_r12"
+    )
+
+    with pytest.raises(ValueError, match="revisão flutuante ou inválida"):
+        validate_manifest_lock_and_device_gate_payload(payload, schema)
+
+
+def test_payload_validator_rejects_device_target_not_selected_violation() -> None:
+    """Qualquer payload que viole DEVICE_TARGET_NOT_SELECTED ou preencha target_device_id falha fechado."""
+    schema = validate_android17_qpr2_lock_and_device_gate_contract(REPO_ROOT)
+
+    payload_state = _canonical_valid_payload()
+    payload_state["device_selection_gate"]["selection_state"] = "SELECTED"
+    with pytest.raises(ValueError, match="DEVICE_TARGET_NOT_SELECTED"):
+        validate_manifest_lock_and_device_gate_payload(payload_state, schema)
+
+    payload_target = _canonical_valid_payload()
+    payload_target["device_selection_gate"]["target_device_id"] = "generic-board-01"
+    with pytest.raises(ValueError, match="DEVICE_TARGET_NOT_SELECTED"):
+        validate_manifest_lock_and_device_gate_payload(payload_target, schema)
+
+
+@pytest.mark.parametrize(
+    "hardcoded_soc", ["Snapdragon", "Tensor", "Exynos", "MediaTek", "Pixel", "qcom"]
+)
+def test_payload_validator_blocks_hardcoded_soc_or_device(hardcoded_soc: str) -> None:
+    """Payload contendo referência hardcoded a SoC/OEM/dispositivo deve ser bloqueado."""
+    schema = validate_android17_qpr2_lock_and_device_gate_contract(REPO_ROOT)
+    payload = _canonical_valid_payload()
+    payload["manifest_lock"]["pinned_projects_sample"][0]["path"] = f"device/{hardcoded_soc}/board"
+
+    with pytest.raises(ValueError, match="SoC/OEM/dispositivo hardcoded bloqueado"):
+        validate_manifest_lock_and_device_gate_payload(payload, schema)
+
+
+def test_payload_validator_rejects_unknown_fields_fail_closed() -> None:
+    """Campos desconhecidos devem ser rejeitados fail-closed (additionalProperties=false)."""
+    schema = validate_android17_qpr2_lock_and_device_gate_contract(REPO_ROOT)
+    payload = copy.deepcopy(_canonical_valid_payload())
+    payload["unexpected_extra_field"] = "forbidden"
+
+    with pytest.raises(ValueError, match="campos desconhecidos na raiz"):
+        validate_manifest_lock_and_device_gate_payload(payload, schema)

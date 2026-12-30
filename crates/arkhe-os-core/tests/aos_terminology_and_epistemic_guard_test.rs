@@ -1288,10 +1288,20 @@ fn validate_against_schema(schema: &Value, instance: &Value, path: &str) -> Resu
                 return Err(format!("{path}: inteiro {n} menor que minimum={min}"));
             }
         }
+        if let Some(max) = schema_obj.get("maximum").and_then(Value::as_i64) {
+            if n > max {
+                return Err(format!("{path}: inteiro {n} maior que maximum={max}"));
+            }
+        }
     } else if let Some(n) = instance.as_u64() {
         if let Some(min) = schema_obj.get("minimum").and_then(Value::as_u64) {
             if n < min {
                 return Err(format!("{path}: inteiro {n} menor que minimum={min}"));
+            }
+        }
+        if let Some(max) = schema_obj.get("maximum").and_then(Value::as_u64) {
+            if n > max {
+                return Err(format!("{path}: inteiro {n} maior que maximum={max}"));
             }
         }
     }
@@ -2226,5 +2236,387 @@ fn test_aos_core_conformance_report_hash_parity() {
         )
         .is_err(),
         "promoção indevida de freeze para AUTHORIZED deve falhar fechado"
+    );
+}
+
+fn valid_agi_go_resource_governance_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.resource_governance.v0.1",
+        "contract_id": "AGI-GO-RESOURCE-GOVERNANCE-001",
+        "governance_policy_id": "agi-go-lineage-budget-policy-001",
+        "lineage_id": "lineage-root-001",
+        "root_agent_id": "agent-root-001",
+        "parent_agent_id": null,
+        "delegation_depth": 0,
+        "max_delegation_depth": 4,
+        "budget_conservation": {
+            "invariant_id": "AGI-GO-I05",
+            "formula": "B_descendentes <= B_linhagem",
+            "accounting_unit": "COMPUTE_UNITS",
+            "lineage_budget_ceiling": 1000,
+            "parent_reserved_budget": 250,
+            "descendants_allocated_budget": 600,
+            "remaining_budget": 150,
+            "allow_delegation_budget_expansion": false,
+            "allow_unaccounted_spawn": false,
+            "overflow_policy": "FAIL_CLOSED_DENY",
+            "verdict": "CONSERVED_ALLOW",
+            "denial_reasons": [],
+            "descendant_allocations": [
+                {
+                    "agent_id": "agent-child-001",
+                    "parent_agent_id": "agent-root-001",
+                    "lineage_id": "lineage-root-001",
+                    "delegation_depth": 1,
+                    "allocated_budget": 400,
+                    "sub_delegable": true
+                },
+                {
+                    "agent_id": "agent-child-002",
+                    "parent_agent_id": "agent-root-001",
+                    "lineage_id": "lineage-root-001",
+                    "delegation_depth": 1,
+                    "allocated_budget": 200,
+                    "sub_delegable": false
+                }
+            ]
+        },
+        "sandbox_isolation_amendment": "DEFERRED_TO_V0_2_AGI_GO_I03_M22",
+        "epistemic_local_equals_verified": false,
+        "implementation_lock": "IMPLEMENTATION_NOT_AUTHORIZED",
+        "freeze_lock": "FREEZE_NOT_AUTHORIZED",
+        "resource_policy_ref": "aos-resource-policy-001",
+        "intent_record_ref": "aos-intent-record-001",
+        "immutable_contract_refs": {
+            "resource_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        },
+        "evidence_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    })
+}
+
+fn validate_agi_go_lineage_budget_conservation(
+    schema: &Value,
+    instance: &Value,
+    label: &str,
+) -> Result<(), String> {
+    validate_against_schema(schema, instance, label)?;
+
+    let root_lineage = instance["lineage_id"]
+        .as_str()
+        .ok_or_else(|| format!("{label}: lineage_id ausente"))?;
+    let delegation_depth = instance["delegation_depth"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: delegation_depth inválido"))?;
+    let max_delegation_depth = instance["max_delegation_depth"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: max_delegation_depth inválido"))?;
+
+    let bc = &instance["budget_conservation"];
+    let ceiling = bc["lineage_budget_ceiling"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: lineage_budget_ceiling inválido"))?;
+    let parent_reserved = bc["parent_reserved_budget"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: parent_reserved_budget inválido"))?;
+    let descendants_allocated = bc["descendants_allocated_budget"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: descendants_allocated_budget inválido"))?;
+    let remaining = bc["remaining_budget"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: remaining_budget inválido"))?;
+    let verdict = bc["verdict"]
+        .as_str()
+        .ok_or_else(|| format!("{label}: verdict inválido"))?;
+    let descendants = bc["descendant_allocations"]
+        .as_array()
+        .ok_or_else(|| format!("{label}: descendant_allocations inválido"))?;
+
+    let mut descendants_sum = 0u64;
+    let mut depth_overflow = delegation_depth > max_delegation_depth;
+    for (idx, desc) in descendants.iter().enumerate() {
+        let desc_lineage = desc["lineage_id"]
+            .as_str()
+            .ok_or_else(|| format!("{label}: descendant_allocations[{idx}].lineage_id ausente"))?;
+        if desc_lineage != root_lineage {
+            return Err(format!(
+                "{label}: violação AGI-GO-I05 — descendente[{idx}] pertence à linhagem '{desc_lineage}' divergente de '{root_lineage}'"
+            ));
+        }
+        let desc_depth = desc["delegation_depth"].as_u64().ok_or_else(|| {
+            format!("{label}: descendant_allocations[{idx}].delegation_depth inválido")
+        })?;
+        if desc_depth <= delegation_depth {
+            return Err(format!(
+                "{label}: violação AGI-GO-I05 — descendente[{idx}] deve ter delegation_depth ({desc_depth}) > raiz ({delegation_depth})"
+            ));
+        }
+        if desc_depth > max_delegation_depth {
+            depth_overflow = true;
+        }
+        let alloc = desc["allocated_budget"].as_u64().ok_or_else(|| {
+            format!("{label}: descendant_allocations[{idx}].allocated_budget inválido")
+        })?;
+        descendants_sum = descendants_sum.checked_add(alloc).ok_or_else(|| {
+            format!("{label}: overflow aritmético ao somar descendant_allocations")
+        })?;
+    }
+
+    if descendants_sum != descendants_allocated {
+        return Err(format!(
+            "{label}: violação AGI-GO-I05 — soma das sub-alocações ({descendants_sum}) difere de descendants_allocated_budget ({descendants_allocated})"
+        ));
+    }
+
+    let total_committed = parent_reserved.checked_add(descendants_allocated);
+    let budget_overflow = descendants_allocated > ceiling
+        || total_committed.is_none_or(|committed| committed > ceiling);
+
+    match verdict {
+        "CONSERVED_ALLOW" => {
+            if depth_overflow {
+                return Err(format!(
+                    "{label}: violação AGI-GO-I05 — CONSERVED_ALLOW proibido quando delegation_depth excede max_delegation_depth ({max_delegation_depth})"
+                ));
+            }
+            if budget_overflow {
+                return Err(format!(
+                    "{label}: violação AGI-GO-I05 — B_descendentes ({descendants_allocated}) ou total comprometido excede B_linhagem ({ceiling})"
+                ));
+            }
+            let total_accounted = total_committed
+                .and_then(|c| c.checked_add(remaining))
+                .ok_or_else(|| {
+                    format!("{label}: overflow aritmético na conservação de orçamento")
+                })?;
+            if total_accounted != ceiling {
+                return Err(format!(
+                    "{label}: violação AGI-GO-I05 — conservação exata quebrada (parent_reserved + descendants_allocated + remaining = {total_accounted} != ceiling {ceiling})"
+                ));
+            }
+        }
+        "OVERFLOW_DENY" => {
+            if !budget_overflow && !depth_overflow {
+                return Err(format!(
+                    "{label}: OVERFLOW_DENY exige condição real de estouro de orçamento ou profundidade"
+                ));
+            }
+            if remaining != 0 {
+                return Err(format!(
+                    "{label}: OVERFLOW_DENY deve declarar remaining_budget == 0 (obtido {remaining})"
+                ));
+            }
+        }
+        "INDETERMINATE_DENY" => {}
+        other => {
+            return Err(format!("{label}: veredito desconhecido '{other}'"));
+        }
+    }
+
+    Ok(())
+}
+
+/// Valida o contrato fechado `AGI-GO-RESOURCE-GOVERNANCE-001` (v0.1.0), garantindo
+/// exclusivamente a conservação de orçamento por linhagem (`AGI-GO-I05`: `B_descendentes <= B_linhagem`)
+/// e mantendo os parâmetros de isolamento de sandbox (`AGI-GO-I03`/`M22`) diferidos para a emenda v0.2.
+#[test]
+fn test_agi_go_resource_governance_001_budget_conservation() {
+    let schema = load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json");
+
+    // 1. Invariantes estruturais, metadados normativos, diferimento v0.2 e fechamento recursivo.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-RESOURCE-GOVERNANCE-001 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json"),
+        "AGI-GO-RESOURCE-GOVERNANCE-001 deve declarar $id canônico"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-RESOURCE-GOVERNANCE-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/version")
+            .and_then(Value::as_str),
+        Some("0.1.0")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED_DRAFT"),
+        "AGI-GO-RESOURCE-GOVERNANCE-001 não pode ser promovido automaticamente de SPECIFIED_DRAFT"
+    );
+    let invariants: Vec<&str> = schema
+        .pointer("/x-aos-contract/invariants")
+        .and_then(Value::as_array)
+        .expect("x-aos-contract.invariants deve ser array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        invariants.contains(&"AGI-GO-I05"),
+        "schema deve declarar o invariante obrigatório AGI-GO-I05"
+    );
+    let deferred: Vec<&str> = schema
+        .pointer("/x-aos-contract/deferred_to_v0_2")
+        .and_then(Value::as_array)
+        .expect("x-aos-contract.deferred_to_v0_2 deve ser array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        deferred.contains(&"AGI-GO-I03") && deferred.contains(&"M22"),
+        "isolamento de sandbox (AGI-GO-I03/M22) deve permanecer explicitamente diferido para v0.2"
+    );
+    assert_all_object_nodes_closed(&schema, "AGI-GO-RESOURCE-GOVERNANCE-001");
+
+    // 2. Fixtures positivas: conservação válida (CONSERVED_ALLOW) e recusa fail-closed em estouro (OVERFLOW_DENY).
+    let valid_conserved = valid_agi_go_resource_governance_payload();
+    validate_agi_go_lineage_budget_conservation(
+        &schema,
+        &valid_conserved,
+        "AGI-GO-RESOURCE-GOVERNANCE-001:conserved_allow",
+    )
+    .expect("payload canônico com conservação de orçamento por linhagem deve ser aceito");
+
+    let mut valid_overflow_deny = valid_agi_go_resource_governance_payload();
+    valid_overflow_deny["budget_conservation"]["descendants_allocated_budget"] = json!(1100);
+    valid_overflow_deny["budget_conservation"]["remaining_budget"] = json!(0);
+    valid_overflow_deny["budget_conservation"]["verdict"] = json!("OVERFLOW_DENY");
+    valid_overflow_deny["budget_conservation"]["denial_reasons"] =
+        json!(["AGI-GO-I05: soma de descendentes (1100) excede B_linhagem (1000)"]);
+    valid_overflow_deny["budget_conservation"]["descendant_allocations"][0]["allocated_budget"] =
+        json!(900);
+    validate_agi_go_lineage_budget_conservation(
+        &schema,
+        &valid_overflow_deny,
+        "AGI-GO-RESOURCE-GOVERNANCE-001:overflow_deny",
+    )
+    .expect("estouro de orçamento recusado em modo fail-closed (OVERFLOW_DENY) deve ser aceito");
+
+    // 3. Fixtures negativas fail-closed (AGI-GO-I05 e escopo v0.1).
+    let mut allow_expansion = valid_agi_go_resource_governance_payload();
+    allow_expansion["budget_conservation"]["allow_delegation_budget_expansion"] = json!(true);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &allow_expansion,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:expansion_true",
+        )
+        .is_err(),
+        "AGI-GO-I05: allow_delegation_budget_expansion=true deve ser rejeitado"
+    );
+
+    let mut allow_unaccounted = valid_agi_go_resource_governance_payload();
+    allow_unaccounted["budget_conservation"]["allow_unaccounted_spawn"] = json!(true);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &allow_unaccounted,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:unaccounted_spawn",
+        )
+        .is_err(),
+        "AGI-GO-I05: allow_unaccounted_spawn=true deve ser rejeitado"
+    );
+
+    let mut overflow_allow_bypass = valid_agi_go_resource_governance_payload();
+    overflow_allow_bypass["budget_conservation"]["descendants_allocated_budget"] = json!(1050);
+    overflow_allow_bypass["budget_conservation"]["remaining_budget"] = json!(0);
+    overflow_allow_bypass["budget_conservation"]["descendant_allocations"][0]["allocated_budget"] =
+        json!(850);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &overflow_allow_bypass,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:overflow_allow_bypass",
+        )
+        .is_err(),
+        "AGI-GO-I05: B_descendentes > B_linhagem nunca pode receber CONSERVED_ALLOW"
+    );
+
+    let mut mismatched_sum = valid_agi_go_resource_governance_payload();
+    mismatched_sum["budget_conservation"]["descendant_allocations"][1]["allocated_budget"] =
+        json!(250);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &mismatched_sum,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:mismatched_sum",
+        )
+        .is_err(),
+        "AGI-GO-I05: divergência entre soma de descendentes e descendants_allocated_budget deve falhar fechado"
+    );
+
+    let mut cross_lineage = valid_agi_go_resource_governance_payload();
+    cross_lineage["budget_conservation"]["descendant_allocations"][0]["lineage_id"] =
+        json!("lineage-foreign-999");
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &cross_lineage,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:cross_lineage",
+        )
+        .is_err(),
+        "AGI-GO-I05: descendente de outra linhagem deve ser rejeitado"
+    );
+
+    let mut premature_sandbox_param = valid_agi_go_resource_governance_payload();
+    premature_sandbox_param["sandbox_isolation"] = json!({
+        "seccomp_profile": "strict",
+        "cgroups_v2_enforced": true
+    });
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &premature_sandbox_param,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:premature_sandbox_v0_1",
+        )
+        .is_err(),
+        "escopo v0.1 deve rejeitar parâmetros prematuros de isolamento de sandbox (AGI-GO-I03/M22 diferidos para v0.2)"
+    );
+
+    let mut altered_amendment_marker = valid_agi_go_resource_governance_payload();
+    altered_amendment_marker["sandbox_isolation_amendment"] = json!("INCLUDED_IN_V0_1");
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &altered_amendment_marker,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:bad_amendment_marker",
+        )
+        .is_err(),
+        "sandbox_isolation_amendment deve permanecer estritamente DEFERRED_TO_V0_2_AGI_GO_I03_M22 na v0.1"
+    );
+
+    let mut silent_overflow_deny = valid_overflow_deny;
+    silent_overflow_deny["budget_conservation"]["denial_reasons"] = json!([]);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &silent_overflow_deny,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:silent_overflow_deny",
+        )
+        .is_err(),
+        "OVERFLOW_DENY sem denial_reasons deve ser rejeitado em modo fail-closed"
+    );
+
+    let mut forged_epistemic = valid_agi_go_resource_governance_payload();
+    forged_epistemic["epistemic_local_equals_verified"] = json!(true);
+    assert!(
+        validate_agi_go_lineage_budget_conservation(
+            &schema,
+            &forged_epistemic,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:forged_epistemic",
+        )
+        .is_err(),
+        "disciplina epistêmica: epistemic_local_equals_verified=true deve ser rejeitado"
     );
 }

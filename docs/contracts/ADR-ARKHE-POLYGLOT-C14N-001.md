@@ -3,7 +3,7 @@
 > **DISCIPLINA EPISTÊMICA ESTRITA (`PROVAR, NÃO PROMETER`)**
 >
 > - **Status do ADR:** Aceito (Gate de Conformidade Poliglota v0.1; rascunho normativo `SPECIFIED_DRAFT` em reconciliação contínua)
-> - **Status dos vetores de referência e do corpus:** `GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED` (`GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED`)
+> - **Status dos vetores de referência e do corpus:** `FIXTURE_PACKAGE_DRAFT` / `GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED` (`GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED`)
 > - **Implementação de runtime poliglota:** `IMPLEMENTATION_NOT_AUTHORIZED`
 > - **Parsers de produção:** `PARSERS_NOT_AUTHORIZED`
 > - **Congelamento normativo:** `FREEZE_NOT_AUTHORIZED`
@@ -62,6 +62,8 @@ Para eliminar qualquer colisão de IDs ou contradição aparente entre chaves ex
 | `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1/` (34 fixtures) | `CBOR-V001..V015`, `CBOR-N001..N019` | `CBOR-N002` marcado explicitamente em `subprofile = AOS-CBOR-C14N-1` (`map_key_policy = int_only`) | `CBOR-N002` (`a1616101`, `{"a": 1}`) DEVE ser rejeitado em `AOS-CBOR-C14N-1` (`ERR_CBOR_NON_INTEGER_MAP_KEY` / `ERR_AOS_NON_INTEGER_MAP_KEY`) e é CBOR válido no superconjunto `ARKHE-CBOR-C14N-1`. |
 | `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json` (JSON plano legado) | `POLY-CBOR-V001..V012`, `POLY-CBOR-N001..N011` (`vector_id_namespace = POLY-CBOR-*`) | Modo `ARKHE-CBOR-C14N-1` (`map_key_policy = int_or_tstr`), com `profile` explícito por vetor | `POLY-CBOR-V001..V011` (`AOS-CBOR-C14N-1`) passam em ambos os decoders; `POLY-CBOR-V012` (`ARKHE-CBOR-C14N-1`, chaves `tstr` NFC) DEVE passar em `ARKHE-CBOR-C14N-1` e ser rejeitado em `AOS-CBOR-C14N-1`. |
 
+A emenda normativa de fronteira de camadas de `CBOR-N018` (`{1: 256}` em campo `U8`) permanece obrigatória no pacote de 34 fixtures: `CBOR-N018` é CBOR determinístico sintaticamente válido e deve ser rejeitado exclusivamente em `schema_profile_validation` (`ERR_SCHEMA_INT_OUT_OF_RANGE`), nunca em `cbor_parser_syntax`.
+
 ### Decisão 2 — Política Única de Versão Unicode NFC (`18.0.0`, revogando `15.1.0`) sem Duplicação de Tabela
 
 Resolve-se explicitamente o conflito **`15.1.0` vs `18.0.0`**:
@@ -117,5 +119,6 @@ O transporte poliglota `ARKHEIPC` v1.0 adota um único layout binário determin�
 - **Restrições operacionais:** implementações em Python não podem depender de `unicodedata.normalize` da biblioteca padrão para validação NFC sem verificação contra `AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json`, pois a versão Unicode embutida no interpretador Python varia entre releases (por exemplo, Python 3.12 embute Unicode 15.1.0, divergindo do pin normativo `18.0.0`).
 - **Guardrails executáveis:**
   - `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard` valida a presença deste ADR, do catálogo de golden vectors, os tamanhos exatos (`153` e `289`) e a igualdade exata dos hashes SHA-256.
-  - `crates/arkhe-usf/tests/aos_core_conformance.rs` e `scripts/verify_aos_core_conformance.py` validam este ADR, o corpus plano `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json` (`POLY-CBOR-*`) e a separação explícita de namespace e subperfil contra o pacote de 34 fixtures `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1/manifest.json` (`CBOR-N002` em `AOS-CBOR-C14N-1` vs `POLY-CBOR-V012` em `ARKHE-CBOR-C14N-1`).
+  - `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs::test_no_duplicate_or_contradictory_cbor_vector_ids_in_contracts_vectors` proíbe (*fail-closed*) IDs `CBOR-V*`/`CBOR-N*` fora de `manifest.json` ou IDs duplicados/contraditórios em `docs/contracts/vectors/`.
+  - `crates/arkhe-usf/tests/aos_core_conformance.rs` e `scripts/verify_aos_core_conformance.py` validam este ADR, todas as 34 fixtures em disco de `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1/manifest.json` (incluindo digests SHA-256, travas `FIXTURE_PACKAGE_DRAFT`/`PARSERS_NOT_AUTHORIZED`/`IMPLEMENTATION_NOT_AUTHORIZED` e fronteira de camada de `CBOR-N018` em `schema_profile_validation`), o corpus plano `docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json` (`POLY-CBOR-*` e `ARKHEIPC`) e a separação explícita de namespace e subperfil (`CBOR-N002` em `AOS-CBOR-C14N-1` vs `POLY-CBOR-V012` em `ARKHE-CBOR-C14N-1`).
 - **Preservação do Gate G0:** nenhum arquivo de `AOS-CBOR-C14N-1` (`aos-core-v0.1.cddl`, `aos-cp-vectors-v0.1.json`, `aos-cp-fixtures-v0.1.json`) é alterado por este ADR.

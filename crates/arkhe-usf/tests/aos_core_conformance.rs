@@ -785,7 +785,10 @@ const POLYGLOT_FRAME_HEADER_LEN: usize = 84;
 const POLYGLOT_FRAME_DIGEST_LEN: usize = 32;
 const POLYGLOT_MAX_PAYLOAD_LEN: usize = 16_777_216;
 const POLYGLOT_MAX_DEPTH: usize = 32;
+const POLYGLOT_SYNTAX_MAX_DEPTH: usize = 64;
+const POLYGLOT_MAX_TIMESTAMP_MS: i128 = 4_102_444_800_000; // 2100-01-01T00:00:00Z
 const STATUS_GENERATED_LOCAL: &str = "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED";
+const STATUS_FIXTURE_PACKAGE_DRAFT: &str = "FIXTURE_PACKAGE_DRAFT";
 
 const _: () = assert!(
     unicode_normalization::UNICODE_VERSION.0 == 18
@@ -856,8 +859,8 @@ fn polyglot_encode_value(
     out: &mut Vec<u8>,
     depth: usize,
 ) -> Result<(), &'static str> {
-    if depth > POLYGLOT_MAX_DEPTH {
-        return Err("ERR_CBOR_MAX_DEPTH");
+    if depth > POLYGLOT_SYNTAX_MAX_DEPTH {
+        return Err("ERR_SCHEMA_DEPTH_LIMIT_EXCEEDED");
     }
     match val {
         PolyglotCborValue::Int(v) => {
@@ -911,9 +914,17 @@ fn polyglot_encode_value(
     Ok(())
 }
 
+fn polyglot_non_minimal_err(major: u8) -> &'static str {
+    if major == 0 || major == 1 {
+        "ERR_CBOR_NON_MINIMAL_INT"
+    } else {
+        "ERR_CBOR_NON_MINIMAL_LENGTH"
+    }
+}
+
 fn polyglot_read_arg(buf: &[u8], pos: &mut usize) -> Result<(u8, u64), &'static str> {
     if *pos >= buf.len() {
-        return Err("ERR_CBOR_TRUNCATED");
+        return Err("ERR_CBOR_TRUNCATED_INPUT");
     }
     let initial = buf[*pos];
     *pos += 1;
@@ -929,41 +940,41 @@ fn polyglot_read_arg(buf: &[u8], pos: &mut usize) -> Result<(u8, u64), &'static 
         0..=23 => Ok((major, ai as u64)),
         24 => {
             if *pos + 1 > buf.len() {
-                return Err("ERR_CBOR_TRUNCATED");
+                return Err("ERR_CBOR_TRUNCATED_INPUT");
             }
             let v = buf[*pos] as u64;
             *pos += 1;
             if v < 24 {
-                return Err("ERR_CBOR_NON_MINIMAL_INT");
+                return Err(polyglot_non_minimal_err(major));
             }
             Ok((major, v))
         }
         25 => {
             if *pos + 2 > buf.len() {
-                return Err("ERR_CBOR_TRUNCATED");
+                return Err("ERR_CBOR_TRUNCATED_INPUT");
             }
             let v = u16::from_be_bytes([buf[*pos], buf[*pos + 1]]) as u64;
             *pos += 2;
             if v <= u8::MAX as u64 {
-                return Err("ERR_CBOR_NON_MINIMAL_INT");
+                return Err(polyglot_non_minimal_err(major));
             }
             Ok((major, v))
         }
         26 => {
             if *pos + 4 > buf.len() {
-                return Err("ERR_CBOR_TRUNCATED");
+                return Err("ERR_CBOR_TRUNCATED_INPUT");
             }
             let v =
                 u32::from_be_bytes([buf[*pos], buf[*pos + 1], buf[*pos + 2], buf[*pos + 3]]) as u64;
             *pos += 4;
             if v <= u16::MAX as u64 {
-                return Err("ERR_CBOR_NON_MINIMAL_INT");
+                return Err(polyglot_non_minimal_err(major));
             }
             Ok((major, v))
         }
         27 => {
             if *pos + 8 > buf.len() {
-                return Err("ERR_CBOR_TRUNCATED");
+                return Err("ERR_CBOR_TRUNCATED_INPUT");
             }
             let v = u64::from_be_bytes([
                 buf[*pos],
@@ -977,11 +988,11 @@ fn polyglot_read_arg(buf: &[u8], pos: &mut usize) -> Result<(u8, u64), &'static 
             ]);
             *pos += 8;
             if v <= u32::MAX as u64 {
-                return Err("ERR_CBOR_NON_MINIMAL_INT");
+                return Err(polyglot_non_minimal_err(major));
             }
             Ok((major, v))
         }
-        _ => Err("ERR_CBOR_NON_MINIMAL_INT"),
+        _ => Err(polyglot_non_minimal_err(major)),
     }
 }
 
@@ -990,8 +1001,8 @@ fn polyglot_decode_item(
     pos: &mut usize,
     depth: usize,
 ) -> Result<PolyglotCborValue, &'static str> {
-    if depth > POLYGLOT_MAX_DEPTH {
-        return Err("ERR_CBOR_MAX_DEPTH");
+    if depth > POLYGLOT_SYNTAX_MAX_DEPTH {
+        return Err("ERR_SCHEMA_DEPTH_LIMIT_EXCEEDED");
     }
     let (major, arg) = polyglot_read_arg(buf, pos)?;
     match major {
@@ -1000,7 +1011,7 @@ fn polyglot_decode_item(
         2 => {
             let len = arg as usize;
             if *pos + len > buf.len() {
-                return Err("ERR_CBOR_TRUNCATED");
+                return Err("ERR_CBOR_TRUNCATED_INPUT");
             }
             let slice = buf[*pos..*pos + len].to_vec();
             *pos += len;
@@ -1009,7 +1020,7 @@ fn polyglot_decode_item(
         3 => {
             let len = arg as usize;
             if *pos + len > buf.len() {
-                return Err("ERR_CBOR_TRUNCATED");
+                return Err("ERR_CBOR_TRUNCATED_INPUT");
             }
             let raw = &buf[*pos..*pos + len];
             *pos += len;
@@ -1038,7 +1049,7 @@ fn polyglot_decode_item(
                 let key = match key_val {
                     PolyglotCborValue::Int(i) => PolyglotCborKey::Int(i),
                     PolyglotCborValue::Text(s) => PolyglotCborKey::Text(s),
-                    _ => return Err("ERR_CBOR_INVALID_MAP_KEY"),
+                    _ => return Err("ERR_CBOR_NON_INTEGER_MAP_KEY"),
                 };
                 if let Some(prev) = prev_key_bytes {
                     if k_bytes == prev {
@@ -1059,10 +1070,55 @@ fn polyglot_decode_item(
             20 => Ok(PolyglotCborValue::Bool(false)),
             21 => Ok(PolyglotCborValue::Bool(true)),
             22 => Ok(PolyglotCborValue::Null),
-            25..=27 => Err("ERR_CBOR_FLOAT_FORBIDDEN"),
-            _ => Err("ERR_CBOR_UNSUPPORTED_SIMPLE"),
+            25 => {
+                if *pos + 2 > buf.len() {
+                    return Err("ERR_CBOR_TRUNCATED_INPUT");
+                }
+                let bits = u16::from_be_bytes([buf[*pos], buf[*pos + 1]]);
+                *pos += 2;
+                if (bits >> 10) & 0x1f == 0x1f {
+                    Err("ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN")
+                } else {
+                    Err("ERR_CBOR_FLOAT_FORBIDDEN")
+                }
+            }
+            26 => {
+                if *pos + 4 > buf.len() {
+                    return Err("ERR_CBOR_TRUNCATED_INPUT");
+                }
+                let bits =
+                    u32::from_be_bytes([buf[*pos], buf[*pos + 1], buf[*pos + 2], buf[*pos + 3]]);
+                *pos += 4;
+                if (bits >> 23) & 0xff == 0xff {
+                    Err("ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN")
+                } else {
+                    Err("ERR_CBOR_FLOAT_FORBIDDEN")
+                }
+            }
+            27 => {
+                if *pos + 8 > buf.len() {
+                    return Err("ERR_CBOR_TRUNCATED_INPUT");
+                }
+                let bits = u64::from_be_bytes([
+                    buf[*pos],
+                    buf[*pos + 1],
+                    buf[*pos + 2],
+                    buf[*pos + 3],
+                    buf[*pos + 4],
+                    buf[*pos + 5],
+                    buf[*pos + 6],
+                    buf[*pos + 7],
+                ]);
+                *pos += 8;
+                if (bits >> 52) & 0x7ff == 0x7ff {
+                    Err("ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN")
+                } else {
+                    Err("ERR_CBOR_FLOAT_FORBIDDEN")
+                }
+            }
+            _ => Err("ERR_CBOR_SIMPLE_VALUE_FORBIDDEN"),
         },
-        _ => Err("ERR_CBOR_UNSUPPORTED_SIMPLE"),
+        _ => Err("ERR_CBOR_SIMPLE_VALUE_FORBIDDEN"),
     }
 }
 
@@ -1078,6 +1134,84 @@ fn decode_polyglot_cbor(raw: &[u8]) -> Result<PolyglotCborValue, &'static str> {
         return Err("ERR_CBOR_ROUND_TRIP_MISMATCH");
     }
     Ok(value)
+}
+
+fn polyglot_nesting_depth(val: &PolyglotCborValue) -> usize {
+    match val {
+        PolyglotCborValue::Array(items) => {
+            1 + items.iter().map(polyglot_nesting_depth).max().unwrap_or(0)
+        }
+        PolyglotCborValue::Map(entries) => {
+            1 + entries
+                .iter()
+                .map(|(_, v)| polyglot_nesting_depth(v))
+                .max()
+                .unwrap_or(0)
+        }
+        _ => 0,
+    }
+}
+
+fn validate_corpus_schema_profile(
+    fixture_id: &str,
+    val: &PolyglotCborValue,
+) -> Result<(), &'static str> {
+    if polyglot_nesting_depth(val) > POLYGLOT_MAX_DEPTH {
+        return Err("ERR_SCHEMA_DEPTH_LIMIT_EXCEEDED");
+    }
+    match fixture_id {
+        "CBOR-N015" => match val {
+            PolyglotCborValue::Map(entries) => entries
+                .iter()
+                .find(|(k, _)| *k == PolyglotCborKey::Int(1))
+                .map(|(_, v)| match v {
+                    PolyglotCborValue::Int(_) => Ok(()),
+                    PolyglotCborValue::Bool(_) => Err("ERR_SCHEMA_TYPE_MISMATCH_BOOL_AS_INT"),
+                    _ => Err("ERR_SCHEMA_TYPE_MISMATCH"),
+                })
+                .unwrap_or(Err("ERR_SCHEMA_MISSING_FIELD")),
+            _ => Err("ERR_SCHEMA_TYPE_MISMATCH"),
+        },
+        "CBOR-N016" => match val {
+            PolyglotCborValue::Map(entries) => {
+                for (k, _) in entries {
+                    if *k != PolyglotCborKey::Int(1) {
+                        return Err("ERR_SCHEMA_UNKNOWN_FIELD");
+                    }
+                }
+                Ok(())
+            }
+            _ => Err("ERR_SCHEMA_TYPE_MISMATCH"),
+        },
+        "CBOR-N017" => Ok(()),
+        "CBOR-N018" => match val {
+            PolyglotCborValue::Map(entries) => entries
+                .iter()
+                .find(|(k, _)| *k == PolyglotCborKey::Int(1))
+                .map(|(_, v)| match v {
+                    PolyglotCborValue::Int(i) if (0..=255).contains(i) => Ok(()),
+                    PolyglotCborValue::Int(_) => Err("ERR_SCHEMA_INT_OUT_OF_RANGE"),
+                    _ => Err("ERR_SCHEMA_TYPE_MISMATCH"),
+                })
+                .unwrap_or(Err("ERR_SCHEMA_MISSING_FIELD")),
+            _ => Err("ERR_SCHEMA_TYPE_MISMATCH"),
+        },
+        "CBOR-N019" => match val {
+            PolyglotCborValue::Map(entries) => entries
+                .iter()
+                .find(|(k, _)| *k == PolyglotCborKey::Int(1))
+                .map(|(_, v)| match v {
+                    PolyglotCborValue::Int(i) if (0..=POLYGLOT_MAX_TIMESTAMP_MS).contains(i) => {
+                        Ok(())
+                    }
+                    PolyglotCborValue::Int(_) => Err("ERR_SCHEMA_TIMESTAMP_OUT_OF_RANGE"),
+                    _ => Err("ERR_SCHEMA_TYPE_MISMATCH"),
+                })
+                .unwrap_or(Err("ERR_SCHEMA_MISSING_FIELD")),
+            _ => Err("ERR_SCHEMA_TYPE_MISMATCH"),
+        },
+        _ => Ok(()),
+    }
 }
 
 fn compute_polyglot_frame_digest(header: &[u8], payload: &[u8]) -> [u8; 32] {
@@ -1144,9 +1278,11 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         .canonicalize()
         .expect("falha ao resolver raiz do repositório");
 
+    let manifest_dir = repo_root.join("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1");
+    let fixture_manifest_path = manifest_dir.join("manifest.json");
     let corpus_path = repo_root.join("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json");
-    let fixture_manifest_path =
-        repo_root.join("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1/manifest.json");
+    let golden_path =
+        repo_root.join("docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json");
     let adr_path = repo_root.join("docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md");
 
     let corpus_raw = std::fs::read_to_string(&corpus_path)
@@ -1161,6 +1297,11 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         });
     let fixture_manifest: Value =
         serde_json::from_str(&fixture_manifest_raw).expect("manifest.json do corpus inválido");
+    let golden_doc: Value =
+        serde_json::from_str(&std::fs::read_to_string(&golden_path).unwrap_or_else(|e| {
+            panic!("golden vectors ausente em {}: {e}", golden_path.display())
+        }))
+        .expect("JSON de golden vectors inválido");
     let adr_text = std::fs::read_to_string(&adr_path)
         .unwrap_or_else(|e| panic!("ADR ausente em {}: {e}", adr_path.display()));
 
@@ -1177,8 +1318,14 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         "POLY-CBOR-N001..N011",
         "POLY-CBOR-V012",
         "CBOR-N002",
+        "ERR_CBOR_NON_INTEGER_MAP_KEY",
+        "CBOR-N018",
+        "schema_profile_validation",
         "int_only",
         "int_or_tstr",
+        STATUS_FIXTURE_PACKAGE_DRAFT,
+        "PARSERS_NOT_AUTHORIZED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
         STATUS_GENERATED_LOCAL,
     ] {
         assert!(
@@ -1187,6 +1334,35 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         );
     }
 
+    // 2. Verificar travas epistêmicas e de governança no pacote oficial (manifest.json) e no corpus plano.
+    assert_eq!(
+        fixture_manifest["package_id"].as_str(),
+        Some("ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1")
+    );
+    assert_eq!(
+        fixture_manifest["status"].as_str(),
+        Some(STATUS_FIXTURE_PACKAGE_DRAFT)
+    );
+    assert_eq!(
+        fixture_manifest["governance_locks"]["PARSERS_NOT_AUTHORIZED"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        fixture_manifest["governance_locks"]["IMPLEMENTATION_NOT_AUTHORIZED"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        fixture_manifest["governance_locks"]["FREEZE_NOT_AUTHORIZED"].as_bool(),
+        Some(true)
+    );
+    assert_eq!(
+        fixture_manifest["normative_amendments"]["CBOR-N018"]["error_layer"].as_str(),
+        Some("schema_profile_validation")
+    );
+    assert_eq!(
+        fixture_manifest["normative_amendments"]["CBOR-N018"]["forbidden_error_layer"].as_str(),
+        Some("cbor_parser_syntax")
+    );
     assert_eq!(
         corpus["corpus_id"].as_str(),
         Some("ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1")
@@ -1236,7 +1412,7 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
 
     let mut flat_corpus_ids: BTreeSet<String> = BTreeSet::new();
 
-    // 2. Vetores positivos POLY-CBOR-V001..POLY-CBOR-V012 com separação explícita de subperfil.
+    // 3. Vetores positivos POLY-CBOR-V001..POLY-CBOR-V012 com separação explícita de subperfil.
     let pos_vectors = corpus["cbor_positive_vectors"]
         .as_array()
         .expect("cbor_positive_vectors ausente");
@@ -1293,7 +1469,7 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         }
     }
 
-    // 3. Vetores negativos POLY-CBOR-N001..POLY-CBOR-N011 no modo ARKHE-CBOR-C14N-1.
+    // 4. Vetores negativos POLY-CBOR-N001..POLY-CBOR-N011 no modo ARKHE-CBOR-C14N-1.
     let neg_vectors = corpus["cbor_negative_vectors"]
         .as_array()
         .expect("cbor_negative_vectors ausente");
@@ -1341,14 +1517,22 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
             let err = decode_polyglot_cbor(&raw).expect_err(&format!(
                 "{expected_id} deveria ser rejeitado com {expected_err}"
             ));
+            let normalized_err = if expected_err == "ERR_CBOR_FLOAT_FORBIDDEN"
+                && err == "ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN"
+            {
+                "ERR_CBOR_FLOAT_FORBIDDEN"
+            } else {
+                err
+            };
             assert_eq!(
-                err, expected_err,
+                normalized_err, expected_err,
                 "{expected_id}: código de erro divergente"
             );
         }
     }
 
-    // 3b. Separação explícita de namespace e subperfil contra o pacote de 34 fixtures (CBOR-N002 vs POLY-CBOR-V012).
+    // 5. Validação integral em disco das 34 fixtures de manifest.json (CBOR-V001..V015 e CBOR-N001..N019),
+    // incluindo separação de namespace/subperfil (CBOR-N002 vs POLY-CBOR-V012) e fronteira de camada de CBOR-N018.
     let fixture_entries = fixture_manifest["fixtures"]
         .as_array()
         .expect("fixtures ausente em manifest.json");
@@ -1358,63 +1542,168 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         "manifest.json do pacote de fixtures deve listar 34 itens"
     );
     let mut fixture_pkg_ids: BTreeSet<String> = BTreeSet::new();
-    let mut cbor_n002_entry: Option<&Value> = None;
+    let mut pos_count = 0usize;
+    let mut neg_count = 0usize;
+    let mut n002_verified = false;
+    let mut n018_verified_in_schema_layer = false;
+
     for fx in fixture_entries {
-        let fid = fx["id"].as_str().expect("fixture.id ausente");
+        let id = fx["id"].as_str().expect("fixture.id ausente");
         assert!(
-            fixture_pkg_ids.insert(fid.to_string()),
-            "ID duplicado no pacote de 34 fixtures: {fid}"
+            fixture_pkg_ids.insert(id.to_string()),
+            "ID duplicado no pacote de 34 fixtures: {id}"
         );
-        if fid == "CBOR-N002" {
-            cbor_n002_entry = Some(fx);
+        let rel_path = fx["path"].as_str().expect("fixture.path");
+        let classification = fx["classification"].as_str().expect("classification");
+        let expected_hex = fx["hex"].as_str().expect("fixture.hex");
+        let expected_len = fx["byte_length"].as_u64().expect("byte_length") as usize;
+        let expected_sha = fx["sha256"].as_str().expect("sha256");
+
+        let disk_raw = std::fs::read(manifest_dir.join(rel_path))
+            .unwrap_or_else(|e| panic!("falha ao ler {rel_path}: {e}"));
+        assert_eq!(disk_raw.len(), expected_len, "{id}: byte_length divergente");
+        assert_eq!(hex::encode(&disk_raw), expected_hex, "{id}: hex divergente");
+        assert_eq!(
+            sha256_digest(&disk_raw),
+            format!("sha256:{expected_sha}"),
+            "{id}: sha256 divergente"
+        );
+
+        match classification {
+            "positive" => {
+                pos_count += 1;
+                let expected_id = format!("CBOR-V{:03}", pos_count);
+                assert_eq!(id, expected_id);
+                let decoded = decode_polyglot_cbor(&disk_raw)
+                    .unwrap_or_else(|e| panic!("{id} deveria passar em ARKHE-CBOR-C14N-1: {e}"));
+                let mut reencoded = Vec::new();
+                polyglot_encode_value(&decoded, &mut reencoded, 0).expect("reencode");
+                assert_eq!(reencoded, disk_raw, "{id}: divergência de round-trip");
+
+                let aos_decoded =
+                    AosCborValue::decode_det_cbor(&disk_raw, AOS_DEFAULT_MAX_CBOR_BYTES)
+                        .unwrap_or_else(|e| panic!("{id} deve passar em AOS-CBOR-C14N-1: {e}"));
+                assert_eq!(
+                    aos_decoded.encode_det_cbor().expect("aos reencode"),
+                    disk_raw
+                );
+            }
+            "negative" => {
+                neg_count += 1;
+                let expected_id = format!("CBOR-N{:03}", neg_count);
+                assert_eq!(id, expected_id);
+                let expected_err = fx["expected_error_code"]
+                    .as_str()
+                    .expect("expected_error_code");
+                let error_layer = fx["error_layer"].as_str().expect("error_layer");
+
+                if id == "CBOR-N002" {
+                    assert_eq!(
+                        fx["subprofile"].as_str(),
+                        Some("AOS-CBOR-C14N-1"),
+                        "CBOR-N002 deve ser marcado explicitamente no subperfil AOS-CBOR-C14N-1"
+                    );
+                    assert_eq!(
+                        fx["map_key_policy"].as_str(),
+                        Some("int_only"),
+                        "CBOR-N002 deve declarar map_key_policy = int_only"
+                    );
+                    assert_eq!(
+                        fixture_manifest
+                            .pointer("/normative_amendments/CBOR-N002/subprofile")
+                            .and_then(Value::as_str),
+                        Some("AOS-CBOR-C14N-1")
+                    );
+                    let cbor_n002_aos_err =
+                        AosCborValue::decode_det_cbor(&disk_raw, AOS_DEFAULT_MAX_CBOR_BYTES)
+                            .expect_err(
+                                "CBOR-N002 deve ser rejeitado no subperfil AOS-CBOR-C14N-1",
+                            );
+                    assert!(
+                        cbor_n002_aos_err
+                            .to_string()
+                            .contains("ERR_AOS_NON_INTEGER_MAP_KEY"),
+                        "CBOR-N002 em AOS-CBOR-C14N-1 deve falhar com ERR_AOS_NON_INTEGER_MAP_KEY, obtido {cbor_n002_aos_err}"
+                    );
+                    let cbor_n002_poly = decode_polyglot_cbor(&disk_raw).expect(
+                        "CBOR-N002 ({'a': 1}) é CBOR válido no superconjunto ARKHE-CBOR-C14N-1 (chaves int | tstr)",
+                    );
+                    let mut cbor_n002_reencoded = Vec::new();
+                    polyglot_encode_value(&cbor_n002_poly, &mut cbor_n002_reencoded, 0)
+                        .expect("reencode CBOR-N002");
+                    assert_eq!(cbor_n002_reencoded, disk_raw);
+                    n002_verified = true;
+                } else {
+                    match error_layer {
+                        "cbor_parser_syntax" => {
+                            let err = decode_polyglot_cbor(&disk_raw).expect_err(&format!(
+                                "{id} deveria ser rejeitado em cbor_parser_syntax com {expected_err}"
+                            ));
+                            assert_eq!(
+                                err, expected_err,
+                                "{id}: código de erro divergente em cbor_parser_syntax"
+                            );
+                        }
+                        "schema_profile_validation" => {
+                            let decoded = decode_polyglot_cbor(&disk_raw).unwrap_or_else(|e| {
+                                panic!(
+                                    "{id} é CBOR determinístico válido e NÃO pode falhar em cbor_parser_syntax: {e}"
+                                )
+                            });
+                            let err = validate_corpus_schema_profile(id, &decoded).expect_err(
+                                &format!(
+                                    "{id} deveria ser rejeitado em schema_profile_validation com {expected_err}"
+                                ),
+                            );
+                            assert_eq!(
+                                err, expected_err,
+                                "{id}: código de erro divergente em schema_profile_validation"
+                            );
+                            if id == "CBOR-N018" {
+                                n018_verified_in_schema_layer = true;
+                            }
+                        }
+                        other => panic!("{id}: error_layer desconhecida: {other}"),
+                    }
+                }
+            }
+            other => panic!("{id}: classification inválida: {other}"),
         }
     }
+
     let collisions: Vec<&String> = flat_corpus_ids.intersection(&fixture_pkg_ids).collect();
     assert!(
         collisions.is_empty(),
         "colisão de namespace proibida entre JSON plano (POLY-CBOR-*) e pacote de 34 fixtures (CBOR-*): {collisions:?}"
     );
-    let cbor_n002 = cbor_n002_entry.expect("CBOR-N002 ausente no pacote de 34 fixtures");
-    assert_eq!(
-        cbor_n002["subprofile"].as_str(),
-        Some("AOS-CBOR-C14N-1"),
-        "CBOR-N002 deve ser marcado explicitamente no subperfil AOS-CBOR-C14N-1"
-    );
-    assert_eq!(
-        cbor_n002["map_key_policy"].as_str(),
-        Some("int_only"),
-        "CBOR-N002 deve declarar map_key_policy = int_only"
-    );
-    assert_eq!(
-        fixture_manifest
-            .pointer("/normative_amendments/CBOR-N002/subprofile")
-            .and_then(Value::as_str),
-        Some("AOS-CBOR-C14N-1")
-    );
-    let cbor_n002_bytes =
-        hex::decode(cbor_n002["hex"].as_str().expect("CBOR-N002.hex")).expect("CBOR-N002 hex");
-    let cbor_n002_aos_err =
-        AosCborValue::decode_det_cbor(&cbor_n002_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)
-            .expect_err("CBOR-N002 deve ser rejeitado no subperfil AOS-CBOR-C14N-1");
+    assert_eq!(pos_count, 15, "esperados 15 vetores CBOR-V001..V015");
+    assert_eq!(neg_count, 19, "esperados 19 vetores CBOR-N001..N019");
+    assert!(n002_verified, "CBOR-N002 deve ser validada explicitamente");
     assert!(
-        cbor_n002_aos_err
-            .to_string()
-            .contains("ERR_AOS_NON_INTEGER_MAP_KEY"),
-        "CBOR-N002 em AOS-CBOR-C14N-1 deve falhar com ERR_AOS_NON_INTEGER_MAP_KEY, obtido {cbor_n002_aos_err}"
+        n018_verified_in_schema_layer,
+        "CBOR-N018 deve ser validada explicitamente em schema_profile_validation"
     );
-    let cbor_n002_poly = decode_polyglot_cbor(&cbor_n002_bytes).expect(
-        "CBOR-N002 ({'a': 1}) é CBOR válido no superconjunto ARKHE-CBOR-C14N-1 (chaves int | tstr)",
-    );
-    let mut cbor_n002_reencoded = Vec::new();
-    polyglot_encode_value(&cbor_n002_poly, &mut cbor_n002_reencoded, 0)
-        .expect("reencode CBOR-N002");
-    assert_eq!(cbor_n002_reencoded, cbor_n002_bytes);
 
-    // 4. Golden vector ARKHE-CBOR-C14N-1 de exatamente 289 bytes.
-    let g289 = &corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
-    assert_eq!(g289["status"].as_str(), Some(STATUS_GENERATED_LOCAL));
+    // 6. Golden vectors ARKHE-CBOR-C14N-1 de exatamente 289 bytes (corpus plano e catálogo de referência).
+    let g289_poly = &corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
+    assert_eq!(g289_poly["status"].as_str(), Some(STATUS_GENERATED_LOCAL));
+    assert_eq!(g289_poly["byte_length"].as_u64(), Some(289));
+    let g289_poly_bytes = hex::decode(g289_poly["cbor_hex"].as_str().unwrap()).expect("g289 hex");
+    assert_eq!(g289_poly_bytes.len(), 289);
+    assert_eq!(
+        sha256_digest(&g289_poly_bytes),
+        format!("sha256:{}", g289_poly["sha256"].as_str().unwrap())
+    );
+    let g289_poly_decoded =
+        decode_polyglot_cbor(&g289_poly_bytes).expect("golden 289B poliglota deve decodificar");
+    let mut g289_poly_reencoded = Vec::new();
+    polyglot_encode_value(&g289_poly_decoded, &mut g289_poly_reencoded, 0)
+        .expect("g289 poly reencode");
+    assert_eq!(g289_poly_reencoded, g289_poly_bytes);
+
+    let g289 = &golden_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
     assert_eq!(g289["byte_length"].as_u64(), Some(289));
-    let g289_bytes = hex::decode(g289["cbor_hex"].as_str().unwrap()).expect("g289 hex");
+    let g289_bytes = hex::decode(g289["raw_hex"].as_str().unwrap()).expect("g289 hex");
     assert_eq!(g289_bytes.len(), 289);
     assert_eq!(
         sha256_digest(&g289_bytes),
@@ -1424,8 +1713,14 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
     let mut g289_reencoded = Vec::new();
     polyglot_encode_value(&g289_decoded, &mut g289_reencoded, 0).expect("g289 reencode");
     assert_eq!(g289_reencoded, g289_bytes);
+    let g289_aos = AosCborValue::decode_det_cbor(&g289_bytes, AOS_DEFAULT_MAX_CBOR_BYTES)
+        .expect("golden 289B deve passar também em AOS-CBOR-C14N-1");
+    assert_eq!(
+        g289_aos.encode_det_cbor().expect("g289 aos reencode"),
+        g289_bytes
+    );
 
-    // 5. Golden vector ARKHEIPC de exatamente 153 bytes (84B header + 37B payload + 32B trailer)
+    // 7. Golden vector ARKHEIPC de exatamente 153 bytes (84B header + 37B payload + 32B trailer)
     //    + SHA-256("ARKHE:POLYGLOT:FRAME:V1\x00" || header[0..84] || payload).
     assert_eq!(
         corpus["frame_digest_spec"]["header_bytes"].as_u64(),
@@ -1447,7 +1742,7 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         format!("sha256:{}", gipc["frame_sha256"].as_str().unwrap())
     );
 
-    // 5b. Casos negativos explícitos de header_length != 84 (48B/52B revogados) e payload > 16 MiB.
+    // 7b. Casos negativos explícitos de header_length != 84 (48B/52B revogados) e payload > 16 MiB.
     for revoked_header_len in [48u32, 52u32] {
         let mut bad_hdr = gipc_bytes.clone();
         bad_hdr[12..16].copy_from_slice(&revoked_header_len.to_be_bytes());
@@ -1465,7 +1760,7 @@ fn test_polyglot_cbor_and_arkheipc_corpus_conformance() {
         "payload_length acima de 16 MiB deve falhar fechado"
     );
 
-    // 6. Vetores negativos poliglotas PL-NEG-001..PL-NEG-016.
+    // 8. Vetores negativos poliglotas ARKHEIPC PL-NEG-001..PL-NEG-016.
     let pl_negs = corpus["polyglot_negative_vectors"]
         .as_array()
         .expect("polyglot_negative_vectors ausente");

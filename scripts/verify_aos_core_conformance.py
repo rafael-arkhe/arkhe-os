@@ -1324,7 +1324,10 @@ POLYGLOT_FRAME_DOMAIN = b"ARKHE:POLYGLOT:FRAME:V1\x00"
 POLYGLOT_FRAME_HEADER_LEN = 84
 POLYGLOT_FRAME_DIGEST_LEN = 32
 POLYGLOT_MAX_PAYLOAD_LEN = 16_777_216
+POLYGLOT_SYNTAX_MAX_DEPTH = 64
+POLYGLOT_MAX_TIMESTAMP_MS = 4_102_444_800_000  # 2100-01-01T00:00:00Z
 POLYGLOT_STATUS_LOCAL = "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED"
+POLYGLOT_STATUS_DRAFT = "FIXTURE_PACKAGE_DRAFT"
 
 
 def _load_ucd_18_nfc_engine(repo_root: Path) -> Any:
@@ -1342,8 +1345,8 @@ def _load_ucd_18_nfc_engine(repo_root: Path) -> Any:
 
 
 def encode_polyglot_cbor(value: Any, nfc_engine: Any, depth: int = 0) -> bytes:
-    if depth > MAX_CBOR_DEPTH:
-        fail("ERR_CBOR_MAX_DEPTH", f"profundidade > {MAX_CBOR_DEPTH}")
+    if depth > POLYGLOT_SYNTAX_MAX_DEPTH:
+        fail("ERR_SCHEMA_DEPTH_LIMIT_EXCEEDED", f"profundidade > {POLYGLOT_SYNTAX_MAX_DEPTH}")
     if isinstance(value, bool):
         return b"\xf5" if value else b"\xf4"
     if value is None:
@@ -1369,7 +1372,7 @@ def encode_polyglot_cbor(value: Any, nfc_engine: Any, depth: int = 0) -> bytes:
             is_valid_int = isinstance(k, int) and not isinstance(k, bool)
             is_valid_str = isinstance(k, str)
             if not (is_valid_int or is_valid_str):
-                fail("ERR_CBOR_INVALID_MAP_KEY", f"chave inválida: {k!r}")
+                fail("ERR_CBOR_NON_INTEGER_MAP_KEY", f"chave inválida: {k!r}")
             encoded_pairs.append(
                 (
                     encode_polyglot_cbor(k, nfc_engine, depth + 1),
@@ -1388,9 +1391,13 @@ def encode_polyglot_cbor(value: Any, nfc_engine: Any, depth: int = 0) -> bytes:
     raise AssertionError("unreachable")
 
 
+def _polyglot_non_minimal_err(major: int) -> str:
+    return "ERR_CBOR_NON_MINIMAL_INT" if major in (0, 1) else "ERR_CBOR_NON_MINIMAL_LENGTH"
+
+
 def _read_polyglot_arg(buf: bytes, pos: int) -> tuple[int, int, int]:
     if pos >= len(buf):
-        fail("ERR_CBOR_TRUNCATED", f"truncado em {pos}")
+        fail("ERR_CBOR_TRUNCATED_INPUT", f"truncado em {pos}")
     initial = buf[pos]
     pos += 1
     major = initial >> 5
@@ -1403,39 +1410,39 @@ def _read_polyglot_arg(buf: bytes, pos: int) -> tuple[int, int, int]:
         return major, ai, pos
     if ai == 24:
         if pos + 1 > len(buf):
-            fail("ERR_CBOR_TRUNCATED", f"truncado em {pos}")
+            fail("ERR_CBOR_TRUNCATED_INPUT", f"truncado em {pos}")
         val = buf[pos]
         if val < 24:
-            fail("ERR_CBOR_NON_MINIMAL_INT", f"inteiro não mínimo em {pos - 1}")
+            fail(_polyglot_non_minimal_err(major), f"codificação não mínima em {pos - 1}")
         return major, val, pos + 1
     if ai == 25:
         if pos + 2 > len(buf):
-            fail("ERR_CBOR_TRUNCATED", f"truncado em {pos}")
+            fail("ERR_CBOR_TRUNCATED_INPUT", f"truncado em {pos}")
         val = int.from_bytes(buf[pos : pos + 2], "big")
         if val <= 0xFF:
-            fail("ERR_CBOR_NON_MINIMAL_INT", f"inteiro não mínimo em {pos - 1}")
+            fail(_polyglot_non_minimal_err(major), f"codificação não mínima em {pos - 1}")
         return major, val, pos + 2
     if ai == 26:
         if pos + 4 > len(buf):
-            fail("ERR_CBOR_TRUNCATED", f"truncado em {pos}")
+            fail("ERR_CBOR_TRUNCATED_INPUT", f"truncado em {pos}")
         val = int.from_bytes(buf[pos : pos + 4], "big")
         if val <= 0xFFFF:
-            fail("ERR_CBOR_NON_MINIMAL_INT", f"inteiro não mínimo em {pos - 1}")
+            fail(_polyglot_non_minimal_err(major), f"codificação não mínima em {pos - 1}")
         return major, val, pos + 4
     if ai == 27:
         if pos + 8 > len(buf):
-            fail("ERR_CBOR_TRUNCATED", f"truncado em {pos}")
+            fail("ERR_CBOR_TRUNCATED_INPUT", f"truncado em {pos}")
         val = int.from_bytes(buf[pos : pos + 8], "big")
         if val <= 0xFFFFFFFF:
-            fail("ERR_CBOR_NON_MINIMAL_INT", f"inteiro não mínimo em {pos - 1}")
+            fail(_polyglot_non_minimal_err(major), f"codificação não mínima em {pos - 1}")
         return major, val, pos + 8
-    fail("ERR_CBOR_NON_MINIMAL_INT", f"additional info inválido {ai}")
+    fail(_polyglot_non_minimal_err(major), f"additional info inválido {ai}")
     raise AssertionError("unreachable")
 
 
 def _decode_polyglot_item(buf: bytes, pos: int, nfc_engine: Any, depth: int) -> tuple[Any, int]:
-    if depth > MAX_CBOR_DEPTH:
-        fail("ERR_CBOR_MAX_DEPTH", f"profundidade > {MAX_CBOR_DEPTH}")
+    if depth > POLYGLOT_SYNTAX_MAX_DEPTH:
+        fail("ERR_SCHEMA_DEPTH_LIMIT_EXCEEDED", f"profundidade > {POLYGLOT_SYNTAX_MAX_DEPTH}")
     major, val, pos = _read_polyglot_arg(buf, pos)
     if major == 0:
         return val, pos
@@ -1443,11 +1450,11 @@ def _decode_polyglot_item(buf: bytes, pos: int, nfc_engine: Any, depth: int) -> 
         return -1 - val, pos
     if major == 2:
         if pos + val > len(buf):
-            fail("ERR_CBOR_TRUNCATED", f"bstr truncado em {pos}")
+            fail("ERR_CBOR_TRUNCATED_INPUT", f"bstr truncado em {pos}")
         return buf[pos : pos + val], pos + val
     if major == 3:
         if pos + val > len(buf):
-            fail("ERR_CBOR_TRUNCATED", f"tstr truncado em {pos}")
+            fail("ERR_CBOR_TRUNCATED_INPUT", f"tstr truncado em {pos}")
         try:
             text = buf[pos : pos + val].decode("utf-8")
         except UnicodeDecodeError as exc:
@@ -1471,7 +1478,7 @@ def _decode_polyglot_item(buf: bytes, pos: int, nfc_engine: Any, depth: int) -> 
             is_valid_int = isinstance(key, int) and not isinstance(key, bool)
             is_valid_str = isinstance(key, str)
             if not (is_valid_int or is_valid_str):
-                fail("ERR_CBOR_INVALID_MAP_KEY", f"chave inválida: {key!r}")
+                fail("ERR_CBOR_NON_INTEGER_MAP_KEY", f"chave inválida: {key!r}")
             if prev_key_bytes is not None:
                 if k_bytes == prev_key_bytes:
                     fail("ERR_CBOR_DUPLICATE_MAP_KEY", f"chave duplicada: {key!r}")
@@ -1490,10 +1497,29 @@ def _decode_polyglot_item(buf: bytes, pos: int, nfc_engine: Any, depth: int) -> 
             return True, pos
         if val == 22:
             return None, pos
-        if val in (25, 26, 27):
-            fail("ERR_CBOR_FLOAT_FORBIDDEN", f"float CBOR proibido (ai={val})")
-        fail("ERR_CBOR_UNSUPPORTED_SIMPLE", f"valor simples CBOR {val} não permitido")
-    fail("ERR_CBOR_UNSUPPORTED_SIMPLE", f"major type inválido {major}")
+        if val == 25:
+            if pos + 2 > len(buf):
+                fail("ERR_CBOR_TRUNCATED_INPUT", f"float16 truncado em {pos}")
+            bits = int.from_bytes(buf[pos : pos + 2], "big")
+            if ((bits >> 10) & 0x1F) == 0x1F:
+                fail("ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN", "float16 NaN/Infinity proibido")
+            fail("ERR_CBOR_FLOAT_FORBIDDEN", "float16 proibido")
+        if val == 26:
+            if pos + 4 > len(buf):
+                fail("ERR_CBOR_TRUNCATED_INPUT", f"float32 truncado em {pos}")
+            bits = int.from_bytes(buf[pos : pos + 4], "big")
+            if ((bits >> 23) & 0xFF) == 0xFF:
+                fail("ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN", "float32 NaN/Infinity proibido")
+            fail("ERR_CBOR_FLOAT_FORBIDDEN", "float32 proibido")
+        if val == 27:
+            if pos + 8 > len(buf):
+                fail("ERR_CBOR_TRUNCATED_INPUT", f"float64 truncado em {pos}")
+            bits = int.from_bytes(buf[pos : pos + 8], "big")
+            if ((bits >> 52) & 0x7FF) == 0x7FF:
+                fail("ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN", "float64 NaN/Infinity proibido")
+            fail("ERR_CBOR_FLOAT_FORBIDDEN", "float64 proibido")
+        fail("ERR_CBOR_SIMPLE_VALUE_FORBIDDEN", f"valor simples CBOR {val} proibido")
+    fail("ERR_CBOR_SIMPLE_VALUE_FORBIDDEN", f"major type inválido {major}")
     raise AssertionError("unreachable")
 
 
@@ -1506,16 +1532,56 @@ def decode_polyglot_cbor(raw: bytes, nfc_engine: Any) -> Any:
     return value
 
 
-def require_strict_int_field(mapping: Any, field_key: int) -> int:
+def _polyglot_nesting_depth(val: Any) -> int:
+    if isinstance(val, list):
+        return 1 + max((_polyglot_nesting_depth(item) for item in val), default=0)
+    if isinstance(val, dict):
+        return 1 + max((_polyglot_nesting_depth(v) for v in val.values()), default=0)
+    return 0
+
+
+def require_strict_int_field(
+    mapping: Any,
+    field_key: int,
+    *,
+    bool_error_code: str = "ERR_SCHEMA_TYPE_MISMATCH_BOOL_AS_INT",
+) -> int:
     """Rejeita explicitamente bool em campo inteiro (em Python isinstance(True, int) é True)."""
     if not isinstance(mapping, dict) or field_key not in mapping:
-        fail("ERR_CBOR_MISSING_FIELD", f"campo inteiro {field_key} ausente")
+        fail("ERR_SCHEMA_MISSING_FIELD", f"campo inteiro {field_key} ausente")
     val = mapping[field_key]
     if isinstance(val, bool):
-        fail("ERR_CBOR_BOOL_IN_INT_FIELD", f"bool proibido no campo inteiro {field_key}")
+        fail(bool_error_code, f"bool proibido no campo inteiro {field_key}")
     if not isinstance(val, int):
-        fail("ERR_CBOR_TYPE_MISMATCH", f"tipo inválido no campo inteiro {field_key}")
+        fail("ERR_SCHEMA_TYPE_MISMATCH", f"tipo inválido no campo inteiro {field_key}")
     return val
+
+
+def validate_corpus_schema_profile(fixture_id: str, decoded: Any) -> None:
+    """Camada schema_profile_validation separada de cbor_parser_syntax (inclui CBOR-N018)."""
+    if _polyglot_nesting_depth(decoded) > MAX_CBOR_DEPTH:
+        fail("ERR_SCHEMA_DEPTH_LIMIT_EXCEEDED", f"{fixture_id}: profundidade > {MAX_CBOR_DEPTH}")
+    if fixture_id == "CBOR-N015":
+        require_strict_int_field(decoded, 1)
+    elif fixture_id == "CBOR-N016":
+        if not isinstance(decoded, dict):
+            fail("ERR_SCHEMA_TYPE_MISMATCH", f"{fixture_id}: esperado mapa fechado")
+        unknown = set(decoded.keys()) - {1}
+        if unknown:
+            fail(
+                "ERR_SCHEMA_UNKNOWN_FIELD", f"{fixture_id}: campos desconhecidos {sorted(unknown)}"
+            )
+    elif fixture_id == "CBOR-N018":
+        val = require_strict_int_field(decoded, 1)
+        if not (0 <= val <= 255):
+            fail("ERR_SCHEMA_INT_OUT_OF_RANGE", f"{fixture_id}: valor {val} fora de U8 (0..=255)")
+    elif fixture_id == "CBOR-N019":
+        val = require_strict_int_field(decoded, 1)
+        if not (0 <= val <= POLYGLOT_MAX_TIMESTAMP_MS):
+            fail(
+                "ERR_SCHEMA_TIMESTAMP_OUT_OF_RANGE",
+                f"{fixture_id}: timestamp_ms {val} fora da faixa normativa",
+            )
 
 
 def compute_polyglot_frame_digest(header: bytes, payload: bytes) -> bytes:
@@ -1574,25 +1640,26 @@ def verify_arkheipc_frame(frame: bytes, nfc_engine: Any) -> tuple[Any, bytes]:
 
 
 def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
-    """Valida integralmente ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1 e ADR-ARKHE-POLYGLOT-C14N-001."""
+    """Valida integralmente manifest.json (34 fixtures CBOR), ADR-ARKHE-POLYGLOT-C14N-001 e ARKHEIPC."""
     nfc_engine = _load_ucd_18_nfc_engine(repo_root)
+    manifest_dir = repo_root / "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1"
+    fixture_manifest_path = manifest_dir / "manifest.json"
     corpus_path = repo_root / "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json"
-    fixture_manifest_path = (
-        repo_root / "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1/manifest.json"
-    )
+    golden_path = repo_root / "docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json"
     adr_path = repo_root / "docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md"
-    if not corpus_path.is_file():
-        fail("ERR_POLYGLOT_CORPUS_MISSING", f"corpus ausente: {corpus_path}")
-    if not fixture_manifest_path.is_file():
-        fail(
-            "ERR_POLYGLOT_MANIFEST_MISSING",
-            f"manifesto de fixtures ausente: {fixture_manifest_path}",
-        )
-    if not adr_path.is_file():
-        fail("ERR_POLYGLOT_ADR_MISSING", f"ADR ausente: {adr_path}")
 
-    corpus = json.loads(corpus_path.read_text(encoding="utf-8"))
-    fixture_manifest = json.loads(fixture_manifest_path.read_text(encoding="utf-8"))
+    for label, path in (
+        ("ERR_POLYGLOT_MANIFEST_MISSING", fixture_manifest_path),
+        ("ERR_POLYGLOT_CORPUS_MISSING", corpus_path),
+        ("ERR_POLYGLOT_GOLDEN_MISSING", golden_path),
+        ("ERR_POLYGLOT_ADR_MISSING", adr_path),
+    ):
+        if not path.is_file():
+            fail(label, f"artefato obrigatório ausente: {path}")
+
+    fixture_manifest = _loads_strict_json(fixture_manifest_path.read_text(encoding="utf-8"))
+    corpus = _loads_strict_json(corpus_path.read_text(encoding="utf-8"))
+    golden_doc = _loads_strict_json(golden_path.read_text(encoding="utf-8"))
     adr_text = adr_path.read_text(encoding="utf-8")
 
     for marker in (
@@ -1607,12 +1674,44 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
         "POLY-CBOR-N001..N011",
         "POLY-CBOR-V012",
         "CBOR-N002",
+        "ERR_CBOR_NON_INTEGER_MAP_KEY",
+        "CBOR-N018",
+        "schema_profile_validation",
         "int_only",
         "int_or_tstr",
+        POLYGLOT_STATUS_DRAFT,
+        "PARSERS_NOT_AUTHORIZED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
         POLYGLOT_STATUS_LOCAL,
     ):
         if marker not in adr_text:
             fail("ERR_POLYGLOT_ADR_MARKER", f"marcador obrigatório ausente no ADR: {marker}")
+
+    if fixture_manifest.get("package_id") != "ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1":
+        fail(
+            "ERR_POLYGLOT_PACKAGE_ID",
+            f"package_id inválido: {fixture_manifest.get('package_id')!r}",
+        )
+    if fixture_manifest.get("status") != POLYGLOT_STATUS_DRAFT:
+        fail("ERR_POLYGLOT_DRAFT_STATUS", "manifest.json deve manter status FIXTURE_PACKAGE_DRAFT")
+    locks = fixture_manifest.get("governance_locks", {})
+    for lock_key in (
+        "PARSERS_NOT_AUTHORIZED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+        "FREEZE_NOT_AUTHORIZED",
+    ):
+        if locks.get(lock_key) is not True:
+            fail("ERR_POLYGLOT_LOCK_DISABLED", f"trava obrigatória {lock_key} deve permanecer true")
+
+    n018_amend = fixture_manifest.get("normative_amendments", {}).get("CBOR-N018", {})
+    if (
+        n018_amend.get("error_layer") != "schema_profile_validation"
+        or n018_amend.get("forbidden_error_layer") != "cbor_parser_syntax"
+    ):
+        fail(
+            "ERR_POLYGLOT_N018_AMENDMENT",
+            "emenda normativa CBOR-N018 divergente no manifest.json",
+        )
 
     if corpus.get("corpus_id") != "ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1":
         fail("ERR_POLYGLOT_CORPUS_ID", f"corpus_id inválido: {corpus.get('corpus_id')!r}")
@@ -1712,10 +1811,16 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
         try:
             decoded = decode_polyglot_cbor(raw, nfc_engine)
             if vec.get("schema_check") == "require_int_field_1":
-                require_strict_int_field(decoded, 1)
+                require_strict_int_field(decoded, 1, bool_error_code="ERR_CBOR_BOOL_IN_INT_FIELD")
             fail("ERR_POLYGLOT_NEG_ACCEPTED", f"{expected_id} deveria falhar com {expected_err}")
         except ConformanceError as exc:
-            if exc.code != expected_err:
+            actual_code = (
+                "ERR_CBOR_FLOAT_FORBIDDEN"
+                if expected_err == "ERR_CBOR_FLOAT_FORBIDDEN"
+                and exc.code == "ERR_CBOR_FLOAT_SPECIAL_FORBIDDEN"
+                else exc.code
+            )
+            if actual_code != expected_err:
                 fail(
                     "ERR_POLYGLOT_NEG_WRONG_CODE",
                     f"{expected_id}: esperado {expected_err}, obtido {exc.code}",
@@ -1728,14 +1833,114 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
             f"esperadas 34 fixtures no pacote CBOR-*, obtidas {len(fixture_entries)}",
         )
     fixture_pkg_ids: set[str] = set()
-    cbor_n002: dict[str, Any] | None = None
+    pos_count = 0
+    neg_count = 0
+    n002_verified = False
+    n018_verified = False
+
     for fx in fixture_entries:
         fid = fx.get("id")
         if not isinstance(fid, str) or fid in fixture_pkg_ids:
             fail("ERR_POLYGLOT_FIXTURE_ID", f"ID inválido ou duplicado em manifest.json: {fid!r}")
         fixture_pkg_ids.add(fid)
-        if fid == "CBOR-N002":
-            cbor_n002 = fx
+        rel_path = fx["path"]
+        classification = fx["classification"]
+        disk_raw = (manifest_dir / rel_path).read_bytes()
+        if len(disk_raw) != fx["byte_length"]:
+            fail("ERR_POLYGLOT_BYTE_LEN", f"{fid}: byte_length divergente")
+        if disk_raw.hex() != fx["hex"]:
+            fail("ERR_POLYGLOT_HEX_MISMATCH", f"{fid}: hex divergente")
+        if hashlib.sha256(disk_raw).hexdigest() != fx["sha256"]:
+            fail("ERR_POLYGLOT_SHA256", f"{fid}: sha256 divergente")
+
+        if classification == "positive":
+            pos_count += 1
+            expected_id = f"CBOR-V{pos_count:03d}"
+            if fid != expected_id:
+                fail("ERR_POLYGLOT_POS_ID", f"esperado {expected_id}, obtido {fid!r}")
+            decoded = decode_polyglot_cbor(disk_raw, nfc_engine)
+            if encode_polyglot_cbor(decoded, nfc_engine) != disk_raw:
+                fail("ERR_POLYGLOT_ROUNDTRIP", f"{fid}: divergência de round-trip")
+            aos_decoded = decode_det_cbor(disk_raw)
+            if encode_det_cbor(aos_decoded) != disk_raw:
+                fail("ERR_POLYGLOT_AOS_SUBSET", f"{fid}: falhou em AOS-CBOR-C14N-1")
+        elif classification == "negative":
+            neg_count += 1
+            expected_id = f"CBOR-N{neg_count:03d}"
+            if fid != expected_id:
+                fail("ERR_POLYGLOT_NEG_ID", f"esperado {expected_id}, obtido {fid!r}")
+            expected_err = fx["expected_error_code"]
+            error_layer = fx["error_layer"]
+            if fid == "CBOR-N002":
+                if (
+                    fx.get("subprofile") != "AOS-CBOR-C14N-1"
+                    or fx.get("map_key_policy") != "int_only"
+                ):
+                    fail(
+                        "ERR_POLYGLOT_CBOR_N002_SUBPROFILE",
+                        "CBOR-N002 deve declarar subprofile=AOS-CBOR-C14N-1 e map_key_policy=int_only",
+                    )
+                amendment_n002 = fixture_manifest.get("normative_amendments", {}).get(
+                    "CBOR-N002", {}
+                )
+                if amendment_n002.get("subprofile") != "AOS-CBOR-C14N-1":
+                    fail(
+                        "ERR_POLYGLOT_CBOR_N002_AMENDMENT",
+                        "normative_amendments.CBOR-N002 deve declarar subprofile=AOS-CBOR-C14N-1",
+                    )
+                try:
+                    decode_det_cbor(disk_raw)
+                except ConformanceError as exc:
+                    if exc.code != "ERR_AOS_NON_INTEGER_MAP_KEY":
+                        fail(
+                            "ERR_POLYGLOT_CBOR_N002_CODE",
+                            f"CBOR-N002 em AOS-CBOR-C14N-1 deveria falhar com ERR_AOS_NON_INTEGER_MAP_KEY, obtido {exc.code}",
+                        )
+                else:
+                    fail(
+                        "ERR_POLYGLOT_CBOR_N002_ACCEPTED",
+                        "CBOR-N002 deveria ser rejeitado no subperfil AOS-CBOR-C14N-1",
+                    )
+                cbor_n002_poly = decode_polyglot_cbor(disk_raw, nfc_engine)
+                if encode_polyglot_cbor(cbor_n002_poly, nfc_engine) != disk_raw:
+                    fail(
+                        "ERR_POLYGLOT_CBOR_N002_SUPERSET",
+                        "CBOR-N002 ({'a': 1}) deve manter round-trip válido no superconjunto ARKHE-CBOR-C14N-1",
+                    )
+                n002_verified = True
+            elif error_layer == "cbor_parser_syntax":
+                try:
+                    decode_polyglot_cbor(disk_raw, nfc_engine)
+                    fail(
+                        "ERR_POLYGLOT_NEG_ACCEPTED",
+                        f"{fid} deveria falhar em cbor_parser_syntax com {expected_err}",
+                    )
+                except ConformanceError as exc:
+                    if exc.code != expected_err:
+                        fail(
+                            "ERR_POLYGLOT_NEG_WRONG_CODE",
+                            f"{fid}: esperado {expected_err}, obtido {exc.code}",
+                        )
+            elif error_layer == "schema_profile_validation":
+                decoded = decode_polyglot_cbor(disk_raw, nfc_engine)
+                try:
+                    validate_corpus_schema_profile(fid, decoded)
+                    fail(
+                        "ERR_POLYGLOT_SCHEMA_NEG_ACCEPTED",
+                        f"{fid} deveria falhar em schema_profile_validation com {expected_err}",
+                    )
+                except ConformanceError as exc:
+                    if exc.code != expected_err:
+                        fail(
+                            "ERR_POLYGLOT_SCHEMA_NEG_WRONG_CODE",
+                            f"{fid}: esperado {expected_err}, obtido {exc.code}",
+                        )
+                if fid == "CBOR-N018":
+                    n018_verified = True
+            else:
+                fail("ERR_POLYGLOT_ERROR_LAYER", f"{fid}: camada desconhecida {error_layer!r}")
+        else:
+            fail("ERR_POLYGLOT_CLASSIFICATION", f"{fid}: classificação inválida {classification!r}")
 
     collisions = sorted(flat_corpus_ids.intersection(fixture_pkg_ids))
     if collisions:
@@ -1743,52 +1948,36 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
             "ERR_POLYGLOT_NAMESPACE_COLLISION",
             f"colisão de IDs entre JSON plano (POLY-CBOR-*) e pacote de 34 fixtures (CBOR-*): {collisions}",
         )
-    if cbor_n002 is None:
-        fail("ERR_POLYGLOT_CBOR_N002_MISSING", "CBOR-N002 ausente em manifest.json")
-    if (
-        cbor_n002.get("subprofile") != "AOS-CBOR-C14N-1"
-        or cbor_n002.get("map_key_policy") != "int_only"
-    ):
+    if pos_count != 15 or neg_count != 19 or not n002_verified or not n018_verified:
         fail(
-            "ERR_POLYGLOT_CBOR_N002_SUBPROFILE",
-            "CBOR-N002 deve declarar subprofile=AOS-CBOR-C14N-1 e map_key_policy=int_only",
-        )
-    amendment_n002 = fixture_manifest.get("normative_amendments", {}).get("CBOR-N002", {})
-    if amendment_n002.get("subprofile") != "AOS-CBOR-C14N-1":
-        fail(
-            "ERR_POLYGLOT_CBOR_N002_AMENDMENT",
-            "normative_amendments.CBOR-N002 deve declarar subprofile=AOS-CBOR-C14N-1",
-        )
-    cbor_n002_raw = bytes.fromhex(cbor_n002["hex"])
-    try:
-        decode_det_cbor(cbor_n002_raw)
-    except ConformanceError as exc:
-        if exc.code != "ERR_AOS_NON_INTEGER_MAP_KEY":
-            fail(
-                "ERR_POLYGLOT_CBOR_N002_CODE",
-                f"CBOR-N002 em AOS-CBOR-C14N-1 deveria falhar com ERR_AOS_NON_INTEGER_MAP_KEY, obtido {exc.code}",
-            )
-    else:
-        fail(
-            "ERR_POLYGLOT_CBOR_N002_ACCEPTED",
-            "CBOR-N002 deveria ser rejeitado no subperfil AOS-CBOR-C14N-1",
-        )
-    cbor_n002_poly = decode_polyglot_cbor(cbor_n002_raw, nfc_engine)
-    if encode_polyglot_cbor(cbor_n002_poly, nfc_engine) != cbor_n002_raw:
-        fail(
-            "ERR_POLYGLOT_CBOR_N002_SUPERSET",
-            "CBOR-N002 ({'a': 1}) deve manter round-trip válido no superconjunto ARKHE-CBOR-C14N-1",
+            "ERR_POLYGLOT_COUNTS",
+            f"contagem inválida: pos={pos_count}, neg={neg_count}, n002={n002_verified}, n018={n018_verified}",
         )
 
-    g289 = corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]
-    if g289.get("status") != POLYGLOT_STATUS_LOCAL or g289.get("byte_length") != 289:
+    g289_poly = corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]
+    if g289_poly.get("status") != POLYGLOT_STATUS_LOCAL or g289_poly.get("byte_length") != 289:
+        fail("ERR_POLYGLOT_GOLDEN_289", "metadados inválidos no vetor dourado 289B poliglota")
+    g289_poly_raw = bytes.fromhex(g289_poly["cbor_hex"])
+    if (
+        len(g289_poly_raw) != 289
+        or hashlib.sha256(g289_poly_raw).hexdigest() != g289_poly["sha256"]
+    ):
+        fail("ERR_POLYGLOT_GOLDEN_289", "tamanho ou SHA-256 divergente no vetor dourado 289B")
+    g289_poly_decoded = decode_polyglot_cbor(g289_poly_raw, nfc_engine)
+    if encode_polyglot_cbor(g289_poly_decoded, nfc_engine) != g289_poly_raw:
+        fail("ERR_POLYGLOT_GOLDEN_289", "divergência de round-trip no vetor dourado 289B")
+
+    g289 = golden_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"]
+    if g289.get("byte_length") != 289:
         fail("ERR_POLYGLOT_GOLDEN_289", "metadados inválidos no vetor dourado 289B")
-    g289_raw = bytes.fromhex(g289["cbor_hex"])
+    g289_raw = bytes.fromhex(g289["raw_hex"])
     if len(g289_raw) != 289 or hashlib.sha256(g289_raw).hexdigest() != g289["sha256"]:
         fail("ERR_POLYGLOT_GOLDEN_289", "tamanho ou SHA-256 divergente no vetor dourado 289B")
     g289_decoded = decode_polyglot_cbor(g289_raw, nfc_engine)
     if encode_polyglot_cbor(g289_decoded, nfc_engine) != g289_raw:
         fail("ERR_POLYGLOT_GOLDEN_289", "divergência de round-trip no vetor dourado 289B")
+    if encode_det_cbor(decode_det_cbor(g289_raw)) != g289_raw:
+        fail("ERR_POLYGLOT_GOLDEN_289", "golden 289B divergiu de AOS-CBOR-C14N-1")
 
     frame_spec = corpus.get("frame_digest_spec", {})
     if frame_spec.get("header_bytes") != POLYGLOT_FRAME_HEADER_LEN:
@@ -1838,11 +2027,16 @@ def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
         "vector_id_namespace": corpus["vector_id_namespace"],
         "subprofile_separation_verified": True,
         "unicode_version": nfc_engine.unicode_version,
-        "positive_verified": len(pos_vectors),
-        "negative_verified": len(neg_vectors),
+        "positive_verified": pos_count,
+        "negative_verified": neg_count,
+        "polyglot_positive_verified": len(pos_vectors),
+        "polyglot_negative_cbor_verified": len(neg_vectors),
         "golden_289b_sha256": g289["sha256"],
         "golden_arkheipc_153b_digest": computed_digest.hex(),
         "polyglot_negative_verified": len(pl_negs),
+        "fixture_package_status": fixture_manifest["status"],
+        "parsers_not_authorized": locks["PARSERS_NOT_AUTHORIZED"],
+        "implementation_not_authorized": locks["IMPLEMENTATION_NOT_AUTHORIZED"],
         "epistemic_status": POLYGLOT_STATUS_LOCAL,
     }
 
@@ -1857,15 +2051,33 @@ class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
         self.assertEqual(summary["vector_id_namespace"], "POLY-CBOR-*")
         self.assertTrue(summary["subprofile_separation_verified"])
         self.assertEqual(summary["unicode_version"], "18.0.0")
-        self.assertEqual(summary["positive_verified"], 12)
-        self.assertEqual(summary["negative_verified"], 11)
+        self.assertEqual(summary["positive_verified"], 15)
+        self.assertEqual(summary["negative_verified"], 19)
         self.assertEqual(summary["polyglot_negative_verified"], 16)
+        self.assertEqual(summary["fixture_package_status"], POLYGLOT_STATUS_DRAFT)
+        self.assertTrue(summary["parsers_not_authorized"])
+        self.assertTrue(summary["implementation_not_authorized"])
         self.assertEqual(summary["epistemic_status"], POLYGLOT_STATUS_LOCAL)
 
     def test_python_bool_rejected_in_integer_field(self) -> None:
         with self.assertRaises(ConformanceError) as ctx:
             require_strict_int_field({1: True}, 1)
-        self.assertEqual(ctx.exception.code, "ERR_CBOR_BOOL_IN_INT_FIELD")
+        self.assertEqual(ctx.exception.code, "ERR_SCHEMA_TYPE_MISMATCH_BOOL_AS_INT")
+
+    def test_cbor_n002_tstr_map_key_rejected_and_cbor_n018_in_schema_layer(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        nfc_engine = _load_ucd_18_nfc_engine(repo_root)
+        cbor_n002_raw = bytes.fromhex("a1616101")
+        with self.assertRaises(ConformanceError) as n002_ctx:
+            decode_det_cbor(cbor_n002_raw)
+        self.assertEqual(n002_ctx.exception.code, "ERR_AOS_NON_INTEGER_MAP_KEY")
+        self.assertEqual(decode_polyglot_cbor(cbor_n002_raw, nfc_engine), {"a": 1})
+
+        decoded_n018 = decode_polyglot_cbor(bytes.fromhex("a101190100"), nfc_engine)
+        self.assertEqual(decoded_n018, {1: 256})
+        with self.assertRaises(ConformanceError) as n018_ctx:
+            validate_corpus_schema_profile("CBOR-N018", decoded_n018)
+        self.assertEqual(n018_ctx.exception.code, "ERR_SCHEMA_INT_OUT_OF_RANGE")
 
     def test_arkheipc_revoked_header_lengths_and_oversized_payload_rejected(self) -> None:
         repo_root = Path(__file__).resolve().parent.parent

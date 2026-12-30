@@ -25,6 +25,8 @@ const EGRESS_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EGRESS-001.schema
 const NET_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-NET-001.schema.json";
 const NET_CONTAINMENT_SCHEMA_REL_PATH: &str =
     "../../docs/contracts/AOS-NET-CONTAINMENT-001.schema.json";
+const EVENT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EVENT-001.schema.json";
+const PROVENANCE_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-PROVENANCE-001.schema.json";
 
 const CORE_AUTH_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-AUTH-001.schema.json";
 const CORE_EFFECT_SCHEMA_REL_PATH: &str = "../../docs/contracts/AOS-EFFECT-001.schema.json";
@@ -1308,6 +1310,64 @@ fn boundary_contracts_enforce_causality_intent_and_egress_invariants() {
         .is_err(),
         "AOS-NET-CONTAINMENT-001 deve rejeitar retorno direto para OPERATIONAL (UCF-I16)"
     );
+
+    // 6) AOS-EVENT-001 (UCF-M06): separação event_id != idempotency_key e proibição de retry cego
+    let event_schema = load_schema(EVENT_SCHEMA_REL_PATH);
+    let valid_event = json!({
+        "schema_version": "aos.ucf.event.v0.1",
+        "contract_id": "AOS-EVENT-001",
+        "event_id": "evt-ucf-m06-0001",
+        "event_type": "INTENT_DISPATCHED",
+        "idempotency_mode": "NON_IDEMPOTENT",
+        "idempotency_key": "idem-scope-ucf-m06-0001",
+        "event_id_distinct_from_idempotency_key": true,
+        "allow_blind_retry_on_non_idempotent": false,
+        "allow_silent_partial_coercion": false,
+        "payload_digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "causality_record_ref": "caus-ucf-m07-0001",
+        "risk_tier": "R3",
+        "emitted_at_utc": "2026-12-29T12:10:00Z",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(&event_schema, &event_schema, &valid_event, "$")
+        .expect("payload canônico AOS-EVENT-001 deve ser válido");
+
+    let mut blind_retry_event = valid_event;
+    blind_retry_event["allow_blind_retry_on_non_idempotent"] = json!(true);
+    assert!(
+        validate_against_schema(&event_schema, &event_schema, &blind_retry_event, "$").is_err(),
+        "AOS-EVENT-001 deve rejeitar allow_blind_retry_on_non_idempotent=true (UCF-I12/I13)"
+    );
+
+    // 7) AOS-PROVENANCE-001 (UCF-M15): encadeamento AOS-EFFECT-HASH-1 e proibição de autoverificação
+    let provenance_schema = load_schema(PROVENANCE_SCHEMA_REL_PATH);
+    let valid_provenance = json!({
+        "schema_version": "aos.ucf.provenance.v0.1",
+        "contract_id": "AOS-PROVENANCE-001",
+        "provenance_record_id": "prov-ucf-m15-0001",
+        "hash_chain_profile": "AOS-EFFECT-HASH-1",
+        "previous_record_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "current_record_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+        "external_checkpoint_digest": "blake3:3333333333333333333333333333333333333333333333333333333333333333",
+        "executor_identity_ref": "atk-m06.executor.01",
+        "independent_verifier_identity_ref": "atk-m08.verifier.01",
+        "self_verification_allowed": false,
+        "fail_closed_on_fork_or_wal_corruption": true,
+        "wal_tail_truncation_audit_required": true,
+        "risk_tier": "R4",
+        "recorded_at_utc": "2026-12-29T12:11:00Z",
+        "immutable_contract_refs": core_refs_json()
+    });
+    validate_against_schema(&provenance_schema, &provenance_schema, &valid_provenance, "$")
+        .expect("payload canônico AOS-PROVENANCE-001 deve ser válido");
+
+    let mut self_verify_prov = valid_provenance;
+    self_verify_prov["self_verification_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(&provenance_schema, &provenance_schema, &self_verify_prov, "$")
+            .is_err(),
+        "AOS-PROVENANCE-001 deve rejeitar self_verification_allowed=true (UCF-I04)"
+    );
 }
 
 #[test]
@@ -1378,6 +1438,8 @@ fn ucf_boundary_contracts_reference_core_schemas_immutably_without_property_coll
             NET_CONTAINMENT_SCHEMA_REL_PATH,
             true,
         ),
+        ("AOS-EVENT-001", EVENT_SCHEMA_REL_PATH, true),
+        ("AOS-PROVENANCE-001", PROVENANCE_SCHEMA_REL_PATH, true),
     ];
 
     let risk_schema = load_schema(RISK_SCHEMA_REL_PATH);

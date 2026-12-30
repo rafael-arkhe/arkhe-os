@@ -8,6 +8,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
+use arkhe_os_wormgraph::wal::entry::WalEntry;
+use arkhe_os_wormgraph::wal::recovery::{
+    can_auto_replay_after_crash, compute_ledger_head_digest, reconcile_effect_after_crash,
+    recover_with_context, EffectIntentRecord as RecoveryEffectIntentRecord, EffectStatus,
+    IdempotencyMode as RecoveryIdempotencyMode, OsSystemState, ReconciliationAction,
+    RecoveryAuditEvent, RecoveryContext, RecoveryError, AOS_RECOVERY_CONTRACT_VERSION,
+};
 use arkhe_os_wormgraph::{
     validate_effect_transition, EffectState, EffectTransitionContext, EffectTransitionError,
     OutcomeReport,
@@ -857,6 +864,203 @@ fn ct011_and_ct012_effect_fsm_ack_not_completed_and_fork_containment() {
         fork_err.to_string().contains("previous_record_digest"),
         "erro esperado de divergência de prev_hash: {fork_err}"
     );
+}
+
+/// `CT-013..CT-016` (Lote 2 — Eventos, WAL, Recuperação e Proveniência):
+/// - `CT-013`: timeout/socket fechado em ação `NON_IDEMPOTENT` mantém `UNCONFIRMED`, bloqueia retry cego
+///   e rejeita `UNCONFIRMED -> FAILED` sem prova negativa `F1-F7` (`UCF-I12`, `UCF-I13`).
+/// - `CT-014`: bloqueia coerção silenciosa `PARTIAL -> FAILED` e `PARTIAL -> COMPLETED` (`UCF-I14`).
+/// - `CT-015`: truncamento parcial de cauda do WAL emite `WalTailTruncated` auditável (`UCF-I15`, `UCF-I16`).
+/// - `CT-016`: corrupção no meio do WAL aciona `HashChainBroken` + `OsSystemState::Halted`, divergência de
+///   checkpoint aciona `MonotonicAnchorDiverged` + `OsSystemState::Containment`, e saídas diretas
+///   `CONTAINMENT/HALTED -> OPERATIONAL` falham fechado (`UCF-I15`, `UCF-I16`).
+#[test]
+fn ct013_to_ct016_events_wal_recovery_and_provenance_fail_closed() {
+    let signing_key = SigningKey::from_bytes(&[0x73; 32]);
+
+    // CT-013: timeout/socket fechado em efeito NON_IDEMPOTENT -> REMAIN_UNCONFIRMED (sem auto-replay).
+    let non_idempotent_intent = RecoveryEffectIntentRecord {
+        contract_version: AOS_RECOVERY_CONTRACT_VERSION.to_string(),
+        effect_id: "eff-ct013-non-idem".to_string(),
+        idempotency_mode: RecoveryIdempotencyMode::NonIdempotent,
+        idempotency_key: None,
+        status: EffectStatus::Dispatched,
+        critical: true,
+        dispatched_at_seq: Some(42),
+    };
+    assert!(
+        !can_auto_replay_after_crash(&non_idempotent_intent, None),
+        "CT-013: ação NON_IDEMPOTENT nunca pode sofrer auto-replay após timeout/crash"
+    );
+    let rec_entry = reconcile_effect_after_crash(
+        &non_idempotent_intent,
+        "boot-ct013",
+        "aaaa",
+        "aaaa",
+        &signing_key,
+    );
+    assert_eq!(rec_entry.reconciled_status, EffectStatus::Unconfirmed);
+    assert_eq!(
+        rec_entry.action,
+        ReconciliationAction::MarkUnconfirmedAndEscalate
+    );
+    assert!(rec_entry.requires_external_probe);
+
+    let timeout_ctx = EffectTransitionContext {
+        executor_identity: "executor.ucf.net".to_string(),
+        outcome_report: None,
+        has_new_evidence: false,
+        revoked_authorization_id: None,
+        new_authorization_id: None,
+    };
+    validate_effect_transition(EffectState::Unconfirmed, EffectState::Failed, &timeout_ctx)
+        .expect_err("CT-013: UNCONFIRMED -> FAILED sem prova negativa F1-F7 deve falhar fechado");
+
+    // CT-014: coerção silenciosa PARTIAL -> FAILED ou PARTIAL -> COMPLETED proibida.
+    validate_effect_transition(EffectState::Partial, EffectState::Failed, &timeout_ctx)
+        .expect_err("CT-014: coerção silenciosa PARTIAL -> FAILED deve falhar fechado");
+    validate_effect_transition(EffectState::Partial, EffectState::Completed, &timeout_ctx)
+        .expect_err("CT-014: coerção silenciosa PARTIAL -> COMPLETED deve falhar fechado");
+
+    // CT-015: truncamento parcial de cauda do WAL após crash abrupto -> WalTailTruncated auditável.
+    let tmp_dir = tempfile::tempdir().expect("criar tempdir para WAL CT-015/CT-016");
+    let wal_tail_path = tmp_dir.path().join("ct015_tail_truncated.wal");
+    {
+        let mut raw_bytes = Vec::new();
+        WalEntry::new(b"ucf-record-001".to_vec())
+            .serialize(&mut raw_bytes)
+            .expect("serializar entrada 1");
+        WalEntry::new(b"ucf-record-002-partial".to_vec())
+            .serialize(&mut raw_bytes)
+            .expect("serializar entrada 2");
+        raw_bytes.truncate(raw_bytes.len() - 4);
+        std::fs::write(&wal_tail_path, raw_bytes).expect("gravar WAL truncado");
+    }
+    let tail_outcome = recover_with_context(
+        &wal_tail_path,
+        RecoveryContext {
+            boot_id: "boot-ct015".to_string(),
+            expected_anchor_digest: None,
+            pending_effects: vec![non_idempotent_intent.clone()],
+            kill_switch_active: false,
+            signing_key_seed: Some([0x75; 32]),
+        },
+    )
+    .expect("CT-015: recuperação com truncamento de cauda deve retornar resultado estruturado");
+    assert_eq!(tail_outcome.payloads, vec![b"ucf-record-001".to_vec()]);
+    assert!(
+        tail_outcome
+            .report
+            .audit_events
+            .iter()
+            .any(|ev| matches!(ev, RecoveryAuditEvent::WalTailTruncated { .. })),
+        "CT-015: truncamento parcial de cauda deve emitir WalTailTruncated auditável"
+    );
+    assert_eq!(tail_outcome.report.resulting_state, OsSystemState::Recovery);
+
+    // CT-016a: corrupção de byte no meio do WAL -> HashChainBroken + OsSystemState::Halted.
+    let wal_corrupt_path = tmp_dir.path().join("ct016_mid_corrupt.wal");
+    {
+        let mut raw_bytes = Vec::new();
+        WalEntry::new(b"ucf-record-alpha".to_vec())
+            .serialize(&mut raw_bytes)
+            .expect("serializar entrada alpha");
+        WalEntry::new(b"ucf-record-beta".to_vec())
+            .serialize(&mut raw_bytes)
+            .expect("serializar entrada beta");
+        // Corrompe byte no corpo da primeira entrada (quebrando CRC32C)
+        let mid_idx = 10;
+        raw_bytes[mid_idx] ^= 0xFF;
+        std::fs::write(&wal_corrupt_path, raw_bytes).expect("gravar WAL corrompido");
+    }
+    let corrupt_outcome = recover_with_context(
+        &wal_corrupt_path,
+        RecoveryContext {
+            boot_id: "boot-ct016-corrupt".to_string(),
+            ..RecoveryContext::default()
+        },
+    )
+    .expect("CT-016a: recuperação deve retornar relatório fail-closed em corrupção");
+    assert!(
+        corrupt_outcome
+            .report
+            .audit_events
+            .iter()
+            .any(|ev| matches!(ev, RecoveryAuditEvent::HashChainBroken { .. })),
+        "CT-016a: corrupção no meio do WAL deve emitir HashChainBroken"
+    );
+    assert_eq!(
+        corrupt_outcome.report.resulting_state,
+        OsSystemState::Halted
+    );
+
+    // CT-016b: divergência de checkpoint externo assinado -> MonotonicAnchorDiverged + CONTAINMENT.
+    let wal_anchor_path = tmp_dir.path().join("ct016_anchor_diverged.wal");
+    let valid_payloads = vec![b"ucf-record-ok-1".to_vec()];
+    {
+        let mut raw_bytes = Vec::new();
+        WalEntry::new(valid_payloads[0].clone())
+            .serialize(&mut raw_bytes)
+            .expect("serializar entrada íntegra");
+        std::fs::write(&wal_anchor_path, raw_bytes).expect("gravar WAL íntegro");
+    }
+    let actual_head = compute_ledger_head_digest(&valid_payloads);
+    let diverged_anchor = "00".repeat(32);
+    assert_ne!(actual_head, diverged_anchor);
+    let anchor_outcome = recover_with_context(
+        &wal_anchor_path,
+        RecoveryContext {
+            boot_id: "boot-ct016-anchor".to_string(),
+            expected_anchor_digest: Some(diverged_anchor.clone()),
+            ..RecoveryContext::default()
+        },
+    )
+    .expect("CT-016b: divergência de checkpoint deve retornar relatório fail-closed");
+    assert!(
+        anchor_outcome
+            .report
+            .audit_events
+            .iter()
+            .any(|ev| matches!(ev, RecoveryAuditEvent::MonotonicAnchorDiverged { .. })),
+        "CT-016b: divergência de checkpoint externo deve emitir MonotonicAnchorDiverged"
+    );
+    assert_eq!(
+        anchor_outcome.report.resulting_state,
+        OsSystemState::Containment
+    );
+
+    // CT-016c / UCF-I16: retorno direto CONTAINMENT -> OPERATIONAL e HALTED -> OPERATIONAL proibido.
+    let err_contain = OsSystemState::Containment
+        .transition(
+            OsSystemState::Operational,
+            "boot-ct016",
+            &actual_head,
+            &diverged_anchor,
+            None,
+            None,
+            Some([0x76; 32]),
+        )
+        .expect_err("UCF-I16: CONTAINMENT -> OPERATIONAL direto deve falhar fechado");
+    assert!(matches!(
+        err_contain,
+        RecoveryError::ForbiddenTransition { .. }
+    ));
+
+    let err_halted = OsSystemState::Halted
+        .transition(
+            OsSystemState::Operational,
+            "boot-ct016",
+            &actual_head,
+            &diverged_anchor,
+            None,
+            None,
+            Some([0x76; 32]),
+        )
+        .expect_err("UCF-I16: HALTED -> OPERATIONAL direto deve falhar fechado");
+    assert!(matches!(
+        err_halted,
+        RecoveryError::ForbiddenTransition { .. }
+    ));
 }
 
 /// Valida integridade exaustiva de `docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json`:

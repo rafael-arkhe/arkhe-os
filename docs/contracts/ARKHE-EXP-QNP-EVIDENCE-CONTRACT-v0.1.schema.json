@@ -1,0 +1,454 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/exp-qnp/v0.1/ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1.schema.json",
+  "title": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1 — Contrato Fechado de Evidências de Nanofotônica Quântica Experimental",
+  "description": "Contrato normativo fechado (JSON Schema Draft 2020-12) para evidências de nanofotônica quântica experimental no Arkhe-OS. Impõe separação epistêmica estrita em cinco níveis fechados (LITERATURE_REVIEW, ANALYTICAL_MODEL, NUMERICAL_FEM, TEST_SUBSTRATE_OPTICAL e FABRICATED_DEVICE_MEASURED), proíbe promoção silenciosa entre simulação, substrato óptico e dispositivo fabricado, obriga authority_eligible: false, compõe em modo somente leitura com AOS-PROVENANCE-001.schema.json, referencia a disciplina VVUQ de RealityIR.Physical e RealityIR.Quantum e declara fronteiras explícitas de não-duplicação frente ao Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4) e Computação Quântica (iY9itmBSEs0).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1",
+    "version": "0.1.0",
+    "domain": "experimental-quantum-nanophotonics",
+    "loop_id": "DSqVlhPf-uU",
+    "epistemic_status": "SPECIFIED",
+    "evidence_tiers": [
+      "LITERATURE_REVIEW",
+      "ANALYTICAL_MODEL",
+      "NUMERICAL_FEM",
+      "TEST_SUBSTRATE_OPTICAL",
+      "FABRICATED_DEVICE_MEASURED"
+    ],
+    "invariants": [
+      "EXP-QNP-I01-FIVE-TIER-EPISTEMIC-SEPARATION",
+      "EXP-QNP-I02-NO-SILENT-PROMOTION",
+      "EXP-QNP-I03-AUTHORITY-INELIGIBLE",
+      "EXP-QNP-I04-READONLY-PROVENANCE-COMPOSITION",
+      "EXP-QNP-I05-VVUQ-REALITY-IR-DISCIPLINE",
+      "EXP-QNP-I06-BOUNDARY-NON-DUPLICATION"
+    ],
+    "vvuq_discipline_ref": {
+      "specification": "REALITY-COMPILER-ARCHITECTURE-v0.1-draft",
+      "canonical_source": "rafael-arkhe/arkhe-chain/python/reality_compiler/ir_contracts.py",
+      "extensions": [
+        "RealityIR.Physical",
+        "RealityIR.Quantum"
+      ],
+      "invariants": [
+        "RC-I01",
+        "RC-I02",
+        "RC-I03",
+        "RC-I05",
+        "RC-I13",
+        "RC-I14",
+        "RC-I15",
+        "RC-I16"
+      ]
+    },
+    "boundary_non_duplication": {
+      "reality_compiler": {
+        "loop_id": "yCnepnbMC1c",
+        "replaces_loop": false
+      },
+      "fotonica_cpo": {
+        "loop_id": "3GLRNV1z9q4",
+        "replaces_loop": false
+      },
+      "computacao_quantica": {
+        "loop_id": "iY9itmBSEs0",
+        "replaces_loop": false
+      }
+    },
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "evidence_id",
+    "evidence_tier",
+    "protocol_homologation_status",
+    "authority_eligible",
+    "device_fabricated",
+    "experimental_snr_measured",
+    "chip_electrical_photoresponse_measured",
+    "artifact_digest",
+    "summary",
+    "vvuq_discipline",
+    "boundary_non_duplication",
+    "provenance",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.exp_qnp.evidence.v0.1",
+      "description": "Versão fechada do contrato de evidência de nanofotônica quântica experimental."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1",
+      "description": "Identificador normativo imutável do contrato."
+    },
+    "evidence_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável do registro de evidência experimental ou teórica."
+    },
+    "evidence_tier": {
+      "type": "string",
+      "enum": [
+        "LITERATURE_REVIEW",
+        "ANALYTICAL_MODEL",
+        "NUMERICAL_FEM",
+        "TEST_SUBSTRATE_OPTICAL",
+        "FABRICATED_DEVICE_MEASURED"
+      ],
+      "description": "Nível epistêmico fechado em cinco camadas, bloqueando conflação entre revisão, modelo, simulação FEM, substrato óptico de teste e dispositivo fabricado medido."
+    },
+    "protocol_homologation_status": {
+      "type": "string",
+      "enum": [
+        "NOT_HOMOLOGATED",
+        "BENCH_PRELIMINARY",
+        "INDEPENDENTLY_REPRODUCED",
+        "HOMOLOGATED"
+      ],
+      "description": "Estado de homologação do protocolo experimental; obrigatoriamente NOT_HOMOLOGATED para LITERATURE_REVIEW, ANALYTICAL_MODEL e NUMERICAL_FEM."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo: registros de evidência nanofotônica nunca são elegíveis como autoridade de execução ou governança."
+    },
+    "device_fabricated": {
+      "type": "boolean",
+      "description": "Indica se o dispositivo físico alvo foi efetivamente fabricado; obrigatoriamente false fora de FABRICATED_DEVICE_MEASURED."
+    },
+    "experimental_snr_measured": {
+      "type": "boolean",
+      "description": "Indica se a razão sinal-ruído (SNR) experimental foi medida em bancada; obrigatoriamente false em LITERATURE_REVIEW, ANALYTICAL_MODEL e NUMERICAL_FEM."
+    },
+    "chip_electrical_photoresponse_measured": {
+      "type": "boolean",
+      "description": "Indica se a fotoresposta elétrica integrada em chip (ex.: CIS) foi medida; obrigatoriamente false em TEST_SUBSTRATE_OPTICAL (ex.: substrato de quartzo) e em níveis não fabricados."
+    },
+    "artifact_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico imutável (sha256 ou blake3) do pacote de evidência."
+    },
+    "summary": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Resumo objetivo do escopo avaliado e das limitações explícitas do artefato."
+    },
+    "vvuq_discipline": {
+      "$ref": "#/$defs/VvuqDisciplineReference",
+      "description": "Referência normativa à disciplina VVUQ de RealityIR.Physical e RealityIR.Quantum."
+    },
+    "boundary_non_duplication": {
+      "$ref": "#/$defs/BoundaryNonDuplication",
+      "description": "Declaração imutável de não-substituição frente ao Reality Compiler (yCnepnbMC1c), Fotônica CPO (3GLRNV1z9q4) e Computação Quântica (iY9itmBSEs0)."
+    },
+    "provenance": {
+      "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "description": "Composição somente leitura com AOS-PROVENANCE-001.schema.json para encadeamento, integridade e confiança sem autoverificação."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC em formato RFC 3339 estrito do registro da evidência."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais do Arkhe-OS."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "evidence_tier": {
+            "const": "LITERATURE_REVIEW"
+          }
+        },
+        "required": [
+          "evidence_tier"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protocol_homologation_status": {
+            "const": "NOT_HOMOLOGATED"
+          },
+          "device_fabricated": {
+            "const": false
+          },
+          "experimental_snr_measured": {
+            "const": false
+          },
+          "chip_electrical_photoresponse_measured": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_tier": {
+            "const": "ANALYTICAL_MODEL"
+          }
+        },
+        "required": [
+          "evidence_tier"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protocol_homologation_status": {
+            "const": "NOT_HOMOLOGATED"
+          },
+          "device_fabricated": {
+            "const": false
+          },
+          "experimental_snr_measured": {
+            "const": false
+          },
+          "chip_electrical_photoresponse_measured": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_tier": {
+            "const": "NUMERICAL_FEM"
+          }
+        },
+        "required": [
+          "evidence_tier"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protocol_homologation_status": {
+            "const": "NOT_HOMOLOGATED"
+          },
+          "device_fabricated": {
+            "const": false
+          },
+          "experimental_snr_measured": {
+            "const": false
+          },
+          "chip_electrical_photoresponse_measured": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_tier": {
+            "const": "TEST_SUBSTRATE_OPTICAL"
+          }
+        },
+        "required": [
+          "evidence_tier"
+        ]
+      },
+      "then": {
+        "properties": {
+          "protocol_homologation_status": {
+            "enum": [
+              "NOT_HOMOLOGATED",
+              "BENCH_PRELIMINARY"
+            ]
+          },
+          "device_fabricated": {
+            "const": false
+          },
+          "chip_electrical_photoresponse_measured": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_tier": {
+            "const": "FABRICATED_DEVICE_MEASURED"
+          }
+        },
+        "required": [
+          "evidence_tier"
+        ]
+      },
+      "then": {
+        "properties": {
+          "device_fabricated": {
+            "const": true
+          },
+          "experimental_snr_measured": {
+            "const": true
+          },
+          "chip_electrical_photoresponse_measured": {
+            "const": true
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "VvuqDisciplineReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referência normativa à disciplina VVUQ de RealityIR.Physical e RealityIR.Quantum.",
+      "required": [
+        "specification_id",
+        "canonical_contract_path",
+        "reality_ir_extensions",
+        "uncertainty_quantified",
+        "approximations_declared"
+      ],
+      "properties": {
+        "specification_id": {
+          "type": "string",
+          "const": "REALITY-COMPILER-ARCHITECTURE-v0.1-draft"
+        },
+        "canonical_contract_path": {
+          "type": "string",
+          "const": "rafael-arkhe/arkhe-chain/python/reality_compiler/ir_contracts.py"
+        },
+        "reality_ir_extensions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "RealityIR.Physical",
+              "RealityIR.Quantum"
+            ]
+          },
+          "description": "Extensões ontológicas de Reality IR aplicáveis ao artefato."
+        },
+        "uncertainty_quantified": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante RC-I05: incertezas relevantes devem permanecer explícitas."
+        },
+        "approximations_declared": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante RC-I14: toda aproximação física ou numérica relevante deve ser declarada."
+        }
+      }
+    },
+    "BoundaryNonDuplication": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis explícitas garantindo que este contrato não substitui Reality Compiler, Fotônica CPO nem Computação Quântica.",
+      "required": [
+        "reality_compiler_loop_id",
+        "replaces_reality_compiler",
+        "fotonica_cpo_loop_id",
+        "replaces_fotonica_cpo",
+        "computacao_quantica_loop_id",
+        "replaces_computacao_quantica"
+      ],
+      "properties": {
+        "reality_compiler_loop_id": {
+          "type": "string",
+          "const": "yCnepnbMC1c",
+          "description": "Identificador imutável do loop Reality Compiler."
+        },
+        "replaces_reality_compiler": {
+          "type": "boolean",
+          "const": false,
+          "description": "Declara explicitamente que este artefato não substitui o Reality Compiler (yCnepnbMC1c)."
+        },
+        "fotonica_cpo_loop_id": {
+          "type": "string",
+          "const": "3GLRNV1z9q4",
+          "description": "Identificador imutável do loop Fotônica CPO."
+        },
+        "replaces_fotonica_cpo": {
+          "type": "boolean",
+          "const": false,
+          "description": "Declara explicitamente que este artefato não substitui Fotônica CPO (3GLRNV1z9q4)."
+        },
+        "computacao_quantica_loop_id": {
+          "type": "string",
+          "const": "iY9itmBSEs0",
+          "description": "Identificador imutável do loop Computação Quântica."
+        },
+        "replaces_computacao_quantica": {
+          "type": "boolean",
+          "const": false,
+          "description": "Declara explicitamente que este artefato não substitui Computação Quântica (iY9itmBSEs0)."
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS.",
+      "required": [
+        "provenance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

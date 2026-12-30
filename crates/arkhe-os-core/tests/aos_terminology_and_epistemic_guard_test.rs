@@ -2980,3 +2980,457 @@ fn test_agi_go_resource_governance_001_budget_conservation() {
         "disciplina epistêmica: epistemic_local_equals_verified=true deve ser rejeitado"
     );
 }
+
+#[test]
+fn test_arkhe_polyglot_cbor_corpus_v0_1_integrity_and_governance() {
+    use sha2::{Digest, Sha256};
+    use std::collections::BTreeMap;
+
+    let root = repo_root();
+    let corpus_dir = root.join("docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1");
+    let aos_vectors_path = root.join("docs/contracts/vectors/aos-cp-vectors-v0.1.json");
+    let aos_cddl_path = root.join("docs/contracts/aos-core-v0.1.cddl");
+
+    assert!(
+        aos_vectors_path.is_file(),
+        "reconciliação obrigatória: {} deve existir",
+        aos_vectors_path.display()
+    );
+    assert!(
+        aos_cddl_path.is_file(),
+        "reconciliação obrigatória: {} deve existir",
+        aos_cddl_path.display()
+    );
+
+    let sha256_file_hex = |path: &Path| -> String {
+        let bytes =
+            fs::read(path).unwrap_or_else(|err| panic!("falha ao ler {}: {err}", path.display()));
+        hex::encode(Sha256::digest(&bytes))
+    };
+
+    let read_json_file = |path: &Path| -> Value {
+        let raw = fs::read_to_string(path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", path.display()));
+        serde_json::from_str(&raw)
+            .unwrap_or_else(|err| panic!("JSON inválido em {}: {err}", path.display()))
+    };
+
+    let manifest = read_json_file(&corpus_dir.join("manifest.json"));
+    let error_registry = read_json_file(&corpus_dir.join("error-registry.json"));
+    let traceability = read_json_file(&corpus_dir.join("traceability.json"));
+    let generation_report = read_json_file(&corpus_dir.join("generation-report.json"));
+
+    // 1. Metadados e travas de não-autorização no manifesto.
+    assert_eq!(
+        manifest.get("package_id").and_then(Value::as_str),
+        Some("ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1")
+    );
+    assert_eq!(
+        manifest.get("status").and_then(Value::as_str),
+        Some("FIXTURE_PACKAGE_DRAFT")
+    );
+    for lock in [
+        "PARSERS_NOT_AUTHORIZED",
+        "IMPLEMENTATION_NOT_AUTHORIZED",
+        "TESTS_NOT_RUN",
+        "HOMOLOGATION_NOT_ESTABLISHED",
+        "FREEZE_NOT_AUTHORIZED",
+    ] {
+        assert_eq!(
+            manifest
+                .pointer(&format!("/governance_locks/{lock}"))
+                .and_then(Value::as_bool),
+            Some(true),
+            "trava obrigatória `{lock}` deve permanecer ativa em manifest.json"
+        );
+    }
+
+    // 2. Reconciliação criptográfica com AOS-CBOR-C14N-1 sem alterar vetores existentes.
+    let actual_aos_vectors_sha256 = sha256_file_hex(&aos_vectors_path);
+    let actual_aos_cddl_sha256 = sha256_file_hex(&aos_cddl_path);
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/canonical_aos_cbor_profile")
+            .and_then(Value::as_str),
+        Some("AOS-CBOR-C14N-1")
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/aos_cp_vectors_sha256")
+            .and_then(Value::as_str),
+        Some(actual_aos_vectors_sha256.as_str()),
+        "aos_cp_vectors_sha256 em manifest.json deve corresponder a docs/contracts/vectors/aos-cp-vectors-v0.1.json"
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/aos_core_cddl_sha256")
+            .and_then(Value::as_str),
+        Some(actual_aos_cddl_sha256.as_str()),
+        "aos_core_cddl_sha256 em manifest.json deve corresponder a docs/contracts/aos-core-v0.1.cddl"
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/competing_standard_created")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        manifest
+            .pointer("/reconciliation/existing_vectors_modified")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+
+    // 3. Contagem 15 + 19 = 34 e integridade byte a byte (hex, byte_length, sha256) das fixtures .cbor.
+    assert_eq!(
+        manifest.pointer("/counts/positive").and_then(Value::as_u64),
+        Some(15)
+    );
+    assert_eq!(
+        manifest.pointer("/counts/negative").and_then(Value::as_u64),
+        Some(19)
+    );
+    assert_eq!(
+        manifest.pointer("/counts/total").and_then(Value::as_u64),
+        Some(34)
+    );
+
+    let fixtures = manifest
+        .get("fixtures")
+        .and_then(Value::as_array)
+        .expect("manifest.json deve conter array `fixtures`");
+    assert_eq!(
+        fixtures.len(),
+        34,
+        "manifest.json deve listar exatamente 34 fixtures (15 positivas + 19 negativas)"
+    );
+
+    let mut positive_ids = BTreeSet::new();
+    let mut negative_ids = BTreeSet::new();
+    let mut manifest_rel_paths = BTreeSet::new();
+    let mut manifest_neg_layers: BTreeMap<String, (String, String)> = BTreeMap::new();
+
+    for fx in fixtures {
+        let id = fx
+            .get("id")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `id`");
+        let rel_path = fx
+            .get("path")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `path`");
+        let classification = fx
+            .get("classification")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `classification`");
+        let expected_hex = fx
+            .get("hex")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `hex`");
+        let expected_len = fx
+            .get("byte_length")
+            .and_then(Value::as_u64)
+            .expect("fixture deve conter `byte_length`") as usize;
+        let expected_sha256 = fx
+            .get("sha256")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `sha256`");
+        let expected_result = fx
+            .get("expected_result")
+            .and_then(Value::as_str)
+            .expect("fixture deve conter `expected_result`");
+
+        assert!(
+            manifest_rel_paths.insert(rel_path.to_string()),
+            "caminho duplicado em manifest.json: {rel_path}"
+        );
+
+        let full_path = corpus_dir.join(rel_path);
+        let raw_bytes = fs::read(&full_path).unwrap_or_else(|err| {
+            panic!("fixture ausente ou ilegível {}: {err}", full_path.display())
+        });
+        assert_eq!(
+            raw_bytes.len(),
+            expected_len,
+            "byte_length divergente para {id}"
+        );
+        assert_eq!(
+            hex::encode(&raw_bytes),
+            expected_hex,
+            "hex divergente para {id}"
+        );
+        assert_eq!(
+            hex::encode(Sha256::digest(&raw_bytes)),
+            expected_sha256,
+            "sha256 divergente para {id}"
+        );
+
+        match classification {
+            "positive" => {
+                assert!(
+                    positive_ids.insert(id.to_string()),
+                    "ID positivo duplicado: {id}"
+                );
+                assert_eq!(
+                    expected_result, "ACCEPT",
+                    "{id} deve ter expected_result=ACCEPT"
+                );
+                assert!(
+                    fx.get("expected_error_code").is_some_and(Value::is_null),
+                    "{id} positivo deve ter expected_error_code=null"
+                );
+                assert!(
+                    fx.get("error_layer").is_some_and(Value::is_null),
+                    "{id} positivo deve ter error_layer=null"
+                );
+            }
+            "negative" => {
+                assert!(
+                    negative_ids.insert(id.to_string()),
+                    "ID negativo duplicado: {id}"
+                );
+                assert_eq!(
+                    expected_result, "REJECT",
+                    "{id} deve ter expected_result=REJECT"
+                );
+                let err_code = fx
+                    .get("expected_error_code")
+                    .and_then(Value::as_str)
+                    .expect("fixture negativa deve declarar expected_error_code");
+                let err_layer = fx
+                    .get("error_layer")
+                    .and_then(Value::as_str)
+                    .expect("fixture negativa deve declarar error_layer");
+                assert!(
+                    matches!(
+                        err_layer,
+                        "cbor_parser_syntax" | "schema_profile_validation"
+                    ),
+                    "error_layer inválido para {id}: {err_layer}"
+                );
+                manifest_neg_layers.insert(
+                    id.to_string(),
+                    (err_code.to_string(), err_layer.to_string()),
+                );
+            }
+            other => panic!("classification inválida para {id}: {other}"),
+        }
+    }
+
+    let expected_pos: BTreeSet<String> = (1..=15).map(|n| format!("CBOR-V{n:03}")).collect();
+    let expected_neg: BTreeSet<String> = (1..=19).map(|n| format!("CBOR-N{n:03}")).collect();
+    assert_eq!(
+        positive_ids, expected_pos,
+        "conjunto positivo deve ser exatamente CBOR-V001..V015"
+    );
+    assert_eq!(
+        negative_ids, expected_neg,
+        "conjunto negativo deve ser exatamente CBOR-N001..N019"
+    );
+
+    // Garantir ausência de arquivos .cbor órfãos em fixtures/positive e fixtures/negative.
+    let mut disk_rel_paths = BTreeSet::new();
+    for subdir in ["fixtures/positive", "fixtures/negative"] {
+        let dir = corpus_dir.join(subdir);
+        for entry in fs::read_dir(&dir)
+            .unwrap_or_else(|err| panic!("falha ao listar {}: {err}", dir.display()))
+        {
+            let entry = entry.expect("falha ao ler entrada de diretório");
+            let file_name = entry.file_name().to_string_lossy().to_string();
+            disk_rel_paths.insert(format!("{subdir}/{file_name}"));
+        }
+    }
+    assert_eq!(
+        disk_rel_paths, manifest_rel_paths,
+        "conjunto de arquivos .cbor em disco deve coincidir exatamente com manifest.json"
+    );
+
+    // 4. Correção normativa obrigatória CBOR-N018 em manifest.json, error-registry.json e traceability.json.
+    let (n018_code, n018_layer) = manifest_neg_layers
+        .get("CBOR-N018")
+        .expect("CBOR-N018 deve existir no manifesto");
+    assert_eq!(n018_code, "ERR_SCHEMA_INT_OUT_OF_RANGE");
+    assert_eq!(
+        n018_layer, "schema_profile_validation",
+        "CBOR-N018 DEVE ser classificada como schema_profile_validation e NUNCA cbor_parser_syntax"
+    );
+    assert_eq!(
+        manifest
+            .pointer("/normative_amendments/CBOR-N018/error_layer")
+            .and_then(Value::as_str),
+        Some("schema_profile_validation")
+    );
+    assert_eq!(
+        manifest
+            .pointer("/normative_amendments/CBOR-N018/forbidden_error_layer")
+            .and_then(Value::as_str),
+        Some("cbor_parser_syntax")
+    );
+
+    let syntax_layer_ids: BTreeSet<&str> = error_registry
+        .pointer("/layers/cbor_parser_syntax/fixture_ids")
+        .and_then(Value::as_array)
+        .expect("error-registry.json deve conter layers.cbor_parser_syntax.fixture_ids")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let schema_layer_ids: BTreeSet<&str> = error_registry
+        .pointer("/layers/schema_profile_validation/fixture_ids")
+        .and_then(Value::as_array)
+        .expect("error-registry.json deve conter layers.schema_profile_validation.fixture_ids")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        !syntax_layer_ids.contains("CBOR-N018"),
+        "CBOR-N018 não pode constar em cbor_parser_syntax no error-registry.json"
+    );
+    assert!(
+        schema_layer_ids.contains("CBOR-N018"),
+        "CBOR-N018 deve constar em schema_profile_validation no error-registry.json"
+    );
+    assert_eq!(
+        syntax_layer_ids.len() + schema_layer_ids.len(),
+        19,
+        "as duas camadas em error-registry.json devem particionar todas as 19 fixtures negativas"
+    );
+
+    let mut registry_code_layers: BTreeMap<String, String> = BTreeMap::new();
+    for entry in error_registry
+        .get("error_codes")
+        .and_then(Value::as_array)
+        .expect("error-registry.json deve conter array error_codes")
+    {
+        let code = entry
+            .get("code")
+            .and_then(Value::as_str)
+            .expect("error_codes[].code obrigatório");
+        let layer = entry
+            .get("error_layer")
+            .and_then(Value::as_str)
+            .expect("error_codes[].error_layer obrigatório");
+        registry_code_layers.insert(code.to_string(), layer.to_string());
+    }
+    for (fx_id, (code, layer)) in &manifest_neg_layers {
+        assert_eq!(
+            registry_code_layers.get(code).map(String::as_str),
+            Some(layer.as_str()),
+            "error_layer de {fx_id} ({code}) deve ser consistente entre manifest.json e error-registry.json"
+        );
+    }
+
+    // 5. Rastreabilidade completa das 34 fixtures e invariantes obrigatórios.
+    let trace_rows = traceability
+        .get("fixture_traceability")
+        .and_then(Value::as_array)
+        .expect("traceability.json deve conter array fixture_traceability");
+    assert_eq!(
+        trace_rows.len(),
+        34,
+        "traceability.json deve mapear todas as 34 fixtures"
+    );
+
+    let mut traced_n018 = false;
+    for row in trace_rows {
+        if row.get("fixture_id").and_then(Value::as_str) == Some("CBOR-N018") {
+            traced_n018 = true;
+            assert_eq!(
+                row.get("error_layer").and_then(Value::as_str),
+                Some("schema_profile_validation"),
+                "CBOR-N018 em traceability.json deve ter error_layer=schema_profile_validation"
+            );
+            assert_eq!(
+                row.get("forbidden_layer_classification")
+                    .and_then(Value::as_str),
+                Some("cbor_parser_syntax")
+            );
+        }
+    }
+    assert!(
+        traced_n018,
+        "CBOR-N018 deve estar mapeada em traceability.json"
+    );
+
+    let check_cov = |ptr: &str, expected: Vec<String>| {
+        let actual: BTreeSet<String> = traceability
+            .pointer(ptr)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("traceability.json deve conter array em {ptr}"))
+            .iter()
+            .filter_map(Value::as_str)
+            .map(ToString::to_string)
+            .collect();
+        let expected_set: BTreeSet<String> = expected.into_iter().collect();
+        assert_eq!(actual, expected_set, "cobertura incompleta em {ptr}");
+    };
+    check_cov(
+        "/coverage_summary/corpus_invariants",
+        (1..=7).map(|i| format!("CORPUS-I{i:02}")).collect(),
+    );
+    check_cov(
+        "/coverage_summary/cbor_invariants",
+        (1..=12).map(|i| format!("CBOR-I{i:02}")).collect(),
+    );
+    check_cov(
+        "/coverage_summary/cbor_blockers",
+        (1..=12).map(|i| format!("CBOR-B{i:02}")).collect(),
+    );
+    check_cov(
+        "/coverage_summary/language_invariants",
+        vec!["LANG-I02".to_string()],
+    );
+
+    // 6. Estado epistêmico honesto / vazio / NOT_RUN em generation-report.json.
+    assert_eq!(
+        generation_report.get("package_id").and_then(Value::as_str),
+        Some("ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1")
+    );
+    assert_eq!(
+        generation_report.get("status").and_then(Value::as_str),
+        Some("FIXTURE_PACKAGE_DRAFT")
+    );
+    assert_eq!(
+        generation_report
+            .get("execution_status")
+            .and_then(Value::as_str),
+        Some("NOT_RUN")
+    );
+    assert_eq!(
+        generation_report
+            .get("parsers_authorized")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        generation_report
+            .get("implementation_authorized")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        generation_report
+            .get("freeze_authorized")
+            .and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        generation_report
+            .get("homologation_status")
+            .and_then(Value::as_str),
+        Some("NOT_ESTABLISHED")
+    );
+    assert!(
+        generation_report
+            .get("parser_runs")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty),
+        "generation-report.json deve manter parser_runs=[] (CORPUS-I04/I07)"
+    );
+    assert!(
+        generation_report
+            .get("interop_results")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty),
+        "generation-report.json deve manter interop_results=[] (CORPUS-I04/I07)"
+    );
+}

@@ -16,6 +16,7 @@ hardware/SoC ou alegação falsa de compilação, implementação ou homologaç�
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -24,6 +25,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ARCH_REL_PATH = Path("docs/contracts/ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md")
 MATRIX_REL_PATH = Path("docs/contracts/ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1.md")
+AOS_AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
 
 MANDATORY_NON_AUTH_LOCKS: tuple[str, ...] = (
     "DEVICE_TARGET_NOT_SELECTED",
@@ -134,7 +136,9 @@ REQUIRED_PLANE_SEMANTIC_TOKENS: tuple[str, ...] = (
     "ActionGate",
     "ALLOW",
     "DENY",
-    "REQUIRE_HUMAN_APPROVAL",
+    "REQUIRES_HUMAN_APPROVAL",
+    "INDETERMINATE",
+    "POLICY_UNAVAILABLE",
     "Kill Switch",
     "COLLECTED",
     "VERIFIED_WITHIN_SCOPE",
@@ -181,6 +185,8 @@ FORBIDDEN_FALSE_CLAIM_TOKENS: tuple[str, ...] = (
     "SOONG_GRAPH = VALIDATED",
 )
 
+FORBIDDEN_LEGACY_VERDICT_TOKENS: tuple[str, ...] = ("REQUIRE_HUMAN_APPROVAL",)
+
 INV_MATRIX_BEGIN = "<!-- BEGIN: INVARIANTS-TRACEABILITY-MATRIX -->"
 INV_MATRIX_END = "<!-- END: INVARIANTS-TRACEABILITY-MATRIX -->"
 THR_MATRIX_BEGIN = "<!-- BEGIN: THREATS-TRACEABILITY-MATRIX -->"
@@ -216,6 +222,52 @@ def _parse_markdown_table(
             continue
         rows.append(cells)
     return rows
+
+
+def _load_aos_auth_decision_enum(repo_root: Path) -> tuple[str, ...]:
+    """Lê o enum fechado `properties.decision.enum` diretamente de `AOS-AUTH-001.schema.json`."""
+    schema_path = repo_root / AOS_AUTH_SCHEMA_REL_PATH
+    if not schema_path.is_file():
+        raise ValueError(
+            f"FAIL_CLOSED: schema canônico ausente: {AOS_AUTH_SCHEMA_REL_PATH.as_posix()}"
+        )
+    try:
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"FAIL_CLOSED: JSON inválido em {AOS_AUTH_SCHEMA_REL_PATH.as_posix()}: {exc}"
+        ) from exc
+
+    enum_values = schema.get("properties", {}).get("decision", {}).get("enum")
+    if (
+        not isinstance(enum_values, list)
+        or not enum_values
+        or not all(isinstance(v, str) and v.strip() for v in enum_values)
+    ):
+        raise ValueError(
+            f"FAIL_CLOSED: properties.decision.enum ausente ou inválido em "
+            f"{AOS_AUTH_SCHEMA_REL_PATH.as_posix()}"
+        )
+    return tuple(enum_values)
+
+
+def _check_aos_auth_verdict_parity(
+    doc_label: str,
+    content: str,
+    expected_verdicts: tuple[str, ...],
+    errors: list[str],
+) -> None:
+    """Garante paridade entre os vereditos do documento e o enum fechado de AOS-AUTH-001."""
+    for verdict in expected_verdicts:
+        if verdict not in content:
+            errors.append(
+                f"{doc_label}: veredito obrigatório de AOS-AUTH-001.schema.json ausente: {verdict}"
+            )
+    for legacy_token in FORBIDDEN_LEGACY_VERDICT_TOKENS:
+        if re.search(rf"\b{re.escape(legacy_token)}\b", content):
+            errors.append(
+                f"{doc_label}: termo de veredito divergente/legado detectado: {legacy_token}"
+            )
 
 
 def _check_forbidden_claims_and_hardware(doc_label: str, content: str, errors: list[str]) -> None:
@@ -474,7 +526,12 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
     if len(mod_pairs_found) != len(set(mod_pairs_found)):
         errors.append("matriz-módulos: pares (plano, módulo) duplicados na matriz reversa")
 
-    # 8. Proibição de seleção indevida de hardware/SoC e alegações falsas em ambos os docs
+    # 8. Paridade direta com o enum fechado de vereditos em AOS-AUTH-001.schema.json
+    aos_auth_verdicts = _load_aos_auth_decision_enum(repo_root)
+    _check_aos_auth_verdict_parity("arquitetura", arch_content, aos_auth_verdicts, errors)
+    _check_aos_auth_verdict_parity("matriz", matrix_content, aos_auth_verdicts, errors)
+
+    # 9. Proibição de seleção indevida de hardware/SoC e alegações falsas em ambos os docs
     _check_forbidden_claims_and_hardware("arquitetura", arch_content, errors)
     _check_forbidden_claims_and_hardware("matriz", matrix_content, errors)
 
@@ -487,15 +544,20 @@ def validate_android_arkhe_architecture_and_traceability(repo_root: Path) -> Non
 
 
 def _clone_docs_to_tmp(tmp_path: Path) -> tuple[Path, Path]:
-    """Cria cópia isolada dos dois contratos em tmp_path para testes negativos de mutação."""
+    """Cria cópia isolada dos contratos e do schema AOS-AUTH-001 em tmp_path para mutação."""
     arch_target = tmp_path / ARCH_REL_PATH
     matrix_target = tmp_path / MATRIX_REL_PATH
+    schema_target = tmp_path / AOS_AUTH_SCHEMA_REL_PATH
     arch_target.parent.mkdir(parents=True, exist_ok=True)
     arch_target.write_text(
         (REPO_ROOT / ARCH_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8"
     )
     matrix_target.write_text(
         (REPO_ROOT / MATRIX_REL_PATH).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    schema_target.write_text(
+        (REPO_ROOT / AOS_AUTH_SCHEMA_REL_PATH).read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     return arch_target, matrix_target
@@ -645,4 +707,77 @@ def test_fails_closed_on_false_compilation_or_homologation_claim(
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="alegação falsa/proibida"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+
+def test_aos_auth_001_decision_enum_parity() -> None:
+    """Lê AOS-AUTH-001.schema.json diretamente e valida paridade total dos vereditos."""
+    expected_verdicts = _load_aos_auth_decision_enum(REPO_ROOT)
+    assert expected_verdicts == (
+        "ALLOW",
+        "DENY",
+        "REQUIRES_HUMAN_APPROVAL",
+        "INDETERMINATE",
+        "POLICY_UNAVAILABLE",
+    )
+    arch_content = (REPO_ROOT / ARCH_REL_PATH).read_text(encoding="utf-8")
+    matrix_content = (REPO_ROOT / MATRIX_REL_PATH).read_text(encoding="utf-8")
+
+    for verdict in expected_verdicts:
+        assert verdict in arch_content, f"veredito {verdict} ausente na arquitetura"
+        assert verdict in matrix_content, f"veredito {verdict} ausente na matriz"
+
+    assert not re.search(r"\bREQUIRE_HUMAN_APPROVAL\b", arch_content)
+    assert not re.search(r"\bREQUIRE_HUMAN_APPROVAL\b", matrix_content)
+
+
+def test_fails_closed_when_legacy_require_human_approval_reintroduced(tmp_path: Path) -> None:
+    """Reintroduzir o termo divergente REQUIRE_HUMAN_APPROVAL deve falhar fechado."""
+    arch_copy, matrix_copy = _clone_docs_to_tmp(tmp_path)
+
+    arch_original = arch_copy.read_text(encoding="utf-8")
+    arch_copy.write_text(
+        arch_original.replace("REQUIRES_HUMAN_APPROVAL", "REQUIRE_HUMAN_APPROVAL", 1),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="termo de veredito divergente/legado"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+    arch_copy.write_text(arch_original, encoding="utf-8")
+    matrix_original = matrix_copy.read_text(encoding="utf-8")
+    matrix_copy.write_text(
+        matrix_original.replace("REQUIRES_HUMAN_APPROVAL", "REQUIRE_HUMAN_APPROVAL", 1),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="termo de veredito divergente/legado"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+
+def test_fails_closed_when_policy_unavailable_omitted(tmp_path: Path) -> None:
+    """Omitir POLICY_UNAVAILABLE da arquitetura ou da matriz deve falhar fechado."""
+    arch_copy, matrix_copy = _clone_docs_to_tmp(tmp_path)
+
+    arch_original = arch_copy.read_text(encoding="utf-8")
+    arch_copy.write_text(
+        arch_original.replace("POLICY_UNAVAILABLE", "OMITTED_VERDICT"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="POLICY_UNAVAILABLE"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+    arch_copy.write_text(arch_original, encoding="utf-8")
+    matrix_original = matrix_copy.read_text(encoding="utf-8")
+    matrix_copy.write_text(
+        matrix_original.replace("POLICY_UNAVAILABLE", "OMITTED_VERDICT"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="POLICY_UNAVAILABLE"):
+        validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+
+def test_fails_closed_when_aos_auth_schema_missing(tmp_path: Path) -> None:
+    """Ausência de AOS-AUTH-001.schema.json deve falhar fechado imediatamente."""
+    _clone_docs_to_tmp(tmp_path)
+    (tmp_path / AOS_AUTH_SCHEMA_REL_PATH).unlink()
+    with pytest.raises(ValueError, match="schema canônico ausente"):
         validate_android_arkhe_architecture_and_traceability(tmp_path)

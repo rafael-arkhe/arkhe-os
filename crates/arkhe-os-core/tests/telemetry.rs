@@ -1,17 +1,21 @@
-use arkhe_observability::axum_metrics::instrument_router;
+use arkhe_observability::{apply_http_metrics_layer, axum_metrics::metrics_handler};
 use arkhe_os_core::telemetry::instrument;
 use axum::{routing::get, Router};
 
 #[tokio::test]
 async fn arkhe_os_telemetry_traceparent_and_metrics_avoid_secret_leaks() {
-    let app = instrument_router(
-        instrument(Router::new().route(
-            "/status",
-            get(|| async {
-                tracing::info!(event = "status_checked", "ok");
-                "OK"
-            }),
-        )),
+    let app = apply_http_metrics_layer(
+        instrument(
+            Router::new()
+                .route(
+                    "/status",
+                    get(|| async {
+                        tracing::info!(event = "status_checked", "ok");
+                        "OK"
+                    }),
+                )
+                .route("/metrics", get(metrics_handler)),
+        ),
         "arkhe-os-core",
     );
 
@@ -42,10 +46,7 @@ async fn arkhe_os_telemetry_traceparent_and_metrics_avoid_secret_leaks() {
         .unwrap();
     assert_eq!(metrics_resp.status(), 200);
     let text = metrics_resp.text().await.unwrap();
-    assert!(
-        text.contains("http_requests_total"),
-        "expected http_requests_total in /metrics output: {text}"
-    );
+    assert!(text.contains("http_requests_total"));
     for secret in ["query-leak", "jwt-leak", "tenant-leak"] {
         assert!(!text.contains(secret), "metric leaked {secret}");
     }

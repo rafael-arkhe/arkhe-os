@@ -133,10 +133,10 @@ fn arkhe_wormgraph_rejects_second_instance_on_same_data_dir() {
 async fn arkhe_wormgraph_allows_concurrent_core_telemetry_reads() {
     use arkhe_os_core::http::{build_router, serve, RuntimeProbeState};
     use arkhe_os_core::status::{BudgetDto, NodeTelemetry};
+    use arkhe_os_core::test_support::{get_telemetry_json, probe_state_with_test_token};
     use arkhe_os_wormgraph::wal::{WalConfig, WriteAheadLog, WRITER_LOCK_FILE_NAME};
     use arkhe_os_wormgraph::WormGraph;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::{TcpListener, TcpStream};
+    use tokio::net::TcpListener;
 
     struct ChildGuard(Option<std::process::Child>);
     impl Drop for ChildGuard {
@@ -146,41 +146,6 @@ async fn arkhe_wormgraph_allows_concurrent_core_telemetry_reads() {
                 let _ = child.wait();
             }
         }
-    }
-
-    const TEST_TELEMETRY_TOKEN: &str = "arkhe-wormgraph-daemon-startup-test-token-0123456789";
-
-    async fn get_json(addr: std::net::SocketAddr, path: &str) -> (u16, serde_json::Value) {
-        let mut stream = TcpStream::connect(addr)
-            .await
-            .expect("falha ao conectar ao arkhe-os-core");
-        let req = format!(
-            "GET {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {TEST_TELEMETRY_TOKEN}\r\nConnection: close\r\n\r\n"
-        );
-        stream
-            .write_all(req.as_bytes())
-            .await
-            .expect("falha ao enviar requisição HTTP");
-        let mut raw = String::new();
-        stream
-            .read_to_string(&mut raw)
-            .await
-            .expect("falha ao ler resposta HTTP");
-        let (head, body) = raw
-            .split_once("\r\n\r\n")
-            .expect("resposta HTTP sem separador de cabeçalho");
-        let status: u16 = head
-            .lines()
-            .next()
-            .expect("status line ausente")
-            .split_whitespace()
-            .nth(1)
-            .expect("código HTTP ausente")
-            .parse()
-            .expect("código HTTP inválido");
-        let json: serde_json::Value =
-            serde_json::from_str(body.trim()).expect("corpo JSON inválido");
-        (status, json)
     }
 
     let tmp = TempDir::new().expect("falha ao criar diretório temporário");
@@ -247,13 +212,34 @@ async fn arkhe_wormgraph_allows_concurrent_core_telemetry_reads() {
         WRITER_LOCK_FILE_NAME
     );
 
-    // Serve o roteador HTTP do arkhe-os-core apontando para o mesmo diretório enquanto
-    // arkhe-wormgraph permanece ativo.
+    // 1. Fail-closed (503) quando o token de telemetria não está configurado.
+    let unconfigured_telemetry =
+        NodeTelemetry::new(Some(data_dir.clone()), BudgetDto::unconfigured());
+    let unconfigured_state = RuntimeProbeState::new(true).with_telemetry(unconfigured_telemetry);
+    let unconfigured_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("falha ao vincular TcpListener sem token");
+    let unconfigured_addr = unconfigured_listener
+        .local_addr()
+        .expect("local_addr ausente");
+    let unconfigured_app = build_router(unconfigured_state);
+    let unconfigured_server = tokio::spawn(async move {
+        let _ = serve(unconfigured_listener, unconfigured_app).await;
+    });
+
+    let (unconfigured_status, unconfigured_body) =
+        get_telemetry_json(unconfigured_addr, "/v1/wormgraph/events?limit=10", None).await;
+    assert_eq!(
+        unconfigured_status, 503,
+        "sem ARKHE_OS_TELEMETRY_TOKEN o endpoint deve falhar fechado com HTTP 503: {unconfigured_body}"
+    );
+    assert_eq!(unconfigured_body["error"], "TELEMETRY_AUTH_UNCONFIGURED");
+    unconfigured_server.abort();
+
+    // 2. Serve o roteador HTTP do arkhe-os-core autenticado apontando para o mesmo diretório
+    // enquanto arkhe-wormgraph permanece ativo.
     let telemetry = NodeTelemetry::new(Some(data_dir.clone()), BudgetDto::unconfigured());
-    let probe_state = RuntimeProbeState::new(true)
-        .with_telemetry(telemetry)
-        .with_telemetry_token(TEST_TELEMETRY_TOKEN)
-        .expect("token de telemetria de teste deve ser válido");
+    let (probe_state, token) = probe_state_with_test_token(telemetry);
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("falha ao vincular TcpListener");
@@ -263,7 +249,23 @@ async fn arkhe_wormgraph_allows_concurrent_core_telemetry_reads() {
         let _ = serve(listener, app).await;
     });
 
-    let (ev_status, ev_body) = get_json(addr, "/v1/wormgraph/events?limit=10").await;
+    // Asserções negativas 401: ausência de Bearer ou token inválido devem ser rejeitados.
+    let (missing_status, missing_body) =
+        get_telemetry_json(addr, "/v1/wormgraph/events?limit=10", None).await;
+    assert_eq!(missing_status, 401);
+    assert_eq!(missing_body["error"], "AUTH_REQUIRED");
+
+    let (wrong_status, wrong_body) = get_telemetry_json(
+        addr,
+        "/status",
+        Some("wrong-telemetry-bearer-token-32-bytes-minimum"),
+    )
+    .await;
+    assert_eq!(wrong_status, 401);
+    assert_eq!(wrong_body["error"], "AUTH_REQUIRED");
+
+    let (ev_status, ev_body) =
+        get_telemetry_json(addr, "/v1/wormgraph/events?limit=10", Some(token)).await;
     assert_eq!(ev_status, 200);
     assert_eq!(
         ev_body["total"], 3,
@@ -276,7 +278,7 @@ async fn arkhe_wormgraph_allows_concurrent_core_telemetry_reads() {
     assert_eq!(events[0]["sequence"], 2);
     assert_eq!(events[0]["record_hash"], expected_head_hash);
 
-    let (st_status, st_body) = get_json(addr, "/status").await;
+    let (st_status, st_body) = get_telemetry_json(addr, "/status", Some(token)).await;
     assert_eq!(st_status, 200);
     let wg_comp = st_body
         .as_array()
@@ -287,7 +289,7 @@ async fn arkhe_wormgraph_allows_concurrent_core_telemetry_reads() {
     assert_eq!(wg_comp["state"], "VERIFIED");
     assert_eq!(wg_comp["record_hash"], expected_head_hash);
 
-    let (inv_status, inv_body) = get_json(addr, "/v1/invariants").await;
+    let (inv_status, inv_body) = get_telemetry_json(addr, "/v1/invariants", Some(token)).await;
     assert_eq!(inv_status, 200);
     let inv_os_02 = inv_body
         .as_array()

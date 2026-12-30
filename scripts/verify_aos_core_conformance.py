@@ -21,11 +21,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import platform
 import re
+import struct
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 from typing import Any
 
@@ -1285,6 +1288,403 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(json.dumps(report, indent=2, ensure_ascii=False))
     return 0
+
+
+# =============================================================================
+# ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1 & ADR-ARKHE-POLYGLOT-C14N-001
+# =============================================================================
+
+POLYGLOT_FRAME_MAGIC = b"ARKHEIPC"
+POLYGLOT_FRAME_DOMAIN = b"ARKHE:POLYGLOT:FRAME:V1\x00"
+POLYGLOT_FRAME_HEADER_LEN = 48
+POLYGLOT_FRAME_DIGEST_LEN = 32
+POLYGLOT_STATUS_LOCAL = "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED"
+
+
+def _load_ucd_18_nfc_engine(repo_root: Path) -> Any:
+    """Reutiliza Ucd18NfcEngine de tools/scripts/verify_aos_json_c14n_1.py sem duplicar tabela UCD."""
+    verifier_path = repo_root / "tools/scripts/verify_aos_json_c14n_1.py"
+    if not verifier_path.is_file():
+        fail("ERR_UCD_VERIFIER_MISSING", f"verificador NFC ausente: {verifier_path}")
+    spec = importlib.util.spec_from_file_location("_aos_json_c14n_1_ucd", verifier_path)
+    if spec is None or spec.loader is None:
+        fail("ERR_UCD_VERIFIER_LOAD", f"falha ao carregar módulo NFC: {verifier_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    table_path = repo_root / "docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json"
+    return module.Ucd18NfcEngine.load_verified(table_path)
+
+
+def encode_polyglot_cbor(value: Any, nfc_engine: Any, depth: int = 0) -> bytes:
+    if depth > MAX_CBOR_DEPTH:
+        fail("ERR_CBOR_MAX_DEPTH", f"profundidade > {MAX_CBOR_DEPTH}")
+    if isinstance(value, bool):
+        return b"\xf5" if value else b"\xf4"
+    if value is None:
+        return b"\xf6"
+    if isinstance(value, int):
+        if value >= 0:
+            return enc_cbor_uint(0, value)
+        return enc_cbor_uint(1, -1 - value)
+    if isinstance(value, bytes):
+        return enc_cbor_uint(2, len(value)) + value
+    if isinstance(value, str):
+        if not nfc_engine.is_nfc(value):
+            fail("ERR_CBOR_NON_NFC_UTF8", "string tstr fora de Unicode 18.0.0 NFC")
+        raw = value.encode("utf-8")
+        return enc_cbor_uint(3, len(raw)) + raw
+    if isinstance(value, list):
+        return enc_cbor_uint(4, len(value)) + b"".join(
+            encode_polyglot_cbor(item, nfc_engine, depth + 1) for item in value
+        )
+    if isinstance(value, dict):
+        encoded_pairs: list[tuple[bytes, Any, bytes]] = []
+        for k, v in value.items():
+            is_valid_int = isinstance(k, int) and not isinstance(k, bool)
+            is_valid_str = isinstance(k, str)
+            if not (is_valid_int or is_valid_str):
+                fail("ERR_CBOR_INVALID_MAP_KEY", f"chave inválida: {k!r}")
+            encoded_pairs.append(
+                (
+                    encode_polyglot_cbor(k, nfc_engine, depth + 1),
+                    k,
+                    encode_polyglot_cbor(v, nfc_engine, depth + 1),
+                )
+            )
+        encoded_pairs.sort(key=lambda item: item[0])
+        for idx in range(1, len(encoded_pairs)):
+            if encoded_pairs[idx - 1][0] == encoded_pairs[idx][0]:
+                fail("ERR_CBOR_DUPLICATE_MAP_KEY", f"chave duplicada: {encoded_pairs[idx][1]!r}")
+        return enc_cbor_uint(5, len(encoded_pairs)) + b"".join(
+            k_bytes + v_bytes for k_bytes, _, v_bytes in encoded_pairs
+        )
+    fail("ERR_CBOR_UNSUPPORTED_TYPE", f"tipo não suportado: {type(value).__name__}")
+    raise AssertionError("unreachable")
+
+
+def _read_polyglot_arg(buf: bytes, pos: int) -> tuple[int, int, int]:
+    if pos >= len(buf):
+        fail("ERR_CBOR_TRUNCATED", f"truncado em {pos}")
+    initial = buf[pos]
+    pos += 1
+    major = initial >> 5
+    ai = initial & 0x1F
+    if ai == 31:
+        fail("ERR_CBOR_INDEFINITE_LENGTH", f"indefinite-length proibido em {pos - 1}")
+    if major == 7:
+        return major, ai, pos
+    if ai <= 23:
+        return major, ai, pos
+    if ai == 24:
+        if pos + 1 > len(buf):
+            fail("ERR_CBOR_TRUNCATED", f"truncado em {pos}")
+        val = buf[pos]
+        if val < 24:
+            fail("ERR_CBOR_NON_MINIMAL_INT", f"inteiro não mínimo em {pos - 1}")
+        return major, val, pos + 1
+    if ai == 25:
+        if pos + 2 > len(buf):
+            fail("ERR_CBOR_TRUNCATED", f"truncado em {pos}")
+        val = int.from_bytes(buf[pos : pos + 2], "big")
+        if val <= 0xFF:
+            fail("ERR_CBOR_NON_MINIMAL_INT", f"inteiro não mínimo em {pos - 1}")
+        return major, val, pos + 2
+    if ai == 26:
+        if pos + 4 > len(buf):
+            fail("ERR_CBOR_TRUNCATED", f"truncado em {pos}")
+        val = int.from_bytes(buf[pos : pos + 4], "big")
+        if val <= 0xFFFF:
+            fail("ERR_CBOR_NON_MINIMAL_INT", f"inteiro não mínimo em {pos - 1}")
+        return major, val, pos + 4
+    if ai == 27:
+        if pos + 8 > len(buf):
+            fail("ERR_CBOR_TRUNCATED", f"truncado em {pos}")
+        val = int.from_bytes(buf[pos : pos + 8], "big")
+        if val <= 0xFFFFFFFF:
+            fail("ERR_CBOR_NON_MINIMAL_INT", f"inteiro não mínimo em {pos - 1}")
+        return major, val, pos + 8
+    fail("ERR_CBOR_NON_MINIMAL_INT", f"additional info inválido {ai}")
+    raise AssertionError("unreachable")
+
+
+def _decode_polyglot_item(buf: bytes, pos: int, nfc_engine: Any, depth: int) -> tuple[Any, int]:
+    if depth > MAX_CBOR_DEPTH:
+        fail("ERR_CBOR_MAX_DEPTH", f"profundidade > {MAX_CBOR_DEPTH}")
+    major, val, pos = _read_polyglot_arg(buf, pos)
+    if major == 0:
+        return val, pos
+    if major == 1:
+        return -1 - val, pos
+    if major == 2:
+        if pos + val > len(buf):
+            fail("ERR_CBOR_TRUNCATED", f"bstr truncado em {pos}")
+        return buf[pos : pos + val], pos + val
+    if major == 3:
+        if pos + val > len(buf):
+            fail("ERR_CBOR_TRUNCATED", f"tstr truncado em {pos}")
+        try:
+            text = buf[pos : pos + val].decode("utf-8")
+        except UnicodeDecodeError as exc:
+            fail("ERR_CBOR_INVALID_UTF8", str(exc))
+        if not nfc_engine.is_nfc(text):
+            fail("ERR_CBOR_NON_NFC_UTF8", "string tstr fora de Unicode 18.0.0 NFC")
+        return text, pos + val
+    if major == 4:
+        arr: list[Any] = []
+        for _ in range(val):
+            item, pos = _decode_polyglot_item(buf, pos, nfc_engine, depth + 1)
+            arr.append(item)
+        return arr, pos
+    if major == 5:
+        out: dict[Any, Any] = {}
+        prev_key_bytes: bytes | None = None
+        for _ in range(val):
+            k_start = pos
+            key, pos = _decode_polyglot_item(buf, pos, nfc_engine, depth + 1)
+            k_bytes = buf[k_start:pos]
+            is_valid_int = isinstance(key, int) and not isinstance(key, bool)
+            is_valid_str = isinstance(key, str)
+            if not (is_valid_int or is_valid_str):
+                fail("ERR_CBOR_INVALID_MAP_KEY", f"chave inválida: {key!r}")
+            if prev_key_bytes is not None:
+                if k_bytes == prev_key_bytes:
+                    fail("ERR_CBOR_DUPLICATE_MAP_KEY", f"chave duplicada: {key!r}")
+                if k_bytes < prev_key_bytes:
+                    fail("ERR_CBOR_UNSORTED_MAP_KEYS", f"chaves fora de ordem: {key!r}")
+            prev_key_bytes = k_bytes
+            v_item, pos = _decode_polyglot_item(buf, pos, nfc_engine, depth + 1)
+            out[key] = v_item
+        return out, pos
+    if major == 6:
+        fail("ERR_CBOR_TAG_FORBIDDEN", f"tag CBOR {val} proibida")
+    if major == 7:
+        if val == 20:
+            return False, pos
+        if val == 21:
+            return True, pos
+        if val == 22:
+            return None, pos
+        if val in (25, 26, 27):
+            fail("ERR_CBOR_FLOAT_FORBIDDEN", f"float CBOR proibido (ai={val})")
+        fail("ERR_CBOR_UNSUPPORTED_SIMPLE", f"valor simples CBOR {val} não permitido")
+    fail("ERR_CBOR_UNSUPPORTED_SIMPLE", f"major type inválido {major}")
+    raise AssertionError("unreachable")
+
+
+def decode_polyglot_cbor(raw: bytes, nfc_engine: Any) -> Any:
+    value, end = _decode_polyglot_item(raw, 0, nfc_engine, 0)
+    if end != len(raw):
+        fail("ERR_CBOR_TRAILING_BYTES", f"{len(raw) - end} byte(s) excedente(s)")
+    if encode_polyglot_cbor(value, nfc_engine) != raw:
+        fail("ERR_CBOR_ROUND_TRIP_MISMATCH", "reserialização determinística diverge")
+    return value
+
+
+def require_strict_int_field(mapping: Any, field_key: int) -> int:
+    """Rejeita explicitamente bool em campo inteiro (em Python isinstance(True, int) é True)."""
+    if not isinstance(mapping, dict) or field_key not in mapping:
+        fail("ERR_CBOR_MISSING_FIELD", f"campo inteiro {field_key} ausente")
+    val = mapping[field_key]
+    if isinstance(val, bool):
+        fail("ERR_CBOR_BOOL_IN_INT_FIELD", f"bool proibido no campo inteiro {field_key}")
+    if not isinstance(val, int):
+        fail("ERR_CBOR_TYPE_MISMATCH", f"tipo inválido no campo inteiro {field_key}")
+    return val
+
+
+def compute_polyglot_frame_digest(header: bytes, payload: bytes) -> bytes:
+    return hashlib.sha256(POLYGLOT_FRAME_DOMAIN + header + payload).digest()
+
+
+def verify_arkheipc_frame(frame: bytes, nfc_engine: Any) -> tuple[Any, bytes]:
+    if len(frame) < POLYGLOT_FRAME_HEADER_LEN:
+        fail("ERR_FRAME_TRUNCATED", f"frame < {POLYGLOT_FRAME_HEADER_LEN} bytes")
+    header = frame[:POLYGLOT_FRAME_HEADER_LEN]
+    magic, version, flags, payload_len, _seq, _corr, _ts = struct.unpack(">8sHHIQ16sQ", header)
+    if magic != POLYGLOT_FRAME_MAGIC:
+        fail("ERR_FRAME_INVALID_MAGIC", f"magic inválido: {magic!r}")
+    if version != 1:
+        fail("ERR_FRAME_UNSUPPORTED_VERSION", f"versão não suportada: {version}")
+    if flags != 0:
+        fail("ERR_FRAME_INVALID_FLAGS", f"flags reservadas não zero: {flags:#06x}")
+    expected_total = POLYGLOT_FRAME_HEADER_LEN + payload_len + POLYGLOT_FRAME_DIGEST_LEN
+    if len(frame) != expected_total:
+        fail(
+            "ERR_FRAME_LENGTH_MISMATCH",
+            f"tamanho esperado={expected_total}, obtido={len(frame)}",
+        )
+    payload = frame[POLYGLOT_FRAME_HEADER_LEN : POLYGLOT_FRAME_HEADER_LEN + payload_len]
+    trailer = frame[POLYGLOT_FRAME_HEADER_LEN + payload_len :]
+    computed = compute_polyglot_frame_digest(header, payload)
+    if trailer != computed:
+        fail("ERR_FRAME_DIGEST_MISMATCH", "digest SHA-256 do frame ARKHEIPC diverge")
+    decoded_payload = decode_polyglot_cbor(payload, nfc_engine)
+    return decoded_payload, computed
+
+
+def verify_polyglot_cbor_corpus(repo_root: Path) -> dict[str, Any]:
+    """Valida integralmente ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1 e ADR-ARKHE-POLYGLOT-C14N-001."""
+    nfc_engine = _load_ucd_18_nfc_engine(repo_root)
+    corpus_path = repo_root / "docs/contracts/vectors/arkhe-polyglot-cbor-corpus-v0.1.json"
+    adr_path = repo_root / "docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md"
+    if not corpus_path.is_file():
+        fail("ERR_POLYGLOT_CORPUS_MISSING", f"corpus ausente: {corpus_path}")
+    if not adr_path.is_file():
+        fail("ERR_POLYGLOT_ADR_MISSING", f"ADR ausente: {adr_path}")
+
+    corpus = json.loads(corpus_path.read_text(encoding="utf-8"))
+    adr_text = adr_path.read_text(encoding="utf-8")
+
+    for marker in (
+        "ARKHE-CBOR-C14N-1",
+        "AOS-CBOR-C14N-1",
+        "AOS-JSON-C14N-1",
+        "15.1.0",
+        "18.0.0",
+        "AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
+        "ARKHE:POLYGLOT:FRAME:V1",
+        POLYGLOT_STATUS_LOCAL,
+    ):
+        if marker not in adr_text:
+            fail("ERR_POLYGLOT_ADR_MARKER", f"marcador obrigatório ausente no ADR: {marker}")
+
+    if corpus.get("corpus_id") != "ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1":
+        fail("ERR_POLYGLOT_CORPUS_ID", f"corpus_id inválido: {corpus.get('corpus_id')!r}")
+    if corpus.get("epistemic_state", {}).get("status") != POLYGLOT_STATUS_LOCAL:
+        fail("ERR_POLYGLOT_EPISTEMIC_STATUS", "estado epistêmico do corpus diverge do esperado")
+    unicode_policy = corpus.get("unicode_nfc_policy", {})
+    if unicode_policy.get("pinned_version") != "18.0.0":
+        fail("ERR_POLYGLOT_UNICODE_VERSION", "versão Unicode NFC deve ser 18.0.0")
+    if unicode_policy.get("superseded_draft_version") != "15.1.0":
+        fail("ERR_POLYGLOT_UNICODE_SUPERSEDED", "versão revogada 15.1.0 não declarada")
+    if unicode_policy.get("ucd_nfc_table_sha256") != nfc_engine.table_sha256:
+        fail("ERR_POLYGLOT_UCD_SHA256", "SHA-256 da tabela UCD 18.0.0 diverge")
+
+    pos_vectors = corpus.get("cbor_positive_vectors", [])
+    if len(pos_vectors) != 12:
+        fail(
+            "ERR_POLYGLOT_POS_COUNT", f"esperados 12 vetores positivos, obtidos {len(pos_vectors)}"
+        )
+    for idx, vec in enumerate(pos_vectors, start=1):
+        expected_id = f"CBOR-V{idx:03d}"
+        if vec.get("id") != expected_id:
+            fail("ERR_POLYGLOT_POS_ID", f"esperado {expected_id}, obtido {vec.get('id')!r}")
+        if vec.get("status") != POLYGLOT_STATUS_LOCAL:
+            fail("ERR_POLYGLOT_EPISTEMIC_STATUS", f"{expected_id} sem rótulo local obrigatório")
+        raw = bytes.fromhex(vec["cbor_hex"])
+        if len(raw) != vec["byte_length"]:
+            fail("ERR_POLYGLOT_BYTE_LEN", f"{expected_id}: byte_length divergente")
+        if hashlib.sha256(raw).hexdigest() != vec["sha256"]:
+            fail("ERR_POLYGLOT_SHA256", f"{expected_id}: sha256 divergente")
+        decoded = decode_polyglot_cbor(raw, nfc_engine)
+        if encode_polyglot_cbor(decoded, nfc_engine) != raw:
+            fail("ERR_POLYGLOT_ROUNDTRIP", f"{expected_id}: divergência de round-trip")
+        if vec.get("profile") == "AOS-CBOR-C14N-1":
+            aos_decoded = decode_det_cbor(raw)
+            if encode_det_cbor(aos_decoded) != raw:
+                fail(
+                    "ERR_POLYGLOT_AOS_SUBSET",
+                    f"{expected_id}: falhou no subconjunto AOS-CBOR-C14N-1",
+                )
+
+    neg_vectors = corpus.get("cbor_negative_vectors", [])
+    if len(neg_vectors) != 11:
+        fail(
+            "ERR_POLYGLOT_NEG_COUNT", f"esperados 11 vetores negativos, obtidos {len(neg_vectors)}"
+        )
+    for idx, vec in enumerate(neg_vectors, start=1):
+        expected_id = f"CBOR-N{idx:03d}"
+        if vec.get("id") != expected_id:
+            fail("ERR_POLYGLOT_NEG_ID", f"esperado {expected_id}, obtido {vec.get('id')!r}")
+        if vec.get("status") != POLYGLOT_STATUS_LOCAL:
+            fail("ERR_POLYGLOT_EPISTEMIC_STATUS", f"{expected_id} sem rótulo local obrigatório")
+        expected_err = vec["expected_error"]
+        raw = bytes.fromhex(vec["cbor_hex"])
+        try:
+            decoded = decode_polyglot_cbor(raw, nfc_engine)
+            if vec.get("schema_check") == "require_int_field_1":
+                require_strict_int_field(decoded, 1)
+            fail("ERR_POLYGLOT_NEG_ACCEPTED", f"{expected_id} deveria falhar com {expected_err}")
+        except ConformanceError as exc:
+            if exc.code != expected_err:
+                fail(
+                    "ERR_POLYGLOT_NEG_WRONG_CODE",
+                    f"{expected_id}: esperado {expected_err}, obtido {exc.code}",
+                )
+
+    g289 = corpus["golden_vectors"]["arkhe_cbor_c14n_1_289b"]
+    if g289.get("status") != POLYGLOT_STATUS_LOCAL or g289.get("byte_length") != 289:
+        fail("ERR_POLYGLOT_GOLDEN_289", "metadados inválidos no vetor dourado 289B")
+    g289_raw = bytes.fromhex(g289["cbor_hex"])
+    if len(g289_raw) != 289 or hashlib.sha256(g289_raw).hexdigest() != g289["sha256"]:
+        fail("ERR_POLYGLOT_GOLDEN_289", "tamanho ou SHA-256 divergente no vetor dourado 289B")
+    g289_decoded = decode_polyglot_cbor(g289_raw, nfc_engine)
+    if encode_polyglot_cbor(g289_decoded, nfc_engine) != g289_raw:
+        fail("ERR_POLYGLOT_GOLDEN_289", "divergência de round-trip no vetor dourado 289B")
+
+    gipc = corpus["golden_vectors"]["arkheipc_117b"]
+    if gipc.get("status") != POLYGLOT_STATUS_LOCAL or gipc.get("byte_length") != 117:
+        fail("ERR_POLYGLOT_GOLDEN_117", "metadados inválidos no vetor dourado ARKHEIPC 117B")
+    gipc_raw = bytes.fromhex(gipc["frame_hex"])
+    if len(gipc_raw) != 117 or hashlib.sha256(gipc_raw).hexdigest() != gipc["frame_sha256"]:
+        fail(
+            "ERR_POLYGLOT_GOLDEN_117",
+            "tamanho ou SHA-256 divergente no vetor dourado ARKHEIPC 117B",
+        )
+    _, computed_digest = verify_arkheipc_frame(gipc_raw, nfc_engine)
+    if computed_digest.hex() != gipc["frame_digest_sha256"]:
+        fail("ERR_POLYGLOT_GOLDEN_117", "frame_digest_sha256 divergente no vetor dourado ARKHEIPC")
+
+    pl_negs = corpus.get("polyglot_negative_vectors", [])
+    if len(pl_negs) != 16:
+        fail("ERR_POLYGLOT_PL_NEG_COUNT", f"esperados 16 vetores PL-NEG, obtidos {len(pl_negs)}")
+    for idx, vec in enumerate(pl_negs, start=1):
+        expected_id = f"PL-NEG-{idx:03d}"
+        if vec.get("id") != expected_id:
+            fail("ERR_POLYGLOT_PL_NEG_ID", f"esperado {expected_id}, obtido {vec.get('id')!r}")
+        if vec.get("status") != POLYGLOT_STATUS_LOCAL:
+            fail("ERR_POLYGLOT_EPISTEMIC_STATUS", f"{expected_id} sem rótulo local obrigatório")
+        expected_err = vec["expected_error"]
+        raw_frame = bytes.fromhex(vec["frame_hex"])
+        try:
+            verify_arkheipc_frame(raw_frame, nfc_engine)
+            fail("ERR_POLYGLOT_PL_NEG_ACCEPTED", f"{expected_id} deveria falhar com {expected_err}")
+        except ConformanceError as exc:
+            if exc.code != expected_err:
+                fail(
+                    "ERR_POLYGLOT_PL_NEG_WRONG_CODE",
+                    f"{expected_id}: esperado {expected_err}, obtido {exc.code}",
+                )
+
+    return {
+        "corpus_id": corpus["corpus_id"],
+        "unicode_version": nfc_engine.unicode_version,
+        "positive_verified": len(pos_vectors),
+        "negative_verified": len(neg_vectors),
+        "golden_289b_sha256": g289["sha256"],
+        "golden_arkheipc_117b_digest": computed_digest.hex(),
+        "polyglot_negative_verified": len(pl_negs),
+        "epistemic_status": POLYGLOT_STATUS_LOCAL,
+    }
+
+
+class TestPolyglotCborAndArkheIpcCorpusConformance(unittest.TestCase):
+    """Suíte independente Python (`python3 -m unittest`) do corpus poliglota CBOR + ARKHEIPC."""
+
+    def test_polyglot_cbor_and_arkheipc_corpus_conformance(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        summary = verify_polyglot_cbor_corpus(repo_root)
+        self.assertEqual(summary["corpus_id"], "ARKHE-POLYGLOT-CBOR-CONFORMANCE-CORPUS-v0.1")
+        self.assertEqual(summary["unicode_version"], "18.0.0")
+        self.assertEqual(summary["positive_verified"], 12)
+        self.assertEqual(summary["negative_verified"], 11)
+        self.assertEqual(summary["polyglot_negative_verified"], 16)
+        self.assertEqual(summary["epistemic_status"], POLYGLOT_STATUS_LOCAL)
+
+    def test_python_bool_rejected_in_integer_field(self) -> None:
+        with self.assertRaises(ConformanceError) as ctx:
+            require_strict_int_field({1: True}, 1)
+        self.assertEqual(ctx.exception.code, "ERR_CBOR_BOOL_IN_INT_FIELD")
 
 
 if __name__ == "__main__":

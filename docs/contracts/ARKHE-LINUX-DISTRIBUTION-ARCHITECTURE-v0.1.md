@@ -1,34 +1,63 @@
-# Arquitetura da Distribuição Linux Arkhe — `ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`
+# Arquitetura da Distribuição Arkhe Linux — `ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`
 
 > **AVISO EPISTÊMICO E TRAVAS OBRIGATÓRIAS DE NÃO-AUTORIZAÇÃO (FAIL-CLOSED — NÃO REMOVER NEM ATENUAR)**
 >
 > - **Identificador do Documento:** `ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`
 > - **Versão:** `v0.1.0 · Normative Draft`
-> - **Estado Normativo Obrigatório:** `ARCHITECTURE_PROPOSAL`
+> - **Classificação Arquitetural:** `PROPOSED DISTRIBUTION ARCHITECTURE`
+> - **Estado Normativo Obrigatório:** `ARCHITECTURE_DRAFT` / `ARCHITECTURE_PROPOSAL`
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
-> - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE`
+> - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (conforme `ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1`)
 > - **Princípio Epistêmico (`AOS-I20`):** provar, não prometer — nenhuma propriedade de distribuição, build, boot ou imagem ISO é promovida de especificada para implementada ou homologada sem evidência reproduzível.
-> - **Travas Obrigatórias de Não-Autorização (12 travas vigentes):**
+> - **Manifesto Estruturado de Referência (Fase `F0`):** `docs/contracts/arkhe-linux-baseline-status-v0.1.json`
+> - **Loop Vinculado:** `DF6bLBQPcZw`
+> - **Próximo Documento Recomendado (após fechar arquitetura e matriz de hardware):** `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`
+> - **Travas Obrigatórias de Não-Autorização (`AL-L01..AL-L12` + travas de rascunho arquitetural):**
 >   - `ARTIFACT_STATUS=ARCHITECTURE_PROPOSAL`
->   - `IMPLEMENTATION=NOT_AUTHORIZED`
->   - `BUILD_PIPELINE=NOT_IMPLEMENTED`
+>   - `ARCHITECTURE=SPECIFIED_DRAFT`
+>   - `BASE_DISTRIBUTION=PROPOSED`
+>   - `KERNEL_BASELINE=NOT_FROZEN`
 >   - `KERNEL_CONFIG=NOT_GENERATED`
+>   - `BOOT_CHAIN=NOT_IMPLEMENTED`
 >   - `BOOTABLE_ISO=NOT_IMPLEMENTED`
+>   - `ARKHE_GOVERNANCE=NOT_IMPLEMENTED`
+>   - `AGI_RUNTIME=NOT_INTEGRATED`
+>   - `BUILD_PIPELINE=NOT_IMPLEMENTED`
 >   - `IMAGE_BUILD=NOT_AUTHORIZED`
 >   - `PACKAGE_REPO=NOT_PROVISIONED`
 >   - `HARDWARE_TARGET=NOT_SELECTED`
+>   - `REPRODUCIBLE_BUILD=NOT_VERIFIED`
+>   - `SBOM=NOT_GENERATED`
 >   - `TESTS=NOT_RUN`
 >   - `HOMOLOGATION=NOT_ESTABLISHED`
+>   - `SECURITY_HOMOLOGATION=NOT_ESTABLISHED`
+>   - `IMPLEMENTATION=NOT_AUTHORIZED`
 >   - `PRODUCTION_RELEASE=NOT_AUTHORIZED`
 >   - `FREEZE=NOT_AUTHORIZED`
 
 ---
 
-## 1. Propósito, Escopo Estrito e Quadro das 12 Travas de Não-Autorização (*Fail-Closed*)
+## 1. Propósito, Classificação, Princípios Constitucionais e Travas de Não-Autorização (*Fail-Closed*)
 
-Este documento materializa o contrato normativo pré-implementação **`ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`** para a arquitetura da distribuição **`ARKHE-LINUX`** no repositório `rafael-arkhe/arkhe-os`. Seu objetivo exclusivo é estabelecer, antes de qualquer pipeline de build, geração de `.config`, empacotamento ou construção de ISO bootável, os **10 planos arquiteturais (`P1–P10`)**, os **10 subsistemas (`AL-SUB-01..AL-SUB-10`)**, as **5 variantes (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`)**, os **12 invariantes (`AL-I01..AL-I12`)**, as **14 ameaças (`AL-T01..AL-T14`)**, os **10 bloqueios (`AL-B01..AL-B10`)**, as **12 travas obrigatórias de não-autorização**, a **separação estrita da baseline WSL `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`)** e a **reconciliação formal** com `docs/rfcs/RFC-0001-ArkheOS-Distro.md` e `docs/PC_INSTALLATION.md`.
+Este documento materializa o contrato normativo pré-implementação **`ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`**, classificado explicitamente como **`PROPOSED DISTRIBUTION ARCHITECTURE`** e em estado **`ARCHITECTURE_DRAFT`** / **`ARCHITECTURE_PROPOSAL`**, para a futura distribuição **Arkhe Linux** (`ARKHE-LINUX`) no repositório `rafael-arkhe/arkhe-os`.
 
-### 1.1 Quadro Normativo das 12 Travas de Não-Autorização
+Seu escopo é estritamente documental e pré-implementação: estabelecer, antes de qualquer pipeline de build, geração de `.config`, empacotamento, instalador, script de build, kernel customizado ou construção de ISO bootável, a base tecnológica proposta, as **5 variantes oficiais** (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`), os **10 planos arquiteturais (`P1–P10`)**, os **10 subsistemas (`AL-SUB-01..AL-SUB-10`)**, o caminho obrigatório de autorização e efeito, os **12 invariantes normativos (`AL-I01..AL-I12`)**, o modelo de ameaças com **14 vetores (`AL-T01..AL-T14`)**, a política de construção reproduzível, as **fases `F0–F6`**, os **10 bloqueios explícitos (`AL-B01..AL-B10`)**, as **travas obrigatórias de não-autorização (`AL-L01..AL-L12` e travas de rascunho)**, a **separação estrita da baseline WSL `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`)** e a **reconciliação formal** com `docs/rfcs/RFC-0001-ArkheOS-Distro.md`, `docs/PC_INSTALLATION.md` e a auditoria baseline em `rafael-arkhe/arkhe-os@be35fb4`.
+
+### 1.1 Princípios Constitucionais Fundamentais
+
+Toda decisão arquitetural, política de segurança, interface de usuário, unidade de serviço e futuro contrato derivado da distribuição Arkhe Linux preserva integralmente os três princípios constitucionais abaixo:
+
+1. **`Capacidade ≠ autoridade`** — Capacidade computacional, cognitiva, técnica ou de acesso a recursos locais nunca confere autoridade operacional para produzir efeitos no sistema operacional ou no ambiente externo.
+2. **`Identidade ≠ privilégio`** — Autenticar ou identificar um principal (usuário humano, daemon, contêiner, agente ou serviço) nunca concede privilégio implícito; toda permissão exige concessão explícita, restritiva e verificável.
+3. **`Execução ≠ autorização`** — O fato de um binário, serviço ou runtime estar em execução ou possuir canal técnico aberto não implica autorização válida para executar uma ação com efeito colateral.
+
+### 1.2 Regra Explícita de Independência Operacional da AGI
+
+- **O sistema operacional não depende da AGI para permanecer seguro, inicializar ou se recuperar.**
+- A cadeia de boot, a imposição de políticas do kernel, a autenticação de identidade, a avaliação de autoridade, o portão de ações, a contenção, o registro de evidências, as atualizações assinadas e o modo de recuperação operam integralmente sem `AGI.go Runtime`.
+- Se `AGI.go Runtime` estiver ausente, desabilitado, isolado em quarentena ou encerrado em modo *fail-closed*, o Arkhe Linux continua inicializando, impondo políticas de segurança, registrando evidências e executando recuperação completa sem degradação das garantias constitucionais.
+
+### 1.3 Quadro Normativo das 12 Travas de Não-Autorização (`AL-L01..AL-L12`)
 
 Enquanto o artefato permanecer em `ARTIFACT_STATUS=ARCHITECTURE_PROPOSAL`, vigoram de forma absoluta e *fail-closed* as 12 travas abaixo:
 
@@ -49,149 +78,233 @@ Enquanto o artefato permanecer em `ARTIFACT_STATUS=ARCHITECTURE_PROPOSAL`, vigor
 | `AL-L12` | `FREEZE=NOT_AUTHORIZED` | Congelamento de especificação | Proibido congelar esta arquitetura ou promover qualquer variante antes do fechamento formal dos bloqueios `AL-B01..AL-B10`. |
 <!-- END: AL-LOCKS -->
 
+### 1.4 Quadro Consolidado das 12 Travas Literais de Rascunho Arquitetural (`ARCHITECTURE_DRAFT`)
+
+Todas as 12 travas abaixo permanecem igualmente ativas e literais neste documento (`ARCHITECTURE_DRAFT`):
+
+| # | Trava Literal Obrigatória | Semântica *Fail-Closed* |
+| --- | --- | --- |
+| 1 | `ARCHITECTURE=SPECIFIED_DRAFT` | Arquitetura especificada em rascunho normativo, sujeita a revisão e fechamento de fase `F0`. |
+| 2 | `BASE_DISTRIBUTION=PROPOSED` | `Ubuntu 26.04 LTS` permanece proposta arquitetural, sem substituir a baseline WSL `Ubuntu 24.04.5 LTS`. |
+| 3 | `KERNEL_BASELINE=NOT_FROZEN` | Linha de kernel suportada pela base ainda não está congelada para produção. |
+| 4 | `BOOT_CHAIN=NOT_IMPLEMENTED` | Cadeia de boot (`Arkhe Boot`) ainda não foi implementada; aguarda `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`. |
+| 5 | `ARKHE_GOVERNANCE=NOT_IMPLEMENTED` | Subsistemas de governança (`Identity`, `Authority`, `ActionGate`, `Containment`, `Evidence`) ainda não integrados à distribuição. |
+| 6 | `AGI_RUNTIME=NOT_INTEGRATED` | `AGI.go Runtime` não está integrado à distribuição e permanece dispensável para segurança, boot e recuperação. |
+| 7 | `BUILD_PIPELINE=NOT_IMPLEMENTED` | Nenhum script de build, ISO, instalador, `.config` ou repositório ativo foi implementado. |
+| 8 | `REPRODUCIBLE_BUILD=NOT_VERIFIED` | Nenhuma verificação independente de build reproduzível foi executada. |
+| 9 | `SBOM=NOT_GENERATED` | Nenhum artefato SBOM (`SPDX`/`CycloneDX`) de distribuição foi gerado nesta fase. |
+| 10 | `SECURITY_HOMOLOGATION=NOT_ESTABLISHED` | Nenhuma homologação de segurança foi concluída ou emitida. |
+| 11 | `IMPLEMENTATION=NOT_AUTHORIZED` | Implementação operacional da distribuição permanece formalmente não autorizada. |
+| 12 | `FREEZE=NOT_AUTHORIZED` | Congelamento de especificação, base ou release permanece formalmente não autorizado. |
+
 ---
 
-## 2. Os 10 Planos Arquiteturais (`P1–P10`)
+## 2. Base Tecnológica Proposta e Separação Estrita da Baseline WSL (`NXocXGO8Ww4`)
 
-A distribuição `ARKHE-LINUX` organiza-se em **10 planos estritamente estratificados (`P1` na base de hardware/boot até `P10` nas interfaces de operação e auditoria)**. Nenhuma camada superior pode contornar controles ou contratos das camadas inferiores:
+A tabela abaixo fixa a base tecnológica **proposta** (`BASE_DISTRIBUTION=PROPOSED`, `KERNEL_BASELINE=NOT_FROZEN`, `HARDWARE_TARGET=NOT_SELECTED`), ainda sujeita a ADR formal, homologação técnica e fechamento dos bloqueios `AL-B01..AL-B10`:
+
+| Dimensão Tecnológica | Decisão Proposta | Condições Normativas e Fronteiras (*Fail-Closed*) |
+| --- | --- | --- |
+| **Distribuição base proposta** | `Ubuntu 26.04 LTS` | Base de longo prazo proposta para herdar ciclo de segurança upstream, cadeia de pacotes madura e ecossistema de drivers sem reinventar a distribuição do zero (`BASE_DISTRIBUTION=PROPOSED`). |
+| **Empacotamento** | Pacotes `.deb` (`APT/DPKG`) | Formato primário de empacotamento, resolução de dependências, assinatura de metadados e verificação de integridade para as variantes baseadas em Debian/Ubuntu. |
+| **Arquiteturas alvo** | Inicial `x86_64`; futura `ARM64`; pesquisa `RISC-V` | `x86_64` constitui o alvo inicial de referência; `ARM64` é previsto como expansão futura após fechamento da matriz de hardware; `RISC-V` permanece estritamente em trilha de pesquisa (`HARDWARE_TARGET=NOT_SELECTED`). |
+| **Kernel** | Kernel suportado pela distribuição de base, sem fork inicial | Reutilização do kernel Linux LTS mantido e atualizado pela distribuição base (`Ubuntu 26.04 LTS`) sobre o substrato oficial `ARKHE-OS / LINUX-KERNEL-SUBSTRATE`, **sem fork inicial**, garantindo absorção contínua de correções de segurança (CVEs). |
+| **Init e gerenciamento de serviços** | `systemd` | Gerenciador padrão de inicialização, ciclo de vida de serviços, isolamento declarativo de unidades e integração com `cgroups v2` nas variantes principais. |
+| **Política MAC única** | `SELinux enforcing` | Política de controle de acesso obrigatório (MAC) única em modo **`SELinux enforcing`**, condicionada à homologação formal da política antes de qualquer ativação em produção, **sem ativar AppArmor em paralelo** (vedada convivência simultânea AppArmor + SELinux). |
+| **Repositório proposto** | `packages.arkhe.computer` | Repositório oficial proposto para distribuição de pacotes `.deb` assinados, índices verificáveis e metadados de proveniência da família Arkhe (`PACKAGE_REPO=NOT_PROVISIONED`). |
+| **Cadeia de suprimentos** | SBOM (`SPDX`/`CycloneDX`) e proveniência assinada | Todo artefato publicável exigirá geração de SBOM nos formatos `SPDX` e `CycloneDX`, assinatura criptográfica verificável e atestação de proveniência (`SBOM=NOT_GENERATED` na fase atual). |
+| **Exceção de build embarcado** | `Yocto/OpenEmbedded` exclusivo para `ARKHE-LINUX EDGE` | O sistema de build `Yocto/OpenEmbedded` é reservado **exclusivamente** para a variante `ARKHE-LINUX EDGE`, não substituindo `.deb` (`APT/DPKG`) em `DESKTOP`, `SERVER` ou `WSL`. |
+
+### 2.1 Separação Estrita da Baseline WSL `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`)
+
+Para preservar a disciplina de Fonte Única da Verdade (SSOT) e evitar colisão entre trilhas paralelas em `rafael-arkhe/arkhe-os`:
+
+1. **Baseline Operacional Fechada (`NXocXGO8Ww4`):** o loop `NXocXGO8Ww4` (documentado em `docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md`) especifica o ambiente alvo fechado **`ARKHE-WIN11-WSL2-E1-001`** sobre **Windows 11 + WSL2** utilizando a imagem guest **`Ubuntu 24.04.5 LTS` (Noble Numbat)**.
+2. **Preservação Independente:** a baseline WSL existente baseada em **`Ubuntu 24.04.5 LTS`** permanece **independente e não é substituída** por esta proposta arquitetural (`Ubuntu 26.04 LTS` permanece `BASE_DISTRIBUTION=PROPOSED`).
+3. **Variante Futura `ARKHE-LINUX WSL` (`WSL`):** a variante `WSL` definida na Seção 3 deste documento é uma **proposta arquitetural futura** (`IMPLEMENTATION=NOT_AUTHORIZED`, `IMAGE_BUILD=NOT_AUTHORIZED`) e **não substitui, não altera e não invalida** a baseline `Ubuntu 24.04.5 LTS` de `NXocXGO8Ww4` (`ARKHE-WIN11-WSL2-E1-001`).
+4. **Limite Epistêmico Compartilhado:** em ambas as frentes, **`WSL2` não é sandbox adversarial** contra workloads maliciosos ou código hostil; qualquer política de contenção deve assumir esse limite explicitamente (`AL-I06`, `AL-I11`).
+
+---
+
+## 3. As 5 Variantes Oficiais (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`) e Fronteira Android
+
+Toda futura composição da distribuição Arkhe Linux (`ARKHE-LINUX`) deve pertencer exclusivamente a uma das **5 variantes oficiais** abaixo. Variantes alteram apenas o perfil de implantação e a superfície de serviços habilitados — **nunca** enfraquecem os princípios constitucionais, o caminho obrigatório de autorização ou os invariantes `AL-I01..AL-I12`:
+
+<!-- BEGIN: AL-VARIANTS -->
+| Código | Variante Oficial | Perfil Operacional | Base / Empacotamento | Restrição Normativa (*Fail-Closed*) | Estado Atual |
+| --- | --- | --- | --- | --- | --- |
+| `DESKTOP` | `ARKHE-LINUX DESKTOP` | Estação de trabalho interativa verificável para operadores, desenvolvedores e auditoria local | `Ubuntu 26.04 LTS`, `.deb` (`APT/DPKG`), `systemd`, `SELinux enforcing` | Interfaces gráficas e sessão de usuário sem privilégio implícito (`AL-I02`); ações privilegiadas passam obrigatoriamente por `Arkhe ActionGate` e geram `Effect Receipt`. | `IMAGE_BUILD=NOT_AUTHORIZED` |
+| `SERVER` | `ARKHE-LINUX SERVER` | Servidor *headless* endurecido para serviços Arkhe, nós de infraestrutura e execução contida | `Ubuntu 26.04 LTS`, `.deb` (`APT/DPKG`), `systemd`, `SELinux enforcing` | Superfície mínima sem pilha gráfica; zero serviços de rede não autorizados; contenção estrita de egresso e auditoria contínua em `Arkhe Evidence`. | `IMAGE_BUILD=NOT_AUTHORIZED` |
+| `WSL` | `ARKHE-LINUX WSL` | Variante futura integrada ao Windows Subsystem for Linux (WSL2) para operação controlada | `Ubuntu 26.04 LTS`, `.deb` (`APT/DPKG`), `systemd` (quando suportado pelo host WSL) | Estritamente separada da baseline fechada `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`); `WSL2` nunca é declarado sandbox adversarial e não reivindica garantias de boot físico ausentes sob WSL. | `IMAGE_BUILD=NOT_AUTHORIZED` |
+| `EDGE` | `ARKHE-LINUX EDGE` | Dispositivos de borda, gateways e appliances com restrição de recursos | `Yocto/OpenEmbedded` (reservado exclusivamente a esta variante) | Imagem mínima reproduzível, atualização atômica com rollback obrigatório e imposição *fail-closed* mesmo em operação desconectada; proibido remover verificação de integridade para reduzir imagem. | `IMAGE_BUILD=NOT_AUTHORIZED` |
+| `ARKHE-RECOVERY` | `ARKHE-RECOVERY` | Ambiente mínimo e independente de recuperação, diagnóstico forense e restauração | Ambiente mínimo somente-leitura verificado e isolado, sem dependência de `AGI.go Runtime` | Inicializa mesmo diante de corrupção do sistema principal, falha de atualização ou quarentena total de agentes; preserva acesso auditável a `Arkhe Recovery` (`AOS-RECOVERY-001`) e `Arkhe Evidence`. | `IMAGE_BUILD=NOT_AUTHORIZED` |
+<!-- END: AL-VARIANTS -->
+
+### 3.1 Fronteira Explícita — Projeto Android Separado
+
+- **Android permanece como projeto de integração separado**, explicitamente **fora das 5 variantes desta distribuição** Arkhe Linux.
+- A integração com Android (AOSP 17) segue sua arquitetura e trilha contratual próprias em `docs/contracts/ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md`, sem fundir empacotamento, ciclo de boot, OTA ou políticas de distribuição entre Android e Arkhe Linux.
+
+---
+
+## 4. Os 10 Planos Arquiteturais (`P1–P10`)
+
+A arquitetura da distribuição `ARKHE-LINUX` é estruturada em **10 planos arquiteturais estritamente estratificados (`P1` a `P10`)**, com separação de responsabilidades e acoplamento governado por contratos *fail-closed*. Nenhuma camada superior pode contornar controles ou contratos das camadas inferiores:
 
 <!-- BEGIN: AL-PLANES -->
-| Plano | Nome do Plano | Responsabilidade Normativa | Contratos / Referências Vinculadas |
+| Plano | Nome do Plano | Escopo e Responsabilidade Arquitetural | Subsistemas e Contratos Vinculados |
 | --- | --- | --- | --- |
-| `P1` | **Hardware Trust Root & Boot Integrity** | Cadeia de inicialização verificada, medição de firmware/bootloader e interface neutra com raiz de confiança de hardware (`HARDWARE_TARGET=NOT_SELECTED`). | `AOS-HW-001`, `AOS-BOOT-001`, `ARKHE-OS-KERNEL-BOOT-ATTESTATION-EVIDENCE-SCHEMA-v0.1` |
-| `P2` | **Linux Kernel Substrate** | Substrato oficial `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` baseado em Linux LTS modular com `LSM`, `Landlock`, `seccomp`, *namespaces* e `cgroups v2`, sem fork destrutivo. | `ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1` (`KDOC-01..KDOC-16`) |
-| `P3` | **Immutable Base & Filesystem Layer** | Sistema raiz somente-leitura verificado por integridade, separação estrita entre base imutável e dados persistentes, e atualizações atômicas com suporte a rollback. | `AOS-FS-001`, `AOS-BOOT-001` |
-| `P4` | **System Services, Init & Isolation Plane** | Supervisão de serviços do sistema com sandboxing estrito, isolamento de processos, mediação de IPC e contenção de rede/egresso por padrão. | `AOS-PROC-001`, `AOS-IPC-001`, `AOS-NET-001`, `AOS-EGRESS-001` |
-| `P5` | **Arkhe Trust Layer & Authority Plane** | Camada de autoridade, capacidades, validação de escopo e decisão de política em espaço de usuário (`ATK-M01..M12`), reutilizando `arkhe-usf`, `arkhe-os-core` e `arkhe-exec`. | `AOS-AUTH-001`, `AOS-IDENTITY-BINDING-001`, `docs/ARKHE-OS-V0.1-BASELINE.md` |
-| `P6` | **Ledger, Provenance & Evidence Plane** | Registro *append-only* de intenções, efeitos, proveniência e recibos verificáveis offline sobre `arkhe-os-wormgraph` (WAL + MMR). | `AOS-EFFECT-001`, `AOS-PROVENANCE-001`, `AOS-EVIDENCE-001` |
-| `P7` | **Package, Supply Chain & Reproducible Build Plane** | Governança de fontes, builds reproduzíveis bit-a-bit, SBOM, assinaturas criptográficas e transparência de artefatos (`BUILD_PIPELINE=NOT_IMPLEMENTED`). | `AL-B04`, `AL-B05`, `AL-B06` |
-| `P8` | **Recovery, Rollback & Containment Plane** | Contenção emergencial, kill-switch independente, reconciliação pós-falha, rollback atômico e modo de recuperação preservado (`ARKHE-RECOVERY`). | `AOS-RECOVERY-001`, `AOS-NET-CONTAINMENT-001` |
-| `P9` | **Runtime Variants & Deployment Profiles Plane** | Composição controlada das 5 variantes oficiais (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`) preservando paridade de núcleo e sem colisão com `NXocXGO8Ww4`. | `AL-I05`, `AL-I06`, `AL-B07`, `AL-B08` |
-| `P10` | **User Interfaces, Administration & Audit Plane** | Interfaces CLI, TUI, diagnóstico local e exportação de auditoria que exibem o estado decidido pelo núcleo de confiança sem jamais conceder autoridade implícita. | `AOS-EVENT-001`, `AOS-I20` |
+| `P1` | `P1 Hardware` | Raiz de confiança física (TPM/enclave quando disponível na matriz de hardware), isolamento de memória/DMA (IOMMU), proteções de CPU (`x86_64`, futura `ARM64`, pesquisa `RISC-V`) e inventário verificável (`HARDWARE_TARGET=NOT_SELECTED`). | `Arkhe Boot`, `Arkhe Evidence`, `AOS-HW-001`, `ARKHE-OS-KERNEL-BOOT-ATTESTATION-EVIDENCE-SCHEMA-v0.1` |
+| `P2` | `P2 Integridade de boot` | Verificação criptográfica e medição encadeada do firmware até o kernel, `initramfs` e raiz do sistema (`dm-verity`), falhando fechado diante de adulteração ou regressão de cadeia de boot. | `Arkhe Boot`, `Arkhe Recovery`, `AOS-BOOT-001`, `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` |
+| `P3` | `P3 Kernel e políticas de acesso` | Substrato oficial `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` sobre kernel suportado pela distribuição base (`Ubuntu 26.04 LTS`) sem fork inicial, imposição de política MAC única em `SELinux enforcing` (sem AppArmor em paralelo), `seccomp`, `Landlock`, `namespaces` e `cgroups v2`. | `Arkhe Kernel Policy`, `Arkhe Containment`, `ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1` (`KDOC-01..KDOC-16`) |
+| `P4` | `P4 Sistema base e gerenciamento de serviços` | Raiz imutável somente-leitura, empacotamento `.deb` (`APT/DPKG`) ou `Yocto/OpenEmbedded` (exclusivo de `ARKHE-LINUX EDGE`), unidades `systemd` endurecidas, contenção de rede/egresso por padrão e separação entre base imutável e estado mutável. | `Arkhe Update`, `Arkhe Recovery`, `AOS-FS-001`, `AOS-PROC-001`, `AOS-IPC-001`, `AOS-NET-001`, `AOS-EGRESS-001` |
+| `P5` | `P5 Identidade e autoridade` | Identificação forte de principais humanos, serviços e agentes (`Identidade ≠ privilégio`), emissão e validação de capabilities mínimas, delegação estritamente restritiva e revogação monotônica em espaço de usuário (`ATK-M01..M12`). | `Arkhe Identity`, `Arkhe Authority`, `AOS-AUTH-001`, `AOS-IDENTITY-BINDING-001` |
+| `P6` | `P6 Mediação de ações e contenção` | Interposição obrigatória de toda ação com efeito colateral (`Execução ≠ autorização`), avaliação de política, isolamento de execução, quarentena determinística e interrupção imediata *fail-closed*. | `Arkhe ActionGate`, `Arkhe Containment`, `AOS-NET-CONTAINMENT-001` |
+| `P7` | `P7 Evidência, auditoria e cadeia de suprimentos` | Geração de `Effect Receipt` encadeado (`AOS-EFFECT-001`), ledger *append-only* (`arkhe-os-wormgraph`, WAL + MMR), proveniência assinada, SBOM (`SPDX`/`CycloneDX`) e verificação de artefatos de `packages.arkhe.computer`. | `Arkhe Evidence`, `Arkhe Update`, `AOS-PROVENANCE-001`, `AOS-EVIDENCE-001` |
+| `P8` | `P8 Atualização e recuperação` | Atualizações assinadas, verificáveis e atômicas A/B com proteção contra *downgrade*, além de restauração determinística, kill-switch independente e ambiente isolado `ARKHE-RECOVERY`. | `Arkhe Update`, `Arkhe Recovery`, `AOS-RECOVERY-001` |
+| `P9` | `P9 Execução cognitiva isolada (AGI.go Runtime)` | Camada opcional e estritamente desacoplada de execução cognitiva (`AGI.go Runtime`), sem privilégio implícito, sem acesso direto a efeitos do SO e completamente dispensável para boot, segurança e recuperação. | `AGI.go Runtime`, `Arkhe Containment` |
+| `P10` | `P10 Experiência e interfaces` | Interfaces de linha de comando (CLI), TUI, ambiente gráfico (`ARKHE-LINUX DESKTOP`), integração `ARKHE-LINUX WSL`, painéis de auditoria e fluxos de aprovação humana sem qualquer atalho fora do caminho de autorização. | `Arkhe Identity`, `Arkhe ActionGate`, `Arkhe Evidence`, `AOS-EVENT-001`, `AOS-I20` |
 <!-- END: AL-PLANES -->
 
 ---
 
-## 3. Os 10 Subsistemas Normativos (`AL-SUB-01..AL-SUB-10`)
+## 5. Os 10 Subsistemas Normativos (`AL-SUB-01..AL-SUB-10`) e o Caminho Obrigatório de Execução
 
-Os 10 planos acima se concretizam arquiteturalmente em **10 subsistemas disjuntos e auditáveis**, cada um com fronteira explícita e status `IMPLEMENTATION=NOT_AUTHORIZED`:
+### 5.1 Catálogo dos 10 Subsistemas
+
+Os 10 planos concretizam-se arquiteturalmente em **10 subsistemas disjuntos e auditáveis (`AL-SUB-01..AL-SUB-10`)**, todos com status pré-implementação (`IMPLEMENTATION=NOT_AUTHORIZED`):
 
 <!-- BEGIN: AL-SUBSYSTEMS -->
-| ID | Subsistema | Plano Primário | Escopo Funcional Demarcado | Estado Atual |
-| --- | --- | --- | --- | --- |
-| `AL-SUB-01` | **Boot & Measurement Subsystem** | `P1` | Coordena cadeia de boot medida, verificação pré-montagem e entrega de evidências brutas ao verificador em espaço de usuário. | `NOT_AUTHORIZED` |
-| `AL-SUB-02` | **Kernel Substrate & Enforcement Hooks Subsystem** | `P2` | Gerencia integração não destrutiva com Linux LTS upstream e pontos de imposição (`LSM`, `Landlock`, `seccomp`, `cgroups v2`). | `NOT_AUTHORIZED` |
-| `AL-SUB-03` | **Immutable Rootfs & Storage Integrity Subsystem** | `P3` | Mantém sistema de arquivos raiz imutável, verificação de blocos/arquivos, partições A/B e separação de estado persistente. | `NOT_AUTHORIZED` |
-| `AL-SUB-04` | **Service Supervision & Sandbox Subsystem** | `P4` | Controla ciclo de vida de serviços do sistema sob privilégio mínimo, isolamento de namespaces e fronteiras IPC autenticadas. | `NOT_AUTHORIZED` |
-| `AL-SUB-05` | **Trust Authority & Policy Engine Subsystem** | `P5` | Executa autoridade de capacidades, validação de escopo e decisão *fail-closed* em espaço de usuário (`ATK-M01..M06`). | `NOT_AUTHORIZED` |
-| `AL-SUB-06` | **Evidence Ledger & Provenance Subsystem** | `P6` | Persiste intenções, resultados e provas de inclusão verificáveis offline via `arkhe-os-wormgraph` (`ATK-M07`, `ATK-M08`, `ATK-M11`). | `NOT_AUTHORIZED` |
-| `AL-SUB-07` | **Packaging, Signing & Reproducibility Subsystem** | `P7` | Governa empacotamento verificável, geração de SBOM, assinatura criptográfica e validação de reprodutibilidade de artefatos. | `NOT_IMPLEMENTED` |
-| `AL-SUB-08` | **Recovery, Rollback & Quarantine Subsystem** | `P8` | Opera quarentena, interrupção determinística, reconciliação pós-falha (`ATK-M09`, `ATK-M10`, `ATK-M12`) e rollback seguro. | `NOT_AUTHORIZED` |
-| `AL-SUB-09` | **Network & Egress Containment Subsystem** | `P4` | Impõe políticas restritivas de rede, filtro de egresso por padrão e isolamento de tráfego por perfil e variante. | `NOT_AUTHORIZED` |
-| `AL-SUB-10` | **Operator CLI, Diagnostics & Epistemic Telemetry Subsystem** | `P10` | Fornece ferramentas de administração, inspeção forense e exposição honesta de estados (`OBSERVED`, `VERIFIED`, `INDETERMINATE`). | `NOT_AUTHORIZED` |
+| ID | # | Subsistema | Plano(s) | Responsabilidade Normativa | Estado Atual |
+| --- | --- | --- | --- | --- | --- |
+| `AL-SUB-01` | 1 | `Arkhe Boot` | `P1`, `P2` | Medição e verificação da cadeia de inicialização até o espaço de usuário, preparando o terreno para `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` (`BOOT_CHAIN=NOT_IMPLEMENTED`). | `NOT_AUTHORIZED` |
+| `AL-SUB-02` | 2 | `Arkhe Kernel Policy` | `P3` | Perfil de segurança do kernel suportado pela base (`ARKHE-OS / LINUX-KERNEL-SUBSTRATE`) e política MAC única `SELinux enforcing` (sem AppArmor paralelo), `seccomp`, `Landlock` e parâmetros `sysctl` endurecidos. | `NOT_AUTHORIZED` |
+| `AL-SUB-03` | 3 | `Arkhe Identity` | `P5`, `P10` | Emissão, vínculo e verificação de identidade de principais (usuários, processos, serviços e agentes) mantendo estritamente `Identidade ≠ privilégio`. | `NOT_AUTHORIZED` |
+| `AL-SUB-04` | 4 | `Arkhe Authority` | `P5` | Resolução determinística de capabilities, delegações restritivas, janelas temporais e revogações alinhadas a `AOS-AUTH-001`, mantendo `Capacidade ≠ autoridade`. | `NOT_AUTHORIZED` |
+| `AL-SUB-05` | 5 | `Arkhe ActionGate` | `P6`, `P10` | Ponto único e obrigatório de mediação *fail-closed* antes de qualquer efeito colateral no sistema operacional ou externo, mantendo `Execução ≠ autorização`. | `NOT_AUTHORIZED` |
+| `AL-SUB-06` | 6 | `Arkhe Containment` | `P3`, `P4`, `P6`, `P9` | Isolamento de processos, *sandboxing*, contenção de rede/egresso por padrão, tetos de recursos, quarentena e interrupção emergencial determinística para workloads comuns e agentes cognitivos. | `NOT_AUTHORIZED` |
+| `AL-SUB-07` | 7 | `Arkhe Evidence` | `P1`, `P7`, `P10` | Registro estruturado e encadeado de decisões, execuções e `Effect Receipt` (`AOS-EFFECT-001`, `arkhe-os-wormgraph`), além da verificação de proveniência e SBOM. | `NOT_AUTHORIZED` |
+| `AL-SUB-08` | 8 | `Arkhe Update` | `P4`, `P7`, `P8` | Aquisição, verificação criptográfica, validação de proveniência/SBOM e aplicação atômica A/B de atualizações a partir de `packages.arkhe.computer` ou imagens `ARKHE-LINUX EDGE`. | `NOT_IMPLEMENTED` |
+| `AL-SUB-09` | 9 | `Arkhe Recovery` | `P2`, `P4`, `P8` | Fluxo independente de diagnóstico, rollback verificado e restauração do sistema operacional via `ARKHE-RECOVERY` (`AOS-RECOVERY-001`), sem dependência de `AGI.go Runtime`. | `NOT_AUTHORIZED` |
+| `AL-SUB-10` | 10 | `AGI.go Runtime` | `P9` | Runtime cognitivo opcional, isolado em contenção e estritamente subordinado ao caminho obrigatório de autorização (`AGI_RUNTIME=NOT_INTEGRATED`). | `NOT_AUTHORIZED` |
 <!-- END: AL-SUBSYSTEMS -->
 
----
+### 5.2 Caminho Obrigatório de Autorização e Efeito
 
-## 4. As 5 Variantes Oficiais (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`)
+Toda ação com efeito colateral no sistema operacional, na rede, no armazenamento persistente ou em recursos externos **deve** atravessar integralmente, sem saltos ou atalhos implícitos, o caminho canônico abaixo:
 
-Toda futura composição da distribuição `ARKHE-LINUX` deve pertencer exclusivamente a uma das **5 variantes fechadas** abaixo. Variantes alteram apenas o perfil de implantação e a superfície de serviços habilitados — **nunca** enfraquecem os invariantes do núcleo (`AL-I05`):
+```text
+Principal → Capability → Policy → ActionGate → Containment → Executor → Effect Receipt
+```
 
-<!-- BEGIN: AL-VARIANTS -->
-| Variante | Perfil de Implantação | Superfície e Capacidades Previstas | Restrição Normativa (*Fail-Closed*) | Estado Atual |
-| --- | --- | --- | --- | --- |
-| `DESKTOP` | Estação de trabalho verificável | Ambiente gráfico isolado, ferramentas CLI/TUI, verificação local de artefatos e transparência epistêmica para operadores humanos. | UI não possui autoridade operacional própria (`AL-I02`); sessão gráfica isolada do plano `P5`/`P6`. | `IMAGE_BUILD=NOT_AUTHORIZED` |
-| `SERVER` | Nó de servidor *headless* endurecido | Execução de serviços verificáveis sem pilha gráfica, contenção estrita de rede/egresso (`AL-SUB-09`) e auditoria contínua em `P6`. | Zero serviços de rede não autorizados; atualizações exclusivamente atômicas com rollback verificado. | `IMAGE_BUILD=NOT_AUTHORIZED` |
-| `WSL` | Variante futura para Windows Subsystem for Linux | Integração Linux controlada sobre WSL2 alinhada aos contratos `ARKHE-LINUX` sem assumir contenção adversarial do hipervisor guest. | Estritamente separada da baseline fechada `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`); `WSL2` nunca é declarado sandbox adversarial (`AL-I06`). | `IMAGE_BUILD=NOT_AUTHORIZED` |
-| `EDGE` | Perfil compacto para dispositivos de borda | Pegada reduzida de memória/disco, conjunto mínimo de serviços, verificação offline de integridade e atualização atômica tolerante a quedas. | Proibido remover verificação de integridade ou fallback de recuperação para reduzir tamanho de imagem. | `IMAGE_BUILD=NOT_AUTHORIZED` |
-| `ARKHE-RECOVERY` | Ambiente mínimo de recuperação e auditoria | Modo mínimo somente-leitura para diagnóstico, verificação offline de recibos, restauração de slot anterior e reconciliação `AOS-RECOVERY-001`. | Deve permanecer inicializável e funcional mesmo diante de falha dos planos `P5–P10` (`AL-I10`). | `IMAGE_BUILD=NOT_AUTHORIZED` |
-<!-- END: AL-VARIANTS -->
+- **Regra *fail-closed*:** qualquer ausência, expiração, revogação, ambiguidade ou falha de verificação em `Principal`, `Capability`, `Policy`, `ActionGate` ou `Containment` interrompe o fluxo antes de atingir o `Executor`, registrando a recusa em `Arkhe Evidence`.
+- **Regra de não-bypass:** nem `AGI.go Runtime`, nem interfaces de `P10`, nem serviços administrativos em `P4` podem invocar um `Executor` contornando `Arkhe ActionGate` ou omitindo a emissão de `Effect Receipt`.
 
 ---
 
-## 5. Os 12 Invariantes Arquiteturais (`AL-I01..AL-I12`)
+## 6. Os 12 Invariantes Normativos (`AL-I01..AL-I12`)
 
 Todos os **12 invariantes** abaixo são obrigatórios e verificáveis em modo *fail-closed* sobre a arquitetura da distribuição `ARKHE-LINUX`:
 
 <!-- BEGIN: AL-INVARIANTS -->
 | ID | Nome do Invariante | Regra Normativa Verificável (*Fail-Closed*) |
 | --- | --- | --- |
-| `AL-I01` | **Substrato Linux LTS oficial não destrutivo** | A distribuição adota exclusivamente `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` sobre base Linux LTS modular sem fork destrutivo, respeitando `ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1` e a regra terminológica `§2.4`. |
-| `AL-I02` | **Autoridade em espaço de usuário sem privilégio implícito de UI** | O Arkhe Trust Layer (`ATK-M01..M12`) permanece em espaço de usuário (`P5`); interfaces gráficas, CLI, TUI ou perfis de variante apenas apresentam decisões do núcleo e nunca concedem autoridade operacional implícita. |
-| `AL-I03` | **Imutabilidade e integridade verificada da base** | A raiz do sistema operacional é somente-leitura e verificada por integridade (`P3`), com separação estrita entre base imutável, configuração e estado persistente, exigindo atualizações atômicas reversíveis. |
-| `AL-I04` | **Operação *fail-closed* universal** | Qualquer falha de integridade de boot, verificação de pacote, política ausente, revogação expirada ou estado `INDETERMINATE` bloqueia a execução de efeitos ou transita para `ARKHE-RECOVERY`. |
-| `AL-I05` | **Paridade de núcleo entre as 5 variantes** | As variantes `DESKTOP`, `SERVER`, `WSL`, `EDGE` e `ARKHE-RECOVERY` compartilham os mesmos invariantes de confiança, autoridade e evidência; nenhuma variante pode desabilitar verificações centrais silenciosamente. |
-| `AL-I06` | **Separação estrita da baseline WSL `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`)** | A variante futura `ARKHE-LINUX` `WSL` permanece completamente segregada da baseline operacional fechada `ARKHE-WIN11-WSL2-E1-001` (`Ubuntu 24.04.5 LTS`, loop `NXocXGO8Ww4`) e preserva a declaração de que `WSL2` não é sandbox adversarial. |
-| `AL-I07` | **Proibição de artefatos de build, `.config` ou ISO prematuros** | Enquanto vigorarem `IMPLEMENTATION=NOT_AUTHORIZED`, `BUILD_PIPELINE=NOT_IMPLEMENTED`, `KERNEL_CONFIG=NOT_GENERATED` e `BOOTABLE_ISO=NOT_IMPLEMENTED`, é proibido introduzir pipeline de build de distro, `.config` de kernel ou reivindicar geração de ISO bootável. |
-| `AL-I08` | **Cadeia de suprimentos verificável e builds reproduzíveis** | Toda futura imagem ou pacote exige código-fonte rastreável, dependências fixadas, SBOM verificável, assinatura criptográfica e reprodutibilidade bit-a-bit antes de qualquer promoção. |
-| `AL-I09` | **Neutralidade de plataforma, hardware e base upstream** | Hardware concreto, TPM/TEE, índices de PCR, chaves de produção e escolha definitiva da base upstream permanecem abertos (`HARDWARE_TARGET=NOT_SELECTED`); decisões históricas de `RFC-0001` (como Debian 13) não estão congeladas. |
-| `AL-I10` | **Preservação absoluta de recuperação e rollback** | O plano `P8` e a variante `ARKHE-RECOVERY` devem permanecer alcançáveis e íntegros para rollback atômico e reconciliação `AOS-RECOVERY-001`, sem dependência de serviços dos planos superiores. |
-| `AL-I11` | **Honestidade epistêmica e veracidade de `arkhe-iso` (`AOS-I20`)** | Toda documentação operacional e arquitetural deve refletir o estado real do repositório: `crates/arkhe-iso/src/builder.rs` escreve apenas um volume ISO 9660 mínimo não-bootável, sendo proibida qualquer alegação contrária. |
-| `AL-I12` | **Governança *fail-closed* das 12 travas e 10 bloqueios** | Nenhuma das 12 travas de não-autorização (`AL-L01..AL-L12`) pode ser removida ou relaxada sem o fechamento formal e auditável dos 10 bloqueios (`AL-B01..AL-B10`) e atualização sincronizada dos testes consumidores. |
+| `AL-I01` | **Independência operacional da AGI e substrato Linux LTS oficial** | O sistema operacional não depende de `AGI.go Runtime` para inicializar, permanecer seguro, impor políticas, atualizar ou se recuperar, e adota exclusivamente `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` sobre base Linux LTS modular sem fork destrutivo (`§2.4`). |
+| `AL-I02` | **Separação constitucional absoluta sem privilégio implícito de UI** | Preserva literalmente `Capacidade ≠ autoridade`, `Identidade ≠ privilégio` e `Execução ≠ autorização` em todos os planos `P1–P10`; interfaces gráficas, CLI ou TUI apenas apresentam decisões do núcleo e nunca concedem autoridade operacional implícita. |
+| `AL-I03` | **Caminho obrigatório sem bypass e imutabilidade da base** | Todo efeito colateral atravessa integralmente `Principal → Capability → Policy → ActionGate → Containment → Executor → Effect Receipt`, e a raiz do sistema operacional permanece somente-leitura e verificada por integridade com atualizações atômicas reversíveis. |
+| `AL-I04` | **Política MAC única (`SELinux enforcing`) e operação *fail-closed*** | A distribuição adota `SELinux enforcing` como política MAC única (condicionada à homologação prévia da política), sendo estritamente proibido ativar AppArmor em paralelo; qualquer falha de integridade, política ou estado `INDETERMINATE` falha fechado. |
+| `AL-I05` | **Kernel suportado sem fork inicial e paridade de núcleo entre variantes** | A distribuição utiliza o kernel suportado pela base proposta (`Ubuntu 26.04 LTS`) sem fork inicial, e as 5 variantes (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`) compartilham os mesmos invariantes de confiança, autoridade e evidência. |
+| `AL-I06` | **Integridade de boot e separação estrita da baseline WSL (`NXocXGO8Ww4`)** | A transição de `P1 Hardware` e `P2 Integridade de boot` exige verificação explícita (`ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`); a variante futura `ARKHE-LINUX WSL` permanece segregada da baseline fechada `Ubuntu 24.04.5 LTS` (`ARKHE-WIN11-WSL2-E1-001`, `NXocXGO8Ww4`), preservando que `WSL2` não é sandbox adversarial. |
+| `AL-I07` | **Contenção obrigatória e proibição de artefatos prematuros** | Nenhum executor privilegiado ou instância de `AGI.go Runtime` opera fora de `Arkhe Containment`; enquanto vigorarem `IMPLEMENTATION=NOT_AUTHORIZED`, `BUILD_PIPELINE=NOT_IMPLEMENTED`, `KERNEL_CONFIG=NOT_GENERATED` e `BOOTABLE_ISO=NOT_IMPLEMENTED`, é proibido introduzir `.config`, pipeline de build ou reivindicar ISO bootável. |
+| `AL-I08` | **Evidência encadeada, reprodutibilidade e cadeia de suprimentos verificável** | Toda decisão relevante de `Arkhe ActionGate` e toda execução efetivada gera `Effect Receipt` persistido em `Arkhe Evidence` (`AOS-EFFECT-001`); toda futura imagem ou pacote exige build reproduzível verificado, SBOM (`SPDX`/`CycloneDX`) e proveniência criptograficamente assinada em `packages.arkhe.computer`. |
+| `AL-I09` | **Neutralidade de hardware, base upstream e atualizações assinadas** | Hardware concreto, TPM/TEE e escolha definitiva da base permanecem abertos (`HARDWARE_TARGET=NOT_SELECTED`, `BASE_DISTRIBUTION=PROPOSED`); decisões históricas de `RFC-0001` (como Debian 13) não estão congeladas, e `Arkhe Update` aceita apenas artefatos assinados com proteção contra *downgrade*. |
+| `AL-I10` | **Preservação absoluta de recuperação (`ARKHE-RECOVERY`) e rollback** | O plano `P8` e a variante `ARKHE-RECOVERY` permanecem alcançáveis, verificáveis e íntegros para rollback atômico e reconciliação `AOS-RECOVERY-001`, mesmo diante de falha completa do sistema principal ou ausência de `AGI.go Runtime`. |
+| `AL-I11` | **Fronteiras de variantes/Android e honestidade epistêmica de `arkhe-iso` (`AOS-I20`)** | `Yocto/OpenEmbedded` permanece exclusivo para `ARKHE-LINUX EDGE`, Android permanece como projeto de integração separado, a baseline WSL `Ubuntu 24.04.5 LTS` não é substituída e `crates/arkhe-iso/src/builder.rs` é documentado honestamente como gerador apenas de volume ISO 9660 mínimo não-bootável. |
+| `AL-I12` | **Governança *fail-closed* das travas de não-autorização e 10 bloqueios** | Nenhuma das 12 travas de não-autorização (`AL-L01..AL-L12` nem `ARCHITECTURE=SPECIFIED_DRAFT`..`FREEZE=NOT_AUTHORIZED`) pode ser removida ou relaxada sem o fechamento formal e auditável dos 10 bloqueios (`AL-B01..AL-B10`) e atualização sincronizada dos testes consumidores. |
 <!-- END: AL-INVARIANTS -->
 
 ---
 
-## 6. Modelo de Ameaças — As 14 Ameaças (`AL-T01..AL-T14`)
+## 7. Modelo de Ameaças — 14 Vetores (`AL-T01..AL-T14`)
 
-O modelo de ameaças abaixo mapeia as **14 ameaças primárias** sobre a superfície da distribuição `ARKHE-LINUX` segundo STRIDE:
+A tabela abaixo enumera os **14 vetores de ameaça** priorizados para a distribuição `ARKHE-LINUX` segundo STRIDE e suas mitigações arquiteturais obrigatórias:
 
 <!-- BEGIN: AL-THREATS -->
-| ID | Categoria STRIDE | Vetor de Ataque / Ameaça | Planos Afetados | Mitigação Normativa e Controle *Fail-Closed* |
+| ID | Categoria STRIDE | Vetor de Ameaça | Superfície / Planos | Mitigação Arquitetural Obrigatória (*Fail-Closed*) |
 | --- | --- | --- | --- | --- |
-| `AL-T01` | Tampering | Adulteração da cadeia de boot, bootloader, kernel ou `initramfs` antes da montagem do sistema raiz. | `P1`, `P2` | Medição e verificação de boot em `P1` (`AOS-BOOT-001`) com bloqueio ou entrada em `ARKHE-RECOVERY` (`AL-I04`, `AL-I10`). |
-| `AL-T02` | Tampering | Modificação persistente do sistema de arquivos raiz (`/usr` ou binários base) em disco ou em tempo de execução. | `P3` | Raiz imutável somente-leitura com verificação criptográfica de integridade (`AL-I03`, `AL-SUB-03`). |
-| `AL-T03` | Spoofing / Tampering | Injeção de pacote adulterado, dependência não fixada ou artefato sem procedência na cadeia de build. | `P7` | Builds reproduzíveis, SBOM, assinaturas verificadas e política de origem estrita (`AL-I08`, `AL-B04`, `AL-B06`). |
-| `AL-T04` | Spoofing | Uso indevido ou engano operacional tratando o volume ISO 9660 não-bootável de `arkhe-iso` como mídia oficial inicializável. | `P7`, `P10` | Correção epistêmica explícita em `docs/PC_INSTALLATION.md`, trava `BOOTABLE_ISO=NOT_IMPLEMENTED` e validação em teste consumidor (`AL-I11`). |
-| `AL-T05` | Elevation of Privilege | Escalação de privilégio a partir de componente de UI (`DESKTOP`/CLI/TUI) para autoridade operacional sem decisão de `P5`. | `P5`, `P10` | Separação estrita entre apresentação (`P10`) e autoridade (`P5`), exigindo decisão explícita `AOS-AUTH-001` (`AL-I02`). |
-| `AL-T06` | Elevation of Privilege | Falsa premissa de isolamento adversarial na variante `WSL` ou contaminação cruzada com a baseline `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`). | `P9` | Segregação explícita entre `ARKHE-LINUX` `WSL` e `ARKHE-WIN11-WSL2-E1-001`, mantendo que `WSL2` não é sandbox adversarial (`AL-I06`). |
-| `AL-T07` | Tampering / Repudiation | Ataque de downgrade (rollback malicioso) forçando o sistema a inicializar versão antiga com vulnerabilidades conhecidas. | `P1`, `P3`, `P8` | Controle de versão monotônica e validação de metadados assinados de atualização A/B antes da ativação (`AL-I03`, `AL-B09`). |
-| `AL-T08` | Denial of Service | Corrupção ou bloqueio do ambiente de recuperação (`ARKHE-RECOVERY`), impedindo diagnóstico ou restauração após falha. | `P8`, `P9` | Isolamento estrutural da variante `ARKHE-RECOVERY` sem dependência de serviços de `P5–P10` (`AL-I10`). |
-| `AL-T09` | Information Disclosure | Exfiltração de dados ou comunicação não autorizada a partir de serviços em variantes `SERVER` ou `EDGE`. | `P4`, `P9` | Política de rede e egresso negado por padrão em `AL-SUB-09` (`AOS-NET-001`, `AOS-EGRESS-001`). |
-| `AL-T10` | Elevation of Privilege | Escape de serviço sandboxed ou abuso de canal IPC não autenticado entre daemons do sistema. | `P2`, `P4` | Sandboxing de unidades, `seccomp`, `Landlock`, *namespaces* e mediação de IPC (`AOS-IPC-001`, `AL-SUB-04`). |
-| `AL-T11` | Repudiation / Tampering | Adulteração ou truncamento do ledger de evidências e proveniência (`P6`) para ocultar efeitos executados. | `P6` | Ledger *append-only* com provas MMR e verificação offline sobre `arkhe-os-wormgraph` (`AOS-EFFECT-001`, `AOS-EVIDENCE-001`). |
-| `AL-T12` | Tampering | Drift de configuração entre variantes (`DESKTOP`, `SERVER`, `WSL`, `EDGE`, `ARKHE-RECOVERY`) enfraquecendo controles de núcleo. | `P9` | Matriz fechada de variantes com paridade obrigatória de invariantes de núcleo (`AL-I05`, `AL-B07`). |
-| `AL-T13` | Spoofing / Tampering | Congelamento prematuro de base upstream ou hardware (`RFC-0001` / Debian 13) sem fechamento de pré-requisitos formais. | `P1`, `P2`, `P7` | Superação explícita de `RFC-0001`, neutralidade de plataforma (`AL-I09`) e trava `HARDWARE_TARGET=NOT_SELECTED`. |
-| `AL-T14` | Repudiation | Remoção silenciosa de travas epistêmicas (`IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`) ou alegação prematura de homologação. | `P10` | Teste consumidor *fail-closed* validando literalmente as 12 travas, os 10 bloqueios e proibindo alegações prematuras (`AL-I12`). |
+| `AL-T01` | Tampering | **Adulteração da cadeia de boot (*bootkit* / kernel / `initramfs` modificado)** | `P1`, `P2` (`Arkhe Boot`) | Verificação criptográfica e medição contínua especificadas em `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` (`AOS-BOOT-001`), recusa *fail-closed* e fallback controlado para `ARKHE-RECOVERY`. |
+| `AL-T02` | Tampering | **Conflito de MAC (AppArmor paralelo / SELinux permissivo) ou adulteração da raiz** | `P3`, `P4` (`Arkhe Kernel Policy`) | Imposição de `SELinux enforcing` como política MAC única (após homologação), proibição estrita de AppArmor em paralelo e raiz imutável somente-leitura verificada (`AL-I03`, `AL-I04`). |
+| `AL-T03` | Elevation of Privilege | **Escalação de privilégio a partir de identidade autenticada** | `P5` (`Arkhe Identity`, `Arkhe Authority`) | Aplicação estrita de `Identidade ≠ privilégio`, capabilities mínimas com escopo fechado, delegação somente restritiva e revogação monotônica (`AOS-AUTH-001`). |
+| `AL-T04` | Spoofing / Bypass | **Bypass do `Arkhe ActionGate` ou uso enganoso de `arkhe-iso` como mídia bootável** | `P4`, `P6`, `P7`, `P10` | Interposição obrigatória do caminho `Principal → Capability → Policy → ActionGate → Containment → Executor → Effect Receipt` e correção epistêmica de `docs/PC_INSTALLATION.md` com `BOOTABLE_ISO=NOT_IMPLEMENTED` (`AL-I11`). |
+| `AL-T05` | Elevation of Privilege | **Abuso de capacidade cognitiva, sequestro de `AGI.go Runtime` ou privilégio implícito de UI** | `P5`, `P9`, `P10` (`AGI.go Runtime`, `Arkhe Containment`) | Separação `Capacidade ≠ autoridade`, execução estritamente contida sem privilégio implícito, separação entre apresentação (`P10`) e autoridade (`P5`), e independência total do SO frente à AGI (`AL-I01`, `AL-I02`). |
+| `AL-T06` | Elevation of Privilege | **Escape de contenção, abuso de IPC ou movimento lateral entre workloads** | `P3`, `P4`, `P6` (`Arkhe Containment`) | Defesa em profundidade combinando `SELinux enforcing`, `namespaces`, `cgroups v2`, `seccomp`, `Landlock` e mediação de rede/IPC (`AOS-IPC-001`, `AOS-EGRESS-001`). |
+| `AL-T07` | Spoofing / Tampering | **Comprometimento da cadeia de suprimentos de pacotes `.deb` ou imagens** | `P4`, `P7` (`packages.arkhe.computer`, `Arkhe Update`) | Assinatura criptográfica obrigatória de pacotes e metadados, SBOM (`SPDX`/`CycloneDX`), proveniência assinada e build reproduzível verificado antes de promoção (`AL-I08`). |
+| `AL-T08` | Tampering / Repudiation | **Ataque de *downgrade* ou atualização parcial corrompida** | `P1`, `P8` (`Arkhe Update`) | Verificação monotônica de versão/época, aplicação atômica A/B com verificação prévia de integridade e rollback automático em falha de inicialização. |
+| `AL-T09` | Repudiation / Tampering | **Adulteração, truncamento ou supressão de evidências e recibos** | `P7` (`Arkhe Evidence`) | Ledger *append-only* (`arkhe-os-wormgraph`, MMR) com encadeamento criptográfico de `Effect Receipt` (`AOS-EFFECT-001`), proteção por política MAC e recusa *fail-closed* sob falha de registro (`AL-I08`). |
+| `AL-T10` | Denial of Service | **Indisponibilidade ou sabotagem do ambiente de recuperação (`ARKHE-RECOVERY`)** | `P2`, `P8` (`Arkhe Recovery`, `ARKHE-RECOVERY`) | Isolamento estrutural da variante `ARKHE-RECOVERY`, independência completa de `AGI.go Runtime` e verificação de integridade própria antes da execução (`AL-I10`). |
+| `AL-T11` | Elevation of Privilege | **Confusão de fronteira de confiança sob WSL ou contaminação de `NXocXGO8Ww4`** | `P4`, `P10` (`ARKHE-LINUX WSL`) | Declaração explícita de que `WSL2` não é sandbox adversarial, proibição de reivindicar atestação de boot físico sob WSL e segregação total da baseline `Ubuntu 24.04.5 LTS` (`ARKHE-WIN11-WSL2-E1-001`). |
+| `AL-T12` | Tampering | **Divergência não governada entre variantes ou builds embarcados (`Yocto/OpenEmbedded`)** | `P4`, `P7` (`ARKHE-LINUX EDGE`) | Restrição de `Yocto/OpenEmbedded` exclusivamente à variante `ARKHE-LINUX EDGE`, receitas fixadas por hash, SBOM completo e paridade estrita dos invariantes `AL-I01..AL-I12` entre as 5 variantes (`AL-I05`). |
+| `AL-T13` | Denial of Service / Tampering | **Exaustão de recursos (DoS) ou congelamento prematuro de base/hardware (`RFC-0001`)** | `P1`, `P3`, `P4`, `P6` (`systemd`, `Arkhe Containment`) | Cotas rígidas via `cgroups v2` e `systemd` com recusa *fail-closed*, superação formal de `RFC-0001` e manutenção de `HARDWARE_TARGET=NOT_SELECTED` (`AL-I09`). |
+| `AL-T14` | Repudiation | **Falsa homologação, remoção silenciosa de travas ou implementação prematura** | Governança (`P7`, `P10`) | Manutenção literal das travas de não-autorização (`AL-L01..AL-L12`), bloqueios `AL-B01..AL-B10` e testes consumidores automatizados *fail-closed* que rejeitam promoção sem evidência (`AL-I12`). |
 <!-- END: AL-THREATS -->
 
 ---
 
-## 7. Os 10 Bloqueios Explícitos para Promoção (`AL-B01..AL-B10`)
+## 8. Política de Construção Reproduzível e Cadeia de Suprimentos
 
-Nenhuma trava de não-autorização (`AL-L01..AL-L12`) pode ser levantada antes do fechamento auditável e verificável de todos os **10 bloqueios** abaixo:
+A política de construção da distribuição Arkhe Linux estabelece requisitos rigorosos que **devem** ser satisfeitos antes que `BUILD_PIPELINE`, `REPRODUCIBLE_BUILD` ou `SBOM` possam mudar de estado:
+
+1. **Determinismo e reprodutibilidade verificável:** todo pacote `.deb` publicado em `packages.arkhe.computer` e toda imagem gerada para `ARKHE-LINUX EDGE` via `Yocto/OpenEmbedded` devem ser construídos em ambiente isolado com entradas fixadas por digest criptográfico, *timestamps* normalizados (`SOURCE_DATE_EPOCH`) e verificação independente de reprodutibilidade bit-a-bit (ou diff estrutural formalmente justificado e assinado quando aplicável).
+2. **SBOM obrigatório (`SPDX` e `CycloneDX`):** toda entrega compilada deve emitir inventário completo de componentes, dependências transitivas, versões e licenças nos formatos padronizados **`SPDX`** e **`CycloneDX`**.
+3. **Assinaturas e proveniência verificável:** artefatos, índices de repositório `APT/DPKG`, imagens `ARKHE-LINUX EDGE` e metadados de build exigem assinatura criptográfica verificável com chaves sob custódia formal e registro de proveniência auditável vinculando código-fonte, toolchain, parâmetros de build e resultado.
+4. **Estado atual estrito (*fail-closed*):** nenhum pipeline de build, imagem ISO, instalador, `.config` ou SBOM foi construído nesta fase; vigoram integralmente `BUILD_PIPELINE=NOT_IMPLEMENTED`, `REPRODUCIBLE_BUILD=NOT_VERIFIED`, `SBOM=NOT_GENERATED`, `KERNEL_CONFIG=NOT_GENERATED` e `BOOTABLE_ISO=NOT_IMPLEMENTED`.
+
+---
+
+## 9. Fases `F0–F6` e Próximo Documento Recomendado
+
+A evolução da distribuição Arkhe Linux obedece a **7 fases sequenciais (`F0` até `F6`)** com portões *fail-closed* entre cada transição:
+
+| Fase | Nome da Fase | Escopo Objetivo | Critério de Saída (Portão *Fail-Closed*) |
+| --- | --- | --- | --- |
+| `F0` | **Arquitetura e fronteiras normativas** | Especificação da arquitetura da distribuição (`ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`), matriz de hardware inicial (`x86_64`, futura `ARM64`, pesquisa `RISC-V`) e delimitação de variantes. | Revisão formal da arquitetura e fechamento da matriz de hardware alvo. |
+| `F1` | **Contratos de integridade de boot e política MAC** | Especificação de `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`, especificação da política única `SELinux enforcing` (sem AppArmor) e contratos de fronteira com `AOS-AUTH-001` / `AOS-EFFECT-001`. | Contratos aprovados com testes consumidores *fail-closed* e ausência de lacunas de ameaça críticas. |
+| `F2` | **Pipeline reproduzível, empacotamento e cadeia de suprimentos** | Definição e validação de infraestrutura `.deb` (`APT/DPKG`), repositório `packages.arkhe.computer`, geração automatizada de SBOM (`SPDX`/`CycloneDX`) e proveniência assinada. | Evidência independente de build reproduzível e verificação completa de assinaturas e SBOM. |
+| `F3` | **Núcleo de governança Arkhe no espaço de usuário** | Integração controlada de `Arkhe Identity`, `Arkhe Authority`, `Arkhe ActionGate`, `Arkhe Containment` e `Arkhe Evidence` sobre o sistema base `Ubuntu 26.04 LTS` + `systemd`. | Validação integral do caminho `Principal → Capability → Policy → ActionGate → Containment → Executor → Effect Receipt` sem bypass. |
+| `F4` | **Atualização atômica, recuperação e variantes** | Implementação e teste de `Arkhe Update`, `Arkhe Recovery`, `ARKHE-RECOVERY` e materialização controlada das variantes (`DESKTOP`, `SERVER`, `WSL`, `EDGE` com `Yocto/OpenEmbedded`). | Testes adversariais de atualização, rollback e recuperação sem dependência da AGI aprovados. |
+| `F5` | **Integração isolada do `AGI.go Runtime`** | Integração opcional e estritamente contida do plano `P9` (`AGI.go Runtime`), provando que a remoção ou quarentena da AGI não afeta boot, segurança ou recuperação. | Evidência empírica de contenção *fail-closed* e preservação de `AL-I01..AL-I12`. |
+| `F6` | **Homologação de segurança e freeze controlado** | Auditoria independente de segurança, verificação completa dos 14 vetores `AL-T01..AL-T14`, fechamento de todos os bloqueios `AL-B01..AL-B10` e decisão formal de freeze. | Emissão de relatório de homologação verificável autorizando a remoção controlada das travas de não-autorização. |
+
+### 9.1 Próximo Documento Recomendado
+
+- Após fechar esta arquitetura (`ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`) e a matriz de hardware alvo, o **próximo documento recomendado** é obrigatoriamente **`ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`**, responsável por formalizar a cadeia de inicialização, medições, verificação de integridade e critérios *fail-closed* dos planos `P1` e `P2`.
+
+---
+
+## 10. Os 10 Bloqueios Explícitos para Promoção (`AL-B01..AL-B10`)
+
+Enquanto qualquer um dos **10 bloqueios explícitos** abaixo permanecer aberto (`BLOCKED`), é estritamente proibido autorizar implementação operacional (`IMPLEMENTATION=NOT_AUTHORIZED`) ou congelamento de baseline (`FREEZE=NOT_AUTHORIZED`):
 
 <!-- BEGIN: AL-BLOCKERS -->
 | ID | Bloqueio para Promoção | Critério Objetivo de Fechamento | Dependências | Status |
 | --- | --- | --- | --- | --- |
-| `AL-B01` | Seleção e ADR formal da base upstream da distribuição | Publicar ADR versionado selecionando base upstream e política de ciclo de vida/CVE, superando definitivamente escolhas históricas de `RFC-0001`. | `AL-I09`, `KDOC-01` | `BLOCKED` |
-| `AL-B02` | Fechamento dos 16 documentos pré-implementação do substrato de kernel | Concluir e aprovar `KDOC-01..KDOC-16` e decisões `AK-PD-01..AK-PD-15` em `ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1`. | `P2`, `AL-I01` | `BLOCKED` |
-| `AL-B03` | Especificação fechada de boot, hardware de referência e raiz de confiança | Definir perfil de firmware, hardware alvo e protocolo de medição sem violar `AOS-HW-001` e `AOS-BOOT-001`. | `P1`, `AL-L08` | `BLOCKED` |
-| `AL-B04` | Especificação e validação do pipeline de build reproduzível | Definir toolchain fixada, `SOURCE_DATE_EPOCH`, geração de SBOM e verificação bit-a-bit antes de destravar `BUILD_PIPELINE=NOT_IMPLEMENTED`. | `P7`, `AL-I08` | `BLOCKED` |
-| `AL-B05` | Especificação e validação do construtor de mídia ISO/imagem bootável | Definir arquitetura real de geração de imagem bootável separada do volume ISO 9660 mínimo de `crates/arkhe-iso/src/builder.rs`. | `P7`, `AL-L05`, `AL-I11` | `BLOCKED` |
-| `AL-B06` | Política de assinatura de pacotes, chaves e transparência | Fechar hierarquia de chaves, rotação, revogação e verificação offline de pacotes e metadados antes de `PACKAGE_REPO`. | `P7`, `AOS-AUTH-001` | `BLOCKED` |
-| `AL-B07` | Perfis de endurecimento e testes de paridade das 5 variantes | Especificar matriz de serviços permitidos/proibidos e testes negativos para `DESKTOP`, `SERVER`, `WSL`, `EDGE` e `ARKHE-RECOVERY`. | `P9`, `AL-I05` | `BLOCKED` |
-| `AL-B08` | Contrato de fronteira da variante `WSL` e não-colisão com `NXocXGO8Ww4` | Formalizar isolamento entre a futura variante `ARKHE-LINUX` `WSL` e a baseline operacional fechada `Ubuntu 24.04.5 LTS` (`ARKHE-WIN11-WSL2-E1-001`). | `P9`, `AL-I06` | `BLOCKED` |
-| `AL-B09` | Especificação de atualização atômica A/B, anti-downgrade e `ARKHE-RECOVERY` | Validar máquina de estados de atualização, rollback determinístico e recuperabilidade offline sob `AOS-RECOVERY-001`. | `P3`, `P8`, `AL-I10` | `BLOCKED` |
-| `AL-B10` | Suíte de homologação e reprodução independente (`G11–G12`) | Executar testes operacionais completos com evidência reproduzível e relatório independente sob disciplina `AOS-I20`. | `AL-B01..AL-B09`, Gates `G0–G12` | `BLOCKED` |
+| `AL-B01` | **Matriz de hardware, arquiteturas e ADR da base upstream não fechados** | Formalizar requisitos mínimos de hardware (`x86_64`, futura `ARM64`, pesquisa `RISC-V`, TPM, IOMMU, UEFI) e publicar ADR versionado sobre `Ubuntu 26.04 LTS`, superando definitivamente escolhas históricas de `RFC-0001`. | `AL-I09`, `KDOC-01` | `BLOCKED` |
+| `AL-B02` | **Contrato de integridade de boot e documentos pré-implementação do kernel não concluídos** | Aprovar `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` cobrindo `P1`, `P2` e transição para `ARKHE-RECOVERY`, e concluir `KDOC-01..KDOC-16` / `AK-PD-01..AK-PD-15`. | `P1`, `P2`, `AL-I01` | `BLOCKED` |
+| `AL-B03` | **Base `Ubuntu 26.04 LTS`, linha de kernel e raiz de confiança não congeladas** | Congelar formalmente versão exata, política de suporte do kernel sem fork inicial (`KERNEL_BASELINE=NOT_FROZEN`) e perfil de firmware/medição (`AOS-HW-001`, `AOS-BOOT-001`). | `P1`, `P3`, `AL-L08` | `BLOCKED` |
+| `AL-B04` | **Política MAC `SELinux enforcing` e pipeline de build reproduzível não homologados** | Homologar integralmente a política única `SELinux enforcing` (com AppArmor desativado) e validar toolchain fixada, `SOURCE_DATE_EPOCH` e build reproduzível bit-a-bit antes de destravar `BUILD_PIPELINE=NOT_IMPLEMENTED`. | `P3`, `P7`, `AL-I04`, `AL-I08` | `BLOCKED` |
+| `AL-B05` | **Governança Arkhe no SO e construtor real de mídia ISO/imagem bootável não validados** | Fechar contratos e integração de `Arkhe Identity`, `Arkhe Authority`, `Arkhe ActionGate`, `Arkhe Containment` e `Arkhe Evidence` (`ARKHE_GOVERNANCE=NOT_IMPLEMENTED`) e especificar geração real de imagem bootável separada do volume ISO 9660 mínimo de `crates/arkhe-iso/src/builder.rs`. | `P5`, `P6`, `P7`, `AL-L05`, `AL-I11` | `BLOCKED` |
+| `AL-B06` | **Repositório `packages.arkhe.computer`, chaves de assinatura e trilha `EDGE` não implantados** | Fechar hierarquia de chaves, rotação/revogação, infraestrutura `.deb` (`APT/DPKG`) e trilha `Yocto/OpenEmbedded` exclusiva para `ARKHE-LINUX EDGE` (`PACKAGE_REPO=NOT_PROVISIONED`). | `P7`, `AOS-AUTH-001` | `BLOCKED` |
+| `AL-B07` | **SBOM (`SPDX`/`CycloneDX`), proveniência assinada e paridade das 5 variantes não verificados** | Gerar e verificar independentemente SBOM completo nos dois formatos, assinaturas de proveniência (`SBOM=NOT_GENERATED`, `REPRODUCIBLE_BUILD=NOT_VERIFIED`) e testes de paridade para `DESKTOP`, `SERVER`, `WSL`, `EDGE` e `ARKHE-RECOVERY`. | `P7`, `P9`, `AL-I05` | `BLOCKED` |
+| `AL-B08` | **Fronteira da variante `WSL` (`NXocXGO8Ww4`) e mecanismo de atualização/recovery não validados** | Formalizar isolamento entre `ARKHE-LINUX WSL` e a baseline `Ubuntu 24.04.5 LTS` (`ARKHE-WIN11-WSL2-E1-001`) e demonstrar atualização assinada, anti-downgrade, rollback automático e `ARKHE-RECOVERY` sem dependência da AGI. | `P8`, `P9`, `AL-I06`, `AL-I10` | `BLOCKED` |
+| `AL-B09` | **Isolamento de `AGI.go Runtime` e máquina de estados A/B não verificados empiricamente** | Executar testes adversariais comprovando operação segura e recuperação com `AGI.go Runtime` ausente ou em quarentena (`AGI_RUNTIME=NOT_INTEGRATED`) e validação da máquina de estados A/B sob `AOS-RECOVERY-001`. | `P3`, `P8`, `P9`, `AL-I01`, `AL-I10` | `BLOCKED` |
+| `AL-B10` | **Homologação independente de segurança e reprodução (`G11–G12`) não estabelecidas** | Concluir auditoria independente sobre os 14 vetores `AL-T01..AL-T14`, validação completa dos 12 invariantes `AL-I01..AL-I12` e relatório reproduzível sob `AOS-I20` (`SECURITY_HOMOLOGATION=NOT_ESTABLISHED`, `HOMOLOGATION=NOT_ESTABLISHED`). | `AL-B01..AL-B09`, Gates `G0–G12` | `BLOCKED` |
 <!-- END: AL-BLOCKERS -->
 
 ---
 
-## 8. Separação Estrita da Baseline WSL `Ubuntu 24.04.5 LTS` (`NXocXGO8Ww4`)
+## 11. Reconciliação Documental Obrigatória (`RFC-0001`, `PC_INSTALLATION.md` e Auditoria Baseline `rafael-arkhe/arkhe-os@be35fb4`)
 
-Para preservar a disciplina de Fonte Única da Verdade (SSOT) e evitar colisão entre trilhas paralelas em `rafael-arkhe/arkhe-os`:
+A auditoria baseline registrada em `rafael-arkhe/arkhe-os@be35fb4` (e refletida no manifesto auxiliar `docs/contracts/arkhe-linux-baseline-status-v0.1.json`) identificou duas divergências documentais que ficam formalmente reconciliadas por este contrato sem flexibilizar nenhuma trava de não-autorização:
 
-1. **Baseline Operacional Fechada (`NXocXGO8Ww4`):** o loop `NXocXGO8Ww4` (documentado em `docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md`) especifica o ambiente alvo fechado **`ARKHE-WIN11-WSL2-E1-001`** sobre **Windows 11 + WSL2** utilizando a imagem guest **`Ubuntu 24.04.5 LTS` (Noble Numbat)**.
-2. **Variante Futura `ARKHE-LINUX` (`WSL`):** a variante `WSL` definida na Seção 4 deste documento é uma **proposta arquitetural futura** (`IMPLEMENTATION=NOT_AUTHORIZED`, `IMAGE_BUILD=NOT_AUTHORIZED`) para empacotamento da distribuição `ARKHE-LINUX` em ambiente WSL2.
-3. **Regra de Não-Colisão:** este documento **não substitui, não altera e não invalida** a baseline `Ubuntu 24.04.5 LTS` de `NXocXGO8Ww4` (`ARKHE-WIN11-WSL2-E1-001`), nem permite misturar artefatos, manifestos de binários ou políticas entre as duas frentes.
-4. **Limite Epistêmico Compartilhado:** em ambas as frentes, **`WSL2` não é sandbox adversarial** contra workloads maliciosos ou código hostil; qualquer política de contenção deve assumir esse limite explicitamente (`AL-I06`).
-
----
-
-## 9. Reconciliação Documental Obrigatória (`RFC-0001` e `PC_INSTALLATION.md`)
-
-A auditoria baseline em `rafael-arkhe/arkhe-os` identificou duas divergências documentais que ficam formalmente reconciliadas por este contrato:
-
-1. **Superação de `docs/rfcs/RFC-0001-ArkheOS-Distro.md`:** o documento `RFC-0001-ArkheOS-Distro.md` passa a ser tratado como **rascunho histórico superado** por `docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md`. Suas escolhas preliminares (incluindo a adoção de `Debian 13 (Trixie)` como base fechada, o cronograma de ISO bootável e a denominação de camadas de kernel) **não** constituem decisão congelada nem autorização de implementação (`AL-I09`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`).
-2. **Correção Epistêmica da Seção 3 de `docs/PC_INSTALLATION.md`:** conforme verificado diretamente em `crates/arkhe-iso/src/builder.rs`, `IsoBuilder::build()` grava apenas um **volume ISO 9660 mínimo não-bootável** (21 setores com PVD, terminador, diretório raiz e tabelas de caminho, sem bootloader Limine/GRUB, sem kernel, sem initramfs e sem rootfs). Portanto, a Seção 3 de `docs/PC_INSTALLATION.md` deve explicitar que `arkhe-iso` gera um volume ISO 9660 **não-bootável** e que `BUILD_PIPELINE=NOT_IMPLEMENTED` e `BOOTABLE_ISO=NOT_IMPLEMENTED` permanecem vigentes (`AL-I11`).
+1. **Superação de `docs/rfcs/RFC-0001-ArkheOS-Distro.md`:** o documento `RFC-0001-ArkheOS-Distro.md` passa a ser tratado como **rascunho histórico superado** por `docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md`. Suas escolhas preliminares (incluindo a adoção de `Debian 13 (Trixie)` em `ADR-0003`, o cronograma de ISO bootável, o perfil federado `Bridge` e a denominação divergente de camadas de kernel frente a `ARKHE-OS / LINUX-KERNEL-SUBSTRATE`) **não** constituem decisão congelada nem autorização de implementação (`AL-I09`, `BASE_DISTRIBUTION=PROPOSED`, `KERNEL_BASELINE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`).
+2. **Correção Epistêmica da Seção 3 de `docs/PC_INSTALLATION.md` frente a `crates/arkhe-iso/src/builder.rs`:** conforme verificado diretamente em `crates/arkhe-iso/src/builder.rs`, `IsoBuilder::build()` grava apenas um **volume ISO 9660 mínimo não-bootável** (21 setores com PVD, terminador, diretório raiz e tabelas de caminho, sem bootloader Limine/GRUB, sem kernel, sem initramfs e sem rootfs). Portanto, a Seção 3 de `docs/PC_INSTALLATION.md` explicita que `arkhe-iso` gera um volume ISO 9660 **não-bootável** e que `BUILD_PIPELINE=NOT_IMPLEMENTED`, `BOOT_CHAIN=NOT_IMPLEMENTED`, `BOOTABLE_ISO=NOT_IMPLEMENTED` e `IMPLEMENTATION=NOT_AUTHORIZED` permanecem vigentes (`AL-I11`).

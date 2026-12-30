@@ -3,15 +3,16 @@
 Valida a especificação normativa `docs/contracts/ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1.md`
 (loop canônico `DF6bLBQPcZw` — ARKHE-LINUX) e falha imediatamente se o documento estiver
 ausente, vazio ou adulterado — incluindo remoção ou alteração da classificação explícita,
-das 17 seções obrigatórias, dos 14 invariantes (`DNS-IM-I01..DNS-IM-I14`), das 12 ameaças
-do threat model (`DNS-IM-TM-01..DNS-IM-TM-12`), do baseline de pacotes e versões, das contas
-de serviço, das portas/interfaces, dos arquivos/permissões, dos snippets candidatos (Unbound,
-`systemd-resolved`, drop-in `systemd`, `nftables` sem `flush ruleset`), das restrições
-proibidas, do plano controlado `11.1..11.4`, dos 22 testes de aceitação
-(`DNS-IM-AT-001..DNS-IM-AT-022` em `NOT_RUN`), dos 12 testes negativos
-(`DNS-IM-NT-001..DNS-IM-NT-012` em `NOT_RUN`), dos 16 arquivos JSON de evidência, dos 12
-critérios de congelamento, das 25 chaves de estado final na Seção 17, ou se houver promoção
-prematura de trava, digest SHA-256 fabricado ou termo pt-PT proibido.
+dos invariantes fundacionais (`DNS-I01..DNS-I07`) e de implementação (`DNS-IM-I01..DNS-IM-I12`),
+das 9 ameaças principais (`DNS-IM-TM-01..DNS-IM-TM-09`), da matriz de pacotes corrigida
+(`systemd` `259.9-0ubuntu0.1` em `resolute-updates`, `unbound` `1.24.2-1ubuntu2.4`, `nftables`
+`1.1.6-1`, `bind9-dnsutils`, `ldnsutils`), da identidade e capacidades da Seção 4, do anti-loop
+endurecido do Unbound na Seção 6, do manifesto de 9 campos e RFC 5011 na Seção 7, do isolamento
+de zonas privadas VPN com `FALLBACK=NONE` na Seção 9, da política `nftables` sem `flush ruleset`
+e sem bloqueio genérico de `tcp dport 443` na Seção 10, dos 11 campos do Evidence Ledger +
+`HMAC-SHA-256` + 6 requisitos da exceção forense na Seção 11, dos vetores `12.1–12.7`, dos 24
+testes (`DNS-IM-AT-001..DNS-IM-AT-024` em `NOT_RUN`), dos 14 itens do pacote de evidências, dos
+15 bloqueios (`DNS-IM-B01..DNS-IM-B15`), ou das 12 chaves de estado final na Seção 13.
 """
 
 from __future__ import annotations
@@ -38,54 +39,68 @@ REQUIRED_CLASSIFICATION_LINES: tuple[str, ...] = (
     "**DNSSEC:** validação no Unbound",
     "**Transporte upstream:** UDP/TCP DNS",
     "**DoT/DoH/DoQ:** não habilitados nesta versão",
+    "**Prevenção de bypass DoH:** `DOH_BYPASS_PREVENTION=NOT_ESTABLISHED`",
     "**Implementação operacional:** NÃO AUTORIZADA",
     "**Testes:** NÃO EXECUTADOS",
     "**Homologação:** NÃO ESTABELECIDA",
 )
 
 REQUIRED_SECTION_HEADINGS: tuple[str, ...] = (
-    "## 1. Escopo e Não Objetivos",
-    "## 2. Invariantes Normativos (`DNS-IM-I01..DNS-IM-I14`) e Threat Model",
-    "### 2.1 Threat Model (`DNS-IM-TM-01..DNS-IM-TM-12`)",
-    "## 3. Baseline de Pacotes e Política de Versionamento",
-    "## 4. Contas de Serviço",
-    "## 5. Portas e Interfaces",
-    "## 6. Arquivos e Permissões-Alvo",
-    "## 7. Configuração Candidata do Unbound",
-    "### 7.1 Restrições Obrigatórias do Unbound",
-    "## 8. Configuração Candidata do `systemd-resolved`",
-    "### 8.1 Justificativa Arquitetural da Integração Stub + Unbound",
-    "### 8.2 Integração de `/etc/resolv.conf`",
-    "## 9. Isolamento `systemd` Proposto (`SERVICE_HARDENING=PROPOSED`)",
-    "## 10. Regras Candidatas `nftables` (`NFTABLES_POLICY=SPECIFIED_DRAFT`)",
-    "## 11. Plano Controlado de Instalação (`PACKAGE_INSTALLATION=NOT_PERFORMED`)",
-    "### 11.1 Pré-verificação de Snapshot, Repositório e Versões Candidatas",
-    "### 11.2 Instalação Controlada de Pacotes e Inspeção de Unidades",
-    "### 11.3 Aplicação de Configurações Candidatas, Permissões e Validação Estática",
-    "### 11.4 Ativação Supervisionada, Testes e Coleta de Evidências",
-    "## 12. Testes de Aceitação (`DNS-IM-AT-001..DNS-IM-AT-022` — Todos `NOT_RUN`)",
-    "## 13. Testes Negativos (`DNS-IM-NT-001..DNS-IM-NT-012` — Todos `NOT_RUN`)",
-    "## 14. Evidências de Instalação (`dns-installation-evidence/` — `EVIDENCE=NOT_GENERATED`)",
-    "## 15. Atualização e Rollback",
-    "## 16. Critérios de Congelamento (`FREEZE=NOT_AUTHORIZED`)",
-    "## 17. Estado Final, Pontos de Atenção e Checklist de Auditoria",
+    "## 1. Escopo, Arquitetura e Não Objetivos",
+    "## 2. Invariantes Normativos e Matriz de Ameaças",
+    "### 2.1 Invariantes Fundacionais de DNS (`DNS-I01..DNS-I07`)",
+    "### 2.2 Invariantes de Implementação (`DNS-IM-I01..DNS-IM-I12`)",
+    "### 2.3 Matriz de Ameaças Principais (`DNS-IM-TM-01..DNS-IM-TM-09`)",
+    "## 3. Matriz de Pacotes de Referência (`Ubuntu 26.04 LTS — Resolute`) e Política de Versionamento",
+    "## 4. Identidade, Capacidades e Sandbox `systemd` Candidato",
+    "## 5. Portas, Interfaces, Arquivos e Permissões-Alvo",
+    "## 6. Configuração Candidata do Unbound e Anti-Loop Endurecido",
+    "## 7. Trust-Anchor Bootstrap e Manutenção via RFC 5011",
+    "## 8. Configuração Candidata do `systemd-resolved` e Integração de `/etc/resolv.conf`",
+    "## 9. VPN e Isolamento de Zonas Privadas",
+    "## 10. Política `nftables` e Governança de DoH",
+    "## 11. Privacidade, Pseudonimização e Evidence Ledger",
+    "## 12. Vetores de Verificação (`12.1–12.7`), Suíte de Aceitação (`DNS-IM-AT-001..024`) e Pacote de Evidências",
+    "### 12.1 Vetor 1 — Pacotes, Snapshot APT Único e Proveniência",
+    "### 12.2 Vetor 2 — Identidade, Capacidades e Sandbox `systemd`/AppArmor",
+    "### 12.3 Vetor 3 — Configuração Unbound, Anti-Loop Endurecido e `systemd-resolved`",
+    "### 12.4 Vetor 4 — Validação DNSSEC, Trust-Anchor Bootstrap e RFC 5011",
+    "### 12.5 Vetor 5 — Isolamento de Zonas Privadas VPN (`PRIVATE_ZONE`)",
+    "### 12.6 Vetor 6 — Contenção `nftables` e Governança de DoH",
+    "### 12.7 Vetor 7 — Privacidade, Evidence Ledger e Exceção Forense",
+    "## 13. Atualização, Rollback, Bloqueios (`DNS-IM-B01..B15`) e Estado Final Normativo",
 )
 
-REQUIRED_INVARIANTS: tuple[str, ...] = tuple(f"DNS-IM-I{i:02d}" for i in range(1, 15))
-REQUIRED_THREATS: tuple[str, ...] = tuple(f"DNS-IM-TM-{i:02d}" for i in range(1, 13))
-REQUIRED_ACCEPTANCE_TESTS: tuple[str, ...] = tuple(f"DNS-IM-AT-{i:03d}" for i in range(1, 23))
-REQUIRED_NEGATIVE_TESTS: tuple[str, ...] = tuple(f"DNS-IM-NT-{i:03d}" for i in range(1, 13))
-REQUIRED_FREEZE_CRITERIA: tuple[str, ...] = tuple(f"DNS-IM-FC-{i:02d}" for i in range(1, 13))
+REQUIRED_FOUNDATIONAL_INVARIANTS: tuple[str, ...] = tuple(f"DNS-I{i:02d}" for i in range(1, 8))
+REQUIRED_INVARIANTS: tuple[str, ...] = tuple(f"DNS-IM-I{i:02d}" for i in range(1, 13))
+REQUIRED_THREATS: tuple[str, ...] = tuple(f"DNS-IM-TM-{i:02d}" for i in range(1, 10))
+REQUIRED_ACCEPTANCE_TESTS: tuple[str, ...] = tuple(f"DNS-IM-AT-{i:03d}" for i in range(1, 25))
+REQUIRED_BLOCKERS: tuple[str, ...] = tuple(f"DNS-IM-B{i:02d}" for i in range(1, 16))
 
 REQUIRED_PACKAGES: tuple[tuple[str, str], ...] = (
     ("unbound", "1.24.2-1ubuntu2.4"),
-    ("libunbound8", "1.24.2-1ubuntu2.4"),
-    ("unbound-anchor", "1.24.2-1ubuntu2.4"),
-    ("systemd", "259.5-0ubuntu3.4"),
-    ("systemd-resolved", "259.5-0ubuntu3.4"),
+    ("libunbound8", "mesma fonte, binário exato a resolver"),
+    ("unbound-anchor", "mesmo snapshot APT"),
+    ("systemd", "259.9-0ubuntu0.1"),
+    ("systemd-resolved", "259.9-0ubuntu0.1"),
     ("nftables", "1.1.6-1"),
-    ("dnsutils", "metapacote Resolute"),
-    ("bind9-dnsutils", "pacote Resolute pareado"),
+    ("bind9-dnsutils", "mesmo snapshot APT (dig e delv)"),
+    ("ldnsutils", "mesmo snapshot APT (drill)"),
+)
+
+REQUIRED_IDENTITY_CAP_LINES: tuple[str, ...] = (
+    "SERVICE=unbound.service",
+    "USER=unbound",
+    "GROUP=unbound",
+    "PRIVILEGE=UNPRIVILEGED",
+    "LISTEN_PORT=5335",
+    "CAP_NET_BIND_SERVICE=NOT_REQUIRED",
+    "CAP_NET_ADMIN=NOT_REQUIRED",
+    "CAP_SYS_ADMIN=NOT_REQUIRED",
+    "CAP_NET_RAW=NOT_GRANTED_BY_DEFAULT",
+    "USER=PACKAGE_MANAGED",
+    "GROUP=PACKAGE_MANAGED",
+    "CAPABILITIES=PACKAGE_MANAGED",
 )
 
 REQUIRED_MANAGED_PATHS: tuple[str, ...] = (
@@ -101,46 +116,63 @@ REQUIRED_MANAGED_PATHS: tuple[str, ...] = (
     "/etc/nftables.d/arkhe-dns.nft",
 )
 
+REQUIRED_TRUST_ANCHOR_MANIFEST_FIELDS: tuple[str, ...] = (
+    "package_name",
+    "package_version",
+    "repository_snapshot",
+    "package_signature_status",
+    "package_digest_sha256",
+    "trust_anchor_path",
+    "trust_anchor_digest_sha256",
+    "trust_anchor_source",
+    "trust_anchor_reference",
+)
+
+REQUIRED_LEDGER_FIELDS: tuple[str, ...] = (
+    "event_id",
+    "timestamp",
+    "resolver_identity",
+    "client_identity_reference",
+    "query_class",
+    "record_type",
+    "response_code",
+    "dnssec_state",
+    "policy_decision",
+    "upstream_path_class",
+    "latency_bucket",
+)
+
+REQUIRED_VPN_FAIL_CLOSED_LINES: tuple[str, ...] = (
+    "PRIVATE_ZONE_QUERY=FAILED",
+    "PUBLIC_RECURSION_FOR_PRIVATE_ZONE=DENIED",
+    "FALLBACK=NONE",
+)
+
 REQUIRED_EVIDENCE_FILES: tuple[str, ...] = (
-    "dns-installation-evidence/01-host-os-arch.json",
-    "dns-installation-evidence/02-apt-policy-baseline.json",
-    "dns-installation-evidence/03-installed-packages.json",
-    "dns-installation-evidence/04-service-accounts.json",
-    "dns-installation-evidence/05-file-permissions.json",
-    "dns-installation-evidence/06-unbound-checkconf.json",
-    "dns-installation-evidence/07-resolved-status.json",
-    "dns-installation-evidence/08-resolv-conf-link.json",
-    "dns-installation-evidence/09-systemd-hardening.json",
-    "dns-installation-evidence/10-listening-sockets.json",
-    "dns-installation-evidence/11-nftables-ruleset.json",
-    "dns-installation-evidence/12-dnssec-validation.json",
-    "dns-installation-evidence/13-acceptance-suite-results.json",
-    "dns-installation-evidence/14-negative-suite-results.json",
-    "dns-installation-evidence/15-reboot-persistence.json",
-    "dns-installation-evidence/16-rollback-drill.json",
+    "dns-installation-evidence/01-host-os-snapshot.json",
+    "dns-installation-evidence/02-apt-policy-packages.json",
+    "dns-installation-evidence/03-identity-capabilities.json",
+    "dns-installation-evidence/04-systemd-apparmor-diff.json",
+    "dns-installation-evidence/05-files-permissions-resolv.json",
+    "dns-installation-evidence/06-unbound-antiloop-audit.json",
+    "dns-installation-evidence/07-resolved-status-sockets.json",
+    "dns-installation-evidence/08-trust-anchor-rfc5011.json",
+    "dns-installation-evidence/09-dnssec-dig-delv-drill.json",
+    "dns-installation-evidence/10-vpn-private-zone-isolation.json",
+    "dns-installation-evidence/11-nftables-doh-governance.json",
+    "dns-installation-evidence/12-privacy-ledger-forensic.json",
+    "dns-installation-evidence/13-acceptance-suite-at001-024.json",
+    "dns-installation-evidence/14-reboot-rollback-drill.json",
 )
 
 REQUIRED_FINAL_STATE_KEYS: tuple[str, ...] = (
-    "BASE_OS=UBUNTU_26.04_LTS",
-    "TARGET_ARCH=x86_64",
-    "UNBOUND_VERSION=1.24.2-1ubuntu2.4",
-    "SYSTEMD_RESOLVED_VERSION=259.5-0ubuntu3.4",
-    "NFTABLES_VERSION=1.1.6-1",
-    "PACKAGE_VERSIONS=REFERENCE_BASELINE",
+    "SPECIFICATION=ACCEPTED",
+    "IMPLEMENTATION_PROFILE=SPECIFIED_DRAFT",
+    "SYSTEMD_VERSION=259.9-0ubuntu0.1",
+    "PACKAGE_VERSIONS=REFERENCE_CANDIDATES",
     "PACKAGE_INSTALLATION=NOT_PERFORMED",
-    "UNBOUND_ACCOUNT=PACKAGE_MANAGED",
-    "SYSTEMD_RESOLVED_ACCOUNT=PACKAGE_MANAGED",
-    "UNBOUND_LISTENER=127.0.0.1:5335",
-    "SYSTEMD_STUB=127.0.0.53:53",
-    "DNSSEC_VALIDATOR=UNBOUND",
-    "DNSSEC_TESTS=NOT_RUN",
-    "NFTABLES_POLICY=SPECIFIED_DRAFT",
-    "NFTABLES_DEPLOYMENT=NOT_PERFORMED",
-    "CONFIGURATION=SPECIFIED_DRAFT",
-    "PERMISSIONS=TARGETS_SPECIFIED",
-    "SERVICE_HARDENING=PROPOSED",
-    "SPLIT_DNS=OUT_OF_SCOPE",
-    "ENCRYPTED_UPSTREAM=NOT_ENABLED",
+    "CONFIGURATION_DEPLOYMENT=NOT_PERFORMED",
+    "DOH_BYPASS_PREVENTION=NOT_ESTABLISHED",
     "TESTS=NOT_RUN",
     "EVIDENCE=NOT_GENERATED",
     "HOMOLOGATION=NOT_ESTABLISHED",
@@ -152,39 +184,41 @@ FORBIDDEN_PREMATURE_STATE_TOKENS: tuple[str, ...] = (
     "IMPLEMENTATION=AUTHORIZED",
     "TESTS=PASS",
     "TESTS=PASSED",
-    "DNSSEC_TESTS=PASS",
-    "DNSSEC_TESTS=PASSED",
     "HOMOLOGATION=ESTABLISHED",
     "FREEZE=AUTHORIZED",
     "PACKAGE_INSTALLATION=PERFORMED",
-    "NFTABLES_DEPLOYMENT=PERFORMED",
+    "CONFIGURATION_DEPLOYMENT=PERFORMED",
     "EVIDENCE=GENERATED",
+    "DOH_BYPASS_PREVENTION=ESTABLISHED",
+    "PUBLIC_RECURSION_FOR_PRIVATE_ZONE=ALLOWED",
+    "259.5-0ubuntu3.4",
 )
 
 REQUIRED_TOKENS: tuple[str, ...] = (
     "ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1",
-    "https://packages.ubuntu.com/unbound",
-    "1.26.3",
-    "https://www.nlnetlabs.nl/projects/unbound/download/",
-    "https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html",
-    "https://unbound.docs.nlnetlabs.nl/en/latest/use-cases/local-stub.html",
+    "resolute-updates",
+    "AppArmor",
+    "arkhe-hardening.conf",
+    "RFC 5011",
+    "preserva a última âncora válida",
+    "PRIVATE_ZONE",
+    "VPN_DNS_ADDRESS",
+    "VPN_INTERFACE",
+    "forward-first: no",
+    "UNBOUND_UID",
+    "VPN_IFACE",
+    "VPN_DNS",
+    "tcp dport 443",
+    "HMAC-SHA-256(rotating_secret, canonical_fqdn)",
+    "rotação versionada",
+    "revogação automática",
+    "expiração automática",
+    "DNS-IM-B03",
+    "DNS-IM-B06..DNS-IM-B11",
+    "/run/systemd/resolve/stub-resolv.conf",
     "APT_CANDIDATE_VERSION == APPROVED_PACKAGE_VERSION",
     "apt-mark hold",
-    "unbound:unbound",
-    "systemd-resolve",
     "ActionGate",
-    "127.0.0.53:53",
-    "::1:53",
-    "127.0.0.1:5335",
-    "::1:5335",
-    "/run/systemd/resolve/stub-resolv.conf",
-    "/etc/systemd/system/unbound.service.d/arkhe-hardening.conf",
-    "CapabilityBoundingSet",
-    "RootDirectory",
-    "não bloqueia DoH genérico em apps",
-    "snapshot Ubuntu Resolute",
-    "VM descartável",
-    "query logs completos",
 )
 
 REQUIRED_RESOLVED_DIRECTIVES: tuple[str, ...] = (
@@ -204,8 +238,13 @@ REQUIRED_UNBOUND_DIRECTIVES: tuple[str, ...] = (
     "interface: ::1",
     "port: 5335",
     'auto-trust-anchor-file: "/var/lib/unbound/root.key"',
+    "val-permissive-mode: no",
+    "do-not-query-localhost: yes",
+    "qname-minimisation: yes",
+    "qname-minimisation-strict: no",
     "serve-expired: no",
     "log-queries: no",
+    "log-replies: no",
 )
 
 FORBIDDEN_PT_PT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -278,7 +317,7 @@ def validate_profile_content(content: str) -> None:
 
     for forbidden in FORBIDDEN_PREMATURE_STATE_TOKENS:
         if forbidden in content:
-            raise ValueError(f"promoção prematura proibida detectada: {forbidden}")
+            raise ValueError(f"promoção prematura ou valor obsoleto proibido: {forbidden}")
 
     for line in REQUIRED_CLASSIFICATION_LINES:
         if line not in content:
@@ -300,7 +339,16 @@ def validate_profile_content(content: str) -> None:
         if pattern.search(content):
             raise ValueError(f"termo pt-PT proibido detectado ({label})")
 
-    # 1. 14 invariantes DNS-IM-I01..DNS-IM-I14
+    # 1. 7 invariantes fundacionais DNS-I01..DNS-I07
+    found_rows = _extract_marked_table_rows(content, "DNS-FOUNDATIONAL-INVARIANTS")
+    found_ids = [_strip_code_ticks(row[0]) for row in found_rows]
+    if found_ids != list(REQUIRED_FOUNDATIONAL_INVARIANTS):
+        raise ValueError(
+            f"tabela DNS-FOUNDATIONAL-INVARIANTS divergente: esperado "
+            f"{list(REQUIRED_FOUNDATIONAL_INVARIANTS)}, obtido {found_ids}"
+        )
+
+    # 2. 12 invariantes de implementação DNS-IM-I01..DNS-IM-I12
     inv_rows = _extract_marked_table_rows(content, "DNS-IM-INVARIANTS")
     inv_ids = [_strip_code_ticks(row[0]) for row in inv_rows]
     if inv_ids != list(REQUIRED_INVARIANTS):
@@ -309,7 +357,7 @@ def validate_profile_content(content: str) -> None:
             f"obtido {inv_ids}"
         )
 
-    # 2. 12 ameaças do threat model com consequência e enforcement
+    # 3. 9 ameaças principais com consequência e enforcement
     tm_rows = _extract_marked_table_rows(content, "DNS-IM-THREAT-MODEL")
     tm_ids = [_strip_code_ticks(row[0]) for row in tm_rows]
     if tm_ids != list(REQUIRED_THREATS):
@@ -321,7 +369,7 @@ def validate_profile_content(content: str) -> None:
         if len(row) < 4 or not row[2] or not row[3]:
             raise ValueError(f"ameaça sem consequência ou enforcement: {row}")
 
-    # 3. Baseline de pacotes e versões
+    # 4. Matriz de pacotes corrigida (Ubuntu 26.04 LTS — Resolute, systemd 259.9-0ubuntu0.1)
     pkg_rows = _extract_marked_table_rows(content, "DNS-IM-PACKAGES")
     pkg_pairs = [(_strip_code_ticks(row[0]), _strip_code_ticks(row[1])) for row in pkg_rows]
     if pkg_pairs != list(REQUIRED_PACKAGES):
@@ -330,39 +378,14 @@ def validate_profile_content(content: str) -> None:
             f"obtido {pkg_pairs}"
         )
 
-    # 4. Arquivos e permissões-alvo
-    file_rows = _extract_marked_table_rows(content, "DNS-IM-FILES")
-    file_paths = [_strip_code_ticks(row[0]) for row in file_rows]
-    if file_paths != list(REQUIRED_MANAGED_PATHS):
-        raise ValueError(
-            f"tabela DNS-IM-FILES divergente: esperado {list(REQUIRED_MANAGED_PATHS)}, "
-            f"obtido {file_paths}"
-        )
+    # 5. Identidade e capacidades (Seção 4)
+    id_lines = _extract_code_lines(_extract_marked_block(content, "DNS-IM-IDENTITY-CAPS"))
+    id_active = [ln for ln in id_lines if ln and not ln.startswith("#")]
+    for req_line in REQUIRED_IDENTITY_CAP_LINES:
+        if req_line not in id_active:
+            raise ValueError(f"chave de identidade/capacidade ausente na Seção 4: {req_line}")
 
-    # 5. Snippet candidato Unbound (sem forward-addr 127.0.0.53, sem serve-expired: yes, sem rpz:, sem log-queries: yes)
-    unbound_lines = _extract_code_lines(_extract_marked_block(content, "DNS-IM-UNBOUND-CONF"))
-    unbound_active = [ln for ln in unbound_lines if ln and not ln.startswith("#")]
-    for directive in REQUIRED_UNBOUND_DIRECTIVES:
-        if directive not in unbound_active:
-            raise ValueError(f"diretiva Unbound obrigatória ausente: {directive}")
-    unbound_joined = "\n".join(unbound_active)
-    if "127.0.0.53" in unbound_joined:
-        raise ValueError("snippet Unbound não pode encaminhar para 127.0.0.53")
-    if "serve-expired: yes" in unbound_joined:
-        raise ValueError("snippet Unbound não pode habilitar serve-expired")
-    if "log-queries: yes" in unbound_joined:
-        raise ValueError("snippet Unbound não pode habilitar log-queries")
-    if re.search(r"(?m)^rpz:", unbound_joined):
-        raise ValueError("snippet Unbound não pode habilitar RPZ")
-
-    # 6. Snippet candidato systemd-resolved
-    resolved_lines = _extract_code_lines(_extract_marked_block(content, "DNS-IM-RESOLVED-CONF"))
-    resolved_active = [ln for ln in resolved_lines if ln and not ln.startswith("#")]
-    for directive in REQUIRED_RESOLVED_DIRECTIVES:
-        if directive not in resolved_active:
-            raise ValueError(f"diretiva systemd-resolved obrigatória ausente: {directive}")
-
-    # 7. Drop-in systemd (não sobrescrever User/Group/ExecStart/CapabilityBoundingSet/RootDirectory)
+    # 6. Drop-in systemd candidato (não sobrescrever User/Group/ExecStart/CapabilityBoundingSet/RootDirectory)
     dropin_lines = _extract_code_lines(_extract_marked_block(content, "DNS-IM-SYSTEMD-DROPIN"))
     dropin_active = [ln for ln in dropin_lines if ln and not ln.startswith("#")]
     for forbidden_key in (
@@ -374,21 +397,113 @@ def validate_profile_content(content: str) -> None:
     ):
         if any(ln.startswith(forbidden_key) for ln in dropin_active):
             raise ValueError(
-                f"drop-in systemd não pode sobrescrever {forbidden_key} sem inspeção prévia"
+                f"drop-in systemd não pode sobrescrever {forbidden_key} sem comparação prévia"
             )
 
-    # 8. Regras candidatas nftables (table inet arkhe_dns, meta skuid "unbound", proibido flush ruleset)
+    # 7. Arquivos e permissões-alvo (Seção 5.2)
+    file_rows = _extract_marked_table_rows(content, "DNS-IM-FILES")
+    file_paths = [_strip_code_ticks(row[0]) for row in file_rows]
+    if file_paths != list(REQUIRED_MANAGED_PATHS):
+        raise ValueError(
+            f"tabela DNS-IM-FILES divergente: esperado {list(REQUIRED_MANAGED_PATHS)}, "
+            f"obtido {file_paths}"
+        )
+
+    # 8. Snippet candidato Unbound com anti-loop endurecido (Seção 6)
+    unbound_lines = _extract_code_lines(_extract_marked_block(content, "DNS-IM-UNBOUND-CONF"))
+    unbound_active = [ln for ln in unbound_lines if ln and not ln.startswith("#")]
+    for directive in REQUIRED_UNBOUND_DIRECTIVES:
+        if directive not in unbound_active:
+            raise ValueError(f"diretiva Unbound obrigatória ausente: {directive}")
+    unbound_joined = "\n".join(unbound_active)
+    if re.search(r"(?m)^forward-zone:", unbound_joined):
+        raise ValueError("snippet Unbound em LOCAL_RECURSIVE não pode declarar forward-zone raiz")
+    if re.search(r"forward-addr:\s*(127\.0\.0\.53|127\.0\.0\.1|::1)\b", unbound_joined):
+        raise ValueError("snippet Unbound não pode apontar upstream para endereço local/loopback")
+    if "127.0.0.53" in unbound_joined:
+        raise ValueError("snippet Unbound não pode referenciar 127.0.0.53")
+    if "serve-expired: yes" in unbound_joined:
+        raise ValueError("snippet Unbound não pode habilitar serve-expired")
+    if "log-queries: yes" in unbound_joined:
+        raise ValueError("snippet Unbound não pode habilitar log-queries")
+    if re.search(r"(?m)^rpz:", unbound_joined):
+        raise ValueError("snippet Unbound não pode habilitar RPZ")
+
+    # 9. Manifesto de 9 campos do trust-anchor bootstrap (Seção 7)
+    ta_rows = _extract_marked_table_rows(content, "DNS-IM-TRUST-ANCHOR-MANIFEST")
+    ta_fields = [_strip_code_ticks(row[1]) for row in ta_rows]
+    if ta_fields != list(REQUIRED_TRUST_ANCHOR_MANIFEST_FIELDS):
+        raise ValueError(
+            f"manifesto DNS-IM-TRUST-ANCHOR-MANIFEST divergente: esperado "
+            f"{list(REQUIRED_TRUST_ANCHOR_MANIFEST_FIELDS)}, obtido {ta_fields}"
+        )
+
+    # 10. Snippet candidato systemd-resolved (Seção 8)
+    resolved_lines = _extract_code_lines(_extract_marked_block(content, "DNS-IM-RESOLVED-CONF"))
+    resolved_active = [ln for ln in resolved_lines if ln and not ln.startswith("#")]
+    for directive in REQUIRED_RESOLVED_DIRECTIVES:
+        if directive not in resolved_active:
+            raise ValueError(f"diretiva systemd-resolved obrigatória ausente: {directive}")
+
+    # 11. Isolamento de zonas privadas VPN (Seção 9)
+    vpn_zone_lines = _extract_code_lines(_extract_marked_block(content, "DNS-IM-VPN-PRIVATE-ZONE"))
+    vpn_zone_active = [ln for ln in vpn_zone_lines if ln and not ln.startswith("#")]
+    vpn_zone_joined = "\n".join(vpn_zone_active)
+    if "forward-first: no" not in vpn_zone_joined:
+        raise ValueError("zona privada VPN deve exigir forward-first: no")
+    if "forward-first: yes" in vpn_zone_joined:
+        raise ValueError("zona privada VPN não pode habilitar forward-first: yes")
+    if "${PRIVATE_ZONE}" not in vpn_zone_joined or "${VPN_DNS_ADDRESS}" not in vpn_zone_joined:
+        raise ValueError("zona privada VPN deve usar PRIVATE_ZONE e VPN_DNS_ADDRESS")
+
+    vpn_fc_lines = _extract_code_lines(_extract_marked_block(content, "DNS-IM-VPN-FAIL-CLOSED"))
+    if vpn_fc_lines != list(REQUIRED_VPN_FAIL_CLOSED_LINES):
+        raise ValueError(
+            f"bloco DNS-IM-VPN-FAIL-CLOSED divergente: esperado "
+            f"{list(REQUIRED_VPN_FAIL_CLOSED_LINES)}, obtido {vpn_fc_lines}"
+        )
+
+    # 12. Regras candidatas nftables (Seção 10: UNBOUND_UID numérico, VPN_IFACE, VPN_DNS,
+    #     oifname "lo" accept, meta skuid $UNBOUND_UID, reject 853/53, sem flush ruleset, sem bloqueio 443)
     nft_lines = _extract_code_lines(_extract_marked_block(content, "DNS-IM-NFTABLES"))
     nft_active = [ln for ln in nft_lines if ln and not ln.startswith("#")]
     nft_joined = "\n".join(nft_active)
     if "table inet arkhe_dns" not in nft_joined:
         raise ValueError("snippet nftables deve declarar table inet arkhe_dns")
-    if 'meta skuid "unbound"' not in nft_joined:
-        raise ValueError('snippet nftables deve exigir meta skuid "unbound"')
+    if 'oifname "lo" accept' not in nft_joined:
+        raise ValueError('snippet nftables deve conter oifname "lo" accept')
+    if "meta skuid $UNBOUND_UID udp dport 53 accept" not in nft_joined:
+        raise ValueError("snippet nftables deve permitir udp dport 53 apenas para $UNBOUND_UID")
+    if "meta skuid $UNBOUND_UID tcp dport 53 accept" not in nft_joined:
+        raise ValueError("snippet nftables deve permitir tcp dport 53 apenas para $UNBOUND_UID")
+    if "$VPN_IFACE" not in nft_joined or "$VPN_DNS" not in nft_joined:
+        raise ValueError("snippet nftables deve vincular DNS privado a $VPN_IFACE e $VPN_DNS")
+    if "tcp dport 853 reject" not in nft_joined:
+        raise ValueError("snippet nftables deve rejeitar tcp dport 853")
+    if "udp dport 53 reject" not in nft_joined or "tcp dport 53 reject" not in nft_joined:
+        raise ValueError("snippet nftables deve rejeitar udp/tcp dport 53 para demais UIDs")
     if "flush ruleset" in nft_joined:
         raise ValueError("snippet nftables não pode conter flush ruleset")
+    if re.search(r"tcp\s+dport\s+443\s+(drop|reject)", nft_joined):
+        raise ValueError("snippet nftables não pode bloquear genericamente tcp dport 443")
 
-    # 9. 22 testes de aceitação DNS-IM-AT-001..DNS-IM-AT-022 (todos NOT_RUN)
+    # 13. Privacidade: 11 campos do Evidence Ledger e 6 requisitos da exceção forense (Seção 11)
+    ledger_rows = _extract_marked_table_rows(content, "DNS-IM-LEDGER-FIELDS")
+    ledger_fields = [_strip_code_ticks(row[1]) for row in ledger_rows]
+    if ledger_fields != list(REQUIRED_LEDGER_FIELDS):
+        raise ValueError(
+            f"tabela DNS-IM-LEDGER-FIELDS divergente: esperado {list(REQUIRED_LEDGER_FIELDS)}, "
+            f"obtido {ledger_fields}"
+        )
+
+    forensic_rows = _extract_marked_table_rows(content, "DNS-IM-FORENSIC-EXCEPTION")
+    if len(forensic_rows) != 6:
+        raise ValueError(
+            f"tabela DNS-IM-FORENSIC-EXCEPTION deve conter exatamente 6 requisitos, "
+            f"obtido {len(forensic_rows)}"
+        )
+
+    # 14. 24 testes de aceitação DNS-IM-AT-001..DNS-IM-AT-024 (todos NOT_RUN)
     at_rows = _extract_marked_table_rows(content, "DNS-IM-ACCEPTANCE-TESTS")
     at_ids = [_strip_code_ticks(row[0]) for row in at_rows]
     if at_ids != list(REQUIRED_ACCEPTANCE_TESTS):
@@ -403,46 +518,40 @@ def validate_profile_content(content: str) -> None:
                 f"teste de aceitação {row[0]} deve manter estado NOT_RUN (obtido {status})"
             )
 
-    # 10. 12 testes negativos DNS-IM-NT-001..DNS-IM-NT-012 (todos NOT_RUN)
-    nt_rows = _extract_marked_table_rows(content, "DNS-IM-NEGATIVE-TESTS")
-    nt_ids = [_strip_code_ticks(row[0]) for row in nt_rows]
-    if nt_ids != list(REQUIRED_NEGATIVE_TESTS):
-        raise ValueError(
-            f"tabela DNS-IM-NEGATIVE-TESTS divergente: esperado {len(REQUIRED_NEGATIVE_TESTS)} "
-            f"itens, obtido {nt_ids}"
-        )
-    for row in nt_rows:
-        status = _strip_code_ticks(row[-1])
-        if status != "NOT_RUN":
-            raise ValueError(
-                f"teste negativo {row[0]} deve manter estado NOT_RUN (obtido {status})"
-            )
-
-    # 11. 16 arquivos JSON em dns-installation-evidence/
+    # 15. 14 itens do pacote de evidências
     ev_rows = _extract_marked_table_rows(content, "DNS-IM-EVIDENCE-FILES")
     ev_files = [_strip_code_ticks(row[1]) for row in ev_rows]
     if ev_files != list(REQUIRED_EVIDENCE_FILES):
         raise ValueError(
             f"tabela DNS-IM-EVIDENCE-FILES divergente: esperado {len(REQUIRED_EVIDENCE_FILES)} "
-            f"arquivos JSON, obtido {ev_files}"
+            f"itens, obtido {ev_files}"
         )
 
-    # 12. 12 critérios de congelamento (todos NOT_MET)
-    fc_rows = _extract_marked_table_rows(content, "DNS-IM-FREEZE-CRITERIA")
-    fc_ids = [_strip_code_ticks(row[0]) for row in fc_rows]
-    if fc_ids != list(REQUIRED_FREEZE_CRITERIA):
+    # 16. 15 bloqueios DNS-IM-B01..DNS-IM-B15 (DNS-IM-B03 e DNS-IM-B06..B11 devem estar OPEN)
+    blocker_rows = _extract_marked_table_rows(content, "DNS-IM-BLOCKERS")
+    blocker_ids = [_strip_code_ticks(row[0]) for row in blocker_rows]
+    if blocker_ids != list(REQUIRED_BLOCKERS):
         raise ValueError(
-            f"tabela DNS-IM-FREEZE-CRITERIA divergente: esperado {list(REQUIRED_FREEZE_CRITERIA)}, "
-            f"obtido {fc_ids}"
+            f"tabela DNS-IM-BLOCKERS divergente: esperado {list(REQUIRED_BLOCKERS)}, "
+            f"obtido {blocker_ids}"
         )
-    for row in fc_rows:
-        status = _strip_code_ticks(row[-1])
-        if status != "NOT_MET":
+    blocker_status = {_strip_code_ticks(row[0]): _strip_code_ticks(row[-1]) for row in blocker_rows}
+    for gate_id in (
+        "DNS-IM-B03",
+        "DNS-IM-B06",
+        "DNS-IM-B07",
+        "DNS-IM-B08",
+        "DNS-IM-B09",
+        "DNS-IM-B10",
+        "DNS-IM-B11",
+    ):
+        if blocker_status.get(gate_id) != "OPEN":
             raise ValueError(
-                f"critério de congelamento {row[0]} deve manter estado NOT_MET (obtido {status})"
+                f"bloqueio do próximo gate {gate_id} deve permanecer OPEN "
+                f"(obtido {blocker_status.get(gate_id)})"
             )
 
-    # 13. 25 chaves exatas de estado final na Seção 17
+    # 17. 12 chaves exatas de estado final na Seção 13
     state_lines = _extract_code_lines(_extract_marked_block(content, "DNS-IM-FINAL-STATE"))
     if state_lines != list(REQUIRED_FINAL_STATE_KEYS):
         raise ValueError(
@@ -467,14 +576,9 @@ def test_dns_implementation_profile_passes_fail_closed_validation(profile_text: 
     ("mutation_name", "mutator", "expected_error"),
     [
         (
-            "remover_invariante_dns_im_i14",
-            lambda s: s.replace("`DNS-IM-I14`", "`DNS-IM-I99`"),
-            "tabela DNS-IM-INVARIANTS divergente",
-        ),
-        (
-            "remover_ameaca_dns_im_tm_12",
-            lambda s: s.replace("`DNS-IM-TM-12`", "`DNS-IM-TM-99`"),
-            "tabela DNS-IM-THREAT-MODEL divergente",
+            "reintroduzir_versao_antiga_systemd_259_5",
+            lambda s: s.replace("259.9-0ubuntu0.1", "259.5-0ubuntu3.4", 1),
+            "promoção prematura ou valor obsoleto proibido: 259.5-0ubuntu3.4",
         ),
         (
             "adulterar_versao_unbound",
@@ -482,9 +586,73 @@ def test_dns_implementation_profile_passes_fail_closed_validation(profile_text: 
             "tabela DNS-IM-PACKAGES divergente",
         ),
         (
-            "adulterar_versao_nftables",
-            lambda s: s.replace("`1.1.6-1`", "`1.0.9-1`"),
-            "tabela DNS-IM-PACKAGES divergente",
+            "remover_invariante_fundacional_dns_i07",
+            lambda s: s.replace("`DNS-I07`", "`DNS-I99`"),
+            "tabela DNS-FOUNDATIONAL-INVARIANTS divergente",
+        ),
+        (
+            "remover_invariante_dns_im_i12",
+            lambda s: s.replace("`DNS-IM-I12`", "`DNS-IM-I99`"),
+            "tabela DNS-IM-INVARIANTS divergente",
+        ),
+        (
+            "remover_ameaca_dns_im_tm_09",
+            lambda s: s.replace("`DNS-IM-TM-09`", "`DNS-IM-TM-99`"),
+            "tabela DNS-IM-THREAT-MODEL divergente",
+        ),
+        (
+            "conceder_cap_net_bind_service_ao_unbound",
+            lambda s: s.replace(
+                "CAP_NET_BIND_SERVICE=NOT_REQUIRED", "CAP_NET_BIND_SERVICE=REQUIRED"
+            ),
+            "chave de identidade/capacidade ausente na Seção 4: CAP_NET_BIND_SERVICE=NOT_REQUIRED",
+        ),
+        (
+            "sobrescrever_execstart_no_dropin",
+            lambda s: s.replace(
+                "NoNewPrivileges=yes",
+                "ExecStart=/usr/sbin/unbound\nNoNewPrivileges=yes",
+            ),
+            "drop-in systemd não pode sobrescrever ExecStart= sem comparação prévia",
+        ),
+        (
+            "remover_val_permissive_mode_no_unbound",
+            lambda s: s.replace("val-permissive-mode: no", "val-permissive-mode: yes"),
+            "diretiva Unbound obrigatória ausente: val-permissive-mode: no",
+        ),
+        (
+            "injetar_forward_zone_raiz_no_unbound",
+            lambda s: s.replace(
+                "    verbosity: 1",
+                '    verbosity: 1\nforward-zone:\n    name: "."',
+            ),
+            "snippet Unbound em LOCAL_RECURSIVE não pode declarar forward-zone raiz",
+        ),
+        (
+            "injetar_upstream_127_0_0_53_no_unbound",
+            lambda s: s.replace(
+                "    verbosity: 1",
+                "    verbosity: 1\n    forward-addr: 127.0.0.53",
+            ),
+            "snippet Unbound não pode apontar upstream para endereço local/loopback",
+        ),
+        (
+            "remover_campo_manifesto_trust_anchor",
+            lambda s: s.replace("`trust_anchor_reference`", "`trust_anchor_unknown`"),
+            "manifesto DNS-IM-TRUST-ANCHOR-MANIFEST divergente",
+        ),
+        (
+            "habilitar_forward_first_na_vpn",
+            lambda s: s.replace("    forward-first: no", "    forward-first: yes"),
+            "zona privada VPN deve exigir forward-first: no",
+        ),
+        (
+            "alterar_fallback_vpn_para_publico",
+            lambda s: s.replace(
+                "PUBLIC_RECURSION_FOR_PRIVATE_ZONE=DENIED\nFALLBACK=NONE",
+                "PUBLIC_RECURSION_FOR_PRIVATE_ZONE=DENIED\nFALLBACK=PUBLIC",
+            ),
+            "bloco DNS-IM-VPN-FAIL-CLOSED divergente",
         ),
         (
             "injetar_flush_ruleset_no_nftables",
@@ -495,85 +663,72 @@ def test_dns_implementation_profile_passes_fail_closed_validation(profile_text: 
             "snippet nftables não pode conter flush ruleset",
         ),
         (
-            "injetar_forward_para_127_0_0_53_no_unbound",
+            "injetar_bloqueio_generico_443_no_nftables",
             lambda s: s.replace(
-                "    verbosity: 1",
-                "    verbosity: 1\n    forward-addr: 127.0.0.53",
+                "        tcp dport 853 reject with tcp reset",
+                "        tcp dport 853 reject with tcp reset\n        tcp dport 443 reject with tcp reset",
             ),
-            "snippet Unbound não pode encaminhar para 127.0.0.53",
+            "snippet nftables não pode bloquear genericamente tcp dport 443",
         ),
         (
-            "habilitar_serve_expired_no_unbound",
-            lambda s: s.replace("serve-expired: no", "serve-expired: yes"),
-            "diretiva Unbound obrigatória ausente: serve-expired: no",
+            "adicionar_fqdn_completo_no_evidence_ledger",
+            lambda s: s.replace("`latency_bucket`", "`full_fqdn`"),
+            "tabela DNS-IM-LEDGER-FIELDS divergente",
         ),
         (
-            "sobrescrever_execstart_no_dropin",
+            "remover_requisito_excecao_forense",
             lambda s: s.replace(
-                "NoNewPrivileges=yes",
-                "ExecStart=/usr/sbin/unbound\nNoNewPrivileges=yes",
+                "| 06 | Trilha de auditoria imutável | Abertura, justificativa, acessos, expiração e revogação da exceção são registrados de forma imutável. |\n",
+                "",
             ),
-            "drop-in systemd não pode sobrescrever ExecStart= sem inspeção prévia",
+            "tabela DNS-IM-FORENSIC-EXCEPTION deve conter exatamente 6 requisitos",
         ),
         (
-            "remover_teste_aceitacao_dns_im_at_022",
-            lambda s: s.replace("`DNS-IM-AT-022`", "`DNS-IM-AT-999`"),
+            "remover_teste_aceitacao_dns_im_at_024",
+            lambda s: s.replace("`DNS-IM-AT-024`", "`DNS-IM-AT-999`"),
             "tabela DNS-IM-ACCEPTANCE-TESTS divergente",
         ),
         (
             "promover_teste_aceitacao_para_pass",
             lambda s: s.replace(
-                "arquitetura `x86_64` no host de teste. | `NOT_RUN` |",
-                "arquitetura `x86_64` no host de teste. | `PASS` |",
+                "snapshot APT único sem mistura de snapshots. | `NOT_RUN` |",
+                "snapshot APT único sem mistura de snapshots. | `PASS` |",
             ),
             "deve manter estado NOT_RUN",
         ),
         (
-            "remover_teste_negativo_dns_im_nt_012",
-            lambda s: s.replace("`DNS-IM-NT-012`", "`DNS-IM-NT-999`"),
-            "tabela DNS-IM-NEGATIVE-TESTS divergente",
-        ),
-        (
-            "promover_teste_negativo_para_pass",
+            "fechar_bloqueio_gate_dns_im_b03",
             lambda s: s.replace(
-                "deve rejeitar imediatamente. | `NOT_RUN` |",
-                "deve rejeitar imediatamente. | `PASS` |",
+                "`ldnsutils`). | `OPEN` |",
+                "`ldnsutils`). | `CLEARED` |",
             ),
-            "deve manter estado NOT_RUN",
+            "bloqueio do próximo gate DNS-IM-B03 deve permanecer OPEN",
+        ),
+        (
+            "promover_doh_bypass_prevention_established",
+            lambda s: s.replace(
+                "DOH_BYPASS_PREVENTION=NOT_ESTABLISHED",
+                "DOH_BYPASS_PREVENTION=ESTABLISHED",
+            ),
+            "promoção prematura ou valor obsoleto proibido: DOH_BYPASS_PREVENTION=ESTABLISHED",
         ),
         (
             "promover_trava_implementation_authorized",
             lambda s: s.replace("IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
-            "promoção prematura proibida detectada: IMPLEMENTATION=AUTHORIZED",
+            "promoção prematura ou valor obsoleto proibido: IMPLEMENTATION=AUTHORIZED",
         ),
         (
-            "promover_trava_tests_pass",
-            lambda s: s.replace("TESTS=NOT_RUN", "TESTS=PASS"),
-            "promoção prematura proibida detectada: TESTS=PASS",
-        ),
-        (
-            "promover_trava_homologation_established",
-            lambda s: s.replace("HOMOLOGATION=NOT_ESTABLISHED", "HOMOLOGATION=ESTABLISHED"),
-            "promoção prematura proibida detectada: HOMOLOGATION=ESTABLISHED",
+            "promover_trava_configuration_deployment_performed",
+            lambda s: s.replace(
+                "CONFIGURATION_DEPLOYMENT=NOT_PERFORMED",
+                "CONFIGURATION_DEPLOYMENT=PERFORMED",
+            ),
+            "promoção prematura ou valor obsoleto proibido: CONFIGURATION_DEPLOYMENT=PERFORMED",
         ),
         (
             "promover_trava_freeze_authorized",
             lambda s: s.replace("FREEZE=NOT_AUTHORIZED", "FREEZE=AUTHORIZED"),
-            "promoção prematura proibida detectada: FREEZE=AUTHORIZED",
-        ),
-        (
-            "promover_trava_package_installation_performed",
-            lambda s: s.replace(
-                "PACKAGE_INSTALLATION=NOT_PERFORMED", "PACKAGE_INSTALLATION=PERFORMED"
-            ),
-            "promoção prematura proibida detectada: PACKAGE_INSTALLATION=PERFORMED",
-        ),
-        (
-            "promover_trava_nftables_deployment_performed",
-            lambda s: s.replace(
-                "NFTABLES_DEPLOYMENT=NOT_PERFORMED", "NFTABLES_DEPLOYMENT=PERFORMED"
-            ),
-            "promoção prematura proibida detectada: NFTABLES_DEPLOYMENT=PERFORMED",
+            "promoção prematura ou valor obsoleto proibido: FREEZE=AUTHORIZED",
         ),
         (
             "injetar_termo_pt_pt",

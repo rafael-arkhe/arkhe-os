@@ -1242,7 +1242,8 @@ async fn mcp_boot_fails_closed_on_invalid_adapter_manifest_v02() {
     let _ = std::fs::remove_file(&tmp_path);
 
     // 4. Disciplina τ em `arkhe_submit_work`: nenhuma telemetria sintética fabricada quando
-    //    `telemetry` é omitida pelo chamador, e `uncertainty_note` sinaliza `tau=INCONCLUSIVO`.
+    //    `telemetry` é omitida pelo chamador, e `uncertainty_note` propaga o selo τ validado
+    //    (`tau=HIPÓTESE`) e o `adapter_manifest_id` carregado no boot.
     let captured_work_body: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(None));
     let capture_clone = Arc::clone(&captured_work_body);
     let tau_runtime_app = Router::new().route(
@@ -1301,8 +1302,10 @@ async fn mcp_boot_fails_closed_on_invalid_adapter_manifest_v02() {
         .and_then(Value::as_str)
         .unwrap_or_default();
     assert!(
-        uncertainty.contains("tau=INCONCLUSIVO"),
-        "worker_record.uncertainty_note deve sinalizar tau=INCONCLUSIVO sem telemetria: {sent_work}"
+        uncertainty.contains("tau=HIPÓTESE")
+            && uncertainty.contains(&format!("adapter_manifest_id={}", validated.manifest_id()))
+            && uncertainty.contains("telemetria de host ausente"),
+        "worker_record.uncertainty_note deve propagar o selo τ validado e o adapter_manifest_id do boot sem telemetria sintética: {sent_work}"
     );
 
     rt_server.abort();
@@ -1543,9 +1546,15 @@ async fn mcp_rejects_non_nfc_payload_via_aos_json_c14n_1_and_enforces_tau_non_se
     );
 
     // 5. Controle positivo: payload NFC válido + `tau_epistemic_label` não auto-autorizante +
-    //    `adapter_manifest_id` canônico alcança `/v1/work` SEM injetar telemetria sintética.
-    let valid_nfc_payload =
-        "{\"jsonrpc\":\"2.0\",\"id\":1006,\"method\":\"tools/call\",\"params\":{\"name\":\"arkhe_submit_work\",\"arguments\":{\"prompt\":\"analisar caf\u{00e9} em modo governado\",\"capability\":\"text_generation\",\"tau_epistemic_label\":\"HIPÓTESE\",\"adapter_manifest_id\":\"aos.ucf.mcp-p10:v0.2\"}}}";
+    //    `adapter_manifest_id` igual ao manifesto carregado no boot alcança `/v1/work`
+    //    SEM injetar telemetria sintética.
+    let boot_manifest_id = McpServer::validate_embedded_manifest()
+        .expect("manifesto embarcado válido")
+        .manifest_id()
+        .to_string();
+    let valid_nfc_payload = format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":1006,\"method\":\"tools/call\",\"params\":{{\"name\":\"arkhe_submit_work\",\"arguments\":{{\"prompt\":\"analisar caf\u{00e9} em modo governado\",\"capability\":\"text_generation\",\"tau_epistemic_label\":\"HIPÓTESE\",\"adapter_manifest_id\":\"{boot_manifest_id}\"}}}}}}"
+    );
     let valid_resp = http
         .post(&mcp_url)
         .bearer_auth(TEST_MCP_TOKEN)
@@ -1721,4 +1730,295 @@ fn mcp_p10_adapter_adheres_to_ucf_adapter_interface_contract_v01() {
             .as_bool()
             .expect("blind_retry_allowed")
     );
+}
+
+#[tokio::test]
+async fn mcp_submit_work_rejects_unknown_adapter_manifest_id_against_boot_manifest() {
+    let http = reqwest::Client::new();
+    let runtime_calls: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let calls_for_rt = Arc::clone(&runtime_calls);
+
+    let mock_runtime_app = Router::new().route(
+        "/v1/work",
+        post(move |Json(body): Json<Value>| {
+            let calls = Arc::clone(&calls_for_rt);
+            async move {
+                calls.lock().unwrap().push(body);
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "effect_state": "ACKNOWLEDGED",
+                        "formal_verdict": "HOLD",
+                        "completed": false
+                    })),
+                )
+            }
+        }),
+    );
+
+    let rt_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock runtime para rejeição de adapter_manifest_id");
+    let rt_addr = rt_listener.local_addr().expect("endereço local runtime");
+    let rt_server = tokio::spawn(async move {
+        let _ = axum::serve(rt_listener, mock_runtime_app).await;
+    });
+
+    let boot_manifest =
+        McpServer::validate_embedded_manifest().expect("manifesto embarcado v0.2 válido");
+    let rt_client = RuntimeHttpClient::try_new(format!("http://{rt_addr}"), None)
+        .expect("cliente runtime loopback válido")
+        .with_adapter_manifest(boot_manifest.clone());
+
+    let state = McpProbeState::new(true)
+        .with_mcp_token(TEST_MCP_TOKEN)
+        .expect("token MCP válido")
+        .with_adapter_manifest(boot_manifest)
+        .with_runtime_client(Some(rt_client.clone()));
+    let (mcp_url, mcp_server) = spawn_mcp_server(state).await;
+
+    // 1. Submissão via HTTP POST /mcp com `adapter_manifest_id` desconhecido falha fechado.
+    let mismatch_resp: Value = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 2001,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "submeter trabalho com manifesto não carregado no boot",
+                    "capability": "text_generation",
+                    "tau_epistemic_label": "REPORTADO",
+                    "adapter_manifest_id": "unknown.adapter.v9"
+                }
+            }
+        }))
+        .send()
+        .await
+        .expect("requisição HTTP com adapter_manifest_id divergente")
+        .json()
+        .await
+        .expect("JSON-RPC de erro P9_ADAPTER_MANIFEST_MISMATCH");
+
+    assert_eq!(mismatch_resp["result"]["isError"], true);
+    let mismatch_payload = parse_tool_text_payload(&mismatch_resp);
+    assert_eq!(
+        mismatch_payload["error_code"],
+        "ARKHE_P9_CONTRACT_VIOLATION"
+    );
+    assert_eq!(
+        mismatch_payload["policy_code"],
+        "P9_ADAPTER_MANIFEST_MISMATCH"
+    );
+    assert_eq!(mismatch_payload["tau_status"], "INCONCLUSIVO");
+    assert_eq!(mismatch_payload["epistemic_state"], "INDETERMINADO");
+
+    // 2. Submissão direta via `RuntimeHttpClient::submit_work_from_args` também falha fechado.
+    let direct_err = rt_client
+        .submit_work_from_args(&json!({
+            "tau_epistemic_label": "DERIVADO",
+            "adapter_manifest_id": "unknown.adapter.v9",
+            "intent": { "requested_by": "mcp-caller" }
+        }))
+        .await
+        .expect_err("RuntimeHttpClient deve rejeitar adapter_manifest_id divergente do boot");
+    assert!(
+        direct_err.contains("FAIL_CLOSED") && direct_err.contains("unknown.adapter.v9"),
+        "erro esperado com FAIL_CLOSED e identificador divergente: {direct_err}"
+    );
+
+    // 3. Nenhuma requisição HTTP pode ter alcançado `POST /v1/work`.
+    assert!(
+        runtime_calls.lock().unwrap().is_empty(),
+        "rejeição fail-closed por P9_ADAPTER_MANIFEST_MISMATCH deve resultar em 0 chamadas HTTP ao runtime"
+    );
+
+    mcp_server.abort();
+    rt_server.abort();
+}
+
+#[tokio::test]
+async fn mcp_submit_work_propagates_validated_tau_and_manifest_id_across_all_paths() {
+    let http = reqwest::Client::new();
+    let captured_bodies: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let captured_for_rt = Arc::clone(&captured_bodies);
+
+    let mock_runtime_app = Router::new().route(
+        "/v1/work",
+        post(move |Json(body): Json<Value>| {
+            let captured = Arc::clone(&captured_for_rt);
+            async move {
+                captured.lock().unwrap().push(body);
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "effect_state": "ACKNOWLEDGED",
+                        "ack": true,
+                        "formal_verdict": "HOLD",
+                        "completed": false
+                    })),
+                )
+            }
+        }),
+    );
+
+    let rt_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock runtime para propagação τ/manifesto");
+    let rt_addr = rt_listener.local_addr().expect("endereço local runtime");
+    let rt_server = tokio::spawn(async move {
+        let _ = axum::serve(rt_listener, mock_runtime_app).await;
+    });
+
+    let boot_manifest =
+        McpServer::validate_embedded_manifest().expect("manifesto embarcado v0.2 válido");
+    let boot_manifest_id = boot_manifest.manifest_id().to_string();
+
+    let rt_client = RuntimeHttpClient::try_new(format!("http://{rt_addr}"), None)
+        .expect("cliente runtime loopback válido")
+        .with_adapter_manifest(boot_manifest.clone());
+
+    let state = McpProbeState::new(true)
+        .with_mcp_token(TEST_MCP_TOKEN)
+        .expect("token MCP válido")
+        .with_adapter_manifest(boot_manifest)
+        .with_runtime_client(Some(rt_client.clone()));
+    let (mcp_url, mcp_server) = spawn_mcp_server(state).await;
+
+    for (idx, tau_label) in ["REPORTADO", "DERIVADO"].iter().enumerate() {
+        // Caminho 1 (`prompt`): via HTTP POST /mcp com `adapter_manifest_id` explícito do boot.
+        let prompt_resp: Value = http
+            .post(&mcp_url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 3000 + idx,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_submit_work",
+                    "arguments": {
+                        "prompt": format!("propagar selo {tau_label} no caminho prompt"),
+                        "capability": "text_generation",
+                        "tau_epistemic_label": tau_label,
+                        "adapter_manifest_id": &boot_manifest_id
+                    }
+                }
+            }))
+            .send()
+            .await
+            .expect("POST /mcp caminho prompt")
+            .json()
+            .await
+            .expect("JSON-RPC caminho prompt");
+        assert_eq!(prompt_resp["result"]["isError"], false);
+
+        // Caminho 2 (`proposed_work`): via HTTP POST /mcp omitindo `adapter_manifest_id`
+        // (deve propagar o `manifest_id` do boot e o selo τ exato).
+        let proposed_resp: Value = http
+            .post(&mcp_url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .json(&json!({
+                "jsonrpc": "2.0",
+                "id": 3100 + idx,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_submit_work",
+                    "arguments": {
+                        "tau_epistemic_label": tau_label,
+                        "proposed_work": {
+                            "intent": { "requested_by": "mcp-caller", "action": "draft" }
+                        }
+                    }
+                }
+            }))
+            .send()
+            .await
+            .expect("POST /mcp caminho proposed_work")
+            .json()
+            .await
+            .expect("JSON-RPC caminho proposed_work");
+        assert_eq!(proposed_resp["result"]["isError"], false);
+
+        // Caminho 3 (`intent`): via `RuntimeHttpClient::submit_work_from_args` com
+        // `adapter_manifest_id` do boot (não pode ser removido silenciosamente).
+        let intent_res = rt_client
+            .submit_work_from_args(&json!({
+                "tau_epistemic_label": tau_label,
+                "adapter_manifest_id": &boot_manifest_id,
+                "intent": { "requested_by": "mcp-caller", "action": "inspect" }
+            }))
+            .await
+            .expect("caminho intent deve suceder com selo τ e manifesto válidos");
+        assert_eq!(intent_res["effect_state"], "ACKNOWLEDGED");
+    }
+
+    let recorded = captured_bodies.lock().unwrap().clone();
+    assert_eq!(
+        recorded.len(),
+        6,
+        "esperadas 6 submissões (3 caminhos × 2 selos τ): {recorded:?}"
+    );
+
+    for (round, expected_tau) in ["REPORTADO", "DERIVADO"].iter().enumerate() {
+        let base = round * 3;
+        let prompt_body = &recorded[base];
+        let proposed_body = &recorded[base + 1];
+        let intent_body = &recorded[base + 2];
+
+        // 1. Caminho `prompt`: `worker_record.uncertainty_note` contém `tau={expected_tau}` e
+        //    `adapter_manifest_id={boot_manifest_id}`, nunca sobrescrito por literal fixo.
+        let note = prompt_body
+            .pointer("/worker_record/uncertainty_note")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(
+            note.contains(&format!("tau={expected_tau}")),
+            "caminho prompt deve preservar tau={expected_tau} em uncertainty_note: {prompt_body}"
+        );
+        assert!(
+            note.contains(&format!("adapter_manifest_id={boot_manifest_id}")),
+            "caminho prompt deve propagar adapter_manifest_id={boot_manifest_id} em uncertainty_note: {prompt_body}"
+        );
+        assert!(
+            !note.contains("tau=INCONCLUSIVO") && !note.contains("tau=HIPÓTESE"),
+            "caminho prompt não pode sobrescrever selo validado `{expected_tau}` com literal fixo: {note}"
+        );
+        assert!(
+            !prompt_body.to_string().contains("CONFIRMADO"),
+            "caminho prompt nunca pode promover selo para CONFIRMADO: {prompt_body}"
+        );
+
+        // 2. Caminho `proposed_work`: selo τ exato e `adapter_manifest_id` do boot chegam intactos.
+        assert_eq!(
+            proposed_body["tau_epistemic_label"], *expected_tau,
+            "caminho proposed_work deve propagar tau_epistemic_label={expected_tau}: {proposed_body}"
+        );
+        assert_eq!(
+            proposed_body["adapter_manifest_id"], boot_manifest_id,
+            "caminho proposed_work deve propagar adapter_manifest_id={boot_manifest_id}: {proposed_body}"
+        );
+        assert!(
+            !proposed_body.to_string().contains("CONFIRMADO"),
+            "caminho proposed_work nunca pode promover selo para CONFIRMADO: {proposed_body}"
+        );
+
+        // 3. Caminho `intent`: selo τ exato e `adapter_manifest_id` do boot chegam intactos (sem obj.remove).
+        assert_eq!(
+            intent_body["tau_epistemic_label"], *expected_tau,
+            "caminho intent deve propagar tau_epistemic_label={expected_tau} sem remoção silenciosa: {intent_body}"
+        );
+        assert_eq!(
+            intent_body["adapter_manifest_id"], boot_manifest_id,
+            "caminho intent deve propagar adapter_manifest_id={boot_manifest_id} sem remoção silenciosa: {intent_body}"
+        );
+        assert!(
+            !intent_body.to_string().contains("CONFIRMADO"),
+            "caminho intent nunca pode promover selo para CONFIRMADO: {intent_body}"
+        );
+    }
+
+    mcp_server.abort();
+    rt_server.abort();
 }

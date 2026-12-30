@@ -35,9 +35,10 @@ pub use crate::catalog::{
 };
 pub use crate::rpc_runtime_client::{RuntimeHttpClient, DEFAULT_RUNTIME_TIMEOUT};
 pub use crate::rpc_types::{
-    validate_submit_work_artifacts, EmptyParams, EvidenceGetArgs, InitializeParams, JsonRpcRequest,
-    McpErrorPayload, ResourceContent, ResourceDescriptor, ResourceReadParams, ResourcesCapability,
-    ServerCapabilities, SubmitWorkArgs, ToolCallParams, ToolsCapability,
+    validate_submit_work_artifacts, validate_submit_work_p9_tau, EmptyParams, EvidenceGetArgs,
+    InitializeParams, JsonRpcRequest, McpErrorPayload, ResourceContent, ResourceDescriptor,
+    ResourceReadParams, ResourcesCapability, ServerCapabilities, SubmitWorkArgs,
+    SubmitWorkP9TauError, TauEpistemicLabel, ToolCallParams, ToolsCapability,
 };
 
 /// Retorna o catálogo tipado de ferramentas MCP derivado de [`CanonicalMcpToolCatalog`].

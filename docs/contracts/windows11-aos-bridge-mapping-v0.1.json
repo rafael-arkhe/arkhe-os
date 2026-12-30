@@ -1,0 +1,875 @@
+{
+  "schema_version": "aos.windows11.bridge.mapping.v0.1",
+  "contract_id": "WINDOWS11-AOS-BRIDGE-MAPPING-v0.1",
+  "version": "0.1.0",
+  "status": "SPECIFIED_VERIFIED_WITHIN_PARITY_SCOPE",
+  "source_domain": "DOMAIN-A",
+  "source_governance_plane": "ARKHE_GOVERNANCE",
+  "target_environment_id": "ARKHE-WIN11-WSL2-E1-001",
+  "description": "Mapeamento normativo fechado (fail-closed) que formaliza a ponte entre DOMAIN-A (ARKHE_GOVERNANCE da trilha Windows 11 & WSL2) e os 4 contratos canônicos de dHi93Ie89Sc em rafael-arkhe/arkhe-os (AOS-AUTH-001, AOS-EFFECT-001, AOS-RECOVERY-001 e AOS-IDENTITY-BINDING-001), sem alterar os schemas canônicos.",
+  "canonical_contract_sources": {
+    "source_loop_id": "dHi93Ie89Sc",
+    "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "schemas": {
+      "AOS-AUTH-001": "docs/contracts/AOS-AUTH-001.schema.json",
+      "AOS-EFFECT-001": "docs/contracts/AOS-EFFECT-001.schema.json",
+      "AOS-RECOVERY-001": "docs/contracts/AOS-RECOVERY-001.schema.json",
+      "AOS-IDENTITY-BINDING-001": "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json"
+    }
+  },
+  "epistemic_policy": {
+    "fail_closed_default": true,
+    "unknown_field_or_enum_policy": "REJECT_FAIL_CLOSED",
+    "forbidden_equivalences": [
+      "INDETERMINATE == ALLOW",
+      "POLICY_UNAVAILABLE == ALLOW",
+      "AUTHORIZATION_INDETERMINATE == ALLOW",
+      "REQUIRES_HUMAN_APPROVAL == ALLOW",
+      "EXECUTION_ACCEPTED == EXECUTION_STARTED",
+      "EXECUTION_STARTED == EXECUTION_COMPLETED",
+      "EXECUTION_ACCEPTED == EXECUTION_COMPLETED",
+      "ACKNOWLEDGED == COMPLETED",
+      "UNCONFIRMED == COMPLETED",
+      "PARTIAL == FAILED",
+      "TIMEOUT_OR_CLOSED_SOCKET == FAILED",
+      "Identity == Capability",
+      "WindowsAuthority == WSLAuthority",
+      "ProtocolIdentity == ArkheAuthority"
+    ]
+  },
+  "domain_a_action_gate_to_aos_auth": {
+    "source_plane": "DOMAIN-A_ARKHE_GOVERNANCE_ACTION_GATE_SPT_TXN",
+    "target_contract": "AOS-AUTH-001",
+    "target_schema_path": "docs/contracts/AOS-AUTH-001.schema.json",
+    "target_enum_pointer": "#/properties/decision/enum",
+    "canonical_decision_enum": [
+      "ALLOW",
+      "DENY",
+      "REQUIRES_HUMAN_APPROVAL",
+      "INDETERMINATE",
+      "POLICY_UNAVAILABLE"
+    ],
+    "denial_reason_required_for": [
+      "DENY",
+      "REQUIRES_HUMAN_APPROVAL",
+      "INDETERMINATE",
+      "POLICY_UNAVAILABLE"
+    ],
+    "required_auth_fields": [
+      "arguments_digest",
+      "revocation_epoch",
+      "nonce",
+      "process_start_identity",
+      "parent_capability_id",
+      "delegation_depth",
+      "monotonic_deadline_ns"
+    ],
+    "required_process_start_identity_fields": [
+      "pid",
+      "start_time_ns",
+      "boot_id"
+    ],
+    "authorization_indeterminate_policy": {
+      "source_verdict": "AUTHORIZATION_INDETERMINATE",
+      "canonical_aos_auth_decision": "INDETERMINATE",
+      "policy_unavailable_fallback": "POLICY_UNAVAILABLE",
+      "fail_closed": true,
+      "allows_dispatch": false,
+      "equivalent_to_allow": false,
+      "requires_denial_reason": true,
+      "rationale": "AUTHORIZATION_INDETERMINATE no ActionGate/SPT-Txn é tratado estritamente em modo fail-closed (INDETERMINATE ou POLICY_UNAVAILABLE quando a autoridade de política/revogação está inacessível); nunca equivale a ALLOW."
+    },
+    "verdict_mappings": [
+      {
+        "action_gate_spt_txn_verdict": "ALLOW",
+        "aos_auth_decision": "ALLOW",
+        "fail_closed": false,
+        "allows_dispatch": true,
+        "requires_denial_reason": false,
+        "requires_human_approval_reference": false,
+        "semantics": "Autoriza transição atômica AUTHORIZED -> INTENT_DURABLE somente quando arguments_digest, revocation_epoch, nonce, process_start_identity, parent_capability_id, delegation_depth, monotonic_deadline_ns e assinatura forem válidos."
+      },
+      {
+        "action_gate_spt_txn_verdict": "DENY",
+        "aos_auth_decision": "DENY",
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": false,
+        "semantics": "Recusa explícita no ActionGate/SPT-Txn com denial_reason obrigatório; impede qualquer despacho externo (AOS-I07)."
+      },
+      {
+        "action_gate_spt_txn_verdict": "REQUIRES_HUMAN_APPROVAL",
+        "aos_auth_decision": "REQUIRES_HUMAN_APPROVAL",
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": true,
+        "semantics": "Bloqueia o despacho até aprovação humana criptograficamente vinculada via approval_reference (bound_arguments_digest e bound_capability_id)."
+      },
+      {
+        "action_gate_spt_txn_verdict": "INDETERMINATE",
+        "aos_auth_decision": "INDETERMINATE",
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": false,
+        "semantics": "Avaliação inconclusiva de contexto, delegação, revogação ou evidência (incluindo AUTHORIZATION_INDETERMINATE); nunca equivale a ALLOW e exige denial_reason não vazio."
+      },
+      {
+        "action_gate_spt_txn_verdict": "POLICY_UNAVAILABLE",
+        "aos_auth_decision": "POLICY_UNAVAILABLE",
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": false,
+        "semantics": "Fail-closed obrigatório quando o motor de política, chave de assinatura ou âncora de revogação estiver indisponível no host Windows 11 ou guest WSL2; nunca equivale a ALLOW."
+      }
+    ],
+    "spt_txn_fail_closed_aliases": [
+      {
+        "source_verdict": "AUTHORIZATION_INDETERMINATE",
+        "aos_auth_decision": "INDETERMINATE",
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "semantics": "Normaliza AUTHORIZATION_INDETERMINATE da fronteira ActionGate/SPT-Txn para INDETERMINATE em AOS-AUTH-001 sem degradação permissiva."
+      },
+      {
+        "source_verdict": "POLICY_OR_REVOCATION_UNAVAILABLE",
+        "aos_auth_decision": "POLICY_UNAVAILABLE",
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "semantics": "Indisponibilidade síncrona da autoridade de política ou revogação mapeia exclusivamente para POLICY_UNAVAILABLE em modo fail-closed."
+      }
+    ]
+  },
+  "domain_a_effect_lifecycle_to_aos_effect": {
+    "source_plane": "DOMAIN-A_WINDOWS11_WSL2_EFFECT_LIFECYCLE",
+    "target_contract": "AOS-EFFECT-001",
+    "target_schema_path": "docs/contracts/AOS-EFFECT-001.schema.json",
+    "target_enum_pointer": "#/$defs/EffectState/enum",
+    "independent_verification_rule": "verifier_identity != executor_identity",
+    "revocation_state_alias": {
+      "REVOKED": "AUTHORIZATION_REVOKED"
+    },
+    "terminal_states": [
+      "COMPLETED",
+      "FAILED",
+      "PARTIAL",
+      "REVOKED"
+    ],
+    "outcome_states": [
+      "COMPLETED",
+      "FAILED",
+      "PARTIAL",
+      "UNCONFIRMED"
+    ],
+    "signed_outcome_reported_states": [
+      "COMPLETED",
+      "FAILED",
+      "PARTIAL"
+    ],
+    "outcome_report_required_fields": [
+      "executor_identity",
+      "verifier_identity",
+      "evidence_reference",
+      "outcome_state"
+    ],
+    "signed_outcome_report_required_fields": [
+      "executor_identity",
+      "verifier_identity",
+      "verifier_public_key",
+      "verifier_signature",
+      "reported_state",
+      "evidence_digest"
+    ],
+    "execution_stage_separation": {
+      "stages": [
+        "EXECUTION_ACCEPTED",
+        "EXECUTION_STARTED",
+        "EXECUTION_COMPLETED"
+      ],
+      "pairwise_non_equivalence": [
+        "EXECUTION_ACCEPTED != EXECUTION_STARTED",
+        "EXECUTION_STARTED != EXECUTION_COMPLETED",
+        "EXECUTION_ACCEPTED != EXECUTION_COMPLETED"
+      ],
+      "stage_to_aos_effect_state": {
+        "EXECUTION_ACCEPTED": "ACKNOWLEDGED",
+        "EXECUTION_STARTED": "DISPATCHING",
+        "EXECUTION_COMPLETED": "COMPLETED"
+      },
+      "acknowledged_to_completed_forbidden": true,
+      "rationale": "Aceite de transporte (EXECUTION_ACCEPTED / ACKNOWLEDGED) não comprova início (EXECUTION_STARTED / DISPATCHING) nem conclusão (EXECUTION_COMPLETED / COMPLETED); conclusão exige passagem por OUTCOME_PENDING e SignedOutcomeReport independente com verifier_identity != executor_identity."
+    },
+    "nominal_lifecycle_sequence": [
+      "PREPARED",
+      "AUTHORIZED",
+      "CONTAINED",
+      "EXECUTING",
+      "OBSERVED",
+      "RECEIPTED"
+    ],
+    "auxiliary_lifecycle_states": [
+      "DENIED",
+      "INDETERMINATE",
+      "CANCELLED",
+      "UNCONFIRMED",
+      "RECONCILIATION_REQUIRED",
+      "QUARANTINED"
+    ],
+    "state_mappings": [
+      {
+        "domain_a_state": "PREPARED",
+        "aos_effect_state": "REQUESTED",
+        "covered_aos_effect_states": [
+          "REQUESTED",
+          "VALIDATING"
+        ],
+        "category": "NOMINAL_LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Intenção estruturada e validada na superfície Windows 11/WSL2 antes da decisão de autoridade; cobre REQUESTED e VALIDATING em AOS-EFFECT-001."
+      },
+      {
+        "domain_a_state": "AUTHORIZED",
+        "aos_effect_state": "AUTHORIZED",
+        "covered_aos_effect_states": [
+          "AUTHORIZED",
+          "INTENT_DURABLE"
+        ],
+        "category": "NOMINAL_LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Decisão ALLOW válida emitida por AOS-AUTH-001 seguida da reserva atômica e persistência durável (INTENT_DURABLE) antes de qualquer despacho."
+      },
+      {
+        "domain_a_state": "CONTAINED",
+        "aos_effect_state": "CONTAINED",
+        "covered_aos_effect_states": [
+          "CONTAINED"
+        ],
+        "category": "NOMINAL_LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Envelope de contenção operacional verificado e isolado (ou contenção fail-closed acionada) antes ou durante o ciclo do efeito em AOS-EFFECT-001."
+      },
+      {
+        "domain_a_state": "EXECUTING",
+        "aos_effect_state": "DISPATCHING",
+        "covered_aos_effect_states": [
+          "DISPATCHING",
+          "DISPATCHED",
+          "ACKNOWLEDGED"
+        ],
+        "category": "NOMINAL_LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Execução/despacho em andamento pelo executor autorizado; preserva EXECUTION_ACCEPTED != EXECUTION_STARTED != EXECUTION_COMPLETED e proíbe transição direta ACKNOWLEDGED -> COMPLETED."
+      },
+      {
+        "domain_a_state": "OBSERVED",
+        "aos_effect_state": "OUTCOME_PENDING",
+        "covered_aos_effect_states": [
+          "OUTCOME_PENDING"
+        ],
+        "category": "NOMINAL_LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": true,
+        "semantics": "Efeito observado aguardando certificação independente (OutcomeReport / SignedOutcomeReport) com verifier_identity != executor_identity."
+      },
+      {
+        "domain_a_state": "RECEIPTED",
+        "aos_effect_state": "COMPLETED",
+        "covered_aos_effect_states": [
+          "COMPLETED",
+          "FAILED",
+          "PARTIAL"
+        ],
+        "category": "TERMINAL_RECEIPTED",
+        "terminal": true,
+        "requires_independent_verifier": true,
+        "semantics": "Recibo final imutável no Effect Ledger mediante OutcomeReport independente (verifier_identity != executor_identity); conclusão positiva corresponde a COMPLETED, mantendo FAILED e PARTIAL estritamente distintos."
+      },
+      {
+        "domain_a_state": "DENIED",
+        "aos_effect_state": "DENIED",
+        "covered_aos_effect_states": [
+          "DENIED",
+          "REVOKED"
+        ],
+        "category": "AUTHORIZATION_REJECTION",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Operação negada pelo ActionGate (DENIED) ou com autorização revogada (REVOKED / AUTHORIZATION_REVOKED); nunca pode ser despachada (DENIED -> DISPATCHED proibida)."
+      },
+      {
+        "domain_a_state": "INDETERMINATE",
+        "aos_effect_state": "UNCONFIRMED",
+        "covered_aos_effect_states": [
+          "UNCONFIRMED"
+        ],
+        "category": "UNCERTAIN_FAIL_CLOSED",
+        "terminal": false,
+        "requires_independent_verifier": true,
+        "semantics": "Indeterminação de estado ou verificação normalizada em modo fail-closed para UNCONFIRMED; impede promoção silenciosa para COMPLETED."
+      },
+      {
+        "domain_a_state": "CANCELLED",
+        "aos_effect_state": "CANCELLED_BEFORE_DISPATCH",
+        "covered_aos_effect_states": [
+          "CANCELLED_BEFORE_DISPATCH"
+        ],
+        "category": "PRE_DISPATCH_ABORT",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Cancelamento comprovadamente anterior ao despacho externo a partir de INTENT_DURABLE."
+      },
+      {
+        "domain_a_state": "UNCONFIRMED",
+        "aos_effect_state": "UNCONFIRMED",
+        "covered_aos_effect_states": [
+          "UNCONFIRMED"
+        ],
+        "category": "UNCERTAIN_FAIL_CLOSED",
+        "terminal": false,
+        "requires_independent_verifier": true,
+        "semantics": "Resultado incerto pós-despacho ou pós-falha; exige reconciliação por AOS-RECOVERY-001 com critérios C1-C11 (para COMPLETED) ou F1-F7 (para FAILED), sem retry cego."
+      },
+      {
+        "domain_a_state": "RECONCILIATION_REQUIRED",
+        "aos_effect_state": "UNCONFIRMED",
+        "covered_aos_effect_states": [
+          "UNCONFIRMED",
+          "PARTIAL"
+        ],
+        "category": "RECOVERY_ESCALATION_FAIL_CLOSED",
+        "terminal": false,
+        "requires_independent_verifier": true,
+        "semantics": "Efeito pendente ou parcial que requer reconciliação determinística R0-R8 em AOS-RECOVERY-001 conforme IdempotencyMode, preservando PARTIAL != FAILED e proibindo retry cego."
+      },
+      {
+        "domain_a_state": "QUARANTINED",
+        "aos_effect_state": "CONTAINED",
+        "covered_aos_effect_states": [
+          "CONTAINED"
+        ],
+        "category": "CONTAINMENT_FAIL_CLOSED",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Quarentena da fronteira Windows 11/WSL2 (incluindo staging E1-X) mapeia em modo fail-closed para CONTAINED em AOS-EFFECT-001, congelando novos despachos até auditoria."
+      }
+    ],
+    "contract_forbidden_transitions": [
+      {
+        "from": "DENIED",
+        "to": "DISPATCHED",
+        "condition": "ALWAYS",
+        "reason": "Pedido negado nunca pode ser despachado (AOS-I07)."
+      },
+      {
+        "from": "REQUESTED",
+        "to": "COMPLETED",
+        "condition": "ALWAYS",
+        "reason": "Pedido recebido não pode saltar validação, autorização, despacho e verificação."
+      },
+      {
+        "from": "ACKNOWLEDGED",
+        "to": "COMPLETED",
+        "condition": "ALWAYS_DIRECT_WITHOUT_VERIFICATION",
+        "reason": "ACK do destinatário não equivale a conclusão verificada (AOS-I10); exige passagem por OUTCOME_PENDING e verificação independente."
+      },
+      {
+        "from": "UNCONFIRMED",
+        "to": "COMPLETED",
+        "condition": "WITHOUT_NEW_INDEPENDENT_EVIDENCE",
+        "reason": "Resultado incerto permanece UNCONFIRMED sem nova evidência verificada independentemente (AOS-I12)."
+      },
+      {
+        "from": "REVOKED",
+        "to": "AUTHORIZED",
+        "condition": "WITHOUT_NEW_VALID_AUTHORIZATION",
+        "reason": "Autorização revogada não pode ser reativada sem nova autorização válida distinta (AOS-I09)."
+      }
+    ],
+    "state_machine_forbidden_transitions": [
+      {
+        "from": "ACKNOWLEDGED",
+        "to": "COMPLETED",
+        "rule_ref": "AOS-I10 / AOS-FX-040"
+      },
+      {
+        "from": "INTENT_DURABLE",
+        "to": "COMPLETED",
+        "rule_ref": "AOS-I06 / AOS-I10"
+      },
+      {
+        "from": "DISPATCHING",
+        "to": "COMPLETED",
+        "rule_ref": "AOS-I10"
+      },
+      {
+        "from": "REVOKED",
+        "to": "*",
+        "rule_ref": "EFF-G0-01"
+      },
+      {
+        "from": "COMPLETED",
+        "to": "*",
+        "rule_ref": "EFF-G0-01"
+      },
+      {
+        "from": "FAILED",
+        "to": "*",
+        "rule_ref": "EFF-G0-01"
+      },
+      {
+        "from": "PARTIAL",
+        "to": "*",
+        "rule_ref": "EFF-G0-01"
+      }
+    ]
+  },
+  "domain_a_recovery_to_aos_recovery": {
+    "source_plane": "DOMAIN-A_WINDOWS11_WSL2_RECOVERY_RECONCILIATION",
+    "target_contract": "AOS-RECOVERY-001",
+    "target_schema_path": "docs/contracts/AOS-RECOVERY-001.schema.json",
+    "idempotency_modes": [
+      "IDEMPOTENT_NATIVE",
+      "IDEMPOTENT_KEYED",
+      "NON_IDEMPOTENT",
+      "UNKNOWN_FAIL_CLOSED"
+    ],
+    "wal_idempotency_modes": [
+      "NON_IDEMPOTENT",
+      "IDEMPOTENT_WITH_KEY",
+      "READ_ONLY_QUERY"
+    ],
+    "completion_criteria": [
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+      "C5",
+      "C6",
+      "C7",
+      "C8",
+      "C9",
+      "C10",
+      "C11"
+    ],
+    "failure_criteria": [
+      "F1",
+      "F2",
+      "F3",
+      "F4",
+      "F5",
+      "F6",
+      "F7"
+    ],
+    "recovery_stages": [
+      "R0_FREEZE_DISPATCH",
+      "R1_VALIDATE_LEDGER_CHECKPOINT",
+      "R2_REBUILD_PROJECTION",
+      "R3_ENUMERATE_PENDING",
+      "R4_QUERY_RECEIVER",
+      "R5_EVALUATE_PROFILE",
+      "R6_DECIDE_RECONCILIATION",
+      "R7_RECORD_EVENTS",
+      "R8_RELEASE_OR_HALT"
+    ],
+    "blind_retry_attempted_const": false,
+    "preserve_partial_distinct_from_failed": true,
+    "completion_promotion_requirements": {
+      "resolved_effect_state": "COMPLETED",
+      "reconciliation_decision": "PROMOTE_COMPLETED",
+      "receiver_ack_only_must_be": false,
+      "evidence_digest_required": true,
+      "required_criteria": [
+        "C1",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "C6",
+        "C7",
+        "C8",
+        "C9",
+        "C10",
+        "C11"
+      ]
+    },
+    "failure_declaration_requirements": {
+      "resolved_effect_state": "FAILED",
+      "reconciliation_decision": "MARK_FAILED",
+      "timeout_or_closed_socket_satisfies_f2_f3": false,
+      "evidence_digest_required": true,
+      "required_criteria": [
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "F5",
+        "F6",
+        "F7"
+      ]
+    },
+    "idempotency_mode_policies": [
+      {
+        "idempotency_mode": "IDEMPOTENT_NATIVE",
+        "blind_retry_permitted": false,
+        "requires_independent_evidence_before_promotion": true,
+        "allowed_reconciliation_decisions": [
+          "PROMOTE_COMPLETED",
+          "MARK_FAILED",
+          "REMAIN_UNCONFIRMED",
+          "CANCEL_BEFORE_DISPATCH"
+        ],
+        "semantics": "Operação nativamente idempotente ainda exige consulta autenticada R4 e evidência independente C1-C11/F1-F7; retry cego permanece proibido."
+      },
+      {
+        "idempotency_mode": "IDEMPOTENT_KEYED",
+        "blind_retry_permitted": false,
+        "requires_independent_evidence_before_promotion": true,
+        "allowed_reconciliation_decisions": [
+          "PROMOTE_COMPLETED",
+          "MARK_FAILED",
+          "REMAIN_UNCONFIRMED",
+          "PRESERVE_PARTIAL",
+          "CANCEL_BEFORE_DISPATCH"
+        ],
+        "semantics": "Idempotência controlada por chave preservada (message_id != idempotency_key); reconciliação consulta o destinatário com recovery_nonce antes de qualquer ação, sem retry cego."
+      },
+      {
+        "idempotency_mode": "NON_IDEMPOTENT",
+        "blind_retry_permitted": false,
+        "requires_independent_evidence_before_promotion": true,
+        "allowed_reconciliation_decisions": [
+          "PROMOTE_COMPLETED",
+          "MARK_FAILED",
+          "REMAIN_UNCONFIRMED",
+          "PRESERVE_PARTIAL",
+          "CONTAIN",
+          "REQUIRE_HUMAN_APPROVAL"
+        ],
+        "semantics": "Efeito não idempotente proíbe reexecução automática; permanece UNCONFIRMED ou escala para aprovação humana/contenção na ausência de prova completa C1-C11 ou F1-F7."
+      },
+      {
+        "idempotency_mode": "UNKNOWN_FAIL_CLOSED",
+        "blind_retry_permitted": false,
+        "requires_independent_evidence_before_promotion": true,
+        "allowed_reconciliation_decisions": [
+          "REMAIN_UNCONFIRMED",
+          "CONTAIN",
+          "REQUIRE_HUMAN_APPROVAL"
+        ],
+        "semantics": "Sem classificação comprovada de idempotência, falha fechado como NON_IDEMPOTENT estrito: proíbe retry cego e impede promoção automática."
+      }
+    ],
+    "uncertain_state_bindings": [
+      {
+        "domain_a_state": "UNCONFIRMED",
+        "aos_pending_effect_states": [
+          "UNCONFIRMED",
+          "OUTCOME_PENDING",
+          "ACKNOWLEDGED",
+          "DISPATCHED"
+        ],
+        "aos_recovery_stages": [
+          "R0_FREEZE_DISPATCH",
+          "R1_VALIDATE_LEDGER_CHECKPOINT",
+          "R2_REBUILD_PROJECTION",
+          "R3_ENUMERATE_PENDING",
+          "R4_QUERY_RECEIVER",
+          "R5_EVALUATE_PROFILE",
+          "R6_DECIDE_RECONCILIATION",
+          "R7_RECORD_EVENTS",
+          "R8_RELEASE_OR_HALT"
+        ],
+        "idempotency_modes_governed": [
+          "IDEMPOTENT_NATIVE",
+          "IDEMPOTENT_KEYED",
+          "NON_IDEMPOTENT",
+          "UNKNOWN_FAIL_CLOSED"
+        ],
+        "completion_criteria_required": [
+          "C1",
+          "C2",
+          "C3",
+          "C4",
+          "C5",
+          "C6",
+          "C7",
+          "C8",
+          "C9",
+          "C10",
+          "C11"
+        ],
+        "failure_criteria_required": [
+          "F1",
+          "F2",
+          "F3",
+          "F4",
+          "F5",
+          "F6",
+          "F7"
+        ],
+        "blind_retry_permitted": false,
+        "allowed_resolved_states": [
+          "COMPLETED",
+          "FAILED",
+          "UNCONFIRMED",
+          "PARTIAL",
+          "CONTAINED"
+        ],
+        "semantics": "UNCONFIRMED entra no ciclo determinístico R0-R8 com blind_retry_attempted=false; promoção a COMPLETED exige 11/11 critérios C1-C11 e declaração FAILED exige 7/7 critérios F1-F7."
+      },
+      {
+        "domain_a_state": "RECONCILIATION_REQUIRED",
+        "aos_pending_effect_states": [
+          "INTENT_DURABLE",
+          "DISPATCHED",
+          "ACKNOWLEDGED",
+          "OUTCOME_PENDING",
+          "UNCONFIRMED",
+          "PARTIAL"
+        ],
+        "aos_recovery_stages": [
+          "R0_FREEZE_DISPATCH",
+          "R1_VALIDATE_LEDGER_CHECKPOINT",
+          "R2_REBUILD_PROJECTION",
+          "R3_ENUMERATE_PENDING",
+          "R4_QUERY_RECEIVER",
+          "R5_EVALUATE_PROFILE",
+          "R6_DECIDE_RECONCILIATION",
+          "R7_RECORD_EVENTS",
+          "R8_RELEASE_OR_HALT"
+        ],
+        "idempotency_modes_governed": [
+          "IDEMPOTENT_NATIVE",
+          "IDEMPOTENT_KEYED",
+          "NON_IDEMPOTENT",
+          "UNKNOWN_FAIL_CLOSED"
+        ],
+        "completion_criteria_required": [
+          "C1",
+          "C2",
+          "C3",
+          "C4",
+          "C5",
+          "C6",
+          "C7",
+          "C8",
+          "C9",
+          "C10",
+          "C11"
+        ],
+        "failure_criteria_required": [
+          "F1",
+          "F2",
+          "F3",
+          "F4",
+          "F5",
+          "F6",
+          "F7"
+        ],
+        "blind_retry_permitted": false,
+        "allowed_resolved_states": [
+          "COMPLETED",
+          "FAILED",
+          "UNCONFIRMED",
+          "PARTIAL",
+          "CONTAINED",
+          "CANCELLED_BEFORE_DISPATCH"
+        ],
+        "semantics": "RECONCILIATION_REQUIRED aciona formalmente RecoveryRequest e reconcilia todos os PendingEffectState segundo IdempotencyMode, preservando PARTIAL != FAILED e bloqueando retry cego."
+      }
+    ],
+    "forbidden_os_transitions": [
+      {
+        "from_state": "CONTAINMENT",
+        "to_state": "OPERATIONAL",
+        "reason": "CONTAINMENT só pode transitar para RECOVERY conforme matriz §13.2."
+      },
+      {
+        "from_state": "DEGRADED",
+        "to_state": "OPERATIONAL",
+        "reason": "DEGRADED só pode transitar para RECOVERY conforme matriz §13.2."
+      },
+      {
+        "from_state": "HALTED",
+        "to_state": "OPERATIONAL",
+        "reason": "HALTED é estado terminal na matriz §13.2."
+      },
+      {
+        "from_state": "BOOT_BLOCKED",
+        "to_state": "OPERATIONAL",
+        "reason": "BOOT_BLOCKED é estado terminal na matriz §13.2."
+      },
+      {
+        "from_state": "RECOVERY",
+        "to_state": "CONTAINMENT",
+        "reason": "Saída de RECOVERY na matriz §13.2 é exclusivamente OPERATIONAL (com prova) ou HALTED (fail-closed)."
+      }
+    ]
+  },
+  "domain_a_principals_to_aos_identity_binding": {
+    "source_plane": "DOMAIN-A_WINDOWS11_WSL2_IDENTITY_BOUNDARY",
+    "target_contract": "AOS-IDENTITY-BINDING-001",
+    "target_schema_path": "docs/contracts/AOS-IDENTITY-BINDING-001.schema.json",
+    "grants_arkhe_authority": false,
+    "supported_schema_versions": [
+      "aos.ucf.identity-binding.v0.1",
+      "aos.ucf.identity-binding.v0.4"
+    ],
+    "required_identity_binding_fields": [
+      "canonical_agent_id",
+      "protocol_identities",
+      "binding_lifecycle_state",
+      "grants_arkhe_authority",
+      "authority_token_ref",
+      "key_possession_proof_ref",
+      "binding_revocation_epoch",
+      "immutable_contract_refs"
+    ],
+    "lifecycle_states": [
+      "DECLARED",
+      "OBSERVED",
+      "AUTHENTICATED",
+      "BOUND",
+      "VERIFIED_IN_SCOPE",
+      "REVOKED",
+      "UNKNOWN"
+    ],
+    "protocol_identity_types": [
+      "SPIFFE_X509_SVID",
+      "DID",
+      "UCAN",
+      "LIBP2P_PEER_ID",
+      "KEY_THUMBPRINT"
+    ],
+    "forbidden_unscoped_status": {
+      "forbidden_value": "VERIFIED",
+      "rejection_code": "FORB"
+    },
+    "not_equivalent_to": [
+      "ARKHE_AUTHORITY",
+      "CAPABILITY_GRANT",
+      "HUMAN_APPROVAL",
+      "UNSCOPED_VERIFIED"
+    ],
+    "authority_separation_rules": [
+      "Identity != Capability",
+      "WindowsAuthority != WSLAuthority",
+      "ProtocolIdentity != ArkheAuthority"
+    ],
+    "immutable_contract_refs": {
+      "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect_contract_id": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    },
+    "principal_bindings": [
+      {
+        "principal_type": "WindowsPrincipal",
+        "execution_domain": "WINDOWS_HOST_USER_MODE",
+        "grants_arkhe_authority": false,
+        "identity_equals_capability": false,
+        "transfers_authority_across_windows_wsl_boundary": false,
+        "requires_aos_auth_token_for_effects": true,
+        "revoked_or_unknown_requires_null_authority_token": true,
+        "allowed_protocol_identity_types": [
+          "SPIFFE_X509_SVID",
+          "DID",
+          "KEY_THUMBPRINT"
+        ],
+        "allowed_lifecycle_states": [
+          "DECLARED",
+          "OBSERVED",
+          "AUTHENTICATED",
+          "BOUND",
+          "VERIFIED_IN_SCOPE",
+          "REVOKED",
+          "UNKNOWN"
+        ],
+        "semantics": "Identidade de principal no host Windows 11 user-mode (SID/token não elevado); nunca concede ArkheAuthority, não equivale a Capability e não transfere WindowsAuthority para o domínio WSL2."
+      },
+      {
+        "principal_type": "WSLPrincipal",
+        "execution_domain": "WSL2_SUBSYSTEM_USER",
+        "grants_arkhe_authority": false,
+        "identity_equals_capability": false,
+        "transfers_authority_across_windows_wsl_boundary": false,
+        "requires_aos_auth_token_for_effects": true,
+        "revoked_or_unknown_requires_null_authority_token": true,
+        "allowed_protocol_identity_types": [
+          "SPIFFE_X509_SVID",
+          "DID",
+          "KEY_THUMBPRINT"
+        ],
+        "allowed_lifecycle_states": [
+          "DECLARED",
+          "OBSERVED",
+          "AUTHENTICATED",
+          "BOUND",
+          "VERIFIED_IN_SCOPE",
+          "REVOKED",
+          "UNKNOWN"
+        ],
+        "semantics": "Identidade de principal Linux dentro do subsistema WSL2 (ex.: arkhe-runner); estritamente separada de WindowsPrincipal (WindowsAuthority != WSLAuthority) e incapaz de conceder ArkheAuthority sem AOS-AUTH-001."
+      },
+      {
+        "principal_type": "GuestInstancePrincipal",
+        "execution_domain": "WSL2_GUEST_INSTANCE",
+        "grants_arkhe_authority": false,
+        "identity_equals_capability": false,
+        "transfers_authority_across_windows_wsl_boundary": false,
+        "requires_aos_auth_token_for_effects": true,
+        "revoked_or_unknown_requires_null_authority_token": true,
+        "allowed_protocol_identity_types": [
+          "SPIFFE_X509_SVID",
+          "DID",
+          "LIBP2P_PEER_ID",
+          "KEY_THUMBPRINT"
+        ],
+        "allowed_lifecycle_states": [
+          "DECLARED",
+          "OBSERVED",
+          "AUTHENTICATED",
+          "BOUND",
+          "VERIFIED_IN_SCOPE",
+          "REVOKED",
+          "UNKNOWN"
+        ],
+        "semantics": "Identidade da instância guest dedicada (ex.: ArkheExec); atestação de instância não substitui Capability nem concede ArkheAuthority."
+      },
+      {
+        "principal_type": "ArkhePrincipal",
+        "execution_domain": "ARKHE_CANONICAL_CONTROL_PLANE",
+        "grants_arkhe_authority": false,
+        "identity_equals_capability": false,
+        "transfers_authority_across_windows_wsl_boundary": false,
+        "requires_aos_auth_token_for_effects": true,
+        "revoked_or_unknown_requires_null_authority_token": true,
+        "allowed_protocol_identity_types": [
+          "SPIFFE_X509_SVID",
+          "DID",
+          "UCAN",
+          "LIBP2P_PEER_ID",
+          "KEY_THUMBPRINT"
+        ],
+        "allowed_lifecycle_states": [
+          "DECLARED",
+          "OBSERVED",
+          "AUTHENTICATED",
+          "BOUND",
+          "VERIFIED_IN_SCOPE",
+          "REVOKED",
+          "UNKNOWN"
+        ],
+        "semantics": "Identidade lógica canônica vinculada a canonical_agent_id no Arkhe-OS; mesmo em estado VERIFIED_IN_SCOPE mantém grants_arkhe_authority=false e exige decisão válida de AOS-AUTH-001 (Identity != Capability)."
+      }
+    ]
+  }
+}

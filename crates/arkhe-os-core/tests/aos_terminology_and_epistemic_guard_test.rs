@@ -1780,6 +1780,7 @@ const REQUIRED_C14N_BLOCKERS: &[&str] = &[
 fn validate_ucf_baseline_status_and_schema(
     status: &serde_json::Value,
     schema: &serde_json::Value,
+    profile: &serde_json::Value,
 ) -> Result<(), String> {
     // Verifica que o schema v0.2 preserva os reparos da auditoria estática
     if schema.get("$id").and_then(serde_json::Value::as_str)
@@ -1819,19 +1820,82 @@ fn validate_ucf_baseline_status_and_schema(
         }
     }
 
+    // Reconciliação exata de C14N-B01..B12 entre AOS-UCF-BASELINE-STATUS.json e AOS-JSON-C14N-1-PROFILE.json
     let blockers = status
         .get("c14n_blockers")
         .and_then(serde_json::Value::as_object)
         .ok_or_else(|| "UCF baseline: c14n_blockers ausente".to_string())?;
+    let profile_blockers = profile
+        .get("blockers_status")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "AOS-JSON-C14N-1-PROFILE: blockers_status ausente".to_string())?;
     let mut all_c14n_closed = true;
     for blocker in REQUIRED_C14N_BLOCKERS {
         let state = blockers
             .get(*blocker)
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| format!("UCF baseline: bloqueio '{blocker}' ausente"))?;
-        if state != "CLOSED" {
+        let profile_state = profile_blockers
+            .get(*blocker)
+            .and_then(|entry| entry.get("status"))
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| {
+                format!("AOS-JSON-C14N-1-PROFILE: blockers_status.{blocker}.status ausente")
+            })?;
+        if state != profile_state {
+            return Err(format!(
+                "divergência de reconciliação em '{blocker}': AOS-UCF-BASELINE-STATUS='{state}' != AOS-JSON-C14N-1-PROFILE='{profile_state}'"
+            ));
+        }
+        if state != "CLOSED" && state != "CLOSED_VERIFIED" {
             all_c14n_closed = false;
         }
+    }
+
+    // Contrato de saída JSON determinística do verificador cross-implementation S0–S9
+    let verifier = status
+        .get("cross_implementation_verifier")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: cross_implementation_verifier ausente".to_string())?;
+    if verifier
+        .get("s0_s9_verifier_script")
+        .and_then(serde_json::Value::as_str)
+        != Some("tools/scripts/verify_aos_ucf_s0_s9.py")
+    {
+        return Err(
+            "UCF baseline: cross_implementation_verifier.s0_s9_verifier_script divergente"
+                .to_string(),
+        );
+    }
+    let output_contract = verifier
+        .get("deterministic_output_contract")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: deterministic_output_contract ausente".to_string())?;
+    let required_fields: Vec<&str> = output_contract
+        .get("required_fields")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| {
+            "UCF baseline: deterministic_output_contract.required_fields ausente".to_string()
+        })?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if required_fields != vec!["stage", "code", "decision", "canonical_sha256"] {
+        return Err(format!(
+            "UCF baseline: deterministic_output_contract.required_fields inválido: {required_fields:?}"
+        ));
+    }
+    let decisions: Vec<&str> = output_contract
+        .get("decisions")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "UCF baseline: deterministic_output_contract.decisions ausente".to_string())?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if decisions != vec!["ALLOW", "REJECT", "INDETERMINATE"] {
+        return Err(format!(
+            "UCF baseline: deterministic_output_contract.decisions inválido: {decisions:?}"
+        ));
     }
 
     let s0_s9_closed = status
@@ -1908,6 +1972,7 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     let root = repo_root();
     let status_path = root.join("docs/contracts/AOS-UCF-BASELINE-STATUS.json");
     let schema_path = root.join("docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json");
+    let profile_path = root.join("docs/contracts/AOS-JSON-C14N-1-PROFILE.json");
 
     let status: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(&status_path)
@@ -1921,14 +1986,21 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     )
     .expect("AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json deve ser JSON válido");
 
-    validate_ucf_baseline_status_and_schema(&status, &schema)
-        .expect("baseline UCF v0.2 deve manter portões epistêmicos fail-closed antes de S9/C14N");
+    let profile: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&profile_path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", profile_path.display())),
+    )
+    .expect("AOS-JSON-C14N-1-PROFILE.json deve ser JSON válido");
+
+    validate_ucf_baseline_status_and_schema(&status, &schema, &profile).expect(
+        "baseline UCF v0.2 deve reconciliar C14N-B01..B12 com o perfil e manter portões epistêmicos fail-closed antes de S9/C14N",
+    );
 
     // Negativo 1: promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar
     let mut forged_impl = status.clone();
     forged_impl["gates"]["implementation"] = serde_json::json!("IMPLEMENTATION_AUTHORIZED");
     assert!(
-        validate_ucf_baseline_status_and_schema(&forged_impl, &schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&forged_impl, &schema, &profile).is_err(),
         "promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar"
     );
 
@@ -1937,19 +2009,35 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     forged_fixtures["gates"]["fixture_generation"] =
         serde_json::json!("FIXTURE_GENERATION_AUTHORIZED");
     assert!(
-        validate_ucf_baseline_status_and_schema(&forged_fixtures, &schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&forged_fixtures, &schema, &profile).is_err(),
         "promoção indevida de FIXTURE_GENERATION_NOT_AUTHORIZED deve falhar"
     );
 
     // Negativo 3: remoção da classificação set de evidence_refs deve falhar
-    let mut broken_schema = schema;
+    let mut broken_schema = schema.clone();
     broken_schema["$defs"]["identityProfile"]["properties"]["evidence_refs"]
         .as_object_mut()
         .unwrap()
         .remove("x-arkhe-array-semantics");
     assert!(
-        validate_ucf_baseline_status_and_schema(&status, &broken_schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&status, &broken_schema, &profile).is_err(),
         "remoção da classificação set de identityProfile.evidence_refs deve falhar"
+    );
+
+    // Negativo 4: divergência em C14N-B01..B12 entre AOS-UCF-BASELINE-STATUS.json e AOS-JSON-C14N-1-PROFILE.json deve falhar
+    let mut drifted_blocker = status.clone();
+    drifted_blocker["c14n_blockers"]["C14N-B01"] = serde_json::json!("OPEN");
+    let err_drift = validate_ucf_baseline_status_and_schema(&drifted_blocker, &schema, &profile)
+        .expect_err("divergência em C14N-B01 entre baseline e perfil deve falhar fail-closed");
+    assert!(err_drift.contains("C14N-B01"));
+
+    // Negativo 5: remoção de campo obrigatório do contrato determinístico S0–S9 deve falhar
+    let mut broken_contract = status;
+    broken_contract["cross_implementation_verifier"]["deterministic_output_contract"]
+        ["required_fields"] = serde_json::json!(["stage", "code", "decision"]);
+    assert!(
+        validate_ucf_baseline_status_and_schema(&broken_contract, &schema, &profile).is_err(),
+        "contrato determinístico S0–S9 sem canonical_sha256 deve falhar fail-closed"
     );
 }
 
@@ -4740,6 +4828,445 @@ fn test_agi_go_durable_execution_001_envelope() {
         )
         .is_err(),
         "schema_version divergente de v0.1 deve ser rejeitada"
+    );
+}
+
+fn valid_agi_go_durable_execution_001_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.durable_execution.v1",
+        "contract_id": "AGI-GO-DURABLE-EXECUTION-001",
+        "epistemic_status": "SPECIFIED",
+        "implementation_lock": "NOT_AUTHORIZED",
+        "immutable_contract_refs": {
+            "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+            "AOS-EFFECT-001": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+            "AOS-RECOVERY-001": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        },
+        "envelope": {
+            "message_id": "msg-durable-exec-0001",
+            "correlation_id": "corr-durable-exec-0001",
+            "causation_id": "cause-durable-exec-0000",
+            "idempotency_key": "idem-durable-exec-0001-key",
+            "logical_contract": "AGENT_CREATE",
+            "contract_version": "1.0.0",
+            "principal_id": "principal:arkhe-operator-01",
+            "agent_id": "agent:durable-worker-01",
+            "task_id": "task-durable-0001",
+            "capability_ref": "cap:aos-auth-001:exec-0001",
+            "policy_version": "policy-durable-v1.0.0",
+            "payload_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "issued_at_monotonic_ns": 1000000000,
+            "transport_independent": true
+        },
+        "failure_model": {
+            "state": "UNCONFIRMED_OUTCOME",
+            "timeout_is_terminal": false
+        },
+        "task_lifecycle": {
+            "state": "WAITING_EXTERNAL_OP",
+            "cancel_requested_stops_external_effect": false
+        },
+        "external_operation": {
+            "operation_id": "ext-op-0001",
+            "state": "OP_UNCONFIRMED",
+            "aos_effect_state": "UNCONFIRMED",
+            "acknowledged_equals_completed": false,
+            "unconfirmed_requires_reconciliation": true,
+            "blind_retry_allowed": false
+        }
+    })
+}
+
+/// Valida o contrato normativo fechado v0.2 `AGI-GO-DURABLE-EXECUTION-001` (JSON Schema Draft 2020-12):
+/// trava epistêmica (`SPECIFIED` / `NOT_AUTHORIZED`), `additionalProperties: false` em todos os
+/// objetos, `immutable_contract_refs` (`AOS-AUTH-001`, `AOS-EFFECT-001`, `AOS-RECOVERY-001`),
+/// envelope mínimo de 14 campos para os 18 contratos lógicos (`AGENT_CREATE`..`REPRODUCTION_PACKAGE`),
+/// 10 estados de falha, 10 estados de tarefa e alinhamento dos 13 estados de operação externa aos
+/// 16 `EffectState` de `AOS-EFFECT-001`.
+#[test]
+fn test_agi_go_durable_execution_001_fail_closed_contract() {
+    let schema =
+        load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json");
+    let auth_schema = load_contract_schema("docs/contracts/AOS-AUTH-001.schema.json");
+    let effect_schema = load_contract_schema("docs/contracts/AOS-EFFECT-001.schema.json");
+    let recovery_schema = load_contract_schema("docs/contracts/AOS-RECOVERY-001.schema.json");
+
+    // 1. Metadados Draft 2020-12, trava epistêmica e fechamento recursivo de objetos.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-DURABLE-EXECUTION-001-v0.2 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some(
+            "https://arkhe.computer/schemas/aos/v0.2/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json"
+        )
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-DURABLE-EXECUTION-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED"),
+        "trava epistêmica SPECIFIED deve ser preservada"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/implementation_lock")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED"),
+        "trava implementation_lock=NOT_AUTHORIZED deve ser preservada"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/go_code_authorized")
+            .and_then(Value::as_bool),
+        Some(false),
+        "zero código Go autorizado enquanto implementation_lock == NOT_AUTHORIZED"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/transport_independent")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_all_object_nodes_closed(&schema, "AGI-GO-DURABLE-EXECUTION-001-v0.2");
+
+    // 2. Paridade exata de immutable_contract_refs com os $id canônicos publicados.
+    let expected_auth_id = auth_schema["$id"]
+        .as_str()
+        .expect("AOS-AUTH-001 deve declarar $id");
+    let expected_effect_id = effect_schema["$id"]
+        .as_str()
+        .expect("AOS-EFFECT-001 deve declarar $id");
+    let expected_recovery_id = recovery_schema["$id"]
+        .as_str()
+        .expect("AOS-RECOVERY-001 deve declarar $id");
+
+    assert_eq!(
+        expected_effect_id,
+        "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+    );
+    assert_eq!(
+        expected_recovery_id,
+        "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    );
+
+    for (key, expected_uri) in [
+        ("AOS-AUTH-001", expected_auth_id),
+        ("AOS-EFFECT-001", expected_effect_id),
+        ("AOS-RECOVERY-001", expected_recovery_id),
+    ] {
+        assert_eq!(
+            schema
+                .pointer(&format!("/x-aos-contract/immutable_contract_refs/{key}"))
+                .and_then(Value::as_str),
+            Some(expected_uri),
+            "x-aos-contract.immutable_contract_refs.{key} deve apontar para o $id canônico"
+        );
+        assert_eq!(
+            schema
+                .pointer(&format!(
+                    "/properties/immutable_contract_refs/properties/{key}/const"
+                ))
+                .and_then(Value::as_str),
+            Some(expected_uri),
+            "const de immutable_contract_refs.{key} deve apontar para o $id canônico"
+        );
+    }
+
+    // 3. Cardinalidades normativas: 14 campos do envelope, 18 contratos, 10 falhas, 10 tarefas,
+    //    13 estados de operação externa e cobertura total dos 16 EffectState de AOS-EFFECT-001.
+    let envelope_required = schema
+        .pointer("/properties/envelope/required")
+        .and_then(Value::as_array)
+        .expect("envelope.required deve ser array");
+    assert_eq!(
+        envelope_required.len(),
+        14,
+        "envelope mínimo deve exigir exatamente 14 campos obrigatórios"
+    );
+
+    let logical_contracts: Vec<&str> = schema
+        .pointer("/properties/envelope/properties/logical_contract/enum")
+        .and_then(Value::as_array)
+        .expect("logical_contract.enum deve existir")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        logical_contracts.len(),
+        18,
+        "devem existir exatamente 18 contratos lógicos"
+    );
+    assert_eq!(logical_contracts.first().copied(), Some("AGENT_CREATE"));
+    assert_eq!(
+        logical_contracts.last().copied(),
+        Some("REPRODUCTION_PACKAGE")
+    );
+
+    let failure_states = schema
+        .pointer("/properties/failure_model/properties/state/enum")
+        .and_then(Value::as_array)
+        .expect("failure_model.state.enum deve existir");
+    assert_eq!(
+        failure_states.len(),
+        10,
+        "devem existir exatamente 10 estados de falha"
+    );
+
+    let task_states = schema
+        .pointer("/properties/task_lifecycle/properties/state/enum")
+        .and_then(Value::as_array)
+        .expect("task_lifecycle.state.enum deve existir");
+    assert_eq!(
+        task_states.len(),
+        10,
+        "devem existir exatamente 10 estados no ciclo de tarefa"
+    );
+
+    let ext_op_states: Vec<&str> = schema
+        .pointer("/properties/external_operation/properties/state/enum")
+        .and_then(Value::as_array)
+        .expect("external_operation.state.enum deve existir")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        ext_op_states.len(),
+        13,
+        "devem existir exatamente 13 estados de operação externa"
+    );
+
+    let canonical_effect_states: BTreeSet<&str> = effect_schema
+        .pointer("/$defs/EffectState/enum")
+        .and_then(Value::as_array)
+        .expect("AOS-EFFECT-001 deve definir 16 EffectState")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(canonical_effect_states.len(), 16);
+
+    let correspondence = schema
+        .pointer("/x-state-models/aos_effect_001_alignment/correspondence_table")
+        .and_then(Value::as_object)
+        .expect("tabela de correspondência com AOS-EFFECT-001 deve existir");
+    assert_eq!(
+        correspondence.len(),
+        13,
+        "tabela de correspondência deve cobrir todos os 13 estados de operação externa"
+    );
+
+    let mut covered_effect_states = BTreeSet::new();
+    for ext_state in &ext_op_states {
+        let mapped = correspondence
+            .get(*ext_state)
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| {
+                panic!("estado externo '{ext_state}' ausente na tabela de correspondência")
+            });
+        assert!(
+            !mapped.is_empty(),
+            "estado externo '{ext_state}' deve mapear ao menos um EffectState"
+        );
+        for eff in mapped {
+            let eff_str = eff.as_str().expect("EffectState mapeado deve ser string");
+            assert!(
+                covered_effect_states.insert(eff_str),
+                "EffectState '{eff_str}' duplicado na tabela de correspondência"
+            );
+        }
+    }
+    assert_eq!(
+        covered_effect_states, canonical_effect_states,
+        "tabela de correspondência deve cobrir exatamente os 16 EffectState de AOS-EFFECT-001"
+    );
+
+    // 4. Fixtures positivas: envelope completo de 14 campos em todos os 18 contratos lógicos
+    //    e todos os 16 pares alinhados (estado de operação externa -> EffectState).
+    let base_payload = valid_agi_go_durable_execution_001_payload();
+    validate_against_schema(
+        &schema,
+        &base_payload,
+        "AGI-GO-DURABLE-EXECUTION-001-v0.2:canonical",
+    )
+    .expect("payload canônico completo de 14 campos deve ser aceito");
+
+    for contract in &logical_contracts {
+        let mut p = valid_agi_go_durable_execution_001_payload();
+        p["envelope"]["logical_contract"] = json!(contract);
+        validate_against_schema(
+            &schema,
+            &p,
+            &format!("AGI-GO-DURABLE-EXECUTION-001-v0.2:contract:{contract}"),
+        )
+        .unwrap_or_else(|err| panic!("contrato lógico '{contract}' deveria ser aceito: {err}"));
+    }
+
+    for (ext_state, mapped_effects) in correspondence {
+        for eff in mapped_effects.as_array().expect("array de EffectState") {
+            let mut p = valid_agi_go_durable_execution_001_payload();
+            p["external_operation"]["state"] = json!(ext_state);
+            p["external_operation"]["aos_effect_state"] = eff.clone();
+            validate_against_schema(
+                &schema,
+                &p,
+                &format!("AGI-GO-DURABLE-EXECUTION-001-v0.2:pair:{ext_state}->{eff}"),
+            )
+            .unwrap_or_else(|err| {
+                panic!("par alinhado ({ext_state}, {eff}) deveria ser aceito: {err}")
+            });
+        }
+    }
+
+    // 5. Fixtures negativas fail-closed obrigatórias:
+    // (1) Envelope com < 14 campos.
+    let mut missing_env_field = valid_agi_go_durable_execution_001_payload();
+    missing_env_field["envelope"]
+        .as_object_mut()
+        .expect("envelope objeto")
+        .remove("idempotency_key");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &missing_env_field,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:envelope_lt_14"
+        )
+        .is_err(),
+        "envelope com menos de 14 campos deve ser rejeitado fail-closed"
+    );
+
+    // (2) timeout_is_terminal: true.
+    let mut bad_timeout = valid_agi_go_durable_execution_001_payload();
+    bad_timeout["failure_model"]["timeout_is_terminal"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_timeout,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:timeout_terminal"
+        )
+        .is_err(),
+        "timeout_is_terminal: true deve ser rejeitado fail-closed"
+    );
+
+    // (3) blind_retry_allowed: true.
+    let mut bad_blind_retry = valid_agi_go_durable_execution_001_payload();
+    bad_blind_retry["external_operation"]["blind_retry_allowed"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_blind_retry,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:blind_retry"
+        )
+        .is_err(),
+        "blind_retry_allowed: true deve ser rejeitado fail-closed"
+    );
+
+    // (4) acknowledged_equals_completed: true.
+    let mut bad_ack_completed = valid_agi_go_durable_execution_001_payload();
+    bad_ack_completed["external_operation"]["acknowledged_equals_completed"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_ack_completed,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:ack_equals_completed"
+        )
+        .is_err(),
+        "acknowledged_equals_completed: true deve ser rejeitado fail-closed"
+    );
+
+    // (5) Contrato lógico fora da lista de 18.
+    let mut unknown_contract = valid_agi_go_durable_execution_001_payload();
+    unknown_contract["envelope"]["logical_contract"] = json!("UNREGISTERED_EXEC_OP");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &unknown_contract,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:unknown_logical_contract"
+        )
+        .is_err(),
+        "contrato lógico fora da lista fechada de 18 deve ser rejeitado fail-closed"
+    );
+
+    // (6) Campo desconhecido (raiz e subobjeto envelope).
+    let mut extra_root_field = valid_agi_go_durable_execution_001_payload();
+    extra_root_field["campo_desconhecido"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &extra_root_field,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:extra_root_field"
+        )
+        .is_err(),
+        "campo desconhecido na raiz deve ser rejeitado por additionalProperties: false"
+    );
+
+    let mut extra_envelope_field = valid_agi_go_durable_execution_001_payload();
+    extra_envelope_field["envelope"]["grpc_transport_override"] = json!("bypass");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &extra_envelope_field,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:extra_envelope_field"
+        )
+        .is_err(),
+        "campo desconhecido em envelope deve ser rejeitado por additionalProperties: false"
+    );
+
+    // Invariantes adicionais fail-closed:
+    let mut bad_cancel_effect = valid_agi_go_durable_execution_001_payload();
+    bad_cancel_effect["task_lifecycle"]["cancel_requested_stops_external_effect"] = json!(true);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_cancel_effect,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:cancel_stops_effect"
+        )
+        .is_err(),
+        "cancel_requested_stops_external_effect: true deve ser rejeitado fail-closed"
+    );
+
+    let mut bad_reconcile = valid_agi_go_durable_execution_001_payload();
+    bad_reconcile["external_operation"]["unconfirmed_requires_reconciliation"] = json!(false);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_reconcile,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:skip_reconciliation"
+        )
+        .is_err(),
+        "unconfirmed_requires_reconciliation: false deve ser rejeitado fail-closed"
+    );
+
+    let mut bad_alignment = valid_agi_go_durable_execution_001_payload();
+    bad_alignment["external_operation"]["state"] = json!("OP_ACKNOWLEDGED");
+    bad_alignment["external_operation"]["aos_effect_state"] = json!("COMPLETED");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_alignment,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:ack_to_completed_misalignment"
+        )
+        .is_err(),
+        "mapeamento incoerente OP_ACKNOWLEDGED -> COMPLETED deve ser rejeitado fail-closed"
+    );
+
+    let mut bad_lock = valid_agi_go_durable_execution_001_payload();
+    bad_lock["implementation_lock"] = json!("AUTHORIZED");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_lock,
+            "AGI-GO-DURABLE-EXECUTION-001-v0.2:forged_implementation_lock"
+        )
+        .is_err(),
+        "promoção indevida de implementation_lock para AUTHORIZED deve ser rejeitada fail-closed"
     );
 }
 
@@ -8092,5 +8619,1552 @@ fn rejects_kernel_security_baseline_v0_1_prohibition_and_epistemic_violations() 
     assert!(
         validate_kernel_security_baseline_v0_1(&bad_md_promotion, &json_content, &root).is_err(),
         "promoção falsa FREEZE_AUTHORIZED no Markdown deve falhar fechado"
+    );
+}
+
+fn validate_polyglot_baseline_status(manifest: &Value, root: &Path) -> Result<(), String> {
+    if manifest.get("schema_version").and_then(Value::as_str)
+        != Some("arkhe.polyglot.baseline.status.v0.1")
+    {
+        return Err(
+            "schema_version inválido em docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json".into(),
+        );
+    }
+    if manifest.get("contract_id").and_then(Value::as_str)
+        != Some("ARKHE-POLYGLOT-BASELINE-STATUS-v0.1")
+    {
+        return Err(
+            "contract_id inválido em docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json".into(),
+        );
+    }
+    if manifest.get("status").and_then(Value::as_str) != Some("SPECIFIED_DRAFT") {
+        return Err(
+            "status epistêmico do manifesto poliglota deve permanecer SPECIFIED_DRAFT".into(),
+        );
+    }
+    if manifest.get("substrate").and_then(Value::as_str)
+        != Some("ARKHE-OS / LINUX-KERNEL-SUBSTRATE")
+    {
+        return Err("substrato canônico divergente no manifesto poliglota".into());
+    }
+
+    // Travas epistêmicas obrigatórias: IMPLEMENTATION = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED.
+    for ptr in [
+        "/epistemic_policy/implementation",
+        "/epistemic_policy/freeze",
+        "/gates/implementation",
+        "/gates/freeze",
+    ] {
+        if manifest.pointer(ptr).and_then(Value::as_str) != Some("NOT_AUTHORIZED") {
+            return Err(format!(
+                "violação epistêmica poliglota: {ptr} deve permanecer estritamente NOT_AUTHORIZED"
+            ));
+        }
+    }
+    if manifest
+        .pointer("/epistemic_policy/local_equals_verified")
+        .and_then(Value::as_bool)
+        != Some(false)
+    {
+        return Err(
+            "violação epistêmica poliglota: local_equals_verified deve permanecer false".into(),
+        );
+    }
+
+    // Diferimento explícito do contrato binário ARKHEIPC para PR subsequente.
+    if manifest
+        .pointer("/deferred_scope/arkheipc/contract_id")
+        .and_then(Value::as_str)
+        != Some("ARKHEIPC")
+        || manifest
+            .pointer("/deferred_scope/arkheipc/status")
+            .and_then(Value::as_str)
+            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+        || manifest
+            .pointer("/gates/arkheipc_binary_contract")
+            .and_then(Value::as_str)
+            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+        || manifest
+            .pointer("/epistemic_policy/arkheipc_binary_contract")
+            .and_then(Value::as_str)
+            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+        || manifest
+            .pointer("/closure/arkheipc_published")
+            .and_then(Value::as_bool)
+            != Some(false)
+    {
+        return Err(
+            "contrato binário ARKHEIPC deve permanecer explicitamente diferido (DEFERRED_TO_SUBSEQUENT_PR)"
+                .into(),
+        );
+    }
+
+    // Cobertura exata de LANG-001..LANG-015 com implementação bloqueada.
+    let languages = manifest
+        .get("languages")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "campo languages ausente no manifesto poliglota".to_string())?;
+    let mut lang_ids = Vec::with_capacity(languages.len());
+    for entry in languages {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "entrada em languages sem id".to_string())?;
+        if entry
+            .get("language")
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(format!("{id}: nome de linguagem ausente ou vazio"));
+        }
+        if entry.get("implementation_status").and_then(Value::as_str) != Some("NOT_AUTHORIZED") {
+            return Err(format!(
+                "violação epistêmica: {id} deve manter implementation_status = NOT_AUTHORIZED"
+            ));
+        }
+        lang_ids.push(id);
+    }
+    validate_id_coverage("linguagem", REQUIRED_POLYGLOT_LANGUAGES, &lang_ids)?;
+
+    // Cobertura exata de APL-C01..APL-C18 com referências válidas em docs/contracts/.
+    let contracts = manifest
+        .get("contracts")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "campo contracts ausente no manifesto poliglota".to_string())?;
+    let mut contract_ids = Vec::with_capacity(contracts.len());
+    for entry in contracts {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "entrada em contracts sem id".to_string())?;
+        let contract_ref = entry
+            .get("contract_ref")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("{id}: contract_ref ausente"))?;
+        if !contract_ref.starts_with("docs/contracts/") {
+            return Err(format!(
+                "{id}: contract_ref '{contract_ref}' deve apontar para docs/contracts/"
+            ));
+        }
+        let rel = Path::new(contract_ref);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| matches!(c, Component::ParentDir | Component::RootDir))
+        {
+            return Err(format!(
+                "{id}: contract_ref '{contract_ref}' contém componente de caminho inválido"
+            ));
+        }
+        let target = root.join(rel);
+        let meta = fs::metadata(&target).map_err(|err| {
+            format!(
+                "{id}: referência de contrato inexistente em {}: {err}",
+                target.display()
+            )
+        })?;
+        if !meta.is_file() || meta.len() == 0 {
+            return Err(format!(
+                "{id}: referência de contrato '{}' não é um arquivo regular não vazio",
+                contract_ref
+            ));
+        }
+        contract_ids.push(id);
+    }
+    validate_id_coverage("contrato", REQUIRED_POLYGLOT_APL_CONTRACTS, &contract_ids)?;
+
+    // Cobertura exata de APL-B01..APL-B15 todos em estado OPEN.
+    let blockers = manifest
+        .get("blockers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "campo blockers ausente no manifesto poliglota".to_string())?;
+    let mut blocker_ids = Vec::with_capacity(blockers.len());
+    for entry in blockers {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "entrada em blockers sem id".to_string())?;
+        if entry.get("status").and_then(Value::as_str) != Some("OPEN") {
+            return Err(format!(
+                "violação de trava poliglota: bloqueio {id} deve permanecer OPEN neste baseline"
+            ));
+        }
+        if entry
+            .get("description")
+            .and_then(Value::as_str)
+            .is_none_or(|s| s.trim().is_empty())
+        {
+            return Err(format!("{id}: descrição do bloqueio ausente ou vazia"));
+        }
+        blocker_ids.push(id);
+    }
+    validate_id_coverage("bloqueio", REQUIRED_POLYGLOT_APL_BLOCKERS, &blocker_ids)?;
+
+    if manifest
+        .pointer("/closure/all_blockers_closed")
+        .and_then(Value::as_bool)
+        != Some(false)
+        || manifest
+            .pointer("/closure/open_blockers_count")
+            .and_then(Value::as_u64)
+            != Some(15)
+        || manifest
+            .pointer("/closure/homologation_report_path")
+            .is_none_or(|v| !v.is_null())
+    {
+        return Err(
+            "seção closure do manifesto poliglota deve registrar 15 bloqueios abertos e homologation_report_path=null"
+                .into(),
+        );
+    }
+
+    Ok(())
+}
+
+const REQUIRED_KERNEL_TM_EPISTEMIC_MARKERS: &[&str] = &[
+    "THREAT_MODEL_DRAFT_ACCEPTABLE_FOR_REVIEW",
+    "IMPLEMENTATION_NOT_AUTHORIZED",
+    "TESTS_NOT_RUN",
+    "HOMOLOGATION_NOT_ESTABLISHED",
+    "FREEZE_NOT_AUTHORIZED",
+];
+
+const REQUIRED_KERNEL_TM_CLAUSES: &[&str] = &[
+    "Comprometimento do kernel invalida serviços que dependem apenas dele",
+    "`ActionGate` não é barreira única",
+    "Integridade do ledger não prova completude de captura",
+    "Formulações Públicas Permitidas vs. Proibidas",
+    "ARKHE-OS-KERNEL-SECURITY-BASELINE-v0.1",
+    "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "docs/threat-model.md",
+    "AOS-T01..T24",
+];
+
+fn validate_kernel_threat_model_series(
+    content: &str,
+    label: &str,
+    prefix: &str,
+    start: usize,
+    end: usize,
+    width: usize,
+) -> Result<(), String> {
+    for idx in start..=end {
+        let id = if width > 0 {
+            format!("{prefix}{idx:0width$}")
+        } else {
+            format!("{prefix}{idx}")
+        };
+        let row_prefix = format!("| `{id}` |");
+        if !content.lines().any(|line| line.starts_with(&row_prefix)) {
+            return Err(format!(
+                "matriz {label} incompleta em docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md: linha `{id}` ausente"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_kernel_threat_model_v0_1(kernel_tm: &str, artifact_tm: &str) -> Result<(), String> {
+    for marker in REQUIRED_KERNEL_TM_EPISTEMIC_MARKERS {
+        if !kernel_tm.contains(marker) {
+            return Err(format!(
+                "disciplina epistêmica violada: marcador obrigatório `{marker}` ausente em docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md"
+            ));
+        }
+    }
+
+    for (idx, line) in kernel_tm.lines().enumerate() {
+        let lower = line.to_lowercase();
+        let mentions_forbidden_promotion = line.contains("IMPLEMENTATION_AUTHORIZED")
+            || line.contains("HOMOLOGATION_ESTABLISHED")
+            || line.contains("FREEZE_AUTHORIZED");
+        if mentions_forbidden_promotion
+            && !is_epistemic_prohibition_clause(&lower)
+            && !has_explicit_terminology_negation(&lower)
+            && !lower.contains("nenhuma transição")
+        {
+            return Err(format!(
+                "promoção epistêmica prematura na linha {} de docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+    }
+
+    validate_kernel_threat_model_series(kernel_tm, "P1..P10", "P", 1, 10, 0)?;
+    validate_kernel_threat_model_series(kernel_tm, "K-I01..K-I12", "K-I", 1, 12, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "A01..A18", "A", 1, 18, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "TD0..TD8", "TD", 0, 8, 0)?;
+    validate_kernel_threat_model_series(kernel_tm, "TB01..TB06", "TB", 1, 6, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "ADV-01..ADV-08", "ADV-", 1, 8, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "AC01..AC15", "AC", 1, 15, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "SA01..SA12", "SA", 1, 12, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "K-T01..K-T40", "K-T", 1, 40, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "SC-01..SC-10", "SC-", 1, 10, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "RR01..RR12", "RR", 1, 12, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "KT-001..KT-016", "KT-", 1, 16, 3)?;
+    validate_kernel_threat_model_series(kernel_tm, "KB01..KB10", "KB", 1, 10, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "D01..D15", "D", 1, 15, 2)?;
+    validate_kernel_threat_model_series(kernel_tm, "H0..H6", "H", 0, 6, 0)?;
+
+    for clause in REQUIRED_KERNEL_TM_CLAUSES {
+        if !kernel_tm.contains(clause) {
+            return Err(format!(
+                "cláusula normativa obrigatória ausente em docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md: {clause}"
+            ));
+        }
+    }
+
+    for contract in REQUIRED_CONTRACTS {
+        if !kernel_tm.contains(contract) {
+            return Err(format!(
+                "contrato obrigatório `{contract}` ausente na reconciliação de docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md"
+            ));
+        }
+    }
+
+    for pointer in [
+        "ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md",
+        "K-T01..K-T40",
+        "K-I01..K-I12",
+    ] {
+        if !artifact_tm.contains(pointer) {
+            return Err(format!(
+                "reconciliação bidirecional ausente em docs/threat-model.md: `{pointer}`"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn test_polyglot_baseline_status_lock() {
+    let root = repo_root();
+    let manifest_path = root.join("docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json");
+    let raw = fs::read_to_string(&manifest_path).unwrap_or_else(|err| {
+        panic!(
+            "Guardrail 1: manifesto poliglota obrigatório ausente em {}: {err}",
+            manifest_path.display()
+        )
+    });
+    let manifest: Value = serde_json::from_str(&raw)
+        .expect("docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json deve ser JSON válido");
+
+    validate_polyglot_baseline_status(&manifest, &root).unwrap_or_else(|err| {
+        panic!("validação fail-closed do manifesto poliglota falhou: {err}");
+    });
+
+    // Negativo 1: promoção indevida de IMPLEMENTATION deve falhar fechado.
+    let mut forged_impl = manifest.clone();
+    forged_impl["gates"]["implementation"] = json!("AUTHORIZED");
+    assert!(
+        validate_polyglot_baseline_status(&forged_impl, &root).is_err(),
+        "promoção indevida de gates.implementation deve ser rejeitada"
+    );
+
+    // Negativo 2: promoção indevida de FREEZE deve falhar fechado.
+    let mut forged_freeze = manifest.clone();
+    forged_freeze["epistemic_policy"]["freeze"] = json!("AUTHORIZED");
+    assert!(
+        validate_polyglot_baseline_status(&forged_freeze, &root).is_err(),
+        "promoção indevida de epistemic_policy.freeze deve ser rejeitada"
+    );
+
+    // Negativo 3: remover LANG-015 deve falhar validação de cobertura.
+    let mut missing_lang = manifest.clone();
+    missing_lang["languages"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|item| item.get("id").and_then(Value::as_str) != Some("LANG-015"));
+    assert!(
+        validate_polyglot_baseline_status(&missing_lang, &root).is_err(),
+        "ausência de LANG-015 deve falhar validação"
+    );
+
+    // Negativo 4: referência de contrato inexistente em docs/contracts/ deve falhar.
+    let mut broken_ref = manifest.clone();
+    broken_ref["contracts"][0]["contract_ref"] = json!("docs/contracts/INEXISTENTE.schema.json");
+    assert!(
+        validate_polyglot_baseline_status(&broken_ref, &root).is_err(),
+        "referência de contrato inexistente deve falhar fechado"
+    );
+
+    // Negativo 5: fechar APL-B01 indevidamente no baseline inicial deve falhar.
+    let mut closed_blocker = manifest.clone();
+    closed_blocker["blockers"][0]["status"] = json!("CLOSED");
+    assert!(
+        validate_polyglot_baseline_status(&closed_blocker, &root).is_err(),
+        "fechamento prematuro de APL-B01 deve ser rejeitado"
+    );
+
+    // Negativo 6: alterar o diferimento do contrato binário ARKHEIPC deve falhar.
+    let mut forged_ipc = manifest;
+    forged_ipc["deferred_scope"]["arkheipc"]["status"] = json!("PUBLISHED");
+    assert!(
+        validate_polyglot_baseline_status(&forged_ipc, &root).is_err(),
+        "quebra do diferimento de ARKHEIPC para PR subsequente deve ser rejeitada"
+    );
+}
+
+#[test]
+fn enforces_kernel_threat_model_v0_1_coverage_and_epistemic_discipline() {
+    let root = repo_root();
+    let kernel_tm_path = root.join("docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md");
+    let artifact_tm_path = root.join("docs/threat-model.md");
+
+    let kernel_tm = fs::read_to_string(&kernel_tm_path).unwrap_or_else(|err| {
+        panic!(
+            "documento normativo obrigatório ausente ou ilegível em {}: {err}",
+            kernel_tm_path.display()
+        )
+    });
+    let artifact_tm = fs::read_to_string(&artifact_tm_path).unwrap_or_else(|err| {
+        panic!(
+            "modelo de ameaça de artefatos ausente ou ilegível em {}: {err}",
+            artifact_tm_path.display()
+        )
+    });
+
+    validate_kernel_threat_model_v0_1(&kernel_tm, &artifact_tm).unwrap_or_else(|err| {
+        panic!("guarda fail-closed ARKHE-OS-KERNEL-THREAT-MODEL-v0.1 falhou: {err}")
+    });
+}
+
+#[test]
+fn rejects_corrupted_kernel_threat_model_v0_1_fail_closed() {
+    let root = repo_root();
+    let kernel_tm = fs::read_to_string(root.join("docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md"))
+        .expect("docs/ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md deve existir");
+    let artifact_tm = fs::read_to_string(root.join("docs/threat-model.md"))
+        .expect("docs/threat-model.md deve existir");
+
+    let missing_kt40 = kernel_tm.replace("| `K-T40` |", "| `K-TXX` |");
+    assert!(
+        validate_kernel_threat_model_v0_1(&missing_kt40, &artifact_tm).is_err(),
+        "remoção de K-T40 deve falhar em modo fail-closed"
+    );
+
+    let missing_epistemic = kernel_tm.replace("FREEZE_NOT_AUTHORIZED", "REMOVED");
+    assert!(
+        validate_kernel_threat_model_v0_1(&missing_epistemic, &artifact_tm).is_err(),
+        "remoção de FREEZE_NOT_AUTHORIZED deve falhar em modo fail-closed"
+    );
+
+    let forged_promotion = format!("{kernel_tm}\n| Status | `IMPLEMENTATION_AUTHORIZED` |\n");
+    assert!(
+        validate_kernel_threat_model_v0_1(&forged_promotion, &artifact_tm).is_err(),
+        "promoção falsa para IMPLEMENTATION_AUTHORIZED deve ser rejeitada"
+    );
+
+    let missing_pointer = artifact_tm.replace("ARKHE-OS-KERNEL-THREAT-MODEL-v0.1.md", "NONE");
+    assert!(
+        validate_kernel_threat_model_v0_1(&kernel_tm, &missing_pointer).is_err(),
+        "remoção do ponteiro de reconciliação em docs/threat-model.md deve falhar"
+    );
+}
+
+const KERNEL_BOOT_CONTRACT_PATH: &str =
+    "docs/contracts/ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1.md";
+
+const REQUIRED_BOOT_CONTRACT_HEADER: &str = "SPECIFICATION_DRAFT · IMPLEMENTATION: NOT_AUTHORIZED · PRODUCTION_CONFIG: NOT_GENERATED · BUILD: NOT_AUTHORIZED · TESTS: NOT_RUN · HOMOLOGATION: NOT_ESTABLISHED · FREEZE: NOT_AUTHORIZED";
+
+const REQUIRED_BOOT_CONTRACT_HEADER_TOKENS: &[&str] = &[
+    "SPECIFICATION_DRAFT",
+    "IMPLEMENTATION: NOT_AUTHORIZED",
+    "PRODUCTION_CONFIG: NOT_GENERATED",
+    "BUILD: NOT_AUTHORIZED",
+    "TESTS: NOT_RUN",
+    "HOMOLOGATION: NOT_ESTABLISHED",
+    "FREEZE: NOT_AUTHORIZED",
+];
+
+const FORBIDDEN_BOOT_CONTRACT_TOKENS: &[&str] = &[
+    "IMPLEMENTATION: AUTHORIZED",
+    "PRODUCTION_CONFIG: GENERATED",
+    "BUILD: AUTHORIZED",
+    "TESTS: PASSED",
+    "HOMOLOGATION: ESTABLISHED",
+    "FREEZE: AUTHORIZED",
+    "-----BEGIN PRIVATE KEY-----",
+    "-----BEGIN RSA PRIVATE KEY-----",
+    "-----BEGIN EC PRIVATE KEY-----",
+    "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+    "CONFIG_MODULE_SIG=y",
+    "CONFIG_SECURITY_LOCKDOWN_LSM=y",
+    "CONFIG_DM_VERITY=y",
+];
+
+const REQUIRED_BOOT_STAGES: &[&str] = &["L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8"];
+
+const REQUIRED_BOOT_STATES: &[&str] = &[
+    "BOOT_NOT_STARTED",
+    "HARDWARE_ROT_INIT",
+    "FIRMWARE_MEASURING",
+    "BOOTLOADER_VERIFYING",
+    "KERNEL_VERIFYING",
+    "INITRAMFS_ROOTFS_VERIFYING",
+    "BOOT_INTEGRITY_EVALUATING",
+    "BOOT_INTEGRITY_VERIFIED",
+    "TRUST_KERNEL_ACTIVATING",
+    "TRUST_KERNEL_ACTIVE",
+    "BOOT_DEGRADED_RESTRICTED",
+    "BOOT_BLOCKED",
+    "RECOVERY_LIMITED",
+    "RECOVERY_FAILED",
+];
+
+const REQUIRED_BOOT_MONITOR_INTEGRATIONS: &[&str] = &[
+    "Authority Manager",
+    "ActionGate",
+    "Containment Manager",
+    "Evidence Ledger",
+];
+
+fn validate_kernel_boot_integrity_contract(content: &str, root: &Path) -> Result<(), String> {
+    if !content.contains(REQUIRED_BOOT_CONTRACT_HEADER) {
+        return Err(
+            "cabeçalho normativo obrigatório completo ausente em ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1.md"
+                .to_string(),
+        );
+    }
+
+    for token in REQUIRED_BOOT_CONTRACT_HEADER_TOKENS {
+        if !content.contains(token) {
+            return Err(format!(
+                "marcador normativo obrigatório `{token}` ausente no contrato de integridade de boot"
+            ));
+        }
+    }
+
+    for forbidden in FORBIDDEN_BOOT_CONTRACT_TOKENS {
+        if content.contains(forbidden) {
+            return Err(format!(
+                "violação fail-closed: token proibido `{forbidden}` detectado no contrato de integridade de boot"
+            ));
+        }
+    }
+
+    // Proibição absoluta de `.config` de produção do kernel no repositório.
+    for forbidden_path in [".config", "docs/contracts/.config"] {
+        if root.join(forbidden_path).exists() {
+            return Err(format!(
+                "violação fail-closed: arquivo `.config` de produção proibido encontrado em `{forbidden_path}`"
+            ));
+        }
+    }
+
+    // Axiomas fundamentais e terminologia de substrato §2.4.
+    for required in [
+        "BOOT_COMPLETED ≠ BOOT_INTEGRITY_ESTABLISHED",
+        "BOOT SUCCESS ≠ TRUST ESTABLISHED ≠ AUTHORITY GRANTED",
+        "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "boot_instance_id",
+        "BootIntegrityMonitor",
+        "AOS-BOOT-001",
+        "ARKHE-OS-KERNEL-THREAT-MODEL-v0.1",
+        "K-T01..K-T40",
+        "ARKHE-OS-KERNEL-BOOT-ATTESTATION-PROTOCOL-v0.1",
+    ] {
+        if !content.contains(required) {
+            return Err(format!(
+                "elemento normativo obrigatório `{required}` ausente em {KERNEL_BOOT_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // Cadeia de boot e medição L0–L8.
+    for stage in REQUIRED_BOOT_STAGES {
+        let cell = format!("| `{stage}` |");
+        if !content.contains(&cell) {
+            return Err(format!(
+                "estágio obrigatório `{stage}` ausente na tabela L0–L8 de {KERNEL_BOOT_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 12 invariantes BI-01..BI-12.
+    for idx in 1..=12 {
+        let id = format!("BI-{idx:02}");
+        let cell = format!("| `{id}` |");
+        if !content.contains(&cell) {
+            return Err(format!(
+                "invariante obrigatório `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 14 estados normativos de BOOT_NOT_STARTED até RECOVERY_FAILED.
+    assert_eq!(REQUIRED_BOOT_STATES.len(), 14);
+    for (idx, state) in REQUIRED_BOOT_STATES.iter().enumerate() {
+        let row_prefix = format!("| {:02} | `{state}` |", idx + 1);
+        if !content.contains(&row_prefix) {
+            return Err(format!(
+                "estado normativo obrigatório #{:02} `{state}` ausente em {KERNEL_BOOT_CONTRACT_PATH}",
+                idx + 1
+            ));
+        }
+    }
+
+    // 4 integrações obrigatórias do BootIntegrityMonitor.
+    for integration in REQUIRED_BOOT_MONITOR_INTEGRATIONS {
+        if !content.contains(integration) {
+            return Err(format!(
+                "integração obrigatória `{integration}` do BootIntegrityMonitor ausente em {KERNEL_BOOT_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 10 ameaças específicas BT-T01..BT-T10.
+    for idx in 1..=10 {
+        let id = format!("BT-T{idx:02}");
+        let cell = format!("| `{id}` |");
+        if !content.contains(&cell) {
+            return Err(format!(
+                "ameaça obrigatória `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 15 artefatos de evidência BIC-E01..BIC-E15 marcados explicitamente como PENDENTE.
+    for idx in 1..=15 {
+        let id = format!("BIC-E{idx:02}");
+        let row_prefix = format!("| `{id}` |");
+        let matching_line = content
+            .lines()
+            .find(|line| line.starts_with(&row_prefix))
+            .ok_or_else(|| {
+                format!("artefato obrigatório `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}")
+            })?;
+        if !matching_line.contains("| `PENDENTE` |") {
+            return Err(format!(
+                "violação fail-closed: artefato `{id}` deve permanecer marcado como `PENDENTE`"
+            ));
+        }
+    }
+
+    // 27 cenários de verificação BIC-T001..BIC-T027 sob TESTS: NOT_RUN.
+    for idx in 1..=27 {
+        let id = format!("BIC-T{idx:03}");
+        let row_prefix = format!("| `{id}` |");
+        let matching_line = content
+            .lines()
+            .find(|line| line.starts_with(&row_prefix))
+            .ok_or_else(|| {
+                format!("cenário obrigatório `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}")
+            })?;
+        if !matching_line.contains("| `TESTS: NOT_RUN` |") {
+            return Err(format!(
+                "violação fail-closed: cenário `{id}` deve permanecer sob `TESTS: NOT_RUN`"
+            ));
+        }
+    }
+
+    // 15 ADRs pendentes BIC-ADR-001..BIC-ADR-015.
+    for idx in 1..=15 {
+        let id = format!("BIC-ADR-{idx:03}");
+        let row_prefix = format!("| `{id}` |");
+        let matching_line = content
+            .lines()
+            .find(|line| line.starts_with(&row_prefix))
+            .ok_or_else(|| {
+                format!("ADR pendente obrigatório `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}")
+            })?;
+        if !matching_line.contains("| `PENDENTE` |") {
+            return Err(format!(
+                "violação fail-closed: ADR `{id}` deve permanecer `PENDENTE`"
+            ));
+        }
+    }
+
+    // Gate de build operacional de 15 critérios BIC-G01..BIC-G15.
+    for idx in 1..=15 {
+        let id = format!("BIC-G{idx:02}");
+        let row_prefix = format!("| `{id}` |");
+        let matching_line = content
+            .lines()
+            .find(|line| line.starts_with(&row_prefix))
+            .ok_or_else(|| {
+                format!("critério de gate `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}")
+            })?;
+        if !matching_line.contains("| `BLOQUEADO` |") {
+            return Err(format!(
+                "violação fail-closed: critério de gate `{id}` deve permanecer `BLOQUEADO`"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+/// Valida de forma fail-closed o contrato normativo `ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1`,
+/// sua reconciliação com `AOS-BOOT-001` e `docs/ARKHE-OS-V0.1-BASELINE.md`, e garante que
+/// mutações proibidas (autorização prematura, chaves reais, `.config` de produção ou omissões)
+/// falhem imediatamente.
+#[test]
+fn enforces_kernel_boot_integrity_contract_v0_1_fail_closed() {
+    let root = repo_root();
+    let contract_path = root.join(KERNEL_BOOT_CONTRACT_PATH);
+    let content = fs::read_to_string(&contract_path).unwrap_or_else(|err| {
+        panic!(
+            "contrato obrigatório {} ausente ou ilegível: {err}",
+            contract_path.display()
+        )
+    });
+
+    validate_kernel_boot_integrity_contract(&content, &root).unwrap_or_else(|err| {
+        panic!(
+            "validação fail-closed de {} falhou: {err}",
+            contract_path.display()
+        )
+    });
+
+    // Reconciliação bidirecional com AOS-BOOT-001.schema.json.
+    let boot_schema = load_contract_schema("docs/contracts/AOS-BOOT-001.schema.json");
+    let reconciled_with = boot_schema
+        .pointer("/x-aos-contract/reconciled_with")
+        .and_then(Value::as_array)
+        .expect("AOS-BOOT-001.schema.json deve declarar x-aos-contract.reconciled_with");
+    assert!(
+        reconciled_with
+            .iter()
+            .any(|v| v.as_str() == Some("ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1")),
+        "AOS-BOOT-001.schema.json deve referenciar ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1 em x-aos-contract.reconciled_with"
+    );
+
+    // Reconciliação com docs/ARKHE-OS-V0.1-BASELINE.md.
+    let baseline = fs::read_to_string(root.join("docs/ARKHE-OS-V0.1-BASELINE.md"))
+        .expect("falha ao ler docs/ARKHE-OS-V0.1-BASELINE.md");
+    assert!(
+        baseline.contains("ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1"),
+        "docs/ARKHE-OS-V0.1-BASELINE.md deve referenciar ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1"
+    );
+
+    // Testes negativos fail-closed: qualquer violação ou remoção deve falhar.
+    let authorized_impl = content.replace(
+        "IMPLEMENTATION: NOT_AUTHORIZED",
+        "IMPLEMENTATION: AUTHORIZED",
+    );
+    assert!(
+        validate_kernel_boot_integrity_contract(&authorized_impl, &root).is_err(),
+        "contrato que autoriza implementação deve ser rejeitado em modo fail-closed"
+    );
+
+    let authorized_build = content.replace("BUILD: NOT_AUTHORIZED", "BUILD: AUTHORIZED");
+    assert!(
+        validate_kernel_boot_integrity_contract(&authorized_build, &root).is_err(),
+        "contrato que autoriza build deve ser rejeitado em modo fail-closed"
+    );
+
+    let authorized_freeze = content.replace("FREEZE: NOT_AUTHORIZED", "FREEZE: AUTHORIZED");
+    assert!(
+        validate_kernel_boot_integrity_contract(&authorized_freeze, &root).is_err(),
+        "contrato que autoriza freeze deve ser rejeitado em modo fail-closed"
+    );
+
+    let with_private_key = format!("{content}\n-----BEGIN PRIVATE KEY-----\n");
+    assert!(
+        validate_kernel_boot_integrity_contract(&with_private_key, &root).is_err(),
+        "chave privada real no contrato deve ser rejeitada em modo fail-closed"
+    );
+
+    let with_prod_config = format!("{content}\nCONFIG_MODULE_SIG=y\n");
+    assert!(
+        validate_kernel_boot_integrity_contract(&with_prod_config, &root).is_err(),
+        "parâmetro de .config de produção no contrato deve ser rejeitado em modo fail-closed"
+    );
+
+    let missing_invariant = content.replace("| `BI-12` |", "| `BI-XX` |");
+    assert!(
+        validate_kernel_boot_integrity_contract(&missing_invariant, &root).is_err(),
+        "omissão de invariante BI-12 deve falhar em modo fail-closed"
+    );
+
+    let missing_state = content.replace("| 14 | `RECOVERY_FAILED` |", "| 14 | `REMOVED` |");
+    assert!(
+        validate_kernel_boot_integrity_contract(&missing_state, &root).is_err(),
+        "omissão do estado RECOVERY_FAILED deve falhar em modo fail-closed"
+    );
+
+    let promoted_evidence = content.replacen("| `PENDENTE` |", "| `CONCLUIDO` |", 1);
+    assert!(
+        validate_kernel_boot_integrity_contract(&promoted_evidence, &root).is_err(),
+        "promoção indevida de artefato BIC-E* fora de PENDENTE deve falhar em modo fail-closed"
+    );
+}
+
+const ARKHE_QGEN_SRQ_CONTRACT_PATH: &str =
+    "docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md";
+
+const ARKHE_QGEN_STRUCTURING_PRINCIPLE: &str =
+    "Integração de infraestrutura ≠ equivalência científica";
+
+const ARKHE_QGEN_REQUIRED_PHASE0_LOCKS: &[(&str, &str)] = &[
+    (
+        "DOCUMENT_ID",
+        "ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1",
+    ),
+    (
+        "ARCHITECTURE_REF",
+        "ARKHE-QGEN-QUANTUM-GENOMICS-ARCHITECTURE-v0.1",
+    ),
+    ("PHASE", "PHASE_0"),
+    ("STATUS", "RESEARCH_QUESTIONS_SPECIFIED_DRAFT"),
+    ("ESTADO", "ARCHITECTURE_DRAFT"),
+    ("SPECIFICATION", "PROPOSED"),
+    ("LITERATURE_REVIEW", "TARGETED_INITIAL_REVIEW"),
+    (
+        "LITERATURE_REVIEW_QUALIFIER",
+        "TARGETED_REVIEW_NOT_SYSTEMATIC_REVIEW",
+    ),
+    ("IMPLEMENTATION", "NOT_AUTHORIZED"),
+    ("EXPERIMENTS", "NOT_AUTHORIZED"),
+    ("TESTS", "NOT_RUN"),
+    ("CLASSICAL_BASELINE", "NOT_IMPLEMENTED"),
+    ("QUANTUM_EXPERIMENTS", "NOT_AUTHORIZED"),
+    ("MOLECULAR_SIMULATION", "NOT_AUTHORIZED"),
+    ("AI_INTEGRATION", "NOT_AUTHORIZED"),
+    ("HUMAN_GENOMIC_DATA", "NOT_AUTHORIZED"),
+    ("EXPERIMENTAL_RESULTS", "NONE"),
+    ("EXPERIMENTAL_VALIDATION", "NOT_ESTABLISHED"),
+    ("QUANTUM_ADVANTAGE", "NOT_DEMONSTRATED"),
+    ("INDEPENDENT_REPRODUCTION", "NOT_PERFORMED"),
+    ("HOMOLOGATION", "NOT_ESTABLISHED"),
+    ("FREEZE", "NOT_AUTHORIZED"),
+];
+
+const ARKHE_QGEN_FORBIDDEN_TOKENS: &[&str] = &[
+    "IMPLEMENTATION=AUTHORIZED",
+    "EXPERIMENTS=AUTHORIZED",
+    "TESTS=PASS",
+    "CLASSICAL_BASELINE=IMPLEMENTED",
+    "QUANTUM_EXPERIMENTS=AUTHORIZED",
+    "MOLECULAR_SIMULATION=AUTHORIZED",
+    "AI_INTEGRATION=AUTHORIZED",
+    "HUMAN_GENOMIC_DATA=AUTHORIZED",
+    "EXPERIMENTAL_VALIDATION=ESTABLISHED",
+    "QUANTUM_ADVANTAGE=DEMONSTRATED",
+    "INDEPENDENT_REPRODUCTION=PERFORMED",
+    "HOMOLOGATION=ESTABLISHED",
+    "FREEZE=AUTHORIZED",
+];
+
+const ARKHE_QGEN_NEGATIVE_CLOSURE_STATES: &[&str] = &[
+    "NO_ADVANTAGE_DEMONSTRATED",
+    "CLASSICAL_METHOD_SUPERIOR",
+    "FORMULATION_INVALID",
+    "INSUFFICIENT_EVIDENCE",
+    "DATA_INSUFFICIENT",
+    "EXPERIMENT_NOT_REPRODUCIBLE",
+    "OUT_OF_SCOPE",
+];
+
+const ARKHE_QGEN_BACKEND_STATES: &[&str] = &[
+    "CLASSICAL_SIMULATOR",
+    "QUANTUM_INSPIRED_CLASSICAL",
+    "QUANTUM_HARDWARE",
+    "HYBRID_QUANTUM_CLASSICAL",
+];
+
+const ARKHE_QGEN_PROMOTION_STATES: &[&str] = &[
+    "HYPOTHESIS",
+    "SPECIFIED",
+    "IMPLEMENTED",
+    "COMPUTATIONALLY_TESTED",
+    "EXPERIMENTALLY_VALIDATED",
+    "REPLICATED",
+    "INDEPENDENTLY_REPRODUCED",
+];
+
+const ARKHE_QGEN_LOOP_BOUNDARIES: &[&str] = &[
+    "iY9itmBSEs0",
+    "yCnepnbMC1c",
+    "dHi93Ie89Sc",
+    "Zxm3ID9Ng70",
+    "u9d5cRrs1Gw",
+    "7JuoNEQC2Xs",
+];
+
+const ARKHE_QGEN_REQUIRED_SRQ_FIELDS: &[&str] = &[
+    "- **ID:**",
+    "- **Prioridade:**",
+    "- **Domínios:**",
+    "- **Invariantes aplicáveis:**",
+    "- **Hipótese nula (`H0`):**",
+    "- **Hipótese alternativa (`H1`):**",
+    "- **Critérios de falsificação:**",
+    "- **Baseline clássico obrigatório:**",
+    "- **Métricas quantitativas:**",
+    "- **Escopo e limites:**",
+    "- **Estado inicial:** `HYPOTHESIS`",
+];
+
+const ARKHE_QGEN_SRQ_SPECS: &[(&str, &str, &[&str])] = &[
+    (
+        "QGEN-SRQ-001",
+        "P0",
+        &["GIAB HG002 v5.0q", "GA4GH VRS v2.0"],
+    ),
+    (
+        "QGEN-SRQ-002",
+        "P0",
+        &["repetitivas", "variações estruturais", "de novo"],
+    ),
+    ("QGEN-SRQ-003", "P1", &["QUBO/HOBO", "QNT-08"]),
+    (
+        "QGEN-SRQ-004",
+        "P1",
+        &["Quantum Annealing", "CP-SAT/OR-Tools", "QNT-08", "T_total"],
+    ),
+    (
+        "QGEN-SRQ-005",
+        "P1",
+        &["VQE", "QAOA", "T_total", "QUANTUM_HARDWARE"],
+    ),
+    (
+        "QGEN-SRQ-006",
+        "P1",
+        &["DNA Foundation Models", "CNNs", "XGBoost", "LogReg"],
+    ),
+    (
+        "QGEN-SRQ-007",
+        "P1",
+        &["DFT", "32 duplexes", "Coupled Cluster"],
+    ),
+    (
+        "QGEN-SRQ-008",
+        "P1",
+        &["solvente", "contraíons", "esqueleto açúcar-fosfato"],
+    ),
+    (
+        "QGEN-SRQ-009",
+        "P1",
+        &[
+            "espaço ativo",
+            "VQE",
+            "Hartree–Fock",
+            "DFT",
+            "Coupled Cluster",
+        ],
+    ),
+    (
+        "QGEN-SRQ-010",
+        "P2",
+        &["GENOMIC_VARIANT", "EXPERIMENTAL_EVIDENCE", "QG-I07"],
+    ),
+    ("QGEN-SRQ-011", "P2", &["QG-I08", "QG-I03", "INDETERMINATE"]),
+    (
+        "QGEN-SRQ-012",
+        "P2",
+        &["13.709/2018", "art. 11", "NIH", "QG-I06"],
+    ),
+];
+
+fn extract_arkhe_qgen_lock_block(
+    content: &str,
+) -> Result<std::collections::BTreeMap<&str, &str>, String> {
+    let start_marker = "```text";
+    let start_idx = content.find(start_marker).ok_or_else(|| {
+        format!("INDETERMINATE: bloco normativo ```text ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}")
+    })?;
+    let after_marker = &content[start_idx + start_marker.len()..];
+    let body_start = after_marker.find('\n').ok_or_else(|| {
+        format!(
+            "INDETERMINATE: bloco normativo ```text malformado em {ARKHE_QGEN_SRQ_CONTRACT_PATH}"
+        )
+    })? + 1;
+    let rest = &after_marker[body_start..];
+    let end_idx = rest.find("\n```").ok_or_else(|| {
+        format!(
+            "INDETERMINATE: fechamento ``` do bloco normativo ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}"
+        )
+    })?;
+    let block = &rest[..end_idx];
+
+    let mut parsed = std::collections::BTreeMap::new();
+    for raw_line in block.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (key, value) = line.split_once('=').ok_or_else(|| {
+            format!("INDETERMINATE: linha inválida no bloco normativo de travas: `{line}`")
+        })?;
+        parsed.insert(key.trim(), value.trim());
+    }
+    Ok(parsed)
+}
+
+fn extract_arkhe_qgen_srq_section<'a>(content: &'a str, srq_id: &str) -> Option<&'a str> {
+    let heading = format!("#### `{srq_id}`");
+    let start = content.find(&heading)?;
+    let after_heading = &content[start + heading.len()..];
+    let end = after_heading
+        .find("\n#### `QGEN-SRQ-")
+        .into_iter()
+        .chain(after_heading.find("\n## "))
+        .min()
+        .unwrap_or(after_heading.len());
+    Some(&after_heading[..end])
+}
+
+fn validate_arkhe_qgen_srq_contract(content: &str) -> Result<(), String> {
+    if !content.contains(ARKHE_QGEN_STRUCTURING_PRINCIPLE) {
+        return Err(format!(
+            "INDETERMINATE: princípio estruturante `{ARKHE_QGEN_STRUCTURING_PRINCIPLE}` ausente"
+        ));
+    }
+
+    if !content.contains("INDETERMINATE") {
+        return Err("INDETERMINATE: regra fail-closed `INDETERMINATE` ausente".to_string());
+    }
+
+    let locks = extract_arkhe_qgen_lock_block(content)?;
+    for (key, expected) in ARKHE_QGEN_REQUIRED_PHASE0_LOCKS {
+        match locks.get(key) {
+            Some(observed) if observed == expected => {}
+            other => {
+                return Err(format!(
+                    "INDETERMINATE: trava de Fase 0 violada para `{key}`: esperado `{expected}`, observado `{other:?}`"
+                ));
+            }
+        }
+    }
+
+    for forbidden in ARKHE_QGEN_FORBIDDEN_TOKENS {
+        if content.contains(forbidden) {
+            return Err(format!(
+                "INDETERMINATE: token proibido de autorização prematura `{forbidden}` detectado"
+            ));
+        }
+    }
+
+    // 6 domínios canônicos QG-1..QG-6.
+    for idx in 1..=6 {
+        let cell = format!("| `QG-{idx}` |");
+        if !content.contains(&cell) {
+            return Err(format!(
+                "INDETERMINATE: domínio obrigatório `QG-{idx}` ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 10 invariantes normativos QG-I01..QG-I10.
+    for idx in 1..=10 {
+        let id = format!("QG-I{idx:02}");
+        let cell = format!("| `{id}` |");
+        if !content.contains(&cell) {
+            return Err(format!(
+                "INDETERMINATE: invariante obrigatório `{id}` ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 4 estados estritos de backend.
+    for backend in ARKHE_QGEN_BACKEND_STATES {
+        let token = format!("`{backend}`");
+        if !content.contains(&token) {
+            return Err(format!(
+                "INDETERMINATE: estado de backend obrigatório `{backend}` ausente"
+            ));
+        }
+    }
+
+    // Escala de promoção em 7 estados.
+    let promotion_chain = ARKHE_QGEN_PROMOTION_STATES.join(" → ");
+    if !content.contains(&promotion_chain) {
+        return Err("INDETERMINATE: cadeia completa de 7 estados de promoção ausente".to_string());
+    }
+
+    // 7 estados de encerramento negativo explícitos.
+    for state in ARKHE_QGEN_NEGATIVE_CLOSURE_STATES {
+        let token = format!("`{state}`");
+        if !content.contains(&token) {
+            return Err(format!(
+                "INDETERMINATE: estado de encerramento negativo obrigatório `{state}` ausente"
+            ));
+        }
+    }
+
+    // 6 fronteiras de não-duplicação de loops canônicos e âncoras normativas.
+    for loop_id in ARKHE_QGEN_LOOP_BOUNDARIES {
+        let token = format!("`{loop_id}`");
+        if !content.contains(&token) {
+            return Err(format!(
+                "INDETERMINATE: fronteira de loop canônico `{loop_id}` ausente"
+            ));
+        }
+    }
+
+    for required in [
+        "T_total = T_preparação + T_codificação + T_execução + T_mitigação + T_pós-processamento",
+        "GENOMIC_VARIANT → GENE → RNA → PROTEIN → MOLECULAR_STRUCTURE → INTERACTION → EXPERIMENTAL_EVIDENCE",
+        "Input → Method → Execution → Output → Evaluation",
+        "QGEN-SRQ-001 → QGEN-SRQ-007 → QGEN-SRQ-004/009",
+        "ARKHE-QGEN-CLASSICAL-GENOMICS-BASELINE-CONTRACT-v0.1",
+        "Etapa A",
+        "Etapa B",
+        "Etapa C",
+        "Etapa D",
+        "arkhe_qgen_phase0_epistemic_locks_are_fail_closed",
+    ] {
+        if !content.contains(required) {
+            return Err(format!(
+                "INDETERMINATE: elemento normativo obrigatório `{required}` ausente"
+            ));
+        }
+    }
+
+    // 12 perguntas científicas QGEN-SRQ-001..012 com todos os campos e âncoras.
+    assert_eq!(ARKHE_QGEN_SRQ_SPECS.len(), 12);
+    for (srq_id, expected_priority, anchors) in ARKHE_QGEN_SRQ_SPECS {
+        let body = extract_arkhe_qgen_srq_section(content, srq_id)
+            .ok_or_else(|| format!("INDETERMINATE: seção obrigatória `{srq_id}` ausente"))?;
+        let priority_marker = format!("- **Prioridade:** `{expected_priority}`");
+        if !body.contains(&priority_marker) {
+            return Err(format!(
+                "INDETERMINATE: `{srq_id}` deve declarar `{priority_marker}`"
+            ));
+        }
+        for field in ARKHE_QGEN_REQUIRED_SRQ_FIELDS {
+            if !body.contains(field) {
+                return Err(format!(
+                    "INDETERMINATE: `{srq_id}` sem campo obrigatório `{field}`"
+                ));
+            }
+        }
+        for anchor in *anchors {
+            if !body.contains(anchor) {
+                return Err(format!(
+                    "INDETERMINATE: `{srq_id}` sem âncora obrigatória `{anchor}`"
+                ));
+            }
+        }
+    }
+
+    // 12 testes de aceitação/adversariais QG-AT-001..012 estritamente bloqueados em Fase 0.
+    for idx in 1..=12 {
+        let id = format!("QG-AT-{idx:03}");
+        let row_prefix = format!("| `{id}` |");
+        let matching_line = content
+            .lines()
+            .find(|line| line.starts_with(&row_prefix))
+            .ok_or_else(|| {
+                format!(
+                    "INDETERMINATE: critério de aceitação `{id}` ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}"
+                )
+            })?;
+        if !matching_line.contains("| `TESTS: NOT_RUN` |") {
+            return Err(format!(
+                "INDETERMINATE: critério `{id}` deve permanecer bloqueado sob `TESTS: NOT_RUN` na Fase 0"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_agi_go_adversarial_matrix_completeness(
+    matrix: &AgiGoAdversarialMatrix,
+    raw_json: &str,
+) -> Result<(), String> {
+    use std::collections::BTreeMap;
+
+    for marker in ["TBD", "TODO", "FIXME"] {
+        if raw_json.contains(marker) {
+            return Err(format!(
+                "matriz adversarial AGI.go contém marcador residual proibido `{marker}`"
+            ));
+        }
+    }
+    let raw_lower = raw_json.to_lowercase();
+    if raw_lower.contains("kernel arkhe") || raw_lower.contains("arkhe kernel") {
+        return Err(
+            "violação §2.4: denominação proibida 'Kernel Arkhe'/'Arkhe Kernel' detectada na matriz AGI.go"
+                .to_string(),
+        );
+    }
+
+    let inv_to_threats: BTreeMap<&str, BTreeSet<&str>> = matrix
+        .invariants
+        .iter()
+        .map(|inv| {
+            (
+                inv.id.as_str(),
+                inv.threat_ids.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    let threat_to_invs: BTreeMap<&str, BTreeSet<&str>> = matrix
+        .threats
+        .iter()
+        .map(|t| {
+            (
+                t.id.as_str(),
+                t.invariant_ids.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+
+    for (inv_id, threats) in &inv_to_threats {
+        for threat_id in threats {
+            let backrefs = threat_to_invs.get(threat_id).ok_or_else(|| {
+                format!("invariante `{inv_id}` referencia ameaça inexistente `{threat_id}`")
+            })?;
+            if !backrefs.contains(inv_id) {
+                return Err(format!(
+                    "assimetria referencial: invariante `{inv_id}` referencia `{threat_id}`, mas `{threat_id}` não referencia `{inv_id}`"
+                ));
+            }
+        }
+    }
+
+    for (threat_id, invs) in &threat_to_invs {
+        for inv_id in invs {
+            let backrefs = inv_to_threats.get(inv_id).ok_or_else(|| {
+                format!("ameaça `{threat_id}` referencia invariante inexistente `{inv_id}`")
+            })?;
+            if !backrefs.contains(threat_id) {
+                return Err(format!(
+                    "assimetria referencial: ameaça `{threat_id}` referencia `{inv_id}`, mas `{inv_id}` não referencia `{threat_id}`"
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Valida em modo fail-closed o contrato `ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1`,
+/// verificando as travas epistêmicas de Fase 0, as 12 perguntas `QGEN-SRQ-001..012`,
+/// os 10 invariantes `QG-I01..I10`, os 7 estados de encerramento negativo e os 12 critérios
+/// `QG-AT-001..012`, além de rejeitar mutações negativas que relaxem ou omitam qualquer trava.
+#[test]
+fn arkhe_qgen_phase0_epistemic_locks_are_fail_closed() {
+    let root = repo_root();
+    let contract_path = root.join(ARKHE_QGEN_SRQ_CONTRACT_PATH);
+    let content = fs::read_to_string(&contract_path).unwrap_or_else(|err| {
+        panic!(
+            "INDETERMINATE: contrato obrigatório {} ausente ou ilegível: {err}",
+            contract_path.display()
+        )
+    });
+
+    validate_arkhe_qgen_srq_contract(&content).unwrap_or_else(|err| {
+        panic!(
+            "validação fail-closed de {} falhou: {err}",
+            contract_path.display()
+        )
+    });
+
+    // Testes negativos: qualquer relaxamento das travas de Fase 0 deve falhar fechado.
+    for (target, replacement) in [
+        ("PHASE=PHASE_0", "PHASE=PHASE_1"),
+        ("IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
+        ("EXPERIMENTS=NOT_AUTHORIZED", "EXPERIMENTS=AUTHORIZED"),
+        ("TESTS=NOT_RUN", "TESTS=PASS"),
+        (
+            "CLASSICAL_BASELINE=NOT_IMPLEMENTED",
+            "CLASSICAL_BASELINE=IMPLEMENTED",
+        ),
+        (
+            "QUANTUM_EXPERIMENTS=NOT_AUTHORIZED",
+            "QUANTUM_EXPERIMENTS=AUTHORIZED",
+        ),
+        (
+            "MOLECULAR_SIMULATION=NOT_AUTHORIZED",
+            "MOLECULAR_SIMULATION=AUTHORIZED",
+        ),
+        ("AI_INTEGRATION=NOT_AUTHORIZED", "AI_INTEGRATION=AUTHORIZED"),
+        (
+            "HUMAN_GENOMIC_DATA=NOT_AUTHORIZED",
+            "HUMAN_GENOMIC_DATA=AUTHORIZED",
+        ),
+        (
+            "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
+            "QUANTUM_ADVANTAGE=DEMONSTRATED",
+        ),
+        ("HOMOLOGATION=NOT_ESTABLISHED", "HOMOLOGATION=ESTABLISHED"),
+        ("FREEZE=NOT_AUTHORIZED", "FREEZE=AUTHORIZED"),
+        (
+            ARKHE_QGEN_STRUCTURING_PRINCIPLE,
+            "Integração de infraestrutura = equivalência científica",
+        ),
+    ] {
+        let mutated = content.replacen(target, replacement, 1);
+        assert!(
+            validate_arkhe_qgen_srq_contract(&mutated).is_err(),
+            "mutação `{target}` -> `{replacement}` deve ser rejeitada em modo fail-closed"
+        );
+    }
+
+    // Testes negativos: omissão de SRQ, invariante, estado negativo ou promoção indevida de QG-AT-*.
+    let missing_srq = content.replace("#### `QGEN-SRQ-004`", "#### `QGEN-SRQ-XXX`");
+    assert!(
+        validate_arkhe_qgen_srq_contract(&missing_srq).is_err(),
+        "omissão de QGEN-SRQ-004 deve falhar em modo fail-closed"
+    );
+
+    let missing_invariant = content.replace("| `QG-I10` |", "| `QG-IXX` |");
+    assert!(
+        validate_arkhe_qgen_srq_contract(&missing_invariant).is_err(),
+        "omissão de invariante QG-I10 deve falhar em modo fail-closed"
+    );
+
+    let missing_negative_state = content.replace("`NO_ADVANTAGE_DEMONSTRATED`", "`REMOVED`");
+    assert!(
+        validate_arkhe_qgen_srq_contract(&missing_negative_state).is_err(),
+        "omissão do estado negativo NO_ADVANTAGE_DEMONSTRATED deve falhar em modo fail-closed"
+    );
+
+    let promoted_at = content.replacen("| `TESTS: NOT_RUN` |", "| `TESTS: PASSED` |", 1);
+    assert!(
+        validate_arkhe_qgen_srq_contract(&promoted_at).is_err(),
+        "promoção indevida de critério QG-AT-* fora de TESTS: NOT_RUN deve falhar em modo fail-closed"
+    );
+}
+
+#[test]
+fn enforces_agi_go_adversarial_matrix_completeness() {
+    let root = repo_root();
+    let baseline_path = root.join("docs/ARKHE-AGI-GO-V0.1-BASELINE.md");
+    let matrix_path = root.join("docs/contracts/agi-go-adversarial-matrix-v0.1.json");
+
+    let baseline_md = fs::read_to_string(&baseline_path).unwrap_or_else(|err| {
+        panic!(
+            "baseline normativo F0 do AGI.go ausente ou ilegível em {}: {err}",
+            baseline_path.display()
+        )
+    });
+    let raw = fs::read_to_string(&matrix_path).unwrap_or_else(|err| {
+        panic!(
+            "matriz adversarial AGI.go obrigatória ausente ou ilegível em {}: {err}",
+            matrix_path.display()
+        )
+    });
+
+    let matrix: AgiGoAdversarialMatrix = serde_json::from_str(&raw)
+        .unwrap_or_else(|err| panic!("falha ao parsear {}: {err}", matrix_path.display()));
+    validate_agi_go_v01_baseline_and_matrix(&baseline_md, &matrix, &root).unwrap_or_else(|err| {
+        panic!("guarda fail-closed do baseline e matriz adversarial AGI.go falhou: {err}")
+    });
+    validate_agi_go_adversarial_matrix_completeness(&matrix, &raw).unwrap_or_else(|err| {
+        panic!("guarda de completude e simetria da matriz adversarial AGI.go falhou: {err}")
+    });
+
+    // Caso negativo 1: campo desconhecido deve ser rejeitado (deny_unknown_fields)
+    let mut extra_field: Value =
+        serde_json::from_str(&raw).expect("matriz JSON deve ser parseável como Value");
+    extra_field["campo_desconhecido"] = json!(true);
+    let extra_raw = serde_json::to_string(&extra_field).expect("serialização JSON");
+    assert!(
+        serde_json::from_str::<AgiGoAdversarialMatrix>(&extra_raw).is_err(),
+        "campo desconhecido na matriz adversarial AGI.go deve falhar fechado"
+    );
+
+    // Caso negativo 2: promoção indevida de freeze ou permissão de arquivos Go deve falhar fechado
+    let mut forged_freeze = matrix.clone();
+    forged_freeze.epistemic_locks.freeze = "AUTHORIZED".to_string();
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &forged_freeze, &root).is_err(),
+        "promoção indevida de epistemic_locks.freeze para AUTHORIZED deve falhar fechado"
+    );
+
+    let mut forged_go_perm = matrix.clone();
+    forged_go_perm.epistemic_locks.go_runtime_files_permitted = true;
+    assert!(
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &forged_go_perm, &root).is_err(),
+        "epistemic_locks.go_runtime_files_permitted=true deve falhar fechado em F0"
+    );
+
+    // Caso negativo 3: ausência de ameaça ou invariante obrigatório deve falhar fechado
+    let mut missing_threat = matrix.clone();
+    missing_threat.threats.pop();
+    let err_missing_threat =
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &missing_threat, &root)
+            .expect_err("matriz sem AGI-GO-T20 deve falhar fechado");
+    assert!(err_missing_threat.contains("AGI-GO-T20"));
+
+    let mut missing_invariant = matrix.clone();
+    missing_invariant.invariants.pop();
+    let err_missing_inv =
+        validate_agi_go_v01_baseline_and_matrix(&baseline_md, &missing_invariant, &root)
+            .expect_err("matriz sem AGI-GO-I12 deve falhar fechado");
+    assert!(err_missing_inv.contains("AGI-GO-I12"));
+
+    // Caso negativo 4: assimetria referencial entre ameaça e invariante deve falhar fechado
+    let mut asymmetric = matrix.clone();
+    asymmetric.threats[0].invariant_ids.pop();
+    let err_asym = validate_agi_go_adversarial_matrix_completeness(&asymmetric, &raw)
+        .expect_err("assimetria entre invariants e threats deve falhar fechado");
+    assert!(err_asym.contains("assimetria referencial"));
+
+    // Caso negativo 5: marcador residual TBD e violação §2.4 devem falhar fechado
+    let raw_with_tbd = format!("{raw}\n// TBD");
+    let err_tbd = validate_agi_go_adversarial_matrix_completeness(&matrix, &raw_with_tbd)
+        .expect_err("marcador residual TBD deve falhar fechado");
+    assert!(err_tbd.contains("TBD"));
+
+    let raw_with_bad_term = format!("{raw}\n// Arkhe Kernel");
+    let err_term = validate_agi_go_adversarial_matrix_completeness(&matrix, &raw_with_bad_term)
+        .expect_err("denominação proibida §2.4 deve falhar fechado");
+    assert!(err_term.contains("§2.4"));
+}
+
+fn validate_ucf_protocol_catalog_epistemic_and_authority_guard(
+    catalog: &Value,
+    raw_text: &str,
+) -> Result<(), String> {
+    if catalog["contract_id"].as_str() != Some("ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1") {
+        return Err("contract_id do catálogo UCF divergente".to_string());
+    }
+
+    let header = &catalog["epistemic_header"];
+    if header["verdict"].as_str() != Some("CATALOG_SPECIFIED_DRAFT") {
+        return Err(
+            "verdict epistêmico do catálogo UCF deve ser CATALOG_SPECIFIED_DRAFT".to_string(),
+        );
+    }
+    if header["implementation_lock"].as_str() != Some("IMPLEMENTATION_NOT_AUTHORIZED") {
+        return Err("trava IMPLEMENTATION_NOT_AUTHORIZED obrigatória ausente".to_string());
+    }
+    if header["freeze_lock"].as_str() != Some("FREEZE_NOT_AUTHORIZED") {
+        return Err("trava FREEZE_NOT_AUTHORIZED obrigatória ausente".to_string());
+    }
+    if header["universal_connectivity_implies_authority"].as_bool() != Some(false) {
+        return Err("universal_connectivity_implies_authority deve ser false".to_string());
+    }
+    if header["protocol_identity_implies_arkhe_authority"].as_bool() != Some(false) {
+        return Err("protocol_identity_implies_arkhe_authority deve ser false".to_string());
+    }
+
+    for required_core in ["AOS-AUTH-001", "AOS-EFFECT-001", "AOS-RECOVERY-001"] {
+        let Some(ref_uri) = catalog["immutable_contract_refs"][required_core].as_str() else {
+            return Err(format!(
+                "referência imutável obrigatória ausente para '{required_core}'"
+            ));
+        };
+        if !ref_uri.starts_with("https://") {
+            return Err(format!(
+                "referência imutável inválida para '{required_core}': '{ref_uri}'"
+            ));
+        }
+    }
+
+    let protocols = catalog["protocols"]
+        .as_array()
+        .ok_or_else(|| "protocols ausente no catálogo UCF".to_string())?;
+    if protocols.len() != 138 {
+        return Err(format!(
+            "catálogo UCF deve declarar 138 registros, obtido {}",
+            protocols.len()
+        ));
+    }
+
+    for (idx, rec) in protocols.iter().enumerate() {
+        let pid = rec["protocol_id"].as_str().unwrap_or("<desconhecido>");
+        if rec["authority_binding"]["grants_arkhe_authority"].as_bool() != Some(false) {
+            return Err(format!(
+                "violação UCF-I01 em protocols[{idx}] ('{pid}'): registro não pode conceder autoridade implícita"
+            ));
+        }
+        if rec["authority_binding"]["promotes_protocol_identity_to_arkhe_authority"].as_bool()
+            != Some(false)
+        {
+            return Err(format!(
+                "violação UCF-I01 em protocols[{idx}] ('{pid}'): ProtocolIdentity não pode ser promovida a ArkheAuthority"
+            ));
+        }
+        if rec["authority_binding"]["authority_contract_ref"].as_str() != Some("AOS-AUTH-001") {
+            return Err(format!(
+                "violação de fronteira em '{pid}': authority_contract_ref deve referenciar AOS-AUTH-001"
+            ));
+        }
+        if rec["documentary_state"].as_str() != Some("CLASSIFIED")
+            || rec["conformance_state"].as_str() != Some("NOT_ASSESSED")
+        {
+            return Err(format!(
+                "violação epistêmica em '{pid}': estado inicial deve permanecer CLASSIFIED / NOT_ASSESSED"
+            ));
+        }
+    }
+
+    for case in catalog["iot_telemetry_cases"]
+        .as_array()
+        .ok_or_else(|| "iot_telemetry_cases ausente".to_string())?
+    {
+        let cid = case["case_id"].as_str().unwrap_or("<desconhecido>");
+        if case["grants_arkhe_authority"].as_bool() != Some(false)
+            || case["collapses_identity_binding"].as_bool() != Some(false)
+            || case["collapses_causality"].as_bool() != Some(false)
+        {
+            return Err(format!(
+                "violação epistêmica/autoridade no caso IoT '{cid}'"
+            ));
+        }
+    }
+
+    for (idx, line) in raw_text.lines().enumerate() {
+        let lower = line.to_lowercase();
+        if (lower.contains("kernel arkhe") || lower.contains("arkhe kernel"))
+            && !has_explicit_terminology_negation(&lower)
+        {
+            return Err(format!(
+                "violação §2.4 na linha {} do catálogo UCF: {}",
+                idx + 1,
+                line.trim()
+            ));
+        }
+        if line.contains("IMPLEMENTATION_AUTHORIZED") || line.contains("FREEZE_AUTHORIZED") {
+            return Err(format!(
+                "violação epistêmica na linha {} do catálogo UCF: trava revogada sem autorização",
+                idx + 1
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn enforces_ucf_protocol_catalog_no_implicit_authority_and_epistemic_locks() {
+    let root = repo_root();
+    let catalog_path = root.join("docs/contracts/ARKHE-OS-UCF-PROTOCOL-CATALOG-v0.1.json");
+    let raw = fs::read_to_string(&catalog_path).unwrap_or_else(|err| {
+        panic!(
+            "catálogo normativo obrigatório ausente em {}: {err}",
+            catalog_path.display()
+        )
+    });
+    let catalog: Value = serde_json::from_str(&raw)
+        .unwrap_or_else(|err| panic!("falha ao parsear {}: {err}", catalog_path.display()));
+
+    validate_ucf_protocol_catalog_epistemic_and_authority_guard(&catalog, &raw)
+        .unwrap_or_else(|err| panic!("guarda epistêmico/autoridade do catálogo UCF falhou: {err}"));
+
+    // Caso negativo 1: registro promovendo ProtocolIdentity a ArkheAuthority deve falhar fechado
+    let mut forged_promotion = catalog.clone();
+    forged_promotion["protocols"][42]["authority_binding"]
+        ["promotes_protocol_identity_to_arkhe_authority"] = json!(true);
+    let err_promo =
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_promotion, &raw)
+            .expect_err("promoção de ProtocolIdentity para ArkheAuthority deve falhar fechado");
+    assert!(err_promo.contains("UCF-I01"));
+
+    // Caso negativo 2: registro concedendo autoridade implícita deve falhar fechado
+    let mut forged_grant = catalog.clone();
+    forged_grant["protocols"][10]["authority_binding"]["grants_arkhe_authority"] = json!(true);
+    let err_grant =
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_grant, &raw)
+            .expect_err("concessão implícita de autoridade deve falhar fechado");
+    assert!(err_grant.contains("UCF-I01"));
+
+    // Caso negativo 3: revogação indevida de FREEZE_NOT_AUTHORIZED deve falhar fechado
+    let mut forged_freeze = catalog.clone();
+    forged_freeze["epistemic_header"]["freeze_lock"] = json!("FREEZE_AUTHORIZED");
+    assert!(
+        validate_ucf_protocol_catalog_epistemic_and_authority_guard(&forged_freeze, &raw).is_err(),
+        "remoção de FREEZE_NOT_AUTHORIZED deve falhar fechado"
     );
 }

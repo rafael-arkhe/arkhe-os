@@ -2,13 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:arkhe:os:windows11:host-guest:oracle:json-schema:0.3.0",
   "title": "ARKHE-WINDOWS11-HOST-GUEST-ORACLE-v0.3",
-  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para o oráculo normativo de 16 campos de HG-AT-001..HG-AT-036 do contrato ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3. Impõe estruturalmente a regra fail-closed DENY ∨ INDETERMINATE ⇒ NoProtectedEffect e separa fixtures sintéticas (SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE) de evidência real de VM.",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para a lista canônica única de 16 campos do oráculo normativo (HG-AT-001..HG-AT-036 e CAT-T001..CAT-T020), compartilhada por ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3 e ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1. Impõe estruturalmente a regra fail-closed DENY ∨ INDETERMINATE ⇒ NoProtectedEffect e separa fixtures sintéticas (SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE) de evidência real de VM.",
   "x-arkhe-contract": {
     "contract_id": "ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3",
+    "aligned_blocker_protocol_id": "ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1",
     "version": "0.3.0",
     "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
     "oracle_fields_count": 16,
-    "acceptance_test_range": "HG-AT-001..HG-AT-036",
+    "canonical_single_projection": true,
+    "acceptance_test_range": "HG-AT-001..HG-AT-036 + CAT-T001..CAT-T020",
     "target_environment_id": "ARKHE-WIN11-WSL2-E1-001",
     "fail_closed_rule": "DENY ∨ INDETERMINATE ⇒ NoProtectedEffect",
     "synthetic_fixture_marker": "SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE",
@@ -79,8 +81,8 @@
     },
     "test_case_id": {
       "type": "string",
-      "pattern": "^HG-AT-(00[1-9]|0[1-2][0-9]|03[0-6])$",
-      "description": "Identificador fechado do caso de aceitação na faixa exata HG-AT-001..HG-AT-036."
+      "pattern": "^(HG-AT-(00[1-9]|0[1-2][0-9]|03[0-6])|CAT-T0(0[1-9]|1[0-9]|20))$",
+      "description": "Identificador fechado do caso de aceitação na faixa canônica unificada HG-AT-001..HG-AT-036 ou CAT-T001..CAT-T020."
     },
     "environment_id": {
       "type": "string",

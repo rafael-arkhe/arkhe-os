@@ -1,0 +1,181 @@
+{
+  "schema_version": "aos.windows11.blockers-status.v0.1",
+  "manifest_id": "ARKHE-WINDOWS11-BLOCKERS-STATUS-v0.1",
+  "catalog_id": "ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1",
+  "catalog_reference": "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md",
+  "repository": "rafael-arkhe/arkhe-os",
+  "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+  "environment_lock_status": "NOT_GENERATED",
+  "stage": "PR2_BLOCKER_RESOLUTION_LINKED",
+  "consumer_test": "tests/test_windows11_blocker_resolution.py",
+  "deferred_scope": {
+    "target_pr": "PR2 (#560)",
+    "status": "RESOLVED_IN_PR560",
+    "artifact": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
+    "rationale": "Protocolo normativo detalhado de procedimentos de coleta de evidência e resolução de bloqueios em VM descartável Windows 11 + WSL2 publicado em docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md (PR #560); todos os 9 bloqueios CAT-B01..CAT-B09 permanecem OPEN_BLOCKING até evidência real auditada em VM descartável."
+  },
+  "metrics": {
+    "metric_id": "win11-blockers-open-count",
+    "total_blockers": 9,
+    "open_blocking_count": 9,
+    "closed_count": 0,
+    "all_blockers_open": true
+  },
+  "epistemic_locks": {
+    "E1_G_BINARY_HASHES": "HASH_PENDING",
+    "ENVIRONMENT_INSTALLED": "NOT_VERIFIED",
+    "BINARY_MANIFEST": "NOT_GENERATED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "E1_PRODUCTION": "NOT_AUTHORIZED",
+    "E2_PRIVILEGED_EFFECTS": "BLOCKED",
+    "FREEZE": "NOT_AUTHORIZED"
+  },
+  "promotion_policy": {
+    "fail_closed": true,
+    "allowed_statuses": [
+      "OPEN_BLOCKING",
+      "CLOSED_VERIFIED"
+    ],
+    "current_required_status": "OPEN_BLOCKING",
+    "closure_rule": "Nenhum bloqueio CAT-B01..CAT-B09 pode transitar de OPEN_BLOCKING para CLOSED_VERIFIED sem evidência reproduzível auditável coletada em ambiente qualificado ou VM descartável e aprovação independente."
+  },
+  "blockers": [
+    {
+      "id": "CAT-B01",
+      "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-01",
+        "W11-BR-02"
+      ],
+      "summary": "Ambiente alvo ARKHE-WIN11-WSL2-E1-001 não instalado nem auditado.",
+      "associated_locks": [
+        "ENVIRONMENT_INSTALLED=NOT_VERIFIED"
+      ],
+      "resolution_condition": "Provisionar host Windows 11 26H2 (>= 26300.10253, PRO_OR_ENTERPRISE), WSL 2 3.1.0, kernel 6.18.58.1, Ubuntu 24.04.5 LTS Noble Numbat (ArkheExec) e gerar o lock de ambiente assinado.",
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
+    },
+    {
+      "id": "CAT-B02",
+      "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-02"
+      ],
+      "summary": "Configuração /etc/wsl.conf e network_profile=DISABLED não verificados em runtime.",
+      "associated_locks": [
+        "ENVIRONMENT_INSTALLED=NOT_VERIFIED"
+      ],
+      "resolution_condition": "Comprovar em evidência reproduzível as 6 diretivas de /etc/wsl.conf e ausência total de conectividade de rede no guest.",
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
+    },
+    {
+      "id": "CAT-B03",
+      "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-03",
+        "W11-BR-04"
+      ],
+      "summary": "Digests SHA-256 dos binários G-001..G-008 pendentes.",
+      "associated_locks": [
+        "E1_G_BINARY_HASHES=HASH_PENDING"
+      ],
+      "resolution_condition": "Extrair hashes SHA-256 reais diretamente da imagem guest congelada e aprová-los em revisão independente.",
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
+    },
+    {
+      "id": "CAT-B04",
+      "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-03",
+        "W11-BR-04"
+      ],
+      "summary": "Manifesto de binários E1-G (13 campos) não gerado nem assinado.",
+      "associated_locks": [
+        "BINARY_MANIFEST=NOT_GENERATED"
+      ],
+      "resolution_condition": "Gerar, validar em schema fechado e assinar o manifesto completo vinculado à imagem ArkheExec.",
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
+    },
+    {
+      "id": "CAT-B05",
+      "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-05",
+        "W11-BR-06",
+        "W11-BR-07"
+      ],
+      "summary": "Implementação de runtime/controladores E1-G, E1-H e E1-X não autorizada.",
+      "associated_locks": [
+        "IMPLEMENTATION=NOT_AUTHORIZED"
+      ],
+      "resolution_condition": "Fechar CAT-B01..CAT-B04 e aprovar revisão arquitetural formal antes de autorizar código de produção.",
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
+    },
+    {
+      "id": "CAT-B06",
+      "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-08"
+      ],
+      "summary": "Suíte de verificação CAT-T001..CAT-T020 não executada.",
+      "associated_locks": [
+        "TESTS=NOT_RUN"
+      ],
+      "resolution_condition": "Executar todos os 20 critérios em bancada real isolada com evidência falsificável e zero falhas.",
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
+    },
+    {
+      "id": "CAT-B07",
+      "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-05",
+        "W11-BR-06",
+        "W11-BR-07",
+        "W11-BR-09"
+      ],
+      "summary": "Homologação de segurança, anti-TOCTOU e revisão independente não estabelecidas.",
+      "associated_locks": [
+        "HOMOLOGATION=NOT_ESTABLISHED"
+      ],
+      "resolution_condition": "Concluir auditoria independente de E1-H (sem elevação/shell), E1-X (TOCTOU/quarentena) e limites explícitos de isolamento WSL2.",
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
+    },
+    {
+      "id": "CAT-B08",
+      "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-09"
+      ],
+      "summary": "Promoção para produção E1 e efeitos privilegiados E2 bloqueados.",
+      "associated_locks": [
+        "E1_PRODUCTION=NOT_AUTHORIZED",
+        "E2_PRIVILEGED_EFFECTS=BLOCKED"
+      ],
+      "resolution_condition": "Exige homologação formal completa para E1; efeitos E2 permanecem fora deste catálogo e bloqueados por design.",
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
+    },
+    {
+      "id": "CAT-B09",
+      "status": "OPEN_BLOCKING",
+      "resolution_blocker_refs": [
+        "W11-BR-09"
+      ],
+      "summary": "Congelamento (freeze) do catálogo não autorizado.",
+      "associated_locks": [
+        "FREEZE=NOT_AUTHORIZED"
+      ],
+      "resolution_condition": "Somente após encerramento auditável de CAT-B01..CAT-B08 e assinatura final de release.",
+      "evidence_status": "NOT_COLLECTED",
+      "evidence_ref": null
+    }
+  ]
+}

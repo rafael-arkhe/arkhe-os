@@ -22,6 +22,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md")
+DEPRECATED_DUPLICATE_REL_PATH = Path("docs/contracts/ARKHE-LINUX-PACKAGE-REPO-CONTRACT-v0.1.md")
 
 GLOBAL_ACCEPT_CRITERION = (
     "ACCEPT_ARTIFACT = SignatureValid ∧ DigestMatchesIndex ∧ FreshnessValid ∧ "
@@ -78,6 +79,11 @@ REQUIRED_CORE_TOKENS: tuple[str, ...] = (
     "packaging/debian/control",
     "packaging/debian/rules",
     ".github/workflows/packaging.yml",
+    "DEB822",
+    "version clobbering",
+    "<= 14 dias",
+    "<= 7 dias",
+    "30 dias",
 )
 
 REQUIRED_STATUS_LOCKS: tuple[str, ...] = (
@@ -281,6 +287,13 @@ def validate_arkhe_linux_packaging_supply_chain_contract(repo_root: Path) -> Non
         if forbidden in content:
             errors.append(f"alegação proibida detectada no contrato: {forbidden}")
 
+    # Proibição de duplicidade com o contrato redundante #566 absorvido
+    if (repo_root / DEPRECATED_DUPLICATE_REL_PATH).exists():
+        errors.append(
+            "contrato redundante #566 reintroduzido (deve permanecer consolidado em #562): "
+            f"{DEPRECATED_DUPLICATE_REL_PATH.as_posix()}"
+        )
+
     if errors:
         joined = "\n - ".join(errors)
         raise ValueError(
@@ -411,4 +424,15 @@ def test_fails_closed_when_verification_criterion_claims_pass(tmp_path: Path) ->
     contract_copy.write_text(tampered, encoding="utf-8")
 
     with pytest.raises(ValueError, match="AL-T001"):
+        validate_arkhe_linux_packaging_supply_chain_contract(tmp_path)
+
+
+def test_fails_closed_when_redundant_package_repo_contract_reintroduced(tmp_path: Path) -> None:
+    """Reintroduzir o contrato duplicado #566 deve falhar em modo fail-closed."""
+    _clone_contract_to_tmp(tmp_path)
+    duplicate = tmp_path / DEPRECATED_DUPLICATE_REL_PATH
+    duplicate.parent.mkdir(parents=True, exist_ok=True)
+    duplicate.write_text("# Duplicata proibida\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="contrato redundante #566 reintroduzido"):
         validate_arkhe_linux_packaging_supply_chain_contract(tmp_path)

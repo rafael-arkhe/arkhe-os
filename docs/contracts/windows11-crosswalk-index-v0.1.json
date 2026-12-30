@@ -1,0 +1,346 @@
+{
+  "schema_version": "aos.windows11.crosswalk-index.v0.1",
+  "index_id": "ARKHE-WINDOWS11-CROSSWALK-INDEX-v0.1",
+  "version": "0.1.0",
+  "status": "SPECIFIED_VERIFIED_WITHIN_PARITY_SCOPE",
+  "repository": "rafael-arkhe/arkhe-os",
+  "linked_loop": "workspaces/0766efa5-7dbd-4726-9f10-52576e0570fe/goals/NXocXGO8Ww4",
+  "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+  "environment_lock_status": "NOT_GENERATED",
+  "consumer_test": "tests/test_windows11_cross_contract_parity.py",
+  "mutation_policy": "READ_ONLY_EXTERNAL_INDEX_NO_MUTATION_OF_MERGED_ARTIFACTS",
+  "description": "Índice externo somente leitura de correspondência cruzada entre os contratos e artefatos JSON da trilha Windows 11 + WSL2 (ARKHE-WIN11-WSL2-E1-001), unificando bloqueios CAT-B01..CAT-B09, W11-BR-01..W11-BR-09, WIN-B01..WIN-B12 e HG-B01..HG-B10, travas de status, ambiente alvo, reconciliação dos dois oráculos de 16 campos e suítes de verificação sem alterar artefatos já mesclados.",
+  "source_artifacts": {
+    "blocker_resolution_protocol": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
+    "blockers_status_manifest": "docs/contracts/windows11-blockers-status-v0.1.json",
+    "integration_traceability_matrix": "docs/contracts/windows11-integration-traceability-v0.2.json",
+    "e1_operation_catalog": "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md",
+    "integration_contract": "docs/contracts/ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.md",
+    "host_guest_contract": "docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md",
+    "host_guest_oracle_schema": "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json",
+    "aos_bridge_mapping": "docs/contracts/windows11-aos-bridge-mapping-v0.1.json"
+  },
+  "deferred_scope_reconciliation": {
+    "source_artifact": "docs/contracts/windows11-blockers-status-v0.1.json",
+    "preserved_field_path": "#/deferred_scope/status",
+    "preserved_target_pr": "PR2 (#560)",
+    "preserved_value": "RESOLVED_IN_PR560",
+    "fulfilled_by_artifact": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
+    "reconciliation_status": "FULFILLED_AND_LINKED_IN_SOURCE_MANIFEST",
+    "rationale": "Alinha o índice externo de correspondência ao manifesto docs/contracts/windows11-blockers-status-v0.1.json (atualizado no PR #600 para referenciar diretamente docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md com deferred_scope.status=RESOLVED_IN_PR560 e resolution_blocker_refs), preservando todos os 9 bloqueios CAT-B01..CAT-B09 em OPEN_BLOCKING e as 9 travas epistêmicas intactas."
+  },
+  "epistemic_policy": {
+    "fail_closed_default": true,
+    "wsl2_is_adversarial_sandbox": false,
+    "fabricated_sha256_forbidden": true,
+    "unknown_field_policy": "REJECT_FAIL_CLOSED"
+  },
+  "canonical_status_locks": {
+    "ENVIRONMENT_INSTALLED": "NOT_VERIFIED",
+    "E1_G_BINARY_HASHES": "HASH_PENDING",
+    "BINARY_MANIFEST": "NOT_GENERATED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "E1_PRODUCTION": "NOT_AUTHORIZED",
+    "E2_PRIVILEGED_EFFECTS": "BLOCKED",
+    "FREEZE": "NOT_AUTHORIZED"
+  },
+  "artifact_specific_locks": {
+    "docs/contracts/windows11-integration-traceability-v0.2.json": {
+      "CORE_CONTRACTS": "BASELINE_PRESERVED"
+    },
+    "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json": {
+      "VM_EVIDENCE": "NOT_COLLECTED"
+    }
+  },
+  "target_environment_parity": {
+    "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+    "environment_lock_status": "NOT_GENERATED",
+    "host_os": "Windows 11 26H2 (x64)",
+    "host_min_build": "26300.10253",
+    "host_edition": "PRO_OR_ENTERPRISE",
+    "virtualization_layer": "WSL 2 (3.1.0)",
+    "wsl2_kernel": "6.18.58.1",
+    "guest_distro": "Ubuntu 24.04.5 LTS Noble Numbat (amd64)",
+    "wsl_instance_name": "ArkheExec",
+    "guest_default_user": "arkhe-runner",
+    "network_profile": "DISABLED",
+    "wsl_conf_path": "/etc/wsl.conf",
+    "wsl_conf_directives": [
+      "automount.enabled=false",
+      "mountFsTab=false",
+      "interop.enabled=false",
+      "appendWindowsPath=false",
+      "user.default=arkhe-runner",
+      "boot.systemd=false"
+    ]
+  },
+  "blocker_series_summary": {
+    "CAT-B": {
+      "source_artifact": "docs/contracts/windows11-blockers-status-v0.1.json",
+      "catalog_artifact": "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md",
+      "count": 9,
+      "required_manifest_status": "OPEN_BLOCKING",
+      "required_markdown_status": "BLOCKED",
+      "metric_id": "win11-blockers-open-count"
+    },
+    "W11-BR": {
+      "source_artifact": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
+      "count": 9,
+      "required_status": "BLOCKED"
+    },
+    "WIN-B": {
+      "source_artifact": "docs/contracts/windows11-integration-traceability-v0.2.json",
+      "count": 12,
+      "required_status": "BLOCKED"
+    },
+    "HG-B": {
+      "source_artifact": "docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md",
+      "count": 10,
+      "required_status": "BLOCKED"
+    }
+  },
+  "blocker_crosswalk": [
+    {
+      "cat_b_id": "CAT-B01",
+      "associated_locks": [
+        "ENVIRONMENT_INSTALLED=NOT_VERIFIED"
+      ],
+      "w11_br_ids": [
+        "W11-BR-01",
+        "W11-BR-02"
+      ],
+      "win_b_ids": [
+        "WIN-B01"
+      ],
+      "hg_b_ids": [
+        "HG-B02"
+      ],
+      "rationale": "Provisionamento e auditoria do ambiente alvo ARKHE-WIN11-WSL2-E1-001 (imagem oficial Ubuntu 24.04.5 LTS WSL + instalação descartável)."
+    },
+    {
+      "cat_b_id": "CAT-B02",
+      "associated_locks": [
+        "ENVIRONMENT_INSTALLED=NOT_VERIFIED"
+      ],
+      "w11_br_ids": [
+        "W11-BR-02"
+      ],
+      "win_b_ids": [
+        "WIN-B02"
+      ],
+      "hg_b_ids": [
+        "HG-B03"
+      ],
+      "rationale": "Verificação em runtime das 6 diretivas fechadas de /etc/wsl.conf e da política network_profile=DISABLED em ArkheExec."
+    },
+    {
+      "cat_b_id": "CAT-B03",
+      "associated_locks": [
+        "E1_G_BINARY_HASHES=HASH_PENDING"
+      ],
+      "w11_br_ids": [
+        "W11-BR-03",
+        "W11-BR-04"
+      ],
+      "win_b_ids": [
+        "WIN-B03"
+      ],
+      "hg_b_ids": [
+        "HG-B04"
+      ],
+      "rationale": "Coleta real e auditoria de digests SHA-256 e dependências dinâmicas dos binários G-001..G-008 sem fabricação de hashes."
+    },
+    {
+      "cat_b_id": "CAT-B04",
+      "associated_locks": [
+        "BINARY_MANIFEST=NOT_GENERATED"
+      ],
+      "w11_br_ids": [
+        "W11-BR-03",
+        "W11-BR-04"
+      ],
+      "win_b_ids": [
+        "WIN-B04"
+      ],
+      "hg_b_ids": [
+        "HG-B05"
+      ],
+      "rationale": "Geração, validação em schema fechado de 13 campos e auditoria de dependências/plugins do manifesto de binários E1-G."
+    },
+    {
+      "cat_b_id": "CAT-B05",
+      "associated_locks": [
+        "IMPLEMENTATION=NOT_AUTHORIZED"
+      ],
+      "w11_br_ids": [
+        "W11-BR-05",
+        "W11-BR-06",
+        "W11-BR-07"
+      ],
+      "win_b_ids": [
+        "WIN-B05"
+      ],
+      "hg_b_ids": [
+        "HG-B06"
+      ],
+      "rationale": "Autorização de implementação de controladores E1-G, E1-H e E1-X condicionada a limites de recursos (Job Objects/cgroups), user-mode sem ShellExecute e staging anti-TOCTOU."
+    },
+    {
+      "cat_b_id": "CAT-B06",
+      "associated_locks": [
+        "TESTS=NOT_RUN"
+      ],
+      "w11_br_ids": [
+        "W11-BR-08"
+      ],
+      "win_b_ids": [
+        "WIN-B06"
+      ],
+      "hg_b_ids": [
+        "HG-B01",
+        "HG-B07"
+      ],
+      "rationale": "Execução integral das suítes de verificação CAT-T001..CAT-T020, WIN-VT-001..WIN-VT-034 e HG-AT-001..HG-AT-036 com coleta de evidência real em VM."
+    },
+    {
+      "cat_b_id": "CAT-B07",
+      "associated_locks": [
+        "HOMOLOGATION=NOT_ESTABLISHED"
+      ],
+      "w11_br_ids": [
+        "W11-BR-05",
+        "W11-BR-06",
+        "W11-BR-07",
+        "W11-BR-09"
+      ],
+      "win_b_ids": [
+        "WIN-B07",
+        "WIN-B08",
+        "WIN-B09"
+      ],
+      "hg_b_ids": [
+        "HG-B08"
+      ],
+      "rationale": "Homologação independente de segurança, anti-TOCTOU, pontes AOS-AUTH/EFFECT/RECOVERY e revisões separadas de E1-G, E1-H e E1-X."
+    },
+    {
+      "cat_b_id": "CAT-B08",
+      "associated_locks": [
+        "E1_PRODUCTION=NOT_AUTHORIZED",
+        "E2_PRIVILEGED_EFFECTS=BLOCKED"
+      ],
+      "w11_br_ids": [
+        "W11-BR-09"
+      ],
+      "win_b_ids": [
+        "WIN-B10",
+        "WIN-B11"
+      ],
+      "hg_b_ids": [
+        "HG-B09"
+      ],
+      "rationale": "Promoção de E1 para produção bloqueada até aprovações separadas e manutenção permanente de E2_PRIVILEGED_EFFECTS=BLOCKED."
+    },
+    {
+      "cat_b_id": "CAT-B09",
+      "associated_locks": [
+        "FREEZE=NOT_AUTHORIZED"
+      ],
+      "w11_br_ids": [
+        "W11-BR-09"
+      ],
+      "win_b_ids": [
+        "WIN-B12"
+      ],
+      "hg_b_ids": [
+        "HG-B10"
+      ],
+      "rationale": "Congelamento (freeze) condicionado ao encerramento auditável de todos os bloqueios anteriores e aprovações finais independentes."
+    }
+  ],
+  "oracle_schemas_reconciliation": {
+    "distinct_oracles_count": 2,
+    "rationale": "A trilha Windows 11 consolida W11-ORACLE-16-FIELDS e HG-ORACLE-16-FIELDS na mesma lista canônica única de 16 campos validada pelo schema JSON Draft 2020-12 windows11-host-guest-oracle-v0.3.schema.json (cobrindo os 56 casos CAT-T001..T020 e HG-AT-001..036), mantendo papéis normativos complementares entre protocolo de bloqueios (W11-BR-08) e fronteira Host <-> Guest.",
+    "w11_vm_execution_oracle": {
+      "block_marker": "W11-ORACLE-16-FIELDS",
+      "source_artifact": "docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md",
+      "role": "VM_EXECUTION_AUDIT_ORACLE",
+      "field_count": 16,
+      "fields": [
+        "schema_version",
+        "contract_id",
+        "evidence_origin",
+        "test_case_id",
+        "environment_id",
+        "surface",
+        "direction",
+        "operation_id",
+        "decision",
+        "protected_effect_executed",
+        "protected_effect_count",
+        "protected_effect_outcome",
+        "quarantine_state",
+        "reason_code",
+        "fail_closed_preserved",
+        "execution_status"
+      ]
+    },
+    "hg_structural_contract_oracle": {
+      "block_marker": "HG-ORACLE-16-FIELDS",
+      "source_markdown_artifact": "docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md",
+      "source_schema_artifact": "docs/contracts/windows11-host-guest-oracle-v0.3.schema.json",
+      "role": "STRUCTURAL_CONTRACT_ORACLE_SCHEMA",
+      "field_count": 16,
+      "fields": [
+        "schema_version",
+        "contract_id",
+        "evidence_origin",
+        "test_case_id",
+        "environment_id",
+        "surface",
+        "direction",
+        "operation_id",
+        "decision",
+        "protected_effect_executed",
+        "protected_effect_count",
+        "protected_effect_outcome",
+        "quarantine_state",
+        "reason_code",
+        "fail_closed_preserved",
+        "execution_status"
+      ]
+    }
+  },
+  "verification_suites_index": {
+    "total_specified_cases": 90,
+    "required_status": "NOT_RUN",
+    "suites": [
+      {
+        "suite_id": "CAT-T",
+        "range": "CAT-T001..CAT-T020",
+        "count": 20,
+        "status": "NOT_RUN",
+        "source_artifact": "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md",
+        "referenced_by_blocker": "W11-BR-08"
+      },
+      {
+        "suite_id": "WIN-VT",
+        "range": "WIN-VT-001..WIN-VT-034",
+        "count": 34,
+        "status": "NOT_RUN",
+        "source_artifact": "docs/contracts/windows11-integration-traceability-v0.2.json",
+        "referenced_by_blocker": "WIN-B06"
+      },
+      {
+        "suite_id": "HG-AT",
+        "range": "HG-AT-001..HG-AT-036",
+        "count": 36,
+        "status": "NOT_RUN",
+        "source_artifact": "docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md",
+        "referenced_by_blocker": "W11-BR-08"
+      }
+    ]
+  }
+}

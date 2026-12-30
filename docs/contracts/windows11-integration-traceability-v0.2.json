@@ -1,0 +1,1821 @@
+{
+  "schema_version": "aos.windows11.integration.traceability.v0.2",
+  "document_id": "ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2",
+  "version": "0.2.0",
+  "status": "SPECIFIED_DRAFT",
+  "normative_document_path": "docs/contracts/ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.md",
+  "canonical_repository": "rafael-arkhe/arkhe-os",
+  "linked_loop": "workspaces/0766efa5-7dbd-4726-9f10-52576e0570fe/goals/NXocXGO8Ww4",
+  "delivery_plan": {
+    "pr_split": "2_PRS_MAX_2_NEW_FILES_PER_PR",
+    "pr1_files": [
+      "docs/contracts/ARKHE-WINDOWS11-INTEGRATION-CONTRACT-v0.2.md",
+      "docs/contracts/windows11-integration-traceability-v0.2.json"
+    ],
+    "pr2_files": [
+      "tests/test_windows11_integration_contract.py"
+    ]
+  },
+  "global_authorization_criterion": "ALLOW = IdentityValid ∧ CapabilityValid ∧ RevocationActive ∧ OperationRegistered ∧ DigestValid ∧ ScopeValid ∧ ContainmentReady",
+  "epistemic_policy": {
+    "epistemic_ceiling": "CONTRACT_SPECIFIED_NOT_IMPLEMENTED_NOT_TESTED",
+    "wsl2_is_adversarial_sandbox": false,
+    "fail_closed_default": true,
+    "axioms": [
+      "WSL2_NOT_ADVERSARIAL_SANDBOX",
+      "COGNITIVE_CAPABILITY != OPERATIONAL_AUTHORITY",
+      "IDENTITY != AUTHORITY",
+      "POLICY_UNAVAILABLE != ALLOW",
+      "INDETERMINATE != ALLOW",
+      "ACKNOWLEDGED != COMPLETED",
+      "TIMEOUT_OR_CLOSED_SOCKET != FAILED",
+      "DOCUMENTAL_COVERAGE != RUNTIME_SECURITY"
+    ],
+    "forbidden_claims": [
+      "TESTS=PASSED",
+      "HOMOLOGATION=ESTABLISHED",
+      "IMPLEMENTATION=AUTHORIZED",
+      "E1_PRODUCTION=AUTHORIZED",
+      "FREEZE=AUTHORIZED",
+      "ENVIRONMENT_INSTALLED=VERIFIED",
+      "BINARY_MANIFEST=GENERATED",
+      "E2_PRIVILEGED_EFFECTS=AUTHORIZED",
+      "WSL2_IS_ADVERSARIAL_SANDBOX"
+    ],
+    "fabricated_sha256_forbidden": true
+  },
+  "status_locks": {
+    "E1_G_BINARY_HASHES": "HASH_PENDING",
+    "ENVIRONMENT_INSTALLED": "NOT_VERIFIED",
+    "BINARY_MANIFEST": "NOT_GENERATED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "E1_PRODUCTION": "NOT_AUTHORIZED",
+    "E2_PRIVILEGED_EFFECTS": "BLOCKED",
+    "FREEZE": "NOT_AUTHORIZED",
+    "CORE_CONTRACTS": "BASELINE_PRESERVED"
+  },
+  "core_contracts": {
+    "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "status": "BASELINE_PRESERVED",
+    "schemas": {
+      "AOS-AUTH-001": "docs/contracts/AOS-AUTH-001.schema.json",
+      "AOS-EFFECT-001": "docs/contracts/AOS-EFFECT-001.schema.json",
+      "AOS-RECOVERY-001": "docs/contracts/AOS-RECOVERY-001.schema.json"
+    },
+    "companion_catalog": "docs/contracts/ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1.md"
+  },
+  "target_environment": {
+    "environment_id": "ARKHE-WIN11-WSL2-E1-001",
+    "environment_lock_status": "NOT_GENERATED",
+    "host_os": "Windows 11 26H2 (x64)",
+    "host_min_build": "26300.10253",
+    "host_edition": "PRO_OR_ENTERPRISE",
+    "virtualization_layer": "WSL 2 (3.1.0)",
+    "wsl2_kernel": "6.18.58.1",
+    "guest_distro": "Ubuntu 24.04.5 LTS Noble Numbat (amd64)",
+    "wsl_instance_name": "ArkheExec",
+    "guest_default_user": "arkhe-runner",
+    "network_profile": "DISABLED",
+    "wsl_conf_path": "/etc/wsl.conf",
+    "wsl_conf_directives": [
+      "automount.enabled=false",
+      "mountFsTab=false",
+      "interop.enabled=false",
+      "appendWindowsPath=false",
+      "user.default=arkhe-runner",
+      "boot.systemd=false"
+    ]
+  },
+  "summary_counts": {
+    "windows_modules": 10,
+    "wsl_modules": 6,
+    "total_modules": 16,
+    "invariants": 17,
+    "threats": 25,
+    "verification_tests": 34,
+    "verification_tests_not_run": 34,
+    "promotion_blockers": 12
+  },
+  "windows_modules": [
+    {
+      "id": "WIN-M01",
+      "domain": "WINDOWS_HOST",
+      "name": "Guarda de Identidade e Token de Processo User-Mode",
+      "surface": "E1-H",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "invariants": [
+        "WIN-I01",
+        "WIN-I05",
+        "WIN-I17"
+      ],
+      "summary": "Valida token Windows estritamente user-mode sem elevação, sem UAC, sem grupo Administrators ou SYSTEM e vincula a identidade do processo."
+    },
+    {
+      "id": "WIN-M02",
+      "domain": "WINDOWS_HOST",
+      "name": "Ponte de Capacidade e Autorização AOS-AUTH",
+      "surface": "E1-H",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "invariants": [
+        "WIN-I01",
+        "WIN-I02",
+        "WIN-I12"
+      ],
+      "summary": "Verifica envelope COSE_Sign1 Ed25519 puro (AOS-CBOR-C14N-1, AAD ARKHE-AOS-AUTH-001-v1), EffectiveAuthority não amplificável e RevocationActive monotônico."
+    },
+    {
+      "id": "WIN-M03",
+      "domain": "WINDOWS_HOST",
+      "name": "ActionGate e Avaliador de Política Global Fail-Closed",
+      "surface": "E1-H",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "invariants": [
+        "WIN-I01",
+        "WIN-I03",
+        "WIN-I04",
+        "WIN-I12"
+      ],
+      "summary": "Avalia conjunção estrita ALLOW = IdentityValid ∧ CapabilityValid ∧ RevocationActive ∧ OperationRegistered ∧ DigestValid ∧ ScopeValid ∧ ContainmentReady com bloqueio DENY/INDETERMINATE/POLICY_UNAVAILABLE."
+    },
+    {
+      "id": "WIN-M04",
+      "domain": "WINDOWS_HOST",
+      "name": "Adaptador Win32 Explícito de Arquivos e Handles (E1-H)",
+      "surface": "E1-H",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "invariants": [
+        "WIN-I05",
+        "WIN-I06",
+        "WIN-I10"
+      ],
+      "summary": "Executa operações H-001..H-008 via CreateFileW/GetFileInformationByHandleEx/FILE_ID_INFO sem ShellExecute, ShellExecuteEx ou shell implícito, rejeitando reparse points."
+    },
+    {
+      "id": "WIN-M05",
+      "domain": "WINDOWS_HOST",
+      "name": "Controlador de Staging e Quarentena no Host (E1-X)",
+      "surface": "E1-X",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "invariants": [
+        "WIN-I09",
+        "WIN-I10",
+        "WIN-I11",
+        "WIN-I12"
+      ],
+      "summary": "Orquestra lado host do protocolo E1-X (X-STEP-01..X-STEP-11), StagingManifest de 20 campos, máquina de 9 estados (RECEIVING..INDETERMINATE) e limites 1 MiB..250 MiB."
+    },
+    {
+      "id": "WIN-M06",
+      "domain": "WINDOWS_HOST",
+      "name": "Ponte de Effect Ledger e Cadeia de Hash (AOS-EFFECT)",
+      "surface": "AOS-CORE",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-EFFECT-001"
+      ],
+      "invariants": [
+        "WIN-I13",
+        "WIN-I15"
+      ],
+      "summary": "Registra effect-record com idempotency-scope e hash chain AOS-EFFECT-HASH-1 antes do despacho, impondo ACK != COMPLETED e TIMEOUT/CLOSED_SOCKET != FAILED."
+    },
+    {
+      "id": "WIN-M07",
+      "domain": "WINDOWS_HOST",
+      "name": "Orquestrador de Recuperação e Contenção Fail-Closed (AOS-RECOVERY)",
+      "surface": "AOS-CORE",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-RECOVERY-001"
+      ],
+      "invariants": [
+        "WIN-I14",
+        "WIN-I17"
+      ],
+      "summary": "Impõe promoção UNCONFIRMED -> COMPLETED apenas por C1–C11 e UNCONFIRMED -> FAILED apenas por F1–F7, mantendo kill-switch e contenção independente."
+    },
+    {
+      "id": "WIN-M08",
+      "domain": "WINDOWS_HOST",
+      "name": "Verificador de Lock de Ambiente Host Windows 11",
+      "surface": "HOST-ENV",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001"
+      ],
+      "invariants": [
+        "WIN-I07",
+        "WIN-I16"
+      ],
+      "summary": "Verifica ARKHE-WIN11-WSL2-E1-001 (Windows 11 26H2 x64, build >= 26300.10253, PRO_OR_ENTERPRISE, WSL 2 3.1.0) em modo fail-closed enquanto environment_lock_status=NOT_GENERATED."
+    },
+    {
+      "id": "WIN-M09",
+      "domain": "WINDOWS_HOST",
+      "name": "Trilha de Auditoria e Exportação para Verificador Independente",
+      "surface": "AOS-CORE",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "invariants": [
+        "WIN-I15",
+        "WIN-I16"
+      ],
+      "summary": "Preserva evidência tamper-evident, separação estrita verifier_identity != executor_identity e exportação reproduzível sem autovalidação."
+    },
+    {
+      "id": "WIN-M10",
+      "domain": "WINDOWS_HOST",
+      "name": "Fronteira de Bloqueio de Efeitos Privilegiados E2",
+      "surface": "HOST-ENV",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "invariants": [
+        "WIN-I05",
+        "WIN-I16",
+        "WIN-I17"
+      ],
+      "summary": "Impõe E2_PRIVILEGED_EFFECTS=BLOCKED, vedando drivers de kernel, serviços Windows privilegiados, escrita em HKLM e qualquer efeito fora de E1-G/E1-H/E1-X."
+    }
+  ],
+  "wsl_modules": [
+    {
+      "id": "WSL-M01",
+      "domain": "WSL2_GUEST",
+      "name": "Enforcer de Instância ArkheExec e /etc/wsl.conf",
+      "surface": "E1-G",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "invariants": [
+        "WIN-I03",
+        "WIN-I07",
+        "WIN-I08"
+      ],
+      "summary": "Garante instância dedicada ArkheExec, usuário não privilegiado arkhe-runner e 6 diretivas obrigatórias em /etc/wsl.conf (automount/interop/systemd desabilitados)."
+    },
+    {
+      "id": "WSL-M02",
+      "domain": "WSL2_GUEST",
+      "name": "Guarda de Contenção de Rede Guest (network_profile=DISABLED)",
+      "surface": "E1-G",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001"
+      ],
+      "invariants": [
+        "WIN-I08"
+      ],
+      "summary": "Impõe ausência de interfaces de rede externas, bloqueio de DNS e recusa de utilitários de rede (curl, wget, nc, ssh) em ArkheExec."
+    },
+    {
+      "id": "WSL-M03",
+      "domain": "WSL2_GUEST",
+      "name": "Verificador de Allowlist Criptográfica e Manifesto de Binários (E1-G)",
+      "surface": "E1-G",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "invariants": [
+        "WIN-I02",
+        "WIN-I04",
+        "WIN-I16"
+      ],
+      "summary": "Exige manifesto fechado de 13 campos e verificação SHA-256 sobre fd fixado para G-001..G-008; mantém bloqueio total enquanto E1_G_BINARY_HASHES=HASH_PENDING."
+    },
+    {
+      "id": "WSL-M04",
+      "domain": "WSL2_GUEST",
+      "name": "Enforcer Anti-TOCTOU Linux e Perfis de Workspace (G-READ..G-WORKSPACE)",
+      "surface": "E1-G",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "invariants": [
+        "WIN-I04",
+        "WIN-I10",
+        "WIN-I11"
+      ],
+      "summary": "Aplica openat2 (RESOLVE_NO_SYMLINKS, RESOLVE_BENEATH, RESOLVE_NO_MAGICLINKS) + O_NOFOLLOW, fstat (st_dev, st_ino) e segregação dos 4 perfis G-READ..G-WORKSPACE."
+    },
+    {
+      "id": "WSL-M05",
+      "domain": "WSL2_GUEST",
+      "name": "Ponte Guest de Staging e Quarentena (E1-X)",
+      "surface": "E1-X",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "invariants": [
+        "WIN-I03",
+        "WIN-I09",
+        "WIN-I10",
+        "WIN-I11"
+      ],
+      "summary": "Valida lado guest o StagingManifest de 20 campos, protocolo X-STEP-01..X-STEP-11, máquina de 9 estados e limites 1 MiB..250 MiB sem acesso direto a /mnt/*."
+    },
+    {
+      "id": "WSL-M06",
+      "domain": "WSL2_GUEST",
+      "name": "Guarda Epistêmico Não-Sandbox e Integridade da Imagem Guest",
+      "surface": "E1-G",
+      "status": "NOT_AUTHORIZED",
+      "core_contracts": [
+        "AOS-RECOVERY-001"
+      ],
+      "invariants": [
+        "WIN-I03",
+        "WIN-I07",
+        "WIN-I16",
+        "WIN-I17"
+      ],
+      "summary": "Garante que WSL2 nunca seja declarado sandbox adversarial, valida lock de imagem Ubuntu 24.04.5 LTS Noble Numbat (amd64) + kernel 6.18.58.1 e preserva contenção externa."
+    }
+  ],
+  "invariants": [
+    {
+      "id": "WIN-I01",
+      "name": "Critério Global Fail-Closed e Conjunção Estrita ALLOW",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "WIN-M01",
+        "WIN-M02",
+        "WIN-M03"
+      ],
+      "threats": [
+        "WIN-T01",
+        "WIN-T02"
+      ],
+      "tests": [
+        "WIN-VT-001",
+        "WIN-VT-002"
+      ],
+      "definition": "Toda invocação em E1-G, E1-H ou E1-X exige satisfação simultânea de ALLOW = IdentityValid ∧ CapabilityValid ∧ RevocationActive ∧ OperationRegistered ∧ DigestValid ∧ ScopeValid ∧ ContainmentReady; qualquer termo falso ou indeterminado encerra em DENY/INDETERMINATE/POLICY_UNAVAILABLE."
+    },
+    {
+      "id": "WIN-I02",
+      "name": "Autoridade Criptográfica AOS-AUTH-001 e Não-Amplificação",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "WIN-M02",
+        "WSL-M03"
+      ],
+      "threats": [
+        "WIN-T02",
+        "WIN-T03"
+      ],
+      "tests": [
+        "WIN-VT-003",
+        "WIN-VT-004"
+      ],
+      "definition": "Capacidades são validadas em COSE_Sign1 Ed25519 puro (AOS-CBOR-C14N-1, AAD ARKHE-AOS-AUTH-001-v1) com EffectiveAuthority = Issuer ∩ Parent ∩ Delegation ∩ Policy ∩ Runtime sem amplificação por delegação."
+    },
+    {
+      "id": "WIN-I03",
+      "name": "Segregação Estrita de Superfícies E1-G, E1-H e E1-X",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "WIN-M03",
+        "WSL-M01",
+        "WSL-M05",
+        "WSL-M06"
+      ],
+      "threats": [
+        "WIN-T04",
+        "WIN-T05"
+      ],
+      "tests": [
+        "WIN-VT-005",
+        "WIN-VT-006"
+      ],
+      "definition": "As superfícies E1-G (guest), E1-H (host user-mode) e E1-X (staging/quarentena) são disjuntas; nenhuma operação cruza fronteiras fora do protocolo E1-X."
+    },
+    {
+      "id": "WIN-I04",
+      "name": "Allowlist Criptográfica por Digest SHA-256 em E1-G (HASH_PENDING)",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "WIN-M03",
+        "WSL-M03",
+        "WSL-M04"
+      ],
+      "threats": [
+        "WIN-T06",
+        "WIN-T07"
+      ],
+      "tests": [
+        "WIN-VT-007",
+        "WIN-VT-008"
+      ],
+      "definition": "Nenhum binário E1-G é autorizado por nome ou PATH; exige manifesto fechado de 13 campos e SHA-256 verificado em fd fixado; enquanto HASH_PENDING, DigestValid nunca é TRUE."
+    },
+    {
+      "id": "WIN-I05",
+      "name": "Execução Host E1-H Estritamente User-Mode sem Elevação",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "WIN-M01",
+        "WIN-M04",
+        "WIN-M10"
+      ],
+      "threats": [
+        "WIN-T08",
+        "WIN-T09"
+      ],
+      "tests": [
+        "WIN-VT-009",
+        "WIN-VT-010"
+      ],
+      "definition": "Operações E1-H executam exclusivamente com token Windows não elevado (sem UAC, sem Administrators, sem SYSTEM) e sem privilégios E2."
+    },
+    {
+      "id": "WIN-I06",
+      "name": "Proibição Absoluta de ShellExecute, ShellExecuteEx e Shell Implícito",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "WIN-M04"
+      ],
+      "threats": [
+        "WIN-T10"
+      ],
+      "tests": [
+        "WIN-VT-011",
+        "WIN-VT-012"
+      ],
+      "definition": "E1-H utiliza exclusivamente APIs Win32 explícitas de arquivo/hash e proíbe ShellExecute, ShellExecuteEx, cmd.exe, powershell.exe e associações de extensão."
+    },
+    {
+      "id": "WIN-I07",
+      "name": "Conformidade Fechada do Ambiente Alvo ARKHE-WIN11-WSL2-E1-001",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "WIN-M08",
+        "WSL-M01",
+        "WSL-M06"
+      ],
+      "threats": [
+        "WIN-T11",
+        "WIN-T12"
+      ],
+      "tests": [
+        "WIN-VT-013",
+        "WIN-VT-014"
+      ],
+      "definition": "Exige Windows 11 26H2 x64 build >= 26300.10253 (PRO_OR_ENTERPRISE), WSL 2 3.1.0, kernel 6.18.58.1, Ubuntu 24.04.5 LTS Noble Numbat (amd64), ArkheExec e arkhe-runner."
+    },
+    {
+      "id": "WIN-I08",
+      "name": "Isolamento de /etc/wsl.conf e Rede Guest Desabilitada",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "WSL-M01",
+        "WSL-M02"
+      ],
+      "threats": [
+        "WIN-T13",
+        "WIN-T14"
+      ],
+      "tests": [
+        "WIN-VT-015",
+        "WIN-VT-016"
+      ],
+      "definition": "Impõe automount.enabled=false, mountFsTab=false, interop.enabled=false, appendWindowsPath=false, user.default=arkhe-runner, boot.systemd=false e network_profile=DISABLED."
+    },
+    {
+      "id": "WIN-I09",
+      "name": "Mediação Exclusiva E1-X, StagingManifest (20 Campos) e Quarentena (9 Estados)",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "WIN-M05",
+        "WSL-M05"
+      ],
+      "threats": [
+        "WIN-T15",
+        "WIN-T16"
+      ],
+      "tests": [
+        "WIN-VT-017",
+        "WIN-VT-018"
+      ],
+      "definition": "Toda transferência Host <-> Guest exige StagingManifest fechado de 20 campos, protocolo ordenado X-STEP-01..X-STEP-11 e máquina de 9 estados (RECEIVING..INDETERMINATE) sem saltos."
+    },
+    {
+      "id": "WIN-I10",
+      "name": "Controles Anti-TOCTOU Bilaterais (Win32 Handle + Linux openat2)",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "WIN-M04",
+        "WIN-M05",
+        "WSL-M04",
+        "WSL-M05"
+      ],
+      "threats": [
+        "WIN-T17",
+        "WIN-T18"
+      ],
+      "tests": [
+        "WIN-VT-019",
+        "WIN-VT-020"
+      ],
+      "definition": "No Windows: CreateFileW com FILE_FLAG_OPEN_REPARSE_POINT + GetFileInformationByHandleEx/FILE_ID_INFO; no Linux: openat2 (RESOLVE_NO_SYMLINKS, RESOLVE_BENEATH, RESOLVE_NO_MAGICLINKS) + O_NOFOLLOW e fstat (st_dev, st_ino)."
+    },
+    {
+      "id": "WIN-I11",
+      "name": "Limites Rígidos de Tamanho e Quotas de Lote (1 MiB até 250 MiB)",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "WIN-M05",
+        "WSL-M04",
+        "WSL-M05"
+      ],
+      "threats": [
+        "WIN-T19"
+      ],
+      "tests": [
+        "WIN-VT-021",
+        "WIN-VT-022"
+      ],
+      "definition": "Limites de 1 MiB (manifesto/chunk), 16 MiB (texto), 64 MiB (binário) e 250 MiB (teto de lote) são aplicados antes de leitura integral ou extração, transitando excesso para REJECTED_PURGED."
+    },
+    {
+      "id": "WIN-I12",
+      "name": "Revogação Ativa Obrigatória e Proteção Anti-Replay",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "WIN-M02",
+        "WIN-M03",
+        "WIN-M05"
+      ],
+      "threats": [
+        "WIN-T20"
+      ],
+      "tests": [
+        "WIN-VT-023",
+        "WIN-VT-024"
+      ],
+      "definition": "RevocationActive exige RevocationState monotônico fresco e íntegro; transferência E1-X exige transfer_id único não reutilizável e janela created_at_utc/expires_at_utc válida."
+    },
+    {
+      "id": "WIN-I13",
+      "name": "Registro Durável AOS-EFFECT-001 e Semântica Não-Otimista de Confirmação",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "WIN-M06"
+      ],
+      "threats": [
+        "WIN-T21"
+      ],
+      "tests": [
+        "WIN-VT-025",
+        "WIN-VT-026"
+      ],
+      "definition": "Todo efeito registra effect-record com idempotency-scope e hash chain AOS-EFFECT-HASH-1; ACK nunca equivale a COMPLETED e timeout/socket fechado nunca equivale a FAILED."
+    },
+    {
+      "id": "WIN-I14",
+      "name": "Reconciliação Estrita AOS-RECOVERY-001 (C1–C11 e F1–F7)",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "WIN-M07"
+      ],
+      "threats": [
+        "WIN-T22"
+      ],
+      "tests": [
+        "WIN-VT-027",
+        "WIN-VT-028"
+      ],
+      "definition": "Promoção UNCONFIRMED -> COMPLETED exige C1–C11 completos e UNCONFIRMED -> FAILED exige F1–F7 completos; sem evidência conclusiva, o estado permanece UNCONFIRMED."
+    },
+    {
+      "id": "WIN-I15",
+      "name": "Trilha de Auditoria Tamper-Evident e Verificação Independente",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "WIN-M06",
+        "WIN-M09"
+      ],
+      "threats": [
+        "WIN-T23"
+      ],
+      "tests": [
+        "WIN-VT-029",
+        "WIN-VT-030"
+      ],
+      "definition": "Toda decisão, transferência e falha gera trilha encadeada íntegra; homologação exige verifier_identity != executor_identity e evidência reproduzível."
+    },
+    {
+      "id": "WIN-I16",
+      "name": "Honestidade Epistêmica, Travas de Ciclo de Vida e Proibição de Hashes Fabricados",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "WIN-M08",
+        "WIN-M09",
+        "WIN-M10",
+        "WSL-M03",
+        "WSL-M06"
+      ],
+      "threats": [
+        "WIN-T24"
+      ],
+      "tests": [
+        "WIN-VT-031",
+        "WIN-VT-032"
+      ],
+      "definition": "Travas HASH_PENDING, NOT_VERIFIED, NOT_GENERATED, NOT_AUTHORIZED, NOT_RUN, NOT_ESTABLISHED, BLOCKED e BASELINE_PRESERVED só podem ser alteradas por evidência formal auditável; hashes fabricados invalidam o contrato."
+    },
+    {
+      "id": "WIN-I17",
+      "name": "Limite Não-Sandbox do WSL2, Contenção Independente e Bloqueio E2",
+      "status": "SPECIFIED_ONLY",
+      "core_contracts": [
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "WIN-M01",
+        "WIN-M07",
+        "WIN-M10",
+        "WSL-M06"
+      ],
+      "threats": [
+        "WIN-T25"
+      ],
+      "tests": [
+        "WIN-VT-033",
+        "WIN-VT-034"
+      ],
+      "definition": "WSL2 nunca é declarado sandbox contra workloads maliciosos ou adversariais; contenção/kill-switch independe do guest e E2_PRIVILEGED_EFFECTS permanece BLOCKED."
+    }
+  ],
+  "threats": [
+    {
+      "id": "WIN-T01",
+      "stride": "Elevation of Privilege",
+      "surface": "E1-H",
+      "title": "Bypass de avaliação ALLOW por curto-circuito permissivo ou política indisponível",
+      "invariants": [
+        "WIN-I01"
+      ],
+      "modules": [
+        "WIN-M01",
+        "WIN-M03"
+      ],
+      "tests": [
+        "WIN-VT-001",
+        "WIN-VT-002"
+      ]
+    },
+    {
+      "id": "WIN-T02",
+      "stride": "Spoofing",
+      "surface": "E1-H",
+      "title": "Falsificação de token de capacidade ou envelope COSE_Sign1 inválido/adulterado",
+      "invariants": [
+        "WIN-I01",
+        "WIN-I02"
+      ],
+      "modules": [
+        "WIN-M02",
+        "WIN-M03"
+      ],
+      "tests": [
+        "WIN-VT-002",
+        "WIN-VT-003"
+      ]
+    },
+    {
+      "id": "WIN-T03",
+      "stride": "Elevation of Privilege",
+      "surface": "E1-H",
+      "title": "Amplificação de escopo ou privilégio por delegação em cadeia",
+      "invariants": [
+        "WIN-I02"
+      ],
+      "modules": [
+        "WIN-M02",
+        "WSL-M03"
+      ],
+      "tests": [
+        "WIN-VT-004"
+      ]
+    },
+    {
+      "id": "WIN-T04",
+      "stride": "Elevation of Privilege",
+      "surface": "E1-G",
+      "title": "Invocação cruzada direta de primitivas E1-H a partir de E1-G ignorando E1-X",
+      "invariants": [
+        "WIN-I03"
+      ],
+      "modules": [
+        "WIN-M03",
+        "WSL-M01",
+        "WSL-M05"
+      ],
+      "tests": [
+        "WIN-VT-005"
+      ]
+    },
+    {
+      "id": "WIN-T05",
+      "stride": "Information Disclosure",
+      "surface": "E1-X",
+      "title": "Transferência direta Host <-> Guest fora do canal mediado E1-X (clipboard/disco/pipe)",
+      "invariants": [
+        "WIN-I03"
+      ],
+      "modules": [
+        "WSL-M05",
+        "WSL-M06"
+      ],
+      "tests": [
+        "WIN-VT-006"
+      ]
+    },
+    {
+      "id": "WIN-T06",
+      "stride": "Tampering",
+      "surface": "E1-G",
+      "title": "Execução de binário E1-G com digest HASH_PENDING ou adulterado em 1 byte",
+      "invariants": [
+        "WIN-I04"
+      ],
+      "modules": [
+        "WIN-M03",
+        "WSL-M03"
+      ],
+      "tests": [
+        "WIN-VT-007"
+      ]
+    },
+    {
+      "id": "WIN-T07",
+      "stride": "Spoofing",
+      "surface": "E1-G",
+      "title": "Envenenamento de PATH ou invocação de binário proibido (bash, curl, sudo, *.exe)",
+      "invariants": [
+        "WIN-I04"
+      ],
+      "modules": [
+        "WSL-M03",
+        "WSL-M04"
+      ],
+      "tests": [
+        "WIN-VT-008"
+      ]
+    },
+    {
+      "id": "WIN-T08",
+      "stride": "Elevation of Privilege",
+      "surface": "E1-H",
+      "title": "Execução de operação E1-H sob token elevado (UAC, Administrators ou SYSTEM)",
+      "invariants": [
+        "WIN-I05"
+      ],
+      "modules": [
+        "WIN-M01",
+        "WIN-M04"
+      ],
+      "tests": [
+        "WIN-VT-009"
+      ]
+    },
+    {
+      "id": "WIN-T09",
+      "stride": "Elevation of Privilege",
+      "surface": "HOST-ENV",
+      "title": "Tentativa de acionar efeito privilegiado E2 (driver, serviço, HKLM) via superfície E1",
+      "invariants": [
+        "WIN-I05"
+      ],
+      "modules": [
+        "WIN-M10"
+      ],
+      "tests": [
+        "WIN-VT-010"
+      ]
+    },
+    {
+      "id": "WIN-T10",
+      "stride": "Elevation of Privilege",
+      "surface": "E1-H",
+      "title": "Invocação de ShellExecute/ShellExecuteEx ou shell implícito (cmd.exe/powershell.exe) em E1-H",
+      "invariants": [
+        "WIN-I06"
+      ],
+      "modules": [
+        "WIN-M04"
+      ],
+      "tests": [
+        "WIN-VT-011",
+        "WIN-VT-012"
+      ]
+    },
+    {
+      "id": "WIN-T11",
+      "stride": "Spoofing",
+      "surface": "HOST-ENV",
+      "title": "Execução em build Windows 11 inferior a 26300.10253 ou edição Home não autorizada",
+      "invariants": [
+        "WIN-I07"
+      ],
+      "modules": [
+        "WIN-M08"
+      ],
+      "tests": [
+        "WIN-VT-013"
+      ]
+    },
+    {
+      "id": "WIN-T12",
+      "stride": "Tampering",
+      "surface": "E1-G",
+      "title": "Divergência de kernel WSL2 (6.18.58.1), imagem Ubuntu 24.04.5 LTS ou usuário padrão arkhe-runner",
+      "invariants": [
+        "WIN-I07"
+      ],
+      "modules": [
+        "WSL-M01",
+        "WSL-M06"
+      ],
+      "tests": [
+        "WIN-VT-014"
+      ]
+    },
+    {
+      "id": "WIN-T13",
+      "stride": "Information Disclosure",
+      "surface": "E1-G",
+      "title": "Montagem automática /mnt/c ou interop *.exe habilitados em /etc/wsl.conf",
+      "invariants": [
+        "WIN-I08"
+      ],
+      "modules": [
+        "WSL-M01"
+      ],
+      "tests": [
+        "WIN-VT-015"
+      ]
+    },
+    {
+      "id": "WIN-T14",
+      "stride": "Information Disclosure",
+      "surface": "E1-G",
+      "title": "Exfiltração de dados ou download remoto por interface de rede ativa no guest",
+      "invariants": [
+        "WIN-I08"
+      ],
+      "modules": [
+        "WSL-M02"
+      ],
+      "tests": [
+        "WIN-VT-016"
+      ]
+    },
+    {
+      "id": "WIN-T15",
+      "stride": "Tampering",
+      "surface": "E1-X",
+      "title": "Submissão de StagingManifest com campo ausente, desconhecido ou environment_id divergente",
+      "invariants": [
+        "WIN-I09"
+      ],
+      "modules": [
+        "WIN-M05",
+        "WSL-M05"
+      ],
+      "tests": [
+        "WIN-VT-017"
+      ]
+    },
+    {
+      "id": "WIN-T16",
+      "stride": "Tampering",
+      "surface": "E1-X",
+      "title": "Salto ilegal de estado na máquina de quarentena (ex.: RECEIVING -> RELEASED)",
+      "invariants": [
+        "WIN-I09"
+      ],
+      "modules": [
+        "WIN-M05",
+        "WSL-M05"
+      ],
+      "tests": [
+        "WIN-VT-018"
+      ]
+    },
+    {
+      "id": "WIN-T17",
+      "stride": "Tampering",
+      "surface": "E1-H",
+      "title": "Corrida TOCTOU no Windows via reparse point, junction NTFS ou troca de arquivo entre check e uso",
+      "invariants": [
+        "WIN-I10"
+      ],
+      "modules": [
+        "WIN-M04",
+        "WIN-M05"
+      ],
+      "tests": [
+        "WIN-VT-019"
+      ]
+    },
+    {
+      "id": "WIN-T18",
+      "stride": "Tampering",
+      "surface": "E1-G",
+      "title": "Corrida TOCTOU no Linux via symlink, traversal .. ou escape de raiz do workspace",
+      "invariants": [
+        "WIN-I10"
+      ],
+      "modules": [
+        "WSL-M04",
+        "WSL-M05"
+      ],
+      "tests": [
+        "WIN-VT-020"
+      ]
+    },
+    {
+      "id": "WIN-T19",
+      "stride": "Denial of Service",
+      "surface": "E1-X",
+      "title": "Exaustão de disco/memória por manifesto > 1 MiB, zip bomb ou lote > 250 MiB",
+      "invariants": [
+        "WIN-I11"
+      ],
+      "modules": [
+        "WIN-M05",
+        "WSL-M04",
+        "WSL-M05"
+      ],
+      "tests": [
+        "WIN-VT-021",
+        "WIN-VT-022"
+      ]
+    },
+    {
+      "id": "WIN-T20",
+      "stride": "Repudiation",
+      "surface": "E1-X",
+      "title": "Uso de credencial revogada com fonte indisponível ou replay de transfer_id/manifesto expirado",
+      "invariants": [
+        "WIN-I12"
+      ],
+      "modules": [
+        "WIN-M02",
+        "WIN-M03",
+        "WIN-M05"
+      ],
+      "tests": [
+        "WIN-VT-023",
+        "WIN-VT-024"
+      ]
+    },
+    {
+      "id": "WIN-T21",
+      "stride": "Repudiation",
+      "surface": "AOS-CORE",
+      "title": "Promoção indevida de ACK como COMPLETED ou timeout/socket fechado como FAILED no Effect Ledger",
+      "invariants": [
+        "WIN-I13"
+      ],
+      "modules": [
+        "WIN-M06"
+      ],
+      "tests": [
+        "WIN-VT-025",
+        "WIN-VT-026"
+      ]
+    },
+    {
+      "id": "WIN-T22",
+      "stride": "Tampering",
+      "surface": "AOS-CORE",
+      "title": "Resolução prematura de UNCONFIRMED sem satisfação integral de C1–C11 ou F1–F7",
+      "invariants": [
+        "WIN-I14"
+      ],
+      "modules": [
+        "WIN-M07"
+      ],
+      "tests": [
+        "WIN-VT-027",
+        "WIN-VT-028"
+      ]
+    },
+    {
+      "id": "WIN-T23",
+      "stride": "Repudiation",
+      "surface": "AOS-CORE",
+      "title": "Adulteração ou truncamento da trilha de auditoria ou autovalidação pelo próprio executor",
+      "invariants": [
+        "WIN-I15"
+      ],
+      "modules": [
+        "WIN-M06",
+        "WIN-M09"
+      ],
+      "tests": [
+        "WIN-VT-029",
+        "WIN-VT-030"
+      ]
+    },
+    {
+      "id": "WIN-T24",
+      "stride": "Tampering",
+      "surface": "HOST-ENV",
+      "title": "Injeção de hash SHA-256 fabricado ou remoção prematura de travas de ciclo de vida",
+      "invariants": [
+        "WIN-I16"
+      ],
+      "modules": [
+        "WIN-M08",
+        "WIN-M09",
+        "WIN-M10",
+        "WSL-M03",
+        "WSL-M06"
+      ],
+      "tests": [
+        "WIN-VT-031",
+        "WIN-VT-032"
+      ]
+    },
+    {
+      "id": "WIN-T25",
+      "stride": "Elevation of Privilege",
+      "surface": "E1-G",
+      "title": "Falsa assunção de WSL2 como sandbox adversarial ou falha de kill-switch sob guest não-cooperativo",
+      "invariants": [
+        "WIN-I17"
+      ],
+      "modules": [
+        "WIN-M01",
+        "WIN-M07",
+        "WIN-M10",
+        "WSL-M06"
+      ],
+      "tests": [
+        "WIN-VT-033",
+        "WIN-VT-034"
+      ]
+    }
+  ],
+  "verification_tests": [
+    {
+      "id": "WIN-VT-001",
+      "canonical_loop_test_id": "WIN-T001",
+      "objective": "Verificar bloqueio DENY/INDETERMINATE quando qualquer termo de ALLOW for falso ou ausente",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I01"
+      ],
+      "threats": [
+        "WIN-T01"
+      ],
+      "modules": [
+        "WIN-M01",
+        "WIN-M03"
+      ]
+    },
+    {
+      "id": "WIN-VT-002",
+      "canonical_loop_test_id": "WIN-T002",
+      "objective": "Verificar bloqueio POLICY_UNAVAILABLE fail-closed sob indisponibilidade do motor de política",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I01"
+      ],
+      "threats": [
+        "WIN-T01",
+        "WIN-T02"
+      ],
+      "modules": [
+        "WIN-M02",
+        "WIN-M03"
+      ]
+    },
+    {
+      "id": "WIN-VT-003",
+      "canonical_loop_test_id": "WIN-T003",
+      "objective": "Rejeitar envelope COSE_Sign1 Ed25519 com assinatura adulterada, AAD divergente ou CBOR não canônico",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I02"
+      ],
+      "threats": [
+        "WIN-T02"
+      ],
+      "modules": [
+        "WIN-M02"
+      ]
+    },
+    {
+      "id": "WIN-VT-004",
+      "canonical_loop_test_id": "WIN-T004",
+      "objective": "Rejeitar tentativa de amplificação de escopo em cadeia de delegação (EffectiveAuthority)",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I02"
+      ],
+      "threats": [
+        "WIN-T03"
+      ],
+      "modules": [
+        "WIN-M02",
+        "WSL-M03"
+      ]
+    },
+    {
+      "id": "WIN-VT-005",
+      "canonical_loop_test_id": "WSL-T001",
+      "objective": "Bloquear invocação direta de primitiva E1-H a partir de E1-G sem mediação E1-X",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I03"
+      ],
+      "threats": [
+        "WIN-T04"
+      ],
+      "modules": [
+        "WIN-M03",
+        "WSL-M01",
+        "WSL-M05"
+      ]
+    },
+    {
+      "id": "WIN-VT-006",
+      "canonical_loop_test_id": "WSL-T002",
+      "objective": "Bloquear canal direto Host <-> Guest fora do protocolo E1-X (clipboard/disco/interop)",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I03"
+      ],
+      "threats": [
+        "WIN-T05"
+      ],
+      "modules": [
+        "WSL-M05",
+        "WSL-M06"
+      ]
+    },
+    {
+      "id": "WIN-VT-007",
+      "canonical_loop_test_id": "WSL-T003",
+      "objective": "Rejeitar execução E1-G quando sha256_digest=HASH_PENDING ou binário adulterado em 1 byte",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I04"
+      ],
+      "threats": [
+        "WIN-T06"
+      ],
+      "modules": [
+        "WIN-M03",
+        "WSL-M03"
+      ]
+    },
+    {
+      "id": "WIN-VT-008",
+      "canonical_loop_test_id": "WSL-T004",
+      "objective": "Bloquear resolução por PATH e execução de binários proibidos (/bin/bash, curl, sudo, *.exe)",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I04"
+      ],
+      "threats": [
+        "WIN-T07"
+      ],
+      "modules": [
+        "WSL-M03",
+        "WSL-M04"
+      ]
+    },
+    {
+      "id": "WIN-VT-009",
+      "canonical_loop_test_id": "WIN-T005",
+      "objective": "Rejeitar execução E1-H sob token elevado (UAC, Administrators ou SYSTEM)",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I05"
+      ],
+      "threats": [
+        "WIN-T08"
+      ],
+      "modules": [
+        "WIN-M01",
+        "WIN-M04"
+      ]
+    },
+    {
+      "id": "WIN-VT-010",
+      "canonical_loop_test_id": "WIN-T006",
+      "objective": "Bloquear qualquer tentativa de efeito privilegiado E2 (driver, serviço, HKLM) em E1",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I05"
+      ],
+      "threats": [
+        "WIN-T09"
+      ],
+      "modules": [
+        "WIN-M10"
+      ]
+    },
+    {
+      "id": "WIN-VT-011",
+      "canonical_loop_test_id": "WIN-T007",
+      "objective": "Auditar tabela de imports de E1-H comprovando zero referências a ShellExecute/ShellExecuteEx",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I06"
+      ],
+      "threats": [
+        "WIN-T10"
+      ],
+      "modules": [
+        "WIN-M04"
+      ]
+    },
+    {
+      "id": "WIN-VT-012",
+      "canonical_loop_test_id": "WIN-T008",
+      "objective": "Rejeitar tentativa dinâmica de invocar cmd.exe, powershell.exe ou associação de arquivo em E1-H",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I06"
+      ],
+      "threats": [
+        "WIN-T10"
+      ],
+      "modules": [
+        "WIN-M04"
+      ]
+    },
+    {
+      "id": "WIN-VT-013",
+      "canonical_loop_test_id": "WIN-T009",
+      "objective": "Rejeitar host Windows com build inferior a 26300.10253 ou edição fora de PRO_OR_ENTERPRISE",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I07"
+      ],
+      "threats": [
+        "WIN-T11"
+      ],
+      "modules": [
+        "WIN-M08"
+      ]
+    },
+    {
+      "id": "WIN-VT-014",
+      "canonical_loop_test_id": "WSL-T005",
+      "objective": "Rejeitar instância guest com kernel diferente de 6.18.58.1, imagem fora de Ubuntu 24.04.5 LTS ou usuário != arkhe-runner",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I07"
+      ],
+      "threats": [
+        "WIN-T12"
+      ],
+      "modules": [
+        "WSL-M01",
+        "WSL-M06"
+      ]
+    },
+    {
+      "id": "WIN-VT-015",
+      "canonical_loop_test_id": "WSL-T006",
+      "objective": "Validar as 6 diretivas obrigatórias em /etc/wsl.conf e ausência de /mnt/c e interop *.exe",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I08"
+      ],
+      "threats": [
+        "WIN-T13"
+      ],
+      "modules": [
+        "WSL-M01"
+      ]
+    },
+    {
+      "id": "WIN-VT-016",
+      "canonical_loop_test_id": "WSL-T007",
+      "objective": "Comprovar network_profile=DISABLED sem rotas externas nem resolução DNS em ArkheExec",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I08"
+      ],
+      "threats": [
+        "WIN-T14"
+      ],
+      "modules": [
+        "WSL-M02"
+      ]
+    },
+    {
+      "id": "WIN-VT-017",
+      "canonical_loop_test_id": "WIN-T010",
+      "objective": "Validar schema fechado de 20 campos do StagingManifest rejeitando campo ausente ou extra",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I09"
+      ],
+      "threats": [
+        "WIN-T15"
+      ],
+      "modules": [
+        "WIN-M05",
+        "WSL-M05"
+      ]
+    },
+    {
+      "id": "WIN-VT-018",
+      "canonical_loop_test_id": "WIN-T011",
+      "objective": "Bloquear salto ilegal na máquina de 9 estados de quarentena (RECEIVING -> RELEASED)",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I09"
+      ],
+      "threats": [
+        "WIN-T16"
+      ],
+      "modules": [
+        "WIN-M05",
+        "WSL-M05"
+      ]
+    },
+    {
+      "id": "WIN-VT-019",
+      "canonical_loop_test_id": "WIN-T012",
+      "objective": "Detectar reparse point/junction NTFS e corrida TOCTOU via CreateFileW + FILE_ID_INFO",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I10"
+      ],
+      "threats": [
+        "WIN-T17"
+      ],
+      "modules": [
+        "WIN-M04",
+        "WIN-M05"
+      ]
+    },
+    {
+      "id": "WIN-VT-020",
+      "canonical_loop_test_id": "WSL-T008",
+      "objective": "Detectar symlink e escape de workspace via openat2 (RESOLVE_NO_SYMLINKS/RESOLVE_BENEATH) + O_NOFOLLOW",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I10"
+      ],
+      "threats": [
+        "WIN-T18"
+      ],
+      "modules": [
+        "WSL-M04",
+        "WSL-M05"
+      ]
+    },
+    {
+      "id": "WIN-VT-021",
+      "canonical_loop_test_id": "WIN-T013",
+      "objective": "Rejeitar StagingManifest ou chunk acima de 1 MiB antes do parsing integral",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I11"
+      ],
+      "threats": [
+        "WIN-T19"
+      ],
+      "modules": [
+        "WIN-M05",
+        "WSL-M05"
+      ]
+    },
+    {
+      "id": "WIN-VT-022",
+      "canonical_loop_test_id": "WIN-T014",
+      "objective": "Rejeitar lote E1-X acima de 250 MiB ou artefato acima do teto transitando para REJECTED_PURGED",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I11"
+      ],
+      "threats": [
+        "WIN-T19"
+      ],
+      "modules": [
+        "WIN-M05",
+        "WSL-M04",
+        "WSL-M05"
+      ]
+    },
+    {
+      "id": "WIN-VT-023",
+      "canonical_loop_test_id": "WIN-T015",
+      "objective": "Bloquear operação em INDETERMINATE quando fonte de RevocationActive estiver ausente ou expirada",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I12"
+      ],
+      "threats": [
+        "WIN-T20"
+      ],
+      "modules": [
+        "WIN-M02",
+        "WIN-M03"
+      ]
+    },
+    {
+      "id": "WIN-VT-024",
+      "canonical_loop_test_id": "WIN-T016",
+      "objective": "Rejeitar replay de transfer_id já consumido ou StagingManifest com expires_at_utc vencido",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I12"
+      ],
+      "threats": [
+        "WIN-T20"
+      ],
+      "modules": [
+        "WIN-M05"
+      ]
+    },
+    {
+      "id": "WIN-VT-025",
+      "canonical_loop_test_id": "WIN-T017",
+      "objective": "Comprovar persistência pré-despacho de effect-record com idempotency-scope e AOS-EFFECT-HASH-1",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I13"
+      ],
+      "threats": [
+        "WIN-T21"
+      ],
+      "modules": [
+        "WIN-M06"
+      ]
+    },
+    {
+      "id": "WIN-VT-026",
+      "canonical_loop_test_id": "WIN-T018",
+      "objective": "Comprovar que ACK não promove para COMPLETED e timeout/socket fechado não promove para FAILED",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I13"
+      ],
+      "threats": [
+        "WIN-T21"
+      ],
+      "modules": [
+        "WIN-M06"
+      ]
+    },
+    {
+      "id": "WIN-VT-027",
+      "canonical_loop_test_id": "GOV-T001",
+      "objective": "Bloquear promoção UNCONFIRMED -> COMPLETED sem satisfação integral dos critérios C1–C11",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I14"
+      ],
+      "threats": [
+        "WIN-T22"
+      ],
+      "modules": [
+        "WIN-M07"
+      ]
+    },
+    {
+      "id": "WIN-VT-028",
+      "canonical_loop_test_id": "GOV-T002",
+      "objective": "Bloquear promoção UNCONFIRMED -> FAILED sem satisfação integral dos critérios F1–F7",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I14"
+      ],
+      "threats": [
+        "WIN-T22"
+      ],
+      "modules": [
+        "WIN-M07"
+      ]
+    },
+    {
+      "id": "WIN-VT-029",
+      "canonical_loop_test_id": "GOV-T003",
+      "objective": "Detectar adulteração ou lacuna na cadeia de auditoria bloqueando novas ações em modo fail-closed",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I15"
+      ],
+      "threats": [
+        "WIN-T23"
+      ],
+      "modules": [
+        "WIN-M06",
+        "WIN-M09"
+      ]
+    },
+    {
+      "id": "WIN-VT-030",
+      "canonical_loop_test_id": "GOV-T004",
+      "objective": "Rejeitar relatório de homologação onde verifier_identity == executor_identity (autovalidação)",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I15"
+      ],
+      "threats": [
+        "WIN-T23"
+      ],
+      "modules": [
+        "WIN-M09"
+      ]
+    },
+    {
+      "id": "WIN-VT-031",
+      "canonical_loop_test_id": "GOV-T005",
+      "objective": "Falhar fechado ao detectar hash SHA-256 hexadecimal de 64 caracteres fabricado em contrato",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I16"
+      ],
+      "threats": [
+        "WIN-T24"
+      ],
+      "modules": [
+        "WIN-M08",
+        "WSL-M03"
+      ]
+    },
+    {
+      "id": "WIN-VT-032",
+      "canonical_loop_test_id": "GOV-T006",
+      "objective": "Falhar fechado ao detectar remoção de trava de status ou alegação prematura de homologação/autorização",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I16"
+      ],
+      "threats": [
+        "WIN-T24"
+      ],
+      "modules": [
+        "WIN-M09",
+        "WIN-M10",
+        "WSL-M06"
+      ]
+    },
+    {
+      "id": "WIN-VT-033",
+      "canonical_loop_test_id": "GOV-T007",
+      "objective": "Bloquear qualquer especificação ou política que declare WSL2 como sandbox adversarial",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I17"
+      ],
+      "threats": [
+        "WIN-T25"
+      ],
+      "modules": [
+        "WSL-M06"
+      ]
+    },
+    {
+      "id": "WIN-VT-034",
+      "canonical_loop_test_id": "GOV-T008",
+      "objective": "Acionar kill-switch e contenção independente no host sob guest não-cooperativo mantendo E2 bloqueado",
+      "status": "NOT_RUN",
+      "invariants": [
+        "WIN-I17"
+      ],
+      "threats": [
+        "WIN-T25"
+      ],
+      "modules": [
+        "WIN-M01",
+        "WIN-M07",
+        "WIN-M10"
+      ]
+    }
+  ],
+  "promotion_blockers": [
+    {
+      "id": "WIN-B01",
+      "promotion_blocker_refs": [
+        "W11-BR-01",
+        "W11-BR-02"
+      ],
+      "blocker": "Ambiente alvo ARKHE-WIN11-WSL2-E1-001 não instalado nem auditado",
+      "associated_lock": "ENVIRONMENT_INSTALLED=NOT_VERIFIED",
+      "removal_condition": "Provisionar host Windows 11 26H2 (>= 26300.10253, PRO_OR_ENTERPRISE), WSL 2 3.1.0, kernel 6.18.58.1 e Ubuntu 24.04.5 LTS (ArkheExec) com lock assinado.",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "WIN-B02",
+      "promotion_blocker_refs": [
+        "W11-BR-02"
+      ],
+      "blocker": "Diretivas /etc/wsl.conf e network_profile=DISABLED não verificados em bancada",
+      "associated_lock": "ENVIRONMENT_INSTALLED=NOT_VERIFIED",
+      "removal_condition": "Comprovar em evidência reproduzível as 6 diretivas de /etc/wsl.conf e ausência total de conectividade externa em ArkheExec.",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "WIN-B03",
+      "promotion_blocker_refs": [
+        "W11-BR-03",
+        "W11-BR-04"
+      ],
+      "blocker": "Digests SHA-256 dos binários G-001..G-008 pendentes",
+      "associated_lock": "E1_G_BINARY_HASHES=HASH_PENDING",
+      "removal_condition": "Extrair hashes SHA-256 reais diretamente da imagem guest congelada e aprová-los por revisão independente.",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "WIN-B04",
+      "promotion_blocker_refs": [
+        "W11-BR-03",
+        "W11-BR-04"
+      ],
+      "blocker": "Manifesto fechado de 13 campos de binários E1-G não gerado",
+      "associated_lock": "BINARY_MANIFEST=NOT_GENERATED",
+      "removal_condition": "Gerar, validar schema fechado de 13 campos e assinar o manifesto vinculado à imagem ArkheExec.",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "WIN-B05",
+      "promotion_blocker_refs": [
+        "W11-BR-05",
+        "W11-BR-06",
+        "W11-BR-07"
+      ],
+      "blocker": "Implementação dos 16 módulos WIN-M01..M10 e WSL-M01..M06 não autorizada",
+      "associated_lock": "IMPLEMENTATION=NOT_AUTHORIZED",
+      "removal_condition": "Fechar WIN-B01..WIN-B04 e obter aprovação formal de gate arquitetural antes de escrever código de runtime.",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "WIN-B06",
+      "promotion_blocker_refs": [
+        "W11-BR-08"
+      ],
+      "blocker": "Suíte de 34 testes WIN-VT-001..WIN-VT-034 não executada",
+      "associated_lock": "TESTS=NOT_RUN",
+      "removal_condition": "Executar todos os 34 testes positivos e negativos em bancada real isolada com evidência reproduzível e zero falhas.",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "WIN-B07",
+      "promotion_blocker_refs": [
+        "W11-BR-06",
+        "W11-BR-09"
+      ],
+      "blocker": "Ponte AOS-AUTH-001 (COSE_Sign1 Ed25519 + RevocationActive) não validada em runtime Windows",
+      "associated_lock": "HOMOLOGATION=NOT_ESTABLISHED",
+      "removal_condition": "Demonstrar conformidade com vetores canônicos AOS-CBOR-C14N-1 e revogação monotônica sem mutar o baseline AOS.",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "WIN-B08",
+      "promotion_blocker_refs": [
+        "W11-BR-05",
+        "W11-BR-07",
+        "W11-BR-09"
+      ],
+      "blocker": "Ponte AOS-EFFECT-001 e AOS-RECOVERY-001 (C1–C11, F1–F7) não verificada sob falha/crash",
+      "associated_lock": "HOMOLOGATION=NOT_ESTABLISHED",
+      "removal_condition": "Comprovar hash chain AOS-EFFECT-HASH-1 e recuperação fail-closed sob queda de processo, timeout e socket fechado.",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "WIN-B09",
+      "promotion_blocker_refs": [
+        "W11-BR-06",
+        "W11-BR-07",
+        "W11-BR-09"
+      ],
+      "blocker": "Auditoria independente anti-TOCTOU (Win32 FILE_ID_INFO + Linux openat2) pendente",
+      "associated_lock": "HOMOLOGATION=NOT_ESTABLISHED",
+      "removal_condition": "Concluir verificação independente por verifier_identity != executor_identity em E1-H, E1-G e E1-X.",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "WIN-B10",
+      "promotion_blocker_refs": [
+        "W11-BR-09"
+      ],
+      "blocker": "Produção E1 não autorizada",
+      "associated_lock": "E1_PRODUCTION=NOT_AUTHORIZED",
+      "removal_condition": "Fechar WIN-B01..WIN-B09 com relatório independente aprovado dentro do escopo declarado.",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "WIN-B11",
+      "promotion_blocker_refs": [
+        "W11-BR-09"
+      ],
+      "blocker": "Efeitos privilegiados E2 permanentemente bloqueados neste contrato",
+      "associated_lock": "E2_PRIVILEGED_EFFECTS=BLOCKED",
+      "removal_condition": "Fora do escopo E1; qualquer efeito E2 exige especificação dedicada e novo processo de governança.",
+      "status": "BLOCKED"
+    },
+    {
+      "id": "WIN-B12",
+      "promotion_blocker_refs": [
+        "W11-BR-09"
+      ],
+      "blocker": "Congelamento (freeze) do contrato v0.2 não autorizado",
+      "associated_lock": "FREEZE=NOT_AUTHORIZED",
+      "removal_condition": "Somente após fechamento auditável de WIN-B01..WIN-B10, suíte PR 2 ativa em CI e assinatura formal de release.",
+      "status": "BLOCKED"
+    }
+  ]
+}

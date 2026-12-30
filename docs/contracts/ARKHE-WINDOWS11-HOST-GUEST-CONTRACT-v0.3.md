@@ -194,7 +194,7 @@ O registro de decisão do oráculo de autorização adota schema fechado (*unkno
 
 ### 4.3 Schema Executável Draft 2020-12 do Oráculo de Aceitação (`windows11-host-guest-oracle-v0.3.schema.json`)
 
-O artefato `docs/contracts/windows11-host-guest-oracle-v0.3.schema.json` declara JSON Schema **Draft 2020-12** (`https://json-schema.org/draft/2020-12/schema`), `$id` `urn:arkhe:os:windows11:host-guest:oracle:json-schema:0.3.0`, objeto fechado (`additionalProperties: false`, `minProperties: 16`, `maxProperties: 16`) contendo **exatamente 16 campos obrigatórios** para registros de avaliação dos casos `HG-AT-001..HG-AT-036`:
+O artefato `docs/contracts/windows11-host-guest-oracle-v0.3.schema.json` declara JSON Schema **Draft 2020-12** (`https://json-schema.org/draft/2020-12/schema`), `$id` `urn:arkhe:os:windows11:host-guest:oracle:json-schema:0.3.0`, objeto fechado (`additionalProperties: false`, `minProperties: 16`, `maxProperties: 16`) contendo a **lista canônica única de exatamente 16 campos obrigatórios** compartilhada entre este contrato e `docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md` (sem projeções separadas entre decisão e envelope de VM) para registros de avaliação dos casos `HG-AT-001..HG-AT-036` e `CAT-T001..CAT-T020`:
 
 <!-- BEGIN: HG-ORACLE-16-FIELDS -->
 | # | Campo | Tipo JSON | Restrição Estrutural (Draft 2020-12) | Semântica Normativa |
@@ -202,7 +202,7 @@ O artefato `docs/contracts/windows11-host-guest-oracle-v0.3.schema.json` declara
 | 1 | `schema_version` | `string` | `const: "0.3.0"` | Versão imutável do schema estrutural do oráculo. |
 | 2 | `contract_id` | `string` | `const: "ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3"` | Identificador canônico do contrato vinculado. |
 | 3 | `evidence_origin` | `string` | `const: "SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE"` | Origem epistêmica do registro; bloqueia uso de fixture sintética como evidência de VM real. |
-| 4 | `test_case_id` | `string` | `pattern: "^HG-AT-(00[1-9]\|0[1-2][0-9]\|03[0-6])$"` | Identificador fechado na faixa exata `HG-AT-001..HG-AT-036`. |
+| 4 | `test_case_id` | `string` | `pattern: "^(HG-AT-(00[1-9]\|0[1-2][0-9]\|03[0-6])\|CAT-T0(0[1-9]\|1[0-9]\|20))$"` | Identificador fechado na faixa canônica unificada `HG-AT-001..HG-AT-036` ou `CAT-T001..CAT-T020`. |
 | 5 | `environment_id` | `string` | `const: "ARKHE-WIN11-WSL2-E1-001"` | Identificador do ambiente alvo fechado vinculado ao oráculo. |
 | 6 | `surface` | `string` | `enum: ["E1-G", "E1-H", "E1-X"]` | Superfície operacional avaliada no caso de teste. |
 | 7 | `direction` | `string` | `enum: ["HOST_TO_GUEST", "GUEST_TO_HOST", "HOST_LOCAL", "GUEST_LOCAL"]` | Direção da operação, acoplada à superfície (`E1-X` exige direção cruzada; `E1-H`/`E1-G` exigem direção local). |

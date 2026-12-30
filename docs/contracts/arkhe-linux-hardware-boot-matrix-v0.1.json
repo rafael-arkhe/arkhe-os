@@ -1,0 +1,713 @@
+{
+  "schema_version": "arkhe.linux.hardware.boot.matrix.v0.1",
+  "contract_id": "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
+  "version": "0.1.0",
+  "epistemic_status": "SPECIFIED_DRAFT",
+  "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+  "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
+  "mandatory_locks": {
+    "CONTRACT": "SPECIFIED_DRAFT",
+    "KERNEL_BASELINE": "NOT_FROZEN",
+    "BOOT_CHAIN": "NOT_IMPLEMENTED",
+    "UKI_PROFILE": "PROPOSED",
+    "KEY_HIERARCHY": "SPECIFIED_DRAFT",
+    "KEY_CEREMONY": "NOT_EXECUTED",
+    "TRUST_ANCHORS": "NOT_SELECTED",
+    "TPM_PROFILE": "NOT_FROZEN",
+    "PCR_PROFILE": "NOT_SPECIFIED",
+    "ATTESTATION": "NOT_IMPLEMENTED",
+    "ANTI_ROLLBACK": "PLATFORM_DEPENDENT",
+    "RECOVERY": "NOT_IMPLEMENTED",
+    "TESTS": "NOT_RUN",
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "KERNEL_CONFIG": "NOT_GENERATED",
+    "PRODUCTION_CONFIG": "NOT_GENERATED",
+    "ISO": "NOT_GENERATED",
+    "INSTALLER": "NOT_GENERATED",
+    "KERNEL_CUSTOMIZATION": "NOT_AUTHORIZED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED"
+  },
+  "canonical_sources": {
+    "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "contract_markdown": "docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md",
+    "schemas": {
+      "AOS-HW-001": {
+        "path": "docs/contracts/AOS-HW-001.schema.json",
+        "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-HW-001.schema.json",
+        "schema_version_const": "aos.hw.inventory.v1"
+      },
+      "AOS-BOOT-001": {
+        "path": "docs/contracts/AOS-BOOT-001.schema.json",
+        "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-BOOT-001.schema.json",
+        "schema_version_const": "aos.boot.verification.v1"
+      },
+      "AOS-RECOVERY-001": {
+        "path": "docs/contracts/AOS-RECOVERY-001.schema.json",
+        "schema_id": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+        "contract_schema_version": "1.0.0"
+      }
+    },
+    "systemd_unit": {
+      "path": "packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service",
+      "target_path": "packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.target"
+    }
+  },
+  "architectures": {
+    "x86_64": {
+      "canonical_name": "x86_64",
+      "aos_hw_001_binding_status": "DIRECT_SCHEMA_MATCH",
+      "reference_hardware_profile": "AOS-HW-REF-001",
+      "firmware_type": "UEFI",
+      "secure_boot_mode_required": "ENFORCING",
+      "cpu_requirements": {
+        "virtualization_extensions": true,
+        "nx_bit_enabled": true,
+        "hardening_features": [
+          "SMEP",
+          "SMAP"
+        ]
+      },
+      "iommu": {
+        "required": true,
+        "technologies": [
+          "INTEL_VTD",
+          "AMD_VI"
+        ],
+        "dma_remapping_enforced": true
+      },
+      "measured_boot": {
+        "tpm_spec_version": "TPM_2_0",
+        "pcr_banks": [
+          "SHA256",
+          "SHA384"
+        ],
+        "pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+        "pcr_profile_status": "NOT_SPECIFIED",
+        "pcr_index_allocation": "NOT_SELECTED"
+      },
+      "anti_rollback_storage": [
+        "TPM_2_0_NV_MONOTONIC_COUNTER",
+        "UEFI_AUTHENTICATED_VARIABLES_DBX"
+      ]
+    },
+    "ARM64": {
+      "canonical_name": "aarch64",
+      "aos_hw_001_binding_status": "EXTENSION_PENDING_SCHEMA_V0_2",
+      "reference_hardware_profile": "AOS-HW-ARM64-PENDING-V0_2",
+      "firmware_type": "UEFI_EBBR_OR_TFA_VERIFIED_BOOT",
+      "secure_boot_mode_required": "ENFORCING",
+      "cpu_requirements": {
+        "virtualization_extensions": true,
+        "nx_bit_enabled": true,
+        "hardening_features": [
+          "EL2",
+          "PXN",
+          "UXN",
+          "PAN",
+          "PAC",
+          "BTI"
+        ]
+      },
+      "iommu": {
+        "required": true,
+        "technologies": [
+          "ARM_SMMU"
+        ],
+        "dma_remapping_enforced": true
+      },
+      "measured_boot": {
+        "tpm_spec_version": "TPM_2_0",
+        "pcr_banks": [
+          "SHA256",
+          "SHA384"
+        ],
+        "pcr_index_allocation": "NOT_SELECTED"
+      },
+      "anti_rollback_storage": [
+        "TPM_2_0_NV_MONOTONIC_COUNTER",
+        "HARDWARE_OTP_FUSES_OR_AUTHENTICATED_RPMB"
+      ]
+    }
+  },
+  "variants": [
+    {
+      "variant_id": "ARKHE-LINUX-CORE",
+      "name": "Arkhe Linux Core (Base Headless)",
+      "role": "Perfil base minimalista headless de referência sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE.",
+      "primary_architecture": "x86_64",
+      "supported_architectures": [
+        "x86_64",
+        "ARM64"
+      ],
+      "aos_hw_001_binding": {
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "x86_64_status": "DIRECT_SCHEMA_MATCH",
+        "arm64_status": "EXTENSION_PENDING_SCHEMA_V0_2",
+        "minimum_memory_mib": 8192,
+        "recommended_memory_mib": 16384,
+        "storage_device_kinds": [
+          "SSD",
+          "NVME"
+        ],
+        "recovery_key_off_volume": true,
+        "iommu_required": true
+      },
+      "aos_boot_001_binding": {
+        "secure_boot_mode_required": "ENFORCING",
+        "tpm_required_by_profile": true,
+        "tpm_policy_on_absence": "BLOCK_BOOT",
+        "luks2_required": true,
+        "proves_boot_integrity": false,
+        "rootfs_integrity": "DM_VERITY_READ_ONLY",
+        "module_policy_enforced": true
+      },
+      "anti_rollback": {
+        "svn_enforced": true,
+        "on_downgrade_verdict": "BOOT_BLOCKED",
+        "on_counter_unavailable_verdict": "BOOT_BLOCKED",
+        "advance_floor_only_after_state": "OPERATIONAL"
+      },
+      "recovery_profile": {
+        "mode": "ARKHE-RECOVERY",
+        "external_signed_media_supported": true,
+        "signature_verified_required": true,
+        "aos_recovery_contract": "AOS-RECOVERY-001"
+      }
+    },
+    {
+      "variant_id": "ARKHE-LINUX-WORKSTATION",
+      "name": "Arkhe Linux Workstation (Desktop)",
+      "role": "Estação de trabalho desktop isolada com verified boot, IOMMU e armazenamento cifrado.",
+      "primary_architecture": "x86_64",
+      "supported_architectures": [
+        "x86_64",
+        "ARM64"
+      ],
+      "aos_hw_001_binding": {
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "x86_64_status": "DIRECT_SCHEMA_MATCH",
+        "arm64_status": "EXTENSION_PENDING_SCHEMA_V0_2",
+        "minimum_memory_mib": 16384,
+        "recommended_memory_mib": 32768,
+        "storage_device_kinds": [
+          "SSD",
+          "NVME"
+        ],
+        "recovery_key_off_volume": true,
+        "iommu_required": true
+      },
+      "aos_boot_001_binding": {
+        "secure_boot_mode_required": "ENFORCING",
+        "tpm_required_by_profile": true,
+        "tpm_policy_on_absence": "BLOCK_BOOT",
+        "luks2_required": true,
+        "proves_boot_integrity": false,
+        "rootfs_integrity": "DM_VERITY_READ_ONLY",
+        "module_policy_enforced": true
+      },
+      "anti_rollback": {
+        "svn_enforced": true,
+        "on_downgrade_verdict": "BOOT_BLOCKED",
+        "on_counter_unavailable_verdict": "BOOT_BLOCKED",
+        "advance_floor_only_after_state": "OPERATIONAL"
+      },
+      "recovery_profile": {
+        "mode": "ARKHE-RECOVERY",
+        "external_signed_media_supported": true,
+        "signature_verified_required": true,
+        "aos_recovery_contract": "AOS-RECOVERY-001"
+      }
+    },
+    {
+      "variant_id": "ARKHE-LINUX-SERVER",
+      "name": "Arkhe Linux Server (Datacenter)",
+      "role": "Servidor bare-metal e datacenter auditado com atestação obrigatória e contenção de DMA.",
+      "primary_architecture": "x86_64",
+      "supported_architectures": [
+        "x86_64",
+        "ARM64"
+      ],
+      "aos_hw_001_binding": {
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "x86_64_status": "DIRECT_SCHEMA_MATCH",
+        "arm64_status": "EXTENSION_PENDING_SCHEMA_V0_2",
+        "minimum_memory_mib": 16384,
+        "recommended_memory_mib": 65536,
+        "storage_device_kinds": [
+          "SSD",
+          "NVME"
+        ],
+        "recovery_key_off_volume": true,
+        "iommu_required": true
+      },
+      "aos_boot_001_binding": {
+        "secure_boot_mode_required": "ENFORCING",
+        "tpm_required_by_profile": true,
+        "tpm_policy_on_absence": "BLOCK_BOOT",
+        "luks2_required": true,
+        "proves_boot_integrity": false,
+        "rootfs_integrity": "DM_VERITY_READ_ONLY",
+        "module_policy_enforced": true
+      },
+      "anti_rollback": {
+        "svn_enforced": true,
+        "on_downgrade_verdict": "BOOT_BLOCKED",
+        "on_counter_unavailable_verdict": "BOOT_BLOCKED",
+        "advance_floor_only_after_state": "OPERATIONAL"
+      },
+      "recovery_profile": {
+        "mode": "ARKHE-RECOVERY",
+        "external_signed_media_supported": true,
+        "signature_verified_required": true,
+        "aos_recovery_contract": "AOS-RECOVERY-001"
+      }
+    },
+    {
+      "variant_id": "ARKHE-LINUX-EDGE",
+      "name": "Arkhe Linux Edge (Industrial / Robótica)",
+      "role": "Nó edge, industrial e robótica embarcada com foco primário em ARM64 e suporte secundário x86_64.",
+      "primary_architecture": "ARM64",
+      "supported_architectures": [
+        "ARM64",
+        "x86_64"
+      ],
+      "aos_hw_001_binding": {
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "x86_64_status": "DIRECT_SCHEMA_MATCH",
+        "arm64_status": "EXTENSION_PENDING_SCHEMA_V0_2",
+        "minimum_memory_mib": 8192,
+        "recommended_memory_mib": 16384,
+        "storage_device_kinds": [
+          "SSD",
+          "NVME"
+        ],
+        "recovery_key_off_volume": true,
+        "iommu_required": true
+      },
+      "aos_boot_001_binding": {
+        "secure_boot_mode_required": "ENFORCING",
+        "tpm_required_by_profile": true,
+        "tpm_policy_on_absence": "BLOCK_BOOT",
+        "allowed_signed_override_policy_on_absence": "EXPLICIT_DEGRADED",
+        "luks2_required": true,
+        "proves_boot_integrity": false,
+        "rootfs_integrity": "DM_VERITY_READ_ONLY",
+        "module_policy_enforced": true
+      },
+      "anti_rollback": {
+        "svn_enforced": true,
+        "on_downgrade_verdict": "BOOT_BLOCKED",
+        "on_counter_unavailable_verdict": "BOOT_BLOCKED",
+        "advance_floor_only_after_state": "OPERATIONAL"
+      },
+      "recovery_profile": {
+        "mode": "ARKHE-RECOVERY",
+        "external_signed_media_supported": true,
+        "signature_verified_required": true,
+        "aos_recovery_contract": "AOS-RECOVERY-001"
+      }
+    },
+    {
+      "variant_id": "ARKHE-LINUX-CLOUD",
+      "name": "Arkhe Linux Cloud (VM / MicroVM Confidencial)",
+      "role": "Instância cloud e microVM com vTPM 2.0 atestado, rootfs imutável e medição de boot obrigatória.",
+      "primary_architecture": "x86_64",
+      "supported_architectures": [
+        "x86_64",
+        "ARM64"
+      ],
+      "aos_hw_001_binding": {
+        "hardware_profile_id": "AOS-HW-REF-001",
+        "x86_64_status": "DIRECT_SCHEMA_MATCH",
+        "arm64_status": "EXTENSION_PENDING_SCHEMA_V0_2",
+        "minimum_memory_mib": 8192,
+        "recommended_memory_mib": 16384,
+        "storage_device_kinds": [
+          "SSD",
+          "NVME"
+        ],
+        "recovery_key_off_volume": true,
+        "iommu_required": true
+      },
+      "aos_boot_001_binding": {
+        "secure_boot_mode_required": "ENFORCING",
+        "tpm_required_by_profile": true,
+        "tpm_policy_on_absence": "BLOCK_BOOT",
+        "luks2_required": true,
+        "proves_boot_integrity": false,
+        "rootfs_integrity": "DM_VERITY_READ_ONLY",
+        "module_policy_enforced": true
+      },
+      "anti_rollback": {
+        "svn_enforced": true,
+        "on_downgrade_verdict": "BOOT_BLOCKED",
+        "on_counter_unavailable_verdict": "BOOT_BLOCKED",
+        "advance_floor_only_after_state": "OPERATIONAL"
+      },
+      "recovery_profile": {
+        "mode": "ARKHE-RECOVERY",
+        "external_signed_media_supported": true,
+        "signature_verified_required": true,
+        "aos_recovery_contract": "AOS-RECOVERY-001"
+      }
+    }
+  ],
+  "key_hierarchy": {
+    "key_hierarchy_status": "SPECIFIED_DRAFT",
+    "key_ceremony_status": "NOT_EXECUTED",
+    "trust_anchor_status": "NOT_SELECTED",
+    "pqc_transition_target": "FIPS_204_ML_DSA_HYBRID_PENDING_AK_PD_06",
+    "logical_keys": [
+      {
+        "key_id": "ARKHE-ROOT-RELEASE-KEY",
+        "scope": "Raiz offline de confiança de release do ARKHE-LINUX"
+      },
+      {
+        "key_id": "ARKHE-BOOT-SIGNING-KEY",
+        "scope": "Assinatura de UKI e artefatos da cadeia de boot operacional"
+      },
+      {
+        "key_id": "ARKHE-RECOVERY-SIGNING-KEY",
+        "scope": "Assinatura exclusiva de imagens e mídia de recuperação (ARKHE-RECOVERY)"
+      },
+      {
+        "key_id": "ARKHE-REPOSITORY-KEY",
+        "scope": "Assinatura de metadados de repositórios de pacotes e índices de atualização"
+      },
+      {
+        "key_id": "ARKHE-ATTESTATION-AK",
+        "scope": "Chave de Atestação (AK) vinculada ao TPM para assinatura de Quote"
+      }
+    ],
+    "roles": [
+      {
+        "key_role": "PK",
+        "custody": "OFFLINE_HSM_QUORUM",
+        "scope": "Platform ownership and KEK enrollment"
+      },
+      {
+        "key_role": "KEK",
+        "custody": "OFFLINE_HSM_SEPARATED",
+        "scope": "Authorized updates to db and dbx"
+      },
+      {
+        "key_role": "db",
+        "custody": "RELEASE_HSM_AUDITED",
+        "scope": "Allowed bootloader and EFI artifact signatures"
+      },
+      {
+        "key_role": "dbx",
+        "custody": "MONOTONIC_REVOCATION_LIST",
+        "scope": "Forbidden certificates and revoked boot artifacts"
+      },
+      {
+        "key_role": "KERNEL_SIGNING_KEY",
+        "custody": "BUILD_HSM_ISOLATED",
+        "scope": "Linux LTS kernel image and enforced kernel module signatures"
+      },
+      {
+        "key_role": "ROOTFS_VERITY_KEY",
+        "custody": "RELEASE_HSM_TIME_BOUND",
+        "scope": "dm-verity root hash and initramfs integrity manifest"
+      },
+      {
+        "key_role": "RECOVERY_SIGNING_KEY",
+        "custody": "ISOLATED_RECOVERY_HSM",
+        "scope": "ARKHE-RECOVERY signed image and external recovery media"
+      }
+    ]
+  },
+  "anti_rollback_policy": {
+    "svn_monotonic": true,
+    "minimum_svn": 1,
+    "covered_artifacts": [
+      "bootloader",
+      "kernel",
+      "initramfs",
+      "rootfs_dm_verity",
+      "arkhe_recovery_image"
+    ],
+    "promote_floor_only_after_os_state": "OPERATIONAL",
+    "on_downgrade_verdict": "BOOT_BLOCKED",
+    "on_downgrade_target_os_state": "BOOT_BLOCKED",
+    "on_counter_unreadable_verdict": "BOOT_BLOCKED"
+  },
+  "aos_hw_001_parity": {
+    "target_contract": "AOS-HW-001",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "hardware_profile_id_enum": [
+      "AOS-HW-REF-001"
+    ],
+    "cpu_architecture_enum": [
+      "x86_64"
+    ],
+    "firmware_type_enum": [
+      "UEFI"
+    ],
+    "secure_boot_mode_enum": [
+      "ENFORCING",
+      "AUDIT_ONLY",
+      "DISABLED",
+      "UNAVAILABLE"
+    ],
+    "tpm_spec_version_enum": [
+      "TPM_2_0"
+    ],
+    "tpm_policy_on_absence_enum": [
+      "BLOCK_BOOT",
+      "EXPLICIT_DEGRADED"
+    ],
+    "tpm_pcr_banks_enum": [
+      "SHA256",
+      "SHA384"
+    ],
+    "memory_minimum_mib": 8192,
+    "memory_recommended_mib": 16384,
+    "storage_device_kind_enum": [
+      "SSD",
+      "NVME"
+    ],
+    "iommu_technology_enum": [
+      "INTEL_VTD",
+      "AMD_VI",
+      "NONE"
+    ],
+    "compliance_status_enum": [
+      "CONFORMANT",
+      "DEGRADED",
+      "BOOT_BLOCKED"
+    ]
+  },
+  "aos_boot_001_parity": {
+    "target_contract": "AOS-BOOT-001",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "from_os_state": "BOOT_VALIDATING",
+    "verdict_enum": [
+      "BOOT_VERIFIED",
+      "BOOT_BLOCKED",
+      "BOOT_DEGRADED",
+      "RECOVERY_LIMITED"
+    ],
+    "target_os_state_enum": [
+      "KERNEL_INITIALIZING",
+      "BOOT_BLOCKED",
+      "RECOVERY",
+      "DEGRADED"
+    ],
+    "attestation_status_enum": [
+      "VERIFIED",
+      "DIVERGENT",
+      "UNAVAILABLE",
+      "SKIPPED_BY_POLICY"
+    ],
+    "failure_codes_enum": [
+      "SECURE_BOOT_DISABLED",
+      "BOOTLOADER_SIGNATURE_INVALID",
+      "KERNEL_SIGNATURE_INVALID",
+      "MODULE_POLICY_VIOLATION",
+      "INITRAMFS_INTEGRITY_FAILED",
+      "ROOTFS_INTEGRITY_FAILED",
+      "CRITICAL_DRIVER_FAILED",
+      "TPM_MISSING_REQUIRED",
+      "TPM_MEASUREMENT_DIVERGENT",
+      "VOLUME_UNLOCK_FAILED"
+    ],
+    "storage_encryption_proves_boot_integrity": false,
+    "allowed_os_transitions": {
+      "BOOT_VALIDATING": [
+        "KERNEL_INITIALIZING",
+        "BOOT_BLOCKED"
+      ]
+    }
+  },
+  "arkhe_recovery_contract": {
+    "mode_id": "ARKHE-RECOVERY",
+    "target_contract": "AOS-RECOVERY-001",
+    "recovery_key_off_volume": true,
+    "signed_media_required": true,
+    "boot_blocked_is_terminal": true,
+    "os_states": [
+      "POWERED_OFF",
+      "FIRMWARE_INITIALIZING",
+      "BOOT_VALIDATING",
+      "BOOT_BLOCKED",
+      "KERNEL_INITIALIZING",
+      "INITRAMFS_ACTIVE",
+      "ROOT_VALIDATING",
+      "TRUST_INITIALIZING",
+      "SYSTEM_STARTING",
+      "OPERATIONAL",
+      "DEGRADED",
+      "CONTAINMENT",
+      "RECOVERY",
+      "SHUTTING_DOWN",
+      "HALTED"
+    ],
+    "allowed_transitions": {
+      "POWERED_OFF": [
+        "FIRMWARE_INITIALIZING"
+      ],
+      "FIRMWARE_INITIALIZING": [
+        "BOOT_VALIDATING"
+      ],
+      "BOOT_VALIDATING": [
+        "KERNEL_INITIALIZING",
+        "BOOT_BLOCKED"
+      ],
+      "BOOT_BLOCKED": [],
+      "KERNEL_INITIALIZING": [
+        "INITRAMFS_ACTIVE"
+      ],
+      "INITRAMFS_ACTIVE": [
+        "ROOT_VALIDATING"
+      ],
+      "ROOT_VALIDATING": [
+        "TRUST_INITIALIZING",
+        "RECOVERY"
+      ],
+      "TRUST_INITIALIZING": [
+        "SYSTEM_STARTING",
+        "DEGRADED"
+      ],
+      "SYSTEM_STARTING": [
+        "OPERATIONAL"
+      ],
+      "OPERATIONAL": [
+        "DEGRADED",
+        "CONTAINMENT",
+        "SHUTTING_DOWN"
+      ],
+      "DEGRADED": [
+        "RECOVERY"
+      ],
+      "CONTAINMENT": [
+        "RECOVERY"
+      ],
+      "RECOVERY": [
+        "OPERATIONAL",
+        "HALTED"
+      ],
+      "SHUTTING_DOWN": [
+        "HALTED"
+      ],
+      "HALTED": []
+    },
+    "recovery_stages": [
+      "R0_FREEZE_DISPATCH",
+      "R1_VALIDATE_LEDGER_CHECKPOINT",
+      "R2_REBUILD_PROJECTION",
+      "R3_ENUMERATE_PENDING",
+      "R4_QUERY_RECEIVER",
+      "R5_EVALUATE_PROFILE",
+      "R6_DECIDE_RECONCILIATION",
+      "R7_RECORD_EVENTS",
+      "R8_RELEASE_OR_HALT"
+    ],
+    "completion_criteria": [
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+      "C5",
+      "C6",
+      "C7",
+      "C8",
+      "C9",
+      "C10",
+      "C11"
+    ],
+    "failure_criteria": [
+      "F1",
+      "F2",
+      "F3",
+      "F4",
+      "F5",
+      "F6",
+      "F7"
+    ],
+    "idempotency_modes": [
+      "IDEMPOTENT_NATIVE",
+      "IDEMPOTENT_KEYED",
+      "NON_IDEMPOTENT",
+      "UNKNOWN_FAIL_CLOSED"
+    ],
+    "recovery_trigger_reasons": [
+      "CRASH_AFTER_DISPATCH",
+      "STORAGE_INCONSISTENCY",
+      "WAL_TRUNCATED_TAIL",
+      "DEGRADED_ESCALATION",
+      "CONTAINMENT_EXIT",
+      "ROOT_VALIDATION_FAILURE",
+      "OPERATOR_INITIATED"
+    ]
+  },
+  "systemd_boot_verify_binding": {
+    "unit_path": "packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service",
+    "exec_start": "/usr/bin/arkhe-verify --boot-check",
+    "before_target": "arkhe-boot-verify.target",
+    "wanted_by": "arkhe-boot-verify.target",
+    "service_type": "oneshot",
+    "hardening_flags": {
+      "NoNewPrivileges": "true",
+      "ProtectSystem": "strict",
+      "ProtectHome": "true",
+      "PrivateTmp": "true",
+      "ReadWritePaths": "/var/lib/arkhe/boot"
+    },
+    "boot_chain_status": "NOT_IMPLEMENTED"
+  },
+  "boot_integrity_state_machine": {
+    "states": [
+      "UNVERIFIED",
+      "VERIFIED_BOOT_CHAIN",
+      "MEASURED_BOOT_AVAILABLE",
+      "VERIFIED_WITHIN_SCOPE",
+      "INDETERMINATE",
+      "REJECTED",
+      "RECOVERY_REQUIRED",
+      "RECOVERY_BOOTED",
+      "QUARANTINED"
+    ]
+  },
+  "boot_integrity_invariants": [
+    "AL-BOOT-I01",
+    "AL-BOOT-I02",
+    "AL-BOOT-I03",
+    "AL-BOOT-I04",
+    "AL-BOOT-I05",
+    "AL-BOOT-I06",
+    "AL-BOOT-I07",
+    "AL-BOOT-I08",
+    "AL-BOOT-I09",
+    "AL-BOOT-I10",
+    "AL-BOOT-I11",
+    "AL-BOOT-I12"
+  ],
+  "acceptance_criteria": [
+    { "id": "BOOT-AT-001", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-002", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-003", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-004", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-005", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-006", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-007", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-008", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-009", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-010", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-011", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-012", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-013", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-014", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-015", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-016", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-017", "status": "NOT_RUN" },
+    { "id": "BOOT-AT-018", "status": "NOT_RUN" }
+  ],
+  "reference_integrity_manifest": {
+    "document_id": "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
+    "path": "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md",
+    "pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+    "pcr_profile_status": "NOT_SPECIFIED"
+  }
+}

@@ -1,0 +1,506 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-EVIDENCE-001.schema.json",
+  "title": "ARKHE-QGEN-EVIDENCE-001 — Contrato do Evidence Ledger de QGEN (QG-5)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para o Evidence Ledger do portão QG-5 no Arkhe-OS. Impõe separação epistêmica estrita entre AI_HYPOTHESIS, EXPERIMENTAL_EVIDENCE e VALIDATION_REPORT (QG-I03), composição obrigatória por $ref imutável para AOS-PROVENANCE-001.schema.json (QG-I05), rastreabilidade e reprodutibilidade do ledger encadeado com vínculo a ARKHE-QGEN-DATA-GOVERNANCE-001 (QG-I08) e disciplina fail-closed de abstenção/incerteza sem autonomia clínica (QG-I10).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-QGEN-EVIDENCE-001",
+    "gate": "QG-5",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED",
+    "ledger_model": "Evidence Ledger",
+    "evidence_record_types": [
+      "AI_HYPOTHESIS",
+      "EXPERIMENTAL_EVIDENCE",
+      "VALIDATION_REPORT"
+    ],
+    "invariants": [
+      "QG-I03",
+      "QG-I05",
+      "QG-I08",
+      "QG-I10"
+    ],
+    "prohibitions": {
+      "HUMAN_GENOMIC_DATA": "NOT_AUTHORIZED",
+      "CLINICAL_DECISION_AUTONOMY": "NOT_AUTHORIZED",
+      "SELF_VALIDATION": "PROHIBITED",
+      "AI_HYPOTHESIS_AS_EXPERIMENTAL_EVIDENCE": "PROHIBITED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "boundary_rule": "Evidence Ledger imutável: AI_HYPOTHESIS nunca pode ser promovida a EXPERIMENTAL_EVIDENCE ou VALIDATION_REPORT sem validação experimental independente (QG-I03); todo registro incorpora proveniência validada por $ref para AOS-PROVENANCE-001.schema.json sem autoverificação (QG-I05); cada entrada preserva encadeamento criptográfico, reprodutibilidade e referência a ARKHE-QGEN-DATA-GOVERNANCE-001 (QG-I08); incerteza calibrada e abstenção fail-closed permanecem obrigatórias sem alegações clínicas (QG-I10).",
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "data_governance": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-DATA-GOVERNANCE-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "ledger_id",
+    "entry_id",
+    "sequence_number",
+    "previous_entry_digest",
+    "entry_digest",
+    "evidence_type",
+    "epistemic_status",
+    "data_governance_ref",
+    "provenance",
+    "payload",
+    "invariants_attestation",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.qgen.evidence.v0.1",
+      "description": "Versão fechada do contrato do Evidence Ledger QG-5."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-QGEN-EVIDENCE-001",
+      "description": "Identificador normativo do contrato de evidência QGEN."
+    },
+    "ledger_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único do Evidence Ledger encadeado."
+    },
+    "entry_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável desta entrada no Evidence Ledger."
+    },
+    "sequence_number": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Índice monotônico da entrada na cadeia append-only do Evidence Ledger."
+    },
+    "previous_entry_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico da entrada anterior no Evidence Ledger (gênese usa digest zero prefixado)."
+    },
+    "entry_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico canônico desta entrada no Evidence Ledger."
+    },
+    "evidence_type": {
+      "type": "string",
+      "enum": [
+        "AI_HYPOTHESIS",
+        "EXPERIMENTAL_EVIDENCE",
+        "VALIDATION_REPORT"
+      ],
+      "description": "Classe fechada de registro do Evidence Ledger (QG-I03)."
+    },
+    "epistemic_status": {
+      "type": "string",
+      "enum": [
+        "HYPOTHESIS_UNVALIDATED",
+        "EXPERIMENTALLY_OBSERVED",
+        "INDEPENDENTLY_VALIDATED",
+        "INCONCLUSIVE_HOLD",
+        "REFUTED"
+      ],
+      "description": "Estado epistêmico estritamente restringido conforme evidence_type (QG-I03/QG-I10)."
+    },
+    "data_governance_ref": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Referência imutável ao registro aprovado de ARKHE-QGEN-DATA-GOVERNANCE-001 (QG-I08)."
+    },
+    "provenance": {
+      "$ref": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+      "description": "Registro de proveniência validado por $ref direto contra AOS-PROVENANCE-001.schema.json (QG-I05)."
+    },
+    "payload": {
+      "type": "object",
+      "description": "Corpo estruturado discriminado por evidence_type (AiHypothesisPayload, ExperimentalEvidencePayload ou ValidationReportPayload)."
+    },
+    "invariants_attestation": {
+      "$ref": "#/$defs/EvidenceInvariantsAttestation",
+      "description": "Atestação explícita dos invariantes QG-I03, QG-I05, QG-I08 e QG-I10."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC (RFC 3339 estrito) de registro no Evidence Ledger."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableEvidenceContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais e de governança de dados."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "evidence_type": {
+            "const": "AI_HYPOTHESIS"
+          }
+        },
+        "required": [
+          "evidence_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "epistemic_status": {
+            "enum": [
+              "HYPOTHESIS_UNVALIDATED",
+              "INCONCLUSIVE_HOLD",
+              "REFUTED"
+            ]
+          },
+          "payload": {
+            "$ref": "#/$defs/AiHypothesisPayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_type": {
+            "const": "EXPERIMENTAL_EVIDENCE"
+          }
+        },
+        "required": [
+          "evidence_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "epistemic_status": {
+            "enum": [
+              "EXPERIMENTALLY_OBSERVED",
+              "INCONCLUSIVE_HOLD",
+              "REFUTED"
+            ]
+          },
+          "payload": {
+            "$ref": "#/$defs/ExperimentalEvidencePayload"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_type": {
+            "const": "VALIDATION_REPORT"
+          }
+        },
+        "required": [
+          "evidence_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "epistemic_status": {
+            "enum": [
+              "INDEPENDENTLY_VALIDATED",
+              "INCONCLUSIVE_HOLD",
+              "REFUTED"
+            ]
+          },
+          "payload": {
+            "$ref": "#/$defs/ValidationReportPayload"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:/-]+$"
+    },
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": ".*\\S.*"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,9})?Z$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "UncertaintyInterval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lower_bound",
+        "upper_bound",
+        "confidence_level"
+      ],
+      "properties": {
+        "lower_bound": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "upper_bound": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "confidence_level": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "exclusiveMaximum": 1.0
+        }
+      }
+    },
+    "AiHypothesisPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Hipótese computacional gerada por IA; proibida de ser tratada como evidência experimental (QG-I03).",
+      "required": [
+        "model_id",
+        "model_version",
+        "hypothesis_statement",
+        "confidence_score",
+        "uncertainty_interval",
+        "reproducibility_seed",
+        "requires_experimental_validation",
+        "promoted_to_experimental_evidence",
+        "clinical_claim_authorized"
+      ],
+      "properties": {
+        "model_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "model_version": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "hypothesis_statement": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "confidence_score": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "uncertainty_interval": {
+          "$ref": "#/$defs/UncertaintyInterval"
+        },
+        "reproducibility_seed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "requires_experimental_validation": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante QG-I03: toda AI_HYPOTHESIS exige validação experimental externa."
+        },
+        "promoted_to_experimental_evidence": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante QG-I03: AI_HYPOTHESIS nunca é promovida diretamente a EXPERIMENTAL_EVIDENCE."
+        },
+        "clinical_claim_authorized": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante QG-I10: hipóteses computacionais nunca autorizam alegações clínicas."
+        }
+      }
+    },
+    "ExperimentalEvidencePayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Evidência empírica obtida em ensaio/experimento reproduzível independente do gerador de IA (QG-I03/QG-I08).",
+      "required": [
+        "protocol_id",
+        "assay_type",
+        "laboratory_or_facility_id",
+        "raw_data_digest",
+        "sample_size",
+        "replicate_count",
+        "measurements_summary",
+        "independent_of_ai_generator"
+      ],
+      "properties": {
+        "protocol_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "assay_type": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "laboratory_or_facility_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "raw_data_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "sample_size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "replicate_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "measurements_summary": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "independent_of_ai_generator": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "CalibrationMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ece",
+        "brier_score",
+        "abstention_rate"
+      ],
+      "properties": {
+        "ece": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "brier_score": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "abstention_rate": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        }
+      }
+    },
+    "ValidationReportPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Relatório de validação independente sobre entradas do Evidence Ledger sem autoverificação (QG-I03/QG-I05/QG-I10).",
+      "required": [
+        "target_entry_ids",
+        "validator_identity_ref",
+        "verdict",
+        "self_validation_allowed",
+        "calibration_metrics",
+        "findings_summary",
+        "clinical_claim_authorized"
+      ],
+      "properties": {
+        "target_entry_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "validator_identity_ref": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "verdict": {
+          "type": "string",
+          "enum": [
+            "CONFIRMED",
+            "PARTIALLY_CONFIRMED",
+            "REFUTED",
+            "INCONCLUSIVE_HOLD"
+          ]
+        },
+        "self_validation_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante QG-I05: autoverificação é proibida no VALIDATION_REPORT."
+        },
+        "calibration_metrics": {
+          "$ref": "#/$defs/CalibrationMetrics"
+        },
+        "findings_summary": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "clinical_claim_authorized": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante QG-I10: relatório técnico de validação não autoriza decisão clínica autônoma."
+        }
+      }
+    },
+    "EvidenceInvariantsAttestation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "qg_i03_epistemic_separation",
+        "qg_i05_provenance_bound",
+        "qg_i08_reproducibility_ledger_intact",
+        "qg_i10_fail_closed_abstention"
+      ],
+      "properties": {
+        "qg_i03_epistemic_separation": {
+          "type": "boolean",
+          "const": true
+        },
+        "qg_i05_provenance_bound": {
+          "type": "boolean",
+          "const": true
+        },
+        "qg_i08_reproducibility_ledger_intact": {
+          "type": "boolean",
+          "const": true
+        },
+        "qg_i10_fail_closed_abstention": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "ImmutableEvidenceContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provenance_contract_id",
+        "data_governance_contract_id",
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        },
+        "data_governance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/qgen/v1/ARKHE-QGEN-DATA-GOVERNANCE-001.schema.json"
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

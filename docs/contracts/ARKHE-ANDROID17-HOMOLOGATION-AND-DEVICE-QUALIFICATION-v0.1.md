@@ -161,6 +161,8 @@ O invariante **`AND-I07`** e o bloqueio **`AND-B15`** impõem que a camada Arkhe
 
 A homologação é executada e emitida **individualmente por tupla `(dispositivo, variante, firmware)`** e exige aprovação integral nos **16 domínios** abaixo. A falha ou ausência de evidência em qualquer um dos 16 domínios bloqueia a homologação em modo *fail-closed* (`HOMOLOGATION_NOT_ESTABLISHED`).
 
+> **Mapa Canônico de Reconciliação (`DOM-01..DOM-16` ↔ `AND-HD-01..AND-HD-16`):** o vínculo bidirecional 100% sobrejetivo entre os 16 domínios operacionais `DOM-01..DOM-16` deste protocolo e os 16 domínios arquiteturais `AND-HD-01..AND-HD-16` de `ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md` é mantido como fonte única de verdade em **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`** (auditado por `tests/test_android17_cross_contract_id_registry.py`).
+
 | ID | Domínio de Homologação Individual | Escopo Verificável por `(dispositivo, variante, firmware)` | Evidências Obrigatórias | Critério de Rejeição *Fail-Closed* | Estado Atual |
 | --- | --- | --- | --- | --- | --- |
 | `DOM-01` | **Integridade de Manifesto QPR2 e Reprodutibilidade** | Conferência de `android17-qpr2-locked.xml` + `SHA-256` (`AND-B04`), revisões 100% fixadas e build reproduzível. | `EV-01`, `EV-02` | Divergência de `SHA-256`, revisão móvel ou árvore suja. | `NOT_ESTABLISHED` |
@@ -271,6 +273,8 @@ Todas as 18 classes de evidência abaixo (`EV-01..EV-18`) são obrigatórias no 
 ## 7. Resumo de Invariantes, Bloqueios Obrigatórios e Guarda Consumidora (*Fail-Closed*)
 
 ### 7.1 Bloqueios Normativos Obrigatórios
+
+> **Reconciliação de Bloqueios (`AND-B04..B06`, `AND-B15..B16`):** o mapeamento explícito entre os escopos especializados de `AND-B04`, `AND-B05`, `AND-B06`, `AND-B15` e `AND-B16` neste protocolo (e em `android17-qpr2-lock-and-device-gate-v0.1.json`) e a tabela mestra `AND-B01..AND-B16` de `ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md` (`AND-B04` → `AND-B05`, `AND-B05` → `AND-B15`, `AND-B06` → `AND-B08`, `AND-B15` → `AND-B09`, `AND-B16` → `AND-B16`/`AND-B10`) está registrado em **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`**.
 
 | ID | Bloqueio | Critério Objetivo de Fechamento | Estado Atual |
 | --- | --- | --- | --- |

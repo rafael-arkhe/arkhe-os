@@ -47,7 +47,8 @@ REQUIRED_STATE_LOCKS: tuple[str, ...] = (
 )
 
 REQUIRED_INVARIANTS: tuple[str, ...] = tuple(f"ID-I{i:02d}" for i in range(1, 8))
-REQUIRED_SECURITY_TESTS: tuple[str, ...] = tuple(f"AND-NT-{i:03d}" for i in range(1, 21))
+REQUIRED_SECURITY_TESTS: tuple[str, ...] = tuple(f"AND-DR-NT-{i:03d}" for i in range(1, 21))
+REQUIRED_LEGACY_SECURITY_TEST_REFS: tuple[str, ...] = tuple(f"AND-NT-{i:03d}" for i in range(1, 21))
 REQUIRED_BLOCKERS: tuple[str, ...] = tuple(f"B{i:02d}" for i in range(1, 13))
 
 REQUIRED_RESULT_CODES_SUBSET: tuple[str, ...] = (
@@ -237,36 +238,42 @@ def validate_android17_binder_identity_delegation_revocation_contract(repo_root:
                 f"código de resultado obrigatório ausente na tabela de 20 códigos: {required_code}"
             )
 
-    # Validar exatamente 20 testes negativos AND-NT-001..AND-NT-020 todos em NOT_RUN
+    # Validar exatamente 20 testes negativos AND-DR-NT-001..AND-DR-NT-020 (legado AND-NT-001..020) em NOT_RUN
     try:
         test_rows = _extract_markdown_table_rows(
             content,
             SECURITY_TESTS_BEGIN,
             SECURITY_TESTS_END,
-            "tabela de testes negativos AND-NT-001..AND-NT-020",
+            "tabela de testes negativos AND-DR-NT-001..AND-DR-NT-020",
         )
     except ValueError as exc:
         errors.append(str(exc))
         test_rows = []
     test_ids = [row[0].strip("`") for row in test_rows if row]
+    legacy_refs = [row[1].strip("`") for row in test_rows if len(row) >= 2]
     if len(test_ids) != 20 or tuple(test_ids) != REQUIRED_SECURITY_TESTS:
         errors.append(
-            f"entradas de teste inválidas: esperadas exatamente 20 (AND-NT-001..AND-NT-020), "
+            f"entradas de teste inválidas: esperadas exatamente 20 (AND-DR-NT-001..AND-DR-NT-020), "
             f"encontradas {len(test_ids)}"
         )
+    if len(legacy_refs) != 20 or tuple(legacy_refs) != REQUIRED_LEGACY_SECURITY_TEST_REFS:
+        errors.append(
+            "referências legadas inválidas na tabela de testes negativos: esperadas exatamente 20 "
+            f"(AND-NT-001..AND-NT-020), encontradas {len(legacy_refs)}"
+        )
     for row in test_rows:
-        if len(row) < 4:
+        if len(row) < 5:
             errors.append(f"linha malformada na tabela de testes negativos: {row}")
             continue
         test_id = row[0].strip("`")
-        status = row[3].strip("`")
+        status = row[4].strip("`")
         if status != "NOT_RUN":
             errors.append(
                 f"teste {test_id} deve permanecer em estado NOT_RUN, encontrado {status!r}"
             )
-        if test_id == "AND-NT-001" and "BINDER_IDENTITY_SPOOFING_DETECTED" not in row[2]:
+        if test_id == "AND-DR-NT-001" and "BINDER_IDENTITY_SPOOFING_DETECTED" not in row[3]:
             errors.append(
-                "AND-NT-001 deve estar vinculado ao resultado BINDER_IDENTITY_SPOOFING_DETECTED"
+                "AND-DR-NT-001 deve estar vinculado ao resultado BINDER_IDENTITY_SPOOFING_DETECTED"
             )
 
     # Validar exatamente 12 bloqueios B01..B12 todos em BLOCKED
@@ -358,6 +365,8 @@ def test_android17_binder_contract_fails_closed_when_removed(tmp_path: Path) -> 
         "AUTHORIZATION_INDETERMINATE",
         "BINDER_IDENTITY_SPOOFING_DETECTED",
         "BinderAuditRecord",
+        "AND-DR-NT-001",
+        "AND-DR-NT-020",
         "AND-NT-001",
         "AND-NT-020",
         "AND-NT-002+",
@@ -387,18 +396,18 @@ def test_android17_binder_contract_fails_closed_when_critical_clause_tampered(
 def test_android17_binder_contract_fails_closed_when_security_test_claims_pass(
     tmp_path: Path,
 ) -> None:
-    """Trocar NOT_RUN por PASS em AND-NT-* deve falhar imediatamente em modo fail-closed."""
+    """Trocar NOT_RUN por PASS em AND-DR-NT-* deve falhar imediatamente em modo fail-closed."""
     contract_copy = _clone_contract_to_tmp(tmp_path)
     original = contract_copy.read_text(encoding="utf-8")
     tampered = re.sub(
-        r"(\|\s*`AND-NT-001`\s*\|[^\n]*\|\s*)`NOT_RUN`(\s*\|)",
+        r"(\|\s*`AND-DR-NT-001`\s*\|[^\n]*\|\s*)`NOT_RUN`(\s*\|)",
         r"\1`PASS`\2",
         original,
         count=1,
     )
     contract_copy.write_text(tampered, encoding="utf-8")
 
-    with pytest.raises(ValueError, match="AND-NT-001"):
+    with pytest.raises(ValueError, match="AND-DR-NT-001"):
         validate_android17_binder_identity_delegation_revocation_contract(tmp_path)
 
 

@@ -8,7 +8,7 @@
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Loop Vinculado:** `atgpc2aVieE`
 > - **Origem da Solicitação:** `intakes/web_chat/dd052f93-d5ed-4996-ab75-b0179d050f8b`
-> - **Escopo Estrito:** Especificação documental normativa de resolução de identidade via Binder, separação entre principal e autoridade (`ArkhePrincipal != Authority`), estrutura proposta de `SPT-Txn`, cadeia de delegação autenticada com atenuação estrita (`DelegationChain` / `DelegationEntry`), semântica de revogação síncrona autoritativa, proteção contra spoofing, auditoria (`BinderAuditRecord`), 20 códigos de resultado propostos, 20 testes negativos/de segurança (`AND-NT-001..AND-NT-020`) e 12 bloqueios (`B01..B12`).
+> - **Escopo Estrito:** Especificação documental normativa de resolução de identidade via Binder, separação entre principal e autoridade (`ArkhePrincipal != Authority`), estrutura proposta de `SPT-Txn`, cadeia de delegação autenticada com atenuação estrita (`DelegationChain` / `DelegationEntry`), semântica de revogação síncrona autoritativa, proteção contra spoofing, auditoria (`BinderAuditRecord`), 20 códigos de resultado propostos, 20 testes negativos/de segurança (`AND-DR-NT-001..AND-DR-NT-020`, referência legada `AND-NT-001..AND-NT-020`) e 12 bloqueios (`B01..B12`).
 
 ---
 
@@ -29,10 +29,10 @@ Todas as 13 travas e declarações de estado abaixo são normativas e devem perm
 | Cadeia de delegação | `DELEGATION_CHAIN=SPECIFIED` | Cadeia autenticada salto a salto com atenuação estrita e verificação independente em cada serviço receptor. |
 | Profundidade máxima de delegação | `MAX_DELEGATION_DEPTH=SPECIFIED_AS_POLICY_PARAMETER` | Profundidade máxima definida como parâmetro de política (`max_delegation_depth`), nunca codificada como constante arbitrária sem política formal. |
 | Semântica de revogação | `REVOCATION_SEMANTICS=SPECIFIED` | Consulta autoritativa síncrona na próxima chamada protegida, com prevalência imediata e falha fechada (`AUTHORIZATION_INDETERMINATE`). |
-| Rejeição de spoofing | `SPOOFING_REJECTION=SPECIFIED` | Rejeição obrigatória de falsificação de identidade vinculada a `AND-NT-001` retornando `BINDER_IDENTITY_SPOOFING_DETECTED`. |
+| Rejeição de spoofing | `SPOOFING_REJECTION=SPECIFIED` | Rejeição obrigatória de falsificação de identidade vinculada a `AND-DR-NT-001` (legado `AND-NT-001`) retornando `BINDER_IDENTITY_SPOOFING_DETECTED`. |
 | Autorização de implementação | `IMPLEMENTATION_NOT_AUTHORIZED` | **NÃO** implementar serviços, políticas SELinux reais, alterações em `update_engine`, Boot HAL ou GKI a partir deste rascunho. |
 | Compilação AIDL | `AIDL_COMPILATION_NOT_RUN` | Nenhuma compilação AIDL foi executada; `device/arkhe/common/aidl/` permanece fora do escopo e intocado. |
-| Testes de segurança | `SECURITY_TESTS_NOT_RUN` | Todos os 20 testes negativos/de segurança (`AND-NT-001..AND-NT-020`) permanecem estritamente em estado `NOT_RUN`. |
+| Testes de segurança | `SECURITY_TESTS_NOT_RUN` | Todos os 20 testes negativos/de segurança (`AND-DR-NT-001..AND-DR-NT-020`, referência legada `AND-NT-001..AND-NT-020`) permanecem estritamente em estado `NOT_RUN`. |
 | Homologação | `HOMOLOGATION_NOT_ESTABLISHED` | Nenhuma homologação de segurança, plataforma ou conformidade foi estabelecida. |
 | Seleção de dispositivo alvo | `DEVICE_TARGET_NOT_SELECTED` | Nenhum dispositivo alvo Android 17, SoC ou build de referência foi selecionado. |
 | Congelamento do contrato | `FREEZE_NOT_AUTHORIZED` | Congelamento normativo e promoção de versão permanecem estritamente bloqueados. |
@@ -67,7 +67,7 @@ O espaço de usuário (*userspace*) — incluindo qualquer aplicativo ou serviç
 | `ID-I04` | Recálculo Independente da Profundidade de Delegação | Toda `DelegationChain` deve ter sua profundidade recalculada independentemente como `calculated_delegation_depth <= max_delegation_depth`, onde `MAX_DELEGATION_DEPTH=SPECIFIED_AS_POLICY_PARAMETER`, jamais confiando em profundidade autodeclarada. |
 | `ID-I05` | Atenuação Estrita e Verificação Independente Salto a Salto | Cada `DelegationEntry` em uma `DelegationChain` deve ser autenticada salto a salto, aplicar atenuação estrita de autoridade (sem ampliação de escopo, permissões ou validade) e ser verificada integralmente de forma independente por cada serviço receptor. |
 | `ID-I06` | Revogação Síncrona Autoritativa com Falha Fechada | Toda chamada protegida exige consulta autoritativa síncrona de revogação; a revogação prevalece imediatamente sobre sessões ativas e caches locais, e qualquer indisponibilidade, expiração ou inconclusividade da autoridade de revogação falha fechado retornando `AUTHORIZATION_INDETERMINATE`. |
-| `ID-I07` | Anti-Spoofing e Auditoria Estruturada Obrigatória | Tentativas de spoofing de identidade Binder vinculadas a `AND-NT-001` devem ser rejeitadas com `BINDER_IDENTITY_SPOOFING_DETECTED`, com emissão obrigatória de `BinderAuditRecord` íntegro e sem vazamento de credenciais. |
+| `ID-I07` | Anti-Spoofing e Auditoria Estruturada Obrigatória | Tentativas de spoofing de identidade Binder vinculadas a `AND-DR-NT-001` (legado `AND-NT-001`) devem ser rejeitadas com `BINDER_IDENTITY_SPOOFING_DETECTED`, com emissão obrigatória de `BinderAuditRecord` íntegro e sem vazamento de credenciais. |
 <!-- END: INVARIANTS-TABLE -->
 
 ---
@@ -192,9 +192,9 @@ A semântica de revogação impõe comportamento estritamente determinístico e 
 
 ## 7. Proteção contra Spoofing (`SPOOFING_REJECTION=SPECIFIED`) e Auditoria (`BinderAuditRecord`)
 
-### 7.1 Proteção contra Spoofing Vinculada a `AND-NT-001`
+### 7.1 Proteção contra Spoofing Vinculada a `AND-DR-NT-001` (Legado `AND-NT-001`)
 
-Qualquer tentativa de falsificação de identidade na fronteira Binder — incluindo manipulação de identidade declarada no payload, reutilização indevida de `SPT-Txn` pertencente a outro `ArkhePrincipal`, confusão de UID/PID, ou tentativa de forjar origem de delegação — é tratada sob o controle de rejeição de spoofing vinculado ao cenário negativo `AND-NT-001`, retornando obrigatoriamente o código `BINDER_IDENTITY_SPOOFING_DETECTED` (ou `IDENTITY_DECLARATION_MISMATCH` quando aplicável especificamente à divergência de campos declarados no payload) e bloqueando a execução em modo *fail-closed*.
+Qualquer tentativa de falsificação de identidade na fronteira Binder — incluindo manipulação de identidade declarada no payload, reutilização indevida de `SPT-Txn` pertencente a outro `ArkhePrincipal`, confusão de UID/PID, ou tentativa de forjar origem de delegação — é tratada sob o controle de rejeição de spoofing vinculado ao cenário negativo `AND-DR-NT-001` (referência legada `AND-NT-001`), retornando obrigatoriamente o código `BINDER_IDENTITY_SPOOFING_DETECTED` (ou `IDENTITY_DECLARATION_MISMATCH` quando aplicável especificamente à divergência de campos declarados no payload) e bloqueando a execução em modo *fail-closed*.
 
 ### 7.2 Estrutura de Auditoria `BinderAuditRecord`
 
@@ -229,7 +229,7 @@ O contrato propõe exatamente **20 códigos de resultado** mutuamente exclusivos
 | `03` | `IDENTITY_UNMAPPED_UID` | Resolução | UID retornado por `Binder.getCallingUid()` não possui mapeamento autorizado para `ArkhePrincipal`. |
 | `04` | `IDENTITY_AMBIGUOUS_SHARED_UID` | Resolução | UID compartilhado sem desambiguação determinística autorizada pela política vigente. |
 | `05` | `IDENTITY_DECLARATION_MISMATCH` | Resolução / Payload | Identidade declarada no payload (`producerId`, UID, PID ou package name) diverge da identidade derivada do canal Binder. |
-| `06` | `BINDER_IDENTITY_SPOOFING_DETECTED` | Anti-Spoofing | Tentativa de falsificação/spoofing de identidade Binder detectada (vinculada a `AND-NT-001`). |
+| `06` | `BINDER_IDENTITY_SPOOFING_DETECTED` | Anti-Spoofing | Tentativa de falsificação/spoofing de identidade Binder detectada (vinculada a `AND-DR-NT-001`, legado `AND-NT-001`). |
 | `07` | `PRINCIPAL_NOT_AUTHORIZED` | Autoridade | `ArkhePrincipal` resolvido, porém sem autoridade operacional para a ação solicitada (`ArkhePrincipal != Authority`). |
 | `08` | `SPT_TXN_MISSING` | `SPT-Txn` | Chamada protegida invocada sem `SPT-Txn` obrigatório. |
 | `09` | `SPT_TXN_INVALID_BINDING` | `SPT-Txn` | `SPT-Txn` malformado, com prova inválida ou vinculado a um `ArkhePrincipal` distinto do chamador. |
@@ -248,36 +248,36 @@ O contrato propõe exatamente **20 códigos de resultado** mutuamente exclusivos
 
 ---
 
-## 9. Matriz de 20 Testes Negativos / de Segurança (`AND-NT-001..AND-NT-020`)
+## 9. Matriz de 20 Testes Negativos / de Segurança (`AND-DR-NT-001..AND-DR-NT-020`, legado `AND-NT-001..AND-NT-020`)
 
 Todos os 20 testes negativos e de segurança abaixo permanecem estritamente em estado `NOT_RUN` (`SECURITY_TESTS_NOT_RUN`):
 
-> **NOTA DE RECONCILIAÇÃO PENDENTE (`AND-NT-002+`):**
-> A numeração e o mapeamento detalhado de **`AND-NT-002+` (`AND-NT-002..AND-NT-020`) requerem reconciliação pendente com a matriz anterior** (`ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1` e `ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1` / contratos anteriores) para eliminar qualquer colisão de identificadores ou divergência de rastreabilidade antes de autorizar execução de testes ou congelamento (Bloqueio `B08`).
+> **NOTA DE RECONCILIAÇÃO DE NAMESPACE (`AND-DR-NT-001..AND-DR-NT-020` / Legado `AND-NT-002+` — Bloqueio `B08`):**
+> A numeração anterior `AND-NT-002+` (`AND-NT-002..AND-NT-020`), que registrava reconciliação pendente com a matriz anterior (`ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1` e `ARKHE-ANDROID17-IDENTITY-AND-BINDER-TRUST-CONTRACT-v0.1`), foi formalmente desambiguada no registro canônico **`docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`**: o namespace `AND-NT-001..AND-NT-028` permanece exclusivo da Matriz de Rastreabilidade Arquitetural, enquanto este contrato adota o namespace disjunto **`AND-DR-NT-001..AND-DR-NT-020`** com a coluna explícita `Referência Legada` (`AND-NT-001..AND-NT-020`). A execução dos testes e o congelamento continuam bloqueados (`SECURITY_TESTS_NOT_RUN`, `FREEZE_NOT_AUTHORIZED`, Bloqueio `B08`).
 
 <!-- BEGIN: SECURITY-TESTS-TABLE -->
-| ID do Teste | Cenário Negativo / de Segurança | Resultado Esperado | Status |
-| --- | --- | --- | --- |
-| `AND-NT-001` | Tentativa de spoofing de identidade na fronteira Binder (forjamento de chamador / reutilização indevida de credencial) | `BINDER_IDENTITY_SPOOFING_DETECTED` | `NOT_RUN` |
-| `AND-NT-002` | Payload declara `producerId` divergente do `ArkhePrincipal` derivado de `Binder.getCallingUid()` | `IDENTITY_DECLARATION_MISMATCH` | `NOT_RUN` |
-| `AND-NT-003` | Payload declara UID, PID ou package name divergente do canal Binder | `IDENTITY_DECLARATION_MISMATCH` | `NOT_RUN` |
-| `AND-NT-004` | Chamador com UID sem mapeamento em `ArkheIdentityResolver` | `IDENTITY_UNMAPPED_UID` | `NOT_RUN` |
-| `AND-NT-005` | Chamador com UID compartilhado ambíguo sem regra determinística de resolução | `IDENTITY_AMBIGUOUS_SHARED_UID` | `NOT_RUN` |
-| `AND-NT-006` | Falha interna de `ArkheIdentityResolver` (estado diferente de `RESOLVED` nunca prossegue) | `IDENTITY_RESOLUTION_FAILED` | `NOT_RUN` |
-| `AND-NT-007` | Chamador com `ArkhePrincipal` `RESOLVED` tenta ação protegida sem autoridade vinculada (`ArkhePrincipal != Authority`) | `PRINCIPAL_NOT_AUTHORIZED` | `NOT_RUN` |
-| `AND-NT-008` | Chamada protegida sem `SPT-Txn` obrigatório | `SPT_TXN_MISSING` | `NOT_RUN` |
-| `AND-NT-009` | Apresentação de `SPT-Txn` emitido para outro `ArkhePrincipal` ou com `binding_proof` inválido | `SPT_TXN_INVALID_BINDING` | `NOT_RUN` |
-| `AND-NT-010` | Apresentação de `SPT-Txn` expirado após `expires_at_monotonic_ns` | `SPT_TXN_EXPIRED` | `NOT_RUN` |
-| `AND-NT-011` | `DelegationChain` malformada ou com `DelegationEntry` truncada | `DELEGATION_CHAIN_MALFORMED` | `NOT_RUN` |
-| `AND-NT-012` | Assinatura de salto inválida em `DelegationEntry` intermediária | `DELEGATION_CHAIN_SIGNATURE_INVALID` | `NOT_RUN` |
-| `AND-NT-013` | Profundidade recalculada (`calculated_delegation_depth`) excede `max_delegation_depth` | `DELEGATION_DEPTH_EXCEEDED` | `NOT_RUN` |
-| `AND-NT-014` | Chamador declara profundidade menor no payload para burlar `max_delegation_depth` | `DELEGATION_DEPTH_DECLARATION_MISMATCH` | `NOT_RUN` |
-| `AND-NT-015` | Salto de delegação tenta ampliar escopo ou estender janela de validade | `DELEGATION_ATTENUATION_VIOLATED` | `NOT_RUN` |
-| `AND-NT-016` | Cadeia de delegação com ciclo ou repetição indevida de principal | `DELEGATION_CYCLE_DETECTED` | `NOT_RUN` |
-| `AND-NT-017` | Serviço intermediário tenta suprimir verificação independente da cadeia completa no serviço receptor | `DELEGATION_CHAIN_SIGNATURE_INVALID` | `NOT_RUN` |
-| `AND-NT-018` | Chamada protegida em sessão ativa ou com cache local após revogação na autoridade síncrona | `REVOCATION_ACTIVE` | `NOT_RUN` |
-| `AND-NT-019` | Autoridade de revogação indisponível, em timeout, expirada ou inconclusiva | `AUTHORIZATION_INDETERMINATE` | `NOT_RUN` |
-| `AND-NT-020` | Parâmetro de política `max_delegation_depth` ausente ou falha de emissão de `BinderAuditRecord` | `POLICY_PARAMETER_UNCONFIGURED` / `AUDIT_RECORD_EMISSION_FAILED` | `NOT_RUN` |
+| ID do Teste | Referência Legada | Cenário Negativo / de Segurança | Resultado Esperado | Status |
+| --- | --- | --- | --- | --- |
+| `AND-DR-NT-001` | `AND-NT-001` | Tentativa de spoofing de identidade na fronteira Binder (forjamento de chamador / reutilização indevida de credencial) | `BINDER_IDENTITY_SPOOFING_DETECTED` | `NOT_RUN` |
+| `AND-DR-NT-002` | `AND-NT-002` | Payload declara `producerId` divergente do `ArkhePrincipal` derivado de `Binder.getCallingUid()` | `IDENTITY_DECLARATION_MISMATCH` | `NOT_RUN` |
+| `AND-DR-NT-003` | `AND-NT-003` | Payload declara UID, PID ou package name divergente do canal Binder | `IDENTITY_DECLARATION_MISMATCH` | `NOT_RUN` |
+| `AND-DR-NT-004` | `AND-NT-004` | Chamador com UID sem mapeamento em `ArkheIdentityResolver` | `IDENTITY_UNMAPPED_UID` | `NOT_RUN` |
+| `AND-DR-NT-005` | `AND-NT-005` | Chamador com UID compartilhado ambíguo sem regra determinística de resolução | `IDENTITY_AMBIGUOUS_SHARED_UID` | `NOT_RUN` |
+| `AND-DR-NT-006` | `AND-NT-006` | Falha interna de `ArkheIdentityResolver` (estado diferente de `RESOLVED` nunca prossegue) | `IDENTITY_RESOLUTION_FAILED` | `NOT_RUN` |
+| `AND-DR-NT-007` | `AND-NT-007` | Chamador com `ArkhePrincipal` `RESOLVED` tenta ação protegida sem autoridade vinculada (`ArkhePrincipal != Authority`) | `PRINCIPAL_NOT_AUTHORIZED` | `NOT_RUN` |
+| `AND-DR-NT-008` | `AND-NT-008` | Chamada protegida sem `SPT-Txn` obrigatório | `SPT_TXN_MISSING` | `NOT_RUN` |
+| `AND-DR-NT-009` | `AND-NT-009` | Apresentação de `SPT-Txn` emitido para outro `ArkhePrincipal` ou com `binding_proof` inválido | `SPT_TXN_INVALID_BINDING` | `NOT_RUN` |
+| `AND-DR-NT-010` | `AND-NT-010` | Apresentação de `SPT-Txn` expirado após `expires_at_monotonic_ns` | `SPT_TXN_EXPIRED` | `NOT_RUN` |
+| `AND-DR-NT-011` | `AND-NT-011` | `DelegationChain` malformada ou com `DelegationEntry` truncada | `DELEGATION_CHAIN_MALFORMED` | `NOT_RUN` |
+| `AND-DR-NT-012` | `AND-NT-012` | Assinatura de salto inválida em `DelegationEntry` intermediária | `DELEGATION_CHAIN_SIGNATURE_INVALID` | `NOT_RUN` |
+| `AND-DR-NT-013` | `AND-NT-013` | Profundidade recalculada (`calculated_delegation_depth`) excede `max_delegation_depth` | `DELEGATION_DEPTH_EXCEEDED` | `NOT_RUN` |
+| `AND-DR-NT-014` | `AND-NT-014` | Chamador declara profundidade menor no payload para burlar `max_delegation_depth` | `DELEGATION_DEPTH_DECLARATION_MISMATCH` | `NOT_RUN` |
+| `AND-DR-NT-015` | `AND-NT-015` | Salto de delegação tenta ampliar escopo ou estender janela de validade | `DELEGATION_ATTENUATION_VIOLATED` | `NOT_RUN` |
+| `AND-DR-NT-016` | `AND-NT-016` | Cadeia de delegação com ciclo ou repetição indevida de principal | `DELEGATION_CYCLE_DETECTED` | `NOT_RUN` |
+| `AND-DR-NT-017` | `AND-NT-017` | Serviço intermediário tenta suprimir verificação independente da cadeia completa no serviço receptor | `DELEGATION_CHAIN_SIGNATURE_INVALID` | `NOT_RUN` |
+| `AND-DR-NT-018` | `AND-NT-018` | Chamada protegida em sessão ativa ou com cache local após revogação na autoridade síncrona | `REVOCATION_ACTIVE` | `NOT_RUN` |
+| `AND-DR-NT-019` | `AND-NT-019` | Autoridade de revogação indisponível, em timeout, expirada ou inconclusiva | `AUTHORIZATION_INDETERMINATE` | `NOT_RUN` |
+| `AND-DR-NT-020` | `AND-NT-020` | Parâmetro de política `max_delegation_depth` ausente ou falha de emissão de `BinderAuditRecord` | `POLICY_PARAMETER_UNCONFIGURED` / `AUDIT_RECORD_EMISSION_FAILED` | `NOT_RUN` |
 <!-- END: SECURITY-TESTS-TABLE -->
 
 ---
@@ -296,9 +296,9 @@ Os 12 bloqueios abaixo impedem formalmente autorização de implementação (`IM
 | `B05` | Especificação criptográfica de assinatura salto a salto de `DelegationEntry` e formato canônico de serialização pendentes | Mantém `IMPLEMENTATION_NOT_AUTHORIZED` e `FREEZE_NOT_AUTHORIZED` | `BLOCKED` |
 | `B06` | Protocolo, SLA de latência, janela de expiração e mecanismo de failover da autoridade de revogação síncrona não especificados | Mantém `IMPLEMENTATION_NOT_AUTHORIZED` e `HOMOLOGATION_NOT_ESTABLISHED` | `BLOCKED` |
 | `B07` | Interfaces AIDL em `device/arkhe/common/aidl/` fora de escopo nesta fase; contratos IPC concretos ainda não compilados | Mantém `AIDL_COMPILATION_NOT_RUN` e `IMPLEMENTATION_NOT_AUTHORIZED` | `BLOCKED` |
-| `B08` | Reconciliação pendente da matriz `AND-NT-002+` com `ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1` e contratos anteriores | Mantém `SECURITY_TESTS_NOT_RUN` e `FREEZE_NOT_AUTHORIZED` | `BLOCKED` |
+| `B08` | Reconciliação da matriz `AND-NT-002+` (desambiguada no plano documental para `AND-DR-NT-001..AND-DR-NT-020` em `docs/contracts/android17-id-registry-and-reconciliation-v0.1.json`, pendente revisão de governança e execução de testes) com `ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1` e contratos anteriores | Mantém `SECURITY_TESTS_NOT_RUN` e `FREEZE_NOT_AUTHORIZED` | `BLOCKED` |
 | `B09` | Esquema executável, retenção, proteção contra adulteração e política de privacidade (LGPD) para `BinderAuditRecord` não congelados | Mantém `IMPLEMENTATION_NOT_AUTHORIZED` e `HOMOLOGATION_NOT_ESTABLISHED` | `BLOCKED` |
 | `B10` | Dispositivo alvo Android 17, build AOSP/GKI de referência e políticas SELinux correspondentes não selecionados | Mantém `DEVICE_TARGET_NOT_SELECTED` e `IMPLEMENTATION_NOT_AUTHORIZED` | `BLOCKED` |
-| `B11` | Ambiente de execução e harness de verificação negativa para `AND-NT-001..AND-NT-020` inexistentes nesta fase documental | Mantém `SECURITY_TESTS_NOT_RUN` e `HOMOLOGATION_NOT_ESTABLISHED` | `BLOCKED` |
+| `B11` | Ambiente de execução e harness de verificação negativa para `AND-DR-NT-001..AND-DR-NT-020` (legado `AND-NT-001..AND-NT-020`) inexistentes nesta fase documental | Mantém `SECURITY_TESTS_NOT_RUN` e `HOMOLOGATION_NOT_ESTABLISHED` | `BLOCKED` |
 | `B12` | Ausência de revisão cruzada de segurança, auditoria de não-colisão com contratos da Fase 1 e assinatura de governança para congelamento | Mantém `FREEZE_NOT_AUTHORIZED` e `HOMOLOGATION_NOT_ESTABLISHED` | `BLOCKED` |
 <!-- END: BLOCKERS-TABLE -->

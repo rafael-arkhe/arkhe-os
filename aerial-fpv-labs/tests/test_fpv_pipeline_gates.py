@@ -464,6 +464,7 @@ def test_stage_6_rejects_elrs_major_mismatch_and_wrong_channel_order(tmp_path: P
     ("field_name", "bad_value", "expected_code"),
     [
         ("min_cell_voltage", 2.95, "LIPO_BELOW_ABSOLUTE_MIN"),
+        ("min_cell_voltage", 4.25, "LIPO_ABOVE_ABSOLUTE_MAX"),
         ("storage_cell_voltage", 3.60, "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"),
         ("storage_cell_voltage", 4.10, "LIPO_STORAGE_VOLTAGE_OUT_OF_RANGE"),
         ("balanced_charge_in_lipo_bag", False, "LIPO_BALANCED_CHARGE_BAG_REQUIRED"),
@@ -760,6 +761,13 @@ def _deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
+def _remove_path(root: dict[str, Any], path: list[str]) -> None:
+    current: dict[str, Any] = root
+    for segment in path[:-1]:
+        current = current[segment]
+    del current[path[-1]]
+
+
 def test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path: Path) -> None:
     suite = json.loads(DIFFERENTIAL_VECTORS_PATH.read_text(encoding="utf-8"))
     base_py = suite["base_python_manifest"]
@@ -770,13 +778,22 @@ def test_shared_differential_vectors_parity_with_arkhe_fpv_gate(tmp_path: Path) 
         expected = vector["expected"]
 
         if expected == "parse_error":
-            raw_py = json.dumps(base_py).replace(
-                vector["duplicate_key_needle"],
-                vector["duplicate_key_replacement"],
-                1,
-            )
+            if "duplicate_key_needle" in vector:
+                raw_py = json.dumps(base_py).replace(
+                    vector["duplicate_key_needle"],
+                    vector["duplicate_key_replacement"],
+                    1,
+                )
+            else:
+                py_payload = _deep_merge(base_py, vector.get("python_patch", {}))
+                for path in vector.get("python_remove_paths", []):
+                    _remove_path(py_payload, path)
+                raw_py = json.dumps(py_payload, ensure_ascii=False)
             with pytest.raises(FpvSafetyError):
                 parse_manifest_json(raw_py)
+            rc, report, _ = _run_cli_raw(tmp_path, raw_py, f"{vid}.json")
+            assert rc == 2, f"vetor `{vid}` deveria retornar parse_error (exit 2), obtido {rc}"
+            assert report is None
             continue
 
         py_payload = _deep_merge(base_py, vector.get("python_patch", {}))

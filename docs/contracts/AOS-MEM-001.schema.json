@@ -1,0 +1,642 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-MEM-001.schema.json",
+  "title": "AOS-MEM-001 — Contrato de Mapeamento, Proteção e Limites de Memória (AOS-MEM-I01..I08, Gates G3–G4)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-MEM-001 entre Memory Manager e Process Manager (ARKHE-OS-ARCHITECTURE-v0.1 §2.4, §12.2 e ARKHE-OS-KERNEL-THREAT-MODEL-v0.1 P3/P4). Formaliza os 8 invariantes de memória AOS-MEM-I01..I08 sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE, exigindo isolamento de espaço de endereçamento, separação kernel/usuário, W^X estrito, zeroização de páginas recicladas, limites rígidos em cgroups v2 com conservação por linhagem, isolamento DMA via IOMMU e tratamento fail-closed de violações e exaustão.",
+  "x-aos-contract": {
+    "contract_id": "AOS-MEM-001",
+    "version": "0.1.0-draft",
+    "gate": "G3-G4",
+    "producer": "Memory Manager",
+    "consumer": "Process Manager",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução das suítes de proteção de memória, W^X, zeroização, IOMMU/MMU e cotas cgroups v2 nos Gates G3-G4 (domínio H2) e relatório de homologação válido (AOS-I20).",
+    "invariants": [
+      "AOS-MEM-I01",
+      "AOS-MEM-I02",
+      "AOS-MEM-I03",
+      "AOS-MEM-I04",
+      "AOS-MEM-I05",
+      "AOS-MEM-I06",
+      "AOS-MEM-I07",
+      "AOS-MEM-I08",
+      "K-I02",
+      "K-I05",
+      "K-I06",
+      "K-I07",
+      "AOS-I17",
+      "AOS-I18",
+      "AOS-I20"
+    ],
+    "memory_invariants_catalog": {
+      "AOS-MEM-I01": "Isolamento estrito de espaço de endereçamento por processo via MMU sem mapeamento compartilhado implícito.",
+      "AOS-MEM-I02": "Separação rígida entre ring 0 (kernel) e ring 3 (usuário) com KPTI/SMEP/SMAP ativos.",
+      "AOS-MEM-I03": "Imposição estrita de W^X (nenhuma página simultaneamente gravável e executável; NX/XD habilitado).",
+      "AOS-MEM-I04": "Zeroização obrigatória de páginas liberadas e recicladas antes de reuso entre processos ou domínios (K-T11).",
+      "AOS-MEM-I05": "Limites rígidos de memória por processo e conservação por linhagem em cgroups v2 (B_descendentes <= B_linhagem, sem overcommit silencioso).",
+      "AOS-MEM-I06": "Isolamento determinístico de DMA via IOMMU para todo mapeamento acessível por dispositivos periféricos (K-T02 / AOS-FX-025).",
+      "AOS-MEM-I07": "Proteção de regiões críticas com ASLR/KASLR, guard pages de pilha e metadados de autoridade somente-leitura.",
+      "AOS-MEM-I08": "Tratamento fail-closed de violação ou exaustão (DENIED, CONTAINED ou OOM_KILLED com códigos explícitos e preservação da reserva de contenção e Effect Ledger, D06)."
+    },
+    "threats": [
+      "K-T08",
+      "K-T09",
+      "K-T10",
+      "K-T11",
+      "K-T16",
+      "AOS-T10",
+      "AOS-T11"
+    ]
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "substrate",
+    "mapping_event_id",
+    "process_start_identity",
+    "lineage_id",
+    "address_space_isolation",
+    "page_protection",
+    "sanitization",
+    "quota_enforcement",
+    "dma_protection",
+    "invariants_evaluated",
+    "verdict",
+    "failure_codes",
+    "evaluated_at_monotonic_ns",
+    "evidence_digest"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.mem.policy.v1",
+      "description": "Versão fechada do contrato de mapeamento e limites de memória AOS-MEM-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-MEM-001",
+      "description": "Identificador normativo do contrato entre Memory Manager e Process Manager."
+    },
+    "substrate": {
+      "type": "string",
+      "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+      "description": "Substrato oficial obrigatório do perfil v0.1 (§2.4); seL4 permanece apenas como pesquisa futura (AOS-MICROKERNEL)."
+    },
+    "mapping_event_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único e imutável da avaliação de mapeamento ou política de memória."
+    },
+    "process_start_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Tupla imutável de identidade de início do processo titular do espaço de endereçamento (alinhada a AOS-PROC-001 e AOS-AUTH-001).",
+      "required": [
+        "pid",
+        "start_time_ns",
+        "boot_id"
+      ],
+      "properties": {
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "start_time_ns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "boot_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        }
+      }
+    },
+    "lineage_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador da linhagem raiz sujeita à conservação de cota de memória (AOS-MEM-I05)."
+    },
+    "address_space_isolation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles de isolamento de espaço de endereçamento e separação kernel/usuário (AOS-MEM-I01 e AOS-MEM-I02).",
+      "required": [
+        "mmu_isolated",
+        "kernel_user_separated",
+        "kpti_smep_smap_enforced",
+        "implicit_shared_memory_allowed"
+      ],
+      "properties": {
+        "mmu_isolated": {
+          "type": "boolean",
+          "description": "Confirma isolamento de tabelas de páginas por processo via MMU (AOS-MEM-I01)."
+        },
+        "kernel_user_separated": {
+          "type": "boolean",
+          "description": "Confirma separação rígida entre memória de ring 0 e espaço de usuário (AOS-MEM-I02)."
+        },
+        "kpti_smep_smap_enforced": {
+          "type": "boolean",
+          "description": "Confirma KPTI, SMEP e SMAP ativos no substrato Linux LTS (AOS-MEM-I02)."
+        },
+        "implicit_shared_memory_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante AOS-MEM-I01: compartilhamento implícito de memória entre processos é estritamente proibido."
+        }
+      }
+    },
+    "page_protection": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Proteção de páginas W^X, NX/XD, ASLR, guard pages e metadados somente-leitura (AOS-MEM-I03 e AOS-MEM-I07).",
+      "required": [
+        "wx_enforced",
+        "nx_bit_enforced",
+        "writable_and_executable_pages",
+        "aslr_enabled",
+        "stack_guard_pages_enforced",
+        "authority_metadata_readonly"
+      ],
+      "properties": {
+        "wx_enforced": {
+          "type": "boolean",
+          "description": "Confirma imposição estrita de W^X no espaço de endereçamento (AOS-MEM-I03)."
+        },
+        "nx_bit_enforced": {
+          "type": "boolean",
+          "description": "Confirma bit NX/XD habilitado em hardware para páginas não executáveis (AOS-MEM-I03)."
+        },
+        "writable_and_executable_pages": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Quantidade de páginas simultaneamente graváveis e executáveis detectadas; deve ser 0 para MAPPED_ALLOWED (AOS-MEM-I03)."
+        },
+        "aslr_enabled": {
+          "type": "boolean",
+          "description": "Confirma randomização de layout de espaço de endereçamento (ASLR/KASLR) ativa (AOS-MEM-I07)."
+        },
+        "stack_guard_pages_enforced": {
+          "type": "boolean",
+          "description": "Confirma páginas de guarda não mapeadas nas fronteiras de pilha (AOS-MEM-I07)."
+        },
+        "authority_metadata_readonly": {
+          "type": "boolean",
+          "description": "Confirma proteção somente-leitura para estruturas e metadados de autoridade/credenciais (AOS-MEM-I07)."
+        }
+      }
+    },
+    "sanitization": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Sanitização e zeroização obrigatória de páginas recicladas contra vazamento inter-domínios (AOS-MEM-I04, K-T11).",
+      "required": [
+        "zero_on_free_enforced",
+        "zero_on_alloc_enforced",
+        "cross_domain_page_reuse_without_zeroing"
+      ],
+      "properties": {
+        "zero_on_free_enforced": {
+          "type": "boolean",
+          "description": "Confirma zeroização de páginas na liberação (init_on_free) (AOS-MEM-I04)."
+        },
+        "zero_on_alloc_enforced": {
+          "type": "boolean",
+          "description": "Confirma zeroização de páginas na alocação (init_on_alloc) (AOS-MEM-I04)."
+        },
+        "cross_domain_page_reuse_without_zeroing": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante AOS-MEM-I04: reuso de página entre domínios sem zeroização prévia é estritamente proibido."
+        }
+      }
+    },
+    "quota_enforcement": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Limites rígidos de memória em cgroups v2, conservação por linhagem e reserva de contenção (AOS-MEM-I05 e AOS-MEM-I08).",
+      "required": [
+        "cgroup_v2_memory_max_bytes",
+        "lineage_memory_ceiling_bytes",
+        "allocated_bytes",
+        "lineage_budget_conserved",
+        "silent_overcommit_allowed",
+        "containment_reserve_protected"
+      ],
+      "properties": {
+        "cgroup_v2_memory_max_bytes": {
+          "type": "integer",
+          "minimum": 4096,
+          "description": "Limite rígido memory.max aplicado ao processo em cgroups v2."
+        },
+        "lineage_memory_ceiling_bytes": {
+          "type": "integer",
+          "minimum": 4096,
+          "description": "Teto total de memória da linhagem raiz (B_linhagem)."
+        },
+        "allocated_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Memória atualmente contabilizada para o processo/linhagem em bytes."
+        },
+        "lineage_budget_conserved": {
+          "type": "boolean",
+          "description": "Confirma que a soma de memória dos descendentes respeita B_descendentes <= B_linhagem (AOS-MEM-I05)."
+        },
+        "silent_overcommit_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante AOS-MEM-I05: overcommit silencioso fora das cotas declaradas é proibido."
+        },
+        "containment_reserve_protected": {
+          "type": "boolean",
+          "description": "Confirma preservação da reserva mínima garantida para Effect Ledger e Containment Manager (D06 / AOS-MEM-I08)."
+        }
+      }
+    },
+    "dma_protection": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Proteção de mapeamentos DMA via IOMMU contra acesso direto não autorizado de periféricos (AOS-MEM-I06, K-T02).",
+      "required": [
+        "dma_capable_mapping",
+        "iommu_isolation_enforced"
+      ],
+      "properties": {
+        "dma_capable_mapping": {
+          "type": "boolean",
+          "description": "Indica se o mapeamento de memória é acessível por dispositivos via DMA."
+        },
+        "iommu_isolation_enforced": {
+          "type": "boolean",
+          "description": "Indica enforcement ativo de remapeamento restritivo de DMA via IOMMU (obrigatório quando dma_capable_mapping == true)."
+        }
+      }
+    },
+    "invariants_evaluated": {
+      "type": "array",
+      "minItems": 8,
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "enum": [
+          "AOS-MEM-I01",
+          "AOS-MEM-I02",
+          "AOS-MEM-I03",
+          "AOS-MEM-I04",
+          "AOS-MEM-I05",
+          "AOS-MEM-I06",
+          "AOS-MEM-I07",
+          "AOS-MEM-I08"
+        ]
+      },
+      "description": "Conjunto completo e fechado dos 8 invariantes de memória avaliados (AOS-MEM-I01..I08)."
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "MAPPED_ALLOWED",
+        "DENIED",
+        "CONTAINED",
+        "OOM_KILLED"
+      ],
+      "description": "Veredito fail-closed do Memory Manager (AOS-MEM-I08); violação nunca é convertida em concessão silenciosa."
+    },
+    "failure_codes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "ADDRESS_SPACE_ISOLATION_FAILED",
+          "KERNEL_USER_SEPARATION_VIOLATION",
+          "WX_VIOLATION",
+          "ZEROIZATION_BYPASS_DETECTED",
+          "QUOTA_EXCEEDED",
+          "LINEAGE_BUDGET_OVERFLOW",
+          "DMA_IOMMU_UNENFORCED",
+          "GUARD_PAGE_OR_ASLR_MISSING",
+          "CONTAINMENT_RESERVE_BREACHED"
+        ]
+      },
+      "description": "Códigos explícitos de falha ou contenção; obrigatório e não vazio sempre que verdict != MAPPED_ALLOWED (AOS-I18 / AOS-MEM-I08)."
+    },
+    "evaluated_at_monotonic_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Instante monotônico em nanossegundos em que a política de memória foi avaliada."
+    },
+    "evidence_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico da evidência de avaliação de memória (AOS-I17)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "MAPPED_ALLOWED"
+          }
+        },
+        "required": [
+          "verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "address_space_isolation": {
+            "properties": {
+              "mmu_isolated": {
+                "const": true
+              },
+              "kernel_user_separated": {
+                "const": true
+              },
+              "kpti_smep_smap_enforced": {
+                "const": true
+              }
+            }
+          },
+          "page_protection": {
+            "properties": {
+              "wx_enforced": {
+                "const": true
+              },
+              "nx_bit_enforced": {
+                "const": true
+              },
+              "writable_and_executable_pages": {
+                "const": 0
+              },
+              "aslr_enabled": {
+                "const": true
+              },
+              "stack_guard_pages_enforced": {
+                "const": true
+              },
+              "authority_metadata_readonly": {
+                "const": true
+              }
+            }
+          },
+          "sanitization": {
+            "properties": {
+              "zero_on_free_enforced": {
+                "const": true
+              },
+              "zero_on_alloc_enforced": {
+                "const": true
+              }
+            }
+          },
+          "quota_enforcement": {
+            "properties": {
+              "lineage_budget_conserved": {
+                "const": true
+              },
+              "containment_reserve_protected": {
+                "const": true
+              }
+            }
+          },
+          "failure_codes": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "page_protection": {
+            "properties": {
+              "wx_enforced": {
+                "const": false
+              }
+            },
+            "required": [
+              "wx_enforced"
+            ]
+          }
+        },
+        "required": [
+          "page_protection"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "DENIED",
+              "CONTAINED",
+              "OOM_KILLED"
+            ]
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "page_protection": {
+            "properties": {
+              "writable_and_executable_pages": {
+                "minimum": 1
+              }
+            },
+            "required": [
+              "writable_and_executable_pages"
+            ]
+          }
+        },
+        "required": [
+          "page_protection"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "DENIED",
+              "CONTAINED",
+              "OOM_KILLED"
+            ]
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "sanitization": {
+            "properties": {
+              "zero_on_free_enforced": {
+                "const": false
+              }
+            },
+            "required": [
+              "zero_on_free_enforced"
+            ]
+          }
+        },
+        "required": [
+          "sanitization"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "DENIED",
+              "CONTAINED",
+              "OOM_KILLED"
+            ]
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "quota_enforcement": {
+            "properties": {
+              "lineage_budget_conserved": {
+                "const": false
+              }
+            },
+            "required": [
+              "lineage_budget_conserved"
+            ]
+          }
+        },
+        "required": [
+          "quota_enforcement"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "DENIED",
+              "CONTAINED",
+              "OOM_KILLED"
+            ]
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "quota_enforcement": {
+            "properties": {
+              "containment_reserve_protected": {
+                "const": false
+              }
+            },
+            "required": [
+              "containment_reserve_protected"
+            ]
+          }
+        },
+        "required": [
+          "quota_enforcement"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "DENIED",
+              "CONTAINED",
+              "OOM_KILLED"
+            ]
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "dma_protection": {
+            "properties": {
+              "dma_capable_mapping": {
+                "const": true
+              },
+              "iommu_isolation_enforced": {
+                "const": false
+              }
+            },
+            "required": [
+              "dma_capable_mapping",
+              "iommu_isolation_enforced"
+            ]
+          }
+        },
+        "required": [
+          "dma_protection"
+        ]
+      },
+      "then": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "DENIED",
+              "CONTAINED",
+              "OOM_KILLED"
+            ]
+          },
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "enum": [
+              "DENIED",
+              "CONTAINED",
+              "OOM_KILLED"
+            ]
+          }
+        },
+        "required": [
+          "verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "failure_codes": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

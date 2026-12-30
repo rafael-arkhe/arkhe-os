@@ -1,0 +1,664 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-PROC-001.schema.json",
+  "title": "AOS-PROC-001 — Contrato de Identidade, Isolamento e Ciclo de Vida de Processos (Gates G3–G4)",
+  "description": "Especificação normativa fechada (JSON Schema Draft 2020-12) do contrato AOS-PROC-001 entre Process Manager e Trust Layer (ARKHE-OS-ARCHITECTURE-v0.1 §2.4, §10.2, §12.2 e ARKHE-OS-KERNEL-THREAT-MODEL-v0.1 P3/P4). Formaliza os 13 estados fechados do ciclo de vida de processos, a tupla imutável process_start_identity contra reutilização de PID (AOS-FX-006), a conservação de orçamento por linhagem (B_descendentes <= B_linhagem), o bloqueio de herança de capacidades não delegáveis em fork (AOS-FX-005) e o isolamento fail-closed sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE.",
+  "x-aos-contract": {
+    "contract_id": "AOS-PROC-001",
+    "version": "0.1.0-draft",
+    "gate": "G3-G4",
+    "producer": "Process Manager",
+    "consumer": "Trust Layer",
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "future_microkernel_research": "seL4 (AOS-MICROKERNEL, pesquisa futura fora do v0.1)",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "promotion_requirement": "Promoção para VERIFIED_IN_SCOPE proibida apenas por schema; exige execução das suítes de isolamento, ProcessStartIdentity, linhagem e contenção nos Gates G3-G4 (domínio H2) e relatório de homologação válido (AOS-I20).",
+    "invariants": [
+      "K-I02",
+      "K-I03",
+      "K-I05",
+      "K-I06",
+      "K-I07",
+      "AOS-I17",
+      "AOS-I18",
+      "AOS-I20"
+    ],
+    "threats": [
+      "K-T13",
+      "K-T14",
+      "K-T15",
+      "K-T16",
+      "K-T17",
+      "AOS-T07",
+      "AOS-T08",
+      "AOS-T09"
+    ],
+    "fixtures": [
+      "AOS-FX-005",
+      "AOS-FX-006"
+    ],
+    "process_lifecycle_states": [
+      "CREATED",
+      "IDENTITY_BOUND",
+      "ISOLATED",
+      "READY",
+      "RUNNING",
+      "BLOCKED",
+      "SUSPENDED",
+      "FROZEN",
+      "CONTAINED",
+      "QUARANTINED",
+      "TERMINATING",
+      "EXITED",
+      "KILLED"
+    ],
+    "allowed_process_transitions": {
+      "CREATED": [
+        "IDENTITY_BOUND",
+        "CONTAINED",
+        "QUARANTINED",
+        "TERMINATING",
+        "KILLED"
+      ],
+      "IDENTITY_BOUND": [
+        "ISOLATED",
+        "CONTAINED",
+        "QUARANTINED",
+        "TERMINATING",
+        "KILLED"
+      ],
+      "ISOLATED": [
+        "READY",
+        "CONTAINED",
+        "QUARANTINED",
+        "TERMINATING",
+        "KILLED"
+      ],
+      "READY": [
+        "RUNNING",
+        "SUSPENDED",
+        "FROZEN",
+        "CONTAINED",
+        "QUARANTINED",
+        "TERMINATING",
+        "KILLED"
+      ],
+      "RUNNING": [
+        "READY",
+        "BLOCKED",
+        "SUSPENDED",
+        "FROZEN",
+        "CONTAINED",
+        "QUARANTINED",
+        "TERMINATING",
+        "EXITED",
+        "KILLED"
+      ],
+      "BLOCKED": [
+        "READY",
+        "SUSPENDED",
+        "FROZEN",
+        "CONTAINED",
+        "QUARANTINED",
+        "TERMINATING",
+        "KILLED"
+      ],
+      "SUSPENDED": [
+        "READY",
+        "FROZEN",
+        "CONTAINED",
+        "QUARANTINED",
+        "TERMINATING",
+        "KILLED"
+      ],
+      "FROZEN": [
+        "SUSPENDED",
+        "CONTAINED",
+        "QUARANTINED",
+        "TERMINATING",
+        "KILLED"
+      ],
+      "CONTAINED": [
+        "FROZEN",
+        "QUARANTINED",
+        "TERMINATING",
+        "KILLED"
+      ],
+      "QUARANTINED": [
+        "TERMINATING",
+        "KILLED"
+      ],
+      "TERMINATING": [
+        "EXITED",
+        "KILLED"
+      ],
+      "EXITED": [],
+      "KILLED": []
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "substrate",
+    "event_id",
+    "process_start_identity",
+    "principal_id",
+    "lineage",
+    "isolation_profile",
+    "resource_limits",
+    "from_state",
+    "to_state",
+    "containment_verdict",
+    "blocking_reasons",
+    "observed_at_monotonic_ns",
+    "evidence_digest"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.proc.lifecycle.v1",
+      "description": "Versão fechada do contrato de identidade e ciclo de vida de processos AOS-PROC-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-PROC-001",
+      "description": "Identificador normativo do contrato entre Process Manager e Trust Layer."
+    },
+    "substrate": {
+      "type": "string",
+      "const": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+      "description": "Substrato oficial obrigatório do perfil v0.1 (§2.4); seL4 permanece apenas como pesquisa futura (AOS-MICROKERNEL)."
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador único e imutável do evento de transição do ciclo de vida de processo."
+    },
+    "process_start_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Tupla imutável de identidade de início do processo (alinhada a AOS-AUTH-001 / AOS-FX-006 e K-T13) para impedir confusão por reutilização de PID.",
+      "required": [
+        "pid",
+        "start_time_ns",
+        "boot_id"
+      ],
+      "properties": {
+        "pid": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Identificador numérico do processo no namespace do kernel."
+        },
+        "start_time_ns": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Instante monotônico de criação do processo em nanossegundos."
+        },
+        "boot_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único do ciclo de boot (boot_instance_id) no qual o processo foi criado."
+        }
+      }
+    },
+    "principal_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identidade canônica do principal vinculado ao processo no Identity Registry (ATK-M01)."
+    },
+    "lineage": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Propagação imutável de linhagem em fork/exec, conservação de orçamento (B_descendentes <= B_linhagem) e bloqueio de herança indevida de capacidades (AOS-FX-005, K-T17).",
+      "required": [
+        "lineage_id",
+        "parent_process_start_identity",
+        "lineage_depth",
+        "lineage_budget_conserved",
+        "delegation_inherited",
+        "non_delegable_capabilities_stripped"
+      ],
+      "properties": {
+        "lineage_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador imutável da linhagem raiz do processo (D05 / K-I03)."
+        },
+        "parent_process_start_identity": {
+          "description": "Identidade de início do processo pai, ou null apenas para processo raiz (lineage_depth == 0).",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "pid",
+                "start_time_ns",
+                "boot_id"
+              ],
+              "properties": {
+                "pid": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "start_time_ns": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "boot_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": ".*\\S.*"
+                }
+              }
+            }
+          ]
+        },
+        "lineage_depth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Profundidade hierárquica do processo na árvore de linhagem."
+        },
+        "lineage_budget_conserved": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante normativa (ASI-I03 / K-I07): orçamento dos descendentes nunca excede o teto da linhagem (B_descendentes <= B_linhagem)."
+        },
+        "delegation_inherited": {
+          "type": "boolean",
+          "description": "Indica se capacidades explicitamente delegáveis foram atenuadas e transferidas ao filho."
+        },
+        "non_delegable_capabilities_stripped": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante fail-closed (AOS-FX-005): capacidades não delegáveis são obrigatoriamente removidas em fork/exec."
+        }
+      }
+    },
+    "isolation_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles obrigatórios de isolamento do processo sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE (K-I06, K-T14, K-T15).",
+      "required": [
+        "namespaces_isolated",
+        "cgroup_v2_enforced",
+        "seccomp_mode",
+        "lsm_enforced",
+        "landlock_enforced",
+        "cloexec_enforced",
+        "no_new_privs"
+      ],
+      "properties": {
+        "namespaces_isolated": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "PID",
+              "MOUNT",
+              "NET",
+              "IPC",
+              "UTS",
+              "USER",
+              "CGROUP"
+            ]
+          },
+          "description": "Lista fechada de namespaces Linux isolados aplicados ao processo."
+        },
+        "cgroup_v2_enforced": {
+          "type": "boolean",
+          "description": "Indica enforcement ativo de limites de recursos via cgroups v2."
+        },
+        "seccomp_mode": {
+          "type": "string",
+          "enum": [
+            "ENFORCING",
+            "KILL_PROCESS",
+            "DISABLED"
+          ],
+          "description": "Modo efetivo do filtro seccomp-bpf aplicado às syscalls do processo."
+        },
+        "lsm_enforced": {
+          "type": "boolean",
+          "description": "Indica enforcement ativo de LSM (SELinux/AppArmor) sobre o domínio do processo."
+        },
+        "landlock_enforced": {
+          "type": "boolean",
+          "description": "Indica enforcement ativo de restrição de acesso por Landlock."
+        },
+        "cloexec_enforced": {
+          "type": "boolean",
+          "description": "Confirma fechamento de descritores de arquivo (O_CLOEXEC) em exec contra vazamento de FDs (K-T15)."
+        },
+        "no_new_privs": {
+          "type": "boolean",
+          "description": "Indica bit PR_SET_NO_NEW_PRIVS ativo impedindo escalação de privilégio via setuid/capabilities."
+        }
+      }
+    },
+    "resource_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Cotas determinísticas aplicadas ao processo em cgroups v2 (Gate G4, K-T16).",
+      "required": [
+        "cpu_millicores_max",
+        "memory_max_bytes",
+        "pids_max",
+        "io_weight"
+      ],
+      "properties": {
+        "cpu_millicores_max": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Limite máximo de CPU em millicores."
+        },
+        "memory_max_bytes": {
+          "type": "integer",
+          "minimum": 4096,
+          "description": "Teto rígido de memória (memory.max em cgroups v2) em bytes."
+        },
+        "pids_max": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Número máximo de tarefas/processos filhos (mitiga fork bomb K-T16)."
+        },
+        "io_weight": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Peso relativo de I/O em cgroups v2 (1..10000)."
+        }
+      }
+    },
+    "from_state": {
+      "description": "Estado de origem na máquina fechada de 13 estados de processo, ou null apenas na criação inicial para CREATED.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "enum": [
+            "CREATED",
+            "IDENTITY_BOUND",
+            "ISOLATED",
+            "READY",
+            "RUNNING",
+            "BLOCKED",
+            "SUSPENDED",
+            "FROZEN",
+            "CONTAINED",
+            "QUARANTINED",
+            "TERMINATING",
+            "EXITED",
+            "KILLED"
+          ]
+        }
+      ]
+    },
+    "to_state": {
+      "type": "string",
+      "enum": [
+        "CREATED",
+        "IDENTITY_BOUND",
+        "ISOLATED",
+        "READY",
+        "RUNNING",
+        "BLOCKED",
+        "SUSPENDED",
+        "FROZEN",
+        "CONTAINED",
+        "QUARANTINED",
+        "TERMINATING",
+        "EXITED",
+        "KILLED"
+      ],
+      "description": "Estado alvo na máquina fechada de 13 estados de processo."
+    },
+    "containment_verdict": {
+      "type": "string",
+      "enum": [
+        "ALLOW",
+        "CONTAINED",
+        "QUARANTINED",
+        "TERMINATED",
+        "DENIED"
+      ],
+      "description": "Veredito fail-closed emitido pelo Process Manager / Containment Manager (ATK-M09/M10)."
+    },
+    "blocking_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": ".*\\S.*"
+      },
+      "description": "Motivos explícitos de contenção, quarentena, término ou negação; obrigatório e não vazio sempre que containment_verdict != ALLOW (AOS-I18)."
+    },
+    "observed_at_monotonic_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Instante monotônico em nanossegundos em que a transição de estado foi registrada."
+    },
+    "evidence_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico da evidência do evento de processo (AOS-I17)."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "READY",
+              "RUNNING"
+            ]
+          }
+        },
+        "required": [
+          "to_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "isolation_profile": {
+            "properties": {
+              "cgroup_v2_enforced": {
+                "const": true
+              },
+              "seccomp_mode": {
+                "enum": [
+                  "ENFORCING",
+                  "KILL_PROCESS"
+                ]
+              },
+              "lsm_enforced": {
+                "const": true
+              },
+              "landlock_enforced": {
+                "const": true
+              },
+              "cloexec_enforced": {
+                "const": true
+              },
+              "no_new_privs": {
+                "const": true
+              }
+            }
+          },
+          "containment_verdict": {
+            "const": "ALLOW"
+          },
+          "blocking_reasons": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "const": "CREATED"
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "IDENTITY_BOUND",
+              "CONTAINED",
+              "QUARANTINED",
+              "TERMINATING",
+              "KILLED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "enum": [
+              "CONTAINED",
+              "QUARANTINED"
+            ]
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "FROZEN",
+              "CONTAINED",
+              "QUARANTINED",
+              "TERMINATING",
+              "KILLED"
+            ]
+          },
+          "containment_verdict": {
+            "enum": [
+              "CONTAINED",
+              "QUARANTINED",
+              "TERMINATED",
+              "DENIED"
+            ]
+          },
+          "blocking_reasons": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "from_state": {
+            "enum": [
+              "EXITED",
+              "KILLED"
+            ]
+          }
+        },
+        "required": [
+          "from_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "to_state": {
+            "enum": [
+              "EXITED",
+              "KILLED"
+            ]
+          },
+          "containment_verdict": {
+            "const": "DENIED"
+          },
+          "blocking_reasons": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "containment_verdict": {
+            "enum": [
+              "CONTAINED",
+              "QUARANTINED",
+              "TERMINATED",
+              "DENIED"
+            ]
+          }
+        },
+        "required": [
+          "containment_verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "blocking_reasons": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "isolation_profile": {
+            "properties": {
+              "seccomp_mode": {
+                "const": "DISABLED"
+              }
+            },
+            "required": [
+              "seccomp_mode"
+            ]
+          }
+        },
+        "required": [
+          "isolation_profile"
+        ]
+      },
+      "then": {
+        "properties": {
+          "containment_verdict": {
+            "enum": [
+              "CONTAINED",
+              "QUARANTINED",
+              "TERMINATED",
+              "DENIED"
+            ]
+          },
+          "blocking_reasons": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ]
+}

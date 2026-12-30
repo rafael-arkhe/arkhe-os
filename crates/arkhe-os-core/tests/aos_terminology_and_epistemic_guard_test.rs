@@ -1780,6 +1780,7 @@ const REQUIRED_C14N_BLOCKERS: &[&str] = &[
 fn validate_ucf_baseline_status_and_schema(
     status: &serde_json::Value,
     schema: &serde_json::Value,
+    profile: &serde_json::Value,
 ) -> Result<(), String> {
     // Verifica que o schema v0.2 preserva os reparos da auditoria estática
     if schema.get("$id").and_then(serde_json::Value::as_str)
@@ -1819,19 +1820,82 @@ fn validate_ucf_baseline_status_and_schema(
         }
     }
 
+    // Reconciliação exata de C14N-B01..B12 entre AOS-UCF-BASELINE-STATUS.json e AOS-JSON-C14N-1-PROFILE.json
     let blockers = status
         .get("c14n_blockers")
         .and_then(serde_json::Value::as_object)
         .ok_or_else(|| "UCF baseline: c14n_blockers ausente".to_string())?;
+    let profile_blockers = profile
+        .get("blockers_status")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "AOS-JSON-C14N-1-PROFILE: blockers_status ausente".to_string())?;
     let mut all_c14n_closed = true;
     for blocker in REQUIRED_C14N_BLOCKERS {
         let state = blockers
             .get(*blocker)
             .and_then(serde_json::Value::as_str)
             .ok_or_else(|| format!("UCF baseline: bloqueio '{blocker}' ausente"))?;
-        if state != "CLOSED" {
+        let profile_state = profile_blockers
+            .get(*blocker)
+            .and_then(|entry| entry.get("status"))
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| {
+                format!("AOS-JSON-C14N-1-PROFILE: blockers_status.{blocker}.status ausente")
+            })?;
+        if state != profile_state {
+            return Err(format!(
+                "divergência de reconciliação em '{blocker}': AOS-UCF-BASELINE-STATUS='{state}' != AOS-JSON-C14N-1-PROFILE='{profile_state}'"
+            ));
+        }
+        if state != "CLOSED" && state != "CLOSED_VERIFIED" {
             all_c14n_closed = false;
         }
+    }
+
+    // Contrato de saída JSON determinística do verificador cross-implementation S0–S9
+    let verifier = status
+        .get("cross_implementation_verifier")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: cross_implementation_verifier ausente".to_string())?;
+    if verifier
+        .get("s0_s9_verifier_script")
+        .and_then(serde_json::Value::as_str)
+        != Some("tools/scripts/verify_aos_ucf_s0_s9.py")
+    {
+        return Err(
+            "UCF baseline: cross_implementation_verifier.s0_s9_verifier_script divergente"
+                .to_string(),
+        );
+    }
+    let output_contract = verifier
+        .get("deterministic_output_contract")
+        .and_then(serde_json::Value::as_object)
+        .ok_or_else(|| "UCF baseline: deterministic_output_contract ausente".to_string())?;
+    let required_fields: Vec<&str> = output_contract
+        .get("required_fields")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| {
+            "UCF baseline: deterministic_output_contract.required_fields ausente".to_string()
+        })?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if required_fields != vec!["stage", "code", "decision", "canonical_sha256"] {
+        return Err(format!(
+            "UCF baseline: deterministic_output_contract.required_fields inválido: {required_fields:?}"
+        ));
+    }
+    let decisions: Vec<&str> = output_contract
+        .get("decisions")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "UCF baseline: deterministic_output_contract.decisions ausente".to_string())?
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    if decisions != vec!["ALLOW", "REJECT", "INDETERMINATE"] {
+        return Err(format!(
+            "UCF baseline: deterministic_output_contract.decisions inválido: {decisions:?}"
+        ));
     }
 
     let s0_s9_closed = status
@@ -1908,6 +1972,7 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     let root = repo_root();
     let status_path = root.join("docs/contracts/AOS-UCF-BASELINE-STATUS.json");
     let schema_path = root.join("docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json");
+    let profile_path = root.join("docs/contracts/AOS-JSON-C14N-1-PROFILE.json");
 
     let status: serde_json::Value = serde_json::from_str(
         &fs::read_to_string(&status_path)
@@ -1921,14 +1986,21 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     )
     .expect("AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json deve ser JSON válido");
 
-    validate_ucf_baseline_status_and_schema(&status, &schema)
-        .expect("baseline UCF v0.2 deve manter portões epistêmicos fail-closed antes de S9/C14N");
+    let profile: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&profile_path)
+            .unwrap_or_else(|err| panic!("falha ao ler {}: {err}", profile_path.display())),
+    )
+    .expect("AOS-JSON-C14N-1-PROFILE.json deve ser JSON válido");
+
+    validate_ucf_baseline_status_and_schema(&status, &schema, &profile).expect(
+        "baseline UCF v0.2 deve reconciliar C14N-B01..B12 com o perfil e manter portões epistêmicos fail-closed antes de S9/C14N",
+    );
 
     // Negativo 1: promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar
     let mut forged_impl = status.clone();
     forged_impl["gates"]["implementation"] = serde_json::json!("IMPLEMENTATION_AUTHORIZED");
     assert!(
-        validate_ucf_baseline_status_and_schema(&forged_impl, &schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&forged_impl, &schema, &profile).is_err(),
         "promoção indevida de IMPLEMENTATION_NOT_AUTHORIZED deve falhar"
     );
 
@@ -1937,19 +2009,35 @@ fn ucf_epistemic_gates_remain_fail_closed_before_s9() {
     forged_fixtures["gates"]["fixture_generation"] =
         serde_json::json!("FIXTURE_GENERATION_AUTHORIZED");
     assert!(
-        validate_ucf_baseline_status_and_schema(&forged_fixtures, &schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&forged_fixtures, &schema, &profile).is_err(),
         "promoção indevida de FIXTURE_GENERATION_NOT_AUTHORIZED deve falhar"
     );
 
     // Negativo 3: remoção da classificação set de evidence_refs deve falhar
-    let mut broken_schema = schema;
+    let mut broken_schema = schema.clone();
     broken_schema["$defs"]["identityProfile"]["properties"]["evidence_refs"]
         .as_object_mut()
         .unwrap()
         .remove("x-arkhe-array-semantics");
     assert!(
-        validate_ucf_baseline_status_and_schema(&status, &broken_schema).is_err(),
+        validate_ucf_baseline_status_and_schema(&status, &broken_schema, &profile).is_err(),
         "remoção da classificação set de identityProfile.evidence_refs deve falhar"
+    );
+
+    // Negativo 4: divergência em C14N-B01..B12 entre AOS-UCF-BASELINE-STATUS.json e AOS-JSON-C14N-1-PROFILE.json deve falhar
+    let mut drifted_blocker = status.clone();
+    drifted_blocker["c14n_blockers"]["C14N-B01"] = serde_json::json!("OPEN");
+    let err_drift = validate_ucf_baseline_status_and_schema(&drifted_blocker, &schema, &profile)
+        .expect_err("divergência em C14N-B01 entre baseline e perfil deve falhar fail-closed");
+    assert!(err_drift.contains("C14N-B01"));
+
+    // Negativo 5: remoção de campo obrigatório do contrato determinístico S0–S9 deve falhar
+    let mut broken_contract = status;
+    broken_contract["cross_implementation_verifier"]["deterministic_output_contract"]
+        ["required_fields"] = serde_json::json!(["stage", "code", "decision"]);
+    assert!(
+        validate_ucf_baseline_status_and_schema(&broken_contract, &schema, &profile).is_err(),
+        "contrato determinístico S0–S9 sem canonical_sha256 deve falhar fail-closed"
     );
 }
 

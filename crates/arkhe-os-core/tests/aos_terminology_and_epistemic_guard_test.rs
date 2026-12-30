@@ -4890,6 +4890,14 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
     let auth_schema = load_contract_schema("docs/contracts/AOS-AUTH-001.schema.json");
     let effect_schema = load_contract_schema("docs/contracts/AOS-EFFECT-001.schema.json");
     let recovery_schema = load_contract_schema("docs/contracts/AOS-RECOVERY-001.schema.json");
+    let identity_lineage_schema =
+        load_contract_schema("docs/contracts/AGI-GO-IDENTITY-LINEAGE-001.schema.json");
+    let durable_v01_schema =
+        load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
+    let resource_v01_schema =
+        load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json");
+    let resource_v02_schema =
+        load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json");
 
     // 1. Metadados Draft 2020-12, trava epistêmica e fechamento recursivo de objetos.
     assert_eq!(
@@ -4937,6 +4945,22 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         Some(true)
     );
     assert_all_object_nodes_closed(&schema, "AGI-GO-DURABLE-EXECUTION-001-v0.2");
+
+    // 1.1 Cadeia explícita v0.1 -> v0.2 anotada via x-superseded-by nos dois schemas v0.1.
+    assert_eq!(
+        durable_v01_schema
+            .get("x-superseded-by")
+            .and_then(Value::as_str),
+        schema.get("$id").and_then(Value::as_str),
+        "AGI-GO-DURABLE-EXECUTION-001 v0.1 deve declarar x-superseded-by apontando para o $id de v0.2"
+    );
+    assert_eq!(
+        resource_v01_schema
+            .get("x-superseded-by")
+            .and_then(Value::as_str),
+        resource_v02_schema.get("$id").and_then(Value::as_str),
+        "AGI-GO-RESOURCE-GOVERNANCE-001 v0.1 deve declarar x-superseded-by apontando para o $id de v0.2"
+    );
 
     // 2. Paridade exata de immutable_contract_refs com os $id canônicos publicados.
     let expected_auth_id = auth_schema["$id"]
@@ -4993,6 +5017,27 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         "envelope mínimo deve exigir exatamente 14 campos obrigatórios"
     );
 
+    const EXPECTED_CANONICAL_LOGICAL_CONTRACTS: [&str; 18] = [
+        "AGENT_CREATE",
+        "AGENT_REGISTER",
+        "MODEL_CHANGE_PROPOSAL",
+        "MODEL_PROMOTION_DECISION",
+        "TASK_SUBMIT",
+        "TASK_DISPATCH",
+        "TASK_HEARTBEAT",
+        "TASK_CHECKPOINT",
+        "TASK_CANCEL_REQUEST",
+        "TASK_COMPLETE",
+        "AUTHORITY_EVALUATE",
+        "AUTHORITY_REVOKE",
+        "EXTERNAL_OP_INTENT",
+        "EXTERNAL_OP_DISPATCH",
+        "EXTERNAL_OP_STATUS_QUERY",
+        "EXTERNAL_OP_OUTCOME_REPORT",
+        "RECOVERY_RECONCILE",
+        "REPRODUCTION_PACKAGE",
+    ];
+
     let logical_contracts: Vec<&str> = schema
         .pointer("/properties/envelope/properties/logical_contract/enum")
         .and_then(Value::as_array)
@@ -5005,11 +5050,42 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         18,
         "devem existir exatamente 18 contratos lógicos"
     );
-    assert_eq!(logical_contracts.first().copied(), Some("AGENT_CREATE"));
     assert_eq!(
-        logical_contracts.last().copied(),
-        Some("REPRODUCTION_PACKAGE")
+        logical_contracts,
+        EXPECTED_CANONICAL_LOGICAL_CONTRACTS,
+        "envelope.properties.logical_contract.enum deve coincidir exatamente com os 18 contratos lógicos canônicos (AGENT_CREATE..REPRODUCTION_PACKAGE)"
     );
+
+    let state_model_logical_contracts: Vec<&str> = schema
+        .pointer("/x-state-models/logical_contracts")
+        .and_then(Value::as_array)
+        .expect("x-state-models.logical_contracts deve existir")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        state_model_logical_contracts,
+        logical_contracts,
+        "x-state-models.logical_contracts deve estar em paridade 1-para-1 com envelope.properties.logical_contract.enum"
+    );
+
+    let identity_lineage_contracts: Vec<&str> = identity_lineage_schema
+        .pointer("/properties/logical_contract/enum")
+        .and_then(Value::as_array)
+        .expect("AGI-GO-IDENTITY-LINEAGE-001 deve declarar properties.logical_contract.enum")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(
+        !identity_lineage_contracts.is_empty(),
+        "AGI-GO-IDENTITY-LINEAGE-001 deve declarar contratos lógicos não vazios"
+    );
+    for identity_contract in &identity_lineage_contracts {
+        assert!(
+            logical_contracts.contains(identity_contract),
+            "contrato lógico '{identity_contract}' de AGI-GO-IDENTITY-LINEAGE-001 deve constar em AGI-GO-DURABLE-EXECUTION-001-v0.2"
+        );
+    }
 
     let failure_states = schema
         .pointer("/properties/failure_model/properties/state/enum")
@@ -5181,18 +5257,27 @@ fn test_agi_go_durable_execution_001_fail_closed_contract() {
         "acknowledged_equals_completed: true deve ser rejeitado fail-closed"
     );
 
-    // (5) Contrato lógico fora da lista de 18.
-    let mut unknown_contract = valid_agi_go_durable_execution_001_payload();
-    unknown_contract["envelope"]["logical_contract"] = json!("UNREGISTERED_EXEC_OP");
-    assert!(
-        validate_against_schema(
-            &schema,
-            &unknown_contract,
-            "AGI-GO-DURABLE-EXECUTION-001-v0.2:unknown_logical_contract"
-        )
-        .is_err(),
-        "contrato lógico fora da lista fechada de 18 deve ser rejeitado fail-closed"
-    );
+    // (5) Contrato lógico fora da lista canônica fechada de 18 (incluindo nomes legados removidos).
+    for non_canonical_contract in [
+        "UNREGISTERED_EXEC_OP",
+        "AGENT_UPDATE",
+        "AGENT_SUSPEND",
+        "AGENT_TERMINATE",
+    ] {
+        let mut unknown_contract = valid_agi_go_durable_execution_001_payload();
+        unknown_contract["envelope"]["logical_contract"] = json!(non_canonical_contract);
+        assert!(
+            validate_against_schema(
+                &schema,
+                &unknown_contract,
+                &format!(
+                    "AGI-GO-DURABLE-EXECUTION-001-v0.2:unknown_logical_contract:{non_canonical_contract}"
+                ),
+            )
+            .is_err(),
+            "contrato lógico fora da lista canônica fechada de 18 ('{non_canonical_contract}') deve ser rejeitado fail-closed"
+        );
+    }
 
     // (6) Campo desconhecido (raiz e subobjeto envelope).
     let mut extra_root_field = valid_agi_go_durable_execution_001_payload();

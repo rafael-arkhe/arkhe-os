@@ -1,0 +1,63 @@
+{
+  "contract_id": "AOS-UCF-ADAPTER-MANIFEST-SCHEMA-v0.2",
+  "schema_path": "docs/contracts/AOS-UCF-ADAPTER-MANIFEST-v0.2.schema.json",
+  "schema_id": "https://arkhe.computer/schemas/aos/ucf-adapter-manifest-v0.2.schema.json",
+  "canonicalization_profile": "AOS-JSON-C14N-1",
+  "contract_version": "0.1.0",
+  "status": "SCHEMA_RECONCILED_DRAFT",
+  "epistemic_flags": [
+    "STRUCTURAL_SCHEMA_SPECIFIED",
+    "ARRAY_SEMANTICS_RECONCILED",
+    "EXTENSION_REGISTRY_BINDING_SPECIFIED",
+    "CRYPTOGRAPHIC_PROFILE_NAMES_RECONCILED",
+    "SEMANTIC_VALIDATOR_REQUIRED",
+    "CANONICALIZATION_PROFILE_REFERENCE_PINNED",
+    "FIXTURES_NOT_GENERATED",
+    "CROSS_IMPLEMENTATION_CONFORMANCE_NOT_ESTABLISHED",
+    "FIXTURE_GENERATION_NOT_AUTHORIZED",
+    "IMPLEMENTATION_NOT_AUTHORIZED",
+    "FREEZE_NOT_AUTHORIZED"
+  ],
+  "gates": {
+    "fixture_generation": "FIXTURE_GENERATION_NOT_AUTHORIZED",
+    "implementation": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze": "FREEZE_NOT_AUTHORIZED"
+  },
+  "audit_fixes_applied": {
+    "c14n_b02_identity_profile_evidence_refs": "CLASSIFIED_AS_SET_UTF16_JCS",
+    "canonical_schema_id": "https://arkhe.computer/schemas/aos/ucf-adapter-manifest-v0.2.schema.json",
+    "format_assertion_vocabulary": "REQUIRED_WITH_STRICT_CALENDAR",
+    "extension_envelope_data_policy": "FAIL_CLOSED_WITHOUT_ACTIVE_EXTENSION_REGISTRY"
+  },
+  "validation_stages": {
+    "S0": { "name": "Strict Parser", "coverage": "S0", "status": "LOCAL_SUITE_ONLY_NOT_CROSS_IMPL_VERIFIED" },
+    "S1": { "name": "Schema Meta-Validation", "coverage": "META-001..012", "status": "LOCAL_SUITE_ONLY_NOT_CROSS_IMPL_VERIFIED" },
+    "S2": { "name": "Structural Validation", "coverage": "STR-001..028", "status": "LOCAL_SUITE_ONLY_NOT_CROSS_IMPL_VERIFIED" },
+    "S3": { "name": "Catalog Integrity", "coverage": "SEM-001..008", "status": "LOCAL_SUITE_ONLY_NOT_CROSS_IMPL_VERIFIED" },
+    "S4": { "name": "Reference Resolution", "coverage": "SEM-009..020", "status": "LOCAL_SUITE_ONLY_NOT_CROSS_IMPL_VERIFIED" },
+    "S5": { "name": "Semantic Validation", "coverage": "SEM-021..034", "status": "LOCAL_SUITE_ONLY_NOT_CROSS_IMPL_VERIFIED" },
+    "S6": { "name": "Array Validation", "coverage": "ARR-001..016", "status": "LOCAL_SUITE_ONLY_NOT_CROSS_IMPL_VERIFIED" },
+    "S7": { "name": "Extension Validation", "coverage": "EXT-001..012", "status": "LOCAL_SUITE_ONLY_NOT_CROSS_IMPL_VERIFIED" },
+    "S8": { "name": "Crypto Profile Validation", "coverage": "CRY-001..012", "status": "LOCAL_SUITE_ONLY_NOT_CROSS_IMPL_VERIFIED" },
+    "S9": { "name": "Canonicalization Eligibility & Determinism", "coverage": "EPI-001..007, DET-001..010", "status": "LOCAL_SUITE_ONLY_NOT_CROSS_IMPL_VERIFIED" }
+  },
+  "c14n_blockers": {
+    "C14N-B01": "OPEN",
+    "C14N-B02": "RECONCILED_IN_SCHEMA_PENDING_CROSS_IMPL",
+    "C14N-B03": "OPEN",
+    "C14N-B04": "OPEN",
+    "C14N-B05": "OPEN",
+    "C14N-B06": "OPEN",
+    "C14N-B07": "OPEN",
+    "C14N-B08": "OPEN",
+    "C14N-B09": "OPEN",
+    "C14N-B10": "OPEN",
+    "C14N-B11": "OPEN",
+    "C14N-B12": "OPEN"
+  },
+  "closure": {
+    "s0_s9_cross_implementation_closed": false,
+    "c14n_b01_b12_closed": false,
+    "homologation_report_path": null
+  }
+}

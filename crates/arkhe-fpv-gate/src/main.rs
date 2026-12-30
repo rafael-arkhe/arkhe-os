@@ -29,6 +29,36 @@ enum Commands {
         #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
         format: OutputFormat,
     },
+    /// Audita backups `Betaflight diff all` e perfis `EdgeTX`/`ExpressLRS` sob perfil F0.1.
+    AuditFlight {
+        /// Caminho para o arquivo de backup `Betaflight diff all`.
+        #[arg(long)]
+        diff: Option<PathBuf>,
+        /// Caminho para o arquivo JSON do perfil `EdgeTX`/`ExpressLRS`.
+        #[arg(long)]
+        radio: Option<PathBuf>,
+        /// Confirma explicitamente (`true`/`false`) o teste de failsafe em bancada sem hélices.
+        #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+        props_off_failsafe_verified: Option<bool>,
+        /// Desabilita a exigência de `dshot_bidir = ON` para ESCs sem suporte bidirecional.
+        #[arg(long, default_value_t = false)]
+        no_dshot_bidir_support: bool,
+        /// Caminho opcional para arquivo JSON contendo `BetaflightDiffPolicy`.
+        #[arg(long)]
+        bf_policy: Option<PathBuf>,
+        /// Caminho opcional para arquivo JSON contendo `ElrsRadioPolicy`.
+        #[arg(long)]
+        elrs_policy: Option<PathBuf>,
+        /// Executa apenas o parsing estrito do backup `Betaflight diff all` e emite JSON.
+        #[arg(long, default_value_t = false)]
+        parse_diff_only: bool,
+        /// Executa apenas o parsing estrito F0.1 do perfil JSON `EdgeTX`/`ExpressLRS` e emite JSON.
+        #[arg(long, default_value_t = false)]
+        parse_radio_only: bool,
+        /// Formato de saída do relatório (`json` ou `text`).
+        #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
+        format: OutputFormat,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -92,5 +122,9 @@ fn main() -> ExitCode {
                 ExitCode::from(1)
             }
         },
+        Commands::AuditFlight { .. } => {
+            eprintln!("FAIL_CLOSED: subcomando audit-flight ainda não conectado à implementação");
+            ExitCode::from(1)
+        }
     }
 }

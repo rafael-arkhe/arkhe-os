@@ -5,6 +5,9 @@
 //! inteira determinística (mV, g, KV, razão empuxo-peso em milésimos), rejeitando
 //! campos desconhecidos, chaves JSON duplicadas, strings fora de NFC e ponto flutuante.
 
+use std::collections::BTreeMap;
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -991,4 +994,338 @@ fn evaluate_stage_8(manifest: &FpvBuildManifest, violations: &mut Vec<GateViolat
             "Etapa 8 bloqueada (fail-closed): uma ou mais etapas anteriores (1–7) foram reprovadas.",
         );
     }
+}
+
+// ============================================================================
+// Contratos públicos de auditoria Betaflight `diff all` & EdgeTX/ExpressLRS
+// ============================================================================
+
+/// Constantes normativas para diretivas `Betaflight diff all`.
+pub const BETAFLIGHT_SERIAL_RX_FUNCTION_BIT: i64 = 64;
+pub const BETAFLIGHT_MODE_ARM_ID: i64 = 0;
+pub const BETAFLIGHT_MODE_ANGLE_ID: i64 = 1;
+pub const BETAFLIGHT_AUX1_CHANNEL_INDEX: i64 = 0;
+pub const BETAFLIGHT_AUX_MIN_US: i64 = 900;
+pub const BETAFLIGHT_AUX_MAX_US: i64 = 2_100;
+
+/// Códigos de erro *fail-closed* para parsing estrito F0.1 de Betaflight e EdgeTX/ExpressLRS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AuditErrorCode {
+    /// Linha ou diretiva malformada no backup `Betaflight diff all` (ou violação F0.1).
+    BfParseError,
+    /// Chave JSON duplicada ou colisão *case-insensitive* no perfil `EdgeTX`/`ExpressLRS`.
+    ElrsDuplicateKey,
+    /// Violação de parsing estrito F0.1 no perfil JSON `EdgeTX`/`ExpressLRS` (BOM, float, não-NFC, campo desconhecido).
+    ElrsStrictParseError,
+    /// Erro de leitura de arquivo de entrada em disco.
+    IoError,
+}
+
+impl AuditErrorCode {
+    /// Retorna o identificador canônico em `SCREAMING_SNAKE_CASE`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::BfParseError => "BF_PARSE_ERROR",
+            Self::ElrsDuplicateKey => "ELRS_DUPLICATE_KEY",
+            Self::ElrsStrictParseError => "ELRS_STRICT_PARSE_ERROR",
+            Self::IoError => "IO_ERROR",
+        }
+    }
+}
+
+impl fmt::Display for AuditErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Erro estruturado *fail-closed* emitido durante o parsing ou auditoria de voo.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("FAIL_CLOSED [{code}]: {message}")]
+pub struct FlightAuditError {
+    pub code: AuditErrorCode,
+    pub message: String,
+}
+
+impl FlightAuditError {
+    /// Cria um novo erro estruturado com código normativo e mensagem em `pt-BR`.
+    #[must_use]
+    pub fn new(code: AuditErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+/// Severidade de cada achado determinístico emitido pelo auditor de voo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AuditSeverity {
+    Error,
+    Warning,
+}
+
+/// Achado individual determinístico produzido durante a auditoria de voo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuditFinding {
+    pub rule_id: String,
+    pub scope: String,
+    pub severity: AuditSeverity,
+    pub message: String,
+    pub expected: String,
+    pub observed: String,
+}
+
+/// Política normativa para auditoria de backups `Betaflight diff all` (Etapa 5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BetaflightDiffPolicy {
+    #[serde(default = "default_true")]
+    pub require_rx_serial_feature: bool,
+    #[serde(default = "default_true")]
+    pub require_serial_rx_uart: bool,
+    #[serde(default = "default_serialrx_provider")]
+    pub expected_serialrx_provider: String,
+    #[serde(default = "default_motor_pwm_protocol")]
+    pub expected_motor_pwm_protocol: String,
+    #[serde(default = "default_true")]
+    pub require_dshot_bidir: bool,
+    #[serde(default = "default_true")]
+    pub dshot_bidir_supported: bool,
+    #[serde(default = "default_channel_map")]
+    pub expected_channel_map: String,
+    #[serde(default = "default_true")]
+    pub require_arm_on_aux1: bool,
+    #[serde(default = "default_true")]
+    pub require_angle_mode: bool,
+    #[serde(default = "default_failsafe_procedure")]
+    pub expected_failsafe_procedure: String,
+    #[serde(default = "default_true")]
+    pub require_props_off_failsafe_test: bool,
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+fn default_serialrx_provider() -> String {
+    "CRSF".to_string()
+}
+
+fn default_motor_pwm_protocol() -> String {
+    "DSHOT600".to_string()
+}
+
+fn default_channel_map() -> String {
+    "AETR1234".to_string()
+}
+
+fn default_failsafe_procedure() -> String {
+    "DROP".to_string()
+}
+
+impl Default for BetaflightDiffPolicy {
+    fn default() -> Self {
+        Self {
+            require_rx_serial_feature: true,
+            require_serial_rx_uart: true,
+            expected_serialrx_provider: default_serialrx_provider(),
+            expected_motor_pwm_protocol: default_motor_pwm_protocol(),
+            require_dshot_bidir: true,
+            dshot_bidir_supported: true,
+            expected_channel_map: default_channel_map(),
+            require_arm_on_aux1: true,
+            require_angle_mode: true,
+            expected_failsafe_procedure: default_failsafe_procedure(),
+            require_props_off_failsafe_test: true,
+        }
+    }
+}
+
+/// Política normativa para auditoria de perfis `EdgeTX`/`ExpressLRS` (Etapa 6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ElrsRadioPolicy {
+    #[serde(default = "default_internal_rf")]
+    pub expected_internal_rf: String,
+    #[serde(default = "default_channel_order")]
+    pub expected_channel_order: String,
+    #[serde(default = "default_true")]
+    pub require_matching_major_version: bool,
+    #[serde(default = "default_true")]
+    pub require_binding_phrase: bool,
+    #[serde(default = "default_min_packet_rate_hz")]
+    pub min_packet_rate_hz: i64,
+    #[serde(default = "default_max_packet_rate_hz")]
+    pub max_packet_rate_hz: i64,
+    #[serde(default = "default_true")]
+    pub require_aux1_all_packets: bool,
+}
+
+fn default_internal_rf() -> String {
+    "CRSF".to_string()
+}
+
+fn default_channel_order() -> String {
+    "AETR".to_string()
+}
+
+const fn default_min_packet_rate_hz() -> i64 {
+    50
+}
+
+const fn default_max_packet_rate_hz() -> i64 {
+    1_000
+}
+
+impl Default for ElrsRadioPolicy {
+    fn default() -> Self {
+        Self {
+            expected_internal_rf: default_internal_rf(),
+            expected_channel_order: default_channel_order(),
+            require_matching_major_version: true,
+            require_binding_phrase: true,
+            min_packet_rate_hz: default_min_packet_rate_hz(),
+            max_packet_rate_hz: default_max_packet_rate_hz(),
+            require_aux1_all_packets: true,
+        }
+    }
+}
+
+/// Entrada de porta serial extraída da diretiva `serial` do Betaflight (*last-write-wins* por `uart_id`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SerialPortConfig {
+    pub uart_id: i64,
+    pub function_mask: i64,
+    pub msp_baud: i64,
+    pub gps_baud: i64,
+    pub telemetry_baud: i64,
+    pub blackbox_baud: i64,
+}
+
+impl SerialPortConfig {
+    /// Retorna `true` se o bit de Serial RX (`64`) estiver habilitado.
+    #[must_use]
+    pub const fn has_serial_rx(self) -> bool {
+        (self.function_mask & BETAFLIGHT_SERIAL_RX_FUNCTION_BIT) != 0
+    }
+}
+
+/// Regra de modo auxiliar extraída da diretiva `aux` do Betaflight (*last-write-wins* por `slot_index`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuxRule {
+    pub slot_index: i64,
+    pub mode_id: i64,
+    pub aux_channel: i64,
+    pub range_start: i64,
+    pub range_end: i64,
+}
+
+impl AuxRule {
+    /// Retorna `true` se a faixa PWM for válida e não vazia (`900 <= start < end <= 2100`).
+    #[must_use]
+    pub const fn is_active(self) -> bool {
+        self.range_start >= BETAFLIGHT_AUX_MIN_US
+            && self.range_start < self.range_end
+            && self.range_end <= BETAFLIGHT_AUX_MAX_US
+    }
+}
+
+/// Representação determinística e imutável de um backup `Betaflight diff all`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParsedBetaflightDiff {
+    pub features_enabled: Vec<String>,
+    pub features_disabled: Vec<String>,
+    pub serial_ports: Vec<SerialPortConfig>,
+    pub channel_map: Option<String>,
+    pub aux_rules: Vec<AuxRule>,
+    pub settings: BTreeMap<String, String>,
+    pub props_off_failsafe_marker: bool,
+}
+
+/// Contrato de entrada para auditoria de um backup `Betaflight diff all` (Etapa 5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BetaflightAuditInput {
+    pub diff_text: String,
+    #[serde(default)]
+    pub policy: BetaflightDiffPolicy,
+    #[serde(default)]
+    pub props_off_failsafe_verified: Option<bool>,
+}
+
+/// Contrato de entrada sanitizado para perfil `EdgeTX`/`ExpressLRS` (Etapa 6) sem segredos em texto claro.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ElrsProfileInput {
+    #[serde(default)]
+    pub internal_rf: Option<String>,
+    #[serde(default)]
+    pub channel_order: Option<String>,
+    #[serde(default)]
+    pub tx_version: Option<String>,
+    #[serde(default)]
+    pub rx_version: Option<String>,
+    #[serde(default)]
+    pub binding_phrase_sha256: Option<String>,
+    #[serde(default)]
+    pub binding_phrase_configured: bool,
+    #[serde(default)]
+    pub packet_rate_hz: Option<i64>,
+    #[serde(default)]
+    pub aux1_in_all_packets: Option<bool>,
+    #[serde(default)]
+    pub plaintext_secret_detected: bool,
+}
+
+/// Resumo determinístico da auditoria Betaflight (Etapa 5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BetaflightSummary {
+    pub rx_serial_enabled: bool,
+    pub serial_rx_uarts: Vec<i64>,
+    pub serialrx_provider: Option<String>,
+    pub motor_pwm_protocol: Option<String>,
+    pub dshot_bidir: Option<String>,
+    pub channel_map: Option<String>,
+    pub arm_on_aux1: bool,
+    pub angle_mode_configured: bool,
+    pub failsafe_procedure: Option<String>,
+    pub props_off_failsafe_verified: bool,
+}
+
+/// Resumo determinístico da auditoria EdgeTX/ExpressLRS (Etapa 6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ElrsSummary {
+    pub internal_rf: Option<String>,
+    pub channel_order: Option<String>,
+    pub tx_version: Option<String>,
+    pub rx_version: Option<String>,
+    pub major_version_match: bool,
+    pub binding_phrase_configured: bool,
+    pub binding_phrase_hash_valid: bool,
+    pub plaintext_secret_detected: bool,
+    pub packet_rate_hz: Option<i64>,
+    pub aux1_in_all_packets: Option<bool>,
+}
+
+/// Resultado consolidado da auditoria determinística de voo e enlace de rádio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlightConfigAuditResult {
+    pub passed: bool,
+    pub error_count: usize,
+    pub warning_count: usize,
+    pub failed_rule_ids: Vec<String>,
+    pub findings: Vec<AuditFinding>,
+    pub betaflight_summary: BetaflightSummary,
+    pub elrs_summary: ElrsSummary,
 }

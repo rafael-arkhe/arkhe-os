@@ -1,3 +1,6 @@
+# Contrato de paridade Rust fail-closed (aerial-fpv-labs <-> crates/arkhe-fpv-gate):
+# - ARKHE_FPV_GATE_BIN: caminho explícito para o binário compilado `arkhe-fpv-gate`.
+# - ARKHE_FPV_REQUIRE_RUST_PARITY=1: exige falha fail-closed na suíte diferencial se o binário estiver ausente ou inválido.
 name: Python Lint & Format (Ruff)
 
 on:

@@ -85,12 +85,7 @@ Todo quadro trocado entre runtimes poliglotas sobre `ARKHEIPC` deve obedecer ao 
 
 Todos os conjuntos abaixo estão formalizados em `docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json`, espelhados em `docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json` e verificados pela guarda executável em `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs`:
 
-- **Perfis de Linguagem Oficiais v0.1 (`LANG-001..LANG-015`):**
-  - **Classe A:** `LANG-001` (`Go`), `LANG-002` (`Rust`), `LANG-003` (`Python`), `LANG-004` (`Lean 4`).
-  - **Classe B:** `LANG-005` (`C`), `LANG-006` (`C++`), `LANG-007` (`TypeScript`), `LANG-008` (`SQL`).
-  - **Classe C:** `LANG-009` (`SystemVerilog`), `LANG-010` (`Solidity`), `LANG-011` (`Assembly`).
-  - **Classe D:** `LANG-012` (`Nix`), `LANG-013` (`HCL`), `LANG-014` (`Bash`), `LANG-015` (`CUDA C++`).
-  - **Exceção controlada fora do baseline F0:** `ADR-033` permanece registrado exclusivamente como exceção mobile controlada em `rafael-arkhe/arkhe-chain`, sem inclusão no inventário `LANG-001..015`.
+- **Perfis de Linguagem (`LANG-001..LANG-015`):** `LANG-001` (Rust), `LANG-002` (Go), `LANG-003` (C), `LANG-004` (C++), `LANG-005` (Python), `LANG-006` (TypeScript), `LANG-007` (JavaScript), `LANG-008` (WebAssembly), `LANG-009` (Solidity), `LANG-010` (Lean 4), `LANG-011` (TLA+), `LANG-012` (SQL), `LANG-013` (CDDL), `LANG-014` (Protocol Buffers) e `LANG-015` (Shell/POSIX).
 - **Invariantes da Camada Poliglota (`LANG-I01..LANG-I12`):** parsing fail-closed, serialização determinística (`ARKHE-CBOR-C14N-1`/`AOS-CBOR-C14N-1`/`AOS-JSON-C14N-1`), proibição de `float` em autoridade/estado/evidência, UTF-8/NFC estrito, proibição de coerção implícita, ausência de autoridade ambiente, taxonomia determinística de erros, limites rígidos de alocação, preservação de proveniência, paridade diferencial cruzada, isolamento de falhas e disciplina epistêmica.
 - **Invariantes de Enquadramento `ARKHEIPC` (`POLY-IPC-I01..POLY-IPC-I12`):** cabeçalho fixo de 84 bytes, `header_length == 84`, verificação prévia do trailer `FRAME_DIGEST` SHA-256 (32 bytes) sob domínio `ARKHE:POLYGLOT:FRAME:V1\x00`, teto de `16 MiB`, profundidade máxima `32`, teto de `32` extensões, teto de `256` pais causais, rejeição de flags/versões/tipos desconhecidos, ausência de truncamento silencioso, proteção contra replay, não-amplificação de autoridade/orçamento e distinção `ACK != COMPLETED`.
 - **Bloqueios Abertos de Arquitetura Poliglota (`APL-B01..APL-B15`):** todos `OPEN_BLOCKING` até a conclusão da verificação independente de Fase `F0`.

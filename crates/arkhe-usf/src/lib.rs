@@ -71,12 +71,17 @@ pub use crate::canonical::{
 pub use crate::contracts::{
     canonical_lab_family, compute_aos_intent_k_idem, evaluate_fhs_access_fail_closed,
     usf_p7_status_summary, usf_p7_status_summary_at, validate_evidence_verdict_fail_closed,
-    AosIntentV04, CausalFrontierRef, CausalOrderBasis, CausalProofHlcV01, CrossPlaneDispatchGuard,
-    CrossPlaneGuardStage, IdentityBindingRecordV04, IdentityBindingScopeKind,
-    IdentityBindingVerificationState, IntentOutboxStatus, UsfEvidenceValidationReport,
-    UsfFhsEvaluationReport, UsfLabCatalogEntry, UsfP7StatusSummary,
-    AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, SCHEMA_AOS_INTENT_V04, SCHEMA_CAUSAL_PROOF_HLC_V01,
-    SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1, SCHEMA_IDENTITY_BINDING_V04, SCHEMA_USF_P7_STATUS_V1,
+    AgiProtocolDispatchEnvelope, AgiProtocolVerifier, AosCausalityRecord, AosIdentityBindingRecord,
+    AosIntentRecord, AosRiskTier, AuthTokenReference, CausalFrontierRef, CausalOrderBasis,
+    EffectLedgerRef, GenerationFencingGuard, HybridLogicalClock, IdempotencyKeyDerivation,
+    IdentityBindingScope, IdentityBindingScopeKind, IdentityLifecycleState,
+    ImmutableCoreContractRefs, OutboxStatus, ProtocolIdentityClaim, ProtocolIdentityType,
+    TraceCorrelation, TransactionalOutboxRecord, UsfEvidenceValidationReport,
+    UsfFhsEvaluationReport, UsfLabCatalogEntry, UsfP7StatusSummary, VerifiedAgiProtocolEnvelope,
+    AOS_CAUSALITY_CONTRACT_ID, AOS_CAUSALITY_SCHEMA_VERSION, AOS_CORE_AUTH_CONTRACT_ID,
+    AOS_CORE_EFFECT_CONTRACT_ID, AOS_CORE_RECOVERY_CONTRACT_ID, AOS_IDENTITY_BINDING_CONTRACT_ID,
+    AOS_IDENTITY_BINDING_SCHEMA_VERSION, AOS_INTENT_CONTRACT_ID,
+    AOS_INTENT_K_IDEM_DOMAIN_SEPARATOR, AOS_INTENT_SCHEMA_VERSION, SCHEMA_USF_P7_STATUS_V1,
     USF_FREEZE_GATE_CODE, USF_FREEZE_GATE_LABEL, USF_POLICY_AUTHORITY_ID,
 };
 pub use crate::labs_f7::{

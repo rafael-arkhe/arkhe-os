@@ -3,13 +3,21 @@
   "adr_id": "ADR-ARKHE-POLYGLOT-C14N-001",
   "adr_path": "docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md",
   "stage": "PR_1_REFERENCE_GOLDEN_VECTORS_ONLY",
+  "migration_status": {
+    "status": "MIGRATED_TO_84B_HEADER_WITH_32B_TRAILER",
+    "target_contract": "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
+    "target_header_bytes": 84,
+    "target_trailer_digest_bytes": 32,
+    "target_domain_separator": "ARKHE:POLYGLOT:FRAME:V1\\x00",
+    "note": "Golden vector ARKHEIPC migrado para o layout canônico único de 84 bytes + payload ARKHE-CBOR-C14N-1 + trailer FRAME_DIGEST SHA-256 de 32 bytes (arkheipc_153b) sob domínio ARKHE:POLYGLOT:FRAME:V1\\x00; suíte PL-NEG-001..016 regenerada em arkhe-polyglot-cbor-corpus-v0.1.json."
+  },
   "epistemic_state": {
     "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
     "adr_status": "SPECIFIED_DRAFT",
     "implementation": "IMPLEMENTATION_NOT_AUTHORIZED",
     "parsers": "PARSERS_NOT_AUTHORIZED",
     "freeze": "FREEZE_NOT_AUTHORIZED",
-    "note": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED. Catálogo dos 2 golden vectors de referência reconciliados no SSOT F0 (153B ARKHEIPC [84B header + 37B payload + 32B trailer] e 289B ARKHE-CBOR-C14N-1); CBOR-N001..N011 e PL-NEG-001..016 estão materializados em arkhe-polyglot-cbor-corpus-v0.1.json."
+    "note": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED. Catálogo dos 2 golden vectors de referência reconciliados no SSOT F0 (153B ARKHEIPC [84B header + 37B payload + 32B trailer] e 289B ARKHE-CBOR-C14N-1); POLY-CBOR-N001..N011 e PL-NEG-001..016 estão materializados em arkhe-polyglot-cbor-corpus-v0.1.json."
   },
   "unicode_nfc_ssot": {
     "unicode_version": "18.0.0",
@@ -35,7 +43,8 @@
   "deferred_to_pr_2": {
     "cbor_negative_vectors": "CBOR-N001..N011",
     "polyglot_negative_suite": "PL-NEG-001..016",
-    "status": "DEFERRED_TO_PR_2"
+    "binary_regeneration_84b": "COMPLETED_IN_SSOT_84B",
+    "status": "MATERIALIZED_IN_CORPUS_NOT_INDEPENDENTLY_VERIFIED"
   },
   "golden_vectors": {
     "arkheipc_153b": {

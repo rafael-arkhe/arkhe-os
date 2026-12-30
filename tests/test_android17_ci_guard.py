@@ -1,0 +1,256 @@
+"""Teste consumidor fail-closed de cobertura CI para suítes Android 17 e GM45K.
+
+Garante que todas as suítes `tests/test_android*.py` e `tests/test_gm45k*.py`
+existentes em disco sejam efetivamente selecionadas e executadas em:
+- `.github/workflows/contracts-guard.yml` (gatilhos `on.push.paths` e
+  `on.pull_request.paths`, tupla `patterns` do passo de execução fail-closed e
+  dependências fixadas `pytest==9.2.0` e `jsonschema==4.23.0`);
+- `.github/workflows/python-lint.yml` (array `contract_suites` para
+  `tests/test_android*.py` e pins `--with pytest==9.2.0` e
+  `--with jsonschema==4.23.0`).
+
+Usa exclusivamente biblioteca padrão do Python + `pytest` (sem `PyYAML`),
+preservando compatibilidade direta com ambos os workflows.
+"""
+
+from __future__ import annotations
+
+import ast
+import fnmatch
+import re
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+TESTS_DIR = REPO_ROOT / "tests"
+CONTRACTS_GUARD_WORKFLOW = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+PYTHON_LINT_WORKFLOW = REPO_ROOT / ".github/workflows/python-lint.yml"
+
+ANDROID_TEST_GLOB = "test_android*.py"
+ANDROID_WORKFLOW_PATH_GLOB = "tests/test_android*.py"
+GM45K_TEST_GLOB = "test_gm45k*.py"
+GM45K_WORKFLOW_PATH_GLOB = "tests/test_gm45k*.py"
+
+PINNED_PYTEST = "pytest==9.2.0"
+PINNED_JSONSCHEMA = "jsonschema==4.23.0"
+
+
+def _discover_suites_on_disk(glob_pattern: str) -> list[str]:
+    """Retorna todas as suítes em `tests/` que casam com `glob_pattern`."""
+    return sorted(p.relative_to(REPO_ROOT).as_posix() for p in TESTS_DIR.glob(glob_pattern))
+
+
+def _extract_contracts_guard_patterns(workflow_text: str) -> tuple[str, ...]:
+    """Extrai a tupla `patterns` do script Python em `contracts-guard.yml`."""
+    match = re.search(r"patterns\s*=\s*(\([^)]*\))", workflow_text, flags=re.DOTALL)
+    assert match is not None, (
+        "FAIL_CLOSED: tupla `patterns` não encontrada em .github/workflows/contracts-guard.yml."
+    )
+    parsed = ast.literal_eval(match.group(1))
+    assert isinstance(parsed, tuple) and parsed, (
+        "FAIL_CLOSED: `patterns` em contracts-guard.yml deve ser uma tupla não vazia."
+    )
+    assert all(isinstance(item, str) and item.strip() for item in parsed), (
+        f"FAIL_CLOSED: entradas inválidas em `patterns`: {parsed!r}"
+    )
+    return parsed
+
+
+def _extract_trigger_paths(workflow_text: str, trigger: str) -> tuple[str, ...]:
+    """Extrai a lista `paths:` sob `on.<trigger>:` sem depender de `PyYAML`."""
+    lines = workflow_text.splitlines()
+    in_on = False
+    in_trigger = False
+    in_paths = False
+    trigger_indent = -1
+    paths_indent = -1
+    collected: list[str] = []
+
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+
+        if not in_on:
+            if indent == 0 and stripped == "on:":
+                in_on = True
+            continue
+
+        if indent == 0:
+            break
+
+        if not in_trigger:
+            if stripped == f"{trigger}:":
+                in_trigger = True
+                trigger_indent = indent
+            continue
+
+        if indent <= trigger_indent:
+            break
+
+        if not in_paths:
+            if stripped == "paths:":
+                in_paths = True
+                paths_indent = indent
+            continue
+
+        if indent <= paths_indent:
+            break
+
+        if stripped.startswith("- "):
+            entry = stripped[2:].strip().strip("'\"")
+            if entry:
+                collected.append(entry)
+
+    return tuple(collected)
+
+
+def _extract_python_lint_contract_suites(workflow_text: str) -> tuple[str, ...]:
+    """Extrai os padrões do array bash `contract_suites=(...)` em `python-lint.yml`."""
+    match = re.search(r"contract_suites=\(([^)]*)\)", workflow_text, flags=re.DOTALL)
+    assert match is not None, (
+        "FAIL_CLOSED: array `contract_suites` não encontrado em .github/workflows/python-lint.yml."
+    )
+    entries: list[str] = []
+    for raw_line in match.group(1).splitlines():
+        cleaned = raw_line.split("#", 1)[0].strip().strip("'\"")
+        if cleaned:
+            entries.append(cleaned)
+    assert entries, "FAIL_CLOSED: array `contract_suites` está vazio em python-lint.yml."
+    return tuple(entries)
+
+
+def _select_suites_by_tests_dir_patterns(patterns: tuple[str, ...]) -> set[str]:
+    """Reproduz a lógica de seleção de `contracts-guard.yml` sobre `tests/`."""
+    return {
+        p.relative_to(REPO_ROOT).as_posix() for pattern in patterns for p in TESTS_DIR.glob(pattern)
+    }
+
+
+def _select_suites_by_repo_globs(globs: tuple[str, ...]) -> set[str]:
+    """Reproduz a expansão de globs de `contract_suites` em `python-lint.yml`."""
+    return {
+        p.relative_to(REPO_ROOT).as_posix() for pattern in globs for p in REPO_ROOT.glob(pattern)
+    }
+
+
+def test_contracts_guard_covers_android17_and_gm45k_suites() -> None:
+    """Falha fechado se qualquer `tests/test_android*.py` ou `tests/test_gm45k*.py` ficar fora de `contracts-guard.yml`."""
+    android_suites = _discover_suites_on_disk(ANDROID_TEST_GLOB)
+    gm45k_suites = _discover_suites_on_disk(GM45K_TEST_GLOB)
+
+    assert android_suites, (
+        "FAIL_CLOSED: nenhuma suíte `tests/test_android*.py` encontrada em disco."
+    )
+    assert gm45k_suites, "FAIL_CLOSED: nenhuma suíte `tests/test_gm45k*.py` encontrada em disco."
+    assert f"tests/{Path(__file__).name}" in android_suites
+    assert "tests/test_gm45k_factory_kernel_binder_baseline.py" in gm45k_suites
+
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    patterns = _extract_contracts_guard_patterns(workflow_text)
+
+    for required_glob in (ANDROID_TEST_GLOB, GM45K_TEST_GLOB):
+        assert required_glob in patterns, (
+            f"FAIL_CLOSED: glob `{required_glob}` ausente em `patterns` de "
+            f"{CONTRACTS_GUARD_WORKFLOW.relative_to(REPO_ROOT)}: {patterns!r}"
+        )
+
+    selected = _select_suites_by_tests_dir_patterns(patterns)
+    expected = set(android_suites) | set(gm45k_suites)
+    missing = sorted(expected - selected)
+    assert not missing, (
+        "FAIL_CLOSED: suíte(s) Android 17 / GM45K existente(s) em disco não selecionada(s) "
+        f"por `contracts-guard.yml`: {missing}"
+    )
+
+
+def test_contracts_guard_triggers_and_pinned_dependencies() -> None:
+    """Garante gatilhos `push`/`pull_request` e pins `pytest==9.2.0` + `jsonschema==4.23.0`."""
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+
+    for trigger in ("push", "pull_request"):
+        paths = _extract_trigger_paths(workflow_text, trigger)
+        for required_path in (ANDROID_WORKFLOW_PATH_GLOB, GM45K_WORKFLOW_PATH_GLOB):
+            assert required_path in paths, (
+                f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml não inclui "
+                f"`{required_path}`: {paths!r}"
+            )
+
+    assert PINNED_PYTEST in workflow_text, (
+        f"FAIL_CLOSED: dependência fixada `{PINNED_PYTEST}` ausente em contracts-guard.yml."
+    )
+    assert PINNED_JSONSCHEMA in workflow_text, (
+        f"FAIL_CLOSED: dependência fixada `{PINNED_JSONSCHEMA}` ausente em contracts-guard.yml."
+    )
+
+
+def test_python_lint_contract_suites_covers_all_android_suites_on_disk() -> None:
+    """Garante que `python-lint.yml` inclui e seleciona todas as suítes `tests/test_android*.py`."""
+    android_suites = _discover_suites_on_disk(ANDROID_TEST_GLOB)
+    workflow_text = PYTHON_LINT_WORKFLOW.read_text(encoding="utf-8")
+    contract_suites = _extract_python_lint_contract_suites(workflow_text)
+
+    assert ANDROID_WORKFLOW_PATH_GLOB in contract_suites, (
+        f"FAIL_CLOSED: `{ANDROID_WORKFLOW_PATH_GLOB}` ausente em `contract_suites` de "
+        f"{PYTHON_LINT_WORKFLOW.relative_to(REPO_ROOT)}: {contract_suites!r}"
+    )
+
+    selected = _select_suites_by_repo_globs(contract_suites)
+    missing = sorted(set(android_suites) - selected)
+    assert not missing, (
+        "FAIL_CLOSED: suíte(s) `tests/test_android*.py` não coberta(s) por `contract_suites` "
+        f"em `python-lint.yml`: {missing}"
+    )
+
+    assert f"--with {PINNED_PYTEST}" in workflow_text, (
+        f"FAIL_CLOSED: `--with {PINNED_PYTEST}` ausente na execução de `contract_suites` "
+        "em python-lint.yml."
+    )
+    assert f"--with {PINNED_JSONSCHEMA}" in workflow_text, (
+        f"FAIL_CLOSED: `--with {PINNED_JSONSCHEMA}` ausente na execução de `contract_suites` "
+        "em python-lint.yml."
+    )
+
+
+def test_removing_android_or_gm45k_glob_leaves_real_suites_uncovered() -> None:
+    """Teste negativo anti-vacuidade: remover os globs Android 17 ou GM45K deixa suítes reais descobertas."""
+    android_suites = _discover_suites_on_disk(ANDROID_TEST_GLOB)
+    gm45k_suites = _discover_suites_on_disk(GM45K_TEST_GLOB)
+
+    cg_patterns = _extract_contracts_guard_patterns(
+        CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    )
+
+    cg_without_android = tuple(p for p in cg_patterns if p != ANDROID_TEST_GLOB)
+    android_uncovered = sorted(
+        set(android_suites) - _select_suites_by_tests_dir_patterns(cg_without_android)
+    )
+    assert android_uncovered, (
+        "FAIL_CLOSED: mutação negativa inválida — remover `test_android*.py` de "
+        "contracts-guard.yml deveria deixar suítes Android 17 descobertas."
+    )
+
+    cg_without_gm45k = tuple(p for p in cg_patterns if p != GM45K_TEST_GLOB)
+    gm45k_uncovered = sorted(
+        set(gm45k_suites) - _select_suites_by_tests_dir_patterns(cg_without_gm45k)
+    )
+    assert gm45k_uncovered, (
+        "FAIL_CLOSED: mutação negativa inválida — remover `test_gm45k*.py` de "
+        "contracts-guard.yml deveria deixar suítes GM45K descobertas."
+    )
+
+    pl_globs = _extract_python_lint_contract_suites(
+        PYTHON_LINT_WORKFLOW.read_text(encoding="utf-8")
+    )
+    pl_without_android = tuple(g for g in pl_globs if g != ANDROID_WORKFLOW_PATH_GLOB)
+    pl_uncovered = sorted(set(android_suites) - _select_suites_by_repo_globs(pl_without_android))
+    assert pl_uncovered, (
+        "FAIL_CLOSED: mutação negativa inválida — remover `tests/test_android*.py` de "
+        "python-lint.yml deveria deixar suítes Android 17 descobertas."
+    )
+
+    hypothetical_android = "test_android17_future_guard_probe.py"
+    hypothetical_gm45k = "test_gm45k_future_guard_probe.py"
+    assert any(fnmatch.fnmatch(hypothetical_android, pat) for pat in cg_patterns)
+    assert any(fnmatch.fnmatch(hypothetical_gm45k, pat) for pat in cg_patterns)
+    assert any(fnmatch.fnmatch(f"tests/{hypothetical_android}", glob) for glob in pl_globs)

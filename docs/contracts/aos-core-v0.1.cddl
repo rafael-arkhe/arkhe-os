@@ -8,7 +8,7 @@
 ;
 ; REFERÊNCIA CANÔNICA DO PACOTE:
 ;   - cddl_ref    : cddl/aos-core-v0.1.cddl
-;   - cddl_sha256 : 07a3dbbb957011c365ba2316995ad5304fdca78c2f435556ec9ab45722a1d033
+;   - cddl_sha256 : verificado externamente via `sha256sum docs/contracts/aos-core-v0.1.cddl`
 ;
 ; ESTADOS EPISTÊMICOS OBRIGATÓRIOS (NÃO PROMOVER AUTOMATICAMENTE):
 ;   - status         : GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED

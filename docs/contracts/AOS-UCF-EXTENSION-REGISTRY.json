@@ -1,0 +1,76 @@
+{
+  "registry_id": "AOS-UCF-EXTENSION-REGISTRY",
+  "registry_version": "0.1.0",
+  "canonicalization_profile": "AOS-JSON-C14N-1",
+  "namespace_pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+  "default_array_policy": "PRESERVE",
+  "fail_closed_rules": {
+    "EXT-001": "Namespace registrado e versão existente com schema_digest exato são aceitos.",
+    "EXT-002": "Namespace não registrado é rejeitado fail-closed (REJECTED_UNREGISTERED_EXTENSION).",
+    "EXT-003": "Versão inexistente para namespace registrado é rejeitada fail-closed (REJECTED_UNKNOWN_EXTENSION_VERSION).",
+    "EXT-004": "schema_digest deve coincidir exatamente (64 hex minúsculos) com o schema JCS registrado.",
+    "EXT-005": "schema_digest divergente é rejeitado fail-closed (REJECTED_EXTENSION_SCHEMA_DIGEST_MISMATCH).",
+    "EXT-006": "Schema registrado inválido invalida a entrada do registry (nunca aceitar por omissão).",
+    "EXT-007": "Propriedades adicionais proibidas pelo schema da extensão são rejeitadas.",
+    "EXT-008": "Propriedades adicionais só são aceitas quando expressamente permitidas pelo schema registrado.",
+    "EXT-009": "Arrays sem declaração explícita em array_semantics preservam ordem (ARRAY_ORDER = PRESERVE).",
+    "EXT-010": "Indisponibilidade do registry produz estado INDETERMINATE; nunca aceitação.",
+    "EXT-011": "Múltiplas versões coexistem de forma isolada; resolver apenas a versão e o digest declarados.",
+    "EXT-012": "Namespace fora do padrão reverso com pelo menos dois segmentos é rejeitado (REJECTED_INVALID_EXTENSION_NAMESPACE)."
+  },
+  "extensions": {
+    "org.arkhe.ucf.telemetry-binding": {
+      "owner": "arkhe-os-core",
+      "description": "Extensão de referência registrada para vínculo de telemetria UCF com um array conjunto e um array sequencial.",
+      "versions": {
+        "0.1.0": {
+          "status": "ACTIVE",
+          "schema_digest": "97a31ed0063ecdd57aca995c7f0bfb034cbf9fe509cb5d86396ec3beb62cb0b5",
+          "array_semantics": {
+            "/metric_tags": {
+              "kind": "set_strings",
+              "note": "Conjunto de etiquetas de telemetria; duplicatas rejeitadas (REJECTED_DUPLICATE_SET_MEMBER) e ordenação UTF-16 RFC 8785."
+            },
+            "/pipeline_steps": {
+              "kind": "sequence",
+              "note": "Sequência ordenada de etapas; ordem estritamente preservada."
+            }
+          },
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$id": "https://arkhe.example/extensions/org.arkhe.ucf.telemetry-binding/0.1.0/schema.json",
+            "title": "AOS UCF Telemetry Binding Extension v0.1.0",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "emitter_id",
+              "metric_tags",
+              "pipeline_steps"
+            ],
+            "properties": {
+              "emitter_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "metric_tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true
+              },
+              "pipeline_steps": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -11,6 +11,7 @@
 //! e `F9`: `LAB-05`, `LAB-08`, `LAB-16`, `LAB-17`, `LAB-19`).
 
 pub mod ac_matrix_telemetry;
+pub mod aos_json_c14n_1;
 pub mod c11_registry;
 pub mod canonical;
 pub mod contracts;
@@ -48,21 +49,24 @@ pub use crate::c11_registry::{
     C11ArtifactSpec, C11_ARTIFACT_REGISTRY,
 };
 pub use crate::canonical::{
-    compute_aos_effect_record_hash, sign_aos_cose_sign1, validate_aos_cddl_contract,
-    validate_aos_reference_digests_manifest, verify_aos_effect_hash_chain_link, AosCborValue,
-    AosConformanceError, AosCoseProtectedHeader, AosCoseSign1Envelope, AosCoseSign1Verifier,
-    DeterministicCbor, AOS_CBOR_PROFILE, AOS_CDDL_REFERENCE_PATH, AOS_CDDL_REFERENCE_SHA256,
-    AOS_CONFORMANCE_PACKAGE_VERSION, AOS_COSE_ALG_EDDSA, AOS_COSE_CONTENT_TYPE,
-    AOS_COSE_EXTERNAL_AAD, AOS_COSE_EXTERNAL_AAD_HEX, AOS_COSE_LEGACY_DRAFT_AAD,
-    AOS_DEFAULT_MAX_CBOR_BYTES, AOS_EFFECT_HASH_DOMAIN, AOS_EFFECT_HASH_PROFILE,
-    AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE, AOS_EFFECT_RECORD_KEY_RECORD_DIGEST,
-    AOS_EPISTEMIC_CDDL, AOS_EPISTEMIC_FREEZE, AOS_EPISTEMIC_IMPLEMENTATION, AOS_EPISTEMIC_STATUS,
-    AOS_MAX_CBOR_DEPTH, AOS_REF_AUTH_CAPABILITY_PAYLOAD_BYTES,
-    AOS_REF_AUTH_CAPABILITY_PAYLOAD_SHA256, AOS_REF_AUTH_COSE_SIGN1_BYTES,
-    AOS_REF_AUTH_COSE_SIGN1_SHA256, AOS_REF_AUTH_PROTECTED_HEADER_BYTES,
-    AOS_REF_AUTH_PROTECTED_HEADER_SHA256, AOS_REF_AUTH_SIGNATURE_HEX,
-    AOS_REF_AUTH_SIG_STRUCTURE_BYTES, AOS_REF_AUTH_SIG_STRUCTURE_SHA256,
-    AOS_REF_EFFECT_RECORD_001_SHA256, AOS_REF_EFFECT_RECORD_002_SHA256,
+    compute_aos_effect_record_hash, sign_aos_cose_sign1, validate_aos_cbor_against_cddl_rule,
+    validate_aos_cddl_contract, validate_aos_reference_digests_manifest, verify_aos_cddl_sha256,
+    verify_aos_effect_hash_chain_link, AosCborValue, AosCddlRuleKind, AosConformanceError,
+    AosCoseProtectedHeader, AosCoseSign1Envelope, AosCoseSign1Verifier,
+    AosFixtureVerificationReport, AosIndependentConformanceVerifier, DeterministicCbor,
+    RustAosConformanceVerifier, AOS_CBOR_PROFILE, AOS_CDDL_REFERENCE_PATH,
+    AOS_CDDL_REFERENCE_SHA256, AOS_CONFORMANCE_PACKAGE_VERSION, AOS_COSE_ALG_EDDSA,
+    AOS_COSE_CONTENT_TYPE, AOS_COSE_EXTERNAL_AAD, AOS_COSE_EXTERNAL_AAD_HEX,
+    AOS_COSE_LEGACY_DRAFT_AAD, AOS_DEFAULT_MAX_CBOR_BYTES, AOS_EFFECT_HASH_DOMAIN,
+    AOS_EFFECT_HASH_PROFILE, AOS_EFFECT_RECORD_KEY_IDEMPOTENCY_SCOPE,
+    AOS_EFFECT_RECORD_KEY_RECORD_DIGEST, AOS_EPISTEMIC_CDDL, AOS_EPISTEMIC_FREEZE,
+    AOS_EPISTEMIC_IMPLEMENTATION, AOS_EPISTEMIC_STATUS, AOS_MAX_CBOR_DEPTH,
+    AOS_REF_AUTH_CAPABILITY_PAYLOAD_BYTES, AOS_REF_AUTH_CAPABILITY_PAYLOAD_SHA256,
+    AOS_REF_AUTH_COSE_SIGN1_BYTES, AOS_REF_AUTH_COSE_SIGN1_SHA256,
+    AOS_REF_AUTH_PROTECTED_HEADER_BYTES, AOS_REF_AUTH_PROTECTED_HEADER_SHA256,
+    AOS_REF_AUTH_SIGNATURE_HEX, AOS_REF_AUTH_SIG_STRUCTURE_BYTES,
+    AOS_REF_AUTH_SIG_STRUCTURE_SHA256, AOS_REF_EFFECT_RECORD_001_SHA256,
+    AOS_REF_EFFECT_RECORD_002_SHA256,
 };
 pub use crate::contracts::{
     canonical_lab_family, evaluate_fhs_access_fail_closed, usf_p7_status_summary,

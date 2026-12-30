@@ -1,0 +1,132 @@
+{
+  "schema_version": "arkhe.exp.tem.entanglement.contract.v0.1",
+  "contract_id": "ARKHE-EXP-TEM-ENTANGLEMENT-CONTRACT-v0.1",
+  "version": "0.1.0",
+  "status": "NORMATIVE_MEASURED_BASELINE",
+  "front": "FRENTE_1_TEM_FREE_ELECTRON_PHOTON_ENTANGLEMENT",
+  "title": "Contrato Normativo de Evidência Experimental para Emaranhamento Elétron Livre–Fóton em TEM (Henke et al., Nature Physics 2026)",
+  "description": "Contrato fail-closed para registro e verificação matemática dos observáveis medidos de emaranhamento elétron livre–fóton em microscópio eletrônico de transmissão (TEM), preservando separação estrita entre fidelidade bruta e corrigida por coerência, critério de Peres–Horodecki (PPT) sobre matriz densidade 4x4 reconstruída por MCMC, não-promoção de extensões prospectivas e fronteira de não-duplicação frente ao schema de circuitos quânticos.",
+  "evidence_reference": {
+    "contract_id": "ARKHE-EXP-QNP-EVIDENCE-CONTRACT-v0.1",
+    "evidence_tier": "FABRICATED_DEVICE_MEASURED",
+    "epistemic_rule": "Apenas observáveis diretamente medidos no aparato experimental publicado recebem classificação FABRICATED_DEVICE_MEASURED; extensões futuras permanecem estritamente marcadas como PROSPECTIVE_EXTENSION com measured=false."
+  },
+  "primary_source": {
+    "citation": "Henke et al., Nature Physics 2026",
+    "doi": "10.1038/s41567-026-03508-9",
+    "journal": "Nature Physics",
+    "year": 2026,
+    "physical_system": "Emaranhamento entre caminho de elétron livre (|L>, |R>) e polarização/modo de fóton em microscópio eletrônico de transmissão (TEM)"
+  },
+  "experimental_setup": {
+    "microscope_model": "JEOL JEM-F200",
+    "electron_beam_energy_kev": 80,
+    "electron_path_basis": [
+      "|L>",
+      "|R>"
+    ],
+    "electron_path_encoding": "grade de difração para codificação espacial de caminho |L>, |R>",
+    "optical_collection_fiber": "780HP",
+    "coincidence_window_ns": 5.0,
+    "tomography_reconstruction_method": "MCMC"
+  },
+  "measured_observables": {
+    "separate_fidelity_reporting_required": true,
+    "bell_fidelity_raw": {
+      "value": 0.543,
+      "uncertainty": 0.008,
+      "coherence_corrected": false,
+      "description": "Fidelidade de estado de Bell medida diretamente sem correção por coerência parcial do feixe eletrônico."
+    },
+    "bell_fidelity_coherence_corrected": {
+      "value": 0.61,
+      "uncertainty": 0.01,
+      "coherence_corrected": true,
+      "description": "Fidelidade de estado de Bell após correção explícita por coerência finita do feixe; jamais pode substituir ou ocultar bell_fidelity_raw."
+    },
+    "ppt_lambda_min": {
+      "value": -0.059,
+      "uncertainty": 0.008,
+      "sigma_significance": 7.375,
+      "min_required_sigma": 5.0,
+      "entanglement_certified": true,
+      "description": "Menor autovalor da transposta parcial (critério Peres–Horodecki); negatividade estatisticamente significativa acima de 7 sigma."
+    },
+    "concurrence": {
+      "value": 0.14,
+      "uncertainty": 0.02,
+      "description": "Concorrência de Wootters estimada para o estado bipartido elétron livre–fóton reconstruído por MCMC."
+    }
+  },
+  "density_matrix_mcmc": {
+    "dimension": 4,
+    "basis_labels": [
+      "|L,0>",
+      "|L,1>",
+      "|R,0>",
+      "|R,1>"
+    ],
+    "reconstruction_method": "MCMC_CONSISTENCY_REFERENCE",
+    "epistemic_note": "Matriz densidade 4x4 Hermitiana canônica de referência (traço unitário, semidefinida positiva) construída para consistência exata com os observáveis publicados (bell_fidelity_raw=0.543, ppt_lambda_min=-0.059, concurrence=0.14) para verificação determinística offline sem dependências externas.",
+    "invariants": {
+      "hermitian_tolerance": 1e-09,
+      "trace_target": 1.0,
+      "trace_tolerance": 1e-06,
+      "psd_min_eigenvalue_tolerance": 1e-09,
+      "ppt_negative_required": true,
+      "ppt_min_sigma_significance": 5.0
+    },
+    "real": [
+      [0.39268, 0.0, 0.0, 0.15032],
+      [0.0, 0.1785, 0.0, 0.0],
+      [0.0, 0.0, 0.03614, 0.0],
+      [0.15032, 0.0, 0.0, 0.39268]
+    ],
+    "imag": [
+      [0.0, 0.0, 0.0, 0.0],
+      [0.0, 0.0, 0.0, 0.0],
+      [0.0, 0.0, 0.0, 0.0],
+      [0.0, 0.0, 0.0, 0.0]
+    ]
+  },
+  "prospective_extensions": {
+    "promotion_forbidden_without_measured_evidence": true,
+    "items": {
+      "free_electron_qudits": {
+        "status": "PROSPECTIVE_EXTENSION",
+        "measured": false,
+        "description": "Codificação de qudits em elétrons livres de alta dimensionalidade; extensão prospectiva ainda não medida neste experimento."
+      },
+      "entanglement_swapping": {
+        "status": "PROSPECTIVE_EXTENSION",
+        "measured": false,
+        "description": "Troca de emaranhamento mediada por elétrons livres e fótons; extensão prospectiva ainda não medida neste experimento."
+      },
+      "quantum_cryo_em": {
+        "status": "PROSPECTIVE_EXTENSION",
+        "measured": false,
+        "description": "Microscopia eletrônica criogênica assistida por emaranhamento quântico; extensão prospectiva ainda não medida neste experimento."
+      }
+    }
+  },
+  "non_duplication_boundary": {
+    "external_schema_id": "quantum-execution-envelope.schema.json",
+    "external_repository": "rafael-arkhe/arkhe-chain",
+    "external_commit": "fcd9df8c4",
+    "external_path": "schemas/quantum-execution-envelope.schema.json",
+    "external_loop_id": "iY9itmBSEs0",
+    "external_scope": [
+      "Qiskit",
+      "OpenQASM 3",
+      "QIR"
+    ],
+    "this_contract_scope": [
+      "TEM free-electron–photon entanglement",
+      "4x4 MCMC density matrix invariants",
+      "Peres–Horodecki (PPT) criterion",
+      "raw vs coherence-corrected Bell fidelity separation"
+    ],
+    "duplicates_external_schema": false,
+    "rationale": "O schema quantum-execution-envelope.schema.json em rafael-arkhe/arkhe-chain@fcd9df8c4 (iY9itmBSEs0) cobre exclusivamente envelopes de execução de circuitos Qiskit/OpenQASM 3/QIR e não inclui contrato nem verificador de matriz densidade/PPT para emaranhamento elétron livre–fóton em TEM (Henke et al., Nature Physics 2026)."
+  }
+}

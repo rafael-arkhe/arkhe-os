@@ -1,0 +1,579 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/emw/v1/ARKHE-EMW-THZ-PCM-AIST-v0.1.json",
+  "title": "ARKHE-EMW-THZ-PCM-AIST-v0.1 — Contrato Normativo VVUQ para Dispositivos Terahertz PCM AIST",
+  "description": "Contrato fechado em JSON Schema Draft 2020-12 para governança VVUQ de metassuperfícies e metamateriais terahertz baseados no material de mudança de fase AIST (Ag3In4Sb76Te17) sobre pilha MF2/Au. Impõe fronteira epistêmica estrita alinhada a arkhe-chain/python/reality_compiler/ir_contracts.py (DataOrigin.SIMULATION/THEORETICAL != DataOrigin.EXPERIMENT, FORBIDDEN_PROMOTION_SOURCES, SYNTHETIC_ORIGINS e RealityExtension.PHYSICAL) para os dois dispositivos de referência de Remon et al. (2026, doi:10.1016/j.optlastec.2026.117560): absorvedor MMPA (SSRR + dual C-type SSRR) e conversor de polarização cruzada (SRR assimétrico).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-EMW-THZ-PCM-AIST-v0.1",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED",
+    "reality_extension": "RealityIR.Physical",
+    "ir_contracts_alignment": {
+      "canonical_source": "rafael-arkhe/arkhe-chain/python/reality_compiler/ir_contracts.py",
+      "reality_extension": "RealityIR.Physical",
+      "origin_to_data_origin": {
+        "CST_FULL_WAVE": "simulation",
+        "FEM_FULL_WAVE": "simulation",
+        "FDTD_FULL_WAVE": "simulation",
+        "ANALYTICAL_MODEL": "theoretical",
+        "VNA_EXPERIMENTAL": "experiment",
+        "THZ_TDS_EXPERIMENTAL": "experiment"
+      },
+      "non_authority_origins": [
+        "CST_FULL_WAVE",
+        "FEM_FULL_WAVE",
+        "FDTD_FULL_WAVE",
+        "ANALYTICAL_MODEL"
+      ],
+      "experimental_origins": [
+        "VNA_EXPERIMENTAL",
+        "THZ_TDS_EXPERIMENTAL"
+      ],
+      "forbidden_promotion_sources": [
+        "UNKNOWN",
+        "HYPOTHESIS",
+        "INFERENCE",
+        "PREDICTION",
+        "MODEL",
+        "ASSUMPTION"
+      ],
+      "synthetic_origins": [
+        "simulation",
+        "synthetic"
+      ],
+      "forbidden_solver_instrument_tokens_for_experiment": [
+        "cst",
+        "hfss",
+        "comsol",
+        "lumerical",
+        "meep",
+        "fem",
+        "fdtd",
+        "full_wave",
+        "full-wave",
+        "simulation",
+        "simulated",
+        "analytical"
+      ]
+    },
+    "vvuq_invariants": [
+      "EMW-VVUQ-I01: Origens numéricas/analíticas (CST_FULL_WAVE, FEM_FULL_WAVE, FDTD_FULL_WAVE, ANALYTICAL_MODEL) mapeiam para DataOrigin.simulation/theoretical e exigem authority_eligible=false.",
+      "EMW-VVUQ-I02: Origens experimentais (VNA_EXPERIMENTAL, THZ_TDS_EXPERIMENTAL) exigem sample_fabrication_id e instrument_calibration_ref não-vazios e instrumentos físicos compatíveis (VNA ou THz-TDS).",
+      "EMW-VVUQ-I03: Resultados numéricos de Remon et al. (2026, doi:10.1016/j.optlastec.2026.117560) sem replicação física independente nunca podem ser promovidos a VNA_EXPERIMENTAL, THZ_TDS_EXPERIMENTAL ou authority_eligible=true.",
+      "EMW-VVUQ-I04: Passividade eletromagnética estrita (R, T, A em [0, 1], R + T + A <= 1 + tolerância numérica, |S11|^2 + |S21|^2 <= 1 + tolerância numérica) e faixa física de PCR em [0, 1].",
+      "EMW-VVUQ-I05: Consistência espectral da banda (0 < f_low_thz < f_high_thz, bandwidth_thz = f_high_thz - f_low_thz, rab_percent = 200 * (f_high - f_low) / (f_high + f_low)) e ângulo de incidência theta em [0, 90) graus."
+    ],
+    "numerical_tolerances": {
+      "passivity_sum_tolerance": 0.001,
+      "bandwidth_thz_tolerance": 0.02,
+      "rab_percent_tolerance": 0.1
+    },
+    "reference_devices": {
+      "source_citation": "Remon et al. (2026)",
+      "reference_doi": "10.1016/j.optlastec.2026.117560",
+      "paper_evidence_tier": "SIMULATION_ONLY_FULL_WAVE",
+      "paper_authority_eligible": false,
+      "mmpa_absorber": {
+        "device_class": "MMPA_ABSORBER",
+        "topology": "SSRR + dual C-type SSRR",
+        "stack_description": "AIST sobre MF2/Au",
+        "p1_um": 24.0,
+        "t_aist1_um": 1.8,
+        "f_low_thz": 4.01,
+        "f_high_thz": 10.52,
+        "bandwidth_thz": 6.51,
+        "rab_percent": 89.61,
+        "absorption_threshold": 0.9,
+        "thermal_tuning_mechanism": "sigma_AIST(T)"
+      },
+      "cross_polarization_converter": {
+        "device_class": "CROSS_POLARIZATION_CONVERTER",
+        "topology": "SRR assimétrico",
+        "stack_description": "AIST sobre MF2/Au",
+        "f_low_thz": 2.84,
+        "f_high_thz": 6.28,
+        "bandwidth_thz": 3.44,
+        "rab_percent": 75.44,
+        "pcr_threshold": 0.8,
+        "max_stable_incidence_angle_deg": 40.0
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "record_id",
+    "device_class",
+    "reference_doi",
+    "evidence_origin",
+    "reality_compiler_data_origin",
+    "reality_extension",
+    "provenance_tier",
+    "authority_eligible",
+    "sample_fabrication_id",
+    "instrument_calibration_ref",
+    "measurement_or_solver_engine",
+    "experimental_replication_independent_of_reference",
+    "material_stack",
+    "electromagnetic_metrics",
+    "vvuq_boundary"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.emw.thz.pcm.aist.v0.1",
+      "description": "Versão fechada do contrato ARKHE-EMW-THZ-PCM-AIST-v0.1."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-EMW-THZ-PCM-AIST-v0.1",
+      "description": "Identificador normativo canônico do contrato."
+    },
+    "record_id": {
+      "$ref": "#/$defs/NonEmptyIdentifier",
+      "description": "Identificador único do registro VVUQ."
+    },
+    "device_class": {
+      "type": "string",
+      "enum": [
+        "MMPA_ABSORBER",
+        "CROSS_POLARIZATION_CONVERTER"
+      ],
+      "description": "Classe fechada do dispositivo terahertz PCM AIST."
+    },
+    "reference_doi": {
+      "type": "string",
+      "minLength": 7,
+      "pattern": "^10\\.[0-9]{4,9}/[-._;()/:A-Za-z0-9]+$",
+      "description": "DOI de referência científica associada ao projeto ou estudo."
+    },
+    "evidence_origin": {
+      "type": "string",
+      "enum": [
+        "CST_FULL_WAVE",
+        "FEM_FULL_WAVE",
+        "FDTD_FULL_WAVE",
+        "ANALYTICAL_MODEL",
+        "VNA_EXPERIMENTAL",
+        "THZ_TDS_EXPERIMENTAL"
+      ],
+      "description": "Origem técnica fechada da evidência eletromagnética (simulação full-wave, modelo analítico ou medição física VNA/THz-TDS)."
+    },
+    "reality_compiler_data_origin": {
+      "type": "string",
+      "enum": [
+        "simulation",
+        "theoretical",
+        "experiment"
+      ],
+      "description": "Mapeamento canônico para DataOrigin de arkhe-chain/python/reality_compiler/ir_contracts.py."
+    },
+    "reality_extension": {
+      "type": "string",
+      "const": "RealityIR.Physical",
+      "description": "Extensão ontológica isolada do Reality IR (RealityExtension.PHYSICAL)."
+    },
+    "provenance_tier": {
+      "type": "string",
+      "enum": [
+        "SIMULATION_NON_AUTHORITY",
+        "THEORETICAL_NON_AUTHORITY",
+        "EXPERIMENTAL_VERIFIED_CANDIDATE"
+      ],
+      "description": "Camada epistêmica de proveniência estritamente vinculada a evidence_origin."
+    },
+    "authority_eligible": {
+      "type": "boolean",
+      "description": "Indica se o registro é elegível à camada de autoridade física; estritamente false para simulações e modelos analíticos."
+    },
+    "sample_fabrication_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 4,
+      "description": "Identificador imutável do lote/amostra fabricada; obrigatório e não-nulo para origens experimentais e authority_eligible=true."
+    },
+    "instrument_calibration_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 4,
+      "description": "Referência rastreável da calibração do instrumento (VNA SOLT/TRL ou referência de ar/espelho de ouro THz-TDS); obrigatória para origens experimentais."
+    },
+    "measurement_or_solver_engine": {
+      "$ref": "#/$defs/NonEmptyIdentifier",
+      "description": "Identificação explícita do solver numérico (ex.: CST-Studio-Suite-2024) ou bancada instrumental física (ex.: Menlo-TERA-K15-THz-TDS)."
+    },
+    "experimental_replication_independent_of_reference": {
+      "type": "boolean",
+      "description": "Verdadeiro somente quando há fabricação e medição física independentes do estudo numérico de referência."
+    },
+    "material_stack": {
+      "$ref": "#/$defs/MaterialStack",
+      "description": "Parâmetros geométricos, térmicos e constitutivos da pilha AIST/MF2/Au."
+    },
+    "electromagnetic_metrics": {
+      "$ref": "#/$defs/ElectromagneticMetrics",
+      "description": "Métricas espectrais de banda, RAB, absorção, PCR, ângulo de incidência theta e balanço de passividade."
+    },
+    "vvuq_boundary": {
+      "$ref": "#/$defs/VvuqBoundary",
+      "description": "Declaração normativa da fronteira VVUQ e proteção contra promoção epistêmica indevida."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "CST_FULL_WAVE",
+              "FEM_FULL_WAVE",
+              "FDTD_FULL_WAVE"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "simulation"
+          },
+          "provenance_tier": {
+            "const": "SIMULATION_NON_AUTHORITY"
+          },
+          "authority_eligible": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "const": "ANALYTICAL_MODEL"
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "theoretical"
+          },
+          "provenance_tier": {
+            "const": "THEORETICAL_NON_AUTHORITY"
+          },
+          "authority_eligible": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "VNA_EXPERIMENTAL",
+              "THZ_TDS_EXPERIMENTAL"
+            ]
+          }
+        },
+        "required": [
+          "evidence_origin"
+        ]
+      },
+      "then": {
+        "properties": {
+          "reality_compiler_data_origin": {
+            "const": "experiment"
+          },
+          "provenance_tier": {
+            "const": "EXPERIMENTAL_VERIFIED_CANDIDATE"
+          },
+          "sample_fabrication_id": {
+            "type": "string",
+            "minLength": 4
+          },
+          "instrument_calibration_ref": {
+            "type": "string",
+            "minLength": 4
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "authority_eligible": {
+            "const": true
+          }
+        },
+        "required": [
+          "authority_eligible"
+        ]
+      },
+      "then": {
+        "properties": {
+          "evidence_origin": {
+            "enum": [
+              "VNA_EXPERIMENTAL",
+              "THZ_TDS_EXPERIMENTAL"
+            ]
+          },
+          "reality_compiler_data_origin": {
+            "const": "experiment"
+          },
+          "sample_fabrication_id": {
+            "type": "string",
+            "minLength": 4
+          },
+          "instrument_calibration_ref": {
+            "type": "string",
+            "minLength": 4
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "NonEmptyIdentifier": {
+      "type": "string",
+      "minLength": 3,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/+-]{2,}$"
+    },
+    "MaterialStack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resonator_topology",
+        "pcm_material",
+        "dielectric_material",
+        "ground_plane_material",
+        "period_p1_um",
+        "pcm_thickness_t_aist1_um",
+        "phase_state",
+        "temperature_k",
+        "sigma_aist_s_per_m",
+        "thermal_tuning_model"
+      ],
+      "properties": {
+        "resonator_topology": {
+          "type": "string",
+          "minLength": 3,
+          "description": "Topologia do ressoador (ex.: SSRR + dual C-type SSRR ou SRR assimétrico)."
+        },
+        "pcm_material": {
+          "type": "string",
+          "const": "AIST",
+          "description": "Material de mudança de fase canônico (AIST — Ag3In4Sb76Te17)."
+        },
+        "dielectric_material": {
+          "type": "string",
+          "const": "MF2",
+          "description": "Camada dielétrica espaçadora canônica (MF2)."
+        },
+        "ground_plane_material": {
+          "type": "string",
+          "const": "Au",
+          "description": "Plano de terra metálico canônico (Au)."
+        },
+        "period_p1_um": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Período da célula unitária p1 em micrômetros (referência MMPA: 24 um)."
+        },
+        "pcm_thickness_t_aist1_um": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Espessura da camada AIST t_AIST1 em micrômetros (referência MMPA: 1.8 um)."
+        },
+        "phase_state": {
+          "type": "string",
+          "enum": [
+            "AMORPHOUS",
+            "INTERMEDIATE",
+            "CRYSTALLINE"
+          ],
+          "description": "Estado estrutural de fase do PCM AIST sob sintonia térmica."
+        },
+        "temperature_k": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Temperatura física ou paramétrica da pilha em Kelvin."
+        },
+        "sigma_aist_s_per_m": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Condutividade elétrica sigma_AIST(T) em S/m."
+        },
+        "thermal_tuning_model": {
+          "type": "string",
+          "minLength": 3,
+          "description": "Referência ao modelo de sintonia térmica via sigma_AIST(T)."
+        }
+      }
+    },
+    "ElectromagneticMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "f_low_thz",
+        "f_high_thz",
+        "bandwidth_thz",
+        "rab_percent",
+        "absorption_min_in_band",
+        "pcr_min_in_band",
+        "pcr_max_in_band",
+        "incidence_angle_deg",
+        "max_stable_incidence_angle_deg",
+        "passivity_sample"
+      ],
+      "properties": {
+        "f_low_thz": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Frequência inferior da banda operacional em THz."
+        },
+        "f_high_thz": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Frequência superior da banda operacional em THz (estritamente > f_low_thz)."
+        },
+        "bandwidth_thz": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Largura de banda absoluta em THz (f_high_thz - f_low_thz)."
+        },
+        "rab_percent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 200,
+          "description": "Largura de banda de absorção/operação relativa RAB em porcentagem."
+        },
+        "absorption_min_in_band": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Absorção mínima na banda operacional em [0, 1] (obrigatória para MMPA_ABSORBER)."
+        },
+        "pcr_min_in_band": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Taxa de conversão de polarização cruzada (PCR) mínima na banda em [0, 1] (obrigatória para CROSS_POLARIZATION_CONVERTER)."
+        },
+        "pcr_max_in_band": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Taxa de conversão de polarização cruzada (PCR) máxima na banda em [0, 1]."
+        },
+        "incidence_angle_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 90,
+          "description": "Ângulo de incidência eletromagnética theta em graus no intervalo [0, 90)."
+        },
+        "max_stable_incidence_angle_deg": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 90,
+          "description": "Ângulo máximo de incidência com estabilidade declarada em graus (referência PCR: 40 graus)."
+        },
+        "passivity_sample": {
+          "$ref": "#/$defs/PassivitySample",
+          "description": "Amostra de balanço energético passivo R + T + A <= 1 e |S11|^2 + |S21|^2 <= 1."
+        }
+      }
+    },
+    "PassivitySample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reflectance",
+        "transmittance",
+        "absorptance",
+        "s11_mag_sq",
+        "s21_mag_sq"
+      ],
+      "properties": {
+        "reflectance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Refletância energética R em [0, 1]."
+        },
+        "transmittance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Transmitância energética T em [0, 1]."
+        },
+        "absorptance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Absortância energética A em [0, 1]."
+        },
+        "s11_mag_sq": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Potência refletida |S11|^2 em [0, 1]."
+        },
+        "s21_mag_sq": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Potência transmitida |S21|^2 em [0, 1]."
+        }
+      }
+    },
+    "VvuqBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "simulation_equals_experiment",
+        "implicit_promotion_allowed",
+        "calibration_traceable_to_physical_standard"
+      ],
+      "properties": {
+        "simulation_equals_experiment": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante VVUQ: simulação numérica nunca equivale a evidência experimental."
+        },
+        "implicit_promotion_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Invariante epistêmico: promoção implícita para camada experimental/autoridade é proibida."
+        },
+        "calibration_traceable_to_physical_standard": {
+          "type": "boolean",
+          "description": "Verdadeiro apenas quando existe calibração física rastreável (VNA ou THz-TDS)."
+        }
+      }
+    }
+  }
+}

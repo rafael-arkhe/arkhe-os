@@ -104,19 +104,19 @@ sudo systemctl enable --now arkhe-mcp
 
 ---
 
-## 3. Criação de Mídia Bootável (ISO / Ventoy)
+## 3. Geração de Volume ISO 9660 via `arkhe-iso` (Não-Bootável)
 
-O Arkhe possui suporte para criação de imagens ISO inicializáveis bare-metal utilizando o bootloader Limine ou discos multiboot Ventoy.
+> **AVISO EPISTÊMICO (`AOS-I20` — `BUILD_PIPELINE=NOT_IMPLEMENTED`, `BOOTABLE_ISO=NOT_IMPLEMENTED`)**
+>
+> Atualmente, a crate `arkhe-iso` (`crates/arkhe-iso/src/builder.rs`) gera **exclusivamente um volume ISO 9660 mínimo não-bootável** (estrutura básica de 21 setores com PVD, diretório raiz e tabelas de caminho, **sem bootloader Limine/GRUB, sem kernel, sem `initramfs` e sem `rootfs`**).
+>
+> - O pipeline de build de distribuição Linux e a geração de mídia bootável bare-metal/VM ainda não estão implementados (`BUILD_PIPELINE=NOT_IMPLEMENTED`, `BOOTABLE_ISO=NOT_IMPLEMENTED`, `IMPLEMENTATION=NOT_AUTHORIZED`).
+> - A arquitetura normativa pré-implementação e os bloqueios para geração futura de imagens inicializáveis estão definidos em [`docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md`](contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md).
 
-### Criar ISO Bootável
+### Gerar Volume ISO 9660 Mínimo (Não-Bootável — Inspeção/Teste)
 ```bash
-# Compilar e gerar a imagem ISO
+# Compilar e executar a crate arkhe-iso (produz volume ISO 9660 não-bootável)
 cargo run -p arkhe-iso -- build
 ```
 
-A imagem criada estará pronta para gravação em pendrive USB ou execução em máquinas virtuais (QEMU / VirtualBox / VMware).
-
-### Testar a ISO no QEMU
-```bash
-qemu-system-x86_64 -cdrom target/arkhe.iso -m 2048M -enable-kvm
-```
+> **Nota:** o arquivo gerado por `arkhe-iso` **não é bootável** em pendrive USB, Ventoy, QEMU, VirtualBox ou VMware. Qualquer teste de inicialização bare-metal/VM permanece bloqueado até o fechamento dos bloqueios `AL-B04` e `AL-B05` em `ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1`.

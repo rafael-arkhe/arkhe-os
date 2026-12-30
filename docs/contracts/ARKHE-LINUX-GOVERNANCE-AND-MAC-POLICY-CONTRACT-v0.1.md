@@ -32,8 +32,8 @@ Para preservar revisibilidade atômica e os guardrails mecânicos do repositóri
 1. **PR 1 (este artefato — 2 arquivos novos):**
    - `docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md` (documento normativo);
    - `tests/test_arkhe_linux_governance_mac_parity.py` (suíte consumidora *fail-closed* de estrutura Markdown e paridade *read-only* contra os schemas canônicos `AOS-*` e `AGI-GO-*`).
-2. **PR 2 (etapa subsequente planejada — 1 arquivo novo):**
-   - `docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json` (ponte estruturada em JSON para consumo programático futuro, subordinada integralmente a este contrato e à mesma política `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`).
+2. **PR 2 (concluído e validado — 1 arquivo JSON):**
+   - `docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json` (ponte estruturada em JSON já publicada e validada em paridade *read-only* por `tests/test_arkhe_linux_governance_mac_parity.py`, subordinada integralmente a este contrato e à mesma política `READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS`, preservando `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED`).
 
 ### 1.2 Axiomas Fundacionais e Critério de Conjunção (*Fail-Closed*)
 
@@ -189,7 +189,7 @@ Este contrato e sua suíte consumidora (`tests/test_arkhe_linux_governance_mac_p
 | `ALGM-B03` | Ausência da especificação `KDOC-09` (`ARKHE-OS-KERNEL-LSM-HOOK-INTERFACE-v0.1`) | Especificação formal dos pontos de acoplamento de `arkhe/lsm/` e `arkhe/policy_hook/`. | `BLOCKED` |
 | `ALGM-B04` | Ausência da especificação `KDOC-10` (`ARKHE-OS-KERNEL-CAPABILITY-IDENTITY-BRIDGE-v0.1`) | Formalização do vínculo entre `arkhe/capability/`, `arkhe/identity/` e `AOS-AUTH-001`. | `BLOCKED` |
 | `ALGM-B05` | Ausência da especificação `KDOC-13` (`ARKHE-OS-KERNEL-SYSCALL-RESOURCE-PROFILE-v0.1`) | Formalização de perfis `seccomp-bpf`, `Landlock` e tetos `cgroups v2` por linhagem. | `BLOCKED` |
-| `ALGM-B06` | Ponte JSON programática (PR 2: `docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json`) ainda não publicada | Publicação do PR 2 e validação de paridade estrita com este contrato e os 9 schemas canônicos. | `BLOCKED` |
+| `ALGM-B06` | Ponte JSON programática (PR 2: `docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json`) publicada e validada em paridade *read-only* | Publicação do PR 2 concluída e validada em modo *fail-closed* por `tests/test_arkhe_linux_governance_mac_parity.py` (sem flexibilizar `IMPLEMENTATION=NOT_AUTHORIZED` nem `FREEZE=NOT_AUTHORIZED`). | `RESOLVED` |
 | `ALGM-B07` | Verificação estática de política MAC (`neverallow` / equivalente) não executada | Execução reproduzível do compilador/verificador estático sem domínios `permissive`/`unconfined`. | `BLOCKED` |
 | `ALGM-B08` | Implementação de `ARKHE_GOVERNANCE` não autorizada (`IMPLEMENTATION=NOT_AUTHORIZED`, `ARKHE_GOVERNANCE=NOT_IMPLEMENTED`) | Autorização explícita pós-Gate `G0–G3` com rastreabilidade completa. | `BLOCKED` |
 | `ALGM-B09` | Integração de `AGI_RUNTIME` não autorizada (`AGI_RUNTIME=NOT_INTEGRATED`) | Fechamento das emendas `AGI-GO-*` e testes de contenção `P7` ↔ `P8` sob `AOS-AUTH-001`. | `BLOCKED` |

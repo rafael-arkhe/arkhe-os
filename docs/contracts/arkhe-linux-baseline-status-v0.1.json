@@ -9,116 +9,129 @@
   "document_path": "docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md",
   "manifest_path": "docs/contracts/arkhe-linux-baseline-status-v0.1.json",
   "audit_baseline_commit": "be35fb4",
-  "pr_stage": "PR1_ARCHITECTURE_AND_MANIFEST_ONLY",
+  "pr_stage": "F0_RECONCILED_WITH_CONSUMER_TESTS",
+  "base_distribution": {
+    "proposed": "Ubuntu 26.04 LTS",
+    "status": "PROPOSED",
+    "packaging": ".deb (APT/DPKG)",
+    "mac_policy": "SELinux enforcing (sem ativar AppArmor em paralelo)",
+    "repository_proposed": "packages.arkhe.computer",
+    "edge_build_system": "Yocto/OpenEmbedded",
+    "wsl_baseline_preserved": "Ubuntu 24.04.5 LTS (NXocXGO8Ww4 / ARKHE-WIN11-WSL2-E1-001)"
+  },
   "counts": {
-    "lock_states": 12,
+    "lock_states": 21,
     "invariants": 12,
     "blockers": 10,
     "variants": 5
   },
   "lock_states": {
-    "PHASE_F0_STATUS": "SPECIFIED_DRAFT",
-    "IMPLEMENTATION": "NOT_AUTHORIZED",
-    "FREEZE": "NOT_AUTHORIZED",
-    "BUILD": "NOT_AUTHORIZED",
-    "ISO_GENERATION": "NOT_AUTHORIZED",
-    "BOOTABLE_IMAGE": "NOT_BUILT",
-    "BASE_DISTRO_SELECTION": "NOT_SELECTED",
+    "ARTIFACT_STATUS": "ARCHITECTURE_PROPOSAL",
+    "ARCHITECTURE": "SPECIFIED_DRAFT",
+    "BASE_DISTRIBUTION": "PROPOSED",
+    "KERNEL_BASELINE": "NOT_FROZEN",
+    "KERNEL_CONFIG": "NOT_GENERATED",
+    "BOOT_CHAIN": "NOT_IMPLEMENTED",
+    "BOOTABLE_ISO": "NOT_IMPLEMENTED",
+    "ARKHE_GOVERNANCE": "NOT_IMPLEMENTED",
+    "AGI_RUNTIME": "NOT_INTEGRATED",
+    "BUILD_PIPELINE": "NOT_IMPLEMENTED",
+    "IMAGE_BUILD": "NOT_AUTHORIZED",
+    "PACKAGE_REPO": "NOT_PROVISIONED",
     "HARDWARE_TARGET": "NOT_SELECTED",
-    "PACKAGE_REPO": "NOT_GENERATED",
-    "SIGNING_KEYS": "NOT_GENERATED",
+    "REPRODUCIBLE_BUILD": "NOT_VERIFIED",
+    "SBOM": "NOT_GENERATED",
     "TESTS": "NOT_RUN",
-    "HOMOLOGATION": "NOT_ESTABLISHED"
+    "HOMOLOGATION": "NOT_ESTABLISHED",
+    "SECURITY_HOMOLOGATION": "NOT_ESTABLISHED",
+    "IMPLEMENTATION": "NOT_AUTHORIZED",
+    "PRODUCTION_RELEASE": "NOT_AUTHORIZED",
+    "FREEZE": "NOT_AUTHORIZED"
   },
   "invariants": [
     {
       "id": "AL-I01",
-      "title": "Honestidade epistêmica e travas de ciclo de vida",
+      "title": "Independência operacional da AGI e substrato Linux LTS oficial",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
-        "AL-B01",
         "AL-B02",
-        "AL-B10"
-      ]
-    },
-    {
-      "id": "AL-I02",
-      "title": "Fidelidade da mídia ISO ao código real",
-      "status": "SPECIFIED_ONLY",
-      "related_blockers": [
-        "AL-B02"
-      ]
-    },
-    {
-      "id": "AL-I03",
-      "title": "Neutralidade de distribuição base na Fase F0",
-      "status": "SPECIFIED_ONLY",
-      "related_blockers": [
-        "AL-B01",
-        "AL-B03"
-      ]
-    },
-    {
-      "id": "AL-I04",
-      "title": "Preservação do substrato oficial Linux LTS",
-      "status": "SPECIFIED_ONLY",
-      "related_blockers": [
-        "AL-B03",
-        "AL-B08",
         "AL-B09"
       ]
     },
     {
-      "id": "AL-I05",
-      "title": "Cadeia de boot verificada e falha fechada",
+      "id": "AL-I02",
+      "title": "Separação constitucional absoluta sem privilégio implícito de UI",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
         "AL-B05"
       ]
     },
     {
-      "id": "AL-I06",
-      "title": "Rootfs imutável e rollback atômico A/B",
+      "id": "AL-I03",
+      "title": "Caminho obrigatório sem bypass e imutabilidade da base",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
-        "AL-B06"
+        "AL-B05",
+        "AL-B08"
       ]
     },
     {
-      "id": "AL-I07",
-      "title": "Reprodutibilidade bit-a-bit e proveniência verificável",
+      "id": "AL-I04",
+      "title": "Política MAC única (SELinux enforcing) e operação fail-closed",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
         "AL-B04"
       ]
     },
     {
-      "id": "AL-I08",
-      "title": "Cadeia de assinatura e confiança de pacotes",
+      "id": "AL-I05",
+      "title": "Kernel suportado sem fork inicial e paridade de núcleo entre variantes",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
+        "AL-B03",
+        "AL-B07"
+      ]
+    },
+    {
+      "id": "AL-I06",
+      "title": "Integridade de boot e separação estrita da baseline WSL (NXocXGO8Ww4)",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B02",
+        "AL-B08"
+      ]
+    },
+    {
+      "id": "AL-I07",
+      "title": "Contenção obrigatória e proibição de artefatos prematuros",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B04",
+        "AL-B05"
+      ]
+    },
+    {
+      "id": "AL-I08",
+      "title": "Evidência encadeada, reprodutibilidade e cadeia de suprimentos verificável",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
+        "AL-B04",
+        "AL-B06",
         "AL-B07"
       ]
     },
     {
       "id": "AL-I09",
-      "title": "Contenção mínima por processo e endurecimento systemd/LSM",
+      "title": "Neutralidade de hardware, base upstream e atualizações assinadas",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
-        "AL-B08"
+        "AL-B01",
+        "AL-B06"
       ]
     },
     {
       "id": "AL-I10",
-      "title": "Fronteira de autoridade AOS em espaço de usuário",
-      "status": "SPECIFIED_ONLY",
-      "related_blockers": [
-        "AL-B09"
-      ]
-    },
-    {
-      "id": "AL-I11",
-      "title": "Variantes regidas por políticas de segurança, não cosmética",
+      "title": "Preservação absoluta de recuperação (ARKHE-RECOVERY) e rollback",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
         "AL-B08",
@@ -126,139 +139,155 @@
       ]
     },
     {
-      "id": "AL-I12",
-      "title": "Paridade documento <-> manifesto JSON e verificação independente",
+      "id": "AL-I11",
+      "title": "Fronteiras de variantes/Android e honestidade epistêmica de arkhe-iso (AOS-I20)",
       "status": "SPECIFIED_ONLY",
       "related_blockers": [
-        "AL-B01",
+        "AL-B05",
+        "AL-B06"
+      ]
+    },
+    {
+      "id": "AL-I12",
+      "title": "Governança fail-closed das travas de não-autorização e 10 bloqueios",
+      "status": "SPECIFIED_ONLY",
+      "related_blockers": [
         "AL-B10"
       ]
     }
   ],
   "variants": [
     {
-      "id": "AL-VAR-01",
-      "slug": "arkhe-linux-core-minimal",
-      "status": "SPECIFIED_DRAFT_NOT_BUILT",
-      "rfc0001_mapping": "BASE_MINIMA_UNIFICADA",
-      "summary": "Base mínima headless para nós embarcados, VMs e substrato comum das demais variantes."
+      "code": "DESKTOP",
+      "name": "ARKHE-LINUX DESKTOP",
+      "base": "Ubuntu 26.04 LTS",
+      "packaging": ".deb (APT/DPKG)",
+      "status": "IMAGE_BUILD=NOT_AUTHORIZED",
+      "summary": "Estação de trabalho interativa verificável para operadores, desenvolvedores e auditoria local."
     },
     {
-      "id": "AL-VAR-02",
-      "slug": "arkhe-linux-server-node",
-      "status": "SPECIFIED_DRAFT_NOT_BUILT",
-      "rfc0001_mapping": "Writer",
-      "summary": "Nó servidor de produção para execução de serviços Arkhe-OS e registro encadeado no WormGraph."
+      "code": "SERVER",
+      "name": "ARKHE-LINUX SERVER",
+      "base": "Ubuntu 26.04 LTS",
+      "packaging": ".deb (APT/DPKG)",
+      "status": "IMAGE_BUILD=NOT_AUTHORIZED",
+      "summary": "Servidor headless endurecido para serviços Arkhe, nós de infraestrutura e execução contida."
     },
     {
-      "id": "AL-VAR-03",
-      "slug": "arkhe-linux-verifier-observer",
-      "status": "SPECIFIED_DRAFT_NOT_BUILT",
-      "rfc0001_mapping": "Observer",
-      "summary": "Estação ou mídia somente leitura dedicada a verificação offline, auditoria regulatória e conferência de provas."
+      "code": "WSL",
+      "name": "ARKHE-LINUX WSL",
+      "base": "Ubuntu 26.04 LTS",
+      "packaging": ".deb (APT/DPKG)",
+      "status": "IMAGE_BUILD=NOT_AUTHORIZED",
+      "summary": "Variante futura integrada ao WSL2, estritamente separada da baseline fechada Ubuntu 24.04.5 LTS (NXocXGO8Ww4)."
     },
     {
-      "id": "AL-VAR-04",
-      "slug": "arkhe-linux-workstation-dev",
-      "status": "SPECIFIED_DRAFT_NOT_BUILT",
-      "rfc0001_mapping": "Validator",
-      "summary": "Ambiente controlado para desenvolvimento, validação de pacotes, testes de reprodutibilidade e CI/CD."
+      "code": "EDGE",
+      "name": "ARKHE-LINUX EDGE",
+      "base": "Yocto/OpenEmbedded",
+      "packaging": "Yocto/OpenEmbedded",
+      "status": "IMAGE_BUILD=NOT_AUTHORIZED",
+      "summary": "Dispositivos de borda, gateways e appliances IoT/Edge com restrição de recursos e telemetria ≠ autoridade."
     },
     {
-      "id": "AL-VAR-05",
-      "slug": "arkhe-linux-custody-hardened",
-      "status": "SPECIFIED_DRAFT_NOT_BUILT",
-      "rfc0001_mapping": "Custody",
-      "summary": "Perfil endurecido de custódia de chaves e operações críticas com isolamento de hardware (HSM/TPM)."
+      "code": "ARKHE-RECOVERY",
+      "name": "ARKHE-RECOVERY",
+      "base": "Ambiente mínimo somente-leitura verificado",
+      "packaging": "Imagem mínima de recuperação assinada (sem AGI.go)",
+      "status": "IMAGE_BUILD=NOT_AUTHORIZED",
+      "summary": "Ambiente mínimo e independente de recuperação, diagnóstico forense e restauração sem dependência de AGI.go Runtime."
     }
   ],
   "blockers": [
     {
       "id": "AL-B01",
-      "title": "Reconciliação normativa com RFC-0001 e suíte de paridade (PR 2)",
-      "status": "OPEN",
+      "title": "Matriz de hardware, arquiteturas e ADR da base upstream não fechados",
+      "status": "BLOCKED",
       "invariants": [
-        "AL-I01",
-        "AL-I03",
-        "AL-I12"
+        "AL-I09"
       ]
     },
     {
       "id": "AL-B02",
-      "title": "Correção de divergência de ISO bootável em PC_INSTALLATION.md",
-      "status": "OPEN",
+      "title": "Contrato de integridade de boot e documentos pré-implementação do kernel não concluídos",
+      "status": "BLOCKED",
       "invariants": [
         "AL-I01",
-        "AL-I02"
+        "AL-I06"
       ]
     },
     {
       "id": "AL-B03",
-      "title": "Decisão formal de distribuição base Linux upstream",
-      "status": "OPEN",
-      "invariants": [
-        "AL-I03",
-        "AL-I04"
-      ]
-    },
-    {
-      "id": "AL-B04",
-      "title": "Contrato de build reproduzível, SBOM e proveniência offline",
-      "status": "OPEN",
-      "invariants": [
-        "AL-I07"
-      ]
-    },
-    {
-      "id": "AL-B05",
-      "title": "Contrato de cadeia de boot verificada (UEFI/UKI/dm-verity/TPM)",
-      "status": "OPEN",
+      "title": "Base Ubuntu 26.04 LTS, linha de kernel e raiz de confiança não congeladas",
+      "status": "BLOCKED",
       "invariants": [
         "AL-I05"
       ]
     },
     {
-      "id": "AL-B06",
-      "title": "Arquitetura de rootfs imutável e atualização atômica A/B com rollback",
-      "status": "OPEN",
+      "id": "AL-B04",
+      "title": "Política MAC SELinux enforcing e pipeline de build reproduzível não homologados",
+      "status": "BLOCKED",
       "invariants": [
-        "AL-I06"
-      ]
-    },
-    {
-      "id": "AL-B07",
-      "title": "Arquitetura de assinatura, custódia de chaves e repositório de pacotes",
-      "status": "OPEN",
-      "invariants": [
+        "AL-I04",
+        "AL-I07",
         "AL-I08"
       ]
     },
     {
-      "id": "AL-B08",
-      "title": "Perfis de contenção Landlock, seccomp, LSM e unidades systemd",
-      "status": "OPEN",
+      "id": "AL-B05",
+      "title": "Governança Arkhe no SO e construtor real de mídia ISO/imagem bootável não validados",
+      "status": "BLOCKED",
       "invariants": [
-        "AL-I04",
+        "AL-I02",
+        "AL-I03",
+        "AL-I07",
+        "AL-I11"
+      ]
+    },
+    {
+      "id": "AL-B06",
+      "title": "Repositório packages.arkhe.computer, chaves de assinatura e trilha EDGE não implantados",
+      "status": "BLOCKED",
+      "invariants": [
+        "AL-I08",
         "AL-I09",
         "AL-I11"
       ]
     },
     {
-      "id": "AL-B09",
-      "title": "Integração da camada de confiança AOS-AUTH/EFFECT/RECOVERY em userspace",
-      "status": "OPEN",
+      "id": "AL-B07",
+      "title": "SBOM (SPDX/CycloneDX), proveniência assinada e paridade das 5 variantes não verificados",
+      "status": "BLOCKED",
       "invariants": [
-        "AL-I04",
-        "AL-I10",
-        "AL-I11"
+        "AL-I05",
+        "AL-I08"
+      ]
+    },
+    {
+      "id": "AL-B08",
+      "title": "Fronteira da variante WSL (NXocXGO8Ww4) e mecanismo de atualização/recovery não validados",
+      "status": "BLOCKED",
+      "invariants": [
+        "AL-I03",
+        "AL-I06",
+        "AL-I10"
+      ]
+    },
+    {
+      "id": "AL-B09",
+      "title": "Isolamento de AGI.go Runtime e máquina de estados A/B não verificados empiricamente",
+      "status": "BLOCKED",
+      "invariants": [
+        "AL-I01",
+        "AL-I10"
       ]
     },
     {
       "id": "AL-B10",
-      "title": "Portão de verificação independente e homologação da distribuição",
-      "status": "OPEN",
+      "title": "Homologação independente de segurança e reprodução (G11–G12) não estabelecidas",
+      "status": "BLOCKED",
       "invariants": [
-        "AL-I01",
         "AL-I12"
       ]
     }
@@ -269,9 +298,9 @@
       "commit": "be35fb4",
       "target_path": "docs/rfcs/RFC-0001-ArkheOS-Distro.md",
       "conflict_type": "PREMATURE_BASE_DISTRO_AND_TERMINOLOGY_DIVERGENCE",
-      "summary": "RFC-0001 declara Debian 13 (Trixie) como base aceita em ADR-0003 e adota nomenclatura divergente para o substrato de kernel, conflitando com BASE_DISTRO_SELECTION=NOT_SELECTED e ARKHE-OS / LINUX-KERNEL-SUBSTRATE.",
-      "remediation_pr": "PR2",
-      "status": "OPEN_DEFERRED_TO_PR2"
+      "summary": "RFC-0001 foi marcado como SUPERSEDED no cabeçalho, reconhecendo ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md (Ubuntu 26.04 LTS PROPOSED e ARKHE-OS / LINUX-KERNEL-SUBSTRATE) com travas IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED.",
+      "consumer_test_path": "tests/test_arkhe_linux_distribution_architecture.py",
+      "status": "RECONCILED"
     },
     {
       "id": "AL-AUDIT-02",
@@ -279,19 +308,18 @@
       "target_path": "docs/PC_INSTALLATION.md",
       "evidence_path": "crates/arkhe-iso/src/builder.rs",
       "conflict_type": "NON_EXISTENT_BOOTABLE_ISO_CLAIM",
-      "summary": "docs/PC_INSTALLATION.md (§3) alega criação de ISO bootável bare-metal com Limine/Ventoy para USB/QEMU, mas crates/arkhe-iso/src/builder.rs gera apenas um volume ISO 9660 mínimo de 21 setores explicitamente não bootável.",
-      "remediation_pr": "PR2",
-      "status": "OPEN_DEFERRED_TO_PR2"
+      "summary": "Seção 3 de docs/PC_INSTALLATION.md foi corrigida epistemicamente para declarar que crates/arkhe-iso/src/builder.rs gera apenas um volume ISO 9660 mínimo não-bootável, preservando BUILD_PIPELINE=NOT_IMPLEMENTED e BOOTABLE_ISO=NOT_IMPLEMENTED.",
+      "consumer_test_path": "tests/test_arkhe_linux_distribution_architecture.py",
+      "status": "RECONCILED"
     }
   ],
-  "deferred_scope": {
-    "target_pr": "PR2",
-    "status": "DEFERRED_TO_PR2",
+  "reconciliation_status": {
+    "status": "RECONCILED",
     "consumer_test_path": "tests/test_arkhe_linux_distribution_architecture.py",
-    "superseding_notice_targets": [
+    "reconciled_targets": [
       "docs/rfcs/RFC-0001-ArkheOS-Distro.md",
       "docs/PC_INSTALLATION.md"
     ],
-    "rationale": "Respeita o guardrail mecânico de <= 2 arquivos novos por PR e a precedência de interface/contrato antes do teste consumidor."
+    "rationale": "Manifesto reconciliado com as 5 variantes oficiais, Ubuntu 26.04 LTS (PROPOSED) e suíte consumidora fail-closed mantendo IMPLEMENTATION=NOT_AUTHORIZED e FREEZE=NOT_AUTHORIZED."
   }
 }

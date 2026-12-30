@@ -215,7 +215,7 @@ def validate_markdown_contract(repo_root: Path) -> str:
             f"regras neverallow esperadas {list(REQUIRED_NEVERALLOW_RULES)}, encontradas {na_ids}"
         )
 
-    # 10 bloqueios ALGM-B01..ALGM-B10 (todos BLOCKED)
+    # 10 bloqueios ALGM-B01..ALGM-B10 (ALGM-B06 RESOLVED; demais BLOCKED)
     try:
         blocker_rows = _extract_marked_table_rows(content, "ALGM-BLOCKERS")
     except ValueError as exc:
@@ -227,9 +227,11 @@ def validate_markdown_contract(repo_root: Path) -> str:
     for row in blocker_rows:
         blk_id = row[0].strip("`")
         status_cell = row[-1].strip("`")
-        if status_cell != "BLOCKED":
+        expected_status = "RESOLVED" if blk_id == "ALGM-B06" else "BLOCKED"
+        if status_cell != expected_status:
             errors.append(
-                f"bloqueio {blk_id} deve permanecer com status BLOCKED (encontrado: {status_cell!r})"
+                f"bloqueio {blk_id} deve permanecer com status {expected_status} "
+                f"(encontrado: {status_cell!r})"
             )
 
     # 12 critérios de verificação ALGM-T01..ALGM-T12 (todos NOT_RUN)
@@ -648,6 +650,23 @@ def test_fails_closed_when_blocker_prematurely_closed(tmp_path: Path) -> None:
     contract_copy.write_text(tampered, encoding="utf-8")
 
     with pytest.raises(ValueError, match="ALGM-B01"):
+        validate_all(tmp_path)
+
+
+def test_fails_closed_when_algm_b06_reverted_to_blocked(tmp_path: Path) -> None:
+    """Reverter ALGM-B06 de RESOLVED para BLOCKED (ignorando ponte JSON publicada) deve falhar."""
+    contract_copy = _clone_workspace_to_tmp(tmp_path)
+    original = contract_copy.read_text(encoding="utf-8")
+    tampered = re.sub(
+        r"(\|\s*`ALGM-B06`\s*\|[^\n]*\|\s*)`RESOLVED`(\s*\|)",
+        r"\1`BLOCKED`\2",
+        original,
+        count=1,
+    )
+    assert tampered != original
+    contract_copy.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="ALGM-B06"):
         validate_all(tmp_path)
 
 

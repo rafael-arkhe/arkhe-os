@@ -145,6 +145,19 @@ Toda futura composição da distribuição Arkhe Linux (`ARKHE-LINUX`) deve pert
 - **Android permanece como projeto de integração separado**, explicitamente **fora das 5 variantes desta distribuição** Arkhe Linux.
 - A integração com Android (AOSP 17) segue sua arquitetura e trilha contratual próprias em `docs/contracts/ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md`, sem fundir empacotamento, ciclo de boot, OTA ou políticas de distribuição entre Android e Arkhe Linux.
 
+### 3.2 Casos de Uso Normativos de Referência para IoT/Edge (`ARKHE-LINUX EDGE`) e Regra `telemetria ≠ autoridade`
+
+A variante **`ARKHE-LINUX EDGE`** (construída exclusivamente via `Yocto/OpenEmbedded`, preservando `IMPLEMENTATION=NOT_AUTHORIZED` e `IMAGE_BUILD=NOT_AUTHORIZED`) referencia quatro casos de uso normativos de borda/IoT governados em modo *fail-closed* pela regra constitucional **`telemetria ≠ autoridade`**: leituras de sensores, eventos de rede local ou fluxos de monitoramento são estritamente observações de entrada e **jamais** conferem autoridade implícita para acionar atuadores, alterar políticas de energia ou executar comandos físicos sem atravessar integralmente `Principal → Capability → Policy → ActionGate → Containment → Executor → Effect Receipt`.
+
+<!-- BEGIN: AL-EDGE-USE-CASES -->
+| ID | Caso de Uso IoT/Edge | Perfil Operacional em `ARKHE-LINUX EDGE` | Fronteira Constitucional (*Fail-Closed*) | Estado Atual |
+| --- | --- | --- | --- | --- |
+| `AL-EDGE-UC01` | *Wi-Fi home automation* | Gateway residencial isolado para automação local sobre Wi-Fi com contenção de egresso e atualização atômica | `telemetria ≠ autoridade`: eventos de sensores ou dispositivos Wi-Fi não acionam efeitos privilegiados sem `Arkhe ActionGate` e `Effect Receipt`. | `IMAGE_BUILD=NOT_AUTHORIZED` |
+| `AL-EDGE-UC02` | *IoT weather station* | Estação meteorológica de borda operando com conectividade intermitente e coleta assinada de séries ambientais | `telemetria ≠ autoridade`: medições ambientais permanecem dados de observação verificáveis sem concessão de privilégio operacional ou reconfiguração automática não autorizada. | `IMAGE_BUILD=NOT_AUTHORIZED` |
+| `AL-EDGE-UC03` | *Smart energy monitoring* | Monitoramento inteligente de energia e consumo em borda com registro *append-only* de leituras e anomalias | `telemetria ≠ autoridade`: métricas de consumo ou pico elétrico apenas informam políticas; qualquer corte, comutação ou atuação exige decisão explícita em `Arkhe ActionGate`. | `IMAGE_BUILD=NOT_AUTHORIZED` |
+| `AL-EDGE-UC04` | *Real-time industrial monitoring* | Monitoramento industrial em tempo real com operação *fail-closed* mesmo desconectado e trilha auditável de incidentes | `telemetria ≠ autoridade`: sinais de telemetria industrial em tempo real jamais disparam atuação direta em planta ou controlador sem capability explícita, contenção e `Effect Receipt`. | `IMAGE_BUILD=NOT_AUTHORIZED` |
+<!-- END: AL-EDGE-USE-CASES -->
+
 ---
 
 ## 4. Os 10 Planos Arquiteturais (`P1–P10`)
@@ -308,3 +321,22 @@ A auditoria baseline registrada em `rafael-arkhe/arkhe-os@be35fb4` (e refletida 
 
 1. **Superação de `docs/rfcs/RFC-0001-ArkheOS-Distro.md`:** o documento `RFC-0001-ArkheOS-Distro.md` passa a ser tratado como **rascunho histórico superado** por `docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md`. Suas escolhas preliminares (incluindo a adoção de `Debian 13 (Trixie)` em `ADR-0003`, o cronograma de ISO bootável, o perfil federado `Bridge` e a denominação divergente de camadas de kernel frente a `ARKHE-OS / LINUX-KERNEL-SUBSTRATE`) **não** constituem decisão congelada nem autorização de implementação (`AL-I09`, `BASE_DISTRIBUTION=PROPOSED`, `KERNEL_BASELINE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`).
 2. **Correção Epistêmica da Seção 3 de `docs/PC_INSTALLATION.md` frente a `crates/arkhe-iso/src/builder.rs`:** conforme verificado diretamente em `crates/arkhe-iso/src/builder.rs`, `IsoBuilder::build()` grava apenas um **volume ISO 9660 mínimo não-bootável** (21 setores com PVD, terminador, diretório raiz e tabelas de caminho, sem bootloader Limine/GRUB, sem kernel, sem initramfs e sem rootfs). Portanto, a Seção 3 de `docs/PC_INSTALLATION.md` explicita que `arkhe-iso` gera um volume ISO 9660 **não-bootável** e que `BUILD_PIPELINE=NOT_IMPLEMENTED`, `BOOT_CHAIN=NOT_IMPLEMENTED`, `BOOTABLE_ISO=NOT_IMPLEMENTED` e `IMPLEMENTATION=NOT_AUTHORIZED` permanecem vigentes (`AL-I11`).
+
+---
+
+## 12. Índice Normativo dos Contratos Filhos (`ARKHE-LINUX` — Boot, 5 DNS, Governança/MAC e Empacotamento)
+
+Este documento atua como especificação-raiz da distribuição `ARKHE-LINUX` na Fase `F0`, subordinando e indexando os contratos filhos normativos abaixo (todos preservando `IMPLEMENTATION=NOT_AUTHORIZED` e `FREEZE=NOT_AUTHORIZED` até fechamento dos respectivos bloqueios):
+
+<!-- BEGIN: AL-CHILD-CONTRACTS -->
+| Domínio | Identificador do Contrato Filho | Caminho Canônico | Artefato JSON / Vínculo Associado |
+| --- | --- | --- | --- |
+| **Boot e Hardware (`P1`, `P2`)** | `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md` | `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json` |
+| **DNS 1/5 — Protocolos e Resolvedor (`P4`, `P6`)** | `ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-PROTOCOL-CATALOG-AND-SECURE-RESOLVER-v0.1.md` | `tests/test_arkhe_linux_dns_protocol_catalog_and_secure_resolver.py` |
+| **DNS 2/5 — Política de Egresso (`P4`, `P6`)** | `ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-EGRESS-POLICY-v0.1.md` | `tests/test_arkhe_linux_dns_egress_policy.py` |
+| **DNS 3/5 — Inventário de Rede do Host (`P4`)** | `ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md` | `tests/test_arkhe_linux_dns_host_network_inventory.py` |
+| **DNS 4/5 — Perfil de Implementação (`P4`, `P6`)** | `ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-IMPLEMENTATION-PROFILE-v0.1.md` | `tests/test_arkhe_linux_dns_implementation_profile.py` |
+| **DNS 5/5 — Plano de Validação em VM (`P4`, `P7`)** | `ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1` | `docs/contracts/ARKHE-LINUX-DNS-VALIDATION-PLAN-v0.1.md` | `tests/test_arkhe_linux_dns_validation_plan.py` |
+| **Governança `P7`/`P8` e Política MAC (`P3`, `P5`, `P6`)** | `ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-GOVERNANCE-AND-MAC-POLICY-CONTRACT-v0.1.md` | `docs/contracts/arkhe-linux-governance-mac-bridge-v0.1.json` |
+| **Empacotamento, Repositório APT e Supply Chain (`P4`, `P7`)** | `ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1` | `docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md` | Consolida `#562`/`#566`; `tests/test_arkhe_linux_packaging_supply_chain_contract.py` |
+<!-- END: AL-CHILD-CONTRACTS -->

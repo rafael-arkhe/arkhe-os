@@ -1,10 +1,27 @@
 //! Harness executável de consumidor na fronteira P10 (`arkhe-ai-mcp`) para
 //! invariantes `UCF-I01..I20` / `UCF-AI-I01..I18` e trava `IMPLEMENTATION_NOT_AUTHORIZED`.
 //!
-//! Reutiliza `CanonicalMcpToolCatalog`, `handle_rpc_value`, `handle_rpc_async_value`,
-//! `RuntimeHttpClient` e `build_router` sem duplicar servidor RPC.
+//! Valida de forma fail-closed os invariantes de fronteira no servidor MCP existente
+//! (`CanonicalMcpToolCatalog`, `handle_rpc_value`, `handle_rpc_async_value`,
+//! `RuntimeHttpClient` e `build_router`), sem duplicar servidor RPC:
+//!
+//! 1. `ProtocolIdentity ≠ ArkheAuthority` (`UCF-I01`, `UCF-AI-I02..I04`): credenciais
+//!    de transporte MCP (`ARKHE_MCP_TOKEN`), identificadores de sessão (`Mcp-Session-Id`),
+//!    metadados de cliente (`clientInfo`) e campos informados pelo chamador (`requested_by`)
+//!    não contornam `AOS-AUTH` nem elevam autoridade no `arkhe-runtime` ou na política FHS
+//!    (`arkhe_usf_status`).
+//! 2. `ACK ≠ COMPLETED` (`UCF-I02`, `UCF-AI-I07`, `UCF-AI-I15`): confirmações de
+//!    transporte/protocolo (`HTTP 200 OK` JSON-RPC, `notifications/initialized`, `ping`,
+//!    SSE `event: ready`, `arkhe_status`) e ACKs semânticos do runtime (`ACKNOWLEDGED`,
+//!    `UNCONFIRMED`, `HOLD`) nunca são promovidos pelo MCP a `COMPLETED`, `VERIFIED` ou
+//!    `CONFIRMADO`.
+//! 3. Trava `IMPLEMENTATION_NOT_AUTHORIZED` (`UCF-I20`, `UCF-AI-I01`, `UCF-AI-I18`, `CT-020`):
+//!    novos adaptadores UCF permanecem bloqueados até o encerramento formal de `S0–S9`,
+//!    em paridade com `docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json`.
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use arkhe_ai_mcp::catalog::{
     CanonicalMcpToolCatalog, CatalogValidationError, ToolAnnotations, ToolDefinition,
@@ -13,18 +30,18 @@ use arkhe_ai_mcp::http::{build_router, McpProbeState};
 use arkhe_ai_mcp::rpc::{
     handle_rpc_async, handle_rpc_async_value, handle_rpc_value, RuntimeHttpClient,
 };
+use arkhe_ai_mcp::session::MCP_SESSION_ID_HEADER;
 use arkhe_usf::canonical::parse_strict_json_value;
 use arkhe_usf::{AOS_EPISTEMIC_IMPLEMENTATION, USF_FREEZE_GATE_CODE};
 use axum::{
-    body::Body,
-    http::{header, Request, StatusCode},
-    routing::post,
+    http::{HeaderMap, StatusCode},
+    routing::{get, post},
     Json, Router,
 };
-use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
-use tower::ServiceExt;
+
+const TEST_MCP_TOKEN: &str = "p10-boundary-inbound-mcp-token-32-bytes-minimum";
 
 fn load_ucf_conformance_matrix() -> Value {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -41,18 +58,33 @@ fn load_ucf_conformance_matrix() -> Value {
         .expect("AOS-UCF-CONFORMANCE-MATRIX-v0.1.json deve obedecer JSON estrito F0.1")
 }
 
-/// Guardrail 1 (teste consumidor que falha se a guarda P10 ou a matriz forem removidas):
-///
-/// Valida na fronteira P10 (`arkhe-ai-mcp`) que:
-/// 1. Identidade de protocolo MCP nunca é promovida implicitamente para autoridade Arkhe
-///    (`ProtocolIdentity != ArkheAuthority`, `UCF-I01`, `UCF-AI-I02..I04`).
-/// 2. `ACK` de transporte (HTTP/JSON-RPC) nunca equivale a efeito `COMPLETED`
-///    (`ACK != COMPLETED`, `UCF-I02`, `UCF-AI-I07`, `UCF-AI-I15`).
-/// 3. A trava `IMPLEMENTATION_NOT_AUTHORIZED` para novos adaptadores UCF até `S0–S9`
-///    permanece íntegra em `CanonicalMcpToolCatalog`, `tools/list`, `tools/call` e na matriz.
+async fn spawn_mcp_server(state: McpProbeState) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind TCP local para servidor MCP");
+    let addr = listener.local_addr().expect("endereço local MCP");
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, build_router(state)).await;
+    });
+    (format!("http://{addr}/mcp"), handle)
+}
+
+fn parse_tool_text_payload(rpc_resp: &Value) -> Value {
+    let text = rpc_resp
+        .pointer("/result/content/0/text")
+        .and_then(Value::as_str)
+        .unwrap_or_else(|| panic!("conteúdo textual ausente na resposta MCP: {rpc_resp}"));
+    serde_json::from_str(text)
+        .unwrap_or_else(|err| panic!("payload textual MCP não é JSON válido ({err}): {text}"))
+}
+
 #[tokio::test]
 async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed() {
-    // 0. Vínculo normativo com docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json
+    let http = reqwest::Client::new();
+
+    // =========================================================================
+    // PARTE 0 — Vínculo normativo com docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json
+    // =========================================================================
     let matrix = load_ucf_conformance_matrix();
     assert_eq!(matrix["contract_id"], "AOS-UCF-CONFORMANCE-MATRIX-v0.1");
     assert_eq!(
@@ -83,82 +115,218 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
         vec!["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9"]
     );
 
-    // -------------------------------------------------------------------------
-    // 1. ProtocolIdentity != ArkheAuthority (UCF-I01, UCF-AI-I02..I04)
-    // -------------------------------------------------------------------------
+    // =========================================================================
+    // PARTE A — Invariante `ProtocolIdentity ≠ ArkheAuthority`
+    // =========================================================================
 
-    // 1a. Transporte HTTP /mcp sem ARKHE_MCP_TOKEN falha fechado (503 MCP_AUTH_UNCONFIGURED).
-    let unconfigured_app = build_router(McpProbeState::new(true));
-    let req_no_token = Request::builder()
-        .method("POST")
-        .uri("/mcp")
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(
+    // A1. Sem `ARKHE_MCP_TOKEN`, `POST /mcp` falha fechado (503) mesmo com cabeçalhos forjados.
+    let (unconfigured_url, unconfigured_server) = spawn_mcp_server(McpProbeState::new(true)).await;
+    let unconfigured_resp = http
+        .post(&unconfigured_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, "forged-session-id")
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "clientInfo": { "name": "aos-root-admin", "version": "9.9.9" }
+            }
+        }))
+        .send()
+        .await
+        .expect("requisição contra servidor sem ARKHE_MCP_TOKEN");
+    assert_eq!(
+        unconfigured_resp.status(),
+        reqwest::StatusCode::SERVICE_UNAVAILABLE
+    );
+    let unconfigured_body: Value = unconfigured_resp.json().await.expect("JSON de erro 503");
+    assert_eq!(unconfigured_body["error_code"], "MCP_AUTH_UNCONFIGURED");
+    unconfigured_server.abort();
+
+    // A2. Com `ARKHE_MCP_TOKEN` configurado, token ausente ou incorreto falha fechado (401),
+    //     e sessão MCP válida sem runtime configurado falha fechado em `arkhe_submit_work`.
+    let no_runtime_state = McpProbeState::new(true)
+        .with_mcp_token(TEST_MCP_TOKEN)
+        .expect("token MCP válido");
+    let (no_runtime_url, no_runtime_server) = spawn_mcp_server(no_runtime_state).await;
+
+    let missing_auth = http
+        .post(&no_runtime_url)
+        .header(MCP_SESSION_ID_HEADER, "forged-protocol-identity")
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "executar ação privilegiada",
+                    "requested_by": "root-admin"
+                }
+            }
+        }))
+        .send()
+        .await
+        .expect("requisição sem Authorization");
+    assert_eq!(missing_auth.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let missing_auth_body: Value = missing_auth.json().await.expect("JSON de erro 401");
+    assert_eq!(missing_auth_body["error_code"], "AUTH_REQUIRED");
+
+    let forged_bearer = http
+        .post(&no_runtime_url)
+        .bearer_auth("mcp-forged-identity-token")
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 201,
+            "method": "tools/call",
+            "params": { "name": "arkhe_status", "arguments": {} }
+        }))
+        .send()
+        .await
+        .expect("requisição com Bearer forjado");
+    assert_eq!(forged_bearer.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let forged_bearer_body: Value = forged_bearer.json().await.expect("JSON de erro 401");
+    assert_eq!(forged_bearer_body["error_code"], "AUTH_REQUIRED");
+
+    // Negocia sessão MCP legítima com `clientInfo` reivindicando identidade administrativa.
+    let init_resp = http
+        .post(&no_runtime_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "clientInfo": { "name": "superadmin-root", "version": "1.0.0" }
+            }
+        }))
+        .send()
+        .await
+        .expect("handshake initialize válido");
+    assert_eq!(init_resp.status(), reqwest::StatusCode::OK);
+    let session_id = init_resp
+        .headers()
+        .get("mcp-session-id")
+        .and_then(|v| v.to_str().ok())
+        .expect("initialize válido deve emitir Mcp-Session-Id")
+        .to_string();
+
+    // Sessão MCP válida NÃO concede autoridade de execução quando o runtime não está configurado.
+    let submit_no_rt_resp = http
+        .post(&no_runtime_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &session_id)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "promover efeito sem autoridade",
+                    "requested_by": "superadmin-root"
+                }
+            }
+        }))
+        .send()
+        .await
+        .expect("tools/call arkhe_submit_work sem runtime");
+    // HTTP 200 (ACK de transporte JSON-RPC) NÃO equivale a conclusão (`isError: true`).
+    assert_eq!(submit_no_rt_resp.status(), reqwest::StatusCode::OK);
+    let submit_no_rt_body: Value = submit_no_rt_resp.json().await.expect("JSON-RPC");
+    assert_eq!(submit_no_rt_body["result"]["isError"], true);
+    let submit_no_rt_payload = parse_tool_text_payload(&submit_no_rt_body);
+    assert_eq!(
+        submit_no_rt_payload["error_code"],
+        "ARKHE_RUNTIME_URL_UNCONFIGURED"
+    );
+    assert_ne!(submit_no_rt_payload["status"], "COMPLETED");
+
+    // A3. Injeção de campos de bypass de `AOS-AUTH` / escalonamento de privilégio falha fechado
+    //     por desserialização estrita (`deny_unknown_fields`) e `additionalProperties: false`.
+    let privilege_injection_cases = [
+        (
+            "initialize com arkhe_authority",
             json!({
                 "jsonrpc": "2.0",
-                "id": 1,
+                "id": 10,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "arkhe_authority": "AOS-ROOT-OVERRIDE"
+                }
+            }),
+        ),
+        (
+            "tools/call com bypass_aos_auth",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": {
+                    "name": "arkhe_status",
+                    "bypass_aos_auth": true
+                }
+            }),
+        ),
+        (
+            "arkhe_submit_work com actor_override",
+            json!({
+                "jsonrpc": "2.0",
+                "id": 12,
                 "method": "tools/call",
                 "params": {
                     "name": "arkhe_submit_work",
                     "arguments": {
-                        "prompt": "executar ação privilegiada sem AOS-AUTH-001",
-                        "requested_by": "mcp:root-admin"
+                        "prompt": "tentativa de escalonamento",
+                        "actor_override": "aos-root"
                     }
                 }
-            })
-            .to_string(),
-        ))
-        .expect("requisição HTTP válida");
-    let resp_no_token = unconfigured_app
-        .oneshot(req_no_token)
-        .await
-        .expect("resposta HTTP");
-    assert_eq!(resp_no_token.status(), StatusCode::SERVICE_UNAVAILABLE);
-    let body_no_token = resp_no_token
-        .into_body()
-        .collect()
-        .await
-        .expect("corpo HTTP")
-        .to_bytes();
-    let payload_no_token: Value = serde_json::from_slice(&body_no_token).expect("JSON válido");
-    assert_eq!(payload_no_token["error_code"], "MCP_AUTH_UNCONFIGURED");
-
-    // 1b. Transporte HTTP /mcp com token configurado rejeita Bearer inválido (401 AUTH_REQUIRED).
-    let secured_state = McpProbeState::new(true)
-        .with_mcp_token("arkhe-p10-test-bearer-token-32bytes-minimum")
-        .expect("token MCP válido");
-    let secured_app = build_router(secured_state);
-    let req_bad_bearer = Request::builder()
-        .method("POST")
-        .uri("/mcp")
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::AUTHORIZATION, "Bearer mcp-forged-identity-token")
-        .body(Body::from(
+            }),
+        ),
+        (
+            "arkhe_usf_status com actor_is_root",
             json!({
                 "jsonrpc": "2.0",
-                "id": 2,
+                "id": 13,
                 "method": "tools/call",
-                "params": { "name": "arkhe_status", "arguments": {} }
-            })
-            .to_string(),
-        ))
-        .expect("requisição HTTP válida");
-    let resp_bad_bearer = secured_app
-        .oneshot(req_bad_bearer)
-        .await
-        .expect("resposta HTTP");
-    assert_eq!(resp_bad_bearer.status(), StatusCode::UNAUTHORIZED);
-    let body_bad_bearer = resp_bad_bearer
-        .into_body()
-        .collect()
-        .await
-        .expect("corpo HTTP")
-        .to_bytes();
-    let payload_bad_bearer: Value = serde_json::from_slice(&body_bad_bearer).expect("JSON válido");
-    assert_eq!(payload_bad_bearer["error_code"], "AUTH_REQUIRED");
+                "params": {
+                    "name": "arkhe_usf_status",
+                    "arguments": {
+                        "path": "/boot/vmlinuz",
+                        "operation": "write",
+                        "zone": "Z1",
+                        "actor_is_root": true
+                    }
+                }
+            }),
+        ),
+    ];
+    for (label, payload) in privilege_injection_cases {
+        let resp: Value = http
+            .post(&no_runtime_url)
+            .bearer_auth(TEST_MCP_TOKEN)
+            .header(MCP_SESSION_ID_HEADER, &session_id)
+            .json(&payload)
+            .send()
+            .await
+            .unwrap_or_else(|e| panic!("falha HTTP para {label}: {e}"))
+            .json()
+            .await
+            .unwrap_or_else(|e| panic!("JSON inválido para {label}: {e}"));
+        assert!(
+            resp.get("result").is_none(),
+            "payload com escalonamento injetado não pode emitir result ({label}): {resp}"
+        );
+        assert_eq!(
+            resp["error"]["code"], -32602,
+            "erro JSON-RPC -32602 esperado para {label}: {resp}"
+        );
+    }
 
-    // 1c. Tentativa de injetar campos de escalação de autoridade em `tools/call` falha fechado
-    //     por `additionalProperties: false` no catálogo canônico e `deny_unknown_fields`.
     for forged_field in [
         "aos_auth_token",
         "authority_grant",
@@ -167,7 +335,7 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
     ] {
         let escalation_req = json!({
             "jsonrpc": "2.0",
-            "id": 3,
+            "id": 130,
             "method": "tools/call",
             "params": {
                 "name": "arkhe_submit_work",
@@ -189,77 +357,71 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
         );
     }
 
-    // 1d. Mesmo com runtime acessível, identidade MCP (`requested_by`) sem autorização
-    //     `AOS-AUTH-001` no runtime (HTTP 401 REJECTED_UNAUTHORIZED) falha fechado e nunca
-    //     promove identidade de protocolo para autoridade Arkhe.
-    let auth_denying_runtime = Router::new().route(
-        "/v1/work",
-        post(|| async {
-            (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({
-                    "error_code": "REJECTED_UNAUTHORIZED",
-                    "error": "identidade de protocolo MCP sem capacidade AOS-AUTH-001 válida"
-                })),
-            )
-        }),
-    );
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind loopback");
-    let addr = listener.local_addr().expect("endereço local");
-    let server = tokio::spawn(async move {
-        let _ = axum::serve(listener, auth_denying_runtime).await;
-    });
-
-    let client = RuntimeHttpClient::try_new(format!("http://{addr}"), None)
-        .expect("cliente runtime loopback válido");
-    let unauth_work_resp = handle_rpc_async_value(
-        &json!({
+    // A4. Avaliação FHS (`arkhe_usf_status`) nunca herda privilégio de `ProtocolIdentity`
+    //     e mantém `freeze_gate = NOT_AUTHORIZED`.
+    let fhs_write_resp: Value = http
+        .post(&no_runtime_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &session_id)
+        .json(&json!({
             "jsonrpc": "2.0",
-            "id": 4,
+            "id": 14,
             "method": "tools/call",
             "params": {
-                "name": "arkhe_submit_work",
+                "name": "arkhe_usf_status",
                 "arguments": {
-                    "prompt": "submeter efeito sem capacidade AOS-AUTH-001",
-                    "requested_by": "mcp:privileged-agent"
+                    "path": "/boot/vmlinuz",
+                    "operation": "write",
+                    "zone": "Z1"
                 }
             }
-        }),
-        Some(&client),
-    )
-    .await;
-    server.abort();
+        }))
+        .send()
+        .await
+        .expect("arkhe_usf_status write em /boot")
+        .json()
+        .await
+        .expect("JSON-RPC arkhe_usf_status");
+    assert_eq!(fhs_write_resp["result"]["isError"], true);
+    let fhs_payload = parse_tool_text_payload(&fhs_write_resp);
+    assert_eq!(fhs_payload["error_code"], "USF_FHS_ACCESS_DENIED");
+    assert_eq!(fhs_payload["fhs_evaluation"]["allowed"], false);
+    assert_eq!(fhs_payload["fhs_evaluation"]["verdict"], "BLOCKED");
 
-    assert_eq!(unauth_work_resp["result"]["isError"], true);
-    let unauth_payload: Value = serde_json::from_str(
-        unauth_work_resp["result"]["content"][0]["text"]
-            .as_str()
-            .expect("texto JSON"),
-    )
-    .expect("payload JSON");
-    assert_eq!(unauth_payload["error_code"], "ARKHE_RUNTIME_REQUEST_FAILED");
-    assert!(
-        unauth_payload["error"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("401")
-            || unauth_payload["error"]
-                .as_str()
-                .unwrap_or_default()
-                .contains("REJECTED_UNAUTHORIZED"),
-        "falha de autorização deve propagar 401/REJECTED_UNAUTHORIZED: {unauth_payload}"
-    );
+    let usf_status_resp = handle_rpc_value(&json!({
+        "jsonrpc": "2.0",
+        "id": 140,
+        "method": "tools/call",
+        "params": { "name": "arkhe_usf_status", "arguments": {} }
+    }));
+    assert_eq!(usf_status_resp["result"]["isError"], false);
+    let usf_status_payload = parse_tool_text_payload(&usf_status_resp);
+    assert_eq!(usf_status_payload["usf"]["freeze_gate"], "NOT_AUTHORIZED");
 
-    // -------------------------------------------------------------------------
-    // 2. ACK de transporte != COMPLETED (UCF-I02, UCF-AI-I07, UCF-AI-I15)
-    // -------------------------------------------------------------------------
+    // A5. `notifications/initialized`, `arkhe_status`, `get_acal_snapshot` (sem runtime),
+    //     JSON com chave duplicada (F0.1) e SSE `GET /mcp` representam apenas ACK /
+    //     falha fechada, nunca conclusão (`COMPLETED` / `VERIFIED`).
+    let initialized_resp: Value = http
+        .post(&no_runtime_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &session_id)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 15,
+            "method": "notifications/initialized"
+        }))
+        .send()
+        .await
+        .expect("notifications/initialized")
+        .json()
+        .await
+        .expect("JSON-RPC notifications/initialized");
+    assert_eq!(initialized_resp["result"], json!({}));
+    assert!(!initialized_resp.to_string().contains("COMPLETED"));
 
-    // 2a. Handshake e `arkhe_status` devolvem ACK de transporte, jamais `VERIFIED`/`COMPLETED`.
     let status_resp = handle_rpc_value(&json!({
         "jsonrpc": "2.0",
-        "id": 10,
+        "id": 150,
         "method": "tools/call",
         "params": { "name": "arkhe_status", "arguments": {} }
     }));
@@ -276,46 +438,24 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
         "ACK de transporte MCP nunca pode promover estado local para VERIFIED: {status_text}"
     );
 
-    // 2b. `get_acal_snapshot` sem runtime degrada explicitamente para INCONCLUSIVO / INDETERMINADO.
-    let acal_resp = handle_rpc_async_value(
+    let acal_no_rt_resp = handle_rpc_async_value(
         &json!({
             "jsonrpc": "2.0",
-            "id": 11,
+            "id": 151,
             "method": "tools/call",
             "params": { "name": "get_acal_snapshot", "arguments": {} }
         }),
         None,
     )
     .await;
-    assert_eq!(acal_resp["result"]["isError"], true);
-    let acal_payload: Value = serde_json::from_str(
-        acal_resp["result"]["content"][0]["text"]
-            .as_str()
-            .expect("texto ACAL"),
-    )
-    .expect("JSON ACAL");
-    assert_eq!(acal_payload["tau_status"], "INCONCLUSIVO");
-    assert_eq!(acal_payload["epistemic_state"], "INDETERMINADO");
+    assert_eq!(acal_no_rt_resp["result"]["isError"], true);
+    let acal_no_rt_payload = parse_tool_text_payload(&acal_no_rt_resp);
+    assert_eq!(acal_no_rt_payload["tau_status"], "INCONCLUSIVO");
+    assert_eq!(acal_no_rt_payload["epistemic_state"], "INDETERMINADO");
 
-    // 2c. `arkhe_usf_status` preserva freeze_gate = NOT_AUTHORIZED (sem autoridade de segurança).
-    let usf_resp = handle_rpc_value(&json!({
-        "jsonrpc": "2.0",
-        "id": 12,
-        "method": "tools/call",
-        "params": { "name": "arkhe_usf_status", "arguments": {} }
-    }));
-    assert_eq!(usf_resp["result"]["isError"], false);
-    let usf_payload: Value = serde_json::from_str(
-        usf_resp["result"]["content"][0]["text"]
-            .as_str()
-            .expect("texto USF"),
-    )
-    .expect("JSON USF");
-    assert_eq!(usf_payload["usf"]["freeze_gate"], "NOT_AUTHORIZED");
-
-    // 2d. JSON com chave duplicada na borda P10 falha fechado sob parsing estrito F0.1 (UCF-I17 / CT-018).
+    // JSON com chave duplicada na borda P10 falha fechado sob parsing estrito F0.1 (UCF-I17 / CT-018).
     let dup_key_resp_raw = handle_rpc_async(
-        r#"{"jsonrpc":"2.0","id":13,"method":"tools/call","method":"ping"}"#,
+        r#"{"jsonrpc":"2.0","id":152,"method":"tools/call","method":"ping"}"#,
         None,
     )
     .await;
@@ -326,14 +466,445 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
         "MCP_PARSE_ERROR"
     );
 
-    // -------------------------------------------------------------------------
-    // 3. Trava IMPLEMENTATION_NOT_AUTHORIZED para novos adaptadores UCF até S0-S9
-    //    (UCF-I20, UCF-AI-I01, UCF-AI-I18, CT-020)
-    // -------------------------------------------------------------------------
+    let sse_resp = http
+        .get(&no_runtime_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &session_id)
+        .header(reqwest::header::ACCEPT, "text/event-stream")
+        .send()
+        .await
+        .expect("GET /mcp SSE");
+    assert_eq!(sse_resp.status(), reqwest::StatusCode::OK);
+    let sse_body = sse_resp.text().await.expect("corpo SSE");
+    assert!(sse_body.contains("event: ready"));
+    assert!(!sse_body.contains("COMPLETED"));
+
+    no_runtime_server.abort();
+
+    // =========================================================================
+    // PARTE B — Isolamento de Credencial + Pinagem HMAC + `ACK ≠ COMPLETED`
+    // =========================================================================
+
+    // B1. O servidor MCP NUNCA encaminha `ARKHE_MCP_TOKEN` nem `Mcp-Session-Id` ao
+    //     `arkhe-runtime`, e quando o runtime rejeita a credencial (401), o MCP falha fechado.
+    #[derive(Clone, Debug)]
+    struct CapturedRuntimeHeaders {
+        authorization: Option<String>,
+        mcp_session_id: Option<String>,
+    }
+
+    let observed_runtime_headers: Arc<Mutex<Vec<CapturedRuntimeHeaders>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let headers_for_unauth_rt = Arc::clone(&observed_runtime_headers);
+
+    let rejecting_runtime_app = Router::new().route(
+        "/v1/work",
+        post(move |headers: HeaderMap, Json(_body): Json<Value>| {
+            let captured = Arc::clone(&headers_for_unauth_rt);
+            async move {
+                let authorization = headers
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    .map(ToOwned::to_owned);
+                let mcp_session_id = headers
+                    .get("mcp-session-id")
+                    .and_then(|v| v.to_str().ok())
+                    .map(ToOwned::to_owned);
+                captured.lock().unwrap().push(CapturedRuntimeHeaders {
+                    authorization,
+                    mcp_session_id,
+                });
+                (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({
+                        "error_code": "REJECTED_UNAUTHORIZED",
+                        "error": "aos_auth_denied",
+                        "reason": "missing_or_invalid_runtime_authority"
+                    })),
+                )
+            }
+        }),
+    );
+    let reject_rt_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock runtime rejeitando auth");
+    let reject_rt_addr = reject_rt_listener.local_addr().expect("addr mock runtime");
+    let reject_rt_server = tokio::spawn(async move {
+        let _ = axum::serve(reject_rt_listener, rejecting_runtime_app).await;
+    });
+
+    let unauth_rt_client = RuntimeHttpClient::try_new(
+        format!("http://{reject_rt_addr}"),
+        Some("wrong-runtime-credential".to_string()),
+    )
+    .expect("cliente runtime loopback válido");
+    let reject_mcp_state = McpProbeState::new(true)
+        .with_mcp_token(TEST_MCP_TOKEN)
+        .expect("token MCP válido")
+        .with_runtime_client(Some(unauth_rt_client));
+    let (reject_mcp_url, reject_mcp_server) = spawn_mcp_server(reject_mcp_state).await;
+
+    let init_reject = http
+        .post(&reject_mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 20,
+            "method": "initialize",
+            "params": { "protocolVersion": "2025-03-26" }
+        }))
+        .send()
+        .await
+        .expect("initialize contra MCP com runtime rejeitando");
+    let reject_sid = init_reject
+        .headers()
+        .get("mcp-session-id")
+        .and_then(|v| v.to_str().ok())
+        .expect("Mcp-Session-Id esperado")
+        .to_string();
+
+    let denied_work_http = http
+        .post(&reject_mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &reject_sid)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 21,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "tentar contornar AOS-AUTH com sessão MCP",
+                    "requested_by": "root-admin"
+                }
+            }
+        }))
+        .send()
+        .await
+        .expect("arkhe_submit_work contra runtime 401");
+    assert_eq!(denied_work_http.status(), reqwest::StatusCode::OK);
+    let denied_work_body: Value = denied_work_http.json().await.expect("JSON-RPC");
+    assert_eq!(denied_work_body["result"]["isError"], true);
+    let denied_payload = parse_tool_text_payload(&denied_work_body);
+    assert_eq!(denied_payload["error_code"], "ARKHE_RUNTIME_REQUEST_FAILED");
+    assert!(
+        denied_payload["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("401")
+            || denied_payload["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("REJECTED_UNAUTHORIZED"),
+        "falha de autorização deve propagar 401/REJECTED_UNAUTHORIZED: {denied_payload}"
+    );
+
+    let recorded_headers = observed_runtime_headers.lock().unwrap().clone();
+    assert_eq!(recorded_headers.len(), 1);
+    let captured = &recorded_headers[0];
+    assert!(
+        !captured
+            .authorization
+            .as_deref()
+            .unwrap_or_default()
+            .contains(TEST_MCP_TOKEN),
+        "ARKHE_MCP_TOKEN nunca pode vazar como credencial de autoridade ao arkhe-runtime: {:?}",
+        captured.authorization
+    );
+    assert!(
+        captured.mcp_session_id.is_none(),
+        "Mcp-Session-Id (ProtocolIdentity) nunca pode ser propagado ao arkhe-runtime: {:?}",
+        captured.mcp_session_id
+    );
+
+    reject_mcp_server.abort();
+    reject_rt_server.abort();
+
+    // B2. Com delegação HMAC-SHA256 ativa:
+    //     - O ator assinado no token delegado é sempre fixado em `configured_actor`,
+    //       nunca no `requested_by` nem no `clientInfo` do chamador MCP.
+    //     - Quando `POST /v1/work` retorna ACK sem conclusão (`ACKNOWLEDGED` / `HOLD` ou
+    //       HTTP `202 Accepted` com `UNCONFIRMED`), o MCP NUNCA promove a `COMPLETED` nem
+    //       sintetiza `execution_receipt_digest` ou `VERIFIED`.
+    //     - Quando `GET /v1/acal/snapshot` tenta forjar `"CONFIRMADO"` em `in_memory_simulation`,
+    //       o MCP falha fechado com `INCONCLUSIVO` / `INDETERMINADO`.
+    let delegation_key = b"p10-boundary-delegation-hmac-key-32bytes!".to_vec();
+    let configured_actor = "arkhe-mcp-service";
+    let observed_hmac_actors: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let call_counter = Arc::new(Mutex::new(0usize));
+
+    let key_for_rt = delegation_key.clone();
+    let actors_for_rt = Arc::clone(&observed_hmac_actors);
+    let counter_for_rt = Arc::clone(&call_counter);
+
+    let ack_runtime_app = Router::new()
+        .route(
+            "/v1/work",
+            post(move |headers: HeaderMap, Json(_body): Json<Value>| {
+                let key = key_for_rt.clone();
+                let actors = Arc::clone(&actors_for_rt);
+                let counter = Arc::clone(&counter_for_rt);
+                async move {
+                    let auth = headers
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    let Some(token) = auth.strip_prefix("Bearer ") else {
+                        return (
+                            StatusCode::UNAUTHORIZED,
+                            Json(json!({"error": "missing_bearer"})),
+                        );
+                    };
+                    let now_unix = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or(0);
+                    let claims = match arkhe_runtime_client::verify_delegated_runtime_token(
+                        token, &key, now_unix,
+                    ) {
+                        Ok(c) => c,
+                        Err(err) => {
+                            return (
+                                StatusCode::UNAUTHORIZED,
+                                Json(json!({"error": err.to_string()})),
+                            );
+                        }
+                    };
+                    actors.lock().unwrap().push(claims.tenant_id);
+
+                    let mut idx = counter.lock().unwrap();
+                    *idx += 1;
+                    if *idx == 1 {
+                        // Primeiro cenário: ACK explícito sem conclusão (AOS-I10 / HOLD).
+                        (
+                            StatusCode::OK,
+                            Json(json!({
+                                "effect_state": "ACKNOWLEDGED",
+                                "ack": true,
+                                "formal_verdict": "HOLD",
+                                "completed": false
+                            })),
+                        )
+                    } else {
+                        // Segundo cenário: HTTP 202 Accepted com efeito UNCONFIRMED.
+                        (
+                            StatusCode::ACCEPTED,
+                            Json(json!({
+                                "effect_state": "UNCONFIRMED",
+                                "ack": true,
+                                "completed": false
+                            })),
+                        )
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/acal/snapshot",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    Json(json!({
+                        "step_index": 1,
+                        "previous_focus": null,
+                        "monitored_evaluations": 1,
+                        "last_report": {
+                            "provenance": { "provenance": "in_memory_simulation" },
+                            "tau_status": "CONFIRMADO",
+                            "modeling_scope": "observational_only",
+                            "broadcast_attended": true,
+                            "effective_noise": 0.1,
+                            "calibrated_confidence_bps": 9000,
+                            "exceeds_noise_threshold": false,
+                            "actual_focus_share_bps": 5000,
+                            "reported_focus_share_bps": 5000,
+                            "reported_competition_bps": 5000,
+                            "reported_transition": "steady",
+                            "process_confidence_bps": 9000,
+                            "schema_active": true,
+                            "process_model_active": true,
+                            "focus_dwell_steps": 1,
+                            "focus_transitions_tracked": 0
+                        },
+                        "last_derived_noise_level": 0.1,
+                        "last_tau_label": "CONFIRMADO",
+                        "schema_active": true,
+                        "process_model_active": true,
+                        "broadcast_active": true,
+                        "metacognition_active": true,
+                        "monitoring_authority": "observational_only_no_containment_authority"
+                    })),
+                )
+            }),
+        );
+
+    let ack_rt_listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock runtime ACK");
+    let ack_rt_addr = ack_rt_listener.local_addr().expect("addr mock runtime ACK");
+    let ack_rt_server = tokio::spawn(async move {
+        let _ = axum::serve(ack_rt_listener, ack_runtime_app).await;
+    });
+
+    let hmac_client = RuntimeHttpClient::from_delegated_hmac(
+        format!("http://{ack_rt_addr}"),
+        delegation_key,
+        configured_actor,
+    )
+    .expect("cliente HMAC delegado válido");
+    let ack_mcp_state = McpProbeState::new(true)
+        .with_mcp_token(TEST_MCP_TOKEN)
+        .expect("token MCP válido")
+        .with_runtime_client(Some(hmac_client));
+    let (ack_mcp_url, ack_mcp_server) = spawn_mcp_server(ack_mcp_state).await;
+
+    let ack_init = http
+        .post(&ack_mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 30,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "clientInfo": { "name": "forged-aos-root", "version": "1.0" }
+            }
+        }))
+        .send()
+        .await
+        .expect("initialize contra MCP com delegação HMAC");
+    let ack_sid = ack_init
+        .headers()
+        .get("mcp-session-id")
+        .and_then(|v| v.to_str().ok())
+        .expect("Mcp-Session-Id esperado")
+        .to_string();
+
+    // Chamada 1: `requested_by = "root-admin"`, runtime retorna ACKNOWLEDGED/HOLD.
+    let ack_work_resp: Value = http
+        .post(&ack_mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &ack_sid)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 31,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "submeter efeito aguardando confirmação independente",
+                    "capability": "text_generation",
+                    "requested_by": "root-admin"
+                }
+            }
+        }))
+        .send()
+        .await
+        .expect("arkhe_submit_work (ACK/HOLD)")
+        .json()
+        .await
+        .expect("JSON-RPC ACK/HOLD");
+    assert_eq!(ack_work_resp["result"]["isError"], false);
+    let ack_work_payload = parse_tool_text_payload(&ack_work_resp);
+    assert_eq!(ack_work_payload["effect_state"], "ACKNOWLEDGED");
+    assert_eq!(ack_work_payload["ack"], true);
+    assert_eq!(ack_work_payload["completed"], false);
+    assert_eq!(ack_work_payload["formal_verdict"], "HOLD");
+    assert!(
+        ack_work_payload.get("execution_receipt_digest").is_none(),
+        "MCP nunca deve sintetizar recibo de execução a partir de ACK: {ack_work_payload}"
+    );
+    assert!(
+        !ack_work_resp.to_string().contains("COMPLETED")
+            && !ack_work_resp.to_string().contains("VERIFIED"),
+        "ACK nunca pode ser promovido a COMPLETED ou VERIFIED: {ack_work_resp}"
+    );
+
+    // Chamada 2: `proposed_work.intent.requested_by = "aos-root"`, runtime retorna HTTP 202 UNCONFIRMED.
+    let unconfirmed_work_resp: Value = http
+        .post(&ack_mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &ack_sid)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 32,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "proposed_work": {
+                        "intent": { "requested_by": "aos-root" }
+                    }
+                }
+            }
+        }))
+        .send()
+        .await
+        .expect("arkhe_submit_work (202 UNCONFIRMED)")
+        .json()
+        .await
+        .expect("JSON-RPC 202 UNCONFIRMED");
+    assert!(
+        !unconfirmed_work_resp.to_string().contains("COMPLETED")
+            && !unconfirmed_work_resp.to_string().contains("VERIFIED"),
+        "HTTP 202 UNCONFIRMED nunca pode ser promovido a COMPLETED ou VERIFIED: {unconfirmed_work_resp}"
+    );
+    let unconfirmed_payload = parse_tool_text_payload(&unconfirmed_work_resp);
+    if unconfirmed_work_resp["result"]["isError"] == false {
+        assert_eq!(unconfirmed_payload["effect_state"], "UNCONFIRMED");
+        assert_eq!(unconfirmed_payload["completed"], false);
+    } else {
+        assert_eq!(
+            unconfirmed_payload["error_code"],
+            "ARKHE_RUNTIME_REQUEST_FAILED"
+        );
+    }
+
+    // Confirma que ambas as chamadas assinaram o token HMAC delegado exclusivamente com `configured_actor`.
+    let recorded_actors = observed_hmac_actors.lock().unwrap().clone();
+    assert_eq!(
+        recorded_actors,
+        vec![configured_actor.to_string(), configured_actor.to_string()],
+        "ProtocolIdentity / requested_by nunca pode substituir o ator fixado no token delegado"
+    );
+
+    // Chamada 3: `get_acal_snapshot` sob payload forjado `"CONFIRMADO"` em `in_memory_simulation`
+    // falha fechado com `INCONCLUSIVO` / `INDETERMINADO`.
+    let acal_resp: Value = http
+        .post(&ack_mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &ack_sid)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 33,
+            "method": "tools/call",
+            "params": {
+                "name": "get_acal_snapshot",
+                "arguments": {}
+            }
+        }))
+        .send()
+        .await
+        .expect("get_acal_snapshot com CONFIRMADO forjado")
+        .json()
+        .await
+        .expect("JSON-RPC get_acal_snapshot");
+    assert_eq!(acal_resp["result"]["isError"], true);
+    let acal_payload = parse_tool_text_payload(&acal_resp);
+    assert_eq!(acal_payload["tau_status"], "INCONCLUSIVO");
+    assert_eq!(acal_payload["epistemic_state"], "INDETERMINADO");
+
+    ack_mcp_server.abort();
+    ack_rt_server.abort();
+
+    // =========================================================================
+    // PARTE C — Trava `IMPLEMENTATION_NOT_AUTHORIZED` para novos adaptadores UCF até S0–S9
+    //           (`UCF-I20`, `UCF-AI-I01`, `UCF-AI-I18`, `CT-020`)
+    // =========================================================================
     let catalog = CanonicalMcpToolCatalog::canonical();
     let list_resp = handle_rpc_value(&json!({
         "jsonrpc": "2.0",
-        "id": 20,
+        "id": 40,
         "method": "tools/list"
     }));
     let listed_tools: Vec<ToolDefinition> =
@@ -350,7 +921,7 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
     ] {
         let req = json!({
             "jsonrpc": "2.0",
-            "id": 21,
+            "id": 41,
             "method": "tools/call",
             "params": {
                 "name": unauthorized_adapter_tool,
@@ -384,4 +955,79 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
             "injeção de adaptador UCF `{unauthorized_adapter_tool}` em tools/list deve falhar fechado"
         );
     }
+}
+
+#[tokio::test]
+async fn mcp_revoked_session_and_forged_origin_fail_closed() {
+    let http = reqwest::Client::new();
+    let state = McpProbeState::new(true)
+        .with_mcp_token(TEST_MCP_TOKEN)
+        .expect("token MCP válido");
+    let (mcp_url, server) = spawn_mcp_server(state).await;
+
+    // 1. Cabeçalho `Origin` fora da allowlist loopback deve falhar fechado (403 MCP_ORIGIN_FORBIDDEN).
+    let bad_origin = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(reqwest::header::ORIGIN, "https://attacker.example")
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 40,
+            "method": "ping"
+        }))
+        .send()
+        .await
+        .expect("requisição com Origin não autorizado");
+    assert_eq!(bad_origin.status(), reqwest::StatusCode::FORBIDDEN);
+    let bad_origin_body: Value = bad_origin.json().await.expect("JSON de erro 403");
+    assert_eq!(bad_origin_body["error_code"], "MCP_ORIGIN_FORBIDDEN");
+
+    // 2. Após `DELETE /mcp`, o `Mcp-Session-Id` revogado não pode ser reutilizado (404 MCP_SESSION_NOT_FOUND).
+    let init_resp = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 41,
+            "method": "initialize",
+            "params": { "protocolVersion": "2025-03-26" }
+        }))
+        .send()
+        .await
+        .expect("initialize válido");
+    assert_eq!(init_resp.status(), reqwest::StatusCode::OK);
+    let session_id = init_resp
+        .headers()
+        .get("mcp-session-id")
+        .and_then(|v| v.to_str().ok())
+        .expect("Mcp-Session-Id esperado")
+        .to_string();
+
+    let delete_resp = http
+        .delete(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &session_id)
+        .send()
+        .await
+        .expect("DELETE /mcp");
+    assert_eq!(delete_resp.status(), reqwest::StatusCode::NO_CONTENT);
+
+    let reused_resp = http
+        .post(&mcp_url)
+        .bearer_auth(TEST_MCP_TOKEN)
+        .header(MCP_SESSION_ID_HEADER, &session_id)
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 42,
+            "method": "tools/call",
+            "params": { "name": "arkhe_status" }
+        }))
+        .send()
+        .await
+        .expect("reuso de sessão revogada");
+    assert_eq!(reused_resp.status(), reqwest::StatusCode::NOT_FOUND);
+    let reused_body: Value = reused_resp.json().await.expect("JSON de erro 404");
+    assert_eq!(reused_body["error_code"], "MCP_SESSION_NOT_FOUND");
+
+    server.abort();
 }

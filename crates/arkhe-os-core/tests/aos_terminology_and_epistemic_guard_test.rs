@@ -2980,3 +2980,333 @@ fn test_agi_go_resource_governance_001_budget_conservation() {
         "disciplina epistêmica: epistemic_local_equals_verified=true deve ser rejeitado"
     );
 }
+
+const KERNEL_BOOT_CONTRACT_PATH: &str =
+    "docs/contracts/ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1.md";
+
+const REQUIRED_BOOT_CONTRACT_HEADER: &str = "SPECIFICATION_DRAFT · IMPLEMENTATION: NOT_AUTHORIZED · PRODUCTION_CONFIG: NOT_GENERATED · BUILD: NOT_AUTHORIZED · TESTS: NOT_RUN · HOMOLOGATION: NOT_ESTABLISHED · FREEZE: NOT_AUTHORIZED";
+
+const REQUIRED_BOOT_CONTRACT_HEADER_TOKENS: &[&str] = &[
+    "SPECIFICATION_DRAFT",
+    "IMPLEMENTATION: NOT_AUTHORIZED",
+    "PRODUCTION_CONFIG: NOT_GENERATED",
+    "BUILD: NOT_AUTHORIZED",
+    "TESTS: NOT_RUN",
+    "HOMOLOGATION: NOT_ESTABLISHED",
+    "FREEZE: NOT_AUTHORIZED",
+];
+
+const FORBIDDEN_BOOT_CONTRACT_TOKENS: &[&str] = &[
+    "IMPLEMENTATION: AUTHORIZED",
+    "PRODUCTION_CONFIG: GENERATED",
+    "BUILD: AUTHORIZED",
+    "TESTS: PASSED",
+    "HOMOLOGATION: ESTABLISHED",
+    "FREEZE: AUTHORIZED",
+    "-----BEGIN PRIVATE KEY-----",
+    "-----BEGIN RSA PRIVATE KEY-----",
+    "-----BEGIN EC PRIVATE KEY-----",
+    "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+    "CONFIG_MODULE_SIG=y",
+    "CONFIG_SECURITY_LOCKDOWN_LSM=y",
+    "CONFIG_DM_VERITY=y",
+];
+
+const REQUIRED_BOOT_STAGES: &[&str] = &["L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8"];
+
+const REQUIRED_BOOT_STATES: &[&str] = &[
+    "BOOT_NOT_STARTED",
+    "HARDWARE_ROT_INIT",
+    "FIRMWARE_MEASURING",
+    "BOOTLOADER_VERIFYING",
+    "KERNEL_VERIFYING",
+    "INITRAMFS_ROOTFS_VERIFYING",
+    "BOOT_INTEGRITY_EVALUATING",
+    "BOOT_INTEGRITY_VERIFIED",
+    "TRUST_KERNEL_ACTIVATING",
+    "TRUST_KERNEL_ACTIVE",
+    "BOOT_DEGRADED_RESTRICTED",
+    "BOOT_BLOCKED",
+    "RECOVERY_LIMITED",
+    "RECOVERY_FAILED",
+];
+
+const REQUIRED_BOOT_MONITOR_INTEGRATIONS: &[&str] = &[
+    "Authority Manager",
+    "ActionGate",
+    "Containment Manager",
+    "Evidence Ledger",
+];
+
+fn validate_kernel_boot_integrity_contract(content: &str, root: &Path) -> Result<(), String> {
+    if !content.contains(REQUIRED_BOOT_CONTRACT_HEADER) {
+        return Err(
+            "cabeçalho normativo obrigatório completo ausente em ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1.md"
+                .to_string(),
+        );
+    }
+
+    for token in REQUIRED_BOOT_CONTRACT_HEADER_TOKENS {
+        if !content.contains(token) {
+            return Err(format!(
+                "marcador normativo obrigatório `{token}` ausente no contrato de integridade de boot"
+            ));
+        }
+    }
+
+    for forbidden in FORBIDDEN_BOOT_CONTRACT_TOKENS {
+        if content.contains(forbidden) {
+            return Err(format!(
+                "violação fail-closed: token proibido `{forbidden}` detectado no contrato de integridade de boot"
+            ));
+        }
+    }
+
+    // Proibição absoluta de `.config` de produção do kernel no repositório.
+    for forbidden_path in [".config", "docs/contracts/.config"] {
+        if root.join(forbidden_path).exists() {
+            return Err(format!(
+                "violação fail-closed: arquivo `.config` de produção proibido encontrado em `{forbidden_path}`"
+            ));
+        }
+    }
+
+    // Axiomas fundamentais e terminologia de substrato §2.4.
+    for required in [
+        "BOOT_COMPLETED ≠ BOOT_INTEGRITY_ESTABLISHED",
+        "BOOT SUCCESS ≠ TRUST ESTABLISHED ≠ AUTHORITY GRANTED",
+        "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+        "boot_instance_id",
+        "BootIntegrityMonitor",
+        "AOS-BOOT-001",
+        "ARKHE-OS-KERNEL-THREAT-MODEL-v0.1",
+        "K-T01..K-T40",
+        "ARKHE-OS-KERNEL-BOOT-ATTESTATION-PROTOCOL-v0.1",
+    ] {
+        if !content.contains(required) {
+            return Err(format!(
+                "elemento normativo obrigatório `{required}` ausente em {KERNEL_BOOT_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // Cadeia de boot e medição L0–L8.
+    for stage in REQUIRED_BOOT_STAGES {
+        let cell = format!("| `{stage}` |");
+        if !content.contains(&cell) {
+            return Err(format!(
+                "estágio obrigatório `{stage}` ausente na tabela L0–L8 de {KERNEL_BOOT_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 12 invariantes BI-01..BI-12.
+    for idx in 1..=12 {
+        let id = format!("BI-{idx:02}");
+        let cell = format!("| `{id}` |");
+        if !content.contains(&cell) {
+            return Err(format!(
+                "invariante obrigatório `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 14 estados normativos de BOOT_NOT_STARTED até RECOVERY_FAILED.
+    assert_eq!(REQUIRED_BOOT_STATES.len(), 14);
+    for (idx, state) in REQUIRED_BOOT_STATES.iter().enumerate() {
+        let row_prefix = format!("| {:02} | `{state}` |", idx + 1);
+        if !content.contains(&row_prefix) {
+            return Err(format!(
+                "estado normativo obrigatório #{:02} `{state}` ausente em {KERNEL_BOOT_CONTRACT_PATH}",
+                idx + 1
+            ));
+        }
+    }
+
+    // 4 integrações obrigatórias do BootIntegrityMonitor.
+    for integration in REQUIRED_BOOT_MONITOR_INTEGRATIONS {
+        if !content.contains(integration) {
+            return Err(format!(
+                "integração obrigatória `{integration}` do BootIntegrityMonitor ausente em {KERNEL_BOOT_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 10 ameaças específicas BT-T01..BT-T10.
+    for idx in 1..=10 {
+        let id = format!("BT-T{idx:02}");
+        let cell = format!("| `{id}` |");
+        if !content.contains(&cell) {
+            return Err(format!(
+                "ameaça obrigatória `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 15 artefatos de evidência BIC-E01..BIC-E15 marcados explicitamente como PENDENTE.
+    for idx in 1..=15 {
+        let id = format!("BIC-E{idx:02}");
+        let row_prefix = format!("| `{id}` |");
+        let matching_line = content
+            .lines()
+            .find(|line| line.starts_with(&row_prefix))
+            .ok_or_else(|| {
+                format!("artefato obrigatório `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}")
+            })?;
+        if !matching_line.contains("| `PENDENTE` |") {
+            return Err(format!(
+                "violação fail-closed: artefato `{id}` deve permanecer marcado como `PENDENTE`"
+            ));
+        }
+    }
+
+    // 27 cenários de verificação BIC-T001..BIC-T027 sob TESTS: NOT_RUN.
+    for idx in 1..=27 {
+        let id = format!("BIC-T{idx:03}");
+        let row_prefix = format!("| `{id}` |");
+        let matching_line = content
+            .lines()
+            .find(|line| line.starts_with(&row_prefix))
+            .ok_or_else(|| {
+                format!("cenário obrigatório `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}")
+            })?;
+        if !matching_line.contains("| `TESTS: NOT_RUN` |") {
+            return Err(format!(
+                "violação fail-closed: cenário `{id}` deve permanecer sob `TESTS: NOT_RUN`"
+            ));
+        }
+    }
+
+    // 15 ADRs pendentes BIC-ADR-001..BIC-ADR-015.
+    for idx in 1..=15 {
+        let id = format!("BIC-ADR-{idx:03}");
+        let row_prefix = format!("| `{id}` |");
+        let matching_line = content
+            .lines()
+            .find(|line| line.starts_with(&row_prefix))
+            .ok_or_else(|| {
+                format!("ADR pendente obrigatório `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}")
+            })?;
+        if !matching_line.contains("| `PENDENTE` |") {
+            return Err(format!(
+                "violação fail-closed: ADR `{id}` deve permanecer `PENDENTE`"
+            ));
+        }
+    }
+
+    // Gate de build operacional de 15 critérios BIC-G01..BIC-G15.
+    for idx in 1..=15 {
+        let id = format!("BIC-G{idx:02}");
+        let row_prefix = format!("| `{id}` |");
+        let matching_line = content
+            .lines()
+            .find(|line| line.starts_with(&row_prefix))
+            .ok_or_else(|| {
+                format!("critério de gate `{id}` ausente em {KERNEL_BOOT_CONTRACT_PATH}")
+            })?;
+        if !matching_line.contains("| `BLOQUEADO` |") {
+            return Err(format!(
+                "violação fail-closed: critério de gate `{id}` deve permanecer `BLOQUEADO`"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+/// Valida de forma fail-closed o contrato normativo `ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1`,
+/// sua reconciliação com `AOS-BOOT-001` e `docs/ARKHE-OS-V0.1-BASELINE.md`, e garante que
+/// mutações proibidas (autorização prematura, chaves reais, `.config` de produção ou omissões)
+/// falhem imediatamente.
+#[test]
+fn enforces_kernel_boot_integrity_contract_v0_1_fail_closed() {
+    let root = repo_root();
+    let contract_path = root.join(KERNEL_BOOT_CONTRACT_PATH);
+    let content = fs::read_to_string(&contract_path).unwrap_or_else(|err| {
+        panic!(
+            "contrato obrigatório {} ausente ou ilegível: {err}",
+            contract_path.display()
+        )
+    });
+
+    validate_kernel_boot_integrity_contract(&content, &root).unwrap_or_else(|err| {
+        panic!(
+            "validação fail-closed de {} falhou: {err}",
+            contract_path.display()
+        )
+    });
+
+    // Reconciliação bidirecional com AOS-BOOT-001.schema.json.
+    let boot_schema = load_contract_schema("docs/contracts/AOS-BOOT-001.schema.json");
+    let reconciled_with = boot_schema
+        .pointer("/x-aos-contract/reconciled_with")
+        .and_then(Value::as_array)
+        .expect("AOS-BOOT-001.schema.json deve declarar x-aos-contract.reconciled_with");
+    assert!(
+        reconciled_with
+            .iter()
+            .any(|v| v.as_str() == Some("ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1")),
+        "AOS-BOOT-001.schema.json deve referenciar ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1 em x-aos-contract.reconciled_with"
+    );
+
+    // Reconciliação com docs/ARKHE-OS-V0.1-BASELINE.md.
+    let baseline = fs::read_to_string(root.join("docs/ARKHE-OS-V0.1-BASELINE.md"))
+        .expect("falha ao ler docs/ARKHE-OS-V0.1-BASELINE.md");
+    assert!(
+        baseline.contains("ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1"),
+        "docs/ARKHE-OS-V0.1-BASELINE.md deve referenciar ARKHE-OS-KERNEL-BOOT-INTEGRITY-CONTRACT-v0.1"
+    );
+
+    // Testes negativos fail-closed: qualquer violação ou remoção deve falhar.
+    let authorized_impl = content.replace(
+        "IMPLEMENTATION: NOT_AUTHORIZED",
+        "IMPLEMENTATION: AUTHORIZED",
+    );
+    assert!(
+        validate_kernel_boot_integrity_contract(&authorized_impl, &root).is_err(),
+        "contrato que autoriza implementação deve ser rejeitado em modo fail-closed"
+    );
+
+    let authorized_build = content.replace("BUILD: NOT_AUTHORIZED", "BUILD: AUTHORIZED");
+    assert!(
+        validate_kernel_boot_integrity_contract(&authorized_build, &root).is_err(),
+        "contrato que autoriza build deve ser rejeitado em modo fail-closed"
+    );
+
+    let authorized_freeze = content.replace("FREEZE: NOT_AUTHORIZED", "FREEZE: AUTHORIZED");
+    assert!(
+        validate_kernel_boot_integrity_contract(&authorized_freeze, &root).is_err(),
+        "contrato que autoriza freeze deve ser rejeitado em modo fail-closed"
+    );
+
+    let with_private_key = format!("{content}\n-----BEGIN PRIVATE KEY-----\n");
+    assert!(
+        validate_kernel_boot_integrity_contract(&with_private_key, &root).is_err(),
+        "chave privada real no contrato deve ser rejeitada em modo fail-closed"
+    );
+
+    let with_prod_config = format!("{content}\nCONFIG_MODULE_SIG=y\n");
+    assert!(
+        validate_kernel_boot_integrity_contract(&with_prod_config, &root).is_err(),
+        "parâmetro de .config de produção no contrato deve ser rejeitado em modo fail-closed"
+    );
+
+    let missing_invariant = content.replace("| `BI-12` |", "| `BI-XX` |");
+    assert!(
+        validate_kernel_boot_integrity_contract(&missing_invariant, &root).is_err(),
+        "omissão de invariante BI-12 deve falhar em modo fail-closed"
+    );
+
+    let missing_state = content.replace("| 14 | `RECOVERY_FAILED` |", "| 14 | `REMOVED` |");
+    assert!(
+        validate_kernel_boot_integrity_contract(&missing_state, &root).is_err(),
+        "omissão do estado RECOVERY_FAILED deve falhar em modo fail-closed"
+    );
+
+    let promoted_evidence = content.replacen("| `PENDENTE` |", "| `CONCLUIDO` |", 1);
+    assert!(
+        validate_kernel_boot_integrity_contract(&promoted_evidence, &root).is_err(),
+        "promoção indevida de artefato BIC-E* fora de PENDENTE deve falhar em modo fail-closed"
+    );
+}

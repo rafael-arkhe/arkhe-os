@@ -596,6 +596,31 @@ def compute_effect_hash(rec_raw: bytes) -> bytes:
     return hashlib.sha256(EFFECT_DOMAIN + b"\x00" + preimage).digest()
 
 
+def _reject_non_finite_constant(token: str) -> Any:
+    fail(
+        "REJECTED_NON_FINITE_NUMBER",
+        f"constante numérica não finita proibida em JSON: '{token}'",
+    )
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in out:
+            fail("REJECTED_DUPLICATE_KEY", f"chave duplicada em JSON: '{key}'")
+        out[key] = value
+    return out
+
+
+def _loads_strict_json(raw: str) -> Any:
+    """Decodifica JSON estrito rejeitando chaves duplicadas e NaN/Infinity/-Infinity."""
+    return json.loads(
+        raw,
+        object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_non_finite_constant,
+    )
+
+
 def verify_all(repo_root: Path, require_pynacl: bool) -> dict[str, Any]:
     cddl_path = repo_root / "docs/contracts/aos-core-v0.1.cddl"
     vectors_path = repo_root / "docs/contracts/vectors/aos-cp-vectors-v0.1.json"
@@ -617,11 +642,11 @@ def verify_all(repo_root: Path, require_pynacl: bool) -> dict[str, Any]:
     if actual_cddl_sha256 not in template_md or "07a3dbbb" in template_md:
         fail("ERR_CDDL_SHA256_SYNC", "CONFORMANCE-REPORT-TEMPLATE.md diverge de cddl_sha256")
 
-    vectors = json.loads(vectors_path.read_text(encoding="utf-8"))
+    vectors = _loads_strict_json(vectors_path.read_text(encoding="utf-8"))
     if vectors["cddl_reference"]["cddl_sha256"] != actual_cddl_sha256:
         fail("ERR_CDDL_SHA256_SYNC", "aos-cp-vectors-v0.1.json diverge de cddl_sha256")
 
-    fixtures_doc = json.loads(fixtures_path.read_text(encoding="utf-8"))
+    fixtures_doc = _loads_strict_json(fixtures_path.read_text(encoding="utf-8"))
     if fixtures_doc["canonical_digests"]["cddl_sha256"] != actual_cddl_sha256:
         fail("ERR_CDDL_SHA256_SYNC", "aos-cp-fixtures-v0.1.json diverge de cddl_sha256")
 

@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json",
+  "x-superseded-by": "https://arkhe.computer/schemas/aos/v0.2/AGI-GO-RESOURCE-GOVERNANCE-001-v0.2.schema.json",
   "title": "AGI-GO-RESOURCE-GOVERNANCE-001 — Contrato de Conservação de Orçamento por Linhagem (AGI-GO-I05)",
   "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12, v0.1.0) que fecha exclusivamente a conservação de orçamento por linhagem (AGI-GO-I05 / B_descendentes <= B_linhagem), compondo por referência imutável com AOS-RESOURCE-001, AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 sem mutar o baseline. Parâmetros de isolamento de sandbox de agentes (AGI-GO-I03/M22) permanecem explicitamente diferidos para a emenda v0.2.",
   "x-aos-contract": {

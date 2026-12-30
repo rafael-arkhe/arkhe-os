@@ -35,8 +35,10 @@
         "name": "FRAME_DIGEST",
         "algorithm": "SHA-256",
         "digest_bytes": 32,
-        "domain_separator_ascii": "ARKHEIPC/FRAME/v1",
-        "formula": "SHA-256(ASCII(\"ARKHEIPC/FRAME/v1\") || 0x00 || header[0..52] || payload)",
+        "domain_separator_ascii": "ARKHE:POLYGLOT:FRAME:V1",
+        "domain_separator_null_terminated": "ARKHE:POLYGLOT:FRAME:V1\\x00",
+        "domain_separator_null_terminated_hex": "41524b48453a504f4c59474c4f543a4652414d453a563100",
+        "formula": "SHA-256(\"ARKHE:POLYGLOT:FRAME:V1\\x00\" || header[0..52] || payload)",
         "verified_before_dispatch": true
       },
       "limits": {
@@ -140,15 +142,15 @@
       { "id": "LANG-004", "language": "C++", "boundary_role": "Aceleração de runtime nativo e interoperabilidade de bibliotecas", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
       { "id": "LANG-005", "language": "Python", "boundary_role": "Verificadores independentes, auditoria e pipelines analíticos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
       { "id": "LANG-006", "language": "TypeScript", "boundary_role": "Clientes de controle, interfaces web e adaptadores MCP", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-007", "language": "Zig", "boundary_role": "Componentes portáveis de baixo nível sem runtime implícito", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-008", "language": "WebAssembly", "boundary_role": "Execução isolada em sandbox determinística WASI", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-009", "language": "Java", "boundary_role": "Integração corporativa sobre JVM com validação estrita", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-010", "language": "C#", "boundary_role": "Adaptadores .NET sob fronteira explícita de capacidades", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-011", "language": "Swift", "boundary_role": "Clientes de borda e dispositivos móveis com validação tipada", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-012", "language": "Kotlin", "boundary_role": "Clientes móveis e serviços JVM com contratos fechados", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-013", "language": "Elixir", "boundary_role": "Supervisão distribuída sobre BEAM sob isolamento de processos", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-014", "language": "Haskell", "boundary_role": "Referência funcional pura e verificação diferencial de contratos", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-015", "language": "Lean 4", "boundary_role": "Especificação formal e prova estrutural de invariantes", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" }
+      { "id": "LANG-007", "language": "JavaScript", "boundary_role": "Guardas determinísticos Node/ESM de localização pt-BR, i18n e verificação de catálogos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-008", "language": "WebAssembly", "boundary_role": "Execução isolada em sandbox determinística WASI com interface WIT", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-009", "language": "Solidity", "boundary_role": "Contratos on-chain de liquidação, verificação e ancoragem (AGIEVM/Chain)", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-010", "language": "Lean 4", "boundary_role": "Especificação formal e prova estrutural de invariantes sem sorry/axiomas", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-011", "language": "TLA+", "boundary_role": "Especificação formal e verificação de modelos de máquinas de estado", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-012", "language": "SQL", "boundary_role": "Schemas relacionais determinísticos de persistência e auditoria PostgreSQL/SQLite", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-013", "language": "CDDL", "boundary_role": "Definição normativa RFC 8610 do perfil canônico AOS-CBOR-C14N-1", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-014", "language": "Protocol Buffers", "boundary_role": "Contratos tipados de mensagens e fronteira RPC/IPC (protocol/mcp.proto)", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-015", "language": "Shell/POSIX", "boundary_role": "Scripts determinísticos de verificação, auditoria e portões operacionais", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" }
     ],
     "language_invariants": [
       { "id": "LANG-I01", "summary": "Parsing estritamente fail-closed: campos desconhecidos, chaves duplicadas ou tipos ambíguos resultam em rejeição imediata." },
@@ -167,7 +169,7 @@
     "poly_ipc_invariants": [
       { "id": "POLY-IPC-I01", "summary": "Todo quadro ARKHEIPC inicia com cabeçalho binário fixo de exatamente 84 bytes em big-endian com magic 'ARKHEIPC'." },
       { "id": "POLY-IPC-I02", "summary": "header_length deve ser estritamente igual a 84; qualquer divergência provoca descarte fail-closed sem leitura do payload." },
-      { "id": "POLY-IPC-I03", "summary": "FRAME_DIGEST SHA-256 com separador de domínio 'ARKHEIPC/FRAME/v1' deve ser verificado integralmente antes do despacho." },
+      { "id": "POLY-IPC-I03", "summary": "FRAME_DIGEST SHA-256 com separador de domínio 'ARKHE:POLYGLOT:FRAME:V1\\x00' deve ser verificado integralmente antes do despacho." },
       { "id": "POLY-IPC-I04", "summary": "payload_length nunca pode exceder 16777216 bytes (16 MiB); quadros acima do teto são rejeitados antes da alocação." },
       { "id": "POLY-IPC-I05", "summary": "A profundidade de aninhamento estrutural do payload decodificado nunca pode exceder 32 níveis." },
       { "id": "POLY-IPC-I06", "summary": "extension_count nunca pode exceder 32 extensões e toda extensão desconhecida ou não registrada falha fechado." },
@@ -197,7 +199,7 @@
     ],
     "ipc_blockers": [
       { "id": "IPC-B01", "status": "OPEN_BLOCKING", "summary": "Congelamento dos vetores binários de referência do cabeçalho fixo ARKHEIPC de 84 bytes." },
-      { "id": "IPC-B02", "status": "OPEN_BLOCKING", "summary": "Vetores positivos e negativos de FRAME_DIGEST SHA-256 com separador 'ARKHEIPC/FRAME/v1'." },
+      { "id": "IPC-B02", "status": "OPEN_BLOCKING", "summary": "Vetores positivos e negativos de FRAME_DIGEST SHA-256 com separador 'ARKHE:POLYGLOT:FRAME:V1\\x00'." },
       { "id": "IPC-B03", "status": "OPEN_BLOCKING", "summary": "Tabela normativa fechada de frame_type e política fail-closed para opcodes desconhecidos." },
       { "id": "IPC-B04", "status": "OPEN_BLOCKING", "summary": "Definição da máscara de bits flags e rejeição determinística de bits reservados." },
       { "id": "IPC-B05", "status": "OPEN_BLOCKING", "summary": "Testes de fronteira para payload_length = 0, 16777216 (16 MiB) e 16777217 (rejeitado)." },

@@ -3252,7 +3252,7 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
                     .to_string(),
             ),
         }],
-        binding_lifecycle_state: IdentityLifecycleState::Bound,
+        binding_lifecycle_state: IdentityLifecycleState::VerifiedInScope,
         grants_arkhe_authority: false,
         authority_token_ref: Some(AuthTokenReference {
             auth_contract_id: AOS_CORE_AUTH_CONTRACT_ID.to_string(),
@@ -3270,6 +3270,11 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
         binding_revocation_epoch: 5,
         issued_at_utc: "2026-12-29T12:00:00Z".to_string(),
         expires_at_utc: "2026-12-29T23:59:59Z".to_string(),
+        binding_scope: Some(arkhe_usf::contracts::IdentityBindingScope {
+            scope_kind: arkhe_usf::contracts::IdentityBindingScopeKind::Scoped,
+            scope_id: "scope:ucf:ledger-transfer-01".to_string(),
+            allowed_target_resources: vec!["res-ledger-transfer-01".to_string()],
+        }),
         immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
     };
 
@@ -3345,6 +3350,12 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
             effect_intent_ref: "eff-intent-p6-0001".to_string(),
         },
         redefines_effect_states: false,
+        fencing_guard: arkhe_usf::contracts::GenerationFencingGuard {
+            generation_epoch: 1,
+            fencing_token_id: "fence-p6-e2e-0001".to_string(),
+            fencing_scope_resource_id: "res-ledger-transfer-01".to_string(),
+            allow_stale_generation: false,
+        },
         immutable_contract_refs: ImmutableCoreContractRefs::canonical(),
     };
 
@@ -3401,11 +3412,22 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
         .expect("avanço monotônico de revocation_epoch deve suceder");
 
     let verified = broker
-        .verify_agi_protocol_envelope(&binding, &causality, &intent, observed_physical_ms)
+        .verify_agi_protocol_envelope(
+            &binding,
+            &causality,
+            &intent,
+            observed_physical_ms,
+            arkhe_usf::contracts::USF_FREEZE_GATE_CODE,
+        )
         .expect("envelope P8+P7-HLC+P6 canônico deve ser aceito pelo ExecutionBroker");
     assert_eq!(verified.binding_id, "bind-p8-e2e-0001");
     assert_eq!(verified.causality_record_id, "caus-p7-e2e-0001");
     assert_eq!(verified.intent_id, "intent-p6-e2e-0001");
+    assert_eq!(verified.generation_epoch, 1);
+    assert_eq!(
+        verified.freeze_gate,
+        arkhe_usf::contracts::USF_FREEZE_GATE_CODE
+    );
     assert_eq!(verified.k_idem_digest, k_idem_digest);
 
     // 4. Bateria E2E negativa fail-closed — P8 (AOS-IDENTITY-BINDING-001).
@@ -3530,7 +3552,8 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
             &binding,
             &next_causality,
             &mismatched_intent,
-            observed_physical_ms
+            observed_physical_ms,
+            arkhe_usf::contracts::USF_FREEZE_GATE_CODE,
         ),
         Err(UsfError::PolicyDenied { .. })
     ));
@@ -3545,6 +3568,7 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
             &next_causality,
             &aligned_intent,
             observed_physical_ms,
+            arkhe_usf::contracts::USF_FREEZE_GATE_CODE,
         )
         .expect("envelope corrigido deve suceder sem poluição de watermark HLC por falha prévia");
     assert_eq!(verified_next.hlc_logical_counter, 2);

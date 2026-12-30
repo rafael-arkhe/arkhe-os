@@ -2228,3 +2228,275 @@ fn test_aos_core_conformance_report_hash_parity() {
         "promoção indevida de freeze para AUTHORIZED deve falhar fechado"
     );
 }
+
+fn valid_agi_go_resource_governance_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.resource.governance.v1",
+        "contract_id": "AGI-GO-RESOURCE-GOVERNANCE-001",
+        "epistemic_status": "SPECIFIED",
+        "implementation_lock": "NOT_AUTHORIZED",
+        "governance_policy_id": "gov-policy-lineage-001",
+        "agent_id": "agent-root-001",
+        "lineage_budget": {
+            "lineage_root_id": "lineage-root-001",
+            "parent_budget_id": null,
+            "allocated_budget": 10000,
+            "descendants_allocated_sum": 6000,
+            "self_usage": 3500,
+            "allow_delegation_budget_expansion": false,
+            "conservation_rule": "self_usage + descendants_allocated_sum <= allocated_budget"
+        },
+        "control_plane_go_bounds": {
+            "max_goroutines": 64,
+            "max_memory_bytes": 134_217_728,
+            "max_cpu_millicores": 1000,
+            "max_wall_clock_ms": 30_000
+        },
+        "inference_runtime_bounds": {
+            "max_model_calls": 32,
+            "max_input_tokens": 64_000,
+            "max_output_tokens": 16_000,
+            "max_cost_micro_usd": 5_000_000
+        },
+        "agent_isolation": {
+            "sandbox_profile": "FIRECRACKER_MICROVM",
+            "allow_shared_mutable_memory": false,
+            "allow_implicit_storage_sharing": false
+        },
+        "on_budget_exceeded": {
+            "emit_event": "CONTAINMENT_REQUEST",
+            "target_state": "QUARANTINED",
+            "fail_closed": true
+        },
+        "immutable_contract_refs": {
+            "resource_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json",
+            "auth_contract_id": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        }
+    })
+}
+
+fn validate_agi_go_resource_governance_001(
+    schema: &Value,
+    instance: &Value,
+    label: &str,
+) -> Result<(), String> {
+    validate_against_schema(schema, instance, label)?;
+
+    let lineage = instance
+        .get("lineage_budget")
+        .and_then(Value::as_object)
+        .ok_or_else(|| format!("{label}: objeto lineage_budget ausente"))?;
+    let allocated = lineage
+        .get("allocated_budget")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("{label}: allocated_budget inválido"))?;
+    let descendants = lineage
+        .get("descendants_allocated_sum")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("{label}: descendants_allocated_sum inválido"))?;
+    let self_usage = lineage
+        .get("self_usage")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("{label}: self_usage inválido"))?;
+
+    let total_used = self_usage.checked_add(descendants).ok_or_else(|| {
+        format!("{label}: violação AGI-GO-I05 (overflow em self_usage + descendants_allocated_sum)")
+    })?;
+    if total_used > allocated {
+        return Err(format!(
+            "{label}: violação AGI-GO-I05: self_usage ({self_usage}) + descendants_allocated_sum ({descendants}) = {total_used} excede allocated_budget ({allocated})"
+        ));
+    }
+
+    Ok(())
+}
+
+/// Valida o contrato normativo fechado `AGI-GO-RESOURCE-GOVERNANCE-001` (Draft 2020-12):
+/// conservação linear por linhagem (`AGI-GO-I05`), isolamento entre agentes (`AGI-GO-I03`, `M22`),
+/// desacoplamento plano de controle Go vs runtime de inferência (`D-001`/`D-002`),
+/// contenção determinística (`M23`/`M27`) e trava epistêmica (`SPECIFIED` / `NOT_AUTHORIZED`).
+#[test]
+fn test_agi_go_resource_governance_001_fail_closed_contract() {
+    let schema = load_contract_schema("docs/contracts/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json");
+
+    // 1. Invariantes estruturais, metadados normativos, travas epistêmicas e fechamento recursivo.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-RESOURCE-GOVERNANCE-001 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AGI-GO-RESOURCE-GOVERNANCE-001.schema.json")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-RESOURCE-GOVERNANCE-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED"),
+        "trava epistêmica epistemic_status=SPECIFIED deve permanecer preservada"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/implementation_lock")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED"),
+        "trava implementation_lock=NOT_AUTHORIZED deve permanecer preservada"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/immutable_contract_refs/resource")
+            .and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AOS-RESOURCE-001.schema.json")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/immutable_contract_refs/auth")
+            .and_then(Value::as_str),
+        Some("https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json")
+    );
+    assert_all_object_nodes_closed(&schema, "AGI-GO-RESOURCE-GOVERNANCE-001");
+
+    // 2. Fixtures positivas: alocação raiz válida e alocação filha no limite exato da conservação.
+    let valid_root = valid_agi_go_resource_governance_payload();
+    validate_agi_go_resource_governance_001(
+        &schema,
+        &valid_root,
+        "AGI-GO-RESOURCE-GOVERNANCE-001:valid_root",
+    )
+    .expect("alocação raiz válida deve ser aceita pelo contrato");
+
+    let mut valid_child_exact_bound = valid_agi_go_resource_governance_payload();
+    valid_child_exact_bound["agent_id"] = json!("agent-child-002");
+    valid_child_exact_bound["lineage_budget"]["parent_budget_id"] = json!("budget-root-001");
+    valid_child_exact_bound["lineage_budget"]["allocated_budget"] = json!(6000);
+    valid_child_exact_bound["lineage_budget"]["descendants_allocated_sum"] = json!(4000);
+    valid_child_exact_bound["lineage_budget"]["self_usage"] = json!(2000);
+    valid_child_exact_bound["agent_isolation"]["sandbox_profile"] = json!("LANDLOCK_SECCOMP");
+    valid_child_exact_bound["on_budget_exceeded"]["target_state"] = json!("SUSPENDED");
+    validate_agi_go_resource_governance_001(
+        &schema,
+        &valid_child_exact_bound,
+        "AGI-GO-RESOURCE-GOVERNANCE-001:valid_child_exact_bound",
+    )
+    .expect("alocação filha no limite exato self_usage + descendants == allocated deve ser aceita");
+
+    // 3. Caso negativo (1): allow_delegation_budget_expansion: true deve ser rejeitado (AGI-GO-I05).
+    let mut bad_expansion = valid_agi_go_resource_governance_payload();
+    bad_expansion["lineage_budget"]["allow_delegation_budget_expansion"] = json!(true);
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_expansion,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:expansion_true",
+        )
+        .is_err(),
+        "allow_delegation_budget_expansion=true deve falhar fechado (AGI-GO-I05)"
+    );
+
+    // 4. Caso negativo (2): allow_shared_mutable_memory: true deve ser rejeitado (AGI-GO-I03/M22).
+    let mut bad_shared_mem = valid_agi_go_resource_governance_payload();
+    bad_shared_mem["agent_isolation"]["allow_shared_mutable_memory"] = json!(true);
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_shared_mem,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:shared_mutable_memory_true",
+        )
+        .is_err(),
+        "allow_shared_mutable_memory=true deve falhar fechado (AGI-GO-I03)"
+    );
+
+    let mut bad_shared_storage = valid_agi_go_resource_governance_payload();
+    bad_shared_storage["agent_isolation"]["allow_implicit_storage_sharing"] = json!(true);
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_shared_storage,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:implicit_storage_sharing_true",
+        )
+        .is_err(),
+        "allow_implicit_storage_sharing=true deve falhar fechado (AGI-GO-I03/M22)"
+    );
+
+    // 5. Caso negativo (3): soma de sub-orçamentos > orçamento da linhagem (AGI-GO-I05).
+    let mut bad_lineage_sum = valid_agi_go_resource_governance_payload();
+    bad_lineage_sum["lineage_budget"]["allocated_budget"] = json!(10000);
+    bad_lineage_sum["lineage_budget"]["descendants_allocated_sum"] = json!(6500);
+    bad_lineage_sum["lineage_budget"]["self_usage"] = json!(4000);
+    let err_sum = validate_agi_go_resource_governance_001(
+        &schema,
+        &bad_lineage_sum,
+        "AGI-GO-RESOURCE-GOVERNANCE-001:lineage_sum_exceeded",
+    )
+    .expect_err("self_usage + descendants_allocated_sum > allocated_budget deve falhar fechado");
+    assert!(err_sum.contains("AGI-GO-I05"));
+
+    let mut bad_descendants_only = valid_agi_go_resource_governance_payload();
+    bad_descendants_only["lineage_budget"]["allocated_budget"] = json!(10000);
+    bad_descendants_only["lineage_budget"]["descendants_allocated_sum"] = json!(10001);
+    bad_descendants_only["lineage_budget"]["self_usage"] = json!(0);
+    let err_desc = validate_agi_go_resource_governance_001(
+        &schema,
+        &bad_descendants_only,
+        "AGI-GO-RESOURCE-GOVERNANCE-001:descendants_exceed_lineage",
+    )
+    .expect_err("soma de sub-orçamentos maior que allocated_budget deve falhar fechado");
+    assert!(err_desc.contains("AGI-GO-I05"));
+
+    // 6. Caso negativo (4): campo desconhecido na raiz e em subobjetos (additionalProperties: false).
+    let mut bad_unknown_root = valid_agi_go_resource_governance_payload();
+    bad_unknown_root["campo_desconhecido"] = json!("bypass");
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_unknown_root,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:unknown_root_field",
+        )
+        .is_err(),
+        "campo desconhecido na raiz deve ser rejeitado por additionalProperties: false"
+    );
+
+    let mut bad_unknown_nested = valid_agi_go_resource_governance_payload();
+    bad_unknown_nested["inference_runtime_bounds"]["bypass_token_cap"] = json!(true);
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_unknown_nested,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:unknown_nested_field",
+        )
+        .is_err(),
+        "campo desconhecido em subobjeto deve ser rejeitado por additionalProperties: false"
+    );
+
+    // 7. Casos negativos adicionais: contenção determinística (M23/M27) e trava epistêmica.
+    let mut bad_containment_state = valid_agi_go_resource_governance_payload();
+    bad_containment_state["on_budget_exceeded"]["target_state"] = json!("RUNNING");
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_containment_state,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:invalid_target_state",
+        )
+        .is_err(),
+        "on_budget_exceeded.target_state fora de QUARANTINED|SUSPENDED deve falhar fechado"
+    );
+
+    let mut bad_lock = valid_agi_go_resource_governance_payload();
+    bad_lock["implementation_lock"] = json!("AUTHORIZED");
+    assert!(
+        validate_agi_go_resource_governance_001(
+            &schema,
+            &bad_lock,
+            "AGI-GO-RESOURCE-GOVERNANCE-001:forged_implementation_lock",
+        )
+        .is_err(),
+        "promoção indevida de implementation_lock deve falhar fechado"
+    );
+}

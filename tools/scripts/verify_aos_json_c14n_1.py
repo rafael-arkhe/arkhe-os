@@ -433,13 +433,42 @@ def require_equal(label: str, actual: Any, expected: Any) -> None:
         raise RuntimeError(f"FALHA_PARIDADE [{label}]: esperado={expected!r}, obtido={actual!r}")
 
 
+def _loads_strict_json(raw: str, *, label: str) -> Any:
+    """Carrega JSON estrito rejeitando chaves duplicadas e constantes não finitas (NaN/Infinity)."""
+
+    def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in obj:
+                raise C14nRejectionError(
+                    "REJECTED_DUPLICATE_KEY",
+                    f"chave duplicada '{key}' em {label}",
+                )
+            obj[key] = value
+        return obj
+
+    def _reject_non_finite(token: str) -> Any:
+        raise C14nRejectionError(
+            "REJECTED_NON_FINITE_NUMBER",
+            f"constante numérica não finita '{token}' em {label}",
+        )
+
+    return json.loads(
+        raw,
+        object_pairs_hook=_reject_duplicate_keys,
+        parse_constant=_reject_non_finite,
+    )
+
+
 def verify_all(repo_root: Path) -> None:
     """Executa a suíte completa de verificação independente e paridade diferencial."""
     profile_path = repo_root / "docs/contracts/AOS-JSON-C14N-1-PROFILE.json"
     registry_path = repo_root / "docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json"
 
-    profile = json.loads(profile_path.read_text(encoding="utf-8"))
-    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    profile = _loads_strict_json(profile_path.read_text(encoding="utf-8"), label=str(profile_path))
+    registry = _loads_strict_json(
+        registry_path.read_text(encoding="utf-8"), label=str(registry_path)
+    )
 
     # 1. Vetores C14N-V01..C14N-V08
     vectors = profile["reference_vectors"]

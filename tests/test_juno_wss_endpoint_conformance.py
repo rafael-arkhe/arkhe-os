@@ -6,7 +6,9 @@ fail-closed (`JNO-I01..I10`, `WSS-I01..I12`, `AOS-EFFECT-001`) for removida ou e
 
 from __future__ import annotations
 
+import copy
 import hashlib
+import json
 import sys
 from pathlib import Path
 
@@ -17,8 +19,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from tools.juno_wss_conformance import (  # noqa: E402
+    AOS_AUTH_EXTERNAL_AAD,
     AUTHORITY_PLANE,
     CANONICAL_ENDPOINT_REGISTRY,
+    CANONICAL_WSS_REGISTRY_REL_PATH,
     CELESTIA_MOCHA_WSS_RECORDS,
     COSMOS_HUB_WSS_RECORDS,
     FREEZE_STATUS,
@@ -31,31 +35,47 @@ from tools.juno_wss_conformance import (  # noqa: E402
     OSMOSIS_RECORDS,
     READ_ONLY_MODE,
     READ_ONLY_TEST_MATRIX,
+    REVOKED_LEGACY_EXTERNAL_AAD,
+    WSS_INT_INVARIANTS,
     WSS_INVARIANTS,
     AddressTaxonomy,
     ApiKeyExposureError,
+    CborDeterministicError,
     ConformanceClassification,
+    DurableLayerCStateStore,
     EffectLedgerState,
     EndpointProtocol,
     EndpointRecord,
     ExternalEffectForbiddenError,
     IdentityObservationStatus,
     ImplicitPromotionError,
+    LayerCRejectionError,
     ManifestIntegrityError,
     OsmosisRateLimiter,
     ProbeObservation,
     ProtocolConversionError,
     RateLimitViolationError,
     ReadOnlyOperation,
+    WssLayerCEnvelopeRequest,
+    WssLayerCVerifier,
+    WssTransportEvent,
     assert_no_hardcoded_api_keys,
     assert_read_only_operation,
     canonical_report_json,
     classify_address_taxonomy,
+    decode_det_cbor,
+    encode_det_cbor,
     evaluate_endpoint,
+    evaluate_wss_effect_transition,
     guard_no_implicit_promotion,
+    guard_three_layer_conformance_promotion,
+    load_canonical_aos_cp_vectors,
     main,
     run_conformance_harness,
+    validate_no_connection_only_critical_state,
     validate_protocol_and_scheme,
+    validate_wss_registry_document,
+    verify_cose_sign1_envelope,
     verify_sha256sums_manifest,
     write_evidence_bundle,
 )
@@ -778,3 +798,334 @@ def test_osmosis_rate_limiter_enforces_250ms_spacing_max_5_rps() -> None:
     with pytest.raises(RateLimitViolationError) as exc_burst:
         limiter.validate_timestamps_ms(OSMOSIS_RECORDS[0], [0.0, 150.0, 400.0])
     assert exc_burst.value.invariant_id == "WSS-I10"
+
+
+def test_wss_layer_c_cbor_cose_adversarial_controls() -> None:
+    """Teste consumidor fail-closed da Camada C (AOS-WSS-ENDPOINT-CONFORMANCE-v0.1).
+
+    Valida:
+    1. CBOR determinístico (AOS-CBOR-C14N-1) e COSE_Sign1 Ed25519 sobre os vetores canônicos
+       de docs/contracts/vectors/aos-cp-vectors-v0.1.json com External AAD ARKHE-AOS-AUTH-001-v1.
+    2. Casos adversariais WSS-I01..WSS-I12 e WSS-INT-I01..WSS-INT-I08: TLS ausente/downgrade,
+       Origin fora da allowlist, replay de nonce (inclusive após failover), rejeição de promoção
+       ACK -> COMPLETED, preservação de UNCONFIRMED sob desconexão/failover (zero estado crítico
+       apenas em memória de conexão) e rejeição de authority_plane_member = true.
+    """
+    assert AUTHORITY_PLANE is False
+    assert IMPLEMENTATION_STATUS == "NOT_AUTHORIZED"
+    assert FREEZE_STATUS == "NOT_AUTHORIZED"
+    assert AOS_AUTH_EXTERNAL_AAD == b"ARKHE-AOS-AUTH-001-v1"
+    assert len(WSS_INT_INVARIANTS) == 8
+
+    # 1. Vetores canônicos CBOR determinísticos (positivos e negativos)
+    vectors = load_canonical_aos_cp_vectors()
+    for primitive in vectors["cbor_primitives"]:
+        raw = bytes.fromhex(primitive["cbor_hex"])
+        decoded = decode_det_cbor(raw)
+        assert encode_det_cbor(decoded) == raw
+
+    for negative in vectors["cbor_negative_vectors"]:
+        raw = bytes.fromhex(negative["cbor_hex"])
+        with pytest.raises(CborDeterministicError) as exc_neg:
+            decode_det_cbor(raw)
+        assert exc_neg.value.error_code == negative["expected_error"]
+
+    # 2. Vetores canônicos COSE_Sign1 Ed25519 com External AAD ARKHE-AOS-AUTH-001-v1
+    cose_vectors = vectors["cose_sign1_vectors"]
+    assert len(cose_vectors) == 3
+    for vec in cose_vectors:
+        cose_bytes = bytes.fromhex(vec["cose_sign1_cbor_hex"])
+        vk_bytes = bytes.fromhex(vec["verifying_key_hex"])
+        verified = verify_cose_sign1_envelope(
+            cose_bytes,
+            vk_bytes,
+            external_aad=AOS_AUTH_EXTERNAL_AAD,
+        )
+        assert verified.sig_structure_sha256 == vec["sig_structure_sha256_hex"]
+        assert verified.envelope_sha256 == vec["cose_sign1_sha256_hex"]
+        assert verified.kid.hex() == vec["kid_hex"]
+
+    root_vec = cose_vectors[0]
+    root_cose = bytes.fromhex(root_vec["cose_sign1_cbor_hex"])
+    root_vk = bytes.fromhex(root_vec["verifying_key_hex"])
+    other_vk = bytes.fromhex(cose_vectors[1]["verifying_key_hex"])
+
+    # External AAD legado revogado (AOS-AUTH-001/v1) falha fechado
+    with pytest.raises(LayerCRejectionError) as exc_aad:
+        verify_cose_sign1_envelope(
+            root_cose,
+            root_vk,
+            external_aad=REVOKED_LEGACY_EXTERNAL_AAD,
+        )
+    assert exc_aad.value.invariant_id == "WSS-INT-I01"
+    assert exc_aad.value.error_code == "ERR_AOS_EXTERNAL_AAD_MISMATCH"
+
+    # Assinatura adulterada (1 bit invertido) e chave incorreta falham fechadas
+    tampered_cose = root_cose[:-1] + bytes([root_cose[-1] ^ 0x01])
+    with pytest.raises(LayerCRejectionError) as exc_sig:
+        verify_cose_sign1_envelope(tampered_cose, root_vk)
+    assert exc_sig.value.error_code == "ERR_AOS_ED25519_SIGNATURE_MISMATCH"
+
+    with pytest.raises(LayerCRejectionError) as exc_vk:
+        verify_cose_sign1_envelope(root_cose, other_vk)
+    assert exc_vk.value.error_code == "ERR_AOS_ED25519_SIGNATURE_MISMATCH"
+
+    # Cabeçalho desprotegido não vazio e tag CBOR externa 18 falham fechados
+    decoded_root = decode_det_cbor(root_cose)
+    non_empty_unprotected = encode_det_cbor(
+        [decoded_root[0], {4: b"bad"}, decoded_root[2], decoded_root[3]]
+    )
+    with pytest.raises(LayerCRejectionError) as exc_unprot:
+        verify_cose_sign1_envelope(non_empty_unprotected, root_vk)
+    assert exc_unprot.value.error_code == "ERR_AOS_COSE_UNPROTECTED_NONEMPTY"
+
+    tagged_cose = b"\xd2" + root_cose
+    with pytest.raises(CborDeterministicError) as exc_tag:
+        verify_cose_sign1_envelope(tagged_cose, root_vk)
+    assert exc_tag.value.error_code == "ERR_AOS_TAG_FORBIDDEN"
+
+    # 3. Verificador da Camada C com armazenamento durável externo à conexão WSS
+    durable_store = DurableLayerCStateStore()
+    verifier = WssLayerCVerifier(
+        allowed_origins=("https://app.arkhe.internal", "https://console.arkhe.internal"),
+        durable_store=durable_store,
+    )
+    verifier.connect("wss-conn-01")
+
+    def _valid_request(**overrides: object) -> WssLayerCEnvelopeRequest:
+        base: dict[str, object] = {
+            "endpoint_uri": "wss://juno-rpc.publicnode.com/websocket",
+            "origin": "https://app.arkhe.internal",
+            "tls_verified": True,
+            "tls_version": "TLSv1.3",
+            "frame_opcode": "BINARY",
+            "cose_sign1_cbor": root_cose,
+            "verifying_key": root_vk,
+            "nonce": "nonce-0001",
+            "monotonic_deadline_ns": 2_000_000_000,
+            "current_monotonic_ns": 1_000_000_000,
+            "revocation_state": (2, 1),
+            "external_aad": AOS_AUTH_EXTERNAL_AAD,
+            "ws_security_token_kind": None,
+            "authority_plane_member": False,
+        }
+        base.update(overrides)
+        return WssLayerCEnvelopeRequest(**base)  # type: ignore[arg-type]
+
+    # Fluxo válido da Camada C
+    verdict = verifier.verify_envelope(_valid_request())
+    assert verdict.accepted is True
+    assert verdict.authority_plane_member is False
+    assert verdict.implementation_status == "NOT_AUTHORIZED"
+    assert verdict.verified_cose.envelope_sha256 == root_vec["cose_sign1_sha256_hex"]
+
+    # 3a. TLS ausente / downgrade / ws:// (WSS-I01, WSS-I04)
+    with pytest.raises(LayerCRejectionError) as exc_no_tls:
+        verifier.verify_envelope(_valid_request(nonce="nonce-tls-01", tls_verified=False))
+    assert exc_no_tls.value.invariant_id == "WSS-I04"
+    assert exc_no_tls.value.error_code == "ERR_WSS_TLS_DOWNGRADE_OR_MISSING"
+
+    with pytest.raises(LayerCRejectionError) as exc_downgrade:
+        verifier.verify_envelope(_valid_request(nonce="nonce-tls-02", tls_version="TLSv1.2"))
+    assert exc_downgrade.value.invariant_id == "WSS-I04"
+    assert exc_downgrade.value.error_code == "ERR_WSS_TLS_DOWNGRADE_OR_MISSING"
+
+    with pytest.raises(ProtocolConversionError) as exc_ws_plain:
+        verifier.verify_envelope(
+            _valid_request(
+                nonce="nonce-tls-03",
+                endpoint_uri="ws://juno-rpc.publicnode.com/websocket",
+            )
+        )
+    assert exc_ws_plain.value.invariant_id == "WSS-I01"
+
+    # 3b. Origin ausente ou fora da allowlist (WSS-I04)
+    with pytest.raises(LayerCRejectionError) as exc_origin_missing:
+        verifier.verify_envelope(_valid_request(nonce="nonce-orig-01", origin=None))
+    assert exc_origin_missing.value.error_code == "ERR_WSS_ORIGIN_FORBIDDEN"
+
+    with pytest.raises(LayerCRejectionError) as exc_origin_evil:
+        verifier.verify_envelope(
+            _valid_request(nonce="nonce-orig-02", origin="https://evil.example.net")
+        )
+    assert exc_origin_evil.value.error_code == "ERR_WSS_ORIGIN_FORBIDDEN"
+
+    # 3c. Conexão segura sem capability, frame TEXT, overflow e SAML/UsernameToken (WSS-I01, WSS-I10, WSS-INT-I01/I02)
+    with pytest.raises(LayerCRejectionError) as exc_no_cap:
+        verifier.verify_envelope(_valid_request(nonce="nonce-cap-01", cose_sign1_cbor=None))
+    assert exc_no_cap.value.invariant_id == "WSS-I01"
+    assert exc_no_cap.value.error_code == "ERR_WSS_MISSING_CAPABILITY_ENVELOPE"
+
+    with pytest.raises(LayerCRejectionError) as exc_text:
+        verifier.verify_envelope(_valid_request(nonce="nonce-cap-02", frame_opcode="TEXT"))
+    assert exc_text.value.error_code == "ERR_WSS_NON_BINARY_FRAME"
+
+    with pytest.raises(LayerCRejectionError) as exc_size:
+        verifier.verify_envelope(_valid_request(nonce="nonce-cap-03", max_frame_bytes=64))
+    assert exc_size.value.invariant_id == "WSS-I10"
+    assert exc_size.value.error_code == "ERR_WSS_FRAME_SIZE_EXCEEDED"
+
+    with pytest.raises(LayerCRejectionError) as exc_saml:
+        verifier.verify_envelope(
+            _valid_request(nonce="nonce-cap-04", ws_security_token_kind="SAML")
+        )
+    assert exc_saml.value.invariant_id == "WSS-INT-I02"
+    assert exc_saml.value.error_code == "ERR_WSS_WS_SECURITY_SUBSTITUTION_FORBIDDEN"
+
+    # 3d. Replay de nonce, deadline expirado e regressão de RevocationState (WSS-INT-I03)
+    with pytest.raises(LayerCRejectionError) as exc_replay:
+        verifier.verify_envelope(_valid_request(nonce="nonce-0001"))
+    assert exc_replay.value.invariant_id == "WSS-INT-I03"
+    assert exc_replay.value.error_code == "ERR_WSS_NONCE_REPLAY"
+
+    with pytest.raises(LayerCRejectionError) as exc_deadline:
+        verifier.verify_envelope(
+            _valid_request(
+                nonce="nonce-exp-01",
+                monotonic_deadline_ns=1_000_000_000,
+                current_monotonic_ns=1_000_000_000,
+            )
+        )
+    assert exc_deadline.value.error_code == "ERR_WSS_DEADLINE_EXPIRED"
+
+    with pytest.raises(LayerCRejectionError) as exc_rev:
+        verifier.verify_envelope(_valid_request(nonce="nonce-rev-01", revocation_state=(2, 0)))
+    assert exc_rev.value.error_code == "ERR_WSS_REVOCATION_REGRESSION"
+
+    # 3e. Rejeição de authority_plane_member = true no envelope (WSS-I06)
+    with pytest.raises(LayerCRejectionError) as exc_auth_plane:
+        verifier.verify_envelope(_valid_request(nonce="nonce-ap-01", authority_plane_member=True))
+    assert exc_auth_plane.value.invariant_id == "WSS-I06"
+    assert exc_auth_plane.value.error_code == "ERR_WSS_AUTHORITY_PLANE_VIOLATION"
+
+    # 4. Rejeição de promoção ACK -> COMPLETED (WSS-I05, WSS-INT-I04)
+    for ack_event in (
+        WssTransportEvent.WSS_ACK,
+        WssTransportEvent.HTTP_200,
+        WssTransportEvent.GRPC_OK,
+    ):
+        with pytest.raises(LayerCRejectionError) as exc_ack:
+            evaluate_wss_effect_transition(
+                EffectLedgerState.ACKNOWLEDGED,
+                ack_event,
+                EffectLedgerState.COMPLETED,
+            )
+        assert exc_ack.value.invariant_id == "WSS-INT-I04"
+        assert exc_ack.value.error_code == "ERR_WSS_ACK_TO_COMPLETED_FORBIDDEN"
+
+    assert (
+        evaluate_wss_effect_transition(
+            EffectLedgerState.OUTCOME_PENDING,
+            WssTransportEvent.WSS_ACK,
+            EffectLedgerState.ACKNOWLEDGED,
+        )
+        == EffectLedgerState.ACKNOWLEDGED
+    )
+    assert (
+        evaluate_wss_effect_transition(
+            EffectLedgerState.UNCONFIRMED,
+            WssTransportEvent.EXTERNAL_PROOF_C1_C11,
+            EffectLedgerState.COMPLETED,
+            c1_c11_proven=True,
+        )
+        == EffectLedgerState.COMPLETED
+    )
+
+    # 5. Preservação de UNCONFIRMED sob desconexão/timeout/failover e zero estado só em memória de conexão
+    effect_id = "eff-wss-0001"
+    durable_store.record_effect_state(effect_id, EffectLedgerState.ACKNOWLEDGED)
+
+    for drop_event in (
+        WssTransportEvent.WSS_DISCONNECT,
+        WssTransportEvent.TLS_RESET,
+        WssTransportEvent.TIMEOUT,
+        WssTransportEvent.FAILOVER,
+    ):
+        for forbidden_target in (EffectLedgerState.COMPLETED, EffectLedgerState.FAILED):
+            with pytest.raises(LayerCRejectionError) as exc_drop:
+                evaluate_wss_effect_transition(
+                    EffectLedgerState.UNCONFIRMED,
+                    drop_event,
+                    forbidden_target,
+                )
+            assert exc_drop.value.invariant_id == "WSS-INT-I05"
+            assert exc_drop.value.error_code == "ERR_WSS_UNCONFIRMED_NOT_PRESERVED"
+
+    # Failover sem reenvio cego em efeito NON_IDEMPOTENT (WSS-INT-I06)
+    with pytest.raises(LayerCRejectionError) as exc_retry:
+        verifier.disconnect_and_failover(
+            effect_id,
+            event=WssTransportEvent.FAILOVER,
+            next_connection_id="wss-conn-02",
+            idempotency_class="NON_IDEMPOTENT",
+            auto_retry=True,
+        )
+    assert exc_retry.value.invariant_id == "WSS-INT-I06"
+    assert exc_retry.value.error_code == "ERR_WSS_BLIND_RETRY_FORBIDDEN"
+
+    # Desconexão + failover preserva UNCONFIRMED no ledger durável e bloqueia replay de nonce na nova conexão
+    preserved = verifier.disconnect_and_failover(
+        effect_id,
+        event=WssTransportEvent.FAILOVER,
+        next_connection_id="wss-conn-02",
+        idempotency_class="NON_IDEMPOTENT",
+        auto_retry=False,
+    )
+    assert preserved == EffectLedgerState.UNCONFIRMED
+    assert durable_store.get_effect_state(effect_id) == EffectLedgerState.UNCONFIRMED
+    assert verifier.active_connection_id == "wss-conn-02"
+
+    with pytest.raises(LayerCRejectionError) as exc_replay_after_failover:
+        verifier.verify_envelope(_valid_request(nonce="nonce-0001"))
+    assert exc_replay_after_failover.value.error_code == "ERR_WSS_NONCE_REPLAY"
+
+    # Zero estado crítico somente em memória de conexão
+    validate_no_connection_only_critical_state(durable_store, [effect_id], ["nonce-0001"])
+    with pytest.raises(LayerCRejectionError) as exc_volatile_eff:
+        validate_no_connection_only_critical_state(durable_store, ["eff-only-in-socket-ram"])
+    assert exc_volatile_eff.value.error_code == "ERR_WSS_VOLATILE_CONNECTION_STATE"
+
+    with pytest.raises(LayerCRejectionError) as exc_volatile_nonce:
+        validate_no_connection_only_critical_state(
+            durable_store,
+            [effect_id],
+            ["nonce-only-in-socket-ram"],
+        )
+    assert exc_volatile_nonce.value.error_code == "ERR_WSS_VOLATILE_NONCE_STATE"
+
+    # 6. Validação do registro AOS-WSS-ENDPOINT-REGISTRY-v0.1.json e rejeição de authority_plane_member = true
+    registry_path = REPO_ROOT / CANONICAL_WSS_REGISTRY_REL_PATH
+    registry_doc = json.loads(registry_path.read_text(encoding="utf-8"))
+    validate_wss_registry_document(registry_doc)
+
+    bad_boundary = copy.deepcopy(registry_doc)
+    bad_boundary["authority_boundary"]["authority_plane_member"] = True
+    with pytest.raises(LayerCRejectionError) as exc_reg_boundary:
+        validate_wss_registry_document(bad_boundary)
+    assert exc_reg_boundary.value.invariant_id == "WSS-I06"
+    assert exc_reg_boundary.value.error_code == "ERR_WSS_AUTHORITY_PLANE_VIOLATION"
+
+    bad_entry = copy.deepcopy(registry_doc)
+    bad_entry["endpoints"][0]["authority_plane_member"] = True
+    with pytest.raises(LayerCRejectionError) as exc_reg_entry:
+        validate_wss_registry_document(bad_entry)
+    assert exc_reg_entry.value.invariant_id == "WSS-I06"
+    assert exc_reg_entry.value.error_code == "ERR_WSS_AUTHORITY_PLANE_VIOLATION"
+
+    # 7. Homologação em 3 camadas obrigatórias A + B + C (WSS-I08)
+    with pytest.raises(LayerCRejectionError) as exc_partial:
+        guard_three_layer_conformance_promotion(
+            layer_a_transport_pass=True,
+            layer_b_protocol_pass=True,
+            layer_c_arkhe_contracts_pass=False,
+            requested_classification=ConformanceClassification.CONFORMANCE_VERIFIED,
+        )
+    assert exc_partial.value.invariant_id == "WSS-I08"
+    assert exc_partial.value.error_code == "ERR_WSS_PARTIAL_LAYER_PROMOTION"
+
+    guard_three_layer_conformance_promotion(
+        layer_a_transport_pass=True,
+        layer_b_protocol_pass=True,
+        layer_c_arkhe_contracts_pass=True,
+        requested_classification=ConformanceClassification.CONFORMANCE_VERIFIED,
+    )

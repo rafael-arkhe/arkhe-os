@@ -87,8 +87,8 @@
     "powertrain": {
       "motor_kv": 1950,
       "lipo_cells": 6,
-      "all_up_weight_grams": 680.0,
-      "max_thrust_per_motor_grams": 1150.0
+      "all_up_weight_grams": 680,
+      "max_thrust_per_motor_grams": 1150
     },
     "bench": {
       "continuity_status": "short_beep_capacitor_only",
@@ -115,11 +115,11 @@
       "elrs_rx_version": "3.5.0"
     },
     "lipo_preflight": {
-      "min_cell_voltage": 3.2,
-      "landing_cell_voltage": 3.5,
-      "storage_cell_voltage": 3.8,
+      "min_cell_voltage_mv": 3200,
+      "landing_cell_voltage_mv": 3500,
+      "storage_cell_voltage_mv": 3800,
       "balanced_charge_in_lipo_bag": true,
-      "simulator_hours_completed": 12.0,
+      "simulator_hours_completed": 12,
       "no_swelling_or_damage": true,
       "max_cell_delta_mv": 20
     },
@@ -154,8 +154,8 @@
         },
         "powertrain": {
           "motor_kv": 1150,
-          "all_up_weight_grams": 1150.0,
-          "max_thrust_per_motor_grams": 1400.0
+          "all_up_weight_grams": 1150,
+          "max_thrust_per_motor_grams": 1400
         }
       }
     },
@@ -176,7 +176,7 @@
       "python_patch": {
         "build_name": "diff-sub250-goggles-no-spotter",
         "powertrain": {
-          "all_up_weight_grams": 240.0
+          "all_up_weight_grams": 240
         },
         "flight_ops": {
           "aircraft_registered": false,
@@ -241,8 +241,8 @@
         "powertrain": {
           "motor_kv": 22000,
           "lipo_cells": 1,
-          "all_up_weight_grams": 32.0,
-          "max_thrust_per_motor_grams": 21.0
+          "all_up_weight_grams": 32,
+          "max_thrust_per_motor_grams": 21
         },
         "bench": {
           "low_esr_capacitor_voltage": 16
@@ -284,8 +284,8 @@
         "powertrain": {
           "motor_kv": 3800,
           "lipo_cells": 4,
-          "all_up_weight_grams": 235.0,
-          "max_thrust_per_motor_grams": 320.0
+          "all_up_weight_grams": 235,
+          "max_thrust_per_motor_grams": 320
         },
         "bench": {
           "low_esr_capacitor_voltage": 25
@@ -315,8 +315,8 @@
           "frame_geometry": "true_x"
         },
         "powertrain": {
-          "all_up_weight_grams": 520.0,
-          "max_thrust_per_motor_grams": 1400.0
+          "all_up_weight_grams": 520,
+          "max_thrust_per_motor_grams": 1400
         }
       }
     },
@@ -346,7 +346,7 @@
       },
       "python_patch": {
         "lipo_preflight": {
-          "simulator_hours_completed": 0.0
+          "simulator_hours_completed": 0
         }
       }
     },
@@ -442,8 +442,8 @@
       },
       "python_patch": {
         "lipo_preflight": {
-          "min_cell_voltage": 4.16,
-          "landing_cell_voltage": 3.5
+          "min_cell_voltage_mv": 4160,
+          "landing_cell_voltage_mv": 3500
         }
       }
     },
@@ -459,7 +459,7 @@
       },
       "python_patch": {
         "lipo_preflight": {
-          "min_cell_voltage": 4.25
+          "min_cell_voltage_mv": 4250
         }
       }
     }

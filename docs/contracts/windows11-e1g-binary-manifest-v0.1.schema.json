@@ -1,0 +1,577 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:arkhe:os:windows11:e1g:binary-manifest:json-schema:0.1.0",
+  "title": "ARKHE-WINDOWS11-E1G-BINARY-MANIFEST-v0.1",
+  "description": "JSON Schema Draft 2020-12 fechado (additionalProperties: false) para cada entrada de 13 campos do manifesto de binários E1-G (W11-BR-03 / CAT-B03, CAT-B04) referente às operações G-001..G-008 no guest WSL2 ArkheExec (ARKHE-WIN11-WSL2-E1-001). Preserva as travas epistêmicas E1_G_BINARY_HASHES=HASH_PENDING e BINARY_MANIFEST=NOT_GENERATED até a coleta real em VM descartável, proíbe hashes SHA-256 fabricados e mantém segregação estrita da superfície E1-X (diferida para o PR 2 conforme W11-BR-09).",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-WINDOWS11-E1-OPERATION-CATALOG-v0.1",
+    "blocker_resolution_ref": "ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1",
+    "schema_id": "ARKHE-WINDOWS11-E1G-BINARY-MANIFEST-v0.1",
+    "version": "0.1.0",
+    "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+    "surface": "E1-G",
+    "blocker_ref": "W11-BR-03",
+    "catalog_blockers": [
+      "CAT-B03",
+      "CAT-B04"
+    ],
+    "approval_segregation_ref": "W11-BR-09",
+    "manifest_entry_fields_count": 13,
+    "registered_operations": [
+      "G-001",
+      "G-002",
+      "G-003",
+      "G-004",
+      "G-005",
+      "G-006",
+      "G-007",
+      "G-008"
+    ],
+    "target_environment_id": "ARKHE-WIN11-WSL2-E1-001",
+    "guest_distro_name": "ArkheExec",
+    "guest_default_user": "arkhe-runner",
+    "guest_architecture": "amd64",
+    "delivery_plan": {
+      "current_pr": "PR_1_E1G_BINARY_MANIFEST",
+      "deferred_surface": "E1-X",
+      "pr_1": [
+        "docs/contracts/windows11-e1g-binary-manifest-v0.1.schema.json",
+        "tests/test_windows11_e1g_binary_manifest_schema.py"
+      ],
+      "pr_2": [
+        "docs/contracts/windows11-e1x-staging-manifest-v0.1.schema.json",
+        "tests/test_windows11_e1x_staging_manifest_schema.py"
+      ]
+    },
+    "status_locks": {
+      "E1_G_BINARY_HASHES": "HASH_PENDING",
+      "ENVIRONMENT_INSTALLED": "NOT_VERIFIED",
+      "BINARY_MANIFEST": "NOT_GENERATED",
+      "IMPLEMENTATION": "NOT_AUTHORIZED",
+      "TESTS": "NOT_RUN",
+      "HOMOLOGATION": "NOT_ESTABLISHED",
+      "E1_PRODUCTION": "NOT_AUTHORIZED",
+      "E2_PRIVILEGED_EFFECTS": "BLOCKED",
+      "FREEZE": "NOT_AUTHORIZED"
+    },
+    "epistemic_boundary": {
+      "wsl2_not_adversarial_sandbox": true,
+      "fabricated_sha256_prohibited": true,
+      "disposable_vm_required": true,
+      "json_schema_accepted_ne_vm_evidence_verified": "JSON_SCHEMA_ACCEPTED != VM_EVIDENCE_VERIFIED"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 13,
+  "maxProperties": 13,
+  "required": [
+    "binary_id",
+    "operation_id",
+    "canonical_path",
+    "sha256_digest",
+    "package_name",
+    "package_version",
+    "image_origin_id",
+    "architecture",
+    "capability_profile",
+    "argument_constraints",
+    "env_allowlist",
+    "review_status",
+    "manifest_lock_state"
+  ],
+  "properties": {
+    "binary_id": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$",
+      "description": "Identificador único e estável da entrada no manifesto de binários E1-G."
+    },
+    "operation_id": {
+      "type": "string",
+      "enum": [
+        "G-001",
+        "G-002",
+        "G-003",
+        "G-004",
+        "G-005",
+        "G-006",
+        "G-007",
+        "G-008"
+      ],
+      "description": "Identificador fechado de operação registrada na superfície E1-G (G-001..G-008)."
+    },
+    "canonical_path": {
+      "type": "string",
+      "enum": [
+        "/usr/bin/head",
+        "/usr/bin/stat",
+        "/usr/bin/sha256sum",
+        "/usr/bin/grep",
+        "/usr/bin/jq",
+        "/usr/bin/diff",
+        "/usr/bin/tar",
+        "/usr/bin/install"
+      ],
+      "description": "Caminho absoluto POSIX canônico resolvido sem symlinks dentro da imagem guest ArkheExec."
+    },
+    "sha256_digest": {
+      "type": "string",
+      "pattern": "^(HASH_PENDING|[0-9a-f]{64})$",
+      "description": "Fixado em HASH_PENDING enquanto BINARY_MANIFEST=NOT_GENERATED; em geração futura auditada na VM descartável, digest SHA-256 hexadecimal minúsculo de 64 caracteres."
+    },
+    "package_name": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 64,
+      "pattern": "^[a-z0-9][a-z0-9+.-]{1,63}$",
+      "description": "Nome oficial do pacote Debian/Ubuntu de origem na imagem Ubuntu 24.04.5 LTS Noble Numbat."
+    },
+    "package_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(PENDING_VM_COLLECTION|[0-9][0-9A-Za-z.+:~-]{0,63})$",
+      "description": "Versão exata do pacote registrada no banco dpkg da imagem congelada (ou PENDING_VM_COLLECTION antes da coleta em VM descartável)."
+    },
+    "image_origin_id": {
+      "type": "string",
+      "minLength": 38,
+      "maxLength": 128,
+      "pattern": "^ARKHE-WIN11-WSL2-E1-001:ArkheExec:[A-Za-z0-9._-]{3,64}$",
+      "description": "Identificador imutável da imagem base ArkheExec vinculada ao ambiente fechado ARKHE-WIN11-WSL2-E1-001."
+    },
+    "architecture": {
+      "type": "string",
+      "const": "amd64",
+      "description": "Arquitetura binária verificada da imagem guest (estritamente amd64)."
+    },
+    "capability_profile": {
+      "type": "string",
+      "enum": [
+        "G-READ",
+        "G-TRANSFORM",
+        "G-PACKAGE",
+        "G-WORKSPACE"
+      ],
+      "description": "Perfil de capacidade E1-G vinculado à operação (G-READ, G-TRANSFORM, G-PACKAGE ou G-WORKSPACE)."
+    },
+    "argument_constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 6,
+      "maxProperties": 6,
+      "required": [
+        "allowed_flags",
+        "max_arity",
+        "forbid_shell_metacharacters",
+        "forbid_path_traversal",
+        "forbid_symlinks",
+        "workspace_root_confined"
+      ],
+      "properties": {
+        "allowed_flags": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "pattern": "^--?[A-Za-z0-9][A-Za-z0-9_-]{0,31}$"
+          },
+          "description": "Lista fechada e única de flags POSIX explicitamente permitidas para o binário."
+        },
+        "max_arity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Aridade máxima permitida de argumentos passados ao processo."
+        },
+        "forbid_shell_metacharacters": {
+          "type": "boolean",
+          "const": true,
+          "description": "Proibição obrigatória de metacaracteres de shell e invocação implícita."
+        },
+        "forbid_path_traversal": {
+          "type": "boolean",
+          "const": true,
+          "description": "Proibição obrigatória de traversal de caminho (..) e escape de diretório."
+        },
+        "forbid_symlinks": {
+          "type": "boolean",
+          "const": true,
+          "description": "Proibição obrigatória de travessia de symlinks (openat2 + RESOLVE_NO_SYMLINKS + O_NOFOLLOW)."
+        },
+        "workspace_root_confined": {
+          "type": "boolean",
+          "const": true,
+          "description": "Confinamento obrigatório à raiz do workspace do usuário arkhe-runner."
+        }
+      },
+      "description": "Gramática fechada de flags permitidas, aridade máxima e restrições anti-metacaracteres/anti-traversal."
+    },
+    "env_allowlist": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 16,
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+        "not": {
+          "enum": [
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "LD_AUDIT",
+            "PATH",
+            "PYTHONPATH",
+            "NODE_OPTIONS",
+            "BASH_ENV",
+            "ENV",
+            "IFS",
+            "WSLENV"
+          ]
+        }
+      },
+      "description": "Lista explícita e mínima de variáveis de ambiente permitidas, bloqueando estruturalmente LD_PRELOAD, LD_LIBRARY_PATH, PATH mutável e variáveis de injeção."
+    },
+    "review_status": {
+      "type": "string",
+      "enum": [
+        "PENDING_GENERATION",
+        "REVIEWED_APPROVED"
+      ],
+      "description": "Estado de revisão independente do manifesto (PENDING_GENERATION ou REVIEWED_APPROVED)."
+    },
+    "manifest_lock_state": {
+      "type": "string",
+      "enum": [
+        "NOT_GENERATED",
+        "GENERATED_LOCKED"
+      ],
+      "description": "Trava de ciclo de vida do manifesto (NOT_GENERATED antes da coleta auditada em VM descartável; GENERATED_LOCKED somente após revisão independente)."
+    }
+  },
+  "allOf": [
+    {
+      "description": "Mapeamento canônico G-001 -> /usr/bin/head (perfil G-READ).",
+      "if": {
+        "properties": {
+          "operation_id": {
+            "const": "G-001"
+          }
+        },
+        "required": [
+          "operation_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "canonical_path": {
+            "const": "/usr/bin/head"
+          },
+          "capability_profile": {
+            "const": "G-READ"
+          }
+        }
+      }
+    },
+    {
+      "description": "Mapeamento canônico G-002 -> /usr/bin/stat (perfil G-READ).",
+      "if": {
+        "properties": {
+          "operation_id": {
+            "const": "G-002"
+          }
+        },
+        "required": [
+          "operation_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "canonical_path": {
+            "const": "/usr/bin/stat"
+          },
+          "capability_profile": {
+            "const": "G-READ"
+          }
+        }
+      }
+    },
+    {
+      "description": "Mapeamento canônico G-003 -> /usr/bin/sha256sum (perfil G-READ).",
+      "if": {
+        "properties": {
+          "operation_id": {
+            "const": "G-003"
+          }
+        },
+        "required": [
+          "operation_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "canonical_path": {
+            "const": "/usr/bin/sha256sum"
+          },
+          "capability_profile": {
+            "const": "G-READ"
+          }
+        }
+      }
+    },
+    {
+      "description": "Mapeamento canônico G-004 -> /usr/bin/grep (perfil G-READ).",
+      "if": {
+        "properties": {
+          "operation_id": {
+            "const": "G-004"
+          }
+        },
+        "required": [
+          "operation_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "canonical_path": {
+            "const": "/usr/bin/grep"
+          },
+          "capability_profile": {
+            "const": "G-READ"
+          }
+        }
+      }
+    },
+    {
+      "description": "Mapeamento canônico G-005 -> /usr/bin/jq (perfil G-TRANSFORM).",
+      "if": {
+        "properties": {
+          "operation_id": {
+            "const": "G-005"
+          }
+        },
+        "required": [
+          "operation_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "canonical_path": {
+            "const": "/usr/bin/jq"
+          },
+          "capability_profile": {
+            "const": "G-TRANSFORM"
+          }
+        }
+      }
+    },
+    {
+      "description": "Mapeamento canônico G-006 -> /usr/bin/diff (perfil G-TRANSFORM).",
+      "if": {
+        "properties": {
+          "operation_id": {
+            "const": "G-006"
+          }
+        },
+        "required": [
+          "operation_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "canonical_path": {
+            "const": "/usr/bin/diff"
+          },
+          "capability_profile": {
+            "const": "G-TRANSFORM"
+          }
+        }
+      }
+    },
+    {
+      "description": "Mapeamento canônico G-007 -> /usr/bin/tar (perfil G-PACKAGE).",
+      "if": {
+        "properties": {
+          "operation_id": {
+            "const": "G-007"
+          }
+        },
+        "required": [
+          "operation_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "canonical_path": {
+            "const": "/usr/bin/tar"
+          },
+          "capability_profile": {
+            "const": "G-PACKAGE"
+          }
+        }
+      }
+    },
+    {
+      "description": "Mapeamento canônico G-008 -> /usr/bin/install (perfil G-WORKSPACE).",
+      "if": {
+        "properties": {
+          "operation_id": {
+            "const": "G-008"
+          }
+        },
+        "required": [
+          "operation_id"
+        ]
+      },
+      "then": {
+        "properties": {
+          "canonical_path": {
+            "const": "/usr/bin/install"
+          },
+          "capability_profile": {
+            "const": "G-WORKSPACE"
+          }
+        }
+      }
+    },
+    {
+      "description": "Trava epistêmica pré-VM: enquanto manifest_lock_state=NOT_GENERATED, sha256_digest deve ser HASH_PENDING e review_status deve ser PENDING_GENERATION.",
+      "if": {
+        "properties": {
+          "manifest_lock_state": {
+            "const": "NOT_GENERATED"
+          }
+        },
+        "required": [
+          "manifest_lock_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "sha256_digest": {
+            "const": "HASH_PENDING"
+          },
+          "review_status": {
+            "const": "PENDING_GENERATION"
+          }
+        }
+      }
+    },
+    {
+      "description": "Regra fail-closed CAT-I01 / CAT-T001: uma entrada com sha256_digest=HASH_PENDING nunca pode estar aprovada nem bloqueada como gerada.",
+      "if": {
+        "properties": {
+          "sha256_digest": {
+            "const": "HASH_PENDING"
+          }
+        },
+        "required": [
+          "sha256_digest"
+        ]
+      },
+      "then": {
+        "properties": {
+          "review_status": {
+            "const": "PENDING_GENERATION"
+          },
+          "manifest_lock_state": {
+            "const": "NOT_GENERATED"
+          }
+        }
+      }
+    },
+    {
+      "description": "Trava pós-VM auditada: manifest_lock_state=GENERATED_LOCKED exige digest SHA-256 real (64 hex), revisão independente aprovada (REVIEWED_APPROVED) e versão dpkg coletada.",
+      "if": {
+        "properties": {
+          "manifest_lock_state": {
+            "const": "GENERATED_LOCKED"
+          }
+        },
+        "required": [
+          "manifest_lock_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "sha256_digest": {
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "review_status": {
+            "const": "REVIEWED_APPROVED"
+          },
+          "package_version": {
+            "pattern": "^[0-9][0-9A-Za-z.+:~-]{0,63}$"
+          }
+        }
+      }
+    },
+    {
+      "description": "Coerência de aprovação independente: review_status=REVIEWED_APPROVED exige digest SHA-256 real (64 hex), manifest_lock_state=GENERATED_LOCKED e versão dpkg coletada.",
+      "if": {
+        "properties": {
+          "review_status": {
+            "const": "REVIEWED_APPROVED"
+          }
+        },
+        "required": [
+          "review_status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "sha256_digest": {
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "manifest_lock_state": {
+            "const": "GENERATED_LOCKED"
+          },
+          "package_version": {
+            "pattern": "^[0-9][0-9A-Za-z.+:~-]{0,63}$"
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "binary_manifest_collection": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 4,
+      "maxProperties": 4,
+      "required": [
+        "schema_id",
+        "environment_id",
+        "surface",
+        "entries"
+      ],
+      "properties": {
+        "schema_id": {
+          "type": "string",
+          "const": "ARKHE-WINDOWS11-E1G-BINARY-MANIFEST-v0.1"
+        },
+        "environment_id": {
+          "type": "string",
+          "const": "ARKHE-WIN11-WSL2-E1-001"
+        },
+        "surface": {
+          "type": "string",
+          "const": "E1-G"
+        },
+        "entries": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#"
+          },
+          "description": "Conjunto completo e fechado das 8 entradas do manifesto de binários E1-G (G-001..G-008)."
+        }
+      },
+      "description": "Envelope opcional fechado para validação de lote completo das 8 operações G-001..G-008."
+    }
+  }
+}

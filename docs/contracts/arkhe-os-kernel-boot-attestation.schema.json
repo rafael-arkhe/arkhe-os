@@ -28,6 +28,7 @@
       "OPERATIONAL_BUILD_NOT_AUTHORIZED": true,
       "IMPLEMENTATION_NOT_AUTHORIZED": true,
       "FREEZE_NOT_AUTHORIZED": true,
+      "FREEZE": "NOT_AUTHORIZED",
       "forbidden_claims": [
         "RUNTIME_INTEGRITY",
         "SYSTEM_SECURE"
@@ -40,7 +41,15 @@
         "SEMANTIC_VALIDATION (verificações relacionais, temporais e anti-replay BJS-SEM-001..BJS-SEM-015)",
         "POLICY_VALIDATION (resolução de políticas externas, valores de referência aprovados e revogação)"
       ],
-      "boot_integrity_verified_rule": "SCHEMA_PASS nunca autoriza BOOT_INTEGRITY_VERIFIED isoladamente; exige validação estrutural (SCHEMA_PASS), validação criptográfica externa, validação semântica externa (BJS-SEM-001..BJS-SEM-015) e decisão de política externa."
+      "boot_integrity_verified_rule": "SCHEMA_PASS nunca autoriza BOOT_INTEGRITY_VERIFIED isoladamente; exige validação estrutural (SCHEMA_PASS), validação criptográfica externa, validação semântica externa (BJS-SEM-001..BJS-SEM-015) e decisão de política externa.",
+      "json_schema_accepted_ne_cryptographically_verified": "JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED"
+    },
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true,
+      "date_time_fields_in_v0_1": 0,
+      "timestamp_representation_in_v0_1": "created_at_monotonic_ms (integer >= 0, relógio monotônico sem dependência de relógio de parede no early boot)",
+      "normative_rule": "Qualquer validador Draft 2020-12 DEVE habilitar FormatChecker com verificação estrita RFC 3339 para format: date-time (tratando format como asserção, nunca apenas anotação) ao validar este schema ou futuras revisões que introduzam campos date-time."
     },
     "resource_limits": {
       "max_id_length": 128,
@@ -243,7 +252,7 @@
           "type": "string",
           "minLength": 16,
           "maxLength": 128,
-          "pattern": "^[0-9a-f]+$"
+          "pattern": "^([0-9a-f]{2})+$"
         },
         "measurement_source_class": {
           "type": "string",
@@ -460,9 +469,9 @@
         },
         "policy_version": {
           "type": "string",
-          "minLength": 1,
+          "minLength": 5,
           "maxLength": 64,
-          "pattern": "^[A-Za-z0-9._-]+$"
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
         },
         "policy_scope": {
           "type": "string",
@@ -474,6 +483,7 @@
           "type": "array",
           "minItems": 1,
           "maxItems": 16,
+          "uniqueItems": true,
           "items": {
             "type": "string",
             "enum": [
@@ -490,6 +500,7 @@
           "type": "array",
           "minItems": 1,
           "maxItems": 4,
+          "uniqueItems": true,
           "items": {
             "type": "string",
             "enum": [
@@ -570,6 +581,7 @@
           "type": "array",
           "minItems": 1,
           "maxItems": 16,
+          "uniqueItems": true,
           "items": {
             "type": "string",
             "enum": [
@@ -693,6 +705,7 @@
           "type": "array",
           "minItems": 0,
           "maxItems": 16,
+          "uniqueItems": true,
           "items": {
             "type": "string",
             "minLength": 1,

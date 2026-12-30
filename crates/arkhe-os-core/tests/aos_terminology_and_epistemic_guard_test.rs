@@ -3802,6 +3802,215 @@ fn test_agi_go_resource_governance_001_budget_conservation() {
     );
 }
 
+const EXPECTED_ARKHEIPC_117B_LEN: usize = 117;
+const EXPECTED_ARKHEIPC_117B_HEADER_LEN: usize = 52;
+const EXPECTED_ARKHEIPC_117B_PAYLOAD_LEN: usize = 65;
+const EXPECTED_ARKHEIPC_117B_SHA256: &str =
+    "9a71b5b36c7747a71a2328acabfdc59018970531e67aff973e868cf2435adbdd";
+const EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256: &str =
+    "01d36028e4e1668b49470b86ac91a6323527501c6e88c7ddddec2e53ea93ae4d";
+
+const EXPECTED_ARKHE_CBOR_C14N_1_289B_LEN: usize = 289;
+const EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256: &str =
+    "644ca4e8f0b91efa53e2f14f89a414f4e327eef6707f6b775fb04526aea53015";
+
+const EXPECTED_EXISTING_UCD_18_TABLE_SHA256: &str =
+    "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9";
+
+fn verify_polyglot_golden_vector_entry(
+    entry: &Value,
+    expected_len: usize,
+    expected_sha256: &str,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    let declared_len = entry["byte_length"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: byte_length ausente ou inválido"))?;
+    if declared_len != expected_len as u64 {
+        return Err(format!(
+            "{label}: byte_length divergente (esperado {expected_len}, declarado {declared_len})"
+        ));
+    }
+
+    let raw_hex = entry["raw_hex"]
+        .as_str()
+        .ok_or_else(|| format!("{label}: raw_hex ausente"))?;
+    let raw = hex::decode(raw_hex).map_err(|err| format!("{label}: raw_hex inválido: {err}"))?;
+    if raw.len() != expected_len {
+        return Err(format!(
+            "{label}: tamanho real de raw_hex ({}) difere do esperado ({expected_len})",
+            raw.len()
+        ));
+    }
+
+    let declared_sha256 = entry["sha256"]
+        .as_str()
+        .ok_or_else(|| format!("{label}: sha256 ausente"))?;
+    let actual_sha256 = sha256_hex_bytes(&raw);
+    if declared_sha256 != expected_sha256 || actual_sha256 != expected_sha256 {
+        return Err(format!(
+            "{label}: digest SHA-256 divergente (esperado={expected_sha256}, declarado={declared_sha256}, computado={actual_sha256})"
+        ));
+    }
+
+    Ok(raw)
+}
+
+/// Guarda fail-closed da etapa inicial de `ADR-ARKHE-POLYGLOT-C14N-001`:
+/// impõe a presença do ADR, o reuso sem duplicação da tabela UCD 18.0.0 existente,
+/// o diferimento explícito de `CBOR-N001..N011` e `PL-NEG-001..016` para o PR #2,
+/// e a integridade SHA-256 dos 2 golden vectors de referência (`117B ARKHEIPC` e
+/// `289B ARKHE-CBOR-C14N-1`).
+#[test]
+fn test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard() {
+    let root = repo_root();
+
+    // 1. Verificar presença e marcadores normativos do ADR.
+    let adr_path = root.join("docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md");
+    let adr_content = fs::read_to_string(&adr_path).unwrap_or_else(|err| {
+        panic!(
+            "ADR obrigatório ausente ou ilegível em {}: {err}",
+            adr_path.display()
+        )
+    });
+    for required_marker in [
+        "ADR-ARKHE-POLYGLOT-C14N-001",
+        "AOS-CBOR-C14N-1",
+        "ARKHE-CBOR-C14N-1",
+        "ARKHEIPC",
+        "18.0.0",
+        "REJECT_NON_NFC_NEVER_AUTO_NORMALIZE",
+        "docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
+        EXPECTED_EXISTING_UCD_18_TABLE_SHA256,
+        "CBOR-N001..N011",
+        "PL-NEG-001..016",
+        "DEFERRED_TO_PR_2",
+        "FREEZE_NOT_AUTHORIZED",
+        EXPECTED_ARKHEIPC_117B_SHA256,
+        EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256,
+    ] {
+        assert!(
+            adr_content.contains(required_marker),
+            "ADR-ARKHE-POLYGLOT-C14N-001.md deve declarar `{required_marker}`"
+        );
+    }
+
+    // 2. Verificar que nenhuma nova tabela UCD foi introduzida e que o SSOT existente permanece intacto.
+    let ucd_table_bytes =
+        fs::read(root.join("docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json"))
+            .expect("tabela UCD 18.0.0 existente deve permanecer presente");
+    assert_eq!(
+        sha256_hex_bytes(&ucd_table_bytes),
+        EXPECTED_EXISTING_UCD_18_TABLE_SHA256,
+        "digest SHA-256 da tabela UCD 18.0.0 existente não pode divergir"
+    );
+
+    // 3. Ler catálogo dos 2 golden vectors de referência e validar metadados.
+    let vectors_path =
+        root.join("docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json");
+    let vectors_doc: Value =
+        serde_json::from_slice(&fs::read(&vectors_path).unwrap_or_else(|err| {
+            panic!(
+                "catálogo de golden vectors ausente em {}: {err}",
+                vectors_path.display()
+            )
+        }))
+        .expect("arkhe-polyglot-c14n-001-golden-vectors.json deve ser JSON válido");
+
+    assert_eq!(
+        vectors_doc["adr_id"].as_str(),
+        Some("ADR-ARKHE-POLYGLOT-C14N-001")
+    );
+    assert_eq!(
+        vectors_doc["unicode_nfc_ssot"]["new_ucd_table_introduced"].as_bool(),
+        Some(false),
+        "etapa inicial não pode introduzir nova tabela UCD"
+    );
+    assert_eq!(
+        vectors_doc["unicode_nfc_ssot"]["ucd_table_sha256"].as_str(),
+        Some(EXPECTED_EXISTING_UCD_18_TABLE_SHA256)
+    );
+    assert_eq!(
+        vectors_doc["deferred_to_pr_2"]["cbor_negative_vectors"].as_str(),
+        Some("CBOR-N001..N011")
+    );
+    assert_eq!(
+        vectors_doc["deferred_to_pr_2"]["polyglot_negative_suite"].as_str(),
+        Some("PL-NEG-001..016")
+    );
+
+    let golden_map = vectors_doc["golden_vectors"]
+        .as_object()
+        .expect("golden_vectors deve ser objeto");
+    assert_eq!(
+        golden_map.len(),
+        2,
+        "etapa inicial deve conter exatamente os 2 golden vectors de referência (117B ARKHEIPC e 289B ARKHE-CBOR-C14N-1)"
+    );
+
+    // 4. Validar golden vector #1: 117B ARKHEIPC (tamanho, SHA-256 total e integridade do cabeçalho/payload).
+    let ipc_entry = &vectors_doc["golden_vectors"]["arkheipc_117b"];
+    let ipc_raw = verify_polyglot_golden_vector_entry(
+        ipc_entry,
+        EXPECTED_ARKHEIPC_117B_LEN,
+        EXPECTED_ARKHEIPC_117B_SHA256,
+        "arkheipc_117b",
+    )
+    .expect("golden vector 117B ARKHEIPC deve validar integralmente");
+
+    assert_eq!(&ipc_raw[0..8], b"ARKHEIPC", "magic ARKHEIPC inválido");
+    assert_eq!(
+        u16::from_be_bytes([ipc_raw[8], ipc_raw[9]]),
+        1,
+        "versão ARKHEIPC deve ser 1"
+    );
+    assert_eq!(
+        u16::from_be_bytes([ipc_raw[10], ipc_raw[11]]),
+        1,
+        "profile_code ARKHEIPC deve ser 1 (ARKHE-CBOR-C14N-1)"
+    );
+    assert_eq!(
+        u32::from_be_bytes([ipc_raw[12], ipc_raw[13], ipc_raw[14], ipc_raw[15]]),
+        1,
+        "flags ARKHEIPC deve ativar NFC_STRICT_18_0_0 (0x00000001)"
+    );
+    let declared_payload_len =
+        u32::from_be_bytes([ipc_raw[16], ipc_raw[17], ipc_raw[18], ipc_raw[19]]) as usize;
+    assert_eq!(declared_payload_len, EXPECTED_ARKHEIPC_117B_PAYLOAD_LEN);
+    let payload_slice = &ipc_raw[EXPECTED_ARKHEIPC_117B_HEADER_LEN..];
+    assert_eq!(payload_slice.len(), declared_payload_len);
+    let header_payload_sha256 = hex::encode(&ipc_raw[20..52]);
+    let actual_payload_sha256 = sha256_hex_bytes(payload_slice);
+    assert_eq!(header_payload_sha256, EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256);
+    assert_eq!(actual_payload_sha256, EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256);
+
+    // 5. Validar golden vector #2: 289B ARKHE-CBOR-C14N-1 (tamanho e SHA-256 exato).
+    let cbor_entry = &vectors_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
+    let _cbor_raw = verify_polyglot_golden_vector_entry(
+        cbor_entry,
+        EXPECTED_ARKHE_CBOR_C14N_1_289B_LEN,
+        EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256,
+        "arkhe_cbor_c14n_1_289b",
+    )
+    .expect("golden vector 289B ARKHE-CBOR-C14N-1 deve validar integralmente");
+
+    // 6. Caso negativo fail-closed: adulteração de 1 byte deve falhar imediatamente.
+    let mut tampered_ipc = ipc_entry.clone();
+    let mut tampered_bytes = ipc_raw;
+    tampered_bytes[EXPECTED_ARKHEIPC_117B_LEN - 1] ^= 0x01;
+    tampered_ipc["raw_hex"] = json!(hex::encode(&tampered_bytes));
+    assert!(
+        verify_polyglot_golden_vector_entry(
+            &tampered_ipc,
+            EXPECTED_ARKHEIPC_117B_LEN,
+            EXPECTED_ARKHEIPC_117B_SHA256,
+            "arkheipc_117b:tampered",
+        )
+        .is_err(),
+        "adulteração de 1 byte no golden vector 117B ARKHEIPC deve falhar fechado"
+    );
+}
+
 const AGI_GO_IDENTITY_LINEAGE_SCHEMA_ID: &str =
     "https://arkhe.computer/schemas/aos/v1/AGI-GO-IDENTITY-LINEAGE-001.schema.json";
 const AOS_IDENTITY_BINDING_SCHEMA_ID: &str =
@@ -4214,6 +4423,323 @@ fn test_agi_go_identity_lineage_001_fail_closed_contract() {
         )
         .is_err(),
         "MODEL_PROMOTION_DECISION iniciada por módulo cognitivo M07–M09 deve ser rejeitada"
+    );
+}
+
+const REQUIRED_AGI_GO_ENVELOPE_FIELDS: &[&str] = &[
+    "schema_version",
+    "contract_id",
+    "logical_contract_id",
+    "envelope_id",
+    "execution_id",
+    "task_id",
+    "lineage_id",
+    "idempotency_key",
+    "attempt",
+    "fencing_epoch",
+    "policy_version",
+    "auth_decision_ref",
+    "payload_digest",
+    "emitted_at_monotonic_ns",
+];
+
+const REQUIRED_AGI_GO_LOGICAL_CONTRACTS: &[&str] = &[
+    "AGI-GO-LC-01",
+    "AGI-GO-LC-02",
+    "AGI-GO-LC-03",
+    "AGI-GO-LC-04",
+    "AGI-GO-LC-05",
+    "AGI-GO-LC-06",
+    "AGI-GO-LC-07",
+    "AGI-GO-LC-08",
+    "AGI-GO-LC-09",
+    "AGI-GO-LC-10",
+    "AGI-GO-LC-11",
+    "AGI-GO-LC-12",
+    "AGI-GO-LC-13",
+    "AGI-GO-LC-14",
+    "AGI-GO-LC-15",
+    "AGI-GO-LC-16",
+    "AGI-GO-LC-17",
+    "AGI-GO-LC-18",
+];
+
+fn valid_agi_go_durable_execution_envelope_payload() -> Value {
+    json!({
+        "schema_version": "agi.go.durable.execution.v0.1",
+        "contract_id": "AGI-GO-DURABLE-EXECUTION-001",
+        "logical_contract_id": "AGI-GO-LC-01",
+        "envelope_id": "env-go-durable-0001",
+        "execution_id": "exec-go-wf-0001",
+        "task_id": "task-go-act-0001",
+        "lineage_id": "lineage-agi-root-0001",
+        "idempotency_key": "idem-go-durable-exec-0001-key",
+        "attempt": 1,
+        "fencing_epoch": 1,
+        "policy_version": "policy-durable-v0.1.0",
+        "auth_decision_ref": "aos-auth-decision-0001",
+        "payload_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "emitted_at_monotonic_ns": 1000000
+    })
+}
+
+/// Valida o contrato v0.1 `AGI-GO-DURABLE-EXECUTION-001`: Envelope Mínimo de 14 campos
+/// (fail-closed), catálogo fechado dos 18 contratos lógicos (`AGI-GO-LC-01`..`AGI-GO-LC-18`)
+/// e diferimento explícito do mapeamento de 13 estados externos para `AOS-EFFECT-001` e
+/// regras de reconciliação (`I10`) para a emenda v0.2.
+#[test]
+fn test_agi_go_durable_execution_001_envelope() {
+    let schema = load_contract_schema("docs/contracts/AGI-GO-DURABLE-EXECUTION-001.schema.json");
+
+    // 1. Metadados Draft 2020-12, disciplina epistêmica e fechamento recursivo fail-closed.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "AGI-GO-DURABLE-EXECUTION-001 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/contract_id")
+            .and_then(Value::as_str),
+        Some("AGI-GO-DURABLE-EXECUTION-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/epistemic_status")
+            .and_then(Value::as_str),
+        Some("SPECIFIED_DRAFT"),
+        "AGI-GO-DURABLE-EXECUTION-001 não pode promover automaticamente de SPECIFIED_DRAFT (AOS-I20)"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/status")
+            .and_then(Value::as_str),
+        Some("DEFERRED_TO_V0_2")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/external_state_mapping_count")
+            .and_then(Value::as_u64),
+        Some(13),
+        "mapeamento dos 13 estados externos para AOS-EFFECT-001 deve estar explicitamente diferido para v0.2"
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/target_effect_contract")
+            .and_then(Value::as_str),
+        Some("AOS-EFFECT-001")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-aos-contract/deferred_to_v0_2/reconciliation_invariant")
+            .and_then(Value::as_str),
+        Some("I10")
+    );
+    assert_all_object_nodes_closed(&schema, "AGI-GO-DURABLE-EXECUTION-001");
+
+    // 2. Envelope Mínimo de exatamente 14 campos obrigatórios e fechados na raiz.
+    let required_fields: Vec<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .expect("required deve ser array na raiz")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        required_fields.len(),
+        14,
+        "Envelope Mínimo deve exigir exatamente 14 campos"
+    );
+    let props = schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .expect("properties deve ser objeto na raiz");
+    assert_eq!(
+        props.len(),
+        14,
+        "Envelope Mínimo v0.1 deve declarar exatamente 14 propriedades na raiz"
+    );
+    let required_set: BTreeSet<&str> = required_fields.iter().copied().collect();
+    let expected_fields_set: BTreeSet<&str> =
+        REQUIRED_AGI_GO_ENVELOPE_FIELDS.iter().copied().collect();
+    assert_eq!(
+        required_set, expected_fields_set,
+        "conjunto dos 14 campos obrigatórios do Envelope Mínimo diverge do esperado"
+    );
+
+    // 3. Catálogo fechado dos 18 contratos lógicos em paridade 1-para-1 com logical_contract_id.enum.
+    let catalog = schema
+        .pointer("/x-aos-contract/logical_contracts_catalog")
+        .and_then(Value::as_array)
+        .expect("x-aos-contract.logical_contracts_catalog deve ser array");
+    assert_eq!(
+        catalog.len(),
+        18,
+        "catálogo lógico deve conter exatamente 18 contratos"
+    );
+
+    let mut catalog_ids = BTreeSet::new();
+    let mut catalog_slugs = BTreeSet::new();
+    for entry in catalog {
+        let id = entry
+            .get("id")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter id");
+        let slug = entry
+            .get("slug")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter slug");
+        let domain = entry
+            .get("domain")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter domain");
+        let summary = entry
+            .get("summary")
+            .and_then(Value::as_str)
+            .expect("entrada do catálogo deve conter summary");
+        assert!(!domain.trim().is_empty(), "domain vazio em {id}");
+        assert!(!summary.trim().is_empty(), "summary vazio em {id}");
+        assert!(catalog_ids.insert(id), "id duplicado no catálogo: {id}");
+        assert!(
+            catalog_slugs.insert(slug),
+            "slug duplicado no catálogo: {slug}"
+        );
+    }
+
+    let enum_ids: BTreeSet<&str> = schema
+        .pointer("/properties/logical_contract_id/enum")
+        .and_then(Value::as_array)
+        .expect("properties.logical_contract_id.enum deve ser array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let expected_lc_set: BTreeSet<&str> =
+        REQUIRED_AGI_GO_LOGICAL_CONTRACTS.iter().copied().collect();
+    assert_eq!(
+        catalog_ids, expected_lc_set,
+        "IDs do catálogo lógico devem cobrir exatamente AGI-GO-LC-01..AGI-GO-LC-18"
+    );
+    assert_eq!(
+        enum_ids, expected_lc_set,
+        "enum logical_contract_id deve estar em paridade 1-para-1 com o catálogo de 18 contratos"
+    );
+
+    // 4. Fixtures positivas: envelope mínimo de 14 campos aceito para todos os 18 contratos lógicos.
+    for lc_id in REQUIRED_AGI_GO_LOGICAL_CONTRACTS {
+        let mut payload = valid_agi_go_durable_execution_envelope_payload();
+        payload["logical_contract_id"] = json!(lc_id);
+        validate_against_schema(
+            &schema,
+            &payload,
+            &format!("AGI-GO-DURABLE-EXECUTION-001:{lc_id}"),
+        )
+        .unwrap_or_else(|err| panic!("envelope canônico para {lc_id} deveria passar: {err}"));
+    }
+
+    // 5. Fixtures negativas fail-closed.
+    // 5.1 Campo extra na raiz deve ser rejeitado (additionalProperties: false).
+    let mut extra_field = valid_agi_go_durable_execution_envelope_payload();
+    extra_field["external_state_mapping"] = json!("PREMATURE_V0_2_FIELD");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &extra_field,
+            "AGI-GO-DURABLE-EXECUTION-001:extra_field"
+        )
+        .is_err(),
+        "campo desconhecido na raiz deve ser rejeitado fail-closed"
+    );
+
+    // 5.2 Ausência de campo obrigatório deve ser rejeitada.
+    let mut missing_field = valid_agi_go_durable_execution_envelope_payload();
+    missing_field
+        .as_object_mut()
+        .unwrap()
+        .remove("idempotency_key");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &missing_field,
+            "AGI-GO-DURABLE-EXECUTION-001:missing_idempotency_key"
+        )
+        .is_err(),
+        "envelope sem idempotency_key deve ser rejeitado"
+    );
+
+    // 5.3 Contrato lógico fora do catálogo de 18 entradas deve ser rejeitado.
+    let mut unknown_lc = valid_agi_go_durable_execution_envelope_payload();
+    unknown_lc["logical_contract_id"] = json!("AGI-GO-LC-19");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &unknown_lc,
+            "AGI-GO-DURABLE-EXECUTION-001:unknown_lc"
+        )
+        .is_err(),
+        "logical_contract_id fora do catálogo de 18 contratos deve ser rejeitado"
+    );
+
+    // 5.4 payload_digest malformado deve ser rejeitado.
+    let mut bad_digest = valid_agi_go_durable_execution_envelope_payload();
+    bad_digest["payload_digest"] = json!("md5:1234");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &bad_digest,
+            "AGI-GO-DURABLE-EXECUTION-001:bad_digest"
+        )
+        .is_err(),
+        "payload_digest fora do padrão sha256:<64 hex> deve ser rejeitado"
+    );
+
+    // 5.5 attempt == 0 e fencing_epoch == 0 devem ser rejeitados.
+    let mut zero_attempt = valid_agi_go_durable_execution_envelope_payload();
+    zero_attempt["attempt"] = json!(0);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &zero_attempt,
+            "AGI-GO-DURABLE-EXECUTION-001:zero_attempt"
+        )
+        .is_err(),
+        "attempt == 0 deve ser rejeitado (minimum: 1)"
+    );
+
+    let mut zero_epoch = valid_agi_go_durable_execution_envelope_payload();
+    zero_epoch["fencing_epoch"] = json!(0);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &zero_epoch,
+            "AGI-GO-DURABLE-EXECUTION-001:zero_epoch"
+        )
+        .is_err(),
+        "fencing_epoch == 0 deve ser rejeitado (minimum: 1)"
+    );
+
+    // 5.6 idempotency_key curta (< 16 chars) e schema_version divergente devem ser rejeitadas.
+    let mut short_idem = valid_agi_go_durable_execution_envelope_payload();
+    short_idem["idempotency_key"] = json!("short-key");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &short_idem,
+            "AGI-GO-DURABLE-EXECUTION-001:short_idempotency_key"
+        )
+        .is_err(),
+        "idempotency_key com menos de 16 caracteres deve ser rejeitada"
+    );
+
+    let mut wrong_version = valid_agi_go_durable_execution_envelope_payload();
+    wrong_version["schema_version"] = json!("agi.go.durable.execution.v0.2");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &wrong_version,
+            "AGI-GO-DURABLE-EXECUTION-001:wrong_version"
+        )
+        .is_err(),
+        "schema_version divergente de v0.1 deve ser rejeitada"
     );
 }
 
@@ -5478,6 +6004,46 @@ struct BjsSchemaViolation {
     detail: String,
 }
 
+fn bjs_is_strict_semver(value: &str) -> bool {
+    let (core_and_pre, build) = match value.split_once('+') {
+        Some((left, right)) => {
+            if right.is_empty()
+                || right.split('.').any(|part| {
+                    part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+            {
+                return false;
+            }
+            (left, Some(right))
+        }
+        None => (value, None),
+    };
+    let _ = build;
+    let (core, pre) = match core_and_pre.split_once('-') {
+        Some((left, right)) => {
+            if right.is_empty()
+                || right.split('.').any(|part| {
+                    part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+            {
+                return false;
+            }
+            (left, Some(right))
+        }
+        None => (core_and_pre, None),
+    };
+    let _ = pre;
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() != 3 {
+        return false;
+    }
+    parts.into_iter().all(|num| {
+        !num.is_empty()
+            && num.bytes().all(|b| b.is_ascii_digit())
+            && (num.len() == 1 || !num.starts_with('0'))
+    })
+}
+
 fn bjs_matches_pattern(pattern: &str, value: &str) -> Result<bool, String> {
     match pattern {
         r"^[A-Za-z0-9._:-]+$" => Ok(!value.is_empty()
@@ -5488,6 +6054,9 @@ fn bjs_matches_pattern(pattern: &str, value: &str) -> Result<bool, String> {
             && value
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))),
+        r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$" => {
+            Ok(bjs_is_strict_semver(value))
+        }
         r"^[A-Za-z0-9+/=_-]+$" => Ok(!value.is_empty()
             && value.bytes().all(|b| {
                 b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'_' | b'-')
@@ -5513,6 +6082,11 @@ fn bjs_matches_pattern(pattern: &str, value: &str) -> Result<bool, String> {
                     .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
         })),
         r"^[0-9a-f]+$" => Ok(!value.is_empty()
+            && value
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
+        r"^([0-9a-f]{2})+$" => Ok(!value.is_empty()
+            && value.len().is_multiple_of(2)
             && value
                 .bytes()
                 .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))),
@@ -5746,6 +6320,18 @@ fn bjs_validate_structural(
                         arr.len()
                     ),
                 });
+            }
+        }
+        if schema_obj.get("uniqueItems").and_then(Value::as_bool) == Some(true) {
+            for i in 0..arr.len() {
+                for j in (i + 1)..arr.len() {
+                    if arr[i] == arr[j] {
+                        return Err(BjsSchemaViolation {
+                            classification: "SCHEMA_RESOURCE_LIMIT_ERROR",
+                            detail: format!("{path}: item duplicado viola uniqueItems=true"),
+                        });
+                    }
+                }
             }
         }
         if let Some(item_schema) = schema_obj.get("items") {
@@ -6327,4 +6913,221 @@ fn test_kernel_boot_attestation_json_schema_v0_1_contract() {
             "bypass de {field}={downgraded} deve acionar SCHEMA_CONDITIONAL_ERROR (BJS-I09)"
         );
     }
+}
+
+/// Auditoria normativa `ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1` (loop `dHi93Ie89Sc`):
+/// teste consumidor fail-closed que valida o relatório de auditoria, invariantes `BOOT-AUD-I01..I07`,
+/// matrizes `DEF-A01..A10`, `STR-A01..A15`, `FIX-A01..A10`, achados `AUD-F01..AUD-F09`, política
+/// explícita `format: date-time`, oracle de 5 classes, regressão SemVer `0.1.10` / `01.0.0` e
+/// proibições fail-closed (`JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED`, `FREEZE = NOT_AUTHORIZED`).
+#[test]
+fn test_kernel_boot_attestation_json_schema_audit_v0_1_contract() {
+    let root = repo_root();
+    let audit_report_path =
+        root.join("docs/contracts/ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1.md");
+    let report = std::fs::read_to_string(&audit_report_path).unwrap_or_else(|err| {
+        panic!(
+            "relatório obrigatório de auditoria ausente em {}: {err}",
+            audit_report_path.display()
+        )
+    });
+
+    for marker in [
+        "ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-AUDIT-v0.1",
+        "dHi93Ie89Sc",
+        "JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED",
+        "FREEZE = NOT_AUTHORIZED",
+        "RUNTIME_INTEGRITY",
+        "SYSTEM_SECURE",
+        "kernel-bjs-fixtures-verified-pct",
+        "17/17",
+        "format: date-time",
+        "FormatChecker",
+        "RFC 3339",
+        "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+        "POSITIVE_STRUCTURAL",
+        "NEGATIVE_SYNTAX",
+        "NEGATIVE_SCHEMA",
+        "NEGATIVE_SEMANTIC",
+        "OUT_OF_SCOPE_CRYPTOGRAPHIC",
+        "0.1.10",
+        "01.0.0",
+    ] {
+        assert!(
+            report.contains(marker),
+            "relatório de auditoria deve conter marcador normativo obrigatório '{marker}'"
+        );
+    }
+
+    for idx in 1..=7 {
+        let id = format!("BOOT-AUD-I{idx:02}");
+        assert!(report.contains(&id), "invariante obrigatório ausente: {id}");
+    }
+    for idx in 1..=10 {
+        let id = format!("DEF-A{idx:02}");
+        assert!(report.contains(&id), "item da matriz DEF ausente: {id}");
+    }
+    for idx in 1..=15 {
+        let id = format!("STR-A{idx:02}");
+        assert!(report.contains(&id), "item da matriz STR ausente: {id}");
+    }
+    for idx in 1..=10 {
+        let id = format!("FIX-A{idx:02}");
+        assert!(report.contains(&id), "item da matriz FIX ausente: {id}");
+    }
+    for idx in 1..=9 {
+        let id = format!("AUD-F{idx:02}");
+        assert!(report.contains(&id), "achado rastreável ausente: {id}");
+    }
+
+    let schema = load_contract_schema(BJS_SCHEMA_REL_PATH);
+    let fixtures = load_contract_schema(BJS_FIXTURES_REL_PATH);
+
+    // Política explícita de format: date-time e marcadores literais fail-closed no schema.
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/format_policy/date_time_policy")
+            .and_then(Value::as_str),
+        Some("STRICT_RFC3339_FORMAT_CHECKER_REQUIRED")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/format_policy/draft_2020_12_annotation_trap_mitigated")
+            .and_then(Value::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/prohibitions/FREEZE")
+            .and_then(Value::as_str),
+        Some("NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        schema
+            .pointer("/x-arkhe-contract/validation_boundary/json_schema_accepted_ne_cryptographically_verified")
+            .and_then(Value::as_str),
+        Some("JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED")
+    );
+
+    // Oracle de 5 classes nas fixtures.
+    let oracle_5: BTreeSet<&str> = fixtures
+        .pointer("/classification_oracle/audit_oracle_5_classes")
+        .and_then(Value::as_array)
+        .expect("audit_oracle_5_classes ausente nas fixtures")
+        .iter()
+        .filter_map(|entry| entry.get("class").and_then(Value::as_str))
+        .collect();
+    let expected_oracle_5: BTreeSet<&str> = [
+        "POSITIVE_STRUCTURAL",
+        "NEGATIVE_SYNTAX",
+        "NEGATIVE_SCHEMA",
+        "NEGATIVE_SEMANTIC",
+        "OUT_OF_SCOPE_CRYPTOGRAPHIC",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(
+        oracle_5, expected_oracle_5,
+        "audit_oracle_5_classes deve cobrir exatamente as 5 classes canônicas"
+    );
+
+    // Execução de todos os casos de regressão da auditoria (incluindo SemVer 0.1.10 / 01.0.0).
+    let reg_fixtures = fixtures
+        .get("audit_regression_fixtures")
+        .and_then(Value::as_array)
+        .expect("audit_regression_fixtures ausente nas fixtures");
+    assert!(
+        reg_fixtures.len() >= 8,
+        "devem existir ao menos 8 casos em audit_regression_fixtures"
+    );
+    let defs = schema
+        .get("$defs")
+        .and_then(Value::as_object)
+        .expect("$defs ausente");
+
+    let mut seen_semver_valid = false;
+    let mut seen_semver_zero_padded = false;
+    for fx in reg_fixtures {
+        let fid = fx
+            .get("fixture_id")
+            .and_then(Value::as_str)
+            .expect("regression fixture sem fixture_id");
+        let oracle_class = fx
+            .get("audit_oracle_class")
+            .and_then(Value::as_str)
+            .expect("regression fixture sem audit_oracle_class");
+        assert!(
+            expected_oracle_5.contains(oracle_class),
+            "{fid}: audit_oracle_class inválido '{oracle_class}'"
+        );
+
+        if oracle_class == "NEGATIVE_SYNTAX" {
+            let raw_json = fx
+                .get("raw_json")
+                .and_then(Value::as_str)
+                .expect("fixture NEGATIVE_SYNTAX deve declarar raw_json");
+            assert!(
+                serde_json::from_str::<Value>(raw_json).is_err(),
+                "{fid}: raw_json deveria falhar no parser JSON (NEGATIVE_SYNTAX)"
+            );
+            continue;
+        }
+
+        let payload = fx.get("payload").expect("regression fixture sem payload");
+        bjs_assert_no_forbidden_claims_in_payload(payload, fid);
+        let expected_valid = fx
+            .get("expected_valid")
+            .and_then(Value::as_bool)
+            .expect("regression fixture sem expected_valid");
+
+        if expected_valid {
+            bjs_validate_structural(&schema, &schema, payload, fid).unwrap_or_else(|err| {
+                panic!(
+                    "fixture de regressão {fid} ({oracle_class}) deveria passar estruturalmente, mas falhou: {} ({})",
+                    err.classification, err.detail
+                )
+            });
+            if fid == "REG-SEMVER-001" {
+                assert_eq!(
+                    payload.get("policy_version").and_then(Value::as_str),
+                    Some("0.1.10")
+                );
+                seen_semver_valid = true;
+            }
+        } else {
+            assert!(
+                bjs_validate_structural(&schema, &schema, payload, fid).is_err(),
+                "fixture de regressão negativa {fid} deveria falhar no schema raiz"
+            );
+            let target_def = fx
+                .get("target_definition")
+                .and_then(Value::as_str)
+                .expect("regression fixture sem target_definition");
+            let def_node = defs
+                .get(target_def)
+                .unwrap_or_else(|| panic!("{fid}: definição inválida '{target_def}'"));
+            let err = bjs_validate_structural(&schema, def_node, payload, fid)
+                .expect_err("fixture de regressão negativa deve falhar na definição alvo");
+            let expected_class = fx
+                .get("expected_classification")
+                .and_then(Value::as_str)
+                .expect("regression fixture sem expected_classification");
+            assert_eq!(
+                err.classification, expected_class,
+                "{fid}: classificação observada '{}' diverge do esperado '{}' ({})",
+                err.classification, expected_class, err.detail
+            );
+            if fid == "REG-SEMVER-002" {
+                assert_eq!(
+                    payload.get("policy_version").and_then(Value::as_str),
+                    Some("01.0.0")
+                );
+                seen_semver_zero_padded = true;
+            }
+        }
+    }
+    assert!(
+        seen_semver_valid && seen_semver_zero_padded,
+        "regressões SemVer REG-SEMVER-001 (0.1.10) e REG-SEMVER-002 (01.0.0) são obrigatórias"
+    );
 }

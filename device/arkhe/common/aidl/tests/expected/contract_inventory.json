@@ -1,0 +1,156 @@
+{
+  "schema_version": "0.1.0",
+  "contract_id": "ARKHE-ANDROID17-AIDL-CONTRACT-COMPILATION-BASELINE-v0.1",
+  "integration_contract_id": "ARKHE-ANDROID17-PHASE1-INTEGRATION-CONTRACTS-v0.1",
+  "loop_id": "dHi93Ie89Sc",
+  "package": "com.arkhe.android.update",
+  "android_bp": {
+    "path": "device/arkhe/common/aidl/Android.bp",
+    "module_type": "aidl_interface",
+    "name": "arkhe_android_update_aidl",
+    "unstable": true,
+    "enabled_backends": ["java", "ndk"],
+    "disabled_backends": ["cpp", "rust"],
+    "forbidden_properties": ["stability", "vendor_available", "ndk_platform"]
+  },
+  "aosp_baseline": {
+    "branch": "android17-qpr2-release",
+    "manifest_repo_commit": "ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821",
+    "manifest_date": "2026-12-01",
+    "manifest_tree": "c8e0a5f29d507a128fc51a16dba09ed9c6fa7bb3",
+    "locked_manifest_status": "FULL_REPOSITORY_REVISION_LOCK_PENDING",
+    "locked_manifest_command": "repo manifest -r -o android17-qpr2-locked.xml",
+    "locked_manifest_checksum_command": "sha256sum android17-qpr2-locked.xml"
+  },
+  "authorization_locks": [
+    "DEVICE_TARGET_NOT_SELECTED",
+    "SERVICE_IMPLEMENTATION_NOT_AUTHORIZED",
+    "GKI_MODIFICATION_NOT_AUTHORIZED",
+    "AIDL_COMPILATION_NOT_RUN",
+    "FREEZE_NOT_AUTHORIZED"
+  ],
+  "expected_file_count": 9,
+  "files": [
+    {
+      "filename": "ArkheError.aidl",
+      "rel_path": "device/arkhe/common/aidl/aidl/com/arkhe/android/update/ArkheError.aidl",
+      "kind": "enum",
+      "type_name": "ArkheError",
+      "expected_member_count": 11,
+      "first_member": "NONE",
+      "last_member": "QUARANTINED"
+    },
+    {
+      "filename": "ArkheUpdateState.aidl",
+      "rel_path": "device/arkhe/common/aidl/aidl/com/arkhe/android/update/ArkheUpdateState.aidl",
+      "kind": "enum",
+      "type_name": "ArkheUpdateState",
+      "expected_member_count": 18,
+      "first_member": "IDLE",
+      "last_member": "QUARANTINED",
+      "forbidden_members": ["PAYLOAD_APPLICATION_COMPLETE"]
+    },
+    {
+      "filename": "ArkheUpdateEventType.aidl",
+      "rel_path": "device/arkhe/common/aidl/aidl/com/arkhe/android/update/ArkheUpdateEventType.aidl",
+      "kind": "enum",
+      "type_name": "ArkheUpdateEventType",
+      "expected_member_count": 9,
+      "required_members": ["UNKNOWN", "PAYLOAD_APPLICATION_COMPLETE"]
+    },
+    {
+      "filename": "ArkheServiceHealth.aidl",
+      "rel_path": "device/arkhe/common/aidl/aidl/com/arkhe/android/update/ArkheServiceHealth.aidl",
+      "kind": "enum",
+      "type_name": "ArkheServiceHealth",
+      "expected_member_count": 5,
+      "first_member": "HEALTH_UNKNOWN",
+      "last_member": "HEALTH_QUARANTINED"
+    },
+    {
+      "filename": "UpdateEvent.aidl",
+      "rel_path": "device/arkhe/common/aidl/aidl/com/arkhe/android/update/UpdateEvent.aidl",
+      "kind": "parcelable",
+      "type_name": "UpdateEvent",
+      "expected_field_count": 12,
+      "required_fields": [
+        "eventId",
+        "sequenceNumber",
+        "observedAtMonotonicNs",
+        "eventType",
+        "previousState",
+        "currentState",
+        "rawUpdateEngineStatus",
+        "rawUpdateEngineErrorCode",
+        "progressPercent",
+        "arkheError",
+        "persistedBeforeAck",
+        "correlationId"
+      ]
+    },
+    {
+      "filename": "UpdateSnapshot.aidl",
+      "rel_path": "device/arkhe/common/aidl/aidl/com/arkhe/android/update/UpdateSnapshot.aidl",
+      "kind": "parcelable",
+      "type_name": "UpdateSnapshot",
+      "expected_field_count": 12,
+      "required_fields": [
+        "snapshotId",
+        "capturedAtMonotonicNs",
+        "lastPersistedSequence",
+        "currentState",
+        "serviceHealth",
+        "rawUpdateEngineStatus",
+        "rawUpdateEngineErrorCode",
+        "progressPercent",
+        "lastError",
+        "bootEvidenceState",
+        "activeSlotReadOnly",
+        "keyMintAttested"
+      ]
+    },
+    {
+      "filename": "IUpdateObserver.aidl",
+      "rel_path": "device/arkhe/common/aidl/aidl/com/arkhe/android/update/IUpdateObserver.aidl",
+      "kind": "interface",
+      "type_name": "IUpdateObserver",
+      "oneway": true,
+      "expected_method_count": 3,
+      "expected_methods": [
+        "onUpdateEvent",
+        "onSnapshotChanged",
+        "onHealthChanged"
+      ]
+    },
+    {
+      "filename": "IArkheUpdateCallback.aidl",
+      "rel_path": "device/arkhe/common/aidl/aidl/com/arkhe/android/update/IArkheUpdateCallback.aidl",
+      "kind": "interface",
+      "type_name": "IArkheUpdateCallback",
+      "oneway": true,
+      "expected_method_count": 3,
+      "expected_methods": [
+        "onEventPersisted",
+        "onStateTransitioned",
+        "onFailClosed"
+      ]
+    },
+    {
+      "filename": "IUpdateManager.aidl",
+      "rel_path": "device/arkhe/common/aidl/aidl/com/arkhe/android/update/IUpdateManager.aidl",
+      "kind": "interface",
+      "type_name": "IUpdateManager",
+      "oneway": false,
+      "expected_method_count": 7,
+      "expected_methods": [
+        "getCurrentSnapshot",
+        "getServiceHealth",
+        "getRecentEvents",
+        "registerObserver",
+        "unregisterObserver",
+        "registerCallback",
+        "unregisterCallback"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,747 @@
+{
+  "schema_version": "aos.android17.bridge.mapping.v0.1",
+  "contract_id": "ANDROID17-AOS-BRIDGE-MAPPING-v0.1",
+  "version": "0.1.0",
+  "status": "SPECIFIED_VERIFIED_WITHIN_PARITY_SCOPE",
+  "description": "Mapeamento normativo fechado (fail-closed) que fecha a deriva contratual entre o ActionGate Android (P2), o Execution Runtime (P4), a máquina de 13 estados de recuperação Android-Arkhe e os schemas canônicos AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001 sem alterar os contratos de dHi93Ie89Sc.",
+  "canonical_contract_sources": {
+    "source_loop_id": "dHi93Ie89Sc",
+    "mutation_policy": "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "schemas": {
+      "AOS-AUTH-001": "docs/contracts/AOS-AUTH-001.schema.json",
+      "AOS-EFFECT-001": "docs/contracts/AOS-EFFECT-001.schema.json",
+      "AOS-RECOVERY-001": "docs/contracts/AOS-RECOVERY-001.schema.json"
+    }
+  },
+  "epistemic_policy": {
+    "fail_closed_default": true,
+    "forbidden_equivalences": [
+      "POLICY_UNAVAILABLE == ALLOW",
+      "INDETERMINATE == ALLOW",
+      "REQUIRES_HUMAN_APPROVAL == ALLOW",
+      "ACKNOWLEDGED == COMPLETED",
+      "UNCONFIRMED == COMPLETED",
+      "PARTIAL == FAILED",
+      "TIMEOUT_OR_CLOSED_SOCKET == FAILED"
+    ],
+    "unknown_field_or_enum_policy": "REJECT_FAIL_CLOSED"
+  },
+  "p2_action_gate_to_aos_auth": {
+    "source_plane": "P2_ANDROID_ACTION_GATE",
+    "target_contract": "AOS-AUTH-001",
+    "target_schema_path": "docs/contracts/AOS-AUTH-001.schema.json",
+    "target_enum_pointer": "#/properties/decision/enum",
+    "canonical_decision_enum": [
+      "ALLOW",
+      "DENY",
+      "REQUIRES_HUMAN_APPROVAL",
+      "INDETERMINATE",
+      "POLICY_UNAVAILABLE"
+    ],
+    "denial_reason_required_for": [
+      "DENY",
+      "REQUIRES_HUMAN_APPROVAL",
+      "INDETERMINATE",
+      "POLICY_UNAVAILABLE"
+    ],
+    "drift_corrections": [
+      {
+        "drift_id": "AND17-AUTH-DRIFT-01",
+        "legacy_android_p2_token": "REQUIRE_HUMAN_APPROVAL",
+        "canonical_aos_auth_token": "REQUIRES_HUMAN_APPROVAL",
+        "wire_policy": "REJECT_LEGACY_ALIAS_ON_CANONICAL_WIRE",
+        "rationale": "AOS-AUTH-001.schema.json (linhas 73-83) define o enum fechado com REQUIRES_HUMAN_APPROVAL; REQUIRE_HUMAN_APPROVAL divergia do contrato canônico."
+      },
+      {
+        "drift_id": "AND17-AUTH-DRIFT-02",
+        "legacy_android_p2_token": null,
+        "canonical_aos_auth_token": "POLICY_UNAVAILABLE",
+        "wire_policy": "MANDATORY_FAIL_CLOSED",
+        "rationale": "A spec P2 Android-Arkhe omitia POLICY_UNAVAILABLE; quando a política ou autoridade está indisponível, o ActionGate deve emitir POLICY_UNAVAILABLE em modo fail-closed (nunca ALLOW)."
+      }
+    ],
+    "verdict_mappings": [
+      {
+        "android_p2_verdict": "ALLOW",
+        "aos_auth_decision": "ALLOW",
+        "legacy_drifted_alias": null,
+        "fail_closed": false,
+        "allows_dispatch": true,
+        "requires_denial_reason": false,
+        "requires_human_approval_reference": false,
+        "semantics": "Permite transição atômica AUTHORIZED -> INTENT_DURABLE somente quando assinatura EdDSA/ML-DSA-65, arguments_digest, revocation_epoch, nonce, process_start_identity e monotonic_deadline_ns forem válidos."
+      },
+      {
+        "android_p2_verdict": "DENY",
+        "aos_auth_decision": "DENY",
+        "legacy_drifted_alias": null,
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": false,
+        "semantics": "Recusa explícita na fronteira P2 com denial_reason obrigatório; impede qualquer despacho externo (AOS-I07)."
+      },
+      {
+        "android_p2_verdict": "REQUIRES_HUMAN_APPROVAL",
+        "aos_auth_decision": "REQUIRES_HUMAN_APPROVAL",
+        "legacy_drifted_alias": "REQUIRE_HUMAN_APPROVAL",
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": true,
+        "semantics": "Bloqueia o despacho até aprovação humana criptograficamente vinculada via approval_reference (bound_arguments_digest e bound_capability_id); substitui o alias legado REQUIRE_HUMAN_APPROVAL."
+      },
+      {
+        "android_p2_verdict": "INDETERMINATE",
+        "aos_auth_decision": "INDETERMINATE",
+        "legacy_drifted_alias": null,
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": false,
+        "semantics": "Avaliação inconclusiva de contexto, delegação ou evidência; nunca equivale a ALLOW e exige denial_reason não vazio."
+      },
+      {
+        "android_p2_verdict": "POLICY_UNAVAILABLE",
+        "aos_auth_decision": "POLICY_UNAVAILABLE",
+        "legacy_drifted_alias": null,
+        "fail_closed": true,
+        "allows_dispatch": false,
+        "requires_denial_reason": true,
+        "requires_human_approval_reference": false,
+        "semantics": "Fail-closed obrigatório quando o motor de política, chave de assinatura ou âncora de revogação estiver indisponível no dispositivo Android; nunca degrada para ALLOW."
+      }
+    ]
+  },
+  "p4_execution_runtime_to_aos_effect": {
+    "source_plane": "P4_ANDROID_EXECUTION_RUNTIME",
+    "target_contract": "AOS-EFFECT-001",
+    "target_schema_path": "docs/contracts/AOS-EFFECT-001.schema.json",
+    "target_enum_pointer": "#/$defs/EffectState/enum",
+    "independent_verification_rule": "verifier_identity != executor_identity",
+    "revocation_state_alias": {
+      "REVOKED": "AUTHORIZATION_REVOKED"
+    },
+    "terminal_states": [
+      "COMPLETED",
+      "FAILED",
+      "PARTIAL",
+      "REVOKED"
+    ],
+    "outcome_states": [
+      "COMPLETED",
+      "FAILED",
+      "PARTIAL",
+      "UNCONFIRMED"
+    ],
+    "signed_outcome_reported_states": [
+      "COMPLETED",
+      "FAILED",
+      "PARTIAL"
+    ],
+    "silent_unconfirmed_to_completed_forbidden": true,
+    "state_mappings": [
+      {
+        "p4_runtime_state": "CREATED",
+        "aos_effect_state": "REQUESTED",
+        "category": "LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Intenção criada no runtime P4 Android antes de validação e autorização em P2; corresponde a REQUESTED no Effect Ledger."
+      },
+      {
+        "p4_runtime_state": "VALIDATING",
+        "aos_effect_state": "VALIDATING",
+        "category": "LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Validação de argumentos canônicos, escopo e pré-condições antes da emissão de veredito."
+      },
+      {
+        "p4_runtime_state": "DENIED",
+        "aos_effect_state": "DENIED",
+        "category": "AUTHORIZATION_REJECTION",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Execução bloqueada por P2; transição DENIED -> DISPATCHED é estritamente proibida (AOS-I07)."
+      },
+      {
+        "p4_runtime_state": "AUTHORIZED",
+        "aos_effect_state": "AUTHORIZED",
+        "category": "LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Autorização válida recebida de AOS-AUTH-001; aguarda persistência atômica INTENT_DURABLE antes de qualquer despacho."
+      },
+      {
+        "p4_runtime_state": "REVOKED",
+        "aos_effect_state": "REVOKED",
+        "category": "TERMINAL",
+        "terminal": true,
+        "requires_independent_verifier": false,
+        "semantics": "Autorização revogada (alias AUTHORIZATION_REVOKED); estado terminal absoluto que exige nova autorização válida distinta para qualquer nova intenção."
+      },
+      {
+        "p4_runtime_state": "INTENT_DURABLE",
+        "aos_effect_state": "INTENT_DURABLE",
+        "category": "LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "EffectIntentRecord persistido com fsync e reserva atômica de max_uses antes do despacho externo (AOS-I06)."
+      },
+      {
+        "p4_runtime_state": "DISPATCHING",
+        "aos_effect_state": "DISPATCHING",
+        "category": "LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Despacho externo em andamento pelo executor (ATK-M06); não pode saltar diretamente para COMPLETED."
+      },
+      {
+        "p4_runtime_state": "DISPATCHED",
+        "aos_effect_state": "DISPATCHED",
+        "category": "LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Solicitação entregue ao canal externo; ainda sem prova independente de efetivação."
+      },
+      {
+        "p4_runtime_state": "ACKNOWLEDGED",
+        "aos_effect_state": "ACKNOWLEDGED",
+        "category": "LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "ACK de transporte recebido do destinatário; ACK nunca equivale a COMPLETED (AOS-I10 / AOS-FX-040)."
+      },
+      {
+        "p4_runtime_state": "OUTCOME_PENDING",
+        "aos_effect_state": "OUTCOME_PENDING",
+        "category": "LIFECYCLE",
+        "terminal": false,
+        "requires_independent_verifier": true,
+        "semantics": "Aguardando OutcomeReport / SignedOutcomeReport assinado por verificador independente com verifier_identity != executor_identity."
+      },
+      {
+        "p4_runtime_state": "COMPLETED",
+        "aos_effect_state": "COMPLETED",
+        "category": "TERMINAL",
+        "terminal": true,
+        "requires_independent_verifier": true,
+        "semantics": "Conclusão verificada e imutável mediante OutcomeReport independente (verifier_identity != executor_identity); promoção silenciosa a partir de UNCONFIRMED é proibida."
+      },
+      {
+        "p4_runtime_state": "FAILED",
+        "aos_effect_state": "FAILED",
+        "category": "TERMINAL",
+        "terminal": true,
+        "requires_independent_verifier": true,
+        "semantics": "Falha definitiva comprovada (critérios F1-F7 quando oriunda de UNCONFIRMED); estritamente distinta de PARTIAL."
+      },
+      {
+        "p4_runtime_state": "PARTIAL",
+        "aos_effect_state": "PARTIAL",
+        "category": "TERMINAL",
+        "terminal": true,
+        "requires_independent_verifier": true,
+        "semantics": "Efeito parcial confirmado; estado terminal que proíbe retry cego e exige compensação explícita."
+      },
+      {
+        "p4_runtime_state": "CANCELLED_BEFORE_DISPATCH",
+        "aos_effect_state": "CANCELLED_BEFORE_DISPATCH",
+        "category": "PRE_DISPATCH_ABORT",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Cancelamento comprovadamente anterior ao despacho externo a partir de INTENT_DURABLE."
+      },
+      {
+        "p4_runtime_state": "UNCONFIRMED",
+        "aos_effect_state": "UNCONFIRMED",
+        "category": "UNCERTAIN_FAIL_CLOSED",
+        "terminal": false,
+        "requires_independent_verifier": true,
+        "semantics": "Resultado incerto pós-despacho ou pós-crash; proíbe promoção silenciosa UNCONFIRMED -> COMPLETED sem nova evidência independente que satisfaça C1-C11."
+      },
+      {
+        "p4_runtime_state": "INDETERMINATE",
+        "aos_effect_state": "UNCONFIRMED",
+        "category": "UNCERTAIN_FAIL_CLOSED",
+        "terminal": false,
+        "requires_independent_verifier": true,
+        "semantics": "Indeterminação observada no runtime P4 Android é normalizada em modo fail-closed para UNCONFIRMED em AOS-EFFECT-001, preservando a incerteza sem promover a COMPLETED nem colapsar para FAILED."
+      },
+      {
+        "p4_runtime_state": "QUARANTINED",
+        "aos_effect_state": "CONTAINED",
+        "category": "CONTAINMENT_FAIL_CLOSED",
+        "terminal": false,
+        "requires_independent_verifier": false,
+        "semantics": "Quarentena do runtime P4 Android mapeia em modo fail-closed para CONTAINED em AOS-EFFECT-001, congelando novos despachos até reconciliação auditada."
+      }
+    ],
+    "contract_forbidden_transitions": [
+      {
+        "from": "DENIED",
+        "to": "DISPATCHED",
+        "condition": "ALWAYS",
+        "reason": "Pedido negado nunca pode ser despachado (AOS-I07)."
+      },
+      {
+        "from": "REQUESTED",
+        "to": "COMPLETED",
+        "condition": "ALWAYS",
+        "reason": "Pedido recebido não pode saltar validação, autorização, despacho e verificação."
+      },
+      {
+        "from": "ACKNOWLEDGED",
+        "to": "COMPLETED",
+        "condition": "ALWAYS_DIRECT_WITHOUT_VERIFICATION",
+        "reason": "ACK do destinatário não equivale a conclusão verificada (AOS-I10); exige passagem por OUTCOME_PENDING e verificação independente."
+      },
+      {
+        "from": "UNCONFIRMED",
+        "to": "COMPLETED",
+        "condition": "WITHOUT_NEW_INDEPENDENT_EVIDENCE",
+        "reason": "Resultado incerto permanece UNCONFIRMED sem nova evidência verificada independentemente (AOS-I12)."
+      },
+      {
+        "from": "REVOKED",
+        "to": "AUTHORIZED",
+        "condition": "WITHOUT_NEW_VALID_AUTHORIZATION",
+        "reason": "Autorização revogada não pode ser reativada sem nova autorização válida distinta (AOS-I09)."
+      }
+    ],
+    "state_machine_forbidden_transitions": [
+      {
+        "from": "ACKNOWLEDGED",
+        "to": "COMPLETED",
+        "rule_ref": "AOS-I10 / AOS-FX-040"
+      },
+      {
+        "from": "INTENT_DURABLE",
+        "to": "COMPLETED",
+        "rule_ref": "AOS-I06 / AOS-I10"
+      },
+      {
+        "from": "DISPATCHING",
+        "to": "COMPLETED",
+        "rule_ref": "AOS-I10"
+      },
+      {
+        "from": "REVOKED",
+        "to": "*",
+        "rule_ref": "EFF-G0-01"
+      },
+      {
+        "from": "COMPLETED",
+        "to": "*",
+        "rule_ref": "EFF-G0-01"
+      },
+      {
+        "from": "FAILED",
+        "to": "*",
+        "rule_ref": "EFF-G0-01"
+      },
+      {
+        "from": "PARTIAL",
+        "to": "*",
+        "rule_ref": "EFF-G0-01"
+      }
+    ]
+  },
+  "android_arkhe_recovery_to_aos_recovery": {
+    "source_plane": "ANDROID_ARKHE_RECOVERY_BRIDGE",
+    "target_contract": "AOS-RECOVERY-001",
+    "target_schema_path": "docs/contracts/AOS-RECOVERY-001.schema.json",
+    "android_native_recovery_non_interference": {
+      "invariant_id": "AND-I07",
+      "interference_permitted": false,
+      "arkhe_recovery_layer": "ARKHE_USERSPACE_BRIDGE_AND_EFFECT_LEDGER_ONLY",
+      "protected_android_native_mechanisms": [
+        "AVB_VERIFIED_BOOT",
+        "AB_SEAMLESS_UPDATE_SLOTS",
+        "ANDROID_UPDATE_ENGINE",
+        "ANDROID_RESCUE_PARTY",
+        "ANDROID_RECOVERY_PARTITION",
+        "FASTBOOTD",
+        "APEX_AND_FS_VERITY_ROLLBACK"
+      ],
+      "rule": "A recuperação Android-Arkhe reconcilia exclusivamente o Effect Ledger e o estado da ponte Arkhe em user-space; jamais intercepta, sobrescreve, atrasa ou bloqueia a recuperação nativa do Android (AND-I07)."
+    },
+    "completion_criteria": [
+      "C1",
+      "C2",
+      "C3",
+      "C4",
+      "C5",
+      "C6",
+      "C7",
+      "C8",
+      "C9",
+      "C10",
+      "C11"
+    ],
+    "failure_criteria": [
+      "F1",
+      "F2",
+      "F3",
+      "F4",
+      "F5",
+      "F6",
+      "F7"
+    ],
+    "recovery_stages": [
+      "R0_FREEZE_DISPATCH",
+      "R1_VALIDATE_LEDGER_CHECKPOINT",
+      "R2_REBUILD_PROJECTION",
+      "R3_ENUMERATE_PENDING",
+      "R4_QUERY_RECEIVER",
+      "R5_EVALUATE_PROFILE",
+      "R6_DECIDE_RECONCILIATION",
+      "R7_RECORD_EVENTS",
+      "R8_RELEASE_OR_HALT"
+    ],
+    "blind_retry_attempted_const": false,
+    "preserve_partial_distinct_from_failed": true,
+    "completion_promotion_requirements": {
+      "resolved_effect_state": "COMPLETED",
+      "reconciliation_decision": "PROMOTE_COMPLETED",
+      "receiver_ack_only_must_be": false,
+      "evidence_digest_required": true,
+      "required_criteria": [
+        "C1",
+        "C2",
+        "C3",
+        "C4",
+        "C5",
+        "C6",
+        "C7",
+        "C8",
+        "C9",
+        "C10",
+        "C11"
+      ]
+    },
+    "failure_declaration_requirements": {
+      "resolved_effect_state": "FAILED",
+      "reconciliation_decision": "MARK_FAILED",
+      "timeout_or_closed_socket_satisfies_f2_f3": false,
+      "evidence_digest_required": true,
+      "required_criteria": [
+        "F1",
+        "F2",
+        "F3",
+        "F4",
+        "F5",
+        "F6",
+        "F7"
+      ]
+    },
+    "forbidden_os_transitions": [
+      {
+        "from_state": "CONTAINMENT",
+        "to_state": "OPERATIONAL",
+        "reason": "CONTAINMENT só pode transitar para RECOVERY conforme matriz §13.2."
+      },
+      {
+        "from_state": "DEGRADED",
+        "to_state": "OPERATIONAL",
+        "reason": "DEGRADED só pode transitar para RECOVERY conforme matriz §13.2."
+      },
+      {
+        "from_state": "HALTED",
+        "to_state": "OPERATIONAL",
+        "reason": "HALTED é terminal na matriz §13.2."
+      },
+      {
+        "from_state": "BOOT_BLOCKED",
+        "to_state": "OPERATIONAL",
+        "reason": "BOOT_BLOCKED é terminal na matriz §13.2."
+      },
+      {
+        "from_state": "RECOVERY",
+        "to_state": "CONTAINMENT",
+        "reason": "Saída de RECOVERY na matriz §13.2 é exclusivamente OPERATIONAL (com prova) ou HALTED (fail-closed)."
+      }
+    ],
+    "recovery_states_count": 13,
+    "recovery_states": [
+      {
+        "index": 1,
+        "android_arkhe_state": "RECOVERY_IDLE",
+        "aos_os_states": [
+          "OPERATIONAL"
+        ],
+        "aos_recovery_stages": [],
+        "allowed_reconciliation_decisions": [],
+        "completion_criteria_bound": [],
+        "failure_criteria_bound": [],
+        "android_native_recovery_interference": false,
+        "semantics": "Operação nominal da ponte Android-Arkhe sem ciclo de recuperação ativo; mecanismo nativo Android totalmente independente (AND-I07)."
+      },
+      {
+        "index": 2,
+        "android_arkhe_state": "RECOVERY_TRIGGERED",
+        "aos_os_states": [
+          "ROOT_VALIDATING",
+          "DEGRADED",
+          "CONTAINMENT",
+          "RECOVERY"
+        ],
+        "aos_recovery_stages": [],
+        "allowed_reconciliation_decisions": [],
+        "completion_criteria_bound": [],
+        "failure_criteria_bound": [],
+        "android_native_recovery_interference": false,
+        "semantics": "Gatilho de recuperação detectado (crash pós-despacho, inconsistência de armazenamento ou truncamento de WAL) com emissão de RecoveryRequest."
+      },
+      {
+        "index": 3,
+        "android_arkhe_state": "DISPATCH_FROZEN",
+        "aos_os_states": [
+          "RECOVERY"
+        ],
+        "aos_recovery_stages": [
+          "R0_FREEZE_DISPATCH"
+        ],
+        "allowed_reconciliation_decisions": [],
+        "completion_criteria_bound": [],
+        "failure_criteria_bound": [],
+        "android_native_recovery_interference": false,
+        "semantics": "Pré-condição R0: dispatch_freeze_confirmed=true no lado Arkhe, congelando novos despachos externos sem interferir no boot/recovery nativo Android."
+      },
+      {
+        "index": 4,
+        "android_arkhe_state": "LEDGER_CHECKPOINT_VALIDATING",
+        "aos_os_states": [
+          "RECOVERY"
+        ],
+        "aos_recovery_stages": [
+          "R1_VALIDATE_LEDGER_CHECKPOINT"
+        ],
+        "allowed_reconciliation_decisions": [],
+        "completion_criteria_bound": [
+          "C8"
+        ],
+        "failure_criteria_bound": [],
+        "android_native_recovery_interference": false,
+        "semantics": "Estágio R1: validação da cadeia AOS-EFFECT-HASH-1, checkpoint externo e truncamento auditável de cauda WAL (AOS-I18)."
+      },
+      {
+        "index": 5,
+        "android_arkhe_state": "PROJECTION_REBUILDING",
+        "aos_os_states": [
+          "RECOVERY"
+        ],
+        "aos_recovery_stages": [
+          "R2_REBUILD_PROJECTION"
+        ],
+        "allowed_reconciliation_decisions": [],
+        "completion_criteria_bound": [
+          "C1",
+          "C2"
+        ],
+        "failure_criteria_bound": [
+          "F1"
+        ],
+        "android_native_recovery_interference": false,
+        "semantics": "Estágio R2: reconstrução determinística da projeção local do Effect Ledger vinculando effect_record_id, operation_id e idempotency_scope."
+      },
+      {
+        "index": 6,
+        "android_arkhe_state": "PENDING_EFFECTS_ENUMERATING",
+        "aos_os_states": [
+          "RECOVERY"
+        ],
+        "aos_recovery_stages": [
+          "R3_ENUMERATE_PENDING"
+        ],
+        "allowed_reconciliation_decisions": [],
+        "completion_criteria_bound": [
+          "C1",
+          "C2"
+        ],
+        "failure_criteria_bound": [
+          "F1"
+        ],
+        "android_native_recovery_interference": false,
+        "semantics": "Estágio R3: enumeração fechada de efeitos em PendingEffectState (INTENT_DURABLE, DISPATCHED, ACKNOWLEDGED, OUTCOME_PENDING, UNCONFIRMED, PARTIAL)."
+      },
+      {
+        "index": 7,
+        "android_arkhe_state": "RECEIVER_STATUS_QUERYING",
+        "aos_os_states": [
+          "RECOVERY"
+        ],
+        "aos_recovery_stages": [
+          "R4_QUERY_RECEIVER"
+        ],
+        "allowed_reconciliation_decisions": [],
+        "completion_criteria_bound": [
+          "C3",
+          "C4"
+        ],
+        "failure_criteria_bound": [
+          "F5"
+        ],
+        "android_native_recovery_interference": false,
+        "semantics": "Estágio R4: consulta autenticada ao destinatário com recovery_nonce e query_context_digest/response_context_digest, mantendo blind_retry_attempted=false."
+      },
+      {
+        "index": 8,
+        "android_arkhe_state": "EVIDENCE_PROFILE_EVALUATING",
+        "aos_os_states": [
+          "RECOVERY"
+        ],
+        "aos_recovery_stages": [
+          "R5_EVALUATE_PROFILE"
+        ],
+        "allowed_reconciliation_decisions": [],
+        "completion_criteria_bound": [
+          "C5",
+          "C6",
+          "C7",
+          "C9"
+        ],
+        "failure_criteria_bound": [
+          "F2",
+          "F3",
+          "F4",
+          "F6"
+        ],
+        "android_native_recovery_interference": false,
+        "semantics": "Estágio R5: avaliação fail-closed de evidência independente, IdempotencyMode, proibição de ACK isolado (C6), proibição de timeout/socket fechado isolado (F2-F3) e preservação de PARTIAL != FAILED (F4)."
+      },
+      {
+        "index": 9,
+        "android_arkhe_state": "RECONCILIATION_DECIDING",
+        "aos_os_states": [
+          "RECOVERY"
+        ],
+        "aos_recovery_stages": [
+          "R6_DECIDE_RECONCILIATION"
+        ],
+        "allowed_reconciliation_decisions": [
+          "PROMOTE_COMPLETED",
+          "MARK_FAILED",
+          "REMAIN_UNCONFIRMED",
+          "PRESERVE_PARTIAL",
+          "CONTAIN",
+          "CANCEL_BEFORE_DISPATCH",
+          "REQUIRE_HUMAN_APPROVAL"
+        ],
+        "completion_criteria_bound": [
+          "C1",
+          "C2",
+          "C3",
+          "C4",
+          "C5",
+          "C6",
+          "C7",
+          "C8",
+          "C9",
+          "C10",
+          "C11"
+        ],
+        "failure_criteria_bound": [
+          "F1",
+          "F2",
+          "F3",
+          "F4",
+          "F5",
+          "F6",
+          "F7"
+        ],
+        "android_native_recovery_interference": false,
+        "semantics": "Estágio R6: decisão determinística — PROMOTE_COMPLETED exige 11/11 critérios C1-C11; MARK_FAILED exige 7/7 critérios F1-F7; caso contrário permanece UNCONFIRMED, PRESERVE_PARTIAL, CONTAIN ou REQUIRE_HUMAN_APPROVAL."
+      },
+      {
+        "index": 10,
+        "android_arkhe_state": "RECONCILIATION_RECORDING",
+        "aos_os_states": [
+          "RECOVERY"
+        ],
+        "aos_recovery_stages": [
+          "R7_RECORD_EVENTS"
+        ],
+        "allowed_reconciliation_decisions": [
+          "PROMOTE_COMPLETED",
+          "MARK_FAILED",
+          "REMAIN_UNCONFIRMED",
+          "PRESERVE_PARTIAL",
+          "CONTAIN",
+          "CANCEL_BEFORE_DISPATCH",
+          "REQUIRE_HUMAN_APPROVAL"
+        ],
+        "completion_criteria_bound": [
+          "C10"
+        ],
+        "failure_criteria_bound": [
+          "F7"
+        ],
+        "android_native_recovery_interference": false,
+        "semantics": "Estágio R7: persistência durável com fsync de ReconciliationEntry, evidence_digest e RecoveryAuditEvent antes de qualquer transição de saída."
+      },
+      {
+        "index": 11,
+        "android_arkhe_state": "AWAITING_HUMAN_APPROVAL",
+        "aos_os_states": [
+          "RECOVERY"
+        ],
+        "aos_recovery_stages": [
+          "R6_DECIDE_RECONCILIATION",
+          "R7_RECORD_EVENTS"
+        ],
+        "allowed_reconciliation_decisions": [
+          "REQUIRE_HUMAN_APPROVAL",
+          "PRESERVE_PARTIAL",
+          "REMAIN_UNCONFIRMED"
+        ],
+        "completion_criteria_bound": [],
+        "failure_criteria_bound": [],
+        "android_native_recovery_interference": false,
+        "semantics": "Espera fail-closed por intervenção humana explícita em efeitos PARTIAL ou UNCONFIRMED críticos; nunca promove automaticamente para COMPLETED nem bloqueia a recuperação nativa do Android."
+      },
+      {
+        "index": 12,
+        "android_arkhe_state": "RECOVERY_QUARANTINED",
+        "aos_os_states": [
+          "CONTAINMENT",
+          "HALTED"
+        ],
+        "aos_recovery_stages": [
+          "R8_RELEASE_OR_HALT"
+        ],
+        "allowed_reconciliation_decisions": [
+          "CONTAIN",
+          "REMAIN_UNCONFIRMED"
+        ],
+        "completion_criteria_bound": [],
+        "failure_criteria_bound": [],
+        "android_native_recovery_interference": false,
+        "semantics": "Contenção ou parada fail-closed (HALTED) quando safe_recovery_proven=false, HashChainBroken ou MonotonicAnchorDiverged; isola apenas a ponte Arkhe preservando AND-I07."
+      },
+      {
+        "index": 13,
+        "android_arkhe_state": "RECOVERY_RELEASED",
+        "aos_os_states": [
+          "OPERATIONAL",
+          "HALTED"
+        ],
+        "aos_recovery_stages": [
+          "R8_RELEASE_OR_HALT"
+        ],
+        "allowed_reconciliation_decisions": [
+          "PROMOTE_COMPLETED",
+          "MARK_FAILED",
+          "CANCEL_BEFORE_DISPATCH"
+        ],
+        "completion_criteria_bound": [
+          "C11"
+        ],
+        "failure_criteria_bound": [],
+        "android_native_recovery_interference": false,
+        "semantics": "Estágio R8: liberação auditada RECOVERY -> OPERATIONAL somente com safe_recovery_proven=true, ledger_verified=true, RecoveryExitChecklist completo e SystemTransitionReceipt; na ausência de prova, encerra em HALTED."
+      }
+    ]
+  }
+}

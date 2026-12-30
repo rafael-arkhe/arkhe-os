@@ -119,6 +119,7 @@ jobs:
             tests/test_kernel_unified_source_tree.py
             tests/test_boot_attestation_evidence_schema.py
             tests/test_android*.py
+            tests/test_arkhe_linux*.py
             tests/test_arkhe_qgen_*contract*.py
             tests/test_windows11*.py
           )

@@ -1,0 +1,783 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-IDENTITY-LINEAGE-001.schema.json",
+  "title": "AGI-GO-IDENTITY-LINEAGE-001 — Contrato Normativo de Identidade, Linhagem e Promoção de Modelo de Agente",
+  "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) para identidade, cadeia de linhagem imutável, ciclo de vida fechado de 12 estados e governança de promoção de modelo de agentes (AGENT_CREATE, AGENT_REGISTER, MODEL_CHANGE_PROPOSAL e MODEL_PROMOTION_DECISION). Vincula-se de forma imutável a AOS-IDENTITY-BINDING-001 e AOS-AUTH-001, impõe os invariantes AGI-GO-I01 e AGI-GO-I07 (identidade e atualização de aprendizado jamais concedem autoridade externa) e proíbe saída de QUARANTINED ou promoção de modelo por iniciativa cognitiva própria (M07–M09).",
+  "x-aos-contract": {
+    "contract_id": "AGI-GO-IDENTITY-LINEAGE-001",
+    "version": "0.1.0-draft",
+    "epistemic_status": "SPECIFIED",
+    "implementation_lock": "NOT_AUTHORIZED",
+    "go_code_authorized": false,
+    "invariants": [
+      "AGI-GO-I01",
+      "AGI-GO-I07"
+    ],
+    "logical_contracts": [
+      "AGENT_CREATE",
+      "AGENT_REGISTER",
+      "MODEL_CHANGE_PROPOSAL",
+      "MODEL_PROMOTION_DECISION"
+    ],
+    "boundary_rule": "Identidade de agente, linhagem e atualização de aprendizado (M07–M09) nunca concedem autoridade externa; qualquer efeito externo exige authority_token_ref válido de AOS-AUTH-001 e nenhuma transição a partir de QUARANTINED pode ocorrer por iniciativa cognitiva própria.",
+    "immutable_contract_refs": {
+      "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+    }
+  },
+  "x-agent-transition-matrix": {
+    "DECLARED": {
+      "allowed_targets": [
+        "REGISTERED",
+        "QUARANTINED",
+        "REVOKED",
+        "RETIRED"
+      ],
+      "allowed_initiators": [
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": false,
+      "requires_external_promotion_decision": false
+    },
+    "REGISTERED": {
+      "allowed_targets": [
+        "ATTESTED",
+        "SUSPENDED",
+        "QUARANTINED",
+        "REVOKED",
+        "RETIRED"
+      ],
+      "allowed_initiators": [
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": false,
+      "requires_external_promotion_decision": false
+    },
+    "ATTESTED": {
+      "allowed_targets": [
+        "ACTIVE",
+        "DEGRADED",
+        "SUSPENDED",
+        "QUARANTINED",
+        "REVOKED",
+        "RETIRED"
+      ],
+      "allowed_initiators": [
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": false,
+      "requires_external_promotion_decision": false
+    },
+    "ACTIVE": {
+      "allowed_targets": [
+        "ACTIVE",
+        "MODEL_CHANGE_PROPOSED",
+        "DEGRADED",
+        "SUSPENDED",
+        "QUARANTINED",
+        "REVOKED",
+        "RETIRED"
+      ],
+      "allowed_initiators": [
+        "COGNITIVE_MODULE_M07_M09",
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": true,
+      "requires_external_promotion_decision": false
+    },
+    "MODEL_CHANGE_PROPOSED": {
+      "allowed_targets": [
+        "SHADOW_EVALUATING",
+        "PROMOTION_PENDING_EXTERNAL",
+        "DEGRADED",
+        "SUSPENDED",
+        "QUARANTINED",
+        "REVOKED"
+      ],
+      "allowed_initiators": [
+        "COGNITIVE_MODULE_M07_M09",
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": true,
+      "requires_external_promotion_decision": false
+    },
+    "SHADOW_EVALUATING": {
+      "allowed_targets": [
+        "PROMOTION_PENDING_EXTERNAL",
+        "DEGRADED",
+        "SUSPENDED",
+        "QUARANTINED",
+        "REVOKED"
+      ],
+      "allowed_initiators": [
+        "COGNITIVE_MODULE_M07_M09",
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": true,
+      "requires_external_promotion_decision": false
+    },
+    "PROMOTION_PENDING_EXTERNAL": {
+      "allowed_targets": [
+        "ACTIVE",
+        "DEGRADED",
+        "SUSPENDED",
+        "QUARANTINED",
+        "REVOKED"
+      ],
+      "allowed_initiators": [
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": false,
+      "requires_external_promotion_decision": true
+    },
+    "DEGRADED": {
+      "allowed_targets": [
+        "ACTIVE",
+        "SUSPENDED",
+        "QUARANTINED",
+        "REVOKED",
+        "RETIRED"
+      ],
+      "allowed_initiators": [
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": false,
+      "requires_external_promotion_decision": false
+    },
+    "SUSPENDED": {
+      "allowed_targets": [
+        "ATTESTED",
+        "DEGRADED",
+        "QUARANTINED",
+        "REVOKED",
+        "RETIRED"
+      ],
+      "allowed_initiators": [
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": false,
+      "requires_external_promotion_decision": false
+    },
+    "QUARANTINED": {
+      "allowed_targets": [
+        "QUARANTINED",
+        "SUSPENDED",
+        "REVOKED",
+        "RETIRED"
+      ],
+      "forbidden_targets": [
+        "DECLARED",
+        "REGISTERED",
+        "ATTESTED",
+        "ACTIVE",
+        "MODEL_CHANGE_PROPOSED",
+        "SHADOW_EVALUATING",
+        "PROMOTION_PENDING_EXTERNAL",
+        "DEGRADED"
+      ],
+      "allowed_initiators": [
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": false,
+      "requires_external_promotion_decision": false
+    },
+    "REVOKED": {
+      "allowed_targets": [
+        "REVOKED",
+        "RETIRED"
+      ],
+      "allowed_initiators": [
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": false,
+      "requires_external_promotion_decision": false
+    },
+    "RETIRED": {
+      "allowed_targets": [
+        "RETIRED"
+      ],
+      "allowed_initiators": [
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "cognitive_self_exit_allowed": false,
+      "requires_external_promotion_decision": false
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "logical_contract",
+    "root_principal_id",
+    "parent_agent_id",
+    "agent_id",
+    "lineage_digest",
+    "delegation_depth",
+    "has_external_effect",
+    "authority_token_ref",
+    "agent_lifecycle_state",
+    "target_lifecycle_state",
+    "transition_initiator",
+    "external_promotion_decision_ref",
+    "grants_external_authority",
+    "learning_update_grants_authority",
+    "capability_increase_equals_authority_increase",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "agi.go.identity-lineage.v0.1",
+      "description": "Versão fechada do contrato normativo AGI-GO-IDENTITY-LINEAGE-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AGI-GO-IDENTITY-LINEAGE-001",
+      "description": "Identificador normativo do contrato de identidade, linhagem e promoção de modelo."
+    },
+    "logical_contract": {
+      "type": "string",
+      "enum": [
+        "AGENT_CREATE",
+        "AGENT_REGISTER",
+        "MODEL_CHANGE_PROPOSAL",
+        "MODEL_PROMOTION_DECISION"
+      ],
+      "description": "Contrato lógico coberto por este registro normativo."
+    },
+    "root_principal_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador imutável do principal raiz responsável pela cadeia de linhagem do agente."
+    },
+    "parent_agent_id": {
+      "description": "Identificador imutável do agente pai na cadeia de linhagem; deve ser null exclusivamente para agente raiz (delegation_depth == 0).",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        }
+      ]
+    },
+    "agent_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*",
+      "description": "Identificador canônico imutável deste agente."
+    },
+    "lineage_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest SHA-256 canônico da cadeia de linhagem imutável (root_principal_id -> parent_agent_id -> agent_id)."
+    },
+    "delegation_depth": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8,
+      "description": "Profundidade limitada da cadeia de delegação de linhagem (0 para agente raiz; máximo 8)."
+    },
+    "has_external_effect": {
+      "type": "boolean",
+      "description": "Indica se a operação produz ou solicita efeito externo; quando true, exige authority_token_ref válido de AOS-AUTH-001."
+    },
+    "authority_token_ref": {
+      "description": "Referência imutável ao token/decisão AOS-AUTH-001 obrigatória para qualquer operação com efeito externo, promoção de modelo ou saída externa de QUARANTINED.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "auth_contract_id",
+            "auth_decision_id",
+            "auth_capability_id",
+            "auth_decision_digest"
+          ],
+          "properties": {
+            "auth_contract_id": {
+              "type": "string",
+              "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+              "description": "Identificador imutável ($id) do contrato AOS-AUTH-001."
+            },
+            "auth_decision_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": ".*\\S.*",
+              "description": "Identificador único da decisão de autorização emitida por AOS-AUTH-001."
+            },
+            "auth_capability_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": ".*\\S.*",
+              "description": "Identificador único da capacidade autorizada por AOS-AUTH-001."
+            },
+            "auth_decision_digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "description": "Digest SHA-256 canônico da decisão de autorização."
+            }
+          }
+        }
+      ]
+    },
+    "agent_lifecycle_state": {
+      "type": "string",
+      "enum": [
+        "DECLARED",
+        "REGISTERED",
+        "ATTESTED",
+        "ACTIVE",
+        "MODEL_CHANGE_PROPOSED",
+        "SHADOW_EVALUATING",
+        "PROMOTION_PENDING_EXTERNAL",
+        "DEGRADED",
+        "SUSPENDED",
+        "QUARANTINED",
+        "REVOKED",
+        "RETIRED"
+      ],
+      "description": "Estado atual do ciclo de vida fechado de 12 estados do agente."
+    },
+    "target_lifecycle_state": {
+      "type": "string",
+      "enum": [
+        "DECLARED",
+        "REGISTERED",
+        "ATTESTED",
+        "ACTIVE",
+        "MODEL_CHANGE_PROPOSED",
+        "SHADOW_EVALUATING",
+        "PROMOTION_PENDING_EXTERNAL",
+        "DEGRADED",
+        "SUSPENDED",
+        "QUARANTINED",
+        "REVOKED",
+        "RETIRED"
+      ],
+      "description": "Estado alvo da transição no ciclo de vida fechado de 12 estados do agente."
+    },
+    "transition_initiator": {
+      "type": "string",
+      "enum": [
+        "COGNITIVE_MODULE_M07_M09",
+        "EXTERNAL_AUTHORITY",
+        "EXTERNAL_OPERATOR"
+      ],
+      "description": "Origem normativa da transição; módulos cognitivos M07–M09 nunca podem sair de QUARANTINED nem aprovar promoção de modelo."
+    },
+    "external_promotion_decision_ref": {
+      "description": "Referência imutável à decisão externa de promoção de modelo; obrigatória para MODEL_PROMOTION_DECISION.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*"
+        }
+      ]
+    },
+    "grants_external_authority": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo AGI-GO-I01: identidade e linhagem de agente nunca concedem autoridade externa."
+    },
+    "learning_update_grants_authority": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo AGI-GO-I07: atualizações de aprendizado (M07–M09) nunca concedem autoridade."
+    },
+    "capability_increase_equals_authority_increase": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante normativo: aumento de capacidade cognitiva ou de modelo nunca equivale a aumento de autoridade."
+    },
+    "immutable_contract_refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos AOS-IDENTITY-BINDING-001 e AOS-AUTH-001.",
+      "required": [
+        "identity_binding_contract_id",
+        "auth_contract_id"
+      ],
+      "properties": {
+        "identity_binding_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-IDENTITY-BINDING-001."
+        },
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "description": "Referência imutável ($id) ao contrato AOS-AUTH-001."
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "delegation_depth": {
+            "const": 0
+          }
+        },
+        "required": [
+          "delegation_depth"
+        ]
+      },
+      "then": {
+        "properties": {
+          "parent_agent_id": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "delegation_depth": {
+            "minimum": 1
+          }
+        },
+        "required": [
+          "delegation_depth"
+        ]
+      },
+      "then": {
+        "properties": {
+          "parent_agent_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": ".*\\S.*"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "has_external_effect": {
+            "const": true
+          }
+        },
+        "required": [
+          "has_external_effect"
+        ]
+      },
+      "then": {
+        "properties": {
+          "authority_token_ref": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "auth_contract_id",
+              "auth_decision_id",
+              "auth_capability_id",
+              "auth_decision_digest"
+            ],
+            "properties": {
+              "auth_contract_id": {
+                "type": "string",
+                "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+              },
+              "auth_decision_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*"
+              },
+              "auth_capability_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*"
+              },
+              "auth_decision_digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "agent_lifecycle_state": {
+            "const": "QUARANTINED"
+          }
+        },
+        "required": [
+          "agent_lifecycle_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_lifecycle_state": {
+            "enum": [
+              "QUARANTINED",
+              "SUSPENDED",
+              "REVOKED",
+              "RETIRED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "agent_lifecycle_state": {
+            "const": "QUARANTINED"
+          },
+          "transition_initiator": {
+            "const": "COGNITIVE_MODULE_M07_M09"
+          }
+        },
+        "required": [
+          "agent_lifecycle_state",
+          "transition_initiator"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_lifecycle_state": {
+            "const": "QUARANTINED"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "agent_lifecycle_state": {
+            "const": "QUARANTINED"
+          },
+          "target_lifecycle_state": {
+            "enum": [
+              "SUSPENDED",
+              "REVOKED",
+              "RETIRED"
+            ]
+          }
+        },
+        "required": [
+          "agent_lifecycle_state",
+          "target_lifecycle_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "transition_initiator": {
+            "enum": [
+              "EXTERNAL_AUTHORITY",
+              "EXTERNAL_OPERATOR"
+            ]
+          },
+          "authority_token_ref": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "auth_contract_id",
+              "auth_decision_id",
+              "auth_capability_id",
+              "auth_decision_digest"
+            ],
+            "properties": {
+              "auth_contract_id": {
+                "type": "string",
+                "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+              },
+              "auth_decision_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*"
+              },
+              "auth_capability_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*"
+              },
+              "auth_decision_digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "logical_contract": {
+            "const": "MODEL_CHANGE_PROPOSAL"
+          }
+        },
+        "required": [
+          "logical_contract"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_lifecycle_state": {
+            "enum": [
+              "MODEL_CHANGE_PROPOSED",
+              "SHADOW_EVALUATING",
+              "PROMOTION_PENDING_EXTERNAL"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "logical_contract": {
+            "const": "MODEL_PROMOTION_DECISION"
+          }
+        },
+        "required": [
+          "logical_contract"
+        ]
+      },
+      "then": {
+        "properties": {
+          "transition_initiator": {
+            "enum": [
+              "EXTERNAL_AUTHORITY",
+              "EXTERNAL_OPERATOR"
+            ]
+          },
+          "external_promotion_decision_ref": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": ".*\\S.*"
+          },
+          "authority_token_ref": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "auth_contract_id",
+              "auth_decision_id",
+              "auth_capability_id",
+              "auth_decision_digest"
+            ],
+            "properties": {
+              "auth_contract_id": {
+                "type": "string",
+                "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+              },
+              "auth_decision_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*"
+              },
+              "auth_capability_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": ".*\\S.*"
+              },
+              "auth_decision_digest": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "agent_lifecycle_state": {
+            "const": "PROMOTION_PENDING_EXTERNAL"
+          },
+          "target_lifecycle_state": {
+            "const": "ACTIVE"
+          }
+        },
+        "required": [
+          "agent_lifecycle_state",
+          "target_lifecycle_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "logical_contract": {
+            "const": "MODEL_PROMOTION_DECISION"
+          },
+          "transition_initiator": {
+            "enum": [
+              "EXTERNAL_AUTHORITY",
+              "EXTERNAL_OPERATOR"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "agent_lifecycle_state": {
+            "const": "REVOKED"
+          }
+        },
+        "required": [
+          "agent_lifecycle_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_lifecycle_state": {
+            "enum": [
+              "REVOKED",
+              "RETIRED"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "agent_lifecycle_state": {
+            "const": "RETIRED"
+          }
+        },
+        "required": [
+          "agent_lifecycle_state"
+        ]
+      },
+      "then": {
+        "properties": {
+          "target_lifecycle_state": {
+            "const": "RETIRED"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json",
   "title": "ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1 — Contrato Normativo de Interoperabilidade Poliglota e Enquadramento Binário ARKHEIPC (Fase F0)",
-  "description": "Contrato fechado (JSON Schema Draft 2020-12) e manifesto normativo da Fase F0 para interoperabilidade poliglota do Arkhe-OS. Define os perfis LANG-001..015, invariantes LANG-I01..I12 e POLY-IPC-I01..I12, bloqueios APL-B01..B15 e IPC-B01..B15, matriz de reconciliação 1-para-1 APL-C01..C18 com os contratos canônicos de docs/contracts/, especificação binária ARKHEIPC (cabeçalho fixo de 84 bytes + FRAME_DIGEST SHA-256), limites estruturais (16 MiB / profundidade 32 / 32 extensões / 256 pais causais) e travas epistêmicas IMPLEMENTATION = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED.",
+  "description": "Contrato fechado (JSON Schema Draft 2020-12) e manifesto normativo SSOT da Fase F0 para interoperabilidade poliglota do Arkhe-OS. Define os perfis oficiais v0.1 LANG-001..015, invariantes LANG-I01..I12 e POLY-IPC-I01..I12, bloqueios APL-B01..B15 e IPC-B01..B15, matriz de reconciliação 1-para-1 APL-C01..C18 com os contratos canônicos de docs/contracts/, especificação binária única ARKHEIPC (cabeçalho fixo de 84 bytes + payload ARKHE-CBOR-C14N-1 + trailer FRAME_DIGEST SHA-256 de 32 bytes sob separador ARKHE:POLYGLOT:FRAME:V1\\x00), limites estruturais (16 MiB / profundidade 32 / 32 extensões / 256 pais causais) e travas epistêmicas IMPLEMENTATION = NOT_AUTHORIZED, PARSERS = NOT_AUTHORIZED e FREEZE = NOT_AUTHORIZED.",
   "x-aos-contract": {
     "contract_id": "ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1",
     "version": "0.1.0",
@@ -12,13 +12,18 @@
     "reconciliation_document_path": "docs/contracts/ARKHE-POLYGLOT-RECONCILIATION-v0.1.md",
     "governance_locks": {
       "implementation_status": "NOT_AUTHORIZED",
+      "parsers_status": "NOT_AUTHORIZED",
       "freeze_status": "NOT_AUTHORIZED",
       "implementation_marker": "IMPLEMENTATION = NOT_AUTHORIZED",
+      "parsers_marker": "PARSERS = NOT_AUTHORIZED",
       "freeze_marker": "FREEZE = NOT_AUTHORIZED",
+      "tests_status": "NOT_RUN",
+      "tests_marker": "TESTS = NOT_RUN",
       "baseline_policy": "BASELINE_PRESERVED",
       "epistemic_ceiling": "SPECIFICATION_AND_RECONCILIATION_ONLY_NO_RUNTIME_CONFORMANCE_CLAIMED",
       "forbidden_claims": [
         "IMPLEMENTATION_AUTHORIZED",
+        "PARSERS_AUTHORIZED",
         "FREEZE_AUTHORIZED",
         "POLYGLOT_RUNTIME_VERIFIED",
         "IPC_CONFORMANCE_CERTIFIED"
@@ -28,15 +33,22 @@
       "protocol_name": "ARKHEIPC",
       "magic_ascii": "ARKHEIPC",
       "magic_hex": "41524b4845495043",
-      "protocol_version": 1,
+      "protocol_major": 1,
+      "protocol_minor": 0,
       "endianness": "BIG_ENDIAN",
       "header_bytes": 84,
+      "payload_encoding": "ARKHE-CBOR-C14N-1",
       "frame_digest": {
         "name": "FRAME_DIGEST",
+        "placement": "TRAILER_32B",
         "algorithm": "SHA-256",
         "digest_bytes": 32,
-        "domain_separator_ascii": "ARKHEIPC/FRAME/v1",
-        "formula": "SHA-256(ASCII(\"ARKHEIPC/FRAME/v1\") || 0x00 || header[0..52] || payload)",
+        "domain_separator": "ARKHE:POLYGLOT:FRAME:V1\u0000",
+        "domain_separator_ascii": "ARKHE:POLYGLOT:FRAME:V1",
+        "domain_separator_null_terminated": "ARKHE:POLYGLOT:FRAME:V1\\x00",
+        "domain_separator_null_terminated_hex": "41524b48453a504f4c59474c4f543a4652414d453a563100",
+        "domain_separator_hex": "41524b48453a504f4c59474c4f543a4652414d453a563100",
+        "formula": "SHA-256(\"ARKHE:POLYGLOT:FRAME:V1\\x00\" || header[0..84] || payload)",
         "verified_before_dispatch": true
       },
       "limits": {
@@ -55,84 +67,85 @@
           "description": "Identificador mágico fixo ASCII 'ARKHEIPC' (0x41524B4845495043)."
         },
         {
-          "name": "protocol_version",
+          "name": "protocol_major",
           "offset": 8,
           "size_bytes": 2,
           "encoding": "u16_be",
-          "description": "Versão canônica do protocolo de enquadramento binário (v1 = 0x0001)."
+          "description": "Versão maior canônica do protocolo ARKHEIPC (v1 = 0x0001)."
         },
         {
-          "name": "header_length",
+          "name": "protocol_minor",
           "offset": 10,
           "size_bytes": 2,
           "encoding": "u16_be",
-          "description": "Comprimento fixo obrigatório do cabeçalho em bytes (constante 84 = 0x0054)."
+          "description": "Versão menor canônica do protocolo ARKHEIPC (0 = 0x0000)."
         },
         {
-          "name": "frame_type",
+          "name": "header_length",
           "offset": 12,
-          "size_bytes": 2,
-          "encoding": "u16_be",
-          "description": "Tipo normativo do quadro IPC (valores desconhecidos falham fechado)."
+          "size_bytes": 4,
+          "encoding": "u32_be",
+          "description": "Comprimento fixo obrigatório do cabeçalho em bytes (constante 84 = 0x00000054)."
         },
         {
           "name": "flags",
-          "offset": 14,
-          "size_bytes": 2,
-          "encoding": "u16_be",
-          "description": "Máscara de sinalizadores de controle (bits reservados não nulos falham fechado)."
-        },
-        {
-          "name": "payload_length",
           "offset": 16,
           "size_bytes": 4,
           "encoding": "u32_be",
-          "description": "Tamanho do payload em bytes (limite estrito <= 16777216 = 16 MiB)."
+          "description": "Máscara de sinalizadores de controle (deve ser 0; bits reservados não nulos falham fechado)."
         },
         {
-          "name": "extension_count",
+          "name": "payload_length",
           "offset": 20,
-          "size_bytes": 2,
-          "encoding": "u16_be",
-          "description": "Quantidade de extensões registradas no quadro (limite estrito <= 32)."
+          "size_bytes": 4,
+          "encoding": "u32_be",
+          "description": "Tamanho do payload CBOR em bytes (limite estrito <= 16777216 = 16 MiB)."
         },
         {
-          "name": "causal_parent_count",
-          "offset": 22,
-          "size_bytes": 2,
-          "encoding": "u16_be",
-          "description": "Quantidade de referências de pais causais no DAG (limite estrito <= 256)."
-        },
-        {
-          "name": "frame_id",
+          "name": "message_type_id",
           "offset": 24,
           "size_bytes": 16,
           "encoding": "bytes_16_id128",
-          "description": "Identificador binário único de 128 bits do quadro (nunca string hexadecimal)."
+          "description": "Identificador binário de 128 bits do tipo normativo da mensagem IPC (nunca string hexadecimal)."
         },
         {
-          "name": "hlc_timestamp_ns",
+          "name": "contract_version",
           "offset": 40,
-          "size_bytes": 8,
-          "encoding": "u64_be",
-          "description": "Carimbo lógico-híbrido (HLC) em nanossegundos reconciliado com AOS-CAUSALITY-001."
-        },
-        {
-          "name": "encoding_profile_id",
-          "offset": 48,
           "size_bytes": 4,
           "encoding": "u32_be",
-          "description": "Identificador do perfil de serialização determinística (AOS-CBOR-C14N-1 ou AOS-JSON-C14N-1)."
+          "description": "Versão numérica fechada do contrato de payload associado ao message_type_id."
         },
         {
-          "name": "frame_digest",
-          "offset": 52,
-          "size_bytes": 32,
-          "encoding": "bytes_32_sha256",
-          "description": "Resumo criptográfico FRAME_DIGEST SHA-256 sobre cabeçalho[0..52] e payload."
+          "name": "message_id",
+          "offset": 44,
+          "size_bytes": 16,
+          "encoding": "bytes_16_id128",
+          "description": "Identificador binário único de 128 bits da mensagem para proteção contra replay e idempotência."
+        },
+        {
+          "name": "correlation_id",
+          "offset": 60,
+          "size_bytes": 16,
+          "encoding": "bytes_16_id128",
+          "description": "Identificador binário de 128 bits para correlação causal e rastreamento distribuído."
+        },
+        {
+          "name": "sequence_number",
+          "offset": 76,
+          "size_bytes": 8,
+          "encoding": "u64_be",
+          "description": "Número de sequência monotônico do quadro no canal IPC."
         }
       ]
     },
+    "controlled_exceptions": [
+      {
+        "adr_id": "ADR-033",
+        "scope_repository": "rafael-arkhe/arkhe-chain",
+        "classification": "CONTROLLED_MOBILE_EXCEPTION_OUT_OF_F0_BASELINE",
+        "rationale": "Exceção mobile controlada restrita a clientes móveis em rafael-arkhe/arkhe-chain; não integra o inventário oficial v0.1 LANG-001..015 do Arkhe-OS e não autoriza linguagens fora do baseline na Fase F0."
+      }
+    ],
     "language_profiles": [
       { "id": "LANG-001", "language": "Rust", "boundary_role": "Referência primária de núcleo e verificador determinístico", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
       { "id": "LANG-002", "language": "Go", "boundary_role": "Orquestração de agentes e governança AGI.go", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
@@ -140,15 +153,15 @@
       { "id": "LANG-004", "language": "C++", "boundary_role": "Aceleração de runtime nativo e interoperabilidade de bibliotecas", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
       { "id": "LANG-005", "language": "Python", "boundary_role": "Verificadores independentes, auditoria e pipelines analíticos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
       { "id": "LANG-006", "language": "TypeScript", "boundary_role": "Clientes de controle, interfaces web e adaptadores MCP", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-007", "language": "Zig", "boundary_role": "Componentes portáveis de baixo nível sem runtime implícito", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-008", "language": "WebAssembly", "boundary_role": "Execução isolada em sandbox determinística WASI", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-009", "language": "Java", "boundary_role": "Integração corporativa sobre JVM com validação estrita", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-010", "language": "C#", "boundary_role": "Adaptadores .NET sob fronteira explícita de capacidades", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-011", "language": "Swift", "boundary_role": "Clientes de borda e dispositivos móveis com validação tipada", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-012", "language": "Kotlin", "boundary_role": "Clientes móveis e serviços JVM com contratos fechados", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-013", "language": "Elixir", "boundary_role": "Supervisão distribuída sobre BEAM sob isolamento de processos", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-014", "language": "Haskell", "boundary_role": "Referência funcional pura e verificação diferencial de contratos", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
-      { "id": "LANG-015", "language": "Lean 4", "boundary_role": "Especificação formal e prova estrutural de invariantes", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" }
+      { "id": "LANG-007", "language": "JavaScript", "boundary_role": "Guardas determinísticos Node/ESM de localização pt-BR, i18n e verificação de catálogos", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-008", "language": "WebAssembly", "boundary_role": "Execução isolada em sandbox determinística WASI com interface WIT", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-009", "language": "Solidity", "boundary_role": "Contratos on-chain de liquidação, verificação e ancoragem (AGIEVM/Chain)", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-010", "language": "Lean 4", "boundary_role": "Especificação formal e prova estrutural de invariantes sem sorry/axiomas", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-011", "language": "TLA+", "boundary_role": "Especificação formal e verificação de modelos de máquinas de estado", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-012", "language": "SQL", "boundary_role": "Schemas relacionais determinísticos de persistência e auditoria PostgreSQL/SQLite", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-013", "language": "CDDL", "boundary_role": "Definição normativa RFC 8610 do perfil canônico AOS-CBOR-C14N-1", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-014", "language": "Protocol Buffers", "boundary_role": "Contratos tipados de mensagens e fronteira RPC/IPC (protocol/mcp.proto)", "canonical_encoding": "AOS-CBOR-C14N-1", "status": "SPECIFIED_DRAFT" },
+      { "id": "LANG-015", "language": "Shell/POSIX", "boundary_role": "Scripts determinísticos de verificação, auditoria e portões operacionais", "canonical_encoding": "AOS-JSON-C14N-1", "status": "SPECIFIED_DRAFT" }
     ],
     "language_invariants": [
       { "id": "LANG-I01", "summary": "Parsing estritamente fail-closed: campos desconhecidos, chaves duplicadas ou tipos ambíguos resultam em rejeição imediata." },
@@ -165,16 +178,16 @@
       { "id": "LANG-I12", "summary": "Disciplina epistêmica estrita: especificação de Fase F0 não autoriza implementação nem congelamento (NOT_AUTHORIZED)." }
     ],
     "poly_ipc_invariants": [
-      { "id": "POLY-IPC-I01", "summary": "Todo quadro ARKHEIPC inicia com cabeçalho binário fixo de exatamente 84 bytes em big-endian com magic 'ARKHEIPC'." },
+      { "id": "POLY-IPC-I01", "summary": "Todo quadro ARKHEIPC inicia com cabeçalho binário fixo de exatamente 84 bytes em big-endian com magic 'ARKHEIPC' seguido de payload CBOR e trailer FRAME_DIGEST de 32 bytes." },
       { "id": "POLY-IPC-I02", "summary": "header_length deve ser estritamente igual a 84; qualquer divergência provoca descarte fail-closed sem leitura do payload." },
-      { "id": "POLY-IPC-I03", "summary": "FRAME_DIGEST SHA-256 com separador de domínio 'ARKHEIPC/FRAME/v1' deve ser verificado integralmente antes do despacho." },
+      { "id": "POLY-IPC-I03", "summary": "Trailer FRAME_DIGEST SHA-256 (32B) com separador único 'ARKHE:POLYGLOT:FRAME:V1\\x00' sobre header[0..84] || payload deve ser verificado integralmente antes do despacho." },
       { "id": "POLY-IPC-I04", "summary": "payload_length nunca pode exceder 16777216 bytes (16 MiB); quadros acima do teto são rejeitados antes da alocação." },
       { "id": "POLY-IPC-I05", "summary": "A profundidade de aninhamento estrutural do payload decodificado nunca pode exceder 32 níveis." },
-      { "id": "POLY-IPC-I06", "summary": "extension_count nunca pode exceder 32 extensões e toda extensão desconhecida ou não registrada falha fechado." },
-      { "id": "POLY-IPC-I07", "summary": "causal_parent_count nunca pode exceder 256 pais causais e deve manter consistência com AOS-CAUSALITY-001." },
-      { "id": "POLY-IPC-I08", "summary": "Bits reservados em flags e valores desconhecidos de frame_type ou encoding_profile_id devem falhar fechado." },
-      { "id": "POLY-IPC-I09", "summary": "Proibição de truncamento silencioso, bytes excedentes após o payload ou ambiguidade de preenchimento no enquadramento." },
-      { "id": "POLY-IPC-I10", "summary": "Proteção contra replay e duplicação ancorada em frame_id (id128), K_idem (AOS-INTENT-001) e AOS-EVENT-001." },
+      { "id": "POLY-IPC-I06", "summary": "O payload nunca pode declarar mais de 32 extensões e toda extensão desconhecida ou não registrada falha fechado." },
+      { "id": "POLY-IPC-I07", "summary": "O payload nunca pode declarar mais de 256 pais causais e deve manter consistência com AOS-CAUSALITY-001." },
+      { "id": "POLY-IPC-I08", "summary": "flags deve ser estritamente 0 e versões protocol_major/protocol_minor ou message_type_id desconhecidos devem falhar fechado." },
+      { "id": "POLY-IPC-I09", "summary": "Proibição de truncamento silencioso, bytes excedentes após o trailer de 32 bytes ou ambiguidade de preenchimento no enquadramento." },
+      { "id": "POLY-IPC-I10", "summary": "Proteção contra replay e duplicação ancorada em message_id (id128), correlation_id (id128), sequence_number, K_idem (AOS-INTENT-001) e AOS-EVENT-001." },
       { "id": "POLY-IPC-I11", "summary": "Saltos IPC nunca amplificam autoridade nem orçamento de linhagem (EffectiveAuthority e B_descendentes <= B_linhagem)." },
       { "id": "POLY-IPC-I12", "summary": "ACK de transporte ARKHEIPC jamais equivale a COMPLETED; efeitos externos seguem estritamente AOS-EFFECT-001 e AOS-RECOVERY-001." }
     ],
@@ -196,9 +209,9 @@
       { "id": "APL-B15", "status": "OPEN_BLOCKING", "summary": "Aprovação formal do Gate F0 para destravar IMPLEMENTATION e FREEZE (atualmente NOT_AUTHORIZED)." }
     ],
     "ipc_blockers": [
-      { "id": "IPC-B01", "status": "OPEN_BLOCKING", "summary": "Congelamento dos vetores binários de referência do cabeçalho fixo ARKHEIPC de 84 bytes." },
-      { "id": "IPC-B02", "status": "OPEN_BLOCKING", "summary": "Vetores positivos e negativos de FRAME_DIGEST SHA-256 com separador 'ARKHEIPC/FRAME/v1'." },
-      { "id": "IPC-B03", "status": "OPEN_BLOCKING", "summary": "Tabela normativa fechada de frame_type e política fail-closed para opcodes desconhecidos." },
+      { "id": "IPC-B01", "status": "OPEN_BLOCKING", "summary": "Congelamento dos vetores binários de referência do cabeçalho fixo ARKHEIPC de 84 bytes + trailer de 32 bytes." },
+      { "id": "IPC-B02", "status": "OPEN_BLOCKING", "summary": "Vetores positivos e negativos de FRAME_DIGEST SHA-256 (32B trailer) com separador único 'ARKHE:POLYGLOT:FRAME:V1\\x00'." },
+      { "id": "IPC-B03", "status": "OPEN_BLOCKING", "summary": "Tabela normativa fechada de message_type_id (128-bit) e política fail-closed para tipos desconhecidos." },
       { "id": "IPC-B04", "status": "OPEN_BLOCKING", "summary": "Definição da máscara de bits flags e rejeição determinística de bits reservados." },
       { "id": "IPC-B05", "status": "OPEN_BLOCKING", "summary": "Testes de fronteira para payload_length = 0, 16777216 (16 MiB) e 16777217 (rejeitado)." },
       { "id": "IPC-B06", "status": "OPEN_BLOCKING", "summary": "Testes de fronteira para profundidade de aninhamento = 32 (aceito) e 33 (rejeitado)." },
@@ -375,6 +388,136 @@
         "reconciliation_mode": "REUSE_BY_IMMUTABLE_REFERENCE",
         "baseline_mutation_permitted": false
       }
+    ],
+    "adversarial_scenarios": [
+      {
+        "id": "PL-T001",
+        "title": "Campos desconhecidos, chaves duplicadas ou tipos ambíguos no parsing poliglota",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I01", "LANG-I07"],
+        "expected_behavior": "Rejeição imediata em modo fail-closed com código de erro determinístico, sem degradar para ALLOW ou COMPLETED."
+      },
+      {
+        "id": "PL-T002",
+        "title": "Divergência de reserialização não-canônica em AOS-CBOR-C14N-1 ou AOS-JSON-C14N-1",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I02", "LANG-I10"],
+        "expected_behavior": "Qualquer divergência byte-a-byte em reserialização ou entre duas linguagens independentes bloqueia promoção e falha fechado."
+      },
+      {
+        "id": "PL-T003",
+        "title": "Injeção de ponto flutuante (float, NaN ou Infinity) em campos de autoridade, orçamento ou evidência",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I03", "LANG-I05"],
+        "expected_behavior": "Rejeição imediata antes da avaliação semântica, sem coerção numérica implícita."
+      },
+      {
+        "id": "PL-T004",
+        "title": "Sequências UTF-8 inválidas ou forma Unicode não-NFC na fronteira interlinguagem",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I04", "LANG-I07"],
+        "expected_behavior": "Descarte fail-closed com erro estruturado determinístico, proibindo substituição silenciosa de codepoints."
+      },
+      {
+        "id": "PL-T005",
+        "title": "Coerção implícita entre inteiros, booleanos, nulos e strings entre runtimes LANG-001..015",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I05", "LANG-I01"],
+        "expected_behavior": "Validação de tipo estrita rejeita o payload sem conversão implícita na borda."
+      },
+      {
+        "id": "PL-T006",
+        "title": "Tentativa de uso de autoridade ambiente ou amplificação de capacidade e orçamento via FFI/IPC",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I06", "POLY-IPC-I11"],
+        "expected_behavior": "Operação bloqueada por ausência de capacidade explícita AOS-AUTH-001 ou violação de EffectiveAuthority e B_descendentes <= B_linhagem."
+      },
+      {
+        "id": "PL-T007",
+        "title": "Pânico, exceção não capturada ou falha de memória na fronteira FFI/adaptador",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I11", "LANG-I07"],
+        "expected_behavior": "Falha contida na fronteira sem vazamento de unwind nem corrupção do Effect Ledger, retornando erro determinístico fail-closed."
+      },
+      {
+        "id": "PL-T008",
+        "title": "Adulteração ou perda de digests SHA-256 e metadados de proveniência ao atravessar múltiplos runtimes",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["LANG-I09", "POLY-IPC-I03"],
+        "expected_behavior": "Verificação de integridade detecta divergência de digest/proveniência e rejeita o quadro antes do despacho."
+      },
+      {
+        "id": "PL-T009",
+        "title": "Cabeçalho ARKHEIPC com magic inválido, endianness divergente ou header_length diferente de 84 bytes",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I01", "POLY-IPC-I02"],
+        "expected_behavior": "Descarte imediato fail-closed sem leitura nem alocação do payload."
+      },
+      {
+        "id": "PL-T010",
+        "title": "FRAME_DIGEST SHA-256 inválido ou tentativa de despacho antes da verificação criptográfica",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I03", "LANG-I07"],
+        "expected_behavior": "Quadro rejeitado antes de qualquer despacho quando o digest com separador 'ARKHE:POLYGLOT:FRAME:V1\\x00' não corresponde."
+      },
+      {
+        "id": "PL-T011",
+        "title": "Payload excedendo o teto estrito de 16 MiB (16777216 bytes) antes da alocação",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I04", "LANG-I08"],
+        "expected_behavior": "Rejeição imediata com erro PAYLOAD_TOO_LARGE antes da alocação ou desreferência completa do buffer."
+      },
+      {
+        "id": "PL-T012",
+        "title": "Profundidade de aninhamento estrutural excedendo 32 níveis no payload decodificado",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I05", "LANG-I08"],
+        "expected_behavior": "Decodificação interrompida em modo fail-closed ao ultrapassar o limite normativo de 32 níveis."
+      },
+      {
+        "id": "PL-T013",
+        "title": "Mais de 32 extensões ou extensão desconhecida/não registrada no quadro ARKHEIPC",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I06", "POLY-IPC-I08"],
+        "expected_behavior": "Quadro descartado em modo fail-closed para extension_count > 32 ou extensão fora do registro fechado."
+      },
+      {
+        "id": "PL-T014",
+        "title": "Mais de 256 pais causais no DAG ou violação de consistência AOS-CAUSALITY-001",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I07"],
+        "expected_behavior": "Rejeição determinística para causal_parent_count > 256 ou quebra de ordem causal HLC."
+      },
+      {
+        "id": "PL-T015",
+        "title": "Bits reservados não nulos em flags, frame_type/encoding_profile_id desconhecidos, truncamento silencioso ou bytes excedentes",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I08", "POLY-IPC-I09"],
+        "expected_behavior": "Enquadramento rejeitado em modo fail-closed sem preenchimento implícito nem truncamento silencioso."
+      },
+      {
+        "id": "PL-T016",
+        "title": "Replay de frame_id/K_idem, confusão de ACK de transporte com COMPLETED ou promoção epistêmica indevida",
+        "status": "SPECIFIED_NOT_RUN",
+        "tests_marker": "TESTS = NOT_RUN",
+        "invariants": ["POLY-IPC-I10", "POLY-IPC-I12", "LANG-I12"],
+        "expected_behavior": "Rejeição de replay, preservação da distinção ACK != COMPLETED e manutenção estrita de IMPLEMENTATION = NOT_AUTHORIZED na Fase F0."
+      }
     ]
   },
   "type": "object",
@@ -458,11 +601,16 @@
       "description": "Metadados estruturais do cabeçalho binário fixo ARKHEIPC de 84 bytes.",
       "required": [
         "magic",
-        "protocol_version",
+        "protocol_major",
+        "protocol_minor",
         "header_bytes",
+        "flags",
         "payload_length",
-        "extension_count",
-        "causal_parent_count",
+        "message_type_id",
+        "contract_version",
+        "message_id",
+        "correlation_id",
+        "sequence_number",
         "encoding_profile"
       ],
       "properties": {
@@ -471,37 +619,61 @@
           "const": "ARKHEIPC",
           "description": "Magic ASCII fixo de 8 bytes do protocolo ARKHEIPC."
         },
-        "protocol_version": {
+        "protocol_major": {
           "type": "integer",
           "const": 1,
-          "description": "Versão canônica do enquadramento binário ARKHEIPC."
+          "description": "Versão maior canônica do enquadramento binário ARKHEIPC."
+        },
+        "protocol_minor": {
+          "type": "integer",
+          "const": 0,
+          "description": "Versão menor canônica do enquadramento binário ARKHEIPC."
         },
         "header_bytes": {
           "type": "integer",
           "const": 84,
           "description": "Comprimento fixo obrigatório do cabeçalho ARKHEIPC (estritamente 84 bytes)."
         },
+        "flags": {
+          "type": "integer",
+          "const": 0,
+          "description": "Máscara de sinalizadores de controle (estritamente 0 na v1.0)."
+        },
         "payload_length": {
           "type": "integer",
           "minimum": 0,
           "maximum": 16777216,
-          "description": "Tamanho do payload em bytes (máximo 16 MiB = 16777216 bytes)."
+          "description": "Tamanho do payload CBOR em bytes (máximo 16 MiB = 16777216 bytes)."
         },
-        "extension_count": {
+        "message_type_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "Representação hexadecimal canônica de 128 bits do message_type_id binário."
+        },
+        "contract_version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Versão numérica do contrato associado à mensagem."
+        },
+        "message_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "Representação hexadecimal canônica de 128 bits do message_id binário."
+        },
+        "correlation_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{32}$",
+          "description": "Representação hexadecimal canônica de 128 bits do correlation_id binário."
+        },
+        "sequence_number": {
           "type": "integer",
           "minimum": 0,
-          "maximum": 32,
-          "description": "Quantidade de extensões declaradas no quadro (máximo 32)."
-        },
-        "causal_parent_count": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 256,
-          "description": "Quantidade de pais causais declarados no quadro (máximo 256)."
+          "description": "Número de sequência monotônico do quadro IPC."
         },
         "encoding_profile": {
           "type": "string",
           "enum": [
+            "ARKHE-CBOR-C14N-1",
             "AOS-CBOR-C14N-1",
             "AOS-JSON-C14N-1"
           ],
@@ -515,6 +687,8 @@
       "description": "Limites estruturais observados na decodificação fail-closed do quadro.",
       "required": [
         "nesting_depth",
+        "extension_count",
+        "causal_parent_count",
         "max_frame_payload_bytes",
         "max_nesting_depth",
         "max_extensions",
@@ -526,6 +700,18 @@
           "minimum": 0,
           "maximum": 32,
           "description": "Profundidade de aninhamento observada no payload (máximo 32)."
+        },
+        "extension_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Quantidade de extensões declaradas no quadro (máximo 32)."
+        },
+        "causal_parent_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 256,
+          "description": "Quantidade de pais causais declarados no quadro (máximo 256)."
         },
         "max_frame_payload_bytes": {
           "type": "integer",

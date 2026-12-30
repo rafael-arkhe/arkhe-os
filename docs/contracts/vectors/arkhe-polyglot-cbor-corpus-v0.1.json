@@ -5,9 +5,12 @@
   "cbor_profile": "ARKHE-CBOR-C14N-1",
   "aos_cbor_subset_profile": "AOS-CBOR-C14N-1",
   "json_c14n_profile": "AOS-JSON-C14N-1",
+  "vector_id_namespace": "POLY-CBOR-*",
+  "map_key_policy": "int_or_tstr",
   "epistemic_state": {
     "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
     "implementation": "NOT_AUTHORIZED",
+    "parsers": "NOT_AUTHORIZED",
     "freeze": "NOT_AUTHORIZED",
     "note": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED. Promocao para VERIFIED exige confirmacao cruzada em 2 verificadores independentes (Rust + Python) com relatorio reproduzivel."
   },
@@ -25,15 +28,18 @@
   "frame_digest_spec": {
     "magic_ascii": "ARKHEIPC",
     "magic_hex": "41524b4845495043",
-    "header_bytes": 48,
+    "protocol_major": 1,
+    "protocol_minor": 0,
+    "header_bytes": 84,
     "digest_bytes": 32,
+    "domain_separator": "ARKHE:POLYGLOT:FRAME:V1\u0000",
     "domain_prefix_ascii": "ARKHE:POLYGLOT:FRAME:V1",
     "domain_prefix_null_terminated_hex": "41524b48453a504f4c59474c4f543a4652414d453a563100",
-    "formula": "SHA-256(\"ARKHE:POLYGLOT:FRAME:V1\\x00\" || header || payload)"
+    "formula": "SHA-256(\"ARKHE:POLYGLOT:FRAME:V1\\x00\" || header[0..84] || payload)"
   },
   "cbor_positive_vectors": [
     {
-      "id": "CBOR-V001",
+      "id": "POLY-CBOR-V001",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned mínimo 0",
@@ -42,7 +48,7 @@
       "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
     },
     {
-      "id": "CBOR-V002",
+      "id": "POLY-CBOR-V002",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned limite inline 23",
@@ -51,7 +57,7 @@
       "sha256": "8f11b05da785e43e713d03774c6bd3405d99cd3024af334ffd68db663aa37034"
     },
     {
-      "id": "CBOR-V003",
+      "id": "POLY-CBOR-V003",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned mínimo 1 byte (24)",
@@ -60,7 +66,7 @@
       "sha256": "7c6348f7ea8a4e831aafe688a2557d7a3ab0be8549cdb190a029956ade971b15"
     },
     {
-      "id": "CBOR-V004",
+      "id": "POLY-CBOR-V004",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned mínimo 2 bytes (256)",
@@ -69,7 +75,7 @@
       "sha256": "70aa0275e34b1dd6f23f2e97a23ffaffa642ad71a935484e5e878d33c89f1e21"
     },
     {
-      "id": "CBOR-V005",
+      "id": "POLY-CBOR-V005",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned mínimo 4 bytes (65536)",
@@ -78,7 +84,7 @@
       "sha256": "2928012187f03446d1e9ec37dae5cc9586656c20bd6e28ff4953181b933cb3f0"
     },
     {
-      "id": "CBOR-V006",
+      "id": "POLY-CBOR-V006",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro negativo mínimo -1",
@@ -87,7 +93,7 @@
       "sha256": "36a9e7f1c95b82ffb99743e0c5c4ce95d83c9a430aac59f84ef3cbfab6145068"
     },
     {
-      "id": "CBOR-V007",
+      "id": "POLY-CBOR-V007",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro negativo mínimo 1 byte (-25)",
@@ -96,7 +102,7 @@
       "sha256": "dd7baa54409c052850ed2e03e586086bfed37a275ae4aee888711cd7c46bc91f"
     },
     {
-      "id": "CBOR-V008",
+      "id": "POLY-CBOR-V008",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Byte string id128 (16 bytes)",
@@ -105,7 +111,7 @@
       "sha256": "05c41a50ba8ef7158cd015a85ecb7499a568ec522337e7c2e4a60638695747e4"
     },
     {
-      "id": "CBOR-V009",
+      "id": "POLY-CBOR-V009",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "String UTF-8 NFC composta ('café', U+00E9)",
@@ -114,7 +120,7 @@
       "sha256": "d969116be8b6651a9a0cc2fd6587420cab29c5283df323f5f70cce9bf8790993"
     },
     {
-      "id": "CBOR-V010",
+      "id": "POLY-CBOR-V010",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Sonda Unicode 18.0.0 NFC ordem canônica (U+05C8 CCC=10, U+05C9 CCC=21)",
@@ -123,7 +129,7 @@
       "sha256": "62548058ed4876729435da6cdc4037c6143db337140a71e981f19c74ec656650"
     },
     {
-      "id": "CBOR-V011",
+      "id": "POLY-CBOR-V011",
       "profile": "AOS-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Mapa com chaves inteiras ordenadas por bytes CBOR RFC 8949 (0, 1, 24, -1, -8)",
@@ -132,7 +138,7 @@
       "sha256": "00f07f42e6f9156b7b48291f800dafeff018c001e95f1966553a002d4573fbcb"
     },
     {
-      "id": "CBOR-V012",
+      "id": "POLY-CBOR-V012",
       "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Mapa poliglota ARKHE-CBOR-C14N-1 com chaves tstr NFC ordenadas por bytes codificados ('a', 'b', 'aa', 'é')",
@@ -143,7 +149,8 @@
   ],
   "cbor_negative_vectors": [
     {
-      "id": "CBOR-N001",
+      "id": "POLY-CBOR-N001",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Array indefinite-length (0x9f ... 0xff)",
       "expected_error": "ERR_CBOR_INDEFINITE_LENGTH",
@@ -151,7 +158,8 @@
       "byte_length": 4
     },
     {
-      "id": "CBOR-N002",
+      "id": "POLY-CBOR-N002",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Mapa indefinite-length (0xbf ... 0xff)",
       "expected_error": "ERR_CBOR_INDEFINITE_LENGTH",
@@ -159,7 +167,8 @@
       "byte_length": 5
     },
     {
-      "id": "CBOR-N003",
+      "id": "POLY-CBOR-N003",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro unsigned não mínimo (0 codificado em 2 bytes 0x1800)",
       "expected_error": "ERR_CBOR_NON_MINIMAL_INT",
@@ -167,7 +176,8 @@
       "byte_length": 2
     },
     {
-      "id": "CBOR-N004",
+      "id": "POLY-CBOR-N004",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Inteiro negativo não mínimo (-1 codificado em 3 bytes 0x390000)",
       "expected_error": "ERR_CBOR_NON_MINIMAL_INT",
@@ -175,7 +185,8 @@
       "byte_length": 3
     },
     {
-      "id": "CBOR-N005",
+      "id": "POLY-CBOR-N005",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Número float64 finito (1.0)",
       "expected_error": "ERR_CBOR_FLOAT_FORBIDDEN",
@@ -183,7 +194,8 @@
       "byte_length": 9
     },
     {
-      "id": "CBOR-N006",
+      "id": "POLY-CBOR-N006",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Número float16 NaN (0xf97e00)",
       "expected_error": "ERR_CBOR_FLOAT_FORBIDDEN",
@@ -191,7 +203,8 @@
       "byte_length": 3
     },
     {
-      "id": "CBOR-N007",
+      "id": "POLY-CBOR-N007",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Número float16 +Infinity (0xf97c00)",
       "expected_error": "ERR_CBOR_FLOAT_FORBIDDEN",
@@ -199,7 +212,8 @@
       "byte_length": 3
     },
     {
-      "id": "CBOR-N008",
+      "id": "POLY-CBOR-N008",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "String UTF-8 fora de Unicode 18.0.0 NFC ('e\\u0301' decomposto)",
       "expected_error": "ERR_CBOR_NON_NFC_UTF8",
@@ -207,7 +221,8 @@
       "byte_length": 4
     },
     {
-      "id": "CBOR-N009",
+      "id": "POLY-CBOR-N009",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Mapa CBOR com chaves duplicadas ({1: 1, 1: 2})",
       "expected_error": "ERR_CBOR_DUPLICATE_MAP_KEY",
@@ -215,7 +230,8 @@
       "byte_length": 5
     },
     {
-      "id": "CBOR-N010",
+      "id": "POLY-CBOR-N010",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Mapa CBOR com chaves fora de ordem RFC 8949 ({2: 1, 1: 2})",
       "expected_error": "ERR_CBOR_UNSORTED_MAP_KEYS",
@@ -223,7 +239,8 @@
       "byte_length": 5
     },
     {
-      "id": "CBOR-N011",
+      "id": "POLY-CBOR-N011",
+      "profile": "ARKHE-CBOR-C14N-1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Booleano (true) em campo tipado como inteiro ({1: true})",
       "expected_error": "ERR_CBOR_BOOL_IN_INT_FIELD",
@@ -242,20 +259,20 @@
       "cbor_hex": "aa63736571182a646d657461a3016861726b68652d6f73026d706f6c79676c6f742d76302e3103850017181819010020646e6f7465784761726b68652d706f6c79676c6f742d63626f722d6331346e2d312d676f6c64656e2d78787878787878787878787878787878787878787878787878787878787878787878787878656964313238500194b1a0000170008000000000000001667375627365746f414f532d43424f522d4331344e2d316770726f66696c657141524b48452d43424f522d4331344e2d3167756e69636f64656631382e302e30696469676573743235365820110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9696e65675f636865636b27696e66635f70726f62656a636166c3a92dd788d789",
       "sha256": "01cb27e2171a5be1854115207f007889d608f2cdf5a1dd5cb63d623fe4a80aab"
     },
-    "arkheipc_117b": {
-      "id": "GOLDEN-ARKHEIPC-117B",
+    "arkheipc_153b": {
+      "id": "GOLDEN-ARKHEIPC-153B",
       "profile": "ARKHEIPC-V1",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Vetor dourado ARKHEIPC de exatamente 117 bytes (header 48B + payload ARKHE-CBOR-C14N-1 37B + digest SHA-256 32B sobre dominio ARKHE:POLYGLOT:FRAME:V1\\x00).",
-      "byte_length": 117,
-      "header_bytes": 48,
+      "description": "Vetor dourado ARKHEIPC de exatamente 153 bytes (cabeçalho fixo 84B + payload ARKHE-CBOR-C14N-1 37B + trailer FRAME_DIGEST SHA-256 32B sobre domínio ARKHE:POLYGLOT:FRAME:V1\\x00).",
+      "byte_length": 153,
+      "header_bytes": 84,
       "payload_bytes": 37,
       "digest_bytes": 32,
-      "header_hex": "41524b4845495043000100000000002500000000000000010194b1a0000170008000000000000001000001a2c43f1c00",
+      "header_hex": "41524b4845495043000100000000005400000000000000250194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001",
       "payload_hex": "a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeff",
-      "frame_digest_sha256": "006a8a94779373a25d03abc8189e6bbf1152e219bafad972019fba7f8b8314df",
-      "frame_hex": "41524b4845495043000100000000002500000000000000010194b1a0000170008000000000000001000001a2c43f1c00a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeff006a8a94779373a25d03abc8189e6bbf1152e219bafad972019fba7f8b8314df",
-      "frame_sha256": "5bbbae2d37b25f955b9cddf0049311093c2dacbfc4f9c326b7e0639ac09d03ec"
+      "frame_digest_sha256": "c92514043186bf5629da2b5a47aa7688afe5b2768772eefbde81bf68276471ea",
+      "frame_hex": "41524b4845495043000100000000005400000000000000250194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeffc92514043186bf5629da2b5a47aa7688afe5b2768772eefbde81bf68276471ea",
+      "frame_sha256": "5c937afd22227f75a39dcb9b112626e526e2a203eb1faa303f62e48b120754c2"
     }
   },
   "polyglot_negative_vectors": [
@@ -264,128 +281,128 @@
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Cabeçalho ARKHEIPC com magic inválido ('BADMAGIC')",
       "expected_error": "ERR_FRAME_INVALID_MAGIC",
-      "frame_hex": "4241444d41474943000100000000002500000000000000010194b1a0000170008000000000000001000001a2c43f1c00a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeffc2fe7f2df52a495716d926cbc9fd57be6004859353adda491ef64e281fa9b372",
-      "byte_length": 117
+      "frame_hex": "4241444d41474943000100000000005400000000000000250194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeffac4e6acc8274fcb75cbc3e4c87ae6657764195d0241b18427fd05a734c0636c5",
+      "byte_length": 153
     },
     {
       "id": "PL-NEG-002",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Cabeçalho ARKHEIPC com versão não suportada (version=2)",
+      "description": "Cabeçalho ARKHEIPC com versão não suportada (protocol_major=2, protocol_minor=0)",
       "expected_error": "ERR_FRAME_UNSUPPORTED_VERSION",
-      "frame_hex": "41524b4845495043000200000000002500000000000000010194b1a0000170008000000000000001000001a2c43f1c00a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeffe42a7b2fea52606eb7a9dac7ebf8b4dfa93081898bf2d0064be2858725a9fc0e",
-      "byte_length": 117
+      "frame_hex": "41524b4845495043000200000000005400000000000000250194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeff3a5f196b9ee27e1ada992b08257b3287540c3ad77165a975219ea1975ba3a3ec",
+      "byte_length": 153
     },
     {
       "id": "PL-NEG-003",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Cabeçalho ARKHEIPC com bits de flags reservados não zero (flags=1)",
       "expected_error": "ERR_FRAME_INVALID_FLAGS",
-      "frame_hex": "41524b4845495043000100010000002500000000000000010194b1a0000170008000000000000001000001a2c43f1c00a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeffff148c07749ffcd50f9e236fb32d9d11b9b18be17e3eda2d86c06ae3f7e92d2b",
-      "byte_length": 117
+      "frame_hex": "41524b4845495043000100000000005400000001000000250194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeffbbb9e9dcfbb643d5f58a1fdd1436098ac4fcb50816f4dc83362fda9a66f30c92",
+      "byte_length": 153
     },
     {
       "id": "PL-NEG-004",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC truncado antes dos 48 bytes mínimos de cabeçalho",
+      "description": "Frame ARKHEIPC truncado antes dos 84 bytes mínimos de cabeçalho (48 bytes)",
       "expected_error": "ERR_FRAME_TRUNCATED",
-      "frame_hex": "41524b484549504300010000000000250000000000000001",
-      "byte_length": 24
+      "frame_hex": "41524b4845495043000100000000005400000000000000250194b1a0000170008000000000000101000000010194b1a0",
+      "byte_length": 48
     },
     {
       "id": "PL-NEG-005",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC com payload_len declarado maior que os bytes disponíveis",
+      "description": "Frame ARKHEIPC com payload_length declarado maior que os bytes disponíveis",
       "expected_error": "ERR_FRAME_LENGTH_MISMATCH",
-      "frame_hex": "41524b4845495043000100000000002900000000000000010194b1a0000170008000000000000001000001a2c43f1c00a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeff006a8a94779373a25d03abc8189e6bbf1152e219bafad972019fba7f8b8314df",
-      "byte_length": 117
+      "frame_hex": "41524b4845495043000100000000005400000000000000290194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeefffe87dc1d8254e57df4934b534377a1b530050111bd35beadeb6adc78935e8a94",
+      "byte_length": 153
     },
     {
       "id": "PL-NEG-006",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
       "description": "Frame ARKHEIPC com bytes excedentes (trailing bytes) após trailer SHA-256",
       "expected_error": "ERR_FRAME_LENGTH_MISMATCH",
-      "frame_hex": "41524b4845495043000100000000002500000000000000010194b1a0000170008000000000000001000001a2c43f1c00a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeff006a8a94779373a25d03abc8189e6bbf1152e219bafad972019fba7f8b8314df00",
-      "byte_length": 118
+      "frame_hex": "41524b4845495043000100000000005400000000000000250194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeffc92514043186bf5629da2b5a47aa7688afe5b2768772eefbde81bf68276471ea00",
+      "byte_length": 154
     },
     {
       "id": "PL-NEG-007",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC com 1 bit corrompido no trailer SHA-256",
+      "description": "Frame ARKHEIPC com 1 bit corrompido no trailer FRAME_DIGEST SHA-256",
       "expected_error": "ERR_FRAME_DIGEST_MISMATCH",
-      "frame_hex": "41524b4845495043000100000000002500000000000000010194b1a0000170008000000000000001000001a2c43f1c00a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeff016a8a94779373a25d03abc8189e6bbf1152e219bafad972019fba7f8b8314df",
-      "byte_length": 117
+      "frame_hex": "41524b4845495043000100000000005400000000000000250194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeffc82514043186bf5629da2b5a47aa7688afe5b2768772eefbde81bf68276471ea",
+      "byte_length": 153
     },
     {
       "id": "PL-NEG-008",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC assinado com prefixo de domínio errado (V0 em vez de V1)",
+      "description": "Frame ARKHEIPC assinado com separador de domínio revogado (em vez de ARKHE:POLYGLOT:FRAME:V1\\x00)",
       "expected_error": "ERR_FRAME_DIGEST_MISMATCH",
-      "frame_hex": "41524b4845495043000100000000002500000000000000010194b1a0000170008000000000000001000001a2c43f1c00a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeffaf3c5d4f292cade44b4902b833e79ff066c1a6246387f5065653cc1ee9c6ac7a",
-      "byte_length": 117
+      "frame_hex": "41524b4845495043000100000000005400000000000000250194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a40101026770696e673132330365636166c3a9045000112233445566778899aabbccddeeffa73975511324cd2af39798f4cdaca129eac2a25f6c5181b9703058d223045833",
+      "byte_length": 153
     },
     {
       "id": "PL-NEG-009",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC com digest válido mas payload CBOR indefinite-length",
+      "description": "Frame ARKHEIPC 84B com digest válido mas payload CBOR indefinite-length",
       "expected_error": "ERR_CBOR_INDEFINITE_LENGTH",
-      "frame_hex": "41524b4845495043000100000000000400000000000000010194b1a0000170008000000000000001000001a2c43f1c009f0102ff94d02adef3e3be33457ade368e0b36eafe98835154d1d68c91f2cd5fbcd1a44a",
-      "byte_length": 84
+      "frame_hex": "41524b4845495043000100000000005400000000000000040194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a000017000800000000000000100000000000000019f0102ffda65f84d496b706fd9363014e47af4c9647b3541351fd952880d9dc525ed208c",
+      "byte_length": 120
     },
     {
       "id": "PL-NEG-010",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC com digest válido mas payload CBOR contendo float64",
+      "description": "Frame ARKHEIPC 84B com digest válido mas payload CBOR contendo float64",
       "expected_error": "ERR_CBOR_FLOAT_FORBIDDEN",
-      "frame_hex": "41524b4845495043000100000000000b00000000000000010194b1a0000170008000000000000001000001a2c43f1c00a101fb3ff0000000000000570c029c541ef8a4e08353930d8a0dd9f8b7c59559941d8aa86b4d5bdd2d733b",
-      "byte_length": 91
+      "frame_hex": "41524b48454950430001000000000054000000000000000b0194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a101fb3ff0000000000000879893afa9510fd5454676ba42161107aa893d247ecbada6b5dff7321f4dae77",
+      "byte_length": 127
     },
     {
       "id": "PL-NEG-011",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC com digest válido mas payload CBOR contendo inteiro não mínimo",
+      "description": "Frame ARKHEIPC 84B com digest válido mas payload CBOR contendo inteiro não mínimo",
       "expected_error": "ERR_CBOR_NON_MINIMAL_INT",
-      "frame_hex": "41524b4845495043000100000000000400000000000000010194b1a0000170008000000000000001000001a2c43f1c00a101180067e578e73be6e02b3048531c14896f6130950646d8ce56213ab3d9ebbdddaeb2",
-      "byte_length": 84
+      "frame_hex": "41524b4845495043000100000000005400000000000000040194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a1011800b5f6fa1db32927a0c79cbca102d37731f7e22faea0cc1351a4d5a806d146daf2",
+      "byte_length": 120
     },
     {
       "id": "PL-NEG-012",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC com digest válido mas payload CBOR contendo string UTF-8 não-NFC ('e\\u0301')",
+      "description": "Frame ARKHEIPC 84B com digest válido mas payload CBOR contendo string UTF-8 não-NFC ('e\\u0301')",
       "expected_error": "ERR_CBOR_NON_NFC_UTF8",
-      "frame_hex": "41524b4845495043000100000000000600000000000000010194b1a0000170008000000000000001000001a2c43f1c00a1016365cc811038f87448594510a5e49e8523e1c3cd97a104e7e6aac4a3bc3a0d253775bc2e",
-      "byte_length": 86
+      "frame_hex": "41524b4845495043000100000000005400000000000000060194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a1016365cc81be5b672a33d40efea3e51aab0e2330a80231d240f76116f18607b80c9fcefd99",
+      "byte_length": 122
     },
     {
       "id": "PL-NEG-013",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC com digest válido mas payload CBOR violando Unicode 18.0.0 NFC ('\\u05c9\\u05c8')",
+      "description": "Frame ARKHEIPC 84B com digest válido mas payload CBOR violando Unicode 18.0.0 NFC ('\\u05c9\\u05c8')",
       "expected_error": "ERR_CBOR_NON_NFC_UTF8",
-      "frame_hex": "41524b4845495043000100000000000700000000000000010194b1a0000170008000000000000001000001a2c43f1c00a10164d789d7882b4016316097a2adbfb4fba02d39058c6f1bb2c5f2bc27ebe1ba163b619c0b62",
-      "byte_length": 87
+      "frame_hex": "41524b4845495043000100000000005400000000000000070194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a10164d789d78826313c0bc59d154a8178dca10c5bcf7a2baecc9e6a432a59fe39d7d87fc36443",
+      "byte_length": 123
     },
     {
       "id": "PL-NEG-014",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC com digest válido mas payload CBOR com chaves duplicadas",
+      "description": "Frame ARKHEIPC 84B com digest válido mas payload CBOR com chaves duplicadas",
       "expected_error": "ERR_CBOR_DUPLICATE_MAP_KEY",
-      "frame_hex": "41524b4845495043000100000000000500000000000000010194b1a0000170008000000000000001000001a2c43f1c00a201010102ae437f2a0d85f860081ab092616d3b7672a6ae02ffb538cfbd2e92481bae2f6a",
-      "byte_length": 85
+      "frame_hex": "41524b4845495043000100000000005400000000000000050194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a201010102e53a8c9fe3ccc3eeffd74e0690c09d497ec4e295fbecd3b117bc44a243d90fcb",
+      "byte_length": 121
     },
     {
       "id": "PL-NEG-015",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC com digest válido mas payload CBOR com chaves fora de ordem",
+      "description": "Frame ARKHEIPC 84B com digest válido mas payload CBOR com chaves fora de ordem",
       "expected_error": "ERR_CBOR_UNSORTED_MAP_KEYS",
-      "frame_hex": "41524b4845495043000100000000000500000000000000010194b1a0000170008000000000000001000001a2c43f1c00a2020101020e48880d9ac18e94f400189b4c1d33aeebc9ec04355259f0e1790b20a34680a7",
-      "byte_length": 85
+      "frame_hex": "41524b4845495043000100000000005400000000000000050194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001a202010102c8bf4d3ebc41854c7263d1771385bf6f74f4f6605f85db4f3c44dcf2465e2c80",
+      "byte_length": 121
     },
     {
       "id": "PL-NEG-016",
       "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
-      "description": "Frame ARKHEIPC com digest válido mas payload CBOR contendo tag CBOR (major 6)",
+      "description": "Frame ARKHEIPC 84B com digest válido mas payload CBOR contendo tag CBOR (major 6)",
       "expected_error": "ERR_CBOR_TAG_FORBIDDEN",
-      "frame_hex": "41524b4845495043000100000000000300000000000000010194b1a0000170008000000000000001000001a2c43f1c00c06161127b2363885087cf8010ef940385c8dc3c47f9955d04733bf49309626b93c0cb",
-      "byte_length": 83
+      "frame_hex": "41524b4845495043000100000000005400000000000000030194b1a0000170008000000000000101000000010194b1a00001700080000000000002010194b1a00001700080000000000000010000000000000001c06161dc5ef49f9893046a2e30309cba385b908a701928c3fb9fbb58dfe60ee105179d",
+      "byte_length": 119
     }
   ]
 }

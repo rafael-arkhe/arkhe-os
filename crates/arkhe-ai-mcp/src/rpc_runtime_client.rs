@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arkhe_runtime_client::{
@@ -5,7 +6,8 @@ use arkhe_runtime_client::{
 };
 use serde_json::{json, Value};
 
-use crate::rpc::{validate_submit_work_p9_tau, SubmitWorkArgs};
+use crate::rpc::{validate_submit_work_p9_tau_with_manifest, SubmitWorkArgs};
+use crate::server::{McpServer, ValidatedAdapterManifest};
 
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
 pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
@@ -15,6 +17,7 @@ pub const DEFAULT_RUNTIME_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct RuntimeHttpClient {
     base_url: String,
     sdk: ArkheRuntimeClient,
+    adapter_manifest: Option<Arc<ValidatedAdapterManifest>>,
 }
 
 impl RuntimeHttpClient {
@@ -49,6 +52,7 @@ impl RuntimeHttpClient {
         Ok(Self {
             base_url: base,
             sdk,
+            adapter_manifest: None,
         })
     }
 
@@ -69,7 +73,25 @@ impl RuntimeHttpClient {
         Ok(Self {
             base_url: base,
             sdk,
+            adapter_manifest: None,
         })
+    }
+
+    /// Vincula o [`ValidatedAdapterManifest`] validado no boot ao cliente HTTP do runtime.
+    pub fn with_validated_manifest(mut self, manifest: ValidatedAdapterManifest) -> Self {
+        self.adapter_manifest = Some(Arc::new(manifest));
+        self
+    }
+
+    /// Vincula uma referência compartilhada ao [`ValidatedAdapterManifest`] do boot.
+    pub fn with_validated_manifest_arc(mut self, manifest: Arc<ValidatedAdapterManifest>) -> Self {
+        self.adapter_manifest = Some(manifest);
+        self
+    }
+
+    /// Retorna o [`ValidatedAdapterManifest`] associado a este cliente, quando configurado.
+    pub fn adapter_manifest(&self) -> Option<&ValidatedAdapterManifest> {
+        self.adapter_manifest.as_deref()
     }
 
     /// Constrói o cliente a partir das variáveis de ambiente em modo fail-closed,
@@ -172,25 +194,41 @@ impl RuntimeHttpClient {
         parsed: &SubmitWorkArgs,
         raw_args: &Value,
     ) -> Result<Value, String> {
-        validate_submit_work_p9_tau(parsed, raw_args).map_err(|err| err.to_string())?;
+        let label = if let Some(boot_manifest) = self.adapter_manifest.as_deref() {
+            validate_submit_work_p9_tau_with_manifest(parsed, raw_args, boot_manifest)
+                .map_err(|err| err.to_string())?
+        } else {
+            let embedded = McpServer::validate_embedded_manifest()
+                .map_err(|err| format!("FAIL_CLOSED: manifesto embarcado inválido: {err}"))?;
+            validate_submit_work_p9_tau_with_manifest(parsed, raw_args, &embedded)
+                .map_err(|err| err.to_string())?
+        };
         parsed.validate_tau_discipline()?;
         let actor = self.sdk.default_actor();
         if let Some(proposed) = parsed.proposed_work.as_ref().filter(|v| v.is_object()) {
-            return self
-                .sdk
-                .submit_work_value_for_actor(actor, proposed)
-                .await
-                .map_err(|e| format!("POST /v1/work falhou: {e}"));
-        }
-        if parsed.intent.is_some() {
-            let mut forwarded = raw_args.clone();
+            let mut forwarded = proposed.clone();
             if let Some(obj) = forwarded.as_object_mut() {
-                obj.remove("tau_epistemic_label");
-                obj.remove("adapter_manifest_id");
+                obj.insert(
+                    "tau_epistemic_label".to_string(),
+                    Value::String(label.as_str().to_string()),
+                );
+                if let Some(manifest_id) = parsed.adapter_manifest_id.as_deref() {
+                    obj.insert(
+                        "adapter_manifest_id".to_string(),
+                        Value::String(manifest_id.to_string()),
+                    );
+                }
             }
             return self
                 .sdk
                 .submit_work_value_for_actor(actor, &forwarded)
+                .await
+                .map_err(|e| format!("POST /v1/work falhou: {e}"));
+        }
+        if parsed.intent.is_some() {
+            return self
+                .sdk
+                .submit_work_value_for_actor(actor, raw_args)
                 .await
                 .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
@@ -231,8 +269,20 @@ impl RuntimeHttpClient {
             });
         }
 
-        let work_value = serde_json::to_value(&work)
+        let mut work_value = serde_json::to_value(&work)
             .map_err(|e| format!("falha ao serializar ProposedWork para POST /v1/work: {e}"))?;
+        if let Some(obj) = work_value.as_object_mut() {
+            obj.insert(
+                "tau_epistemic_label".to_string(),
+                Value::String(label.as_str().to_string()),
+            );
+            if let Some(manifest_id) = parsed.adapter_manifest_id.as_deref() {
+                obj.insert(
+                    "adapter_manifest_id".to_string(),
+                    Value::String(manifest_id.to_string()),
+                );
+            }
+        }
         self.sdk
             .submit_work_value_for_actor(actor, &work_value)
             .await

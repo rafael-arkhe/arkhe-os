@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::rpc::{MCP_ERRORS_DOC_URL, MCP_HTTP_DOC_URL};
+use crate::server::{McpServer, ValidatedAdapterManifest};
 
 /// Envelope JSON-RPC 2.0 estrito aceito pela fronteira MCP (`deny_unknown_fields`).
 #[derive(Debug, Clone, Deserialize)]
@@ -180,6 +181,8 @@ pub enum SubmitWorkP9TauError {
     ForgedSelfAuthorizingTau { field: String, value: String },
     /// Identificador `adapter_manifest_id` inválido ou fora das regras lexicais P9.
     InvalidAdapterManifestId { detail: String },
+    /// Identificador `adapter_manifest_id` não corresponde ao `ValidatedAdapterManifest` carregado no boot.
+    UnknownAdapterManifestId { provided: String, expected: String },
     /// Payload violou o perfil semântico canônico P9 (`AOS-JSON-C14N-1`).
     P9CanonicalViolation { detail: String },
 }
@@ -192,9 +195,9 @@ impl SubmitWorkP9TauError {
             Self::MissingTauEpistemicLabel | Self::ForgedSelfAuthorizingTau { .. } => {
                 "ARKHE_TAU_EPISTEMIC_VIOLATION"
             }
-            Self::InvalidAdapterManifestId { .. } | Self::P9CanonicalViolation { .. } => {
-                "ARKHE_P9_CONTRACT_VIOLATION"
-            }
+            Self::InvalidAdapterManifestId { .. }
+            | Self::UnknownAdapterManifestId { .. }
+            | Self::P9CanonicalViolation { .. } => "ARKHE_P9_CONTRACT_VIOLATION",
         }
     }
 
@@ -205,6 +208,7 @@ impl SubmitWorkP9TauError {
             Self::MissingTauEpistemicLabel => "TAU_MISSING_LABEL",
             Self::ForgedSelfAuthorizingTau { .. } => "TAU_FORGED_SELF_AUTHORIZATION",
             Self::InvalidAdapterManifestId { .. } => "P9_INVALID_ADAPTER_MANIFEST_ID",
+            Self::UnknownAdapterManifestId { .. } => "P9_UNKNOWN_ADAPTER_MANIFEST_ID",
             Self::P9CanonicalViolation { .. } => "P9_AOS_JSON_C14N_1_VIOLATION",
         }
     }
@@ -224,6 +228,10 @@ impl fmt::Display for SubmitWorkP9TauError {
             Self::InvalidAdapterManifestId { detail } => write!(
                 f,
                 "FAIL_CLOSED: `adapter_manifest_id` inválido sob contrato P9: {detail}."
+            ),
+            Self::UnknownAdapterManifestId { provided, expected } => write!(
+                f,
+                "FAIL_CLOSED: `adapter_manifest_id` desconhecido `{provided}` não corresponde ao `ValidatedAdapterManifest` do boot (`{expected}`)."
             ),
             Self::P9CanonicalViolation { detail } => write!(
                 f,
@@ -391,10 +399,26 @@ impl McpErrorPayload {
 }
 
 /// Valida fail-closed o contrato P9 (`AOS-JSON-C14N-1`) e a disciplina epistêmica `τ`
-/// (não auto-autorização) nos argumentos de `arkhe_submit_work`.
+/// (não auto-autorização) nos argumentos de `arkhe_submit_work`, confrontando
+/// `adapter_manifest_id` contra o `ValidatedAdapterManifest` embarcado padrão.
 pub fn validate_submit_work_p9_tau(
     args: &SubmitWorkArgs,
     raw_args: &Value,
+) -> Result<TauEpistemicLabel, SubmitWorkP9TauError> {
+    let embedded = McpServer::validate_embedded_manifest().map_err(|err| {
+        SubmitWorkP9TauError::P9CanonicalViolation {
+            detail: format!("manifesto embarcado de boot indisponível: {err}"),
+        }
+    })?;
+    validate_submit_work_p9_tau_with_manifest(args, raw_args, &embedded)
+}
+
+/// Valida fail-closed o contrato P9 (`AOS-JSON-C14N-1`), a disciplina epistêmica `τ` e o
+/// vínculo explícito de `adapter_manifest_id` contra o `ValidatedAdapterManifest` do boot.
+pub fn validate_submit_work_p9_tau_with_manifest(
+    args: &SubmitWorkArgs,
+    raw_args: &Value,
+    boot_manifest: &ValidatedAdapterManifest,
 ) -> Result<TauEpistemicLabel, SubmitWorkP9TauError> {
     let label = args
         .tau_epistemic_label
@@ -403,6 +427,13 @@ pub fn validate_submit_work_p9_tau(
 
     if let Some(manifest_id) = args.adapter_manifest_id.as_deref() {
         validate_adapter_manifest_id(manifest_id)?;
+        let expected_id = boot_manifest.manifest.manifest_id.as_str();
+        if manifest_id != expected_id {
+            return Err(SubmitWorkP9TauError::UnknownAdapterManifestId {
+                provided: manifest_id.to_string(),
+                expected: expected_id.to_string(),
+            });
+        }
     }
 
     // Validação P9 estrita (Unicode 18.0.0 NFC, inteiros seguros, sem chaves duplicadas)

@@ -81,12 +81,15 @@ async fn main() -> ExitCode {
     if std::env::args().skip(1).any(|arg| arg == "--stdio") {
         // Modo stdio: não inicializa arkhe_telemetry (que escreve NDJSON em stdout)
         // para garantir que apenas quadros JSON-RPC 2.0 válidos sejam emitidos em stdout.
-        if let Err(err) = McpServer::boot_from_env() {
-            eprintln!("arkhe-mcp: FAIL_CLOSED: manifesto AdapterManifest v0.2 inválido no boot (--stdio): {err}");
-            return ExitCode::FAILURE;
-        }
+        let validated_manifest = match McpServer::boot_from_env() {
+            Ok(manifest) => manifest,
+            Err(err) => {
+                eprintln!("arkhe-mcp: FAIL_CLOSED: manifesto AdapterManifest v0.2 inválido no boot (--stdio): {err}");
+                return ExitCode::FAILURE;
+            }
+        };
         let runtime = match RuntimeHttpClient::try_from_env() {
-            Ok(client) => client,
+            Ok(client) => client.map(|c| c.with_validated_manifest(validated_manifest)),
             Err(err) => {
                 eprintln!(
                     "arkhe-mcp: FAIL_CLOSED: configuração inválida do arkhe-runtime no modo --stdio: {err}"
@@ -233,7 +236,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         "AdapterManifest v0.2 validado no boot em modo fail-closed"
     );
 
-    let state = McpProbeState::from_env();
+    let state = McpProbeState::from_env().with_adapter_manifest(validated_manifest);
     let app = build_app(default_health_registry(&state), state);
 
     let (listener, adopted) = bind_or_adopt_listener().await?;

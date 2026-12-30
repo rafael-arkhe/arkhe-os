@@ -35,11 +35,13 @@ pub use crate::catalog::{
 };
 pub use crate::rpc_runtime_client::{RuntimeHttpClient, DEFAULT_RUNTIME_TIMEOUT};
 pub use crate::rpc_types::{
-    validate_submit_work_artifacts, validate_submit_work_p9_tau, EmptyParams, EvidenceGetArgs,
-    InitializeParams, JsonRpcRequest, McpErrorPayload, ResourceContent, ResourceDescriptor,
-    ResourceReadParams, ResourcesCapability, ServerCapabilities, SubmitWorkArgs,
-    SubmitWorkP9TauError, TauEpistemicLabel, ToolCallParams, ToolsCapability,
+    validate_submit_work_artifacts, validate_submit_work_p9_tau,
+    validate_submit_work_p9_tau_with_manifest, EmptyParams, EvidenceGetArgs, InitializeParams,
+    JsonRpcRequest, McpErrorPayload, ResourceContent, ResourceDescriptor, ResourceReadParams,
+    ResourcesCapability, ServerCapabilities, SubmitWorkArgs, SubmitWorkP9TauError,
+    TauEpistemicLabel, ToolCallParams, ToolsCapability,
 };
+use crate::server::ValidatedAdapterManifest;
 
 /// Retorna o catálogo tipado de ferramentas MCP derivado de [`CanonicalMcpToolCatalog`].
 pub fn tool_definitions(locale: Locale) -> Vec<ToolDefinition> {
@@ -611,7 +613,23 @@ pub fn handle_rpc_for_locale(body: &str, locale: Locale) -> String {
 /// Processa requisições JSON-RPC MCP já desserializadas de forma assíncrona no locale ativo,
 /// suportando consultas e submissões ao `arkhe-runtime` (`/health`, `/v1/work` e `/v1/evidence/{digest}`).
 pub async fn handle_rpc_async_value(request: &Value, runtime: Option<&RuntimeHttpClient>) -> Value {
-    handle_rpc_async_value_for_locale(request, Locale::active(), runtime).await
+    handle_rpc_async_value_for_locale_with_manifest(request, Locale::active(), runtime, None).await
+}
+
+/// Processa requisições JSON-RPC MCP já desserializadas com confronto explícito contra o
+/// [`ValidatedAdapterManifest`] validado no boot.
+pub async fn handle_rpc_async_value_with_manifest(
+    request: &Value,
+    runtime: Option<&RuntimeHttpClient>,
+    boot_manifest: Option<&ValidatedAdapterManifest>,
+) -> Value {
+    handle_rpc_async_value_for_locale_with_manifest(
+        request,
+        Locale::active(),
+        runtime,
+        boot_manifest,
+    )
+    .await
 }
 
 /// Processa requisições JSON-RPC MCP já desserializadas de forma assíncrona para um locale específico.
@@ -619,6 +637,17 @@ pub async fn handle_rpc_async_value_for_locale(
     request: &Value,
     locale: Locale,
     runtime: Option<&RuntimeHttpClient>,
+) -> Value {
+    handle_rpc_async_value_for_locale_with_manifest(request, locale, runtime, None).await
+}
+
+/// Processa requisições JSON-RPC MCP já desserializadas para um locale específico confrontando
+/// `adapter_manifest_id` contra o [`ValidatedAdapterManifest`] do boot.
+pub async fn handle_rpc_async_value_for_locale_with_manifest(
+    request: &Value,
+    locale: Locale,
+    runtime: Option<&RuntimeHttpClient>,
+    boot_manifest: Option<&ValidatedAdapterManifest>,
 ) -> Value {
     if !request.is_object() {
         return method_not_found_value(Value::Null, locale);
@@ -749,6 +778,14 @@ pub async fn handle_rpc_async_value_for_locale(
             if let Err(err) = catalog.validate_tool_call(&params.name, Some(&raw_args)) {
                 return catalog_validation_error_value(id, &err);
             }
+            let effective_manifest =
+                boot_manifest.or_else(|| runtime.and_then(|c| c.adapter_manifest()));
+            let p9_tau_check = match effective_manifest {
+                Some(manifest) => {
+                    validate_submit_work_p9_tau_with_manifest(&args, &raw_args, manifest)
+                }
+                None => validate_submit_work_p9_tau(&args, &raw_args),
+            };
             if let Err(err) = validate_submit_work_artifacts(&args, &raw_args) {
                 (
                     json!({
@@ -760,7 +797,7 @@ pub async fn handle_rpc_async_value_for_locale(
                     }),
                     true,
                 )
-            } else if let Err(err) = validate_submit_work_p9_tau(&args, &raw_args) {
+            } else if let Err(err) = p9_tau_check {
                 (
                     json!({
                         "configured": runtime.is_some(),

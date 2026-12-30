@@ -1,9 +1,10 @@
 //! Sondas HTTP de liveness (`/healthz`) e readiness (`/readyz`) e roteamento MCP do `arkhe-ai-mcp`.
 
 use crate::rpc::{
-    handle_rpc, handle_rpc_async_value, McpErrorPayload, RuntimeHttpClient,
+    handle_rpc, handle_rpc_async_value_with_manifest, McpErrorPayload, RuntimeHttpClient,
     MCP_PROTOCOL_VERSION_LATEST,
 };
+use crate::server::{McpServer, ValidatedAdapterManifest};
 use crate::session::{
     InMemorySessionStore, McpSessionStore, SessionConfig, SessionStoreError, MCP_SESSION_ID_HEADER,
 };
@@ -146,6 +147,7 @@ pub struct McpProbeState {
     ready: Arc<AtomicBool>,
     probe_timeout: Duration,
     runtime_client: Option<RuntimeHttpClient>,
+    adapter_manifest: Arc<ValidatedAdapterManifest>,
     mcp_token: Option<Arc<String>>,
     metrics_token: Option<Arc<String>>,
     session_store: Arc<dyn McpSessionStore>,
@@ -158,10 +160,15 @@ impl McpProbeState {
         let session_store = Arc::new(InMemorySessionStore::with_config(
             http_config.session.clone(),
         ));
+        let adapter_manifest = Arc::new(
+            McpServer::validate_embedded_manifest()
+                .expect("manifesto embarcado AdapterManifest v0.2 deve ser válido"),
+        );
         Self {
             ready: Arc::new(AtomicBool::new(ready)),
             probe_timeout: DEFAULT_PROBE_TIMEOUT,
             runtime_client: None,
+            adapter_manifest,
             mcp_token: None,
             metrics_token: None,
             session_store,
@@ -250,8 +257,29 @@ impl McpProbeState {
     }
 
     pub fn with_runtime_client(mut self, client: Option<RuntimeHttpClient>) -> Self {
-        self.runtime_client = client;
+        self.runtime_client = client.map(|c| {
+            if c.adapter_manifest().is_some() {
+                c
+            } else {
+                c.with_validated_manifest_arc(Arc::clone(&self.adapter_manifest))
+            }
+        });
         self
+    }
+
+    /// Vincula o [`ValidatedAdapterManifest`] validado no boot ao estado HTTP e ao cliente runtime.
+    pub fn with_adapter_manifest(mut self, manifest: ValidatedAdapterManifest) -> Self {
+        let manifest_arc = Arc::new(manifest);
+        self.adapter_manifest = Arc::clone(&manifest_arc);
+        self.runtime_client = self
+            .runtime_client
+            .map(|c| c.with_validated_manifest_arc(Arc::clone(&manifest_arc)));
+        self
+    }
+
+    /// Retorna o [`ValidatedAdapterManifest`] ativo carregado no boot do servidor MCP.
+    pub fn adapter_manifest(&self) -> &ValidatedAdapterManifest {
+        self.adapter_manifest.as_ref()
     }
 
     pub fn with_session_store(mut self, store: Arc<dyn McpSessionStore>) -> Self {
@@ -460,7 +488,12 @@ async fn mcp_post(
         }
     }
 
-    let rpc_resp = handle_rpc_async_value(&body, state.runtime_client()).await;
+    let rpc_resp = handle_rpc_async_value_with_manifest(
+        &body,
+        state.runtime_client(),
+        Some(state.adapter_manifest()),
+    )
+    .await;
     let mut response = Json(rpc_resp.clone()).into_response();
 
     if method == "initialize" && rpc_resp.get("error").is_none() {

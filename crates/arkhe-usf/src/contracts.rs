@@ -265,6 +265,32 @@ pub enum DependencyKind {
     B,
 }
 
+/// Erro diagnóstico *fail-closed* para validação de digests `sha256:<64 hex lowercase>`.
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+pub enum Sha256DigestValidationError {
+    #[error("formato inválido de digest SHA-256 (esperado sha256:<64 hex lowercase>)")]
+    InvalidFormat,
+    #[error("digest SHA-256 placeholder trivial/uniforme rejeitado (violação epistêmica USF-I02)")]
+    TrivialPlaceholder,
+}
+
+/// Valida digest no formato `sha256:<64 hex lowercase>` e rejeita placeholders triviais/uniformes
+/// (ex.: `sha256:0000...`, `sha256:aaaa...`, `sha256:ffff...`).
+pub fn validate_sha256_digest(s: &str) -> Result<(), Sha256DigestValidationError> {
+    let Some(hex_part) = s.strip_prefix("sha256:") else {
+        return Err(Sha256DigestValidationError::InvalidFormat);
+    };
+    let bytes = hex_part.as_bytes();
+    if bytes.len() != 64 || !bytes.iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Err(Sha256DigestValidationError::InvalidFormat);
+    }
+    let first = bytes[0];
+    if bytes.iter().all(|&b| b == first) {
+        return Err(Sha256DigestValidationError::TrivialPlaceholder);
+    }
+    Ok(())
+}
+
 /// Valida digest no formato `sha256:<64 hex lowercase>`.
 pub fn is_valid_sha256_digest(s: &str) -> bool {
     let Some(hex_part) = s.strip_prefix("sha256:") else {

@@ -900,3 +900,101 @@ pub const CANONICAL_AGI_ITEMS: [AgiCatalogItem; 20] = [
         receipt_schema: "usf.agi.juno.receipt-anchor.v1",
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arkhe_usf::canonical::sha256_digest;
+
+    #[test]
+    fn model_registry_rejects_trivial_placeholder_digests_with_specific_code() {
+        let placeholders = [
+            format!("sha256:{}", "0".repeat(64)),
+            format!("sha256:{}", "a".repeat(64)),
+            format!("sha256:{}", "f".repeat(64)),
+        ];
+
+        for placeholder in &placeholders {
+            let decision = evaluate_model_registry_action(&ModelRegistryActionRequest {
+                operation: ModelRegistryOperation::Resolve,
+                model_id: "arkhe-agi-core-v1".to_string(),
+                digest_sha256: placeholder.clone(),
+                epistemic_status: AgiEpistemicStatus::Verified,
+                freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+            });
+            assert!(!decision.allowed);
+            assert_eq!(
+                decision.status_code, "REJECTED_PLACEHOLDER_DIGEST",
+                "digest placeholder '{placeholder}' deve retornar REJECTED_PLACEHOLDER_DIGEST"
+            );
+        }
+
+        let invalid = evaluate_model_registry_action(&ModelRegistryActionRequest {
+            operation: ModelRegistryOperation::Resolve,
+            model_id: "arkhe-agi-core-v1".to_string(),
+            digest_sha256: "sha256:invalido".to_string(),
+            epistemic_status: AgiEpistemicStatus::Verified,
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+        });
+        assert!(!invalid.allowed);
+        assert_eq!(invalid.status_code, "REJECTED_INVALID_DIGEST");
+    }
+
+    #[test]
+    fn agi_jcs_payload_rejects_trivial_placeholder_telemetry_digest() {
+        let placeholders = [
+            format!("sha256:{}", "0".repeat(64)),
+            format!("sha256:{}", "a".repeat(64)),
+            format!("sha256:{}", "f".repeat(64)),
+        ];
+
+        for placeholder in &placeholders {
+            let payload = UsfAgiJcsExportPayload {
+                schema_version: USF_AGI_JCS_EXPORT_SCHEMA_V1.to_string(),
+                canonicalization: USF_JCS_CANONICALIZATION_ID.to_string(),
+                authority_notice: USF_UI_AUTHORITY_NOTICE.to_string(),
+                policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+                freeze_gate: USF_FREEZE_GATE_BANNER.to_string(),
+                freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+                rc4_provenance_gate: USF_RC4_PROVENANCE_GATE.to_string(),
+                active_agi_subview: UsfAgiSubView::CognitionMemory,
+                epistemic_status: AgiEpistemicStatus::Verified,
+                telemetry_status: TelemetryFreshnessStatus::Verified,
+                telemetry_jcs_sha256: Some(placeholder.clone()),
+                filter: UsfTuiFilter::new(),
+                filtered_items_count: 1,
+                filtered_items: vec![CANONICAL_AGI_ITEMS[0].to_snapshot()],
+            };
+
+            let err = validate_agi_jcs_payload(&payload).expect_err(
+                "telemetry_jcs_sha256 placeholder trivial deve ser rejeitado fail-closed",
+            );
+            assert!(
+                matches!(
+                    err,
+                    UsfJcsExportError::InvalidCatalogIntegrity { ref detail }
+                        if detail.contains("REJECTED_PLACEHOLDER_DIGEST")
+                ),
+                "esperado InvalidCatalogIntegrity com REJECTED_PLACEHOLDER_DIGEST para '{placeholder}', recebido: {err:?}"
+            );
+        }
+
+        let valid_payload = UsfAgiJcsExportPayload {
+            schema_version: USF_AGI_JCS_EXPORT_SCHEMA_V1.to_string(),
+            canonicalization: USF_JCS_CANONICALIZATION_ID.to_string(),
+            authority_notice: USF_UI_AUTHORITY_NOTICE.to_string(),
+            policy_authority: USF_POLICY_AUTHORITY_ID.to_string(),
+            freeze_gate: USF_FREEZE_GATE_BANNER.to_string(),
+            freeze_gate_status: USF_FREEZE_GATE_STATUS.to_string(),
+            rc4_provenance_gate: USF_RC4_PROVENANCE_GATE.to_string(),
+            active_agi_subview: UsfAgiSubView::CognitionMemory,
+            epistemic_status: AgiEpistemicStatus::Verified,
+            telemetry_status: TelemetryFreshnessStatus::Verified,
+            telemetry_jcs_sha256: Some(sha256_digest(b"arkhe-agi-jcs-valid-snapshot")),
+            filter: UsfTuiFilter::new(),
+            filtered_items_count: 1,
+            filtered_items: vec![CANONICAL_AGI_ITEMS[0].to_snapshot()],
+        };
+        assert!(validate_agi_jcs_payload(&valid_payload).is_ok());
+    }
+}

@@ -3554,3 +3554,104 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
         Some((observed_physical_ms, 2))
     );
 }
+
+#[test]
+fn sha256_digest_validation_rejects_trivial_placeholders_with_specific_diagnostics() {
+    use arkhe_usf::contracts::{
+        is_valid_sha256_digest, validate_sha256_digest, Sha256DigestValidationError,
+    };
+
+    let placeholders = [
+        format!("sha256:{}", "0".repeat(64)),
+        format!("sha256:{}", "a".repeat(64)),
+        format!("sha256:{}", "f".repeat(64)),
+    ];
+
+    for placeholder in &placeholders {
+        assert_eq!(
+            validate_sha256_digest(placeholder),
+            Err(Sha256DigestValidationError::TrivialPlaceholder),
+            "validate_sha256_digest deve classificar '{placeholder}' como TrivialPlaceholder"
+        );
+        assert!(
+            !is_valid_sha256_digest(placeholder),
+            "wrapper booleano is_valid_sha256_digest deve rejeitar placeholder '{placeholder}'"
+        );
+    }
+
+    let invalid_formats = [
+        "",
+        "sha256:",
+        "md5:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "sha256:0123456789abcdef",
+        "sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "sha256:gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+    ];
+    for malformed in &invalid_formats {
+        assert_eq!(
+            validate_sha256_digest(malformed),
+            Err(Sha256DigestValidationError::InvalidFormat),
+            "validate_sha256_digest deve classificar '{malformed}' como InvalidFormat"
+        );
+        assert!(!is_valid_sha256_digest(malformed));
+    }
+
+    let real_digest = sha256_digest(b"arkhe-usf-real-evidence-payload");
+    assert_eq!(validate_sha256_digest(&real_digest), Ok(()));
+    assert!(is_valid_sha256_digest(&real_digest));
+}
+
+#[test]
+fn ac_matrix_telemetry_rejects_trivial_placeholder_digests_as_epistemic_violation() {
+    use arkhe_usf::emit_live_ac_matrix_telemetry;
+
+    let base_snapshot = emit_live_ac_matrix_telemetry("2026-12-30T12:00:00Z", 3600)
+        .expect("emissão de telemetria viva base deve suceder");
+
+    let placeholders = [
+        format!("sha256:{}", "0".repeat(64)),
+        format!("sha256:{}", "a".repeat(64)),
+        format!("sha256:{}", "f".repeat(64)),
+    ];
+
+    for placeholder in &placeholders {
+        // 1. ac_gates[0].evidence_digest placeholder -> EpistemicViolation
+        let mut bad_gate = base_snapshot.clone();
+        bad_gate.ac_gates[0].evidence_digest = placeholder.clone();
+        assert!(
+            matches!(bad_gate.validate(), Err(UsfError::EpistemicViolation { .. })),
+            "ac_gates[0].evidence_digest='{placeholder}' deve falhar com UsfError::EpistemicViolation"
+        );
+
+        // 2. labs[0].probe_digest placeholder -> EpistemicViolation
+        let mut bad_lab = base_snapshot.clone();
+        bad_lab.labs[0].probe_digest = placeholder.clone();
+        assert!(
+            matches!(bad_lab.validate(), Err(UsfError::EpistemicViolation { .. })),
+            "labs[0].probe_digest='{placeholder}' deve falhar com UsfError::EpistemicViolation"
+        );
+
+        // 3. jcs_sha256 placeholder -> EpistemicViolation
+        let mut bad_jcs = base_snapshot.clone();
+        bad_jcs.jcs_sha256 = placeholder.clone();
+        assert!(
+            matches!(bad_jcs.validate(), Err(UsfError::EpistemicViolation { .. })),
+            "jcs_sha256='{placeholder}' deve falhar com UsfError::EpistemicViolation"
+        );
+    }
+
+    // Formato inválido continua emitindo SchemaValidation / ArtifactIntegrity
+    let mut malformed_gate = base_snapshot.clone();
+    malformed_gate.ac_gates[0].evidence_digest = "sha256:invalido".to_string();
+    assert!(matches!(
+        malformed_gate.validate(),
+        Err(UsfError::SchemaValidation { .. })
+    ));
+
+    let mut malformed_jcs = base_snapshot;
+    malformed_jcs.jcs_sha256 = "sha256:invalido".to_string();
+    assert!(matches!(
+        malformed_jcs.validate(),
+        Err(UsfError::ArtifactIntegrity { .. })
+    ));
+}

@@ -10,6 +10,7 @@ on:
     paths:
       - '**/*.py'
       - 'aerial-fpv-labs/**'
+      - 'crates/arkhe-fpv-gate/**'
       - 'ops/verification/wsl/**'
       - 'tests/test_smoke_cuda.py'
       - 'justfile'
@@ -21,6 +22,7 @@ on:
     paths:
       - '**/*.py'
       - 'aerial-fpv-labs/**'
+      - 'crates/arkhe-fpv-gate/**'
       - 'ops/verification/wsl/**'
       - 'tests/test_smoke_cuda.py'
       - 'justfile'
@@ -41,13 +43,21 @@ jobs:
   python-ruff:
     name: Ruff lint, format & uv lock gate
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       ARKHE_CHAIN_PINNED_REV: "9bec1318f54ec7c3583da385bb09c257c3e6e184"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.96.0"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -93,7 +103,13 @@ jobs:
       - name: Run LedgerV0616 consumer test suite
         run: uv run --frozen --no-sync --with pytest==9.2.0 --with cryptography==46.0.7 python -m pytest tests/test_ledger_v0616_consumer.py -v
 
+      - name: Build canonical arkhe-fpv-gate binary
+        run: cargo build -p arkhe-fpv-gate --bin arkhe-fpv-gate --locked
+
       - name: Run Aerial FPV Labs lint, format & gate tests
+        env:
+          ARKHE_FPV_GATE_BIN: "${{ github.workspace }}/target/debug/arkhe-fpv-gate"
+          ARKHE_FPV_REQUIRE_RUST_PARITY: "1"
         run: |
           ruff check aerial-fpv-labs
           ruff format --check aerial-fpv-labs
@@ -147,13 +163,21 @@ jobs:
   betaflight-elrs-audit:
     name: Betaflight & ExpressLRS Audit Suite (CPU)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.96.0"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target"
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -162,5 +186,11 @@ jobs:
       - name: Install pinned pytest
         run: python -m pip install --no-cache-dir pytest==9.2.0
 
+      - name: Build canonical arkhe-fpv-gate binary
+        run: cargo build -p arkhe-fpv-gate --bin arkhe-fpv-gate --locked
+
       - name: Run Betaflight & ExpressLRS deterministic audit suite (CPU)
+        env:
+          ARKHE_FPV_GATE_BIN: "${{ github.workspace }}/target/debug/arkhe-fpv-gate"
+          ARKHE_FPV_REQUIRE_RUST_PARITY: "1"
         run: pytest aerial-fpv-labs/tests/test_betaflight_elrs_audit.py -v

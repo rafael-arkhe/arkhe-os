@@ -5,7 +5,7 @@
   "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) para os módulos UCF-M11 (Routing & Multipath Engine) e UCF-M14 (Network Privacy Manager). Impõe política DENY_BY_DEFAULT para destinos de saída, controle determinístico de rotas multipath e minimização de metadados identificadores em telemetria/tracing (UCF-I03, UCF-I15), compondo por referência imutável com AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001.",
   "x-aos-contract": {
     "contract_id": "AOS-EGRESS-001",
-    "version": "0.1.0",
+    "version": "0.4.0",
     "ucf_modules": [
       "UCF-M11",
       "UCF-M14"
@@ -13,9 +13,11 @@
     "epistemic_status": "SPECIFIED",
     "invariants": [
       "UCF-I03",
-      "UCF-I15"
+      "UCF-I15",
+      "UCF-I38"
     ],
-    "boundary_rule": "Egress é negado por padrão (DENY_BY_DEFAULT); roteamento e privacidade não concedem autoridade nem substituem AOS-AUTH-001, AOS-EFFECT-001 ou AOS-RECOVERY-001.",
+    "profile_confusion_error_code": "PROFILE_CONFUSION",
+    "boundary_rule": "Egress é negado por padrão (DENY_BY_DEFAULT); roteamento e privacidade não concedem autoridade nem substituem AOS-AUTH-001, AOS-EFFECT-001 ou AOS-RECOVERY-001. authcrypt é restrito estritamente ao perfil DIDCOMM (UCF-I38; generalização gera PROFILE_CONFUSION).",
     "immutable_contract_refs": {
       "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
       "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
@@ -44,8 +46,11 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "aos.ucf.egress.v0.1",
-      "description": "Versão fechada do contrato de saída e privacidade de rede AOS-EGRESS-001."
+      "enum": [
+        "aos.ucf.egress.v0.1",
+        "aos.ucf.egress.v0.4"
+      ],
+      "description": "Versão fechada do contrato de saída e privacidade de rede AOS-EGRESS-001 (v0.1 compatível e v0.4 com UCF-I38)."
     },
     "contract_id": {
       "type": "string",
@@ -101,11 +106,34 @@
       "$ref": "#/$defs/NonEmptyString",
       "description": "Referência opaca à decisão AOS-AUTH-001 que autorizou a operação."
     },
+    "envelope_security_profile": {
+      "$ref": "#/$defs/EnvelopeSecurityProfile",
+      "description": "Restrição de perfil criptográfico de envelope (UCF-I38): authcrypt é restrito ao perfil DIDCOMM; generalização para HTTP/gRPC/WSS/MQTT/libp2p falha como PROFILE_CONFUSION."
+    },
     "immutable_contract_refs": {
       "$ref": "#/$defs/ImmutableCoreContractRefs",
       "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schema_version": {
+            "const": "aos.ucf.egress.v0.4"
+          }
+        },
+        "required": [
+          "schema_version"
+        ]
+      },
+      "then": {
+        "required": [
+          "envelope_security_profile"
+        ]
+      }
+    }
+  ],
   "$defs": {
     "NonEmptyString": {
       "type": "string",
@@ -223,6 +251,64 @@
           "$ref": "#/$defs/NonEmptyString"
         }
       }
+    },
+    "EnvelopeSecurityProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Perfil de proteção criptográfica de envelope (UCF-I38). Restringe authcrypt exclusivamente ao perfil DIDCOMM, rejeitando HTTP, gRPC, WSS, MQTT e libp2p como PROFILE_CONFUSION.",
+      "required": [
+        "protocol_profile",
+        "encryption_mode",
+        "profile_confusion_error_code"
+      ],
+      "properties": {
+        "protocol_profile": {
+          "type": "string",
+          "enum": [
+            "DIDCOMM",
+            "HTTP",
+            "GRPC",
+            "WSS",
+            "MQTT",
+            "LIBP2P"
+          ]
+        },
+        "encryption_mode": {
+          "type": "string",
+          "enum": [
+            "authcrypt",
+            "TLS_1_3_TRANSPORT",
+            "MTLS_1_3_TRANSPORT",
+            "NOISE_IK_TRANSPORT",
+            "COSE_SIGN1_ENVELOPE"
+          ]
+        },
+        "profile_confusion_error_code": {
+          "type": "string",
+          "const": "PROFILE_CONFUSION"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "encryption_mode": {
+                "const": "authcrypt"
+              }
+            },
+            "required": [
+              "encryption_mode"
+            ]
+          },
+          "then": {
+            "properties": {
+              "protocol_profile": {
+                "const": "DIDCOMM"
+              }
+            }
+          }
+        }
+      ]
     },
     "ImmutableCoreContractRefs": {
       "type": "object",

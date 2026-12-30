@@ -8,6 +8,7 @@
 > - **Estado Epistêmico:** `SPECIFIED_DRAFT`
 > - **Contratos Centrais (`AOS-CORE`, `UCF`, `AGI.go`):** `BASELINE_PRESERVED` (nenhum contrato poliglota `APL-C01..C18` cria padrão concorrente nem muta silenciosamente os schemas existentes em `docs/contracts/`)
 > - **Implementação:** `IMPLEMENTATION = NOT_AUTHORIZED`
+> - **Parsers de Produção:** `PARSERS = NOT_AUTHORIZED`
 > - **Congelamento (Freeze):** `FREEZE = NOT_AUTHORIZED`
 
 ---
@@ -49,27 +50,29 @@ Regras normativas da Fase `F0`:
 
 ---
 
-## 3. Especificação Binária `ARKHEIPC` (Cabeçalho Fixo de 84 Bytes + `FRAME_DIGEST`)
+## 3. Especificação Binária `ARKHEIPC` (Cabeçalho Fixo de 84 Bytes + Payload CBOR + Trailer `FRAME_DIGEST` de 32 Bytes)
 
-Todo quadro trocado entre runtimes poliglotas sobre `ARKHEIPC` deve obedecer ao cabeçalho fixo de exatamente **84 bytes** em ordem de bytes de rede (*big-endian*):
+Todo quadro trocado entre runtimes poliglotas sobre `ARKHEIPC` deve obedecer ao layout único SSOT composto por cabeçalho fixo de exatamente **84 bytes** em ordem de bytes de rede (*big-endian*), payload `ARKHE-CBOR-C14N-1` e trailer `FRAME_DIGEST` SHA-256 de **32 bytes**:
 
 | Offset | Tamanho (bytes) | Campo | Codificação | Regra Normativa |
 | --- | --- | --- | --- | --- |
 | `0` | `8` | `magic` | ASCII fixo `ARKHEIPC` (`0x41524B4845495043`) | Qualquer valor divergente falha fechado imediatamente. |
-| `8` | `2` | `protocol_version` | `u16` big-endian (`1`) | Versões desconhecidas falham fechado. |
-| `10` | `2` | `header_length` | `u16` big-endian (`84`) | Deve ser exatamente `84` (`0x0054`). |
-| `12` | `2` | `frame_type` | `u16` big-endian | Tipo normativo fechado; valores fora da tabela falham fechado. |
-| `14` | `2` | `flags` | `u16` big-endian | Bits reservados devem ser zero; bits desconhecidos falham fechado. |
-| `16` | `4` | `payload_length` | `u32` big-endian | Limite estrito `<= 16777216` bytes (`16 MiB`). |
-| `20` | `2` | `extension_count` | `u16` big-endian | Limite estrito `<= 32` extensões. |
-| `22` | `2` | `causal_parent_count` | `u16` big-endian | Limite estrito `<= 256` pais causais. |
-| `24` | `16` | `frame_id` | `[u8; 16]` (`id128`) | Identificador binário único de 128 bits. |
-| `40` | `8` | `hlc_timestamp_ns` | `u64` big-endian | Relógio lógico-híbrido compatível com `AOS-CAUSALITY-001`. |
-| `48` | `4` | `encoding_profile_id` | `u32` big-endian | Seleciona `AOS-CBOR-C14N-1` ou `AOS-JSON-C14N-1`. |
-| `52` | `32` | `frame_digest` | `[u8; 32]` (`SHA-256`) | `FRAME_DIGEST` verificado antes de qualquer despacho. |
+| `8` | `2` | `protocol_major` | `u16` big-endian (`1`) | Versões maiores desconhecidas falham fechado. |
+| `10` | `2` | `protocol_minor` | `u16` big-endian (`0`) | Versões menores desconhecidas falham fechado. |
+| `12` | `4` | `header_length` | `u32` big-endian (`84`) | Deve ser exatamente `84` (`0x00000054`). |
+| `16` | `4` | `flags` | `u32` big-endian (`0`) | Deve ser estritamente `0`; bits reservados não nulos falham fechado. |
+| `20` | `4` | `payload_length` | `u32` big-endian | Limite estrito `<= 16777216` bytes (`16 MiB`). |
+| `24` | `16` | `message_type_id` | `[u8; 16]` (`id128`) | Identificador binário de 128 bits do tipo normativo da mensagem. |
+| `40` | `4` | `contract_version` | `u32` big-endian | Versão fechada do contrato de payload. |
+| `44` | `16` | `message_id` | `[u8; 16]` (`id128`) | Identificador binário único de 128 bits da mensagem. |
+| `60` | `16` | `correlation_id` | `[u8; 16]` (`id128`) | Identificador binário de 128 bits para correlação causal. |
+| `76` | `8` | `sequence_number` | `u64` big-endian | Número de sequência monotônico do quadro no canal IPC. |
 
-- **Comprimento total do cabeçalho:** `8 + 2 + 2 + 2 + 2 + 4 + 2 + 2 + 16 + 8 + 4 + 32 = 84 bytes`.
-- **Fórmula canônica `FRAME_DIGEST`:** `SHA-256(ASCII("ARKHEIPC/FRAME/v1") || 0x00 || header[0..52] || payload)`.
+- **Comprimento total do cabeçalho:** `8 + 2 + 2 + 4 + 4 + 4 + 16 + 4 + 16 + 16 + 8 = 84 bytes`.
+- **Payload (`payload_length` bytes):** documento válido em `ARKHE-CBOR-C14N-1` (superconjunto de `AOS-CBOR-C14N-1`).
+- **Trailer `FRAME_DIGEST` (32 bytes após o payload):** `SHA-256("ARKHE:POLYGLOT:FRAME:V1\x00" || header[0..84] || payload)`.
+  - Separador de domínio único (24 bytes, terminação `0x00`): `ARKHE:POLYGLOT:FRAME:V1\x00` (`41524b48453a504f4c59474c4f543a4652414d453a563100`).
+  - Comprimento total do quadro no fio: `84 + payload_length + 32` bytes.
 - **Limites estruturais obrigatórios:**
   - Payload máximo por quadro: **`16 MiB`** (`16777216` bytes).
   - Profundidade máxima de aninhamento: **`32`**.
@@ -80,11 +83,16 @@ Todo quadro trocado entre runtimes poliglotas sobre `ARKHEIPC` deve obedecer ao 
 
 ## 4. Catálogo Poliglota, Invariantes e Bloqueios da Fase `F0`
 
-Todos os conjuntos abaixo estão formalizados em `docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json` e verificados pela guarda executável em `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs`:
+Todos os conjuntos abaixo estão formalizados em `docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json`, espelhados em `docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json` e verificados pela guarda executável em `crates/arkhe-os-core/tests/aos_terminology_and_epistemic_guard_test.rs`:
 
-- **Perfis de Linguagem (`LANG-001..LANG-015`):** `LANG-001` (Rust), `LANG-002` (Go), `LANG-003` (C), `LANG-004` (C++), `LANG-005` (Python), `LANG-006` (TypeScript), `LANG-007` (Zig), `LANG-008` (WebAssembly), `LANG-009` (Java), `LANG-010` (C#), `LANG-011` (Swift), `LANG-012` (Kotlin), `LANG-013` (Elixir), `LANG-014` (Haskell) e `LANG-015` (Lean 4).
-- **Invariantes da Camada Poliglota (`LANG-I01..LANG-I12`):** parsing fail-closed, serialização determinística (`AOS-CBOR-C14N-1`/`AOS-JSON-C14N-1`), proibição de `float` em autoridade/estado/evidência, UTF-8/NFC estrito, proibição de coerção implícita, ausência de autoridade ambiente, taxonomia determinística de erros, limites rígidos de alocação, preservação de proveniência, paridade diferencial cruzada, isolamento de falhas e disciplina epistêmica.
-- **Invariantes de Enquadramento `ARKHEIPC` (`POLY-IPC-I01..POLY-IPC-I12`):** cabeçalho fixo de 84 bytes, `header_length == 84`, verificação prévia de `FRAME_DIGEST` SHA-256, teto de `16 MiB`, profundidade máxima `32`, teto de `32` extensões, teto de `256` pais causais, rejeição de flags/opcodes desconhecidos, ausência de truncamento silencioso, proteção contra replay, não-amplificação de autoridade/orçamento e distinção `ACK != COMPLETED`.
+- **Perfis de Linguagem Oficiais v0.1 (`LANG-001..LANG-015`):**
+  - **Classe A:** `LANG-001` (`Go`), `LANG-002` (`Rust`), `LANG-003` (`Python`), `LANG-004` (`Lean 4`).
+  - **Classe B:** `LANG-005` (`C`), `LANG-006` (`C++`), `LANG-007` (`TypeScript`), `LANG-008` (`SQL`).
+  - **Classe C:** `LANG-009` (`SystemVerilog`), `LANG-010` (`Solidity`), `LANG-011` (`Assembly`).
+  - **Classe D:** `LANG-012` (`Nix`), `LANG-013` (`HCL`), `LANG-014` (`Bash`), `LANG-015` (`CUDA C++`).
+  - **Exceção controlada fora do baseline F0:** `ADR-033` permanece registrado exclusivamente como exceção mobile controlada em `rafael-arkhe/arkhe-chain`, sem inclusão no inventário `LANG-001..015`.
+- **Invariantes da Camada Poliglota (`LANG-I01..LANG-I12`):** parsing fail-closed, serialização determinística (`ARKHE-CBOR-C14N-1`/`AOS-CBOR-C14N-1`/`AOS-JSON-C14N-1`), proibição de `float` em autoridade/estado/evidência, UTF-8/NFC estrito, proibição de coerção implícita, ausência de autoridade ambiente, taxonomia determinística de erros, limites rígidos de alocação, preservação de proveniência, paridade diferencial cruzada, isolamento de falhas e disciplina epistêmica.
+- **Invariantes de Enquadramento `ARKHEIPC` (`POLY-IPC-I01..POLY-IPC-I12`):** cabeçalho fixo de 84 bytes, `header_length == 84`, verificação prévia do trailer `FRAME_DIGEST` SHA-256 (32 bytes) sob domínio `ARKHE:POLYGLOT:FRAME:V1\x00`, teto de `16 MiB`, profundidade máxima `32`, teto de `32` extensões, teto de `256` pais causais, rejeição de flags/versões/tipos desconhecidos, ausência de truncamento silencioso, proteção contra replay, não-amplificação de autoridade/orçamento e distinção `ACK != COMPLETED`.
 - **Bloqueios Abertos de Arquitetura Poliglota (`APL-B01..APL-B15`):** todos `OPEN_BLOCKING` até a conclusão da verificação independente de Fase `F0`.
 - **Bloqueios Abertos de Protocolo `ARKHEIPC` (`IPC-B01..IPC-B15`):** todos `OPEN_BLOCKING` até a publicação de vetores binários, fuzzing diferencial e relatório reproduzível.
 
@@ -93,5 +101,6 @@ Todos os conjuntos abaixo estão formalizados em `docs/contracts/ARKHE-POLYGLOT-
 ## 5. Estado Epistêmico e Condições de Saída da Fase `F0`
 
 - `IMPLEMENTATION = NOT_AUTHORIZED`
+- `PARSERS = NOT_AUTHORIZED`
 - `FREEZE = NOT_AUTHORIZED`
 - A saída da Fase `F0` exige fechamento auditável de `APL-B01..APL-B15` e `IPC-B01..IPC-B15` com validação diferencial independente entre múltiplos runtimes; qualquer tentativa de promover este contrato sem evidência verificada é bloqueada em modo *fail-closed* pela guarda consumidora `test_polyglot_f0_baseline_reconciliation_and_epistemic_lock`.

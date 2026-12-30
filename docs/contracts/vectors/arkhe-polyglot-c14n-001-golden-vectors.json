@@ -1,0 +1,70 @@
+{
+  "schema_version": "arkhe.polyglot.c14n.golden_vectors.v0.1",
+  "adr_id": "ADR-ARKHE-POLYGLOT-C14N-001",
+  "adr_path": "docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md",
+  "stage": "PR_1_REFERENCE_GOLDEN_VECTORS_ONLY",
+  "epistemic_state": {
+    "status": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED",
+    "adr_status": "SPECIFIED_DRAFT",
+    "implementation": "IMPLEMENTATION_NOT_AUTHORIZED",
+    "freeze": "FREEZE_NOT_AUTHORIZED",
+    "note": "GENERATED_LOCAL_NOT_INDEPENDENTLY_VERIFIED != VERIFIED. Etapa inicial limitada aos 2 golden vectors de referencia (117B ARKHEIPC e 289B ARKHE-CBOR-C14N-1); CBOR-N001..N011 e PL-NEG-001..016 estao diferidos para o PR #2."
+  },
+  "unicode_nfc_ssot": {
+    "unicode_version": "18.0.0",
+    "normalization_form": "NFC",
+    "enforcement_mode": "REJECT_NON_NFC_NEVER_AUTO_NORMALIZE",
+    "rejection_code": "REJECTED_NON_NFC_STRING",
+    "reuses_existing_ucd_table": true,
+    "new_ucd_table_introduced": false,
+    "ucd_table_path": "docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
+    "ucd_table_sha256": "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9",
+    "nfc_scalar_table_sha256": "5760e05e245a7f8e776477895af94f3db2c668f1c74f2ddae9b070158debf558",
+    "rust_crate": "unicode-normalization =0.1.26",
+    "rust_tables_rs_sha256": "950e75c9512eb70a42457bf854ac6a2a26645cc3e80572f21404d3a4427663f3"
+  },
+  "aos_cbor_c14n_1_relation": {
+    "parent_profile_id": "AOS-CBOR-C14N-1",
+    "parent_cddl_path": "docs/contracts/aos-core-v0.1.cddl",
+    "parent_cddl_sha256": "256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a",
+    "parent_baseline_preserved": true,
+    "polyglot_profile_id": "ARKHE-CBOR-C14N-1",
+    "rule": "ARKHE-CBOR-C14N-1 herda integralmente RFC 8949 section 4.2.1 e todas as restricoes fail-closed de AOS-CBOR-C14N-1, adicionando a imposicao unica de Unicode 18.0.0 NFC (REJECT_NON_NFC_NEVER_AUTO_NORMALIZE) em todas as strings tstr sem mutar o baseline Gate G0."
+  },
+  "deferred_to_pr_2": {
+    "cbor_negative_vectors": "CBOR-N001..N011",
+    "polyglot_negative_suite": "PL-NEG-001..016",
+    "status": "DEFERRED_TO_PR_2"
+  },
+  "golden_vectors": {
+    "arkheipc_117b": {
+      "vector_id": "GV-ARKHEIPC-117B-001",
+      "profile": "ARKHEIPC",
+      "payload_profile": "ARKHE-CBOR-C14N-1",
+      "description": "Frame binario deterministico ARKHEIPC de 117 bytes (cabecalho fixo de 52 bytes big-endian + payload DetCBOR de 65 bytes com sonda Unicode 18.0.0 NFC 'ação').",
+      "magic_ascii": "ARKHEIPC",
+      "magic_hex": "41524b4845495043",
+      "version": 1,
+      "profile_code": 1,
+      "flags": 1,
+      "header_byte_length": 52,
+      "payload_byte_length": 65,
+      "payload_sha256": "01d36028e4e1668b49470b86ac91a6323527501c6e88c7ddddec2e53ea93ae4d",
+      "payload_hex": "a50101027141524b48452d43424f522d4331344e2d31036661c3a7c3a36f04500194b1a0000170008000000000000001056f414f532d43424f522d4331344e2d31",
+      "byte_length": 117,
+      "raw_hex": "41524b484549504300010001000000010000004101d36028e4e1668b49470b86ac91a6323527501c6e88c7ddddec2e53ea93ae4da50101027141524b48452d43424f522d4331344e2d31036661c3a7c3a36f04500194b1a0000170008000000000000001056f414f532d43424f522d4331344e2d31",
+      "sha256": "9a71b5b36c7747a71a2328acabfdc59018970531e67aff973e868cf2435adbdd"
+    },
+    "arkhe_cbor_c14n_1_289b": {
+      "vector_id": "GV-ARKHE-CBOR-C14N-1-289B-001",
+      "profile": "ARKHE-CBOR-C14N-1",
+      "parent_profile": "AOS-CBOR-C14N-1",
+      "description": "Objeto DetCBOR RFC 8949 section 4.2.1 de 289 bytes com 13 chaves inteiras ordenadas por bytes codificados (0..10, -1, -8), sondas Unicode 18.0.0 NFC ('café', 'ação', 'verificação'), digests bstr de 32 bytes e mapa aninhado.",
+      "integer_key_order": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, -1, -8],
+      "nfc_probes": ["café", "ação", "verificação"],
+      "byte_length": 289,
+      "raw_hex": "ad0001017141524b48452d43424f522d4331344e2d31026f414f532d43424f522d4331344e2d31036631382e302e3004782352454a4543545f4e4f4e5f4e46435f4e455645525f4155544f5f4e4f524d414c495a4505500194b1a0000170008000000000000001065820110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9075820256f2b8b2afe6ff326b3b443f5cdafdbcd544a81273b2213b8dd09fd1b924a5a081b0000019b6c8df000098365636166c3a96661c3a7c3a36f6d7665726966696361c3a7c3a36f0aa3017541524b48452d414f532d415554482d3030312d763102f503f520781b4144522d41524b48452d504f4c59474c4f542d4331344e2d3030312770454432353531395f505552455f414144",
+      "sha256": "644ca4e8f0b91efa53e2f14f89a414f4e327eef6707f6b775fb04526aea53015"
+    }
+  }
+}

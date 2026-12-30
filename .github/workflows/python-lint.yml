@@ -119,7 +119,9 @@ jobs:
             tests/test_kernel_unified_source_tree.py
             tests/test_boot_attestation_evidence_schema.py
             tests/test_android*.py
+            tests/test_arkhe_linux*.py
             tests/test_arkhe_qgen_*contract*.py
+            tests/test_windows11*.py
           )
           uv run --frozen --no-sync --with pytest==9.2.0 --with jsonschema==4.23.0 \
             python -m pytest "${contract_suites[@]}" -v

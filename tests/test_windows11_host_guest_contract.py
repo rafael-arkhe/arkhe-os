@@ -487,7 +487,7 @@ def validate_windows11_host_guest_contract(repo_root: Path) -> None:
         errors.append("positive_fixtures deve conter ao menos 8 casos sintéticos")
     else:
         for item in positive_fixtures:
-            fid = item.get("id", "<sem-id>")
+            fid = item.get("fixture_id", "<sem-id>")
             payload = item.get("payload")
             pure_errs = validate_oracle_record_pure_python(payload)
             if pure_errs:
@@ -503,7 +503,7 @@ def validate_windows11_host_guest_contract(repo_root: Path) -> None:
         errors.append("negative_fixtures deve conter ao menos 12 casos negativos sintéticos")
     else:
         for item in negative_fixtures:
-            fid = item.get("id", "<sem-id>")
+            fid = item.get("fixture_id", "<sem-id>")
             payload = item.get("payload")
             pure_errs = validate_oracle_record_pure_python(payload)
             if not pure_errs:
@@ -545,10 +545,12 @@ def test_draft202012_validator_strict_execution_when_installed() -> None:
     _, fixtures = _load_strict_json(REPO_ROOT / FIXTURES_REL_PATH)
     for item in fixtures["positive_fixtures"]:
         errs = list(validator.iter_errors(item["payload"]))
-        assert not errs, f"{item['id']} falhou no Draft202012Validator: {[e.message for e in errs]}"
+        assert not errs, (
+            f"{item['fixture_id']} falhou no Draft202012Validator: {[e.message for e in errs]}"
+        )
     for item in fixtures["negative_fixtures"]:
         errs = list(validator.iter_errors(item["payload"]))
-        assert errs, f"{item['id']} deveria falhar no Draft202012Validator"
+        assert errs, f"{item['fixture_id']} deveria falhar no Draft202012Validator"
 
 
 def test_fails_closed_when_contract_missing(tmp_path: Path) -> None:

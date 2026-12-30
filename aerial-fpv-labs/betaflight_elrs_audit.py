@@ -9,10 +9,7 @@ duplicadas/colisões *case-insensitive* reside exclusivamente no binário canôn
 from __future__ import annotations
 
 import argparse
-import functools
 import json
-import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,14 +19,20 @@ from enum import Enum
 from pathlib import Path
 from types import MappingProxyType
 
+# Garante que `aerial-fpv-labs/` esteja no sys.path quando executado diretamente via CLI.
+_LABS_ROOT = Path(__file__).resolve().parent
+if str(_LABS_ROOT) not in sys.path:
+    sys.path.insert(0, str(_LABS_ROOT))
+
+from contracts import FpvSafetyError  # noqa: E402
+from validator import resolve_arkhe_fpv_gate_binary  # noqa: E402
+
 BETAFLIGHT_SERIAL_RX_FUNCTION_BIT = 64
 BETAFLIGHT_MODE_ARM_ID = 0
 BETAFLIGHT_MODE_ANGLE_ID = 1
 BETAFLIGHT_AUX1_CHANNEL_INDEX = 0
 BETAFLIGHT_AUX_MIN_US = 900
 BETAFLIGHT_AUX_MAX_US = 2100
-
-_REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class AuditSeverity(str, Enum):
@@ -195,50 +198,21 @@ class FlightConfigAuditResult:
         return json.dumps(self.to_dict(), ensure_ascii=False, indent=2, sort_keys=True)
 
 
-@functools.lru_cache(maxsize=1)
-def _resolve_fpv_gate_binary() -> Path:
-    """Localiza (ou compila sob demanda) o binário canônico ``arkhe-fpv-gate``."""
-    env_bin = os.environ.get("ARKHE_FPV_GATE_BIN")
-    if env_bin:
-        candidate = Path(env_bin)
-        if candidate.is_file():
-            return candidate
-
-    for rel in ("target/debug/arkhe-fpv-gate", "target/release/arkhe-fpv-gate"):
-        candidate = _REPO_ROOT / rel
-        if candidate.is_file():
-            return candidate
-
-    which_bin = shutil.which("arkhe-fpv-gate")
-    if which_bin:
-        return Path(which_bin)
-
-    build = subprocess.run(
-        ["cargo", "build", "-p", "arkhe-fpv-gate", "--bin", "arkhe-fpv-gate"],
-        cwd=_REPO_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    built = _REPO_ROOT / "target/debug/arkhe-fpv-gate"
-    if build.returncode == 0 and built.is_file():
-        return built
-
-    raise RuntimeError(
-        f"FAIL_CLOSED: binário canônico arkhe-fpv-gate indisponível: {build.stderr.strip()}"
-    )
-
-
 def _run_fpv_gate(args: Sequence[str]) -> subprocess.CompletedProcess[str]:
     """Invoca o binário canônico ``arkhe-fpv-gate`` sem shell intermediário."""
-    binary = _resolve_fpv_gate_binary()
-    return subprocess.run(
-        [str(binary), *args],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
+    binary = resolve_arkhe_fpv_gate_binary()
+    try:
+        return subprocess.run(
+            [str(binary), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+    except OSError as exc:
+        raise FpvSafetyError(
+            f"FAIL_CLOSED: falha ao executar binário `arkhe-fpv-gate` em {binary}: {exc}"
+        ) from exc
 
 
 def _decode_audit_result(payload: Mapping[str, object]) -> FlightConfigAuditResult:
@@ -433,7 +407,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.no_dshot_bidir_support:
         cmd.append("--no-dshot-bidir-support")
 
-    proc = _run_fpv_gate(cmd)
+    try:
+        proc = _run_fpv_gate(cmd)
+    except FpvSafetyError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return 2
     if proc.returncode == 0:
         sys.stdout.write(proc.stdout)
         return 0

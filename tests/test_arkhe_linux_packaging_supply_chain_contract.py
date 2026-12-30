@@ -22,6 +22,22 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md")
+COMPANION_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-PACKAGE-REPO-CONTRACT-v0.1.md")
+
+EXPECTED_SCOPE_BOUNDARY_ROWS: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "docs/contracts/ARKHE-LINUX-PACKAGE-REPO-CONTRACT-v0.1.md",
+        "#566",
+        "Bloqueio #5",
+        "AL-I08",
+    ),
+    (
+        "docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md",
+        "#562",
+        "Bloqueios #8–#10",
+        "AL-I09",
+    ),
+)
 
 GLOBAL_ACCEPT_CRITERION = (
     "ACCEPT_ARTIFACT = SignatureValid ∧ DigestMatchesIndex ∧ FreshnessValid ∧ "
@@ -187,6 +203,56 @@ def validate_arkhe_linux_packaging_supply_chain_contract(repo_root: Path) -> Non
         if not re.search(pattern, content):
             errors.append(f"regra semântica obrigatória ausente: {label}")
 
+    # Tabela de fronteira não-sobreposta (#566 vs #562) e referência cruzada
+    try:
+        boundary_rows = _extract_marked_table_rows(content, "AL-PKG-SCOPE-BOUNDARY")
+    except ValueError as exc:
+        errors.append(str(exc))
+    else:
+        boundary_tuples = [
+            (
+                _strip_code_ticks(row[0]),
+                _strip_code_ticks(row[1]),
+                _strip_code_ticks(row[2]),
+                _strip_code_ticks(row[3]),
+            )
+            for row in boundary_rows
+            if len(row) >= 4
+        ]
+        if boundary_tuples != list(EXPECTED_SCOPE_BOUNDARY_ROWS):
+            errors.append(
+                "tabela AL-PKG-SCOPE-BOUNDARY divergente: "
+                f"esperado {list(EXPECTED_SCOPE_BOUNDARY_ROWS)}, obtido {boundary_tuples}"
+            )
+
+    companion_path = repo_root / COMPANION_CONTRACT_REL_PATH
+    if not companion_path.is_file():
+        errors.append(
+            f"contrato complementar #566 ausente: {COMPANION_CONTRACT_REL_PATH.as_posix()}"
+        )
+    else:
+        companion_content = companion_path.read_text(encoding="utf-8")
+        try:
+            comp_rows = _extract_marked_table_rows(companion_content, "AL-PKG-SCOPE-BOUNDARY")
+        except ValueError as exc:
+            errors.append(f"contrato complementar #566 sem fronteira explícita: {exc}")
+        else:
+            comp_tuples = [
+                (
+                    _strip_code_ticks(row[0]),
+                    _strip_code_ticks(row[1]),
+                    _strip_code_ticks(row[2]),
+                    _strip_code_ticks(row[3]),
+                )
+                for row in comp_rows
+                if len(row) >= 4
+            ]
+            if comp_tuples != list(EXPECTED_SCOPE_BOUNDARY_ROWS):
+                errors.append(
+                    "referência cruzada AL-PKG-SCOPE-BOUNDARY divergente em #566: "
+                    f"esperado {list(EXPECTED_SCOPE_BOUNDARY_ROWS)}, obtido {comp_tuples}"
+                )
+
     # Tabela de invariantes normativos
     try:
         inv_rows = _extract_marked_table_rows(content, "AL-INVARIANTS")
@@ -290,10 +356,15 @@ def validate_arkhe_linux_packaging_supply_chain_contract(repo_root: Path) -> Non
 
 
 def _clone_contract_to_tmp(tmp_path: Path) -> Path:
-    """Cria cópia isolada do contrato em tmp_path para testes negativos de adulteração."""
+    """Cria cópia isolada do contrato e do contrato complementar #566 em tmp_path."""
     target = tmp_path / CONTRACT_REL_PATH
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text((REPO_ROOT / CONTRACT_REL_PATH).read_text(encoding="utf-8"), encoding="utf-8")
+    companion = tmp_path / COMPANION_CONTRACT_REL_PATH
+    companion.write_text(
+        (REPO_ROOT / COMPANION_CONTRACT_REL_PATH).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
     return target
 
 
@@ -411,4 +482,16 @@ def test_fails_closed_when_verification_criterion_claims_pass(tmp_path: Path) ->
     contract_copy.write_text(tampered, encoding="utf-8")
 
     with pytest.raises(ValueError, match="AL-T001"):
+        validate_arkhe_linux_packaging_supply_chain_contract(tmp_path)
+
+
+def test_fails_closed_when_scope_boundary_table_tampered(tmp_path: Path) -> None:
+    """Adulterar a tabela de fronteira #566/#562 deve falhar imediatamente em modo fail-closed."""
+    contract_copy = _clone_contract_to_tmp(tmp_path)
+    original = contract_copy.read_text(encoding="utf-8")
+    tampered = original.replace("| `#566` |", "| `#999` |", 1)
+    assert tampered != original
+    contract_copy.write_text(tampered, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="AL-PKG-SCOPE-BOUNDARY divergente"):
         validate_arkhe_linux_packaging_supply_chain_contract(tmp_path)

@@ -18,8 +18,13 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.md")
+INVENTORY_SCHEMA_REL_PATH = Path(
+    "docs/contracts/ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1.schema.json"
+)
 
 SIBLING_DNS_CONTRACTS: tuple[tuple[str, str], ...] = (
     (
@@ -1214,6 +1219,155 @@ class TestArkheLinuxDnsHostNetworkInventory(unittest.TestCase):
             ValueError, "pid_authority_note deve ser 'PID_NOT_AUTHORITY_PROOF'"
         ):
             validate_inventory_payload(p_pid)
+
+    def _load_inventory_schema(self) -> tuple[str, dict[str, Any]]:
+        schema_path = REPO_ROOT / INVENTORY_SCHEMA_REL_PATH
+        self.assertTrue(
+            schema_path.is_file(),
+            f"schema Draft 2020-12 obrigatório ausente: {INVENTORY_SCHEMA_REL_PATH}",
+        )
+        raw_text = schema_path.read_text(encoding="utf-8")
+        self.assertTrue(raw_text.strip(), "schema Draft 2020-12 vazio")
+
+        def _no_dup_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError(f"chave JSON duplicada detectada no schema: {key!r}")
+                result[key] = value
+            return result
+
+        schema = json.loads(raw_text, object_pairs_hook=_no_dup_keys)
+        self.assertIsInstance(schema, dict)
+        return raw_text, schema
+
+    def _assert_recursive_closed_objects(self, node: Any, path: str = "$") -> None:
+        if isinstance(node, dict):
+            if node.get("type") == "object" and "properties" in node:
+                self.assertIs(
+                    node.get("additionalProperties"),
+                    False,
+                    f"objeto sem additionalProperties=false em {path}",
+                )
+            for key, value in node.items():
+                if key == "x-arkhe-contract":
+                    continue
+                self._assert_recursive_closed_objects(value, f"{path}.{key}")
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                self._assert_recursive_closed_objects(item, f"{path}[{idx}]")
+
+    def test_inventory_json_schema_draft_2020_12_is_valid_closed_and_hygienic(self) -> None:
+        raw_text, schema = self._load_inventory_schema()
+        self.assertEqual(schema.get("$schema"), "https://json-schema.org/draft/2020-12/schema")
+        self.assertEqual(
+            schema.get("$id"),
+            "urn:arkhe:os:linux:dns:host-network-inventory:json-schema:0.1.0",
+        )
+        self.assertEqual(schema.get("title"), "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1")
+        Draft202012Validator.check_schema(schema)
+        self._assert_recursive_closed_objects(schema)
+
+        fabricated_hashes = SHA256_HEX_RE.findall(raw_text)
+        self.assertEqual(
+            fabricated_hashes,
+            [],
+            f"digest SHA-256 fabricado proibido no schema: {fabricated_hashes}",
+        )
+        for label, pattern in FORBIDDEN_PT_PT_PATTERNS:
+            self.assertIsNone(
+                pattern.search(raw_text),
+                f"termo pt-PT proibido detectado no schema ({label})",
+            )
+
+        meta = schema.get("x-arkhe-contract")
+        self.assertIsInstance(meta, dict)
+        self.assertEqual(meta["contract_id"], "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-v0.1")
+        self.assertEqual(meta["schema_id"], "ARKHE-LINUX-DNS-HOST-NETWORK-INVENTORY-SCHEMA")
+        self.assertEqual(meta["status_locks"]["RUNTIME_CAPTURE"], "NOT_PERFORMED")
+        self.assertEqual(meta["status_locks"]["IMPLEMENTATION"], "NOT_AUTHORIZED")
+        self.assertEqual(meta["status_locks"]["FREEZE"], "NOT_AUTHORIZED")
+
+    def test_inventory_json_schema_validates_markdown_template_and_runtime_payload(self) -> None:
+        _, schema = self._load_inventory_schema()
+        validator = Draft202012Validator(schema)
+
+        template = validate_inventory_contract(self.contract_text)
+        template_errors = list(validator.iter_errors(template))
+        self.assertEqual(
+            template_errors,
+            [],
+            f"template Markdown DNS-HNI-SCHEMA-JSON falhou no Draft202012Validator: {template_errors}",
+        )
+
+        runtime_payload = _build_valid_runtime_ready_payload()
+        runtime_errors = list(validator.iter_errors(runtime_payload))
+        self.assertEqual(
+            runtime_errors,
+            [],
+            f"payload runtime válido falhou no Draft202012Validator: {runtime_errors}",
+        )
+
+    def test_inventory_json_schema_rejects_adversarial_mutations(self) -> None:
+        _, schema = self._load_inventory_schema()
+        validator = Draft202012Validator(schema)
+
+        def _mut_extra_root(p: dict[str, Any]) -> None:
+            p["unknown_extra"] = "bad"
+
+        def _mut_extra_listener(p: dict[str, Any]) -> None:
+            p["local_listeners"][0]["rogue_key"] = 1
+
+        def _mut_simulated_declared_real(p: dict[str, Any]) -> None:
+            p["egress_readiness"] = "EGRESS_POLICY_BLOCKED"
+            p["capture"]["capture_origin"] = "SIMULATED"
+            p["capture"]["declared_as_real"] = True
+
+        def _mut_simulated_claiming_ready(p: dict[str, Any]) -> None:
+            p["capture"]["capture_origin"] = "SIMULATED"
+            p["capture"]["declared_as_real"] = False
+            p["capture"]["collector_mode"] = "READ_ONLY_NOT_EXECUTED"
+
+        def _mut_redaction_false(p: dict[str, Any]) -> None:
+            p["capture"]["redaction_applied"] = False
+
+        def _mut_raw_mac(p: dict[str, Any]) -> None:
+            p["interfaces"][1]["mac_redacted"] = "aa:bb:cc:dd:ee:ff"
+
+        def _mut_proxy_credentials(p: dict[str, Any]) -> None:
+            p["proxies"][0]["endpoint_redacted"] = "http://admin:s3cr3t@10.0.0.2:3128"
+
+        def _mut_pid_authority_tampered(p: dict[str, Any]) -> None:
+            p["local_listeners"][0]["pid_authority_note"] = "PID_IS_AUTHORITY"
+
+        def _mut_wildcard_dns_when_ready(p: dict[str, Any]) -> None:
+            p["local_listeners"][0]["bind_scope"] = "WILDCARD"
+            p["local_listeners"][0]["bind_address"] = "0.0.0.0"
+
+        def _mut_open_blockers_when_ready(p: dict[str, Any]) -> None:
+            p["open_blockers"] = ["DNS-HNI-B01"]
+
+        cases = (
+            ("extra_root_field", _mut_extra_root),
+            ("extra_listener_field", _mut_extra_listener),
+            ("simulated_declared_real", _mut_simulated_declared_real),
+            ("simulated_claiming_ready", _mut_simulated_claiming_ready),
+            ("redaction_applied_false", _mut_redaction_false),
+            ("raw_mac_address", _mut_raw_mac),
+            ("proxy_credentials_in_url", _mut_proxy_credentials),
+            ("pid_authority_note_tampered", _mut_pid_authority_tampered),
+            ("wildcard_dns_listener_when_ready", _mut_wildcard_dns_when_ready),
+            ("open_blockers_when_ready", _mut_open_blockers_when_ready),
+        )
+        for case_name, mutator in cases:
+            with self.subTest(case=case_name):
+                candidate = _build_valid_runtime_ready_payload()
+                mutator(candidate)
+                errors = list(validator.iter_errors(candidate))
+                self.assertTrue(
+                    errors,
+                    f"Draft202012Validator deveria rejeitar mutação adversarial {case_name}",
+                )
 
 
 if __name__ == "__main__":

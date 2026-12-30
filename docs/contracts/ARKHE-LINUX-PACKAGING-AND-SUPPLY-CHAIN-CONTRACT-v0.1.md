@@ -17,6 +17,19 @@
 
 ---
 
+## 0. Fronteira Normativa Não-Sobreposta (`#566` vs `#562`)
+
+Para eliminar qualquer ambiguidade ou sobreposição de autoridade normativa entre os contratos de empacotamento Linux em `docs/contracts/`, vigora a partição disjunta abaixo:
+
+<!-- BEGIN: AL-PKG-SCOPE-BOUNDARY -->
+| Contrato Normativo | PR de Origem | Bloqueios Governados | Invariante Primário | Escopo Autoritativo Exclusivo (Sem Sobreposição) |
+| --- | --- | --- | --- | --- |
+| `docs/contracts/ARKHE-LINUX-PACKAGE-REPO-CONTRACT-v0.1.md` | `#566` | `Bloqueio #5` | `AL-I08` | Contrato autoritativo de empacotamento `.deb` (`APT/DPKG`), decomposição modular, configuração `DEB822` (`Signed-By:`), chaves de assinatura, `Valid-Until` e repositório APT `packages.arkhe.computer`. |
+| `docs/contracts/ARKHE-LINUX-PACKAGING-AND-SUPPLY-CHAIN-CONTRACT-v0.1.md` | `#562` | `Bloqueios #8–#10` | `AL-I09` | Contrato autoritativo de cadeia de suprimentos: SBOM obrigatório (`SPDX`/`CycloneDX`), proveniência assinada, build reproduzível bit-a-bit, matriz de fronteiras das 5 variantes e protocolo de homologação independente de segurança. |
+<!-- END: AL-PKG-SCOPE-BOUNDARY -->
+
+---
+
 ## 1. Propósito, Escopo e Lacuna do Empacotamento Legado
 
 Este documento estabelece o contrato normativo e *fail-closed* para o empacotamento Linux, distribuição autenticada de pacotes, cadeia de suprimentos (*supply chain*), geração de SBOM, verificação de build reproduzível, segregação das 5 variantes oficiais e homologação independente de segurança do Arkhe-OS sobre Linux.

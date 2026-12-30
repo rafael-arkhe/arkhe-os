@@ -9,7 +9,7 @@
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (conforme `ARKHE-OS-KERNEL-UNIFIED-SOURCE-TREE-v0.1`)
 > - **Princípio Epistêmico (`AOS-I20`):** provar, não prometer — nenhuma propriedade de distribuição, build, boot ou imagem ISO é promovida de especificada para implementada ou homologada sem evidência reproduzível.
-> - **Manifesto Estruturado de Referência (Fase `F0`):** `docs/contracts/arkhe-linux-baseline-status-v0.1.json`
+> - **Fonte Única Normativa (Fase `F0`):** `docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md` (sem artefato JSON auxiliar órfão)
 > - **Loop Vinculado:** `DF6bLBQPcZw`
 > - **Próximo Documento Recomendado (após fechar arquitetura e matriz de hardware):** `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1`
 > - **Travas Obrigatórias de Não-Autorização (`AL-L01..AL-L12` + travas de rascunho arquitetural):**
@@ -144,6 +144,19 @@ Toda futura composição da distribuição Arkhe Linux (`ARKHE-LINUX`) deve pert
 
 - **Android permanece como projeto de integração separado**, explicitamente **fora das 5 variantes desta distribuição** Arkhe Linux.
 - A integração com Android (AOSP 17) segue sua arquitetura e trilha contratual próprias em `docs/contracts/ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md`, sem fundir empacotamento, ciclo de boot, OTA ou políticas de distribuição entre Android e Arkhe Linux.
+
+### 3.2 Casos de Uso Normativos da Variante `ARKHE-LINUX EDGE` (Edge IoT — 4 Casos)
+
+A variante **`ARKHE-LINUX EDGE`** (`Yocto/OpenEmbedded` exclusivo, `IMAGE_BUILD=NOT_AUTHORIZED`, `HARDWARE_TARGET=NOT_SELECTED`) cobre exatamente **4 casos de uso normativos de Edge IoT**, todos subordinados aos princípios constitucionais (`Capacidade ≠ autoridade`, `Identidade ≠ privilégio`, `Execução ≠ autorização`), aos invariantes `AL-I01..AL-I12` e à independência operacional da AGI:
+
+<!-- BEGIN: AL-EDGE-IOT-CASES -->
+| ID | Caso de Uso Edge IoT | Perfil Operacional e Superfície | Controles Obrigatórios (*Fail-Closed*) | Estado Atual |
+| --- | --- | --- | --- | --- |
+| `AL-EDGE-01` | **Gateway IoT e Telemetria de Borda** | Agregação autenticada de sensores e atuadores de campo com link intermitente e recursos restritos | Egresso *default-deny*, buffering local assinado em `Arkhe Evidence`, verificação de integridade de firmware/rootfs e operação sem `AGI.go Runtime` (`AL-I01`, `AL-I08`). | `IMAGE_BUILD=NOT_AUTHORIZED` |
+| `AL-EDGE-02` | **Automação Industrial / Controlador OT** | Controle determinístico de dispositivos industriais e atuação física em ambiente crítico | Interposição integral de `Principal → Capability → Policy → ActionGate → Containment → Executor → Effect Receipt` antes de qualquer comando físico; recusa *fail-closed* sob política indisponível ou perda de integridade (`AL-I02`, `AL-I03`, `AL-I04`). | `IMAGE_BUILD=NOT_AUTHORIZED` |
+| `AL-EDGE-03` | **Appliance de Borda Desconectado (*Air-Gapped* / Campo Remoto)** | Operação contínua sem conectividade permanente à nuvem ou ao repositório central | Verificação offline de assinaturas e SBOM (`SPDX`/`CycloneDX`), atualização atômica A/B com proteção anti-downgrade, rollback automático em falha de boot e recuperação independente via `ARKHE-RECOVERY` (`AL-I08`, `AL-I09`, `AL-I10`). | `IMAGE_BUILD=NOT_AUTHORIZED` |
+| `AL-EDGE-04` | **Nó de Percepção / Inferência Embarcada Isolada** | Execução local contida de workloads analíticos ou cognitivos opcionais em dispositivos embarcados | Imagem mínima `Yocto/OpenEmbedded` com `SELinux enforcing`, `seccomp`, `Landlock` e `cgroups v2`; isolamento estrito sem privilégio implícito e manutenção integral de boot, segurança e recuperação caso o workload seja colocado em quarentena (`AL-I01`, `AL-I04`, `AL-I07`). | `IMAGE_BUILD=NOT_AUTHORIZED` |
+<!-- END: AL-EDGE-IOT-CASES -->
 
 ---
 
@@ -304,7 +317,7 @@ Enquanto qualquer um dos **10 bloqueios explícitos** abaixo permanecer aberto (
 
 ## 11. Reconciliação Documental Obrigatória (`RFC-0001`, `PC_INSTALLATION.md` e Auditoria Baseline `rafael-arkhe/arkhe-os@be35fb4`)
 
-A auditoria baseline registrada em `rafael-arkhe/arkhe-os@be35fb4` (e refletida no manifesto auxiliar `docs/contracts/arkhe-linux-baseline-status-v0.1.json`) identificou duas divergências documentais que ficam formalmente reconciliadas por este contrato sem flexibilizar nenhuma trava de não-autorização:
+A auditoria baseline registrada em `rafael-arkhe/arkhe-os@be35fb4` identificou duas divergências documentais que ficam formalmente reconciliadas por este contrato sem flexibilizar nenhuma trava de não-autorização:
 
 1. **Superação de `docs/rfcs/RFC-0001-ArkheOS-Distro.md`:** o documento `RFC-0001-ArkheOS-Distro.md` passa a ser tratado como **rascunho histórico superado** por `docs/contracts/ARKHE-LINUX-DISTRIBUTION-ARCHITECTURE-v0.1.md`. Suas escolhas preliminares (incluindo a adoção de `Debian 13 (Trixie)` em `ADR-0003`, o cronograma de ISO bootável, o perfil federado `Bridge` e a denominação divergente de camadas de kernel frente a `ARKHE-OS / LINUX-KERNEL-SUBSTRATE`) **não** constituem decisão congelada nem autorização de implementação (`AL-I09`, `BASE_DISTRIBUTION=PROPOSED`, `KERNEL_BASELINE=NOT_FROZEN`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`).
 2. **Correção Epistêmica da Seção 3 de `docs/PC_INSTALLATION.md` frente a `crates/arkhe-iso/src/builder.rs`:** conforme verificado diretamente em `crates/arkhe-iso/src/builder.rs`, `IsoBuilder::build()` grava apenas um **volume ISO 9660 mínimo não-bootável** (21 setores com PVD, terminador, diretório raiz e tabelas de caminho, sem bootloader Limine/GRUB, sem kernel, sem initramfs e sem rootfs). Portanto, a Seção 3 de `docs/PC_INSTALLATION.md` explicita que `arkhe-iso` gera um volume ISO 9660 **não-bootável** e que `BUILD_PIPELINE=NOT_IMPLEMENTED`, `BOOT_CHAIN=NOT_IMPLEMENTED`, `BOOTABLE_ISO=NOT_IMPLEMENTED` e `IMPLEMENTATION=NOT_AUTHORIZED` permanecem vigentes (`AL-I11`).

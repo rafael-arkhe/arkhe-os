@@ -3189,3 +3189,472 @@ fn test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard() {
         "adulteração de 1 byte no golden vector 117B ARKHEIPC deve falhar fechado"
     );
 }
+
+const REQUIRED_POLYGLOT_LANGUAGES: &[&str] = &[
+    "LANG-001", "LANG-002", "LANG-003", "LANG-004", "LANG-005", "LANG-006", "LANG-007", "LANG-008",
+    "LANG-009", "LANG-010", "LANG-011", "LANG-012", "LANG-013", "LANG-014", "LANG-015",
+];
+
+const REQUIRED_POLYGLOT_LANG_INVARIANTS: &[&str] = &[
+    "LANG-I01", "LANG-I02", "LANG-I03", "LANG-I04", "LANG-I05", "LANG-I06", "LANG-I07", "LANG-I08",
+    "LANG-I09", "LANG-I10", "LANG-I11", "LANG-I12",
+];
+
+const REQUIRED_POLYGLOT_IPC_INVARIANTS: &[&str] = &[
+    "POLY-IPC-I01",
+    "POLY-IPC-I02",
+    "POLY-IPC-I03",
+    "POLY-IPC-I04",
+    "POLY-IPC-I05",
+    "POLY-IPC-I06",
+    "POLY-IPC-I07",
+    "POLY-IPC-I08",
+    "POLY-IPC-I09",
+    "POLY-IPC-I10",
+    "POLY-IPC-I11",
+    "POLY-IPC-I12",
+];
+
+const REQUIRED_POLYGLOT_APL_BLOCKERS: &[&str] = &[
+    "APL-B01", "APL-B02", "APL-B03", "APL-B04", "APL-B05", "APL-B06", "APL-B07", "APL-B08",
+    "APL-B09", "APL-B10", "APL-B11", "APL-B12", "APL-B13", "APL-B14", "APL-B15",
+];
+
+const REQUIRED_POLYGLOT_IPC_BLOCKERS: &[&str] = &[
+    "IPC-B01", "IPC-B02", "IPC-B03", "IPC-B04", "IPC-B05", "IPC-B06", "IPC-B07", "IPC-B08",
+    "IPC-B09", "IPC-B10", "IPC-B11", "IPC-B12", "IPC-B13", "IPC-B14", "IPC-B15",
+];
+
+const REQUIRED_POLYGLOT_APL_CONTRACTS: &[&str] = &[
+    "APL-C01", "APL-C02", "APL-C03", "APL-C04", "APL-C05", "APL-C06", "APL-C07", "APL-C08",
+    "APL-C09", "APL-C10", "APL-C11", "APL-C12", "APL-C13", "APL-C14", "APL-C15", "APL-C16",
+    "APL-C17", "APL-C18",
+];
+
+const REQUIRED_POLYGLOT_RECONCILED_TARGETS: &[&str] = &[
+    "AOS-AUTH-001",
+    "AOS-EFFECT-001",
+    "AOS-RECOVERY-001",
+    "AOS-IDENTITY-BINDING-001",
+    "AOS-RESOURCE-001",
+    "AOS-COMMUNICATION-001",
+    "AOS-EVENT-001",
+    "AOS-PROVENANCE-001",
+    "AOS-INTENT-001",
+    "AOS-UCF-ADAPTER-MANIFEST-v0.2",
+    "AGI-GO-RESOURCE-GOVERNANCE-001",
+];
+
+fn validate_polyglot_f0_reconciliation_doc(content: &str) -> Result<(), String> {
+    for required_marker in [
+        "ARKHE-POLYGLOT-RECONCILIATION-v0.1",
+        "SPECIFIED_DRAFT",
+        "BASELINE_PRESERVED",
+        "IMPLEMENTATION = NOT_AUTHORIZED",
+        "FREEZE = NOT_AUTHORIZED",
+        "ARKHEIPC",
+        "FRAME_DIGEST",
+        "SHA-256",
+        "84 bytes",
+    ] {
+        if !content.contains(required_marker) {
+            return Err(format!(
+                "documento de reconciliação poliglota F0 ausente do marcador obrigatório '{required_marker}'"
+            ));
+        }
+    }
+
+    for (idx, line) in content.lines().enumerate() {
+        let lower = line.to_lowercase();
+        let claims_forbidden_auth = line.contains("IMPLEMENTATION_AUTHORIZED")
+            || line.contains("FREEZE_AUTHORIZED")
+            || line.contains("IMPLEMENTATION = AUTHORIZED")
+            || line.contains("FREEZE = AUTHORIZED");
+        if !claims_forbidden_auth {
+            continue;
+        }
+        if is_epistemic_prohibition_clause(&lower) || has_explicit_terminology_negation(&lower) {
+            continue;
+        }
+        return Err(format!(
+            "violação epistêmica F0 na linha {}: promoção indevida de IMPLEMENTATION/FREEZE sem negação explícita: {}",
+            idx + 1,
+            line.trim()
+        ));
+    }
+
+    Ok(())
+}
+
+fn valid_polyglot_f0_frame_payload() -> Value {
+    json!({
+        "schema_version": "arkhe.polyglot.interop.f0.v0.1",
+        "contract_id": "ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1",
+        "phase": "F0",
+        "language_profile_id": "LANG-001",
+        "apl_contract_id": "APL-C06",
+        "arkheipc_header": {
+            "magic": "ARKHEIPC",
+            "protocol_version": 1,
+            "header_bytes": 84,
+            "payload_length": 4096,
+            "extension_count": 2,
+            "causal_parent_count": 4,
+            "encoding_profile": "AOS-CBOR-C14N-1"
+        },
+        "limits": {
+            "nesting_depth": 8,
+            "max_frame_payload_bytes": 16_777_216,
+            "max_nesting_depth": 32,
+            "max_extensions": 32,
+            "max_causal_parents": 256
+        },
+        "frame_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "implementation_status": "NOT_AUTHORIZED",
+        "freeze_status": "NOT_AUTHORIZED"
+    })
+}
+
+/// Valida o baseline normativo da Fase F0 de interoperabilidade poliglota (`ARKHEIPC`),
+/// garantindo cobertura 1-para-1 de `APL-C01..C18`, integridade referencial para os schemas
+/// existentes em `docs/contracts/`, cabeçalho fixo `ARKHEIPC` de 84 bytes com `FRAME_DIGEST`
+/// SHA-256, limites `16 MiB / 32 / 32 / 256` e travas estritas `IMPLEMENTATION = NOT_AUTHORIZED`
+/// e `FREEZE = NOT_AUTHORIZED`.
+#[test]
+fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
+    let root = repo_root();
+    let contract_rel = "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json";
+    let reconciliation_rel = "docs/contracts/ARKHE-POLYGLOT-RECONCILIATION-v0.1.md";
+
+    let schema = load_contract_schema(contract_rel);
+    let reconciliation_md = fs::read_to_string(root.join(reconciliation_rel)).unwrap_or_else(|e| {
+        panic!("documento normativo obrigatório '{reconciliation_rel}' ausente: {e}")
+    });
+
+    // 1. JSON Schema Draft 2020-12 e fechamento recursivo fail-closed.
+    assert_eq!(
+        schema.get("$schema").and_then(Value::as_str),
+        Some(JSON_SCHEMA_DRAFT_2020_12),
+        "contrato poliglota F0 deve declarar JSON Schema Draft 2020-12"
+    );
+    assert_eq!(
+        schema.get("$id").and_then(Value::as_str),
+        Some(
+            "https://arkhe.computer/schemas/aos/v1/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json"
+        ),
+        "contrato poliglota F0 deve declarar $id canônico"
+    );
+    assert_all_object_nodes_closed(&schema, "ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1");
+
+    let manifest = schema
+        .get("x-aos-contract")
+        .expect("x-aos-contract obrigatório no contrato poliglota F0");
+
+    // 2. Travas epistêmicas estritas da Fase F0.
+    assert_eq!(manifest["phase"].as_str(), Some("F0"));
+    assert_eq!(
+        manifest["epistemic_status"].as_str(),
+        Some("SPECIFIED_DRAFT")
+    );
+    assert_eq!(
+        manifest["governance_locks"]["implementation_status"].as_str(),
+        Some("NOT_AUTHORIZED"),
+        "Fase F0 deve preservar IMPLEMENTATION = NOT_AUTHORIZED"
+    );
+    assert_eq!(
+        manifest["governance_locks"]["freeze_status"].as_str(),
+        Some("NOT_AUTHORIZED"),
+        "Fase F0 deve preservar FREEZE = NOT_AUTHORIZED"
+    );
+    assert_eq!(
+        manifest["governance_locks"]["implementation_marker"].as_str(),
+        Some("IMPLEMENTATION = NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        manifest["governance_locks"]["freeze_marker"].as_str(),
+        Some("FREEZE = NOT_AUTHORIZED")
+    );
+    assert_eq!(
+        manifest["governance_locks"]["baseline_policy"].as_str(),
+        Some("BASELINE_PRESERVED")
+    );
+
+    validate_polyglot_f0_reconciliation_doc(&reconciliation_md)
+        .expect("documento de reconciliação F0 deve cumprir a disciplina epistêmica");
+
+    // 3. Cobertura exata dos conjuntos normativos LANG-001..015, LANG-I01..I12,
+    //    POLY-IPC-I01..I12, APL-B01..B15 e IPC-B01..B15.
+    let extract_ids = |field: &str| -> Vec<&str> {
+        manifest[field]
+            .as_array()
+            .unwrap_or_else(|| panic!("manifesto F0 deve declarar array '{field}'"))
+            .iter()
+            .map(|entry| {
+                entry["id"]
+                    .as_str()
+                    .unwrap_or_else(|| panic!("entrada sem campo 'id' em '{field}'"))
+            })
+            .collect()
+    };
+
+    validate_id_coverage(
+        "language_profiles",
+        REQUIRED_POLYGLOT_LANGUAGES,
+        &extract_ids("language_profiles"),
+    )
+    .expect("LANG-001..LANG-015 devem estar completos e sem duplicatas");
+    validate_id_coverage(
+        "language_invariants",
+        REQUIRED_POLYGLOT_LANG_INVARIANTS,
+        &extract_ids("language_invariants"),
+    )
+    .expect("LANG-I01..LANG-I12 devem estar completos e sem duplicatas");
+    validate_id_coverage(
+        "poly_ipc_invariants",
+        REQUIRED_POLYGLOT_IPC_INVARIANTS,
+        &extract_ids("poly_ipc_invariants"),
+    )
+    .expect("POLY-IPC-I01..POLY-IPC-I12 devem estar completos e sem duplicatas");
+    validate_id_coverage(
+        "apl_blockers",
+        REQUIRED_POLYGLOT_APL_BLOCKERS,
+        &extract_ids("apl_blockers"),
+    )
+    .expect("APL-B01..APL-B15 devem estar completos e sem duplicatas");
+    validate_id_coverage(
+        "ipc_blockers",
+        REQUIRED_POLYGLOT_IPC_BLOCKERS,
+        &extract_ids("ipc_blockers"),
+    )
+    .expect("IPC-B01..IPC-B15 devem estar completos e sem duplicatas");
+
+    for field in ["apl_blockers", "ipc_blockers"] {
+        for blocker in manifest[field].as_array().expect("array de bloqueios") {
+            assert_eq!(
+                blocker["status"].as_str(),
+                Some("OPEN_BLOCKING"),
+                "bloqueio {} em {field} deve permanecer OPEN_BLOCKING na Fase F0",
+                blocker["id"]
+            );
+        }
+    }
+
+    // 4. Especificação binária ARKHEIPC: cabeçalho fixo exatamente 84 bytes + FRAME_DIGEST SHA-256 + limites.
+    let ipc = &manifest["arkheipc_binary_spec"];
+    assert_eq!(ipc["protocol_name"].as_str(), Some("ARKHEIPC"));
+    assert_eq!(ipc["magic_ascii"].as_str(), Some("ARKHEIPC"));
+    assert_eq!(ipc["endianness"].as_str(), Some("BIG_ENDIAN"));
+    assert_eq!(
+        ipc["header_bytes"].as_u64(),
+        Some(84),
+        "cabeçalho fixo ARKHEIPC deve ter exatamente 84 bytes"
+    );
+
+    let header_fields = ipc["header_fields"]
+        .as_array()
+        .expect("arkheipc_binary_spec.header_fields deve ser array");
+    let mut expected_offset = 0u64;
+    let mut total_header_bytes = 0u64;
+    for field in header_fields {
+        let name = field["name"].as_str().expect("nome do campo de cabeçalho");
+        let offset = field["offset"]
+            .as_u64()
+            .expect("offset numérico do campo de cabeçalho");
+        let size = field["size_bytes"]
+            .as_u64()
+            .expect("size_bytes numérico do campo de cabeçalho");
+        assert_eq!(
+            offset, expected_offset,
+            "campo ARKHEIPC '{name}' deve iniciar no offset contíguo {expected_offset} (obtido {offset})"
+        );
+        expected_offset += size;
+        total_header_bytes += size;
+    }
+    assert_eq!(
+        total_header_bytes, 84,
+        "soma dos campos do cabeçalho binário ARKHEIPC deve ser exatamente 84 bytes"
+    );
+
+    assert_eq!(ipc["frame_digest"]["name"].as_str(), Some("FRAME_DIGEST"));
+    assert_eq!(ipc["frame_digest"]["algorithm"].as_str(), Some("SHA-256"));
+    assert_eq!(ipc["frame_digest"]["digest_bytes"].as_u64(), Some(32));
+    assert_eq!(
+        ipc["frame_digest"]["verified_before_dispatch"].as_bool(),
+        Some(true)
+    );
+
+    assert_eq!(
+        ipc["limits"]["max_frame_payload_bytes"].as_u64(),
+        Some(16_777_216),
+        "teto de payload ARKHEIPC deve ser 16 MiB (16777216 bytes)"
+    );
+    assert_eq!(ipc["limits"]["max_nesting_depth"].as_u64(), Some(32));
+    assert_eq!(ipc["limits"]["max_extensions"].as_u64(), Some(32));
+    assert_eq!(ipc["limits"]["max_causal_parents"].as_u64(), Some(256));
+
+    // 5. Reconciliação 1-para-1 APL-C01..C18 e integridade referencial para docs/contracts/*.schema.json.
+    let matrix = manifest["reconciliation_matrix"]
+        .as_array()
+        .expect("reconciliation_matrix deve ser array");
+    let apl_ids: Vec<&str> = matrix
+        .iter()
+        .map(|entry| {
+            entry["apl_contract_id"]
+                .as_str()
+                .expect("apl_contract_id obrigatório")
+        })
+        .collect();
+    validate_id_coverage(
+        "reconciliation_matrix",
+        REQUIRED_POLYGLOT_APL_CONTRACTS,
+        &apl_ids,
+    )
+    .expect("os 18 contratos APL-C01..APL-C18 devem existir sem duplicatas");
+
+    let mut mapped_targets = BTreeSet::new();
+    let mut mapped_paths = BTreeSet::new();
+    for entry in matrix {
+        let apl_id = entry["apl_contract_id"].as_str().expect("apl_contract_id");
+        let target_id = entry["target_contract_id"]
+            .as_str()
+            .expect("target_contract_id");
+        let target_path = entry["target_schema_path"]
+            .as_str()
+            .expect("target_schema_path");
+        let declared_schema_id = entry["target_schema_id"]
+            .as_str()
+            .expect("target_schema_id");
+
+        assert!(
+            target_path.starts_with("docs/contracts/") && target_path.ends_with(".schema.json"),
+            "{apl_id}: target_schema_path '{target_path}' deve apontar para schema existente em docs/contracts/"
+        );
+        assert!(
+            mapped_targets.insert(target_id),
+            "{apl_id}: mapeamento duplicado para '{target_id}' quebra bijeção 1-para-1"
+        );
+        assert!(
+            mapped_paths.insert(target_path),
+            "{apl_id}: caminho duplicado '{target_path}' quebra bijeção 1-para-1"
+        );
+        assert_eq!(
+            entry["reconciliation_mode"].as_str(),
+            Some("REUSE_BY_IMMUTABLE_REFERENCE"),
+            "{apl_id} deve reutilizar o contrato canônico por referência imutável"
+        );
+        assert_eq!(
+            entry["baseline_mutation_permitted"].as_bool(),
+            Some(false),
+            "{apl_id} não pode mutar o baseline existente"
+        );
+
+        let target_schema = load_contract_schema(target_path);
+        assert_eq!(
+            target_schema.get("$id").and_then(Value::as_str),
+            Some(declared_schema_id),
+            "{apl_id}: $id divergente para '{target_path}'"
+        );
+
+        assert!(
+            reconciliation_md.contains(apl_id)
+                && reconciliation_md.contains(target_id)
+                && reconciliation_md.contains(target_path),
+            "ARKHE-POLYGLOT-RECONCILIATION-v0.1.md deve mapear {apl_id} -> {target_id} ({target_path})"
+        );
+    }
+
+    for required_target in REQUIRED_POLYGLOT_RECONCILED_TARGETS {
+        assert!(
+            mapped_targets.contains(required_target),
+            "contrato canônico obrigatório '{required_target}' ausente da matriz APL-C01..C18"
+        );
+    }
+
+    // 6. Validação de payload positivo e casos negativos fail-closed contra o JSON Schema F0.
+    let valid_frame = valid_polyglot_f0_frame_payload();
+    validate_against_schema(&schema, &valid_frame, "ARKHE-POLYGLOT-F0:valid")
+        .expect("descritor de quadro ARKHEIPC F0 válido deve passar no schema");
+
+    let mut bad_header_size = valid_polyglot_f0_frame_payload();
+    bad_header_size["arkheipc_header"]["header_bytes"] = json!(80);
+    assert!(
+        validate_against_schema(&schema, &bad_header_size, "ARKHE-POLYGLOT-F0:bad_header_80")
+            .is_err(),
+        "cabeçalho ARKHEIPC != 84 bytes deve falhar fechado"
+    );
+
+    let mut oversized_payload = valid_polyglot_f0_frame_payload();
+    oversized_payload["arkheipc_header"]["payload_length"] = json!(16_777_217);
+    assert!(
+        validate_against_schema(
+            &schema,
+            &oversized_payload,
+            "ARKHE-POLYGLOT-F0:payload_over_16mib",
+        )
+        .is_err(),
+        "payload acima de 16 MiB deve falhar fechado"
+    );
+
+    let mut excessive_depth = valid_polyglot_f0_frame_payload();
+    excessive_depth["limits"]["nesting_depth"] = json!(33);
+    assert!(
+        validate_against_schema(&schema, &excessive_depth, "ARKHE-POLYGLOT-F0:depth_33").is_err(),
+        "profundidade acima de 32 deve falhar fechado"
+    );
+
+    let mut excessive_extensions = valid_polyglot_f0_frame_payload();
+    excessive_extensions["arkheipc_header"]["extension_count"] = json!(33);
+    assert!(
+        validate_against_schema(&schema, &excessive_extensions, "ARKHE-POLYGLOT-F0:ext_33")
+            .is_err(),
+        "mais de 32 extensões deve falhar fechado"
+    );
+
+    let mut excessive_parents = valid_polyglot_f0_frame_payload();
+    excessive_parents["arkheipc_header"]["causal_parent_count"] = json!(257);
+    assert!(
+        validate_against_schema(&schema, &excessive_parents, "ARKHE-POLYGLOT-F0:parents_257")
+            .is_err(),
+        "mais de 256 pais causais deve falhar fechado"
+    );
+
+    let mut forged_impl_auth = valid_polyglot_f0_frame_payload();
+    forged_impl_auth["implementation_status"] = json!("AUTHORIZED");
+    assert!(
+        validate_against_schema(&schema, &forged_impl_auth, "ARKHE-POLYGLOT-F0:impl_auth").is_err(),
+        "IMPLEMENTATION = AUTHORIZED deve ser rejeitado em modo fail-closed na Fase F0"
+    );
+
+    let mut forged_freeze_auth = valid_polyglot_f0_frame_payload();
+    forged_freeze_auth["freeze_status"] = json!("AUTHORIZED");
+    assert!(
+        validate_against_schema(
+            &schema,
+            &forged_freeze_auth,
+            "ARKHE-POLYGLOT-F0:freeze_auth"
+        )
+        .is_err(),
+        "FREEZE = AUTHORIZED deve ser rejeitado em modo fail-closed na Fase F0"
+    );
+
+    let mut unknown_field = valid_polyglot_f0_frame_payload();
+    unknown_field["unexpected_extension"] = json!(true);
+    assert!(
+        validate_against_schema(&schema, &unknown_field, "ARKHE-POLYGLOT-F0:unknown_field")
+            .is_err(),
+        "campo desconhecido deve ser rejeitado por additionalProperties: false"
+    );
+
+    let forged_doc_impl =
+        format!("{reconciliation_md}\n- Implementação: `IMPLEMENTATION = AUTHORIZED`\n");
+    assert!(
+        validate_polyglot_f0_reconciliation_doc(&forged_doc_impl).is_err(),
+        "documento F0 com IMPLEMENTATION = AUTHORIZED sem negação deve falhar fechado"
+    );
+
+    let forged_doc_freeze = format!("{reconciliation_md}\n- Freeze: `FREEZE = AUTHORIZED`\n");
+    assert!(
+        validate_polyglot_f0_reconciliation_doc(&forged_doc_freeze).is_err(),
+        "documento F0 com FREEZE = AUTHORIZED sem negação deve falhar fechado"
+    );
+}

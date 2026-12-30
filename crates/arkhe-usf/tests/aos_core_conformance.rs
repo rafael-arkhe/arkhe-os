@@ -17,10 +17,17 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use arkhe_usf::canonical::sha256_digest;
+use arkhe_usf::contracts::{
+    compute_aos_intent_k_idem, AosIntentV04, CausalFrontierRef, CausalOrderBasis,
+    CausalProofHlcV01, CrossPlaneDispatchGuard, IdentityBindingRecordV04, IdentityBindingScopeKind,
+    IdentityBindingVerificationState, IntentOutboxStatus, SCHEMA_AOS_INTENT_V04,
+    SCHEMA_CAUSAL_PROOF_HLC_V01, SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1, SCHEMA_IDENTITY_BINDING_V04,
+    USF_FREEZE_GATE_CODE,
+};
 use arkhe_usf::execution_broker::{
-    compute_capability_digest, compute_delegation_chain_digest, AosDispatchRequest,
-    ArkheCapability, DeterministicClock, ExecutionBroker, ProcessStartIdentity,
-    AOS_AUTH_001_INTENT_TRANSITION,
+    compute_arguments_digest, compute_capability_digest, compute_delegation_chain_digest,
+    sign_approval_reference, AosDispatchRequest, ArkheCapability, DeterministicClock,
+    ExecutionBroker, ProcessStartIdentity, AOS_AUTH_001_INTENT_TRANSITION,
 };
 use ed25519_dalek::SigningKey;
 use serde_json::json;
@@ -148,13 +155,16 @@ impl MaxUsesReservationContract for BrokerMaxUsesHarness {
     ) -> MaxUsesReservationReport {
         let clock = Arc::new(DeterministicClock::new(10_000));
         let broker_key = SigningKey::from_bytes(&[0x42; 32]);
-        let broker = Arc::new(ExecutionBroker::with_signing_key(
+        let approver_key = SigningKey::from_bytes(&[0x43; 32]);
+        let mut broker = ExecutionBroker::with_signing_key(
             "broker.aos.g0.cp_b07",
             "broker-ed25519-g0",
             broker_key,
             5,
             clock,
-        ));
+        );
+        broker.register_approver_key("approver-cp-b07-k01", approver_key.verifying_key());
+        let broker = Arc::new(broker);
 
         let mut cap = ArkheCapability {
             capability_id: "cap-cp-b07-atomic".to_string(),
@@ -192,20 +202,33 @@ impl MaxUsesReservationContract for BrokerMaxUsesHarness {
             binary_hash: sha256_digest(b"/opt/arkhe/bin/aos-worker"),
         };
         let args = json!({"op": "ledger_append", "seq": 1});
+        let args_digest = compute_arguments_digest(&args).expect("digest canônico dos argumentos");
 
         let mut jobs = Vec::with_capacity(contending_threads);
         for idx in 0..contending_threads {
+            let req_id = format!("req-cp-b07-{idx:03}");
+            let approval = sign_approval_reference(
+                &req_id,
+                &args_digest,
+                "effect:ledger-write",
+                "commit",
+                60_000_000_000,
+                "human.approver.cp_b07",
+                "approver-cp-b07-k01",
+                &approver_key,
+            )
+            .expect("assinar approval CP-B07");
             let decision = broker
                 .issue_auth_decision(
                     "cap-cp-b07-atomic",
                     format!("dec-cp-b07-{idx:03}"),
-                    format!("req-cp-b07-{idx:03}"),
+                    req_id,
                     "commit",
                     &args,
                     format!("nonce-cp-b07-{idx:06}"),
                     proc_id.clone(),
-                    false,
-                    None,
+                    true,
+                    Some(approval),
                 )
                 .expect("emitir decisão concorrente CP-B07");
             let dispatch = AosDispatchRequest {
@@ -222,24 +245,98 @@ impl MaxUsesReservationContract for BrokerMaxUsesHarness {
                 process_start_identity: decision.process_start_identity.clone(),
                 approval_reference: decision.approval_reference.clone(),
             };
-            jobs.push((decision, dispatch));
+            let binding_id = format!("bind-cp-b07-{idx:03}");
+            let proof_id = format!("proof-cp-b07-{idx:03}");
+            let intent_id = format!("intent-cp-b07-{idx:03}");
+            let lineage_id = "lineage:aos:cp-b07";
+            let destination_id = "dest:aos:ledger-write";
+            let k_idem_digest = compute_aos_intent_k_idem(
+                &intent_id,
+                lineage_id,
+                "effect:ledger-write",
+                "commit",
+                destination_id,
+            )
+            .expect("derivação determinística de K_idem CP-B07");
+            let guard = CrossPlaneDispatchGuard {
+                schema_version: SCHEMA_CROSS_PLANE_DISPATCH_GUARD_V1.to_string(),
+                freeze_gate: USF_FREEZE_GATE_CODE.to_string(),
+                require_human_boundary: true,
+                identity_binding: IdentityBindingRecordV04 {
+                    schema_version: SCHEMA_IDENTITY_BINDING_V04.to_string(),
+                    binding_id: binding_id.clone(),
+                    canonical_agent_id: "subject.worker.cp_b07".to_string(),
+                    protocol_identity: "spiffe://arkhe.g0/ns/conformance/sa/worker".to_string(),
+                    trust_domain: "arkhe.g0".to_string(),
+                    scope_kind: IdentityBindingScopeKind::Scoped,
+                    scope_id: "scope:aos:cp-b07".to_string(),
+                    allowed_target_resources: vec!["effect:ledger-write".to_string()],
+                    verification_state: IdentityBindingVerificationState::VerifiedInScope,
+                    grants_arkhe_authority: false,
+                    key_possession_proof_ref: "proof:ed25519:pop-cp-b07".to_string(),
+                    binding_revocation_epoch: 5,
+                    issued_at_utc: "2026-12-29T00:00:00Z".to_string(),
+                    expires_at_utc: "2027-01-01T00:00:00Z".to_string(),
+                },
+                causal_proof: CausalProofHlcV01 {
+                    schema_version: SCHEMA_CAUSAL_PROOF_HLC_V01.to_string(),
+                    proof_id: proof_id.clone(),
+                    event_ref: format!("evt-cp-b07-{idx:03}"),
+                    consistency_domain: format!("domain.cp-b07.worker.{idx:03}"),
+                    hlc_physical_component: 10_000,
+                    hlc_logical_component: 1,
+                    hlc_node_id: "node-cp-b07-01".to_string(),
+                    max_physical_drift_ms: 500,
+                    causal_parent_event_ids: vec!["evt-cp-b07-root".to_string()],
+                    causal_frontier_ref: CausalFrontierRef {
+                        frontier_id: "frontier-cp-b07-01".to_string(),
+                        frontier_digest: sha256_digest(b"frontier-cp-b07-state"),
+                        replica_count: 3,
+                    },
+                    causal_order_basis: CausalOrderBasis::HlcAndParents,
+                    trace_correlation_implies_causal_order: false,
+                },
+                intent: AosIntentV04 {
+                    schema_version: SCHEMA_AOS_INTENT_V04.to_string(),
+                    intent_id,
+                    lineage_id: lineage_id.to_string(),
+                    target_resource: "effect:ledger-write".to_string(),
+                    action: "commit".to_string(),
+                    destination_id: destination_id.to_string(),
+                    k_idem_digest,
+                    generation_epoch: 1,
+                    fencing_token_id: "fence-cp-b07-gen-1".to_string(),
+                    outbox_status: IntentOutboxStatus::HandoffReady,
+                    durable_fsync_confirmed: true,
+                    identity_binding_ref: binding_id,
+                    causality_proof_ref: proof_id,
+                    redefines_effect_states: false,
+                },
+            };
+            jobs.push((decision, dispatch, guard));
         }
 
         let barrier = Arc::new(Barrier::new(contending_threads));
         let executed = Arc::new(AtomicUsize::new(0));
         let mut handles = Vec::with_capacity(contending_threads);
 
-        for (decision, dispatch) in jobs {
+        for (decision, dispatch, guard) in jobs {
             let broker_ref = Arc::clone(&broker);
             let barrier_ref = Arc::clone(&barrier);
             let proc_ref = proc_id.clone();
             let exec_ref = Arc::clone(&executed);
             handles.push(thread::spawn(move || {
                 barrier_ref.wait();
-                broker_ref.dispatch_authorized(&decision, &dispatch, &proc_ref, || {
-                    exec_ref.fetch_add(1, Ordering::SeqCst);
-                    Ok(b"dispatched".to_vec())
-                })
+                broker_ref.dispatch_external_effect_guarded(
+                    &decision,
+                    &dispatch,
+                    &proc_ref,
+                    Some(&guard),
+                    || {
+                        exec_ref.fetch_add(1, Ordering::SeqCst);
+                        Ok(b"dispatched".to_vec())
+                    },
+                )
             }));
         }
 

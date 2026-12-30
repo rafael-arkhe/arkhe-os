@@ -37,7 +37,19 @@ from urllib.parse import parse_qsl, urlparse
 JUNO_CONTRACT_ID: str = "AOS-JUNO-ENDPOINT-CONFORMANCE-v0.1"
 WSS_CONTRACT_ID: str = "AOS-WSS-ENDPOINT-CONFORMANCE-v0.1"
 REGISTRY_CONTRACT_ID: str = "AOS-WSS-ENDPOINT-REGISTRY-v0.1"
+AUTH_CONTRACT_ID: str = "AOS-AUTH-001"
 EFFECT_CONTRACT_ID: str = "AOS-EFFECT-001"
+RECOVERY_CONTRACT_ID: str = "AOS-RECOVERY-001"
+
+AOS_CBOR_PROFILE: str = "AOS-CBOR-C14N-1"
+AOS_AUTH_EXTERNAL_AAD: bytes = b"ARKHE-AOS-AUTH-001-v1"
+REVOKED_LEGACY_EXTERNAL_AAD: bytes = b"AOS-AUTH-001/v1"
+AOS_CAPABILITY_CONTENT_TYPE: str = "application/aos-capability+cbor"
+COSE_ALG_EDDSA: int = -8
+DEFAULT_MAX_WSS_FRAME_BYTES: int = 65_536
+STRICT_WSS_TLS_VERSIONS: frozenset[str] = frozenset({"TLSv1.3"})
+CANONICAL_VECTORS_REL_PATH: Path = Path("docs/contracts/vectors/aos-cp-vectors-v0.1.json")
+CANONICAL_WSS_REGISTRY_REL_PATH: Path = Path("docs/contracts/AOS-WSS-ENDPOINT-REGISTRY-v0.1.json")
 
 AUTHORITY_PLANE: bool = False
 IMPLEMENTATION_STATUS: str = "NOT_AUTHORIZED"
@@ -79,6 +91,17 @@ WSS_INVARIANTS: dict[str, str] = {
     "WSS-I10": "Respeito rigoroso a limites de taxa por rede (Osmosis >= 250ms, <= 5 req/s).",
     "WSS-I11": "Validação de chain_id e altura de bloco contra consenso cross-provider.",
     "WSS-I12": "Evidência de conformidade selada por timestamp UTC e manifesto sha256sums.txt.",
+}
+
+WSS_INT_INVARIANTS: dict[str, str] = {
+    "WSS-INT-I01": "Sessões wss:// ou WS-Security nunca substituem aos-cose-sign1 (AOS-AUTH-001, Ed25519 puro, AAD ARKHE-AOS-AUTH-001-v1).",
+    "WSS-INT-I02": "Proibida tradução de capability Arkhe em SAML/UsernameToken ou promoção de SAML/UsernameToken a capability.",
+    "WSS-INT-I03": "Proteção contra replay de nonce, monotonic_deadline_ns e monotonicidade de RevocationState (revocation_epoch, sequence).",
+    "WSS-INT-I04": "Proibida promoção ACKNOWLEDGED -> COMPLETED via WSS ACK / HTTP 200 / gRPC OK; exige C1-C11.",
+    "WSS-INT-I05": "Preservação estrita de UNCONFIRMED sob queda de socket, reset TLS ou timeout até prova F1-F7 ou C1-C11.",
+    "WSS-INT-I06": "Reconexão e failover sem reenvio cego em efeitos NON_IDEMPOTENT (algoritmo R0-R8 com idempotency-scope completo).",
+    "WSS-INT-I07": "Alinhamento com AOS-JUNO-ENDPOINT-CONFORMANCE-v0.1 (juno-1, JNO-WSS-001, 32 registros e comparação independente).",
+    "WSS-INT-I08": "Bloqueio de dependências Cargo de transporte até o Gate G0 enquanto IMPLEMENTATION=NOT_AUTHORIZED.",
 }
 
 READ_ONLY_TEST_MATRIX: dict[str, tuple[str, ...]] = {
@@ -127,6 +150,21 @@ class RateLimitViolationError(ConformanceContractError):
 
 class ManifestIntegrityError(ConformanceContractError):
     """Violação de JNO-I04 / WSS-I12 (falha na integridade do manifesto sha256sums.txt)."""
+
+
+class LayerCRejectionError(ConformanceContractError):
+    """Rejeição fail-closed da Camada C (AOS-WSS-ENDPOINT-CONFORMANCE-v0.1)."""
+
+    def __init__(self, invariant_id: str, error_code: str, message: str) -> None:
+        self.error_code = error_code
+        super().__init__(invariant_id, f"{error_code}: {message}")
+
+
+class CborDeterministicError(LayerCRejectionError):
+    """Erro fail-closed do decodificador/codificador AOS-CBOR-C14N-1 (RFC 8949)."""
+
+    def __init__(self, error_code: str, message: str) -> None:
+        super().__init__("WSS-INT-I01", error_code, message)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -190,6 +228,7 @@ class EffectLedgerState(str, Enum):
     OUTCOME_PENDING = "OUTCOME_PENDING"
     UNCONFIRMED = "UNCONFIRMED"
     COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
 
 
 class ReadOnlyOperation(str, Enum):
@@ -1878,6 +1917,997 @@ def verify_sha256sums_manifest(
         verified[rel_name] = actual_digest
 
     return verified
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Camada C (AOS-WSS-ENDPOINT-CONFORMANCE-v0.1): CBOR Determinístico,
+# COSE_Sign1 Ed25519 e Controles Adversariais WSS-I01..I12 / WSS-INT-I01..I08
+# ═══════════════════════════════════════════════════════════════════════════
+
+_ED25519_P: int = (1 << 255) - 19
+_ED25519_L: int = (1 << 252) + 27742317777372353535851937790883648493
+_ED25519_D: int = (-121665 * pow(121666, _ED25519_P - 2, _ED25519_P)) % _ED25519_P
+_ED25519_I: int = pow(2, (_ED25519_P - 1) // 4, _ED25519_P)
+
+
+def _ed25519_recover_x(y: int, sign: int) -> int:
+    if y >= _ED25519_P:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_ED25519_INVALID_POINT",
+            "Coordenada y fora do campo primo Ed25519.",
+        )
+    y2 = (y * y) % _ED25519_P
+    u = (y2 - 1) % _ED25519_P
+    v = (_ED25519_D * y2 + 1) % _ED25519_P
+    x2 = (u * pow(v, _ED25519_P - 2, _ED25519_P)) % _ED25519_P
+    if x2 == 0:
+        if sign == 1:
+            raise LayerCRejectionError(
+                "WSS-INT-I01",
+                "ERR_AOS_ED25519_INVALID_POINT",
+                "Codificação de ponto Ed25519 inválida (x=0 com bit de sinal 1).",
+            )
+        return 0
+    x = pow(x2, (_ED25519_P + 3) // 8, _ED25519_P)
+    if (x * x - x2) % _ED25519_P != 0:
+        x = (x * _ED25519_I) % _ED25519_P
+    if (x * x - x2) % _ED25519_P != 0:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_ED25519_INVALID_POINT",
+            "Ponto não pertence à curva Edwards25519.",
+        )
+    if (x & 1) != sign:
+        x = _ED25519_P - x
+    return x
+
+
+def _ed25519_decode_point(raw: bytes) -> tuple[int, int, int, int]:
+    if len(raw) != 32:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_ED25519_INVALID_POINT",
+            f"Ponto Ed25519 deve ter 32 bytes; recebido {len(raw)}.",
+        )
+    y = int.from_bytes(raw, "little") & ((1 << 255) - 1)
+    sign = (raw[31] >> 7) & 1
+    x = _ed25519_recover_x(y, sign)
+    return (x, y, 1, (x * y) % _ED25519_P)
+
+
+def _ed25519_point_add(
+    p1: tuple[int, int, int, int],
+    p2: tuple[int, int, int, int],
+) -> tuple[int, int, int, int]:
+    x1, y1, z1, t1 = p1
+    x2, y2, z2, t2 = p2
+    a = ((y1 - x1) * (y2 - x2)) % _ED25519_P
+    b = ((y1 + x1) * (y2 + x2)) % _ED25519_P
+    c = (t1 * 2 * _ED25519_D * t2) % _ED25519_P
+    d = (z1 * 2 * z2) % _ED25519_P
+    e = (b - a) % _ED25519_P
+    f = (d - c) % _ED25519_P
+    g = (d + c) % _ED25519_P
+    h = (b + a) % _ED25519_P
+    return (
+        (e * f) % _ED25519_P,
+        (g * h) % _ED25519_P,
+        (f * g) % _ED25519_P,
+        (e * h) % _ED25519_P,
+    )
+
+
+def _ed25519_scalar_mult(
+    scalar: int,
+    point: tuple[int, int, int, int],
+) -> tuple[int, int, int, int]:
+    acc: tuple[int, int, int, int] = (0, 1, 1, 0)
+    addend = point
+    k = scalar
+    while k > 0:
+        if k & 1:
+            acc = _ed25519_point_add(acc, addend)
+        addend = _ed25519_point_add(addend, addend)
+        k >>= 1
+    return acc
+
+
+def _ed25519_point_equal(
+    p1: tuple[int, int, int, int],
+    p2: tuple[int, int, int, int],
+) -> bool:
+    x1, y1, z1, _ = p1
+    x2, y2, z2, _ = p2
+    return (x1 * z2 - x2 * z1) % _ED25519_P == 0 and (y1 * z2 - y2 * z1) % _ED25519_P == 0
+
+
+_ED25519_BY: int = (4 * pow(5, _ED25519_P - 2, _ED25519_P)) % _ED25519_P
+_ED25519_BX: int = _ed25519_recover_x(_ED25519_BY, 0)
+_ED25519_BASE_POINT: tuple[int, int, int, int] = (
+    _ED25519_BX,
+    _ED25519_BY,
+    1,
+    (_ED25519_BX * _ED25519_BY) % _ED25519_P,
+)
+
+
+def verify_ed25519_pure(public_key: bytes, message: bytes, signature: bytes) -> None:
+    """Verifica assinatura Ed25519 pura (RFC 8032, sem pré-hash SHA-256 adicional) em stdlib."""
+    if len(public_key) != 32:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_ED25519_INVALID_KEY",
+            f"Chave pública Ed25519 deve ter 32 bytes; recebido {len(public_key)}.",
+        )
+    if len(signature) != 64:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_ED25519_INVALID_SIGNATURE",
+            f"Assinatura Ed25519 deve ter 64 bytes; recebido {len(signature)}.",
+        )
+    s_scalar = int.from_bytes(signature[32:], "little")
+    if s_scalar >= _ED25519_L:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_ED25519_MALLEABLE_SIGNATURE",
+            "Componente S da assinatura Ed25519 fora do intervalo canônico [0, L).",
+        )
+    point_a = _ed25519_decode_point(public_key)
+    r_bytes = signature[:32]
+    point_r = _ed25519_decode_point(r_bytes)
+    h_digest = hashlib.sha512(r_bytes + public_key + message).digest()
+    k_scalar = int.from_bytes(h_digest, "little") % _ED25519_L
+    lhs = _ed25519_scalar_mult(s_scalar, _ED25519_BASE_POINT)
+    rhs = _ed25519_point_add(point_r, _ed25519_scalar_mult(k_scalar, point_a))
+    if not _ed25519_point_equal(lhs, rhs):
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_ED25519_SIGNATURE_MISMATCH",
+            "Verificação criptográfica Ed25519 falhou sobre Sig_structure.",
+        )
+
+
+def _encode_cbor_head(major_type: int, argument: int) -> bytes:
+    if argument < 0:
+        raise CborDeterministicError(
+            "ERR_AOS_NON_CANONICAL_INT",
+            f"Argumento CBOR negativo inválido para cabeçalho: {argument}.",
+        )
+    prefix = major_type << 5
+    if argument < 24:
+        return bytes([prefix | argument])
+    if argument <= 0xFF:
+        return bytes([prefix | 24, argument])
+    if argument <= 0xFFFF:
+        return bytes([prefix | 25]) + argument.to_bytes(2, "big")
+    if argument <= 0xFFFF_FFFF:
+        return bytes([prefix | 26]) + argument.to_bytes(4, "big")
+    if argument <= 0xFFFF_FFFF_FFFF_FFFF:
+        return bytes([prefix | 27]) + argument.to_bytes(8, "big")
+    raise CborDeterministicError(
+        "ERR_AOS_NON_CANONICAL_INT",
+        f"Inteiro fora do limite uint64 de AOS-CBOR-C14N-1: {argument}.",
+    )
+
+
+def encode_det_cbor(value: Any) -> bytes:
+    """Codifica valor em CBOR determinístico estrito (AOS-CBOR-C14N-1 / RFC 8949)."""
+    if isinstance(value, bool):
+        return b"\xf5" if value else b"\xf4"
+    if value is None:
+        return b"\xf6"
+    if isinstance(value, float):
+        raise CborDeterministicError(
+            "ERR_AOS_FLOAT_FORBIDDEN",
+            "Números de ponto flutuante são proibidos em AOS-CBOR-C14N-1.",
+        )
+    if isinstance(value, int):
+        if value >= 0:
+            return _encode_cbor_head(0, value)
+        return _encode_cbor_head(1, -1 - value)
+    if isinstance(value, (bytes, bytearray)):
+        raw = bytes(value)
+        return _encode_cbor_head(2, len(raw)) + raw
+    if isinstance(value, str):
+        raw = value.encode("utf-8")
+        return _encode_cbor_head(3, len(raw)) + raw
+    if isinstance(value, (list, tuple)):
+        parts = [_encode_cbor_head(4, len(value))]
+        for item in value:
+            parts.append(encode_det_cbor(item))
+        return b"".join(parts)
+    if isinstance(value, dict):
+        encoded_pairs: list[tuple[bytes, bytes]] = []
+        for key, item in value.items():
+            if not isinstance(key, int) or isinstance(key, bool):
+                raise CborDeterministicError(
+                    "ERR_AOS_NON_INTEGER_MAP_KEY",
+                    f"Chave de mapa não inteira proibida em AOS-CBOR-C14N-1: {key!r}.",
+                )
+            encoded_pairs.append((encode_det_cbor(key), encode_det_cbor(item)))
+        encoded_pairs.sort(key=lambda pair: pair[0])
+        parts = [_encode_cbor_head(5, len(encoded_pairs))]
+        for enc_key, enc_val in encoded_pairs:
+            parts.append(enc_key)
+            parts.append(enc_val)
+        return b"".join(parts)
+    raise CborDeterministicError(
+        "ERR_AOS_UNSUPPORTED_TYPE",
+        f"Tipo Python não suportado por AOS-CBOR-C14N-1: {type(value).__name__}.",
+    )
+
+
+def _decode_cbor_uint(data: bytes, offset: int, addl_info: int) -> tuple[int, int]:
+    if addl_info < 24:
+        return addl_info, offset
+    if addl_info == 31:
+        raise CborDeterministicError(
+            "ERR_AOS_INDEFINITE_LENGTH",
+            "Itens de comprimento indefinido são proibidos em AOS-CBOR-C14N-1.",
+        )
+    if addl_info not in {24, 25, 26, 27}:
+        raise CborDeterministicError(
+            "ERR_AOS_NON_CANONICAL_INT",
+            f"Additional info CBOR inválido: {addl_info}.",
+        )
+    width = 1 << (addl_info - 24)
+    min_value = {24: 24, 25: 256, 26: 65_536, 27: 1 << 32}[addl_info]
+    end = offset + width
+    if end > len(data):
+        raise CborDeterministicError(
+            "ERR_AOS_TRUNCATED_INPUT",
+            "Entrada CBOR truncada ao ler argumento numérico.",
+        )
+    val = int.from_bytes(data[offset:end], "big")
+    if val < min_value:
+        raise CborDeterministicError(
+            "ERR_AOS_NON_CANONICAL_INT",
+            f"Codificação não minimal para valor {val} com largura {width} byte(s).",
+        )
+    return val, end
+
+
+def _decode_cbor_item(data: bytes, offset: int) -> tuple[Any, int]:
+    if offset >= len(data):
+        raise CborDeterministicError(
+            "ERR_AOS_TRUNCATED_INPUT",
+            "Entrada CBOR vazia ou truncada inesperadamente.",
+        )
+    initial = data[offset]
+    major = initial >> 5
+    addl = initial & 0x1F
+    offset += 1
+
+    if major == 0:
+        val, offset = _decode_cbor_uint(data, offset, addl)
+        return val, offset
+    if major == 1:
+        val, offset = _decode_cbor_uint(data, offset, addl)
+        return -1 - val, offset
+    if major == 2:
+        length, offset = _decode_cbor_uint(data, offset, addl)
+        end = offset + length
+        if end > len(data):
+            raise CborDeterministicError(
+                "ERR_AOS_TRUNCATED_INPUT",
+                f"bstr truncado: esperado {length} bytes, disponível {len(data) - offset}.",
+            )
+        return data[offset:end], end
+    if major == 3:
+        length, offset = _decode_cbor_uint(data, offset, addl)
+        end = offset + length
+        if end > len(data):
+            raise CborDeterministicError(
+                "ERR_AOS_TRUNCATED_INPUT",
+                f"tstr truncado: esperado {length} bytes, disponível {len(data) - offset}.",
+            )
+        try:
+            return data[offset:end].decode("utf-8"), end
+        except UnicodeDecodeError as exc:
+            raise CborDeterministicError(
+                "ERR_AOS_UTF8_INVALID",
+                "String UTF-8 inválida em item tstr CBOR.",
+            ) from exc
+    if major == 4:
+        length, offset = _decode_cbor_uint(data, offset, addl)
+        items: list[Any] = []
+        for _ in range(length):
+            item, offset = _decode_cbor_item(data, offset)
+            items.append(item)
+        return items, offset
+    if major == 5:
+        length, offset = _decode_cbor_uint(data, offset, addl)
+        result: dict[int, Any] = {}
+        prev_key_raw: bytes | None = None
+        for _ in range(length):
+            key_start = offset
+            key, offset = _decode_cbor_item(data, offset)
+            key_raw = data[key_start:offset]
+            if not isinstance(key, int) or isinstance(key, bool):
+                raise CborDeterministicError(
+                    "ERR_AOS_NON_INTEGER_MAP_KEY",
+                    f"Chave de mapa deve ser inteira em AOS-CBOR-C14N-1; recebido {key!r}.",
+                )
+            if key in result or (prev_key_raw is not None and key_raw == prev_key_raw):
+                raise CborDeterministicError(
+                    "ERR_AOS_DUPLICATE_MAP_KEY",
+                    f"Chave inteira duplicada em mapa CBOR: {key}.",
+                )
+            if prev_key_raw is not None and key_raw < prev_key_raw:
+                raise CborDeterministicError(
+                    "ERR_AOS_UNSORTED_MAP_KEYS",
+                    f"Chaves de mapa fora da ordem determinística RFC 8949 na chave {key}.",
+                )
+            prev_key_raw = key_raw
+            val, offset = _decode_cbor_item(data, offset)
+            result[key] = val
+        return result, offset
+    if major == 6:
+        raise CborDeterministicError(
+            "ERR_AOS_TAG_FORBIDDEN",
+            "Tags CBOR externas (ex.: tag 18 COSE_Sign1) são proibidas em AOS-CBOR-C14N-1.",
+        )
+    # major == 7 (simple / float)
+    if addl == 20:
+        return False, offset
+    if addl == 21:
+        return True, offset
+    if addl == 22:
+        return None, offset
+    if addl in {25, 26, 27}:
+        raise CborDeterministicError(
+            "ERR_AOS_FLOAT_FORBIDDEN",
+            "Números de ponto flutuante (float16/32/64) são proibidos em AOS-CBOR-C14N-1.",
+        )
+    if addl == 31:
+        raise CborDeterministicError(
+            "ERR_AOS_INDEFINITE_LENGTH",
+            "Marcador break (0xff) de comprimento indefinido proibido em AOS-CBOR-C14N-1.",
+        )
+    raise CborDeterministicError(
+        "ERR_AOS_UNSUPPORTED_SIMPLE",
+        f"Valor simples CBOR não suportado (additional info={addl}).",
+    )
+
+
+def decode_det_cbor(data: bytes) -> Any:
+    """Decodifica bytes em CBOR determinístico estrito e exige igualdade byte-a-byte no roundtrip."""
+    if not data:
+        raise CborDeterministicError(
+            "ERR_AOS_TRUNCATED_INPUT",
+            "Payload CBOR vazio não é permitido.",
+        )
+    value, offset = _decode_cbor_item(data, 0)
+    if offset != len(data):
+        raise CborDeterministicError(
+            "ERR_AOS_TRAILING_BYTES",
+            f"Bytes excedentes após item CBOR raiz ({len(data) - offset} byte(s) sobrando).",
+        )
+    reencoded = encode_det_cbor(value)
+    if reencoded != data:
+        raise CborDeterministicError(
+            "ERR_AOS_NON_CANONICAL_ROUNDTRIP",
+            "Reserialização determinística divergiu dos bytes originais.",
+        )
+    return value
+
+
+@dataclass(frozen=True)
+class VerifiedCoseSign1:
+    """Resultado imutável da verificação criptográfica e estrutural de aos-cose-sign1."""
+
+    protected_header: dict[int, Any]
+    payload: dict[int, Any]
+    kid: bytes
+    external_aad: bytes
+    sig_structure_sha256: str
+    envelope_sha256: str
+    capability_id_hex: str | None
+    revocation_epoch: int | None
+
+
+def verify_cose_sign1_envelope(
+    raw_cbor: bytes,
+    verifying_key: bytes,
+    *,
+    external_aad: bytes = AOS_AUTH_EXTERNAL_AAD,
+) -> VerifiedCoseSign1:
+    """Verifica envelope binário COSE_Sign1 Ed25519 (AOS-AUTH-001) de forma fail-closed."""
+    if external_aad != AOS_AUTH_EXTERNAL_AAD:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_EXTERNAL_AAD_MISMATCH",
+            f"External AAD inválido: esperado {AOS_AUTH_EXTERNAL_AAD!r}, recebido {external_aad!r}.",
+        )
+
+    decoded = decode_det_cbor(raw_cbor)
+    if not isinstance(decoded, list) or len(decoded) != 4:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_COSE_STRUCTURE",
+            "Envelope aos-cose-sign1 deve ser um array CBOR de exatamente 4 elementos.",
+        )
+
+    protected_bstr, unprotected_map, payload_bstr, signature_bstr = decoded
+    if not isinstance(protected_bstr, bytes) or not protected_bstr:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_COSE_PROTECTED_HEADER",
+            "Cabeçalho protegido COSE_Sign1 deve ser bstr não vazio.",
+        )
+    if not isinstance(unprotected_map, dict) or len(unprotected_map) != 0:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_COSE_UNPROTECTED_NONEMPTY",
+            "Cabeçalho desprotegido COSE_Sign1 deve ser mapa vazio ({}).",
+        )
+    if not isinstance(payload_bstr, bytes) or not payload_bstr:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_COSE_PAYLOAD_EMPTY",
+            "Payload COSE_Sign1 deve ser bstr não vazio.",
+        )
+    if not isinstance(signature_bstr, bytes) or len(signature_bstr) != 64:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_ED25519_INVALID_SIGNATURE",
+            "Assinatura COSE_Sign1 deve ser bstr de 64 bytes.",
+        )
+
+    protected_header = decode_det_cbor(protected_bstr)
+    if not isinstance(protected_header, dict) or set(protected_header.keys()) != {1, 3, 4}:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_COSE_PROTECTED_HEADER",
+            "Cabeçalho protegido deve conter exatamente as chaves inteiras fechadas {1, 3, 4}.",
+        )
+    if protected_header[1] != COSE_ALG_EDDSA:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_COSE_ALG_FORBIDDEN",
+            f"Algoritmo COSE proibido: esperado {COSE_ALG_EDDSA} (Ed25519), recebido {protected_header[1]!r}.",
+        )
+    if protected_header[3] != AOS_CAPABILITY_CONTENT_TYPE:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_COSE_CONTENT_TYPE_INVALID",
+            f"Content-type COSE inválido: esperado {AOS_CAPABILITY_CONTENT_TYPE!r}, recebido {protected_header[3]!r}.",
+        )
+    kid = protected_header[4]
+    if not isinstance(kid, bytes) or not kid:
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_COSE_KID_INVALID",
+            "Identificador de chave (kid, chave 4) deve ser bstr não vazio.",
+        )
+
+    payload = decode_det_cbor(payload_bstr)
+    if not isinstance(payload, dict):
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_COSE_PAYLOAD_SCHEMA",
+            "Payload de capability AOS-AUTH-001 deve ser mapa CBOR com chaves inteiras.",
+        )
+
+    sig_structure = encode_det_cbor(["Signature1", protected_bstr, external_aad, payload_bstr])
+    verify_ed25519_pure(verifying_key, sig_structure, signature_bstr)
+
+    cap_id_raw = payload.get(2)
+    cap_id_hex = cap_id_raw.hex() if isinstance(cap_id_raw, bytes) else None
+    rev_epoch_raw = payload.get(11)
+    rev_epoch = (
+        rev_epoch_raw
+        if isinstance(rev_epoch_raw, int) and not isinstance(rev_epoch_raw, bool)
+        else None
+    )
+
+    return VerifiedCoseSign1(
+        protected_header=protected_header,
+        payload=payload,
+        kid=kid,
+        external_aad=external_aad,
+        sig_structure_sha256=hashlib.sha256(sig_structure).hexdigest(),
+        envelope_sha256=hashlib.sha256(raw_cbor).hexdigest(),
+        capability_id_hex=cap_id_hex,
+        revocation_epoch=rev_epoch,
+    )
+
+
+def load_canonical_aos_cp_vectors(vectors_path: Path | None = None) -> dict[str, Any]:
+    """Carrega e valida os metadados normativos de docs/contracts/vectors/aos-cp-vectors-v0.1.json."""
+    target = (
+        vectors_path
+        if vectors_path is not None
+        else Path(__file__).resolve().parents[1] / CANONICAL_VECTORS_REL_PATH
+    )
+    if not target.is_file():
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_VECTORS_MISSING",
+            f"Arquivo de vetores canônicos ausente em {target}.",
+        )
+    doc: dict[str, Any] = json.loads(target.read_text(encoding="utf-8"))
+    aad_info = doc.get("external_aad_reconciliation", {})
+    if aad_info.get("canonical_external_aad_ascii") != AOS_AUTH_EXTERNAL_AAD.decode("ascii"):
+        raise LayerCRejectionError(
+            "WSS-INT-I01",
+            "ERR_AOS_EXTERNAL_AAD_MISMATCH",
+            "External AAD canônico no arquivo de vetores diverge de ARKHE-AOS-AUTH-001-v1.",
+        )
+    return doc
+
+
+class WssTransportEvent(str, Enum):
+    """Eventos de transporte/sessão WSS para validação da máquina de estados da Camada C."""
+
+    WSS_ACK = "WSS_ACK"
+    HTTP_200 = "HTTP_200"
+    GRPC_OK = "GRPC_OK"
+    WSS_DISCONNECT = "WSS_DISCONNECT"
+    TLS_RESET = "TLS_RESET"
+    TIMEOUT = "TIMEOUT"
+    FAILOVER = "FAILOVER"
+    EXTERNAL_PROOF_C1_C11 = "EXTERNAL_PROOF_C1_C11"
+    EXTERNAL_PROOF_F1_F7 = "EXTERNAL_PROOF_F1_F7"
+
+
+@dataclass(frozen=True)
+class WssLayerCEnvelopeRequest:
+    """Requisição de transporte WSS submetida ao verificador determinístico da Camada C."""
+
+    endpoint_uri: str
+    origin: str | None
+    tls_verified: bool
+    tls_version: str | None
+    frame_opcode: str
+    cose_sign1_cbor: bytes | None
+    verifying_key: bytes | None
+    nonce: str
+    monotonic_deadline_ns: int
+    current_monotonic_ns: int
+    revocation_state: tuple[int, int]
+    external_aad: bytes = AOS_AUTH_EXTERNAL_AAD
+    ws_security_token_kind: str | None = None
+    authority_plane_member: bool = False
+    max_frame_bytes: int = DEFAULT_MAX_WSS_FRAME_BYTES
+
+
+@dataclass(frozen=True)
+class WssLayerCVerdict:
+    """Veredito imutável da verificação determinística da Camada C (fora do Authority Plane)."""
+
+    accepted: bool
+    endpoint_uri: str
+    origin: str
+    nonce: str
+    revocation_state: tuple[int, int]
+    verified_cose: VerifiedCoseSign1
+    authority_plane_member: bool = False
+    implementation_status: str = IMPLEMENTATION_STATUS
+
+
+class DurableLayerCStateStore:
+    """Armazenamento durável externo à conexão WSS para nonces, revogação e Effect Ledger.
+
+    Garante que desconexões ou failovers nunca descartem estado crítico (zero estado crítico
+    armazenado exclusivamente na memória volátil da conexão WebSocket).
+    """
+
+    def __init__(self) -> None:
+        self.seen_nonces: set[str] = set()
+        self.last_revocation_state: tuple[int, int] = (0, 0)
+        self.effect_states: dict[str, EffectLedgerState] = {}
+
+    def record_effect_state(self, effect_id: str, state: EffectLedgerState) -> None:
+        self.effect_states[effect_id] = state
+
+    def get_effect_state(self, effect_id: str) -> EffectLedgerState | None:
+        return self.effect_states.get(effect_id)
+
+
+def evaluate_wss_effect_transition(
+    current_state: EffectLedgerState,
+    event: WssTransportEvent,
+    requested_state: EffectLedgerState,
+    *,
+    c1_c11_proven: bool = False,
+    f1_f7_proven: bool = False,
+    idempotency_class: str = "NON_IDEMPOTENT",
+    auto_retry: bool = False,
+) -> EffectLedgerState:
+    """Aplica regras fail-closed de transição de efeito na Camada C (WSS-I05, WSS-I06, WSS-INT-I04..I06)."""
+    if event in {
+        WssTransportEvent.WSS_ACK,
+        WssTransportEvent.HTTP_200,
+        WssTransportEvent.GRPC_OK,
+    }:
+        if requested_state == EffectLedgerState.COMPLETED:
+            raise LayerCRejectionError(
+                "WSS-INT-I04",
+                "ERR_WSS_ACK_TO_COMPLETED_FORBIDDEN",
+                f"Evento de transporte {event.value} nunca promove {current_state.value} -> COMPLETED "
+                "(exige prova C1-C11 conforme AOS-EFFECT-001).",
+            )
+        if requested_state in {EffectLedgerState.ACKNOWLEDGED, EffectLedgerState.UNCONFIRMED}:
+            return requested_state
+        raise LayerCRejectionError(
+            "WSS-INT-I04",
+            "ERR_WSS_INVALID_ACK_TRANSITION",
+            f"Transição inválida sob {event.value}: {current_state.value} -> {requested_state.value}.",
+        )
+
+    if event in {
+        WssTransportEvent.WSS_DISCONNECT,
+        WssTransportEvent.TLS_RESET,
+        WssTransportEvent.TIMEOUT,
+        WssTransportEvent.FAILOVER,
+    }:
+        if (
+            event == WssTransportEvent.FAILOVER
+            and auto_retry
+            and idempotency_class == "NON_IDEMPOTENT"
+        ):
+            raise LayerCRejectionError(
+                "WSS-INT-I06",
+                "ERR_WSS_BLIND_RETRY_FORBIDDEN",
+                "Failover WSS não pode disparar reenvio cego em efeito NON_IDEMPOTENT (exige R0-R8).",
+            )
+        if requested_state != EffectLedgerState.UNCONFIRMED:
+            raise LayerCRejectionError(
+                "WSS-INT-I05",
+                "ERR_WSS_UNCONFIRMED_NOT_PRESERVED",
+                f"Evento {event.value} deve preservar estado UNCONFIRMED; tentativa de promover "
+                f"para {requested_state.value} bloqueada.",
+            )
+        return EffectLedgerState.UNCONFIRMED
+
+    if event == WssTransportEvent.EXTERNAL_PROOF_C1_C11:
+        if not c1_c11_proven:
+            raise LayerCRejectionError(
+                "WSS-INT-I04",
+                "ERR_WSS_MISSING_C1_C11_PROOF",
+                "Promoção para COMPLETED exige evidência completa C1-C11.",
+            )
+        return EffectLedgerState.COMPLETED
+
+    if event == WssTransportEvent.EXTERNAL_PROOF_F1_F7:
+        if not f1_f7_proven:
+            raise LayerCRejectionError(
+                "WSS-INT-I05",
+                "ERR_WSS_MISSING_F1_F7_PROOF",
+                "Transição para FAILED exige evidência completa F1-F7.",
+            )
+        return EffectLedgerState.FAILED
+
+    raise LayerCRejectionError(
+        "WSS-INT-I05",
+        "ERR_WSS_UNKNOWN_EVENT",
+        f"Evento de transporte desconhecido: {event!r}.",
+    )
+
+
+def validate_no_connection_only_critical_state(
+    durable_store: DurableLayerCStateStore,
+    connection_memory_effect_ids: Sequence[str],
+    connection_memory_nonces: Sequence[str] = (),
+) -> None:
+    """Falha fechado se qualquer estado crítico existir apenas na memória volátil da conexão WSS."""
+    for effect_id in connection_memory_effect_ids:
+        if effect_id not in durable_store.effect_states:
+            raise LayerCRejectionError(
+                "WSS-INT-I05",
+                "ERR_WSS_VOLATILE_CONNECTION_STATE",
+                f"Efeito crítico {effect_id!r} presente apenas em memória de conexão WSS (ausente no ledger durável).",
+            )
+    for nonce in connection_memory_nonces:
+        if nonce not in durable_store.seen_nonces:
+            raise LayerCRejectionError(
+                "WSS-INT-I03",
+                "ERR_WSS_VOLATILE_NONCE_STATE",
+                f"Nonce {nonce!r} presente apenas em memória de conexão WSS (vulnerável a replay em failover).",
+            )
+
+
+def validate_wss_registry_document(registry_doc: dict[str, Any]) -> None:
+    """Valida de forma fail-closed o catálogo AOS-WSS-ENDPOINT-REGISTRY-v0.1.json (WSS-I02..I07, WSS-INT-I08)."""
+    epistemic_gates = registry_doc.get("epistemic_gates", {})
+    if (
+        epistemic_gates.get("implementation") != "NOT_AUTHORIZED"
+        or epistemic_gates.get("freeze") != "NOT_AUTHORIZED"
+    ):
+        raise LayerCRejectionError(
+            "WSS-INT-I08",
+            "ERR_WSS_IMPLEMENTATION_GATE_VIOLATION",
+            "Travas epistêmicas exigem implementation=NOT_AUTHORIZED e freeze=NOT_AUTHORIZED.",
+        )
+
+    authority_boundary = registry_doc.get("authority_boundary", {})
+    if authority_boundary.get("authority_plane_member") is not False:
+        raise LayerCRejectionError(
+            "WSS-I06",
+            "ERR_WSS_AUTHORITY_PLANE_VIOLATION",
+            "authority_boundary.authority_plane_member deve ser estritamente false.",
+        )
+    if authority_boundary.get("transport_is_authority") is not False:
+        raise LayerCRejectionError(
+            "WSS-I01",
+            "ERR_WSS_TRANSPORT_AUTHORITY_VIOLATION",
+            "authority_boundary.transport_is_authority deve ser estritamente false.",
+        )
+
+    allowed_initial = {
+        "DISCOVERED",
+        "DOCUMENTED",
+        "DIRECTORY_LISTED",
+        "SCANNER_LISTED",
+        "UNVERIFIED",
+    }
+    endpoints = registry_doc.get("endpoints", [])
+    if not isinstance(endpoints, list) or not endpoints:
+        raise LayerCRejectionError(
+            "WSS-I07",
+            "ERR_WSS_REGISTRY_EMPTY",
+            "Registro WSS deve conter ao menos uma entrada auditável.",
+        )
+
+    for entry in endpoints:
+        entry_id = str(entry.get("entry_id", "<unknown>"))
+        if entry.get("authority_plane_member") is not False:
+            raise LayerCRejectionError(
+                "WSS-I06",
+                "ERR_WSS_AUTHORITY_PLANE_VIOLATION",
+                f"Entrada {entry_id} declara authority_plane_member != false (proibido fora do Authority Plane).",
+            )
+        if entry.get("grants_authority") is not False:
+            raise LayerCRejectionError(
+                "WSS-I01",
+                "ERR_WSS_GRANTS_AUTHORITY_VIOLATION",
+                f"Entrada {entry_id} declara grants_authority != false.",
+            )
+        if entry.get("auto_https_to_wss_conversion") is not False:
+            raise LayerCRejectionError(
+                "WSS-I02",
+                "ERR_WSS_AUTO_CONVERSION_FORBIDDEN",
+                f"Entrada {entry_id} permite conversão automática https:// -> wss://.",
+            )
+        discovery_state = entry.get("discovery_state")
+        if discovery_state not in allowed_initial:
+            raise LayerCRejectionError(
+                "WSS-I07",
+                "ERR_WSS_INITIAL_STATE_CEILING_EXCEEDED",
+                f"Entrada {entry_id} com discovery_state={discovery_state!r} excede teto epistêmico inicial.",
+            )
+        address = str(entry.get("address", ""))
+        address_class = str(entry.get("address_class", ""))
+        taxonomy = classify_address_taxonomy(address)
+        expected_taxonomy = {
+            "wss_uri": AddressTaxonomy.WSS_URI,
+            "libp2p_multiaddr": AddressTaxonomy.LIBP2P_MULTIADDR,
+            "ipfs_http_gateway": AddressTaxonomy.IPFS_HTTP_GATEWAY,
+        }.get(address_class)
+        if expected_taxonomy is None or taxonomy != expected_taxonomy:
+            raise LayerCRejectionError(
+                "WSS-I03",
+                "ERR_WSS_TAXONOMY_MISMATCH",
+                f"Entrada {entry_id} mistura classe {address_class!r} com endereço {address!r} ({taxonomy.value}).",
+            )
+
+
+def guard_three_layer_conformance_promotion(
+    *,
+    layer_a_transport_pass: bool,
+    layer_b_protocol_pass: bool,
+    layer_c_arkhe_contracts_pass: bool,
+    requested_classification: ConformanceClassification,
+) -> None:
+    """Exige PASS simultâneo nas camadas A + B + C antes de CONFORMANCE_VERIFIED (WSS-I08)."""
+    if requested_classification == ConformanceClassification.CONFORMANCE_VERIFIED and not (
+        layer_a_transport_pass and layer_b_protocol_pass and layer_c_arkhe_contracts_pass
+    ):
+        raise LayerCRejectionError(
+            "WSS-I08",
+            "ERR_WSS_PARTIAL_LAYER_PROMOTION",
+            "Promoção para CONFORMANCE_VERIFIED exige veredito PASS simultâneo nas camadas A + B + C.",
+        )
+
+
+class WssLayerCVerifier:
+    """Verificador determinístico fail-closed da Camada C (AOS-WSS-ENDPOINT-CONFORMANCE-v0.1).
+
+    Opera estritamente fora do Authority Plane (`authority_plane_member = False`,
+    `IMPLEMENTATION = NOT_AUTHORIZED`) e persiste estado crítico exclusivamente no
+    `DurableLayerCStateStore` externo à conexão WebSocket.
+    """
+
+    def __init__(
+        self,
+        *,
+        allowed_origins: Sequence[str],
+        durable_store: DurableLayerCStateStore | None = None,
+        allowed_tls_versions: frozenset[str] = STRICT_WSS_TLS_VERSIONS,
+    ) -> None:
+        normalized_origins: set[str] = set()
+        for origin in allowed_origins:
+            parsed = urlparse(origin.strip())
+            if parsed.scheme.lower() != "https" or not parsed.netloc:
+                raise LayerCRejectionError(
+                    "WSS-I04",
+                    "ERR_WSS_INVALID_ORIGIN_ALLOWLIST",
+                    f"Allowlist de Origin exige origem https:// válida; recebido {origin!r}.",
+                )
+            normalized_origins.add(f"https://{parsed.netloc.lower()}")
+        if not normalized_origins:
+            raise LayerCRejectionError(
+                "WSS-I04",
+                "ERR_WSS_EMPTY_ORIGIN_ALLOWLIST",
+                "Allowlist de Origin não pode ser vazia.",
+            )
+        self.allowed_origins: frozenset[str] = frozenset(normalized_origins)
+        self.durable_store: DurableLayerCStateStore = (
+            durable_store if durable_store is not None else DurableLayerCStateStore()
+        )
+        self.allowed_tls_versions: frozenset[str] = allowed_tls_versions
+        self.active_connection_id: str | None = None
+
+    def connect(self, connection_id: str) -> None:
+        """Associa um identificador efêmero de conexão sem armazenar estado crítico em memória de conexão."""
+        self.active_connection_id = connection_id
+
+    def disconnect_and_failover(
+        self,
+        effect_id: str,
+        *,
+        event: WssTransportEvent = WssTransportEvent.WSS_DISCONNECT,
+        next_connection_id: str | None = None,
+        idempotency_class: str = "NON_IDEMPOTENT",
+        auto_retry: bool = False,
+    ) -> EffectLedgerState:
+        """Encerra a conexão efêmera preservando UNCONFIRMED no ledger durável (WSS-I06, WSS-INT-I05/I06)."""
+        current = self.durable_store.get_effect_state(effect_id) or EffectLedgerState.UNCONFIRMED
+        preserved = evaluate_wss_effect_transition(
+            current,
+            event,
+            EffectLedgerState.UNCONFIRMED,
+            idempotency_class=idempotency_class,
+            auto_retry=auto_retry,
+        )
+        self.durable_store.record_effect_state(effect_id, preserved)
+        self.active_connection_id = next_connection_id
+        return preserved
+
+    def verify_envelope(self, request: WssLayerCEnvelopeRequest) -> WssLayerCVerdict:
+        """Executa a verificação determinística completa da Camada C sobre uma requisição WSS."""
+        # 1. Rejeição de authority_plane_member = true (WSS-I06)
+        if request.authority_plane_member:
+            raise LayerCRejectionError(
+                "WSS-I06",
+                "ERR_WSS_AUTHORITY_PLANE_VIOLATION",
+                "Transporte/registro WSS nunca pode declarar authority_plane_member = true.",
+            )
+
+        # 2. Esquema wss:// estrito e zero API keys (WSS-I01, WSS-I02, WSS-I09)
+        assert_no_hardcoded_api_keys(request.endpoint_uri)
+        taxonomy = classify_address_taxonomy(request.endpoint_uri)
+        if taxonomy != AddressTaxonomy.WSS_URI:
+            raise LayerCRejectionError(
+                "WSS-I02",
+                "ERR_WSS_NON_WSS_URI",
+                f"Camada C exige URI wss:// explícita; recebido {request.endpoint_uri!r} ({taxonomy.value}).",
+            )
+
+        # 3. TLS obrigatório sem downgrade (WSS-I01, WSS-I04)
+        if not request.tls_verified or request.tls_version not in self.allowed_tls_versions:
+            raise LayerCRejectionError(
+                "WSS-I04",
+                "ERR_WSS_TLS_DOWNGRADE_OR_MISSING",
+                f"TLS obrigatório sem downgrade ({sorted(self.allowed_tls_versions)}); "
+                f"recebido tls_verified={request.tls_verified}, tls_version={request.tls_version!r}.",
+            )
+
+        # 4. Validação estrita de Origin contra allowlist (WSS-I01, WSS-I04)
+        if not request.origin:
+            raise LayerCRejectionError(
+                "WSS-I04",
+                "ERR_WSS_ORIGIN_FORBIDDEN",
+                "Cabeçalho Origin ausente no handshake WSS.",
+            )
+        parsed_origin = urlparse(request.origin.strip())
+        normalized_origin = (
+            f"{parsed_origin.scheme.lower()}://{parsed_origin.netloc.lower()}"
+            if parsed_origin.scheme and parsed_origin.netloc
+            else ""
+        )
+        if normalized_origin not in self.allowed_origins:
+            raise LayerCRejectionError(
+                "WSS-I04",
+                "ERR_WSS_ORIGIN_FORBIDDEN",
+                f"Origin {request.origin!r} fora da allowlist autorizada.",
+            )
+
+        # 5. Proibição de substituição por SAML / UsernameToken (WSS-INT-I02)
+        if request.ws_security_token_kind is not None:
+            raise LayerCRejectionError(
+                "WSS-INT-I02",
+                "ERR_WSS_WS_SECURITY_SUBSTITUTION_FORBIDDEN",
+                f"Token legado WS-Security ({request.ws_security_token_kind!r}) nunca substitui capability Arkhe.",
+            )
+
+        # 6. Frame binário obrigatório + limite finito de tamanho (WSS-I10, WSS-INT-I01)
+        if request.frame_opcode.upper() != "BINARY":
+            raise LayerCRejectionError(
+                "WSS-INT-I01",
+                "ERR_WSS_NON_BINARY_FRAME",
+                f"Envelope CBOR/COSE exige frame WebSocket BINARY; recebido {request.frame_opcode!r}.",
+            )
+        if not request.cose_sign1_cbor or request.verifying_key is None:
+            raise LayerCRejectionError(
+                "WSS-I01",
+                "ERR_WSS_MISSING_CAPABILITY_ENVELOPE",
+                "Conexão WSS segura não concede autoridade sem envelope aos-cose-sign1 verificado.",
+            )
+        if len(request.cose_sign1_cbor) > request.max_frame_bytes:
+            raise LayerCRejectionError(
+                "WSS-I10",
+                "ERR_WSS_FRAME_SIZE_EXCEEDED",
+                f"Tamanho do frame ({len(request.cose_sign1_cbor)} bytes) excede limite ({request.max_frame_bytes}).",
+            )
+
+        # 7. Verificação criptográfica e determinística CBOR + COSE_Sign1 Ed25519 (WSS-INT-I01)
+        verified_cose = verify_cose_sign1_envelope(
+            request.cose_sign1_cbor,
+            request.verifying_key,
+            external_aad=request.external_aad,
+        )
+
+        # 8. Proteção contra replay de nonce, deadline e monotonicidade de revogação (WSS-INT-I03)
+        nonce = request.nonce.strip()
+        if not nonce:
+            raise LayerCRejectionError(
+                "WSS-INT-I03",
+                "ERR_WSS_NONCE_MISSING",
+                "Nonce obrigatório ausente no envelope da Camada C.",
+            )
+        if request.monotonic_deadline_ns <= request.current_monotonic_ns:
+            raise LayerCRejectionError(
+                "WSS-INT-I03",
+                "ERR_WSS_DEADLINE_EXPIRED",
+                f"Deadline monotônico expirado ({request.monotonic_deadline_ns} <= {request.current_monotonic_ns}).",
+            )
+        if nonce in self.durable_store.seen_nonces:
+            raise LayerCRejectionError(
+                "WSS-INT-I03",
+                "ERR_WSS_NONCE_REPLAY",
+                f"Replay de nonce detectado no armazenamento durável: {nonce!r}.",
+            )
+        rev_epoch, rev_seq = request.revocation_state
+        if rev_epoch < 0 or rev_seq < 0:
+            raise LayerCRejectionError(
+                "WSS-INT-I03",
+                "ERR_WSS_REVOCATION_INVALID",
+                f"RevocationState negativo inválido: {request.revocation_state!r}.",
+            )
+        if request.revocation_state < self.durable_store.last_revocation_state:
+            raise LayerCRejectionError(
+                "WSS-INT-I03",
+                "ERR_WSS_REVOCATION_REGRESSION",
+                f"Regressão de RevocationState detectada: {request.revocation_state} < "
+                f"{self.durable_store.last_revocation_state}.",
+            )
+
+        self.durable_store.seen_nonces.add(nonce)
+        self.durable_store.last_revocation_state = request.revocation_state
+
+        return WssLayerCVerdict(
+            accepted=True,
+            endpoint_uri=request.endpoint_uri,
+            origin=normalized_origin,
+            nonce=nonce,
+            revocation_state=request.revocation_state,
+            verified_cose=verified_cose,
+            authority_plane_member=False,
+            implementation_status=IMPLEMENTATION_STATUS,
+        )
 
 
 def _run_self_check() -> int:

@@ -1,261 +1,611 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-DURABLE-EXECUTION-001.schema.json",
-  "title": "AGI-GO-DURABLE-EXECUTION-001 — Envelope Mínimo de 14 Campos e Catálogo dos 18 Contratos Lógicos (v0.1)",
-  "description": "Especificação normativa fechada v0.1 (JSON Schema Draft 2020-12) do contrato AGI-GO-DURABLE-EXECUTION-001 para execução durável em Go no ecossistema Arkhe-OS. Esta versão fecha exclusivamente o Envelope Mínimo de 14 campos (fail-closed) e o catálogo canônico dos 18 contratos lógicos (AGI-GO-LC-01 a AGI-GO-LC-18), mantendo o mapeamento dos 13 estados externos para AOS-EFFECT-001 e as regras de reconciliação (I10) com AOS-RECOVERY-001 explicitamente diferidos para a emenda v0.2.",
+  "title": "AGI-GO-DURABLE-EXECUTION-001 — Contrato Normativo Consolidado de Execução Durável de Agentes",
+  "description": "Especificação normativa fechada e consolidada (JSON Schema Draft 2020-12) do contrato AGI-GO-DURABLE-EXECUTION-001 em rafael-arkhe/arkhe-os. Define como fonte única de verdade (SSOT) o envelope mínimo obrigatório de 14 campos válido para os 18 contratos lógicos canônicos de ARKHE-AGI-GO-ARCHITECTURE-v0.1 (AGENT_CREATE..REPRODUCTION_PACKAGE) com independência de transporte, os 10 estados de falha (timeout_is_terminal: false), o ciclo de tarefa de 10 estados (cancel_requested_stops_external_effect: false) e o ciclo de operação externa de 13 estados alinhado explicitamente aos 16 EffectState de AOS-EFFECT-001 e às regras de reconciliação (I10) de AOS-RECOVERY-001 (acknowledged_equals_completed: false, unconfirmed_requires_reconciliation: true, blind_retry_allowed: false). Preserva a trava epistêmica SPECIFIED / NOT_AUTHORIZED sem autorização de código Go.",
   "x-aos-contract": {
     "contract_id": "AGI-GO-DURABLE-EXECUTION-001",
-    "version": "0.1.0-draft",
-    "scope": "v0.1: Envelope Mínimo de 14 campos e catálogo dos 18 contratos lógicos; mapeamento dos 13 estados externos para AOS-EFFECT-001 e regras de reconciliação (I10) diferidos para emenda v0.2.",
-    "epistemic_status": "SPECIFIED_DRAFT",
-    "promotion_requirement": "Promoção acima de SPECIFIED_DRAFT proibida apenas por schema; exige fechamento da emenda v0.2, suíte de conformidade executável e relatório de homologação válido (AOS-I20).",
+    "version": "1.0.0-draft",
+    "epistemic_status": "SPECIFIED",
+    "implementation_lock": "NOT_AUTHORIZED",
+    "go_code_authorized": false,
+    "transport_independent": true,
+    "substrate": "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
+    "immutable_contract_refs": {
+      "AOS-AUTH-001": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "AOS-EFFECT-001": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "AOS-RECOVERY-001": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+    },
     "invariants": [
       "AOS-I06",
       "AOS-I07",
+      "AOS-I09",
       "AOS-I10",
       "AOS-I11",
       "AOS-I12",
+      "AOS-I17",
       "AOS-I18",
       "AOS-I20"
-    ],
-    "deferred_to_v0_2": {
-      "status": "DEFERRED_TO_V0_2",
-      "external_state_mapping_count": 13,
-      "target_effect_contract": "AOS-EFFECT-001",
-      "reconciliation_invariant": "I10",
-      "target_recovery_contract": "AOS-RECOVERY-001",
-      "rationale": "A emenda v0.1 fecha estritamente o envelope mínimo de 14 campos e o catálogo dos 18 contratos lógicos, sem redefinir EffectState de AOS-EFFECT-001 nem antecipar regras de reconciliação I10."
-    },
-    "immutable_contract_refs": {
-      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
-      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
-      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
-    },
-    "logical_contracts_catalog": [
-      {
-        "id": "AGI-GO-LC-01",
-        "slug": "WORKFLOW_EXECUTION_LIFECYCLE",
-        "domain": "orchestration",
-        "summary": "Ciclo de vida determinístico de workflows duráveis com transições persistidas em log append-only."
-      },
-      {
-        "id": "AGI-GO-LC-02",
-        "slug": "ACTIVITY_DISPATCH_AND_ISOLATION",
-        "domain": "execution",
-        "summary": "Despacho isolado de atividades com contexto tipado, limites de recursos e fronteira explícita de efeitos."
-      },
-      {
-        "id": "AGI-GO-LC-03",
-        "slug": "DETERMINISTIC_REPLAY_JOURNAL",
-        "domain": "persistence",
-        "summary": "Diário de eventos determinístico para replay fiel após reinício sem duplicação de efeitos colaterais."
-      },
-      {
-        "id": "AGI-GO-LC-04",
-        "slug": "DURABLE_TIMER_AND_SLEEP",
-        "domain": "scheduling",
-        "summary": "Temporizadores duráveis monotônicos ancorados no journal, resilientes a falhas e reinícios de processo."
-      },
-      {
-        "id": "AGI-GO-LC-05",
-        "slug": "SIGNAL_AND_QUERY_CHANNEL",
-        "domain": "messaging",
-        "summary": "Sinais assíncronos duráveis e consultas somente leitura sem mutação do histórico de execução."
-      },
-      {
-        "id": "AGI-GO-LC-06",
-        "slug": "IDEMPOTENCY_KEY_AND_DEDUP",
-        "domain": "idempotency",
-        "summary": "Chave lógica de idempotência estritamente distinta de envelope_id, impedindo reexecução cega."
-      },
-      {
-        "id": "AGI-GO-LC-07",
-        "slug": "LEASE_AND_FENCING_TOKEN",
-        "domain": "concurrency",
-        "summary": "Concessão de lease com época monotônica de fencing para bloquear workers obsoletos ou zumbis."
-      },
-      {
-        "id": "AGI-GO-LC-08",
-        "slug": "CHECKPOINT_AND_SNAPSHOT",
-        "domain": "persistence",
-        "summary": "Persistência atômica de checkpoints e snapshots versionados com digest criptográfico SHA-256."
-      },
-      {
-        "id": "AGI-GO-LC-09",
-        "slug": "RETRY_AND_BACKOFF_POLICY",
-        "domain": "resilience",
-        "summary": "Política explícita de retentativas com backoff limitado, proibindo retry cego em ações não idempotentes."
-      },
-      {
-        "id": "AGI-GO-LC-10",
-        "slug": "DEADLINE_AND_CANCELLATION",
-        "domain": "orchestration",
-        "summary": "Propagação cooperativa e fail-closed de prazos (context.Context) e cancelamentos de execução."
-      },
-      {
-        "id": "AGI-GO-LC-11",
-        "slug": "CHILD_WORKFLOW_LINEAGE",
-        "domain": "governance",
-        "summary": "Composição hierárquica de subworkflows preservando lineage_id e conservação de orçamento."
-      },
-      {
-        "id": "AGI-GO-LC-12",
-        "slug": "SAGA_COMPENSATION_BOUNDARY",
-        "domain": "compensation",
-        "summary": "Fronteira explícita de compensação para efeitos parciais sem mascarar PARTIAL como FAILED."
-      },
-      {
-        "id": "AGI-GO-LC-13",
-        "slug": "OUTBOX_DURABLE_INTENT",
-        "domain": "effect_boundary",
-        "summary": "Persistência durável da intenção em outbox transacional antes de qualquer despacho externo (AOS-I06)."
-      },
-      {
-        "id": "AGI-GO-LC-14",
-        "slug": "CAPABILITY_AUTHORIZATION_GATE",
-        "domain": "authority",
-        "summary": "Validação obrigatória de referência de autorização (AOS-AUTH-001) antes de efeitos externos (AOS-I07)."
-      },
-      {
-        "id": "AGI-GO-LC-15",
-        "slug": "EFFECT_LEDGER_COMPOSITION",
-        "domain": "effect_boundary",
-        "summary": "Composição por referência imutável com AOS-EFFECT-001 sem redefinir seus 16 estados canônicos."
-      },
-      {
-        "id": "AGI-GO-LC-16",
-        "slug": "RECOVERY_HANDOFF_BOUNDARY",
-        "domain": "recovery",
-        "summary": "Fronteira de entrega para reconciliação pós-falha em AOS-RECOVERY-001 (regras I10 diferidas para v0.2)."
-      },
-      {
-        "id": "AGI-GO-LC-17",
-        "slug": "CONTAINMENT_AND_KILL_SWITCH",
-        "domain": "safety",
-        "summary": "Contenção imediata e fail-closed diante de violação de política, partição de rede ou revogação de autoridade."
-      },
-      {
-        "id": "AGI-GO-LC-18",
-        "slug": "EVIDENCE_AND_AUDIT_TRAIL",
-        "domain": "audit",
-        "summary": "Trilha de auditoria verificável com digests SHA-256 de payload e precedência causal imutável."
-      }
     ]
+  },
+  "x-state-models": {
+    "logical_contracts_count": 18,
+    "logical_contracts": [
+      "AGENT_CREATE",
+      "AGENT_REGISTER",
+      "TASK_SUBMIT",
+      "TASK_ASSIGN",
+      "TASK_RESULT",
+      "MODEL_INVOKE",
+      "MODEL_RESPONSE",
+      "MEMORY_QUERY",
+      "MEMORY_WRITE_PROPOSAL",
+      "TOOL_DISCOVER",
+      "TOOL_EXECUTION_REQUEST",
+      "AUTHORIZATION_DECISION",
+      "EFFECT_OUTCOME",
+      "CONTAINMENT_REQUEST",
+      "EVALUATION_SUBMISSION",
+      "MODEL_CHANGE_PROPOSAL",
+      "MODEL_PROMOTION_DECISION",
+      "REPRODUCTION_PACKAGE"
+    ],
+    "failure_states_count": 10,
+    "failure_states": [
+      "VALIDATION_FAILED",
+      "AUTHORIZATION_DENIED",
+      "AUTHORIZATION_REVOKED",
+      "POLICY_UNAVAILABLE",
+      "DEPENDENCY_UNAVAILABLE",
+      "TRANSPORT_TIMEOUT",
+      "EXECUTION_TIMEOUT",
+      "PARTIAL_FAILURE",
+      "UNCONFIRMED_OUTCOME",
+      "CONTAINMENT_HALTED"
+    ],
+    "task_lifecycle_states_count": 10,
+    "task_lifecycle_states": [
+      "CREATED",
+      "QUEUED",
+      "LEASED",
+      "RUNNING",
+      "WAITING_EXTERNAL_OP",
+      "CANCEL_REQUESTED",
+      "RECONCILING",
+      "COMPLETED",
+      "FAILED",
+      "CANCELLED"
+    ],
+    "external_operation_states_count": 13,
+    "external_operation_states": [
+      "OP_REQUESTED",
+      "OP_DENIED",
+      "OP_AUTHORIZED",
+      "OP_AUTH_REVOKED",
+      "OP_INTENT_DURABLE",
+      "OP_DISPATCHED",
+      "OP_ACKNOWLEDGED",
+      "OP_OUTCOME_PENDING",
+      "OP_UNCONFIRMED",
+      "OP_PARTIAL",
+      "OP_COMPLETED",
+      "OP_FAILED",
+      "OP_HALTED_OR_CANCELLED"
+    ],
+    "aos_effect_001_alignment": {
+      "effect_contract_ref": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery_contract_ref": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "aos_effect_state_count": 16,
+      "correspondence_table": {
+        "OP_REQUESTED": [
+          "REQUESTED",
+          "VALIDATING"
+        ],
+        "OP_DENIED": [
+          "DENIED"
+        ],
+        "OP_AUTHORIZED": [
+          "AUTHORIZED"
+        ],
+        "OP_AUTH_REVOKED": [
+          "REVOKED"
+        ],
+        "OP_INTENT_DURABLE": [
+          "INTENT_DURABLE"
+        ],
+        "OP_DISPATCHED": [
+          "DISPATCHING",
+          "DISPATCHED"
+        ],
+        "OP_ACKNOWLEDGED": [
+          "ACKNOWLEDGED"
+        ],
+        "OP_OUTCOME_PENDING": [
+          "OUTCOME_PENDING"
+        ],
+        "OP_UNCONFIRMED": [
+          "UNCONFIRMED"
+        ],
+        "OP_PARTIAL": [
+          "PARTIAL"
+        ],
+        "OP_COMPLETED": [
+          "COMPLETED"
+        ],
+        "OP_FAILED": [
+          "FAILED"
+        ],
+        "OP_HALTED_OR_CANCELLED": [
+          "CONTAINED",
+          "CANCELLED_BEFORE_DISPATCH"
+        ]
+      }
+    }
   },
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version",
     "contract_id",
-    "logical_contract_id",
-    "envelope_id",
-    "execution_id",
-    "task_id",
-    "lineage_id",
-    "idempotency_key",
-    "attempt",
-    "fencing_epoch",
-    "policy_version",
-    "auth_decision_ref",
-    "payload_digest",
-    "emitted_at_monotonic_ns"
+    "epistemic_status",
+    "implementation_lock",
+    "immutable_contract_refs",
+    "envelope",
+    "failure_model",
+    "task_lifecycle",
+    "external_operation"
   ],
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "agi.go.durable.execution.v0.1",
-      "description": "Versão fechada do envelope mínimo de execução durável em Go (v0.1)."
+      "const": "agi.go.durable_execution.v1",
+      "description": "Versão fechada do contrato normativo AGI-GO-DURABLE-EXECUTION-001."
     },
     "contract_id": {
       "type": "string",
       "const": "AGI-GO-DURABLE-EXECUTION-001",
-      "description": "Identificador normativo do contrato de execução durável em Go."
+      "description": "Identificador normativo canônico do contrato de execução durável."
     },
-    "logical_contract_id": {
+    "epistemic_status": {
       "type": "string",
-      "enum": [
-        "AGI-GO-LC-01",
-        "AGI-GO-LC-02",
-        "AGI-GO-LC-03",
-        "AGI-GO-LC-04",
-        "AGI-GO-LC-05",
-        "AGI-GO-LC-06",
-        "AGI-GO-LC-07",
-        "AGI-GO-LC-08",
-        "AGI-GO-LC-09",
-        "AGI-GO-LC-10",
-        "AGI-GO-LC-11",
-        "AGI-GO-LC-12",
-        "AGI-GO-LC-13",
-        "AGI-GO-LC-14",
-        "AGI-GO-LC-15",
-        "AGI-GO-LC-16",
-        "AGI-GO-LC-17",
-        "AGI-GO-LC-18"
+      "const": "SPECIFIED",
+      "description": "Disciplina epistêmica obrigatória: contrato especificado, sem promoção automática."
+    },
+    "implementation_lock": {
+      "type": "string",
+      "const": "NOT_AUTHORIZED",
+      "description": "Trava normativa obrigatória que impede implementação em Go antes do fechamento de todos os portões."
+    },
+    "immutable_contract_refs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis obrigatórias aos contratos centrais do Arkhe-OS (AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001).",
+      "required": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
       ],
-      "description": "Identificador fechado de um dos 18 contratos lógicos do catálogo AGI-GO-DURABLE-EXECUTION-001."
+      "properties": {
+        "AOS-AUTH-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+          "description": "URI canônica imutável do contrato de autoridade e capacidades AOS-AUTH-001."
+        },
+        "AOS-EFFECT-001": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+          "description": "URI canônica imutável do contrato de Effect Ledger e 16 EffectState AOS-EFFECT-001."
+        },
+        "AOS-RECOVERY-001": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+          "description": "URI canônica imutável do contrato de reconciliação e recuperação AOS-RECOVERY-001."
+        }
+      }
     },
-    "envelope_id": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": ".*\\S.*",
-      "description": "Identificador único desta emissão de envelope; normativamente distinto de idempotency_key."
+    "envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Envelope mínimo obrigatório de 14 campos válido para todos os 18 contratos lógicos canônicos, com semântica independente de transporte.",
+      "required": [
+        "message_id",
+        "correlation_id",
+        "causation_id",
+        "idempotency_key",
+        "logical_contract",
+        "contract_version",
+        "principal_id",
+        "agent_id",
+        "task_id",
+        "capability_ref",
+        "policy_version",
+        "payload_digest",
+        "issued_at_monotonic_ns",
+        "transport_independent"
+      ],
+      "properties": {
+        "message_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da mensagem lógica, normativamente distinto de idempotency_key."
+        },
+        "correlation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador de correlação ponta a ponta do fluxo durável."
+        },
+        "causation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador do evento ou comando imediatamente anterior na cadeia causal."
+        },
+        "idempotency_key": {
+          "type": "string",
+          "minLength": 16,
+          "pattern": ".*\\S.*",
+          "description": "Chave lógica de idempotência vinculada ao escopo da operação para impedir duplicação cega."
+        },
+        "logical_contract": {
+          "type": "string",
+          "description": "Conjunto fechado e único (SSOT) dos 18 contratos lógicos canônicos cobertos pelo envelope mínimo (AGENT_CREATE..REPRODUCTION_PACKAGE).",
+          "enum": [
+            "AGENT_CREATE",
+            "AGENT_REGISTER",
+            "TASK_SUBMIT",
+            "TASK_ASSIGN",
+            "TASK_RESULT",
+            "MODEL_INVOKE",
+            "MODEL_RESPONSE",
+            "MEMORY_QUERY",
+            "MEMORY_WRITE_PROPOSAL",
+            "TOOL_DISCOVER",
+            "TOOL_EXECUTION_REQUEST",
+            "AUTHORIZATION_DECISION",
+            "EFFECT_OUTCOME",
+            "CONTAINMENT_REQUEST",
+            "EVALUATION_SUBMISSION",
+            "MODEL_CHANGE_PROPOSAL",
+            "MODEL_PROMOTION_DECISION",
+            "REPRODUCTION_PACKAGE"
+          ]
+        },
+        "contract_version": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Versão semântica do contrato lógico transportado no envelope."
+        },
+        "principal_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identidade canônica do principal autenticada segundo AOS-AUTH-001."
+        },
+        "agent_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador canônico do agente alvo ou emissor do comando."
+        },
+        "task_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador estável da tarefa durável associada ao envelope."
+        },
+        "capability_ref": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Referência imutável à capacidade/autorização emitida sob AOS-AUTH-001."
+        },
+        "policy_version": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Versão da política de governança sob a qual o envelope foi avaliado."
+        },
+        "payload_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Resumo criptográfico SHA-256 canônico do payload lógico associado ao envelope."
+        },
+        "issued_at_monotonic_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Carimbo de tempo monotônico em nanossegundos no instante de emissão do envelope."
+        },
+        "transport_independent": {
+          "type": "boolean",
+          "const": true,
+          "description": "Invariante normativa: a semântica do contrato é estritamente independente do transporte (gRPC, HTTP, fila ou IPC)."
+        }
+      }
     },
-    "execution_id": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": ".*\\S.*",
-      "description": "Identificador único da execução durável (workflow ou run) à qual o envelope pertence."
+    "failure_model": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Taxonomia fechada dos 10 estados de falha com proibição normativa de tratar timeout como terminal.",
+      "required": [
+        "state",
+        "timeout_is_terminal"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "description": "Conjunto fechado dos 10 estados de falha da execução durável.",
+          "enum": [
+            "VALIDATION_FAILED",
+            "AUTHORIZATION_DENIED",
+            "AUTHORIZATION_REVOKED",
+            "POLICY_UNAVAILABLE",
+            "DEPENDENCY_UNAVAILABLE",
+            "TRANSPORT_TIMEOUT",
+            "EXECUTION_TIMEOUT",
+            "PARTIAL_FAILURE",
+            "UNCONFIRMED_OUTCOME",
+            "CONTAINMENT_HALTED"
+          ]
+        },
+        "timeout_is_terminal": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra normativa fail-closed: timeout nunca comprova não execução nem encerra estado terminal; exige reconciliação (AOS-RECOVERY-001)."
+        }
+      }
     },
-    "task_id": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": ".*\\S.*",
-      "description": "Identificador único da tarefa ou atividade endereçada dentro da execução durável."
+    "task_lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Ciclo fechado de tarefa (10 estados) com separação normativa entre cancelamento local e efeito externo já despachado.",
+      "required": [
+        "state",
+        "cancel_requested_stops_external_effect"
+      ],
+      "properties": {
+        "state": {
+          "type": "string",
+          "description": "Conjunto fechado dos 10 estados do ciclo de vida da tarefa durável.",
+          "enum": [
+            "CREATED",
+            "QUEUED",
+            "LEASED",
+            "RUNNING",
+            "WAITING_EXTERNAL_OP",
+            "CANCEL_REQUESTED",
+            "RECONCILING",
+            "COMPLETED",
+            "FAILED",
+            "CANCELLED"
+          ]
+        },
+        "cancel_requested_stops_external_effect": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra normativa fail-closed: CANCEL_REQUESTED não interrompe nem reverte automaticamente um efeito externo já despachado."
+        }
+      }
     },
-    "lineage_id": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": ".*\\S.*",
-      "description": "Identificador de linhagem causal e orçamentária do agente AGI."
-    },
-    "idempotency_key": {
-      "type": "string",
-      "minLength": 16,
-      "pattern": ".*\\S.*",
-      "description": "Chave lógica de idempotência estável entre retentativas e estritamente distinta de envelope_id."
-    },
-    "attempt": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "Número monotônico da tentativa de execução da tarefa (>= 1)."
-    },
-    "fencing_epoch": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "Época monotônica de fencing do lease de execução (>= 1) para barrar workers zumbis."
-    },
-    "policy_version": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": ".*\\S.*",
-      "description": "Versão da política de governança sob a qual o envelope foi validado."
-    },
-    "auth_decision_ref": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": ".*\\S.*",
-      "description": "Referência imutável à decisão de autorização emitida sob AOS-AUTH-001."
-    },
-    "payload_digest": {
-      "type": "string",
-      "pattern": "^sha256:[0-9a-f]{64}$",
-      "description": "Resumo criptográfico SHA-256 canônico do payload vinculado a este envelope."
-    },
-    "emitted_at_monotonic_ns": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "Instante monotônico em nanossegundos da emissão do envelope durável."
+    "external_operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Ciclo de operação externa (13 estados) com correspondência explícita aos 16 EffectState de AOS-EFFECT-001 e regras de reconciliação de AOS-RECOVERY-001.",
+      "required": [
+        "operation_id",
+        "state",
+        "aos_effect_state",
+        "acknowledged_equals_completed",
+        "unconfirmed_requires_reconciliation",
+        "blind_retry_allowed"
+      ],
+      "properties": {
+        "operation_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Identificador único da operação externa vinculada ao Effect Ledger (AOS-EFFECT-001)."
+        },
+        "state": {
+          "type": "string",
+          "description": "Conjunto fechado dos 13 estados do ciclo de operação externa.",
+          "enum": [
+            "OP_REQUESTED",
+            "OP_DENIED",
+            "OP_AUTHORIZED",
+            "OP_AUTH_REVOKED",
+            "OP_INTENT_DURABLE",
+            "OP_DISPATCHED",
+            "OP_ACKNOWLEDGED",
+            "OP_OUTCOME_PENDING",
+            "OP_UNCONFIRMED",
+            "OP_PARTIAL",
+            "OP_COMPLETED",
+            "OP_FAILED",
+            "OP_HALTED_OR_CANCELLED"
+          ]
+        },
+        "aos_effect_state": {
+          "type": "string",
+          "description": "Estado correspondente dentre os 16 EffectState canônicos de AOS-EFFECT-001.",
+          "enum": [
+            "REQUESTED",
+            "VALIDATING",
+            "DENIED",
+            "AUTHORIZED",
+            "REVOKED",
+            "INTENT_DURABLE",
+            "DISPATCHING",
+            "DISPATCHED",
+            "ACKNOWLEDGED",
+            "OUTCOME_PENDING",
+            "COMPLETED",
+            "FAILED",
+            "PARTIAL",
+            "UNCONFIRMED",
+            "CONTAINED",
+            "CANCELLED_BEFORE_DISPATCH"
+          ]
+        },
+        "acknowledged_equals_completed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra normativa (AOS-I10 / AOS-EFFECT-001): ACK de transporte ou recebimento nunca equivale a COMPLETED."
+        },
+        "unconfirmed_requires_reconciliation": {
+          "type": "boolean",
+          "const": true,
+          "description": "Regra normativa (AOS-I12 / AOS-RECOVERY-001): estado UNCONFIRMED exige reconciliação verificável antes de qualquer promoção."
+        },
+        "blind_retry_allowed": {
+          "type": "boolean",
+          "const": false,
+          "description": "Regra normativa (AOS-RECOVERY-001 §13.4): reexecução cega de operações externas é estritamente proibida."
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "const": "OP_REQUESTED"
+            },
+            "aos_effect_state": {
+              "enum": [
+                "REQUESTED",
+                "VALIDATING"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_DENIED"
+            },
+            "aos_effect_state": {
+              "const": "DENIED"
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_AUTHORIZED"
+            },
+            "aos_effect_state": {
+              "const": "AUTHORIZED"
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_AUTH_REVOKED"
+            },
+            "aos_effect_state": {
+              "const": "REVOKED"
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_INTENT_DURABLE"
+            },
+            "aos_effect_state": {
+              "const": "INTENT_DURABLE"
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_DISPATCHED"
+            },
+            "aos_effect_state": {
+              "enum": [
+                "DISPATCHING",
+                "DISPATCHED"
+              ]
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_ACKNOWLEDGED"
+            },
+            "aos_effect_state": {
+              "const": "ACKNOWLEDGED"
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_OUTCOME_PENDING"
+            },
+            "aos_effect_state": {
+              "const": "OUTCOME_PENDING"
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_UNCONFIRMED"
+            },
+            "aos_effect_state": {
+              "const": "UNCONFIRMED"
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_PARTIAL"
+            },
+            "aos_effect_state": {
+              "const": "PARTIAL"
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_COMPLETED"
+            },
+            "aos_effect_state": {
+              "const": "COMPLETED"
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_FAILED"
+            },
+            "aos_effect_state": {
+              "const": "FAILED"
+            }
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "const": "OP_HALTED_OR_CANCELLED"
+            },
+            "aos_effect_state": {
+              "enum": [
+                "CONTAINED",
+                "CANCELLED_BEFORE_DISPATCH"
+              ]
+            }
+          }
+        }
+      ]
     }
   }
 }

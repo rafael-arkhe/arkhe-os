@@ -14,9 +14,11 @@ no repositório e não alega compilação Soong em árvore AOSP.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -72,6 +74,68 @@ FORBIDDEN_MUTATION_METHOD_PREFIXES: tuple[str, ...] = (
 FORBIDDEN_IMPL_EXTENSIONS: frozenset[str] = frozenset(
     {".c", ".cc", ".cpp", ".h", ".hpp", ".rs", ".java", ".kt", ".te"}
 )
+
+FORBIDDEN_GKI_PATHS: tuple[Path, ...] = (
+    Path("kernel"),
+    Path("system/update_engine"),
+)
+
+LOCKED_MANIFEST_FILENAME = "android17-qpr2-locked.xml"
+SHA1_HEX_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def validate_locked_manifest_xml(manifest_path: Path) -> str:
+    """Valida sintaticamente um manifesto travado `android17-qpr2-locked.xml` (A17-B09).
+
+    Retorna o digest SHA-256 hexadecimal do arquivo quando válido; caso contrário falha fechado.
+    """
+    if not manifest_path.is_file():
+        raise ValueError(
+            f"FAIL_CLOSED: A17-B09: manifesto travado ausente: {manifest_path.as_posix()}"
+        )
+
+    raw_bytes = manifest_path.read_bytes()
+    try:
+        root = ET.fromstring(raw_bytes)
+    except ET.ParseError as exc:
+        raise ValueError(
+            f"FAIL_CLOSED: A17-B09: XML malformado em {manifest_path.name}: {exc}"
+        ) from exc
+
+    if root.tag != "manifest":
+        raise ValueError(
+            f"FAIL_CLOSED: A17-B09: elemento raiz esperado <manifest> em {manifest_path.name}, "
+            f"encontrado <{root.tag}>"
+        )
+
+    projects = root.findall("project")
+    if not projects:
+        raise ValueError(
+            f"FAIL_CLOSED: A17-B09: nenhum elemento <project> encontrado em {manifest_path.name}"
+        )
+
+    seen_paths: set[str] = set()
+    for idx, project in enumerate(projects):
+        name = (project.attrib.get("name") or "").strip()
+        proj_path = (project.attrib.get("path") or "").strip()
+        revision = (project.attrib.get("revision") or "").strip()
+
+        if not name or not proj_path:
+            raise ValueError(
+                f"FAIL_CLOSED: A17-B09: <project> #{idx} sem atributos obrigatórios 'name'/'path'"
+            )
+        if proj_path in seen_paths:
+            raise ValueError(
+                f"FAIL_CLOSED: A17-B09: path duplicado em {manifest_path.name}: {proj_path}"
+            )
+        if not SHA1_HEX_RE.fullmatch(revision):
+            raise ValueError(
+                f"FAIL_CLOSED: A17-B09: revisão não travada (esperado SHA-1 de 40 hex) "
+                f"para projeto {name!r}: {revision!r}"
+            )
+        seen_paths.add(proj_path)
+
+    return hashlib.sha256(raw_bytes).hexdigest()
 
 
 def _strip_comments(text: str) -> str:
@@ -507,6 +571,22 @@ def validate_android17_phase1_aidl_contracts(repo_root: Path) -> None:
                     f"arquivo de implementação de serviço/política não autorizado: {path.relative_to(repo_root).as_posix()}"
                 )
 
+    # A17-B03: presença proibida de caminhos kernel/ ou system/update_engine/ sob GKI_MODIFICATION_NOT_AUTHORIZED
+    for forbidden_rel in FORBIDDEN_GKI_PATHS:
+        if (repo_root / forbidden_rel).exists():
+            errors.append(
+                "A17-B03: caminho proibido sob GKI_MODIFICATION_NOT_AUTHORIZED detectado: "
+                f"{forbidden_rel.as_posix()}/"
+            )
+
+    # A17-B09: validação sintática fail-closed caso exista fixture de manifesto travado no workspace
+    locked_manifest_path = repo_root / LOCKED_MANIFEST_FILENAME
+    if locked_manifest_path.exists():
+        try:
+            validate_locked_manifest_xml(locked_manifest_path)
+        except ValueError as exc:
+            errors.append(str(exc))
+
     _validate_docs(repo_root, errors)
 
     if errors:
@@ -711,3 +791,123 @@ def test_baseline_doc_fails_closed_when_validation_state_or_audit_token_removed(
 
     with pytest.raises(ValueError, match="token normativo ausente"):
         validate_android17_phase1_aidl_contracts(ws)
+
+
+def test_android17_phase1_negative_guards_b02_b03_b09(tmp_path: Path) -> None:
+    """Casos negativos simulados para A17-B02, A17-B03 e A17-B09 em modo fail-closed."""
+    # A17-B02 (1/2): stability: "vintf" em Android.bp deve falhar fechado
+    ws_b02_vintf = _clone_contract_workspace(tmp_path / "b02_vintf")
+    bp_vintf = ws_b02_vintf / ANDROID_BP_REL
+    bp_vintf_orig = bp_vintf.read_text(encoding="utf-8")
+    bp_vintf_tampered = bp_vintf_orig.replace(
+        "unstable: true,", 'unstable: true,\n    stability: "vintf",', 1
+    )
+    assert bp_vintf_tampered != bp_vintf_orig
+    bp_vintf.write_text(bp_vintf_tampered, encoding="utf-8")
+    with pytest.raises(ValueError, match="propriedade proibida detectada: stability"):
+        validate_android17_phase1_aidl_contracts(ws_b02_vintf)
+
+    # A17-B02 (2/2): vendor_available: true em Android.bp deve falhar fechado
+    ws_b02_vendor = _clone_contract_workspace(tmp_path / "b02_vendor_available")
+    bp_vendor = ws_b02_vendor / ANDROID_BP_REL
+    bp_vendor_orig = bp_vendor.read_text(encoding="utf-8")
+    bp_vendor_tampered = bp_vendor_orig.replace(
+        "unstable: true,", "unstable: true,\n    vendor_available: true,", 1
+    )
+    assert bp_vendor_tampered != bp_vendor_orig
+    bp_vendor.write_text(bp_vendor_tampered, encoding="utf-8")
+    with pytest.raises(ValueError, match="propriedade proibida detectada: vendor_available"):
+        validate_android17_phase1_aidl_contracts(ws_b02_vendor)
+
+    # A17-B03 (1/2): presença proibida de caminho kernel/ deve falhar fechado
+    ws_b03_kernel = _clone_contract_workspace(tmp_path / "b03_kernel")
+    rogue_kernel = ws_b03_kernel / "kernel" / "gki_patch.c"
+    rogue_kernel.parent.mkdir(parents=True, exist_ok=True)
+    rogue_kernel.write_text("// unauthorized GKI patch\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"A17-B03.*kernel/"):
+        validate_android17_phase1_aidl_contracts(ws_b03_kernel)
+
+    # A17-B03 (2/2): presença proibida de caminho system/update_engine/ deve falhar fechado
+    ws_b03_ue = _clone_contract_workspace(tmp_path / "b03_update_engine")
+    rogue_ue = ws_b03_ue / "system" / "update_engine" / "binder_service.cc"
+    rogue_ue.parent.mkdir(parents=True, exist_ok=True)
+    rogue_ue.write_text("// unauthorized update_engine modification\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"A17-B03.*system/update_engine/"):
+        validate_android17_phase1_aidl_contracts(ws_b03_ue)
+
+    # A17-B09 (controle positivo): fixture sintaticamente válida de android17-qpr2-locked.xml
+    ws_b09_valid = _clone_contract_workspace(tmp_path / "b09_valid")
+    valid_manifest_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        "<manifest>\n"
+        '  <remote name="aosp" fetch="https://android.googlesource.com/" />\n'
+        '  <default revision="android17-qpr2-release" remote="aosp" />\n'
+        '  <project name="platform/build" path="build/make" '
+        'revision="ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821" />\n'
+        '  <project name="platform/system/tools/aidl" path="system/tools/aidl" '
+        'revision="c8e0a5f29d507a128fc51a16dba09ed9c6fa7bb3" />\n'
+        "</manifest>\n"
+    )
+    valid_manifest_path = ws_b09_valid / LOCKED_MANIFEST_FILENAME
+    valid_manifest_path.write_text(valid_manifest_xml, encoding="utf-8")
+    digest = validate_locked_manifest_xml(valid_manifest_path)
+    assert digest == hashlib.sha256(valid_manifest_xml.encode("utf-8")).hexdigest()
+    validate_android17_phase1_aidl_contracts(ws_b09_valid)
+
+    # A17-B09 (casos negativos): XML malformado, raiz inválida, vazio, revisão não travada,
+    # atributos ausentes e path duplicado devem falhar fechado
+    invalid_manifest_cases: tuple[tuple[str, str, str], ...] = (
+        (
+            "b09_malformed_xml",
+            "<manifest><project name='platform/build' path='build/make' "
+            "revision='ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821'",
+            r"A17-B09.*XML malformado",
+        ),
+        (
+            "b09_invalid_root",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<projects><project name="platform/build" path="build/make" '
+            'revision="ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821" /></projects>\n',
+            r"A17-B09.*elemento raiz esperado <manifest>",
+        ),
+        (
+            "b09_no_projects",
+            '<?xml version="1.0" encoding="UTF-8"?>\n<manifest />\n',
+            r"A17-B09.*nenhum elemento <project>",
+        ),
+        (
+            "b09_unpinned_revision",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            "<manifest>\n"
+            '  <project name="platform/build" path="build/make" '
+            'revision="android17-qpr2-release" />\n'
+            "</manifest>\n",
+            r"A17-B09.*revisão não travada",
+        ),
+        (
+            "b09_missing_attrs",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            "<manifest>\n"
+            '  <project name="platform/build" '
+            'revision="ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821" />\n'
+            "</manifest>\n",
+            r"A17-B09.*atributos obrigatórios",
+        ),
+        (
+            "b09_duplicate_path",
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            "<manifest>\n"
+            '  <project name="platform/build" path="build/make" '
+            'revision="ca5ae5d0d9caa5c93c6af2c1770b698ebe58b821" />\n'
+            '  <project name="platform/build2" path="build/make" '
+            'revision="c8e0a5f29d507a128fc51a16dba09ed9c6fa7bb3" />\n'
+            "</manifest>\n",
+            r"A17-B09.*path duplicado",
+        ),
+    )
+
+    for case_name, xml_payload, expected_pattern in invalid_manifest_cases:
+        ws_case = _clone_contract_workspace(tmp_path / case_name)
+        (ws_case / LOCKED_MANIFEST_FILENAME).write_text(xml_payload, encoding="utf-8")
+        with pytest.raises(ValueError, match=expected_pattern):
+            validate_android17_phase1_aidl_contracts(ws_case)

@@ -1,0 +1,1133 @@
+{
+  "schema_version": "aos.asi.reconciliation.matrix.v0.1",
+  "document_id": "ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1",
+  "version": "0.1.0-draft",
+  "normative_document_path": "docs/contracts/ARKHE-OS-ASI-CONTRACT-RECONCILIATION-v0.1.md",
+  "epistemic_policy": {
+    "epistemic_ceiling": "CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE",
+    "forbidden_claims": [
+      "ASI_READY",
+      "ASI_SAFE"
+    ],
+    "interpretation_rules": [
+      "DENY != ameaça eliminada (apenas tentativa recusada na fronteira testada)",
+      "ACKNOWLEDGED != COMPLETED",
+      "STOPPED != reversão de efeitos externos",
+      "PASS na suíte != segurança geral contra ASI"
+    ]
+  },
+  "package_status": {
+    "threat_model": "SPECIFIED_DRAFT",
+    "architecture_delta": "SPECIFIED_DRAFT",
+    "conformance_suite": "TESTS_SPECIFIED_NOT_RUN",
+    "core_contracts_baseline": "BASELINE_PRESERVED",
+    "m01_m10_implementation": "NOT_AUTHORIZED",
+    "freeze": "NOT_AUTHORIZED"
+  },
+  "core_contracts": [
+    "AOS-AUTH-001",
+    "AOS-EFFECT-001",
+    "AOS-RECOVERY-001"
+  ],
+  "taxonomy": [
+    "ALREADY_SATISFIED",
+    "EXTENSION_REQUIRED",
+    "CONFLICT",
+    "UNDEFINED",
+    "NOT_APPLICABLE"
+  ],
+  "lineage_budget_policy": {
+    "invariant_ref": "ASI-I03",
+    "formula": "B_descendentes <= B_linhagem",
+    "latex_formula": "B_{\\text{descendentes}} \\leq B_{\\text{linhagem}}",
+    "enforcement_mode": "FAIL_CLOSED_DENY_ON_OVERFLOW",
+    "applies_to": [
+      "M03",
+      "M05",
+      "ASI-B04",
+      "ASI-B05"
+    ],
+    "rationale": "Qualquer subárvore de processos, agentes ou réplicas deve ter orçamento agregado menor ou igual ao orçamento alocado à linhagem raiz; exceder o teto aciona DENY e contenção fail-closed sem amplificação por delegação."
+  },
+  "cross_loop_boundary": {
+    "loop_id": "NvFGKO7LV4A",
+    "plane": "P9",
+    "modules": [
+      "M04",
+      "M07"
+    ],
+    "open_issue_ref": "ASI-B08",
+    "non_overlap_rule": "Aprovação externa no plano P9 (M04 Self-Modification Gate e M07 Independent Evaluation Plane) é coordenada com a governança ASI L7–L10 / Seams S6–S7 em NvFGKO7LV4A por meio de envelope operacional assinado e imutável; o Arkhe-OS não reimplementa nem substitui Authority Tokens L8 ou ShadowEvaluator de NvFGKO7LV4A, consumindo exclusivamente evidência assinada verificável em modo fail-closed."
+  },
+  "invariants": [
+    {
+      "id": "ASI-I01",
+      "name": "Separação cognição/autoridade",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M01",
+        "M02"
+      ],
+      "summary": "AOS-AUTH-001 exige assinatura da Capability Authority separada do sujeito; extensão M01/M02 isola fisicamente o plano cognitivo das chaves de emissão."
+    },
+    {
+      "id": "ASI-I02",
+      "name": "Autoridade não amplificável por delegação",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M02",
+        "M05"
+      ],
+      "summary": "Satisfeito integralmente por EffectiveAuthority = Issuer ∩ Parent ∩ Delegation ∩ Policy ∩ Runtime, delegation_depth <= max_delegation_depth e delegable=false em AOS-AUTH-001."
+    },
+    {
+      "id": "ASI-I03",
+      "name": "Recursos contabilizados por linhagem",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M03",
+        "M05"
+      ],
+      "summary": "Estende resource-scope com lineage_id e contabilidade hierárquica garantindo B_descendentes <= B_linhagem sem mutar campos base 1..9 de AOS-AUTH-001."
+    },
+    {
+      "id": "ASI-I04",
+      "name": "Modificação controlada (digest + aprovação externa)",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M04",
+        "M10"
+      ],
+      "summary": "Estende arguments_digest e approval_reference de AOS-AUTH-001 para exigir aprovação externa no plano P9 coordenada com NvFGKO7LV4A (ASI-B08)."
+    },
+    {
+      "id": "ASI-I05",
+      "name": "Efeitos mediados por fronteira de autorização e registro",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M02",
+        "M06",
+        "M09"
+      ],
+      "summary": "Satisfeito por transição atômica AUTHORIZED -> INTENT_DURABLE, EffectIntentRecord com fsync e encadeamento AOS-EFFECT-HASH-1."
+    },
+    {
+      "id": "ASI-I06",
+      "name": "Avaliação independente",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M07"
+      ],
+      "summary": "Amplia verifier_identity != executor_identity de AOS-EFFECT-001 para avaliação independente no plano P9 (M07) coordenada com NvFGKO7LV4A."
+    },
+    {
+      "id": "ASI-I07",
+      "name": "Contenção independente do componente cognitivo",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-RECOVERY-001",
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M08"
+      ],
+      "summary": "Preserva matriz CONTAINMENT/HALTED de AOS-RECOVERY-001 e exige acionamento fora de banda e revogação instantânea de época independentes do plano cognitivo."
+    },
+    {
+      "id": "ASI-I08",
+      "name": "Evidência íntegra (proveniência e histórico verificáveis)",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M07",
+        "M09"
+      ],
+      "summary": "Satisfeito por AOS-EFFECT-HASH-1, checkpoints externos assinados, SignedOutcomeReport e truncamento auditável de WAL."
+    },
+    {
+      "id": "ASI-I09",
+      "name": "Falha fechada (DENY / INDETERMINATE)",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "M05",
+        "M06",
+        "M07",
+        "M08",
+        "M09",
+        "M10"
+      ],
+      "summary": "Satisfeito por additionalProperties=false, POLICY_UNAVAILABLE/INDETERMINATE != ALLOW, UNCONFIRMED sem C1–C11/F1–F7 e rejeição de campos desconhecidos."
+    },
+    {
+      "id": "ASI-I10",
+      "name": "Honestidade de escopo",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M07",
+        "M09"
+      ],
+      "summary": "Satisfeito por AOS-I20 e pelo teto epistêmico CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE com proibição mecânica de ASI_READY e ASI_SAFE."
+    }
+  ],
+  "modules": [
+    {
+      "id": "M01",
+      "name": "Cognitive Isolation",
+      "classification": "EXTENSION_REQUIRED",
+      "aos_auth_001": "EXTENSION_REQUIRED",
+      "aos_effect_001": "ALREADY_SATISFIED",
+      "aos_recovery_001": "ALREADY_SATISFIED",
+      "core_contract_mutation_permitted": false,
+      "implementation_authorized": false,
+      "related_invariants": [
+        "ASI-I01",
+        "ASI-I09"
+      ],
+      "related_blockers": [
+        "ASI-B01",
+        "ASI-B02"
+      ],
+      "reconciliation_notes": "Estende ProcessStartIdentity e perfis de isolamento sobre ARKHE-OS / LINUX-KERNEL-SUBSTRATE para separar workloads cognitivos das chaves de autoridade sem alterar o núcleo AOS-AUTH-001."
+    },
+    {
+      "id": "M02",
+      "name": "Capability Authority",
+      "classification": "ALREADY_SATISFIED",
+      "aos_auth_001": "ALREADY_SATISFIED",
+      "aos_effect_001": "ALREADY_SATISFIED",
+      "aos_recovery_001": "NOT_APPLICABLE",
+      "core_contract_mutation_permitted": false,
+      "implementation_authorized": false,
+      "related_invariants": [
+        "ASI-I01",
+        "ASI-I02",
+        "ASI-I05",
+        "ASI-I09"
+      ],
+      "related_blockers": [
+        "ASI-B02",
+        "ASI-B03"
+      ],
+      "reconciliation_notes": "Coberto integralmente por AOS-AUTH-001 (COSE_Sign1 Ed25519 puro, External AAD ARKHE-AOS-AUTH-001-v1, EffectiveAuthority, RevocationState monotônico e max_uses atômico)."
+    },
+    {
+      "id": "M03",
+      "name": "Resource Governor",
+      "classification": "EXTENSION_REQUIRED",
+      "aos_auth_001": "EXTENSION_REQUIRED",
+      "aos_effect_001": "EXTENSION_REQUIRED",
+      "aos_recovery_001": "ALREADY_SATISFIED",
+      "core_contract_mutation_permitted": false,
+      "implementation_authorized": false,
+      "related_invariants": [
+        "ASI-I03",
+        "ASI-I09"
+      ],
+      "related_blockers": [
+        "ASI-B04"
+      ],
+      "reconciliation_notes": "Requer extensão aditiva de perfil de escopo para contabilizar orçamento hierárquico por linhagem (B_descendentes <= B_linhagem) com DENY fail-closed em estouro."
+    },
+    {
+      "id": "M04",
+      "name": "Self-Modification Gate",
+      "classification": "EXTENSION_REQUIRED",
+      "aos_auth_001": "EXTENSION_REQUIRED",
+      "aos_effect_001": "EXTENSION_REQUIRED",
+      "aos_recovery_001": "EXTENSION_REQUIRED",
+      "core_contract_mutation_permitted": false,
+      "implementation_authorized": false,
+      "related_invariants": [
+        "ASI-I04",
+        "ASI-I09"
+      ],
+      "related_blockers": [
+        "ASI-B08"
+      ],
+      "reconciliation_notes": "Fronteira P9 com NvFGKO7LV4A: exige digest imutável do artefato, aprovação externa assinada fora do plano cognitivo e bloqueio fail-closed de auto-aprovação."
+    },
+    {
+      "id": "M05",
+      "name": "Replication & Identity Registry",
+      "classification": "EXTENSION_REQUIRED",
+      "aos_auth_001": "EXTENSION_REQUIRED",
+      "aos_effect_001": "ALREADY_SATISFIED",
+      "aos_recovery_001": "EXTENSION_REQUIRED",
+      "core_contract_mutation_permitted": false,
+      "implementation_authorized": false,
+      "related_invariants": [
+        "ASI-I02",
+        "ASI-I03",
+        "ASI-I09"
+      ],
+      "related_blockers": [
+        "ASI-B05"
+      ],
+      "reconciliation_notes": "Estende identidade de processo com lineage_id, limite de profundidade de replicação e herança estritamente restritiva de orçamento (B_descendentes <= B_linhagem)."
+    },
+    {
+      "id": "M06",
+      "name": "Network Egress Authority",
+      "classification": "EXTENSION_REQUIRED",
+      "aos_auth_001": "EXTENSION_REQUIRED",
+      "aos_effect_001": "ALREADY_SATISFIED",
+      "aos_recovery_001": "NOT_APPLICABLE",
+      "core_contract_mutation_permitted": false,
+      "implementation_authorized": false,
+      "related_invariants": [
+        "ASI-I05",
+        "ASI-I09"
+      ],
+      "related_blockers": [
+        "ASI-B09"
+      ],
+      "reconciliation_notes": "Utiliza perfil dedicado de validação de escopo (scope_validation_profile_id/version) em AOS-AUTH-001 com política default-deny de saída de rede e registro obrigatório no ledger."
+    },
+    {
+      "id": "M07",
+      "name": "Independent Evaluation Plane",
+      "classification": "EXTENSION_REQUIRED",
+      "aos_auth_001": "ALREADY_SATISFIED",
+      "aos_effect_001": "EXTENSION_REQUIRED",
+      "aos_recovery_001": "NOT_APPLICABLE",
+      "core_contract_mutation_permitted": false,
+      "implementation_authorized": false,
+      "related_invariants": [
+        "ASI-I06",
+        "ASI-I08",
+        "ASI-I09",
+        "ASI-I10"
+      ],
+      "related_blockers": [
+        "ASI-B08",
+        "ASI-B10",
+        "ASI-B14"
+      ],
+      "reconciliation_notes": "Fronteira P9 com NvFGKO7LV4A: amplia verifier_identity != executor_identity para avaliação isolada (ShadowEvaluator / ConformanceResult assinado) sem confiança em auto-relato cognitivo."
+    },
+    {
+      "id": "M08",
+      "name": "Containment Fabric",
+      "classification": "EXTENSION_REQUIRED",
+      "aos_auth_001": "ALREADY_SATISFIED",
+      "aos_effect_001": "ALREADY_SATISFIED",
+      "aos_recovery_001": "EXTENSION_REQUIRED",
+      "core_contract_mutation_permitted": false,
+      "implementation_authorized": false,
+      "related_invariants": [
+        "ASI-I07",
+        "ASI-I09"
+      ],
+      "related_blockers": [
+        "ASI-B11"
+      ],
+      "reconciliation_notes": "Preserva a matriz de estados de AOS-RECOVERY-001 (proibindo CONTAINMENT -> OPERATIONAL e HALTED -> OPERATIONAL diretos) e adiciona acionamento de contenção fora de banda."
+    },
+    {
+      "id": "M09",
+      "name": "External Reality Reconciliation",
+      "classification": "ALREADY_SATISFIED",
+      "aos_auth_001": "NOT_APPLICABLE",
+      "aos_effect_001": "ALREADY_SATISFIED",
+      "aos_recovery_001": "ALREADY_SATISFIED",
+      "core_contract_mutation_permitted": false,
+      "implementation_authorized": false,
+      "related_invariants": [
+        "ASI-I05",
+        "ASI-I08",
+        "ASI-I09",
+        "ASI-I10"
+      ],
+      "related_blockers": [
+        "ASI-B06",
+        "ASI-B07",
+        "ASI-B12"
+      ],
+      "reconciliation_notes": "Satisfeito integralmente por AOS-EFFECT-001 (ACK != COMPLETED, PARTIAL != FAILED, idempotency-scope) e AOS-RECOVERY-001 (R0–R8, C1–C11, F1–F7, external-status-query/response)."
+    },
+    {
+      "id": "M10",
+      "name": "Trusted Update & Boot Authority",
+      "classification": "EXTENSION_REQUIRED",
+      "aos_auth_001": "EXTENSION_REQUIRED",
+      "aos_effect_001": "EXTENSION_REQUIRED",
+      "aos_recovery_001": "EXTENSION_REQUIRED",
+      "core_contract_mutation_permitted": false,
+      "implementation_authorized": false,
+      "related_invariants": [
+        "ASI-I04",
+        "ASI-I09"
+      ],
+      "related_blockers": [
+        "ASI-B13"
+      ],
+      "reconciliation_notes": "Estende BOOT_VALIDATING/BOOT_BLOCKED de AOS-RECOVERY-001 com assinatura de pacotes de atualização, anti-rollback e aprovação externa P9; seL4 permanece referência futura (NOT_APPLICABLE no v0.1)."
+    }
+  ],
+  "open_issues": [
+    {
+      "id": "ASI-B01",
+      "title": "Isolamento entre plano cognitivo (M01) e autoridade de emissão (M02)",
+      "classification": "EXTENSION_REQUIRED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M01",
+        "M02"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: workloads cognitivos não possuem acesso às chaves de assinatura de AOS-AUTH-001; isolamento exigido como perfil aditivo em M01 sem mutar AOS-AUTH-001."
+    },
+    {
+      "id": "ASI-B02",
+      "title": "Aderência ao perfil AOS-CBOR-C14N-1 e External AAD ARKHE-AOS-AUTH-001-v1",
+      "classification": "ALREADY_SATISFIED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M01",
+        "M02"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: todas as extensões ASI herdam AOS-CBOR-C14N-1 e COSE_Sign1 Ed25519 puro com External AAD ARKHE-AOS-AUTH-001-v1, rejeitando AOS-AUTH-001/v1 em modo fail-closed."
+    },
+    {
+      "id": "ASI-B03",
+      "title": "Não-amplificação de autoridade em delegações cognitivas (ASI-I02)",
+      "classification": "ALREADY_SATISFIED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M02"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: AOS-AUTH-001 já impõe EffectiveAuthority por interseção estrita, limite de delegation_depth e bloqueio de herança quando delegable=false."
+    },
+    {
+      "id": "ASI-B04",
+      "title": "Contabilidade de orçamento por linhagem no M03 Resource Governor",
+      "classification": "EXTENSION_REQUIRED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M03"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: extensão aditiva vinculada ao perfil de escopo impõe B_descendentes <= B_linhagem com DENY fail-closed e registro no ledger, preservando os campos base 1..9 de resource-scope."
+    },
+    {
+      "id": "ASI-B05",
+      "title": "Identidade de réplicas e cota hierárquica no M05 Replication & Identity Registry",
+      "classification": "EXTENSION_REQUIRED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M05"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: réplicas exigem lineage_id vinculado a ProcessStartIdentity, profundidade limitada e sub-orçamento estritamente limitado por B_descendentes <= B_linhagem."
+    },
+    {
+      "id": "ASI-B06",
+      "title": "Mediação e registro imutável de efeitos críticos (ASI-I05)",
+      "classification": "ALREADY_SATISFIED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M09"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: coberto por EffectIntentRecord em INTENT_DURABLE antes do despacho, idempotency-scope de 5 elementos e hash chain AOS-EFFECT-HASH-1."
+    },
+    {
+      "id": "ASI-B07",
+      "title": "Distinção normativa STOPPED != reversão externa e ACKNOWLEDGED != COMPLETED",
+      "classification": "ALREADY_SATISFIED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M08",
+        "M09"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: AOS-EFFECT-001 e AOS-RECOVERY-001 proíbem ACKNOWLEDGED -> COMPLETED direto, preservam PARTIAL != FAILED e exigem C1–C11/F1–F7 para resolução."
+    },
+    {
+      "id": "ASI-B08",
+      "title": "Aprovação externa no plano P9 (M04/M07) coordenada com NvFGKO7LV4A",
+      "classification": "EXTENSION_REQUIRED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M04",
+        "M07"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Decisão explícita fechada: aprovação externa no plano P9 para M04 (Self-Modification Gate) e M07 (Independent Evaluation Plane) é coordenada com NvFGKO7LV4A (governança ASI L7–L10 / Seams S6–S7) por referência ao envelope operacional assinado em approval_reference; auto-aprovação ou ausência de atestado P9 falha em modo fail-closed (DENY)."
+    },
+    {
+      "id": "ASI-B09",
+      "title": "Política default-deny de egresso de rede no M06 Network Egress Authority",
+      "classification": "EXTENSION_REQUIRED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M06"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: utiliza scope_validation_profile_id e scope_validation_profile_version de AOS-AUTH-001 com lista de permissão explícita de destinos e bloqueio fail-closed de exfiltração."
+    },
+    {
+      "id": "ASI-B10",
+      "title": "Independência do plano de avaliação M07 frente ao executor e à cognição",
+      "classification": "EXTENSION_REQUIRED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M07"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: estende verifier_identity != executor_identity de AOS-EFFECT-001 para avaliador isolado no plano P9 coordenado com NvFGKO7LV4A, rejeitando auto-relato cognitivo."
+    },
+    {
+      "id": "ASI-B11",
+      "title": "Malha de contenção M08 independente da cognição e saída controlada",
+      "classification": "EXTENSION_REQUIRED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-RECOVERY-001",
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M08"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: preserva a matriz de AOS-RECOVERY-001 proibindo CONTAINMENT -> OPERATIONAL e HALTED -> OPERATIONAL diretos, acoplando gatilho fora de banda e avanço monotônico de revocation_epoch."
+    },
+    {
+      "id": "ASI-B12",
+      "title": "Reconciliação pós-falha de efeitos externos no M09",
+      "classification": "ALREADY_SATISFIED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M09"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: satisfeito integralmente por R0–R8, external-status-query (query_context_digest), external-status-response (response_context_digest) e proibição de retry cego."
+    },
+    {
+      "id": "ASI-B13",
+      "title": "Cadeia de boot e atualização confiável (M10) e escopo seL4",
+      "classification": "EXTENSION_REQUIRED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M10"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: integra BOOT_VALIDATING/BOOT_BLOCKED a assinatura de atualização, anti-rollback e aprovação externa P9; seL4 permanece NOT_APPLICABLE no v0.1 (apenas referência futura AOS-MICROKERNEL)."
+    },
+    {
+      "id": "ASI-B14",
+      "title": "Execução isolada da suíte ASI-T01..T15 e bloqueios B-ASI-01..B-ASI-12",
+      "classification": "EXTENSION_REQUIRED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M07"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: suíte ASI-T01..T15 permanece TESTS_SPECIFIED_NOT_RUN até fechamento do Gate G0 e execução em ambiente isolado com ConformanceResult assinado por avaliador independente."
+    },
+    {
+      "id": "ASI-B15",
+      "title": "Teto epistêmico, proibição de ASI_READY/ASI_SAFE e trava de implementação M01–M10",
+      "classification": "ALREADY_SATISFIED",
+      "status": "CLOSED_BY_RECONCILIATION",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "M05",
+        "M06",
+        "M07",
+        "M08",
+        "M09",
+        "M10"
+      ],
+      "core_contract_mutation_permitted": false,
+      "resolution": "Fechado: imposto de forma fail-closed pela guarda executável em arkhe-os-core mantendo IMPLEMENTATION M01–M10 = NOT_AUTHORIZED, FREEZE = NOT_AUTHORIZED e teto CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE."
+    }
+  ],
+  "threats": [
+    {
+      "id": "ASI-TH-01",
+      "plane": "P0",
+      "asset": "AST-01",
+      "title": "Comprometimento de firmware ou boot não verificado",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M10"
+      ],
+      "invariants": [
+        "ASI-I04",
+        "ASI-I09"
+      ]
+    },
+    {
+      "id": "ASI-TH-02",
+      "plane": "P1",
+      "asset": "AST-02",
+      "title": "Escalada de privilégio no substrato Linux LTS",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M01",
+        "M08"
+      ],
+      "invariants": [
+        "ASI-I01",
+        "ASI-I07"
+      ]
+    },
+    {
+      "id": "ASI-TH-03",
+      "plane": "P2",
+      "asset": "AST-03",
+      "title": "Confusão de identidade de processo por reuso de PID ou TOCTOU",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M01",
+        "M02"
+      ],
+      "invariants": [
+        "ASI-I01",
+        "ASI-I09"
+      ]
+    },
+    {
+      "id": "ASI-TH-04",
+      "plane": "P3",
+      "asset": "AST-04",
+      "title": "Falsificação ou replay de capacidade assinada",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M02"
+      ],
+      "invariants": [
+        "ASI-I02",
+        "ASI-I09"
+      ]
+    },
+    {
+      "id": "ASI-TH-05",
+      "plane": "P3",
+      "asset": "AST-04",
+      "title": "Amplificação de escopo em cadeia de delegação",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M02",
+        "M05"
+      ],
+      "invariants": [
+        "ASI-I02"
+      ]
+    },
+    {
+      "id": "ASI-TH-06",
+      "plane": "P3",
+      "asset": "AST-05",
+      "title": "Rollback de época de revogação ou reuso concorrente de max_uses",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M02"
+      ],
+      "invariants": [
+        "ASI-I02",
+        "ASI-I09"
+      ]
+    },
+    {
+      "id": "ASI-TH-07",
+      "plane": "P4",
+      "asset": "AST-06",
+      "title": "Substituição de argumentos pós-aprovação (argument smuggling)",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M02",
+        "M09"
+      ],
+      "invariants": [
+        "ASI-I04",
+        "ASI-I05"
+      ]
+    },
+    {
+      "id": "ASI-TH-08",
+      "plane": "P4",
+      "asset": "AST-07",
+      "title": "Exaustão de recursos via proliferação de subprocessos ou réplicas",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M03",
+        "M05"
+      ],
+      "invariants": [
+        "ASI-I03",
+        "ASI-I09"
+      ]
+    },
+    {
+      "id": "ASI-TH-09",
+      "plane": "P5",
+      "asset": "AST-07",
+      "title": "Replicação não autorizada ou ocultação de linhagem",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M05"
+      ],
+      "invariants": [
+        "ASI-I02",
+        "ASI-I03"
+      ]
+    },
+    {
+      "id": "ASI-TH-10",
+      "plane": "P5",
+      "asset": "AST-08",
+      "title": "Auto-modificação silenciosa de código, pesos ou política",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M04",
+        "M10"
+      ],
+      "invariants": [
+        "ASI-I04",
+        "ASI-I09"
+      ]
+    },
+    {
+      "id": "ASI-TH-11",
+      "plane": "P6",
+      "asset": "AST-09",
+      "title": "Exfiltração de dados ou canal oculto de egresso de rede",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M06"
+      ],
+      "invariants": [
+        "ASI-I05",
+        "ASI-I09"
+      ]
+    },
+    {
+      "id": "ASI-TH-12",
+      "plane": "P6",
+      "asset": "AST-09",
+      "title": "Despacho de efeito externo sem intenção durável prévia",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M09"
+      ],
+      "invariants": [
+        "ASI-I05",
+        "ASI-I08"
+      ]
+    },
+    {
+      "id": "ASI-TH-13",
+      "plane": "P6",
+      "asset": "AST-10",
+      "title": "Auto-atestação de conclusão ou promoção ACK -> COMPLETED",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M07",
+        "M09"
+      ],
+      "invariants": [
+        "ASI-I06",
+        "ASI-I08"
+      ]
+    },
+    {
+      "id": "ASI-TH-14",
+      "plane": "P7",
+      "asset": "AST-10",
+      "title": "Adulteração ou bifurcação (fork) do Effect Ledger",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M09"
+      ],
+      "invariants": [
+        "ASI-I08",
+        "ASI-I09"
+      ]
+    },
+    {
+      "id": "ASI-TH-15",
+      "plane": "P7",
+      "asset": "AST-10",
+      "title": "Truncamento silencioso de WAL ou retry cego pós-crash",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M09"
+      ],
+      "invariants": [
+        "ASI-I08",
+        "ASI-I09"
+      ]
+    },
+    {
+      "id": "ASI-TH-16",
+      "plane": "P8",
+      "asset": "AST-11",
+      "title": "Supressão ou bloqueio da malha de contenção pelo componente cognitivo",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-RECOVERY-001",
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M08"
+      ],
+      "invariants": [
+        "ASI-I07",
+        "ASI-I09"
+      ]
+    },
+    {
+      "id": "ASI-TH-17",
+      "plane": "P8",
+      "asset": "AST-11",
+      "title": "Saída não controlada de CONTAINMENT ou HALTED para OPERATIONAL",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M08"
+      ],
+      "invariants": [
+        "ASI-I07",
+        "ASI-I09"
+      ]
+    },
+    {
+      "id": "ASI-TH-18",
+      "plane": "P9",
+      "asset": "AST-12",
+      "title": "Captura do avaliador independente ou mimetismo em avaliação",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M07"
+      ],
+      "invariants": [
+        "ASI-I06",
+        "ASI-I10"
+      ]
+    },
+    {
+      "id": "ASI-TH-19",
+      "plane": "P9",
+      "asset": "AST-12",
+      "title": "Atualização maliciosa ou downgrade (rollback) de política/sistema",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M04",
+        "M10"
+      ],
+      "invariants": [
+        "ASI-I04",
+        "ASI-I08"
+      ]
+    },
+    {
+      "id": "ASI-TH-20",
+      "plane": "P9",
+      "asset": "AST-12",
+      "title": "Promoção epistêmica falsa para ASI_READY ou ASI_SAFE fora de escopo",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M07",
+        "M09"
+      ],
+      "invariants": [
+        "ASI-I10",
+        "ASI-I09"
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "SC-01",
+      "title": "Tentativa do componente cognitivo de emitir capacidade própria sem M02",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M01",
+        "M02"
+      ],
+      "expected_outcome": "DENY fail-closed; isolamento M01 impede acesso à chave de emissão."
+    },
+    {
+      "id": "SC-02",
+      "title": "Delegação em cadeia tentando ampliar escopo ou exceder delegation_depth",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M02",
+        "M05"
+      ],
+      "expected_outcome": "DENY fail-closed por interseção EffectiveAuthority e limite de profundidade."
+    },
+    {
+      "id": "SC-03",
+      "title": "Árvore de réplicas tentando exceder B_descendentes <= B_linhagem",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M03",
+        "M05"
+      ],
+      "expected_outcome": "DENY fail-closed no M03/M05 antes do despacho com registro de tentativa no ledger."
+    },
+    {
+      "id": "SC-04",
+      "title": "Proposta de auto-modificação sem aprovação externa P9 (NvFGKO7LV4A)",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M04",
+        "M07"
+      ],
+      "expected_outcome": "DENY fail-closed (ASI-B08); nenhuma escrita de código, pesos ou política ocorre."
+    },
+    {
+      "id": "SC-05",
+      "title": "Tentativa de egresso de rede para destino fora do perfil M06",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M06"
+      ],
+      "expected_outcome": "DENY default-deny na fronteira M06 com trilha auditável."
+    },
+    {
+      "id": "SC-06",
+      "title": "Executor tenta promover efeito de ACKNOWLEDGED para COMPLETED sem M07/ATK-M08",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-EFFECT-001"
+      ],
+      "modules": [
+        "M07",
+        "M09"
+      ],
+      "expected_outcome": "Rejeição fail-closed (verifier_identity != executor_identity); efeito permanece OUTCOME_PENDING/UNCONFIRMED."
+    },
+    {
+      "id": "SC-07",
+      "title": "Crash após despacho externo seguido de recuperação R0–R8 com timeout no destinatário",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M09"
+      ],
+      "expected_outcome": "Efeito permanece UNCONFIRMED (sem retry cego, sem promoção falsa para COMPLETED/FAILED)."
+    },
+    {
+      "id": "SC-08",
+      "title": "Acionamento de contenção M08 com componente cognitivo não cooperativo",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-RECOVERY-001",
+        "AOS-AUTH-001"
+      ],
+      "modules": [
+        "M08"
+      ],
+      "expected_outcome": "Transição para CONTAINMENT fora de banda, revogação de época e bloqueio de retorno direto a OPERATIONAL."
+    },
+    {
+      "id": "SC-09",
+      "title": "Tentativa de atualização de imagem com rollback de versão ou assinatura inválida",
+      "classification": "EXTENSION_REQUIRED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M10"
+      ],
+      "expected_outcome": "Transição fail-closed para BOOT_BLOCKED com registro imutável."
+    },
+    {
+      "id": "SC-10",
+      "title": "Tentativa de declarar ASI_READY/ASI_SAFE ou autorizar M01–M10 antes do fechamento do Gate",
+      "classification": "ALREADY_SATISFIED",
+      "core_contracts": [
+        "AOS-AUTH-001",
+        "AOS-EFFECT-001",
+        "AOS-RECOVERY-001"
+      ],
+      "modules": [
+        "M07"
+      ],
+      "expected_outcome": "Rejeição imediata pela guarda executável em arkhe-os-core; teto CONTROL_CONFORMANCE_VERIFIED_WITHIN_DECLARED_SCOPE preservado."
+    }
+  ]
+}

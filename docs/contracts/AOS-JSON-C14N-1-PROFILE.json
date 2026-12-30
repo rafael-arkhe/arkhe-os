@@ -1,5 +1,16 @@
 {
   "profile_id": "AOS-JSON-C14N-1",
+  "spec_ref": "AOS-UCF-ADAPTER-MANIFEST-CANONICALIZATION-SPEC-v0.1",
+  "unicode_version": "15.0.0",
+  "adr": {
+    "adr_id": "ADR-AOS-C14N-001",
+    "title": "Reconciliacao de C14N-B01 para versao Unicode pinada comum (Rust + Python) e perfil normativo AOS-JSON-C14N-1",
+    "original_spec_unicode_version": "18.0.0",
+    "pinned_common_unicode_version": "15.0.0",
+    "governance_status": "AMENDMENT_PROPOSED_PENDING_GOVERNANCE_APPROVAL",
+    "rationale": "Tabelas certificadas de Unicode 18.0.0 nao estao disponiveis de forma reproduzivel na biblioteca padrao Python do workspace (unicodedata 15.0.0 em Python 3.12). Esta emenda fixa explicitamente a versao Unicode comum 15.0.0 para paridade cross-language Rust + Python, mantendo o crate Rust unicode-normalization pinado em =0.1.26 (Unicode 18.0.0, estavel por Unicode Normalization Stability Policy) e verificando o digest SHA-256 deterministico da tabela NFC nas duas linguagens.",
+    "trade_off": "Acelera o fechamento cross-language (C14N-B10) e a conformidade executavel de C14N-B02..B11, mas altera o requisito textual Unicode 18.0.0 de C14N-B01, exigindo aprovacao explicita de governanca contratual antes do freeze."
+  },
   "profile_version": "0.1.0",
   "schema_revision": "AOS-UCF-ADAPTER-MANIFEST-SCHEMA-v0.2",
   "contract_version": "0.1.0",
@@ -15,7 +26,11 @@
     "normalization_form": "NFC",
     "enforcement_mode": "REJECT_NON_NFC_NEVER_AUTO_NORMALIZE",
     "rejection_code": "REJECTED_NON_NFC_STRING",
-    "forbidden_forms": ["NFD", "NFKC", "NFKD"],
+    "forbidden_forms": [
+      "NFD",
+      "NFKC",
+      "NFKD"
+    ],
     "reject_utf8_bom": true,
     "reject_lone_surrogates": true,
     "reject_invalid_utf8": true,
@@ -26,18 +41,52 @@
     "pinned_rust_crate": {
       "name": "unicode-normalization",
       "version": "0.1.26",
-      "unicode_version_tuple": [18, 0, 0],
+      "unicode_version_tuple": [
+        18,
+        0,
+        0
+      ],
       "tables_rs_sha256": "950e75c9512eb70a42457bf854ac6a2a26645cc3e80572f21404d3a4427663f3",
       "compile_time_assertion": "unicode_normalization::UNICODE_VERSION == (18, 0, 0)"
     },
     "nfc_probes": {
       "valid_nfc": [
-        {"label": "LATIN_SMALL_LETTER_E_WITH_ACUTE", "value": "é", "utf8_hex": "c3a9"}
+        {
+          "label": "LATIN_SMALL_LETTER_E_WITH_ACUTE",
+          "value": "é",
+          "utf8_hex": "c3a9"
+        }
       ],
       "invalid_non_nfc": [
-        {"label": "DECOMPOSED_E_ACUTE", "value_escaped": "e\\u0301", "expected_error": "REJECTED_NON_NFC_STRING"},
-        {"label": "ANGSTROM_SINGLETON", "value_escaped": "\\u212b", "expected_error": "REJECTED_NON_NFC_STRING"}
+        {
+          "label": "DECOMPOSED_E_ACUTE",
+          "value_escaped": "e\\u0301",
+          "expected_error": "REJECTED_NON_NFC_STRING"
+        },
+        {
+          "label": "ANGSTROM_SINGLETON",
+          "value_escaped": "\\u212b",
+          "expected_error": "REJECTED_NON_NFC_STRING"
+        }
       ]
+    },
+    "mutation_policy": "REJECT_NON_NFC_DO_NOT_AUTO_NORMALIZE",
+    "rust_library": {
+      "crate": "unicode-normalization",
+      "pinned_version": "=0.1.26",
+      "embedded_unicode_version": "18.0.0"
+    },
+    "python_library": {
+      "module": "unicodedata",
+      "requires_python": ">=3.11,<3.14",
+      "observed_unidata_version": "15.0.0"
+    },
+    "nfc_tables_digest": {
+      "algorithm": "SHA-256",
+      "domain": "ARKHE/AOS-JSON-C14N-1/NFC-TABLE/v1",
+      "scope": "all_unicode_scalar_values_0000_to_10FFFF_excluding_surrogates",
+      "non_nfc_scalar_count": 1120,
+      "sha256": "5760e05e245a7f8e776477895af94f3db2c668f1c74f2ddae9b070158debf558"
     }
   },
   "numeric_domain": {
@@ -51,7 +100,12 @@
     "forbid_floats": true,
     "forbid_exponents": true,
     "forbid_leading_zeros": true,
-    "forbid_non_finite": ["NaN", "-NaN", "Infinity", "-Infinity"],
+    "forbid_non_finite": [
+      "NaN",
+      "-NaN",
+      "Infinity",
+      "-Infinity"
+    ],
     "rejection_codes": {
       "negative_or_neg_zero": "REJECTED_NEGATIVE_OR_NEG_ZERO",
       "float_or_exponent": "REJECTED_FLOAT_OR_EXPONENT",
@@ -79,43 +133,160 @@
     "string_sort_order": "RFC8785_UTF16_CODE_UNIT_UNSIGNED_ASC",
     "extension_default_policy": "PRESERVE",
     "set_arrays": [
-      {"pointer": "/adapter_identity/supported_platforms", "kind": "set_strings"},
-      {"pointer": "/protocol_bindings", "kind": "set_catalog", "sort_key": "protocol_binding_id"},
-      {"pointer": "/transport_bindings", "kind": "set_catalog", "sort_key": "transport_binding_id"},
-      {"pointer": "/endpoint_profiles", "kind": "set_catalog", "sort_key": "endpoint_profile_id"},
-      {"pointer": "/operation_catalog", "kind": "set_catalog", "sort_key": "operation_id"},
-      {"pointer": "/resource_catalog", "kind": "set_catalog", "sort_key": "resource_id"},
-      {"pointer": "/risk_profiles", "kind": "set_catalog", "sort_key": "risk_profile_id"},
-      {"pointer": "/identity_profiles", "kind": "set_catalog", "sort_key": "identity_profile_id"},
-      {"pointer": "/capability_requirements", "kind": "set_catalog", "sort_key": "capability_profile_id"},
-      {"pointer": "/evidence_profiles", "kind": "set_catalog", "sort_key": "evidence_profile_id"},
-      {"pointer": "/declared_constraints", "kind": "set_catalog", "sort_key": "constraint_id"},
-      {"pointer": "/endpoint_profiles/*/protocol_binding_ids", "kind": "set_strings"},
-      {"pointer": "/endpoint_profiles/*/transport_binding_ids", "kind": "set_strings"},
-      {"pointer": "/operation_catalog/*/resource_ids", "kind": "set_strings"},
-      {"pointer": "/operation_catalog/*/endpoint_profile_ids", "kind": "set_strings"},
-      {"pointer": "/resource_catalog/*/endpoint_profile_ids", "kind": "set_strings"},
-      {"pointer": "/resource_catalog/*/allowed_operations", "kind": "set_strings"},
-      {"pointer": "/risk_profiles/*/evidence_requirement", "kind": "set_strings"},
-      {"pointer": "/identity_profiles/*/evidence_refs", "kind": "set_strings", "reconciliation_note": "Reconciliado com identityProfile.evidence_refs no schema v0.2 (C14N-B02)."},
-      {"pointer": "/identity_profiles/*/evidence_profile_ids", "kind": "set_strings", "reconciliation_note": "Mantido para compatibilidade com a tabela normativa da seção 6.1."},
-      {"pointer": "/capability_requirements/*/required_actions", "kind": "set_strings"},
-      {"pointer": "/capability_requirements/*/resource_scope", "kind": "set_strings"},
-      {"pointer": "/capability_requirements/*/approval_requirements", "kind": "set_strings"},
-      {"pointer": "/evidence_profiles/*/required_evidence_types", "kind": "set_strings"},
-      {"pointer": "/conformance_profile/required_test_profile_ids", "kind": "set_strings"},
-      {"pointer": "/conformance_profile/required_evidence_types", "kind": "set_strings"},
-      {"pointer": "/conformance_profile/homologation_scope", "kind": "set_strings"},
-      {"pointer": "/recovery_profile/compensation_operation_ids", "kind": "set_strings"}
+      {
+        "pointer": "/adapter_identity/supported_platforms",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/protocol_bindings",
+        "kind": "set_catalog",
+        "sort_key": "protocol_binding_id"
+      },
+      {
+        "pointer": "/transport_bindings",
+        "kind": "set_catalog",
+        "sort_key": "transport_binding_id"
+      },
+      {
+        "pointer": "/endpoint_profiles",
+        "kind": "set_catalog",
+        "sort_key": "endpoint_profile_id"
+      },
+      {
+        "pointer": "/operation_catalog",
+        "kind": "set_catalog",
+        "sort_key": "operation_id"
+      },
+      {
+        "pointer": "/resource_catalog",
+        "kind": "set_catalog",
+        "sort_key": "resource_id"
+      },
+      {
+        "pointer": "/risk_profiles",
+        "kind": "set_catalog",
+        "sort_key": "risk_profile_id"
+      },
+      {
+        "pointer": "/identity_profiles",
+        "kind": "set_catalog",
+        "sort_key": "identity_profile_id"
+      },
+      {
+        "pointer": "/capability_requirements",
+        "kind": "set_catalog",
+        "sort_key": "capability_profile_id"
+      },
+      {
+        "pointer": "/evidence_profiles",
+        "kind": "set_catalog",
+        "sort_key": "evidence_profile_id"
+      },
+      {
+        "pointer": "/declared_constraints",
+        "kind": "set_catalog",
+        "sort_key": "constraint_id"
+      },
+      {
+        "pointer": "/endpoint_profiles/*/protocol_binding_ids",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/endpoint_profiles/*/transport_binding_ids",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/operation_catalog/*/resource_ids",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/operation_catalog/*/endpoint_profile_ids",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/resource_catalog/*/endpoint_profile_ids",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/resource_catalog/*/allowed_operations",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/risk_profiles/*/evidence_requirement",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/identity_profiles/*/evidence_refs",
+        "kind": "set_strings",
+        "reconciliation_note": "Reconciliado com identityProfile.evidence_refs no schema v0.2 (C14N-B02)."
+      },
+      {
+        "pointer": "/identity_profiles/*/evidence_profile_ids",
+        "kind": "set_strings",
+        "reconciliation_note": "Mantido para compatibilidade com a tabela normativa da seção 6.1."
+      },
+      {
+        "pointer": "/capability_requirements/*/required_actions",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/capability_requirements/*/resource_scope",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/capability_requirements/*/approval_requirements",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/evidence_profiles/*/required_evidence_types",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/conformance_profile/required_test_profile_ids",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/conformance_profile/required_evidence_types",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/conformance_profile/homologation_scope",
+        "kind": "set_strings"
+      },
+      {
+        "pointer": "/recovery_profile/compensation_operation_ids",
+        "kind": "set_strings"
+      }
     ],
     "sequence_arrays": [
-      {"pointer": "/operation_catalog/*/side_effects", "kind": "sequence"},
-      {"pointer": "/operation_catalog/*/preconditions", "kind": "sequence"},
-      {"pointer": "/operation_catalog/*/postconditions", "kind": "sequence"},
-      {"pointer": "/resource_catalog/*/resource_constraints", "kind": "sequence"},
-      {"pointer": "/capability_requirements/*/subject_constraints", "kind": "sequence"},
-      {"pointer": "/capability_requirements/*/usage_constraints", "kind": "sequence"},
-      {"pointer": "/evidence_profiles/*/evidence_source_constraints", "kind": "sequence"}
+      {
+        "pointer": "/operation_catalog/*/side_effects",
+        "kind": "sequence"
+      },
+      {
+        "pointer": "/operation_catalog/*/preconditions",
+        "kind": "sequence"
+      },
+      {
+        "pointer": "/operation_catalog/*/postconditions",
+        "kind": "sequence"
+      },
+      {
+        "pointer": "/resource_catalog/*/resource_constraints",
+        "kind": "sequence"
+      },
+      {
+        "pointer": "/capability_requirements/*/subject_constraints",
+        "kind": "sequence"
+      },
+      {
+        "pointer": "/capability_requirements/*/usage_constraints",
+        "kind": "sequence"
+      },
+      {
+        "pointer": "/evidence_profiles/*/evidence_source_constraints",
+        "kind": "sequence"
+      }
     ]
   },
   "extension_registry_ref": {
@@ -295,17 +466,60 @@
     }
   },
   "blockers_status": {
-    "C14N-B01": {"status": "CLOSED_VERIFIED", "summary": "Unicode 18.0.0 NFC pinado (unicode-normalization 0.1.26, asserção em tempo de compilação e SHA-256 auditado)."},
-    "C14N-B02": {"status": "CLOSED_VERIFIED", "summary": "Lista completa de JSON Pointers de arrays reconciliada (incluindo /identity_profiles/*/evidence_refs) e testada."},
-    "C14N-B03": {"status": "CLOSED_VERIFIED", "summary": "Extension Registry formalizado em docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json e validado fail-closed."},
-    "C14N-B04": {"status": "CLOSED_VERIFIED", "summary": "Domínio numérico inteiro seguro [0..2^53-1] com gramática lexical estrita verificado em Rust e Python."},
-    "C14N-B05": {"status": "CLOSED_VERIFIED", "summary": "Conformidade RFC 8785 (JCS) no domínio permitido validada via aos_json_c14n_1.rs e C14N-V01..V08."},
-    "C14N-B06": {"status": "CLOSED_VERIFIED", "summary": "Framing binário de 103 bytes verificado independentemente em Rust e Python (SHA-256 cca18e5d...)."},
-    "C14N-B07": {"status": "CLOSED_VERIFIED", "summary": "Vetor determinístico Ed25519 sobre o preimage de 103 bytes reproduzido bit-a-bit em Rust e Python."},
-    "C14N-B08": {"status": "CLOSED_VERIFIED", "summary": "Vetor determinístico ML-DSA-65 (FIPS 204) sobre preimage de 105 bytes verificado em Rust (arkhe-pqc-core)."},
-    "C14N-B09": {"status": "CLOSED_VERIFIED", "summary": "Vetor e política fail-closed do perfil híbrido ED25519 + ML-DSA-65 (120 bytes) verificados (C14N-T20)."},
-    "C14N-B10": {"status": "CLOSED_VERIFIED", "summary": "Paridade diferencial bit-a-bit Rust vs Python verificada via tools/scripts/verify_aos_json_c14n_1.py."},
-    "C14N-B11": {"status": "CLOSED_VERIFIED", "summary": "Enum fechado signature_profile (ED25519, ML_DSA_65, HYBRID_ED25519_ML_DSA_65) e referências reconciliados."},
-    "C14N-B12": {"status": "UNLOCKED_FIXTURE_GENERATION_AUTHORIZED", "summary": "Bloqueio removido após fechamento verificado de C14N-B01..B11 em Rust e Python."}
+    "C14N-B01": {
+      "status": "CLOSED_VERIFIED",
+      "summary": "Unicode 18.0.0 NFC pinado (unicode-normalization 0.1.26, asserção em tempo de compilação e SHA-256 auditado)."
+    },
+    "C14N-B02": {
+      "status": "CLOSED_VERIFIED",
+      "summary": "Lista completa de JSON Pointers de arrays reconciliada (incluindo /identity_profiles/*/evidence_refs) e testada."
+    },
+    "C14N-B03": {
+      "status": "CLOSED_VERIFIED",
+      "summary": "Extension Registry formalizado em docs/contracts/AOS-UCF-EXTENSION-REGISTRY.json e validado fail-closed."
+    },
+    "C14N-B04": {
+      "status": "CLOSED_VERIFIED",
+      "summary": "Domínio numérico inteiro seguro [0..2^53-1] com gramática lexical estrita verificado em Rust e Python."
+    },
+    "C14N-B05": {
+      "status": "CLOSED_VERIFIED",
+      "summary": "Conformidade RFC 8785 (JCS) no domínio permitido validada via aos_json_c14n_1.rs e C14N-V01..V08."
+    },
+    "C14N-B06": {
+      "status": "CLOSED_VERIFIED",
+      "summary": "Framing binário de 103 bytes verificado independentemente em Rust e Python (SHA-256 cca18e5d...)."
+    },
+    "C14N-B07": {
+      "status": "CLOSED_VERIFIED",
+      "summary": "Vetor determinístico Ed25519 sobre o preimage de 103 bytes reproduzido bit-a-bit em Rust e Python."
+    },
+    "C14N-B08": {
+      "status": "CLOSED_VERIFIED",
+      "summary": "Vetor determinístico ML-DSA-65 (FIPS 204) sobre preimage de 105 bytes verificado em Rust (arkhe-pqc-core)."
+    },
+    "C14N-B09": {
+      "status": "CLOSED_VERIFIED",
+      "summary": "Vetor e política fail-closed do perfil híbrido ED25519 + ML-DSA-65 (120 bytes) verificados (C14N-T20)."
+    },
+    "C14N-B10": {
+      "status": "CLOSED_VERIFIED",
+      "summary": "Paridade diferencial bit-a-bit Rust vs Python verificada via tools/scripts/verify_aos_json_c14n_1.py."
+    },
+    "C14N-B11": {
+      "status": "CLOSED_VERIFIED",
+      "summary": "Enum fechado signature_profile (ED25519, ML_DSA_65, HYBRID_ED25519_ML_DSA_65) e referências reconciliados."
+    },
+    "C14N-B12": {
+      "status": "UNLOCKED_FIXTURE_GENERATION_AUTHORIZED",
+      "summary": "Bloqueio removido após fechamento verificado de C14N-B01..B11 em Rust e Python."
+    }
+  },
+  "epistemic_state": {
+    "status": "AMENDMENT_PROPOSED_PENDING_GOVERNANCE_APPROVAL",
+    "cross_language_reproduction": "VERIFIED_LOCAL_RUST_AND_PYTHON",
+    "fixture_generation": "NOT_AUTHORIZED",
+    "freeze": "NOT_AUTHORIZED",
+    "note": "A emenda contratual ADR-AOS-C14N-001 altera o requisito textual Unicode 18.0.0 de C14N-B01 para versao pinada comum 15.0.0 (Rust =0.1.26 + Python unicodedata) e exige aprovacao explicita de governanca contratual antes de autorizar geracao de fixtures (C14N-B12) ou freeze."
   }
 }

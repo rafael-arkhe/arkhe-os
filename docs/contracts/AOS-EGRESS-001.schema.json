@@ -1,0 +1,252 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-EGRESS-001.schema.json",
+  "title": "AOS-EGRESS-001 — Contrato de Controle de Saída, Roteamento e Privacidade de Rede (UCF-M11/M14)",
+  "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) para os módulos UCF-M11 (Routing & Multipath Engine) e UCF-M14 (Network Privacy Manager). Impõe política DENY_BY_DEFAULT para destinos de saída, controle determinístico de rotas multipath e minimização de metadados identificadores em telemetria/tracing (UCF-I03, UCF-I15), compondo por referência imutável com AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001.",
+  "x-aos-contract": {
+    "contract_id": "AOS-EGRESS-001",
+    "version": "0.1.0",
+    "ucf_modules": [
+      "UCF-M11",
+      "UCF-M14"
+    ],
+    "epistemic_status": "SPECIFIED",
+    "invariants": [
+      "UCF-I03",
+      "UCF-I15"
+    ],
+    "boundary_rule": "Egress é negado por padrão (DENY_BY_DEFAULT); roteamento e privacidade não concedem autoridade nem substituem AOS-AUTH-001, AOS-EFFECT-001 ou AOS-RECOVERY-001.",
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "risk_classification": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+      "identity_binding": "https://arkhe.computer/schemas/aos/v1/AOS-IDENTITY-BINDING-001.schema.json",
+      "intent": "https://arkhe.computer/schemas/aos/v1/AOS-INTENT-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "egress_policy_id",
+    "default_policy",
+    "destination_allowlist",
+    "route_profile",
+    "metadata_minimization_profile",
+    "risk_tier",
+    "intent_record_ref",
+    "identity_binding_ref",
+    "auth_decision_ref",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.ucf.egress.v0.1",
+      "description": "Versão fechada do contrato de saída e privacidade de rede AOS-EGRESS-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-EGRESS-001",
+      "description": "Identificador normativo do contrato de fronteira UCF-M11/M14."
+    },
+    "egress_policy_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador estável da política de controle de saída aplicada."
+    },
+    "default_policy": {
+      "type": "string",
+      "const": "DENY_BY_DEFAULT",
+      "description": "Política fail-closed obrigatória: qualquer destino fora da lista explícita é bloqueado."
+    },
+    "destination_allowlist": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/EgressDestinationRule"
+      },
+      "description": "Lista explícita e fechada de destinos permitidos para saída."
+    },
+    "route_profile": {
+      "$ref": "#/$defs/MultipathRouteProfile",
+      "description": "Perfil de roteamento e redundância do módulo UCF-M11 sem desvio da política de saída."
+    },
+    "metadata_minimization_profile": {
+      "$ref": "#/$defs/MetadataMinimizationProfile",
+      "description": "Perfil de privacidade e minimização de metadados do módulo UCF-M14 (UCF-I15)."
+    },
+    "risk_tier": {
+      "type": "string",
+      "enum": [
+        "R0",
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "description": "Nível de risco da operação de saída derivado por AOS-UCF-RISK-CLASSIFICATION-v0.1."
+    },
+    "intent_record_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência imutável ao registro AOS-INTENT-001 que precede o despacho de saída."
+    },
+    "identity_binding_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência imutável ao registro AOS-IDENTITY-BINDING-001 do workload emissor."
+    },
+    "auth_decision_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Referência opaca à decisão AOS-AUTH-001 que autorizou a operação."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableCoreContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+    }
+  },
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "EgressDestinationRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "destination_id",
+        "destination_class",
+        "endpoint_uri",
+        "allowed_transports",
+        "require_mtls"
+      ],
+      "properties": {
+        "destination_id": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "destination_class": {
+          "type": "string",
+          "enum": [
+            "LOCAL_LOOPBACK",
+            "PRIVATE_MESH",
+            "FEDERATED_PEER",
+            "PUBLIC_ALLOWLISTED"
+          ]
+        },
+        "endpoint_uri": {
+          "$ref": "#/$defs/NonEmptyString"
+        },
+        "allowed_transports": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "TLS_1_3",
+              "QUIC_TLS_1_3",
+              "NOISE_IK",
+              "WIREGUARD"
+            ]
+          }
+        },
+        "require_mtls": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MultipathRouteProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Configuração de roteamento e redundância do UCF-M11 com proibição de fallback não autorizado.",
+      "required": [
+        "routing_mode",
+        "max_hops",
+        "allow_unlisted_failover",
+        "egress_budget_bytes_per_sec"
+      ],
+      "properties": {
+        "routing_mode": {
+          "type": "string",
+          "enum": [
+            "PINNED_SINGLE_PATH",
+            "MULTIPATH_ALLOWLISTED",
+            "AIRGAPPED_DENY_EXTERNAL"
+          ]
+        },
+        "max_hops": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "allow_unlisted_failover": {
+          "type": "boolean",
+          "const": false,
+          "description": "Failover multipath nunca pode rotear para destino fora da destination_allowlist."
+        },
+        "egress_budget_bytes_per_sec": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "MetadataMinimizationProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Controles de privacidade de rede do UCF-M14 para mitigar vazamento em telemetria e tracing (UCF-I15).",
+      "required": [
+        "strip_identifying_telemetry_metadata",
+        "forbid_secret_in_headers",
+        "redacted_fields",
+        "privacy_profile_version"
+      ],
+      "properties": {
+        "strip_identifying_telemetry_metadata": {
+          "type": "boolean",
+          "const": true
+        },
+        "forbid_secret_in_headers": {
+          "type": "boolean",
+          "const": true
+        },
+        "redacted_fields": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/NonEmptyString"
+          }
+        },
+        "privacy_profile_version": {
+          "$ref": "#/$defs/NonEmptyString"
+        }
+      }
+    },
+    "ImmutableCoreContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS.",
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

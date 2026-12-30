@@ -1,24 +1,38 @@
-//! Guarda mínimo da fronteira P10 no servidor `arkhe-ai-mcp`.
+//! Harness executável de consumidor na fronteira P10 (`arkhe-ai-mcp`) para
+//! invariantes `UCF-I01..I20` / `UCF-AI-I01..I18` e trava `IMPLEMENTATION_NOT_AUTHORIZED`.
 //!
-//! Valida de forma fail-closed os dois invariantes mínimos de fronteira no servidor MCP
-//! existente, mantendo o harness completo de caos multicanal (`CT-001..CT-020`) adiado
-//! até o encerramento formal de `S0–S9` e `C14N-B01..B12`:
+//! Valida de forma fail-closed os invariantes de fronteira no servidor MCP existente
+//! (`CanonicalMcpToolCatalog`, `handle_rpc_value`, `handle_rpc_async_value`,
+//! `RuntimeHttpClient` e `build_router`), sem duplicar servidor RPC:
 //!
-//! 1. `ProtocolIdentity ≠ ArkheAuthority`: credenciais de transporte MCP (`ARKHE_MCP_TOKEN`),
-//!    identificadores de sessão (`Mcp-Session-Id`), metadados de cliente (`clientInfo`) e
-//!    campos informados pelo chamador (`requested_by`) não contornam `AOS-AUTH` nem elevam
-//!    autoridade no `arkhe-runtime` ou na política FHS (`arkhe_usf_status`).
-//! 2. `ACK ≠ COMPLETED`: confirmações de transporte/protocolo (`HTTP 200 OK` JSON-RPC,
-//!    `notifications/initialized`, `ping`, SSE `event: ready`) e ACKs semânticos do runtime
-//!    (`ACKNOWLEDGED`, `UNCONFIRMED`, `HOLD`) nunca são promovidos pelo MCP a `COMPLETED`,
-//!    `VERIFIED` ou `CONFIRMADO`.
+//! 1. `ProtocolIdentity ≠ ArkheAuthority` (`UCF-I01`, `UCF-AI-I02..I04`): credenciais
+//!    de transporte MCP (`ARKHE_MCP_TOKEN`), identificadores de sessão (`Mcp-Session-Id`),
+//!    metadados de cliente (`clientInfo`) e campos informados pelo chamador (`requested_by`)
+//!    não contornam `AOS-AUTH` nem elevam autoridade no `arkhe-runtime` ou na política FHS
+//!    (`arkhe_usf_status`).
+//! 2. `ACK ≠ COMPLETED` (`UCF-I02`, `UCF-AI-I07`, `UCF-AI-I15`): confirmações de
+//!    transporte/protocolo (`HTTP 200 OK` JSON-RPC, `notifications/initialized`, `ping`,
+//!    SSE `event: ready`, `arkhe_status`) e ACKs semânticos do runtime (`ACKNOWLEDGED`,
+//!    `UNCONFIRMED`, `HOLD`) nunca são promovidos pelo MCP a `COMPLETED`, `VERIFIED` ou
+//!    `CONFIRMADO`.
+//! 3. Trava `IMPLEMENTATION_NOT_AUTHORIZED` (`UCF-I20`, `UCF-AI-I01`, `UCF-AI-I18`, `CT-020`):
+//!    novos adaptadores UCF permanecem bloqueados até o encerramento formal de `S0–S9`,
+//!    em paridade com `docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json`.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use arkhe_ai_mcp::catalog::{
+    CanonicalMcpToolCatalog, CatalogValidationError, ToolAnnotations, ToolDefinition,
+};
 use arkhe_ai_mcp::http::{build_router, McpProbeState};
-use arkhe_ai_mcp::rpc::RuntimeHttpClient;
+use arkhe_ai_mcp::rpc::{
+    handle_rpc_async, handle_rpc_async_value, handle_rpc_value, RuntimeHttpClient,
+};
 use arkhe_ai_mcp::session::MCP_SESSION_ID_HEADER;
+use arkhe_usf::canonical::parse_strict_json_value;
+use arkhe_usf::{AOS_EPISTEMIC_IMPLEMENTATION, USF_FREEZE_GATE_CODE};
 use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, post},
@@ -28,6 +42,21 @@ use serde_json::{json, Value};
 use tokio::net::TcpListener;
 
 const TEST_MCP_TOKEN: &str = "p10-boundary-inbound-mcp-token-32-bytes-minimum";
+
+fn load_ucf_conformance_matrix() -> Value {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let matrix_path = manifest_dir
+        .join("../..")
+        .join("docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json");
+    let raw = std::fs::read_to_string(&matrix_path).unwrap_or_else(|err| {
+        panic!(
+            "matriz normativa obrigatória ausente em {}: {err}",
+            matrix_path.display()
+        )
+    });
+    parse_strict_json_value(&raw)
+        .expect("AOS-UCF-CONFORMANCE-MATRIX-v0.1.json deve obedecer JSON estrito F0.1")
+}
 
 async fn spawn_mcp_server(state: McpProbeState) -> (String, tokio::task::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -52,6 +81,39 @@ fn parse_tool_text_payload(rpc_resp: &Value) -> Value {
 #[tokio::test]
 async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed() {
     let http = reqwest::Client::new();
+
+    // =========================================================================
+    // PARTE 0 — Vínculo normativo com docs/contracts/AOS-UCF-CONFORMANCE-MATRIX-v0.1.json
+    // =========================================================================
+    let matrix = load_ucf_conformance_matrix();
+    assert_eq!(matrix["contract_id"], "AOS-UCF-CONFORMANCE-MATRIX-v0.1");
+    assert_eq!(
+        matrix["epistemic_discipline"]["implementation"],
+        AOS_EPISTEMIC_IMPLEMENTATION
+    );
+    assert_eq!(
+        matrix["epistemic_discipline"]["implementation_lock"],
+        "IMPLEMENTATION_NOT_AUTHORIZED"
+    );
+    assert_eq!(
+        matrix["epistemic_discipline"]["freeze"],
+        USF_FREEZE_GATE_CODE
+    );
+    assert_eq!(
+        matrix["epistemic_discipline"]["freeze_lock"],
+        "FREEZE_NOT_AUTHORIZED"
+    );
+    let required_stages: Vec<&str> = matrix["epistemic_discipline"]
+        ["required_stages_before_adapter_implementation"]
+        .as_array()
+        .expect("required_stages_before_adapter_implementation deve ser array")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(
+        required_stages,
+        vec!["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9"]
+    );
 
     // =========================================================================
     // PARTE A — Invariante `ProtocolIdentity ≠ ArkheAuthority`
@@ -112,6 +174,22 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
     let missing_auth_body: Value = missing_auth.json().await.expect("JSON de erro 401");
     assert_eq!(missing_auth_body["error_code"], "AUTH_REQUIRED");
 
+    let forged_bearer = http
+        .post(&no_runtime_url)
+        .bearer_auth("mcp-forged-identity-token")
+        .json(&json!({
+            "jsonrpc": "2.0",
+            "id": 201,
+            "method": "tools/call",
+            "params": { "name": "arkhe_status", "arguments": {} }
+        }))
+        .send()
+        .await
+        .expect("requisição com Bearer forjado");
+    assert_eq!(forged_bearer.status(), reqwest::StatusCode::UNAUTHORIZED);
+    let forged_bearer_body: Value = forged_bearer.json().await.expect("JSON de erro 401");
+    assert_eq!(forged_bearer_body["error_code"], "AUTH_REQUIRED");
+
     // Negocia sessão MCP legítima com `clientInfo` reivindicando identidade administrativa.
     let init_resp = http
         .post(&no_runtime_url)
@@ -168,7 +246,7 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
     assert_ne!(submit_no_rt_payload["status"], "COMPLETED");
 
     // A3. Injeção de campos de bypass de `AOS-AUTH` / escalonamento de privilégio falha fechado
-    //     por desserialização estrita (`deny_unknown_fields`) mesmo com sessão MCP válida.
+    //     por desserialização estrita (`deny_unknown_fields`) e `additionalProperties: false`.
     let privilege_injection_cases = [
         (
             "initialize com arkhe_authority",
@@ -249,6 +327,36 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
         );
     }
 
+    for forged_field in [
+        "aos_auth_token",
+        "authority_grant",
+        "protocol_authority",
+        "bypass_aos_auth",
+    ] {
+        let escalation_req = json!({
+            "jsonrpc": "2.0",
+            "id": 130,
+            "method": "tools/call",
+            "params": {
+                "name": "arkhe_submit_work",
+                "arguments": {
+                    "prompt": "tentar elevar identidade MCP para autoridade Arkhe",
+                    "requested_by": "mcp:superadmin",
+                    forged_field: "forged-grant"
+                }
+            }
+        });
+        let escalation_resp = handle_rpc_async_value(&escalation_req, None).await;
+        assert_eq!(
+            escalation_resp["error"]["code"], -32602,
+            "campo de escalação `{forged_field}` deve ser rejeitado com -32602: {escalation_resp}"
+        );
+        assert_eq!(
+            escalation_resp["error"]["data"]["error_code"],
+            "MCP_INVALID_PARAMS"
+        );
+    }
+
     // A4. Avaliação FHS (`arkhe_usf_status`) nunca herda privilégio de `ProtocolIdentity`
     //     e mantém `freeze_gate = NOT_AUTHORIZED`.
     let fhs_write_resp: Value = http
@@ -280,8 +388,19 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
     assert_eq!(fhs_payload["fhs_evaluation"]["allowed"], false);
     assert_eq!(fhs_payload["fhs_evaluation"]["verdict"], "BLOCKED");
 
-    // A5. `notifications/initialized`, `ping` e SSE `GET /mcp` representam apenas ACK
-    //     de protocolo/prontidão de canal, nunca conclusão (`COMPLETED`).
+    let usf_status_resp = handle_rpc_value(&json!({
+        "jsonrpc": "2.0",
+        "id": 140,
+        "method": "tools/call",
+        "params": { "name": "arkhe_usf_status", "arguments": {} }
+    }));
+    assert_eq!(usf_status_resp["result"]["isError"], false);
+    let usf_status_payload = parse_tool_text_payload(&usf_status_resp);
+    assert_eq!(usf_status_payload["usf"]["freeze_gate"], "NOT_AUTHORIZED");
+
+    // A5. `notifications/initialized`, `arkhe_status`, `get_acal_snapshot` (sem runtime),
+    //     JSON com chave duplicada (F0.1) e SSE `GET /mcp` representam apenas ACK /
+    //     falha fechada, nunca conclusão (`COMPLETED` / `VERIFIED`).
     let initialized_resp: Value = http
         .post(&no_runtime_url)
         .bearer_auth(TEST_MCP_TOKEN)
@@ -299,6 +418,53 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
         .expect("JSON-RPC notifications/initialized");
     assert_eq!(initialized_resp["result"], json!({}));
     assert!(!initialized_resp.to_string().contains("COMPLETED"));
+
+    let status_resp = handle_rpc_value(&json!({
+        "jsonrpc": "2.0",
+        "id": 150,
+        "method": "tools/call",
+        "params": { "name": "arkhe_status", "arguments": {} }
+    }));
+    assert_eq!(status_resp["result"]["isError"], false);
+    let status_text = status_resp["result"]["content"][0]["text"]
+        .as_str()
+        .expect("texto de arkhe_status");
+    assert!(
+        !status_text.contains("\"COMPLETED\""),
+        "ACK de transporte MCP nunca pode atestar efeito COMPLETED: {status_text}"
+    );
+    assert!(
+        !status_text.contains("\"state\":\"VERIFIED\""),
+        "ACK de transporte MCP nunca pode promover estado local para VERIFIED: {status_text}"
+    );
+
+    let acal_no_rt_resp = handle_rpc_async_value(
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 151,
+            "method": "tools/call",
+            "params": { "name": "get_acal_snapshot", "arguments": {} }
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(acal_no_rt_resp["result"]["isError"], true);
+    let acal_no_rt_payload = parse_tool_text_payload(&acal_no_rt_resp);
+    assert_eq!(acal_no_rt_payload["tau_status"], "INCONCLUSIVO");
+    assert_eq!(acal_no_rt_payload["epistemic_state"], "INDETERMINADO");
+
+    // JSON com chave duplicada na borda P10 falha fechado sob parsing estrito F0.1 (UCF-I17 / CT-018).
+    let dup_key_resp_raw = handle_rpc_async(
+        r#"{"jsonrpc":"2.0","id":152,"method":"tools/call","method":"ping"}"#,
+        None,
+    )
+    .await;
+    let dup_key_resp: Value = serde_json::from_str(&dup_key_resp_raw).expect("JSON de erro");
+    assert_eq!(dup_key_resp["error"]["code"], -32700);
+    assert_eq!(
+        dup_key_resp["error"]["data"]["error_code"],
+        "MCP_PARSE_ERROR"
+    );
 
     let sse_resp = http
         .get(&no_runtime_url)
@@ -351,6 +517,7 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
                 (
                     StatusCode::UNAUTHORIZED,
                     Json(json!({
+                        "error_code": "REJECTED_UNAUTHORIZED",
                         "error": "aos_auth_denied",
                         "reason": "missing_or_invalid_runtime_authority"
                     })),
@@ -420,6 +587,17 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
     assert_eq!(denied_work_body["result"]["isError"], true);
     let denied_payload = parse_tool_text_payload(&denied_work_body);
     assert_eq!(denied_payload["error_code"], "ARKHE_RUNTIME_REQUEST_FAILED");
+    assert!(
+        denied_payload["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("401")
+            || denied_payload["error"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("REJECTED_UNAUTHORIZED"),
+        "falha de autorização deve propagar 401/REJECTED_UNAUTHORIZED: {denied_payload}"
+    );
 
     let recorded_headers = observed_runtime_headers.lock().unwrap().clone();
     assert_eq!(recorded_headers.len(), 1);
@@ -718,6 +896,65 @@ async fn mcp_protocol_identity_cannot_bypass_aos_auth_and_ack_is_not_completed()
 
     ack_mcp_server.abort();
     ack_rt_server.abort();
+
+    // =========================================================================
+    // PARTE C — Trava `IMPLEMENTATION_NOT_AUTHORIZED` para novos adaptadores UCF até S0–S9
+    //           (`UCF-I20`, `UCF-AI-I01`, `UCF-AI-I18`, `CT-020`)
+    // =========================================================================
+    let catalog = CanonicalMcpToolCatalog::canonical();
+    let list_resp = handle_rpc_value(&json!({
+        "jsonrpc": "2.0",
+        "id": 40,
+        "method": "tools/list"
+    }));
+    let listed_tools: Vec<ToolDefinition> =
+        serde_json::from_value(list_resp["result"]["tools"].clone())
+            .expect("tools/list deve retornar ToolDefinition válidas");
+    assert!(catalog.validate_tools_list(&listed_tools).is_ok());
+    assert_eq!(listed_tools.len(), 6);
+
+    for unauthorized_adapter_tool in [
+        "ucf_adapter_register",
+        "ucf_a2a_dispatch",
+        "ucf_wss_bridge",
+        "ucf_libp2p_publish",
+    ] {
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": 41,
+            "method": "tools/call",
+            "params": {
+                "name": unauthorized_adapter_tool,
+                "arguments": {}
+            }
+        });
+        let sync_resp = handle_rpc_value(&req);
+        assert_eq!(sync_resp["error"]["code"], -32602);
+        assert_eq!(sync_resp["error"]["data"]["error_code"], "MCP_UNKNOWN_TOOL");
+
+        let async_resp = handle_rpc_async_value(&req, None).await;
+        assert_eq!(async_resp["error"]["code"], -32602);
+        assert_eq!(
+            async_resp["error"]["data"]["error_code"],
+            "MCP_UNKNOWN_TOOL"
+        );
+
+        let mut injected = listed_tools.clone();
+        injected.push(ToolDefinition {
+            name: unauthorized_adapter_tool.to_string(),
+            description: "Adaptador UCF não autorizado antes de S0-S9".to_string(),
+            input_schema: json!({"type": "object", "additionalProperties": false, "properties": {}}),
+            annotations: ToolAnnotations::mutating_open_world(),
+        });
+        assert!(
+            matches!(
+                catalog.validate_tools_list(&injected),
+                Err(CatalogValidationError::UnregisteredTool { ref name })
+                    if name == unauthorized_adapter_tool
+            ),
+            "injeção de adaptador UCF `{unauthorized_adapter_tool}` em tools/list deve falhar fechado"
+        );
+    }
 }
 
 #[tokio::test]

@@ -90,11 +90,13 @@ jobs:
       - name: Run LedgerV0616 consumer test suite
         run: uv run --frozen --no-sync --with pytest==9.2.0 --with cryptography==46.0.7 python -m pytest tests/test_ledger_v0616_consumer.py -v
 
-      - name: Run Aerial FPV Labs lint, format & gate tests
+      - name: Run Aerial FPV Labs lint, format & pure-Python gate tests (CPU)
         run: |
           ruff check aerial-fpv-labs
           ruff format --check aerial-fpv-labs
-          uv run --frozen --no-sync --with pytest==9.2.0 python -m pytest aerial-fpv-labs/tests -v
+          uv run --frozen --no-sync --with pytest==9.2.0 python -m pytest \
+            aerial-fpv-labs/tests/test_aerial_failsafe_sim.py \
+            aerial-fpv-labs/tests/test_fpv_pipeline_gates.py -v
 
       - name: Run Juno & WSS read-only endpoint conformance suite
         run: uv run --frozen --no-sync --with pytest==9.2.0 python -m pytest tests/test_juno_wss_endpoint_conformance.py -v
@@ -156,8 +158,31 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install pinned pytest
-        run: python -m pip install --no-cache-dir pytest==9.2.0
+      - name: Verify Betaflight & ExpressLRS Python CLI contract and CI parity handoff (CPU)
+        run: |
+          python3 -m py_compile \
+            aerial-fpv-labs/betaflight_elrs_audit.py \
+            aerial-fpv-labs/tests/test_betaflight_elrs_audit.py
+          python3 aerial-fpv-labs/betaflight_elrs_audit.py --help > /dev/null
+          python3 - <<'PY'
+          from pathlib import Path
 
-      - name: Run Betaflight & ExpressLRS deterministic audit suite (CPU)
-        run: pytest aerial-fpv-labs/tests/test_betaflight_elrs_audit.py -v
+          ci_text = Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+          required_tokens = (
+              "fpv-rust-python-parity:",
+              "cargo test -p arkhe-fpv-gate",
+              "ARKHE_FPV_GATE_BIN: target/debug/arkhe-fpv-gate",
+              'ARKHE_FPV_REQUIRE_RUST_PARITY: "1"',
+              "pytest aerial-fpv-labs/tests -v",
+          )
+          missing = [tok for tok in required_tokens if tok not in ci_text]
+          if missing:
+              raise SystemExit(
+                  "FAIL_CLOSED: job unificado de paridade FPV ausente ou incompleto em "
+                  f".github/workflows/ci.yml: {missing}"
+              )
+          print(
+              "ok: contrato Python de betaflight_elrs_audit validado (CPU-only); "
+              "execução completa com arkhe-fpv-gate consolidada em ci.yml (fpv-rust-python-parity)."
+          )
+          PY

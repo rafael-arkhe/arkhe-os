@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -6098,6 +6098,18 @@ fn test_polyglot_f0_baseline_reconciliation_and_epistemic_lock() {
     assert_eq!(ipc["frame_digest"]["algorithm"].as_str(), Some("SHA-256"));
     assert_eq!(ipc["frame_digest"]["digest_bytes"].as_u64(), Some(32));
     assert_eq!(
+        ipc["frame_digest"]["domain_separator_ascii"].as_str(),
+        Some("ARKHE:POLYGLOT:FRAME:V1")
+    );
+    assert_eq!(
+        ipc["frame_digest"]["domain_separator_null_terminated"].as_str(),
+        Some("ARKHE:POLYGLOT:FRAME:V1\\x00")
+    );
+    assert_eq!(
+        ipc["frame_digest"]["domain_separator_null_terminated_hex"].as_str(),
+        Some("41524b48453a504f4c59474c4f543a4652414d453a563100")
+    );
+    assert_eq!(
         ipc["frame_digest"]["verified_before_dispatch"].as_bool(),
         Some(true)
     );
@@ -8756,30 +8768,37 @@ fn validate_polyglot_baseline_status(manifest: &Value, root: &Path) -> Result<()
         );
     }
 
-    // Diferimento explícito do contrato binário ARKHEIPC para PR subsequente.
+    // Contrato binário ARKHEIPC de 84B publicado em SPECIFIED_DRAFT (IMPLEMENTATION/FREEZE permanecem NOT_AUTHORIZED).
+    let expected_ipc_contract_ref =
+        "docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json";
     if manifest
         .pointer("/deferred_scope/arkheipc/contract_id")
         .and_then(Value::as_str)
         != Some("ARKHEIPC")
         || manifest
+            .pointer("/deferred_scope/arkheipc/contract_ref")
+            .and_then(Value::as_str)
+            != Some(expected_ipc_contract_ref)
+        || manifest
             .pointer("/deferred_scope/arkheipc/status")
             .and_then(Value::as_str)
-            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+            != Some("PUBLISHED_SPECIFIED_DRAFT")
         || manifest
             .pointer("/gates/arkheipc_binary_contract")
             .and_then(Value::as_str)
-            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+            != Some("PUBLISHED_SPECIFIED_DRAFT")
         || manifest
             .pointer("/epistemic_policy/arkheipc_binary_contract")
             .and_then(Value::as_str)
-            != Some("DEFERRED_TO_SUBSEQUENT_PR")
+            != Some("PUBLISHED_SPECIFIED_DRAFT")
         || manifest
             .pointer("/closure/arkheipc_published")
             .and_then(Value::as_bool)
-            != Some(false)
+            != Some(true)
+        || !root.join(expected_ipc_contract_ref).is_file()
     {
         return Err(
-            "contrato binário ARKHEIPC deve permanecer explicitamente diferido (DEFERRED_TO_SUBSEQUENT_PR)"
+            "contrato binário ARKHEIPC deve estar publicado em SPECIFIED_DRAFT com arkheipc_published=true e referência válida"
                 .into(),
         );
     }
@@ -9083,12 +9102,395 @@ fn test_polyglot_baseline_status_lock() {
         "fechamento prematuro de APL-B01 deve ser rejeitado"
     );
 
-    // Negativo 6: alterar o diferimento do contrato binário ARKHEIPC deve falhar.
-    let mut forged_ipc = manifest;
-    forged_ipc["deferred_scope"]["arkheipc"]["status"] = json!("PUBLISHED");
+    // Negativo 6: adulterar o status publicado do contrato binário ARKHEIPC deve falhar.
+    let mut forged_ipc = manifest.clone();
+    forged_ipc["deferred_scope"]["arkheipc"]["status"] = json!("FROZEN");
     assert!(
         validate_polyglot_baseline_status(&forged_ipc, &root).is_err(),
-        "quebra do diferimento de ARKHEIPC para PR subsequente deve ser rejeitada"
+        "promoção indevida de ARKHEIPC para FROZEN deve ser rejeitada"
+    );
+
+    let mut forged_unpublished = manifest;
+    forged_unpublished["closure"]["arkheipc_published"] = json!(false);
+    assert!(
+        validate_polyglot_baseline_status(&forged_unpublished, &root).is_err(),
+        "divergência closure.arkheipc_published=false deve ser rejeitada"
+    );
+}
+
+const EXCLUDED_POLYGLOT_LANGUAGES: &[&str] =
+    &["Java", "Kotlin", "Haskell", "Elixir", "Zig", "Swift", "C#"];
+
+fn validate_polyglot_baseline_and_contract_parity(
+    baseline: &Value,
+    interop_contract: &Value,
+    reconciliation_md: &str,
+    golden_vectors: &Value,
+) -> Result<(), String> {
+    let manifest = interop_contract.get("x-aos-contract").ok_or_else(|| {
+        "x-aos-contract ausente em ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json".to_string()
+    })?;
+
+    // 1. Paridade 1-para-1 de LANG-001..LANG-015 entre baseline, contrato e documento de reconciliação,
+    //    com bloqueio explícito das linguagens excluídas (Java/Kotlin/Haskell/Elixir/Zig/Swift/C#).
+    let baseline_langs = baseline
+        .get("languages")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "campo languages ausente em ARKHE-POLYGLOT-BASELINE-STATUS.json".to_string()
+        })?;
+    let contract_langs = manifest
+        .get("language_profiles")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "campo language_profiles ausente em ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json"
+                .to_string()
+        })?;
+
+    if baseline_langs.len() != REQUIRED_POLYGLOT_LANGUAGES.len()
+        || contract_langs.len() != REQUIRED_POLYGLOT_LANGUAGES.len()
+    {
+        return Err(format!(
+            "contagem divergente de linguagens: baseline={} contrato={} esperado={}",
+            baseline_langs.len(),
+            contract_langs.len(),
+            REQUIRED_POLYGLOT_LANGUAGES.len()
+        ));
+    }
+
+    let mut baseline_lang_map = BTreeMap::new();
+    for entry in baseline_langs {
+        let id = entry["id"]
+            .as_str()
+            .ok_or_else(|| "id ausente em baseline.languages".to_string())?;
+        let lang = entry["language"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: language ausente em baseline.languages"))?;
+        if EXCLUDED_POLYGLOT_LANGUAGES
+            .iter()
+            .any(|excluded| excluded.eq_ignore_ascii_case(lang))
+        {
+            return Err(format!(
+                "linguagem excluída '{lang}' não permitida em baseline.languages ({id})"
+            ));
+        }
+        if baseline_lang_map.insert(id, lang).is_some() {
+            return Err(format!("id duplicado '{id}' em baseline.languages"));
+        }
+    }
+
+    let mut contract_lang_map = BTreeMap::new();
+    for entry in contract_langs {
+        let id = entry["id"]
+            .as_str()
+            .ok_or_else(|| "id ausente em contract.language_profiles".to_string())?;
+        let lang = entry["language"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: language ausente em contract.language_profiles"))?;
+        if EXCLUDED_POLYGLOT_LANGUAGES
+            .iter()
+            .any(|excluded| excluded.eq_ignore_ascii_case(lang))
+        {
+            return Err(format!(
+                "linguagem excluída '{lang}' não permitida em contract.language_profiles ({id})"
+            ));
+        }
+        if contract_lang_map.insert(id, lang).is_some() {
+            return Err(format!("id duplicado '{id}' em contract.language_profiles"));
+        }
+    }
+
+    for required_id in REQUIRED_POLYGLOT_LANGUAGES {
+        let b_lang = baseline_lang_map
+            .get(required_id)
+            .ok_or_else(|| format!("{required_id} ausente em baseline.languages"))?;
+        let c_lang = contract_lang_map
+            .get(required_id)
+            .ok_or_else(|| format!("{required_id} ausente em contract.language_profiles"))?;
+        if b_lang != c_lang {
+            return Err(format!(
+                "divergência de paridade em {required_id}: baseline='{b_lang}' != contrato='{c_lang}'"
+            ));
+        }
+        let expected_md_token = format!("`{required_id}` ({b_lang})");
+        if !reconciliation_md.contains(&expected_md_token) {
+            return Err(format!(
+                "ARKHE-POLYGLOT-RECONCILIATION-v0.1.md ausente do mapeamento canônico '{expected_md_token}'"
+            ));
+        }
+    }
+
+    // 2. Paridade 1-para-1 de APL-C01..APL-C18 (id, contract_id, contract_ref) entre os dois JSONs e o Markdown.
+    let baseline_contracts = baseline
+        .get("contracts")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            "campo contracts ausente em ARKHE-POLYGLOT-BASELINE-STATUS.json".to_string()
+        })?;
+    let contract_matrix = manifest
+        .get("reconciliation_matrix")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "campo reconciliation_matrix ausente em ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json".to_string())?;
+
+    let mut baseline_apl_map = BTreeMap::new();
+    for entry in baseline_contracts {
+        let id = entry["id"]
+            .as_str()
+            .ok_or_else(|| "id ausente em baseline.contracts".to_string())?;
+        let target_id = entry["contract_id"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: contract_id ausente em baseline.contracts"))?;
+        let target_ref = entry["contract_ref"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: contract_ref ausente em baseline.contracts"))?;
+        if baseline_apl_map
+            .insert(id, (target_id, target_ref))
+            .is_some()
+        {
+            return Err(format!("id duplicado '{id}' em baseline.contracts"));
+        }
+    }
+
+    let mut contract_apl_map = BTreeMap::new();
+    for entry in contract_matrix {
+        let id = entry["apl_contract_id"]
+            .as_str()
+            .ok_or_else(|| "apl_contract_id ausente em reconciliation_matrix".to_string())?;
+        let target_id = entry["target_contract_id"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: target_contract_id ausente em reconciliation_matrix"))?;
+        let target_ref = entry["target_schema_path"]
+            .as_str()
+            .ok_or_else(|| format!("{id}: target_schema_path ausente em reconciliation_matrix"))?;
+        if contract_apl_map
+            .insert(id, (target_id, target_ref))
+            .is_some()
+        {
+            return Err(format!("id duplicado '{id}' em reconciliation_matrix"));
+        }
+    }
+
+    for apl_id in REQUIRED_POLYGLOT_APL_CONTRACTS {
+        let b_pair = baseline_apl_map
+            .get(apl_id)
+            .ok_or_else(|| format!("{apl_id} ausente em baseline.contracts"))?;
+        let c_pair = contract_apl_map
+            .get(apl_id)
+            .ok_or_else(|| format!("{apl_id} ausente em reconciliation_matrix"))?;
+        if b_pair != c_pair {
+            return Err(format!(
+                "divergência de paridade em {apl_id}: baseline={b_pair:?} != contrato={c_pair:?}"
+            ));
+        }
+        let expected_row_prefix = format!("| `{apl_id}` |");
+        let matching_row = reconciliation_md
+            .lines()
+            .find(|line| line.starts_with(&expected_row_prefix))
+            .ok_or_else(|| {
+                format!("linha '{expected_row_prefix}' ausente em ARKHE-POLYGLOT-RECONCILIATION-v0.1.md")
+            })?;
+        if !matching_row.contains(b_pair.0) || !matching_row.contains(b_pair.1) {
+            return Err(format!(
+                "linha {apl_id} em ARKHE-POLYGLOT-RECONCILIATION-v0.1.md diverge de ({}, {})",
+                b_pair.0, b_pair.1
+            ));
+        }
+    }
+
+    // 3. Paridade do separador de domínio ARKHE:POLYGLOT:FRAME:V1\x00 e contrato ARKHEIPC de 84B.
+    let frame_digest = &manifest["arkheipc_binary_spec"]["frame_digest"];
+    if frame_digest["domain_separator_ascii"].as_str() != Some("ARKHE:POLYGLOT:FRAME:V1")
+        || frame_digest["domain_separator_null_terminated"].as_str()
+            != Some("ARKHE:POLYGLOT:FRAME:V1\\x00")
+        || frame_digest["domain_separator_null_terminated_hex"].as_str()
+            != Some("41524b48453a504f4c59474c4f543a4652414d453a563100")
+        || !frame_digest["formula"].as_str().is_some_and(|f| {
+            f.contains("ARKHE:POLYGLOT:FRAME:V1\\x00") && !f.contains("ARKHEIPC/FRAME/v1")
+        })
+    {
+        return Err(
+            "separador de domínio em ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json deve ser ARKHE:POLYGLOT:FRAME:V1\\x00"
+                .into(),
+        );
+    }
+    if !reconciliation_md.contains("ARKHE:POLYGLOT:FRAME:V1\\x00")
+        || reconciliation_md.contains("ARKHEIPC/FRAME/v1")
+    {
+        return Err(
+            "ARKHE-POLYGLOT-RECONCILIATION-v0.1.md deve usar ARKHE:POLYGLOT:FRAME:V1\\x00 sem resíduo de ARKHEIPC/FRAME/v1"
+                .into(),
+        );
+    }
+
+    // 4. Paridade de publicação ARKHEIPC (arkheipc_published=true) e travas epistêmicas NOT_AUTHORIZED.
+    if baseline
+        .pointer("/closure/arkheipc_published")
+        .and_then(Value::as_bool)
+        != Some(true)
+        || manifest["arkheipc_binary_spec"]["header_bytes"].as_u64() != Some(84)
+        || baseline
+            .pointer("/gates/implementation")
+            .and_then(Value::as_str)
+            != Some("NOT_AUTHORIZED")
+        || baseline.pointer("/gates/freeze").and_then(Value::as_str) != Some("NOT_AUTHORIZED")
+        || manifest["governance_locks"]["implementation_status"].as_str() != Some("NOT_AUTHORIZED")
+        || manifest["governance_locks"]["freeze_status"].as_str() != Some("NOT_AUTHORIZED")
+    {
+        return Err(
+            "paridade de arkheipc_published=true, header_bytes=84 e travas NOT_AUTHORIZED violada"
+                .into(),
+        );
+    }
+
+    // 5. Marcação explícita dos golden vectors de 52B como legado pendente de migração para 84B no PR 2.
+    if golden_vectors
+        .pointer("/migration_status/status")
+        .and_then(Value::as_str)
+        != Some("LEGACY_52B_HEADER_PENDING_MIGRATION_TO_84B")
+        || golden_vectors
+            .pointer("/migration_status/target_header_bytes")
+            .and_then(Value::as_u64)
+            != Some(84)
+        || golden_vectors
+            .pointer("/migration_status/target_domain_separator")
+            .and_then(Value::as_str)
+            != Some("ARKHE:POLYGLOT:FRAME:V1\\x00")
+        || golden_vectors
+            .pointer("/migration_status/regeneration_deferred_to")
+            .and_then(Value::as_str)
+            != Some("PR_2")
+    {
+        return Err(
+            "arkhe-polyglot-c14n-001-golden-vectors.json deve estar marcado como LEGACY_52B_HEADER_PENDING_MIGRATION_TO_84B diferido para PR_2"
+                .into(),
+        );
+    }
+
+    Ok(())
+}
+
+/// Guarda de paridade cruzada fail-closed entre `ARKHE-POLYGLOT-BASELINE-STATUS.json`,
+/// `ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json`, `ARKHE-POLYGLOT-RECONCILIATION-v0.1.md`
+/// e `arkhe-polyglot-c14n-001-golden-vectors.json` (LANG-001..015, APL-C01..C18,
+/// separador `ARKHE:POLYGLOT:FRAME:V1\x00`, `arkheipc_published: true` e marcação legada 52B->84B).
+#[test]
+fn test_polyglot_baseline_and_interop_contract_cross_parity() {
+    let root = repo_root();
+    let baseline: Value = serde_json::from_str(
+        &fs::read_to_string(root.join("docs/contracts/ARKHE-POLYGLOT-BASELINE-STATUS.json"))
+            .expect("ARKHE-POLYGLOT-BASELINE-STATUS.json deve existir"),
+    )
+    .expect("ARKHE-POLYGLOT-BASELINE-STATUS.json deve ser JSON válido");
+    let interop_contract =
+        load_contract_schema("docs/contracts/ARKHE-POLYGLOT-INTEROPERABILITY-CONTRACT-v0.1.json");
+    let reconciliation_md =
+        fs::read_to_string(root.join("docs/contracts/ARKHE-POLYGLOT-RECONCILIATION-v0.1.md"))
+            .expect("ARKHE-POLYGLOT-RECONCILIATION-v0.1.md deve existir");
+    let golden_vectors: Value = serde_json::from_str(
+        &fs::read_to_string(
+            root.join("docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json"),
+        )
+        .expect("arkhe-polyglot-c14n-001-golden-vectors.json deve existir"),
+    )
+    .expect("arkhe-polyglot-c14n-001-golden-vectors.json deve ser JSON válido");
+
+    validate_polyglot_baseline_and_contract_parity(
+        &baseline,
+        &interop_contract,
+        &reconciliation_md,
+        &golden_vectors,
+    )
+    .unwrap_or_else(|err| panic!("paridade cruzada poliglota falhou: {err}"));
+
+    // Negativo 1: divergência em LANG-007 entre baseline e contrato deve falhar fechado.
+    let mut drifted_lang = baseline.clone();
+    drifted_lang["languages"][6]["language"] = json!("Lua");
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &drifted_lang,
+            &interop_contract,
+            &reconciliation_md,
+            &golden_vectors,
+        )
+        .is_err(),
+        "divergência de nome em LANG-007 entre os dois JSONs deve falhar fechado"
+    );
+
+    // Negativo 2: reinserção de linguagem excluída (Java) em ambos os JSONs deve falhar fechado.
+    let mut excluded_baseline = baseline.clone();
+    let mut excluded_contract = interop_contract.clone();
+    excluded_baseline["languages"][6]["language"] = json!("Java");
+    excluded_contract["x-aos-contract"]["language_profiles"][6]["language"] = json!("Java");
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &excluded_baseline,
+            &excluded_contract,
+            &reconciliation_md,
+            &golden_vectors,
+        )
+        .is_err(),
+        "reinserção de linguagem excluída (Java) deve falhar fechado"
+    );
+
+    // Negativo 3: troca de mapeamento em APL-C04 no baseline deve falhar fechado.
+    let mut swapped_apl = baseline.clone();
+    swapped_apl["contracts"][3]["contract_id"] = json!("AOS-HW-001");
+    swapped_apl["contracts"][3]["contract_ref"] = json!("docs/contracts/AOS-HW-001.schema.json");
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &swapped_apl,
+            &interop_contract,
+            &reconciliation_md,
+            &golden_vectors,
+        )
+        .is_err(),
+        "divergência de mapeamento em APL-C04 entre os dois JSONs deve falhar fechado"
+    );
+
+    // Negativo 4: regressão do separador de domínio para ARKHEIPC/FRAME/v1 deve falhar fechado.
+    let mut old_sep_contract = interop_contract.clone();
+    old_sep_contract["x-aos-contract"]["arkheipc_binary_spec"]["frame_digest"]
+        ["domain_separator_ascii"] = json!("ARKHEIPC/FRAME/v1");
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &baseline,
+            &old_sep_contract,
+            &reconciliation_md,
+            &golden_vectors,
+        )
+        .is_err(),
+        "regressão do separador de domínio para ARKHEIPC/FRAME/v1 deve falhar fechado"
+    );
+
+    // Negativo 5: reversão de closure.arkheipc_published para false deve falhar fechado.
+    let mut unpublished = baseline.clone();
+    unpublished["closure"]["arkheipc_published"] = json!(false);
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &unpublished,
+            &interop_contract,
+            &reconciliation_md,
+            &golden_vectors,
+        )
+        .is_err(),
+        "reversão de closure.arkheipc_published para false deve falhar fechado"
+    );
+
+    // Negativo 6: remoção da marcação legada nos golden vectors deve falhar fechado.
+    let mut unflagged_vectors = golden_vectors;
+    unflagged_vectors
+        .as_object_mut()
+        .unwrap()
+        .remove("migration_status");
+    assert!(
+        validate_polyglot_baseline_and_contract_parity(
+            &baseline,
+            &interop_contract,
+            &reconciliation_md,
+            &unflagged_vectors,
+        )
+        .is_err(),
+        "remoção de migration_status nos golden vectors legados deve falhar fechado"
     );
 }
 

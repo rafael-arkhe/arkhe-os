@@ -25,10 +25,18 @@
     "OPERATIONAL_BUILD_NOT_AUTHORIZED": true,
     "IMPLEMENTATION_NOT_AUTHORIZED": true,
     "FREEZE_NOT_AUTHORIZED": true,
+    "FREEZE": "NOT_AUTHORIZED",
+    "json_schema_accepted_ne_cryptographically_verified": "JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED",
     "forbidden_claims": [
       "RUNTIME_INTEGRITY",
       "SYSTEM_SECURE"
     ]
+  },
+  "format_policy": {
+    "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+    "draft_2020_12_annotation_trap_mitigated": true,
+    "date_time_fields_in_v0_1": 0,
+    "validator_engine": "JSON Schema Draft 2020-12 (FormatChecker + RFC 3339 estrito)"
   },
   "classification_oracle": {
     "structural_categories": [
@@ -96,6 +104,51 @@
         "scope": "EXTERNAL_OUT_OF_SCHEMA_SCOPE",
         "implemented_in_json_schema": false,
         "description": "Reservada para falhas de conformidade de política, valores de referência ou revogação avaliadas fora do JSON Schema."
+      }
+    ],
+    "audit_oracle_5_classes": [
+      {
+        "class": "POSITIVE_STRUCTURAL",
+        "mapped_codes": [
+          "SCHEMA_PASS"
+        ],
+        "description": "Documento JSON sintaticamente válido e aceito pelo JSON Schema Draft 2020-12 com FormatChecker; jamais implica verificação criptográfica (JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED)."
+      },
+      {
+        "class": "NEGATIVE_SYNTAX",
+        "mapped_codes": [
+          "JSON_SYNTAX_ERROR"
+        ],
+        "description": "Entrada JSON malformada (rejeitada pelo parser JSON antes da avaliação de JSON Schema)."
+      },
+      {
+        "class": "NEGATIVE_SCHEMA",
+        "mapped_codes": [
+          "SCHEMA_REQUIRED_FIELD_MISSING",
+          "SCHEMA_ADDITIONAL_PROPERTY_ERROR",
+          "SCHEMA_TYPE_ERROR",
+          "SCHEMA_ENUM_CONST_ERROR",
+          "SCHEMA_RESOURCE_LIMIT_ERROR",
+          "SCHEMA_FORMAT_PATTERN_ERROR",
+          "SCHEMA_ONEOF_DISCRIMINATION_ERROR",
+          "SCHEMA_CONDITIONAL_ERROR"
+        ],
+        "description": "JSON sintaticamente válido, porém rejeitado por regra estrutural, pattern, uniqueItems, formato ou condicional do JSON Schema Draft 2020-12."
+      },
+      {
+        "class": "NEGATIVE_SEMANTIC",
+        "mapped_codes": [
+          "SEMANTIC_ERROR",
+          "POLICY_ERROR"
+        ],
+        "description": "JSON estruturalmente aceito pelo schema, porém inválido em invariantes semânticos/relacionais/temporais ou de política externa (BJS-SEM-005..BJS-SEM-015)."
+      },
+      {
+        "class": "OUT_OF_SCOPE_CRYPTOGRAPHIC",
+        "mapped_codes": [
+          "CRYPTOGRAPHIC_ERROR"
+        ],
+        "description": "Falha criptográfica (assinatura, hash, quote binária, cadeia X.509/trust anchor) explicitamente fora do escopo do JSON Schema (BJS-SEM-001..BJS-SEM-004)."
       }
     ]
   },
@@ -639,6 +692,193 @@
         "structural_precheck_status": "SCHEMA_PASS",
         "requests_external_crypto_verification": true,
         "requests_external_semantic_verification": true
+      }
+    }
+  ],
+  "audit_regression_fixtures": [
+    {
+      "fixture_id": "REG-SEMVER-001",
+      "finding_ref": "AUD-F01",
+      "target_definition": "AttestationPolicyReference",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "audit_oracle_class": "POSITIVE_STRUCTURAL",
+      "description": "Regressão SemVer válida: policy_version '0.1.10' (patch multi-dígito sem zero à esquerda) deve ser aceita.",
+      "payload": {
+        "record_type": "ATTESTATION_POLICY_REFERENCE",
+        "schema_version": "0.1.0",
+        "policy_ref_id": "policy-boot-attestation-semver-001",
+        "policy_version": "0.1.10",
+        "policy_scope": "BOOT_ATTESTATION_ONLY",
+        "required_stages": [
+          "BOOTLOADER_STAGE",
+          "KERNEL_IMAGE"
+        ],
+        "allowed_verdict_states": [
+          "BOOT_INTEGRITY_VERIFIED",
+          "BOOT_ATTESTATION_HOLD"
+        ],
+        "allow_silent_downgrade": false,
+        "external_policy_engine_required": true
+      }
+    },
+    {
+      "fixture_id": "REG-SEMVER-002",
+      "finding_ref": "AUD-F01",
+      "target_definition": "AttestationPolicyReference",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_FORMAT_PATTERN_ERROR",
+      "audit_oracle_class": "NEGATIVE_SCHEMA",
+      "violated_rule": "pattern SemVer 2.0.0 estrito em policy_version (rejeita major zero-padded '01.0.0')",
+      "description": "Regressão SemVer inválida: policy_version '01.0.0' com zero à esquerda deve ser rejeitada.",
+      "payload": {
+        "record_type": "ATTESTATION_POLICY_REFERENCE",
+        "schema_version": "0.1.0",
+        "policy_ref_id": "policy-boot-attestation-semver-002",
+        "policy_version": "01.0.0",
+        "policy_scope": "BOOT_ATTESTATION_ONLY",
+        "required_stages": [
+          "KERNEL_IMAGE"
+        ],
+        "allowed_verdict_states": [
+          "BOOT_ATTESTATION_HOLD"
+        ],
+        "allow_silent_downgrade": false,
+        "external_policy_engine_required": true
+      }
+    },
+    {
+      "fixture_id": "REG-SEMVER-003",
+      "finding_ref": "AUD-F01",
+      "target_definition": "AttestationPolicyReference",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_FORMAT_PATTERN_ERROR",
+      "audit_oracle_class": "NEGATIVE_SCHEMA",
+      "violated_rule": "pattern SemVer 2.0.0 estrito em policy_version (rejeita patch zero-padded '0.1.01')",
+      "description": "Regressão SemVer inválida: policy_version '0.1.01' com zero à esquerda no patch deve ser rejeitada.",
+      "payload": {
+        "record_type": "ATTESTATION_POLICY_REFERENCE",
+        "schema_version": "0.1.0",
+        "policy_ref_id": "policy-boot-attestation-semver-003",
+        "policy_version": "0.1.01",
+        "policy_scope": "BOOT_ATTESTATION_ONLY",
+        "required_stages": [
+          "KERNEL_IMAGE"
+        ],
+        "allowed_verdict_states": [
+          "BOOT_ATTESTATION_HOLD"
+        ],
+        "allow_silent_downgrade": false,
+        "external_policy_engine_required": true
+      }
+    },
+    {
+      "fixture_id": "REG-UNIQUE-001",
+      "finding_ref": "AUD-F05",
+      "target_definition": "AttestationPolicyReference",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_RESOURCE_LIMIT_ERROR",
+      "audit_oracle_class": "NEGATIVE_SCHEMA",
+      "violated_rule": "uniqueItems: true em required_stages",
+      "description": "Regressão uniqueItems: estágios duplicados em required_stages devem ser rejeitados.",
+      "payload": {
+        "record_type": "ATTESTATION_POLICY_REFERENCE",
+        "schema_version": "0.1.0",
+        "policy_ref_id": "policy-boot-attestation-unique-001",
+        "policy_version": "0.1.10",
+        "policy_scope": "BOOT_ATTESTATION_ONLY",
+        "required_stages": [
+          "KERNEL_IMAGE",
+          "KERNEL_IMAGE"
+        ],
+        "allowed_verdict_states": [
+          "BOOT_ATTESTATION_HOLD"
+        ],
+        "allow_silent_downgrade": false,
+        "external_policy_engine_required": true
+      }
+    },
+    {
+      "fixture_id": "REG-HEX-001",
+      "finding_ref": "AUD-F08",
+      "target_definition": "BootMeasurementClaim",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_FORMAT_PATTERN_ERROR",
+      "audit_oracle_class": "NEGATIVE_SCHEMA",
+      "violated_rule": "pattern ^([0-9a-f]{2})+$ em digest_hex_placeholder (rejeita comprimento ímpar)",
+      "description": "Regressão hex alinhado a bytes: digest_hex_placeholder com comprimento ímpar (17 dígitos hex) deve ser rejeitado.",
+      "payload": {
+        "record_type": "BOOT_MEASUREMENT_CLAIM",
+        "schema_version": "0.1.0",
+        "measurement_id": "meas-kernel-reg-hex-001",
+        "boot_session_id": "boot-sess-0001",
+        "component_role": "KERNEL_IMAGE",
+        "stage_order": 2,
+        "slot_reference_label": "ABSTRACT_SLOT_STAGE_02",
+        "digest_algorithm_ref": "ALG_REF_ABSTRACT_DIGEST_01",
+        "digest_hex_placeholder": "0123456789abcdef0",
+        "measurement_source_class": "UNSELECTED_HARDWARE_PLACEHOLDER",
+        "verified_cryptographically": false
+      }
+    },
+    {
+      "fixture_id": "REG-ORACLE-SYNTAX-001",
+      "finding_ref": "AUD-F03",
+      "target_definition": "JSON_PARSER",
+      "expected_valid": false,
+      "expected_classification": "JSON_SYNTAX_ERROR",
+      "audit_oracle_class": "NEGATIVE_SYNTAX",
+      "violated_rule": "RFC 8259 JSON syntax (rejeitado antes do JSON Schema)",
+      "description": "Vetor de fronteira do oracle: texto JSON sintaticamente inválido deve ser classificado como NEGATIVE_SYNTAX.",
+      "raw_json": "{\"record_type\": \"BOOT_ATTESTATION_ENVELOPE\", \"schema_version\": \"0.1.0\", "
+    },
+    {
+      "fixture_id": "REG-ORACLE-SEMANTIC-001",
+      "finding_ref": "AUD-F07",
+      "target_definition": "AttestationEvidenceChain",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "audit_oracle_class": "NEGATIVE_SEMANTIC",
+      "external_check_ref": "BJS-SEM-009",
+      "description": "Vetor de fronteira do oracle: chain_length=5 com apenas 1 entrada em entries passa no JSON Schema (SCHEMA_PASS) mas deve ser rejeitado externamente como NEGATIVE_SEMANTIC (BJS-SEM-009).",
+      "payload": {
+        "record_type": "ATTESTATION_EVIDENCE_CHAIN",
+        "schema_version": "0.1.0",
+        "chain_id": "chain-semantic-mismatch-001",
+        "boot_session_id": "boot-sess-0001",
+        "chain_length": 5,
+        "entries": [
+          {
+            "entry_index": 0,
+            "measurement_id": "meas-boot-0000",
+            "previous_entry_ref": null,
+            "stage_label": "BOOTLOADER_STAGE"
+          }
+        ],
+        "cryptographic_chain_verified": false
+      }
+    },
+    {
+      "fixture_id": "REG-ORACLE-CRYPTO-001",
+      "finding_ref": "AUD-F03",
+      "target_definition": "BootAttestationEnvelope",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "audit_oracle_class": "OUT_OF_SCOPE_CRYPTOGRAPHIC",
+      "external_check_ref": "BJS-SEM-001",
+      "description": "Vetor de fronteira do oracle: assinatura opaca corrompida/forjada passa no JSON Schema estrutural (SCHEMA_PASS), confirmando JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED e delegando rejeição para OUT_OF_SCOPE_CRYPTOGRAPHIC (BJS-SEM-001).",
+      "payload": {
+        "record_type": "BOOT_ATTESTATION_ENVELOPE",
+        "schema_version": "0.1.0",
+        "attestation_id": "att-env-crypto-boundary-001",
+        "boot_session_id": "boot-sess-0001",
+        "evidence_profile_ref": "profile-boot-abstract-v0.1",
+        "payload_format": "OPAQUE_BOOT_EVIDENCE_V0_1",
+        "payload_encoding": "BASE64_OPAQUE",
+        "opaque_payload_blob": "T1BBUVVFX1BBWUxPQURfUExBQ0VIT0xERVJfVjBfMQ==",
+        "opaque_signature_blob": "SU5WQUxJRF9GT1JHRURfU0lHTkFUVVJFX09VTF9PRl9TQ09QRQ==",
+        "external_validation_required": true,
+        "created_at_monotonic_ms": 2048
       }
     }
   ]

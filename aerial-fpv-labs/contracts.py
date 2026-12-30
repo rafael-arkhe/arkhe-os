@@ -144,8 +144,8 @@ class PowertrainSpec:
 
     motor_kv: int
     lipo_cells: int
-    all_up_weight_grams: float
-    max_thrust_per_motor_grams: float
+    all_up_weight_grams: int
+    max_thrust_per_motor_grams: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,11 +188,11 @@ class RadioSpec:
 class LipoAndPreflightSpec:
     """Especificação da Etapa 7: envelope seguro de LiPo e pré-voo em simulador."""
 
-    min_cell_voltage: float
-    landing_cell_voltage: float
-    storage_cell_voltage: float
+    min_cell_voltage_mv: int
+    landing_cell_voltage_mv: int
+    storage_cell_voltage_mv: int
     balanced_charge_in_lipo_bag: bool
-    simulator_hours_completed: float
+    simulator_hours_completed: int
     no_swelling_or_damage: bool
     max_cell_delta_mv: int
 
@@ -240,4 +240,4 @@ class ValidationReport:
     passed: bool
     stages: tuple[StageResult, ...]
     violations: tuple[SafetyViolation, ...]
-    thrust_to_weight_ratio: float
+    twr_milli: int

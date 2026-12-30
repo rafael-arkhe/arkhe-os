@@ -1,88 +1,31 @@
-"""Suíte consumidora fail-closed para ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1
-e avaliador fail-closed em memória para Event Log TPM 2.0 SHA-256 + Quote com nonce.
+"""Suíte consumidora fail-closed para ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.
 
-Valida diretamente do disco:
+Valida diretamente do disco (modo somente leitura):
 - `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md`
-- Paridade cruzada com `docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md`
-  e `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`
+- `docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md`
 
-E exercita o avaliador determinístico fail-closed em memória para:
-- Replay de Event Log TPM 2.0 exclusivamente em banco `SHA-256` (`PCR[p]_{k+1} = SHA256(PCR[p]_k || d)`)
-- Verificação de Quote assinado por `ARKHE-ATTESTATION-AK` com `nonce` anti-replay (`>= 32` bytes)
-- Confronto contra Reference Integrity Manifest (RIM) e portão epistêmico `PCR_PROFILE=NOT_SPECIFIED`
+E executa um avaliador determinístico em memória para replay de `Event Log` TPM 2.0 `SHA-256`
+e verificação de `Quote` com `nonce` de desafio e `AK`, comprovando em modo fail-closed que
+incerteza, lacuna ou violação em qualquer propriedade obrigatória nunca produz
+`VERIFIED_WITHIN_SCOPE`, forçando obrigatoriamente `INDETERMINATE`, `REJECTED` ou
+`RECOVERY_REQUIRED`.
 """
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import json
 import re
-from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RIM_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md")
-PARENT_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md")
-MATRIX_JSON_REL_PATH = Path("docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json")
-
-HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-HEX_NONCE_RE = re.compile(r"^[0-9a-f]+$")
-MIN_NONCE_BYTES = 32
-QUOTE_DOMAIN_TAG = b"ARKHE/RIM/TPM2-QUOTE/v0.1\x00"
-
-REQUIRED_RIM_LOCKS: tuple[str, ...] = (
-    "CONTRACT=SPECIFIED_DRAFT",
-    "RIM_PROFILE=SPECIFIED_DRAFT",
-    "KERNEL_BASELINE=NOT_FROZEN",
-    "BOOT_CHAIN=NOT_IMPLEMENTED",
-    "UKI_PROFILE=PROPOSED",
-    "KEY_HIERARCHY=SPECIFIED_DRAFT",
-    "KEY_CEREMONY=NOT_EXECUTED",
-    "TRUST_ANCHORS=NOT_SELECTED",
-    "TPM_PROFILE=NOT_FROZEN",
-    "PCR_PROFILE=NOT_SPECIFIED",
-    "ATTESTATION=NOT_IMPLEMENTED",
-    "ANTI_ROLLBACK=PLATFORM_DEPENDENT",
-    "RECOVERY=NOT_IMPLEMENTED",
-    "TESTS=NOT_RUN",
-    "HOMOLOGATION=NOT_ESTABLISHED",
-    "KERNEL_CONFIG=NOT_GENERATED",
-    "PRODUCTION_CONFIG=NOT_GENERATED",
-    "ISO=NOT_GENERATED",
-    "INSTALLER=NOT_GENERATED",
-    "KERNEL_CUSTOMIZATION=NOT_AUTHORIZED",
-    "IMPLEMENTATION=NOT_AUTHORIZED",
-    "FREEZE=NOT_AUTHORIZED",
-)
-
-REQUIRED_RIM_TOKENS: tuple[str, ...] = (
-    "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
-    "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
-    "ARKHE-OS / LINUX-KERNEL-SUBSTRATE",
-    "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
-    "Boot verification ≠ Measured boot ≠ Remote attestation",
-    "DATA_STRUCTURE ≠ CRYPTOGRAPHIC_VALIDATION ≠ SEMANTIC_VALIDATION ≠ POLICY_DECISION",
-    "storage_encryption.proves_boot_integrity = false",
-    "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
-    "SHA-256",
-    "Event Log",
-    "Quote",
-    "nonce",
-    "NOT_ENFORCED",
-    "PCR[p]_{k+1} = SHA256(PCR[p]_k || d)",
-    "tests/test_arkhe_linux_boot_rim_contract.py",
-)
-
-REQUIRED_FIVE_KEYS: tuple[str, ...] = (
-    "ARKHE-ROOT-RELEASE-KEY",
-    "ARKHE-BOOT-SIGNING-KEY",
-    "ARKHE-RECOVERY-SIGNING-KEY",
-    "ARKHE-REPOSITORY-KEY",
-    "ARKHE-ATTESTATION-AK",
-)
+BOOT_CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1.md")
 
 REQUIRED_NINE_STATES: tuple[str, ...] = (
     "UNVERIFIED",
@@ -96,905 +39,799 @@ REQUIRED_NINE_STATES: tuple[str, ...] = (
     "QUARANTINED",
 )
 
-REQUIRED_RIM_INVARIANTS: tuple[str, ...] = tuple(f"RIM-I{i:02d}" for i in range(1, 11))
-REQUIRED_RIM_ACCEPTANCE: tuple[str, ...] = tuple(f"RIM-AT-{i:03d}" for i in range(1, 13))
-REQUIRED_RIM_BLOCKERS: tuple[str, ...] = tuple(f"RIM-B{i:02d}" for i in range(1, 7))
-
-FORBIDDEN_RIM_CLAIMS: tuple[str, ...] = (
-    "PCR_PROFILE=FROZEN",
-    "TPM_PROFILE=FROZEN",
-    "IMPLEMENTATION=AUTHORIZED",
-    "FREEZE=AUTHORIZED",
-    "ATTESTATION=IMPLEMENTED",
-    "BOOT_CHAIN=IMPLEMENTED",
-    "HOMOLOGATION=ESTABLISHED",
-    "KERNEL_CONFIG=GENERATED",
-    "ISO=GENERATED",
-    "INSTALLER=GENERATED",
-    "TESTS=PASS",
-    "TESTS=PASSED",
-)
-
-ALLOWED_RIM_SIGNER_KEYS: frozenset[str] = frozenset(
+UNCERTAINTY_FAIL_CLOSED_STATES: frozenset[str] = frozenset(
     {
-        "ARKHE-ROOT-RELEASE-KEY",
-        "ARKHE-BOOT-SIGNING-KEY",
-        "ARKHE-RECOVERY-SIGNING-KEY",
+        "INDETERMINATE",
+        "REJECTED",
+        "RECOVERY_REQUIRED",
     }
 )
 
+REQUIRED_FIVE_KEYS: tuple[str, ...] = (
+    "ARKHE-ROOT-RELEASE-KEY",
+    "ARKHE-BOOT-SIGNING-KEY",
+    "ARKHE-RECOVERY-SIGNING-KEY",
+    "ARKHE-REPOSITORY-KEY",
+    "ARKHE-ATTESTATION-AK",
+)
+
+REQUIRED_BOOT_INVARIANTS: tuple[str, ...] = tuple(f"AL-BOOT-I{i:02d}" for i in range(1, 13))
+REQUIRED_BOOT_ACCEPTANCE_CRITERIA: tuple[str, ...] = tuple(f"BOOT-AT-{i:03d}" for i in range(1, 19))
+REQUIRED_RIM_INVARIANTS: tuple[str, ...] = tuple(f"AL-RIM-I{i:02d}" for i in range(1, 9))
+REQUIRED_RIM_BLOCKERS: tuple[str, ...] = tuple(f"AL-RIM-B{i:02d}" for i in range(1, 7))
+
+REQUIRED_RIM_LOCKS: tuple[str, ...] = (
+    "CONTRACT=SPECIFIED_DRAFT",
+    "RIM_SCHEMA=SPECIFIED_DRAFT",
+    "PCR_PROFILE=NOT_SPECIFIED",
+    "TPM_PROFILE=NOT_FROZEN",
+    "ATTESTATION=NOT_IMPLEMENTED",
+    "BOOT_CHAIN=NOT_IMPLEMENTED",
+    "KEY_CEREMONY=NOT_EXECUTED",
+    "TRUST_ANCHORS=NOT_SELECTED",
+    "TESTS=NOT_RUN",
+    "HOMOLOGATION=NOT_ESTABLISHED",
+    "IMPLEMENTATION=NOT_AUTHORIZED",
+    "FREEZE=NOT_AUTHORIZED",
+)
+
+REQUIRED_RIM_FIELDS: tuple[str, ...] = (
+    "rim_schema_version",
+    "rim_id",
+    "release_identifier",
+    "target_architecture",
+    "pcr_profile_ref",
+    "hash_bank",
+    "uki_reference",
+    "expected_event_log_entries",
+    "expected_pcr_digests",
+    "quote_verification_policy",
+    "anti_rollback_reference",
+    "rim_signature",
+    "validity_window",
+)
+
+REQUIRED_UKI_CHAIN_TOKENS: tuple[str, ...] = (
+    "shim",
+    "boot manager",
+    "systemd-stub",
+    "initramfs",
+    "cmdline",
+    "metadados",
+)
+
+REQUIRED_RIM_TECHNICAL_TOKENS: tuple[str, ...] = (
+    "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1",
+    "ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1",
+    "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+    "Boot verification ≠ Measured boot ≠ Remote attestation",
+    "DATA_STRUCTURE ≠ CRYPTOGRAPHIC_VALIDATION ≠ SEMANTIC_VALIDATION ≠ POLICY_DECISION",
+    "READ_ONLY_NO_MUTATION_OF_CANONICAL_SCHEMAS",
+    "AOS-HW-001.schema.json",
+    "AOS-BOOT-001.schema.json",
+    "AOS-RECOVERY-001.schema.json",
+    "Event Log",
+    "TPM 2.0",
+    "SHA-256",
+    "Quote",
+    "nonce",
+    "qualifying_data",
+    "AK",
+    "NOT_ENFORCED",
+    "storage_encryption.proves_boot_integrity = false",
+    "PCR_new[p] = SHA-256(PCR_old[p] || bytes(e_k.digest_sha256))",
+)
+
+FORBIDDEN_PREMATURE_CLAIMS: tuple[str, ...] = (
+    "PCR_PROFILE=FROZEN",
+    "TPM_PROFILE=FROZEN",
+    "ATTESTATION=IMPLEMENTED",
+    "BOOT_CHAIN=IMPLEMENTED",
+    "IMPLEMENTATION=AUTHORIZED",
+    "FREEZE=AUTHORIZED",
+    "HOMOLOGATION=ESTABLISHED",
+    "TESTS=PASS",
+    "TESTS=PASSED",
+    "KERNEL_CONFIG=GENERATED",
+    "ISO=GENERATED",
+    "INSTALLER=GENERATED",
+)
+
+_HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_SYNTHETIC_AK_SECRET = b"synthetic-test-only-arkhe-attestation-ak-key-material"
+
 
 # ---------------------------------------------------------------------------
-# Parte A: Validador consumidor fail-closed do contrato RIM v0.1
+# Validação Documental Fail-Closed (RIM + Paridade com Contrato de Boot)
 # ---------------------------------------------------------------------------
 
 
-def validate_rim_contract_content(content: str) -> None:
-    """Valida o conteúdo textual de ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1."""
-    if not content or not content.strip():
-        raise ValueError("FAIL_CLOSED: contrato RIM v0.1 está vazio")
+def validate_rim_document_content(rim_content: str, boot_content: str) -> None:
+    """Valida o contrato normativo RIM e sua paridade com o contrato de integridade de boot."""
+    if not rim_content or not rim_content.strip():
+        raise ValueError(
+            "FAIL_CLOSED: documento ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1 está vazio"
+        )
+    if not boot_content or not boot_content.strip():
+        raise ValueError(
+            "FAIL_CLOSED: documento ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1 está vazio"
+        )
 
     errors: list[str] = []
 
+    for token in REQUIRED_RIM_TECHNICAL_TOKENS:
+        if token not in rim_content:
+            errors.append(f"token técnico obrigatório ausente no RIM: {token}")
+
     for lock in REQUIRED_RIM_LOCKS:
-        if lock not in content:
+        if lock not in rim_content:
             errors.append(f"trava obrigatória ausente no RIM: {lock}")
 
-    for token in REQUIRED_RIM_TOKENS:
-        if token not in content:
-            errors.append(f"token normativo obrigatório ausente no RIM: {token}")
+    for state in REQUIRED_NINE_STATES:
+        if f"`{state}`" not in rim_content:
+            errors.append(f"estado normativo ausente no RIM: {state}")
+        if f"`{state}`" not in boot_content:
+            errors.append(f"estado normativo ausente no contrato de boot: {state}")
 
     for key_id in REQUIRED_FIVE_KEYS:
-        if f"`{key_id}`" not in content:
-            errors.append(f"chave nomeada obrigatória ausente no RIM: {key_id}")
+        if f"`{key_id}`" not in rim_content:
+            errors.append(f"chave obrigatória ausente no RIM: {key_id}")
+        if f"`{key_id}`" not in boot_content:
+            errors.append(f"chave obrigatória ausente no contrato de boot: {key_id}")
 
-    for state in REQUIRED_NINE_STATES:
-        if f"`{state}`" not in content:
-            errors.append(f"estado normativo obrigatório ausente no RIM: {state}")
+    for uki_token in REQUIRED_UKI_CHAIN_TOKENS:
+        if uki_token not in rim_content:
+            errors.append(f"componente da cadeia UKI ausente no RIM: {uki_token}")
+        if uki_token not in boot_content:
+            errors.append(f"componente da cadeia UKI ausente no contrato de boot: {uki_token}")
 
-    for inv_id in REQUIRED_RIM_INVARIANTS:
-        if not re.search(rf"\|\s*`{re.escape(inv_id)}`\s*\|", content):
-            errors.append(f"invariante RIM ausente na tabela: {inv_id}")
+    for inv_id in REQUIRED_BOOT_INVARIANTS:
+        if f"`{inv_id}`" not in rim_content:
+            errors.append(f"invariante {inv_id} ausente na rastreabilidade do RIM")
+        if f"`{inv_id}`" not in boot_content:
+            errors.append(f"invariante {inv_id} ausente no contrato de boot")
 
-    for at_id in REQUIRED_RIM_ACCEPTANCE:
-        if re.search(
-            rf"\|\s*`{re.escape(at_id)}`\s*\|[^\n]*\|\s*`?(?:PASS|PASSED)`?\s*\|",
-            content,
-            re.IGNORECASE,
-        ):
-            errors.append(f"alegação proibida de PASS/PASSED em {at_id}")
+    for criterion_id in REQUIRED_BOOT_ACCEPTANCE_CRITERIA:
+        if f"`{criterion_id}`" not in rim_content:
+            errors.append(f"critério de aceitação {criterion_id} ausente no RIM")
         if not re.search(
-            rf"\|\s*`{re.escape(at_id)}`\s*\|[^\n]*\|\s*`NOT_RUN`\s*\|",
-            content,
+            rf"\|\s*`{re.escape(criterion_id)}`\s*\|[^\n]*\|\s*`NOT_RUN`\s*\|",
+            boot_content,
         ):
-            errors.append(f"critério RIM {at_id} ausente ou sem status NOT_RUN")
+            errors.append(
+                f"critério de aceitação {criterion_id} ausente ou fora de NOT_RUN no contrato"
+            )
+
+    for rim_inv in REQUIRED_RIM_INVARIANTS:
+        if not re.search(rf"\|\s*`{re.escape(rim_inv)}`\s*\|", rim_content):
+            errors.append(f"invariante do RIM ausente na tabela: {rim_inv}")
+
+    for rim_field in REQUIRED_RIM_FIELDS:
+        if not re.search(rf"\|\s*`{re.escape(rim_field)}`\s*\|", rim_content):
+            errors.append(f"campo obrigatório do RIM ausente na tabela: {rim_field}")
 
     for blocker_id in REQUIRED_RIM_BLOCKERS:
         if not re.search(
             rf"\|\s*`{re.escape(blocker_id)}`\s*\|[^\n]*\|\s*`BLOCKED`\s*\|",
-            content,
+            rim_content,
         ):
-            errors.append(f"bloqueio RIM {blocker_id} ausente ou sem status BLOCKED")
+            errors.append(f"bloqueio do RIM ausente ou sem status BLOCKED: {blocker_id}")
 
-    for forbidden in FORBIDDEN_RIM_CLAIMS:
-        if forbidden in content:
+    if "docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md" not in boot_content:
+        errors.append(
+            "contrato de boot deve referenciar o arquivo publicado do RIM em docs/contracts/"
+        )
+
+    for critical_lock in (
+        "PCR_PROFILE=NOT_SPECIFIED",
+        "ATTESTATION=NOT_IMPLEMENTED",
+        "IMPLEMENTATION=NOT_AUTHORIZED",
+        "FREEZE=NOT_AUTHORIZED",
+    ):
+        if critical_lock not in boot_content:
+            errors.append(f"trava crítica ausente no contrato de boot: {critical_lock}")
+
+    for forbidden in FORBIDDEN_PREMATURE_CLAIMS:
+        if forbidden in rim_content:
             errors.append(f"alegação prematura proibida detectada no RIM: {forbidden}")
 
     if errors:
         joined = "\n - ".join(errors)
         raise ValueError(
-            f"FAIL_CLOSED: violação de ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1:\n - {joined}"
+            "FAIL_CLOSED: violação de ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1:\n"
+            f" - {joined}"
         )
 
 
-def validate_rim_contract(repo_root: Path = REPO_ROOT) -> None:
-    """Valida o RIM v0.1 em disco e sua paridade cruzada com o contrato pai e matriz JSON."""
+def validate_rim_contract_on_disk(repo_root: Path = REPO_ROOT) -> None:
+    """Carrega e valida os contratos RIM e de integridade de boot diretamente do disco."""
     rim_path = repo_root / RIM_CONTRACT_REL_PATH
+    boot_path = repo_root / BOOT_CONTRACT_REL_PATH
     if not rim_path.is_file():
-        raise FileNotFoundError(f"FAIL_CLOSED: documento RIM ausente: {RIM_CONTRACT_REL_PATH}")
+        raise FileNotFoundError(f"FAIL_CLOSED: contrato RIM ausente: {RIM_CONTRACT_REL_PATH}")
+    if not boot_path.is_file():
+        raise FileNotFoundError(f"FAIL_CLOSED: contrato de boot ausente: {BOOT_CONTRACT_REL_PATH}")
 
-    validate_rim_contract_content(rim_path.read_text(encoding="utf-8"))
-
-    parent_path = repo_root / PARENT_CONTRACT_REL_PATH
-    if not parent_path.is_file():
-        raise FileNotFoundError(f"FAIL_CLOSED: contrato pai ausente: {PARENT_CONTRACT_REL_PATH}")
-    parent_text = parent_path.read_text(encoding="utf-8")
-    if "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1" not in parent_text:
-        raise ValueError(
-            "FAIL_CLOSED: contrato pai não referencia ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1"
-        )
-
-    matrix_path = repo_root / MATRIX_JSON_REL_PATH
-    if not matrix_path.is_file():
-        raise FileNotFoundError(f"FAIL_CLOSED: matriz JSON ausente: {MATRIX_JSON_REL_PATH}")
-    matrix = json.loads(matrix_path.read_text(encoding="utf-8"))
-    rim_ref = matrix.get("reference_integrity_manifest", {})
-    if rim_ref.get("document_id") != "ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1":
-        raise ValueError("FAIL_CLOSED: matriz JSON não referencia RIM v0.1")
-    if rim_ref.get("path") != RIM_CONTRACT_REL_PATH.as_posix():
-        raise ValueError("FAIL_CLOSED: caminho do RIM na matriz JSON diverge")
-    if matrix.get("mandatory_locks", {}).get("PCR_PROFILE") != "NOT_SPECIFIED":
-        raise ValueError("FAIL_CLOSED: matriz JSON deve manter PCR_PROFILE=NOT_SPECIFIED")
+    validate_rim_document_content(
+        rim_path.read_text(encoding="utf-8"),
+        boot_path.read_text(encoding="utf-8"),
+    )
 
 
 # ---------------------------------------------------------------------------
-# Parte B: Avaliador fail-closed em memória (Event Log TPM 2.0 SHA-256 + Quote + nonce)
+# Avaliador Determinístico em Memória (Replay TPM 2.0 SHA-256 + Quote/Nonce/AK)
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Tpm2EventLogEntry:
-    """Entrada individual do Event Log TPM 2.0."""
-
-    sequence_index: int
-    pcr_index: int
-    event_type: str
-    hash_bank: str
-    digest_sha256: str
-    description: str = ""
+def _sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
-@dataclass(frozen=True)
-class Tpm2Quote:
-    """Envelope lógico de Quote TPM 2.0 vinculado a nonce anti-replay."""
-
-    quote_id: str
-    signer_key_id: str
-    hash_bank: str
-    pcr_selection: tuple[int, ...]
-    pcr_digest_sha256: str
-    qualifying_data_hex: str
-    signature_hex: str
+def _is_valid_sha256_hex(value: Any) -> bool:
+    return isinstance(value, str) and bool(_HEX_SHA256_RE.match(value))
 
 
-@dataclass(frozen=True)
-class ReferenceIntegrityManifest:
-    """Instância em memória do Manifesto de Integridade de Referência (RIM)."""
-
-    rim_id: str
-    pcr_profile_ref: str
-    pcr_profile_status: str
-    tpm_hash_bank: str
-    expected_pcr_digests: dict[int, str]
-    allowed_event_types: frozenset[str]
-    signer_key_id: str
-    hardware_monotonic_counter_validated: bool
-    anti_rollback_status: str
-
-
-@dataclass(frozen=True)
-class RimEvaluationVerdict:
-    """Resultado auditável e fail-closed da avaliação em memória do RIM + Event Log + Quote."""
-
-    boot_integrity_state: str
-    replayed_pcrs: dict[int, str]
-    pcr_digest_sha256: str | None
-    failure_codes: tuple[str, ...]
-    reasons: tuple[str, ...]
-
-
-def compute_tpm2_pcr_composite_digest(
-    pcr_values: dict[int, str],
-    pcr_selection: tuple[int, ...],
-) -> str:
-    """Calcula SHA256(concat(PCR[p] para p em sorted(pcr_selection)))."""
-    if not pcr_selection:
-        raise ValueError("FAIL_CLOSED: pcr_selection vazio")
-
-    ordered_indices = sorted(set(pcr_selection))
-    if len(ordered_indices) != len(pcr_selection):
-        raise ValueError("FAIL_CLOSED: índices duplicados em pcr_selection")
-
+def _compute_composite_pcr_digest(pcr_map: dict[int, str]) -> str:
+    """Calcula o resumo SHA-256 composto determinístico sobre os PCRs ordenados por índice."""
     hasher = hashlib.sha256()
-    for pcr_idx in ordered_indices:
-        if pcr_idx not in pcr_values:
-            raise ValueError(f"FAIL_CLOSED: PCR {pcr_idx} ausente para digest composto")
-        digest_hex = pcr_values[pcr_idx]
-        if not HEX_SHA256_RE.match(digest_hex):
-            raise ValueError(f"FAIL_CLOSED: digest SHA-256 inválido para PCR {pcr_idx}")
-        hasher.update(bytes.fromhex(digest_hex))
+    for pcr_idx in sorted(pcr_map):
+        hasher.update(pcr_idx.to_bytes(4, "big"))
+        hasher.update(bytes.fromhex(pcr_map[pcr_idx]))
     return hasher.hexdigest()
 
 
-def _canonical_quote_signing_payload(
-    *,
-    quote_id: str,
-    signer_key_id: str,
-    hash_bank: str,
-    pcr_selection: tuple[int, ...],
-    pcr_digest_sha256: str,
-    qualifying_data_hex: str,
-) -> bytes:
-    """Monta o payload canônico determinístico coberto pela assinatura da AK em memória."""
-    selection_str = ",".join(str(idx) for idx in sorted(pcr_selection))
-    body = "|".join(
-        (
-            quote_id,
-            signer_key_id,
-            hash_bank,
-            selection_str,
-            pcr_digest_sha256,
-            qualifying_data_hex,
-        )
-    )
-    return QUOTE_DOMAIN_TAG + body.encode("utf-8")
-
-
-def sign_tpm2_quote_in_memory(
-    *,
-    quote_id: str,
-    signer_key_id: str,
-    hash_bank: str,
-    pcr_selection: tuple[int, ...],
-    pcr_digest_sha256: str,
-    qualifying_data_hex: str,
-    ak_secret: bytes,
+def _sign_synthetic_quote(
+    qualifying_nonce_hex: str,
+    pcr_composite_digest: str,
+    ak_id: str,
+    secret: bytes = _SYNTHETIC_AK_SECRET,
 ) -> str:
-    """Gera assinatura determinística HMAC-SHA256 com separação de domínio para testes em memória."""
-    payload = _canonical_quote_signing_payload(
-        quote_id=quote_id,
-        signer_key_id=signer_key_id,
-        hash_bank=hash_bank,
-        pcr_selection=pcr_selection,
-        pcr_digest_sha256=pcr_digest_sha256,
-        qualifying_data_hex=qualifying_data_hex,
-    )
-    return hmac.new(ak_secret, payload, hashlib.sha256).hexdigest()
+    """Gera assinatura sintética determinística exclusivamente para testes em memória."""
+    payload = json.dumps(
+        {
+            "ak_id": ak_id,
+            "pcr_composite_digest": pcr_composite_digest,
+            "qualifying_nonce_hex": qualifying_nonce_hex,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hmac.new(secret, payload, hashlib.sha256).hexdigest()
 
 
-def replay_tpm2_sha256_event_log(
-    entries: tuple[Tpm2EventLogEntry, ...],
+def replay_tpm2_event_log_sha256(events: Any) -> tuple[str, dict[int, str]]:
+    """Executa replay determinístico de Event Log TPM 2.0 SHA-256 em modo fail-closed.
+
+    Retorna `(status, pcr_digests)`:
+    - `status == "OK"`: replay completo e íntegro.
+    - `status == "INDETERMINATE"`: log ausente, vazio ou estruturalmente incompleto.
+    - `status == "REJECTED"`: algoritmo proibido (ex.: SHA-1), ordem quebrada ou digest inválido.
+    """
+    if not isinstance(events, list) or not events:
+        return "INDETERMINATE", {}
+
+    pcrs: dict[int, bytes] = {}
+    for expected_seq, entry in enumerate(events):
+        if not isinstance(entry, dict):
+            return "REJECTED", {}
+
+        if entry.get("truncated") is True:
+            return "INDETERMINATE", {}
+
+        seq = entry.get("sequence_index")
+        if seq != expected_seq:
+            return "REJECTED", {}
+
+        hash_alg = entry.get("hash_alg")
+        if hash_alg != "SHA-256":
+            return "REJECTED", {}
+
+        pcr_index = entry.get("pcr_index")
+        if not isinstance(pcr_index, int) or isinstance(pcr_index, bool) or pcr_index < 0:
+            return "REJECTED", {}
+
+        digest_hex = entry.get("digest_sha256")
+        if not _is_valid_sha256_hex(digest_hex):
+            return "REJECTED", {}
+
+        prev = pcrs.get(pcr_index, bytes(32))
+        pcrs[pcr_index] = hashlib.sha256(prev + bytes.fromhex(digest_hex)).digest()
+
+    return "OK", {idx: raw.hex() for idx, raw in pcrs.items()}
+
+
+def evaluate_boot_rim_state(
+    evidence: dict[str, Any],
+    rim: dict[str, Any],
     *,
-    allowed_event_types: frozenset[str] | None = None,
-) -> dict[int, str]:
-    """Reconstrói PCRs TPM 2.0 SHA-256 a partir de 0x00*32 em modo fail-closed."""
-    if not entries:
-        raise ValueError("FAIL_CLOSED: Event Log vazio")
+    expected_nonce_hex: str,
+    consumed_nonces: set[str] | None = None,
+    ak_secret: bytes = _SYNTHETIC_AK_SECRET,
+) -> str:
+    """Avalia evidências de boot contra o RIM e retorna um dos 9 estados normativos.
 
-    pcr_state: dict[int, bytes] = {}
-    for expected_seq, entry in enumerate(entries):
-        if entry.sequence_index != expected_seq:
-            raise ValueError(
-                f"FAIL_CLOSED: lacuna ou desordenação no Event Log "
-                f"(esperado sequence_index={expected_seq}, obtido={entry.sequence_index})"
-            )
-        if entry.hash_bank != "SHA-256":
-            raise ValueError(
-                f"FAIL_CLOSED: banco de hash proibido no Event Log: {entry.hash_bank!r} "
-                "(exigido 'SHA-256')"
-            )
-        if not (0 <= entry.pcr_index <= 23):
-            raise ValueError(f"FAIL_CLOSED: pcr_index fora da faixa 0..23: {entry.pcr_index}")
-        if not HEX_SHA256_RE.match(entry.digest_sha256):
-            raise ValueError(
-                f"FAIL_CLOSED: digest SHA-256 inválido no evento {entry.sequence_index}"
-            )
-        if allowed_event_types is not None and entry.event_type not in allowed_event_types:
-            raise ValueError(
-                f"FAIL_CLOSED: evento desconhecido não autorizado no Event Log: "
-                f"{entry.event_type!r}"
-            )
+    Invariante fail-closed: incerteza, ausência ou corrupção em qualquer propriedade obrigatória
+    nunca produz `VERIFIED_WITHIN_SCOPE`, forçando `INDETERMINATE`, `REJECTED` ou
+    `RECOVERY_REQUIRED`.
+    """
+    if not isinstance(evidence, dict) or not isinstance(rim, dict):
+        return "INDETERMINATE"
 
-        current = pcr_state.get(entry.pcr_index, b"\x00" * 32)
-        event_digest = bytes.fromhex(entry.digest_sha256)
-        pcr_state[entry.pcr_index] = hashlib.sha256(current + event_digest).digest()
+    # 1. Modo de recuperação isolado (nunca promove para VERIFIED_WITHIN_SCOPE)
+    if evidence.get("boot_mode") == "RECOVERY":
+        if (
+            evidence.get("uki_signer_key_id") == "ARKHE-RECOVERY-SIGNING-KEY"
+            and evidence.get("recovery_independent_of_agi_go") is True
+            and evidence.get("recovery_independent_of_network") is True
+        ):
+            return "RECOVERY_BOOTED"
+        return "REJECTED"
 
-    return {pcr_idx: val.hex() for pcr_idx, val in sorted(pcr_state.items())}
+    # 2. Falhas críticas que exigem modo de recuperação isolado
+    if evidence.get("bootloader_chain_status") == "CORRUPTED":
+        return "RECOVERY_REQUIRED"
+    if evidence.get("rootfs_integrity_state") == "CORRUPTED":
+        return "RECOVERY_REQUIRED"
+    if evidence.get("uki_integrity_state") == "CORRUPTED":
+        return "RECOVERY_REQUIRED"
 
-
-def _validate_challenge_nonce_hex(challenge_nonce_hex: str) -> str | None:
-    """Valida formato e entropia mínima (>= 32 bytes) do nonce; retorna erro ou None."""
-    if not challenge_nonce_hex or len(challenge_nonce_hex) % 2 != 0:
-        return "nonce ausente ou comprimento hexadecimal ímpar"
-    if not HEX_NONCE_RE.match(challenge_nonce_hex):
-        return "nonce deve conter apenas dígitos hexadecimais minúsculos"
-    if len(bytes.fromhex(challenge_nonce_hex)) < MIN_NONCE_BYTES:
-        return f"nonce abaixo da entropia mínima obrigatória ({MIN_NONCE_BYTES} bytes)"
-    return None
-
-
-def evaluate_tpm_rim_attestation(
-    *,
-    rim: ReferenceIntegrityManifest,
-    event_log: tuple[Tpm2EventLogEntry, ...],
-    quote: Tpm2Quote,
-    challenge_nonce_hex: str,
-    seen_nonces: set[str],
-    ak_secret: bytes,
-) -> RimEvaluationVerdict:
-    """Avalia Event Log TPM 2.0 SHA-256 + Quote com nonce contra um RIM em modo fail-closed."""
-    # 1. Validação estrutural e de papéis do RIM
-    if rim.tpm_hash_bank != "SHA-256":
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs={},
-            pcr_digest_sha256=None,
-            failure_codes=("TPM_MEASUREMENT_DIVERGENT",),
-            reasons=(f"banco de hash do RIM inválido: {rim.tpm_hash_bank!r}",),
-        )
-
-    if rim.signer_key_id not in ALLOWED_RIM_SIGNER_KEYS:
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs={},
-            pcr_digest_sha256=None,
-            failure_codes=("KERNEL_SIGNATURE_INVALID",),
-            reasons=(f"chave não autorizada para assinar RIM: {rim.signer_key_id!r}",),
-        )
-
-    if rim.anti_rollback_status == "ENFORCED" and not rim.hardware_monotonic_counter_validated:
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs={},
-            pcr_digest_sha256=None,
-            failure_codes=("BOOTLOADER_SIGNATURE_INVALID",),
-            reasons=(
-                "anti_rollback_status=ENFORCED proibido sem contador monotônico validado em hardware",
-            ),
-        )
-    if rim.anti_rollback_status not in {"ENFORCED", "NOT_ENFORCED"}:
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs={},
-            pcr_digest_sha256=None,
-            failure_codes=("BOOTLOADER_SIGNATURE_INVALID",),
-            reasons=(f"anti_rollback_status inválido: {rim.anti_rollback_status!r}",),
-        )
-
-    # 2. Validação do nonce anti-replay
-    nonce_error = _validate_challenge_nonce_hex(challenge_nonce_hex)
-    if nonce_error is not None:
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs={},
-            pcr_digest_sha256=None,
-            failure_codes=("TPM_MEASUREMENT_DIVERGENT",),
-            reasons=(nonce_error,),
-        )
-    if challenge_nonce_hex in seen_nonces:
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs={},
-            pcr_digest_sha256=None,
-            failure_codes=("TPM_MEASUREMENT_DIVERGENT",),
-            reasons=("replay detectado: challenge_nonce já consumido anteriormente",),
-        )
-
-    # 3. Replay determinístico do Event Log SHA-256
-    try:
-        replayed_pcrs = replay_tpm2_sha256_event_log(
-            event_log,
-            allowed_event_types=rim.allowed_event_types,
-        )
-    except ValueError as exc:
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs={},
-            pcr_digest_sha256=None,
-            failure_codes=("TPM_MEASUREMENT_DIVERGENT",),
-            reasons=(str(exc),),
-        )
-
-    # 4. Validação criptográfica e semântica do Quote + nonce
-    if quote.signer_key_id != "ARKHE-ATTESTATION-AK":
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs=replayed_pcrs,
-            pcr_digest_sha256=None,
-            failure_codes=("TPM_MEASUREMENT_DIVERGENT",),
-            reasons=(f"Quote assinado por chave fora do papel AK: {quote.signer_key_id!r}",),
-        )
-
-    if quote.hash_bank != "SHA-256":
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs=replayed_pcrs,
-            pcr_digest_sha256=None,
-            failure_codes=("TPM_MEASUREMENT_DIVERGENT",),
-            reasons=(f"Quote em banco de hash proibido: {quote.hash_bank!r}",),
-        )
-
-    if not hmac.compare_digest(quote.qualifying_data_hex, challenge_nonce_hex):
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs=replayed_pcrs,
-            pcr_digest_sha256=None,
-            failure_codes=("TPM_MEASUREMENT_DIVERGENT",),
-            reasons=("qualifying_data do Quote diverge do challenge_nonce",),
-        )
-
-    expected_signature = sign_tpm2_quote_in_memory(
-        quote_id=quote.quote_id,
-        signer_key_id=quote.signer_key_id,
-        hash_bank=quote.hash_bank,
-        pcr_selection=quote.pcr_selection,
-        pcr_digest_sha256=quote.pcr_digest_sha256,
-        qualifying_data_hex=quote.qualifying_data_hex,
-        ak_secret=ak_secret,
+    # 3. Campos obrigatórios ausentes ou incertos -> INDETERMINATE
+    mandatory_keys = (
+        "uefi_secure_boot_state",
+        "bootloader_chain_status",
+        "uki_digest_sha256",
+        "uki_signer_key_id",
+        "kernel_cmdline_effective",
+        "kernel_lockdown_mode",
+        "kernel_module_enforcement_state",
+        "rootfs_integrity_state",
+        "tpm_hash_bank",
+        "tpm_pcr_profile_ref",
+        "tpm_pcr_profile_status",
+        "event_log",
+        "quote",
+        "anti_rollback_status",
     )
-    if not hmac.compare_digest(quote.signature_hex, expected_signature):
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs=replayed_pcrs,
-            pcr_digest_sha256=None,
-            failure_codes=("TPM_MEASUREMENT_DIVERGENT",),
-            reasons=("assinatura da AK no Quote inválida",),
-        )
+    for field in mandatory_keys:
+        val = evidence.get(field)
+        if val is None or val == "" or val == "UNKNOWN":
+            return "INDETERMINATE"
 
-    try:
-        computed_composite = compute_tpm2_pcr_composite_digest(
-            replayed_pcrs,
-            quote.pcr_selection,
-        )
-    except ValueError as exc:
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs=replayed_pcrs,
-            pcr_digest_sha256=None,
-            failure_codes=("TPM_MEASUREMENT_DIVERGENT",),
-            reasons=(str(exc),),
-        )
+    # 4. Validação de política de boot verificado e chaves
+    if evidence["uefi_secure_boot_state"] != "ENFORCING":
+        return "REJECTED"
+    if evidence["bootloader_chain_status"] != "VERIFIED":
+        return "INDETERMINATE"
+    if evidence["uki_signer_key_id"] != "ARKHE-BOOT-SIGNING-KEY":
+        return "REJECTED"
 
-    if not hmac.compare_digest(quote.pcr_digest_sha256, computed_composite):
-        return RimEvaluationVerdict(
-            boot_integrity_state="REJECTED",
-            replayed_pcrs=replayed_pcrs,
-            pcr_digest_sha256=computed_composite,
-            failure_codes=("TPM_MEASUREMENT_DIVERGENT",),
-            reasons=("pcr_digest_sha256 do Quote diverge do Event Log reconstruído",),
-        )
+    uki_ref = rim.get("uki_reference")
+    if not isinstance(uki_ref, dict):
+        return "INDETERMINATE"
+    if evidence["uki_digest_sha256"] != uki_ref.get("uki_digest_sha256"):
+        return "REJECTED"
+    if evidence["kernel_cmdline_effective"] != uki_ref.get("cmdline_expected"):
+        return "REJECTED"
+    if evidence["kernel_lockdown_mode"] not in ("integrity", "confidentiality"):
+        return "REJECTED"
+    if evidence["kernel_module_enforcement_state"] != "ENFORCED_SIGNED_ONLY":
+        return "REJECTED"
+    if evidence["rootfs_integrity_state"] != "VERIFIED":
+        return "INDETERMINATE"
 
-    # Consome o nonce após verificação criptográfica válida do Quote para impedir replay futuro
-    seen_nonces.add(challenge_nonce_hex)
+    # 5. Honestidade epistêmica de anti-rollback (AL-BOOT-I10)
+    ar_status = evidence["anti_rollback_status"]
+    hw_counter_validated = evidence.get("hardware_monotonic_counter_validated")
+    if ar_status == "ENFORCED" and hw_counter_validated is not True:
+        return "REJECTED"
+    if ar_status not in ("ENFORCED", "NOT_ENFORCED"):
+        return "INDETERMINATE"
 
-    # 5. Confronto semântico contra expected_pcr_digests do RIM
-    if not rim.expected_pcr_digests:
-        return RimEvaluationVerdict(
-            boot_integrity_state="INDETERMINATE",
-            replayed_pcrs=replayed_pcrs,
-            pcr_digest_sha256=computed_composite,
-            failure_codes=(),
-            reasons=("RIM sem expected_pcr_digests definidos",),
-        )
+    # 6. Validação do banco de hash TPM e perfil PCR (PCR_PROFILE=NOT_SPECIFIED -> INDETERMINATE)
+    if evidence["tpm_hash_bank"] != "SHA-256" or rim.get("hash_bank") != "SHA-256":
+        return "REJECTED"
+    if evidence["tpm_pcr_profile_ref"] != "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1":
+        return "INDETERMINATE"
+    if evidence["tpm_pcr_profile_status"] != "FROZEN" or rim.get("pcr_profile_status") != "FROZEN":
+        return "INDETERMINATE"
 
-    quote_selection_set = set(quote.pcr_selection)
-    for pcr_idx, expected_digest in sorted(rim.expected_pcr_digests.items()):
-        if pcr_idx not in quote_selection_set or pcr_idx not in replayed_pcrs:
-            return RimEvaluationVerdict(
-                boot_integrity_state="INDETERMINATE",
-                replayed_pcrs=replayed_pcrs,
-                pcr_digest_sha256=computed_composite,
-                failure_codes=(),
-                reasons=(f"PCR {pcr_idx} exigido pelo RIM ausente no Quote/Event Log",),
-            )
+    # 7. Replay determinístico do Event Log TPM 2.0 SHA-256
+    replay_status, replayed_pcrs = replay_tpm2_event_log_sha256(evidence["event_log"])
+    if replay_status != "OK":
+        return replay_status
+
+    expected_pcrs = rim.get("expected_pcr_digests")
+    if not isinstance(expected_pcrs, dict) or not expected_pcrs:
+        return "INDETERMINATE"
+    for pcr_idx, expected_digest in expected_pcrs.items():
+        if pcr_idx not in replayed_pcrs:
+            return "INDETERMINATE"
         if not hmac.compare_digest(replayed_pcrs[pcr_idx], expected_digest):
-            return RimEvaluationVerdict(
-                boot_integrity_state="REJECTED",
-                replayed_pcrs=replayed_pcrs,
-                pcr_digest_sha256=computed_composite,
-                failure_codes=("TPM_MEASUREMENT_DIVERGENT",),
-                reasons=(f"PCR {pcr_idx} reconstruído diverge do esperado no RIM",),
-            )
+            return "REJECTED"
 
-    # 6. Portão epistêmico: PCR_PROFILE=NOT_SPECIFIED / NOT_FROZEN nunca promove para VERIFIED_WITHIN_SCOPE
-    if rim.pcr_profile_status != "FROZEN":
-        return RimEvaluationVerdict(
-            boot_integrity_state="INDETERMINATE",
-            replayed_pcrs=replayed_pcrs,
-            pcr_digest_sha256=computed_composite,
-            failure_codes=(),
-            reasons=(
-                f"perfil PCR {rim.pcr_profile_ref} com status {rim.pcr_profile_status!r} "
-                "impede promoção para VERIFIED_WITHIN_SCOPE",
-            ),
+    # 8. Verificação de Quote TPM 2.0 com nonce anti-replay (>= 32 bytes) e AK
+    quote = evidence["quote"]
+    if not isinstance(quote, dict):
+        return "INDETERMINATE"
+
+    if quote.get("ak_key_role") != "ARKHE-ATTESTATION-AK":
+        return "REJECTED"
+    if quote.get("ak_cert_chain_verified") is not True:
+        return "INDETERMINATE"
+
+    nonce_hex = quote.get("qualifying_nonce_hex")
+    if not isinstance(nonce_hex, str):
+        return "REJECTED"
+    try:
+        nonce_bytes = bytes.fromhex(nonce_hex)
+    except ValueError:
+        return "REJECTED"
+    if len(nonce_bytes) < 32:
+        return "REJECTED"
+    if consumed_nonces is not None and nonce_hex in consumed_nonces:
+        return "REJECTED"
+    if not hmac.compare_digest(nonce_hex, expected_nonce_hex):
+        return "REJECTED"
+
+    replayed_composite = _compute_composite_pcr_digest(
+        {idx: replayed_pcrs[idx] for idx in expected_pcrs}
+    )
+    quote_composite = quote.get("pcr_composite_digest")
+    if not isinstance(quote_composite, str) or not hmac.compare_digest(
+        quote_composite, replayed_composite
+    ):
+        return "REJECTED"
+
+    ak_id = quote.get("ak_id")
+    signature_hex = quote.get("signature_hex")
+    if not isinstance(ak_id, str) or not ak_id or not isinstance(signature_hex, str):
+        return "REJECTED"
+
+    expected_sig = _sign_synthetic_quote(
+        qualifying_nonce_hex=nonce_hex,
+        pcr_composite_digest=quote_composite,
+        ak_id=ak_id,
+        secret=ak_secret,
+    )
+    if not hmac.compare_digest(signature_hex, expected_sig):
+        return "REJECTED"
+
+    if consumed_nonces is not None:
+        consumed_nonces.add(nonce_hex)
+
+    return "VERIFIED_WITHIN_SCOPE"
+
+
+def _build_synthetic_valid_bundle() -> tuple[dict[str, Any], dict[str, Any], str]:
+    """Constrói um pacote sintético completo em memória para validar replay SHA-256 e Quote."""
+    events = [
+        {
+            "sequence_index": 0,
+            "pcr_index": 0,
+            "hash_alg": "SHA-256",
+            "component_role": "uefi_firmware",
+            "digest_sha256": _sha256_hex(b"arkhe-synthetic-uefi-firmware-v0.1"),
+        },
+        {
+            "sequence_index": 1,
+            "pcr_index": 4,
+            "hash_alg": "SHA-256",
+            "component_role": "shim_boot_manager",
+            "digest_sha256": _sha256_hex(b"arkhe-synthetic-shim-and-boot-manager-v0.1"),
+        },
+        {
+            "sequence_index": 2,
+            "pcr_index": 4,
+            "hash_alg": "SHA-256",
+            "component_role": "uki_systemd_stub_kernel_initramfs_cmdline_metadata",
+            "digest_sha256": _sha256_hex(b"arkhe-synthetic-uki-bundle-v0.1"),
+        },
+    ]
+    replay_status, expected_pcrs = replay_tpm2_event_log_sha256(events)
+    assert replay_status == "OK"
+
+    nonce_hex = _sha256_hex(b"fresh-challenge-nonce-session-001")
+    ak_id = "ak-synthetic-platform-001"
+    composite = _compute_composite_pcr_digest(expected_pcrs)
+    sig_hex = _sign_synthetic_quote(nonce_hex, composite, ak_id)
+    uki_digest = _sha256_hex(b"arkhe-synthetic-signed-uki-pe-coff")
+
+    rim: dict[str, Any] = {
+        "rim_schema_version": "arkhe.linux.boot.rim.v0.1-draft",
+        "hash_bank": "SHA-256",
+        "pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+        "pcr_profile_status": "FROZEN",
+        "uki_reference": {
+            "uki_digest_sha256": uki_digest,
+            "cmdline_expected": "ro lockdown=integrity quiet",
+        },
+        "expected_pcr_digests": expected_pcrs,
+    }
+
+    evidence: dict[str, Any] = {
+        "boot_mode": "NORMAL",
+        "uefi_secure_boot_state": "ENFORCING",
+        "bootloader_chain_status": "VERIFIED",
+        "uki_integrity_state": "VERIFIED",
+        "uki_digest_sha256": uki_digest,
+        "uki_signer_key_id": "ARKHE-BOOT-SIGNING-KEY",
+        "kernel_cmdline_effective": "ro lockdown=integrity quiet",
+        "kernel_lockdown_mode": "integrity",
+        "kernel_module_enforcement_state": "ENFORCED_SIGNED_ONLY",
+        "rootfs_integrity_state": "VERIFIED",
+        "tpm_hash_bank": "SHA-256",
+        "tpm_pcr_profile_ref": "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
+        "tpm_pcr_profile_status": "FROZEN",
+        "event_log": events,
+        "quote": {
+            "ak_id": ak_id,
+            "ak_key_role": "ARKHE-ATTESTATION-AK",
+            "ak_cert_chain_verified": True,
+            "qualifying_nonce_hex": nonce_hex,
+            "pcr_composite_digest": composite,
+            "signature_hex": sig_hex,
+        },
+        "anti_rollback_status": "NOT_ENFORCED",
+        "hardware_monotonic_counter_validated": False,
+    }
+    return evidence, rim, nonce_hex
+
+
+# ---------------------------------------------------------------------------
+# Testes Positivos (Disco + Em Memória)
+# ---------------------------------------------------------------------------
+
+
+def test_rim_contract_and_boot_contract_parity_on_disk() -> None:
+    """Valida o contrato RIM real em disco e sua paridade com o contrato de boot."""
+    validate_rim_contract_on_disk(REPO_ROOT)
+
+
+def test_in_memory_rim_replay_and_quote_verification_succeeds_only_when_complete() -> None:
+    """Replay determinístico SHA-256 e Quote válido com nonce + AK produzem VERIFIED_WITHIN_SCOPE."""
+    evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+    consumed: set[str] = set()
+
+    state = evaluate_boot_rim_state(
+        evidence,
+        rim,
+        expected_nonce_hex=nonce_hex,
+        consumed_nonces=consumed,
+    )
+    assert state == "VERIFIED_WITHIN_SCOPE"
+
+    # Reutilizar o mesmo nonce/Quote deve falhar fechado (replay -> REJECTED)
+    replayed_state = evaluate_boot_rim_state(
+        evidence,
+        rim,
+        expected_nonce_hex=nonce_hex,
+        consumed_nonces=consumed,
+    )
+    assert replayed_state == "REJECTED"
+
+
+def test_recovery_booted_never_promotes_to_verified_within_scope() -> None:
+    """Inicialização autenticada de recuperação produz RECOVERY_BOOTED, nunca VERIFIED_WITHIN_SCOPE."""
+    evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+    evidence["boot_mode"] = "RECOVERY"
+    evidence["uki_signer_key_id"] = "ARKHE-RECOVERY-SIGNING-KEY"
+    evidence["recovery_independent_of_agi_go"] = True
+    evidence["recovery_independent_of_network"] = True
+
+    state = evaluate_boot_rim_state(evidence, rim, expected_nonce_hex=nonce_hex)
+    assert state == "RECOVERY_BOOTED"
+    assert state != "VERIFIED_WITHIN_SCOPE"
+
+
+# ---------------------------------------------------------------------------
+# Testes Negativos Fail-Closed em Memória (Incerteza Nunca Produz VERIFIED_WITHIN_SCOPE)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "mandatory_field",
+    [
+        "uefi_secure_boot_state",
+        "bootloader_chain_status",
+        "uki_digest_sha256",
+        "uki_signer_key_id",
+        "kernel_cmdline_effective",
+        "kernel_lockdown_mode",
+        "kernel_module_enforcement_state",
+        "rootfs_integrity_state",
+        "tpm_hash_bank",
+        "tpm_pcr_profile_ref",
+        "tpm_pcr_profile_status",
+        "event_log",
+        "quote",
+        "anti_rollback_status",
+    ],
+)
+@pytest.mark.parametrize("uncertain_value", [None, "", "UNKNOWN"])
+def test_uncertainty_in_any_mandatory_property_never_yields_verified_within_scope(
+    mandatory_field: str,
+    uncertain_value: Any,
+) -> None:
+    """Incerteza em qualquer propriedade obrigatória nunca produz VERIFIED_WITHIN_SCOPE."""
+    evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+    evidence[mandatory_field] = uncertain_value
+
+    state = evaluate_boot_rim_state(evidence, rim, expected_nonce_hex=nonce_hex)
+    assert state != "VERIFIED_WITHIN_SCOPE"
+    assert state in UNCERTAINTY_FAIL_CLOSED_STATES
+
+
+def test_pcr_profile_not_specified_forces_indeterminate() -> None:
+    """Com PCR_PROFILE=NOT_SPECIFIED, o avaliador nunca emite VERIFIED_WITHIN_SCOPE."""
+    evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+    evidence["tpm_pcr_profile_status"] = "NOT_SPECIFIED"
+    rim["pcr_profile_status"] = "NOT_SPECIFIED"
+
+    state = evaluate_boot_rim_state(evidence, rim, expected_nonce_hex=nonce_hex)
+    assert state == "INDETERMINATE"
+    assert state in UNCERTAINTY_FAIL_CLOSED_STATES
+
+
+def test_sha1_downgrade_and_tampered_or_truncated_event_log_fail_closed() -> None:
+    """Banco SHA-1, truncamento ou adulteração do Event Log nunca produzem VERIFIED_WITHIN_SCOPE."""
+    base_evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+
+    # Downgrade para SHA-1
+    sha1_ev = copy.deepcopy(base_evidence)
+    sha1_ev["tpm_hash_bank"] = "SHA-1"
+    assert evaluate_boot_rim_state(sha1_ev, rim, expected_nonce_hex=nonce_hex) == "REJECTED"
+
+    # Event Log truncado
+    trunc_ev = copy.deepcopy(base_evidence)
+    trunc_ev["event_log"][-1]["truncated"] = True
+    assert evaluate_boot_rim_state(trunc_ev, rim, expected_nonce_hex=nonce_hex) == "INDETERMINATE"
+
+    # Event Log fora de ordem
+    reordered_ev = copy.deepcopy(base_evidence)
+    reordered_ev["event_log"][1]["sequence_index"] = 9
+    assert evaluate_boot_rim_state(reordered_ev, rim, expected_nonce_hex=nonce_hex) == "REJECTED"
+
+    # Evento adulterado divergindo do RIM e do Quote
+    tampered_ev = copy.deepcopy(base_evidence)
+    tampered_ev["event_log"][2]["digest_sha256"] = _sha256_hex(b"tampered-uki-event")
+    assert evaluate_boot_rim_state(tampered_ev, rim, expected_nonce_hex=nonce_hex) == "REJECTED"
+
+
+def test_quote_nonce_ak_and_key_role_violations_fail_closed() -> None:
+    """Violações de nonce, assinatura AK ou papel das 5 chaves forçam REJECTED/INDETERMINATE."""
+    base_evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+
+    # Nonce divergente
+    wrong_nonce_ev = copy.deepcopy(base_evidence)
+    assert (
+        evaluate_boot_rim_state(
+            wrong_nonce_ev,
+            rim,
+            expected_nonce_hex=_sha256_hex(b"different-challenge-nonce"),
         )
-
-    return RimEvaluationVerdict(
-        boot_integrity_state="VERIFIED_WITHIN_SCOPE",
-        replayed_pcrs=replayed_pcrs,
-        pcr_digest_sha256=computed_composite,
-        failure_codes=(),
-        reasons=(),
+        == "REJECTED"
     )
+
+    # Nonce curto (< 32 bytes)
+    short_nonce_ev = copy.deepcopy(base_evidence)
+    short_nonce_ev["quote"]["qualifying_nonce_hex"] = "deadbeef"
+    assert evaluate_boot_rim_state(short_nonce_ev, rim, expected_nonce_hex="deadbeef") == "REJECTED"
+
+    # Assinatura de Quote adulterada
+    bad_sig_ev = copy.deepcopy(base_evidence)
+    bad_sig_ev["quote"]["signature_hex"] = "0" * 64
+    assert evaluate_boot_rim_state(bad_sig_ev, rim, expected_nonce_hex=nonce_hex) == "REJECTED"
+
+    # Cadeia de certificação da AK não verificada -> INDETERMINATE
+    unverified_ak_ev = copy.deepcopy(base_evidence)
+    unverified_ak_ev["quote"]["ak_cert_chain_verified"] = False
+    assert (
+        evaluate_boot_rim_state(unverified_ak_ev, rim, expected_nonce_hex=nonce_hex)
+        == "INDETERMINATE"
+    )
+
+    # Uso cruzado de chave: ARKHE-REPOSITORY-KEY assinando UKI -> REJECTED
+    wrong_uki_key_ev = copy.deepcopy(base_evidence)
+    wrong_uki_key_ev["uki_signer_key_id"] = "ARKHE-REPOSITORY-KEY"
+    assert (
+        evaluate_boot_rim_state(wrong_uki_key_ev, rim, expected_nonce_hex=nonce_hex) == "REJECTED"
+    )
+
+    # Uso cruzado de chave: ARKHE-BOOT-SIGNING-KEY assinando Quote -> REJECTED
+    wrong_quote_key_ev = copy.deepcopy(base_evidence)
+    wrong_quote_key_ev["quote"]["ak_key_role"] = "ARKHE-BOOT-SIGNING-KEY"
+    assert (
+        evaluate_boot_rim_state(wrong_quote_key_ev, rim, expected_nonce_hex=nonce_hex) == "REJECTED"
+    )
+
+
+def test_corrupted_operational_boot_chain_or_rootfs_forces_recovery_required() -> None:
+    """Corrupção crítica da cadeia de boot ou rootfs força RECOVERY_REQUIRED."""
+    base_evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+
+    corrupt_boot = copy.deepcopy(base_evidence)
+    corrupt_boot["bootloader_chain_status"] = "CORRUPTED"
+    assert (
+        evaluate_boot_rim_state(corrupt_boot, rim, expected_nonce_hex=nonce_hex)
+        == "RECOVERY_REQUIRED"
+    )
+
+    corrupt_rootfs = copy.deepcopy(base_evidence)
+    corrupt_rootfs["rootfs_integrity_state"] = "CORRUPTED"
+    assert (
+        evaluate_boot_rim_state(corrupt_rootfs, rim, expected_nonce_hex=nonce_hex)
+        == "RECOVERY_REQUIRED"
+    )
+
+
+def test_anti_rollback_enforced_without_hardware_counter_rejected() -> None:
+    """Alegar anti-rollback ENFORCED sem contador monotônico em hardware impõe REJECTED."""
+    evidence, rim, nonce_hex = _build_synthetic_valid_bundle()
+    evidence["anti_rollback_status"] = "ENFORCED"
+    evidence["hardware_monotonic_counter_validated"] = False
+
+    state = evaluate_boot_rim_state(evidence, rim, expected_nonce_hex=nonce_hex)
+    assert state == "REJECTED"
 
 
 # ---------------------------------------------------------------------------
-# Helpers de cenário em memória para testes
+# Testes Negativos Fail-Closed em Disco (Remoção / Adulteração de Cláusulas)
 # ---------------------------------------------------------------------------
 
 
-def _build_valid_in_memory_bundle(
-    *,
-    pcr_profile_status: str = "FROZEN",
-    nonce_hex: str = "a1" * 32,
-    ak_secret: bytes = b"arkhe-test-ak-secret-material-32b",
-) -> tuple[ReferenceIntegrityManifest, tuple[Tpm2EventLogEntry, ...], Tpm2Quote, bytes]:
-    d0 = hashlib.sha256(b"uefi-firmware-ev-s-crtm").hexdigest()
-    d1 = hashlib.sha256(b"uki-signed-pe-coff-image").hexdigest()
-    d2 = hashlib.sha256(b"kernel-cmdline-lockdown-integrity").hexdigest()
-
-    entries = (
-        Tpm2EventLogEntry(
-            sequence_index=0,
-            pcr_index=0,
-            event_type="EV_S_CRTM_VERSION",
-            hash_bank="SHA-256",
-            digest_sha256=d0,
-            description="CRTM inicial",
-        ),
-        Tpm2EventLogEntry(
-            sequence_index=1,
-            pcr_index=4,
-            event_type="EV_EFI_BOOT_SERVICES_APPLICATION",
-            hash_bank="SHA-256",
-            digest_sha256=d1,
-            description="UKI assinada",
-        ),
-        Tpm2EventLogEntry(
-            sequence_index=2,
-            pcr_index=4,
-            event_type="EV_IPL",
-            hash_bank="SHA-256",
-            digest_sha256=d2,
-            description="cmdline imutável",
-        ),
-    )
-
-    replayed = replay_tpm2_sha256_event_log(entries)
-    selection = (0, 4)
-    composite = compute_tpm2_pcr_composite_digest(replayed, selection)
-    sig = sign_tpm2_quote_in_memory(
-        quote_id="quote-001",
-        signer_key_id="ARKHE-ATTESTATION-AK",
-        hash_bank="SHA-256",
-        pcr_selection=selection,
-        pcr_digest_sha256=composite,
-        qualifying_data_hex=nonce_hex,
-        ak_secret=ak_secret,
-    )
-    quote = Tpm2Quote(
-        quote_id="quote-001",
-        signer_key_id="ARKHE-ATTESTATION-AK",
-        hash_bank="SHA-256",
-        pcr_selection=selection,
-        pcr_digest_sha256=composite,
-        qualifying_data_hex=nonce_hex,
-        signature_hex=sig,
-    )
-    rim = ReferenceIntegrityManifest(
-        rim_id="rim-test-001",
-        pcr_profile_ref="ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
-        pcr_profile_status=pcr_profile_status,
-        tpm_hash_bank="SHA-256",
-        expected_pcr_digests=replayed,
-        allowed_event_types=frozenset(
-            {"EV_S_CRTM_VERSION", "EV_EFI_BOOT_SERVICES_APPLICATION", "EV_IPL"}
-        ),
-        signer_key_id="ARKHE-BOOT-SIGNING-KEY",
-        hardware_monotonic_counter_validated=False,
-        anti_rollback_status="NOT_ENFORCED",
-    )
-    return rim, entries, quote, ak_secret
-
-
-# ---------------------------------------------------------------------------
-# Testes Positivos e Negativos do Contrato RIM v0.1 em Disco
-# ---------------------------------------------------------------------------
-
-
-def test_rim_contract_document_and_cross_parity() -> None:
-    """Teste consumidor principal: valida o RIM v0.1 em disco e paridade com o contrato pai."""
-    validate_rim_contract(REPO_ROOT)
-
-
-def test_rim_contract_fails_closed_when_missing(tmp_path: Path) -> None:
-    """Ausência do documento RIM v0.1 deve falhar imediatamente."""
+def test_fails_closed_when_rim_document_is_missing(tmp_path: Path) -> None:
+    """Ausência do documento RIM em disco deve falhar imediatamente."""
     with pytest.raises(FileNotFoundError, match="FAIL_CLOSED"):
-        validate_rim_contract(tmp_path)
+        validate_rim_contract_on_disk(tmp_path)
 
 
 @pytest.mark.parametrize(
     "critical_token",
     [
+        *REQUIRED_NINE_STATES,
+        *REQUIRED_FIVE_KEYS,
+        "AL-BOOT-I01",
+        "AL-BOOT-I12",
+        "BOOT-AT-001",
+        "BOOT-AT-018",
+        "AL-RIM-I01",
+        "AL-RIM-I08",
+        "AL-RIM-B01",
+        "AL-RIM-B06",
+        "systemd-stub",
+        "boot manager",
+        "ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1",
         "PCR_PROFILE=NOT_SPECIFIED",
-        "TPM_PROFILE=NOT_FROZEN",
+        "ATTESTATION=NOT_IMPLEMENTED",
         "IMPLEMENTATION=NOT_AUTHORIZED",
         "FREEZE=NOT_AUTHORIZED",
-        "ARKHE-ATTESTATION-AK",
-        "VERIFIED_WITHIN_SCOPE",
-        "RIM-I01",
-        "RIM-I10",
-        "RIM-AT-001",
-        "RIM-AT-012",
-        "RIM-B01",
-        "RIM-B06",
     ],
 )
-def test_rim_contract_fails_closed_when_critical_token_removed(critical_token: str) -> None:
-    """Remoção de trava, invariante, critério ou bloqueio obrigatório do RIM deve falhar."""
-    original = (REPO_ROOT / RIM_CONTRACT_REL_PATH).read_text(encoding="utf-8")
-    tampered = original.replace(critical_token, "REMOVED_BY_TEST")
+def test_fails_closed_when_critical_token_removed_from_rim_document(critical_token: str) -> None:
+    """Remover qualquer estado, chave, invariante, critério ou trava do RIM deve falhar fechado."""
+    rim_text = (REPO_ROOT / RIM_CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    boot_text = (REPO_ROOT / BOOT_CONTRACT_REL_PATH).read_text(encoding="utf-8")
+
+    tampered_rim = rim_text.replace(critical_token, "REMOVED_BY_MUTATION_TEST")
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
-        validate_rim_contract_content(tampered)
+        validate_rim_document_content(tampered_rim, boot_text)
 
 
-@pytest.mark.parametrize("premature_claim", ["PCR_PROFILE=FROZEN", "FREEZE=AUTHORIZED"])
-def test_rim_contract_fails_closed_on_premature_claim(premature_claim: str) -> None:
-    """Injeção de alegação prematura no documento RIM deve falhar fechado."""
-    original = (REPO_ROOT / RIM_CONTRACT_REL_PATH).read_text(encoding="utf-8")
-    tampered = f"{original}\n{premature_claim}\n"
-    with pytest.raises(ValueError, match=re.escape(premature_claim)):
-        validate_rim_contract_content(tampered)
+@pytest.mark.parametrize(
+    "premature_claim",
+    [
+        "PCR_PROFILE=FROZEN",
+        "ATTESTATION=IMPLEMENTED",
+        "IMPLEMENTATION=AUTHORIZED",
+        "FREEZE=AUTHORIZED",
+        "TESTS=PASS",
+    ],
+)
+def test_fails_closed_when_premature_claim_injected_in_rim_document(premature_claim: str) -> None:
+    """Injetar alegação prematura de freeze ou implementação no RIM deve falhar fechado."""
+    rim_text = (REPO_ROOT / RIM_CONTRACT_REL_PATH).read_text(encoding="utf-8")
+    boot_text = (REPO_ROOT / BOOT_CONTRACT_REL_PATH).read_text(encoding="utf-8")
 
-
-# ---------------------------------------------------------------------------
-# Testes do Avaliador Fail-Closed em Memória (TPM 2.0 SHA-256 Event Log + Quote + nonce)
-# ---------------------------------------------------------------------------
-
-
-def test_in_memory_evaluator_accepts_valid_frozen_rim_and_event_log_replay() -> None:
-    """Event Log SHA-256 + Quote + nonce fresco + RIM congelado promove para VERIFIED_WITHIN_SCOPE."""
-    nonce_hex = "b2" * 32
-    rim, entries, quote, ak_secret = _build_valid_in_memory_bundle(
-        pcr_profile_status="FROZEN",
-        nonce_hex=nonce_hex,
-    )
-    seen_nonces: set[str] = set()
-
-    verdict = evaluate_tpm_rim_attestation(
-        rim=rim,
-        event_log=entries,
-        quote=quote,
-        challenge_nonce_hex=nonce_hex,
-        seen_nonces=seen_nonces,
-        ak_secret=ak_secret,
-    )
-    assert verdict.boot_integrity_state == "VERIFIED_WITHIN_SCOPE"
-    assert verdict.failure_codes == ()
-    assert verdict.pcr_digest_sha256 == quote.pcr_digest_sha256
-    assert nonce_hex in seen_nonces
-
-
-def test_in_memory_evaluator_blocks_verified_within_scope_when_pcr_profile_not_specified() -> None:
-    """Com PCR_PROFILE=NOT_SPECIFIED, mesmo evidência íntegra resulta em INDETERMINATE."""
-    nonce_hex = "c3" * 32
-    rim, entries, quote, ak_secret = _build_valid_in_memory_bundle(
-        pcr_profile_status="NOT_SPECIFIED",
-        nonce_hex=nonce_hex,
-    )
-    verdict = evaluate_tpm_rim_attestation(
-        rim=rim,
-        event_log=entries,
-        quote=quote,
-        challenge_nonce_hex=nonce_hex,
-        seen_nonces=set(),
-        ak_secret=ak_secret,
-    )
-    assert verdict.boot_integrity_state == "INDETERMINATE"
-    assert verdict.boot_integrity_state != "VERIFIED_WITHIN_SCOPE"
-
-
-def test_in_memory_evaluator_rejects_nonce_replay_short_or_mismatch() -> None:
-    """Replay de nonce, nonce curto (< 32 bytes) ou divergente de qualifying_data gera REJECTED."""
-    nonce_hex = "d4" * 32
-    rim, entries, quote, ak_secret = _build_valid_in_memory_bundle(
-        pcr_profile_status="FROZEN",
-        nonce_hex=nonce_hex,
-    )
-    seen_nonces: set[str] = set()
-
-    first = evaluate_tpm_rim_attestation(
-        rim=rim,
-        event_log=entries,
-        quote=quote,
-        challenge_nonce_hex=nonce_hex,
-        seen_nonces=seen_nonces,
-        ak_secret=ak_secret,
-    )
-    assert first.boot_integrity_state == "VERIFIED_WITHIN_SCOPE"
-
-    # Replay do mesmo nonce deve ser rejeitado
-    replayed = evaluate_tpm_rim_attestation(
-        rim=rim,
-        event_log=entries,
-        quote=quote,
-        challenge_nonce_hex=nonce_hex,
-        seen_nonces=seen_nonces,
-        ak_secret=ak_secret,
-    )
-    assert replayed.boot_integrity_state == "REJECTED"
-    assert any("replay" in reason.lower() for reason in replayed.reasons)
-
-    # Nonce abaixo de 32 bytes deve ser rejeitado
-    short_nonce = evaluate_tpm_rim_attestation(
-        rim=rim,
-        event_log=entries,
-        quote=quote,
-        challenge_nonce_hex="aa" * 16,
-        seen_nonces=set(),
-        ak_secret=ak_secret,
-    )
-    assert short_nonce.boot_integrity_state == "REJECTED"
-
-    # Nonce diferente do qualifying_data do Quote deve ser rejeitado
-    mismatch = evaluate_tpm_rim_attestation(
-        rim=rim,
-        event_log=entries,
-        quote=quote,
-        challenge_nonce_hex="e5" * 32,
-        seen_nonces=set(),
-        ak_secret=ak_secret,
-    )
-    assert mismatch.boot_integrity_state == "REJECTED"
-
-
-def test_in_memory_evaluator_rejects_sha1_sequence_gap_and_unknown_event() -> None:
-    """Banco SHA-1, lacuna de sequence_index ou evento desconhecido no Event Log gera REJECTED."""
-    nonce_hex = "f6" * 32
-    rim, entries, quote, ak_secret = _build_valid_in_memory_bundle(
-        pcr_profile_status="FROZEN",
-        nonce_hex=nonce_hex,
-    )
-
-    sha1_entries = (
-        Tpm2EventLogEntry(
-            sequence_index=0,
-            pcr_index=0,
-            event_type="EV_S_CRTM_VERSION",
-            hash_bank="SHA-1",
-            digest_sha256=entries[0].digest_sha256,
-        ),
-        *entries[1:],
-    )
-    verdict_sha1 = evaluate_tpm_rim_attestation(
-        rim=rim,
-        event_log=sha1_entries,
-        quote=quote,
-        challenge_nonce_hex=nonce_hex,
-        seen_nonces=set(),
-        ak_secret=ak_secret,
-    )
-    assert verdict_sha1.boot_integrity_state == "REJECTED"
-
-    gap_entries = (
-        entries[0],
-        Tpm2EventLogEntry(
-            sequence_index=5,
-            pcr_index=4,
-            event_type="EV_EFI_BOOT_SERVICES_APPLICATION",
-            hash_bank="SHA-256",
-            digest_sha256=entries[1].digest_sha256,
-        ),
-    )
-    verdict_gap = evaluate_tpm_rim_attestation(
-        rim=rim,
-        event_log=gap_entries,
-        quote=quote,
-        challenge_nonce_hex=nonce_hex,
-        seen_nonces=set(),
-        ak_secret=ak_secret,
-    )
-    assert verdict_gap.boot_integrity_state == "REJECTED"
-
-    unknown_event_entries = (
-        *entries[:-1],
-        Tpm2EventLogEntry(
-            sequence_index=2,
-            pcr_index=4,
-            event_type="EV_UNTRUSTED_CUSTOM_EVENT",
-            hash_bank="SHA-256",
-            digest_sha256=entries[2].digest_sha256,
-        ),
-    )
-    verdict_unknown = evaluate_tpm_rim_attestation(
-        rim=rim,
-        event_log=unknown_event_entries,
-        quote=quote,
-        challenge_nonce_hex=nonce_hex,
-        seen_nonces=set(),
-        ak_secret=ak_secret,
-    )
-    assert verdict_unknown.boot_integrity_state == "REJECTED"
-
-
-def test_in_memory_evaluator_rejects_bad_signature_wrong_key_and_pcr_divergence() -> None:
-    """Assinatura inválida, chave fora de ARKHE-ATTESTATION-AK ou PCR adulterado gera REJECTED."""
-    nonce_hex = "09" * 32
-    rim, entries, quote, ak_secret = _build_valid_in_memory_bundle(
-        pcr_profile_status="FROZEN",
-        nonce_hex=nonce_hex,
-    )
-
-    bad_sig_quote = Tpm2Quote(
-        quote_id=quote.quote_id,
-        signer_key_id=quote.signer_key_id,
-        hash_bank=quote.hash_bank,
-        pcr_selection=quote.pcr_selection,
-        pcr_digest_sha256=quote.pcr_digest_sha256,
-        qualifying_data_hex=quote.qualifying_data_hex,
-        signature_hex="00" * 32,
-    )
-    assert (
-        evaluate_tpm_rim_attestation(
-            rim=rim,
-            event_log=entries,
-            quote=bad_sig_quote,
-            challenge_nonce_hex=nonce_hex,
-            seen_nonces=set(),
-            ak_secret=ak_secret,
-        ).boot_integrity_state
-        == "REJECTED"
-    )
-
-    wrong_key_quote = Tpm2Quote(
-        quote_id=quote.quote_id,
-        signer_key_id="ARKHE-REPOSITORY-KEY",
-        hash_bank=quote.hash_bank,
-        pcr_selection=quote.pcr_selection,
-        pcr_digest_sha256=quote.pcr_digest_sha256,
-        qualifying_data_hex=quote.qualifying_data_hex,
-        signature_hex=quote.signature_hex,
-    )
-    assert (
-        evaluate_tpm_rim_attestation(
-            rim=rim,
-            event_log=entries,
-            quote=wrong_key_quote,
-            challenge_nonce_hex=nonce_hex,
-            seen_nonces=set(),
-            ak_secret=ak_secret,
-        ).boot_integrity_state
-        == "REJECTED"
-    )
-
-    tampered_rim = ReferenceIntegrityManifest(
-        rim_id=rim.rim_id,
-        pcr_profile_ref=rim.pcr_profile_ref,
-        pcr_profile_status="FROZEN",
-        tpm_hash_bank="SHA-256",
-        expected_pcr_digests={**rim.expected_pcr_digests, 4: "ff" * 32},
-        allowed_event_types=rim.allowed_event_types,
-        signer_key_id=rim.signer_key_id,
-        hardware_monotonic_counter_validated=False,
-        anti_rollback_status="NOT_ENFORCED",
-    )
-    assert (
-        evaluate_tpm_rim_attestation(
-            rim=tampered_rim,
-            event_log=entries,
-            quote=quote,
-            challenge_nonce_hex=nonce_hex,
-            seen_nonces=set(),
-            ak_secret=ak_secret,
-        ).boot_integrity_state
-        == "REJECTED"
-    )
-
-
-def test_in_memory_evaluator_rejects_unvalidated_anti_rollback_enforced_claim() -> None:
-    """Declarar anti_rollback_status=ENFORCED sem contador monotônico validado gera REJECTED."""
-    nonce_hex = "18" * 32
-    rim, entries, quote, ak_secret = _build_valid_in_memory_bundle(
-        pcr_profile_status="FROZEN",
-        nonce_hex=nonce_hex,
-    )
-    dishonest_rim = ReferenceIntegrityManifest(
-        rim_id=rim.rim_id,
-        pcr_profile_ref=rim.pcr_profile_ref,
-        pcr_profile_status="FROZEN",
-        tpm_hash_bank="SHA-256",
-        expected_pcr_digests=rim.expected_pcr_digests,
-        allowed_event_types=rim.allowed_event_types,
-        signer_key_id=rim.signer_key_id,
-        hardware_monotonic_counter_validated=False,
-        anti_rollback_status="ENFORCED",
-    )
-    verdict = evaluate_tpm_rim_attestation(
-        rim=dishonest_rim,
-        event_log=entries,
-        quote=quote,
-        challenge_nonce_hex=nonce_hex,
-        seen_nonces=set(),
-        ak_secret=ak_secret,
-    )
-    assert verdict.boot_integrity_state == "REJECTED"
+    tampered_rim = f"{rim_text}\n{premature_claim}\n"
+    with pytest.raises(ValueError, match="FAIL_CLOSED"):
+        validate_rim_document_content(tampered_rim, boot_text)

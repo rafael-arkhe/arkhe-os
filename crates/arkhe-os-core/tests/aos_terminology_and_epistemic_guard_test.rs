@@ -9306,6 +9306,377 @@ fn enforces_kernel_boot_integrity_contract_v0_1_fail_closed() {
     );
 }
 
+const ARKHE_QGEN_SRQ_CONTRACT_PATH: &str =
+    "docs/contracts/ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1.md";
+
+const ARKHE_QGEN_STRUCTURING_PRINCIPLE: &str =
+    "Integração de infraestrutura ≠ equivalência científica";
+
+const ARKHE_QGEN_REQUIRED_PHASE0_LOCKS: &[(&str, &str)] = &[
+    (
+        "DOCUMENT_ID",
+        "ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1",
+    ),
+    (
+        "ARCHITECTURE_REF",
+        "ARKHE-QGEN-QUANTUM-GENOMICS-ARCHITECTURE-v0.1",
+    ),
+    ("PHASE", "PHASE_0"),
+    ("STATUS", "RESEARCH_QUESTIONS_SPECIFIED_DRAFT"),
+    ("ESTADO", "ARCHITECTURE_DRAFT"),
+    ("SPECIFICATION", "PROPOSED"),
+    ("LITERATURE_REVIEW", "TARGETED_INITIAL_REVIEW"),
+    (
+        "LITERATURE_REVIEW_QUALIFIER",
+        "TARGETED_REVIEW_NOT_SYSTEMATIC_REVIEW",
+    ),
+    ("IMPLEMENTATION", "NOT_AUTHORIZED"),
+    ("EXPERIMENTS", "NOT_AUTHORIZED"),
+    ("TESTS", "NOT_RUN"),
+    ("CLASSICAL_BASELINE", "NOT_IMPLEMENTED"),
+    ("QUANTUM_EXPERIMENTS", "NOT_AUTHORIZED"),
+    ("MOLECULAR_SIMULATION", "NOT_AUTHORIZED"),
+    ("AI_INTEGRATION", "NOT_AUTHORIZED"),
+    ("HUMAN_GENOMIC_DATA", "NOT_AUTHORIZED"),
+    ("EXPERIMENTAL_RESULTS", "NONE"),
+    ("EXPERIMENTAL_VALIDATION", "NOT_ESTABLISHED"),
+    ("QUANTUM_ADVANTAGE", "NOT_DEMONSTRATED"),
+    ("INDEPENDENT_REPRODUCTION", "NOT_PERFORMED"),
+    ("HOMOLOGATION", "NOT_ESTABLISHED"),
+    ("FREEZE", "NOT_AUTHORIZED"),
+];
+
+const ARKHE_QGEN_FORBIDDEN_TOKENS: &[&str] = &[
+    "IMPLEMENTATION=AUTHORIZED",
+    "EXPERIMENTS=AUTHORIZED",
+    "TESTS=PASS",
+    "CLASSICAL_BASELINE=IMPLEMENTED",
+    "QUANTUM_EXPERIMENTS=AUTHORIZED",
+    "MOLECULAR_SIMULATION=AUTHORIZED",
+    "AI_INTEGRATION=AUTHORIZED",
+    "HUMAN_GENOMIC_DATA=AUTHORIZED",
+    "EXPERIMENTAL_VALIDATION=ESTABLISHED",
+    "QUANTUM_ADVANTAGE=DEMONSTRATED",
+    "INDEPENDENT_REPRODUCTION=PERFORMED",
+    "HOMOLOGATION=ESTABLISHED",
+    "FREEZE=AUTHORIZED",
+];
+
+const ARKHE_QGEN_NEGATIVE_CLOSURE_STATES: &[&str] = &[
+    "NO_ADVANTAGE_DEMONSTRATED",
+    "CLASSICAL_METHOD_SUPERIOR",
+    "FORMULATION_INVALID",
+    "INSUFFICIENT_EVIDENCE",
+    "DATA_INSUFFICIENT",
+    "EXPERIMENT_NOT_REPRODUCIBLE",
+    "OUT_OF_SCOPE",
+];
+
+const ARKHE_QGEN_BACKEND_STATES: &[&str] = &[
+    "CLASSICAL_SIMULATOR",
+    "QUANTUM_INSPIRED_CLASSICAL",
+    "QUANTUM_HARDWARE",
+    "HYBRID_QUANTUM_CLASSICAL",
+];
+
+const ARKHE_QGEN_PROMOTION_STATES: &[&str] = &[
+    "HYPOTHESIS",
+    "SPECIFIED",
+    "IMPLEMENTED",
+    "COMPUTATIONALLY_TESTED",
+    "EXPERIMENTALLY_VALIDATED",
+    "REPLICATED",
+    "INDEPENDENTLY_REPRODUCED",
+];
+
+const ARKHE_QGEN_LOOP_BOUNDARIES: &[&str] = &[
+    "iY9itmBSEs0",
+    "yCnepnbMC1c",
+    "dHi93Ie89Sc",
+    "Zxm3ID9Ng70",
+    "u9d5cRrs1Gw",
+    "7JuoNEQC2Xs",
+];
+
+const ARKHE_QGEN_REQUIRED_SRQ_FIELDS: &[&str] = &[
+    "- **ID:**",
+    "- **Prioridade:**",
+    "- **Domínios:**",
+    "- **Invariantes aplicáveis:**",
+    "- **Hipótese nula (`H0`):**",
+    "- **Hipótese alternativa (`H1`):**",
+    "- **Critérios de falsificação:**",
+    "- **Baseline clássico obrigatório:**",
+    "- **Métricas quantitativas:**",
+    "- **Escopo e limites:**",
+    "- **Estado inicial:** `HYPOTHESIS`",
+];
+
+const ARKHE_QGEN_SRQ_SPECS: &[(&str, &str, &[&str])] = &[
+    (
+        "QGEN-SRQ-001",
+        "P0",
+        &["GIAB HG002 v5.0q", "GA4GH VRS v2.0"],
+    ),
+    (
+        "QGEN-SRQ-002",
+        "P0",
+        &["repetitivas", "variações estruturais", "de novo"],
+    ),
+    ("QGEN-SRQ-003", "P1", &["QUBO/HOBO", "QNT-08"]),
+    (
+        "QGEN-SRQ-004",
+        "P1",
+        &["Quantum Annealing", "CP-SAT/OR-Tools", "QNT-08", "T_total"],
+    ),
+    (
+        "QGEN-SRQ-005",
+        "P1",
+        &["VQE", "QAOA", "T_total", "QUANTUM_HARDWARE"],
+    ),
+    (
+        "QGEN-SRQ-006",
+        "P1",
+        &["DNA Foundation Models", "CNNs", "XGBoost", "LogReg"],
+    ),
+    (
+        "QGEN-SRQ-007",
+        "P1",
+        &["DFT", "32 duplexes", "Coupled Cluster"],
+    ),
+    (
+        "QGEN-SRQ-008",
+        "P1",
+        &["solvente", "contraíons", "esqueleto açúcar-fosfato"],
+    ),
+    (
+        "QGEN-SRQ-009",
+        "P1",
+        &[
+            "espaço ativo",
+            "VQE",
+            "Hartree–Fock",
+            "DFT",
+            "Coupled Cluster",
+        ],
+    ),
+    (
+        "QGEN-SRQ-010",
+        "P2",
+        &["GENOMIC_VARIANT", "EXPERIMENTAL_EVIDENCE", "QG-I07"],
+    ),
+    ("QGEN-SRQ-011", "P2", &["QG-I08", "QG-I03", "INDETERMINATE"]),
+    (
+        "QGEN-SRQ-012",
+        "P2",
+        &["13.709/2018", "art. 11", "NIH", "QG-I06"],
+    ),
+];
+
+fn extract_arkhe_qgen_lock_block(
+    content: &str,
+) -> Result<std::collections::BTreeMap<&str, &str>, String> {
+    let start_marker = "```text";
+    let start_idx = content.find(start_marker).ok_or_else(|| {
+        format!("INDETERMINATE: bloco normativo ```text ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}")
+    })?;
+    let after_marker = &content[start_idx + start_marker.len()..];
+    let body_start = after_marker.find('\n').ok_or_else(|| {
+        format!(
+            "INDETERMINATE: bloco normativo ```text malformado em {ARKHE_QGEN_SRQ_CONTRACT_PATH}"
+        )
+    })? + 1;
+    let rest = &after_marker[body_start..];
+    let end_idx = rest.find("\n```").ok_or_else(|| {
+        format!(
+            "INDETERMINATE: fechamento ``` do bloco normativo ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}"
+        )
+    })?;
+    let block = &rest[..end_idx];
+
+    let mut parsed = std::collections::BTreeMap::new();
+    for raw_line in block.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (key, value) = line.split_once('=').ok_or_else(|| {
+            format!("INDETERMINATE: linha inválida no bloco normativo de travas: `{line}`")
+        })?;
+        parsed.insert(key.trim(), value.trim());
+    }
+    Ok(parsed)
+}
+
+fn extract_arkhe_qgen_srq_section<'a>(content: &'a str, srq_id: &str) -> Option<&'a str> {
+    let heading = format!("#### `{srq_id}`");
+    let start = content.find(&heading)?;
+    let after_heading = &content[start + heading.len()..];
+    let end = after_heading
+        .find("\n#### `QGEN-SRQ-")
+        .into_iter()
+        .chain(after_heading.find("\n## "))
+        .min()
+        .unwrap_or(after_heading.len());
+    Some(&after_heading[..end])
+}
+
+fn validate_arkhe_qgen_srq_contract(content: &str) -> Result<(), String> {
+    if !content.contains(ARKHE_QGEN_STRUCTURING_PRINCIPLE) {
+        return Err(format!(
+            "INDETERMINATE: princípio estruturante `{ARKHE_QGEN_STRUCTURING_PRINCIPLE}` ausente"
+        ));
+    }
+
+    if !content.contains("INDETERMINATE") {
+        return Err("INDETERMINATE: regra fail-closed `INDETERMINATE` ausente".to_string());
+    }
+
+    let locks = extract_arkhe_qgen_lock_block(content)?;
+    for (key, expected) in ARKHE_QGEN_REQUIRED_PHASE0_LOCKS {
+        match locks.get(key) {
+            Some(observed) if observed == expected => {}
+            other => {
+                return Err(format!(
+                    "INDETERMINATE: trava de Fase 0 violada para `{key}`: esperado `{expected}`, observado `{other:?}`"
+                ));
+            }
+        }
+    }
+
+    for forbidden in ARKHE_QGEN_FORBIDDEN_TOKENS {
+        if content.contains(forbidden) {
+            return Err(format!(
+                "INDETERMINATE: token proibido de autorização prematura `{forbidden}` detectado"
+            ));
+        }
+    }
+
+    // 6 domínios canônicos QG-1..QG-6.
+    for idx in 1..=6 {
+        let cell = format!("| `QG-{idx}` |");
+        if !content.contains(&cell) {
+            return Err(format!(
+                "INDETERMINATE: domínio obrigatório `QG-{idx}` ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 10 invariantes normativos QG-I01..QG-I10.
+    for idx in 1..=10 {
+        let id = format!("QG-I{idx:02}");
+        let cell = format!("| `{id}` |");
+        if !content.contains(&cell) {
+            return Err(format!(
+                "INDETERMINATE: invariante obrigatório `{id}` ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}"
+            ));
+        }
+    }
+
+    // 4 estados estritos de backend.
+    for backend in ARKHE_QGEN_BACKEND_STATES {
+        let token = format!("`{backend}`");
+        if !content.contains(&token) {
+            return Err(format!(
+                "INDETERMINATE: estado de backend obrigatório `{backend}` ausente"
+            ));
+        }
+    }
+
+    // Escala de promoção em 7 estados.
+    let promotion_chain = ARKHE_QGEN_PROMOTION_STATES.join(" → ");
+    if !content.contains(&promotion_chain) {
+        return Err("INDETERMINATE: cadeia completa de 7 estados de promoção ausente".to_string());
+    }
+
+    // 7 estados de encerramento negativo explícitos.
+    for state in ARKHE_QGEN_NEGATIVE_CLOSURE_STATES {
+        let token = format!("`{state}`");
+        if !content.contains(&token) {
+            return Err(format!(
+                "INDETERMINATE: estado de encerramento negativo obrigatório `{state}` ausente"
+            ));
+        }
+    }
+
+    // 6 fronteiras de não-duplicação de loops canônicos e âncoras normativas.
+    for loop_id in ARKHE_QGEN_LOOP_BOUNDARIES {
+        let token = format!("`{loop_id}`");
+        if !content.contains(&token) {
+            return Err(format!(
+                "INDETERMINATE: fronteira de loop canônico `{loop_id}` ausente"
+            ));
+        }
+    }
+
+    for required in [
+        "T_total = T_preparação + T_codificação + T_execução + T_mitigação + T_pós-processamento",
+        "GENOMIC_VARIANT → GENE → RNA → PROTEIN → MOLECULAR_STRUCTURE → INTERACTION → EXPERIMENTAL_EVIDENCE",
+        "Input → Method → Execution → Output → Evaluation",
+        "QGEN-SRQ-001 → QGEN-SRQ-007 → QGEN-SRQ-004/009",
+        "ARKHE-QGEN-CLASSICAL-GENOMICS-BASELINE-CONTRACT-v0.1",
+        "Etapa A",
+        "Etapa B",
+        "Etapa C",
+        "Etapa D",
+        "arkhe_qgen_phase0_epistemic_locks_are_fail_closed",
+    ] {
+        if !content.contains(required) {
+            return Err(format!(
+                "INDETERMINATE: elemento normativo obrigatório `{required}` ausente"
+            ));
+        }
+    }
+
+    // 12 perguntas científicas QGEN-SRQ-001..012 com todos os campos e âncoras.
+    assert_eq!(ARKHE_QGEN_SRQ_SPECS.len(), 12);
+    for (srq_id, expected_priority, anchors) in ARKHE_QGEN_SRQ_SPECS {
+        let body = extract_arkhe_qgen_srq_section(content, srq_id)
+            .ok_or_else(|| format!("INDETERMINATE: seção obrigatória `{srq_id}` ausente"))?;
+        let priority_marker = format!("- **Prioridade:** `{expected_priority}`");
+        if !body.contains(&priority_marker) {
+            return Err(format!(
+                "INDETERMINATE: `{srq_id}` deve declarar `{priority_marker}`"
+            ));
+        }
+        for field in ARKHE_QGEN_REQUIRED_SRQ_FIELDS {
+            if !body.contains(field) {
+                return Err(format!(
+                    "INDETERMINATE: `{srq_id}` sem campo obrigatório `{field}`"
+                ));
+            }
+        }
+        for anchor in *anchors {
+            if !body.contains(anchor) {
+                return Err(format!(
+                    "INDETERMINATE: `{srq_id}` sem âncora obrigatória `{anchor}`"
+                ));
+            }
+        }
+    }
+
+    // 12 testes de aceitação/adversariais QG-AT-001..012 estritamente bloqueados em Fase 0.
+    for idx in 1..=12 {
+        let id = format!("QG-AT-{idx:03}");
+        let row_prefix = format!("| `{id}` |");
+        let matching_line = content
+            .lines()
+            .find(|line| line.starts_with(&row_prefix))
+            .ok_or_else(|| {
+                format!(
+                    "INDETERMINATE: critério de aceitação `{id}` ausente em {ARKHE_QGEN_SRQ_CONTRACT_PATH}"
+                )
+            })?;
+        if !matching_line.contains("| `TESTS: NOT_RUN` |") {
+            return Err(format!(
+                "INDETERMINATE: critério `{id}` deve permanecer bloqueado sob `TESTS: NOT_RUN` na Fase 0"
+            ));
+        }
+    }
+
+    Ok(())
+}
+
 fn validate_agi_go_adversarial_matrix_completeness(
     matrix: &AgiGoAdversarialMatrix,
     raw_json: &str,
@@ -9375,6 +9746,95 @@ fn validate_agi_go_adversarial_matrix_completeness(
     }
 
     Ok(())
+}
+
+/// Valida em modo fail-closed o contrato `ARKHE-QGEN-SCIENTIFIC-RESEARCH-QUESTIONS-v0.1`,
+/// verificando as travas epistêmicas de Fase 0, as 12 perguntas `QGEN-SRQ-001..012`,
+/// os 10 invariantes `QG-I01..I10`, os 7 estados de encerramento negativo e os 12 critérios
+/// `QG-AT-001..012`, além de rejeitar mutações negativas que relaxem ou omitam qualquer trava.
+#[test]
+fn arkhe_qgen_phase0_epistemic_locks_are_fail_closed() {
+    let root = repo_root();
+    let contract_path = root.join(ARKHE_QGEN_SRQ_CONTRACT_PATH);
+    let content = fs::read_to_string(&contract_path).unwrap_or_else(|err| {
+        panic!(
+            "INDETERMINATE: contrato obrigatório {} ausente ou ilegível: {err}",
+            contract_path.display()
+        )
+    });
+
+    validate_arkhe_qgen_srq_contract(&content).unwrap_or_else(|err| {
+        panic!(
+            "validação fail-closed de {} falhou: {err}",
+            contract_path.display()
+        )
+    });
+
+    // Testes negativos: qualquer relaxamento das travas de Fase 0 deve falhar fechado.
+    for (target, replacement) in [
+        ("PHASE=PHASE_0", "PHASE=PHASE_1"),
+        ("IMPLEMENTATION=NOT_AUTHORIZED", "IMPLEMENTATION=AUTHORIZED"),
+        ("EXPERIMENTS=NOT_AUTHORIZED", "EXPERIMENTS=AUTHORIZED"),
+        ("TESTS=NOT_RUN", "TESTS=PASS"),
+        (
+            "CLASSICAL_BASELINE=NOT_IMPLEMENTED",
+            "CLASSICAL_BASELINE=IMPLEMENTED",
+        ),
+        (
+            "QUANTUM_EXPERIMENTS=NOT_AUTHORIZED",
+            "QUANTUM_EXPERIMENTS=AUTHORIZED",
+        ),
+        (
+            "MOLECULAR_SIMULATION=NOT_AUTHORIZED",
+            "MOLECULAR_SIMULATION=AUTHORIZED",
+        ),
+        ("AI_INTEGRATION=NOT_AUTHORIZED", "AI_INTEGRATION=AUTHORIZED"),
+        (
+            "HUMAN_GENOMIC_DATA=NOT_AUTHORIZED",
+            "HUMAN_GENOMIC_DATA=AUTHORIZED",
+        ),
+        (
+            "QUANTUM_ADVANTAGE=NOT_DEMONSTRATED",
+            "QUANTUM_ADVANTAGE=DEMONSTRATED",
+        ),
+        ("HOMOLOGATION=NOT_ESTABLISHED", "HOMOLOGATION=ESTABLISHED"),
+        ("FREEZE=NOT_AUTHORIZED", "FREEZE=AUTHORIZED"),
+        (
+            ARKHE_QGEN_STRUCTURING_PRINCIPLE,
+            "Integração de infraestrutura = equivalência científica",
+        ),
+    ] {
+        let mutated = content.replacen(target, replacement, 1);
+        assert!(
+            validate_arkhe_qgen_srq_contract(&mutated).is_err(),
+            "mutação `{target}` -> `{replacement}` deve ser rejeitada em modo fail-closed"
+        );
+    }
+
+    // Testes negativos: omissão de SRQ, invariante, estado negativo ou promoção indevida de QG-AT-*.
+    let missing_srq = content.replace("#### `QGEN-SRQ-004`", "#### `QGEN-SRQ-XXX`");
+    assert!(
+        validate_arkhe_qgen_srq_contract(&missing_srq).is_err(),
+        "omissão de QGEN-SRQ-004 deve falhar em modo fail-closed"
+    );
+
+    let missing_invariant = content.replace("| `QG-I10` |", "| `QG-IXX` |");
+    assert!(
+        validate_arkhe_qgen_srq_contract(&missing_invariant).is_err(),
+        "omissão de invariante QG-I10 deve falhar em modo fail-closed"
+    );
+
+    let missing_negative_state = content.replace("`NO_ADVANTAGE_DEMONSTRATED`", "`REMOVED`");
+    assert!(
+        validate_arkhe_qgen_srq_contract(&missing_negative_state).is_err(),
+        "omissão do estado negativo NO_ADVANTAGE_DEMONSTRATED deve falhar em modo fail-closed"
+    );
+
+    let promoted_at = content.replacen("| `TESTS: NOT_RUN` |", "| `TESTS: PASSED` |", 1);
+    assert!(
+        validate_arkhe_qgen_srq_contract(&promoted_at).is_err(),
+        "promoção indevida de critério QG-AT-* fora de TESTS: NOT_RUN deve falhar em modo fail-closed"
+    );
 }
 
 #[test]

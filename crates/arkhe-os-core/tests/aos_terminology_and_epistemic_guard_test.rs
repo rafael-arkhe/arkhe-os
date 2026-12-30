@@ -10644,3 +10644,182 @@ fn test_aos_substrate_and_evidence_contracts_fail_closed() {
         "baseline não deve manter marcadores 'Pendente (Onda 2)' após publicação dos schemas"
     );
 }
+
+fn collect_cbor_vector_definitions_from_value(
+    value: &Value,
+    source_rel: &str,
+    out: &mut Vec<(String, String, String)>,
+) {
+    match value {
+        Value::Object(map) => {
+            if let Some(id) = map
+                .get("id")
+                .or_else(|| map.get("vector_id"))
+                .and_then(Value::as_str)
+            {
+                let is_cbor_or_polyglot_id = id.starts_with("CBOR-V")
+                    || id.starts_with("CBOR-N")
+                    || id.starts_with("PL-NEG-");
+                if is_cbor_or_polyglot_id {
+                    let payload_sig = map
+                        .get("hex")
+                        .or_else(|| map.get("cbor_hex"))
+                        .or_else(|| map.get("frame_hex"))
+                        .or_else(|| map.get("raw_hex"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    let err_sig = map
+                        .get("expected_error_code")
+                        .or_else(|| map.get("expected_error"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    out.push((
+                        id.to_string(),
+                        source_rel.to_string(),
+                        format!("{payload_sig}|{err_sig}"),
+                    ));
+                }
+            }
+            for child in map.values() {
+                collect_cbor_vector_definitions_from_value(child, source_rel, out);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_cbor_vector_definitions_from_value(item, source_rel, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn validate_no_duplicate_or_contradictory_cbor_vectors(vectors_dir: &Path) -> Result<(), String> {
+    use std::collections::BTreeMap;
+
+    let mut json_files = Vec::new();
+    let mut stack = vec![vectors_dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in
+            fs::read_dir(&dir).map_err(|err| format!("falha ao listar {}: {err}", dir.display()))?
+        {
+            let entry = entry.map_err(|err| format!("erro de leitura em diretório: {err}"))?;
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("json") {
+                json_files.push(path);
+            }
+        }
+    }
+    json_files.sort();
+
+    let mut seen: BTreeMap<String, (String, String)> = BTreeMap::new();
+    for path in json_files {
+        let rel = path
+            .strip_prefix(vectors_dir)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        // error-registry.json, traceability.json e generation-report.json referenciam IDs do manifest.json sem definir vetores binários.
+        if matches!(
+            rel.as_str(),
+            "arkhe-polyglot-cbor-corpus-v0.1/error-registry.json"
+                | "arkhe-polyglot-cbor-corpus-v0.1/traceability.json"
+                | "arkhe-polyglot-cbor-corpus-v0.1/generation-report.json"
+        ) {
+            continue;
+        }
+        let raw = fs::read_to_string(&path)
+            .map_err(|err| format!("falha ao ler {}: {err}", path.display()))?;
+        let doc: Value =
+            serde_json::from_str(&raw).map_err(|err| format!("JSON inválido em {rel}: {err}"))?;
+
+        if rel == "arkhe-polyglot-cbor-corpus-v0.1.json"
+            && (doc.get("cbor_positive_vectors").is_some()
+                || doc.get("cbor_negative_vectors").is_some())
+        {
+            return Err(
+                "FAIL_CLOSED: arkhe-polyglot-cbor-corpus-v0.1.json não pode conter cbor_positive_vectors/cbor_negative_vectors"
+                    .to_string(),
+            );
+        }
+
+        let mut defs = Vec::new();
+        collect_cbor_vector_definitions_from_value(&doc, &rel, &mut defs);
+        for (id, src, signature) in defs {
+            let is_cbor_id = id.starts_with("CBOR-V") || id.starts_with("CBOR-N");
+            if is_cbor_id && src != "arkhe-polyglot-cbor-corpus-v0.1/manifest.json" {
+                return Err(format!(
+                    "FAIL_CLOSED: ID CBOR `{id}` definido fora do SSOT manifest.json (encontrado em `{src}`)"
+                ));
+            }
+            if let Some((prev_src, prev_sig)) =
+                seen.insert(id.clone(), (src.clone(), signature.clone()))
+            {
+                let kind = if prev_sig != signature {
+                    "contraditório"
+                } else {
+                    "duplicado"
+                };
+                return Err(format!(
+                    "FAIL_CLOSED: ID de vetor `{id}` {kind} entre `{prev_src}` ({prev_sig}) e `{src}` ({signature})"
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn test_no_duplicate_or_contradictory_cbor_vector_ids_in_contracts_vectors() {
+    let vectors_dir = repo_root().join("docs/contracts/vectors");
+    validate_no_duplicate_or_contradictory_cbor_vectors(&vectors_dir).unwrap_or_else(|err| {
+        panic!(
+            "guarda anti-duplicação de vetores CBOR falhou em {}: {err}",
+            vectors_dir.display()
+        )
+    });
+}
+
+#[test]
+fn test_rejects_duplicate_or_contradictory_cbor_vector_ids_fail_closed() {
+    let temp = tempfile::tempdir().expect("falha ao criar diretório temporário");
+    let pkg_dir = temp.path().join("arkhe-polyglot-cbor-corpus-v0.1");
+    fs::create_dir_all(&pkg_dir).expect("criar subdiretório do pacote");
+    fs::write(
+        pkg_dir.join("manifest.json"),
+        serde_json::to_string(&json!({
+            "fixtures": [
+                {
+                    "id": "CBOR-N002",
+                    "hex": "a1616101",
+                    "expected_error_code": "ERR_CBOR_NON_INTEGER_MAP_KEY"
+                }
+            ]
+        }))
+        .unwrap(),
+    )
+    .expect("escrever manifest.json temporário");
+    fs::write(
+        temp.path().join("legacy-collision.json"),
+        serde_json::to_string(&json!({
+            "cbor_negative_vectors": [
+                {
+                    "id": "CBOR-N002",
+                    "cbor_hex": "bf616101ff",
+                    "expected_error": "ERR_CBOR_INDEFINITE_LENGTH"
+                }
+            ]
+        }))
+        .unwrap(),
+    )
+    .expect("escrever artefato colidente temporário");
+
+    let err = validate_no_duplicate_or_contradictory_cbor_vectors(temp.path())
+        .expect_err("guarda fail-closed deve rejeitar colisão/contradição de CBOR-N002");
+    assert!(
+        err.contains("CBOR-N002") && err.contains("FAIL_CLOSED"),
+        "mensagem de erro inesperada: {err}"
+    );
+}

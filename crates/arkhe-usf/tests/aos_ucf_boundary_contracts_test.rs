@@ -1397,3 +1397,655 @@ fn ucf_boundary_contracts_reference_core_schemas_immutably_without_property_coll
         );
     }
 }
+
+fn valid_identity_binding_v04_payload() -> Value {
+    let mut payload = valid_identity_binding_payload();
+    payload["schema_version"] = json!("aos.ucf.identity-binding.v0.4");
+    payload["binding_lifecycle_state"] = json!("VERIFIED_IN_SCOPE");
+    payload["binding_scope"] = json!({
+        "scope_kind": "SCOPED",
+        "scope_id": "scope:ucf:settlement:br-east-1",
+        "allowed_target_resources": [
+            "res-ledger-transfer-01"
+        ]
+    });
+    payload["partition_policy"] = json!({
+        "revocation_freshness_max_age_ms": 30_000,
+        "on_revocation_unreachable": "FAIL_CLOSED_HOLD",
+        "allow_stale_revocation_under_partition": false
+    });
+    payload
+}
+
+fn valid_intent_v04_payload() -> Value {
+    let mut payload = valid_intent_payload();
+    payload["schema_version"] = json!("aos.ucf.intent.v0.4");
+    payload["finality_profile"] = json!({
+        "protocol_family": "ETHEREUM",
+        "finality_profile_id": "eth-pos-casper-ffg-v1",
+        "observed_state": "FINALIZED",
+        "ack_implies_finality": false,
+        "reorg_safe": true,
+        "requires_independent_outcome_report": true
+    });
+    payload["fencing_guard"] = json!({
+        "generation_epoch": 5,
+        "fencing_token_id": "fence-token-res-ledger-transfer-01-gen-5",
+        "fencing_scope_resource_id": "res-ledger-transfer-01",
+        "allow_stale_generation": false
+    });
+    payload["partition_containment"] = json!({
+        "on_partition_ambiguity": "HOLD_UNCONFIRMED",
+        "allow_blind_retry_on_partition": false,
+        "require_fencing_revalidation_after_heal": true
+    });
+    payload
+}
+
+fn is_forbidden_universal_token(token: &str) -> bool {
+    let trimmed = token.trim();
+    trimmed.is_empty()
+        || trimmed.contains('*')
+        || matches!(
+            trimmed.to_ascii_lowercase().as_str(),
+            "universal" | "global" | "any" | "all" | "wildcard"
+        )
+}
+
+fn evaluate_v04_identity_scope_and_partition(
+    binding: &Value,
+    target_resource: &str,
+    min_revocation_epoch: u64,
+    revocation_feed_reachable: bool,
+    observed_revocation_age_ms: u64,
+) -> Result<(), String> {
+    let scope = binding
+        .get("binding_scope")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "T-29: binding_scope ausente em payload v0.4".to_string())?;
+    let scope_id = scope
+        .get("scope_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "T-29: scope_id ausente".to_string())?;
+    if is_forbidden_universal_token(scope_id) {
+        return Err(format!(
+            "T-29: scope_id universal ou curinga '{scope_id}' rejeitado fail-closed"
+        ));
+    }
+    let allowed = scope
+        .get("allowed_target_resources")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "T-29: allowed_target_resources ausente".to_string())?;
+    let mut target_matched = false;
+    for entry in allowed {
+        let res = entry
+            .as_str()
+            .ok_or_else(|| "T-29: recurso alvo inválido".to_string())?;
+        if is_forbidden_universal_token(res) {
+            return Err(format!(
+                "T-29: recurso alvo universal ou curinga '{res}' rejeitado fail-closed"
+            ));
+        }
+        if res == target_resource {
+            target_matched = true;
+        }
+    }
+    if !target_matched {
+        return Err(format!(
+            "T-29: recurso alvo '{target_resource}' fora de allowed_target_resources"
+        ));
+    }
+
+    let policy = binding
+        .get("partition_policy")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "T-33: partition_policy ausente em payload v0.4".to_string())?;
+    let max_age_ms = policy
+        .get("revocation_freshness_max_age_ms")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "T-33: revocation_freshness_max_age_ms inválido".to_string())?;
+    let epoch = binding
+        .get("binding_revocation_epoch")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "T-33: binding_revocation_epoch inválido".to_string())?;
+
+    if !revocation_feed_reachable {
+        return Err("T-33: FAIL_CLOSED_HOLD — feed de revogação inalcançável sob partição".into());
+    }
+    if observed_revocation_age_ms > max_age_ms {
+        return Err(format!(
+            "T-33: FAIL_CLOSED_HOLD — revogação defasada ({observed_revocation_age_ms}ms > {max_age_ms}ms)"
+        ));
+    }
+    if epoch < min_revocation_epoch {
+        return Err(format!(
+            "T-33: FAIL_CLOSED_HOLD — binding_revocation_epoch obsoleta ({epoch} < {min_revocation_epoch})"
+        ));
+    }
+    Ok(())
+}
+
+fn evaluate_v04_intent_fencing_and_partition(
+    intent: &Value,
+    min_generation_epoch_by_resource: &mut BTreeMap<String, u64>,
+    partition_ambiguous: bool,
+) -> Result<u64, String> {
+    if partition_ambiguous {
+        return Err(
+            "T-33: HOLD_UNCONFIRMED — despacho bloqueado fail-closed sob ambiguidade de partição"
+                .to_string(),
+        );
+    }
+    let k_idem_resource = intent
+        .pointer("/k_idem/target_resource_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "T-31: k_idem.target_resource_id ausente".to_string())?;
+    let guard = intent
+        .get("fencing_guard")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "T-31: fencing_guard ausente em payload v0.4".to_string())?;
+    let scope_resource = guard
+        .get("fencing_scope_resource_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "T-31: fencing_scope_resource_id ausente".to_string())?;
+    if scope_resource != k_idem_resource {
+        return Err(format!(
+            "T-31: divergência de recurso de fencing ('{scope_resource}' != '{k_idem_resource}')"
+        ));
+    }
+    let generation_epoch = guard
+        .get("generation_epoch")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "T-31: generation_epoch inválido".to_string())?;
+    let current_floor = min_generation_epoch_by_resource
+        .get(scope_resource)
+        .copied()
+        .unwrap_or(1);
+    if generation_epoch < current_floor {
+        return Err(format!(
+            "T-31: geração obsoleta rejeitada fail-closed ({generation_epoch} < {current_floor})"
+        ));
+    }
+    min_generation_epoch_by_resource.insert(scope_resource.to_string(), generation_epoch);
+    Ok(generation_epoch)
+}
+
+/// Onda A do fechamento v0.3 — Guardrails mecânicos T-29 (Identidade v0.4 escopada),
+/// T-30 (Finalidade tipada por protocolo), T-31 (Generation Fencing monotônico) e
+/// T-33 (Contenção fail-closed sob partição de rede).
+#[test]
+fn v03_identity_finality_fencing_partition_guards() {
+    let identity_schema = load_schema(IDENTITY_SCHEMA_REL_PATH);
+    let intent_schema = load_schema(INTENT_SCHEMA_REL_PATH);
+
+    assert_eq!(
+        identity_schema
+            .pointer("/x-aos-contract/version")
+            .and_then(Value::as_str),
+        Some("0.4.0"),
+        "AOS-IDENTITY-BINDING-001 deve declarar versão 0.4.0"
+    );
+    assert_eq!(
+        intent_schema
+            .pointer("/x-aos-contract/version")
+            .and_then(Value::as_str),
+        Some("0.4.0"),
+        "AOS-INTENT-001 deve declarar versão 0.4.0"
+    );
+
+    // =========================================================================
+    // T-29 — Identidade v0.4 (AOS-IDENTITY-BINDING-001): escopo fechado,
+    // VERIFIED_IN_SCOPE, proibição de vínculo universal e UCF-I01 preservado.
+    // =========================================================================
+    let valid_id_v04 = valid_identity_binding_v04_payload();
+    validate_against_schema(&identity_schema, &identity_schema, &valid_id_v04, "$")
+        .expect("T-29: payload canônico AOS-IDENTITY-BINDING-001 v0.4 deve ser válido");
+    evaluate_v04_identity_scope_and_partition(
+        &valid_id_v04,
+        "res-ledger-transfer-01",
+        3,
+        true,
+        500,
+    )
+    .expect("T-29: consumidor deve aceitar vínculo escopado válido");
+
+    // T-29.1: ausência de binding_scope em v0.4 falha fechado
+    let mut missing_scope = valid_id_v04.clone();
+    missing_scope
+        .as_object_mut()
+        .unwrap()
+        .remove("binding_scope");
+    assert!(
+        validate_against_schema(&identity_schema, &identity_schema, &missing_scope, "$").is_err(),
+        "T-29: payload v0.4 sem binding_scope deve falhar fechado"
+    );
+
+    // T-29.2: scope_kind = UNIVERSAL falha fechado
+    let mut universal_kind = valid_id_v04.clone();
+    universal_kind["binding_scope"]["scope_kind"] = json!("UNIVERSAL");
+    assert!(
+        validate_against_schema(&identity_schema, &identity_schema, &universal_kind, "$").is_err(),
+        "T-29: scope_kind=UNIVERSAL deve falhar fechado"
+    );
+
+    // T-29.3: curinga '*' em scope_id ou allowed_target_resources falha fechado no schema
+    let mut wildcard_scope = valid_id_v04.clone();
+    wildcard_scope["binding_scope"]["scope_id"] = json!("scope:ucf:*");
+    assert!(
+        validate_against_schema(&identity_schema, &identity_schema, &wildcard_scope, "$").is_err(),
+        "T-29: curinga em scope_id deve falhar fechado"
+    );
+
+    let mut wildcard_resource = valid_id_v04.clone();
+    wildcard_resource["binding_scope"]["allowed_target_resources"] = json!(["res-ledger-*"]);
+    assert!(
+        validate_against_schema(&identity_schema, &identity_schema, &wildcard_resource, "$")
+            .is_err(),
+        "T-29: curinga em allowed_target_resources deve falhar fechado"
+    );
+
+    // T-29.4: lista vazia de recursos alvo falha fechado
+    let mut empty_resources = valid_id_v04.clone();
+    empty_resources["binding_scope"]["allowed_target_resources"] = json!([]);
+    assert!(
+        validate_against_schema(&identity_schema, &identity_schema, &empty_resources, "$").is_err(),
+        "T-29: allowed_target_resources vazio deve falhar fechado"
+    );
+
+    // T-29.5: sentinela global/universal e recurso fora do escopo falham no consumidor
+    let mut global_sentinel = valid_id_v04.clone();
+    global_sentinel["binding_scope"]["scope_id"] = json!("global");
+    assert!(
+        evaluate_v04_identity_scope_and_partition(
+            &global_sentinel,
+            "res-ledger-transfer-01",
+            3,
+            true,
+            500,
+        )
+        .is_err(),
+        "T-29: scope_id='global' deve falhar fechado"
+    );
+    assert!(
+        evaluate_v04_identity_scope_and_partition(
+            &valid_id_v04,
+            "res-unscoped-vault-99",
+            3,
+            true,
+            500,
+        )
+        .is_err(),
+        "T-29: recurso alvo fora de allowed_target_resources deve falhar fechado"
+    );
+
+    // T-29.6: UCF-I01 preservado em v0.4 (grants_arkhe_authority=true e REVOKED com token)
+    let mut forged_v04_auth = valid_id_v04.clone();
+    forged_v04_auth["grants_arkhe_authority"] = json!(true);
+    assert!(
+        validate_against_schema(&identity_schema, &identity_schema, &forged_v04_auth, "$").is_err(),
+        "T-29: grants_arkhe_authority=true deve falhar fechado em v0.4"
+    );
+    let mut revoked_v04 = valid_id_v04.clone();
+    revoked_v04["binding_lifecycle_state"] = json!("REVOKED");
+    assert!(
+        validate_against_schema(&identity_schema, &identity_schema, &revoked_v04, "$").is_err(),
+        "T-29: REVOKED com authority_token_ref não nulo deve falhar fechado em v0.4"
+    );
+
+    // =========================================================================
+    // T-30 — Finalidade v0.4 (AOS-INTENT-001): perfil tipado por protocolo,
+    // sem enum universal e sem promoção de ACK para conclusão.
+    // =========================================================================
+    let valid_intent_v04 = valid_intent_v04_payload();
+    validate_against_schema(&intent_schema, &intent_schema, &valid_intent_v04, "$")
+        .expect("T-30: payload canônico AOS-INTENT-001 v0.4 (ETHEREUM) deve ser válido");
+
+    // Perfis válidos em famílias distintas de protocolo
+    let valid_protocol_profiles = [
+        json!({
+            "protocol_family": "WSS",
+            "finality_profile_id": "wss-app-confirm-v1",
+            "observed_state": "APPLICATION_CONFIRMED",
+            "ack_implies_finality": false,
+            "reorg_safe": false,
+            "requires_independent_outcome_report": true
+        }),
+        json!({
+            "protocol_family": "A2A",
+            "finality_profile_id": "a2a-task-lifecycle-v1",
+            "observed_state": "COMPLETED",
+            "ack_implies_finality": false,
+            "reorg_safe": false,
+            "requires_independent_outcome_report": true
+        }),
+        json!({
+            "protocol_family": "COSMOS_IBC",
+            "finality_profile_id": "ibc-ics04-commit-v1",
+            "observed_state": "COMMITTED",
+            "ack_implies_finality": false,
+            "reorg_safe": true,
+            "requires_independent_outcome_report": true
+        }),
+        json!({
+            "protocol_family": "GRPC",
+            "finality_profile_id": "grpc-app-confirm-v1",
+            "observed_state": "ACKED",
+            "ack_implies_finality": false,
+            "reorg_safe": false,
+            "requires_independent_outcome_report": true
+        }),
+        json!({
+            "protocol_family": "HTTP_WEBHOOK",
+            "finality_profile_id": "webhook-delivery-v1",
+            "observed_state": "DELIVERED",
+            "ack_implies_finality": false,
+            "reorg_safe": false,
+            "requires_independent_outcome_report": true
+        }),
+    ];
+    for profile in valid_protocol_profiles {
+        let mut candidate = valid_intent_v04.clone();
+        candidate["finality_profile"] = profile;
+        validate_against_schema(&intent_schema, &intent_schema, &candidate, "$")
+            .expect("T-30: perfil tipado de finalidade válido deve ser aceito");
+    }
+
+    // T-30.1: ausência de finality_profile em v0.4 falha fechado
+    let mut missing_finality = valid_intent_v04.clone();
+    missing_finality
+        .as_object_mut()
+        .unwrap()
+        .remove("finality_profile");
+    assert!(
+        validate_against_schema(&intent_schema, &intent_schema, &missing_finality, "$").is_err(),
+        "T-30: payload v0.4 sem finality_profile deve falhar fechado"
+    );
+
+    // T-30.2: enum universal e mistura cruzada de estados entre protocolos falham fechado
+    let invalid_finality_profiles = [
+        json!({
+            "protocol_family": "UNIVERSAL",
+            "finality_profile_id": "universal-finality-invalid",
+            "observed_state": "FINALIZED",
+            "ack_implies_finality": false,
+            "reorg_safe": false,
+            "requires_independent_outcome_report": true
+        }),
+        json!({
+            "protocol_family": "WSS",
+            "finality_profile_id": "wss-cross-state-invalid",
+            "observed_state": "FINALIZED",
+            "ack_implies_finality": false,
+            "reorg_safe": false,
+            "requires_independent_outcome_report": true
+        }),
+        json!({
+            "protocol_family": "ETHEREUM",
+            "finality_profile_id": "eth-cross-state-invalid",
+            "observed_state": "APPLICATION_CONFIRMED",
+            "ack_implies_finality": false,
+            "reorg_safe": false,
+            "requires_independent_outcome_report": true
+        }),
+        json!({
+            "protocol_family": "WSS",
+            "finality_profile_id": "wss-ack-finality-invalid",
+            "observed_state": "DELIVERED",
+            "ack_implies_finality": true,
+            "reorg_safe": false,
+            "requires_independent_outcome_report": true
+        }),
+        json!({
+            "protocol_family": "ETHEREUM",
+            "finality_profile_id": "eth-included-reorg-safe-invalid",
+            "observed_state": "INCLUDED",
+            "ack_implies_finality": false,
+            "reorg_safe": true,
+            "requires_independent_outcome_report": true
+        }),
+        json!({
+            "protocol_family": "ETHEREUM",
+            "finality_profile_id": "eth-reorged-reorg-safe-invalid",
+            "observed_state": "REORGED",
+            "ack_implies_finality": false,
+            "reorg_safe": true,
+            "requires_independent_outcome_report": true
+        }),
+        json!({
+            "protocol_family": "COSMOS_IBC",
+            "finality_profile_id": "ibc-timedout-reorg-safe-invalid",
+            "observed_state": "TIMED_OUT",
+            "ack_implies_finality": false,
+            "reorg_safe": true,
+            "requires_independent_outcome_report": true
+        }),
+        json!({
+            "protocol_family": "A2A",
+            "finality_profile_id": "a2a-no-outcome-report-invalid",
+            "observed_state": "COMPLETED",
+            "ack_implies_finality": false,
+            "reorg_safe": false,
+            "requires_independent_outcome_report": false
+        }),
+    ];
+    for (idx, bad_profile) in invalid_finality_profiles.into_iter().enumerate() {
+        let mut candidate = valid_intent_v04.clone();
+        candidate["finality_profile"] = bad_profile;
+        assert!(
+            validate_against_schema(&intent_schema, &intent_schema, &candidate, "$").is_err(),
+            "T-30: perfil de finalidade inválido #{idx} deveria ser rejeitado fail-closed"
+        );
+    }
+
+    // =========================================================================
+    // T-31 — Fencing v0.4 (AOS-INTENT-001): generation_epoch monotônico e
+    // rejeição fail-closed de geração obsoleta ou recurso divergente.
+    // =========================================================================
+    let mut missing_fencing = valid_intent_v04.clone();
+    missing_fencing
+        .as_object_mut()
+        .unwrap()
+        .remove("fencing_guard");
+    assert!(
+        validate_against_schema(&intent_schema, &intent_schema, &missing_fencing, "$").is_err(),
+        "T-31: payload v0.4 sem fencing_guard deve falhar fechado"
+    );
+
+    let mut zero_gen = valid_intent_v04.clone();
+    zero_gen["fencing_guard"]["generation_epoch"] = json!(0);
+    assert!(
+        validate_against_schema(&intent_schema, &intent_schema, &zero_gen, "$").is_err(),
+        "T-31: generation_epoch=0 deve falhar fechado"
+    );
+
+    let mut allow_stale_gen = valid_intent_v04.clone();
+    allow_stale_gen["fencing_guard"]["allow_stale_generation"] = json!(true);
+    assert!(
+        validate_against_schema(&intent_schema, &intent_schema, &allow_stale_gen, "$").is_err(),
+        "T-31: allow_stale_generation=true deve falhar fechado"
+    );
+
+    let mut empty_fence_token = valid_intent_v04.clone();
+    empty_fence_token["fencing_guard"]["fencing_token_id"] = json!("   ");
+    assert!(
+        validate_against_schema(&intent_schema, &intent_schema, &empty_fence_token, "$").is_err(),
+        "T-31: fencing_token_id em branco deve falhar fechado"
+    );
+
+    // Guarda monotônica de consumidor para generation fencing
+    let mut fencing_floors = BTreeMap::new();
+    assert_eq!(
+        evaluate_v04_intent_fencing_and_partition(&valid_intent_v04, &mut fencing_floors, false)
+            .expect("T-31: geração inicial 5 deve ser aceita"),
+        5
+    );
+
+    let mut gen_6 = valid_intent_v04.clone();
+    gen_6["fencing_guard"]["generation_epoch"] = json!(6);
+    gen_6["fencing_guard"]["fencing_token_id"] = json!("fence-token-res-ledger-transfer-01-gen-6");
+    assert_eq!(
+        evaluate_v04_intent_fencing_and_partition(&gen_6, &mut fencing_floors, false)
+            .expect("T-31: avanço monotônico para geração 6 deve ser aceito"),
+        6
+    );
+
+    // Rollback/geração obsoleta (5 < 6) deve falhar fechado
+    let err_stale_gen =
+        evaluate_v04_intent_fencing_and_partition(&valid_intent_v04, &mut fencing_floors, false)
+            .expect_err("T-31: geração obsoleta (5 < 6) deve falhar fechado");
+    assert!(err_stale_gen.contains("T-31"));
+
+    // Recurso de fencing divergente de k_idem.target_resource_id deve falhar fechado
+    let mut wrong_fence_res = gen_6.clone();
+    wrong_fence_res["fencing_guard"]["fencing_scope_resource_id"] = json!("res-other-account-99");
+    let err_wrong_res =
+        evaluate_v04_intent_fencing_and_partition(&wrong_fence_res, &mut fencing_floors, false)
+            .expect_err("T-31: divergência de recurso de fencing deve falhar fechado");
+    assert!(err_wrong_res.contains("T-31"));
+
+    // =========================================================================
+    // T-33 — Partição de Rede v0.4 (AOS-IDENTITY-BINDING-001 + AOS-INTENT-001):
+    // revogação inalcançável/defasada -> FAIL_CLOSED_HOLD; ambiguidade de
+    // partição -> HOLD_UNCONFIRMED; revalidação de fencing pós-cicatrização.
+    // =========================================================================
+    let mut missing_part_policy = valid_id_v04.clone();
+    missing_part_policy
+        .as_object_mut()
+        .unwrap()
+        .remove("partition_policy");
+    assert!(
+        validate_against_schema(
+            &identity_schema,
+            &identity_schema,
+            &missing_part_policy,
+            "$"
+        )
+        .is_err(),
+        "T-33: payload identidade v0.4 sem partition_policy deve falhar fechado"
+    );
+
+    let mut stale_rev_allowed = valid_id_v04.clone();
+    stale_rev_allowed["partition_policy"]["allow_stale_revocation_under_partition"] = json!(true);
+    assert!(
+        validate_against_schema(&identity_schema, &identity_schema, &stale_rev_allowed, "$")
+            .is_err(),
+        "T-33: allow_stale_revocation_under_partition=true deve falhar fechado"
+    );
+
+    let mut bypass_unreachable = valid_id_v04.clone();
+    bypass_unreachable["partition_policy"]["on_revocation_unreachable"] = json!("ALLOW_CACHED");
+    assert!(
+        validate_against_schema(&identity_schema, &identity_schema, &bypass_unreachable, "$")
+            .is_err(),
+        "T-33: on_revocation_unreachable diferente de FAIL_CLOSED_HOLD deve falhar fechado"
+    );
+
+    let mut zero_freshness = valid_id_v04.clone();
+    zero_freshness["partition_policy"]["revocation_freshness_max_age_ms"] = json!(0);
+    assert!(
+        validate_against_schema(&identity_schema, &identity_schema, &zero_freshness, "$").is_err(),
+        "T-33: revocation_freshness_max_age_ms=0 deve falhar fechado"
+    );
+
+    let mut missing_part_containment = valid_intent_v04.clone();
+    missing_part_containment
+        .as_object_mut()
+        .unwrap()
+        .remove("partition_containment");
+    assert!(
+        validate_against_schema(
+            &intent_schema,
+            &intent_schema,
+            &missing_part_containment,
+            "$"
+        )
+        .is_err(),
+        "T-33: payload intenção v0.4 sem partition_containment deve falhar fechado"
+    );
+
+    let mut promote_on_partition = valid_intent_v04.clone();
+    promote_on_partition["partition_containment"]["on_partition_ambiguity"] =
+        json!("PROMOTE_COMPLETED");
+    assert!(
+        validate_against_schema(&intent_schema, &intent_schema, &promote_on_partition, "$")
+            .is_err(),
+        "T-33: on_partition_ambiguity diferente de HOLD_UNCONFIRMED deve falhar fechado"
+    );
+
+    let mut blind_retry_on_partition = valid_intent_v04.clone();
+    blind_retry_on_partition["partition_containment"]["allow_blind_retry_on_partition"] =
+        json!(true);
+    assert!(
+        validate_against_schema(
+            &intent_schema,
+            &intent_schema,
+            &blind_retry_on_partition,
+            "$"
+        )
+        .is_err(),
+        "T-33: allow_blind_retry_on_partition=true deve falhar fechado"
+    );
+
+    let mut skip_heal_revalidation = valid_intent_v04.clone();
+    skip_heal_revalidation["partition_containment"]["require_fencing_revalidation_after_heal"] =
+        json!(false);
+    assert!(
+        validate_against_schema(&intent_schema, &intent_schema, &skip_heal_revalidation, "$")
+            .is_err(),
+        "T-33: require_fencing_revalidation_after_heal=false deve falhar fechado"
+    );
+
+    // Simulação determinística de partição de rede e cicatrização
+    let err_unreachable = evaluate_v04_identity_scope_and_partition(
+        &valid_id_v04,
+        "res-ledger-transfer-01",
+        3,
+        false,
+        100,
+    )
+    .expect_err("T-33: feed de revogação inalcançável deve produzir FAIL_CLOSED_HOLD");
+    assert!(err_unreachable.contains("FAIL_CLOSED_HOLD"));
+
+    let err_stale_age = evaluate_v04_identity_scope_and_partition(
+        &valid_id_v04,
+        "res-ledger-transfer-01",
+        3,
+        true,
+        30_001,
+    )
+    .expect_err("T-33: revogação acima de revocation_freshness_max_age_ms deve falhar fechado");
+    assert!(err_stale_age.contains("FAIL_CLOSED_HOLD"));
+
+    let err_stale_epoch = evaluate_v04_identity_scope_and_partition(
+        &valid_id_v04,
+        "res-ledger-transfer-01",
+        4,
+        true,
+        100,
+    )
+    .expect_err("T-33: binding_revocation_epoch defasada sob partição deve falhar fechado");
+    assert!(err_stale_epoch.contains("FAIL_CLOSED_HOLD"));
+
+    let err_partition_ambiguous =
+        evaluate_v04_intent_fencing_and_partition(&gen_6, &mut fencing_floors, true)
+            .expect_err("T-33: ambiguidade de partição deve reter em HOLD_UNCONFIRMED");
+    assert!(err_partition_ambiguous.contains("HOLD_UNCONFIRMED"));
+
+    // Pós-cicatrização: piso de fencing avança para 8; geração pré-partição (6) falha e 8 passa
+    fencing_floors.insert("res-ledger-transfer-01".to_string(), 8);
+    assert!(
+        evaluate_v04_intent_fencing_and_partition(&gen_6, &mut fencing_floors, false).is_err(),
+        "T-33: intenção pré-partição (gen=6) após cicatrização (piso=8) deve falhar fechado"
+    );
+    let mut post_heal_gen_8 = gen_6;
+    post_heal_gen_8["fencing_guard"]["generation_epoch"] = json!(8);
+    post_heal_gen_8["fencing_guard"]["fencing_token_id"] =
+        json!("fence-token-res-ledger-transfer-01-gen-8");
+    validate_against_schema(&intent_schema, &intent_schema, &post_heal_gen_8, "$")
+        .expect("T-33: intenção revalidada pós-partição deve satisfazer o schema v0.4");
+    assert_eq!(
+        evaluate_v04_intent_fencing_and_partition(&post_heal_gen_8, &mut fencing_floors, false)
+            .expect("T-33: intenção revalidada pós-cicatrização (gen=8) deve ser aceita"),
+        8
+    );
+}

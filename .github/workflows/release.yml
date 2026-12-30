@@ -233,7 +233,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: rafael-arkhe/arkhe/.github/workflows/reusable-release-publish.yml@d126e4112f60b4d3547841a8d139d3a1a42fb866
+    uses: rafael-arkhe/arkhe/.github/workflows/reusable-release-publish.yml@b81d54b9704c2bcbfa169b8b86dd71705b0b6a98
     with:
       artifact_pattern: "release-*"
       release_tag: ${{ github.ref_name }}

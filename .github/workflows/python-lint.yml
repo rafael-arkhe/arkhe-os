@@ -1,3 +1,8 @@
+# Contrato de paridade Rust fail-closed (aerial-fpv-labs <-> crates/arkhe-fpv-gate):
+# - A compilação de `arkhe-fpv-gate` e a execução diferencial completa com
+#   ARKHE_FPV_GATE_BIN + ARKHE_FPV_REQUIRE_RUST_PARITY=1 ficam consolidadas no job
+#   `fpv-rust-python-parity` de `.github/workflows/ci.yml`.
+# - Este workflow permanece estritamente Python-only/CPU-only para lint, format e testes rápidos.
 name: Python Lint & Format (Ruff)
 
 on:
@@ -96,7 +101,8 @@ jobs:
           ruff format --check aerial-fpv-labs
           uv run --frozen --no-sync --with pytest==9.2.0 python -m pytest \
             aerial-fpv-labs/tests/test_aerial_failsafe_sim.py \
-            aerial-fpv-labs/tests/test_fpv_pipeline_gates.py -v
+            aerial-fpv-labs/tests/test_fpv_pipeline_gates.py \
+            -k "not test_shared_differential_vectors_parity_with_arkhe_fpv_gate" -v
 
       - name: Run Juno & WSS read-only endpoint conformance suite
         run: uv run --frozen --no-sync --with pytest==9.2.0 python -m pytest tests/test_juno_wss_endpoint_conformance.py -v

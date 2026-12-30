@@ -6,7 +6,7 @@ use arkhe_runtime_client::{
 };
 use serde_json::{json, Value};
 
-use crate::rpc::{validate_submit_work_p9_tau, SubmitWorkArgs};
+use crate::rpc::{validate_submit_work_p9_tau, SubmitWorkArgs, TauEpistemicLabel};
 use crate::server::{McpServer, ValidatedAdapterManifest};
 
 /// Timeout padrão aplicado às chamadas HTTP para o `arkhe-runtime`.
@@ -204,23 +204,23 @@ impl RuntimeHttpClient {
         parsed: &SubmitWorkArgs,
         raw_args: &Value,
     ) -> Result<Value, String> {
-        validate_submit_work_p9_tau(parsed, raw_args, self.active_manifest_id())
+        let active_manifest_id = self.active_manifest_id();
+        let label = validate_submit_work_p9_tau(parsed, raw_args, active_manifest_id)
             .map_err(|err| err.to_string())?;
         parsed.validate_tau_discipline()?;
         let actor = self.sdk.default_actor();
         if let Some(proposed) = parsed.proposed_work.as_ref().filter(|v| v.is_object()) {
+            let mut forwarded = proposed.clone();
+            attach_epistemic_metadata(&mut forwarded, label, active_manifest_id);
             return self
                 .sdk
-                .submit_work_value_for_actor(actor, proposed)
+                .submit_work_value_for_actor(actor, &forwarded)
                 .await
                 .map_err(|e| format!("POST /v1/work falhou: {e}"));
         }
         if parsed.intent.is_some() {
             let mut forwarded = raw_args.clone();
-            if let Some(obj) = forwarded.as_object_mut() {
-                obj.remove("tau_epistemic_label");
-                obj.remove("adapter_manifest_id");
-            }
+            attach_epistemic_metadata(&mut forwarded, label, active_manifest_id);
             return self
                 .sdk
                 .submit_work_value_for_actor(actor, &forwarded)
@@ -253,15 +253,19 @@ impl RuntimeHttpClient {
             work.intent.intent_type = WorkIntentType::DraftDocument;
         }
         // Disciplina epistêmica τ / P10: nunca fabricar telemetria sintética (sobrescreve o
-        // default de ProposedWork::from_prompt com None quando o chamador omitir telemetry).
+        // default de ProposedWork::from_prompt com None quando o chamador omitir telemetry)
+        // e propaga explicitamente o selo τ validado junto do `adapter_manifest_id` ativo.
         work.telemetry = parsed.telemetry.clone();
         if let Some(record) = work.worker_record.as_mut() {
             record.confidence_bps = None;
-            record.uncertainty_note = Some(if work.telemetry.is_some() {
-                "tau=HIPÓTESE: telemetria declarada pelo chamador via arkhe-ai-mcp sem atestação criptográfica do host".to_string()
+            let telemetry_context = if work.telemetry.is_some() {
+                "telemetria declarada pelo chamador via arkhe-ai-mcp sem atestação criptográfica do host"
             } else {
-                "tau=INCONCLUSIVO: telemetria de host ausente; proposta submetida via arkhe-ai-mcp sem síntese de métricas".to_string()
-            });
+                "telemetria de host ausente; proposta submetida via arkhe-ai-mcp sem síntese de métricas"
+            };
+            record.uncertainty_note = Some(format!(
+                "tau={label}; adapter_manifest_id={active_manifest_id}; {telemetry_context}"
+            ));
         }
 
         let work_value = serde_json::to_value(&work)
@@ -348,6 +352,23 @@ impl RuntimeHttpClient {
                 "error": format!("falha ao consultar GET /v1/acal/snapshot no arkhe-runtime: {err}"),
             })),
         }
+    }
+}
+
+fn attach_epistemic_metadata(
+    payload: &mut Value,
+    label: TauEpistemicLabel,
+    active_manifest_id: &str,
+) {
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert(
+            "tau_epistemic_label".to_string(),
+            Value::String(label.as_str().to_string()),
+        );
+        obj.insert(
+            "adapter_manifest_id".to_string(),
+            Value::String(active_manifest_id.to_string()),
+        );
     }
 }
 

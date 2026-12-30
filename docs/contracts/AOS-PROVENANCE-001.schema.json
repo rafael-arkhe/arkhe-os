@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json",
+  "title": "AOS-PROVENANCE-001 — Contrato de Proveniência, Encadeamento de Hash e Verificação Independente (UCF-M15)",
+  "description": "Contrato de fronteira fechado (JSON Schema Draft 2020-12) para o módulo UCF-M15. Formaliza a cadeia criptográfica de proveniência sob AOS-EFFECT-HASH-1, integridade de WAL/checkpoint externo e separação estrita entre executor e verificador independente (UCF-I04, UCF-I15, UCF-I16), compondo por referência imutável com AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001.",
+  "x-aos-contract": {
+    "contract_id": "AOS-PROVENANCE-001",
+    "version": "0.1.0",
+    "ucf_modules": [
+      "UCF-M15"
+    ],
+    "epistemic_status": "SPECIFIED",
+    "invariants": [
+      "UCF-I04",
+      "UCF-I15",
+      "UCF-I16"
+    ],
+    "boundary_rule": "Proveniência exige encadeamento AOS-EFFECT-HASH-1 íntegro, rejeição fail-closed de fork/corrupção no WAL e proibição de autoverificação (verifier_identity != executor_identity).",
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "risk_classification": "https://arkhe.computer/schemas/aos/v1/AOS-UCF-RISK-CLASSIFICATION-v0.1.schema.json",
+      "event": "https://arkhe.computer/schemas/aos/v1/AOS-EVENT-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "provenance_record_id",
+    "hash_chain_profile",
+    "previous_record_digest",
+    "current_record_digest",
+    "external_checkpoint_digest",
+    "executor_identity_ref",
+    "independent_verifier_identity_ref",
+    "self_verification_allowed",
+    "fail_closed_on_fork_or_wal_corruption",
+    "wal_tail_truncation_audit_required",
+    "risk_tier",
+    "recorded_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "aos.ucf.provenance.v0.1",
+      "description": "Versão fechada do contrato de proveniência AOS-PROVENANCE-001."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "AOS-PROVENANCE-001",
+      "description": "Identificador normativo do contrato de fronteira UCF-M15."
+    },
+    "provenance_record_id": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identificador único do registro de proveniência no WormGraph."
+    },
+    "hash_chain_profile": {
+      "type": "string",
+      "const": "AOS-EFFECT-HASH-1",
+      "description": "Perfil canônico obrigatório de encadeamento de registros."
+    },
+    "previous_record_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico do registro anterior na cadeia imutável."
+    },
+    "current_record_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest criptográfico calculado para o registro atual."
+    },
+    "external_checkpoint_digest": {
+      "$ref": "#/$defs/PrefixedDigest",
+      "description": "Digest do checkpoint externo assinado (âncora monotônica/TPM) para detecção de fork."
+    },
+    "executor_identity_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identidade do executor (ATK-M06) que despachou a operação."
+    },
+    "independent_verifier_identity_ref": {
+      "$ref": "#/$defs/NonEmptyString",
+      "description": "Identidade do verificador independente (ATK-M08), estritamente distinta de executor_identity_ref."
+    },
+    "self_verification_allowed": {
+      "type": "boolean",
+      "const": false,
+      "description": "Invariante UCF-I04: autoverificação (verifier_identity == executor_identity) é proibida."
+    },
+    "fail_closed_on_fork_or_wal_corruption": {
+      "type": "boolean",
+      "const": true,
+      "description": "Invariante UCF-I15/I16: corrupção no meio do WAL ou divergência de checkpoint aciona CONTAINMENT/HALTED."
+    },
+    "wal_tail_truncation_audit_required": {
+      "type": "boolean",
+      "const": true,
+      "description": "Exige emissão auditável de evento WalTailTruncated em truncamento parcial de cauda após crash (CT-015)."
+    },
+    "risk_tier": {
+      "type": "string",
+      "enum": [
+        "R1",
+        "R2",
+        "R3",
+        "R4"
+      ],
+      "description": "Classe de risco derivada por AOS-UCF-RISK-CLASSIFICATION-v0.1."
+    },
+    "recorded_at_utc": {
+      "$ref": "#/$defs/UtcTimestamp",
+      "description": "Instante UTC de registro da proveniência."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableCoreContractRefs",
+      "description": "Referências imutáveis por $id aos contratos centrais AOS-AUTH-001, AOS-EFFECT-001 e AOS-RECOVERY-001."
+    }
+  },
+  "$defs": {
+    "NonEmptyString": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": ".*\\S.*"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "UtcTimestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+    },
+    "ImmutableCoreContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Referências imutáveis por $id aos contratos centrais de Arkhe-OS.",
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        }
+      }
+    }
+  }
+}

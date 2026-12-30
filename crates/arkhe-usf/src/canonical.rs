@@ -2028,19 +2028,17 @@ fn decode_cbor_value(
 }
 
 // =============================================================================
-// AOS-JSON-C14N-1 — Perfil Canônico JSON Estrito, Unicode Pinado e Preimage
-// (`AOS-UCF-ADAPTER-MANIFEST-CANONICALIZATION-SPEC-v0.1` + `ADR-AOS-C14N-001`)
+// AOS-JSON-C14N-1 — Perfil Canônico JSON Estrito, Unicode 18.0.0 Pinado e Preimage
+// (`AOS-UCF-ADAPTER-MANIFEST-CANONICALIZATION-SPEC-v0.1`)
 // =============================================================================
 
 /// Identificador normativo do perfil JSON canônico (`AOS-JSON-C14N-1`).
 pub const AOS_JSON_C14N_1_PROFILE_ID: &str = "AOS-JSON-C14N-1";
-/// Identificador do ADR que reconcilia `C14N-B01` para versão Unicode pinada comum.
-pub const AOS_JSON_C14N_1_ADR_ID: &str = "ADR-AOS-C14N-001";
 /// Versão Unicode embutida e pinada no crate Rust `unicode-normalization = "=0.1.26"`.
 pub const AOS_JSON_C14N_1_RUST_UNICODE_VERSION: (u8, u8, u8) = (18, 0, 0);
-/// Versão Unicode comum pinada via `ADR-AOS-C14N-001` para paridade Rust + Python (`unicodedata`).
-pub const AOS_JSON_C14N_1_COMMON_UNICODE_VERSION: &str = "15.0.0";
-/// Versão textual original da especificação `C14N-B01` antes da emenda contratual.
+/// Versão Unicode comum pinada para paridade estrita Rust + Python (tabela UCD 18.0.0).
+pub const AOS_JSON_C14N_1_COMMON_UNICODE_VERSION: &str = "18.0.0";
+/// Versão normativa da especificação `C14N-B01`.
 pub const AOS_JSON_C14N_1_SPEC_UNICODE_VERSION: &str = "18.0.0";
 /// Domínio criptográfico do digest determinístico da tabela Unicode NFC.
 pub const AOS_JSON_C14N_1_NFC_TABLE_DOMAIN: &[u8] = b"ARKHE/AOS-JSON-C14N-1/NFC-TABLE/v1";
@@ -2187,9 +2185,14 @@ pub fn validate_aos_json_c14n_1_profile(
     };
 
     check_str("/profile_id", AOS_JSON_C14N_1_PROFILE_ID)?;
-    check_str("/adr/adr_id", AOS_JSON_C14N_1_ADR_ID)?;
+    if profile.pointer("/adr").is_some() {
+        return Err(AosJsonC14nError::ProfileContractMismatch {
+            detail: "bloco legado '/adr' (emenda Unicode 15.0.0) não é permitido sob paridade estrita Unicode 18.0.0"
+                .to_string(),
+        });
+    }
     check_str(
-        "/adr/original_spec_unicode_version",
+        "/unicode_policy/pinned_version",
         AOS_JSON_C14N_1_SPEC_UNICODE_VERSION,
     )?;
     check_str("/unicode_policy/normalization_form", "NFC")?;
@@ -2202,6 +2205,29 @@ pub fn validate_aos_json_c14n_1_profile(
         "unicode-normalization",
     )?;
     check_str("/unicode_policy/rust_library/pinned_version", "=0.1.26")?;
+    check_str(
+        "/unicode_policy/python_library/embedded_unicode_version",
+        AOS_JSON_C14N_1_COMMON_UNICODE_VERSION,
+    )?;
+    let python_table_sha256 = profile
+        .pointer("/unicode_policy/python_library/ucd_nfc_table_sha256")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AosJsonC14nError::ProfileContractMismatch {
+            detail:
+                "campo obrigatório '/unicode_policy/python_library/ucd_nfc_table_sha256' ausente"
+                    .to_string(),
+        })?;
+    if python_table_sha256.len() != 64
+        || !python_table_sha256
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(AosJsonC14nError::ProfileContractMismatch {
+            detail: format!(
+                "campo '/unicode_policy/python_library/ucd_nfc_table_sha256' inválido: '{python_table_sha256}'"
+            ),
+        });
+    }
 
     let declared_common = profile
         .pointer("/unicode_version")
@@ -2257,6 +2283,28 @@ pub fn validate_aos_json_c14n_1_profile(
         return Err(AosJsonC14nError::ProfileContractMismatch {
             detail: format!(
                 "non_nfc_scalar_count divergente: esperado {computed_count}, obtido {declared_count}"
+            ),
+        });
+    }
+
+    let b12_status = profile
+        .pointer("/blockers_status/C14N-B12/status")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AosJsonC14nError::ProfileContractMismatch {
+            detail: "campo '/blockers_status/C14N-B12/status' ausente".to_string(),
+        })?;
+    let fixture_gen = profile
+        .pointer("/epistemic_state/fixture_generation")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AosJsonC14nError::ProfileContractMismatch {
+            detail: "campo '/epistemic_state/fixture_generation' ausente".to_string(),
+        })?;
+    let b12_unlocked = b12_status.contains("UNLOCKED") || b12_status.contains("AUTHORIZED");
+    let fixture_authorized = fixture_gen == "AUTHORIZED";
+    if b12_unlocked != fixture_authorized {
+        return Err(AosJsonC14nError::ProfileContractMismatch {
+            detail: format!(
+                "contradição epistêmica entre blockers_status.C14N-B12.status ('{b12_status}') e epistemic_state.fixture_generation ('{fixture_gen}')"
             ),
         });
     }

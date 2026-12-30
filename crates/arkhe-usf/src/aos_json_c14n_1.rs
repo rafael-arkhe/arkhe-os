@@ -871,9 +871,66 @@ pub fn validate_aos_json_c14n_1_profile_contract(raw: &str) -> Result<Value, Aos
         Ok(())
     };
     check_str("/profile_id", AOS_JSON_C14N_1_PROFILE_ID)?;
+    if doc.pointer("/adr").is_some() {
+        return Err(AosJsonC14nError::ContractValidationFailure {
+            detail: "bloco legado '/adr' (emenda Unicode 15.0.0) não é permitido sob paridade estrita Unicode 18.0.0"
+                .to_string(),
+        });
+    }
+    check_str("/unicode_version", "18.0.0")?;
     check_str("/unicode_policy/pinned_version", "18.0.0")?;
     check_str("/unicode_policy/normalization_form", "NFC")?;
     check_str("/unicode_policy/rejection_code", "REJECTED_NON_NFC_STRING")?;
+
+    let req_str = |ptr: &str| -> Result<&str, AosJsonC14nError> {
+        doc.pointer(ptr).and_then(Value::as_str).ok_or_else(|| {
+            AosJsonC14nError::ContractValidationFailure {
+                detail: format!("campo obrigatório '{ptr}' ausente ou não string"),
+            }
+        })
+    };
+
+    let pinned_ver = req_str("/unicode_policy/pinned_version")?;
+    let top_unicode_ver = req_str("/unicode_version")?;
+    let rust_lib_embedded = req_str("/unicode_policy/rust_library/embedded_unicode_version")?;
+    let python_lib_embedded = req_str("/unicode_policy/python_library/embedded_unicode_version")?;
+
+    if top_unicode_ver != pinned_ver
+        || rust_lib_embedded != pinned_ver
+        || python_lib_embedded != pinned_ver
+    {
+        return Err(AosJsonC14nError::ContractValidationFailure {
+            detail: format!(
+                "divergência de versão Unicode 18.0.0: unicode_version='{top_unicode_ver}', pinned_version='{pinned_ver}', rust_library='{rust_lib_embedded}', python_library='{python_lib_embedded}'"
+            ),
+        });
+    }
+
+    let b01_status = req_str("/blockers_status/C14N-B01/status")?;
+    if b01_status != "CLOSED_VERIFIED" {
+        return Err(AosJsonC14nError::ContractValidationFailure {
+            detail: format!(
+                "blockers_status.C14N-B01.status divergente sob paridade estrita Unicode 18.0.0: esperado 'CLOSED_VERIFIED', recebido '{b01_status}'"
+            ),
+        });
+    }
+
+    let b12_status = req_str("/blockers_status/C14N-B12/status")?;
+    let fixture_generation = req_str("/epistemic_state/fixture_generation")?;
+    let freeze_state = req_str("/epistemic_state/freeze")?;
+
+    let b12_unlocked = b12_status.contains("UNLOCKED") || b12_status.contains("AUTHORIZED");
+    let fixture_authorized = fixture_generation == "AUTHORIZED";
+    if b12_unlocked != fixture_authorized
+        || (fixture_generation == "NOT_AUTHORIZED"
+            && (!b12_status.starts_with("BLOCKED_") || freeze_state != "NOT_AUTHORIZED"))
+    {
+        return Err(AosJsonC14nError::ContractValidationFailure {
+            detail: format!(
+                "contradição fail-closed: blockers_status.C14N-B12.status='{b12_status}' diverge de epistemic_state.fixture_generation='{fixture_generation}' / freeze='{freeze_state}'"
+            ),
+        });
+    }
     check_str(
         "/signature_preimage_framing/domain_ascii",
         AOS_UCF_ADAPTER_MANIFEST_DOMAIN,

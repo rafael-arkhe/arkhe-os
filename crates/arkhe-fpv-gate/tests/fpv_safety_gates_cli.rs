@@ -1206,4 +1206,23 @@ fn stage6_elrs_duplicate_and_case_colliding_keys_rejected() {
     let (code, _, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, &unknown_field);
     assert_eq!(code, 1);
     assert!(stderr.contains("ELRS_STRICT_PARSE_ERROR"));
+
+    // Piso ELRS >= 3.x: 2.x <-> 2.x deve falhar mesmo com tx_major == rx_major.
+    let elrs_2x = VALID_ELRS_PROFILE_JSON
+        .replace("\"tx_version\": \"3.4.3\"", "\"tx_version\": \"2.5.1\"")
+        .replace("\"rx_version\": \"3.3.2\"", "\"rx_version\": \"2.5.2\"");
+    let (code, stdout, stderr) = run_audit_flight_cli(VALID_5INCH_6S_DIFF_ALL, &elrs_2x);
+    assert_eq!(code, 2, "ELRS 2.x <-> 2.x deve reprovar; stderr={stderr}");
+    let report: arkhe_fpv_gate::FlightConfigAuditResult =
+        serde_json::from_str(&stdout).expect("JSON válido");
+    assert!(!report.passed);
+    assert!(!report.elrs_summary.major_version_match);
+    assert!(
+        report
+            .failed_rule_ids
+            .iter()
+            .any(|id| id == "ELRS_MAJOR_VERSION_MATCH"),
+        "esperado ELRS_MAJOR_VERSION_MATCH para ELRS 2.x; obtido {:?}",
+        report.failed_rule_ids
+    );
 }

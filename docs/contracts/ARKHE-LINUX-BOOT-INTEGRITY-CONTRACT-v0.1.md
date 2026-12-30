@@ -7,6 +7,7 @@
 > - **Sistema:** `ARKHE-LINUX`
 > - **Domínio:** `Boot Integrity, Verified Boot, Measured Boot and Recovery`
 > - **Matriz Estruturada Associada:** `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`
+> - **Manifesto de Integridade de Referência (RIM) Associado:** `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md` (`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`)
 > - **Versão:** `v0.1.0 · Normative Draft`
 > - **Repositório Canônico:** `rafael-arkhe/arkhe-os`
 > - **Substrato Oficial (`§2.4`):** `ARKHE-OS / LINUX-KERNEL-SUBSTRATE` (`seL4` permanece apenas referência de pesquisa futura em `AOS-MICROKERNEL`, fora do escopo `v0.1`)
@@ -163,8 +164,8 @@ A cadeia lógica de inicialização proposta para o `ARKHE-LINUX` organiza a tra
 ```text
 UEFI Firmware
   -> First-Stage Bootloader (shim)
-  -> Second-Stage Bootloader
-  -> Signed Unified Kernel Image
+  -> Second-Stage Bootloader (boot manager)
+  -> Signed Unified Kernel Image (systemd-stub + kernel + initramfs + cmdline + metadados)
   -> Linux Kernel
   -> Initramfs
   -> Root Filesystem
@@ -174,9 +175,9 @@ UEFI Firmware
 | Elo | Componente da Cadeia | Papel Normativo na Cadeia | Estado Atual |
 | --- | --- | --- | --- |
 | 1 | `UEFI Firmware` | Raiz de firmware da plataforma; valida o primeiro estágio contra variáveis UEFI (`PK`, `KEK`, `db`, `dbx`) e inicia medições iniciais no TPM. | `HOMOLOGATION=NOT_ESTABLISHED` |
-| 2 | `First-Stage Bootloader (shim)` | Carregador de primeiro estágio assinado de modo compatível com a política UEFI da plataforma, delegando verificação controlada ao segundo estágio. | `BOOT_CHAIN=NOT_IMPLEMENTED` |
-| 3 | `Second-Stage Bootloader` | Carregador de segundo estágio responsável por selecionar e verificar a *Unified Kernel Image* assinada ou a imagem de recuperação. | `BOOT_CHAIN=NOT_IMPLEMENTED` |
-| 4 | `Signed Unified Kernel Image` | Artefato PE/COFF unificado e assinado por `ARKHE-BOOT-SIGNING-KEY` contendo kernel, `initramfs`, `cmdline` e metadados imutáveis. | `UKI_PROFILE=PROPOSED` |
+| 2 | `First-Stage Bootloader (shim)` | Carregador de primeiro estágio assinado de modo compatível com a política UEFI da plataforma, delegando verificação controlada ao segundo estágio (`boot manager`). | `BOOT_CHAIN=NOT_IMPLEMENTED` |
+| 3 | `Second-Stage Bootloader` | Carregador de segundo estágio (`boot manager`) responsável por selecionar e verificar a *Unified Kernel Image* assinada ou a imagem de recuperação. | `BOOT_CHAIN=NOT_IMPLEMENTED` |
+| 4 | `Signed Unified Kernel Image` | Artefato PE/COFF unificado e assinado por `ARKHE-BOOT-SIGNING-KEY` contendo `systemd-stub`, kernel, `initramfs`, `cmdline` e metadados imutáveis. | `UKI_PROFILE=PROPOSED` |
 | 5 | `Linux Kernel` | Núcleo carregado exclusivamente a partir da UKI verificada, executando sob `lockdown` e verificação obrigatória de módulos assinados. | `KERNEL_CONFIG=NOT_GENERATED` |
 | 6 | `Initramfs` | Espaço inicial de usuário embutido na UKI assinada, responsável por validar e montar o sistema de arquivos raiz sem entradas mutáveis não autenticadas. | `UKI_PROFILE=PROPOSED` |
 | 7 | `Root Filesystem` | Sistema de arquivos raiz verificado por integridade (ex.: `dm-verity`/hashes autenticados em perfil futuro) antes de liberar a execução de serviços. | `BOOT_CHAIN=NOT_IMPLEMENTED` |
@@ -266,7 +267,7 @@ Em paridade com `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`, os 
 
 A seção de **UKI Integrity** exige que cada *Unified Kernel Image* seja construída e verificada como uma unidade criptográfica indivisível:
 
-- **Unificação Atômica:** a UKI encapsula em um único binário PE/COFF assinado: o **Linux Kernel**, o **`initramfs`**, a linha de comando de boot (**`cmdline`**) e os **metadados** de identificação, versão e política do sistema.
+- **Unificação Atômica:** a UKI encapsula em um único binário PE/COFF assinado: o **`systemd-stub`**, o **Linux Kernel**, o **`initramfs`**, a linha de comando de boot (**`cmdline`**) e os **metadados** de identificação, versão e política do sistema.
 - **Imutabilidade de Parâmetros:** parâmetros de kernel (`cmdline`) não podem ser editados livremente em tempo de boot sem invalidar a assinatura da UKI ou forçar transição para estado não verificado (`INDETERMINATE` / `REJECTED`).
 - **Verificação Única e Completa:** a assinatura cobrindo toda a UKI (por `ARKHE-BOOT-SIGNING-KEY` no boot normal ou `ARKHE-RECOVERY-SIGNING-KEY` no modo de recuperação) deve ser validada antes da transferência de controle ao kernel.
 
@@ -293,7 +294,7 @@ A seção de **Attestation Protocol** especifica o fluxo normativo mínimo de at
 1. **Desafio Anti-Replay (`nonce`):** o verificador remoto gera um `nonce` criptograficamente imprevisível e de uso único por sessão de atestação.
 2. **Emissão do `Quote` Assinado pela `AK`:** o nó atestado solicita ao TPM um `Quote` cobrindo os registradores PCR definidos pelo perfil aplicável e vinculando o `nonce` recebido no campo de dados qualificadores, assinado pela `AK` (`ARKHE-ATTESTATION-AK`).
 3. **Envio de Evidências Completas:** o nó transmite o `Quote`, o `Event Log` em `SHA-256`, a cadeia de certificação da `AK` e os metadados de boot exigidos pelo modelo de evidência.
-4. **Verificação Independente e *Fail-Closed*:** o verificador remoto valida a assinatura da `AK`, confere a correspondência exata do `nonce` (bloqueando *replay*), reconstrói os valores esperados a partir do `Event Log` e compara contra o manifesto de referência. Qualquer divergência, ausência de `nonce` ou falha de assinatura resulta em `REJECTED` ou `INDETERMINATE`.
+4. **Verificação Independente e *Fail-Closed*:** o verificador remoto valida a assinatura da `AK`, confere a correspondência exata do `nonce` (bloqueando *replay*), reconstrói os valores esperados a partir do `Event Log` e compara contra o manifesto de integridade de referência (`docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md`). Qualquer divergência, ausência de `nonce` ou falha de assinatura resulta em `REJECTED` ou `INDETERMINATE`.
 
 ### 5.7 Anti-Rollback Monotônico (`SVN` e `ANTI_ROLLBACK=PLATFORM_DEPENDENT`)
 
@@ -531,10 +532,10 @@ Toda avaliação, auditoria ou veredito de integridade de boot do `ARKHE-LINUX` 
 
 ## 12. Próximo Documento Recomendado e Veredito Final
 
-- **Próximo Documento Recomendado:** **`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`** — formalizará os manifestos de integridade de referência, valores esperados verificáveis e vinculação ao futuro perfil `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1`, preservando todas as travas de não-autorização até o encerramento formal dos bloqueios `AL-BOOT-B01..AL-BOOT-B12`, `Bloqueio #1`–`Bloqueio #4` e `LBI-B01..LBI-B08`.
+- **Manifesto de Integridade de Referência (RIM) Publicado em Rascunho Normativo:** **`ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1`** (`docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md`) — formaliza a estrutura do RIM para replay determinístico de `Event Log` TPM 2.0 `SHA-256` e verificação de `Quote` com `nonce` de desafio e `AK`, vinculado ao futuro perfil `ARKHE-BOOT-PCR-PROFILE-x86_64-v0.1` (`PCR_PROFILE=NOT_SPECIFIED`), preservando todas as travas de não-autorização até o encerramento formal dos bloqueios `AL-BOOT-B01..AL-BOOT-B12`, `Bloqueio #1`–`Bloqueio #4` e `LBI-B01..LBI-B08`.
 - **Documento:** `ARKHE-LINUX-BOOT-INTEGRITY-CONTRACT-v0.1` (`Normative Security Contract`)
 - **Sistema / Domínio:** `ARKHE-LINUX` — `Boot Integrity, Verified Boot, Measured Boot and Recovery`
 - **Travas de Status Vigentes:** `CONTRACT=SPECIFIED_DRAFT`, `KERNEL_BASELINE=NOT_FROZEN`, `BOOT_CHAIN=NOT_IMPLEMENTED`, `UKI_PROFILE=PROPOSED`, `KEY_HIERARCHY=SPECIFIED_DRAFT`, `KEY_CEREMONY=NOT_EXECUTED`, `TRUST_ANCHORS=NOT_SELECTED`, `TPM_PROFILE=NOT_FROZEN`, `PCR_PROFILE=NOT_SPECIFIED`, `ATTESTATION=NOT_IMPLEMENTED`, `ANTI_ROLLBACK=PLATFORM_DEPENDENT`, `RECOVERY=NOT_IMPLEMENTED`, `TESTS=NOT_RUN`, `HOMOLOGATION=NOT_ESTABLISHED`, `KERNEL_CONFIG=NOT_GENERATED`, `PRODUCTION_CONFIG=NOT_GENERATED`, `ISO=NOT_GENERATED`, `INSTALLER=NOT_GENERATED`, `KERNEL_CUSTOMIZATION=NOT_AUTHORIZED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `FREEZE=NOT_AUTHORIZED`.
 - **Critérios de Aceitação:** `BOOT-AT-001..BOOT-AT-018` (`NOT_RUN`).
 - **Bloqueios da Fase de Boot:** `AL-BOOT-B01..AL-BOOT-B12` (`BLOCKED`), `Bloqueio #1`–`Bloqueio #4` (`BLOCKED`) e `LBI-B01..LBI-B08` (`BLOCKED`).
-- **Guarda Consumidora (*Fail-Closed*):** qualquer remoção, truncamento, quebra de trava epistêmica, introdução de dependência de `P8 AGI.go` em `ARKHE-RECOVERY`, artefato proibido (`.config`, `.iso`, instalador) ou deriva de paridade entre este documento, `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`, `docs/contracts/AOS-HW-001.schema.json`, `docs/contracts/AOS-BOOT-001.schema.json`, `docs/contracts/AOS-RECOVERY-001.schema.json` e `packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service` falha imediatamente em `tests/test_arkhe_linux_boot_integrity_contract.py`.
+- **Guarda Consumidora (*Fail-Closed*):** qualquer remoção, truncamento, quebra de trava epistêmica, introdução de dependência de `P8 AGI.go` em `ARKHE-RECOVERY`, artefato proibido (`.config`, `.iso`, instalador) ou deriva de paridade entre este documento, `docs/contracts/ARKHE-LINUX-BOOT-REFERENCE-INTEGRITY-MANIFEST-v0.1.md`, `docs/contracts/arkhe-linux-hardware-boot-matrix-v0.1.json`, `docs/contracts/AOS-HW-001.schema.json`, `docs/contracts/AOS-BOOT-001.schema.json`, `docs/contracts/AOS-RECOVERY-001.schema.json` e `packaging/arkhe-os/etc/systemd/system/arkhe-boot-verify.service` falha imediatamente em `tests/test_arkhe_linux_boot_integrity_contract.py` e `tests/test_arkhe_linux_boot_rim_contract.py`.

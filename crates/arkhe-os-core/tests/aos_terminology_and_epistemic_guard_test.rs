@@ -3802,6 +3802,215 @@ fn test_agi_go_resource_governance_001_budget_conservation() {
     );
 }
 
+const EXPECTED_ARKHEIPC_117B_LEN: usize = 117;
+const EXPECTED_ARKHEIPC_117B_HEADER_LEN: usize = 52;
+const EXPECTED_ARKHEIPC_117B_PAYLOAD_LEN: usize = 65;
+const EXPECTED_ARKHEIPC_117B_SHA256: &str =
+    "9a71b5b36c7747a71a2328acabfdc59018970531e67aff973e868cf2435adbdd";
+const EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256: &str =
+    "01d36028e4e1668b49470b86ac91a6323527501c6e88c7ddddec2e53ea93ae4d";
+
+const EXPECTED_ARKHE_CBOR_C14N_1_289B_LEN: usize = 289;
+const EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256: &str =
+    "644ca4e8f0b91efa53e2f14f89a414f4e327eef6707f6b775fb04526aea53015";
+
+const EXPECTED_EXISTING_UCD_18_TABLE_SHA256: &str =
+    "110134b26873862fa06f6996bf3e7d6bd57211825128ff80b046c24b451ffea9";
+
+fn verify_polyglot_golden_vector_entry(
+    entry: &Value,
+    expected_len: usize,
+    expected_sha256: &str,
+    label: &str,
+) -> Result<Vec<u8>, String> {
+    let declared_len = entry["byte_length"]
+        .as_u64()
+        .ok_or_else(|| format!("{label}: byte_length ausente ou inválido"))?;
+    if declared_len != expected_len as u64 {
+        return Err(format!(
+            "{label}: byte_length divergente (esperado {expected_len}, declarado {declared_len})"
+        ));
+    }
+
+    let raw_hex = entry["raw_hex"]
+        .as_str()
+        .ok_or_else(|| format!("{label}: raw_hex ausente"))?;
+    let raw = hex::decode(raw_hex).map_err(|err| format!("{label}: raw_hex inválido: {err}"))?;
+    if raw.len() != expected_len {
+        return Err(format!(
+            "{label}: tamanho real de raw_hex ({}) difere do esperado ({expected_len})",
+            raw.len()
+        ));
+    }
+
+    let declared_sha256 = entry["sha256"]
+        .as_str()
+        .ok_or_else(|| format!("{label}: sha256 ausente"))?;
+    let actual_sha256 = sha256_hex_bytes(&raw);
+    if declared_sha256 != expected_sha256 || actual_sha256 != expected_sha256 {
+        return Err(format!(
+            "{label}: digest SHA-256 divergente (esperado={expected_sha256}, declarado={declared_sha256}, computado={actual_sha256})"
+        ));
+    }
+
+    Ok(raw)
+}
+
+/// Guarda fail-closed da etapa inicial de `ADR-ARKHE-POLYGLOT-C14N-001`:
+/// impõe a presença do ADR, o reuso sem duplicação da tabela UCD 18.0.0 existente,
+/// o diferimento explícito de `CBOR-N001..N011` e `PL-NEG-001..016` para o PR #2,
+/// e a integridade SHA-256 dos 2 golden vectors de referência (`117B ARKHEIPC` e
+/// `289B ARKHE-CBOR-C14N-1`).
+#[test]
+fn test_adr_arkhe_polyglot_c14n_001_golden_vectors_sha256_guard() {
+    let root = repo_root();
+
+    // 1. Verificar presença e marcadores normativos do ADR.
+    let adr_path = root.join("docs/contracts/ADR-ARKHE-POLYGLOT-C14N-001.md");
+    let adr_content = fs::read_to_string(&adr_path).unwrap_or_else(|err| {
+        panic!(
+            "ADR obrigatório ausente ou ilegível em {}: {err}",
+            adr_path.display()
+        )
+    });
+    for required_marker in [
+        "ADR-ARKHE-POLYGLOT-C14N-001",
+        "AOS-CBOR-C14N-1",
+        "ARKHE-CBOR-C14N-1",
+        "ARKHEIPC",
+        "18.0.0",
+        "REJECT_NON_NFC_NEVER_AUTO_NORMALIZE",
+        "docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json",
+        EXPECTED_EXISTING_UCD_18_TABLE_SHA256,
+        "CBOR-N001..N011",
+        "PL-NEG-001..016",
+        "DEFERRED_TO_PR_2",
+        "FREEZE_NOT_AUTHORIZED",
+        EXPECTED_ARKHEIPC_117B_SHA256,
+        EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256,
+    ] {
+        assert!(
+            adr_content.contains(required_marker),
+            "ADR-ARKHE-POLYGLOT-C14N-001.md deve declarar `{required_marker}`"
+        );
+    }
+
+    // 2. Verificar que nenhuma nova tabela UCD foi introduzida e que o SSOT existente permanece intacto.
+    let ucd_table_bytes =
+        fs::read(root.join("docs/contracts/AOS-JSON-C14N-1-UCD-18.0.0-NFC-TABLE.json"))
+            .expect("tabela UCD 18.0.0 existente deve permanecer presente");
+    assert_eq!(
+        sha256_hex_bytes(&ucd_table_bytes),
+        EXPECTED_EXISTING_UCD_18_TABLE_SHA256,
+        "digest SHA-256 da tabela UCD 18.0.0 existente não pode divergir"
+    );
+
+    // 3. Ler catálogo dos 2 golden vectors de referência e validar metadados.
+    let vectors_path =
+        root.join("docs/contracts/vectors/arkhe-polyglot-c14n-001-golden-vectors.json");
+    let vectors_doc: Value =
+        serde_json::from_slice(&fs::read(&vectors_path).unwrap_or_else(|err| {
+            panic!(
+                "catálogo de golden vectors ausente em {}: {err}",
+                vectors_path.display()
+            )
+        }))
+        .expect("arkhe-polyglot-c14n-001-golden-vectors.json deve ser JSON válido");
+
+    assert_eq!(
+        vectors_doc["adr_id"].as_str(),
+        Some("ADR-ARKHE-POLYGLOT-C14N-001")
+    );
+    assert_eq!(
+        vectors_doc["unicode_nfc_ssot"]["new_ucd_table_introduced"].as_bool(),
+        Some(false),
+        "etapa inicial não pode introduzir nova tabela UCD"
+    );
+    assert_eq!(
+        vectors_doc["unicode_nfc_ssot"]["ucd_table_sha256"].as_str(),
+        Some(EXPECTED_EXISTING_UCD_18_TABLE_SHA256)
+    );
+    assert_eq!(
+        vectors_doc["deferred_to_pr_2"]["cbor_negative_vectors"].as_str(),
+        Some("CBOR-N001..N011")
+    );
+    assert_eq!(
+        vectors_doc["deferred_to_pr_2"]["polyglot_negative_suite"].as_str(),
+        Some("PL-NEG-001..016")
+    );
+
+    let golden_map = vectors_doc["golden_vectors"]
+        .as_object()
+        .expect("golden_vectors deve ser objeto");
+    assert_eq!(
+        golden_map.len(),
+        2,
+        "etapa inicial deve conter exatamente os 2 golden vectors de referência (117B ARKHEIPC e 289B ARKHE-CBOR-C14N-1)"
+    );
+
+    // 4. Validar golden vector #1: 117B ARKHEIPC (tamanho, SHA-256 total e integridade do cabeçalho/payload).
+    let ipc_entry = &vectors_doc["golden_vectors"]["arkheipc_117b"];
+    let ipc_raw = verify_polyglot_golden_vector_entry(
+        ipc_entry,
+        EXPECTED_ARKHEIPC_117B_LEN,
+        EXPECTED_ARKHEIPC_117B_SHA256,
+        "arkheipc_117b",
+    )
+    .expect("golden vector 117B ARKHEIPC deve validar integralmente");
+
+    assert_eq!(&ipc_raw[0..8], b"ARKHEIPC", "magic ARKHEIPC inválido");
+    assert_eq!(
+        u16::from_be_bytes([ipc_raw[8], ipc_raw[9]]),
+        1,
+        "versão ARKHEIPC deve ser 1"
+    );
+    assert_eq!(
+        u16::from_be_bytes([ipc_raw[10], ipc_raw[11]]),
+        1,
+        "profile_code ARKHEIPC deve ser 1 (ARKHE-CBOR-C14N-1)"
+    );
+    assert_eq!(
+        u32::from_be_bytes([ipc_raw[12], ipc_raw[13], ipc_raw[14], ipc_raw[15]]),
+        1,
+        "flags ARKHEIPC deve ativar NFC_STRICT_18_0_0 (0x00000001)"
+    );
+    let declared_payload_len =
+        u32::from_be_bytes([ipc_raw[16], ipc_raw[17], ipc_raw[18], ipc_raw[19]]) as usize;
+    assert_eq!(declared_payload_len, EXPECTED_ARKHEIPC_117B_PAYLOAD_LEN);
+    let payload_slice = &ipc_raw[EXPECTED_ARKHEIPC_117B_HEADER_LEN..];
+    assert_eq!(payload_slice.len(), declared_payload_len);
+    let header_payload_sha256 = hex::encode(&ipc_raw[20..52]);
+    let actual_payload_sha256 = sha256_hex_bytes(payload_slice);
+    assert_eq!(header_payload_sha256, EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256);
+    assert_eq!(actual_payload_sha256, EXPECTED_ARKHEIPC_117B_PAYLOAD_SHA256);
+
+    // 5. Validar golden vector #2: 289B ARKHE-CBOR-C14N-1 (tamanho e SHA-256 exato).
+    let cbor_entry = &vectors_doc["golden_vectors"]["arkhe_cbor_c14n_1_289b"];
+    let _cbor_raw = verify_polyglot_golden_vector_entry(
+        cbor_entry,
+        EXPECTED_ARKHE_CBOR_C14N_1_289B_LEN,
+        EXPECTED_ARKHE_CBOR_C14N_1_289B_SHA256,
+        "arkhe_cbor_c14n_1_289b",
+    )
+    .expect("golden vector 289B ARKHE-CBOR-C14N-1 deve validar integralmente");
+
+    // 6. Caso negativo fail-closed: adulteração de 1 byte deve falhar imediatamente.
+    let mut tampered_ipc = ipc_entry.clone();
+    let mut tampered_bytes = ipc_raw;
+    tampered_bytes[EXPECTED_ARKHEIPC_117B_LEN - 1] ^= 0x01;
+    tampered_ipc["raw_hex"] = json!(hex::encode(&tampered_bytes));
+    assert!(
+        verify_polyglot_golden_vector_entry(
+            &tampered_ipc,
+            EXPECTED_ARKHEIPC_117B_LEN,
+            EXPECTED_ARKHEIPC_117B_SHA256,
+            "arkheipc_117b:tampered",
+        )
+        .is_err(),
+        "adulteração de 1 byte no golden vector 117B ARKHEIPC deve falhar fechado"
+    );
+}
+
 const AGI_GO_IDENTITY_LINEAGE_SCHEMA_ID: &str =
     "https://arkhe.computer/schemas/aos/v1/AGI-GO-IDENTITY-LINEAGE-001.schema.json";
 const AOS_IDENTITY_BINDING_SCHEMA_ID: &str =

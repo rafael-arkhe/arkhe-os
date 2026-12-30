@@ -1,0 +1,885 @@
+{
+  "contract_id": "ARKHE-OS-KERNEL-BOOT-ATTESTATION-JSON-SCHEMA-v0.1",
+  "version": "0.1.0",
+  "loop_id": "dHi93Ie89Sc",
+  "target_schema_id": "urn:arkhe:os:kernel:boot-attestation:json-schema:0.1.0",
+  "target_schema_path": "docs/contracts/arkhe-os-kernel-boot-attestation.schema.json",
+  "json_schema_draft": "https://json-schema.org/draft/2020-12/schema",
+  "normative_state": {
+    "JSON_SCHEMA_DRAFT_SPECIFIED": true,
+    "DRAFT_2020_12_DECLARED": true,
+    "PRIMARY_DEFINITIONS_COUNT": 7,
+    "STRUCTURAL_VALIDATION_RULES_SPECIFIED": true,
+    "CLOSED_OBJECTS_SPECIFIED": true,
+    "RESOURCE_LIMITS_SPECIFIED": true,
+    "POSITIVE_FIXTURES_SPECIFIED": true,
+    "NEGATIVE_FIXTURES_SPECIFIED": true
+  },
+  "explicit_prohibitions": {
+    "CRYPTOGRAPHIC_VALIDATION_NOT_INCLUDED": true,
+    "SEMANTIC_VALIDATION_NOT_IMPLEMENTED": true,
+    "CDDL_PROTOBUF": "NOT_GENERATED",
+    "HARDWARE_NOT_SELECTED": true,
+    "PCR_SELECTION_NOT_AUTHORIZED": true,
+    "PRODUCTION_CONFIG_NOT_AUTHORIZED": true,
+    "OPERATIONAL_BUILD_NOT_AUTHORIZED": true,
+    "IMPLEMENTATION_NOT_AUTHORIZED": true,
+    "FREEZE_NOT_AUTHORIZED": true,
+    "FREEZE": "NOT_AUTHORIZED",
+    "json_schema_accepted_ne_cryptographically_verified": "JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED",
+    "forbidden_claims": [
+      "RUNTIME_INTEGRITY",
+      "SYSTEM_SECURE"
+    ]
+  },
+  "format_policy": {
+    "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+    "draft_2020_12_annotation_trap_mitigated": true,
+    "date_time_fields_in_v0_1": 0,
+    "validator_engine": "JSON Schema Draft 2020-12 (FormatChecker + RFC 3339 estrito)"
+  },
+  "classification_oracle": {
+    "structural_categories": [
+      {
+        "code": "SCHEMA_PASS",
+        "scope": "JSON_SCHEMA_STRUCTURAL",
+        "description": "Documento estruturalmente conforme ao JSON Schema Draft 2020-12; não implica validade criptográfica, semântica ou de política."
+      },
+      {
+        "code": "SCHEMA_REQUIRED_FIELD_MISSING",
+        "scope": "JSON_SCHEMA_STRUCTURAL",
+        "description": "Ausência de campo obrigatório exigido por required."
+      },
+      {
+        "code": "SCHEMA_ADDITIONAL_PROPERTY_ERROR",
+        "scope": "JSON_SCHEMA_STRUCTURAL",
+        "description": "Presença de propriedade não declarada rejeitada por additionalProperties: false."
+      },
+      {
+        "code": "SCHEMA_TYPE_ERROR",
+        "scope": "JSON_SCHEMA_STRUCTURAL",
+        "description": "Tipo JSON incompatível com a restrição type declarada."
+      },
+      {
+        "code": "SCHEMA_ENUM_CONST_ERROR",
+        "scope": "JSON_SCHEMA_STRUCTURAL",
+        "description": "Valor fora do conjunto fechado enum ou divergente de const."
+      },
+      {
+        "code": "SCHEMA_RESOURCE_LIMIT_ERROR",
+        "scope": "JSON_SCHEMA_STRUCTURAL",
+        "description": "Violação de limite de recurso estrutural (minLength, maxLength, minItems, maxItems, minimum ou maximum)."
+      },
+      {
+        "code": "SCHEMA_FORMAT_PATTERN_ERROR",
+        "scope": "JSON_SCHEMA_STRUCTURAL",
+        "description": "String incompatível com o padrão léxico pattern declarado."
+      },
+      {
+        "code": "SCHEMA_ONEOF_DISCRIMINATION_ERROR",
+        "scope": "JSON_SCHEMA_STRUCTURAL",
+        "description": "Documento não satisfaz exatamente uma das 7 definições principais em oneOf na raiz."
+      },
+      {
+        "code": "SCHEMA_CONDITIONAL_ERROR",
+        "scope": "JSON_SCHEMA_STRUCTURAL",
+        "description": "Violação de regra condicional if/then/else no schema (ex.: tentativa de autorizar BOOT_INTEGRITY_VERIFIED apenas com SCHEMA_PASS)."
+      }
+    ],
+    "external_reserved_categories": [
+      {
+        "code": "SEMANTIC_ERROR",
+        "scope": "EXTERNAL_OUT_OF_SCHEMA_SCOPE",
+        "implemented_in_json_schema": false,
+        "description": "Reservada para falhas de coerência relacional, temporal, anti-replay ou continuidade avaliadas fora do JSON Schema."
+      },
+      {
+        "code": "CRYPTOGRAPHIC_ERROR",
+        "scope": "EXTERNAL_OUT_OF_SCHEMA_SCOPE",
+        "implemented_in_json_schema": false,
+        "description": "Reservada para falhas de assinatura, digest, cadeia X.509 ou cotação criptográfica avaliadas fora do JSON Schema."
+      },
+      {
+        "code": "POLICY_ERROR",
+        "scope": "EXTERNAL_OUT_OF_SCHEMA_SCOPE",
+        "implemented_in_json_schema": false,
+        "description": "Reservada para falhas de conformidade de política, valores de referência ou revogação avaliadas fora do JSON Schema."
+      }
+    ],
+    "audit_oracle_5_classes": [
+      {
+        "class": "POSITIVE_STRUCTURAL",
+        "mapped_codes": [
+          "SCHEMA_PASS"
+        ],
+        "description": "Documento JSON sintaticamente válido e aceito pelo JSON Schema Draft 2020-12 com FormatChecker; jamais implica verificação criptográfica (JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED)."
+      },
+      {
+        "class": "NEGATIVE_SYNTAX",
+        "mapped_codes": [
+          "JSON_SYNTAX_ERROR"
+        ],
+        "description": "Entrada JSON malformada (rejeitada pelo parser JSON antes da avaliação de JSON Schema)."
+      },
+      {
+        "class": "NEGATIVE_SCHEMA",
+        "mapped_codes": [
+          "SCHEMA_REQUIRED_FIELD_MISSING",
+          "SCHEMA_ADDITIONAL_PROPERTY_ERROR",
+          "SCHEMA_TYPE_ERROR",
+          "SCHEMA_ENUM_CONST_ERROR",
+          "SCHEMA_RESOURCE_LIMIT_ERROR",
+          "SCHEMA_FORMAT_PATTERN_ERROR",
+          "SCHEMA_ONEOF_DISCRIMINATION_ERROR",
+          "SCHEMA_CONDITIONAL_ERROR"
+        ],
+        "description": "JSON sintaticamente válido, porém rejeitado por regra estrutural, pattern, uniqueItems, formato ou condicional do JSON Schema Draft 2020-12."
+      },
+      {
+        "class": "NEGATIVE_SEMANTIC",
+        "mapped_codes": [
+          "SEMANTIC_ERROR",
+          "POLICY_ERROR"
+        ],
+        "description": "JSON estruturalmente aceito pelo schema, porém inválido em invariantes semânticos/relacionais/temporais ou de política externa (BJS-SEM-005..BJS-SEM-015)."
+      },
+      {
+        "class": "OUT_OF_SCOPE_CRYPTOGRAPHIC",
+        "mapped_codes": [
+          "CRYPTOGRAPHIC_ERROR"
+        ],
+        "description": "Falha criptográfica (assinatura, hash, quote binária, cadeia X.509/trust anchor) explicitamente fora do escopo do JSON Schema (BJS-SEM-001..BJS-SEM-004)."
+      }
+    ]
+  },
+  "boot_integrity_verified_rule": {
+    "target_state": "BOOT_INTEGRITY_VERIFIED",
+    "schema_pass_alone_authorizes": false,
+    "required_gates": [
+      "SCHEMA_PASS",
+      "EXTERNAL_CRYPTO_VERIFIED",
+      "EXTERNAL_SEMANTIC_VERIFIED (BJS-SEM-001..BJS-SEM-015)",
+      "EXTERNAL_POLICY_APPROVED"
+    ],
+    "prohibited_overclaims": [
+      "RUNTIME_INTEGRITY",
+      "SYSTEM_SECURE"
+    ],
+    "normative_statement": "SCHEMA_PASS nunca autoriza BOOT_INTEGRITY_VERIFIED isoladamente; a emissão de BOOT_INTEGRITY_VERIFIED exige validação estrutural (SCHEMA_PASS), validação criptográfica externa, validação semântica externa completa (BJS-SEM-001..BJS-SEM-015) e decisão explícita de política externa."
+  },
+  "external_semantic_checks": [
+    {
+      "id": "BJS-SEM-001",
+      "external_category": "CRYPTOGRAPHIC_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "BootAttestationEnvelope"
+      ],
+      "description": "Verificação criptográfica externa da assinatura em opaque_signature_blob sobre opaque_payload_blob."
+    },
+    {
+      "id": "BJS-SEM-002",
+      "external_category": "CRYPTOGRAPHIC_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "AttestationQuotePlaceholder"
+      ],
+      "description": "Verificação criptográfica externa da assinatura e integridade binária da cotação opaca em opaque_quote_bytes_b64."
+    },
+    {
+      "id": "BJS-SEM-003",
+      "external_category": "CRYPTOGRAPHIC_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "BootAttestationEnvelope",
+        "AttestationQuotePlaceholder"
+      ],
+      "description": "Validação externa de cadeia de confiança, âncoras criptográficas e certificados da chave de atestação."
+    },
+    {
+      "id": "BJS-SEM-004",
+      "external_category": "CRYPTOGRAPHIC_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "BootMeasurementClaim"
+      ],
+      "description": "Recomposição e comparação criptográfica externa de digest_hex_placeholder frente aos artefatos medidos do boot."
+    },
+    {
+      "id": "BJS-SEM-005",
+      "external_category": "SEMANTIC_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "AttestationQuotePlaceholder",
+        "AttestationVerificationRequest"
+      ],
+      "description": "Verificação externa de frescor (freshness), janela de validade e unicidade anti-replay de nonce_binding_ref/nonce_ref."
+    },
+    {
+      "id": "BJS-SEM-006",
+      "external_category": "SEMANTIC_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "BootAttestationEnvelope",
+        "BootMeasurementClaim",
+        "AttestationQuotePlaceholder",
+        "AttestationEvidenceChain",
+        "AttestationVerificationRequest",
+        "AttestationVerificationDecision"
+      ],
+      "description": "Consistência referencial externa de boot_session_id entre todos os artefatos da mesma sessão de inicialização."
+    },
+    {
+      "id": "BJS-SEM-007",
+      "external_category": "SEMANTIC_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "AttestationEvidenceChain"
+      ],
+      "description": "Verificação externa de continuidade, unicidade de entry_index e aciclicidade das referências previous_entry_ref -> measurement_id."
+    },
+    {
+      "id": "BJS-SEM-008",
+      "external_category": "SEMANTIC_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "BootAttestationEnvelope",
+        "BootMeasurementClaim"
+      ],
+      "description": "Verificação externa de ordenação monotônica de stage_order e coerência temporal de created_at_monotonic_ms."
+    },
+    {
+      "id": "BJS-SEM-009",
+      "external_category": "SEMANTIC_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "AttestationQuotePlaceholder",
+        "AttestationEvidenceChain"
+      ],
+      "description": "Correspondência externa entre selected_slots_count, chain_length e a cardinalidade efetiva das medições apresentadas."
+    },
+    {
+      "id": "BJS-SEM-010",
+      "external_category": "POLICY_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "AttestationPolicyReference",
+        "AttestationVerificationRequest"
+      ],
+      "description": "Resolução externa de policy_ref contra catálogo autorizado e imutável de políticas de atestação de boot."
+    },
+    {
+      "id": "BJS-SEM-011",
+      "external_category": "POLICY_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "AttestationPolicyReference",
+        "BootMeasurementClaim"
+      ],
+      "description": "Verificação externa de cobertura completa de todos os estágios declarados em required_stages."
+    },
+    {
+      "id": "BJS-SEM-012",
+      "external_category": "POLICY_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "AttestationPolicyReference",
+        "BootMeasurementClaim"
+      ],
+      "description": "Confronto externo dos digests medidos contra tabela externa de valores de referência aprovados pela política."
+    },
+    {
+      "id": "BJS-SEM-013",
+      "external_category": "POLICY_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "BootAttestationEnvelope",
+        "AttestationPolicyReference"
+      ],
+      "description": "Verificação externa de revogação de chaves de atestação, perfis de evidência e versões de política."
+    },
+    {
+      "id": "BJS-SEM-014",
+      "external_category": "POLICY_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "AttestationPolicyReference",
+        "AttestationVerificationRequest"
+      ],
+      "description": "Garantia externa contra downgrade silencioso de política, perfil de evidência ou conjunto mínimo de verificações."
+    },
+    {
+      "id": "BJS-SEM-015",
+      "external_category": "POLICY_ERROR",
+      "implemented_in_json_schema": false,
+      "target_definitions": [
+        "AttestationVerificationDecision"
+      ],
+      "description": "Autorização externa final de BOOT_INTEGRITY_VERIFIED condicionada à aprovação integral de todas as camadas estrutural, criptográfica, semântica e de política."
+    }
+  ],
+  "positive_fixtures": [
+    {
+      "fixture_id": "POS-001",
+      "target_definition": "BootAttestationEnvelope",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "description": "Envelope estrutural ilustrativo válido para BootAttestationEnvelope com blobs opacos e validação externa obrigatória.",
+      "payload": {
+        "record_type": "BOOT_ATTESTATION_ENVELOPE",
+        "schema_version": "0.1.0",
+        "attestation_id": "att-env-0001",
+        "boot_session_id": "boot-sess-0001",
+        "evidence_profile_ref": "profile-boot-abstract-v0.1",
+        "payload_format": "OPAQUE_BOOT_EVIDENCE_V0_1",
+        "payload_encoding": "BASE64_OPAQUE",
+        "opaque_payload_blob": "T1BBUVVFX1BBWUxPQURfUExBQ0VIT0xERVJfVjBfMQ==",
+        "opaque_signature_blob": "T1BBUVVFX1NJR05BVFVSRV9QTEFDRUhPTERFUl9WMF8x",
+        "external_validation_required": true,
+        "created_at_monotonic_ms": 1024
+      }
+    },
+    {
+      "fixture_id": "POS-002",
+      "target_definition": "BootMeasurementClaim",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "description": "Registro estrutural ilustrativo válido para BootMeasurementClaim sem seleção de hardware ou PCR real.",
+      "payload": {
+        "record_type": "BOOT_MEASUREMENT_CLAIM",
+        "schema_version": "0.1.0",
+        "measurement_id": "meas-kernel-0001",
+        "boot_session_id": "boot-sess-0001",
+        "component_role": "KERNEL_IMAGE",
+        "stage_order": 2,
+        "slot_reference_label": "ABSTRACT_SLOT_STAGE_02",
+        "digest_algorithm_ref": "ALG_REF_ABSTRACT_DIGEST_01",
+        "digest_hex_placeholder": "0123456789abcdef0123456789abcdef",
+        "measurement_source_class": "UNSELECTED_HARDWARE_PLACEHOLDER",
+        "verified_cryptographically": false
+      }
+    },
+    {
+      "fixture_id": "POS-003",
+      "target_definition": "AttestationQuotePlaceholder",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "description": "Placeholder estrutural ilustrativo válido para AttestationQuotePlaceholder com hardware_selected=false e pcr_selection_authorized=false.",
+      "payload": {
+        "record_type": "ATTESTATION_QUOTE_PLACEHOLDER",
+        "schema_version": "0.1.0",
+        "quote_id": "quote-placeholder-0001",
+        "boot_session_id": "boot-sess-0001",
+        "quote_format_ref": "QUOTE_FMT_ABSTRACT_V0_1",
+        "nonce_binding_ref": "nonce-ref-0001",
+        "selected_slots_count": 3,
+        "opaque_quote_bytes_b64": "T1BBUVVFX1FVT1RFX1BMQUNFSE9MREVSVjBfMQ==",
+        "opaque_signature_bytes_b64": "T1BBUVVFX1FVT1RFX1NJR19QTEFDRUhPTERFUg==",
+        "hardware_selected": false,
+        "pcr_selection_authorized": false
+      }
+    },
+    {
+      "fixture_id": "POS-004",
+      "target_definition": "AttestationEvidenceChain",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "description": "Cadeia estrutural ilustrativa válida para AttestationEvidenceChain com 2 entradas limitadas e cryptographic_chain_verified=false.",
+      "payload": {
+        "record_type": "ATTESTATION_EVIDENCE_CHAIN",
+        "schema_version": "0.1.0",
+        "chain_id": "chain-0001",
+        "boot_session_id": "boot-sess-0001",
+        "chain_length": 2,
+        "entries": [
+          {
+            "entry_index": 0,
+            "measurement_id": "meas-boot-0000",
+            "previous_entry_ref": null,
+            "stage_label": "BOOTLOADER_STAGE"
+          },
+          {
+            "entry_index": 1,
+            "measurement_id": "meas-kernel-0001",
+            "previous_entry_ref": "meas-boot-0000",
+            "stage_label": "KERNEL_IMAGE"
+          }
+        ],
+        "cryptographic_chain_verified": false
+      }
+    },
+    {
+      "fixture_id": "POS-005",
+      "target_definition": "AttestationPolicyReference",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "description": "Referência estrutural ilustrativa válida para AttestationPolicyReference com escopo BOOT_ATTESTATION_ONLY e downgrade silencioso proibido.",
+      "payload": {
+        "record_type": "ATTESTATION_POLICY_REFERENCE",
+        "schema_version": "0.1.0",
+        "policy_ref_id": "policy-boot-attestation-0001",
+        "policy_version": "0.1.0-draft",
+        "policy_scope": "BOOT_ATTESTATION_ONLY",
+        "required_stages": [
+          "BOOTLOADER_STAGE",
+          "KERNEL_IMAGE",
+          "INITRAMFS_IMAGE"
+        ],
+        "allowed_verdict_states": [
+          "BOOT_INTEGRITY_VERIFIED",
+          "BOOT_ATTESTATION_REJECTED",
+          "BOOT_ATTESTATION_INDETERMINATE",
+          "BOOT_ATTESTATION_HOLD"
+        ],
+        "allow_silent_downgrade": false,
+        "external_policy_engine_required": true
+      }
+    },
+    {
+      "fixture_id": "POS-006",
+      "target_definition": "AttestationVerificationRequest",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "description": "Requisição estrutural ilustrativa válida para AttestationVerificationRequest solicitando validação criptográfica e semântica externas.",
+      "payload": {
+        "record_type": "ATTESTATION_VERIFICATION_REQUEST",
+        "schema_version": "0.1.0",
+        "request_id": "req-verify-0001",
+        "boot_session_id": "boot-sess-0001",
+        "envelope_ref": "att-env-0001",
+        "policy_ref": "policy-boot-attestation-0001",
+        "nonce_ref": "nonce-ref-0001",
+        "requested_checks": [
+          "EXTERNAL_CRYPTO_SIGNATURE",
+          "EXTERNAL_QUOTE_VERIFICATION",
+          "EXTERNAL_NONCE_FRESHNESS",
+          "EXTERNAL_CHAIN_CONTINUITY",
+          "EXTERNAL_POLICY_COMPLIANCE"
+        ],
+        "structural_precheck_status": "SCHEMA_PASS",
+        "requests_external_crypto_verification": true,
+        "requests_external_semantic_verification": true
+      }
+    },
+    {
+      "fixture_id": "POS-007",
+      "target_definition": "AttestationVerificationDecision",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "description": "Decisão estrutural ilustrativa válida para AttestationVerificationDecision em estado BOOT_ATTESTATION_HOLD quando camadas externas ainda não foram avaliadas.",
+      "payload": {
+        "record_type": "ATTESTATION_VERIFICATION_DECISION",
+        "schema_version": "0.1.0",
+        "decision_id": "dec-verify-0001",
+        "request_id": "req-verify-0001",
+        "boot_session_id": "boot-sess-0001",
+        "structural_status": "SCHEMA_PASS",
+        "cryptographic_status": "NOT_EVALUATED",
+        "semantic_status": "NOT_EVALUATED",
+        "policy_status": "NOT_EVALUATED",
+        "final_verdict": "BOOT_ATTESTATION_HOLD",
+        "reason_codes": [
+          "EXTERNAL_VALIDATION_PENDING"
+        ],
+        "boot_integrity_verified_authorized": false
+      }
+    }
+  ],
+  "negative_fixtures": [
+    {
+      "fixture_id": "NEG-001",
+      "target_definition": "BootAttestationEnvelope",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_ADDITIONAL_PROPERTY_ERROR",
+      "violated_rule": "additionalProperties: false (BJS-I03)",
+      "description": "Propriedade adicional não declarada na raiz de BootAttestationEnvelope deve ser rejeitada.",
+      "payload": {
+        "record_type": "BOOT_ATTESTATION_ENVELOPE",
+        "schema_version": "0.1.0",
+        "attestation_id": "att-env-neg-001",
+        "boot_session_id": "boot-sess-0001",
+        "evidence_profile_ref": "profile-boot-abstract-v0.1",
+        "payload_format": "OPAQUE_BOOT_EVIDENCE_V0_1",
+        "payload_encoding": "BASE64_OPAQUE",
+        "opaque_payload_blob": "T1BBUVVFX1BBWUxPQURfUExBQ0VIT0xERVJfVjBfMQ==",
+        "opaque_signature_blob": "T1BBUVVFX1NJR05BVFVSRV9QTEFDRUhPTERFUl9WMF8x",
+        "external_validation_required": true,
+        "created_at_monotonic_ms": 1024,
+        "undeclared_extension_field": "forbidden"
+      }
+    },
+    {
+      "fixture_id": "NEG-002",
+      "target_definition": "BootMeasurementClaim",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_REQUIRED_FIELD_MISSING",
+      "violated_rule": "required: boot_session_id",
+      "description": "Ausência do campo obrigatório boot_session_id em BootMeasurementClaim deve falhar.",
+      "payload": {
+        "record_type": "BOOT_MEASUREMENT_CLAIM",
+        "schema_version": "0.1.0",
+        "measurement_id": "meas-kernel-neg-002",
+        "component_role": "KERNEL_IMAGE",
+        "stage_order": 2,
+        "slot_reference_label": "ABSTRACT_SLOT_STAGE_02",
+        "digest_algorithm_ref": "ALG_REF_ABSTRACT_DIGEST_01",
+        "digest_hex_placeholder": "0123456789abcdef0123456789abcdef",
+        "measurement_source_class": "UNSELECTED_HARDWARE_PLACEHOLDER",
+        "verified_cryptographically": false
+      }
+    },
+    {
+      "fixture_id": "NEG-003",
+      "target_definition": "AttestationQuotePlaceholder",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_TYPE_ERROR",
+      "violated_rule": "type: integer em selected_slots_count",
+      "description": "Tipo string fornecido para selected_slots_count (esperado integer) deve ser rejeitado.",
+      "payload": {
+        "record_type": "ATTESTATION_QUOTE_PLACEHOLDER",
+        "schema_version": "0.1.0",
+        "quote_id": "quote-neg-003",
+        "boot_session_id": "boot-sess-0001",
+        "quote_format_ref": "QUOTE_FMT_ABSTRACT_V0_1",
+        "nonce_binding_ref": "nonce-ref-0001",
+        "selected_slots_count": "3",
+        "opaque_quote_bytes_b64": "T1BBUVVFX1FVT1RFX1BMQUNFSE9MREVSVjBfMQ==",
+        "opaque_signature_bytes_b64": "T1BBUVVFX1FVT1RFX1NJR19QTEFDRUhPTERFUg==",
+        "hardware_selected": false,
+        "pcr_selection_authorized": false
+      }
+    },
+    {
+      "fixture_id": "NEG-004",
+      "target_definition": "AttestationEvidenceChain",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_RESOURCE_LIMIT_ERROR",
+      "violated_rule": "maximum: 64 em chain_length (BJS-I04)",
+      "description": "Violação do limite numérico de recurso chain_length > 64 deve ser rejeitada.",
+      "payload": {
+        "record_type": "ATTESTATION_EVIDENCE_CHAIN",
+        "schema_version": "0.1.0",
+        "chain_id": "chain-neg-004",
+        "boot_session_id": "boot-sess-0001",
+        "chain_length": 65,
+        "entries": [
+          {
+            "entry_index": 0,
+            "measurement_id": "meas-boot-0000",
+            "previous_entry_ref": null,
+            "stage_label": "BOOTLOADER_STAGE"
+          }
+        ],
+        "cryptographic_chain_verified": false
+      }
+    },
+    {
+      "fixture_id": "NEG-005",
+      "target_definition": "AttestationPolicyReference",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_ENUM_CONST_ERROR",
+      "violated_rule": "enum em allowed_verdict_states",
+      "description": "Valor fora do enum fechado em allowed_verdict_states deve ser rejeitado.",
+      "payload": {
+        "record_type": "ATTESTATION_POLICY_REFERENCE",
+        "schema_version": "0.1.0",
+        "policy_ref_id": "policy-neg-005",
+        "policy_version": "0.1.0-draft",
+        "policy_scope": "BOOT_ATTESTATION_ONLY",
+        "required_stages": [
+          "KERNEL_IMAGE"
+        ],
+        "allowed_verdict_states": [
+          "UNSUPPORTED_VERDICT_CLAIM"
+        ],
+        "allow_silent_downgrade": false,
+        "external_policy_engine_required": true
+      }
+    },
+    {
+      "fixture_id": "NEG-006",
+      "target_definition": "AttestationQuotePlaceholder",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_ENUM_CONST_ERROR",
+      "violated_rule": "const: false em hardware_selected e pcr_selection_authorized (BJS-I07)",
+      "description": "Tentativa de declarar hardware_selected=true ou pcr_selection_authorized=true deve ser rejeitada.",
+      "payload": {
+        "record_type": "ATTESTATION_QUOTE_PLACEHOLDER",
+        "schema_version": "0.1.0",
+        "quote_id": "quote-neg-006",
+        "boot_session_id": "boot-sess-0001",
+        "quote_format_ref": "QUOTE_FMT_ABSTRACT_V0_1",
+        "nonce_binding_ref": "nonce-ref-0001",
+        "selected_slots_count": 2,
+        "opaque_quote_bytes_b64": "T1BBUVVFX1FVT1RFX1BMQUNFSE9MREVSVjBfMQ==",
+        "opaque_signature_bytes_b64": "T1BBUVVFX1FVT1RFX1NJR19QTEFDRUhPTERFUg==",
+        "hardware_selected": true,
+        "pcr_selection_authorized": true
+      }
+    },
+    {
+      "fixture_id": "NEG-007",
+      "target_definition": "AttestationVerificationDecision",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_CONDITIONAL_ERROR",
+      "violated_rule": "if/then BOOT_INTEGRITY_VERIFIED exige validação externa completa (BJS-I09)",
+      "description": "Tentativa de emitir BOOT_INTEGRITY_VERIFIED apenas com SCHEMA_PASS e camadas externas NOT_EVALUATED deve falhar.",
+      "payload": {
+        "record_type": "ATTESTATION_VERIFICATION_DECISION",
+        "schema_version": "0.1.0",
+        "decision_id": "dec-neg-007",
+        "request_id": "req-verify-0001",
+        "boot_session_id": "boot-sess-0001",
+        "structural_status": "SCHEMA_PASS",
+        "cryptographic_status": "NOT_EVALUATED",
+        "semantic_status": "NOT_EVALUATED",
+        "policy_status": "NOT_EVALUATED",
+        "final_verdict": "BOOT_INTEGRITY_VERIFIED",
+        "reason_codes": [],
+        "boot_integrity_verified_authorized": true
+      }
+    },
+    {
+      "fixture_id": "NEG-008",
+      "target_definition": "ROOT_ONEOF",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_ONEOF_DISCRIMINATION_ERROR",
+      "violated_rule": "oneOf na raiz cobrindo exatamente as 7 definições (BJS-I02)",
+      "description": "Documento com record_type desconhecido fora das 7 definições principais deve violar oneOf.",
+      "payload": {
+        "record_type": "UNKNOWN_ATTESTATION_RECORD",
+        "schema_version": "0.1.0",
+        "boot_session_id": "boot-sess-0001"
+      }
+    },
+    {
+      "fixture_id": "NEG-009",
+      "target_definition": "BootMeasurementClaim",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_FORMAT_PATTERN_ERROR",
+      "violated_rule": "pattern em slot_reference_label e digest_hex_placeholder",
+      "description": "Formato inválido (tentativa de fixar PCR concreto 'PCR0' e digest não-hexadecimal) deve ser rejeitado pelo pattern.",
+      "payload": {
+        "record_type": "BOOT_MEASUREMENT_CLAIM",
+        "schema_version": "0.1.0",
+        "measurement_id": "meas-kernel-neg-009",
+        "boot_session_id": "boot-sess-0001",
+        "component_role": "KERNEL_IMAGE",
+        "stage_order": 2,
+        "slot_reference_label": "PCR0",
+        "digest_algorithm_ref": "ALG_REF_ABSTRACT_DIGEST_01",
+        "digest_hex_placeholder": "ZZZZ_NOT_VALID_HEX_PLACEHOLDER",
+        "measurement_source_class": "UNSELECTED_HARDWARE_PLACEHOLDER",
+        "verified_cryptographically": false
+      }
+    },
+    {
+      "fixture_id": "NEG-010",
+      "target_definition": "AttestationVerificationRequest",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_RESOURCE_LIMIT_ERROR",
+      "violated_rule": "minItems: 1 em requested_checks e maxLength: 128 em request_id (BJS-I04)",
+      "description": "Violação de limites de recurso (requested_checks vazio e request_id acima de 128 caracteres) deve ser rejeitada.",
+      "payload": {
+        "record_type": "ATTESTATION_VERIFICATION_REQUEST",
+        "schema_version": "0.1.0",
+        "request_id": "req-overflow-0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890",
+        "boot_session_id": "boot-sess-0001",
+        "envelope_ref": "att-env-0001",
+        "policy_ref": "policy-boot-attestation-0001",
+        "nonce_ref": "nonce-ref-0001",
+        "requested_checks": [],
+        "structural_precheck_status": "SCHEMA_PASS",
+        "requests_external_crypto_verification": true,
+        "requests_external_semantic_verification": true
+      }
+    }
+  ],
+  "audit_regression_fixtures": [
+    {
+      "fixture_id": "REG-SEMVER-001",
+      "finding_ref": "AUD-F01",
+      "target_definition": "AttestationPolicyReference",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "audit_oracle_class": "POSITIVE_STRUCTURAL",
+      "description": "Regressão SemVer válida: policy_version '0.1.10' (patch multi-dígito sem zero à esquerda) deve ser aceita.",
+      "payload": {
+        "record_type": "ATTESTATION_POLICY_REFERENCE",
+        "schema_version": "0.1.0",
+        "policy_ref_id": "policy-boot-attestation-semver-001",
+        "policy_version": "0.1.10",
+        "policy_scope": "BOOT_ATTESTATION_ONLY",
+        "required_stages": [
+          "BOOTLOADER_STAGE",
+          "KERNEL_IMAGE"
+        ],
+        "allowed_verdict_states": [
+          "BOOT_INTEGRITY_VERIFIED",
+          "BOOT_ATTESTATION_HOLD"
+        ],
+        "allow_silent_downgrade": false,
+        "external_policy_engine_required": true
+      }
+    },
+    {
+      "fixture_id": "REG-SEMVER-002",
+      "finding_ref": "AUD-F01",
+      "target_definition": "AttestationPolicyReference",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_FORMAT_PATTERN_ERROR",
+      "audit_oracle_class": "NEGATIVE_SCHEMA",
+      "violated_rule": "pattern SemVer 2.0.0 estrito em policy_version (rejeita major zero-padded '01.0.0')",
+      "description": "Regressão SemVer inválida: policy_version '01.0.0' com zero à esquerda deve ser rejeitada.",
+      "payload": {
+        "record_type": "ATTESTATION_POLICY_REFERENCE",
+        "schema_version": "0.1.0",
+        "policy_ref_id": "policy-boot-attestation-semver-002",
+        "policy_version": "01.0.0",
+        "policy_scope": "BOOT_ATTESTATION_ONLY",
+        "required_stages": [
+          "KERNEL_IMAGE"
+        ],
+        "allowed_verdict_states": [
+          "BOOT_ATTESTATION_HOLD"
+        ],
+        "allow_silent_downgrade": false,
+        "external_policy_engine_required": true
+      }
+    },
+    {
+      "fixture_id": "REG-SEMVER-003",
+      "finding_ref": "AUD-F01",
+      "target_definition": "AttestationPolicyReference",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_FORMAT_PATTERN_ERROR",
+      "audit_oracle_class": "NEGATIVE_SCHEMA",
+      "violated_rule": "pattern SemVer 2.0.0 estrito em policy_version (rejeita patch zero-padded '0.1.01')",
+      "description": "Regressão SemVer inválida: policy_version '0.1.01' com zero à esquerda no patch deve ser rejeitada.",
+      "payload": {
+        "record_type": "ATTESTATION_POLICY_REFERENCE",
+        "schema_version": "0.1.0",
+        "policy_ref_id": "policy-boot-attestation-semver-003",
+        "policy_version": "0.1.01",
+        "policy_scope": "BOOT_ATTESTATION_ONLY",
+        "required_stages": [
+          "KERNEL_IMAGE"
+        ],
+        "allowed_verdict_states": [
+          "BOOT_ATTESTATION_HOLD"
+        ],
+        "allow_silent_downgrade": false,
+        "external_policy_engine_required": true
+      }
+    },
+    {
+      "fixture_id": "REG-UNIQUE-001",
+      "finding_ref": "AUD-F05",
+      "target_definition": "AttestationPolicyReference",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_RESOURCE_LIMIT_ERROR",
+      "audit_oracle_class": "NEGATIVE_SCHEMA",
+      "violated_rule": "uniqueItems: true em required_stages",
+      "description": "Regressão uniqueItems: estágios duplicados em required_stages devem ser rejeitados.",
+      "payload": {
+        "record_type": "ATTESTATION_POLICY_REFERENCE",
+        "schema_version": "0.1.0",
+        "policy_ref_id": "policy-boot-attestation-unique-001",
+        "policy_version": "0.1.10",
+        "policy_scope": "BOOT_ATTESTATION_ONLY",
+        "required_stages": [
+          "KERNEL_IMAGE",
+          "KERNEL_IMAGE"
+        ],
+        "allowed_verdict_states": [
+          "BOOT_ATTESTATION_HOLD"
+        ],
+        "allow_silent_downgrade": false,
+        "external_policy_engine_required": true
+      }
+    },
+    {
+      "fixture_id": "REG-HEX-001",
+      "finding_ref": "AUD-F08",
+      "target_definition": "BootMeasurementClaim",
+      "expected_valid": false,
+      "expected_classification": "SCHEMA_FORMAT_PATTERN_ERROR",
+      "audit_oracle_class": "NEGATIVE_SCHEMA",
+      "violated_rule": "pattern ^([0-9a-f]{2})+$ em digest_hex_placeholder (rejeita comprimento ímpar)",
+      "description": "Regressão hex alinhado a bytes: digest_hex_placeholder com comprimento ímpar (17 dígitos hex) deve ser rejeitado.",
+      "payload": {
+        "record_type": "BOOT_MEASUREMENT_CLAIM",
+        "schema_version": "0.1.0",
+        "measurement_id": "meas-kernel-reg-hex-001",
+        "boot_session_id": "boot-sess-0001",
+        "component_role": "KERNEL_IMAGE",
+        "stage_order": 2,
+        "slot_reference_label": "ABSTRACT_SLOT_STAGE_02",
+        "digest_algorithm_ref": "ALG_REF_ABSTRACT_DIGEST_01",
+        "digest_hex_placeholder": "0123456789abcdef0",
+        "measurement_source_class": "UNSELECTED_HARDWARE_PLACEHOLDER",
+        "verified_cryptographically": false
+      }
+    },
+    {
+      "fixture_id": "REG-ORACLE-SYNTAX-001",
+      "finding_ref": "AUD-F03",
+      "target_definition": "JSON_PARSER",
+      "expected_valid": false,
+      "expected_classification": "JSON_SYNTAX_ERROR",
+      "audit_oracle_class": "NEGATIVE_SYNTAX",
+      "violated_rule": "RFC 8259 JSON syntax (rejeitado antes do JSON Schema)",
+      "description": "Vetor de fronteira do oracle: texto JSON sintaticamente inválido deve ser classificado como NEGATIVE_SYNTAX.",
+      "raw_json": "{\"record_type\": \"BOOT_ATTESTATION_ENVELOPE\", \"schema_version\": \"0.1.0\", "
+    },
+    {
+      "fixture_id": "REG-ORACLE-SEMANTIC-001",
+      "finding_ref": "AUD-F07",
+      "target_definition": "AttestationEvidenceChain",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "audit_oracle_class": "NEGATIVE_SEMANTIC",
+      "external_check_ref": "BJS-SEM-009",
+      "description": "Vetor de fronteira do oracle: chain_length=5 com apenas 1 entrada em entries passa no JSON Schema (SCHEMA_PASS) mas deve ser rejeitado externamente como NEGATIVE_SEMANTIC (BJS-SEM-009).",
+      "payload": {
+        "record_type": "ATTESTATION_EVIDENCE_CHAIN",
+        "schema_version": "0.1.0",
+        "chain_id": "chain-semantic-mismatch-001",
+        "boot_session_id": "boot-sess-0001",
+        "chain_length": 5,
+        "entries": [
+          {
+            "entry_index": 0,
+            "measurement_id": "meas-boot-0000",
+            "previous_entry_ref": null,
+            "stage_label": "BOOTLOADER_STAGE"
+          }
+        ],
+        "cryptographic_chain_verified": false
+      }
+    },
+    {
+      "fixture_id": "REG-ORACLE-CRYPTO-001",
+      "finding_ref": "AUD-F03",
+      "target_definition": "BootAttestationEnvelope",
+      "expected_valid": true,
+      "expected_classification": "SCHEMA_PASS",
+      "audit_oracle_class": "OUT_OF_SCOPE_CRYPTOGRAPHIC",
+      "external_check_ref": "BJS-SEM-001",
+      "description": "Vetor de fronteira do oracle: assinatura opaca corrompida/forjada passa no JSON Schema estrutural (SCHEMA_PASS), confirmando JSON_SCHEMA_ACCEPTED != CRYPTOGRAPHICALLY_VERIFIED e delegando rejeição para OUT_OF_SCOPE_CRYPTOGRAPHIC (BJS-SEM-001).",
+      "payload": {
+        "record_type": "BOOT_ATTESTATION_ENVELOPE",
+        "schema_version": "0.1.0",
+        "attestation_id": "att-env-crypto-boundary-001",
+        "boot_session_id": "boot-sess-0001",
+        "evidence_profile_ref": "profile-boot-abstract-v0.1",
+        "payload_format": "OPAQUE_BOOT_EVIDENCE_V0_1",
+        "payload_encoding": "BASE64_OPAQUE",
+        "opaque_payload_blob": "T1BBUVVFX1BBWUxPQURfUExBQ0VIT0xERVJfVjBfMQ==",
+        "opaque_signature_blob": "SU5WQUxJRF9GT1JHRURfU0lHTkFUVVJFX09VTF9PRl9TQ09QRQ==",
+        "external_validation_required": true,
+        "created_at_monotonic_ms": 2048
+      }
+    }
+  ]
+}

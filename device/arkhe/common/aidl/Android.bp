@@ -1,0 +1,39 @@
+// Baseline estrutural AIDL Fase 1 — Arkhe-OS Android 17 QPR2 Userspace Integration.
+// Travas ativas:
+// - DEVICE_TARGET_NOT_SELECTED
+// - SERVICE_IMPLEMENTATION_NOT_AUTHORIZED
+// - GKI_MODIFICATION_NOT_AUTHORIZED
+// - AIDL_COMPILATION_NOT_RUN (validacao estatica no repositorio; Soong pendente em arvore AOSP)
+// - FREEZE_NOT_AUTHORIZED (unstable: true obrigatorio)
+
+aidl_interface {
+    name: "arkhe_android_update_aidl",
+    owner: "arkhe",
+    local_include_dir: "aidl",
+    srcs: [
+        "aidl/com/arkhe/android/update/ArkheError.aidl",
+        "aidl/com/arkhe/android/update/ArkheUpdateState.aidl",
+        "aidl/com/arkhe/android/update/ArkheUpdateEventType.aidl",
+        "aidl/com/arkhe/android/update/ArkheServiceHealth.aidl",
+        "aidl/com/arkhe/android/update/UpdateEvent.aidl",
+        "aidl/com/arkhe/android/update/UpdateSnapshot.aidl",
+        "aidl/com/arkhe/android/update/IUpdateObserver.aidl",
+        "aidl/com/arkhe/android/update/IArkheUpdateCallback.aidl",
+        "aidl/com/arkhe/android/update/IUpdateManager.aidl",
+    ],
+    unstable: true,
+    backend: {
+        java: {
+            enabled: true,
+        },
+        ndk: {
+            enabled: true,
+        },
+        cpp: {
+            enabled: false,
+        },
+        rust: {
+            enabled: false,
+        },
+    },
+}

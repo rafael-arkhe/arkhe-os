@@ -1,0 +1,672 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/aos/v1/ARKHE-EMW-MULTISCALE-ABSORBER-v0.1.json",
+  "title": "ARKHE-EMW-MULTISCALE-ABSORBER-v0.1 — Contrato Normativo de Design Multiescala de Absorvedores EMW e Compósitos Funcionais",
+  "description": "Contrato fechado (JSON Schema Draft 2020-12) para validação determinística fail-closed de absorvedores de ondas eletromagnéticas (EMW) e compósitos funcionais em três escalas acopladas: (1) escala atômica / estrutura eletrônica, (2) escala microestrutural e (3) escala macroscópica (metaestruturas). Impõe invariantes físicos de passividade (|S11|^2 + |S21|^2 <= 1 + epsilon_num), absorção limitada A(omega) em [0, 1], limite integral banda-espessura de Rozanov para absorvedores não-magnéticos e acoplamento epistêmico de incerteza e proveniência entre escalas sem promoção indevida de simulação a validação experimental.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-EMW-MULTISCALE-ABSORBER-v0.1",
+    "version": "0.1.0",
+    "domain": "emw_multiscale_absorber_and_functional_composites",
+    "epistemic_status": "NORMATIVE_CONTRACT",
+    "scales": [
+      "atomic_electronic",
+      "microstructural",
+      "macroscopic_metastructure"
+    ],
+    "required_transitions": [
+      {
+        "from_scale": "atomic_electronic",
+        "to_scale": "microstructural"
+      },
+      {
+        "from_scale": "microstructural",
+        "to_scale": "macroscopic_metastructure"
+      }
+    ],
+    "evidence_origins": {
+      "non_experimental": [
+        "THEORETICAL",
+        "SIMULATION"
+      ],
+      "experimental": [
+        "VNA_EXPERIMENTAL",
+        "THZ_TDS_EXPERIMENTAL"
+      ]
+    },
+    "physical_constants": {
+      "speed_of_light_m_s": 299792458.0,
+      "rozanov_prefactor_natural_log": "2*pi^2",
+      "default_numerical_tolerance_epsilon": 1e-6
+    },
+    "invariants": [
+      {
+        "id": "EMW-I01",
+        "name": "passivity_conservation",
+        "summary": "Passividade estrita em toda a banda: |S11(omega)|^2 + |S21(omega)|^2 <= 1 + epsilon_num, com |S11| >= 0 e |S21| >= 0."
+      },
+      {
+        "id": "EMW-I02",
+        "name": "bounded_absorption",
+        "summary": "Absorção limitada A(omega) = 1 - |S11(omega)|^2 - |S21(omega)|^2 em [0, 1], consistente com o valor declarado dentro de epsilon_num."
+      },
+      {
+        "id": "EMW-I03",
+        "name": "rozanov_bandwidth_thickness_bound",
+        "summary": "Verificação do limite físico integral de Rozanov: para absorvedores não-magnéticos (mu_r = 1) passivos de espessura total d, integral(-ln|S11(lambda)| d_lambda) <= 2*pi^2*d; violações exigem justificativa magnética (mu_s > 1) ou modulação ativa explícita."
+      },
+      {
+        "id": "EMW-I04",
+        "name": "cross_scale_uncertainty_and_provenance",
+        "summary": "Cada transição de escala (atômica -> microestrutural -> macroscópica) declara uncertainty_budget e evidence_origin explícitos, bloqueando promoção de modelo teórico/simulado (THEORETICAL/SIMULATION) a validação experimental (VNA_EXPERIMENTAL/THZ_TDS_EXPERIMENTAL)."
+      }
+    ]
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "design_id",
+    "atomic_electronic_scale",
+    "microstructural_scale",
+    "macroscopic_metastructure_scale",
+    "scale_transitions",
+    "epistemic_governance"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.emw.multiscale.absorber.v0.1",
+      "description": "Versão fechada do payload normativo de absorvedor EMW multiescala."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-EMW-MULTISCALE-ABSORBER-v0.1",
+      "description": "Identificador normativo canônico do contrato."
+    },
+    "design_id": {
+      "type": "string",
+      "minLength": 3,
+      "description": "Identificador único do projeto de absorvedor EMW ou compósito funcional."
+    },
+    "atomic_electronic_scale": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Escala 1 — Escala atômica e estrutura eletrônica: regulação de defeitos, vacâncias, dopagem, estado de fase e propriedades de transporte.",
+      "required": [
+        "material_system",
+        "defect_engineering",
+        "electronic_properties",
+        "evidence_origin",
+        "provenance_ref"
+      ],
+      "properties": {
+        "material_system": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Sistema material base (ex.: Ti3C2Tx MXene, rGO dopado com N, SiC/C, VO2)."
+        },
+        "defect_engineering": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Parâmetros de engenharia de defeitos, vacâncias, dopagem e estado de fase.",
+          "required": [
+            "vacancy_concentration_cm3",
+            "dopant_species",
+            "doping_atomic_percent",
+            "phase_state"
+          ],
+          "properties": {
+            "vacancy_concentration_cm3": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Concentração volumétrica de vacâncias em cm^-3."
+            },
+            "dopant_species": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Lista de espécies dopantes incorporadas à rede cristalina ou matriz."
+            },
+            "doping_atomic_percent": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Percentual atômico de dopagem (0 a 100 at.%)."
+            },
+            "phase_state": {
+              "type": "string",
+              "minLength": 2,
+              "description": "Estado de fase estrutural ou de transição (ex.: crystalline, heterophase, VO2_metallic)."
+            }
+          }
+        },
+        "electronic_properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Propriedades eletrônicas efetivas derivadas da escala atômica.",
+          "required": [
+            "effective_conductivity_s_m",
+            "band_gap_ev",
+            "carrier_density_cm3"
+          ],
+          "properties": {
+            "effective_conductivity_s_m": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Condutividade elétrica efetiva sigma em S/m."
+            },
+            "band_gap_ev": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Band gap eletrônico em eV (0 para comportamento metálico)."
+            },
+            "carrier_density_cm3": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Densidade efetiva de portadores de carga em cm^-3."
+            }
+          }
+        },
+        "evidence_origin": {
+          "type": "string",
+          "enum": [
+            "THEORETICAL",
+            "SIMULATION",
+            "VNA_EXPERIMENTAL",
+            "THZ_TDS_EXPERIMENTAL"
+          ],
+          "description": "Origem epistêmica da evidência na escala atômica/eletrônica."
+        },
+        "provenance_ref": {
+          "type": "string",
+          "minLength": 3,
+          "description": "Referência rastreável da fonte de dados ou simulação (ex.: DFT, XPS, Hall)."
+        }
+      }
+    },
+    "microstructural_scale": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Escala 2 — Escala microestrutural: vias de dissipação EMW-material, permissividade/permeabilidade complexas e casamento de impedância.",
+      "required": [
+        "dissipation_mechanisms",
+        "constitutive_parameters",
+        "impedance_matching",
+        "evidence_origin",
+        "provenance_ref"
+      ],
+      "properties": {
+        "dissipation_mechanisms": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Vias físicas de dissipação eletromagnética ativas na microestrutura.",
+          "required": [
+            "conductive_loss",
+            "dipolar_polarization",
+            "interfacial_polarization",
+            "magnetic_loss"
+          ],
+          "properties": {
+            "conductive_loss": {
+              "type": "boolean",
+              "description": "Indica contribuição de perda ôhmica/condutiva."
+            },
+            "dipolar_polarization": {
+              "type": "boolean",
+              "description": "Indica contribuição de relaxação por polarização dipolar."
+            },
+            "interfacial_polarization": {
+              "type": "boolean",
+              "description": "Indica contribuição de polarização interfacial (efeito Maxwell-Wagner-Sillars)."
+            },
+            "magnetic_loss": {
+              "type": "boolean",
+              "description": "Indica contribuição de perda magnética (ressonância natural, correntes parasitas)."
+            }
+          }
+        },
+        "constitutive_parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Parâmetros constitutivos complexos epsilon_r(omega) e mu_r(omega) em função da frequência.",
+          "required": [
+            "complex_permittivity_samples",
+            "complex_permeability_samples",
+            "is_nonmagnetic",
+            "static_permeability_mu_s"
+          ],
+          "properties": {
+            "complex_permittivity_samples": {
+              "type": "array",
+              "minItems": 2,
+              "description": "Amostras espectrais de permissividade relativa complexa epsilon_r(omega) = eps_real - j*eps_imag.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "frequency_ghz",
+                  "eps_real",
+                  "eps_imag"
+                ],
+                "properties": {
+                  "frequency_ghz": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Frequência da amostra em GHz."
+                  },
+                  "eps_real": {
+                    "type": "number",
+                    "description": "Parte real da permissividade relativa (epsilon')."
+                  },
+                  "eps_imag": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Parte imaginária de perda da permissividade relativa (epsilon'' >= 0 em meio passivo)."
+                  }
+                }
+              }
+            },
+            "complex_permeability_samples": {
+              "type": "array",
+              "minItems": 2,
+              "description": "Amostras espectrais de permeabilidade relativa complexa mu_r(omega) = mu_real - j*mu_imag.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "frequency_ghz",
+                  "mu_real",
+                  "mu_imag"
+                ],
+                "properties": {
+                  "frequency_ghz": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Frequência da amostra em GHz."
+                  },
+                  "mu_real": {
+                    "type": "number",
+                    "description": "Parte real da permeabilidade relativa (mu')."
+                  },
+                  "mu_imag": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Parte imaginária de perda da permeabilidade relativa (mu'' >= 0 em meio passivo)."
+                  }
+                }
+              }
+            },
+            "is_nonmagnetic": {
+              "type": "boolean",
+              "description": "Verdadeiro quando o absorvedor é não-magnético (mu_r = 1 em toda a banda)."
+            },
+            "static_permeability_mu_s": {
+              "type": "number",
+              "minimum": 1.0,
+              "description": "Permeabilidade estática efetiva mu_s usada no limite de Rozanov (estritamente 1.0 para meios não-magnéticos)."
+            }
+          }
+        },
+        "impedance_matching": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Resumo de casamento de impedância normalizada |Z_in / Z_0| na banda alvo.",
+          "required": [
+            "normalized_input_impedance_abs_min",
+            "normalized_input_impedance_abs_max",
+            "matching_criterion_met"
+          ],
+          "properties": {
+            "normalized_input_impedance_abs_min": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Valor mínimo de |Z_in / Z_0| na banda de operação."
+            },
+            "normalized_input_impedance_abs_max": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Valor máximo de |Z_in / Z_0| na banda de operação."
+            },
+            "matching_criterion_met": {
+              "type": "boolean",
+              "description": "Indica se o critério de casamento de impedância próximo a |Z_in / Z_0| = 1 foi atingido."
+            }
+          }
+        },
+        "evidence_origin": {
+          "type": "string",
+          "enum": [
+            "THEORETICAL",
+            "SIMULATION",
+            "VNA_EXPERIMENTAL",
+            "THZ_TDS_EXPERIMENTAL"
+          ],
+          "description": "Origem epistêmica da caracterização microestrutural e constitutiva."
+        },
+        "provenance_ref": {
+          "type": "string",
+          "minLength": 3,
+          "description": "Referência rastreável da extração NRW, linha coaxial ou homogeneização."
+        }
+      }
+    },
+    "macroscopic_metastructure_scale": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Escala 3 — Escala macroscópica e metaestruturas: geometria periódica/gradiente, modulação ativa, resposta S11/S21/A(omega) e métricas de banda larga.",
+      "required": [
+        "geometry_type",
+        "total_thickness_mm",
+        "metal_backed",
+        "active_modulation",
+        "rozanov_justification",
+        "frequency_response",
+        "broadband_metrics",
+        "evidence_origin",
+        "provenance_ref"
+      ],
+      "properties": {
+        "geometry_type": {
+          "type": "string",
+          "enum": [
+            "HOMOGENEOUS_SLAB",
+            "MULTILAYER_GRADIENT",
+            "PERIODIC_METAMATERIAL",
+            "HYBRID_METASTRUCTURE"
+          ],
+          "description": "Classe geométrica macroscópica do absorvedor ou metaestrutura."
+        },
+        "total_thickness_mm": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Espessura total d do absorvedor em milímetros (mm)."
+        },
+        "metal_backed": {
+          "type": "boolean",
+          "description": "Indica presença de plano condutor traseiro PEC/metálico (S21 ~ 0)."
+        },
+        "active_modulation": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Declaração explícita de modulação ativa (térmica, elétrica, PCM ou óptica).",
+          "required": [
+            "enabled",
+            "mechanism",
+            "external_power_budget_mw"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Verdadeiro somente quando há modulação ativa reconfigurável ou injeção externa."
+            },
+            "mechanism": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "THERMAL",
+                "ELECTRICAL",
+                "PCM",
+                "OPTICAL"
+              ],
+              "description": "Mecanismo físico de modulação ativa."
+            },
+            "external_power_budget_mw": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Orçamento de potência externa de controle em mW (0 para sistemas passivos)."
+            }
+          }
+        },
+        "rozanov_justification": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Justificativa física explícita caso o projeto reivindique extensão além do limite não-magnético passivo de Rozanov.",
+          "required": [
+            "exemption_claimed",
+            "exemption_basis",
+            "rationale"
+          ],
+          "properties": {
+            "exemption_claimed": {
+              "type": "boolean",
+              "description": "Verdadeiro se o projeto declara isenção ao limite não-magnético passivo de Rozanov."
+            },
+            "exemption_basis": {
+              "type": "string",
+              "enum": [
+                "NONE",
+                "MAGNETIC_PERMEABILITY",
+                "ACTIVE_MODULATION"
+              ],
+              "description": "Base física declarada para extensão além do limite não-magnético passivo."
+            },
+            "rationale": {
+              "type": "string",
+              "description": "Justificativa técnica objetiva vinculada aos parâmetros magnéticos ou ativos."
+            }
+          }
+        },
+        "frequency_response": {
+          "type": "array",
+          "minItems": 2,
+          "description": "Varredura espectral ordenada em frequência crescente contendo |S11|, |S21|, absorção A(omega) e RL em dB.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "frequency_ghz",
+              "s11_mag",
+              "s21_mag",
+              "absorption",
+              "reflection_loss_db"
+            ],
+            "properties": {
+              "frequency_ghz": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "Frequência da amostra em GHz."
+              },
+              "s11_mag": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Magnitude linear do coeficiente de reflexão |S11(omega)|."
+              },
+              "s21_mag": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Magnitude linear do coeficiente de transmissão |S21(omega)|."
+              },
+              "absorption": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Absorção espectral A(omega) = 1 - |S11|^2 - |S21|^2 em [0, 1]."
+              },
+              "reflection_loss_db": {
+                "type": "number",
+                "maximum": 0,
+                "description": "Perda de retorno / reflection loss (RL) em dB (<= 0 para meio passivo)."
+              }
+            }
+          }
+        },
+        "broadband_metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Métricas consolidadas de desempenho em banda larga.",
+          "required": [
+            "min_reflection_loss_db",
+            "effective_absorption_bandwidth_ghz",
+            "relative_absorption_bandwidth",
+            "mean_absorption"
+          ],
+          "properties": {
+            "min_reflection_loss_db": {
+              "type": "number",
+              "maximum": 0,
+              "description": "Valor mínimo (mais negativo) de RL em dB na banda medida."
+            },
+            "effective_absorption_bandwidth_ghz": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Largura de banda efetiva de absorção (EAB) em GHz."
+            },
+            "relative_absorption_bandwidth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 2,
+              "description": "Largura de banda relativa de absorção (RAB = 2*(f_max - f_min)/(f_max + f_min))."
+            },
+            "mean_absorption": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Absorção média na banda analisada em [0, 1]."
+            }
+          }
+        },
+        "evidence_origin": {
+          "type": "string",
+          "enum": [
+            "THEORETICAL",
+            "SIMULATION",
+            "VNA_EXPERIMENTAL",
+            "THZ_TDS_EXPERIMENTAL"
+          ],
+          "description": "Origem epistêmica das medições ou simulações macroscópicas."
+        },
+        "provenance_ref": {
+          "type": "string",
+          "minLength": 3,
+          "description": "Referência rastreável da simulação full-wave (CST/HFSS/FDTD) ou medição (VNA/THz-TDS)."
+        }
+      }
+    },
+    "scale_transitions": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "Transições obrigatórias de acoplamento entre escalas com orçamento de incerteza e proveniência explícitos.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from_scale",
+          "to_scale",
+          "coupling_model",
+          "uncertainty_budget",
+          "evidence_origin"
+        ],
+        "properties": {
+          "from_scale": {
+            "type": "string",
+            "enum": [
+              "atomic_electronic",
+              "microstructural"
+            ],
+            "description": "Escala de origem da transição."
+          },
+          "to_scale": {
+            "type": "string",
+            "enum": [
+              "microstructural",
+              "macroscopic_metastructure"
+            ],
+            "description": "Escala de destino da transição."
+          },
+          "coupling_model": {
+            "type": "string",
+            "minLength": 3,
+            "description": "Modelo de acoplamento ou homogeneização entre as escalas."
+          },
+          "uncertainty_budget": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Orçamento quantitativo de incerteza propagado na transição de escala.",
+            "required": [
+              "relative_uncertainty_percent",
+              "confidence_level",
+              "dominant_error_sources",
+              "propagated_to_next_scale"
+            ],
+            "properties": {
+              "relative_uncertainty_percent": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "description": "Incerteza relativa percentual estritamente positiva (0 < u <= 100)."
+              },
+              "confidence_level": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "exclusiveMaximum": 1,
+                "description": "Nível de confiança estatística no intervalo aberto (0, 1)."
+              },
+              "dominant_error_sources": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 2
+                },
+                "description": "Fontes dominantes de incerteza identificadas na transição."
+              },
+              "propagated_to_next_scale": {
+                "type": "boolean",
+                "const": true,
+                "description": "Atesta que a incerteza foi explicitamente propagada para a escala seguinte."
+              }
+            }
+          },
+          "evidence_origin": {
+            "type": "string",
+            "enum": [
+              "THEORETICAL",
+              "SIMULATION",
+              "VNA_EXPERIMENTAL",
+              "THZ_TDS_EXPERIMENTAL"
+            ],
+            "description": "Origem epistêmica dos dados usados na calibração da transição."
+          }
+        }
+      }
+    },
+    "epistemic_governance": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Governança epistêmica fail-closed que impede promoção de modelos teóricos ou simulados a validação experimental.",
+      "required": [
+        "claimed_validation_level",
+        "experimental_promotion_authorized",
+        "numerical_tolerance_epsilon"
+      ],
+      "properties": {
+        "claimed_validation_level": {
+          "type": "string",
+          "enum": [
+            "THEORETICAL_MODEL",
+            "NUMERICAL_SIMULATION",
+            "EXPERIMENTAL_VNA",
+            "EXPERIMENTAL_THZ_TDS"
+          ],
+          "description": "Nível epistêmico de validação reivindicado para o absorvedor."
+        },
+        "experimental_promotion_authorized": {
+          "type": "boolean",
+          "description": "Verdadeiro somente quando há evidência experimental macroscópica compatível (VNA_EXPERIMENTAL ou THZ_TDS_EXPERIMENTAL)."
+        },
+        "numerical_tolerance_epsilon": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.001,
+          "description": "Tolerância numérica epsilon_num para conservação de passividade e consistência de absorção."
+        }
+      }
+    }
+  }
+}

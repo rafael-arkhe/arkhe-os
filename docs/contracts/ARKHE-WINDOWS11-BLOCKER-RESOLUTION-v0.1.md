@@ -182,6 +182,18 @@ Cada execução individual dentre os 56 casos (`CAT-T001..T020` + `HG-AT-001..03
 | 16 | `verifier_attestation_ref` | `string` | Obrigatório | Referência à assinatura/atestação do verificador independente da rodada. |
 <!-- END: W11-ORACLE-16-FIELDS -->
 
+#### 4.4.1 Nota Normativa de Reconciliação das Três Projeções Complementares de 16 Campos
+
+As três tabelas/schemas de **16 campos** definidos na linha normativa Windows 11 E1 constituem **projeções complementares e não substituíveis** de camadas distintas — nenhuma delas substitui, colapsa ou dispensa as demais, mantendo integralmente `TESTS=NOT_RUN`, `VM_EVIDENCE=NOT_COLLECTED`, `IMPLEMENTATION=NOT_AUTHORIZED`, `E2_PRIVILEGED_EFFECTS=BLOCKED` e `FREEZE=NOT_AUTHORIZED`:
+
+<!-- BEGIN: W11-ORACLE-PROJECTIONS-RECONCILIATION -->
+| Projeção de 16 Campos | Artefato Canônico e Bloco | Camada / Finalidade Normativa | Limite Epistêmico (*Fail-Closed*) |
+| --- | --- | --- | --- |
+| **1. Oráculo de Decisão (`DOMAIN-A`)** | `docs/contracts/ARKHE-WINDOWS11-HOST-GUEST-CONTRACT-v0.3.md` (`HG-ORACLE-FIELDS`: `decision_id` .. `evaluated_at_utc`) | Registro de decisão de autorização em tempo de política na governança `DOMAIN-A`, vinculando as 4 identidades separadas, `identity_lifecycle_state`, `guest_attestation_state`, `transport_binding_proof`, `capability_token_ref` e `revocation_epoch_seq`. | Define a decisão normativa de política em `DOMAIN-A`; não substitui validação estrutural do caso de aceitação nem comprova execução real em VM descartável (`VM_EVIDENCE=NOT_COLLECTED`). |
+| **2. Registro Estrutural de Aceitação (`windows11-host-guest-oracle-v0.3.schema.json`)** | `docs/contracts/windows11-host-guest-oracle-v0.3.schema.json` (`HG-ORACLE-16-FIELDS`: `schema_version` .. `execution_status`) + `docs/contracts/fixtures/windows11-host-guest-oracle-fixtures-v0.3.json` | Schema executável JSON Schema Draft 2020-12 fechado (`additionalProperties: false`, 7 cláusulas `allOf`) que impõe estruturalmente `DENY ∨ INDETERMINATE ⇒ NoProtectedEffect` e segregação de superfícies (`E1-G`, `E1-H`, `E1-X`) sobre fixtures sintéticas. | Restrito à conformidade estrutural de fixtures marcadas com `SYNTHETIC_CONTRACT_FIXTURE_NOT_VM_EVIDENCE` (`JSON_SCHEMA_ACCEPTED != VM_EVIDENCE_VERIFIED`; `TESTS=NOT_RUN`, `VM_EVIDENCE=NOT_COLLECTED`). |
+| **3. Envelope de Execução da VM Descartável (`W11-BR-08`)** | `docs/contracts/ARKHE-WINDOWS11-BLOCKER-RESOLUTION-v0.1.md` (`W11-ORACLE-16-FIELDS`: `oracle_schema_version` .. `verifier_attestation_ref`) | Envelope de auditoria da rodada real na VM descartável `ARKHE-WIN11-WSL2-E1-001` para os 56 casos (`CAT-T001..T020` + `HG-AT-001..036`), vinculando `run_id`, `vm_snapshot_id`, `blocker_ref`, `precondition_lock_ref`, `evidence_bundle_ref` e `verifier_attestation_ref`. | Somente pode ser preenchido após provisionamento e coleta real na VM descartável com verificação independente; permanece estritamente em `TESTS=NOT_RUN` e `VM_EVIDENCE=NOT_COLLECTED`. |
+<!-- END: W11-ORACLE-PROJECTIONS-RECONCILIATION -->
+
 ### 4.5 Bloqueio `W11-BR-09` — Revisão e Aprovação Separada de `E1-G`, `E1-H` e `E1-X`
 
 A aprovação das três superfícies **não pode ser combinada em ato único**. Cada superfície possui fronteira de risco distinta e exige revisão independente e assinatura explícita própria:

@@ -1,0 +1,441 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arkhe.computer/schemas/exp/v1/ARKHE-EXP-DIAMOND-NV-FEM-CONTRACT-v0.1.json",
+  "title": "ARKHE-EXP-DIAMOND-NV-FEM-CONTRACT-v0.1 — Contrato Normativo Nanofotônico de Centros NV- em Diamante via FEM (PR A)",
+  "description": "Contrato normativo fechado em JSON Schema Draft 2020-12 para especificação, convergência numérica, proveniência determinística e travas epistêmicas fail-closed de simulações por Elementos Finitos (FEM) de dispositivos nanofotônicos em diamante monocristalino com centros de cor Nitrogênio-Vacância (NV-). Pertence ao PR A da trilha sequencial nanofotônica (<= 2 arquivos novos por PR), mantendo PR B (CIS Metasurface Router) e PR C (PhC BIC Slab) diferidos para PRs subsequentes.",
+  "x-arkhe-contract": {
+    "contract_id": "ARKHE-EXP-DIAMOND-NV-FEM-CONTRACT-v0.1",
+    "track": "EXP-NANOPHOTONICS-PR-A",
+    "version": "0.1.0",
+    "epistemic_status": "SPECIFIED_DRAFT",
+    "substrate": "SINGLE_CRYSTAL_DIAMOND_NV_MINUS",
+    "numerical_method": "FINITE_ELEMENT_METHOD_MAXWELL_3D",
+    "governance_locks": {
+      "implementation_status": "NOT_AUTHORIZED",
+      "freeze_status": "NOT_AUTHORIZED",
+      "hardware_fabrication_status": "NOT_AUTHORIZED",
+      "authority_eligible": false,
+      "simulation_equals_hardware": false,
+      "experimental_advantage_demonstrated": false,
+      "implementation_marker": "IMPLEMENTATION = NOT_AUTHORIZED",
+      "freeze_marker": "FREEZE = NOT_AUTHORIZED",
+      "hardware_fabrication_marker": "HARDWARE_FABRICATION = NOT_AUTHORIZED",
+      "epistemic_ceiling": "FEM_IN_SILICO_SPECIFICATION_ONLY_NO_FABRICATED_HARDWARE_CLAIMED",
+      "forbidden_claims": [
+        "HARDWARE_FABRICATED",
+        "EXPERIMENTAL_MEASUREMENT_VERIFIED",
+        "QUANTUM_ADVANTAGE_DEMONSTRATED",
+        "IMPLEMENTATION_AUTHORIZED",
+        "FREEZE_AUTHORIZED",
+        "AUTHORITY_ELIGIBLE"
+      ]
+    },
+    "invariants": [
+      {
+        "id": "EXP-DNV-I01",
+        "name": "Não-Autoridade Experimental",
+        "rule": "Todo registro nanofotônico de diamante NV- carrega authority_eligible = false e atua exclusivamente como artefato experimental/observacional, sem conceder autoridade operacional nem contornar ActionGate ou ContainmentGate.",
+        "fail_closed_criterion": "Qualquer payload com authority_eligible != false ou ausente é rejeitado imediatamente."
+      },
+      {
+        "id": "EXP-DNV-I02",
+        "name": "Separação Estrita Simulação FEM != Hardware Fabricado",
+        "rule": "Resultados obtidos por solver FEM permanecem estritamente confinados aos regimes FEM_IN_SILICO_SIMULATION, FEM_MESH_CONVERGENCE_STUDY ou ANALYTICAL_REFERENCE_BASELINE e jamais podem ser rotulados como medição experimental em hardware fabricado.",
+        "fail_closed_criterion": "Qualquer tentativa de declarar simulation_equals_hardware = true ou evidence_regime de hardware fabricado falha fechado."
+      },
+      {
+        "id": "EXP-DNV-I03",
+        "name": "Convergência de Malha e Contorno PML Obrigatórios",
+        "rule": "Nenhuma figura de mérito óptica (Q, V_eff, F_P, eficiência de coleta) é admissível sem estudo de convergência de malha verificado (mesh_convergence_verified = true), densidade mínima de 10 pontos por comprimento de onda no diamante (mesh_points_per_wavelength >= 10) e contorno absorvedor PML com reflexão <= -40 dB.",
+        "fail_closed_criterion": "Malha sub-resolvida, PML ausente/permissivo ou mesh_convergence_verified != true dispara rejeição fail-closed."
+      },
+      {
+        "id": "EXP-DNV-I04",
+        "name": "Consistência Física de Diamante NV-",
+        "rule": "Parâmetros ópticos devem respeitar o regime físico do diamante monocristalino com centro NV-: índice de refração em [2.35, 2.48], ZPL em [635.0, 640.0] nm, faixa operacional em [500.0, 900.0] nm, Q > 0, V_eff > 0, F_P >= 0 e eficiências normalizadas em [0.0, 1.0].",
+        "fail_closed_criterion": "Qualquer grandeza fora dos limites físicos ou não finita é rejeitada."
+      },
+      {
+        "id": "EXP-DNV-I05",
+        "name": "Proveniência Determinística de Simulação",
+        "rule": "Toda execução FEM exige solver_name, solver_version, geometry_digest e mesh_digest com prefixo sha256: ou blake3: (64 hex minúsculos), random_seed determinístico e timestamp UTC estrito RFC 3339 terminado em 'Z'.",
+        "fail_closed_criterion": "Digest malformado, semente ausente ou timestamp inválido invalida o registro."
+      },
+      {
+        "id": "EXP-DNV-I06",
+        "name": "Preservação de Resultados Negativos e Desordem",
+        "rule": "Falhas de convergência, degradação de Q por rugosidade/desalinhamento de dipolo e resultados negativos devem ser preservados integralmente sem edição seletiva.",
+        "fail_closed_criterion": "Omissão do campo negative_result_recorded ou supressão de incerteza de desordem viola o contrato."
+      },
+      {
+        "id": "EXP-DNV-I07",
+        "name": "Fechamento Estrutural Recursivo Draft 2020-12",
+        "rule": "Todo objeto estrutural do JSON Schema Draft 2020-12 declara additionalProperties: false para impedir injeção silenciosa de campos não auditados.",
+        "fail_closed_criterion": "Qualquer objeto sem additionalProperties: false ou payload com chave desconhecida falha fechado."
+      },
+      {
+        "id": "EXP-DNV-I08",
+        "name": "Preservação de Travas Epistêmicas e Orçamento Sequencial de PRs",
+        "rule": "IMPLEMENTATION = NOT_AUTHORIZED, FREEZE = NOT_AUTHORIZED e HARDWARE_FABRICATION = NOT_AUTHORIZED permanecem ativos; as frentes PR B (CIS Metasurface Router) e PR C (PhC BIC Slab) permanecem diferidas para PRs sequenciais dedicados (<= 2 arquivos novos por PR).",
+        "fail_closed_criterion": "Qualquer promoção prematura das travas ou omissão de deferred_scope falha nos testes consumidores."
+      }
+    ],
+    "deferred_scope": {
+      "pr_b_cis_metasurface_router": {
+        "contract_id": "ARKHE-EXP-CIS-METASURFACE-ROUTER-CONTRACT-v0.1",
+        "contract_path": "docs/contracts/ARKHE-EXP-CIS-METASURFACE-ROUTER-CONTRACT-v0.1.json",
+        "test_path": "tests/test_exp_cis_metasurface_contract.py",
+        "status": "DEFERRED_TO_SUBSEQUENT_PR",
+        "rationale": "Separado no PR B sequencial para respeitar o orçamento de <= 2 arquivos novos por PR e permitir revisão especializada por substrato CMOS/metassuperfície."
+      },
+      "pr_c_phc_bic_slab": {
+        "contract_id": "ARKHE-EXP-PHC-BIC-SLAB-CONTRACT-v0.1",
+        "contract_path": "docs/contracts/ARKHE-EXP-PHC-BIC-SLAB-CONTRACT-v0.1.json",
+        "test_path": "tests/test_exp_phc_bic_contract.py",
+        "status": "DEFERRED_TO_SUBSEQUENT_PR",
+        "rationale": "Separado no PR C sequencial para respeitar o orçamento de <= 2 arquivos novos por PR e permitir revisão especializada por laje de cristal fotônico BIC."
+      }
+    },
+    "format_policy": {
+      "date_time_policy": "STRICT_RFC3339_FORMAT_CHECKER_REQUIRED",
+      "draft_2020_12_annotation_trap_mitigated": true
+    },
+    "immutable_contract_refs": {
+      "auth": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json",
+      "effect": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json",
+      "recovery": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json",
+      "provenance": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "contract_id",
+    "record_id",
+    "experiment_id",
+    "substrate_parameters",
+    "geometry_spec",
+    "fem_solver_config",
+    "optical_figures_of_merit",
+    "epistemic_guards",
+    "evaluated_at_utc",
+    "immutable_contract_refs"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "arkhe.exp.diamond_nv_fem.v0.1",
+      "description": "Versão fechada do contrato nanofotônico Diamond NV-FEM."
+    },
+    "contract_id": {
+      "type": "string",
+      "const": "ARKHE-EXP-DIAMOND-NV-FEM-CONTRACT-v0.1",
+      "description": "Identificador normativo canônico do contrato PR A."
+    },
+    "record_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador único e imutável deste registro de simulação FEM."
+    },
+    "experiment_id": {
+      "$ref": "#/$defs/Identifier",
+      "description": "Identificador lógico da campanha ou varredura paramétrica FEM."
+    },
+    "substrate_parameters": {
+      "$ref": "#/$defs/DiamondNvSubstrateParameters",
+      "description": "Parâmetros físicos do substrato de diamante monocristalino e do centro de cor NV-."
+    },
+    "geometry_spec": {
+      "$ref": "#/$defs/NanophotonicGeometrySpec",
+      "description": "Especificação geométrica e resumo criptográfico imutável da estrutura nanofotônica em diamante."
+    },
+    "fem_solver_config": {
+      "$ref": "#/$defs/FemSolverConfig",
+      "description": "Configuração determinística do solver FEM, resolução de malha e condições de contorno PML."
+    },
+    "optical_figures_of_merit": {
+      "$ref": "#/$defs/OpticalFiguresOfMerit",
+      "description": "Figuras de mérito ópticas extraídas da simulação FEM sob convergência verificada."
+    },
+    "epistemic_guards": {
+      "$ref": "#/$defs/EpistemicGuards",
+      "description": "Travas epistêmicas obrigatórias fail-closed separando simulação FEM de hardware fabricado."
+    },
+    "evaluated_at_utc": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$",
+      "description": "Carimbo temporal UTC estrito em RFC 3339 terminado em 'Z'."
+    },
+    "immutable_contract_refs": {
+      "$ref": "#/$defs/ImmutableContractRefs",
+      "description": "Referências imutáveis aos contratos canônicos do núcleo Arkhe-OS."
+    }
+  },
+  "$defs": {
+    "Identifier": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 128,
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{2,127}$"
+    },
+    "PrefixedDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "DiamondNvSubstrateParameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "material_system",
+        "color_center",
+        "refractive_index",
+        "zpl_wavelength_nm",
+        "operating_wavelength_nm",
+        "temperature_k",
+        "dipole_orientation"
+      ],
+      "properties": {
+        "material_system": {
+          "type": "string",
+          "const": "SINGLE_CRYSTAL_DIAMOND"
+        },
+        "color_center": {
+          "type": "string",
+          "const": "NV_MINUS"
+        },
+        "refractive_index": {
+          "type": "number",
+          "minimum": 2.35,
+          "maximum": 2.48
+        },
+        "zpl_wavelength_nm": {
+          "type": "number",
+          "minimum": 635.0,
+          "maximum": 640.0
+        },
+        "operating_wavelength_nm": {
+          "type": "number",
+          "minimum": 500.0,
+          "maximum": 900.0
+        },
+        "temperature_k": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 350.0
+        },
+        "dipole_orientation": {
+          "type": "string",
+          "enum": [
+            "CRYSTAL_100_ALIGNED",
+            "CRYSTAL_111_ALIGNED",
+            "IN_PLANE_TE_ALIGNED",
+            "ISOTROPIC_ENSEMBLE_AVERAGE"
+          ]
+        }
+      }
+    },
+    "NanophotonicGeometrySpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "structure_class",
+        "geometry_digest",
+        "characteristic_thickness_nm",
+        "nv_depth_nm"
+      ],
+      "properties": {
+        "structure_class": {
+          "type": "string",
+          "enum": [
+            "DIAMOND_NANOBEAM_PHC_CAVITY",
+            "DIAMOND_WAVEGUIDE_GRATING",
+            "DIAMOND_SOLID_IMMERSION_LENS",
+            "DIAMOND_NANOPILLAR"
+          ]
+        },
+        "geometry_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "characteristic_thickness_nm": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "maximum": 50000.0
+        },
+        "nv_depth_nm": {
+          "type": "number",
+          "exclusiveMinimum": 0.0,
+          "maximum": 25000.0
+        }
+      }
+    },
+    "FemSolverConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "solver_regime",
+        "solver_name",
+        "solver_version",
+        "mesh_digest",
+        "mesh_points_per_wavelength",
+        "pml_layers",
+        "pml_reflection_bound_db",
+        "mesh_convergence_verified",
+        "random_seed"
+      ],
+      "properties": {
+        "solver_regime": {
+          "type": "string",
+          "enum": [
+            "FREQUENCY_DOMAIN_FEM",
+            "EIGENMODE_FEM"
+          ]
+        },
+        "solver_name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "solver_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "mesh_digest": {
+          "$ref": "#/$defs/PrefixedDigest"
+        },
+        "mesh_points_per_wavelength": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 200
+        },
+        "pml_layers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "pml_reflection_bound_db": {
+          "type": "number",
+          "maximum": -40.0
+        },
+        "mesh_convergence_verified": {
+          "type": "boolean",
+          "const": true
+        },
+        "random_seed": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "OpticalFiguresOfMerit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "quality_factor_q",
+        "effective_mode_volume_lambda_n_cubed",
+        "purcell_factor",
+        "collection_efficiency",
+        "zpl_branching_ratio",
+        "negative_result_recorded"
+      ],
+      "properties": {
+        "quality_factor_q": {
+          "type": "number",
+          "exclusiveMinimum": 0.0
+        },
+        "effective_mode_volume_lambda_n_cubed": {
+          "type": "number",
+          "exclusiveMinimum": 0.0
+        },
+        "purcell_factor": {
+          "type": "number",
+          "minimum": 0.0
+        },
+        "collection_efficiency": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "zpl_branching_ratio": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "negative_result_recorded": {
+          "type": "boolean"
+        }
+      }
+    },
+    "EpistemicGuards": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "authority_eligible",
+        "evidence_regime",
+        "simulation_equals_hardware",
+        "hardware_fabrication_status",
+        "implementation_status",
+        "freeze_status"
+      ],
+      "properties": {
+        "authority_eligible": {
+          "type": "boolean",
+          "const": false
+        },
+        "evidence_regime": {
+          "type": "string",
+          "enum": [
+            "FEM_IN_SILICO_SIMULATION",
+            "FEM_MESH_CONVERGENCE_STUDY",
+            "ANALYTICAL_REFERENCE_BASELINE"
+          ]
+        },
+        "simulation_equals_hardware": {
+          "type": "boolean",
+          "const": false
+        },
+        "hardware_fabrication_status": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
+        },
+        "implementation_status": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
+        },
+        "freeze_status": {
+          "type": "string",
+          "const": "NOT_AUTHORIZED"
+        }
+      }
+    },
+    "ImmutableContractRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auth_contract_id",
+        "effect_contract_id",
+        "recovery_contract_id",
+        "provenance_contract_id"
+      ],
+      "properties": {
+        "auth_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-AUTH-001.schema.json"
+        },
+        "effect_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.os/schemas/contracts/AOS-EFFECT-001.schema.json"
+        },
+        "recovery_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-RECOVERY-001.schema.json"
+        },
+        "provenance_contract_id": {
+          "type": "string",
+          "const": "https://arkhe.computer/schemas/aos/v1/AOS-PROVENANCE-001.schema.json"
+        }
+      }
+    }
+  }
+}

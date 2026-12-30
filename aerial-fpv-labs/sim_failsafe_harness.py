@@ -86,6 +86,20 @@ class WatchdogStage(str, Enum):
     CERTIFIED_DEENERGIZED = "CERTIFIED_DEENERGIZED"
 
 
+WATCHDOG_STAGE_PRECEDENCE: dict[WatchdogStage, int] = {
+    WatchdogStage.SUPERVISION: 0,
+    WatchdogStage.ACTIVE_CUTOFF: 1,
+    WatchdogStage.CERTIFIED_DEENERGIZED: 2,
+}
+
+
+def _escalate_stage(current: WatchdogStage, candidate: WatchdogStage) -> WatchdogStage:
+    """Promove o estágio do watchdog de forma monotônica até reset() explícito."""
+    if WATCHDOG_STAGE_PRECEDENCE[candidate] >= WATCHDOG_STAGE_PRECEDENCE[current]:
+        return candidate
+    return current
+
+
 class ArmingState(str, Enum):
     """Estados determinísticos de armamento dos motores."""
 
@@ -274,8 +288,7 @@ class MultirotorFailsafeHarness:
         self._stage: WatchdogStage = WatchdogStage.SUPERVISION
         self._arming_state: ArmingState = ArmingState.DISARMED
         self._rearm_locked: bool = False
-        self._lockout_stage: WatchdogStage | None = None
-        self._lockout_reason: FailsafeReason | None = None
+        self._latched_reason: FailsafeReason = FailsafeReason.NONE
         self._time_since_heartbeat_ms: int = 0
         self._rc_cutoff_elapsed_ms: int | None = None
         self._roll_deg: float = 0.0
@@ -297,8 +310,7 @@ class MultirotorFailsafeHarness:
         self._stage = WatchdogStage.SUPERVISION
         self._arming_state = ArmingState.DISARMED
         self._rearm_locked = False
-        self._lockout_stage = None
-        self._lockout_reason = None
+        self._latched_reason = FailsafeReason.NONE
         self._time_since_heartbeat_ms = 0
         self._rc_cutoff_elapsed_ms = None
         self._roll_deg = 0.0
@@ -321,8 +333,44 @@ class MultirotorFailsafeHarness:
         if cell_v < 0.0:
             raise ValueError(f"cell_voltage_v não pode ser negativo (obtido: {cell_v}).")
 
+    def _transition_stage(self, candidate: WatchdogStage) -> WatchdogStage:
+        """Aplica transição monotônica de estágio de severidade no watchdog."""
+        self._stage = _escalate_stage(self._stage, candidate)
+        return self._stage
+
+    def _latch_lockout(self, reason: FailsafeReason, stage: WatchdogStage) -> None:
+        """Trava o re-armamento com causa raiz latched e escalada monotônica de estágio."""
+        previous_stage = self._stage
+        new_stage = self._transition_stage(stage)
+        self._arming_state = ArmingState.LOCKED_OUT
+        self._rearm_locked = True
+        if (
+            self._latched_reason == FailsafeReason.NONE
+            or WATCHDOG_STAGE_PRECEDENCE[new_stage] > WATCHDOG_STAGE_PRECEDENCE[previous_stage]
+        ):
+            self._latched_reason = reason
+
+    def _finalize_fail_closed_step(
+        self,
+        *,
+        step_input: StepInput,
+        reason: FailsafeReason,
+    ) -> StepOutput:
+        """Finaliza um passo fail-closed com empuxo zerado e telemetria transitória de tensão."""
+        effective_cell_v = step_input.cell_voltage_v
+        landing_alert = effective_cell_v <= self._battery_policy.landing_alert_cell_v
+        self._update_attitude(0.0, 0.0)
+        return self._build_output(
+            step_input=step_input,
+            fail_closed=True,
+            reason=reason,
+            thrust_output=0.0,
+            effective_cell_v=effective_cell_v,
+            landing_alert=landing_alert,
+        )
+
     def step(self, step_input: StepInput) -> StepOutput:
-        """Executa um passo determinístico de supervisão e dinâmica simplificada."""
+        """Executa um passo determinístico da máquina de estados monotônica de failsafe."""
         self._validate_step_input(step_input)
         self._sim_time_ms += step_input.dt_ms
 
@@ -334,153 +382,104 @@ class MultirotorFailsafeHarness:
         contract = self._watchdog_contract
         policy = self._battery_policy
 
-        fail_closed = False
-        reason = FailsafeReason.NONE
-        landing_alert = False
-        thrust_output = 0.0
+        # 1. Desenergização certificada em perda prolongada de enlace RC (>= 2000 ms).
+        if self._time_since_heartbeat_ms >= contract.certified_deenergize_deadline_ms:
+            if self._rc_cutoff_elapsed_ms is None:
+                self._rc_cutoff_elapsed_ms = self._time_since_heartbeat_ms
+            self._latch_lockout(
+                FailsafeReason.RC_LOSS,
+                WatchdogStage.CERTIFIED_DEENERGIZED,
+            )
+            return self._finalize_fail_closed_step(
+                step_input=step_input,
+                reason=FailsafeReason.RC_LOSS,
+            )
 
-        # 1. Trava de bancada fail-closed: nunca armar ou girar motores com hélices instaladas.
+        # 2. Trava de bancada fail-closed: nunca armar ou girar motores com hélices instaladas.
         if (
             step_input.bench_mode
             and step_input.props_installed
             and (step_input.arm_request or self._arming_state == ArmingState.ARMED)
         ):
-            self._arming_state = ArmingState.DISARMED
-            self._stage = WatchdogStage.ACTIVE_CUTOFF
-            fail_closed = True
-            reason = FailsafeReason.BENCH_PROPS_INSTALLED
-            effective_cell_v = step_input.cell_voltage_v
-            landing_alert = effective_cell_v <= policy.landing_alert_cell_v
-            self._update_attitude(0.0, 0.0)
-            return self._build_output(
+            self._transition_stage(WatchdogStage.ACTIVE_CUTOFF)
+            if not self._rearm_locked:
+                self._arming_state = ArmingState.DISARMED
+            return self._finalize_fail_closed_step(
                 step_input=step_input,
-                fail_closed=fail_closed,
-                reason=reason,
-                thrust_output=0.0,
-                effective_cell_v=effective_cell_v,
-                landing_alert=landing_alert,
+                reason=FailsafeReason.BENCH_PROPS_INSTALLED,
             )
 
-        # 2. Supervisão de perda de enlace RC (CRSF / MAVLink): 500 ms corte / 2000 ms desenergização.
-        if self._time_since_heartbeat_ms >= contract.certified_deenergize_deadline_ms:
-            if self._rc_cutoff_elapsed_ms is None:
-                self._rc_cutoff_elapsed_ms = self._time_since_heartbeat_ms
-            self._stage = WatchdogStage.CERTIFIED_DEENERGIZED
-            self._arming_state = ArmingState.LOCKED_OUT
-            self._rearm_locked = True
-            self._lockout_stage = WatchdogStage.CERTIFIED_DEENERGIZED
-            self._lockout_reason = FailsafeReason.RC_LOSS
-            fail_closed = True
-            reason = FailsafeReason.RC_LOSS
-            effective_cell_v = step_input.cell_voltage_v
-            landing_alert = effective_cell_v <= policy.landing_alert_cell_v
-            self._update_attitude(0.0, 0.0)
-            return self._build_output(
-                step_input=step_input,
-                fail_closed=fail_closed,
-                reason=reason,
-                thrust_output=0.0,
-                effective_cell_v=effective_cell_v,
-                landing_alert=landing_alert,
-            )
-
+        # 3. Corte ativo em perda de enlace RC (CRSF / MAVLink >= 500 ms).
         if self._time_since_heartbeat_ms >= contract.active_cutoff_deadline_ms:
             if self._rc_cutoff_elapsed_ms is None:
                 self._rc_cutoff_elapsed_ms = self._time_since_heartbeat_ms
-            self._stage = WatchdogStage.ACTIVE_CUTOFF
-            self._arming_state = ArmingState.DISARMED
-            fail_closed = True
-            reason = FailsafeReason.RC_LOSS
-            effective_cell_v = step_input.cell_voltage_v
-            landing_alert = effective_cell_v <= policy.landing_alert_cell_v
-            self._update_attitude(0.0, 0.0)
-            return self._build_output(
+            self._transition_stage(WatchdogStage.ACTIVE_CUTOFF)
+            if not self._rearm_locked:
+                self._arming_state = ArmingState.DISARMED
+            return self._finalize_fail_closed_step(
                 step_input=step_input,
-                fail_closed=fail_closed,
-                reason=reason,
-                thrust_output=0.0,
-                effective_cell_v=effective_cell_v,
-                landing_alert=landing_alert,
+                reason=FailsafeReason.RC_LOSS,
             )
 
-        # 3. Bloqueio persistente de re-armamento (ex.: desenergização por RC_LOSS ou subtensão crítica LiPo).
+        # 4. Bloqueio persistente de re-armamento (preserva estágio monotônico e causa raiz latched).
         if self._rearm_locked:
             self._arming_state = ArmingState.LOCKED_OUT
-            self._stage = self._lockout_stage or WatchdogStage.ACTIVE_CUTOFF
-            fail_closed = True
-            reason = self._lockout_reason or FailsafeReason.LIPO_REARM_LOCKOUT
-            effective_cell_v = step_input.cell_voltage_v
-            landing_alert = (reason == FailsafeReason.LIPO_REARM_LOCKOUT) or (
-                effective_cell_v <= policy.landing_alert_cell_v
-            )
-            self._update_attitude(0.0, 0.0)
-            return self._build_output(
+            self._transition_stage(WatchdogStage.ACTIVE_CUTOFF)
+            return self._finalize_fail_closed_step(
                 step_input=step_input,
-                fail_closed=fail_closed,
-                reason=reason,
-                thrust_output=0.0,
-                effective_cell_v=effective_cell_v,
-                landing_alert=landing_alert,
+                reason=self._latched_reason,
             )
 
-        # 4. Transição de armamento solicitada pelo operador.
+        # 5. Transição de armamento solicitada pelo operador.
         if step_input.arm_request:
             if self._arming_state == ArmingState.DISARMED and not step_input.heartbeat_ok:
-                fail_closed = True
-                reason = FailsafeReason.NO_HEARTBEAT_ON_ARM
-                self._stage = WatchdogStage.SUPERVISION
-                effective_cell_v = step_input.cell_voltage_v
-                landing_alert = effective_cell_v <= policy.landing_alert_cell_v
-                self._update_attitude(0.0, 0.0)
-                return self._build_output(
+                self._transition_stage(WatchdogStage.SUPERVISION)
+                return self._finalize_fail_closed_step(
                     step_input=step_input,
-                    fail_closed=fail_closed,
-                    reason=reason,
-                    thrust_output=0.0,
-                    effective_cell_v=effective_cell_v,
-                    landing_alert=landing_alert,
+                    reason=FailsafeReason.NO_HEARTBEAT_ON_ARM,
                 )
             self._arming_state = ArmingState.ARMED
         else:
             self._arming_state = ArmingState.DISARMED
 
-        # 5. Avaliação de tensão LiPo com sag sob carga de empuxo.
+        # 6. Avaliação de tensão LiPo com sag sob carga de empuxo.
         candidate_thrust = (
             step_input.throttle_cmd if self._arming_state == ArmingState.ARMED else 0.0
         )
         effective_cell_v = max(
             0.0, step_input.cell_voltage_v - policy.sag_coeff_v * candidate_thrust
         )
+        landing_alert = effective_cell_v <= policy.landing_alert_cell_v
 
         if effective_cell_v <= policy.rearm_lockout_cell_v:
-            self._arming_state = ArmingState.LOCKED_OUT
-            self._rearm_locked = True
-            self._lockout_stage = WatchdogStage.ACTIVE_CUTOFF
-            self._lockout_reason = FailsafeReason.LIPO_REARM_LOCKOUT
-            self._stage = WatchdogStage.ACTIVE_CUTOFF
-            fail_closed = True
-            landing_alert = True
-            reason = FailsafeReason.LIPO_REARM_LOCKOUT
-            thrust_output = 0.0
+            self._latch_lockout(
+                FailsafeReason.LIPO_REARM_LOCKOUT,
+                WatchdogStage.ACTIVE_CUTOFF,
+            )
             self._update_attitude(0.0, 0.0)
+            return self._build_output(
+                step_input=step_input,
+                fail_closed=True,
+                reason=self._latched_reason,
+                thrust_output=0.0,
+                effective_cell_v=effective_cell_v,
+                landing_alert=landing_alert,
+            )
+
+        self._transition_stage(WatchdogStage.SUPERVISION)
+        reason = FailsafeReason.LIPO_LANDING_ALERT if landing_alert else FailsafeReason.NONE
+        if self._arming_state == ArmingState.ARMED:
+            target_roll = _clamp(step_input.roll_cmd_deg, -MAX_ANGLE_DEG, MAX_ANGLE_DEG)
+            target_pitch = _clamp(step_input.pitch_cmd_deg, -MAX_ANGLE_DEG, MAX_ANGLE_DEG)
+            self._update_attitude(target_roll, target_pitch)
         else:
-            self._stage = WatchdogStage.SUPERVISION
-            if effective_cell_v <= policy.landing_alert_cell_v:
-                landing_alert = True
-                reason = FailsafeReason.LIPO_LANDING_ALERT
-            thrust_output = candidate_thrust
-            if self._arming_state == ArmingState.ARMED:
-                target_roll = _clamp(step_input.roll_cmd_deg, -MAX_ANGLE_DEG, MAX_ANGLE_DEG)
-                target_pitch = _clamp(step_input.pitch_cmd_deg, -MAX_ANGLE_DEG, MAX_ANGLE_DEG)
-                self._update_attitude(target_roll, target_pitch)
-            else:
-                self._update_attitude(0.0, 0.0)
+            self._update_attitude(0.0, 0.0)
 
         return self._build_output(
             step_input=step_input,
-            fail_closed=fail_closed,
+            fail_closed=False,
             reason=reason,
-            thrust_output=thrust_output,
+            thrust_output=candidate_thrust,
             effective_cell_v=effective_cell_v,
             landing_alert=landing_alert,
         )

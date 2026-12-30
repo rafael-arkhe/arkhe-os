@@ -3272,9 +3272,7 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
         causal_parent_event_ids: vec!["evt-p7-e2e-0000".to_string()],
         causal_frontier_ref: CausalFrontierRef {
             frontier_id: "frontier-primary-0001".to_string(),
-            frontier_digest:
-                "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
-                    .to_string(),
+            frontier_digest: sha256_digest(b"arkhe-ucf-frontier-primary-0001"),
             replica_count: 3,
         },
         causal_order_basis: CausalOrderBasis::HlcAndParents,
@@ -3501,8 +3499,7 @@ fn agi_protocols_p8_p7_p6_schemas_fail_closed() {
     ));
 
     let mut p6_tampered_k_idem = intent.clone();
-    p6_tampered_k_idem.k_idem_digest =
-        "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_string();
+    p6_tampered_k_idem.k_idem_digest = sha256_digest(b"arkhe-ucf-p6-tampered-k-idem");
     assert!(matches!(
         p6_tampered_k_idem.validate(1),
         Err(UsfError::PolicyDenied { .. })

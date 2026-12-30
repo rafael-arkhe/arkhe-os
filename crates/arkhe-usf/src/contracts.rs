@@ -291,15 +291,9 @@ pub fn validate_sha256_digest(s: &str) -> Result<(), Sha256DigestValidationError
     Ok(())
 }
 
-/// Valida digest no formato `sha256:<64 hex lowercase>`.
+/// Valida digest no formato `sha256:<64 hex lowercase>` e rejeita placeholders triviais/uniformes.
 pub fn is_valid_sha256_digest(s: &str) -> bool {
-    let Some(hex_part) = s.strip_prefix("sha256:") else {
-        return false;
-    };
-    hex_part.len() == 64
-        && hex_part
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    validate_sha256_digest(s).is_ok()
 }
 
 /// Valida `component_id` conforme `^[a-z0-9][a-z0-9._-]{2,127}$`.

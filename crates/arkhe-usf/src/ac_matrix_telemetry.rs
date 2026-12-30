@@ -21,13 +21,14 @@ use crate::canonical::{
     canonicalize_struct, parse_closed_json, sha256_digest,
 };
 use crate::contracts::{
-    canonical_lab_domain, check_port_compatibility, is_valid_lab_id, is_valid_sha256_digest,
-    parse_utc_timestamp, validate_lab_domain, CanonicalizationMode, DependencyKind, EpistemicClaim,
-    EventEnvelope, EvidenceContract, EvidenceScope, EvidenceVerdict, ExecutionScope,
-    FhsMountPolicy, IdempotencyLedger, LabDependency, LabManifest, LifecycleRecord, LifecycleState,
-    NetworkEgress, Plane, PortContract, PortDirection, ResourceBudget, RuntimeCycleSpec,
-    TransportBinding, TrustZone, UniversalComponentContract, UsfError, CANONICAL_LAB_CATALOG,
-    SCHEMA_EVC_V1, SCHEMA_EVENT_V1, SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
+    canonical_lab_domain, check_port_compatibility, is_valid_lab_id, parse_utc_timestamp,
+    validate_lab_domain, validate_sha256_digest, CanonicalizationMode, DependencyKind,
+    EpistemicClaim, EventEnvelope, EvidenceContract, EvidenceScope, EvidenceVerdict,
+    ExecutionScope, FhsMountPolicy, IdempotencyLedger, LabDependency, LabManifest, LifecycleRecord,
+    LifecycleState, NetworkEgress, Plane, PortContract, PortDirection, ResourceBudget,
+    RuntimeCycleSpec, Sha256DigestValidationError, TransportBinding, TrustZone,
+    UniversalComponentContract, UsfError, CANONICAL_LAB_CATALOG, SCHEMA_EVC_V1, SCHEMA_EVENT_V1,
+    SCHEMA_LAB_MANIFEST_V1, SCHEMA_PC_V1, SCHEMA_UCC_V1,
 };
 use crate::governance::{
     invoke_component_guarded, ExecutionBroker, PolicyEngine, PolicyRequest, PolicyRule,
@@ -440,13 +441,24 @@ impl UsfAcMatrixTelemetryV1 {
                     ),
                 });
             }
-            if !is_valid_sha256_digest(&entry.evidence_digest) {
-                return Err(UsfError::SchemaValidation {
-                    detail: format!(
-                        "ac_gates[{idx}].evidence_digest inválido para '{}': '{}'",
-                        spec.id, entry.evidence_digest
-                    ),
-                });
+            match validate_sha256_digest(&entry.evidence_digest) {
+                Ok(()) => {}
+                Err(Sha256DigestValidationError::TrivialPlaceholder) => {
+                    return Err(UsfError::EpistemicViolation {
+                        detail: format!(
+                            "ac_gates[{idx}].evidence_digest placeholder trivial rejeitado para '{}': '{}' (violação USF-I02)",
+                            spec.id, entry.evidence_digest
+                        ),
+                    });
+                }
+                Err(Sha256DigestValidationError::InvalidFormat) => {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!(
+                            "ac_gates[{idx}].evidence_digest inválido para '{}': '{}'",
+                            spec.id, entry.evidence_digest
+                        ),
+                    });
+                }
             }
             if entry.summary_pt_br.trim().is_empty() {
                 return Err(UsfError::SchemaValidation {
@@ -491,13 +503,24 @@ impl UsfAcMatrixTelemetryV1 {
                     ),
                 });
             }
-            if !is_valid_sha256_digest(&lab.probe_digest) {
-                return Err(UsfError::SchemaValidation {
-                    detail: format!(
-                        "labs[{idx}].probe_digest inválido para '{expected_id}': '{}'",
-                        lab.probe_digest
-                    ),
-                });
+            match validate_sha256_digest(&lab.probe_digest) {
+                Ok(()) => {}
+                Err(Sha256DigestValidationError::TrivialPlaceholder) => {
+                    return Err(UsfError::EpistemicViolation {
+                        detail: format!(
+                            "labs[{idx}].probe_digest placeholder trivial rejeitado para '{expected_id}': '{}' (violação USF-I02)",
+                            lab.probe_digest
+                        ),
+                    });
+                }
+                Err(Sha256DigestValidationError::InvalidFormat) => {
+                    return Err(UsfError::SchemaValidation {
+                        detail: format!(
+                            "labs[{idx}].probe_digest inválido para '{expected_id}': '{}'",
+                            lab.probe_digest
+                        ),
+                    });
+                }
             }
             if lab.summary_pt_br.trim().is_empty() {
                 return Err(UsfError::SchemaValidation {
@@ -541,11 +564,22 @@ impl UsfAcMatrixTelemetryV1 {
             });
         }
 
-        if !is_valid_sha256_digest(&self.jcs_sha256) {
-            return Err(UsfError::ArtifactIntegrity {
-                artifact_id: SCHEMA_USF_AC_MATRIX_TELEMETRY_V1.to_string(),
-                detail: format!("jcs_sha256 em formato inválido: '{}'", self.jcs_sha256),
-            });
+        match validate_sha256_digest(&self.jcs_sha256) {
+            Ok(()) => {}
+            Err(Sha256DigestValidationError::TrivialPlaceholder) => {
+                return Err(UsfError::EpistemicViolation {
+                    detail: format!(
+                        "jcs_sha256 placeholder trivial rejeitado para '{SCHEMA_USF_AC_MATRIX_TELEMETRY_V1}': '{}' (violação USF-I02)",
+                        self.jcs_sha256
+                    ),
+                });
+            }
+            Err(Sha256DigestValidationError::InvalidFormat) => {
+                return Err(UsfError::ArtifactIntegrity {
+                    artifact_id: SCHEMA_USF_AC_MATRIX_TELEMETRY_V1.to_string(),
+                    detail: format!("jcs_sha256 em formato inválido: '{}'", self.jcs_sha256),
+                });
+            }
         }
 
         let expected_digest = self.compute_jcs_sha256()?;

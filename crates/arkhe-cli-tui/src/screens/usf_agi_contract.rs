@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use arkhe_usf::contracts::is_valid_sha256_digest;
+use arkhe_usf::contracts::{validate_sha256_digest, Sha256DigestValidationError};
 use serde::{Deserialize, Serialize};
 
 use crate::screens::usf_contract::{
@@ -422,15 +422,26 @@ pub struct ModelRegistryActionDecision {
 pub fn evaluate_model_registry_action(
     req: &ModelRegistryActionRequest,
 ) -> ModelRegistryActionDecision {
-    if !is_valid_sha256_digest(&req.digest_sha256) {
-        return ModelRegistryActionDecision {
-            allowed: false,
-            status_code: "REJECTED_INVALID_DIGEST",
-            reason_pt_br: format!(
-                "Operação ModelRegistry::{} bloqueada fail-closed: digest SHA-256 inválido para '{}'.",
-                req.operation.code(),
-                req.model_id
-            ),
+    if let Err(err) = validate_sha256_digest(&req.digest_sha256) {
+        return match err {
+            Sha256DigestValidationError::TrivialPlaceholder => ModelRegistryActionDecision {
+                allowed: false,
+                status_code: "REJECTED_PLACEHOLDER_DIGEST",
+                reason_pt_br: format!(
+                    "Operação ModelRegistry::{} bloqueada fail-closed: digest SHA-256 placeholder trivial rejeitado para '{}'.",
+                    req.operation.code(),
+                    req.model_id
+                ),
+            },
+            Sha256DigestValidationError::InvalidFormat => ModelRegistryActionDecision {
+                allowed: false,
+                status_code: "REJECTED_INVALID_DIGEST",
+                reason_pt_br: format!(
+                    "Operação ModelRegistry::{} bloqueada fail-closed: digest SHA-256 inválido para '{}'.",
+                    req.operation.code(),
+                    req.model_id
+                ),
+            },
         };
     }
 
@@ -628,15 +639,24 @@ pub fn validate_agi_jcs_payload(payload: &UsfAgiJcsExportPayload) -> Result<(), 
         });
     }
     if payload.telemetry_status.is_verified() {
-        let valid_digest = payload
+        match payload
             .telemetry_jcs_sha256
             .as_deref()
-            .is_some_and(is_valid_sha256_digest);
-        if !valid_digest {
-            return Err(UsfJcsExportError::InvalidCatalogIntegrity {
-                detail: "telemetry_status VERIFIED exige telemetry_jcs_sha256 SHA-256 válido"
-                    .to_string(),
-            });
+            .map(validate_sha256_digest)
+        {
+            Some(Ok(())) => {}
+            Some(Err(Sha256DigestValidationError::TrivialPlaceholder)) => {
+                return Err(UsfJcsExportError::InvalidCatalogIntegrity {
+                    detail: "REJECTED_PLACEHOLDER_DIGEST: telemetry_status VERIFIED rejeita telemetry_jcs_sha256 placeholder trivial"
+                        .to_string(),
+                });
+            }
+            None | Some(Err(Sha256DigestValidationError::InvalidFormat)) => {
+                return Err(UsfJcsExportError::InvalidCatalogIntegrity {
+                    detail: "telemetry_status VERIFIED exige telemetry_jcs_sha256 SHA-256 válido"
+                        .to_string(),
+                });
+            }
         }
     } else if payload.telemetry_jcs_sha256.is_some() {
         return Err(UsfJcsExportError::InvalidCatalogIntegrity {

@@ -117,24 +117,6 @@ def extract_first_column_ids(markdown_text: str, id_pattern: str) -> list[str]:
     return found
 
 
-def extract_two_column_map(
-    markdown_text: str,
-    col0_pattern: str,
-    col1_pattern: str,
-) -> dict[str, str]:
-    """Extrai mapeamento col0 -> col1 de tabelas Markdown (ex.: ID canônico -> legado)."""
-    rx = re.compile(rf"^\|\s*`?({col0_pattern})`?\s*\|\s*`?({col1_pattern})`?\s*\|")
-    mapping: dict[str, str] = {}
-    for line in markdown_text.splitlines():
-        match = rx.match(line.strip())
-        if match:
-            key, val = match.group(1), match.group(2)
-            if key in mapping:
-                raise ValueError(f"ID duplicado na tabela Markdown: {key}")
-            mapping[key] = val
-    return mapping
-
-
 def _load_document_texts(
     registry: dict[str, Any],
     repo_root: Path = REPO_ROOT,
@@ -211,15 +193,11 @@ def validate_negative_test_disjointness(
                 raise ValueError(
                     "Valores de legacy_alias_map em AND-DR-NT devem mapear 1:1 para AND-NT-001..020"
                 )
-            table_legacy = extract_two_column_map(
-                doc_texts[owner_doc],
-                r"AND-DR-NT-\d{3}",
-                r"AND-NT-\d{3}",
-            )
-            if table_legacy != legacy_map:
+            registry_rel = "docs/contracts/android17-id-registry-and-reconciliation-v0.1.json"
+            if registry_rel not in doc_texts[owner_doc]:
                 raise ValueError(
-                    "Coluna 'Referência Legada' na tabela do contrato de delegação "
-                    "diverge de legacy_alias_map no registro canônico."
+                    "Contrato de delegação deve referenciar explicitamente o registro canônico "
+                    f"{registry_rel}"
                 )
 
 
@@ -276,8 +254,16 @@ def validate_blockers_and_homologation_domains(
                 )
             reused_by_doc.setdefault(doc_key, set()).add(entry["id"])
 
-    # Verifica que todo AND-B* declarado em tabela de homologation_protocol está reconciliado
-    hom_and_b = set(extract_first_column_ids(doc_texts["homologation_protocol"], r"AND-B\d{2}"))
+    # Verifica que todo AND-B* declarado em tabelas locais de homologation_protocol
+    # (excluindo a tabela de equivalência canônica BLOCKER-EQUIVALENCE-TABLE) está reconciliado
+    hom_text = doc_texts["homologation_protocol"]
+    hom_without_equiv = re.sub(
+        r"<!-- BEGIN: BLOCKER-EQUIVALENCE-TABLE -->.*?<!-- END: BLOCKER-EQUIVALENCE-TABLE -->",
+        "",
+        hom_text,
+        flags=re.DOTALL,
+    )
+    hom_and_b = set(extract_first_column_ids(hom_without_equiv, r"AND-B\d{2}"))
     if hom_and_b != reused_by_doc.get("homologation_protocol", set()):
         raise ValueError(
             "Reúsos de AND-B* em homologation_protocol não batem com and_b_reconciliation: "

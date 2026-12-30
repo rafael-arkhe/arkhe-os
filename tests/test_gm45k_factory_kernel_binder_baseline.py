@@ -13,13 +13,21 @@ Binder, o threat model, a verificação necessária e os critérios de fechament
 
 from __future__ import annotations
 
+import ast
+import fnmatch
 import re
 from pathlib import Path
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+TESTS_DIR = REPO_ROOT / "tests"
 CONTRACT_REL_PATH = Path("docs/contracts/ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1.md")
+CONTRACTS_GUARD_WORKFLOW = REPO_ROOT / ".github/workflows/contracts-guard.yml"
+ANDROID_TEST_GLOB = "test_android*.py"
+GM45K_TEST_GLOB = "test_gm45k*.py"
+ANDROID_WORKFLOW_PATH_GLOB = "tests/test_android*.py"
+GM45K_WORKFLOW_PATH_GLOB = "tests/test_gm45k*.py"
 
 REQUIRED_REFERENCE_DEVICE_TOKENS: tuple[str, ...] = (
     "ARKHE-GM45K-FACTORY-KERNEL-AND-BINDER-BASELINE-v0.1",
@@ -427,3 +435,171 @@ def test_gm45k_baseline_fails_closed_on_premature_authorization_claim(
 
     with pytest.raises(ValueError, match="FAIL_CLOSED"):
         validate_gm45k_factory_kernel_binder_baseline_contract(tmp_path)
+
+
+def _discover_suites_on_disk(glob_pattern: str) -> list[str]:
+    """Retorna todas as suítes correspondentes ao glob presentes em `tests/`."""
+    return sorted(p.relative_to(REPO_ROOT).as_posix() for p in TESTS_DIR.glob(glob_pattern))
+
+
+def _extract_contracts_guard_patterns(workflow_text: str) -> tuple[str, ...]:
+    """Extrai a tupla `patterns` do script Python em `contracts-guard.yml`."""
+    match = re.search(r"patterns\s*=\s*(\([^)]*\))", workflow_text, flags=re.DOTALL)
+    assert match is not None, (
+        "FAIL_CLOSED: tupla `patterns` não encontrada em .github/workflows/contracts-guard.yml."
+    )
+    parsed = ast.literal_eval(match.group(1))
+    assert isinstance(parsed, tuple) and parsed, (
+        "FAIL_CLOSED: `patterns` em contracts-guard.yml deve ser uma tupla não vazia."
+    )
+    assert all(isinstance(item, str) and item.strip() for item in parsed), (
+        f"FAIL_CLOSED: entradas inválidas em `patterns`: {parsed!r}"
+    )
+    return parsed
+
+
+def _extract_trigger_paths(workflow_text: str, trigger: str) -> tuple[str, ...]:
+    """Extrai a lista `paths:` sob `on.<trigger>:` sem depender de `PyYAML`."""
+    lines = workflow_text.splitlines()
+    in_on = False
+    in_trigger = False
+    in_paths = False
+    trigger_indent = -1
+    paths_indent = -1
+    collected: list[str] = []
+
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+
+        if not in_on:
+            if indent == 0 and stripped == "on:":
+                in_on = True
+            continue
+
+        if indent == 0:
+            break
+
+        if not in_trigger:
+            if stripped == f"{trigger}:":
+                in_trigger = True
+                trigger_indent = indent
+            continue
+
+        if indent <= trigger_indent:
+            break
+
+        if not in_paths:
+            if stripped == "paths:":
+                in_paths = True
+                paths_indent = indent
+            continue
+
+        if indent <= paths_indent:
+            break
+
+        if stripped.startswith("- "):
+            entry = stripped[2:].strip().strip("'\"")
+            if entry:
+                collected.append(entry)
+
+    return tuple(collected)
+
+
+def _select_suites_by_tests_dir_patterns(patterns: tuple[str, ...]) -> set[str]:
+    """Reproduz a lógica de seleção de `contracts-guard.yml` sobre `tests/`."""
+    return {
+        p.relative_to(REPO_ROOT).as_posix() for pattern in patterns for p in TESTS_DIR.glob(pattern)
+    }
+
+
+def _uncovered_by_trigger_paths(suites: list[str], trigger_paths: tuple[str, ...]) -> list[str]:
+    """Retorna suítes não casadas por nenhum padrão em `on.<trigger>.paths`."""
+    return sorted(
+        suite for suite in suites if not any(fnmatch.fnmatch(suite, pat) for pat in trigger_paths)
+    )
+
+
+def test_contracts_guard_covers_all_android_and_gm45k_suites() -> None:
+    """Falha fechado se qualquer `tests/test_android*.py` ou `tests/test_gm45k*.py` ficar fora."""
+    android_suites = _discover_suites_on_disk(ANDROID_TEST_GLOB)
+    gm45k_suites = _discover_suites_on_disk(GM45K_TEST_GLOB)
+    assert android_suites, (
+        "FAIL_CLOSED: nenhuma suíte `tests/test_android*.py` encontrada em disco."
+    )
+    assert gm45k_suites, "FAIL_CLOSED: nenhuma suíte `tests/test_gm45k*.py` encontrada em disco."
+    assert f"tests/{Path(__file__).name}" in gm45k_suites
+
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    patterns = _extract_contracts_guard_patterns(workflow_text)
+    for required_pattern in (ANDROID_TEST_GLOB, GM45K_TEST_GLOB):
+        assert required_pattern in patterns, (
+            f"FAIL_CLOSED: glob `{required_pattern}` ausente em `patterns` de "
+            f"{CONTRACTS_GUARD_WORKFLOW.relative_to(REPO_ROOT)}: {patterns!r}"
+        )
+
+    all_required_suites = sorted(set(android_suites) | set(gm45k_suites))
+    selected = _select_suites_by_tests_dir_patterns(patterns)
+    missing_from_patterns = sorted(set(all_required_suites) - selected)
+    assert not missing_from_patterns, (
+        "FAIL_CLOSED: suíte(s) Android/GM45K existente(s) em disco não selecionada(s) "
+        f"por `patterns` em `contracts-guard.yml`: {missing_from_patterns}"
+    )
+
+    for trigger in ("push", "pull_request"):
+        trigger_paths = _extract_trigger_paths(workflow_text, trigger)
+        for required_path_glob in (ANDROID_WORKFLOW_PATH_GLOB, GM45K_WORKFLOW_PATH_GLOB):
+            assert required_path_glob in trigger_paths, (
+                f"FAIL_CLOSED: gatilho `on.{trigger}.paths` de contracts-guard.yml não inclui "
+                f"`{required_path_glob}`: {trigger_paths!r}"
+            )
+        uncovered_by_trigger = _uncovered_by_trigger_paths(all_required_suites, trigger_paths)
+        assert not uncovered_by_trigger, (
+            f"FAIL_CLOSED: suíte(s) Android/GM45K não coberta(s) por `on.{trigger}.paths` "
+            f"em `contracts-guard.yml`: {uncovered_by_trigger}"
+        )
+
+
+def test_removing_android_or_gm45k_glob_leaves_real_suites_uncovered() -> None:
+    """Teste negativo anti-vacuidade: remover glob Android/GM45K deixa suítes reais descobertas."""
+    android_suites = _discover_suites_on_disk(ANDROID_TEST_GLOB)
+    gm45k_suites = _discover_suites_on_disk(GM45K_TEST_GLOB)
+    workflow_text = CONTRACTS_GUARD_WORKFLOW.read_text(encoding="utf-8")
+    patterns = _extract_contracts_guard_patterns(workflow_text)
+
+    for glob_pattern, expected_suites in (
+        (ANDROID_TEST_GLOB, android_suites),
+        (GM45K_TEST_GLOB, gm45k_suites),
+    ):
+        patterns_without = tuple(p for p in patterns if p != glob_pattern)
+        uncovered = sorted(
+            set(expected_suites) - _select_suites_by_tests_dir_patterns(patterns_without)
+        )
+        assert uncovered, (
+            f"FAIL_CLOSED: mutação negativa inválida — remover `{glob_pattern}` de "
+            "contracts-guard.yml deveria deixar suítes reais descobertas."
+        )
+
+    for trigger in ("push", "pull_request"):
+        trigger_paths = _extract_trigger_paths(workflow_text, trigger)
+        for path_glob, expected_suites in (
+            (ANDROID_WORKFLOW_PATH_GLOB, android_suites),
+            (GM45K_WORKFLOW_PATH_GLOB, gm45k_suites),
+        ):
+            paths_without = tuple(p for p in trigger_paths if p != path_glob)
+            uncovered = _uncovered_by_trigger_paths(expected_suites, paths_without)
+            assert uncovered, (
+                f"FAIL_CLOSED: mutação negativa inválida — remover `{path_glob}` de "
+                f"`on.{trigger}.paths` deveria deixar suítes reais descobertas."
+            )
+
+    for hypothetical_suite in (
+        "test_android17_future_guard_probe.py",
+        "test_gm45k_future_guard_probe.py",
+    ):
+        assert any(fnmatch.fnmatch(hypothetical_suite, pat) for pat in patterns)
+        for trigger in ("push", "pull_request"):
+            trigger_paths = _extract_trigger_paths(workflow_text, trigger)
+            assert any(fnmatch.fnmatch(f"tests/{hypothetical_suite}", pat) for pat in trigger_paths)

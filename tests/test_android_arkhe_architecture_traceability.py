@@ -29,6 +29,12 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ARCH_REL_PATH = Path("docs/contracts/ARKHE-ANDROID-ARKHE-AGI-ASI-ARCHITECTURE-v0.1.md")
 MATRIX_REL_PATH = Path("docs/contracts/ARKHE-ANDROID17-ARCHITECTURE-TRACEABILITY-MATRIX-v0.1.md")
+DELEGATION_CONTRACT_REL_PATH = Path(
+    "docs/contracts/ARKHE-ANDROID17-BINDER-IDENTITY-DELEGATION-AND-REVOCATION-CONTRACT-v0.1.md"
+)
+HOMOLOGATION_CONTRACT_REL_PATH = Path(
+    "docs/contracts/ARKHE-ANDROID17-HOMOLOGATION-AND-DEVICE-QUALIFICATION-v0.1.md"
+)
 AOS_AUTH_SCHEMA_REL_PATH = Path("docs/contracts/AOS-AUTH-001.schema.json")
 
 MANDATORY_NON_AUTH_LOCKS: tuple[str, ...] = (
@@ -111,10 +117,26 @@ REQUIRED_ARCH_HEADER_TOKENS: tuple[str, ...] = (
 REQUIRED_INVARIANTS: tuple[str, ...] = tuple(f"AND-I{i:02d}" for i in range(1, 16))
 REQUIRED_THREATS: tuple[str, ...] = tuple(f"AND-T{i:02d}" for i in range(1, 29))
 REQUIRED_NEGATIVE_TESTS: tuple[str, ...] = tuple(f"AND-NT-{i:03d}" for i in range(1, 29))
+REQUIRED_DELEGATION_NEGATIVE_TESTS: tuple[str, ...] = tuple(
+    f"AND-DR-NT-{i:03d}" for i in range(1, 21)
+)
 REQUIRED_PLANES: tuple[str, ...] = tuple(f"P{i}" for i in range(1, 11))
 REQUIRED_AUTONOMY_CLASSES: tuple[str, ...] = tuple(f"A{i}" for i in range(0, 8))
 REQUIRED_TEST_LEVELS: tuple[str, ...] = tuple(f"Nível {i}" for i in range(0, 6))
 REQUIRED_HOMOLOGATION_DOMAINS: tuple[str, ...] = tuple(f"AND-HD-{i:02d}" for i in range(1, 17))
+REQUIRED_HOMOLOGATION_PROTOCOL_DOMAINS: tuple[str, ...] = tuple(
+    f"DOM-{i:02d}" for i in range(1, 17)
+)
+REQUIRED_RECONCILED_HOMOLOGATION_BLOCKERS: tuple[str, ...] = (
+    "AND-B04",
+    "AND-B05",
+    "AND-B06",
+    "AND-B07",
+    "AND-B08",
+    "AND-B09",
+    "AND-B15",
+    "AND-B16",
+)
 REQUIRED_ROADMAP_PHASES: tuple[str, ...] = tuple(f"Fase {i}" for i in range(0, 9))
 REQUIRED_ADRS: tuple[str, ...] = tuple(f"AND-ADR-{i:03d}" for i in range(1, 16))
 REQUIRED_BLOCKERS: tuple[str, ...] = tuple(f"AND-B{i:02d}" for i in range(1, 17))
@@ -327,6 +349,12 @@ TR_BLOCKERS_BEGIN = "<!-- BEGIN: TRACEABILITY-BLOCKERS-MATRIX -->"
 TR_BLOCKERS_END = "<!-- END: TRACEABILITY-BLOCKERS-MATRIX -->"
 GATES_BEGIN = "<!-- BEGIN: TRACEABILITY-GATES-MATRIX -->"
 GATES_END = "<!-- END: TRACEABILITY-GATES-MATRIX -->"
+DELEGATION_SEC_TESTS_BEGIN = "<!-- BEGIN: SECURITY-TESTS-TABLE -->"
+DELEGATION_SEC_TESTS_END = "<!-- END: SECURITY-TESTS-TABLE -->"
+DOMAIN_EQUIV_BEGIN = "<!-- BEGIN: DOMAIN-EQUIVALENCE-TABLE -->"
+DOMAIN_EQUIV_END = "<!-- END: DOMAIN-EQUIVALENCE-TABLE -->"
+BLOCKER_EQUIV_BEGIN = "<!-- BEGIN: BLOCKER-EQUIVALENCE-TABLE -->"
+BLOCKER_EQUIV_END = "<!-- END: BLOCKER-EQUIVALENCE-TABLE -->"
 
 
 def _parse_markdown_table(
@@ -1337,3 +1365,169 @@ def test_fails_closed_when_aos_auth_schema_missing(tmp_path: Path) -> None:
     (tmp_path / AOS_AUTH_SCHEMA_REL_PATH).unlink()
     with pytest.raises(ValueError, match="schema canônico ausente"):
         validate_android_arkhe_architecture_and_traceability(tmp_path)
+
+
+def validate_cross_contract_id_disjointness_and_equivalence(repo_root: Path) -> None:
+    """Valida disjunção de IDs entre matriz, contrato de delegação e protocolo de homologação."""
+    matrix_path = repo_root / MATRIX_REL_PATH
+    delegation_path = repo_root / DELEGATION_CONTRACT_REL_PATH
+    homologation_path = repo_root / HOMOLOGATION_CONTRACT_REL_PATH
+
+    for label, path in (
+        ("matriz de rastreabilidade", matrix_path),
+        ("contrato de delegação/revogação", delegation_path),
+        ("protocolo de homologação", homologation_path),
+    ):
+        if not path.is_file():
+            raise ValueError(f"FAIL_CLOSED: {label} ausente: {path.as_posix()}")
+
+    matrix_content = matrix_path.read_text(encoding="utf-8")
+    delegation_content = delegation_path.read_text(encoding="utf-8")
+    homologation_content = homologation_path.read_text(encoding="utf-8")
+    errors: list[str] = []
+
+    # 1. Disjunção estrita entre AND-NT-001..028 (matriz) e AND-DR-NT-001..020 (delegação)
+    try:
+        matrix_nt_rows = _parse_markdown_table(
+            matrix_content,
+            NEG_TESTS_BEGIN,
+            NEG_TESTS_END,
+            expected_columns=8,
+            label="NEGATIVE-TESTS-CATALOG",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        matrix_nt_rows = []
+
+    try:
+        delegation_nt_rows = _parse_markdown_table(
+            delegation_content,
+            DELEGATION_SEC_TESTS_BEGIN,
+            DELEGATION_SEC_TESTS_END,
+            expected_columns=4,
+            label="SECURITY-TESTS-TABLE",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        delegation_nt_rows = []
+
+    matrix_nt_ids = [row[0].strip("`") for row in matrix_nt_rows]
+    delegation_nt_ids = [row[0].strip("`") for row in delegation_nt_rows]
+
+    collisions = sorted(set(matrix_nt_ids) & set(delegation_nt_ids))
+    if collisions:
+        errors.append(
+            f"colisão de IDs de testes negativos entre matriz e contrato de delegação: {collisions}"
+        )
+    if tuple(delegation_nt_ids) != REQUIRED_DELEGATION_NEGATIVE_TESTS:
+        errors.append(
+            "contrato de delegação deve usar estritamente o namespace disjunto "
+            f"AND-DR-NT-001..AND-DR-NT-020 (encontrado {delegation_nt_ids})"
+        )
+
+    # 2. Equivalência completa AND-HD-01..16 <-> DOM-01..16 no protocolo de homologação
+    try:
+        domain_equiv_rows = _parse_markdown_table(
+            homologation_content,
+            DOMAIN_EQUIV_BEGIN,
+            DOMAIN_EQUIV_END,
+            expected_columns=4,
+            label="DOMAIN-EQUIVALENCE-TABLE",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        domain_equiv_rows = []
+
+    equiv_hd_ids = [row[0].strip("`") for row in domain_equiv_rows]
+    equiv_dom_ids: set[str] = set()
+    for row in domain_equiv_rows:
+        equiv_dom_ids.update(re.findall(r"DOM-\d{2}", row[2]))
+
+    missing_hd = sorted(set(REQUIRED_HOMOLOGATION_DOMAINS) - set(equiv_hd_ids))
+    if missing_hd:
+        errors.append(f"equivalência de domínios: AND-HD-* ausentes na homologação: {missing_hd}")
+    if len(equiv_hd_ids) != len(set(equiv_hd_ids)):
+        errors.append("equivalência de domínios: AND-HD-* duplicados na tabela de equivalência")
+
+    missing_dom = sorted(set(REQUIRED_HOMOLOGATION_PROTOCOL_DOMAINS) - equiv_dom_ids)
+    if missing_dom:
+        errors.append(f"equivalência de domínios: DOM-* ausentes na homologação: {missing_dom}")
+    if not set(equiv_hd_ids).isdisjoint(equiv_dom_ids):
+        errors.append("equivalência de domínios: namespaces AND-HD-* e DOM-* devem ser disjuntos")
+
+    # 3. Reconciliação explícita de bloqueios AND-B04..B07/B15 (e B08/B09/B16) na homologação
+    try:
+        blocker_equiv_rows = _parse_markdown_table(
+            homologation_content,
+            BLOCKER_EQUIV_BEGIN,
+            BLOCKER_EQUIV_END,
+            expected_columns=4,
+            label="BLOCKER-EQUIVALENCE-TABLE",
+        )
+    except ValueError as exc:
+        errors.append(str(exc))
+        blocker_equiv_rows = []
+
+    equiv_blocker_ids = [row[0].strip("`") for row in blocker_equiv_rows]
+    missing_blockers = sorted(
+        set(REQUIRED_RECONCILED_HOMOLOGATION_BLOCKERS) - set(equiv_blocker_ids)
+    )
+    if missing_blockers:
+        errors.append(
+            f"equivalência de bloqueios: IDs AND-B* ausentes na homologação: {missing_blockers}"
+        )
+
+    if errors:
+        joined = "\n - ".join(errors)
+        raise ValueError(
+            "FAIL_CLOSED: colisão de IDs ou quebra de equivalência entre contratos Android 17:\n"
+            f" - {joined}"
+        )
+
+
+def test_no_id_collision_with_delegation_and_homologation_contracts() -> None:
+    """Teste consumidor fail-closed: garante disjunção de IDs e equivalência entre contratos."""
+    validate_cross_contract_id_disjointness_and_equivalence(REPO_ROOT)
+
+
+def test_fails_closed_when_delegation_id_collides_or_homologation_equivalence_removed(
+    tmp_path: Path,
+) -> None:
+    """Reintroduzir colisão AND-NT-001 ou remover equivalência AND-HD/AND-B deve falhar fechado."""
+    for rel_path in (
+        MATRIX_REL_PATH,
+        DELEGATION_CONTRACT_REL_PATH,
+        HOMOLOGATION_CONTRACT_REL_PATH,
+    ):
+        target = tmp_path / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((REPO_ROOT / rel_path).read_text(encoding="utf-8"), encoding="utf-8")
+
+    # Mutação 1: colisão de ID AND-NT-001 no contrato de delegação
+    delegation_copy = tmp_path / DELEGATION_CONTRACT_REL_PATH
+    delegation_original = delegation_copy.read_text(encoding="utf-8")
+    delegation_copy.write_text(
+        delegation_original.replace("| `AND-DR-NT-001` |", "| `AND-NT-001` |", 1),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="colisão de IDs"):
+        validate_cross_contract_id_disjointness_and_equivalence(tmp_path)
+    delegation_copy.write_text(delegation_original, encoding="utf-8")
+
+    # Mutação 2: remover equivalência de AND-HD-01 na homologação
+    homologation_copy = tmp_path / HOMOLOGATION_CONTRACT_REL_PATH
+    homologation_original = homologation_copy.read_text(encoding="utf-8")
+    homologation_copy.write_text(
+        homologation_original.replace("| `AND-HD-01` |", "| `REMOVED_HD` |", 1),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="AND-HD-01"):
+        validate_cross_contract_id_disjointness_and_equivalence(tmp_path)
+
+    # Mutação 3: remover equivalência de AND-B07 na homologação
+    homologation_copy.write_text(
+        homologation_original.replace("| `AND-B07` |", "| `REMOVED_BLK` |", 1),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="AND-B07"):
+        validate_cross_contract_id_disjointness_and_equivalence(tmp_path)

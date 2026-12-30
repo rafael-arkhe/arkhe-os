@@ -18,6 +18,16 @@
     "total": 34
   },
   "normative_amendments": {
+    "CBOR-N002": {
+      "fixture_id": "CBOR-N002",
+      "subprofile": "AOS-CBOR-C14N-1",
+      "map_key_policy": "int_only",
+      "superset_profile": "ARKHE-CBOR-C14N-1",
+      "superset_map_key_policy": "int_or_tstr",
+      "expected_error_code": "ERR_CBOR_NON_INTEGER_MAP_KEY",
+      "error_layer": "cbor_parser_syntax",
+      "rationale_pt_br": "Mapa com chave tstr ({'a': 1}) é rejeitado exclusivamente no subperfil estrito AOS-CBOR-C14N-1 (chaves de mapa exclusivamente inteiras). No superconjunto poliglota ARKHE-CBOR-C14N-1 (chaves int | tstr), chaves tstr em UTF-8 NFC ordenadas por bytes CBOR codificados são aceitas (ver POLY-CBOR-V012 em arkhe-polyglot-cbor-corpus-v0.1.json)."
+    },
     "CBOR-N018": {
       "fixture_id": "CBOR-N018",
       "expected_error_code": "ERR_SCHEMA_INT_OUT_OF_RANGE",
@@ -246,7 +256,9 @@
       "id": "CBOR-N002",
       "path": "fixtures/negative/CBOR-N002.cbor",
       "classification": "negative",
-      "description_pt_br": "Mapa com chave não inteira ({'a': 1}), proibido no perfil de chaves inteiras numéricas AOS-CBOR-C14N-1.",
+      "subprofile": "AOS-CBOR-C14N-1",
+      "map_key_policy": "int_only",
+      "description_pt_br": "Mapa com chave não inteira ({'a': 1}), proibido no subperfil de chaves exclusivamente inteiras AOS-CBOR-C14N-1 (no superconjunto ARKHE-CBOR-C14N-1, chaves int | tstr em UTF-8 NFC são permitidas).",
       "hex": "a1616101",
       "byte_length": 4,
       "sha256": "eb989b4a620fd259ae02181bdab4fc3eb6dc6b45eb7322999bb1416bce318926",

@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://arkhe.computer/schemas/aos/v1/AGI-GO-DURABLE-EXECUTION-001.schema.json",
+  "x-superseded-by": "https://arkhe.computer/schemas/aos/v0.2/AGI-GO-DURABLE-EXECUTION-001-v0.2.schema.json",
   "title": "AGI-GO-DURABLE-EXECUTION-001 — Envelope Mínimo de 14 Campos e Catálogo dos 18 Contratos Lógicos (v0.1)",
   "description": "Especificação normativa fechada v0.1 (JSON Schema Draft 2020-12) do contrato AGI-GO-DURABLE-EXECUTION-001 para execução durável em Go no ecossistema Arkhe-OS. Esta versão fecha exclusivamente o Envelope Mínimo de 14 campos (fail-closed) e o catálogo canônico dos 18 contratos lógicos (AGI-GO-LC-01 a AGI-GO-LC-18), mantendo o mapeamento dos 13 estados externos para AOS-EFFECT-001 e as regras de reconciliação (I10) com AOS-RECOVERY-001 explicitamente diferidos para a emenda v0.2.",
   "x-aos-contract": {
